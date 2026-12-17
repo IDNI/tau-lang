@@ -204,9 +204,14 @@ void welcome() {
 		<< "For built-in help, type \"help\" or \"help command\".\n\n";
 }
 
-#if !defined(_WIN32) && defined(__GNUC__)
-// gcov's dump of the counters, present only in a build with coverage
-extern "C" void __gcov_dump(void) __attribute__((weak));
+// gcov's dump of the counters. Only a coverage build names it: its link has
+// --coverage, which brings the runtime that defines it (libgcov, or the
+// profile runtime of clang), and src/CMakeLists.txt defines TAU_COVERAGE there.
+// Any other build has no definition, and Apple's linker refuses an undefined
+// symbol even when it is declared weak.
+#if defined(TAU_COVERAGE) && !defined(_WIN32) && defined(__GNUC__)
+#define TAU_GCOV_DUMP
+extern "C" void __gcov_dump(void);
 #endif
 
 // A build that checks at exit (the address sanitizer's leak check) or runs
@@ -232,8 +237,8 @@ int end_process(int code) {
 	if (limit_reached_in_process()) {
 		std::cout.flush(), std::cerr.flush(), std::clog.flush();
 		std::fflush(nullptr);
-#if !defined(_WIN32) && defined(__GNUC__)
-		if (__gcov_dump) __gcov_dump();
+#ifdef TAU_GCOV_DUMP
+		__gcov_dump();
 #endif
 		std::_Exit(code);
 	}
@@ -265,6 +270,10 @@ int tau_main(int argc, char** argv) {
 	env.print_pending();
 	if (!env.has_value()) return 1;
 	misspelled_option_variables(repo, "TAU_").print_pending();
+	// a test hook that no option reads (ltl_aba_limits.h)
+	if (!data_game_test_max_nodes_bad.empty())
+		return error("TAU_TEST_DATA_GAME_MAX_NODES="
+			+ data_game_test_max_nodes_bad + " is no count");
 
 	vector<string> args;
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);
@@ -398,24 +407,39 @@ int tau_main(int argc, char** argv) {
 		std::string spec_file = files.front();
 		std::string out_exe = repo.get<std::string>("output");
 		std::string build_dir;
+		const std::string preset = repo.get<std::string>("preset");
+		std::string platform;
+		if (!preset.empty())
+			if (auto pl = compile_detail::preset_platform(preset);
+				pl.has_value()) platform = pl.value();
+		const bool wasm = platform.find("wasm") != std::string::npos;
+#ifdef _WIN32
+		const bool windows_host = true;
+#else
+		const bool windows_host = false;
+#endif
+		// Windows runs a program by its name only with .exe, which gcc
+		// appends to an output named without an extension there
+		const bool windows = !wasm && (windows_host
+			|| platform.find("-w64") != std::string::npos
+			|| platform.find("-msvc") != std::string::npos);
+		const bool named = !out_exe.empty();
 		if (spec_file == "-") {
 			// gcc's names for an input read from stdin: a.out (a.exe on
 			// Windows) beside a.build/.
-			if (out_exe.empty()) {
-#ifdef _WIN32
-				out_exe = "a.exe";
-#else
-				out_exe = "a.out";
-#endif
+			if (!named) {
+				out_exe = windows ? "a.exe" : "a.out";
 				build_dir = "a.build";
 			} else build_dir = out_exe + ".build";
 		} else {
-			if (out_exe.empty()) {
+			if (!named) {
 				std::filesystem::path p(spec_file);
 				out_exe = (p.parent_path() / p.stem()).string();
 			}
 			build_dir = spec_file + ".build";
 		}
+		if (windows && !std::filesystem::path(out_exe).has_extension())
+			out_exe += ".exe";
 
 		std::string src;
 		if (!read_spec_file(spec_file, src))
@@ -442,12 +466,6 @@ int tau_main(int argc, char** argv) {
 				auto cb = fs::weakly_canonical(b, eb);
 				return !ea && !eb && ca == cb;
 			};
-			const std::string preset = repo.get<std::string>("preset");
-			bool wasm = false;
-			if (!preset.empty())
-				if (auto pl = compile_detail::preset_platform(preset);
-					pl.has_value())
-						wasm = pl.value().find("wasm") != std::string::npos;
 			std::vector<std::string> suffixes = { ".tau-build",
 				".tau-build.js", ".tau-build.wasm" };
 			if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });

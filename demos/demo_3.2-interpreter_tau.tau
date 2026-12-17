@@ -15,14 +15,15 @@ o1:tau := out console.
 # algebra -- the braces of demo_1.1. As in demo_3.1, the run advances at the
 # continue prompt on anything but q, which here is a `# step` comment:
 
-r o1[t] = { o1[t] = i1[t] }
+r always o1[t] = { o1[t] = i1[t] }
 # step
 # step
 q
 
-# Now a specification that does read its input. Since a value here is a whole
-# specification, it is typed the way you would write one, ending in a period --
-# unlike the sbf values of demo_3.1, which take no period.
+# Next, a specification that does read its input. Since a value here is a
+# whole specification, it is typed the way you would write one. Like every
+# stream value it needs no period at the end, and a tau value may have one, as
+# the values below do; an sbf value of demo_3.1 may not.
 
 # This program echoes its input. Note that the value entered below is a
 # specification with no `always` or `sometimes`, so it is implicitly an `always`
@@ -38,7 +39,8 @@ q
 
 # Next, a program that complements its input rather than echoing it. Complement in
 # the Tau Boolean algebra is negation of the specification, so feeding it
-# `always o1[t] = 0` yields the dual, `sometimes o1[t] != 0`:
+# `always o1[t] = 0` yields the dual, `sometimes o1[t] != 0`, which prints as
+# `F o1[t]:tau != 0`:
 
 r o1[0] = i1[0]'
 always o1[t] = 0.
@@ -61,13 +63,13 @@ q
 # specification reasoning about those values is again just a Tau specification.
 
 # Like sbf streams (demo_3.1), tau streams can be attached to files. An input
-# file holds one value per line -- whole specifications, each ended by its
-# period. The file below alternates F. and T., the program complements each
-# value, and the run stops asking once the file is exhausted:
+# file holds one value per line, a whole specification. The file below
+# alternates F. and T., the program complements each value, and the run asks
+# whether to continue once the file is exhausted:
 
 i2:tau := in file("../tests/integration/test_files/tau-alternating_zeros_and_ones-length_10.in").
 o2:tau := out console.
-r o2[t] = i2[t]'
+r always o2[t] = i2[t]'
 q
 
 quit

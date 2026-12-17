@@ -37,9 +37,12 @@ console.log(tau.valid('x = x')); // true
 `null` for one with no verdict (an UNKNOWN, a refused input, a spent budget),
 with the reason in `get_last_error()`.
 
-The full surface is `get_spec`, `normalize_formula`, `sat`, `unsat`, `valid`,
-`solve`, `reset`, `to_str`, `get_last_error`, the `set_*` budgets with their
-`get_*` getters, the options by name, and the `interpreter_*` step API.
+The surface is `get_spec`, `normalize_formula`, `sat`, `unsat`, `valid`,
+`solve`, `reset`, `to_str`, `get_last_error`, the `set_*` budgets and switches
+with their `get_*` getters (`get_preprocessing()`, `get_severity()`, which gives
+the word, ...), the options by name, and the `interpreter_*` step API.
+`realizable`, `unsat_core` and the other calls that run `ltlsynt` are not
+bound: this build runs no process.
 
 Every option of the options repository has the name of its `tau` command line
 option. `option_names()` lists the names. `set_option(name, text)` sets an

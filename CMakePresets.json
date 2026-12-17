@@ -211,7 +211,9 @@
 			"hidden": true,
 			"cacheVariables": {
 				"TAU_BUILD_TESTS": "ON",
-				"TAU_BUILD_EXECUTABLE": "ON"
+				"TAU_BUILD_EXECUTABLE": "ON",
+				"TAU_BUILD_BINDING_PYTHON_NANOBIND": "ON",
+				"TAU_BUILD_BINDING_PYTHON_CTYPE": "OFF"
 			}
 		},
 		{

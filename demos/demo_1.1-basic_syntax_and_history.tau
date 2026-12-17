@@ -54,7 +54,8 @@ X = 0 ^^ Y = 0 ^^ !(Z = 0) # ^^ is exclusive or and ! is negation
 (X = 0 -> Y = 0) <-> Z = 0 # -> is implication and <-> is equivalence
 X = 0 ? Y = 0 : Z = 0      # ? : is the conditional operator
 
-# Variables are quantified with all and ex, which build a formula:
+# Variables are quantified with all and ex, which build a formula. A bound
+# variable prints with a name of its own, b1, b2, ...:
 
 all X ex Y X = 0 && Y = 0  # all and ex are the universal and existential quantifiers
 
@@ -78,9 +79,8 @@ fex x (x & y)
 
 x:sbf | y:sbf = 1:sbf
 
-# An expression with no type information is assumed to be over a countable
-# atomless Boolean algebra. All such algebras are isomorphic, so no particular
-# model is chosen.
+# An expression with no type information is over the default type, tau, the
+# Boolean algebra of Tau specifications that the end of this demo shows.
 
 # Specifications talk about time. Input and output stream variables are indexed
 # by a time point: i... are inputs, o... are outputs, `t` is the current time
@@ -90,9 +90,12 @@ o1[t] = i1[t] || o2[t] != i2[t]
 o1[t] = i1[t] && o2[t] = i2[t]
 o1[t] = i1[t] && !(o2[t] = i2[t])
 
-# A specification with no `always` or `sometimes` is implicitly an `always`
-# statement, so the three formulas above are asserted at every time point. Both
-# operators can be written out or given as the modal boxes:
+# A specification with no temporal operator is read as an `always` statement,
+# so the three formulas above hold at every time point. A command that decides
+# or runs such a formula warns when it reads a stream at a relative step, since
+# a coming release reads it at step 0 only; writing the `always` keeps the
+# meaning, and the other demos write it. Both operators can be written out or
+# given as the modal boxes:
 
 always o1[t] = 0
 [] o1[t] = 0        # the same thing
@@ -116,11 +119,11 @@ sometimes o1[t] = 0
 
 ({ i1[t]'o1[t] = 0 } i1[t] = 0) ? (o1[t] = 0) : (o1[t] = 1)
 
-# The type may be omitted on those constants, which then print as :untyped,
-# because the Tau Boolean algebra is the default. This is what lets a Tau specification talk about Tau
-# specifications, and the nesting repeats to any depth: a specification about
-# specifications about specifications, and so on. demo_3.2 executes programs of
-# exactly this shape.
+# The type may be omitted on those constants: a stored one prints as :untyped,
+# and a command reads it in the Tau Boolean algebra, the default type. This is
+# what lets a Tau specification talk about Tau specifications, and the nesting
+# repeats to any depth: a specification about specifications about
+# specifications, and so on. demo_3.2 executes programs of exactly this shape.
 
 # Finally, an uninterpreted constant stands for an unknown element of the
 # algebra, behaving like a variable existentially quantified from outside the
