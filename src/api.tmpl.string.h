@@ -646,7 +646,9 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 template <NodeType node>
 std::string api<node>::current_spec(const interpreter<node>& i) {
-	return TAU_TO_STR(i.current_spec_fm());
+	// with the values the run played at its fixed steps, as
+	// interpreter::current_spec reports it
+	return TAU_TO_STR(i.with_played_values(i.current_spec_fm()));
 }
 
 template <NodeType node>

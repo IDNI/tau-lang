@@ -603,6 +603,32 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == updated);
 	}
 
+	// The running spec puts the value played at a fixed step in it at every
+	// step, as the `this` stream quotes it: once step 0 has read i[0], the
+	// current spec carries that value, not an open i[0].
+	TEST_CASE("current_spec carries the value played at a fixed step") {
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[0]).");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+
+		// before step 0 nothing is played: i[0] is still open
+		CHECK(tau_api::current_spec(i).find("i[0]") != std::string::npos);
+		CHECK(i.current_spec().find("i[0]") != std::string::npos);
+
+		std::map<stream_at, std::string> assigned;
+		auto inputs = tau_api::get_inputs_for_step(i);
+		REQUIRE(inputs.has_value());
+		for (auto& at : inputs.value()) assigned[at] = "T.";
+		REQUIRE(tau_api::step(i, assigned).has_value());
+
+		const std::string spec = tau_api::current_spec(i);
+		CAPTURE(spec);
+		CHECK(spec.find("i[0]") == std::string::npos);
+		CHECK(i.current_spec().find("i[0]") == std::string::npos);
+		// the rest of the spec stays as it was
+		CHECK(spec.find("o[t]") != std::string::npos);
+	}
+
 	// reset() clears the execution snapshot and takes time back to 0; the
 	// memo that remembers which time point step_spec was built for must go
 	// with it, or the first step after the reset returns early on the EMPTY
