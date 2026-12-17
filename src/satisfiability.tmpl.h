@@ -1787,7 +1787,7 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 	p.low = low;
 	// the walk anchors a stretch at its step after, at most T, and reads
 	// the step after that
-	if (T + 1 > last_time_point) return p;
+	if (T >= last_time_point) return p;
 	p.T = static_cast<int_t>(T);
 	const bool force = continuation_schedule_mode
 		== continuation_schedule_setting::force;
@@ -1821,7 +1821,7 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 	bool some_jumped = false;
 	int64_t from = int64_t{ p.s } + 1;
 	auto add_stretch = [&](int64_t lo, int64_t hi) {
-		const bool jumped = hi + 1 - lo > short_gap;
+		const bool jumped = hi - lo >= short_gap;
 		some_jumped = some_jumped || jumped;
 		p.stretches.push_back({ static_cast<int_t>(lo),
 			static_cast<int_t>(hi), jumped });
