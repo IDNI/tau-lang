@@ -1915,9 +1915,35 @@ this section).
    lookback it is read at that fixed step, with the same refusal. So
    `o1[t] = o1[t-1] + 1 && o1[0] = 0` is refused at step 0; write
    `([t > 0] -> o1[t] = o1[t-1] + 1) && o1[0] = 0`.
-6. **Any other statement beside a read back** (an `until`, `release`,
-   `weak_until`, `since` or `trigger`, or another nesting of temporal
-   operators) is refused as not supported yet. So is a call of a
+6. **Negation, implication and equivalence around statements.** Before
+   the shapes above are read, the Boolean structure above the temporal
+   statements is put in negation normal form: `!always B` is
+   `sometimes !B`, `!sometimes B` is `always !B`, `a -> b` is `!a || b`,
+   `a <-> b` is `(a && b) || (!a && !b)`, `^` and `?:` likewise, and `!!a`
+   is `a`. Each statement then occurs positively, and is read by the
+   shapes above where it stands. A `sometimes` statement under an `||`
+   takes the fixed steps up to the deepest lookback of the whole formula.
+   So `valid (always ([t > 0] -> o1[t] = o1[t-1])) <-> !(sometimes ([t > 0]
+   && o1[t] != o1[t-1]))` is `T`.
+7. **A missing sample in `sat`, `unsat` and `valid`.** A comparison that
+   still reads a missing sample at a fixed step after the folding of 2
+   and 5, where it is read under `!`, `&&`, `||`, `->` or a quantifier,
+   keeps a truth value of its own there. The command fixes it to the
+   value that makes the formula strongest (`valid`) or weakest (`sat`,
+   `unsat`), and accepts only the verdict that then holds for every
+   choice: `T` for `valid` and `unsat`, `F` for `sat`. Any other verdict
+   is refused, naming every read left open. So `valid (always (o2[t] = 1 && o1[t-2] =
+   o1[t-2])) -> (always o2[t] = 1)` is `T`: on every trace, whatever
+   `o1[t-2] = o1[t-2]` reads at steps 0 and 1, either `o2` is 1 at every
+   step or the antecedent fails. `sat !(always o1[t] = o1[t-1])` is
+   refused: on a constant trace it holds exactly when the value chosen
+   for `o1[t-1]` at step 0 makes the comparison false. `valid (always
+   o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands, and a
+   formula taken through a history reference, refuse such a read as 2
+   says.
+8. **Any other statement beside a read back** (an `until`, `release`,
+   `weak_until`, `since` or `trigger`, also under a negation, or another
+   nesting of temporal operators) is refused as not supported yet. So is a call of a
    definition whose body reads back, or whose body reads a stream at a
    relative step or holds a time constraint in a formula that reads back:
    write the calls out. The rule

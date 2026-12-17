@@ -1818,11 +1818,99 @@ template <typename F>
 tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	// as written: folding and expansion may drop a free variable
 	if (spec && reject_free_variables(n[1].get())) return nullptr;
-	tref value = get_spec_as_written(n[1].get(), true);
+	tref arg = n[1].get();
+	// A read before step 0 that the start at step 0 left in a formula sat,
+	// unsat or valid takes stands as a mark (zero_open_mark), the
+	// comparison it replaces with a truth value of its own. Each mark is
+	// fixed to the value that makes the formula strongest for valid and
+	// weakest for sat and unsat, by the polarity it is read with. A T of
+	// valid then holds for every choice, and so do an F of sat and a T of
+	// unsat: no choice changes the truth, as the rule asks. Any other
+	// verdict could depend on a choice, and is refused naming the reads.
+	// A mark is the very tree the pass built for this command
+	// (zero_open_mark::mark). A stream the command names with the prefix
+	// of a mark as written is the user's: it is refused as any reserved
+	// name is, before a mark could stand for it.
+	const auto kind = n | tt::nt;
+	std::optional<bool> only;
+	std::vector<zero_open_mark> open_reads;
+	if (tau::get(arg).find_top([](tref x) {
+		return is_io_var<node>(x) && get_var_name<node>(x).starts_with(
+			zero_open_mark_prefix); }))
+	{
+		tref written = cmd_before_shift_ ? cmd_before_shift_
+			: cmd_as_written_;
+		if (written) {
+			if (auto named = reserved_stream_refusal<node>(written);
+				!named.has_value())
+			{
+				fail(named);
+				return nullptr;
+			}
+		}
+		const bool strongest = kind == tau::valid_cmd;
+		const bool bounds = written && (strongest
+			|| kind == tau::sat_cmd || kind == tau::unsat_cmd);
+		bool unknown = false;
+		subtree_map<node, tref> fixed;
+		for (tref b : tau::get(arg).select_all([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& t[0].child_is(tau::io_var)
+				&& get_var_name<node>(t.first()).starts_with(
+					zero_open_mark_prefix); }))
+		{
+			const auto m = std::ranges::find_if(zero_open_marks,
+				[b](const zero_open_mark& z) {
+					return z.mark == static_cast<const void*>(b); });
+			if (!bounds || m == zero_open_marks.end()) {
+				unknown = true;
+				break;
+			}
+			if (std::ranges::none_of(open_reads,
+				[&m](const zero_open_mark& o) {
+					return o.read == m->read && o.step == m->step; }))
+				open_reads.push_back(*m);
+			// valid: the comparison read positively is F, one read
+			// under a negation T; sat and unsat the other way round
+			const size_t type = tau::get(b).get_ba_type();
+			fixed[b] = strongest != m->positive ? tau::_1(type)
+				: tau::_0(type);
+		}
+		if (unknown) {
+			print_error(code::unsupported_operation, "a read before "
+				"step 0 is not supported yet in this formula, as every "
+				"statement starts at step 0");
+			return nullptr;
+		}
+		if (!fixed.empty()) {
+			arg = rewriter::replace<node>(arg, fixed);
+			only = kind != tau::sat_cmd;
+		}
+	}
+	tref value = get_spec_as_written(arg, true);
 	if (!value || reject_unsupported_spec(value)) return nullptr;
 	auto res = decide(value);
 	print_benchmarks(res);
 	if (!res.has_value()) { fail(res); return nullptr; }
+	if (only && res.value() != only.value()) {
+		// every read the formula left open: any of them may decide it
+		std::string reads;
+		for (size_t i = 0; i < open_reads.size(); ++i)
+			reads += (i == 0 ? ""
+				: i + 1 == open_reads.size() ? " and " : ", ")
+				+ open_reads[i].read + " at step "
+				+ std::to_string(open_reads[i].step);
+		print_error(code::unsupported_operation, (open_reads.size() == 1
+			? "the read " + reads + " is a read before step 0"
+			: "the reads " + reads + " are reads before step 0")
+			+ ", and the formula can depend on "
+			+ (open_reads.size() == 1 ? "it" : "them") + " there: every "
+			"statement starts at step 0, and such a specification is "
+			"not decided yet. Cover the read with a time constraint, "
+			"as in [t > k-1] -> ..., k its lookback");
+		return nullptr;
+	}
 	print_warnings(res.report());
 	return res.value() ? tau::_T() : tau::_F();
 }
@@ -3323,6 +3411,9 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	// A finite-trace read is named once per line: the parse below is one
 	// of the passes that may name it, so the set is cleared before it.
 	finite_trace_warned().clear();
+	// The marks of a read before step 0 are those this parse makes, for
+	// the commands of this line alone (zero_open_mark).
+	zero_open_marks.clear();
 	std::vector<size_t> lengths;
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
@@ -3363,6 +3454,7 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 		cmd_as_written_ = nullptr;
 		cmd_before_shift_ = nullptr;
 	} else if (!error) return 2;
+	zero_open_marks.clear();
 	return quit;
 }
 

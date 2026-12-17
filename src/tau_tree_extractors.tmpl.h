@@ -3,6 +3,7 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <tuple>
 
 #include "tau_tree.h"
 #include "definitions.h"
@@ -2861,6 +2862,19 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 //   back: the engine starts it at step 0 as a clause of its own.
 // - Any other conjunct is refused: deciding it needs the choices of the
 //   missing samples in its temporal operators.
+// - Before the statements are read, the Boolean structure above them is put
+//   in negation normal form (zero_nnf), so that each one occurs positively
+//   (`!G B` is `F !B`, `a -> b` is `!a || b`, ...). A disjunction of
+//   statements is read like a conjunction, each statement where it stands;
+//   a `F B` under `||` takes the instances 0 to K-1 and `[t > K-1]`, so
+//   that its truth is the same from any start up to K, and a statement
+//   that holds only from step 0 (a U, R or W, or `F B` without a lookback
+//   read as a clause of its own) is refused there.
+// - In a formula that only sat, unsat or valid take, a comparison that
+//   still reads before step 0 at a fixed step, where its polarity is
+//   known, becomes a mark (zero_open_mark) instead of a refusal. The
+//   command fixes each mark to the bound of its polarity and accepts only
+//   the verdict that holds for every choice (repl_evaluator::verdict_cmd).
 // - A formula with no temporal operator is an invariant B, which the engine
 //   reads from step K on: it becomes the instances of B at the fixed steps
 //   0 to K-1 and B, with the same refusal.
@@ -2920,9 +2934,12 @@ static int_t zero_lookback(tref n) {
 }
 
 // The comparison @p w at the fixed step @p u: each relative read `x[t+j]`
-// read at `u+j`, open when that step is before 0.
+// read at `u+j`, open when that step is before 0. With @p mark an open
+// comparison becomes a mark instead (zero_open_mark), read with the
+// polarity @p positive: `o__zero_<n>[0] = 1` on a fresh output of the type
+// of the read.
 template <NodeType node>
-static zero_value zero_atom(tref w, int_t u) {
+static zero_value zero_atom(tref w, int_t u, bool mark, bool positive) {
 	using tau = tree<node>;
 	subtree_map<node, tref> m;
 	for (tref v : tau::get(w).select_top(is_child<node, tau::io_var>)) {
@@ -2930,6 +2947,16 @@ static zero_value zero_atom(tref w, int_t u) {
 		const auto& off = tau::get(io_var_node<node>(v))[1][0];
 		const int_t j = off.is(tau::shift) ? -get_io_shift<node>(v)
 			: forward_offset<node>(v);
+		if (u + j < 0 && mark) {
+			const size_t type = tau::get(v).get_ba_type();
+			const size_t id = zero_open_marks.size();
+			tref b = build_out_var_at_n<node>(std::string(
+				zero_open_mark_prefix) + std::to_string(id), 0, type);
+			zero_open_marks.push_back({ TAU_TO_STR(v),
+				static_cast<long long>(u), positive, b });
+			return { zero_value::formula_v, tau::get(tau::wff,
+				tau::get(tau::bf_eq, b, tau::_1(type))), nullptr };
+		}
 		if (u + j < 0) return { zero_value::open_v, nullptr, v };
 		const size_t type = tau::get(v).get_ba_type();
 		tref name = get_var_name_node<node>(v);
@@ -2962,17 +2989,28 @@ static bool zero_constraint_holds(tref c, int_t u) {
 }
 
 // The formula @p w, free of temporal operators, at the fixed step @p u, with
-// its time constraints evaluated and T and F folded away.
+// its time constraints evaluated and T and F folded away. With @p mark a
+// comparison that stays open becomes a mark (zero_atom) where its polarity
+// is known, @p positive for @p w itself: through `!`, `&&`, `||`, `->`,
+// `<-`, the branches of `?:` and a quantifier. Under `<->`, `^` and the
+// condition of `?:` it stays open.
 template <NodeType node>
-static zero_value zero_at(tref w, int_t u) {
+static zero_value zero_at(tref w, int_t u, bool mark = false,
+	bool positive = true)
+{
 	using tau = tree<node>;
 	using zv = zero_value;
 	const zv yes{ zv::t_v, nullptr, nullptr };
 	const zv no{ zv::f_v, nullptr, nullptr };
 	tref o = zero_op<node>(w);
-	if (!o) return zero_atom<node>(w, u);
+	if (!o) return zero_atom<node>(w, u, mark, positive);
 	const auto& ot = tau::get(o);
-	auto at = [&](size_t i) { return zero_at<node>(ot.child(i), u); };
+	// the operand i read with the polarity of w, negated with `flip`
+	auto at = [&](size_t i, bool flip = false) {
+		return zero_at<node>(ot.child(i), u, mark, positive != flip); };
+	// an operand of no single polarity
+	auto at_open = [&](size_t i) {
+		return zero_at<node>(ot.child(i), u, false, true); };
 	auto as_fm = [](const zv& x) {
 		return x.kind == zv::t_v ? tau::_T()
 			: x.kind == zv::f_v ? tau::_F() : x.fm;
@@ -3014,14 +3052,14 @@ static zero_value zero_at(tref w, int_t u) {
 	if (ot.is(tau::wff_f)) return no;
 	if (ot.is(tau::constraint))
 		return zero_constraint_holds<node>(o, u) ? yes : no;
-	if (ot.is(tau::wff_neg)) return neg(at(0));
+	if (ot.is(tau::wff_neg)) return neg(at(0, true));
 	if (ot.is(tau::wff_and)) return conj(at(0), at(1));
 	if (ot.is(tau::wff_or)) return disj(at(0), at(1));
-	if (ot.is(tau::wff_imply)) return disj(neg(at(0)), at(1));
+	if (ot.is(tau::wff_imply)) return disj(neg(at(0, true)), at(1));
 	// `a <- b` is `b -> a`
-	if (ot.is(tau::wff_rimply)) return disj(neg(at(1)), at(0));
+	if (ot.is(tau::wff_rimply)) return disj(neg(at(1, true)), at(0));
 	if (ot.is(tau::wff_equiv) || ot.is(tau::wff_xor)) {
-		const zv a = at(0), b = at(1);
+		const zv a = at_open(0), b = at_open(1);
 		const bool eq = ot.is(tau::wff_equiv);
 		if ((a.kind == zv::t_v || a.kind == zv::f_v)
 			&& (b.kind == zv::t_v || b.kind == zv::f_v))
@@ -3029,7 +3067,7 @@ static zero_value zero_at(tref w, int_t u) {
 		return keep({ a, b });
 	}
 	if (ot.is(tau::wff_conditional)) {
-		const zv c = at(0);
+		const zv c = at_open(0);
 		if (c.kind == zv::t_v) return at(1);
 		if (c.kind == zv::f_v) return at(2);
 		return keep({ c, at(1), at(2) });
@@ -3043,7 +3081,7 @@ static zero_value zero_at(tref w, int_t u) {
 		return { zv::formula_v,
 			tau::get(tau::wff, tau::get(ot.value, ch)), nullptr };
 	}
-	return zero_atom<node>(w, u);
+	return zero_atom<node>(w, u, mark, positive);
 }
 
 // `[v > n]`.
@@ -3070,6 +3108,63 @@ static result<tref> zero_open_read(tref statement, tref read, int_t u) {
 		{{label::value, truncate_for_message(TAU_TO_STR(statement))}});
 }
 
+// The Boolean structure of @p fm above its temporal statements in negation
+// normal form, of the negation of @p fm with @p negate: `!` is pushed down
+// to the temporal statements and through them, `!G B` to `F !B` and `!F B`
+// to `G !B`, so that every temporal statement occurs positively. `a -> b`
+// is `!a || b`, `a <- b` is `a || !b`, `a <-> b` is
+// `(a && b) || (!a && !b)`, `a ^ b` its negation, `c ? a : b` is
+// `(c && a) || (!c && b)`, and `!!a` is `a`. On infinite traces each of
+// these is an identity at every step, so the meaning stays, also from step
+// 0 with the reads before it: every comparison keeps the step it is read
+// at, and one written once may be copied (`<->`), each copy read at the
+// same step. A part without temporal operators is left as it is, negated
+// with `!` where it has to be; so is a statement under a negation that is
+// neither G nor F (U, R, W, since, trigger, a quantifier), which the pass
+// then refuses beside a read back. Only start_reads_at_zero calls it, on
+// a formula read over infinite traces without A, E or `-`.
+template <NodeType node>
+static tref zero_nnf(tref fm, bool negate) {
+	using tau = tree<node>;
+	auto as_is = [&]() { return negate ? tau::build_wff_neg(fm) : fm; };
+	if (!zero_has_temporal<node>(fm)) return as_is();
+	tref o = zero_op<node>(fm);
+	if (!o) return as_is();
+	const auto& t = tau::get(o);
+	auto at = [&](size_t i, bool n) {
+		return zero_nnf<node>(t.child(i), n); };
+	// `a && b`, or `a || b` with @p any
+	auto join = [](tref a, tref b, bool any) {
+		return any ? tau::build_wff_or(a, b) : tau::build_wff_and(a, b); };
+	if (t.is(tau::wff_neg)) return at(0, !negate);
+	if (t.is(tau::wff_and) || t.is(tau::wff_or)) {
+		tref a = at(0, negate), b = at(1, negate);
+		// a conjunction or disjunction with nothing to rewrite is kept
+		if (!negate && a == t.child(0) && b == t.child(1)) return fm;
+		return join(a, b, t.is(tau::wff_or) != negate);
+	}
+	if (t.is(tau::wff_imply))
+		return join(at(0, !negate), at(1, negate), !negate);
+	if (t.is(tau::wff_rimply))
+		return join(at(0, negate), at(1, !negate), !negate);
+	if (t.is(tau::wff_equiv) || t.is(tau::wff_xor)) {
+		// (a && b) || (!a && !b), or (a && !b) || (!a && b) for a xor
+		const bool apart = negate != t.is(tau::wff_xor);
+		return tau::build_wff_or(
+			tau::build_wff_and(at(0, false), at(1, apart)),
+			tau::build_wff_and(at(0, true), at(1, !apart)));
+	}
+	if (t.is(tau::wff_conditional))
+		return tau::build_wff_or(
+			tau::build_wff_and(at(0, false), at(1, negate)),
+			tau::build_wff_and(at(0, true), at(2, negate)));
+	if (negate && t.is(tau::wff_always))
+		return tau::build_wff_sometimes(at(0, true));
+	if (negate && t.is(tau::wff_sometimes))
+		return tau::build_wff_always(at(0, true));
+	return as_is();
+}
+
 // Whether @p fm holds an operator of the CTL* fragment, a path quantifier
 // A or E or a semantic negation `-`, or calls, directly or through another
 // one, a definition of @p stated or a registered one whose body holds one:
@@ -3093,18 +3188,156 @@ static bool holds_ctl_star(tref fm, const call_definitions<node>& stated) {
 	return false;
 }
 
+// Whether @p c reads a stream at a relative step.
+template <NodeType node>
+static bool zero_reads_relative(tref c) {
+	using tau = tree<node>;
+	for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
+		if (!is_io_initial<node>(v)) return true;
+	return false;
+}
+
+// The parts of the statement @p c, neither a conjunction nor a disjunction,
+// of a formula in negation normal form above its temporal statements,
+// started at step 0 and appended to @p out (start_reads_at_zero). K is the
+// deepest lookback of the whole formula. With @p under_or a disjunction is
+// above @p c: the clause the engine reads it in can then start anywhere up
+// to K, so a sometimes statement takes the instances up to K and the guard
+// `[t > K-1]`, which give the same truth from any start up to K, and a
+// statement that only holds from step 0 is refused. Its value is T.
+template <NodeType node>
+static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
+	bool mark, trefs& out)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	auto is_op = [](tref o, typename node::type nt) {
+		return o && tau::get(o).is(nt);
+	};
+	auto temporal_free_body = [](tref o) -> tref {
+		tref b = tau::get(o).first();
+		return zero_has_temporal<node>(b) ? nullptr : b;
+	};
+	tref o = zero_op<node>(c);
+	if (!zero_reads_relative<node>(c)
+		&& !tau::get(c).find_top(is<node, tau::constraint>))
+	{
+		out.push_back(c);
+		return r.with_value(tau::_T());
+	}
+	const bool always = is_op(o, tau::wff_always);
+	const bool sometimes = is_op(o, tau::wff_sometimes);
+	tref b = always || sometimes ? temporal_free_body(o) : nullptr;
+	// G F B and F G B
+	if ((always || sometimes) && !b) {
+		tref inner = zero_op<node>(tau::get(o).first());
+		if (is_op(inner, always ? tau::wff_sometimes : tau::wff_always)
+			&& temporal_free_body(inner))
+		{
+			out.push_back(c);
+			return r.with_value(tau::_T());
+		}
+	}
+	// a clause of its own that starts at step 0 today: a conjunct of the
+	// formula, not a disjunct, whose clause could start later
+	if (!under_or && (sometimes || is_op(o, tau::wff_until)
+			|| is_op(o, tau::wff_release)
+			|| is_op(o, tau::wff_weak_until))
+		&& zero_lookback<node>(c) == 0)
+	{
+		out.push_back(c);
+		return r.with_value(tau::_T());
+	}
+	if (always && b) {
+		for (int_t u = 0; u < K; ++u) {
+			const zero_value x = zero_at<node>(b, u, mark);
+			if (x.kind == zero_value::open_v)
+				return zero_open_read<node>(c, x.read, u);
+			if (x.kind == zero_value::f_v) out.push_back(tau::_F());
+			else if (x.kind == zero_value::formula_v)
+				out.push_back(x.fm);
+		}
+		out.push_back(tau::build_wff_always(tau::build_wff_imply(
+			zero_after<node>(relative_time_variable<node>(b), K - 1),
+			b)));
+		return r.with_value(tau::_T());
+	}
+	if (sometimes && b) {
+		const int_t k = under_or ? K : zero_lookback<node>(b);
+		tref alts = nullptr;
+		for (int_t u = 0; u < k; ++u) {
+			const zero_value x = zero_at<node>(b, u, mark);
+			if (x.kind == zero_value::open_v)
+				return zero_open_read<node>(c, x.read, u);
+			if (x.kind == zero_value::t_v) return r.with_value(tau::_T());
+			if (x.kind == zero_value::formula_v)
+				alts = alts ? tau::build_wff_or(alts, x.fm) : x.fm;
+		}
+		tref later = tau::build_wff_sometimes(tau::build_wff_and(
+			zero_after<node>(relative_time_variable<node>(b), k - 1),
+			b));
+		out.push_back(alts ? tau::build_wff_or(alts, later) : later);
+		return r.with_value(tau::_T());
+	}
+	return r.with_error(code::unsupported_operation,
+		"this statement beside a read before the current step is not "
+		"supported yet, as every statement starts at step 0: only "
+		"always and sometimes over a formula without temporal "
+		"operators, and always sometimes and sometimes always, are "
+		"started at step 0 beside such a read",
+		{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+}
+
+// The formula @p fm, in negation normal form above its temporal statements,
+// started at step 0 (start_reads_at_zero): its conjunctions and
+// disjunctions as they are, each other statement by zero_start_leaf.
+template <NodeType node>
+static result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
+	bool mark)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	trefs conjuncts, todo{ fm };
+	while (!todo.empty()) {
+		tref c = todo.back();
+		todo.pop_back();
+		tref o = zero_op<node>(c);
+		if (o && tau::get(o).is(tau::wff_and)) {
+			todo.push_back(tau::get(o).child(1));
+			todo.push_back(tau::get(o).child(0));
+		} else conjuncts.push_back(c);
+	}
+	trefs out;
+	for (tref c : conjuncts) {
+		tref o = zero_op<node>(c);
+		if (o && tau::get(o).is(tau::wff_or)) {
+			TAU_TRY(tref a, zero_start_statements<node>(
+				tau::get(o).child(0), K, true, mark));
+			TAU_TRY(tref b, zero_start_statements<node>(
+				tau::get(o).child(1), K, true, mark));
+			if (a == tau::_T() || b == tau::_T()) continue;
+			out.push_back(tau::build_wff_or(a, b));
+			continue;
+		}
+		TAU_TRY([[maybe_unused]] tref kept,
+			zero_start_leaf<node>(c, K, under_or, mark, out));
+	}
+	if (out.empty()) return r.with_value(tau::_T());
+	tref all = out[0];
+	for (size_t i = 1; i < out.size(); ++i)
+		all = tau::build_wff_and(all, out[i]);
+	return r.with_value(all);
+}
+
 template <NodeType node>
 static result<tref> start_reads_at_zero(tref fm,
-	const call_definitions<node>& stated)
+	const call_definitions<node>& stated, bool mark = false)
 {
 	using tau = tree<node>;
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
 	auto reads_relative = [](tref c) {
-		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
-			if (!is_io_initial<node>(v)) return true;
-		return false;
-	};
+		return zero_reads_relative<node>(c); };
 	// K counts the reads of streams only. The offsets of a call, as in
 	// `p[t-1](x)`, index a recurrence, which the normalizer unrolls to
 	// fixed indices: they read no stream and name no step, so they do not
@@ -3162,7 +3395,7 @@ static result<tref> start_reads_at_zero(tref fm,
 	if (!zero_has_temporal<node>(fm)) {
 		tref all = nullptr;
 		for (int_t u = 0; u < K; ++u) {
-			const zero_value x = zero_at<node>(fm, u);
+			const zero_value x = zero_at<node>(fm, u, mark);
 			if (x.kind == zero_value::open_v)
 				return zero_open_read<node>(fm, x.read, u);
 			if (x.kind == zero_value::t_v) continue;
@@ -3171,100 +3404,12 @@ static result<tref> start_reads_at_zero(tref fm,
 		}
 		return r.with_value(all ? tau::build_wff_and(all, fm) : fm);
 	}
-	trefs conjuncts, todo{ fm };
-	while (!todo.empty()) {
-		tref c = todo.back();
-		todo.pop_back();
-		tref o = zero_op<node>(c);
-		if (o && tau::get(o).is(tau::wff_and)) {
-			todo.push_back(tau::get(o).child(1));
-			todo.push_back(tau::get(o).child(0));
-		} else conjuncts.push_back(c);
-	}
-	auto is_op = [](tref o, typename node::type nt) {
-		return o && tau::get(o).is(nt);
-	};
-	auto temporal_free_body = [&](tref o) -> tref {
-		tref b = tau::get(o).first();
-		return zero_has_temporal<node>(b) ? nullptr : b;
-	};
-	trefs out;
-	for (tref c : conjuncts) {
-		tref o = zero_op<node>(c);
-		if (!reads_relative(c)
-			&& !tau::get(c).find_top(is<node, tau::constraint>))
-		{
-			out.push_back(c);
-			continue;
-		}
-		const bool always = is_op(o, tau::wff_always);
-		const bool sometimes = is_op(o, tau::wff_sometimes);
-		tref b = always || sometimes ? temporal_free_body(o) : nullptr;
-		// G F B and F G B
-		if ((always || sometimes) && !b) {
-			tref inner = zero_op<node>(tau::get(o).first());
-			if (is_op(inner, always ? tau::wff_sometimes : tau::wff_always)
-				&& temporal_free_body(inner))
-			{
-				out.push_back(c);
-				continue;
-			}
-		}
-		// a clause of its own that starts at step 0 today
-		if ((sometimes || is_op(o, tau::wff_until)
-				|| is_op(o, tau::wff_release)
-				|| is_op(o, tau::wff_weak_until))
-			&& zero_lookback<node>(c) == 0)
-		{
-			out.push_back(c);
-			continue;
-		}
-		if (always && b) {
-			for (int_t u = 0; u < K; ++u) {
-				const zero_value x = zero_at<node>(b, u);
-				if (x.kind == zero_value::open_v)
-					return zero_open_read<node>(c, x.read, u);
-				if (x.kind == zero_value::f_v) out.push_back(tau::_F());
-				else if (x.kind == zero_value::formula_v)
-					out.push_back(x.fm);
-			}
-			out.push_back(tau::build_wff_always(tau::build_wff_imply(
-				zero_after<node>(relative_time_variable<node>(b), K - 1),
-				b)));
-			continue;
-		}
-		if (sometimes && b) {
-			const int_t k = zero_lookback<node>(b);
-			tref alts = nullptr;
-			bool holds = false;
-			for (int_t u = 0; u < k && !holds; ++u) {
-				const zero_value x = zero_at<node>(b, u);
-				if (x.kind == zero_value::open_v)
-					return zero_open_read<node>(c, x.read, u);
-				if (x.kind == zero_value::t_v) holds = true;
-				else if (x.kind == zero_value::formula_v)
-					alts = alts ? tau::build_wff_or(alts, x.fm) : x.fm;
-			}
-			if (holds) continue;
-			tref later = tau::build_wff_sometimes(tau::build_wff_and(
-				zero_after<node>(relative_time_variable<node>(b), k - 1),
-				b));
-			out.push_back(alts ? tau::build_wff_or(alts, later) : later);
-			continue;
-		}
-		return r.with_error(code::unsupported_operation,
-			"this statement beside a read before the current step is not "
-			"supported yet, as every statement starts at step 0: only "
-			"always and sometimes over a formula without temporal "
-			"operators, and always sometimes and sometimes always, are "
-			"started at step 0 beside such a read",
-			{{label::value, truncate_for_message(TAU_TO_STR(c))}});
-	}
-	if (out.empty()) return r.with_value(tau::_T());
-	tref all = out[0];
-	for (size_t i = 1; i < out.size(); ++i)
-		all = tau::build_wff_and(all, out[i]);
-	return r.with_value(all);
+	// Every temporal statement occurs positively from here on (zero_nnf),
+	// so that a negation, an implication or an equivalence around one is
+	// started like a conjunction: `!G B` is `F !B`, and the instances and
+	// guards below are those of the statement in negation normal form.
+	fm = zero_nnf<node>(fm, false);
+	return zero_start_statements<node>(fm, K, false, mark);
 }
 
 /** @internal @copydoc start_at_step_zero @endinternal */
@@ -3349,13 +3494,20 @@ result<tref> shift_forward_references(tref fm) {
 	// semantics of each command is read off the line. A formula read over
 	// finite traces keeps the old start. A command that takes a call alone
 	// (`sat p()`) takes the formula the call stands for: the call, written
-	// as a formula, goes to @p calls.
-	auto zero_starts = [&](tref f, trefs* calls = nullptr) {
+	// as a formula, goes to @p calls. A formula only sat, unsat or valid
+	// take goes to @p marked too: a read before step 0 that does not drop
+	// out may stay in it as a mark, which the command bounds
+	// (zero_open_mark).
+	auto zero_starts = [&](tref f, trefs* calls = nullptr,
+		std::set<tref>* marked = nullptr)
+	{
 		std::set<tref> out;
 		if (!start_reads_at_zero_on) return out;
 		using tt = typename tau::traverser;
 		bool finite = ltl_finite_routing();
-		std::vector<std::pair<tref, bool>> args;
+		// the argument, its trace semantics, and whether its command
+		// bounds a mark
+		std::vector<std::tuple<tref, bool, bool>> args;
 		for (tref cmd : tau::get(f).select_top(is<node>({
 			tau::sat_cmd, tau::unsat_cmd, tau::valid_cmd,
 			tau::realizable_cmd, tau::unrealizable_cmd,
@@ -3376,22 +3528,52 @@ result<tref> shift_forward_references(tref fm) {
 				else if (v == "infinite" || v.empty()) finite = false;
 				continue;
 			}
+			const bool bounds = tau::get(cmd).is(tau::sat_cmd)
+				|| tau::get(cmd).is(tau::unsat_cmd)
+				|| tau::get(cmd).is(tau::valid_cmd);
 			for (tref a : tau::get(cmd).children())
 				if (tau::get(a).is(tau::wff) || tau::get(a).is(tau::spec)
 					|| tau::get(a).is(tau::ref))
-					args.emplace_back(a, finite);
+					args.emplace_back(a, finite, bounds);
 		}
 		if (args.empty())
 			for (tref a : input_specifications<node>(f))
-				args.emplace_back(a, finite);
-		for (const auto& [a, fin] : args) {
+				args.emplace_back(a, finite, false);
+		// The formulas of the argument @p a that start at step 0: the
+		// argument itself, or the main formula of a specification.
+		auto formulas_of = [&](tref a) {
+			trefs ws;
+			if (tau::get(a).is(tau::wff)) ws.push_back(a);
+			else for (tref w : tau::get(a).select_top(is<node, tau::wff>))
+				if (!is_definition_part(f, w)) ws.push_back(w);
+			return ws;
+		};
+		// A formula that another command takes too, or that stands
+		// elsewhere in the input (the rewrite replaces it everywhere),
+		// gets no mark.
+		std::set<tref> unbounded;
+		std::map<tref, size_t> taken;
+		for (const auto& [a, fin, bounds] : args)
+			for (tref w : formulas_of(a))
+				if (!bounds || fin) unbounded.insert(w);
+				else ++taken[w];
+		for (const auto& [w, n] : taken) {
+			const tref x = w;
+			if (tau::get(f).select_all([x](tref y) { return y == x; })
+				.size() != n) unbounded.insert(x);
+		}
+		for (const auto& [a, fin, bounds] : args) {
 			if (fin) continue;
 			if (tau::get(a).is(tau::ref)) {
 				if (calls) calls->push_back(tau::get(tau::wff,
 					tau::get(tau::wff_ref, a)));
-			} else if (tau::get(a).is(tau::wff)) out.insert(a);
-			else for (tref w : tau::get(a).select_top(is<node, tau::wff>))
-				if (!is_definition_part(f, w)) out.insert(w);
+				continue;
+			}
+			for (tref w : formulas_of(a)) {
+				out.insert(w);
+				if (marked && bounds && !unbounded.contains(w))
+					marked->insert(w);
+			}
 		}
 		return out;
 	};
@@ -3400,7 +3582,8 @@ result<tref> shift_forward_references(tref fm) {
 		// after a `set ltl-semantics infinite`, starts at step 0: it is
 		// rewritten here, and delayed when the command shifts it.
 		trefs calls;
-		if (const auto zero = zero_starts(fm, &calls);
+		std::set<tref> marked;
+		if (const auto zero = zero_starts(fm, &calls, &marked);
 			!zero.empty() || !calls.empty())
 		{
 			const call_definitions<node> stated = stated_of(fm);
@@ -3410,7 +3593,8 @@ result<tref> shift_forward_references(tref fm) {
 			}
 			subtree_map<node, tref> m;
 			for (tref w : zero) {
-				TAU_TRY(tref z, start_reads_at_zero<node>(w, stated));
+				TAU_TRY(tref z, start_reads_at_zero<node>(w, stated,
+					marked.contains(w)));
 				if (z != w) m[w] = z;
 			}
 			if (!m.empty()) fm = rewriter::replace<node>(fm, m);
@@ -3545,7 +3729,8 @@ result<tref> shift_forward_references(tref fm) {
 	}
 	const call_definitions<node> stated = stated_of(fm);
 	trefs calls;
-	const std::set<tref> zero = zero_starts(fm, &calls);
+	std::set<tref> marked;
+	const std::set<tref> zero = zero_starts(fm, &calls, &marked);
 	// A call a command takes alone is refused where the pass refuses it
 	// written as a formula, and kept as it is otherwise: written alone, it
 	// reads no relative stream of its own that the pass would rewrite.
@@ -3576,7 +3761,8 @@ result<tref> shift_forward_references(tref fm) {
 		// not started, it is read where it is called.
 		tref z = w;
 		if (zero.contains(w)) {
-			TAU_TRY(z, start_reads_at_zero<node>(w, stated));
+			TAU_TRY(z, start_reads_at_zero<node>(w, stated,
+				marked.contains(w)));
 		}
 		// A command line leaves a definition as written: the command
 		// that calls it shifts it with the formula it is expanded in.
