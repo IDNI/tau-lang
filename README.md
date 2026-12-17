@@ -4378,19 +4378,30 @@ environment variable at start, and an empty text option takes its default:
   a guess.** No key is a configuration error that names `nlang-api-key`. A
   reply cut at `nlang-max-tokens` and a request stopped by
   `nlang-http-timeout` reached that limit, and the error names it. A
-  refusal, an error object, an HTTP error, a request that fails otherwise,
-  and a reply that says neither yes nor no are the error "the nlang oracle
-  did not answer the question", with the cause. Such a reply is not cached.
+  refusal, a reply cut at the endpoint's own length limit (OpenAI's
+  `finish_reason` `length`), an error object, an HTTP error, a request that
+  fails otherwise, and a reply that is not a plain yes or no are the error
+  "the nlang oracle did not answer the question", with the cause. Such a
+  reply is not cached. A plain yes or no is the word alone, in any case,
+  with only emphasis or quote marks around it and one `.` or `!` after it
+  (`YES`, `No.`, `**yes**`); a reply that goes on after the word (`No
+  further detail is given, but ...`) or holds it among other words (`I
+  cannot answer with only YES or NO`) could hedge or reverse it, and is
+  none.
 - **What is sent.** Parsing a constant or an input value sends nothing. A
   decision sends the text of the constants it needs: normalizing one first
   asks the oracle to split its atoms into `and`, `or` and `not`, then asks
-  whether it is a contradiction or a tautology. Each statement goes into the
+  whether it is a contradiction or a tautology. A split is taken whole or
+  not at all: a reply with a malformed part leaves the statement one atom. Each statement goes into the
   prompt as a JSON string, so its text cannot close the quotes around it.
 - **Changing the provider, endpoint, model or effort drops the cached oracle
   answers**, since an answer of one model is not another's.
 - `nlang-http-timeout` is 0 by default, so a request has no time limit; set it
   to stop a request that takes too long. A request it stops ends with the
   error that this limit was reached.
+  A request also ends at the time limit of its command, if that comes
+  first; a value too large to count in milliseconds is no cap of its own,
+  and the command's limit still applies.
   It is a time limit like the others: met during the self-check of a verdict
   (`ltl-self-check-steps`), it gives its own error.
 

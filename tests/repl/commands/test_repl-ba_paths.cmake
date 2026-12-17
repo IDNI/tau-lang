@@ -61,12 +61,35 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 	add_nlang_stub_test(openai_world openai ""
 		"n {it rains and it pours}:nlang. n {a square circle exists}:nlang. n {it is always so}:nlang. n {it rains or it pours}:nlang. n {mind the braces}:nlang"
 		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0[\r\n].*: 1[\r\n].*{ \\(it rains\\) or \\(not \\(it pours\\)\\) }:nlang.*{ mind the braces }:nlang")
+	# a decomposition with one malformed node is not taken in part: the
+	# statement stays one atom, which is kept, so it is asked once
+	add_nlang_stub_test(malformed_decomposition_keeps_the_statement openai ""
+		"n {it rains unless it pours}:nlang. n {it rains unless it pours}:nlang"
+		"{ it rains unless it pours }:nlang"
+		FAIL_REGEX "Error|\\(it rains\\) or|stub: decompose it rains unless it pours[\r\n].*stub: decompose it rains unless it pours[\r\n]")
+	# braces in the prose before the object do not hide it
+	add_nlang_stub_test(braces_before_the_decomposition openai ""
+		"n {it rains plus it pours}:nlang"
+		"{ \\(it rains\\) and \\(it pours\\) }:nlang")
+	# a reply cut at the endpoint's own length limit (openai sends no
+	# nlang-max-tokens) is no answer; a reply cut at nlang-max-tokens is the
+	# user's limit, tested below
+	add_nlang_stub_test(reply_cut_at_the_length_limit_is_unanswered length ""
+		"n {it rains and it pours}:nlang"
+		"the nlang oracle did not answer the question \\(the reply holds no answer: the reply stopped with length"
+		FAIL_REGEX "{ \\(it rains\\) and \\(it pours\\) }|UNKNOWN")
 	# a reply with no yes or no is no answer, and is not kept: the second
 	# question is asked again
 	add_nlang_stub_test(answer_without_yes_or_no_is_no_answer openai ""
 		"n {i am unsure}:nlang. n {i am unsure}:nlang"
-		"stub: empty i am unsure[\r\n].*stub: empty i am unsure[\r\n].*the nlang oracle did not answer the question \\(the reply is neither yes nor no"
+		"stub: empty i am unsure[\r\n].*stub: empty i am unsure[\r\n].*the nlang oracle did not answer the question \\(the reply is not a plain yes or no"
 		FAIL_REGEX "UNKNOWN")
+	# a reply that begins with no and goes on is not a no: the oracle did
+	# not answer, so the next question (is it a tautology) is never asked
+	add_nlang_stub_test(hedged_answer_is_no_answer openai ""
+		"n {a hedge grows}:nlang"
+		"stub: empty a hedge grows[\r\n].*the nlang oracle did not answer the question \\(the reply is not a plain yes or no"
+		FAIL_REGEX "stub: universal a hedge grows|UNKNOWN")
 	# a statement cannot close the quotes around it in a prompt
 	add_nlang_stub_test(statement_with_quotes_reaches_the_oracle_whole openai ""
 		"n {it's a 'square circle' \\\"really\\\"}:nlang"

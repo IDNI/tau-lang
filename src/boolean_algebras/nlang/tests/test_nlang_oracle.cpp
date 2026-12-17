@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <compare>
+#include <limits>
 #include <optional>
 
 #ifndef _WIN32
@@ -151,6 +152,58 @@ TEST_CASE("a statement goes into a prompt as a JSON string") {
 	CHECK( llm_json_string(std::string("a\x01" "b")) == "\"a\\u0001b\"" );
 }
 
+// The seconds of nlang-http-timeout become milliseconds without overflow:
+// a value too large for the transport is no cap of its own, and the time
+// left to the command still bounds the request.
+TEST_CASE("the timeout of a request saturates instead of overflowing") {
+	constexpr long long ms_max = std::numeric_limits<long>::max();
+	auto t = llm_timeout(0, std::nullopt);
+	CHECK( t.ms == 0 );
+	CHECK( !t.by_command );
+	t = llm_timeout(2, std::nullopt);
+	CHECK( t.ms == 2000 );
+	CHECK( !t.by_command );
+	// the earlier of the two ends the request
+	t = llm_timeout(2, 1500);
+	CHECK( t.ms == 1500 );
+	CHECK( t.by_command );
+	t = llm_timeout(2, 3000);
+	CHECK( t.ms == 2000 );
+	CHECK( !t.by_command );
+	t = llm_timeout(0, 3000);
+	CHECK( t.ms == 3000 );
+	CHECK( t.by_command );
+	// the time left is one ms at least, and at most what the transport takes
+	t = llm_timeout(0, -5);
+	CHECK( t.ms == 1 );
+	CHECK( t.by_command );
+	t = llm_timeout(0, std::numeric_limits<long long>::max());
+	CHECK( t.ms == ms_max );
+	// the largest value that fits, and the ones past it
+	const size_t fits = static_cast<size_t>(ms_max / 1000);
+	CHECK( llm_timeout(fits, std::nullopt).ms
+		== static_cast<long long>(fits) * 1000 );
+	for (size_t huge : { fits + 1,
+		static_cast<size_t>(std::numeric_limits<long long>::max() / 1000)
+			+ 1,
+		std::numeric_limits<size_t>::max() })
+	{
+		CAPTURE( huge );
+		t = llm_timeout(huge, std::nullopt);
+		CHECK( t.ms == 0 );
+		CHECK( !t.by_command );
+		t = llm_timeout(huge, 4000);
+		CHECK( t.ms == 4000 );
+		CHECK( t.by_command );
+	}
+	// a smaller transport limit saturates the same way
+	CHECK( llm_timeout(5, std::nullopt, 5000).ms == 5000 );
+	CHECK( llm_timeout(6, std::nullopt, 5000).ms == 0 );
+	t = llm_timeout(6, 9000, 5000);
+	CHECK( t.ms == 5000 );
+	CHECK( t.by_command );
+}
+
 TEST_CASE("equivalence recognizes structural spellings of both constants") {
 	failing_endpoint ep;
 	using F = nlang_ba::formula;
@@ -255,23 +308,28 @@ TEST_CASE("a request stopped by nlang-http-timeout carries the timeout") {
 // The time limit of the command bounds a request that nlang-http-timeout
 // does not (here a cap of a minute): the request ends at the limit, and
 // the command's limit is what it meets, not an UNKNOWN answer.
+// A cap too large to count in milliseconds is no cap of its own, and the
+// command's limit still stops the request.
 TEST_CASE("the time limit of the command stops a request") {
-	silent_endpoint ep;
-	nlang_http_timeout_sec = 60;
-	const size_t saved = time_limit_param;
-	time_limit_param = 1;
-	std::optional<limit_kind> reached;
-	const auto start = std::chrono::steady_clock::now();
-	{
-		limits_scope command;
-		try { (void) llm_query("ping"); }
-		catch (const limit_reached& e) { reached = e.kind; }
+	for (size_t cap : { size_t{ 60 }, std::numeric_limits<size_t>::max() }) {
+		CAPTURE( cap );
+		silent_endpoint ep;
+		nlang_http_timeout_sec = cap;
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		std::optional<limit_kind> reached;
+		const auto start = std::chrono::steady_clock::now();
+		{
+			limits_scope command;
+			try { (void) llm_query("ping"); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		const auto took = std::chrono::steady_clock::now() - start;
+		time_limit_param = saved;
+		REQUIRE( reached.has_value() );
+		CHECK( *reached == limit_kind::time );
+		CHECK( took < std::chrono::seconds(20) );
 	}
-	const auto took = std::chrono::steady_clock::now() - start;
-	time_limit_param = saved;
-	REQUIRE( reached.has_value() );
-	CHECK( *reached == limit_kind::time );
-	CHECK( took < std::chrono::seconds(20) );
 }
 
 // Control: a time limit longer than nlang-http-timeout changes nothing,
@@ -317,6 +375,99 @@ TEST_CASE("a split of a disjunction is a proper part or an error") {
 	auto two = split("(it is raining) or (it is snowing)");
 	REQUIRE( two.has_value() );
 	CHECK( two.value().to_string() == nlang_ba{ "it is raining" }.to_string() );
+}
+
+// Every walk over a formula and its destruction take a loop, not a call
+// per nesting level: a formula nested a hundred thousand deep goes through
+// each entry point without overflowing the stack, with the answers of the
+// shallow forms.
+TEST_CASE("a formula nested 100000 deep goes through every entry point") {
+	using F = nlang_ba::formula;
+	constexpr size_t deep = 100000;
+	failing_endpoint ep;
+	llm_clear_cache();
+	const size_t requests = llm_request_count();
+	// negations, conjunctions and disjunctions in turn around @p leaf
+	auto chain = [](nlang_ba::fptr leaf) {
+		auto f = std::move(leaf);
+		for (size_t i = 0; i != deep; ++i) switch (i % 3) {
+			case 0:  f = F::mk_not(std::move(f)); break;
+			case 1:  f = F::mk_and(std::move(f), F::mk_atom("b")); break;
+			default: f = F::mk_or(F::mk_atom("c"), std::move(f)); break;
+		}
+		return f;
+	};
+	const auto a = nlang_ba::from_fm(chain(F::mk_atom("a")));
+	const auto same = nlang_ba::from_fm(chain(F::mk_atom("a")));
+	const auto other = nlang_ba::from_fm(chain(F::mk_atom("z")));
+
+	// structural equality and order: the innermost atoms decide
+	CHECK( a.fm->struct_eq(*same.fm) );
+	CHECK( !a.fm->struct_eq(*other.fm) );
+	CHECK( a == same );
+	CHECK( a != other );
+	CHECK( std::is_eq(a <=> same) );
+	CHECK( std::is_lt(a <=> other) );
+	CHECK( std::is_gt(other <=> a) );
+	CHECK( a < other );
+	CHECK( a.semantically_equal(same).value() );
+	const auto not_a = ~a;
+	CHECK( not_a.fm->is_complement_of(*same.fm) );
+	CHECK( same.fm->is_complement_of(*not_a.fm) );
+	CHECK( !not_a.fm->is_complement_of(*other.fm) );
+	CHECK( (a & ~same) == nlang_ba::bottom() );
+	CHECK( (a | ~same) == nlang_ba::top() );
+
+	// atoms everywhere: structure decides neither constant
+	CHECK( !nlang_syntactic_is_constant(a.fm, true) );
+	CHECK( !nlang_syntactic_is_constant(a.fm, false) );
+
+	// around bottom, `(everything) and` and `(nothing) or` keep the value
+	// and a negation flips it: structure decides at every level
+	auto k = F::mk_bot();
+	bool top = false;
+	for (size_t i = 0; i != deep; ++i) switch (i % 3) {
+		case 0:  k = F::mk_and(F::mk_top(), std::move(k)); break;
+		case 1:  k = F::mk_not(std::move(k)); top = !top; break;
+		default: k = F::mk_or(F::mk_bot(), std::move(k)); break;
+	}
+	const auto constant = nlang_ba::from_fm(k);
+	CHECK( nlang_syntactic_is_constant(k, true) == top );
+	CHECK( nlang_syntactic_is_constant(k, false) == !top );
+	CHECK( is_nlang_one(constant) == top );
+	CHECK( is_nlang_zero(constant) == !top );
+	CHECK( nlang_is_constant(k, true).value() == top );
+	CHECK( nlang_is_constant(k, false).value() == !top );
+	auto n = normalize_nlang(constant);
+	REQUIRE( n.has_value() );
+	CHECK( n.value() == (top ? nlang_ba::top() : nlang_ba::bottom()) );
+	CHECK( llm_request_count() == requests );
+
+	// negations around an atom: the oracle is asked about the atom, once
+	auto negations = F::mk_atom("a");
+	for (size_t i = 0; i != deep; ++i)
+		negations = F::mk_not(std::move(negations));
+	CHECK( nlang_is_constant(negations, true).has_error() );
+	CHECK( llm_request_count() == requests + 1 );
+
+	// a split goes down a chain of `(nothing) or` to its first proper part
+	auto split = F::mk_or(F::mk_atom("a"), F::mk_atom("b"));
+	for (size_t i = 0; i != deep; ++i)
+		split = F::mk_or(F::mk_bot(), std::move(split));
+	auto s = nlang_splitter(nlang_ba::from_fm(split), splitter_type::lower);
+	REQUIRE( s.has_value() );
+	CHECK( s.value() == nlang_ba{ "a" } );
+
+	// a deep formula shared by another handle stays whole when that
+	// handle goes, and is freed with the last one
+	auto shared = chain(F::mk_atom("a"));
+	{
+		auto holder = F::mk_not(shared);
+		CHECK( holder->inner == shared );
+	}
+	CHECK( shared->struct_eq(*a.fm) );
+	shared = nullptr;
+	CHECK( a.fm->struct_eq(*same.fm) );
 }
 
 // A chain of `^` holds its left operand twice per step: the nodes stay
