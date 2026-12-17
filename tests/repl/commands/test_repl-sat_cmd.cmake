@@ -738,15 +738,50 @@ add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
 	STDIN "p(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
 	FAIL_REGEX "%1: F|rror" REQUIRES sbf)
 # A definition that reads an input inside a block makes the block's
-# complement a set of programs over inputs. Its answer is T (at c = 0 no
-# program forces G(i1 = 0)), but no condition on c is given through a
-# program-set term with inputs yet: the decision is refused (the
-# dependency named), and never the wrong F of the trace negation.
+# complement a set of programs over inputs. No program forces G(i1 = c), for
+# any c: the complement is nonempty at every value, shown with the constant
+# an input fixed at step 0 in the compiled term. T, never the wrong F of the
+# trace negation, nor the refusal.
 add_repl_test(sat_cmd-block_condition_definition_reads_an_input
 	"sat <:c>:sbf = 0 && {p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf)}:tau' != 0"
-	"%[0-9]+: T[\r\n]|depends on the value of an uninterpreted constant"
-	FAIL_REGEX "%[0-9]+: F|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
+# The same complement written without a definition.
+add_repl_test(sat_cmd-block_condition_complement_over_inputs_every_value
+	"sat <:c>:sbf = 0 && {G(i1[t]:sbf = <:c>:sbf)}:tau' != 0"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+# control: a complement over inputs that is empty at c = 0 only (there
+# G(i1 & c = 0) holds on every trace) has no condition over sbf: F or the
+# refusal, never T.
+add_repl_test(sat_cmd-block_condition_complement_over_inputs_some_values
+	"sat <:c>:sbf = 0 && {G(i1[t]:sbf & <:c>:sbf = 0)}:tau' != 0"
+	"%[0-9]+: F[\r\n]|UNKNOWN|depends on the value|not supported yet"
+	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
+# A semantic negation in a block that reads the constant is one truth value
+# for the whole block. `G(i1 & c = 1)` is unrealizable at every value of c,
+# so its negation is T and the block holds the copy of c: T. `G(o2 = c)` is
+# realizable at every value, so its negation is F and the block is empty: F.
+add_repl_test(sat_cmd-block_condition_semantic_negation_true_at_every_value
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 1)) }:tau != 0 && <:c>:sbf = 1"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_semantic_negation_false_at_every_value
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau != 0 && <:c>:sbf = 1"
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+# control: `G(i1 & c = 0)` is realizable at c = 0 only, so its negation
+# depends on the value and no condition is given over sbf. At c = 1 the
+# negation holds and the answer is T; never the F of the negation resolved
+# with c chosen afresh.
+add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
+	"%[0-9]+: T[\r\n]|UNKNOWN|depends on the value|not supported yet"
+	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
 # Determinism: a block that calls a definition is decided with the
 # definition as it is now, after a redefinition as in a fresh session.
 add_multiline_repl_test(sat_cmd-block_emptiness_after_a_redefinition

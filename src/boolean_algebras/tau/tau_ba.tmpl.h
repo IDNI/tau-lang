@@ -11,6 +11,7 @@
 #include "reset_hooks.h"
 #include "ltl_aba_limits.h"
 
+#include <algorithm>
 #include <deque>
 
 #undef LOG_CHANNEL_NAME
@@ -1322,31 +1323,34 @@ private:
 	static tref key_tree(tref k) { return k; }
 };
 
-// Whether the program-set expression @p expr is shown nonempty for every
-// value of the uninterpreted constants it reads: under every interpretation
-// of them some program is in it. The question is about the constants and is
-// asked from outside the logic, which never quantifies a constant (a
-// constant is a symbol of the signature, program_set.h). The answer is one
-// sided: T says so, F only that it was not shown, and the caller then gives
-// no condition (UNKNOWN).
+// Whether the formula @p fm is shown realizable for every value of the
+// uninterpreted constants @p params it reads. The question is about the
+// constants and is asked from outside the logic, which never quantifies a
+// constant (a constant is a symbol of the signature, program_set.h). The
+// answer is one sided: T says so, F only that it was not shown.
 //
-// Each constant is stood in for by a fresh input stream, and realizable is
-// asked, in two readings; T when either is realizable:
-// - the input at the current step, `i[t]`: a program in the set whatever
-//   value the environment gives at each step is in it for every value held
+// Each constant is stood in for by a fresh input stream, and realizability
+// is asked, in two readings; T when either is realizable. The formula is
+// Tau's (a stand-in, the hidden streams of a compiled program set), so it is
+// decided without realizable's check of the user's input
+// (decide_realizable):
+// - the input at the current step, `i[t]`: a strategy that wins whatever
+//   value the environment gives at each step wins for every value held
 //   over the whole trace. It adds no lookback, so each clause keeps its
 //   start (over finite traces a program may end the trace before a clause
 //   that reads back starts).
-// - the input at step 0, `i[0]`: a program in the set for every value the
-//   environment gives at step 0 is, restricted to one value, a program for
-//   that value. It decides what needs the value fixed over time
+// - the input at step 0, `i[0]`: a strategy that wins for every value the
+//   environment gives at step 0 is, restricted to one value, a strategy
+//   for that value. It decides what needs the value fixed over time
 //   (`o1[t-1] = c`, `o1[0] = c`), which `i[t]` cannot.
+// Both hold of a game only: a path quantifier or a semantic negation in
+// @p fm reads the stand-in as no rigid value (tau_zero_condition).
 template <typename node>
-result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
+result<bool> realizable_for_every_value(tref fm,
+	const std::vector<program_set_parameter<node>>& params)
+{
 	using tau = tree<node>;
 	result<bool> r;
-	TAU_TRY(auto compiled, compile_program_set<node>(expr));
-	const tref fm = compiled.formula;
 	// fresh names, inputs by their first letter, none the formula reads
 	std::vector<std::string> used, chosen;
 	for (tref v : tau::get(fm).select_all(is_child<node, tau::io_var>))
@@ -1354,7 +1358,7 @@ result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 	struct stand_in { tref var; tref now; tref at_0; };
 	std::vector<stand_in> inputs;
 	size_t k = 0;
-	for (const auto& p : compiled.parameters) {
+	for (const auto& p : params) {
 		std::string name;
 		do name = "i__every" + std::to_string(k++);
 		while (std::ranges::find(used, name) != used.end());
@@ -1383,10 +1387,131 @@ result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 	// the user's own streams, which the formula reads, keep theirs
 	private_session_scope<node> private_session([&](const std::string& n) {
 		return std::ranges::find(chosen, n) != chosen.end(); });
-	TAU_TRY(bool now, api<node>::realizable(with_inputs(false)));
+	TAU_TRY(bool now, api<node>::decide_realizable(with_inputs(false)));
 	if (now || inputs.empty()) return r.with_value(now);
-	TAU_TRY(bool at_0, api<node>::realizable(with_inputs(true)));
+	TAU_TRY(bool at_0, api<node>::decide_realizable(with_inputs(true)));
 	return r.with_value(at_0);
+}
+
+// Whether the program-set expression @p expr is shown nonempty for every
+// value of the uninterpreted constants it reads: its compiled specification
+// realizable for every value (realizable_for_every_value), one sided as
+// that is. Under every interpretation of the constants some program is then
+// in it; F only says that this was not shown, and the caller then gives no
+// condition (UNKNOWN).
+template <typename node>
+result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
+	result<bool> r;
+	TAU_TRY(auto compiled, compile_program_set<node>(expr));
+	TAU_TRY(bool every, realizable_for_every_value<node>(
+		compiled.formula, compiled.parameters));
+	return r.with_value(every);
+}
+
+// Whether a literal of the program-set term of @p x holds a path quantifier
+// or a semantic negation: the stand-in input of a constant is no rigid
+// value there (realizable_for_every_value), and the plain decision of the
+// term resolves a negation with the constant chosen afresh. True also when
+// the term is no program-set expression; its report waits for the next
+// boundary.
+template <typename... BAs>
+static bool term_literal_branches(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using expr = program_set_expr<node>;
+	auto e = program_set_of_term<node>(element_term(x));
+	if (!e.has_value()) return note_pending_failure(std::move(e)), true;
+	auto branches = [](const auto& self, const expr& y) -> bool {
+		if (y.op == expr::kind::literal)
+			return tau_lang::has_ctl_star_operators<node>(y.spec);
+		return std::ranges::any_of(y.args,
+			[&](const expr& a) { return self(self, a); });
+	};
+	return branches(branches, e.value());
+}
+
+// The formula @p fm with each semantic negation `-ψ` whose ψ reads an
+// uninterpreted constant replaced by its truth value, where that truth
+// value is the same at every value of the constants. `-ψ` is a closed
+// statement about ψ, one truth value at every step and on every path;
+// resolved with the constant read afresh, as a decision reads it (one value
+// chosen before step 0), it would hold of another value than the formula
+// around it reads. So: T when ψ is unrealizable, which it then is at every
+// value; F when ψ is shown realizable at every value, the constants stood
+// in for by inputs fixed at step 0 (realizable_for_every_value). Nested
+// ones are replaced first, and a `-ψ` whose ψ reads no constant stays.
+// Nullopt where one depends on the value or is not read so: ψ holds a path
+// quantifier, a definition, a free variable or a tau constant that reads a
+// constant, or the negation lies under a data quantifier or below a node
+// with an operand that is no formula.
+template <typename... BAs>
+static result<std::optional<tref>> rigid_semantic_negations(tref fm) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	result<std::optional<tref>> r;
+	const auto& t = tau::get(fm);
+	if (!t.has_child()
+		|| !t.find_top(tau_lang::is<node, tau::wff_semantic_neg>))
+		return r.with_value(std::optional<tref>(fm));
+	// a negation of the subtree @p f that reads a constant
+	auto negation_reads = [](tref f) -> bool {
+		return tau::get(f).find_top([](tref n) {
+			return tau::get(n).is(tau::wff_semantic_neg)
+				&& reads_uconst<BAs...>(n); }) != nullptr;
+	};
+	// @p fm as it is, unless one of its negations reads a constant
+	auto kept = [&]() {
+		return negation_reads(fm) ? std::optional<tref>()
+			: std::optional<tref>(fm);
+	};
+	const auto& op = t[0];
+	if (t.child_is(tau::wff_semantic_neg)) {
+		TAU_TRY(auto inner, rigid_semantic_negations<BAs...>(op.first()));
+		if (!inner) return r.with_value(std::nullopt);
+		tref psi = *inner;
+		if (!reads_uconst<BAs...>(psi)) return r.with_value(
+			std::optional<tref>(psi == op.first() ? fm
+				: tau::build_wff_semantic_neg(psi)));
+		auto through_a_constant = [](tref n) {
+			const auto& c = tau::get(n);
+			if (!c.is_ba_constant() || !is_tau_type<node>(c.get_ba_type()))
+				return false;
+			auto v = c.get_ba_constant();
+			auto* e = std::get_if<tau_ba<BAs...>>(&v);
+			return e && element_reads_uconst<BAs...>(*e);
+		};
+		if (!plain_free_vars<node>(psi).empty()
+			|| tau::get(psi).find_top([&](tref n) {
+				const auto& u = tau::get(n);
+				return u.is(tau::wff_A) || u.is(tau::wff_E)
+					|| u.is(tau::ref) || through_a_constant(n); }))
+			return r.with_value(std::nullopt);
+		// ψ is a part of the user's formula, not a whole specification:
+		// decided without run's check of one, as resolve_semantic_negations
+		// decides it
+		TAU_TRY(bool some, api<node>::decide_realizable(psi));
+		if (!some) return r.with_value(std::optional<tref>(tau::_T()));
+		std::vector<program_set_parameter<node>> params;
+		program_set_detail::collect_parameters<node>(psi, params);
+		TAU_TRY(bool every, realizable_for_every_value<node>(psi, params));
+		if (every) return r.with_value(std::optional<tref>(tau::_F()));
+		return r.with_value(std::nullopt);
+	}
+	// data quantifiers bind variables a replaced body would lose
+	if (t.child_is(tau::wff_ex) || t.child_is(tau::wff_all))
+		return r.with_value(kept());
+	trefs ch;
+	bool changed = false;
+	for (size_t i = 0; i < op.children_size(); ++i) {
+		tref c = op.child(i);
+		if (!tau::get(c).is(tau::wff)) return r.with_value(kept());
+		TAU_TRY(auto f, rigid_semantic_negations<BAs...>(c));
+		if (!f) return r.with_value(std::nullopt);
+		changed |= *f != c;
+		ch.push_back(*f);
+	}
+	if (!changed) return r.with_value(std::optional<tref>(fm));
+	return r.with_value(std::optional<tref>(
+		tau::get(t.value, tau::get(op.value, ch))));
 }
 
 // The number of values of the type @p tid when pack_value_constant names
@@ -1486,7 +1611,13 @@ static result<std::optional<tref>> empty_at_values(
  *   assignment of values (empty_at_values) and the element is empty iff
  *   `!(ex xs P)` or the constants are one of the assignments at which R is
  *   empty; for any other type the condition is not expressed and the
- *   result is an error.
+ *   result is an error. R with a path quantifier, a semantic negation or
+ *   a program-set term with inputs is read at each assignment at once.
+ *   For other types a semantic negation that reads a constant is then
+ *   replaced by its truth value where that is the same at every value
+ *   (rigid_semantic_negations), and a term with inputs is read as above;
+ *   a path quantifier, or a negation whose truth value depends on the
+ *   value, gives the error.
  * P and R sharing a free variable other than a constant makes P empty and R
  * the whole spec. Inside a run's step or update (run_values_depth) this
  * returns nullopt.
@@ -1594,7 +1725,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	std::optional<tau_ba<BAs...>> re;
 	if (rest.size() == 1 && rest[0] == nullptr) re.emplace(x);
 	else re.emplace(conjunction<node>(rest));
-	const bool r_reads = element_reads_uconst<BAs...>(*re);
+	bool r_reads = element_reads_uconst<BAs...>(*re);
 	// R read at each assignment of values to its constants, when each has
 	// finitely many: the condition under which the element is empty, or
 	// nullopt when a constant has infinitely many or no name for its
@@ -1617,23 +1748,31 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 			tau::build_wff_or(p_false(), *empty_at)));
 	};
 	// Where R reads a constant, its decisions must hold the constant
-	// rigid, one value on every path and at every step. Two do not yet,
-	// and there the condition is given only value by value (by_values):
-	// - a path quantifier or a semantic negation in R: the path E picks
-	//   is not bound by the assumption that holds the parameter input of
-	//   the universal reading, and the term route of a program-set
-	//   element compiles the parameter the same way;
+	// rigid, one value on every path and at every step. Where they do not
+	// by themselves, the condition is first given value by value
+	// (by_values), and for constants of infinitely many values:
+	// - a path quantifier in R: the path E picks is not bound by the
+	//   stand-in input that holds the constant; no condition is given;
+	// - a program-set term with inputs: its compiled specification holds
+	//   the constant as any specification does, and its stand-in input
+	//   at step 0 is the constant fixed on every path, unless a literal
+	//   holds a path quantifier or a semantic negation (no condition);
+	// - a semantic negation in R: each `-ψ` that reads the constant is
+	//   replaced by its truth value where that is the same at every value
+	//   (rigid_semantic_negations); otherwise no condition is given.
+	//   Over finite traces there is no semantic negation to read.
 	// - a constant of a non-aba omega-categorical type (qlt): its game
 	//   route sets the initial point itself and can find no program for
 	//   a value that has one; its values are not finitely many, so the
 	//   condition is not given.
 	if (r_reads) {
 		tref rf = rest[0] ? conjunction<node>(rest) : element_main(x);
-		const bool branching = has_input_term(x)
-			|| tau::get(rf).find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return t.is(tau::wff_A) || t.is(tau::wff_E)
-					|| t.is(tau::wff_semantic_neg); });
+		const bool input_term = has_input_term(x);
+		const bool path_quantifier = tau::get(rf).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::wff_A) || t.is(tau::wff_E); });
+		const bool semantic_negation = !input_term && tau::get(rf).find_top(
+			tau_lang::is<node, tau::wff_semantic_neg>);
 		const bool omcat = tau::get(rf).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.is(tau::variable)
@@ -1641,14 +1780,30 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 				&& pack_type_is_non_aba_omcat<node>(
 					t.get_ba_type()); });
 		if (omcat) return unsupported_error();
-		if (branching) {
+		if (input_term || path_quantifier || semantic_negation) {
 			auto cond = by_values();
 			if (!cond.has_value()) {
 				(void)r.merge_take(std::move(cond));
 				return r;
 			}
-			if (!cond.value()) return unsupported_error();
-			return r.with_value(done(*cond.value()));
+			if (cond.value()) return r.with_value(done(*cond.value()));
+			if (path_quantifier) return unsupported_error();
+			if (input_term) {
+				if (term_literal_branches<BAs...>(x))
+					return unsupported_error();
+			} else {
+				if (ltl_finite_routing()) return unsupported_error();
+				auto resolved = rigid_semantic_negations<BAs...>(rf);
+				if (!resolved.has_value()) {
+					(void)r.merge_take(std::move(resolved));
+					return r;
+				}
+				if (!resolved.value()) return unsupported_error();
+				LOG_DEBUG << "Semantic negations that read a constant "
+					"replaced: " << LOG_FM(*resolved.value());
+				re.emplace(*resolved.value());
+				r_reads = element_reads_uconst<BAs...>(*re);
+			}
 		}
 	}
 	auto zero = r.merge_take(re->is_zero());
