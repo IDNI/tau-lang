@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <iostream>
 #include <fstream>
+#include <optional>
 #include <sstream>
 
 #if defined(_WIN32) && !defined(__CYGWIN__)
@@ -27,6 +28,14 @@
 #endif
 #ifdef TAU_WASM_NODE_CLI
 #include <emscripten.h>
+#endif
+// tau_main runs on a thread whose stack main() sizes (below). Windows
+// links its own stack size (cmake/tau-common.cmake), wasm sets STACK_SIZE.
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#define TAU_MAIN_ON_OWN_STACK
+#include <pthread.h>
+#include <signal.h>
+#include <sys/resource.h>
 #endif
 
 #include "tau_pack.h"
@@ -893,7 +902,74 @@ int tau_main(int argc, char** argv) {
 
 }
 
-/// @brief Entry point of the tau executable: tau_main, then end_process.
+#ifdef TAU_MAIN_ON_OWN_STACK
+// The stack tau_main runs on. Reading a formula takes a native stack frame
+// per level of its nesting in walks of the parser library, its extraction of
+// the parse tree from the forest (forest::_traverse) among them, so the
+// stack bounds how deep a formula the user writes may nest. The 8 MiB of a
+// main thread ended a formula in 10000 nested negations with SIGSEGV before
+// any answer. 1 GiB takes formulas a hundred times as deep; it is address
+// space only, of which a command touches the pages its depth reaches. Under
+// an address-space limit (ulimit -v) the stack takes an eighth of it at most,
+// so that the reservation does not take the memory a command may use.
+inline constexpr size_t tau_main_stack_bytes = size_t{ 1 } << 30;
+
+/// The arguments and the exit status of tau_main on its own thread.
+struct tau_main_call {
+	int argc;
+	char** argv;
+	int rc;
+};
+
+/// The start routine of the thread that runs tau_main.
+void* tau_main_thread(void* p) {
+	auto& call = *static_cast<tau_main_call*>(p);
+	call.rc = tau_main(call.argc, call.argv);
+	return nullptr;
+}
+
+/// @brief Runs tau_main on a thread with a stack of up to
+/// @ref tau_main_stack_bytes and waits for it.
+/// @return Its exit status; nullopt when the main thread may grow as far
+/// (a 32-bit process, or a stack limit the user raised that far) or the
+/// thread could not be made, and tau_main is to run on the main thread.
+std::optional<int> tau_main_on_own_stack(int argc, char** argv) {
+	if constexpr (sizeof(void*) < 8) return std::nullopt;
+	size_t bytes = tau_main_stack_bytes;
+	struct rlimit lim{};
+	if (::getrlimit(RLIMIT_AS, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY
+		&& lim.rlim_cur / 8 < bytes)
+		// a multiple of 64 KiB, so of the page size, as macOS requires
+		bytes = static_cast<size_t>(lim.rlim_cur / 8) & ~size_t{ 0xffff };
+	if (::getrlimit(RLIMIT_STACK, &lim) == 0
+		&& (lim.rlim_cur == RLIM_INFINITY || lim.rlim_cur >= bytes))
+		return std::nullopt;
+	pthread_attr_t attr;
+	if (::pthread_attr_init(&attr) != 0) return std::nullopt;
+	tau_main_call call{ argc, argv, 1 };
+	pthread_t worker{};
+	const bool started = ::pthread_attr_setstacksize(&attr, bytes) == 0
+		&& ::pthread_create(&worker, &attr, &tau_main_thread, &call) == 0;
+	::pthread_attr_destroy(&attr);
+	if (!started) return std::nullopt;
+	// The thread took the signal mask it was made with. Blocked in this
+	// thread, which only waits, a signal sent to the process (Ctrl-C,
+	// SIGTERM) goes to the threads of the work, as it went to the main
+	// thread when that did the work: a blocking read is interrupted as before.
+	sigset_t all;
+	(void) sigfillset(&all);
+	::pthread_sigmask(SIG_BLOCK, &all, nullptr);
+	::pthread_join(worker, nullptr);
+	return call.rc;
+}
+#endif
+
+/// @brief Entry point of the tau executable: tau_main, on a thread of its
+/// own stack where there is one, then end_process.
 int main(int argc, char** argv) {
+#ifdef TAU_MAIN_ON_OWN_STACK
+	if (const auto rc = tau_main_on_own_stack(argc, argv))
+		return end_process(*rc);
+#endif
 	return end_process(tau_main(argc, argv));
 }
