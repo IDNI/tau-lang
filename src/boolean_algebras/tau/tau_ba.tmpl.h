@@ -2375,6 +2375,22 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	// the decisions below are those of the parts, read plainly
 	++zero_condition_depth;
 	struct depth_guard { ~depth_guard() { --zero_condition_depth; } } dg;
+	// The routes below decide R as the literal of a set of programs
+	// (program_set_of_term). A constant of type tau keeps there the reading
+	// of its zero test, whose past before step 0 the system chooses; a set
+	// of programs keeps the refusal of a read before step 0, inside a
+	// constant as well (prepare_literal).
+	struct zero_test_literal_scope {
+		bool saved;
+		explicit zero_test_literal_scope(bool on) : saved(std::exchange(
+			program_set_detail::zero_test_literal, on)) {}
+		~zero_test_literal_scope() {
+			program_set_detail::zero_test_literal = saved;
+		}
+		zero_test_literal_scope(const zero_test_literal_scope&) = delete;
+		zero_test_literal_scope& operator=(
+			const zero_test_literal_scope&) = delete;
+	} literal_scope(!x.is_program_set());
 	// Memoized by the main with its definitions applied, when the element
 	// is a plain constant, apart for finite traces.
 	using cache_t = subtree_unordered_map<node, tref>;

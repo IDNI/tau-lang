@@ -152,6 +152,56 @@ before_start_test(input_or_pinned_copy_contradiction
 	"valid {always (i1[t]:bv[1] = 0) || always (o2[-1]:bv[1] = 1 && o2[t]:bv[1] = o2[-1]:bv[1] && o2[t]:bv[1] = 0)}:tau = 0"
 	T)
 
+# With an uninterpreted constant beside the read before step 0, the
+# constant is decided value by value of <:c>, each as the literal of a set of
+# programs. That literal was refused as one a program plays from step 0, and
+# the check of each realizable value built the program of a game for a
+# held copy of o2[-1], whose step constraint `[t = -1]` does not parse: Tau
+# contradicted itself. At each value of <:c> the system chooses o2[-1] apart
+# from it and keeps o2 there, so the constant is not 0.
+add_repl_test(tau_constant_reads_before_start-input_or_copy_apart_from_constant
+	"valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1] && <:c>:bv[1] != o2[-1]:bv[1])}:tau = 0"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|%1: T[\r\n]|contradicts itself|which no run plays"
+	REQUIRES ltlsynt bv)
+# Control: the environment sets i2 apart from any value chosen before step
+# 0, whatever <:c> is, so the constant is 0.
+before_start_verdict_test(input_or_input_apart_from_constant
+	"valid {always (i1[t]:bv[1] = 0) || always (i2[t]:bv[1] = o2[-1]:bv[1] && <:c>:bv[1] != o2[-1]:bv[1])}:tau = 0"
+	T F)
+# Control: the same formula as the literal of a set of programs, which a
+# program plays from step 0, is still refused.
+add_repl_test(tau_constant_reads_before_start-program_set_apart_from_constant_refused
+	"sat { { always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1] && <:c>:bv[1] != o2[-1]:bv[1]) }:tau } = 0"
+	"position o2\\[-1\\].* is before step 0, which no run plays" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|ssert|Segmentation|Aborted|contradicts itself"
+	REQUIRES bv)
+
+# A constant of type sbf has infinitely many values, so no value decides
+# alone: the data game of the block, which holds <:c> rigid, gives the values
+# of <:c> it has a program for. The game built a held copy of o2[-1], whose
+# step constraint `[t = -1]` does not parse, and gave no condition. It reads
+# o2[-1] as a value the system chooses before the play, as the realizability
+# of the block does: the environment sets i1 apart from it unless <:c> is 0,
+# so the block is empty at c = 1 and not at c = 0.
+add_repl_test(tau_constant_reads_before_start-data_game_condition_infinite_constant
+	"sat {always (i1[t]:sbf & <:c>:sbf = o2[-1]:sbf)}:tau != 0 && <:c>:sbf = 1"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|%1: T[\r\n]|contradicts itself|which no run plays|Syntax Error"
+	REQUIRES ltlsynt sbf)
+add_repl_test(tau_constant_reads_before_start-data_game_condition_infinite_constant_met
+	"sat {always (i1[t]:sbf & <:c>:sbf = o2[-1]:sbf)}:tau != 0 && <:c>:sbf = 0"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|%1: F[\r\n]|contradicts itself|which no run plays|Syntax Error"
+	REQUIRES ltlsynt sbf)
+# Control: the same block reading o2 one step back, which at step 0 is the
+# value before step 0 the system chooses, keeps its answer.
+add_repl_test(tau_constant_reads_before_start-data_game_condition_infinite_constant_relative
+	"sat {always (i1[t]:sbf & <:c>:sbf = o2[t-1]:sbf)}:tau != 0 && <:c>:sbf = 1"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|%1: T[\r\n]|contradicts itself"
+	REQUIRES ltlsynt sbf)
+
 # A run whose output is such a constant, which is not 0.
 add_repl_test(tau_constant_reads_before_start-run_value
 	"run 2 steps G(o1[t]:tau = { always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1]) }:tau && o1[t]:tau != 0)"
