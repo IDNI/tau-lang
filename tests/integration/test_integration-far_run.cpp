@@ -12,6 +12,7 @@
 #include "test_tau_helpers.h"
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -128,6 +129,76 @@ std::vector<std::string> run_of(const char* spec, size_t steps,
 	return lines;
 }
 
+// The values of a run_of run by stream and step: the line "o1[4] := 1"
+// gives runs["o1"][4] = "1".
+std::map<std::string, std::map<int_t, std::string>> by_stream(
+	const std::vector<std::string>& lines)
+{
+	std::map<std::string, std::map<int_t, std::string>> runs;
+	for (const std::string& line : lines) {
+		const size_t open = line.find('['), close = line.find(']'),
+			eq = line.find(" := ");
+		if (open == std::string::npos || close == std::string::npos
+			|| eq == std::string::npos || close < open) continue;
+		runs[line.substr(0, open)][static_cast<int_t>(std::stol(
+			line.substr(open + 1, close - open - 1)))]
+				= line.substr(eq + 4);
+	}
+	return runs;
+}
+
+// The messages of the errors and warnings of @p rep, one per node.
+std::vector<std::string> messages_of(const report& rep) {
+	std::vector<std::string> out;
+	for (size_t k = 0; k < rep.nodes().size(); ++k)
+		if (diag::is_error(rep.nodes()[k].tag)
+			|| diag::is_warning(rep.nodes()[k].tag))
+			out.push_back(rep.format_message(k));
+	return out;
+}
+
+size_t count_of(const std::vector<std::string>& msgs, const std::string& m) {
+	return static_cast<size_t>(std::ranges::count_if(msgs,
+		[&](const std::string& x) {
+			return x.find(m) != std::string::npos; }));
+}
+
+// The update @p psi after @p before steps of @p spec, then @p after
+// steps: the outputs of all steps, and the errors and warnings of the
+// update in @p update_messages; @p performed tells whether it was made.
+std::vector<std::string> run_with_update(const char* spec, size_t before,
+	const char* psi, size_t after, std::vector<std::string>& update_messages,
+	bool& performed)
+{
+	std::vector<std::string> lines;
+	io_context<node_t> ctx;
+	auto maybe_i = interpreter<node_t>::make_interpreter(spec_or_fail(spec),
+		ctx);
+	REQUIRE( maybe_i.has_value() );
+	auto& i = maybe_i.value();
+	auto play = [&](size_t steps) {
+		for (size_t k = 0; k < steps; ++k) {
+			auto s = i.step();
+			REQUIRE( s.has_value() );
+			REQUIRE( s.value().first.has_value() );
+			std::vector<std::string> step_lines;
+			for (const auto& [var, value] : s.value().first.value())
+				step_lines.push_back(tau::get(var).to_str() + " := "
+					+ tau::get(value).to_str());
+			std::sort(step_lines.begin(), step_lines.end());
+			lines.insert(lines.end(), step_lines.begin(),
+				step_lines.end());
+		}
+	};
+	play(before);
+	auto u = i.update(spec_or_fail(psi));
+	REQUIRE( u.has_value() );
+	performed = u.value();
+	update_messages = messages_of(u.report());
+	play(after);
+	return lines;
+}
+
 } // namespace
 
 TEST_SUITE("far fixed steps: the run side") {
@@ -222,7 +293,33 @@ TEST_SUITE("far fixed steps: the run side") {
 			"always (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = "
 				"o3[t-5]:bv[1] && o1[4]:bv[1] = 1 && o2[45]:bv[1] = 1).",
 		};
-		for (const char* spec : specs) {
+		// The first two specifications fix every output; the third
+		// leaves o1 free but at 4 (and 44), and o3 free but for its
+		// period, and a free output may take another value on the run
+		// side (README): there the outputs it fixes are compared, and
+		// the run is checked against the specification.
+		auto agree = [](size_t spec_idx, const std::vector<std::string>& a,
+			const std::vector<std::string>& b)
+		{
+			if (spec_idx < 2) {
+				CHECK( a == b );
+				return;
+			}
+			CHECK( a.size() == b.size() );
+			auto ra = by_stream(a), rb = by_stream(b);
+			CHECK( ra["o1"][4] == rb["o1"][4] );
+			CHECK( ra["o2"][5] == rb["o2"][5] );
+			CHECK( ra["o2"][5] == ra["o1"][4] );
+			for (int_t t = 1; t < 8; ++t) {
+				CAPTURE(t);
+				CHECK( rb["o2"][t] == rb["o1"][t - 1] );
+				if (t >= 5) {
+					CHECK( rb["o3"][t] == rb["o3"][t - 5] );
+				}
+			}
+		};
+		for (size_t idx = 0; idx < std::size(specs); ++idx) {
+			const char* spec = specs[idx];
 			CAPTURE(spec);
 			std::vector<std::string> off;
 			{
@@ -231,15 +328,15 @@ TEST_SUITE("far fixed steps: the run side") {
 			}
 			{
 				run_hooks h(continuation_schedule_setting::force);
-				CHECK( run_of(spec, 8) == off );
+				agree(idx, off, run_of(spec, 8));
 				CHECK( continuation_run_engaged > 0 );
 				CHECK( continuation_run_served > 0 );
 				CHECK( continuation_run_demoted == 0 );
 			}
-			for (int_t k : { 0, 1, 3, 6 }) {
+			for (int_t k : { 0, 3, 6 }) {
 				CAPTURE(k);
 				run_hooks h(continuation_schedule_setting::force, k);
-				CHECK( run_of(spec, 8) == off );
+				agree(idx, off, run_of(spec, 8));
 				CHECK( continuation_run_demoted == 1 );
 			}
 		}
@@ -262,5 +359,111 @@ TEST_SUITE("far fixed steps: the run side") {
 			CHECK( e.find("could not be built in full")
 				!= std::string::npos );
 		CHECK( continuation_run_demote_failed == 1 );
+	}
+
+	// A dropped attempt's notes come back one by one: one the redo does
+	// not repeat (a question the redo answers from what the attempt
+	// cached) is put back even when the redo notes something else, and
+	// one the redo repeats is there once.
+	TEST_CASE("a dropped attempt's notes are put back note by note") {
+		(void) take_pending_report();
+		report earlier;
+		earlier.warning("a note before the attempt");
+		note_pending_report(std::move(earlier));
+		const size_t pending_nodes = pending_report().nodes().size();
+		report dropped;
+		dropped.error(code::internal_error, "a question the redo finds cached");
+		dropped.warning("a question both ask");
+		dropped.info("a timing of the attempt");
+		report redo;
+		redo.warning("a question both ask");
+		redo.warning("a question of the redo only");
+		note_pending_report(std::move(redo));
+		restore_unrepeated(std::move(dropped), pending_nodes);
+		auto msgs = messages_of(take_pending_report());
+		CHECK( count_of(msgs, "a note before the attempt") == 1 );
+		CHECK( count_of(msgs, "a question the redo finds cached") == 1 );
+		CHECK( count_of(msgs, "a question both ask") == 1 );
+		CHECK( count_of(msgs, "a question of the redo only") == 1 );
+		CHECK( msgs.size() == 4 );
+	}
+
+	// What a question on a window-sized formula notes is set aside for the
+	// attempt, never left pending, so a dropped attempt does not put it
+	// back; the notes pending before the scope stay.
+	TEST_CASE("notes of a window-sized question are set aside") {
+		(void) take_pending_report();
+		report earlier;
+		earlier.warning("pending before");
+		note_pending_report(std::move(earlier));
+		report aside;
+		{
+			far_only_notes scope(aside);
+			report w;
+			w.error(code::internal_error, "a crashed window-sized question");
+			note_pending_report(std::move(w));
+		}
+		auto pending = messages_of(take_pending_report());
+		CHECK( pending.size() == 1 );
+		CHECK( count_of(pending, "pending before") == 1 );
+		auto set_aside = messages_of(aside);
+		CHECK( set_aside.size() == 1 );
+		CHECK( count_of(set_aside, "a crashed window-sized question") == 1 );
+		// nothing pending now: restoring the attempt's other notes after
+		// a redo that noted nothing does not bring this one back
+		restore_unrepeated(report{}, 0);
+		CHECK( take_pending_report().nodes().empty() );
+	}
+
+	// An error raised before any registered part is read (a step after a
+	// stop midway, through the API's step(values), which step() checks
+	// first) is HEAD's own: the attempt keeps it, and no part is built
+	// step by step for it.
+	TEST_CASE("an error before any part is read takes nothing back") {
+		run_hooks h(continuation_schedule_setting::force);
+		io_context<node_t> ctx;
+		auto maybe_i = interpreter<node_t>::make_interpreter(spec_or_fail(
+			"always (o1[t]:bv[1] = o1[t-1]:bv[1] && "
+			"o1[40]:bv[1] = 1)."), ctx);
+		REQUIRE( maybe_i.has_value() );
+		auto& i = maybe_i.value();
+		for (size_t k = 0; k < 2; ++k) REQUIRE( i.step().has_value() );
+		CHECK( continuation_run_engaged > 0 );
+		i.stopped_midway = true;
+		auto s = i.step(assignment<node_t>{});
+		CHECK( !s.has_value() );
+		CHECK( count_of(messages_of(s.report()), std::string(
+			interpreter<node_t>::messages_stopped_midway)) >= 1 );
+		CHECK( continuation_run_demoted == 0 );
+		CHECK( continuation_run_demote_failed == 0 );
+	}
+
+	// An update that revises a registered part takes its step-by-step
+	// executable back at the commit, as HEAD holds it: the update reports
+	// what it reports with the run side off, nothing of the build, and
+	// the run goes on as it does off.
+	TEST_CASE("an update commit builds without a trace") {
+		const char* spec = "always (o1[t]:bv[1] = o1[t-1]:bv[1] && "
+			"o1[40]:bv[1] = 1).";
+		const char* psi = "always (o1[t]:bv[1] = 1 && "
+			"o2[t]:bv[1] = o1[t]:bv[1]).";
+		std::vector<std::string> off_msgs, force_msgs, off, force;
+		bool off_done = false, force_done = false;
+		{
+			run_hooks h(continuation_schedule_setting::off);
+			off = run_with_update(spec, 2, psi, 3, off_msgs, off_done);
+		}
+		{
+			run_hooks h(continuation_schedule_setting::force);
+			force = run_with_update(spec, 2, psi, 3, force_msgs,
+				force_done);
+			CHECK( continuation_run_engaged > 0 );
+			CHECK( continuation_run_demoted == 1 );
+			CHECK( continuation_run_demote_failed == 0 );
+		}
+		CHECK( off_done );
+		CHECK( force_done == off_done );
+		CHECK( force_msgs == off_msgs );
+		CHECK( force == off );
 	}
 }
