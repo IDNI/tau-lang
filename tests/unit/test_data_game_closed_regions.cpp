@@ -88,6 +88,30 @@ const std::string until_spec = "G((o3[t]:bv[1] = 0) U "
 const std::string until_or_spec = "G((o3[t]:bv[1] = 0) U "
 	"(o2[t]:bv[2] < i1[t]:bv[2])) || G(F(i1[t]:bv[2] = {0}:bv[2])).";
 
+// The until of the first case against an uninterpreted constant instead of
+// i1: o2 = 0 keeps it at every step when c is not 0, and nothing does when
+// c is 0. And one that also needs c < i1, which the environment, keeping i1
+// at 0, never lets hold.
+const std::string constant_until_spec = "G((o3[t]:bv[1] = 0) U "
+	"(o2[t]:bv[2] < <:c>:bv[2])).";
+const std::string constant_below_input_spec = "G((o3[t]:bv[1] = 0) U "
+	"(o2[t]:bv[2] < <:c>:bv[2] && <:c>:bv[2] < i1[t]:bv[2])).";
+
+// The truth of @p cond, a condition on the uninterpreted constants, with
+// every constant replaced by @p value, decided by the owner of @p tid.
+std::optional<bool> condition_at(tref cond, tref value, size_t tid) {
+	using tau = tree<node_t>;
+	subtree_map<node_t, tref> m;
+	for (tref c : tau::get(cond).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && t.child_is(tau::variable)
+			&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
+		m.emplace(c, value);
+	REQUIRE_FALSE(m.empty());
+	return pack_decide_closed<node_t>(tid,
+		rewriter::replace<node_t>(cond, m));
+}
+
 } // namespace
 
 TEST_SUITE("data game: closed regions over one owner") {
@@ -251,6 +275,61 @@ TEST_SUITE("data game: closed regions over one owner") {
 			REQUIRE(kept.value() != nullptr);
 			CHECK(tau::get(kept.value()).equals_T());
 		}
+	}
+
+	// An uninterpreted constant the atoms read is a stream of its type for
+	// the closed regions, fixed before step 0 and moved by no step. The
+	// normalizer leaves `ex o2 (o2 < c)` standing, as it leaves `ex b (b <
+	// i1)` above. The game is won for every c but 0, and so for some value:
+	// realizable, with the condition on c the regions give.
+	TEST_CASE("a constant is held rigid by the closed regions"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main(constant_until_spec));
+		const auto types = stream_types(s);
+		REQUIRE(types.contains("o2"));
+		CHECK(closed_decision_type<node_t>(s.atoms).has_value());
+		auto v = on_formula_regions(s);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::realizable);
+		htref cond;
+		auto once = solve_data_game_once<node_t>(s.game_skeleton, s.atoms,
+			s.input_props, s.output_props, true, nullptr, &cond);
+		REQUIRE(once.has_value());
+		CHECK(once.value() == data_game_verdict::realizable);
+		REQUIRE(cond);
+		const size_t bv2 = types.at("o2");
+		CHECK(condition_at(cond->get(), build_bf_f_type<node_t>(bv2), bv2)
+			== std::optional<bool>(false));
+		CHECK(condition_at(cond->get(), build_bf_t_type<node_t>(bv2), bv2)
+			== std::optional<bool>(true));
+	}
+
+	// Control: a constant the environment keeps the until away from for
+	// every value. The game is lost, and its condition is F.
+	TEST_CASE("a constant held rigid does not win a game lost for every "
+		"value" * doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main(constant_below_input_spec));
+		CHECK(closed_decision_type<node_t>(s.atoms).has_value());
+		auto v = on_formula_regions(s);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::unrealizable);
+	}
+
+	// A game won for some values of a constant has no strategy until the
+	// values are chosen, as one decided on class codes that read a
+	// constant: a caller that needs the strategy gets the verdict without
+	// one, and a run plays the game with the chosen values in it.
+	TEST_CASE("a game won for some values of a constant gives no strategy"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main(constant_until_spec));
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto v = on_formula_regions(s, &strategy);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::realizable);
+		CHECK(strategy == nullptr);
 	}
 
 	// The environment's win on the regions that keep quantifiers needs no

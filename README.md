@@ -3740,11 +3740,17 @@ For a block with streams, the condition is computed for the part without
 streams, and
 for a block whose part with streams is nonempty for every value of the
 constant or for none. A block that reads the constant together with
-streams and is nonempty for some values only (`{ always (i1[t]:sbf & <:c> =
-0) }:tau`, nonempty only for `<:c> = 0`) is not supported yet: a decision
-that needs its condition answers `UNKNOWN`, a run whose specification
-keeps such a block is refused before its first step, and an update whose
-block reads a constant the update brings is declined. Neither is a
+streams and is nonempty for some values only gets its condition too: over
+a type with finitely many values (`bool`, a bitvector narrower than 64
+bits while `bv-widening` is off) the part with streams is decided at each
+value, and over any other type, a bitvector under `bv-widening` among them
+(`{ always (i1[t]:sbf & <:c> = 0) }:tau`, nonempty only for `<:c> = 0`)
+the data game of that part, which holds the constant at one value for the
+whole play, gives the values it has a program for. Where that game gives
+no exact condition, the block is not supported yet: a decision that needs
+its condition answers `UNKNOWN`, and a run whose specification keeps such
+a block is refused before its first step. An update whose block reads a
+constant the update brings is declined. Neither is a
 condition given where the part with
 streams reads the constant under a path quantifier `A`/`E` or a semantic
 negation, through a complement or union over inputs, or where the
