@@ -894,16 +894,21 @@ bool pack_type_decides_closed_across_types(size_t ba_type) {
 /**
  * @brief The truth of the closed formula @p form over @p ba_type, decided by
  * the BA owning the type with no quantifier eliminated first; nullopt when
- * undecided or when the owner does not decide closed formulas.
+ * undecided or when the owner does not decide closed formulas. The owner's
+ * error (a refusal, a translation error) is the result's error: the caller
+ * reports it as the cause, never as an undecided answer.
  */
 template <typename Node>
-std::optional<bool> pack_decide_closed(size_t ba_type, tref form) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
+result<std::optional<bool>> pack_decide_closed(size_t ba_type, tref form) {
+	using answer_t = result<std::optional<bool>>;
+	auto out = pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<answer_t> {
 			if constexpr (ba_has_closed_decision<Node, BA>)
 				return ba_descriptor<BA, Node>::decide_closed(form);
 			return std::nullopt;
 		});
+	if (!out) return answer_t{}.with_value(std::optional<bool>{});
+	return std::move(*out);
 }
 
 /**

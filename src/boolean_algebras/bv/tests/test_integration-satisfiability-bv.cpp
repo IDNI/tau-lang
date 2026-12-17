@@ -2,6 +2,7 @@
 
 #include "test_integration-satisfiability_helper.h"
 #include "parser_helper.h"
+#include "test_bv_sat_status.h"
 
 
 TEST_SUITE("Alignments bv[16]") {
@@ -75,64 +76,57 @@ TEST_SUITE("cvc5_satisfiability") {
 	TEST_CASE("all x ex y x + y = { #b1 }:bv[4]") {
 		const std::string sample = "all x ex y x + y = { #b1 }:bv[4]";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( is_bv_formula_sat<node_t>(formula) );
+		CHECK( bv_sat<node_t>(formula) );
 	}
 
 	TEST_CASE("all x x + y = { #b1 }:bv[4]") {
 		const std::string sample = "all x x + y = { #b1 }:bv[4]";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
 		// y is implicitlly existentially quantified by cvc5
-		CHECK( !is_bv_formula_sat<node_t>(formula) );
-		CHECK( is_bv_formula_unsat<node_t>(formula) );
-		CHECK( is_bv_formula_valid<node_t>(build_wff_neg<node_t>(formula)) );
+		CHECK( bv_unsat<node_t>(formula) );
+		CHECK( bv_valid<node_t>(build_wff_neg<node_t>(formula)) );
 	}
 
 	TEST_CASE("all x x > { 0 }") {
 		const std::string sample = "all x x > { 0 }:bv[4]";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( !is_bv_formula_sat<node_t>(formula) );
-		CHECK( is_bv_formula_unsat<node_t>(formula) );
-		CHECK( is_bv_formula_valid<node_t>(build_wff_neg<node_t>(formula)) );
+		CHECK( bv_unsat<node_t>(formula) );
+		CHECK( bv_valid<node_t>(build_wff_neg<node_t>(formula)) );
 	}
 
 	TEST_CASE("all x x + { 1 } = { 1 }") {
 		const std::string sample = "all x x + { 1 } = { 1 }:bv[4]";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( !is_bv_formula_sat<node_t>(formula) );
-		CHECK( is_bv_formula_unsat<node_t>(formula) );
-		CHECK( is_bv_formula_valid<node_t>(build_wff_neg<node_t>(formula)) );
+		CHECK( bv_unsat<node_t>(formula) );
+		CHECK( bv_valid<node_t>(build_wff_neg<node_t>(formula)) );
 	}
 
 	TEST_CASE("all x x + { 1 } < { 1 }") {
 		const std::string sample = "all x x + { 1 } < { 1 }:bv[4]";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( !is_bv_formula_sat<node_t>(formula) );
-		CHECK( is_bv_formula_unsat<node_t>(formula) );
-		CHECK( is_bv_formula_valid<node_t>(build_wff_neg<node_t>(formula)) );
+		CHECK( bv_unsat<node_t>(formula) );
+		CHECK( bv_valid<node_t>(build_wff_neg<node_t>(formula)) );
 	}
 
 	TEST_CASE("all x x + { 1 }:bv[4] < { 1 }:bv[4]") {
 		const std::string sample = "all x x + { 1 }:bv[4] < { 1 }:bv[4]";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
 		// false with and without wrapping: x = 0 gives 1 < 1
-		CHECK( !is_bv_formula_sat<node_t>(formula) );
-		CHECK( is_bv_formula_unsat<node_t>(formula) );
-		CHECK( is_bv_formula_valid<node_t>(build_wff_neg<node_t>(formula)) );
+		CHECK( bv_unsat<node_t>(formula) );
+		CHECK( bv_valid<node_t>(build_wff_neg<node_t>(formula)) );
 	}
 
 	// the sum wraps at the declared width: x = 15 gives 0 < 1
 	TEST_CASE("ex x x + { 1 }:bv[4] < { 1 }:bv[4]") {
 		const std::string sample = "ex x x + { 1 }:bv[4] < { 1 }:bv[4]";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( is_bv_formula_sat<node_t>(formula) );
-		CHECK( !is_bv_formula_unsat<node_t>(formula) );
+		CHECK( bv_sat<node_t>(formula) );
 	}
 
 	TEST_CASE("all x x + { 1 }:bv[4] > x") {
 		const std::string sample = "all x x + { 1 }:bv[4] > x";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( !is_bv_formula_sat<node_t>(formula) );
-		CHECK( is_bv_formula_unsat<node_t>(formula) );
+		CHECK( bv_unsat<node_t>(formula) );
 	}
 }
 
@@ -143,40 +137,38 @@ TEST_SUITE("cvc5_satisfiability: min/max") {
 	TEST_CASE("all x all y min(x, y:bv[4]) <= x") {
 		const std::string sample = "all x all y min(x, y:bv[4]) <= x";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( is_bv_formula_valid<node_t>(formula) );
+		CHECK( bv_valid<node_t>(formula) );
 	}
 
 	TEST_CASE("all x all y ( min(x, y:bv[4]) = x || min(x, y) = y )") {
 		const std::string sample =
 			"all x all y ( min(x, y:bv[4]) = x || min(x, y) = y )";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( is_bv_formula_valid<node_t>(formula) );
+		CHECK( bv_valid<node_t>(formula) );
 	}
 
 	TEST_CASE("all x all y min(x, y:bv[4]) + max(x, y) = x + y") {
 		const std::string sample =
 			"all x all y min(x, y:bv[4]) + max(x, y) = x + y";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( is_bv_formula_valid<node_t>(formula) );
+		CHECK( bv_valid<node_t>(formula) );
 	}
 
 	TEST_CASE("ex x min(x, { 3 }:bv[4]) = { 2 }:bv[4]") {
 		const std::string sample = "ex x min(x, { 3 }:bv[4]) = { 2 }:bv[4]";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( is_bv_formula_sat<node_t>(formula) );
+		CHECK( bv_sat<node_t>(formula) );
 	}
 
 	TEST_CASE("ex x max(x, { 3 }:bv[4]) < { 3 }:bv[4]") {
 		const std::string sample = "ex x max(x, { 3 }:bv[4]) < { 3 }:bv[4]";
 		auto formula = tau::get(sample, parse_opts_wff).value_or(nullptr);
-		CHECK( is_bv_formula_unsat<node_t>(formula) );
+		CHECK( bv_unsat<node_t>(formula) );
 	}
 }
 
-// BA-1: is_bv_formula_sat collapsed a definite "unsat" and a "cannot
-// decide" (cvc5 unknown, or translation failure) into the same false
-// return. bv_formula_sat_status exposes the distinction; is_bv_formula_sat
-// must still behave exactly as before on top of it.
+// BA-1: bv_formula_sat_status tells a definite "unsat" from a "cannot
+// decide" (cvc5 unknown, or translation failure).
 TEST_SUITE("bv_formula_sat_status (BA-1)") {
 
 	TEST_CASE("sat formula") {
@@ -185,7 +177,6 @@ TEST_SUITE("bv_formula_sat_status (BA-1)") {
 		auto status = bv_formula_sat_status<node_t>(formula).value();
 		REQUIRE( status.has_value() );
 		CHECK( status.value() == bv_sat_status::sat );
-		CHECK( is_bv_formula_sat<node_t>(formula) );
 	}
 
 	TEST_CASE("unsat formula") {
@@ -194,6 +185,5 @@ TEST_SUITE("bv_formula_sat_status (BA-1)") {
 		auto status = bv_formula_sat_status<node_t>(formula).value();
 		REQUIRE( status.has_value() );
 		CHECK( status.value() == bv_sat_status::unsat );
-		CHECK( !is_bv_formula_sat<node_t>(formula) );
 	}
 }
