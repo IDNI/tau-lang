@@ -2192,6 +2192,33 @@ static tref scope_bare_conjuncts_for_check(tref fm);
 template <NodeType node>
 static result<bool> missing_temp_quants_written_out(tref fm);
 
+// Whether @p n reads the hidden stream of the finite-trace guards.
+template <NodeType node>
+static bool reads_ltl_guard_stream(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).find_top([](tref v) {
+		const auto& t = tau::get(v);
+		return t.is(tau::variable) && t.child_is(tau::io_var)
+			&& is_ltl_guard_stream(get_var_name<node>(v));
+	}) != nullptr;
+}
+
+// @p fm as the user wrote it for a message: under finite semantics
+// guard_reads_past_end put `o__ltl_alive[k] = 1` beside a comparison that
+// can read past the end, a stream the user cannot write; each such guard
+// is T here, so a message names the user's comparison and not the guard.
+// No hook folds the T away with the operands beside it.
+template <NodeType node>
+static tref without_ltl_guards_for_message(tref fm) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	subtree_map<node, tref> m;
+	for (tref c : tau::get(fm).select_top([](tref n) {
+		return is_atomic_fm<node>(n) && reads_ltl_guard_stream<node>(n); }))
+		m[c] = tau::_T();
+	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+}
+
 template<NodeType node>
 result<bool> missing_temp_quants(tref fm) {
 	result<bool> r;
@@ -2208,7 +2235,8 @@ result<bool> missing_temp_quants(tref fm) {
 		kept = expand_calls_for_check<node>(fm, differ, true, true);
 	if (differ) {
 		r.warning("the formula must be scoped by a temporal quantifier",
-			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+			{{label::value, truncate_for_message(TAU_TO_STR(
+				without_ltl_guards_for_message<node>(fm)))}});
 		return r.with_value(true);
 	}
 	if (replaces) {
@@ -2261,6 +2289,16 @@ static result<bool> missing_temp_quants_written_out(tref fm) {
 				continue;
 			if (tref a = tau::get(c).find_top_until(atom,
 				is_temporal_quantifier<node>); a) {
+				// a guard stands at the scope of the comparison it
+				// guards: name that comparison, or the clause without
+				// its guards where no comparison is left beside them
+				if (reads_ltl_guard_stream<node>(a)) {
+					const tref shown =
+						without_ltl_guards_for_message<node>(c);
+					const tref b = tau::get(shown).find_top_until(atom,
+						is_temporal_quantifier<node>);
+					a = b ? b : shown;
+				}
 				r.warning("the formula must be scoped by a temporal quantifier",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(a))}});

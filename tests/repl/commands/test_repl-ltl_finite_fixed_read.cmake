@@ -213,3 +213,28 @@ finite_read_test(since_predicts_input_sbf
 	"realizable G([t<=2]) && F([t=2]) && G([t=1] -> (o3[t]:sbf = 0 && ((o1[t]:sbf = i1[2]:sbf) S (o3[t]:sbf = 1))))" F)
 finite_read_test(since_with_later_fixed_step_infinite
 	"realizable G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))" T infinite)
+
+# A fixed read that can lie past the end, under no temporal operator, is
+# guarded by a read of a hidden stream at the same step. When the scope
+# check refuses the formula, it names the comparison as written and never
+# the hidden stream, which the user cannot write. Either answer, the
+# refusal naming the comparison or the verdict, is right here.
+set(_alive_name_fail
+	"o__ltl_alive|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+add_repl_test(ltl_finite_fixed_read-scope_refusal_names_fixed_read
+	"sat (F o1[t]:bv[1] = 1) || o2[3]:bv[1] = 1"
+	"value=o2\\[3\\]:bv\\[1\\] = 1\\)|%1: T"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_alive_name_fail}|%1: F" REQUIRES ltlsynt bv)
+add_repl_test(ltl_finite_fixed_read-scope_refusal_names_starred_read
+	"valid !((G o1[t]:bv[1] = 0) && (o1[3*]:bv[1] = 1))"
+	"value=o1\\[3|%1: [TF]"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_alive_name_fail}" REQUIRES ltlsynt bv)
+# control: a read at step 0 is in every trace and takes no guard; the
+# refusal names it as before
+add_repl_test(ltl_finite_fixed_read-scope_refusal_names_unguarded_read
+	"sat (F o1[t]:bv[1] = 1) || o2[0]:bv[1] = 1"
+	"value=o2\\[0\\]:bv\\[1\\] = 1\\)|%1: T"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_alive_name_fail}|%1: F" REQUIRES ltlsynt bv)
