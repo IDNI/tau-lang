@@ -1021,6 +1021,21 @@ private:
 	/// Per part, the index (into the part's alternatives) step() executed
 	/// last; empty until the first step and after every update (IN-M2).
 	std::vector<size_t> chosen_alt_;
+	/// The `sometimes` statements of original_spec whose body held at a
+	/// step since the last commit of an update (or since the start). A
+	/// revision drops them from the spec it revises: their obligation is
+	/// met. Cleared by update() and reset(); see record_fulfilled_goals.
+	std::vector<htref> fulfilled_goals_;
+	/// @brief Add to fulfilled_goals_ each top-level `sometimes` statement
+	/// of original_spec whose body holds at step @p completed_time_point,
+	/// read from memory. Called at the end of step(), before the memory
+	/// of that step can be pruned.
+	void record_fulfilled_goals(int_t completed_time_point);
+	/// @brief Whether @p st is in fulfilled_goals_.
+	bool goal_fulfilled(tref st) const;
+	/// @brief @p alt without its top-level `sometimes` statements that
+	/// are in fulfilled_goals_.
+	tref drop_fulfilled_goals(tref alt) const;
 	/// @brief Run bintree<node>::gc(keep) if the trigger condition is met.
 	/// @param pin Optional caller-held map whose nodes must survive the
 	/// sweep (collect_live_refs cannot see locals).
