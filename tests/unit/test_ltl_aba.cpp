@@ -4291,6 +4291,46 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		}
 	}
 
+	// Over finite traces a comparison of a later fixed step with step t, of
+	// a type that is not split into its values, reads its held copy under
+	// since or trigger too, where it was refused, and before the fixed step
+	// the value ahead: the operator's tester reads the future, before the
+	// rewrite and after it. A bitvector of a few bits is split, and its
+	// tester reads no future.
+	TEST_CASE("over finite traces a wide fixed step under since or trigger "
+		"reads its held copy")
+	{
+		finite_reading finite;
+		auto is_past = [](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
+		};
+		for (const char* src : {
+			"G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))",
+			"G((o2[t]:bv[1] = 1) T (o1[t]:bv[3] != i1[2]:bv[3]))" })
+		{
+			CAPTURE(src);
+			tref fm = parse_wff_or_fail(src);
+			REQUIRE(fm != nullptr);
+			tref past = tau::get(fm).find_top(is_past);
+			REQUIRE(past != nullptr);
+			CHECK(past_operands_read_ahead<node_t>(tau::get(past)[0]));
+			auto held = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(held.has_value());
+			CHECK(tau::get(held.value()).to_str().find("o__ltl_ctr_hold0__")
+				!= std::string::npos);
+			tref after = tau::get(held.value()).find_top(is_past);
+			REQUIRE(after != nullptr);
+			CHECK(past_operands_read_ahead<node_t>(tau::get(after)[0]));
+		}
+		tref split = parse_wff_or_fail(
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))");
+		REQUIRE(split != nullptr);
+		tref past = tau::get(split).find_top(is_past);
+		REQUIRE(past != nullptr);
+		CHECK(!past_operands_read_ahead<node_t>(tau::get(past)[0]));
+	}
+
 	// Under since, a comparison of a later fixed step of a few bits with
 	// step t is split into the values of the fixed step over finite
 	// traces. Each value stands

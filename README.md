@@ -1609,7 +1609,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, the command ends with an internal error, never with UNKNOWN (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat` (unless `ltl-simplification` is a SAT level), and a strategy still above it is used, with a warning; the verdict never depends on it (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of the deprecated qlt semantic revision of `pwr-semantic`, whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
-| `ltl-fixed-step-split-max-bits` | 2 | Over finite traces only: the widest bitvector whose later fixed step, compared with step `t` inside `S` or `T`, is split into its values; each bit doubles the cases, and a wider one is refused there. Over infinite traces such a fixed step always reads a held copy, and the option has no effect (0 = never split, at most 16; a larger value is an error). |
+| `ltl-fixed-step-split-max-bits` | 2 | Over finite traces only: the widest bitvector whose later fixed step, compared with step `t` inside `S` or `T`, is split into its values; each bit doubles the cases, and a wider one, or one of any other type, reads a held copy there. Over infinite traces such a fixed step always reads a held copy, and the option has no effect (0 = never split, at most 16; a larger value is an error). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
@@ -2104,15 +2104,16 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   keeps it, and before that step the value ahead. Over infinite traces it
   does so in a formula with `S` or `T` too, where the value ahead delays
   its clause (see the forward references under
-  [Full LTL operators](#full-ltl-operators)). Over finite traces the
-  delayed clause would ask nothing at the steps the trace may end within,
-  so inside `S` or `T` a later fixed step of a bitvector of at most
-  `ltl-fixed-step-split-max-bits` bits (2 by default) is split into its
-  values instead, one case per value, and a wider one is refused, as a
-  forward reference in such a clause is there. The split repeats its
-  latches and the testers of `S` and `T` for each value: `ltlsynt` can
-  take minutes on a 2-bit one, where the held copy takes about a second,
-  which is why infinite traces never split.
+  [Full LTL operators](#full-ltl-operators)). Over finite traces no clause
+  is delayed: the comparison alone reads the value ahead, false where the
+  trace ends before the fixed step, inside `S` or `T` too, whose tester
+  then reads the future, as one over a future operand does. There a later
+  fixed step of a bitvector of at most `ltl-fixed-step-split-max-bits`
+  bits (2 by default) is split into its values instead, one case per
+  value; a wider one, or one of any other type, reads its held copy. The
+  split repeats its latches and the testers of `S` and `T` for each value:
+  `ltlsynt` can take minutes on a 2-bit one, where the held copy takes
+  about a second, which is why infinite traces never split.
 - **No `X` operator**: `X` is not a keyword. In `G(X o1[t] = 1)` it is read
   as a variable `X` conjoined with `o1[t]`, and a warning says so (the same
   for `Y`); a specification command then refuses the free variable `X`. A next-step
@@ -5239,7 +5240,7 @@ over the variable:
 |     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a run that stops before them, or a program that cannot be built is an internal error, but for a verdict decided on the parts that share no output, whose whole program run cannot express: then the program of each part is run, and the verdict stands with a warning; a formula that looks back as many steps or more is not checked, with a warning (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of the deprecated qlt semantic revision of pwr-semantic; a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
-|     --ltl-fixed-step-split-max-bits | over finite traces only: widest bitvector whose later fixed step, compared with step t inside since or trigger, is split into its values; a wider one is refused there. Over infinite traces such a fixed step always reads a held copy (default 2; 0 = never split, at most 16) |
+|     --ltl-fixed-step-split-max-bits | over finite traces only: widest bitvector whose later fixed step, compared with step t inside since or trigger, is split into its values; a wider one, and any other type, reads a held copy there, as every fixed step does over infinite traces (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 | -O, --ltl-window-max-paths    | no effect: the strategy paths the multi-step window oracle examines per check are not capped (default 0) |
@@ -5793,9 +5794,9 @@ every assignment of them; a larger game answers UNKNOWN. 30 by default,
 which is also the most: a larger value is refused, and 0 is read as 30.
 * `ltl-fixed-step-split-max-bits`: over finite traces only, the widest
 bitvector whose later fixed step, compared with step `t` inside `S` or `T`,
-is split into its values, one case per value; a wider one is refused there.
-Over infinite traces such a fixed step always reads a held copy, and the
-option has no effect. 2 by default, 0 never splits, and a value above 16
+is split into its values, one case per value; a wider one, or one of any
+other type, reads a held copy there. Over infinite traces such a fixed step
+always reads a held copy, and the option has no effect. 2 by default, 0 never splits, and a value above 16
 is refused.
 * `ltl-compositional`: Can be on/off. Decides and runs the parts of a
 conjunction that share no output each for itself (see

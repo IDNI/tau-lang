@@ -414,9 +414,9 @@ struct api {
 	/**
 	 * @brief Over finite traces only: widest bitvector whose later fixed
 	 * step, compared with step t inside since or trigger, is split into its
-	 * values (`ltl_fixed_step_split_max_bits_param`); a wider one is
-	 * refused there. Over infinite traces such a fixed step always reads a
-	 * held copy. Default 2, 0 = never split, read as at most 16.
+	 * values (`ltl_fixed_step_split_max_bits_param`); a wider one, and any
+	 * other type, reads a held copy there, as every such fixed step does
+	 * over infinite traces. Default 2, 0 = never split, read as at most 16.
 	 */
 	static void set_ltl_fixed_step_split_max_bits(size_t n);
 	/**
