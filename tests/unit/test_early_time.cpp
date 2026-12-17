@@ -79,6 +79,34 @@ bool rewrite_round_trips(const std::string& src) {
 
 constexpr size_t never = early_time_never;
 
+// The limit @p f reached, run as a command whose time limit passed before
+// it started, with a whole poll period of polls before the next check;
+// none when @p f returned.
+template <typename F>
+limit_kind past_the_time_limit(F&& f) {
+	const size_t saved = time_limit_param;
+	time_limit_param = 1;
+	limit_kind reached = limit_kind::none;
+	{
+		limits_scope command;
+		limits().deadline = limits_state::clock::now();
+		limits_countdown = limits_poll_period;
+		try { f(); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	time_limit_param = saved;
+	return reached;
+}
+
+// `(always o1[t] = 0) && (always o2[t] = 0) && ...` with n conjuncts
+std::string many_conjuncts(size_t n) {
+	std::string s;
+	for (size_t i = 0; i < n; ++i)
+		s += std::string(i ? " && " : "") + "(always o"
+			+ std::to_string(i % 3 + 1) + "[t] = 0)";
+	return s;
+}
+
 } // namespace
 
 TEST_SUITE("early_time_guard_bound") {
@@ -868,6 +896,30 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( rewritten("F (o1[t-1] = o1[t]) && ((G o3[t] = 0) || "
 			"(G o2[t] = 0))") == "F ([t > 0] && o1[t-1] = o1[t]) && "
 			"(always o3[t] = 0 || always o2[t] = 0)." );
+	}
+}
+
+// The analysis built no node, so no limit poll reached it: with thousands
+// of top-level conjuncts it ran past a time limit
+TEST_SUITE("early_time_uncovered_reads_limits") {
+	TEST_CASE("a time limit already passed stops the walk over many conjuncts") {
+		tref w = written(many_conjuncts(5000));
+		REQUIRE( w != nullptr );
+		CHECK( past_the_time_limit([&] {
+			early_time_uncovered_reads<node_t>(w); }) == limit_kind::time );
+	}
+	TEST_CASE("control: a few conjuncts poll too seldom to reach the limit") {
+		tref w = written(many_conjuncts(3));
+		REQUIRE( w != nullptr );
+		CHECK( past_the_time_limit([&] {
+			CHECK( early_time_uncovered_reads<node_t>(w).empty() ); })
+			== limit_kind::none );
+	}
+	TEST_CASE("control: the reads are the same with a guard among many") {
+		auto r = uncovered("always o1[t-1] = 0 && always o2[t] = 0 && "
+			"always o3[t] = 0");
+		REQUIRE( r.size() == 1 );
+		CHECK( r[0].lookback == 1 );
 	}
 }
 

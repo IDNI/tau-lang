@@ -1374,11 +1374,30 @@ std::vector<early_time_read> early_time_uncovered_reads(tref spec) {
 	for (const auto& [fm, body] : fms) {
 		trefs cs;
 		conjuncts<node>(fm, cs);
-		for (size_t i = 0; i < cs.size(); ++i) {
+		// the steps each conjunct is true on, once; the steps the others
+		// guard one conjunct on are the intersection of those before it
+		// (pre) and those after it (suf), not a pass over all the others
+		const size_t m = cs.size();
+		std::vector<step_set> pre(m + 1, step_set::all()),
+			suf(m + 1, step_set::all());
+		std::vector<step_set> own;
+		own.reserve(m);
+		for (size_t j = 0; j < m; ++j) {
+			poll_limits();
+			own.push_back(true_steps<node>(cs[j]));
+		}
+		for (size_t j = 0; j < m; ++j) {
+			poll_limits();
+			pre[j + 1] = intersect(pre[j], own[j]);
+		}
+		for (size_t j = m; j-- > 0; ) {
+			poll_limits();
+			suf[j] = intersect(suf[j + 1], own[j]);
+		}
+		for (size_t i = 0; i < m; ++i) {
+			poll_limits();
 			// the other top-level conjuncts guard this one
-			step_set C = step_set::all();
-			for (size_t j = 0; j < cs.size(); ++j) if (j != i)
-				C = intersect(C, true_steps<node>(cs[j]));
+			step_set C = intersect(pre[i], suf[i + 1]);
 			tref st = cs[i];
 			auto f = [&](tref v, size_t first) {
 				const size_t k = lookback_of<node>(v);
