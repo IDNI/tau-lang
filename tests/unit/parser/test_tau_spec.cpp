@@ -370,6 +370,52 @@ TEST_SUITE("TauSpecGet") {
 		CHECK( fm_r.has_value() );
 	}
 
+	TEST_CASE("a continuation after a blank or comment line joins the part before it") {
+		// A blank or comment-only line parses on its own but holds no
+		// spec part; it must not hide the part before it from a
+		// continuation line that follows. ("\n" is one empty line:
+		// parse() reads its text line by line.)
+		for (const std::vector<std::string>& gap : {
+			std::vector<std::string>{ "\n" },
+			std::vector<std::string>{ "# gap" },
+			std::vector<std::string>{ "   ", "# one", "\n", "# two" } })
+		{
+			tau_spec<node_t> spec;
+			REQUIRE( spec.parse("o1[t] = 0") );
+			for (const auto& line : gap) REQUIRE( spec.parse(line) );
+			CHECK( spec.parse("&& o2[t] = 0.") );
+			CHECK( spec.errors().empty() );
+			auto fm_r = spec.get();
+			REQUIRE( fm_r.has_value() );
+			// one main, holding both conjuncts
+			auto m = tt(fm_r.value()) | tau::main;
+			REQUIRE( m.has_value() );
+			const std::string s = tau::get(m.value()).to_str();
+			CHECK( s.find("o1") != std::string::npos );
+			CHECK( s.find("o2") != std::string::npos );
+		}
+	}
+
+	TEST_CASE("a continuation in one parse() call after a blank line") {
+		tau_spec<node_t> spec;
+		CHECK( spec.parse("o1[t] = 0\n\n# gap\n&& o2[t] = 0.\n") );
+		CHECK( spec.errors().empty() );
+		auto fm_r = spec.get();
+		REQUIRE( fm_r.has_value() );
+		auto m = tt(fm_r.value()) | tau::main;
+		REQUIRE( m.has_value() );
+		CHECK( tau::get(m.value()).to_str().find("o2")
+			!= std::string::npos );
+	}
+
+	TEST_CASE("a blank line between two complete mains still gives two mains") {
+		tau_spec<node_t> spec;
+		CHECK( spec.parse("o1[t] = 0.") );
+		CHECK( spec.parse("\n") );
+		CHECK( spec.parse("o2[t] = 0.") );
+		CHECK( !spec.get().has_value() );
+	}
+
 	TEST_CASE("a line failing alone and with the previous part reports the error") {
 		// parse_with_prev_part's failure path: the combined text is no
 		// continuation either, so the original error surfaces.
