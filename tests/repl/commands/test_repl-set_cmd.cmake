@@ -150,9 +150,6 @@ add_repl_test(set_cmd-ba_option_change_drops_normalizer_cache
 add_repl_test(set_cmd-preprocessing_off "set preprocessing off" "preprocessing: *false")
 add_repl_test(set_cmd-ba_component_factoring_off "set ba-component-factoring off" "ba-component-factoring: *false")
 add_repl_test(set_cmd-cqe_max_clauses "set cqe-max-clauses 7" "cqe-max-clauses: *7")
-add_repl_test(set_cmd-tref_budget "set tref-budget 5000000"
-	"tref-budget: *5000000")
-add_repl_test(set_cmd-tref_budget_soft "set tref-budget-soft 50" "tref-budget-soft: *50")
 # a flag value that is no on/off spelling leaves the option as it was
 add_repl_test(set_cmd-bool_invalid_value "set status maybe"
 	"does not take the value.*name=status" NO_FAIL_REGEX)
@@ -164,10 +161,6 @@ add_repl_test(set_cmd-ba_flag_invalid_value "set bv-blasting maybe"
 	"does not take the value.*name=bv-blasting" REQUIRES bv NO_FAIL_REGEX)
 # a count option with a documented range refuses a value outside it, so the
 # value `get` shows is the one in force
-add_repl_test(set_cmd-tref_budget_soft_out_of_range "set tref-budget-soft 0"
-	"outside 1\\.\\.100" NO_FAIL_REGEX)
-add_repl_test(set_cmd-tref_budget_soft_above_100 "set tref-budget-soft 500"
-	"outside 1\\.\\.100" NO_FAIL_REGEX)
 add_repl_test(set_cmd-fixed_step_split_bits_above_16
 	"set ltl-fixed-step-split-max-bits 17" "outside 0\\.\\.16" NO_FAIL_REGEX)
 add_repl_test(set_cmd-ltl_max_game_aps_above_30
@@ -192,5 +185,3 @@ add_repl_test(set_cmd-bv_defelim_max_atoms_zero_and_in_range
 	"set bv-defelim-max-atoms 0. get bv-defelim-max-atoms. set bv-defelim-max-atoms 30. get bv-defelim-max-atoms"
 	"bv-defelim-max-atoms: *0[\r\n].*bv-defelim-max-atoms: *30"
 	NO_FAIL_REGEX REQUIRES bv)
-add_repl_test(set_cmd-tref_budget_soft_in_range
-	"set tref-budget-soft 50. get tref-budget-soft" "tref-budget-soft: *50")

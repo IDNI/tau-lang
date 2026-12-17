@@ -415,16 +415,18 @@ inline bool refutes_specification(const report& rep) {
 }
 
 /// Whether @p rep failed on a limit the user sets: time (an error with a
-/// timeout, as a bounded call gives it, or a time budget that ran out) or
-/// memory (the tree node budget, --tref-budget).
-/// Such a failure says nothing against the verdict. A time budget is noted
+/// timeout, as a bounded call gives it, or a time budget that ran out), or
+/// a time or memory limit of the command reached (the tree store counts
+/// under the memory limit). Such a failure says nothing against the
+/// verdict. A time budget is noted
 /// only for a question past the time the user gave it (bv-solve-timeout);
 /// a child that ended without an answer notes none and is an internal
 /// error (bv_bounded_verdict).
 template <NodeType node>
 bool user_limit_met(const report& rep) {
 	return report_has_attr(rep, label::timeout)
-		|| !time_budget_exhausted().empty() || over_tref_budget<node>();
+		|| !time_budget_exhausted().empty()
+		|| limits_scope::reached() != limit_kind::none;
 }
 
 /// The warning of a check that stopped at @p step, before or during the
@@ -560,8 +562,8 @@ inline bool decided_by_parts(const report& rep) {
  * steps taken before already violate is still a finding.
  *
  * A build or a step that fails on a time or memory limit the user set
- * (@ref self_check_detail::user_limit_met), or a run that reaches the soft
- * mark of the tree node budget, is no finding: the program was not shown
+ * (@ref self_check_detail::user_limit_met), the tree store counting under
+ * the memory limit, is no finding: the program was not shown
  * wrong, so the result is an error carrying that limit's own report, unless
  * the steps taken before it already violate a clause.
  * Nor is a program refused because the encoding of its strategy is too
@@ -741,9 +743,10 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		}
 	} keep_growth_factor;
 	i.gc_growth_factor = 0.0;
-	// nor the sweep a store near the node budget forces: the check stops
-	// at the budget itself, before each step
-	i.sweeps_near_budget = false;
+	// nor the sweep a store near the memory limit forces: the store only
+	// grows while the check runs, and the memory limit, under which it
+	// counts, stops the command
+	i.sweeps_near_memory_limit = false;
 	i.announce_no_output = false;
 	trace<node> tr;
 	std::mt19937 rng(0x5e1fc4ec);
@@ -781,14 +784,8 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	};
 	for (size_t k = 0; k < steps; ++k) {
 		// the trees held here cannot survive a sweep, so the store only
-		// grows: once it reaches the tree node budget the user set, that
-		// limit is met and its own error is the answer
-		if (over_tref_budget<node>()) {
-			limit.error(code::runtime_error, "the self-check stopped at "
-				"step " + std::to_string(i.time_point) + ": "
-				+ tref_budget_message<node>());
-			break;
-		}
+		// grows: it counts under the memory limit of the command, which
+		// stops the check as any work, with that limit's own error
 		auto needed = api<node>::get_inputs_for_step(i);
 		if (!needed.has_value()) {
 			if (user_limit_met<node>(needed.report()))

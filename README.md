@@ -1734,7 +1734,10 @@ operating system, and measures the memory of the process at most every
 
 On every platform the tables tau sizes itself, the BDDs and the tree store,
 are counted as they grow, and what a command adds is never less than what it
-adds to them. When a data game decides a verdict, its BDD over codes holds
+adds to them. The tree store has no limit of its own: a run sweeps the trees
+no live value holds once the store takes three quarters of `memory-limit`,
+whatever the gc knobs say, and a command that reaches the limit all the same
+answers `memory limit reached`. When a data game decides a verdict, its BDD over codes holds
 at most 8,388,608 nodes over at most 1024 variables, and its codes
 tabulate at most 4096 value combinations for one comparison; past any of
 these the game is played
@@ -1867,8 +1870,6 @@ The limits of the engine:
 | `log-max-nodes` | 10000 |
 | `gc-min-size` | 256 |
 | `gc-growth-factor` | 1.5 (<= 0 disables the growth-triggered sweeps) |
-| `tref-budget` | 0 (unlimited) |
-| `tref-budget-soft` | 75 |
 
 A program that `tau compile` builds reads the same variables at start, and
 its command line takes every core and algebra option by its long name beside
@@ -5480,8 +5481,7 @@ searches, and its switches. The table names each default;
 (`--ba-decision-pins` and `--compile-max-table-edges`
 read it as none, `--spec-size-warn` as off, `--ltl-self-check-steps` as no
 check, `--ltl-max-game-aps` as 30 and
-`--ltl-data-fixpoint-rounds` as 4096, and `--tref-budget-soft` takes 1 to
-100); and the two gc knobs keep their
+`--ltl-data-fixpoint-rounds` as 4096); and the two gc knobs keep their
 tuned defaults. Each is also a REPL option of the same name (see [REPL options](#repl-options))
 and reads its variable `TAU_<NAME>` at start (see
 [Options and the environment](#options-and-the-environment)). The flag wins
@@ -5506,8 +5506,6 @@ over the variable:
 | -R, --max-rewrite-rounds      | no effect: time-limit and memory-limit bound rewriting (default 0) |
 | -G, --gc-min-size             | tree-node count floor before gc may trigger (default 256)       |
 | -W, --gc-growth-factor        | gc triggers when node count grows by this factor since last sweep (default 1.5; <= 0 disables the growth-triggered sweeps) |
-| -y, --tref-budget             | cap the live interned tree nodes; an api call that starts with the store at or above the cap fails instead of running (default 0; 0 = unlimited) |
-| -C, --tref-budget-soft        | percentage of `--tref-budget` at which a sweep is forced regardless of the gc growth trigger (default 75; 1 to 100) |
 | -j, --max-consistency-subsets | no effect: the k-ary consistency subset checks per atom group in LTL(ABA) synthesis are not capped (default 0) |
 | -n, --max-cover-products      | no effect: the ABA oracle's mixed-type coverage expansion is not capped (default 0) |
 | -A, --cache-bound             | bound the synthesis caches and the verdict memos keyed on a start time, FIFO eviction (default 4096; 0 = unbounded) |
@@ -5902,8 +5900,8 @@ The other session options are counts. They take a number through
 `set <option> <n>`. A number past what a count can hold is refused, never
 wrapped. `time-limit` and `memory-limit` store a larger value as their ceiling,
 `ltl-fixed-step-split-max-bits` refuses a value above 16,
-`ltl-max-game-aps`, `qlt-t3-cap` and `bv-defelim-max-atoms` one above 30, and
-`tref-budget-soft` one outside 1 to 100. `0` means unlimited, except where
+and `ltl-max-game-aps`, `qlt-t3-cap` and `bv-defelim-max-atoms` one above
+30. `0` means unlimited, except where
 the entry below says otherwise: `spec-size-warn` reads `0` as off,
 `ba-decision-pins` as none, `gc-min-size` as no floor,
 `ltl-max-game-aps`, `qlt-t3-cap` and `bv-defelim-max-atoms` as 30,
@@ -5962,14 +5960,7 @@ start. 256 by default.
 
 * `gc-growth-factor`: gc growth-factor trigger. It takes decimals such as
 `1.5`. 1.5 by default. A value at or below 0 disables the growth-triggered
-sweeps. A store past `tref-budget-soft` still sweeps.
-
-* `tref-budget`: cap on the live interned tree nodes. A command that starts
-with the store at or above the cap fails without running. A command that
-started finishes, also when it ends above the cap. Unlimited by default.
-
-* `tref-budget-soft`: percentage of `tref-budget` at which the interpreter
-sweeps, whatever its gc growth trigger. 75 by default, and 1 to 100.
+sweeps. A store that takes three quarters of `memory-limit` still sweeps.
 
 * `spec-size-warn`: warn when an updated specification exceeds this many
 printed characters. 0 (off) by default.
@@ -6016,8 +6007,8 @@ reached` (see [Time and memory limits](#time-and-memory-limits)). 0 by
 default, no limit.
 
 * `memory-limit`: megabytes a command may add to what tau holds, the
-programs it starts counted whole; past them it answers `memory limit reached`. 0 by default, no
-limit.
+programs it starts counted whole, the interned tree store included; past
+them it answers `memory limit reached`. 0 by default, no limit.
 
 * `ltl-refinement-rounds`: no effect. The ABA-oracle refinement of a
 realizability check (each round blocks an infeasible strategy edge and runs
@@ -6869,8 +6860,8 @@ the type of every variable and constant, as `--print-types` does. Each switch
 and mode has a getter of the same name (`get_charvar()`, `get_preprocessing()`,
 `get_print_types()`, `get_severity()`, ...). The limits of core have
 setters named after their options (`set_block_max_splits`,
-`set_max_enum_steps`, ...; `ltl-refinement-rounds` and `tref-budget-soft`
-have `set_ltl_max_refinement_rounds` and `set_tref_budget_soft_percent`), and
+`set_max_enum_steps`, ...; `ltl-refinement-rounds` has
+`set_ltl_max_refinement_rounds`), and
 so do `ba-decision-pins` and `bv-blastdepth` (`set_ba_decision_pins`,
 `set_max_blast_reentry_depth`). Each has a getter beside it
 (`get_max_enum_steps()`, ...) that reads back the value in force, with a
@@ -6946,7 +6937,7 @@ print(o_stream.get_values())   # ['T', 'F', 'T']
 ```
 
 The module also carries the api's runtime budgets and engine switches under
-the same names (`tau.set_max_enum_steps(1000)`, `tau.set_tref_budget(n)`,
+the same names (`tau.set_max_enum_steps(1000)`,
 `tau.set_time_limit(120)`, `tau.set_preprocessing(False)`, ...), a
 getter for each budget (`tau.get_max_enum_steps()`,
 `tau.get_time_limit()`, `tau.get_gc_growth_factor()`, ...) and every
@@ -6991,10 +6982,10 @@ and `tau_lang.reset()` releases every machine. The JavaScript
 
 The JavaScript module of the WebAssembly build ([`bindings/js`](bindings/js))
 carries the same budgets and switches under the same snake_case names
-(`tau.set_max_enum_steps(1000)`, `tau.set_tref_budget(n)`,
+(`tau.set_max_enum_steps(1000)`, `tau.set_memory_limit(n)`,
 `tau.set_preprocessing(false)`,
 `tau.set_bf_dependence_max_nodes(n)`, `tau.tref_count()`, ...), reads each budget
-back with the getter of the same name (`tau.get_tref_budget()`,
+back with the getter of the same name (`tau.get_memory_limit()`,
 `tau.get_max_enum_steps()`, `tau.get_gc_growth_factor()`, ...), and
 carries every option by name (`tau.option_names()`,
 `tau.set_option("qlt-t3-cap", "5")`, `tau.set_option("qlt-cells-budget", "0")`,

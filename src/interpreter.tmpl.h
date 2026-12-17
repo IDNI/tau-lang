@@ -5732,12 +5732,15 @@ void interpreter<node>::collect_live_refs(std::unordered_set<tref>& keep) const 
 template <NodeType node>
 void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 	const size_t m_pre = tau::m_size();
-	// A store approaching its budget sweeps whatever the growth trigger
-	// says, and even with gc disabled: the alternative is refusing the
-	// next api call over nodes a sweep would have freed. This is the one
-	// place a sweep can be forced, because it is the one place the whole
-	// root set is known -- see collect_live_refs below.
-	if (!sweeps_near_budget || !over_tref_soft_mark<node>()) {
+	// A store near the memory limit sweeps whatever the growth trigger
+	// says, and even with gc disabled: the store counts under that limit,
+	// and the alternative is a command stopped by the limit over nodes a
+	// sweep would have freed. This is the one place a sweep can be forced,
+	// because it is the one place the whole root set is known -- see
+	// collect_live_refs below.
+	if (!sweeps_near_memory_limit
+		|| !tree_store_near_memory_limit<node>())
+	{
 		if (gc_growth_factor <= 0.0) return;
 		// Floor: don't sweep until M is non-trivially large. Bounds peak
 		// size for any workload (a sweep fires no later than
@@ -8627,16 +8630,14 @@ private:
 	const carry_fn carry;
 	bool exhausted = false;
 
-	// Whether the store has reached the tree node budget; the fold checks
-	// before each case of its split and each step it reads. It checks the
-	// limits of the command there too, which throw when one is reached.
+	// Whether the fold has stopped; it checks before each case of its
+	// split and each step it reads. It checks the limits of the command
+	// there, which throw when one is reached: the tree store counts under
+	// the memory limit, and the command's boundary answers it.
 	bool stopped() {
 		if (exhausted) return true;
 		check_limits();
-		if (!over_tref_budget<node>()) return false;
-		failure = tref_budget_message<node>();
-		exhausted = true;
-		return true;
+		return false;
 	}
 	std::map<std::pair<tref, int_t>, tref> at_memo;
 	// the steps of a past operator known from `anchor` up to it, and of a

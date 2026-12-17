@@ -344,7 +344,7 @@ def get_limit(name: str) -> int:
 
 def set_gc_growth_factor(factor: float) -> None:
     """Growth factor of the gc trigger; <= 0 turns off the growth-triggered
-    sweeps (a store near its tref budget still sweeps)."""
+    sweeps (a store near the memory limit still sweeps)."""
     _load().tau_lang_set_gc_growth_factor(factor)
     _raise_if_failed()
 

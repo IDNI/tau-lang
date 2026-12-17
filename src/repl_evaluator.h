@@ -399,8 +399,8 @@ private:
 
 	/// @brief Evaluate the single command @p n and store its result in the
 	/// history. A command other than a control command (quit, clear, help,
-	/// version, get, set, enable, disable, toggle, reset) is refused while
-	/// the tref budget is exceeded.
+	/// version, get, set, enable, disable, toggle, reset) runs under the
+	/// time and memory limits.
 	/// @param read The time reading the command took, its share of the
 	/// reading of its line (reading_share): it counts in the command's time
 	/// limit.
