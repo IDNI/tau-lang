@@ -729,7 +729,19 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// Run update if update stream is present and unequal to 0. Only the
 	// report is wanted here -- step()'s own value is the outputs map, not
 	// the embedded revision's verdict -- so merge it in and drop the value.
-	if (tref update = get_update<node>(i, output.value()); update) {
+	tref update = get_update<node>(i, output.value());
+	// An update with a time t outside every temporal operator is too
+	// open, as update() refuses it: it is not performed, the step is taken
+	// and the refusal is a warning beside its outputs. Any other error
+	// stops the run.
+	auto refused = update ? update_time_refusal<node>(i, update)
+		: result<bool>{};
+	if (update && refused.has_error()) {
+		demote_errors_with_code(refused.report(), code::invalid_argument);
+		r.merge(std::move(refused));
+		if (r.has_error()) return r;
+	}
+	else if (update) {
 		auto written = implicit_always_update_warnings<node>(i);
 		auto updated = i.update(update);
 		// An update that gives a stream of the run another type is

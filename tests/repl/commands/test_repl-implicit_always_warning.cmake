@@ -60,12 +60,25 @@ add_repl_test(implicit_always_warning-realizable_past_only
 	"${_iaw_one} [(]value=[^\n]*o1\\[t\\]:sbf = 0[^\n]*[)]\n.*%1: T[\r\n]"
 	FAIL_REGEX "${_iaw_once}" NO_TRACE REQUIRES ltlsynt)
 
-# An update is read like a specification: the run warns once, when it reads
-# the update o2[t] = 1, and o2 is 1 from the next step on.
-add_multiline_repl_test(implicit_always_warning-run_update_warns
-	"u\\[0\\] *:= [^\n]*\n.*${_iaw_one} [(]value=o2\\[t\\]:sbf = 1[)]\n.*o2\\[1\\] := 1"
+# An update is a specification: the update o2[t] = 1 the run reads from u is
+# too open, as api::update finds it. It is not performed, and the run goes on
+# under its specification: o2 never gets a value, and o1 has one at step 2.
+add_multiline_repl_test(implicit_always_warning-run_update_free_t_refused
+	"u\\[0\\] *:= [^\n]*\n.*${_open}.*o1\\[2\\] := 0"
 	STDIN "disable benchmarks\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0).\\no2[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "${_iaw_once}")
+	FAIL_REGEX "o2\\[[0-9]\\] := |Updated specification|no future temporal operator|Error")
+# Control: the same update under always is performed, and o2 is 1 from the
+# next step on.
+add_multiline_repl_test(implicit_always_warning-run_update_under_always_applies
+	"Updated specification.*o2\\[1\\] := 1"
+	STDIN "disable benchmarks\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0).\\nG(o2[t]:sbf = 1).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "too open|no future temporal operator|Error")
+# Control: a rule with a free t on another input of the step is a value, not
+# the update: the update under always that u carries beside it is performed.
+add_multiline_repl_test(implicit_always_warning-run_update_beside_open_value_applies
+	"Updated specification.*o2\\[1\\] := 1"
+	STDIN "disable benchmarks\\nrun 3 steps G(u[t] = i1[t] && o5[t]:tau = i2[t]:tau) && G(o1[t]:sbf = 0).\\nG(o2[t]:sbf = 1).\\no9[t]:sbf = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "too open|Error")
 
 # A rule of type tau on an input that is no update is a value: no warning,
 # at no step.

@@ -13128,6 +13128,53 @@ std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i) {
 	return lines;
 }
 
+// The refusal of an update that a run reads from the update stream u when a
+// rule it came from reads a time t outside every temporal operator: a
+// revision is a specification, no implicit always is read into one, and
+// api::update refuses such a revision with this error (check_spec_time). The
+// value of u reaches update() normalized into an always, so the rules of type
+// tau that the inputs of the step carry are checked as written, as
+// implicit_always_update_warnings reads them. A rule is a source of
+// @p update only when every stream it names is one @p update names: a rule
+// on another input of the step is a value, and refuses nothing. Of several
+// refusals, the first in the order of the rules' text, whatever the order of
+// the memory. Holds true when nothing is refused.
+template <NodeType node>
+result<bool> update_time_refusal(interpreter<node>& i, tref update) {
+	using tau = tree<node>;
+	std::set<std::string> update_streams;
+	for (tref v : tau::get(update).select_all(is_child<node, tau::io_var>))
+		update_streams.insert(get_var_name<node>(v));
+	std::map<std::string, tref> refused;
+	for (const auto& [var, val] : i.memory) {
+		if (!tau::get(var).is(tau::bf)) continue;
+		tref v = tau::trim(var);
+		const tau& tv = tau::get(v);
+		if (!tv.is(tau::variable) || !tv.child_is(tau::io_var)
+			|| !tv[0].is_input_variable()) continue;
+		if (!is_io_initial<node>(v) || get_io_time_point<node>(v)
+			!= i.time_point - 1) continue;
+		if (i.ctx.type_of(var)
+			!= get_ba_type_id<node>(tau_type<node>())) continue;
+		if (get_var_name<node>(v) == "this") continue;
+		tref rule = unpack_tau_constant<node>(val);
+		if (!rule) continue;
+		bool source = true;
+		for (tref s : tau::get(rule).select_all(
+			is_child<node, tau::io_var>))
+				source = source && update_streams.contains(
+					get_var_name<node>(s));
+		if (!source || !check_spec_time<node>(rule).has_error())
+			continue;
+		refused.emplace(TAU_TO_STR(rule), rule);
+	}
+	if (refused.empty()) {
+		result<bool> r;
+		return r.with_value(true);
+	}
+	return check_spec_time<node>(refused.begin()->second);
+}
+
 // B5 diagnostic: a rule arriving on a tau-typed input stream while the
 // update stream u solves to 0 vanishes silently -- the update trigger never
 // fires (solution_with_max_update cannot always maximize u, e.g. during the
@@ -13399,25 +13446,50 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 				{
 					LOG_DEBUG << "Output u carries a spec update: "
 						<< LOG_FM(update);
-					auto written =
-						implicit_always_update_warnings(intrprtr);
-					auto updated = limited_step<node>([&] {
-						return intrprtr.update(update);
+					// An update with a time t outside every
+					// temporal operator is too open, as in
+					// api::update: it is not performed, and,
+					// as in api::step, the refusal is a
+					// warning of the step and the run goes on.
+					// Any other error stops the loop.
+					auto refused = limited_step<node>([&] {
+						return update_time_refusal<node>(
+							intrprtr, update);
 					});
-					for (const auto& w : written) LOG_WARNING << w;
-					// An update that gives a stream of the
-					// run another type is declined with a
-					// warning, as in api::step, and the run
-					// goes on. Any other error is a broken
-					// invariant, not an ordinary rejection,
-					// and must stop the loop.
-					demote_errors_with_code(updated.report(),
-						code::type_error);
-					if (updated.report().has_error()) {
-						r.merge(std::move(updated));
-						return r;
+					if (refused.has_error()) {
+						demote_errors_with_code(
+							refused.report(),
+							code::invalid_argument);
+						if (refused.report().has_error()) {
+							r.merge(std::move(refused));
+							return r;
+						}
+						hand_over(std::move(refused).report());
+					} else {
+						auto written =
+							implicit_always_update_warnings(
+								intrprtr);
+						auto updated = limited_step<node>([&] {
+							return intrprtr.update(update);
+						});
+						for (const auto& w : written)
+							LOG_WARNING << w;
+						// An update that gives a stream of
+						// the run another type is declined
+						// with a warning, as in api::step,
+						// and the run goes on. Any other
+						// error is a broken invariant, not
+						// an ordinary rejection, and must
+						// stop the loop.
+						demote_errors_with_code(
+							updated.report(),
+							code::type_error);
+						if (updated.report().has_error()) {
+							r.merge(std::move(updated));
+							return r;
+						}
+						hand_over(std::move(updated).report());
 					}
-					hand_over(std::move(updated).report());
 				}
 			}
 		}

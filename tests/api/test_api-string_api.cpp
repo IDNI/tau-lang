@@ -1751,7 +1751,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		auto out0 = tau_api::step(i, inputs);
 		REQUIRE( out0.has_value() );
 		inputs.clear();
-		inputs[stream_at{ "i9", 1 }] = "o8[t] = 0";
+		inputs[stream_at{ "i9", 1 }] = "always o8[t] = 0";
 		auto out1 = tau_api::step(i, inputs);
 		REQUIRE( out1.has_value() );
 		// the accepted update echoes on the u output

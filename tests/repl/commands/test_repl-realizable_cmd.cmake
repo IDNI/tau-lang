@@ -1595,7 +1595,7 @@ add_multiline_repl_test(realizable_cmd-control_game_revisions_keep_an_output_the
 # makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-update_cannot_choose_a_nonzero_constant_again
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o1\\[3\\] := 0"
-	STDIN "run 4 steps o1[t]:sbf = <:c>:sbf && u[t] = i1[t].\\nF\\no2[t]:sbf = <:c>:sbf && <:c>:sbf != 0\\nF\\nF\\nq\\n"
+	STDIN "run 4 steps o1[t]:sbf = <:c>:sbf && u[t] = i1[t].\\nF\\nalways (o2[t]:sbf = <:c>:sbf && <:c>:sbf != 0)\\nF\\nF\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|o2\\[[0-9]\\] :=|pdated specification")
 # A patch the run cannot satisfy at its value of the constant is declined:
 # o[t] & <:c> != 0 is false for every o at <:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0, whatever it replaces.
@@ -1605,7 +1605,7 @@ add_multiline_repl_test(realizable_cmd-update_cannot_choose_a_nonzero_constant_a
 # makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-patch_false_at_the_chosen_constant_is_declined
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o\\[2\\] := 0"
-	STDIN "run 3 steps u[t] = i[t] && o[t]:sbf = <:c>.\\nF.\\no[t]:sbf & <:c> != 0.\\nF.\\nq\\n"
+	STDIN "run 3 steps u[t] = i[t] && o[t]:sbf = <:c>.\\nF.\\nalways o[t]:sbf & <:c> != 0.\\nF.\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|pdated specification")
 
 # Review of the named values. 1: the abstraction lets the environment set
