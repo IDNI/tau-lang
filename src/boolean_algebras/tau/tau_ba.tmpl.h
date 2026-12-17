@@ -1370,6 +1370,33 @@ static result<tref> decided_condition(tref cond) {
 	memo.emplace(cond, d);
 	return r.with_value(d);
 }
+
+// The refusal of a set of programs @p x whose formula, with its definitions
+// applied, reads a stream at a fixed step before step 0, else nothing. A
+// program of the set plays its specification from step 0, so the set is
+// anchored there, as a specification is, and such a read is refused as
+// there (stream_before_start_message): no program plays that step. The
+// emptiness of a set is no zero test of a constant of type tau, whose past
+// the system chooses. A constant compared inside the formula keeps its own
+// reading: select_top does not look inside a constant.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static result<void> set_read_before_start_refusal(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	result<void> r;
+	if (!x.is_program_set()) return r;
+	tref m = expanded_main(x);
+	if (!m) return r;
+	for (tref v : tau::get(m).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
+			return r.with_error(code::unsupported_operation, "a "
+				"program-set literal is a specification its programs "
+				"play from step 0: the stream position "
+				+ tau::get(v).to_str() + " is before step 0, which no "
+				"run plays");
+	return r;
+}
 } // namespace tau_ba_detail
 
 // The reading of an update the run carries (read_with_run): whether its
@@ -1407,6 +1434,8 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 		return run_normalizes_to(*this, false);
 	if (result<bool> r;
 		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
+	if (result<bool> r; !r.merge_ok(
+		tau_ba_detail::set_read_before_start_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is empty or not
 	// according to the constant's value: deciding it with a value chosen
 	// for it alone answers another question. Where no condition on the
@@ -1503,6 +1532,8 @@ result<bool> tau_ba<BAs...>::is_one() const {
 		return run_normalizes_to(*this, true);
 	if (result<bool> r;
 		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
+	if (result<bool> r; !r.merge_ok(
+		tau_ba_detail::set_read_before_start_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is every program or
 	// not according to the constant's value: it is one exactly when its
 	// complement is empty, a condition that is a verdict only when it is
