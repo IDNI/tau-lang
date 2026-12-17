@@ -180,16 +180,20 @@ struct fresh_element_ledger {
 	std::map<uintptr_t, size_t> committed_index;
 
 	// Marks value as ledger-expressed for the rest of this run, recording a
-	// generator entry (disjoint_from = every value committed before it) so
-	// consult() can still answer a later monotone-scope question about it.
+	// generator entry (disjoint_from = every value committed before it, in
+	// DEBUG builds) so consult() can still answer a later monotone-scope
+	// question about it.
 	// Returns the generator index. The key is the node's address, so the
 	// node must stay rooted while the ledger lives: ledger_commit_witness,
 	// the one caller, pins it first.
 	size_t register_committed(tref value) {
+		// disjoint_from is read by consult() in DEBUG builds only. Copying
+		// every earlier value per commit made the commits quadratic, so
+		// other builds record it empty.
 		trefs committed;
-		committed.reserve(committed_index.size());
-		for (auto& [key, idx] : committed_index)
-			committed.push_back(generators.at(idx).value);
+		DBG(committed.reserve(committed_index.size());
+		for (const auto& kv : committed_index)
+			committed.push_back(generators.at(kv.second).value);)
 		size_t index = mint(value, std::move(committed));
 		committed_index.emplace(reinterpret_cast<uintptr_t>(value), index);
 		return index;

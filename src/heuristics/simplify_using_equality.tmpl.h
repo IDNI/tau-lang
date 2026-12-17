@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <functional>
+#include <queue>
+
 #include "union_find_with_sets.h"
 
 #undef LOG_CHANNEL_NAME
@@ -176,35 +179,51 @@ void simplify_using_equality_sort_atms(auto& conjs) {
 				reads[i].insert(v);
 		}
 	}
-	// j depends on i when j reads a variable i defines.
+	// j depends on i when j reads a variable i defines. The readers of each
+	// variable are indexed once, so a definition meets only the assignments
+	// that read what it defines, not every other assignment.
+	subtree_map<node, std::vector<size_t>> readers_of;
+	for (size_t j = 0; j < n_assign; ++j)
+		for (tref v : reads[j]) readers_of[v].push_back(j);
 	std::vector<size_t> indegree(n_assign, 0);
 	std::vector<std::vector<size_t>> dependents(n_assign);
+	// the last definition that listed j as a dependent, plus one: j reading
+	// two variables i defines is still one edge
+	std::vector<size_t> listed_by(n_assign, 0);
 	for (size_t i = 0; i < n_assign; ++i)
-		for (size_t j = 0; j < n_assign; ++j) {
-			if (i == j) continue;
-			bool dep = false;
-			for (tref v : defines[i])
-				if (reads[j].contains(v)) { dep = true; break; }
-			if (dep) { dependents[i].push_back(j); ++indegree[j]; }
+		for (tref v : defines[i]) {
+			auto it = readers_of.find(v);
+			if (it == readers_of.end()) continue;
+			for (size_t j : it->second) {
+				if (i == j || listed_by[j] == i + 1) continue;
+				listed_by[j] = i + 1;
+				dependents[i].push_back(j);
+				++indegree[j];
+			}
 		}
 	std::vector<tref> ordered;
 	ordered.reserve(n_assign);
-	std::vector<bool> placed(n_assign, false);
 	// Kahn's algorithm, always taking the lowest ready index so that
-	// independent assignments keep their input order.
+	// independent assignments keep their input order; a min-heap of the
+	// ready indices gives that without scanning all assignments per pick.
+	std::priority_queue<size_t, std::vector<size_t>, std::greater<size_t>>
+		ready;
+	for (size_t i = 0; i < n_assign; ++i)
+		if (indegree[i] == 0) ready.push(i);
+	std::vector<bool> placed(n_assign, false);
 	while (ordered.size() < n_assign) {
-		size_t pick = n_assign;
-		for (size_t i = 0; i < n_assign; ++i)
-			if (!placed[i] && indegree[i] == 0) { pick = i; break; }
-		if (pick == n_assign) {
+		if (ready.empty()) {
 			// A cycle among the remaining assignments: keep their order.
 			for (size_t i = 0; i < n_assign; ++i)
 				if (!placed[i]) ordered.push_back(conjs[i]);
 			break;
 		}
+		const size_t pick = ready.top();
+		ready.pop();
 		placed[pick] = true;
 		ordered.push_back(conjs[pick]);
-		for (size_t j : dependents[pick]) --indegree[j];
+		for (size_t j : dependents[pick])
+			if (--indegree[j] == 0) ready.push(j);
 	}
 	for (size_t i = 0; i < n_assign; ++i) conjs[i] = ordered[i];
 }
