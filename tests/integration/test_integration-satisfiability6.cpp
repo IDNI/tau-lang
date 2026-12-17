@@ -1385,7 +1385,63 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		REQUIRE(res.has_value());
 		CHECK(res.value().second <= 3);
 	}
+
+	// The same block one delay away from the flag: o2[t] = o1[t-1], and
+	// the flag asks o2[t] != 0. chi_1 adds the states with o1[1] != 0, and
+	// chi_2 the states where B != 0 alone lets the flag down, so both the
+	// implication of chi_1 by chi_2 and the one before it ask whether
+	// B != 0, and chi_2 is a new tree; the next step repeats chi_2. Two
+	// undecided steps in a row do not end the search: it takes the third
+	// step and keeps its fixpoint.
+	TEST_CASE("the chi search steps past undecided implications in a row") {
+		tref chi_base = spec_always_body("always (o2[t]:tau = "
+			"o1[t-1]:tau && o1[t]:tau <= "
+			"{ always (i1[t]:qlt > <:c>:qlt"
+			" && i3[t]:sbf & <:d>:sbf = 0) }:tau).");
+		tref st = spec_always_body("always (o2[t]:tau != 0).");
+		REQUIRE(chi_base != nullptr);
+		REQUIRE(st != nullptr);
+		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
+			initials, 1);
+		REQUIRE(res.has_value());
+		CHECK(res.value().second <= 4);
+	}
 #endif // TAU_PACK_HAS_BA_QLT && TAU_PACK_HAS_BA_SBF
+
+	// The chi search sets itself no bound: only the user's limits end a
+	// chain that has not reached its fixpoint. No chain that never converges
+	// can be written here (the note at the top of satisfiability.tmpl.h
+	// argues the chains of the decided algebras become constant), so the
+	// case takes a chain whose first fixpoint test comes after a million
+	// steps, the identity of the case past step 500 with a lookback of a
+	// million, and a command whose time limit has passed: the search polls
+	// the limits at every step and ends with the time limit.
+	TEST_CASE("the chi search ends at the time limit") {
+		trefs io = spec_io_vars("always o1[t-1000000] = 0.");
+		REQUIRE(io.size() == 1);
+		tref term = tau::get(tau::bf, io.front());
+		tref identity;
+		{
+			use_hooks_guard<node_t> keep_identity(false);
+			identity = tau::build_bf_eq(term, term);
+		}
+		std::set<std::pair<std::string, int_t>> initials;
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			try {
+				(void) find_fixpoint_chi<node_t>(identity,
+					tau::_T(), io, initials, 1000000);
+			} catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::time );
+	}
 
 	// The delay chain needs more than two unrolling steps (see
 	// find_fixpoint_chi above); the search has no step cap and reaches
