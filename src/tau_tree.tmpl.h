@@ -373,9 +373,45 @@ template <NodeType node>
 bool invalid_nesting_of_temp_quants(tref fm);
 
 /**
+ * @brief True when @p n is a data quantifier over time: `all` or `ex` (the
+ * wff around it) binding a variable, whose scope holds a temporal operator
+ * of LTL (G, F, U, R, W, S, T) and no path quantifier (A, E) or semantic
+ * negation (-). Its variable has one value in the whole scope, at every
+ * step the operators there read.
+ */
+template <NodeType node>
+bool is_quantifier_over_time(tref n);
+
+/**
+ * @brief True when @p n is a data quantifier over time
+ * (is_quantifier_over_time) whose variable's type has finitely many values
+ * that its algebra lists (pack_first_value): bool and bv[n]. The
+ * conjunction (`all`) or disjunction (`ex`) of its scope over those values
+ * is the quantifier itself.
+ */
+template <NodeType node>
+bool is_finite_quantifier_over_time(tref n);
+
+/**
+ * @brief @p fm with each data quantifier over time (is_quantifier_over_time)
+ * moved inward by the exchanges that hold on every trace, whatever the type:
+ * `all x G φ` is `G all x φ` and `ex x F φ` is `F ex x φ`; `all` distributes
+ * over `&&` and `ex` over `||`; an operand of `&&` or `||` without x leaves
+ * the scope; a quantifier whose variable does not occur in its scope is
+ * dropped. `all x F φ` and `ex x G φ` are not exchanges: they stay. A
+ * quantifier whose scope has no temporal operator left is left to
+ * quantifier elimination. @p fm itself when nothing moves.
+ */
+template <NodeType node>
+tref commute_quantifiers_over_time(tref fm);
+
+/**
  * @brief True when @p fm has a temporal quantifier and some part of it,
  * past the Boolean connectives, is not in the scope of one; the report
- * (info) names that part.
+ * (info) names that part. The check reads @p fm after
+ * commute_quantifiers_over_time, and a data quantifier over time of
+ * finitely many values (is_finite_quantifier_over_time) counts as a
+ * connective: it is the conjunction or disjunction of its instances.
  */
 template <NodeType node>
 result<bool> missing_temp_quants(tref fm);

@@ -1577,14 +1577,13 @@ TEST_SUITE("UndecidableNormalizationFallback") {
 
 // A temporal operator directly inside a quantifier scope is undecidable by
 // any case-split on the bound variable alone, so
-// complete_quantifier_elimination leaves it quantified, and check_decided
-// reads it as undecided, as every other undecided shape: the predicates
-// that call it give the error in their result, with no negative answer to
-// log.
+// complete_quantifier_elimination leaves it quantified (normalize eliminates
+// it, see QuantifiersOverTime), and check_decided reads it as undecided, as
+// every other undecided shape: the predicates that call it give the error in
+// their result, with no negative answer to log.
 TEST_SUITE("TemporalUnderQuantifier") {
 
-	// The grammar has no quantifier-over-always position; build the shape
-	// the way the pipeline meets it, internally.
+	// Build the shape directly, as the pipeline meets it.
 	static tref temporal_under_quantifier() {
 		tref spec = get_nso_rr("always o1[t]b != 0.").value().main->get();
 		return tau::build_wff_all_many(get_free_vars<node_t>(spec), spec);
@@ -1633,6 +1632,47 @@ TEST_SUITE("TemporalUnderQuantifier") {
 	// a quantified temporal formula handed in directly. The pipeline
 	// reaches check_decided's temporal-under-quantifier arm with formulas
 	// it built itself; the direct check_decided cases above pin both arms.
+}
+
+// A data quantifier binds one value for its whole scope. normalize moves one
+// whose scope holds a temporal operator under `always` (`all`) or
+// `sometimes` (`ex`), and replaces one over a type of finitely many values
+// (bool, bv) by the conjunction or disjunction of its instances, so no
+// quantifier is left for the temporal layer.
+TEST_SUITE("QuantifiersOverTime") {
+
+	static tref normalized(const char* src) {
+		auto nso = get_nso_rr(src);
+		REQUIRE( nso.has_value() );
+		auto res = normalize<node_t>(nso.value().main->get());
+		REQUIRE( res.has_value() );
+		REQUIRE( res.value() != nullptr );
+		return res.value();
+	}
+
+	TEST_CASE("an existential beside a read it is compared with later is expanded") {
+		tref res = normalized("always (ex x:bv[2] (o1[t]:bv[2] = x"
+			" && sometimes o2[t]:bv[2] = x)).");
+		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
+		CHECK( tau::get(res).find_top(
+			is_child<node_t, tau::wff_sometimes>) != nullptr );
+	}
+
+	TEST_CASE("a universal over bool under sometimes is expanded") {
+		tref res = normalized("always (all x:bool (sometimes o1[t]:bool = x)).");
+		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
+	}
+
+	// one output equal to every value at every step
+	TEST_CASE("a universal over always moves under it") {
+		CHECK( tau::get(normalized(
+			"all x:bv[2] (always o1[t]:bv[2] = x).")).equals_F() );
+	}
+
+	TEST_CASE("an existential over sometimes moves under it") {
+		CHECK( tau::get(normalized(
+			"ex x:bv[2] (sometimes o1[t]:bv[2] = x).")).equals_T() );
+	}
 }
 
 // NF-6 / AP-16. squeeze_absorb turns the process-global tree<node>::use_hooks

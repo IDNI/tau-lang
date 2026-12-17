@@ -74,6 +74,21 @@ struct ba_descriptor<Bool, node<PackBAs...>>
 		return bf_constant(Bool(value != 0));
 	}
 
+	/// @brief The first of the two values, 0, as a bf (value_constant).
+	static tref first_value(size_t t) { return value_constant(t, 0); }
+
+	/**
+	 * @brief The value after @p c: 1 after 0, nullptr after 1; nullopt
+	 * when @p c is neither (ba_has_value_enumeration).
+	 */
+	static std::optional<tref> next_value(size_t t, tref c) {
+		if (tau::subtree_equals(c, value_constant(t, 0)))
+			return value_constant(t, 1);
+		if (tau::subtree_equals(c, value_constant(t, 1)))
+			return tref{ nullptr };
+		return std::nullopt;
+	}
+
 	/// @brief @p x in normal form, through normalize_bool; never fails.
 	static result<Bool> normalize(const Bool& x) {
 		return result<Bool>{normalize_bool(x)};

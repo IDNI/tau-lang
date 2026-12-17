@@ -65,14 +65,6 @@ static bool sat(tref fm) {
 	return r.value();
 }
 
-// True when satisfiability is undecided because the LTL skeleton has no
-// proposition for a subformula, and no verdict is given.
-static bool undecided(tref fm) {
-	auto r = is_tau_formula_sat<node_t>(fm);
-	return !r.has_value()
-		&& report_has_code(r.report(), code::unsupported_operation);
-}
-
 // ═══════════════════════════════════════════════════════════════════════════
 // SHAPE-A: wff_sometimes / wff_always(G) / wff_neg — all 27 depth-3 unary combos
 // ═══════════════════════════════════════════════════════════════════════════
@@ -342,16 +334,17 @@ TEST_CASE("[SHAPE-I-06] G(F((fall x o1&x)={0}:bv[8])) parses") { tref fm = spec_
 
 TEST_SUITE("SHAPE-J: WFF quantifiers all/ex") {
 
-// A data quantifier whose body holds a temporal operator is first-order LTL:
-// no proposition of the LTL skeleton stands for it, so satisfiability is
-// undecided rather than a verdict (J-03 is unsatisfiable, the others are
-// satisfiable). The REPL cases realizable_cmd-by_grammar-shape_j_* pin the
-// same answer for realizable.
-TEST_CASE("[SHAPE-J-01] G(all x F(F(F(o1:bv[8]=x:bv[8]))))") { tref fm = spec_main("G (all x F (F (F (o1[t]:bv[8] = x:bv[8]))))."); REQUIRE(fm != nullptr); CHECK(undecided(fm)); }
-TEST_CASE("[SHAPE-J-02] G(ex x F(F(F(o1:bv[8]=x:bv[8]))))") { tref fm = spec_main("G (ex x F (F (F (o1[t]:bv[8] = x:bv[8]))))."); REQUIRE(fm != nullptr); CHECK(undecided(fm)); }
-TEST_CASE("[SHAPE-J-03] F(all x G(o1:bv[8]=x:bv[8]))") { tref fm = spec_main("F (all x G (o1[t]:bv[8] = x:bv[8]))."); REQUIRE(fm != nullptr); CHECK(undecided(fm)); }
-TEST_CASE("[SHAPE-J-04] F(ex x G(F(o1:bv[8]=x:bv[8])))") { tref fm = spec_main("F (ex x G (F (o1[t]:bv[8] = x:bv[8])))."); REQUIRE(fm != nullptr); CHECK(undecided(fm)); }
-TEST_CASE("[SHAPE-J-05] G(all x ex y F((o1:bv[8]=x)&&(o2:bv[8]=y)))") { tref fm = spec_main("G (all x ex y F ((o1[t]:bv[8] = x:bv[8]) && (o2[t]:bv[8] = y:bv[8])))."); REQUIRE(fm != nullptr); CHECK(undecided(fm)); }
+// A data quantifier whose body holds a temporal operator binds one value for
+// its whole scope. `all x G` and `ex x F` move under the operator (J-02,
+// J-03); `all x F` and `ex x G` are the conjunction and the disjunction of
+// their instances, one per value (J-01, J-04, J-05, at two bits). J-03 is
+// unsatisfiable, the others are satisfiable. The REPL cases
+// realizable_cmd-by_grammar-shape_j_* pin the same answers for realizable.
+TEST_CASE("[SHAPE-J-01] G(all x F(F(F(o1:bv[2]=x:bv[2]))))") { tref fm = spec_main("G (all x F (F (F (o1[t]:bv[2] = x:bv[2]))))."); REQUIRE(fm != nullptr); CHECK(sat(fm)); }
+TEST_CASE("[SHAPE-J-02] G(ex x F(F(F(o1:bv[8]=x:bv[8]))))") { tref fm = spec_main("G (ex x F (F (F (o1[t]:bv[8] = x:bv[8]))))."); REQUIRE(fm != nullptr); CHECK(sat(fm)); }
+TEST_CASE("[SHAPE-J-03] F(all x G(o1:bv[8]=x:bv[8]))") { tref fm = spec_main("F (all x G (o1[t]:bv[8] = x:bv[8]))."); REQUIRE(fm != nullptr); CHECK_FALSE(sat(fm)); }
+TEST_CASE("[SHAPE-J-04] F(ex x G(F(o1:bv[2]=x:bv[2])))") { tref fm = spec_main("F (ex x G (F (o1[t]:bv[2] = x:bv[2])))."); REQUIRE(fm != nullptr); CHECK(sat(fm)); }
+TEST_CASE("[SHAPE-J-05] G(all x ex y F((o1:bv[2]=x)&&(o2:bv[2]=y)))") { tref fm = spec_main("G (all x ex y F ((o1[t]:bv[2] = x:bv[2]) && (o2[t]:bv[2] = y:bv[2])))."); REQUIRE(fm != nullptr); CHECK(sat(fm)); }
 
 } // SHAPE-J
 

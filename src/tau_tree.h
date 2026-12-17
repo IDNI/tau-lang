@@ -32,6 +32,7 @@
 #include <initializer_list>
 #include <tuple>
 #include <type_traits>
+#include <unordered_set>
 
 
 #include "defs.h"

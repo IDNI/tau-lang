@@ -68,6 +68,14 @@ inline bool lean_decide_crosscheck_param = false;
  * normalized via `normalize_temporal_quantifiers`. Cached per input under
  * `TAU_CACHE`.
  *
+ * A data quantifier whose scope holds a temporal operator is first moved
+ * inward by the exchanges that hold on every trace
+ * (`commute_quantifiers_over_time`), so `all x G φ` is eliminated below the
+ * `G`; one that the elimination below the temporal operators leaves, and
+ * whose variable has finitely many values (bool, bv), is then replaced by
+ * its expansion over the values (`eliminate_quantifiers_over_time`), and the
+ * result is normalized.
+ *
  * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
  * ba_pack_traits.h) elaborates the formula's atoms first, as
  * `normalize_non_temp` and `normalize_with_temp_simp` do.
@@ -197,6 +205,38 @@ result<tref> normalize_non_temp(tref fm);
  */
 template <NodeType node>
 tref eliminate_functional_quantifiers(tref fm);
+
+/**
+ * @brief @p fm without a data quantifier over time whose variable has
+ * finitely many values (is_finite_quantifier_over_time: bool, bv[n]).
+ *
+ * A data quantifier binds one value for its whole scope, at every step the
+ * temporal operators there read. After the exchanges of
+ * commute_quantifiers_over_time, which hold for every type, each such
+ * quantifier left is replaced by its expansion: the conjunction (`all`) or
+ * disjunction (`ex`) of its scope with each value of the type, in the
+ * order its algebra lists them (pack_first_value, pack_next_value), put in
+ * place of the free occurrences of the variable. A value is a constant, so
+ * it reads the same at every step: a stream read beside the quantifier
+ * (`ex y (y = i1[t] && F(o1[t] = y))`) keeps its step, and no read moves
+ * under a temporal operator. Inner quantifiers are expanded first, and the
+ * operands of a conjunction or disjunction without the variable are left
+ * out of its scope by the exchanges, so each instance holds only the part
+ * that reads the variable.
+ *
+ * The expansion holds a copy per value: 2^n for bv[n]. It is built one
+ * value at a time, and the tree store checks the user's time and memory
+ * limits for each node it builds, so a wide type stops at a limit the user
+ * set with that limit's answer. Quantifiers of other types, and those whose
+ * scope holds a path quantifier or a semantic negation, stay.
+ * @tparam node Tree node type.
+ * @param fm Formula to rewrite.
+ * @return The rewritten formula, @p fm itself when it has no such
+ * quantifier; an internal error when the algebra of a type breaks its
+ * listing of the values.
+ */
+template <NodeType node>
+result<tref> eliminate_quantifiers_over_time(tref fm);
 
 /**
  * @brief Build a fresh uninterpreted constant of the given BA type not present in `fm`.

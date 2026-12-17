@@ -1036,6 +1036,30 @@ Standard equivalences hold: `F φ ≡ T U φ`, `G φ ≡ ¬ F ¬ φ ≡ ⊥ R φ
 `φ W ψ ≡ G φ ∨ (φ U ψ)`.  Past duals: `φ S ψ` is the since operator and
 `φ T ψ` is its release-like dual.
 
+A data quantifier (`all`, `ex`) binds one value for its whole scope, at
+every step the temporal operators there read:
+`G(all x:bv[8] (o1[t]:bv[8] = x))` asks one output equal to every value at
+once, and `all x:bv[8] G(o1[t]:bv[8] = x)` is the same formula. A quantifier
+moves under the temporal operator of its own kind, on every trace and for
+every type:
+`all x G φ` is `G all x φ` and `ex x F φ` is `F ex x φ`, where quantifier
+elimination then decides it as any other. `all x F φ` and `ex x G φ` do not
+exchange, since the value would then depend on the step. Over a type with
+finitely many values (`bv[n]`), such a quantifier is its expansion, the
+conjunction (`all`) or disjunction (`ex`) of its scope at each value:
+`all x:bv[1] F(o1[t]:bv[1] = x)` is
+`F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1)`, realizable, and
+`F(all x:bv[8] G(o1[t]:bv[8] = x))` is unrealizable. A read beside the
+quantifier keeps its step: in
+`G(ex y:bv[1] (y = i1[t]:bv[1] && F(o1[t]:bv[1] = y)))` each request
+`i1[t]` is read at the step that chooses `y`, and a later output answers it,
+so the formula is realizable. The expansion holds one instance per value,
+2^n for `bv[n]`, built one value at a time under the user's limits (see
+[Time and memory limits](#time-and-memory-limits)), so a wide type can reach
+a limit the user set. A quantifier over a type with infinitely many values
+that no exchange moves stays (see
+[Known LTL limitations](#known-ltl-limitations)).
+
 ### Examples
 
 ```
@@ -2028,8 +2052,11 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   bitvectors and no temporal operator is in its scope (see
   [Realizability algorithm](#realizability-algorithm)):
   `realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))` is T, as
-  `o1[t] = i1[t]` meets it. Over any other type (`qlt`, `sbf`, `tau`, ...),
-  with a temporal operator in its scope (`G(all x (F(i1[t] = x)))`), or
+  `o1[t] = i1[t]` meets it. One with a temporal operator in its scope is
+  moved under that operator or expanded over the values of a `bv[n]`
+  variable (see [Semantics](#semantics)), and is then decided. Over any other
+  type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
+  that no exchange moves it under (`G(all x:sbf F(i1[t]:sbf = x))`), or
   reading a fixed step or an uninterpreted constant, it has no proposition,
   and the answer is UNKNOWN. A semantic negation `-φ` under a data quantifier
   whose operand reads the quantified variable is folded only when `φ` is

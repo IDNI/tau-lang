@@ -1443,6 +1443,173 @@ bool invalid_nesting_of_temp_quants(tref /*fm*/) {
 	return false;
 }
 
+namespace quantifiers_over_time_detail {
+
+// Whether the binder node @p n (the child of a wff or a bf) binds @p var.
+template <NodeType node>
+bool binds(tref n, tref var) {
+	using tau = tree<node>;
+	const tau& t = tau::get(n);
+	return (t.is(tau::wff_all) || t.is(tau::wff_ex)
+		|| t.is(tau::bf_fall) || t.is(tau::bf_fex))
+		&& tau::subtree_equals(t.first(), var);
+}
+
+// Whether @p var occurs free in @p n: outside every binder of @p var.
+template <NodeType node>
+bool occurs_free(tref var, tref n) {
+	using tau = tree<node>;
+	std::unordered_set<tref> seen;
+	std::vector<tref> todo{ n };
+	while (!todo.empty()) {
+		const tref m = todo.back();
+		todo.pop_back();
+		if (!m || !seen.insert(m).second) continue;
+		if (tau::subtree_equals(m, var)) return true;
+		const tau& t = tau::get(m);
+		if (t.is_ba_constant() || binds<node>(m, var)) continue;
+		for (tref c : t.children()) todo.push_back(c);
+	}
+	return false;
+}
+
+// The operands of the chain of @p connective (wff_and or wff_or) that
+// @p fm heads, parentheses dropped, in order.
+template <NodeType node>
+void chain_operands(tref fm, size_t connective, trefs& out) {
+	using tau = tree<node>;
+	const tau& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis))
+		return chain_operands<node>(t[0].first(), connective, out);
+	if (!t.child_is(connective)) { out.push_back(fm); return; }
+	for (size_t i = 0; i < t[0].children_size(); ++i)
+		chain_operands<node>(t[0].child(i), connective, out);
+}
+
+// Whether the quantifier node @p q (wff_all or wff_ex) binds a variable
+// and its scope holds an LTL operator and no path quantifier or semantic
+// negation (is_quantifier_over_time).
+template <NodeType node>
+bool over_time(tref q) {
+	using tau = tree<node>;
+	const tau& t = tau::get(q);
+	if (!t.is(tau::wff_all) && !t.is(tau::wff_ex)) return false;
+	// a capture binder belongs to a rewrite pattern, not to a formula
+	if (!tau::get(t.first()).is(tau::variable)) return false;
+	const tau& scope = tau::get(t.second());
+	auto is_ctl_star = [](tref m) {
+		const tau& x = tau::get(m);
+		return x.is(tau::wff_A) || x.is(tau::wff_E)
+			|| x.is(tau::wff_semantic_neg);
+	};
+	return scope.find_top(is_temporal_quantifier<node>)
+		&& !scope.find_top(is_ctl_star);
+}
+
+// over_time, and the type of the variable has finitely many values that
+// its algebra lists (is_finite_quantifier_over_time).
+template <NodeType node>
+bool finite_over_time(tref q) {
+	using tau = tree<node>;
+	if (!over_time<node>(q)) return false;
+	const size_t type = tau::get(tau::get(q).first()).get_ba_type();
+	return type && pack_first_value<node>(type) != nullptr;
+}
+
+} // namespace quantifiers_over_time_detail
+
+/** @internal @copydoc is_quantifier_over_time @endinternal */
+template <NodeType node>
+bool is_quantifier_over_time(tref n) {
+	using tau = tree<node>;
+	return is_child_quantifier<node>(n)
+		&& quantifiers_over_time_detail::over_time<node>(tau::get(n).first());
+}
+
+/** @internal @copydoc is_finite_quantifier_over_time @endinternal */
+template <NodeType node>
+bool is_finite_quantifier_over_time(tref n) {
+	using tau = tree<node>;
+	return is_child_quantifier<node>(n)
+		&& quantifiers_over_time_detail::finite_over_time<node>(
+			tau::get(n).first());
+}
+
+/** @internal @copydoc commute_quantifiers_over_time @endinternal */
+// The quantifier `nt var body` moved inward by the exchanges, recursively.
+// Each one is an identity on every trace: G reads its scope at every step
+// from the current one, F at some step, so `all x G` and `G all x` take
+// the same pairs of a value and a step, as do `ex x F` and `F ex x`; `all`
+// and `&&` are both universal, `ex` and `||` both existential; and the
+// domain of a type is not empty, so a quantifier of a variable that does
+// not occur is its scope. `all x F` and `ex x G` would let the value depend
+// on the step, and stay. Nothing moves into a path quantifier or a semantic
+// negation (is_quantifier_over_time), and a scope without a temporal
+// operator is left to quantifier elimination, as before. A moved binder
+// keeps its variable: the binders above it stay above it, so the outermost
+// binder of a path still carries its largest id (find_biggest_quant_id).
+template <NodeType node>
+tref commute_quantifiers_over_time(tref fm) {
+	using tau = tree<node>;
+	using namespace quantifiers_over_time_detail;
+	// most formulas normalized have no temporal operator at all
+	if (!fm || !tau::get(fm).find_top(is_temporal_quantifier<node>)
+		|| !tau::get(fm).find_top(is_quantifier_over_time<node>))
+		return fm;
+	// nt is the node type of the quantifier, wff_all or wff_ex
+	std::function<tref(size_t, tref, tref)> push =
+		[&](size_t nt, tref var, tref body) -> tref
+	{
+		const bool all = nt == tau::wff_all;
+		// read before any node is built
+		size_t head = tau::wff;
+		tref first = nullptr;
+		if (tau::get(body).has_child()) {
+			head = static_cast<size_t>(tau::get(body)[0].value.nt);
+			first = tau::get(body)[0].first();
+		}
+		if (head == tau::wff_parenthesis) return push(nt, var, first);
+		if (!occurs_free<node>(var, body)) return body;
+		tref q = all ? tau::build_wff_all(var, body, false)
+			: tau::build_wff_ex(var, body, false);
+		if (!is_quantifier_over_time<node>(q)) return q;
+		if (head == (all ? tau::wff_always : tau::wff_sometimes)) {
+			tref in = push(nt, var, first);
+			return all ? tau::build_wff_always(in)
+				: tau::build_wff_sometimes(in);
+		}
+		if (head != tau::wff_and && head != tau::wff_or) return q;
+		const size_t c = head;
+		auto join = [c](const trefs& ops) {
+			return ops.size() == 1 ? ops[0] : c == tau::wff_and
+				? tau::build_wff_and(ops) : tau::build_wff_or(ops);
+		};
+		trefs ops, dep, ind;
+		chain_operands<node>(body, c, ops);
+		for (tref o : ops) (occurs_free<node>(var, o) ? dep : ind).push_back(o);
+		// all over && and ex over ||: one quantifier per operand
+		if (all == (c == tau::wff_and)) {
+			trefs out;
+			for (tref o : ops)
+				out.push_back(occurs_free<node>(var, o)
+					? push(nt, var, o) : o);
+			return join(out);
+		}
+		// otherwise only the operands with the variable stay in scope
+		if (ind.empty()) return q;
+		trefs out{ push(nt, var, join(dep)) };
+		out.insert(out.end(), ind.begin(), ind.end());
+		return join(out);
+	};
+	auto step = [&](tref n) -> tref {
+		if (!is_quantifier_over_time<node>(n)) return n;
+		const tau& q = tau::get(n)[0];
+		return push(static_cast<size_t>(q.value.nt), q.first(), q.second());
+	};
+	auto visit = [](tref x) { return while_is_formula<node>(x); };
+	return post_order<node>(fm).apply_unique(step, visit);
+}
+
 // If a temporal quantifier is found, all other parts of the formula
 // also have to be in the scope of a temporal quantifier.
 //
@@ -1452,12 +1619,28 @@ bool invalid_nesting_of_temp_quants(tref /*fm*/) {
 // Only a non-glue subterm reached without first crossing a temporal
 // quantifier is a violation. Returns true, with an info naming that
 // subterm, on a violation; false when fm has no temporal quantifier.
+//
+// A data quantifier is scoped by the temporal operators its exchanges move
+// it under (`all x G φ` is `G all x φ`, commute_quantifiers_over_time), so
+// the check reads fm after them. One over time whose variable has finitely
+// many values (bool, bv) is the conjunction or disjunction of its instances
+// (is_finite_quantifier_over_time), each scoped as its scope is: the check
+// reads the scope in its place.
 template<NodeType node>
 result<bool> missing_temp_quants(tref fm) {
 	result<bool> r;
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
 		return r.with_value(false);
+	fm = commute_quantifiers_over_time<node>(fm);
+	if (tau::get(fm).find_top(is_finite_quantifier_over_time<node>)) {
+		auto scope_of = [](tref n) {
+			return is_finite_quantifier_over_time<node>(n)
+				? tau::get(n)[0].second() : n;
+		};
+		auto visit = [](tref x) { return while_is_formula<node>(x); };
+		fm = post_order<node>(fm).apply_unique(scope_of, visit);
+	}
 	// All parts of the formula have to be under a temporal quantifier
 	trefs fms = tau::get(fm).select_top(is<node, tau::wff>);
 	if (fms.empty()) return r.with_value(false);

@@ -790,14 +790,18 @@ add_repl_test(realizable_cmd-by_grammar-shape_g_04_o1_x_sbf_u_o2_y_z_sbf "realiz
 add_repl_test(realizable_cmd-by_grammar-shape_h_01_f_f_f_o1_bv_8_b10110101_2_bv_8 "realizable F (F (F (o1[t]:bv[8] = {181}:bv[8] >> {2}:bv[8])))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_h_02_g_f_o1_bv_8_b00001111_1_bv_8 "realizable G (F (o1[t]:bv[8] = {15}:bv[8] << {1}:bv[8]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_h_03_o1_bv_8_b11110000_1_u_o2_bv_8_b10110101_2 "realizable (o1[t]:bv[8] = {240}:bv[8] >> {1}:bv[8]) until (o2[t]:bv[8] = {181}:bv[8] << {2}:bv[8])." ": T" REQUIRES ltlsynt)
-# a data quantifier over a temporal formula is first-order LTL: no
-# proposition of the skeleton stands for it, so realizability is undecided
-# (j_03, F (all x G (o1 = x)), is unrealizable and used to answer T)
-add_repl_test(realizable_cmd-by_grammar-shape_j_01_g_all_x_f_f_f_o1_bv_8_x_bv_8 "realizable G (all x F (F (F (o1[t]:bv[8] = x:bv[8]))))." "could not be decided" NO_FAIL_REGEX REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_j_02_g_ex_x_f_f_f_o1_bv_8_x_bv_8 "realizable G (ex x F (F (F (o1[t]:bv[8] = x:bv[8]))))." "could not be decided" NO_FAIL_REGEX REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_j_03_f_all_x_g_o1_bv_8_x_bv_8 "realizable F (all x G (o1[t]:bv[8] = x:bv[8]))." "could not be decided" NO_FAIL_REGEX REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_j_04_f_ex_x_g_f_o1_bv_8_x_bv_8 "realizable F (ex x G (F (o1[t]:bv[8] = x:bv[8])))." "could not be decided" NO_FAIL_REGEX REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_j_05_g_all_x_ex_y_f_o1_bv_8_x_o2_bv_8_y "realizable G (all x ex y F ((o1[t]:bv[8] = x:bv[8]) && (o2[t]:bv[8] = y:bv[8])))." "could not be decided" NO_FAIL_REGEX REQUIRES ltlsynt)
+# A data quantifier over a temporal formula binds one value for its whole
+# scope. `all x G` and `ex x F` move under the operator (j_02, j_03); `all x F`
+# and `ex x G` are the conjunction and the disjunction over the values (j_01,
+# j_04, j_05, at two bits: each value is an instance). j_03, F (all x G (o1 =
+# x)), is unrealizable: one output equals every value at once.
+add_repl_test(realizable_cmd-by_grammar-shape_j_01_g_all_x_f_f_f_o1_bv_2_x_bv_2 "realizable G (all x F (F (F (o1[t]:bv[2] = x:bv[2]))))." "%1: T[\r\n]" FAIL_REGEX "%1: F|could not be decided|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_j_02_g_ex_x_f_f_f_o1_bv_8_x_bv_8 "realizable G (ex x F (F (F (o1[t]:bv[8] = x:bv[8]))))." "%1: T[\r\n]" FAIL_REGEX "%1: F|could not be decided|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_j_03_f_all_x_g_o1_bv_8_x_bv_8 "realizable F (all x G (o1[t]:bv[8] = x:bv[8]))." "%1: F[\r\n]" FAIL_REGEX "%1: T|could not be decided|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_j_04_f_ex_x_g_f_o1_bv_2_x_bv_2 "realizable F (ex x G (F (o1[t]:bv[2] = x:bv[2])))." "%1: T[\r\n]" FAIL_REGEX "%1: F|could not be decided|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_j_05_g_all_x_ex_y_f_o1_bv_2_x_o2_bv_2_y "realizable G (all x ex y F ((o1[t]:bv[2] = x:bv[2]) && (o2[t]:bv[2] = y:bv[2])))." "%1: T[\r\n]" FAIL_REGEX "%1: F|could not be decided|UNKNOWN|Error" REQUIRES ltlsynt)
+# Control, T before and after: j_03 with a constant in place of x.
+add_repl_test(realizable_cmd-by_grammar-shape_j_03_control_f_g_o1_constant_bv_8 "realizable F (G (o1[t]:bv[8] = {5}:bv[8]))." "%1: T[\r\n]" FAIL_REGEX "%1: F|could not be decided|UNKNOWN|Error" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_k_01_f_f_t_wff_t_in_f "realizable F (F T)." ": T")
 add_repl_test(realizable_cmd-by_grammar-shape_k_02_g_t "realizable G T." ": T")
 add_repl_test(realizable_cmd-by_grammar-shape_k_03_g_f_t "realizable G (F T)." ": T")
