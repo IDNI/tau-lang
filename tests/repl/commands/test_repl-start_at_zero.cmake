@@ -419,18 +419,23 @@ add_repl_test(start_at_zero-call_argument_no_read_back
 
 # ── finite traces: the processing of before the start at step 0 ────────────
 
-# A formula a command on the same line takes over finite traces is delayed
-# as before: its always statements keep the old grouping, also when the
-# line is read under infinite traces, and so does an entry of the history
-# that such a command takes.
+# A formula a command on the same line takes over finite traces is read as
+# before, not started at step 0 by the pass, also when the line is read
+# under infinite traces: its forward reads are not rewritten, so each is
+# asked at every step and is false past the end of the trace. An entry of
+# the history keeps the reading it was stored with, its forward reads
+# shifted back. Either way no finite trace meets this one: a trace of one
+# step has no o3[1], and on a longer one G o2 = 0 and G F o2 = 1 meet at
+# the last step (the T once expected came from a trace of one step on
+# which every statement was skipped, o3[1] = 1 too).
 add_repl_test(start_at_zero-finite_set_on_the_same_line_keeps_grouping
 	"set ltl-semantics finite. sat (G o1[t+1] = 0) && (G o2[t] = 0) && (G F o2[t] = 1) && o3[1] = 1"
-	"%[0-9]+: T[\r\n]" NO_TRACE
-	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%[0-9]+: F|not supported|rror")
+	"o1\\[t\\+1\\] is asked at every step here.*%[0-9]+: F[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%[0-9]+: T|not supported|rror")
 add_repl_test(start_at_zero-finite_history_keeps_grouping
 	"(G o1[t+1] = 0) && (G o2[t] = 0) && (G F o2[t] = 1) && o3[1] = 1. set ltl-semantics finite. sat %1"
-	"%2: T[\r\n]" NO_TRACE
-	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%2: F|not supported|rror")
+	"%2: F[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%2: T|o1\\[t\\+1\\] is asked at every step|not supported|rror")
 # A run under finite traces is left as it is too: the pass does not refuse
 # its read before step 0, and the run itself is refused, since a run
 # follows infinite traces only.
@@ -641,11 +646,11 @@ add_repl_test(start_at_zero-negated_conjunction_of_always_statements_nnf_refused
 # TLSF has no time variable: a guarantee outside every temporal operator is
 # read at step 0, so the import writes it at the fixed step 0, never at a
 # relative step that would be too open, and the fixed step is decided as
-# written.
+# written (g declared, as the import's streams are named by TLSF).
 add_raw_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { g; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf; r=$?; rm -rf $d; exit $r"
 	"\\(always \\(g\\[0\\]:bv\\[1\\] = 1\\)\\)"
 	FAIL_REGEX "g\\[t\\]|too open|rror" REQUIRES hostfs bv)
 add_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step_decided
-	"sat always (g[0]:bv[1] = 1)"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|too open|not supported|rror" REQUIRES bv)
+	"g:bv[1] := out console. sat always (g[0]:bv[1] = 1)"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|too open|not supported|undefined|rror" REQUIRES bv)

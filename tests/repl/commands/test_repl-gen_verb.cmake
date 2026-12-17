@@ -115,16 +115,17 @@ add_raw_repl_test(gen_verb-artifact_pack_guard_is_emitted
 	"#ifdef TAU_CODEGEN_ARTIFACT_PREINST\n#include \"artifact_pack_extern.h\"\n#endif"
 	NO_FAIL_REGEX REQUIRES hostfs bv)
 
-# a table-playing artifact keeps an output's file binding
+# a table-playing artifact keeps an output's file binding (here and below the
+# reads back are guarded, as every statement starts at step 0)
 add_raw_repl_test(gen_verb-output_file_binding
-	"d=$(mktemp -d) && printf 'o2:sbf := out file(\"o2.out\").\\n(always o1[t-1]:sbf = 0) && (sometimes !(o2[t-1]:sbf = 1)).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'o2:sbf := out file(\"o2.out\").\\n(always ([t > 0] -> o1[t-1]:sbf = 0)) && (sometimes ([t > 0] && !(o2[t-1]:sbf = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
 	"ctx.add_output_file[(]\"o2\", [0-9]+, \"o2.out\"[)]" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
 # a declared stream's type replays like the same type inferred
 add_raw_repl_test(gen_verb-declared_bv_stream_is_replayable
-	"d=$(mktemp -d) && printf 'o2:bv[8] := out console.\\n(always o1[t-1]:bv[8] = 0) && (sometimes !(o2[t-1]:bv[8] = 1)).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'o2:bv[8] := out console.\\n(always ([t > 0] -> o1[t-1]:bv[8] = 0)) && (sometimes ([t > 0] && !(o2[t-1]:bv[8] = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
 	"generated:" FAIL_REGEX "not replayable" REQUIRES hostfs bv ltlsynt)
 add_raw_repl_test(gen_verb-declared_bv_file_stream_is_replayable
-	"d=$(mktemp -d) && printf 'o2:bv[1] := out file(\"o2.out\").\\n(always o1[t-1]:bv[1] = 0) && (sometimes !(o2[t-1]:bv[1] = 1)).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'o2:bv[1] := out file(\"o2.out\").\\n(always ([t > 0] -> o1[t-1]:bv[1] = 0)) && (sometimes ([t > 0] && !(o2[t-1]:bv[1] = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
 	"ctx.add_output_file[(]\"o2\", [0-9]+, \"o2.out\"[)]" FAIL_REGEX "not replayable" REQUIRES hostfs bv ltlsynt)
 
 # The time of `tau gen` counts from when it starts to read the spec, and the
