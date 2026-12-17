@@ -796,7 +796,8 @@ result<bool> minterm_is_zero(const tree<node>& product) {
  * @param options type_id selects the algebra of the coefficients;
  * splitter_one must be set for splitting a coefficient equal to 1.
  * @return The enlarged system, or nullopt when a required splitter is
- * missing or degenerates to 0.
+ * missing or degenerates to 0: solve_minterm_system then decides by
+ * solve_minterms_on_parts, so nullopt here is no answer of its own.
  */
 template <NodeType node>
 result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
@@ -875,9 +876,10 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 				// no splitter available (e.g. options.splitter_one
 				// unset for a coefficient of one), or one that is not strictly
 				// between 0 and the coefficient (an algebra that cannot
-				// split an atom gives the coefficient back): fail
-				// explicitly instead of dereferencing a null tref or
-				// inserting a 0 minterm, which drops its inequality.
+				// split an atom gives the coefficient back): leave the
+				// system to the search over parts instead of dereferencing
+				// a null tref or inserting a 0 minterm, which drops its
+				// inequality.
 				bool degenerate = !s || tau::get(s).equals_0();
 				if (!degenerate) {
 					TAU_TRY(bool covers, minterm_is_zero<node>(
@@ -888,7 +890,8 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 				}
 				if (degenerate) {
 					LOG_DEBUG << "Case 4, no usable splitter of the "
-						<< "common coefficient, giving up: "
+						<< "common coefficient, left to the search over "
+						<< "parts: "
 						<< LOG_FM(d_cte.get());
 					return r.with_value(std::nullopt);
 				}
@@ -920,7 +923,8 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
  * over its elements (preparing Corollary 3.2's construction in
  * solve_minterm_system).
  * @return nullopt when a required splitter is missing or degenerate
- * (propagated from add_minterm_to_disjoint).
+ * (propagated from add_minterm_to_disjoint), which asks
+ * solve_minterm_system for the search over parts.
  */
 template <NodeType node>
 result<std::optional<minterm_system<node>>> make_minterm_system_disjoint(
@@ -1042,15 +1046,28 @@ result<std::optional<solution<node>>> solve_minterms_on_two_parts(
 // there is always a free piece, even if the other rows all need different
 // pieces. A row with fewer choices must see every atom of its coefficient.
 // This last guarantee requires a splitter that splits every non-atom.
+// A piece a row needs split that no such splitter splits, and that is not
+// known to be an atom, goes to @p unsplit (the first one): a search over
+// these parts that fails then proves nothing.
 template <NodeType node>
 result<trefs> minterm_parts(const trefs& coefficients,
-	const solver_options& options)
+	const solver_options& options, tref* unsplit = nullptr)
 {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<trefs> r;
 	trefs parts{ tau::_1(options.type_id) };
 	const size_t n = coefficients.size();
+	// In a two-element algebra every piece is 1, the one atom. A splitter
+	// the algebra declares gives back only an atom (ba_has_splitter); the
+	// dispatcher's stand-in for a missing one gives back everything.
+	const bool two_element = pack_type_is_two_element<node>(options.type_id);
+	const bool declared = pack_type_has_splitter<node>(options.type_id);
+	auto not_split = [&](tref p, bool proper_splitter) {
+		if (!unsplit || *unsplit || two_element
+			|| (proper_splitter && declared)) return;
+		*unsplit = p;
+	};
 
 	// Use the cuts already named by the input, even without a splitter.
 	// A later cut never reduces the number of pieces a coefficient meets.
@@ -1096,12 +1113,16 @@ result<trefs> minterm_parts(const trefs& coefficients,
 					"the minterm part has no value to split");
 				TAU_TRY(s, tau_splitter(tau::get(value)));
 			}
-			if (!s) { ++k; continue; }
+			if (!s) { not_split(parts[j], false); ++k; continue; }
 			const auto& a = p & tau::get(s);
 			const auto& b = p & ~tau::get(s);
 			TAU_TRY(bool left_empty, minterm_is_zero<node>(a));
 			TAU_TRY(bool right_empty, minterm_is_zero<node>(b));
-			if (left_empty || right_empty) { ++k; continue; }
+			if (left_empty || right_empty) {
+				not_split(parts[j], true);
+				++k;
+				continue;
+			}
 			TAU_TRY(parts[j], minterm_coefficient_value<node>(a.get()));
 			TAU_TRY(tref other, minterm_coefficient_value<node>(b.get()));
 			hits.push_back(parts.size());
@@ -1109,6 +1130,20 @@ result<trefs> minterm_parts(const trefs& coefficients,
 		}
 	}
 	return r.with_value(std::move(parts));
+}
+
+// The answer of a search over parts that found no solution: none, when
+// every part a row needed split was split or is an atom; otherwise an
+// error naming the part, since a finer split may still hold a solution.
+template <NodeType node>
+result<std::optional<solution<node>>> minterm_parts_exhausted(tref unsplit) {
+	result<std::optional<solution<node>>> r;
+	if (!unsplit) return r.with_value(std::nullopt);
+	return r.with_error(code::unsupported_operation,
+		"cannot decide the inequality system: its algebra, neither "
+		"atomless nor two-element, gives no splitter for this element, "
+		"which may not be an atom",
+		{{label::value, truncate_for_message(TAU_TO_STR(unsplit))}});
 }
 
 // Rows may share a piece exactly when they agree on all common variables.
@@ -1127,11 +1162,13 @@ result<std::optional<solution<node>>> solve_minterms_on_parts(
 			get_constant<node>(m, options.type_id)));
 		coefficients.push_back(c);
 	}
-	TAU_TRY(auto parts, minterm_parts<node>(coefficients, options));
+	tref unsplit = nullptr;
+	TAU_TRY(auto parts, minterm_parts<node>(coefficients, options, &unsplit));
 	if (parts.size() == 2) {
 		auto two = options;
 		two.splitter_one = parts.front();
 		TAU_TRY(auto answer, solve_minterms_on_two_parts<node>(system, two));
+		if (!answer) return minterm_parts_exhausted<node>(unsplit);
 		return r.with_value(std::move(answer));
 	}
 
@@ -1161,7 +1198,7 @@ result<std::optional<solution<node>>> solve_minterms_on_parts(
 		poll_limits();
 		auto& current = rows[i];
 		if (current.next == current.choices.size()) {
-			if (!i) return r.with_value(std::nullopt);
+			if (!i) return minterm_parts_exhausted<node>(unsplit);
 			current.next = 0;
 			--i;
 			occupants[chosen[i]].pop_back();
@@ -2869,10 +2906,6 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	// atoms the system is undecided: an error, never nullopt, which
 	// solve_paths reads as no solution. Only a rest without solutions
 	// refutes the system, since every solution of the system solves it.
-	//
-	// A rest without solutions refutes as far as solve_system's nullopt
-	// does: it is no proof for a type without a splitter of its own, a
-	// defect of solve_system this branch passes on.
 	//
 	// The ordering atoms that reach this point are those of a type whose
 	// algebra defines its order itself (the wff_<op> hooks; every other

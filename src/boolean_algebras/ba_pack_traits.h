@@ -797,6 +797,31 @@ bool pack_type_is_atomless(size_t ba_type) {
 }
 
 /**
+ * @brief `true` when the BA owning type id @p ba_type declares every type of
+ * it two-element (`two_element`); `false` for a type no BA owns.
+ */
+template <typename Node>
+bool pack_type_is_two_element(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			return ba_two_element_v<Node, BA>;
+		}).value_or(false);
+}
+
+/**
+ * @brief `true` when the BA owning type id @p ba_type declares a splitter
+ * (`ba_has_splitter`); `false` for a type no BA owns.
+ */
+template <typename Node>
+bool pack_type_has_splitter(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_splitter<Node, BA>) return true;
+			else return false;
+		}).value_or(false);
+}
+
+/**
  * @brief `true` when a BA of the pack owns type id @p ba_type and does not
  * declare it atomless.
  *

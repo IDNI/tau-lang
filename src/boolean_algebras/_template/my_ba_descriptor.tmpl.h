@@ -35,6 +35,14 @@ struct ba_descriptor<my_ba, node<PackBAs...>>
 	/** @brief An atomless Boolean algebra? A two-element one is not. */
 	static constexpr bool atomless = false;
 
+	/**
+	 * @brief Is every type of it the two-element algebra? An algebra that
+	 * is neither atomless nor two-element must declare `splitter` and
+	 * `splitter_one`, unless it decides its systems with a `solve` of its
+	 * own: `ba_descriptor_complete` refuses it otherwise.
+	 */
+	static constexpr bool two_element = true;
+
 	/** @brief An ω-categorical theory that is not a Boolean algebra? */
 	static constexpr bool non_aba_omcat = false;
 

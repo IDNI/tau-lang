@@ -489,7 +489,10 @@ TEST_CASE("three conflicting rows can use the parts named by other rows") {
 	CHECK(check_solution<node_t>(all, *s.value()));
 }
 
-TEST_CASE("four incompatible rows do not fit on three atoms") {
+// The three parts are the atoms of bv[3], but bv declares no splitter (its
+// own solver decides its systems), so the search cannot know it: the failed
+// search is no proof, and it says so instead of answering "no solution".
+TEST_CASE("four incompatible rows on parts not known to be atoms are undecided") {
 	auto rows = build_inequality_system({
 		"x:bv[3] & y:bv[3] != 0.", "(x:bv[3])' & y:bv[3] != 0.",
 		"x:bv[3] & (y:bv[3])' != 0.", "(x:bv[3])' & (y:bv[3])' != 0.",
@@ -498,8 +501,8 @@ TEST_CASE("four incompatible rows do not fit on three atoms") {
 	REQUIRE(rows->size() == 6);
 	solver_options options{ .type_id = bv_type_id<node_t>(3) };
 	auto s = solve_minterms_on_parts<node_t>(*rows, options);
-	REQUIRE(s.has_value());
-	CHECK_FALSE(s.value().has_value());
+	CHECK_FALSE(s.has_value());
+	CHECK(report_has_code(s.report(), code::unsupported_operation));
 }
 
 TEST_CASE("a proper splitter can refine a coefficient into three witnesses") {
@@ -788,6 +791,8 @@ struct ba_descriptor<quad, node<PackBAs...>>
 		quad, node<PackBAs...>>
 {
 	using node_t = node<PackBAs...>;
+	using named = ba_descriptor_named<ba_descriptor, quad, node_t>;
+	using named::bf_constant;
 
 	static constexpr const char* type_name = "quad";
 	static constexpr int default_type_priority = 50;
@@ -805,6 +810,12 @@ struct ba_descriptor<quad, node<PackBAs...>>
 	static std::string literal_one(tref) { return "1"; }
 	static std::string literal_zero(tref) { return "0"; }
 	static result<quad> normalize(const quad& x) { return result<quad>{ x }; }
+	// Neither atomless nor two-element, so it must split: 1 into a and b,
+	// and every atom (or 0) into itself.
+	static result<quad> splitter(const quad& x, splitter_type) {
+		return result<quad>{ x.v == 3u ? quad{ 1 } : x };
+	}
+	static tref splitter_one(tref) { return bf_constant(quad{ 1 }); }
 	static tref simplify_symbol(tref sym) { return sym; }
 	static result<tref> simplify_term(tref term) {
 		return result<tref>{ term };
@@ -1001,7 +1012,9 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 
 	// x != 0 and x' != 0 ask for a value strictly inside 1: the minterms x
 	// and x' both have the coefficient 1, which only the splitter of one
-	// parts.
+	// parts. Without it the search cannot tell that 1 is no atom, so it
+	// answers an error naming the unsplit element, never "no solution":
+	// x = a is one.
 	TEST_CASE("a value strictly inside 1 needs the splitter of one") {
 		auto sys = quad_system({ quad_atom("x:quad != 0."),
 			quad_atom("(x:quad)' != 0.") });
@@ -1012,8 +1025,9 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		for (tref atom : sys) CHECK( quad_holds(atom, with.value().value()) );
 		auto without = solve_inequality_system<qnode>(sys,
 			quad_options(nullptr));
-		REQUIRE( without.has_value() );
-		CHECK_FALSE( without.value().has_value() );
+		CHECK_FALSE( without.has_value() );
+		CHECK( report_has_code(without.report(),
+			code::unsupported_operation) );
 	}
 
 	// x | y != 0 and x y != 0: each choice of a minterm of x | y other than
@@ -1029,7 +1043,8 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 	}
 
 	// {a} x != 0 and {a} x' != 0: x would hold the atom a and lack it. The
-	// coefficients are both a, which no splitter parts.
+	// coefficients are both a, which the declared splitter gives back as an
+	// atom, so the failed search refutes the system.
 	TEST_CASE("an atom asked of x and of x' has no solution") {
 		auto sys = quad_system({ quad_atom("{a}:quad x:quad != 0."),
 			quad_atom("{a}:quad (x:quad)' != 0.") });
@@ -1109,9 +1124,9 @@ TEST_CASE("atomless ordering distinguishes types hidden in the ordinary spelling
 TEST_SUITE("the ordering branch over a finite algebra") {
 
 	// The rest, x != 0, x' != 0 and y' = 0, holds for y = 1 and x = a or
-	// x = b, which the minterm loop finds with the splitter of one only;
-	// both lie below y. (x < 1 itself is built as x' != 0, no ordering
-	// atom.)
+	// x = b, which the minterm loop finds with the splitter of one only
+	// (without it, the rest is undecided, never refuted); both lie below
+	// y. (x < 1 itself is built as x' != 0, no ordering atom.)
 	TEST_CASE("an ordering atom the solution of the rest meets") {
 		tref lt = quad_atom("x:quad < y:quad.");
 		REQUIRE( is_ordering_atom<qnode>(lt) );
@@ -1124,13 +1139,14 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		REQUIRE( with.value().has_value() );
 		for (tref atom : eqs) CHECK( quad_holds(atom, with.value().value()) );
 		auto without = solve<qnode>(eqs, quad_options(nullptr));
-		REQUIRE( without.has_value() );
-		CHECK_FALSE( without.value().has_value() );
+		CHECK_FALSE( without.has_value() );
+		CHECK( report_has_code(without.report(),
+			code::unsupported_operation) );
 	}
 
 	// The rest, x != 0 and y' = 0, is solved first by x = y = 1, which fails
 	// x < y. Kept off 1, x takes a or b, with the splitter of one only, and
-	// both lie below y = 1.
+	// both lie below y = 1. Without it, x kept off 1 is undecided.
 	TEST_CASE("an ordering atom another solution of the rest meets") {
 		tref lt = quad_atom("x:quad < y:quad.");
 		REQUIRE( is_ordering_atom<qnode>(lt) );
@@ -1143,7 +1159,8 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		for (tref atom : eqs) CHECK( quad_holds(atom, with.value().value()) );
 		auto without = solve<qnode>(eqs, quad_options(nullptr));
 		CHECK_FALSE( without.has_value() );
-		CHECK( report_has_code(without.report(), code::solver_error) );
+		CHECK( report_has_code(without.report(),
+			code::unsupported_operation) );
 	}
 
 	// x != 0 and x < {a}: only 0 lies below the atom a, which x != 0
