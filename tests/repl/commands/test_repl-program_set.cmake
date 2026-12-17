@@ -506,43 +506,40 @@ add_repl_test(program_set-variable_is_refused
 	"realizable x:tau | ${_copy_tau}'"
 	"is a Boolean combination of tau constants"
 	NO_TRACE NO_FAIL_REGEX REQUIRES sbf)
-# a literal that compares a stream with a constant of type tau is refused; a
-# comparison between { } constants inside a literal, with no complement, is
-# decided as it is read
-add_repl_test(program_set-literal_comparing_a_stream_with_a_tau_constant_is_refused
-	"realizable { { o1[t] = { always o2[t] = 0 }:tau }:tau }"
-	"this one holds a constant of type tau" NO_TRACE NO_FAIL_REGEX)
-# a nested tau constant in a literal that reads an input, asked through a
-# comparison, is refused as clearly, not left as UNKNOWN
-add_repl_test(program_set-nested_tau_constant_in_a_comparison_is_refused_not_unknown
-	"sat { { always i1[t] = { always o2[t] = 0 }:tau }:tau }' != 0"
-	"this one holds a constant of type tau" NO_TRACE
-	FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt)
-# The zero test of such a set and its `= 1` refuse it as realizable does,
-# with or without a complement or an input: none answers T or F by
-# reading the nested constant as a formula of its own.
+# A literal that compares a stream with a constant of type tau, a
+# quotation inside the quotation, reads the constant as a closed value, as
+# a specification does: the set is decided, neither refused nor UNKNOWN.
+# No program makes an input equal the constant, so the set of
+# `always i1[t] = {...}` is empty and its complement holds every program;
+# the set of `always o1[t] = {...}` has a program and misses another. The
+# zero test, the `= 1` test and realizability give these verdicts, with or
+# without a complement.
 set(_nested_in "{ { always i1[t] = { always o2[t] = 0 }:tau }:tau }")
 set(_nested_out "{ { always o1[t] = { always o2[t] = 0 }:tau }:tau }")
-add_repl_test(program_set-nested_tau_constant_sat_of_a_complement_is_refused
-	"sat ${_nested_out}' != 0"
-	"this one holds a constant of type tau" NO_TRACE
-	FAIL_REGEX "UNKNOWN|: T\n|: F\n")
-add_repl_test(program_set-nested_tau_constant_sat_is_refused
-	"sat ${_nested_out} != 0"
-	"this one holds a constant of type tau" NO_TRACE
-	FAIL_REGEX "UNKNOWN|: T\n|: F\n")
-add_repl_test(program_set-nested_tau_constant_valid_is_refused
-	"valid ${_nested_in} != 0"
-	"this one holds a constant of type tau" NO_TRACE
-	FAIL_REGEX "UNKNOWN|: T\n|: F\n" REQUIRES ltlsynt)
-add_repl_test(program_set-nested_tau_constant_equal_to_one_is_refused
-	"sat ${_nested_in} = 1"
-	"this one holds a constant of type tau" NO_TRACE
-	FAIL_REGEX "UNKNOWN|: T\n|: F\n" REQUIRES ltlsynt)
-add_repl_test(program_set-nested_tau_constant_realizable_is_refused
-	"realizable ${_nested_in}'"
-	"this one holds a constant of type tau" NO_TRACE
-	FAIL_REGEX "UNKNOWN|: T\n|: F\n" REQUIRES ltlsynt)
+add_repl_test(program_set-literal_comparing_a_stream_with_a_tau_constant_is_decided
+	"realizable ${_nested_out}" ": T\n" NO_TRACE
+	FAIL_REGEX "UNKNOWN|Error|holds a constant|: F\n")
+add_repl_test(program_set-nested_tau_constant_realizable_over_an_input
+	"realizable ${_nested_in}" ": F\n" NO_TRACE
+	FAIL_REGEX "UNKNOWN|Error|holds a constant|: T\n" REQUIRES ltlsynt)
+add_repl_test(program_set-nested_tau_constant_in_a_comparison_is_decided
+	"sat ${_nested_in}' != 0" ": T\n" NO_TRACE
+	FAIL_REGEX "UNKNOWN|Error|holds a constant|: F\n" REQUIRES ltlsynt)
+add_repl_test(program_set-nested_tau_constant_sat_of_a_complement
+	"sat ${_nested_out}' != 0" ": T\n" NO_TRACE
+	FAIL_REGEX "UNKNOWN|Error|holds a constant|: F\n")
+add_repl_test(program_set-nested_tau_constant_sat
+	"sat ${_nested_out} != 0" ": T\n" NO_TRACE
+	FAIL_REGEX "UNKNOWN|Error|holds a constant|: F\n")
+add_repl_test(program_set-nested_tau_constant_valid_over_an_input
+	"valid ${_nested_in} != 0" ": F\n" NO_TRACE
+	FAIL_REGEX "UNKNOWN|Error|holds a constant|: T\n" REQUIRES ltlsynt)
+add_repl_test(program_set-nested_tau_constant_equal_to_one
+	"sat ${_nested_in} = 1" ": F\n" NO_TRACE
+	FAIL_REGEX "UNKNOWN|Error|holds a constant|: T\n" REQUIRES ltlsynt)
+add_repl_test(program_set-nested_tau_constant_realizable_complement
+	"realizable ${_nested_in}'" ": T\n" NO_TRACE
+	FAIL_REGEX "UNKNOWN|Error|holds a constant|: F\n" REQUIRES ltlsynt)
 # control: a comparison of tau constants decided as the literal is read
 # leaves no constant in it, and its set keeps its verdicts
 set(_decided_literal "{ { { always o1[t] = 0 }:tau = 0 }:tau }")
