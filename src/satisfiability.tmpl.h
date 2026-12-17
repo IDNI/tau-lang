@@ -4346,6 +4346,38 @@ tref inputs_as_outputs(tref fm) {
 	return inputs_as_outputs<node>(fm, nullptr);
 }
 
+/** @internal @copydoc inputs_before_start_as_outputs @endinternal */
+template <NodeType node>
+tref inputs_before_start_as_outputs(tref fm) {
+	using tau = tree<node>;
+	if (!fm) return fm;
+	trefs before;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0
+			&& io_var_direction<node>(tau::get(v).first()) == 1)
+				before.push_back(v);
+	if (before.empty()) return fm;
+	// a name no stream of fm has, at any depth of its Tau constants
+	const std::string text = TAU_TO_STR(fm);
+	std::set<std::string> taken;
+	subtree_map<node, tref> outputs;
+	for (tref v : before) {
+		if (outputs.contains(v)) continue;
+		const int_t tp = get_io_time_point<node>(v);
+		std::string name = "o__before_start_" + get_var_name<node>(v)
+			+ "_" + std::to_string(-int64_t{ tp });
+		while (taken.contains(name) || text.find(name) != std::string::npos)
+			name += "_";
+		taken.insert(name);
+		outputs.emplace(v, tau::trim(build_out_var_at_n<node>(name, tp,
+			tau::get(v).get_ba_type())));
+	}
+	tref out = rewriter::replace<node>(fm, outputs);
+	LOG_DEBUG << "Inputs read before step 0 as values the system chooses: "
+		<< LOG_FM(out);
+	return out;
+}
+
 /** @internal @copydoc temporal_layer_is_positive @endinternal */
 template <NodeType node>
 bool temporal_layer_is_positive(tref fm) {
@@ -4695,6 +4727,9 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// would be skipped.  Doing it here too is idempotent and ensures
 	// every entry point sees a normalised conjunction-of-G shape.
 	fm = flatten_always_conjuncts<node>(fm);
+	// An input read before step 0 is the text of a Tau constant, whose
+	// past the system chooses, on every route below.
+	fm = inputs_before_start_as_outputs<node>(fm);
 	// CTL* formulas: reduce to LTL first, then check realizability
 	if (has_ctl_star_operators<node>(fm)) {
 		auto _s = r.open("ctl_star_reduction");
@@ -5106,8 +5141,11 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 				return true;
 			}
 			// only F is read: the output is built from the
-			// clauses themselves
-			auto val = transform_to_execution<node>(clause,
+			// clauses themselves, which keep their input reads
+			// before step 0 for the run to fill; the decision reads
+			// them as is_tau_formula_sat does
+			auto val = transform_to_execution<node>(
+				inputs_before_start_as_outputs<node>(clause),
 				start_time, output, 0,
 				continuation_use::verdict);
 			if (!val.has_value()) {
