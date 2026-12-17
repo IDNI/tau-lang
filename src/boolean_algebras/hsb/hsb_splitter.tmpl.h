@@ -332,54 +332,89 @@ inline void to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
 
 /// Returns `¬n` with the negation pushed down to the halfspace leaves, each
 /// replaced by its complement halfspace (`¬¬A` gives `A` as is); a null @p n
-/// gives bottom.
-inline tref push_neg(tref n) {
+/// gives bottom. @p memo holds the result of every node done, so a node
+/// shared by many parents (a chain of `^` nodes reuses one child twice per
+/// level) is walked once, not once per path to it.
+inline tref push_neg(tref n, std::unordered_map<tref, tref>& memo) {
 	if (!n) return hsb::mk_bot();
+	if (auto it = memo.find(n); it != memo.end()) return it->second;
+	auto sub = [&](tref c) { return push_neg(c, memo); };
 	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
+	tref out = nullptr;
 	switch (k) {
-	case hsb::kind::bot:       return hsb::mk_top();
-	case hsb::kind::top:       return hsb::mk_bot();
+	case hsb::kind::bot:       out = hsb::mk_top(); break;
+	case hsb::kind::top:       out = hsb::mk_bot(); break;
 	case hsb::kind::halfspace: {
 		size_t idx = hsb_tree::get(n).value.data;
-		return hsb::mk_hs_by_index(hsb_halfspace_pool::complement_index(idx));
+		out = hsb::mk_hs_by_index(hsb_halfspace_pool::complement_index(idx));
+		break;
 	}
-	case hsb::kind::not_:      return hsb_tree::get(n).first(); // ~~A = A
+	case hsb::kind::not_:      out = hsb_tree::get(n).first(); break; // ~~A = A
 	case hsb::kind::and_:
-		return hsb::mk_or(push_neg(hsb_tree::get(n).first()),
-		                  push_neg(hsb_tree::get(n).second()));
+		out = hsb::mk_or(sub(hsb_tree::get(n).first()),
+		                 sub(hsb_tree::get(n).second()));
+		break;
 	case hsb::kind::or_:
-		return hsb::mk_and(push_neg(hsb_tree::get(n).first()),
-		                   push_neg(hsb_tree::get(n).second()));
+		out = hsb::mk_and(sub(hsb_tree::get(n).first()),
+		                  sub(hsb_tree::get(n).second()));
+		break;
 	}
-	return hsb::mk_bot();
+	if (!out) out = hsb::mk_bot();
+	memo.emplace(n, out);
+	return out;
+}
+
+/// @copydoc push_neg(tref, std::unordered_map<tref, tref>&)
+inline tref push_neg(tref n) {
+	std::unordered_map<tref, tref> memo;
+	return push_neg(n, memo);
 }
 
 /// Convert to NNF using post_order — each not_ node has its child push_neg'd.
 inline tref to_nnf(tref root) {
-	auto f = [](tref n) -> tref {
+	// one memo for the whole walk: the children of different not_ nodes
+	// share their subtrees
+	std::unordered_map<tref, tref> memo;
+	auto f = [&memo](tref n) -> tref {
 		auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
 		if (k != hsb::kind::not_) return n;
-		return push_neg(hsb_tree::get(n).first());
+		return push_neg(hsb_tree::get(n).first(), memo);
 	};
 	return post_order<hsb_node>(root).apply_unique(f);
 }
 
 /// Infer ambient dimension from the formula tree: the largest dimension of a
-/// halfspace in it, 0 when it has none.
-inline size_t infer_dim(tref n) {
+/// halfspace in it, 0 when it has none. @p memo holds the dimension of every
+/// node done: the tree is a DAG, and a node shared by two parents (as in a
+/// chain of `^` nodes) would else be walked once per path to it, which is
+/// exponential in the depth.
+inline size_t infer_dim(tref n, std::unordered_map<tref, size_t>& memo) {
 	if (!n) return 0;
+	if (auto it = memo.find(n); it != memo.end()) return it->second;
 	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
+	size_t d = 0;
 	switch (k) {
 	case hsb::kind::halfspace:
-		return hsb_halfspace_pool::get(hsb_tree::get(n).value.data).dimension();
+		d = hsb_halfspace_pool::get(hsb_tree::get(n).value.data).dimension();
+		break;
 	case hsb::kind::and_:
 	case hsb::kind::or_:
-		return std::max(infer_dim(hsb_tree::get(n).first()),
-		                infer_dim(hsb_tree::get(n).second()));
+		d = std::max(infer_dim(hsb_tree::get(n).first(), memo),
+		             infer_dim(hsb_tree::get(n).second(), memo));
+		break;
 	case hsb::kind::not_:
-		return infer_dim(hsb_tree::get(n).first());
-	default: return 0;
+		d = infer_dim(hsb_tree::get(n).first(), memo);
+		break;
+	default: break;
 	}
+	memo.emplace(n, d);
+	return d;
+}
+
+/// @copydoc infer_dim(tref, std::unordered_map<tref, size_t>&)
+inline size_t infer_dim(tref n) {
+	std::unordered_map<tref, size_t> memo;
+	return infer_dim(n, memo);
 }
 
 } // namespace detail

@@ -5,8 +5,12 @@
 
 #include "boolean_algebras/hsb/hsb.h"
 
+#include <algorithm>
 #include <functional>
 #include <map>
+#include <numeric>
+#include <set>
+#include <tuple>
 #include <unordered_set>
 
 namespace idni::tau_lang {
@@ -294,12 +298,26 @@ inline bool cell_feasible(const hsb_cell& c, size_t skip,
 	return lra.feasible();
 }
 
-/// Drops from @p c every halfspace the others imply.
+/// Drops from @p c every halfspace the others imply. One solver serves the
+/// whole cell: the halfspaces kept so far stay asserted at its base, and the
+/// later ones and the negated candidate are pushed and popped for each test,
+/// so the answers are those of a solver built anew for each halfspace.
 inline void drop_redundant(hsb_cell& c, size_t dim) {
-	for (size_t k = 0; k < c.size(); )
-		if (!cell_feasible(c, k, c[k].negate(), dim))
-			c.erase(c.begin() + static_cast<std::ptrdiff_t>(k));
-		else ++k;
+	lra_session lra(dim);
+	for (size_t k = 0; k < c.size(); ) {
+		size_t levels = 0;
+		for (size_t j = k + 1; j < c.size(); ++j, ++levels)
+			lra.push(constraint_of(c[j]));
+		lra.push(constraint_of(c[k].negate()));
+		++levels;
+		const bool feasible = lra.feasible();
+		for (size_t i = 0; i < levels; ++i) lra.pop();
+		if (!feasible) c.erase(c.begin() + static_cast<std::ptrdiff_t>(k));
+		else {
+			lra.push(constraint_of(c[k]));
+			++k;
+		}
+	}
 }
 
 /// Whether every point of cell @p c lies in @p h.
@@ -330,12 +348,25 @@ inline std::optional<hsb_cell> convex_union(const hsb_cell& p,
 }
 
 /// Merges two cells of @p cells while their union is convex.
+///
+/// The scan restarts after each merge, as the merge order fixes the cells that
+/// result. What a restart does not repeat is the work: `holders` is updated for
+/// the one merge instead of rebuilt, and a pair of unchanged cells that has no
+/// convex union (the answer depends on the two cells and the splitting
+/// halfspace alone) is not asked about again.
 inline void merge_cells(std::vector<hsb_cell>& cells, size_t dim) {
+	// holders[h]: the indices, ascending, of the cells that hold h
+	std::map<hsb_halfspace, std::vector<size_t>> holders;
+	for (size_t c = 0; c < cells.size(); ++c)
+		for (const auto& h : cells[c]) holders[h].push_back(c);
+	// a cell is named by an id that a merge replaces, so a pair of ids names
+	// a pair of cell contents
+	std::vector<size_t> ids(cells.size());
+	std::iota(ids.begin(), ids.end(), size_t{0});
+	size_t next_id = cells.size();
+	std::set<std::tuple<size_t, size_t, hsb_halfspace>> none;
 	for (bool merged = true; merged; ) {
 		merged = false;
-		std::map<hsb_halfspace, std::vector<size_t>> holders;
-		for (size_t c = 0; c < cells.size(); ++c)
-			for (const auto& h : cells[c]) holders[h].push_back(c);
 		for (size_t p = 0; p < cells.size() && !merged; ++p)
 			for (const auto& h : cells[p]) {
 				auto it = holders.find(h.negate().normalize());
@@ -343,11 +374,30 @@ inline void merge_cells(std::vector<hsb_cell>& cells, size_t dim) {
 				const auto nh = it->first;
 				for (size_t q : it->second) {
 					if (q == p) continue;
+					const auto key = std::make_tuple(ids[p], ids[q], h);
+					if (none.count(key)) continue;
 					auto u = convex_union(cells[p], cells[q], h, nh, dim);
-					if (!u) continue;
+					if (!u) { none.insert(key); continue; }
 					cells[p] = std::move(*u);
 					cells.erase(cells.begin()
 						+ static_cast<std::ptrdiff_t>(q));
+					ids[p] = next_id++;
+					ids.erase(ids.begin() + static_cast<std::ptrdiff_t>(q));
+					// the merge removed cell q and changed cell p
+					const size_t np = p > q ? p - 1 : p;
+					for (auto hi = holders.begin(); hi != holders.end(); ) {
+						auto& v = hi->second;
+						v.erase(std::remove_if(v.begin(), v.end(),
+							[&](size_t i) { return i == p || i == q; }),
+							v.end());
+						for (auto& i : v) if (i > q) --i;
+						if (v.empty()) hi = holders.erase(hi);
+						else ++hi;
+					}
+					for (const auto& g : cells[np]) {
+						auto& v = holders[g];
+						v.insert(std::lower_bound(v.begin(), v.end(), np), np);
+					}
 					merged = true;
 					break;
 				}
