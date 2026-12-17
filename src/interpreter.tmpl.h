@@ -2514,9 +2514,6 @@ result<interpreter<node>>
 	// and the name heuristic is deterministic.
 	spec = resolve_io_vars<node>(ctx, spec);
 	LOG_TRACE << "make_interpreter/spec: " << LOG_FM(spec);
-	// A tau-typed value is read at the trace level inside the run: the
-	// reading of the pointwise revision checks (ba_complement_program).
-	tau_ba_trace_scope trace_reading;
 	// IN-M9 (found by the IN-RT4 api-level execution tests): CTL* specs
 	// reached this point unreduced.  A/E are not full-LTL operators, so
 	// `A (always phi)` was classified as a plain G spec, normalised as
@@ -2538,10 +2535,17 @@ result<interpreter<node>>
 	// same way keeps verdict and execution in agreement.
 	bool witness_ltl_route = false;
 	io_context<node> ctx_with_witnesses;
-	// A term of type tau is a program-set expression (program_set.h): the
-	// run plays its compiled specification, whose hidden prediction and
-	// selector outputs are registered like the CTL* witnesses below and
-	// never printed (is_excluded_output).
+	// A term of type tau is the formula it stands for. A set of programs
+	// is a program-set expression (program_set.h): the run plays its
+	// compiled specification, whose hidden prediction and selector outputs
+	// are registered like the CTL* witnesses below and never printed
+	// (is_excluded_output).
+	if (tau::get(spec).is(tau::bf)
+		&& is_tau_type<node>(tau::get(spec).get_ba_type()))
+	{
+		TAU_TRY(tref f, formula_of_tau_term<node>(spec));
+		spec = resolve_io_vars<node>(ctx, f);
+	}
 	if (tau::get(spec).is(tau::bf)) {
 		TAU_TRY_VOID(program_set_as_specification<node>(spec));
 		TAU_TRY(auto expr, program_set_of_term<node>(spec));
@@ -4441,8 +4445,8 @@ static result<tref> canonicalize_committed_value(tref value) {
 		return one ? build_bf_t_type<node>(tid) : build_bf_f_type<node>(tid);
 	};
 	TAU_TRY(tref normalized, normalize_ba<node>(value));
-	// a term keeps its term: it prints as that term (a term over inputs),
-	// which normalize_ba would drop for the main, its trace-level reading
+	// a term keeps the form it was written in, which normalize_ba would
+	// drop for the main
 	tref kept = term_form ? value : normalized;
 	for (const bool one : { true, false }) {
 		tref c = one ? build_bf_t_type<node>(tid)
@@ -4558,8 +4562,6 @@ template <NodeType node>
 result<typename interpreter<node>::step_result>
 interpreter<node>::step(const assignment<node>& values)
 {
-	// the trace reading of tau-typed values, as in make_interpreter
-	tau_ba_trace_scope trace_reading;
 	// A `{ }` block a value of the step reads is decided as on devel, not
 	// lifted into a condition on the constants it reads (run_values_scope):
 	// the step's formula is the specification and its inputs at the values
@@ -9760,7 +9762,6 @@ result<typename interpreter<node>::update_plan>
 template <NodeType node>
 result<bool> interpreter<node>::update(tref update) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	tau_ba_trace_scope trace_reading;
 	// as in step(): the update is read at the run's values (plan_update)
 	run_values_scope run_values;
 	LOG_TRACE << "update/update: " << LOG_FM(update);

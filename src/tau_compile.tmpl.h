@@ -828,11 +828,18 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	// the values of the constants are chosen from the text `run` chooses
 	// them from (make_interpreter)
 	constant_choice_text_scope<Node> choice_text(fm);
-	// A program-set expression is played as its compiled specification,
-	// whose hidden prediction and selector streams are registered as
-	// `run` registers them: outputs a program never prints
-	// (is_excluded_output).
+	// A term of type tau is the formula it stands for. A set of programs
+	// is played as its compiled specification, whose hidden prediction and
+	// selector streams are registered as `run` registers them: outputs a
+	// program never prints (is_excluded_output).
 	bool hidden_streams = false;
+	if (tau::get(fm).is(tau::bf)
+		&& is_tau_type<Node>(tau::get(fm).get_ba_type()))
+	{
+		TAU_TRY(tref f, formula_of_tau_term<Node>(fm));
+		fm = resolve_io_vars<Node>(
+			*definitions<Node>::instance().get_io_context(), f);
+	}
 	if (tau::get(fm).is(tau::bf)) {
 		TAU_TRY_VOID(program_set_as_specification<Node>(fm));
 		TAU_TRY(auto expr, program_set_of_term<Node>(fm));

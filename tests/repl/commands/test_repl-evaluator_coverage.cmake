@@ -56,10 +56,10 @@ add_repl_test(evaluator_coverage-subst_pattern_absent_beside_a_constant
 	"s x & {a}:sbf = 0 [y / z]"
 	"Substitution pattern did not match anything in the input \\(value=y\\).*%1: x[{] a [}]:sbf = 0")
 
-# ltl on a term of type tau explains its compiled specification first; with
-# no input read, the term is a Boolean combination of its specifications
+# ltl on a set of programs explains its compiled specification first; with
+# no input read, the set is a Boolean combination of its specifications
 add_repl_test(evaluator_coverage-ltl_program_set_term_without_inputs
-	"ltl { always o1[t] = 0 }"
+	"ltl {{ always o1[t] = 0 }}"
 	"no literal reads an input: the expression is the Boolean combination of its specifications\ncompiled specification: always o1\\[t\\]:tau = 0.*\nREALIZABLE")
 
 # a type name the grammar knows but no algebra of the build owns

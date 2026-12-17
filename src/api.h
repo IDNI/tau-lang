@@ -1174,8 +1174,8 @@ struct api {
 	 * user's: what Tau builds of the input (a program set's compiled
 	 * specification, a prepared formula with the marker of a kept warm-up)
 	 * is decided by decide_realizable() and its kin, unchecked. A term of
-	 * type tau, which `run` compiles itself, is taken. The REPL's `ltl`
-	 * asks both before it explains a specification.
+	 * type tau or a set of programs, which `run` reads itself, is taken.
+	 * The REPL's `ltl` asks both before it explains a specification.
 	 * @return true; `run`'s error for a refused specification, and the
 	 * error `run` gives where it cannot build that normal form.
 	 */
@@ -1209,13 +1209,15 @@ struct api {
 	static result<tref> realizability_target_of(tref prepared);
 
 	/**
-	 * @brief Compile a program-set expression (program_set.h): a term of
-	 * type tau whose constants are specifications, `'` the complement of
-	 * a set of programs, `&` the intersection, `|` the union, `^` the
-	 * symmetric difference. The term is read as written, so it has to be
-	 * built with the construction hooks off (use_hooks_guard), which
-	 * otherwise fold two tau constants into one.
-	 * @param term A `bf` of type tau.
+	 * @brief Compile a program-set expression (program_set.h): a term
+	 * whose constants are specifications, `'` the complement of a set of
+	 * programs, `&` the intersection, `|` the union, `^` the symmetric
+	 * difference. The term is a set of programs (`{ {A}:tau } & { {B}:tau
+	 * }'`) or a term over constants of type tau, each read as its set of
+	 * programs. The term is read as written, so it has to be built with
+	 * the construction hooks off (use_hooks_guard), which otherwise fold
+	 * two tau constants into one and read the operators of formulas.
+	 * @param term A `bf` of type tau or of the sets of programs.
 	 * @return The compiled specification with its hidden streams, or the
 	 * error of a term that is no such expression.
 	 */
@@ -1227,8 +1229,10 @@ struct api {
 	 * @brief Whether a program-set expression denotes a nonempty set: some
 	 * causal program is in it. Decided as the realizability of the
 	 * compiled specification (program_set_compile); realizable(tref) asks
-	 * this for a term of type tau.
-	 * @param term A `bf` of type tau, built with the hooks off.
+	 * this for a set of programs, and decides a term of type tau as its
+	 * formula (formula_of_tau_term).
+	 * @param term A `bf` of type tau or of the sets of programs, built with
+	 * the hooks off.
 	 * @return `true` iff the set has a program, or an error when the
 	 * expression is refused or the verdict could not be obtained.
 	 */
@@ -1240,7 +1244,8 @@ struct api {
 	 * @brief program_set_realizable with the parameters in @p values
 	 * fixed to them (program_set_with_values). A parameter without a
 	 * value stays the uninterpreted constant it is.
-	 * @param term A `bf` of type tau, built with the hooks off.
+	 * @param term A `bf` of type tau or of the sets of programs, built with
+	 * the hooks off.
 	 * @param values The value of each fixed parameter, keyed by its
 	 * constant (program_set_parameter::constant, or the `bf` that
 	 * `build_bf_uconst` builds for the name and type).
@@ -1281,7 +1286,8 @@ struct api {
 	/// hint when the verdict is false and @p spec holds a `sometimes` or a
 	/// negated `always` whose body reads an input: either asks for every
 	/// input sequence, and the programs with some input sequence reaching
-	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
+	/// χ are the complement of a set, `{{ always !χ }}'`. The REPL's `sat`
+	/// calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
 	/// The free variables that `sat`, `unsat` and `valid` read as
 	/// uninterpreted constants, by name, each with the name of its

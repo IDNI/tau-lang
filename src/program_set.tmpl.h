@@ -71,8 +71,8 @@ template <typename T>
 concept holds_spec = requires(const T& c) { c.nso_rr.main; c.nso_rr.rec_relations; };
 
 // The main formula of the tau constant @p c, its recurrence relations
-// applied (nso_rr_apply), or the term the constant came from when it has
-// one, or an error when the relations cannot be applied.
+// applied (nso_rr_apply), or the set expression of a set of programs that
+// has one, or an error when the relations cannot be applied.
 template <NodeType node>
 result<tref> spec_of_constant(const typename node::constant& c) {
 	result<tref> r;
@@ -83,7 +83,8 @@ result<tref> spec_of_constant(const typename node::constant& c) {
 		using T = std::decay_t<decltype(v)>;
 		if constexpr (holds_spec<T>) {
 			is_spec = true;
-			if (v.term && v.term->get()) main = v.term->get();
+			if (v.term && v.term->get() && v.is_program_set())
+				main = v.term->get();
 			else if (!v.nso_rr.rec_relations.empty())
 				applied = nso_rr_apply<node>(v.nso_rr);
 			else main = v.nso_rr.main ? v.nso_rr.main->get() : nullptr;
@@ -321,6 +322,51 @@ result<tref> prepare_literal(tref spec) {
 	prepared = always_of_bare_conjuncts<node>(prepared);
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
+}
+
+// The formula the term @p term of type tau stands for
+// (formula_of_tau_term), below the root.
+template <NodeType node>
+result<tref> formula_of_term(tref term) {
+	using tau = tree<node>;
+	result<tref> r;
+	auto refuse = [&](tref at) {
+		return r.with_error(code::invalid_argument, "a term of type tau "
+			"given as a specification is a Boolean combination of tau "
+			"constants", {{label::value, truncate_for_message(
+				tau::get(at).to_str())}});
+	};
+	if (!term) return r.with_error(code::invalid_argument,
+		messages::invalid_arguments);
+	const auto& t = tau::get(term);
+	if (!t.is(tau::bf) || !t.has_child()) return refuse(term);
+	const auto& c = t[0];
+	if (c.is(tau::bf_t)) return r.with_value(tau::_T());
+	if (c.is(tau::bf_f)) return r.with_value(tau::_F());
+	if (c.is_ba_constant()) {
+		if (!is_tau_type<node>(c.get_ba_type())) return refuse(term);
+		TAU_TRY(tref spec, spec_of_constant<node>(c.get_ba_constant()));
+		TAU_TRY(spec, expand_literal<node>(spec));
+		return r.with_value(spec);
+	}
+	tref (*build)(tref, tref) = nullptr;
+	if (c.is(tau::bf_neg)) {
+		TAU_TRY(tref a, formula_of_term<node>(c.child(0)));
+		return r.with_value(tau::build_wff_neg(a));
+	}
+	if (c.is(tau::bf_and)) build = [](tref a, tref b) {
+		return tau::build_wff_and(a, b); };
+	else if (c.is(tau::bf_or)) build = [](tref a, tref b) {
+		return tau::build_wff_or(a, b); };
+	else if (c.is(tau::bf_xor)) build = [](tref a, tref b) {
+		return tau::build_wff_xor(a, b); };
+	else return refuse(term);
+	TAU_TRY(tref acc, formula_of_term<node>(c.child(0)));
+	for (size_t i = 1; i < c.children_size(); ++i) {
+		TAU_TRY(tref next, formula_of_term<node>(c.child(i)));
+		acc = build(acc, next);
+	}
+	return r.with_value(acc);
 }
 
 // The input streams of @p fm, name and type id, appended to @p inputs in
@@ -916,6 +962,24 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
 	for (const auto& a : e.args)
 		out.args.push_back(program_set_with_values<node>(a, values));
 	return out;
+}
+
+/** @internal @copydoc formula_of_tau_term @endinternal */
+template <NodeType node>
+result<tref> formula_of_tau_term(tref term) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!term || !tau::get(term).is(tau::bf)
+		|| !is_tau_type<node>(tau::get(term).get_ba_type()))
+		return r.with_value(term);
+	if (program_set_detail::joins_a_set_and_a_formula<node>(term))
+		return r.with_error(code::type_error, std::string(
+			messages::formula_and_program_set_do_not_combine),
+			{{label::value, truncate_for_message(
+				tau::get(term).to_str())}});
+	TAU_TRY(tref f, program_set_detail::formula_of_term<node>(term));
+	LOG_DEBUG << "Term of type tau read as its formula: " << LOG_FM(f);
+	return r.with_value(f);
 }
 
 /** @internal @copydoc compile_program_set @endinternal */

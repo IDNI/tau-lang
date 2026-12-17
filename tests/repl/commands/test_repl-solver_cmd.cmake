@@ -744,9 +744,9 @@ add_repl_test(solver_cmd-tau_value_between_0_and_1_captures_no_name
 # complement of that split. These cases change when the splitter's
 # construction or that naming rule changes, not otherwise.
 #
-# Under the program reading the complement prints as its term over the
-# split, `{ always o__split1[t]:tau = 0 }:tau'`; its main, the trace-level
-# reading, is `F o__split1[t]:tau != 0`. Either names the one stream.
+# The complement of the split prints as the formula `F o__split1[t]:tau !=
+# 0`, or as a term over the split, `{ always o__split1[t]:tau = 0 }:tau'`.
+# Either names the one stream.
 set(_split_witness "(F o__split1\\[t\\]:tau != 0|\\{ [^\n]*o__split1\\[t\\]:tau = 0 \\}:tau'[^\n]*)")
 #
 # The stream the value tests is of the engine's o__split family, whatever the

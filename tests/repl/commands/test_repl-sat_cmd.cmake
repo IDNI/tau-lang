@@ -902,8 +902,8 @@ add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
 # A definition that reads an input inside a block makes the block's
 # complement a set of programs over inputs. No program forces G(i1 = c), for
 # any c: the complement is nonempty at every value, shown with the constant
-# an input fixed at step 0 in the compiled term. T, never the wrong F of the
-# trace negation, nor the refusal.
+# an input fixed at step 0 in the compiled term. T, never the F of the
+# negation of the formula, nor the refusal.
 add_repl_test(sat_cmd-block_condition_definition_reads_an_input
 	"sat <:c>:sbf = 0 && { {p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf)}:tau }' != 0"
 	"%[0-9]+: T[\r\n]"

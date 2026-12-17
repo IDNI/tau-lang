@@ -2596,16 +2596,17 @@ bool is_formula_or_spec_root(tref fm) {
 	using tt = tau::traverser;
 	if (!fm) return false;
 	const auto& t = tau::get(fm);
-	// a spec whose main is a term of type tau is a program-set expression
+	// a spec whose main is a term of type tau or a set of programs is
+	// decided as that term
 	return t.is(tau::wff)
 		|| (t.is(tau::spec) && ((tt(fm) | tau::main | tau::wff | tt::ref)
 			|| (tt(fm) | tau::main | tau::bf | tt::ref)));
 }
 
-/// A spec whose main part is a term of type tau, or a set of programs, is
-/// the program-set expression that term writes: the term itself, which the
-/// realizability routes below decide as a bare term. Anything else is
-/// returned as given.
+/// A spec whose main part is a term of type tau or a set of programs is
+/// that term, which the realizability routes below read as a bare term
+/// (formula_of_tau_term, program_set_compile). Anything else is returned
+/// as given.
 template <NodeType node>
 tref spec_tau_term_main(tref fm) {
 	using tau = tree<node>;
@@ -2683,10 +2684,11 @@ result<tref> api<node>::realizability_target(tref fm) {
 		// a spec whose main is such a term is the same expression
 		fm = spec_tau_term_main<node>(fm);
 		TAU_TRY_VOID(program_set_as_specification<node>(fm));
-		// a term of type tau, or a set of programs, is decided as its
-		// compiled expression
+		// a term of type tau is its formula, and a set of programs is
+		// decided as its compiled expression
+		TAU_TRY(fm, formula_of_tau_term<node>(fm));
 		if (fm && tau::get(fm).is(tau::bf)
-			&& is_spec_type<node>(tau::get(fm).get_ba_type())) {
+			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
 			fm = compiled.formula;
 		}
@@ -2721,6 +2723,20 @@ template <NodeType node>
 result<bool> api<node>::decide_realizable(tref fm) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a spec whose main is a term of type tau is that term
+		fm = spec_tau_term_main<node>(fm);
+		TAU_TRY_VOID(program_set_as_specification<node>(fm));
+		// a term of type tau is its formula, which the checks below read
+		// as written, and a set of programs a program-set expression; any
+		// other term is no formula to decide (the shape check below says
+		// so)
+		TAU_TRY(fm, formula_of_tau_term<node>(fm));
+		if (fm && tau::get(fm).is(tau::bf)
+			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
+			auto v = r.merge_take(program_set_realizable(fm));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
 		// The verdict joins the report the prefix left in r.
 		auto adopt = [&r](result<bool>&& verdict) -> result<bool> {
 			auto v = r.merge_take(std::move(verdict));
@@ -2753,18 +2769,6 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			if (!v) report_counter_strategy_of_no_model(s.report());
 			return s;
 		};
-		// a spec whose main is a term of type tau is that expression
-		fm = spec_tau_term_main<node>(fm);
-		TAU_TRY_VOID(program_set_as_specification<node>(fm));
-		// a term of type tau, or a set of programs, is a program-set
-		// expression; any other term is no formula to decide (the shape
-		// check below says so)
-		if (fm && tau::get(fm).is(tau::bf)
-			&& is_spec_type<node>(tau::get(fm).get_ba_type())) {
-			auto v = r.merge_take(program_set_realizable(fm));
-			if (!v) return r;
-			return r.with_assert_check_value(*v);
-		}
 		const tref written = fm;
 		TAU_TRY(fm, prepare_realizability(fm));
 		// A specification is closed: a free variable is refused, not read
@@ -3319,11 +3323,12 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		if (realizability) fm = spec_tau_term_main<node>(fm);
 		if (realizability) {
 			TAU_TRY_VOID(program_set_as_specification<node>(fm));
+			// a term of type tau is read as its formula
+			TAU_TRY(fm, formula_of_tau_term<node>(fm));
 		}
-		// a term of type tau, or a set of programs, is read as its
-		// compiled expression
+		// a set of programs is read as its compiled expression
 		if (realizability && tau::get(fm).is(tau::bf)
-			&& is_spec_type<node>(tau::get(fm).get_ba_type())) {
+			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
 			fm = compiled.formula;
 		}
@@ -3881,7 +3886,7 @@ result<tref> run_normal_form(const rr<node>& nso_rr,
 
 // What `run` reads of @p input: a spec or a formula, a parsed spec, which
 // comes as `start`, unwrapped to the spec it holds. Null for anything else,
-// as a term of type tau, which `run` compiles itself.
+// as a term of type tau or a set of programs, which `run` reads itself.
 template <NodeType node>
 tref run_input_of(tref input) {
 	using tau = tree<node>;
@@ -4163,7 +4168,8 @@ result<interpreter<node>> api<node>::get_interpreter(
 template <NodeType node>
 result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	result<bool> r;
-	// a term of type tau, which `run` compiles itself, is taken
+	// a term of type tau or a set of programs, which `run` reads itself,
+	// is taken
 	const tref spec = run_input_of<node>(input);
 	if (!spec) return r.with_value(true);
 	// The input in full, as `run` reads a spec file: its main formula and
