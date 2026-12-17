@@ -429,6 +429,51 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
+	 * @brief The first value of `bv[n]` in the unsigned order, all bits
+	 * clear, as a bf constant (ba_has_value_enumeration); nullptr for a
+	 * type without a width.
+	 */
+	static tref first_value(size_t ba_type) {
+		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
+		if (!width.has_value()) return nullptr;
+		return value_constant(ba_type, 0);
+	}
+
+	/**
+	 * @brief The value after the value @p c of `bv[n]` in the unsigned
+	 * order, as a bf constant: nullptr after all bits set, nullopt when
+	 * @p c is no value of the type. Counted on the bits, so any width.
+	 * The construction hooks write all bits clear as the typed `0` and all
+	 * bits set as the typed `1`, which are read as those values.
+	 */
+	static std::optional<tref> next_value(size_t ba_type, tref c) {
+		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
+		if (!width.has_value()) return std::nullopt;
+		const auto& t = tau::get(c);
+		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		std::string bits;
+		if (x.is(tau::bf_f)) bits = std::string(width.value(), '0');
+		else if (x.is(tau::bf_t)) bits = std::string(width.value(), '1');
+		else {
+			if (!x.is_ba_constant()) return std::nullopt;
+			auto v = x.get_ba_constant();
+			if (!std::holds_alternative<bv>(v)) return std::nullopt;
+			const bv& b = std::get<bv>(v);
+			if (!b.isBitVectorValue()) return std::nullopt;
+			bits = b.getBitVectorValue(2);
+		}
+		if (bits.size() > width.value()) return std::nullopt;
+		bits.insert(0, width.value() - bits.size(), '0');
+		size_t i = bits.size();
+		while (i > 0 && bits[i - 1] == '1') bits[--i] = '0';
+		// all bits were set: c is the last value
+		if (i == 0) return tref{ nullptr };
+		bits[i - 1] = '1';
+		return tau::get(tau::bf, { tau::get_ba_constant(
+			make_bitvector_value(width.value(), bits, 2), ba_type) });
+	}
+
+	/**
 	 * @brief The width of `bv[n]`: its values are read as unsigned
 	 * integers modulo 2^n. 0 while widening is on, since the operators then
 	 * compute at a wider width than the type's.

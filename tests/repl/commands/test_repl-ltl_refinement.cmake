@@ -224,15 +224,22 @@ add_repl_test(ltl_refinement-positional_conjunct_with_eventually_needs_the_atom
 
 # ltl-compositional with an undecided part: with a realizable other part
 # the conjunction is tried as one game, which leaves it undecided too; an
-# unrealizable other part decides it.
+# unrealizable other part decides it. The undecided part quantifies over sbf,
+# whose values are not listed, under F.
 add_repl_test(ltl_refinement-compositional_undecided_part_is_unknown
-	"set ltl-compositional on. realizable (G(all x (F(o1[t]:bv[1] = x)))) && (G(F(o2[t]:bv[1] = 1)))"
+	"set ltl-compositional on. realizable (G(all x:sbf (F(o1[t]:sbf = x)))) && (G(F(o2[t]:bv[1] = 1)))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*could not be decided|could not be decided.*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
 	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(ltl_refinement-compositional_unrealizable_part_after_undecided_one
-	"set ltl-compositional on. realizable (G(all x (F(o6[t]:bv[1] = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
+	"set ltl-compositional on. realizable (G(all x:sbf (F(o6[t]:sbf = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
 	"could not be decided.*: F|: F.*could not be decided"
 	FAIL_REGEX "%[0-9]+: T|Error"
+	REQUIRES ltlsynt)
+# Over a bitvector the same part is decided: it is the conjunction of its two
+# instances, each value eventually.
+add_repl_test(ltl_refinement-compositional_part_over_a_bitvector_decided
+	"set ltl-compositional on. realizable (G(all x (F(o1[t]:bv[1] = x)))) && (G(F(o2[t]:bv[1] = 1)))"
+	"%1: T[\r\n]" FAIL_REGEX "could not be decided|UNKNOWN|%[0-9]+: F|Error"
 	REQUIRES ltlsynt)
 
 # The skeleton forbids the triple whatever max-consistency-subsets holds (it

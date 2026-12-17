@@ -1728,8 +1728,21 @@ static result<std::string> skeleton_wff_with_testers(
 			auto p2 = find_prop<node>(n, atoms);
 			if (!p2.empty())
 				return guarded_proposition<node>(n, p2, c, atoms);
-			// e.g. a data quantifier under a temporal operator: no
-			// proposition stands for it, and a constant would decide it
+			// Every entry of the pipeline expands a data quantifier over
+			// time of finitely many values (eliminate_quantifiers_over_time
+			// in normalize, is_ltl_aba_realizable, game_constants_condition,
+			// ltl_to_safety_formula_full and solve_ltl_aba): one here is
+			// Tau's own error.
+			if (is_finite_quantifier_over_time<node>(n))
+				return r.with_error(code::internal_error,
+					"a data quantifier over time whose variable has "
+					"finitely many values reached the LTL skeleton "
+					"unexpanded",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(n))}});
+			// e.g. a data quantifier under a temporal operator over a type
+			// of infinitely many values: no proposition stands for it,
+			// and a constant would decide it
 			return r.with_error(code::unsupported_operation,
 				"the LTL skeleton has no proposition for a "
 				+ skeleton_kind_word<node>(nt) + " over streams under a "
