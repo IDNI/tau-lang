@@ -402,6 +402,44 @@ add_repl_test(normalize_cmd-fp_call_open_past_its_fixed_index_rule
 	"f[0](x) := T. f[n](x) := f[n-1](x) && u[n-1](x). u[0](x) := T. normalize f(x)"
 	"no rule of the recurrence applies to a call it makes[^\r\n]*u\\[" NO_FAIL_REGEX
 	TIMEOUT 120)
+# A relation that selects its rule by its arguments, called with an argument
+# that holds a call whose index moves with the step. h[n-2] is 1 at indexes 2
+# and 3 and 0 from 4 on, where g's rule for 0 applies: F, F, T, T, ...
+add_repl_test(normalize_cmd-fp_delayed_argument_selects_rule
+	"f[0](x:tau) := F. f[1](x:tau) := F. f[n](x:tau) := g[n](h[n-2](x):tau). h[0](x:tau):tau := 1. h[1](x:tau):tau := 1. h[n](x:tau):tau := 0. g[n](0:tau) := T. g[n](x:tau) := F. normalize f(1:tau)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
+# p takes its index from the call of z in its argument: w[i] is h[i-1], which
+# is T from index 4 on (h is T, F, F, T, T, ...).
+add_repl_test(normalize_cmd-fp_index_captured_inside_argument
+	"h[0](x) := T. h[1](x) := F. h[n](x) := h[n-1](x) || !h[n-2](x). p(z[t](0:sbf)) := h[t-1](0). z[n](x):sbf := 0. w[n](x) := p(z[n](0:sbf)). normalize w(0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
+# j reads the index of the call of z in its argument, not its value (0 at
+# every index): j(z[n-2]) is T at index 6 only, and f keeps it from there.
+add_repl_test(normalize_cmd-fp_fixed_index_inside_delayed_argument
+	"j(z[4](0:sbf)) := T. j(z[t](0:sbf)) := F. z[n](x):sbf := 0. f[0](x) := F. f[1](x) := F. f[n](x) := f[n-1](x) || j(z[n-2](0:sbf)). normalize f(0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
+# The same, with the rule of z after that of f: the round that brings
+# j(z[n-2]) in rewrites z in its argument first, and j reads 0, which none of
+# its rules matches, while j(z[n-2]) alone reads the call of z. An error that
+# names the call, not a value of either.
+add_repl_test(normalize_cmd-fp_argument_rewritten_out_of_order_refused
+	"j(z[4](0:sbf)) := T. j(z[t](0:sbf)) := F. f[0](x) := F. f[1](x) := F. f[n](x) := f[n-1](x) || j(z[n-2](0:sbf)). z[n](x):sbf := 0. normalize f(0)"
+	"rewritten by another rule first[^\r\n]*j\\(" NO_FAIL_REGEX TIMEOUT 120)
+# z has only its rule at 4: the round that brings j(z[4]) in, from w[5],
+# rewrites z[4] to 1 before j's rule sees it, so w[5] is j(1), not the F of
+# j(z[4]) alone. f is F up to 4, j(1) at 5 and 6, and F from 7 on: the
+# states compared hold j only past index 4, and the value is F, not j(1).
+# (With a general rule z[n] beside it, the rules sorted most specific first
+# would make z[n] rewrite z[7] after f[n], which the search refuses.)
+add_repl_test(normalize_cmd-fp_fixed_index_rule_rewrites_nested_argument
+	"j(z[t](0:sbf)) := F. w[n](x) := j(z[n-1](0:sbf)). f[0](x) := F. f[n](x) := w[n](x) || j(z[n-2](0:sbf)). z[4](x):sbf := 1. normalize f(0)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: j|rror" TIMEOUT 120)
+# h[n] in the argument of g steps back at each step: g[n](h[n](x)) becomes
+# g[n](h[n-1](x)), g[n](h[n-2](x)), ..., a new call each time. An error that
+# names the call, not a search that never ends.
+add_repl_test(normalize_cmd-fp_nested_argument_reaching_back_refused
+	"h[0](x:tau):tau := 0. h[n](x:tau):tau := h[n-1](x). g[n](0:tau) := T. g[n](1:tau) := F. f[n](x:tau) := g[n](h[n](x):tau). normalize f(1:tau)"
+	"not the same at every index[^\r\n]*g\\[" NO_FAIL_REGEX TIMEOUT 120)
 # A relation that selects its rule by its arguments, called with constants
 # that run through 32 values: a loop of period 32, so the fallback T.
 set(_fp_cycle5 "r[0]({0}:bv[5]) := T. r[0](x:bv[5]) := F. r[n](x:bv[5]) := r[n-1](x + {1}:bv[5])")
