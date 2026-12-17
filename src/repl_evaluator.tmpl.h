@@ -3131,6 +3131,96 @@ bool repl_evaluator<BAs...>::history_usable(size_t pos,
 	return false;
 }
 
+/** @internal @copydoc repl_evaluator::history_arg_unscoped @endinternal */
+// The check reads the command as make_cli reads a typed one: built with
+// the construction hooks off, unnested, and as the only command of a line.
+// It does not scope the entries again: the command runs an entry as it was
+// stored, so an entry with a call that the parse would now scope otherwise
+// (a call left bare beside a future operator because its body then had one)
+// is refused, and the others are read as they run.
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
+	use_hooks_guard<node> hooks_off(false);
+	// a reference left in a command is an argument standing alone: one
+	// inside a formula was replaced by its entry when the line was read
+	subtree_map<node, tref> entries;
+	bool calls = false;
+	for (tref h : tau::get(cmd).select_all(is<node, tau::history>)) {
+		const auto found = history_retrieve(tt(h), true);
+		if (!found) continue;
+		tref e = found.value().first->get();
+		// as history_usable refuses it, which the command prints
+		if (opt.overflow_off && off_has_modular_arith<node>(e)) continue;
+		// a stored bare call of a formula some definition in force
+		// defines is read as that call standing as a formula
+		if (tau::get(e).is(tau::ref)) {
+			const auto name = get_rr_sig<node>(e).name;
+			bool formula = false;
+			for (const auto& rule
+				: definitions<node>::instance().get_sym_defs())
+			{
+				const tref head = rule.first->get();
+				if (tau::get(head).is(tau::wff)
+					&& get_rr_sig<node>(head).name == name)
+						formula = true;
+			}
+			if (!formula) continue;
+			e = tau::get(tau::wff, tau::get(tau::wff_ref, e));
+		} else if (!tau::get(e).is(tau::wff)) continue;
+		if (!tau::get(e).find_top(is<node, tau::wff_ref>)) {
+			entries.emplace(h, e);
+			continue;
+		}
+		calls = true;
+		// The command runs the entry as stored: its bare conjuncts
+		// beside a future operator were scoped by the definitions in
+		// force when it was stored, a call whose body then had a
+		// future operator left bare. The check writes out the calls
+		// by the definitions in force now, as the parse now reads a
+		// formula: an entry the parse would now scope otherwise would
+		// be read by the check as it does not run, and is refused.
+		const tref u = unnest_nested_always<node>(e);
+		if (scope_bare_clauses<node>(u) != u) {
+			report rep;
+			rep.warning("the formula must be scoped by a temporal "
+				"quantifier: the history entry "
+				+ tau::get(h).to_str() + " runs as the definitions "
+				"in force when it was stored scoped it, and those in "
+				"force now scope it otherwise: write the formula "
+				"again",
+				{{label::value, truncate_for_message(
+					tau::get(e).to_str())}});
+			rep.error(code::type_error,
+				"the formula has a semantic error");
+			fail(rep);
+			return true;
+		}
+		entries.emplace(h, u);
+	}
+	if (!calls) return false;
+	// the entries as they run (unnesting keeps the meaning), each scoped
+	// as the parse scopes it now: the check scopes nothing more
+	tref fm = tau::get(tau::cli, trefs{ rewriter::replace<node>(cmd,
+		entries) });
+	// first the time check of the command, its calls written out, as the
+	// parse checks the command typed with the entries in place
+	if (auto bound = check_spec_time_written_out<node>(fm,
+		check_spec_time<node>); !bound.has_value())
+	{
+		fail(bound);
+		return true;
+	}
+	fm = unnest_nested_always<node>(fm);
+	auto missing = missing_temp_quants<node>(fm);
+	if (missing.has_value() && !missing.value()) return false;
+	report rep;
+	rep.append(std::move(missing).report());
+	rep.error(code::type_error, "the formula has a semantic error");
+	fail(rep);
+	return true;
+}
+
 /** @internal @copydoc repl_evaluator::make_cli @endinternal */
 // Sets every entry of a reserved stream (is_reserved_stream_name) in the
 // session's I/O context and scope back to the one in the snapshot: an entry
@@ -3650,6 +3740,10 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		control = true;
 		break;
 	default:
+		// A history entry the command takes as its argument runs with
+		// the definitions in force now: it is checked as the command
+		// typed now would be, before it runs.
+		if (history_arg_unscoped(n.value())) return 0;
 		break;
 	}
 	// The time and memory limits (global_limits.h) bound the whole command

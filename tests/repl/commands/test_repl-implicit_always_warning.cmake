@@ -144,7 +144,215 @@ add_raw_repl_test(implicit_always_warning-spec_file_call_of_sometimes_is_not_sco
 	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat" REQUIRES hostfs)
 add_repl_test(implicit_always_warning-repl_call_of_sometimes_is_not_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). sat p(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
-	"%1: T[\r\n]" FAIL_REGEX "Error" NO_TRACE)
+	"%1: T[\r\n]" FAIL_REGEX "Error|must be scoped|semantic error" NO_TRACE)
+# The scoping check reads a formula that calls a definition written out:
+# the calls expanded and the bare conjuncts scoped as at parse. It refuses
+# such a formula exactly when it refuses the formula written out. A call of
+# sometimes is so scoped: directly (above), through another definition, and
+# under a negation.
+add_repl_test(implicit_always_warning-repl_nested_call_of_sometimes_is_scoped
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x). sat r(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_negated_call_of_sometimes_is_scoped
+	"p(x:sbf) := F (o1[t]:sbf = x). sat !p(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error" NO_TRACE)
+# A part beside the call in its conjunct still needs a scope, as written
+# out, and a call of a definition without a temporal operator is no scope.
+add_repl_test(implicit_always_warning-repl_atom_beside_call_of_sometimes_is_refused
+	"p(x:sbf) := F (o1[t]:sbf = x). sat (p(1:sbf) || o2[t]:sbf = 0) && G ([t >= 1] -> o1[t]:sbf = 0)"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_call_without_temporal_operator_is_refused
+	"q(x:sbf) := o1[t]:sbf = x. sat q(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+# An atom at an absolute step passes the time check, so the scoping check
+# alone refuses it: beside the call, and hidden in the body of a definition
+# that calls one with sometimes, as written out. A body whose every atom
+# lies under a temporal operator scopes its call.
+add_repl_test(implicit_always_warning-repl_initial_atom_beside_call_of_sometimes_is_refused
+	"p(x:sbf) := F (o1[t]:sbf = x). sat (p(1:sbf) || o2[0]:sbf = 0) && G (o3[t]:sbf = 0)"
+	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_initial_atom_in_body_of_call_is_refused
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[0]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
+	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_initial_atom_in_nested_body_of_call_is_refused
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[0]:sbf = x. s(x:sbf) := !r(x). sat s(1:sbf) && G (o3[t]:sbf = 0)"
+	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_atom_in_body_of_call_is_refused
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[t]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_scoped_body_of_call_is_scoped
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) && G (o2[t]:sbf = x). sat r(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error" NO_TRACE)
+# A definition whose body calls one stated before it is checked written
+# out too, as `r() := F (o1[t]:sbf = 1) && G (o2[t]:sbf = 0)` is: in the
+# REPL and in a specification file.
+add_repl_test(implicit_always_warning-repl_definition_calling_sometimes_is_scoped
+	"p() := F (o1[t]:sbf = 1). r() := p() && G (o2[t]:sbf = 0). sat r()"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|Error" NO_TRACE)
+add_raw_repl_test(implicit_always_warning-spec_file_definition_calling_sometimes_is_scoped
+	"d=$(mktemp -d) && printf 'p() := F (o1[t]:sbf = 1).\\no1 : sbf := out console.\\nr() := p() && G ([t >= 1] -> o1[t]:sbf = 0).\\nr().\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat|must be scoped" REQUIRES hostfs)
+# A recursion that unrolls statically is written out to its end, however
+# deep: each call lowers its constant index.
+add_repl_test(implicit_always_warning-repl_deep_static_unroll_is_scoped
+	"p[0](x:sbf) := F (o1[t]:sbf = x). p[n](x:sbf) := p[n-1](x). sat p[32](1:sbf) && G (o3[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|Error" NO_TRACE)
+# A REPL line runs its commands in order: a formula is written out by the
+# definitions in force when its command runs, not by one the line states
+# after it. The sat below runs with the registered p, an atom at step 0
+# beside sometimes, and is refused as that formula written out is; with
+# the registered p under sometimes it is scoped.
+add_multiline_repl_test(implicit_always_warning-repl_definition_after_formula_is_not_read
+	"must be scoped by a temporal quantifier"
+	"p() := o1[0]:sbf = 1"
+	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := F (o1[t]:sbf = 1)"
+	FAIL_REGEX "%[0-9]+: [TF]")
+add_multiline_repl_test(implicit_always_warning-repl_registered_definition_is_read
+	"%[0-9]+: T[\r\n]"
+	"p() := F (o1[t]:sbf = 1)"
+	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := o1[0]:sbf = 1"
+	FAIL_REGEX "must be scoped|semantic error")
+# A formula written twice in a line is read in each command by the
+# definitions in force when that command runs: the REPL reads each command
+# of a line after the commands before it ran. The first sat below runs with
+# the registered p under sometimes and is answered; the second runs after p
+# is stated again, an atom at step 0, and is refused as the formula written
+# out is.
+add_multiline_repl_test(implicit_always_warning-repl_same_formula_read_per_command
+	"%1: T[\r\n].*must be scoped by a temporal quantifier"
+	"p() := F (o1[t]:sbf = 1)"
+	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := o1[0]:sbf = 1. sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	FAIL_REGEX "%1: F|%2: T|%2: F")
+# A definition command replaces the registered definition of its head when
+# it runs, before the commands after it: a call there is written out by the
+# new body, never read by the old one. Below, sat q() runs with
+# q() := o1[t]:sbf = 0 and is refused as `sat o1[t]:sbf = 0` typed is; with
+# p stated again under sometimes the formula is scoped, as
+# `sat F (o1[t]:sbf = 1) && G (o3[t]:sbf = 0)` typed is.
+add_multiline_repl_test(implicit_always_warning-repl_definition_stated_again_before_call_is_read
+	"${_open}"
+	"q() := o1[0]:sbf = 0"
+	"q() := o1[t]:sbf = 0. sat q()"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_definition_stated_again_under_sometimes_is_read
+	"%[0-9]+: T[\r\n]"
+	"p() := o1[t]:sbf = 1"
+	"p() := F (o1[t]:sbf = 1). sat p() && G (o3[t]:sbf = 0)"
+	FAIL_REGEX "too open|must be scoped|semantic error")
+# A specification's own definition of a head wins over the session's at its
+# calls, whether the session's was stated earlier on the line or registered
+# before it: the formula is written out by the specification's own, as
+# `sat G (o1[t]:sbf = 1)` and `sat F (o1[t]:sbf = 1) && G (o3[t]:sbf = 0)`.
+add_repl_test(implicit_always_warning-repl_spec_own_definition_wins_over_line_definition
+	"q() := o1[t]:sbf = 0. sat q() := G (o1[t]:sbf = 1). q()."
+	"%1: T[\r\n]" FAIL_REGEX "too open|must be scoped|semantic error|Error" NO_TRACE)
+add_multiline_repl_test(implicit_always_warning-repl_spec_own_definition_wins_over_registered
+	"%[0-9]+: T[\r\n]"
+	"q() := o1[0]:sbf = 1"
+	"sat q() := F (o1[t]:sbf = 1). q() && G (o3[t]:sbf = 0)."
+	FAIL_REGEX "too open|must be scoped|semantic error")
+# A history entry is read with the definitions in force when a command
+# uses it, not those in force when it was stored: the sat below runs with
+# p stated again, an atom at step 0, and is refused as the formula written
+# out is, whether the entry stands alone or inside a formula. With p stated
+# again under sometimes it is scoped.
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_read_with_definitions_in_force
+	"must be scoped by a temporal quantifier"
+	"p() := F (o1[t]:sbf = 1)"
+	"(p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	"p() := o1[0]:sbf = 1"
+	"sat %1"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_in_formula_read_with_definitions_in_force
+	"must be scoped by a temporal quantifier"
+	"p() := F (o1[t]:sbf = 1)"
+	"(p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	"p() := o1[0]:sbf = 1"
+	"sat %1 && G (o5[t]:sbf = 0)"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_read_with_scoped_definition_in_force
+	"%[0-9]+: T[\r\n]"
+	"p() := F (o1[t]:sbf = 1)"
+	"(p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	"p() := F (o2[t]:sbf = 1)"
+	"sat %1"
+	FAIL_REGEX "must be scoped|semantic error")
+# A call beside sometimes whose body has a future operator is stored bare,
+# not under always. With p stated again without one, the parse would now
+# scope the call as always, but the entry runs as stored, p read at step 0
+# only: sat %1 is refused, not answered as the formula stored reads it.
+# With p stated again under sometimes the entry is scoped as it runs.
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_with_bare_call_scoped_otherwise_now
+	"must be scoped by a temporal quantifier"
+	"p() := F (o1[t]:sbf = 1)"
+	"p() && F (o1[t]:sbf = 0)"
+	"p() := o1[t]:sbf = 1"
+	"sat %1"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_with_bare_call_scoped_as_now
+	"%[0-9]+: T[\r\n]"
+	"p() := F (o1[t]:sbf = 1)"
+	"p() && F (o1[t]:sbf = 0)"
+	"p() := F (o2[t]:sbf = 1)"
+	"sat %1"
+	FAIL_REGEX "must be scoped|semantic error")
+# A call that is a conjunct of the formula brings the bare conjuncts of its
+# body among the conjuncts of the formula. A bare conjunct that reads t is
+# refused there as too open, as the formula written out is
+# (free_time-sat_bare_conjunct_beside_sometimes): the time check reads the
+# formula written out before any scoping, and the check reads no `always`
+# into it that the formula typed does not get. So directly, through a
+# further call, and with the body reading the stream its F reads. Under a
+# negation (beside another future operator or alone), beside a disjunct, or
+# in the scope of a quantifier, it is refused as well.
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_conjunct_call_is_too_open
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat q() && G (o3[t]:sbf = 0)"
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_nested_body_of_conjunct_call_is_too_open
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) && o2[t]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_beside_own_sometimes_in_body_is_too_open
+	"q() := o1[t]:sbf = 0 && F (o1[t]:sbf = 1). sat q() && G (o3[t]:sbf = 0)"
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+# The future operator may come from another call: written out the formula
+# is `o1[t]:sbf = 0 && F (o2[t]:sbf = 1)`, refused as too open, whether
+# the definitions are stated on the line or registered before it.
+add_repl_test(implicit_always_warning-repl_bare_call_beside_call_of_sometimes_is_too_open
+	"q() := o1[t]:sbf = 0. r() := F (o2[t]:sbf = 1). sat q() && r()"
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_multiline_repl_test(implicit_always_warning-repl_registered_bare_call_beside_call_of_sometimes_is_too_open
+	"${_open}"
+	"q() := o1[t]:sbf = 0. r() := F (o2[t]:sbf = 1)"
+	"sat q() && r()"
+	FAIL_REGEX "%[0-9]+: [TF]")
+# A history entry a command takes is checked so too, written out by the
+# definitions in force when the command runs.
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_bare_conjunct_of_body_is_too_open
+	"${_open}"
+	"q() := o1[t]:sbf = 0 && F (o1[t]:sbf = 1)"
+	"q() && G (o3[t]:sbf = 0)"
+	"sat %1"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_negated_call_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat !q() && G (o3[t]:sbf = 0)"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_disjunct_call_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat (q() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_negated_call_beside_sometimes_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat !q() && F (o4[t]:sbf = 1)"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_negated_call_alone_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat !q()"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_quantified_call_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat all x:sbf (q() && G (o3[t]:sbf = x))"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+# A call that does not expand statically, here a recursion that does not
+# end, is read as an atom, and gives no verdict.
+add_repl_test(implicit_always_warning-repl_call_of_unending_recursion_is_refused
+	"p() := F (o1[t]:sbf = 1) && G (p()). sat p() && G (o3[t]:sbf = 0)"
+	"must be scoped by a temporal quantifier|Error" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
 # TLSF INVARIANTS import under always: the circuit comes without the warning
 add_raw_repl_test(implicit_always_warning-tlsf_invariants_are_silent
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } INVARIANTS { g <-> r; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf -o $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau && head -1 $d/s.aag; r=$?; rm -rf $d; exit $r"
