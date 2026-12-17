@@ -3096,7 +3096,6 @@ static tref zero_after(const std::string& v, int_t n) {
 // The refusal of a read before step 0 that decides @p statement at @p u.
 template <NodeType node>
 static result<tref> zero_open_read(tref statement, tref read, int_t u) {
-	using tau = tree<node>;
 	result<tref> r;
 	const int_t k = get_io_shift<node>(read);
 	return r.with_error(code::unsupported_operation,
