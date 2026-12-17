@@ -52,3 +52,24 @@ add_repl_test(bv_growing_bits-memory_limit_left_to_cvc5
 	FLAGS --memory-limit 1000
 	FAIL_REGEX "%1: F|limit reached|${_bits_fail}"
 	TIMEOUT 120 REQUIRES bv)
+
+# What cvc5 then leaves unknown goes back to the bits with no bound of
+# tau's own: only the user's limits stop them. The join of x * y over every
+# 32-bit x is 0 exactly for y = 0, so sat answers T. Its bits, a product of
+# two 32-bit values, fit no table of a fixed budget; were cvc5 to leave it,
+# the bits run until the memory limit, which the command then reports. An
+# UNKNOWN is an internal budget ending the decision and fails the case.
+add_repl_test(bv_growing_bits-left_by_cvc5_stops_only_at_a_limit
+	"sat (fex x (x * y:bv[32])) = 0"
+	"%1: T[\r\n]|memory limit reached" NO_TRACE
+	FLAGS --memory-limit 300
+	FAIL_REGEX "%1: F|undecided|${_bits_fail}"
+	TIMEOUT 120 REQUIRES bv)
+# control: the same question at 8 bits fits the bits and answers T under
+# the same limit
+add_repl_test(bv_growing_bits-left_by_cvc5_narrow_control
+	"sat (fex x (x * y:bv[8])) = 0"
+	"%1: T[\r\n]" NO_TRACE
+	FLAGS --memory-limit 300
+	FAIL_REGEX "%1: F|limit reached|undecided|${_bits_fail}"
+	TIMEOUT 60 REQUIRES bv)
