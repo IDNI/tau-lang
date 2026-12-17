@@ -1494,7 +1494,9 @@ struct api {
 	/// step's update stream carries and that gives a stream or an
 	/// uninterpreted constant of @p i another type is declined: the step
 	/// is taken, and its outputs are returned with the type error as a
-	/// warning.
+	/// warning. So is an update whose rule reads a time t outside every
+	/// temporal operator, with the code::invalid_argument refusal that
+	/// `update` gives such a revision.
 	/// @param interactive  When true (default), reports code::invalid_state
 	///   if the interpreter signals auto_continue=false (used by CLI tools
 	///   to pause and prompt).  When false, outputs are always returned.

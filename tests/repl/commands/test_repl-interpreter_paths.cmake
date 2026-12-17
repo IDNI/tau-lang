@@ -91,7 +91,7 @@ add_raw_repl_test(interpreter_paths-atomless_decode_three_distinct_sbf
 # formula.
 add_multiline_repl_test(interpreter_paths-readme_pwr_minimal_example
 	"Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && (o1\\[t\\]:tau' = 0|o1\\[t\\]:tau = 1)\\).*u\\[1\\] *:= F.*u\\[2\\] *:= always o1\\[t\\]:tau = 0\n(\nTemporal normalization[^\n]*\n[^\n]*\n\n)?Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau = 0\\).*o1\\[3\\] := F.*o1\\[4\\] := F"
-	STDIN "run 5 steps G(u[t] = i1[t]).\\no1[t] = 1.\\no2[t] = 0 && o2[t] = 1.\\no1[t] = 0.\\nF.\\nF.\\nq\\nq\\n")
+	STDIN "run 5 steps G(u[t] = i1[t]).\\nalways o1[t] = 1.\\nalways (o2[t] = 0 && o2[t] = 1).\\nalways o1[t] = 0.\\nF.\\nF.\\nq\\nq\\n")
 # An update relating o1 and o2 joins their two parts into one: the revised
 # specification keeps the update, and from the next step o1 equals o2.
 add_multiline_repl_test(interpreter_paths-update_merges_spec_parts
@@ -644,7 +644,7 @@ add_multiline_repl_test(interpreter_paths-revision_tested_at_each_step_reading_p
 # Python update tests pin the same values through the bindings.
 add_multiline_repl_test(interpreter_paths-revision_lookback_skips_the_revision_step
 	"Updated specification[^\n]*\n.*u\\[4\\] *:= F\n.*u\\[5\\] *:= F\n.*u\\[6\\] *:= T\n.*u\\[7\\] *:= T\n"
-	STDIN "run 8 steps u[t] = i[t].\\nT.\\nF.\\nT.\\nu[t] = i[t] | i[t-1].\\nF.\\nF.\\nT.\\nF.\\nq\\nq\\n")
+	STDIN "run 8 steps always u[t] = i[t].\\nT.\\nF.\\nT.\\nalways u[t] = i[t] | i[t-1].\\nF.\\nF.\\nT.\\nF.\\nq\\nq\\n")
 # A revised clause starts at its own lookback, counted from the revision: the
 # disequalities added at step 1 leave step 2 free (o2[2] may equal o3[2]) and
 # hold at every step from 3 on (README, pointwise revision details: "an always

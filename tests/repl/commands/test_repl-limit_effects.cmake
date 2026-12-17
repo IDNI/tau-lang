@@ -176,13 +176,13 @@ add_repl_test(limit_effect-long_recurrence_time_limit
 # (-X legacy REPL, the tty-free branch), same pattern as test_repl-run_cmd.
 add_multiline_repl_test(limit_effect-specsizewarn_fires
 	"exceeds the spec-size-warn threshold 1"
-	NO_FAIL_REGEX STDIN "run u[t] = i1[t] && o1[t] = 0.\\no1[t] = 0.\\nq\\nq\\n"
+	NO_FAIL_REGEX STDIN "run always (u[t] = i1[t] && o1[t] = 0).\\nalways o1[t] = 0.\\nq\\nq\\n"
 	FLAGS --spec-size-warn 1 X_FIRST)
 
 # And the negative: without the flag (threshold 0 = off) no warning appears.
 add_multiline_repl_test(limit_effect-specsizewarn_off_by_default
 	"o1\\[0\\] := "
-	STDIN "run u[t] = i1[t] && o1[t] = 0.\\no1[t] = 0.\\nq\\nq\\n"
+	STDIN "run always (u[t] = i1[t] && o1[t] = 0).\\nalways o1[t] = 0.\\nq\\nq\\n"
 	FAIL_REGEX "spec-size-warn threshold")
 
 # LT-17: the k-ary consistency-subset walk. Four same-type output atoms with
