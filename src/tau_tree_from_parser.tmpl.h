@@ -121,6 +121,86 @@ std::string bound_uconst_message(tref c, const char* where) {
 		"the signature and names one object everywhere. Use a variable.";
 }
 
+template <NodeType node>
+result<tref> nso_rr_apply(const rr<node>&);
+
+// @p root with every constant of type tau of each specification in it that
+// calls a definition of that specification replaced by the constant of
+// its formula with the calls expanded: the constant's own definitions
+// first, as when it is read, then those of the specification. A constant
+// is a leaf of the specification: the definitions of the specification
+// reach no call inside it otherwise, and the closure check
+// (has_open_tau_fm_in_constant) would refuse it. The definitions stay the
+// specification's: nothing is registered in the session, and an equal
+// constant in another specification is not rewritten. A constant that
+// holds a term or calls no definition of the specification is kept.
+template <NodeType node>
+result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
+	using tau = tree<node>;
+	result<tref> r;
+	// the specification is rebuilt as it was read; only the expansion
+	// runs with the hooks (below)
+	use_hooks_guard<node> hooks_off(false);
+	subtree_map<node, tref> specs;
+	for (tref sp : tau::get(root).select_top(is<node, tau::spec>)) {
+		if (!tau::get(sp).child_is(tau::definitions)) continue;
+		const auto literals = tau::get(sp).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is_ba_constant() && t.get_ba_constant_id()
+				&& is_tau_type<node>(t.get_ba_type());
+		});
+		if (literals.empty()) continue;
+		// As in tau_spec::build, a later definition replaces the same head.
+		rewriter::rules rules;
+		for (const auto& rule : get_rec_relations<node>(
+			ctx ? *ctx : *definitions<node>::instance().get_io_context(), sp))
+		{
+			auto prior = std::ranges::find_if(rules, [&](const auto& other) {
+				return same_definition_head<node>(
+					other.first->get(), rule.first->get()); });
+			if (prior == rules.end()) rules.push_back(rule);
+			else *prior = rule;
+		}
+		if (rules.empty()) continue;
+		subtree_map<node, tref> changes;
+		for (tref c : literals) {
+			const auto& t = tau::get(c);
+			std::optional<rr<node>> literal;
+			std::visit([&](const auto& v) {
+				if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>)
+					if (!v.term && v.nso_rr.main && tau::get(v.nso_rr.main)
+						.find_top(is<node, tau::ref>)) literal = v.nso_rr;
+			}, t.get_ba_constant());
+			if (!literal) continue;
+			tref expanded;
+			{
+				// An indexed definition reaches its base case only
+				// when the hooks fold the offset of each call
+				// (is_tau_closed).
+				use_hooks_guard<node> hooks_on(true);
+				TAU_TRY(tref inner, nso_rr_apply<node>(*literal));
+				if (!tau::get(inner).find_top(is<node, tau::ref>)) continue;
+				rr<node> outer(rules, tau::geth(inner));
+				TAU_TRY([[maybe_unused]] bool cases,
+					validate_rr_case_types<node>(outer));
+				TAU_TRY([[maybe_unused]] bool calls,
+					validate_rr_call_types<node>(outer));
+				TAU_TRY(expanded, nso_rr_apply<node>(outer));
+				if (expanded == inner) continue;
+			}
+			auto value = node::ba::pack_tau_ba(expanded);
+			if (!value) return r.with_error(code::internal_error,
+				"a constant of type tau could not be rebuilt after its "
+				"definitions were expanded",
+				{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+			changes[c] = tau::get_ba_constant(*value, t.get_ba_type());
+		}
+		if (!changes.empty()) specs[sp] = rewriter::replace<node>(sp, changes);
+	}
+	return r.with_value(specs.empty() ? root
+		: rewriter::replace<node>(root, specs));
+}
+
 //------------------------------------------------------------------------------
 // Transformer from tau_parser::tree
 //
@@ -577,6 +657,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				shift_forward_references<node>(transformed));
 		}
 
+		if constexpr (pack_has_tau_ba_v<node>) {
+			if (options.infer_ba_types) {
+				TAU_TRY(transformed, expand_enclosing_definitions<node>(
+					transformed, options.context));
+			}
+		}
 		//Check for semantic errors in expression
 		TAU_TRY(bool sem_error, has_semantic_error<node>(transformed));
 		if (sem_error) {

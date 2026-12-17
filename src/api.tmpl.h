@@ -2094,8 +2094,14 @@ result<bool> api<node>::program_set_realizable(
 	const subtree_map<node, tref>& values)
 {
 	return with_budget<node>([&] {
-		return program_set_realizable(
-			program_set_with_values<node>(expr, values));
+		// A parameter can sit in the body of a definition a literal
+		// calls: the values go in once the calls are expanded.
+		result<bool> r;
+		TAU_TRY(auto expanded, program_set_detail::map_literals<node>(
+			expr, program_set_detail::expand_literal<node>));
+		TAU_TRY(bool v, program_set_realizable(
+			program_set_with_values<node>(expanded, values)));
+		return r.with_assert_check_value(v);
 	});
 }
 
@@ -3375,6 +3381,10 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 		inferred = scope_bare_clauses<node>(inferred);
 		TAU_TRY(inferred, shift_forward_references<node>(inferred));
 
+		if constexpr (pack_has_tau_ba_v<node>) {
+			TAU_TRY(inferred, expand_enclosing_definitions<node>(
+				inferred, defs.get_io_context()));
+		}
 		//Check for semantic errors in expression
 		TAU_TRY(auto sem_error, has_semantic_error<node>(inferred));
 		if (sem_error) {

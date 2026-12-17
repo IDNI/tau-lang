@@ -162,6 +162,25 @@ add_repl_test(program_set-ltl_names_the_hidden_streams
 	"ltl ${_copy} & ${_zero}'" "w_ps0_d_i1: the prediction of i1" NO_TRACE
 	REQUIRES ltlsynt sbf)
 
+# A literal reads the definitions of the specification around it, after its
+# own, also in the body of another definition there.
+add_repl_test(program_set-literal_calls_a_definition_of_its_specification
+	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau & ${_one}."
+	"%1: F[\r\n]" REQUIRES sbf)
+add_repl_test(program_set-literal_calls_a_definition_of_its_specification_nonempty
+	"realizable g(x:sbf) := x = 1. { always g(o1[t]:sbf) }:tau & ${_one}."
+	"%1: T[\r\n]" REQUIRES sbf)
+add_repl_test(program_set-enclosing_and_local_rules
+	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau & { g(x:sbf) := x = 1. always g(o1[t]:sbf) }:tau."
+	"%1: F[\r\n]" REQUIRES sbf)
+add_repl_test(program_set-literal_in_a_rule_body
+	"sat g(x:sbf) := x = 0. h() := { always g(o1[t]:sbf) }:tau = 0. h()."
+	"%1: F[\r\n]" REQUIRES sbf)
+add_multiline_repl_test(program_set-spec_reads_enclosing_rule
+	"i1\\[0\\] := .*No more inputs provided"
+	STDIN "p(x:sbf) := x = i1[t]:sbf.\\n{ always p(o1[t]:sbf) }:tau.\\n"
+	NO_X FLAGS "-" "-q" REQUIRES sbf)
+
 # A generated program solves the hidden streams of a term and never prints
 # them: they get a vector output, no console label. printf spells the
 # complement's quote as \x27, since the command sits in single quotes.
@@ -269,6 +288,107 @@ add_multiline_repl_test(program_set-run_with_a_parameter
 	STDIN "run 2 steps ${_equal_c}.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c>(:sbf)? := .*<:c>(:sbf)? := |w_ps[^\n]*:=|unrealizable|not executable|o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := |Execution step: 2"
 	REQUIRES ltlsynt sbf)
+
+# A literal reads the definitions of the session too, after its own: it is
+# the set of its specification with every call written out.
+add_repl_test(program_set-literal_calls_a_session_definition
+	"g(x:sbf) := x = 0. realizable { always g(o1[t]:sbf) }:tau & ${_one}"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification|%1: T"
+	REQUIRES sbf)
+add_repl_test(program_set-literal_calls_a_session_definition_nonempty
+	"g(x:sbf) := x = 1. realizable { always g(o1[t]:sbf) }:tau & ${_one}"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification|%1: F"
+	REQUIRES sbf)
+add_repl_test(program_set-local_rule_calls_a_session_definition
+	"g(x:sbf) := x = 0. realizable { h(x:sbf) := g(x). always h(o1[t]:sbf) }:tau & ${_one}"
+	"%1: F[\r\n]" REQUIRES sbf)
+add_repl_test(program_set-run_calls_a_session_definition
+	"g(x:sbf) := x'. run 1 steps { always o1[t]:sbf = g(0:sbf) }:tau"
+	"o1\\[0\\] := 1[\r\n]" REQUIRES sbf)
+# The complement predicts the input that only the definition reads.
+add_repl_test(program_set-complement_predicts_an_input_a_definition_reads
+	"a:sbf := in console. p(x:sbf) := x = a[t]:sbf. ltl { always p(o1[t]:sbf) }:tau'"
+	"w_ps0_d_a: the prediction of a" REQUIRES ltlsynt sbf)
+# One intersection is empty under the first definition of p and holds the
+# copier under the second: the answer follows the redefinition.
+set(_copier_meets_p "sat ${_copy} & { always p(o1[t]:sbf) }:tau = 0")
+add_repl_test(program_set-intersection_after_a_redefinition
+	"p(x:sbf) := x = 0. ${_copier_meets_p}. p(x:sbf) := x = i1[t]:sbf. ${_copier_meets_p}."
+	"%1: T[\r\n].*%2: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN" REQUIRES ltlsynt sbf)
+# The streams a definition names count as the literal's: an input only the
+# definition reads keeps each literal's warm-up its own, as in
+# lookback_beside_positive_literal_is_zero, and two complements over an
+# output only the definitions name ask for two input sequences, as in
+# sat_two_complements_grouped_first.
+add_repl_test(program_set-input_only_a_definition_reads_keeps_the_warm_ups
+	"p(x:sbf) := (i1[t]:sbf = x || [t > 0]). sat { always o1[t]:sbf = o1[t-1]:sbf }:tau & { always p(1:sbf) }:tau = 0"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-declared_input_only_a_definition_reads
+	"a:sbf := in console. p(x:sbf) := (a[t]:sbf = x || [t > 0]). sat { always o1[t]:sbf = o1[t-1]:sbf }:tau & { always p(1:sbf) }:tau = 0"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-two_complements_over_definitions
+	"p() := o3[0]:sbf != 0. q() := o3[0]:sbf != 1. sat ({ o3[0]:sbf = i1[0]:sbf }:tau & ({ p() }:tau' & { q() }:tau')) != 0"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-copier_included_in_a_definition
+	"p(x:sbf) := x = i1[t]:sbf. sat ${_copy} & { always p(o1[t]:sbf) }:tau' = 0"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
+	REQUIRES ltlsynt sbf)
+# A constant over no input is decided as one specification; the streams of
+# the definitions it calls are classified there too. A local definition
+# that reads an input keeps each literal's warm-up its own as a session
+# one does.
+add_repl_test(program_set-output_only_a_definition_names
+	"p() := o1[t]:sbf = 1. sat { always p() }:tau & { always o1[t]:sbf = 0 }:tau = 0"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
+	REQUIRES sbf)
+add_repl_test(program_set-output_only_a_definition_names_nonempty
+	"p() := o1[t]:sbf = 1. sat { always p() }:tau & { always o1[t]:sbf = 1 }:tau = 0"
+	"%1: F[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
+	REQUIRES sbf)
+add_repl_test(program_set-complement_of_an_output_only_a_definition_names
+	"p() := o1[t]:sbf = 1. sat { always p() }:tau' != 0"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
+	REQUIRES sbf)
+add_repl_test(program_set-input_only_a_local_definition_reads_keeps_the_warm_ups
+	"sat { always o1[t]:sbf = o1[t-1]:sbf }:tau & { p(x:sbf) := (i1[t]:sbf = x || [t > 0]). always p(1:sbf) }:tau = 0"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
+	REQUIRES ltlsynt sbf)
+# realizable follows a redefinition too, and a definition of the session
+# can call another one.
+set(_p_meets_one "realizable { always p(o1[t]:sbf) }:tau & ${_one}")
+add_repl_test(program_set-realizable_after_a_redefinition
+	"p(x:sbf) := x = 0. ${_p_meets_one}. p(x:sbf) := x = 1. ${_p_meets_one}."
+	"%1: F[\r\n].*%2: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification"
+	REQUIRES sbf)
+add_repl_test(program_set-literal_calls_a_chain_of_session_definitions
+	"p(x:sbf) := x = 0. q(x:sbf) := p(x). realizable { always q(o1[t]:sbf) }:tau & ${_one}"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification"
+	REQUIRES sbf)
+# A stream a definition names is an input or an output by its declaration,
+# whatever its name.
+add_repl_test(program_set-declared_input_with_an_output_name
+	"o9:sbf := in console. p(x:sbf) := x = o9[t]:sbf. sat { always o1[t]:sbf = o9[t]:sbf }:tau & { always p(o1[t]:sbf) }:tau' = 0"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-declared_output_with_an_input_name
+	"i9:sbf := out console. p(x:sbf) := i9[t]:sbf = x. realizable { always p(i1[t]:sbf) }:tau"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort|plain specification"
+	REQUIRES ltlsynt sbf)
+# Control, right before this change as well: a literal over no input is
+# decided as one specification, with the definition in force.
+add_repl_test(program_set-input_free_literal_after_a_redefinition
+	"p(x:sbf) := x = 0 && x = 1. sat { always p(o1[t]:sbf) }:tau = 0. p(x:sbf) := x = 0. sat { always p(o1[t]:sbf) }:tau = 0."
+	"%1: T[\r\n].*%2: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN" REQUIRES sbf)
 
 # a literal reads its definitions; a constant that holds a term is that term
 program_set_verdict(literal_with_a_definition
