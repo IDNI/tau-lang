@@ -343,6 +343,100 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			nodes).has_value() );
 	}
 
+	TEST_CASE("a lifted product width takes a product of two values past 10 bits") {
+		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(11), "la");
+		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(11), "lb");
+		auto product_is = [&](uint64_t n) {
+			return make_term_equal(make_bitvector_mul(a, b),
+				make_bitvector_value(11, n));
+		};
+		const size_t nodes = size_t{1} << 21;
+		const auto never = data_bdd::clock::time_point::max();
+		bool late = false, outgrown = false;
+		// declined at the default width, for want of room
+		CHECK( !cvc5_bitblast_sat(product_is(2), 16, nodes, never, &late,
+			cvc5_bitblast_product_width, &outgrown) );
+		CHECK( !late );
+		CHECK( outgrown );
+		// decided with it lifted: 1 * 2 is 2, and no product of two values
+		// is odd unless both are
+		CHECK( cvc5_bitblast_sat(product_is(2), 16, nodes, never, &late,
+			SIZE_MAX, &outgrown) == std::optional<bool>(true) );
+		CHECK( !outgrown );
+		const cvc5::Term odd_of_even = make_term_and(
+			make_term_equal(make_bitvector_and(a,
+				make_bitvector_value(11, 1)), make_bitvector_value(11, 0)),
+			product_is(3));
+		CHECK( cvc5_bitblast_sat(odd_of_even, 16, nodes, never, &late,
+			SIZE_MAX, &outgrown) == std::optional<bool>(false) );
+		// a table too small for it is room too
+		CHECK( !cvc5_bitblast_sat(product_is(2), 16, 64, never, &late,
+			SIZE_MAX, &outgrown) );
+		CHECK( outgrown );
+	}
+
+	TEST_CASE("what no room lifts is not declined for want of room") {
+		cvc5::Term x = cvc5_term_manager.mkConst(bv_sort(8), "ox");
+		cvc5::Term y = cvc5_term_manager.mkConst(bv_sort(8), "oy");
+		cvc5::Term z = cvc5_term_manager.mkConst(bv_sort(17), "oz");
+		const auto never = data_bdd::clock::time_point::max();
+		bool late = false, outgrown = true;
+		CHECK( !cvc5_bitblast_sat(make_term_equal(z, z), 16, 1024, never,
+			&late, SIZE_MAX, &outgrown) );
+		CHECK( !outgrown );
+		outgrown = true;
+		CHECK( !cvc5_bitblast_sat(make_term_equal(
+			make_bitvector_div(x, y), x), 16, 1024, never, &late, SIZE_MAX,
+			&outgrown) );
+		CHECK( !outgrown );
+		// nor is a passed deadline
+		outgrown = true;
+		const auto past = data_bdd::clock::now() - std::chrono::seconds(1);
+		CHECK( !cvc5_bitblast_sat(falling_chain(8, 255), 16, size_t{1} << 20,
+			past, &late, SIZE_MAX, &outgrown) );
+		CHECK( late );
+		CHECK( !outgrown );
+	}
+
+	TEST_CASE("the growing tables decide what the first one could not hold") {
+		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(11), "ga");
+		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(11), "gb");
+		const cvc5::Term q = make_term_equal(make_bitvector_mul(a, b),
+			make_bitvector_value(11, 6));
+		const size_t saved_nodes = bv_bitblast_max_nodes;
+		const size_t saved_retry = bv_bitblast_retry_max_nodes;
+		const auto never = std::chrono::steady_clock::time_point::max();
+		bool late = true;
+		bv_bitblast_max_nodes = size_t{1} << 10;
+		CHECK( bv_decide_on_growing_bits(q, 16, never, late)
+			== std::optional<bool>(true) );
+		CHECK( !late );
+		// under a memory limit of the command the tables take at most half
+		// of what it may still add: no table that holds the product fits
+		// in 1 MB, so the question is left to cvc5 before the limit is
+		// reached, never answered with it
+		const size_t saved_limit = memory_limit_param;
+		memory_limit_param = 1;
+		{
+			limits_scope command;
+			std::optional<bool> v = true;
+			late = true;
+			CHECK_NOTHROW( v = bv_decide_on_growing_bits(q, 16, never,
+				late) );
+			CHECK( !v );
+			CHECK( !late );
+			CHECK( limits_scope::reached() == limit_kind::none );
+		}
+		memory_limit_param = saved_limit;
+		// past the bound of the tables without a memory limit, declined
+		bv_bitblast_retry_max_nodes = size_t{1} << 12;
+		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
+		bv_bitblast_retry_max_nodes = 0;
+		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
+		bv_bitblast_max_nodes = saved_nodes;
+		bv_bitblast_retry_max_nodes = saved_retry;
+	}
+
 	TEST_CASE("a passed deadline declines, and says so") {
 		bool late = false;
 		const auto past = data_bdd::clock::now() - std::chrono::seconds(1);
