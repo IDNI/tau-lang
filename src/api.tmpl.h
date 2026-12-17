@@ -1717,6 +1717,23 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		// The substitutions of the elimination build atoms whose folds
 		// wait for the widening pass; the pass gives them their folds.
 		TAU_TRY(e, pack_widen_arithmetic<node>(e));
+		// A quantifier the elimination could not remove stays in the
+		// result, which is still equivalent to the input; without a word
+		// the result reads as quantifier-free when it is not. Each kept
+		// quantifier is named with the reason it is kept.
+		for (tref q : tau::get(e).select_top(is_child_quantifier<node>)) {
+			const auto& b = tau::get(q)[0];
+			std::string why;
+			if (tau::get(b.second()).find_top(is_temporal_quantifier<node>))
+				why = "its scope holds a temporal operator";
+			else if (pack_type_has_arith_ops<node>(
+					tau::get(b.first()).get_ba_type()))
+				why = "its arithmetic scope was neither decided by the "
+					"solver nor blasted";
+			else why = "no elimination step applies to its scope";
+			r.warning("quantifier elimination kept a quantifier, as "
+				+ why + ": " + truncate_for_message(TAU_TO_STR(q)));
+		}
 		r = e;
 		DBG(assert(r.is_well_formed());)
 		return r;
