@@ -149,31 +149,18 @@ template <NodeType node>
 result<void> program_set_as_specification(tref term);
 
 /**
- * @brief @p term as a specification to decide or play: a term of type tau
- * is the formula of its constants, each with its definitions and those of
- * the session applied, joined by the connectives of formulas (`'` the
- * NNF negation, `&` the conjunction, `|` the disjunction, `^` the
- * exclusive or) as the operators of :tau join them: a conjunct of an
- * operand with no future operator is its `always`. Anything else, a set
- * of programs among it, is returned as it is.
+ * @brief The refusal of @p term as a specification to decide or play,
+ * when it is a term of type tau, or a spec whose main part is one: such a
+ * term is a formula of the tau algebra, whose realizability is asked as
+ * `E != 0` and its unrealizability as `E = 0`. A set of programs is no
+ * such term (program_set_as_specification). A term built by hand that
+ * joins a set of programs and a constant of type tau is a type error.
  * @tparam node Tree node type.
- * @param term The specification or term given to realizable,
- * unrealizable, unrealizable_core, ltl, run or gen.
- * @return The formula or @p term, or an error naming the first subterm
- * that is no Boolean combination of tau constants, a definition call
- * that no definition answers, a read of the formula at a fixed step before
- * step 0 (the decision and the run are anchored at step 0, as the formula
- * written in its place is, over infinite and finite traces and with A, E
- * or `-` alike; a constant compared inside the formula keeps its own
- * reading), or a type error when the term joins a set of programs and a
- * constant of type tau. Over infinite traces, where every statement starts
- * at step 0, a term is refused when one of its constants read ahead or
- * back as typed (tau_ba::written_relative) or its formula reads so, and
- * that formula holds no A, E or `-`: the constants keep their formulas
- * with the reads ahead moved back, not as typed.
+ * @param term The specification or term given to sat, valid, realizable,
+ * unrealizable, unrealizable_core, explain, ltl, run or gen.
  */
 template <NodeType node>
-result<tref> formula_of_tau_term(tref term);
+result<void> tau_term_as_specification(tref term);
 
 /**
  * @brief The expression with every complement pushed to a literal.

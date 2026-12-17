@@ -1,8 +1,8 @@
 #
-# Program-level combination of specifications: a term of type tau is a
-# Boolean expression over sets of programs, and `realizable`, `sat` and the
-# equalities between tau constants decide it through the compiled expression
-# (src/program_set.h). Every case over an input needs ltlsynt on PATH.
+# Program-level combination of specifications: a term over sets of programs
+# is a Boolean expression, and `realizable`, `sat` and the equalities decide
+# it through the compiled expression (src/program_set.h). Every case over an
+# input needs ltlsynt on PATH.
 # A set is written as braces around a tau constant, `{ {S}:tau }`, with the
 # operators of sets outside the braces.
 #
@@ -12,14 +12,17 @@ include(add_repl_test)
 set(_copy "{ { always o1[t]:sbf = i1[t]:sbf }:tau }")
 set(_zero "{ { always o1[t]:sbf = 0 }:tau }")
 set(_one "{ { always o1[t]:sbf = 1 }:tau }")
-# The formula spelling: the operators of `:tau` are those of formulas, so
-# these cases read a formula, as one specification. It is kept for the
-# literals that call a definition of the specification around them, which
-# braces around a literal do not read, and where the formula and the set
-# give one answer.
+# The formula spelling: the operators of `:tau` are those of formulas, and
+# such a term is no specification: `E != 0` asks whether its formula is
+# realizable. It is kept for the literals that call a definition of the
+# specification around them, which braces around a literal do not read, and
+# where the formula and the set give one answer.
 set(_copy_tau "{ always o1[t]:sbf = i1[t]:sbf }:tau")
 set(_zero_tau "{ always o1[t]:sbf = 0 }:tau")
 set(_one_tau "{ always o1[t]:sbf = 1 }:tau")
+# A term of type tau is a formula of the tau algebra and no specification:
+# realizable and run refuse it, whatever its formula reads.
+set(_no_spec "term of type tau is a formula of the tau algebra, no specification")
 
 # program_set_verdict(<name> <command> <verdict>)
 function(program_set_verdict name cmd verdict)
@@ -71,14 +74,12 @@ program_set_verdict(lookback_of_two_beside_complement_broken_by_step_1
 program_set_verdict(lookback_beside_positive_literal_asked_at_step_0
 	"realizable { { always o1[t]:sbf = o1[t-1]:sbf }:tau } & { { always (i1[t]:sbf = 1 || [t > 0]) }:tau }" F)
 # Every statement of a specification starts at step 0. The one specification
-# as a term of type tau reads back, and its constant keeps the formula as it
-# was read, not as it was typed: over infinite traces the term is refused.
-# The older start answered T there, starting both always statements one step
-# in. Written as a formula with the read guarded, it is decided from step 0:
+# written as a term of type tau is refused. Written as a formula with the
+# read guarded, it is decided from step 0:
 # `always (i1[t] = 1 || [t > 0])` asks i1[0] = 1, which no program forces.
 add_repl_test(program_set-one_literal_spelling_refused_at_step_0
 	"realizable { (always o1[t]:sbf = o1[t-1]:sbf) && (always (i1[t]:sbf = 1 || [t > 0])) }:tau"
-	"formula reads ahead or back is not decided" NO_TRACE
+	"${_no_spec}" NO_TRACE
 	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-one_formula_asked_at_step_0
@@ -86,61 +87,55 @@ add_repl_test(program_set-one_formula_asked_at_step_0
 	": F\n" NO_TRACE
 	FAIL_REGEX ": T\n|not supported|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt sbf)
-# A constant that reads ahead as typed is refused also when its formula
-# keeps no read ahead or back: `always o2[t+1] = 1` is kept as
-# `always o2[t] = 1`, and the read that kept its start, `o2[t-1] = o2[t-1]`,
-# folds to T. Read from step 0 that formula contradicts `o2[0] = 0`, though
-# the formula as typed is realizable.
+# A term whose formula reads ahead, back or at a fixed step before step 0
+# is refused as any term of type tau, by realizable and run, over infinite
+# and finite traces and with A, E or `-` alike: no reading of its reads
+# gives it a verdict.
 add_repl_test(program_set-read_ahead_folded_away_refused
 	"realizable { o2[0] = 0 && always o2[t+1] = 1 }:tau"
-	"formula reads ahead or back is not decided" NO_TRACE
+	"${_no_spec}" NO_TRACE
 	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted")
 add_repl_test(program_set-run_of_read_ahead_refused
 	"run 2 steps { always o1[t+1]:sbf = 1 }:tau"
-	"formula reads ahead or back is not decided" NO_TRACE
+	"${_no_spec}" NO_TRACE
 	FAIL_REGEX "Execution step|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES sbf)
-# Over finite traces such a constant keeps the old start and is decided.
-add_repl_test(program_set-read_back_decided_over_finite_traces
+add_repl_test(program_set-read_back_refused_over_finite_traces
 	"set ltl-semantics finite. realizable { always o1[t]:sbf = o1[t-1]:sbf }:tau"
-	": T\n" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
-	FAIL_REGEX "not decided|: F\n|contradicts itself|ssert|Segmentation|Aborted"
-	REQUIRES ltlsynt sbf)
-# A formula with A, E or `-` keeps the old start: not refused.
-add_repl_test(program_set-read_back_beside_E_not_refused
+	"${_no_spec}" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES sbf)
+add_repl_test(program_set-read_back_beside_E_refused
 	"fragment ctl_star. realizable { (E (sometimes i1[t]:sbf = 1)) && (always o1[t]:sbf = o1[t-1]:sbf) }:tau"
-	": [TF]\n" NO_TRACE
-	FAIL_REGEX "not decided|contradicts itself|ssert|Segmentation|Aborted"
-	REQUIRES ltlsynt sbf)
-# A read at a fixed step before step 0 in the formula of a decided term is
-# anchored at step 0, as in the formula written in its place, which is
-# refused: the zero test of the constant reads it as a value the system
-# chooses, and a decision taking that reading would answer T.
+	"${_no_spec}" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES sbf)
+# control: the set of programs of the same formula is decided
+program_set_verdict(read_back_beside_E_set_is_decided
+	"fragment ctl_star. realizable { { (E (sometimes i1[t]:sbf = 1)) && (always o1[t]:sbf = o1[t-1]:sbf) }:tau }" T)
 add_repl_test(program_set-read_before_start_refused
 	"realizable { always o2[t] = 1 && i1[-1] = 1 }:tau"
-	"fixed step before step 0 is not decided" NO_TRACE
+	"${_no_spec}" NO_TRACE
 	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted")
 add_repl_test(program_set-output_read_before_start_refused
 	"realizable { always o2[t] = o2[-1] }:tau"
-	"fixed step before step 0 is not decided" NO_TRACE
+	"${_no_spec}" NO_TRACE
 	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted")
 add_repl_test(program_set-run_of_read_before_start_refused
 	"run 2 steps { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
-	"fixed step before step 0 is not decided" NO_TRACE
+	"${_no_spec}" NO_TRACE
 	FAIL_REGEX "Execution step|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES sbf)
-# Over finite traces the decision is anchored at step 0 as well, and the
-# term is refused.
 add_repl_test(program_set-read_before_start_refused_over_finite_traces
 	"set ltl-semantics finite. realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
-	"fixed step before step 0 is not decided" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	"${_no_spec}" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
 	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES sbf)
-# A constant compared inside the formula keeps its own reading: its zero
-# test reads o2[-1] as a value the system chooses, so it is not 0, and the
-# term is not refused.
+# A constant compared inside a formula keeps its own reading: its zero test
+# reads o2[-1] as a value the system chooses, so it is not 0, and the
+# formula asks only that o3 stays 1.
 add_repl_test(program_set-zero_test_inside_reads_before_start
-	"realizable { always (o3[t]:bv[1] = 1 && {o2[-1]:bv[1] = 1}:tau != 0) }:tau"
+	"realizable always (o3[t]:bv[1] = 1 && {o2[-1]:bv[1] = 1}:tau != 0)"
 	": T\n" NO_TRACE
 	FAIL_REGEX "not decided|: F\n|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
@@ -288,24 +283,26 @@ add_repl_test(program_set-ltl_names_the_hidden_streams
 
 # A constant reads the definitions of the specification around it, after
 # its own, also in the body of another definition there. The constants are
-# formulas: the intersection of their sets has a program exactly when their
-# conjunction is realizable, as no input is read.
+# formulas: `!= 0` asks whether their conjunction is realizable.
 add_repl_test(program_set-literal_calls_a_definition_of_its_specification
-	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau & ${_one_tau}."
+	"sat g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau & ${_one_tau} != 0."
 	"%1: F[\r\n]" REQUIRES sbf)
 add_repl_test(program_set-literal_calls_a_definition_of_its_specification_nonempty
-	"realizable g(x:sbf) := x = 1. { always g(o1[t]:sbf) }:tau & ${_one_tau}."
+	"sat g(x:sbf) := x = 1. { always g(o1[t]:sbf) }:tau & ${_one_tau} != 0."
 	"%1: T[\r\n]" REQUIRES sbf)
 add_repl_test(program_set-enclosing_and_local_rules
-	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau & { g(x:sbf) := x = 1. always g(o1[t]:sbf) }:tau."
+	"sat g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau & { g(x:sbf) := x = 1. always g(o1[t]:sbf) }:tau != 0."
 	"%1: F[\r\n]" REQUIRES sbf)
 add_repl_test(program_set-literal_in_a_rule_body
 	"sat g(x:sbf) := x = 0. h() := { always g(o1[t]:sbf) }:tau = 0. h()."
 	"%1: F[\r\n]" REQUIRES sbf)
-add_multiline_repl_test(program_set-spec_reads_enclosing_rule
-	"i1\\[0\\] := .*No more inputs provided"
+# A specification file whose main part is a term of type tau is refused,
+# as the term is: no run starts.
+add_multiline_repl_test(program_set-spec_file_main_term_refused
+	"${_no_spec}"
 	STDIN "p(x:sbf) := x = i1[t]:sbf.\\n{ always p(o1[t]:sbf) }:tau.\\n"
-	NO_X FLAGS "-" "-q" REQUIRES sbf)
+	NO_X FLAGS "-" "-q" FAIL_REGEX "Execution step|i1\\[0\\] :=|ssert|Segmentation|Aborted"
+	REQUIRES sbf)
 
 # A generated program solves the hidden streams of a set of programs and
 # never prints them: they get a vector output, no console label. printf
@@ -381,9 +378,9 @@ set(_equal_c "{ always o1[t]:sbf = <:c> }:tau")
 # parameter_as_in_a_specification, parameter_read_by_the_program and
 # run_with_a_parameter are controls: devel gives the same answers.
 add_repl_test(program_set-parameter_as_in_a_specification
-	"realizable ${_masked}" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
+	"realizable { ${_masked} }" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 add_repl_test(program_set-parameter_read_by_the_program
-	"realizable ${_equal_c}" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
+	"realizable { ${_equal_c} }" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 program_set_verdict(parameter_shared_by_two_leaves
 	"realizable { ${_equal_c} } & { { always o1[t]:sbf != <:c> }:tau }" F)
 # The constant outside and inside the block is one symbol: the set is
@@ -418,27 +415,27 @@ add_repl_test(program_set-parameter_option_flag_is_unknown
 # before; both are accepted.
 add_multiline_repl_test(program_set-run_with_a_parameter
 	"<:c>(:sbf)? := 0\n.*Execution step: 0\n.*o1\\[0\\] := 0\n.*Execution step: 1\n.*o1\\[1\\] := 0\n|<:c>(:sbf)? := 1\n.*Execution step: 0\n.*o1\\[0\\] := 1\n.*Execution step: 1\n.*o1\\[1\\] := 1\n"
-	STDIN "run 2 steps ${_equal_c}.\\nq\\n"
+	STDIN "run 2 steps { ${_equal_c} }.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c>(:sbf)? := .*<:c>(:sbf)? := |w_ps[^\n]*:=|unrealizable|not executable|o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := .*o1\\[[0-9]+\\] := |Execution step: 2"
 	REQUIRES ltlsynt sbf)
 
 # A literal reads the definitions of the session too, after its own: it is
-# the set of its specification with every call written out.
+# the formula with every call written out.
 add_repl_test(program_set-literal_calls_a_session_definition
-	"g(x:sbf) := x = 0. realizable { always g(o1[t]:sbf) }:tau & ${_one_tau}"
+	"g(x:sbf) := x = 0. sat { always g(o1[t]:sbf) }:tau & ${_one_tau} != 0"
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification|%1: T"
 	REQUIRES sbf)
 add_repl_test(program_set-literal_calls_a_session_definition_nonempty
-	"g(x:sbf) := x = 1. realizable { always g(o1[t]:sbf) }:tau & ${_one_tau}"
+	"g(x:sbf) := x = 1. sat { always g(o1[t]:sbf) }:tau & ${_one_tau} != 0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification|%1: F"
 	REQUIRES sbf)
 add_repl_test(program_set-local_rule_calls_a_session_definition
-	"g(x:sbf) := x = 0. realizable { h(x:sbf) := g(x). always h(o1[t]:sbf) }:tau & ${_one_tau}"
+	"g(x:sbf) := x = 0. sat { h(x:sbf) := g(x). always h(o1[t]:sbf) }:tau & ${_one_tau} != 0"
 	"%1: F[\r\n]" REQUIRES sbf)
 add_repl_test(program_set-run_calls_a_session_definition
-	"g(x:sbf) := x'. run 1 steps { always o1[t]:sbf = g(0:sbf) }:tau"
+	"g(x:sbf) := x'. run 1 steps { { always o1[t]:sbf = g(0:sbf) }:tau }"
 	"o1\\[0\\] := 1[\r\n]" REQUIRES sbf)
 # The complement predicts the input that only the definition reads.
 add_repl_test(program_set-complement_predicts_an_input_a_definition_reads
@@ -492,16 +489,16 @@ add_repl_test(program_set-input_only_a_local_definition_reads_keeps_the_warm_ups
 	"sat { { always o1[t]:sbf = o1[t-1]:sbf }:tau } & { { p(x:sbf) := (i1[t]:sbf = x || [t > 0]). always p(1:sbf) }:tau } = 0"
 	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
 	REQUIRES ltlsynt sbf)
-# realizable follows a redefinition too, and a definition of the session
+# The answer follows a redefinition too, and a definition of the session
 # can call another one.
-set(_p_meets_one "realizable { always p(o1[t]:sbf) }:tau & ${_one_tau}")
+set(_p_meets_one "sat { always p(o1[t]:sbf) }:tau & ${_one_tau} != 0")
 add_repl_test(program_set-realizable_after_a_redefinition
 	"p(x:sbf) := x = 0. ${_p_meets_one}. p(x:sbf) := x = 1. ${_p_meets_one}."
 	"%1: F[\r\n].*%2: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification"
 	REQUIRES sbf)
 add_repl_test(program_set-literal_calls_a_chain_of_session_definitions
-	"p(x:sbf) := x = 0. q(x:sbf) := p(x). realizable { always q(o1[t]:sbf) }:tau & ${_one_tau}"
+	"p(x:sbf) := x = 0. q(x:sbf) := p(x). sat { always q(o1[t]:sbf) }:tau & ${_one_tau} != 0"
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification"
 	REQUIRES sbf)
@@ -512,7 +509,7 @@ add_repl_test(program_set-declared_input_with_an_output_name
 	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-declared_output_with_an_input_name
-	"i9:sbf := out console. p(x:sbf) := i9[t]:sbf = x. realizable { always p(i1[t]:sbf) }:tau"
+	"i9:sbf := out console. p(x:sbf) := i9[t]:sbf = x. sat { always p(i1[t]:sbf) }:tau != 0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort|plain specification"
 	REQUIRES ltlsynt sbf)
@@ -566,10 +563,10 @@ add_repl_test(program_set-normalize_of_a_negation_over_no_input
 add_repl_test(program_set-normalize_of_an_empty_complement_over_no_input
 	"normalize { always o1[t]:sbf = o1[t]:sbf }:tau'" ": (0|\\{ F \\}:tau)\n"
 	NO_TRACE FAIL_REGEX "UNKNOWN|Error|: [^\n]*:tau'" REQUIRES ltlsynt sbf)
-# a variable is no constant of a term given as a specification
+# a term with a variable is refused as any term of type tau
 add_repl_test(program_set-variable_is_refused
 	"realizable x:tau | ${_copy_tau}'"
-	"is a Boolean combination of tau constants"
+	"${_no_spec}"
 	NO_TRACE NO_FAIL_REGEX REQUIRES sbf)
 # A literal that compares a stream with a constant of type tau, a
 # quotation inside the quotation, reads the constant as a closed value, as
@@ -615,7 +612,7 @@ add_repl_test(program_set-literal_comparison_of_tau_constants_valid_complement
 add_repl_test(program_set-literal_comparison_of_tau_constants_sat
 	"sat ${_decided_literal} != 0" ": F\n" NO_TRACE)
 add_repl_test(program_set-literal_comparison_of_tau_constants_is_decided
-	"realizable { { always o1[t] = 0 }:tau = 0 }:tau" ": F\n" NO_TRACE)
+	"sat { { always o1[t] = 0 }:tau = 0 }:tau != 0" ": F\n" NO_TRACE)
 add_repl_test(program_set-literal_comparison_of_tau_constants_complemented
 	"realizable { { { always o1[t] = 0 }:tau = 0 }:tau }'" ": T\n" NO_TRACE)
 add_repl_test(program_set-ltl_names_the_selector_of_a_union
