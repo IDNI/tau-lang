@@ -1209,13 +1209,16 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// formula regions that leave the game open leave those codes to a
 	// later call, after the abstraction (solve_data_game_once).
 	bool unbuilt = false, undecided = false;
-	// The first node of `r` that a data game which could not be built
-	// wrote: a verdict of a later route (the game on formulas, the
-	// abstraction) answers what it left open, so its UNKNOWN is no answer
-	// beside that verdict (superseded).
-	std::optional<size_t> unbuilt_from;
-	auto superseded = [&](const report& rep) {
-		if (unbuilt_from) hide_superseded_unknowns(rep, *unbuilt_from);
+	// The nodes of r that hold a data game that could not be built, as
+	// on codes when a normalization it asks cannot decide a constant the
+	// game cannot read: a later game or the abstraction may still decide,
+	// and the UNKNOWN that closed the failed game is then no answer
+	// beside that verdict.
+	std::vector<std::pair<size_t, size_t>> unbuilt_tries;
+	auto hide_unbuilt_tries = [&](const report& rep) {
+		for (auto [from, to] : unbuilt_tries)
+			hide_superseded_unknowns(rep, from, to);
+		unbuilt_tries.clear();
 	};
 	auto on_data = [&](bool formulas, bool codes_only = false,
 		bool codes_again = false) -> std::optional<bool>
@@ -1230,9 +1233,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		if (!game.has_value()) {
 			report tried = std::move(game).report();
 			unbuilt = set_aside_unbuilt_data_game(tried);
-			if (!unbuilt_from) unbuilt_from = r.report().nodes().size();
+			const size_t from = r.report().nodes().size();
 			append_rejected_candidate(r, "the data game could not be built",
 				tau::get(fm).to_str(), std::move(tried));
+			unbuilt_tries.emplace_back(from, r.report().nodes().size());
 			return std::nullopt;
 		}
 		if (game.value() == data_game_verdict::undecided) {
@@ -1241,6 +1245,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			return std::nullopt;
 		}
 		const bool wins = game.value() == data_game_verdict::realizable;
+		hide_unbuilt_tries(r.report());
 		r.merge(std::move(game));
 		// The game keeps the strategy of the system alone: a loss names
 		// no strategy of the environment, and what an ltlsynt call on the
@@ -1347,7 +1352,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 				"verdict", tau::get(fm).to_str(),
 				std::move(*unsynthesized));
 		}
-		superseded(r.report());
+		hide_unbuilt_tries(r.report());
 		return r.with_value(*by_data);
 	}
 
@@ -1400,11 +1405,12 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// with no data atom, or of a route with no game, is its own verdict
 	const bool after_game = !abstraction.shape().game_skeleton.empty();
 	auto verdict = by_abstraction();
+	// verdict holds the nodes of r, in their order
+	if (verdict.has_value()) hide_unbuilt_tries(verdict.report());
 	if (after_game && verdict.has_value() && !replay_decided) {
 		count_ltl_route("abstraction");
 		verdict.report().count("ltl_abstraction_decided", (size_t) 1);
 	}
-	if (verdict.has_value()) superseded(verdict.report());
 	return verdict;
 }
 
@@ -2666,6 +2672,11 @@ ltl_strategy_as_safety_formula(tref fm,
 	const ltl_aba_solution<node>& game_source = abstraction.shape();
 	bool data_decided = false, data_unrealizable = false, unbuilt = false,
 		data_undecided = false;
+	// The nodes of r that hold a data game that could not be built: a
+	// later game that gives the strategy, or shows that none exists,
+	// answers what it left open, as in the realizability check
+	// (decide_ltl_aba_realizable).
+	std::vector<std::pair<size_t, size_t>> unbuilt_tries;
 	// With `codes_only`, the codes alone, built again past the bounds of
 	// the first codes; without `codes_again`, formula regions that leave
 	// the game open leave those codes to a later call, after the
@@ -2683,7 +2694,9 @@ ltl_strategy_as_safety_formula(tref fm,
 		if (!game.has_value()) {
 			report tried = std::move(game).report();
 			unbuilt = set_aside_unbuilt_data_game(tried);
+			const size_t from = r.report().nodes().size();
 			rejected("the data game could not be built", std::move(tried));
+			unbuilt_tries.emplace_back(from, r.report().nodes().size());
 			return false;
 		}
 		data_unrealizable = game.value() == data_game_verdict::unrealizable;
@@ -2694,6 +2707,11 @@ ltl_strategy_as_safety_formula(tref fm,
 			&& (formulas || data_unrealizable || *data_strategy);
 		if (unrealizable && data_unrealizable && loss_refutes)
 			*unrealizable = true;
+		if (data_decided || *data_strategy) {
+			for (auto [from, to] : unbuilt_tries)
+				hide_superseded_unknowns(r.report(), from, to);
+			unbuilt_tries.clear();
+		}
 		r.merge(std::move(game));
 		return *data_strategy != nullptr;
 	};
