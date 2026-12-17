@@ -3868,7 +3868,13 @@ text of the run names, because normalization folded it out of the
 specification, takes that default when an input first names it, and keeps
 it for the rest of the run. A `{ }` block of an input
 that reads a constant of the run is decided at the run's value, and so is
-a definition of the session that an input calls.
+a definition of the session that an input calls. A constant that an update
+of a run of the game brings is chosen once, at the revision, in the same
+way, from the values the game of the revised specification, played from
+that step, is won for, and the run keeps it. An update whose game is lost
+for every value is unsat; one whose game is not won from the values already
+played with the value chosen is not performed, since other values are not
+tried.
 
 ## **Type system**
 

@@ -1272,12 +1272,28 @@ add_repl_test(realizable_cmd-run_holds_the_constant
 	"o1:sbf := out console. run 3 steps (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))."
 	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
 	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)
-# The data game cannot choose a new constant at revision time. Stop before
-# the next step, without playing o91 at a value that could change.
-add_multiline_repl_test(realizable_cmd-revision_with_a_constant_stops_the_run
-	"the updated specification could not be decided.*uninterpreted constant"
-	STDIN "run 3 steps (u[t] = i1[t]) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
-	FAIL_REGEX "o91\\[[0-9]+\\] :=|o90\\[1\\] :=|no update was performed" REQUIRES ltlsynt)
+# A constant a revision of a run of the data game brings is chosen once, at
+# the revision, from the values the revised game is won for, and the game
+# is played with it. The revision was skipped as undecided and the update
+# was lost.
+add_multiline_repl_test(realizable_cmd-revision_with_a_constant_chooses_it
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1.*o91\\[1\\] *:= 1.*o91\\[2\\] *:= 1"
+	STDIN "run 3 steps (G (u[t] = i1[t])) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o91\\[[12]\\] *:= 0|could not be decided|no update was performed|UNKNOWN"
+	TIMEOUT 120 REQUIRES ltlsynt)
+# the least value of a bitvector the revised game is won for
+add_multiline_repl_test(realizable_cmd-revision_with_a_bitvector_constant
+	"<:k>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\].*o92\\[1\\] *:= 1[\r\n].*o92\\[2\\] *:= 1[\r\n]"
+	STDIN "run 3 steps (G (u[t] = i1[t])) && (G (F (o90[t]:bv[1] = {1}:bv[1]))).\\n(G (o92[t]:bv[2] = <:k>:bv[2])) && (F (o92[t]:bv[2] != 0))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o92\\[[12]\\] *:= 0|could not be decided|no update was performed|UNKNOWN"
+	TIMEOUT 120 REQUIRES ltlsynt)
+# no value wins the revised game: the update is refuted, not undecided,
+# and no value is chosen
+add_multiline_repl_test(realizable_cmd-revision_with_a_constant_no_value_wins
+	"the updated specification is unsat; no update was performed"
+	STDIN "run 3 steps (G (u[t] = i1[t])) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1)) && (F (o91[t]:sbf = 0))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o91\\[[0-9]+\\] *:=|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |could not be decided|UNKNOWN"
+	TIMEOUT 120 REQUIRES ltlsynt)
 
 # An uninterpreted constant is a symbol of the signature: one value for the
 # whole question, chosen once, before step 0 (README "Variables and
