@@ -175,7 +175,9 @@ inline Term make_bitvector_extract(const Term& t, size_t hi, size_t lo) {
 // 0), Q exists for the join and forall for the meet. Each condition reads
 // one bit of `body`, so the BDD decision (cvc5_bitblast_sat) quantifies that
 // bit's circuit alone, and cvc5 sees each bit as a quantified formula of
-// its own.
+// its own. Each bit builds a constant of the body's width, so a very wide
+// body costs time and memory quadratic in its width: the limits of the
+// command are checked at every bit, as no node of a BDD does it here.
 inline Term make_bitvector_over_all_values(const Term& var, const Term& body,
 	bool join)
 {
@@ -183,6 +185,7 @@ inline Term make_bitvector_over_all_values(const Term& var, const Term& body,
 	const Term zero = cvc5_term_manager.mkBitVector(w, 0);
 	Term acc;
 	for (uint32_t i = 0; i < w; ++i) {
+		check_limits();
 		std::string digits(w, '0');
 		digits[w - 1 - i] = '1';
 		const Term bit = cvc5_term_manager.mkBitVector(w, digits, 2);
