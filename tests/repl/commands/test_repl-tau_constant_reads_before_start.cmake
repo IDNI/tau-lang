@@ -138,3 +138,54 @@ add_repl_test(tau_constant_reads_before_start-driver_replaced_pinned
 	"o3\\[4\\] := 3" NO_TRACE
 	FAIL_REGEX "${_before_start_fail}|no update candidate was accepted"
 	REQUIRES ltlsynt bv)
+
+# A decision or a run of a term of type tau is anchored at step 0, as the
+# formula written in its place is, and that formula is refused when it reads
+# a stream at a fixed step before step 0: no run plays that step. The zero
+# test of the constant reads the same step as a value of the past the system
+# chooses, and a decision taking that reading for its own answered T. The
+# refusal names the read, over infinite and finite traces alike.
+set(_term_before_start_fail ": T\n|: F\n|Execution step|ssert|Segmentation|Aborted")
+set(_term_before_start_refusal "position i1\\[-1\\].* is before step 0, which no run plays")
+add_repl_test(tau_constant_reads_before_start-decided_term_refused
+	"realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"${_term_before_start_refusal}" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+add_repl_test(tau_constant_reads_before_start-decided_term_refused_over_finite_traces
+	"realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"${_term_before_start_refusal}" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+add_repl_test(tau_constant_reads_before_start-decided_term_output_refused
+	"realizable { always o2[t]:sbf = o2[-1]:sbf }:tau"
+	"position o2\\[-1\\].* is before step 0, which no run plays" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+add_repl_test(tau_constant_reads_before_start-run_of_term_refused
+	"run 2 steps { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"${_term_before_start_refusal}" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+# With A or E in the formula the decision is anchored at step 0 as well.
+add_repl_test(tau_constant_reads_before_start-decided_term_with_E_refused
+	"fragment ctl_star. realizable { (E (sometimes i2[t]:sbf = 1)) && (always o2[t]:sbf = 1 && i1[-1]:sbf = 1) }:tau"
+	"${_term_before_start_refusal}" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+# A constant compared inside the formula keeps the reading of its zero test:
+# the system chooses i1[-1], so the constant is not 0, the formula is
+# o3 = 1 at every step, and the term is decided.
+add_repl_test(tau_constant_reads_before_start-zero_test_inside_decided_term
+	"realizable { always (o3[t]:bv[1] = 1 && {always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1)}:tau != 0) }:tau"
+	"%1: T\n" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|before step 0, which no run plays|%1: F\n"
+	REQUIRES ltlsynt bv)
+
+# A program of a set plays its literal from step 0: the literal is anchored
+# there and a read at a fixed step before step 0 is refused, on the compiled
+# route (over an input, or `realizable`) and on the plain route of an
+# input-free set alike.
+add_repl_test(tau_constant_reads_before_start-program_set_literal_refused
+	"realizable { { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau }"
+	"${_term_before_start_refusal}" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+add_repl_test(tau_constant_reads_before_start-program_set_input_free_refused
+	"sat { { always o2[-1]:sbf = 1 }:tau } = 0"
+	"position o2\\[-1\\].* is before step 0, which no run plays" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
