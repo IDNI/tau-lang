@@ -566,6 +566,28 @@ template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time = 0,
 	const bool output = false, const int_t clause_aw_warm_up = 0);
 
+/**
+ * @brief @p fm with each read of an input at a fixed step before step 0
+ * (`i1[-1]`) read as an output at that step: a value the system chooses.
+ *
+ * Such a read is in the text of a Tau constant only, as in an update: a
+ * specification and a run refuse it. The zero test of a Tau constant is
+ * unrealizability with the inputs universal and the past chosen by the
+ * system, and the past is every step before step 0, its inputs included: a
+ * Tau constant is a formula read at any position of a trace, and its value
+ * must not change when it is put into an update that reads the run's
+ * history there. So an input read before step 0 is decided as an output
+ * read before step 0 is: one value the system chooses before the play. The
+ * output gets a fresh name, one per stream and step, an output by its
+ * prefix, which no stream of @p fm has at any depth of its Tau constants.
+ * @tparam node Tree node type.
+ * @param fm Formula to decide; returned as it is when it reads no input
+ * before step 0.
+ * @return @p fm with those reads renamed.
+ */
+template <NodeType node>
+tref inputs_before_start_as_outputs(tref fm);
+
 
 /**
  * @brief Keep the warm-up of each clause of @p fm at its lookback as written.
@@ -681,13 +703,14 @@ template <NodeType node>
 result<bool> are_tau_equivalent(tref f1, tref f2);
 
 // Support-component factoring (defined in boolean_algebras/tau/tau_ba.tmpl.h,
-// same translation unit): factored_tau_sat and factored_tau_valid let
+// same translation unit): factored_tau_realizable and factored_tau_valid let
 // simp_tau_unsat_valid below decide its validity and per-path
 // satisfiability tests unit-wise where that is exact.
-/// @brief Unit-wise satisfiability of @p fm: 1 sat, 0 unsat, -1 not
-/// applicable (the caller falls back to the monolithic check); no value when
-/// the decision of a group failed.
-template <typename node> static result<int> factored_tau_sat(tref fm);
+/// @brief Unit-wise realizability of @p fm, the test is_tau_formula_sat
+/// makes: 1 realizable, 0 unrealizable, -1 not applicable (the caller falls
+/// back to the monolithic check); no value when the decision of a group
+/// failed.
+template <typename node> static result<int> factored_tau_realizable(tref fm);
 /// @brief Unit-wise validity of @p fm: 1 valid, 0 not valid, -1 not
 /// applicable (the caller falls back to the monolithic check); no value when
 /// the decision of a unit failed.

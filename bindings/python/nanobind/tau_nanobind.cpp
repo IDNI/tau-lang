@@ -333,14 +333,6 @@ NB_MODULE(tau, m) {
 		{ "set_gc_min_size", &tau_api::set_gc_min_size,
 			"Tree-node count floor before the interpreter's gc may "
 			"trigger (--gc-min-size); default 256." },
-		{ "set_tref_budget", &tau_api::set_tref_budget,
-			"Cap on live interned tree nodes (--tref-budget); a call "
-			"that starts with the store at or above it fails "
-			"without running. 0 = unlimited." },
-		{ "set_tref_budget_soft_percent",
-			&tau_api::set_tref_budget_soft_percent,
-			"Percentage of the tref budget at which a sweep is "
-			"forced (--tref-budget-soft); default 75." },
 		{ "set_spec_size_warn", &tau_api::set_spec_size_warn,
 			"Warn when an updated specification exceeds this many "
 			"characters (--spec-size-warn); 0 = off." },
@@ -528,7 +520,7 @@ NB_MODULE(tau, m) {
 	m.def("set_gc_growth_factor", &tau_api::set_gc_growth_factor,
 		"factor"_a, "Growth factor of the interpreter's gc trigger "
 		"(--gc-growth-factor); default 1.5, <= 0 turns off the "
-		"growth-triggered sweeps (a store near its tref budget still "
+		"growth-triggered sweeps (a store near the memory limit still "
 		"sweeps).");
 	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
 		"algorithm"_a, "Deprecated synthesis algorithm choice: A, B, D or "
@@ -545,7 +537,8 @@ NB_MODULE(tau, m) {
 		"comparisons otherwise. Returns a result; any other word is an "
 		"error that leaves the mode as it was.");
 	m.def("tref_count", &tau_api::tref_count,
-		"Live interned tree node count, what set_tref_budget caps.");
+		"Live interned tree node count; the store counts under the "
+		"memory limit.");
 
 	// Every option of the options repository, core and BA, by the name
 	// it has on the command line (time-limit, bv-widening).

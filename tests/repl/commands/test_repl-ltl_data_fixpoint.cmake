@@ -80,3 +80,22 @@ add_repl_test(ltl_data_fixpoint-control_long_chain_ends_at_the_time_limit
 	FAIL_REGEX "UNKNOWN|%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}" TIMEOUT 60
 	FLAGS --time-limit 2 REQUIRES ltlsynt
 	ENV "TAU_TEST_DATA_GAME_MAX_NODES=1")
+
+# The README follows the removal: the sentence on the engine options gives no
+# default for the option, and still names the options that do have one
+# (CONTROL), and the demos README says what the missing-ltlsynt error holds.
+add_test(NAME "test_repl-ltl_data_fixpoint-readme_does_not_name_it"
+	COMMAND "${CMAKE_COMMAND}" "-DFILE=${CMAKE_SOURCE_DIR}/README.md"
+	"-DMUST_NOT=ltl-data-fixpoint-rounds` as 4096"
+	-P "${CMAKE_CURRENT_LIST_DIR}/../check_readme_text.cmake")
+tau_repl_measure_case("test_repl-ltl_data_fixpoint-readme_does_not_name_it")
+add_test(NAME "test_repl-ltl_data_fixpoint-readme_control_keeps_other_caps"
+	COMMAND "${CMAKE_COMMAND}" "-DFILE=${CMAKE_SOURCE_DIR}/README.md"
+	"-DMUST=`--ltl-max-game-aps` as 30, and `--tref-budget-soft` takes 1 to 100"
+	-P "${CMAKE_CURRENT_LIST_DIR}/../check_readme_text.cmake")
+tau_repl_measure_case("test_repl-ltl_data_fixpoint-readme_control_keeps_other_caps")
+add_test(NAME "test_repl-ltl_data_fixpoint-demos_readme_names_ltlsynt_error"
+	COMMAND "${CMAKE_COMMAND}" "-DFILE=${CMAKE_SOURCE_DIR}/demos/README.md"
+	"-DMUST=ends with a configuration error that names `ltlsynt` and how to install it"
+	-P "${CMAKE_CURRENT_LIST_DIR}/../check_readme_text.cmake")
+tau_repl_measure_case("test_repl-ltl_data_fixpoint-demos_readme_names_ltlsynt_error")

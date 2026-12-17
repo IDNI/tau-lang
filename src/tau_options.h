@@ -286,14 +286,6 @@ inline const option_set tau_core_option_set{ {
 	{ "cache-bound", "run", std::size_t{ cache_bound },
 		"bound the synthesis caches and the verdict memos keyed on a "
 		"start time, FIFO eviction (0 = unbounded)" },
-	{ "tref-budget", "run", std::size_t{ tref_budget_param },
-		"cap the live interned tree nodes; an api call that starts "
-		"with the store at or above the cap fails instead of running "
-		"(0 = unlimited)" },
-	{ "tref-budget-soft", "run",
-		std::size_t{ tref_budget_soft_param },
-		"percentage of --tref-budget at which a sweep is forced "
-		"regardless of the gc growth trigger (1 to 100)" },
 	{ "compile-max-table-edges", "run",
 		std::size_t{ compile_max_table_edges },
 		"most edges of a Mealy view gen/compile carries as a table "
@@ -445,9 +437,6 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("revision-history-steps",
 		interp::revision_history_steps, hook));
 	TAU_TRY_VOID(repo.bind("cache-bound", cache_bound, hook));
-	TAU_TRY_VOID(repo.bind("tref-budget", tref_budget_param, hook));
-	TAU_TRY_VOID(repo.bind("tref-budget-soft", tref_budget_soft_param,
-		ranged_count_codec{ 1, 100 }, hook));
 	TAU_TRY_VOID(repo.bind("compile-max-table-edges", compile_max_table_edges,
 		hook));
 	TAU_TRY_VOID(repo.bind("compile-build-timeout", compile_build_timeout,

@@ -340,29 +340,16 @@ add_repl_test(ltl_env-nlang_http_timeout_flag_beats_env
 add_repl_test(ltl_env-qlt_t3_cap_default_without_flag
 	"get qlt-t3-cap" "qlt-t3-cap: *20" NO_FAIL_REGEX NO_TRACE)
 
-# TAU_TREF_BUDGET is the memory budget's environment form: it shows through
-# `get` when the flag is unset, and the flag wins when both are given.
-add_repl_test(tref_budget_env_is_the_fallback
-	"get tref-budget" "tref-budget: *4096" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_TREF_BUDGET=4096)
-add_repl_test(tref_budget_flag_beats_env
-	"get tref-budget" "tref-budget: *8192" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_TREF_BUDGET=4096 FLAGS --tref-budget 8192)
+# The tree store has no budget of its own: it counts under memory-limit, as
+# any memory a command takes. TAU_TREF_BUDGET, the environment form of the
+# retired tref-budget, is read by nothing: a store far past the one node it
+# names still answers the command, where it was refused before.
+add_repl_test(tref_budget_env_is_not_read
+	"dnf (x & y) | z" "xy\\|z" NO_TRACE
+	ENV TAU_TREF_BUDGET=1 TAU_TREF_BUDGET_SOFT=1
+	FAIL_REGEX "memory budget exhausted|tref-budget|TAU_TREF_BUDGET")
 
-# A budget no session can meet refuses the command instead of answering it,
-# and says which knob set the cap.
-add_repl_test(tref_budget_refuses_when_exhausted
-	"dnf (x & y) | z" "memory budget exhausted.*--tref-budget" NO_FAIL_REGEX NO_TRACE
-	FLAGS --tref-budget 1)
-
-# Over the budget the commands that release or only print what the session
-# holds still run; a command that builds trees is refused.
-add_repl_test(tref_budget_leaves_the_commands_that_build_nothing
-	"defs. hist. fragment ltl. memory. stop. dnf (x & y) | z"
-	"Definitions: empty.*history is empty.*fragment: ltl.*no run in progress.*memory budget exhausted"
-	NO_TRACE FLAGS --tref-budget 1 FAIL_REGEX "exhausted.*exhausted")
-
-# Unlimited is the shipped default: the same command answers normally.
+# Control: with nothing in the environment the same command answers alike.
 add_repl_test(tref_budget_unlimited_by_default
 	"dnf (x & y) | z" "xy\\|z" NO_TRACE
 	FAIL_REGEX "memory budget exhausted")

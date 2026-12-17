@@ -891,6 +891,16 @@ add_test(NAME test_log_channels
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_log_channels.cmake")
 
 #
+# The tau algebra calls the zero test of a constant of type tau realizability,
+# never satisfiability. A check of the source text, so it runs in every test
+# build.
+#
+add_test(NAME test_tau_zero_wording
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_tau_zero_wording.cmake")
+
+#
 # The node prelude of the wasm CLI (src/tau_stdin_node.pre.js), run against
 # stubs of node's fs and of the Emscripten filesystem, so it needs node but no
 # wasm build. The label node_only keeps the browser suite, which takes an

@@ -17,17 +17,17 @@ namespace cvc5::internal::Minisat { class OutOfMemoryException {}; }
 
 namespace {
 
-// Every case here moves a global cap, so each restores what it found. The
-// suite runs in one process with the rest of the api tests; a leaked budget
-// would make every later api call refuse.
+// Every case here moves a global limit or gc knob, so each restores what it
+// found. The suite runs in one process with the rest of the api tests; a
+// leaked memory limit would stop every later api call.
 struct budget_guard {
-	size_t budget = tref_budget_param;
-	size_t soft = tref_budget_soft_param;
 	size_t memory = memory_limit_param;
+	size_t gc_min = interpreter<node_t>::gc_min_size;
+	double gc_growth = interpreter<node_t>::gc_growth_factor;
 	~budget_guard() {
-		tref_budget_param = budget;
-		tref_budget_soft_param = soft;
 		memory_limit_param = memory;
+		interpreter<node_t>::gc_min_size = gc_min;
+		interpreter<node_t>::gc_growth_factor = gc_growth;
 	}
 };
 
@@ -38,156 +38,95 @@ struct budget_guard {
 	return false;
 }
 
+// Builds trees that nothing holds, a sweep's to free: at least @p n
+// formulas, and more until the store takes three quarters of a memory
+// limit of @p mb megabytes. Returns the live node count then.
+size_t build_garbage(size_t n, size_t mb) {
+	const uint64_t near = (uint64_t{ mb } << 20) / 4 * 3;
+	for (size_t k = 0; k < 200000; ++k) {
+		if (k >= n && tree_store_bytes<node_t>() >= near) break;
+		(void)tau_api::get_formula("x" + std::to_string(k) + " = 0",
+			false);
+	}
+	return tau_api::tref_count();
+}
+
 } // namespace
 
 TEST_SUITE("Tau API - memory budget") {
 
-	// The shipped default has to be "no budget": a cap that shipped
-	// non-zero would refuse calls in every embedder that never asked for
-	// one.
-	TEST_CASE("unlimited by default") {
+	// The tree store has no budget of its own: the options that set one,
+	// with their environment variables and api setters, are gone, and a
+	// value left in the environment is read by nothing.
+	TEST_CASE("the tree node budget is no option") {
 		budget_guard g;
-		auto spec = idni::options().find("tref-budget");
-		REQUIRE( spec );
-		CHECK( std::get<std::size_t>(spec->fallback) == 0 );
-		tref_budget_param = 0;
-		CHECK( tref_budget() == 0 );
-		CHECK( tref_soft_mark() == 0 );
-		CHECK( over_tref_budget<node_t>() == false );
-		CHECK( over_tref_soft_mark<node_t>() == false );
-	}
-
-	TEST_CASE("the setter writes after the environment") {
-		budget_guard g;
-		setenv("TAU_TREF_BUDGET", "4096", 1);
-		CHECK( idni::options().load_env("TAU_").has_value() );
-		CHECK( tref_budget() == 4096 );
-		tau_api::set_tref_budget(99);
-		CHECK( tref_budget() == 99 );
-		unsetenv("TAU_TREF_BUDGET");
-	}
-
-	TEST_CASE("garbage in the environment is an error") {
-		budget_guard g;
-		tref_budget_param = 0;
+		CHECK_FALSE( idni::options().find("tref-budget") );
+		CHECK_FALSE( idni::options().find("tref-budget-soft") );
+		for (const auto& l : tau_api::count_limits())
+			CHECK( std::string_view(l.name).find("tref")
+				== std::string_view::npos );
 		setenv("TAU_TREF_BUDGET", "not-a-number", 1);
-		CHECK( !idni::options().load_env("TAU_").has_value() );
-		CHECK( tref_budget() == 0 );
+		setenv("TAU_TREF_BUDGET_SOFT", "500", 1);
+		CHECK( idni::options().load_env("TAU_").has_value() );
 		unsetenv("TAU_TREF_BUDGET");
-	}
-
-	// cap / 100 * pct truncates to 0 below 100, which would leave a small
-	// budget never approaching itself and so never forcing a sweep.
-	TEST_CASE("the soft mark is a percentage, not an integer division") {
-		budget_guard g;
-		tau_api::set_tref_budget(1000);
-		tau_api::set_tref_budget_soft_percent(75);
-		CHECK( tref_soft_mark() == 750 );
-		tau_api::set_tref_budget(4);
-		CHECK( tref_soft_mark() == 3 );
-		tau_api::set_tref_budget(1);
-		tau_api::set_tref_budget_soft_percent(100);
-		CHECK( tref_soft_mark() == 1 );
-	}
-
-	TEST_CASE("an out-of-range soft percentage falls back to 75") {
-		budget_guard g;
-		tau_api::set_tref_budget_soft_percent(0);
-		CHECK( tref_budget_soft_percent() == 75 );
-		tau_api::set_tref_budget_soft_percent(101);
-		CHECK( tref_budget_soft_percent() == 75 );
-		tau_api::set_tref_budget_soft_percent(50);
-		CHECK( tref_budget_soft_percent() == 50 );
-	}
-
-	// The point of the whole mechanism: a call that cannot start returns an
-	// error rather than a value.
-	TEST_CASE("a call starting over the budget is refused") {
-		budget_guard g;
-		tau_api::set_tref_budget(0);
+		unsetenv("TAU_TREF_BUDGET_SOFT");
+		// a call answers whatever the size of the store
 		auto ok = tau_api::get_formula("x = 0");
-		REQUIRE( ok.has_value() );
-
-		// One node is a budget no session can meet.
-		tau_api::set_tref_budget(1);
-		auto refused = tau_api::get_formula("y = 0");
-		CHECK_FALSE( refused.has_value() );
-		CHECK( refused.report().has_error() );
+		CHECK( ok.has_value() );
 	}
 
-	// The rule that makes the budget predictable: permission is decided
-	// once, on entry. Work that was allowed to begin is never thrown away
-	// for having grown the store past the cap on its way.
-	TEST_CASE("a call allowed to start keeps its value even if it overshoots") {
+	// The tree store is memory like any other: a command counts it under
+	// its memory limit.
+	TEST_CASE("the tree store counts under the memory limit") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
-		// A cap one node above the current store: this call may start,
-		// and parsing will certainly carry the store past it.
-		const size_t before = tau_api::tref_count();
-		tau_api::set_tref_budget(before + 1);
-		auto allowed = tau_api::get_term("(p & q) | (r & s) | (t & u)");
-		CHECK( allowed.has_value() );
-		CHECK( tau_api::tref_count() > before + 1 );
-
-		// ... and the overshoot is what refuses the next call.
-		auto refused = tau_api::get_term("(v & w) | x");
-		CHECK_FALSE( refused.has_value() );
+		(void)with_budget<node_t>([] {
+			return result<bool>{}.with_value(true);
+		});
+		CHECK( accounted_memory_bytes() >= tree_store_bytes<node_t>() );
+		memory_limit_param = 0;
+		CHECK_FALSE( tree_store_near_memory_limit<node_t>() );
 	}
 
-	// sat calls simplify, infer and the rest through the api, each a call
-	// of its own: none of them is refused once sat was allowed to start.
-	// The formula reads no stream, so no self-check runs on the verdict.
-	TEST_CASE("a call allowed to start keeps the value of the calls it makes") {
+	// A store near the memory limit is swept at the next step, whatever the
+	// growth trigger says: the nodes nothing holds are freed before the
+	// limit stops a command over them. With the trigger off, nothing forced
+	// a sweep but the tree node budget, so the store only grew. The first
+	// step, under no limit, readies the run; the garbage is built after it.
+	TEST_CASE("a store near the memory limit is swept with gc off") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
-		const size_t before = tau_api::tref_count();
-		tau_api::set_tref_budget(before + 1);
-		auto allowed = tau_api::sat("(ex x:sbf (x & y:sbf = 0 "
-			"&& (x | z:sbf) != 0)) && y:sbf != 0");
-		INFO(report_text_of(allowed));
-		REQUIRE( allowed.has_value() );
-		CHECK( allowed.value() );
-		CHECK( tau_api::tref_count() > before + 1 );
+		interpreter<node_t>::gc_growth_factor = 0.0;
+		memory_limit_param = 0;
+		io_context<node_t> ctx;
+		auto made = interpreter<node_t>::make_interpreter(
+			spec_or_fail("always o1[t] = 0."), ctx);
+		REQUIRE( made.has_value() );
+		auto& i = made.value();
+		REQUIRE( i.step().has_value() );
+		const size_t grown = build_garbage(3000, 1);
+		memory_limit_param = 1;
+		REQUIRE( tree_store_near_memory_limit<node_t>() );
+		// the sweep comes first in the step: what the step does after
+		// it, under a limit this small, does not matter here
+		(void)i.step();
+		CHECK( tau_api::tref_count() < grown );
 	}
 
-	TEST_CASE("a refusal is not a verdict: is_term and is_formula refuse") {
+	// Control: with no memory limit and the growth trigger off, a step
+	// sweeps nothing, so the store keeps every node it held.
+	TEST_CASE("with gc off and no memory limit a step sweeps nothing") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
-		CHECK( tau_api::is_term("x & y").value_or(false) );
-		CHECK_FALSE( tau_api::is_term("x = 0").value_or(true) );
-		CHECK( tau_api::is_formula("x = 0").value_or(false) );
-
-		tau_api::set_tref_budget(1);
-		auto term = tau_api::is_term("x");
-		CHECK_FALSE( term.has_value() );
-		CHECK( term.report().has_error() );
-		auto formula = tau_api::is_formula("x = 0");
-		CHECK_FALSE( formula.has_value() );
-		CHECK( formula.report().has_error() );
-	}
-
-	TEST_CASE("a refusal is not a verdict: dnf refuses rather than answering") {
-		budget_guard g;
-		tau_api::set_tref_budget(0);
-		auto fm = tau_api::get_term("(x & y) | z");
-		REQUIRE( fm.has_value() );
-
-		tau_api::set_tref_budget(1);
-		auto refused = tau_api::dnf(fm.value());
-		CHECK_FALSE( refused.has_value() );
-	}
-
-	// The entry check keeps no state, so a store back under its cap admits
-	// the next call with nothing to reset. A sticky flag would have had to
-	// be cleared by hand, and a missed clear poisons the process.
-	TEST_CASE("a refusal leaves nothing behind to reset") {
-		budget_guard g;
-		tau_api::set_tref_budget(1);
-		CHECK_FALSE( tau_api::get_formula("x = 0").has_value() );
-
-		// A cap the store already fits under admits the very next call.
-		tau_api::set_tref_budget(0);
-		CHECK( tau_api::get_formula("x = 0").has_value() );
+		interpreter<node_t>::gc_growth_factor = 0.0;
+		memory_limit_param = 0;
+		io_context<node_t> ctx;
+		auto made = interpreter<node_t>::make_interpreter(
+			spec_or_fail("always o1[t] = 0."), ctx);
+		REQUIRE( made.has_value() );
+		auto& i = made.value();
+		REQUIRE( i.step().has_value() );
+		const size_t grown = build_garbage(3000, 0);
+		CHECK_FALSE( tree_store_near_memory_limit<node_t>() );
+		CHECK( i.step().has_value() );
+		CHECK( tau_api::tref_count() >= grown );
 	}
 
 	// A full bdd node table makes the value of the call unknown: the api
@@ -195,7 +134,6 @@ TEST_SUITE("Tau API - memory budget") {
 	// the process ready for the next call.
 	TEST_CASE("a call that fills a bdd node table has no value") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
 		auto r = with_budget<node_t>([] {
 			bdd_node_table_exhausted = true;
 			return result<bool>{}.with_value(false);
@@ -217,7 +155,6 @@ TEST_SUITE("Tau API - memory budget") {
 	// stays up until the outermost call has seen it.
 	TEST_CASE("a nested bdd table overflow fails the outer call") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
 		auto outer = with_budget<node_t>([] {
 			auto inner = with_budget<node_t>([] {
 				bdd_node_table_exhausted = true;
@@ -236,7 +173,6 @@ TEST_SUITE("Tau API - memory budget") {
 	// values in the caches: the next call is refused and the caches reset.
 	TEST_CASE("a call starting on a full-table flag is refused") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
 		bdd_node_table_exhausted = true;
 		bool called = false;
 		auto r = with_budget<node_t>([&] {
@@ -255,7 +191,6 @@ TEST_SUITE("Tau API - memory budget") {
 	// its queries as unknown at once, was answered, and was written.
 	TEST_CASE("a step that passed its time budget has no value") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
 		auto step = limited_step<node_t>([] {
 			note_time_budget_exhausted("test budget");
 			return result<bool>{}.with_value(true);
@@ -275,7 +210,6 @@ TEST_SUITE("Tau API - memory budget") {
 	// boundary answers it; the flag stays up for it.
 	TEST_CASE("a step inside a command leaves the time budget to it") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
 		auto outer = with_budget<node_t>([] {
 			auto step = limited_step<node_t>([] {
 				note_time_budget_exhausted("test budget");
@@ -296,7 +230,6 @@ TEST_SUITE("Tau API - memory budget") {
 	// reached", naming a limit nobody set.
 	TEST_CASE("a failed allocation with no memory limit names no limit") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
 		memory_limit_param = 0;
 		const auto fails = []() -> result<bool> { throw std::bad_alloc{}; };
 		auto call = with_budget<node_t>(fails);
@@ -317,7 +250,6 @@ TEST_SUITE("Tau API - memory budget") {
 	// and the answer names it.
 	TEST_CASE("a failed allocation under a memory limit names the limit") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
 		memory_limit_param = 4096;
 		const auto fails = []() -> result<bool> { throw std::bad_alloc{}; };
 		auto call = with_budget<node_t>(fails);
@@ -341,7 +273,6 @@ TEST_SUITE("Tau API - memory budget") {
 	// answer says that the machine ran out of memory.
 	TEST_CASE("a failed allocation in cvc5's SAT solver is the memory limit") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
 		memory_limit_param = 0;
 		const auto fails = []() -> result<bool> {
 			throw cvc5::internal::Minisat::OutOfMemoryException{};
@@ -365,7 +296,6 @@ TEST_SUITE("Tau API - memory budget") {
 	// Any other exception of no standard base still passes the boundary.
 	TEST_CASE("an exception of another type passes the boundary") {
 		budget_guard g;
-		tau_api::set_tref_budget(0);
 		struct other {};
 		CHECK_THROWS_AS( with_budget<node_t>([]() -> result<bool> {
 			throw other{};
