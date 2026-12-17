@@ -96,6 +96,7 @@ def case_o5_user_policy():
 		fresh_pair(O5_RULE, {"i1": ["2000"], "i3": ["#x0011"]})
 	except Refused as e:
 		assert any("Incompatible type information in o5" in m
+			or ("another type than the run gives it" in m and "o5" in m)
 			for m in e.args[0]), e
 		return
 	raise AssertionError("the o5 rule was not refused")

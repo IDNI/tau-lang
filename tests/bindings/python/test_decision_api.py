@@ -12,7 +12,7 @@ import tau_loader as tau
 from tau_loader import verdict
 
 # Contradictory only when i1 is 0: unsat and unrealizable.
-INPUT_DEPENDENT = "always o1[t]:bv[8] = i1[t]:bv[8] && o1[t] != {0}:bv[8]."
+INPUT_DEPENDENT = "always (o1[t]:bv[8] = i1[t]:bv[8] && o1[t] != {0}:bv[8])."
 CONTRADICTION = "always (o2[t] = 1 && o2[t] = 0)."
 
 # The binding has no type query, and each option name starts with its family.
