@@ -2942,6 +2942,19 @@ result<bool> api<node>::program_set_realizable(
 		// its normal form is, and each of those is decided alone, with no
 		// selector. The whole expression is compiled first, so that a
 		// literal it refuses is refused whichever part would decide.
+		// A part is compiled over the inputs of the whole: its programs
+		// read them all, and a complement predicts each of them.
+		auto decide_part = [&](const program_set_expr<node>& part)
+			-> result<bool>
+		{
+			result<bool> pr;
+			auto c = pr.merge_take(compile_program_set<node>(part,
+				compiled.inputs));
+			if (!c) return pr;
+			auto v = pr.merge_take(decide_realizable(c->formula));
+			if (!v) return pr;
+			return pr.with_assert_check_value(*v);
+		};
 		if (!compiled.selectors.empty()) {
 			auto parts = program_set_intersections<node>(expr,
 				program_set_max_intersections);
@@ -2951,7 +2964,7 @@ result<bool> api<node>::program_set_realizable(
 				std::vector<result<bool>> decided;
 				bool nonempty = false, undecided = false;
 				for (const auto& part : parts) {
-					decided.push_back(program_set_realizable(part));
+					decided.push_back(decide_part(part));
 					const auto& v = decided.back();
 					if (!v.has_value()) undecided = true;
 					else if (v.value()) { nonempty = true; break; }

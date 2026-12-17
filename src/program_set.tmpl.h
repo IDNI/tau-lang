@@ -1017,7 +1017,8 @@ result<void> tau_term_as_specification(tref term) {
 /** @internal @copydoc compile_program_set @endinternal */
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
-	const program_set_expr<node>& e)
+	const program_set_expr<node>& e,
+	const std::vector<std::pair<std::string, size_t>>& inputs)
 {
 	result<program_set_compiled<node>> r;
 	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e));
@@ -1033,6 +1034,10 @@ result<program_set_compiled<node>> compile_program_set(
 	bool_carrier_scope<node> carrier(literal_specs);
 	program_set_compiled<node> out;
 	program_set_detail::collect_literal_inputs<node>(prepared, out.inputs);
+	for (const auto& x : inputs)
+		if (std::ranges::none_of(out.inputs, [&](const auto& p) {
+			return p.first == x.first; }))
+			out.inputs.push_back(x);
 	out.parameters = program_set_parameters<node>(prepared);
 	if (program_set_detail::has_symmetric_difference<node>(prepared)) {
 		// compiled over the literals' memberships: the expression is not
