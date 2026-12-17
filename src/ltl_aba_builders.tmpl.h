@@ -830,10 +830,10 @@ static bool abstraction_is_exact(const ltl_aba_solution<node>& s, R& r) {
 // ── is_ltl_aba_realizable ─────────────────────────────────────────────────────
 
 // The formula is_ltl_aba_realizable decides in place of a formula, and the
-// carrier of the hidden 0/1 streams of that decision while this lives: the
-// past operators over future operands that an identity removes rewritten
-// away, and a formula whose only temporal operators are past ones held at
-// every step. Its uninterpreted constants stay in it, free symbols.
+// carrier of the hidden 0/1 streams of that decision while this lives: a
+// formula whose only temporal operators are past ones held at every step,
+// then the past operators over future operands that an identity removes
+// rewritten away. Its uninterpreted constants stay in it, free symbols.
 // ltl_explain solves the same formula for its trace.
 template <NodeType node>
 struct ltl_decided_formula {
@@ -842,6 +842,20 @@ struct ltl_decided_formula {
 	ltl_decided_formula(tref formula, int_t start_time)
 		: fm(formula), carrier(fm)
 	{
+		// The scope of a past-only formula is decided on the formula as
+		// written (ltl_to_safety_formula_full): a formula with a future
+		// operator holds at step 0, also when the rewrite below removes
+		// that operator and leaves a past-only remainder. A part of a split
+		// conjunction keeps the scope of the whole, which was decided
+		// before the split.
+		if (!ltl_compositional_part && has_past_operators<node>(fm)
+			&& !tree<node>::get(fm)
+				.find_top(is_future_temporal_quantifier<node>))
+		{
+			fm = always_of_bare_conjuncts<node>(fm);
+			LOG_DEBUG << "Past-only formula held at every step: "
+				<< LOG_FM(fm);
+		}
 		if (ltl_past_over_future_rewrite) {
 			tref exact = rewrite_past_over_future<node>(fm,
 				start_time == 0 || ltl_past_from_start_time);
@@ -850,14 +864,6 @@ struct ltl_decided_formula {
 					"rewritten away: " << LOG_FM(exact);
 				fm = exact;
 			}
-		}
-		// as `run` executes it (ltl_to_safety_formula_full)
-		if (has_past_operators<node>(fm) && !tree<node>::get(fm)
-			.find_top(is_future_temporal_quantifier<node>))
-		{
-			fm = always_of_bare_conjuncts<node>(fm);
-			LOG_DEBUG << "Past-only formula held at every step: "
-				<< LOG_FM(fm);
 		}
 	}
 };
