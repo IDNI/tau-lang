@@ -644,6 +644,85 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		CHECK(count_lines(stubs.file("log")) <= 2u);
 	}
 
+	// A game that no construction gives is told with the give-up of each
+	// construction that refused it, as the verdict is: acd and ps give up
+	// and ds fails otherwise, so the report names all three, and not only
+	// the last.
+	TEST_CASE("a game whose last construction fails otherwise keeps the "
+		"give-ups before it")
+	{
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\n"
+			"case \"$*\" in *--algo=ds*)\n"
+			"echo 'ltlsynt: a failure of its own' >&2\nexit 2\n;;\nesac\n"
+			"echo 'ltlsynt: Too many acceptance sets used.  The limit is "
+			"32.' >&2\nexit 2\n"}});
+		auto g = synthesize_game("G a", {}, {"a"}, 10, "acd");
+		const std::string text = report_text(g.report());
+		INFO(text);
+		REQUIRE_FALSE(g.has_value());
+		for (const std::string c : { "--algo=acd", "--algo=ps" })
+		{
+			CAPTURE(c);
+			CHECK(text.find("gave up on the game of this formula with the "
+				"construction " + c + ": Too many acceptance sets used")
+				!= std::string::npos);
+		}
+		CHECK(text.find("ltlsynt --print-game-hoa produced no game")
+			!= std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
+	// The same when the construction that follows runs out of the time of
+	// the request.
+	TEST_CASE("a game whose next construction runs out of time keeps the "
+		"give-up before it")
+	{
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\n"
+			"case \"$*\" in *--algo=acd*)\n"
+			"echo 'ltlsynt: Too many acceptance sets used.  The limit is "
+			"32.' >&2\nexit 2\n;;\nesac\n"
+			"/bin/sleep 5 >/dev/null 2>&1 </dev/null\n"}});
+		auto g = synthesize_game("G a", {}, {"a"}, 1, "acd");
+		const std::string text = report_text(g.report());
+		INFO(text);
+		REQUIRE_FALSE(g.has_value());
+		says_the_request_time_limit(g.report(), 1);
+		CHECK(text.find("gave up on the game of this formula with the "
+			"construction --algo=acd: Too many acceptance sets used")
+			!= std::string::npos);
+	}
+
+	// Control: a construction that gives the game after the give-up of the
+	// first still says so as a warning, and the give-up stays in the
+	// report for a reprint only.
+	TEST_CASE("a game of the next construction after a give-up is told with "
+		"a warning")
+	{
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\n"
+			"case \"$*\" in *--algo=acd*)\n"
+			"echo 'ltlsynt: Too many acceptance sets used.  The limit is "
+			"32.' >&2\nexit 2\n;;\nesac\n"
+			"printf 'HOA: v1\\nStates: 4\\nStart: 0\\nAP: 1 \"a\"\\n"
+			"acc-name: all\\nAcceptance: 0 t\\nproperties: trans-labels "
+			"explicit-labels state-acc deterministic\\n"
+			"spot-state-player: 0 0 1 1\\ncontrollable-AP: 0\\n--BODY--\\n"
+			"State: 0\\n[t] 2\\nState: 1\\n[t] 3\\nState: 2\\n[0] 1\\n"
+			"State: 3\\n[t] 1\\n--END--\\n'\n"}});
+		auto g = synthesize_game("G a", {}, {"a"}, 10, "acd");
+		const std::string text = report_text(g.report());
+		INFO(text);
+		REQUIRE(g.has_value());
+		CHECK(text.find("so the game is that of --algo=ps")
+			!= std::string::npos);
+		const std::string gave_up_line = "gave up on the game of this "
+			"formula with the construction --algo=acd: Too many "
+			"acceptance sets used";
+		CHECK(text.find(gave_up_line) == std::string::npos);
+		std::ostringstream all;
+		g.report().reprint(all);
+		CHECK(all.str().find(gave_up_line) != std::string::npos);
+	}
+
 	// The games of Algorithm D are kept in one cache for the process: the
 	// engine runs one call at a time, from whichever thread makes it.
 	TEST_CASE("a game read on one thread is not asked again on another")
