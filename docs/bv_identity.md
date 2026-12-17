@@ -21,6 +21,18 @@ Let P be the left side minus the right side, using integer representatives of th
 
 This recognizes function identities even when formal coefficients differ. For instance, `2^(w-1) * x * (x-1)` is zero at every word since consecutive integers have even product.
 
+## Factors of two and the grid
+
+The bound counts factors shared by **formal coefficients**. A factor supplied only by evaluations is insufficient for this rule. For instance, x(x−1) is always even but its leading coefficient is odd. Its integer quotient by two can change parity between x=0 and x=2.
+
+Write the word width as w. If D = 2^k Q in the integer polynomial ring, with 0 ≤ k ≤ w, then D vanishes modulo 2^w exactly when Q vanishes modulo 2^(w−k). A lower bound on k suffices. The implementation shrinks the grid only. It evaluates D with the original word mask. Masking D itself to w−k bits would accept false equalities, including 2^(w−1)x = 0 for w > 1.
+
+1. Emit and check both sides before constructing a grid. The bound of a literal counts its trailing zeroes, capped at w, including zero. A variable starts at zero. Negation preserves the bound. Addition and subtraction take the minimum. Multiplication adds the bounds and caps the sum at w. These rules follow by divisibility of coefficients. For binary cA ± dA with the same term A, combine the scalars first. A bare A has scalar one. Unsigned wrap in the scalar calculation preserves the low w bits. The grid can use one copy of A, with the new scalar's contribution. Both input occurrences still count.
+2. A subtree called with r bits has w−r guaranteed outside factors of two. If its bound is at least r the zero function suffices there. At a sum each child inherits r. In a product with bounds l and b, the left child gets r−b bits and the right gets r−l. Keep a sum index only when its factorial valuation is below r−l−b. This propagates a scalar even if its other operand alone would exceed the point limit. Exact equality of a base is checked by term identity, independent of the printed name.
+3. To see why this loses no needed index, take a monomial contribution with valuation a+b from a product. Suppose an index α below its exponent has factorial valuation t with a+b+t < r. Split α coordinatewise between the two operand exponents, filling the left up to its exponent first. Each subindex has factorial valuation at most t. Its own term valuation plus that weight is strictly below the child budget, since the sibling bound is at most the sibling valuation. Both subindices therefore survive by induction. Their sum survives the product filter. The same argument applies to a scalar times a shared base. All other contributions vanish in the mixed difference. Unions and these monotone filters preserve downward closure.
+
+For example, let P sum eight independent 64-bit words. In 2^63(P^4−P) = 0 only square-free indices of total degree at most four survive. Their number is 1+8+28+56+70 = 163, within the 256-point limit. The unpruned count is 495. Replacing the multiplier by 2^62 requires two bits. The grid then exceeds the limit and P=2 refutes the equality. A refusal always returns control to the caller under the original deadline.
+
 ## Limits and replay
 
 The check accepts literals and free word symbols at one wrapping width of 1–64 bits, with the arithmetic operations above. It declines widening and unsupported expressions. Bounds are eight symbols, depth 64, 256 input visits, 256 program slots, 256 points, 16,384 index pair sums and 16,384 evaluation steps. Falling back preserves the original deadline. A missed deadline cannot produce a verdict here. Model construction and metering are unchanged.

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cvc5/cvc5.h>
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -28,8 +29,10 @@ struct Trial {
 	using Grid = std::set<Point>;
 	struct Op {
 		K kind;
+		unsigned twos;
 		size_t a = 0, b = 0;
 		uint64_t value = 0;
+		size_t shared = slots;
 	};
 	Clock::time_point deadline;
 	std::map<T, size_t> ids;
@@ -39,7 +42,7 @@ struct Trial {
 	// A difference at alpha is divisible by the product of alpha_i!.
 	// Its valuation bound is monotone, so discarded indices can never
 	// contribute to a retained sum. For width <= 64 each index is <= 65.
-	bool multiply(Grid& a, const Grid& b) {
+	bool multiply(Grid& a, const Grid& b, unsigned bits) {
 		Grid result;
 		for (const auto& x : a) {
 			if (Clock::now() >= deadline) return false;
@@ -52,7 +55,7 @@ struct Trial {
 					v += n - std::popcount(n);
 					z[i] = uint8_t(n);
 				}
-				if (v < width) result.insert(z);
+				if (v < bits) result.insert(z);
 				if (result.size() > points) return false;
 			}
 		}
@@ -65,9 +68,37 @@ struct Trial {
 			|| (kind == K::BITVECTOR_SUB && n == 2));
 	}
 
-	// Emit postorder operations and an upper bound on the monomial
-	// support, including all lower exponents. The result is the last slot.
-	bool emit(const T& t, Grid& grid, unsigned depth = 0) {
+	struct Multiple {
+		T base;
+		size_t index;
+		uint64_t factor;
+	};
+
+	Multiple multiple(const T& t, size_t i) const {
+		const auto& op = program[i];
+		if (op.kind == K::BITVECTOR_MULT && t.getNumChildren() == 2) {
+			if (program[op.a].kind == K::CONST_BITVECTOR)
+				return {t[1], op.b, program[op.a].value};
+			if (program[op.b].kind == K::CONST_BITVECTOR)
+				return {t[0], op.a, program[op.b].value};
+		}
+		return {t, i, 1};
+	}
+
+	// A scaled copy of the same term can supply a stronger bound
+	// than the minimum. The program still evaluates both operands.
+	void combine(const T& t, Op& op) const {
+		auto x = multiple(t[0], op.a), y = multiple(t[1], op.b);
+		if (x.base != y.base) return;
+		auto c = op.kind == K::BITVECTOR_ADD
+			? x.factor + y.factor : x.factor - y.factor;
+		op.twos = std::min(width, program[x.index].twos + unsigned(std::countr_zero(c)));
+		op.shared = x.index;
+	}
+
+	// Each slot records a lower bound on the common power of two in
+	// its coefficients. Validate every occurrence, even under a zero.
+	bool emit(const T& t, unsigned depth = 0) {
 		if (depth > max_depth || ++visits > slots || program.size() >= slots
 			|| Clock::now() >= deadline) return false;
 		auto s = t.getSort();
@@ -76,51 +107,80 @@ struct Trial {
 		if (k == K::CONST_BITVECTOR) {
 			uint64_t value = 0;
 			for (char c : t.getBitVectorValue(2)) value = value * 2 + (c - '0');
-			grid.insert(Point{});
-			program.push_back({k, 0, 0, value});
+			auto twos = std::min(width, unsigned(std::countr_zero(value)));
+			program.push_back({k, twos, 0, 0, value});
 			return true;
 		}
 		if (k == K::CONSTANT) {
 			auto id = ids.emplace(t, ids.size()).first->second;
 			if (id >= variables) return false;
-			Point unit{};
-			unit[id] = 1;
-			grid.insert(Point{});
-			grid.insert(unit);
-			program.push_back({k, id});
+			program.push_back({k, 0, id});
 			return true;
 		}
 		auto n = t.getNumChildren();
 		if (k == K::BITVECTOR_NEG && n == 1) {
-			if (!emit(t[0], grid, depth + 1) || program.size() >= slots) return false;
-			program.push_back({k, program.size() - 1});
+			if (!emit(t[0], depth + 1) || program.size() >= slots) return false;
+			program.push_back({k, program.back().twos, program.size() - 1});
 			return true;
 		}
 		if (!supported_arity(k, n)) return false;
-		if (!emit(t[0], grid, depth + 1)) return false;
+		if (!emit(t[0], depth + 1)) return false;
 		for (size_t i = 1; i < n; ++i) {
 			auto a = program.size() - 1;
-			Grid right;
-			if (!emit(t[i], right, depth + 1) || program.size() >= slots) return false;
-			if (k == K::BITVECTOR_MULT) {
-				if (!multiply(grid, right)) return false;
-			} else {
-				grid.merge(right);
-				if (grid.size() > points) return false;
-			}
-			program.push_back({k, a, program.size() - 1});
+			if (!emit(t[i], depth + 1) || program.size() >= slots) return false;
+			auto u = program[a].twos, v = program.back().twos;
+			unsigned twos = k == K::BITVECTOR_MULT
+				? std::min(width, u + v) : std::min(u, v);
+			Op op{k, twos, a, program.size() - 1};
+			if (n == 2 && k != K::BITVECTOR_MULT) combine(t, op);
+			program.push_back(op);
 		}
 		return true;
+	}
+
+	// A monomial below this slot already has width - bits factors of
+	// two from enclosing products. Send each operand its sibling's
+	// guaranteed factors before constructing either grid.
+	bool support(size_t i, unsigned bits, Grid& grid) {
+		if (Clock::now() >= deadline) return false;
+		const auto& op = program[i];
+		if (op.twos >= bits) return true;
+		if (op.shared != slots) {
+			auto shift = op.twos - program[op.shared].twos;
+			return support(op.shared, bits - shift, grid);
+		}
+		if (op.kind == K::CONST_BITVECTOR || op.kind == K::CONSTANT) {
+			grid.insert(Point{});
+			if (op.kind == K::CONSTANT) {
+				Point unit{};
+				unit[op.a] = 1;
+				grid.insert(unit);
+			}
+			return true;
+		}
+		if (op.kind == K::BITVECTOR_NEG) return support(op.a, bits, grid);
+		Grid right;
+		if (op.kind == K::BITVECTOR_MULT) {
+			// op.twos < bits implies both subtractions are safe.
+			return support(op.a, bits - program[op.b].twos, grid)
+				&& support(op.b, bits - program[op.a].twos, right)
+				&& multiply(grid, right, bits - op.twos);
+		}
+		if (!support(op.a, bits, grid) || !support(op.b, bits, right)) return false;
+		grid.merge(right);
+		return grid.size() <= points;
 	}
 
 	std::optional<bool> different(const T& a, const T& b) {
 		if (!a.getSort().isBitVector()) return std::nullopt;
 		width = a.getSort().getBitVectorSize();
 		if (!width || width > 64) return std::nullopt;
-		Grid grid, right;
-		if (!emit(a, grid)) return std::nullopt;
+		if (!emit(a)) return std::nullopt;
 		const auto left = program.size() - 1;
-		if (!emit(b, right)) return std::nullopt;
+		if (!emit(b)) return std::nullopt;
+		Grid grid, right;
+		if (!support(left, width, grid)
+			|| !support(program.size() - 1, width, right)) return std::nullopt;
 		grid.merge(right);
 		if (grid.size() > points || grid.size() * program.size() > budget) return std::nullopt;
 		return differs_on_grid(grid, left);

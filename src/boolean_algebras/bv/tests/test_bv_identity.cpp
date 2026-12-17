@@ -105,5 +105,88 @@ TEST_SUITE("Polynomial disequalities") {
 		auto p = tm.mkTerm(Kind::BITVECTOR_MULT,xs);
 		decline(tm.mkTerm(Kind::BITVECTOR_MULT,{p,p}));
 	}
+	TEST_CASE("an outer factor shrinks the grid before a large child is built") {
+		cvc5::TermManager tm;
+		auto s = tm.mkBitVectorSort(64);
+		auto c = [&](uint64_t n) { return tm.mkBitVector(64, n); };
+		auto mul = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_MULT, {a,b}); };
+		auto sub = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_SUB, {a,b}); };
+		auto add = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_ADD, {a,b}); };
+		auto check = [&](Term a, Term b) {
+			return decide(tm.mkTerm(Kind::DISTINCT, {a,b}), Clock::time_point::max());
+		};
+		std::vector<Term> xs;
+		for (unsigned i = 0; i < 8; ++i) xs.push_back(tm.mkConst(s, "x" + std::to_string(i)));
+		auto p = tm.mkTerm(Kind::BITVECTOR_ADD, xs);
+		auto square = mul(p,p);
+		auto f = sub(mul(square,square),p);
+		auto high = c(uint64_t(1) << 63);
+		auto half = c(uint64_t(1) << 62);
+		CHECK(check(mul(high,f),c(0)) == false);
+		CHECK(check(mul(f,high),c(0)) == false);
+		CHECK(check(mul(mul(c(2),f),half),c(0)) == false);
+		CHECK(check(mul(high,add(f,xs[0])),c(0)) == true);
+		CHECK(check(add(xs[0],mul(f,high)),xs[0]) == false);
+		CHECK(check(mul(f,c(0)),c(0)) == false);
+		CHECK(check(mul(mul(f,high),c(2)),c(0)) == false);
+		CHECK(check(mul(f,sub(xs[0],xs[0])),c(0)) == false);
+		CHECK_FALSE(check(mul(f,half),c(0)).has_value());
+		CHECK_FALSE(check(mul(c(0),tm.mkTerm(Kind::BITVECTOR_AND,xs)),c(0)).has_value());
+	}
+
+	TEST_CASE("full-width evaluation, additive lower bound and wrapping literals") {
+		cvc5::TermManager tm;
+		for (unsigned w = 1; w <= 64; ++w) {
+			auto x = tm.mkConst(tm.mkBitVectorSort(w), "x");
+			auto c = [&](uint64_t n) { return tm.mkBitVector(w, n); };
+			auto mul = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_MULT, {a,b}); };
+			auto add = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_ADD, {a,b}); };
+			auto test = [&](Term a, bool different) {
+				auto q = tm.mkTerm(Kind::DISTINCT, {a,c(0)});
+				CHECK(decide(q, Clock::time_point::max()) == different);
+			};
+			auto high = c(uint64_t(1) << (w - 1));
+			auto neg = tm.mkTerm(Kind::BITVECTOR_NEG, {high});
+			test(mul(high,x), true);
+			test(mul(add(high,high),x), false);
+			test(mul(neg,add(mul(x,x),x)), false);
+			if (w > 1) {
+				auto half = c(uint64_t(1) << (w - 2));
+				// x=2 refutes x^2-x modulo 4 despite agreement at 0 and 1.
+				auto f = tm.mkTerm(Kind::BITVECTOR_SUB, {mul(x,x),x});
+				test(mul(add(half,high),f), true);
+				test(mul(add(half,half),f), false);
+				test(mul(c(~uint64_t(0) >> (64-w)),f), true);
+			}
+		}
+	}
+	TEST_CASE("combine coefficients only for the same word term") {
+		cvc5::TermManager tm;
+		auto s = tm.mkBitVectorSort(32);
+		auto c = [&](uint64_t n) { return tm.mkBitVector(32,n); };
+		auto mul = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_MULT, {a,b}); };
+		auto sub = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_SUB, {a,b}); };
+		auto add = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_ADD, {a,b}); };
+		auto check = [&](Term a, Term b) {
+			return decide(tm.mkTerm(Kind::DISTINCT, {a,b}), Clock::time_point::max());
+		};
+		auto x = tm.mkConst(s, "x"), other = tm.mkConst(s, "x");
+		REQUIRE(x != other);
+		CHECK(check(sub(mul(c(3),x),mul(c(3),other)),c(0)) == true);
+		std::vector<Term> xs{x};
+		for (unsigned i = 1; i < 7; ++i) xs.push_back(tm.mkConst(s, "x" + std::to_string(i)));
+		auto p = tm.mkTerm(Kind::BITVECTOR_ADD, xs);
+		auto q = mul(p,p);
+		auto f = mul(q,q);
+		const uint64_t high = uint64_t(1) << 31;
+		auto a = sub(mul(c(high+1),f),f);
+		CHECK(check(a,mul(c(high),p)) == false);
+		CHECK(check(a,c(0)) == true);
+		CHECK(check(add(mul(f,c(high-1)),f),mul(p,c(high))) == false);
+		CHECK(check(add(mul(f,c(high)),mul(c(high),f)),c(0)) == false);
+		// Three operands must not be mistaken for a binary scalar product.
+		auto full = tm.mkTerm(Kind::BITVECTOR_MULT, {c(3),x,other});
+		CHECK(check(sub(full,mul(c(3),x)),c(0)) == true);
+	}
 }
 } // namespace
