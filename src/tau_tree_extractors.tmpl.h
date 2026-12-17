@@ -1748,6 +1748,389 @@ tref commute_quantifiers_over_time(tref fm) {
 	return post_order<node>(fm).apply_unique(step, visit);
 }
 
+template <NodeType node>
+rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr);
+template <NodeType node>
+rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs);
+template <NodeType node>
+tref nso_rr_apply(const rewriter::rules& rs, tref n);
+
+// e with the calls of definitions written out by rules as the evaluation
+// expands them (apply_defs_to_spec: the rules most specific first, applied
+// round by round), for expand_calls_for_check; `defined` tells a call of a
+// formula that some definition may define. nullptr when such a call is
+// left: one that no rule expands (a fixpoint call, a call of a definition
+// the rules leave out), or one of a recursion that does not end.
+//
+// Each call is first expanded on its own, and so are the calls its
+// expansion holds, depth first: a call that its own expansion reaches again
+// (the same call with the same arguments) repeats without end. A recursion
+// that unrolls statically lowers a constant index at each call, so no call
+// repeats and it is written out to its end, however deep. Only then do the
+// rounds write e out, until no call is left. Both are held by a safety
+// bound far beyond any nesting of a specification, past which the call is
+// left as well.
+template <NodeType node, typename defined_t>
+static tref expand_calls_statically(tref e, const rewriter::rules& rules,
+	const defined_t& defined)
+{
+	using tau = tree<node>;
+	constexpr size_t max_steps = 10000;
+	auto is_call = [&defined](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && t.has_child() && defined(t.first());
+	};
+	// the calls of the current path, each with the calls of its expansion
+	// still to visit, and those whose expansion is known to end
+	std::vector<std::pair<tref, trefs>> path;
+	subtree_set<node> on_path, done;
+	size_t steps = 0;
+	// false when no rule expands c or the walk is too long
+	auto enter = [&](tref c) {
+		if (++steps > max_steps) return false;
+		const tref x = nso_rr_apply<node>(rules, c);
+		if (x == c) return false;
+		on_path.insert(c);
+		path.emplace_back(c, tau::get(x).select_all(is_call));
+		return true;
+	};
+	for (tref c : tau::get(e).select_all(is_call)) {
+		if (done.contains(c)) continue;
+		if (!enter(c)) return nullptr;
+		while (!path.empty()) {
+			if (path.back().second.empty()) {
+				on_path.erase(path.back().first);
+				done.insert(path.back().first);
+				path.pop_back();
+				continue;
+			}
+			const tref d = path.back().second.back();
+			path.back().second.pop_back();
+			if (done.contains(d)) continue;
+			if (on_path.contains(d) || !enter(d)) return nullptr;
+		}
+	}
+	for (size_t i = 0; i < max_steps && tau::get(e).find_top(defined); ++i) {
+		const tref next = nso_rr_apply<node>(rules, e);
+		if (next == e) break;
+		e = next;
+	}
+	return tau::get(e).find_top(defined) ? nullptr : e;
+}
+
+// Each head untyped, kept so that a head is untyped once however often it
+// is looked up (definition_of_head).
+template <NodeType node>
+using untyped_heads = subtree_unordered_map<node, tref>;
+
+// @p head untyped as definitions::add and def_rr_cmd untype a head
+// (untyped_definition_head), from @p untyped when it was untyped before
+template <NodeType node>
+static tref untyped_head(tref head, untyped_heads<node>& untyped) {
+	if (auto it = untyped.find(head); it != untyped.end())
+		return it->second;
+	const tref key = untyped_definition_head<node>(head);
+	untyped.emplace(head, key);
+	return key;
+}
+
+// The index in @p rules of the rule whose head is @p head, up to its types
+// and the names of its parameters, as definitions::add and the REPL's
+// definition command (def_rr_cmd) find the definition a new one replaces:
+// the heads untyped (each once, kept in @p untyped), then compared
+// (same_definition_head). rules.size() when there is none.
+template <NodeType node>
+static size_t definition_of_head(const rewriter::rules& rules, tref head,
+	untyped_heads<node>& untyped)
+{
+	const tref key = untyped_head<node>(head, untyped);
+	for (size_t i = 0; i < rules.size(); ++i)
+		if (same_definition_head<node>(
+			untyped_head<node>(rules[i].first->get(), untyped), key))
+				return i;
+	return rules.size();
+}
+
+// @p rule put among @p rules as a later definition of a head is put: in
+// place of the rule of the same head (definition_of_head, the heads untyped
+// kept in @p untyped), else after them. So definitions::add registers a
+// definition, and tau_spec::get joins a command's own definitions to the
+// session's (add_session_defs): the command's own definition of a head
+// wins.
+template <NodeType node>
+static void put_definition(rewriter::rules& rules, const rewriter::rule& rule,
+	untyped_heads<node>& untyped)
+{
+	const size_t at = definition_of_head<node>(rules, rule.first->get(),
+		untyped);
+	if (at == rules.size()) rules.push_back(rule);
+	else rules[at] = rule;
+}
+
+// For each command of @p commands, the definitions in force when it runs,
+// before its own: those registered when fm is read, then, in a REPL line
+// (@p line), those of each definition command before it, put in as
+// def_rr_cmd puts them (put_definition), none from before a `reset` of the
+// line, which empties the registry. A definition written inside another
+// command is local to it (local_rules_guard) and is not among them.
+//
+// The REPL reads each command of a line after the commands before it ran
+// (eval): the definitions registered then are those in force, a refused
+// definition command having left the one it would replace. A line read
+// whole cannot tell whether a definition command will be refused: with
+// @p refused each definition command that replaces a definition in force
+// is read as refused, the one it replaces staying in force; @p replaces is
+// set when such a definition command has a command after it, which the
+// caller then checks under both readings.
+template <NodeType node>
+static std::vector<rewriter::rules> definitions_in_force(
+	const trefs& commands, bool line, bool refused, bool& replaces)
+{
+	using tau = tree<node>;
+	replaces = false;
+	std::vector<rewriter::rules> in_force;
+	rewriter::rules now = definitions<node>::instance().get_sym_defs();
+	untyped_heads<node> untyped;
+	for (size_t i = 0; i < commands.size(); ++i) {
+		in_force.push_back(now);
+		if (!line) continue;
+		const auto& c = tau::get(commands[i]);
+		if (c.child_is(tau::reset_cmd)) {
+			now.clear();
+			continue;
+		}
+		if (!c.child_is(tau::def_rr_cmd)) continue;
+		for (tref d : c.select_all(is<node, tau::rec_relation>))
+			for (const auto& rule : get_rec_relations<node>(d)) {
+				const size_t at = definition_of_head<node>(now,
+					rule.first->get(), untyped);
+				if (at == now.size()) {
+					now.push_back(rule);
+					continue;
+				}
+				if (i + 1 < commands.size()) replaces = true;
+				if (!refused) now[at] = rule;
+			}
+	}
+	return in_force;
+}
+
+// fm, for the checks of the parse, with each outermost formula and each
+// definition body that calls a definition replaced by its text written out,
+// so that a formula with a call goes through the checks a formula typed
+// with each call replaced by its body goes through: the time check
+// (check_spec_time) reads the formula written out before the parse scopes
+// it, `scope` false, and missing_temp_quants after, `scope` true.
+//
+// The definitions known at a part of fm are those the evaluation applies
+// there. A command, or a specification read whole, runs with the
+// definitions in force when it runs (definitions_in_force, under the
+// reading @p refused, @p replaces set as there), and with its own
+// definitions joined to them as tau_spec joins them (put_definition): a
+// specification's own definition of a head wins over the session's, and a
+// formula of it knows all of them. A definition written inside a command is
+// local to that command.
+//
+// An outermost formula has its calls expanded by the definitions it knows
+// (expand_calls_statically, the arguments read as captures as
+// apply_defs_to_spec reads them), and, with `scope`, is then scoped as the
+// parse scopes a formula (unnest_nested_always, scope_bare_clauses), as
+// missing_temp_quants reads a formula typed. A bare conjunct a body brings
+// among the conjuncts of the formula is so read as `always`, and one the
+// call has under a negation or beside a disjunct is not, as in the formula
+// written out. Neither is scoped for the time check, which the parse runs
+// before it scopes a formula typed: a bare conjunct reading t that a body
+// brings beside a temporal operator is refused as too open there, as it is
+// in the formula written out (`sat o1[t]:sbf = 0 && F (o1[t]:sbf = 1)`),
+// though the scoping check alone would read it as `always`.
+//
+// A definition body has its calls expanded by the definitions known where
+// it is stated: those in force when its command runs and the command's own
+// stated before it, but none of its own name or of the name of a later
+// definition of fm, whose calls stay calls. It is unnested as the parse
+// unnests a body, and keeps its bare conjuncts, which the check scopes as
+// those of a body (scope_bare_conjuncts_for_check).
+//
+// A formula or a body with a call left (expand_calls_statically) stays as
+// written: the check reads it as before, a call as an atom. nullptr when
+// nothing changes.
+//
+// Each command is written out on its own, so a tree written the same in two
+// commands (one tref) is read in each by the definitions in force there.
+// Within a command one replacement serves every copy of a tree: `differ` is
+// set when two copies there would read differently, and fm or a text
+// written out has a temporal quantifier (the caller then refuses fm).
+template <NodeType node>
+static tref expand_calls_for_check(tref fm, bool& differ, bool scope,
+	bool refused = false, bool* replaces = nullptr)
+{
+	using tau = tree<node>;
+	differ = false;
+	if (replaces) *replaces = false;
+	if (!tau::get(fm).find_top(is<node, tau::wff_ref>)) return nullptr;
+	// the commands of a line, in the order they run; a specification is
+	// one command
+	const bool line = tau::get(fm).is(tau::cli);
+	const trefs commands = line ? tau::get(fm).get_children() : trefs{ fm };
+	// the definitions fm states, in order, one rule each, and the command
+	// that states each
+	trefs stated;
+	std::vector<size_t> command_of;
+	for (size_t i = 0; i < commands.size(); ++i)
+		for (tref d : tau::get(commands[i]).select_all(
+			is<node, tau::rec_relation>))
+		{
+			stated.push_back(d);
+			command_of.push_back(i);
+		}
+	rewriter::rules defs;
+	for (tref d : stated)
+		for (const auto& rule : get_rec_relations<node>(d))
+			defs.push_back(rule);
+	if (defs.size() != stated.size()) return nullptr;
+	// the definitions in force when each command runs, before its own
+	bool replacing = false;
+	const std::vector<rewriter::rules> session = definitions_in_force<node>(
+		commands, line, refused, replacing);
+	if (replaces) *replaces = replacing;
+	const auto registered = definitions<node>::instance().get_sym_defs();
+	if (defs.empty() && registered.empty()) return nullptr;
+	auto name_of = [](const rewriter::rule& rule) -> std::optional<size_t> {
+		if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
+			return get_rr_sig<node>(h).name;
+		return std::nullopt;
+	};
+	std::set<size_t> names;
+	for (const auto& rule : defs)
+		if (auto name = name_of(rule); name) names.insert(*name);
+	for (const auto& rule : registered)
+		if (auto name = name_of(rule); name) names.insert(*name);
+	// a call of a formula some definition may define
+	auto defined = [&names](tref n) {
+		if (!is<node>(n, tau::wff_ref)) return false;
+		tref ref = tau::get(n).find_top(is<node, tau::ref>);
+		return ref && names.contains(get_rr_sig<node>(ref).name);
+	};
+	// the definitions known at a part of the command `command` after the
+	// first `at` definitions of fm: those in force when it runs, with the
+	// command's own among the first `at` put in as tau_spec puts them,
+	// none named in `left_out`
+	untyped_heads<node> untyped;
+	auto known_at = [&](size_t at, size_t command,
+		const std::set<size_t>& left_out) -> rewriter::rules
+	{
+		rewriter::rules all = session[command];
+		for (size_t j = 0; j < at; ++j)
+			if (command_of[j] == command)
+				put_definition<node>(all, defs[j], untyped);
+		rewriter::rules known;
+		for (const auto& rule : all)
+			if (auto name = name_of(rule);
+				!name || !left_out.contains(*name))
+					known.push_back(rule);
+		return known;
+	};
+	// w written out by the definitions ds, nullptr when a call is left
+	auto expand = [&defined, scope](tref w, const rewriter::rules& ds,
+		bool body) -> tref
+	{
+		const rr<node> captured = transform_ref_args_to_captures<node>(
+			rr<node>(ds, tau::geth(w)));
+		const rewriter::rules rules =
+			order_rules_most_specific_first<node>(captured.rec_relations);
+		tref e = expand_calls_statically<node>(
+			body ? w : captured.main->get(), rules, defined);
+		if (!e) return nullptr;
+		e = unnest_nested_always<node>(canonize_quantifier_ids<node>(e));
+		return body || !scope ? e : scope_bare_clauses<node>(e);
+	};
+	// fm written out command by command, each by its own replacements,
+	// which replace whole parts and reach nothing within a part. Two copies
+	// of a part in one command differ when written out by different
+	// definitions, or when one is written out and the other kept as
+	// written. `temporal` tells whether fm or a text written out has a
+	// temporal quantifier: without one no reading of fm has one, and the
+	// check accepts it however its copies are read.
+	bool temporal = tau::get(fm).find_top(is_temporal_quantifier<node>)
+		!= nullptr;
+	bool changed = false;
+	trefs written;
+	// the parts of a command that are written out or kept as a whole
+	const auto top = is<node>({ tau::wff, tau::rec_relation });
+	// the definitions of fm stated before the current part
+	size_t seen = 0;
+	for (size_t i = 0; i < commands.size(); ++i) {
+		subtree_map<node, tref> changes;
+		// the parts of the command kept as written
+		trefs kept;
+		auto put = [&](tref w, tref e) {
+			if (!e || e == w) { kept.push_back(w); return; }
+			if (tau::get(e).find_top(is_temporal_quantifier<node>))
+				temporal = true;
+			if (auto it = changes.find(w); it != changes.end()) {
+				if (it->second != e) differ = true;
+				return;
+			}
+			changes.emplace(w, e);
+		};
+		for (tref w : tau::get(commands[i]).select_top(top)) {
+			if (tau::get(w).is(tau::wff)) {
+				if (!tau::get(w).find_top(defined)) {
+					put(w, nullptr);
+					continue;
+				}
+				// a command states its definitions together
+				const rewriter::rules known =
+					known_at(stated.size(), i, {});
+				put(w, known.empty() ? nullptr
+					: expand(w, known, false));
+				continue;
+			}
+			size_t at = seen;
+			while (at < stated.size() && stated[at] != w) ++at;
+			if (at == stated.size()) { put(w, nullptr); continue; }
+			seen = at + 1;
+			const tref body = tau::get(w).second();
+			if (!body || !tau::get(body).is(tau::wff)
+				|| !tau::get(body).find_top(defined))
+			{
+				put(w, nullptr);
+				continue;
+			}
+			std::set<size_t> later;
+			for (size_t j = at; j < stated.size(); ++j)
+				if (auto name = name_of(defs[j]); name)
+					later.insert(*name);
+			const rewriter::rules known = known_at(at, i, later);
+			const tref e = known.empty() ? nullptr
+				: expand(body, known, true);
+			if (!e || e == body) { put(w, nullptr); continue; }
+			subtree_map<node, tref> body_written{ { body, e } };
+			put(w, rewriter::replace<node>(w, body_written));
+		}
+		for (tref k : kept)
+			if (changes.find(k) != changes.end()) differ = true;
+		if (changes.empty()) {
+			written.push_back(commands[i]);
+			continue;
+		}
+		changed = true;
+		// the parts written out replaced, nothing within a part reached
+		auto replaced = [&changes](tref n) {
+			const auto it = changes.find(n);
+			return it == changes.end() ? n : it->second;
+		};
+		auto visit = [&changes, &top](tref n) {
+			return !top(n) || changes.find(n) != changes.end();
+		};
+		written.push_back(pre_order<node>(commands[i])
+			.apply_unique_until_change(replaced, visit));
+	}
+	if (!temporal) differ = false;
+	if (!changed) return nullptr;
+	return line ? tau::get(tau::get(fm).value, written) : written[0];
+}
+
 // If a temporal quantifier is found, all other parts of the formula
 // also have to be in the scope of a temporal quantifier.
 //
@@ -1768,11 +2151,51 @@ tref commute_quantifiers_over_time(tref fm) {
 // A definition body and the argument of explicit_valid keep their bare
 // conjuncts as written (scope_bare_clauses), though they are scoped all the
 // same: the check reads them with that scope written out.
+//
+// A call of a definition is read as its expansion scopes it: the check
+// reads the formula written out (expand_calls_for_check), so it refuses a
+// formula with a call exactly when it refuses the formula written out, and
+// a definition whose body calls one stated before it exactly when it
+// refuses the definition written out. A call that does not expand
+// statically (a fixpoint call, a recursion that does not end, a call of the
+// definition itself or of a later one in its body) is an atom. Two copies
+// of a formula in one command that read differently there are refused.
 template <NodeType node>
 static tref scope_bare_conjuncts_for_check(tref fm);
 
+// missing_temp_quants of fm with its calls written out
+template <NodeType node>
+static result<bool> missing_temp_quants_written_out(tref fm);
+
 template<NodeType node>
 result<bool> missing_temp_quants(tref fm) {
+	result<bool> r;
+	// two copies of a tree in one command that read differently are not
+	// told apart by the written out fm: refused (expand_calls_for_check).
+	// A line read whole whose definition command may be refused is read
+	// with it run and with it refused (definitions_in_force): refused when
+	// either reading is.
+	bool differ = false, replaces = false;
+	const tref expanded = expand_calls_for_check<node>(fm, differ, true,
+		false, &replaces);
+	tref kept = nullptr;
+	if (!differ && replaces)
+		kept = expand_calls_for_check<node>(fm, differ, true, true);
+	if (differ) {
+		r.warning("the formula must be scoped by a temporal quantifier",
+			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+		return r.with_value(true);
+	}
+	if (replaces) {
+		auto missing = missing_temp_quants_written_out<node>(
+			kept ? kept : fm);
+		if (!missing.has_value() || missing.value()) return missing;
+	}
+	return missing_temp_quants_written_out<node>(expanded ? expanded : fm);
+}
+
+template <NodeType node>
+static result<bool> missing_temp_quants_written_out(tref fm) {
 	result<bool> r;
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
@@ -2391,6 +2814,140 @@ trefs input_specifications(tref fm) {
 			targets.push_back(arg);
 	}
 	return targets;
+}
+
+// Whether each command of the REPL line @p fm runs with definitions other
+// than those registered when fm is read: one after a definition command or
+// a `reset` of the line. Empty when fm is no line.
+template <NodeType node>
+static std::vector<bool> runs_with_other_definitions(tref fm) {
+	using tau = tree<node>;
+	std::vector<bool> other;
+	if (!fm || !tau::get(fm).is(tau::cli)) return other;
+	bool after = false;
+	for (tref c : tau::get(fm).get_children()) {
+		other.push_back(after);
+		if (tau::get(c).child_is(tau::def_rr_cmd)
+			|| tau::get(c).child_is(tau::reset_cmd)) after = true;
+	}
+	return other;
+}
+
+// The specifications of @p fm (input_specifications) whose calls the time
+// check of the specification as written (check_spec_time) reads by the
+// definitions in force: all of them, but in a REPL line read whole none of
+// a command that runs with other definitions than those registered now
+// (runs_with_other_definitions), which check_spec_time_written_out reads.
+template <NodeType node>
+static trefs input_specifications_of_registered(tref fm) {
+	using tau = tree<node>;
+	const std::vector<bool> other = runs_with_other_definitions<node>(fm);
+	if (std::find(other.begin(), other.end(), true) == other.end())
+		return input_specifications<node>(fm);
+	const trefs commands = tau::get(fm).get_children();
+	trefs now;
+	for (size_t i = 0; i < commands.size(); ++i)
+		if (!other[i]) now.push_back(commands[i]);
+	if (now.empty()) return {};
+	return input_specifications<node>(tau::get(tau::get(fm).value, now));
+}
+
+// The specification @p s, a formula or a specification a command decides
+// or runs, with the definitions of @p in_force it calls joined to its own,
+// as join_registered_definitions joins the registered ones: the time check
+// then reads its calls by them, and joins none registered for a call they
+// or its own define.
+template <NodeType node>
+static tref with_definitions_in_force(tref s, const rewriter::rules& in_force)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	const rewriter::rules called =
+		registered_definitions_called<node>(s, in_force);
+	if (called.empty()) return s;
+	const bool spec = tau::get(s).is(tau::spec);
+	const tref main = spec ? (tt(s) | tau::main | tau::wff | tt::ref) : s;
+	if (!main) return s;
+	trefs defs;
+	if (spec) defs = tt(s) | tau::definitions || tt::children || tt::refs;
+	for (const auto& [head, body] : called)
+		defs.push_back(tau::get(tau::rec_relation, head->get(),
+			body->get()));
+	return tau::get(tau::spec, tau::get(tau::definitions, defs),
+		tau::get(tau::main, main));
+}
+
+// The time check @p check (check_spec_time) of each specification a
+// command of the REPL line @p fm decides or runs (input_specifications),
+// read with its calls written out by the definitions in force when the
+// command runs (expand_calls_for_check, unscoped): a formula with a call is
+// refused as too open exactly when the formula typed with each call
+// replaced by its body, at the call site, would be. The check of the
+// formula as written reads a call by the definitions registered when the
+// line is read, and a definition the line states is registered only when
+// its command runs: a body's bare conjunct reading t, which no temporal
+// operator at the call binds, is found here. A specification read whole
+// (a file) has its definitions expanded by check_spec_time itself, and is
+// left to it. A formula with a call left (a fixpoint call, a recursion that
+// does not end) is read as written.
+//
+// The REPL reads each command of a line after the commands before it ran,
+// with the definitions they left registered. In a line read whole, a
+// command after a definition command or a `reset` runs with other
+// definitions than those registered: the check of its specifications as
+// written (input_specifications_of_registered leaves them out) is made here,
+// with the definitions in force when it runs joined to them
+// (with_definitions_in_force). A definition command that may be refused is
+// read both run and refused (definitions_in_force).
+template <NodeType node>
+static result<bool> check_spec_time_written_out(tref fm,
+	result<bool> (*check)(tref))
+{
+	using tau = tree<node>;
+	result<bool> r;
+	if (!fm || !check || !tau::get(fm).is(tau::cli))
+		return r.with_value(true);
+	const trefs commands = tau::get(fm).get_children();
+	const std::vector<bool> other = runs_with_other_definitions<node>(fm);
+	// without a call, and with each command run with the definitions
+	// registered now, the check as written read fm
+	if (!tau::get(fm).find_top(is<node, tau::wff_ref>)
+		&& std::find(other.begin(), other.end(), true) == other.end())
+			return r.with_value(true);
+	// the definitions in force with each definition command run, and
+	// whether one may be refused, which is read so too
+	bool replaces = false;
+	const std::vector<rewriter::rules> run = definitions_in_force<node>(
+		commands, true, false, replaces);
+	for (const bool refused : { false, true }) {
+		if (refused && !replaces) break;
+		bool differ = false, unused = false;
+		const tref written = expand_calls_for_check<node>(fm, differ,
+			false, refused);
+		const trefs parts = written ? tau::get(written).get_children()
+			: commands;
+		const std::vector<rewriter::rules> in_force = refused
+			? definitions_in_force<node>(commands, true, true, unused)
+			: run;
+		for (size_t i = 0; i < commands.size() && i < parts.size(); ++i) {
+			// a command written out, as typed so
+			if (parts[i] != commands[i])
+				for (tref spec : input_specifications<node>(tau::get(
+					tau::get(fm).value, trefs{ parts[i] })))
+				{
+					TAU_TRY([[maybe_unused]] bool bound, check(spec));
+				}
+			if (!other[i]) continue;
+			for (tref spec : input_specifications<node>(tau::get(
+				tau::get(fm).value, trefs{ commands[i] })))
+			{
+				TAU_TRY([[maybe_unused]] bool bound,
+					check(with_definitions_in_force<node>(spec,
+						in_force[i])));
+			}
+		}
+	}
+	return r.with_value(true);
 }
 
 template <NodeType node, typename R>
