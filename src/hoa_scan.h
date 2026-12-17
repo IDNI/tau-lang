@@ -42,7 +42,9 @@
 // `State:` line, and a byte outside printable ASCII, tab and CR refuses the
 // text. A second `Start:` line (an alternating automaton, or a garbled
 // header) and an `AP:` line that lists more names than its count refuse the
-// text, as the reader keeps one start state and one name per AP. A CR before the '\n' is dropped, and a header line that starts with
+// text, as does a second `States:` or `AP:` line (the last would silently
+// win and re-bind every label); the reader keeps one start state and one
+// name per AP. A CR before the '\n' is dropped, and a header line that starts with
 // a blank continues the line before it, as Spot wraps a long item.
 //
 // Do not replace this reader with the generated parser of parser/hoa.tgf.
@@ -343,7 +345,7 @@ inline result<automaton> scan(const std::string& hoa_text,
 	const long max_states = (long) std::min<size_t>(hoa_text.size(),
 		(size_t) INT_MAX);
 	long start = 0;
-	bool seen_states = false, seen_start = false;
+	bool seen_states = false, seen_start = false, seen_ap = false;
 	for (auto& ln : header) {
 		if (ln.rfind("States:", 0) == 0) {
 			// LA-8 / SY-1 / SY-R3: an automaton has at least one
@@ -352,6 +354,8 @@ inline result<automaton> scan(const std::string& hoa_text,
 			if (!n || *n < 1 || *n > max_states)
 				return error(" has a malformed state count",
 					std::string_view(ln).substr(7));
+			if (seen_states)
+				return error(" has more than one `States:` line", ln);
 			aut.num_states = static_cast<size_t>(*n);
 			seen_states = true;
 		} else if (ln.rfind("Start:", 0) == 0) {
@@ -369,6 +373,9 @@ inline result<automaton> scan(const std::string& hoa_text,
 			if (n < 0 || names.size() != static_cast<size_t>(n))
 				return error(" has an AP count that does not match "
 					"the names it lists", ln);
+			if (seen_ap)
+				return error(" has more than one `AP:` line", ln);
+			seen_ap = true;
 			aut.aps = std::move(names);
 		} else if (!skippable(ln)) return not_hoa(ln);
 		else aut.other.push_back(std::move(ln));
