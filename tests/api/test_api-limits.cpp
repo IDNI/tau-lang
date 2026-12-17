@@ -304,6 +304,15 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( reading_share(9s, { 0, 0, 0 }, 1, 3) == 3s );
 		CHECK( reading_share(9s, lengths, 3, 3) == 0s );
 		CHECK( reading_share(0s, lengths, 0, 3) == 0s );
+		// the total summed once for the line gives the same shares
+		const long double total = reading_total(lengths, 3);
+		CHECK( total == 9.0L );
+		for (size_t i = 0; i < 4; ++i)
+			CHECK( reading_share(9s, lengths, i, 3, total)
+				== reading_share(9s, lengths, i, 3) );
+		CHECK( reading_total(lengths, 2) == 0.0L ); // a count it does not tell
+		CHECK( reading_share(9s, lengths, 0, 2, reading_total(lengths, 2))
+			== 4500ms );
 	}
 
 	// The parser stops reading at the limit: it takes 8 s and more on a

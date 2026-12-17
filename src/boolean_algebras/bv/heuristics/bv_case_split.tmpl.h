@@ -102,6 +102,11 @@ tref bv_case_split_quantifiers(tref formula) {
 		const bool typed_values = is_ex && width > 1;
 		std::vector<tref> occ;
 		std::vector<tref> tests;   // the tested constants (term nodes), deduplicated
+		// Membership of `tests`: one hash lookup per occurrence instead of a
+		// scan of every constant tested so far. The key is the node without
+		// its right sibling, because the structural equality of a tree
+		// never looks at it, and interned nodes then compare by address.
+		std::unordered_set<tref> tests_seen;
 		bool ok = true, any_order = false;
 		// The scope is walked as a DAG: substitution passes upstream share
 		// subterms, and revisiting a shared subtree once per parent is
@@ -133,10 +138,8 @@ tref bv_case_split_quantifiers(tref formula) {
 						|| to.get_ba_type() != vtype) { ok = false; break; }
 					occ.push_back(lv ? l : r);
 					if (is_order(atom)) any_order = true;
-					bool dup = false;
-					for (tref c : tests)
-						if (tau::get(c) == tau::get(other)) { dup = true; break; }
-					if (!dup) tests.push_back(other);
+					if (tests_seen.insert(tau::trim_right_sibling(other)).second)
+						tests.push_back(other);
 					continue;
 				}
 			}
@@ -163,12 +166,12 @@ tref bv_case_split_quantifiers(tref formula) {
 		// non-empty interval (a single complement value when no order atom
 		// occurs -- all intervals agree then).
 		std::vector<std::pair<std::string, tref>> tested;
+		std::unordered_set<std::string> tested_bits;
 		for (tref c : tests) {
 			auto bits = bits_of<node>(c, width);
 			if (!bits) return n;
 			// `0` and a constant of all clear bits are one cell
-			if (std::ranges::find(tested, *bits,
-				&std::pair<std::string, tref>::first) == tested.end())
+			if (tested_bits.insert(*bits).second)
 				tested.emplace_back(*bits, c);
 		}
 		std::sort(tested.begin(), tested.end(),
