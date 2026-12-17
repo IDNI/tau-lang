@@ -592,7 +592,7 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == initial);
 
 		// an applied update bumps the revision exactly once
-		CHECK(submit("u[t] = i[t] | i[t-1].").has_value());
+		CHECK(submit("always u[t] = i[t] | i[t-1].").has_value());
 		CHECK(tau_api::spec_revision(i) == 1);
 		const std::string updated = tau_api::current_spec(i);
 		CHECK(updated != initial);
@@ -1743,7 +1743,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		// i9/o8, not i1/o1: this suite shares one io context, and the
 		// witness suite below re-types i1 as :bv[24]
 		auto maybe_i = tau_api::get_interpreter(
-			"u[t] = i9[t] && o8[t] = 0.");
+			"always (u[t] = i9[t] && o8[t] = 0).");
 		REQUIRE( maybe_i.has_value() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
@@ -1751,7 +1751,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		auto out0 = tau_api::step(i, inputs);
 		REQUIRE( out0.has_value() );
 		inputs.clear();
-		inputs[stream_at{ "i9", 1 }] = "o8[t] = 0";
+		inputs[stream_at{ "i9", 1 }] = "always o8[t] = 0";
 		auto out1 = tau_api::step(i, inputs);
 		REQUIRE( out1.has_value() );
 		// the accepted update echoes on the u output
