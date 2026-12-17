@@ -63,9 +63,33 @@ struct tau_spec {
 	/**
 	 * @brief Append a pre-built tree @p expr to the specification.
 	 *
-	 * A `spec` contributes its main formula and definitions, a `wff` or `bf`
-	 * becomes the main formula, an io def or `rec_relation` a definition,
-	 * and a `type_def` replaces any earlier type of the same name.
+	 * A `spec` contributes its main formula and definitions (its type
+	 * definitions included), a `wff` or `bf` becomes the main formula, an
+	 * io def or `rec_relation` a definition, and a `type_def` replaces any
+	 * earlier type of the same name.
+	 *
+	 * get() flattens the ADTs of the main formula and the definitions
+	 * given here, after the parsed parts, with every type the spec
+	 * declares (by add() or in the parsed text), when they were read
+	 * without flattening: when an added spec held type definitions, or
+	 * when one of them holds an annotation naming a declared type.
+	 * Otherwise they are joined as given, as a flattened tree is; so is
+	 * one whose only sign of ADTs is a member access. When an added spec
+	 * or the parsed text declares types, the added parts are flattened
+	 * with them as their own, as the spec written in one piece is, so a
+	 * member access on a variable of no declared type is refused. The
+	 * formals of an added definition that is flattened here are recorded
+	 * before the parsed parts are flattened, so a parsed call expands a
+	 * tuple argument by them. Three cases still differ from the spec in one
+	 * piece: an added definition that was already flattened records no
+	 * formals, so a parsed call of its head reads any record an earlier
+	 * build left for that head and may bind its fields in another order;
+	 * when the parsed
+	 * text and an added part both define one head, a parsed call reads the
+	 * formals of the text's definition though the added one is kept; and
+	 * a stream declared with a tuple type only in an added part is not
+	 * known as one to the parsed parts unless an earlier build registered
+	 * it.
 	 * @param expr Tree to add; may be null.
 	 * @return `false` when @p expr is null, of another node kind, or a second
 	 * main formula (recorded in errors()); `true` otherwise.
@@ -110,6 +134,29 @@ struct tau_spec {
 private:
 	/// @brief get() without the restore of the session on an error.
 	result<tref> build();
+	/// The types a spec declares: @ref type_defs_ (given by add()), then
+	/// those of the parsed parts, one per name, a later declaration
+	/// replacing an earlier one in place.
+	struct declared_types {
+		htrefs defs{};
+		bool parsed = false; ///< a parsed part declares a type
+	};
+	/// @brief The types declared by add() and by the parsed parts.
+	declared_types declared_type_defs() const;
+	/// @brief Whether the main formula or the definitions given by add()
+	/// were read without ADT flattening: a spec given by add() held type
+	/// definitions, or a part holds an annotation naming a type of
+	/// @p declared.
+	bool added_unflattened(const htrefs& declared) const;
+	/// @brief Record in the io context the members of the tuple formals of
+	/// the definitions given by add(), read with the types @p declared, so
+	/// that the parsed parts, flattened next, call them with those.
+	void record_added_formals(const htrefs& declared) const;
+	/// @brief Flatten the main formula @p main and the definitions @p defs
+	/// given by add() with the types @p declared, in place: as the spec's
+	/// own declarations when @p own, else as declared apart.
+	result<bool> flatten_added(tref& main, trefs& defs,
+		const htrefs& declared, bool own) const;
 	/// @brief Build tree-get options from current parser state.
 	typename tau::get_options get_options() const;
 	/// @brief Record @p error_msg as the pending end-of-input message and
@@ -144,6 +191,10 @@ private:
 	htref as_written_{};
 	// a type definition was given by add(): it has no tree as written
 	bool added_type_def_ = false;
+	// a spec given by add() held type definitions of its own: it was read
+	// without ADT flattening, and get() flattens what was added
+	// (added_unflattened)
+	bool added_spec_type_def_ = false;
 	enum class build_mode { folded, as_written, pinned };
 	build_mode mode_ = build_mode::folded;
 	bool warn_implicit_always_ = true;
