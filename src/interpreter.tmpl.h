@@ -4552,6 +4552,34 @@ static result<std::optional<solution<node>>> ocltl_direct_decode_missing(
 	return atomless_decode_coordinates<node>(atoms, coords, ledger);
 }
 
+// The tau streams of @p fm whose values flow into the update stream `u`:
+// those sharing an atomic formula with `u`, and then with one of them, and
+// so on. The streams named, `u` among them.
+template <NodeType node>
+static std::set<std::string> update_carrying_streams(tref fm) {
+	using tau = tree<node>;
+	std::set<std::string> carriers{ "u" };
+	if (!fm) return carriers;
+	const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
+	std::vector<std::set<std::string>> atoms;
+	for (tref a : tau::get(fm).select_top(is_atomic_fm<node>)) {
+		std::set<std::string> names;
+		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>))
+			if (tau::get(v).get_ba_type() == tau_id)
+				names.insert(get_var_name<node>(v));
+		if (names.size() > 1) atoms.push_back(std::move(names));
+	}
+	for (bool grew = true; grew; ) {
+		grew = false;
+		for (const auto& names : atoms)
+			if (std::ranges::any_of(names, [&](const auto& n) {
+				return carriers.contains(n); }))
+				for (const auto& n : names)
+					grew |= carriers.insert(n).second;
+	}
+	return carriers;
+}
+
 /** @internal @copydoc interpreter::step(const assignment<node>&) @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::step_result>
@@ -4666,6 +4694,31 @@ interpreter<node>::step(const assignment<node>& values)
 		std::move(preferred_points));
 
 	bool auto_continue = false;
+	// A tau value read on a stream whose values flow into the update
+	// stream u (update_carrying_streams) is an update the run carries
+	// when it reads a step before the one it is read at
+	// (tau_ba::run_update): the step reads it by its normalization alone,
+	// writes it to u as it is, and the revision decides it with the run's
+	// steps. Any other tau value is decided from step 0.
+	std::optional<std::set<std::string>> carriers;
+	auto carried = [&](tref var, tref value) -> tref {
+		if constexpr (!pack_has_tau_ba_v<node>) return value;
+		else {
+			const auto& c = tau::get(tau::trim(value));
+			if (!c.is_ba_constant() || ctx.type_of(var)
+				!= get_ba_type_id<node>(tau_type<node>()))
+				return value;
+			if (!carriers) carriers =
+				update_carrying_streams<node>(current_spec_fm());
+			if (!carriers->contains(get_var_name<node>(tau::trim(var))))
+				return value;
+			auto marked = node::ba::as_run_update(c.get_ba_constant());
+			if (!marked) return value;
+			LOG_DEBUG << "An update the run carries: " << LOG_FM(var);
+			return build_bf_ba_constant<node>(*marked,
+				get_ba_type_id<node>(tau_type<node>()));
+		}
+	};
 	// Save inputs in memory
 	inputs_as_written_.clear();
 	for (const auto& [var, value] : values) {
@@ -4675,7 +4728,7 @@ interpreter<node>::step(const assignment<node>& values)
 		// An input is read with the constants at the values the run chose
 		// (one value for the whole run), also inside its `{ }` blocks.
 		TAU_TRY(tref read, read_input_constants(value));
-		mem.set(var, read);
+		mem.set(var, carried(var, read));
 	}
 	inputs_from_text_.clear();
 	inputs_texts_.clear();
