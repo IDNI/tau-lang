@@ -6,6 +6,7 @@
 #include "utility/diagnostics.h"
 #include "parser_strings.h"
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -447,9 +448,16 @@ inline void hide_step_pause(const report& rep) {
 /// undecided would print an UNKNOWN line before it. The line stays in the
 /// report, where a reprint shows it; the attempt's other lines still print.
 /// @param rep The report of the attempt.
-inline void hide_superseded_unknowns(const report& rep) {
+/// @param from The first node of @p rep the attempt holds.
+/// @param to The node past its last: an attempt already appended to the
+///        report of the search (append_rejected_candidate) is the range of
+///        nodes the append added, and the nodes around it are left as they
+///        are.
+inline void hide_superseded_unknowns(const report& rep, size_t from = 0,
+	size_t to = std::numeric_limits<size_t>::max())
+{
 	const auto& nodes = rep.nodes();
-	for (size_t i = 0; i < nodes.size(); ++i)
+	for (size_t i = from; i < std::min(to, nodes.size()); ++i)
 		if ((diag::is_error(nodes[i].tag) || diag::is_warning(nodes[i].tag))
 			&& rep.str(nodes[i].key).starts_with("UNKNOWN"))
 				nodes[i].printed = true;
