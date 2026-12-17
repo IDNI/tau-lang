@@ -33,8 +33,12 @@ tref push_negation_one_in(tref fm) {
 		switch (ct[0].value.nt) {
 			// !!A ::= A. Without this case to_nnf cannot remove a
 			// double negation and depends on the construction hooks
-			// doing it -- which squeeze_absorb switches off.
-			case tau::wff_neg: return ct[0].first();
+			// doing it -- which squeeze_absorb switches off. The
+			// pre_order callers never revisit the returned node, so
+			// A is rewritten here too: `!!!B` must become the dual
+			// of `!B`, not stay `!B`.
+			case tau::wff_neg: return push_negation_one_in<node, true>(
+						ct[0].first());
 			case tau::wff_and: return tau::build_wff_or(
 						tau::build_wff_neg(ct[0].first()),
 						tau::build_wff_neg(ct[0].second()));
@@ -142,7 +146,10 @@ tref push_negation_one_in(tref fm) {
 		if (!ct.has_child()) return fm;
 		switch (ct[0].value.nt) {
 			// A'' ::= A, the bf dual of the wff_neg case above.
-			case tau::bf_neg: return ct[0].first();
+			// The returned node is not revisited by the traversal,
+			// so it is rewritten here (`!!!B` -> dual of `!B`).
+			case tau::bf_neg: return push_negation_one_in<node, false>(
+						ct[0].first());
 			case tau::bf_and: return tau::build_bf_or(
 				tau::build_bf_neg(ct[0].first()),
 				tau::build_bf_neg(ct[0].second()));
