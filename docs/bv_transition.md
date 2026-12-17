@@ -71,6 +71,14 @@ register is available only along paths on which its definition ran.
 All conjuncts ran on the true edge. A failed early comparison may have
 skipped later terms, so the false edge inherits only the incoming cache.
 
+Operand order matters when compiling a test. The unsigned comparisons
+$a>b$ and $b<a$ agree, as do $a\ge b$ and $b\le a$. But when the
+first test reads two new inputs, their order determines the positions
+in the input span. Visit $a$ before $b$ and swap only the register
+indices in the instruction. For example, for a first guard
+`i32 > i31` the span `[2, 1]` must select the true arm. Discovering
+the inputs in the opposite order would compare 1 with 2 instead.
+
 In a chain of tests \(g_i\), the indicator of reaching leaf \(i\) is
 \(g_i\prod_{j<i}(1-g_j)\). The final default has the remaining product.
 These indicators are disjoint and sum to one by telescoping. This

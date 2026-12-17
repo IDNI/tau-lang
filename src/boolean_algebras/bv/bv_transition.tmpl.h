@@ -159,35 +159,23 @@ std::optional<bv_transition> bv_transition::compile(tref spec) {
 		}
 		return true;
 	};
-	auto lower = [&](auto&& self, const T& w, cache known) -> bool {
-		if (!budget || !shape(w, T::wff, 1)) return false;
-		--budget;
-		const auto& t = w[0];
-		if (shape(t, T::wff_conditional, 3)) {
-			if (++choices > max_tests) return false;
-			// True means every conjunct ran. A false jump may have
-			// skipped any later operand, so restore the incoming cache.
-			auto taken = known;
-			std::vector<size_t> jumps;
-			if (!conjuncts(t[0], [&](const T& test) {
-				op cmp;
-				if (test.is(T::bf_eq)) cmp = op::eq;
-				else if (test.is(T::bf_neq)) cmp = op::ne;
-				else if (test.is(T::bf_lt) || test.is(T::bf_gt)) cmp = op::lt;
-				else if (test.is(T::bf_lteq) || test.is(T::bf_gteq)) cmp = op::le;
-				else return false;
-				auto a = expression(expression, test[0], taken, 0);
-				auto b = expression(expression, test[1], taken, 0);
-				if (!a || !b) return false;
-				if (test.is(T::bf_gt) || test.is(T::bf_gteq)) std::swap(a, b);
-				jumps.push_back(p.code.size());
-				p.code.push_back({cmp, a->slot, b->slot});
-				return true;
-			}) || !self(self, t[1], std::move(taken))) return false;
-			for (auto pc : jumps) p.code[pc].value = p.code.size();
-			return self(self, t[2], std::move(known));
-		}
-
+	auto emit_test = [&](const T& test, cache& known, std::vector<size_t>& jumps) {
+		op cmp;
+		if (test.is(T::bf_eq)) cmp = op::eq;
+		else if (test.is(T::bf_neq)) cmp = op::ne;
+		else if (test.is(T::bf_lt) || test.is(T::bf_gt)) cmp = op::lt;
+		else if (test.is(T::bf_lteq) || test.is(T::bf_gteq)) cmp = op::le;
+		else return false;
+		// Discover inputs in source order before reversing a comparison.
+		auto a = expression(expression, test[0], known, 0);
+		auto b = expression(expression, test[1], known, 0);
+		if (!a || !b) return false;
+		if (test.is(T::bf_gt) || test.is(T::bf_gteq)) std::swap(a, b);
+		jumps.push_back(p.code.size());
+		p.code.push_back({cmp, a->slot, b->slot});
+		return true;
+	};
+	auto emit_leaf = [&](const T& w, cache& known) {
 		std::array<bool, max_names> assigned{};
 		size_t count = 0;
 		updates row;
@@ -211,6 +199,23 @@ std::optional<bv_transition> bv_transition::compile(tref spec) {
 		p.code.push_back({op::emit, p.leaves.size()});
 		p.leaves.push_back(std::move(row));
 		return true;
+	};
+	auto lower = [&](auto&& self, const T& w, cache known) -> bool {
+		if (!budget || !shape(w, T::wff, 1)) return false;
+		--budget;
+		const auto& t = w[0];
+		if (!shape(t, T::wff_conditional, 3)) return emit_leaf(w, known);
+		if (++choices > max_tests) return false;
+		// Only the true arm has evaluated every conjunct. The false arm
+		// can reuse only the values known on entry to the guard.
+		auto taken = known;
+		std::vector<size_t> jumps;
+		if (!conjuncts(t[0], [&](const T& test) {
+			return emit_test(test, taken, jumps);
+		})) return false;
+		if (!self(self, t[1], std::move(taken))) return false;
+		for (auto pc : jumps) p.code[pc].value = p.code.size();
+		return self(self, t[2], std::move(known));
 	};
 	if (!lower(lower, T::get(*branch), {}) || p.code.size() > max_nodes) return {};
 

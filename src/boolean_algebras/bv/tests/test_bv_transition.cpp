@@ -49,6 +49,22 @@ TEST_CASE("Guarded words, nested choices and parallel assignment at every 3-bit 
 	}
 }
 
+TEST_CASE("Reversed comparisons preserve the source order of input names") {
+	for (std::string op : {">", ">="}) {
+		auto p = read_transition("o31[0]:bv[3] = {0}:bv[3] && always ("
+			"(i32[t]:bv[3] " + op + " i31[t]:bv[3]) ? "
+			"(o31[t]:bv[3] = o31[t-1]:bv[3] + {1}:bv[3]) : "
+			"(o31[t]:bv[3] = o31[t-1]:bv[3])).");
+		REQUIRE(p);
+		REQUIRE(p->input_names() == std::vector<std::string>{"i32", "i31"});
+		for (unsigned a = 0; a < 8; ++a) for (unsigned b = 0; b < 8; ++b) {
+			auto s = p->initial();
+			REQUIRE(p->step(s, words{a, b}));
+			CHECK(s[0] == (op == ">" ? a > b : a >= b));
+		}
+	}
+}
+
 TEST_CASE("First matching guard wins even with repeated tags and a nontrivial default") {
 	std::string spec = "o1[0]:bv[4] = {1}:bv[4] && always (";
 	for (int k : {1, 2, 3, 1}) {
