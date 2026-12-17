@@ -139,6 +139,20 @@ add_repl_test(implicit_always_warning-repl_atom_in_body_of_call_is_refused
 add_repl_test(implicit_always_warning-repl_scoped_body_of_call_is_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) && G (o2[t]:sbf = x). sat r(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error" NO_TRACE)
+# A definition whose body calls one stated before it is checked written
+# out too, as `r() := F (o1[t]:sbf = 1) && G (o2[t]:sbf = 0)` is: in the
+# REPL and in a specification file.
+add_repl_test(implicit_always_warning-repl_definition_calling_sometimes_is_scoped
+	"p() := F (o1[t]:sbf = 1). r() := p() && G (o2[t]:sbf = 0). sat r()"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|Error" NO_TRACE)
+add_raw_repl_test(implicit_always_warning-spec_file_definition_calling_sometimes_is_scoped
+	"d=$(mktemp -d) && printf 'p() := F (o1[t]:sbf = 1).\\no1 : sbf := out console.\\nr() := p() && G ([t >= 1] -> o1[t]:sbf = 0).\\nr().\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat|must be scoped" REQUIRES hostfs)
+# A recursion that unrolls statically is written out to its end, however
+# deep: each call lowers its constant index.
+add_repl_test(implicit_always_warning-repl_deep_static_unroll_is_scoped
+	"p[0](x:sbf) := F (o1[t]:sbf = x). p[n](x:sbf) := p[n-1](x). sat p[32](1:sbf) && G (o3[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|Error" NO_TRACE)
 # A call that is a conjunct of the formula brings the bare conjuncts of its
 # body among the conjuncts of the formula, where the scoping reads them as
 # `always`, as written out: directly and through a further call. Under a
