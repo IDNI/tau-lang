@@ -90,6 +90,30 @@ if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
 		PASS_REGEX "which is not on this machine, and no .* is on PATH")
 endif()
 
+# The SDK and the compiler may be named relative to the directory tau runs
+# in. The configure runs in the build directory, so a path forwarded as given
+# pointed under it: the same SDK built when spelled absolute and failed
+# ("the cmake build failed") when spelled relative. The absolute case is the
+# control and must keep building.
+foreach(_mode absolute sdk env)
+	add_compile_test(compile_verb-relative_sdk_dir_${_mode}
+		"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau"
+		CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_relative_compile_paths.cmake"
+		NO_PRESET NEEDS_SDK "${CMAKE_BINARY_DIR}/sdk"
+		ARGS "-DMODE=${_mode}"
+		PASS_REGEX "COMPILED: ${_mode}"
+		REQUIRES hostfs)
+endforeach()
+if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
+	add_compile_test(compile_verb-relative_cxx
+		"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau"
+		CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_relative_compile_paths.cmake"
+		NO_PRESET NEEDS_SDK "${CMAKE_BINARY_DIR}/sdk"
+		ARGS "-DMODE=cxx"
+		PASS_REGEX "COMPILED: cxx"
+		REQUIRES hostfs)
+endif()
+
 # A tautological literal still gives its clause a two-step warm-up, so the
 # spec is realizable and compiles (o2 may be 0 at steps 0 and 1).
 add_compile_test(compile_verb-warm_up_tautology
