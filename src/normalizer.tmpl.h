@@ -984,8 +984,8 @@ std::string undecided_message(const char* what, tref normalized) {
 		return "a time constraint reached a non-temporal decision "
 			"unresolved, in " + tree<node>::get(normalized).to_str()
 			+ "; " + what + " is not given";
-	// a refused nested tau constant is why, when the undecided formula
-	// still holds a tau constant: a refusal the user can act on, not an
+	// a refused tau constant is why, when the undecided formula still
+	// holds a tau constant: a refusal the user can act on, not an
 	// UNKNOWN. A refusal noted for another atom leaves this one UNKNOWN.
 	const bool holds_tau_constant = tree<node>::get(normalized).find_top(
 		[](tref n) {
