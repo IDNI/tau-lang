@@ -2649,6 +2649,18 @@ static std::pair<int_t, int_t> forward_reach(tref part) {
 // `part` read `delta` steps later: every relative io variable reads `delta`
 // steps further back, `x[t+k]` becoming `x[t-(delta-k)]`, and every time
 // constraint's numeral grows by `delta`. Fixed positions are kept.
+//
+// Only the step of a read changes: its time variable is the read's own
+// node, spelled as it was. The parser and type inference leave the time
+// variable of every offset untyped, while build_io_time_offset types it
+// nat, and io variables are compared as whole trees (when atoms are merged
+// or interned and when pairs of atoms are checked for consistency): a
+// delayed `o1[t+1]` built as `o1[t:nat]` would be another variable than the
+// formula's `o1[t]`, as a fixed position moved to step t or a held copy's
+// definition reads it, and a contradiction between them would be missed.
+// A read built with the nat time variable (such as the guard of a read past
+// the end of a finite trace) keeps it, and so stays the variable that its
+// definition reads.
 template <NodeType node>
 static tref delay_part(tref part, int_t delta) {
 	using tau = tree<node>;
@@ -2659,17 +2671,14 @@ static tref delay_part(tref part, int_t delta) {
 		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
 		const int_t back = off.is(tau::shift) ? get_io_shift<node>(v)
 			: -forward_offset<node>(v);
-		const std::string tvar = get_var_name<node>(
-			shifted ? off.first() : off.get());
+		tref tv = shifted ? off.first() : off.get();
 		const size_t sh = static_cast<size_t>(back + delta);
 		const size_t type = tau::get(v).get_ba_type();
 		tref name = get_var_name_node<node>(v);
 		const bool in = tau::get(v).is_input_variable();
-		m[v] = tau::trim(sh == 0
-			? (in ? build_in_var_at_t<node>(name, type, tvar)
-				: build_out_var_at_t<node>(name, type, tvar))
-			: (in ? build_in_var_at_t_minus<node>(name, sh, type, tvar)
-				: build_out_var_at_t_minus<node>(name, sh, type, tvar)));
+		m[v] = tau::trim(build_io_var_at<node>(in ? node::input_variable()
+				: node::output_variable(), name, sh == 0 ? tv
+				: tau::get(tau::shift, tv, tau::get_num(sh)), type));
 	}
 	for (tref c : tau::get(part).select_top(is<node, tau::constraint>)) {
 		const auto& op = tau::get(c)[0];
