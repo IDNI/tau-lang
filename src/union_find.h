@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace idni::tau_lang {
 
@@ -161,6 +162,12 @@ struct scoped_union_find {
 
 	/// The disjoint sets over (scope, element) pairs.
 	union_find_by_less<std::pair<size_t, data_t>, scoped_less<data_t, less_t>> uf;
+	/// The data registered in each active scope, in registration order
+	/// (see `current_members`). Elements enter `uf` through `add` (by
+	/// `insert`, `push` and `scope_of`), which keeps this in step, so a
+	/// caller must not insert into `uf` itself; `close` drops the closed
+	/// scope's list.
+	std::map<scope, std::vector<data_t>> members;
 	/// Id of the most recently opened scope; never decreases, so a closed
 	/// scope's id is never reused.
 	scope current = 0;
@@ -196,6 +203,8 @@ struct scoped_union_find {
 			// scope_error remains for a future strict mode.
 			return std::nullopt;
 		}
+		// a closed scope's id is never reused: its list is dead weight
+		members.erase(scopes.back());
 		scopes.pop_back();
 		return std::nullopt;
 	}
@@ -203,6 +212,15 @@ struct scoped_union_find {
 	/** @brief Return the root of the scoped element @p e. */
 	element root(const element& e) {
 		return uf.root(e);
+	}
+
+	/// Registers @p e in `uf` and in its scope's list, once.
+	element add(const element& e) {
+		if (uf.find(e) == uf.end()) {
+			uf.insert(e);
+			members[e.first].push_back(e.second);
+		}
+		return e;
 	}
 
 	/**
@@ -214,7 +232,7 @@ struct scoped_union_find {
 		for(auto it = scopes.rbegin(); it != scopes.rend(); ++it)
 			if (auto eit = uf.find(element{*it, data}); eit != uf.end())
 				return eit->first;
-		return uf.insert(element{global, data});
+		return add(element{global, data});
 	}
 
 	/**
@@ -223,7 +241,18 @@ struct scoped_union_find {
 	 * @return Scoped element for @p data.
 	 */
 	element push(const data_t& data) {
-		return uf.insert(element{scopes.back(), data});
+		return add(element{scopes.back(), data});
+	}
+
+	/**
+	 * @brief The elements registered in the innermost active scope, so a
+	 * caller needs not scan every scope's entries of `uf`.
+	 * @return The elements, or an empty list when none is registered.
+	 */
+	const std::vector<data_t>& current_members() const {
+		static const std::vector<data_t> none;
+		auto it = members.find(scopes.back());
+		return it == members.end() ? none : it->second;
 	}
 
 	/**
@@ -250,7 +279,7 @@ struct scoped_union_find {
 		for(auto it = scopes.rbegin(); it != scopes.rend(); ++it)
 			if (auto eit = uf.find(element{*it, data}); eit != uf.end())
 				return eit->first.first;
-		return uf.insert(element{global, data}).first; // global scope
+		return add(element{global, data}).first; // global scope
 	}
 
 	/**

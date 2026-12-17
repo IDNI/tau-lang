@@ -102,12 +102,13 @@ std::variant<size_t, inference_error> type_scoped_resolver<node>::merge(const tr
 template<NodeType node>
 subtree_map<node, typename type_scoped_resolver<node>::type_id> type_scoped_resolver<node>::current_types() {
 	subtree_map<node, typename type_scoped_resolver<node>::type_id> current_types;
-	auto current_scope = scoped.scopes.back();
-	for(auto [scoped_var, _] : scoped.uf)
-		if (scoped_var.first == current_scope) {
-			current_types[scoped_var.second] =
-				type_id_of(scoped_var.second);
-		}
+	// Only the open scope's own elements: a scan of every entry of the
+	// union-find (all scopes ever opened) made each call cost the size of
+	// the whole resolver. type_id_of finds each element in this scope
+	// first, so it registers nothing and the list is not changed under us.
+	const auto& members = scoped.current_members();
+	for (size_t i = 0; i < members.size(); ++i)
+		current_types[members[i]] = type_id_of(members[i]);
 	return current_types;
 }
 
