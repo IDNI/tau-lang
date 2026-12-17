@@ -4728,20 +4728,29 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	run_values_scope run_values;
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<step_result> r;
-	if (stopped_midway) return r.with_error(code::runtime_error,
-		messages_stopped_midway);
+	// The errors below up to calculate_initial_spec, and those of reading
+	// an input's constants, read no part: they are the step-by-step
+	// executables' errors as well, and an attempt keeps them
+	// (far_head_error_).
+	if (stopped_midway) {
+		far_head_error_ = true;
+		return r.with_error(code::runtime_error, messages_stopped_midway);
+	}
 	// The step after the last time point Tau represents, or a step the
 	// specification would be decided at past it (run_reach), is refused
 	// before the step counter or the steps the specification reads would
 	// wrap around to negative time points.
 	if (time_point >= last_time_point
 		|| formula_time_point >= last_time_point)
+	{
+		far_head_error_ = true;
 		return r.with_error(code::unsupported_operation,
 			"the run needs a time point past "
 			+ std::to_string(last_time_point)
 			+ ", the last one Tau represents, at step "
 			+ std::to_string(time_point) + " with a lookback of "
 			+ std::to_string(lookback));
+	}
 	midway_guard midway{ stopped_midway };
 	LOG_TRACE << "step/values: " << LOG_VAL(values);
 	// One report per rejected step-completion probe (fast-path decode,
@@ -4859,7 +4868,9 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 		auto_continue = true;
 		// An input is read with the constants at the values the run chose
 		// (one value for the whole run), also inside its `{ }` blocks.
-		TAU_TRY(tref read, read_input_constants(value));
+		auto read_r = read_input_constants(value);
+		if (!read_r.has_value()) far_head_error_ = true;
+		TAU_TRY(tref read, std::move(read_r));
 		mem.set(var, carried(var, read));
 	}
 	inputs_from_text_.clear();
@@ -5073,6 +5084,9 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			else flatten_and(h->get(), raw_atoms);
 			if (far && time_point < formula_time_point) continue;
 			tref basis = h->get();
+			// what the part's own question notes is the attempt's only
+			std::optional<far_only_notes> aside;
+			if (far && demote) aside.emplace(far_only_notes_);
 			if (far && time_point < highest_initial_pos) {
 				basis = far_injected_() ? nullptr
 					: far_surrogate_(*far, time_point);
@@ -5821,6 +5835,10 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 	part_alts.reserve(part.size());
 	for (const auto& h : part) {
 		tref basis = h->get();
+		// a question the step-by-step executable never leads to: what
+		// it notes is the attempt's only (far_attempt_)
+		std::optional<far_only_notes> aside;
+		if (far) aside.emplace(far_only_notes_);
 		if (far) {
 			basis = far_injected_() ? nullptr : far_surrogate_(*far, t);
 			if (!basis) return give_up();
@@ -5949,6 +5967,20 @@ result<void> interpreter<node>::demote_far_parts_(std::vector<htrefs>& parts,
 		return r;
 	}
 	if (which.empty()) return r.with_value();
+	// At an update commit HEAD builds nothing: what the builds note and
+	// the bitvector time they run out of are dropped, and a build that
+	// fails or runs out of time leaves every part as it is (an executable
+	// equivalent to the one the build would give).
+	std::optional<far_attempt_budget> commit_budget;
+	if (commit) commit_budget.emplace();
+	auto drop_commit_builds = [&]() {
+		const bool out = commit_budget->ran_out();
+		commit_budget->drop_budget();
+		commit_budget->drop_pending();
+		// what the builds cached may hold a missing answer
+		if (out) tree<node>::clear_caches();
+		return out;
+	};
 	// Every registered part at once, by its tree: an update may have moved
 	// it to another index since it was registered.
 	std::vector<std::pair<size_t, tref>> staged;
@@ -5970,9 +6002,10 @@ result<void> interpreter<node>::demote_far_parts_(std::vector<htrefs>& parts,
 					"fail (test hook)"));
 			} else built = get_executable_spec(clause, 0, nullptr, f->w);
 			if (!built.has_value()) {
-				// an update keeps the part as it is: an executable
-				// equivalent to the one the build would give
-				if (commit) return r.with_value();
+				if (commit) {
+					drop_commit_builds();
+					return r.with_value();
+				}
 				far_timed_out_ = !time_budget_exhausted().empty();
 				report failed;
 				failed.append(std::move(built).report());
@@ -5988,10 +6021,11 @@ result<void> interpreter<node>::demote_far_parts_(std::vector<htrefs>& parts,
 				return r;
 			}
 			tref x = rename_flag_streams<node>(built.value(), f->renames);
-			r.merge(std::move(built));
+			if (!commit) r.merge(std::move(built));
 			staged.emplace_back(i, x);
 		}
 	}
+	if (commit && drop_commit_builds()) return r.with_value();
 	for (const auto& [i, x] : staged) parts[i] = htrefs{ tree<node>::geth(x) };
 	++continuation_run_demoted;
 	LOG_DEBUG << "Far parts built step by step: " << staged.size();
@@ -6057,9 +6091,37 @@ R interpreter<node>::far_attempt_(Body&& body) {
 	std::string timeout_message;
 	report timeout_report, dropped;
 	std::optional<R> kept;
+	// The notes and the marks of an enclosing attempt wait while this one
+	// runs, and are back when it ends, also when a limit unwinds it.
+	struct outer_attempt {
+		interpreter& self;
+		report waiting_notes;
+		bool waiting_head_error, waiting_attempting;
+		bool back = false;
+		void restore() {
+			if (back) return;
+			back = true;
+			self.far_only_notes_ = std::move(waiting_notes);
+			self.far_head_error_ = waiting_head_error;
+			self.far_attempting_ = waiting_attempting;
+		}
+		~outer_attempt() { restore(); }
+	} outer{ *this, std::exchange(far_only_notes_, report{}),
+		std::exchange(far_head_error_, false),
+		std::exchange(far_attempting_, true), false };
+	const bool enclosing = outer.waiting_attempting;
 	{
 		far_attempt_budget fb;
 		R attempt = body(&demote);
+		report far_only = std::exchange(far_only_notes_, report{});
+		const bool head_error = far_head_error_;
+		outer.restore();
+		// a kept attempt's notes of its window-sized questions: those of
+		// the enclosing attempt when there is one, else pending
+		auto keep_far_only = [&]() {
+			if (enclosing) far_only_notes_.append(std::move(far_only));
+			else note_pending_report(std::move(far_only));
+		};
 		const bool registered = !far_runs_.empty();
 		// a failure of the step-by-step build a nested call took back:
 		// its error and its time budget are HEAD's
@@ -6070,10 +6132,13 @@ R interpreter<node>::far_attempt_(Body&& body) {
 				heads_timeout = true;
 			}
 			fb.keep_pending();
+			keep_far_only();
 			kept.emplace(std::move(attempt));
 		} else if (registered && (demote || fb.ran_out()
-			|| (!attempt.has_value() && !report_refutes(attempt.report()))))
+			|| (!attempt.has_value() && !head_error
+				&& !report_refutes(attempt.report()))))
 		{
+			// the notes of its window-sized questions go with it
 			demote = true;
 			budget_out = fb.ran_out();
 			fb.drop_budget();
@@ -6081,13 +6146,15 @@ R interpreter<node>::far_attempt_(Body&& body) {
 			dropped = std::move(fb.dropped);
 		} else {
 			// no part left registered: a nested call took them back, and
-			// what ran out since is HEAD's
+			// what ran out since is HEAD's; or an error before any
+			// registered part was read, which is HEAD's as well
 			if (fb.ran_out()) {
 				timeout_message = take_time_budget_exhausted();
 				timeout_report = take_time_budget_report();
 				heads_timeout = true;
 			}
 			fb.keep_pending();
+			keep_far_only();
 			kept.emplace(std::move(attempt));
 		}
 	}
@@ -11468,6 +11535,10 @@ result<void> interpreter<node>::reset() {
 		goal_records_.clear();
 		part_goal_start_.clear();
 		far_fold_memory_.clear();
+		// what an attempt a limit unwound left of its own
+		far_only_notes_ = report{};
+		far_head_error_ = false;
+		far_attempting_ = false;
 		// A run that stopped because the step-by-step build of a far part
 		// failed starts again on HEAD's code alone: its parts keep their
 		// executables, equivalent to that build, with no walk. A run that

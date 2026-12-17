@@ -296,7 +296,7 @@ struct far_run {
  *
  * Every exit calls one of keep_pending and drop_pending. A note the
  * dropped attempt left that its redo does not leave again (a result the
- * redo finds in a cache) is put back by restore_unrepeated.
+ * redo finds in a cache) is put back by restore_unrepeated, note by note.
  */
 struct far_attempt_budget {
 	report pending_before = take_pending_report();
@@ -333,14 +333,58 @@ struct far_attempt_budget {
 	}
 };
 
+/**
+ * @brief A scope of an attempt of the run side in which it asks a question
+ * the step-by-step executable never leads to: one on a part's window-sized
+ * formula. The pending reports the scope adds are moved to @p aside, which
+ * the attempt keeps when it is kept and drops with it otherwise, so no
+ * note of such a question is put back after the redo
+ * (restore_unrepeated). A scope a limit unwinds moves them there as well.
+ */
+struct far_only_notes {
+	report& aside;
+	report before;
+	explicit far_only_notes(report& a)
+		: aside(a), before(take_pending_report()) {}
+	far_only_notes(const far_only_notes&) = delete;
+	far_only_notes& operator=(const far_only_notes&) = delete;
+	~far_only_notes() {
+		try {
+			aside.append(take_pending_report());
+			pending_report() = std::move(before);
+		} catch (...) {}
+	}
+};
+
 /// After the redo of a dropped attempt that began with @p pending_nodes
-/// pending report nodes: when the redo left no pending report of its own,
-/// the notes the attempt set aside are put back, so a note of a question
-/// the redo answers from a cache is not lost.
+/// pending report nodes, note by note: an error or warning the attempt
+/// set aside (@p dropped, without the notes of its window-sized questions,
+/// far_only_notes) is put back unless the redo left the same message
+/// again, each message of the redo answering one of the attempt's. A note
+/// of a question the redo answers from what the attempt cached is so not
+/// lost, and one the redo repeats is not printed twice. Info nodes of the
+/// attempt (its timings and counts) are not put back.
 inline void restore_unrepeated(report&& dropped, size_t pending_nodes) {
-	if (dropped.nodes().empty()) return;
-	if (pending_report().nodes().size() > pending_nodes) return;
-	note_pending_report(std::move(dropped));
+	const auto& nodes = dropped.nodes();
+	if (nodes.empty()) return;
+	const report& now = pending_report();
+	std::map<std::string, size_t> repeated;
+	for (size_t i = pending_nodes; i < now.nodes().size(); ++i)
+		if (diag::is_error(now.nodes()[i].tag)
+			|| diag::is_warning(now.nodes()[i].tag))
+			++repeated[now.format_message(i)];
+	report back;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		if (!diag::is_error(nodes[i].tag)
+			&& !diag::is_warning(nodes[i].tag)) continue;
+		auto it = repeated.find(dropped.format_message(i));
+		if (it != repeated.end() && it->second > 0) {
+			--it->second;
+			continue;
+		}
+		append_node_alone(back, dropped, i);
+	}
+	if (!back.nodes().empty()) note_pending_report(std::move(back));
 }
 
 /// What build_far_run gives: the executable, its walk and the number of

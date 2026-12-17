@@ -1129,6 +1129,17 @@ private:
 	/// failure is a bitvector time budget that ran out in that build.
 	std::optional<report> demote_failure_;
 	bool far_timed_out_ = false;
+	/// The notes of the attempt under way (far_attempt_) of questions on
+	/// a part's window-sized formula (far_only_notes): kept with the
+	/// attempt, never put back after its redo.
+	report far_only_notes_;
+	/// Set by the attempt under way (far_attempt_) when it fails before it
+	/// reads any registered part, so its error is the one the step-by-step
+	/// executables give (a step after a stop midway, an input whose
+	/// constants cannot be read): the attempt is kept, not redone.
+	bool far_head_error_ = false;
+	/// Whether an attempt (far_attempt_) is under way.
+	bool far_attempting_ = false;
 	/// The values of the registered parts' streams up to their last fixed
 	/// position, as memory held them when the initial segment ended (the
 	/// switch of calculate_initial_spec): the fold of a part taken back
@@ -1520,16 +1531,18 @@ private:
 	/// @brief The step-by-step executables of the parts of @p parts that
 	/// are keys of @p which, built as the first build of the run would have
 	/// built them, put in their place. With @p commit (an update commit)
-	/// nothing else changes and a build that fails leaves the part as it
-	/// is; otherwise the registry is emptied, step_spec is brought to the
+	/// nothing else changes, the builds note nothing and use no bitvector
+	/// time of the update, and a build that fails or runs out of that time
+	/// leaves every part as it is; otherwise the registry is emptied, step_spec is brought to the
 	/// new trees, and a build that fails stops the run (demote_failure_).
 	result<void> demote_far_parts_(std::vector<htrefs>& parts,
 		const far_registry& which, bool commit);
 
 	/// @brief Runs @p body as an attempt of the run side while parts are
 	/// registered: a give-up of a registered part's formula (the body sets
-	/// its flag, an error that is no refutation, or a bitvector time budget
-	/// that ran out) undoes it, takes the step-by-step executables back
+	/// its flag, an error that is no refutation and not one of those
+	/// far_head_error_ marks, or a bitvector time budget that ran out)
+	/// undoes it, takes the step-by-step executables back
 	/// (demote_far_parts_) and runs @p body again on them.
 	template <typename R, typename Body>
 	R far_attempt_(Body&& body);
