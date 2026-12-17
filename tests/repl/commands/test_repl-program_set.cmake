@@ -747,3 +747,52 @@ program_set_verdict(symmetric_difference_of_a_set_with_itself
 	"realizable ${_copy} ^ ${_copy}" F)
 program_set_verdict(symmetric_difference_of_disjoint_sets
 	"realizable ${_copy} ^ ${_zero}" T)
+
+# A union is decided by the intersections of its normal form, each alone:
+# T at the first nonempty one, F when each is empty. Two gates read the
+# action i_a (1 approves, 2 disburses) and define the decision o_ok; the
+# second reads two steps back. G forbids two allowed disbursements in a row.
+# Each gate determines o_ok, so each set holds one program: the first's keeps
+# G and the second's does not. Compiled whole, the union's selector put the
+# atoms of both gates into one game, whose strategy the window oracle walked
+# path by path over three steps and more, past any time a case can give.
+set(_gate1 "{ { (always (o_ok[t]:bv[1] = 1 <-> (i_a[t]:bv[2] = 2 -> i_a[t-1]:bv[2] = 1))) && (always (o_ok[0]:bv[1] = 1 <-> i_a[0]:bv[2] != 2)) }:tau }")
+set(_gate2 "{ { (always (o_ok[t]:bv[1] = 1 <-> (i_a[t]:bv[2] = 2 -> (i_a[t-1]:bv[2] = 1 || i_a[t-2]:bv[2] = 1)))) && (always (o_ok[0]:bv[1] = 1 <-> i_a[0]:bv[2] != 2)) && (always (o_ok[1]:bv[1] = 1 <-> (i_a[1]:bv[2] = 2 -> i_a[0]:bv[2] = 1))) }:tau }")
+set(_no_two_disbursements "{ { always !((o_ok[t]:bv[1] = 1 && i_a[t]:bv[2] = 2) && (o_ok[t-1]:bv[1] = 1 && i_a[t-1]:bv[2] = 2)) }:tau }")
+set(_gates_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%[0-9]+: ")
+add_repl_test(program_set-union_of_two_gates_with_lookbacks_nonempty
+	"realizable (${_gate1} | ${_gate2}) & ${_no_two_disbursements}"
+	"%[0-9]+: T\n" NO_TRACE FAIL_REGEX "${_gates_fail}F" TIMEOUT 60
+	REQUIRES ltlsynt bv)
+# every intersection empty: the second gate, and the gate that allows every
+# disbursement, each break G on some input
+add_repl_test(program_set-union_of_two_gates_every_intersection_empty
+	"realizable (${_gate2} | { { always o_ok[t]:bv[1] = 1 }:tau }) & ${_no_two_disbursements}"
+	"%[0-9]+: F\n" NO_TRACE FAIL_REGEX "${_gates_fail}T" TIMEOUT 60
+	REQUIRES ltlsynt bv)
+# The complement of an intersection is the union of the complements: the
+# first gate's program is outside the set of the second gate and G. Read as
+# the intersection of the complements it would be empty.
+add_repl_test(program_set-complement_of_intersection_is_a_union
+	"realizable (${_gate2} & ${_no_two_disbursements})' & ${_gate1}"
+	"%[0-9]+: T\n" NO_TRACE FAIL_REGEX "${_gates_fail}F" TIMEOUT 60
+	REQUIRES ltlsynt bv)
+# Each intersection is decided over the inputs of the whole union: there the
+# copier's input i1 lets o1[0] break one complement on each input path, so
+# the first intersection is nonempty, while alone it reads no input and is
+# empty (sat_two_complements_without_input).
+add_repl_test(program_set-union_part_decided_over_inputs_of_the_whole
+	"realizable ({ { o1[0]:sbf = 0 }:tau }' & { { o1[0]:sbf = 1 }:tau }') | (${_copy} & ${_copy}')"
+	"%[0-9]+: T\n" NO_TRACE FAIL_REGEX "${_gates_fail}F" TIMEOUT 60
+	REQUIRES ltlsynt sbf)
+# control: one intersection keeps its route and its answer
+add_repl_test(program_set-gate_with_no_two_disbursements_nonempty
+	"realizable ${_gate1} & ${_no_two_disbursements}"
+	"%[0-9]+: T\n" NO_TRACE FAIL_REGEX "${_gates_fail}F" TIMEOUT 60
+	REQUIRES ltlsynt bv)
+# The union written over formulas, `{ A }:tau | { B }:tau`, is a formula of
+# the tau algebra and refused; the refusal names the spelling of the sets.
+add_repl_test(program_set-formula_union_refusal_names_the_sets
+	"realizable ({ always o1[t]:sbf = 1 }:tau | { always o1[t]:sbf = 0 }:tau) & { always o1[t]:sbf = i1[t]:sbf }:tau"
+	"no specification to decide or run.*write it as the set"
+	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" REQUIRES sbf)
