@@ -802,3 +802,22 @@ add_repl_test(temporal_word_prefixed_name-in_definition_body
 add_repl_test(temporal_word_prefixed_name-history_store
 	"k(x) := x = 0. Ok(x) := x = 1. Ok(1)"
 	"%1: Ok\\(1\\)" FAIL_REGEX "once|reserved|Error")
+
+# A function that is an alias of another, b() := c(), in either order of
+# the two definitions: b() = 0 is 0 = 0. It used to be left undecided.
+foreach(order "b() := c(). c() := 0." "c() := 0. b() := c().")
+	string(MD5 _h "${order}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	add_repl_test(definitions-alias_sat_${_h} "${order} sat b() = 0"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|%2|UNKNOWN|no verdict|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+	add_repl_test(definitions-alias_valid_${_h} "${order} valid b() = 0"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|%2|UNKNOWN|no verdict|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+	add_repl_test(definitions-alias_realizable_${_h} "${order} realizable b() = 0"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|%2|UNKNOWN|no verdict|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+	add_repl_test(definitions-alias_solve_${_h} "${order} solve b() = 0"
+		"solution: [{][\r\n]+[}]" FAIL_REGEX "no solution|UNKNOWN|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+	add_repl_test(definitions-alias_normalize_${_h} "${order} n b() = 1"
+		"%1: F[\r\n]" FAIL_REGEX "%1: T|%1: 0|%2|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+	add_repl_test(definitions-alias_run_${_h} "${order} run 1 steps always (b() = 0 && o1[t] = 1)"
+		"o1[[]0[]] := T" FAIL_REGEX "UNKNOWN|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+endforeach()
