@@ -1968,8 +1968,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		* doctest::skip(!ltlsynt_available())) {
 		compile_detail::scoped_clean_definitions<node_t> clean_defs;
 		tref fm = parse_like_compile_spec(
-			"{ (always o1[t]:bv[1] = i1[t]:bv[1]) "
-			"&& (sometimes o2[t]:bv[1] = 1) }:tau.");
+			"{ { (always o1[t]:bv[1] = i1[t]:bv[1]) "
+			"&& (sometimes o2[t]:bv[1] = 1) }:tau }.");
 		REQUIRE(fm != nullptr);
 		REQUIRE(tau::get(fm).is(tau::bf));
 		tref played = nullptr;
