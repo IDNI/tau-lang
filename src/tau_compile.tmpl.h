@@ -1009,6 +1009,10 @@ result<codegen_result> gen_spec(
 	spec_tree = tree<Node>::reget(spec_tree);
 	TAU_TRY(auto nso_rr, get_nso_rr<Node>(spec_tree));
 	TAU_TRY(tref applied, nso_rr_apply<Node>(nso_rr));
+	// The program has the definitions of the spec only: a call that none
+	// of them applies to has none, and is refused as `run` refuses it.
+	TAU_TRY(applied, refuse_unresolved_calls<Node>(applied,
+		nso_rr.rec_relations));
 	TAU_TRY(tref fm, normalizer<Node>(applied));
 	// fm is checked before make_interpreter runs, so it is never a bare-reparsed atom.
 	TAU_TRY(bool has_free, has_free_vars<Node>(fm));

@@ -322,6 +322,12 @@ if(NOT EMSCRIPTEN AND NOT WIN32)
 		"d=$(mktemp -d) && cd \"$d\" && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > a.aag && cp a.aag copy && ${TAU_RUN} gen --aiger - < a.aag 2>&1; echo \"exit=$?\"; cmp a.aag copy && echo unchanged; cd / && rm -rf \"$d\""
 		"the output path is the spec path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs bv)
 endif()
+# a call that no definition applies to is the error sat gives (it said that
+# the LTL skeleton has no proposition for it)
+add_raw_repl_test(compile_verb-aiger_refuses_undefined_predicate
+	"d=$(mktemp -d) && printf 'G (i1[t]:bv[1] = 1 -> F q(o1[t]:bv[1])).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
+	"unresolved function or predicate symbol: no definition applies to it \\(value=q\\("
+	FAIL_REGEX "skeleton|aag " REQUIRES hostfs)
 add_raw_repl_test(compile_verb-aiger_refuses_unrealizable
 	"d=$(mktemp -d) && printf '(G(o1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0))\\n' > \"$d/u.tau\" && ${TAU_RUN} gen --aiger \"$d/u.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"unrealizable: there is no circuit" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)

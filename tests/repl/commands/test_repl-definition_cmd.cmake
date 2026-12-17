@@ -337,6 +337,56 @@ add_repl_test(definitions-zero_args_nested_term
 add_repl_test(definitions-undefined_symbol_is_error
 	"sat u() = {7}:bv[8]" "unresolved function or predicate symbol: no definition applies"
 	NO_FAIL_REGEX)
+# So it is on every route to a decision: each command that decides refuses
+# the call with that error before it decides anything. Through the LTL(ABA)
+# pipeline they answered instead that the LTL skeleton has no proposition
+# for the call, so realizability could not be decided (and `run` that the
+# spec is not executable). normalize and qelim keep the call: a definition
+# given later may still apply to it.
+set(_unresolved "unresolved function or predicate symbol: no definition applies to it \\(value=q\\(")
+set(_unresolved_fail "skeleton|UNKNOWN|could not be decided|not executable|%[0-9]+: [TF]")
+set(_q_response "G (i1[t]:bv[8] = 1 -> F q(o1[t]:bv[8]))")
+add_repl_test(definitions-undefined_predicate-sat_ltl
+	"sat (G o1[t]:bv[8] = 1) U q(o1[t]:bv[8])" "${_unresolved}"
+	FAIL_REGEX "${_unresolved_fail}")
+add_repl_test(definitions-undefined_predicate-unsat_ltl
+	"unsat (G o1[t]:bv[8] = 1) U q(o1[t]:bv[8])" "${_unresolved}"
+	FAIL_REGEX "${_unresolved_fail}")
+# the closed bitvector scope over the call that normalization leaves
+add_repl_test(definitions-undefined_predicate-sat_ltl_closed_scope
+	"sat (G o1[t]:bv[8] = 1) U (ex x (x:bv[8] * y:bv[8] = {1}:bv[8] && q(x)))"
+	"${_unresolved}" FAIL_REGEX "${_unresolved_fail}")
+add_repl_test(definitions-undefined_predicate-valid_ltl
+	"valid ${_q_response}" "${_unresolved}" FAIL_REGEX "${_unresolved_fail}")
+add_repl_test(definitions-undefined_predicate-realizable
+	"realizable ${_q_response}" "${_unresolved}"
+	FAIL_REGEX "${_unresolved_fail}")
+add_repl_test(definitions-undefined_predicate-unrealizable
+	"unrealizable ${_q_response}" "${_unresolved}"
+	FAIL_REGEX "${_unresolved_fail}")
+# the error alone, without the refusal of the skeleton beside it
+add_repl_test(definitions-undefined_predicate-realizable_without_input
+	"realizable F q(o1[t]:bv[8])" "${_unresolved}"
+	FAIL_REGEX "${_unresolved_fail}")
+# the call in the body of a definition the formula calls
+add_repl_test(definitions-undefined_predicate-in_definition_body
+	"p(x:bv[8]) := q(x). realizable G (i1[t]:bv[8] = 1 -> F p(o1[t]:bv[8]))"
+	"${_unresolved}" FAIL_REGEX "${_unresolved_fail}")
+add_repl_test(definitions-undefined_predicate-run
+	"run ${_q_response}" "${_unresolved}" FAIL_REGEX "${_unresolved_fail}")
+add_repl_test(definitions-undefined_predicate-ltl
+	"ltl ${_q_response}" "${_unresolved}"
+	FAIL_REGEX "${_unresolved_fail}|REFUSED")
+add_repl_test(definitions-undefined_predicate-unrealizable_core
+	"unrealizable_core ${_q_response}" "${_unresolved}"
+	FAIL_REGEX "${_unresolved_fail}")
+add_repl_test(definitions-undefined_predicate-explain
+	"explain ${_q_response}" "${_unresolved}"
+	FAIL_REGEX "${_unresolved_fail}")
+# Control: a call of a definition is decided on the same route.
+add_repl_test(definitions-defined_predicate-realizable
+	"p(x:bv[8]) := x = 1. realizable G (i1[t]:bv[8] = 1 -> F p(o1[t]:bv[8]))"
+	": T" REQUIRES ltlsynt)
 # A predicate call whose argument names a type the pack does not own is a
 # type error, reported like the same annotation anywhere else.
 add_repl_test(definitions-predicate_call_unknown_type

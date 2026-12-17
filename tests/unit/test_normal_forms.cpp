@@ -1503,16 +1503,29 @@ TEST_SUITE("SimplifyTemporalClauseUnsat") {
 
 // Regression: normalize_non_temp can legitimately return a formula that is
 // neither T nor F: a closed bv scope the solver cannot settle (here bv
-// arithmetic plus an unresolved wff_ref, which is_bv_solvable_formula accepts
-// because it inspects only variable nodes, and which cvc5 then fails to
-// translate) comes back with its quantifier intact. All three predicates below
-// asserted that could not happen, so each aborted a Debug build on this input.
-// Each predicate now reports the formula undecided, an error with no value.
+// arithmetic plus a call of q, which no definition applies to and which the
+// solver cannot translate) comes back with its quantifier intact. All three
+// predicates below asserted that could not happen, so each aborted a Debug
+// build on this input. They then reported it as UNKNOWN; they now give the
+// user's error that sat gives for the call (refuse_unresolved_calls): q has
+// no meaning, so neither a verdict nor an UNKNOWN is the answer.
 TEST_SUITE("UndecidableNormalizationFallback") {
 
 	static tref undecidable() {
 		return get_nso_rr("ex x (x:bv[8] * y:bv[8] = { 1 }:bv[8]"
 			" && q(x)).").value().main->get();
+	}
+
+	// the error of sat for the call, and no UNKNOWN beside it
+	static void check_unresolved_call(result<bool> res) {
+		CHECK( !res.has_value() );
+		CHECK( report_fails_only_with(res.report(), code::not_found) );
+		std::ostringstream os;
+		res.report().print(os);
+		CHECK( os.str().find("unresolved function or predicate symbol: "
+			"no definition applies to it") != std::string::npos );
+		CHECK( os.str().find("q(") != std::string::npos );
+		CHECK( os.str().find("UNKNOWN") == std::string::npos );
 	}
 
 	TEST_CASE("normalize_non_temp leaves it quantified") {
@@ -1527,22 +1540,19 @@ TEST_SUITE("UndecidableNormalizationFallback") {
 
 	// An error with no value: a negative answer would read as a definite
 	// F for sat and as T for valid of the negation.
-	TEST_CASE("is_nso_impl reports UNKNOWN instead of aborting") {
-		auto res = is_nso_impl<node_t>(tau::_T(), undecidable());
-		CHECK( !res.has_value() );
-		CHECK( res.has_error() );
+	TEST_CASE("is_nso_impl refuses the call no definition applies to") {
+		check_unresolved_call(is_nso_impl<node_t>(tau::_T(), undecidable()));
 	}
 
-	TEST_CASE("is_non_temp_nso_unsat reports UNKNOWN instead of aborting") {
-		auto res = is_non_temp_nso_unsat<node_t>(undecidable());
-		CHECK( !res.has_value() );
-		CHECK( res.has_error() );
+	TEST_CASE("is_non_temp_nso_unsat refuses the call no definition applies to") {
+		check_unresolved_call(is_non_temp_nso_unsat<node_t>(undecidable()));
 	}
 
-	TEST_CASE("is_non_temp_nso_satisfiable reports UNKNOWN instead of aborting") {
-		auto res = is_non_temp_nso_satisfiable<node_t>(undecidable());
-		CHECK( !res.has_value() );
-		CHECK( res.has_error() );
+	TEST_CASE("is_non_temp_nso_satisfiable refuses the call no definition "
+		"applies to")
+	{
+		check_unresolved_call(
+			is_non_temp_nso_satisfiable<node_t>(undecidable()));
 	}
 
 	// The formula reads q, a predicate no rule defines, so its equivalence

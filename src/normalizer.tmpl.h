@@ -234,7 +234,8 @@ result<tref> eliminate_arithmetic_and_quantifiers(tref form) {
 	// decomposable afterwards, so it comes back with its quantifier
 	// intact. That is the intended outcome, not an oversight: it is
 	// what `is_non_temp_nso_*`'s check_decided fallback reports rather
-	// than asserts, and it is pinned by
+	// than asserts (for an unresolved wff_ref, as the user's error of
+	// refuse_unresolved_calls), and it is pinned by
 	// "undecidable closed bv scope keeps its quantifier"
 	// (test_integration-wff_normalization.cpp) together with the
 	// UndecidableNormalizationFallback suite (test_normal_forms.cpp).
@@ -830,7 +831,11 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
  * a candidate equivalent to the formula it splits. Every predicate below
  * (`is_non_temp_nso_satisfiable`, `is_non_temp_nso_unsat`, `is_nso_impl`,
  * `are_nso_equivalent`) therefore turns an undecided formula into an error,
- * the third state of `result<bool>`, which its caller passes on.
+ * the third state of `result<bool>`, which its caller passes on: the
+ * user's error of `refuse_unresolved_calls` when the formula left holds a
+ * call no definition applies to, which has no meaning to decide (the
+ * equivalence reads such a call over its meanings first,
+ * read_unresolved_calls), and an UNKNOWN otherwise.
  * @tparam node Tree node type.
  * @param who Name of the calling predicate, for the log line.
  * @param normalized The normalized formula to check.
@@ -1025,9 +1030,12 @@ result<bool> is_non_temp_nso_satisfiable(tref n) {
 
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 
-	if (!check_decided<node>("is_non_temp_nso_satisfiable", normalized))
+	if (!check_decided<node>("is_non_temp_nso_satisfiable", normalized)) {
+		// a call left undecided has no definition (refuse_unresolved_calls)
+		TAU_TRY(normalized, refuse_unresolved_calls<node>(normalized));
 		return r.with_error(code::solver_error,
 			undecided_message<node>("satisfiability", normalized));
+	}
 
 	bool full = tau::get(normalized).equals_T();
 	if (lean && *lean != full) {
@@ -1056,9 +1064,12 @@ result<bool> is_non_temp_nso_unsat(tref n) {
 		normalize_existential_closure<node>(n),
 		code::internal_error, "non-temporal normalization failed");
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
-	if (!check_decided<node>("is_non_temp_nso_unsat", normalized))
+	if (!check_decided<node>("is_non_temp_nso_unsat", normalized)) {
+		// a call left undecided has no definition (refuse_unresolved_calls)
+		TAU_TRY(normalized, refuse_unresolved_calls<node>(normalized));
 		return r.with_error(code::solver_error,
 			undecided_message<node>("unsatisfiability", normalized));
+	}
 	LOG_TRACE << "is_non_temp_nso_unsat/result: "
 		<< LOG_VAL(tau::get(normalized).equals_F());
 	return r.with_assert_check_value(tau::get(normalized).equals_F());
@@ -1447,6 +1458,10 @@ result<bool> nso_impl(tref n1, tref n2, const char* who)
 			code::internal_error, "implication normalization failed");
 		if (!nres) return std::nullopt;
 		if (!check_decided<node>(who, *nres)) {
+			// a call left undecided has no definition
+			// (refuse_unresolved_calls)
+			if (!r.merge_take(refuse_unresolved_calls<node>(*nres)))
+				return std::nullopt;
 			r.error(code::solver_error,
 				undecided_message<node>("implication", *nres));
 			return std::nullopt;
