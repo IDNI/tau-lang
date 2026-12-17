@@ -1689,9 +1689,13 @@ Tau tree and infers its types. When a command reads a value of type
 `tau` during a run or an API call parses text, the parser stops reading
 at the command's limit and the command reports that limit. The parser
 itself finishes its error report for a text it stopped reading and its
-parse tree for a text it read in full. The memory the reading
-takes is not counted: the memory of a command is what it adds once it is
-read.
+parse tree for a text it read in full. A spec file read by a run (its
+setup), `tau gen` or `tau compile` counts the same: its reading is part of
+the time of the command that reads it, and tau stops reading it once the
+reading alone has taken the time limit, and answers `time limit reached`
+(on Windows and in WebAssembly, the limit is checked between chunks of the
+file). The memory the reading takes is not counted: the memory of a
+command is what it adds once it is read.
 
 ```bash
 tau --time-limit 60 --memory-limit 4096 -e "realizable G (F (o1[t] = i1[t]))."

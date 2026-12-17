@@ -120,6 +120,24 @@ if(NOT WIN32)
 		TIMEOUT 120 REQUIRES bv)
 endif()
 
+# The time of a run counts from when tau starts to read its spec file, and
+# so does that of `tau compile`: the reading stops at the limit. A producer
+# that sends nothing for 10 s gets the time limit within a few seconds of
+# the limit of 1 s, never an empty spec read after the 10 s, which a run
+# answers with nothing and `compile` as empty. `took` is the time tau took,
+# in whole seconds. Windows and WebAssembly check the limit only between
+# chunks.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	add_raw_repl_test(global_limits-time_reading_spec_file_stopped
+		"{ sleep 10; } | { s=$(date +%s); out=$(${TAU_RUN} --time-limit 1 - 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; }"
+		"exit=1 took=[0-6] .*time limit reached"
+		FAIL_REGEX "exit=0" TIMEOUT 60)
+	add_raw_repl_test(global_limits-time_reading_compiled_spec_stopped
+		"d=$(mktemp -d) && { sleep 10; } | { s=$(date +%s); out=$(${TAU_RUN} --time-limit 1 compile - -o \"$d/p\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; }; rm -rf \"$d\""
+		"exit=1 took=[0-6] .*time limit reached"
+		FAIL_REGEX "Spec file is empty|compiled:" TIMEOUT 60 REQUIRES hostfs)
+endif()
+
 # The session goes on: under the same limit the next command is answered, and
 # a limit reached twice is answered twice
 add_repl_test(global_limits-time_then_answered
