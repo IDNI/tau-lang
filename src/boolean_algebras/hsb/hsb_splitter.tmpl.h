@@ -409,14 +409,16 @@ inline tref simplify_hsb_term(tref t) { return t; }
 /**
  * @brief Returns a sub-element y with `bot < y < x` when one is found.
  *
- * Contract note: @p st is ignored, and when no LRA split is found
- * the input @p x is returned UNCHANGED -- callers looping "split until
- * proper subset" must guard against a fixpoint (sbf_splitter, by
- * contrast, always makes progress). Bottom splits to bottom, top to
- * `{x[0] < 0}`; otherwise the split cuts one feasible DNF clause in half
- * along an axis between two of its points.
+ * Contract note: @p st is ignored. Bottom splits to bottom, top to
+ * `{x[0] < 0}`; otherwise the split cuts the first feasible DNF clause in
+ * half along an axis between two of its points. Such a clause always has
+ * two: strictness follows the sign of the leading coefficient, so no
+ * combination of a clause's half-spaces forces an equality, and a
+ * nonempty clause has interior points. Only when no clause has a point,
+ * which is an empty @p x (or a solver that answered nothing), is the input
+ * @p x returned UNCHANGED.
  * @param x Element to split.
- * @return The sub-element, or @p x itself when no split is found.
+ * @return The sub-element, or @p x itself when @p x has no feasible clause.
  */
 inline hsb hsb_splitter(const hsb& x, splitter_type /*st*/) {
 	auto k = x.root_kind();
