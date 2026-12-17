@@ -74,14 +74,28 @@ tref cvc5_tree_to_tau_tree(bv n,
 			else return tau::_F();
 
 		case Kind::EQUAL: {
+			// Binary: cvc5's mkTerm turns an n-ary EQUAL into a chain of
+			// binary ones.
 			auto left = rec(n[0]);
 			auto right = rec(n[1]);
 			return (left != nullptr && right != nullptr) ? build_bf_eq<node>(left, right) : nullptr; // Unable to transform to tau (returning null)
 		}
 		case Kind::DISTINCT: {
-			auto left = rec(n[0]);
-			auto right = rec(n[1]);
-			return (left != nullptr && right != nullptr) ? build_bf_neq<node>(left, right) : nullptr; // Unable to transform to tau (returning null)
+			// DISTINCT stays n-ary in cvc5 and means pairwise different;
+			// disequality is not transitive, so every pair is needed.
+			std::vector<tref> args;
+			for (size_t i = 0; i < n.getNumChildren(); ++i) {
+				auto arg = rec(n[i]);
+				if (arg == nullptr) return nullptr; // Unable to transform to tau (returning null)
+				args.push_back(arg);
+			}
+			tref res = nullptr;
+			for (size_t i = 0; i < args.size(); ++i)
+				for (size_t j = i + 1; j < args.size(); ++j) {
+					tref neq = build_bf_neq<node>(args[i], args[j]);
+					res = res == nullptr ? neq : build_wff_and<node>(res, neq);
+				}
+			return res;
 		}
 		case Kind::BITVECTOR_ULE: {
 			auto left = rec(n[0]);
