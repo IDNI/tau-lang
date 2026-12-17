@@ -1363,6 +1363,10 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 		for (const auto& b : c.selectors)
 			out << "  " << b << ": the selector of a union, constant from "
 				"before step 0 (0 the first operand, else the second)\n";
+		for (const auto& m : c.memberships)
+			out << "  " << m << ": the membership of a literal of a "
+				"symmetric difference, constant from before step 0 "
+				"(nonzero when the program is in the literal)\n";
 		for (const auto& p : c.parameters)
 			out << "  <" << p.name << ">: an uninterpreted constant, "
 				"kept in the literals\n";

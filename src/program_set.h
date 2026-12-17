@@ -10,7 +10,9 @@
 // in one of them for every input. Both are compiled with hidden outputs the
 // system chooses before each step: one prediction stream per input for a
 // complement, which pins the input path the program breaks S on, and one
-// constant selector for a union.
+// constant selector for a union. A symmetric difference is not expanded into
+// those: it is compiled over one constant membership bit per distinct
+// literal, so that its cost is linear in the expression.
 
 #ifndef __IDNI__TAU__PROGRAM_SET_H__
 #define __IDNI__TAU__PROGRAM_SET_H__
@@ -24,13 +26,16 @@ namespace idni::tau_lang {
  *
  * A literal is the main formula of a specification; the other kinds combine
  * their operands. The expression is a tree; `nnf_program_set` pushes the
- * complements to the literals before compilation.
+ * complements to the literals before compilation. The symmetric difference
+ * is a kind of its own, so that its operands are held once: written as
+ * `(a & b') | (a' & b)` a chain of n terms would hold 2^n literals.
  * @tparam node Tree node type.
  */
 template <NodeType node>
 struct program_set_expr {
 	/// The kind of a node of the expression.
-	enum class kind { literal, complement, intersection, set_union };
+	enum class kind { literal, complement, intersection, set_union,
+		symmetric_difference };
 
 	kind op = kind::literal;              ///< The operation of this node.
 	tref spec = nullptr;                  ///< The specification of a literal.
@@ -45,6 +50,9 @@ struct program_set_expr {
 		program_set_expr b);
 	/// The programs in @p a or in @p b.
 	static program_set_expr set_union(program_set_expr a, program_set_expr b);
+	/// The programs in exactly one of @p a and @p b.
+	static program_set_expr symmetric_difference(program_set_expr a,
+		program_set_expr b);
 };
 
 /**
@@ -92,12 +100,17 @@ struct program_set_compiled {
 	/// order they are first met.
 	std::vector<std::pair<std::string, size_t>> inputs;
 	/// The hidden output streams, name and type id: the predictions of
-	/// every complemented literal and the selector of every union.
+	/// every complemented literal, the selector of every union and the
+	/// membership of every literal of a symmetric difference.
 	std::vector<std::pair<std::string, size_t>> hidden;
 	/// The complemented literals, in the order they are compiled.
 	std::vector<program_set_negative<node>> negatives;
 	/// The selector stream of each union, in the order they are compiled.
 	std::vector<std::string> selectors;
+	/// The membership stream of each distinct literal of an expression
+	/// with a symmetric difference, in the order they are first met: a
+	/// constant that is nonzero when the program is in the literal.
+	std::vector<std::string> memberships;
 	/// The parameters of the expression, in the order they are first met.
 	std::vector<program_set_parameter<node>> parameters;
 	/// True when no literal reads an input: the expression is then the
@@ -181,6 +194,19 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * (`always b[t] = b[t-1]`), that selects which operand's clauses hold
  * (`(always b[t-1] = 0) -> c` for the first, `(always b[t-1] != 0) -> c`
  * for the second).
+ *
+ * An expression with a symmetric difference is not put in that form, which
+ * would hold each operand twice per level. Whether a program is in a
+ * literal is a property of the program alone, so each distinct literal gets
+ * one hidden constant `w_ps<n>_m`, a bit (`b = 0 || b = 1`) chosen before
+ * step 0, with `(always m[t-1] != 0) -> c` for the clauses c of the
+ * literal, and `(always m[t-1] = 0) -> c` for the clauses of its complement
+ * (one prediction set for the literal, whatever the number of its
+ * occurrences); each is written only when some occurrence needs it. The
+ * expression itself is then one Boolean constraint over the bits,
+ * `always f(m[t-1]) = 1`, that reads the symmetric difference as `+`. An
+ * input-free expression is the Boolean combination of its literals as above,
+ * each operand built once for each of its two polarities.
  * A lag on a hidden stream gives no clause a warm-up (body_max_lookback).
  *
  * An uninterpreted constant `<:c>` of a literal is a parameter of the

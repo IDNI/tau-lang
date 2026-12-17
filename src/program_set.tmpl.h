@@ -52,6 +52,18 @@ program_set_expr<node> program_set_expr<node>::set_union(
 	return c;
 }
 
+/** @internal @copydoc program_set_expr::symmetric_difference @endinternal */
+template <NodeType node>
+program_set_expr<node> program_set_expr<node>::symmetric_difference(
+	program_set_expr a, program_set_expr b)
+{
+	program_set_expr c;
+	c.op = kind::symmetric_difference;
+	c.args.push_back(std::move(a));
+	c.args.push_back(std::move(b));
+	return c;
+}
+
 namespace program_set_detail {
 
 // A BA element that stands for a specification: the tau algebra.
@@ -119,25 +131,20 @@ result<program_set_expr<node>> program_set_of_term(tref term) {
 		return r.with_value(expr::complement(std::move(a)));
 	}
 	if (c.is(tau::bf_xor)) {
-		// a + b = (a & b') | (a' & b)
+		// The symmetric difference is a node of its own, whose operands
+		// are held once: the compiler reads it as it is (it would
+		// otherwise copy each operand into both sides of
+		// `(a & b') | (a' & b)`, and a chain of n terms would grow as
+		// 2^n). The expression is a plain tree that builds no node of
+		// the tree store, whose polls would reach the limits of the
+		// command: check them here, once per level, so that a long
+		// chain ends with the limit a user set. The check is not a
+		// poll, since there are only a few calls.
+		check_limits();
 		TAU_TRY(expr a, operand(0));
 		TAU_TRY(expr b, operand(1));
-		// Each operand is copied into both sides, so a chain of n
-		// terms grows as 2^n. The expression is a plain tree that
-		// builds no node of the tree store, whose polls would reach
-		// the limits of the command: check them here, once per
-		// level, so that the growth ends with the limit a user set
-		// instead of exhausting the memory. The check is not a
-		// poll, since there are only a few calls before the growth
-		// is large.
-		check_limits();
-		expr left = expr::intersection(a, expr::complement(b));
-		// the last use of the operands moves them: no further copy
-		expr right = expr::intersection(
-			expr::complement(std::move(a)), std::move(b));
-		check_limits();
-		return r.with_value(expr::set_union(
-			std::move(left), std::move(right)));
+		return r.with_value(expr::symmetric_difference(
+			std::move(a), std::move(b)));
 	}
 	if (c.is_ba_constant()) {
 		if (!is_tau_type<node>(c.get_ba_type()))
@@ -185,6 +192,10 @@ program_set_expr<node> nnf_program_set(const program_set_expr<node>& e) {
 					push(x.args[1], true))
 				: expr::set_union(push(x.args[0], false),
 					push(x.args[1], false));
+		case kind::symmetric_difference:
+			// a ^ b' is (a ^ b)': one operand carries the complement
+			return expr::symmetric_difference(push(x.args[0], negate),
+				push(x.args[1], false));
 		}
 		return x;
 	};
@@ -419,6 +430,63 @@ tref delay_always_part(tref spec, int_t d) {
 	return out;
 }
 
+// A distinct literal of an expression with a symmetric difference, and the
+// polarities its occurrences are read in: positive when the program has to be
+// in it, complemented when it has to be outside it.
+template <NodeType node>
+struct literal_use {
+	tref spec = nullptr;
+	bool pos = false;
+	bool neg = false;
+};
+
+// Whether @p e holds a symmetric difference.
+template <NodeType node>
+bool has_symmetric_difference(const program_set_expr<node>& e) {
+	if (e.op == program_set_expr<node>::kind::symmetric_difference)
+		return true;
+	return std::ranges::any_of(e.args, [](const auto& a) {
+		return has_symmetric_difference<node>(a); });
+}
+
+// Appends to @p uses the distinct literals of @p e in the order they are
+// first met, with the polarities @p pos and @p neg of the node: a
+// complement swaps them, and both operands of a symmetric difference are
+// read in both, since it holds a program in one of them and outside the
+// other.
+template <NodeType node>
+void collect_literal_uses(const program_set_expr<node>& e, bool pos, bool neg,
+	std::vector<literal_use<node>>& uses)
+{
+	using kind = typename program_set_expr<node>::kind;
+	if (!pos && !neg) return;
+	switch (e.op) {
+	case kind::literal: {
+		auto it = std::ranges::find_if(uses, [&](const auto& u) {
+			return u.spec == e.spec; });
+		if (it == uses.end()) {
+			uses.push_back({ e.spec });
+			it = std::prev(uses.end());
+		}
+		it->pos = it->pos || pos;
+		it->neg = it->neg || neg;
+		return;
+	}
+	case kind::complement:
+		collect_literal_uses<node>(e.args[0], neg, pos, uses);
+		return;
+	case kind::intersection:
+	case kind::set_union:
+		for (const auto& a : e.args)
+			collect_literal_uses<node>(a, pos, neg, uses);
+		return;
+	case kind::symmetric_difference:
+		for (const auto& a : e.args)
+			collect_literal_uses<node>(a, true, true, uses);
+		return;
+	}
+}
+
 // Compiles an expression in negation normal form into one specification
 // over the visible streams and the hidden ones (compile_program_set).
 template <NodeType node>
@@ -451,6 +519,8 @@ struct compiler {
 			return tau::build_wff_and(plain(e.args[0]), plain(e.args[1]));
 		case kind::set_union:
 			return tau::build_wff_or(plain(e.args[0]), plain(e.args[1]));
+		// an expression with one is compiled by plain_pair
+		case kind::symmetric_difference: return nullptr;
 		}
 		return nullptr;
 	}
@@ -483,6 +553,20 @@ struct compiler {
 			tau::build_wff_neg(spec));
 	}
 
+	// The constancy of the hidden stream @p b of type @p type: a statement
+	// of the always part, so it is written back to `start` like a literal.
+	tref constancy(const std::string& b, size_t type) {
+		tref bname = tau::build_var_name(b);
+		tref constant = tau::build_bf_eq(
+			build_out_var_at_t<node>(bname, type),
+			build_out_var_at_t_minus<node>(b, 1, type));
+		for (int_t j = 1; j <= start; ++j)
+			constant = tau::build_wff_and(constant, tau::build_bf_eq(
+				build_out_var_at_t_minus<node>(b, (size_t)j, type),
+				build_out_var_at_t_minus<node>(b, (size_t)j + 1, type)));
+		return tau::build_wff_always(constant);
+	}
+
 	// The clauses of a union: a selector constant from before step 0
 	// chooses the operand whose clauses hold. Its constancy is a statement
 	// of the always part, so it is written back to `start` like a literal.
@@ -491,15 +575,8 @@ struct compiler {
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 		out.selectors.push_back(b);
 		out.hidden.emplace_back(b, type);
-		tref bname = tau::build_var_name(b);
 		tref b_prev = build_out_var_at_t_minus<node>(b, 1, type);
-		tref constant = tau::build_bf_eq(
-			build_out_var_at_t<node>(bname, type), b_prev);
-		for (int_t j = 1; j <= start; ++j)
-			constant = tau::build_wff_and(constant, tau::build_bf_eq(
-				build_out_var_at_t_minus<node>(b, (size_t)j, type),
-				build_out_var_at_t_minus<node>(b, (size_t)j + 1, type)));
-		tref fm = tau::build_wff_always(constant);
+		tref fm = constancy(b, type);
 		// `always (b[t-1] = 0)` is `b = 0`, b being constant, and keeps
 		// the relative step under a temporal operator.
 		for (size_t i = 0; i < 2; ++i) {
@@ -511,6 +588,115 @@ struct compiler {
 				fm = tau::build_wff_and(fm,
 					tau::build_wff_imply(sel, c));
 		}
+		return fm;
+	}
+
+	// The two readings of a node of the input-free case: the programs in
+	// it, and the programs outside it, each built once.
+	struct polar { tref pos; tref neg; };
+
+	// The plain Boolean combination of the literals of an expression with
+	// a symmetric difference. A node is read in both polarities, so that
+	// the operands of `a ^ b = (a & b') | (a' & b)` are built once and
+	// shared, where expanding them would copy each into both sides. The
+	// readings are those of plain() on the normal form.
+	polar plain_pair(const expr& e) {
+		switch (e.op) {
+		case kind::literal:
+			return { positive(e.spec), tau::build_wff_neg(e.spec) };
+		case kind::complement: {
+			polar a = plain_pair(e.args[0]);
+			return { a.neg, a.pos };
+		}
+		case kind::intersection: {
+			polar a = plain_pair(e.args[0]);
+			polar b = plain_pair(e.args[1]);
+			return { tau::build_wff_and(a.pos, b.pos),
+				tau::build_wff_or(a.neg, b.neg) };
+		}
+		case kind::set_union: {
+			polar a = plain_pair(e.args[0]);
+			polar b = plain_pair(e.args[1]);
+			return { tau::build_wff_or(a.pos, b.pos),
+				tau::build_wff_and(a.neg, b.neg) };
+		}
+		case kind::symmetric_difference: {
+			polar a = plain_pair(e.args[0]);
+			polar b = plain_pair(e.args[1]);
+			return { tau::build_wff_or(tau::build_wff_and(a.pos, b.neg),
+					tau::build_wff_and(a.neg, b.pos)),
+				tau::build_wff_or(tau::build_wff_and(a.pos, b.pos),
+					tau::build_wff_and(a.neg, b.neg)) };
+		}
+		}
+		return { nullptr, nullptr };
+	}
+
+	// The membership of the program in the expression @p e, a term over
+	// the bits of its literals (@p bits: the literal, the bit read at the
+	// step), that is 1 when the program is in the set and 0 otherwise.
+	tref membership(const expr& e,
+		const std::vector<std::pair<tref, tref>>& bits)
+	{
+		switch (e.op) {
+		case kind::literal:
+			for (const auto& [spec, bit] : bits)
+				if (spec == e.spec) return bit;
+			return nullptr;
+		case kind::complement:
+			return tau::build_bf_neg(membership(e.args[0], bits));
+		case kind::intersection:
+			return tau::build_bf_and(membership(e.args[0], bits),
+				membership(e.args[1], bits));
+		case kind::set_union:
+			return tau::build_bf_or(membership(e.args[0], bits),
+				membership(e.args[1], bits));
+		case kind::symmetric_difference:
+			return tau::build_bf_xor(membership(e.args[0], bits),
+				membership(e.args[1], bits));
+		}
+		return nullptr;
+	}
+
+	// The clauses of an expression with a symmetric difference, over
+	// inputs. Whether a program is in a literal is a property of the
+	// program alone, so each distinct literal gets one hidden bit chosen
+	// before step 0: when it is nonzero the clauses of the literal hold,
+	// when it is zero those of its complement (one prediction set,
+	// whatever the number of occurrences), each written when some
+	// occurrence of that polarity needs it. The expression is then one
+	// Boolean constraint over the bits, whose operands are built once.
+	tref emit_memberships(const expr& e,
+		const std::vector<literal_use<node>>& uses)
+	{
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		std::vector<std::pair<tref, tref>> bits;
+		tref fm = nullptr;
+		auto add = [&](tref c) {
+			fm = fm ? tau::build_wff_and(fm, c) : c; };
+		auto guarded = [&](tref sel, tref clauses) {
+			trefs cs;
+			split_clauses<node>(clauses, cs);
+			for (tref c : cs) add(tau::build_wff_imply(sel, c));
+		};
+		for (const auto& u : uses) {
+			const std::string m = fresh() + "_m";
+			out.memberships.push_back(m);
+			out.hidden.emplace_back(m, type);
+			tref m_prev = build_out_var_at_t_minus<node>(m, 1, type);
+			add(constancy(m, type));
+			// a bit: the Boolean operations below read it as one
+			add(tau::build_wff_always(tau::build_wff_or(
+				tau::build_bf_eq_0(m_prev), tau::build_bf_eq_1(m_prev))));
+			// `always (m[t-1] != 0)` is `m != 0`, m being constant, and
+			// keeps the relative step under a temporal operator
+			if (u.pos) guarded(tau::build_wff_always(
+				tau::build_bf_neq_0(m_prev)), positive(u.spec));
+			if (u.neg) guarded(tau::build_wff_always(
+				tau::build_bf_eq_0(m_prev)), negative(u.spec));
+			bits.emplace_back(u.spec, m_prev);
+		}
+		add(tau::build_wff_always(tau::build_bf_eq_1(membership(e, bits))));
 		return fm;
 	}
 
@@ -527,6 +713,8 @@ struct compiler {
 			return tau::build_wff_and(a, b);
 		}
 		case kind::set_union: return set_union(e);
+		// an expression with one is compiled by emit_memberships
+		case kind::symmetric_difference: return nullptr;
 		}
 		return nullptr;
 	}
@@ -535,7 +723,7 @@ struct compiler {
 // @p e with @p transform applied to every literal, or the first error.
 template <NodeType node>
 result<program_set_expr<node>> map_literals(const program_set_expr<node>& e,
-	result<tref> (*transform)(tref))
+	const std::function<result<tref>(tref)>& transform)
 {
 	using expr = program_set_expr<node>;
 	result<expr> r;
@@ -553,10 +741,32 @@ result<program_set_expr<node>> map_literals(const program_set_expr<node>& e,
 }
 
 // @p e with every literal prepared, or the error of a refused one.
+// A literal met again is prepared once: its preparation depends on the
+// literal alone, and a symmetric difference may hold the same one at many
+// places.
 template <NodeType node>
 result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 {
-	return map_literals<node>(e, prepare_literal<node>);
+	std::map<tref, tref> prepared;
+	return map_literals<node>(e, [&](tref spec) -> result<tref> {
+		result<tref> r;
+		if (auto it = prepared.find(spec); it != prepared.end())
+			return r.with_value(it->second);
+		r = prepare_literal<node>(spec);
+		if (r.has_value()) prepared.emplace(spec, r.value());
+		return r;
+	});
+}
+
+// The error of a complemented literal @p spec holding a CTL* operator.
+template <NodeType node>
+result<void> refuse_ctl_star_complement(tref spec) {
+	using tau = tree<node>;
+	result<void> r;
+	return r.with_error(code::unsupported_operation,
+		"a complemented program-set literal is a plain specification; "
+		"this one holds a CTL* operator (A, E or -)",
+		{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 }
 
 // A complemented literal holding a CTL* operator is refused: a tree
@@ -564,17 +774,12 @@ result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 // apply. A positive one is conjoined like any clause.
 template <NodeType node>
 result<void> refuse_complemented_ctl_star(const program_set_expr<node>& e) {
-	using tau = tree<node>;
 	using expr = program_set_expr<node>;
 	result<void> r;
 	if (e.op == expr::kind::complement
 		&& e.args.front().op == expr::kind::literal
 		&& has_ctl_star_operators<node>(e.args.front().spec))
-		return r.with_error(code::unsupported_operation,
-			"a complemented program-set literal is a plain specification; "
-			"this one holds a CTL* operator (A, E or -)",
-			{{label::value, truncate_for_message(
-				tau::get(e.args.front().spec).to_str())}});
+		return refuse_ctl_star_complement<node>(e.args.front().spec);
 	for (const auto& a : e.args)
 		TAU_TRY_VOID(refuse_complemented_ctl_star<node>(a));
 	return r;
@@ -673,6 +878,29 @@ result<program_set_compiled<node>> compile_program_set(
 	program_set_compiled<node> out;
 	program_set_detail::collect_literal_inputs<node>(prepared, out.inputs);
 	out.parameters = program_set_parameters<node>(prepared);
+	if (program_set_detail::has_symmetric_difference<node>(prepared)) {
+		// compiled over the literals' memberships: the expression is not
+		// put in the normal form, which copies the operands of `^`
+		std::vector<program_set_detail::literal_use<node>> uses;
+		program_set_detail::collect_literal_uses<node>(prepared, true,
+			false, uses);
+		int_t start = 0;
+		for (const auto& u : uses) {
+			if (u.neg && has_ctl_star_operators<node>(u.spec))
+				TAU_TRY_VOID(program_set_detail::
+					refuse_ctl_star_complement<node>(u.spec));
+			if (u.pos) start = std::max(start,
+				program_set_detail::always_part_lookback<node>(u.spec));
+		}
+		program_set_detail::compiler<node> c{ out, start };
+		if (out.inputs.empty()) {
+			out.input_free = true;
+			out.formula = c.plain_pair(prepared).pos;
+		} else out.formula = c.emit_memberships(prepared, uses);
+		LOG_DEBUG << "Program-set expression compiled: "
+			<< LOG_FM(out.formula);
+		return r.with_value(std::move(out));
+	}
 	const auto nnf = nnf_program_set<node>(prepared);
 	TAU_TRY_VOID(program_set_detail::refuse_complemented_ctl_star<node>(nnf));
 	program_set_detail::compiler<node> c{ out,
