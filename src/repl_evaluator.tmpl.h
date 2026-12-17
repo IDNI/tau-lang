@@ -2002,10 +2002,19 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	}
 	// A definition of a head already defined replaces it in place, as
 	// definitions::add does: every spec is assembled from rr_defs, so a
-	// kept old rule would still be applied.
+	// kept old rule would still be applied. The heads are compared up to
+	// their types, as the registry and validate_new_definition do: the
+	// registry holds one rule per head, so a list that kept both
+	// `p(x:bv[8])` and `p(x:bv[16])` would give every later spec cases
+	// that disagree on their argument types.
+	auto do_untype = [](tref n) { return tau::untype(n); };
+	auto untyped = [&do_untype](tref n) {
+		return pre_order<node>(n).apply_unique(do_untype);
+	};
+	const tref new_head = untyped(t[0].get());
 	size_t idx = 0;
 	while (idx < rr_defs.size() && !same_definition_head<node>(
-		tau::get(rr_defs[idx]->get())[0].get(), t[0].get())) ++idx;
+		untyped(tau::get(rr_defs[idx]->get())[0].get()), new_head)) ++idx;
 	if (idx == rr_defs.size()) rr_defs.push_back(tau::geth(def));
 	else rr_defs[idx] = tau::geth(def);
 	formals_guard.stored = true;
