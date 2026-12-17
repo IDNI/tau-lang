@@ -1756,9 +1756,21 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		// A definition this spec writes is read with the types this spec
 		// sees: an earlier record of its formals is stale.
 		for (tref rr : tau::get(spec).select_all(is<node, tau::rec_relation>)) {
+			// a stored head is wrapped by type inference (wff > wff_ref >
+			// ref, bf > bf_ref > ref); its symbol is the ref's first child
 			tref head = tau::get(rr).first();
+			while (head && !tau::get(head).is(tau::ref)) {
+				const auto& w = tau::get(head);
+				if (w.children_size() == 0 || !(w.is(tau::bf)
+					|| w.is(tau::bf_ref) || w.is(tau::wff)
+					|| w.is(tau::wff_ref))) { head = nullptr; break; }
+				head = w.first();
+			}
+			if (!head || tau::get(head).children_size() == 0) continue;
+			const auto& sym = tau::get(tau::get(head).first());
+			if (!sym.is_string()) continue;
 			tref args = adt_flatten_find_child<node>(head, tau::ref_args);
-			ctx->adt_formals.erase({ tau::get(tau::get(head).first()).get_string_id(),
+			ctx->adt_formals.erase({ sym.get_string_id(),
 				args ? tau::get(args).children_size() : 0 });
 		}
 	}
