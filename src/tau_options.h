@@ -172,7 +172,10 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ ltl_self_check_steps_param },
 		"steps of the run of the program that checks a realizable or "
 		"satisfiable verdict; a violated clause, a run that stops before "
-		"them, or a program that cannot be built is an internal error; "
+		"them, or a program that cannot be built is an internal error, "
+		"but for a verdict decided on the parts that share no output, "
+		"whose whole program run cannot express: then the program of "
+		"each part is run, and the verdict stands with a warning; "
 		"a formula that looks back as many steps or more is not checked, "
 		"with a warning (0 = no check)" },
 	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
@@ -240,7 +243,8 @@ inline const option_set tau_core_option_set{ {
 		"under since or trigger, is split into its values; a wider one "
 		"reads a held copy over infinite traces, with the same verdict, "
 		"and is refused over finite traces when its clause has since or "
-		"trigger (0 = never split, at most 16)" },
+		"trigger (0 = never split, at most "
+		+ std::to_string(ltl_fixed_step_split_bits_cap) + ")" },
 	{ "ltl-max-game-aps", "ltl",
 		std::size_t{ ltl_max_game_aps_param },
 		"most atomic propositions of the product game of Algorithm D "
@@ -414,7 +418,7 @@ result<void> bind_core_options(options_repository& repo) {
 		ltl_strategy_max_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-fixed-step-split-max-bits",
 		ltl_fixed_step_split_max_bits_param,
-		ranged_count_codec{ 0, 16 }, hook));
+		ranged_count_codec{ 0, ltl_fixed_step_split_bits_cap }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-max-game-aps", ltl_max_game_aps_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
