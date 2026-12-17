@@ -173,6 +173,37 @@ tref avoid_functional_capture(tref root, const std::set<size_t>& avoid,
 	return post_order<node>(root).apply_unique(scope);
 }
 
+// @p body with @p env substituted, as the evaluation builds it at a call.
+// An expansion read with the hooks off (the time check of a specification)
+// builds the index n-1 of a recursive call as written, and then no call
+// ever reaches the base case: each index n-1 that the substitution made
+// constant is folded as the shift hook folds it, and a negative one (the
+// rule does not apply) gives nullptr, as with the hooks on. No other node
+// is folded: no read is dropped.
+template <NodeType node>
+tref instantiate_body(tref body, const subtree_map<node, tref>& env) {
+	using tau = tree<node>;
+	tref result = rewriter::replace<node>(body, env);
+	if (!result || tau::use_hooks) return result;
+	auto constant_shift = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::shift) && (t.child_is(tau::integer)
+			|| t.child_is(tau::num));
+	};
+	subtree_map<node, tref> folded;
+	for (tref s : tau::get(result).select_top(constant_shift)) {
+		const auto& t = tau::get(s);
+		tref f;
+		{
+			use_hooks_guard<node> hooks_on(true);
+			f = tau::get(t.value, t.get_children());
+		}
+		if (!f) return nullptr;
+		folded.emplace(s, f);
+	}
+	return folded.empty() ? result : rewriter::replace<node>(result, folded);
+}
+
 // Use the actual substitution at each call. For an ordinary definition
 // with no binder and no free names the parser still does all the work.
 template <NodeType node, typename IsCapture>
@@ -201,7 +232,7 @@ struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
 		if (!may_match<node>(rule.first->get(), m, &this->changes, true, &env))
 			return base::operator()(m);
 		tref body = binds ? prepare_body(env) : rule.second->get();
-		tref result = rewriter::replace<node>(body, env);
+		tref result = instantiate_body<node>(body, env);
 		if (!result) {
 			// Rebuild m from its children, as the parser's matcher
 			// does when nothing matches.
@@ -365,7 +396,7 @@ bool rule_rewrites_at(const rewriter::rule& r, tref n,
 {
 	subtree_map<node, tref> env;
 	return may_match<node>(r.first->get(), n, changes, true, &env)
-		&& rewriter::replace<node>(r.second->get(), env) != nullptr;
+		&& instantiate_body<node>(r.second->get(), env) != nullptr;
 }
 
 // nso_rr_apply(rs[i], n), except at a call that one of the rules rs[j], j in
