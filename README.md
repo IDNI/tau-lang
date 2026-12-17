@@ -1508,7 +1508,12 @@ the update, they give way to it. A revised specification whose strategy
 another procedure gives as a safety formula (a `qlt` update such as
 `always o1[t]:qlt = {5}:qlt`, which the algebra's own synthesis decides),
 and which the game does not decide, runs as that formula from the revision
-step on, unless the strategy has more than one state. If the game refutes
+step on. A strategy with more than one state starts in its initial state at
+the revision step, as one of a specification does at step 0; `reset` then
+refuses, since that machine cannot start at step 0. A strategy whose past
+operators need anchors at step 0, a candidate that names the state streams
+of a strategy, and a compositional run, which plays strategies of the game
+only, are refused with the reason. If the game refutes
 every candidate, the run refuses the update. If the run cannot decide
 an LTL candidate, it stops and reports the reason.
 Otherwise `run` executes the strategy of (4) and (5), as a safety formula
@@ -5007,8 +5012,6 @@ data game. When the game refutes every alternative of the revision, it plays `up
 with the parts it does not touch.
 For LTL revisions the game tries a weaker alternative only after refuting
 the stronger one. If it cannot decide, the run stops and reports why.
-A strategy that must start at step 0, for instance, cannot take
-over a run that has already played that step.
 
 A specification starts at step 0, and an update holds from the step it takes effect at. A
 past operator in `update` (`O`, `H`, `S`, `T`) reads the steps the run played before that
