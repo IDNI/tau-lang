@@ -1369,13 +1369,17 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    satisfiable valuation of those comparisons, its *class*, and an output
    takes any value of its class), a region is a BDD over codes of those
    values and the game runs before (4) and (5); otherwise, or when the
-   codes take more than 1024 BDD variables (the game of a program, for
-   `tau gen` and `tau compile`, has no such bound, no node limit of its own
-   beyond the memory limit, and no limit of 4096 value combinations for a
-   comparison), or when the nodes the regions still need outgrow its node
-   limit (nodes no region needs any more are freed as the table fills), a
-   region is a formula whose quantifiers the normalizer eliminates, and the
-   game settles an UNREALIZABLE or UNKNOWN answer of (4) and (5).
+   codes take more than 1024 BDD variables, or when the nodes the regions
+   still need outgrow its node limit (nodes no region needs any more are
+   freed as the table fills), a region is a formula whose quantifiers the
+   normalizer eliminates, and the game settles an UNREALIZABLE or UNKNOWN
+   answer of (4) and (5). These bounds only choose the route tried first:
+   when the formula regions leave the game open, and for the game of a
+   program (`tau gen` and `tau compile`) at once, the codes are built again
+   without them, in a table only the limits bound: a bitvector of up to 64
+   bits takes its bits, a constant of any width is read bit by bit, a class
+   code tells apart any number of comparisons, and every comparison is
+   tabulated or blasted however many values it reads.
 
    Which code a type takes is asked of the solver before the game: whether
    the type has a third element; whether it has as many values apart from
@@ -1665,12 +1669,14 @@ adds to them. When a data game decides a verdict, its BDD over codes holds
 at most 8,388,608 nodes over at most 1024 variables, and its codes
 tabulate at most 4096 value combinations for one comparison; past any of
 these the game is played
-on formulas instead, a change of route that never ends the game. The
+on formulas instead, a change of route that never ends the game: when the
+formulas leave it open, its codes are built again with none of these
+bounds, and only the limits end them. The
 strategy of a decided game is built after its verdict, on the same table:
 moves that do not fit it are read on the formulas, and when they do not fit
 there either the verdict stands without a strategy. Under a
-memory limit that leaves less room the table is smaller, and if the formulas
-then leave the game undecided the answer is `memory limit reached`. The game
+memory limit that leaves less room the table is smaller, and if the codes
+built again fill it the answer is `memory limit reached`. The game
 a program plays (`compile`) has no such bound: only the limits end it. Under
 either limit every bitvector question cvc5 decides runs in a process of its
 own, so that the limit can stop it, where tau can start one (not in
