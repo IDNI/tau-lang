@@ -1137,21 +1137,47 @@ private:
 	/// Per part, the index (into the part's alternatives) step() executed
 	/// last; empty until the first step and after every update (IN-M2).
 	std::vector<size_t> chosen_alt_;
-	/// The `sometimes` statements of original_spec whose body held at a
-	/// step since the last commit of an update (or since the start). A
-	/// revision drops them from the spec it revises: their obligation is
-	/// met. Cleared by update() and reset(); see record_fulfilled_goals.
-	std::vector<htref> fulfilled_goals_;
-	/// @brief Add to fulfilled_goals_ each top-level `sometimes` statement
-	/// of original_spec whose body holds at step @p completed_time_point,
-	/// read from memory. Called at the end of step(), before the memory
-	/// of that step can be pruned.
+	/// A top-level `sometimes` statement of the running spec and the step
+	/// its obligation counts from: the start of the run, or the step of
+	/// the revision that last rebuilt its part. A witness counts only
+	/// when it reads no step before that one.
+	struct goal_record {
+		htref goal;
+		int_t start = 0;
+		/// The body held at a step since `start`.
+		bool met = false;
+		/// The body at a step where it read a value not yet played (a
+		/// fixed later step): time constraints evaluated, the memory of
+		/// that step put in. Decided by the later steps.
+		std::vector<htref> waiting;
+	};
+	/// One record per running goal and start (running_goals); a
+	/// revision drops the met ones from the spec it revises. Cleared by
+	/// reset().
+	std::vector<goal_record> goal_records_;
+	/// Per part of original_spec, the step its goals count from (0 when
+	/// missing); set by update() and reset().
+	std::vector<int_t> part_goal_start_;
+	/// @brief The step the goals of part @p i of original_spec count
+	/// from (part_goal_start_, 0 when missing).
+	int_t part_goal_start(size_t i) const;
+	/// @brief The top-level `sometimes` statements of the running spec,
+	/// each with the step it counts from: the data game's specs when the
+	/// run plays one, else the parts of original_spec.
+	std::vector<std::pair<tref, int_t>> running_goals() const;
+	/// @brief Keep the records of the running goals only, adding a fresh
+	/// record for a goal or start not seen before.
+	void sync_goal_records();
+	/// @brief Record which goals step @p completed_time_point meets:
+	/// a waiting body decided by the values now in memory, or the body
+	/// at this step. Called at the end of step(), before the memory of
+	/// that step can be pruned.
 	void record_fulfilled_goals(int_t completed_time_point);
-	/// @brief Whether @p st is in fulfilled_goals_.
-	bool goal_fulfilled(tref st) const;
+	/// @brief Whether the goal @p st counting from @p start is met.
+	bool goal_fulfilled(tref st, int_t start) const;
 	/// @brief @p alt without its top-level `sometimes` statements that
-	/// are in fulfilled_goals_.
-	tref drop_fulfilled_goals(tref alt) const;
+	/// are met, counting from @p start.
+	tref drop_fulfilled_goals(tref alt, int_t start) const;
 	/// @brief Run bintree<node>::gc(keep) if the trigger condition is met.
 	/// @param pin Optional caller-held map whose nodes must survive the
 	/// sweep (collect_live_refs cannot see locals).
