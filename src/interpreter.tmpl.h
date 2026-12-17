@@ -1635,11 +1635,14 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		} else if (pack_type_is_dense_order<node>(tid)) {
 			// the simplest point of the values c can take, the constants
 			// after it still free: the first candidate, simplest first,
-			// with which the condition stays satisfiable
+			// with which the condition stays satisfiable. Every cell is
+			// listed: only an endpoint left named or inexact, which type
+			// inference rules out (a named point is a constant symbol by
+			// then), or a dense order without a lister gives no list.
 			auto candidates = pack_dense_order_candidates<node>(tid, cur);
-			if (!candidates) return refused(c, "the points an "
-				"uninterpreted constant of a dense order can take could "
-				"not be listed");
+			if (!candidates) return r.with_error(code::internal_error,
+				"the points a constant of a dense order can take were "
+				"not listed", {{label::value, name_of(c)}});
 			for (tref p : *candidates) {
 				auto ok = sat(with(cur, c, p));
 				if (!ok) return undecided(c);
@@ -1679,9 +1682,15 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		std::optional<bool> meets = false;
 		if (value) meets = sat(with(cur, c, value));
 		if (!meets) return undecided(c);
-		if (!*meets)
-			return refused(c, "no value of an uninterpreted constant "
-				"meets the condition it is chosen from");
+		// cur is satisfiable (checked above, and kept so by each value
+		// taken), and every branch above takes a value with which it
+		// stays so: a value that does not meet cur, or none (no cell of
+		// a dense order keeps it satisfiable), is a state the steps
+		// above rule out.
+		if (!*meets) return r.with_error(code::internal_error,
+			"the value chosen for an uninterpreted constant does not "
+			"meet the condition it is chosen from, which some value "
+			"meets", {{label::value, name_of(c)}});
 		model.emplace(c, value);
 		cur = with(cur, c, value);
 	}
