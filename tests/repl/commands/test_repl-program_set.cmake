@@ -517,14 +517,16 @@ add_repl_test(program_set-join_distributes_over_meet
 	"valid ((${_dist_a} & ${_dist_b}) | ${_dist_c}) = ((${_dist_a} | ${_dist_c}) & (${_dist_b} | ${_dist_c}))"
 	": T[\r\n]" NO_TRACE FAIL_REGEX "${_dist_fail}" REQUIRES ltlsynt)
 
-# A block that reads an uninterpreted constant together with streams has no
-# condition on the constant (the refusal is not supported yet). The refusal
-# is made once for the constant and kept, so that each comparison and each
-# emptiness test that reaches it reports the same words, and the REPL prints
-# them once.
-add_raw_repl_test(program_set-uconst_refusal_printed_once
-	"${TAU_RUN} -c false -B false -e 'valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = <:d>:bv[1] && <:c>:bv[1] != <:d>:bv[1])}:tau = 0' 2>&1 | grep -c 'this condition on the constant is not supported yet'; echo end"
-	"^1\nend" NO_FAIL_REGEX REQUIRES ltlsynt bv)
+# A block that reads uninterpreted constants together with streams is decided
+# by the data game: its second disjunct is realizable exactly when c != d, so
+# the block is not 0 for every pair of constants and the answer is F. No
+# refusal for the constant is printed (it was once printed for each
+# comparison and emptiness test that reached it, and later once).
+add_repl_test(program_set-uconst_block_decided_by_data_game
+	"valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = <:d>:bv[1] && <:c>:bv[1] != <:d>:bv[1])}:tau = 0"
+	"%1: F[\r\n]" FLAGS -c false -B false NO_TRACE
+	FAIL_REGEX "not supported yet|UNKNOWN|Error|Assertion|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
 # Control: the same block without the constants has a verdict.
 add_repl_test(program_set-uconst_refusal_control_without_constant
 	"valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
