@@ -177,5 +177,12 @@ add_repl_test(set_cmd-tref_budget_soft_above_100 "set tref-budget-soft 500"
 	"outside 1\\.\\.100" NO_FAIL_REGEX)
 add_repl_test(set_cmd-fixed_step_split_bits_above_16
 	"set ltl-fixed-step-split-max-bits 17" "outside 0\\.\\.16" NO_FAIL_REGEX)
+add_repl_test(set_cmd-ltl_max_game_aps_above_30
+	"set ltl-max-game-aps 1000" "outside 0\\.\\.30" NO_FAIL_REGEX)
+add_repl_test(set_cmd-ltl_max_game_aps_refused_keeps_value
+	"set ltl-max-game-aps 12. set ltl-max-game-aps 31. get ltl-max-game-aps"
+	"outside 0\\.\\.30.*ltl-max-game-aps: *12" NO_FAIL_REGEX)
+add_repl_test(set_cmd-ltl_max_game_aps_in_range
+	"set ltl-max-game-aps 30. get ltl-max-game-aps" "ltl-max-game-aps: *30")
 add_repl_test(set_cmd-tref_budget_soft_in_range
 	"set tref-budget-soft 50. get tref-budget-soft" "tref-budget-soft: *50")

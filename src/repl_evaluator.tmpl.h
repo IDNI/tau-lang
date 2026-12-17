@@ -1651,6 +1651,28 @@ tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n, bool as_written) const 
 	return as_written ? get_spec_as_written(arg) : get_any(arg);
 }
 
+/** @internal @copydoc repl_evaluator::reject_term_argument @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::reject_term_argument(const tt& n, tref value,
+	std::string_view cmd) const
+{
+	if (tau::get(value).is(tau::wff)) return false;
+	// the argument as parsed, the last child after the options: a history
+	// reference prints as written (`%1`)
+	tref arg = n.value_tree().first();
+	while (tau::get(arg).has_right_sibling())
+		arg = tau::get(arg).right_sibling();
+	const std::string c(cmd);
+	const std::string text = tau::get(arg).to_str();
+	std::string msg = c + " needs a formula, such as an equation, and `"
+		+ text + "` is a term";
+	if (!tau::get(arg).is(tau::history))
+		msg += "; for example: " + c + " " + text + " = 0";
+	print_error(code::invalid_argument, msg);
+	return true;
+}
+
 /** @internal @copydoc repl_evaluator::print_solver_result @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -1679,7 +1701,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	tref value = solver_cmd_arg(n);
-	if (!value) return;
+	if (!value || reject_term_argument(n, value, "solve")) return;
 	// The grammar gives an unparenthesized argument priority over an
 	// option, so `solve --min x = y` arrives as `- - (m & i & n & x = y)`.
 	// Beside a binary operator (`solve --qlt x < y && y < z`) the negations
@@ -1758,7 +1780,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::lgrs_cmd(const tt& n) {
 	tref value = solver_cmd_arg(n);
-	if (!value) return;
+	if (!value || reject_term_argument(n, value, "lgrs")) return;
 	// An argument that folded to T lost its variables: read it again as
 	// written, so that its identity keeps them (`lgrs x = x` gives x := x).
 	// Only then, so that an argument that cannot be read reports once.
@@ -2433,8 +2455,12 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 			for (const htref& hd : type_defs)
 				declared.push_back(dict(tt(hd->get())
 					| tau::new_type_name | tt::data));
+			// the hint is about the place where the parser gave up
+			const size_t stop = result.parse_error.at_eof()
+				? filt.size()
+				: std::min(result.parse_error.loc, filt.size());
 			std::string hint = classify_parse_error<node>(filt,
-				declared);
+				declared, { .offset = stop });
 			error = true;
 			// The parser's message plus the hint is the report; it is
 			// printed here because eval()'s result<int> return carries
@@ -2855,8 +2881,12 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	error = false;
 #ifdef DEBUG
 	if (opt.debug_repl) {
-		// out << "command: " << command << "\n";
-		command.value_tree().print_tree(out << "tree: ") << "\n";
+		// The value of a `set` is not shown: it may be a secret (the
+		// nlang-api-key reads back only as set or unset). The empty line
+		// after it is the one that ends every printed tree.
+		if (command_type == tau::set_cmd)
+			out << "tree: set_cmd (the value is not shown)\n\n";
+		else command.value_tree().print_tree(out << "tree: ") << "\n";
 	}
 #endif // DEBUG
 	// The command as the user wrote it (typed, no construction hook run),

@@ -321,6 +321,59 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			.find("':Byte'") != std::string::npos);
 	}
 
+	// The grammar reads the text of a constant, a comment and a quoted
+	// string as text: a `#` or a bracket there is no syntax, and a
+	// backslash in a string escapes nothing.
+	TEST_CASE("NEG-HINT-12: the input is read as the grammar reads it") {
+		using N = node<bas_pack>;
+		CHECK(classify_parse_error<N>("sat o1[t]:bv[4] = {#x1}:bv[4] &&")
+			== "the input ends with '&&', which needs an operand after it");
+		CHECK(classify_parse_error<N>("n {it (rains}:nlang. sat x =")
+			== "the input ends with '=', which needs an operand after it");
+		CHECK(classify_parse_error<N>(
+			"x := out file(\"a\\\"). sat (x = 0")
+			== "the '(' at 1:26 is not closed");
+		// the whole operator, and the grammar's operators only
+		CHECK(classify_parse_error<N>("sat x = 0 <-")
+			== "the input ends with '<-', which needs an operand after it");
+		CHECK(classify_parse_error<N>("sat x = 0 && []")
+			== "the input ends with '[]', which needs an operand after it");
+		CHECK(classify_parse_error<N>("sat x == 0. hist %").find(
+			"ends with") == std::string::npos);
+		// a byte outside ASCII: the scan cannot tell where the parser
+		// stopped, so it names no bracket
+		CHECK(classify_parse_error<N>("sat \xc3\xa9 = 0 (").empty());
+	}
+
+	// With the parser's stop position, a hint about a place is given only
+	// when the parser gave up there.
+	TEST_CASE("NEG-HINT-13: the hint follows where the parser stopped") {
+		using N = node<bas_pack>;
+		auto at = [](const std::string& f, size_t off) {
+			return classify_parse_error<N>(f, {}, { .offset = off });
+		};
+		// an operand missing inside the line
+		CHECK(at("(x=)", 3) == "a term is expected after '=' at 1:4");
+		CHECK(at("sat (o1[t] = 0 && )", 18)
+			== "a formula is expected after '&&' at 1:19");
+		CHECK(at("x = 1 + . sat T", 8)
+			== "a term is expected after '+' at 1:9");
+		// the operator in the comment at the end is not where it stopped
+		CHECK(at("sat o1[t]:bv[1] == 0 # &&", 17)
+			== "a term is expected after '=' at 1:18");
+		// an open bracket is named only when the parser stopped at the end
+		CHECK(at("sat (o1[t] = = 0", 13)
+			== "a term is expected after '=' at 1:14");
+		CHECK(at("sat (o1[t] = 0", 14) == "the '(' at 1:5 is not closed");
+		// a bracket that closes nothing only when it stopped at it
+		CHECK(at("sat G (o1[t] = 0))", 17) == "the ')' at 1:18 closes no '('");
+		CHECK(at("sat G (o1[t] = 0))", 5).empty());
+		// a trailing operator only when it stopped at the end; a comment
+		// after it is no input
+		CHECK(at("sat o1[t] = 0 && # add a condition || x", 39)
+			== "the input ends with '&&', which needs an operand after it");
+	}
+
 	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {
 		CHECK(classify_parse_error<node<bas_pack>>("sta T.")
 			== "`sta` is not a command; did you mean `sat`?");

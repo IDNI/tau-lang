@@ -5606,7 +5606,8 @@ first, then the default routing, with the same verdict.
 The other session options are counts. They take a number through
 `set <option> <n>`. A number past what a count can hold is refused, never
 wrapped. `time-limit` and `memory-limit` store a larger value as their ceiling,
-`ltl-fixed-step-split-max-bits` refuses a value above 16, and
+`ltl-fixed-step-split-max-bits` refuses a value above 16,
+`ltl-max-game-aps` one above 30, and
 `tref-budget-soft` one outside 1 to 100. `0` means unlimited, except where
 the entry below says otherwise: `spec-size-warn` reads `0` as off,
 `ba-decision-pins` as none, `gc-min-size` as no floor,
@@ -5617,9 +5618,9 @@ as none, and `bv-max-width` as 65535.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the stored value.
-That is the value in force, except for three options, which show a value
+That is the value in force, except for two options, which show a value
 past their ceiling as it was given while the engine uses the ceiling:
-`ltl-max-game-aps` (30), `qlt-t3-cap` (30) and `bv-defelim-max-atoms` (30).
+`qlt-t3-cap` (30) and `bv-defelim-max-atoms` (30).
 The counts:
 
 * `block-max-splits`: per-block Boole-decomposition split budget in
@@ -5787,8 +5788,9 @@ keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
 `--simplify=bwoa-sat`, and the smaller is kept; one still above the bound is
 used, with a warning. The verdict never depends on it. 0 by default, no bound.
 * `ltl-max-game-aps`: the most atomic propositions of the product game of
-the deprecated qlt semantic revision of `pwr-semantic`, which enumerates every assignment of them; a larger game
-answers UNKNOWN. 30 by default, which is also the most, and 0 is read as 30.
+the deprecated qlt semantic revision of `pwr-semantic`, which enumerates
+every assignment of them; a larger game answers UNKNOWN. 30 by default,
+which is also the most: a larger value is refused, and 0 is read as 30.
 * `ltl-fixed-step-split-max-bits`: over finite traces only, the widest
 bitvector whose later fixed step, compared with step `t` inside `S` or `T`,
 is split into its values, one case per value; a wider one is refused there.

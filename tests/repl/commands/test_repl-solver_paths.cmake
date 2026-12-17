@@ -359,6 +359,41 @@ add_repl_test(solver_paths-undeclared_type_annotation_hint
 add_repl_test(solver_paths-no_terminator_hint
 	"sat o1[t] = = 0" "Syntax Error: Unexpected '='"
 	FAIL_REGEX "spec terminator" NO_TRACE)
+# The hint reads the input as the grammar does: the `#` inside a constant is
+# its text, not a comment, so the brace is closed and the missing operand of
+# && is the cause.
+add_repl_test(solver_paths-hint_hash_in_a_constant_is_text
+	"sat o1[t]:bv[4] = {#x1}:bv[4] &&"
+	"hint: the input ends with '&&', which needs an operand after it"
+	FAIL_REGEX "is not closed|closes no" NO_TRACE REQUIRES bv)
+# The whole operator is named.
+add_repl_test(solver_paths-hint_names_the_whole_operator
+	"sat o1[t]:bv[1] = 0 <-"
+	"hint: the input ends with '<-'"
+	FAIL_REGEX "ends with '-'" NO_TRACE)
+# The parser stopped at the second `=`: the hint is about that place, not
+# about the operator in the comment at the end of the line.
+add_repl_test(solver_paths-hint_where_the_parser_stopped
+	"sat o1[t]:bv[1] == 0 # &&"
+	"Unexpected '=' at 1:18[^\n]*[\r\n]+hint: a term is expected after '=' at 1:18"
+	FAIL_REGEX "hint: [^\n]*'&&'" NO_TRACE)
+# An operand missing inside the line: the hint names what is expected and
+# where.
+add_repl_test(solver_paths-hint_term_expected_inside
+	"(x=)"
+	"hint: a term is expected after '=' at 1:4"
+	FAIL_REGEX "terminator|ends with" NO_TRACE)
+add_repl_test(solver_paths-hint_formula_expected_inside
+	"sat (o1[t] = 0 && )"
+	"hint: a formula is expected after '&&' at 1:19"
+	FAIL_REGEX "terminator|closes no" NO_TRACE)
+# A bracket opened before the place where the parser stopped is not named
+# as unclosed: the parser did not stop for it.
+add_repl_test(solver_paths-hint_no_unclosed_bracket_away_from_the_end
+	"sat (o1[t] = = 0"
+	"hint: a term is expected after '=' at 1:14"
+	FAIL_REGEX "is not closed" NO_TRACE)
+
 # A call at a negative index of a recurrence relation is refused, in the main
 # formula as in a definition's head: unfolding it would never end.
 add_repl_test(solver_paths-negative_recurrence_index_in_a_call
