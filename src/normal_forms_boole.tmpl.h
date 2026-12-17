@@ -216,9 +216,10 @@ result<tref> term_boole_decomposition(tref term) {
 		LOG_TRACE << "term_boole_decomposition/res: " << LOG_FM(res);
 		// Cache this branch too: it is the bv/tau-constant path, i.e. the
 		// expensive one (simplify_term + normalize_ba), and callers hit it
-		// repeatedly through apply_unique_until_change.
+		// repeatedly through apply_unique_until_change. Only orig is keyed:
+		// res is not Boole-decomposed here, so it is not a fixed point, and a
+		// res -> res entry would shadow the decomposition of an equal term.
 #ifdef TAU_CACHE
-		cache.emplace(res, res);
 		return r.with_assert_check_value(
 			cache.emplace(orig, res).first->second);
 #endif // TAU_CACHE
