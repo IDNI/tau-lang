@@ -723,6 +723,15 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// the value the run chose.
 	result<tref> read_input_constants(tref value);
 
+	/// @brief The value the run has chosen for @p point, the uninterpreted
+	/// constant a named point is (`<:c>` of a point type, named_point_of):
+	/// what an input or an `output-prefer` value that names the point
+	/// reads. It chooses nothing. An error when the run has the name with
+	/// another type (type_error), when the specification reads the name
+	/// and the run has no value for it (unsupported_operation), or when
+	/// the run has no constant of that name (invalid_argument).
+	result<tref> named_point_value(tref point) const;
+
 	/// @brief Whether the run can read the tau-typed input whose text as
 	/// written is @p as_written (local definitions and main formula): an
 	/// error when it names a constant the run has chosen with another
@@ -990,6 +999,10 @@ private:
 	std::set<std::string> quoted_inputs_;
 	/// Last step whose "Execution step" line was logged; -1 for none.
 	int_t announced_step_ = -1;
+	/// The `output-prefer` entries (`stream=value`) a step dropped because
+	/// their value names a point the run cannot read (named_point_value),
+	/// each warned about once in the run.
+	std::vector<std::string> dropped_preferences_;
 
 	// Freshness ledger for step()'s warm-up direct-decode fallback;
 	// ledger_commit_witness pins every value committed to it.

@@ -171,6 +171,62 @@ static tref input_text_as_written(const std::string& line, size_t type,
 	return nullptr;
 }
 
+// The uninterpreted constant that @p value is when it is a named point of a
+// point type (README, type qlt: `{c}:qlt`, or `c` read on a qlt stream, is
+// the constant `<:c>:qlt`), as the `bf` over the typed name that a formula
+// holds it as (constants_as_symbols builds the same name); nullptr for any
+// other value, a rational among them.
+template <NodeType node>
+static tref named_point_of(tref value) {
+	using tau = tree<node>;
+	if (!value || !tau::get(value).is(tau::bf)
+		|| !tau::get(value).has_child()) return nullptr;
+	tref c = tau::trim(value);
+	if (!tau::get(c).is_ba_constant()) return nullptr;
+	const size_t type = tau::get(c).get_ba_type();
+	if (!type || !pack_type_is_dense_order<node>(type)) return nullptr;
+	auto name = pack_constant_symbol<node>(type, c);
+	if (!name) return nullptr;
+	return tau::get_typed(tau::bf,
+		tau::trim(tau::build_bf_uconst("", *name, type)), type);
+}
+
+// The value @p values holds for the constant @p point, matched by its name
+// and type; nullptr when it holds none.
+template <NodeType node>
+static tref value_of_constant(tref point, const assignment<node>& values) {
+	const auto key = uconst_name_and_type<node>(point);
+	if (key.first.empty()) return nullptr;
+	for (const auto& [c, v] : values)
+		if (uconst_name_and_type<node>(c) == key) return v;
+	return nullptr;
+}
+
+// The run's values of the points that `output-prefer` values name, while
+// interpreter::step has its provider solve the step: such a preference
+// reads the run's value of its point there (output_preference_atoms). A
+// point the run cannot read has no value here, and its preference is
+// dropped (step() warns). Empty outside a step.
+template <NodeType node>
+inline thread_local assignment<node> output_prefer_constants{};
+
+template <NodeType node>
+struct output_prefer_constants_scope {
+	assignment<node> outer;
+	explicit output_prefer_constants_scope(assignment<node> values)
+		: outer(std::move(output_prefer_constants<node>))
+	{
+		output_prefer_constants<node> = std::move(values);
+	}
+	output_prefer_constants_scope(const output_prefer_constants_scope&)
+		= delete;
+	output_prefer_constants_scope& operator=(
+		const output_prefer_constants_scope&) = delete;
+	~output_prefer_constants_scope() {
+		output_prefer_constants<node> = std::move(outer);
+	}
+};
+
 /** @internal @copydoc interpreter::read @endinternal */
 template <NodeType node>
 result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read(
@@ -339,6 +395,19 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			it->second->reject(stream_pos(time_step));
 			return not_a_value_of_type<node>(r, type);
 		}
+		// A named point is the constant of its name, read at the run's
+		// value when the step reads its inputs (read_input_constants). A
+		// point the run cannot read (a name it has with another type, has
+		// no value for, or has no constant of) is refused here, and the
+		// input is asked for again; the run goes on.
+		if (tref point = named_point_of<node>(wrapped_const))
+			if (auto readable = named_point_value(point);
+				!readable.has_value())
+			{
+				it->second->reject(stream_pos(time_step));
+				r.merge(std::move(readable));
+				return r;
+			}
 
 		// Check that the input is a closed formula
 		TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(wrapped_const));
@@ -3182,6 +3251,13 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 				// A parsed value its type does not hold is refused,
 				// not dropped as a preference with no value.
 				if (!value) return not_a_value_of_type<node>(r, tid);
+				// A named point is the constant of its name, as in an
+				// input: the run's value of it. A point the run cannot
+				// read gives no atom; interpreter::step has warned that
+				// the preference is dropped.
+				if (tref point = named_point_of<node>(value))
+					value = value_of_constant<node>(point,
+						output_prefer_constants<node>);
 			}
 			if (value) atoms.push_back(
 				build_bf_eq<node>(tau::get(tau::bf, v), value));
@@ -4072,6 +4148,50 @@ interpreter<node>::step(const assignment<node>& values)
 				else memory.erase(it->first);
 		}
 	} mem{ memory };
+	// The run's values of the points that `output-prefer` values name, for
+	// output_preference_atoms while the step is solved. A preference reads
+	// only a value the run has: one that names a point the run cannot read
+	// (named_point_value) is dropped, with a warning the first time, and the
+	// step goes on without it, as when the step cannot keep it.
+	assignment<node> preferred_points;
+	if (!output_prefer_param.empty())
+		if (auto prefs = parse_output_preferences(output_prefer_param))
+			for (const auto& p : *prefs) {
+				if (p.value == "prev") continue;
+				for (const auto& stream : outputs) {
+					tref o = stream.first;
+					if (get_var_name<node>(o) != p.stream) continue;
+					const size_t tid = ctx.type_of(o);
+					if (!tid || !pack_type_is_dense_order<node>(tid))
+						continue;
+					// a value the type does not parse is reported where the
+					// preference is read (output_preference_atoms)
+					auto cnst = ba_constants<node>::get(p.value,
+						get_ba_type_tree<node>(tid));
+					if (!cnst.has_value()) continue;
+					tref point = named_point_of<node>(
+						build_bf_ba_constant<node>(cnst.value().first, tid));
+					if (!point) continue;
+					auto read = named_point_value(point);
+					if (read.has_value()) {
+						preferred_points.emplace(point, read.value());
+						continue;
+					}
+					const std::string entry = p.stream + "=" + p.value;
+					if (std::ranges::find(dropped_preferences_, entry)
+						!= dropped_preferences_.end()) continue;
+					dropped_preferences_.push_back(entry);
+					r.warning("an output-prefer value names a point the run "
+						"cannot read; the preference is dropped",
+						{{label::name, p.stream},
+						 {label::value, truncate_for_message(p.value)}});
+					report why = std::move(read).report();
+					why.demote_errors_to_warnings();
+					r.append(std::move(why));
+				}
+			}
+	output_prefer_constants_scope<node> prefer_values(
+		std::move(preferred_points));
 
 	bool auto_continue = false;
 	// Save inputs in memory
@@ -5640,6 +5760,11 @@ template <NodeType node>
 result<tref> interpreter<node>::read_input_constants(tref value) {
 	using tau = tree<node>;
 	result<tref> r;
+	// A named point (`c` or `{c}:qlt` of a qlt stream) is the constant of
+	// its name, one value in the run (README, type qlt): the input is the
+	// value the run has chosen for it.
+	if (tref point = named_point_of<node>(value))
+		return named_point_value(point);
 	if (!value || !tau::get(value).find_top([](tref n) {
 		return tau::get(n).is_ba_constant(); }))
 		return r.with_value(value);
@@ -5835,6 +5960,45 @@ result<bool> interpreter<node>::check_input_constants(tref as_written) const
 				{{label::value, TAU_TO_STR(c)}});
 	}
 	return r.with_value(true);
+}
+
+/** @internal @copydoc interpreter::named_point_value @endinternal */
+template <NodeType node>
+result<tref> interpreter<node>::named_point_value(tref point) const {
+	result<tref> r;
+	const auto key = uconst_name_and_type<node>(point);
+	if (key.first.empty()) return r.with_error(code::internal_error,
+		"a named point is no uninterpreted constant",
+		{{label::value, TAU_TO_STR(point)}});
+	// A name is one constant of one type, with one value in the run.
+	bool other = false;
+	for (const auto& [c, v] : constants_) {
+		const auto [name, type] = uconst_name_and_type<node>(c->get());
+		if (name != key.first) continue;
+		if (type == key.second) return r.with_value(v->get());
+		other = true;
+	}
+	if (other) return r.with_error(code::type_error,
+		"the named point is an uninterpreted constant the run has with "
+		"another type; a name is one constant of one type",
+		{{label::value, TAU_TO_STR(point)}});
+	// As for a tau input that names such a constant (read_input_constants):
+	// a value chosen now could contradict what the run accepted.
+	if (std::ranges::find(constant_order_, key.first)
+		!= constant_order_.end())
+		return r.with_error(code::unsupported_operation,
+			"the named point is an uninterpreted constant the "
+			"specification reads, and the run has no value for it",
+			{{label::value, TAU_TO_STR(point)}});
+	// A name the run has no constant of is not chosen here: whether a run
+	// gives such a name a value when it first meets it is not settled
+	// (choose_constant_at_first_sight), and a qlt value is one rational,
+	// so the name cannot stay a label as in a tau input either.
+	return r.with_error(code::invalid_argument,
+		"the named point is no uninterpreted constant of the run; a run "
+		"reads a named point at the value it has chosen for the constant "
+		"of its name",
+		{{label::value, TAU_TO_STR(point)}});
 }
 
 /** @internal @copydoc interpreter::input_definitions_at_the_values @endinternal */
