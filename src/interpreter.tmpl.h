@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <chrono>
@@ -115,6 +116,37 @@ static tref constant_through_a_definition(tref as_written, tref value,
 	const std::vector<std::string>& run_names);
 template <NodeType node>
 static trefs constants_deep(tref fm);
+template <NodeType node>
+static std::pair<std::string, size_t> uconst_name_and_type(tref n);
+
+// The constants of the input @p text (as written) that the run does not
+// hold (not in @p held), when a `{ }` block of @p text reads one of them and
+// each of them has a type of finitely many values (bool, a bitvector of
+// fewer than 64 bits: the values tau_zero_condition reads one by one);
+// empty otherwise. Such an input is read with each of those blocks replaced
+// by the condition it places on the constants (read, run_values_lift), so an
+// update read from it chooses the constants with that condition
+// (plan_update).
+template <NodeType node>
+static std::vector<std::string> constants_read_by_condition(tref text,
+	const std::vector<std::string>& held)
+{
+	std::vector<std::string> unheld;
+	if (!text) return unheld;
+	for (tref c : constants_deep<node>(text)) {
+		const auto [name, type] = uconst_name_and_type<node>(c);
+		if (name.empty()
+			|| std::ranges::find(held, name) != held.end()) continue;
+		const size_t width = pack_modular_width<node>(type);
+		if (!is_bool_type<node>(type) && (width == 0
+			|| width >= std::numeric_limits<size_t>::digits)) return {};
+		if (std::ranges::find(unheld, name) == unheld.end())
+			unheld.push_back(name);
+	}
+	if (unheld.empty() || !block_reading_constant<node>(text, &unheld))
+		return {};
+	return unheld;
+}
 
 // The tau-typed input @p line as the user wrote it: its specification
 // (local definitions and main formula) with no construction hook run.
@@ -233,11 +265,60 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				r.merge(std::move(readable));
 				return r;
 			}
-		auto cnst = r.merge_take(ba_constants<node>::get_input(line,
-				get_ba_type_tree<node>(type)));
+		// A `{ }` block of the input that reads a constant the run does not
+		// hold (one an update brings, or a label of the input) is replaced
+		// by the condition it places on the constant, as a block of the
+		// specification is, when every such constant has finitely many
+		// values (constants_read_by_condition). The condition stays inside
+		// the input's value, and an update read from it chooses the value
+		// with it (plan_update). The read is lifted out of any
+		// run_values_scope, inside which the block would be decided with
+		// the constant free. A condition that is not given refuses the
+		// input (condition_refused), with its cause: the block left as an
+		// atom would be decided free later. An input whose blocks read a
+		// constant of the run too is lifted only where it is built at the
+		// run's values (input_definitions_at_the_values): free, that
+		// constant's blocks would be asked for a condition of their own.
+		tref written = as_written ? as_written
+			: input_text_as_written<node>(line, type);
+		const std::vector<std::string> by_condition =
+			constants_read_by_condition<node>(written, names);
+		report condition_failure;
+		auto read_by_condition = [&](bool lifted, auto build) {
+			if (!lifted || by_condition.empty()) return build();
+			report before = take_pending_report();
+			auto out = [&] { run_values_lift lift; return build(); }();
+			report during = take_pending_report();
+			note_pending_report(std::move(before));
+			if (during.has_error())
+				condition_failure.append(std::move(during));
+			else note_pending_report(std::move(during));
+			return out;
+		};
+		// an input one of whose blocks was given no condition is refused,
+		// and asked for again
+		auto condition_refused = [&] {
+			if (!condition_failure.has_error()) return false;
+			it->second->reject(stream_pos(time_step));
+			r.error(code::unsupported_operation,
+				"a `{ }` block of the input reads an uninterpreted "
+				"constant the run does not hold, and the condition the "
+				"block places on its value could not be given; the "
+				"input is refused",
+				{{label::value, truncate_for_message(TAU_TO_STR(
+					block_reading_constant<node>(written,
+						&by_condition)))},
+				 {label::name, get_var_name<node>(var)}});
+			r.append(std::move(condition_failure));
+			return true;
+		};
+		auto cnst = r.merge_take(read_by_condition(!block, [&] {
+			return ba_constants<node>::get_input(line,
+				get_ba_type_tree<node>(type)); }));
 		// A refused value is not read again when the step is entered
 		// again (continue_running re-prompts for it): the next one is.
 		if (!cnst) {
+			r.append(std::move(condition_failure));
 			it->second->reject(stream_pos(time_step));
 			auto type_name = r.merge_take(get_ba_type_name<node>(type));
 			return r.with_assert_check_error(code::parse_error,
@@ -248,6 +329,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				 {label::time_point,
 					get_io_time_point<node>(tau::trim(var))}});
 		}
+		if (condition_refused()) return r;
 
 		tref wrapped_const = build_bf_ba_constant<node>(
 			cnst->first, type);
@@ -288,8 +370,9 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		// that reads a constant of the run: the value with the run's
 		// values in the text, its blocks and the definitions it calls.
 		if (as_written)
-			if (tref at_values = input_definitions_at_the_values(
-				as_written, type))
+			if (tref at_values = read_by_condition(true, [&] {
+				return input_definitions_at_the_values(as_written,
+					type); }))
 			{
 				// its main formula as written, for the streams it names
 				tref main = tau::get(as_written).find_top(
@@ -300,6 +383,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				wrapped_const = at_values;
 				block = through = nullptr;
 			}
+		if (condition_refused()) return r;
 		// not built at the values (a constant the run has no value for,
 		// or a text that does not build): refused, and asked for again
 		if (block) {
@@ -322,9 +406,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				 {label::name, get_var_name<node>(var)}});
 		}
 		// the input's text as written, for the order of its values
-		if (tref text = as_written ? as_written
-			: input_text_as_written<node>(line, type))
-		{
+		if (tref text = as_written ? as_written : written) {
 			tref main = tau::get(text).find_top(is<node, tau::main>);
 			inputs_texts_.emplace_back(tau::geth(wrapped_const),
 				tau::geth(main ? tau::trim(main) : text));
@@ -5969,11 +6051,16 @@ result<typename interpreter<node>::update_plan>
 	trefs choice_texts = input_texts_of(update_as_given);
 	choice_texts.push_back(update_as_given);
 	// A `{ }` block of the update's text that reads a constant the update
-	// brings was decided when its input was parsed, inside the step
-	// (run_values_scope), with the constant free: the value the update is
-	// planned with is chosen without it and can break the block's
-	// requirement (block review, 6 December). Declined, as an input whose
-	// block reads a constant of the run is refused (read).
+	// brings, of finitely many values, was replaced when its input was
+	// read by the condition it places on the constant
+	// (constants_read_by_condition), which the update's choice of the
+	// value reads with the rest. Any other such block is not known to
+	// have given its condition (one of another type may have been decided
+	// with the constant free): the value the update is planned with could
+	// be chosen without it and break the block's requirement. Declined, as
+	// an input whose block reads a constant of the run is refused (read).
+	// So is an update as given that still holds such a block (one that
+	// stands as a value, not compared with 0): no condition replaced it.
 	{
 		std::vector<std::string> run_names = constant_order_;
 		for (const auto& [k, _] : bound)
@@ -5990,7 +6077,10 @@ result<typename interpreter<node>::update_plan>
 				}
 		if (!brought.empty())
 			for (tref t : choice_texts)
-				if (tref block = block_reading_constant<node>(t, &brought))
+				if (tref block = block_reading_constant<node>(t, &brought);
+					block && (t == update_as_given
+						|| constants_read_by_condition<node>(t,
+							run_names).empty()))
 				{
 					r.warning("a `{ }` block of the update reads an "
 						"uninterpreted constant the update brings, which "
