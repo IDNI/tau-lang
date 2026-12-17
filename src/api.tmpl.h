@@ -1731,11 +1731,12 @@ specialized_definitions definitions_specialized(tref expr,
 			tref renamed_head;
 			{
 				use_hooks_guard<node> hooks_off(false);
+				auto rename = [&](tref n) {
+					return n == h
+						? ref_named<node>(n, name) : n;
+				};
 				renamed_head = post_order<node>(head->get())
-					.apply_unique([&](tref n) {
-						return n == h
-							? ref_named<node>(n, name) : n;
-					});
+					.apply_unique(rename);
 			}
 			out.rules.emplace_back(tau::geth(renamed_head),
 				tau::geth(calls_renamed(body->get())));
@@ -1751,14 +1752,15 @@ specialized_definitions definitions_specialized(tref expr,
 				any = !copy_for(*key).empty() || any;
 		if (!any) return n;
 		use_hooks_guard<node> hooks_off(false);
-		return post_order<node>(n).apply_unique([&](tref m) {
+		auto rename = [&](tref m) {
 			if (!tau::get(m).is(tau::ref)) return m;
 			const auto key = key_of(m);
 			if (!key) return m;
 			auto it = copies.find(*key);
 			return it == copies.end() || it->second.empty()
 				? m : ref_named<node>(m, it->second);
-		});
+		};
+		return post_order<node>(n).apply_unique(rename);
 	};
 	out.expr = calls_renamed(expr);
 	return out;
@@ -1775,13 +1777,14 @@ tref copies_renamed_back(tref fm,
 	if (!fm || copied_from.empty()
 		|| !tau::get(fm).find_top(is<node, tau::ref>)) return fm;
 	use_hooks_guard<node> hooks_off(false);
-	return post_order<node>(fm).apply_unique([&](tref n) {
+	auto rename = [&](tref n) {
 		if (!tau::get(n).is(tau::ref)) return n;
 		auto it = copied_from.find(
 			rr_dict_name(get_rr_sig<node>(n).name));
 		return it == copied_from.end()
 			? n : ref_named<node>(n, it->second);
-	});
+	};
+	return post_order<node>(fm).apply_unique(rename);
 }
 
 // @p text with each name of a copy definitions_specialized made, @p
