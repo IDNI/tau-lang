@@ -445,6 +445,84 @@ tref simplify_using_equality_simplify_equation(auto& uf, tref eq) {
 	else return eq;
 }
 
+/**
+ * @internal
+ * @brief The equality classes of simplify_using_equality, with one scope per
+ * disjunct that is opened by push() and undone by pop().
+ *
+ * Each disjunct of a `wff_or` sees the equalities of its enclosing scopes
+ * and adds its own, which must not reach its siblings. Copying a whole
+ * union-find for each disjunct costs the size of the inherited classes per
+ * disjunct; here only the parent links a scope writes are logged, and pop()
+ * restores them. find, merge and connected pick the same representative as
+ * union_find_with_sets with simplify_using_equality_term_comp: the lesser root
+ * by term_comp, no merge of roots that compare equal. Only non-roots have a
+ * parent entry, since the simplifier never lists a class.
+ * @tparam node Tree node type.
+ * @endinternal
+ */
+template <NodeType node>
+class simplify_using_equality_scoped_classes {
+	subtree_unordered_map<node, tref> parent;
+	// (element, previous parent or nullptr when it had none), in write order
+	std::vector<std::pair<tref, tref>> undo;
+	// undo.size() when each open scope was pushed
+	std::vector<size_t> checkpoints;
+
+	void set_parent(tref x, tref p) {
+		auto [it, inserted] = parent.try_emplace(x, p);
+		// The outermost scope is never popped, so it needs no log.
+		if (!checkpoints.empty())
+			undo.emplace_back(x, inserted ? nullptr : it->second);
+		it->second = p;
+	}
+
+public:
+	/// The number of open scopes above the outermost one.
+	size_t depth() const { return checkpoints.size(); }
+	void push() { checkpoints.push_back(undo.size()); }
+	/// Undoes every parent link written since the matching push().
+	void pop() {
+		DBG(assert(!checkpoints.empty());)
+		while (undo.size() > checkpoints.back()) {
+			auto [x, prev] = undo.back();
+			if (prev) parent.find(x)->second = prev;
+			else parent.erase(x);
+			undo.pop_back();
+		}
+		checkpoints.pop_back();
+	}
+
+	bool contains(tref x) const { return parent.contains(x); }
+	tref find(tref x) {
+		tref root = x;
+		for (auto it = parent.find(root); it != parent.end();
+			it = parent.find(root)) root = it->second;
+		// Path compression is a write too: logged like a merge, so a
+		// popped scope leaves the links of its parent scope as they were.
+		while (!tree<node>::subtree_equals(x, root)) {
+			tref next = parent.find(x)->second;
+			if (!tree<node>::subtree_equals(next, root))
+				set_parent(x, root);
+			x = next;
+		}
+		return root;
+	}
+	bool connected(tref x, tref y) {
+		return tree<node>::subtree_equals(find(x), find(y));
+	}
+	void merge(tref x, tref y) {
+		x = find(x);
+		y = find(y);
+		if (tree<node>::subtree_equals(x, y)) return;
+		if (simplify_using_equality_term_comp<node>(x, y)) set_parent(y, x);
+		else if (simplify_using_equality_term_comp<node>(y, x))
+			set_parent(x, y);
+		// Roots that compare equal are not merged, as in
+		// union_find_with_sets.
+	}
+};
+
 // ── Main entry point ─────────────────────────────────────────────────────────
 
 /** @internal @copydoc simplify_using_equality @endinternal */
@@ -456,10 +534,10 @@ result<tref> simplify_using_equality(tref fm) {
 	if (tau::get(fm).equals_T() || tau::get(fm).equals_F())
 		return r.with_value(fm);
 	LOG_TRACE << "simplify_using_equality/fm: " << LOG_FM(fm);
-	auto uf = union_find_with_sets<decltype(simplify_using_equality_term_comp<node>), node>(
-		simplify_using_equality_term_comp<node>);
-	std::vector<union_find_with_sets<decltype(simplify_using_equality_term_comp<node>), node>> uf_stack;
-	uf_stack.emplace_back(std::move(uf));
+	// One scope per disjunct: entering a disjunct opens a scope, leaving it
+	// undoes what the scope wrote, so a disjunct costs what it adds, not a
+	// copy of the classes it inherits.
+	simplify_using_equality_scoped_classes<node> uf;
 	subtree_unordered_set<node> mark;
 	bool uf_stack_imbalance = false;
 	bool simplification_failed = false;
@@ -468,7 +546,7 @@ result<tref> simplify_using_equality(tref fm) {
 		const tau& cn = tau::get(n)[0];
 		if (parent != nullptr && is<node>(parent, tau::wff_or)) {
 			if (!cn.is(tau::wff_or))
-				uf_stack.push_back(uf_stack.back());
+				uf.push();
 			else mark.insert(parent);
 		}
 		if (cn.is(tau::bf_eq)) {
@@ -477,7 +555,7 @@ result<tref> simplify_using_equality(tref fm) {
 			if (!simplified) return simplification_failed = true, n;
 			n = *simplified;
 			n = simplify_using_equality_direct_atm<node>(n);
-			tref s = simplify_using_equality_simplify_equation<node>(uf_stack.back(), n);
+			tref s = simplify_using_equality_simplify_equation<node>(uf, n);
 			// Union-find substitution rewrites operands in place, so the
 			// left/right slot each keeps is whatever direct_atm decided
 			// for the PRE-substitution operands above -- stale once a
@@ -487,7 +565,7 @@ result<tref> simplify_using_equality(tref fm) {
 			// operands actually present in s.
 			s = simplify_using_equality_direct_atm<node>(s);
 			if (!is_child<node>(s, tau::bf_eq)) return s;
-			if (simplify_using_equality_add_equality<node>(uf_stack.back(), s)) return s;
+			if (simplify_using_equality_add_equality<node>(uf, s)) return s;
 			else return _F<node>();
 		} else if (is_atomic_fm<node>(n)) {
 			auto simplified = r.merge_take(
@@ -495,7 +573,7 @@ result<tref> simplify_using_equality(tref fm) {
 			if (!simplified) return simplification_failed = true, n;
 			n = *simplified;
 			n = simplify_using_equality_direct_atm<node>(n);
-			n = simplify_using_equality_simplify_equation<node>(uf_stack.back(), n);
+			n = simplify_using_equality_simplify_equation<node>(uf, n);
 			return simplify_using_equality_direct_atm<node>(n);
 		} else if (cn.is(tau::wff_and)) {
 			if (mark.contains(n)) return n;
@@ -517,14 +595,14 @@ result<tref> simplify_using_equality(tref fm) {
 		if (!is<node>(n, tau::wff)) return n;
 		if (parent != nullptr && is<node>(parent, tau::wff_or)) {
 			auto pop_scope = [&]() {
-				if (uf_stack.size() <= 1) {
+				if (uf.depth() == 0) {
 					uf_stack_imbalance = true;
 					r.error(code::internal_error,
 						"UF scope stack underflow in "
 						"simplify_using_equality");
 					return;
 				}
-				uf_stack.pop_back();
+				uf.pop();
 			};
 			if (!is_child<node>(n, tau::wff_or)) {
 				if (auto it = mark.find(parent); it != mark.end())
@@ -564,11 +642,11 @@ result<tref> simplify_using_equality(tref fm) {
 	};
 	fm = pre_order<node>(fm).apply(f, visit, up);
 	if (simplification_failed) return r;
-	if (uf_stack_imbalance || uf_stack.size() != 1)
+	if (uf_stack_imbalance || uf.depth() != 0)
 		return r.with_error(code::internal_error,
 			"simplify_using_equality: union-find stack imbalance",
-			{{label::size, uf_stack.size()}});
-	DBG(assert(uf_stack.size() == 1);)
+			{{label::size, uf.depth() + 1}});
+	DBG(assert(uf.depth() == 0);)
 	LOG_DEBUG << "Atoms rewritten to their union-find representatives, "
 		<< "one scope per disjunct: " << LOG_FM(fm);
 	LOG_TRACE << "simplify_using_equality/fm: " << LOG_FM(fm);

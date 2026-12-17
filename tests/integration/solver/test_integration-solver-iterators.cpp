@@ -859,6 +859,21 @@ struct ba_wff_hooks<quad, node<PackBAs...>> {
 	}
 };
 
+// The union-find type simplify_using_equality once kept a stack of, over
+// this pack. The pack lives in this suite alone, so its copy constructor can
+// be specialised here to count the terms each copy carries; no other suite
+// sees the counter.
+static size_t copied_equality_terms = 0;
+using quad_equality_sets =
+	union_find_with_sets<bool(tref, tref), node<quad, sbf_ba>>;
+template <>
+inline quad_equality_sets::union_find_with_sets(
+	const quad_equality_sets& other)
+	: parent(other.parent), next(other.next), _comp(other._comp)
+{
+	copied_equality_terms += parent.size();
+}
+
 static_assert(assert_pack_descriptors_complete<node<quad, sbf_ba>>(),
 	"the descriptor of the test algebra quad is incomplete");
 
@@ -915,6 +930,32 @@ bool quad_holds(tref atom, const solution<qnode>& s) {
 }
 
 } // namespace
+
+TEST_SUITE("simplify_using_equality over a finite algebra") {
+
+	// Each disjunct sees the equalities of its enclosing conjunction and
+	// adds its own. Opening a disjunct once copied the whole union-find,
+	// so a formula with k disjuncts under u known terms cost k * u; a
+	// disjunct now costs only what it adds, and nothing is copied.
+	TEST_CASE("disjuncts inherit equality classes without copying them") {
+		const size_t type = quad_type_id();
+		const tref x = qtau::build_bf_variable("x", type);
+		const tref y = qtau::build_bf_variable("y", type);
+		const tref z = qtau::build_bf_variable("z", type);
+		// x = 0 && (y = 0 && (z = y || z = 0) || y != 0 && z != 0)
+		const tref f = qtau::build_wff_and(qtau::build_bf_eq_0(x),
+			qtau::build_wff_or(
+				qtau::build_wff_and(qtau::build_bf_eq_0(y),
+					qtau::build_wff_or(qtau::build_bf_eq(z, y),
+						qtau::build_bf_eq_0(z))),
+				qtau::build_wff_and(qtau::build_bf_neq_0(y),
+					qtau::build_bf_neq_0(z))));
+		copied_equality_terms = 0;
+		auto r = simplify_using_equality<qnode>(f);
+		REQUIRE(r.has_value());
+		CHECK(copied_equality_terms == 0);
+	}
+}
 
 TEST_SUITE("the minterm loop over a finite algebra") {
 
