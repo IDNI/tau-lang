@@ -1667,8 +1667,13 @@ private:
 		std::shared_ptr<const far_run<node>>* far = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
-	/// alternatives. Alternatives that are not executable are dropped from
-	/// @p alts (they could never fire in step()).
+	/// alternatives, each by the executability transform. Alternatives that
+	/// are not executable are dropped from @p alts (they could never fire in
+	/// step()). A pure always alternative the transform refutes, one that
+	/// holds for some input sequences only, is kept as a preference: its
+	/// step formula is its always body with the disjunction of the
+	/// continuations of the transformed alternatives after it, so a step
+	/// it plays leaves one of them able to answer every input.
 	/// @param aw_warm_up Lookback of the always part of the update clause
 	/// the part is revised by: the always statements of each alternative
 	/// start there (get_executable_spec).

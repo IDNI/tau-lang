@@ -1553,7 +1553,11 @@ game is solved again for the revised specification. The game starts from the val
 won from them, and its clauses then hold from the revision step on: a
 lookback reads those values, so no clause waits for a warm-up. A stream
 the run never had, input or output, takes the value 0 before the revision
-step. A revision whose game is lost from the values already played is
+step. This holds also when the game with the warm-up of its lookbacks is
+lost from the revision step: the warm-up asks no clause at a step whose
+lookback reaches before the revision, so a pending `sometimes` goal that
+reads a played step has no witness there, while the values already played
+can give it one. A revision whose game is lost from the values already played is
 skipped, and the next candidate is tried. When that game does not decide
 the revision, the game with the warm-up of its lookbacks starts from the
 values already played if it is won from them. In an LTL revision, a
@@ -1564,9 +1568,10 @@ values (see [Pointwise revision](#pointwise-revision)).
 When the game shows that the running `sometimes` goals cannot be met along
 the update, they give way to it one at a time: in the order of the running
 specification, each goal is kept when the revision with it and the goals
-kept before it would be played, that is, its game is won from the revision
-step and, as above, from the values already played (or it restarts, when
-the run has no value of a step it reads). So a goal the update rules out,
+kept before it would be played, that is, its game is won, as above, from
+the values already played (or, when the run has no value of a step it
+reads, its game is won from the revision step and it restarts). So a goal
+the update rules out,
 alone or with the values already played, does not take the others with it.
 A goal whose game is not won, or not decided, gives way. A revised specification whose strategy
 another procedure gives as a safety formula (a `qlt` update such as
@@ -5224,6 +5229,11 @@ The clauses of `update` are tried in order, and the first one that yields a revi
    - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
    - Each body becomes `b_i && aw_update`, after aligning the lookbacks of both.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
+   - Each alternative is played through its executable form, which answers every input from every
+     step it reaches. An alternative that holds only for some input sequences has none; it is played
+     at the steps where it has a solution that also keeps one of the executable alternatives after
+     it able to answer every input, so a step it plays never leaves the part without a solvable
+     alternative.
    - If `G` of the disjunction of the new bodies, together with the `F` parts of `update`, is not
      satisfiable, `update` itself is appended as the last alternative. If in that case `update`
      has no `G` part, it replaces the whole part instead.
