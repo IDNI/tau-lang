@@ -560,6 +560,25 @@ add_repl_test(adt-glued_dot_before_history_reference_hint
 	"sat x = 0. sat x = 1.%1"
 	"hint: the '.' at 1:21 ends no command"
 	FAIL_REGEX "%1:" NO_TRACE)
+# Nor does such a '.' end a definition in the specification of a sat or a
+# run (tau.tgf definitions, strictdot): f is defined by the equation
+# x.a = x.b, not by the term x followed by the commands `a = x.b` and the
+# formula. The line has no command before the sat or the run, where the
+# parser once took that split.
+add_multiline_repl_test(adt-member_path_in_sat_definition
+	"%1: F[\r\n]"
+	"type P={a:sbf,b:sbf}" "sat f(x:P) := x.a = x.b. f(y:P) && y.a = 0 && y.b = 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+add_multiline_repl_test(adt-member_path_in_sat_definition_satisfiable
+	"%1: T[\r\n]"
+	"type P={a:sbf,b:sbf}" "sat f(x:P) := x.a = x.b. f(y:P) && y.a = 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+# every y with y.a = y.b satisfies f, so o1 is 1
+add_multiline_repl_test(adt-member_path_in_run_definition
+	"o1\\[0\\] := T"
+	"type P={a:sbf,b:sbf}" "o1:tau := out console"
+	"run 1 step f(x:P) := x.a = x.b. always (o1[t] = 1 <-> (all y:P (f(y) || y.a != y.b)))"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[0\\] := F|tuple-typed")
 
 # A stream declared on an earlier line keeps its tuple type: an annotation
 # of another tuple type on it is a conflict, as a scalar one is, and not a

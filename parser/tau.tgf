@@ -3,13 +3,18 @@
 @use char classes eof, space, digit, xdigit, alpha, alnum, punct, printable,
                  any, ascii.
 
-@enable productions charvar, has_call, has_index, nosep.
+@enable productions charvar, has_call, has_index, nosep, loosedot.
 
 # The guards has_call, has_index and nosep mark the alternatives that a long
 # run of letters predicts at each of its positions: a call (it needs a '('),
 # an indexed stream (it needs a '[') and an operand of a product without a
 # separator. They are always on, except for one parse of a text that cannot
 # use them (parse_tau_text in src/tau_tree.h).
+#
+# The guards loosedot and strictdot choose how a '.' ends a definition in
+# spec (see definitions). loosedot is on and strictdot off, except for a
+# parse of a REPL line (start cli), which parse_tau_text makes with
+# loosedot off and strictdot on.
 
 # default start symbol
 #
@@ -18,7 +23,17 @@ start                  => spec.
 # start symbol posibilities:
 # spec, spec_multiline. cli, stream_def and fm_or_term (bellow)
 spec                   => [ definitions ] _ (wff | bf):main _ ['.' _].
-definitions            => (_ (rec_relation | input_def | output_def | type_def) _ '.')+.
+# Any '.' ends a definition (loosedot): `f(x) := x.g(y) := y.f(z)` holds two
+# definitions. On a REPL line a '.' ends a definition only with a space or a
+# comment before or after it, as the cli rule asks of a '.' between
+# commands (strictdot): a '.' with no space on either side, before a letter,
+# starts a member path, so `sat f(x:P) := x.a = x.b. f(y:P)` defines f by
+# the formula x.a = x.b.
+definitions[loosedot]  => (_ (rec_relation | input_def | output_def | type_def) _ '.')+.
+definitions[strictdot] => _ (rec_relation | input_def | output_def | type_def)
+                          ((__ '.' _ | '.' __)
+                           (rec_relation | input_def | output_def | type_def))*
+                          (__ '.' | '.' (space | comment)).
 
 spec_multiline         => (_ spec_part _ '.')* _ spec_part [ _ '.' ] _ | _.
 spec_part              => rec_relation | input_def | output_def | type_def
