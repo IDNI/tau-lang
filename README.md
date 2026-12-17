@@ -5276,6 +5276,18 @@ when the result stays satisfiable. If the result is not satisfiable,
 the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
 kept only when the result stays satisfiable; with none kept, `update` alone is taken.
 
+The pointwise procedure has a known limit: it keeps or drops the `G` body of an alternative whole.
+A body that is `F` with `update` is dropped as one, even when only some of its conjuncts conflict,
+and the conjuncts that `update` admits go with it. In `run always (u[t] = i1[t] && o1[t]:bv[1] = 1 &&
+o2[t]:bv[1] = o1[t]:bv[1])`, the update `always o1[t]:bv[1] = 0` leaves `o2` free: `o1` and `o2` form
+one part, its body conflicts with the update, and the update replaces it, so `o2[t] = o1[t]` is no
+longer asked although the update admits it. Keeping the conjuncts of a body that the update admits is
+not done yet. The temporal procedure first splits the `always` clauses and the invariant sides of `U`,
+`W`, `S` (left) and `R`, `T` (right) at their top-level conjunctions, so it keeps or revises each of
+those conjuncts on its own. The commitment side of a running clause that `update` meets with the same
+`U`, `W`, `S`, `R` or `T` operator is not split: it is kept whole when it stays satisfiable, and
+otherwise replaced by that of `update`.
+
 When the safety interpreter plays an update, the new specification starts in the next step
 as if it was started at time step 0 shifted to the correct time step to match the overall
 history. This means, in particular, that streams with lookback `k` only become solvable once the
