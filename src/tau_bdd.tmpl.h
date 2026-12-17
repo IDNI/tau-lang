@@ -5,6 +5,7 @@
 
 #include "tau_bdd.h"
 #include "reset_hooks.h"
+#include "global_limits.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "tau_bdd"
@@ -230,6 +231,12 @@ template<NodeType node>
 tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref v, ref h, ref l) {
 	DBG(assert(v != nullptr && h.b != nullptr && l.b != nullptr));
 	using tau = tree<node>;
+	// Every decision node asked for is a poll of the limits of the command
+	// (global_limits.h): a computation over decision variables alone builds
+	// no tree<node> node, which would poll, and a bad variable order makes
+	// the BDD exponential, so without this a limit never stops it. The poll
+	// comes before any table changes, so a limit leaves the store as it was.
+	poll_limits();
 	if (h == l) return h;
 	protect_bdd_atom<node>(v);
 	bool inv_v = false;
@@ -256,6 +263,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref v, ref h, ref l) {
 template<NodeType node>
 tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref leaf) {
 	using tau = tree<node>;
+	poll_limits();
 	// We remove the right sibling of leaf as a precaution
 	// In principle, this makes comparisons between leaf not require
 	// tau::subtree_equals
