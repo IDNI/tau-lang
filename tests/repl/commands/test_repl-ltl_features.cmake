@@ -460,8 +460,8 @@ add_repl_test(ltl_features-unrealizable_core
 	"o1\\[t\\]:bv\\[1\\] = 1 -> i1\\[t\\]:bv\\[1\\] = 0.*\n.*F o1" FAIL_REGEX "o2\\[t\\]" REQUIRES ltlsynt)
 # Every statement starts at step 0 (README "Lookback initialization"), so
 # these specifications read ahead where they once read back: the always
-# statements are read from step 1 as one group, as the always part of the
-# old spelling with o2[t-1] started there. Every subset the core checks
+# statements start at step 0 and their t+1 reads cover steps 1 onward, as
+# the always part of the old spelling with o2[t-1] did from step 1. Every subset the core checks
 # keeps that start, so o1[t+1] = 1 never meets o1[0] = 0, while
 # o3[t+1] = 1 meets o3[1] = 0. The spelling with o2[t-1] reads before step
 # 0 and is refused (temporal_commands-unrealizable_core_read_before_step_0).

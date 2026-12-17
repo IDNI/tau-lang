@@ -32,7 +32,7 @@
 # second review: a negated sometimes nested in a statement
 # refused at step 0 (no value of the read decides it; the rule gives F): sat F refused | (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)
 # second review: a forward read beside alternatives
-# the rule gives F at step 0: sat T refused | ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)
+sat F refused | ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)
 # third review: rewritten twice, the same (the corpus check rewrites each
 # result again)
 # refused at step 0 (a value of the read decides it): sat T | F (o1[t-1]=o1[t]) && ((G o3[t]=0) || (G o2[t]=0))
