@@ -2117,7 +2117,11 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
   that no exchange moves it under (`G(all x:sbf F(i1[t]:sbf = x))`), or
   reading a fixed step or an uninterpreted constant, it has no proposition,
-  and the answer is UNKNOWN. A semantic negation `-φ` under a data quantifier
+  and the answer is UNKNOWN. This is a gap in Tau, not an error in the
+  formula: such a quantifier keeps its meaning (under an `always` it may
+  pick a fresh value at each step), but no procedure decides it yet, and
+  the UNKNOWN stands in for a verdict until one is added, so that no wrong
+  answer is given meanwhile. A semantic negation `-φ` under a data quantifier
   whose operand reads the quantified variable is folded only when `φ` is
   realizable for every value of it or for none (see
   [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation));
