@@ -65,8 +65,9 @@ struct program_set_negative {
 /**
  * @brief A parameter of a program-set expression: an uninterpreted
  * constant `<:c>` of one of its literals, a constant symbol of the
- * signature that is never quantified. One name is one parameter in every
- * literal it appears in.
+ * signature that is never quantified. One name at one type is one parameter
+ * in every literal it appears in; the same name at another type is another
+ * parameter, as the type is part of the constant.
  * @tparam node Tree node type.
  */
 template <NodeType node>
