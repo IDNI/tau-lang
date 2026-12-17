@@ -363,7 +363,7 @@ add_repl_test(normalize_cmd-fp_two_step_cycle_without_base_rules
 # the same, which is the fixed point.
 add_repl_test(normalize_cmd-fp_call_and_its_boole_expansion
 	"g[n](x):sbf := (g[n-1](x) & x) | (g[n-1](x) & x'). normalize g(y:sbf) fallback y:sbf"
-	"%1: g\\[0\\]\\(0\\)y'\\|g\\[0\\]\\(1\\)y[\r\n]"
+	"%1: g\\[0\\]\\(0\\)y(:sbf)?'\\|g\\[0\\]\\(1\\)y[\r\n]"
 	FAIL_REGEX "could not be decided|Error")
 # rotate(0,0,1) is 1, 0, 0, 1, ...: its next value is the one of (0,1,0),
 # not one of its own, so two equal values are not a fixed point.
@@ -589,7 +589,7 @@ add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
 # type the occurrences outside it. The browser REPL page echoes the command,
 # so a cast is looked for in the answer only.
 add_repl_test(normalize_cmd-identity_cast_qlt
-	"n x:qlt < (qlt) y:qlt" "%1[^%]*: x < y" NO_TRACE FAIL_REGEX "Error|%1[^\n]*[(]qlt[)]")
+	"n x:qlt < (qlt) y:qlt" "%1[^%]*: x:qlt < y" NO_TRACE FAIL_REGEX "Error|%1[^\n]*[(]qlt[)]")
 add_repl_test(normalize_cmd-identity_cast_sbf_sat
 	"sat (sbf) x:sbf = 0 && x:sbf != 0" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
 add_repl_test(normalize_cmd-identity_cast_qint_sat
@@ -599,7 +599,7 @@ add_repl_test(normalize_cmd-identity_cast_qlt_solve
 	FAIL_REGEX "Error|UNKNOWN")
 # bitvectors folded their own identity casts already: the control
 add_repl_test(normalize_cmd-identity_cast_bv
-	"n (bv[8]) x:bv[8] = {0}:bv[8]" "%1[^%]*: x = 0" NO_TRACE FAIL_REGEX "Error|[(]bv")
+	"n (bv[8]) x:bv[8] = {0}:bv[8]" "%1[^%]*: x:bv\\[8\\] = 0" NO_TRACE FAIL_REGEX "Error|[(]bv")
 
 # GitHub #120: a chain of bitvector definitions read by two guards folds to
 # constants in either conjunct order (the equality propagation orders the
@@ -698,11 +698,11 @@ add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_moves_down
 	FAIL_REGEX "required width exceeds"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
-	"n x:bv[8] - y <= z" "%1: z !< x-y\n"
+	"n x:bv[8] - y <= z" "%1: z:bv\\[8\\] !< x-y\n"
 	FLAGS --bv-widening REQUIRES bv)
 # widening off: no cast anywhere
 add_repl_test(normalize_cmd-bv_modular_variable_shift
-	"n (x:bv[8] << y) + z <= k" "%1: k !< \\(x<<y\\)\\+z\n"
+	"n (x:bv[8] << y) + z <= k" "%1: k:bv\\[8\\] !< \\(x<<y\\)\\+z\n"
 	FLAGS --bv-widening=false REQUIRES bv)
 # With widening, both comparisons of an interval are printed at the one
 # width the interval needs, three bits for the sum here. The lower
@@ -752,7 +752,7 @@ add_repl_test(normalize_cmd-qlt_pinned_neq_solve
 add_repl_test(normalize_cmd-qlt_pinned_neq_closed
 	"normalize ex a:qlt ex b:qlt ex c:qlt ((((a <= c) && (c <= a) && (b <= c)) || ((a <= c) && (c <= a) && (b < c))) && (c != a))" ": F")
 add_repl_test(normalize_cmd-qlt_pinned_neq_residual
-	"normalize ex x:qlt (a:qlt <= x && x <= a && x != b:qlt)" ": a != b")
+	"normalize ex x:qlt (a:qlt <= x && x <= a && x != b:qlt)" ": a:qlt != b")
 
 # GitHub #149: fex / fall are evaluated before any substitution can cross their
 # binder, on every command, so a binder never captures a variable of the same
@@ -768,9 +768,9 @@ add_repl_test(normalize_cmd-fex_equals_body
 # eliminated by density, ex x (L <= x <= U && x != c) being
 # L < U || (L = U && L != c), and L < U when a bound is strict.
 add_repl_test(normalize_cmd-qlt_density_residual
-	"normalize ex x:qlt (a:qlt <= x && x <= b:qlt && x != c:qlt)" ": a < b \\|\\| a = b && [ab] != c")
+	"normalize ex x:qlt (a:qlt <= x && x <= b:qlt && x != c:qlt)" ": a:qlt < b \\|\\| a:qlt = b && [ab]:qlt != c")
 add_repl_test(normalize_cmd-qlt_density_strict
-	"normalize ex x:qlt (a:qlt < x && x <= b:qlt && x != c:qlt && x != d:qlt)" ": a < b\n")
+	"normalize ex x:qlt (a:qlt < x && x <= b:qlt && x != c:qlt && x != d:qlt)" ": a:qlt < b\n")
 add_repl_test(normalize_cmd-qlt_density_closed_some
 	"normalize ex a:qlt ex b:qlt ex x:qlt (a <= x && x <= b && x != a && x != b)" ": T")
 add_repl_test(normalize_cmd-qlt_density_closed_all
@@ -994,7 +994,7 @@ add_repl_test(normalize_cmd-qlt_neq-constant_singleton
 	": (a != \\{ 1 \\}:qlt|\\{ 1 \\}:qlt != a)")
 add_repl_test(normalize_cmd-qlt_neq-symbolic_singleton
 	"normalize ex x (a:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt)"
-	": (a != b|b != a)")
+	": (a:qlt != b|b:qlt != a)")
 
 # A bound variable left untyped when its scope closes is tau, and so is the
 # free variable it equals: `y:sbf` outside the quantifier is a mismatch
@@ -1105,7 +1105,7 @@ add_repl_test(normalize_cmd-bound_capture "n ex \\$c (\\$c = 0)" "%[0-9]+: T")
 # Shannon expansion over every part, 48 s for six parts).
 add_repl_test(normalize_cmd-block_over_disjoint_parts
 	"n all x1,x2,x3,x4,x5,x6 (((x1:sbf a1:sbf != 0 && c1:sbf = 0) || (x1' b1:sbf != 0 && d1:sbf = 0)) || ((x2:sbf a2:sbf != 0 && c2:sbf = 0) || (x2' b2:sbf != 0 && d2:sbf = 0)) || ((x3:sbf a3:sbf != 0 && c3:sbf = 0) || (x3' b3:sbf != 0 && d3:sbf = 0)) || ((x4:sbf a4:sbf != 0 && c4:sbf = 0) || (x4' b4:sbf != 0 && d4:sbf = 0)) || ((x5:sbf a5:sbf != 0 && c5:sbf = 0) || (x5' b5:sbf != 0 && d5:sbf = 0)) || ((x6:sbf a6:sbf != 0 && c6:sbf = 0) || (x6' b6:sbf != 0 && d6:sbf = 0)))"
-	"%1: [^\r\n]*(a6 b6|b6 a6) != 0" TIMEOUT 60)
+	"%1: [^\r\n]*(a6(:sbf)? b6|b6(:sbf)? a6) != 0" TIMEOUT 60)
 
 # A fallback belongs to a fixed-point call, written without an index: an
 # indexed call with a fallback is refused, not read as the fixed-point call.

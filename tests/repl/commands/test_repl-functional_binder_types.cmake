@@ -16,7 +16,7 @@ add_repl_test(functional_binder_types-fex_beside_free_variable_in_cast
 add_repl_test(functional_binder_types-fall_beside_free_variable
 	"sat x:bv[1] = 0 && (fall x:sbf x) = 0" "%1: T[\r\n]")
 add_repl_test(functional_binder_types-fall_beside_free_variable_normalized
-	"n (fall x:bv[8] x) = 0 && x:sbf = 0" "%1: x = 0[\r\n]")
+	"n (fall x:bv[8] x) = 0 && x:sbf = 0" "%1: x:sbf = 0[\r\n]")
 
 # the type of the bound x does not reach the free x, which is of type tau:
 # tau has elements strictly between 0 and 1
