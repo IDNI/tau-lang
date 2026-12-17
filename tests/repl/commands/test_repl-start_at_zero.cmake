@@ -9,7 +9,7 @@
 include(add_repl_test)
 
 # a refusal, never a verdict
-set(_zero_verdict ": [TF]([\r\n]|$)|Assertion|Segmentation fault|terminate called")
+set(_zero_verdict ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
 
 # ── a forward read beside since: the always statements start together ──────
 
