@@ -505,12 +505,12 @@ set(_block_a "always o7\\[t\\]:tau = \\{ always \\{ a \\}:sbf o9\\[t\\]:sbf = 0 
 set(_block_one "always o7\\[t\\]:tau' = 0")
 add_multiline_repl_test(constant_solve-run_input_block_below_a_stream_reads_the_value_a
 	"o2\\[0\\] *:= ${_block_a}[\r\n]"
-	STDIN "run 1 steps always o1[t]:sbf = <:c>:sbf && <:c>:sbf = {a}:sbf && o2[t]:tau = i1[t]:tau.\\n${_block_input}.\\nq\\nq\\n"
+	STDIN "run 1 steps always (o1[t]:sbf = <:c>:sbf && <:c>:sbf = {a}:sbf && o2[t]:tau = i1[t]:tau).\\n${_block_input}.\\nq\\nq\\n"
 	FAIL_REGEX "refused|rror|Assertion|Segmentation fault|terminate called"
 	REQUIRES sbf)
 add_multiline_repl_test(constant_solve-run_input_block_below_a_stream_reads_the_value_zero
 	"o2\\[0\\] *:= ${_block_one}[\r\n]"
-	STDIN "run 1 steps always o1[t]:sbf = <:c>:sbf && <:c>:sbf = 0:sbf && o2[t]:tau = i1[t]:tau.\\n${_block_input}.\\nq\\nq\\n"
+	STDIN "run 1 steps always (o1[t]:sbf = <:c>:sbf && <:c>:sbf = 0:sbf && o2[t]:tau = i1[t]:tau).\\n${_block_input}.\\nq\\nq\\n"
 	FAIL_REGEX "refused|rror|Assertion|Segmentation fault|terminate called"
 	REQUIRES sbf)
 
@@ -520,7 +520,7 @@ add_multiline_repl_test(constant_solve-run_input_block_below_a_stream_reads_the_
 # was refused, since the run chose no value for it.
 add_multiline_repl_test(constant_solve-run_constant_folded_away_has_its_default
 	"<:c>(:sbf)? := 0[\r\n].*o2\\[0\\] *:= T[\r\n]"
-	STDIN "run 1 steps always o2[t]:tau = i1[t]:tau && (o1[t]:sbf = <:c>:sbf || o1[t]:sbf != <:c>:sbf).\\n<:c>:sbf = 0.\\nq\\nq\\n"
+	STDIN "run 1 steps always (o2[t]:tau = i1[t]:tau && (o1[t]:sbf = <:c>:sbf || o1[t]:sbf != <:c>:sbf)).\\n<:c>:sbf = 0.\\nq\\nq\\n"
 	FAIL_REGEX "refused|rror|Assertion|Segmentation fault|terminate called"
 	REQUIRES sbf)
 

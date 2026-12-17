@@ -122,7 +122,7 @@ add_multiline_repl_test(two_type_split-refused_set_stream_is_not_kept
 # value is refused, and the step asks again (the next line is i1[0]).
 add_multiline_repl_test(two_type_split-set_as_a_tau_input_value_is_refused
 	"No variable or stream holds a set of programs: the value of a stream of type tau.*o1[[]0[]] := T"
-	NO_FAIL_REGEX STDIN "run o1[t]:tau = i1[t]:tau.\\n{ {T}:tau }.\\nT.\\n")
+	NO_FAIL_REGEX STDIN "run always (o1[t]:tau = i1[t]:tau).\\n{ {T}:tau }.\\nT.\\n")
 
 # A formula constant that calls a definition of the session reads the
 # definitions in force when its command runs, as the main formula of a

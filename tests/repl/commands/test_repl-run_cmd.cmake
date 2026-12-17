@@ -526,18 +526,18 @@ add_repl_test(run_cmd-ltl_aba_execution-g12_10_bv_alternating_6steps
 # pending path repeatedly and prints an output per step.
 add_multiline_repl_test(run_cmd-steps
 	"o\\[0\\] := T"
-	NO_FAIL_REGEX STDIN "run o[t] = i[t].\\nT.\\nF.\\nq\\nq\\n")
+	NO_FAIL_REGEX STDIN "run always (o[t] = i[t]).\\nT.\\nF.\\nq\\nq\\n")
 
 # The per-step prompt carries the stream name, time point and BA type, built in
 # continue_running() from the awaiting repl_pending_input_stream.
 add_multiline_repl_test(run_cmd-prompt_label
 	"i\\[0\\] : tau :="
-	NO_FAIL_REGEX STDIN "run o[t] = i[t].\\nT.\\nq\\nq\\n")
+	NO_FAIL_REGEX STDIN "run always (o[t] = i[t]).\\nT.\\nq\\nq\\n")
 
 # Successive steps advance the time point in both the prompt and the output.
 add_multiline_repl_test(run_cmd-advances_time_point
 	"o\\[1\\] := F"
-	NO_FAIL_REGEX STDIN "run o[t] = i[t].\\nT.\\nF.\\nq\\nq\\n")
+	NO_FAIL_REGEX STDIN "run always (o[t] = i[t]).\\nT.\\nF.\\nq\\nq\\n")
 
 # --- more than one console input stream in a single step ---------------------
 # read() aborts the whole step at the FIRST stream with no value yet, so a step
@@ -548,17 +548,17 @@ add_multiline_repl_test(run_cmd-advances_time_point
 # input lines per step and then use the wrong values.
 add_multiline_repl_test(run_cmd-two_input_streams
 	"o1\\[0\\] := T"
-	NO_FAIL_REGEX STDIN "run (o1[t] = i1[t]) && (o2[t] = i2[t]).\\nT.\\nF.\\nq\\nq\\n")
+	NO_FAIL_REGEX STDIN "run always ((o1[t] = i1[t]) && (o2[t] = i2[t])).\\nT.\\nF.\\nq\\nq\\n")
 
 add_multiline_repl_test(run_cmd-two_input_streams-second_value
 	"o2\\[0\\] := F"
-	NO_FAIL_REGEX STDIN "run (o1[t] = i1[t]) && (o2[t] = i2[t]).\\nT.\\nF.\\nq\\nq\\n")
+	NO_FAIL_REGEX STDIN "run always ((o1[t] = i1[t]) && (o2[t] = i2[t])).\\nT.\\nF.\\nq\\nq\\n")
 
 # Two streams, two steps: the re-delivered value must be dropped once the step
 # it belongs to completes, otherwise step 1 silently reuses step 0's inputs.
 add_multiline_repl_test(run_cmd-two_input_streams-next_step
 	"o1\\[1\\] := F"
-	NO_FAIL_REGEX STDIN "run (o1[t] = i1[t]) && (o2[t] = i2[t]).\\nT.\\nF.\\nF.\\nT.\\nq\\nq\\n")
+	NO_FAIL_REGEX STDIN "run always ((o1[t] = i1[t]) && (o2[t] = i2[t])).\\nT.\\nF.\\nF.\\nT.\\nq\\nq\\n")
 
 # --- rejected value re-asks the same step -----------------------------------
 # An unparseable value leaves the step unsatisfied. continue_running() is
@@ -567,22 +567,22 @@ add_multiline_repl_test(run_cmd-two_input_streams-next_step
 # the parse error is the expected output.
 add_multiline_repl_test(run_cmd-retry_on_bad_value
 	"failed to parse the input value for the stream"
-	NO_FAIL_REGEX STDIN "run o[t] = i[t].\\nzzz.\\nq\\nq\\n")
+	NO_FAIL_REGEX STDIN "run always (o[t] = i[t]).\\nzzz.\\nq\\nq\\n")
 
 # --- a value written as a spec constant -------------------------------------
 # `{ v }:T` reads as v when T is the stream's type or its family.
 add_multiline_repl_test(run_cmd-braced_value-qlt
 	"o1\\[0\\] := 3"
-	STDIN "run o1[t]:qlt = i1[t]:qlt.\\n{3}:qlt\\n")
+	STDIN "run always (o1[t]:qlt = i1[t]:qlt).\\n{3}:qlt\\n")
 add_multiline_repl_test(run_cmd-braced_value-qint
 	"o1\\[0\\] := \\[1, 2\\)"
-	STDIN "run o1[t]:qint = i1[t]:qint.\\n{ [1,2) }:qint\\n")
+	STDIN "run always (o1[t]:qint = i1[t]:qint).\\n{ [1,2) }:qint\\n")
 add_multiline_repl_test(run_cmd-braced_value-bv
 	"o1\\[0\\] := \\{ 1 \\}"
-	STDIN "run o1[t]:bv[8] = i1[t]:bv[8].\\n{ #x01 }:bv[8]\\n")
+	STDIN "run always (o1[t]:bv[8] = i1[t]:bv[8]).\\n{ #x01 }:bv[8]\\n")
 add_multiline_repl_test(run_cmd-braced_value-bv_family
 	"o1\\[0\\] := \\{ 1 \\}"
-	STDIN "run o1[t]:bv[8] = i1[t]:bv[8].\\n{ #x01 }:bv\\n")
+	STDIN "run always (o1[t]:bv[8] = i1[t]:bv[8]).\\n{ #x01 }:bv\\n")
 # A bare 1 given to a bv input is all ones, as in a formula; the number one is
 # braced. A run writes each value so that an input reads it back: all ones as
 # a number, the number one braced. At bv[1] the two are one value, written 1.
@@ -599,15 +599,15 @@ add_multiline_repl_test(run_cmd-bv1_bare_one_is_the_number_one
 	STDIN "run 1 steps G(o1[t]:bv[1] = i1[t]:bv[1])\\n1\\nq\\n")
 add_multiline_repl_test(run_cmd-braced_value-sbf
 	"o1\\[0\\] := x"
-	STDIN "run o1[t]:sbf = i1[t]:sbf.\\n{ x }:sbf\\n")
+	STDIN "run always (o1[t]:sbf = i1[t]:sbf).\\n{ x }:sbf\\n")
 add_multiline_repl_test(run_cmd-braced_value-tau
 	"o1\\[0\\] := T"
-	STDIN "run o1[t]:tau = i1[t]:tau.\\n{ ex x x = 0 }:tau.\\n")
+	STDIN "run always (o1[t]:tau = i1[t]:tau).\\n{ ex x x = 0 }:tau.\\n")
 # A type that is not the stream's is refused, and the same step is asked again:
 # the bare value on the next line is the value of i1[0].
 add_multiline_repl_test(run_cmd-braced_value-other_type
 	"the type of the input value is not the type of the stream.*o1\\[0\\] := 3"
-	NO_FAIL_REGEX STDIN "run o1[t]:qlt = i1[t]:qlt.\\n{3}:qint\\n3\\n")
+	NO_FAIL_REGEX STDIN "run always (o1[t]:qlt = i1[t]:qlt).\\n{3}:qint\\n3\\n")
 
 # --- a tau value equal to 1 or 0 is written canonically on every route ------
 # A tau value is a formula or a term {...} (decision 12): one equal to 1 is
@@ -824,13 +824,13 @@ add_repl_test(run_cmd-mirror_03_always_alt
 # o2 repeats o1 one step late from the initial zeros, so o2[1] is 0 and o2
 # becomes 1 at a later step.
 add_repl_test(run_cmd-delay_chain_initial_conditions_sometimes
-	"o1:tau := out console. o2:tau := out console. run 6 steps (always o1[0] = 0 && o2[0] = 0 && ([t > 0] -> o2[t] = o1[t-1])) && (sometimes o2[t] = 1)."
+	"o1:tau := out console. o2:tau := out console. run 6 steps (always (o1[0] = 0 && o2[0] = 0 && ([t > 0] -> o2[t] = o1[t-1]))) && (sometimes o2[t] = 1)."
 	"o1\\[0\\] := F.*o2\\[0\\] := F.*o2\\[1\\] := F.*o2\\[[2-5]\\] := T" REQUIRES ltlsynt)
 add_repl_test(run_cmd-delay_chain_initial_conditions_sometimes_bv
-	"o1:bv[2] := out console. o2:bv[2] := out console. run 6 steps (always o1[0]:bv[2] = 0 && o2[0]:bv[2] = 0 && ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])) && (sometimes o2[t]:bv[2] = 1)."
+	"o1:bv[2] := out console. o2:bv[2] := out console. run 6 steps (always (o1[0]:bv[2] = 0 && o2[0]:bv[2] = 0 && ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2]))) && (sometimes o2[t]:bv[2] = 1)."
 	"o1\\[0\\] := 0.*o2\\[0\\] := 0.*o2\\[1\\] := 0.*o2\\[[2-5]\\] := 3" REQUIRES ltlsynt bv)
 add_repl_test(run_cmd-initial_value_constant_stream_with_sometimes
-	"o1:tau := out console. o2:tau := out console. run 4 steps (always o1[0] = 0 && ([t > 0] -> o1[t] = o1[t-1])) && (sometimes o2[t] = 1)."
+	"o1:tau := out console. o2:tau := out console. run 4 steps (always (o1[0] = 0 && ([t > 0] -> o1[t] = o1[t-1]))) && (sometimes o2[t] = 1)."
 	"o1\\[0\\] := F.*o1\\[1\\] := F.*o1\\[2\\] := F.*o1\\[3\\] := F" REQUIRES ltlsynt)
 
 # ── A literal normalization drops reads before step 0 ─────────────────────────
@@ -889,10 +889,10 @@ add_repl_test(run_cmd-nothing_to_continue "run" "no run to continue" NO_FAIL_REG
 
 # run reports a dead time constraint before it starts (GitHub #204).
 add_repl_test(run_cmd-dead_time_constraint_warns
-	"o1:sbf := out console. run 3 steps always ([t = 0] -> o1[t] = 1) && ([t >= 1] -> o1[t] = o1[t-1])."
+	"o1:sbf := out console. run 3 steps always (([t = 0] -> o1[t] = 1) && ([t >= 1] -> o1[t] = o1[t-1]))."
 	"never holds.*\\[t = 0\\].*o1\\[0\\] :=")
 add_repl_test(run_cmd-fixed_positions_quiet
-	"o1:sbf := out console. run 3 steps always (o1[0] = 1) && ([t >= 1] -> o1[t] = o1[t-1])."
+	"o1:sbf := out console. run 3 steps always ((o1[0] = 1) && ([t >= 1] -> o1[t] = o1[t-1]))."
 	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1" FAIL_REGEX "never holds")
 # A time constraint is decided on the clock of the run and gives its clause
 # no warm-up: a clause that reads no step before t starts at step 0 (README,

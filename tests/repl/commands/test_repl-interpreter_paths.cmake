@@ -370,7 +370,7 @@ add_multiline_repl_test(interpreter_paths-clock_compositional_part
 # with a step budget as without one.
 add_multiline_repl_test(interpreter_paths-step_budget_rejected_value_reasks
 	"failed to parse the input value for the stream.*o\\[1\\] := F"
-	STDIN "run 3 steps o[t] = i[t].\\nT.\\nzzz.\\nF.\\nT.\\nq\\nq\\n"
+	STDIN "run 3 steps always (o[t] = i[t]).\\nT.\\nzzz.\\nF.\\nT.\\nq\\nq\\n"
 	NO_FAIL_REGEX)
 
 # --- specification files ---------------------------------------------------------
@@ -546,7 +546,7 @@ endif()
 # with o2 = 0 gives u = T.
 add_multiline_repl_test(interpreter_paths-update_stream_takes_max_value
 	"o2\\[0\\] := F\n.*u\\[0\\] +:= T\n.*u\\[1\\] +:= T\n"
-	STDIN "run 2 steps u[t] & o2[t] = 0 && o1[t] = 0.\\n\\n\\nq\\nq\\n")
+	STDIN "run 2 steps always (u[t] & o2[t] = 0 && o1[t] = 0).\\n\\n\\nq\\nq\\n")
 
 # The this stream after an update whose part keeps two alternatives: the
 # conditional alternative i2 = 0 is the one the step follows.
@@ -672,7 +672,7 @@ add_multiline_repl_test(interpreter_paths-update_time_constraint_starts_with_its
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
 add_multiline_repl_test(interpreter_paths-update_time_constraint_beside_a_revised_part
 	"o3\\[0\\] := 1\n.*Updated specification[^\n]*\n.*o3\\[1\\] := 0\n.*o3\\[2\\] := 0\n.*o3\\[3\\] := 0\n.*o3\\[4\\] := 0\n"
-	STDIN "run 5 steps always u[t] = i1[t] && o3[t]:bv[1] = 1.\\nalways ([t>=2] && o3[t-2]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 5 steps always (u[t] = i1[t] && o3[t]:bv[1] = 1).\\nalways ([t>=2] && o3[t-2]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
 add_multiline_repl_test(interpreter_paths-later_update_time_constraint_starts_with_its_clause
 	"Updated specification[^\n]*\n.*o3\\[2\\] := 1\n.*o3\\[3\\] := 1\n.*o3\\[4\\] := 1\n.*o3\\[5\\] := 1\n"
@@ -691,15 +691,15 @@ add_multiline_repl_test(interpreter_paths-update_fixed_step_in_the_warm_up_of_it
 # from step 2 on beside o3[0] = 0, read as o3[1].
 add_multiline_repl_test(interpreter_paths-revised_fixed_step_in_the_warm_up_of_its_clause
 	"o3\\[0\\] := 0\n.*Updated specification[^\n]*\n.*o3\\[1\\] := 1\n.*o4\\[1\\] := 0\n.*o3\\[2\\] := 0\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 0\n"
-	STDIN "run 4 steps always u[t] = i1[t] && o3[t]:bv[1] = 0.\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 4 steps always (u[t] = i1[t] && o3[t]:bv[1] = 0).\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
 add_multiline_repl_test(interpreter_paths-later_revised_fixed_step_in_the_warm_up_of_its_clause
 	"Updated specification[^\n]*\n.*o3\\[2\\] := 0\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 1\n.*o4\\[3\\] := 0\n.*o3\\[4\\] := 0\n.*o4\\[4\\] := 0\n.*o3\\[5\\] := 0\n"
-	STDIN "run 6 steps always u[t] = i1[t] && o3[t]:bv[1] = 0.\\nF.\\nalways (o3[1]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-2]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 6 steps always (u[t] = i1[t] && o3[t]:bv[1] = 0).\\nF.\\nalways (o3[1]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-2]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
 add_multiline_repl_test(interpreter_paths-revised_part_keeps_its_rule_after_the_warm_up
 	"o3\\[0\\] := 1\n.*Updated specification[^\n]*\n.*o3\\[1\\] := 0\n.*o4\\[1\\] := 0\n.*o3\\[2\\] := 1\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 1\n.*o4\\[3\\] := 0\n.*o3\\[4\\] := 1\n"
-	STDIN "run 5 steps always u[t] = i1[t] && o3[t]:bv[1] = 1.\\nalways (o3[0]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 5 steps always (u[t] = i1[t] && o3[t]:bv[1] = 1).\\nalways (o3[0]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
 
 # A realizable update whose goal is a disjunction keeps its value: the tau

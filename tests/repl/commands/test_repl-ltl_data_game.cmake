@@ -148,7 +148,7 @@ add_data_game_run_test(decides_before_the_abstraction_run
 # with no formula regions (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the
 # tests) the abstraction gives the verdict
 add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
-	"realizable (sometimes (o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4]) && (always ([t > 0] -> o5[t]:bv[4] = o5[t-1]:bv[4]))."
+	"realizable (sometimes ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4])) && (always ([t > 0] -> o5[t]:bv[4] = o5[t-1]:bv[4]))."
 	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
 	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
@@ -245,7 +245,7 @@ add_data_game_run_test(revision_starts_from_formula_regions
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
 # the same over class codes: o2 stays nonzero, and Y after an i1 of X
 add_data_game_run_test(revision_starts_from_class_codes
-	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (i1[t-1]:sbf = {X}:sbf -> o2[t]:sbf = {Y}:sbf)))) && (sometimes o1[t]:sbf < {X}:sbf && o1[t]:sbf != 0).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways (o2[t]:sbf != 0).\\nF.\\nF.\\nF.\\nq\\n"
+	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (i1[t-1]:sbf = {X}:sbf -> o2[t]:sbf = {Y}:sbf)))) && (sometimes (o1[t]:sbf < {X}:sbf && o1[t]:sbf != 0)).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways (o2[t]:sbf != 0).\\nF.\\nF.\\nF.\\nq\\n"
 	"Updated specification[^\n]*\n.*o2\\[3\\] := Y\n.*o2\\[4\\] := Y"
 	"does not keep|is not won from|o2\\[[3-6]\\] := 0|no strategy|unsat")
 
@@ -258,18 +258,18 @@ add_data_game_run_test(revision_starts_from_class_codes
 # running o1 = 1 stays.
 set(DG_CLAUSE_LOOP_REFUSALS "nested in an always or sometimes clause cannot be executed|no alternative of the specification part has an executable continuation")
 add_data_game_run_test(revision_keeps_the_spec_beside_a_nested_goal
-	"run 5 steps u[t] = i1[t] && o1[t]:bv[1] = 1.\\nG (o3[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 0)).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	"run 5 steps always (u[t] = i1[t] && o1[t]:bv[1] = 1).\\nG (o3[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 0)).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*\n.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1.*o1\\[4\\] := 1"
 	"o1\\[[1-4]\\] := 0|no update was performed|No solution found|UNKNOWN|${DG_CLAUSE_LOOP_REFUSALS}")
 # the F below the implication is no goal of the revised specification
 add_data_game_run_test(revision_adds_no_nested_goal
-	"run 3 steps u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1].\\nG (i2[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)).\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
+	"run 3 steps always (u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1]).\\nG (i2[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)).\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
 	"Updated specification[^\n]*i2\\[t\\]"
 	"Updated specification[^\n]*\\) && F o1\\[t\\]:bv\\[1\\] = 1[\r\n]|no update was performed|${DG_CLAUSE_LOOP_REFUSALS}")
 # F G (o1 = 1) has no always part: o2 = o1 and o1[2] = 0 stay, and o1 is 1
 # for ever after some step
 add_data_game_run_test(revision_keeps_the_spec_beside_an_eventual_always
-	"run 5 steps u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1] && o1[2]:bv[1] = 0.\\nF G (o1[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	"run 5 steps always (u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1] && o1[2]:bv[1] = 0).\\nF G (o1[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*\n.*(o1\\[2\\] := 0[\r\n].*o2\\[2\\] := 0|o2\\[2\\] := 0[\r\n].*o1\\[2\\] := 0).*o2\\[4\\] :="
 	"o1\\[2\\] := 1|no update was performed|No solution found|UNKNOWN|${DG_CLAUSE_LOOP_REFUSALS}")
 
