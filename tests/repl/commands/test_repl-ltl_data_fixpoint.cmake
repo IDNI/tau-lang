@@ -91,7 +91,7 @@ add_test(NAME "test_repl-ltl_data_fixpoint-readme_does_not_name_it"
 tau_repl_measure_case("test_repl-ltl_data_fixpoint-readme_does_not_name_it")
 add_test(NAME "test_repl-ltl_data_fixpoint-readme_control_keeps_other_caps"
 	COMMAND "${CMAKE_COMMAND}" "-DFILE=${CMAKE_SOURCE_DIR}/README.md"
-	"-DMUST=`--ltl-max-game-aps` as 30, and `--tref-budget-soft` takes 1 to 100"
+	"-DMUST=check, and `--ltl-max-game-aps` as 30); and the two gc knobs keep their"
 	-P "${CMAKE_CURRENT_LIST_DIR}/../check_readme_text.cmake")
 tau_repl_measure_case("test_repl-ltl_data_fixpoint-readme_control_keeps_other_caps")
 add_test(NAME "test_repl-ltl_data_fixpoint-demos_readme_names_ltlsynt_error"
