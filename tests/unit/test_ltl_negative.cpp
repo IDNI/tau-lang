@@ -372,6 +372,30 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		// after it is no input
 		CHECK(at("sat o1[t] = 0 && # add a condition || x", 39)
 			== "the input ends with '&&', which needs an operand after it");
+		// a '.' with no space on either side ends no command
+		CHECK(at("sat x = 0.q", 10) == "the '.' at 1:10 ends no command: "
+			"a '.' with no space before or after it never does (before a "
+			"letter it starts a member path, as in x.a); write a space "
+			"after a '.' that ends a command");
+		CHECK(at("x = y.%1", 6).starts_with("the '.' at 1:6 ends no command"));
+		CHECK(at("sat x = 0 .q", 11).empty());
+		CHECK(at("sat x = 0. q", 11).empty());
+		CHECK(at("sat x = 0.q", 4).empty());
+		// ... nor a definition of a REPL sat or run
+		CHECK(at("sat f(x) := x = 0.g(y)", 18).starts_with(
+			"the '.' at 1:18 ends no command"));
+		// a '.' before what starts no command is no separator: no hint
+		CHECK(at("sat x.1 = 0", 6).empty());
+		CHECK(at("sat x.(a) = 0", 6).empty());
+		CHECK(at("sat x..a = 0", 7).empty());
+		// a '(' after a definition starts its main formula
+		CHECK(at("sat f(x):=x.(f(y))", 12).starts_with(
+			"the '.' at 1:12 ends no command"));
+		CHECK(at("sat f(x):=x. g(x):=x.(g(y))", 21).starts_with(
+			"the '.' at 1:21 ends no command"));
+		// ... but not a ':=' in an earlier command or definition
+		CHECK(at("f(x):=x. sat x.(a) = 0", 15).empty());
+		CHECK(at("sat f(x):=x. x.(a) = 0", 15).empty());
 	}
 
 	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {

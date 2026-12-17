@@ -264,9 +264,12 @@ inline std::string trailing_operator(const std::string& text) {
  * with an operator (the parser stopped at the end), an unknown non-numeric
  * type annotation (against the configured pack's type names and the
  * declared ones), and an operand missing right where the parser stopped
- * inside the input (`(x=)`). A missing `.` gets no hint: every start symbol
- * that reaches here takes the final `.` as optional, so it never causes a
- * parse error. Pure: no side effects.
+ * inside the input (`(x=)`), and a command (a word or a history reference)
+ * or, after a definition, a formula in brackets right after a '.' that has
+ * no space on either side (`sat x = 0.q`, `sat f(x) := x.(f(y))`), which
+ * ends no command. A missing `.` gets no hint: every start symbol that
+ * reaches here takes the final `.` as optional, so it never causes a parse
+ * error. Pure: no side effects.
  * @tparam node Node type supplying `node::ba::type_names()` and
  * `node::ba::types_joined()`.
  * @param formula Raw formula text that failed to parse.
@@ -444,6 +447,46 @@ inline std::string classify_parse_error(const std::string& formula,
 				+ position(formula, stop);
 		}
 	}
+
+	// A '.' with no space before or after it ends no command (tau.tgf cli;
+	// directly before a letter it starts a member path, `x.a`): a command
+	// written right after it, as in `sat x = 0.q`, is no part of the term
+	// before it, and the parser gives up at its first character. Only a
+	// letter (a command word or a name) or a '%' (a history reference) is
+	// taken for the start of such a command, and a '(' after a ':=' (the
+	// main formula after a definition, `sat f(x) := x.(f(y))`): at a digit
+	// (`sat x.1 = 0`), a '(' with no ':=' before it in its command (`x.(a)`,
+	// `f(x) := x. x.(a)`) or after a second '.' (`x..a`) the '.' was not
+	// meant to end a command, and a space would not mend the line.
+	const auto starts_command = [](char c) {
+		return std::isalpha(static_cast<unsigned char>(c)) || c == '%';
+	};
+	const auto is_space = [](char c) {
+		return std::isspace(static_cast<unsigned char>(c)) != 0;
+	};
+	// Where the command (or definition) that holds the byte before @p end
+	// starts: after the last '.' before it with a space before or after
+	// it, which ends a command or a definition (tau.tgf cli, definitions).
+	const auto command_start = [&](size_t end) {
+		const std::string& t = live.text;
+		for (size_t k = std::min(end, t.size()); k-- > 0; )
+			if (t[k] == '.' && ((k + 1 < t.size() && is_space(t[k + 1]))
+				|| (k > 0 && is_space(t[k - 1])))) return k + 1;
+		return size_t{ 0 };
+	};
+	if (live.sure && located && !at_end && stop >= 2
+		&& stop < live.text.size() && live.text[stop - 1] == '.'
+		&& (starts_command(live.text[stop])
+			|| (live.text[stop] == '('
+				&& live.text.find(":=", command_start(stop - 1))
+					< stop))
+		&& live.text[stop - 2] != '.'
+		&& !std::isspace(static_cast<unsigned char>(live.text[stop - 2])))
+			return "the '.' at " + position(formula, stop - 1)
+				+ " ends no command: a '.' with no space before or "
+				"after it never does (before a letter it starts a "
+				"member path, as in x.a); write a space after a '.' "
+				"that ends a command";
 
 	return "";
 }
