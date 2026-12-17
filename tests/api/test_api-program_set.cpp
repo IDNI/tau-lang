@@ -47,6 +47,29 @@ TEST_SUITE("Tau API - program sets") {
 		CHECK( c.report().has_error() );
 	}
 
+	// A parameter that only a registered definition holds is a parameter
+	// of the set all the same, and its value is the one given.
+	TEST_CASE("a parameter inside a registered definition takes its value") {
+		struct reset { ~reset() { tau_api::reset_definitions(); } } guard;
+		REQUIRE( tau_api::get_predicate_def("p(x:sbf) := x = <:c>:sbf")
+			.has_value() );
+		tref t = term_of("{ always p(o1[t]:sbf) }:tau"
+			" & { always o1[t]:sbf = 0 }:tau");
+		auto c = tau_api::program_set_compile(t);
+		REQUIRE( c.has_value() );
+		REQUIRE( c.value().parameters.size() == 1 );
+		const auto& p = c.value().parameters.front();
+		subtree_map<node_t, tref> values;
+		values[p.constant] = tau::_1(p.type);
+		auto one = tau_api::program_set_realizable(t, values);
+		REQUIRE( one.has_value() );
+		CHECK_FALSE( one.value() );
+		values[p.constant] = tau::_0(p.type);
+		auto zero = tau_api::program_set_realizable(t, values);
+		REQUIRE( zero.has_value() );
+		CHECK( zero.value() );
+	}
+
 	TEST_CASE("program_set_realizable answers whether a program is in the set") {
 		auto some = tau_api::program_set_realizable(
 			set_of("always o1[t]:sbf = 1."));
