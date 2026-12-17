@@ -308,16 +308,17 @@ inline bool ltl_verify_strategy_param = false;
 inline size_t ltl_strategy_max_states_param = 0;
 
 /**
- * @brief Widest bitvector whose later fixed step, compared with step t in a
- * formula with since or trigger, is split into its values.
+ * @brief Over finite traces only: widest bitvector whose later fixed step,
+ * compared with step t inside since or trigger, is split into its values.
  *
  * Such a comparison c(x[k]) becomes OR_v (x[k] = v && c(v)), one case per
- * value, so each bit doubles the cases. A wider one reads a held copy of
- * x[k] and, before step k, the value ahead, which delays its clause; over
- * infinite traces the verdict is the same either way, only the encoding
- * differs, and over finite traces a clause with since or trigger that reads
- * ahead is refused. Runtime
- * parameter by policy (`--ltl-fixed-step-split-max-bits`,
+ * value, so each bit doubles the cases; a wider one is refused there, as a
+ * clause with since or trigger that reads ahead is over finite traces.
+ * Over infinite traces such a comparison always reads a held copy of x[k]
+ * and, before step k, the value ahead, which delays its clause: that
+ * decides alike, and the split repeats its latches and the since or
+ * trigger testers for each value, a game ltlsynt can take minutes on for
+ * 2 bits. Runtime parameter by policy (`--ltl-fixed-step-split-max-bits`,
  * REPL `set ltl-fixed-step-split-max-bits`,
  * `api::set_ltl_fixed_step_split_max_bits`);
  * 0 = never split. Default 2: ltlsynt does not finish the game of a 3-bit

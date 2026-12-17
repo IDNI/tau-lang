@@ -411,12 +411,11 @@ struct api {
 	 */
 	static void set_ltl_strategy_max_states(size_t n);
 	/**
-	 * @brief Widest bitvector whose later fixed step, compared with step t
-	 * in a formula with since or trigger, is split into its values
-	 * (`ltl_fixed_step_split_max_bits_param`); a wider one reads a held
-	 * copy over infinite traces, with the same verdict, and is refused over
-	 * finite traces when its clause has since or trigger. Default 2, 0 =
-	 * never split, read as at most 16.
+	 * @brief Over finite traces only: widest bitvector whose later fixed
+	 * step, compared with step t inside since or trigger, is split into its
+	 * values (`ltl_fixed_step_split_max_bits_param`); a wider one is
+	 * refused there. Over infinite traces such a fixed step always reads a
+	 * held copy. Default 2, 0 = never split, read as at most 16.
 	 */
 	static void set_ltl_fixed_step_split_max_bits(size_t n);
 	/**
