@@ -271,6 +271,17 @@ function runMalformedCases(tau) {
 	check(tau.valid(badSyntax) === null, 'valid rejects bad syntax');
 	check(tau.solve(badSyntax, 'general') === null,
 		'solve rejects bad syntax');
+	// A mode word that is none of the three is refused, not read as general.
+	for (const word of ['maximun', 'max', '']) {
+		check(tau.solve('x != 0', word) === null
+			&& tau.get_last_error() !== '',
+			`solve rejects the mode word ${JSON.stringify(word)}`);
+	}
+	// Control: the three words keep their answers.
+	for (const word of ['general', 'maximum', 'minimum']) {
+		check(tau.solve('x != 0', word) !== null,
+			`solve still answers in mode ${word}`);
+	}
 	const nativeRejected = native.nativeBool('sat', badSyntax);
 	check(nativeRejected === null, 'native also rejects bad syntax '
 		+ `(sat returned ${JSON.stringify(nativeRejected)})`);
