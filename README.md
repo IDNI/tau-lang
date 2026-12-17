@@ -1295,6 +1295,15 @@ has answered REALIZABLE without a strategy that shows it: a warning names
 the constructions whose strategy was rejected, and the command, which
 decides and runs the formula from a strategy, refuses the formula, never
 with UNKNOWN; with the check off the strategy of ltlsynt is used unchecked.
+A decision with a route of its own still decides: the data game takes from
+ltlsynt only the game arena, which Tau solves, building its own strategy,
+and the self-check runs that strategy. So `realizable G(F(o1[t]:bv[1] =
+1))`, whose formula ltlsynt alone decides with the check off, answers T from
+the data game when every strategy of ltlsynt fails the check; the warning
+still names the constructions rejected, and no refusal is printed. `run`,
+and so `gen` and `compile`, play the data game before they ask ltlsynt for
+a strategy, and build the program of that formula from the game's own
+strategy.
 Should another construction (`sd` aside, which answers UNREALIZABLE for some
 realizable formulas) answer UNREALIZABLE, the command ends with an internal
 error. So does a check that cannot be made; a missing `ltlfilt`, `ltl2tgba` or `autfilt` is a configuration
@@ -1643,7 +1652,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd`, `ps` and `ds`; a construction that fails leaves the game to the next, and its error is a warning once one gives the game. `sd` is asked as `acd`, with a warning: with it, Spot 2.16.3 answers UNREALIZABLE for some realizable formulas, and builds for them a game the environment wins. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. When every construction gives up, the command fails with an error that says so: the number of acceptance sets is fixed when Spot is built (its `--enable-max-accsets`, 32 by default), and a Spot built with the patches of the Tau package and a larger `--enable-max-accsets`, given as `spot-bin`, may decide the formula. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). With `no`, when every construction gives up on the formula for want of acceptance sets, each is asked again with the decomposition on, which solves the parts of the formula that share no output one by one; the verdict is then that of the decomposed call, with a warning. The parity game of the data game is never decomposed. Any other word is an error. |
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
-| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, a warning names the constructions rejected and the command, which needs the strategy, refuses the formula, never with UNKNOWN (see [Strategy verification](#strategy-verification)). |
+| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, a warning names the constructions rejected and the command, which needs the strategy, refuses the formula, never with UNKNOWN, unless the data game decides it with a strategy of its own (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat` (unless `ltl-simplification` is a SAT level), and a strategy still above it is used, with a warning; the verdict never depends on it (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of the deprecated qlt semantic revision of `pwr-semantic`, whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Over finite traces only: the widest bitvector whose later fixed step, compared with step `t` inside `S` or `T`, is split into its values; each bit doubles the cases, and a wider one, or one of any other type, reads a held copy there. Over infinite traces such a fixed step always reads a held copy, and the option has no effect (0 = never split, at most 16; a larger value is an error). |
