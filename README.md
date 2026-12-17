@@ -2269,6 +2269,13 @@ programs:
 | `E = 1` | every program is in `E` |
 | `{ S1 }:tau & { S2 }:tau' = 0` | every program of `S1` is a program of `S2` |
 
+A constant can call a definition of the specification it is written in,
+also from the body of another definition there. Of several definitions of
+one head, the one inside the braces comes first, then the one of the
+specification, then the one of the session. The specification
+`g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau.` is the set of the
+programs that always output 0 on `o1`.
+
 A program is outside `{ S }:tau` as soon as one input sequence makes it break
 `S`, so the complement is not the negation of `S`: `{ always o1[t] = i1[t] }:tau'`
 holds every program but the copier, while `always o1[t] != i1[t]` is one
@@ -2339,11 +2346,15 @@ invalid formula): the run plays the compiled specification, and the hidden
 streams are solved every step and never printed. A constant of such an
 expression holds a term of the same kind, which it then is
 (`{ { S }:tau' }:tau` is `{ S }:tau'`), or a plain specification.
-`realizable` and `run` refuse a specification that calls a definition it
-does not hold itself, or that still holds a constant of type tau once read,
-as `{ o1[t] = { always o2[t] = 0 }:tau }:tau` does, where a stream is
-compared with one. Reading the constant decides a comparison between `{ }`
-constants of type tau inside it, which then leaves none behind:
+A constant applies the definitions it holds first, then those of the
+session: after `p(x:sbf) := x = i1[t]:sbf.`, the constant
+`{ always p(o1[t]:sbf) }:tau` is the set `{ always o1[t]:sbf = i1[t]:sbf }:tau`,
+and its complement predicts `i1`. A redefinition changes the set from then
+on. `realizable` and `run` refuse a specification that still holds a
+constant of type tau once read, as `{ o1[t] = { always o2[t] = 0 }:tau }:tau`
+does, where a stream is compared with one. Reading the constant decides a
+comparison between `{ }` constants of type tau inside it, which then leaves
+none behind:
 `{ { always o1[t] = 0 }:tau = 0 }:tau` is `{ F }:tau`, the empty set. A
 comparison that holds a complement stays, since a complement stays a term
 until it is decided, and so does one with `1`, which reads as a complement

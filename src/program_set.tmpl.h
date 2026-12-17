@@ -193,10 +193,14 @@ program_set_expr<node> nnf_program_set(const program_set_expr<node>& e) {
 
 namespace program_set_detail {
 
-// The literal @p spec prepared as a specification is for a decision, or
-// the error of a refused one.
+// The literal @p spec with its calls of the session's definitions expanded
+// (apply_defs_to_spec), or the error of a call no definition applies to.
+// Its own definitions were applied when it was read (spec_of_constant).
+// The compilation reads the expanded literal: the inputs a complement
+// predicts, the parameters, the warm-up and the refusals below see the
+// streams and constants of the definitions.
 template <NodeType node>
-result<tref> prepare_literal(tref spec) {
+result<tref> expand_literal(tref spec) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!spec) return r.with_error(code::invalid_argument,
@@ -205,14 +209,32 @@ result<tref> prepare_literal(tref spec) {
 		return r.with_error(code::invalid_argument,
 			"a program-set literal is a specification",
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
+	if (!tau::get(spec).find_top(is<node, tau::ref>))
+		return r.with_value(spec);
+	// An indexed definition reaches its base case only when the hooks fold
+	// the offset of each call (is_tau_closed).
+	use_hooks_guard<node> hooks_on(true);
+	TAU_TRY(spec, apply_defs_to_spec<node>(spec));
+	if (tref ref = tau::get(spec).find_top(is<node, tau::ref>))
+		return r.with_error(code::not_found, "unresolved function or "
+			"predicate symbol: no definition applies to it",
+			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
+	return r.with_value(spec);
+}
+
+// The literal @p spec prepared as a specification is for a decision, or
+// the error of a refused one.
+template <NodeType node>
+result<tref> prepare_literal(tref spec) {
+	using tau = tree<node>;
+	result<tref> r;
+	TAU_TRY(spec, expand_literal<node>(spec));
 	auto refuse = [&](std::string_view what) {
 		return r.with_error(code::unsupported_operation,
 			std::string("a program-set literal is a plain specification; "
 				"this one holds ") + std::string(what),
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 	};
-	if (tau::get(spec).find_top(is<node, tau::ref>))
-		return refuse("a reference to a definition");
 	if (tau::get(spec).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return t.is_ba_constant() && is_tau_type<node>(t.get_ba_type()); }))
@@ -473,23 +495,31 @@ struct compiler {
 	}
 };
 
-// @p e with every literal prepared, or the error of a refused one.
+// @p e with @p transform applied to every literal, or the first error.
 template <NodeType node>
-result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
+result<program_set_expr<node>> map_literals(const program_set_expr<node>& e,
+	result<tref> (*transform)(tref))
 {
 	using expr = program_set_expr<node>;
 	result<expr> r;
 	expr out;
 	out.op = e.op;
 	if (e.op == expr::kind::literal) {
-		TAU_TRY(out.spec, prepare_literal<node>(e.spec));
+		TAU_TRY(out.spec, transform(e.spec));
 		return r.with_value(std::move(out));
 	}
 	for (const auto& a : e.args) {
-		TAU_TRY(expr p, prepare_literals<node>(a));
+		TAU_TRY(expr p, map_literals<node>(a, transform));
 		out.args.push_back(std::move(p));
 	}
 	return r.with_value(std::move(out));
+}
+
+// @p e with every literal prepared, or the error of a refused one.
+template <NodeType node>
+result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
+{
+	return map_literals<node>(e, prepare_literal<node>);
 }
 
 // A complemented literal holding a CTL* operator is refused: a tree

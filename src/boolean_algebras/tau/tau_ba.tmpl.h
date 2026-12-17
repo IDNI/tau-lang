@@ -556,10 +556,10 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// specifications, but each operand keeps its own warm-up, which the
 	// one always part of the conjunction does not: an operand that came
 	// from a term or reads an input keeps the term (program_set.h).
-	using tau_ba_detail::element_main, tau_ba_detail::reads_input;
+	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
 	if (ba_complement_program() && (term || other.term
-		|| reads_input<BAs...>(element_main(*this))
-		|| reads_input<BAs...>(element_main(other))))
+		|| reads_input<BAs...>(expanded_main(*this))
+		|| reads_input<BAs...>(expanded_main(other))))
 	{
 		use_hooks_guard<node> hooks_off(false);
 		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(

@@ -160,10 +160,11 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
 /**
  * @brief Compile a program-set expression into one specification.
  *
- * Every literal is prepared as a specification is for a decision: every
- * conjunct with no future operator scoped by its `always`, forward
- * references shifted. A literal holding a reference to a definition, a tau constant
- * or a hidden stream of another compilation is refused, and so is a
+ * Every literal is prepared as a specification is for a decision: its
+ * calls of the session's definitions expanded, every conjunct with no
+ * future operator scoped by its `always`, forward references shifted. A
+ * literal holding a call no definition applies to, a tau constant or a
+ * hidden stream of another compilation is refused, and so is a
  * complemented literal holding a CTL* operator (a tree property has no
  * per-path negation); a positive one is conjoined like any clause.
  *
