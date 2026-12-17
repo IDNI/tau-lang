@@ -120,7 +120,9 @@ inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 /// Past its budget the question goes to cvc5, so the attempt never reaches
 /// a limit of the command itself. Default 2^22 (products of up to 12 bits):
 /// the table and its memo then hold under a gigabyte. 0 tries no second
-/// time.
+/// time. It bounds only this attempt before cvc5: what cvc5 then leaves
+/// unknown goes back to the bits with no bound but the user's limits
+/// (bv_decide_what_cvc5_left).
 inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 
 /// Widest bit-vector the BDD decision takes; a formula with a wider one goes
@@ -362,9 +364,9 @@ enum class bv_sat_status { sat, unsat, unknown };
  * limit of the command reached ends the command with the limit's error
  * (global_limits.h); the second attempt on the bits stays within a share of
  * them and leaves to cvc5 what it cannot decide there. cvc5's own unknown,
- * with no budget spent, goes back to the bits at any width
- * (bv_decide_what_cvc5_left); what they cannot decide either stays
- * unknown.
+ * with no budget spent, goes back to the bits at any width and on tables
+ * bounded only by those limits (bv_decide_what_cvc5_left), so it ends in a
+ * verdict or in the limit reached.
  *
  * @param form The bit-vector formula to be checked for satisfiability.
  * @return The tri-state result; a value-less optional if translation to cvc5

@@ -458,14 +458,50 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			make_term_equal(make_bitvector_add(y, y), x)));
 		CHECK( bv_decide_what_cvc5_left(halves, never, late)
 			== std::optional<bool>(false) );
-		// the product of two 32-bit values outgrows every table taken
-		// without a memory limit: no verdict, and no error noted
+		CHECK( take_time_budget_exhausted().empty() );
+		take_time_budget_report();
+	}
+
+	// No bound of tau's own ends that last attempt undecided: the product
+	// of two 32-bit values, which no table of a fixed budget holds, runs
+	// on the bits until the user's memory limit stops the command, which
+	// then answers that limit instead of an unknown.
+	TEST_CASE("what cvc5 leaves undecided stops only at a limit of the user") {
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		const auto never = std::chrono::steady_clock::time_point::max();
 		const cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(32), "ua");
 		const cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(32), "ub");
 		const cvc5::Term product = make_term_equal(make_bitvector_mul(a, b),
 			make_bitvector_value(32, 6));
-		CHECK( !bv_decide_what_cvc5_left(product, never, late) );
-		CHECK( !late );
+		const size_t saved_limit = memory_limit_param;
+		memory_limit_param = 64;
+		{
+			limits_scope command;
+			bool late = true;
+			CHECK_THROWS_AS( bv_decide_what_cvc5_left(product, never,
+				late), limit_reached );
+			CHECK( limits_scope::reached() == limit_kind::memory );
+		}
+		memory_limit_param = saved_limit;
+		// control: under the same limit a narrow product still decides
+		memory_limit_param = 64;
+		{
+			limits_scope command;
+			const cvc5::Term c = cvc5_term_manager.mkConst(bv_sort(8),
+				"uc");
+			const cvc5::Term d = cvc5_term_manager.mkConst(bv_sort(8),
+				"ud");
+			bool late = true;
+			std::optional<bool> v;
+			CHECK_NOTHROW( v = bv_decide_what_cvc5_left(make_term_equal(
+				make_bitvector_mul(c, d), make_bitvector_value(8, 6)),
+				never, late) );
+			CHECK( v == std::optional<bool>(true) );
+			CHECK( !late );
+			CHECK( limits_scope::reached() == limit_kind::none );
+		}
+		memory_limit_param = saved_limit;
 		CHECK( take_time_budget_exhausted().empty() );
 		take_time_budget_report();
 	}
