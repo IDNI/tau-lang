@@ -606,8 +606,33 @@ add_repl_test(solver_cmd-type_option-with_mode "solve --min --sbf (x != 1)" ":sb
 add_repl_test(solver_cmd-type_option-tau "solve --tau (x != 0)" ":tau" NO_TRACE)
 add_repl_test(solver_cmd-type_option-agrees "solve --sbf (x:sbf != 0)" ":sbf"
 	NO_TRACE)
+# A type the option contradicts is named as written, with its place; a bound
+# variable by the user's name, not the one it is renamed to (b1).
 add_repl_test(solver_cmd-type_option-conflict "solve --sbf (x:bv[8] != 0)"
-	"solve names a type the formula contradicts" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+	"solve --sbf contradicts x:bv\\[8\\] at 1:14; remove the option to keep the written type, or write x:sbf"
+	NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+add_repl_test(solver_cmd-type_option-conflict_bound "solve --sbf (all x:tau x=0)"
+	"solve --sbf contradicts x:tau at 1:18; remove the option to keep the written type, or write x:sbf"
+	FAIL_REGEX "b1" NO_TRACE)
+add_repl_test(solver_cmd-type_option-conflict_first_written
+	"solve --sbf (all x:tau x=0) && y:tau = 0"
+	"solve --sbf contradicts x:tau at 1:18" FAIL_REGEX "b1" NO_TRACE)
+# the same text after unrelated commands, among them one with a bound
+# variable of the same name, and in a later command of the line
+add_multiline_repl_test(solver_cmd-type_option-conflict_after_other_commands
+	"solve --sbf contradicts x:tau at 1:18; remove the option"
+	"get charvar" "sat T" "all x:tau x=0" "solve --sbf (all x:tau x=0)"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-type_option-conflict_later_command
+	"sat T. solve --sbf (all x:tau x=0)"
+	"solve --sbf contradicts x:tau at 1:25" NO_FAIL_REGEX NO_TRACE)
+# from a history entry the text has no annotation to name: the type is named
+add_repl_test(solver_cmd-type_option-conflict_history
+	"all x:tau x=0. solve --sbf %1"
+	"solve --sbf contradicts the type tau the formula has" NO_FAIL_REGEX NO_TRACE)
+add_raw_repl_test(solver_cmd-type_option-conflict_exit_status
+	"out=$(${TAU_RUN} -b false --error-quits -e \"solve --sbf (all x:tau x=0)\" 2>&1); echo \"exit=$? $out\""
+	"^exit=1 .*solve --sbf contradicts x:tau at 1:18" NO_FAIL_REGEX)
 
 # Options that contradict each other are refused, not resolved by taking the
 # first; repeating one option is harmless.

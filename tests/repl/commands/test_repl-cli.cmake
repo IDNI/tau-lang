@@ -639,9 +639,42 @@ add_raw_repl_test(cli-evaluate_in_a_bundle_given_twice_is_refused
 add_raw_repl_test(cli-evaluate_after_double_dash_is_not_counted
 	"out=$(${TAU_RUN} -c false -e 'sat T' -- -e 'sat F' 2>&1); echo \"exit=$? $out\""
 	"exit=1 .*Unknown option \\(name=--\\)" FAIL_REGEX "may be given only once")
+# The -e options are counted only of a command line the options parser
+# accepted: a mistyped option is reported as what it is. `-license` reads
+# as a bundle ending in e, and was refused as a second -e.
+add_raw_repl_test(cli-evaluate_after_a_mistyped_option_reports_the_option
+	"out=$(${TAU_RUN} -c false -license on -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 .*Unknown option \\(name=-l" FAIL_REGEX "may be given only once")
 add_raw_repl_test(cli-evaluate_several_commands_in_one
 	"${TAU_RUN} -c false -e 'sat T. sat F'"
 	"%1: T.*%2: F")
+# -e reads no console value: a run that waits for one ends right after its
+# command, before the next command of the same -e. Under --error-quits the
+# second run does not write, and a `stop` after it does not hide the
+# missing value.
+add_raw_repl_test(cli-evaluate_waiting_run_ends_before_the_next_command
+	"${TAU_RUN} --error-quits -e 'run 1 step G(o[t]:sbf = i[t]:sbf). run 1 step G(o2[t]:sbf = 1).' < /dev/null 2>&1; echo rc=$?"
+	"the run waits for the value of a console input[^~]*value=i\\[0\\][^~]*rc=1\n"
+	FAIL_REGEX "o2\\[0\\] := |rc=0")
+add_raw_repl_test(cli-evaluate_waiting_run_not_hidden_by_stop
+	"${TAU_RUN} --error-quits -e 'run 1 step G(o[t]:sbf = i[t]:sbf). stop.' < /dev/null 2>&1; echo rc=$?"
+	"the run waits for the value of a console input[^~]*value=i\\[0\\][^~]*rc=1\n"
+	FAIL_REGEX "rc=0")
+# Values on standard output, diagnostics and timings on standard error, in
+# the REPL as in the file runner: a rejected console value and the timings
+# of a step leave standard output to the values.
+add_raw_repl_test(cli-run_retry_diagnostic_on_stderr
+	"printf 'run 1 step G(o[t]:bv[1] = i[t])\\n2\\n1\\n' | ${TAU_RUN} -X -b false 2>/dev/null"
+	"o\\[0\\] := 1" FAIL_REGEX "failed to parse|Failed to read step input")
+add_raw_repl_test(cli-run_retry_diagnostic_is_printed
+	"printf 'run 1 step G(o[t]:bv[1] = i[t])\\n2\\n1\\n' | ${TAU_RUN} -X -b false 2>&1 >/dev/null"
+	"failed to parse the input value for the stream" NO_FAIL_REGEX)
+add_raw_repl_test(cli-run_step_timings_on_stderr
+	"${TAU_RUN} -c false -b true -e 'run 1 step G(o[t]:sbf = 0)' 2>/dev/null"
+	"Execution step: 0[^~]*o\\[0\\] := 0" FAIL_REGEX "read_step_inputs")
+add_raw_repl_test(cli-run_step_timings_are_printed
+	"${TAU_RUN} -c false -b true -e 'run 1 step G(o[t]:sbf = 0)' 2>&1 >/dev/null"
+	"read_step_inputs" NO_FAIL_REGEX)
 # -e is the whole input: next to a spec file or a verb it is refused, not
 # dropped while the file runs or the verb works.
 add_raw_repl_test(cli-evaluate_with_a_spec_file_is_refused

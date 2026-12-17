@@ -1533,8 +1533,10 @@ void repl_evaluator<BAs...>::continue_running(
 				&& step_awaiting_input(st.report())) {
 				++running->steps_done;
 				hide_step_pause(st.report());
+				// timings on standard error, as after every step
 				if (opt.print_benchmarks) {
-					st.report().print(out);
+					out.flush();
+					st.report().print(err);
 				} else print_warnings(st.report());
 				out << "\n";
 				out.flush();
@@ -1624,7 +1626,10 @@ void repl_evaluator<BAs...>::continue_running(
 			// no awaiting stream: a rejected value is asked again, with or
 			// without a step budget
 			if (first && retry && !file_read_failed(st.report())) {
-				st.print(out);
+				// a diagnostic: standard error, as in the file runner,
+				// after the lines the run already wrote
+				out.flush();
+				st.print(err);
 				pending = *retry;
 				reprompt();
 				return; // suspend: wait for the answer
@@ -1650,12 +1655,15 @@ void repl_evaluator<BAs...>::continue_running(
 			reprompt();
 			return; // suspend: wait for the answer
 		}
-		// this step produced output: print its timing right after (to
-		// cout, so it stays in order and belongs to the step it measures,
-		// before the next "Execution step"), then a blank line
+		// this step produced output: print its timing right after, on
+		// standard error as the file runner does (values on standard
+		// output, timings and diagnostics on standard error); standard
+		// output is flushed first, so the timing follows the step it
+		// measures, before the next "Execution step". Then a blank line.
 		++running->steps_done;
 		if (opt.print_benchmarks) {
-			st.report().print(out);
+			out.flush();
+			st.report().print(err);
 		} else print_warnings(st.report());
 		out << "\n";
 		out.flush(); // the next step's header follows this step's lines
@@ -1912,6 +1920,101 @@ void repl_evaluator<BAs...>::print_solver_result(
 		find_ba_type_or_default<node>(value));
 }
 
+/// A type written in a command: the annotated text (a variable or a
+/// constant) and the type after its `:`, both as offsets of the command.
+struct written_type {
+	size_t begin, end;  ///< the annotated text, without the annotation
+	std::string type;   ///< the type, without spaces
+	bool variable;      ///< whether the annotated text is a variable
+};
+
+/// The types written in the parse tree @p n of @p src, and the text of the
+/// first `--<type>` option of a `solve` command (empty when none).
+inline void collect_written_types(tref n, const std::string& src,
+	std::vector<written_type>& out, std::string& option)
+{
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return;
+	const auto text = [&src](const auto& loc) {
+		return loc[0] <= loc[1] && loc[1] <= src.size()
+			? src.substr(loc[0], loc[1] - loc[0]) : std::string();
+	};
+	if (t.get_nt() == tau_parser::solve_option && option.empty()) {
+		for (tref c : t.get_children())
+			if (const auto& ct = tau_parser::tree::get(c); ct.is_nt()
+				&& ct.get_nt() == tau_parser::type)
+					option = text(t.get_location());
+	}
+	for (tref c : t.get_children()) {
+		const auto& ct = tau_parser::tree::get(c);
+		if (!ct.is_nt() || ct.get_nt() != tau_parser::typed) continue;
+		std::string type = text(ct.get_location());
+		std::erase_if(type, [](unsigned char ch) {
+			return std::isspace(ch) || ch == ':';
+		});
+		size_t end = ct.get_location()[0];
+		const size_t begin = t.get_location()[0];
+		while (end > begin && end <= src.size() && std::isspace(
+			static_cast<unsigned char>(src[end - 1]))) --end;
+		if (begin <= end && end <= src.size())
+			out.push_back({ begin, end, type,
+				t.get_nt() == tau_parser::variable });
+	}
+	for (tref c : t.get_children())
+		collect_written_types(c, src, out, option);
+}
+
+/** @internal @copydoc repl_evaluator::report_contradicted_type @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
+	auto type = get_ba_type_name<node>(tau::get(typed).get_ba_type());
+	// the name as written after a `:`, without it
+	std::string other = type.has_value() ? type.value() : "";
+	if (other.starts_with(":")) other.erase(0, 1);
+	// The tree has lost the spelling (a bound variable is renamed, `x` to
+	// `b1`), so the annotation is looked up in the user's text (cmd_text_):
+	// the first one, in written order, that names the type the option
+	// contradicts.
+	std::vector<written_type> written;
+	std::string option;
+	if (!cmd_text_.empty()) {
+		tau_parser::result parsed = tau_parser::instance().parse(
+			cmd_text_.c_str(), cmd_text_.size(),
+			{ .start = tau::cli, .dynamic_ctx = &names });
+		if (parsed.found)
+			if (const std::optional<tref> t =
+				shaped_tree_within_depth<tau_parser>(parsed))
+					collect_written_types(*t, cmd_text_, written,
+						option);
+	}
+	std::ranges::sort(written, {}, &written_type::begin);
+	if (option.empty()) option = "the type option";
+	for (const auto& w : written) {
+		if (other.empty() || w.type != other) continue;
+		const std::string annotated = cmd_text_.substr(w.begin,
+			w.end - w.begin);
+		// the place in the line the user typed, when this command is
+		// read from it as typed
+		const std::string at = cmd_line_ && cmd_begin_
+			&& *cmd_begin_ + w.begin <= cmd_line_->size()
+			? " at " + parse_hint_detail::position(*cmd_line_,
+				*cmd_begin_ + w.begin) : "";
+		print_error(code::invalid_argument, "solve " + option
+			+ " contradicts " + annotated + ":" + w.type + at
+			+ "; remove the option to keep the written type"
+			+ (w.variable && option.starts_with("--")
+				? ", or write " + annotated + ":" + option.substr(2)
+				: std::string()));
+		return;
+	}
+	// a history entry, or a type a declaration gives: no annotation in
+	// the text to name, and no generated name either
+	print_error(code::invalid_argument, "solve " + option
+		+ " contradicts the type " + (other.empty() ? "" : other + " ")
+		+ "the formula has; remove the option to keep that type");
+}
+
 /** @internal @copydoc repl_evaluator::solve_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -1975,9 +2078,7 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 				&& other != 0 && other != untyped_type_id<node>()
 				&& other != id;
 		})) {
-			print_error(code::invalid_argument,
-				"solve names a type the formula contradicts",
-				{{label::value, tau::get(typed).to_str()}});
+			report_contradicted_type(typed);
 			return;
 		}
 		if (parsed) {
@@ -2774,9 +2875,12 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 			for (const auto& [b, e] : spans) lengths->push_back(e - b);
 		// what the user typed for each command, for the warnings about it
 		cli_texts_.clear();
-		for (const auto& [b, e] : spans)
+		cli_begins_.clear();
+		for (const auto& [b, e] : spans) {
 			cli_texts_.push_back(b <= e && e <= filt.size()
 				? filt.substr(b, e - b) : std::string());
+			cli_begins_.push_back(b);
+		}
 	}
 	auto& defs = definitions<node>::instance();
 	// a history reference standing as a formula is the stored tree itself
@@ -3754,7 +3858,8 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	// each command reads the entries its own formulas name, and none that
 	// an earlier line or a run's input named
 	expanded_history_refs_.clear();
-	if (refs.empty() && commands.size() < 2) quit = run_commands(src);
+	if (refs.empty() && commands.size() < 2)
+		quit = run_commands(src, filt, 0);
 	else {
 		// A directive (`overflow on|off`) or a `reset` is a command like
 		// any other: it has run when the next command is read, which is
@@ -3795,7 +3900,10 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 						std::chrono::seconds::rep>(std::min(
 							time_limit_param, time_limit_max))))
 				: std::nullopt;
-			quit = run_commands(*one);
+			// a command whose references were replaced is read from a
+			// rewritten text: its offsets are no places of the line
+			quit = run_commands(*one, filt, *one == cmd
+				? std::optional<size_t>(b) : std::nullopt);
 			expanding = clock::now();
 			if (quit == 1 || (error && opt.error_quits)) break;
 		}
@@ -3816,7 +3924,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 /** @internal @copydoc repl_evaluator::run_commands @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-int repl_evaluator<BAs...>::run_commands(const std::string& src) {
+int repl_evaluator<BAs...>::run_commands(const std::string& src,
+	const std::string& line, std::optional<size_t> at)
+{
 	// The parser reads the whole line before any of its commands runs:
 	// each command counts its share of the reading in its time limit
 	// (reading_share), with its share of what eval() read before.
@@ -3836,6 +3946,7 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	tref cli = make_cli(src, &lengths).value_or(nullptr);
 	// a command evaluated below may read a line of its own
 	const std::vector<std::string> texts = cli_texts_;
+	const std::vector<size_t> begins = cli_begins_;
 	const auto read = std::exchange(read_before_, clock::duration{})
 		+ (clock::now() - reading);
 	// parsing builds the bdds of sbf constants: a line whose constants did
@@ -3872,11 +3983,22 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 		for (size_t i = 0; i < commands.size(); ++i) {
 			cmd_as_written_ = i < aw.size() ? aw[i] : nullptr;
 			cmd_text_ = texts.size() == commands.size() ? texts[i] : "";
-			if (quit = eval_cmd(commands[i], reading_share(read, lengths,
-				i, commands.size(), total)); quit == 1) break;
+			cmd_line_ = &line;
+			cmd_begin_ = at && begins.size() == commands.size()
+				? std::optional<size_t>(*at + begins[i]) : std::nullopt;
+			quit = eval_cmd(commands[i], reading_share(read, lengths,
+				i, commands.size(), total));
+			// Under `tau -e` no line answers a run that waits for a
+			// console value: it ends before the next command, so a later
+			// run does not write first and a `stop` does not hide it.
+			if (no_console_values_ && end_unanswerable_run()
+				&& opt.error_quits) quit = 1;
+			if (quit == 1) break;
 		}
 		cmd_as_written_ = nullptr;
 		cmd_text_.clear();
+		cmd_line_ = nullptr;
+		cmd_begin_.reset();
 	} else if (!error) return 2;
 	// A reset cleared the session on purpose.
 	if (!reset) forget_inferred_stream_types(before);
@@ -3987,12 +4109,35 @@ void repl_evaluator<BAs...>::forget_inferred_stream_types(
 template <typename... BAs>
 requires BAsPack<BAs...>
 idni::diagnostics::result<int> repl_evaluator<BAs...>::eval_whole(
-	const std::string& src)
+	const std::string& src, bool console_values)
 {
 	whole_input_ = true;
+	no_console_values_ = !console_values;
 	auto r = eval(src);
 	whole_input_ = false;
+	no_console_values_ = false;
 	return r;
+}
+
+/** @internal @copydoc repl_evaluator::end_unanswerable_run @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::end_unanswerable_run() {
+	if (!pending || pending->kind != pending_request::stream_value)
+		return false;
+	// the prompt names the stream, its step and its type: `i1[0] : sbf := `
+	std::string waiting = pending->label;
+	if (auto e = waiting.rfind(":="); e != std::string::npos)
+		waiting.erase(e);
+	if (auto e = waiting.find_last_not_of(' '); e != std::string::npos)
+		waiting.erase(e + 1);
+	out.flush(); // the error follows the steps the run printed
+	print_error(code::runtime_error, "the run waits for the value of a "
+		"console input, which -e does not read: read the stream from a "
+		"file (in file(...)), or run the specification as a file or in "
+		"the REPL", {{label::value, waiting}});
+	finish_running();
+	return true;
 }
 
 /** @internal @copydoc repl_evaluator::end_input @endinternal */
@@ -4003,20 +4148,8 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
 {
 	if (!incomplete_.empty())
 		return eval_whole(std::exchange(incomplete_, std::string{}));
-	if (console_values || !pending
-		|| pending->kind != pending_request::stream_value)
-			return idni::diagnostics::result<int>(0);
-	// the prompt names the stream, its step and its type: `i1[0] : sbf := `
-	std::string waiting = pending->label;
-	if (auto e = waiting.rfind(":="); e != std::string::npos)
-		waiting.erase(e);
-	if (auto e = waiting.find_last_not_of(' '); e != std::string::npos)
-		waiting.erase(e + 1);
-	print_error(code::runtime_error, "the run waits for the value of a "
-		"console input, which -e does not read: read the stream from a "
-		"file (in file(...)), or run the specification as a file or in "
-		"the REPL", {{label::value, waiting}});
-	finish_running();
+	if (console_values || !end_unanswerable_run())
+		return idni::diagnostics::result<int>(0);
 	return idni::diagnostics::result<int>(opt.error_quits ? 1 : 0);
 }
 
