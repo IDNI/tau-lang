@@ -175,18 +175,22 @@ add_repl_test(quantifier_under_temporal-semantic_negation_sat_not_true
 	"fragment ctl_star. sat G(ex x:sbf (x = o1[0]:sbf && -(o1[0]:sbf != x)))"
 	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
-# A `-` over a quantified variable whose operand is realizable for some
-# values of it only is not decided: the answer is UNKNOWN. A constant put in
-# its place would decide it by reading the variable as a parameter of the
-# game, and answered T here, where the same formula over a free x is F: the
-# game chooses x itself, and `x != 0` is realizable.
+# A `-` over a quantified variable of a type of infinitely many values whose
+# operand is realizable for some values of it only is not decided: no
+# expansion of the quantifier is the reference, and the answer is UNKNOWN.
+# The witness 0 put in place of x answered T here.
 add_repl_test(quantifier_under_temporal-constant_witness_stays_off_semantic_negation
 	"fragment ctl_star. sat G(ex x:sbf (x = 0 && -(x != 0)))"
 	"no sound reduction to LTL|UNKNOWN" NO_TRACE FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Error")
-# The case split of a bitvector variable puts constants in its place too.
+# The case split of a bitvector variable stays out of `-`, and the `-` is
+# decided per value, as the expansion of the quantifier reads it: `x = 1`
+# is realizable only for x = 1, so `-(x = 1)` is `x != 1`, which some x
+# meets. Before: UNKNOWN for every `-` over a variable some values win.
 add_repl_test(quantifier_under_temporal-case_split_stays_off_semantic_negation
 	"fragment ctl_star. sat G(ex x:bv[2] (-(x = {1}:bv[2])))"
-	"no sound reduction to LTL|UNKNOWN" NO_TRACE FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Error")
+	"%[0-9]+: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F[\r\n]" "UNKNOWN" "Error" "Aborted|core dumped"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
 add_repl_test(quantifier_under_temporal-free_variable_under_semantic_negation
 	"fragment ctl_star. sat G(x:sbf = 0 && -(x:sbf != 0))"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
@@ -208,13 +212,39 @@ add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_fa
 	"%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "%1: T|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
 	TIMEOUT 120 REQUIRES ltlsynt bv)
-# `G(o2[t] & x = i2[t])` wins only for x = 15, so the reading of x decides
-# the `-`: no verdict.
+# `G(o2[t] & x = i2[t])` wins only for x = 15. A data quantifier over a type
+# of finitely many values reads as its expansion, where each value of x is a
+# parameter of the game of the operand: `-` holds exactly at the values the
+# operand loses for, here `x != 15`. So the specification asks o1[t] = 15,
+# which the system meets. Before: UNKNOWN, as `-` over x was decided only
+# when its operand won for every value or none.
 add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values
 	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) || o1[t]:bv[4] = x))"
-	"UNKNOWN|no sound reduction to LTL|not implemented" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Aborted|core dumped"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: F|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
 	TIMEOUT 120 REQUIRES ltlsynt bv)
+# The same `-`, at x = 15 only false: there the system must predict the
+# input, so the specification is unrealizable. Reading `-` as T or F at
+# every value would answer T here.
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_lost
+	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: T|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
+# Under `ex`: some x the operand loses for (any but 15) is the value of
+# o1[t]. The game choosing x itself would make `-` F and answer F.
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_ex
+	"fragment ctl_star. realizable G(ex x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) && o1[t]:bv[4] = x))"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: F|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
+# Control, no verdict before and after: over sbf, of infinitely many values,
+# the operand winning for x = 1 only leaves the `-` undecided.
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_sbf_some_values_control
+	"fragment ctl_star. realizable G(all x:sbf (-(G(o2[t]:sbf & x = i2[t]:sbf)) || o1[t]:sbf = x))"
+	"UNKNOWN|could not be decided|no sound reduction to LTL|not implemented" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Aborted|core dumped"
+	TIMEOUT 120 REQUIRES ltlsynt)
 # Control, T before and after: the same `-` over a constant in place of x.
 add_repl_test(quantifier_under_temporal-semantic_negation_over_constant_control
 	"fragment ctl_star. realizable G(-(G(i2[t]:bv[4] = {3}:bv[4])) || o1[t-1]:bv[4] = i1[t]:bv[4])"

@@ -555,7 +555,9 @@ result<bool> is_ctl_star_realizable(tref fm, int_t start_time, bool output);
 // statement about φ's own game, decided by φ's realizability verdict
 // (determinacy) before the CTL* translation runs. Under a temporal operator
 // or a path quantifier it reads as "φ, started fresh here, is unrealizable".
-// A `-φ` under a data quantifier is not folded and is refused.
+// A `-φ` over a variable a data quantifier binds holds at the values of it
+// φ is unrealizable for: decided per value over a type of finitely many
+// values, and refused over others unless φ wins for every value or none.
 
 /**
  * @brief True iff the formula contains a `wff_semantic_neg` node.
