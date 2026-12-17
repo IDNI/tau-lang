@@ -1092,7 +1092,7 @@ TEST_SUITE("[synthesis game: the constructions of the parity game]") {
 
 	// A realizable formula of the suite: Spot 2.16.3 builds, with
 	// --algo=sd, a game of it that the environment wins.
-	TEST_CASE("each construction of the order gives a game the system wins"
+	TEST_CASE("each construction of the order gives a game with one known acceptance"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		const std::string f =
