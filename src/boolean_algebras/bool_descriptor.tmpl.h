@@ -40,6 +40,8 @@ struct ba_descriptor<Bool, node<PackBAs...>>
 
 	/** @brief Two-element: the one algebra that is definitely not atomless. */
 	static constexpr bool atomless = false;
+	/// 1 is the one atom: the minterm solver needs no splitter.
+	static constexpr bool two_element = true;
 	static constexpr bool non_aba_omcat = false;
 
 	/** @brief Bool is a bit already. */
