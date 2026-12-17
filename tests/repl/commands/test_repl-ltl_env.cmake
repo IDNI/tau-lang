@@ -404,7 +404,7 @@ foreach(_level sat bisim-sat bwoa-sat)
 	add_repl_test(ltl_env-simplification_${_level}_keeps_ltlsynt_verdict
 		"set ltl-simplification ${_level}. realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)))"
 		": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv
-		ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+		ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 endforeach()
 
 # A value of the test hook TAU_TEST_DATA_GAME_MAX_NODES that is no count is
@@ -412,4 +412,9 @@ endforeach()
 add_raw_repl_test(ltl_env-data_game_test_hook_not_a_count
 	"TAU_TEST_DATA_GAME_MAX_NODES=many ${TAU_RUN} -e 'sat x = 0'; echo exit=$?"
 	"TAU_TEST_DATA_GAME_MAX_NODES=many is no count.*exit=1"
+	FAIL_REGEX "%1:")
+# so is a value of TAU_TEST_DATA_GAME_NO_FORMULAS other than 0 or 1
+add_raw_repl_test(ltl_env-data_game_no_formulas_hook_not_a_switch
+	"TAU_TEST_DATA_GAME_NO_FORMULAS=yes ${TAU_RUN} -e 'sat x = 0'; echo exit=$?"
+	"TAU_TEST_DATA_GAME_NO_FORMULAS=yes is neither 0 nor 1.*exit=1"
 	FAIL_REGEX "%1:")

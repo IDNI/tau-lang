@@ -371,10 +371,13 @@ int tau_main(int argc, char** argv) {
 	env.print_pending();
 	if (!env.has_value()) return 1;
 	misspelled_option_variables(repo, "TAU_").print_pending();
-	// a test hook that no option reads (ltl_aba_limits.h)
+	// test hooks that no option reads (ltl_aba_limits.h)
 	if (!data_game_test_max_nodes_bad.empty())
 		return error("TAU_TEST_DATA_GAME_MAX_NODES="
 			+ data_game_test_max_nodes_bad + " is no count");
+	if (!data_game_test_no_formulas_bad.empty())
+		return error("TAU_TEST_DATA_GAME_NO_FORMULAS="
+			+ data_game_test_no_formulas_bad + " is neither 0 nor 1");
 
 	vector<string> args;
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);

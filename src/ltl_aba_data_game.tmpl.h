@@ -4696,6 +4696,7 @@ static result<data_game_verdict> solve_data_game_once(
 {
 	using tau = tree<node>;
 	result<data_game_verdict> r;
+	if (data_game_test_no_formulas) formulas = false;
 	// Every stream an atom reads is an input or an output, read at a step
 	// relative to t: the pipeline reads a fixed step through a stream of
 	// its own before the game (the step counter and its latches, the holds
