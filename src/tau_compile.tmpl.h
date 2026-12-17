@@ -273,14 +273,32 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		[](int c) { return c == 0; }, opts);
 	if (!spawned.has_value()) {
 		r.merge(std::move(spawned));
-		std::ifstream log_in(script_log, std::ios::binary);
-		std::ostringstream log_text;
-		log_text << log_in.rdbuf();
-		std::string_view tail = log_text.view();
-		while (!tail.empty() && (tail.back() == '\n' || tail.back() == '\r'))
-			tail.remove_suffix(1);
 		// Long enough to hold the cmake error above the call stack of tau_exit.
 		const size_t tail_len = 400;
+		std::ifstream log_in(script_log, std::ios::binary);
+		// Only the end of the log is kept, so only the end is read: the log
+		// of a long build can be large. The window grows until it holds
+		// the tail once the line ends after the last text are trimmed, or
+		// the whole file, so the tail is the one of a read of the whole.
+		log_in.seekg(0, std::ios::end);
+		const std::streamoff log_size = std::max<std::streamoff>(
+			log_in.tellg(), 0);
+		std::string log_text;
+		std::string_view tail;
+		for (std::streamoff window = tail_len + 64; ; window *= 4) {
+			window = std::min(window, log_size);
+			log_text.assign(static_cast<size_t>(window), '\0');
+			log_in.clear();
+			log_in.seekg(log_size - window, std::ios::beg);
+			log_in.read(log_text.data(), window);
+			log_text.resize(static_cast<size_t>(
+				std::max<std::streamsize>(log_in.gcount(), 0)));
+			tail = log_text;
+			while (!tail.empty()
+				&& (tail.back() == '\n' || tail.back() == '\r'))
+				tail.remove_suffix(1);
+			if (tail.size() >= tail_len || window >= log_size) break;
+		}
 		if (tail.size() > tail_len) tail.remove_prefix(tail.size() - tail_len);
 		return r.with_error(code::runtime_error,
 			"compile: the cmake build failed",
