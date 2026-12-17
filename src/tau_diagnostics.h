@@ -525,6 +525,28 @@ void append_rejected_candidate(R& r, std::string_view why,
 	r.append(std::move(cand));
 }
 
+/// @brief Appends the report of a candidate that gave up to @p r as a
+/// rejected candidate: its refutations (code::unsat) become warnings, as a
+/// give-up that holds one is no refutation, and its other errors stay.
+///
+/// The refutations are demoted in the candidate before it joins @p r:
+/// demote_errors_with_code rebuilds the report and drops its open scopes,
+/// and @p r may be inside one, which the errors added to it afterwards
+/// would then leave.
+/// @tparam R A report, or a result whose report takes the candidate.
+/// @param r The report of the search.
+/// @param why Why the candidate gave up.
+/// @param candidate The rendered candidate; it goes through
+///        truncate_for_message.
+/// @param cand The report of the candidate.
+template <typename R>
+void append_gave_up_candidate(R& r, std::string_view why,
+	std::string_view candidate, report&& cand)
+{
+	demote_errors_with_code(cand, code::unsat);
+	append_rejected_candidate(r, why, candidate, std::move(cand), false);
+}
+
 /// @brief Keeps the messages of the rejected candidates in @p rep out of
 /// every later print of it, and of a report it is appended to.
 ///

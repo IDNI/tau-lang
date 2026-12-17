@@ -9750,11 +9750,12 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 		return r.with_assert_check_value(std::move(sol));
 	}
 	if (!gave_up.empty()) {
+		// The refutations of the paths are demoted as each one joins r,
+		// not in r afterwards: sc is open, and rebuilding r would drop it.
 		for (auto& [candidate, rep] : gave_up)
-			append_rejected_candidate(r, "whether the path admits a "
+			append_gave_up_candidate(r, "whether the path admits a "
 				"maximal update could not be decided",
-				TAU_TO_STR(candidate), std::move(rep), false);
-		demote_errors_with_code(r.report(), code::unsat);
+				TAU_TO_STR(candidate), std::move(rep));
 		const code failed = last_error_code(r.report())
 			.value_or(code::solver_error);
 		return r.with_error(failed, "whether the step formula admits a "
