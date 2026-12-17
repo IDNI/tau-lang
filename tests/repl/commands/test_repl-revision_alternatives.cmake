@@ -31,3 +31,22 @@ add_multiline_repl_test(revision_alternatives-three_alternatives_keep_running
 	STDIN "run 6 steps G (u[t] = i1[t] && o1[t]:bv[2] = i2[t]:bv[2]) .\\nG (o1[t]:bv[2] != {2}:bv[2])\\n{1}:bv[2]\\nG (o1[t-1]:bv[2] != {3}:bv[2] && o1[t]:bv[2] != {0}:bv[2] && (o1[t]:bv[2] != {1}:bv[2] || i2[t]:bv[2] = {1}:bv[2]))\\n{1}:bv[2]\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nF\\n{1}:bv[2]\\nq\\nq\\n"
 	FAIL_REGEX "no solvable alternative|o1\\[[345]\\] *:= 3|Error|Assertion|Aborted"
 	REQUIRES bv)
+
+# An alternative that tests an input, `i2[t] = 7` of the first one here,
+# reads that input: the input is no definition the step may substitute
+# away. Before, the step did not read i2 at step 2, the solver returned
+# i2[2] = 7 as a value to write, and the run stopped with "failed to find
+# the output stream". The step reads i2 = 9 there, and the second
+# alternative writes 7.
+add_multiline_repl_test(revision_alternatives-input_test_reads_the_input
+	"Updated specification[^\n]*\\|\\| always[^\n]*\n.*o1\\[2\\] *:= (\\{ 7 \\}|7)\n.*Execution step: 3\n.*o1\\[3\\] *:= (\\{ 7 \\}|7)"
+	STDIN "run 4 steps always (u[t] = i1[t] && o1[t]:bv[4] = i2[t]:bv[4])\\nF\\n{5}\\nalways o1[t]:bv[4] = {7}\\n{5}\\nF\\n{9}\\nF\\n{3}\\nq\\nq\\n"
+	FAIL_REGEX "failed to find the output stream|internal error|no solvable alternative|Assertion|Aborted|core dumped"
+	REQUIRES bv)
+
+# The same shape over tau keeps its answer: the step reads i2 at every
+# step and the run goes on.
+add_multiline_repl_test(revision_alternatives-input_test_reads_the_input_tau
+	"Updated specification[^\n]*\n.*Execution step: 3\n.*o1\\[3\\] *:= "
+	STDIN "run 4 steps always (u[t] = i1[t] && o1[t] = i2[t])\\nF\\nF\\nalways o1[t] = 1\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "failed to find the output stream|internal error|no solvable alternative|Assertion|Aborted|core dumped")
