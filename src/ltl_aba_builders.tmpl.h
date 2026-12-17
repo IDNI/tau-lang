@@ -2476,13 +2476,15 @@ static result<tref> mealy_as_safety_formula(
 // past testers over future operands are the system's (@p predicts: they
 // read an input, so they must predict it, and a loss proves nothing: it
 // neither sets @p unrealizable nor shows a counter-strategy) or, under
-// ltl_past_testers_by_environment, hidden from it.
+// ltl_past_testers_by_environment, hidden from it. @p future_as_written
+// tells whether the formula as given, before those identities, had a future
+// operator: its scope is decided on it (ltl_decided_formula).
 template <NodeType node>
 static result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
                   std::vector<std::string>>>
 ltl_strategy_as_safety_formula(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
-	bool* unrealizable, bool predicts)
+	bool* unrealizable, bool predicts, bool future_as_written)
 {
 	using tau = tree<node>;
 	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
@@ -2572,8 +2574,15 @@ ltl_strategy_as_safety_formula(tref fm,
 	// invariant, as on the fast path: every step, not only step 0. A past
 	// operator over a future one, as in `H (F a)`, compiles to a tree
 	// without game operators but is not pure past: it is asked at its
-	// start, as the decision reads it (decide_ltl_aba_realizable).
-	if (!realizability_has_game_operators<node>(std::get<0>(since_trigger))
+	// start, as the decision reads it (decide_ltl_aba_realizable). The
+	// scope is that of the formula as written, as in the decision
+	// (ltl_decided_formula): an identity that removes the only future
+	// operator, as `O (G χ)` = `G χ` does in `H ([t = 0] && (O (G χ) <->
+	// G χ))`, leaves a remainder that still holds at step 0 alone, and
+	// held at every step it would be unrealizable where the decision
+	// found it realizable.
+	if (!future_as_written
+		&& !realizability_has_game_operators<node>(std::get<0>(since_trigger))
 		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
 		fm = wrap_always(fm);
 	// Without `data_strategy` no data game is played, and the abstraction
@@ -2776,7 +2785,11 @@ ltl_to_safety_formula_full(tref fm,
 	// from step 0 and its always part starts there: a lookback there
 	// starts that part later, while a past operator in it still sees the
 	// steps before. A revision made later (ltl_played_from_later_step)
-	// gets only the every-step ones, as its decision does.
+	// gets only the every-step ones, as its decision does. Whether the
+	// formula holds at every step is read before them, on the formula as
+	// written (ltl_decided_formula).
+	const bool future_as_written = tau::get(fm).find_top(
+		is_future_temporal_quantifier<node>) != nullptr;
 	if (ltl_past_over_future_rewrite && tau::get(fm).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
@@ -2794,9 +2807,9 @@ ltl_to_safety_formula_full(tref fm,
 	const bool predicts = !ltl_past_testers_by_environment
 		&& past_testers_predict_inputs<node>(fm);
 	if (!predicts) return ltl_strategy_as_safety_formula<node>(fm,
-		data_strategy, synthesize, unrealizable, false);
+		data_strategy, synthesize, unrealizable, false, future_as_written);
 	auto owned = ltl_strategy_as_safety_formula<node>(fm, data_strategy,
-		synthesize, unrealizable, true);
+		synthesize, unrealizable, true, future_as_written);
 	if (owned.has_value() && (std::get<0>(owned.value())
 		|| (data_strategy && *data_strategy))) return owned;
 	if (data_strategy) *data_strategy = nullptr;
@@ -2811,7 +2824,7 @@ ltl_to_safety_formula_full(tref fm,
 		~environment_scope() { ltl_past_testers_by_environment = false; }
 	} scope;
 	auto exact = r.merge_take(ltl_strategy_as_safety_formula<node>(fm,
-		data_strategy, synthesize, unrealizable, false));
+		data_strategy, synthesize, unrealizable, false, future_as_written));
 	// a loss or a failure of the system's testers proves nothing; after
 	// the exact game, which decides
 	append_rejected_candidate(r, "the testers as the system's, which must "
