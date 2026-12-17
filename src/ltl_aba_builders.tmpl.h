@@ -1146,14 +1146,18 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// The data game decides exactly. Over bit sets it runs first; over
 	// formulas, whose quantifier elimination can be slow, it settles an
 	// UNREALIZABLE or undecided abstraction, whose attempt is then a
-	// rejected candidate.
+	// rejected candidate. With `codes_only`, the codes alone, built again
+	// at once past the bounds of the first codes; without `codes_again`,
+	// formula regions that leave the game open leave it to a later call.
 	auto on_data = [&](const ltl_aba_solution<node>& s, bool formulas,
-		result<bool>* attempt) -> std::optional<bool>
+		result<bool>* attempt, bool codes_only = false,
+		bool codes_again = true) -> std::optional<bool>
 	{
 		if (s.game_skeleton.empty()) return std::nullopt;
 		auto sc = r.open("data_game");
 		auto game = solve_data_game<node>(s.game_skeleton, s.atoms,
-			s.input_props, s.output_props, formulas);
+			s.input_props, s.output_props, formulas, nullptr, nullptr,
+			codes_only, codes_again);
 		if (!game.has_value()) {
 			append_rejected_candidate(r, "the data game could not be built",
 				tau::get(fm).to_str(), std::move(game).report());
@@ -1235,9 +1239,12 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// An atom that reads a constant takes a code of the BDD only as a
 	// class code with conditions on the constants (class_code); otherwise
 	// such a formula is played on formula regions at once, which decide it
-	// for every value of its constants.
+	// for every value of its constants. The codes built again past the
+	// bounds of the first codes, which can take long, come after the
+	// refinement there.
 	const bool constants = reads_constant<node>(fm);
-	if (auto v = on_data(*maybe, constants, nullptr)) return r.with_value(*v);
+	if (auto v = on_data(*maybe, constants, nullptr, false, false))
+		return r.with_value(*v);
 
 	const ltl_aba_solution<node> abstraction = *maybe;
 	auto refined = refine_or_observe<node>(fm, *maybe, output);
@@ -1246,6 +1253,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return r.with_value(true);
 	}
 	if (!constants) if (auto v = on_data(abstraction, true, &refined))
+		return r.with_value(*v);
+	if (constants) if (auto v = on_data(abstraction, false, &refined, true))
 		return r.with_value(*v);
 	auto verdict = r.merge_take(std::move(refined));
 	if (!verdict) return r;
@@ -1529,7 +1538,10 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 	// condition, and the report stays as warnings then; it is the error of
 	// the decision only when nothing else gives one.
 	std::optional<report> no_arena;
-	auto play = [&]() -> std::optional<played> {
+	// The game on the formula regions, or, `again`, on the codes alone
+	// built again at once past the bounds of the first codes, which can
+	// take long and so come last (solve_data_game_once).
+	auto play = [&](bool again) -> std::optional<played> {
 		ltl_aba_solution<node> partial;
 		auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
 		if (!solved) return std::nullopt;
@@ -1541,9 +1553,13 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 		// atoms without a constant: any value wins where the game is won
 		std::shared_ptr<data_game_strategy<node>> won;
 		htref condition;
-		auto once = solve_data_game_once<node>(s.game_skeleton,
-			s.atoms, s.input_props, s.output_props, true, &won,
-			&condition);
+		auto once = again
+			? solve_data_game_once<node>(s.game_skeleton, s.atoms,
+				s.input_props, s.output_props, false, &won, &condition,
+				nullptr, true)
+			: solve_data_game_once<node>(s.game_skeleton, s.atoms,
+				s.input_props, s.output_props, true, &won, &condition,
+				nullptr, false, true, false);
 		if (!once.has_value() && data_game_gave_no_arena(once.report())) {
 			no_arena = std::move(once).report();
 			return played{ data_game_verdict::undecided,
@@ -1555,15 +1571,47 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 		return played{ *game, std::move(won), condition,
 			std::move(*solved) };
 	};
-	auto lower = play();
+	auto lower = play(false);
 	if (!lower) return r;
+	// A region of the formula game keeps a quantifier the normalizer
+	// cannot eliminate (the system's outputs, which the environment's
+	// attractor quantifies universally, beside a constant): realizable
+	// then plays the strategy of the abstraction against the data, which
+	// quantifies the outputs existentially, and the values of the
+	// constants that strategy wins for keep the formula. The codes built
+	// again come last.
+	if (std::get<0>(*lower) == data_game_verdict::undecided) {
+		auto& abstraction = std::get<3>(*lower);
+		if (abstraction && !exact) {
+			auto by_strategy = strategy_constants_condition<node>(fm,
+				std::move(*abstraction));
+			if (by_strategy.has_value() && by_strategy.value()) {
+				tref condition = by_strategy.value();
+				r.append(std::move(by_strategy).report());
+				if (no_arena) append_rejected_candidate(r, "the data game "
+					"builds no arena", TAU_TO_STR(fm),
+					std::move(*no_arena));
+				return r.with_value(condition);
+			}
+			append_rejected_candidate(r, "the strategy of the abstraction "
+				"is not shown to win on the data for some values of the "
+				"constants", TAU_TO_STR(fm),
+				std::move(by_strategy).report());
+		}
+		if (!no_arena) {
+			lower = play(true);
+			if (!lower) return r;
+		}
+	}
 	if (std::get<0>(*lower) == data_game_verdict::unrealizable) {
 		if (!bounded) return r.with_value(tau::_F());
 		struct environment_scope {
 			environment_scope() { ltl_past_testers_by_environment = true; }
 			~environment_scope() { ltl_past_testers_by_environment = false; }
 		} scope;
-		auto upper = play();
+		auto upper = play(false);
+		if (upper && std::get<0>(*upper) == data_game_verdict::undecided
+			&& !no_arena) upper = play(true);
 		if (upper && std::get<0>(*upper) == data_game_verdict::unrealizable)
 			return r.with_value(tau::_F());
 		if (no_arena) append_rejected_candidate(r, "the data game builds "
@@ -1571,32 +1619,6 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 		return r.with_value(nullptr);
 	}
 	auto& [verdict, won, by_codes, abstraction] = *lower;
-	// A region of the formula game keeps a quantifier the normalizer
-	// cannot eliminate (the system's outputs, which the environment's
-	// attractor quantifies universally, beside a constant): realizable
-	// then plays the strategy of the abstraction against the data, which
-	// quantifies the outputs existentially, and the values of the
-	// constants that strategy wins for keep the formula.
-	if (verdict == data_game_verdict::undecided && abstraction && !exact) {
-		auto by_strategy = strategy_constants_condition<node>(fm,
-			std::move(*abstraction));
-		if (by_strategy.has_value() && by_strategy.value()) {
-			tref condition = by_strategy.value();
-			r.append(std::move(by_strategy).report());
-			if (no_arena) append_rejected_candidate(r, "the data game "
-				"builds no arena", TAU_TO_STR(fm), std::move(*no_arena));
-			return r.with_value(condition);
-		}
-		append_rejected_candidate(r, "the strategy of the abstraction is "
-			"not shown to win on the data for some values of the "
-			"constants", TAU_TO_STR(fm), std::move(by_strategy).report());
-		if (no_arena) {
-			// nothing else gives a condition: the error stands
-			r.append(std::move(*no_arena));
-			return r;
-		}
-		return r.with_value(nullptr);
-	}
 	if (verdict != data_game_verdict::realizable) {
 		if (no_arena) {
 			r.append(std::move(*no_arena));
