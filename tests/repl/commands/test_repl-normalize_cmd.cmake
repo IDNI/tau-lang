@@ -1215,15 +1215,11 @@ add_repl_test(normalize_cmd-disjunction_history
 add_repl_test(normalize_cmd-disjunction_syntax_error
 	"n F||T@bad" "Unexpected '@' at 1:7" NO_TRACE NO_FAIL_REGEX)
 
-# The printed normal form keeps the start of each clause (README "Lookback
-# initialization"): o1[t-1] = o1[t-1] starts the clause at step 1, where
-# [t >= 1] holds. Over infinite traces the normal form, a history entry a
-# command derived from a formula that reads back, is not decided: it is
-# refused, also after n % again.
-# An always part and an eventuality keep their own starts, 2 and 1.
-# Controls. Normalization merges two eventualities under a negation into
-# one, which starts at the later start: such a formula gets the plain normal
-# form, which keeps the witness at step 0 and is a fixed point.
+# Every statement starts at step 0 over infinite traces (README "Lookback
+# initialization"). A history entry that a command derived from a formula
+# that reads back, such as the normal form of this formula, which merges
+# two eventualities under a negation, one of them over o1[t-1], is not
+# decided there: it is refused, also after n % again.
 add_repl_test(normalize_cmd-merged_eventualities_sat
 	"n !(!(F [t = 0]) && !(F([t < 1] && o1[t-1] = o1[t-1]))). sat %"
 	"derived from a formula that reads ahead or back"

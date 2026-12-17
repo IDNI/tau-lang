@@ -853,10 +853,10 @@ The naming conventions for `variable` are discussed in
 [Variables and uninterpreted constants](#variables-and-uninterpreted-constants).
 Furthermore, `term` is discussed in the sections
 [Boolean functions](#boolean-functions) and [Bitvectors](#bitvectors).
-Note that `always` and `sometimes` are ordinary formula-level operators, and a
-specification with no `always`, `sometimes`, `until`, `release` or `weak_until` at all
-is implicitly an `always` statement: `(o1[t] = 1) U [t = 0]` is satisfiable as written
-and unsatisfiable inside `G(...)`.
+Note that `always` and `sometimes` are ordinary formula-level operators, and no
+specification is read inside an implicit `always`: one that reads `t` outside
+every temporal operator is refused as too open (see above), and
+`(o1[t] = 1) U [t = 0]` is satisfiable as written and unsatisfiable inside `G(...)`.
 The `predicate` non-terminal in the above grammar describes how
 to add predicate definitions directly into a formula. See the subsection
 [Functions and predicates](#functions-and-predicates) for the
