@@ -93,6 +93,11 @@ static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
 // member is instantiated.
 template <NodeType node> struct api;
 
+// The values of the constants a specification is realizable for, as the
+// data game gives them exactly (ltl_aba.h, included after the algebras).
+template <NodeType node>
+result<tref> ltl_data_game_constants_condition(tref fm);
+
 // The program-set term of an element (program_set.h). An element built by
 // `~`, `|`, `+`, or by `&` with such an operand, keeps the term it came
 // from beside the trace-level fold in its main; when the term reads an
@@ -1485,8 +1490,11 @@ static result<std::optional<tref>> empty_at_values(
  *   where every constant has finitely many values, R is read at each
  *   assignment of values (empty_at_values) and the element is empty iff
  *   `!(ex xs P)` or the constants are one of the assignments at which R is
- *   empty; for any other type the condition is not expressed and the
- *   result is an error.
+ *   empty; for any other type, the data game of R, which holds the
+ *   constants rigid, gives the values W for which R has a program
+ *   (ltl_data_game_constants_condition), and the element is empty iff
+ *   `!(ex xs P)` or `!W`; where that game gives no exact W the condition
+ *   is not expressed and the result is an error.
  * P and R sharing a free variable other than a constant makes P empty and R
  * the whole spec. Inside a run's step or update (run_values_depth) this
  * returns nullopt.
@@ -1682,6 +1690,42 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		return r;
 	}
 	if (cond.value()) return r.with_value(done(*cond.value()));
+	// Otherwise the data game of R, whose regions hold the constants
+	// rigid, gives the values W it is won for: R is empty exactly at !W.
+	// That game plays infinite traces. nullptr when it gives no exact W.
+	auto by_data_game = [&]() -> result<tref> {
+		result<tref> r;
+		if (finite) return r.with_value(nullptr);
+		// The compile names its hidden streams `w_ps...`: a session
+		// declaration of such a name must not reach the game.
+		private_session_scope<node> private_session([](const std::string& n) {
+			return n.starts_with("w_ps"); });
+		TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
+		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		// the formula decide_realizable decides for R
+		TAU_TRY(tref target,
+			api<node>::realizability_target(compiled.formula));
+		auto w = r.merge_take(
+			ltl_data_game_constants_condition<node>(target));
+		if (!w) return r;
+		return r.with_value(*w);
+	};
+	auto won = by_data_game();
+	if (won.has_value() && won.value()) {
+		tref w = won.value();
+		r.append(std::move(won).report());
+		LOG_DEBUG << "The values of the constants the data game of R is "
+			"won for: " << LOG_FM(w);
+		if (tau::get(w).equals_T()) return r.with_value(done(p_false()));
+		if (tau::get(w).equals_F()) return r.with_value(done(tau::_T()));
+		return r.with_value(done(
+			tau::build_wff_or(p_false(), tau::build_wff_neg(w))));
+	}
+	// no condition is given: the refusal stands, and what the game found
+	// explains it
+	append_rejected_candidate(r, "the data game gives no exact condition "
+		"on the constants", TAU_TO_STR(element_term(*re)),
+		std::move(won).report(), false);
 	return unsupported_error();
 }
 

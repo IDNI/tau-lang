@@ -250,14 +250,14 @@ add_multiline_repl_test(constant_solve-run_with_a_block_nonempty_for_every_value
 	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (o2[t]:sbf = <:c>:sbf) }:tau != 0).\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[[0-9]\\] *:= [^0]|o\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf)
-# CONTROL (the named values alone refuse it too): a block with streams that
-# is nonempty for some values of c only (here c = 0) has no condition yet;
-# it is left in the specification, and a run would choose c without it, so
-# the run is refused (or the decision is UNKNOWN), never run with a value.
-add_multiline_repl_test(constant_solve-control_run_refuses_a_block_whose_condition_is_not_given
-	"block of the specification reads an uninterpreted constant|UNKNOWN"
-	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0).\\n0\\n0\\nq\\nq\\n"
-	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
+# A block with streams that is nonempty for some values of c only (here
+# c = 0, over sbf, which has infinitely many values) places the condition
+# the data game of the block gives, c = 0: the run takes that value and
+# writes it at every step (the block was left, and the run refused).
+add_multiline_repl_test(constant_solve-run_with_a_block_whose_condition_the_data_game_gives
+	"o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|o\\[[0-9]\\] *:= [^0]|o\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf)
 # An update takes the order of its values from its own input, not from
 # another input of its step that names the same constants in the other
