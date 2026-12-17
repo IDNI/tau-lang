@@ -72,6 +72,9 @@ struct messages {
 		"solver built does not satisfy the formula when checked; it is "
 		"not given";
 	static constexpr sv invalid_arguments = "Invalid argument(s)";
+	static constexpr sv far_run_rebuild_failed = "the run stops: a "
+		"specification part that ran without unrolling its far steps "
+		"gave up at this step, and the part could not be built in full";
 	static constexpr sv normalization_failed = "Normalization failed";
 	static constexpr sv failed_to_apply_definitions
 		= "Failed to apply definitions";
