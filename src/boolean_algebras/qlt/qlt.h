@@ -27,11 +27,9 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Cap on the data atoms the omcat (qlt) T3 encoding accepts: the
- * semantic PWR computes `1 << K` and enumerates 2^K masks, so K is bounded
- * here. Above the cap fast mode revises instead. Bound to the option
- * `qlt-t3-cap`; clamped to 30 (a signed shift is undefined at 31); 0 =
- * unlimited within that bound.
+ * @brief Retired: bound to the option `qlt-t3-cap`, which has no effect.
+ * The semantic revision it capped is gone; the option keeps its range
+ * (0..30) so scripts that set it keep running.
  */
 inline size_t qlt_t3_encoding_cap = 20;
 
@@ -55,14 +53,6 @@ inline size_t qlt_cells_budget = 0;
  * variables and named endpoints.
  */
 inline size_t qlt_cells_max_params = 0;
-
-/// Effective T3 atom cap: `qlt_t3_encoding_cap` bounded by 30.
-inline int qlt_t3_encoding_cap_effective() {
-	const size_t hard = 30;
-	const size_t cap = qlt_t3_encoding_cap;
-	if (cap == 0 || cap > hard) return (int) hard;
-	return (int) cap;
-}
 
 
 /** @brief Type tree of the qlt type. */

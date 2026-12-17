@@ -27,9 +27,8 @@ namespace idni::tau_lang {
 /// line, the REPL and the environment use one name.
 inline const option_set qlt_option_set{ {
 	{ "qlt-t3-cap", "qlt", std::size_t{ qlt_t3_encoding_cap },
-		"cap the data atoms the qlt T3 encoding of the semantic revision "
-		"(pwr-semantic) accepts before fast mode revises instead (at most "
-		"30; 0 = 30)" },
+		"no effect: the semantic revision it capped is gone (at most 30; "
+		"0 = 30)" },
 	{ "qlt-const-output-max", "qlt", std::size_t{ qlt_const_output_max },
 		"no effect: the data game decides qlt, and nothing enumerates "
 		"constant outputs" },
@@ -48,9 +47,7 @@ result<void> qlt_bind_options(options_repository& repo) {
 	result<void> r;
 	const option_hook hook = ba_option_hook([] {
 		tree<node>::clear_caches(); });
-	// 0 reads 30 (qlt_t3_encoding_cap_effective); a value above 30 is
-	// refused rather than run as 30, so the value `get` shows is the one
-	// in force.
+	// No effect; a value above 30 is still refused, as before.
 	TAU_TRY_VOID(repo.bind("qlt-t3-cap", qlt_t3_encoding_cap,
 		ranged_count_codec{ 0, 30 }, hook));
 	TAU_TRY_VOID(repo.bind("qlt-const-output-max", qlt_const_output_max,

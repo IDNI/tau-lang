@@ -59,8 +59,7 @@
 	5. [AI Assistant](#ai-assistant)
 8. [Developer infrastructure for ω-categorical synthesis](#developer-infrastructure-for-ω-categorical-synthesis)
 	1. [Core synthesis algorithms](#core-synthesis-algorithms)
-	2. [Type enumeration (ω-categorical theories)](#type-enumeration-ω-categorical-theories)
-	3. [Supporting infrastructure](#supporting-infrastructure)
+	2. [Supporting infrastructure](#supporting-infrastructure)
 9. [The C++ API and language bindings](#the-c-api-and-language-bindings)
 10. [The Theory behind the Tau Language](#the-theory-behind-the-tau-language)
 11. [Known issues](#known-issues)
@@ -1386,8 +1385,8 @@ uninterpreted constants from that strategy, adds 1 to the count
    command names these variables `p0`, `p1`, …, over `qlt` as over every
    other type.
 3. `qlt` takes the same steps as every other algebra: its data game decides
-   over the order types of the window. The deprecated `ltl-alg D` takes them
-   unchanged.
+   over the order types of the window. The deprecated `ltl-alg` values `A`,
+   `B` and `D` take them unchanged.
 4. Spot's `ltlsynt` decides realizability of the propositional formula and
    extracts a winning Mealy strategy automaton (HOA format).
 5. The **ABA oracle** (tau-lang's own quantifier-elimination engine) checks
@@ -1632,7 +1631,7 @@ the default abstraction and the data game described above, whose codes for
 one-time warning. None has an effect: the default routing, whose data game
 decides before `ltlsynt` is asked for the abstraction's verdict, decides
 the formula. Algorithm D, the product game of the propositional game with
-the order types, is gone as a decision procedure.
+the order types, is removed.
 
 **Long lists of propositions**: `ltlsynt` is told its inputs and outputs on
 its command line, whose length a system limits. When the
@@ -1658,7 +1657,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `ltl-alg` | `auto` (the default abstraction and the data game) | Deprecated. `A`, `B` and `D` print a one-time warning. `A` and `B` have no effect and route as `auto`; `D` asks the data game first, then routes as `auto`, with the same verdict. Any other word is an error. |
+| `ltl-alg` | `auto` (the default abstraction and the data game) | Deprecated. `A`, `B` and `D` print a one-time warning, have no effect and route as `auto`. Any other word is an error. |
 | `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
 | `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses (an unsupported operation): as a program it cannot express, or as a game whose strategy fails `ltl-verify-strategy` with every construction of ltlsynt. The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` refuses the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
@@ -1680,7 +1679,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
 | `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, a warning names the constructions rejected and the command, which needs the strategy, refuses the formula, never with UNKNOWN, unless the data game decides it with a strategy of its own (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat` (unless `ltl-simplification` is a SAT level), and a strategy still above it is used, with a warning; the verdict never depends on it (0 = no bound). |
-| `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of the deprecated qlt semantic revision of `pwr-semantic`, whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
+| `ltl-max-game-aps` | 30 | No effect: the product game it capped is removed (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Over finite traces only: the widest bitvector whose later fixed step, compared with step `t` inside `S` or `T`, is split into its values; each bit doubles the cases, and a wider one, or one of any other type, reads a held copy there. Over infinite traces such a fixed step always reads a held copy, and the option has no effect (0 = never split, at most 16; a larger value is an error). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
@@ -1839,12 +1838,12 @@ the data game on codes alone, so a game they leave undecided goes to the
 abstraction, and a value other than `0` or `1` is an error.
 
 An algebra declares its own options, named `<ba>-<option>`. They exist when
-that algebra is in the pack. `qlt` declares `qlt-t3-cap` (data atoms the T3
-encoding of the semantic revision accepts, default 20, at most 30, and 0
-means 30), and the retired `qlt-const-output-max`,
+that algebra is in the pack. `qlt` declares the retired `qlt-t3-cap`
+(default 20, at most 30, and 0 means 30), `qlt-const-output-max`,
 `qlt-cells-budget` and `qlt-cells-max-params`, which stay settable but have no
-effect (no constant-output fast path enumerates assignments, and a decision by
-cells has no count cap, see below). `hsb`
+effect (the semantic revision `qlt-t3-cap` capped is removed, no
+constant-output fast path enumerates assignments, and a decision by cells has
+no count cap, see below). `hsb`
 declares the retired `hsb-max-dimension` and `hsb-max-dnf-clauses`, which
 stay settable and have no effect. `nlang`
 declares `nlang-http-timeout`
@@ -5571,7 +5570,7 @@ over the variable:
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that reads an older step performs no update (default 32; 0 = every step) |
-| -Z, --pwr-semantic            | DEPRECATED (the default fast-mode revision is the supported one): enable the semantic (winning-region) fallback of the temporal pointwise revision (off by default) |
+| -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited) |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited) |
@@ -5591,11 +5590,11 @@ over the variable:
 | -A, --cache-bound             | bound the synthesis caches and the verdict memos keyed on a start time, FIFO eviction (default 4096; 0 = unbounded) |
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
-| -L, --ltl-alg                 | DEPRECATED, to be removed: `auto` is the default routing; `A` and `B` have no effect, and `D` asks the data game first, then the default routing (default `auto`) |
+| -L, --ltl-alg                 | DEPRECATED, to be removed: `auto` is the default routing; `A`, `B` and `D` have no effect (default `auto`) |
 | -D, --ltl-refinement-rounds   | no effect: the ABA-oracle refinement of a realizability check is not capped (default 0) |
 |     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a run that stops before them, or a program that cannot be built is an internal error, but for a verdict decided on the parts that share no output, whose whole program run refuses: then the program of each part is run, and the verdict stands with a warning; a formula that looks back as many steps or more is not checked, with a warning (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
-|     --ltl-max-game-aps        | most atomic propositions of the product game of the deprecated qlt semantic revision of pwr-semantic; a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
+|     --ltl-max-game-aps        | no effect: the product game it capped is removed (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | over finite traces only: widest bitvector whose later fixed step, compared with step t inside since or trigger, is split into its values; a wider one, and any other type, reads a held copy there, as every fixed step does over infinite traces (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
@@ -5954,11 +5953,9 @@ factoring of the tau-algebra constant tests: a constant whose clauses share no
 variables and refer to no absolute time is decided per component, each
 decision kept across steps, instead of as a whole. It is on by default.
 
-* `pwr-semantic`: Can be on/off. **Deprecated**: it keeps working, but setting
-it on prints a one-time warning, and it will be removed. The default fast-mode
-revision is the supported one. Enables the semantic (winning-region)
-fallback of the temporal pointwise revision. This mode solves the revised
-specification again as an Algorithm D game over the `qlt` type. It is off by
+* `pwr-semantic`: Can be on/off. **Deprecated** and without effect: the
+semantic revision it enabled is removed, and the default fast-mode pointwise
+revision revises. Setting it on prints a one-time warning. It is off by
 default.
 
 * `step-definitional-propagation`: Can be on/off. Before the paths of a step
@@ -5976,9 +5973,8 @@ each command. It is on by default.
 it, and there it is on by default.
 
 * `ltl-alg`: deprecated. `auto` by default. The word is read in any case,
-and an empty text is `auto`. `A`, `B` and `D` are accepted and print a
-one-time warning. `A` and `B` have no effect; under `D` the data game decides
-first, then the default routing, with the same verdict.
+and an empty text is `auto`. `A`, `B` and `D` are accepted, print a
+one-time warning and have no effect: the default routing decides.
 
 The other session options are counts. They take a number through
 `set <option> <n>`. A number past what a count can hold is refused, never
@@ -6145,10 +6141,9 @@ the steps.
 keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
 `--simplify=bwoa-sat`, and the smaller is kept; one still above the bound is
 used, with a warning. The verdict never depends on it. 0 by default, no bound.
-* `ltl-max-game-aps`: the most atomic propositions of the product game of
-the deprecated qlt semantic revision of `pwr-semantic`, which enumerates
-every assignment of them; a larger game answers UNKNOWN. 30 by default,
-which is also the most: a larger value is refused, and 0 is read as 30.
+* `ltl-max-game-aps`: no effect; the product game it capped is removed. It
+stays settable: 30 by default, which is also the most: a larger value is
+refused, and 0 is read as 30.
 * `ltl-fixed-step-split-max-bits`: over finite traces only, the widest
 bitvector whose later fixed step, compared with step `t` inside `S` or `T`,
 is split into its values, one case per value; a wider one, or one of any
@@ -6886,12 +6881,9 @@ click.
 
 # **Developer infrastructure for ω-categorical synthesis**
 
-The following headers (header-only, test-covered) implement the reader of
-the synthesis games `ltlsynt` prints, which the data game reads, and the
-product game of Algorithm D and the type enumeration that the deprecated qlt
-semantic revision of `pwr-semantic` builds on. No verdict comes from
-Algorithm D. The default pipeline, the skeleton, the data game and the
-abstraction, is described under
+The following header (header-only, test-covered) implements the reader of
+the synthesis games `ltlsynt` prints, which the data game reads. The default
+pipeline, the skeleton, the data game and the abstraction, is described under
 [Realizability algorithm](#realizability-algorithm); a `qlt` formula takes it
 like a formula of any other type.
 
@@ -6899,14 +6891,7 @@ like a formula of any other type.
 
 | Header | Status | Purpose |
 |--------|--------|---------|
-| `src/algorithm_d_game.h` | The game reader serves the data game; the product game serves only the deprecated semantic revision | Algorithm D: direct parity-game construction. Synthesis game parser (`parse_synth_game_hoa`); `build_product_game` (synthesis game × T₁, with T₃ feasibility pruning); `zielonka_win_player1` (recursive attractor + subgame solver, odd priority = system wins). |
-
-## Type enumeration (ω-categorical theories)
-
-| Header | Purpose |
-|--------|---------|
-| `src/omcat_types.h` | `rational` type (exact, of any size: `big_int` numerator and denominator). `qlt_type1`/`qlt_type2`/`qlt_type3` structs for 1-/2-/3-types of (ℚ,<,Σ). `enumerate_qlt_T1` (2k+1 types from k constants), `enumerate_qlt_T2` (T₂ = (pos_m, pos_x, rel_mx) with forced-relation filtering), `enumerate_qlt_T3` (T₃ with transitivity filter). `realize()` rational witnesses, exact at any size. |
-| `src/boolean_algebras/qlt/omcat_constants.h` | `parse_rat_literal` for rational/decimal strings, exactly, as `qlt` reads them; `collect_qlt_constants(fm)` harvesting named constants from a formula. |
+| `src/ltl_synth_game.h` | Serves the data game | Synthesis game parser (`parse_synth_game_hoa`): the parity game `ltlsynt --print-game-hoa` prints, with its players, labels and the priorities of its acceptance (`acceptance_holds`, `parity_priorities`); `call_ltlsynt_game` asks `ltlsynt` for it. |
 
 ## Supporting infrastructure
 
@@ -7072,7 +7057,7 @@ carries the same budgets and switches under the same snake_case names
 back with the getter of the same name (`tau.get_memory_limit()`,
 `tau.get_max_enum_steps()`, `tau.get_gc_growth_factor()`, ...), and
 carries every option by name (`tau.option_names()`,
-`tau.set_option("qlt-t3-cap", "5")`, `tau.set_option("qlt-cells-budget", "0")`,
+`tau.set_option("ltl-strategy-max-states", "5")`, `tau.set_option("qlt-cells-budget", "0")`,
 `tau.get_option(name)`, which return the text the option reads, or `null`
 with the reason in `tau.get_last_error()` for an unknown name or a bad text).
 Its other functions are `get_spec`, `normalize_formula`, `sat`, `unsat`,

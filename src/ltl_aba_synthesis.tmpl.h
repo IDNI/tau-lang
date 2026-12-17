@@ -568,11 +568,10 @@ inline result<hoa_automaton> parse_hoa(const std::string& hoa_text) {
 
 // ── ltlsynt → parity game ────────────────────────────────────────────────────
 //
-// Declared in algorithm_d_game.h and defined here so it can use the same
+// Declared in ltl_synth_game.h and defined here so it can use the same
 // backend `call_ltlsynt` uses. The formula goes in a file (`-F path`), not
 // in an argument: a single argument is capped at the Linux MAX_ARG_STRLEN
-// of 131072, which a grown skeleton (the data game's, or the semantic
-// revision's φ* with many constants) exceeds.
+// of 131072, which a grown skeleton (the data game's) exceeds.
 
 // The errors of call_ltlsynt_game when ltlsynt ran and printed no game tau
 // reads: a call with the same skeleton fails the same way again.
@@ -591,8 +590,6 @@ inline bool ltlsynt_gave_no_game(const report& rep) {
 				return true;
 	return false;
 }
-
-namespace alg_d {
 
 inline result<synth_game> call_ltlsynt_game(
 	const std::string& phi_prop,
@@ -686,7 +683,5 @@ inline result<synth_game> call_ltlsynt_game(
 	spawned();
 	return r.with_value(it->second.game);
 }
-
-} // namespace alg_d
 
 } // namespace idni::tau_lang

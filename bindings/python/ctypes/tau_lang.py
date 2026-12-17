@@ -357,7 +357,7 @@ def get_gc_growth_factor() -> float:
 
 def set_ltl_algorithm(algorithm: str) -> None:
     """Deprecated: A, B, D or auto, in any case; "" and any other word read
-    as auto."""
+    as auto. A, B and D warn once and have no effect."""
     _load().tau_lang_set_ltl_algorithm(algorithm.encode("utf-8"))
     _raise_if_failed()
 

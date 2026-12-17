@@ -218,23 +218,19 @@ add_repl_test(limit_effect-max_consistency_subsets_via_set
 	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
 	REQUIRES ltlsynt)
 
-# qlt-t3-cap: a cap of 1 on two data atoms takes the ABA-oracle path, with the
-# verdict of the encoded one.
+# qlt-t3-cap is retired: a cap of 1 on two data atoms changes nothing, and
+# the default routing decides.
 set(_qlt_liveness "(G(F(o1[t]:qlt > {0}:qlt))) && (G(F(o1[t]:qlt < {0}:qlt)))")
-add_repl_test(limit_effect-qlt_t3_cap_falls_back
-	"realizable ${_qlt_liveness}"
-	"exceed the T3-encoding cap \\(1, option qlt-t3-cap\\).*: T"
-	NO_TRACE NO_FAIL_REGEX FLAGS --qlt-t3-cap 1 REQUIRES ltlsynt qlt)
+add_repl_test(limit_effect-qlt_t3_cap_has_no_effect
+	"realizable ${_qlt_liveness}" ": T" NO_TRACE
+	FAIL_REGEX "T3-encoding cap" FLAGS --qlt-t3-cap 1 REQUIRES ltlsynt qlt)
 add_repl_test(limit_effect-qlt_t3_cap_default_encodes
 	"realizable ${_qlt_liveness}" ": T" NO_TRACE
 	FAIL_REGEX "T3-encoding cap" REQUIRES ltlsynt qlt)
 
-# The T_3 order types are enumerated for every pure-qlt spec under the atom
-# cap, and their number grows with the cube of the named constants (about
-# 54 constants give a million types, each holding a copy of them). The
-# enumeration builds no tree nodes, so only its own polls let a limit stop
-# it: a time limit of a second ends it with that answer and no verdict, and
-# a spec of two constants, as above, keeps deciding under the same limit.
+# A pure-qlt spec with many named constants: a time limit of a second ends
+# the decision with that answer and no verdict, and a spec of two
+# constants, as above, keeps deciding under the same limit.
 set(_qlt_many "")
 foreach(_i RANGE 0 17)
 	math(EXPR _c "${_i} * 3")
@@ -279,7 +275,8 @@ foreach(_case "T|sat x:bv[8] * y:bv[8] = {6}:bv[8]"
 		FLAGS --bv-blasting-max-nodes 1 --preprocessing=true REQUIRES bv)
 endforeach()
 
-# pwr-semantic: a run revised with the semantic fallback on.
+# pwr-semantic is retired: a run with it on revises as the default fast-mode
+# revision does.
 add_multiline_repl_test(limit_effect-pwr_semantic_run
 	"Updated specification.*o1\\[1\\] := 1"
 	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 2 steps (always u[t] = i1[t]) && (G (o1[t]:qlt > {0}:qlt)) && (F (o1[t]:qlt > {5}:qlt)).\\nG (o1[t]:qlt < {3}:qlt).\\nF.\\nq\\nq\\n"

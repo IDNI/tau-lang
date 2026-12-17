@@ -332,9 +332,9 @@ struct api {
 	 * @brief Set the deprecated synthesis algorithm choice
 	 * (`ltl_algorithm_param`); default `"auto"`, and the empty string
 	 * reads as `auto` too. `"A"`, `"B"` and `"D"` print a one-time
-	 * warning. A and B have no effect; under D the data game decides
-	 * first, then the default routing. Case-insensitive; an unrecognised
-	 * value is reported once and read as `auto`.
+	 * warning and have no effect: the default routing decides.
+	 * Case-insensitive; an unrecognised value is reported once and read
+	 * as `auto`.
 	 */
 	static void set_ltl_algorithm(const std::string& alg);
 	/**
@@ -387,9 +387,8 @@ struct api {
 	 */
 	static void set_ltl_fixed_step_split_max_bits(size_t n);
 	/**
-	 * @brief Most atomic propositions of the product game of the qlt
-	 * semantic revision (`ltl_max_game_aps_param`); a larger game answers
-	 * UNKNOWN.
+	 * @brief Retired: `ltl-max-game-aps` (`ltl_max_game_aps_param`) has
+	 * no effect; the product game it capped is gone.
 	 * Default 30, which is also the most; 0 reads 30.
 	 */
 	static void set_ltl_max_game_aps(size_t n);
@@ -442,10 +441,9 @@ struct api {
 	 */
 	static void set_log_max_nodes(size_t n);
 	/**
-	 * @brief Enable the semantic (winning-region) fallback of the temporal
-	 * pointwise revision; OFF by default (see `pwr_semantic_fallback`).
-	 * Deprecated: turning it on prints a one-time warning; the default
-	 * fast-mode revision is the supported one.
+	 * @brief Deprecated, no effect: set `pwr-semantic` (see
+	 * `pwr_semantic_fallback`); OFF by default. Turning it on prints a
+	 * one-time warning; the default fast-mode revision revises.
 	 */
 	static void set_pwr_semantic_fallback(bool on);
 	/**
@@ -565,8 +563,7 @@ struct api {
 	static size_t get_ltl_strategy_max_states();
 	/// The widest bitvector a fixed step is split for (default 2).
 	static size_t get_ltl_fixed_step_split_max_bits();
-	/// The most atomic propositions of the semantic revision's product game
-	/// (default 30).
+	/// The value of the retired `ltl-max-game-aps` (default 30; no effect).
 	static size_t get_ltl_max_game_aps();
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
@@ -637,7 +634,7 @@ struct api {
 	static int get_solver_placement();
 	/// The cvc5 option set, as `set_cvc5_options` takes it.
 	static int get_cvc5_options();
-	/// The semantic fallback of pointwise revision (`pwr-semantic`).
+	/// The value of the deprecated `pwr-semantic` (no effect).
 	static bool get_pwr_semantic_fallback();
 	/// Compositional LTL synthesis (`ltl-compositional`).
 	static bool get_ltl_compositional();

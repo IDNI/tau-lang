@@ -48,18 +48,28 @@ add_repl_test(set_cmd-ltl_alg_b          "set ltl-alg B"          "ltl-alg: *B")
 add_repl_test(set_cmd-ltl_alg_lowercase  "set ltl-alg d"          "ltl-alg: *D")
 add_repl_test(set_cmd-ltl_alg_auto       "set ltl-alg B. set ltl-alg auto. get ltl-alg" "ltl-alg: *auto")
 add_repl_test(set_cmd-ltl_alg_invalid "set ltl-alg C"      "does not take the value.*name=ltl-alg" NO_FAIL_REGEX)
-# ltl-alg A and B are deprecated and have no effect: setting either prints
+# ltl-alg A, B and D are deprecated and have no effect: setting one prints
 # one warning, however often it is set (set_cmd-ltl_alg_b reads the value
 # back). FAIL_REGEX matches a second copy of the warning.
 add_repl_test(set_cmd-ltl_alg_b_warns_once
 	"set ltl-alg B. set ltl-alg A. set ltl-alg B. get ltl-alg"
 	"[(]Warning[)] ltl-alg B is deprecated and has no effect"
 	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
-# D is deprecated too: it warns once, and the data game decides first.
+# D gets the same warning as A and B, once, and reads back.
 add_repl_test(set_cmd-ltl_alg_d_warns_once
 	"set ltl-alg D. set ltl-alg D. get ltl-alg"
-	"[(]Warning[)] ltl-alg D is deprecated: Algorithm D is gone.*ltl-alg: *D"
+	"[(]Warning[)] ltl-alg D is deprecated and has no effect.*ltl-alg: *D"
 	FAIL_REGEX "Error|ltl-alg D is deprecated.*ltl-alg D is deprecated")
+# Under D the default routing still decides qlt: a realizable and an
+# unrealizable control, each after the named warning.
+add_repl_test(set_cmd-ltl_alg_d_qlt_still_decides_sat
+	"set ltl-alg D. realizable (G(F(o1[t]:qlt > {0}:qlt))) && (G(F(o1[t]:qlt < {0}:qlt)))."
+	"[(]Warning[)] ltl-alg D is deprecated and has no effect.*: T"
+	FAIL_REGEX "Error|UNKNOWN" REQUIRES ltlsynt qlt)
+add_repl_test(set_cmd-ltl_alg_d_qlt_still_decides_unsat
+	"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt) && G(!(i1[t]:qlt > {0}:qlt && i2[t]:qlt < {0}:qlt))."
+	"[(]Warning[)] ltl-alg D is deprecated and has no effect.*: F"
+	FAIL_REGEX "Error|UNKNOWN" REQUIRES ltlsynt qlt)
 add_repl_test(help_set_marks_ltl_alg_deprecated
 	"help set" "ltl-alg[^\n]*\n?[^\n]*DEPRECATED")
 add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states
@@ -77,8 +87,8 @@ add_repl_test(help_set_lists_ltl_options "help set" "ltl-alg")
 add_repl_test(help_set_lists_time_limit "help set" "time-limit")
 add_repl_test(help_set_lists_memory_limit "help set" "memory-limit")
 
-# The semantic pointwise-revision fallback is a Boolean option like factoring:
-# get/set/enable/disable/toggle all reach the same library switch.
+# The retired semantic pointwise-revision option is a Boolean option like
+# factoring: get/set/enable/disable/toggle all reach the same stored switch.
 add_repl_test(get_cmd-pwr_semantic          "get pwr-semantic"            "pwr-semantic: *false")
 add_repl_test(set_cmd-pwr_semantic_on       "set pwr-semantic on"         "pwr-semantic: *true")
 add_repl_test(enable_cmd-pwr_semantic       "enable pwr-semantic. get pwr-semantic"  "pwr-semantic: *true")
@@ -86,17 +96,17 @@ add_repl_test(disable_cmd-pwr_semantic      "enable pwr-semantic. disable pwr-se
 add_repl_test(toggle_cmd-pwr_semantic       "toggle pwr-semantic. get pwr-semantic" "pwr-semantic: *true")
 add_repl_test(help_set_lists_pwr_semantic   "help set" "pwr-semantic")
 
-# pwr-semantic is deprecated: it keeps working, but turning it on prints one
+# pwr-semantic is deprecated and has no effect: turning it on prints one
 # warning that names the default fast-mode revision, however often it is set.
 # FAIL_REGEX matches a second copy of the warning.
 add_repl_test(set_cmd-pwr_semantic_on_warns_once
 	"set pwr-semantic on. set pwr-semantic off. set pwr-semantic on. get pwr-semantic"
 	"[(]Warning[)] the option pwr-semantic [(]semantic revision[)] is deprecated.*default fast-mode pointwise revision"
-	FAIL_REGEX "Error|is deprecated and will be removed.*is deprecated and will be removed")
+	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
 add_repl_test(enable_cmd-pwr_semantic_warns
 	"enable pwr-semantic. get pwr-semantic"
 	"[(]Warning[)] the option pwr-semantic [(]semantic revision[)] is deprecated"
-	FAIL_REGEX "Error|is deprecated and will be removed.*is deprecated and will be removed")
+	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
 # Control: the default (off) and an explicit off say nothing about it, and
 # the option reads back as before.
 add_repl_test(get_cmd-pwr_semantic_default_no_warning

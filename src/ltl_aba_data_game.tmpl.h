@@ -105,7 +105,7 @@ static inline bool data_game_gave_no_arena(const report& rep) {
 // that names the invariant and the vertices it fails at.
 template <NodeType node>
 static result<void> build_data_arena(data_arena<node>& a,
-	const alg_d::synth_game& game,
+	const synth_game& game,
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using tau = tree<node>;
@@ -5209,7 +5209,7 @@ static result<data_game_verdict> solve_data_game_once(
 	struct rejected { std::string why, algo; report rep; };
 	std::vector<rejected> failed;
 	for (const auto& algo : ltlsynt_game_algorithms()) {
-		auto game = alg_d::call_ltlsynt_game(skeleton, input_props,
+		auto game = call_ltlsynt_game(skeleton, input_props,
 			output_props, algo);
 		if (!game.has_value()) {
 			LOG_DEBUG << "Data game: ltlsynt --algo=" << algo
