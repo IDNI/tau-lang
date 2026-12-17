@@ -114,8 +114,15 @@ subtree_map<node, typename type_scoped_resolver<node>::type_id> type_scoped_reso
 template<NodeType node>
 subtree_map<node, typename type_scoped_resolver<node>::type_id> type_scoped_resolver<node>::all_types() {
 	subtree_map<node, typename type_scoped_resolver<node>::type_id> all_types;
-	for(auto [scoped, _] : scoped.uf)
-		all_types.insert_or_assign(scoped.second, type_id_of(scoped.second));
+	// Every scope's entries, closed ones included (the per-scope lists
+	// keep the active scopes only). A node held by several scopes is
+	// typed once: type_id_of resolves it by the innermost active scope,
+	// whichever entry it was reached through, so a second call gives the
+	// same id.
+	for (auto [scoped_var, _] : scoped.uf)
+		if (!all_types.contains(scoped_var.second))
+			all_types.emplace(scoped_var.second,
+				type_id_of(scoped_var.second));
 	return all_types;
 }
 
