@@ -386,6 +386,28 @@ TEST_SUITE("bitvector_literal_fits") {
 		CHECK( !bitvector_literal_fits(8, "1", 8) );
 	}
 
+	// The bit count was found by halving the whole digit string once per bit,
+	// so a long literal cost width * length digit operations (minutes for a
+	// million digits at width 65535). The answer must not depend on that.
+	TEST_CASE("a very long literal is decided without a pass per bit") {
+		const size_t w = 65535;
+		// refused by length alone
+		CHECK( !bitvector_literal_fits(w, std::string(1000000, '9'), 10) );
+		CHECK( !bitvector_literal_fits(w, std::string(1000000, '1'), 2) );
+		CHECK( !bitvector_literal_fits(w, std::string(1000000, 'f'), 16) );
+		// leading zeros do not count, however many
+		CHECK( bitvector_literal_fits(w, std::string(1000000, '0') + "1", 10) );
+		CHECK( bitvector_literal_fits(w, std::string(1000000, '0') + "1", 2) );
+		// the exact edge of the width
+		CHECK( bitvector_literal_fits(w, std::string(w, '1'), 2) );
+		CHECK( !bitvector_literal_fits(w, std::string(w + 1, '1'), 2) );
+		CHECK( bitvector_literal_fits(w, "7" + std::string(w / 4, 'f'), 16) );
+		CHECK( !bitvector_literal_fits(w, "8" + std::string(w / 4, 'f'), 16) );
+		// 10^19728 has 65535 bits, 10^19729 has 65538
+		CHECK( bitvector_literal_fits(w, "1" + std::string(19728, '0'), 10) );
+		CHECK( !bitvector_literal_fits(w, "1" + std::string(19729, '0'), 10) );
+	}
+
 	TEST_CASE("a constant that does not fit its type is a parse error") {
 		CHECK( tau::get("{ 256 }:bv[8] = x", parse_wff()).value_or(nullptr) == nullptr );
 		CHECK( parse_wff_or_fail("{ 255 }:bv[8] = x") != nullptr );
