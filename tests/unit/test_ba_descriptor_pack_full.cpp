@@ -169,6 +169,9 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_uses_oracle_v<N, nlang_ba> && !ba_uses_oracle_v<N, bv>);
 		static_assert(ba_output_always_satisfiable_v<N, nlang_ba>);
 		static_assert(!ba_output_always_satisfiable_v<N, bv>);
+		// not atomless: qlt splits, bv solves its own systems
+		static_assert(ba_has_splitter<N, qlt> && !ba_has_splitter<N, bv>);
+		static_assert(!ba_two_element_v<N, bv> && !ba_two_element_v<N, qlt>);
 		CHECK(true);
 	}
 

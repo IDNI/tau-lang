@@ -93,14 +93,17 @@ result<solution<node>> lgrs(equality equality);
  * disjoint, squeezes the result into one equality and solves it with
  * find_solution. If a choice of splits fails, retry on a partition of
  * one using the original coefficients. A complete search requires a
- * proper split of every non-atom and a degenerate split on atoms.
+ * proper split of every non-atom and a degenerate split on atoms: a
+ * two-element algebra needs none, and any other gives it by its declared
+ * splitter (ba_descriptor_complete).
  * @tparam node Tree node type.
  * @param system The minterm system `{m_i != 0}` to solve.
  * @param options The solver options; `type_id` names the algebra, and
  * `splitter_one` is needed to split a coefficient equal to 1.
- * @return A solution; nullopt when a needed splitter is missing or
- * degenerate, or the squeezed equality has no zero. Returns an error if
- * a coefficient cannot be evaluated or a BA splitter fails.
+ * @return A solution; nullopt when the system has none. Returns a
+ * `code::unsupported_operation` error when the search needed a split of an
+ * element that is not known to be an atom and no splitter parts it, and an
+ * error if a coefficient cannot be evaluated or a BA splitter fails.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_minterm_system(
@@ -188,9 +191,7 @@ result<std::optional<solution<node>>> solve_system(
  * @tparam node Tree node type.
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.
- * @return A solution; nullopt when there is none, as far as solve_system's
- * nullopt says so (for a type without a splitter of its own it is no
- * proof, a defect of solve_system passed on here); a `code::solver_error`
+ * @return A solution; nullopt when there is none; a `code::solver_error`
  * error when no solution tried meets the ordering atoms, which leaves the
  * system undecided; a `code::internal_error` error when the point solver's
  * model fails an atom (every BA whose variables are points has a point

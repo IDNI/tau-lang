@@ -491,6 +491,15 @@ concept ba_has_constant_size = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::constant_size(x) }
 			-> std::convertible_to<size_t>; };
 
+/// @brief @p BA splits its own constants: `splitter(x, kind)`. A BA that is
+/// not atomless declares it only when it gives a proper part of every
+/// element that is not an atom (and the element itself for an atom): the
+/// minterm solver refutes a system by that promise.
+template <typename Node, typename BA>
+concept ba_has_splitter = ba_has_descriptor_v<Node, BA>
+	&& requires(const BA& x, splitter_type st) {
+		ba_descriptor<BA, Node>::splitter(x, st); };
+
 /// @brief @p BA's family is parameterised (`bv[8]`): `type_param(t)`,
 /// `type_id_for(p)` and `type_tree_for(p)`, all three or none.
 template <typename Node, typename BA>
@@ -549,6 +558,17 @@ constexpr bool ba_output_always_satisfiable_v = [] {
 			-> std::convertible_to<bool>; })
 		return static_cast<bool>(
 			ba_descriptor<BA, Node>::output_always_satisfiable_by_system);
+	else return false;
+}();
+
+/// @brief Every type of @p BA is the two-element algebra, so 1 is its one
+/// atom and needs no splitter.
+template <typename Node, typename BA>
+constexpr bool ba_two_element_v = [] {
+	if constexpr (ba_has_descriptor_v<Node, BA> && requires {
+		{ ba_descriptor<BA, Node>::two_element }
+			-> std::convertible_to<bool>; })
+		return static_cast<bool>(ba_descriptor<BA, Node>::two_element);
 	else return false;
 }();
 
@@ -634,10 +654,19 @@ concept ba_descriptor_complete =
  && requires(const BA& x) {
         { ba_descriptor<BA, Node>::normalize(x) }
             -> std::same_as<result<BA>>;                             }
- && (!ba_descriptor<BA, Node>::atomless || requires(const BA& x, splitter_type st) {
+	// the minterm solver refutes a system only by splitting coefficients
+	// down to atoms, so every BA splits, unless it is two-element (1 is
+	// its one atom) or not atomless with a solve of its own (bv), which
+	// the solver asks instead
+ && !(ba_descriptor<BA, Node>::atomless && ba_two_element_v<Node, BA>)
+ && ((!ba_descriptor<BA, Node>::atomless
+		&& (ba_two_element_v<Node, BA> || ba_has_solve<Node, BA>))
+	|| requires(const BA& x, splitter_type st) {
         { ba_descriptor<BA, Node>::splitter(x, st) }
             -> std::same_as<result<BA>>;                             })
- && (!ba_descriptor<BA, Node>::atomless || requires(tref t) {
+ && ((!ba_descriptor<BA, Node>::atomless
+		&& (ba_two_element_v<Node, BA> || ba_has_solve<Node, BA>))
+	|| requires(tref t) {
         ba_descriptor<BA, Node>::splitter_one(t);                    })
 	// symbol and term simplification -- simplify_term can run a bounded
 	// rewrite loop that gives up, so its result carries why
