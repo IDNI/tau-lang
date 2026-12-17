@@ -76,12 +76,19 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                           # (see expr_ref)
                         |  expr_ref                          :wff_ref
                         |                                     constraint
-                        | (wff   _ "->"  _ wff)              :wff_imply
-                        | (wff   _ "<-"  _ wff)              :wff_rimply
-                        | (wff   _ "<->" _ wff)              :wff_equiv
-                        | (wff   _ "||"  _ wff)              :wff_or
-                        | (wff   _ "^^"  _ wff)              :wff_xor
-                        | (wff   _ "&&"  _ wff)              :wff_and
+                          # a chain of one connective groups to the right,
+                          # the bracketing the parser picks of `a && b && c`
+                          # by its rule for ambiguity. The left operand is
+                          # never a chain of the same connective, so the
+                          # chain has that one bracketing, where it had every
+                          # one, and the parse no longer grows with the number
+                          # of them. The language and the tree are the same
+                        | ((wff & ~wff_imply) _ "->"  _ wff) :wff_imply
+                        | ((wff & ~wff_rimply) _ "<-" _ wff) :wff_rimply
+                        | ((wff & ~wff_equiv) _ "<->" _ wff) :wff_equiv
+                        | ((wff & ~wff_or)    _ "||"  _ wff) :wff_or
+                        | ((wff & ~wff_xor)   _ "^^"  _ wff) :wff_xor
+                        | ((wff & ~wff_and)   _ "&&"  _ wff) :wff_and
                           # one level, grouped to the right: a binary
                           # temporal left operand needs parentheses
                         | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
@@ -160,11 +167,13 @@ bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | (bf  _ "!|" _      (bf & ~bf_nor)) :bf_nor
                         | (bf  _ "!^" _      (bf & ~bf_xnor)):bf_xnor
                         | (bf  _ "!&" _      (bf & ~bf_nand)):bf_nand
-                        | (bf  _ '|' _       bf)             :bf_or
-                        | (bf  _ '^' _       bf)             :bf_xor
+                          # chains of | ^ and & group to the right, as the
+                          # connectives of wff do, and are stated so
+                        | ((bf & ~bf_or)  _ '|' _ bf)        :bf_or
+                        | ((bf & ~bf_xor) _ '^' _ bf)        :bf_xor
                         | ('1' [ typed ])                    :bf_t
                         | ('0' [ typed ])                    :bf_f
-                        | (bf (_ '&' _ | __) bf)             :bf_and
+                        | ((bf & ~bf_and) (_ '&' _ | __) bf) :bf_and
                           # bf_neg_oprnd can contain only unary operations
                         | ((bf_parenthesis | ba_constant
                           | variable | bf_min | bf_max | bf_ref
