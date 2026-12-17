@@ -155,6 +155,18 @@ TEST_SUITE("Bool constants and the constant source text") {
 		CHECK( strip_ba_constant_source("{ 'a b' }", true) == "a b" );
 		CHECK( strip_ba_constant_source("{ 'a b' }") == "'a b'" );
 	}
+
+	TEST_CASE("the source of a constant keeps braces and quotes that do not pair") {
+		// the first brace closes before the end: two groups, not one
+		CHECK( strip_ba_constant_source("{a} and {b}") == "{a} and {b}" );
+		CHECK( strip_ba_constant_source(" { {a} and {b} } ") == "{a} and {b}" );
+		CHECK( strip_ba_constant_source("\"a\" and \"b\"", true)
+			== "\"a\" and \"b\"" );
+		CHECK( strip_ba_constant_source("'a' or 'b'", true) == "'a' or 'b'" );
+		// control: a pair that does enclose the text goes, nested braces stay
+		CHECK( strip_ba_constant_source("{ {a b} }") == "{a b}" );
+		CHECK( strip_ba_constant_source("\"a \\\" b\"", true) == "a \\\" b" );
+	}
 }
 
 TEST_SUITE("the plugin template beside sbf") {
