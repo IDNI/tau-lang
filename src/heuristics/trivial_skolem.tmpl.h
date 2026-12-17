@@ -143,6 +143,46 @@ bool trivial_skolem_invert_term(tref side, tref other, tref var, tref& result) {
 	return false;
 }
 
+namespace trivial_skolem_detail {
+
+// Whether @p t holds a node equal to a member of @p vars, in one walk of
+// @p t: asked member by member with contains, a pass over many variables
+// cost their number for every clause it looked at.
+template <NodeType node>
+bool mentions_any(tref t, const subtree_set<node>& vars) {
+	if (vars.empty()) return false;
+	bool found = false;
+	pre_order<node>(t).search_unique([&](tref n) {
+		if (vars.contains(n)) return found = true, false;
+		return true;
+	});
+	return found;
+}
+
+// trivial_skolem_invertible_clause, with the variables a witness may not
+// mention given as a set.
+template <NodeType node>
+bool invertible_clause(tref clause, tref var, const subtree_set<node>& vars,
+	tref& witness)
+{
+	using tau = tree<node>;
+	const tau& c0 = tau::get(clause)[0];
+	if (!c0.is(tau::bf_eq)) return false;
+	tref l = c0.first(), r = c0.second();
+	bool l_has = contains<node>(l, var), r_has = contains<node>(r, var);
+	if (l_has == r_has) return false;
+	tref candidate;
+	bool ok = l_has
+		? trivial_skolem_invert_term<node>(l, r, var, candidate)
+		: trivial_skolem_invert_term<node>(r, l, var, candidate);
+	if (!ok) return false;
+	if (mentions_any<node>(candidate, vars)) return false;
+	witness = candidate;
+	return true;
+}
+
+} // namespace trivial_skolem_detail
+
 /**
  * @internal
  * @brief Checks whether @p clause (a wff-wrapped formula) is a `bf_eq` with
@@ -176,20 +216,8 @@ template <NodeType node>
 bool trivial_skolem_invertible_clause(tref clause, tref var,
 	const trefs& vars, tref& witness)
 {
-	using tau = tree<node>;
-	const tau& c0 = tau::get(clause)[0];
-	if (!c0.is(tau::bf_eq)) return false;
-	tref l = c0.first(), r = c0.second();
-	bool l_has = contains<node>(l, var), r_has = contains<node>(r, var);
-	if (l_has == r_has) return false;
-	tref candidate;
-	bool ok = l_has
-		? trivial_skolem_invert_term<node>(l, r, var, candidate)
-		: trivial_skolem_invert_term<node>(r, l, var, candidate);
-	if (!ok) return false;
-	for (tref v : vars) if (contains<node>(candidate, v)) return false;
-	witness = candidate;
-	return true;
+	return trivial_skolem_detail::invertible_clause<node>(clause, var,
+		subtree_set<node>(vars.begin(), vars.end()), witness);
 }
 
 /**
@@ -348,6 +376,18 @@ tref trivial_skolem_eliminate(const trefs& vars, const trefs& bound,
 			}
 		}
 	}
+	// The first eligible atom each variable occurs in, found in one walk
+	// of the atoms, and the variables a witness may not mention as a set:
+	// asked with contains for each variable, atom by atom and member of
+	// bound by member, both cost the number of variables times the size
+	// of phi, and a cache entry for each pair.
+	subtree_map<node, size_t> first_atom;
+	if (!vars.empty()) for (size_t i = 0; i < atoms.size(); ++i)
+		pre_order<node>(atoms[i]).search_unique([&](tref n) {
+			if (occurrences.contains(n)) first_atom.emplace(n, i);
+			return true;
+		});
+	const subtree_set<node> bound_set(bound.begin(), bound.end());
 	for (tref v : vars) {
 		// A variable occurring more than once anywhere in phi (whether in
 		// another eligible atom or hidden behind a boundary) can't be
@@ -366,14 +406,12 @@ tref trivial_skolem_eliminate(const trefs& vars, const trefs& bound,
 			kept.push_back(v);
 			continue;
 		}
-		size_t occurrence = atoms.size();
-		for (size_t i = 0; i < atoms.size(); ++i)
-			if (contains<node>(atoms[i], v)) { occurrence = i; break; }
+		const auto occurrence = first_atom.find(v);
 		tref witness;
-		if (occurrence != atoms.size()
-				&& trivial_skolem_invertible_clause<node>(
-					atoms[occurrence], v, bound, witness))
-			changes.emplace(atoms[occurrence], tau::_T());
+		if (occurrence != first_atom.end()
+				&& trivial_skolem_detail::invertible_clause<node>(
+					atoms[occurrence->second], v, bound_set, witness))
+			changes.emplace(atoms[occurrence->second], tau::_T());
 		else kept.push_back(v);
 	}
 	if (!changes.empty())
