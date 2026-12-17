@@ -28,6 +28,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "test_anti_prenex_helpers.h"
 #include "anti_prenex/eliminate/finite.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
 #include "anti_prenex/driver/driver.h"
@@ -551,6 +552,7 @@ TEST_CASE("V9: a chain's conjunct freezes the arithmetic atom sharing its "
 
 TEST_CASE("V10: a component joined by a cast takes the finite method, its cast "
 	"atom the sweep") {
+	const solver_turns_guard off;
 	// `(bv[16]) x ≤ y` joins `x:bv[8]` and `y:bv[16]` into one component of
 	// two finite types of one algebra, beside pure atoms of each type. No
 	// atom pins a variable, so the dispatch reads both types; the cast atom
@@ -648,6 +650,7 @@ TEST_CASE("V11: a unit whose body mixes two widths is swallowed into the "
 
 TEST_CASE("V12: each LINEAR operator lands on the finite side, decided without "
 	"the solver") {
+	const solver_turns_guard off;
 	// Every block is closed, so each answer is `T` or `F`; ASK, cvc5 behind
 	// it, is asked the source afterwards and agrees.
 	struct row { const char* src; bool truth; };
@@ -795,6 +798,7 @@ TEST_CASE("V14: a closed unit is one query of the engine that reads it") {
 			ap::prepare_terms<node_t>(f.quantified), f.c);
 	};
 	SUBCASE("LINEAR: the sweep decides it, no solver asked") {
+		const solver_turns_guard off;
 		[[maybe_unused]] const size_t asked =
 			entries<ap::table::solver_memo>();
 		CHECK(tau::get(decided("ex z (!({ 1 }:bv[3] < z:bv[3]) "

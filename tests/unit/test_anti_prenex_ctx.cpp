@@ -11,6 +11,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "test_anti_prenex_helpers.h"
 #include "anti_prenex/foundations/ctx.h"
 #include "anti_prenex/eliminate/ask.h"
 #include "anti_prenex/eliminate/blast.h"
@@ -644,6 +645,7 @@ TEST_CASE("ask writes solver_memo, and the flush empties it") {
 }
 
 TEST_CASE("decide_finite writes qbf_memo, and the flush keeps it") {
+	const solver_turns_guard off;
 	const tref q = parse("all x (x:bv[2] & { 2 }:bv[2] = { 2 }:bv[2]).");
 	const tref k = ap::canonicalise_binder_ids<node_t>(q);
 	ap::block P{ tau::trim_right_sibling(ap::binder_var<node_t>(q)) };

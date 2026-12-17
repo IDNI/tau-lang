@@ -33,6 +33,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "test_anti_prenex_helpers.h"
 #include "anti_prenex/eliminate/blast.h"
 #include "anti_prenex/anti_prenex.h"
 
@@ -94,19 +95,6 @@ struct qbf_node_max_guard {
 	const size_t saved = ap::qbf_node_max;
 	explicit qbf_node_max_guard(size_t v) { ap::qbf_node_max = v; }
 	~qbf_node_max_guard() { ap::qbf_node_max = saved; }
-};
-
-/// `solver_turns` for the scope of one case, restored on the way out; empty
-/// unless given, for a case that tests the sweep itself.
-struct solver_turns_guard {
-	const std::vector<std::chrono::steady_clock::duration> saved =
-		ap::solver_turns;
-	explicit solver_turns_guard(
-		std::vector<std::chrono::steady_clock::duration> turns = {})
-	{
-		ap::solver_turns = std::move(turns);
-	}
-	~solver_turns_guard() { ap::solver_turns = saved; }
 };
 
 /// The full-table flag raised for the scope of one block, lowered on the way
