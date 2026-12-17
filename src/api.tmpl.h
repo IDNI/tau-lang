@@ -3475,13 +3475,20 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		for (tref c : cs)
 			if (tref b = always_body(c))
 				k = std::max(k, body_max_lookback<node>(b));
+		// A conjunct with no stream of its own at a relative step (it
+		// reads fixed steps, or the step in a time constraint, only) is
+		// anchored on a stream of the formula: k > 0, so the conjunct
+		// that reads k has one. Unanchored, `always [t >= 1]` would be
+		// checked from step 0, where it fails.
 		trefs checked = cs;
 		for (tref& c : checked)
-			if (tref b = always_body(c); b && body_max_lookback<node>(b) < k)
-				if (tref a = lookback_anchor<node>(b, k)) {
-					use_hooks_guard<node> hooks_off(false);
-					c = tau::build_wff_always(tau::build_wff_and(b, a));
-				}
+			if (tref b = always_body(c); b && body_max_lookback<node>(b) < k) {
+				tref a = lookback_anchor<node>(b, k);
+				if (!a) a = lookback_anchor<node>(fm, k);
+				if (!a) continue;
+				use_hooks_guard<node> hooks_off(false);
+				c = tau::build_wff_always(tau::build_wff_and(b, a));
+			}
 		// An undecided sub-check is a losing candidate, not a failure of
 		// the core: its error is demoted to a warning in its own scope and
 		// its conjunct stays.

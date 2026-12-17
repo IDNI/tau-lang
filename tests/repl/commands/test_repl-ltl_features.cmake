@@ -457,6 +457,17 @@ add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_across_stat
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_of_temporal_body
 	"unrealizable_core (always (sometimes o2[t-2]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
 	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[" REQUIRES ltlsynt)
+# an always conjunct with no stream at a relative step is anchored on a
+# stream of the formula: `always [t >= 1]` starts at step 1 with the rest of
+# the always part, where it holds, and is no part of the core
+add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_of_time_guard
+	"unrealizable_core (G (F (o2[t-1] = 0))) && (o3[0] = 1) && (o3[0] = 0) && (G [t >= 1])"
+	"o3\\[0\\][^\n]* = 1\n.*o3\\[0\\][^\n]* = 0" FAIL_REGEX "always \\[t >= 1\\]" REQUIRES ltlsynt)
+# the control: `always [t >= 2]` fails at step 1, the start of the always
+# part, and is the whole core
+add_repl_test(ltl_features-unrealizable_core_time_guard_past_always_part_start
+	"unrealizable_core (G (F (o2[t-1] = 0))) && (o3[0] = 1) && (G [t >= 2])"
+	"always \\[t >= 2\\]" REQUIRES ltlsynt)
 add_repl_test(ltl_features-explain_keeps_always_part_start
 	"explain (always (o2[t-1]:bv[1] = 0 && o3[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
 	"unrealizable core:\n  always o3\\[t\\]:bv\\[1\\] = 1\n.*o3\\[1\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[" REQUIRES ltlsynt)
