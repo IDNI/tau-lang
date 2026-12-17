@@ -849,3 +849,34 @@ add_repl_test(adt-alias_cycle_is_still_refused
 add_repl_test(adt-nested_tuples_declared_in_reverse_keep_answer
 	"type T0 = {m: T1}. type T1 = {m: T2}. type T2 = {m: sbf}. sat ex x:T0 (x != 0)"
 	"%1: T" FAIL_REGEX "Error|UNKNOWN|%1: F")
+
+# A member access finds its leaves through an index of the type's flat list
+# by path, and a definition's scope is pushed on the shared scope stack
+# instead of copying every frame. Both are speed only: a spec with many
+# member accesses over a type of 128 leaves keeps its answer. The cost is
+# polynomial and small at any size a case can run, so no time bound tells the
+# old scan from the index; the case checks the answers the index gives and
+# bounds the run with a generous timeout.
+set(_idx "type M0 = {a: sbf, b: sbf}.")
+foreach(_i RANGE 1 6)
+	math(EXPR _prev "${_i} - 1")
+	string(APPEND _idx " type M${_i} = {a: M${_prev}, b: M${_prev}}.")
+endforeach()
+set(_accesses "")
+foreach(_i RANGE 1 150)
+	string(APPEND _accesses " && x.a.b.a.b.a.b.a = 0 && x.b.a.b.a.b.a.b = 0")
+endforeach()
+add_repl_test(adt-many_member_accesses_keep_answer
+	"${_idx} sat x:M6 = 0${_accesses}"
+	"%1: T" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F" TIMEOUT 120)
+# control: a partial path and a full path of the same type still resolve
+# against each other (the leaves below x.a against those below x.b)
+add_repl_test(adt-member_prefix_equality_keeps_answer
+	"${_idx} sat x:M6 = 0 && x.a.b.a = x.b.a.b"
+	"%1: T" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F" TIMEOUT 120)
+# control: a path no leaf of the type has is still refused
+add_repl_test(adt-member_prefix_unknown_is_refused
+	"${_idx} sat x:M6 = 0 && x.a.b.c = 0"
+	"unknown member in a tuple type" NO_FAIL_REGEX)
