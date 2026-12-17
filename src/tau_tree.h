@@ -1335,9 +1335,10 @@ bool reads_stream_at_relative_time(tref term);
  * - No term may go under a semantic negation. `- φ` is a closed statement
  *   about φ's own game, which chooses its free variables itself
  *   (`x = 0 && -(x != 0)` is `F`, since `x != 0` is realizable), and a `-`
- *   over a quantified variable is not decided at all: the answer is
- *   UNKNOWN. A witness put there, a constant included, would decide it by
- *   reading the variable as a parameter of that game:
+ *   over a quantified variable is decided only where φ is realizable for
+ *   every value of it or for none (resolve_semantic_negations); otherwise
+ *   the answer is UNKNOWN. A witness put there, a constant included, would
+ *   decide it by reading the variable as a parameter of that game:
  *   `ex x (x = 0 && -(x != 0))` would become `-(0 != 0)`, which is `T`.
  *
  * So the answer is `true` when @p var occurs in @p scope under a temporal

@@ -2026,8 +2026,11 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   `o1[t] = i1[t]` meets it. Over any other type (`qlt`, `sbf`, `tau`, ...),
   with a temporal operator in its scope (`G(all x (F(i1[t] = x)))`), or
   reading a fixed step or an uninterpreted constant, it has no proposition,
-  and the answer is UNKNOWN. A semantic negation `-φ` under a data quantifier is
-  not folded: such a formula has no reduction to LTL, and is refused.
+  and the answer is UNKNOWN. A semantic negation `-φ` under a data quantifier
+  whose operand reads the quantified variable is folded only when `φ` is
+  realizable for every value of it or for none (see
+  [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation));
+  otherwise the answer is UNKNOWN.
 - **Past over future in `run`**: `run`, compiled programs and the AIGER
   export play the formula with the identities of
   [Full LTL operators](#full-ltl-operators) applied. Those that hold at
@@ -2194,7 +2197,15 @@ quantifier it means "φ is unrealizable from this point on", read as φ started
 fresh there — as a specification installed by a revision reads its own
 lookback, what precedes its start is warm-up.  That game is the same at every
 point, so `- φ` folds to the same constant wherever it sits. A `-` under `ex`
-or `all` whose operand reads the quantified variable is refused.
+or `all` whose operand reads the quantified variable is decided when the
+operand is realizable for no value of the variable (`- φ` is true) or for
+every value (`- φ` is false): `G(all x:bv[4] (-(G(i2[t]:bv[4] = x))))` is
+true, as the environment sets `i2` apart from any `x`. When the operand is
+realizable for some values only, the reading matters (the variable as a
+parameter of the operand's game, or chosen by that game as a free variable
+is), and the answer is UNKNOWN; so it is when the values it is realizable
+for are not computed, and when the operand also reads another free
+variable or an uninterpreted constant.
 
 ### Examples
 
