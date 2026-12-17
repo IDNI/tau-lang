@@ -88,6 +88,19 @@ result<tref> tau_spec<node>::build() {
 	// fold a tautological atom and the lookback it is written with.
 	std::optional<use_hooks_guard<node>> hooks_off;
 	if (mode_ != build_mode::folded) hooks_off.emplace(false);
+	// The parts given by add() that were read without ADT flattening are
+	// flattened below, after the parsed parts, with every type this spec
+	// declares, the parsed parts' own included. The formals of their
+	// definitions are recorded first, so a call in the parsed parts
+	// expands a tuple argument by them, as in the text in one piece,
+	// where the definitions are read before the main formula.
+	declared_types declared;
+	bool flatten = false;
+	if (main_ || !defs_.empty()) {
+		declared = declared_type_defs();
+		flatten = added_unflattened(declared.defs);
+	}
+	if (flatten) record_added_formals(declared.defs);
 	auto opts = get_options(); // transform to tau tree
 	tref as_written = nullptr;
 	opts.as_written = &as_written;
@@ -118,10 +131,12 @@ result<tref> tau_spec<node>::build() {
 	// flattening still holds what only flattening reads (an annotation
 	// naming a declared type, a member access), so it is flattened here
 	// with the types this spec declares, as the parsed parts were. A tree
-	// that was flattened already is joined as given (flatten_added).
+	// that was flattened already is joined as given (added_unflattened).
 	tref added_main = main_;
 	trefs added_defs = defs_;
-	if (!r.merge_take(flatten_added(added_main, added_defs))) {
+	if (flatten && !r.merge_take(flatten_added(added_main, added_defs,
+		declared.defs, added_spec_type_def_ || declared.parsed)))
+	{
 		errors_.push_back("ADT flattening of the added parts failed");
 		return r;
 	}
@@ -215,13 +230,50 @@ result<tref> tau_spec<node>::build() {
 }
 
 template <NodeType node>
-result<bool> tau_spec<node>::flatten_added(tref& main, trefs& defs) const {
+typename tau_spec<node>::declared_types
+	tau_spec<node>::declared_type_defs() const
+{
 	using tt = tau::traverser;
-	result<bool> r;
-	if (type_defs_.empty() || (!main && defs.empty()))
-		return r.with_value(true);
-	auto declared = [this](size_t name_sid) {
-		for (const htref& h : type_defs_)
+	using ptree = tau_parser::tree;
+	declared_types d{ type_defs_, false };
+	auto name_of = [](tref td) { return tt(td) | tau::new_type_name | tt::data; };
+	// A later declaration of a name replaces the earlier one in place, as
+	// adt_registry::build does with the parsed ones after the session's.
+	// Each name is held once, so the registry built from the list warns
+	// about none again.
+	auto declare = [&](tref td) {
+		for (htref& h : d.defs)
+			if (name_of(h->get()) == name_of(td)) { h = tau::geth(td); return; }
+		d.defs.push_back(tau::geth(td));
+	};
+	// A type definition of the parsed parts is read on its own, without
+	// flattening (which erases it) and without type inference; the parse
+	// tree as tau::get reads it is left to the build.
+	typename tau::get_options opts;
+	opts.infer_ba_types = false;
+	opts.flatten_adts = false;
+	opts.reget_with_hooks = false;
+	for (size_t i = 0; i < parts_.size(); ++i) if (parsed_[i])
+		for (tref c : ptree::get(parsed_[i]).children())
+			if (tau::get(c).is(tau::type_def))
+				if (tref td = tau::get(ptree::get(c), opts)
+					.value_or(nullptr); td)
+				{
+					d.parsed = true;
+					declare(td);
+				}
+	return d;
+}
+
+template <NodeType node>
+bool tau_spec<node>::added_unflattened(const htrefs& declared) const {
+	using tt = tau::traverser;
+	if (declared.empty() || (!main_ && defs_.empty())) return false;
+	// A spec added with type definitions of its own was read without
+	// flattening, which erases them.
+	if (added_spec_type_def_) return true;
+	auto is_declared = [&declared](size_t name_sid) {
+		for (const htref& h : declared)
 			if ((tt(h->get()) | tau::new_type_name | tt::data)
 				== name_sid) return true;
 		return false;
@@ -231,25 +283,54 @@ result<bool> tau_spec<node>::flatten_added(tref& main, trefs& defs) const {
 	// and a tuple into its members. A member access alone is no sign of
 	// one: the dotted name of a flattened member, printed and read again,
 	// is a member access that flattening leaves as it is.
-	auto unflattened = [&declared](tref n) {
-		return tau::get(n).find_top([&declared](tref m) {
-			return tau::get(m).is(tau::typed) && declared(
+	auto unflattened = [&is_declared](tref n) {
+		return tau::get(n).find_top([&is_declared](tref m) {
+			return tau::get(m).is(tau::typed) && is_declared(
 				tt(m) | tau::type | tt::data);
 		}) != nullptr;
 	};
-	if (!added_spec_type_def_ && !(main && unflattened(main))
-		&& std::ranges::none_of(defs, unflattened))
-			return r.with_value(true);
-	// A spec added with type definitions of its own is read as when it is
-	// written in one piece: its declarations go in with its parts, so the
-	// registry counts them as its own and a member access on a variable
-	// of no declared type is refused, as in a parsed spec. Each name is
-	// held once in type_defs_ (see add()), so none is declared twice.
-	// Otherwise the types are given as declared apart, as the parsed parts
-	// get them (get_options()).
+	return (main_ && unflattened(main_))
+		|| std::ranges::any_of(defs_, unflattened);
+}
+
+template <NodeType node>
+void tau_spec<node>::record_added_formals(const htrefs& declared) const {
+	trefs rrs;
+	for (tref d : defs_)
+		if (tau::get(d).is(tau::rec_relation)) rrs.push_back(d);
+	if (rrs.empty()) return;
+	// adt_flatten drops the record of each definition it reads and
+	// records the members of its tuple formals (io_context::adt_formals),
+	// which a call reads. Only that is kept here: the tree is flattened
+	// again with the main formula by flatten_added, which reports. The
+	// types go in as declared apart, so a member access on a stream that
+	// an added io def declares is left alone here.
+	auto flat = tau_lang::adt_flatten<node>(
+		tau::get(tau::spec, tau::get(tau::definitions, rrs)),
+		definitions<node>::instance().get_io_context(), &declared);
+	if (flat.has_error()) {
+		TAU_LOG_DEBUG << "The formals of the added definitions were "
+			"not all recorded";
+	}
+}
+
+template <NodeType node>
+result<bool> tau_spec<node>::flatten_added(tref& main, trefs& defs,
+	const htrefs& declared, bool own) const
+{
+	using tt = tau::traverser;
+	result<bool> r;
+	if (!main && defs.empty()) return r.with_value(true);
+	// When the spec declares types of its own (an added spec with type
+	// definitions, or the parsed parts), the added parts are read as when
+	// the spec is written in one piece: the declarations go in with them,
+	// so the registry counts them as their own and a member access on a
+	// variable of no declared type is refused, as in a parsed spec. Each
+	// name is held once in @p declared (declared_type_defs), so none is
+	// declared twice. Otherwise the types are given as declared apart, as
+	// the parsed parts get them (get_options()).
 	trefs ch;
-	if (added_spec_type_def_)
-		for (const htref& h : type_defs_) ch.push_back(h->get());
+	if (own) for (const htref& h : declared) ch.push_back(h->get());
 	for (tref d : defs) ch.push_back(d);
 	trefs top;
 	if (!ch.empty()) top.push_back(tau::get(tau::definitions, ch));
@@ -258,7 +339,7 @@ result<bool> tau_spec<node>::flatten_added(tref& main, trefs& defs) const {
 	TAU_TRY(tref flat, tau_lang::adt_flatten<node>(
 		tau::get(tau::spec, top),
 		tau_lang::definitions<node>::instance().get_io_context(),
-		added_spec_type_def_ ? nullptr : &type_defs_));
+		own ? nullptr : &declared));
 	if (!flat) return r.with_error(code::type_error,
 		"the added parts could not be flattened");
 	tt f(flat);
