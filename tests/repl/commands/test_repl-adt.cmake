@@ -750,3 +750,28 @@ add_repl_test(adt-nested_type_small_keeps_answer
 	"%[0-9]+: T" NO_TRACE
 	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60
 	FLAGS --time-limit 30)
+
+# A chain of aliases that each name the type declared after it is resolved
+# from its first name down, one level per type. The chain is as long as the
+# user writes it, so the resolution must not take a native stack frame per
+# type: 40000 types used to end the process with a segmentation fault instead
+# of an answer. The types go in on one line through stdin, as the line is
+# longer than an argument of a command.
+add_raw_repl_test(adt-alias_chain_declared_in_reverse_answers
+	"{ i=0; while [ $i -lt 40000 ]; do printf 'type t%d = t%d. ' $i $((i + 1)); i=$((i + 1)); done; printf 'type t40000 = sbf. sat ex x:t0 (x = 0)\\nq\\n'; } | ${TAU_RUN} -X 2>&1"
+	"%1: T" TIMEOUT 300
+	FAIL_REGEX "Error|UNKNOWN|%1: F|Segmentation|Aborted")
+# The same chain, short: the answer is the same.
+add_repl_test(adt-alias_chain_declared_in_reverse_short_keeps_answer
+	"type t0 = t1. type t1 = t2. type t2 = t3. type t3 = sbf. sat ex x:t0 (x = 0)"
+	"%1: T" FAIL_REGEX "Error|UNKNOWN|%1: F")
+# A cycle is still refused, now found by the walk's own stack of types being
+# resolved.
+add_repl_test(adt-alias_cycle_is_still_refused
+	"type a = b. type b = c. type c = a. sat ex x:a (x = 0)"
+	"cyclic type definition" NO_FAIL_REGEX)
+# Nested tuples declared in reverse keep their members: the flat list walks
+# the links without recursion.
+add_repl_test(adt-nested_tuples_declared_in_reverse_keep_answer
+	"type T0 = {m: T1}. type T1 = {m: T2}. type T2 = {m: sbf}. sat ex x:T0 (x != 0)"
+	"%1: T" FAIL_REGEX "Error|UNKNOWN|%1: F")
