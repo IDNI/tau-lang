@@ -102,6 +102,19 @@ add_repl_test(ltl_data_game-undecided_game_reaches_the_abstraction
 	FAIL_REGEX "\\(data game\\)|UNKNOWN|%1: F"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+# `run` plays the strategy of the abstraction there, and its setup report,
+# printed when the run stops, counts it (ltl_abstraction_strategy), as
+# `realizable` counts the verdict. The control: with the data game left to
+# decide, the run plays the game's strategy and counts none.
+add_data_game_run_test(undecided_game_reaches_the_abstraction_run
+	"run 2 steps (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1).\\n1\\n0\\nstop\\nq\\n"
+	"o1\\[0\\] := 1\n.*ltl_abstraction_strategy: +[1-9][\r\n].*run stopped"
+	"UNKNOWN|not executable|no strategy|rror"
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+add_data_game_run_test(decides_before_the_abstraction_run
+	"run 2 steps (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1).\\n1\\n0\\nstop\\nq\\n"
+	"o1\\[0\\] := 1\n.*run stopped"
+	"ltl_abstraction_strategy|UNKNOWN|not executable|no strategy|rror")
 
 # circuits that outgrow the node cap leave the game on codes undecided, and
 # with no formula regions (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the
