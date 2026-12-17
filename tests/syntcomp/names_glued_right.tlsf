@@ -1,0 +1,13 @@
+// a Ub: the U touches the name b; TLSF reads aU (or Ub) as one name, so this
+// is no until of a and b (the reference tool SyFCo refuses it).
+INFO {
+  TITLE:       "operator against a name, right"
+  DESCRIPTION: "an operator letter without a space beside a name"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { a; b; }
+  OUTPUTS { g; }
+  GUARANTEE { G (a Ub -> g); }
+}

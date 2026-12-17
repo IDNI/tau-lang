@@ -54,6 +54,25 @@ add_raw_repl_test(tlsf_import-signal_name_read_whole
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { reqWrite; } OUTPUTS { grantRead; } GUARANTEE { G (reqWrite -> grantRead); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
 	"\\(always \\(\\(reqWrite\\[t\\]:bv\\[1\\] = 1\\) -> \\(grantRead\\[t\\]:bv\\[1\\] = 1\\)\\)\\)"
 	REQUIRES hostfs)
+# An operator letter that touches a name on one side is refused with its
+# line and column: TLSF reads letters and digits side by side as one name,
+# so `aU b` and `a Ub` are no until of a and b. No file is written
+function(add_tlsf_glued_test name fixture message)
+	add_raw_repl_test(tlsf_import-${name}
+		"d=$(mktemp -d) && ${TAU_RUN} import-tlsf \"${CMAKE_SOURCE_DIR}/tests/syntcomp/${fixture}\" -o \"$d/s.tau\" 2>&1; r=$?; if [ -e \"$d/s.tau\" ]; then echo written; fi; rm -rf \"$d\"; echo exit=$r"
+		"${message}[^\n]*\nexit=1\n$"
+		FAIL_REGEX "written|bv\\[1\\]|terminate called|Assertion|Aborted|Segmentation fault"
+		REQUIRES hostfs)
+endfunction()
+add_tlsf_glued_test(operator_touches_name_left names_glued_left.tlsf
+	"line 12, column 19: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
+add_tlsf_glued_test(operator_touches_name_right names_glued_right.tlsf
+	"line 12, column 20: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
+# A parenthesis or a comment beside the letter keeps the operator
+add_raw_repl_test(tlsf_import-operator_beside_parenthesis_or_comment
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { G ((r)U(g)); r U/* c */g; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\\(always \\(\\(r\\[t\\]:bv\\[1\\] = 1\\) U \\(g\\[t\\]:bv\\[1\\] = 1\\)\\)\\) && \\(\\(r\\[t\\]:bv\\[1\\] = 1\\) U \\(g\\[t\\]:bv\\[1\\] = 1\\)\\)"
+	FAIL_REGEX "touches a name" REQUIRES hostfs)
 # Tau reads `Go[t]` as `G o[t]`: a signal named so is refused, naming it,
 # though a signal o is declared too
 add_raw_repl_test(tlsf_import-signal_read_as_operator_refused
