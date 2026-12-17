@@ -6,7 +6,7 @@
 #
 
 # a refusal of a read before step 0, never a verdict
-set(_ltl_zero_verdict ": [TF]([\r\n]|$)|Assertion|Segmentation fault|terminate called")
+set(_ltl_zero_verdict ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
 
 # A fixed-position atom read by two hoisted conjuncts of different depths
 # stands for a different step's data in each: `i1[1]` is `i1[t]` at step 1

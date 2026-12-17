@@ -5,7 +5,7 @@
 include(add_repl_test)
 
 # a refusal of a read before step 0, never a verdict
-set(_sat_zero_verdict ": [TF]([\r\n]|$)|Assertion|Segmentation fault|terminate called")
+set(_sat_zero_verdict ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
 
 # the sat command checks if a Tau formula is satisfiable and prints T or F
 add_repl_test(sat_cmd-t "sat T" ": T")

@@ -51,7 +51,7 @@ set(_pof_refused "this statement beside a read before the current step is not su
 add_repl_test(ltl_run_past_over_future-weak_until_once_always_lookback-realizable
 	"realizable (o1[t-1]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))"
 	"${_pof_refused}" NO_TRACE
-	FAIL_REGEX ": [TF]([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+	FAIL_REGEX ": [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 add_multiline_repl_test(ltl_run_past_over_future-weak_until_once_always_lookback-runs
 	"${_pof_refused}"
 	STDIN "run 3 steps (o1[t-1]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1))).\\n1\\n0\\n1\\nq\\n"
@@ -63,8 +63,8 @@ add_multiline_repl_test(ltl_run_past_over_future-weak_until_once_always_lookback
 # `β || O ψ` is refused for now, by realizable and by run alike.
 add_repl_test(ltl_run_past_over_future-always_or_once_eventually_lookback_in_sometimes-realizable
 	"realizable G ((o1[t]:bv[1] = 1) || O (F (i1[t]:bv[1] = 1))) && F (o2[t-1]:bv[1] = 1)"
-	"${_pof_refused}|: T([\r\n]|$)" NO_TRACE
-	FAIL_REGEX ": F([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+	"${_pof_refused}|: T(\r|\n|$)" NO_TRACE
+	FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 add_multiline_repl_test(ltl_run_past_over_future-always_or_once_eventually_lookback_in_sometimes-runs
 	"${_pof_refused}|o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1"
 	STDIN "run 3 steps G ((o1[t]:bv[1] = 1) || O (F (i1[t]:bv[1] = 1))) && F (o2[t-1]:bv[1] = 1).\\n0\\n0\\n0\\nq\\n"
@@ -155,8 +155,8 @@ add_multiline_repl_test(ltl_run_past_over_future-update_not_once_always_or_alway
 # T.)
 add_repl_test(ltl_run_past_over_future-once_until_starts_at_lookback
 	"realizable always (o1[t]:bv[1] = i1[t-1]:bv[1]) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))"
-	"i1\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0|: F([\r\n]|$)" NO_TRACE
-	FAIL_REGEX ": T([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+	"i1\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0|: F(\r|\n|$)" NO_TRACE
+	FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 # the same written with `once`, run: the program meets the `O` at step 1
 add_multiline_repl_test(ltl_run_past_over_future-once_until_starts_at_lookback-runs
 	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
