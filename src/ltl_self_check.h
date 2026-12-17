@@ -18,6 +18,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <vector>
 
 #include "global_limits.h"
 
@@ -321,7 +322,11 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 /// not. A time or memory limit the user set, met during the check, is no
 /// finding: the check returns that limit's own error instead. Nor is a
 /// program or a setting the program needs and the user has not set up
-/// (missing_configuration): the check then leaves a warning.
+/// (missing_configuration): the check then leaves a warning. Nor is a
+/// program of a conjunction of parts sharing no output, whose verdict the
+/// parts decided, that `run` cannot express (unsupported_operation) while
+/// the program of each part runs and keeps it: a warning says that the
+/// program of the whole is not supported.
 struct self_check_finding {
 	/// true: the run stopped at @ref step; false: a clause is violated
 	bool stopped = false;
@@ -443,6 +448,36 @@ inline std::string unchecked_for_lookback(int_t lookback, size_t steps) {
 		+ std::to_string(lookback) + " to check it";
 }
 
+/// Whether the build that @p rep reports was refused as a program `run`
+/// cannot express: its last error, the error of the build itself (the
+/// errors of its parts come before it), is code::unsupported_operation.
+inline bool build_unsupported(const report& rep) {
+	std::optional<code> last;
+	for (const auto& n : rep.nodes())
+		if (is_error(n.tag)) last = n.tag;
+	return last == code::unsupported_operation;
+}
+
+/// Whether the verdict whose report is @p rep was decided part by part, on
+/// the parts of its formula that share no output (decide_ltl_aba_parts,
+/// which counts them as `ltl_compositional_parts`), and not as one game:
+/// that count outside every rejected candidate, where a route that gave no
+/// verdict is kept (append_rejected_candidate).
+inline bool decided_by_parts(const report& rep) {
+	const auto& ns = rep.nodes();
+	// nodes are in pre-order: a parent comes before its children
+	std::vector<bool> inside(ns.size(), false);
+	for (size_t i = 0; i < ns.size(); ++i) {
+		const auto& n = ns[i];
+		inside[i] = (n.parent >= 0 && static_cast<size_t>(n.parent) < i
+				&& inside[static_cast<size_t>(n.parent)])
+			|| rep.str(n.key) == messages::rejected_candidate;
+		if (!inside[i] && n.tag == code::info_count
+			&& rep.str(n.key) == "ltl_compositional_parts") return true;
+	}
+	return false;
+}
+
 } // namespace self_check_detail
 
 /**
@@ -470,6 +505,15 @@ inline std::string unchecked_for_lookback(int_t lookback, size_t steps) {
  * (`get_interpreter` refuses @p program): a check that cannot start proves
  * nothing. A stopped run used to end the check with nothing found, which
  * let a realizable verdict through whose program `run` cannot execute.
+ * One exception: when @p verdict_by_parts says that the verdict was
+ * decided part by part, on the parts of the formula that share no output
+ * (ltl_output_groups, decided_by_parts), and the program of the whole is
+ * refused as one `run` cannot express (its build ends with
+ * code::unsupported_operation), that refusal is no finding by itself: each
+ * part is checked on a run of its own program instead, and with no finding
+ * in any, a warning says that `run` does not support the program of the
+ * whole. A build that fails with any other code, or a verdict the whole
+ * formula decided, is a finding as before.
  * The check finds nothing only when the run takes every step and violates
  * no clause, or when the program needs a program or a setting the user has
  * not set up (missing_configuration: a tool this build or installation
@@ -487,6 +531,11 @@ inline std::string unchecked_for_lookback(int_t lookback, size_t steps) {
  * A formula that looks back @p steps steps or more is not checked: the
  * clause that reads that far starts after the last step. A warning says so,
  * and the program is not built.
+ * @param fm The formula whose verdict is checked.
+ * @param steps The steps the run takes at most.
+ * @param program The specification as written; @p fm when null.
+ * @param verdict_by_parts Whether the verdict was decided part by part
+ * (decided_by_parts).
  * @return The first clause the trace violates, else the run's stop;
  * nullopt when there is neither, when the check stopped for what is not
  * set up, or when it did not run for the lookback; an error when a user
@@ -494,7 +543,7 @@ inline std::string unchecked_for_lookback(int_t lookback, size_t steps) {
  */
 template <NodeType node>
 result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
-	size_t steps, tref program = nullptr)
+	size_t steps, tref program = nullptr, bool verdict_by_parts = false)
 {
 	using tau = tree<node>;
 	using namespace self_check_detail;
@@ -573,7 +622,46 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		not_made.refuted = refutes_specification(interp.report());
 		if (not_made.text.empty()) not_made.text = "no reason was given";
 		not_made.not_made = true;
-		return r.with_value(std::move(not_made));
+		// Parts that share no output are realizable each for itself
+		// exactly when their conjunction is, and the verdict decides them
+		// so (ltl_output_groups): a part with no game operator by the Tau
+		// fixpoints, which read nodes the game does not, such as a data
+		// quantifier over a fixed step. `run` plays such a part inside a
+		// game part (make_interpreter), whose program may then be refused
+		// where the program of each part is not. Each part is then
+		// checked on a run of its own program: a finding of a part is the
+		// finding, and with none the verdict stands, with a warning that
+		// `run` cannot build the program of the whole.
+		// Only a program `run` cannot express (unsupported_operation, the
+		// code of the build's own error, its last) of a verdict the parts
+		// decided (decided_by_parts): a refusal for another reason, such
+		// as a game shown unrealizable or an internal error, and a verdict
+		// the whole formula decided as one game, stay a finding.
+		static thread_local bool checking_parts = false;
+		const trefs parts = verdict_by_parts && !checking_parts
+			&& !compiled_program_set && keep_target
+			&& build_unsupported(interp.report())
+			&& realizability_has_game_operators<node>(keep_target->get())
+				? ltl_output_groups<node>(keep_target->get()) : trefs{};
+		if (parts.size() < 2) return r.with_value(std::move(not_made));
+		struct parts_scope {
+			parts_scope() { checking_parts = true; }
+			~parts_scope() { checking_parts = false; }
+		} by_parts;
+		std::vector<htref> keep_parts;
+		for (tref part : parts) keep_parts.push_back(tau::geth(part));
+		for (const htref& part : keep_parts) {
+			auto of_part = r.merge_take(ltl_self_check_finding<node>(
+				part->get(), steps));
+			// a user limit met in the check of a part: its own error
+			if (!of_part) return r;
+			if (*of_part) return r.with_value(std::move(*of_part));
+		}
+		r.warning("the program of the whole specification is not "
+			"supported by `run` (" + not_made.text + "); its "
+			+ std::to_string(parts.size()) + " parts, which share no "
+			"output, were each checked on a run of their own program");
+		return r.with_value(std::nullopt);
 	}
 	// the strategies the run took from the verdict (data_game_reuse_scope)
 	size_t reused = 0;
@@ -851,6 +939,13 @@ bool self_check_applies(tref fm) {
  * is a program that `run` does not build because it refutes the
  * specification (unsat, unrealizable): that contradicts the T.
  *
+ * A second program that cannot be built is no contradiction: that of a verdict
+ * decided part by part, on the parts of @p fm that share no output
+ * (decided_by_parts), which `run` refuses as one it cannot express
+ * (code::unsupported_operation). The program of each part is then run
+ * instead, and with no finding in any the T stands, with a warning that
+ * `run` does not support the program of the whole (ltl_self_check_finding).
+ *
  * Every answer T to realizability passes here, whatever decided it:
  * `realizable` on each of its routes, `sat`, and the folding of a semantic
  * negation `-ψ`. So `sat` and `realizable` take the same check.
@@ -868,6 +963,9 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 	if (!verdict.has_value() || !verdict.value()
 		|| !self_check_applies<node>(fm))
 			return std::move(verdict);
+	// whether the parts decided the verdict, read from its own report
+	const bool by_parts = self_check_detail::decided_by_parts(
+		verdict.report());
 	result<bool> r;
 	r.merge(std::move(verdict));
 	// The verdict's data game is won, but its strategy did not fit (the
@@ -885,14 +983,15 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 	// hold no open scope.
 	auto sc = r.open("self-check");
 	auto found = r.merge_take(ltl_self_check_finding<node>(fm,
-		ltl_self_check_steps(), program));
+		ltl_self_check_steps(), program, by_parts));
 	sc.close();
 	// a user limit met in the check: its own error
 	if (!found) return r;
 	// A finding is Tau contradicting itself: the program the verdict
 	// promises breaks the specification, stops before the horizon, or
-	// cannot be built. There is no verdict to give, and the user is asked
-	// to report it.
+	// cannot be built (but for the program of the whole of a verdict the
+	// parts decided, ltl_self_check_finding). There is no verdict to give,
+	// and the user is asked to report it.
 	auto taken_from_sat = [&by_satisfiability] {
 		// asking may decide again: its trace and output are not the
 		// verdict's

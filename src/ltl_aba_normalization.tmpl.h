@@ -2166,19 +2166,36 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			} else if (later && ltl_finite_decision) {
 				// a bitvector up to ltl-fixed-step-split-max-bits bits is
 				// split into its values above
+				// and the message says how wide this one is against the
+				// option's value, and whether raising it can help
 				bool all_bv = true;
+				int_t widest = 0;
 				for (tref v : tau::get(c).select_top(
 					is_child<node, tau::io_var>))
-						if (is_io_initial<node>(v)
-							&& bv_width(type_of(v)) <= 0)
-								all_bv = false;
-				return r.with_error(code::unsupported_operation,
-					std::string("a comparison of step t with a later fixed "
-					"step inside since or trigger is not supported over "
-					"finite traces")
-					+ (all_bv ? "; a bitvector of at most "
+				{
+					if (!is_io_initial<node>(v)) continue;
+					const int_t w = bv_width(type_of(v));
+					if (w <= 0) all_bv = false;
+					widest = std::max(widest, w);
+				}
+				std::string why;
+				if (all_bv) {
+					why = "; a bitvector of at most "
 						"ltl-fixed-step-split-max-bits bits is split into "
-						"its values" : ""),
+						"its values, and this one has "
+						+ std::to_string(widest) + " bits";
+					constexpr size_t cap = ltl_fixed_step_split_bits_cap;
+					why += (size_t) widest <= cap
+						? " while the option is "
+							+ std::to_string(
+								ltl_fixed_step_split_max_bits())
+						: ", more than the option allows ("
+							+ std::to_string(cap) + ")";
+				}
+				return r.with_error(code::unsupported_operation,
+					"a comparison of step t with a later fixed step inside "
+					"since or trigger is not supported over finite traces"
+					+ why,
 					{{label::value, truncate_for_message(TAU_TO_STR(c))}});
 			}
 		}

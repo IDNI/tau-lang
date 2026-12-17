@@ -74,6 +74,18 @@ add_repl_test(ltl_decisions-bv_quantifier_under_temporal_control
 	"%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "UNKNOWN|could not be decided|%1: T|Aborted|core dumped"
 	REQUIRES ltlsynt bv)
+# The quantifier asks o1[0] = i1[0] whenever i1[0] != 0, which the system
+# sets at step 0, and the other part, sharing no output, is won: T. The
+# parts are decided each for itself, the quantifier by the Tau fixpoints,
+# while `run` plays the first part inside the game of the second, whose
+# skeleton has no proposition for the quantifier: the self-check runs the
+# program of each part instead. Before: T, then "Tau contradicts itself"
+# as the program of the whole could not be built.
+add_repl_test(ltl_decisions-fixed_step_quantifier_beside_game_part
+	"realizable G(i1[0]:bv[8] = 0 || all x:bv[8] (o1[0]:bv[8] * x = i1[0]:bv[8] * x)) && G(F(o2[t]:bv[1] = 1))"
+	"its 2 parts, which share no output, were each checked on a run of their own program\n.*%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "contradicts itself|%1: F|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
 # a positional atom under F reads one value of the trace: a latch bit takes
 # it at its step and keeps it
 add_repl_test(ltl_decisions-positional_under_F_latched
