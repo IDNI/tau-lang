@@ -50,7 +50,7 @@ function(ba_run ba bottom top)
 		NO_TRACE REQUIRES ${ba})
 	add_multiline_repl_test(ba_run-${ba}-revision
 		"o1\\[0\\] := ${bottom}.*Updated specification.*o1\\[1\\] := ${top}"
-		STDIN "disable benchmarks\\nrun 2 steps u[t] = i1[t] && o1[t]:${ba} = 0.\\no1[t]:${ba} = 1.\\nF.\\nq\\nq\\n"
+		STDIN "disable benchmarks\\nrun 2 steps u[t] = i1[t] && o1[t]:${ba} = 0.\\nalways o1[t]:${ba} = 1.\\nF.\\nq\\nq\\n"
 		REQUIRES ${ba})
 endfunction()
 

@@ -5194,6 +5194,10 @@ the step asks for the input again; `always o1[t]:sbf = 1` is applied. The API's 
 type a revision the same way. An uninterpreted constant of the run keeps its type too
 (see [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)).
 
+An update is a specification, so its time `t` must stand under a temporal operator as well. The input
+`o1[t] = 1` for `i1[0]` is refused as too open, with the error the API's `update` gives, and no update is
+performed; the run goes on under its specification. Write `always o1[t] = 1` instead.
+
 A constant of type tau is a specification of its own, so it is typed by itself as well, wherever it is
 written: in a specification file as in the REPL, and whatever the session or the formula around it gives
 its streams. A declaration such as `o1 : sbf := out console` types the run's `o1`, not the `o1` of a
