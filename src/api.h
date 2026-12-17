@@ -912,9 +912,25 @@ struct api {
 	/// a spec. It reads the definitions without the heads of the
 	/// registered ones, and @p expression with the heads of the given
 	/// ones alone, so a registered definition of the same name does not
-	/// type them.
+	/// type them. A call is typed against the head of the definition it
+	/// calls, as @ref simplify types a call of a registered one, so a call
+	/// whose argument is typed (`f(z:sbf)`) matches an untyped head
+	/// (`f(x) := ...`); so is a call an expansion brings in (`c(x) :=
+	/// f(x)` called as `c(z:sbf)`, or each level of a recursion), and the
+	/// definitions are applied again to it while a call is retyped; an
+	/// expansion that keeps growing runs until a limit of the command is
+	/// reached, as the REPL's does. A parameter whose annotation a
+	/// definition read raw keeps as written (`f(x:sbf)`) is typed as
+	/// written. A call whose argument's type does not unify with a typed
+	/// parameter of its definition (a bare family `x:bv` takes a `bv[8]`
+	/// argument, and the expansion is typed `bv[8]`), and an expansion
+	/// that gives a parameter arguments of two types, are a type_error,
+	/// as the REPL refuses them.
 	/// @return The rewritten expression, or a structured error on failure
-	///         (invalid_argument for a null expression).
+	///         (invalid_argument for a null expression, type_error for a
+	///         call its definition's parameter types refuse,
+	///         solver_error when the expansion of the calls it brings in
+	///         comes back to an earlier formula).
 	static result<std::string> apply_defs(
 		const std::set<std::string>& defs,
 		const std::string& expression);
@@ -924,9 +940,13 @@ struct api {
 	static result<htref> apply_defs(const std::set<htref>& defs, htref expression);
 
 	/// Apply all globally registered definitions, together with the
-	/// expression's own (a spec's definitions), to an expression.
+	/// expression's own (a spec's definitions), to an expression. A call
+	/// of a registered definition is typed against its head, and refused,
+	/// as @ref apply_defs types and refuses a call of a definition given
+	/// to it.
 	/// @return The rewritten expression, or a structured error on failure
-	///         (invalid_argument for a null expression).
+	///         (invalid_argument for a null expression, type_error for a
+	///         call its definition's parameter types refuse).
 	static result<std::string> apply_all_defs(
 		const std::string& expression);
 	/// @copydoc apply_all_defs(const std::string&)

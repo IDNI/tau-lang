@@ -79,8 +79,9 @@ result<std::string> api<node>::apply_def(
 
 // Reads the expression given to the string apply_defs and apply_all_defs.
 // A formula or a term is read untyped, as the definitions are: a spec infers
-// default types into the call's arguments, and a typed call no longer
-// matches an untyped definition head. A formula written as a spec, with the
+// default types into the call's arguments. A call typed as written
+// (`f(z:sbf)`) is typed against its head when the definitions are applied
+// (calls_typed_as), as simplify types it. A formula written as a spec, with the
 // trailing '.', is read the same way. Only an input that is no formula or
 // term, a spec with its own definitions, is read as a spec. A bare call
 // parses as a predicate call; it is a function call when one of @p heads,
