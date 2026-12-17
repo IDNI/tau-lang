@@ -836,9 +836,14 @@ add_repl_test(ba_hsb-normalize_skips_unmentioned_indices_without_recursion
 	FLAGS --hsb-max-dimension 0 FAIL_REGEX "Error|rror:")
 # With no cap an index is still refused when no coefficient vector can hold
 # it: the dimension one past it wrapped to 0 and the write went out of bounds.
+# The largest index, SIZE_MAX, is refused by eval_var as one that "does not
+# fit" before any size is computed (the check added with the retired cap); an
+# index below it that no vector can hold is "too large to allocate". The
+# "past the largest possible dimension" check after them is not reached.
 add_repl_test(ba_hsb-unlimited_dimension_refuses_the_largest_index
 	"n { x[18446744073709551615] < 0 }:hsb"
-	"past the largest possible dimension" FLAGS --hsb-max-dimension 0 NO_FAIL_REGEX)
+	"the index of an hsb variable does not fit \\(value=18446744073709551615\\)"
+	FLAGS --hsb-max-dimension 0 NO_FAIL_REGEX)
 add_repl_test(ba_hsb-unlimited_dimension_reads_past_the_default
 	"n { x[5000] < 0 }:hsb" "x\\[5000\\] < 0" FLAGS --hsb-max-dimension 0)
 # hsb-max-dimension is retired: still accepted, and with 3, which used to make
