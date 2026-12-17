@@ -277,11 +277,11 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	// tuple type: resolve path_sids as a prefix against the flat member list,
 	// the one a stream was declared with when the type was declared again
 	const auto& mems = pinned ? *pinned : reg.members(adt_sid);
-	std::vector<const adt_member<node>*> cands;
-	for (const auto& m : mems)
-		if (m.path.size() >= path_sids.size()
-			&& std::equal(path_sids.begin(), path_sids.end(), m.path.begin()))
-			cands.push_back(&m);
+	// Looked up by path through the index of the type (or of the stream's
+	// layout), not by a scan of every leaf for each member access.
+	std::vector<const adt_member<node>*> cands = pinned
+		? reg.stream_members_with_prefix(key.first, path_sids)
+		: reg.members_with_prefix(adt_sid, path_sids);
 	if (cands.empty()) {
 		bool overflow = false;
 		for (const auto& m : mems)
@@ -923,13 +923,24 @@ result<tref> adt_flatten_rewrite_ref(tref n, const adt_registry<node>& reg,
 // adt_flatten_rewrite_ref/adt_flatten_rewrite_ref_args above).
 template <NodeType node>
 result<tref> adt_flatten_rewrite_rec_relation(tref n,
-		const adt_registry<node>& reg, adt_scope_stack scopes,
+		const adt_registry<node>& reg, const adt_scope_stack& open_scopes,
 		io_context<node>* ctx)
 {
 	using tau = tree<node>;
 	result<tref> r;
 	tref head = tau::get(n).first();
 	tref body = tau::get(n).second();
+	// The definition's scope is pushed on the stack of the caller and popped
+	// on every way out, as adt_flatten_rewrite_quantifier does, instead of
+	// copying every frame (the global one holds every tuple-typed stream of
+	// the session) for each definition. The stack is a local of adt_flatten
+	// and no function holds a reference into it across a call that returns.
+	adt_scope_stack& scopes = const_cast<adt_scope_stack&>(open_scopes);
+	struct pop_scope {
+		adt_scope_stack& s;
+		bool pushed = false;
+		~pop_scope() { if (pushed) s.pop_back(); }
+	} popper{ scopes };
 
 	std::map<adt_scope_key, adt_scope_entry> local;
 	if (!r.merge_take(adt_flatten_collect_local<node>(head, reg, local, {})))
@@ -942,6 +953,7 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 			adt_flatten_bind<node>(content, reg, local);
 		}
 	scopes.push_back(std::move(local));
+	popper.pushed = true;
 
 	TAU_TRY(tref new_head, adt_flatten_rewrite_ref<node>(head, reg, scopes, true, ctx));
 	TAU_TRY(tref new_body, adt_flatten_rewrite<node>(body, reg, scopes, ctx));

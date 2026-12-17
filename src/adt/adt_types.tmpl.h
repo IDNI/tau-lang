@@ -1,5 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <algorithm>
 #include <functional>
 #include <string_view>
 #include <unordered_set>
@@ -404,6 +405,76 @@ const std::vector<adt_member<node>>& adt_registry<node>::members(size_t name_sid
 	}
 	t.members = std::move(flat);
 	return t.members;
+}
+
+/** @internal @copydoc adt_registry::select_prefix @endinternal */
+template <NodeType node>
+std::vector<const adt_member<node>*> adt_registry<node>::select_prefix(
+	const std::vector<adt_member<node>>& mems, member_index& idx,
+	const std::vector<size_t>& prefix)
+{
+	std::vector<const adt_member<node>*> out;
+	auto starts_with_prefix = [&](const adt_member<node>& m) {
+		return m.path.size() >= prefix.size()
+			&& std::equal(prefix.begin(), prefix.end(), m.path.begin());
+	};
+	if (prefix.empty()) {
+		for (const auto& m : mems) out.push_back(&m);
+		return out;
+	}
+	if (!idx.built) {
+		// One pass: the entries of the path of the previous leaf stay open
+		// while the next leaf shares them, so each prefix is hashed once,
+		// when its first leaf opens it.
+		idx.built = true;
+		std::vector<typename member_index::range*> open;
+		const std::vector<size_t>* prev = nullptr;
+		for (size_t i = 0; i < mems.size() && idx.contiguous; ++i) {
+			const auto& p = mems[i].path;
+			size_t common = 0;
+			while (prev && common < prev->size() && common < p.size()
+				&& (*prev)[common] == p[common]) ++common;
+			open.resize(common);
+			for (auto* e : open) e->hi = i + 1;
+			for (size_t l = common; l < p.size(); ++l) {
+				auto [it, fresh] = idx.ranges.try_emplace(
+					std::vector<size_t>(p.begin(),
+						p.begin() + static_cast<std::ptrdiff_t>(l + 1)),
+					typename member_index::range{ i, i + 1 });
+				if (!fresh) { idx.contiguous = false; break; }
+				open.push_back(&it->second);
+			}
+			prev = &p;
+		}
+		if (!idx.contiguous) idx.ranges.clear();
+	}
+	if (!idx.contiguous) {
+		for (const auto& m : mems)
+			if (starts_with_prefix(m)) out.push_back(&m);
+		return out;
+	}
+	if (auto it = idx.ranges.find(prefix); it != idx.ranges.end())
+		for (size_t i = it->second.lo; i < it->second.hi; ++i)
+			out.push_back(&mems[i]);
+	return out;
+}
+
+/** @internal @copydoc adt_registry::members_with_prefix @endinternal */
+template <NodeType node>
+std::vector<const adt_member<node>*> adt_registry<node>::members_with_prefix(
+	size_t name_sid, const std::vector<size_t>& prefix) const
+{
+	const auto& mems = members(name_sid);
+	return select_prefix(mems, resolved_.at(name_sid).index, prefix);
+}
+
+/** @internal @copydoc adt_registry::stream_members_with_prefix @endinternal */
+template <NodeType node>
+std::vector<const adt_member<node>*> adt_registry<node>::stream_members_with_prefix(
+	size_t root_sid, const std::vector<size_t>& prefix) const
+{
+	const stream_pin& pin = stream_pins_.at(root_sid);
+	return select_prefix(pin.members, pin.index, prefix);
 }
 
 /** @internal @copydoc adt_registry::empty @endinternal */
