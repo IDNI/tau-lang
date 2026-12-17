@@ -27,7 +27,7 @@ add_repl_test(printer-variable_after_typed_constant
 # eliminates the one block here, and the round that finds none returns.
 add_repl_test(qelim_cmd-block_max_rounds_counts_eliminating_rounds
 	"set block-max-rounds 1. qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)"
-	"%1: a'b != 0[\r\n]"
+	"%1: a:sbf' b != 0[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence|limit of")
 # A limit reached keeps the quantifiers left, and the report says so.
 add_repl_test(qelim_cmd-block_max_rounds_reached_warns
@@ -57,5 +57,5 @@ add_repl_test(qelim_cmd-kept_quantifier_is_named
 	REQUIRES bv)
 # control: a quantifier the elimination removes gives no such warning
 add_repl_test(qelim_cmd-eliminated_quantifier_no_warning
-	"qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)" "%1: a'b != 0[\r\n]"
+	"qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)" "%1: a:sbf' b != 0[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|kept a quantifier")

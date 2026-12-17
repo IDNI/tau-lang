@@ -30,4 +30,5 @@ add_repl_test(normal_forms-cnf_bf_mem_rel "1. cnf %-0" "%1[^:]*: 1.*%[0-9]+[^:]*
 
 add_repl_test(normal_forms-cnf_bf_xor "cnf (x ^ y)" ": \\(x\\|y\\)&\\(x'\\|y'\\)")
 add_repl_test(normal_forms-cnf_bf_xor_conj "cnf (x ^ y) & z" ": \\(x\\|y\\)&\\(x'\\|y'\\)z")
-add_repl_test(normal_forms-cnf_bf_xor_bv "cnf (x:bv[8] ^ y:bv[8])" ": \\(x\\|y\\)&\\(x'\\|y'\\)")
+# the printed term types its first free variable, as it is not tau
+add_repl_test(normal_forms-cnf_bf_xor_bv "cnf (x:bv[8] ^ y:bv[8])" ": \\(x:bv\\[8\\]\\|y\\)&\\(x'\\|y'\\)")
