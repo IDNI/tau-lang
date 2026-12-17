@@ -504,3 +504,15 @@ add_repl_test(start_at_zero-user_mark_name_refused_beside_mark
 add_repl_test(start_at_zero-user_mark_name_refused_alone
 	"sat o__zero_0[0] != 1"
 	"reserved internal prefix \\(name=o__zero_0\\)" FAIL_REGEX "${_zero_verdict}")
+
+# ── an update revising a part that reads back ───────────────────────────────
+
+# The update G(o1[t]:bv[2] > 0), written at step 2, takes effect at step 3,
+# its own step 0. The revised specification keeps it in that frame, beside
+# the running part that reads o2 one step back: it is printed reading o1 at
+# t (as o1[t] > 0 or the same o1[t] != 0), never at t-1, and o1 is nonzero
+# once the revision holds.
+add_multiline_repl_test(start_at_zero-revision_keeps_the_update_frame
+	"Updated specification \\([0-9]+ chars\\): [^\n]*o1\\[t\\]:bv\\[2\\] (!=|>) 0[^\n]*\n.*o1\\[4\\] := [123]\n"
+	STDIN "run 5 steps G([t > 0] -> (u[t] = i1[t] && o1[t]:bv[2] = o2[t-1]:bv[2])) .\\nF.\\nG(o1[t]:bv[2] > 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[t-1\\]:bv\\[2\\] (!=|>) 0|o1\\[4\\] := 0|no update was performed")
