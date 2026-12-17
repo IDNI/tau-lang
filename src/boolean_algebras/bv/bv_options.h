@@ -50,8 +50,7 @@ inline const option_set bv_option_set{ {
 		zero_is_unlimited_codec{}.to_value(bv_defelim_max_clauses),
 		"cap the clauses a conjunct is flattened into for the "
 		"definitional elimination (0 = unlimited)" },
-	{ "bv-defelim-max-atoms", "bv",
-		zero_is_unlimited_codec{}.to_value(bv_defelim_max_atoms),
+	{ "bv-defelim-max-atoms", "bv", std::size_t{ bv_defelim_max_atoms },
 		"cap the guard atoms the definitional elimination brute-forces "
 		"over (at most 30, and 0 = 30)" },
 	{ "bv-defelim-max-subset", "bv",
@@ -117,8 +116,10 @@ result<void> bv_bind_options(options_repository& repo) {
 		bv_definitional_elimination, hook));
 	TAU_TRY_VOID(repo.bind("bv-defelim-max-clauses", bv_defelim_max_clauses,
 		zero_is_unlimited_codec{}, hook));
+	// 0 reads 30 (atom_cap); a value above 30 is refused rather than run
+	// as 30, so the value `get` shows is the one in force.
 	TAU_TRY_VOID(repo.bind("bv-defelim-max-atoms", bv_defelim_max_atoms,
-		zero_is_unlimited_codec{}, hook));
+		ranged_count_codec{ 0, 30 }, hook));
 	TAU_TRY_VOID(repo.bind("bv-defelim-max-subset", bv_defelim_max_subset,
 		zero_is_unlimited_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("bv-defelim-max-rounds", bv_defelim_max_rounds,
