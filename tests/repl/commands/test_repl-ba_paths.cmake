@@ -26,7 +26,7 @@ if(NOT CMAKE_HOST_WIN32)
 	string(REPEAT ")" 10000 _deep_nots_close)
 	add_repl_test(ba_paths-nlang_nested_10000_deep_refused
 		"n {${_deep_nots_open}(it rains) or (not (it rains))${_deep_nots_close}}:nlang"
-		"nested too deeply to be read"
+		"too deep to be read"
 		FAIL_REGEX "%1: |core dumped|Segmentation fault" TIMEOUT 180
 		ENV ${_ba_paths_no_key})
 endif()
@@ -35,7 +35,7 @@ string(REPEAT "not (" 100 _nots_open)
 string(REPEAT ")" 100 _nots_close)
 add_repl_test(ba_paths-nlang_nested_100_deep_folds
 	"n {${_nots_open}(it rains) or (not (it rains))${_nots_close}}:nlang"
-	": 1[\r\n]" FAIL_REGEX "nested too deeply|core dumped|Segmentation fault"
+	": 1[\r\n]" FAIL_REGEX "too deep to be read|core dumped|Segmentation fault"
 	ENV ${_ba_paths_no_key})
 # nlang is defunct: a command that uses a constant or a type of it warns, and
 # its answer stays the same

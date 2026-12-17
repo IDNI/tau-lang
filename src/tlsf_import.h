@@ -302,9 +302,11 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 	if (tref deep = parse_tree_node_beyond_depth<tlsf_parser>(raw,
 		parse_tree_max_depth))
 			return r.with_error(code::parse_error, on_line(text, deep)
-				+ "the TLSF formula is nested too deeply to be read: "
-				"its parse tree has more than "
-				+ std::to_string(parse_tree_max_depth) + " levels");
+				+ "the TLSF file is too deep to be read: its parse "
+				"tree has more than "
+				+ std::to_string(parse_tree_max_depth) + " levels "
+				"(nesting, and long runs such as a comment, a string "
+				"or a chain of one operator, count toward the limit)");
 	tref root = parsed.get_shaped_tree2(raw);
 	// the first in the text of an unknown section and a signal or a
 	// formula without its ';', at the end of a section or before another

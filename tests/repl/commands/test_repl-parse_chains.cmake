@@ -60,7 +60,7 @@ if(NOT CMAKE_HOST_WIN32)
 	string(REPEAT ")" 20000 _deep_negs_close)
 	add_repl_test(parse_chains-nesting_20000_deep_refused
 		"n ${_deep_negs_open}x = 0${_deep_negs_close}"
-		"nested too deeply to be read" NO_TRACE
+		"too deep to be read" NO_TRACE
 		FAIL_REGEX "%1: |core dumped|Segmentation fault" TIMEOUT 180)
 endif()
 # control: 1000 levels are read and answered
@@ -69,4 +69,4 @@ string(REPEAT ")" 1000 _negs_close)
 add_repl_test(parse_chains-nesting_1000_deep_answered
 	"n ${_negs_open}x = 0${_negs_close}"
 	"%1: x = 0[\r\n]" NO_TRACE
-	FAIL_REGEX "nested too deeply|core dumped|Segmentation fault" TIMEOUT 120)
+	FAIL_REGEX "too deep to be read|core dumped|Segmentation fault" TIMEOUT 120)
