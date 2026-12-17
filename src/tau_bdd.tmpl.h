@@ -1065,7 +1065,9 @@ tref tau_term_bdd_handle<node>::convert_to_tau_node(tref term, const order& o) {
 template<NodeType node>
 std::optional<typename tau_term_bdd_handle<node>::term_handle>
 tau_term_bdd_handle<node>::convert_to_handle(tref tau_node) {
-	auto it = U.find(tau_node);
+	// U's keys are standalone nodes (no right sibling), but a node taken
+	// from inside a tree carries its right sibling, so trim it first.
+	auto it = U.find(tree<node>::trim_right_sibling(tau_node));
 	DBG(assert(it != U.end()));
 	if (it != U.end()) return it->second;
 	return std::nullopt;
@@ -1169,7 +1171,10 @@ tref tau_term_bdd_handle<node>::substitute(tref formula, tref var,
 	using tau = tree<node>;
 	auto subst = [&](tref n) -> tref {
 		if (!tau::get(n).is(tau::bf)) return n;
-		auto it = U.find(n);
+		// Keys in U are standalone nodes; a BDD node that is not the
+		// last child of its parent still carries its right sibling,
+		// so trim it or the lookup misses and the node is skipped.
+		auto it = U.find(tau::trim_right_sibling(n));
 		if (it == U.end()) return n;
 		term_handle result = it->second.bdd_compose(var, with, o);
 		return convert_to_tau_node(result, find_ba_type<node>(n));
