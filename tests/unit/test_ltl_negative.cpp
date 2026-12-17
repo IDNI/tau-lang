@@ -319,6 +319,9 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"type Byte = bv[8]. sat G o1[t]:Byte = = 1").empty());
 		CHECK(classify_parse_error<N>("sat G o1[t]:Byte = = 1")
 			.find("':Byte'") != std::string::npos);
+		// a type of the pack after a stream's offset is no unknown one
+		CHECK(classify_parse_error<N>("sat G o1[t]:sbf = = 1")
+			.find("unknown type annotation") == std::string::npos);
 	}
 
 	// The grammar reads the text of a constant, a comment and a quoted
