@@ -131,6 +131,24 @@ template <NodeType node>
 program_set_expr<node> nnf_program_set(const program_set_expr<node>& e);
 
 /**
+ * @brief The expression as a union of intersections of literals and
+ * complemented literals: its disjunctive normal form.
+ *
+ * Intersection distributes over union, so the set is nonempty exactly when
+ * one of the intersections is, and each one is decided without the selector
+ * a compiled union needs.
+ * @tparam node Tree node type.
+ * @param e Expression whose complements have literal operands only
+ * (nnf_program_set).
+ * @param max_disjuncts The most intersections to build.
+ * @return The intersections, in the order of the operands of @p e, or
+ * nullopt when there would be more than @p max_disjuncts.
+ */
+template <NodeType node>
+std::optional<std::vector<program_set_expr<node>>> program_set_disjuncts(
+	const program_set_expr<node>& e, size_t max_disjuncts);
+
+/**
  * @brief The parameters of the literals of @p e (program_set_parameter),
  * in the order they are first met; one entry per distinct name.
  * @tparam node Tree node type.
