@@ -4082,9 +4082,12 @@ result<tref> run_normal_form_if_open(tref spec) {
 
 // The interpreter of the definitions and main formula @p nso_rr, its
 // streams remapped by @p options into @p ctx once every check passed.
+// @p written, when given, is the specification as written: an output it
+// names keeps a stream though normalization dropped its constraint.
 template <NodeType node>
 result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
-	io_context<node>& ctx, const interpreter_options& options)
+	io_context<node>& ctx, const interpreter_options& options,
+	tref written = nullptr)
 {
 	result<interpreter<node>> r;
 	// both get_interpreter overloads join the registered definitions the
@@ -4105,6 +4108,17 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	TAU_TRY_OR(r, interpreter<node>::make_interpreter(normalized, candidate),
 		code::solver_error,
 		"the specification could not be compiled");
+	// An output the user wrote is an output of the run, also when the
+	// normalization dropped its constraint (one that holds for every
+	// value): it gets a value at every step like any free output.
+	result<bool> kept = r.value().keep_written_outputs(written, normalized);
+	if (!kept.has_value()) {
+		result<interpreter<node>> failed;
+		failed.append(std::move(r).report());
+		failed.merge(std::move(kept));
+		return failed;
+	}
+	r.append(std::move(kept).report());
 	r.value().registered_definitions =
 		definitions<node>::instance().get_sym_defs();
 	ctx.input_remaps = std::move(candidate.input_remaps);
@@ -4250,7 +4264,15 @@ result<interpreter<node>> api<node>::get_interpreter(
 			TAU_TRY(built, with_called.get());
 		}
 		TAU_TRY(auto nso_rr, get_nso_rr(built));
-		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options),
+		// The outputs as written: the hooks fold a constraint true for
+		// every value, and its stream with it. Those of the main formula
+		// alone: a definition need not be called.
+		using tt = typename tau::traverser;
+		tref written_main = written;
+		if (written && tau::get(written).is(tau::spec))
+			written_main = tt(written) | tau::main | tt::ref;
+		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options,
+			written_main),
 			code::solver_error,
 			"the specification could not be compiled");
 		// the early-time rule (early_time.h), while its warnings are
