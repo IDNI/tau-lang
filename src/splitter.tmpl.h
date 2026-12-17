@@ -30,7 +30,8 @@ tref split_path(tref fm, bool check_temps, const auto& callback) {
 
 // Splits the BA constant held by t: delegates to the element's own BA
 // splitter and rewraps the result as a bf ba_constant tree of t's type.
-// t must be a ba_constant node; an error of the BA's splitter is returned.
+// t must be a ba_constant node; an error of the BA's splitter is returned,
+// and a type_error when the split is no value of t's type.
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tref> tau_splitter(const tree<node<BAs...>>& t,
@@ -40,8 +41,10 @@ result<tref> tau_splitter(const tree<node<BAs...>>& t,
 	result<tref> r;
 	DBG(assert(t.is_ba_constant());)
 	TAU_TRY(auto v, node::ba::splitter(t.get_ba_constant(), st));
-	return r.with_value(
-		tree<node>::build_bf_ba_constant(v, t.get_ba_type()));
+	// A split the type does not hold is refused, not wrapped as null.
+	tref split = tree<node>::build_bf_ba_constant(v, t.get_ba_type());
+	if (!split) return not_a_value_of_type<node>(r, t.get_ba_type());
+	return r.with_value(split);
 }
 
 // If checking a temporal Tau formula F, we split a single DNF clause.

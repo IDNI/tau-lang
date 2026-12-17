@@ -251,6 +251,12 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 
 		tref wrapped_const = build_bf_ba_constant<node>(
 			cnst->first, type);
+		// A parsed value its type does not hold is refused, not read
+		// as a null.
+		if (!wrapped_const) {
+			it->second->reject(stream_pos(time_step));
+			return not_a_value_of_type<node>(r, type);
+		}
 
 		// Check that the input is a closed formula
 		TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(wrapped_const));
@@ -3082,6 +3088,9 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 							std::string("INVALID"))}});
 				}
 				value = build_bf_ba_constant<node>(cnst->first, tid);
+				// A parsed value its type does not hold is refused,
+				// not dropped as a preference with no value.
+				if (!value) return not_a_value_of_type<node>(r, tid);
 			}
 			if (value) atoms.push_back(
 				build_bf_eq<node>(tau::get(tau::bf, v), value));
