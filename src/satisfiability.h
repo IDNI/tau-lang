@@ -20,6 +20,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -192,6 +195,229 @@ struct schedule_jump {
 template <typename S, typename Less, typename Step, typename Equiv>
 schedule_jump<S> jump_stretch(const S& x0, int64_t n, size_t max_entries,
 	const Step& step, const Equiv& equiv);
+
+// ---------------------------------------------------------------------------
+// Far fixed steps, the run side. The first build of a part of a safety
+// clause (interpreter::prepare_safety_clause) may take an executable whose
+// fixed positions run as far as the step-by-step one's, built without
+// normalizing it as a whole, together with the backward walk of its own
+// conjuncts (far_run). The interpreter then asks each warm-up step of the
+// part on a window-sized formula with the same solutions (far_run::surrogate)
+// and, wherever that path gives up, takes the step-by-step executable back
+// and redoes the computation. Every shape the proofs do not cover takes the
+// step-by-step executable from the start.
+// ---------------------------------------------------------------------------
+
+/// Whether the run side is taken (`automatic` by default): `off` never,
+/// `force` whenever its shape applies, however near the fixed steps are.
+inline continuation_schedule_setting continuation_run_mode =
+	continuation_schedule_setting::automatic;
+/// `automatic` takes the run side only when the steps from the part's
+/// first step to the step after its last fixed position are more than this
+/// many.
+inline int_t continuation_run_min_run = 32;
+/// The most steps of the tail fixpoint the attempt accepts (0: no bound).
+inline size_t continuation_run_attempt_iters = 256;
+/// The most nodes of any formula the attempt keeps (0: no bound).
+inline size_t continuation_run_attempt_nodes = size_t{ 1 } << 14;
+/// Fault hooks of the tests: the step at which a give-up of the run side is
+/// injected (-1: none), and whether the step-by-step build of a part taken
+/// back is made to fail.
+inline int_t continuation_run_inject_giveup = -1;
+inline bool continuation_run_inject_demote_fail = false;
+/// A note hook of the tests: whether each part the default step provider
+/// solves notes a warning of its own, numbered by the count of such notes
+/// so far, which no other solve repeats.
+inline bool continuation_run_inject_note = false;
+inline size_t continuation_run_injected_notes = 0;
+
+/// Why a part takes the step-by-step executable; indexes
+/// `continuation_run_fallback`.
+enum class continuation_run_fallback_reason : size_t {
+	shape, pinned, inputs, uconst, ltl_state, qe_fragment, tail, walk,
+	size, cert_anchor, cert_lookback, cert_hip, cert_decode,
+	attempt_budget, bv_timeout, count_
+};
+/// Debug counters: parts built on the run side, parts that took the
+/// step-by-step executable by reason, warm-up steps served by a
+/// window-sized formula, and the times the step-by-step executable was
+/// taken back during a run, and failed to build then.
+inline size_t continuation_run_engaged = 0;
+inline size_t continuation_run_fallback[static_cast<size_t>(
+	continuation_run_fallback_reason::count_)] = {};
+inline size_t continuation_run_served = 0;
+inline size_t continuation_run_demoted = 0;
+inline size_t continuation_run_demote_failed = 0;
+
+/**
+ * @brief The run side of a far fixed step of one part: the executable `X`,
+ * built as the conjunction of its relative body `U`, its fixed conjuncts (the
+ * initial values of its flags and the clauses over fixed positions only) and
+ * one instance of `U` at every step from `s` to `P`, and the backward walk
+ * of those conjuncts.
+ *
+ * `W_m` (state_at) is the conjunction of the conjuncts of `X` whose last
+ * position is @p m with the existential closure, step by step from the last
+ * one, of those that reach past @p m. It is kept for every step walked one at
+ * a time, and for a jumped stretch as the iterates of its period, as the
+ * backward walk of the verdict side computes them. Every tree is held as an
+ * htref, so a sweep of the tree store during the run keeps it.
+ * @tparam node Tree node type.
+ */
+template <NodeType node>
+struct far_run {
+	/// The first step the always part is asked at, the step after its run,
+	/// and the last position of a fixed conjunct or a body instance.
+	int_t s = 0, run_end = 0, P = 0;
+	/// The relative body of the part.
+	htref U;
+	/// The fixed conjuncts of X, by their last position.
+	std::map<int_t, htref> fixed;
+	/// The walk states at the steps walked one at a time.
+	std::map<int_t, htref> states;
+	/// A stretch of steps [lo, hi] whose walk states repeat: the iterates
+	/// anchored at hi + 1, reading the positions from `first` on.
+	struct jumped {
+		int_t lo = 0, hi = 0, first = 0;
+		bool period = false;
+		size_t mu = 0, lambda = 0;
+		std::vector<htref> seq;
+	};
+	std::vector<jumped> jumps;
+	/// The walk state `W_m` for @p m at s or later (T past P).
+	tref state_at(int_t m) const;
+	/// The window-sized formula a warm-up step @p t asks in place of X:
+	/// `U && (the fixed conjuncts with last position in [t, m)) && W_m`,
+	/// m = max(t, s).
+	tref surrogate(int_t t) const;
+};
+
+/**
+ * @brief A budget scope around an attempt of the run side: the bitvector
+ * time budget that runs out in it, and the pending reports it adds, are
+ * kept from the boundary of the unit of work when the attempt is dropped,
+ * since its computation is then thrown away and redone on the step-by-step
+ * executable.
+ *
+ * Every exit calls one of keep_pending and drop_pending. A note the
+ * dropped attempt left that its redo does not leave again (a result the
+ * redo finds in a cache) is put back by restore_unrepeated, note by note.
+ */
+struct far_attempt_budget {
+	report pending_before = take_pending_report();
+	time_budget_handled budget;
+	report dropped{};
+	bool settled = false;
+	far_attempt_budget() = default;
+	far_attempt_budget(const far_attempt_budget&) = delete;
+	far_attempt_budget& operator=(const far_attempt_budget&) = delete;
+	/// A scope left without either call (a limit unwinding it) keeps the
+	/// pending reports of both.
+	~far_attempt_budget() {
+		if (settled) return;
+		try { keep_pending(); } catch (...) {}
+	}
+	bool ran_out() const { return budget.ran_out(); }
+	/// What the attempt left in the budget state is dropped.
+	void drop_budget() {
+		(void) take_time_budget_exhausted();
+		(void) take_time_budget_report();
+	}
+	/// The pending reports: those before the attempt, then its own.
+	void keep_pending() {
+		settled = true;
+		report added = take_pending_report();
+		pending_report() = std::move(pending_before);
+		note_pending_report(std::move(added));
+	}
+	/// The pending reports before the attempt; its own are set aside.
+	void drop_pending() {
+		settled = true;
+		dropped = take_pending_report();
+		pending_report() = std::move(pending_before);
+	}
+};
+
+/**
+ * @brief A scope of an attempt of the run side in which it asks a question
+ * the step-by-step executable never leads to: one on a part's window-sized
+ * formula or its run-side executable, or on a step spec that holds one
+ * (the provider's solve of that part, the zero checks and the fallback
+ * solve of the step). The pending reports the scope adds are moved to
+ * @p aside, which the attempt keeps when it is kept and drops with it
+ * otherwise, so no
+ * note of such a question is put back after the redo
+ * (restore_unrepeated). A scope a limit unwinds moves them there as well.
+ */
+struct far_only_notes {
+	report& aside;
+	report before;
+	explicit far_only_notes(report& a)
+		: aside(a), before(take_pending_report()) {}
+	far_only_notes(const far_only_notes&) = delete;
+	far_only_notes& operator=(const far_only_notes&) = delete;
+	~far_only_notes() {
+		try {
+			aside.append(take_pending_report());
+			pending_report() = std::move(before);
+		} catch (...) {}
+	}
+};
+
+/// After the redo of a dropped attempt that began with @p pending_nodes
+/// pending report nodes, note by note: an error or warning the attempt
+/// set aside (@p dropped, without the notes of its window-sized questions,
+/// far_only_notes) is put back unless the redo left the same message
+/// again, each message of the redo answering one of the attempt's. A note
+/// of a question the redo answers from what the attempt cached is so not
+/// lost, and one the redo repeats is not printed twice. Info nodes of the
+/// attempt (its timings and counts) are not put back.
+inline void restore_unrepeated(report&& dropped, size_t pending_nodes) {
+	const auto& nodes = dropped.nodes();
+	if (nodes.empty()) return;
+	const report& now = pending_report();
+	std::map<std::string, size_t> repeated;
+	for (size_t i = pending_nodes; i < now.nodes().size(); ++i)
+		if (diag::is_error(now.nodes()[i].tag)
+			|| diag::is_warning(now.nodes()[i].tag))
+			++repeated[now.format_message(i)];
+	report back;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		if (!diag::is_error(nodes[i].tag)
+			&& !diag::is_warning(nodes[i].tag)) continue;
+		auto it = repeated.find(dropped.format_message(i));
+		if (it != repeated.end() && it->second > 0) {
+			--it->second;
+			continue;
+		}
+		append_node_alone(back, dropped, i);
+	}
+	if (!back.nodes().empty()) note_pending_report(std::move(back));
+}
+
+/// What build_far_run gives: the executable, its walk and the number of
+/// steps of its tail fixpoint (for the fixpoint line), or a null executable
+/// when the part takes the step-by-step build.
+template <NodeType node>
+struct far_build {
+	tref executable = nullptr;
+	std::shared_ptr<const far_run<node>> run;
+	int_t steps = 0;
+};
+
+/**
+ * @brief The run side of the first build of a part @p clause of a safety
+ * clause whose always part reads @p warm_up steps back, asked from
+ * @p start_time: its executable and its walk, or no executable when the
+ * part takes the step-by-step build (the reason is counted in
+ * `continuation_run_fallback`). The attempt prints nothing and changes
+ * nothing else; the caller prints the fixpoint line of a success.
+ * @tparam node Tree node type.
+ * @return The executable, its walk and the steps of its tail fixpoint.
+ */
+template <NodeType node>
+far_build<node> build_far_run(tref clause, const int_t start_time,
+	const int_t warm_up);
 
 /**
  * @brief Transform a normalized Tau formula into execution form.
