@@ -597,6 +597,8 @@ struct adt_shape_node {
 	/// A member's own position (no nested members).
 	bool is_leaf = false;
 	std::map<size_t, adt_shape_node> children; ///< Keyed by member name dict id.
+	/// The member name ids in declaration order.
+	std::vector<size_t> order;
 };
 
 /**

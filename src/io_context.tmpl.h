@@ -706,6 +706,8 @@ inline adt_shape_node adt_build_shape(
 	for (const auto& path : paths) {
 		adt_shape_node* cur = &root;
 		for (size_t i = 0; i < path.size(); ++i) {
+			if (!cur->children.contains(path[i]))
+				cur->order.push_back(path[i]);
 			auto& child = cur->children[path[i]];
 			if (i + 1 == path.size()) child.is_leaf = true;
 			cur = &child;
@@ -736,6 +738,8 @@ struct adt_wire_value {
 	std::string leaf;
 	/// Members, when not is_leaf.
 	std::map<size_t, adt_wire_value> object;
+	/// The member keys in written order.
+	std::vector<size_t> order;
 };
 
 // First descendant of @p nt reached by a plain pre-order walk from @p n
@@ -853,6 +857,7 @@ inline result<adt_wire_value> adt_parse_wire_tuple(tref tuple_value_node) {
 			TAU_TRY(v, adt_parse_wire_tuple(nested_node));
 		}
 		parsed.object.emplace(key_sid, std::move(v));
+		parsed.order.push_back(key_sid);
 	}
 	return r.with_value(std::move(parsed));
 }
@@ -924,7 +929,12 @@ inline result<void> adt_validate_collect(const adt_shape_node& shape,
 		return r.with_error(code::parse_error, "ADT wire: expected a "
 			"nested object, got a leaf value",
 			{{label::path, adt_path_str(path)}});
-	for (const auto& [key_sid, child_val] : wv.object) {
+	// Keys are checked in written order and missing ones in declared
+	// order, so a diagnostic names the same key in every session: the
+	// maps are ordered by string ids, which follow the names a session
+	// interned first.
+	for (size_t key_sid : wv.order) {
+		const adt_wire_value& child_val = wv.object.at(key_sid);
 		auto it = shape.children.find(key_sid);
 		if (it == shape.children.end())
 			return r.with_error(code::parse_error, "ADT wire: unknown key",
@@ -936,8 +946,7 @@ inline result<void> adt_validate_collect(const adt_shape_node& shape,
 		TAU_TRY_VOID(std::move(ok));
 	}
 	if (wv.object.size() != shape.children.size())
-		for (const auto& [key_sid, child_shape] : shape.children) {
-			(void)child_shape;
+		for (size_t key_sid : shape.order) {
 			if (!wv.object.contains(key_sid))
 				return r.with_error(code::parse_error,
 					"ADT wire: missing key",
@@ -1089,22 +1098,27 @@ typename adt_tuple_reader<node>::read_status
 	memo_leaves.clear();
 	memo_ok = false;
 	memo_report = report{};
-	auto wv = adt_parse_wire(*line, adt_shape_depth(shape));
 	// A line that fails is refused, so that a physical stream keeping a
 	// step's value for the step entered again (vector_input_stream) hands
-	// out the next line, a correction, instead.
-	if (!wv.has_value()) {
-		memo_report = std::move(wv).report();
+	// out the next line, a correction, instead. The error names what is
+	// wrong (a duplicate, unknown or missing key, a malformed value); a
+	// second one names the row and its time point, for a row that does not
+	// parse as for one that does not fit the type.
+	auto refuse_row = [&](report&& why) {
+		result<void> rr;
+		rr.append(std::move(why));
+		rr.error(code::parse_error, "ADT wire: the row is refused",
+			{{label::value, truncate_for_message(*line)},
+			 {label::time_point, time_point}});
+		memo_report = std::move(rr).report();
 		physical->reject(time_point);
 		return read_status::failed;
-	}
+	};
+	auto wv = adt_parse_wire(*line, adt_shape_depth(shape));
+	if (!wv.has_value()) return refuse_row(std::move(wv).report());
 	std::vector<size_t> path;
 	auto valid = adt_validate_collect(shape, wv.value(), path, memo_leaves);
-	if (!valid.has_value()) {
-		memo_report = std::move(valid).report();
-		physical->reject(time_point);
-		return read_status::failed;
-	}
+	if (!valid.has_value()) return refuse_row(std::move(valid).report());
 	memo_ok = true;
 	return read_status::ok;
 }
