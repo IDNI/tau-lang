@@ -99,15 +99,30 @@ inline std::optional<table> guard_table(const std::string& text, size_t n) {
 	});
 }
 
+/// Whether no valuation satisfies the guard of truth table @p t.
+inline bool never(const table& t) {
+	for (uint64_t w : t) if (w) return false;
+	return true;
+}
+
+/// Whether the guard text is the constant false: past the cap of
+/// truth_table_max_aps only this case is read, as any other text is kept.
+inline bool never(const std::string& text) {
+	auto e = hoa_label::read(text);
+	return e && e->nodes.size() == 1
+		&& e->nodes[0].k == hoa_label::kind::ff;
+}
+
 } // namespace strategy_minimize_detail
 
 /**
  * @brief The quotient of a strategy automaton by its coarsest bisimulation.
  *
  * Only the states reachable from the initial one are kept, and the initial
- * state becomes state 0. With at most 16 propositions two guards are equal
- * when their truth tables are; above that, when their texts are, which can
- * only keep more states. An automaton with acceptance marks, or a guard the
+ * state becomes state 0. An edge whose guard is false is never taken, so it
+ * is dropped. With at most 16 propositions two guards are equal when their
+ * truth tables are; above that, when their texts are, which can only keep
+ * more states. An automaton with acceptance marks, or a guard the
  * reader does not know, is returned unchanged.
  * @param aut the strategy automaton
  * @return the minimised automaton
@@ -121,25 +136,35 @@ inline hoa_automaton minimize_strategy(const hoa_automaton& aut) {
 		for (const auto& e : aut.edges[s]) if (e.accepting) return aut;
 	}
 
-	// the reachable states, in breadth-first order from the initial one
+	// each guard as a key: its truth table, or its text past the cap
+	const bool by_table = aut.aps.size() <= truth_table_max_aps;
+	std::vector<std::vector<table>> tables(aut.num_states);
+	// whether each edge can be taken: an edge whose guard is false moves
+	// nowhere, so it reaches no state, is in no signature (else it would
+	// keep apart states that move alike) and is not copied
+	std::vector<std::vector<bool>> taken(aut.num_states);
+
+	// the reachable states, in breadth-first order from the initial one;
+	// the guards are read as their state is reached, since only an edge
+	// that can be taken reaches a state
 	std::vector<size_t> order{ aut.initial_state };
 	std::vector<bool> seen(aut.num_states, false);
 	seen[aut.initial_state] = true;
 	for (size_t k = 0; k < order.size(); ++k) {
 		poll_limits();
-		for (const auto& e : aut.edges[order[k]])
-			if (!seen[e.dst]) seen[e.dst] = true, order.push_back(e.dst);
-	}
-
-	// each guard as a key: its truth table, or its text past the cap
-	const bool by_table = aut.aps.size() <= truth_table_max_aps;
-	std::vector<std::vector<table>> tables(aut.num_states);
-	if (by_table) for (size_t s : order) {
+		const size_t s = order[k];
 		for (const auto& e : aut.edges[s]) {
-			poll_limits();
-			auto t = guard_table(e.guard_label, aut.aps.size());
-			if (!t) return aut;
-			tables[s].push_back(std::move(*t));
+			bool can = true;
+			if (by_table) {
+				poll_limits();
+				auto t = guard_table(e.guard_label, aut.aps.size());
+				if (!t) return aut;
+				can = !never(*t);
+				tables[s].push_back(std::move(*t));
+			} else can = !never(e.guard_label);
+			taken[s].push_back(can);
+			if (can && !seen[e.dst])
+				seen[e.dst] = true, order.push_back(e.dst);
 		}
 	}
 
@@ -158,6 +183,7 @@ inline hoa_automaton minimize_strategy(const hoa_automaton& aut) {
 			poll_limits();
 			signature sig;
 			for (size_t k = 0; k < aut.edges[s].size(); ++k) {
+				if (!taken[s][k]) continue;
 				const auto& e = aut.edges[s][k];
 				auto& [t, texts] = sig[cls[e.dst]];
 				if (!by_table) { texts.insert(e.guard_label); continue; }
@@ -188,7 +214,9 @@ inline hoa_automaton minimize_strategy(const hoa_automaton& aut) {
 	q.state_accepting.assign(q.num_states, false);
 	for (size_t c = 0; c < rep.size(); ++c) {
 		std::set<std::pair<std::string, size_t>> kept;
-		for (const auto& e : aut.edges[rep[c]]) {
+		for (size_t k = 0; k < aut.edges[rep[c]].size(); ++k) {
+			if (!taken[rep[c]][k]) continue;
+			const auto& e = aut.edges[rep[c]][k];
 			size_t dst = id[cls[e.dst]];
 			if (kept.emplace(e.guard_label, dst).second)
 				q.edges[c].push_back(hoa_edge{ e.guard_label, dst, false });
