@@ -1188,3 +1188,34 @@ add_repl_test(normalize_cmd-dependencies_at_different_indices
 add_repl_test(normalize_cmd-cycle_through_a_fixed_rule
 	"p[n]() := q[n](). q[1]() := p[1](). q[n]() := T. n p()"
 	"the recurrence relation is cyclic" FAIL_REGEX "%1" TIMEOUT 60)
+
+# A disjunction of 512 operands without parentheses is read in about a second.
+# Both operands of `||` were whole formulas, so the parser recognized every
+# subchain at every split: its time grew with the cube of the number of
+# operands, and this line took about a minute. Only the last disjunct is true.
+string(REPEAT "F||" 511 _flat_or)
+add_repl_test(normalize_cmd-long_disjunction
+	"n ${_flat_or}T" ": T" NO_TRACE FAIL_REGEX "%1: F|Error" TIMEOUT 25)
+
+# Controls: a disjunction read as a list keeps the grouping of the binary
+# rule. A bare quantifier takes the rest of the disjunction in its body; with
+# a negation before the quantifier the final disjunct stands outside the
+# negation.
+add_repl_test(normalize_cmd-disjunction_quantifier_scope
+	"valid (F || all x x=0 || x!=0) && (F || !all y y=0 || y!=0)" ": T"
+	NO_TRACE FAIL_REGEX ": F|Error")
+
+# A bare reference takes F || T as its fallback. With a prefix before the
+# reference, the final || T is part of the enclosing disjunction.
+add_repl_test(normalize_cmd-disjunction_fallback_scope
+	"p[0]() := F. p[n]() := F. n F || p() fallback F || T. n F || !!p() fallback F || T"
+	"%1: F[\r\n].*%2: T[\r\n]" NO_TRACE FAIL_REGEX "%1: T|%2: F|Error")
+
+# A history reference in any operand of a long disjunction is replaced by its
+# formula.
+add_repl_test(normalize_cmd-disjunction_history
+	"F. n %1||%1||!%1||%1" "%2: T[\r\n]" NO_TRACE FAIL_REGEX "%2: F|Error")
+
+# A bad character after the last operand is reported where it stands.
+add_repl_test(normalize_cmd-disjunction_syntax_error
+	"n F||T@bad" "Unexpected '@' at 1:7" NO_TRACE NO_FAIL_REGEX)
