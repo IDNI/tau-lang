@@ -4024,7 +4024,10 @@ it has chosen, each constant of the specification at its value, one that
 no part of it constrains at its type's default. A constant that only the
 text of the run names, because normalization folded it out of the
 specification, takes that default when an input first names it, and keeps
-it for the rest of the run. A `{ }` block of an input
+it for the rest of the run. A constant keeps the type the run gives it:
+an input or update that names it with another type, `tau` when it gives
+none, is refused with a type error that names the constant and both types,
+such as `<:c>:tau in the input, <:c>:sbf in the run`. A `{ }` block of an input
 that reads a constant of the run is decided at the run's value, and so is
 a definition of the session that an input calls. A constant that an update
 of a run of the game brings is chosen once, at the revision, in the same
@@ -5009,7 +5012,8 @@ A stream of the running specification keeps its type, so an update that gives it
 with a type error that names the stream and both types. In `run always (u[t] = i1[t] && o1[t]:sbf = 0)`,
 the input `always o1[t] = 1` for `i1[0]` is refused with `o1:tau in the input, o1:sbf in the run`, and
 the step asks for the input again; `always o1[t]:sbf = 1` is applied. The API's `update` and `can_extend`
-type a revision the same way.
+type a revision the same way. An uninterpreted constant of the run keeps its type too
+(see [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)).
 
 A constant of type tau is a specification of its own, so it is typed by itself as well, wherever it is
 written: in a specification file as in the REPL, and whatever the session or the formula around it gives

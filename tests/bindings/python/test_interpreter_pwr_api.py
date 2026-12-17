@@ -95,6 +95,22 @@ def test_can_extend_reports_on_garbage():
 	assert any("o2:tau in the update, o2:sbf in the run" in e
 		for e in bad.report.errors), bad.report.errors
 
+def test_update_names_a_constant_with_another_type():
+	# A constant of the run keeps its type: a revision that names it with
+	# another type, tau when it gives none, is a type error naming the
+	# constant and both types, as for a stream. Types are process-global,
+	# so this uses names no other test touches.
+	r = tau.get_interpreter("always o3[t]:sbf = <:c3>.")
+	assert r, f"Failed to create interpreter: {r.report.errors}"
+	i = r.value
+	rev = i.spec_revision
+	for bad in (i.can_extend("always o4[t] = <:c3>"),
+			i.update("always o4[t] = <:c3>")):
+		assert not bad and bad.value is None
+		assert any("<:c3>:tau in the update, <:c3>:sbf in the run" in e
+			for e in bad.report.errors), bad.report.errors
+	assert i.spec_revision == rev, i.spec_revision
+
 def test_is_realizable_verdicts_and_errors():
 	assert tau.is_realizable("always o1[t] = i1[t].").value is True
 	assert tau.is_realizable("always (o1[t] = 1 && o1[t] = 0).").value is False
@@ -140,6 +156,7 @@ def main():
 	test_reset_replays_from_time_zero()
 	test_update_changes_current_spec_and_reports_on_garbage()
 	test_can_extend_reports_on_garbage()
+	test_update_names_a_constant_with_another_type()
 	test_is_realizable_verdicts_and_errors()
 	if not HAS_BV:
 		tau.skip("the strategy inspection needs bv in the pack")
