@@ -739,7 +739,17 @@ tref adt_flatten_close_quantifier(size_t nt, const std::vector<tref>& member_var
 {
 	using tau = tree<node>;
 	tref subformula = new_body;
+	const bool wff_quant = nt == tau::wff_all || nt == tau::wff_ex;
 	for (auto it = member_vars.rbegin(); it != member_vars.rend(); ++it) {
+		// A capture binder (`ex $X ...`, kept as the only member by
+		// adt_flatten_open_quantifier) is no variable, which the builders
+		// below assert; the node is rebuilt as the parser built it.
+		if (!tau::get(*it).is(tau::variable)) {
+			subformula = tau::get(wff_quant ? tau::wff : tau::bf,
+				tau::get(static_cast<typename node::type>(nt),
+					*it, subformula));
+			continue;
+		}
 		switch (nt) {
 		case tau::wff_all: subformula = tau::build_wff_all(*it, subformula, false); break;
 		case tau::wff_ex:  subformula = tau::build_wff_ex(*it, subformula, false); break;
