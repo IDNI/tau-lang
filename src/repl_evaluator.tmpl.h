@@ -166,7 +166,10 @@ void repl_evaluator<BAs...>::history_print_cmd(const tt& command) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_list_cmd() {
-	if (H.size() == 0) out << "history is empty\n";
+	// says what would be listed, as solve, run and the definitions print
+	// without storing
+	if (H.size() == 0) out << "history is empty: it holds the formulas and "
+		"terms entered alone and the results printed as %<number>\n";
 	else for (size_t i = 0; i < H.size(); i++)
 		print_history(H[i], i, H.size());
 }
@@ -2040,6 +2043,12 @@ void repl_evaluator<BAs...>::def_list_cmd() {
 	for (size_t i = 0; i < rr_defs.size(); i++)
 		out << "    [" << i + 1 << "] "
 			<< tau::get(rr_defs[i]->get()).to_str() << "\n";
+	// numbered as def_type_cmd numbers them
+	if (type_defs.empty()) out << "Types: empty\n";
+	else out << "Types:\n";
+	for (size_t i = 0; i < type_defs.size(); i++)
+		out << "    [" << i + 1 << "] "
+			<< tau::get(type_defs[i]->get()).to_str() << "\n";
 	if (io_defs.empty()) out << "Streams: empty\n";
 	else out << "Streams:\n";
 	for (size_t i = 0; i < io_defs.size(); i++)
@@ -3652,7 +3661,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 
 		<< "History and definitions:\n"
 		<< "  history or hist         show all Tau expressions stored in the repl history\n"
-		<< "  definitions or defs     show stored IO variables and function and predicate definitions\n"
+		<< "  definitions or defs     show the stored function and predicate definitions, types and IO streams\n"
+		<< "  type                    define a type: another name of a type or a tuple type\n"
 		<< "  reset                   reset the session and free unused memory\n"
 		<< "\n"
 
@@ -3740,13 +3750,19 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "  history or hist                 shows all stored Tau expressions\n"
 		<< "  history or hist <repl_history>  shows the Tau expression stored at the specified repl history position\n"
-		<< "  <rr>, <tau> or <term>           stores a Tau expression in the repl history at the latest position\n"
+		<< "  <tau> or <term>                 stores a Tau expression in the repl history at the latest position\n"
 		<< "\n"
 		<< "the repl history can be accessed in the following ways\n\n"
 		<< "  %                       to retrieve the Tau expression stored at the latest position\n"
 		<< "  %-<number>              to retrieve the Tau expression stored at the latest position minus <number>\n"
 		<< "  %<number>               to retrieve the Tau expression stored at position <number>\n\n"
-		<< "stored Tau expressions can be used wherever a command expects a Tau expression\n";
+		<< "stored Tau expressions can be used wherever a command expects a Tau expression\n"
+		<< "\n"
+		<< "what is stored: a formula or term entered alone, and each result a command prints\n"
+		<< "as %<number>: those of normalize, qelim, select, substitute, instantiate, the normal\n"
+		<< "forms and whatis, and the T or F of sat, unsat, valid, realizable and unrealizable;\n"
+		<< "solve, lgrs, run, ltl, explain, subformulas and unrealizable_core print without\n"
+		<< "storing, and a definition is listed by definitions\n";
 		break;
 	case tau::normalize_sym: out
 		<< "the normalize command normalizes a Tau expression, prints the result and\n"
@@ -4127,18 +4143,36 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n";
 		break;
 	case tau::def_sym: out
-		<< "the definitions command shows stored input/output stream variables and function and predicate definitions\n"
+		<< "the definitions command shows the stored function and predicate definitions, types\n"
+		<< "and input/output stream variables\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  <tau_rec_relation>      defines a tau predicate\n"
 		<< "  <term_rec_relation>     defines a tau function\n"
 		<< "  <def_input_cmd>         defines an input stream variable\n"
 		<< "  <def_output_cmd>        defines an output stream variable\n"
-		<< "  <def_type_cmd>          defines an ADT type\n"
+		<< "  <def_type_cmd>          defines a type (see 'help type')\n"
 		<< "  definitions             lists all definitions present in repl\n"
 		<< "  definitions <number>    prints predicate or function at specified position\n"
 		<< "\n"
 		<< "Examples defining stream variables and functions can be found by typing \'help examples\'\n";
+		break;
+	case tau::type_sym: out
+		<< "a type statement names a type: another name of a type (an alias), or a tuple\n"
+		<< "type of named members; it holds for the rest of the session, a later statement\n"
+		<< "for the same name replaces it, and definitions lists it\n"
+		<< "\n"
+		<< "usage:\n"
+		<< "  type <name> = <type>                        defines an alias\n"
+		<< "  type <name> = {<member>: <type>, ...}       defines a tuple type\n"
+		<< "  type <name> of (<parent>, ...) = {...}      a tuple type that has the members of its\n"
+		<< "                                              parents first\n"
+		<< "\n"
+		<< "is may stand for = and / for of\n"
+		<< "\n"
+		<< "examples:\n"
+		<< "  type byte = bv[8]                 then x:byte is x:bv[8]\n"
+		<< "  type Point = {a: sbf, b: sbf}     then p:Point = q:Point is p.a = q.a && p.b = q.b\n";
 		break;
 	case tau::examples_sym: out
 		<< "examples\n"

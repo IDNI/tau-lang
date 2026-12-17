@@ -408,6 +408,7 @@ help_arg               => help_sym | version_sym | quit_sym
                         | whatis_sym | explicit_sym | explicit_valid_sym
                         | reset_sym | fragment_sym
                         | overflow_sym
+                        | "type":type_sym
                         | ("example" 's'?):examples_sym.
 
 # history

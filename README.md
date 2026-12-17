@@ -6066,9 +6066,9 @@ As in other programming languages, you can define functions, predicates (both po
 relations), types, but also input and output stream variables. The syntax of the commands
 is the following:
 
-* `definitions|defs`: shows the definitions of functions and predicates and
-the input/output stream variables of the current session, each list
-numbered from 1. Type definitions are not listed.
+* `definitions|defs`: shows the definitions of functions and predicates, the
+types and the input/output stream variables of the current session, each list
+numbered from 1 (the types as the `type` statement numbers them).
 
 * `definitions|defs <number>`: shows the definition of the given function or predicate.
 
@@ -6108,8 +6108,8 @@ sensor : bv[8] := in file("samples.in")
 
 The results that are formulas or terms are stored in the REPL memory, the `T`
 or `F` of `sat`, `unsat`, `valid`, `realizable` and `unrealizable` included,
-and so is the expression `whatis` types. A `solve` or `lgrs` solution is only
-printed. A result equal to the last entry keeps that entry's position instead
+and so is the expression `whatis` types. The results of `solve`, `lgrs`, `run`,
+`ltl`, `explain`, `subformulas` and `unrealizable_core` are only printed. A result equal to the last entry keeps that entry's position instead
 of taking a new one. You can also store well-formed Tau
 formulas or Boolean functions for later reference. To do so, you can use the following
 syntax:
