@@ -816,13 +816,14 @@ result<tref> tree<node>::get(tau_parser::result& presult, get_options& options) 
 		r.error(code::parse_error, msg);
 		return r;
 	}
-	// a tree nested deeper than the parser shapes within the stack is
-	// refused
+	// a tree nested deeper than the parser shapes within the stack this
+	// thread has left is refused
+	const size_t max_depth = parse_tree_max_depth();
 	const std::optional<tref> shaped =
-		shaped_tree_within_depth<tau_parser>(presult);
+		shaped_tree_within_depth<tau_parser>(presult, max_depth);
 	if (!shaped) {
 		result<tref> r;
-		r.error(code::parse_error, parse_tree_too_deep_message());
+		r.error(code::parse_error, parse_tree_too_deep_message(max_depth));
 		return r;
 	}
 	auto pt = parse_tree::get(*shaped);

@@ -17,18 +17,21 @@ add_repl_test(ba_paths-nlang_structural_folds_without_a_key
 	"n {(it rains) or (not (it rains))}:nlang. n {(it rains) and (not (it rains))}:nlang. n {(nothing) and (it rains)}:nlang. n {(everything) or (it rains)}:nlang"
 	": 1[\r\n].*: 0[\r\n].*: 0[\r\n].*: 1[\r\n]"
 	ENV ${_ba_paths_no_key})
-# The same tautology under 10000 nots (HTW-41, first found 100000 deep) has
-# a parse tree of 20000 levels, which the parser shaped with a stack frame
-# per level and overflowed the stack: it is refused, not read as one atom of
-# its text. The line is too long for a Windows command line.
-if(NOT CMAKE_HOST_WIN32)
+# The same tautology under 10000 nots has a parse tree of 20000 levels,
+# which the parser shapes with a stack frame per level. The CLI reads on a
+# stack of 1 GiB (main.cpp), and the depth limit follows the stack of the
+# reading thread, so it is read and folds to 1, as under 100 nots: a fixed
+# limit of 10000 levels, sized for 8 MiB, refused it. Windows and wasm keep
+# the fixed 16 MiB stack they link, and the line is too long for a Windows
+# command line.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
 	string(REPEAT "not (" 10000 _deep_nots_open)
 	string(REPEAT ")" 10000 _deep_nots_close)
-	add_repl_test(ba_paths-nlang_nested_10000_deep_refused
+	add_repl_test(ba_paths-nlang_nested_10000_deep_folds
 		"n {${_deep_nots_open}(it rains) or (not (it rains))${_deep_nots_close}}:nlang"
-		"too deep to be read"
-		FAIL_REGEX "%1: |core dumped|Segmentation fault" TIMEOUT 180
-		ENV ${_ba_paths_no_key})
+		": 1[\r\n]"
+		FAIL_REGEX "too deep to be read|core dumped|Segmentation fault"
+		TIMEOUT 300 ENV ${_ba_paths_no_key})
 endif()
 # control: under 100 nots it still folds to 1 with no key
 string(REPEAT "not (" 100 _nots_open)

@@ -903,22 +903,24 @@ inline nlang_ba::fptr nlang_eval_parse_tree(
 }
 
 /// Grammar-based parse of @p s; no oracle.
-/// @param too_deep When given, set to whether @p s matches but its parse
-/// tree is nested deeper than parse_tree_max_depth, which is not shaped
-/// (the parser shapes with a stack frame per level).
+/// @param too_deep When given, set to the limit, parse_tree_max_depth() of
+/// the calling thread, when @p s matches but its parse tree is nested deeper
+/// than it, which is not shaped (the parser shapes with a stack frame per
+/// level); to 0 otherwise.
 /// @return The formula tree, or nullopt if the input doesn't match or is
 /// nested too deep.
 inline std::optional<nlang_ba::fptr> parse_nlang_grammar(const std::string& s,
-	bool* too_deep = nullptr)
+	size_t* too_deep = nullptr)
 {
-	if (too_deep) *too_deep = false;
+	if (too_deep) *too_deep = 0;
 	auto result = nlang_parser::instance().parse(s.c_str(), s.size());
 	if (!result.found) return std::nullopt;
 
+	const size_t max_depth = parse_tree_max_depth();
 	const std::optional<tref> shaped =
-		shaped_tree_within_depth<nlang_parser>(result);
+		shaped_tree_within_depth<nlang_parser>(result, max_depth);
 	if (!shaped) {
-		if (too_deep) *too_deep = true;
+		if (too_deep) *too_deep = max_depth;
 		return std::nullopt;
 	}
 	auto t = nlang_parser::tree::traverser(*shaped)
@@ -958,12 +960,12 @@ result<typename node<BAs...>::constant_with_type> parse_nlang(
 	}
 
 	nlang_ba::fptr fm;
-	bool too_deep = false;
+	size_t too_deep = 0;
 	if (auto gr = parse_nlang_grammar(s, &too_deep); gr) fm = *gr;
 	// a structural form nested too deep to read is refused: it is not
 	// the atom of its text
 	else if (too_deep) {
-		r.error(code::parse_error, parse_tree_too_deep_message());
+		r.error(code::parse_error, parse_tree_too_deep_message(too_deep));
 		return r;
 	}
 	else fm = nlang_ba::formula::mk_atom(s);
