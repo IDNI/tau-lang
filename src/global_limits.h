@@ -195,6 +195,20 @@ struct limits_reading {
 };
 
 /**
+ * @brief The sum of @p lengths, the denominator of reading_share (0 when
+ * @p lengths tells none: a count other than @p count). A line of many
+ * commands computes it once, not once per command.
+ */
+inline long double reading_total(const std::vector<size_t>& lengths,
+	size_t count)
+{
+	long double total = 0;
+	if (lengths.size() == count)
+		for (size_t n : lengths) total += static_cast<long double>(n);
+	return total;
+}
+
+/**
  * @brief The share of @p read, the time the parser took to read a line of
  * @p count commands whose texts are @p lengths characters long, that
  * counts in the time of command @p i of the line (0 for the first).
@@ -207,18 +221,25 @@ struct limits_reading {
  */
 inline limits_state::clock::duration reading_share(
 	limits_state::clock::duration read,
-	const std::vector<size_t>& lengths, size_t i, size_t count)
+	const std::vector<size_t>& lengths, size_t i, size_t count,
+	const long double total)
 {
 	using duration = limits_state::clock::duration;
 	if (read <= duration::zero() || i >= count) return duration::zero();
-	long double total = 0;
-	if (lengths.size() == count)
-		for (size_t n : lengths) total += static_cast<long double>(n);
 	const long double part = total > 0
 		? static_cast<long double>(lengths[i]) / total
 		: 1.0L / static_cast<long double>(count);
 	return duration(static_cast<duration::rep>(std::llround(
 		static_cast<long double>(read.count()) * part)));
+}
+
+/// The share of command @p i when the total is not at hand (once per line).
+inline limits_state::clock::duration reading_share(
+	limits_state::clock::duration read,
+	const std::vector<size_t>& lengths, size_t i, size_t count)
+{
+	return reading_share(read, lengths, i, count,
+		reading_total(lengths, count));
 }
 
 // ── measuring memory ────────────────────────────────────────────────────

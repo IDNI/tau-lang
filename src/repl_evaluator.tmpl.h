@@ -3587,6 +3587,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		// the length of each command's text: its share of the reading
 		std::vector<size_t> lengths;
 		for (const auto& [b, e] : commands) lengths.push_back(e - b);
+		const long double total = reading_total(lengths, commands.size());
 		const bool whole = whole_input_;
 		whole_input_ = true; // each is one complete command
 		for (size_t i = 0; i < commands.size(); ++i) {
@@ -3604,7 +3605,8 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			}
 			// the command counts its share of the reading of the line
 			// (reading_share) and what expanding its references took
-			read_before_ = reading_share(read, lengths, i, commands.size())
+			read_before_ = reading_share(read, lengths, i,
+				commands.size(), total)
 				+ (clock::now() - expanding);
 			// The command is read again after the commands before it ran,
 			// so the time limit in force now (a `set time-limit` earlier on
@@ -3675,11 +3677,13 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 		trefs aw = aw_pin ? (tt(aw_pin->get()) || tau::cli_command
 			|| tt::refs) : trefs{};
 		const auto commands = (tau_spec || tau::cli_command)();
+		// the sum of the lengths, once for the line, not once per command
+		const long double total = reading_total(lengths, commands.size());
 		for (size_t i = 0; i < commands.size(); ++i) {
 			cmd_as_written_ = i < aw.size() ? aw[i] : nullptr;
 			cmd_text_ = texts.size() == commands.size() ? texts[i] : "";
 			if (quit = eval_cmd(commands[i], reading_share(read, lengths,
-				i, commands.size())); quit == 1) break;
+				i, commands.size(), total)); quit == 1) break;
 		}
 		cmd_as_written_ = nullptr;
 		cmd_text_.clear();

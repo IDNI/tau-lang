@@ -142,6 +142,29 @@ TEST_SUITE("hoa_label") {
 		}
 	}
 
+	// to_dnf frees the cubes of an operand once its parent has used them;
+	// the cubes of the root must be those of the operands as before.
+	TEST_CASE("[HL-06b] to_dnf keeps the cubes of a nested label") {
+		auto d = hoa_label::to_dnf("(0 | 1) & !(2 & 0) & (!1 | 2)");
+		REQUIRE(d.has_value());
+		auto e = hoa_label::read("(0 | 1) & !(2 & 0) & (!1 | 2)");
+		REQUIRE(e.has_value());
+		for (size_t bits = 0; bits < 8; ++bits) {
+			CAPTURE(bits);
+			CHECK(dnf_value(*d, bits) == value(*e, bits));
+		}
+		// (0|1) & (!2|!0) & (!1|2): 0&!1&!2 and 1&2&!0 are what is left
+		CHECK(d->size() == 2);
+		// a disjunction of disjunctions: the cubes in the order written
+		auto o = hoa_label::to_dnf("(0 | 1) | (2 | 3)");
+		REQUIRE(o.has_value());
+		REQUIRE(o->size() == 4);
+		for (size_t k = 0; k < 4; ++k) {
+			REQUIRE((*o)[k].size() == 1);
+			CHECK((*o)[k][0].ap == k);
+		}
+	}
+
 	TEST_CASE("[HL-07] the readers refuse the same texts") {
 		for (const char* g : { "0&", "(0", "x", "0 1", "!" }) {
 			CAPTURE(g);
