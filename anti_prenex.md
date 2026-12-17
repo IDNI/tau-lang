@@ -410,7 +410,7 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `case_max` | threshold on a case pin's branch count, above which the case witness (`TRY_CASE_WITNESS`, `TRY_WITNESS_DEEP`) declines — each branch copies the surrounding spine, repaid only by the deleted binder; past it the conjunct is left to the decomposition and `EXPAND` (§6). `K″ = 16`. Phase 2's `TRY_WITNESS_DEEP` predates any ctx and reads the constant `K″` bare |
 | `accept_growth` | growth factor of the per-component SIZE ACCEPTANCE (§5): a component push whose result exceeds `max(γ·\|input\|, accept_floor)` is discarded for the re-wrapped input (inv. 3). `γ = 16`. Neither taint nor flush attaches (cache scope, below) |
 | `accept_floor` | absolute `\|·\|` under which acceptance never fires — moderate growth is routine and often repaid downstream; the test exists for detonation (§5). `2²⁰` |
-| `propagate_growth` | cap on `SIMPLIFY`'s pin environment (§3): a pin whose admission would push `Σ‖witnesses‖` past this factor times `Σ‖TERM_OF(pinning conjunct)‖` is refused. `4`. Read BARE from the process-wide defaults — `SIMPLIFY` runs in every phase and has no ctx. Precision, never soundness; neither taint nor flush attaches |
+| `propagate_growth` | cap on a pin of `SIMPLIFY` (§3): a pin is refused when its witness, or a range it rewrites, would exceed this factor times `‖TERM_OF(pinning conjunct)‖` of that pin's own conjunct. `4`. Read BARE from the process-wide defaults — `SIMPLIFY` runs in every phase and has no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `pin_width_max` | budget `B` of the WIDTH GUARD on arithmetic pins (§3): an affine pin may rewrite an atom `a` only into one of width `≤ max(|a|, B)`. `10`. Read BARE — `SIMPLIFY` and phase 2 have no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass, and of the ∨-join's entailment and shrink (§3): a part occurring in more members than this is no candidate key, a member all of whose parts exceed it stays unabsorbed, an entailment test and a shrink each EXAMINE at most this many candidates — per visit and per conjunct —, GUARD SHAPE asks at most this many non-literal parts and walks at most this many live entries of the occurrence list it reads for a conjunct, a changed member queues at most this many through its handles, and a member that leaves or changes queues at most this many whose drop it refused. An index walk counts live entries only. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), `FOLD_SMALL_UNITS` as that of a unit (§6), and the ∨-join as that of a conjunct its shrink drops, of a member its handle index files — every prover of its entailment and of its shrink, local or by resolution, is one — and of a part its guard test reads (§3). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
@@ -1914,7 +1914,9 @@ unequal until `y := a` turns `f` into `a`.
   tested — a conjunct that is, or thereby BECOMES, a pin JOINS the
   environment for the conjuncts after it, so chained pins propagate within
   the pass, the environment kept idempotent (a new witness rewritten by the
-  pins in force, the ranges in force rewritten by the new pin).
+  pins in force, the ranges in force rewritten by the new pin — those of
+  the pins whose variable occurs in the conjunction: the range of any other
+  pin is never read below it and stands as it is).
   DEPENDENCY ORDER: a candidate one side of which is a lone variable `y`
   not free in the other side DEFINES `y`; with a lone variable on each
   side it defines both. Every candidate READS its free variables, the one
@@ -1954,18 +1956,22 @@ unequal until `y := a` turns `f` into `a`.
   `SIMPLIFY_ATOM`. A case inherits `D`'s members already specialised at
   ψ's construction. The rewrite enlarges terms, never a formula count: §8's
   measure holds across every pin, a CHAINED one included.
-- **The environment is CAPPED.** A witness on its own is smaller than the
+- **Every witness is CAPPED.** A witness on its own is smaller than the
   equation it came from; what grows is the CHAINING of ranges. A pin is
-  admitted only if, with it in and the ranges rewritten by it,
-  `Σ‖witnesses‖` stays within `propagate_growth · Σ‖TERM_OF(pinning
-  conjunct)‖` over the environment; a pin that would cross the line is
+  admitted only if its witness, as it joins, stays within
+  `propagate_growth · ‖TERM_OF(its pinning conjunct)‖`, and every range it
+  rewrites stays within that factor times the `TERM_OF` of that range's
+  own pinning conjunct; a pin that would cross the line for one of them is
   refused and the match goes on to the next candidate — precision, never
-  soundness (§1 ctx table).
+  soundness (§1 ctx table). Each witness is judged against its own
+  conjunct, so the verdict never depends on a pin the conjunct does not
+  read.
 - **Arithmetic pins are WIDTH-GUARDED** (the width guard, §3). In the
   MATCH stage, a candidate whose rewrite by the pins in force is refused is
   no candidate and stays a plain conjunct, and a new pin whose rewrite of a
-  range in force — the entry `y ← r` read as the atom `y = r` — is refused
-  is not admitted, so the environment stays idempotent. In the REWRITE stage
+  range in force — the entry `y ← r` read as the atom `y = r`, `y`
+  occurring in the conjunction — is refused is not admitted, so the
+  environment stays idempotent where it is read. In the REWRITE stage
   an atom is rewritten by every entry whose variable it mentions or by none:
   it is admitted iff every arithmetic one among them is affine and
   `|a′| ≤ max(|a|, B)`, `a′` the atom under all of them. A refused atom is
@@ -1999,8 +2005,8 @@ unequal until `y := a` turns `f` into `a`.
   the value in force stays.
   A constant entry states a fact of the algebra, not of the conjunction:
   it is in every environment of its conjunction, the re-derived ones
-  included, is never suspended under a binder, counts in neither sum of
-  the cap and meets no width guard — it substitutes nothing for a variable
+  included, is never suspended under a binder, meets no cap and no width
+  guard — it substitutes nothing for a variable
   and replaces a constant by one of its type. WHY the question is asked:
   either answer shrinks the formula — a contradiction, or one spelling
   less of one element.
