@@ -1,8 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // hoa_label: the one reader of HOA edge labels and the folds over it. Every
-// consumer (parse_hoa, the game reader, the ABA oracle, the product game,
-// minimisation, code generation) reads a label here, so the folds must agree
+// consumer (parse_hoa, the game reader, the ABA oracle, minimisation, code
+// generation) reads a label here, so the folds must agree
 // on every label and every reader must refuse the same texts.
 
 #include "test_init.h"
