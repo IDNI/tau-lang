@@ -1398,14 +1398,15 @@ void repl_evaluator<BAs...>::continue_running(
 			// read the file's next row in its place.
 			auto file_read_failed = [&](const report& rep) {
 				if (!step_read_failed(rep)) return false;
-				for (const auto& nd : rep.nodes()) {
-					auto name = node_attr_text(rep, nd, label::name);
-					if (!name) continue;
-					for (const auto& [v, sid] : running->interp.ctx.inputs)
-						if (sid != 0
-							&& get_var_name<node>(v->get()) == *name)
-								return true;
-				}
+				// the stream read() failed on, not a name another
+				// diagnostic of the step carries (an unknown key of a
+				// console tuple can be named like a file input)
+				const std::string& name =
+					running->interp.failed_read_stream;
+				if (name.empty()) return false;
+				for (const auto& [v, sid] : running->interp.ctx.inputs)
+					if (sid != 0 && get_var_name<node>(v->get()) == name)
+						return true;
 				return false;
 			};
 			// no awaiting stream: a rejected value is asked again, with or
