@@ -137,3 +137,59 @@ add_repl_test(valid_cmd-iff_chain_over_two_streams_is_not_valid
 add_repl_test(valid_cmd-iff_chain_over_two_streams_is_satisfiable
 	"sat ((((G (o1[t]:bv[1] = {0}:bv[1])) || (F (o2[t]:bv[1] = {0}:bv[1]))) <-> ((G (o2[t]:bv[1] = {1}:bv[1])) <-> (F (o2[t]:bv[1] = {1}:bv[1])))) <-> (((G (o2[t]:bv[1] = {0}:bv[1])) && (F (o2[t]:bv[1] = {0}:bv[1]))) || (G (o1[t]:bv[1] = {1}:bv[1]))))"
 	": T" TIMEOUT 60)
+
+# Conjoined `!(G a && G b)` over streams of their own, with no <-> at all:
+# each is one goal `F (!a || !b)`. Pushed over the conjunction as it stands
+# each gave `F !a || F !b`, and ten of them 1024 clauses where the
+# normal form has ten goals. The size is
+# checked in test_integration-wff_normalization; here the normal form of
+# three pairs, and its meaning.
+set(_pairs3 "!((G (o1[t]:bv[1] = 0)) && (G (o4[t]:bv[1] = 0))) && !((G (o2[t]:bv[1] = 0)) && (G (o5[t]:bv[1] = 0))) && !((G (o3[t]:bv[1] = 0)) && (G (o6[t]:bv[1] = 0)))")
+set(_pairs3_expanded "((F (o1[t]:bv[1] != 0)) || (F (o4[t]:bv[1] != 0))) && ((F (o2[t]:bv[1] != 0)) || (F (o5[t]:bv[1] != 0))) && ((F (o3[t]:bv[1] != 0)) || (F (o6[t]:bv[1] != 0)))")
+add_repl_test(valid_cmd-negated_always_pairs_normal_form
+	"normalize ${_pairs3}"
+	"%1: F \\([^&\r\n]*\\|\\|[^&\r\n]*\\) && F \\([^&\r\n]*\\|\\|[^&\r\n]*\\) && F \\([^&\r\n]*\\|\\|[^&\r\n]*\\)(\r|\n|$)"
+	TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_is_satisfiable
+	"sat ${_pairs3}" ": T" TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_exclude_a_pair
+	"sat (${_pairs3}) && (G (o2[t]:bv[1] = 0 && o5[t]:bv[1] = 0))"
+	": F" TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_imply_their_expansion
+	"valid (${_pairs3}) -> (${_pairs3_expanded})" ": T" TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_follow_from_their_expansion
+	"valid (${_pairs3_expanded}) -> (${_pairs3})" ": T" TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_do_not_fix_one_stream
+	"valid (${_pairs3}) -> (F (o1[t]:bv[1] != 0))" ": F" TIMEOUT 60)
+
+# A chain of <-> over statements that all have the same lookback: they all
+# start at that step, so the chain is put in DNF as one over statements that
+# read step t. Four such statements ran past any timeout while every
+# non-zero lookback was sent the other way. With o<k>[t-1] one step earlier
+# these are (((G a <-> F b) <-> G c) <-> F d) for a = (o1 <-> X o1) and so
+# on, and the answers are those of Spot (ltlfilt) for that formula.
+set(_same1 "(G (o1[t]:bv[1] = o1[t-1]:bv[1]))")
+set(_same2 "(F (o2[t]:bv[1] = o2[t-1]:bv[1]))")
+set(_same3 "(G (o3[t]:bv[1] = o3[t-1]:bv[1]))")
+set(_same4 "(F (o4[t]:bv[1] = o4[t-1]:bv[1]))")
+set(_same_chain "(((${_same1} <-> ${_same2}) <-> ${_same3}) <-> ${_same4})")
+add_repl_test(valid_cmd-iff_chain_with_one_lookback_is_satisfiable
+	"sat ${_same_chain}" ": T" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_chain_with_one_lookback_is_not_valid
+	"valid ${_same_chain}" ": F" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_chain_with_one_lookback_is_associative
+	"valid ${_same_chain} <-> ((${_same1} <-> ${_same2}) <-> (${_same3} <-> ${_same4}))"
+	": T" TIMEOUT 60)
+# its negation with the last statement turned is the same chain
+add_repl_test(valid_cmd-iff_chain_with_one_lookback_negated
+	"valid ${_same_chain} <-> !(((${_same1} <-> ${_same2}) <-> ${_same3}) <-> (G (o4[t]:bv[1] != o4[t-1]:bv[1])))"
+	": T" TIMEOUT 60)
+# Statements with different lookbacks start at different steps and keep the
+# merges: beside a statement that looks two steps back the first one starts
+# at step 2 and leaves o1[0] free, which it does not when it stands alone.
+add_repl_test(valid_cmd-iff_of_unequal_lookbacks_keeps_the_starts
+	"valid ((G (o1[t-1]:bv[1] = 0)) && (G (o2[t-2]:bv[1] = 0))) -> (G (o1[t-1]:bv[1] = 0))"
+	": F" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_of_unequal_lookbacks_differs_from_equal_ones
+	"sat ((G (o1[t]:bv[1] = 1)) <-> (G (o2[t]:bv[1] = o2[t-1]:bv[1]))) && (F (o1[t]:bv[1] = 0)) && (G (o2[t]:bv[1] = o2[t-1]:bv[1]))"
+	": T" TIMEOUT 60)
