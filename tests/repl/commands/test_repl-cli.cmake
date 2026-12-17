@@ -259,8 +259,26 @@ add_raw_repl_test(cli-input_file_utf8_bom_first_row
 # A row of a tau input file that holds an open formula is an error of the
 # run, as on the console, not the end of its input.
 add_raw_repl_test(cli-input_file_open_formula_fails
-	"printf 'T\\nx = 0\\nT\\n' > cli_open.txt && printf 'i1 : tau := in file(\"cli_open.txt\").\\nrun 3 steps always o1[t]:tau = i1[t]:tau\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_open.txt; echo rc=$r"
-	"open Tau formula[^~]*rc=1" NO_FAIL_REGEX REQUIRES hostfs)
+	"printf 'F\\nx = 0\\nT\\n' > cli_open.txt && printf 'i1 : tau := in file(\"cli_open.txt\").\\nrun 3 steps always o1[t]:tau = i1[t]:tau\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_open.txt; echo rc=$r"
+	"o1\\[0\\] := F[^~]*open Tau formula[^~]*name=i1[^~]*rc=1"
+	FAIL_REGEX "o1\\[1\\] := " TIMEOUT 120 REQUIRES hostfs)
+# The same value typed on the console is asked again, also when another
+# diagnostic of the step names a file stream (here the type redeclarations
+# of i2 read as the value): only the stream the read failed on decides.
+add_raw_repl_test(cli-repl_run_console_open_formula_asked_again
+	"printf '' > cli_open_empty.txt && printf 'i2:tau := in file(\"cli_open_empty.txt\").\\nrun 1 step always o[t]:tau = i[t]:tau.\\ntype i2={a:tau}. type i2={a:sbf}. x=0.\\nT.\\nq\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_open_empty.txt; echo rc=$r"
+	"(must be closed|open Tau formula|failed to parse)[^~]*o\\[0\\] := T[^~]*rc=0"
+	FAIL_REGEX "rc=1" TIMEOUT 120 REQUIRES hostfs)
+# A console tuple value with an unknown key is asked again, whatever the key
+# is named: the key `i2` names the file input i2, and the run was ended as if
+# the file had failed; the key `other` is a control. The file's second row
+# is never read.
+foreach(_key i2 other)
+	add_raw_repl_test(cli-repl_run_console_tuple_unknown_key_${_key}_asked_again
+		"printf '1\\n0\\n' > cli_tuple_${_key}.txt && printf 'type Point = {a: sbf, b: sbf}.\\ni2:sbf := in file(\"cli_tuple_${_key}.txt\").\\ni:Point := in console.\\no:Point := out console.\\nrun 1 step o[0] = i[0] && o2[0]:sbf = i2[0].\\n{ a: \"1\", ${_key}: \"0\" }\\n{ a: \"1\", b: \"0\" }\\nq\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_tuple_${_key}.txt; echo rc=$r"
+		"unknown key[^~]*o\\[0\\] *:= \\{ a: \"1\", b: \"0\" \\}[\r\n]+o2\\[0\\] := 1[\r\n][^~]*rc=0"
+		FAIL_REGEX "rc=1" TIMEOUT 120 REQUIRES hostfs)
+endforeach()
 
 # The first read of an input file takes its first row, and each step after it
 # has a row of its own: step 1 ignores i1, so row 1 is skipped with it.
