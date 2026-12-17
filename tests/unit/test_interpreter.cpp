@@ -28,7 +28,7 @@ TEST_SUITE("interpreter") {
 	TEST_CASE("get_interpreter(tref) builds a working interpreter and "
 		  "time_point starts at 0")
 	{
-		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau");
+		auto fm_r = tau_api::get_formula("always (o[t]:tau = i[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		tref fm = fm_r.value();
 		auto maybe_i = tau_api::get_interpreter(fm);
@@ -58,7 +58,7 @@ TEST_SUITE("interpreter") {
 	// represents is refused with the limit, before the counter would wrap
 	// around to a negative time point and the run go on from there.
 	TEST_CASE("a step at the last time point is refused") {
-		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau");
+		auto fm_r = tau_api::get_formula("always (o[t]:tau = i[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		auto maybe_i = tau_api::get_interpreter(fm_r.value());
 		REQUIRE(maybe_i.has_value());
@@ -78,7 +78,8 @@ TEST_SUITE("interpreter") {
 		// quantifier, so the resulting normalized formula still has a
 		// free variable and get_interpreter must refuse to build an
 		// interpreter for it.
-		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau && x = 0");
+		auto fm_r = tau_api::get_formula(
+			"always (o[t]:tau = i[t]:tau && x = 0)");
 		REQUIRE(fm_r.has_value());
 		tref fm = fm_r.value();
 		auto maybe_i = tau_api::get_interpreter(fm);
@@ -145,7 +146,7 @@ TEST_SUITE("interpreter") {
 
 	TEST_CASE("get_interpreter(tref) rejects an unsatisfiable formula") {
 		auto fm_r = tau_api::get_formula(
-			"o[t]:tau = i[t]:tau && o[t]:tau != i[t]:tau");
+			"always (o[t]:tau = i[t]:tau && o[t]:tau != i[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		tref fm = fm_r.value();
 		auto maybe_i = tau_api::get_interpreter(fm);
@@ -159,7 +160,7 @@ TEST_SUITE("interpreter") {
 		// input streams into a single bf value the equality can compare
 		// against.
 		auto fm_r = tau_api::get_formula(
-			"o[t]:tau = i1[t]:tau & i2[t]:tau");
+			"always (o[t]:tau = i1[t]:tau & i2[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		tref fm = fm_r.value();
 		auto maybe_i = tau_api::get_interpreter(fm);
@@ -378,7 +379,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 			opts.input_remaps["i2"] = i2;
 			opts.output_remaps["o1"] = o1;
 			auto maybe_i = tau_api::get_interpreter(
-				"o1[t] = i1[t] & i2[t].", opts);
+				"always (o1[t] = i1[t] & i2[t]).", opts);
 			REQUIRE(maybe_i.has_value());
 			if (i2_late) {
 				CHECK(!tau_api::step(maybe_i.value()).has_value());
@@ -495,7 +496,7 @@ TEST_SUITE("adt interpreter") {
 		auto maybe_i = tau_api::get_interpreter(
 			"type Point = {a: sbf, b: sbf}. "
 			"i:Point := in console. o:Point := out console. "
-			"o[t] = i[t].", opts);
+			"always (o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -530,7 +531,7 @@ TEST_SUITE("adt interpreter") {
 		auto maybe_i = tau_api::get_interpreter(
 			"type Point = {a: sbf, b: sbf}. "
 			"i:Point := in console. o:Point := out console. "
-			"o[t] = i[t].", opts);
+			"always (o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -579,7 +580,7 @@ TEST_SUITE("adt interpreter") {
 		auto maybe_i = tau_api::get_interpreter(
 			"type Point = {a: sbf, b: sbf}. "
 			"i:Point := in console. o:Point := out console. "
-			"o[t] = i[t].", opts);
+			"always (o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
