@@ -170,6 +170,7 @@ COMMAND_DOCS = {
     "nnf_cmd": "Convert to Negation Normal Form (push negations to atoms)",
     "mnf_cmd": "Convert to Minterm Normal Form",
     "onf_cmd": "Convert to Order Normal Form w.r.t. a variable: onf <var> <expr>",
+    "pnf_cmd": "Convert to Prenex Normal Form (quantifiers to the front)",
     "qelim_cmd": "Quantifier elimination",
     "subformulas_cmd": "List the distinct subformulas of an expression, "
                        "numbered from 1 in the order they appear",

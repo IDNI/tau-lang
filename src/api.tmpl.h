@@ -1566,13 +1566,24 @@ result<tref> api<node>::onf(tref expr, tref var) {
 template <NodeType node>
 result<tref> api<node>::pnf(tref expr) {
 	return with_budget<node>([&] {
-		result<tref> r;
-		if (!expr) return r.with_assert_check_error(
-			code::invalid_argument, messages::invalid_arguments);
-		// The answer is the same for every formula: it is not typed (typing
-		// commits the types of its streams) and its definitions are not
-		// applied.
-		return tau_lang::pnf<node>(expr);
+		if (!expr) {
+			result<tref> r;
+			return r.with_assert_check_error(code::invalid_argument,
+				messages::invalid_arguments);
+		}
+		// Prenexing moves the binders of a formula; a term has none to
+		// move (fall and fex are terms and stay in it).
+		return normal_form<node>(expr,
+			[](tref a) -> result<tref> {
+				return tau_lang::pnf<node>(a);
+			},
+			[](tref) -> result<tref> {
+				result<tref> r;
+				return r.with_assert_check_error(
+					code::invalid_argument,
+					"Prenex normal form is given for a "
+					"formula, not for a term");
+			}, "PNF");
 	});
 }
 

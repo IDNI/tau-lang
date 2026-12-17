@@ -192,14 +192,15 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
-	// The REPL gives F for `dnf rd_z(1)`, `cnf`, `nnf` and `mnf` alike,
+	// The REPL gives F for `dnf rd_z(1)`, `cnf`, `nnf`, `mnf` and `pnf` alike,
 	// and x = 0 for each of them on rd_z(x).
 	TEST_CASE("the normal forms apply a registered definition") {
 		register_definitions();
 		using normal_form = result<std::string> (*)(const std::string&);
 		const std::pair<const char*, normal_form> forms[] = {
 			{ "dnf", &tau_api::dnf }, { "cnf", &tau_api::cnf },
-			{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf } };
+			{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf },
+			{ "pnf", &tau_api::pnf } };
 		for (const auto& [name, form] : forms) {
 			CAPTURE( name );
 			auto f = form("rd_z(1)");
