@@ -1088,7 +1088,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			CHECK(d->edges[s][0].dst == s + 1);
 		}
 		REQUIRE(d->edges[3].size() == 1);
-		CHECK(d->edges[3][0].witness_ctors.empty());
+		// After the last position the edge names no o atom; the output still gets
+		// a defined value (its zero), so every edge assigns every witness output.
+		CHECK(d->edges[3][0].witness_ctors.size() == 1);
 		CHECK(d->edges[3][0].dst == 3);
 	}
 

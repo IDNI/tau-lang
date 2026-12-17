@@ -1212,6 +1212,30 @@ result<program_desc> build_program_desc(
 			ed.witness_ctors.emplace_back(var, *w);
 		}
 
+		// A Mealy label may leave an output's atom out of the cube (a
+		// don't care), so no literal above named that output. Its field
+		// would keep the nullptr it is initialised with, which is no value
+		// of any BA. Give it a satisfying value like every other edge: the
+		// type's zero, else any value (the empty conjunction).
+		for (const auto& var : witness_vars) {
+			if (var_atoms.count(var)) continue;
+			tref io_ref = var_io_ref.at(var);
+			size_t ba_type = tau::get(io_ref).get_ba_type();
+			tref zero_eq = tau::get(tau::wff, tau::get(tau::bf_eq,
+				tau::get(tau::bf, io_ref), tau::_0(ba_type)));
+			auto w = pack_codegen_witness<node>(ba_type, io_ref, zero_eq);
+			if (!w) w = pack_codegen_witness<node>(
+				ba_type, io_ref, tau::_T());
+			if (!w) {
+				return er.with_error(code::unsupported_operation,
+					"the output is owned by a data BA that declined to "
+					"supply a default codegen witness for an edge that "
+					"leaves it free",
+					{{label::name, var}});
+			}
+			ed.witness_ctors.emplace_back(var, *w);
+		}
+
 		d.edges[s].push_back(std::move(ed));
 		return er.with_value();
 	}));
