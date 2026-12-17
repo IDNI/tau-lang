@@ -715,15 +715,33 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	}
 
 	// The value of an uninterpreted constant is chosen before the run
-	// (choose_constant_values). This condition keeps it from 0, 1 and {a}
-	// in a type whose values have no order to choose the least of, so the
-	// choice refuses the run. That refusal is no refutation: the run has
-	// no verdict, and its only error is the give-up.
-	TEST_CASE("a refused choice of a constant is not refuted") {
+	// (choose_constant_values). This condition keeps it from 0 and from
+	// seven atoms; the run was refused for it (UNKNOWN, solver_error),
+	// though a value meets it. It now takes the least value in the
+	// canonical order of sbf values over a .. g: the union of the rows of
+	// their truth table that leaves out the most significant rows, here
+	// the last row alone, a' b' c' d' e' f' g', which is neither 0 nor an
+	// atom. There is no cap on the atoms the least value is looked for
+	// over.
+	TEST_CASE("a constant that reads many atoms takes its least value") {
 		auto i = tau_api::get_interpreter("always (o71[t]:sbf = <:c71> "
-			"&& <:c71> != 0 && <:c71> != 1 && <:c71> != {a}:sbf).");
-		CHECK(!i.has_value());
-		CHECK(error_codes(i.report()) == codes({ code::solver_error }));
+			"&& <:c71> != 0 && <:c71> != {a}:sbf && <:c71> != {b}:sbf "
+			"&& <:c71> != {c}:sbf && <:c71> != {d}:sbf "
+			"&& <:c71> != {e}:sbf && <:c71> != {f}:sbf "
+			"&& <:c71> != {g}:sbf).");
+		CHECK(i.has_value());
+		tref cond = spec_main("<:c71>:sbf != 0 && <:c71>:sbf != {a}:sbf "
+			"&& <:c71>:sbf != {b}:sbf && <:c71>:sbf != {c}:sbf "
+			"&& <:c71>:sbf != {d}:sbf && <:c71>:sbf != {e}:sbf "
+			"&& <:c71>:sbf != {f}:sbf && <:c71>:sbf != {g}:sbf.");
+		REQUIRE(cond != nullptr);
+		auto chosen = choose_constant_values<node_t>(cond, trefs{});
+		REQUIRE(chosen.has_value());
+		REQUIRE(chosen.value().size() == 1);
+		const std::string v = tau_api::to_str(
+			chosen.value()[0].second->get());
+		CAPTURE(v);
+		CHECK(v.find("a' b' c' d' e' f' g'") != std::string::npos);
 	}
 
 	// A condition on a constant that no value meets, though it is not

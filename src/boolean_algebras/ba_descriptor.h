@@ -358,6 +358,18 @@ concept ba_has_constant_names = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::constant_names(c) }
 			-> std::convertible_to<std::optional<std::vector<std::string>>>; };
 
+/// The type's constants are Boolean functions of named atoms, as sbf's of
+/// its variables: constant_atoms gives the atoms of a constant, each as a
+/// constant of the type, in the type's canonical order of atoms; nullopt
+/// for a node that is no constant of the type. The least value of an
+/// uninterpreted constant of such a type is read over these atoms
+/// (choose_constant_values).
+template <typename Node, typename BA>
+concept ba_has_constant_atoms = ba_has_descriptor_v<Node, BA>
+	&& requires(tref c) {
+		{ ba_descriptor<BA, Node>::constant_atoms(c) }
+			-> std::convertible_to<std::optional<std::vector<tref>>>; };
+
 /// A constant of the type can be a constant symbol rather than a value, as
 /// a qlt named point `{c}`: constant_symbol gives the name of the
 /// uninterpreted constant it is (`<:c>` of the type), nullopt for a value or

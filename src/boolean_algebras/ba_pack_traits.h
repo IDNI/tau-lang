@@ -1064,6 +1064,22 @@ std::optional<std::vector<std::string>> pack_constant_names(size_t ba_type,
 }
 
 /**
+ * @brief The atoms of the constant @p c of @p ba_type, each a constant of
+ * the type, in the type's canonical order of atoms (sbf: its variables, by
+ * name); nullopt for a type whose constants have no atoms, or when @p c is
+ * not a constant its owner reads.
+ */
+template <typename Node>
+std::optional<std::vector<tref>> pack_constant_atoms(size_t ba_type, tref c) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::vector<tref>> {
+			if constexpr (ba_has_constant_atoms<Node, BA>)
+				return ba_descriptor<BA, Node>::constant_atoms(c);
+			return std::nullopt;
+		});
+}
+
+/**
  * @brief The name of the uninterpreted constant that the constant @p c of
  * @p ba_type stands for, when its type reads it as a constant symbol rather
  * than a value (a qlt named point `{c}` is `<:c>`); nullopt otherwise.
