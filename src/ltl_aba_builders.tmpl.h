@@ -421,12 +421,13 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	}
 	if (partial_out) partial_out->atoms = sol.atoms;
 	TAU_TRY_VOID(read_over_finite_traces<node>(skel, sol));
-	// A comparison of constants has one truth value for the whole play: the
+	// A comparison of constants, or another proposition that reads
+	// constants and no stream, has one truth value for the whole play: the
 	// constants are chosen once, before step 0. The data game reads it as
 	// written, a condition on the constants, which every step shares.
 	std::string rigid;
 	for (const auto& [f, name] : sol.atoms)
-		if (is_constant_comparison<node>(f))
+		if (is_constant_proposition<node>(f))
 			rigid += " & (G(" + name + ") | G(!" + name + "))";
 	sol.skeleton = std::move(skel) + step_counter_extra + rigid;
 	std::string game_skeleton = sol.skeleton;

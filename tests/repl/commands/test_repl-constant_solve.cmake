@@ -452,3 +452,28 @@ add_multiline_repl_test(constant_solve-control_run_input_calling_a_session_defin
 	"o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
 	STDIN "p(x:sbf) := x = 0.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\np(0:sbf).\\nq\\nq\\n"
 	FAIL_REGEX "refused|Assertion|Segmentation fault|terminate called")
+
+# A part of a full-LTL specification that reads a constant and no stream,
+# and that the normalizer leaves as a quantifier over it, has one value for
+# the whole play, as a comparison of constants has: the skeleton holds it
+# as a rigid proposition. The skeleton refused it ("normalizes to neither T
+# nor F"). Here the system chooses a square for c (0 is one), so T.
+add_repl_test(constant_solve-quantifier_over_a_constant_is_a_rigid_proposition
+	"realizable G F(o1[t]:bv[8] = 0) && (ex x:bv[8] (x * x = <:c>:bv[8]))"
+	"%1: T\n"
+	FAIL_REGEX "%1: F|rror|neither T nor F|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	NO_TRACE REQUIRES ltlsynt bv)
+# The same part without the constant is closed: the decision of its type
+# answers where the normalizer leaves it. No square is 2 modulo 256, so F.
+add_repl_test(constant_solve-closed_quantifier_beside_a_temporal_part_is_decided
+	"realizable G F(o1[t]:bv[8] = 0) && (ex x:bv[8] (x * x = {2}:bv[8]))"
+	"%1: F\n"
+	FAIL_REGEX "%1: T|rror|neither T nor F|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	NO_TRACE REQUIRES ltlsynt bv)
+# CONTROL: a comparison of the constant alone was a rigid proposition
+# before and keeps its answer.
+add_repl_test(constant_solve-control_comparison_of_a_constant_beside_a_temporal_part
+	"realizable G F(o1[t]:bv[8] = 0) && <:c>:bv[8] = {3}:bv[8]"
+	"%1: T\n"
+	FAIL_REGEX "%1: F|rror|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	NO_TRACE REQUIRES ltlsynt bv)
