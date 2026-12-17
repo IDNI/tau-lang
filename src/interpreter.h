@@ -1938,6 +1938,11 @@ std::string stream_before_start_message(tref fm);
  * takes from its session. Then clears the global definitions<node>, builds
  * an interpreter with make_interpreter, and drives it with
  * run_loop(@p steps).
+ *
+ * These checks read @p form as it is given, that is after the parser's
+ * simplification, not the text the caller wrote. So a bare conjunct that
+ * simplifies away (to T, say) is not seen here, though the REPL's `run`,
+ * which reads the text as written, refuses it.
  * @tparam node Tree node type.
  * @param form Tau formula, as make_interpreter takes it.
  * @param ctx I/O context for stream I/O.
