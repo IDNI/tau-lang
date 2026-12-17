@@ -1123,6 +1123,14 @@ size_t api<node>::reset() {
 	// The Tau-BDD store is never swept and holds raw Tau trefs.
 	tau_term_bdd<node>::collect_live_refs(keep);
 	bintree<node>::gc(keep);
+	// The sweep dropped the BDD terms nothing reaches; free their BDD
+	// nodes too, and with them the atoms only those nodes kept, which a
+	// second sweep then collects.
+	if (tau_term_bdd_handle<node>::collect()) {
+		keep.clear();
+		tau_term_bdd<node>::collect_live_refs(keep);
+		bintree<node>::gc(keep);
+	}
 	const size_t after = tref_count();
 	// keep holds every survivor only when the sweep ran (see
 	// interpreter::maybe_gc); the constants no survivor names go then

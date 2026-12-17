@@ -13,28 +13,35 @@
 namespace idni::tau_lang {
 
 // tau_bdd_node<node>::v (and tau_term_bdd<node>::T/F's underlying leaf) are
-// plain trefs into tree<node>'s hash-cons pool, embedded in tau_term_bdd
+// plain trefs into tree<node>'s hash-cons pool, embedded in tau_bdd_node
 // nodes that live in a *separate* hash-cons pool (bintree<tau_bdd_node<node>>)
-// which is never gc()'d itself -- so once a tau_term_bdd node is built for an
-// atom, it (and its embedded atom tref) is retained forever from tbdd's own
-// point of view. But tree<node>::gc() has no visibility into that retention:
+// which tree<node>::gc() never sweeps -- so once a tau_bdd_node is built for
+// an atom, it (and its embedded atom tref) is retained, from tbdd's own point
+// of view, until tau_term_bdd_handle::collect() sweeps that pool. But
+// tree<node>::gc() has no visibility into that retention:
 // if nothing else keeps the atom reachable (e.g. a test calling gc() with an
 // empty keep set between test cases), the atom gets collected while stale
-// tau_term_bdd nodes keep dereferencing it, reading freed/reused memory.
-// Anchor every atom that ever becomes a BDD leaf/decision-variable via
+// tau_bdd_node nodes keep dereferencing it, reading freed/reused memory.
+// Anchor every atom that becomes a BDD leaf/decision-variable via
 // tau::geth() so tree<node>::gc()'s reachability scan (which treats any live
 // htref as a root) always keeps it around, mirroring how ba_types<node>
-// permanently anchors its registered type trees.
+// permanently anchors its registered type trees. collect() releases the
+// anchors of the atoms no surviving BDD node names any more.
+// inline, so every translation unit shares the one table.
+template <NodeType node>
+inline std::unordered_map<tref, htref>& bdd_atom_anchors() {
+	static std::unordered_map<tref, htref> anchors;
+	return anchors;
+}
+
 template <NodeType node>
 static tref protect_bdd_atom(tref v) {
 	using tau = tree<node>;
-	static std::unordered_set<tref> seen;
-	static std::vector<htref> anchors;
-	if (seen.contains(v)) return v;
-	// the anchor first: a failed allocation leaves the atom unseen, and the
-	// next call anchors it, never seen and not anchored
-	anchors.push_back(tau::geth(v));
-	seen.insert(v);
+	auto& anchors = bdd_atom_anchors<node>();
+	if (anchors.contains(v)) return v;
+	// the anchor first: a failed allocation leaves the atom unanchored,
+	// and the next call anchors it
+	anchors.emplace(v, tau::geth(v));
 	return v;
 }
 
@@ -1235,16 +1242,53 @@ void tau_term_bdd_handle<node>::get_free_tau_vars_impl(
 	}
 }
 
-/** @internal @copydoc tau_term_bdd_handle::get_free_tau_vars(tref) @endinternal */
+/** @internal @copydoc tau_term_bdd_handle::fv_cache() @endinternal */
 template<NodeType node>
-const trefs& tau_term_bdd_handle<node>::get_free_tau_vars(tref bdd_tref) {
-	static const trefs no_free_vars{};
-	if (!bdd_tref) return no_free_vars;
+tau_term_bdd_handle<node>::bdd_fv_cache_t& tau_term_bdd_handle<node>::fv_cache() {
 	// Cache: BDD node -> interned free-var set (deduped with get_free_vars via
 	// intern_free_vars). Unconditional (not TAU_CACHE-gated) so the returned
 	// reference has stable storage.
 	static bdd_fv_cache_t& cache =
 		tbdd::template create_cache<bdd_fv_cache_t>();
+	return cache;
+}
+
+/** @internal @copydoc tau_term_bdd_handle::collect() @endinternal */
+template<NodeType node>
+size_t tau_term_bdd_handle<node>::collect() {
+	using bdd = bintree<tau_bdd_node<node>>;
+#ifdef TAU_CACHE
+	// The memo tables name BDD nodes by raw tref, which the sweep below may
+	// free.
+	tbdd::clear_caches();
+#endif
+	// The free-variable cache holds trefs of the Tau tree as values; the
+	// sweep treats the values of a cache of its own pool as nodes of that
+	// pool, so it must be empty first. It is only a cache.
+	fv_cache().clear();
+	const size_t before = bdd::node_count();
+	// T and F are named by raw trefs, so no handle keeps them. Any other
+	// node survives iff a handle (e.g. in U) is alive, together with the
+	// nodes below it.
+	std::unordered_set<tref> keep{ tbdd::T.b, tbdd::F.b };
+	bdd::gc(keep);
+	const size_t after = bdd::node_count();
+	if (after == before) return 0;
+	// Release the anchors of the atoms no surviving node names, now that
+	// the sweep, which compares nodes (and so reads their atoms), is done.
+	std::unordered_set<tref> used;
+	tbdd::collect_live_refs(used);
+	std::erase_if(bdd_atom_anchors<node>(),
+		[&used](const auto& a) { return !used.contains(a.first); });
+	return before - after;
+}
+
+/** @internal @copydoc tau_term_bdd_handle::get_free_tau_vars(tref) @endinternal */
+template<NodeType node>
+const trefs& tau_term_bdd_handle<node>::get_free_tau_vars(tref bdd_tref) {
+	static const trefs no_free_vars{};
+	if (!bdd_tref) return no_free_vars;
+	auto& cache = fv_cache();
 	if (auto it = cache.find(bdd_tref); it != cache.end())
 		return *it->second.sp;
 	subtree_set<node> merged;

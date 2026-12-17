@@ -467,6 +467,19 @@ struct tau_term_bdd_handle {
 	 *  root, so the reference stays valid. */
 	static const trefs& get_free_tau_vars(tref bdd_tref);
 
+	/** @brief Free every BDD node no handle keeps alive (those under T and
+	 *  F excepted) and release the anchors of the atoms no remaining node
+	 *  names, so the next Tau tree sweep can collect them. The BDD store
+	 *  is otherwise never swept, so without this it grows for the life of
+	 *  the process. Also empties the memo tables and the free-variable
+	 *  cache, which name nodes of the store.
+	 *
+	 *  Call it only when no `tau_term_bdd::ref` is held outside a handle
+	 *  (e.g. from `api::reset`), and after a Tau tree sweep, which drops
+	 *  the `U` rows (and so the handles) of unreachable BDD terms.
+	 *  @return The number of nodes freed. */
+	static size_t collect();
+
 	/** @brief Equality comparison. */
 	bool operator==(const tau_term_bdd_handle& other) const;
 	/** @brief Inequality comparison. */
@@ -478,6 +491,8 @@ struct tau_term_bdd_handle {
 private:
 	/// BDD root -> interned free variables.
 	using bdd_fv_cache_t = std::unordered_map<tref, free_vars_ref>;
+	/// The process-wide cache of get_free_tau_vars.
+	static bdd_fv_cache_t& fv_cache();
 	/**
 	 * @brief Worker for get_free_tau_vars: inserts into @p merged the
 	 * free variables of every decision variable in the BDD rooted at
