@@ -202,15 +202,60 @@ TEST_SUITE("bounded child") {
 			tau_lang::label::exit_code) == 2 );
 	}
 
-	TEST_CASE("the error of a dead child reaches the budget note") {
+	// A child that ended without an answer met no limit of the user's, and
+	// is no verdict: it gives unknown and an internal_error that carries the
+	// child's error, notes no time budget (it was noted as one, and the
+	// command answered a time limit nobody set), and its question is not
+	// asked in the process, where cvc5 stops at no limit of the command and
+	// a crash of it ends the process.
+	TEST_CASE("a dead child gives an internal error, no budget, no retry") {
 		REQUIRE( bounded_children_available() );
 		take_time_budget_exhausted();
 		take_time_budget_report();
-		auto out = run_bounded_child("test-exit", "", 60'000);
-		note_time_budget_exhausted("UNKNOWN", std::move(out.rep));
-		CHECK( take_time_budget_exhausted() == "UNKNOWN" );
+		bool ran_out = false;
+		auto dead = run_bounded_child("test-exit", "", 60'000);
+		REQUIRE( dead.status == bounded_outcome::failed );
+		report failure;
+		CHECK( bv_bounded_verdict(std::move(dead), ran_out, failure)
+			== bv_sat_status::unknown );
+		CHECK_FALSE( ran_out );
+		CHECK( time_budget_exhausted().empty() );
+		CHECK_FALSE( take_time_budget_report().has_error() );
+		CHECK( failure.has_error() );
+		CHECK( report_has_code(failure, code::internal_error) );
+		// the child's own error travels with it
+		CHECK( report_attr_value(failure, tau_lang::label::exit_code)
+			== 3 );
+		// a byte that is no verdict is no answer either
+		bounded_outcome garbled;
+		garbled.status = bounded_outcome::done;
+		garbled.value = 9;
+		report garbled_failure;
+		CHECK( bv_bounded_verdict(std::move(garbled), ran_out,
+			garbled_failure) == bv_sat_status::unknown );
+		CHECK_FALSE( ran_out );
+		CHECK( time_budget_exhausted().empty() );
+		CHECK( report_has_code(garbled_failure, code::internal_error) );
+	}
+
+	// A child killed at its bound passed the time the user gave the
+	// question: that stays unknown and notes the budget, with the child's
+	// error, for the boundary of the unit of work to answer.
+	TEST_CASE("a child past its bound notes the time budget") {
+		REQUIRE( bounded_children_available() );
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		bool ran_out = false;
+		report failure;
+		auto out = run_bounded_child("test-sleep", "", 1'000);
+		REQUIRE( out.status == bounded_outcome::timed_out );
+		CHECK( bv_bounded_verdict(std::move(out), ran_out, failure)
+			== bv_sat_status::unknown );
+		CHECK_FALSE( failure.has_error() );
+		CHECK( ran_out );
+		CHECK( take_time_budget_exhausted() == bv_solve_timeout_message() );
 		auto rep = take_time_budget_report();
 		CHECK( rep.has_error() );
-		CHECK( report_attr_value(rep, tau_lang::label::exit_code) == 3 );
+		CHECK( report_attr_value(rep, tau_lang::label::timeout) == 1 );
 	}
 }
