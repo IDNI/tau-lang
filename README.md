@@ -2349,7 +2349,7 @@ API accept `A`, `E` and `-` without it.
 
 ## **Program-level combination of specifications**
 
-Tau has two Boolean algebras over specifications, and the braces tell them
+Tau has two algebras over specifications, and the braces tell them
 apart.
 
 A constant of type tau, `{ S }:tau`, is the formula `S` itself. Its `'`,
@@ -2529,7 +2529,7 @@ The one specification
 is not empty: its always part has one start, step 1 (see the rules of the
 warm-up under [Lookback initialization](#lookback-initialization)). The
 conjunction of the two formulas, `{ always o1[t] = o1[t-1] }:tau &
-{ always (i1[t] = 1 || [t > 0]) }:tau`, is that one specification. Every
+{ always (i1[t] = 1 || [t > 0]) }:tau`, is today that one specification. Every
 complement of a set over inputs adds one atom per input stream to the
 formula `ltlsynt` decides, and a union adds one, so the game grows with each
 of them: a union of eight complements of a copier already takes `ltlsynt`
