@@ -113,6 +113,40 @@ tref nso_rr_apply(const rewriter::rules& rs, tref n);
 template <NodeType node>
 result<tref> nso_rr_apply(const rr<node>& nso_rr);
 
+/**
+ * @brief Refuse a call that no definition applies to.
+ *
+ * A function or predicate call left in a formula whose definitions are all
+ * applied (by `nso_rr_apply`) has no definition that applies to it, so it
+ * has no meaning, and no decision about the formula can be given: neither a
+ * verdict nor a model nor a program. Every decision gives this same error of
+ * the user, before it decides anything. The transformations (`normalize`,
+ * `qelim`, the normal forms) keep such a call instead, since a definition
+ * given later may still apply to it.
+ * @tparam node Tree node type.
+ * @param fm The formula, its definitions applied; may be null.
+ * @return @p fm, or a `not_found` error naming the first such call.
+ */
+template <NodeType node>
+result<tref> refuse_unresolved_calls(tref fm);
+
+/**
+ * @brief refuse_unresolved_calls(tref) for @p fm, to which `nso_rr_apply`
+ * applied the definitions @p rules.
+ *
+ * `nso_rr_apply` also stops when its rounds come back to a formula they had,
+ * and a definition that does not terminate (`f(x) := f(x)'`) leaves its call
+ * that way. Such a call is left alone, since one of @p rules applies to it:
+ * normalization then refuses it as a definition whose expansion oscillates.
+ * A call none of @p rules rewrites is refused.
+ * @tparam node Tree node type.
+ * @param fm The formula, @p rules applied; may be null.
+ * @param rules The definitions applied to @p fm, as given to `nso_rr_apply`.
+ * @return @p fm, or a `not_found` error naming the first such call.
+ */
+template <NodeType node>
+result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules);
+
 
 /**
  * @brief Replace every fixpoint call in @p nso_rr's main formula by its

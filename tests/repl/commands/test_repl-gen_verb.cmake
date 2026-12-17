@@ -101,6 +101,12 @@ add_raw_repl_test(gen_verb-reserved_stream_name_refused
 	"d=$(mktemp -d) && printf 'G(o__warmup[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
 	"Stream name uses a reserved internal prefix \\(name=o__warmup\\)"
 	FAIL_REGEX "exit=0|main.cpp|generated:" REQUIRES hostfs)
+# So is a call that no definition applies to, with the error sat gives (it
+# said that the LTL skeleton has no proposition for it).
+add_raw_repl_test(gen_verb-undefined_predicate_refused
+	"d=$(mktemp -d) && printf 'G (i1[t]:bv[1] = 1 -> F q(o1[t]:bv[1])).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
+	"unresolved function or predicate symbol: no definition applies to it \\(value=q\\("
+	FAIL_REGEX "exit=0|main.cpp|generated:|skeleton" REQUIRES hostfs)
 # The SDK an artifact links decides whether its main.cpp extern-declares the
 # artifact pack, so the guard is in the emitted text.
 add_raw_repl_test(gen_verb-artifact_pack_guard_is_emitted

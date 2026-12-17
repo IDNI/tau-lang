@@ -1078,6 +1078,55 @@ result<tref> definition_expansion_cycles(tref at) {
 		{{label::value, value}});
 }
 
+/** @internal @copydoc refuse_unresolved_calls(tref) @endinternal */
+template <NodeType node>
+result<tref> refuse_unresolved_calls(tref fm) {
+	return refuse_unresolved_calls<node>(fm, rewriter::rules{});
+}
+
+/** @internal @copydoc refuse_unresolved_calls(tref, const rewriter::rules&) @endinternal */
+template <NodeType node>
+result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
+	using tau = tree<node>;
+	result<tref> r;
+	auto refuse = [&r](tref ref) {
+		return r.with_error(code::not_found, "unresolved function or "
+			"predicate symbol: no definition applies to it",
+			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
+	};
+	tref first = fm ? tau::get(fm).find_top(is<node, tau::ref>) : nullptr;
+	if (!first) return r.with_value(fm);
+	if (rules.empty()) return refuse(first);
+	// the rules and the calls as nso_rr_apply matches them
+	const rr<node> captured = transform_ref_args_to_captures<node>(
+		rr<node>(rules, tau::geth(fm)));
+	auto is_call = [](tref n) {
+		const auto& t = tau::get(n);
+		return (t.is(tau::wff) && t.child_is(tau::wff_ref))
+			|| (t.is(tau::bf) && t.child_is(tau::bf_ref));
+	};
+	for (tref call : tau::get(captured.main->get()).select_all(is_call)) {
+		tref ref = unwrap_to_ref<node>(call);
+		if (!ref) continue;
+		const rr_sig sig = get_rr_sig<node>(ref);
+		// a rule of the call's head rewrites it (an offset-free call of an
+		// indexed family is its fixpoint call)
+		const bool applies = std::ranges::any_of(captured.rec_relations,
+			[&](const rewriter::rule& rule) {
+				tref head = unwrap_to_ref<node>(rule.first->get());
+				if (!head) return false;
+				const rr_sig h = get_rr_sig<node>(head);
+				return h.name == sig.name && h.arg_arity == sig.arg_arity
+					&& (h.offset_arity == sig.offset_arity
+						|| sig.offset_arity == 0)
+					&& tau::get(nso_rr_apply<node>(rule, call))
+						!= tau::get(call);
+			});
+		if (!applies) return refuse(ref);
+	}
+	return r.with_value(fm);
+}
+
 /**
  * @internal
  * @brief Applies @p rules round by round until the formula stops changing.

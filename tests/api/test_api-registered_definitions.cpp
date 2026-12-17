@@ -443,4 +443,57 @@ TEST_SUITE("Tau API - registered definitions") {
 				!= std::string::npos );
 		}
 	}
+
+	// A call that no definition applies to has no meaning, so every route
+	// to a decision gives the error sat gives, before it decides anything:
+	// a spec with definitions of its own (as the Python binding passes
+	// one), a running spec's revision, the preferences of a spec. Through
+	// the LTL(ABA) pipeline they said instead that the LTL skeleton has no
+	// proposition for the call, so realizability could not be decided.
+	TEST_CASE("an undefined call is the user's error on every route") {
+		tau_api::reset_definitions();
+		const std::string defs = "rd_one(x:bv[8]) := x = 1. ";
+		const std::string ltl =
+			"G (i1[t]:bv[8] = 1 -> F rd_undefined(o1[t]:bv[8]))";
+		const std::string spec = defs + ltl + ".";
+		auto refused = [](auto&& res) {
+			INFO( printed(res.report()) );
+			CHECK( !res.has_value() );
+			CHECK( report_fails_only_with(res.report(), code::not_found) );
+			const std::string text = printed(res.report());
+			CHECK( text.find("unresolved function or predicate symbol: no "
+				"definition applies to it") != std::string::npos );
+			CHECK( text.find("rd_undefined(") != std::string::npos );
+		};
+		refused(tau_api::sat(spec));
+		refused(tau_api::unsat(spec));
+		refused(tau_api::valid(spec));
+		// a spec without a temporal operator: valid normalizes it
+		refused(tau_api::valid(defs
+			+ "rd_one(y:bv[8]) || rd_undefined(y:bv[8])."));
+		refused(tau_api::realizable(spec));
+		refused(tau_api::unrealizable(spec));
+		refused(tau_api::get_interpreter(spec));
+		// the call in the body of a definition the spec calls
+		refused(tau_api::realizable("rd_via(x:bv[8]) := rd_undefined(x). "
+			"G (i1[t]:bv[8] = 1 -> F rd_via(o1[t]:bv[8]))."));
+		preference_order po;
+		po.entries.push_back({ "o1", "{ 1 }:bv[8]" });
+		refused(tau_api::apply_preferences(spec, po));
+		auto i = tau_api::get_interpreter("always o1[t]:bv[8] = 0.");
+		INFO( printed(i.report()) );
+		REQUIRE( i.has_value() );
+		for (const std::string& revision : {
+			std::string("always rd_undefined(o1[t]:bv[8])"), ltl })
+		{
+			CAPTURE( revision );
+			refused(tau_api::can_extend(i.value(), revision));
+			refused(tau_api::update(i.value(), revision));
+		}
+		// a call of a definition still decides
+		auto defined = tau_api::sat(defs + "always rd_one(o1[t]:bv[8]).");
+		INFO( printed(defined.report()) );
+		REQUIRE( defined.has_value() );
+		CHECK( defined.value() );
+	}
 }

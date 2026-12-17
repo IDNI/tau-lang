@@ -1636,7 +1636,9 @@ struct api {
 	/// registered definitions (get_definition) that @p expr calls are typed
 	/// with it: a formula or a term comes back with them applied, a spec
 	/// root whose main is a formula with them among its own definitions,
-	/// which it keeps for a head it defines itself.
+	/// which it keeps for a head it defines itself. The prefix of the
+	/// decision procedures: a formula or a term with a call that no
+	/// definition applies to is refused (refuse_unresolved_calls).
 	static result<tref> simplify_keeping_warm_ups(tref expr,
 		bool negate = false);
 
@@ -1675,6 +1677,14 @@ private:
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.
 	static result<tref> prepare_realizability(tref spec);
+	/// The body of normalize_formula(): the definitions of @p fm, its own
+	/// and the registered ones it calls, applied, then the formula they
+	/// give normalized. With @p refuse_unresolved, for a decision
+	/// procedure, a call that none of them applies to is refused
+	/// (refuse_unresolved_calls) before anything is normalized;
+	/// normalize_formula() keeps it, since a definition given later may
+	/// apply to it.
+	static result<tref> formula_normal_form(tref fm, bool refuse_unresolved);
 	/// sat() of @p fm without its check of the user's input: for a
 	/// formula Tau built, such as the negation valid decides or a subset
 	/// of conjuncts unsat_core tries (see decide_realizable). A T is
