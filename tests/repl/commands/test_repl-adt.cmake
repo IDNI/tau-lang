@@ -764,6 +764,28 @@ add_repl_test(adt-definition_with_a_type_declared_later_refused
 add_repl_test(adt-definition_with_a_type_declared_before
 	"type octet = bv[8]. invb(u):octet := u'. n invb({1}:bv[8])"
 	"%1: [{] 254 [}]:bv\\[8\\]" REQUIRES bv)
+# A stream declared with a type no earlier line declared keeps the name in
+# its stored definition: once the type is declared, every later command
+# adds that definition with an annotation naming a declared type, so the
+# session's parts are flattened again (tau_spec record_added_formals,
+# flatten_added), the session's stored definitions among them. Those were
+# typed when they were entered, and their heads are wrapped (wff > wff_ref >
+# ref for f, bf > bf_ref > ref for g): flattening reads the symbol of each
+# head below the wrappers. It asserted in get_string_id on the wrapper
+# (a Devel build) or read a wrong id (Release). The command answers as it
+# does in a session without the definitions, and the session goes on.
+add_multiline_repl_test(adt-stored_definition_flattened_with_a_later_type
+	"Definitions:[\r\n]+ +\\[1\\] f[(]x[)] := [(]x = 0[)][.][\r\n]+ +\\[2\\] g[(]x[)] := x'"
+	"i:K := in console" "type K = sbf" "f(x) := x = 0" "g(x) := x'"
+	"valid f(y) -> y = 0" "defs"
+	FAIL_REGEX "ssertion|Segmentation|terminate called|%[0-9]+: F")
+# Control: with the type declared before the stream, the stored stream is
+# already flattened, and the stored definitions answer as written.
+add_multiline_repl_test(adt-stored_definition_with_a_type_declared_first
+	"%[0-9]+: T"
+	"type K = sbf" "i:K := in console" "f(x) := x = 0" "g(x) := x'"
+	"valid f(y) -> y = 0"
+	FAIL_REGEX "ssertion|Segmentation|terminate called|%[0-9]+: F")
 
 # A cast names a declared type alias as an annotation does, and means its
 # base type: the cast is not refused as an unknown type.
