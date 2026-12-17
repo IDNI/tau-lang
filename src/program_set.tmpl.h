@@ -280,7 +280,9 @@ bool is_parameter_constant(tref n) {
 }
 
 // The parameters of @p fm (is_parameter_constant), appended to @p params
-// in the order they are first met; one entry per name.
+// in the order they are first met; one entry per name and type. The type is
+// part of the constant (`<:c>:sbf` and `<:c>:bv[8]` are different variables),
+// so a name met at two types is two parameters, each with its own value.
 template <NodeType node>
 void collect_parameters(tref fm,
 	std::vector<program_set_parameter<node>>& params)
@@ -289,9 +291,10 @@ void collect_parameters(tref fm,
 	for (tref c : tau::get(fm).select_all(is_parameter_constant<node>)) {
 		tref var = tau::trim(c);
 		std::string name = tau::get(tau::trim(var)).get_string();
+		size_t type = tau::get(var).get_ba_type();
 		if (std::ranges::none_of(params, [&](const auto& p) {
-			return p.name == name; }))
-			params.push_back({ name, tau::get(var).get_ba_type(), c });
+			return p.name == name && p.type == type; }))
+			params.push_back({ name, type, c });
 	}
 }
 
