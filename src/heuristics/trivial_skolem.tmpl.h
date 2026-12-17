@@ -1,6 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <limits>
+#include <unordered_map>
+#include <unordered_set>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "trivial_skolem"
@@ -306,12 +308,52 @@ tref trivial_skolem_eliminate(const trefs& vars, const trefs& bound,
 	trefs atoms = rewriter::select_all_until<node>(phi, is_atomic_fm<node>,
 		trivial_skolem_atom_boundary<node>);
 	subtree_map<node, tref> changes;
+	// The occurrences of every variable, counted in one pass over phi.
+	// trivial_skolem_count_occurrences walks the whole formula for a single
+	// variable, so asking it once per candidate costs candidates times the
+	// size of phi. The count is the same: the paths from the root to each
+	// node equal to a variable, summed (saturating, as there), taken parents
+	// before children so that every node is expanded once. The two must keep
+	// agreeing.
+	subtree_map<node, size_t> occurrences;
+	for (tref v : vars) occurrences.emplace(v, 0);
+	if (!vars.empty()) {
+		constexpr auto limit = std::numeric_limits<size_t>::max();
+		// The post-order of the DAG below phi, by an explicit stack for
+		// the depth reasons given at trivial_skolem_count_occurrences. A
+		// node is marked when it is expanded, not when it is pushed: only
+		// then does it finish after everything below it.
+		std::unordered_set<tref> seen;
+		std::vector<std::pair<tref, bool>> todo{ { phi, false } };
+		trefs post;
+		while (!todo.empty()) {
+			auto [n, expanded] = todo.back();
+			todo.pop_back();
+			if (expanded) { post.push_back(n); continue; }
+			if (!seen.insert(n).second) continue;
+			todo.emplace_back(n, true);
+			for (tref child : tau::get(n).children())
+				if (!seen.contains(child))
+					todo.emplace_back(child, false);
+		}
+		std::unordered_map<tref, size_t> paths{ { phi, 1 } };
+		for (auto it = post.rbegin(); it != post.rend(); ++it) {
+			const size_t reach = paths.at(*it);
+			if (auto o = occurrences.find(*it); o != occurrences.end())
+				o->second = reach > limit - o->second
+					? limit : o->second + reach;
+			for (tref child : tau::get(*it).children()) {
+				size_t& into = paths.try_emplace(child, 0).first->second;
+				into = reach > limit - into ? limit : into + reach;
+			}
+		}
+	}
 	for (tref v : vars) {
 		// A variable occurring more than once anywhere in phi (whether in
 		// another eligible atom or hidden behind a boundary) can't be
 		// eliminated: dropping its quantifier would leave the other
 		// occurrence(s) dangling free.
-		if (trivial_skolem_count_occurrences<node>(phi, v) != 1) {
+		if (occurrences.at(v) != 1) {
 			kept.push_back(v);
 			continue;
 		}
