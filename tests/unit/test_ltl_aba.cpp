@@ -1306,9 +1306,11 @@ TEST_SUITE("LTL interpreted tau constants") {
 
 // ── 19. Execution with input streams — complement strategy ───────────────────
 //
-// For the formula (((o1|i1=1) U (o1&i1=0)) U (o1=i1')),
-// the synthesised strategy is always o1 = i1' (complement of i1).
+// For the formula always (((o1|i1=1) U (o1&i1=0)) U (o1=i1')),
+// the synthesised strategy is o1 = i1' (complement of i1) at every step.
 // We feed a known input sequence and verify the output is its pointwise complement.
+// Without the always, the formula holds from step 0 alone: o1[0] = i1[0]'
+// meets it, and the later outputs are free (the run gives them 0).
 
 #ifdef DEBUG
 
@@ -1343,7 +1345,7 @@ TEST_SUITE("LTL execution with input streams") {
 	TEST_CASE("complement strategy: alternating T/F inputs") {
 
 		const char* formula =
-			"(((o1[t] | i1[t]) = 1) until ((o1[t] & i1[t]) = 0)) until (o1[t] = i1[t]').";
+			"always ((((o1[t] | i1[t]) = 1) until ((o1[t] & i1[t]) = 0)) until (o1[t] = i1[t]')).";
 
 		// Input: T F T F T  → Expected output: F T F T F
 		strings i1_vals = { "T.", "F.", "T.", "F.", "T." };
@@ -1360,7 +1362,7 @@ TEST_SUITE("LTL execution with input streams") {
 	TEST_CASE("complement strategy: all-T inputs yield all-F outputs") {
 
 		const char* formula =
-			"(((o1[t] | i1[t]) = 1) until ((o1[t] & i1[t]) = 0)) until (o1[t] = i1[t]').";
+			"always ((((o1[t] | i1[t]) = 1) until ((o1[t] & i1[t]) = 0)) until (o1[t] = i1[t]')).";
 
 		auto o1 = run_steps(formula, { "T.", "T.", "T." }, 3);
 		auto vals = o1->get_values();

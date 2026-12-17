@@ -1418,8 +1418,10 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 	{
 		preference_order po;
 		po.entries.push_back({"o2", "0"});
+		// the contradiction under always: a clause beside it would read
+		// t outside every temporal operator, which is refused
 		auto r = api<node_t>::apply_preferences(
-			"always o1[t] = 1 && o1[t] = 0.", po);
+			"always (o1[t] = 1 && o1[t] = 0).", po);
 		REQUIRE(r.has_value());
 		CHECK(reports_dropped(r.report(), "o2 = 0"));
 		CHECK_FALSE(reports_dropped_because(r.report(), "o2 = 0",
@@ -1480,18 +1482,23 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 
 	// control: a realizable spec keeps a preference that holds with it,
 	// and drops one that contradicts it
+	// The streams are named apart from those of the cases above, which
+	// leave o1 and o2 typed (bv[1], sbf, tau) in the process-wide stream
+	// type registry: the spec's o1 read back as o1[t]:bv[1] here.
 	TEST_CASE("[IAX-PREF-09] a realizable spec keeps a consistent preference "
 		"and drops a contradicting one")
 	{
-		const std::string spec = "always o1[t] = 1.";
+		const std::string spec = "always o73[t] = 1.";
 		preference_order po;
-		po.entries.push_back({"o2", "0"});
-		po.entries.push_back({"o1", "0"});
+		po.entries.push_back({"o74", "0"});
+		po.entries.push_back({"o73", "0"});
 		auto r = api<node_t>::apply_preferences(spec, po);
 		REQUIRE(r.has_value());
 		INFO("strengthened: " << r.value());
-		CHECK(r.value().find("o2[t]") != std::string::npos);
-		CHECK(r.value().find("o1[t]:tau = 0") == std::string::npos);
+		CHECK(r.value().find("o74[t]") != std::string::npos);
+		CHECK(r.value().find("o73[t]:tau = 0") == std::string::npos);
+		CHECK(reports_dropped_because(r.report(), "o73 = 0",
+			"it makes the spec unrealizable"));
 	}
 }
 
@@ -1624,22 +1631,25 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 	// the constant free, the block was gone and the run chose <:c> := 0
 	// against it; the named values alone refused the run. Its stream is a
 	// bitvector and its run is synthesized, so a pack without bv or a build
-	// without ltlsynt (wasm) leaves it out.
+	// without ltlsynt (wasm) leaves it out. Its stream is named apart from
+	// the o1 of the cases above, which stays typed bv[1], sbf or tau in the
+	// process-wide stream type registry: a bv[8] o1 was refused there,
+	// while the same text runs as a spec file (<:c> := 1).
 	TEST_CASE("[IAX-CONST-04] the string entry reads a block that reads "
 		"a constant as its condition"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto i = api<node_t>::get_interpreter(std::string(
-			"always (o1[t]:bv[8] = <:c> "
+			"always (o75[t]:bv[8] = <:c> "
 			"&& ([t = 1] -> { <:c>:bv[8] != {0}:bv[8] }:tau != 0))."));
 		REQUIRE(i.has_value());
 		auto& run = i.value();
 		REQUIRE(run.step().has_value());
-		auto first = run.accumulator_state("o1");
+		auto first = run.accumulator_state("o75");
 		REQUIRE(first.has_value());
 		CHECK(first.value() != "0");
 		REQUIRE(run.step().has_value());
-		auto second = run.accumulator_state("o1");
+		auto second = run.accumulator_state("o75");
 		REQUIRE(second.has_value());
 		CHECK(second.value() == first.value());
 	}

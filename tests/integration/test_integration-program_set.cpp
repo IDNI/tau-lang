@@ -531,9 +531,24 @@ TEST_SUITE("program_set parameter compilation") {
 	}
 
 	TEST_CASE("one name at two types is two parameters, each with its own value") {
-		auto expr = program_set_of_term<node_t>(term_of(
-			"{ always o1[t]:sbf = <:c>:sbf }:tau"
-			" & { always o2[t]:bv[8] = <:c>:bv[8] }:tau"));
+		// A constant has one type in a command: written in one term,
+		// the two literals are a type error and give no tree.
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			CHECK( tau::get("{ always o1[t]:sbf = <:c>:sbf }:tau"
+				" & { always o2[t]:bv[8] = <:c>:bv[8] }:tau",
+				parse_bf()).value_or(nullptr) == nullptr );
+		}
+		// Each read on its own and joined by hand, as a caller of the
+		// library may build it, the name is met at two types.
+		tref sbf_literal = term_of("{ always o1[t]:sbf = <:c>:sbf }:tau");
+		tref bv_literal = term_of("{ always o2[t]:bv[8] = <:c>:bv[8] }:tau");
+		tref both = nullptr;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			both = tau::build_bf_and(sbf_literal, bv_literal);
+		}
+		auto expr = program_set_of_term<node_t>(both);
 		REQUIRE( expr.has_value() );
 		auto params = program_set_parameters<node_t>(expr.value());
 		// the type is part of the constant: both are listed
