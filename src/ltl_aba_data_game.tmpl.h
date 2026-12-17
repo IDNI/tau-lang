@@ -808,6 +808,9 @@ struct code_window {
 	// class of condition i exists exactly when it holds, which the rigid
 	// variable cond_var(i) stands for (class_code)
 	bool constants = false;
+	// whether a class code reads a constant inside a `{ }` block
+	// (class_code)
+	bool block_constants = false;
 	std::vector<htref> conditions;
 	// per uninterpreted constant a comparison over modular streams reads
 	// (its bf node), the conditions of its bits, least significant first
@@ -1239,7 +1242,17 @@ static bool class_code(code_window& w, size_t s,
 	// values it needs is its condition. A class read with a constant as if
 	// it were chosen per class (`o1 = <:c>` with `o1 = 0` one class and with
 	// `o1 = 1` another) would let the constant take two values in one play.
-	const bool constants = std::ranges::any_of(shapes,
+	//
+	// A constant a `{ }` block of a comparison reads is read the same way
+	// (`o1 & { G(i1 & <:c> = 0) }:tau != 0`), but a closure over the
+	// variables of the valuation does not bind it, so whether some value
+	// satisfies the valuation is no question the normalizer decides: it
+	// leaves the condition the block places on the constant
+	// (`<:c> = 0`). Such a valuation is read by that condition alone, a
+	// formula over the constants like the condition of any class.
+	const bool in_block = std::ranges::any_of(shapes,
+		[](tref sh) { return reads_constant_in_block<node>(sh); });
+	const bool constants = in_block || std::ranges::any_of(shapes,
 		[](tref sh) { return reads_constant<node>(sh); });
 	std::vector<htref> classes;
 	std::vector<std::vector<bool>> holds;
@@ -1252,17 +1265,50 @@ static bool class_code(code_window& w, size_t s,
 			f = tau::build_wff_and(f, h[i] ? shapes[i]
 				: tau::build_wff_neg(shapes[i]));
 		check_limits();
-		auto sat = is_non_temp_nso_satisfiable<node>(f);
-		if (!sat.has_value()) {
-			rep.append(std::move(sat).report());
-			return false;
+		// the condition of a valuation that reads a block's constant,
+		// when the normalizer gives one over the constants alone
+		std::optional<tref> by_block;
+		if (in_block && reads_constant_in_block<node>(f)) {
+			report tried;
+			auto e = class_condition<node>(f, ph, x.tid, tried);
+			// The condition is a formula over the constants alone: no
+			// block, no stream and no free variable is left in it.
+			auto over_constants = [](tref c) {
+				return !tau::get(c).find_top([](tref n) {
+					const auto& t = tau::get(n);
+					return (t.is_ba_constant()
+							&& is_spec_type<node>(t.get_ba_type()))
+						|| is_io_var<node>(n)
+						|| is_temporal_quantifier<node>(n)
+						|| t.is(tau::constraint);
+				}) && std::ranges::all_of(tau::get(c).get_free_vars(),
+					[](tref v) {
+						return tau::get(v).child_is(tau::uconst_name);
+					});
+			};
+			if (e && over_constants(*e)) {
+				by_block = *e;
+				rep.append(std::move(tried));
+			// otherwise the satisfiability below is asked, and its
+			// answer, or why it gives none, is the valuation's
+			} else append_rejected_candidate(rep, "the normalizer gives "
+				"no condition over the constants alone for this class",
+				TAU_TO_STR(f), std::move(tried));
 		}
-		const bool some = sat.value();
-		rep.append(std::move(sat).report());
-		if (!some) return true;
+		if (!by_block) {
+			auto sat = is_non_temp_nso_satisfiable<node>(f);
+			if (!sat.has_value()) {
+				rep.append(std::move(sat).report());
+				return false;
+			}
+			const bool some = sat.value();
+			rep.append(std::move(sat).report());
+			if (!some) return true;
+		}
 		size_t cond = SIZE_MAX;
-		if (constants && reads_constant<node>(f)) {
-			auto e = class_condition<node>(f, ph, x.tid, rep);
+		if (by_block || (constants && reads_constant<node>(f))) {
+			auto e = by_block ? by_block
+				: class_condition<node>(f, ph, x.tid, rep);
 			if (!e) return false;
 			if (tau::get(*e).equals_F()) return true;
 			if (!tau::get(*e).equals_T()) {
@@ -1295,8 +1341,9 @@ static bool class_code(code_window& w, size_t s,
 			h[i - 1] = v;
 			tref next = tau::build_wff_and(part, v ? shapes[i - 1]
 				: tau::build_wff_neg(shapes[i - 1]));
-			// a whole valuation is asked by `valuation`
-			if (!preferred && i > 1) {
+			// a whole valuation is asked by `valuation`, which alone
+			// reads a block's constant
+			if (!preferred && i > 1 && !in_block) {
 				check_limits();
 				auto sat = is_non_temp_nso_satisfiable<node>(next);
 				const bool decided = sat.has_value();
@@ -1323,6 +1370,7 @@ static bool class_code(code_window& w, size_t s,
 	}
 	if (constants) {
 		w.constants = true;
+		w.block_constants = w.block_constants || in_block;
 		x.condition = std::move(conditions);
 	}
 	return true;
@@ -5312,6 +5360,14 @@ static result<data_game_verdict> solve_data_game_once(
 			// such a game is won with no strategy, and is not solved again
 			// on the formulas for one
 			if (won) constants_won = true;
+			// `run` executes no specification whose `{ }` block reads a
+			// constant beside streams (make_interpreter), so a game won
+			// for a condition such a block places has no program to play;
+			// a self-check reads this as a strategy not built
+			if (won && wins && *wins && win.block_constants)
+				note_missing("the game was won for a condition on the "
+					"uninterpreted constants that a `{ }` block reads, "
+					"and `run` executes no such block");
 			auto b = keep_codes && decided && *wins
 				? build(codes, [&] { return codes.declined
 					? "a move reads past the code window"
