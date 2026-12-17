@@ -472,7 +472,7 @@ NB_MODULE(tau, m) {
 	m.def("get_gc_growth_factor", &tau_api::get_gc_growth_factor,
 		"The gc growth factor in force.");
 	m.def("get_ltl_algorithm", &tau_api::get_ltl_algorithm,
-		"The omcat synthesis algorithm in force: A, B, D or auto.");
+		"The deprecated synthesis algorithm choice: A, B, D or auto.");
 	m.def("get_ltl_propositions", &tau_api::get_ltl_propositions,
 		"What one proposition of an LTL skeleton stands for: atoms, "
 		"subformulas or hybrid.");
@@ -541,8 +541,8 @@ NB_MODULE(tau, m) {
 		"growth-triggered sweeps (a store near its tref budget still "
 		"sweeps).");
 	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
-		"algorithm"_a, "Omcat synthesis algorithm: A, B, D or auto "
-		"(--ltl-alg); the empty string reads as auto.");
+		"algorithm"_a, "Deprecated synthesis algorithm choice: A, B, D or "
+		"auto (--ltl-alg); the empty string reads as auto.");
 	m.def("set_ltl_propositions",
 		[](const std::string& mode) {
 			raise_if_init_failed();

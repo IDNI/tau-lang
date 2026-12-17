@@ -154,8 +154,9 @@ inline const option_set tau_core_option_set{ {
 		"no effect: the ABA oracle's mixed-type coverage expansion is "
 		"not capped; only the time or memory limit stops it" },
 	{ "ltl-alg", "ltl", std::string("auto"),
-		"omcat synthesis algorithm: D or auto; A and B are deprecated and "
-		"have no effect (the default routing decides)" },
+		"DEPRECATED, to be removed: auto is the default routing; A and B "
+		"have no effect, and D asks the data game first, then the default "
+		"routing" },
 	{ "ltl-hoa-max-states", "ltl", std::size_t{ ltl_hoa_max_states_param },
 		"no effect: a garbled state count of an ltlsynt HOA is one above "
 		"the length of its text" },
@@ -247,8 +248,8 @@ inline const option_set tau_core_option_set{ {
 		+ std::to_string(ltl_fixed_step_split_bits_cap) + ")" },
 	{ "ltl-max-game-aps", "ltl",
 		std::size_t{ ltl_max_game_aps_param },
-		"most atomic propositions of the product game of Algorithm D "
-		"(ltl-alg D and the qlt semantic revision); a larger game answers "
+		"most atomic propositions of the product game of the deprecated "
+		"qlt semantic revision of pwr-semantic; a larger game answers "
 		"UNKNOWN (at most 30, 0 = 30)" },
 	{ "ltl-semantics", "ltl", std::string("infinite"),
 		"read a temporal formula over infinite traces or over the "
@@ -366,7 +367,7 @@ result<void> bind_core_options(options_repository& repo) {
 		max_consistency_subsets_param, hook));
 	TAU_TRY_VOID(repo.bind("max-cover-products", max_cover_products_param,
 		hook));
-	// ltl-alg A and B are deprecated: the same cache hook, plus the
+	// ltl-alg A, B and D are deprecated: the same cache hook, plus the
 	// one-time warning when the write named one of them.
 	const option_hook ltl_alg_hook = [] {
 		clear_caches_on_semantic_change<node>();

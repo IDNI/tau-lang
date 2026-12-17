@@ -219,12 +219,6 @@ TEST_SUITE("carriers, solvers and the wrapper: what a pack resolves") {
 		CHECK_FALSE(pack_owner_index<conv_node>(size_t{0}).has_value());
 	}
 
-	TEST_CASE("exactly one BA may claim propositional synthesis") {
-		static_assert(pack_propositional_synthesizer_count<conv_node>() <= 1);
-		static_assert(pack_propositional_synthesizer_count<mini_node>() == 0);
-		CHECK(true);
-	}
-
 	TEST_CASE("pack_tau_ba is empty in a pack without the wrapper") {
 		using N = node<bv, Bool>;
 		static_assert(!pack_has_tau_ba_v<N>);

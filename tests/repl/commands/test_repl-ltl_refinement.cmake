@@ -6,8 +6,8 @@
 # constraints of the skeleton, the CTL* reduction of A and E under each
 # connective and the tableau of an E asked at several steps, the answers
 # of an ltlfilt that prints what Spot never does, the conjunctions
-# ltl-compositional leaves undecided, and the strategy exports and the
-# Algorithm D fallback when ltlsynt or autfilt answer what Spot never does.
+# ltl-compositional leaves undecided, and the strategy exports when ltlsynt
+# or autfilt answer what Spot never does.
 #
 
 include(add_repl_test)
@@ -251,15 +251,6 @@ add_repl_test(ltl_refinement-ltl_invariant_reports_bv_time_limit
 	"ltl always ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16] && (i1[t]:bv[16] * o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))"
 	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*bitvector time limit reached|bitvector time limit reached.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
 	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed|UNKNOWN" TIMEOUT 120)
-
-# ltlsynt refusing the strategy Algorithm D asks for, after its game was won,
-# leaves the qlt spec to the default path (tests/repl/stubs/odd_ltlsynt)
-if(NOT WIN32)
-	add_raw_repl_test(ltl_refinement-algorithm_d_strategy_refused_falls_to_the_default_path
-		"TAU_STUB_LTLSYNT=d_unrealizable TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt)\""
-		"%[0-9]+: T"
-		FAIL_REGEX "Error|UNREALIZABLE|Aborted|core dumped" REQUIRES ltlsynt qlt)
-endif()
 
 # A join of qlt streams is a type error: qlt is no Boolean algebra. The old
 # reading (a join below or above a point is the conjunction of the

@@ -719,7 +719,8 @@ add_repl_test(ba_qlt-qelim_residual_is_equivalent
 	"valid (ex x:qlt (x > y:qlt && x < {c}:qlt)) <-> y < {c}:qlt" "%[0-9]+: T" NO_TRACE)
 
 # Two shapes that gave a wrong T with an interval under :qlt (devel): the
-# interval is refused now, and with a point the three algorithms agree.
+# interval is refused now, and with a point the default routing and the
+# deprecated ltl-alg D, which asks the data game first, agree.
 add_repl_test(ba_qlt-interval_bounds_on_two_eventualities_refused
 	"realizable F(i1[t]:qlt <= {[0,2]}:qlt) || F(i1[t]:qlt >= {[0,2]}:qlt)"
 	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
@@ -738,9 +739,9 @@ foreach(_alg auto D)
 		"%[0-9]+: F" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
 endforeach()
 
-# Algorithm D synthesises a specification without inputs; its strategy (over
-# d_0, d_1, ...) realizes a value in each type, and the self-check replays it
-# for 64 steps: a value outside its bounds would answer UNKNOWN.
+# A specification without inputs, decided under the deprecated ltl-alg D,
+# whose data game is asked first; the self-check replays the strategy for 64
+# steps: a value outside its bounds would answer UNKNOWN.
 # Controls: the four answer T on 54291fffe too, and no wrong output of them
 # is known.
 foreach(_f

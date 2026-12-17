@@ -256,9 +256,9 @@ inline size_t compile_max_table_edges = 400;
 inline size_t compile_build_timeout = 0;
 
 /**
- * @brief Most atomic propositions of the product game of Algorithm D
- * (`ltl-alg D` and the qlt semantic revision), whose assignments are
- * enumerated as `1 << n`; a larger game answers UNKNOWN.
+ * @brief Most atomic propositions of the product game of the qlt semantic
+ * revision (`pwr-semantic`), whose assignments are enumerated as `1 << n`;
+ * a larger game answers UNKNOWN.
  *
  * Runtime parameter by policy (`--ltl-max-game-aps`, REPL
  * `set ltl-max-game-aps`, `api::set_ltl_max_game_aps`). Default 30, which
@@ -268,10 +268,11 @@ inline size_t compile_build_timeout = 0;
 inline size_t ltl_max_game_aps_param = 30;
 
 /**
- * @brief Synthesis algorithm override for the omcat (qlt) encodings: `"D"`
- * for Algorithm D, or `"auto"` for the default routing. `"A"` and `"B"` are
- * deprecated and have no effect: setting one warns once
- * (@ref warn_ltl_alg_retired) and the default routing decides.
+ * @brief Deprecated synthesis algorithm choice: `"auto"` for the default
+ * routing; `"A"`, `"B"` and `"D"` are deprecated, and setting one warns once
+ * (@ref warn_ltl_alg_retired). A and B have no effect. Under D the data
+ * game decides first, on the game skeleton alone, and the default routing
+ * decides what it leaves open (decide_ltl_aba_realizable).
  *
  * Runtime parameter by policy (`--ltl-alg`, REPL `set ltl-alg`,
  * `api::set_ltl_algorithm`). Default `auto`; the empty string reads as
@@ -418,8 +419,8 @@ inline std::optional<std::string> ltl_algorithm_name(std::string v) {
 
 /**
  * @brief Effective synthesis algorithm choice: `"A"`, `"B"`, `"D"` or `""`
- * for the default routing. Only `"D"` routes differently; A and B take the
- * default routing too.
+ * for the default routing. Only `"D"` routes differently, asking the data
+ * game first; A and B take the default routing.
  *
  * Anything other than A, B, D or auto (case-insensitive) is reported once
  * per value and thread and read as the default: a typo must not silently
@@ -438,17 +439,23 @@ inline std::string ltl_algorithm_choice() {
 }
 
 /**
- * @brief Tells once per process that `ltl-alg A` and `ltl-alg B` are
- * deprecated and have no effect, when @ref ltl_algorithm_param names one of
- * them. Every way of setting the option (`set`, the command line, the
- * environment, `api::set_ltl_algorithm`) calls this, so the first one
- * warns and the others stay quiet.
+ * @brief Tells once per process that `ltl-alg A`, `B` and `D` are
+ * deprecated, when @ref ltl_algorithm_param names one of them. Every way of
+ * setting the option (`set`, the command line, the environment,
+ * `api::set_ltl_algorithm`) calls this, so the first one warns and the
+ * others stay quiet.
  */
 inline void warn_ltl_alg_retired() {
 	const auto v = ltl_algorithm_name(ltl_algorithm_param);
-	if (!v || (*v != "A" && *v != "B")) return;
+	if (!v || v->empty()) return;
 	static std::atomic<bool> warned{ false };
 	if (warned.exchange(true)) return;
+	if (*v == "D") {
+		TAU_LOG_WARNING << "ltl-alg D is deprecated: Algorithm D is "
+			"gone, and the data game decides the formula first, then the "
+			"default routing";
+		return;
+	}
 	TAU_LOG_WARNING << "ltl-alg " << *v << " is deprecated and has no "
 		"effect: the default routing, whose data game decides qlt, decides "
 		"the formula";
@@ -470,7 +477,8 @@ inline size_t ltl_strategy_max_states() {
 	return ltl_strategy_max_states_param;
 }
 
-/// The most atomic propositions of an Algorithm D product game, 1 to 30.
+/// The most atomic propositions of the semantic revision's product game,
+/// 1 to 30.
 inline int ltl_max_game_aps() {
 	const size_t n = ltl_max_game_aps_param;
 	return n == 0 || n > 30 ? 30 : (int) n;
@@ -679,22 +687,21 @@ inline thread_local bool ltl_observed_abstraction = false;
 inline thread_local bool ltl_input_twins = false;
 
 /**
- * @brief Cleared to keep a formula from its algebra's propositional
- * synthesis (`ltl-alg D`), so the default path builds the abstraction and
- * the game skeleton of the data game: execution of a CTL* witness reduction
- * needs that skeleton, and the differential test compares the two routes.
+ * @brief Read by no route: no algebra synthesises its formulas
+ * propositionally any more, so every formula gets the abstraction and the
+ * game skeleton of the data game. The execution of a CTL* witness reduction
+ * still clears it.
  */
 inline thread_local bool ltl_propositional_synthesis = true;
 
 /**
- * @brief How many decisions each route ended on this thread, by name: a
- * claim of the qlt propositional synthesis ("qlt algorithm D"), and in
- * decide_ltl_aba_realizable the Tau fixpoints ("fixpoints"), the parts of a
+ * @brief How many decisions each route of decide_ltl_aba_realizable ended
+ * on this thread, by name: the Tau fixpoints ("fixpoints"), the parts of a
  * split ("parts"), the exact abstraction ("exact abstraction") and the data
  * game ("data game on codes", "data game on formulas"). A decision none of
  * them ended was ended by the abstraction and its refinement.
- * Only counted, never read by a decision: the differential test of the qlt
- * propositional synthesis against the data game (test_qlt_route_differential)
+ * Only counted, never read by a decision: the differential test of
+ * `ltl-alg D` against the default routing (test_qlt_route_differential)
  * reports from it which route decided each formula.
  */
 inline thread_local std::map<std::string, size_t> ltl_route_tally;
