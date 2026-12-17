@@ -1,18 +1,16 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Differential check of the qlt Algorithm D (`ltl-alg D`) against the
-// default path, which decides the same formulas by the abstraction and the
-// data game. Both claim to be exact, so every formula of the qlt suites that
-// D decides gets the same verdict from both. The default path is the only
-// one `auto`, `A` and `B` take: no qlt propositional synthesis claims a
-// formula there. Each decision also reports the route that ended it
+// Differential check of the deprecated `ltl-alg D`, which asks the data game
+// first, on the game skeleton alone, against the default routing, which asks
+// the abstraction first. Both are exact, so every formula of the qlt suites
+// gets the same verdict from both. `A` and `B` take the default routing
+// unchanged. Each decision also reports the route that ended it
 // (ltl_route_tally).
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "ltl_aba.h"
 
-#include <cstring>
 #include <map>
 #include <sstream>
 #include <string>
@@ -23,12 +21,9 @@ namespace {
 
 // The qlt formulas of the qlt suites (test_ltl_aba.cpp, test_algorithm_d.cpp
 // and the qlt cases of the realizable_cmd, ba_constants_cmd and
-// ltl_routing_verdicts REPL tests). Formulas with a
-// lookback are in: Algorithm D accepts o1[t-1] and fixes the steps before 0
-// by a convention of its own, so a difference there is one of D's. Past
-// operators are left out, as the dispatch is never offered them.
+// ltl_routing_verdicts REPL tests), with and without a lookback.
 const char* const corpus[] = {
-	// no input: D applies under ltl-alg D
+	// no input
 	"G (o1[t]:qlt = o1[t-1]:qlt).",
 	"G (o1[t]:qlt > o1[t-1]:qlt).",
 	"G (o1[t]:qlt > o1[t-1]:qlt) && G (o1[t]:qlt < o1[t-1]:qlt).",
@@ -60,10 +55,10 @@ const char* const corpus[] = {
 	"F (o1[t]:qlt > {9223372036854775807}:qlt).",
 	"F (o1[t]:qlt > {9223372036854775806}:qlt && "
 		"o1[t]:qlt < {9223372036854775807}:qlt).",
-	// two outputs, which D's single output slot declines
+	// two outputs
 	"(o1[t]:qlt = {3}:qlt) release (o2[t]:qlt = {1/2}:qlt).",
 	"F (o1[t]:qlt > {0}:qlt && o2[t]:qlt < {0}:qlt).",
-	// inputs, which D declines
+	// inputs
 	"G (o1[t]:qlt > i1[t]:qlt).",
 	"G (o1[t]:qlt > i1[t-1]:qlt).",
 	"G (o1[t]:qlt > i1[t]:qlt) && G (o1[t]:qlt < i1[t]:qlt).",
@@ -87,7 +82,7 @@ const char* const corpus[] = {
 	"G ((o1[t]:qlt = i1[t]:qlt) && (o1[t]:qlt = i2[t]:qlt)).",
 	"F ((o1[t]:qlt = {3}:qlt) && (o1[t]:qlt = i1[t-2]:qlt)).",
 	"(o1[t]:qlt = i1[t]:qlt) until (o2[t]:qlt = i2[t]:qlt).",
-	// uninterpreted constants, which only the default path decides
+	// uninterpreted constants
 	"F (o1[t]:qlt = {c}:qlt && i1[t]:qlt = {c}:qlt).",
 	"G F ((o1[t]:qlt < i1[t]:qlt) && (o1[t]:qlt > {a}:qlt)).",
 };
@@ -120,24 +115,20 @@ decision decide(tref fm, const char* alg) {
 	return d;
 }
 
-bool qlt_route(const decision& d) {
-	return d.route.find("qlt ") != std::string::npos;
-}
-
-bool reads_input(const char* s) {
-	return std::strstr(s, "i1[") || std::strstr(s, "i2[");
+bool by_data_game(const decision& d) {
+	return d.route.find("data game") != std::string::npos;
 }
 
 } // namespace
 
-TEST_SUITE("qlt Algorithm D against the data game") {
+TEST_SUITE("ltl-alg D against the default routing") {
 
-	TEST_CASE("every qlt formula D decides gets the default path's verdict"
+	TEST_CASE("every qlt formula gets the default routing's verdict under D"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		std::map<std::string, std::map<std::string, size_t>> routes;
 		std::ostringstream report;
-		size_t claimed_by_d = 0;
+		size_t decided_by_game = 0;
 		for (const char* s : corpus) {
 			const std::string text = s;
 			CAPTURE(text);
@@ -146,28 +137,16 @@ TEST_SUITE("qlt Algorithm D against the data game") {
 			// the decision as production makes it
 			const decision game = decide(fm, "auto");
 			CAPTURE(game.route);
-			// no qlt propositional synthesis claims a formula by default
-			CHECK_FALSE(qlt_route(game));
 			++routes["auto"][game.route];
-			report << game.verdict << "  " << game.route;
-			// D applies to no formula that reads an input
-			if (!reads_input(s)) {
-				const decision d = decide(fm, "D");
-				CAPTURE(d.route);
-				const bool by_d = d.route.find("qlt algorithm D")
-					!= std::string::npos;
-				// where D declines, the default path decides: the
-				// same decision
-				if (!by_d) CHECK(d.verdict == game.verdict);
-				// D's give-ups are counted, not compared
-				else if (d.verdict != "no verdict"
-					&& game.verdict != "no verdict")
-					CHECK(d.verdict == game.verdict);
-				++routes["ltl-alg D"][d.route];
-				if (by_d) ++claimed_by_d;
-				report << "  D: " << d.verdict << " " << d.route;
-			}
-			report << "  " << text << "\n";
+			const decision d = decide(fm, "D");
+			CAPTURE(d.route);
+			// D loses no verdict the default routing gives, and changes
+			// none
+			if (game.verdict != "no verdict") CHECK(d.verdict == game.verdict);
+			++routes["ltl-alg D"][d.route];
+			if (by_data_game(d)) ++decided_by_game;
+			report << game.verdict << "  " << game.route << "  D: "
+				<< d.verdict << " " << d.route << "  " << text << "\n";
 		}
 		for (const auto& [pass, counts] : routes) {
 			report << pass << ":";
@@ -177,8 +156,8 @@ TEST_SUITE("qlt Algorithm D against the data game") {
 		}
 		MESSAGE("verdict and route by default, then under ltl-alg D:\n"
 			<< report.str());
-		// the comparison is empty unless D claimed formulas
-		CHECK(claimed_by_d > 0);
+		// the comparison is empty unless the game decided under D
+		CHECK(decided_by_game > 0);
 	}
 
 	// ltl-alg A and B are deprecated and have no effect: the default path
@@ -200,7 +179,6 @@ TEST_SUITE("qlt Algorithm D against the data game") {
 			for (const char* alg : { "A", "B" }) {
 				CAPTURE(alg);
 				const decision d = decide(fm, alg);
-				CHECK_FALSE(qlt_route(d));
 				CHECK(d.verdict == game.verdict);
 				CHECK(d.route == game.route);
 			}

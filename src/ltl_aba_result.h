@@ -2,11 +2,9 @@
 
 /**
  * @file ltl_aba_result.h
- * @brief What a BA answers when asked to synthesise an LTL formula itself.
+ * @brief The strategy automaton of an LTL(ABA) solution and its HOA parser.
  *
- * Separate from ltl_aba.h so a BA plugin can include it: ltl_aba.h reaches
- * normalizer.h, which is not available where a BA header enters through the
- * generated pack.
+ * Separate from ltl_aba.h, which reaches normalizer.h.
  *
  * Include tau_tree.h before this file. It deliberately includes nothing of its
  * own beyond the standard library, because it is reachable from inside
@@ -56,35 +54,6 @@ result<hoa_automaton> parse_hoa(const std::string& hoa_text);
 /** @brief Defined in ltl_aba_normalization.tmpl.h; incomplete is enough here. */
 template <NodeType node>
 struct ltl_aba_solution;
-
-/**
- * @brief A BA's answer to try_propositional_synthesis.
- *
- * The outer level says whether a BA claimed the formula at all, the inner
- * whether it is realizable. Both are needed: declining sends core on to the
- * ABA-oracle path, while an unrealizable verdict is final, and one optional
- * would make those the same answer.
- */
-template <NodeType node>
-using propositional_synthesis =
-	std::optional<std::optional<ltl_aba_solution<node>>>;
-
-/** @brief The formula is not this BA's; core falls through to the ABA oracle. */
-template <NodeType node>
-propositional_synthesis<node> synthesis_declined() { return std::nullopt; }
-
-/** @brief The formula is this BA's and it has no strategy. */
-template <NodeType node>
-propositional_synthesis<node> synthesis_unrealizable() {
-	return propositional_synthesis<node>{
-		std::optional<ltl_aba_solution<node>>{}};
-}
-
-/** @brief The formula is this BA's and @p sol is a strategy for it. */
-template <NodeType node>
-propositional_synthesis<node> synthesis_solved(const ltl_aba_solution<node>& sol) {
-	return propositional_synthesis<node>{sol};
-}
 
 } // namespace idni::tau_lang
 
