@@ -1050,7 +1050,36 @@ tref repl_evaluator<BAs...>::normalize_cmd(const tt& n) {
 	tref r = nullptr;
 	switch (type) {
 	case tau::wff: {
-		auto res = tau_api::normalize_formula(value);
+		// The printed normal form keeps the start of each clause
+		// (README "Lookback initialization"), so `sat %` answers as on
+		// the input. It is computed from the formula read as written:
+		// the folded one has lost a lookback only a tautology carries.
+		// One whose calls stay unapplied as written, or that does not
+		// read as written, is normalized folded, as sat reads it.
+		tref written = nullptr;
+		report as_written_failure;
+		if (auto w = get_type_and_arg(arg, true, true,
+				&as_written_failure); w
+			&& tau::get(w.value().second).is(tau::wff)
+			&& !tau::get(w.value().second).find_top(
+				is<node, tau::ref>))
+		{
+			if (auto s = shift_forward_references<node>(
+				w.value().second); s.has_value()) written = s.value();
+		} else if (as_written_failure.has_error()) {
+			// the benchmarks show the rejected reading
+			report rep;
+			append_rejected_candidate(rep, "the reading as written "
+				"failed, the folded reading is normalized",
+				tau::get(arg).to_str(), std::move(as_written_failure));
+			hide_rejected_candidates(rep, [](const std::string& m) {
+				TAU_LOG_DEBUG << "The reading as written failed: "
+					<< m; });
+			print_benchmarks(rep);
+		}
+		auto res = written
+			? tau_api::normalize_keeping_warm_ups(written)
+			: tau_api::normalize_formula(value);
 		print_benchmarks(res);
 		if (!res.has_value()) { fail(res); return nullptr; }
 		print_warnings(res.report());

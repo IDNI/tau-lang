@@ -3456,8 +3456,32 @@ result<tref> pin_written_warm_ups(tref fm) {
 		ch[i] = body;
 		return rebuild(statement, ch);
 	};
-	// A clause read positively whose written lookback normalization
-	// would shrink; the body at child @p i gets the marker.
+	// Whether the walk reached the current statement through conjunctions,
+	// disjunctions and negations of the statement itself only. A negation
+	// of a conjunction or disjunction, or an implication, is decided as
+	// one clause shifted whole by its deepest lookback, so a marker on one
+	// statement there would delay its siblings too.
+	bool clauses_kept = true;
+	// The decided formula without its outer negations and parentheses,
+	// set once the operands of since and trigger are pinned.
+	tref core = nullptr;
+	// A stream the user named like the marker would constrain the marker.
+	const bool marker_named = tau::get(fm).find_top([](tref n) {
+		return is_child<node, tau::io_var>(n)
+			&& get_var_name<node>(n) == "o__warmup";
+	}) != nullptr;
+	// Whether a statement @p s read under a negation can take the negated
+	// marker without moving another clause. Besides the cases above, a
+	// negated sometimes with a temporal body turns into an always, which
+	// normalization merges with the always part beside it, so it is
+	// pinned only when it is the whole formula. Elsewhere the statement is
+	// left as written.
+	auto negated_pin_keeps_clauses = [&](tref s, bool becomes_always) {
+		return clauses_kept && !marker_named
+			&& (!becomes_always || s == core);
+	};
+	// A clause whose written lookback normalization would shrink; the
+	// body at child @p i gets the marker in the polarity it is read with.
 	auto pin_statement = [&](tref s, size_t i, bool positive) {
 		if (has_ref(s)) return s;
 		auto [deepest, k] = written(s);
@@ -3472,6 +3496,66 @@ result<tref> pin_written_warm_ups(tref fm) {
 		}
 		return with_body(s, i, pin_body(tau::get(s)[0].child(i),
 			deepest, positive));
+	};
+	// An operand of a since or trigger is guarded by its own written
+	// lookback: a witness that reads t-k does not hold before step k
+	// (README "Lookback initialization"). A marker on the clause around
+	// it would start the clause at k but leave the operand free of that
+	// guard, so an earlier step could still witness it. An operand whose
+	// written lookback normalization would shrink therefore gets the
+	// marker itself when it is read positively (S and T are monotone in
+	// both operands, like the other temporal operators). Read under a
+	// negation the operand is left as written: there the marker can only
+	// be disjoined, `x || !m`, which delays the clause but would not keep
+	// x from witnessing before step k.
+	std::function<tref(tref, bool)> pin_past = [&](tref n, bool positive)
+		-> tref
+	{
+		const auto& t = tau::get(n);
+		if (failed || !t.is(tau::wff) || !t.has_child() || !is_temporal(n))
+			return n;
+		const auto& op = t[0];
+		auto all = [&](bool pos) {
+			trefs ch;
+			for (tref c : op.get_children()) ch.push_back(pin_past(c, pos));
+			return rebuild(n, ch);
+		};
+		switch (op.value.nt) {
+		case tau::wff_neg: return all(!positive);
+		case tau::wff_imply:
+			return rebuild(n, { pin_past(op.first(), !positive),
+				pin_past(op.second(), positive) });
+		case tau::wff_rimply:
+			return rebuild(n, { pin_past(op.first(), positive),
+				pin_past(op.second(), !positive) });
+		case tau::wff_parenthesis:
+		case tau::wff_and:
+		case tau::wff_or:
+		case tau::wff_always:
+		case tau::wff_sometimes:
+		case tau::wff_until:
+		case tau::wff_release:
+		case tau::wff_weak_until:
+			return all(positive);
+		case tau::wff_since:
+		case tau::wff_trigger: {
+			trefs ch;
+			for (tref c : op.get_children()) {
+				tref x = pin_past(c, positive);
+				if (failed) return n;
+				if (positive && !has_ref(x)) {
+					auto [deepest, k] = written(x);
+					if (k > 0 && kept_lookback(x) < k)
+						x = pin_body(x, deepest, true);
+				}
+				ch.push_back(x);
+			}
+			return rebuild(n, ch);
+		}
+		// <->, ^, ?: read an operand in both polarities; quantifiers
+		// and CTL* operators are left as written
+		default: return n;
+		}
 	};
 	std::function<tref(tref, bool)> walk;
 	// A written conjunction of statements: its always statements whose
@@ -3501,11 +3585,21 @@ result<tref> pin_written_warm_ups(tref fm) {
 				continue;
 			} else if (nt == tau::wff_sometimes && !temporal_body)
 				res = pin_statement(s, 0, positive);
+			// A statement read under a negation is a clause too, with
+			// the same start (README "Lookback initialization"): its
+			// body or right operand gets the negated marker, which the
+			// negation pushed through the operator conjoins again
+			// (negated_pin_keeps_clauses says where that is safe).
 			else if (nt == tau::wff_always || nt == tau::wff_sometimes)
-				res = positive ? pin_statement(s, 0, true) : s;
+				res = positive ? pin_statement(s, 0, true)
+					: negated_pin_keeps_clauses(s,
+						nt == tau::wff_sometimes)
+					? pin_statement(s, 0, false) : s;
 			else if (nt == tau::wff_until || nt == tau::wff_release
 				|| nt == tau::wff_weak_until)
-				res = positive ? pin_statement(s, 1, true) : s;
+				res = positive ? pin_statement(s, 1, true)
+					: negated_pin_keeps_clauses(s, false)
+					? pin_statement(s, 1, false) : s;
 			else res = walk(s, positive);
 			if (res != s) repl[leaf] = res;
 		}
@@ -3564,14 +3658,28 @@ result<tref> pin_written_warm_ups(tref fm) {
 		switch (op.value.nt) {
 		case tau::wff_parenthesis:
 			return rebuild(n, { walk(op.first(), positive) });
-		case tau::wff_neg:
-			return rebuild(n, { walk(op.first(), !positive) });
+		case tau::wff_neg: {
+			const bool kept = clauses_kept;
+			const auto& c = tau::get(peel(op.first()));
+			if (c.child_is(tau::wff_and) || c.child_is(tau::wff_or)
+				|| c.child_is(tau::wff_imply)
+				|| c.child_is(tau::wff_rimply))
+				clauses_kept = false;
+			tref res = rebuild(n, { walk(op.first(), !positive) });
+			clauses_kept = kept;
+			return res;
+		}
 		case tau::wff_imply:
-			return rebuild(n, { walk(op.first(), !positive),
-				walk(op.second(), positive) });
-		case tau::wff_rimply:
-			return rebuild(n, { walk(op.first(), positive),
-				walk(op.second(), !positive) });
+		case tau::wff_rimply: {
+			const bool kept = clauses_kept;
+			clauses_kept = false;
+			const bool left = op.value.nt == tau::wff_imply;
+			tref res = rebuild(n, {
+				walk(op.first(), left ? !positive : positive),
+				walk(op.second(), left ? positive : !positive) });
+			clauses_kept = kept;
+			return res;
+		}
 		case tau::wff_or:
 			return rebuild(n, { walk(op.first(), positive),
 				walk(op.second(), positive) });
@@ -3588,12 +3696,20 @@ result<tref> pin_written_warm_ups(tref fm) {
 	// A formula without temporal operator is one clause, read as its
 	// implicit always.
 	implicit_always = !is_temporal(fm);
-	tref res = is_temporal(fm) ? walk(fm, true) : pin_statement(
-		raw([&] { return tau::build_wff_always(fm); }), 0, true);
+	tref pfm = pin_past(fm, true);
 	if (failed) return r;
-	if (!is_temporal(fm)) {
+	core = pfm;
+	for (;;) {
+		core = peel(core);
+		if (!tau::get(core).child_is(tau::wff_neg)) break;
+		core = tau::get(core)[0].first();
+	}
+	tref res = is_temporal(pfm) ? walk(pfm, true) : pin_statement(
+		raw([&] { return tau::build_wff_always(pfm); }), 0, true);
+	if (failed) return r;
+	if (!is_temporal(pfm)) {
 		tref body = tau::get(res)[0].first();
-		res = body == fm ? fm : body;
+		res = body == pfm ? pfm : body;
 	}
 	return r.with_value(res);
 }
