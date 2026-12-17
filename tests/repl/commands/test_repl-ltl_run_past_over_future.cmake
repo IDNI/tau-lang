@@ -157,11 +157,13 @@ add_repl_test(ltl_run_past_over_future-once_until_starts_at_lookback
 	"realizable always (o1[t]:bv[1] = i1[t-1]:bv[1]) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))"
 	"i1\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0|: F(\r|\n|$)" NO_TRACE
 	FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
-# the same written with `once`, run: the program meets the `O` at step 1
+# the same written with `once`, run: every statement starts at step 0, where
+# the read i1[t-1] is refused as realizable refuses it; the run takes no step
+# (before, the program met the `O` at step 1)
 add_multiline_repl_test(ltl_run_past_over_future-once_until_starts_at_lookback-runs
-	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
+	"i1\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0|not supported"
 	STDIN "run 3 steps (always (o1[t]:bv[1] = i1[t-1]:bv[1] && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0)) && (once ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1))).\\n1\\n0\\n1\\nq\\n"
-	FAIL_REGEX "not executable|unrealizable|Error" REQUIRES ltlsynt bv)
+	FAIL_REGEX "Execution step|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 # control: the always part reads no past, so it starts at step 0, where
 # `O ψ` is ψ and the pinned o2[0] = o3[0] = 0 falsify it
 add_repl_test(ltl_run_past_over_future-once_until_starts_at_zero

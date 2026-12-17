@@ -135,11 +135,13 @@ add_repl_test(limit_effect-sometimes_reading_back_to_the_last_in_range
 	"sat (always o1[t+1]:bv[1] = o1[t]:bv[1]) && (sometimes (o1[t]:bv[1] = 1 && o1[t+1073741823]:bv[1] = o1[t+1073741823]:bv[1]))"
 	"needs time point [0-9]+, past 2147483647|%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
-# A forward read is a lookback from a later step: o1[t+1073741823] =
-# o1[t-1073741823] reads 2147483646 steps back from step 2147483646 on,
-# and the search after that step asks 2147483648. The same refusal.
+# A forward read is a lookback from a later step: o1[t+2147483646] = o1[t]
+# reads 2147483646 steps back from step 2147483646 on, as o1[t+1073741823] =
+# o1[t-1073741823] did from its lookback on before every statement started
+# at step 0, and the search after that step asks 2147483648. The same
+# refusal.
 add_repl_test(limit_effect-forward_read_and_lookback_past_the_last_time_point
-	"sat always o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]"
+	"sat always o1[t+2147483646]:bv[1] = o1[t]:bv[1]"
 	"needs time point 2147483648, past 2147483647" NO_TRACE
 	FAIL_REGEX "%1: [TF]|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 
@@ -301,9 +303,11 @@ add_repl_test(limit_effect-step_counter_at_time_point_3
 # A sometimes clause that looks 10^8 steps back, without an always part: its
 # initial run instantiates the always part (T) at 10^8 time points, and none
 # of them builds a node. The time limit must still stop the command a few
-# seconds in, not after the whole loop.
+# seconds in, not after the whole loop. Every statement starts at step 0, so
+# the read is written 10^8 steps ahead, which the engine reads 10^8 steps
+# back from step 10^8 on.
 add_repl_test(limit_effect-time_limit_across_time_points_with_no_step
-	"sat sometimes (o1[t] = 1 && o1[t-100000000] = 0)"
+	"sat sometimes (o1[t+100000000] = 1 && o1[t] = 0)"
 	"time limit reached" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 30
 	FLAGS --time-limit 2)
@@ -311,6 +315,6 @@ add_repl_test(limit_effect-time_limit_across_time_points_with_no_step
 # The control: the same clause looking 3 steps back is decided well within
 # the time limit.
 add_repl_test(limit_effect-time_limit_short_lookback_decided
-	"sat sometimes (o1[t] = 1 && o1[t-3] = 0)"
+	"sat sometimes (o1[t+3] = 1 && o1[t] = 0)"
 	": T" NO_TRACE FAIL_REGEX ": F|limit reached"
 	FLAGS --time-limit 30)

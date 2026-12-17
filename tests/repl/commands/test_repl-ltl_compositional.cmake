@@ -285,13 +285,14 @@ add_repl_test(ltl_compositional-stream_is_an_anchor
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%1: F" "UNKNOWN" "Error"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
-# at step 1, the start of the clause, the guard fails and the environment
-# picks i1[0] != c
+# at step 0, the start of the clause, the guard fails and the environment
+# picks i1[0] != c (every statement starts at step 0: the clause that read
+# o1[t-1] and started at step 1 is written one step earlier)
 add_repl_test(ltl_compositional-frozen_constant_guard_past_the_clause_start
-	"realizable G (([t >= 2] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
+	"realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t] = 1))"
 	"%1: F" NO_TRACE FAIL_REGEX "%1: T" ${_comp} REQUIRES ltlsynt)
 # a conjunct with the constant and a stream of its own is still split
 add_repl_test(ltl_compositional-frozen_constant_beside_a_stream_is_split
-	"realizable G (([t >= 1] || <:c>:sbf = o2[t]:sbf) && F (o1[t-1] = 1))"
+	"realizable G (([t >= 1] || <:c>:sbf = o2[t]:sbf) && F (o1[t] = 1))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%1: T" NO_TRACE
 	FAIL_REGEX "%1: F" ${_comp} REQUIRES ltlsynt)

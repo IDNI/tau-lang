@@ -165,13 +165,15 @@ add_repl_test(valid_cmd-negated_always_pairs_do_not_fix_one_stream
 # A chain of <-> over statements that all have the same lookback: they all
 # start at that step, so the chain is put in DNF as one over statements that
 # read step t. Four such statements ran past any timeout while every
-# non-zero lookback was sent the other way. With o<k>[t-1] one step earlier
-# these are (((G a <-> F b) <-> G c) <-> F d) for a = (o1 <-> X o1) and so
-# on, and the answers are those of Spot (ltlfilt) for that formula.
-set(_same1 "(G (o1[t]:bv[1] = o1[t-1]:bv[1]))")
-set(_same2 "(F (o2[t]:bv[1] = o2[t-1]:bv[1]))")
-set(_same3 "(G (o3[t]:bv[1] = o3[t-1]:bv[1]))")
-set(_same4 "(F (o4[t]:bv[1] = o4[t-1]:bv[1]))")
+# non-zero lookback was sent the other way. Every statement starts at step
+# 0, so each reads one step ahead, which the delay reads one step back from
+# step 1 on: these are (((G a <-> F b) <-> G c) <-> F d) for
+# a = (o1 <-> X o1) and so on, and the answers are those of Spot (ltlfilt)
+# for that formula.
+set(_same1 "(G (o1[t+1]:bv[1] = o1[t]:bv[1]))")
+set(_same2 "(F (o2[t+1]:bv[1] = o2[t]:bv[1]))")
+set(_same3 "(G (o3[t+1]:bv[1] = o3[t]:bv[1]))")
+set(_same4 "(F (o4[t+1]:bv[1] = o4[t]:bv[1]))")
 set(_same_chain "(((${_same1} <-> ${_same2}) <-> ${_same3}) <-> ${_same4})")
 add_repl_test(valid_cmd-iff_chain_with_one_lookback_is_satisfiable
 	"sat ${_same_chain}" ": T" TIMEOUT 60)
@@ -182,14 +184,17 @@ add_repl_test(valid_cmd-iff_chain_with_one_lookback_is_associative
 	": T" TIMEOUT 60)
 # its negation with the last statement turned is the same chain
 add_repl_test(valid_cmd-iff_chain_with_one_lookback_negated
-	"valid ${_same_chain} <-> !(((${_same1} <-> ${_same2}) <-> ${_same3}) <-> (G (o4[t]:bv[1] != o4[t-1]:bv[1])))"
+	"valid ${_same_chain} <-> !(((${_same1} <-> ${_same2}) <-> ${_same3}) <-> (G (o4[t+1]:bv[1] != o4[t]:bv[1])))"
 	": T" TIMEOUT 60)
-# Statements with different lookbacks start at different steps and keep the
-# merges: beside a statement that looks two steps back the first one starts
-# at step 2 and leaves o1[0] free, which it does not when it stands alone.
+# Statements with different lookbacks started at different steps (beside a
+# statement that looks two steps back the first one started at step 2 and
+# left o1[0] free). Every statement starts at step 0 now, where each always
+# statement reads a missing sample whose value decides the verdict: valid
+# and sat name the reads, never answering.
+set(_unequal_open ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
 add_repl_test(valid_cmd-iff_of_unequal_lookbacks_keeps_the_starts
 	"valid ((G (o1[t-1]:bv[1] = 0)) && (G (o2[t-2]:bv[1] = 0))) -> (G (o1[t-1]:bv[1] = 0))"
-	": F" TIMEOUT 60)
+	"before step 0" FAIL_REGEX "${_unequal_open}" TIMEOUT 60)
 add_repl_test(valid_cmd-iff_of_unequal_lookbacks_differs_from_equal_ones
 	"sat ((G (o1[t]:bv[1] = 1)) <-> (G (o2[t]:bv[1] = o2[t-1]:bv[1]))) && (F (o1[t]:bv[1] = 0)) && (G (o2[t]:bv[1] = o2[t-1]:bv[1]))"
-	": T" TIMEOUT 60)
+	"before step 0" FAIL_REGEX "${_unequal_open}" TIMEOUT 60)

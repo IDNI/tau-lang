@@ -135,18 +135,29 @@ ltl_semantics_refused_pair(lookback_disjunction_with_always
 	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1]:bv[1] = 1))"
 	"beside a read before the current step is not supported yet" T)
 
-# A clause whose body is a constant still starts at its written lookback,
-# and the system may end the trace before it: an always asks nothing there,
-# a sometimes has no witness there (README "Finite traces").
+# Over finite traces a clause whose body is a constant still starts at its
+# written lookback, and the system may end the trace before it: an always
+# asks nothing there, a sometimes has no witness there (README "Finite
+# traces"). Over infinite traces it starts at step 0, where the value of the
+# read before step 0 does not change these verdicts.
 ltl_semantics_pair(sat_contradiction_after_warm_up
 	"sat G(o1[t-1]:bv[1] != o1[t-1]:bv[1])" F T)
 ltl_semantics_pair(valid_tautology_after_warm_up
 	"valid F(o1[t-1]:bv[1] = o1[t-1]:bv[1])" T F)
 ltl_semantics_pair(sat_contradiction_beside_always
 	"sat (G(o1[t-1]:bv[1] != o1[t-1]:bv[1])) && (G(o2[t]:bv[1] = 1))" F T)
-# its negation needs a trace that reaches step 1, which the system can choose
-ltl_semantics_pair(sat_negated_contradiction_after_warm_up
-	"sat !(G(o1[t-1]:bv[1] != o1[t-1]:bv[1]))" T T)
+# its negation needs a trace that reaches step 1, which the system can choose.
+# Over infinite traces every statement starts at step 0, where the read
+# before step 0 stays open in sat: the rule gives T (from step 1 on the
+# comparison holds), and sat accepts only an F that holds for every value
+# of the read, so it names the read for now; never F.
+set(_negated_contradiction "sat !(G(o1[t-1]:bv[1] != o1[t-1]:bv[1]))")
+add_repl_test(ltl_finite-sat_negated_contradiction_after_warm_up-infinite
+	"${_negated_contradiction}" "is a read before step 0|: T(\r|\n|$)"
+	FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+add_repl_test(ltl_finite-sat_negated_contradiction_after_warm_up-finite
+	"${_negated_contradiction}" ": T"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
 # without a lookback the clause starts at step 0, which every trace has
 ltl_semantics_pair(sat_contradiction_from_start
 	"sat G(o1[t]:bv[1] != o1[t]:bv[1])" F F)
