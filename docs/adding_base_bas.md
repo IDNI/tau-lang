@@ -119,9 +119,10 @@ against the line naming it:
   `result<bool>`, described below), plus `is_syntactic_one`,
   `is_syntactic_zero`, `literal_one`, `literal_zero` (plain `bool` or
   `string`, because these never run a decision procedure)
-- **normalization** — `normalize` and `splitter` (the latter joins when
-  `atomless`; see the optional table), each returning a `result` as described
-  below
+- **normalization** — `normalize` and `splitter` (the latter, with
+  `splitter_one`, unless your algebra is two-element or not atomless with a
+  `solve` of its own; see below and the optional table), each returning a
+  `result` as described below
 - **rewriting** — `simplify_symbol` (plain `tref`), `simplify_term` (returns
   a `result<tref>`, described below)
 - **parsing** — `parse`
@@ -142,7 +143,15 @@ the base is dependent, so bring `bf_constant` in with
 itself.
 
 Declare `atomless = false` whenever your algebra has an atom, even if it is
-infinite. Core then never distributes a quantifier over several disequations
+infinite. Declare `two_element = true` when every type of it is the
+two-element algebra (Bool, the plugin template). Any other algebra that is not
+atomless must declare `splitter` and `splitter_one`, unless it decides its
+systems with a `solve` of its own (bv): the minterm solver refutes a system of
+your type only by splitting its coefficients down to atoms, so a splitter must
+give a proper part of every element that is not an atom, and the element
+itself for an atom. `ba_descriptor_complete` refuses an algebra that has
+neither; a search that still meets an element no splitter parts answers an
+error, never "no solution". Core then never distributes a quantifier over several disequations
 (`ex x (A && B) == ex x A && ex x B` for negated atoms), a law that holds only
 without atoms (`pack_type_is_atomic`). It keeps that law's `F`, which holds in
 any Boolean algebra, asks your `omcat_qe` otherwise, and keeps the binder
@@ -253,7 +262,8 @@ need solver or LTL types, which sit beside their single consumer:
 | `set_ba_decision_pins(size_t)`, `ba_decision_pins()` | your own cap on the decided rows kept alive across a sweep; today only the wrapper declares one | every declarer / the declarer's, 0 when none |
 | `type_param(tree)`, `type_id_for(param)`, `type_tree_for(param)` | declare all three iff your family is parameterised (`bv[8]`); `pack_type_tree` then accepts a parameter for your family and refuses one for every other, and inference defaults an under-specified type (a widthless `:bv`) to your own parameterised type | owner |
 | `uses_oracle` | deciding a question leaves the process, so comparison-based checks (the conformance laws) skip you; absent means decided here | per BA |
-| `splitter(x, kind)`, `splitter_one(tree)` | a proper sub-element of a constant / of the type's one, returned as a `result`; required only when `atomless`, though a BA that is not may still provide them (qlt does). For a BA without them the dispatcher returns the element itself / `nullptr`, so a caller checks `pack_type_is_atomless` before relying on a proper sub-element | the constant's own alternative / owner |
+| `splitter(x, kind)`, `splitter_one(tree)` | a proper sub-element of a constant / of the type's one, returned as a `result`; required unless the BA is two-element, or not atomless with a `solve` of its own. A BA that is not atomless gives a proper part of every element that is not an atom, and an atom back. For a BA without them the dispatcher returns the element itself / `nullptr`, so a caller checks `pack_type_is_atomless` or `pack_type_has_splitter` before relying on a proper sub-element | the constant's own alternative / owner |
+| `two_element` | every type of the BA is the two-element algebra, so 1 is its one atom and the minterm solver needs no splitter (`pack_type_is_two_element`) | owner |
 
 **Pack order is semantic** wherever the rule above says *first*, *any* or
 *chained*: `-DTAU_BAS=a,b` and `-DTAU_BAS=b,a` can differ there. Owner-gated
