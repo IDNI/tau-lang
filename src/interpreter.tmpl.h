@@ -11619,7 +11619,12 @@ tref interpreter<node>::with_played_values(tref fm) const {
 			tau::get(v).get_ba_type(), tau::get(v).is_input_variable(),
 			pos)) played.emplace(key, x);
 	}
-	return played.empty() ? fm : rewriter::replace<node>(fm, played);
+	if (!played.empty()) fm = rewriter::replace<node>(fm, played);
+	// The constants at the values the run chose, also inside its `{ }`
+	// blocks, as every input is read (read_input_constants): a revision
+	// stores its parts with them, the spec as first built keeps their
+	// names, and the quote must not depend on whether a revision ran.
+	return read_chosen_constants_deep<node>(fm, chosen_constants());
 }
 
 // ── reset ─────────────────────────────────────────────────────────────────────
