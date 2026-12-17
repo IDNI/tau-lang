@@ -2424,7 +2424,8 @@ A term of type tau is a formula of the tau algebra, not a specification:
 `sat`, `unsat`, `valid`, `realizable`, `unrealizable`, `unrealizable_core`,
 `explain`, `ltl`, `run`, a specification file and `tau gen` refuse it,
 whatever its formula reads, with an error that says to ask `E != 0` or
-`E = 0`. `E != 0` asks whether the formula of `E` is realizable, each
+`E = 0`, or to write each formula `A` as the set `{{A}}` to ask about
+its programs. `E != 0` asks whether the formula of `E` is realizable, each
 constant with its own definitions and those of the session written out:
 `sat { always o1[t] = i1[t] }:tau & { always o1[t] = 0 }:tau' != 0` asks
 about `(always o1[t] = i1[t]) && (sometimes o1[t] != 0)`, and is `F`, since
@@ -2495,9 +2496,16 @@ from the value chosen before step 0 on, `S` fails"; a union gets one hidden
 output `w_ps<n>_b`, constant from before step 0, that selects the side
 whose clauses hold. The compiled specification is realizable exactly when
 the set has a program, and that is how `sat`, `valid`, `realizable` and the
-equalities between sets decide it. An expression none of whose sets reads
-an input is decided as the plain combination of the specifications, since
-such a program has one trace: there `'` is the negation and `|` the
+equalities between sets decide it. A union over inputs in an expression
+with no `^` is decided part by part: the expression is brought to a union
+of intersections, with its complements at the literals, and the set is
+nonempty when one of them is and empty when each is, so that
+`({{A}} | {{B}}) & {{C}}` is decided as `{{A}} & {{C}}`, then
+`{{B}} & {{C}}`, each a game with no selector. When one of them gives no
+verdict and none has a program, or the union has more than 16 of them,
+the whole compiled specification decides. An expression none of whose
+sets reads an input is decided as the plain combination of the
+specifications, since such a program has one trace: there `'` is the negation and `|` the
 disjunction. The complement and the union themselves stay terms until they
 are decided, because whether the expression reads an input is known only
 then: `{ { always o1[t] = 0 }:tau }'` is not the set

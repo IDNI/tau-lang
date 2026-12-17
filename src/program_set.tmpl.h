@@ -263,6 +263,50 @@ program_set_expr<node> nnf_program_set(const program_set_expr<node>& e) {
 	return push(e, false);
 }
 
+/** @internal @copydoc program_set_intersections @endinternal */
+template <NodeType node>
+std::vector<program_set_expr<node>> program_set_intersections(
+	const program_set_expr<node>& e, size_t max)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	using parts = std::optional<std::vector<expr>>;
+	// The complements stand at the literals once the expression is in
+	// NNF, where De Morgan has turned the complement of a union into an
+	// intersection of complements: a complement is never distributed
+	// over a union here.
+	std::function<parts(const expr&)> split = [&](const expr& x) -> parts {
+		switch (x.op) {
+		case kind::literal:
+		case kind::complement:
+			return std::vector<expr>{ x };
+		case kind::set_union: {
+			parts a = split(x.args[0]);
+			if (!a) return std::nullopt;
+			parts b = split(x.args[1]);
+			if (!b || a->size() + b->size() > max) return std::nullopt;
+			for (auto& p : *b) a->push_back(std::move(p));
+			return a;
+		}
+		case kind::intersection: {
+			parts a = split(x.args[0]);
+			if (!a) return std::nullopt;
+			parts b = split(x.args[1]);
+			if (!b || a->size() * b->size() > max) return std::nullopt;
+			std::vector<expr> out;
+			for (const auto& p : *a)
+				for (const auto& q : *b)
+					out.push_back(expr::intersection(p, q));
+			return out;
+		}
+		case kind::symmetric_difference: return std::nullopt;
+		}
+		return std::nullopt;
+	};
+	if (parts p = split(nnf_program_set<node>(e))) return std::move(*p);
+	return {};
+}
+
 namespace program_set_detail {
 
 // Whether the literals prepared now are the formula of a constant of type

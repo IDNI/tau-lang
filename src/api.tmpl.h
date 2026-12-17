@@ -2934,6 +2934,65 @@ result<bool> api<node>::program_set_realizable(
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		// A union over inputs compiles to one selector, whose clauses
+		// `(always b = 0) -> c` put the literals of every operand into
+		// one game: the strategy carries the atoms of all of them, and
+		// the window oracle walks every path of 1 + the deepest lookback
+		// edges of it. A set is nonempty exactly when one intersection of
+		// its normal form is, and each of those is decided alone, with no
+		// selector. The whole expression is compiled first, so that a
+		// literal it refuses is refused whichever part would decide.
+		if (!compiled.selectors.empty()) {
+			auto parts = program_set_intersections<node>(expr,
+				program_set_max_intersections);
+			LOG_DEBUG << "Program-set union split into intersections: "
+				<< parts.size();
+			if (parts.size() > 1) {
+				std::vector<result<bool>> decided;
+				bool nonempty = false, undecided = false;
+				for (const auto& part : parts) {
+					decided.push_back(program_set_realizable(part));
+					const auto& v = decided.back();
+					if (!v.has_value()) undecided = true;
+					else if (v.value()) { nonempty = true; break; }
+				}
+				auto name = [&](size_t i) {
+					return "intersection " + std::to_string(i + 1)
+						+ " of " + std::to_string(parts.size());
+				};
+				if (!nonempty && !undecided) {
+					// Every part is empty: their reports are the
+					// verdict's. No one strategy of the environment
+					// beats them all, so `explain` reads that, last.
+					for (auto& v : decided) r.append(std::move(v).report());
+					report_env_counter_strategy(r.report(), false,
+						"the set is a union, each of whose "
+						"intersections was decided empty on its own");
+					return r.with_assert_check_value(false);
+				}
+				// The parts before the nonempty one, or all of them when
+				// one gave no verdict and the whole expression decides:
+				// candidates that did not give the verdict.
+				const size_t losers = decided.size() - (nonempty ? 1 : 0);
+				report others;
+				for (size_t i = 0; i < losers; ++i) {
+					const bool empty = decided[i].has_value();
+					append_rejected_candidate(others, empty
+						? "this intersection of the union is empty"
+						: "this intersection of the union was not decided",
+						name(i), std::move(decided[i]).report());
+				}
+				hide_rejected_candidates(others, [](const std::string& m) {
+					LOG_DEBUG << "Intersection that gave no verdict on "
+						"the union: " << m;
+				});
+				r.append(std::move(others));
+				if (nonempty) {
+					r.append(std::move(decided.back()).report());
+					return r.with_assert_check_value(true);
+				}
+			}
+		}
 		// The compiled specification is a formula over the visible and
 		// the hidden streams; its realizability is the nonemptiness. It
 		// is Tau's, not the user's: its hidden streams bear the reserved
