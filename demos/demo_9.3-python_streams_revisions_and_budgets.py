@@ -129,12 +129,9 @@ print("time-limit by name:", tau.get_option("time-limit").value)
 tau.set_max_enum_steps(0)
 tau.set_time_limit(0)
 
-# tref-budget caps the tree nodes the engine holds: a call that starts with
-# the store at or above the cap fails instead of running. tref_count tells
-# how many the engine holds, more than the cap of 1 set here:
+# The tree nodes the engine holds count under the memory limit, as any other
+# memory it takes; a run sweeps the ones no live tree holds once they near
+# that limit. tref_count tells how many the engine holds:
 
 print("nodes held:", tau.tref_count() > 1)
-tau.set_tref_budget(1)
-print("under the cap:", tau.sat("always o5[t]:bv[1] = i5[t]:bv[1].").report.errors)
-tau.set_tref_budget(0)
-print("with no cap:", tau.sat("always o5[t]:bv[1] = i5[t]:bv[1].").value)
+print("answer:", tau.sat("always o5[t]:bv[1] = i5[t]:bv[1].").value)

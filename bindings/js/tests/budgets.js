@@ -7,8 +7,8 @@
 // The names are the names of the api setters.
 //
 // Every count setter has a getter that reads back the value in force, and a
-// budget is also observed through what it changes: the tree-node budget
-// refuses a call. No option bounds the size of the values a run builds: a
+// budget is also observed through what it changes. The tree store has no
+// budget of its own: it counts under the memory limit. No option bounds the size of the values a run builds: a
 // run whose values grow with every step takes its steps.
 //
 // Needs no native binary. Without TAU_WASM_JS it loads the tau.js of the
@@ -36,8 +36,7 @@ const COUNT_SETTERS = {
 	set_lgrs_max_vars: 8, set_block_squeeze_cap: 0, set_max_def_passes: 0,
 	set_max_enum_steps: 0, set_max_probe_steps: 0,
 	set_max_rewrite_rounds: 0,
-	set_max_simplify_rounds: 0, set_gc_min_size: 256, set_tref_budget: 0,
-	set_tref_budget_soft_percent: 75, set_spec_size_warn: 0,
+	set_max_simplify_rounds: 0, set_gc_min_size: 256, set_spec_size_warn: 0,
 	set_revision_history_steps: 32,
 	set_max_consistency_subsets: 0,
 	set_cache_bound: 4096, set_max_cover_products: 0,
@@ -139,33 +138,33 @@ function runEverySetter(tau) {
 		'ltl-data-fixpoint-rounds is no option');
 }
 
+// The tree store counts under the memory limit and has no budget of its
+// own: tref-budget and tref-budget-soft are gone, with their setters.
 function runTrefBudget(tau) {
 	const live = tau.tref_count();
 	check(typeof live === 'number' && live > 0, `tref_count() -> ${live}`);
-	tau.set_tref_budget(1);
-	const refused = tau.sat('x = 0');
-	const why = tau.get_last_error();
-	const noInterpreter = tau.interpreter_create('o[t] = i[t].');
-	tau.set_tref_budget(0);
-	check(refused === null && why.includes('memory budget exhausted'),
-		`set_tref_budget(1) refuses sat: ${JSON.stringify(why)}`);
-	check(noInterpreter === 0, 'set_tref_budget(1) refuses interpreter_create');
-	check(tau.sat('x = 0') === true, 'set_tref_budget(0) lifts the refusal');
+	for (const name of ['set_tref_budget', 'get_tref_budget',
+		'set_tref_budget_soft_percent', 'get_tref_budget_soft_percent'])
+		check(typeof tau[name] === 'undefined', `${name} is not bound`);
+	const names = tau.option_names();
+	for (const option of ['tref-budget', 'tref-budget-soft'])
+		check(!names.includes(option)
+			&& tau.set_option(option, '1') === null
+			&& tau.get_option(option) === null,
+			`${option} is no option`);
+	check(tau.sat('x = 0') === true, 'sat answers with no node budget');
 }
 
 // set_colors decides whether a diagnostic carries ANSI escapes.
 function runColors(tau) {
 	const refusal = (colors) => {
 		tau.set_colors(colors);
-		tau.set_tref_budget(1);
-		tau.sat('x = 0');
-		const why = tau.get_last_error();
-		tau.set_tref_budget(0);
-		return why;
+		tau.set_option('nope-nothing', 'x');
+		return tau.get_last_error();
 	};
 	const plain = refusal(false);
 	const colored = refusal(true);
-	check(plain.includes('memory budget exhausted') && !plain.includes('\u001b'),
+	check(plain.includes('nope-nothing') && !plain.includes('\u001b'),
 		'set_colors(false) leaves the diagnostic plain: '
 			+ JSON.stringify(plain));
 	check(colored.includes('\u001b'),

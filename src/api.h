@@ -275,20 +275,9 @@ struct api {
 	 * @brief Growth factor of the interpreter's adaptive gc trigger; a
 	 * sweep fires when the node count grew by this factor since the last
 	 * sweep. Default 1.5; <= 0 turns off the growth-triggered sweeps (a store
-	 * near its tref budget still sweeps).
+	 * near the memory limit still sweeps).
 	 */
 	static void set_gc_growth_factor(double f);
-	/**
-	 * @brief Cap on live interned tree nodes; 0 = unlimited (default).
-	 *
-	 * Checked on entry to every api call made outside any other: a call
-	 * that starts with the store already at or above the cap returns an
-	 * error without doing any work, while a call that was allowed to
-	 * start returns its value whatever it does to the store, the calls
-	 * it makes itself included. See `tau_memory_budget.h` for what this
-	 * does and does not bound.
-	 */
-	static void set_tref_budget(size_t n);
 	/**
 	 * @brief The time limit of a command, in seconds; 0 sets none, the
 	 * default (`time_limit_param`, global_limits.h). A command is an api
@@ -302,20 +291,13 @@ struct api {
 	/**
 	 * @brief The memory limit of a command, in MB; 0 sets none, the
 	 * default (`memory_limit_param`, global_limits.h). It bounds what
-	 * the command adds to the memory of the process, and all of the
-	 * processes it runs; a command that reaches it fails with the error
+	 * the command adds to the memory of the process, the interned tree
+	 * store included, and all of the processes it runs; a command that reaches it fails with the error
 	 * "memory limit reached" and gives no verdict, as does one where an
 	 * allocation fails (with no limit set, "the machine ran out of
 	 * memory").
 	 */
 	static void set_memory_limit(size_t megabytes);
-	/**
-	 * @brief Percentage of the tref budget at which the store counts as
-	 * approaching its cap and the interpreter sweeps regardless of its
-	 * own growth trigger. Default 75; 0 or a value above 100 reads as 75,
-	 * with a warning.
-	 */
-	static void set_tref_budget_soft_percent(size_t pct);
 	/// Live interned tree node count.
 	static size_t tref_count();
 	/**
@@ -547,16 +529,10 @@ struct api {
 	/// The effective interpreter gc's growth factor
 	/// (default 1.5, <= 0 = no growth-triggered sweep).
 	static double get_gc_growth_factor();
-	/// The effective live tree-node cap (default and 0 =
-	/// unlimited).
-	static size_t get_tref_budget();
 	/// The time limit of a command in seconds (default 0 = none).
 	static size_t get_time_limit();
 	/// The memory limit of a command in MB (default 0 = none).
 	static size_t get_memory_limit();
-	/// The effective soft mark of the tref budget, in percent
-	/// (default 75, always in 1..100).
-	static size_t get_tref_budget_soft_percent();
 	/// The effective updated-spec size warning threshold
 	/// (default and 0 = off).
 	static size_t get_spec_size_warn();
@@ -848,8 +824,8 @@ struct api {
 	static bool contains(htref expression, typename node::type nt);
 
 	/// Whether @p expression parses as a bf term: false when get_term()
-	/// does not parse it. A call refused (the tref budget, a full bdd node
-	/// table) is an error, not an answer.
+	/// does not parse it. A call refused or stopped (a full bdd node table,
+	/// a limit reached) is an error, not an answer.
 	static result<bool> is_term(const std::string& expression);
 	/// Return true if the root node of @p expression is flagged as a term;
 	/// false for a null expression.

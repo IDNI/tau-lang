@@ -83,7 +83,7 @@ Windows, adjust those paths.
 | `demo_8.4-command_line_flags.sh` | Shell script: `--help`, `--version`, `--license`, `-b`, `--print-types`, `-I`, `-x`, a specification read from standard input (`tau -`), and `tau codegen`, which builds nothing |
 | `demo_9.1-python.py` | Python binding: decisions, interpreter stepping, vector streams, options (`option_names`, `set_ltl_propositions`), `unsat_core`, colours, `apply_preferences`, `reset` |
 | `demo_9.2-javascript.js` | JavaScript binding: decisions, interpreter stepping, options (`option_names`, `set_option`) |
-| `demo_9.3-python_streams_revisions_and_budgets.py` | Python binding: `set_severity`, file and console streams, revisions of an interpreter (`can_extend`, `update`), the budget setters and getters, `tref-budget` (not run by the test suite) |
+| `demo_9.3-python_streams_revisions_and_budgets.py` | Python binding: `set_severity`, file and console streams, revisions of an interpreter (`can_extend`, `update`), the budget setters and getters, `tref_count` (not run by the test suite) |
 | `sample_demo.tau` | Minimal template for writing your own demo |
 
 Demos are numbered by section, so read them in order within a section.

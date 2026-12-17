@@ -185,7 +185,6 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "ltl-alg", { "", 'L' } },
 	{ "ltl-refinement-rounds", { "", 'D' } },
 	{ "ltl-window-max-paths", { "", 'O' } },
-	{ "tref-budget", { "", 'y' } }, { "tref-budget-soft", { "", 'C' } },
 	{ "gc-min-size", { "", 'G' } }, { "gc-growth-factor", { "", 'W' } },
 	// the tau algebra
 	{ "ba-component-factoring", { "", 'K' } },
