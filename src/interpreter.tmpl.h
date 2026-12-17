@@ -12808,10 +12808,22 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	result<interpreter<node>> r;
 	LOG_TRACE << "run/form: " << LOG_FM(form);
 	LOG_TRACE << "run/steps: " << steps;
+	// The refusals of the REPL's run, in its order, on the formula as the
+	// caller gave it: a time t outside every temporal operator is too open
+	// (no implicit always is read into it), then a free variable, then a
+	// stream named with a prefix Tau keeps for its own streams. The time
+	// check reads the registered definitions a call reaches, so it comes
+	// before they are applied and cleared below. A term of type tau or a
+	// set of programs is checked by neither, as api::run_accepts takes it.
+	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(form));
 	// a specification has no free variable (the definitions are cleared)
 	if (auto names = spec_free_variable_names<node>(form); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
+	if (tref written = run_input_of<node>(form)) {
+		TAU_TRY([[maybe_unused]] bool named,
+			reserved_stream_refusal<node>(written));
+	}
 
 	// The preparation the REPL's run does before it builds a program, so
 	// that the same specification is run, or refused, the same way.

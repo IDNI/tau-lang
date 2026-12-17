@@ -1,10 +1,11 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// A specification is read at step 0 by a coming change, as TLSF and LTL
-// read it; until then a conjunct that is read as G (...) today and reads a
-// stream at the current step is warned about (README, "implicitly assumed to
-// be a `G`"). These are the paths the REPL does not take: the C++ run of a
-// formula and an update given to the api.
+// A time t outside every temporal operator is too open: the C++ run of a
+// formula refuses it as the REPL's run does, and reads no implicit always
+// into it. An update given to the api that reads a stream at the current
+// step without a future operator is warned about. These are the paths the
+// REPL does not take: the C++ run of a formula and an update given to the
+// api.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -20,12 +21,14 @@ namespace {
 
 constexpr const char* warning_text = "no future temporal operator";
 
-bool warns(const report& rep) {
+bool says(const report& rep, const char* text) {
 	for (const auto& n : rep.nodes())
-		if (rep.str(n.key).find(warning_text) != std::string::npos)
+		if (rep.str(n.key).find(text) != std::string::npos)
 			return true;
 	return false;
 }
+
+bool warns(const report& rep) { return says(rep, warning_text); }
 
 // The C++ run of @p spec for one step, writing o1 to a vector.
 result<interpreter<node_t>> run_one_step(const char* spec) {
@@ -39,10 +42,32 @@ result<interpreter<node_t>> run_one_step(const char* spec) {
 
 TEST_SUITE("Tau API - implicit always warning") {
 
-	TEST_CASE("the C++ run of a formula without a future operator warns") {
+	TEST_CASE("the C++ run of a time t outside a temporal operator is refused") {
 		auto r = run_one_step("o1[t] = 0.");
-		REQUIRE( r.has_value() );
-		CHECK( warns(r.report()) );
+		CHECK( !r.has_value() );
+		CHECK( says(r.report(), "Specification is too open") );
+	}
+
+	TEST_CASE("the C++ run refuses a bare conjunct beside an always") {
+		auto r = run_one_step("always o1[t] = 0 && o2[t] = 0.");
+		CHECK( !r.has_value() );
+		CHECK( says(r.report(), "Specification is too open") );
+	}
+
+	TEST_CASE("the C++ run takes an absolute step outside a temporal operator") {
+		auto r = run_one_step("o1[0] = 0.");
+		CHECK( r.has_value() );
+		CHECK( !says(r.report(), "Specification is too open") );
+	}
+
+	TEST_CASE("the C++ run refuses a stream named with a reserved prefix") {
+		io_context<node_t> ctx;
+		ctx.add_output("o1", tau_type_id<node_t>(),
+			std::make_shared<vector_output_stream>());
+		auto r = run<node_t>(spec_or_fail(
+			"always o1[t] = 0 && w_x[t] = 0."), ctx, 1);
+		CHECK( !r.has_value() );
+		CHECK( says(r.report(), "reserved internal prefix") );
 	}
 
 	TEST_CASE("the C++ run of an always formula does not warn") {
