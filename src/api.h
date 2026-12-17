@@ -1296,9 +1296,12 @@ struct api {
 	/// is unwrapped to its main formula with its definitions applied. A
 	/// call of a registered definition (get_definition) is applied too, in
 	/// a formula as in a spec root, as unsat, valid and realizable do.
-	/// Merges top-level G-conjuncts before checking; a formula with a
-	/// stream variable and no temporal quantifier is read as its implicit
-	/// `always`, so a one-step solver answer only decides unsat. A formula
+	/// Merges top-level G-conjuncts before checking. The string form
+	/// refuses a formula that reads `t` outside every temporal operator as
+	/// too open, as the REPL does; a tree passed here is not checked for
+	/// that, and a stream variable with no temporal quantifier in it is read
+	/// as its implicit `always`, so a one-step solver answer only decides
+	/// unsat. A formula
 	/// without a verdict is an error that names why, never false: a
 	/// refusal, the user's error, the time or memory limit of the command,
 	/// the configuration error `code::not_found` that names `nlang-api-key`
