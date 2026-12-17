@@ -183,18 +183,26 @@ static bool qlt_order_conj_unsat(tref fm) {
 		// tau tree uses for already-negated comparisons folded in.
 		int rel = 0;
 		bool flip = false;
+		// A negated comparison is the reversed one only in a total order:
+		// between two points. A side of several points (a constant such as
+		// {[0,2]}) is compared point by point, so `!(l <= r)` says that
+		// some point of l is above some point of r, not that r < l:
+		// `o !<= {[0,2]} && {[0,2]} !<= o` holds at o = 1. Such an atom
+		// gives no edge, which only hides a contradiction (see above).
+		bool negated = neg;
 		switch (op) {
 		case tau::bf_lt:    rel = 2;              break;  // l <  r
 		case tau::bf_lteq:  rel = 1;              break;  // l <= r
 		case tau::bf_gt:    rel = 2; flip = true; break;  // r <  l
 		case tau::bf_gteq:  rel = 1; flip = true; break;  // r <= l
 		case tau::bf_eq:    rel = 3;              break;  // l == r
-		case tau::bf_nlt:   rel = 1; flip = true; break;  // !(l<r)  ≡ r <= l
-		case tau::bf_nlteq: rel = 2; flip = true; break;  // !(l<=r) ≡ r <  l
-		case tau::bf_ngt:   rel = 1;              break;  // !(l>r)  ≡ l <= r
-		case tau::bf_ngteq: rel = 2;              break;  // !(l>=r) ≡ l <  r
+		case tau::bf_nlt:   rel = 1; flip = true; negated = !neg; break;  // !(l<r)  ≡ r <= l
+		case tau::bf_nlteq: rel = 2; flip = true; negated = !neg; break;  // !(l<=r) ≡ r <  l
+		case tau::bf_ngt:   rel = 1;              negated = !neg; break;  // !(l>r)  ≡ l <= r
+		case tau::bf_ngteq: rel = 2;              negated = !neg; break;  // !(l>=r) ≡ l <  r
 		default:            return;                       // incl. bf_neq
 		}
+		if (negated && !order_is_total<node>(l, r)) return;
 		if (neg) {
 			// Complement: ¬(a<b) ≡ b<=a, ¬(a<=b) ≡ b<a; a negated equality
 			// carries no order content.
