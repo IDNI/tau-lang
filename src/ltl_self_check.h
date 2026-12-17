@@ -435,6 +435,17 @@ inline std::string unchecked_for_configuration(int_t step,
 		+ ", so the verdict is checked on the steps before it only" + why;
 }
 
+/// The warning of a check that stopped at @p step, before or during the
+/// run, because `run` refused a strategy whose encoding is too large to
+/// execute (ltl_executable_max_depth, ltl_executable_max_width), for the
+/// reason @p why (build_too_large).
+inline std::string unchecked_for_size(int_t step, const std::string& why) {
+	if (step == 0) return "the self-check did not run, so the verdict is "
+		"not checked: " + why;
+	return "the self-check stopped at step " + std::to_string(step)
+		+ ", so the verdict is checked on the steps before it only: " + why;
+}
+
 /// The warning of a check that does not run because the formula looks
 /// @p lookback steps back, as far as the @p steps steps of the check or
 /// further.
@@ -456,6 +467,21 @@ inline bool build_unsupported(const report& rep) {
 	for (const auto& n : rep.nodes())
 		if (is_error(n.tag)) last = n.tag;
 	return last == code::unsupported_operation;
+}
+
+/// Why the build or the step that @p rep reports was refused because the
+/// encoding of its strategy is too large to execute
+/// (ltl_executable_max_depth, ltl_executable_max_width): its last error has
+/// code::out_of_range, and @p rep holds the refusal of the encoding
+/// (strategy_refusal_in), whose reason is returned; empty otherwise. Read
+/// from the report alone, so a refusal of another build, or of an encoding
+/// a later one of this build replaced, is not taken for this one.
+inline std::string build_too_large(const report& rep) {
+	std::optional<code> last;
+	for (const auto& n : rep.nodes())
+		if (is_error(n.tag)) last = n.tag;
+	if (last != code::out_of_range) return {};
+	return strategy_refusal_in(rep);
 }
 
 /// Whether the verdict whose report is @p rep was decided part by part, on
@@ -528,6 +554,10 @@ inline bool decided_by_parts(const report& rep) {
  * mark of the tree node budget, is no finding: the program was not shown
  * wrong, so the result is an error carrying that limit's own report, unless
  * the steps taken before it already violate a clause.
+ * Nor is a program refused because the encoding of its strategy is too
+ * large to execute (ltl_executable_max_depth, ltl_executable_max_width,
+ * build_too_large): the check does not run, or stops at the step that met
+ * it, and a warning names the size.
  * A formula that looks back @p steps steps or more is not checked: the
  * clause that reads that far starts after the last step. A warning says so,
  * and the program is not built.
@@ -571,6 +601,14 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// a stop before the first step.
 	// declared before the interpreter, which it outlives
 	memory_streams_scope<node> memory_only;
+	// the reason an encoding of this build is refused for its size
+	struct not_executable_scope {
+		not_executable_scope() { ltl_strategy_not_executable.clear(); }
+		~not_executable_scope() { ltl_strategy_not_executable.clear(); }
+		not_executable_scope(const not_executable_scope&) = delete;
+		not_executable_scope& operator=(const not_executable_scope&)
+			= delete;
+	} not_executable;
 	// The formula the decision decides, whose clauses are read on the
 	// trace below. A clause starts at its deepest lookback, so where the
 	// formula looks back as far as the check runs, or further, the clause
@@ -612,6 +650,16 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		// verdict
 		if (auto what = missing_configuration(interp.report())) {
 			r.warning(unchecked_for_configuration(0, *what));
+			return r.with_value(std::nullopt);
+		}
+		// a strategy whose encoding is too large to execute
+		// (ltl_executable_max_depth, ltl_executable_max_width): `run` refuses it with its size
+		// rather than overflow the stack, which shows nothing against
+		// the verdict either
+		if (const std::string why = build_too_large(interp.report());
+			!why.empty())
+		{
+			r.warning(unchecked_for_size(0, why));
 			return r.with_value(std::nullopt);
 		}
 		self_check_finding not_made{ true, 0,
@@ -707,6 +755,10 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// the step that needed what the user has not set up, and its name,
 	// which end the run with no finding
 	std::optional<std::pair<int_t, std::string>> unset;
+	// the step at which `run` refused a strategy whose encoding is too
+	// large to execute (a revision or a reset encodes one), and why: no
+	// finding either
+	std::optional<std::pair<int_t, std::string>> too_large;
 	auto stop_at = [&stop](int_t step, std::string why) {
 		if (why.empty()) why = "the step gave no reason";
 		stop = self_check_finding{ true, step, std::move(why) };
@@ -728,6 +780,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 				limit.append(std::move(needed.report()));
 			else if (auto what = missing_configuration(needed.report()))
 				unset.emplace(i.time_point, std::move(*what));
+			else if (std::string why = build_too_large(needed.report());
+				!why.empty())
+					too_large.emplace(i.time_point, std::move(why));
 			else stop_at(i.time_point, failure_text(needed.report()));
 			break;
 		}
@@ -754,6 +809,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 				limit.append(std::move(stepped.report()));
 			else if (auto what = missing_configuration(stepped.report()))
 				unset.emplace(now, std::move(*what));
+			else if (std::string why = build_too_large(stepped.report());
+				!why.empty())
+					too_large.emplace(now, std::move(why));
 			else stop_at(now, failure_text(stepped.report()));
 			break;
 		}
@@ -785,6 +843,11 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		if (unset) {
 			r.warning(unchecked_for_configuration(unset->first,
 				unset->second));
+			return r.with_value(std::nullopt);
+		}
+		if (too_large) {
+			r.warning(unchecked_for_size(too_large->first,
+				too_large->second));
 			return r.with_value(std::nullopt);
 		}
 		return r.with_value(std::move(stop));
