@@ -2119,7 +2119,9 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	auto untyped = [](tref h) {
 		// apply_unique takes its callback as an lvalue
 		auto untype = [](tref x) { return tau::untype(x); };
-		return pre_order<node>(h).apply_unique(untype);
+		// children first, as untyped_definition_head: a node built
+		// untyped takes the type of its first typed child
+		return post_order<node>(h).apply_unique(untype);
 	};
 	using rule_t = std::pair<off_signature, std::pair<htref, htref>>;
 	std::multimap<size_t, rule_t> by_symbol;

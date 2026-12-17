@@ -765,6 +765,24 @@ add_repl_test(def_retyped_predicate_control
 	"p(x:bv[8]) := x = 0. q(x:bv[8]) := x = 1. p(y:bv[8]) := y = 1. defs"
 	"\\[1\\] p\\(y.*\\[2\\] q\\("
 	FAIL_REGEX "\\[3\\] [a-z]|Error" FLAGS -c false -B false NO_TRACE)
+# ... a function redefined at another parameter type replaces it too
+add_repl_test(def_retyped_function_replaces
+	"f(x:bv[8]) := x + x. f(x:bv[16]) := x + 1. defs. sat f(y:bv[16]) = {3}:bv[16]."
+	"Definitions:\n *\\[1\\] f\\(x\\):bv\\[16\\] := .*: T"
+	FAIL_REGEX "\\[2\\] f\\(|disagree on their argument types|Error"
+	FLAGS -c false -B false NO_TRACE)
+# ... and so does a predicate redefined after a definition of another name
+add_repl_test(def_retyped_predicate_replaces_after_another
+	"p(x:bv[8]) := x = 0. q(x:sbf) := x = 1. p(x:bv[16]) := x = 1. defs. sat p(y:bv[16]) && q(z:sbf)."
+	"Definitions:\n *\\[1\\] p\\(x\\) := \\(?x = 1\\)?\\.\n *\\[2\\] q\\(.*: T"
+	FAIL_REGEX "\\[3\\] [a-z]|disagree on their argument types|Error"
+	FLAGS -c false -B false NO_TRACE)
+# control: another arity is another head, whatever the types
+add_repl_test(def_retyped_other_arity_is_another_head
+	"p(x:bv[8]) := x = 0. p(x:bv[16], y:bv[16]) := x = y. defs"
+	"\\[1\\] p\\(x\\) := .*\\[2\\] p\\(x, y\\)"
+	FAIL_REGEX "disagree on their argument types|Error"
+	FLAGS -c false -B false NO_TRACE)
 # a repeated parameter is another head
 add_repl_test(def_repeated_parameter_is_another_head
 	"h(x, x) := T. h(x, y) := F. defs" "\\[2\\] h\\(x, y\\)" NO_TRACE)
