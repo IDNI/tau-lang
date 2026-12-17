@@ -640,6 +640,22 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (transformed) for (tref c : tree<node>::get(transformed)
 			.select_all(tau_lang::is<node, tree<node>::bf_cast>))
 		{
+			// A set of programs is cast to no other type, and no value
+			// to a set: braces around a closed term of type tau make
+			// one (program_set_type.h). The set type has no name a cast
+			// can spell, so only an operand that holds a set is met.
+			if (tree<node>::get(c).find_top([](tref x) {
+				return tree<node>::get(x).is_ba_constant()
+					&& is_program_set_type<node>(
+						get_effective_ba_type<node>(x)); }))
+			{
+				r.error(code::type_error, "A set of programs is cast "
+					"to no other type, and no value is cast to a set "
+					"of programs",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(c))}});
+				return r;
+			}
 			tref type_tree = tau_lang::get_ba_type_tree<node>(
 				tree<node>::get(c).get_ba_type());
 			if (!type_tree) continue; // an invalid id reports at the boundary
@@ -671,15 +687,15 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				*options.global_scope = std::move(inferred.second);
 			// A term as the main part of a spec denotes a set of
 			// programs only when it is a combination of constants
-			// of type tau; any other term stands where a formula
-			// must be.
+			// of type tau or of sets of programs; any other term
+			// stands where a formula must be.
 			using tt = tau::traverser;
 			if (tref sp = tau::get(transformed).is(tau::spec)
 					? transformed
 					: (tt(transformed) | tau::spec | tt::ref))
 			{
 				tref term = tt(sp) | tau::main | tau::bf | tt::ref;
-				if (term && (!is_tau_type<node>(
+				if (term && (!is_spec_type<node>(
 						tau::get(term).get_ba_type())
 					|| tau::get(term).find_top(
 						tau_lang::is<node, tau::variable>)))

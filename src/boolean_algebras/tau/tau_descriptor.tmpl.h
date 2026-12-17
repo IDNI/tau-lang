@@ -39,22 +39,27 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		std::uint64_t seed = rr_hash(x.nso_rr);
 		if (x.term && x.term->get())
 			idni::hash_combine(seed, tau::get(x.term->get()).hash);
+		idni::hash_combine(seed, static_cast<std::uint64_t>(x.kind));
 		return seed;
 	}
 	static constexpr bool atomless = true;
 	static constexpr bool non_aba_omcat = false;
 
-	/// True iff @p type_tree is the tau type.
+	/// True iff @p type_tree is the tau type or the type of the sets of
+	/// programs (program_set_type.h): one C++ element serves both, its
+	/// kind telling them apart.
 	static bool matches_type(tref type_tree) {
-		return is_tau_type<node_t>(type_tree);
+		return is_tau_type<node_t>(type_tree)
+			|| is_program_set_type<node_t>(type_tree);
 	}
 
 	/// The tau type tree.
 	static tref type_tree() { return tau_type<node_t>(); }
 
-	/// True iff @p ba_type_id is the id of the tau type.
+	/// True iff @p ba_type_id is the id of the tau type or of the sets of
+	/// programs.
 	static bool owns_type(size_t ba_type_id) {
-		return is_tau_type<node_t>(ba_type_id);
+		return is_spec_type<node_t>(ba_type_id);
 	}
 
 
@@ -95,11 +100,19 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// Whether the spec embedded in @p x is closed (is_tau_closed).
 	static result<bool> is_closed(const ba_t& x) { return is_tau_closed<BaseBAs...>(x); }
 
-	/// The literal of the tau one, `T`.
-	static std::string literal_one(tref) { return "T"; }
+	/// The literal of the tau one, `T`; of the set of every program, the
+	/// source `{T}:tau`, whose braces make the set of programs of T.
+	static std::string literal_one(tref type_tree) {
+		return type_tree && is_program_set_type<node_t>(type_tree)
+			? "{T}:tau" : "T";
+	}
 
-	/// The literal of the tau zero, `F`.
-	static std::string literal_zero(tref) { return "F"; }
+	/// The literal of the tau zero, `F`; of the empty set of programs,
+	/// the source `{F}:tau`.
+	static std::string literal_zero(tref type_tree) {
+		return type_tree && is_program_set_type<node_t>(type_tree)
+			? "{F}:tau" : "F";
+	}
 
 	/// The normal form of @p x (normalize_tau), or the normalizer's error.
 	static result<ba_t> normalize(const ba_t& x) { return normalize_tau(x); }
@@ -116,11 +129,17 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		result<ba_t> r;
 		TAU_TRY(tref n, normalize_for_splitter(x.nso_rr));
 		TAU_TRY(tref s, (tau_splitter<ba_t, BaseBAs...>(n, st)));
-		return r.with_value(ba_t(s));
+		return r.with_value(ba_t(x.kind, {}, s, nullptr));
 	}
 
-	/// The bf constant holding tau_splitter_one, the splitter of one.
-	static tref splitter_one(tref) {
+	/// The bf constant holding tau_splitter_one, the splitter of one, of
+	/// the type @p type_tree (tau when null).
+	static tref splitter_one(tref type_tree) {
+		if (type_tree && is_program_set_type<node_t>(type_tree))
+			return tau::get(tau::bf, tau::get_ba_constant(
+				typename tau::constant(ba_t::lift(
+					tau_splitter_one<BaseBAs...>())),
+				program_set_type<node_t>()));
 		return tau::get(tau::bf, tau::get_ba_constant(
 			typename tau::constant(tau_splitter_one<BaseBAs...>()),
 			tau_type<node_t>()));
@@ -140,11 +159,13 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// @p term unchanged: tau has no term simplification.
 	static result<tref> simplify_term(tref term) { return result<tref>{term}; }
 
-	/// Parses @p src as a tau spec (parse_tau); the type tree is unused.
+	/// Parses @p src as a tau spec, or, when @p type_tree is the type of
+	/// the sets of programs, as a closed term of type tau (parse_tau).
 	static result<typename node_t::constant_with_type>
-	parse(const std::string& src, tref)
+	parse(const std::string& src, tref type_tree)
 	{
-		return parse_tau<BaseBAs...>(src);
+		return parse_tau<BaseBAs...>(src,
+			type_tree && is_program_set_type<node_t>(type_tree));
 	}
 
 	/// Set tau's component-factoring switch, owned by tau_ba.h.

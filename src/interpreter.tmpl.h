@@ -2543,6 +2543,7 @@ result<interpreter<node>>
 	// selector outputs are registered like the CTL* witnesses below and
 	// never printed (is_excluded_output).
 	if (tau::get(spec).is(tau::bf)) {
+		TAU_TRY_VOID(program_set_as_specification<node>(spec));
 		TAU_TRY(auto expr, program_set_of_term<node>(spec));
 		TAU_TRY(auto compiled, compile_program_set<node>(expr));
 		LOG_DEBUG << "Program-set expression compiled for the run: "

@@ -146,7 +146,7 @@ static bool reads_definitions(tref t) {
 		return tau::get(n).is_ba_constant(); }))
 	{
 		const auto& tc = tau::get(c);
-		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		if (!is_spec_type<node>(tc.get_ba_type())) continue;
 		if (reads_definitions<node>(
 			node::ba::unpack_tau_ba(tc.get_ba_constant()))) return true;
 	}
@@ -169,7 +169,7 @@ static bool reads_input(tref t) {
 		return tau::get(n).is_ba_constant(); }))
 	{
 		const auto& tc = tau::get(c);
-		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		if (!is_spec_type<node>(tc.get_ba_type())) continue;
 		auto cst = tc.get_ba_constant();
 		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
 			e && reads_input<BAs...>(expanded_main(*e))) return true;
@@ -177,11 +177,38 @@ static bool reads_input(tref t) {
 	return false;
 }
 
+// Whether @p x is read as a set of programs: a program set always, a
+// formula outside an interpreter activity (ba_complement_program).
+template <typename... BAs>
+static bool program_reading(const tau_ba<BAs...>& x) {
+	return x.is_program_set() || ba_complement_program();
+}
+
+// The kind of the result of a binary operation on @p x and @p y. A formula
+// and a set are a type error that type inference refuses before any
+// operation runs; should they meet here, the report waits for the next
+// boundary and the formula is read as its set of programs.
+template <typename... BAs>
+static tau_ba_kind joined_kind(const tau_ba<BAs...>& x,
+	const tau_ba<BAs...>& y)
+{
+	if (x.is_program_set() == y.is_program_set()) return x.kind;
+	note_pending_failure(result<void>{}.with_error(code::type_error,
+		std::string(messages::formula_and_program_set_do_not_combine)));
+	return tau_ba_kind::program_set;
+}
+
+// The formula of @p x alone: its rules and main, without its term.
+template <typename... BAs>
+static tau_ba<BAs...> formula_part(const tau_ba<BAs...>& x) {
+	return tau_ba<BAs...>(x.nso_rr.rec_relations, x.nso_rr.main);
+}
+
 // Whether the element's term reads an input under the program reading:
 // then its decisions and its printing go through the term.
 template <typename... BAs>
 static bool has_input_term(const tau_ba<BAs...>& x) {
-	return ba_complement_program() && x.term
+	return program_reading(x) && x.term
 		&& reads_input<BAs...>(element_term_tree(x));
 }
 
@@ -290,7 +317,7 @@ template <typename... BAs>
 static bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one) {
 	using node = typename tau_ba<BAs...>::node;
 	using expr = program_set_expr<node>;
-	if (!ba_complement_program() || !x.term) return false;
+	if (!program_reading(x) || !x.term) return false;
 	auto e = program_set_of_term<node>(element_term_tree(x));
 	if (!e.has_value()) return note_pending_failure(std::move(e)), false;
 	expr pushed = nnf_program_set<node>(
@@ -307,15 +334,15 @@ static bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one) {
 template <typename... BAs>
 static bool term_outlives_main(const tau_ba<BAs...>& x, tref main) {
 	using node = typename tau_ba<BAs...>::node;
-	if (!ba_complement_program() || !x.term) return false;
+	if (!program_reading(x) || !x.term) return false;
 	if (!main) return true;
 	const auto& m = tree<node>::get(main);
 	return !((m.equals_F() || m.equals_T())
 		&& !decision_awaits_inputs(x, m.equals_T()));
 }
 
-// The term of the element: its own, else the constant `{main}:tau`, built
-// with the hooks off so that it stays a leaf.
+// The term of the element: its own, else the constant `{main}:tau` of its
+// formula, built with the hooks off so that it stays a leaf.
 template <typename... BAs>
 static tref element_term(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
@@ -323,7 +350,7 @@ static tref element_term(const tau_ba<BAs...>& x) {
 	if (tref t = element_term_tree(x); t) return t;
 	use_hooks_guard<node> hooks_off(false);
 	return tau::get(tau::bf, tau::get_ba_constant(
-		typename node::constant(x), tau_type<node>()));
+		typename node::constant(formula_part(x)), tau_type<node>()));
 }
 
 // The constant the term @p t is, when it is one tau constant.
@@ -551,6 +578,26 @@ tau_ba<BAs...>::tau_ba() : nso_rr() {}
 
 template <typename... BAs>
 requires BAsPack<BAs...>
+tau_ba<BAs...>::tau_ba(tau_ba_kind k, const rewriter::rules& rec_relations,
+	tref main, tref term)
+	: nso_rr(rec_relations, main ? tau::geth(main) : htref{}),
+	  term(term ? tau::geth(term) : htref{}), kind(k) {}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
+tau_ba<BAs...> tau_ba<BAs...>::lift(const tau_ba<BAs...>& f) {
+	if (f.is_program_set()) {
+		note_pending_failure(result<void>{}.with_error(code::type_error,
+			"braces make a set of programs of a term of type tau, not "
+			"of a set of programs"));
+		return f;
+	}
+	return tau_ba<BAs...>(tau_ba_kind::program_set, f.nso_rr.rec_relations,
+		tau_ba_detail::element_main(f), tau_ba_detail::element_term_tree(f));
+}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
 auto tau_ba<BAs...>::operator<=>(const tau_ba<BAs...>&) const = default;
 
 template <typename... BAs>
@@ -562,12 +609,14 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 	// of programs: one input path breaking it puts a program outside. The
 	// term `{x}:tau'` is kept beside the negation, and decides once the
 	// expression it ends up in reads an input (program_set.h).
-	if (ba_complement_program()) {
+	// A set of programs is always complemented as a set.
+	if (tau_ba_detail::program_reading(*this)) {
 		tref t = tau_ba_detail::complement_term(*this);
-		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t)) return *c;
+		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t))
+			return is_program_set() ? lift(*c) : *c;
 		auto nmain = to_nnf<node>(tau::build_wff_neg(
 			tau_ba_detail::normalized_main_or_own(*this)));
-		return tau_ba<BAs...>(nso_rr.rec_relations, nmain, t);
+		return tau_ba<BAs...>(kind, nso_rr.rec_relations, nmain, t);
 	}
 	auto nmain = tau::geth(to_nnf<node>(tau::build_wff_neg(
 		tau_ba_detail::normalized_main_or_own(*this))));
@@ -690,7 +739,7 @@ static result<void> own_starts_refusal(const tau_ba<BAs...>& x) {
 	using tau = tree<node>;
 	result<void> r;
 	tref t = element_term_tree(x);
-	if (!ba_complement_program() || !t || !x.nso_rr.rec_relations.empty()
+	if (!program_reading(x) || !t || !x.nso_rr.rec_relations.empty()
 		|| !tau::get(t).child_is(tau::bf_and)) return r;
 	auto& memo = detail::tau_decision_cache<node>::own_starts_refused();
 	if (auto it = memo.find(t); it != memo.end()) {
@@ -718,7 +767,8 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// When that compilation is refused, the element keeps the term and the
 	// conjunction, and its decision gives the refusal (own_starts_refusal).
 	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
-	if (ba_complement_program()) {
+	const tau_ba_kind k = tau_ba_detail::joined_kind(*this, other);
+	if (k == tau_ba_kind::program_set || ba_complement_program()) {
 		tref t;
 		{
 			use_hooks_guard<node> hooks_off(false);
@@ -746,14 +796,14 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 			use_hooks_guard<node> hooks_off(false);
 			auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
 				*this, other, lhs, rhs);
-			return tau_ba<BAs...>(rules,
+			return tau_ba<BAs...>(k, rules,
 				own ? own : tau::build_wff_and(lhs, rhs), t);
 		}
 	}
 	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
 		*this, other, lhs, rhs);
-	auto nmain = tau::geth(tau::build_wff_and(lhs, rhs));
-	return tau_ba<BAs...>(nrec_relations, nmain);
+	return tau_ba<BAs...>(k, nrec_relations, tau::build_wff_and(lhs, rhs),
+		nullptr);
 }
 
 template <typename... BAs>
@@ -765,11 +815,12 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 	// disjunction of the specifications does not say: the term is kept
 	// beside the disjunction, compiled with a selector when it decides
 	// (program_set.h).
-	if (ba_complement_program()) {
+	const tau_ba_kind k = tau_ba_detail::joined_kind(*this, other);
+	if (k == tau_ba_kind::program_set || ba_complement_program()) {
 		use_hooks_guard<node> hooks_off(false);
 		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
 			*this, other, lhs, rhs);
-		return tau_ba<BAs...>(rules, tau::build_wff_or(lhs, rhs),
+		return tau_ba<BAs...>(k, rules, tau::build_wff_or(lhs, rhs),
 			tau::build_bf_or(tau_ba_detail::element_term(*this),
 				tau_ba_detail::element_term(other)));
 	}
@@ -786,11 +837,12 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	// The symmetric difference holds a complement and a union: the term
 	// is kept beside it like theirs (program_set.h).
-	if (ba_complement_program()) {
+	const tau_ba_kind k = tau_ba_detail::joined_kind(*this, other);
+	if (k == tau_ba_kind::program_set || ba_complement_program()) {
 		use_hooks_guard<node> hooks_off(false);
 		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
 			*this, other, lhs, rhs);
-		return tau_ba<BAs...>(rules, tau::build_wff_xor(lhs, rhs),
+		return tau_ba<BAs...>(k, rules, tau::build_wff_xor(lhs, rhs),
 			build_bf_xor<node>(tau_ba_detail::element_term(*this),
 				tau_ba_detail::element_term(other)));
 	}
@@ -1399,7 +1451,7 @@ static bool reads_uconst(tref t) {
 		return tau::get(n).is_ba_constant(); }))
 	{
 		const auto& tc = tau::get(c);
-		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		if (!is_spec_type<node>(tc.get_ba_type())) continue;
 		auto cst = tc.get_ba_constant();
 		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
 			e && element_reads_uconst<BAs...>(*e)) return true;
@@ -1760,7 +1812,7 @@ static result<std::optional<tref>> rigid_semantic_negations(tref fm) {
 				: tau::build_wff_semantic_neg(psi)));
 		auto through_a_constant = [](tref n) {
 			const auto& c = tau::get(n);
-			if (!c.is_ba_constant() || !is_tau_type<node>(c.get_ba_type()))
+			if (!c.is_ba_constant() || !is_spec_type<node>(c.get_ba_type()))
 				return false;
 			auto v = c.get_ba_constant();
 			auto* e = std::get_if<tau_ba<BAs...>>(&v);
@@ -2526,7 +2578,7 @@ std::optional<tau_ba<BAs...>> tau_map_parameter_formulas(
 	tref new_main = transform(main);
 	tref new_term = term ? transform(term) : nullptr;
 	if (new_main == main && new_term == term) return std::nullopt;
-	return tau_ba<BAs...>({}, new_main, new_term);
+	return tau_ba<BAs...>(x.kind, {}, new_main, new_term);
 }
 
 template <typename... BAs>
@@ -2548,7 +2600,7 @@ bool operator==(const bool& b, const tau_ba<BAs...>& other) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
-	return lhs.nso_rr.main == rhs.nso_rr.main &&
+	return lhs.kind == rhs.kind && lhs.nso_rr.main == rhs.nso_rr.main &&
 		lhs.nso_rr.rec_relations == rhs.nso_rr.rec_relations &&
 		tau_ba_detail::element_term_tree(lhs)
 			== tau_ba_detail::element_term_tree(rhs);
@@ -2595,10 +2647,12 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 		result<tau_ba<BAs...>> r;
 		auto zero = fm.is_zero();
 		if (zero.has_value() && zero.value())
-			return r.with_value(tau_ba<BAs...>(tree<node>::_F()));
+			return r.with_value(tau_ba<BAs...>(fm.kind, {},
+				tree<node>::_F(), nullptr));
 		auto one = zero.has_value() ? fm.is_one() : result<bool>{};
 		if (one.has_value() && one.value())
-			return r.with_value(tau_ba<BAs...>(tree<node>::_T()));
+			return r.with_value(tau_ba<BAs...>(fm.kind, {},
+				tree<node>::_T(), nullptr));
 		for (auto* d : { &zero, &one }) if (!d->has_value()) {
 			report rep = std::move(*d).report();
 			rep.demote_errors_to_warnings();
@@ -2611,9 +2665,9 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// the term decides. A main of F or T that no input changes is the
 	// element in every expression.
 	auto with_term = [&](tref main) {
-		if (!tau_ba_detail::term_outlives_main(fm, main))
-			return tau_ba<BAs...>(tree<node>::geth(main));
-		return tau_ba<BAs...>(rewriter::rules{}, main, fm.term->get());
+		return tau_ba<BAs...>(fm.kind, {}, main,
+			tau_ba_detail::term_outlives_main(fm, main)
+				? fm.term->get() : nullptr);
 	};
 	// The main tref identifies the constant only when it carries no rec
 	// relations and calls no definition, so only that case may use the memo.
@@ -2704,7 +2758,7 @@ result<tau_ba<BAs...>> splitter(const tau_ba<BAs...>& fm, splitter_type st) {
 			"a program-set expression over inputs has no splitter");
 	TAU_TRY(tref n, normalize_for_splitter<node>(fm.nso_rr));
 	TAU_TRY(tref s, (tau_splitter<tau_ba<BAs...>, BAs...>(n, st)));
-	return r.with_value(tau_ba<BAs...>(tree<node>::geth(s)));
+	return r.with_value(tau_ba<BAs...>(fm.kind, {}, s, nullptr));
 }
 
 template <typename... BAs>
@@ -2763,12 +2817,130 @@ static tau_ba<BAs...> element_of_expr(
 	return tau_ba<BAs...>();
 }
 
+// The negation, and the conjunction, disjunction or exclusive or (@p
+// build) of formulas: their temporal quantifiers normalized, their rules
+// merged.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static tau_ba<BAs...> formula_not(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	return tau_ba<BAs...>(x.nso_rr.rec_relations, to_nnf<node>(
+		tau::build_wff_neg(normalized_main_or_own(x))));
+}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
+static tau_ba<BAs...> formula_binary(const tau_ba<BAs...>& x,
+	const tau_ba<BAs...>& y, tref (*build)(tref, tref))
+{
+	tref lhs = normalized_main_or_own(x), rhs = normalized_main_or_own(y);
+	auto rules = merge_rules_by_name<BAs...>(x, y, lhs, rhs);
+	return tau_ba<BAs...>(rules, build(lhs, rhs));
+}
+
+// The formula a closed term @p t of type tau stands for, its operators
+// read as those of formulas; an error when @p t is no such term. A leaf
+// that type inference left untyped is a formula constant, read from its
+// source.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static result<tau_ba<BAs...>> formula_of_term(tref t) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	result<tau_ba<BAs...>> r;
+	auto refuse = [&](tref at) {
+		return r.with_error(code::type_error,
+			"Braces make a set of programs only around a closed term "
+			"of type tau, a Boolean combination of tau constants; "
+			"found " + truncate_for_message(tau::get(at).to_str()));
+	};
+	const auto& n = tau::get(t);
+	if (!n.is(tau::bf) || !n.has_child()) return refuse(t);
+	const auto& c = n[0];
+	if (c.is(tau::bf_t)) return r.with_value(tau_ba<BAs...>(tau::_T()));
+	if (c.is(tau::bf_f)) return r.with_value(tau_ba<BAs...>(tau::_F()));
+	if (c.is_ba_constant()) {
+		const size_t ty = c.get_ba_type();
+		if (c.data() == 0 && c.has_child()
+			&& c.first_tree().is(tau::source)
+			&& (!ty || is_untyped<node>(ty)))
+		{
+			TAU_TRY(auto parsed, parse_tau<BAs...>(
+				c.first_tree().get_string()));
+			auto* e = std::get_if<tau_ba<BAs...>>(&parsed.first);
+			if (!e || e->is_program_set()) return refuse(t);
+			return r.with_value(formula_part(*e));
+		}
+		if (!is_tau_type<node>(ty)) return refuse(t);
+		auto cst = c.get_ba_constant();
+		auto* e = std::get_if<tau_ba<BAs...>>(&cst);
+		if (!e || e->is_program_set()) return refuse(t);
+		return r.with_value(formula_part(*e));
+	}
+	auto operand = [&](size_t i) {
+		return formula_of_term<BAs...>(c.child(i));
+	};
+	if (c.is(tau::bf_neg)) {
+		TAU_TRY(auto a, operand(0));
+		return r.with_value(formula_not(a));
+	}
+	tref (*build)(tref, tref) = nullptr;
+	if (c.is(tau::bf_and)) build = [](tref a, tref b) {
+		return tau::build_wff_and(a, b); };
+	else if (c.is(tau::bf_or)) build = [](tref a, tref b) {
+		return tau::build_wff_or(a, b); };
+	else if (c.is(tau::bf_xor)) build = [](tref a, tref b) {
+		return tau::build_wff_xor(a, b); };
+	else return refuse(t);
+	// tau_ba is not assignable (const members): accumulate by emplace
+	std::optional<tau_ba<BAs...>> acc;
+	{
+		TAU_TRY(auto first, operand(0));
+		acc.emplace(std::move(first));
+	}
+	for (size_t i = 1; i < c.children_size(); ++i) {
+		TAU_TRY(auto next, operand(i));
+		acc.emplace(formula_binary(*acc, next, build));
+	}
+	return r.with_value(std::move(*acc));
+}
+
+// Prints the set expression @p t: each leaf as braces around its formula
+// constant, `{ { A }:tau }`, so that the text reads back as the same set.
+template <typename... BAs>
+static void print_set_term(std::ostream& os, tref t) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	const auto& n = tau::get(t);
+	if (!n.is(tau::bf) || !n.has_child()) { os << n; return; }
+	const auto& c = n[0];
+	auto binary = [&](const char* op) {
+		os << "(";
+		for (size_t i = 0; i < c.children_size(); ++i) {
+			if (i) os << " " << op << " ";
+			print_set_term<BAs...>(os, c.child(i));
+		}
+		os << ")";
+	};
+	if (c.is(tau::bf_neg)) {
+		print_set_term<BAs...>(os, c.child(0));
+		os << "'";
+	}
+	else if (c.is(tau::bf_and)) binary("&");
+	else if (c.is(tau::bf_or)) binary("|");
+	else if (c.is(tau::bf_xor)) binary("^");
+	else if (c.is(tau::bf_t)) os << "{ {T}:tau }";
+	else if (c.is(tau::bf_f)) os << "{ {F}:tau }";
+	else os << "{ " << n << " }";
+}
+
 } // namespace tau_ba_detail
 
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
-	parse_tau(const std::string& src)
+	parse_tau(const std::string& src, bool as_program_set)
 {
 	using node = tau_lang::node<tau_ba<BAs...>, BAs...>;
 	result<typename node::constant_with_type> r;
@@ -2779,6 +2951,38 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 			std::variant<tau_ba<BAs...>, BAs...>(std::move(e)),
 			tau_type<node>() });
 	};
+	const auto body = classify_brace_body(src);
+	if (body == brace_body_kind::open_lift)
+		return r.with_error(code::type_error, "Braces make a set of "
+			"programs only around a closed term of type tau; { "
+			+ truncate_for_message(src) + " } holds a variable, a "
+			"stream or an uninterpreted constant");
+	if (as_program_set) {
+		if (body != brace_body_kind::lift)
+			return r.with_error(code::type_error, std::string(
+				messages::formula_and_program_set_do_not_combine)
+				+ "; { " + truncate_for_message(src)
+				+ " } is a formula");
+		tref t = nullptr;
+		{
+			// the operators are those of formulas, applied below
+			use_hooks_guard<node> hooks_off(false);
+			typename tau::get_options term_opts{
+				.parse = { .start = tau::bf } };
+			auto term = r.merge_take(tau::get(src, term_opts));
+			if (!term || !*term) {
+				if (!r.has_error()) r.error(code::parse_error,
+					"Failed to parse a set of programs");
+				return r;
+			}
+			t = *term;
+		}
+		TAU_TRY(auto f, tau_ba_detail::formula_of_term<BAs...>(t));
+		return r.with_value(typename node::constant_with_type{
+			std::variant<tau_ba<BAs...>, BAs...>(
+				tau_ba<BAs...>::lift(f)),
+			program_set_type<node>() });
+	}
 	// The bare constant `1` or `0` written as a value of type tau: the
 	// term form's one or zero (decision 12), which prints back as it is.
 	auto bare_constant = [](tref t) -> std::optional<bool> {
@@ -2840,6 +3044,18 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::ostream& operator<<(std::ostream& os, const tau_ba<BAs...>& rs) {
+	// A set of programs prints as its set expression, each leaf as braces
+	// around its formula constant, so that it reads back as a set.
+	if (rs.is_program_set()) {
+		const bool by_term = rs.term && (tau_ba_detail::has_input_term(rs)
+			|| tau_ba_detail::has_term_constant(rs)
+			|| tau_ba_detail::term_outlives_main(rs,
+				tau_ba_detail::element_main(rs)));
+		tau_ba_detail::print_set_term<BAs...>(os, by_term ? rs.term->get()
+			: tau_ba_detail::element_term(
+				tau_ba_detail::formula_part(rs)));
+		return os;
+	}
 	// The term is what the element means; its main is only the
 	// trace-level reading. That holds for a term over inputs, and for a
 	// complement or a union over none: the copier `o1[t] = i1[t]` is in

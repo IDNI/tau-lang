@@ -1636,9 +1636,19 @@ void inference_error_message(
 			? " (" + element_of(inference_err.other) + " has "
 				+ expected + ")"
 			: std::string();
+		// a formula and a set of programs: say how to make the formula
+		// a set (program_set_type.h)
+		auto is_pair = [](size_t a, size_t b) {
+			return is_tau_type<node>(a) && is_program_set_type<node>(b);
+		};
+		const bool formula_and_set =
+			is_pair(inference_err.expected, inference_err.found)
+			|| is_pair(inference_err.found, inference_err.expected);
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
-			+ ", expected " + expected + ", found " + found + source);
+			+ ", expected " + expected + ", found " + found + source
+			+ (formula_and_set ? ". " + std::string(messages::
+				formula_and_program_set_do_not_combine) : ""));
 		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
 		else if (inference_err.detail.has_error())
 			LOG_ERROR << inference_err.detail;
@@ -3602,6 +3612,28 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::erase_if(n_global_scope, [&written](const auto& entry) {
 		return written.contains(head_name_sid<node>(entry.first));
 	});
+
+	// A set of programs is written as braces around a closed term; no
+	// variable or stream holds one (program_set_type.h), also not a
+	// stream declared and never used, whose type is only in the scope.
+	tref set_var = tau::get(new_n).find_top([](tref t) {
+		return tau::get(t).is(tau::variable)
+			&& is_program_set_type<node>(tau::get(t).get_ba_type()); });
+	if (!set_var) for (const auto& [var, type] : n_global_scope)
+		if (tau::get(var).is(tau::variable)
+			&& is_program_set_type<node>(type)) { set_var = var; break; }
+	if (set_var) {
+		const std::string msg = std::string(
+			messages::no_variable_holds_a_program_set) + ": "
+			+ truncate_for_message(TAU_TO_STR(set_var))
+			+ ". A set of programs is written as braces around a "
+			"closed term of type tau, as in {{A}}";
+		if (options.diagnostics)
+			options.diagnostics->error(code::type_error, msg);
+		else LOG_ERROR << msg << "\n";
+		return
+			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+	}
 
 	LOG_DEBUG << "BA types inferred: " << LOG_VAL(new_n);
 	LOG_TRACE << "infer_ba_types/new_n: " << LOG_VAL(new_n);
