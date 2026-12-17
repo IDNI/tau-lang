@@ -388,7 +388,11 @@ arithmetic form (NORMALIZE_ARITH, §3):
       elaborated input that is exact (3 ⊟ 5 is 2ⁿ − 2), although the
       construction hooks keep an underflowing constant difference symbolic
       while arithmetic is widened
-    WIDTH 1: on an arithmetic type of width 1, ⊞ and ⊟ are + and × is ·;
+    WIDTH 1: on an arithmetic type of width 1 every arithmetic operator is
+      a Boolean one: ⊞ and ⊟ are +, × is ·, min is · and max is ∪;
+      a ≪ b, a ≫ b and a % b are a·b′ — a shift by 1 clears the bit, a
+      remainder by 1 is 0 and by 0 is a; a / b is a ∪ b′ — by 1 it is a,
+      by 0 it is 1, the type's all ones.
       NORMALIZE_ARITH rewrites them so, and the term, now Boolean, goes to
       SIMPLIFY_TERM whole — it has no form. Met in the
       plain regime only: phase 1 simplifies every atom before the first BDD
