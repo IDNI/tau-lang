@@ -52,9 +52,6 @@ struct messages {
 	static constexpr sv input_and_output_on_one_file
 		= "an input and an output stream name the same file";
 	static constexpr sv auto_continue_is_false = "Auto continue is false";
-	static constexpr sv program_set_nested_tau
-		= "a constant of type tau (a quotation nested in a quotation is "
-		  "not supported)";
 	static constexpr sv tau_meet_own_starts_refused
 		= "an intersection of tau constants whose specifications start at "
 		  "different steps is decided with the start of each kept, and "
@@ -189,14 +186,12 @@ void note_pending_failure(result<T>&& r) {
 	if (r.has_error()) note_pending_report(std::move(r).report());
 }
 
-/// @brief Whether @p msg refuses a tau constant: a program-set literal that
-/// holds a constant of type tau (messages::program_set_nested_tau), or an
-/// intersection whose operands start at different steps and whose
-/// program-set expression is refused (messages::tau_meet_own_starts_refused).
+/// @brief Whether @p msg refuses a tau constant: an intersection whose
+/// operands start at different steps and whose program-set expression is
+/// refused (messages::tau_meet_own_starts_refused).
 inline bool names_tau_constant_refusal(std::string_view msg) {
-	return msg.find(messages::program_set_nested_tau) != std::string::npos
-		|| msg.find(messages::tau_meet_own_starts_refused)
-			!= std::string::npos;
+	return msg.find(messages::tau_meet_own_starts_refused)
+		!= std::string::npos;
 }
 
 /// @brief Whether @p rep holds the error of a refused tau constant
