@@ -276,6 +276,30 @@ if(NOT WIN32)
 		FAIL_REGEX "REALIZABLE \\(data game\\)|UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
 endif()
 
+# A label is read into all its cubes, however many there are: a label over
+# many propositions has thousands. The stub tests/repl/stubs/wide_labels
+# prints each label of ltlsynt's answer as 600 copies of itself, the same
+# label with 600 times its products. The data game reads the game so
+# written, `realizable` checks its verdict on a program of the strategy so
+# written, and `run` plays it (past 512 cubes a label left the game
+# undecided, and the strategy with no program).
+if(NOT WIN32)
+	set(_wide "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/wide_labels PATH=${TAU_STORE_SPOT_PATH}$PATH")
+	set(_wide_spec "(G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)")
+	add_raw_repl_test(ltl_data_game-wide_game_labels_are_read
+		"TAU_STUB_WIDE=game ${_wide} ${TAU_RUN} -e \"realizable ${_wide_spec}\""
+		"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n.*%1: T\n"
+		FAIL_REGEX "UNKNOWN|Error|contradicts|Aborted|core dumped" REQUIRES ltlsynt)
+	add_raw_repl_test(ltl_data_game-wide_labels_are_realizable
+		"TAU_STUB_WIDE=both ${_wide} ${TAU_RUN} -e \"realizable ${_wide_spec}\""
+		"\\] REALIZABLE[^\n]*\n.*%1: T\n"
+		FAIL_REGEX "UNKNOWN|Error|contradicts|cubes|Aborted|core dumped" REQUIRES ltlsynt)
+	add_raw_repl_test(ltl_data_game-wide_labels_run
+		"printf 'run 3 steps ${_wide_spec}.\\n1\\n0\\n1\\nq\\n' | TAU_STUB_WIDE=both ${_wide} ${TAU_RUN} -X"
+		"o1\\[0\\] := 1\n.*o1\\[2\\] := 1\n"
+		FAIL_REGEX "not executable|no strategy|contradicts|cubes|Error|Aborted|core dumped" REQUIRES ltlsynt)
+endif()
+
 # An output that keeps moving towards a bound takes the simplest rational of
 # the gap left. With midpoints its denominator doubled at every step.
 add_repl_test(ltl_data_game-qlt_run_towards_a_bound_keeps_going

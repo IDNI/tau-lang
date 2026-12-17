@@ -354,12 +354,6 @@ void api<node>::set_ltl_ctl_star_tableau_max_states(size_t n) {
 }
 
 template <NodeType node>
-void api<node>::set_ltl_guard_max_cubes(size_t n) {
-	option_change_guard<node> guard;
-	ltl_guard_max_cubes_param = api_count_param(n);
-}
-
-template <NodeType node>
 void api<node>::set_ltl_max_refinement_rounds(size_t n) {
 	option_change_guard<node> guard;
 	ltl_max_refinement_rounds_param = api_count_param(n);
@@ -610,9 +604,6 @@ size_t api<node>::get_ltl_ctl_star_tableau_max_states() {
 }
 
 template <NodeType node>
-size_t api<node>::get_ltl_guard_max_cubes() { return ltl_guard_max_cubes(); }
-
-template <NodeType node>
 size_t api<node>::get_ltl_max_refinement_rounds() {
 	return ltl_max_refinement_rounds();
 }
@@ -733,8 +724,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "ltl_ctl_star_tableau_max_states",
 			&a::set_ltl_ctl_star_tableau_max_states,
 			&a::get_ltl_ctl_star_tableau_max_states },
-		{ "ltl_guard_max_cubes", &a::set_ltl_guard_max_cubes,
-			&a::get_ltl_guard_max_cubes },
 		{ "ltl_max_refinement_rounds", &a::set_ltl_max_refinement_rounds,
 			&a::get_ltl_max_refinement_rounds },
 		{ "ltl_self_check_steps", &a::set_ltl_self_check_steps,

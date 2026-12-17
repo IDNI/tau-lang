@@ -1541,7 +1541,7 @@ static tref mealy_one_hot(const std::vector<std::string>& sv) {
 }
 
 // The data atoms over an output that every edge of `sol` implies, with the
-// polarity each edge gives them; none when a label passes the cube cap.
+// polarity each edge gives them; none when a label does not read.
 template <NodeType node>
 static result<std::vector<std::pair<tref, bool>>>
 	mealy_common_output_literals(const ltl_aba_solution<node>& sol)

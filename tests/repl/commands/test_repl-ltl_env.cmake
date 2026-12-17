@@ -280,9 +280,10 @@ add_repl_test(ltl_env-ctl_star_tableau_max_states_flag_beats_env
 add_repl_test(ltl_env-hoa_max_states_flag_rejects_garbage
 	"get ltl-hoa-max-states" "does not take the value.*name=ltl-hoa-max-states" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-hoa-max-states abc)
-add_repl_test(ltl_env-guard_max_cubes_env_is_the_fallback
-	"get ltl-guard-max-cubes" "ltl-guard-max-cubes: *6" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_GUARD_MAX_CUBES=6)
+# ltl-guard-max-cubes is gone, and so is its variable: nothing reads it.
+add_repl_test(ltl_env-guard_max_cubes_env_is_not_read "sat T" ": T" NO_TRACE
+	ENV TAU_LTL_GUARD_MAX_CUBES=abc
+	FAIL_REGEX "ltl-guard-max-cubes|TAU_LTL_GUARD_MAX_CUBES")
 add_repl_test(ltl_env-refinement_rounds_env_is_the_fallback
 	"get ltl-refinement-rounds" "ltl-refinement-rounds: *5" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_REFINEMENT_ROUNDS=5)

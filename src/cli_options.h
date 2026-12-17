@@ -181,7 +181,6 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "max-constant-size", { "", 'u' } }, { "cache-bound", { "", 'A' } },
 	{ "ltl-alg", { "", 'L' } },
 	{ "ltl-hoa-max-states", { "", 'Y' } },
-	{ "ltl-guard-max-cubes", { "", 'U' } },
 	{ "ltl-refinement-rounds", { "", 'D' } },
 	{ "ltl-window-max-paths", { "", 'O' } },
 	{ "tref-budget", { "", 'y' } }, { "tref-budget-soft", { "", 'C' } },
