@@ -535,3 +535,62 @@ add_repl_test(start_at_zero-user_mark_name_refused_beside_mark
 add_repl_test(start_at_zero-user_mark_name_refused_alone
 	"sat o__zero_0[0] != 1"
 	"reserved internal prefix \\(name=o__zero_0\\)" FAIL_REGEX "${_zero_verdict}")
+
+# ── an update revising a part that reads back ───────────────────────────────
+
+# The update G(o1[t]:bv[2] > 0), written at step 2, takes effect at step 3,
+# its own step 0. The revised specification keeps it in that frame, beside
+# the running part that reads o2 one step back: it is printed reading o1 at
+# t (as o1[t] > 0 or the same o1[t] != 0), never at t-1, and o1 is nonzero
+# once the revision holds.
+add_multiline_repl_test(start_at_zero-revision_keeps_the_update_frame
+	"Updated specification \\([0-9]+ chars\\): [^\n]*o1\\[t\\]:bv\\[2\\] (!=|>) 0[^\n]*\n.*o1\\[4\\] := [123]\n"
+	STDIN "run 5 steps G([t > 0] -> (u[t] = i1[t] && o1[t]:bv[2] = o2[t-1]:bv[2])) .\\nF.\\nG(o1[t]:bv[2] > 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[t-1\\]:bv\\[2\\] (!=|>) 0|o1\\[4\\] := 0|no update was performed")
+
+# ── always statements in two clauses of a disjunction ───────────────────────
+
+# Each always statement starts at step 0 in its own clause. The first clause
+# asks o1 = 0 at every step and o1 != 0 at some step; the second asks
+# o2 = 0 from step 0 on (its step 0 reads o2 before step 0) and o2 != 0 at
+# some step. Both contradict themselves whatever value the read before
+# step 0 takes: F.
+set(_two_clauses "((G o1[t]:sbf = 0) && (F (o1[t]:sbf != 0 && o3[t]:sbf = 0))) || ((G o2[t-1]:sbf = 0) && (F o2[t]:sbf != 0))")
+add_repl_test(start_at_zero-always_statements_in_two_clauses
+	"sat ${_two_clauses}"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror")
+# its conjunctive normal form, taken from the history, reads back: refused,
+# never decided as one statement over both clauses
+add_repl_test(start_at_zero-always_statements_in_two_clauses_cnf_refused
+	"cnf ${_two_clauses} . sat %"
+	"${_derived_refused}"
+	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
+
+# ── a negated conjunction of always statements beside the same statements ───
+
+# Under the negation each always statement starts at step 0 as well, so the
+# formula reads (F o1 != 0 || F o2[t-1] != 0) && G o1 = 0 && G o2[t-1] = 0.
+# The two occurrences of o2[t-1] at step 0 stand for values of their own:
+# both true leave the formula satisfiable, so the choice decides it, and it
+# is refused naming the read, as the same formula typed in negation normal
+# form is.
+add_repl_test(start_at_zero-negated_conjunction_of_always_statements_refused
+	"sat !((G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)) && (G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)"
+	"o2\\[t-1\\][^\n]*reads? before step 0" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-negated_conjunction_of_always_statements_nnf_refused
+	"sat ((F o1[t]:sbf != 0) || (F o2[t-1]:sbf != 0)) && (G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)"
+	"o2\\[t-1\\][^\n]*reads? before step 0" FAIL_REGEX "${_zero_verdict}")
+
+# ── a TLSF import has no free time ──────────────────────────────────────────
+
+# TLSF has no time variable: a guarantee outside every temporal operator is
+# read at step 0, so the import writes it at the fixed step 0, never at a
+# relative step that would be too open, and the fixed step is decided as
+# written.
+add_raw_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { g; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf; r=$?; rm -rf $d; exit $r"
+	"\\(always \\(g\\[0\\]:bv\\[1\\] = 1\\)\\)"
+	FAIL_REGEX "g\\[t\\]|too open|rror" REQUIRES hostfs bv)
+add_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step_decided
+	"sat always (g[0]:bv[1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|too open|not supported|rror" REQUIRES bv)
