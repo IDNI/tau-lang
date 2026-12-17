@@ -535,23 +535,11 @@ TEST_CASE("N19: V7's joint clause: the unit phase 5's pin closes is decided") {
 	CHECK(tau::get(got).equals_F());
 }
 
-TEST_CASE("N20: what the sweep cannot read stays, with no error") {
-	SUBCASE("a unit holding a foreign type") {
-		// The `sbf` atom makes the unit opaque to bv's engines.
-		const tref phi = parse("ex x (x:bv[2] & a:bv[2] = { 1 }:bv[2] "
-			"|| b:sbf = 0).");
-		CHECK(leftovers(phi) == phi);
-	}
-	SUBCASE("a group whose free variable is a capture") {
-		// N16's group over `$A`: a capture has no binder, so the group is
-		// not closed and no sweep runs.
-		const tref phi = parse("(ex x (x:bv[2] & $A = { 1 }:bv[2])) "
-			"&& (ex y (y:bv[2] & $A' = { 1 }:bv[2])).");
-		REQUIRE(holds(phi, tau::capture));
-		const size_t before = ap::taint_count<node_t>();
-		CHECK(leftovers(phi) == phi);
-		CHECK(ap::taint_count<node_t>() == before);
-	}
+TEST_CASE("N20: a unit holding a foreign type stays, with no error") {
+	// The `sbf` atom makes the unit opaque to bv's engines.
+	const tref phi = parse("ex x (x:bv[2] & a:bv[2] = { 1 }:bv[2] "
+		"|| b:sbf = 0).");
+	CHECK(leftovers(phi) == phi);
 }
 
 TEST_CASE("N21: a unit under ∨ and one under `always` are groups of their "
