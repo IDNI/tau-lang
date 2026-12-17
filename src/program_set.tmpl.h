@@ -278,6 +278,17 @@ program_set_expr<node> nnf_program_set(const program_set_expr<node>& e) {
 
 namespace program_set_detail {
 
+// Whether the literals prepared now are the formula of a constant of type
+// tau under its zero test, which reads a stream at a fixed step before step
+// 0 as a value of the past the system chooses (README "Pointwise revision
+// details"). The condition of such a constant on its uninterpreted
+// constants (tau_zero_condition) decides it as the literal of a set of
+// programs; that literal keeps the reading of the zero test, and is not
+// refused as one that a program plays from step 0 (prepare_literal).
+// tau_zero_condition sets it for the element it decides: false for a set
+// of programs, which keeps that refusal.
+inline thread_local bool zero_test_literal = false;
+
 // The literal @p spec with its calls of the session's definitions expanded
 // (apply_defs_to_spec), or the error of a call no definition applies to.
 // Its own definitions were applied when it was read (spec_of_constant).
@@ -331,9 +342,11 @@ result<tref> prepare_literal(tref spec) {
 	// is anchored there, as a specification is, and a read at a fixed step
 	// before step 0 is refused as there (stream_before_start_message): no
 	// program plays that step. The emptiness of a set is no zero test of a
-	// constant of type tau, whose past the system chooses.
+	// constant of type tau, whose past the system chooses: such a test
+	// keeps its reading (zero_test_literal).
 	for (tref v : tau::get(spec).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
+		if (!zero_test_literal && is_io_initial<node>(v)
+			&& get_io_time_point<node>(v) < 0)
 			return r.with_error(code::unsupported_operation, "a "
 				"program-set literal is a specification its programs "
 				"play from step 0: the stream position "
