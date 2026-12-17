@@ -2182,11 +2182,13 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 	}
 
 	// The equations are related by the variables they had before an
-	// assumption added its own, whichever way the variables sort.
+	// assumption added its own, whichever way the variables sort. The
+	// formulas are bare: squeeze_absorb does not enter a temporal
+	// quantifier, so below `always` nothing would be squeezed.
 	TEST_CASE("absorbed equations are squeezed whatever the assumption's variable sorts as") {
 		for (const char* src : {
-			"always (axy != 0 || (xy = 0 && yz = 0)).",
-			"always (zxy != 0 || (xy = 0 && yw = 0))." })
+			"axy != 0 || (xy = 0 && yz = 0).",
+			"zxy != 0 || (xy = 0 && yw = 0)." })
 		{
 			const std::string input = src;
 			CAPTURE(input);
@@ -2201,7 +2203,7 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 
 	// Control: equations sharing no variable stay apart.
 	TEST_CASE("absorbed equations with no common variable stay apart") {
-		tref fm = sa_main("always (axy != 0 || (xy = 0 && zw = 0)).");
+		tref fm = sa_main("axy != 0 || (xy = 0 && zw = 0).");
 		tref res = squeeze_absorb<node_t>(fm);
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).select_all([](tref n) {
