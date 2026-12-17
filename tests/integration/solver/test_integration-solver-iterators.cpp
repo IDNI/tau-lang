@@ -757,16 +757,25 @@ namespace idni::tau_lang {
 struct quad {
 	static constexpr const char* names[] = { "0", "a", "b", "1" };
 	unsigned v = 0;
+	// Copies made of a quad, so that a test can tell whether the constant
+	// pool copies the values it holds; moves are not counted.
+	static inline size_t copies = 0;
+	quad() = default;
+	explicit quad(unsigned value) : v(value) {}
+	quad(const quad& other) : v(other.v) { ++copies; }
+	quad(quad&&) = default;
+	quad& operator=(const quad&) = default;
+	quad& operator=(quad&&) = default;
 
 	auto operator<=>(const quad&) const = default;
 	// declaring operator==(bool) below would otherwise suppress this
 	bool operator==(const quad&) const = default;
 	bool operator==(bool b) const { return v == (b ? 3u : 0u); }
 
-	quad operator~() const { return { ~v & 3u }; }
-	quad operator&(const quad& o) const { return { v & o.v }; }
-	quad operator|(const quad& o) const { return { v | o.v }; }
-	quad operator^(const quad& o) const { return { v ^ o.v }; }
+	quad operator~() const { return quad{ ~v & 3u }; }
+	quad operator&(const quad& o) const { return quad{ v & o.v }; }
+	quad operator|(const quad& o) const { return quad{ v | o.v }; }
+	quad operator^(const quad& o) const { return quad{ v ^ o.v }; }
 	quad operator+(const quad& o) const { return *this ^ o; }
 };
 
@@ -1049,6 +1058,53 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 
 	TEST_CASE("quad is not atomless") {
 		CHECK_FALSE( pack_type_is_atomless<qnode>(quad_type_id()) );
+	}
+
+	// The pool hands out the values it holds by reference: interning a
+	// value it has and hashing a node that names one copy no value.
+	TEST_CASE("a pool hit and a node hash read the constant without copying it") {
+		const qnode::constant value{ quad{ 1 } };
+		const size_t type = quad_type_id();
+		const tref pooled = ba_constants<qnode>::get(value, type);
+		REQUIRE( pooled != nullptr );
+		const auto& v = qtau::get(pooled).value;
+		quad::copies = 0;
+		CHECK( ba_constants<qnode>::get(value, type) == pooled );
+		CHECK( quad::copies == 0 );
+		quad::copies = 0;
+		CHECK( v.hashit() == v.hash );
+		CHECK( quad::copies == 0 );
+		quad::copies = 0;
+		const auto shared = qtau::get(pooled).get_ba_constant_shared();
+		// compared before CHECK, which might copy what it prints
+		const bool read_back = std::get<quad>(*shared) == quad{ 1 };
+		CHECK( quad::copies == 0 );
+		CHECK( read_back );
+	}
+
+	// Control: the answers of the pool stay as they were. Another value
+	// gets another node, a hit the same one, and both read back as
+	// interned, by copy as well as shared.
+	TEST_CASE("the pool keeps one node per value and reads each back") {
+		const size_t type = quad_type_id();
+		const tref a = ba_constants<qnode>::get(qnode::constant{ quad{ 1 } },
+			type);
+		const tref b = ba_constants<qnode>::get(qnode::constant{ quad{ 2 } },
+			type);
+		REQUIRE( a != nullptr );
+		REQUIRE( b != nullptr );
+		CHECK( a != b );
+		CHECK( ba_constants<qnode>::get(qnode::constant{ quad{ 2 } }, type)
+			== b );
+		const size_t id = qtau::get(b).get_ba_constant_id();
+		auto copy = ba_constants<qnode>::get(id);
+		REQUIRE( copy.has_value() );
+		CHECK( std::get<quad>(copy.value()) == quad{ 2 } );
+		auto shared = ba_constants<qnode>::get_shared(id);
+		REQUIRE( shared.has_value() );
+		CHECK( std::get<quad>(*shared.value()) == quad{ 2 } );
+		CHECK( std::get<quad>(qtau::get(a).get_ba_constant()) == quad{ 1 } );
+		CHECK_FALSE( ba_constants<qnode>::get_shared(0).has_value() );
 	}
 
 	// x != 0 and x' != 0 ask for a value strictly inside 1: the minterms x

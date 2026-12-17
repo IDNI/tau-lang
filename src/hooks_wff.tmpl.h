@@ -86,7 +86,7 @@ static std::optional<tref> split_on_two_valued_constant(tref atom) {
 				return ba_descriptor<BA, node>::one_condition(a);
 			else return result<std::optional<tref>>{
 				std::optional<tref>{} };
-		}, c.get_ba_constant());
+		}, *c.get_ba_constant_shared());
 		if (!oc.has_value()) {
 			note_pending_failure(std::move(oc));
 			continue;
