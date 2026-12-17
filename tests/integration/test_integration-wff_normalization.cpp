@@ -1165,6 +1165,31 @@ TEST_SUITE("Normalizer entry points") {
 		CHECK( !ne.value() );
 	}
 
+	// g(0) & g(1)' is not 0: it is 1 where g is the complement. No meaning
+	// tried before (each call a value of its own, the constants, the
+	// projections) told the two apart, and the equality was an error. Read
+	// by its corners, a call of a function on Boolean arguments is exact.
+	TEST_CASE("are_bf_equal reads calls by their corners") {
+		tref fm = main_of("g(y:sbf) = 0:sbf.");
+		tref call = tau::get(fm).find_top(is_child<node_t, tau::bf_ref>);
+		REQUIRE( call != nullptr );
+		tref y = tau::get(call).find_top(is_child<node_t, tau::variable>);
+		REQUIRE( y != nullptr );
+		const size_t type = tau::get(call).get_ba_type();
+		tref at0 = rewriter::replace<node_t>(call, y, tau::_0(type));
+		tref at1 = rewriter::replace<node_t>(call, y, tau::_1(type));
+		tref diff = tau::build_bf_and(at0, tau::build_bf_neg(at1));
+		auto ne = are_bf_equal<node_t>(diff, tau::_0(type));
+		REQUIRE( ne.has_value() );
+		CHECK( !ne.value() );
+		// the same value, written as a complement
+		auto eq = are_bf_equal<node_t>(diff,
+			tau::build_bf_neg(tau::build_bf_or(tau::build_bf_neg(at0),
+				at1)));
+		REQUIRE( eq.has_value() );
+		CHECK( eq.value() );
+	}
+
 	// The normalizer cache keys on the formula alone, so this formula is
 	// normalized here first, with blasting on, and nowhere else.
 	TEST_CASE("per-formula preprocessing blasts to an equivalent formula") {
