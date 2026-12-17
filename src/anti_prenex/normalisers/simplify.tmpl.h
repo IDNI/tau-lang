@@ -6,10 +6,13 @@
  * function means; the comments here say how it is built.
  *
  * The propagation pass is ONE `pre_order::apply` — the NON-memoising variant,
- * because a node's result depends on the pins in force on its path (§10): a
- * shared subtree met under two environments is two computations, which no
- * memo keyed by the node can hold. The pass carries a memo of its own, keyed
- * by (node, environment version).
+ * because a node's result depends on the facts in force on its path (§10),
+ * which no memo keyed by the node alone can hold. The pass keeps a store of
+ * its own: a result under the node and the facts that can touch it — the
+ * pins whose variable is free in it and the constant entries, by content —
+ * with the values its computation looked up from outside it, checked again
+ * on reuse. A shared subtree is computed once per set of facts it reads, not
+ * once per path.
  *
  * Its state — frames with an undo mark, an environment version, a marker
  * stack and the one-shot `no_descend` flag — follows the path sweep
@@ -380,11 +383,12 @@ namespace detail {
  * propagate within the pass; then every equation member is REWRITTEN under the
  * environment those matches leave behind, minus its own pin. So the order of
  * the matches decides which pins exist, and no member's final form depends on
- * where it sorted. The environment is kept idempotent — a new witness is
- * rewritten by the pins in force, and the ranges in force are rewritten by the
- * new pin — and CAPPED by `propagate_growth`. It is still not a fixpoint: a
- * pin that only surfaces once the sweep has folded something waits for the
- * next construction site.
+ * where it sorted. The environment is kept idempotent where it is read — a new
+ * witness is rewritten by the pins in force, and the ranges of the pins whose
+ * variable occurs in the conjunction are rewritten by the new pin — and each
+ * witness is CAPPED by `propagate_growth` against its own equation. It is
+ * still not a fixpoint: a pin that only surfaces once the sweep has folded
+ * something waits for the next construction site.
  */
 template <NodeType node>
 struct propagation {
@@ -414,14 +418,17 @@ struct propagation {
 private:
 	// --- the environment ---------------------------------------------------
 	/// One admitted pin. `witness` is its range, rewritten whenever a
-	/// later pin joins; `active` is false while a binder over its variable
-	/// or over a variable of its witness is open.
+	/// later pin joins in a conjunction its variable occurs in; `active`
+	/// is false while a binder over its variable or over a variable of its
+	/// witness is open.
 	struct pin_state {
 		tref var = nullptr;         ///< the bare `variable` node
 		tref key = nullptr;         ///< its `bf` term, the substitution key
 		tref witness = nullptr;
 		bool active = true;
-		size_t size = 0;            ///< `‖witness‖`, for the cap
+		/// `‖TERM_OF(pinning conjunct)‖`, what the cap measures this
+		/// range against whenever a later pin rewrites it
+		size_t own = 0;
 		bool arithmetic = false;    ///< the width guard's, of the entry
 		bool affine = true;
 	};
@@ -440,16 +447,30 @@ private:
 		size_t index = 0;
 		bool added = false;
 		tref witness = nullptr;
-		size_t size = 0;
 		bool arithmetic = false;
 		bool affine = true;
 		bool constant = false;
 	};
+	/// A LOOKUP of the value in force for `term`, made in a node's extent
+	/// and answered from outside it: the raw constant found, or null.
+	struct lookup {
+		tref term = nullptr;
+		tref constant = nullptr;
+	};
+	static constexpr size_t unstored = std::numeric_limits<size_t>::max();
 	enum kind_t : std::uint8_t { plain, spine, leaf_, binder_, frame_top };
 	struct marker {
 		tref orig = nullptr;
 		kind_t kind = plain;
 		size_t version = 0;
+		/// The fact set the result is stored under; `unstored` for an
+		/// operator node and a result taken from the store or the frame.
+		size_t facts = unstored;
+		/// The result read the open frame's members by position, so it
+		/// holds only in that frame, whose own node absorbs the flag.
+		bool reads_frame = false;
+		/// The lookups of the extent that nothing inside it settles.
+		std::vector<lookup> noted{};
 	};
 	/// What one admission did: the index of the pin it added, and whether
 	/// it also REWROTE a range in force. An admission that did changes the
@@ -486,16 +507,45 @@ private:
 	struct frame {
 		size_t undo_mark = 0;
 		size_t version_before = 0;
-		size_t witness_sum_before = 0;
-		size_t atom_sum_before = 0;
 		size_t values_mark = 0;
+		/// How many of the frame node's noted lookups are its own, made
+		/// in stage 1; the members' follow them.
+		size_t own_noted = 0;
 		std::unordered_set<tref> spine;
 		std::unordered_map<tref, tref> pending;
 	};
-	/// The pass's own memo: (node, environment version) → result (§10).
-	using memo_t = std::unordered_map<std::pair<tref, size_t>, tref,
+	/// A map keyed by a node, by content, and a number.
+	template <typename V>
+	using by_node = std::unordered_map<std::pair<tref, size_t>, V,
 		subtree_pair_hash<node, size_t>,
 		subtree_pair_equal<node, size_t>>;
+	/// One fact of an interned FACT SET, after the set `before` it: a pin
+	/// `(variable, witness, own)` or a constant entry `(from, to, 0)`.
+	/// `own` is in it because the cap of a range read below depends on it.
+	struct fact {
+		size_t before = 0;
+		tref from = nullptr;
+		tref to = nullptr;
+		size_t own = 0;
+		bool operator==(const fact& o) const {
+			return before == o.before && own == o.own
+				&& tau::subtree_equals(from, o.from)
+				&& tau::subtree_equals(to, o.to);
+		}
+	};
+	struct fact_hash {
+		size_t operator()(const fact& f) const {
+			std::uint64_t seed = 0;
+			hash_combine(seed, f.before, hash_lcrs_tref<node>{}(f.from),
+				hash_lcrs_tref<node>{}(f.to), f.own);
+			return static_cast<size_t>(seed);
+		}
+	};
+	/// A stored result with the lookups it rests on.
+	struct variant {
+		tref result = nullptr;
+		std::vector<lookup> noted;
+	};
 
 	const regime rg;
 	const block& X;
@@ -503,10 +553,9 @@ private:
 	const pin_admission admit;
 
 	/// THE PIN ENVIRONMENT: the admitted pins, the active ones in
-	/// `substitute`'s own parameter form, and the two sums the cap
-	/// compares (§3). A value type, because the pass holds one LIVE
-	/// environment, `env`, while stage 2 re-derives a SCRATCH copy of it
-	/// per pinning leaf (`open_frame`).
+	/// `substitute`'s own parameter form (§3). A value type, because the
+	/// pass holds one LIVE environment, `env`, while stage 2 re-derives a
+	/// SCRATCH copy of it per pinning leaf (`open_frame`).
 	struct environment {
 		std::vector<pin_state> pins;
 		subtree_map<node, tref> changes;
@@ -516,11 +565,9 @@ private:
 		/// The constant entries, in `changes` as well. A fact of the
 		/// algebra: never suspended, outside the cap and the width guard.
 		std::vector<constant_state> constants;
-		size_t witness_sum = 0;   ///< `Σ‖witness‖` over `pins`
-		size_t atom_sum = 0;      ///< `Σ‖TERM_OF(pinning atom)‖`
-		/// A fresh number at every change, live or scratch, and at every
-		/// change of the values in force, so one version is one content:
-		/// the key of the memo and of the prepared substitutions.
+		/// A fresh number at every change of the pins or the constant
+		/// entries, live or scratch, so one version is one content: the
+		/// name of a prepared substitution and the store's fast key.
 		size_t version = 0;
 	};
 
@@ -547,7 +594,16 @@ private:
 	std::vector<std::vector<size_t>> value_suspensions;
 	std::vector<marker> markers;
 	std::vector<frame> frames;
-	memo_t memo;
+	/// THE STORE (§3): (node, fact set) → the variants computed for it,
+	/// each used where every lookup it noted comes out the same.
+	std::vector<variant> variants;
+	by_node<std::vector<size_t>> store;
+	/// (node, version) → the variant that applied there last: a repeat
+	/// visit under the same pins and entries skips forming the fact set.
+	by_node<size_t> fast;
+	std::unordered_map<fact, size_t, fact_hash> fact_sets;
+	/// Scratch of `facts_of`, kept to spare an allocation per node.
+	std::vector<size_t> relevant;
 	subtree_unordered_map<node, std::optional<pin<node>>> pin_memo;
 	/// Environment version → its changes prepared as one substitution,
 	/// whose spellings, compose list and argument memo every atom
@@ -655,7 +711,7 @@ private:
 	 * cover. `find_strict_pin` is memoised per atom for the whole call, so
 	 * a candidate whose rewritten form is unchanged is a lookup.
 	 */
-	tref rewrite_atom_excluding(const environment& before,
+	tref rewrite_atom_excluding(const environment& before, tref conj,
 		const trefs& candidates, tref leaf, tref own_key)
 	{
 		const size_t scratch_from = next_version;
@@ -672,7 +728,7 @@ private:
 			if (c == leaf) continue;
 			bool refused = false;
 			const tref r = rewrite_under(e, c, &refused);
-			if (!refused) admit_into(e, r, nullptr, own_key);
+			if (!refused) admit_into(e, conj, r, nullptr, own_key);
 		}
 		const tref res = rewrite_under(e, leaf);
 		// The scratch versions are never met again.
@@ -726,8 +782,8 @@ private:
 	}
 
 	/**
-	 * @brief §3: admit the pin of `atom` into the environment `e`, if it
-	 * has one and the cap allows it.
+	 * @brief §3: admit the pin of `atom`, a member of the conjunction
+	 * `conj`, into the environment `e`, if it has one and the cap allows it.
 	 *
 	 * The environment is EXPLICIT because stage 2's exclusion re-derives
 	 * one from scratch: `e` is the live `env` when `rec` is the pass's
@@ -741,8 +797,8 @@ private:
 	 *         also REWROTE a range in force — or `nullopt` when nothing
 	 *         was admitted.
 	 */
-	std::optional<admission> admit_into(environment& e, tref atom,
-		std::vector<undo_record>* rec, tref blocked = nullptr)
+	std::optional<admission> admit_into(environment& e, tref conj,
+		tref atom, std::vector<undo_record>* rec, tref blocked = nullptr)
 	{
 		const std::optional<pin<node>> p = matched(atom);
 		if (!p) return {};
@@ -758,67 +814,57 @@ private:
 		if (!e.changes.empty()) w = simplify_term<node>(
 			tau::substitute(w, prepared_for(e),
 				resimplify_argument<node>()), rg);
+		// THE CAP (§3), per pin: a witness past the factor times its own
+		// equation, as it joins or as a later pin rewrites it, refuses
+		// the pin, and the match goes on. Precision, never soundness.
+		const size_t own = mem_size<node>(term_of<node>(atom, rg));
+		if (mem_size<node>(w) > propagate_growth * own) return {};
 		const width_guard<node> guard(p->var, w);
-		// and every range in force rewritten by the new pin, prepared
+		// and the ranges in force rewritten by the new pin, prepared
 		// once for all of them.
 		subtree_map<node, tref> one;
 		one.emplace(key, w);
 		std::optional<typename tau::substitution> by_new;
 		std::vector<std::pair<size_t, tref>> rewritten;
-		size_t new_witness_sum = mem_size<node>(w);
 		for (size_t i = 0; i < e.pins.size(); ++i) {
-			tref r = e.pins[i].witness;
-			if (e.pins[i].active) {
-				// §3 the width guard, the entry `y ← r` read as an
-				// atom: a range it may not rewrite refuses the pin,
-				// so that the environment stays idempotent.
-				if (guard.arithmetic && free_in<node>(r, p->var)
-					&& (!guard.affine || !width_admitted(
-						get_free_vars<node>(r).size()
-							+ !free_in<node>(r, e.pins[i].var),
-						detail::rewritten_width<node>(r,
-							p->var, w)
-						+ !free_in<node>(w, e.pins[i].var))))
-					return {};
-				if (!by_new) by_new = tau::prepare(root, one);
-				r = tau::substitute(r, *by_new,
-					resimplify_argument<node>());
-				if (r != e.pins[i].witness)
-					r = simplify_term<node>(r, rg);
-			}
-			if (r == e.pins[i].witness) {
-				new_witness_sum += e.pins[i].size;
-				continue;
-			}
-			new_witness_sum += mem_size<node>(r);
+			const pin_state& ps = e.pins[i];
+			// A range whose variable does not occur in the conjunction
+			// is never read below it (§3): it stays, and refuses nothing.
+			if (!ps.active || !free_in<node>(conj, ps.var)) continue;
+			tref r = ps.witness;
+			// §3 the width guard, the entry `y ← r` read as an atom: a
+			// range it may not rewrite refuses the pin, so that the
+			// environment stays idempotent where it is read.
+			if (guard.arithmetic && free_in<node>(r, p->var)
+				&& (!guard.affine || !width_admitted(
+					get_free_vars<node>(r).size()
+						+ !free_in<node>(r, ps.var),
+					detail::rewritten_width<node>(r, p->var, w)
+					+ !free_in<node>(w, ps.var))))
+				return {};
+			if (!by_new) by_new = tau::prepare(root, one);
+			r = tau::substitute(r, *by_new, resimplify_argument<node>());
+			if (r == ps.witness) continue;
+			r = simplify_term<node>(r, rg);
+			if (r == ps.witness) continue;
+			if (mem_size<node>(r) > propagate_growth * ps.own) return {};
 			rewritten.emplace_back(i, r);
 		}
-		// THE CAP (§3), measured with this pin in and the ranges
-		// rewritten by it: a pin that would push the ranges past the
-		// factor times the equations that licensed them is refused, and
-		// the match goes on to the next candidate. Precision, never
-		// soundness.
-		const size_t new_atom_sum = e.atom_sum
-			+ mem_size<node>(term_of<node>(atom, rg));
-		if (new_witness_sum > propagate_growth * new_atom_sum) return {};
 		for (const auto& [i, r] : rewritten) {
 			pin_state& ps = e.pins[i];
-			if (rec) rec->push_back({ i, false, ps.witness, ps.size,
+			if (rec) rec->push_back({ i, false, ps.witness,
 				ps.arithmetic, ps.affine });
 			const width_guard<node> now(ps.var, r);
 			ps.witness = r;
-			ps.size = mem_size<node>(r);
 			ps.arithmetic = now.arithmetic;
 			ps.affine = now.affine;
-			if (ps.active) e.changes[ps.key] = r;
+			e.changes[ps.key] = r;
 		}
-		if (rec) rec->push_back({ e.pins.size(), true, nullptr, 0 });
+		if (rec) rec->push_back({ e.pins.size(), true });
 		e.entry[p->var] = e.pins.size();
-		e.pins.push_back(pin_state{ p->var, key, w, true,
-			mem_size<node>(w), guard.arithmetic, guard.affine });
+		e.pins.push_back(pin_state{ p->var, key, w, true, own,
+			guard.arithmetic, guard.affine });
 		e.changes[key] = w;
-		e.witness_sum = new_witness_sum;
-		e.atom_sum = new_atom_sum;
 		e.version = ++next_version;
 		return admission{ e.pins.size() - 1, !rewritten.empty() };
 	}
@@ -845,10 +891,11 @@ private:
 	/**
 	 * @brief §3: admit the CONSTANT ENTRY `c2 ← c1` into `e`.
 	 *
-	 * The environment stays idempotent: every range in force and every
-	 * earlier constant entry's value is rewritten by it. Neither `c1` nor
-	 * `c2` is a key already: both are read under the entries in force.
-	 * `rec` as in `admit_into`.
+	 * Every active range and every earlier constant entry's value is
+	 * rewritten by it, so the environment stays idempotent where it is
+	 * read; a range not read below is rewritten too, which is harmless.
+	 * Neither `c1` nor `c2` is a key already: both are read under the
+	 * entries in force. `rec` as in `admit_into`.
 	 */
 	void admit_constant(environment& e, tref c2, tref c1,
 		std::vector<undo_record>* rec)
@@ -865,13 +912,10 @@ private:
 				resimplify_argument<node>());
 			if (r == ps.witness) continue;
 			r = simplify_term<node>(r, rg);
-			if (rec) rec->push_back({ i, false, ps.witness, ps.size,
+			if (rec) rec->push_back({ i, false, ps.witness,
 				ps.arithmetic, ps.affine });
 			const width_guard<node> now(ps.var, r);
-			const size_t size = mem_size<node>(r);
-			e.witness_sum = e.witness_sum - ps.size + size;
 			ps.witness = r;
-			ps.size = size;
 			ps.arithmetic = now.arithmetic;
 			ps.affine = now.affine;
 			e.changes[ps.key] = r;
@@ -879,12 +923,12 @@ private:
 		for (size_t i = 0; i < e.constants.size(); ++i) {
 			constant_state& k = e.constants[i];
 			if (!tau::subtree_equals(k.to, c2)) continue;
-			if (rec) rec->push_back({ i, false, k.to, 0, false, true,
+			if (rec) rec->push_back({ i, false, k.to, false, true,
 				true });
 			k.to = c1;
 			put(e.changes, k);
 		}
-		if (rec) rec->push_back({ e.constants.size(), true, nullptr, 0,
+		if (rec) rec->push_back({ e.constants.size(), true, nullptr,
 			false, true, true });
 		e.constants.push_back(c);
 		put(e.changes, c);
@@ -917,7 +961,6 @@ private:
 				continue;
 			}
 			env.pins[u.index].witness = u.witness;
-			env.pins[u.index].size = u.size;
 			env.pins[u.index].arithmetic = u.arithmetic;
 			env.pins[u.index].affine = u.affine;
 			if (env.pins[u.index].active)
@@ -927,22 +970,72 @@ private:
 
 	// --- the traversal ------------------------------------------------------
 
-	const tref* memo_find(const marker& m) const {
-		const auto it = memo.find(std::make_pair(m.orig, m.version));
-		return it == memo.end() ? nullptr : &it->second;
+	/// The FACT SET the result of @p n rests on besides its lookups (§3):
+	/// the active pins whose variable is free in @p n, by variable, then
+	/// the constant entries in order. Content, not place, so the same
+	/// facts met anywhere give the same number.
+	size_t facts_of(tref n) {
+		size_t id = 0;
+		auto add = [&](tref from, tref to, size_t own) {
+			id = fact_sets.try_emplace(fact{ id, from, to, own },
+				fact_sets.size() + 1).first->second;
+		};
+		// Whichever is shorter is walked: the free variables of the
+		// node, sorted already, or the pins in force.
+		const trefs& fv = get_free_vars<node>(n);
+		relevant.clear();
+		if (fv.size() <= env.entry.size()) {
+			for (tref v : fv)
+				if (const auto it = env.entry.find(v);
+					it != env.entry.end()) relevant.push_back(it->second);
+		} else {
+			for (const auto& [v, i] : env.entry)
+				if (free_in<node>(n, v)) relevant.push_back(i);
+			std::ranges::sort(relevant, [this](size_t i, size_t j) {
+				return tau::subtree_less(env.pins[i].var,
+					env.pins[j].var); });
+		}
+		for (size_t i : relevant) {
+			const pin_state& ps = env.pins[i];
+			add(ps.var, ps.witness, ps.own);
+		}
+		for (const constant_state& c : env.constants) add(c.from, c.to, 0);
+		return id;
 	}
 
-	void memo_store(const marker& m, tref res) {
-		// `up` has restored whatever the node's own descent changed, so
-		// the environment is the one `down` saw.
-		DBG(assert(m.version == env.version);)
-		memo.emplace(std::make_pair(m.orig, m.version), res);
+	/// Does every lookup @p v noted come out the same here?
+	bool applies(const variant& v) const {
+		for (const lookup& l : v.noted) {
+			const auto it = value_of.find(l.term);
+			const tref now = it == value_of.end() ? nullptr
+				: values[it->second].constant;
+			if (!tau::subtree_equals(now, l.constant)) return false;
+		}
+		return true;
+	}
+
+	/// The stored variant of @p m's node that applies here, or null. On a
+	/// miss @p m takes the fact set its result is to be stored under.
+	const variant* stored(marker& m) {
+		const std::pair<tref, size_t> at{ m.orig, m.version };
+		if (const auto it = fast.find(at);
+			it != fast.end() && applies(variants[it->second]))
+				return &variants[it->second];
+		const size_t facts = facts_of(m.orig);
+		if (const auto it = store.find({ m.orig, facts }); it != store.end())
+			for (size_t i : it->second)
+				if (applies(variants[i])) {
+					fast.insert_or_assign(at, i);
+					return &variants[i];
+				}
+		m.facts = facts;
+		return nullptr;
 	}
 
 	/// A node whose subtree is not entered: its result is final here.
 	tref finish(marker m, tref res) {
 		m.kind = leaf_;
-		markers.push_back(m);
+		markers.push_back(std::move(m));
 		no_descend = true;
 		return res;
 	}
@@ -953,16 +1046,29 @@ private:
 		marker m{ n, plain, env.version };
 		// An operator node (`wff_and`, `wff_neg`, …) carries no state
 		// of its own; the traversal rebuilds it from its children.
-		if (!t.is(tau::wff)) return markers.push_back(m), n;
+		if (!t.is(tau::wff)) return markers.push_back(std::move(m)), n;
 		if (!frames.empty()) {
 			const frame& fr = frames.back();
 			if (const auto it = fr.pending.find(n);
 				it != fr.pending.end())
-					return finish(m, it->second);
-			if (fr.spine.contains(n))
-				return m.kind = spine, markers.push_back(m), n;
+			{
+				m.reads_frame = true;
+				return finish(std::move(m), it->second);
+			}
+			if (fr.spine.contains(n)) {
+				m.kind = spine;
+				m.reads_frame = true;
+				return markers.push_back(std::move(m)), n;
+			}
 		}
-		if (const tref* hit = memo_find(m)) return finish(m, *hit);
+		if (const variant* hit = stored(m)) {
+			// What the stored result looked up from outside, the
+			// parent's extent looked up too.
+			if (!markers.empty()) markers.back().noted.insert(
+				markers.back().noted.end(), hit->noted.begin(),
+				hit->noted.end());
+			return finish(std::move(m), hit->result);
+		}
 		if (is_child<node>(n, tau::wff_and)) return open_frame(n, m);
 		if (is_child_quantifier<node>(n)) return enter_binder(n, m);
 		// Opaque to both passes (§3, §4): a temporal operator and a
@@ -1148,13 +1254,11 @@ private:
 		frame fr;
 		fr.undo_mark = undo.size();
 		fr.version_before = env.version;
-		fr.witness_sum_before = env.witness_sum;
-		fr.atom_sum_before = env.atom_sum;
 		fr.values_mark = values.size();
 		trefs leaves, inner;
 		get_leaves<node>(n, tau::wff_and, leaves, &inner);
 		// The inner chain wrappers: `down` must not open a second frame
-		// on one, and must not answer it from the memo either.
+		// on one, and must not answer it from the store either.
 		for (tref s : inner)
 			if (tau::get(s).is(tau::wff)) fr.spine.insert(s);
 		frames.push_back(std::move(fr));
@@ -1194,7 +1298,7 @@ private:
 			// the environment like any other (§3); one the width
 			// guard keeps as it stands is no candidate.
 			const std::optional<admission> own = !candidate || refused
-				? std::nullopt : admit_into(env, first, &undo);
+				? std::nullopt : admit_into(env, n, first, &undo);
 			stage1.emplace(e, matched_leaf{ first, own,
 				env.pins.size(), constants_at });
 			const tau& ft = tau::get(first);
@@ -1226,6 +1330,13 @@ private:
 			const tref t = tau::trim_right_sibling(va->term);
 			const tref k = tau::trim_right_sibling(va->constant);
 			const auto in_force = value_of.find(t);
+			// The one read of a value: noted when answered from
+			// outside the conjunction, with what it found.
+			if (in_force == value_of.end()
+				|| in_force->second < frames.back().values_mark)
+					markers.back().noted.push_back({ t,
+						in_force == value_of.end() ? nullptr
+						: values[in_force->second].constant });
 			if (in_force == value_of.end()) {
 				set_value(t, k);
 				continue;
@@ -1264,13 +1375,11 @@ private:
 				continue;
 			}
 			frames.back().pending.emplace(e, own
-				? rewrite_atom_excluding(before, candidates, e,
+				? rewrite_atom_excluding(before, n, candidates, e,
 					env.pins[own->index].key)
 				: rewrite_atom(e));
 		}
-		// The values recorded here hold below this node.
-		if (values.size() > frames.back().values_mark)
-			env.version = ++next_version;
+		frames.back().own_noted = markers.back().noted.size();
 		return n;
 	}
 
@@ -1311,12 +1420,12 @@ private:
 		const frame& fr = frames.back();
 		undo_to(fr.undo_mark);
 		env.version = fr.version_before;
-		env.witness_sum = fr.witness_sum_before;
-		env.atom_sum = fr.atom_sum_before;
 		close_values(fr.values_mark);
 		frames.pop_back();
+		// `F` rests on the conjunction's own lookups made so far.
+		m.noted = std::move(markers.back().noted);
 		markers.pop_back();
-		return finish(m, tau::_F());
+		return finish(std::move(m), tau::_F());
 	}
 
 	/// §4: `SIMPLIFY` descends into a unit's body, with a pin SUSPENDED
@@ -1340,19 +1449,17 @@ private:
 		for (const auto& [t, i] : value_of)
 			if (free_in<node>(t, v)) held.push_back(i);
 		for (size_t i : held) value_of.erase(values[i].term);
-		if (!suspended.empty() || !held.empty())
-			env.version = ++next_version;
+		if (!suspended.empty()) env.version = ++next_version;
 		suspensions.push_back(std::move(suspended));
 		value_suspensions.push_back(std::move(held));
 		m.kind = binder_;
-		return markers.push_back(m), n;
+		return markers.push_back(std::move(m)), n;
 	}
 
 	tref up(tref r) {
-		const marker m = markers.back();
+		marker m = std::move(markers.back());
 		markers.pop_back();
 		switch (m.kind) {
-		case spine: return r;   // a position of the open chain, no state
 		case binder_: {
 			for (size_t i : suspensions.back()) {
 				env.pins[i].active = true;
@@ -1364,25 +1471,59 @@ private:
 				value_of[values[i].term] = i;
 			value_suspensions.pop_back();
 			env.version = m.version;
+			// Below the binder a value on a term over its variable is
+			// out of force, whatever holds outside.
+			const tref v = binder_var<node>(m.orig);
+			std::erase_if(m.noted, [v](const lookup& l) {
+				return free_in<node>(l.term, v); });
 			break;
 		}
 		case frame_top: {
 			const frame fr = std::move(frames.back());
 			frames.pop_back();
+			// What the members found for a term this conjunction gave
+			// a value came from it; its own lookups stay.
+			m.noted.erase(std::remove_if(m.noted.begin()
+				+ static_cast<std::ptrdiff_t>(fr.own_noted),
+				m.noted.end(), [&](const lookup& l) {
+					const auto it = value_of.find(l.term);
+					return it != value_of.end()
+						&& it->second >= fr.values_mark;
+				}), m.noted.end());
+			m.reads_frame = false;
 			undo_to(fr.undo_mark);
 			env.version = fr.version_before;
-			env.witness_sum = fr.witness_sum_before;
-			env.atom_sum = fr.atom_sum_before;
 			close_values(fr.values_mark);
 			break;
 		}
+		case spine:
 		case plain:
 		case leaf_: break;
 		}
-		// No sorting and no canonical rebuild (§10): `apply` has
-		// rebuilt a changed parent through the hooks, keeping its
-		// nesting.
-		if (tau::get(m.orig).is(tau::wff)) memo_store(m, r);
+		// One term is noted once: the lists of shared nodes meet again
+		// further up, and would otherwise grow with the paths.
+		if (m.noted.size() > 1) {
+			std::ranges::sort(m.noted, tau::subtree_less, &lookup::term);
+			const auto dup = std::ranges::unique(m.noted,
+				tau::subtree_equals, &lookup::term);
+			m.noted.erase(dup.begin(), dup.end());
+		}
+		// `r` is stored as `apply` rebuilt it, through the hooks and
+		// keeping its nesting: no sorting, no canonical rebuild (§10).
+		if (m.facts != unstored && !m.reads_frame) {
+			// `up` has restored whatever the node's own descent
+			// changed, so the environment is the one `down` saw.
+			DBG(assert(m.version == env.version);)
+			fast.insert_or_assign({ m.orig, m.version }, variants.size());
+			store[{ m.orig, m.facts }].push_back(variants.size());
+			variants.push_back({ r, m.noted });
+		}
+		if (!markers.empty()) {
+			marker& parent = markers.back();
+			parent.reads_frame = parent.reads_frame || m.reads_frame;
+			parent.noted.insert(parent.noted.end(), m.noted.begin(),
+				m.noted.end());
+		}
 		return r;
 	}
 };

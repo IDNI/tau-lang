@@ -60,10 +60,10 @@ inline size_t accept_growth = 16;
 /// §1: absolute `|·|` below which the size acceptance never fires.
 inline size_t accept_floor = size_t(1) << 20;
 
-/// §1 `propagate_growth`: cap on `SIMPLIFY`'s pin environment (§3). Once
-/// `Σ‖witnesses‖` would exceed this factor times `Σ‖TERM_OF(pinning
-/// conjunct)‖`, the pass admits no further pin. Not a component knob: read
-/// bare, here. Precision, never soundness.
+/// §1 `propagate_growth`: cap on a pin of `SIMPLIFY` (§3). A pin is refused
+/// when its witness, or a range it rewrites, would exceed this factor times
+/// `‖TERM_OF(pinning conjunct)‖` of that pin's own conjunct. Not a component
+/// knob: read bare, here. Precision, never soundness.
 inline size_t propagate_growth = 4;
 
 /// §1 `pin_width_max`: budget `B` of the width guard on arithmetic pins (§3).

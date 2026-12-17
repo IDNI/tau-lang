@@ -548,6 +548,41 @@ TEST_CASE("S9: the cap refuses a pin") {
 	CHECK(!holds_var(rest, "y"));
 }
 
+TEST_CASE("S9d: the cap measures each range against its own equation") {
+	tref y = bvar("y"), z = bvar("z"), c = bvar("c"), d = bvar("d"),
+		e = bvar("e");
+	tref big = bvar("a1");
+	for (const char* v : { "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9",
+		"a10", "a11" }) big = land(big, bvar(v));
+	// The outer `z ↦ y·c` is in force where the inner `y = big` would join
+	// and rewrite its range to `big·c`: past four times `z`'s own equation,
+	// though within four times the two equations together.
+	const tref outer = eq(z, land(y, c)), inner = eq(y, big);
+	const size_t own_z = ap::mem_size<node_t>(ap::term_of<node_t>(outer));
+	const size_t own_y = ap::mem_size<node_t>(ap::term_of<node_t>(inner));
+	const size_t chained = ap::mem_size<node_t>(
+		ap::simplify_term<node_t>(land(big, c)));
+	REQUIRE(chained > 4 * own_z);
+	REQUIRE(ap::mem_size<node_t>(big) + chained <= 4 * (own_z + own_y));
+	const tref phi = conj(outer, disj(conj(inner, eq0(lor(z, d))), eq0(e)));
+	auto inner_rest = [&](tref w) {
+		return ap::simplify_atom<node_t>(eq0(lor(w, d)));
+	};
+	{
+		// Refused, `y` stays unpinned and the sibling reads `z` as `y·c`.
+		const tref got = simp(phi);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, conj(outer, disj(conj(inner,
+			inner_rest(land(y, c))), eq0(e)))));
+	}
+	// With room for `big·c` the pin joins and the sibling loses `y`.
+	growth_guard cap(6);
+	const tref got = simp(phi);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got, conj(outer, disj(conj(inner,
+		inner_rest(land(big, c))), eq0(e)))));
+}
+
 #ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("S9a: an atom the width guard refuses is kept as it stands") {
 	const tref phi = parse_wff_or_fail("y:bv[8] = a:bv[8] + b:bv[8] "
@@ -1208,5 +1243,97 @@ TEST_CASE("S19c: a raw chain of definitions folds to constants") {
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV
+
+
+// --- one formula at several places -----------------------------------------------
+
+TEST_CASE("S20: a shared formula under a value and without it") {
+	const different_tau_constants d;
+	tref x = bvar("x"), y = bvar("y"), a = bvar("a"), b = bvar("b");
+	tref c = bvar("c");
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	// `s` holds `t = k₂`: under `t = k` its conjunction is `F`, beside
+	// `c = 0` `s` stays. Met in either order, each place gets its own
+	// result.
+	const tref s = disj(conj(eq(t, d.k2), eq0(a)), eq0(b));
+	const tref under = conj(eq(t, d.k), s), beside = conj(eq0(c), s);
+	const tref want_under = conj(eq(t, d.k), eq0(b));
+	for (const auto& [in, want] : {
+		std::pair{ disj(under, beside), disj(want_under, beside) },
+		std::pair{ disj(beside, under), disj(beside, want_under) } })
+	{
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
+TEST_CASE("S20a: a shared formula below a binder over its value's term and "
+	"beside it")
+{
+	const different_tau_constants d;
+	tref x = bvar("x"), y = bvar("y"), a = bvar("a"), b = bvar("b");
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	// Below `∃x` the value of `t` is out of force and `s` keeps its
+	// conjunction; beside the binder it is in force and `s` is `b = 0`,
+	// which the sweep then takes as false below the binder.
+	const tref s = disj(conj(eq(t, d.k2), eq0(a)), eq0(b));
+	const tref bound = tau::build_wff_ex(fvar("x"), s, false);
+	const tref want = conj(eq(t, d.k), disj(eq0(b), tau::build_wff_ex(
+		fvar("x"), conj(eq(t, d.k2), eq0(a)), false)));
+	for (const tref in : { conj(eq(t, d.k), disj(bound, s)),
+		conj(eq(t, d.k), disj(s, bound)) })
+	{
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
+TEST_CASE("S20b: a pin inside the shared formula leads to a value from above") {
+	const different_tau_constants d;
+	tref x = bvar("x"), y = bvar("y"), z = bvar("z"), b = bvar("b");
+	tref c = bvar("c");
+	// `z = x` pins one of its variables, `p`, to the other, `q`, which
+	// turns `p·y = k₂` into an equation on `t = q·y`, a term `s` does not
+	// spell: under `t = k` the comparison is `F`.
+	const std::optional<ap::pin<node_t>> zx =
+		ap::find_strict_pin<node_t>(eq(z, x), ap::block{});
+	REQUIRE(zx.has_value());
+	const bool z_pinned = same(zx->var, fvar("z"));
+	const tref p = z_pinned ? z : x, q = z_pinned ? x : z;
+	const tref t = ap::simplify_term<node_t>(land(q, y));
+	const tref s = disj(conj(eq(z, x), eq(land(p, y), d.k2)), eq0(b));
+	const tref s_beside = disj(conj(eq(z, x), ap::simplify_atom<node_t>(
+		eq(t, d.k2))), eq0(b));
+	const tref under = conj(eq(t, d.k), s), beside = conj(eq0(c), s);
+	const tref want_under = conj(eq(t, d.k), eq0(b));
+	const tref want_beside = conj(eq0(c), s_beside);
+	for (const auto& [in, want] : {
+		std::pair{ disj(under, beside), disj(want_under, want_beside) },
+		std::pair{ disj(beside, under), disj(want_beside, want_under) } })
+	{
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
+TEST_CASE("S20c: a pin the shared formula does not mention leaves it alone") {
+	tref a = bvar("a"), b = bvar("b"), c = bvar("c"), d = bvar("d");
+	tref e = bvar("e"), f = bvar("f"), u = bvar("u"), y = bvar("y");
+	tref z = bvar("z");
+	// `s` mentions `z` only: beside `y ↦ a·b` and beside `u ↦ c·d` it comes
+	// back as it is, beside `z ↦ a·b` rewritten.
+	const tref s = disj(eq0(lor(z, e)), eq0(f));
+	const tref s_z = disj(ap::simplify_atom<node_t>(
+		eq0(lor(land(a, b), e))), eq0(f));
+	const tref in = disj(disj(conj(eq(y, land(a, b)), s),
+		conj(eq(u, land(c, d)), s)), conj(eq(z, land(a, b)), s));
+	const tref got = simp(in);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got, disj(disj(conj(eq(y, land(a, b)), s),
+		conj(eq(u, land(c, d)), s)), conj(eq(z, land(a, b)), s_z))));
+}
 
 }

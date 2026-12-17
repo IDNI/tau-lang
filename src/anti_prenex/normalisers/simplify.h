@@ -44,7 +44,8 @@
  * ARITHMETIC PINS ARE WIDTH-GUARDED (§3), per atom, and no rewrite at all
  * when an entry whose variable the atom mentions is not affine: a refused
  * atom stays as it stands, a refused candidate pins nothing, and a pin that
- * may not rewrite a range in force is not admitted.
+ * may not rewrite the range of a pin whose variable occurs in its
+ * conjunction is not admitted.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__NORMALISERS__SIMPLIFY_H__
