@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <sstream>
+
 #include "test_init.h"
 #include "test_bool_only_helpers.h"
 #include "nso_rr.h"
@@ -69,6 +71,41 @@ TEST_SUITE("nso_rr unit tests") {
 		REQUIRE( maybe.has_value() );
 		auto applied = nso_rr_apply<node_t>(maybe.value());
 		CHECK( !applied.has_value() );
+	}
+
+	// The same cycle with the hooks off, as the time check of a
+	// specification expands it: the double negations stay in the tree, so
+	// no tree repeats, and the expansion is a cycle up to `!!p = p` only.
+	TEST_CASE("nso_rr_apply: a cycle through the negation is refused "
+		"with the hooks off")
+	{
+		auto maybe = get_nso_rr(
+			"f136(x) := !f136(x)."
+			"f136(y).");
+		REQUIRE( maybe.has_value() );
+		use_hooks_guard<node_t> g(false);
+		auto applied = nso_rr_apply<node_t>(maybe.value());
+		REQUIRE( !applied.has_value() );
+		std::ostringstream message;
+		applied.print(message);
+		CHECK( message.str().find("oscillates") != std::string::npos );
+	}
+
+	// Control: with the hooks off, a double negation that two definitions
+	// build is no cycle, and the expansion ends.
+	TEST_CASE("nso_rr_apply: a double negation through two definitions "
+		"still expands with the hooks off")
+	{
+		auto maybe = get_nso_rr(
+			"g136(x) := !h136(x)."
+			"h136(x) := !(x = 0)."
+			"g136(y).");
+		REQUIRE( maybe.has_value() );
+		use_hooks_guard<node_t> g(false);
+		auto applied = nso_rr_apply<node_t>(maybe.value());
+		REQUIRE( applied.has_value() );
+		CHECK( tau::get(applied.value()).find_top(
+			is<node_t, tau::ref>) == nullptr );
 	}
 
 	// Control: a chain of definitions that ends in a body is expanded.
