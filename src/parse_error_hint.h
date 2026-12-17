@@ -32,7 +32,7 @@ inline constexpr auto repl_command_words = std::to_array<std::string_view>({
 	"clear", "cnf", "definitions", "defs", "disable", "dnf", "enable",
 	"explain", "explicit", "explicit_valid", "fragment", "get", "help", "hist", "history", "inst",
 	"instantiate", "lgrs", "ltl", "memory", "mnf", "nnf", "normalize", "onf",
-	"qelim", "quit", "realizable", "reset", "run", "sat", "select", "set",
+	"pnf", "qelim", "quit", "realizable", "reset", "run", "sat", "select", "set",
 	"solve", "stop", "subformulas", "subst", "substitute", "toggle",
 	"unrealizable", "unrealizable_core", "unsat", "valid", "version",
 	"whatis" });

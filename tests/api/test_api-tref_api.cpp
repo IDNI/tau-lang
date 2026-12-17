@@ -908,17 +908,71 @@ TEST_SUITE("Tau API - tref - normal forms") {
 		// the negated conjunction into a disjunction of negated atoms
 		CHECK(tau_api::contains(n_r.value(), tau::wff_or));
 	}
-	// pnf is not implemented, which it answers before it types the formula:
-	// read untyped, x has two types here, which typing refuses.
-	TEST_CASE_FIXTURE(api_fixture, "pnf answers that it is not implemented "
-		"without typing the formula")
+	// pnf: the quantifiers at the front, the matrix below them has none,
+	// and the result is equivalent to the input. On the left y is free and
+	// x bound, on the right the other way round: moving a binder out
+	// without a name of its own would capture the other side's variable.
+	TEST_CASE_FIXTURE(api_fixture, "pnf moves the quantifiers to the front "
+		"without capturing a variable")
 	{
-		auto fm_r = tau_api::get_formula("x:sbf = 0 && x:tau = 0", false);
-		REQUIRE(fm_r.has_value());
-		auto p = tau_api::pnf(fm_r.value());
-		CHECK(!p.has_value());
-		CHECK(report_fails_only_with(p.report(),
-			code::unsupported_operation));
+		const char* cases[] = {
+			"(ex x x = y) && (all y y = 0 || x != 0)",
+			"!(ex x ex y x = y) || all z z = w",
+			// two equal quantified subformulas get binders of their own
+			"((ex x x = y) && z = 0) || ((ex x x = y) && w = 0)",
+			"ex x ((all y x != y) && (ex y x = y || y = 0))",
+			// a deep prefix, and a binder of a name already bound
+			// above it, which binds its own body only
+			"ex a ex b ex c ex d (a = b && (all e e = c || d = 0))",
+			"ex x (x = y && (ex x x != y) && x != 0)",
+			"y = 0 && z = 1" };
+		for (const char* f : cases) {
+			CAPTURE(f);
+			auto fm_r = tau_api::get_formula(f);
+			REQUIRE(fm_r.has_value());
+			auto p = tau_api::pnf(fm_r.value());
+			REQUIRE(p.has_value());
+			const std::string printed = tau_api::to_str(p.value());
+			CAPTURE(printed);
+			tref m = p.value();
+			while (tau::get(m).child_is(tau::wff_all)
+				|| tau::get(m).child_is(tau::wff_ex))
+				m = tau::get(m)[0].second();
+			CHECK(tau::get(m).find_top(is_quantifier<node_t>) == nullptr);
+			auto eq = tau_api::valid(std::string("(") + f + ") <-> ("
+				+ printed + ")");
+			REQUIRE(eq.has_value());
+			CHECK(eq.value());
+		}
+	}
+	// A quantifier under always cannot leave it, and pnf says so. Nor can
+	// a binder move over a temporal operand: Tau reads the formula by its
+	// temporal layer, so ex x (x != y && sometimes o1[t] = 0) is read as
+	// always sometimes, where (ex x x != y) && sometimes o1[t] = 0 is a
+	// sometimes; a formula with both a quantifier and a temporal operator
+	// is refused. A term and a null tree are not formulas.
+	TEST_CASE_FIXTURE(api_fixture, "pnf refuses what it cannot prenex") {
+		const char* temporal[] = {
+			"always (ex x (x = o1[t] && x != i1[t]))",
+			"(ex x x != y) && sometimes o1[t] = 0",
+			"(ex x x != y) && always o1[t] = 0",
+			"(ex x x = o1[t]) || ((o1[t] = 0) U (o2[t] = 0))",
+			"(all x x = 0 || x != y) && ((o1[t] = 0) W (o2[t] = 0))",
+			"(ex x x != y) && ((o1[t] = 0) R (o2[t] = 0))" };
+		for (const char* f : temporal) {
+			CAPTURE(f);
+			auto fm_r = tau_api::get_formula(f);
+			REQUIRE(fm_r.has_value());
+			auto p = tau_api::pnf(fm_r.value());
+			CHECK(!p.has_value());
+			CHECK(report_has_code(p.report(),
+				code::unsupported_operation));
+		}
+		auto t_r = tau_api::get_term("x'");
+		REQUIRE(t_r.has_value());
+		auto t = tau_api::pnf(t_r.value());
+		CHECK(!t.has_value());
+		CHECK(report_has_code(t.report(), code::invalid_argument));
 		auto null_p = tau_api::pnf(static_cast<tref>(nullptr));
 		CHECK(!null_p.has_value());
 		CHECK(report_has_code(null_p.report(), code::invalid_argument));

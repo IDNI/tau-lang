@@ -3082,7 +3082,7 @@ on:
 | `run` / `r`, a specification file, runtime updates                | yes     | every execution step normalizes the current specification, see below |
 | `qelim`                                                          | yes     | it decides the quantifiers of the widened atoms                       |
 | `realizable`, `unrealizable`                                      | yes     | the verdict is the one of the widened formula, see below              |
-| `dnf`, `cnf`, `nnf`, `mnf`, `subst`, `inst`                       | no      | these transform the tree without normalizing it                       |
+| `dnf`, `cnf`, `nnf`, `mnf`, `pnf`, `subst`, `inst`                | no      | these transform the tree without normalizing it                       |
 | a bare term, a history entry                                      | no      | there is no atom to widen; the tree is stored as parsed               |
 
 ```
@@ -6024,6 +6024,14 @@ expression.
 * `onf <var> <repl_memory|tau>`: computes the order normal form of the given
 expression with respect to the given variable.
 
+* `pnf <repl_memory|tau>`: computes the prenex normal form of the given formula:
+its quantifiers are moved to its front, each given a name of its own so that
+none captures another's variable, over a quantifier-free matrix. Tau reads a
+formula with `always`, `sometimes` or another temporal operator by its temporal
+layer, so a quantifier cannot be moved over such an operator, nor out of one,
+without changing the meaning: `pnf` refuses a formula with both a quantifier
+and a temporal operator with an error that says so.
+
 ## **Subformula selection**
 
 Every command above takes a whole expression. To work on one part of it,
@@ -6604,9 +6612,9 @@ This is a short list of known issues that will be fixed in a subsequent release:
   `time-limit` or the `memory-limit` of the command is reached.
 * Fixpoint calculation is not supported for recurrence relations with more than
   one offset index.
-* The `anf` (algebraic normal form) and `pnf` (prenex normal form) commands are
-  not implemented and are not reachable from the REPL grammar; the
-  library function `api::pnf` returns an `unsupported_operation` error.
+* `pnf` gives no prenex normal form for a formula with both a quantifier and
+  `always`, `sometimes` or another temporal operator: it refuses it with an
+  `unsupported_operation` error. There is no algebraic normal form (`anf`).
 * LTL-specific:
   * Write the time index on every stream: `G(o1[t]:sbf = i1[t]:sbf)`. Without
     it `o1` and `i1` are ordinary variables, not streams: `G(o1:sbf = i1:sbf)`

@@ -2743,8 +2743,9 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::unrealizable_core_cmd: case tau::explain_cmd:
 	case tau::run_cmd: case tau::ltl_cmd: case tau::normalize_cmd:
 	case tau::dnf_cmd: case tau::cnf_cmd: case tau::nnf_cmd:
-	case tau::mnf_cmd: case tau::onf_cmd: case tau::qelim_cmd:
-	case tau::solve_cmd: case tau::lgrs_cmd: case tau::def_rr_cmd:
+	case tau::mnf_cmd: case tau::onf_cmd: case tau::pnf_cmd:
+	case tau::qelim_cmd: case tau::solve_cmd: case tau::lgrs_cmd:
+	case tau::def_rr_cmd:
 		early_time_warn_cmd();
 		break;
 	default: break;
@@ -2864,6 +2865,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		[](tref v) { return tau_api::cnf(v); }); break;
 	case tau::nnf_cmd: result = nf_cmd(command[1].get(),
 		[](tref v) { return tau_api::nnf(v); }); break;
+	case tau::pnf_cmd: result = nf_cmd(command[1].get(),
+		[](tref v) { return tau_api::pnf(v); }); break;
 	case tau::mnf_cmd: result = nf_cmd(command[1].get(),
 		[](tref v) { return tau_api::mnf(v); }); break;
 	// definition of rec relations to be included during normalization
@@ -3440,6 +3443,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  mnf                     convert a Tau expression to minterm normal form\n"
 		<< "  nnf                     convert a Tau expression to negation normal form\n"
 		<< "  onf                     convert a Tau formula to order normal form\n"
+		<< "  pnf                     convert a Tau formula to prenex normal form\n"
 		<< "\n"
 
 		<< "History and definitions:\n"
@@ -3847,6 +3851,17 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  mnf <term>              converts the given term to MNF\n"
 		<< "  mnf <tau>               converts the given tau formula to MNF\n"
 		<< "  mnf <repl_history>      converts the Tau expression stored at the specified repl history position to MNF\n";
+		break;
+	case tau::pnf_sym: out
+		<< "pnf converts a Tau formula to prenex normal form (PNF): its quantifiers are\n"
+		<< "moved to its front, each with a name of its own, over a quantifier-free matrix.\n"
+		<< "A quantifier cannot be moved over or out of always, sometimes or another\n"
+		<< "temporal operator without changing the meaning, so for a formula with both\n"
+		<< "pnf says so instead of giving a form.\n"
+		<< "\n"
+		<< "usage:\n"
+		<< "  pnf <tau>               converts the given Tau formula to PNF\n"
+		<< "  pnf <repl_history>      converts the Tau formula stored at the specified repl history position to PNF\n";
 		break;
 	case tau::onf_sym: out
 		<< "onf converts a tau formula to order normal form (ONF) on the specified variable\n"
