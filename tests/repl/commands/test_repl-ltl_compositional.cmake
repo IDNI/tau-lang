@@ -272,18 +272,27 @@ add_multiline_repl_test(ltl_compositional-update_revises_one_part
 # the clause reads o1[t-1], so it starts at step 1, where [t >= 1] holds, and
 # the verdict is T. The guard "ltl_compositional_parts" keeps the case about
 # the anchor.
+# Every statement starts at step 0 now, where the guard fails and the
+# environment picks i1[0] != c: F whatever o1[t-1] reads before step 0. An
+# eventuality inside an always statement beside a read back is refused for
+# now (README, Lookback initialization, rule 8), so the case accepts that
+# refusal or F, and never T or a split.
 add_repl_test(ltl_compositional-frozen_constant_is_no_anchor
 	"realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
-	"%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: F" "UNKNOWN" "Error" "ltl_compositional_parts"
+	"beside a read before the current step is not supported yet|%1: F" NO_TRACE
+	FAIL_REGEX "%1: T" "UNKNOWN" "Error" "ltl_compositional_parts"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 # The control: with a stream in place of the frozen constant the same shape
 # is split in two, so the case above is decided with splitting on and keeps
 # its part whole (fifth review: it also passed with splitting off).
+# Every statement starts at step 0 now, where o2[t-1] reads before step 0
+# and decides the verdict: the rule rejects the formula, and the interpreter
+# refuses it as not supported yet (README, Lookback initialization, rule 8),
+# with no verdict.
 add_repl_test(ltl_compositional-stream_is_an_anchor
 	"realizable G (([t >= 1] || o2[t-1]:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
-	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: F" "UNKNOWN" "Error"
+	"beside a read before the current step is not supported yet" NO_TRACE
+	FAIL_REGEX "%1: [TF]" "UNKNOWN" "Error"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 # at step 0, the start of the clause, the guard fails and the environment
 # picks i1[0] != c (every statement starts at step 0: the clause that read
