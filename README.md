@@ -6271,7 +6271,14 @@ expression.
 * `mnf <repl_memory|tau|term>`: computes the minterm normal form of the given expression.
 
 * `onf <var> <repl_memory|tau>`: computes the order normal form of the given
-expression with respect to the given variable.
+expression with respect to the given variable `x`: an equation `f = 0` that
+mentions `x` becomes the two bounds `f[x:=0] <= x` and `x <= f[x:=1]'`, and
+`f != 0` the disjunction of their negations. Here `<=` is the inclusion of the
+Boolean algebra, and a bound `a <= b` is printed as the equation `a & b' = 0`.
+A type whose `<=` is an order of its own gets the same equation and never that
+order: in `bv`, where `<=` compares numbers, `onf x x & {1}:bv[2] = 0` prints
+`x{ 1 }:bv[2] = 0`, which holds for 0 and 2, and not `x <= { 2 }:bv[2]`, which
+holds for 1 as well. A clause that holds an arithmetic term is left as it is.
 
 * `pnf <repl_memory|tau>`: computes the prenex normal form of the given formula:
 its quantifiers are moved to its front, each given a name of its own so that

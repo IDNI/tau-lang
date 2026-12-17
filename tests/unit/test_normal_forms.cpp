@@ -368,9 +368,8 @@ TEST_SUITE("normal forms: onf") {
 	}
 
 	// The bf_neq loop of onf_subformula: a `!=` atom mentioning the onf
-	// variable is rebuilt as the order-constraint pair
-	// bf_nlteq(f_0, x) || bf_nlteq(x, f_1), which the downstream
-	// normalization inside onf then reduces to the cofactor clauses
+	// variable is rebuilt as the two negated inclusions
+	// f_0 & x' != 0 || x & f_1' != 0, here the cofactor clauses
 	// xy' != 0 || x'y != 0 (conjunct order is interning-order dependent,
 	// so both orders are accepted).
 	TEST_CASE("bf_neq atoms mentioning the variable are order-normalized") {

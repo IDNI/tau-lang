@@ -174,7 +174,7 @@ include(test_repl-print_grouping.cmake)
 include(test_repl-mnf_cmd.cmake)
 include(test_repl-pnf_cmd.cmake)
 include(test_repl-onf_cmd-crash_regression.cmake)
-include(test_repl-onf_cmd.cmake)
+include(test_repl-onf_inclusion.cmake)
 
 # what the commands print reads back as what they printed
 include(test_repl-print_roundtrip.cmake)
