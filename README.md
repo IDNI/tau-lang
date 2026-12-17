@@ -3407,8 +3407,8 @@ always ( (   i1[t]:bv[8] * { 16 }:bv[8] <= { 200 }:bv[8] && o1[t]:bv[8] = i1[t]:
 ```
 
 A runtime update goes through the same normalization when it is accepted,
-so its widened form is what gets merged and printed. With `u[t] = i1[t]`
-running and `o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])`
+so its widened form is what gets merged and printed. With `always u[t] = i1[t]`
+running and `always o1[t]:bv[8] = min({ 16 }:bv[8] * { 16 }:bv[8], { 200 }:bv[8])`
 proposed on `i1`:
 
 ```
