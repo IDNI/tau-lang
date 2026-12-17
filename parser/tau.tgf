@@ -1,7 +1,7 @@
 # To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 @use char classes eof, space, digit, xdigit, alpha, alnum, punct, printable,
-                 any, ascii.
+                 any, cntrl.
 
 @enable productions charvar, has_call, has_index, nosep, loosedot.
 
@@ -308,9 +308,12 @@ type                   => type_name [ _ '[' _ num:subtype _ ']' ].
 type_ref               => chars:type_ref_name [ _ '[' _ num:subtype _ ']' ].
 
 # whitespace and comments
-# A comment takes any text to the end of its line: the bytes of a character
-# outside ASCII (UTF-8) are not printable, and are no end of a line either.
-comment                => '#' (printable | '\t' | (any & ~ascii))*
+# A comment takes any text to the end of its line: every byte but a control
+# byte other than tab (UTF-8 too), in one negated class. The parser blames
+# the last byte a negation refused, so a comment inside an open bracket must
+# refuse no byte of its text, or the line would fail there, not at its end,
+# and not wait for its next line.
+comment                => '#' (any & ~(cntrl & ~'\t'))*
                                 ('\n' | '\r' | eof).
 __                     => space | comment | __ space | __ comment. # whitespace
 _                      => __ | null.                      # optional whitespace

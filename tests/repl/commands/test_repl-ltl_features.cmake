@@ -141,9 +141,11 @@ add_repl_test(ltl_features-forward_reference_beside_unread_sometimes_unrealizabl
 add_repl_test(ltl_features-forward_reference_beside_unread_sometimes_valid_negation
 	"valid !((F [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0)))"
 	": T" FAIL_REGEX "%[0-9]+: F|Error")
-# run plays the negation; the clause it plays writes no output
+# run plays the negation; the clause it plays constrains no output, and o1,
+# which the user wrote, is an output of the run that its clause leaves free:
+# it takes 0 at every step (run_written_output)
 add_multiline_repl_test(ltl_features-forward_reference_beside_unread_sometimes_negation_run
-	"Execution step: 2[\r\n]+currently no output is specified"
+	"Execution step: 0[\r\n]+o1\\[0\\] := 0[\r\n].*Execution step: 2[\r\n]+o1\\[2\\] := 0[\r\n]"
 	STDIN "run 3 steps !((F [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|not executable|Error")
 add_repl_test(ltl_features-forward_reference_always_beside_unread_sometimes_unsat

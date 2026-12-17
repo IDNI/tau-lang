@@ -1,9 +1,10 @@
 #
 # A type or a direction that inference finds for a stream lasts for its
-# command only: an earlier question, run or value of a run must not change
-# the meaning of a later one. What lasts: declarations, the definitions in
-# force with the types of the streams they use, and the types written in a
-# history entry.
+# command line only: an earlier question, run or value of a run must not
+# change the meaning of a question on a later line. The later commands of
+# the same line know it (line_commands_apart-stream_type_known_later). What
+# lasts: declarations, the definitions in force with the types of the
+# streams they use, and the types written in a history entry.
 #
 # Q is `sat G (o[t] != 0 && o[t] != 1)`: T for o of the default type, F for
 # o of type bv[1]. Each case pins the session's answer lines in order (`=X`
@@ -72,6 +73,12 @@ session_stream_types_case(session_stream_types-bare_declaration_keeps_no_inferre
 # control: the bare declaration alone
 session_stream_types_case(session_stream_types-bare_declaration
 	EXPECT =T LINES "o := out console" "${_sst_q}")
+# A type found on a line lasts for the later commands of that line, which
+# the line runs one by one, and ends with the line (before: T, T, T, as each
+# command dropped what it found).
+session_stream_types_case(session_stream_types-type_lasts_for_its_line
+	EXPECT =T =F =T LINES "sat G o[t]:bv[1] = 0. ${_sst_q}" "${_sst_q}"
+	REQUIRES bv)
 # control: a declared type lasts
 session_stream_types_case(session_stream_types-declared_type_lasts
 	EXPECT =F LINES "o:bv[1] := out console" "${_sst_q}" REQUIRES bv)

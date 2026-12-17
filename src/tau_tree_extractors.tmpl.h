@@ -1454,11 +1454,16 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 			if (!std::ranges::any_of(called, [&h](const rr_sig& c) {
 				return defines_call(h, c); })) continue;
 			done[i] = more = true;
-			// the head's variables are its parameters and indices
+			// the head's variables are its parameters and indices. A
+			// member `x.a` of a flattened tuple parameter is the
+			// parameter x, by which free_variable_names names a member
+			// read in the body.
 			std::set<std::string> params;
 			auto visit = [&params](tref n) {
 				if (!tau::get(n).is(tau::variable)) return true;
-				params.insert(get_var_name<node>(n));
+				const std::string name = get_var_name<node>(n);
+				params.insert(name);
+				params.insert(name.substr(0, name.find('.')));
 				return false;
 			};
 			if (head) pre_order<node>(head).visit_unique(visit);

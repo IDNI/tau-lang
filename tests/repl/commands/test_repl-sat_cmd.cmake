@@ -1161,9 +1161,10 @@ set(_own_defs_one "{ f(x:sbf) := x = 1. G f(o1[t]:sbf) }:tau")
 add_repl_test(sat_cmd-constants_keep_their_own_definitions_meet
 	"sat ${_own_defs_zero} & ${_own_defs_one} != 0" ": F[\r\n]" NO_TRACE
 	FAIL_REGEX "${_own_defs_fail}|: T[\r\n]" REQUIRES ltlsynt sbf)
-# the symmetric difference of the two is their union, not empty
+# the symmetric difference of the two is their union, not empty; it is
+# written ^, as + is the arithmetic sum, which tau does not have
 add_repl_test(sat_cmd-constants_keep_their_own_definitions_difference
-	"sat ${_own_defs_zero} + ${_own_defs_one} != 0" ": T[\r\n]" NO_TRACE
+	"sat ${_own_defs_zero} ^ ${_own_defs_one} != 0" ": T[\r\n]" NO_TRACE
 	FAIL_REGEX "${_own_defs_fail}|: F[\r\n]" REQUIRES ltlsynt sbf)
 # control: the same name defined the same way by both is one definition
 add_repl_test(sat_cmd-constants_keep_their_own_definitions_same_rules
@@ -1206,6 +1207,16 @@ add_multiline_repl_test(sat_cmd-non_ascii_outside_comment_is_refused
 	"Syntax Error"
 	STDIN "sat \\xc3\\xa9 = 0\\nq\\n"
 	NO_FAIL_REGEX)
+# A line that ends in a comment inside an open bracket waits for its next
+# line, as without the comment, and the comment ends there.
+add_multiline_repl_test(sat_cmd-comment_inside_open_bracket_continues
+	"%1: F[\r\n]"
+	"sat (T # c" "&& F)."
+	FAIL_REGEX "%1: T|rror|Assert|Abort|Segmentation")
+add_multiline_repl_test(sat_cmd-comment_inside_open_offset_continues
+	"%1: F[\r\n]"
+	"sat always (o1[t # c" "- 1] = 0 && o1[t-1] != 0)."
+	FAIL_REGEX "%1: T|rror|Assert|Abort|Segmentation")
 
 # A meet of independent joins equated to 1 is decided join by join: Boole
 # decomposing the whole side costs a path per cofactor, 2^n for n joins (14
@@ -1241,3 +1252,7 @@ add_repl_test(sat_cmd-meet_of_joins_equals_1_small "${_small_sat}"
 sat_cmd_meet_of_joins(_small_unsat 3 " & o1[t]' & o2[t]'")
 add_repl_test(sat_cmd-meet_of_joins_equals_1_small_unsat "${_small_unsat}"
 	"%1: F" FAIL_REGEX "%1: T|Error" NO_TRACE TIMEOUT 60)
+add_multiline_repl_test(sat_cmd-comment_ending_in_tab_inside_open_bracket_continues
+	"%1: F[\r\n]"
+	"sat (T # c	" "&& F)."
+	FAIL_REGEX "%1: T|rror|Assert|Abort|Segmentation")

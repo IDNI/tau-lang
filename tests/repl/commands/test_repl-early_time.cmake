@@ -546,9 +546,17 @@ add_repl_test(early_time-explicit_refuses_unused_lookback_argument
 	"explicit h(x):=[t=0]. F h(o2[t-1])"
 	"${_calls}h\\(o2\\[t-1\\]\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-# the control: the verdict today (passes on 953b123fa too)
+# the control: the verdict today. Every statement starts at step 0, and a
+# call whose body holds a time constraint beside a read before the current
+# step is not decided yet: the calls are to be written out. Written out,
+# the formula is F [t = 0] (the argument is unused), which holds (T on
+# 953b123fa too).
 add_repl_test(early_time-unused_lookback_argument_verdict_today
-	"sat h(x):=[t=0]. F h(o2[t-1])" "%1: T[\r\n]" NO_TRACE)
+	"sat h(x):=[t=0]. F h(o2[t-1])"
+	"not supported yet when the formula or the body reads before the current step[^\n]*write the calls out"
+	NO_TRACE FAIL_REGEX "%[0-9]+: ")
+add_repl_test(early_time-unused_lookback_argument_written_out_verdict_today
+	"sat F [t=0]" "%1: T[\r\n]" NO_TRACE)
 # eighth review, each with today's verdict and that of 953b123fa's print:
 # the printer dropped the parentheses of the expanded body (F, `!F || T`
 # is T)
@@ -663,8 +671,10 @@ add_repl_test(early_time-explicit_call_like_text_typed_by_inference
 	"explicit (G o2[t-1] = 0) && (G o1[t]:nlang = { h(0) })"
 	"always o2\\[t\\] = 0 && always o1\\[t\\+1\\](:nlang)? = \\{ h\\(0\\) \\}(:nlang)?\\.[\r\n]"
 	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE REQUIRES nlang)
+# (h is defined: a call of no definition leaves the constant open, and it is
+# refused as a constant that is not closed before explicit reads it)
 add_repl_test(early_time-explicit_refuses_call_in_a_tau_typed_constant
-	"explicit (G o2[t-1] = 0) && (G o1[t]:tau = { h(0) })"
+	"h(x:sbf) := x = 0. explicit (G o2[t-1] = 0) && (G o1[t]:tau = { h(0) })"
 	"${_calls}h\\(0\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # `sat` of it is T today; read back from step 0 it is F
