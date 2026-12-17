@@ -402,8 +402,9 @@ NB_MODULE(tau, m) {
 			"0 = no timeout." },
 		{ "set_normalize_timeout",
 			&tau_api::set_normalize_timeout,
-			"Seconds the quantifier elimination of one normalization "
-			"may take before a quantifier it leaves answers UNKNOWN "
+			"Seconds one quantifier elimination may take, whoever asks "
+			"for it (a normalization, qelim, the API); a quantifier left "
+			"then makes a normalization answer UNKNOWN "
 			"(--normalize-timeout); default 0, 0 = no limit." },
 		{ "set_bf_dependence_max_nodes",
 			&tau_api::set_bf_dependence_max_nodes,
