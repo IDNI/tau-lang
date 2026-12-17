@@ -189,8 +189,8 @@ if(TARGET tau_stub_slow_game_ltlsynt)
 		ENV "TAU_TEST_SPOT_OUTCOME=garbled" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
 		REQUIRES subprocess bv)
 	add_repl_test(spot_outcome-all_give_up "${_spot_outcome_cmd}"
-		"internal error: ltlsynt gave up on this formula with every construction asked \\(lar, its default, --algo=acd, --algo=ps, --algo=ds\\)"
-		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
+		"ltlsynt cannot decide this formula: every construction asked \\(lar, its default; --algo=acd; --algo=ps; --algo=ds\\) needs more acceptance sets than its Spot allows .*--enable-max-accsets=128"
+		FAIL_REGEX "${_spot_outcome_fail}|configuration error|internal error"
 		ENV "TAU_TEST_SPOT_OUTCOME=all_give_up" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
 		REQUIRES subprocess bv)
 endif()
