@@ -1248,3 +1248,7 @@ add_repl_test(sat_cmd-meet_of_joins_equals_1_small "${_small_sat}"
 sat_cmd_meet_of_joins(_small_unsat 3 " & o1[t]' & o2[t]'")
 add_repl_test(sat_cmd-meet_of_joins_equals_1_small_unsat "${_small_unsat}"
 	"%1: F" FAIL_REGEX "%1: T|Error" NO_TRACE TIMEOUT 60)
+add_multiline_repl_test(sat_cmd-comment_ending_in_tab_inside_open_bracket_continues
+	"%1: F[\r\n]"
+	"sat (T # c	" "&& F)."
+	FAIL_REGEX "%1: T|rror|Assert|Abort|Segmentation")
