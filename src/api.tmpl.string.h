@@ -783,6 +783,14 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					"Input stream not found in context",
 					{{label::name, in.name}, {label::time_point, in.time_point}});
 			}
+			// i.ctx is a copy of the process-wide context, which also
+			// holds the inputs of every other machine and of earlier
+			// specs. A name has to be one of the streams of this machine.
+			if (std::ranges::none_of(i.inputs, [&](const auto& stream) {
+					return get_var_name_sid<node>(stream.first) == var_name_sid; }))
+				return r.with_assert_check_error(code::invalid_input_stream,
+					"Input stream not found in context",
+					{{label::name, in.name}, {label::time_point, in.time_point}});
 			supplied.insert(in.name);
 			step_inputs.emplace_back(
 				build_in_var_at_n<node>(in.name, static_cast<int_t>(in.time_point),
