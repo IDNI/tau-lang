@@ -771,7 +771,7 @@ foreach(_c
 	list(GET _p 2 _f)
 	list(GET _p 3 _e)
 	add_repl_test(ba_qlt-control-run_meets_${_n}
-		"o1:qlt := out file(\\\"qlt_run_${_n}.out\\\"). run ${_k} steps ${_f}. i:qlt := in file(\\\"qlt_run_${_n}.out\\\"). p:qlt := out console. run ${_k} steps always ((${_e}) -> p[t] = {1}:qlt) && (!(${_e}) -> p[t] = {0}:qlt)."
+		"o1:qlt := out file(\\\"qlt_run_${_n}.out\\\"). run ${_k} steps ${_f}. i:qlt := in file(\\\"qlt_run_${_n}.out\\\"). p:qlt := out console. run ${_k} steps always (((${_e}) -> p[t] = {1}:qlt) && (!(${_e}) -> p[t] = {0}:qlt))."
 		"p\\[[0-9]+\\] := 1[\r\n]" REQUIRES ltlsynt hostfs NO_TRACE
 		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
 endforeach()
