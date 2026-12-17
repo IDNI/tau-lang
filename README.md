@@ -5130,6 +5130,13 @@ at a step where the current input lets `update` and the old specification hold t
 executed, and otherwise only `update` is. The name _pointwise revision_ originates from this behavior.
 The guard formula itself is never built.
 
+A part that the revision leaves as it was keeps playing as it did, and its `F` statements keep
+counting from the step they did. This is not so when `update` issues again an `F` statement the part
+still waits for, and its body reads an earlier step (`o1[t-1]`), reads a fixed step not yet played,
+or nests a temporal operator: issued at a later step, such a statement is another obligation. The
+part is then rebuilt from the step `update` takes effect at, and the statement counts from there, so
+one witness from that step on meets both.
+
 When `U`, `R`, `W`, `S` or `T` occurs in the running specification or in `update`, each alternative is
 revised by a temporal procedure instead: the clauses of the running specification that are satisfiable
 together with `update` are kept, and the others are revised operator by operator against the clause of
