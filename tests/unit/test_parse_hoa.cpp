@@ -842,7 +842,7 @@ TEST_SUITE("ltlsynt proposition lists") {
 		// control: a solver error that names no cause still gets the
 		// internal error of the callers
 		result<void> bare;
-		bare.with_error(code::solver_error, "ltlsynt printed nothing");
+		bare.error(code::solver_error, "ltlsynt printed nothing");
 		CHECK(ltlsynt_failure_unnamed(bare.report()));
 	}
 
