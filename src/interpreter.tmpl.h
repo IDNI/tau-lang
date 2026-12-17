@@ -11436,14 +11436,17 @@ std::string interpreter<node>::current_spec() const {
 	// re-wrapped in always() (the `unsqueeze_always` invariant). This
 	// matches what `update()` produces when it reports the post-revision
 	// spec to the log.
+	// The running spec substitutes the values played at its fixed steps
+	// at every step, as the `this` stream quotes it; a fixed step the run
+	// has played is reported with its value, not as still open.
 	if (original_spec.empty()) {
 		if (tref fm = provider_spec_fm<node>(provider_))
-			return TAU_TO_STR(fm);
+			return TAU_TO_STR(with_played_values(fm));
 		return "T.";
 	}
 	// IN-M2: a multi-alternative part is executed as its first solvable
 	// alternative, so once a step has chosen, report the chosen ones.
-	tref combined = unsqueeze_always(chosen_spec_fm());
+	tref combined = unsqueeze_always(with_played_values(chosen_spec_fm()));
 	return TAU_TO_STR(combined);
 }
 
