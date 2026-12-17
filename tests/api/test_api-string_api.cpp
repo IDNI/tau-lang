@@ -240,10 +240,14 @@ TEST_SUITE("Tau API - string - malformed input") {
 		}
 	}
 
+	// Stream types last for the process: o2 is typed bv[1] by the cases
+	// above and would print as o2[t]:bv[1], so the case names its own
+	// untyped streams.
 	TEST_CASE_FIXTURE(api_fixture, "substitute a stream inside a formula") {
-		auto r = tau_api::substitute("o1[t] = 0", "o1[t]", "o2[t]");
+		auto r = tau_api::substitute("osub1[t] = 0", "osub1[t]",
+			"osub2[t]");
 		REQUIRE(r.has_value());
-		CHECK(r.value() == "o2[t] = 0");
+		CHECK(r.value() == "osub2[t] = 0");
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "substitute rejects malformed input") {
@@ -2004,7 +2008,10 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 			+ a.value() + ")");
 		REQUIRE(eq.has_value());
 		CHECK(eq.value());
-		auto b = tau_api::pnf("always (ex x (x = o1[t] && x != i1[t]))");
+		// streams of its own: o1 and i1 are typed bv[1] and bv[24] by the
+		// cases above, and x cannot be both
+		auto b = tau_api::pnf(
+			"always (ex x (x = opnf1[t] && x != ipnf1[t]))");
 		CHECK(!b.has_value());
 		CHECK(report_has_code(b.report(), code::unsupported_operation));
 		// moving ex x over sometimes would read it as always sometimes
