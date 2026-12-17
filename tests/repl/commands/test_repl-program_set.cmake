@@ -131,11 +131,23 @@ add_repl_test(program_set-two_complements_through_definitions_without_input
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: T"
 	REQUIRES ltlsynt sbf)
 
-# the previous reading stays reachable; its xor holds a sometimes over the
-# input, a question for the synthesis tool
-add_repl_test(program_set-trace_reading_on_request
-	"set ba-complement trace. sat ${_copy} = ${_zero}." ": T\n" NO_TRACE
+# The operations of a tau constant follow its type: no option reads them as
+# the negation and the disjunction of the specifications. Such an option
+# changed only the equalities, never `realizable` or `ltl` of a term, which
+# compile the term as written. It is an unknown option, in the REPL as on
+# the command line, and the equality after it keeps the reading of sets of
+# programs, where it answered T with the option.
+add_repl_test(program_set-trace_reading_is_not_an_option
+	"set ba-complement trace. sat ${_copy} = ${_zero}"
+	"Unknown option \\(name=ba-complement\\).*: F\n" NO_TRACE
+	FAIL_REGEX "ba-complement: |: T\n|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt sbf)
+add_raw_repl_test(program_set-trace_reading_flag_is_unknown
+	"out=$(${TAU_RUN} --ba-complement trace -e 'get color' 2>&1); echo \"exit=$? $out\""
+	"exit=[1-9][0-9]* .*Unknown option \\(name=--ba-complement\\)" NO_FAIL_REGEX)
+# control: realizable of the same intersection keeps its verdict
+program_set_verdict(copier_outside_zero_realizable
+	"realizable ${_copy} & ${_zero}'" T)
 
 # ltl and unrealizable_core read the compiled expression
 add_repl_test(program_set-ltl_of_a_term

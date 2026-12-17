@@ -51,19 +51,19 @@ inline bool ba_component_factoring = true;
 inline size_t ba_decision_pins = 4096;
 
 /**
- * @brief How the complement and the union of tau constants are read.
- * "program" reads a constant as the set of programs of its specification
- * (program_set.h): `'` is the complement within all causal programs and
- * `|` the union, decided by the realizability of the compiled expression.
- * "trace" reads `'` as the negation and `|` as the disjunction of the
- * specifications. The two agree on constants that read no input stream.
+ * @brief Whether the program-set reading of `'`, `|` and `^` is on.
+ * A constant of type tau is a set of programs, so its operations follow
+ * its type: `'` is the complement within all causal programs, `|` the
+ * union and `^` the symmetric difference, decided by the realizability of
+ * the compiled expression (program_set.h). No option switches this, as no
+ * option switches it for `realizable` or `ltl` of a term, which compile
+ * the term as written. Only an interpreter activity in progress reads the
+ * operations as the negation, disjunction and exclusive or of the
+ * specifications (tau_ba_trace_depth): the reading of the pointwise
+ * revision checks. The two agree on constants that read no input stream.
  */
-inline std::string ba_complement_param = "program";
-
-/// Whether the program-set reading of `'` and `|` is on: the option says
-/// so (ba_complement_param) and no interpreter activity is in progress.
 inline bool ba_complement_program() {
-	return ba_complement_param == "program" && tau_ba_trace_depth == 0;
+	return tau_ba_trace_depth == 0;
 }
 
 /// Misses of the cached is_zero/is_one predicate (decisions computed rather
@@ -154,7 +154,8 @@ struct tau_ba {
 	 * whose main is the term `{main}:tau'` (program_set.h), since a program
 	 * is outside a specification when one input path breaks it; the term is
 	 * compiled when the element is decided, where the inputs of the whole
-	 * expression are known. Under `ba-complement=trace`, the NNF of
+	 * expression are known. Inside an interpreter activity (the trace
+	 * reading, ba_complement_program), the NNF of
 	 * `¬main`, with the temporal quantifiers of `main` normalized; the
 	 * recurrence relations are kept.
 	 *
@@ -177,9 +178,10 @@ struct tau_ba {
 	/**
 	 * @brief Union. The expression element of the term `a | b`
 	 * (program_set.h): a program is in the union when it is in one operand
-	 * for every input, which the disjunction does not say. Under
-	 * `ba-complement=trace`, the disjunction of the (temporally normalized)
-	 * main formulas, with the recurrence relations of both operands merged.
+	 * for every input, which the disjunction does not say. In the trace
+	 * reading (ba_complement_program), the disjunction of the (temporally
+	 * normalized) main formulas, with the recurrence relations of both
+	 * operands merged.
 	 *
 	 * @param other The right operand.
 	 * @return The join of the two elements.
@@ -252,8 +254,8 @@ struct tau_ba {
 
 	/**
 	 * @brief The program-set term the element came from (`{a}:tau & {b}:tau'`),
-	 * set by `~`, `|`, `+` and by `&` with such an operand under
-	 * `ba-complement=program`; null for a plain constant. When the term
+	 * set by `~`, `|`, `+` and by `&` with such an operand outside the
+	 * trace reading (ba_complement_program); null for a plain constant. When the term
 	 * reads an input stream, `main` is only its trace-level reading and the
 	 * decisions compile the term (program_set.h); otherwise the two agree.
 	 */
