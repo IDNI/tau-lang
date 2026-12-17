@@ -117,6 +117,25 @@ add_repl_test(implicit_always_warning-repl_atom_beside_call_of_sometimes_is_refu
 add_repl_test(implicit_always_warning-repl_call_without_temporal_operator_is_refused
 	"q(x:sbf) := o1[t]:sbf = x. sat q(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+# An atom at an absolute step passes the time check, so the scoping check
+# alone refuses it: beside the call, and hidden in the body of a definition
+# that calls one with sometimes, as written out it is refused too. A body
+# whose every atom lies under a temporal operator still scopes its call.
+add_repl_test(implicit_always_warning-repl_initial_atom_beside_call_of_sometimes_is_refused
+	"p(x:sbf) := F (o1[t]:sbf = x). sat (p(1:sbf) || o2[0]:sbf = 0) && G (o3[t]:sbf = 0)"
+	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_initial_atom_in_body_of_call_is_refused
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[0]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
+	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_initial_atom_in_nested_body_of_call_is_refused
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[0]:sbf = x. s(x:sbf) := !r(x). sat s(1:sbf) && G (o3[t]:sbf = 0)"
+	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_atom_in_body_of_call_is_refused
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[t]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_scoped_body_of_call_is_scoped
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) && G (o2[t]:sbf = x). sat r(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error" NO_TRACE)
 # TLSF INVARIANTS import under always: the circuit comes without the warning
 add_raw_repl_test(implicit_always_warning-tlsf_invariants_are_silent
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } INVARIANTS { g <-> r; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf -o $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau && head -1 $d/s.aag; r=$?; rm -rf $d; exit $r"

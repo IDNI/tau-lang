@@ -1712,6 +1712,44 @@ static bool calls_future_definition(tref c, const call_definitions<node>& defs)
 			!= nullptr; });
 }
 
+// Whether every @p atom of the definitions of @p defs the call @p c reaches
+// outside a temporal operator lies under one: in the body of each definition
+// matching @p c, and in turn in those of each call such a body makes outside
+// a temporal operator. A body is read once, so a recursion ends; a call that
+// matches no definition is no scope.
+template <NodeType node, typename atom_t>
+static bool calls_only_scoped_bodies(tref c, const call_definitions<node>& defs,
+	const atom_t& atom)
+{
+	using tau = tree<node>;
+	auto is_call = [](tref n) { return is<node>(n, tau::wff_ref); };
+	trefs calls{ c }, bodies;
+	for (size_t i = 0; i < calls.size(); ++i) {
+		tref call = tau::get(calls[i]).find_top(is<node, tau::ref>);
+		if (!call) return false;
+		bool defined = false;
+		for (const auto& [head, body] : defs) {
+			// as the api matches a call to its definition
+			if (!defines_call(get_rr_sig<node>(head),
+				get_rr_sig<node>(call))) continue;
+			defined = true;
+			if (std::ranges::find(bodies, body) != bodies.end()) continue;
+			bodies.push_back(body);
+			// an atom of the body outside a temporal operator
+			if (tau::get(body).find_top_until([&](tref n) {
+					return atom(n) && !is_call(n); },
+				[](tref n) { return is_temporal_quantifier<node>(n)
+					|| is<node>(n, tau::wff_ref); }))
+				return false;
+			for (tref d : rewriter::select_top_until<node>(body,
+				is_call, is_temporal_quantifier<node>))
+					calls.push_back(d);
+		}
+		if (!defined) return false;
+	}
+	return true;
+}
+
 // If a temporal quantifier is found, all other parts of the formula
 // also have to be in the scope of a temporal quantifier.
 //
@@ -1741,16 +1779,32 @@ result<bool> missing_temp_quants(tref fm) {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
 		return r.with_value(false);
+	auto atom = [](tref n) {
+		const tau& n_t = tau::get(n);
+		// A constant does not depend on time, so it needs no scope.
+		if (n_t.is(tau::wff_t)       || n_t.is(tau::wff_f) ||
+			n_t.is(tau::wff)         || n_t.is(tau::wff_or) ||
+			n_t.is(tau::wff_and)     || n_t.is(tau::wff_neg) ||
+			n_t.is(tau::wff_xor)     ||
+			n_t.is(tau::wff_imply)   || n_t.is(tau::wff_rimply) ||
+			n_t.is(tau::wff_equiv)   ||
+			n_t.is(tau::wff_conditional))
+			return false;
+		return true;
+	};
 	// Beside a future operator, a call of a definition whose body holds one
 	// (calls_future_definition) carries its own scope: the scoping step
 	// leaves its conjunct as written (always_of_bare_conjuncts_with), since
 	// an `always` around it would turn that `F` into `G F`. Such a call is
-	// scoped as a temporal quantifier is; any other part of its conjunct
-	// still needs a scope, and a call of any other definition is an atom.
+	// scoped as a temporal quantifier is when every atom its definitions
+	// reach outside a temporal operator lies under one, as it would have to
+	// written out (calls_only_scoped_bodies); any other part of its
+	// conjunct still needs a scope, and any other call is an atom.
 	const call_definitions<node> defs = definitions_of_calls<node>(fm);
-	auto scoped_call = [&defs](tref n) {
+	auto scoped_call = [&defs, &atom](tref n) {
 		return is<node>(n, tau::wff_ref)
-			&& calls_future_definition<node>(n, defs);
+			&& calls_future_definition<node>(n, defs)
+			&& calls_only_scoped_bodies<node>(n, defs, atom);
 	};
 	fm = scope_bare_conjuncts_for_check<node>(fm);
 	fm = commute_quantifiers_over_time<node>(fm);
@@ -1765,19 +1819,6 @@ result<bool> missing_temp_quants(tref fm) {
 	// All parts of the formula have to be under a temporal quantifier
 	trefs fms = tau::get(fm).select_top(is<node, tau::wff>);
 	if (fms.empty()) return r.with_value(false);
-	auto atom = [](tref n) {
-		const tau& n_t = tau::get(n);
-		// A constant does not depend on time, so it needs no scope.
-		if (n_t.is(tau::wff_t)       || n_t.is(tau::wff_f) ||
-			n_t.is(tau::wff)         || n_t.is(tau::wff_or) ||
-			n_t.is(tau::wff_and)     || n_t.is(tau::wff_neg) ||
-			n_t.is(tau::wff_xor)     ||
-			n_t.is(tau::wff_imply)   || n_t.is(tau::wff_rimply) ||
-			n_t.is(tau::wff_equiv)   ||
-			n_t.is(tau::wff_conditional))
-			return false;
-		return true;
-	};
 	for (tref f : fms) {
 		// Without a future operator each conjunct holds at every step, so
 		// one with no temporal operator needs no scope of its own.
