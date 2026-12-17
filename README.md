@@ -1235,6 +1235,18 @@ A clause that reads a lookback starts at that step, and the trace may end
 before it. The clause then holds when it holds past the end of the trace: an
 `always` asks nothing there, and a `sometimes` or `until` has no witness.
 
+The operations on constants of type tau keep the start of each operand's
+always statements, those of a complement included: the meet of
+`{ always o1[t] = 0 }:tau` and `{ always o2[t-1] = 0 }:tau` asks `o1[0] = 0`
+on every trace, and the meet of a constant with the complement of a
+constant of a `sometimes (... && [t = 0])` statement asks the negation of
+that statement from step 0, not from the start of the other operand's
+always part. A trace may end before a delayed start, so each such always
+part is written as a clause of its own, `(φ) W F`, which starts at its
+own lookback. One constant keeps one start for the always statements it
+holds, and a formula keeps the older start of its clauses (see
+[Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
+
 ```
 # infinite: T, finite: F (both values would recur up to the last step)
 sat (G(F(o1[t]:bv[1] = 0))) && (G(F(o1[t]:bv[1] = 1)))
