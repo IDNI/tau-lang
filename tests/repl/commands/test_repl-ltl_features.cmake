@@ -373,14 +373,21 @@ add_repl_test(ltl_features-self_check_prints_no_step_line
 add_repl_test(ltl_features-self_check_off
 	"set ltl-self-check-steps 0. realizable (o1[t]:bv[1] = 0) U (o1[t]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
-# The check holds its trees and cannot sweep them: a run that reaches the
-# soft mark of the tree node budget (here 1 % of 10000 nodes) meets the
-# user's memory limit, whose error is the answer, neither a verdict nor a
-# contradiction.
-add_repl_test(ltl_features-self_check_meets_the_soft_node_mark
+# The check holds its trees and cannot sweep them, so the store only grows
+# while it runs: a run that reaches the tree node budget meets the user's
+# limit, whose error, naming the option, is the answer, neither a verdict nor
+# a contradiction.
+add_repl_test(ltl_features-self_check_meets_the_node_budget
+	"set tref-budget 400. realizable G(o1[t]:bv[1] = i1[t]:bv[1]) && F(o2[t]:bv[1] = 1)"
+	"the self-check stopped at step [0-9]+: memory budget exhausted: [0-9]+ interned tree nodes against a limit of 400 \\(--tref-budget"
+	FAIL_REGEX "%1: [TF]|contradicts itself|soft mark|Aborted|core dumped"
+	REQUIRES ltlsynt TIMEOUT 60)
+# The soft mark only says when a sweep is forced; the check, which forces
+# none, does not stop at it but runs on to its verdict.
+add_repl_test(ltl_features-self_check_runs_past_the_soft_node_mark
 	"set tref-budget 10000. set tref-budget-soft 1. realizable G(o1[t]:bv[1] = i1[t]:bv[1]) && F(o2[t]:bv[1] = 1)"
-	"the self-check reached the soft mark of the tree node budget \\(--tref-budget-soft\\) at step [0-9]+, where it cannot sweep"
-	FAIL_REGEX "%1: [TF]|contradicts itself|Aborted|core dumped" REQUIRES ltlsynt)
+	"%1: T" FAIL_REGEX "soft mark|self-check stopped|contradicts itself|Aborted|core dumped"
+	REQUIRES ltlsynt TIMEOUT 60)
 
 # Assume-guarantee: the README's arbiter and response specifications are
 # realizable with their assumptions and unrealizable without them

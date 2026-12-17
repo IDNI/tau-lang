@@ -728,6 +728,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		}
 	} keep_growth_factor;
 	i.gc_growth_factor = 0.0;
+	// nor the sweep a store near the node budget forces: the check stops
+	// at the budget itself, before each step
+	i.sweeps_near_budget = false;
 	i.announce_no_output = false;
 	trace<node> tr;
 	std::mt19937 rng(0x5e1fc4ec);
@@ -764,14 +767,13 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		stop = self_check_finding{ true, step, std::move(why) };
 	};
 	for (size_t k = 0; k < steps; ++k) {
-		// near the node budget a step sweeps whatever gc_growth_factor
-		// says, which the trees held here cannot survive: the user's
-		// memory limit is met
-		if (over_tref_soft_mark<node>()) {
-			limit.error(code::runtime_error, "the self-check reached the "
-				"soft mark of the tree node budget (--tref-budget-soft) "
-				"at step " + std::to_string(i.time_point) + ", where it "
-				"cannot sweep");
+		// the trees held here cannot survive a sweep, so the store only
+		// grows: once it reaches the tree node budget the user set, that
+		// limit is met and its own error is the answer
+		if (over_tref_budget<node>()) {
+			limit.error(code::runtime_error, "the self-check stopped at "
+				"step " + std::to_string(i.time_point) + ": "
+				+ tref_budget_message<node>());
 			break;
 		}
 		auto needed = api<node>::get_inputs_for_step(i);
