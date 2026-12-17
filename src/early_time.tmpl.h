@@ -797,11 +797,15 @@ tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 // One pass over w, read with polarity pos. conj: every operator above w is
 // a conjunction once negations are pushed inward; disj: some operator above
 // is a disjunction; top: w is reached from the root through `&&` only.
+// clause: w is a conjunct of the clause valid reads, the negation of the
+// root, so every operator above w is a conjunction once negations are
+// pushed inward (a bare read back there is a top-level always statement,
+// as in a sat formula); only seeded for valid.
 // The first pass (p.rebuild false) collects the always part, the second
 // builds the result by position: one subtree may stand at two places (hash
 // consing makes them one tref), so statements are not replaced by value.
 template <NodeType node>
-tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
+tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 	std::vector<std::pair<tref, bool>>& always_members)
 {
 	using tau = tree<node>;
@@ -810,7 +814,7 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 	const auto& ot = tau::get(o);
 	if (!has_future_op<node>(w)) {
 		// a bare top-level conjunct is an always statement
-		if (top) {
+		if (top || (clause && deepest_lookback<node>(w) > 0)) {
 			if (!p.rebuild) {
 				always_members.push_back({ w, true });
 				return w;
@@ -884,7 +888,8 @@ tref visit(tref w, bool pos, bool disj, bool top, plan<node>& p,
 		if (splits) p.path.push_back({ id, i });
 		tref n = visit<node>(ch[i], flip ? !pos : pos,
 			disj || !conjunctive,
-			top && ot.is(tau::wff_and) && pos, p, always_members);
+			top && ot.is(tau::wff_and) && pos, clause && conjunctive, p,
+			always_members);
 		if (splits) p.path.pop_back();
 		if (n != ch[i]) ch[i] = n, changed = true;
 	}
@@ -904,7 +909,7 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	p.finite = ltl_finite_semantics();
 	std::vector<std::pair<tref, bool>> members;
 	const bool pos = !as_valid;
-	visit<node>(fm, pos, false, pos, p, members);
+	visit<node>(fm, pos, false, pos, as_valid, p, members);
 	if (!p.refused.empty()) return { fm, p.refused };
 	// The rewrite reads a negated sometimes as an always statement (README
 	// "Lookback initialization"); beside an operator of the game route the
@@ -1005,7 +1010,7 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 		p.all_shift = false, p.no_shift = true;
 	p.all_shift = p.all_shift && !p.finite;
 	p.rebuild = true;
-	tref r = visit<node>(fm, pos, false, pos, p, members);
+	tref r = visit<node>(fm, pos, false, pos, as_valid, p, members);
 	if (!p.refused.empty()) return { fm, p.refused };
 	return { guard_past<node>(r), {} };
 }
