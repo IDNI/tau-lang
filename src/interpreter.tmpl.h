@@ -10516,9 +10516,13 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				new_alts.push_back(alt);
 			}
 		} else {
-			// B2a: align every alternative's always body (and the
-			// update body) to the common lookback frame ONCE and
-			// build every piece from the aligned bodies.
+			// B2a: align every alternative's always body to the
+			// common lookback frame (the update's lookback counts
+			// towards it) ONCE and build every piece from the
+			// aligned bodies. The update body keeps its own frame:
+			// shifted back, `o2[t] = 1` would become `o2[t-1] = 1`,
+			// which a run asks only at the step after it played
+			// o2[t], so the step itself leaves o2[t] free.
 			tref u_body = upd_always
 				? tau::trim2(upd_always) : nullptr;
 			trefs u_ios;
@@ -10536,12 +10540,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				lb = std::max(lb,
 					get_max_shift<node>(b_ios[i]));
 			}
-			if (u_body)
-				if (int_t lb_u = get_max_shift<node>(u_ios);
-					lb_u < lb) u_body =
-						shift_io_vars_in_fm<node>(
-							u_body, u_ios,
-							lb - lb_u);
 			for (size_t i = 0; i < n; ++i) {
 				if (!bodies[i]) {
 					bodies[i] = u_body ? u_body

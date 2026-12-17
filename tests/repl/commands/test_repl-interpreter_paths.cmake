@@ -316,6 +316,32 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_value_not
 	"always o5[t]:sbf = o5[t-2]:sbf." "F."
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[7\\] := 0|no update was performed"
 	REQUIRES hostfs)
+# An update with a smaller lookback than the part it revises keeps its own
+# frame in the revised alternatives. Over o1[t] = o2[t-1], the update
+# o1 = i1 && o2 = 1, written at step 2, takes effect at step 3, and every
+# alternative asks o1 = i1 = 1 and o2 = 1 from step 4 on. Aligned to the part's lookback, the update read
+# o1[t-1] = i1[t-1] && o2[t-1] = 1 in the stronger alternative, which asked
+# o2[4] = 1 only at step 5 and left o2[4] at 0. Step 0 is the warm-up of the
+# running specification, so no input is read at steps 0 and 3.
+set(_revised_lookback_ones "${CMAKE_CURRENT_BINARY_DIR}/revised_lookback_ones.in")
+file(WRITE "${_revised_lookback_ones}" "1\n1\n1\n1\n1\n1\n1\n1\n")
+add_multiline_repl_test(interpreter_paths-revision_with_smaller_lookback_holds_after_the_warm_up
+	"Updated specification.*o1\\[4\\] := 1\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 1\n"
+	STDIN "i1:bv[1] := in file(\"${_revised_lookback_ones}\").\\nrun 6 steps G(u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1]).\\nF.\\nalways (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o[12]\\[[45]\\] := 0|no update was performed"
+	REQUIRES hostfs)
+# The same part revised by an update of the same lookback: nothing is
+# aligned, and from step 4 on o1 = o2[t-1] and o2 = o2[t-1]' hold.
+add_multiline_repl_test(interpreter_paths-revision_with_equal_lookback_holds_after_the_warm_up
+	"Updated specification.*o1\\[4\\] := 0\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 0\n"
+	STDIN "run 6 steps G(u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1]).\\nF.\\nalways o2[t]:bv[1] = o2[t-1]:bv[1]'.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed")
+# Control without a lookback: no warm-up, and the update holds from step 3.
+add_multiline_repl_test(interpreter_paths-revision_without_lookback_holds_at_its_step
+	"Updated specification.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o2\\[4\\] := 1\n"
+	STDIN "i1:bv[1] := in file(\"${_revised_lookback_ones}\").\\nrun 5 steps G(u[t] = i3[t] && o1[t]:bv[1] = o2[t]:bv[1]).\\nF.\\nF.\\nalways (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o[12]\\[[34]\\] := 0|no update was performed"
+	REQUIRES hostfs)
 # Three clocks in one data-game run: the run's, an update's that takes
 # effect at step 3, and the next update's, at step 5. The first update asks
 # o3 = 0 at its steps 0 and 1 and 1 after, so at steps 3 and 4 and from step
