@@ -665,10 +665,13 @@ add_repl_test(early_time-explicit_refuses_call_in_a_tau_typed_constant
 	"h(x:sbf) := x = 0. explicit (G o2[t-1] = 0) && (G o1[t]:tau = { h(0) })"
 	"${_calls}h\\(0\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-# `sat` of it is T today; read back from step 0 it is F
+# `sat` of it is T today; read back from step 0 it is F. The comment splits
+# the constant after its read: a comment with text inside the brackets of a
+# read (o1[t # c<newline>- 1]) is a syntax error of the tau executable's
+# parser at its first letter today, although the grammar takes it.
 add_multiline_repl_test(early_time-explicit_refuses_read_back_split_by_a_comment
 	"not rewritten: a \\{ \\} constant that reads back"
-	"explicit { o1[t # c" "- 1] = 0 }:tau != 0."
+	"explicit { o1[t - 1] # c" "= 0 }:tau != 0."
 	FAIL_REGEX "${_after_refusal}")
 # a stored constant whose formula calls a definition is read from its
 # value: its call is refused as the call of the same constant written is
