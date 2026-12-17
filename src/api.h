@@ -1114,6 +1114,14 @@ struct api {
 	static result<tref> normalize_formula(tref fm);
 	/// @copydoc normalize_formula(const std::string&)
 	static result<htref> normalize_formula(htref fm);
+	/// normalize_formula() of @p fm, a formula read as written, that keeps
+	/// the start of each clause: the clauses are pinned as sat() reads
+	/// them (pin_main), and each marker left in the normal form is written
+	/// back as a literal that holds at every step on a stream read at that
+	/// lookback, so the printed formula is decided as @p fm is. A formula
+	/// whose clauses normalization does not keep apart, or whose printed
+	/// form would not be a fixed point, gets the plain normal form.
+	static result<tref> normalize_keeping_warm_ups(tref fm);
 
 	/// Push quantifiers inward (anti-prenex transformation).
 	/// Distributes ∀/∃ over ∧/∨ to reduce quantifier scope.
