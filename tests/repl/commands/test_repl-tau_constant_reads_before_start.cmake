@@ -90,6 +90,20 @@ before_start_verdict_test(input_before_start_beside_output
 before_start_verdict_test(input_vs_input_before_start
 	"valid {always (i2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
 	T F)
+# The zero test of such a constant inside the formula of a decided term
+# keeps that reading: the constant is not 0, so the term asks only that o3
+# stays 1, and it is realizable. The same constant decided as the term is
+# anchored at step 0, where no run plays i1[-1], and is refused.
+add_repl_test(tau_constant_reads_before_start-zero_test_inside_decided_term
+	"realizable { always (o3[t]:bv[1] = 1 && {always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1)}:tau != 0) }:tau"
+	": T\n" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|: F\n|not decided"
+	REQUIRES ltlsynt bv)
+add_repl_test(tau_constant_reads_before_start-same_constant_decided_refused
+	"realizable { always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau"
+	"fixed step before step 0 is not decided" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|ssertion|terminate called|Segmentation|Aborted"
+	REQUIRES bv)
 # A formula with no future operator holds at every step: its bare conjuncts
 # are invariants. The disjunction over the input i2, one disjunct of which the
 # system wins alone (o2 kept at 0), sends the formula to the game, which the
