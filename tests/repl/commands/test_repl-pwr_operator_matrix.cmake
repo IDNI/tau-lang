@@ -199,3 +199,24 @@ add_multiline_repl_test(pwr_matrix-game_fallback_of_a_disjunct_keeps_an_untouche
 	"${_o4_goal}${_o4_once}"
 	STDIN "run 5 steps ${_o4_goals}.\\nG(o1[t]:bv[1] = 0) || (F(o5[t]:bv[1] = 1) && F(o6[t]:bv[1] = 1) && F(o7[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|UNKNOWN|no update was performed" REQUIRES ltlsynt)
+# When the game refutes every candidate of the revision by the first update
+# clause, the revision by the next clause is tried before the update alone.
+# The left arm cannot hold after the o1[1] = 1 played (o1 stays 1, so never
+# 0); devel installed the whole update and dropped the running `o2 = o1'`,
+# which the revision by the right arm `G (o1 = 1)` keeps: one always with o2
+# in it, no disjunction of the update.
+set(_next_clause_spec "(always u[t] = i1[t]) && G(o2[t]:bv[1] = o1[t]:bv[1]') && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1)")
+set(_next_clause_left "(G(o1[t]:bv[1] = o1[t-1]:bv[1]) && F(o1[t]:bv[1] = 0))")
+set(_next_clause_right "G(o1[t]:bv[1] = 1)")
+set(_next_clause_kept "o1\\[1\\] := 1[\r\n][^~]*Updated specification \\([0-9]+ chars\\): always \\([^\n]*o2\\[t\\]:bv\\[1\\][^\n]*\\)[\r\n][^~]*o1\\[2\\] := 1[\r\n][^~]*o2\\[2\\] := 0[\r\n][^~]*o1\\[4\\] := 1[\r\n][^~]*o2\\[4\\] := 0[\r\n]")
+set(_next_clause_wrong "Error|UNKNOWN|no update was performed|Updated specification[^\n]*\\|\\||o1\\[[234]\\] := 0|o2\\[[234]\\] := 1")
+add_multiline_repl_test(pwr_matrix-game_revises_by_the_next_clause
+	"${_next_clause_kept}"
+	STDIN "run 5 steps ${_next_clause_spec}.\\nF.\\n${_next_clause_left} || ${_next_clause_right}.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${_next_clause_wrong}" REQUIRES ltlsynt)
+# a control, which devel passes too: with the arms in the other order the
+# revision by the first clause keeps `o2 = o1'` already
+add_multiline_repl_test(pwr_matrix-game_revises_by_the_first_clause
+	"${_next_clause_kept}"
+	STDIN "run 5 steps ${_next_clause_spec}.\\nF.\\n${_next_clause_right} || ${_next_clause_left}.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${_next_clause_wrong}" REQUIRES ltlsynt)
