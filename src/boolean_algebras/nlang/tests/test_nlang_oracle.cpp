@@ -470,6 +470,79 @@ TEST_CASE("a formula nested 100000 deep goes through every entry point") {
 	CHECK( a.fm->struct_eq(*same.fm) );
 }
 
+// A chain of `^` holds its left operand twice per step: the nodes stay
+// linear in the length, the unfolded text doubles. Hashing, comparing and
+// deciding by structure walk the nodes, not the text.
+namespace {
+nlang_ba nlang_xor_chain(size_t atoms) {
+	nlang_ba x{ "statement 0" };
+	for (size_t i = 1; i < atoms; ++i)
+		x = x ^ nlang_ba{ "statement " + std::to_string(i) };
+	return x;
+}
+}
+
+TEST_CASE("a chain of xor is hashed, compared and decided by its nodes") {
+	failing_endpoint endpoint;
+	const nlang_ba one = nlang_xor_chain(40), two = nlang_xor_chain(40);
+	// equal, built apart: nothing is shared between the two
+	CHECK( one.fm != two.fm );
+	CHECK( one == two );
+	CHECK( std::is_eq(one <=> two) );
+	CHECK( nlang_hash(one) == nlang_hash(two) );
+	CHECK( std::hash<nlang_ba>{}(one) == std::hash<nlang_ba>{}(two) );
+	CHECK( one.semantically_equal(two).value() );
+	const nlang_ba other = nlang_xor_chain(39);
+	CHECK( one != other );
+	CHECK( std::is_neq(one <=> other) );
+	CHECK( nlang_hash(one) != nlang_hash(other) );
+	CHECK( !is_nlang_zero(one) );
+	CHECK( !is_nlang_one(one) );
+	// the structure leaves it open, and the oracle (down here) is the
+	// next question: an UNKNOWN error, not a hang
+	auto n = normalize_nlang(one);
+	CHECK( n.has_error() );
+}
+
+// The text of a chain is the one thing that is exponential: it is the
+// limits of the command that stop it, with the limit as the answer.
+TEST_CASE("printing a chain of xor stops at the limits of the command") {
+	const nlang_ba chain = nlang_xor_chain(40);
+	const size_t saved_time = time_limit_param;
+	const size_t saved_memory = memory_limit_param;
+	time_limit_param = 2;
+	memory_limit_param = 256;
+	std::optional<limit_kind> reached;
+	{
+		limits_scope command;
+		try { (void) chain.to_string(); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	time_limit_param = saved_time;
+	memory_limit_param = saved_memory;
+	REQUIRE( reached.has_value() );
+	CHECK( (*reached == limit_kind::time || *reached == limit_kind::memory) );
+}
+
+// Control: a short chain keeps its text and its hash, in or out of a command.
+TEST_CASE("a short xor keeps its text and the hash of its text") {
+	nlang_ba a{ "a" }, b{ "b" }, c{ "c" };
+	const nlang_ba x = a ^ b ^ c;
+	const std::string text = x.to_string();
+	CHECK( (a ^ b).to_string()
+		== "((a) or (b)) and (not ((a) and (b)))" );
+	CHECK( nlang_hash(x) == tau_string_hash(text) );
+	const size_t saved = time_limit_param;
+	time_limit_param = 60;
+	{
+		limits_scope command;
+		CHECK( x.to_string() == text );
+	}
+	time_limit_param = saved;
+	CHECK( x == (a ^ b ^ c) );
+	CHECK( x != (a ^ c ^ b) );
+}
+
 TEST_CASE("the order of nlang values agrees with equality") {
 	nlang_ba atom_nothing = nlang_ba::from_fm(
 		nlang_ba::formula::mk_atom("nothing"));
