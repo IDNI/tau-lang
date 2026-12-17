@@ -55,11 +55,12 @@ add_multiline_repl_test(io_def_reserved_prefix-warmup_after_def
 # A refused input must not change its direction, even at the same width.
 add_multiline_repl_test(io_def_reserved_prefix-warmup_after_query
 	"%1: T.*reserved internal prefix.*%1: T[\r\n]"
-	"${_warmup_query}" "o__warmup:bv[1] := in console" "${_warmup_query}"
+	"set ltl-semantics finite" "${_warmup_query}" "o__warmup:bv[1] := in console" "${_warmup_query}"
 	FAIL_REGEX "Incompatible type information|Type inference failed|%[12]: F" REQUIRES bv)
 add_multiline_repl_test(io_def_reserved_prefix-warmup_other_stream
 	"%1: T.*reserved internal prefix.*%1: T[\r\n]"
-	"${_warmup_query}" "run 1 steps G(o__warmup[t]:bv[1] = o9[t]:bv[1])"
+	"set ltl-semantics finite" "${_warmup_query}" "set ltl-semantics infinite"
+	"run 1 steps G(o__warmup[t]:bv[1] = o9[t]:bv[1])"
 	"realizable o9[0]:sbf=0"
 	FAIL_REGEX "Incompatible type information|Type inference failed|%[12]: F" REQUIRES bv)
 # Only the reserved stream is put back: a stream declared beside it on the
@@ -67,7 +68,8 @@ add_multiline_repl_test(io_def_reserved_prefix-warmup_other_stream
 add_multiline_repl_test(io_def_reserved_prefix-warmup_beside_a_declaration
 	"reserved internal prefix.*%[0-9]+: T.*%[0-9]+: T[\r\n]"
 	"i5:bv[2] := in console. o__warmup:bv[2] := out console."
-	"${_warmup_query}" "sat G(o4[t] = i5[t])"
+	"set ltl-semantics finite" "${_warmup_query}" "set ltl-semantics infinite"
+	"sat G(o4[t] = i5[t])"
 	FAIL_REGEX "Incompatible type information|Type inference failed|%[0-9]+: F" REQUIRES bv)
 unset(_warmup_query)
 
