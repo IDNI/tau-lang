@@ -2421,8 +2421,9 @@ TEST_SUITE("bv widening - mixed shapes end-to-end (cvc5)") {
 	}
 
 	TEST_CASE("interval: x*y <= z <= k") {
-		// The hooks split the interval into two atoms; only the first
-		// widens. modular: 0 <= 200 <= 250; exact: 256 <= 200 fails.
+		// The interval is one atom and widens as one: both comparisons
+		// read x*y at 16 bits. modular: 0 <= 200 <= 250; exact:
+		// 256 <= 200 fails.
 		CHECK(sat_both("ex x ex y ex z ex k (x = { 16 }:bv[8] && y = { 16 }:bv[8] "
 			"&& z = { 200 }:bv[8] && k = { 250 }:bv[8] && x * y <= z <= k)")
 			== modular_only);
