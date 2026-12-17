@@ -4988,8 +4988,11 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // formula regions only when `formulas` is set. With `strategy`, a won game
 // also gives the system's strategy there. The strategy is built after the
 // verdict, so the verdict is the same whether one is asked for or not,
-// `needs_strategy` aside (below); one that does not fit leaves the verdict
-// as it is, and `unbuilt` then says what stopped it.
+// `needs_strategy` aside (below). Moves that do not fit the table that
+// decided are built on the formula regions, then on the regions that keep
+// their quantifiers where those give moves, then on the codes built again
+// (below); moves that fit none leave the verdict as it is, and `unbuilt`
+// then says what stopped them.
 // When class codes that read uninterpreted constants decide the game, or
 // regions that keep their quantifiers over atoms that read them, it has no
 // strategy, and `constants_condition` takes the condition on the
@@ -5160,13 +5163,21 @@ static result<data_game_verdict> solve_data_game_once(
 	// the memory limit gave them up (a table, a tabulation, a product or a
 	// quotient past it), and whether they ran out of nodes.
 	struct codes_end { bool bounded = false, full = false; };
+	// whether codes without the bounds of the route were played
+	bool codes_unbounded = false;
 	// The game played on the codes of `win` in a table of `size`, with the
 	// bounds of the route when `route`: it sets `wins` when they decide it,
-	// and the strategy of a won game when one is asked for and fits.
+	// and the strategy of a won game when one is asked for and fits. With
+	// `for_moves` the game is decided already and played for its strategy
+	// alone: a table the memory limit fills stops that strategy, not the
+	// command.
 	auto on_codes = [&](const code_window& win,
-		const data_game_bdd_size& size, bool route) -> codes_end
+		const data_game_bdd_size& size, bool route,
+		bool for_moves = false) -> codes_end
 	{
+		codes_unbounded = codes_unbounded || !route;
 		code_regions<node> codes(arena, win, size.nodes, size.memo, route);
+		bool decided = false;
 		if (codes.init()) {
 			// a class code that reads a constant gives no strategy: its
 			// classes and moves are played with the constants' values in
@@ -5175,9 +5186,10 @@ static result<data_game_verdict> solve_data_game_once(
 			data_game_solver solver(codes, arena, false, deadline);
 			auto w = solver.solve_all();
 			std::optional<data_bdd::id> won;
-			if (w && !win.constants)
+			if (w && !win.constants) {
 				wins = codes.reached(w->sys[arena.init]);
-			else if (w) won = codes.before_start(w->sys[arena.init]);
+				decided = wins.has_value();
+			} else if (w) won = codes.before_start(w->sys[arena.init]);
 			if (won) {
 				// the values of the constants the game is won for
 				tref cond = codes.condition_formula(*won);
@@ -5195,6 +5207,7 @@ static result<data_game_verdict> solve_data_game_once(
 					if (constants_condition)
 						*constants_condition = tau::geth(cond);
 					wins = some_constants_satisfy<node>(cond, drops);
+					decided = wins.has_value();
 					if (!wins) drops.error(code::solver_error,
 						"Cannot decide whether some value of the "
 						"uninterpreted constants satisfies the condition "
@@ -5206,7 +5219,7 @@ static result<data_game_verdict> solve_data_game_once(
 			// such a game is won with no strategy, and is not solved again
 			// on the formulas for one
 			if (won) constants_won = true;
-			auto b = keep_codes && wins && *wins
+			auto b = keep_codes && decided && *wins
 				? build(codes, [&] { return codes.declined
 					? "a move reads past the code window"
 					: "the node table of the codes is full"; })
@@ -5245,12 +5258,14 @@ static result<data_game_verdict> solve_data_game_once(
 		drops.append(std::move(codes.rep));
 		// with no route to fall back to, a table full at the size the
 		// memory limit left it is that limit reached
-		if (size.memory_bound && codes.out_of_room())
-			reach_limit(limit_kind::memory);
+		if (size.memory_bound && codes.out_of_room()) {
+			if (!for_moves) reach_limit(limit_kind::memory);
+			note_missing("the memory limit of the command was reached");
+		}
 		// with no memory limit, a table bounded by nothing but the ids of
 		// its nodes that fills them before a verdict has outgrown what one
 		// table holds, which no limit of the command sets
-		if (!size.nodes && !wins && codes.out_of_room())
+		if (!for_moves && !size.nodes && !wins && codes.out_of_room())
 			drops.error(code::out_of_range, "The data game over codes "
 				"needs more BDD nodes than one table can name");
 		return { codes.bounded_out || (size.nodes && codes.out_of_room()),
@@ -5275,13 +5290,13 @@ static result<data_game_verdict> solve_data_game_once(
 	// closed regions decided group by group give no moves
 	const bool one_group = atoms_in_one_closed_group<node>(atoms);
 	for (auto mode : modes) {
-		// a game won on the codes whose strategy did not fit them is
-		// solved on the normalized formulas for its moves alone, not on
-		// regions that keep quantifiers
+		// a game won whose strategy did not fit the codes, or could not be
+		// read on the normalized formulas, is solved again for its moves
+		// alone: on the normalized formulas, then on regions that keep
+		// quantifiers where those give moves
 		const bool moves_only = wins && *wins && keep && !have_strategy
 			&& !constants_won;
-		if (!formulas || (wins && !moves_only) || (moves_only && mode))
-			break;
+		if (!formulas || (wins && !moves_only)) break;
 		// Regions that keep quantifiers give moves to play only where their
 		// algebra gives models of their questions (closed_regions_give_moves);
 		// elsewhere, for a caller that needs the strategy, only the
@@ -5293,6 +5308,7 @@ static result<data_game_verdict> solve_data_game_once(
 		const bool rigid = mode && atoms_read_constants;
 		const bool closed_moves = mode && !rigid && one_group
 			&& closed_regions_give_moves<node>(*mode);
+		if (moves_only && mode && !closed_moves) break;
 		const bool loss_only = mode && !rigid && keep && needs_strategy;
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
@@ -5333,8 +5349,9 @@ static result<data_game_verdict> solve_data_game_once(
 				: "the moves could not be read on the formula regions"; })
 			: std::nullopt;
 		// a win on closed regions with no moves to play is no win for a
-		// caller that needs them
-		if (loss_only && closed_moves && wins && *wins && !b) wins.reset();
+		// caller that needs them; a verdict given before stands
+		if (loss_only && closed_moves && !moves_only && wins && *wins && !b)
+			wins.reset();
 		// so a game won there has no strategy, whatever stopped the codes
 		// and the regions before
 		if (keep && mode && !rigid && !closed_moves && wins && *wins)
@@ -5379,6 +5396,26 @@ static result<data_game_verdict> solve_data_game_once(
 			// what stopped the strategy of the first codes stops none now
 			missing.clear();
 			(void) on_codes(*win, data_game_bdd_caps(false), false);
+		}
+	}
+	// A game won with no strategy, its moves past the bounds of the first
+	// codes and unread on the formula regions: the codes are built again
+	// without those bounds for its moves alone, as above, and its verdict
+	// stands whatever they give.
+	if (keep && wins && *wins && !have_strategy && !constants_won
+		&& !atoms_read_constants && !codes_unbounded
+		&& ((formulas && codes_again) || codes_only))
+	{
+		if (!window) make_wide();
+		if (const code_window* win = window ? &*window
+			: wide ? &*wide : nullptr)
+		{
+			LOG_DEBUG << "Data game won with no strategy: its codes are "
+				"built again without the bounds of the first table for its "
+				"moves";
+			const std::optional<bool> verdict = wins;
+			(void) on_codes(*win, data_game_bdd_caps(false), false, true);
+			wins = verdict;
 		}
 	}
 	if (unbuilt && keep && wins && *wins && !have_strategy)

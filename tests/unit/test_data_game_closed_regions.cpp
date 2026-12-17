@@ -82,6 +82,46 @@ std::optional<data_game_verdict> on_formula_regions(const std::string& spec) {
 	return on_formula_regions(solution_of(spec_main(spec)));
 }
 
+// The node table of the codes set to @p nodes for the life of the object.
+struct code_table {
+	const size_t saved = data_game_test_max_nodes;
+	explicit code_table(size_t nodes) { data_game_test_max_nodes = nodes; }
+	~code_table() { data_game_test_max_nodes = saved; }
+	code_table(const code_table&) = delete;
+	code_table& operator=(const code_table&) = delete;
+};
+
+// The verdict of the game on @p s in a table of @p nodes: on the codes
+// alone, or on the formula regions after them with @p formulas.
+data_game_verdict in_table(const ltl_aba_solution<node_t>& s, size_t nodes,
+	bool formulas,
+	std::shared_ptr<data_game_strategy<node_t>>* strategy = nullptr)
+{
+	code_table table(nodes);
+	auto v = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+		s.input_props, s.output_props, formulas, strategy);
+	REQUIRE(v.has_value());
+	return v.value();
+}
+
+// The fewest nodes of a table in which the codes alone decide @p s.
+size_t fewest_deciding_nodes(const ltl_aba_solution<node_t>& s) {
+	size_t open = 1, decided = 2;
+	REQUIRE(in_table(s, open, false) == data_game_verdict::undecided);
+	while (in_table(s, decided, false) == data_game_verdict::undecided) {
+		open = decided;
+		decided *= 2;
+		REQUIRE(decided <= (size_t{1} << 20));
+	}
+	while (decided - open > 1) {
+		const size_t mid = open + (decided - open) / 2;
+		if (in_table(s, mid, false) == data_game_verdict::undecided)
+			open = mid;
+		else decided = mid;
+	}
+	return decided;
+}
+
 // The until of the cases below, over bv[1] and bv[2], and the same or
 // i1 = 0 infinitely often.
 const std::string until_spec = "G((o3[t]:bv[1] = 0) U "
@@ -334,6 +374,41 @@ TEST_SUITE("data game: closed regions") {
 			REQUIRE(kept.has_value());
 			REQUIRE(kept.value() != nullptr);
 			CHECK(tau::get(kept.value()).equals_T());
+		}
+	}
+
+	// The codes decide the game in the fewest nodes they need, which leave
+	// no room for its moves. The normalizer leaves a quantifier standing, so
+	// the moves are read on the regions that keep it, and the game comes
+	// with the strategy of those regions.
+	TEST_CASE("a game won on codes too small for its moves gives a strategy"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main(until_or_spec));
+		const size_t nodes = fewest_deciding_nodes(s);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		REQUIRE(in_table(s, nodes, false, &strategy)
+			== data_game_verdict::realizable);
+		REQUIRE(strategy == nullptr);
+		CHECK(in_table(s, nodes, true, &strategy)
+			== data_game_verdict::realizable);
+		REQUIRE(strategy != nullptr);
+		CHECK(dynamic_cast<code_strategy<node_t>*>(strategy.get())
+			== nullptr);
+	}
+
+	// CONTROL: a table that holds the moves gives the strategy of the
+	// codes, with or without the formula regions to follow.
+	TEST_CASE("a game won on codes that hold its moves gives their strategy"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main(until_or_spec));
+		for (bool formulas : { false, true }) {
+			std::shared_ptr<data_game_strategy<node_t>> strategy;
+			CHECK(in_table(s, size_t{1} << 20, formulas, &strategy)
+				== data_game_verdict::realizable);
+			CHECK(dynamic_cast<code_strategy<node_t>*>(strategy.get())
+				!= nullptr);
 		}
 	}
 
