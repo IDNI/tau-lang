@@ -356,11 +356,7 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 {
 	result<bool> r;
 	using tau = tree<node>;
-	auto do_untype = [](tref n) { return tau::untype(n); };
-	auto untyped = [&do_untype](tref n) {
-		return pre_order<node>(n).apply_unique(do_untype);
-	};
-	const tref key = untyped(head);
+	const tref key = untyped_definition_head<node>(head);
 	// Only a registered head of the hash of the new one can be of its
 	// head: the others are kept without being untyped and compared.
 	const size_t hash = definition_head_hash<node>(head);
@@ -368,8 +364,9 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 	for (const auto& rule : registered)
 		if (definition_head_hash<node>(rule.first->get()) != hash
 			|| !same_definition_head<node>(
-				untyped(rule.first->get()), key))
-					rules.push_back(rule);
+				untyped_definition_head<node>(
+					rule.first->get()), key))
+						rules.push_back(rule);
 	const rewriter::rule rule{ tau::geth(head), tau::geth(body) };
 	if (tref ref = unwrap_to_ref<node>(head); ref) {
 		const rr_sig sig = get_rr_sig<node>(ref);
