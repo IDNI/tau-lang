@@ -655,8 +655,37 @@ add_repl_test(overflow_cmd-review5_dividing_head_pattern_refused
 add_repl_test(overflow_cmd-review5_shift_amount_spellings
 	"overflow off. sat x:bv[2] << {0x2} = {12}:bv[4] && x = {3}:bv[2]. sat x:bv[2] << {0b10} = {12}:bv[4] && x = {3}:bv[2]"
 	"%1: T.*%1: T" REQUIRES bv)
+# a term on its own is its exact value, which needs a width past every type
 add_repl_test(overflow_cmd-review5_huge_left_shift_over_the_cap
 	"overflow off. n x:bv[2] << {99999999999999999999999}"
+	"over the widest bitvector type" ${_err} REQUIRES bv)
+# In an atom, a shift by a huge written amount at the top of a sum is past
+# every other bit of the atom: the atom is decided with the amount moved
+# down (the digit argument of off_typer::shift_digits), here to 5: x << 5 at
+# width 7 is 0 exactly when x is
+add_repl_test(overflow_cmd-huge_left_shift_atom_decided
+	"overflow off. valid x:bv[2] << {99999999999999999999999} = 0 <-> x = 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|over the" REQUIRES bv)
+# the amounts move to 6 (2 bits, 2 summands a side, 2 more): x 2^k + y =
+# z 2^k + 3 with x = z = 1 holds for y = 3 ...
+add_repl_test(overflow_cmd-huge_left_shift_sum_equal
+	"overflow off. sat (x:bv[2] << {99999999999999999999999}) + y:bv[2] = (z:bv[2] << {99999999999999999999999}) + {3}:bv[2] && x = {1}:bv[2] && z = {1}:bv[2]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|over the" REQUIRES bv)
+# ... and with z = 2 needs y = 2^k + 3, which no 2-bit y is
+add_repl_test(overflow_cmd-huge_left_shift_sum_unequal
+	"overflow off. sat (x:bv[2] << {99999999999999999999999}) + y:bv[2] = (z:bv[2] << {99999999999999999999999}) + {3}:bv[2] && x = {1}:bv[2] && z = {2}:bv[2]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|Error|over the" REQUIRES bv)
+# an order compares the high digits first: x < z makes the left side less
+add_repl_test(overflow_cmd-huge_left_shift_sum_order
+	"overflow off. valid (x:bv[2] << {99999999999999999999999}) + y:bv[2] < (z:bv[2] << {99999999999999999999999}) + {1}:bv[1] || x >= z"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|over the" REQUIRES bv)
+# no digit of a sum: a huge shift under a product, and two different amounts
+# past size_t (not known to be one level), keep the refusal
+add_repl_test(overflow_cmd-huge_left_shift_under_a_product
+	"overflow off. sat (x:bv[2] << {99999999999999999999999}) * y:bv[2] = 0"
+	"over the widest bitvector type" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-huge_left_shifts_of_two_amounts
+	"overflow off. sat x:bv[2] << {99999999999999999999999} = y:bv[2] << {99999999999999999999998}"
 	"over the widest bitvector type" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review5_huge_right_shift_is_zero
 	"overflow off. valid x:bv[2] >> {99999999999999999999999} = 0" "%1: T[\r\n]"
