@@ -2578,6 +2578,11 @@ result<tref> make_initial_run(tref aw, const int_t max_st_lookback,
 
 	tref run = nullptr;
 	for (int_t i = 0; i < max_st_lookback; ++i) {
+		// A sometimes clause that looks far back makes max_st_lookback as
+		// large as its lookback, and an always part without streams (T)
+		// builds no node here, so the polls of the tree store do not
+		// reach this loop. The user's limits bound it here.
+		check_limits();
 		TAU_TRY(tref current_aw, fm_at_time_point<node>(aw, io_vars, t + i));
 		if (run) {
 			TAU_TRY(tref normed, normalize_non_temp<node>(
