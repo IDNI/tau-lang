@@ -3964,7 +3964,8 @@ interpreter<node>::step(const assignment<node>& values)
 	// solve_step_provider's own state_part ordering; a flat direct
 	// re-grounding of ubt_ctn here has no notion of that ordering, so this
 	// fallback is scoped to pure-safety, lookback-only specs with no LTL
-	// state of their own. Automaton-driven specs keep the old zero-default.
+	// state of their own. The zeros of an automaton-driven spec are checked
+	// against the step spec the provider solved instead (below).
 	bool has_ltl_state = std::ranges::any_of(ubt_ctn, [](const htrefs& part) {
 		return std::ranges::any_of(part, [](const htref& h) {
 			return mentions_ltl_state_var<node>(h->get()); }); });
@@ -4057,10 +4058,55 @@ interpreter<node>::step(const assignment<node>& values)
 	// spec the provider solved, not against direct_conj.
 	const bool in_warmup = time_point < formula_time_point;
 	tref zero_check_conj = direct_conj;
-	if (in_warmup) zero_check_conj = flat_step_spec.empty() ? nullptr
-		: rewriter::replace<node>(flat_step_spec.size() == 1
-			? flat_step_spec.front()
-			: tau::build_wff_and(flat_step_spec), memory);
+	// Whether only the unset outputs the constraint reads are checked,
+	// and the run's own state outputs are left out (see below).
+	bool check_read_outputs_only = false;
+	if (in_warmup) {
+		zero_check_conj = flat_step_spec.empty() ? nullptr
+			: rewriter::replace<node>(flat_step_spec.size() == 1
+				? flat_step_spec.front()
+				: tau::build_wff_and(flat_step_spec), memory);
+	} else if (!zero_check_conj && !flat_step_spec.empty()
+		&& std::ranges::any_of(missing_outputs, [&](tref mo) {
+			return !global.contains(mo)
+				&& !is_excluded_output(tau::trim(mo)); }))
+	{
+		// Outside the shape the direct decode covers (an automaton
+		// state, a revision's alternatives, a decode whose normalization
+		// gave up), zero is checked against the step spec the provider
+		// solved, grounded as the provider grounds it. A run with no step
+		// spec (the strategy of a data game, a table) has no constraint
+		// on the outputs its move leaves unset. This check is a guard
+		// added to shapes that used to commit the zero unchecked, so a
+		// grounding or a probe that gives up keeps that: the zero is
+		// committed; only a definite refusal goes to the fallback solve.
+		// Cost: only a step that leaves unset an output that is not
+		// excluded pays (the run's own state outputs never enter global,
+		// so they are always unset, and are never probed): one grounding
+		// of the step spec, then one normalization and one
+		// satisfiability check of the whole grounded step spec per unset
+		// output it reads (none for an output it does not read).
+		auto sc = r.open("zero_check_step_spec");
+		trefs grounded;
+		grounded.reserve(flat_step_spec.size());
+		bool grounded_ok = true;
+		for (tref part : flat_step_spec) {
+			auto g = update_to_time_point(part, formula_time_point);
+			if (!g.has_value()) {
+				LOG_DEBUG << "The step spec could not be grounded "
+					"for the zero check, zeros committed unchecked";
+				grounded_ok = false;
+				break;
+			}
+			grounded.push_back(g.value());
+		}
+		if (grounded_ok) {
+			zero_check_conj = rewriter::replace<node>(
+				grounded.size() == 1 ? grounded.front()
+					: tau::build_wff_and(grounded), memory);
+			check_read_outputs_only = true;
+		}
+	}
 	trefs zero_default_missing;
 	// The outputs whose zero check gave up rather than deciding, with the
 	// code of that failure, and the code of a fallback solve that gave up:
@@ -4068,6 +4114,13 @@ interpreter<node>::step(const assignment<node>& values)
 	std::vector<std::pair<tref, code>> zero_gave_up;
 	std::optional<code> fallback_gave_up;
 	bool fallback_refuted = false;
+	// On the step spec: whether a zero committed with no check (an
+	// excluded output's, or one whose probe gave up) was put in memory.
+	// Later probes and the fallback solve substitute it, so a refusal
+	// they find may come from that zero rather than from the spec.
+	bool unchecked_zero_in_memory = false;
+	// The zero of each output whose zero was refused.
+	std::vector<std::pair<tref, tref>> refused_zeros;
 	// Whether the fallback solve found a solution of the step's
 	// constraint: an output it leaves without a value is then no
 	// refutation.
@@ -4080,51 +4133,70 @@ interpreter<node>::step(const assignment<node>& values)
 		if (auto it = global.find(ot); it == global.end()) {
 			tref zero_term = pack_zero_constant<node>(ctype);
 			if (!zero_term) zero_term = tau::_0(ctype);
-			// Only default to zero once verified consistent with the real
-			// direct ground constraint; error instead of silently
-			// committing a default the spec forbids. Satisfiability, not
-			// equals_T: direct_conj may still carry other, unrelated free
-			// coordinates this substitution leaves open.
+			// Only default to zero once verified consistent with the
+			// step's ground constraint; error instead of silently
+			// committing a default the spec forbids. On the step spec,
+			// an output the constraint does not read cannot break it, and
+			// a state output of the run (an excluded name) has the value
+			// the provider put in memory, perhaps keyed by its
+			// complement, which a zero probe would contradict.
+			const bool check_zero = zero_check_conj
+				&& (!check_read_outputs_only
+					|| (!is_excluded_output(tau::trim(ot))
+						&& tau_lang::contains<node>(
+							zero_check_conj, ot)));
 			bool default_ok = true;
-			if (zero_check_conj) {
+			// An excluded output's zero is unchecked only where the step
+			// constraint reads it: elsewhere it cannot take part in a
+			// later refusal.
+			bool unchecked = check_read_outputs_only
+				&& is_excluded_output(tau::trim(ot))
+				&& zero_check_conj
+				&& tau_lang::contains<node>(zero_check_conj, ot);
+			if (check_zero) {
 				assignment<node> probe = memory;
 				probe[ot] = zero_term;
-				tref check = rewriter::replace<node>(zero_check_conj,
-					probe);
 				report zero_default_diag;
-				auto normalized_check = normalize_non_temp<node>(check);
-				if (normalized_check.has_value()) {
-					check = normalized_check.value();
-					auto sat = is_non_temp_nso_satisfiable<node>(check);
-					default_ok = tau::get(check).equals_T()
-						|| (sat.has_value() && sat.value());
-					if (!sat.has_value())
-						zero_gave_up.emplace_back(ot,
-							last_error_code(sat.report())
-							.value_or(code::solver_error));
-					zero_default_diag.append(std::move(sat).report());
+				auto kept = tau_lang::probe_keeps_step_constraint<node>(
+					zero_check_conj, probe);
+				if (!kept.has_value() && check_read_outputs_only) {
+					// On the step spec, an undecided probe keeps the
+					// zero, as before this check existed (see above).
+					LOG_DEBUG << "Zero check of " << LOG_FM(ot)
+						<< " undecided, zero committed";
+					unchecked = true;
 				} else {
-					default_ok = false;
-					zero_gave_up.emplace_back(ot, last_error_code(
-						normalized_check.report())
-						.value_or(code::solver_error));
+					default_ok = kept.has_value() && kept.value();
+					if (!kept.has_value())
+						zero_gave_up.emplace_back(ot, last_error_code(
+							kept.report())
+							.value_or(code::solver_error));
+					zero_default_diag.append(std::move(kept).report());
+					if (!default_ok)
+						step_diag.emplace_back(ot,
+							std::move(zero_default_diag));
 				}
-				zero_default_diag.append(std::move(normalized_check).report());
-				if (!default_ok)
-					step_diag.emplace_back(ot,
-						std::move(zero_default_diag));
 			}
 			if (default_ok) {
 				LOG_DEBUG << "Unset output defaults to zero: "
 					<< LOG_FM(ot);
+				if (unchecked && !memory.contains(ot))
+					unchecked_zero_in_memory = true;
 				mem.emplace(ot, zero_term);
 				global.emplace(ot, zero_term);
-			} else zero_default_missing.push_back(ot);
+			} else {
+				zero_default_missing.push_back(ot);
+				refused_zeros.emplace_back(ot, zero_term);
+			}
 		}
 	}
 	}
 	if (!zero_default_missing.empty() && zero_check_conj) {
 		auto sc = r.open("solve_zero_default_fallback");
+		// With the zeros committed above: a solution of the constraint
+		// without them could give a refused output a value that only
+		// fits another value of the outputs already defaulted.
+		zero_check_conj = rewriter::replace<node>(zero_check_conj, memory);
 		LOG_DEBUG << "Zero violates the step constraint for "
 			<< LOG_VAL(zero_default_missing) << ", solve it for them: "
 			<< LOG_FM(zero_check_conj);
@@ -4157,6 +4229,24 @@ interpreter<node>::step(const assignment<node>& values)
 	}
 	for (tref ot : zero_default_missing) {
 		if (global.contains(ot)) continue;
+		// Only set on the step spec: a zero committed there with no
+		// check took part in the fallback solve (and perhaps in the probe
+		// that refused this zero), so the missing value may come from
+		// that zero and decides nothing. Commit this zero as before the
+		// check existed, with a warning, rather than claim a refutation;
+		// unsat stays for a refusal no unchecked zero took part in.
+		if (unchecked_zero_in_memory) {
+			auto it = std::ranges::find_if(refused_zeros,
+				[&](const auto& p) { return p.first == ot; });
+			assert(it != refused_zeros.end());
+			r.warning("the zero committed for the unset output "
+				+ TAU_TO_STR(ot) + " could not be checked against the "
+				"step's constraints: a zero committed unchecked for "
+				"another output took part in its check");
+			mem.emplace(ot, it->second);
+			global.emplace(ot, it->second);
+			continue;
+		}
 		// The step itself fails, so the probes that forfeited stay errors.
 		for (auto& [candidate, rep] : step_diag) {
 			append_rejected_candidate(r, "the step-completion probe "
@@ -4774,6 +4864,20 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
 			"to T or F under the values read",
 			{{label::value, truncate_for_message(TAU_TO_STR(value))}});
 	return r.with_assert_check_value(tau::get(value).equals_T());
+}
+
+/** @internal @copydoc probe_keeps_step_constraint @endinternal */
+template <NodeType node>
+result<bool> probe_keeps_step_constraint(tref constraint,
+	const assignment<node>& probe)
+{
+	using tau = tree<node>;
+	result<bool> r;
+	TAU_TRY(tref check, normalize_non_temp<node>(
+		rewriter::replace<node>(constraint, probe)));
+	if (tau::get(check).equals_T()) return r.with_assert_check_value(true);
+	TAU_TRY(bool sat, is_non_temp_nso_satisfiable<node>(check));
+	return r.with_assert_check_value(sat);
 }
 
 /** @internal @copydoc interpreter::is_memory_access_valid @endinternal */
