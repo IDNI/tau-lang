@@ -60,6 +60,25 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 	add_nlang_stub_test(openai_world openai ""
 		"n {it rains and it pours}:nlang. n {a square circle exists}:nlang. n {it is always so}:nlang. n {it rains or it pours}:nlang. n {mind the braces}:nlang"
 		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0[\r\n].*: 1[\r\n].*{ \\(it rains\\) or \\(not \\(it pours\\)\\) }:nlang.*{ mind the braces }:nlang")
+	# a decomposition with one malformed node is not taken in part: the
+	# statement stays one atom, which is kept, so it is asked once
+	add_nlang_stub_test(malformed_decomposition_keeps_the_statement openai ""
+		"n {it rains unless it pours}:nlang. n {it rains unless it pours}:nlang"
+		"{ it rains unless it pours }:nlang"
+		FAIL_REGEX "Error|\\(it rains\\) or|stub: decompose it rains unless it pours[\r\n].*stub: decompose it rains unless it pours[\r\n]")
+	# braces in the prose before the object do not hide it
+	add_nlang_stub_test(braces_before_the_decomposition openai ""
+		"n {it rains plus it pours}:nlang"
+		"{ \\(it rains\\) and \\(it pours\\) }:nlang")
+	# a reply cut at the length limit is no answer, for either provider
+	add_nlang_stub_test(reply_cut_at_the_length_limit_is_unanswered length ""
+		"n {it rains and it pours}:nlang"
+		"UNKNOWN: the nlang oracle gave no answer \\(the reply holds no answer: the reply stopped with length"
+		FAIL_REGEX "{ \\(it rains\\) and \\(it pours\\) }")
+	add_nlang_stub_test(reply_cut_at_max_tokens_is_unanswered maxtokens ""
+		"n {it rains and it pours}:nlang"
+		"UNKNOWN: the nlang oracle gave no answer \\(the reply holds no answer: the reply stopped with max_tokens"
+		FAIL_REGEX "{ \\(it rains\\) and \\(it pours\\) }")
 	# a reply with no yes or no is no answer, and is not kept: the second
 	# question is asked again
 	add_nlang_stub_test(answer_without_yes_or_no_is_unknown openai ""

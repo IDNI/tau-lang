@@ -116,8 +116,11 @@ llm_http_request llm_build_request(const llm_config& cfg,
  * @brief The answer text in @p response, the body of a successful reply.
  *
  * Empty when the reply holds no answer: it is not JSON, it is an error
- * object, it has no text, or (anthropic) the model refused or was cut off at
- * `max_tokens`. @p why then receives the reason.
+ * object, it has no text, the model refused (anthropic `refusal`, openai
+ * `content_filter`), or the reply was cut short at a length limit (openai
+ * `length`, anthropic `max_tokens` or `model_context_window_exceeded`): a
+ * truncated answer may say something else than the whole one would.
+ * @p why then receives the reason.
  */
 std::string llm_extract_text(llm_provider provider,
 	const std::string& response, std::string* why = nullptr);
