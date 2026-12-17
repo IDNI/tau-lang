@@ -1038,13 +1038,15 @@ TEST_SUITE("Tau API - tref - normal forms") {
 	// temporal layer, so ex x (x != y && sometimes o1[t] = 0) is read as
 	// always sometimes, where (ex x x != y) && sometimes o1[t] = 0 is a
 	// sometimes; a formula with both a quantifier and a temporal operator
-	// is refused. A term and a null tree are not formulas.
+	// is refused. A disjunct beside a future operator is no conjunct the
+	// parse scopes, so the binder that reads o1[t] there is written under
+	// always. A term and a null tree are not formulas.
 	TEST_CASE_FIXTURE(api_fixture, "pnf refuses what it cannot prenex") {
 		const char* temporal[] = {
 			"always (ex x (x = o1[t] && x != i1[t]))",
 			"(ex x x != y) && sometimes o1[t] = 0",
 			"(ex x x != y) && always o1[t] = 0",
-			"(ex x x = o1[t]) || ((o1[t] = 0) U (o2[t] = 0))",
+			"(always (ex x x = o1[t])) || ((o1[t] = 0) U (o2[t] = 0))",
 			"(all x x = 0 || x != y) && ((o1[t] = 0) W (o2[t] = 0))",
 			"(ex x x != y) && ((o1[t] = 0) R (o2[t] = 0))" };
 		for (const char* f : temporal) {
@@ -1092,11 +1094,12 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(!tau_api::infer(nullptr).has_value());
 	}
 	// A conflicting type annotation is a user type error, not an
-	// internal one.
+	// internal one. The parse with simplified=false infers no types, so
+	// it accepts the conflict and infer is the call that refuses it. The
+	// names are one letter and digits, as charvar (on here) reads them.
 	TEST_CASE_FIXTURE(api_fixture, "infer reports a type conflict as a "
 		"type error") {
-		auto raw = tau_api::get_formula("infer_conflict_x:sbf = "
-			"infer_conflict_y:tau", false);
+		auto raw = tau_api::get_formula("x9310:sbf = y9310:tau", false);
 		REQUIRE(raw.has_value());
 		auto inferred = tau_api::infer(raw.value());
 		CHECK(!inferred.has_value());
@@ -1107,12 +1110,20 @@ TEST_SUITE("Tau API - tref - procedures") {
 	// An expression infer refuses must not pin the types of its streams:
 	// they feed the inference of every later spec.
 	TEST_CASE_FIXTURE(api_fixture, "infer refused leaves stream types unset") {
+		// The parse checks the semantics of each part on its own, so the
+		// refused expression is joined from two parts it accepts: the free
+		// t of the second is kept as a fragment.
+		auto future_r = tau_api::get_formula("F(o9300[t]:bv[8] = 0)", false);
+		REQUIRE(future_r.has_value());
+		auto bare_r = tau_api::get_formula("o9301[t]:bv[8] = 1", false);
+		REQUIRE(bare_r.has_value());
 		// The bare o9301 is beside a future operator but not a conjunct, so
-		// scoping leaves it and the semantic check refuses it.
-		auto refused_r = tau_api::get_formula(
-			"F(o9300[t]:bv[8] = 0) || o9301[t]:bv[8] = 1", false);
-		REQUIRE(refused_r.has_value());
-		CHECK(!tau_api::infer(refused_r.value()).has_value());
+		// scoping leaves it and the semantic check refuses it after the
+		// inference typed it bv[8].
+		auto refused_r = tau_api::infer(
+			tau::build_wff_or(future_r.value(), bare_r.value()));
+		CHECK(!refused_r.has_value());
+		CHECK(!report_has_code(refused_r.report(), code::internal_error));
 		// o9301 was not typed bv[8] by the refused call.
 		CHECK(tau_api::get_interpreter(
 			"G(o9301[t]:bv[16] = 1).").has_value());
@@ -1518,11 +1529,11 @@ TEST_SUITE("Tau API - tref - execution") {
 	TEST_CASE_FIXTURE(api_fixture, "get_interpreter") {
 		// a bare formula, unlike a parsed spec, records no stream types in
 		// the io_context: they are written out
-		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau");
+		auto fm_r = tau_api::get_formula("always (o[t]:tau = i[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		auto maybe_i = tau_api::get_interpreter(fm_r.value());
 		CHECK(maybe_i.has_value());
-		auto spec_r = tau_api::get_spec("o[t]:tau = i[t]:tau.");
+		auto spec_r = tau_api::get_spec("always (o[t]:tau = i[t]:tau).");
 		REQUIRE(spec_r.has_value());
 		CHECK(tau_api::get_interpreter(spec_r.value()).has_value());
 	}
@@ -1703,7 +1714,7 @@ TEST_SUITE("Tau API - tref - argument guards") {
 	TEST_CASE_FIXTURE(api_fixture, "an interpreter is not built for a "
 			"specification with free variables") {
 		tau_spec<node_t> spec;
-		REQUIRE(spec.parse("o1[t] = x."));
+		REQUIRE(spec.parse("always o1[t] = x."));
 		auto i = tau_api::get_interpreter(spec);
 		CHECK(!i.has_value());
 		CHECK(report_has_code(i.report(), code::invalid_argument));
@@ -1712,13 +1723,13 @@ TEST_SUITE("Tau API - tref - argument guards") {
 	TEST_CASE_FIXTURE(api_fixture, "get_interpreter leaves the caller's "
 			"tau_spec as it was") {
 		tau_spec<node_t> spec;
-		REQUIRE(spec.parse("o1[t]:sbf = 0."));
+		REQUIRE(spec.parse("always o1[t]:sbf = 0."));
 		REQUIRE(tau_api::get_interpreter(spec).has_value());
 		// never built by the caller: no tree as written yet, and get()
 		// builds in the default mode, as for a spec never run
 		CHECK(spec.as_written() == nullptr);
 		tau_spec<node_t> fresh;
-		REQUIRE(fresh.parse("o1[t]:sbf = 0."));
+		REQUIRE(fresh.parse("always o1[t]:sbf = 0."));
 		auto built = spec.get();
 		auto expected = fresh.get();
 		REQUIRE(built.has_value());
@@ -1800,8 +1811,10 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		CHECK(spec.add(h.value()));
 		auto got = spec.get();
 		REQUIRE(got.has_value());
-		// the definitions come first, then the stream definitions
-		CHECK(tau::get(got.value()).to_str() == "ts_g(x) := x'. "
+		// the definitions come first, then the stream definitions; a
+		// function definition lists its return type, so that it reads
+		// back as the function it is
+		CHECK(tau::get(got.value()).to_str() == "ts_g(x):sbf := x'. "
 			"i7:sbf := in console. o7:sbf := out console. "
 			"o7[t]:sbf = ts_g(i7[t]:sbf).");
 	}

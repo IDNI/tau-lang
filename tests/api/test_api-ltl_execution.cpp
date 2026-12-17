@@ -334,7 +334,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 				std::vector<std::string>(n, "1"));
 			opts.output_remaps[out] = std::make_shared<vector_output_stream>();
 			auto i = tau_api::get_interpreter(
-				out + "[t]:sbf = " + in + "[t]:sbf.", opts);
+				"always (" + out + "[t]:sbf = " + in + "[t]:sbf).", opts);
 			REQUIRE(i.has_value());
 			auto bare = tau_api::run(i.value(), /*quit_on_idle=*/true);
 			REQUIRE_MESSAGE(bare.has_value(), bare.report());
@@ -403,7 +403,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 		interpreter_options opts;
 		opts.output_remaps["o73"] = std::make_shared<vector_output_stream>();
 		auto unsat = tau_api::get_interpreter(
-			"o73[t]:sbf = 0 && o73[t]:sbf = 1.", opts);
+			"always (o73[t]:sbf = 0 && o73[t]:sbf = 1).", opts);
 		REQUIRE_FALSE(unsat.has_value());
 		CHECK_FALSE(ctx.output_remaps.contains("o73"));
 		auto sat = tau_api::get_interpreter("G(o73[t]:sbf = 1).", opts);
@@ -499,7 +499,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 	TEST_CASE("set_colors colors the highlighted text of the engine") {
 		colors_guard restore;
 		auto i = tau_api::get_interpreter(
-			"o69[t]:sbf = 0 && o70[t]:sbf = 1.");
+			"always (o69[t]:sbf = 0 && o70[t]:sbf = 1).");
 		REQUIRE(i.has_value());
 		tau_api::set_highlighting(true);
 		tau_api::set_colors(true);
@@ -529,7 +529,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 	// No size of the values the solver builds stops the enumeration.
 	TEST_CASE("admissible_outputs lists as many as asked") {
 		auto i = tau_api::get_interpreter(
-			"o84[t]:sbf != 0 && o84[t]:sbf != 1.");
+			"always (o84[t]:sbf != 0 && o84[t]:sbf != 1).");
 		REQUIRE(i.has_value());
 		auto listed = tau_api::admissible_outputs(i.value(), 4);
 		REQUIRE_MESSAGE(listed.has_value(), listed.report());
