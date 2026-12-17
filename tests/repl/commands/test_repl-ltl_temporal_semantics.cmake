@@ -427,9 +427,10 @@ past_over_future_case(finite_hidden_tester
 set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))")
 # The system's testers are tried first, and a loss of theirs decides
 # nothing: no counter-strategy of that game is shown, on stderr
-# (ltl-witness) or to `explain`, and `run`, which plays them, does not call
-# the formula unrealizable. The one shown is the exact game's; with the
-# tester hidden, its dual game, where the system sees the tester, has none.
+# (ltl-witness) or to `explain`, and `run`, which tries them first too, does
+# not call the formula unrealizable. The one shown is the exact game's; with
+# the tester hidden, its dual game, where the system sees the tester, has
+# none.
 add_repl_test(ltl_temporal-past_over_future_witness_of_a_win
 	"set ltl-witness on. realizable ${_hidden_win}"
 	"%1: T[\r\n]" NO_TRACE
@@ -445,10 +446,34 @@ add_repl_test(ltl_temporal-past_over_future_explain_the_exact_game
 	"no counter-strategy: ltlsynt found the dual game unrealizable" NO_TRACE
 	FAIL_REGEX "__past_s|UNKNOWN|Error"
 	REQUIRES ltlsynt bv)
-add_multiline_repl_test(ltl_temporal-past_over_future_run_no_strategy
-	"not executable: no strategy was synthesised"
-	STDIN "run ${_hidden_win}.\\nq\\nq\\n"
-	FAIL_REGEX "unrealizable|:= |UNKNOWN"
+# `run` plays the game of the verdict: when the system's testers give no
+# strategy, the testers hidden from the system, whose strategy reads no
+# tester. The formula has no output and holds on every run, so the run takes
+# every step, whatever the inputs. It asks for i2 at step 0, where the
+# lookback leaves i3 unread, and for i2 and i3 at each later step. Before:
+# "not executable: no strategy was synthesised".
+add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers
+	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
+	STDIN "run 3 steps ${_hidden_win}.\\n1\\n0\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "unrealizable|unsat|not executable|UNKNOWN|Error"
+	REQUIRES ltlsynt bv)
+# The same clause beside an output that must copy i2 from step 1 on, where
+# the lookback starts the always part: the system's testers still lose, and
+# the strategy of the hidden ones has to read the right stream. i2 and i3
+# differ at steps 1 and 2, so o1 = 0 then 1 shows that it reads i2, and
+# neither i3 nor the hidden tester in its place; a constant output fails
+# too. Before: "not executable: no strategy was synthesised", and with the
+# default self-check, `realizable` gave the internal error.
+set(_hidden_win_copy "G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0)) && o1[t]:bv[1] = i2[t]:bv[1])")
+add_repl_test(ltl_temporal-past_over_future_hidden_win_with_output
+	"realizable ${_hidden_win_copy}"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|contradicts itself|UNKNOWN|%1: F"
+	REQUIRES ltlsynt bv)
+add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_output
+	"o1\\[1\\] := 0\n.*o1\\[2\\] := 1"
+	STDIN "run 3 steps ${_hidden_win_copy}.\\n1\\n0\\n1\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "unrealizable|unsat|not executable|UNKNOWN|Error|o1\\[1\\] := 1|o1\\[2\\] := 0"
 	REQUIRES ltlsynt bv)
 # Where the system's testers win, `run` plays their strategy: o3 copies i1.
 # The strategy of a win of the hidden testers reads no tester.

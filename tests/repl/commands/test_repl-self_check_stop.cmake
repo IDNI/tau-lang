@@ -149,18 +149,18 @@ add_repl_test(self_check_stop-program_not_made
 
 # A win of the hidden testers (README "Past over future in `run`"): the
 # decision hides the tester of `O psi` from the system, and the formula holds
-# on every run, so T is right. `run` plays the tester as a system output,
-# which may stay at or above `O psi`, read negated here, but has to predict
-# i3 at either value, and finds no strategy, so the program of the verdict
-# cannot be built: with the default check, the answer is the internal error.
-# The fix makes `run` play the hidden-tester strategy, and the answer is T
-# again. (`(o1 = 1) W (O (F (i1 = 1)))`, which reads its operator as it is,
-# is won by the system's tester, which may stay at or below it, and `run`
-# plays it.)
+# on every run, so T is right. The system's own tester, which may stay at or
+# above `O psi`, read negated here, has to predict i3 at either value and
+# loses; `run` then plays the game of the verdict, with the tester hidden
+# from the system, so the program of the verdict is built and takes every
+# step of the check. Before: the internal error, "could not be built: Tau
+# specification is not executable: no strategy was synthesised".
+# (`(o1 = 1) W (O (F (i1 = 1)))`, which reads its operator as it is, is won
+# by the system's tester, which may stay at or below it, and `run` plays it.)
 add_repl_test(self_check_stop-hidden_tester_win
 	"realizable G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))"
-	"Tau contradicts itself: [^\n]*could not be built: Tau specification is not executable: no strategy was synthesised"
-	NO_TRACE FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
+	"%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 
 # A program that needs what the user has not set up proves nothing against
@@ -283,18 +283,6 @@ self_check_stop_check_steps(
 	test_repl-ltl_decisions-ltl_past_over_future_rewritten 0)
 self_check_stop_check_steps(
 	test_repl-ltl_once_rewrite_clause_start-lookback_only_in_sometimes 0)
-# - A past operator over a future operand that no identity covers, won by
-#   the hidden testers: `run` plays each tester as a system output, which
-#   has to predict the inputs, and finds no strategy, so the program cannot
-#   be made (the case hidden_tester_win above). The fix makes `run` play the
-#   hidden-tester strategy.
-foreach(_case uncovered_weak_until uncovered_since
-	uncovered_definition_decides since_implies_output since_or_output
-	trigger_implies_output input_since_implies_copy witness_of_a_win
-	strategy_of_a_hidden_win)
-	self_check_stop_check_steps(
-		test_repl-ltl_temporal-past_over_future_${_case} 0)
-endforeach()
 # - Two constants that may differ: `run` chooses the values of the constants
 #   again, from the condition of the game, and refuses to choose sbf
 #   constants that must differ, whose values have no order to choose the
