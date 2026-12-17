@@ -78,6 +78,31 @@ add_repl_test(start_at_zero-covered_sometimes_control
 	"sat (G ([t > 0] -> o5[t] = 0)) && (F ([t > 0] && o5[t-1] = 1))"
 	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
 
+# ── fixed-step instances beside the statements ─────────────────────────────
+
+# The instances the start at step 0 gives at the steps before the deepest
+# lookback (o1[0] = 1, a mark, the instances of a sometimes statement) are
+# scoped by always, as a fixed-step conjunct written beside a statement is:
+# never refused as unscoped. G o1[t] = 1 asks o1[0] = 1 and o1[1] = 1; the
+# comparison o2[t] = o2[t-2] gets a value of its own at steps 0 and 1, and
+# the formula is satisfiable only when both are true: refused, naming them.
+add_repl_test(start_at_zero-instances_scoped_beside_read_back
+	"sat (G o1[t] = 1) && (G o2[t] = o2[t-2])"
+	"o2\\[t-2\\] at step [01] and o2\\[t-2\\] at step [01] are reads before step 0"
+	FAIL_REGEX "${_zero_verdict}|semantic error|scoped by a temporal")
+# For every value of o1[t-1] = 0 at step 0, G o1[t] = 1 asks o1[0] = 1,
+# which G o1[t-1] = 0 contradicts at step 1: F, as the old start gives.
+add_repl_test(start_at_zero-instances_scoped_contradiction
+	"sat (G o1[t-1] = 0) && (G o1[t] = 1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "%1: T|not supported|not decided|semantic error|scoped by a temporal")
+# alone, the mark of the read is scoped too, and the command refuses the
+# read by name
+add_repl_test(start_at_zero-mark_scoped_alone
+	"sat G o1[t-1] = 0"
+	"the read o1\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "${_zero_verdict}|semantic error|scoped by a temporal")
+
 # ── a forward read and a read back in always sometimes ──────────────────────
 
 # at step 1 the first statement asks o1[2] = 1
@@ -229,6 +254,35 @@ add_repl_test(start_at_zero-history_argument_forward_read
 	"%2: F[\r\n]" FAIL_REGEX "%2: T|not supported|rror")
 add_repl_test(start_at_zero-history_argument_forward_read_control
 	"(G o1[t] = 0) && o1[0] = 0 && (G F o2[t+1] = 1). sat %1"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# A reference inside a larger formula stands for the entry as it was typed:
+# the entry itself has its read ahead moved back, which the start at step 0
+# would read again as a read at step 0 (o1[0] = 1) or before it. Always
+# o1[t+1] = 1 leaves o1[0] free.
+add_repl_test(start_at_zero-history_inside_formula_forward_read
+	"always o1[t+1] = 1. sat (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_inside_formula_forward_read_control
+	"always o1[t+1] = 1. sat (%1) && o1[1] = 0"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|not supported|rror")
+# the same with a lookback beside the read ahead, named relatively
+add_repl_test(start_at_zero-history_inside_formula_lookback
+	"(G o1[t+1] = 1) && (G ([t > 0] -> o2[t] = o2[t-1])). sat (%) && o1[0] = 0 && o2[0] = 1"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_inside_formula_lookback_control
+	"(G o1[t+1] = 1) && (G ([t > 0] -> o2[t] = o2[t-1])). T. sat (%-1) && o2[0] = 1 && o2[3] = 0"
+	"%3: F[\r\n]" FAIL_REGEX "%3: T|not supported|rror")
+# an entry stored from a formula that names another, decided later
+add_repl_test(start_at_zero-history_inside_stored_formula
+	"always o1[t+1] = 1. (%1) && o1[0] = 0. sat %2"
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+# under `overflow off` the reference is spliced as a tree
+add_repl_test(start_at_zero-history_inside_formula_overflow_off
+	"overflow off. always o1[t+1] = 1. sat (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# realizable reads the entry the same way
+add_repl_test(start_at_zero-history_inside_formula_realizable
+	"always o1[t+1] = 1. realizable (%1) && o1[0] = 0"
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
 # A call taken alone is the body it calls: refused for now when the body
 # reads back (the rule gives F for the first), never read from step 1 (T).

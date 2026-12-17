@@ -479,8 +479,9 @@ private:
 	/// a node marked exact, also inside its tau constants
 	/// (off_history_exact), any entry under `overflow off`, and in a
 	/// command line any formula, stays a reference, which make_cli splices
-	/// as the stored tree; any other is replaced by its text, in
-	/// parentheses, read and typed with the rest of the command. Nullopt,
+	/// as a tree; any other is replaced by its text, in parentheses, read
+	/// and typed with the rest of the command. Either way the reference
+	/// stands for the formula as it was typed (history_as_typed). Nullopt,
 	/// with the reason printed, when one cannot be used. @p start is what
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
 	/// reads from the console, which make_cli never reads, so there an
@@ -623,6 +624,15 @@ private:
 	/// @return @p arg, the formula that replaces it, or nullptr when the
 	/// rule refuses the formula (with the error printed).
 	tref history_started_at_zero(tref arg) const;
+	/// @brief The history entry at 0-based position @p pos as it was typed:
+	/// for an entry stored from a formula typed alone, that formula before
+	/// its forward references were shifted (H_before_shift); the entry
+	/// itself otherwise. A reference inside a larger formula stands for
+	/// it, so that the shift, and the start at step 0 of a decision over
+	/// infinite traces, read it once, as they read the formula written in
+	/// its place: the entry has its reads ahead moved back already, which
+	/// the start at step 0 would read as reads before step 0.
+	tref history_as_typed(size_t pos) const;
 	/// @brief @p fm with its forward references shifted under the trace
 	/// semantics in force now (shift_forward_references), which a command
 	/// line is parsed without for a clause with since or trigger
