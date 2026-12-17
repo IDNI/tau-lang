@@ -5255,15 +5255,34 @@ when the result stays satisfiable. If the result is not satisfiable,
 the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
 kept only when the result stays satisfiable; with none kept, `update` alone is taken.
 
-When the safety interpreter plays an update, the new specification starts in the next step
-as if it was started at time step 0 shifted to the correct time step to match the overall
-history. This means, in particular, that streams with lookback `k` only become solvable once the
-specification has continued for at least `k` steps. For example, updating a specification in
-step `s` with `o1[t] = i1[t-1]` means that in the next step `o1[s+1]` is unspecified.
+When the safety interpreter plays an update, the revised specification holds from the step the
+update takes effect at, the step after the one that wrote it: no clause waits for a warm-up of its
+own. Its lookbacks read the steps the run played, from its memory or from its history: in
+`run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update `always o4[t]:bv[1] = 1`
+written to `u` at step 2 is applied from step 3, where both `o1[3] != o1[2]` and `o4[3] = 1` hold.
+A step the run has no value of is a missing step: a step of a stream the run did not have before
+the revision, of an input no step read, or older than the steps the run keeps. When a step of the
+revised specification still depends on such a value once the played values are put in, no update
+is performed: an update `always o5[t]:bv[1] = o5[t-1]:bv[1]` that adds the stream `o5` is not
+applied. Before a revision is applied it is also tested against the steps the run played: when, at
+the step it takes effect at, some input leaves every alternative of a part it rebuilds without a
+solution, given the values played before, no update is performed. The values played before step 0
+are never read: when a lookback of the revised specification reaches before step 0, it restarts as
+below.
+
+In the following cases the revised specification restarts instead, as if it was started at time
+step 0 shifted to the step the update takes effect at: a lookback of the revised specification
+reaches before step 0; the run is still in a warm-up of its own; a part the revision rebuilds has a
+`sometimes` statement or an uninterpreted constant, or its executable form holds a fixed step (the
+flags of a goal or of a time constraint start at one); or the run plays a strategy with state.
+Then streams with lookback `k` only become solvable once the specification has continued for at
+least `k` steps. For example, when such a restart updates a specification in step `s` with
+`o1[t] = i1[t-1]`, `o1[s+1]` is unspecified in the next step.
 To see this, assume we start at step 0. Then `o1[t] = i1[t-1]` will leave `o1[0]` unspecified
 since `i1[-1]` is not defined, since we do not allow defining negative time steps in general. The only
 exception is during pointwise revision in order to allow access to previous stream values,
-as explained in step 1 above. A specification, unlike an update, cannot read a stream at a
+as explained in step 1 above.
+A specification, unlike an update, cannot read a stream at a
 fixed position before step 0: `sat`, `run` and the other formula commands refuse `o1[-1]`
 with "the stream position o1[-1]:tau is before step 0, which no run plays".
 Such a read stays in the text of a `:tau` constant, as in an update. The zero test of a
@@ -5276,14 +5295,11 @@ values are equal exactly when they agree for every choice of the values before s
 value of a constant does not change when an update puts it at a step whose history is any
 of them. The safety pipeline and the game read these values alike.
 
-The restart applies to the whole revised specification, the parts it keeps from the running one
-included: an always clause that looks back `k` steps holds only from `k` steps after the
-revision, and its current-time conjuncts are not enforced before. The rule of the data game
-applies to a safety revision too: a stream the run never had, input or output, takes the value 0
-before the revision step. In
-`run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update `always o4[t]:bv[1] = 1`
-written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
-step 5 on both hold. A time constraint of the revised specification keeps its step in that
+When it restarts, the restart applies to the whole revised specification, the parts it keeps from
+the running one included: an always clause that looks back `k` steps holds only from `k` steps
+after the revision, and its current-time conjuncts are not enforced before. The rule of the data
+game applies to such a restart too: a stream the run never had, input or output, takes the value 0
+before the revision step. A time constraint of the revised specification keeps its step in that
 warm-up, within the following limits. A warm-up step reads each alternative of a part (see the
 alternatives above) at the first step the revised specification is asked whole at. Where a time
 constraint of the alternative holds at the warm-up step and not at that first step, or the other
@@ -5291,20 +5307,10 @@ way round, the warm-up step also asks the whole alternative as it reads at the w
 time constraints decided there. It does not when the deepest lookback of the alternative, read
 back from the warm-up step, reaches a step before the one the update took effect at, whichever
 clause of the alternative that lookback is in: that step is still in the warm-up of the
-alternative. In `run always (u[t] = i1[t] && ([t = 10] -> o3[t]:bv[1] = 1))`, an update
-`always o5[t]:bv[1] = o5[t-1]:bv[1]` written to `u` at step 9 leaves `o5[10]` free, and step 10
-still asks `o3[10] = 1`. When the alternative at the warm-up step reads a stream at an earlier
+alternative. When the alternative at the warm-up step reads a stream at an earlier
 step whose value the run did not keep, such as an input no step read, the run has no value for
 it: the warm-up step then asks the alternative only as it reads at that first step, and never
-plays a weaker alternative in its place. In
-`run always (u[t] = i1[t] && ([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf)`,
-an update `always ([t > 3] -> o1[t]:sbf = 1)` written to `u` at step 1 runs as the alternatives
-`([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf && ([t > 5] -> o1[t]:sbf = 1)`,
-then `[t > 5] -> o1[t]:sbf = 1`. An update `always o5[t]:sbf = o5[t-2]:sbf` written to `u` at
-step 5 takes effect at step 6, and the revised specification is asked whole from step 8. Step 6
-is in the warm-up of the stronger alternative and does not read `i2[6]`; at step 7 the stronger
-alternative would read `i2[6]`, so step 7 asks it as it reads at step 8 alone, which asks
-`o1[7] = i3[7]`; the clause `o1[7] = i2[6]` of step 7 is not asked. A run whose
+plays a weaker alternative in its place. A run whose
 strategy comes from the data game is revised differently: its game starts from the values
 already played, so its clauses hold from the revision step on (see the data game above).
 A safety run also sends an update to the data game if it introduces at least one output,
