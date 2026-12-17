@@ -152,6 +152,29 @@ foreach(_opt max-constant-size max-revision-alts ltl-hoa-max-states)
 	add_raw_repl_test(help_set_does_not_list_${_opt}
 		"${TAU_RUN} -e 'help set'" "time-limit" FAIL_REGEX "${_opt}")
 endforeach()
+# The tree node budget is gone: the tree store counts under memory-limit, as
+# any memory a command takes. tref-budget and tref-budget-soft are unknown
+# options, and so are their short forms -y and -C.
+foreach(_opt tref-budget tref-budget-soft)
+	add_repl_test(get_cmd-${_opt}_is_unknown
+		"get ${_opt}" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_repl_test(set_cmd-${_opt}_is_unknown
+		"set ${_opt} 1" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_raw_repl_test(cli-${_opt}_is_unknown
+		"out=$(${TAU_RUN} --${_opt} 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+		"exit=[1-9].*${_opt}" NO_FAIL_REGEX)
+	add_raw_repl_test(help_set_does_not_list_${_opt}
+		"${TAU_RUN} -e 'help set'" "memory-limit" FAIL_REGEX "${_opt}")
+endforeach()
+foreach(_short y C)
+	add_raw_repl_test(cli-short_${_short}_is_unknown
+		"out=$(${TAU_RUN} -${_short} 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+		"exit=[1-9][0-9]* .*Unknown option" NO_FAIL_REGEX)
+endforeach()
+# Control: the memory limit, under which the store now counts, is still an
+# option and reads back what was set.
+add_repl_test(set_cmd-memory_limit_beside_the_removed_budget
+	"set memory-limit 4096. get memory-limit" "memory-limit: *4096")
 # Control: the run options beside max-revision-alts, which bound nothing a
 # run answers, are still known and read back what was set.
 add_repl_test(set_cmd-run_options_beside_the_removed_caps

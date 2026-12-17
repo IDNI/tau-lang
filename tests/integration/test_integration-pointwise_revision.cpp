@@ -585,25 +585,6 @@ TEST_CASE("pwr/history: the fold stops at the time limit of the command") {
 	CHECK( reads == 0 );
 }
 
-// A tree node budget reached while the fold reads the steps stops it at the
-// next step, with the error that names the option.
-TEST_CASE("pwr/history: the fold stops when the memory budget is reached") {
-	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
-	struct restore_cap {
-		size_t saved = tref_budget_param;
-		~restore_cap() { tref_budget_param = saved; }
-	} restore;
-	tref_budget_param = 0;
-	fold_run_history<node_t> fold(0, 2, [](tref, int_t) -> tref {
-		tref_budget_param = 1;
-		return nullptr;
-	});
-	CHECK_FALSE( fold(fm) );
-	CHECK( fold.ran_out() );
-	CHECK( fold.failure.find("memory budget") != std::string::npos );
-	CHECK( fold.failure.find("--tref-budget") != std::string::npos );
-}
-
 // A value the run could not carry because the tree node budget stopped the
 // fold (carry_past_operators), once the steps that led to it are dropped, is
 // unknown for that budget: a reading it leaves undecided reports the budget

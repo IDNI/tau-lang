@@ -63,7 +63,7 @@ foreach(_opt time-limit memory-limit
 		ltl-max-observations ltl-self-check-steps
 		ltl-fixed-step-split-max-bits ltl-max-game-aps ltl-mealy-max-states
 		compile-max-table-edges
-		bf-dependence-max-nodes log-max-nodes tref-budget tref-budget-soft)
+		bf-dependence-max-nodes log-max-nodes)
 	add_repl_test(option_numeric-enable_${_opt}_refused
 		"enable ${_opt}" "takes a count, not a flag" NO_FAIL_REGEX)
 endforeach()
