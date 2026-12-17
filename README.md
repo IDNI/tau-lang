@@ -6976,7 +6976,8 @@ nor a revision given to `update` or `can_extend`. `reset_definitions` drops
 the definitions, the stream declarations and the stream types, which a host
 calls between two specifications that type one stream differently.
 `unsat_core` returns a
-subset-minimal set of a specification's top-level conjuncts that is already
+subset-minimal set of the parts the start at step 0 writes for a
+specification (its top-level conjuncts when it reads no step before 0) that is already
 unrealizable (or unsatisfiable), and `reset` returns the process to a fresh
 state, freeing every tree node no `htref` holds. Global switches such as
 `set_charvar`, `set_preprocessing`, `set_ba_component_factoring`,
@@ -7035,7 +7036,8 @@ state (`current_spec`, `spec_revision`, `time_point`,
 specification and return a `tau.result` whose value is the verdict, or `None`
 when the spec does not parse or gets no verdict. `unsat_core(spec,
 realizability=True)` returns a `tau.result` whose value is a subset-minimal
-list of the top-level conjuncts
+list of the parts the start at step 0 writes (the top-level conjuncts
+when nothing reads before step 0)
 (`always (A && B)` counts as `always A` and `always B`) that is already
 unrealizable, or unsatisfiable with `realizability=False`; the list is empty
 for a spec with no conflict. `reset_definitions()` drops the definitions,
