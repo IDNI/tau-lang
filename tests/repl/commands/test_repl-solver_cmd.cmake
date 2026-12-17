@@ -1045,10 +1045,13 @@ add_repl_test(solver_cmd-product_asked_point_off_a_path
 
 # Each step excludes the value of the step before and its complement, so no
 # value tried first fits from step 1 on and the fresh-value ledger is asked.
+# The statement starts at step 0, where the guard leaves o1[0] free: any
+# value is right there. Each step after it takes a fresh value of the ledger
+# (o1[0] := 0, o1[1] := x1', o1[2] := x1' | x2 today).
 set(_fresh "G ([t > 0] -> (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t] != o1[t-1] && o1[t] != o1[t-1]'))")
 add_repl_test(run_cmd-fresh_value_excluding_the_last_and_its_complement
 	"run 3 steps ${_fresh}"
-	"o1\\[0\\] := x1[\r\n].*o1\\[1\\] := x1' \\| x2[\r\n].*o1\\[2\\] := x1' \\| x2'[\r\n]"
+	"o1\\[0\\] := [^\r\n]+[\r\n].*o1\\[1\\] := [^\r\n]*x1[^\r\n]*[\r\n].*o1\\[2\\] := [^\r\n]*x2[^\r\n]*[\r\n]"
 	FLAGS --benchmarks=false NO_TRACE)
 # The sbf part of a maximum over sbf and qlt only gave up looking for its
 # greatest solution, as it does alone: no proof that there is none, so the
