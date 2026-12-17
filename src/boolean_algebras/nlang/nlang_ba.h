@@ -3,17 +3,21 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__NLANG__NLANG_BA_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__NLANG__NLANG_BA_H__
 
+#include <algorithm>
 #include <compare>
 #include <string>
 #include <optional>
 #include <functional>
 #include <memory>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "utility/hashing.h"
 #include "tau_string_hash.h"
 #include "tau_tree.h"
+#include "global_limits.h"
 #include "tau_diagnostics.h"
 #include "ba_constants.h"
 #include "splitter_types.h"
@@ -191,15 +195,23 @@ struct nlang_ba {
 		/// Iterative with one output buffer: a formula nested a hundred
 		/// thousand deep would overflow the stack if each level recursed,
 		/// and would copy the text once per level.
-		std::string to_string() const {
+		/// The text counts shared parts once per use, so a formula that
+		/// shares its operands (a chain of `^`) prints exponentially long:
+		/// the limits of the command stop it (global_limits.h).
+		std::string to_string() const { return text(true); }
+
+		/// @ref to_string; @p poll tells whether it checks the limits of the
+		/// command as it writes (not where an exception must not leave).
+		std::string text(bool poll) const {
 			// A work item is a node to print, or (node null) a piece of text.
 			std::vector<std::pair<const formula*, const char*>> todo;
 			std::string out;
 			todo.emplace_back(this, nullptr);
 			while (!todo.empty()) {
-				auto [f, text] = todo.back();
+				if (poll) poll_limits();
+				auto [f, piece] = todo.back();
 				todo.pop_back();
-				if (!f) { out += text; continue; }
+				if (!f) { out += piece; continue; }
 				// pushed in reverse: the first piece is printed first
 				switch (f->k) {
 				case kind::bot:  out += "nothing"; break;
@@ -226,33 +238,56 @@ struct nlang_ba {
 
 		/// Structural order of two trees: kind, then atom text, then the
 		/// operands; equal exactly when struct_eq is.
+		/// The trees share operands (a chain of `^` holds its left operand
+		/// twice per step), so a pair of nodes is compared once, and a node
+		/// against itself not at all: the work is linear in the nodes held,
+		/// not in the unfolded size. Iterative, with an explicit stack.
 		std::strong_ordering struct_cmp(const formula& o) const {
-			if (auto c = k <=> o.k; c != 0) return c;
-			switch (k) {
-			case kind::bot:
-			case kind::top:  return std::strong_ordering::equal;
-			case kind::atom: return atom_str <=> o.atom_str;
-			case kind::not_: return inner->struct_cmp(*o.inner);
-			case kind::and_:
-			case kind::or_:
-				if (auto c = lhs->struct_cmp(*o.lhs); c != 0) return c;
-				return rhs->struct_cmp(*o.rhs);
+			using pair = std::pair<const formula*, const formula*>;
+			struct pair_hash {
+				size_t operator()(const pair& p) const noexcept {
+					return std::hash<const formula*>{}(p.first) * 31
+						+ std::hash<const formula*>{}(p.second);
+				}
+			};
+			std::vector<pair> todo;
+			// The compound pairs met: when one comes up again, the whole of
+			// its first visit has compared equal (it was on top of the
+			// stack, and a difference ends the walk), so it is skipped.
+			std::unordered_set<pair, pair_hash> seen;
+			todo.emplace_back(this, &o);
+			while (!todo.empty()) {
+				auto [a, b] = todo.back();
+				todo.pop_back();
+				if (a == b) continue;
+				if (auto c = a->k <=> b->k; c != 0) return c;
+				switch (a->k) {
+				case kind::bot:
+				case kind::top:  break;
+				case kind::atom:
+					if (auto c = a->atom_str <=> b->atom_str; c != 0)
+						return c;
+					break;
+				case kind::not_:
+					if (seen.insert({ a, b }).second)
+						todo.emplace_back(a->inner.get(), b->inner.get());
+					break;
+				case kind::and_:
+				case kind::or_:
+					if (seen.insert({ a, b }).second) {
+						// the right pair first: the left is compared first
+						todo.emplace_back(a->rhs.get(), b->rhs.get());
+						todo.emplace_back(a->lhs.get(), b->lhs.get());
+					}
+					break;
+				}
 			}
 			return std::strong_ordering::equal;
 		}
 
 		/// Structural (syntactic) equality of two trees.
 		bool struct_eq(const formula& o) const {
-			if (k != o.k) return false;
-			switch (k) {
-			case kind::bot:
-			case kind::top:  return true;
-			case kind::atom: return atom_str == o.atom_str;
-			case kind::not_: return inner->struct_eq(*o.inner);
-			case kind::and_:
-			case kind::or_:  return lhs->struct_eq(*o.lhs) && rhs->struct_eq(*o.rhs);
-			}
-			return false;
+			return std::is_eq(struct_cmp(o));
 		}
 
 		/// true iff one formula is syntactically the negation of the other.
@@ -397,21 +432,29 @@ void llm_clear_cache();
  */
 inline bool nlang_syntactic_is_constant(const nlang_ba::fptr& f, bool one) {
 	using K = nlang_ba::formula::kind;
-	switch (f->k) {
-	case K::bot:  return !one;
-	case K::top:  return one;
-	case K::atom: return false;
-	case K::not_: return nlang_syntactic_is_constant(f->inner, !one);
-	case K::and_:
-	case K::or_:
-		if ((f->k == K::and_) == one)
-			return nlang_syntactic_is_constant(f->lhs, one)
-				&& nlang_syntactic_is_constant(f->rhs, one);
-		return nlang_syntactic_is_constant(f->lhs, one)
-			|| nlang_syntactic_is_constant(f->rhs, one)
-			|| f->lhs->is_complement_of(*f->rhs);
-	}
-	return false;
+	// The answer for each node and polarity, found once: operands are
+	// shared, and a walk that repeated them would take the unfolded size.
+	std::unordered_map<const nlang_ba::formula*, bool> memo[2];
+	auto walk = [&](auto& self, const nlang_ba::fptr& n, bool o) -> bool {
+		switch (n->k) {
+		case K::bot:  return !o;
+		case K::top:  return o;
+		case K::atom: return false;
+		default: break;
+		}
+		auto& known = memo[o];
+		if (auto it = known.find(n.get()); it != known.end())
+			return it->second;
+		bool r;
+		if (n->k == K::not_) r = self(self, n->inner, !o);
+		else if ((n->k == K::and_) == o)
+			r = self(self, n->lhs, o) && self(self, n->rhs, o);
+		else r = self(self, n->lhs, o) || self(self, n->rhs, o)
+			|| n->lhs->is_complement_of(*n->rhs);
+		known.emplace(n.get(), r);
+		return r;
+	};
+	return walk(walk, f, one);
 }
 
 inline result<bool> nlang_ba::semantically_equal(const nlang_ba& o) const {
@@ -470,12 +513,23 @@ inline result<nlang_ba::fptr> nlang_decompose_atoms(const nlang_ba::fptr& f) {
 	// the pointers to its handles stay valid.
 	std::vector<std::pair<const nlang_ba::fptr*, bool>> todo;
 	std::vector<nlang_ba::fptr> done;
+	// The result for each compound node, built once: operands are shared
+	// (a chain of `^` holds its left operand twice per step), and a walk
+	// that rebuilt them per use would build the unfolded tree. A shared
+	// operand stays shared in the result. A node is on `todo` for its
+	// second visit only after both operands are finished, and operands are
+	// read left to right, so a repeat is always found finished.
+	std::unordered_map<const nlang_ba::formula*, nlang_ba::fptr> built;
 	todo.emplace_back(&f, false);
 	while (!todo.empty()) {
 		auto [p, ready] = todo.back();
 		todo.pop_back();
 		const nlang_ba::fptr& n = *p;
 		if (!ready) {
+			if (auto it = built.find(n.get()); it != built.end()) {
+				done.push_back(it->second);
+				continue;
+			}
 			switch (n->k) {
 			case K::bot: case K::top: done.push_back(n); break;
 			case K::atom: {
@@ -499,6 +553,7 @@ inline result<nlang_ba::fptr> nlang_decompose_atoms(const nlang_ba::fptr& f) {
 		if (n->k == K::not_) {
 			auto inner = std::move(done.back());
 			done.back() = F::mk_not(std::move(inner));
+			built.emplace(n.get(), done.back());
 			continue;
 		}
 		auto rhs = std::move(done.back());
@@ -507,6 +562,7 @@ inline result<nlang_ba::fptr> nlang_decompose_atoms(const nlang_ba::fptr& f) {
 		done.back() = n->k == K::and_
 			? F::mk_and(std::move(lhs), std::move(rhs))
 			: F::mk_or(std::move(lhs), std::move(rhs));
+		built.emplace(n.get(), done.back());
 	}
 	return r.with_value(std::move(done.back()));
 }
@@ -719,9 +775,75 @@ result<typename node<BAs...>::constant_with_type> parse_nlang(
 		ba_descriptor<nlang_ba, node<BAs...>>::type_tree() });
 }
 
-/// Content hash in uint64_t, the same on every platform.
+/// Content hash in uint64_t, the same on every platform. Equal formulas
+/// (operator==) hash alike.
+///
+/// The hash of the printed text, while that text is short. A formula that
+/// shares operands prints exponentially long (a chain of `^`), and the hash
+/// of such a text cannot be had in time or memory: past
+/// nlang_hash_text_limit characters the hash is built from the nodes
+/// instead, each shared node once. The text length is a function of the
+/// structure, so equal formulas take the same branch.
 inline std::uint64_t nlang_hash(const nlang_ba& n) {
-	return tau_string_hash(n.to_string());
+	using F = nlang_ba::formula;
+	using K = F::kind;
+	constexpr std::uint64_t nlang_hash_text_limit = 1 << 20;
+	auto mix = [](std::uint64_t h, std::uint64_t v) {
+		return h ^ (v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2));
+	};
+	// Per node: the length of its text (saturated just above the limit)
+	// and its structural hash. Iterative: a formula can nest very deep.
+	struct info { std::uint64_t len, hash; };
+	std::unordered_map<const F*, info> memo;
+	auto cap = [&](std::uint64_t len) {
+		return std::min(len, nlang_hash_text_limit + 1);
+	};
+	std::vector<std::pair<const F*, bool>> todo;
+	todo.emplace_back(n.fm.get(), false);
+	while (!todo.empty()) {
+		auto [f, ready] = todo.back();
+		todo.pop_back();
+		if (memo.contains(f)) continue;
+		if (!ready) {
+			switch (f->k) {
+			case K::bot:
+				memo.emplace(f, info{ 7, mix(1, 0) });
+				break;
+			case K::top:
+				memo.emplace(f, info{ 10, mix(2, 0) });
+				break;
+			case K::atom:
+				memo.emplace(f, info{ cap(f->atom_str.size()),
+					mix(3, tau_string_hash(f->atom_str)) });
+				break;
+			case K::not_:
+				todo.emplace_back(f, true);
+				todo.emplace_back(f->inner.get(), false);
+				break;
+			case K::and_: case K::or_:
+				todo.emplace_back(f, true);
+				todo.emplace_back(f->rhs.get(), false);
+				todo.emplace_back(f->lhs.get(), false);
+				break;
+			}
+			continue;
+		}
+		if (f->k == K::not_) {
+			const info i = memo.at(f->inner.get());
+			memo.emplace(f, info{ cap(i.len + 6), mix(4, i.hash) });
+			continue;
+		}
+		const info l = memo.at(f->lhs.get()), r = memo.at(f->rhs.get());
+		// "(" + lhs + ") and (" or ") or (" + rhs + ")"
+		memo.emplace(f, info{ cap(l.len + r.len + (f->k == K::and_ ? 9 : 8)),
+			mix(mix(f->k == K::and_ ? 5 : 6, l.hash), r.hash) });
+	}
+	const info top = memo.at(n.fm.get());
+	// Within the limit nothing can throw: no check of the command's limits,
+	// for std::hash is noexcept.
+	if (top.len <= nlang_hash_text_limit)
+		return tau_string_hash(n.fm->text(false));
+	return top.hash;
 }
 
 } // namespace idni::tau_lang
