@@ -303,12 +303,13 @@ add_repl_test(definitions-fixed_point_unrelated_cycle
 # Past its initial condition no rule of h covers the argument 1 (h[n] is
 # defined at 0 only), so h(1) is refused instead of enumerated without end;
 # h(0) is T at every index. The initial condition firing at index 0 used to
-# hide that no rule fires later.
+# hide that no rule fires later. The error is a plain user error that shows
+# the rule heads the call fails to match, h[n](0) among them.
 set(_rec_at_zero "h[n](0) := T. h[0](y) := y = 0")
 add_repl_test(definitions-fixed_point_argument_uncovered
 	"${_rec_at_zero}. normalize h(1)"
-	"no recurrence rule applies to the call past its fixed-offset rules.* giving up. [(]value=h[[]1[]][(]1[)][)]"
-	FAIL_REGEX "%[0-9]+: " TIMEOUT 60)
+	"no recurrence rule applies to the call past its fixed-offset rules.*value=h[[]1[]][(]1[)] expected=.*h[[]n[]][(]0[)]"
+	FAIL_REGEX "giving up|%[0-9]+: " TIMEOUT 60)
 add_repl_test(definitions-fixed_point_argument_covered
 	"${_rec_at_zero}. normalize h(0)" ": T")
 

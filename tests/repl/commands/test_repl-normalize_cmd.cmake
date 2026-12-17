@@ -153,6 +153,17 @@ add_repl_test(normalize_cmd-oscillating_definition_in_a_fixed_point
 	"f(x) := f(x)'. g[0](x) := f(x). g[n](x) := g[n-1](x). normalize g(y)"
 	"oscillates without reaching a normal form" NO_FAIL_REGEX)
 
+# A definition that comes back to a form it reached before does not terminate
+# for that argument: the expansion is deterministic. The error says so without
+# hedging and names the definition and the form, and is no UNKNOWN. The
+# control, a definition that terminates, keeps its verdict.
+add_repl_test(normalize_cmd-oscillating_definition_names_the_definition
+	"f(x:sbf) := f(x)'. normalize f(a) = 0"
+	"oscillates without reaching a normal form: unfolding the definitions comes back to a form it reached before, so they do not terminate for this argument.*name=f[ )]"
+	FAIL_REGEX "most likely|UNKNOWN|%[0-9]+: ")
+add_repl_test(normalize_cmd-terminating_definition_control
+	"f(x:sbf) := x'. valid f(0:sbf) = 1" "%1: T")
+
 # The corrected form from the same thread, referring to the previous step,
 # normalizes to 1. It used to print "Failed to translate the formula to cvc5: 1"
 # first: a formula with no bitvector content at all passed
