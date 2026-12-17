@@ -22,7 +22,11 @@ template <NodeType node>
 rr_sig get_rr_sig(tref n) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	auto r = tt(n); // traverse to ref if n is bf_ref or wff_ref
+	// traverse to ref if n is a head wrapped as wff > wff_ref or bf > bf_ref,
+	// or if n is wff_ref or bf_ref
+	auto r = tt(n);
+	if (auto wrapped = r | tau::wff_ref; wrapped) r = wrapped;
+	else if (auto wrapped = r | tau::bf_ref; wrapped) r = wrapped;
 	if (auto r_as_child = r | tau::ref; r_as_child) r = r_as_child;
 	return { rr_dict(r | tau::sym | tt::string),
 		(r | tau::offsets || tau::offset).size(),
