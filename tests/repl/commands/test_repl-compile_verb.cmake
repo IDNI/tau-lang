@@ -229,7 +229,12 @@ include(add_repl_test)
 # the options that bounded it (ltl-mealy-max-states, ltl-mealy-max-edges) are
 # retired, so a bound of 0 does not leave `tau gen` without a view and
 # without a program. The control is the default, which emits it too.
-set(CG_VIEW_SPEC "always o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0")
+# A two-stage delay chain whose view has a table. Every clause is scoped: a
+# bare clause outside always/sometimes sits outside every temporal operator
+# and is refused as too open, and `always` binds tighter than `&&`, so the
+# chain is parenthesized. The last clause is a sometimes, not an always: under
+# an always it would force every output to 0 and leave a view with no table.
+set(CG_VIEW_SPEC "(always (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1])) && (sometimes o3[t-1]:bv[1] = 0)")
 add_raw_repl_test(compile_verb-gen_view_ignores_retired_bounds
 	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && TAU_LTL_MEALY_MAX_STATES=0 TAU_LTL_MEALY_MAX_EDGES=0 ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && ls \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 	"main.cpp" FAIL_REGEX "Error|Mealy view|does not decide|unsupported"
