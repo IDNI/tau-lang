@@ -3004,6 +3004,11 @@ static tref reindex_to_window_frame(tref fm, int_t shift_add) {
 	return shift_io_vars<node>(fm, -shift_add);
 }
 
+/// The strategy paths window_infeasible_paths checked, and the guards it
+/// prepared for them, for tests.
+inline size_t window_oracle_paths_checked = 0;
+inline size_t window_oracle_guards_prepared = 0;
+
 // The blocking clauses window_infeasible_paths found.
 struct window_oracle_result {
 	std::vector<std::string> blocking_clauses;
@@ -3053,6 +3058,12 @@ static result<window_oracle_result> window_infeasible_paths(
 
 	std::vector<const hoa_edge*> path;
 
+	// The live products of each guard label, and whether it is dead: a
+	// pure function of the label, the propositions and the atoms, which
+	// are fixed for this call. A strategy has few guard labels and many
+	// paths, so each label is prepared once.
+	std::map<std::string, std::pair<std::vector<guard_product<node>>, bool>>
+		prepared;
 	auto check_path = [&](const std::vector<const hoa_edge*>& edges)
 		-> result<void> {
 		result<void> cr;
@@ -3061,12 +3072,21 @@ static result<window_oracle_result> window_infeasible_paths(
 		bool any_data = false;
 
 		for (size_t s = 0; s < edges.size(); ++s) {
-			bool dead_guard = false;
-			auto live = cr.merge_take(build_guard_live_products<node>(
-				edges[s]->guard_label, sol.aut.aps, sol.atoms,
-				single_type, &dead_guard));
-			if (!live) return cr;
-			if (dead_guard) return cr; // guard parses to F -- path is dead
+			auto it = prepared.find(edges[s]->guard_label);
+			if (it == prepared.end()) {
+				bool dead_guard = false;
+				auto built = cr.merge_take(
+					build_guard_live_products<node>(
+						edges[s]->guard_label, sol.aut.aps,
+						sol.atoms, single_type, &dead_guard));
+				if (!built) return cr;
+				++window_oracle_guards_prepared;
+				it = prepared.emplace(edges[s]->guard_label,
+					std::make_pair(std::move(*built), dead_guard)).first;
+			}
+			// guard parses to F -- path is dead
+			if (it->second.second) return cr;
+			const std::vector<guard_product<node>>* live = &it->second.first;
 
 			std::vector<trefs> kept, kept_input;
 			std::vector<std::string> product_strs;
@@ -3141,7 +3161,10 @@ static result<window_oracle_result> window_infeasible_paths(
 		[&](size_t state, size_t depth) -> result<void> {
 		result<void> dr;
 		poll_limits();
-		if (depth == (size_t)W) return check_path(path);
+		if (depth == (size_t)W) {
+			++window_oracle_paths_checked;
+			return check_path(path);
+		}
 		for (auto& e : sol.aut.edges[state]) {
 			path.push_back(&e);
 			auto sub = dr.merge_ok(dfs(e.dst, depth + 1));
