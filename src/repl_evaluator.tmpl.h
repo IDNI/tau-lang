@@ -3551,8 +3551,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  normalize <repl_history>  normalizes the Tau expression stored at the specified repl history position\n";
 		break;
 	case tau::qelim_sym: out
-		<< "the qelim command eliminates all non-temporal quantifiers, prints the result and\n"
-		<< "saves it into the repl history\n"
+		<< "the qelim command eliminates the non-temporal quantifiers, prints the result and\n"
+		<< "saves it into the repl history; a quantifier it cannot eliminate stays in the\n"
+		<< "result, and a warning names it and says why\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  qelim <tau>             eliminates non-temporal quantifiers in the given tau formula\n"
