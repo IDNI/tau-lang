@@ -159,6 +159,48 @@ TEST_SUITE("canonize_quantifier_ids") {
 		CHECK(canonize_quantifier_ids<node_t>(raw) == expected);
 	}
 
+	// The id of a binder is 1 + the largest id of the binders nested in it:
+	// siblings of different heights, under one parent, must leave the
+	// parent the height of the tallest, whatever the order they come in.
+	TEST_CASE("a binder's id follows its tallest nested binder, siblings in any order") {
+		auto var = [](const char* n) {
+			return tau::build_variable(std::string(n),
+				tau_type_id<node_t>());
+		};
+		// ex a ( ex b (b=0)  &&  ex c ex d ex e (e=0)  &&  ex f (f=0) )
+		auto build = [&](bool canon) {
+			auto ex = [&](const char* n, tref f) {
+				return tau::build_wff_ex(var(n), f, canon);
+			};
+			tref tall = ex("c", ex("d", ex("e", x_eq_0("e"))));
+			tref s1 = ex("b", x_eq_0("b")), s2 = ex("f", x_eq_0("f"));
+			return ex("a", tau::build_wff_and(s1,
+				tau::build_wff_and(tall, s2)));
+		};
+		CHECK(canonize_quantifier_ids<node_t>(build(false))
+			== build(true));
+	}
+
+	// A long chain of nested binders: the ids were found by a walk over
+	// the whole stack of open binders at each one (quadratic in the depth).
+	// The expected formula comes from build_wff_ex_many, which numbers the
+	// same chain in one pass. The size keeps the traversal depth safe; the
+	// timeout is generous.
+	TEST_CASE("a deep chain of nested binders gets ids by depth" * doctest::timeout(120)) {
+		const size_t depth = 2000;
+		trefs vars;
+		for (size_t i = 0; i < depth; ++i)
+			vars.push_back(tau::build_variable(
+				"v" + std::to_string(i), tau_type_id<node_t>()));
+		tref body = tau::build_wff_and(x_eq_0("v0"),
+			x_eq_0(("v" + std::to_string(depth - 1)).c_str()));
+		tref raw = body;
+		for (size_t i = depth; i-- > 0;)
+			raw = tau::build_wff_ex(vars[i], raw, false);
+		CHECK(canonize_quantifier_ids<node_t>(raw)
+			== tau::build_wff_ex_many(vars, body));
+	}
+
 	TEST_CASE("functional quantifiers are left untouched") {
 		// canonize_quantifier_ids only recognizes is_quantifier (wff_all/
 		// wff_ex); bf_fall/bf_fex are functional quantifiers and are not
