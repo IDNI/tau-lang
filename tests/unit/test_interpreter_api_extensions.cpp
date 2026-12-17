@@ -591,14 +591,24 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	TEST_CASE("[IAX-PWR-01] can_extend returns true for compatible psi") {
 		auto i = make("o1[t] = 1.");
 		REQUIRE(i.has_value());
-		// The formula entry leaves an undeclared output untyped. The
-		// planner must report the stream error, even on a dry run.
+		// The formula entry leaves an undeclared output untyped. A
+		// revision is typed by itself, as a specification is: the stream
+		// is tau, the default type, and the revision is compatible.
 		tref untyped = parse_formula("o2[t] = 1");
 		REQUIRE(untyped != nullptr);
-		auto refused = i->can_extend(untyped);
+		auto untyped_r = i->can_extend(untyped);
+		REQUIRE_MESSAGE(untyped_r.has_value(), report_text(untyped_r));
+		CHECK(untyped_r.value());
+
+		// A stream the run types otherwise is a type error naming the
+		// stream and both types, even on a dry run.
+		tref other = parse_formula("o1[t]:sbf = 1");
+		REQUIRE(other != nullptr);
+		auto refused = i->can_extend(other);
 		REQUIRE_FALSE(refused.has_value());
-		CHECK(report_text(refused).find("the output stream must be typed")
-			!= std::string::npos);
+		CHECK(report_has_code(refused.report(), code::type_error));
+		CHECK(report_text(refused).find("o1:sbf in the update, o1:tau in "
+			"the run") != std::string::npos);
 
 		// The same constraint with its stream type is compatible.
 		tref psi = parse_formula("o2[t]:sbf = 1");
@@ -1091,10 +1101,11 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 
 		tref retype = parse_formula("always o1[t]:sbf = {a}:sbf");
 		REQUIRE(retype != nullptr);
+		// a type error naming the stream and both types
 		auto r1 = i->update(retype);
-		REQUIRE(r1.has_value());
-		CHECK_FALSE(r1.value());
-		CHECK(report_text(r1).find("a type other than the running one")
+		CHECK_FALSE(r1.has_value());
+		CHECK(report_has_code(r1.report(), code::type_error));
+		CHECK(report_text(r1).find("o1:sbf in the update, o1:tau in the run")
 			!= std::string::npos);
 
 		tref early = parse_formula("o1[-3] = 1");
