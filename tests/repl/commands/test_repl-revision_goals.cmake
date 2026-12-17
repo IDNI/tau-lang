@@ -93,6 +93,30 @@ add_multiline_repl_test(revision_goals-witness_reads_no_step_before_its_start
 	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
 	FAIL_REGEX "o2\\[2\\] *:= 0|Error|Assertion|Aborted|no update was performed")
 
+# A request that reads the step before its witness, issued again while the
+# first one is still pending: F(o2 = 17 && o2[t-1] = 0) written at step 0
+# takes effect at step 1, and its first possible witness is step 2, which
+# reads o2[1]; written again at step 1, it takes effect at step 2, and its
+# first possible witness is step 3. Both requests are the same formula, so
+# the revision of step 1 leaves the part as it was; the part is rebuilt
+# from step 2 all the same, and a witness from step 3 on answers both.
+# Before, the run kept the plan that meets the first request at step 2
+# (o2[1] = 0, o2[2] = 17), which is no witness of the second, and o2 stayed
+# 0 from step 3 on.
+add_multiline_repl_test(revision_goals-pending_request_reading_an_earlier_step_is_answered
+	"(o2\\[2\\] *:= 0\n.*o2\\[3\\] *:= 17|o2\\[3\\] *:= 0\n.*o2\\[4\\] *:= 17|o2\\[4\\] *:= 0\n.*o2\\[5\\] *:= 17)\n"
+	STDIN "run 6 steps (G((i1[t]:bv[1] = 1 -> u[t] = { F(o2[t]:qlt = i2[-1]:qlt && o2[t-1]:qlt = {0}:qlt) }:tau) && (i1[t]:bv[1] = 0 -> u[t] = 0)) && G(o3[t]:qlt = i2[t]:qlt)).\\n1\\n17\\n1\\n17\\n0\\n42\\n0\\n42\\n0\\n42\\n0\\n42\\nq\\n"
+	FAIL_REGEX "o2\\[3\\] *:= 0\n.*o2\\[4\\] *:= 0\n.*o2\\[5\\] *:= 0|Error|Assertion|Aborted|no update was performed")
+
+# The same request without the earlier step: F(o2 = 17) is the same
+# obligation issued at step 0 or at step 1, so the part the revision of
+# step 1 leaves as it was keeps playing, and o2[2] = 17 (o2 is 0 up to step
+# 1) answers both.
+add_multiline_repl_test(revision_goals-pending_request_reading_its_step_keeps_the_part
+	"o2\\[1\\] *:= 0\n.*Updated specification[^\n]*\n.*o2\\[2\\] *:= 17\n"
+	STDIN "run 6 steps (G((i1[t]:bv[1] = 1 -> u[t] = { F(o2[t]:qlt = i2[-1]:qlt) }:tau) && (i1[t]:bv[1] = 0 -> u[t] = 0)) && G(o3[t]:qlt = i2[t]:qlt) && G([t <= 1] -> o2[t]:qlt = {0}:qlt)).\\n1\\n17\\n1\\n17\\n0\\n42\\n0\\n42\\n0\\n42\\n0\\n42\\nq\\n"
+	FAIL_REGEX "o2\\[2\\] *:= 0|Error|Assertion|Aborted|no update was performed")
+
 # A goal whose witness reads a later fixed step is decided when that step
 # is played: F(o2[3] = o3) (written o2[2], the revision of step 0 moves it
 # to its start) is met at step 1, o3[1] = 1, once step 3 plays o2[3] = 1.
