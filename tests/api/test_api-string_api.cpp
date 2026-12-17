@@ -709,6 +709,102 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
+	// A revision that calls a registered definition brings the body with
+	// it: a free variable of the body is one of the revision, refused as
+	// the REPL refuses `rd_q(x) := x = y. run 1 steps always rd_q(o1[t]).`
+	TEST_CASE("an update calling a registered predicate with a free "
+			"variable is refused") {
+		REQUIRE(tau_api::get_definition("fvp_open(x:tau) := x = y")
+			.has_value());
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && !verdict.value()
+				&& os.str().find("y is a free variable")
+					!= std::string::npos;
+		};
+		CHECK(refused(tau_api::can_extend(i, "fvp_open(o2[t]:tau)")));
+		CHECK(refused(tau_api::update(i, "fvp_open(o2[t]:tau)")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	TEST_CASE("an update calling a registered function with a free "
+			"variable is refused") {
+		REQUIRE(tau_api::get_definition("fvf_open(x:tau) := x & y")
+			.has_value());
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && !verdict.value()
+				&& os.str().find("y is a free variable")
+					!= std::string::npos;
+		};
+		CHECK(refused(tau_api::can_extend(i, "o2[t]:tau = fvf_open(1)")));
+		CHECK(refused(tau_api::update(i, "o2[t]:tau = fvf_open(1)")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	TEST_CASE("an update calling a closed registered predicate is "
+			"applied") {
+		REQUIRE(tau_api::get_definition("fvp_closed(x:tau) := x = 0")
+			.has_value());
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		auto applied = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && verdict.value()
+				&& os.str().find("free variable") == std::string::npos;
+		};
+		CHECK(applied(tau_api::can_extend(i, "fvp_closed(o2[t]:tau)")));
+		CHECK(applied(tau_api::update(i, "fvp_closed(o2[t]:tau)")));
+		CHECK(tau_api::spec_revision(i) != revision);
+	}
+
+	// The same check runs before realizable: the REPL refuses each open
+	// case below with "y is a free variable" and answers T to the closed
+	// one.
+	TEST_CASE("realizable refuses a free variable of a definition body") {
+		auto names_y = [](const auto& verdict) {
+			const auto& rep = verdict.report();
+			for (const auto& n : rep.nodes())
+				if (n.tag == code::invalid_argument
+					&& rep.str(n.key).find("y is a free variable")
+						!= std::string_view::npos) return true;
+			return false;
+		};
+		auto own = tau_api::realizable(
+			"rfv_p(x:tau) := x = y. always rfv_p(o[t]:tau).");
+		CHECK(!own.has_value());
+		CHECK(names_y(own));
+		REQUIRE(tau_api::get_definition("rfv_q(x:tau) := x = y")
+			.has_value());
+		auto registered = tau_api::realizable("always rfv_q(o[t]:tau).");
+		CHECK(!registered.has_value());
+		CHECK(names_y(registered));
+		auto closed = tau_api::realizable(
+			"rfv_c(x:tau) := x = 0. always rfv_c(o[t]:tau).");
+		REQUIRE(closed.has_value());
+		CHECK(closed.value());
+	}
+
 	// A revision that is a term, not a formula, is a parse error, as the
 	// contract of can_extend and update says, also when it has a free
 	// variable. The tip before answered false with the free-variable
