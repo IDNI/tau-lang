@@ -1261,7 +1261,20 @@ static std::optional<code_window> make_code_window(
 	// A constant a comparison over modular streams reads is its n bits, each
 	// rigid the same way: bit i is the condition (c & 2^i) = 2^i, which the
 	// circuits read (code_regions::blast).
-	for (auto& [atom, _] : atoms)
+	for (auto& [atom, _] : atoms) {
+		// A quantifier over constants alone (`ex x x * x = <:c>`, a
+		// residue the skeleton holds rigid) is one condition whole: its
+		// comparisons read a bound variable, and code_regions::eval reads
+		// the atom as its condition.
+		if (is_constant_proposition<node>(atom)
+			&& tau::get(atom).find_top([](tref n) {
+				return is_quantifier<node>(n)
+					|| is_functional_quantifier<node>(n); }))
+		{
+			w.constants = true;
+			condition(atom);
+			continue;
+		}
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
 			if (is_constant_comparison<node>(c)) {
 				w.constants = true;
@@ -1297,6 +1310,7 @@ static std::optional<code_window> make_code_window(
 				w.constant_bits.emplace_back(tau::geth(b), std::move(bits));
 			}
 		}
+	}
 	// The bits of the constants come below every code variable, so a
 	// comparison over them grows with the product of the bits and the
 	// codes of the streams that read them: two bv[8] constants, or one read
