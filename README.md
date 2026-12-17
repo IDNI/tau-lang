@@ -2665,10 +2665,12 @@ as written and as printed:
 | `(bv[8]) 1:bv[4]`          | `{15}:bv[8]`: the cast widens `1111` with zeros       |
 | `n {255}:bv[8]`            | prints `1`: an all-ones constant is shown as the top  |
 
-A value read or reported is a number instead: an input value is read as a
-constant of the stream's type, so `1` given to a `bv[8]` input is the number
-one, and all ones is `255` in the output of a run and `{ 255 }:bv[8]` in a
-`solve` solution.
+A value given to an input stream reads the same way: `1` given to a `bv[8]`
+input is all ones, `255`, and the number one is `{1}` (or `{1}:bv[8]`, `#x01`).
+Any other number may be given bare (`5`, `#b101`). The output of a run writes
+a value so that an input reads it back as the same value: all ones is `255`,
+and the number one is `{ 1 }` (at `bv[1]`, where the two are one value, `1`).
+In a `solve` solution all ones is `{ 255 }:bv[8]`.
 
 Prefer braced constants (`{ #x01 }`, `{1}:bv[8]`) whenever a number is
 intended, and read a bare `1` in a printed formula as "all ones". Any other
@@ -3182,7 +3184,7 @@ and accepted with the mode on:
 always (o1[t]:bv[8] = { 1 }:bv[8] && i1[t]:bv[8] * { 2 }:bv[8] >= i1[t]:bv[8]).
 
   modular                        ->  Tau specification is unsat   (i1 = 128 doubles to 0 < 128)
-  widened (--bv-widening)        ->  o1[0] := 1, o1[1] := 1, ...  (the product runs at W = 16, so it always holds)
+  widened (--bv-widening)        ->  o1[0] := { 1 }, o1[1] := { 1 }, ...  (the product runs at W = 16, so it always holds)
 ```
 
 Conversely a specification that is only satisfiable thanks to a wrap-around

@@ -131,7 +131,7 @@ add_repl_test(bv_widening-qelim_successor_of_a_value_modular
 # 1..255, never the 9-bit complement of 1.
 add_repl_test(bv_widening-class_coded_output_keeps_to_its_type
 	"run 3 steps G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[8])"
-	"o1\\[0\\] := (25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]?)\r?\n"
+	"o1\\[0\\] := (25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[2-9][0-9]?|1[0-9]|\\{ 1 \\})\r?\n"
 	FAIL_REGEX "Error|terminate|:= 0\r?\n|:= 25[6-9]|:= 2[6-9][0-9]|:= [3-9][0-9][0-9]"
 	FLAGS --bv-widening REQUIRES ltlsynt bv)
 add_repl_test(bv_widening-class_coded_strategy_checks_without_abort

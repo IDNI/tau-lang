@@ -9,4 +9,4 @@ include(add_repl_test)
 #
 
 add_repl_test(run_cmd-no_crash_on_positional_under_temporal
-	"run 6 steps F (o1[5]:bv[8] = {1}:bv[8])." "o1\\[5\\] := 1" REQUIRES ltlsynt)
+	"run 6 steps F (o1[5]:bv[8] = {1}:bv[8])." "o1\\[5\\] := \\{ 1 \\}" REQUIRES ltlsynt)

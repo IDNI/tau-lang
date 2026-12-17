@@ -1454,7 +1454,7 @@ add_multiline_repl_test(realizable_cmd-update_cannot_choose_the_constant_again
 add_multiline_repl_test(realizable_cmd-update_cannot_choose_the_bv_constant_again
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o1\\[1\\] := 0"
 	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:bv[2] = <:c>)\\nG(o2[t]:bv[2] = <:c>) && o2[0]:bv[2] = {1}:bv[2]\\nF\\nq\\n"
-	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := [{] 1|o1\\[1\\] := 1|o2\\[1\\] :=|pdated specification")
+	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := [{] 1|o1\\[1\\] := [{] 1|o2\\[1\\] :=|pdated specification")
 # (run-inputs branch) the input is read at the run's value of the
 # constant before it reaches the update stream: an update the value
 # makes false arrives as F, and no update is tried.
@@ -1701,7 +1701,7 @@ endforeach()
 # write 0,0,0 against the block's requirement at step 1; the named values
 # alone refused the run.
 add_multiline_repl_test(realizable_cmd-run_reads_the_condition_of_a_block
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 1[\r\n].*o\\[1\\] *:= 1[\r\n].*o\\[2\\] *:= 1[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= \\{ 1 \\}[\r\n].*o\\[1\\] *:= \\{ 1 \\}[\r\n].*o\\[2\\] *:= \\{ 1 \\}[\r\n]"
 	STDIN "run 3 steps G(o[t]:bv[8] = <:c>:bv[8] && ([t = 1] -> { <:c>:bv[8] != {0}:bv[8] }:tau != 0)).\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|o\\[[3-9]\\] *:=|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
 # Only legal points of the type: no rational equals the Boolean top. Any

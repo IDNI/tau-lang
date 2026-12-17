@@ -1572,7 +1572,7 @@ TEST_SUITE("with inputs and outputs") {
 		auto o1 = run_latch("(o1[0]:sbf = 0) && ((i1[t]:bv[2] = { 1 }:bv[2])"
 			" ? (o1[t]:sbf = 1) : ((i1[t]:bv[2] = { 2 }:bv[2])"
 			" ? (o1[t]:sbf = o1[t-1]:sbf) : (o1[t]:sbf = 0))).",
-			{ "0", "1", "2", "3" }, bv_type_id<node_t>(2), 5);
+			{ "0", "{ 1 }", "2", "3" }, bv_type_id<node_t>(2), 5);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "1", "0" } );
 	}
@@ -1633,7 +1633,7 @@ TEST_SUITE("with inputs and outputs") {
 			" ? (o1[t]:sbf = o1[t-1]:sbf) : ((i1[t]:bv[3] = { 2 }:bv[3])"
 			" ? (o1[t]:sbf = 0) : ((i1[t]:bv[3] = { 3 }:bv[3])"
 			" ? (o1[t]:sbf = o1[t-1]:sbf') : (o1[t]:sbf = o1[t-1]:sbf))))).",
-			{ "1", "0", "3", "2", "4", "3" }, bv_type_id<node_t>(3), 7);
+			{ "{ 1 }", "0", "3", "2", "4", "3" }, bv_type_id<node_t>(3), 7);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "0", "0", "0", "1" } );
 	}
@@ -1730,7 +1730,7 @@ TEST_SUITE("with inputs and outputs") {
 			" : ((i1[t]:bv[2] = { 0 }:bv[2]) ? (o1[t]:sbf = o1[t-1]:sbf)"
 			" : ((i1[t]:bv[2] = { 2 }:bv[2]) ? (o1[t]:sbf = o1[t-2]:sbf)"
 			" : (o1[t]:sbf = 0)))) && (o2[t]:sbf = o1[t-2]:sbf).",
-			{ "2", "1", "0", "3" }, bv_type_id<node_t>(2), 6, o2);
+			{ "2", "{ 1 }", "0", "3" }, bv_type_id<node_t>(2), 6, o2);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "1", "0", "1", "1", "0" } );
 		CHECK ( o2->get_values() == strings{ "0", "0", "0", "1", "0", "1" } );

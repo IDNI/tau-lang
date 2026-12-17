@@ -19,7 +19,7 @@ include(add_repl_test)
 set(_quoted_spec "G((i1[t]:bv[2] = {1}:bv[2] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[2] = {2}:bv[2] -> u[t] = this[t]) && (i1[t]:bv[2] = 1 -> u[t] = { o2[0]:bv[1] = 1 }:tau) && (i1[t]:bv[2] = 0 -> u[t] = 0) && ((o3[t]:bv[1] = 1) <-> (this[t] & { G(o1[t]:bv[1] & o2[t]:bv[1] = 0) }:tau = 0)))")
 add_multiline_repl_test(run_cmd-quoted_spec_compared_each_step
 	"o3\\[5\\] := [01][\r\n]"
-	STDIN "run 6 steps ${_quoted_spec}.\\n0\\n1\\n2\\n0\\n3\\n0\\nq\\n"
+	STDIN "run 6 steps ${_quoted_spec}.\\n0\\n{1}\\n2\\n0\\n3\\n0\\nq\\n"
 	TIMEOUT 180 REQUIRES ltlsynt bv)
 
 # A stream that only a quoted update reads, at a fixed step (`i2[-1]`, the
