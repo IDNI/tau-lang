@@ -971,8 +971,11 @@ result<program_desc> build_program_desc(
 		d.history.push_back(std::move(ge));
 	}
 
+	// a past tester hidden from the system is no stream: the strategy does
+	// not read it (hidden_tester_props)
 	for (auto& p : sol.input_props)
-		d.inputs.push_back({p, sanitize(p), field_kind::flag});
+		if (!p.starts_with(hidden_tester_prefix))
+			d.inputs.push_back({p, sanitize(p), field_kind::flag});
 	// Flag fields first (their guard slot maps 1:1 to their AP), witness
 	// fields after (no guard slot -- see edge_desc's own doc comment).
 	// The step-counter's own bit props (see apply_step_counter_encoding) are
