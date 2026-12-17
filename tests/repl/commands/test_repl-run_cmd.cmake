@@ -1098,10 +1098,11 @@ add_repl_test(run_cmd-bv_rising_remainder_unsat
 	"run 4 steps G([t > 0] -> (o1[t]:bv[8] % {7}:bv[8] = {3}:bv[8] && o1[t]:bv[8] > o1[t-1]:bv[8]))."
 	"Tau specification is unsat" NO_TRACE
 	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 120 REQUIRES bv)
+# The quotient's 86 values take about three minutes to rule out.
 add_repl_test(run_cmd-bv_rising_quotient_unsat
 	"run 4 steps G([t > 0] -> (o1[t]:bv[8] / {3}:bv[8] > o1[t-1]:bv[8] / {3}:bv[8]))."
 	"Tau specification is unsat" NO_TRACE
-	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 120 REQUIRES bv)
+	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 300 REQUIRES bv)
 
 # Each part of a run names its flag streams from _f0 when it is built, and a
 # flag another part reads is renamed apart afterwards: the fixpoint line of

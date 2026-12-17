@@ -2392,10 +2392,11 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	// valid then holds for every choice, and so do an F of sat and a T of
 	// unsat: no choice changes the truth, as the rule asks. Any other
 	// verdict could depend on a choice, and is refused naming the reads.
-	// A mark is the very tree the pass built for this command
-	// (zero_open_mark::mark). A stream the command names with the prefix
-	// of a mark as written is the user's: it is refused as any reserved
-	// name is, before a mark could stand for it.
+	// A mark is known by the name of its stream (zero_open_mark::name),
+	// one the pass gave it for this command line: the passes after it may
+	// rebuild its tree, but keep its name. A stream the command names with
+	// the prefix of a mark as written is the user's: it is refused as any
+	// reserved name is, before a mark could stand for it.
 	const auto kind = n | tt::nt;
 	std::optional<bool> only;
 	std::vector<zero_open_mark> open_reads;
@@ -2418,6 +2419,13 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 			|| kind == tau::sat_cmd || kind == tau::unsat_cmd);
 		bool unknown = false;
 		subtree_map<node, tref> fixed;
+		// the marks by name, and the reads already named, each found in
+		// constant or logarithmic time: a formula may hold a mark for
+		// each step before its lookback
+		std::unordered_map<std::string, size_t> by_name;
+		for (size_t i = 0; i < zero_open_marks.size(); ++i)
+			by_name.emplace(zero_open_marks[i].name, i);
+		std::set<std::pair<std::string, long long>> listed;
 		for (tref b : tau::get(arg).select_all([](tref x) {
 			const auto& t = tau::get(x);
 			return t.is(tau::bf) && t.child_is(tau::variable)
@@ -2425,21 +2433,19 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 				&& get_var_name<node>(t.first()).starts_with(
 					zero_open_mark_prefix); }))
 		{
-			const auto m = std::ranges::find_if(zero_open_marks,
-				[b](const zero_open_mark& z) {
-					return z.mark == static_cast<const void*>(b); });
-			if (!bounds || m == zero_open_marks.end()) {
+			const auto at = by_name.find(get_var_name<node>(
+				tau::get(b).first()));
+			if (!bounds || at == by_name.end()) {
 				unknown = true;
 				break;
 			}
-			if (std::ranges::none_of(open_reads,
-				[&m](const zero_open_mark& o) {
-					return o.read == m->read && o.step == m->step; }))
-				open_reads.push_back(*m);
+			const zero_open_mark& m = zero_open_marks[at->second];
+			if (listed.emplace(m.read, m.step).second)
+				open_reads.push_back(m);
 			// valid: the comparison read positively is F, one read
 			// under a negation T; sat and unsat the other way round
 			const size_t type = tau::get(b).get_ba_type();
-			fixed[b] = strongest != m->positive ? tau::_1(type)
+			fixed[b] = strongest != m.positive ? tau::_1(type)
 				: tau::_0(type);
 		}
 		if (unknown) {
