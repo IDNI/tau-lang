@@ -6,6 +6,7 @@
 #	include "solver.h"
 #endif
 #include "test_integration-solver_helper.h"
+#include "atomless_decode.h"
 #include "boolean_algebras/ba_descriptor_named.h"
 #include "boolean_algebras/ba_literal_parse.h"
 
@@ -1225,6 +1226,43 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
 		REQUIRE( s.has_value() );
 		CHECK_FALSE( s.value().has_value() );
+	}
+}
+
+// The per-coordinate atomless decode takes the zero of a coordinate no atom
+// names alone. For `o1 & o2 != 0` that zero makes the atom false, although
+// o1 = o2 = 1 satisfies it, so the decode has to find values anyway.
+TEST_SUITE("atomless_decode_coordinates") {
+	static result<std::optional<solution<node_t>>> decode_atom(
+		const char* src)
+	{
+		tref atom = get_nso_rr<node_t>(tau::get(src).value_or(nullptr))
+			.value().main->get();
+		trefs coords;
+		for (tref v : get_free_vars<node_t>(atom)) coords.push_back(v);
+		fresh_element_ledger ledger;
+		return atomless_decode_coordinates<node_t>({ atom }, coords,
+			ledger);
+	}
+
+	TEST_CASE("a conjunction needing a nonzero first coordinate") {
+		auto r = decode_atom("o1[0]:tau & o2[0]:tau != 0.");
+		REQUIRE( r.has_value() );
+		REQUIRE( r.value().has_value() );
+		CHECK( r.value()->size() == 2 );
+	}
+
+	TEST_CASE("control: a plain disequality of two coordinates") {
+		auto r = decode_atom("o1[0]:tau != o2[0]:tau.");
+		REQUIRE( r.has_value() );
+		REQUIRE( r.value().has_value() );
+		CHECK( r.value()->size() == 2 );
+	}
+
+	TEST_CASE("control: an unsatisfiable atom still gives no values") {
+		auto r = decode_atom("o1[0]:tau & o1[0]:tau' != 0.");
+		REQUIRE( r.has_value() );
+		CHECK_FALSE( r.value().has_value() );
 	}
 }
 
