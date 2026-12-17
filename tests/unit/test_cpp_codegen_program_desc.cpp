@@ -1321,7 +1321,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// ground-equality consistency fast path.
 
 	TEST_CASE("hello_world.tau: positional bv chain, one witness per prefix "
-	          "edge in order, silent final self-loop, baked bounds") {
+	          "edge in order, final self-loop assigns the zero, baked bounds") {
 		std::string src = read_codegen_spec("hello_world.tau");
 		REQUIRE_FALSE(src.empty());
 		tref fm = parse_like_compile_spec(src);
@@ -1348,7 +1348,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		MESSAGE("hello_world automaton state count: ", d->num_states);
 		// 12 positions -> 13 states (positions+2), matching the N+1-states
 		// pattern verified at N=3 in commit 0d6bc1f5: one prefix-transition
-		// edge per position plus the trailing silent self-loop state.
+		// edge per position plus the trailing self-loop state.
 		CHECK(d->num_states == 13);
 		REQUIRE(d->edges.size() == (size_t)d->num_states);
 
@@ -1366,7 +1366,13 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		}
 		size_t final_state = d->num_states - 1;
 		REQUIRE(d->edges[final_state].size() == 1);
-		CHECK(d->edges[final_state][0].witness_ctors.empty());
+		// After the last position the edge names no o atom; the output still
+		// gets a defined value (its zero), so every edge assigns every
+		// witness output (0a55471fb).
+		REQUIRE(d->edges[final_state][0].witness_ctors.size() == 1);
+		CHECK(d->edges[final_state][0].witness_ctors[0].first == "o");
+		CHECK(has(d->edges[final_state][0].witness_ctors[0].second,
+			std::string("\"0\"")));
 		CHECK(d->edges[final_state][0].dst == final_state);
 	}
 
