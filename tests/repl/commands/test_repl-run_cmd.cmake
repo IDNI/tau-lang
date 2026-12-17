@@ -668,6 +668,26 @@ add_multiline_repl_test(run_cmd-continue_or_quit_prompt_quit_with_a_period
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[1\\]"
 	STDIN "run G(o1[t]:sbf = 1)\\n quit. \\nq\\n")
 
+# --- q at the prompt of a console input -------------------------------------
+# `q` (or `quit`) ends the run at the prompt of a stream whose type does not
+# read the word as a value. It was refused as a value and asked again, and
+# every later line of a piped script was taken for a value too, so the script
+# had no way to leave the run and go on.
+add_multiline_repl_test(run_cmd-q_ends_run_at_bv_prompt
+	"o1\\[0\\] := 3.*%[0-9]+[^:]*: T"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|failed to parse the input value"
+	STDIN "run G o1[t]:bv[8] = i1[t]:bv[8]\\n3\\nq\\nsat T\\nq\\n"
+	REQUIRES bv)
+add_multiline_repl_test(run_cmd-quit_ends_run_at_tau_prompt
+	"%[0-9]+[^:]*: T"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|failed to parse the input value"
+	STDIN "run G (o1[t]:tau = i1[t]:tau).\\nquit\\nsat T\\nq\\n")
+# Where the type reads q as a value (the sbf variable q), it stays the value.
+add_multiline_repl_test(run_cmd-q_is_a_value_at_sbf_prompt
+	"o1\\[0\\] := q"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	STDIN "run 1 steps G o1[t]:sbf = i1[t]:sbf\\nq\\nq\\n")
+
 # --- functional quantifiers over bitvector arithmetic -----------------------
 # A functional quantifier over bitvector arithmetic is decided bit by bit
 # (bit i of fex x f is 1 when some value of x makes bit i of f 1), so the
