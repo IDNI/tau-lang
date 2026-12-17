@@ -2565,12 +2565,15 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// conditional is no statement of fm -- !(always X) is not always X --
 	// and deciding fm with it read as one decides another formula. Such a
 	// formula is normalized first (is_tau_formula_sat does) or belongs to
-	// the LTL(ABA) pipeline.
+	// the LTL(ABA) pipeline: every caller routes it there before it gets
+	// here, so one arriving is a broken contract, an internal error, not a
+	// refusal of the user's formula.
 	if (!temporal_layer_is_positive<node>(fm))
-		return r.with_error(code::unsupported_operation,
+		return r.with_error(code::internal_error,
 			"a temporal operator below a negation or another connective "
-			"than a conjunction cannot be executed by the "
-			"always/sometimes unrolling",
+			"than a conjunction reached the always/sometimes unrolling, "
+			"which its callers route to normalization or the LTL "
+			"pipeline first",
 			{{ label::value, truncate_for_message(TAU_TO_STR(fm)) }});
 	// The flag-based unrolling below decides an always part and sometimes
 	// clauses whose bodies hold no temporal operator. A nesting such as
@@ -2754,12 +2757,13 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// transform_to_eventual_variables folds every sometimes clause into
 	// one flag-carrying clause, so at most one may survive here; a second
 	// one means a nested `sometimes` leaked through the fragment
-	// reduction. Refuse loudly rather than silently dropping the rest:
-	// the error propagates to api::realizable/valid_spec/get_interpreter
-	// as a solver_error verdict.
+	// reduction. That breaks the transform's contract, so it is an
+	// internal error (a bug to report), never a solver give-up: reading
+	// the rest as dropped would decide another formula.
 	if (st.size() >= 2) {
-		return r.with_assert_check_error(code::solver_error, "nested or multiple `sometimes` "
-			"clauses survived the eventual-variable transform",
+		return r.with_assert_check_error(code::internal_error,
+			"nested or multiple `sometimes` clauses survived the "
+			"eventual-variable transform, which folds them into one",
 			{{label::size, st.size()}});
 	}
 

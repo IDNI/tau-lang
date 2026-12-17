@@ -1675,6 +1675,51 @@ TEST_SUITE("QuantifiersOverTime") {
 	}
 }
 
+// A time constraint (`[t > 3]`) is resolved before a non-temporal question
+// is asked: evaluated at a step, or turned into a flag stream. One that
+// survives normalization decides nothing: read as T or F, satisfiability
+// would say F and unsatisfiability "not F" for the same formula. It is a
+// broken contract, an internal error with no verdict.
+TEST_SUITE("UnresolvedTimeConstraint") {
+
+	// The constraint the pipeline resolves before it gets here, built
+	// directly: no command hands one to these predicates.
+	static tref time_constraint() {
+		return tau::build_wff_ctn_gt(tau::get(tau::ctnvar, "t"),
+			tau::get_num(uint64_t{3}));
+	}
+
+	TEST_CASE("check_decided reads a residual time constraint as undecided") {
+		auto res_r = normalize_non_temp<node_t>(time_constraint());
+		REQUIRE( res_r.has_value() );
+		tref res = res_r.value();
+		REQUIRE( res != nullptr );
+		REQUIRE( tau::get(res).find_top(is<node_t, tau::constraint>)
+			!= nullptr );
+		CHECK( !check_decided<node_t>("ctn-test", res) );
+	}
+
+	TEST_CASE("the predicates give an internal error, not a verdict") {
+		auto sat = is_non_temp_nso_satisfiable<node_t>(time_constraint());
+		CHECK( !sat.has_value() );
+		CHECK( report_has_code(sat.report(), code::internal_error) );
+		auto unsat = is_non_temp_nso_unsat<node_t>(time_constraint());
+		CHECK( !unsat.has_value() );
+		CHECK( report_has_code(unsat.report(), code::internal_error) );
+	}
+
+	// Control: a formula normalization decides keeps its answer.
+	TEST_CASE("a decided formula keeps its verdict") {
+		tref fm = get_nso_rr("x = 0.").value().main->get();
+		auto sat = is_non_temp_nso_satisfiable<node_t>(fm);
+		REQUIRE( sat.has_value() );
+		CHECK( sat.value() );
+		auto unsat = is_non_temp_nso_unsat<node_t>(fm);
+		REQUIRE( unsat.has_value() );
+		CHECK( !unsat.value() );
+	}
+}
+
 // NF-6 / AP-16. squeeze_absorb turns the process-global tree<node>::use_hooks
 // off for its traversal through use_hooks_guard, which restores the value it
 // found on every exit of its scope: an exception thrown through the scope

@@ -70,24 +70,45 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 		return x.root_kind() == hsb::kind::bot;
 	}
 
-	/// Whether @p x is the whole space, by LRA feasibility; an UNKNOWN
+	/// Whether @p x is the whole space, by LRA feasibility; an internal
 	/// error when the solver does not decide.
 	static result<bool> is_one(const hsb& x) {
 		return decided(try_is_hsb_zero(~x));
 	}
 
-	/// Whether @p x is empty, by LRA feasibility; an UNKNOWN error when the
-	/// solver does not decide.
+	/// Whether @p x is empty, by LRA feasibility; an internal error when
+	/// the solver does not decide.
 	static result<bool> is_zero(const hsb& x) {
 		return decided(try_is_hsb_zero(x));
 	}
 
-	/// The answer @p v, or an UNKNOWN error when there is none.
+	/// The answer @p v, or an internal error when there is none: cvc5
+	/// decides QF_LRA, and the hsb solvers set no limit of their own (the
+	/// command's limits stop the work before cvc5 is asked), so an
+	/// undecided answer is a broken contract, not an UNKNOWN.
 	static result<bool> decided(std::optional<bool> v) {
 		result<bool> r;
-		if (!v) return r.with_error(code::solver_error, "UNKNOWN: the LRA "
-			"solver did not decide an hsb emptiness question");
+		if (!v) return r.with_error(code::internal_error,
+			lra_contract_broken);
 		return r.with_value(*v);
+	}
+
+	/// The error of a QF_LRA question cvc5 left undecided or answered
+	/// with a model value that does not parse (detail::lra_contract_breaks).
+	static constexpr const char* lra_contract_broken = "the LRA solver "
+		"left an hsb feasibility question undecided or gave a model "
+		"value that does not parse, though it decides every such "
+		"question";
+
+	/// @p v, or an internal error when an LRA question asked since
+	/// detail::lra_contract_breaks was @p before was read conservatively.
+	template <typename T>
+	static result<T> unless_contract_broken(size_t before, T v) {
+		result<T> r;
+		if (detail::lra_contract_breaks != before)
+			return r.with_error(code::internal_error,
+				lra_contract_broken);
+		return r.with_value(std::move(v));
 	}
 
 	/// Source spelling of the top element.
@@ -98,25 +119,31 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 
 	/// The normal form of @p x.
 	static result<hsb> normalize(const hsb& x) {
-		result<hsb> r;
-		return r.with_value(normalize_hsb(x));
+		const size_t before = detail::lra_contract_breaks;
+		hsb n = normalize_hsb(x);
+		return unless_contract_broken(before, std::move(n));
 	}
 
-	/// A part of @p x below it (hsb_splitter); @p st is ignored. An error
-	/// when the LRA solver answers no question that would give one.
+	/// A part of @p x below it (hsb_splitter); @p st is ignored. An internal
+	/// error when the LRA solver answers no question that would give one.
 	static result<hsb> splitter(const hsb& x, splitter_type st) {
 		result<hsb> r;
+		const size_t before = detail::lra_contract_breaks;
 		hsb s = hsb_splitter(x, st);
 		// hsb_splitter gives x back only when no DNF clause of x has a
 		// point, which is a split of an empty x. A nonempty x there means
 		// the solver answered nothing, and x is no proper part of itself.
-		if (s.root_ref() != x.root_ref()) return r.with_value(std::move(s));
-		const auto zero = try_is_hsb_zero(x);
-		if (!zero) return r.with_error(code::solver_error, "UNKNOWN: the "
-			"LRA solver did not decide an hsb emptiness question");
-		if (!*zero) return r.with_error(code::internal_error, "internal "
-			"error: the LRA solver found no point of a nonempty hsb "
-			"constant to split");
+		const bool same = s.root_ref() == x.root_ref();
+		const std::optional<bool> zero = same ? try_is_hsb_zero(x)
+			: std::optional<bool>(false);
+		// an undecided LRA question on the way is a broken contract,
+		// whatever the split it left
+		if (!zero || detail::lra_contract_breaks != before)
+			return r.with_error(code::internal_error,
+				lra_contract_broken);
+		if (same && !*zero) return r.with_error(code::internal_error,
+			"internal error: the LRA solver found no point of a "
+			"nonempty hsb constant to split");
 		return r.with_value(std::move(s));
 	}
 

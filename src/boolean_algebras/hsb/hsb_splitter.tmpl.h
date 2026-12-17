@@ -20,6 +20,17 @@ namespace idni::tau_lang {
 
 namespace detail {
 
+/// How many QF_LRA questions this thread saw cvc5 leave undecided, or answer
+/// with a model value that does not parse. QF_LRA is decidable and these
+/// solvers set no limit of their own (the command's limits stop the work at
+/// check_limits, before cvc5 is asked), so either is a broken contract, not
+/// a give-up. The helpers below have no error channel and read such an
+/// answer conservatively (no point, not known to be empty); they count it
+/// here, and the hsb descriptor turns a count that grew during its work
+/// into an internal error, so the conservative reading never stands in for
+/// an answer.
+inline thread_local size_t lra_contract_breaks = 0;
+
 /// One linear constraint `⟨w,x⟩ + b < 0` (or `<= 0`) handed to the LRA solver.
 struct linear_constraint {
 	/// Coefficients; entries past the dimension are ignored.
@@ -142,7 +153,7 @@ inline std::optional<bool> lra_formula_feasible(tref n, size_t dim) {
 	solver.assertFormula(lra_formula_term(n, vars, memo));
 	check_limits();
 	const auto r = solver.checkSat();
-	if (r.isUnknown()) return std::nullopt;
+	if (r.isUnknown()) { ++lra_contract_breaks; return std::nullopt; }
 	return r.isSat();
 }
 
@@ -176,7 +187,12 @@ public:
 	/// Whether the open levels may have a point: only a proof of
 	/// infeasibility answers false, so a caller drops nothing on an
 	/// undecided question.
-	bool feasible() { check_limits(); return !solver.checkSat().isUnsat(); }
+	bool feasible() {
+		check_limits();
+		const auto r = solver.checkSat();
+		if (r.isUnknown()) ++lra_contract_breaks;
+		return !r.isUnsat();
+	}
 private:
 	cvc5_solver solver;
 	std::vector<cvc5::Term> vars;
@@ -194,16 +210,20 @@ find_feasible_point(const std::vector<linear_constraint>& cs, size_t dim) {
 	auto vars = setup_lra_solver(solver, cs, dim);
 
 	check_limits();
-	if (!solver.checkSat().isSat())
+	const auto r = solver.checkSat();
+	// an unknown answer is no proof of infeasibility (lra_contract_breaks)
+	if (r.isUnknown()) ++lra_contract_breaks;
+	if (!r.isSat())
 		return std::nullopt;
 
 	std::vector<hsb_rational> pt(dim);
 	for (size_t i = 0; i < dim; ++i) {
 		auto v = hsb_rational::parse(
 			solver.getValue(vars[i]).getRealValue());
-		// cvc5 prints a real model value as `[-]p/q` or `[-]p`.
+		// cvc5 prints a real model value as `[-]p/q` or `[-]p`: one that
+		// does not parse is no proof of infeasibility either
 		DBG(assert(v.has_value()));
-		if (!v) return std::nullopt;
+		if (!v) { ++lra_contract_breaks; return std::nullopt; }
 		pt[i] = std::move(*v);
 	}
 	return pt;
@@ -386,7 +406,8 @@ inline std::optional<bool> try_is_hsb_zero(const hsb& x) {
 
 /**
  * @brief Returns true iff @p x is known to be empty: an undecided question
- * answers false.
+ * answers false, and is counted in detail::lra_contract_breaks, which the
+ * hsb descriptor reports as an internal error.
  */
 inline bool is_hsb_zero(const hsb& x) {
 	return try_is_hsb_zero(x).value_or(false);
