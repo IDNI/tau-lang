@@ -3874,17 +3874,29 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 	result<bool>&& verdict,
 	const std::function<result<bool>()>& by_satisfiability = {});
 
-// The constant `-ψ` folds to when ψ reads `vars`, variables that data
+// The most combinations of values of the variables a `-` over bound
+// variables is decided for one by one (resolve_bound_semantic_negation):
+// each is a game of its own.
+inline constexpr size_t bound_semantic_negation_max_values = 256;
+
+// The formula `-ψ` folds to when ψ reads `vars`, variables that data
 // quantifiers around the `-` bind, and no other variable or constant. ψ's
-// verdict may then depend on their values. Read as parameters of ψ's game,
-// `-ψ` is the set of values ψ is unrealizable for; read as values ψ's game
-// chooses itself, as it chooses a free variable, `-ψ` is a constant. Both
-// readings agree, and `-ψ` is folded, when ψ is realizable for no value (T)
-// or for every value (F); otherwise the answer is an error. Each variable
-// is an uninterpreted constant in ψ for the two questions: realizable
-// asks whether some value wins, and ltl_constants_condition gives values
-// that win (all of them when it gives every value). nullptr when ψ holds a
-// node this fold leaves in place.
+// verdict may then depend on their values. A data quantifier reads as if it
+// were eliminated, and over a type of finitely many values its expansion is
+// the reference: each value is a parameter of ψ's game, and `-ψ` holds
+// exactly at the values ψ is unrealizable for. So `-ψ` is T when ψ is
+// realizable for no value and F when it is for every value, whatever the
+// type; otherwise, when every variable has a type of finitely many values,
+// it is the formula over the variables that names the values ψ loses for:
+// the negation of the exact set of values the data game of ψ is won for
+// (ltl_data_game_constants_condition), else the values ψ is decided
+// unrealizable for one by one. Over a type of infinitely many values no
+// expansion is the reference, and the mixed case is an error, as it is
+// past bound_semantic_negation_max_values combinations. Each variable is an
+// uninterpreted constant in ψ for the first questions: realizable asks
+// whether some value wins, and ltl_constants_condition gives values that
+// win (all of them when it gives every value). nullptr when ψ holds a node
+// this fold leaves in place.
 template <NodeType node>
 static result<tref> resolve_bound_semantic_negation(tref psi,
 	const trefs& vars)
@@ -3902,11 +3914,15 @@ static result<tref> resolve_bound_semantic_negation(tref psi,
 		|| tau::get(psi).find_top(is_uconst<node>)
 		|| tau::get(psi).find_top(binds_one))
 		return r.with_value(nullptr);
-	subtree_map<node, tref> to_constants;
-	for (size_t i = 0; i < vars.size(); ++i)
-		to_constants.emplace(vars[i], tau::get(tau::build_bf_uconst("",
-			"_sn" + std::to_string(i), find_ba_type<node>(vars[i])))
-				.first());
+	subtree_map<node, tref> to_constants, to_vars;
+	// the constant of each variable, as a term
+	trefs constants;
+	for (size_t i = 0; i < vars.size(); ++i) {
+		constants.push_back(tau::build_bf_uconst("",
+			"_sn" + std::to_string(i), find_ba_type<node>(vars[i])));
+		to_constants.emplace(vars[i], tau::get(constants.back()).first());
+		to_vars.emplace(tau::get(constants.back()).first(), vars[i]);
+	}
 	tref game = rewriter::replace<node>(psi, to_constants);
 	LOG_DEBUG << "Semantic negation over bound variables, its operand "
 		"with a constant per variable: " << LOG_FM(game);
@@ -3939,16 +3955,116 @@ static result<tref> resolve_bound_semantic_negation(tref psi,
 		<< ", every value: " << LOG_VAL(every);
 	r.append(std::move(why));
 	if (every && *every) return r.with_value(tau::_F());
+	// ψ wins for some values. Where every variable has finitely many
+	// values (is_finite_quantifier_over_time), `-ψ` is the set of values ψ
+	// loses for, over the variables.
+	const bool finite = std::ranges::all_of(vars, [](tref v) {
+		const size_t type = find_ba_type<node>(v);
+		return type && pack_first_value<node>(type) != nullptr; });
+	// The set over the constants, read back over the variables; nullptr
+	// when a constant is left in it.
+	auto over_vars = [&](tref lost) -> tref {
+		tref out = rewriter::replace<node>(lost, to_vars);
+		return tau::get(out).find_top(is_uconst<node>) ? nullptr : out;
+	};
+	if (finite) {
+		// The data game gives the exact set of values it is won for, a
+		// formula over the constants, when it decides them at once.
+		auto exact = ltl_data_game_constants_condition<node>(game);
+		if (exact.has_value() && exact.value()
+			&& !tau::get(exact.value()).find_top(is_quantifier<node>))
+		{
+			tref w = exact.value();
+			tref lost = over_vars(tau::get(w).equals_T() ? tau::_F()
+				: tau::get(w).equals_F() ? tau::_T()
+				: tau::build_wff_neg(w));
+			if (lost) {
+				r.append(std::move(exact).report());
+				LOG_DEBUG << "The values the operand is unrealizable "
+					"for: " << LOG_FM(lost);
+				return r.with_value(lost);
+			}
+		}
+		append_rejected_candidate(r, "the data game gives no exact "
+			"condition on the values", TAU_TO_STR(game),
+			std::move(exact).report());
+	}
+	// The values of each variable, listed while their combinations are
+	// at most bound_semantic_negation_max_values; empty past that.
+	std::vector<trefs> values;
+	size_t combinations = 1;
+	for (size_t i = 0; finite && i < vars.size(); ++i) {
+		const size_t type = find_ba_type<node>(vars[i]);
+		trefs vs;
+		for (tref c = pack_first_value<node>(type); c; ) {
+			if (combinations * (vs.size() + 1)
+				> bound_semantic_negation_max_values)
+			{
+				vs.clear();
+				break;
+			}
+			vs.push_back(c);
+			auto next = pack_next_value<node>(type, c);
+			if (!next) { vs.clear(); break; }
+			c = *next;
+		}
+		if (vs.empty()) { values.clear(); break; }
+		combinations *= vs.size();
+		values.push_back(std::move(vs));
+	}
+	if (finite && values.size() == vars.size()) {
+		// One game per combination of values, the expansion itself: the
+		// values ψ is unrealizable for, each as equalities of the
+		// constants, which over_vars reads over the variables.
+		trefs lost;
+		std::vector<size_t> at(vars.size(), 0);
+		for (size_t n = 0; n < combinations; ++n) {
+			subtree_map<node, tref> to_values;
+			trefs eqs;
+			for (size_t i = 0; i < vars.size(); ++i) {
+				tref c = values[i][at[i]];
+				// the constant takes the place of the variable inside
+				// the bf around it
+				to_values.emplace(vars[i], tau::trim(c));
+				eqs.push_back(tau::build_bf_eq(constants[i], c));
+			}
+			tref instance = rewriter::replace<node>(psi, to_values);
+			std::optional<data_game_reuse_scope<node>> reuse;
+			if (ltl_self_check_steps() && !ltl_finite_semantics())
+				reuse.emplace();
+			TAU_TRY(bool real, checked_realizable_verdict<node>(instance,
+				instance, is_ctl_star_realizable<node>(instance, 0,
+					false)));
+			if (!real) lost.push_back(tau::build_wff_and(eqs));
+			for (size_t i = vars.size(); i-- > 0; ) {
+				if (++at[i] < values[i].size()) break;
+				at[i] = 0;
+			}
+		}
+		if (tref out = over_vars(build_balanced<node>(lost, false))) {
+			LOG_DEBUG << "The values the operand is unrealizable for, "
+				"one by one: " << LOG_FM(out);
+			return r.with_value(out);
+		}
+	}
+	if (finite) return r.with_error(code::solver_error, "UNKNOWN: the "
+		"operand of a semantic negation `-` reads variables that data "
+		"quantifiers around it bind, and is realizable for some of their "
+		"values; the data game gives no exact set of those values, and "
+		"they are not decided one by one within " + std::to_string(
+			bound_semantic_negation_max_values) + " combinations",
+		{ { label::value, truncate_for_message(TAU_TO_STR(psi)) } });
 	return r.with_error(code::solver_error, "UNKNOWN: the operand of a "
 		"semantic negation `-` reads a variable that a data quantifier "
 		"around it binds, and is realizable for some value of it but not "
-		"shown realizable for every value; `-` is decided over such a "
-		"variable only when its operand is realizable for every value or "
-		"for none", { { label::value, truncate_for_message(
-			TAU_TO_STR(psi)) } });
+		"shown realizable for every value; over a type of infinitely many "
+		"values `-` is decided over such a variable only when its operand "
+		"is realizable for every value or for none", { { label::value,
+		truncate_for_message(TAU_TO_STR(psi)) } });
 }
 
-// Folds every `-ψ` to a constant. `-ψ` is a closed statement about ψ's own
+// Folds every `-ψ` to a constant, or, over variables that data quantifiers
+// around it bind, to a formula over them. `-ψ` is a closed statement about ψ's own
 // game ("ψ has no winning system strategy"), decided by determinacy from ψ's
 // realizability verdict. Under a temporal operator or a path quantifier it
 // reads as "ψ, started fresh here, is unrealizable" -- the same game at every
