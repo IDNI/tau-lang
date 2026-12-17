@@ -664,6 +664,69 @@ TEST_CASE("pwr/history: a value left open inside another is split on") {
 		CHECK( out );
 	}
 }
+
+// The first `O` (since T) node of @p fm whose operand is a quantifier.
+tref once_over_quantifier(tref fm) {
+	tref found = tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && t.child_is(tau::wff_since)
+			&& (tau::get(t[0].second()).child_is(tau::wff_ex)
+				|| tau::get(t[0].second()).child_is(tau::wff_all));
+	});
+	REQUIRE( found );
+	return found;
+}
+
+// A quantifier over a past operator, read at the steps before the update:
+// x is one value at every step, so the value of the body is read with x
+// free and bound again. i2 is 1 at step 0 in the first run and never in the
+// second, so `ex x ((x = 1) && O (i2 = x))` holds at step 1 in the first
+// alone, and `all x ((x != 1) || O (i2 = x))` alike. The reading was
+// refused: "an operator of an unknown kind reads the steps before".
+TEST_CASE("pwr/history: a quantifier over a past operator is read") {
+	tref one = tau::get("{ 1 }:bv[1]", parse_bf()).value_or(nullptr);
+	tref zero = tau::get("{ 0 }:bv[1]", parse_bf()).value_or(nullptr);
+	REQUIRE( one );
+	REQUIRE( zero );
+	for (const char* body : {
+		"ex x:bv[1] ((x = 1) && O(i2[t]:bv[1] = x))",
+		"all x:bv[1] ((x != 1) || O(i2[t]:bv[1] = x))" })
+	for (const bool once_one : { true, false }) {
+		const std::string update = std::string(
+			"G((o2[t]:bv[1] = 1) <-> O(") + body + ")).";
+		CAPTURE( update );
+		CAPTURE( once_one );
+		auto sample = [&](tref v, int_t pos) -> tref {
+			if (get_var_name<node_t>(v) != "i2") return nullptr;
+			return tau::trim(pos == 0 && once_one ? one : zero);
+		};
+		tref fm = spec_or_fail(update.c_str());
+		fold_run_history<node_t> at_step(0, 2, sample);
+		tref v = at_step.value_at(once_over_quantifier(fm), 1);
+		CHECK( at_step.failure == "" );
+		REQUIRE( v );
+		CHECK( tau::get(v).equals_T() == once_one );
+		CHECK( tau::get(v).equals_F() == !once_one );
+		fold_run_history<node_t> fold(0, 2, sample);
+		CHECK( fold(fm) );
+		CHECK( fold.failure == "" );
+	}
+}
+
+// A value the steps before leave open is split on outside every
+// quantifier: one that reads a variable a quantifier binds is refused, as
+// its variable would stand free there. Here `O ((i2 != x) && G (i3 != x))`
+// leaves `G (i3 != x)` from step 2 on open.
+TEST_CASE("pwr/history: an open value that reads a bound variable is "
+	"refused")
+{
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) || ex x:bv[1] ((x = 1) && "
+		"O((i2[t]:bv[1] != x) && G(i3[t]:bv[1] != x)))).");
+	fold_run_history<node_t> fold(0, 2,
+		[](tref, int_t) -> tref { return nullptr; });
+	CHECK_FALSE( fold(fm) );
+	CHECK( fold.failure.find("quantified variable") != std::string::npos );
+}
 #endif // TAU_PACK_HAS_BA_BV
 
 // An update moves its time constraints onto the clock of the run, and a

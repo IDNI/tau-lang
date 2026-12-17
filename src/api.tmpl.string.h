@@ -719,7 +719,12 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// the embedded revision's verdict -- so merge it in and drop the value.
 	if (tref update = get_update<node>(i, output.value()); update) {
 		auto written = implicit_always_update_warnings<node>(i);
-		r.merge(i.update(update));
+		auto updated = i.update(update);
+		// An update that gives a stream of the run another type is
+		// declined, as an input of another type is: the step is taken, its
+		// outputs are returned, and the type error is a warning beside them.
+		demote_errors_with_code(updated.report(), code::type_error);
+		r.merge(std::move(updated));
 		for (const auto& w : written) TAU_LOG_WARNING << w;
 		// An update that failed (a file of its streams cannot be opened,
 		// say) stops the run with its error, as the interpreter's own
@@ -822,6 +827,8 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::type_name, type_name.value_or(std::string("INVALID"))},
 					 {label::time_point, sa.time_point}});
 			}
+			if (!r.merge_take(i.check_input_stream_types(input_value,
+				type_id))) return r;
 			tref c = build_bf_ba_constant<node>(cnst.value().first, type_id);
 			// A parsed value its type does not hold is refused, not
 			// read as a null.

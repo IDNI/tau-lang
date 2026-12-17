@@ -70,14 +70,30 @@ def test_update_changes_current_spec_and_reports_on_garbage():
 	bad = i.update("this is not a formula ((")
 	assert not bad and bad.value is None
 	assert bad.report.has_error and bad.report.errors
+	# update() types a revision by itself, as a specification is: an
+	# untyped stream is tau, the default type, so a stream the run types
+	# otherwise is a type error naming the stream and both types, and the
+	# running spec is left alone.
+	rev1 = i.spec_revision
+	bad = i.update("always o2[t] = 1")
+	assert not bad and bad.value is None
+	assert any("o2:tau in the update, o2:sbf in the run" in e
+		for e in bad.report.errors), bad.report.errors
+	assert i.spec_revision == rev1, i.spec_revision
+	assert i.current_spec() == after
 
 def test_can_extend_reports_on_garbage():
 	i = make()
+	# untyped, as the running o1: both are tau
 	r = i.can_extend("always o1[t] = 1")
-	assert isinstance(r.value, bool)
+	assert r.value is True, r.report.errors
 	bad = i.can_extend(")(")
 	assert not bad and bad.value is None
 	assert bad.report.has_error and bad.report.errors
+	bad = make_typed().can_extend("always o2[t] = 1")
+	assert not bad and bad.value is None
+	assert any("o2:tau in the update, o2:sbf in the run" in e
+		for e in bad.report.errors), bad.report.errors
 
 def test_is_realizable_verdicts_and_errors():
 	assert tau.is_realizable("always o1[t] = i1[t].").value is True

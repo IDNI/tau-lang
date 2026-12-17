@@ -414,9 +414,9 @@ struct api {
 	/**
 	 * @brief Over finite traces only: widest bitvector whose later fixed
 	 * step, compared with step t inside since or trigger, is split into its
-	 * values (`ltl_fixed_step_split_max_bits_param`); a wider one is
-	 * refused there. Over infinite traces such a fixed step always reads a
-	 * held copy. Default 2, 0 = never split, read as at most 16.
+	 * values (`ltl_fixed_step_split_max_bits_param`); a wider one, and any
+	 * other type, reads a held copy there, as every such fixed step does
+	 * over infinite traces. Default 2, 0 = never split, read as at most 16.
 	 */
 	static void set_ltl_fixed_step_split_max_bits(size_t n);
 	/**
@@ -1040,12 +1040,14 @@ struct api {
 	/// @copydoc onf(const std::string&, const std::string&)
 	static result<htref> onf(htref formula, htref var);
 
-	/// Prenex normal form is not implemented: the tref and htref overloads
-	/// report `code::unsupported_operation` for any formula, without typing
-	/// it or applying its definitions, and `code::invalid_argument` for a
-	/// null one. The string overload reads its text first, so a text that
-	/// does not read reports why instead. `nnf` and `qelim` are the
-	/// alternatives.
+	/// Convert a formula to prenex normal form (PNF): its quantifiers
+	/// moved to its front, each with a name of its own, over a matrix
+	/// with no `all` or `ex`. Like `nnf` it simplifies the formula and
+	/// applies its definitions first. A quantifier cannot be moved over
+	/// or out of `always`, `sometimes` or another temporal operator
+	/// without changing how Tau reads the formula: a formula with both
+	/// reports `code::unsupported_operation`. A term, or a
+	/// null argument, reports `code::invalid_argument`.
 	static result<std::string> pnf(const std::string& formula);
 	/// @copydoc pnf(const std::string&)
 	static result<tref> pnf(tref formula);
@@ -1297,10 +1299,11 @@ struct api {
 	/// Merges top-level G-conjuncts before checking; a formula with a
 	/// stream variable and no temporal quantifier is read as its implicit
 	/// `always`, so a one-step solver answer only decides unsat. A closed
-	/// formula that normalization leaves undecided is an error whose
-	/// message starts with "UNKNOWN:" (`code::solver_error`, or the
-	/// configuration error `code::not_found` when the nlang oracle has no
-	/// key), never false.
+	/// formula that normalization leaves undecided is an error, never
+	/// false: one whose message starts with "UNKNOWN:"
+	/// (`code::solver_error`), the configuration error `code::not_found`
+	/// that names `nlang-api-key` when the nlang oracle has no key, or the
+	/// error of the oracle that names why it did not answer.
 	/// A stream named with a reserved internal prefix is refused with the
 	/// error `run` gives. A free variable is decided; a T of a formula with
 	/// one cannot be self-checked, since `run` refuses it: where the check
@@ -1491,6 +1494,12 @@ struct api {
 	/// input stream the context does not declare is a
 	/// code::invalid_input_stream error, and a value that does not parse
 	/// as its stream's type, or holds an open tau formula, is an error.
+	/// A value of a tau stream is typed by itself, as `update` types a
+	/// revision: one that names a stream of @p i with another type is a
+	/// code::type_error. An update that the step's update stream carries
+	/// and that gives a stream of @p i another type is declined: the step
+	/// is taken, and its outputs are returned with the type error as a
+	/// warning.
 	/// @param interactive  When true (default), reports code::invalid_state
 	///   if the interpreter signals auto_continue=false (used by CLI tools
 	///   to pause and prompt).  When false, outputs are always returned.
@@ -1504,7 +1513,9 @@ struct api {
 
 	/// Advance the interpreter by one time step without explicit inputs.
 	/// Used when the specification has no input streams. Reports
-	/// code::invalid_state if auto_continue is false.
+	/// code::invalid_state if auto_continue is false. An update of the
+	/// update stream that gives a stream another type is declined with a
+	/// warning, as in step(i, inputs).
 	static result<std::map<stream_at, std::string>> step(
 		interpreter<node>& i);
 
@@ -1550,18 +1561,25 @@ struct api {
 
 	/// Per-revision realisability pre-check: would merging `psi` with
 	/// @p i's running spec keep it realisable?  Dry-runs the same planner
-	/// `update` commits, without mutating @p i.
-	/// @return The verdict, or a structured error if `psi` fails to parse
-	///         or the check hits a broken invariant.
+	/// `update` commits, without mutating @p i, and types `psi` as
+	/// `update` does.
+	/// @return The verdict, or a structured error if `psi` fails to parse,
+	///         gives a stream another type than @p i does, or the check
+	///         hits a broken invariant.
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
 
 	/// Apply a pointwise revision to @p i's running specification. A
 	/// registered definition `psi` calls is read as it was when @p i was
 	/// built (get_interpreter), here and in can_extend().
+	/// `psi` is typed by itself, as a specification is: a stream without a
+	/// type is `tau`, the default type. A stream that @p i runs with
+	/// another type is a code::type_error naming the stream and both
+	/// types, as `o1:tau in the update, o1:sbf in the run`.
 	/// @return The verdict: true iff the revision was accepted and
 	///         committed; false leaves @p i exactly as it was. The report
-	///         carries the rejection reason, or a parse error for `psi`.
+	///         carries the rejection reason, or the error: a parse error
+	///         for `psi`, or the type error above.
 	static result<bool> update(interpreter<node>& i, const std::string& psi);
 
 	/// Enumerate output assignments admissible at @p i's current step

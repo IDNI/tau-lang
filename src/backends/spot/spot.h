@@ -44,7 +44,10 @@ struct synthesis_options {
 	/// Check the strategy against the formula here (strategy_satisfies),
 	/// conjunct by conjunct. A strategy that does not satisfy it is asked
 	/// again with the other constructions (`--algo=`), within the same
-	/// `timeout_sec`, and when none does the call is an error. Not applied
+	/// `timeout_sec`. When none gives one that does, the verdict is
+	/// REALIZABLE with no strategy (an empty `hoa`) and a warning that
+	/// names the constructions rejected; it is an internal error only when
+	/// a construction other than sd answered UNREALIZABLE. Not applied
 	/// with `aiger` or `verify`, where ltlsynt checks for itself.
 	bool check = false;
 	/// `--unobservable-ins=`: inputs the strategy does not see. It reads the
@@ -54,7 +57,9 @@ struct synthesis_options {
 };
 
 /// Verdict of an `ltlsynt` synthesis call. `hoa` is non-empty only when
-/// `realizable` is true.
+/// `realizable` is true; it is empty with `realizable` true only when
+/// `synthesis_options::check` rejected the strategy of every construction,
+/// and a caller that needs a strategy then refuses the formula.
 struct synthesis_verdict {
 	bool realizable;
 	std::string hoa;
@@ -118,8 +123,13 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// says on stderr, the formula is asked
 /// again with `--algo=acd`, then `--algo=ps`, then `--algo=ds`, and the
 /// first verdict is the answer, with a warning when the construction was
-/// asked for; when every construction gives up, the call is an internal
-/// error. Any other failure is not asked again. `--algo=sd` is asked as
+/// asked for. When `opts.decompose` turned the decomposition off and every
+/// construction gives up, each is asked again with `--decompose=yes`, and
+/// a verdict so found carries a warning. When every call gives up, the
+/// call is refused (`code::solver_error` with `label::limit`, the limit
+/// ltlsynt printed): the limit is one of how Spot was built
+/// (`--enable-max-accsets`), and the error names it. Any other failure is
+/// not asked again. `--algo=sd` is asked as
 /// `--algo=acd`, with a warning: Spot 2.16.3 answers UNREALIZABLE with it
 /// for some realizable formulas.
 ///
@@ -148,7 +158,8 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// @param opts The non-empty fields go to ltlsynt as `--algo=`,
 /// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
 /// `aiger` as `--aiger --verify`.
-/// @return The verdict, with the strategy HOA when realizable, or an error
+/// @return The verdict, with the strategy HOA when realizable (none when
+/// `opts.check` rejected every strategy, see synthesis_options), or an error
 /// (`code::solver_error`) when no verdict was produced, or when `aiger` or
 /// `verify` asked for a verification and a realizable strategy lacks its
 /// note.
@@ -167,7 +178,8 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 /// letter language of the formula. The inputs of @p unobservable_ins go as
 /// `--unobservable-ins=`, as in `synthesize`; the printed game leaves them
 /// out. A construction that gives up on the formula for want of acceptance
-/// sets is replaced as in `synthesize`, with a warning, and `sd` is asked as
+/// sets is replaced as in `synthesize`, with a warning, and refused as there
+/// when every one gives up (never decomposed), and `sd` is asked as
 /// `acd`, as there: Spot 2.16.3 builds with it, for some realizable
 /// formulas, a game the environment wins. @p timeout_sec bounds the whole
 /// call as in `synthesize`: the probes of ltlsynt and every construction

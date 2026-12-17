@@ -736,6 +736,18 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// read() refuses such an input and asks for another; the run goes on.
 	result<bool> check_input_constants(tref as_written) const;
 
+	/// @brief Whether @p typed gives each stream of the run the type the
+	/// run gives it: a code::type_error naming the first stream it types
+	/// otherwise and both types, where @p where names @p typed.
+	result<bool> check_stream_types(tref typed, std::string_view where) const;
+
+	/// @brief check_stream_types on the tau-typed input @p line of a
+	/// stream of type @p type, typed by itself as an update is: a stream
+	/// it names without a type is tau. read() refuses an input it fails
+	/// and asks for another; the run goes on.
+	result<bool> check_input_stream_types(const std::string& line,
+		size_t type) const;
+
 	/// @brief The value of the tau-typed input whose text as written is
 	/// @p as_written, when a local definition of it, a `{ }` block of it
 	/// or a definition of the session it calls reads a constant the run
@@ -933,6 +945,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	std::optional<ltl_aba_solution<node>> cached_solution;
 	/// Backs strategy_stale().
 	bool cached_solution_stale_ = false;
+	/// The step the Mealy machine with state the run plays started at in
+	/// its initial state: 0 unless a revision started it as a safety
+	/// formula (plan_data_game_update). Its warm-up is fixed at that step,
+	/// so reset() cannot restart it at step 0 and refuses.
+	int_t strategy_start_ = 0;
 
 	/// LA-N3: auxiliary output names (`o__ltl_s<k>__`) of the inner /
 	/// off-spine S operators from the pure-past compile-away, whose t=0
@@ -1086,6 +1103,10 @@ private:
 		/// The CTL* witness outputs (name, type id) the candidate adds;
 		/// update() registers them in the session's io context.
 		std::vector<std::pair<std::string, size_t>> witnesses;
+		/// The step a Mealy machine with state, which a revision
+		/// started as a safety formula, starts at in its initial state
+		/// (0 for any other plan); update() keeps it in strategy_start_.
+		int_t strategy_start = 0;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -1147,6 +1168,11 @@ private:
 	/// game does not decide,
 	/// whose strategy another route gives as a safety formula of one
 	/// state, runs as that formula with the solve provider.
+	/// An uninterpreted constant the revision brings is chosen once,
+	/// before its game is played, from the values that game is won for
+	/// (ltl_constants_condition, choose_constant_values), and kept in the
+	/// plan's constants; a game lost with the values chosen is not
+	/// declared lost for other values: the update is not performed.
 	result<update_plan> plan_data_game_update(tref update);
 
 	/// @brief The update as the step at `time_point` reads it: its fixed
@@ -1544,6 +1570,63 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
 template <NodeType node>
 result<bool> probe_keeps_step_constraint(tref constraint,
 	const assignment<node>& probe);
+
+/**
+ * @brief How a step ends for an unset output whose zero it did not commit
+ * (the zero check refused the zero or gave up) and which the fallback
+ * solve left without a value.
+ */
+struct missing_witness_verdict {
+	enum kind_t {
+		/// Commit the refused zero, with a warning: a zero committed
+		/// with no check (a state output's) took part in the refusal,
+		/// and this output's own check decided.
+		commit_refused_zero,
+		/// Fail with the code of the check that gave up: whether the
+		/// output has a witness is not decided.
+		undecided,
+		/// Fail: the fallback solved the constraint but gave the
+		/// output no value; nothing is refuted.
+		no_value,
+		/// Fail: the output has no witness under the step's constraint.
+		unsat
+	};
+	kind_t kind;
+	/// The code the step fails with (unused for commit_refused_zero).
+	code failure;
+};
+
+/**
+ * @brief Decide how a step ends for an unset output with no value.
+ * @param zero_gave_up The code of this output's zero check, if it gave up
+ * instead of deciding.
+ * @param fallback_gave_up The code of the fallback solve, if it gave up.
+ * @param fallback_refuted Whether the fallback solve refuted the constraint.
+ * @param fallback_solved Whether the fallback solve found a solution.
+ * @param unchecked_zero_in_memory Whether a zero committed with no check
+ * was in memory during the probes and the fallback solve.
+ */
+inline missing_witness_verdict decide_missing_witness(
+	std::optional<code> zero_gave_up, std::optional<code> fallback_gave_up,
+	bool fallback_refuted, bool fallback_solved,
+	bool unchecked_zero_in_memory)
+{
+	// A refusal an unchecked zero took part in decides nothing; the
+	// refused zero is committed as before the check existed. A check of
+	// this output that gave up is never turned into a committed zero.
+	if (unchecked_zero_in_memory && !zero_gave_up)
+		return { missing_witness_verdict::commit_refused_zero,
+			code::unsat };
+	if (fallback_gave_up)
+		return { missing_witness_verdict::undecided, *fallback_gave_up };
+	// A fallback refutation is the answer unless an unchecked zero took
+	// part in it: then only the give-up of this output's check is left.
+	if (zero_gave_up && (!fallback_refuted || unchecked_zero_in_memory))
+		return { missing_witness_verdict::undecided, *zero_gave_up };
+	if (fallback_solved)
+		return { missing_witness_verdict::no_value, code::internal_error };
+	return { missing_witness_verdict::unsat, code::unsat };
+}
 
 /**
  * @brief Find the maximal update-stream solution for @p spec.

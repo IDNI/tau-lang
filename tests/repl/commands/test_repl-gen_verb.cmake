@@ -125,3 +125,25 @@ add_raw_repl_test(gen_verb-declared_bv_stream_is_replayable
 add_raw_repl_test(gen_verb-declared_bv_file_stream_is_replayable
 	"d=$(mktemp -d) && printf 'o2:bv[1] := out file(\"o2.out\").\\n(always o1[t-1]:bv[1] = 0) && (sometimes !(o2[t-1]:bv[1] = 1)).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
 	"ctx.add_output_file[(]\"o2\", [0-9]+, \"o2.out\"[)]" FAIL_REGEX "not replayable" REQUIRES hostfs bv ltlsynt)
+
+# The time of `tau gen` counts from when it starts to read the spec, and the
+# reading stops at the limit: a producer that sends nothing for 10 s gets
+# the time limit within a few seconds of the limit of 1 s, never an empty
+# spec read after the 10 s. `took` is the time tau took, in whole seconds.
+# Windows and WebAssembly check the limit only between chunks.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	add_raw_repl_test(gen_verb-time_limit_counts_the_reading
+		"d=$(mktemp -d) && { sleep 10; } | { s=$(date +%s); out=$(${TAU_RUN} --time-limit 1 gen - -o \"$d/g\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; }; rm -rf \"$d\""
+		"exit=1 took=[0-6] .*time limit reached"
+		FAIL_REGEX "Spec file is empty|generated:" TIMEOUT 60 REQUIRES hostfs)
+	# the same for a spec named by its path, and for a circuit
+	add_raw_repl_test(gen_verb-aiger_time_limit_counts_the_reading
+		"d=$(mktemp -d) && { sleep 10; } | { s=$(date +%s); out=$(${TAU_RUN} --time-limit 1 gen --aiger /dev/stdin -o \"$d/a.aag\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; }; rm -rf \"$d\""
+		"exit=1 took=[0-6] .*time limit reached"
+		FAIL_REGEX "Spec file is empty|generated:" TIMEOUT 60 REQUIRES hostfs)
+	# A spec that arrives in time, after a pause, is read whole and generated.
+	add_raw_repl_test(gen_verb-spec_read_after_a_pause
+		"d=$(mktemp -d) && { sleep 2; cat \"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau\"; } | ${TAU_RUN} --time-limit 60 gen - -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
+		"generated:" FAIL_REGEX "Cannot open file|Spec file is empty|limit reached"
+		TIMEOUT 300 REQUIRES hostfs bv ltlsynt)
+endif()

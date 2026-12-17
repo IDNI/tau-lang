@@ -257,10 +257,11 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out,
 		append_step_guard_drivers<node>(sol, skeleton_step_guards<node>(fm));
 		define_environment_testers(environment_testers, sol.input_props,
 			{ &sol.skeleton });
-		if (skeleton_only) {
-			if (partial_out) *partial_out = sol;
-			return r.with_value(std::nullopt);
-		}
+		// what ltlsynt is given stays with the caller when it gives no
+		// verdict (the trace of `ltl` shows it), or when only the
+		// skeleton is asked for
+		if (partial_out) *partial_out = sol;
+		if (skeleton_only) return r.with_value(std::nullopt);
 		TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton,
 			sol.input_props, sol.output_props));
 		auto& [real, hoa] = ltlsynt_out;
@@ -391,11 +392,11 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out,
 		<< sol.skeleton;
 	LOG_DEBUG << "Skeleton inputs: " << LOG_VAL(sol.input_props)
 		<< ", outputs: " << LOG_VAL(sol.output_props);
-	if (skeleton_only) {
-		if (partial_out) *partial_out = sol;
-		return r.with_value(std::nullopt);
-	}
 
+	// what ltlsynt is given stays with the caller when it gives no verdict
+	// (the trace of `ltl` shows it), or when only the skeleton is asked for
+	if (partial_out) *partial_out = sol;
+	if (skeleton_only) return r.with_value(std::nullopt);
 	TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, sol.input_props,
 		sol.output_props, ltlsynt_legend_of<node>(sol.atoms)));
 	auto& [realizable, hoa_text] = ltlsynt_out;
@@ -992,7 +993,16 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		if (safety.has_value()) {
 			count_ltl_route("fixpoints");
 			const bool verdict = safety.value();
+			// the fixpoints compute where the system can stay, not a
+			// strategy of the environment; a game they asked on the way
+			// reported its own
+			const bool shown = reports_env_counter_strategy(
+				safety.report());
 			r.merge(std::move(safety));
+			if (!verdict && !shown) report_env_counter_strategy(
+				r.report(), false, "the verdict rests on the Tau "
+				"fixpoints of the safety formula, which compute where "
+				"the system can stay, not a strategy of the environment");
 			return r.with_value(verdict);
 		}
 		// No verdict here is no "not realizable": the Tau fixpoints are a
@@ -1080,6 +1090,12 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		}
 		const bool wins = game.value() == data_game_verdict::realizable;
 		r.merge(std::move(game));
+		// The game keeps the strategy of the system alone: a loss names
+		// no strategy of the environment, and what an ltlsynt call on the
+		// abstraction left before it is no counter-strategy on the data.
+		if (!wins) report_env_counter_strategy(r.report(), false,
+			"the verdict rests on the data game, which builds a strategy "
+			"for the system only, none for the environment");
 		count_ltl_route(formulas ? "data game on formulas"
 			: "data game on codes");
 		if (output) LOG_INFO << "[ltl_aba] " << (wins
@@ -1196,10 +1212,11 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	return r.with_value(true);
 }
 
-// Whether @p fm has a past operator whose operands read the future, in a
-// formula that reads an input: owned by the system, its tester must
-// predict that input, so a loss of that game proves nothing, and
-// is_ltl_aba_realizable decides it with the tester hidden from the system.
+// Whether @p fm has a past operator whose operands read the future
+// (past_operands_read_ahead), in a formula that reads an input: owned by
+// the system, its tester must predict that input, so a loss of that game
+// proves nothing, and is_ltl_aba_realizable decides it with the tester
+// hidden from the system.
 template <NodeType node>
 static bool past_testers_predict_inputs(tref fm) {
 	using tau = tree<node>;
@@ -1207,7 +1224,7 @@ static bool past_testers_predict_inputs(tref fm) {
 	return f.find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
-				&& past_operands_read_future<node>(t[0]); })
+				&& past_operands_read_ahead<node>(t[0]); })
 		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
 }
 
@@ -2642,7 +2659,49 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		ltl_semantics_scope semantics;
 		return solve_ltl_aba<node>(decided.fm, &sol);
 	}();
+	// The head of the trace: what the formula was reduced to for ltlsynt.
+	// With @p built false (a round that ended before a verdict, whose
+	// skeleton was not built) only the data atoms solve_ltl_aba extracted
+	// are shown, if any: the lists it had not built yet are left out
+	// rather than shown as "(none)". A round that reached ltlsynt has its
+	// skeleton, and with it everything ltlsynt was given.
+	auto print_head = [&](bool built) {
+		if (!built && sol.atoms.empty()) return;
+		out << (ltl_subformula_propositions() ? "\nData subformulas ("
+			: "\nData atoms (") << sol.atoms.size() << "):\n";
+		for (auto& [f, name] : sol.atoms)
+			out << "  " << name << "  :=  " << atom_text<node>(f) << "\n";
+		if (!built) return;
+		auto props = [&](const char* heading,
+			const std::vector<std::string>& ps)
+		{
+			out << heading;
+			for (size_t i = 0; i < ps.size(); ++i)
+				out << (i ? ", " : "") << ps[i];
+			if (ps.empty()) out << "(none)";
+			out << "\n";
+		};
+		out << "\n";
+		props("Input propositions:  ", sol.input_props);
+		props("Output propositions: ", sol.output_props);
+		auto constraints = [&](const char* heading,
+			const std::vector<std::string>& cs)
+		{
+			out << "\n" << heading << " (" << cs.size() << "):\n";
+			for (auto& c : cs) out << "  " << c << "\n";
+			if (cs.empty()) out << "  (none)\n";
+		};
+		constraints("Shift-chain constraints added",
+			sol.shift_chain_constraints);
+		constraints("ABA consistency constraints added",
+			sol.consistency_constraints);
+		out << "\nLTL skeleton: " << sol.skeleton << "\n";
+	};
 	if (!maybe_r.has_value()) {
+		// what the round built before it stopped is still the trace of
+		// the formula (solve_ltl_aba fills sol as it goes)
+		const bool built = !sol.skeleton.empty();
+		print_head(built);
 		// a refusal of the solving path (unsupported_operation): the
 		// trace ends at it, and the verdict is still the one every other
 		// path prints
@@ -2653,6 +2712,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 					    << "\n";
 			return verdict();
 		}
+		out << (built ? "\nThe synthesis backend gave no verdict"
+			: "\nThe synthesis round stopped before a verdict")
+			<< ": the trace ends here\n";
 		// its error says why
 		r.merge(std::move(maybe_r));
 		return pass_on_no_verdict(r);
@@ -2661,40 +2723,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	r.merge(std::move(maybe_r));
 	if (maybe) sol = std::move(*maybe);
 
-	out << (ltl_subformula_propositions() ? "\nData subformulas ("
-		: "\nData atoms (") << sol.atoms.size() << "):\n";
-	for (auto& [f, name] : sol.atoms)
-		out << "  " << name << "  :=  " << atom_text<node>(f) << "\n";
-
-	out << "\nInput propositions:  ";
-	for (size_t i = 0; i < sol.input_props.size(); ++i) {
-		if (i) out << ", ";
-		out << sol.input_props[i];
-	}
-	if (sol.input_props.empty()) out << "(none)";
-	out << "\n";
-
-	out << "Output propositions: ";
-	for (size_t i = 0; i < sol.output_props.size(); ++i) {
-		if (i) out << ", ";
-		out << sol.output_props[i];
-	}
-	if (sol.output_props.empty()) out << "(none)";
-	out << "\n";
-
-	out << "\nShift-chain constraints added (" << sol.shift_chain_constraints.size() << "):\n";
-	for (auto& c : sol.shift_chain_constraints)
-		out << "  " << c << "\n";
-	if (sol.shift_chain_constraints.empty())
-		out << "  (none)\n";
-
-	out << "\nABA consistency constraints added (" << sol.consistency_constraints.size() << "):\n";
-	for (auto& c : sol.consistency_constraints)
-		out << "  " << c << "\n";
-	if (sol.consistency_constraints.empty())
-		out << "  (none)\n";
-
-	out << "\nLTL skeleton: " << sol.skeleton << "\n";
+	print_head(true);
 
 	if (!maybe) {
 		out << "\nFirst round: ltlsynt found no strategy\n";

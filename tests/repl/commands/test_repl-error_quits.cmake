@@ -45,8 +45,8 @@ add_error_quits_test(overflow_off_refused_definition
 add_error_quits_test(onf "onf x x" "Invalid formula")
 
 add_error_quits_test(qelim "qelim x" "Invalid formula")
-add_error_quits_test(solve "solve x" "Invalid formula")
-add_error_quits_test(lgrs "lgrs x" "Invalid formula")
+add_error_quits_test(solve "solve x" "solve needs a formula")
+add_error_quits_test(lgrs "lgrs x" "lgrs needs a formula")
 add_error_quits_test(subst_duplicate "s x | y [x / a, x / b]" "Duplicate match")
 add_error_quits_test(subst_ill_typed "s x:sbf & y:sbf = 0 [x:sbf / z:bv[16]]"
 	"not well-typed")

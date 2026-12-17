@@ -573,7 +573,11 @@ bool has_semantic_negation(tref fm);
  * The value is true if realizable, false if unrealizable; an error means
  * the verdict is undecided (backend failure, timeout, or a CTL* / semantic
  * negation placement with no sound reduction) -- the caller must check
- * has_value() and must not read an error as a decided false.
+ * has_value() and must not read an error as a decided false. A synthesis
+ * round that ends before a verdict (a backend failure, or a refusal of the
+ * solving path) still prints the head of the trace that it built: the
+ * data atoms, and once ltlsynt was called its propositions, constraints
+ * and skeleton.
  * @tparam node Tree node type.
  * @param fm Formula to explain: a wff, or a spec whose main part is one;
  *        anything else is an invalid_argument error, not a verdict.
@@ -700,7 +704,10 @@ bool ctn_holds_at(tref constraint, int_t time_point);
  * a malformed HOA strategy out of ltlsynt) -- distinct from, and never
  * collapsed into, the UNREALIZABLE nullopt.
  * partial_out, when non-null, stays populated even when the return value
- * ends up std::nullopt. The defaults live here: a function template cannot
+ * ends up std::nullopt, and on an error holds what was built before it:
+ * the data atoms once extracted, and everything ltlsynt was given (its
+ * skeleton included) once the call of ltlsynt is reached. The defaults
+ * live here: a function template cannot
  * gain a default argument in a later declaration, so the definition in
  * ltl_aba_builders.tmpl.h declares the parameters without one.
  * @tparam node Tree node type.

@@ -1426,6 +1426,9 @@ void repl_evaluator<BAs...>::continue_running(
 			}
 			// Ended before budget (e.g. input EOF): stop, do not prompt.
 			if (running->steps_to_run) return;
+			// The warnings of a step taken before the pause, such as an
+			// update the run declined.
+			if (produced) print_warnings(st.report());
 			pending = { pending_request::continue_or_quit,
 				"continue? [Enter]/[q]: ", nullptr };
 			reprompt();
@@ -1648,6 +1651,28 @@ tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n, bool as_written) const 
 	return as_written ? get_spec_as_written(arg) : get_any(arg);
 }
 
+/** @internal @copydoc repl_evaluator::reject_term_argument @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::reject_term_argument(const tt& n, tref value,
+	std::string_view cmd) const
+{
+	if (tau::get(value).is(tau::wff)) return false;
+	// the argument as parsed, the last child after the options: a history
+	// reference prints as written (`%1`)
+	tref arg = n.value_tree().first();
+	while (tau::get(arg).has_right_sibling())
+		arg = tau::get(arg).right_sibling();
+	const std::string c(cmd);
+	const std::string text = tau::get(arg).to_str();
+	std::string msg = c + " needs a formula, such as an equation, and `"
+		+ text + "` is a term";
+	if (!tau::get(arg).is(tau::history))
+		msg += "; for example: " + c + " " + text + " = 0";
+	print_error(code::invalid_argument, msg);
+	return true;
+}
+
 /** @internal @copydoc repl_evaluator::print_solver_result @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -1676,7 +1701,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	tref value = solver_cmd_arg(n);
-	if (!value) return;
+	if (!value || reject_term_argument(n, value, "solve")) return;
 	// The grammar gives an unparenthesized argument priority over an
 	// option, so `solve --min x = y` arrives as `- - (m & i & n & x = y)`.
 	// Beside a binary operator (`solve --qlt x < y && y < z`) the negations
@@ -1755,7 +1780,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::lgrs_cmd(const tt& n) {
 	tref value = solver_cmd_arg(n);
-	if (!value) return;
+	if (!value || reject_term_argument(n, value, "lgrs")) return;
 	// An argument that folded to T lost its variables: read it again as
 	// written, so that its identity keeps them (`lgrs x = x` gives x := x).
 	// Only then, so that an argument that cannot be read reports once.
@@ -1858,23 +1883,29 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 	}();
 	print_benchmarks(verdict);
 	if (!verdict.has_value()) { fail(verdict); return; }
+	// The route that decides the verdict reports its counter-strategy, or
+	// why it has none, after the attempts it replaced: an ltlsynt game on
+	// an abstraction the data game then decided, say. The last such node
+	// is the verdict's.
 	const auto& rep = verdict.report();
-	for (const auto& d : rep.nodes()) {
-		if (rep.str(d.key) == "environment counter-strategy") {
-			out << "environment counter-strategy:\n"
-				<< node_attr_text(rep, d, label::value)
-					.value_or(std::string()) << "\n";
-			return;
-		}
-		if (rep.str(d.key) == "no environment counter-strategy") {
-			out << "no counter-strategy: "
-				<< node_attr_text(rep, d, label::value)
-					.value_or(std::string()) << "\n";
-			return;
-		}
+	const auto& nodes = rep.nodes();
+	std::optional<size_t> last;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& k = rep.str(nodes[i].key);
+		if (k == "environment counter-strategy"
+			|| k == "no environment counter-strategy") last = i;
 	}
-	out << "no counter-strategy: ltlsynt did not decide the core (the data "
-		"game or the safety pipeline did)\n";
+	if (!last) {
+		out << "no counter-strategy: the route that decided the core "
+			"builds no strategy for the environment\n";
+		return;
+	}
+	const auto& d = nodes[*last];
+	const std::string text = node_attr_text(rep, d, label::value)
+		.value_or(std::string());
+	if (rep.str(d.key) == "environment counter-strategy")
+		out << "environment counter-strategy:\n" << text << "\n";
+	else out << "no counter-strategy: " << text << "\n";
 }
 
 /** @internal @copydoc repl_evaluator::def_rr_cmd @endinternal */
@@ -2141,14 +2172,108 @@ inline bool cli_command_is(tref c, NT nt) {
 	return false;
 }
 
-/// @p src without ascii char 22, as the REPL reads a command line. '#'
-/// comments are left to the grammar, which tells them from the `#` of a
-/// {#b...} constant.
-inline std::string filter_cli_source(const std::string& src) {
-	std::string filt;
-	filt.reserve(src.size());
-	for (char c : src) if (static_cast<unsigned char>(c) != 22) filt += c;
-	return filt;
+/// Whether the byte @p c continues a UTF-8 sequence (10xxxxxx).
+inline bool utf8_continuation_byte(char c) {
+	return (static_cast<unsigned char>(c) & 0xC0) == 0x80;
+}
+
+/// The number of characters in the bytes [@p from, @p to) of @p s: a byte
+/// that continues a UTF-8 sequence starts none.
+inline size_t characters_in(const std::string& s, size_t from, size_t to) {
+	size_t n = 0;
+	for (size_t k = from; k < to && k < s.size(); ++k)
+		if (!utf8_continuation_byte(s[k])) ++n;
+	return n;
+}
+
+/// The number of bytes of the UTF-8 character that starts at byte @p at of
+/// @p s, or 0 when no valid one starts there (a continuation byte, a cut
+/// sequence, an overlong form, a surrogate or a value past U+10FFFF).
+inline size_t utf8_char_size(const std::string& s, size_t at) {
+	if (at >= s.size()) return 0;
+	auto u = [&s](size_t k) { return static_cast<unsigned char>(s[k]); };
+	const unsigned char c = u(at);
+	if (c < 0x80) return 1;
+	size_t n = 0;
+	unsigned char lo = 0x80, hi = 0xBF; // the range of the second byte
+	if (c >= 0xC2 && c <= 0xDF) n = 2;
+	else if (c >= 0xE0 && c <= 0xEF) {
+		n = 3;
+		if (c == 0xE0) lo = 0xA0;
+		if (c == 0xED) hi = 0x9F;
+	} else if (c >= 0xF0 && c <= 0xF4) {
+		n = 4;
+		if (c == 0xF0) lo = 0x90;
+		if (c == 0xF4) hi = 0x8F;
+	} else return 0;
+	if (at + n > s.size() || u(at + 1) < lo || u(at + 1) > hi)
+		return 0;
+	for (size_t k = 2; k < n; ++k)
+		if (!utf8_continuation_byte(s[at + k])) return 0;
+	return n;
+}
+
+/// @p text with each byte that is no part of a valid UTF-8 character, and
+/// each control byte other than tab, line feed and carriage return, written
+/// as \xNN, as the parser writes such a byte it quotes: the text is valid
+/// UTF-8 and shows each of its bytes.
+inline std::string visible_utf8(const std::string& text) {
+	static const char* hex = "0123456789abcdef";
+	std::string out;
+	out.reserve(text.size());
+	for (size_t k = 0; k < text.size(); ) {
+		const unsigned char c = static_cast<unsigned char>(text[k]);
+		const size_t n = utf8_char_size(text, k);
+		if (n == 0 || c == 0x7F
+			|| (c < 0x20 && c != '\t' && c != '\n' && c != '\r'))
+		{
+			out += "\\x";
+			out += hex[c >> 4];
+			out += hex[c & 15];
+			++k;
+		} else {
+			out.append(text, k, n);
+			k += n;
+		}
+	}
+	return out;
+}
+
+/// The parser's report @p msg of a parse of @p src that stopped at byte
+/// @p loc, which the parser places at @p line and @p col, with the column
+/// and the offset counted in characters, not bytes. When the byte at @p loc
+/// is outside ASCII, the parser quotes it alone and ends its excerpt with
+/// it, half of a character: the whole character is quoted, and the excerpt
+/// ends with all of it. A report of another shape is returned as it is.
+inline std::string parse_error_in_characters(const std::string& msg,
+	const std::string& src, size_t line, size_t col, size_t loc)
+{
+	// the parser writes "<lead><what><place><excerpt>"; its column is
+	// counted from the byte that starts the line (or the line feed before
+	// it) and its offset from the start of the input, each from 1
+	const std::string lead = "Syntax Error: Unexpected ";
+	if (loc > src.size() || col == 0 || col - 1 > loc
+		|| !msg.starts_with(lead)) return msg;
+	const std::string place = " at " + std::to_string(line) + ":"
+		+ std::to_string(col) + " (" + std::to_string(loc + 1) + "): ";
+	const size_t p = msg.find(place, lead.size());
+	if (p == std::string::npos) return msg;
+	std::string what = msg.substr(lead.size(), p - lead.size());
+	std::string excerpt = msg.substr(p + place.size());
+	if (loc < src.size() && static_cast<unsigned char>(src[loc]) >= 0x80) {
+		const size_t n = utf8_char_size(src, loc);
+		if (n > 1) {
+			if (what == "'" + src.substr(loc, 1) + "'")
+				what = "'" + src.substr(loc, n) + "'";
+			if (!excerpt.empty() && excerpt.back() == src[loc])
+				excerpt.append(src, loc + 1, n - 1);
+		}
+	}
+	const size_t start = loc - (col - 1);
+	return lead + what + " at " + std::to_string(line) + ":"
+		+ std::to_string(1 + characters_in(src, start, loc))
+		+ " (" + std::to_string(1 + characters_in(src, 0, loc))
+		+ "): " + excerpt;
 }
 
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
@@ -2294,7 +2419,10 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	std::vector<size_t>* lengths)
 {
 	result<tref> r;
-	const std::string filt = filter_cli_source(src);
+	// The line is read as typed, each byte of it: '#' comments are left to
+	// the grammar, which tells them from the `#` of a {#b...} constant, and
+	// a byte no rule takes, a control byte say, is reported where it is.
+	const std::string& filt = src;
 	// The line is typed under the session's arithmetic, or, for a run that
 	// eval planned, under the run's mode (which a `reset` at its start may
 	// have changed), as a whole.
@@ -2327,14 +2455,25 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 			for (const htref& hd : type_defs)
 				declared.push_back(dict(tt(hd->get())
 					| tau::new_type_name | tt::data));
+			// the hint is about the place where the parser gave up
+			const size_t stop = result.parse_error.at_eof()
+				? filt.size()
+				: std::min(result.parse_error.loc, filt.size());
 			std::string hint = classify_parse_error<node>(filt,
-				declared);
+				declared, { .offset = stop });
 			error = true;
 			// The parser's message plus the hint is the report; it is
 			// printed here because eval()'s result<int> return carries
 			// REPL quit codes, not a report.
-			r.error(code::parse_error,
-				msg + (hint.empty() ? "" : "\nhint: " + hint));
+			// The parser counts the column in bytes and quotes a byte
+			// outside ASCII alone, half of a character: the report
+			// counts characters, quotes whole ones, and writes a byte
+			// that is no text as \xNN.
+			const auto& pe = result.parse_error;
+			r.error(code::parse_error, visible_utf8(
+				parse_error_in_characters(msg, filt, pe.line,
+					pe.col, pe.loc)
+				+ (hint.empty() ? "" : "\nhint: " + hint)));
 			r.print(err);
 			return r;
 		}
@@ -2742,8 +2881,12 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	error = false;
 #ifdef DEBUG
 	if (opt.debug_repl) {
-		// out << "command: " << command << "\n";
-		command.value_tree().print_tree(out << "tree: ") << "\n";
+		// The value of a `set` is not shown: it may be a secret (the
+		// nlang-api-key reads back only as set or unset). The empty line
+		// after it is the one that ends every printed tree.
+		if (command_type == tau::set_cmd)
+			out << "tree: set_cmd (the value is not shown)\n\n";
+		else command.value_tree().print_tree(out << "tree: ") << "\n";
 	}
 #endif // DEBUG
 	// The command as the user wrote it (typed, no construction hook run),
@@ -2774,8 +2917,9 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::unrealizable_core_cmd: case tau::explain_cmd:
 	case tau::run_cmd: case tau::ltl_cmd: case tau::normalize_cmd:
 	case tau::dnf_cmd: case tau::cnf_cmd: case tau::nnf_cmd:
-	case tau::mnf_cmd: case tau::onf_cmd: case tau::qelim_cmd:
-	case tau::solve_cmd: case tau::lgrs_cmd: case tau::def_rr_cmd:
+	case tau::mnf_cmd: case tau::onf_cmd: case tau::pnf_cmd:
+	case tau::qelim_cmd: case tau::solve_cmd: case tau::lgrs_cmd:
+	case tau::def_rr_cmd:
 		early_time_warn_cmd();
 		break;
 	default: break;
@@ -2895,6 +3039,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		[](tref v) { return tau_api::cnf(v); }); break;
 	case tau::nnf_cmd: result = nf_cmd(command[1].get(),
 		[](tref v) { return tau_api::nnf(v); }); break;
+	case tau::pnf_cmd: result = nf_cmd(command[1].get(),
+		[](tref v) { return tau_api::pnf(v); }); break;
 	case tau::mnf_cmd: result = nf_cmd(command[1].get(),
 		[](tref v) { return tau_api::mnf(v); }); break;
 	// definition of rec relations to be included during normalization
@@ -3205,7 +3351,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		const size_t bol = src.rfind('\n', nul);
 		const size_t line = 1 + static_cast<size_t>(std::count(src.begin(),
 			src.begin() + static_cast<std::ptrdiff_t>(nul), '\n'));
-		const size_t col = bol == std::string::npos ? nul + 1 : nul - bol;
+		// the column in characters, not bytes
+		const size_t col = 1 + characters_in(src,
+			bol == std::string::npos ? 0 : bol + 1, nul);
 		print_error(code::parse_error, "a command holds a NUL byte",
 			{{label::line, line}, {label::col, col}});
 		out << "\n", out.flush();
@@ -3234,7 +3382,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			std::chrono::seconds::rep>(
 				std::min(time_limit_param, time_limit_max))))
 		: std::nullopt;
-	const std::string filt = filter_cli_source(src);
+	const std::string& filt = src;
 	std::optional<limited_reading> filt_text;
 	std::vector<std::array<size_t, 2>> refs, commands;
 	// A command that is refused, when it is read, typed or run, or that
@@ -3476,6 +3624,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  mnf                     convert a Tau expression to minterm normal form\n"
 		<< "  nnf                     convert a Tau expression to negation normal form\n"
 		<< "  onf                     convert a Tau formula to order normal form\n"
+		<< "  pnf                     convert a Tau formula to prenex normal form\n"
 		<< "\n"
 
 		<< "History and definitions:\n"
@@ -3846,7 +3995,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 	case tau::explain_sym: out
 		<< "the explain command says why a Tau specification is unrealizable: it prints the\n"
 		<< "unrealizable core, then the environment's winning strategy against the core (the\n"
-		<< "counter-strategy, a Moore machine over the atoms it names), when ltlsynt decided it\n"
+		<< "counter-strategy): a Moore machine over the atoms it names when ltlsynt decided\n"
+		<< "the core, any inputs when the core is unsatisfiable, and otherwise why there is none\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  explain <tau>                    explains the given specification\n"
@@ -3884,6 +4034,17 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  mnf <term>              converts the given term to MNF\n"
 		<< "  mnf <tau>               converts the given tau formula to MNF\n"
 		<< "  mnf <repl_history>      converts the Tau expression stored at the specified repl history position to MNF\n";
+		break;
+	case tau::pnf_sym: out
+		<< "pnf converts a Tau formula to prenex normal form (PNF): its quantifiers are\n"
+		<< "moved to its front, each with a name of its own, over a quantifier-free matrix.\n"
+		<< "A quantifier cannot be moved over or out of always, sometimes or another\n"
+		<< "temporal operator without changing the meaning, so for a formula with both\n"
+		<< "pnf says so instead of giving a form.\n"
+		<< "\n"
+		<< "usage:\n"
+		<< "  pnf <tau>               converts the given Tau formula to PNF\n"
+		<< "  pnf <repl_history>      converts the Tau formula stored at the specified repl history position to PNF\n";
 		break;
 	case tau::onf_sym: out
 		<< "onf converts a tau formula to order normal form (ONF) on the specified variable\n"

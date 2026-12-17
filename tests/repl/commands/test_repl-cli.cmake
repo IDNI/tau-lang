@@ -63,6 +63,10 @@ add_multiline_repl_test(cli-issue16_continuation_prompt_after_status
 add_raw_repl_test(cli-nul_byte_in_a_command
 	"printf 'n x = 0\\000 && y = 0.\\nq\\n' | ${TAU_RUN} -X 2>&1 | tr -d '\\000'"
 	"a command holds a NUL byte \\(line=1 col=8\\)" NO_FAIL_REGEX)
+# its column counts characters: the `é` before it is one, not two bytes
+add_raw_repl_test(cli-nul_byte_column_counts_characters
+	"printf 'n \\303\\251\\000\\nq\\n' | ${TAU_RUN} -X 2>&1 | tr -d '\\000'"
+	"a command holds a NUL byte \\(line=1 col=4\\)" NO_FAIL_REGEX TIMEOUT 60)
 
 # --- specification file ------------------------------------------------------
 # `-` reads the specification from stdin, which exercises run_tau_spec()'s
@@ -73,6 +77,14 @@ add_raw_repl_test(cli-nul_byte_in_a_command
 add_multiline_repl_test(cli-spec_from_stdin
 	"No more inputs provided|Terminating"
 	NO_FAIL_REGEX STDIN "o[t] = i[t].\\n" NO_X FLAGS "-" "-q")
+
+# A line that starts with `&&` continues the formula of the line before it,
+# also across a blank line and a comment-only line between them.
+add_multiline_repl_test(cli-spec_continuation_after_blank_line
+	"No more inputs provided"
+	FAIL_REGEX "Error|Unexpected|Multiple main"
+	STDIN "always o1[t] = i[t]\\n\\n# gap\\n&& always o2[t] = i[t].\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120)
 
 # An empty specification on stdin returns success early (main.cpp:94) without
 # constructing an interpreter at all.
@@ -125,6 +137,36 @@ add_raw_repl_test(cli-option_before_file_runs_file
 add_raw_repl_test(cli-spec_file_no_quit
 	"printf 'G(o[t] = 0).\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
 	"Press ENTER to continue" NO_FAIL_REGEX REQUIRES hostfs)
+
+# A constant of type tau is a specification of its own, typed by itself
+# wherever it is written: in a specification file as in the REPL
+# (interpreter_paths-spec_update_typed_by_itself_*). The file run builds the
+# specification more than once, and the constant may not take the type an
+# earlier build gave the run's o1. The o1 of each constant below is tau,
+# with the annotation or without it, and beside a declaration of o1, which
+# types the run's o1 only. The update the constant carries gives o1 another
+# type than the run's and is declined with the type error that names o1 and
+# both types. The control's constant annotates o1 with the run's type, and
+# its update is applied.
+set(_cli_tau_refused "annotate the stream with the run's type \\(value=o1:tau in the update, o1:sbf in the run\\)")
+set(_cli_tau_not_refused "Updated specification|Incompatible type information|Assertion|Aborted")
+foreach(_case
+	"untyped|always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)."
+	"annotated|always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)."
+	"beside_a_declaration|o1 : sbf := out console.\\nalways (o1[t] = 0 && u[t] = { always o1[t] = 1 }:tau).")
+	string(FIND "${_case}" "|" _bar)
+	string(SUBSTRING "${_case}" 0 ${_bar} _name)
+	math(EXPR _bar "${_bar} + 1")
+	string(SUBSTRING "${_case}" ${_bar} -1 _spec)
+	add_raw_repl_test(cli-spec_file_tau_constant_typed_by_itself_${_name}
+		"printf '${_spec}\\n' > cli_tau_const_${_name}.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_const_${_name}.tau; r=$?; rm -f cli_tau_const_${_name}.tau; echo rc=$r"
+		"${_cli_tau_refused}" FAIL_REGEX "${_cli_tau_not_refused}"
+		TIMEOUT 120 REQUIRES hostfs)
+endforeach()
+add_raw_repl_test(cli-spec_file_tau_constant_of_the_run_type_applied
+	"printf 'always (o1[t]:sbf = 0 && u[t] = { always o1[t]:sbf = 1 }:tau).\\n' > cli_tau_const_applied.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_const_applied.tau; r=$?; rm -f cli_tau_const_applied.tau; echo rc=$r"
+	"Updated specification" FAIL_REGEX "another type than the run|Incompatible type information|Assertion|Aborted"
+	TIMEOUT 120 REQUIRES hostfs)
 
 # An absolute output path that does not exist yet reaches the host, even when
 # its directory, as /tmp, also exists in the wasm CLI's own filesystem.
@@ -451,9 +493,31 @@ add_repl_test(cli-no_charvar_prints_conjunction
 	FLAGS --charvar=false --color=false -S error NO_TRACE
 	FAIL_REGEX "Error|abc_|c_ab")
 
-# make_cli drops ASCII 22 (Ctrl-V) from a line: "&\026&" reads as "&&"
-add_multiline_repl_test(cli-ctrl_v_is_dropped "%1[^:]*: F"
-	NO_FAIL_REGEX STDIN "sat x = 0 &\\026& x != 0\\nq\\n")
+# A byte no rule takes is reported where it is, written \xNN, never
+# dropped: ASCII 22 (Ctrl-V) was deleted even inside a word, so `s<22>at T`
+# ran `sat T`.
+add_multiline_repl_test(cli-ctrl_v_is_reported
+	"Unexpected '\\\\x16' at 1:12 \\(12\\): sat x = 0 &\\\\x16"
+	FAIL_REGEX "%1[^:]*: F" STDIN "sat x = 0 &\\026& x != 0\\nq\\n"
+	TIMEOUT 60)
+add_multiline_repl_test(cli-ctrl_v_inside_a_word_is_reported
+	"Unexpected '\\\\x16' at 1:2 \\(2\\): s\\\\x16"
+	FAIL_REGEX "%1[^:]*: T" STDIN "s\\026at T\\nq\\n" TIMEOUT 60)
+# A character outside ASCII is quoted whole in a parse error and its excerpt
+# (the parser quotes the first byte of `é` alone, invalid UTF-8), and a byte
+# that starts no character is written as \xNN. The cases need their exact
+# bytes, which PowerShell does not pipe, so they run where bash pipes them.
+if(NOT CMAKE_HOST_WIN32)
+	add_multiline_repl_test(cli-parse_error_quotes_whole_characters
+		"Unexpected 'é' at 1:1 \\(1\\): é"
+		NO_FAIL_REGEX STDIN "\\303\\251\\nq\\n" TIMEOUT 60)
+	add_multiline_repl_test(cli-parse_error_writes_a_broken_byte
+		"Unexpected '\\\\xc3' at 1:1 \\(1\\): \\\\xc3"
+		NO_FAIL_REGEX STDIN "\\303x\\nq\\n" TIMEOUT 60)
+	add_multiline_repl_test(cli-parse_error_quotes_a_three_byte_character
+		"Unexpected '—' at 1:7 \\(7\\): sat T —"
+		NO_FAIL_REGEX STDIN "sat T \\342\\200\\224\\nq\\n" TIMEOUT 60)
+endif()
 # ltl-guard-max-cubes is gone (a HOA label is read into all its cubes): its
 # flag and the short form -U are unknown, and tau ends with exit status 1
 # before any command runs.

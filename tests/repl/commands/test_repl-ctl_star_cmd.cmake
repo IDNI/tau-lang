@@ -143,6 +143,13 @@ add_raw_repl_test(ltl_cmd-backend_failure_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1. sat always o1[t] = 1\""
 	"internal error[^\n]*\n.*: T" FAIL_REGEX "UNKNOWN|REALIZABLE|Aborted|core dumped"
 	REQUIRES shstub)
+# The trace of `ltl` still shows what the backend was given when it gives
+# no verdict: the data atoms, the propositions, the constraints and the
+# skeleton, then a line that the trace ends there, and no verdict.
+add_raw_repl_test(ltl_cmd-backend_failure_keeps_the_trace
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl (always (o1[t]:sbf = i1[t-1]:sbf)) && (sometimes (o1[t]:sbf = 1))\" 2>&1"
+	"Data (atoms|subformulas) \\([1-9][^\n]*\n[^~]*Input propositions: [^~]*Output propositions: [^~]*LTL skeleton: [^ \n][^~]*The synthesis backend gave no verdict: the trace ends here"
+	FAIL_REGEX "REALIZABLE|Aborted|core dumped" TIMEOUT 120 REQUIRES shstub)
 
 # ── Batch 3: error ≠ verdict ───────────────────────────────────────────────
 

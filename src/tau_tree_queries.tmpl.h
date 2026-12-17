@@ -356,9 +356,7 @@ bool is_cli_cmd(tref n) {
 		tau::inst_cmd,
 		tau::dnf_cmd,
 		tau::cnf_cmd,
-	// Commented out because they are not implemented yet
-	//	tau::anf_cmd,
-	//	tau::pnf_cmd,
+		tau::pnf_cmd,
 		tau::nnf_cmd,
 		tau::mnf_cmd,
 		tau::onf_cmd,

@@ -639,29 +639,137 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 }
 
 
-/** @internal @copydoc anf @endinternal */
-template <NodeType node, size_t type>
-result<tref> anf(tref) {
-	// ANF (Algebraic Normal Form / Zhegalkin polynomial):
-	// XOR-of-AND representation. For BF: rewrite using p|q = p^q^(p&q)
-	// and eliminate double negations.
-	// TODO (MEDIUM) implement full ANF conversion
-	result<tref> r;
-	return r.with_error(code::unsupported_operation,
-		"ANF (Algebraic Normal Form) conversion is not implemented; "
-		"use 'dnf' or 'cnf' as an alternative");
-}
-
 /** @internal @copydoc pnf @endinternal */
 template <NodeType node>
-result<tref> pnf(tref) {
-	// PNF (Prenex Normal Form): pull all quantifiers (all/ex) to the
-	// outermost scope. Requires renaming bound variables to avoid capture.
-	// TODO (MEDIUM) implement full PNF conversion
+result<tref> pnf(tref fm) {
+	using tau = tree<node>;
 	result<tref> r;
-	return r.with_error(code::unsupported_operation,
-		"PNF (Prenex Normal Form) conversion is not implemented; "
-		"use 'nnf' or 'qelim' as an alternative");
+	if (!fm || !tau::get(fm).is(tau::wff)) return r.with_assert_check_error(
+		code::invalid_argument, messages::invalid_arguments);
+	LOG_TRACE << "pnf/fm: " << LOG_FM(fm);
+	// In negation normal form a quantifier is only below &&, || and other
+	// quantifiers, or below an operator it cannot be moved out of.
+	tref n = to_nnf<node>(fm);
+	// Tau does not read a formula with a temporal operator as the formula
+	// of its operands: normalize puts every conjunct of a clause that is
+	// not a sometimes into the always part, and it never removes a
+	// quantifier above the temporal layer. So a binder moved over a
+	// temporal operand changes the meaning even when no quantifier is
+	// under the operator: (ex x x != y) && sometimes o1[t] = 0 is read as
+	// a sometimes, ex x (x != y && sometimes o1[t] = 0) as always
+	// sometimes. A formula with both an `all` or `ex` and a temporal
+	// operator (past, LTL and CTL* ones included) is refused; with no
+	// temporal operator the formula is read as one whole, under always
+	// when it has a stream, so moving its binders keeps its meaning.
+	auto is_temporal = [](tref x) {
+		const tau& t = tau::get(x);
+		return is_temporal_quantifier<node>(x) || t.is(tau::wff_once)
+			|| t.is(tau::wff_historically);
+	};
+	auto mixes = [&](tref x) {
+		return tau::get(x).find_top(is_temporal)
+			&& tau::get(x).find_top(is_quantifier<node>);
+	};
+	if (mixes(fm) || mixes(n)) return r.with_error(
+		code::unsupported_operation, "Prenex normal form: Tau reads a "
+		"formula with always, sometimes or another temporal operator by "
+		"its temporal layer, so a quantifier cannot be moved over a "
+		"temporal operator, nor out of one, without changing the "
+		"meaning; no prenex normal form is given for a formula with "
+		"both a quantifier and a temporal operator");
+	// Which subtrees hold an `all` or `ex`, terms included, once per
+	// shared subtree: the walk below goes position by position only along
+	// the paths to the binders and takes every other subtree whole.
+	std::unordered_map<tref, bool> binder_below;
+	auto holds_binder = [&](auto& self, tref x) -> bool {
+		if (auto it = binder_below.find(x); it != binder_below.end())
+			return it->second;
+		poll_limits();
+		bool res = is_quantifier<node>(x);
+		for (tref c : tau::get(x).children()) {
+			if (res) break;
+			res = self(self, c);
+		}
+		binder_below.emplace(x, res);
+		return res;
+	};
+	// Every binder gets a name of its own, numeric (as bound names are)
+	// and above every numeric name the formula has, so no name is bound
+	// twice and none is also free. Then for a binder Q x of one operand of
+	// && or ||, x is not free in the other operand, and the domain of every
+	// type is not empty, so (Q x A) && B = Q x (A && B), and so for ||.
+	int_t next = max_bound_var_id<node>(n);
+	struct binder { bool all; tref var; };
+	std::vector<binder> prefix;
+	// The new name of each name bound by a binder in scope; the walk
+	// renames a subtree with no binder once, with all of them, so a deep
+	// prefix costs no renaming per binder.
+	subtree_map<node, tref> names;
+	// Why there is no prenex normal form given; empty while there is one.
+	std::string refused;
+	// The quantifier-free matrix of m with its names renamed; the binders
+	// of m, outermost first, are appended to prefix. The walk is over the
+	// tree, not the shared subtrees: two equal subformulas at two places
+	// get binders of their own.
+	auto matrix = [&](auto& self, tref m) -> tref {
+		poll_limits();
+		// A functional quantifier binding a renamed name is renamed
+		// with it, which keeps its binding.
+		if (!holds_binder(holds_binder, m)) return names.empty() ? m
+			: rewriter::replace<node>(m, names);
+		const tau& t = tau::get(m);
+		const bool is_and = t.child_is(tau::wff_and);
+		if (is_and || t.child_is(tau::wff_or)) {
+			tref a = self(self, t[0].first());
+			if (!a) return nullptr;
+			tref b = self(self, t[0].second());
+			if (!b) return nullptr;
+			return is_and ? tau::build_wff_and(a, b)
+				: tau::build_wff_or(a, b);
+		}
+		const bool is_all = t.child_is(tau::wff_all);
+		if (is_all || t.child_is(tau::wff_ex)) {
+			tref var = t[0].first(), body = t[0].second();
+			if (next == std::numeric_limits<int_t>::max()) {
+				refused = "Prenex normal form: the formula has "
+					"a variable whose name is too large a "
+					"number to name its binders apart";
+				return nullptr;
+			}
+			tref nvar = tau::build_variable(std::to_string(++next),
+				tau::get(var).get_ba_type());
+			prefix.push_back({ is_all, nvar });
+			// The binder shadows a binder of the same name above it
+			// for its body only.
+			auto above = names.find(var);
+			const tref shadowed = above == names.end() ? nullptr
+				: above->second;
+			names.insert_or_assign(var, nvar);
+			tref res = self(self, body);
+			if (shadowed) names.insert_or_assign(var, shadowed);
+			else names.erase(var);
+			return res;
+		}
+		// The temporal operators were refused above; a quantifier under
+		// any other operator that negation normal form leaves (or in a
+		// term) is not moved out of it.
+		refused = "Prenex normal form: a quantifier under an operator "
+			"other than &&, || and the quantifiers cannot be moved "
+			"out of it, so no prenex normal form is given for this "
+			"formula";
+		return nullptr;
+	};
+	tref res = matrix(matrix, n);
+	if (!res) return r.with_error(code::unsupported_operation, refused);
+	for (size_t i = prefix.size(); i-- > 0; )
+		res = prefix[i].all
+			? tau::build_wff_all(prefix[i].var, res, false)
+			: tau::build_wff_ex(prefix[i].var, res, false);
+	// The names given above become the canonical ones: the innermost
+	// binder is 1.
+	res = canonize_quantifier_ids<node>(res);
+	LOG_TRACE << "pnf/res: " << LOG_FM(res);
+	return r.with_assert_check_value(res);
 }
 
 } // namespace idni::tau_lang

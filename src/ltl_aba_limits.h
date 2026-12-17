@@ -71,7 +71,7 @@ inline size_t ltl_max_refinement_rounds_param = 0;
  * execute (ltl_executable_max_depth, ltl_executable_max_width): the verdict
  * then stands, with a warning, before the run or at the step that met it.
  * So it does when the parts that share no output decided the verdict and `run`
- * cannot express the program of the whole (unsupported_operation), while
+ * refuses the program of the whole (unsupported_operation), while
  * a run of the program of each part finds nothing. A formula that looks
  * back as many steps or more is not checked, with a warning.
  *
@@ -285,7 +285,9 @@ inline std::string ltl_algorithm_param = "auto";
 inline bool ltl_witness_param = false;
 
 /// Set while `explain` asks for the environment counter-strategy: it is
-/// computed into the report as with ltl-witness, without the stderr copy.
+/// computed into the report as with ltl-witness, without the stderr copy,
+/// and a route other than ltlsynt reports its own counter-strategy, or why
+/// it has none (report_env_counter_strategy).
 inline thread_local bool ltl_witness_into_report = false;
 
 /// Set while a game whose loss decides nothing is played: the testers of a
@@ -341,8 +343,10 @@ inline bool ltl_minimize_strategy_param = false;
 
 /// `ltl-verify-strategy`: check each strategy ltlsynt returns against the
 /// formula it was asked (strategy_satisfies). One that does not satisfy it
-/// is asked again with the other constructions of ltlsynt, and when none
-/// does the call is an internal error. OFF by default: the check starts
+/// is asked again with the other constructions of ltlsynt. When none
+/// does, ltlsynt's verdict comes without a strategy, with a warning that
+/// names the constructions rejected, and a command that needs the strategy
+/// refuses the formula. OFF by default: the check starts
 /// three more tools per strategy. Turn it on where a wrong strategy is not
 /// acceptable:
 /// for some formulas Spot 2.16 answers REALIZABLE with a strategy of its
@@ -367,13 +371,14 @@ inline size_t ltl_strategy_max_states_param = 0;
  * compared with step t inside since or trigger, is split into its values.
  *
  * Such a comparison c(x[k]) becomes OR_v (x[k] = v && c(v)), one case per
- * value, so each bit doubles the cases; a wider one is refused there, as a
- * clause with since or trigger that reads ahead is over finite traces.
- * Over infinite traces such a comparison always reads a held copy of x[k]
- * and, before step k, the value ahead, which delays its clause: that
- * decides alike, and the split repeats its latches and the since or
- * trigger testers for each value, a game ltlsynt can take minutes on for
- * 2 bits. Runtime parameter by policy (`--ltl-fixed-step-split-max-bits`,
+ * value, so each bit doubles the cases. A wider one, and one of any other
+ * type, reads a held copy of x[k] and, before step k, the value ahead,
+ * which the tester of the since or trigger reads up to the end of the
+ * trace. Over infinite traces such a comparison always reads its held
+ * copy, and the value ahead delays its clause: that decides alike, and
+ * the split repeats its latches and the since or trigger testers for each
+ * value, a game ltlsynt can take minutes on for 2 bits. Runtime parameter
+ * by policy (`--ltl-fixed-step-split-max-bits`,
  * REPL `set ltl-fixed-step-split-max-bits`,
  * `api::set_ltl_fixed_step_split_max_bits`);
  * 0 = never split. Default 2: ltlsynt does not finish the game of a 3-bit

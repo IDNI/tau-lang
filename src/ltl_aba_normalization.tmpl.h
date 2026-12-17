@@ -2013,20 +2013,24 @@ static result<void> add_consistency_constraints(
 // a strategy never commits to an input before the environment gives it; on
 // a finite trace the skeleton delays that observation until its last
 // operand arrives, and its clause is still evaluated at j. The name starts
-// with o__ltl_ctr, so execution keeps the stream internal. A past tester
-// cannot read a future proposition. Over infinite traces that needs no
-// split: every such comparison reads its held copy, and its clause is
+// with o__ltl_ctr, so execution keeps the stream internal. Over infinite
+// traces every such comparison reads its held copy, and its clause is
 // delayed with each past operator kept to the steps it read
 // (keep_past_ranges), so each past operand reads only values given by the
-// step it is asked at, as a wider one always did. Over finite traces the
-// delayed clause would ask nothing at the steps the trace may end within,
-// so a comparison inside since or trigger reading a later fixed step of a
-// bitvector of at most ltl-fixed-step-split-max-bits bits is split into the
-// values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)),
-// whose x[k] = v the step counter latches, and a wider one is refused. The
-// split is kept to finite traces: it repeats the latches and the past
-// testers for each value, and ltlsynt did not finish such a game for a
-// 2-bit fixed step under trigger, where the held copy takes a second.
+// step it is asked at. Over finite traces no clause is delayed, inside
+// since or trigger too: the comparison alone is read ahead, and in a past
+// operand that read is also its tester's transition, which is not
+// relativised to the trace, so each step ahead reads the alive proposition
+// itself (skeleton_wff_with_testers). Such a tester reads the future, so
+// the decision hides it from the system when the formula reads an input
+// (past_operands_read_ahead). A comparison inside since or trigger reading
+// a later fixed step of a bitvector of at most
+// ltl-fixed-step-split-max-bits bits is split into the values of the fixed
+// step instead, c(x[k]) = OR_v (x[k] = v && c(v)), whose x[k] = v the step
+// counter latches, and its tester reads no future. The split is kept to
+// finite traces: it repeats the latches and the past testers for each
+// value, and ltlsynt did not finish such a game for a 2-bit fixed step
+// under trigger, where the held copy takes a second.
 // Returns @p fm unchanged when it has no such comparison.
 template <NodeType node>
 static result<tref> hold_fixed_steps_beside_relative(tref fm) {
@@ -2147,61 +2151,22 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		// decides alike (above), and the split repeated the latches and
 		// the past testers for each value, which ltlsynt did not finish
 		// for a 2-bit fixed step under trigger.
-		if (std::ranges::any_of(past, [&](tref p) {
-			return ltl_finite_decision && contains<node>(p, c);
-		})) {
-			bool later = false, small = true;
-			for (tref v : tau::get(c).select_top(
-				is_child<node, tau::io_var>))
-			{
-				if (!is_io_initial<node>(v)) continue;
-				later = later || get_io_time_point<node>(v) > 0;
-				const int_t w = bv_width(type_of(v));
-				small = small && w > 0
-					&& (size_t) w <= ltl_fixed_step_split_max_bits();
-			}
-			if (later && small) {
-				TAU_TRY(tref split, split_values(c));
-				LOG_DEBUG << "Comparison of a fixed step and step t split "
-					"into the values of the fixed step: "
-					<< LOG_FM(split);
-				split_in_past[c] = split;
-				if (!outside_past(fm, c)) continue;
-			} else if (later) {
-				// a bitvector up to ltl-fixed-step-split-max-bits bits is
-				// split into its values above
-				// and the message says how wide this one is against the
-				// option's value, and whether raising it can help
-				bool all_bv = true;
-				int_t widest = 0;
-				for (tref v : tau::get(c).select_top(
-					is_child<node, tau::io_var>))
-				{
-					if (!is_io_initial<node>(v)) continue;
-					const int_t w = bv_width(type_of(v));
-					if (w <= 0) all_bv = false;
-					widest = std::max(widest, w);
-				}
-				std::string why;
-				if (all_bv) {
-					why = "; a bitvector of at most "
-						"ltl-fixed-step-split-max-bits bits is split into "
-						"its values, and this one has "
-						+ std::to_string(widest) + " bits";
-					constexpr size_t cap = ltl_fixed_step_split_bits_cap;
-					why += (size_t) widest <= cap
-						? " while the option is "
-							+ std::to_string(
-								ltl_fixed_step_split_max_bits())
-						: ", more than the option allows ("
-							+ std::to_string(cap) + ")";
-				}
-				return r.with_error(code::unsupported_operation,
-					"a comparison of step t with a later fixed step inside "
-					"since or trigger is not supported over finite traces"
-					+ why,
-					{{label::value, truncate_for_message(TAU_TO_STR(c))}});
-			}
+		// Over finite traces a bitvector of at most
+		// ltl-fixed-step-split-max-bits bits is split inside a since or
+		// trigger; any other type reads its held copy there too, and
+		// before its step the value ahead, which the tester reads with
+		// the alive proposition (observation_delay).
+		if (ltl_finite_decision
+			&& reads_later_fixed_step_beside_relative<node>(c)
+			&& fixed_steps_split_into_values<node>(c)
+			&& std::ranges::any_of(past, [&](tref p) {
+				return contains<node>(p, c); }))
+		{
+			TAU_TRY(tref split, split_values(c));
+			LOG_DEBUG << "Comparison of a fixed step and step t split "
+				"into the values of the fixed step: " << LOG_FM(split);
+			split_in_past[c] = split;
+			if (!outside_past(fm, c)) continue;
 		}
 		std::vector<std::pair<tref, std::string>> fixed; // node, key
 		int_t K = 0;
@@ -2298,10 +2263,25 @@ static std::string step_counter_minterm(const std::vector<std::string>& bits,
 	return body;
 }
 
+// The step `t` (@p back == 0) or `t - back` of an io variable spelled as
+// the parser reads it: the time variable `t` untyped, as type inference
+// leaves the index variable of every offset. build_io_time_offset types it
+// nat instead, and a moved atom spelled that way would neither equal the
+// formula's own atom over the same reads nor share its variables with the
+// formula's atoms when the pairs of atoms are checked for consistency,
+// which compare io variables as whole trees, type included.
+template <NodeType node>
+static tref time_step_as_read(int_t back) {
+	using tau = tree<node>;
+	tref tv = build_variable<node>("t", untyped_type_id<node>());
+	return back == 0 ? tv
+		: tau::get(tau::shift, tv, tau::get_num((size_t)back));
+}
+
 // ── step-counter encoding of positional atoms (max-position hoisting) ──
 // A binary step counter guards each hoisted conjunct C (collect_hoist_
 // conjuncts) at its own max position k_max: io_var x[j] in C becomes x[t]
-// (j==k_max) or x[t-(k_max-j)], reparsed as C', guarded by
+// (j==k_max) or x[t-(k_max-j)] on the tree, giving C', guarded by
 // G(minterm(k_max) -> C'). C' holds the instances of C at the steps its
 // clause asks, from @p hoist_starts (clause_start_of) on: a time constraint
 // has no effect before its clause starts.
@@ -2403,45 +2383,39 @@ static result<std::string> apply_step_counter_encoding(
 	// drop and repeat a name.
 	size_t next_prop_idx = atoms.size();
 
-	// Rewrites name[j] to name[t] (j==km) or name[t-(km-j)] textually, over
-	// every positional io_var found directly on `n` (not via `atoms`, which
-	// may already have dropped it for an earlier conjunct). A match must
-	// start a name: `o1[2]` inside `xo1[2]` is another stream.
-	auto relativize_text = [&](tref n, int_t km) -> result<tref> {
-		result<tref> rr;
-		std::string txt = tau::get(n).to_str();
-		auto name_char = [](char c) {
-			return std::isalnum((unsigned char)c) || c == '_';
-		};
+	// Rewrites name[j] to name[t] (j==km) or name[t-(km-j)] on the tree,
+	// over every positional io_var found directly on `n` (not via `atoms`,
+	// which may already have dropped it for an earlier conjunct). Only the
+	// step of each such variable changes, to the step as the parser reads
+	// it (time_step_as_read), so that the moved atom is spelled as every
+	// atom of the formula is: its stream, its side, its type and a member
+	// path stay as they are, and so does every other node of the atom,
+	// typed constants included, with no printing and reading back that a
+	// constant's printed form could fail. A weak mark (x[j*]) is dropped:
+	// the guard reads the atom only at step km, where x[t-(km-j)] is x[j],
+	// inside the trace, so the mark changes nothing there, and the parser
+	// spells the read at t without one.
+	auto relativize = [&](tref n, int_t km) -> tref {
+		subtree_map<node, tref> m;
 		for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>)) {
 			if (!is_io_initial<node>(v)) continue;
-			const std::string& vname = get_var_name<node>(v);
-			int_t j = get_io_time_point<node>(v);
-			std::string from = vname + "[" + std::to_string(j) + "]";
-			std::string to = (j == km) ? (vname + "[t]")
-			    : (vname + "[t-" + std::to_string(km - j) + "]");
-			size_t at = 0;
-			while ((at = txt.find(from, at)) != std::string::npos) {
-				if (at > 0 && name_char(txt[at - 1])) {
-					at += from.size();
-					continue;
-				}
-				txt.replace(at, from.size(), to);
-				at += to.size();
-			}
+			const int_t j = get_io_time_point<node>(v);
+			DBG(assert(j <= km);)
+			// variable > io_var > (var_name, offset > (step, [weak mark]))
+			const auto& var = tau::get(v);
+			const auto& io = tau::get(var.first());
+			const auto& off = tau::get(io.child(1));
+			trefs io_ch = io.get_children();
+			io_ch[1] = tau::get(off.value, time_step_as_read<node>(km - j));
+			trefs var_ch = var.get_children();
+			var_ch[0] = tau::get(io.value, io_ch);
+			m[v] = tau::get(var.value, var_ch);
 		}
-		typename tau::get_options opts;
-		opts.parse.start = tau::wff;
-		auto rel = rr.merge_take(tau::get(txt, std::move(opts)));
-		if (!rel) return rr;
-		if (!*rel) return rr.with_error(code::internal_error,
-			"step-counter encoding: the relativized atom does not parse",
-			{{label::value, truncate_for_message(txt)}});
-		// A bare wff parse leaves io_vars unclassified (transform_io_var
-		// later rejects that); resolve them here by name-prefix
-		// direction, the way build_carrier_eq_aux does.
-		return rr.with_value(resolve_io_vars<node>(
-			*definitions<node>::instance().get_io_context(), *rel));
+		tref rel = m.empty() ? n : rewriter::replace<node>(n, m);
+		// Each io_var classified by its registered stream or its name
+		// prefix, as every atom it is compared with below is.
+		return resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), rel);
 	};
 
 	auto drop_prop = [](std::vector<std::string>& props, const std::string& name) {
@@ -2624,9 +2598,7 @@ static result<std::string> apply_step_counter_encoding(
 		result<std::string> rr;
 		if (auto done = resolved_prop.find({ oi, km });
 			done != resolved_prop.end()) return rr.with_value(done->second);
-		auto rel_o = rr.merge_take(relativize_text(orig_pos_atoms[oi], km));
-		if (!rel_o) return rr;
-		tref rel = *rel_o;
+		tref rel = relativize(orig_pos_atoms[oi], km);
 
 		// Compare against a resolved COPY, not the stored tref:
 		// mutating atoms[k].first would break its match against this

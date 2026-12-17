@@ -80,13 +80,13 @@ struct ba_descriptor<nlang_ba, node<PackBAs...>>
 	static bool is_syntactic_zero(const nlang_ba& x) { return is_nlang_zero(x); }
 
 	/// @brief Whether @p x is a tautology: by structure, else by the
-	/// oracle; an UNKNOWN error when the oracle gives no answer.
+	/// oracle; the oracle's error when it gives no answer.
 	static result<bool> is_one(const nlang_ba& x) {
 		return nlang_is_constant(x.fm, true);
 	}
 
 	/// @brief Whether @p x is a contradiction: by structure, else by the
-	/// oracle; an UNKNOWN error when the oracle gives no answer.
+	/// oracle; the oracle's error when it gives no answer.
 	static result<bool> is_zero(const nlang_ba& x) {
 		return nlang_is_constant(x.fm, false);
 	}
@@ -97,14 +97,14 @@ struct ba_descriptor<nlang_ba, node<PackBAs...>>
 	/// @brief Source text of the zero constant, "nothing".
 	static std::string literal_zero(tref) { return "nothing"; }
 
-	/// @brief @p x normalized by `normalize_nlang`; an UNKNOWN error when
-	/// the oracle gives no answer.
+	/// @brief @p x normalized by `normalize_nlang`; the oracle's error
+	/// when it gives no answer.
 	static result<nlang_ba> normalize(const nlang_ba& x) {
 		return normalize_nlang(x);
 	}
 
-	/// @brief A splitter of @p x (`nlang_splitter`); an UNKNOWN error when
-	/// the oracle gives no answer.
+	/// @brief A splitter of @p x (`nlang_splitter`); the oracle's error
+	/// when it gives no answer.
 	static result<nlang_ba> splitter(const nlang_ba& x, splitter_type st) {
 		return nlang_splitter(x, st);
 	}

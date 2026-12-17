@@ -36,6 +36,10 @@ add_repl_test(help_nnf_cmd "help nnf" "nnf converts")
 add_repl_test(help_shortened-mnf_cmd "h mnf" "mnf converts")
 add_repl_test(help_mnf_cmd "help mnf" "mnf converts")
 
+# help pnf command
+add_repl_test(help_shortened-pnf_cmd "h pnf" "pnf converts")
+add_repl_test(help_pnf_cmd "help pnf" "pnf converts")
+
 # help onf command
 add_repl_test(help_shortened-onf_cmd "h onf" "onf converts")
 add_repl_test(help_onf_cmd "help onf" "onf converts")

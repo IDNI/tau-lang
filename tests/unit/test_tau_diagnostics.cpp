@@ -204,4 +204,35 @@ TEST_SUITE("tau_diagnostics") {
 		CHECK( shown == 2 );
 		CHECK( hidden == 2 );
 	}
+	// compile, after `run` refused a formula whose every strategy failed
+	// ltl-verify-strategy, asks the decision, which refuses it too: the
+	// refusal, its own error and so the last, is passed on, never UNKNOWN.
+	TEST_CASE("a decision that refused closes as a refusal") {
+		result<bool> r;
+		r.report().error(code::solver_error, "a step gave up");
+		r.report().error(code::unsupported_operation,
+			"the formula is refused");
+		result<bool> c = close_without_verdict(r, "the realizability of "
+			"the spec is UNKNOWN", "compile: ");
+		REQUIRE_FALSE( c.has_value() );
+		const std::string refused = "compile: "
+			+ std::string(tau_lang::messages::no_verdict_refused);
+		size_t at = node_named(c.report(), refused);
+		REQUIRE( at < c.report().nodes().size() );
+		CHECK( c.report().nodes()[at].tag == code::unsupported_operation );
+		CHECK( node_named(c.report(), "the realizability of the spec is "
+			"UNKNOWN") == c.report().nodes().size() );
+	}
+	// A refusal of a step before the decision's own error is not the
+	// decision's answer: the decision stays undecided.
+	TEST_CASE("a decision undecided after a refused step stays undecided") {
+		result<bool> r;
+		r.report().error(code::unsupported_operation, "a step is refused");
+		r.report().error(code::solver_error, "the decision gave up");
+		result<bool> c = close_without_verdict(r, "UNKNOWN", "compile: ");
+		REQUIRE_FALSE( c.has_value() );
+		size_t at = node_named(c.report(), "UNKNOWN");
+		REQUIRE( at < c.report().nodes().size() );
+		CHECK( c.report().nodes()[at].tag == code::solver_error );
+	}
 }
