@@ -3740,9 +3740,10 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		// A definition that oscillates (`f(x) := f(x)'`, whose `''` the
 		// hooks fold back) changes the step in every round without
 		// settling: a revisited step ends it, and one that keeps growing
-		// runs until a limit of the command is reached.
+		// runs until a limit of the command is reached. Steps are compared
+		// up to double negations, which stay unfolded with the hooks off.
 		subtree_unordered_set<node> step_states;
-		step_states.insert(current);
+		step_states.insert(without_double_negations<node>(current));
 		do { // apply rec relation rules and check for cycle dependency
 			check_limits();
 			changed = false;
@@ -3759,7 +3760,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 						current = put_in_known(current);
 				}
 			}
-			if (changed && !step_states.insert(current).second)
+			if (changed && !step_states.insert(
+				without_double_negations<node>(current)).second)
 				return definition_expansion_cycles<node>(current);
 		} while (changed);
 

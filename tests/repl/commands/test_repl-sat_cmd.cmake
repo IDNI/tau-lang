@@ -64,6 +64,21 @@ add_repl_test(sat_cmd-tc-g_xor_g_negated_arg_sat "sat (G (o1[t] = 0)) ^^ (G (o1[
 # The diagnostic contains "Error", so the case needs NO_FAIL_REGEX.
 add_repl_test(sat_cmd-oscillating_definition
 	"f(x) := f(x)'. sat f(1) = 0" "definition expansion oscillates" NO_FAIL_REGEX)
+# A definition given with the formula that negates its own call is the same
+# oscillation. The time check of the specification expands it as written,
+# with the double negations unfolded, and is refused the same way, at once,
+# not after the time limit. The term spelling `'` too. The control, a double
+# negation that two definitions build, still expands and is decided.
+add_repl_test(sat_cmd-self_negating_definition_in_the_spec
+	"sat f136(x) := !f136(x). f136(y)."
+	"definition expansion oscillates" FAIL_REGEX "%[0-9]+: |time limit"
+	FLAGS --time-limit 30 TIMEOUT 60)
+add_repl_test(sat_cmd-self_complementing_definition_in_the_spec
+	"sat f137(x) := f137(x)'. f137(y) = 0."
+	"definition expansion oscillates" FAIL_REGEX "%[0-9]+: |time limit"
+	FLAGS --time-limit 30 TIMEOUT 60)
+add_repl_test(sat_cmd-double_negation_through_two_definitions_control
+	"sat g136(x) := !h136(x). h136(x) := !(x = 0). g136(0)." ": T")
 # GitHub #72: a conjunction of N clauses with pairwise disjoint variable
 # support used to be decided by a single Boole decomposition over the whole
 # formula -- a 2^N Shannon expansion, since no branch ever simplified a
