@@ -2093,6 +2093,94 @@ inline bool uconst_rule_applies(const off_signature& head,
 			|| std::get<1>(call) == 0);
 }
 
+// Calls @p f(signature) on every call in @p root, and in the formulas of
+// the tau constants already read in it, at any depth.
+template <NodeType node>
+void for_each_uconst_call(tref root, const auto& f) {
+	using tau = tree<node>;
+	if (!root) return;
+	for (tref n : tau::get(root).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::ref) || (t.is_ba_constant() && t.data() != 0
+			&& is_spec_type<node>(t.get_ba_type()));
+	})) {
+		const auto& t = tau::get(n);
+		if (t.is(tau::ref)) { f(get_function_signature<node>(n)); continue; }
+		std::visit([&](const auto& v) {
+			if constexpr (uconst_holds_spec<std::decay_t<decltype(v)>>) {
+				if (v.term) for_each_uconst_call<node>(v.term->get(), f);
+				if (v.nso_rr.main) for_each_uconst_call<node>(
+					v.nso_rr.main->get(), f);
+				for (const auto& rel : v.nso_rr.rec_relations)
+					for_each_uconst_call<node>(rel.second->get(), f);
+			}
+		}, t.get_ba_constant());
+	}
+}
+
+// Whether the command @p c may hold an uninterpreted constant.
+template <NodeType node>
+bool uconst_command(tref c);
+
+// The definitions of the specification @p n that are no part of the
+// program of its main formula and may hold an uninterpreted constant: a
+// definition the main formula calls, directly or through other
+// definitions, is a part of it, and so is a call in a tau constant it
+// holds. The REPL assembles the specification of every command with every
+// stored definition (repl_evaluator::add_session_defs), and a constant of a
+// definition `p(x)` that a call `p()` does not reach has a type of its own
+// (seed_uconst_types_from_definitions). None when @p n is no specification
+// with definitions and a main formula, or holds a constant source not read
+// yet, whose calls are not seen.
+template <NodeType node>
+std::set<tref> uconst_definitions_outside_program(tref n) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if (!n || !tau::get(n).is(tau::spec)) return {};
+	tref main = tt(n) | tau::main | tt::ref;
+	tref defs = tt(n) | tau::definitions | tt::ref;
+	if (!main || !defs) return {};
+	auto unread_source = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.is_ba_constant() && t.data() == 0
+			&& t.children_size() > 0 && t.first_tree().is_string();
+	};
+	if (tau::get(main).find_top(unread_source)) return {};
+	trefs rels;
+	std::vector<std::optional<off_signature>> heads;
+	for (tref d : tau::get(defs).children())
+		if (tau::get(d).is(tau::rec_relation)) {
+			rels.push_back(d);
+			heads.push_back(uconst_ref_sig<node>(tau::get(d).first()));
+		}
+	std::vector<bool> reached(rels.size(), false);
+	std::set<off_signature> seen;
+	std::vector<off_signature> todo;
+	auto calls_in = [&](tref t) {
+		for_each_uconst_call<node>(t, [&](const off_signature& s) {
+			if (seen.insert(s).second) todo.push_back(s);
+		});
+	};
+	calls_in(main);
+	while (!todo.empty()) {
+		const off_signature s = todo.back();
+		todo.pop_back();
+		for (size_t i = 0; i < rels.size(); ++i) {
+			if (reached[i] || !heads[i]
+				|| !uconst_rule_applies(*heads[i], s)) continue;
+			reached[i] = true;
+			if (tau::get(tau::get(rels[i]).second()).find_top(
+				unread_source)) return {};
+			calls_in(tau::get(rels[i]).second());
+		}
+	}
+	std::set<tref> outside;
+	for (size_t i = 0; i < rels.size(); ++i)
+		if (!reached[i] && uconst_command<node>(rels[i]))
+			outside.insert(rels[i]);
+	return outside;
+}
+
 // Notes in @p uc the constant types in the bodies of the stored definitions
 // @p n calls, directly or through other definitions, except the ones @p n
 // defines itself, and in those of the commands before @p n on its line
@@ -2527,6 +2615,48 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (holding > 1 || (holding + calling > 1 && definitions_hold()))
 			return infer_ba_types_by_command<node>(n, global_scope,
 				definition_heads, options);
+	}
+	// A specification is typed without the definitions outside the program
+	// of its main formula that may hold a constant: they were typed when
+	// they were given, and their constants are not those of this program.
+	// They are put back at their places.
+	if (uc.depth == 0 && n && tau::get(n).is(tau::spec)) {
+		const std::set<tref> outside =
+			uconst_definitions_outside_program<node>(n);
+		if (!outside.empty()) {
+			using tt = typename tau::traverser;
+			const tref defs = tt(n) | tau::definitions | tt::ref;
+			const trefs written = tau::get(defs).get_children();
+			trefs kept;
+			for (tref d : written) if (!outside.contains(d)) kept.push_back(d);
+			trefs ch;
+			for (tref c : tau::get(n).get_children())
+				if (c != defs) ch.push_back(c);
+				else if (!kept.empty())
+					ch.push_back(tau::get(tau::definitions, kept));
+			auto typed = infer_ba_types<node>(tau::get(tau::get(n).value, ch),
+				global_scope, definition_heads, options);
+			if (!typed.first) return typed;
+			const tref tdefs = tt(typed.first) | tau::definitions | tt::ref;
+			trefs typed_kept;
+			if (tdefs) typed_kept = tau::get(tdefs).get_children();
+			trefs all;
+			if (typed_kept.size() == kept.size()) {
+				size_t k = 0;
+				for (tref d : written)
+					all.push_back(outside.contains(d) ? d : typed_kept[k++]);
+			} else {
+				all = typed_kept;
+				for (tref d : written)
+					if (outside.contains(d)) all.push_back(d);
+			}
+			trefs out;
+			for (tref c : tau::get(typed.first).get_children())
+				if (c != tdefs) out.push_back(c);
+			out.insert(out.begin(), tau::get(tau::definitions, all));
+			return { tau::get(tau::get(typed.first).value, out),
+				std::move(typed.second) };
+		}
 	}
 	// The record of the constant types lives as long as the outermost
 	// inference, also when a limit unwinds it.
