@@ -686,12 +686,14 @@ are taken from. This specification says that the conjunction has to be empty.
 Clearly, you can consider more complicated specifications, e.g.:
 
 ```
-G(o1[t] & o1[t-1] & i1[t] = 0 || o1[t] = i1[t])
+G([t > 0] -> (o1[t] & o1[t-1] & i1[t] = 0 || o1[t] = i1[t]))
 ```
 
-which states that at each point in time, either the conjunction of the current
-output with the previous output and with the current input, has to be 0, or, the
-output has to equal the input. Note the difference between [Boolean (algebraic
+which states that at each point in time after the first, either the conjunction
+of the current output with the previous output and with the current input, has
+to be 0, or, the output has to equal the input. There is no previous output at
+step 0, so a read of it must be guarded by `[t > 0]` (see
+[Lookback initialization](#lookback-initialization)). Note the difference between [Boolean (algebraic
 operations)](#boolean-functions) and [Logical operators](#tau-specifications).
 The former include `&`, `|`, `^` and `'`, and the latter `&&`, `||`, `^^`,
 `->`, `<->` and `!`.
@@ -735,7 +737,7 @@ extended with a time dimension, represented by the natural numbers starting at 0
 allowing efficient and decidable satisfiability checking, while being executable,
 yielding a framework to enable program synthesis.
 
-For example, you can write `o1[t] & o1[t-1] & i1[t] = 0`
+For example, you can write `G([t > 0] -> o1[t] & o1[t-1] & i1[t] = 0)`
 which means that the current output `o1[t]`, the previous output `o1[t-1]`, and the current input `i1[t]`,
 have to have an empty intersection. The set-theoretic perspective of Boolean algebra
 is given by Stone's representation theorem for Boolean algebras. More concretely,
@@ -1196,7 +1198,7 @@ realizable G (i1[t] = 1 -> o1[t] = 1).
 realizable G (o1[t] = 0) && G (o1[t] = 1).
 
 # UNREALIZABLE: the output must predict the next input
-realizable G (o1[t-1] = i1[t]).
+realizable G (o1[t] = i1[t+1]).
 ```
 
 Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input stream names.  The declaration of a stream decides whether it is system-controlled (output) or environment-controlled (input), whatever its name; a stream with no declaration takes its direction from its name: `this` and a name starting with a lower-case `i` are inputs, `u` and a name starting with a lower-case `o` are outputs, and any other undeclared name, such as `x1` or `O1`, is refused (see [Streams](#streams)).
@@ -2671,9 +2673,9 @@ that reaches a goal are the complement of a set, `{ { always i1[t] != 1 }:tau }'
 
 The same holds for an input at a fixed step: a conjunct that pins an input
 value is a demand on the environment, which can always choose another value.
-`sat o1[t]:bv[8] = i1[t]:bv[8] && i1[2]:bv[8] = {30}:bv[8]` is `F`. To fix a
+`sat G(o1[t]:bv[8] = i1[t]:bv[8]) && i1[2]:bv[8] = {30}:bv[8]` is `F`. To fix a
 value of a scenario, put it on an output stream instead:
-`sat o1[t]:bv[8] = o9[t]:bv[8] && o9[2]:bv[8] = {30}:bv[8]` is `T`. Writing
+`sat G(o1[t]:bv[8] = o9[t]:bv[8]) && o9[2]:bv[8] = {30}:bv[8]` is `T`. Writing
 the pin as an assumption, `(G(i1[2] = …)) -> (…)`, makes it a condition on
 the environment instead: the guarantees have to hold only on the runs where
 the input takes that value.
@@ -2682,17 +2684,18 @@ This explanation of satisfiability neglects the fact that a contradiction can, i
 after a specification is executed for a certain number of steps. The entire procedure is, hence, (much) more involved.
 Further resources concerning the details can be found in the [theory section](#the-theory-behind-the-tau-language).
 
-A specification without a temporal operator is read as if it were wrapped in
-`always`, and it gets the same answers as its `always` spelling: a stream
-constraint is not decided as a single step, so `o1[t]:bv[2] > o1[t-1]:bv[2]`
-(an output that must grow forever within a finite range) is unsatisfiable.
+A specification without a temporal operator that reads `t` is refused as too
+open; no implicit `always` is read into it. Write the `always` yourself, with a
+guard for any read back: `sat always ([t > 0] -> o1[t]:bv[2] > o1[t-1]:bv[2])`
+is unsatisfiable (an output that must grow forever within a finite range).
 
 Some shortcuts come before the procedures below, and none changes an
-answer. A formula without a temporal operator over an algebra whose solver
+answer. A formula without a temporal operator (so one that reads streams
+only at fixed steps) over an algebra whose solver
 decides a whole query (bitvectors) is first asked of that solver once, with
 every stream position read as a value of its own; for `realizable` only
 when the formula reads no input and has no CTL\* operator. An unsatisfiable
-answer is F at once: `sat o1[t]:bv[8] * {2}:bv[8] = {1}:bv[8]` is F without
+answer is F at once: `sat o1[0]:bv[8] * {2}:bv[8] = {1}:bv[8]` is F without
 the temporal pipeline, since twice a value is even. A satisfiable answer is
 taken only when the formula reads no stream and no time constraint, as a
 question over uninterpreted constants alone; otherwise that one query has
@@ -3033,6 +3036,12 @@ without an exact value (the Python bindings give no overflow warning):
 * with `bv-widening` on, a subtraction that goes below 0 and a shift by a
   variable amount that pushes bits out (see "Exact (widened) arithmetic
   mode" below).
+
+Only operations the check can state outside every binder are examined: an
+atom that reads a variable bound by a quantifier of the specification gives
+no warning. A subtraction of two constants, a shift by a constant amount, and
+a division or remainder by a nonzero constant are never cases. The same
+operation written twice in one atom is warned once.
 
 A run reaches the operation when some trace of the specification has a step
 where that case holds and the atom the operation stands in is true there,
@@ -3743,6 +3752,10 @@ than any `index` on the left. A rule with several fixed indexes compares them wi
 those of a call in order, up to the first that differs: `g[0,0](x) := g[0,1](x)`
 reads a later state and is refused, while `g[1,0](x) := g[0,1](x)` reads an earlier
 one. No index of a rule's head may be shifted (`g[0,n-1](x)` is refused).
+Every variable index in the body of a definition must be bound by an index in
+its head: `f(x) := r[n](x)` is refused with "Definition cannot use the relative
+offset: its head declares no offset to bind it", so give the head an offset,
+`f[n](x) := r[n](x)`, or use a fixed index.
 For a rule with a relative index, the index on the left is
 the lowest one the rule applies at: the first from which every step back stays at 0 or
 above and that no initial condition takes. With `f[0](x) := F`, the rule
@@ -4137,7 +4150,11 @@ read as another constant, `<:x_1>`, and the warning names it.
 
 Finally, we also have uninterpreted constants. An uninterpreted constant is a
 constant symbol of the signature, not a variable: nothing quantifies it over
-its values, neither existentially nor universally.
+its values, neither existentially nor universally. Binding one is refused:
+`ex <:c> ...`, `all <:c> ...` (and `fex`, `fall`) and a definition head with
+`<:c>` as a parameter (`p(<:c>) := ...`) give the error "The constant <:c>
+cannot be bound by a quantifier" (or "as a parameter of a definition"); use a
+variable.
 The syntax is mentioned above in subsection [Boolean functions](#boolean-functions).
 The names on both sides of the colon together name the constant, so
 `<foo:c>` and `<:c>` are two different constants. Neither name is a type:
@@ -4969,7 +4986,12 @@ undeclared name in a *member* position is not an error — it is treated as a
 base (non-ADT) type and passed through unchanged. A stream definition is
 another matter: its type must be a base type or a type declared in the same
 specification or earlier in the session, so in the REPL `i:K := in console`
-is refused when `K` names no type yet; declare the type first. A declared
+is refused when `K` names no type yet; declare the type first. A definition
+is refused the same way: in the REPL `f(x:K) := ...` is refused with
+"Definition names a type that is neither declared nor one of ..." when `K`
+names no type yet; declare the type before the definitions that use it.
+`defs <n>` with a position that holds no definition gives the error
+"Definition does not exist". A declared
 type takes no parameter: with `type Byte = bv[8]`, the annotation `x:Byte[16]`, the alias
 `type W = Byte[16]` and the member `{m: Byte[4]}` are refused.
 
@@ -5410,8 +5432,8 @@ included: an always clause that looks back `k` steps holds only from `k` steps a
 revision, and its current-time conjuncts are not enforced before. The rule of the data game
 applies to a safety revision too: a stream the run never had, input or output, takes the value 0
 before the revision step. In
-`run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update `always o4[t]:bv[1] = 1`
-written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
+`run always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]))`, an update
+`always o4[t]:bv[1] = 1` written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
 step 5 on both hold. A time constraint of the revised specification keeps its step in that
 warm-up, within the following limits. A warm-up step reads each alternative of a part (see the
 alternatives above) at the first step the revised specification is asked whole at. Where a time
@@ -5523,7 +5545,7 @@ reserved: a name that merely starts with one, such as `Ok`, `Above` or
 `alwaysOn`, is an ordinary name, and `Ok(1)` calls it.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
-definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `_e` or `_f`,
+definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`,
 and the name `o__warmup`. `realizable`, `unrealizable`, `unrealizable_core`,
 `explain`, `ltl`, `sat`, `unsat`, `valid` and `gen --aiger` refuse it with the
 same error, before any verdict. Each reads its input in full and as written: the
