@@ -1133,3 +1133,36 @@ add_repl_test(normalize_cmd-related_bv_constants_still_decided
 add_repl_test(normalize_cmd-related_tau_constants_still_decided
 	"n x & { <:a> = 0 }:tau & z & { <:a> != 0 }:tau != 0"
 	"%1: F[\r\n]" NO_TRACE TIMEOUT 60)
+
+# A cyclic system of recurrences is refused, also when it is one of two
+# separate cycles or reached only through a well-founded definition.
+add_repl_test(normalize_cmd-fp_call_two_separate_cycles
+	"a[n]() := b[n](). b[n]() := a[n](). c[n]() := d[n](). d[n]() := c[n](). n c()"
+	"the recurrence relation is cyclic" FAIL_REGEX "%1" TIMEOUT 60)
+add_repl_test(normalize_cmd-fp_call_cycle_behind_well_founded
+	"w[0]() := T. w[n]() := w[n-1]() && a[n](). a[n]() := b[n](). b[n]() := a[n](). n w()"
+	"the recurrence relation is cyclic" FAIL_REGEX "%1" TIMEOUT 60)
+# Many families reached only as targets (y1, y2, ...) beside the cycle c, d
+# that the same call reaches: the walk of the dependency graph used to insert
+# them into the hash map it was iterating, and the cycle could escape the
+# check.
+foreach(_n 10 20 25 30)
+	set(_defs "w[0]() := T. w[n]() := w[n-1]() && c[n]()")
+	set(_rules "")
+	foreach(_k RANGE 1 ${_n})
+		string(APPEND _defs " && x${_k}[n]()")
+		string(APPEND _rules " x${_k}[n]() := y${_k}[n]().")
+	endforeach()
+	add_repl_test(normalize_cmd-fp_call_cycle_beside_many_targets_${_n}
+		"${_defs}.${_rules} c[n]() := d[n](). d[n]() := c[n](). set max-enum-steps 3. n w()"
+		"the recurrence relation is cyclic" FAIL_REGEX "%1" TIMEOUT 120)
+endforeach()
+# p[0] calls q[0] and q[1] calls p[1]: different indices, no cycle; p() is T
+# (it was refused as cyclic).
+add_repl_test(normalize_cmd-dependencies_at_different_indices
+	"p[0]() := q[0](). q[1]() := p[1](). q[n]() := T. p[n]() := T. n p()"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|%2|cyclic|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+# At index 1, p[n] calls q[1], whose own rule calls p[1]: a real cycle.
+add_repl_test(normalize_cmd-cycle_through_a_fixed_rule
+	"p[n]() := q[n](). q[1]() := p[1](). q[n]() := T. n p()"
+	"the recurrence relation is cyclic" FAIL_REGEX "%1" TIMEOUT 60)

@@ -2875,11 +2875,98 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 
 /**
  * @internal
+ * @brief True when the rules of @p nso_rr call each other in a circle at one
+ * index.
+ *
+ *  A rule's head depends on a body reference at the same first index: a
+ *  relative rule on one with its own relative offset (`p[n] := q[n]`), and
+ *  a rule written for the fixed index k on one at k (`p[0] := q[0]`). A
+ *  shift (`n-1`) moves to a smaller index and is no dependency here, nor is
+ *  a call that steps a later relative index down (`g[n,m] := g[n,m-1]`). A
+ *  relative rule reading a fixed index is left out, as before: whether the
+ *  rule applies there depends on the initial conditions. At each index k
+ *  the rules written for k and every relative rule may serve a call: a fixed
+ *  rule may take only some arguments, or only some later indexes, and leave
+ *  the other calls at k to the relative rules. The indices checked are every
+ *  fixed index the rules mention, plus one index none of them mentions.
+ *  Keying by index keeps `p[0] := q[0]` and `q[1] := p[1]` apart: no call
+ *  loops there. The graph and the marks are ordered maps and the walk
+ *  inserts nothing into the graph, so every cycle is found, in the same
+ *  order on every machine.
+ * @endinternal
+ */
+template <NodeType node>
+bool has_dependency_cycle(const rr<node>& nso_rr) {
+	using tau = tree<node>;
+	struct rule_info {
+		rr_sig sig;
+		offset_t head;
+		std::vector<std::pair<rr_sig, offset_t>> body;
+	};
+	std::vector<rule_info> rules;
+	std::set<int_t> indices;
+	for (const auto& r : nso_rr.rec_relations) {
+		auto left = get_ref_info<node>(get_ref<node>(r.first->get()), true);
+		if (left.second.empty()) continue; // no offsets
+		const auto& hos = left.second;
+		rule_info info{ left.first, hos.front(), {} };
+		if (info.head.first == tau::integer)
+			indices.insert(static_cast<int_t>(info.head.second));
+		for (tref ref : tau::get(r.second).select_all(is<node, tau::ref>)) {
+			auto right = get_ref_info<node>(ref, true);
+			if (right.second.empty()) continue; // no offsets
+			const auto& bos = right.second;
+			bool steps_down = false;
+			for (size_t i = 1; i < std::min(hos.size(), bos.size()); ++i)
+				if (hos[i].first == tau::capture
+					&& bos[i].first == tau::shift)
+						steps_down = true;
+			if (steps_down) continue;
+			if (bos.front().first == tau::integer)
+				indices.insert(static_cast<int_t>(bos.front().second));
+			info.body.emplace_back(right.first, bos.front());
+		}
+		rules.push_back(std::move(info));
+	}
+	auto is_fixed_at = [](const offset_t& o, const std::optional<int_t>& k) {
+		return k && o.first == tau::integer
+			&& static_cast<int_t>(o.second) == *k;
+	};
+	std::vector<std::optional<int_t>> at(indices.begin(), indices.end());
+	at.push_back(std::nullopt); // an index no rule mentions
+	for (const auto& k : at) {
+		std::map<rr_sig, std::set<rr_sig>> graph;
+		for (const auto& ri : rules) {
+			const bool relative = ri.head.first == tau::capture;
+			if (!relative && !is_fixed_at(ri.head, k)) continue;
+			auto& out = graph[ri.sig];
+			for (const auto& [target, bo] : ri.body)
+				if (relative ? bo == ri.head : is_fixed_at(bo, k))
+					out.insert(target);
+		}
+		std::map<rr_sig, int> mark; // 1 visiting, 2 done
+		std::function<bool(const rr_sig&)> cyclic = [&](const rr_sig& v) {
+			if (mark[v] == 1) return true;
+			if (mark[v] == 2) return false;
+			mark[v] = 1;
+			if (auto it = graph.find(v); it != graph.end())
+				for (const auto& w : it->second)
+					if (cyclic(w)) return true;
+			mark[v] = 2;
+			return false;
+		};
+		for (const auto& [v, _] : graph)
+			if (cyclic(v)) return true;
+	}
+	return false;
+}
+
+/**
+ * @internal
  * @brief Checks that a recurrence relation is well-founded.
  *
  *  Requires at least one relative (capture-offset) rule and verifies that the
- *  dependency graph among rule signatures is acyclic, where a rule's head
- *  depends on a body reference carrying the same first offset.
+ *  rules have no circular dependency at one index (has_dependency_cycle).
  * @tparam node Tree node type.
  * @param nso_rr The recurrence relation to check.
  * @param why When not null and the relation is not well-founded, receives
@@ -2905,52 +2992,12 @@ bool is_well_founded(const rr<node>& nso_rr,
 {
 	using tau = tree<node>;
 	LOG_TRACE << "is_well_founded/nso_rr: " << LOG_RR(nso_rr);
-	std::unordered_map<rr_sig, std::set<rr_sig>> graph;
-	std::unordered_map<rr_sig, bool> visited, visiting;
-	std::function<bool(rr_sig)> is_cyclic = [&](const rr_sig& sig) {
-		if (visiting[sig]) return true;
-		if (visited[sig]) return false;
-		visiting[sig] = true;
-		for (const auto& neighbor : graph[sig])
-			if (is_cyclic(neighbor)) return true;
-		visiting[sig] = false;
-		visited[sig]  = true;
-		return false;
-	};
 	bool has_relative_rule = false;
-	for (size_t ri = 0; ri != nso_rr.rec_relations.size(); ++ri) {
-		const auto& r = nso_rr.rec_relations[ri];
-		auto left = get_ref_info<node>(get_ref<node>(r.first->get()));
-		for (const auto& [ot, _] : left.second)
-			if (ot == tau::capture)
-				has_relative_rule = true;
-		if (left.second.size() == 0) continue; // no offsets
-		// take the first offset for the edge, as before
-		offset_t ho = left.second.front();
-		// A later offset the body call steps down from the head's
-		// (`g[n,m] := g[n,m-1]`) makes the call a strictly earlier
-		// index, not a cycle on the head. The other later offsets stay
-		// out of the edge: they tell nothing of a cycle, as the first
-		// offset's equality alone said.
-		auto hos = get_ref_info<node>(get_ref<node>(r.first->get()),
-			true).second;
-		for (const auto& ref : tau::get(r.second).select_all(
-			is<node, tau::ref>))
-		{
-			auto right = get_ref_info<node>(ref, true);
-			if (right.second.size() == 0) continue; // no offsets
-			const auto& bos = right.second;
-			bool steps_down = false;
-			for (size_t i = 1; i < std::min(hos.size(), bos.size()); ++i)
-				if (hos[i].first == tau::capture
-					&& bos[i].first == tau::shift)
-						steps_down = true;
-			if (ho == bos.front() && !steps_down)
-				graph[left.first].insert(right.first);
-		}
-		visited[left.first]  = false;
-		visiting[left.first] = false;
-	}
+	for (const auto& r : nso_rr.rec_relations)
+		for (const auto& [ot, _] : get_ref_info<node>(
+			get_ref<node>(r.first->get())).second)
+				if (ot == tau::capture)
+					has_relative_rule = true;
 	if (!has_relative_rule) {
 		LOG_DEBUG << "Recurrence relation is not well founded: it has only "
 			"initial conditions";
@@ -2958,13 +3005,12 @@ bool is_well_founded(const rr<node>& nso_rr,
 			"than initial conditions";
 		return false;
 	}
-	for (const auto& [left, _] : graph)
-		if (!visited[left] && is_cyclic(left)) {
-			LOG_DEBUG << "Recurrence relation is not well founded: its "
-				"dependency graph is cyclic";
-			if (why) *why = "the recurrence relation is cyclic";
-			return false;
-		}
+	if (has_dependency_cycle<node>(nso_rr)) {
+		LOG_DEBUG << "Recurrence relation is not well founded: its "
+			"dependency graph is cyclic at one index";
+		if (why) *why = "the recurrence relation is cyclic";
+		return false;
+	}
 	LOG_DEBUG << "Recurrence relation is well founded: it has a relative "
 		"rule and an acyclic dependency graph";
 	return true;
