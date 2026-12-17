@@ -2014,15 +2014,19 @@ static result<void> add_consistency_constraints(
 // a finite trace the skeleton delays that observation until its last
 // operand arrives, and its clause is still evaluated at j. The name starts
 // with o__ltl_ctr, so execution keeps the stream internal. A past tester
-// cannot read a future proposition: in a formula with since or trigger
-// (over finite traces, inside one), a comparison reading a later fixed step
-// of a bitvector of at most ltl-fixed-step-split-max-bits bits is split into
-// the values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)),
-// whose x[k] = v the step counter latches. Over infinite traces both
-// readings decide alike: a wider one reads its held copy, and its clause is
+// cannot read a future proposition. Over infinite traces that needs no
+// split: every such comparison reads its held copy, and its clause is
 // delayed with each past operator kept to the steps it read
-// (keep_past_ranges). Over finite traces a wider one inside since or
-// trigger is refused.
+// (keep_past_ranges), so each past operand reads only values given by the
+// step it is asked at, as a wider one always did. Over finite traces the
+// delayed clause would ask nothing at the steps the trace may end within,
+// so a comparison inside since or trigger reading a later fixed step of a
+// bitvector of at most ltl-fixed-step-split-max-bits bits is split into the
+// values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)),
+// whose x[k] = v the step counter latches, and a wider one is refused. The
+// split is kept to finite traces: it repeats the latches and the past
+// testers for each value, and ltlsynt did not finish such a game for a
+// 2-bit fixed step under trigger, where the held copy takes a second.
 // Returns @p fm unchanged when it has no such comparison.
 template <NodeType node>
 static result<tref> hold_fixed_steps_beside_relative(tref fm) {
@@ -2139,8 +2143,12 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		return false;
 	};
 	for (tref c : comparisons) {
+		// Over infinite traces no comparison is split: its held copy
+		// decides alike (above), and the split repeated the latches and
+		// the past testers for each value, which ltlsynt did not finish
+		// for a 2-bit fixed step under trigger.
 		if (std::ranges::any_of(past, [&](tref p) {
-			return !ltl_finite_decision || contains<node>(p, c);
+			return ltl_finite_decision && contains<node>(p, c);
 		})) {
 			bool later = false, small = true;
 			for (tref v : tau::get(c).select_top(
@@ -2157,13 +2165,9 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				LOG_DEBUG << "Comparison of a fixed step and step t split "
 					"into the values of the fixed step: "
 					<< LOG_FM(split);
-				if (!ltl_finite_decision) {
-					rewritten[c] = split;
-					continue;
-				}
 				split_in_past[c] = split;
 				if (!outside_past(fm, c)) continue;
-			} else if (later && ltl_finite_decision) {
+			} else if (later) {
 				// a bitvector up to ltl-fixed-step-split-max-bits bits is
 				// split into its values above
 				// and the message says how wide this one is against the

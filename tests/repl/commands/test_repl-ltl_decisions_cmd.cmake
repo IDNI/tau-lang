@@ -350,31 +350,35 @@ add_repl_test(ltl_decisions-positional_under_since
 add_repl_test(ltl_decisions-positional_under_since_realizable
 	"realizable G((o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1 || i1[1]:bv[1] = 1)) && G(F(o2[t]:bv[1] = 0))"
 	": T" FAIL_REGEX "past over future|UNKNOWN" REQUIRES ltlsynt)
-# a later fixed step compared with step t under since is split into its
-# values up to ltl-fixed-step-split-max-bits bits; past it, or with the
-# option at 0, it reads its held copy and, before its step, the value
-# ahead, which delays the clause. Over infinite traces the verdict does not
-# depend on the option.
+# over infinite traces a later fixed step compared with step t under since
+# reads its held copy and, before its step, the value ahead, which delays
+# the clause, whatever ltl-fixed-step-split-max-bits says: the option
+# splits a fixed step into its values over finite traces only.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_split
 	"realizable G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
-# the values of one fixed step are exclusive, so a 2-bit split adds 4 cases
-# beside each past operator, not 2^4. An unoptimized build needs more than
-# a minute for this game.
+# a 2-bit fixed step under since reads its held copy too: split into its
+# values, an unoptimized build needed more than a minute for this game.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_split_two_bits
 	"realizable F(o2[t]:bv[2] = {1}) && G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[2] = {1}))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 # The split of a fixed step into its values put each value, a bf, where
 # the stream's variable was, leaving a bf inside a bf; the bitvector
-# widening pass read a child of the value there and crashed.
+# widening pass read a child of the value there and crashed. Over infinite
+# traces these read the held copy now, and the finite case keeps the split.
 add_repl_test(ltl_decisions-fixed_step_split_under_widening
 	"sat G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
 	": T" FLAGS --bv-widening true REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_split_two_bits_under_widening
 	"realizable F(o2[t]:bv[2] = {1}) && G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[2] = {1}))"
-	": T" FLAGS --bv-widening true REQUIRES ltlsynt)
+	": T" FLAGS --bv-widening true TIMEOUT 30 REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_split_under_widening_finite
+	"realizable G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
+	": T" FLAGS --bv-widening true ENV TAU_LTL_SEMANTICS=finite
+	REQUIRES ltlsynt)
 # The same nested values left the data game an atom it could not decide:
-# under a data game of one node, run found no solution at step 0.
+# under a data game of one node, run found no solution at step 0. run reads
+# infinite traces, so it reads the held copy now.
 add_multiline_repl_test(ltl_decisions-fixed_step_split_run
 	"i1\\[1\\] : bv\\[1\\] := 1.*Execution step: 3\n(o1\\[3\\] := 1|o1\\[3\\] := 0\no2\\[3\\] := 1)\n"
 	FAIL_REGEX "No solution found|UNKNOWN|Error"
@@ -390,9 +394,9 @@ add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_too_wide
 	"realizable (o1[t]:bv[4] = i1[1]:bv[4]) S (o2[t]:bv[4] = {1})"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 # From step 1 on, o1 differs from i1[1]: the system reads i1[1] at step 1
-# and can, while it cannot read i1[2] then. The same verdicts with the
-# split (one bit, the default) and without it (one bit with the option at
-# 0, and three bits, past the default).
+# and can, while it cannot read i1[2] then. Over infinite traces the option
+# changes nothing: one bit at the default and at 0, and three bits, past
+# the default, all read the held copy.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_when_given
 	"realizable G((o1[t]:bv[1] != i1[1]:bv[1]) S ([t = 0]))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
