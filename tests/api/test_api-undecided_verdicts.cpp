@@ -522,7 +522,7 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		REQUIRE(r.has_value());
 		CHECK(!report_has_code(r.report(), code::internal_error));
 		CHECK(are_nso_equivalent<node_t>(r.value(),
-			tau::build_wff_or(x0, tau::build_wff_or(y0, z0))));
+			tau::build_wff_or(x0, tau::build_wff_or(y0, z0))).value());
 	}
 
 	// The construction of a typed constant folds only a literal zero or one.
