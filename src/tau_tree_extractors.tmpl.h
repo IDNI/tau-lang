@@ -1773,9 +1773,16 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 // A formula or a body with a call left (expand_calls_statically) stays as
 // written: the check reads it as before, a call as an atom. nullptr when
 // nothing changes.
+//
+// Each command is written out on its own, so a tree written the same in two
+// commands (one tref) is read in each by the definitions in force there.
+// Within a command one replacement serves every copy of a tree: `differ` is
+// set when two copies there would read differently, and fm or a text
+// written out has a temporal quantifier (the caller then refuses fm).
 template <NodeType node>
-static tref expand_calls_for_check(tref fm) {
+static tref expand_calls_for_check(tref fm, bool& differ) {
 	using tau = tree<node>;
+	differ = false;
 	if (!tau::get(fm).find_top(is<node, tau::wff_ref>)) return nullptr;
 	// the commands of a line, in the order they run; a specification is
 	// one command
@@ -1870,39 +1877,90 @@ static tref expand_calls_for_check(tref fm) {
 		e = unnest_nested_always<node>(canonize_quantifier_ids<node>(e));
 		return body ? e : scope_bare_clauses<node>(e);
 	};
-	subtree_map<node, tref> changes;
+	// fm written out command by command, each by its own replacements,
+	// which replace whole parts and reach nothing within a part. Two copies
+	// of a part in one command differ when written out by different
+	// definitions, or when one is written out and the other kept as
+	// written. `temporal` tells whether fm or a text written out has a
+	// temporal quantifier: without one no reading of fm has one, and the
+	// check accepts it however its copies are read.
+	bool temporal = tau::get(fm).find_top(is_temporal_quantifier<node>)
+		!= nullptr;
+	bool changed = false;
+	trefs written;
+	// the parts of a command that are written out or kept as a whole
+	const auto top = is<node>({ tau::wff, tau::rec_relation });
 	// the definitions of fm stated before the current part
 	size_t seen = 0;
-	for (size_t i = 0; i < commands.size(); ++i)
-		for (tref w : tau::get(commands[i]).select_top(
-			is<node>({ tau::wff, tau::rec_relation })))
-	{
-		if (tau::get(w).is(tau::wff)) {
-			if (!tau::get(w).find_top(defined)) continue;
-			const rewriter::rules known = line
-				? known_at(seen, i, {}) : defs;
-			if (known.empty()) continue;
-			if (tref e = expand(w, known, false); e) changes[w] = e;
+	for (size_t i = 0; i < commands.size(); ++i) {
+		subtree_map<node, tref> changes;
+		// the parts of the command kept as written
+		trefs kept;
+		auto put = [&](tref w, tref e) {
+			if (!e || e == w) { kept.push_back(w); return; }
+			if (tau::get(e).find_top(is_temporal_quantifier<node>))
+				temporal = true;
+			if (auto it = changes.find(w); it != changes.end()) {
+				if (it->second != e) differ = true;
+				return;
+			}
+			changes.emplace(w, e);
+		};
+		for (tref w : tau::get(commands[i]).select_top(top)) {
+			if (tau::get(w).is(tau::wff)) {
+				if (!tau::get(w).find_top(defined)) {
+					put(w, nullptr);
+					continue;
+				}
+				const rewriter::rules known = line
+					? known_at(seen, i, {}) : defs;
+				put(w, known.empty() ? nullptr
+					: expand(w, known, false));
+				continue;
+			}
+			size_t at = seen;
+			while (at < stated.size() && stated[at] != w) ++at;
+			if (at == stated.size()) { put(w, nullptr); continue; }
+			seen = at + 1;
+			const tref body = tau::get(w).second();
+			if (!body || !tau::get(body).is(tau::wff)
+				|| !tau::get(body).find_top(defined))
+			{
+				put(w, nullptr);
+				continue;
+			}
+			std::set<size_t> later;
+			for (size_t j = at; j < stated.size(); ++j)
+				if (auto name = name_of(defs[j]); name)
+					later.insert(*name);
+			const rewriter::rules known = known_at(at, i, later);
+			const tref e = known.empty() ? nullptr
+				: expand(body, known, true);
+			if (!e || e == body) { put(w, nullptr); continue; }
+			subtree_map<node, tref> body_written{ { body, e } };
+			put(w, rewriter::replace<node>(w, body_written));
+		}
+		for (tref k : kept)
+			if (changes.find(k) != changes.end()) differ = true;
+		if (changes.empty()) {
+			written.push_back(commands[i]);
 			continue;
 		}
-		size_t at = seen;
-		while (at < stated.size() && stated[at] != w) ++at;
-		if (at == stated.size()) continue;
-		seen = at + 1;
-		const tref body = tau::get(w).second();
-		if (!body || !tau::get(body).is(tau::wff)
-			|| !tau::get(body).find_top(defined)) continue;
-		std::set<size_t> later;
-		for (size_t j = at; j < stated.size(); ++j)
-			if (auto name = name_of(defs[j]); name) later.insert(*name);
-		const rewriter::rules known = known_at(at, i, later);
-		if (known.empty()) continue;
-		if (tref e = expand(body, known, true); e && e != body) {
-			subtree_map<node, tref> written{ { body, e } };
-			changes[w] = rewriter::replace<node>(w, written);
-		}
+		changed = true;
+		// the parts written out replaced, nothing within a part reached
+		auto replaced = [&changes](tref n) {
+			const auto it = changes.find(n);
+			return it == changes.end() ? n : it->second;
+		};
+		auto visit = [&changes, &top](tref n) {
+			return !top(n) || changes.find(n) != changes.end();
+		};
+		written.push_back(pre_order<node>(commands[i])
+			.apply_unique_until_change(replaced, visit));
 	}
-	return changes.empty() ? nullptr : rewriter::replace<node>(fm, changes);
+	if (!temporal) differ = false;
+	if (!changed) return nullptr;
+	return line ? tau::get(tau::get(fm).value, written) : written[0];
 }
 
 // If a temporal quantifier is found, all other parts of the formula
@@ -1932,7 +1990,8 @@ static tref expand_calls_for_check(tref fm) {
 // a definition whose body calls one stated before it exactly when it
 // refuses the definition written out. A call that does not expand
 // statically (a fixpoint call, a recursion that does not end, a call of the
-// definition itself or of a later one in its body) is an atom.
+// definition itself or of a later one in its body) is an atom. Two copies
+// of a formula in one command that read differently there are refused.
 template <NodeType node>
 static tref scope_bare_conjuncts_for_check(tref fm);
 
@@ -1940,8 +1999,16 @@ template<NodeType node>
 result<bool> missing_temp_quants(tref fm) {
 	result<bool> r;
 	using tau = tree<node>;
-	if (tref expanded = expand_calls_for_check<node>(fm); expanded)
-		fm = expanded;
+	// two copies of a tree in one command that read differently are not
+	// told apart by the written out fm: refused (expand_calls_for_check)
+	bool differ = false;
+	const tref expanded = expand_calls_for_check<node>(fm, differ);
+	if (differ) {
+		r.warning("the formula must be scoped by a temporal quantifier",
+			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+		return r.with_value(true);
+	}
+	if (expanded) fm = expanded;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
 		return r.with_value(false);
 	fm = scope_bare_conjuncts_for_check<node>(fm);
