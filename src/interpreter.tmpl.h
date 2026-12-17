@@ -7893,7 +7893,9 @@ result<bool> interpreter<node>::revision_plays_from_its_step(
 	for (size_t i = 0; i < ctn.size(); ++i) {
 		if (!rebuilt[i]) continue;
 		const int_t shift = shift_of(ctn[i]);
-		// each step whose reads reach a step before e
+		// each step whose reads reach a step before e, read with the
+		// values the run played there put in: as read, and normalized
+		trefs as_read, steps;
 		for (int_t j = 0; j < shift; ++j) {
 			const int_t at = e + j;
 			trefs alts;
@@ -7932,13 +7934,29 @@ result<bool> interpreter<node>::revision_plays_from_its_step(
 					"played", {{label::value,
 						truncate_for_message(TAU_TO_STR(fm))}});
 			}
-			const tref nf = normalized.value();
-			if (j != 0) continue;
-			// At e some alternative has a solution for every input: each
-			// output of a step is chosen after the inputs of that step.
+			as_read.push_back(fm);
+			steps.push_back(normalized.value());
+		}
+		// The run plays one step at a time, and any output that solves a
+		// step may be the one it plays. So each of these steps has, for
+		// every input, an output that solves it, whatever the inputs
+		// before it were and whichever outputs solved the steps from e
+		// on before it: at e + j, the formulas of e to e + j - 1 imply
+		// that one of e + j has a solution, every stream of a step before
+		// e + j and every input of e + j taken for all its values. At e
+		// this is that some alternative has a solution for every input.
+		for (size_t j = 0; j < steps.size(); ++j) {
+			const int_t at = e + static_cast<int_t>(j);
+			tref body = steps[j];
+			if (j != 0) {
+				tref before = steps[0];
+				for (size_t m = 1; m < j; ++m)
+					before = tau::build_wff_and(before, steps[m]);
+				body = tau::build_wff_imply(before, body);
+			}
 			trefs vs;
 			std::unordered_set<tref> seen;
-			for (tref v : tau::get(nf).select_top(
+			for (tref v : tau::get(body).select_top(
 				is_child<node, tau::io_var>))
 				if (seen.insert(v).second) vs.push_back(v);
 			std::sort(vs.begin(), vs.end(), [](tref a, tref b) {
@@ -7950,9 +7968,12 @@ result<bool> interpreter<node>::revision_plays_from_its_step(
 				if (ia != ib) return ia;
 				return get_var_name<node>(a) < get_var_name<node>(b);
 			});
-			tref closed = nf;
+			// each output of a step is chosen after the inputs of that
+			// step
+			tref closed = body;
 			for (auto it = vs.rbegin(); it != vs.rend(); ++it)
-				closed = tau::get(*it).is_input_variable()
+				closed = (tau::get(*it).is_input_variable()
+					|| get_io_time_point<node>(*it) < at)
 					? build_wff_all<node>(*it, closed, false)
 					: build_wff_ex<node>(*it, closed, false);
 			auto decided = normalize_non_temp<node>(closed);
@@ -7963,16 +7984,17 @@ result<bool> interpreter<node>::revision_plays_from_its_step(
 				demote_errors_with_code(r.report(), code::unsat);
 				return r.with_error(code::solver_error, "whether the "
 					"revised specification can be played at step "
-					+ std::to_string(e) + " with the values the run "
+					+ std::to_string(at) + " with the values the run "
 					"played could not be decided", {{label::value,
 						truncate_for_message(TAU_TO_STR(closed))}});
 			}
 			if (tau::get(decided.value()).equals_F())
 				return r.with_error(code::unsat, "the revised "
 					"specification cannot be played at step "
-					+ std::to_string(e) + " with the values the run "
-					"played before it", {{label::value,
-						truncate_for_message(TAU_TO_STR(nf))}});
+					+ std::to_string(at) + " with the values the run "
+					"played before step " + std::to_string(e),
+					{{label::value,
+						truncate_for_message(TAU_TO_STR(as_read[j]))}});
 		}
 	}
 	return r.with_value(true);
