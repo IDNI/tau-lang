@@ -66,6 +66,16 @@ static bool is_constant_comparison(tref n) {
 		&& reads_constant<node>(n);
 }
 
+// A formula that reads constants and no stream: a comparison of constants,
+// or a residue the normalizer keeps over them (`ex x x * x = <:c>`). Like
+// a comparison of constants it has one truth value for the whole play, a
+// rigid proposition of the skeleton that the system chooses with the
+// constants.
+template <NodeType node>
+static bool is_constant_proposition(tref n) {
+	return !has_io_var<node>(n) && reads_constant<node>(n);
+}
+
 // True if the formula contains any past-LTL operator (S or T).
 template <NodeType node>
 static bool has_past_operators(tref fm) {
@@ -1406,6 +1416,10 @@ static result<std::string> skeleton_wff_with_testers(
     const std::vector<std::pair<tref, std::string>>& atoms,
     std::vector<past_temporal_tester>& testers, skel_ctx c);
 
+// Defined with the data game (ltl_aba_data_game.tmpl.h).
+template <NodeType node>
+static std::optional<bool> decide_closed_formula(tref q, report& rep);
+
 template <NodeType node>
 static result<std::string> skeleton_str_with_testers(
     tref n,
@@ -1746,8 +1760,29 @@ static result<std::string> skeleton_wff_with_testers(
 		const auto& nf = tree<node>::get(nf_ref);
 		if (nf.equals_T()) return r.with_value("1");
 		if (nf.equals_F()) return r.with_value("0");
-		// a residue whose value normalization cannot find: a constant
-		// would answer a different question
+		// Its free variables: the constants it reads, and a variable of
+		// the specification left free (rigid_names).
+		const trefs& free_vars = nf.get_free_vars();
+		const bool only_constants = std::ranges::all_of(free_vars,
+			[](tref v) {
+				return tau::get(v).child_is(tau::uconst_name); });
+		if (free_vars.empty()) {
+			// a closed residue: the decision of its type, where its owner
+			// decides closed formulas, as the data game asks it
+			report rep;
+			auto v = decide_closed_formula<node>(nf_ref, rep);
+			r.append(std::move(rep));
+			if (v) return r.with_value(*v ? "1" : "0");
+		} else if (only_constants && is_constant_proposition<node>(nf_ref)) {
+			// a residue over constants has one value for the whole play,
+			// as a comparison of constants has: a rigid proposition, which
+			// solve_ltl_aba holds with G(p) | G(!p) and the data game
+			// reads as a condition on the constants
+			auto p = proposition_for<node>(nf_ref, atoms);
+			if (!p.empty()) return r.with_value(p);
+		}
+		// a residue whose value neither normalization nor its type's
+		// decision finds: a constant would answer a different question
 		return r.with_error(code::unsupported_operation,
 			"the LTL skeleton has no proposition for a "
 			+ skeleton_kind_word<node>(nt) + " without streams that "
@@ -1961,8 +1996,9 @@ inline void append_tester_constraints(
 // No io_var of `atom` classifies as an output under io_var_direction.
 template <NodeType node>
 bool is_pure_input_atom(tref atom) {
-	// a comparison of constants is the system's: it chose them before step 0
-	if (is_constant_comparison<node>(atom)) return false;
+	// a proposition of constants is the system's: it chose them before
+	// step 0
+	if (is_constant_proposition<node>(atom)) return false;
 	return !cached_find_top<node>(atom, [](tref n) {
 		return io_var_direction<node>(n) == 2; });
 }
