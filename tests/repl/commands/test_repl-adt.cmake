@@ -803,6 +803,28 @@ add_repl_test(adt-cast_to_the_base_type_of_an_alias
 	"type A = bv[8]. sat ((bv[8]) x:bv[4]) = {3}:bv[8]"
 	"%1: T"
 	FAIL_REGEX "unknown type in cast|%1: F" REQUIRES bv)
+# A stream declared with a type no one declared yet is refused, naming the
+# type, rather than kept under that name: once a later line declared it, the
+# stream's recorded type and its reread definition disagreed, and every
+# formula reading the stream failed inference.
+add_multiline_repl_test(adt-stream_of_an_undeclared_alias_type
+	"unknown type in stream declaration"
+	"i:K := in console"
+	"type K = sbf"
+	"n always i[t] = 0"
+	FAIL_REGEX "Incompatible type information|\\[1\\] i:K := in console")
+add_multiline_repl_test(adt-stream_of_an_undeclared_tuple_type
+	"unknown type in stream declaration"
+	"o:K := out console"
+	"type K = {a: sbf}"
+	"n always o[t] = 0"
+	FAIL_REGEX "Incompatible type information|\\[1\\] o:K := out console")
+# control: the type declared first, the stream reads as its alias target
+add_multiline_repl_test(adt-stream_of_an_alias_type_declared_first
+	"always i\\[t\\]:sbf = 0"
+	"type K = sbf"
+	"i:K := in console"
+	"n always i[t] = 0")
 # A type whose every member names the type before it twice has twice as many
 # leaves at each level: the last of 40 levels has 2^41. The flat member list
 # is built the first time a command needs it, and that walk answers the
