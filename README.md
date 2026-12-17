@@ -580,14 +580,16 @@ names the package of the box: empty for the clang and the `-msvc` boxes,
 No build, store or source path goes into `tau`.
 
 The exit code is `0` when the program was built and `1` on any failure; the
-reason (parse error, UNREALIZABLE, no verdict from the synthesis backend, a
+reason (parse error, UNREALIZABLE, a refusal, a time or memory limit, a
 `cmake` configure or build failure) is in the error message
 (`compile: spec is UNREALIZABLE`, a parse error, `compile: the cmake build
 failed` with the end of the cmake log `<artifact>/compile.log`), not in a
 dedicated code.  A spec without a strategy is called UNREALIZABLE
-only when `realizable` would answer F; when realizability is undecided the
-message says UNKNOWN and names the budget or the reason that stopped it.
-The global options, the budgets among them, are given before the verb
+only when `realizable` would answer F; when `realizable` gives no verdict the
+message gives its error: a refusal with its reason, the time or memory limit
+it reached, or, in the cases named as not decided yet (see
+[Satisfiability](#satisfiability)), an UNKNOWN that says why.
+The global options, the limits among them, are given before the verb
 (`tau --time-limit 120 compile spec.tau`).  A spec `run` cannot execute is
 refused the same way.
 
@@ -1424,7 +1426,11 @@ uninterpreted constants from that strategy, adds 1 to the count
    proposition (whether the data lets the system keep it now), and only
    combinations no data satisfies forbidden. That abstraction gives the
    environment choices the data may not allow, so it answers REALIZABLE
-   when its strategy wins against the data and UNKNOWN otherwise.
+   when its strategy wins against the data and UNKNOWN otherwise. Outside
+   the CTL\* fragment that UNKNOWN is not reached, since the data game of
+   (6) decides first or the formula is refused before with its reason,
+   unless the test hook `TAU_TEST_DATA_GAME_NO_FORMULAS` holds that game to
+   codes (see [Options and the environment](#options-and-the-environment)).
 6. The **data game** decides exactly. `ltlsynt --print-game-hoa` prints
    the parity game of the skeleton of (2), without any constraint the
    later steps add (`--algo=acd`, or `--algo=ps`, then `--algo=ds`, when
@@ -2767,13 +2773,25 @@ so memory, the steps the run pauses at and the inputs it reads are the same;
 which value a free output takes may differ. Where that formula gives up, the
 part takes the step-by-step program back and the step is solved again.
 
-A verdict that cannot be decided is reported as UNKNOWN (an error, never a T
-or F answer). This covers a backend failure, a resource cap that gave up, an
-`E` over inputs whose path formula holds a past operator, or whose tableau
-exceeds `ltl-ctl-star-tableau-max-states`, in the CTL\* fragment, and a closed formula that normalization
-leaves undecided. A call of a function or predicate that no definition applies
-to is not undecided but the user's error, which every decision gives before
-it decides anything (see [Functions and predicates](#functions-and-predicates)).
+A decision answers T or F, or an error that names why it gives no verdict: a
+refusal with its reason, the user's error, an internal error (an `ltlsynt`
+that gives no verdict, say; see [Realizability
+algorithm](#realizability-algorithm)), or the `time-limit` or `memory-limit`
+of the command (see [Time and memory limits](#time-and-memory-limits)). A
+verdict that cannot be decided is reported as UNKNOWN (an error, never a T
+or F answer) only in the cases this README names as not decided yet: in the
+CTL\* fragment, `valid` of a formula with `A`, `E` or `-`, an `E` over
+inputs whose path formula holds a past operator or whose tableau exceeds
+`ltl-ctl-star-tableau-max-states`, and a semantic negation `-` that its
+operand's realizability does not fold (see [CTL\* fragment and semantic
+negation](#ctl-fragment-and-semantic-negation)); a data quantifier under a
+temporal operator that no procedure decides yet (see [Known LTL
+limitations](#known-ltl-limitations)); and a `{ }` constant whose condition
+on an uninterpreted constant is not computed (see [Uninterpreted
+constants](#uninterpreted-constants)). A call of a function or predicate
+that no definition applies to is not undecided but the user's error, which
+every decision gives before it decides anything (see [Functions and
+predicates](#functions-and-predicates)).
 When one disjunct of a formula is satisfiable, the answer is still decided,
 even if another disjunct is undecided. The node table for `sbf` decision
 diagrams grows as needed.
@@ -4457,9 +4475,9 @@ stay settable, so scripts that set them still run, but change nothing.
 output one rational: qlt's own solver picks the values, preferring simple
 ones, and `solve` answers `no solution` when no points satisfy the system
 (`solve x:qlt <= {0}:qlt || x >= {1}:qlt` gives `x := { 2 }:qlt`;
-`solve x:qlt = {0}:qlt && x = {1}:qlt` has no solution).  A system the solver
-cannot decide (an atom it does not read) answers
-`UNKNOWN` with the reason, never `no solution`.  A function symbol
+`solve x:qlt = {0}:qlt && x = {1}:qlt` has no solution).  An atom the solver
+does not read is an internal error that names it, never `no solution` and
+never `UNKNOWN`.  A function symbol
 without a definition is an error, as for `sat`.  Values have
 no size limit: `solve x:qlt > {9223372036854775807}:qlt` gives
 `x := { 9223372036854775808 }:qlt`, and a `run` whose strategy keeps halving
@@ -6533,8 +6551,11 @@ is, whether no trace violates it, with every input stream read as an output
 
 * `unsat <repl_memory|tau>`: checks if the given specification is unsatisfiable.
 
-`sat`, `unsat` and `valid` print `T` or `F`, or an UNKNOWN error when the
-formula cannot be decided.
+`sat`, `unsat` and `valid` print `T` or `F`, or an error that names why there
+is no verdict: a refusal with its reason, the user's error, or the
+`time-limit` or `memory-limit` of the command. An UNKNOWN error remains only
+for the cases named as not decided yet (see [Satisfiability](#satisfiability)),
+`valid` of a formula with `A`, `E` or `-` among them.
 
 * `solve [<options>] <repl_memory|tau>`: solves the given system of equations given
 by the well-formed formula, computing a single satisfying assignment for its free
@@ -6584,9 +6605,12 @@ the TABA book for details.
 expression.
 
 * `realizable <repl_memory|tau|rr|term>`: checks whether a winning system strategy
-exists for every input sequence and prints `T` or `F`, or the reason when the
-verdict is UNKNOWN (for example `the CTL* formula has no sound reduction to
-LTL`). A combination of sets of programs (see
+exists for every input sequence and prints `T` or `F`, or an error that names
+why there is no verdict: a refusal with its reason (for example `the CTL*
+formula has no sound reduction to LTL`), or the `time-limit` or
+`memory-limit` of the command; an UNKNOWN error remains only for the cases
+named as not decided yet (see [Satisfiability](#satisfiability)). A
+combination of sets of programs (see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)) is `T` when
 the set has a program. A term of type tau is a formula and no
@@ -6594,7 +6618,7 @@ specification: it is refused, and `sat E != 0` asks whether it is
 realizable.
 
 * `unrealizable <repl_memory|tau|rr|term>`: the complement of `realizable`; an
-UNKNOWN verdict stays UNKNOWN.
+error of `realizable`, an UNKNOWN among them, is its error too.
 
 ## **Normal forms**
 
