@@ -1669,6 +1669,13 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		return tau::get(src, opts).value_or(nullptr);
 	}
 
+	template <typename T>
+	static bool report_says(const result<T>& r, const char* text) {
+		std::stringstream ss;
+		r.report().print(ss);
+		return ss.str().find(text) != std::string::npos;
+	}
+
 	static std::string built_from_text(const char* src) {
 		tau_spec<node_t> spec;
 		if (!spec.parse(src)) return "";
@@ -1722,10 +1729,93 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		REQUIRE(raw != nullptr);
 		tau_spec<node_t> spec;
 		CHECK(spec.add(raw));
-		CHECK(!spec.get().has_value());
+		auto got = spec.get();
+		CHECK(!got.has_value());
+		CHECK(report_says(got,
+			"member access with no known ADT type in scope"));
+		CHECK(has_error_with(spec,
+			"ADT flattening of the added parts failed"));
 		tau_spec<node_t> text;
 		REQUIRE(text.parse("type Pair = {a: sbf, b: sbf}. z.a = 0."));
-		CHECK(!text.get().has_value());
+		auto in_text = text.get();
+		CHECK(!in_text.has_value());
+		CHECK(report_says(in_text,
+			"member access with no known ADT type in scope"));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "an added main is flattened with a type "
+			"declared in the parsed text") {
+		tref fm = unflattened("x:Pair = y:Pair", tau::wff);
+		REQUIRE(fm != nullptr);
+		tau_spec<node_t> spec;
+		REQUIRE(spec.parse("type Pair = {a: sbf, b: sbf}."));
+		CHECK(spec.add(fm));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		const std::string s = tau::get(got.value()).to_str();
+		CHECK(s.find("Pair") == std::string::npos);
+		CHECK(s == built_from_text("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair."));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "an added tree that was flattened "
+			"already is joined unchanged") {
+		tau_spec<node_t> helper;
+		REQUIRE(helper.parse("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair."));
+		auto h = helper.get();
+		REQUIRE(h.has_value());
+		REQUIRE(h.value() != nullptr);
+		using tt = tau::traverser;
+		tref hm = tt(h.value()) | tau::main | tau::wff | tt::ref;
+		REQUIRE(hm != nullptr);
+		// printed and read again, a flattened member is a member access
+		const std::string printed = tau::get(hm).to_str();
+		tref fm = unflattened(printed.c_str(), tau::wff);
+		REQUIRE(fm != nullptr);
+		REQUIRE(!tau::get(fm).select_all(
+			is<node_t, tau::member_path>).empty());
+		// flattened with the type the text declares as its own, the
+		// member access on x would be refused
+		tau_spec<node_t> spec;
+		REQUIRE(spec.parse("type Pair = {a: sbf, b: sbf}."));
+		CHECK(spec.add(fm));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		tau_spec<node_t> alone;
+		CHECK(alone.add(fm));
+		auto as_given = alone.get();
+		REQUIRE(as_given.has_value());
+		REQUIRE(as_given.value() != nullptr);
+		CHECK(tau::get(got.value()).to_str()
+			== tau::get(as_given.value()).to_str());
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a parsed call expands a tuple argument "
+			"by the formals of an added definition") {
+		// an earlier spec reads ts_q with a tuple formal of other members
+		tau_spec<node_t> earlier;
+		REQUIRE(earlier.parse("type TsUv = {u: sbf, v: sbf}. "
+			"ts_q(p:TsUv) := p.u | p.v. ts_q(z:TsUv) = 0."));
+		REQUIRE(earlier.get().has_value());
+		tref pair = unflattened("type Pair = {a: sbf, b: sbf}",
+			tau::type_def);
+		tref def = unflattened("ts_q(p:Pair) := p.a | p.b",
+			tau::rec_relation);
+		REQUIRE(pair != nullptr);
+		REQUIRE(def != nullptr);
+		tau_spec<node_t> spec;
+		CHECK(spec.add(pair));
+		CHECK(spec.add(def));
+		REQUIRE(spec.parse("ts_q(x:Pair) = 0."));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		CHECK(tau::get(got.value()).to_str() == built_from_text(
+			"type Pair = {a: sbf, b: sbf}. "
+			"ts_q(p:Pair) := p.a | p.b. ts_q(x:Pair) = 0."));
 	}
 }
 
