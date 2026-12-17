@@ -193,8 +193,11 @@ inline auto is_bf_bdd_var = [](tref n) {
  * conjunct it rewrites every equality `f = 0` that mentions the
  * variable into the interval `f[var:=0] <= var <= f'[var:=1]`, and every
  * `f != 0` that mentions it into `!(f[var:=0] <= var) || !(var <= f'[var:=1])`,
- * both bounds canonically reduced. A conjunct containing a non-Boolean term
- * is left unchanged, and the quantifier prefix is kept.
+ * both bounds canonically reduced. Here `a <= b` is inclusion in the Boolean
+ * algebra and is built as the equation `a & b' = 0`, never as a `<=` atom: a
+ * type with an order of its own (bv) reads that atom as its order. A
+ * conjunct containing a non-Boolean term is left unchanged, and the
+ * quantifier prefix is kept.
  * @tparam node Tree node type.
  */
 template <NodeType node>
