@@ -407,6 +407,30 @@ struct bdd_handle {
 		return bdd<B, o>::print_factored(os, b, budget, name);
 	}
 
+	/// The literals of the nodes on the path from the root along which each
+	/// node has one branch to the false leaf (+v when its low branch is
+	/// false, -v when its high one is), in the order of the path, and the
+	/// function below the last of them. This function is the conjunction of
+	/// the two, and the function below depends on none of the literals'
+	/// variables. The path is walked on no stack: it is as long as the
+	/// function has such literals.
+	std::pair<std::vector<int_t>, hbdd<B, o>> leading_cube() const
+		requires std::is_same_v<B, Bool>
+	{
+		using eng = bdd<B, o>;
+		std::vector<int_t> lits;
+		bdd_ref y = b;
+		while (!eng::leaf(y)) {
+			const auto n = eng::get_node(y);
+			if (eng::leaf(n.l) && eng::get_elem(n.l) == false)
+				lits.push_back(signed_lit(n.v, false)), y = n.h;
+			else if (eng::leaf(n.h) && eng::get_elem(n.h) == false)
+				lits.push_back(signed_lit(n.v, true)), y = n.l;
+			else break;
+		}
+		return { std::move(lits), get(y) };
+	}
+
 	/// Number the subfunctions, children first; see bdd::number_nodes.
 	long number_nodes(const auto& f) const requires std::is_same_v<B, Bool> {
 		std::map<bdd_ref, long> ids;
