@@ -55,6 +55,13 @@ struct tau_decision_cache {
 		static cache_t& m = tree<node>::template create_cache<cache_t>();
 		return m;
 	}
+	/// The term of an intersection -> whether the compilation that keeps
+	/// the start of each operand refused it (`main_with_own_starts`).
+	static auto& own_starts_refused() {
+		using cache_t = subtree_unordered_map<node, bool>;
+		static cache_t& m = tree<node>::template create_cache<cache_t>();
+		return m;
+	}
 };
 
 } // namespace detail
@@ -600,6 +607,103 @@ static bool negates_realizable(const tau_ba<BAs...>& fm) {
 	return realizable;
 }
 
+namespace tau_ba_detail {
+
+// Whether @p m reads a stream at a relative offset. Mains that read none
+// hold always parts that all start at step 0.
+template <typename node>
+static bool reads_relative_offset(tref m) {
+	using tau = tree<node>;
+	return m && tau::get(m).find_top([](tref n) {
+		const auto& x = tau::get(n);
+		return x.is(tau::shift) || x.is(tau::fwd_shift); });
+}
+
+/**
+ * @internal
+ * @brief The main of the input-free intersection term @p t written so that
+ * each of its positive literals keeps the start of its own always part, or
+ * nullptr when they all start at one step: the conjunction of the mains of
+ * its operands is then that main.
+ *
+ * A decision merges the always parts of a conjunction into one clause that
+ * starts at the deepest lookback among them, so the steps before it go
+ * unasked for an operand that starts earlier:
+ * `{ always o1[t] = 0 }:tau & { always o2[t-1] = 0 }:tau` would admit
+ * o1[0] = 1 and would not be below its first operand. The compilation of
+ * the term writes each positive literal back to its own start
+ * (delay_always_part). A term that calls a session definition is left to
+ * the conjunction, since the compiled literals hold the definitions as they
+ * are now, and so is a term that is no plain program-set expression (a
+ * nested tau constant, rec relations).
+ *
+ * When the starts differ and the compilation refuses the term (a
+ * complemented CTL* literal), the conjunction would answer with the merged
+ * start: the result is then the error of the meet
+ * (messages::tau_meet_own_starts_refused) with the refusal beside it.
+ * @endinternal
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+static result<tref> main_with_own_starts(tref t) {
+	using node = typename tau_ba<BAs...>::node;
+	using expr = program_set_expr<node>;
+	result<tref> r;
+	if (reads_input<BAs...>(t) || reads_definitions<node>(t))
+		return r.with_value(nullptr);
+	auto e = program_set_of_term<node>(t);
+	if (!e.has_value()) return r.with_value(nullptr);
+	auto prepared = program_set_detail::prepare_literals<node>(e.value());
+	if (!prepared.has_value()) return r.with_value(nullptr);
+	// the starts of the always parts of the positive literals
+	std::set<int_t> starts;
+	auto collect = [&](const auto& self, const expr& x) -> void {
+		if (x.op == expr::kind::complement) return;
+		if (x.op == expr::kind::literal) {
+			starts.insert(program_set_detail::always_part_lookback<node>(
+				x.spec));
+			return;
+		}
+		for (const auto& a : x.args) self(self, a);
+	};
+	collect(collect, nnf_program_set<node>(prepared.value()));
+	if (starts.size() < 2) return r.with_value(nullptr);
+	auto compiled = r.merge_take(compile_program_set<node>(e.value()));
+	if (!compiled) return r.with_error(code::unsupported_operation,
+		messages::tau_meet_own_starts_refused,
+		{{label::value, truncate_for_message(
+			tree<node>::get(t).to_str())}});
+	if (!compiled->input_free || !compiled->formula)
+		return r.with_value(nullptr);
+	LOG_DEBUG << "Intersection with the starts of its operands: "
+		<< LOG_FM(compiled->formula);
+	return r.with_value(compiled->formula);
+}
+
+// The error of @p x when it is an intersection whose compilation with the
+// start of each operand was refused (main_with_own_starts), else nothing.
+// Its main is then the conjunction, which a decision must not read.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static result<void> own_starts_refusal(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	result<void> r;
+	tref t = element_term_tree(x);
+	if (!ba_complement_program() || !t || !x.nso_rr.rec_relations.empty()
+		|| !tau::get(t).child_is(tau::bf_and)) return r;
+	auto& memo = detail::tau_decision_cache<node>::own_starts_refused();
+	if (auto it = memo.find(t); it != memo.end()) {
+		if (!it->second) return r;
+	} else if (!reads_relative_offset<node>(element_main(x))) return r;
+	auto own = main_with_own_starts<BAs...>(t);
+	memo.insert_or_assign(t, !own.has_value());
+	(void)r.merge_take(std::move(own));
+	return r;
+}
+
+} // namespace tau_ba_detail
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
@@ -608,18 +712,43 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// The intersection of two sets of programs is the conjunction of the
 	// specifications, but each operand keeps its own warm-up, which the
 	// one always part of the conjunction does not: an operand that came
-	// from a term or reads an input keeps the term (program_set.h).
+	// from a term or reads an input keeps the term (program_set.h), and
+	// an input-free one whose always parts start at different steps is
+	// written with each start kept (main_with_own_starts), beside the term.
+	// When that compilation is refused, the element keeps the term and the
+	// conjunction, and its decision gives the refusal (own_starts_refusal).
 	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
-	if (ba_complement_program() && (term || other.term
-		|| reads_input<BAs...>(expanded_main(*this))
-		|| reads_input<BAs...>(expanded_main(other))))
-	{
-		use_hooks_guard<node> hooks_off(false);
-		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
-			*this, other, lhs, rhs);
-		return tau_ba<BAs...>(rules, tau::build_wff_and(lhs, rhs),
-			tau::build_bf_and(tau_ba_detail::element_term(*this),
-				tau_ba_detail::element_term(other)));
+	if (ba_complement_program()) {
+		tref t;
+		{
+			use_hooks_guard<node> hooks_off(false);
+			t = tau::build_bf_and(tau_ba_detail::element_term(*this),
+				tau_ba_detail::element_term(other));
+		}
+		tref own = nullptr;
+		bool refused = false;
+		if (nso_rr.rec_relations.empty()
+			&& other.nso_rr.rec_relations.empty()
+			&& (tau_ba_detail::reads_relative_offset<node>(lhs)
+				|| tau_ba_detail::reads_relative_offset<node>(rhs)))
+		{
+			// the report of a refusal is given again by the decision
+			auto m = tau_ba_detail::main_with_own_starts<BAs...>(t);
+			refused = !m.has_value();
+			if (!refused) own = m.value();
+			detail::tau_decision_cache<node>::own_starts_refused()
+				.insert_or_assign(t, refused);
+		}
+		if (own || refused || term || other.term
+			|| reads_input<BAs...>(expanded_main(*this))
+			|| reads_input<BAs...>(expanded_main(other)))
+		{
+			use_hooks_guard<node> hooks_off(false);
+			auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
+				*this, other, lhs, rhs);
+			return tau_ba<BAs...>(rules,
+				own ? own : tau::build_wff_and(lhs, rhs), t);
+		}
 	}
 	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
 		*this, other, lhs, rhs);
@@ -1103,6 +1232,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(true);
+	if (result<bool> r;
+		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is empty or not
 	// according to the constant's value: deciding it with a value chosen
 	// for it alone answers another question. Where no condition on the
@@ -1194,6 +1325,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
+	if (result<bool> r;
+		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is every program or
 	// not according to the constant's value: it is one exactly when its
 	// complement is empty, a condition that is a verdict only when it is
