@@ -341,24 +341,79 @@ tref rec_boole_decomposition(tref formula, const trefs& vars, const size_t idx,
 	return r;
 }
 
+// An equation side with more free variables than this is split into its
+// operands before it is Boole-decomposed (see split_on_operands). A side with
+// fewer is decomposed whole, as it always was: its decomposition is small, and
+// the equation keeps the form it is printed in.
+inline constexpr size_t boole_split_min_vars = 8;
+
+// Whether the equation `lhs = rhs` (or `lhs != rhs`) is a meet equated to 1 or
+// a join equated to 0 over many variables, whose two operands have no free
+// variable in common, so that it is worth splitting into one equation per
+// operand. Both are Boolean laws: `a & b = 1` holds iff `a = 1` and `b = 1`,
+// and `a | b = 0` iff `a = 0` and `b = 0`. Operands that share a variable are
+// left whole: the decomposition over all variables cancels across them (and
+// squeeze_absorb has joined the equations that share variables into one on
+// purpose). They are not used for a side with a non-Boolean operation, whose
+// operands are simplified by the algebra of the type as a whole, nor for a
+// side with a function call (its arguments are not read for the variables),
+// nor for a type whose `&`, `|` and ends are not those of a Boolean algebra
+// (an order of points, or a width not known yet).
+template <NodeType node>
+static bool split_on_operands(tref lhs, tref rhs) {
+	using tau = tree<node>;
+	const auto& l = tau::get(lhs);
+	const bool meet = l.child_is(tau::bf_and) && tau::get(rhs).equals_1();
+	const bool join = l.child_is(tau::bf_or) && tau::get(rhs).equals_0();
+	if (!meet && !join) return false;
+	if (l.find_top(is_non_boolean_term<node>)) return false;
+	if (l.find_top(is<node, tau::bf_ref>)) return false;
+	const size_t type = find_ba_type<node>(lhs);
+	if (pack_type_is_non_aba_omcat<node>(type)
+		|| pack_widening_holds_folds<node>(type)) return false;
+	const trefs vars_a = get_free_vars_appearance_order<node>(l[0].first());
+	const trefs vars_b = get_free_vars_appearance_order<node>(l[0].second());
+	if (vars_a.size() + vars_b.size() <= boole_split_min_vars) return false;
+	for (tref v : vars_a)
+		if (subtree_vec_contains<node>(vars_b, v)) return false;
+	return true;
+}
+
 // Step 2 of boole_normal_form and term_boole_normal_form: both sides of
 // every equation and inequation of fm Boole-decomposed. A term the
 // decomposition could not decide leaves its error in the result.
+//
+// The decomposition of a side over its variables has a path per cofactor, so
+// a meet of n independent joins `(a1|b1) & ... & (an|bn)` equated to 1 costs
+// 2^n paths when decomposed as one term, though each join alone has three.
+// Such an equation is split first into one equation per operand (joined by
+// `&&`; the inequation by `||`), so the cost is the sum of the operands and not
+// their product. The result is the same condition. Only operands without a
+// common variable are split, and only above boole_split_min_vars variables, so
+// the formulas whose operands interact, and the small ones, are not touched.
 template <NodeType node>
 result<tref> boole_decompose_equation_terms(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
-	auto simp_eqs = [&r](tref n) {
-		const auto& t = tau::get(n);
-		const bool eq = t.child_is(tau::bf_eq);
-		if (!eq && !t.child_is(tau::bf_neq)) return n;
-		if (t.equals_T() || t.equals_F()) return n;
-		tref c1 = t[0].first();
-		tref c2 = t[0].second();
+	auto decompose = [&r](auto& self, tref c1, tref c2, bool eq) -> tref {
+		if (split_on_operands<node>(c1, c2)) {
+			const auto& op = tau::get(c1)[0];
+			tref a = self(self, op.first(), c2, eq);
+			tref b = self(self, op.second(), c2, eq);
+			return eq ? tau::build_wff_and(a, b)
+				: tau::build_wff_or(a, b);
+		}
 		auto d1 = r.merge_take(term_boole_decomposition<node>(c1));
 		auto d2 = r.merge_take(term_boole_decomposition<node>(c2));
 		return eq ? tau::build_bf_eq(d1.value_or(c1), d2.value_or(c2))
 			: tau::build_bf_neq(d1.value_or(c1), d2.value_or(c2));
+	};
+	auto simp_eqs = [&decompose](tref n) {
+		const auto& t = tau::get(n);
+		const bool eq = t.child_is(tau::bf_eq);
+		if (!eq && !t.child_is(tau::bf_neq)) return n;
+		if (t.equals_T() || t.equals_F()) return n;
+		return decompose(decompose, t[0].first(), t[0].second(), eq);
 	};
 	fm = pre_order<node>(fm).apply_unique_until_change(simp_eqs,
 		visit_wff<node>);

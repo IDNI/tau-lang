@@ -1126,3 +1126,38 @@ add_multiline_repl_test(sat_cmd-non_ascii_outside_comment_is_refused
 	"Syntax Error"
 	STDIN "sat \\xc3\\xa9 = 0\\nq\\n"
 	NO_FAIL_REGEX)
+
+# A meet of independent joins equated to 1 is decided join by join: Boole
+# decomposing the whole side costs a path per cofactor, 2^n for n joins (14
+# took seconds, 15 half a minute, so 18 is minutes). The same conjunction
+# written as one equation per join was always fast.
+function(sat_cmd_meet_of_joins _out _joins _extra)
+	set(_meet "")
+	foreach(_i RANGE 1 ${_joins})
+		math(EXPR _a "2 * ${_i} - 1")
+		math(EXPR _b "2 * ${_i}")
+		if(_meet STREQUAL "")
+			set(_meet "(o${_a}[t] | o${_b}[t])")
+		else()
+			set(_meet "${_meet} & (o${_a}[t] | o${_b}[t])")
+		endif()
+	endforeach()
+	set(${_out} "sat G (((${_meet})${_extra}) = 1)" PARENT_SCOPE)
+endfunction()
+sat_cmd_meet_of_joins(_big_sat 18 "")
+add_repl_test(sat_cmd-meet_of_independent_joins_equals_1 "${_big_sat}"
+	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE TIMEOUT 120)
+# One operand, over variables of its own, is contradictory: the split must not
+# lose it (the variables o41 and o42 appear last).
+sat_cmd_meet_of_joins(_big_unsat 18
+	" & ((o41[t] | o42[t]) & o41[t]' & o42[t]')")
+add_repl_test(sat_cmd-meet_of_independent_joins_equals_1_unsat "${_big_unsat}"
+	"%1: F" FAIL_REGEX "%1: T|Error" NO_TRACE TIMEOUT 120)
+# Few variables: decomposed whole, answers as before. The contradicting
+# operands share a variable with a join.
+sat_cmd_meet_of_joins(_small_sat 3 "")
+add_repl_test(sat_cmd-meet_of_joins_equals_1_small "${_small_sat}"
+	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE TIMEOUT 60)
+sat_cmd_meet_of_joins(_small_unsat 3 " & o1[t]' & o2[t]'")
+add_repl_test(sat_cmd-meet_of_joins_equals_1_small_unsat "${_small_unsat}"
+	"%1: F" FAIL_REGEX "%1: T|Error" NO_TRACE TIMEOUT 60)
