@@ -475,9 +475,10 @@ add_repl_test(ltl_decisions-fixed_and_relative_comparison_later_step
 add_repl_test(ltl_decisions-fixed_and_relative_comparison_later_step_lost
 	"realizable G(F(o3[t]:bv[2] = i1[2]:bv[2] && o2[t]:bv[2] = {1})) && G(o2[t]:bv[2] != o3[t]:bv[2])"
 	": F" REQUIRES ltlsynt)
-# the run reads i1[1] once and repeats it, and never prints the held copy
+# the run reads i1[1] once and repeats it, and never prints the held copy;
+# the strategy meets the eventuality at step 2 or 3
 add_multiline_repl_test(ltl_decisions-fixed_and_relative_comparison_run
-	"i1\\[1\\] : bv\\[2\\] := \\{3\\}.*o3\\[3\\] := 3"
+	"i1\\[1\\] : bv\\[2\\] := \\{3\\}.*o3\\[[23]\\] := 3"
 	FAIL_REGEX "o__ltl|UNKNOWN|Error"
 	STDIN "run 4 steps G(F(o3[t]:bv[2] = i1[1]:bv[2])) && G(o2[t]:bv[2] = o3[t]:bv[2]).\\n{3}\\nq\\n"
 	REQUIRES ltlsynt)
