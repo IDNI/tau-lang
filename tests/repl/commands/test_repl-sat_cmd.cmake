@@ -426,12 +426,13 @@ add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
 # A fixpoint implication normalization leaves undecided stops the temporal
 # search at once, and the answer is UNKNOWN. The implication reads a tau
-# block that reads a qlt constant at every step, whose condition no
-# decision computes (its game sets the initial point itself).
+# block that reads a qlt constant and an sbf constant at every step, whose
+# condition no decision computes (the qlt constant has no listed order
+# types beside the sbf one).
 add_repl_test(sat_cmd-undecided_implication_stops_the_search
-	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:qlt > <:c>:qlt) }:tau))"
+	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau))"
 	"the search stopped once a fixpoint implication went undecided"
-	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt)
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt sbf)
 # A rational between two named points is decided: sat reads some value of
 # each point, and c < d leaves room for o1.
 add_repl_test(sat_cmd-stream_between_named_points_is_sat
