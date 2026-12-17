@@ -3638,8 +3638,15 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 
 	// The value of template @p q at index @p i: the rules applied in
 	// rounds as the unfolding applies them (apply_in_round), to
-	// saturation, the residual references checked, normalized.
-	auto value_at = [&](size_t q, size_t i) -> result<tref> {
+	// saturation, the residual references checked, normalized. The value
+	// of a call that is known is put in for it, so that a value takes one
+	// round of the rules; with @p full the call is unfolded in full
+	// instead, down to the fixed-index rules: the value is the same up to
+	// equivalence, and it is the form that value has always been printed
+	// in (see the results below).
+	auto value_at = [&](size_t q, size_t i, bool full = false)
+		-> result<tref>
+	{
 		result<tref> r;
 		tref current = q ? at_index(q, i)
 			: build_enumerated_main_step<node>(form, i, offset_arity);
@@ -3658,10 +3665,12 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				current = apply_in_round(ri, prev);
 				if (tau::get(current) != tau::get(prev)) {
 					changed = step_changed = true;
-					// a call whose value is known is that value
-					// (the fixed point call is unfolded in full, so
-					// that its printed value is the one it was)
-					if (q && !known_values.empty())
+					// a call whose value is known is that value (also
+					// the fixed point call's own earlier values: its
+					// state needs the class of each value, not its
+					// form, and an unfolding at each index down to
+					// index 0 takes i rounds, i^2 over the search)
+					if (!full && !known_values.empty())
 						current = put_in_known(current);
 				}
 			}
@@ -4246,7 +4255,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		}
 		return nullptr;
 	};
-	trefs values; // of the call, from `start` on
 	std::vector<std::vector<size_t>> classes(tmpl.size());
 	std::map<std::vector<size_t>, size_t> states; // to its first index
 	for (size_t i = start; ; ++i) {
@@ -4270,7 +4278,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 						TAU_TO_STR(oc))},
 					 {label::name, truncate_for_message(
 						TAU_TO_STR(form))}});
-			if (q == 0) values.push_back(v);
 			TAU_TRY(size_t cls, class_of(q, v));
 			classes[q].push_back(cls);
 			// A template of a relation that selects its rule by its
@@ -4308,8 +4315,11 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		for (size_t k = from; k != i; ++k)
 			fixed = fixed && classes[0][k - start]
 				== classes[0][i - start];
-		tref now = values[i - start], before = values[i - 1 - start];
+		// The value that is returned is unfolded in full, once: the
+		// values the search compared are equivalent to it, but it is
+		// the form the unfolding has always given, which is printed.
 		if (fixed) {
+			TAU_TRY(tref before, value_at(0, i - 1, true));
 			LOG_DEBUG << "Fixed point reached at step " << LOG_VAL(i)
 				<< ": " << LOG_FM(before);
 			LOG_TRACE << "calculate_fixed_point/result: "
@@ -4317,12 +4327,14 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			return r.with_value(before);
 		}
 		if (last) {
+			TAU_TRY(tref before, value_at(0, i - 1, true));
 			LOG_DEBUG << "Loop without fixed point at step "
 				<< LOG_VAL(i) << ", returning its last value: "
 				<< LOG_FM(before);
 			return r.with_value(before);
 		}
 		if (first) {
+			TAU_TRY(tref now, value_at(0, i, true));
 			LOG_DEBUG << "Loop without fixed point at step "
 				<< LOG_VAL(i) << ", returning its first value: "
 				<< LOG_FM(now);
