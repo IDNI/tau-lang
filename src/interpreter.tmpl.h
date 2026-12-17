@@ -8862,54 +8862,63 @@ result<typename interpreter<node>::update_plan>
 		trefs base = {};
 		trefs running = {};
 	};
+	std::unordered_set<tref> refuted;
+	// Whether some candidate was skipped without being refuted: no update
+	// is then "undecided", not "unsat".
+	bool undecided = false;
 	std::vector<candidate> candidates;
-	{
-		// The always and the sometimes statements of a conjunction of
-		// them (the conjunctions nested in any way); false when a
-		// conjunct is of another kind, such as a disjunction or an
-		// until, whose statements are not the formula's own.
-		auto statements = [](tref f, trefs& alws, trefs& sts) {
-			bool only = true;
-			std::function<void(tref)> walk = [&](tref n) {
-				const auto& t = tau::get(n);
-				if (t.child_is(tau::wff_and)) {
-					walk(t[0].first());
-					walk(t[0].second());
-				} else if (t.child_is(tau::wff_always))
-					alws.push_back(n);
-				else if (t.child_is(tau::wff_sometimes))
-					sts.push_back(n);
-				else if (!t.equals_T()) only = false;
-			};
-			walk(f);
-			return only;
+	// The always and the sometimes statements of a conjunction of them
+	// (the conjunctions nested in any way); false when a conjunct is of
+	// another kind, such as a disjunction or an until, whose statements
+	// are not the formula's own.
+	auto statements = [](tref f, trefs& alws, trefs& sts) {
+		bool only = true;
+		std::function<void(tref)> walk = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.child_is(tau::wff_and)) {
+				walk(t[0].first());
+				walk(t[0].second());
+			} else if (t.child_is(tau::wff_always))
+				alws.push_back(n);
+			else if (t.child_is(tau::wff_sometimes))
+				sts.push_back(n);
+			else if (!t.equals_T()) only = false;
 		};
+		walk(f);
+		return only;
+	};
+	// shared by the revisions of every update clause: a candidate one of
+	// them already gave is not played again
+	std::unordered_set<tref> seen;
+	// The candidates of `alternatives`, the revision by the update clause
+	// `clause`, in order.
+	auto revision_candidates = [&](const htrefs& alternatives, tref clause) {
+		std::vector<candidate> out;
 		// The goals of the update clause the revision conjoined are its
 		// direct sometimes statements; every eventuality in it, nested
 		// ones such as the F of `G F p` included, is the update's own,
 		// and any other goal of an alternative is a running one.
 		trefs update_alws, update_goals, update_eventualities;
-		const bool update_of_statements = revised_clause
-			&& statements(revised_clause, update_alws, update_goals);
+		const bool update_of_statements = clause
+			&& statements(clause, update_alws, update_goals);
 		if (update_of_statements)
-			update_eventualities = tau::get(revised_clause).select_top(
+			update_eventualities = tau::get(clause).select_top(
 				is_child<node, tau::wff_sometimes>);
-		std::unordered_set<tref> seen;
-		auto add = [&](tref c, tref source, bool last_resort = false,
-			trefs base = {}, trefs running = {})
+		auto add = [&](tref c, tref source, trefs base = {},
+			trefs running = {})
 		{
 			if (c && seen.insert(c).second)
-				candidates.push_back({ c, source, last_resort,
-					std::move(base), std::move(running) });
+				out.push_back({ c, source, false, std::move(base),
+					std::move(running) });
 		};
-		for (const htref& alt_h : revision)
+		for (const htref& alt_h : alternatives)
 			add(with_kept(alt_h->get()), nullptr);
 		// Every always statement of the alternative with the update's
 		// goals: built only when the alternative and the update clause
 		// are conjunctions of always and sometimes statements, as a
 		// statement under a disjunction or an F is none of theirs. Any
 		// other alternative is tried intact only.
-		if (update_of_statements) for (const htref& alt_h : revision) {
+		if (update_of_statements) for (const htref& alt_h : alternatives) {
 			tref alt = alt_h->get();
 			trefs alws, sts;
 			if (!statements(alt, alws, sts)) continue;
@@ -8928,14 +8937,80 @@ result<typename interpreter<node>::update_plan>
 						running.push_back(st);
 			if (!parts.empty())
 				add(with_kept(build_wff_and<node>(parts)),
-					with_kept(alt), false, parts,
-					std::move(running));
+					with_kept(alt), parts, std::move(running));
 		}
-		// Last, the update with the parts it does not touch: when the data
-		// game refutes every alternative of the revision, a realizable
-		// update is still applied.
-		add(with_kept(shifted_update), nullptr, true);
+		return out;
+	};
+	candidates = revision_candidates(revision, revised_clause);
+	// Last, the update with the parts it does not touch: when the data
+	// game refutes every alternative of the revision by every update
+	// clause, a realizable update is still applied.
+	if (tref last = with_kept(shifted_update); seen.insert(last).second)
+		candidates.push_back({ last, nullptr, true });
+	// The update clauses after the one the revision conjoined, in the
+	// order pointwise_revision reads them (the paths of the normalized
+	// update): it revises by the first clause that gives a revision, so
+	// these are the ones it did not try. None when the revision read the
+	// update as a whole.
+	trefs later_clauses;
+	if (revised && revised_clause && !nothing_to_revise) {
+		TAU_TRY(tref normalized, normalizer<node>(shifted_update));
+		trefs clauses;
+		for (tref c : expression_paths<node>(normalized))
+			clauses.push_back(c);
+		auto at = std::ranges::find(clauses, revised_clause);
+		if (at != clauses.end())
+			later_clauses.assign(std::next(at), clauses.end());
 	}
+	size_t next_clause = 0;
+	// the setting the revision above was made under, which the games
+	// below change
+	const bool revision_from_later_step = ltl_played_from_later_step;
+	// When the data game has refuted every candidate so far, the revision
+	// by the next update clause that gives one keeps the running parts the
+	// update alone drops: its candidates go in at position `at`, before
+	// the update alone. False when no clause gives more candidates, or
+	// when the revision by a clause fails without refuting it: the update
+	// alone is then no fallback the revision would have reached, and the
+	// search stops undecided.
+	auto revise_next = [&](size_t at) {
+		while (next_clause < later_clauses.size()) {
+			tref c = later_clauses[next_clause++];
+			LOG_DEBUG << "Every candidate of the revision was refuted; "
+				"revising by the next update clause: " << LOG_FM(c);
+			tref by = nullptr;
+			auto next_r = [&] {
+				struct restore_t {
+					bool outer;
+					~restore_t() { ltl_played_from_later_step = outer; }
+				} restore{ ltl_played_from_later_step };
+				ltl_played_from_later_step = revision_from_later_step;
+				return pointwise_revision(
+					htrefs{ tree<node>::geth(revised_part) }, c,
+					time_point, false, &by);
+			}();
+			if ((!next_r.has_value() || next_r.has_error())
+				&& !report_refutes(next_r.report()))
+			{
+				failures.emplace_back(c, std::move(next_r).report());
+				undecided = true;
+				return false;
+			}
+			if (!next_r.has_value() || !next_r.value().has_value()) {
+				failures.emplace_back(c, std::move(next_r).report());
+				continue;
+			}
+			htrefs next_revision = std::move(*next_r.value());
+			r.append(std::move(next_r).report());
+			auto more = revision_candidates(next_revision, by ? by : c);
+			if (more.empty()) continue;
+			candidates.insert(candidates.begin()
+				+ static_cast<std::ptrdiff_t>(at),
+				more.begin(), more.end());
+			return true;
+		}
+		return false;
+	};
 	// A candidate the data game does not decide may still have a strategy
 	// another route gives as a safety formula (the qlt synthesis of a
 	// plain safety update, say): the run then executes that formula, from
@@ -9094,10 +9169,6 @@ result<typename interpreter<node>::update_plan>
 		failures.emplace_back(alt, std::move(normalized_rep));
 		return std::nullopt;
 	};
-	std::unordered_set<tref> refuted;
-	// Whether some candidate was skipped without being refuted: no update
-	// is then "undecided", not "unsat".
-	bool undecided = false;
 	// An E keeps its witness outputs apart from those of the run: the
 	// reduction numbers them past every w_<n> the run or the candidate
 	// names.
@@ -9262,16 +9333,22 @@ result<typename interpreter<node>::update_plan>
 		auto with_warm_up = won->start_from(*prior);
 		return with_warm_up.has_value() && with_warm_up.value();
 	};
-	for (size_t ci = 0; ci < candidates.size(); ++ci) {
+	for (size_t ci = 0;; ++ci) {
+		if (!candidate_witnesses.empty()) {
+			ctx = entry_ctx;
+			candidate_witnesses.clear();
+		}
+		// every candidate so far is refuted: the revision by the next
+		// update clause comes before the update alone (an undecided
+		// candidate stops the search, as it skips the update alone)
+		if ((ci == candidates.size() || candidates[ci].last_resort)
+			&& !undecided) revise_next(ci);
+		if (ci >= candidates.size()) break;
 		// a copy: a candidate may be inserted after this one
 		const candidate cand = candidates[ci];
 		tref given = cand.fm;
 		const tref keeps_goals = cand.keeps_goals;
 		const bool last_resort = cand.last_resort;
-		if (!candidate_witnesses.empty()) {
-			ctx = entry_ctx;
-			candidate_witnesses.clear();
-		}
 		LOG_DEBUG << "Revised spec candidate for the data game: "
 			<< LOG_FM(given);
 		if (last_resort && undecided) {
