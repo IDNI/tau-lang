@@ -91,10 +91,25 @@ struct definitions {
 		auto untyped = [&do_untype](const htref& h) {
 			return pre_order<node>(h->get()).apply_unique(do_untype);
 		};
-		tref key = untyped(head);
+		// The REPL registers a head as written (a bare reference) and
+		// again after type inference (wrapped in bf > bf_ref or wff >
+		// wff_ref): compare the references, so the typed rule replaces
+		// the provisional one instead of standing beside it.
+		auto as_ref = [](tref n) {
+			while (n && !tau::get(n).is(tau::ref)) {
+				const auto& t = tau::get(n);
+				if (t.children_size() != 1 || !(t.is(tau::bf)
+					|| t.is(tau::bf_ref) || t.is(tau::wff)
+					|| t.is(tau::wff_ref))) break;
+				n = t.first();
+			}
+			return n;
+		};
+		tref key = as_ref(untyped(head));
 		// Check if rule is updated
 		for (size_t i = 0; i < heads.size(); ++i) {
-			if (same_definition_head<node>(untyped(heads[i]), key)) {
+			if (same_definition_head<node>(as_ref(untyped(heads[i])), key))
+			{
 				// update definition
 				heads[i] = head;
 				bodies[i] = body;
