@@ -269,18 +269,18 @@ add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl <:x>:bv[1] = <:x>:b
 
 # An atom normalization cannot decide leaves the verdict UNKNOWN, and the
 # UNKNOWN names the undecided check, not a consistency cap. The atom reads a
-# tau block that reads a qlt constant and an sbf constant at every step,
-# whose condition no decision computes (the qlt constant has no listed order
-# types beside the sbf one).
+# tau block that reads a qlt constant and an sbf constant at every step under
+# a path quantifier, whose condition no decision computes (the path E picks
+# is not held to one value of the sbf constant).
 add_repl_test(ltl_decisions_cmd-undecided_atom_names_the_feasibility_check
-	"realizable F(o1[t]:tau & { always (i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau != 0)"
+	"fragment ctl_star. realizable F(o1[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
 	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt qlt sbf)
 # An undecided atom beside the retired consistency option set to 1, which used
 # to add "a consistency cap skipped checks" and the options of the cap: the
 # UNKNOWN names the undecided check alone.
 add_repl_test(ltl_decisions_cmd-undecided_atom_names_no_cap_with_the_retired_option
-	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:tau & { always (i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau != 0)"
+	"fragment ctl_star. realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
 	FLAGS -c false --max-consistency-subsets 1 NO_TRACE FAIL_REGEX "consistency cap|max-consistency-subsets" REQUIRES ltlsynt qlt sbf)
 # A rational between two named points is decided: realizable reads some
@@ -305,7 +305,7 @@ add_repl_test(ltl_decisions_cmd-fall_over_arithmetic_is_decided
 # The checks that gave no answer explain that UNKNOWN: each is named ahead of
 # the closing line.
 add_repl_test(ltl_decisions_cmd-undecided_atom_lists_the_undecided_checks
-	"realizable F(o1[t]:tau & { always (i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau != 0)"
+	"fragment ctl_star. realizable F(o1[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
 	"UNKNOWN: normalization could not decide .*UNKNOWN: unrealizable only because a feasibility check gave no answer"
 	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt sbf)
 # A feasibility check that gives no answer is an attempt: when the decision

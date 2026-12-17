@@ -1182,11 +1182,11 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 	}
 
 	// A tau block that reads a qlt constant and an sbf constant at every
-	// step: no decision computes its condition (the qlt constant has no
-	// listed order types beside the sbf one).
+	// step under a path quantifier: no decision computes its condition (the
+	// path E picks is not held to one value of the sbf constant).
 	TEST_CASE("an undecided atom is feasible, not infeasible") {
-		tref fm = spec_main("F (o19[t]:tau & { always (i1[t]:qlt"
-			" > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau != 0).");
+		tref fm = spec_main("F (o19[t]:tau & { E(G(i1[t]:qlt"
+			" > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0).");
 		REQUIRE(fm != nullptr);
 		auto atoms = extract_data_atoms<node_t>(fm);
 		REQUIRE(atoms.size() == 1);

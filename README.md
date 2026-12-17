@@ -3966,15 +3966,18 @@ o1[t]:qlt < {2}:qlt) }:tau` is empty exactly for `<:c>:qlt >= {2}:qlt`);
 and over any other type, a bitvector under `bv-widening` among them
 (`{ always (i1[t]:sbf & <:c> = 0) }:tau`, nonempty only for `<:c> = 0`),
 the data game of that part, which holds the constant at one value for the
-whole play, gives the values it has a program for. Where none of these
+whole play, gives the values it has a program for. A `qlt` constant beside
+a constant of another type with infinitely many values is read at one value
+of each of its order types, and at each the other constant gets its
+condition as above. Where none of these
 gives an exact condition, the block is not supported yet: a decision that
-needs its condition answers `UNKNOWN`, and a run whose specification keeps
+needs its condition answers `UNKNOWN`, its message naming the step that
+gave none, and a run whose specification keeps
 such a block is refused before its first step. An update whose block reads
 a constant the update brings is declined. Neither is a condition given
 where the part with streams reads a constant of a type with infinitely
 many values under a path quantifier `A`/`E`, or a `qlt` constant whose
-order types are not listed (beside a constant of another type with
-infinitely many values): there the answer is `UNKNOWN` too. Any other
+order types are not listed: there the answer is `UNKNOWN` too. Any other
 constant of a type with infinitely many values is held as one value fixed
 at step 0 on every path. A complement or union over inputs that reads it
 is decided as above, when it is nonempty for every value or by the

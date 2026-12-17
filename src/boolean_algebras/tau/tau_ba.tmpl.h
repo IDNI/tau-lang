@@ -1738,6 +1738,68 @@ static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 	return cells;
 }
 
+// The condition on the constants of the program set @p expr that @p values
+// leaves without a value, under which it has no program: what the routes
+// of tau_zero_condition for a constant of infinitely many values give,
+// once the constants in @p values are fixed in the literals. T when its
+// compiled specification is unrealizable (then at every value of them), F
+// when it is shown realizable for every value (realizable_for_every_value),
+// else `!W`, W the values the data game of that specification is won for,
+// which holds the constants rigid (ltl_data_game_constants_condition).
+// Nullopt where no such condition is given: a literal holds a path
+// quantifier or a semantic negation, which reads a constant afresh where
+// the compiled specification holds it at one value; the traces are finite,
+// which the data game does not play; or the game gives no exact W.
+template <typename node>
+static result<std::optional<tref>> empty_for_rigid_constants(
+	const program_set_expr<node>& expr, const subtree_map<node, tref>& values)
+{
+	using tau = tree<node>;
+	using expr_t = program_set_expr<node>;
+	result<std::optional<tref>> r;
+	// A constant can sit in the body of a definition a literal calls: the
+	// values go in once the calls are expanded (program_set_realizable).
+	TAU_TRY(auto expanded, program_set_detail::map_literals<node>(
+		expr, program_set_detail::expand_literal<node>));
+	auto branches = [](const auto& self, const expr_t& y) -> bool {
+		if (y.op == expr_t::kind::literal)
+			return tau_lang::has_ctl_star_operators<node>(y.spec);
+		return std::ranges::any_of(y.args,
+			[&](const expr_t& a) { return self(self, a); });
+	};
+	if (branches(branches, expanded)) return r.with_value(std::nullopt);
+	TAU_TRY(auto compiled, compile_program_set<node>(
+		program_set_with_values<node>(expanded, values)));
+	TAU_TRY(bool some, api<node>::decide_realizable(compiled.formula));
+	if (!some) return r.with_value(std::optional<tref>(tau::_T()));
+	TAU_TRY(bool every, realizable_for_every_value<node>(
+		compiled.formula, compiled.parameters));
+	if (every) return r.with_value(std::optional<tref>(tau::_F()));
+	if (ltl_finite_routing()) return r.with_value(std::nullopt);
+	auto by_data_game = [&]() -> result<tref> {
+		result<tref> r;
+		TAU_TRY(tref target,
+			api<node>::realizability_target(compiled.formula));
+		auto w = r.merge_take(
+			ltl_data_game_constants_condition<node>(target));
+		if (!w) return r;
+		return r.with_value(*w);
+	};
+	auto won = by_data_game();
+	if (won.has_value() && won.value()) {
+		tref w = won.value();
+		r.append(std::move(won).report());
+		return r.with_value(std::optional<tref>(
+			tau::get(w).equals_T() ? tau::_F()
+			: tau::get(w).equals_F() ? tau::_T()
+			: tau::build_wff_neg(w)));
+	}
+	append_rejected_candidate(r, "the data game gives no exact condition "
+		"on the constants", TAU_TO_STR(compiled.formula),
+		std::move(won).report());
+	return r.with_value(std::nullopt);
+}
+
 // The condition on the constants of the program set @p expr under which it
 // has no program, when every constant has finitely many values
 // (finite_value_count) or is a point of a dense order: the disjunction,
@@ -1752,18 +1814,25 @@ static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 // part. The decisions poll the limits, and so does the walk over the
 // assignments, which grows with the product of the numbers of values and
 // cells. Nullopt when a constant has neither, or its cells are not listed.
+// With @p rigid_rest, a constant that has neither is not listed but left a
+// constant, and each assignment of the others is joined with the
+// condition on those left under which the set is then empty
+// (empty_for_rigid_constants); nullopt where that gives none.
 template <typename node>
 static result<std::optional<tref>> empty_at_values(
-	const program_set_expr<node>& expr)
+	const program_set_expr<node>& expr, bool rigid_rest = false)
 {
 	using tau = tree<node>;
 	result<std::optional<tref>> r;
-	const auto params = program_set_parameters<node>(expr);
+	std::vector<program_set_parameter<node>> params;
+	bool rest = false;
+	for (const auto& p : program_set_parameters<node>(expr))
+		if (finite_value_count<node>(p.type)
+			|| pack_type_is_dense_order<node>(p.type))
+				params.push_back(p);
+		else if (rigid_rest) rest = true;
+		else return r.with_value(std::nullopt);
 	if (params.empty()) return r.with_value(std::nullopt);
-	for (const auto& p : params)
-		if (!finite_value_count<node>(p.type)
-			&& !pack_type_is_dense_order<node>(p.type))
-				return r.with_value(std::nullopt);
 	tref empty_at = tau::_F();
 	bool every_assignment_empty = true;
 	subtree_map<node, tref> values;
@@ -1777,6 +1846,18 @@ static result<std::optional<tref>> empty_at_values(
 		result<bool> r;
 		if (i == params.size()) {
 			poll_limits();
+			if (rest) {
+				TAU_TRY(auto e,
+					empty_for_rigid_constants<node>(expr, values));
+				if (!e) return r.with_value(false);
+				if (!tau::get(*e).equals_T())
+					every_assignment_empty = false;
+				if (!tau::get(*e).equals_F())
+					empty_at = tau::build_wff_or(empty_at,
+						tau::get(*e).equals_T() ? here
+						: tau::build_wff_and(here, *e));
+				return r.with_value(true);
+			}
 			TAU_TRY(bool nonempty,
 				api<node>::program_set_realizable(expr, values));
 			if (nonempty) every_assignment_empty = false;
@@ -1859,13 +1940,17 @@ static result<std::optional<tref>> empty_at_values(
  *   `!(ex xs P)` or `!W`; where that game gives no exact W the condition
  *   is not expressed and the result is an error. R with a qlt constant, a
  *   path quantifier, a semantic negation or a program-set term with
- *   inputs is read at each assignment first; a qlt constant or a path
- *   quantifier not so read gives the error. For other types a semantic
+ *   inputs is read at each assignment first, a constant of another type
+ *   of infinitely many values beside a qlt one left a constant with the
+ *   condition the routes above give it at each assignment
+ *   (empty_for_rigid_constants); a qlt constant or a path quantifier not
+ *   so read gives the error. For other types a semantic
  *   negation that reads a constant is then replaced by its truth value
  *   where that is the same at every value, else by the condition on the
  *   constants under which it holds, as the data game of its operand gives
  *   it (rigid_semantic_negations), and R, so replaced, and a term with
  *   inputs are read as above; a negation with neither gives the error.
+ * Each error names the route that gave no condition.
  * P and R sharing a free variable other than a constant makes P empty and R
  * the whole spec, and so does a qlt constant read with a temporal
  * operator (omcat_constant_in_time). Inside a run's step or update
@@ -1913,7 +1998,8 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	refusal_cache_t& refusals = finite ? refusal_fin : refusal_inf;
 	tref refusal_key = x.term ? element_term_tree(x) : key;
 	const bool keep_refusal = x.term ? refusal_key != nullptr : memoize;
-	auto unsupported_error = [&]() {
+	// @p why names the route that gave no condition.
+	auto unsupported_error = [&](std::string_view why = {}) {
 		if (keep_refusal) {
 			auto it = refusals.find(refusal_key);
 			if (it != refusals.end()) return r.with_error(
@@ -1925,6 +2011,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 			"value of an uninterpreted constant it reads together "
 			"with streams; this condition on the constant is not "
 			"supported yet";
+		if (!why.empty()) ss << ": " << why;
 		if (keep_refusal) {
 			pin_decided_key<node>(refusal_key);
 			refusals.insert_or_assign(refusal_key, ss.str());
@@ -1982,8 +2069,12 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	// each cell (empty_at_values): the condition under which the element
 	// is empty, or nullopt when a constant has neither or no name for its
 	// values. A value is part of the literals, so no decision has a
-	// constant to keep rigid.
-	auto by_values = [&]() -> result<std::optional<tref>> {
+	// constant to keep rigid. With @p rigid_rest, the constants of other
+	// types are left constants, and each assignment is joined with their
+	// condition (empty_at_values).
+	auto by_values = [&](bool rigid_rest = false)
+		-> result<std::optional<tref>>
+	{
 		result<std::optional<tref>> r;
 		// The compile names its hidden streams `w_ps...`: a session
 		// declaration of such a name must not reach the proof.
@@ -1991,7 +2082,8 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 			return n.starts_with("w_ps"); });
 		auto expr = program_set_of_term<node>(element_term(*re));
 		if (!expr.has_value()) return r.with_value(std::nullopt);
-		TAU_TRY(auto empty_at, empty_at_values<node>(expr.value()));
+		TAU_TRY(auto empty_at, empty_at_values<node>(expr.value(),
+			rigid_rest));
 		if (!empty_at) return r.with_value(std::nullopt);
 		if (tau::get(*empty_at).equals_T() || tau::get(*empty_at).equals_F())
 			return r.with_value(std::optional<tref>(
@@ -2018,9 +2110,13 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	//   route sets the initial point itself and can find no program for
 	//   a value that has one. Its values are infinitely many, but its
 	//   order types over the ends of the constants of R are finitely
-	//   many, and by_values reads one value of each. Where it cannot,
-	//   no condition is given: none of the routes above or below holds
-	//   such a constant rigid.
+	//   many, and by_values reads one value of each. A constant of
+	//   another type with infinitely many values beside it is left a
+	//   constant there, and at each value of the qlt constant it gets the
+	//   condition the routes below give it (empty_for_rigid_constants),
+	//   unless a path quantifier or a semantic negation reads it. Where
+	//   none is given, no condition is: none of the routes above or below
+	//   holds a qlt constant rigid.
 	if (r_reads) {
 		tref rf = rest[0] ? conjunction<node>(rest) : element_main(x);
 		const bool input_term = has_input_term(x);
@@ -2037,25 +2133,46 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 					&& pack_type_is_non_aba_omcat<node>(
 						t.get_ba_type()); });
 		if (omcat || input_term || path_quantifier || semantic_negation) {
-			auto cond = by_values();
+			auto cond = by_values(omcat && !path_quantifier);
 			if (!cond.has_value()) {
 				(void)r.merge_take(std::move(cond));
 				return r;
 			}
 			if (cond.value()) return r.with_value(done(*cond.value()));
+			if (path_quantifier) return unsupported_error(
+				"a path quantifier reads it, and the path it picks is "
+				"not held to one value of the constant");
 			// the routes below hold no qlt constant rigid
-			if (omcat || path_quantifier) return unsupported_error();
+			if (omcat) return unsupported_error(
+				"its qlt constant is read at one value of each of its "
+				"order types, and these are not listed, or at one of them "
+				"a constant of another type of infinitely many values "
+				"gets no exact condition");
 			if (input_term) {
 				if (term_literal_branches<BAs...>(x))
-					return unsupported_error();
+					return unsupported_error(
+						"a set of its term over inputs holds a path "
+						"quantifier or a semantic negation, which reads "
+						"the constant afresh where the compiled term "
+						"holds it at one value");
 			} else {
-				if (ltl_finite_routing()) return unsupported_error();
+				if (ltl_finite_routing()) return unsupported_error(
+					"a semantic negation reads it, and over finite "
+					"traces no decision gives the values its operand "
+					"is realizable for (the data game that gives them "
+					"plays infinite traces)");
 				auto resolved = rigid_semantic_negations<BAs...>(rf);
 				if (!resolved.has_value()) {
 					(void)r.merge_take(std::move(resolved));
 					return r;
 				}
-				if (!resolved.value()) return unsupported_error();
+				if (!resolved.value()) return unsupported_error(
+					"a semantic negation reads it whose truth is not "
+					"one condition on the constant: it lies under a "
+					"data quantifier, its operand holds a path "
+					"quantifier, a definition, a free variable or a "
+					"block that reads the constant, or the data game "
+					"of its operand gives no exact values");
 				LOG_DEBUG << "Semantic negations that read a constant "
 					"replaced: " << LOG_FM(*resolved.value());
 				re.emplace(*resolved.value());
@@ -2130,7 +2247,12 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	append_rejected_candidate(r, "the data game gives no exact condition "
 		"on the constants", TAU_TO_STR(element_term(*re)),
 		std::move(won).report(), false);
-	return unsupported_error();
+	if (finite) return unsupported_error("over finite traces no decision "
+		"gives the values its part with streams has a program for (the "
+		"data game that gives them plays infinite traces)");
+	return unsupported_error("the data game of its part with streams, "
+		"which holds the constant rigid, gives no exact set of values it "
+		"has a program for");
 }
 
 /**
