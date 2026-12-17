@@ -95,14 +95,13 @@ bool names_candidate(const report& rep, std::string_view msg) {
 #if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF) \
 	&& defined(TAU_PACK_HAS_BA_QLT)
 // Two formulas normalization leaves undecided: a tau block that reads a qlt
-// constant and an sbf constant at every step, whose condition no decision
-// computes (the order types of the qlt constant are listed only beside
-// constants of finitely many values or of a dense order, and no other route
-// holds a qlt constant rigid).
+// constant and an sbf constant at every step under a path quantifier, whose
+// condition no decision computes (the path E picks is not held to one value
+// of the sbf constant, and no other route holds a qlt constant rigid).
 const std::string undecided_a =
-	"({ always (i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau != 0)";
+	"({ E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)";
 const std::string undecided_b =
-	"({ always (i2[t]:qlt > <:e>:qlt && i4[t]:sbf & <:f>:sbf = 0) }:tau != 0)";
+	"({ E(G(i2[t]:qlt > <:e>:qlt && i4[t]:sbf & <:f>:sbf = 0)) }:tau != 0)";
 #endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF && TAU_PACK_HAS_BA_QLT
 
 #ifdef TAU_PACK_HAS_BA_QLT
