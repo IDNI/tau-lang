@@ -361,10 +361,15 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 		return pre_order<node>(n).apply_unique(do_untype);
 	};
 	const tref key = untyped(head);
+	// Only a registered head of the hash of the new one can be of its
+	// head: the others are kept without being untyped and compared.
+	const size_t hash = definition_head_hash<node>(head);
 	rewriter::rules rules;
 	for (const auto& rule : registered)
-		if (!same_definition_head<node>(untyped(rule.first->get()), key))
-			rules.push_back(rule);
+		if (definition_head_hash<node>(rule.first->get()) != hash
+			|| !same_definition_head<node>(
+				untyped(rule.first->get()), key))
+					rules.push_back(rule);
 	const rewriter::rule rule{ tau::geth(head), tau::geth(body) };
 	if (tref ref = unwrap_to_ref<node>(head); ref) {
 		const rr_sig sig = get_rr_sig<node>(ref);
