@@ -108,8 +108,10 @@ std::optional<bool> condition_at(tref cond, tref value, size_t tid) {
 			&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
 		m.emplace(c, value);
 	REQUIRE_FALSE(m.empty());
-	return pack_decide_closed<node_t>(tid,
+	auto v = pack_decide_closed<node_t>(tid,
 		rewriter::replace<node_t>(cond, m));
+	REQUIRE(v.has_value());
+	return v.value();
 }
 
 } // namespace

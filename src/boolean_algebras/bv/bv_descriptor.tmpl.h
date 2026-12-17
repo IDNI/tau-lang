@@ -184,7 +184,8 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	// Optional capabilities: bv brings its own decision procedure, so generic
-	// code asks the pack for one rather than naming solve_bv/is_bv_formula_sat.
+	// code asks the pack for one rather than naming solve_bv or
+	// bv_formula_sat_status.
 
 	/**
 	 * @brief Solve @p form with bv's own solver.
@@ -233,34 +234,53 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
+	 * @brief Satisfiability of @p form after its exact arithmetic is
+	 * widened: true, false, or nullopt when cvc5 gives up (a spent time
+	 * budget) or the translation declines the formula.
+	 *
+	 * A widening refusal (a width past the widest type) and a translation
+	 * error are the result's error, never "unsatisfiable" or "undecided":
+	 * a caller that must answer reports the cause.
+	 */
+	static result<std::optional<bool>> sat_status_or_error(tref form) {
+		result<std::optional<bool>> r;
+		// Exact arithmetic must see the widened atoms before cvc5 does.
+		TAU_TRY(form, widen_arithmetic(form));
+		TAU_TRY(auto status, bv_formula_sat_status<node_t>(form));
+		if (status == bv_sat_status::sat) return r.with_value(true);
+		if (status == bv_sat_status::unsat) return r.with_value(false);
+		return r.with_value(std::optional<bool>{});
+	}
+
+	/**
 	 * @brief Definite satisfiability of @p form, or nullopt when undecided.
 	 *
 	 * cvc5 answering unknown, and translation failing, both mean "no definite
 	 * answer" -- never "unsatisfiable".
 	 */
-	// Exact arithmetic must see the widened atoms before cvc5 does.
 	// A probe: every caller of pack_sat_status reads nullopt as "decide it
 	// the long way", and that way runs solve(), which reports a widening
 	// refusal (a width past the widest type) or a
 	// translation error. Answering undecided
 	// here loses no failure the user can see.
 	static std::optional<bool> sat_status(tref form) {
-		form = widen_arithmetic(form).value_or(nullptr);
-		if (!form) return std::nullopt;
-		auto status = bv_formula_sat_status<node_t>(form).value_or(std::nullopt);
-		if (status == bv_sat_status::sat) return true;
-		if (status == bv_sat_status::unsat) return false;
-		return std::nullopt;
+		return sat_status_or_error(form).value_or(std::nullopt);
 	}
 
 	/**
 	 * @brief The truth of the closed bitvector formula @p form, decided
 	 * whole by its bits or cvc5 whatever its quantifier prefix; nullopt
-	 * when the formula is not bv's or the decision is undecided.
+	 * when the formula is not bv's or cvc5 gives up.
 	 */
-	static std::optional<bool> decide_closed(tref form) {
-		if (!can_solve(form)) return std::nullopt;
-		return sat_status(form);
+	// No long way follows a closed decision: the data game's regions and
+	// the interpreter answer from it alone, so a widening refusal or a
+	// translation error is the result's error, for them to report as the
+	// cause, not an undecided answer that hides it.
+	static result<std::optional<bool>> decide_closed(tref form) {
+		if (!can_solve(form))
+			return result<std::optional<bool>>{}.with_value(
+				std::optional<bool>{});
+		return sat_status_or_error(form);
 	}
 	/// decide_closed reads a formula over several widths at once: each
 	/// width is a sort of its own in the bits and in cvc5.

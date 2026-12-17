@@ -1217,31 +1217,6 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	return memo(result);
 }
 
-/** @internal @copydoc is_bv_formula_sat @endinternal */
-template <NodeType node>
-bool is_bv_formula_sat(tref form) {
-	// Collapses unknown and translation failure into false, same as unsat.
-	// Callers that would otherwise assert the formula is definitely false
-	// on a false return here must use bv_formula_sat_status instead and
-	// treat unknown/nullopt as "cannot decide".
-	return bv_formula_sat_status<node>(form).value_or(std::nullopt)
-		== bv_sat_status::sat;
-}
-
-/** @internal @copydoc is_bv_formula_unsat @endinternal */
-template <NodeType node>
-bool is_bv_formula_unsat(tref form) {
-	return bv_formula_sat_status<node>(form).value_or(std::nullopt)
-		== bv_sat_status::unsat;
-}
-
-/** @internal @copydoc is_bv_formula_valid @endinternal */
-template <NodeType node>
-bool is_bv_formula_valid(tref form) {
-	using tau = tree<node>;
-	return is_bv_formula_unsat<node>(tau::build_wff_neg(form));
-}
-
 /**
  * @internal
  * @brief The model of @p expr, one value per entry of @p free_vars.

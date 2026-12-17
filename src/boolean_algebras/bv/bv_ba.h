@@ -23,8 +23,6 @@
  * Advanced Methods:
  * - bv_eval_node: Translates a (bv) tau tree to a cvc5 term.
  * - bv_formula_sat_status: Decides satisfiability, keeping unknown apart.
- * - is_bv_formula_sat / is_bv_formula_unsat / is_bv_formula_valid: bool
- *   collapses of bv_formula_sat_status (see each for how unknown answers).
  * - solve_bv: Attempts to solve a bit-vector formula, returning an optional solution.
  * - parse_bv: Parses a string into a bit-vector constant with type information.
  *
@@ -356,11 +354,7 @@ enum class bv_sat_status { sat, unsat, unknown };
  * and from translation failure (the formula could not be turned into a
  * cvc5 term at all -- returned as nullopt, never as bv_sat_status::unknown).
  *
- * is_bv_formula_sat below collapses this to a bool for callers that only
- * care about "is it definitely sat", treating unknown and translation
- * failure the same as unsat; callers that would otherwise assert a formula
- * is definitely false based on "not sat" should use this instead and treat
- * unknown/nullopt as "cannot decide", not as unsat.
+ * A caller reads unknown and nullopt as "cannot decide", never as unsat.
  *
  * Obeys `bv_quantifier_free_decision`, `bv_bitblast_max_nodes`,
  * `bv_bitblast_qf_max_nodes`, `bv_bitblast_retry_max_nodes` and
@@ -375,20 +369,6 @@ enum class bv_sat_status { sat, unsat, unknown };
  */
 template <NodeType node>
 result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form);
-
-/**
- * @brief Checks if a given bit-vector formula is satisfiable.
- *
- * This function determines whether the provided bit-vector formula,
- * represented by the parameter `form`, has at least one assignment
- * that makes the formula true (i.e., is satisfiable).
- *
- * @param form The bit-vector formula to be checked for satisfiability.
- * @return true if the formula is satisfiable, false otherwise (including
- * when cvc5 returns unknown, or when translation to cvc5 fails).
- */
-template <NodeType node>
-bool is_bv_formula_sat(tref form);
 
 /**
  * @brief Why `is_bv_solvable_formula` declined a formula, or `ok` if it
@@ -462,35 +442,6 @@ bool is_bv_solvable_formula(tref form);
  */
 template <NodeType node>
 bool has_blasting_residue(tref form);
-
-/**
- * @brief Checks whether a given bit-vector formula is valid, as
- * `is_bv_formula_unsat` of its negation.
- *
- * A false return is not a definite answer: when cvc5 answers unknown for
- * the negation (a timeout included), or the negation cannot be translated,
- * this returns false as well. A caller that must tell "not valid" from
- * "cannot decide" uses `bv_formula_sat_status` on the negation instead.
- *
- * @param form The formula to be checked for validity.
- * @return true iff the negation of @p form is definitely unsatisfiable.
- */
-template <NodeType node>
-bool is_bv_formula_valid(tref form);
-
-/**
- * @brief Checks whether a given bit-vector formula is unsatisfiable.
- *
- * A false return is not a definite answer: a cvc5 unknown (a timeout
- * included) and a translation failure return false as well. A caller that
- * must tell "satisfiable" from "cannot decide" uses `bv_formula_sat_status`
- * instead.
- *
- * @param form The bit-vector formula to be checked for unsatisfiability.
- * @return true iff @p form is definitely unsatisfiable.
- */
-template <NodeType node>
-bool is_bv_formula_unsat(tref form);
 
 /**
  * @brief Solves a boolean algebra problem over bit-vectors.
