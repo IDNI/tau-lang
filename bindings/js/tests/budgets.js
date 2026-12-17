@@ -59,7 +59,7 @@ const FLAG_SETTERS = {
 // never runs and these are not bound.
 const NOT_BOUND = [
 	'set_ltl_algorithm', 'set_ltl_hoa_max_states',
-	'set_ltl_ctl_star_tableau_max_states', 'set_ltl_data_fixpoint_rounds',
+	'set_ltl_ctl_star_tableau_max_states',
 	'set_ltl_self_check_steps', 'set_ltl_strategy_max_states',
 	'set_ltl_fixed_step_split_max_bits', 'set_ltl_max_game_aps',
 	'set_ltl_compositional', 'set_ltl_minimize_strategy',
@@ -125,6 +125,11 @@ function runEverySetter(tau) {
 		&& tau.set_option('ltl-qe-max-vars', '3') === null
 		&& tau.get_option('ltl-qe-max-vars') === null,
 		'ltl-qe-max-vars is no option');
+	// ltl-data-fixpoint-rounds is gone: a data fixpoint has no round cap.
+	check(!tau.option_names().includes('ltl-data-fixpoint-rounds')
+		&& tau.set_option('ltl-data-fixpoint-rounds', '3') === null
+		&& tau.get_option('ltl-data-fixpoint-rounds') === null,
+		'ltl-data-fixpoint-rounds is no option');
 }
 
 function runTrefBudget(tau) {

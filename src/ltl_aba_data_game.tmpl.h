@@ -37,9 +37,26 @@ namespace idni::tau_lang {
 // of the window's values (code_regions); otherwise it is a formula whose
 // quantifiers
 // the normalizer eliminates (formula_regions), and one it leaves standing
-// makes the game undecided. A formula fixpoint need not converge, since the
-// quantifier elimination of an algebra may introduce constants, so its
-// rounds are capped by ltl_data_fixpoint_rounds().
+// makes the game undecided.
+//
+// No fixpoint of the game has a cap on its rounds: only the limits of the
+// command end one early. Every fixpoint ends. A round of an attractor adds
+// to a region only what is not empty, decided on the values (an undecided
+// emptiness fails the regions), never read off the text of the formulas,
+// so the rounds that do not end it grow a region as a set. A region is a
+// set of valuations of the window and of the uninterpreted constants that
+// the formula's constants define, and there are finitely many such sets: a
+// bitvector type is finite; sbf, tau, qint and hsb are atomless Boolean
+// algebras, where such a set is a Boolean combination of equations p = 0,
+// p a Boolean polynomial in the window's values whose coefficients lie in
+// the finite algebra the constants generate (eliminating a quantifier
+// writes no coefficient outside it); qlt is a dense order without
+// operations, where such a set is a union of order types of the values
+// among the constants. Atoms mix types only through casts between
+// bitvector widths, which are finite. So a strictly growing chain of
+// regions is finite, though it can be long: an input that can be lowered
+// by one at every step makes a region grow by one value per round. Only
+// nlang, whose oracle need not answer as one algebra, has no such bound.
 
 enum class data_game_verdict { realizable, unrealizable, undecided };
 
@@ -2027,7 +2044,6 @@ struct data_game_solver {
 	using moves_t = std::vector<std::vector<region>>;
 	R& r;
 	size_t n;
-	size_t max_rounds;
 	bool record;
 	std::vector<std::vector<size_t>> preds;
 	std::vector<int> priority, owner;
@@ -2035,16 +2051,13 @@ struct data_game_solver {
 	// the deadline of the command: past it the command reaches its time
 	// limit
 	std::optional<std::chrono::steady_clock::time_point> deadline;
-	// whether an attractor reached the cap of its rounds
-	bool capped = false;
 
-	// `rounds` caps the rounds of each attractor (0: no cap) and
 	// `keep_strategy` records the system's strategy.
-	data_game_solver(R& regions, const auto& arena, size_t rounds,
+	data_game_solver(R& regions, const auto& arena,
 		bool keep_strategy = false,
 		std::optional<std::chrono::steady_clock::time_point> until = {})
-		: r(regions), n(arena.v.size()), max_rounds(rounds),
-		record(keep_strategy), preds(n), deadline(until)
+		: r(regions), n(arena.v.size()), record(keep_strategy), preds(n),
+		deadline(until)
 	{
 		for (size_t i = 0; i < n; ++i) {
 			priority.push_back(arena.v[i].priority);
@@ -2127,16 +2140,15 @@ struct data_game_solver {
 	// before it. Between the steps of a vertex, the nodes nothing needs
 	// are freed once the table fills, and a step that runs out of nodes is
 	// redone after freeing them when that more than doubled its room.
+	// The rounds end with the first one in which no region grows, and
+	// only then: a region grows only by what is not empty, so the regions
+	// grow as sets and cannot cycle, and there are finitely many (see the
+	// top of this file). The limits of the command bound them.
 	std::vector<region> attractor(int p, std::vector<region> Y,
 		const std::vector<region>& G, moves_t* moves = nullptr)
 	{
 		std::vector<bool> dirty(n, true);
-		for (size_t round = 0; !r.failed; ++round) {
-			if (max_rounds && round >= max_rounds) {
-				if constexpr (collects) r.declined = true;
-				r.failed = capped = true;
-				break;
-			}
+		while (!r.failed) {
 			bool changed = false;
 			for (size_t i = 0; i < n && !r.failed; ++i) {
 				if (!dirty[i]) continue;
@@ -4427,14 +4439,13 @@ static result<data_game_verdict> solve_data_game_once(
 	// (`other` when no bound did). The build runs under the limits of the
 	// command, as the verdict does; the budget of a question it asks that
 	// runs out fails the strategy, not the verdict.
-	auto build = [&](auto& regions, size_t rounds, auto&& other) {
+	auto build = [&](auto& regions, auto&& other) {
 		time_budget_handled budget;
-		data_game_solver solver(regions, arena, rounds, true, deadline);
+		data_game_solver solver(regions, arena, true, deadline);
 		auto b = solver.solve_all();
 		std::string why;
 		if (budget.ran_out()) why = time_budget_exhausted();
-		else if (!b) why = solver.capped
-			? "ltl-data-fixpoint-rounds reached" : other();
+		else if (!b) why = other();
 		// the moves of a build that does not reach the start play nothing
 		else if (!regions.reached(b->sys[arena.init])) why = other();
 		if (!why.empty()) {
@@ -4460,8 +4471,7 @@ static result<data_game_verdict> solve_data_game_once(
 			// classes and moves are played with the constants' values in
 			// them, a game of its own (ltl_constants_condition)
 			const bool keep_codes = keep && !window->constants;
-			// a finite lattice: every fixpoint ends without a cap
-			data_game_solver solver(codes, arena, 0, false, deadline);
+			data_game_solver solver(codes, arena, false, deadline);
 			auto w = solver.solve_all();
 			std::optional<data_bdd::id> won;
 			if (w && !window->constants)
@@ -4496,7 +4506,7 @@ static result<data_game_verdict> solve_data_game_once(
 			// on the formulas for one
 			if (won) constants_won = true;
 			auto b = keep_codes && wins && *wins
-				? build(codes, 0, [&] { return codes.declined
+				? build(codes, [&] { return codes.declined
 					? "a move reads past the code window"
 					: "the node table of the codes is full"; })
 				: std::nullopt;
@@ -4557,10 +4567,8 @@ static result<data_game_verdict> solve_data_game_once(
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
-		const size_t rounds = ltl_data_fixpoint_rounds();
 		if (!moves_only) {
-			data_game_solver solver(regions, arena, rounds, false,
-				deadline);
+			data_game_solver solver(regions, arena, false, deadline);
 			auto w = solver.solve_all();
 			if (w) wins = regions.reached(w->sys[arena.init]);
 			if (loss_only && wins && *wins) wins.reset();
@@ -4568,7 +4576,7 @@ static result<data_game_verdict> solve_data_game_once(
 		// a region that keeps quantifiers gives no moves to play; the
 		// build reads the eliminations of the verdict's regions back
 		auto b = keep && wins && *wins && !mode
-			? build(regions, rounds, [] { return "the moves could not "
+			? build(regions, [] { return "the moves could not "
 				"be read on the formula regions"; })
 			: std::nullopt;
 		// so a game won there has no strategy, whatever stopped the codes

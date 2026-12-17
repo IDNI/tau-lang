@@ -3395,16 +3395,22 @@ struct data_quantifier {
 // one step later. Starting from R_s = T, each round eliminates the
 // quantifiers. The strategy wins when the steps before step 0, each played
 // like any other step (reached_before_start), can reach R_init.
+//
+// The rounds have no cap: only the limits of the command end them early.
+// A round never adds a history to an R_s, and it counts as a change only
+// when a check finds a history it removes, so the rounds that do not end
+// the fixpoint shrink an R_s as a set. The R_s are sets of histories the
+// formula's constants define, of which there are finitely many (see the
+// top of ltl_aba_data_game.tmpl.h), so the fixpoint ends.
 
 // The answer of strategy_wins_on_data.
 enum class strategy_data_verdict { wins, loses, undecided };
 
-// `rounds` receives the number of fixpoint rounds run, at most max_rounds
-// (0 is unlimited). `won_init`, when given, receives R_init of a strategy
-// that wins.
+// `rounds` receives the number of fixpoint rounds run. `won_init`, when
+// given, receives R_init of a strategy that wins.
 template <NodeType node>
 static result<strategy_data_verdict> strategy_wins_on_data(
-    const ltl_aba_solution<node>& sol, size_t max_rounds, size_t& rounds,
+    const ltl_aba_solution<node>& sol, size_t& rounds,
     tref* won_init = nullptr)
 {
 	using tau = tree<node>;
@@ -3446,7 +3452,8 @@ static result<strategy_data_verdict> strategy_wins_on_data(
 	auto drain = [&]() { r.append(std::move(dq.rep)); dq.rep.clear(); };
 
 	std::vector<tref> R(k, tau::_T());
-	for (rounds = 0; !max_rounds || rounds < max_rounds; ) {
+	for (rounds = 0; ; ) {
+		check_limits();
 		++rounds;
 		std::vector<tref> next(k);
 		bool changed = false;
@@ -3489,7 +3496,6 @@ static result<strategy_data_verdict> strategy_wins_on_data(
 			return r.with_value(strategy_data_verdict::wins);
 		}
 	}
-	return r.with_value(strategy_data_verdict::undecided);
 }
 
 // The observations are functions of the data, so a combination of their
