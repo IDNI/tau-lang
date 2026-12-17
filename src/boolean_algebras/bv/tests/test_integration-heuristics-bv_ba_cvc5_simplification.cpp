@@ -551,4 +551,27 @@ TEST_SUITE("cvc5 tree to tau tree kinds") {
 			t1 = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_XOR, {t1, t1});
 		CHECK( cvc5_tree_to_tau_tree<node_t>(t1) != nullptr );
 	}
+
+	// A term nested 50000 deep is translated with a stack of the
+	// translation's own: a stack frame per level would overflow the stack
+	// (a chain of 1000 sums, cast up a bit at every level, already did).
+	TEST_CASE("a deeply nested term translates without a frame per level") {
+		cvc5::Term x = cvc5_term_manager.mkConst(bv8(), "x");
+		tref xv = cvc5_tree_to_tau_tree<node_t>(x);
+		REQUIRE( xv != nullptr );
+		cvc5::Term t = x;
+		tref expected = xv;
+		for (int i = 0; i < 50000; ++i) {
+			t = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_ADD, {t, x});
+			expected = build_bf_add<node_t>(expected, xv);
+		}
+		CHECK( cvc5_tree_to_tau_tree<node_t>(t) == expected );
+		// control: a subterm with no tau counterpart (an arithmetic
+		// shift) at the bottom still makes the whole term decline
+		cvc5::Term d = cvc5_term_manager.mkTerm(
+			cvc5::Kind::BITVECTOR_ASHR, {x, x});
+		for (int i = 0; i < 50000; ++i)
+			d = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_ADD, {d, x});
+		CHECK( cvc5_tree_to_tau_tree<node_t>(d) == nullptr );
+	}
 }
