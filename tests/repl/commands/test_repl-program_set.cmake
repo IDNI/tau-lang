@@ -518,6 +518,40 @@ add_repl_test(program_set-nested_tau_constant_in_a_comparison_is_refused_not_unk
 	"sat { { always i1[t] = { always o2[t] = 0 }:tau }:tau }' != 0"
 	"this one holds a constant of type tau" NO_TRACE
 	FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt)
+# The zero test of such a set and its `= 1` refuse it as realizable does,
+# with or without a complement or an input: none answers T or F by
+# reading the nested constant as a formula of its own.
+set(_nested_in "{ { always i1[t] = { always o2[t] = 0 }:tau }:tau }")
+set(_nested_out "{ { always o1[t] = { always o2[t] = 0 }:tau }:tau }")
+add_repl_test(program_set-nested_tau_constant_sat_of_a_complement_is_refused
+	"sat ${_nested_out}' != 0"
+	"this one holds a constant of type tau" NO_TRACE
+	FAIL_REGEX "UNKNOWN|: T\n|: F\n")
+add_repl_test(program_set-nested_tau_constant_sat_is_refused
+	"sat ${_nested_out} != 0"
+	"this one holds a constant of type tau" NO_TRACE
+	FAIL_REGEX "UNKNOWN|: T\n|: F\n")
+add_repl_test(program_set-nested_tau_constant_valid_is_refused
+	"valid ${_nested_in} != 0"
+	"this one holds a constant of type tau" NO_TRACE
+	FAIL_REGEX "UNKNOWN|: T\n|: F\n" REQUIRES ltlsynt)
+add_repl_test(program_set-nested_tau_constant_equal_to_one_is_refused
+	"sat ${_nested_in} = 1"
+	"this one holds a constant of type tau" NO_TRACE
+	FAIL_REGEX "UNKNOWN|: T\n|: F\n" REQUIRES ltlsynt)
+add_repl_test(program_set-nested_tau_constant_realizable_is_refused
+	"realizable ${_nested_in}'"
+	"this one holds a constant of type tau" NO_TRACE
+	FAIL_REGEX "UNKNOWN|: T\n|: F\n" REQUIRES ltlsynt)
+# control: a comparison of tau constants decided as the literal is read
+# leaves no constant in it, and its set keeps its verdicts
+set(_decided_literal "{ { { always o1[t] = 0 }:tau = 0 }:tau }")
+add_repl_test(program_set-literal_comparison_of_tau_constants_sat_complement
+	"sat ${_decided_literal}' != 0" ": T\n" NO_TRACE)
+add_repl_test(program_set-literal_comparison_of_tau_constants_valid_complement
+	"valid ${_decided_literal}' = 1" ": T\n" NO_TRACE)
+add_repl_test(program_set-literal_comparison_of_tau_constants_sat
+	"sat ${_decided_literal} != 0" ": F\n" NO_TRACE)
 add_repl_test(program_set-literal_comparison_of_tau_constants_is_decided
 	"realizable { { always o1[t] = 0 }:tau = 0 }:tau" ": F\n" NO_TRACE)
 add_repl_test(program_set-literal_comparison_of_tau_constants_complemented
