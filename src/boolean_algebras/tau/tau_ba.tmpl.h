@@ -10,6 +10,7 @@
 #include "tau_diagnostics.h"
 #include "reset_hooks.h"
 #include "ltl_aba_limits.h"
+#include "boolean_algebras/ba_pack_traits.h"
 
 #include <algorithm>
 #include <deque>
@@ -1270,7 +1271,8 @@ static std::set<std::string> plain_free_vars(tref f, trefs* vars = nullptr) {
 // together with a temporal operator. Its decision goes through a game that
 // sets the initial point itself and can find no program for a value that
 // has one (`T U (<:c>:qlt = {2}:qlt)` normalizes to F), so no condition
-// on the constant is drawn from it.
+// on the constant is drawn from it as it is: tau_zero_condition reads it
+// at one value of each order type of the constant instead.
 template <typename node>
 static bool omcat_constant_in_time(tref f) {
 	using tau = tree<node>;
@@ -1532,17 +1534,108 @@ static size_t finite_value_count(size_t tid) {
 	return size_t{ 1 } << width;
 }
 
+// A point of a cell of a dense order, with the formula over a constant that
+// says the constant is in that cell; `gap` when the cell is no single point.
+template <typename node>
+struct dense_order_cell {
+	tref value = nullptr;
+	tref formula = nullptr;
+	bool gap = false;
+};
+
+// A constant of a dense order given a point of a gap: the cells of the
+// constants after it are cut by that point, which stands for the constant.
+template <typename node>
+struct dense_order_placed {
+	tref value = nullptr;
+	tref constant = nullptr;
+	size_t type = 0;
+};
+
+// The cells of the dense order of the parameter @p p that the ends of the
+// constants of the literals of @p expr and the point 0, the value of every
+// stream before step 0 (input_before_start), cut the order into: one point
+// of each, in the order of the order, with the formula over the constant of
+// @p p that says it is in that cell. A point of @p placed is named by its
+// constant in the formulas. Every point of a cell gives the expression the
+// same set of programs up to an automorphism of the order that fixes every
+// end, so one point decides the cell. Nullopt when the points cannot be
+// listed or ordered (a named end: the position of another constant).
+template <typename node>
+static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
+	const program_set_expr<node>& expr, const program_set_parameter<node>& p,
+	const std::vector<dense_order_placed<node>>& placed)
+{
+	using tau = tree<node>;
+	using expr_t = program_set_expr<node>;
+	tref zero = pack_zero_constant<node>(p.type);
+	if (!zero) return std::nullopt;
+	tref ends;
+	{
+		// the formula only lists the ends: the hooks must not fold the 0
+		use_hooks_guard<node> hooks(false);
+		ends = tau::build_bf_eq(p.constant, zero);
+		auto add = [&](const auto& self, const expr_t& e) -> void {
+			if (e.op == expr_t::kind::literal)
+				ends = tau::build_wff_and(ends, e.spec);
+			for (const auto& a : e.args) self(self, a);
+		};
+		add(add, expr);
+	}
+	auto points = pack_dense_order_candidates<node>(p.type, ends);
+	if (!points) return std::nullopt;
+	trefs sorted;
+	for (tref x : *points) {
+		size_t at = sorted.size();
+		for (; at > 0; --at) {
+			auto o = pack_dense_order_compare<node>(p.type,
+				sorted[at - 1], x);
+			if (!o || *o == 0) return std::nullopt;
+			if (*o < 0) break;
+		}
+		sorted.insert(sorted.begin() + (std::ptrdiff_t) at, x);
+	}
+	// the cells alternate from a ray to a ray: gap, end, gap, ..., gap
+	if (sorted.size() % 2 == 0) return std::nullopt;
+	auto named = [&](tref x) {
+		for (const auto& q : placed)
+			if (q.type == p.type && pack_dense_order_compare<node>(
+				p.type, q.value, x) == std::optional<int>(0))
+					return q.constant;
+		return x;
+	};
+	std::vector<dense_order_cell<node>> cells;
+	for (size_t k = 0; k < sorted.size(); ++k) {
+		dense_order_cell<node> cell{ sorted[k], nullptr, k % 2 == 0 };
+		if (!cell.gap)
+			cell.formula = tau::build_bf_eq(p.constant, named(sorted[k]));
+		else {
+			cell.formula = tau::_T();
+			if (k > 0) cell.formula = tau::build_wff_and(cell.formula,
+				tau::build_bf_lt(named(sorted[k - 1]), p.constant));
+			if (k + 1 < sorted.size()) cell.formula = tau::build_wff_and(
+				cell.formula, tau::build_bf_lt(p.constant,
+					named(sorted[k + 1])));
+		}
+		cells.push_back(cell);
+	}
+	return cells;
+}
+
 // The condition on the constants of the program set @p expr under which it
 // has no program, when every constant has finitely many values
-// (finite_value_count): the disjunction, over the assignments of a value to
-// each constant at which the set is empty, of the equalities that give
-// them. A set that is empty at every assignment gives T, at none F. Each
-// assignment fixes the constants in the literals before the set is
-// compiled, so what the compile holds rigid (a stand-in input, the one
-// path a path quantifier picks) plays no part. The decisions poll the
-// limits, and so does the walk over the assignments, which grows with the
-// product of the numbers of values. Nullopt when a constant has no finitely
-// many values.
+// (finite_value_count) or is a point of a dense order: the disjunction,
+// over the assignments at which the set is empty, of the formulas that give
+// them. A constant of finitely many values takes each of them, given by an
+// equality; one of a dense order takes one point of each of its cells
+// (dense_order_cells), cut by the constants assigned before it, given by
+// the formula of the cell. A set that is empty at every assignment gives T,
+// at none F. Each assignment fixes the constants in the literals before the
+// set is compiled, so what the compile holds rigid (a stand-in input, the
+// one path a path quantifier picks, the initial point a game sets) plays no
+// part. The decisions poll the limits, and so does the walk over the
+// assignments, which grows with the product of the numbers of values and
+// cells. Nullopt when a constant has neither, or its cells are not listed.
 template <typename node>
 static result<std::optional<tref>> empty_at_values(
 	const program_set_expr<node>& expr)
@@ -1551,35 +1644,62 @@ static result<std::optional<tref>> empty_at_values(
 	result<std::optional<tref>> r;
 	const auto params = program_set_parameters<node>(expr);
 	if (params.empty()) return r.with_value(std::nullopt);
-	std::vector<size_t> counts;
-	for (const auto& p : params) {
-		const size_t n = finite_value_count<node>(p.type);
-		if (!n) return r.with_value(std::nullopt);
-		counts.push_back(n);
-	}
+	for (const auto& p : params)
+		if (!finite_value_count<node>(p.type)
+			&& !pack_type_is_dense_order<node>(p.type))
+				return r.with_value(std::nullopt);
 	tref empty_at = tau::_F();
 	bool every_assignment_empty = true;
-	// the odometer of the values, the first constant its lowest digit
-	std::vector<size_t> at(params.size(), 0);
-	for (bool more = true; more; ) {
-		poll_limits();
-		subtree_map<node, tref> values;
-		tref here = tau::_T();
-		for (size_t i = 0; i < params.size(); ++i) {
-			tref v = pack_value_constant<node>(params[i].type, at[i]);
-			if (!v) return r.with_value(std::nullopt);
-			values.emplace(params[i].constant, v);
-			here = tau::build_wff_and(here,
-				tau::build_bf_eq(params[i].constant, v));
+	subtree_map<node, tref> values;
+	std::vector<dense_order_placed<node>> placed;
+	// The constants from the i-th on, each earlier one at its value in
+	// `values` as `here` says: false when the values or the cells of one
+	// are not listed.
+	auto assign = [&](const auto& self, size_t i, tref here)
+		-> result<bool>
+	{
+		result<bool> r;
+		if (i == params.size()) {
+			poll_limits();
+			TAU_TRY(bool nonempty,
+				api<node>::program_set_realizable(expr, values));
+			if (nonempty) every_assignment_empty = false;
+			else empty_at = tau::build_wff_or(empty_at, here);
+			return r.with_value(true);
 		}
-		TAU_TRY(bool nonempty,
-			api<node>::program_set_realizable(expr, values));
-		if (nonempty) every_assignment_empty = false;
-		else empty_at = tau::build_wff_or(empty_at, here);
-		size_t i = 0;
-		while (i < at.size() && ++at[i] == counts[i]) at[i++] = 0;
-		more = i < at.size();
-	}
+		const auto& p = params[i];
+		if (const size_t n = finite_value_count<node>(p.type)) {
+			for (size_t k = 0; k < n; ++k) {
+				tref v = pack_value_constant<node>(p.type, k);
+				if (!v) return r.with_value(false);
+				values.insert_or_assign(p.constant, v);
+				TAU_TRY(bool listed, self(self, i + 1, tau::build_wff_and(
+					here, tau::build_bf_eq(p.constant, v))));
+				if (!listed) return r.with_value(false);
+			}
+			values.erase(p.constant);
+			return r.with_value(true);
+		}
+		auto cells = dense_order_cells<node>(
+			program_set_with_values<node>(expr, values), p, placed);
+		if (!cells) return r.with_value(false);
+		LOG_DEBUG << "Cells a dense-order constant is read at, one point "
+			"each: " << cells->size();
+		for (const auto& cell : *cells) {
+			values.insert_or_assign(p.constant, cell.value);
+			if (cell.gap) placed.push_back({ cell.value, p.constant,
+				p.type });
+			auto sub = self(self, i + 1,
+				tau::build_wff_and(here, cell.formula));
+			if (cell.gap) placed.pop_back();
+			TAU_TRY(bool listed, std::move(sub));
+			if (!listed) return r.with_value(false);
+		}
+		values.erase(p.constant);
+		return r.with_value(true);
+	};
+	TAU_TRY(bool listed, assign(assign, 0, tau::_T()));
+	if (!listed) return r.with_value(std::nullopt);
 	return r.with_value(std::optional<tref>(
 		every_assignment_empty ? tau::_T() : empty_at));
 }
@@ -1612,24 +1732,27 @@ static result<std::optional<tref>> empty_at_values(
  * - R reads one: if R is unsatisfiable for every value it is empty (`T`);
  *   if R is shown nonempty for every value (nonempty_for_every_value,
  *   asked from outside the logic) it is empty iff `!(ex xs P)`; otherwise,
- *   where every constant has finitely many values, R is read at each
- *   assignment of values (empty_at_values) and the element is empty iff
- *   `!(ex xs P)` or the constants are one of the assignments at which R is
- *   empty; for any other type, the data game of R, which holds the
- *   constants rigid, gives the values W for which R has a program
+ *   where every constant has finitely many values or is a point of a
+ *   dense order, R is read at each assignment of values, a point of a
+ *   dense order at one point of each cell its order type names
+ *   (empty_at_values), and the element is empty iff `!(ex xs P)` or the
+ *   constants are one of the assignments at which R is empty; for any
+ *   other type, the data game of R, which holds the constants rigid,
+ *   gives the values W for which R has a program
  *   (ltl_data_game_constants_condition), and the element is empty iff
  *   `!(ex xs P)` or `!W`; where that game gives no exact W the condition
- *   is not expressed and the result is an error. R with a path
- *   quantifier, a semantic negation or a program-set term with inputs is
- *   read at each assignment first. For other types a semantic negation
- *   that reads a constant is then replaced by its truth value where that
- *   is the same at every value (rigid_semantic_negations), and R, so
- *   replaced, and a term with inputs are read as above; a path
- *   quantifier, or a negation whose truth value depends on the value,
- *   gives the error.
+ *   is not expressed and the result is an error. R with a qlt constant, a
+ *   path quantifier, a semantic negation or a program-set term with
+ *   inputs is read at each assignment first; a qlt constant or a path
+ *   quantifier not so read gives the error. For other types a semantic
+ *   negation that reads a constant is then replaced by its truth value
+ *   where that is the same at every value (rigid_semantic_negations), and
+ *   R, so replaced, and a term with inputs are read as above; a negation
+ *   whose truth value depends on the value gives the error.
  * P and R sharing a free variable other than a constant makes P empty and R
- * the whole spec. Inside a run's step or update (run_values_depth) this
- * returns nullopt.
+ * the whole spec, and so does a qlt constant read with a temporal
+ * operator (omcat_constant_in_time). Inside a run's step or update
+ * (run_values_depth) this returns nullopt.
  * @endinternal
  */
 template <typename... BAs>
@@ -1701,10 +1824,12 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	// A plain constant refused before is refused again, at once.
 	if (memoize && refusals.contains(key)) return unsupported_error();
 	// An element whose term reads an input is decided by its term: its
-	// condition is that of a set of programs, decided below as R.
-	if (omcat_constant_in_time<node>(key)) return unsupported_error();
+	// condition is that of a set of programs, decided below as R. So is one
+	// that reads a qlt constant together with a temporal operator, which
+	// is not normalized (omcat_constant_in_time) but read cell by cell.
+	const bool omcat_in_time = omcat_constant_in_time<node>(key);
 	trefs p, rest;
-	if (has_input_term(x)) rest.push_back(nullptr);
+	if (has_input_term(x) || omcat_in_time) rest.push_back(nullptr);
 	else {
 		TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
 		trefs units;
@@ -1736,8 +1861,9 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	else re.emplace(conjunction<node>(rest));
 	bool r_reads = element_reads_uconst<BAs...>(*re);
 	// R read at each assignment of values to its constants, when each has
-	// finitely many: the condition under which the element is empty, or
-	// nullopt when a constant has infinitely many or no name for its
+	// finitely many or is a point of a dense order, read at one point of
+	// each cell (empty_at_values): the condition under which the element
+	// is empty, or nullopt when a constant has neither or no name for its
 	// values. A value is part of the literals, so no decision has a
 	// constant to keep rigid.
 	auto by_values = [&]() -> result<std::optional<tref>> {
@@ -1772,8 +1898,11 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	//   Over finite traces there is no semantic negation to read.
 	// - a constant of a non-aba omega-categorical type (qlt): its game
 	//   route sets the initial point itself and can find no program for
-	//   a value that has one; its values are not finitely many, so the
-	//   condition is not given.
+	//   a value that has one. Its values are infinitely many, but its
+	//   order types over the ends of the constants of R are finitely
+	//   many, and by_values reads one value of each. Where it cannot,
+	//   no condition is given: none of the routes above or below holds
+	//   such a constant rigid.
 	if (r_reads) {
 		tref rf = rest[0] ? conjunction<node>(rest) : element_main(x);
 		const bool input_term = has_input_term(x);
@@ -1782,21 +1911,22 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 			return t.is(tau::wff_A) || t.is(tau::wff_E); });
 		const bool semantic_negation = !input_term && tau::get(rf).find_top(
 			tau_lang::is<node, tau::wff_semantic_neg>);
-		const bool omcat = tau::get(rf).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::variable)
-				&& t.child_is(tau::uconst_name)
-				&& pack_type_is_non_aba_omcat<node>(
-					t.get_ba_type()); });
-		if (omcat) return unsupported_error();
-		if (input_term || path_quantifier || semantic_negation) {
+		const bool omcat = omcat_in_time
+			|| tau::get(rf).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::variable)
+					&& t.child_is(tau::uconst_name)
+					&& pack_type_is_non_aba_omcat<node>(
+						t.get_ba_type()); });
+		if (omcat || input_term || path_quantifier || semantic_negation) {
 			auto cond = by_values();
 			if (!cond.has_value()) {
 				(void)r.merge_take(std::move(cond));
 				return r;
 			}
 			if (cond.value()) return r.with_value(done(*cond.value()));
-			if (path_quantifier) return unsupported_error();
+			// the routes below hold no qlt constant rigid
+			if (omcat || path_quantifier) return unsupported_error();
 			if (input_term) {
 				if (term_literal_branches<BAs...>(x))
 					return unsupported_error();
