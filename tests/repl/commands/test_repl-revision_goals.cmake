@@ -128,3 +128,30 @@ add_multiline_repl_test(revision_goals-witness_decided_by_a_later_step
 	STDIN "run 5 steps G(u[t]=i1[t]).\\no2[2]:sbf=1 && o3[0]:sbf=1 && o3[1]:sbf=0 && o3[2]:sbf=0 && F(o2[2]:sbf=o3[t]:sbf).\\nF.\\nF.\\nG(o3[t]:sbf=o4[t]:sbf).\\nF.\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
 	FAIL_REGEX "o3\\[4\\] *:= 1|Error|Assertion|Aborted|no update was performed")
+
+# A pending goal that reads a played step keeps its witnesses from the
+# revision step on: a run of the data game is revised from the values
+# already played. F([t <= 3] && o2 = 1 && o3[t-2] = 1) is pending at step 1,
+# where G(o2 = o1) is written; it takes effect at step 2, and o2 = o1 = 1 at
+# step 2 or 3 meets the goal, o3[0] and o3[1] being 1. Before, the game
+# with the warm-up of the lookbacks, which asks no clause at steps 2 and 3,
+# was lost, the goal was given up, and o2 stayed 0.
+add_multiline_repl_test(revision_goals-pending_goal_reads_played_steps
+	"Updated specification[^\n]*o3\\[t-2\\][^\n]*\n.*o2\\[[23]\\] *:= 1\n"
+	STDIN "run 6 steps G(u[t]=i1[t]) && G(o3[t]:sbf = 1) && F([t <= 3] && o2[t]:sbf = 1 && o3[t-2]:sbf = 1) .\\nF\\nG(o2[t]:sbf = o1[t]:sbf)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0"
+	FAIL_REGEX "unrealizable from the revision step|Error|Assertion|Aborted|no update was performed"
+	REQUIRES ltlsynt)
+
+# A game from the values already played credits no goal with a witness
+# that reads a step before the goal's start. F([t <= 2] && o2 = 1 &&
+# o3[t-2] = 1), written at step 0, starts at step 1; G([t >= 1] -> o2 = 0),
+# written at step 1, takes effect at step 2 and asks o2 = 0 from step 3 on.
+# The only witness left is step 2, which reads o3[0], a step before the
+# goal's start, so the goal is given up and o2[2] is 0.
+add_multiline_repl_test(revision_goals-played_values_give_no_witness_before_its_start
+	"Execution step: 2\n[^\n]*\n.*o2\\[2\\] *:= 0\n"
+	STDIN "run 5 steps G(u[t]=i1[t]) && G(o3[t]:sbf = 1) && F([t <= 3] && o4[t]:sbf = 1 && o3[t-2]:sbf = 1) .\\nF([t <= 2] && o2[t]:sbf = 1 && o3[t-2]:sbf = 1)\\nG([t >= 1] -> o2[t]:sbf = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0,o4=0"
+	FAIL_REGEX "o2\\[2\\] *:= 1|Error|Assertion|Aborted|no update was performed"
+	REQUIRES ltlsynt)
