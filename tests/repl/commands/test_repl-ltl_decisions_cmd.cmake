@@ -401,11 +401,13 @@ add_repl_test(ltl_decisions-fixed_step_split_under_widening_finite
 	REQUIRES ltlsynt)
 # The same nested values left the data game an atom it could not decide:
 # under a data game of one node, run found no solution at step 0. run reads
-# infinite traces, so it reads the held copy now.
+# infinite traces, so it reads the held copy now. The strategy of that copy
+# reads i1 at every step, from step 0 on: each prompt gets a 1, and the
+# prompt of step 3 may stand between its heading and its outputs.
 add_multiline_repl_test(ltl_decisions-fixed_step_split_run
-	"i1\\[1\\] : bv\\[1\\] := 1.*Execution step: 3\n(o1\\[3\\] := 1|o1\\[3\\] := 0\no2\\[3\\] := 1)\n"
+	"i1\\[1\\] : bv\\[1\\] := 1.*Execution step: 3\n(i1\\[3\\] : bv\\[1\\] := 1\n)?(o1\\[3\\] := 1|o1\\[3\\] := 0\no2\\[3\\] := 1)\n"
 	FAIL_REGEX "No solution found|UNKNOWN|Error"
-	STDIN "run 4 steps G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1)).\\n1\\nq\\n"
+	STDIN "run 4 steps G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1)).\\n1\\n1\\n1\\n1\\nq\\n"
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_three_bits_default
 	"realizable (o1[t]:bv[3] = i1[1]:bv[3]) S (o2[t]:bv[3] = {1})"

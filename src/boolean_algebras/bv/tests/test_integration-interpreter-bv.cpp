@@ -38,7 +38,8 @@ strings run_forking_spec(bool on) {
 		" && ((o1[t]:bv[8] + { 2 }:bv[8] > { 4 }:bv[8])"
 		"   ? (o3[t]:bv[8] = { 1 }:bv[8]) : (o3[t]:bv[8] = { 0 }:bv[8]))).");
 	io_context<node_t> ctx;
-	strings i1_values = { "1", "5", "2", "7" };
+	// a bare 1 in an input is all ones; the number one is braced
+	strings i1_values = { "{1}", "5", "2", "7" };
 	ctx.add_input("i1", bv_type_id<node_t>(8),
 		std::make_shared<vector_input_stream>(i1_values));
 	auto o2 = std::make_shared<vector_output_stream>();
