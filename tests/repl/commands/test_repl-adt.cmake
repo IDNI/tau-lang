@@ -779,6 +779,13 @@ add_multiline_repl_test(adt-stored_definition_flattened_with_a_later_type
 	"i:K := in console" "type K = sbf" "f(x) := x = 0" "g(x) := x'"
 	"valid f(y) -> y = 0" "defs"
 	FAIL_REGEX "ssertion|Segmentation|terminate called|%[0-9]+: F")
+# Control: with the type declared before the stream, the stored stream is
+# already flattened, and the stored definitions answer as written.
+add_multiline_repl_test(adt-stored_definition_with_a_type_declared_first
+	"%[0-9]+: T"
+	"type K = sbf" "i:K := in console" "f(x) := x = 0" "g(x) := x'"
+	"valid f(y) -> y = 0"
+	FAIL_REGEX "ssertion|Segmentation|terminate called|%[0-9]+: F")
 
 # A cast names a declared type alias as an annotation does, and means its
 # base type: the cast is not refused as an unknown type.

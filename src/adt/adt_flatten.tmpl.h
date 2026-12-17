@@ -963,8 +963,23 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 {
 	using tau = tree<node>;
 	result<tref> r;
-	tref head = tau::get(n).first();
+	tref wrapped_head = tau::get(n).first();
 	tref body = tau::get(n).second();
+	// A head as written is a ref. A stored definition, flattened again
+	// with a later command, comes typed: its head is wrapped by type
+	// inference (wff > wff_ref > ref, bf > bf_ref > ref). The ref below the
+	// wrappers is rewritten, and the wrappers are put back around it.
+	trefs wrappers;
+	tref head = wrapped_head;
+	while (head && !tau::get(head).is(tau::ref)) {
+		const auto& w = tau::get(head);
+		if (w.children_size() == 0 || !(w.is(tau::bf)
+			|| w.is(tau::bf_ref) || w.is(tau::wff)
+			|| w.is(tau::wff_ref))) return r.with_value(n);
+		wrappers.push_back(head);
+		head = w.first();
+	}
+	if (!head) return r.with_value(n);
 	// The definition's scope is pushed on the stack of the caller and popped
 	// on every way out, as a quantifier's is (adt_flatten_open_quantifier),
 	// instead of copying every frame (the global one holds every tuple-typed
@@ -994,6 +1009,13 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 	TAU_TRY(tref new_head, adt_flatten_rewrite_ref<node>(head, reg, scopes, true, ctx));
 	TAU_TRY(tref new_body, adt_flatten_rewrite<node>(body, reg, scopes, ctx));
 	if (new_head == head && new_body == body) return r.with_value(n);
+	if (new_head == head) new_head = wrapped_head;
+	else for (auto it = wrappers.rbegin(); it != wrappers.rend(); ++it) {
+		const auto& w = tau::get(*it);
+		trefs kids = w.get_children();
+		kids[0] = new_head;
+		new_head = tau::get_typed(w.get_type(), kids, w.get_ba_type());
+	}
 	return r.with_value(tau::get(tau::rec_relation, new_head, new_body));
 }
 
