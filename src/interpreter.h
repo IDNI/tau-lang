@@ -1519,6 +1519,21 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
 	int_t formula_time_point);
 
 /**
+ * @brief Whether the ground step constraint @p constraint keeps a solution
+ * once the values of @p probe are substituted into it.
+ *
+ * Satisfiability, not validity: the constraint may still read coordinates
+ * @p probe leaves open, and it only has to keep a solution over them. The
+ * step uses it to check the zero it gives an output no provider set.
+ * @return Whether a solution is left; an error, with the failure's code,
+ * when the normalization or the satisfiability check gave up, so an
+ * undecided check is never read as either answer.
+ */
+template <NodeType node>
+result<bool> probe_keeps_step_constraint(tref constraint,
+	const assignment<node>& probe);
+
+/**
  * @brief Find the maximal update-stream solution for @p spec.
  *
  * Free function: the only interpreter state it reads is the current
