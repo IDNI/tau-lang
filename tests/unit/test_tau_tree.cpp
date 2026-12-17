@@ -1454,6 +1454,42 @@ TEST_SUITE("tree node-level API") {
 		CHECK( c.has_error() );
 	}
 #endif
+
+	// Every node the store builds is a poll of the limits of the command
+	// (global_limits.h). A new right sibling and a new value are built in
+	// the base store, not through tau's get: they polled nothing, so a
+	// rewrite made of them alone ran on past its limit. Each is run here in
+	// a command whose time has passed, with its own build as the next check.
+	TEST_CASE("a new right sibling or value polls the limits of the command") {
+		tref n = tau::build_var_name(std::string("polled_a"));
+		tref r = tau::build_var_name(std::string("polled_b"));
+		node_t v(tau::var_name, dict("polled_c"));
+		auto reached_by = [](auto&& build) {
+			const size_t saved = time_limit_param;
+			time_limit_param = 1;
+			limit_kind reached = limit_kind::none;
+			{
+				limits_scope command;
+				limits().deadline = limits_state::clock::now();
+				limits_countdown = 1;
+				try { build(); }
+				catch (const limit_reached& e) { reached = e.kind; }
+			}
+			time_limit_param = saved;
+			return reached;
+		};
+		CHECK( reached_by([&] { (void) tau::get(n, r); }) == limit_kind::time );
+		CHECK( reached_by([&] { (void) tau::get(n).replace_value(v); })
+			== limit_kind::time );
+		// Outside a command the same builds give their nodes.
+		tref sib = tau::get(n, r);
+		REQUIRE( sib != nullptr );
+		CHECK( tau::get(sib).get_string() == "polled_a" );
+		CHECK( tau::get(sib).right_sibling() == r );
+		tref nv = tau::get(n).replace_value(v);
+		REQUIRE( nv != nullptr );
+		CHECK( tau::get(nv).get_string() == "polled_c" );
+	}
 }
 
 // ── tree<node> builder wrappers ─────────────────────────────────────────────
