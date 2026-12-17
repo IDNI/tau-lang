@@ -5035,7 +5035,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a tau formula is satisfiable if there exists a variable assignment to non-temporal variables\n"
 		<< "such that for all possible inputs there exist time compatible outputs at each point in time\n"
 		<< "inputs under sometimes are read the same way (sat sometimes i1[t] = 1 is F)\n"
-		<< "a formula without a temporal operator is read as if it were wrapped in always\n"
+		<< "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
 		<< "an undecided formula prints an UNKNOWN error instead of T or F\n"
 		<< "\n"
 		<< "usage:\n"
