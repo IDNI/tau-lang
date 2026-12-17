@@ -186,12 +186,44 @@ struct nlang_ba {
 			p->k = kind::not_; p->inner = std::move(i); return p;
 		}
 
+		/// The atom text as the grammar reads it back: a backslash, a
+		/// `(` and a `)` each get a backslash before them, because the
+		/// bare characters are the structure of the printed form.
+		static std::string escape_atom(const std::string& s) {
+			std::string out;
+			out.reserve(s.size());
+			for (char c : s) {
+				if (c == '\\' || c == '(' || c == ')') out += '\\';
+				out += c;
+			}
+			return out;
+		}
+		/// Whether @p s holds a backslash with a backslash or a
+		/// parenthesis after it: the spellings that the grammar reads as
+		/// an escape. Other text is not read as an escape (a lone
+		/// backslash fails the grammar), so it reads back as it is.
+		static bool has_escape_spelling(const std::string& s) {
+			for (size_t i = 0; i + 1 < s.size(); ++i)
+				if (s[i] == '\\' && (s[i + 1] == '\\'
+					|| s[i + 1] == '(' || s[i + 1] == ')'))
+						return true;
+			return false;
+		}
+
 		/// Canonical text: "nothing", "everything", the atom, or
 		/// `not (..)`, `(..) and (..)`, `(..) or (..)`; parse_nlang reads it back.
+		/// An atom inside a compound is escaped (escape_atom), or the
+		/// parentheses of its text would be taken as structure. A formula
+		/// that is one atom prints it as it is, as the text of a constant
+		/// always did, unless that text holds an escape spelling: the
+		/// grammar does not match a bare atom with a parenthesis, and
+		/// the whole text is then read as the atom.
+		/// @param escape false prints every atom as it is: the text for
+		/// the oracle, which is not read back.
 		/// Iterative with one output buffer: a formula nested a hundred
 		/// thousand deep would overflow the stack if each level recursed,
 		/// and would copy the text once per level.
-		std::string to_string() const {
+		std::string to_string(bool escape = true) const {
 			// A work item is a node to print, or (node null) a piece of text.
 			std::vector<std::pair<const formula*, const char*>> todo;
 			std::string out;
@@ -204,7 +236,12 @@ struct nlang_ba {
 				switch (f->k) {
 				case kind::bot:  out += "nothing"; break;
 				case kind::top:  out += "everything"; break;
-				case kind::atom: out += f->atom_str; break;
+				case kind::atom:
+					if (!escape || (f == this
+						&& !has_escape_spelling(f->atom_str)))
+							out += f->atom_str;
+					else out += escape_atom(f->atom_str);
+					break;
 				case kind::not_:
 					out += "not (";
 					todo.emplace_back(nullptr, ")");
@@ -357,7 +394,9 @@ struct nlang_ba {
 	}
 
 	/// The canonical text of the formula (formula::to_string).
-	std::string to_string() const { return fm->to_string(); }
+	std::string to_string(bool escape = true) const {
+		return fm->to_string(escape);
+	}
 };
 
 /// Print the canonical text of @p n.
@@ -421,7 +460,7 @@ inline result<bool> nlang_ba::semantically_equal(const nlang_ba& o) const {
 	auto description = [](const fptr& f) -> std::string {
 		if (nlang_syntactic_is_constant(f, true)) return "everything";
 		if (nlang_syntactic_is_constant(f, false)) return "nothing";
-		return f->to_string();
+		return f->to_string(false);
 	};
 	return llm_equivalent(description(fm), description(o.fm));
 }
@@ -438,7 +477,7 @@ inline result<bool> nlang_is_constant(const nlang_ba::fptr& f, bool one) {
 	// a side that is the other constant decides without the oracle
 	if (nlang_syntactic_is_constant(f, !one)) return result<bool>{false};
 	if (f->k == K::not_) return nlang_is_constant(f->inner, !one);
-	const std::string s = f->to_string();
+	const std::string s = f->to_string(false);
 	return one ? llm_is_universal(s) : llm_is_empty(s);
 }
 
@@ -570,7 +609,7 @@ inline result<nlang_ba> nlang_splitter(const nlang_ba& x,
 			&& !nlang_syntactic_is_constant(rhs, true))
 			return r.with_value(part(lhs));
 	}
-	auto stronger = llm_stronger_statement(x.to_string());
+	auto stronger = llm_stronger_statement(x.to_string(false));
 	if (stronger.has_error()) { r.merge(std::move(stronger)); return r; }
 	return r.with_value(nlang_ba{stronger.value()});
 }
@@ -636,7 +675,14 @@ inline nlang_ba::fptr nlang_eval_parse_tree(
 			s.erase(0, s.find_first_not_of(" \t\n\r"));
 			auto last = s.find_last_not_of(" \t\n\r");
 			if (last != std::string::npos) s = s.substr(0, last + 1);
-			done.push_back(F::mk_atom(std::move(s)));
+			// drop the backslash of each escape (see to_string)
+			std::string text;
+			text.reserve(s.size());
+			for (size_t i = 0; i < s.size(); ++i) {
+				if (s[i] == '\\' && i + 1 < s.size()) ++i;
+				text += s[i];
+			}
+			done.push_back(F::mk_atom(std::move(text)));
 			break;
 		}
 
