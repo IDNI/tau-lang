@@ -485,6 +485,8 @@ executes: where the strategy leaves an output free, `run` picks it per step
 and the circuit fixes it. When ltlsynt's verdict on the circuit's formula and
 the verdict of `realizable` differ, nothing is written, and an unrealizable
 spec has no circuit.
+`--machine` beside `--aiger` builds no program: the circuit is written and a
+warning says the option is ignored.
 
 `tau gen --machine <spec.tau>` (also `tau compile --machine`) builds the
 program from the same bit game: `ltlsynt --verify` synthesizes and checks a
