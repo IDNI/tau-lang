@@ -66,6 +66,67 @@ TEST_SUITE("tau_diagnostics") {
 		REQUIRE( err < r.nodes().size() );
 		CHECK( is_error(r.nodes()[err].tag) );
 	}
+	// A search that gave up inside its own scope adds the error that says
+	// so after the candidates: it belongs in that scope. The refutations of
+	// the candidates were demoted by rebuilding the whole report, which
+	// dropped the open scope, and the error landed at the root.
+	TEST_CASE("a give-up error added after a gave-up candidate stays in "
+		"the open scope")
+	{
+		report r;
+		report cand;
+		{
+			auto inner = cand.open("inner check");
+			cand.error(code::unsat, "no solution found");
+		}
+		cand.error(code::solver_error, "the budget stopped it");
+		{
+			auto sc = r.open("the search");
+			append_gave_up_candidate(r, "the candidate gave up", "c",
+				std::move(cand));
+			r.error(code::solver_error, "the search could not decide");
+		}
+		const auto& ns = r.nodes();
+		size_t scope = node_named(r, "the search");
+		size_t err = node_named(r, "the search could not decide");
+		size_t refuted = node_named(r, "no solution found");
+		size_t gave_up = node_named(r, "the budget stopped it");
+		REQUIRE( scope < ns.size() );
+		REQUIRE( err < ns.size() );
+		REQUIRE( refuted < ns.size() );
+		REQUIRE( gave_up < ns.size() );
+		CHECK( ns[err].parent == static_cast<int32_t>(scope) );
+		// the refutation inside the give-up is a warning, in its place
+		CHECK( is_warning(ns[refuted].tag) );
+		CHECK( ns[refuted].parent == static_cast<int32_t>(
+			node_named(r, "inner check")) );
+		// control: the give-up itself stays an error
+		CHECK( is_error(ns[gave_up].tag) );
+		CHECK( ns[gave_up].tag == code::solver_error );
+	}
+
+	// control: a candidate with no refutation joins as it is, and the error
+	// after it stays in the scope too
+	TEST_CASE("a gave-up candidate without a refutation keeps its errors") {
+		report r;
+		report cand;
+		cand.error(code::solver_error, "the budget stopped it");
+		{
+			auto sc = r.open("the search");
+			append_gave_up_candidate(r, "the candidate gave up", "c",
+				std::move(cand));
+			r.error(code::solver_error, "the search could not decide");
+		}
+		const auto& ns = r.nodes();
+		size_t scope = node_named(r, "the search");
+		size_t err = node_named(r, "the search could not decide");
+		size_t gave_up = node_named(r, "the budget stopped it");
+		REQUIRE( scope < ns.size() );
+		REQUIRE( err < ns.size() );
+		REQUIRE( gave_up < ns.size() );
+		CHECK( ns[err].parent == static_cast<int32_t>(scope) );
+		CHECK( ns[gave_up].tag == code::solver_error );
+	}
 	TEST_CASE("a hidden pause leaves another error of the step printed") {
 		report r;
 		r.error(code::invalid_argument, "the update failed");
