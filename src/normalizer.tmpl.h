@@ -2876,7 +2876,10 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
  * repeat, a loop otherwise.
  *
  *  Each step is the call at an index with every rule applied until none
- *  applies. The step at i+1 is the call's relative rule at i+1: its values
+ *  applies, in the rounds of the unfolding (nso_rr_apply(const
+ *  rewriter::rules&, tref)): a rule leaves a call that an earlier rule of
+ *  its relation rewrites, so a call has the value the unfolding gives it
+ *  whichever rule brings it in. The step at i+1 is the call's relative rule at i+1: its values
  *  up to `max_shift` (the largest step back of the rules) indexes before,
  *  and the values of the other calls the rule makes. Two equal steps are
  *  therefore not yet a fixed point: from T, F the steps of
@@ -3404,7 +3407,40 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		return rewriter::replace<node>(fm, known_here);
 	};
 
-	// The value of template @p q at index @p i: every rule applied to
+	// A round of the rules is the one the unfolding makes
+	// (nso_rr_apply(const rewriter::rules&, tref)): the rules in their
+	// order, most specific first within a relation, and a rule leaves a
+	// call that an earlier rule of its relation rewrites to that rule,
+	// which rewrites it in the next round. Applied alone, a rule would
+	// take such a call when the round brings it in after the earlier
+	// rule's turn: `u[n](x) := F` would rewrite the `u[4](x)` that
+	// `w[n](x) := u[n-1](x)` brings in, where `u[4](x) := T` gives T.
+	// The value of a call then would depend on the rule that brings it in,
+	// and the value known for it (put_in_known) would not be the one the
+	// unfolding gives where it stands. earlier_same[ri] lists the rules
+	// before rule ri with its head signature.
+	const auto& round_rules = nso_rr.rec_relations;
+	std::vector<std::vector<size_t>> earlier_same(round_rules.size());
+	{
+		std::map<rr_sig, std::vector<size_t>> by_sig;
+		for (size_t ri = 0; ri != round_rules.size(); ++ri)
+			if (tref h = unwrap_to_ref<node>(
+				round_rules[ri].first->get()))
+			{
+				auto& same = by_sig[get_rr_sig<node>(h)];
+				earlier_same[ri] = same;
+				same.push_back(ri);
+			}
+	}
+	auto apply_in_round = [&](size_t ri, tref fm) {
+		return earlier_same[ri].empty()
+			? nso_rr_apply<node>(round_rules[ri], fm)
+			: nso_rr_apply_unless_earlier<node>(round_rules, ri,
+				earlier_same[ri], fm);
+	};
+
+	// The value of template @p q at index @p i: the rules applied in
+	// rounds as the unfolding applies them (apply_in_round), to
 	// saturation, the residual references checked, normalized.
 	auto value_at = [&](size_t q, size_t i) -> result<tref> {
 		result<tref> r;
@@ -3420,9 +3456,9 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		do { // apply rec relation rules and check for cycle dependency
 			check_limits();
 			changed = false;
-			for (const auto& rule : nso_rr.rec_relations) {
+			for (size_t ri = 0; ri != round_rules.size(); ++ri) {
 				auto prev = current;
-				current = nso_rr_apply<node>(rule, prev);
+				current = apply_in_round(ri, prev);
 				if (tau::get(current) != tau::get(prev)) {
 					changed = step_changed = true;
 					// a call whose value is known is that value
