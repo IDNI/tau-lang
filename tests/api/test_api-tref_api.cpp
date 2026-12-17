@@ -1273,7 +1273,16 @@ TEST_SUITE("Tau API - tref - procedures") {
 			for (const std::string& spec : { open, guarded }) {
 				CAPTURE(spec);
 				auto core = tau_api::unsat_core(spec, realizability);
-				if (spec == open && !core.has_value()) continue;
+				if (spec == open && !core.has_value()) {
+					// refused only because it reads before step 0
+					bool before_zero = false;
+					for (const auto& n : core.report().nodes())
+						if (std::string(core.report().str(n.key)).find(
+							"before step 0") != std::string::npos)
+							before_zero = true;
+					CHECK(before_zero);
+					continue;
+				}
 				REQUIRE(core.has_value());
 				REQUIRE(!core.value().empty());
 				std::string joined;
