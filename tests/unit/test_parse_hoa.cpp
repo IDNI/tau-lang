@@ -289,6 +289,33 @@ TEST_SUITE("parse_hoa") {
 		refused("Start: 0\nAP: 0 p0\n", "--END--\n", "AP count");
 	}
 
+	// A repeated States: or AP: header used to let the last one win, so
+	// the edge labels were silently re-bound to other propositions.
+	TEST_CASE("[HOA-17b] a repeated States: or AP: header is refused") {
+		const std::string tail = "--BODY--\nState: 0\n[0] 0\n--END--\n";
+		auto said = [&](const std::string& text) {
+			auto scanned = hoa_scan::scan(text, "the HOA strategy");
+			REQUIRE(scanned.has_error());
+			std::string out;
+			for (size_t i = 0; i < scanned.report().nodes().size(); ++i)
+				out += scanned.report().format_message(i) + "\n";
+			return out;
+		};
+		// the control: one States:, one AP:
+		auto ok = parse_hoa("HOA: v1\nStates: 1\nStart: 0\nAP: 2 \"a\" \"b\"\n"
+			+ tail);
+		REQUIRE(ok.has_value());
+		CHECK(ok.value().aps[0] == "a");
+		const std::string two_ap = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"a\" \"b\"\nAP: 2 \"b\" \"a\"\n" + tail;
+		CHECK(parse_hoa(two_ap).has_error());
+		CHECK(said(two_ap).find("`AP:`") != std::string::npos);
+		const std::string two_states = "HOA: v1\nStates: 2\nStates: 1\n"
+			"Start: 0\nAP: 1 \"a\"\n" + tail;
+		CHECK(parse_hoa(two_states).has_error());
+		CHECK(said(two_states).find("`States:`") != std::string::npos);
+	}
+
 	TEST_CASE("[HOA-15] CRLF line ends are read, and a wrapped header line is joined") {
 		auto crlf = parse_hoa("HOA: v1\r\nStates: 1\r\nStart: 0\r\nAP: 1 \"p0\"\r\n"
 			"--BODY--\r\nState: 0 {0}\r\n[0] 0\r\n--END--\r\n");
