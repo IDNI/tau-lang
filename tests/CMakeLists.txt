@@ -144,6 +144,12 @@ set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-)
 # oracle), each well inside the default timeout.
 set(TAU_TEST_SHARDS_test_bv_overflow_oracle
 	1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10 11-)
+# test_integration-heuristics-bv_predicate_blasting: cases 204 and 205, the
+# bv[64] size guards of "aux var elimination" (the nested shifts and
+# a+b>=c), take 185 s and 260 s of an unoptimized build, as long as the other
+# 253 cases together, so each runs in a test of its own.
+set(TAU_TEST_SHARDS_test_integration-heuristics-bv_predicate_blasting
+	1-203 204-204 205-205 206-)
 
 # _tau_test_shards(<suite> <out_names> <out_args>): the tests <suite> registers
 # and, for each, its doctest arguments joined by commas.
