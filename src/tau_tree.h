@@ -108,6 +108,11 @@ inline bool has_long_ascii_word(std::string_view source) {
  * @brief Parses the text of @p text with the Tau parser, leaving out the
  * alternatives that cannot take part in an accepted parse of it.
  *
+ * A REPL line (start `cli`) is read with the guard `loosedot` off and
+ * `strictdot` on (parser/tau.tgf, definitions): in a `sat` or `run`
+ * argument, as between commands, a '.' with no space on either side ends no
+ * definition. Every other start reads a '.' as configured.
+ *
  * In a run of letters every position starts a possible reference name, a
  * possible indexed stream name and, in `var` mode, an operand of a product
  * without a separator. The first two need a `(` and a `[` to complete; the
@@ -117,31 +122,49 @@ inline bool has_long_ascii_word(std::string_view source) {
  * text with a long run of letters and none of that punctuation, the parse
  * runs with the guard off: the chart then grows linearly in the run instead
  * of quadratically, and an accepted parse is the one the full grammar
- * selects. A text the narrowed grammar rejects is parsed again with the
- * grammar as configured, so that its error report (expected tokens, a line
- * that ends too early) is the full one. The guards are restored before
- * returning.
+ * selects. A text the narrowed grammar rejects is parsed again with those
+ * three guards as configured (and a REPL line still with its '.' read
+ * strictly), so that its error report (expected tokens, a line that ends
+ * too early) is the full one. The guards are restored before returning.
  */
 inline tau_parser::result parse_tau_text(limited_reading& text,
 	tau_parser::parse_options options)
 {
 	auto& p = tau_parser::instance();
-	const std::string& source = text.text();
-	if (!has_long_ascii_word(source)) return text.parse(p, options);
 	auto& grammar = p.get_grammar();
+	const std::string& source = text.text();
 	const size_t start = options.start == SIZE_MAX
 		? grammar.start_literal().n() : options.start;
+	const std::set<std::string> configured = grammar.opt().enabled_guards;
+	// the guards of every parse below: a REPL line reads a '.' strictly
+	std::set<std::string> base = configured;
+	if (start == tau_parser::cli) {
+		base.erase("loosedot");
+		base.insert("strictdot");
+	}
+	struct restore {
+		decltype(grammar) g;
+		const std::set<std::string>& guards;
+		bool changed = false;
+		void use(const std::set<std::string>& gs) {
+			if (gs == g.opt().enabled_guards) return;
+			g.set_enabled_productions(gs);
+			changed = true;
+		}
+		~restore() { if (changed) g.set_enabled_productions(guards); }
+	} restored{ grammar, configured };
+	restored.use(base);
+	if (!has_long_ascii_word(source)) return text.parse(p, options);
 	const bool ordinary_start = start == tau_parser::start
 		|| start == tau_parser::cli || start == tau_parser::fm_or_term
 		|| start == tau_parser::spec || start == tau_parser::spec_multiline;
-	const std::set<std::string> configured = grammar.opt().enabled_guards;
-	if (!ordinary_start || !configured.contains("has_call")
-		|| !configured.contains("has_index")
-		|| !configured.contains("nosep")) return text.parse(p, options);
+	if (!ordinary_start || !base.contains("has_call")
+		|| !base.contains("has_index")
+		|| !base.contains("nosep")) return text.parse(p, options);
 	const bool skip_ref = source.find('(') == source.npos;
 	const bool skip_io = source.find('[') == source.npos;
 	bool skip_product = false;
-	if (configured.contains("var") && !configured.contains("charvar")
+	if (base.contains("var") && !base.contains("charvar")
 		&& grammar.opt().auto_disambiguate
 		&& grammar.opt().nodisambig_list.empty()
 		&& options.tree_path == idni::parse_tree_path::bintree_path)
@@ -157,22 +180,16 @@ inline tau_parser::result parse_tau_text(limited_reading& text,
 	}
 	if (!skip_ref && !skip_io && !skip_product)
 		return text.parse(p, options);
-	std::set<std::string> narrowed = configured;
+	std::set<std::string> narrowed = base;
 	if (skip_ref) narrowed.erase("has_call");
 	if (skip_io) narrowed.erase("has_index");
 	if (skip_product) narrowed.erase("nosep");
-	{
-		struct restore {
-			decltype(grammar) g;
-			const std::set<std::string>& guards;
-			~restore() { g.set_enabled_productions(guards); }
-		} restored{ grammar, configured };
-		grammar.set_enabled_productions(narrowed);
-		auto r = text.parse(p, options);
-		// a reading cut short by a limit is answered by the caller
-		if (r.found || text.stopped()) return r;
-	}
+	restored.use(narrowed);
+	auto r = text.parse(p, options);
+	// a reading cut short by a limit is answered by the caller
+	if (r.found || text.stopped()) return r;
 	text.restart();
+	restored.use(base);
 	return text.parse(p, options);
 }
 

@@ -74,7 +74,7 @@ add_multiline_repl_test(ltl_run_past_over_future-always_or_once_eventually_lookb
 # The run of a complement plays a program outside the set. The hidden
 # streams of a set are never printed. Each run reads i1 = 1, 0, 1, so
 # `G (i1 = 1)` fails at steps 0 and 1 on it.
-set(_until_once_always "{ (o1[t]:sbf = 1) W (O (G (i1[t]:sbf = 1))) }:tau")
+set(_until_once_always "{ { (o1[t]:sbf = 1) W (O (G (i1[t]:sbf = 1))) }:tau }")
 function(past_over_future_set_run name term outputs)
 	add_multiline_repl_test(ltl_run_past_over_future-${name}-runs
 		"${outputs}"
@@ -90,7 +90,7 @@ endfunction()
 past_over_future_set_run(set_complement "${_until_once_always}'"
 	"o1\\[0\\] := (0\n.*o1\\[1\\] := [01]|1\n.*o1\\[1\\] := 0)\n.*o1\\[2\\] := [01]\n")
 past_over_future_set_run(set_intersection
-	"${_until_once_always} & { always o2[t]:sbf = 0 }:tau"
+	"${_until_once_always} & { { always o2[t]:sbf = 0 }:tau }"
 	"o1\\[0\\] := 1\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 1\n.*o2\\[1\\] := 0\n.*o1\\[2\\] := 1\n.*o2\\[2\\] := 0")
 # The union holds the programs outside `{ (G (o1 = 1)) || (G (i1 = 1)) }:tau`
 # and the constant-zero program, which is one of them. The case asks the
@@ -98,7 +98,7 @@ past_over_future_set_run(set_intersection
 # both disjuncts there. Each step writes 0 or 1. The constant-one program,
 # a member of the excluded set, fails the case.
 past_over_future_set_run(set_complement_in_union
-	"{ (G (o1[t]:sbf = 1)) || (O (G (i1[t]:sbf = 1))) }:tau' | { always o1[t]:sbf = 0 }:tau"
+	"{ { (G (o1[t]:sbf = 1)) || (O (G (i1[t]:sbf = 1))) }:tau }' | { { always o1[t]:sbf = 0 }:tau }"
 	"o1\\[0\\] := (0\n.*o1\\[1\\] := [01]\n.*o1\\[2\\] := [01]|1\n.*o1\\[1\\] := (0\n.*o1\\[2\\] := [01]|1\n.*o1\\[2\\] := 0))\n")
 
 # A revision made after step 0 is decided at its step, where the identities

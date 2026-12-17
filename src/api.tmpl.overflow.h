@@ -265,8 +265,8 @@ void api<node>::add_sometimes_input_hint(tref spec, result<bool>& r) {
 	if (!tau::get(spec).find_top(reads_input_eventually)) return;
 	r.warning("hint: `sometimes χ` and `!always !χ` ask that every input "
 		"sequence reaches χ; the programs for which some input sequence "
-		"reaches χ are `{ always !χ }:tau'`, decided with "
-		"`sat { always !χ }:tau' != 0`");
+		"reaches χ are the complement of a set, `{{ always !χ }}'`, "
+		"decided with `sat {{ always !χ }}' != 0`");
 }
 
 /** @internal @copydoc api::add_free_variable_warning @endinternal */
