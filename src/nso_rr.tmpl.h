@@ -1104,6 +1104,42 @@ std::string called_definition_names(tref fm) {
 	return out;
 }
 
+// @p fm with each double negation, of a formula (`!!p`) or of a term
+// (`x''`), taken out: the form by which a definition expansion tells whether
+// it came back to a form it had. The construction hooks fold a double
+// negation as it is built, but an expansion can run with them off, as the
+// time check of a specification inspects it (check_spec_time): there a
+// definition that negates its own call (`f(x) := !f(x)`) never builds the
+// same tree twice, it only stacks negations, `f(y)`, `!f(y)`, `!!f(y)`, ...
+// Up to `!!p = p` and `x'' = x`, which hold in every Boolean algebra, it is
+// back at `f(y)` after two rounds, as it is with the hooks on. The form is
+// only compared, never returned.
+template <NodeType node>
+tref without_double_negations(tref fm) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	// the operand of @p n when @p n is a double negation, or nullptr
+	auto operand = [](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (t.is(tau::wff)) return tt(n) | tau::wff_neg | tau::wff
+			| tau::wff_neg | tau::wff | tt::ref;
+		if (t.is(tau::bf)) return tt(n) | tau::bf_neg | tau::bf
+			| tau::bf_neg | tau::bf | tt::ref;
+		return nullptr;
+	};
+	// with the hooks on there is none: the tree is not rebuilt then
+	if (!fm || !tau::get(fm).find_top([&](tref n) {
+		return operand(n) != nullptr; })) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	// bottom up, so the operand of a negation is reduced before it is
+	// looked at: `!!!p` is `!p`
+	auto reduce = [&](tref n) -> tref {
+		tref o = operand(n);
+		return o ? o : n;
+	};
+	return post_order<node>(fm).apply_unique(reduce);
+}
+
 // The error of a definition expansion that comes back to @p at, a form it
 // had reached before. Every step of the expansion is a function of the form
 // it starts from, so from there it goes round the same forms for ever: the
@@ -1200,8 +1236,10 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 template <NodeType node>
 result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	result<tref> r;
-	// the start belongs to the states: coming back to it is a cycle
-	std::unordered_set<tref> visited{ fm };
+	// the start belongs to the states: coming back to it is a cycle; the
+	// states are compared up to double negations, which the expansion
+	// builds and does not fold with the hooks off
+	std::unordered_set<tref> visited{ without_double_negations<node>(fm) };
 	for (;;) {
 		check_limits();
 		TAU_TRY(fm, refuse_undecided_calls<node>(rules, fm));
@@ -1215,7 +1253,7 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 			return r.with_value(fm);
 		}
 		fm = next;
-		if (!visited.insert(fm).second)
+		if (!visited.insert(without_double_negations<node>(fm)).second)
 			return definition_expansion_cycles<node>(fm);
 	}
 }
