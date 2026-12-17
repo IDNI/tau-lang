@@ -158,7 +158,13 @@ ok	w		(o1[t] = 1) weak_until (o1[t] = 0)
 ok	w		(always o1[t] = 1) && T
 ok	b		(x & y) | z
 ok	w		(G (o1[t] = 0)) && (G (o2[t] = 1)) && (G (o1[t] = 1))
-ok	w		(G (o1[t] = 0)) && (o1[t] = 1)
+# a conjunct at a fixed step beside always, which is decided (a bare o1[t]
+# is refused as too open, below)
+ok	w		(G (o1[t] = 0)) && (o1[0] = 1)
+# known bare-atom: o1[t] under no temporal operator, which sat refuses as
+# too open; n and dnf still write the bare conjunct as always, so the texts
+# they print are decided
+known bare-atom n:sat dnf:sat	w		(G (o1[t] = 0)) && (o1[t] = 1)
 ok	w	p(X) := X = 0 && X != 0.	p(t)
 ok	w		x=0 && !x=0
 ok	w		! (all x x + { 1 } = { 1 }:bv[4])
