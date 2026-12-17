@@ -6310,11 +6310,6 @@ result<typename interpreter<node>::update_plan>
 		if (!by_game.has_value()) return r;
 		return r.with_assert_check_value(std::move(by_game.value()));
 	}
-	if (provider_ && !provider_->revisable()) {
-		r.warning("the running strategy cannot follow a revised "
-			"specification; no update was performed");
-		return r;
-	}
 	// An update that only adds outputs and reads a running input before
 	// its step is played by the data game, which starts from the values
 	// the run played: the safety plan would start every part at the
@@ -9423,16 +9418,17 @@ result<void> interpreter<node>::seed_aux_lookback_bits(
 		auto it = lookback_occ.find(name);
 		if (it == lookback_occ.end()) {
 			// A bit with no shift-(-1) occurrence in the
-			// executable spec cannot be seeded — its t = -1 value
-			// will be the interpreter's default rather than the
-			// strategy's initial state. Today the Mealy encoding
-			// mentions every bit at shift -1, so this arm firing
-			// means that encoding changed; say so instead of
-			// silently skipping.
-			r.warning("no lookback occurrence of state bit in the "
-				"executable spec; its initial value stays at "
-				"the interpreter default", {{label::name, name}});
-			continue;
+			// executable spec cannot be seeded: its t = -1 value
+			// would be the interpreter's default, not the
+			// strategy's initial state, and the run would start
+			// in another state. The Mealy encoding mentions every
+			// bit at shift -1, so this is a broken contract.
+			return r.with_error(code::internal_error,
+				"no lookback occurrence of a state bit in the "
+				"executable spec, though the Mealy encoding "
+				"mentions every state bit at shift -1; the "
+				"initial state of the strategy cannot be seeded",
+				{{label::name, name}});
 		}
 		// transform_io_var(name[t-1], formula_time_point)
 		// → name[t = formula_time_point - 1]  (= name[t=0])
@@ -9530,13 +9526,15 @@ result<size_t> interpreter<node>::current_state() const {
 		}
 		value[static_cast<size_t>(it - bits.begin())] = one;
 	}
-	// A bit with no value at that step -- fall back to the HOA initial
-	// state (shouldn't happen once t >= 1, but defensive against memory
-	// not yet populated for auxiliary variables on certain code paths).
+	// A bit with no value at that step is a broken contract: every step
+	// at t >= 1 commits all the state bits, and reading the HOA initial
+	// state instead would report a state the run is not in.
 	size_t state = 0;
 	for (size_t i = 0; i < bits.size(); ++i) {
-		if (!value[i]) return r.with_assert_check_value(
-			cached_solution->aut.initial_state);
+		if (!value[i]) return r.with_error(code::internal_error,
+			"the state bit " + bits[i] + " of the strategy has no "
+			"value at time point " + std::to_string(lookup_t)
+			+ ", though every committed step holds all state bits");
 		if (*value[i]) state |= size_t{1} << i;
 	}
 	// mealy_valid_state forbids a code of no state at every step

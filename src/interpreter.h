@@ -235,9 +235,6 @@ struct step_provider {
 	/// @brief Starts the provider's own memory afresh (interpreter::reset).
 	virtual void reset() {}
 
-	/// @brief False when the provider cannot follow a revised spec.
-	virtual bool revisable() const { return true; }
-
 	/// @brief Adds the trees the provider reads to @p keep, the roots of
 	/// interpreter::maybe_gc.
 	virtual void collect_live_refs(std::unordered_set<tref>& keep) const {
