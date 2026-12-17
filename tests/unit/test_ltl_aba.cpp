@@ -5534,6 +5534,10 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		CHECK(sol->aut.num_states > 0);
 
 		auto ran = run<node_t>(fm, ctx, 3);
+		// why a run stops is in its report
+		std::ostringstream why;
+		ran.report().print(why);
+		INFO(why.str());
 		REQUIRE(ran.has_value());
 		auto vals = o->get_values();
 		REQUIRE(!vals.empty());
