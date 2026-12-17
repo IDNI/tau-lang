@@ -284,9 +284,8 @@ self_check_stop_check_steps(
 self_check_stop_check_steps(
 	test_repl-ltl_once_rewrite_clause_start-lookback_only_in_sometimes 0)
 # - Two constants that may differ: `run` chooses the values of the constants
-#   again, from the condition of the game, and refuses to choose sbf
-#   constants that must differ, whose values have no order to choose the
-#   least by, so the program cannot be made. The fix checks the program
-#   with the constant values the verdict chose (the follow-up of the T of
-#   `sat` over a free variable, which stands unchecked).
+#   again, from the condition of the game, which the check does not read.
+#   The fix checks the program with the constant values the verdict chose
+#   (the follow-up of the T of `sat` over a free variable, which stands
+#   unchecked).
 self_check_stop_check_steps(test_repl-realizable_cmd-two_constants_may_differ 0)
