@@ -1355,8 +1355,11 @@ private:
 	/// before the effect step, the played values put in, no comparison may
 	/// read a step the run has no value of (an input no step read, a step
 	/// older than the ones it keeps), checked before normalization, and at
-	/// the effect step some alternative must have a solution for every
-	/// input. The other parts keep playing as they did.
+	/// each of these steps some alternative must have a solution for every
+	/// input, whatever the inputs before it were and whichever solutions
+	/// the steps from the effect step on before it played: the run plays
+	/// one step at a time, so any solution of a step may be the one it
+	/// plays. The other parts keep playing as they did.
 	/// @param spec The parts of the revised specification.
 	/// @param ctn Their continuations, in the same order.
 	/// @param rebuilt Which parts the update recomputed or added.

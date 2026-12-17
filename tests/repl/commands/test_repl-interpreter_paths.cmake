@@ -589,7 +589,7 @@ add_multiline_repl_test(interpreter_paths-mealy_revision_restarts_its_lookback
 # run played, and o4[3] = 1.
 add_multiline_repl_test(interpreter_paths-safety_revision_holds_from_its_step
 	"Updated specification[^\n]*\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n|Updated specification[^\n]*\n.*o1\\[3\\] := 0\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n"
-	STDIN "run 6 steps always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1].\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 6 steps always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o4\\[3\\] := 0|no update was performed")
 # The lookbacks of a revised specification read the steps the run played: a
 # counter and a clause five steps back keep counting at step 9, where the
@@ -609,6 +609,15 @@ add_multiline_repl_test(interpreter_paths-revision_read_ahead_starts_at_its_step
 	"o1\\[1\\] := 7\n.*Updated specification[^\n]*\n.*o1\\[2\\] := 3\n.*o2\\[2\\] := 0\n.*o1\\[3\\] := 3\n"
 	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = {7}:bv[8]) .\\nF .\\nG(o1[t]:bv[8] = {3}:bv[8] && o2[t+1]:bv[8] = {0}:bv[8]) .\\nF .\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed")
+# A revision that holds from its step is tested at each step whose lookback
+# still reaches a step played before it, not only at the first: o1 alternates
+# between 0 and 1, and the update o1 = 0 written at step 3 over o1 = o1[t-2]
+# holds at step 4, where o1[2] = 0 was played, but not at step 5, where
+# o1[3] = 1 was played. No update is performed, and o1 keeps alternating.
+add_multiline_repl_test(interpreter_paths-revision_tested_at_each_step_reading_played_steps
+	"o1\\[3\\] := [{ ]*1[ }]*\n.*no update was performed.*o1\\[4\\] := 0\n.*o1\\[5\\] := [{ ]*1[ }]*\n.*o1\\[6\\] := 0\n.*o1\\[7\\] := [{ ]*1[ }]*\n"
+	STDIN "run 8 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = o1[t-2]:bv[8]) && o1[1]:bv[8] = {1}:bv[8] .\\nF .\\nG(o1[t]:bv[8] = {0}:bv[8]) .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|Updated specification")
 # The restart does not read the values played before the revision (README,
 # pointwise revision details: "updating a specification in step s with
 # o1[t] = i1[t-1] means that in the next step o1[s+1] is unspecified"): the
