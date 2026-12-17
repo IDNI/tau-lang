@@ -20,12 +20,16 @@
 #   slow               hold every request 5 seconds and close it unanswered
 #
 # The world: a statement holding "square circle" is a contradiction, one
-# holding "always" a tautology; "it pours" and "it rains hard" are
+# holding "always" a tautology; asked whether it is a contradiction, one
+# holding "unsure" or "hedge" gets a reply that holds a yes or no word but
+# is not a plain yes or no; "it pours" and "it rains hard" are
 # equivalent; a stronger statement adds "heavily", except for one holding
 # "dots", which gets only dots back; a statement holding " and " decomposes
 # into its two sides, one holding " or " into a disjunction whose right side
-# is negated, one holding "braces" gets braces around text that is not JSON,
-# and any other is atomic. Each question is logged to stderr as
+# is negated, one holding " plus " into a conjunction of its two sides after
+# prose that holds braces of its own, one holding " unless " into a
+# disjunction whose right node is malformed, one holding "braces" gets
+# braces around text that is not JSON, and any other is atomic. Each question is logged to stderr as
 # `stub: <kind> <statement>`.
 
 import http.server
@@ -49,13 +53,16 @@ def ask(prompt):
 	if s is not None and "a logical contradiction" in prompt:
 		log("empty", s)
 		if "square circle" in s:
-			return "Answer: YES."
+			return "**YES.**"
 		if "unsure" in s:
-			return "I cannot tell"
+			return "I cannot answer with only YES or NO"
+		if "hedge" in s:
+			return "No further detail is given, but it is not a " \
+				"contradiction"
 		return "no"
 	if s is not None and "a tautology" in prompt:
 		log("universal", s)
-		return "yes" if "always" in s else "NO, it is not"
+		return "yes" if "always" in s else "NO"
 	a, b = field(prompt, "First"), field(prompt, "Second")
 	if a is not None and b is not None:
 		log("equivalent", a + " | " + b)
@@ -68,6 +75,14 @@ def ask(prompt):
 		atom = lambda t: {"op": "atom", "text": t}
 		if "braces" in s:
 			return "{op: atom}"
+		if " plus " in s:
+			l, r = s.split(" plus ", 1)
+			return "Here is {the format}: " + json.dumps(
+				{"op": "and", "left": atom(l), "right": atom(r)})
+		if " unless " in s:
+			l, r = s.split(" unless ", 1)
+			return json.dumps({"op": "or", "left": atom(l),
+				"right": {"op": "unless"}})
 		if " and " in s:
 			l, r = s.split(" and ", 1)
 			f = {"op": "and", "left": atom(l), "right": atom(r)}

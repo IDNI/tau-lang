@@ -8,6 +8,7 @@
 #include <string>
 #include <optional>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -108,6 +109,26 @@ inline size_t nlang_cache_max_entries = 65536;
  * fails, the status is not 2xx or the reply holds no text.
  */
 result<std::string> llm_query(const std::string& prompt);
+
+/// The timeout of one oracle request, as CURLOPT_TIMEOUT_MS takes it.
+struct llm_request_timeout {
+	long long ms = 0;        ///< 0: no timeout
+	bool by_command = false; ///< the time left to the command sets it
+};
+/**
+ * @brief The timeout of a request: @p http_timeout_sec seconds
+ * (nlang-http-timeout, 0 = no cap) or the time left to the command,
+ * @p command_left_ms (none when the command has no time limit), whichever
+ * ends first.
+ *
+ * The result fits @p ms_max (at least 1), the largest timeout the transport
+ * takes. A number of seconds whose milliseconds exceed it is no cap of its
+ * own, so the command's limit still applies; the time left is clamped to
+ * [1, ms_max], as 0 would mean no timeout.
+ */
+llm_request_timeout llm_timeout(size_t http_timeout_sec,
+	std::optional<long long> command_left_ms,
+	long long ms_max = std::numeric_limits<long>::max());
 /// @brief Ask the oracle whether @p description is a contradiction.
 /// @return true for "nothing", false for "everything", else the oracle's
 /// yes or no; the oracle's error when it gives neither.
@@ -128,6 +149,22 @@ result<bool> llm_equivalent(const std::string& a, const std::string& b);
  * there is no reply or it is empty.
  */
 result<std::string> llm_stronger_statement(const std::string& description);
+/**
+ * @brief The answer of a reply to a yes/no question, which asks for only
+ * YES or NO; nullopt when the reply is none.
+ *
+ * Trimmed of blanks, the reply must be the word yes or no, in any case,
+ * and nothing else but emphasis or quote marks around it (any of
+ * `* _ " ' backquote`) and one `.` or `!` after it: "YES", "No.", "yes!",
+ * "**No**", "\"yes\"", "**Yes.**". Any other reply is none: one that only
+ * begins with the word ("Yes, but only if ...", "No further detail is
+ * given, but ..."), that holds it among other words ("I cannot answer with
+ * only YES or NO", "Answer: YES") or that asks back ("Yes?"). Words
+ * around the answer could hedge or reverse it, and an answer read wrong
+ * would be cached; a reply that is none is the error that the oracle did
+ * not answer the question instead.
+ */
+std::optional<bool> llm_parse_yes_no(const std::string& reply);
 /// @brief How many requests the oracle has sent to an endpoint so far.
 size_t llm_request_count();
 /// @brief @p s as a JSON string literal, quotes included.
@@ -281,7 +318,7 @@ struct nlang_ba {
 		}
 
 		/// Structural order of two trees: kind, then atom text, then the
-		/// operands; equal exactly when struct_eq is.
+		/// operands, left before right; equal exactly when struct_eq is.
 		/// The trees share operands (a chain of `^` holds its left operand
 		/// twice per step), so a pair of nodes is compared once, and a node
 		/// against itself not at all: the work is linear in the nodes held,
@@ -329,7 +366,8 @@ struct nlang_ba {
 			return std::strong_ordering::equal;
 		}
 
-		/// Structural (syntactic) equality of two trees.
+		/// Structural (syntactic) equality of two trees. Iterative, as
+		/// struct_cmp.
 		bool struct_eq(const formula& o) const {
 			return std::is_eq(struct_cmp(o));
 		}
@@ -339,6 +377,31 @@ struct nlang_ba {
 			if (k == kind::not_ && inner->struct_eq(o)) return true;
 			if (o.k == kind::not_ && o.inner->struct_eq(*this)) return true;
 			return false;
+		}
+
+		formula() = default;
+		formula(const formula&) = default;
+		formula& operator=(const formula&) = default;
+		/// Frees the nodes only this one holds without a call per level:
+		/// the default destructor of a chain of shared_ptr recurses once
+		/// per nesting level and overflows the stack on a deep formula.
+		/// Each child this node alone holds is moved onto a stack before
+		/// its handle is released, so the node it points to has no
+		/// children left when it is destroyed; a child another handle
+		/// still holds is only released.
+		~formula() {
+			std::vector<fptr> todo;
+			auto take = [&todo](fptr& child) {
+				if (child && child.use_count() == 1)
+					todo.push_back(std::move(child));
+				else child.reset();
+			};
+			take(lhs); take(rhs); take(inner);
+			while (!todo.empty()) {
+				fptr n = std::move(todo.back());
+				todo.pop_back();
+				take(n->lhs); take(n->rhs); take(n->inner);
+			}
 		}
 	};
 	/// Shared handle to a formula node.
@@ -450,20 +513,26 @@ inline std::ostream& operator<<(std::ostream& os, const nlang_ba& n) {
  * @brief Decompose a natural-language statement into a formula tree with
  * the oracle (llm_query), cached per statement.
  * @param s The statement.
- * @return Bottom for "nothing", top for "everything"; `mk_atom(s)` when the
- * reply has no JSON object; a malformed subobject becomes the atom @p s in
- * place; an UNKNOWN error when the oracle does not answer.
+ * @return Bottom for "nothing", top for "everything"; the formula the reply
+ * spells (llm_parse_decomposition); `mk_atom(s)`, the statement undivided,
+ * when the reply spells none, so that no part of a malformed reply changes
+ * its meaning; the oracle's error when it does not answer (a reply cut
+ * short at a length limit is no answer). An error is not cached.
  */
 result<nlang_ba::fptr> llm_decompose(const std::string& s);
 /**
- * @brief The formula tree an LLM decomposition reply spells.
+ * @brief The formula tree an LLM decomposition reply spells, or null when
+ * it spells none.
  *
- * @p response may carry prose around the JSON object. A reply with no
- * object, or a node that is none of `and`, `or`, `not` and `atom`, yields
- * the atom of the whole @p statement.
+ * @p response may carry prose around the JSON object, braces included: each
+ * top-level balanced object is tried in turn, and the first that spells a
+ * formula is the answer. An object spells one only when every node of it is
+ * well formed: `{"op":"atom","text":T}` with T not blank,
+ * `{"op":"not","inner":N}` or `{"op":"and"|"or","left":L,"right":R}` with
+ * N, L and R such nodes. One malformed node anywhere makes the whole object
+ * spell nothing.
  */
-nlang_ba::fptr llm_parse_decomposition(const std::string& response,
-	const std::string& statement);
+nlang_ba::fptr llm_parse_decomposition(const std::string& response);
 /// Drop every cached oracle answer: an answer of one model is not another's.
 void llm_clear_cache();
 
@@ -475,32 +544,70 @@ void llm_clear_cache();
  * A meet is bottom and a join top when a side is, or when one side is the
  * complement of the other; the other operator needs both sides. An atom,
  * and a meet (join for top) that structure leaves open, answer false.
+ * Iterative, with the sides tried left first and short-circuited as
+ * `&&` and `||` would: a formula nested a hundred thousand deep must not
+ * overflow the stack. Each compound node is decided once per polarity.
  */
 inline bool nlang_syntactic_is_constant(const nlang_ba::fptr& f, bool one) {
-	using K = nlang_ba::formula::kind;
-	// The answer for each node and polarity, found once: operands are
-	// shared, and a walk that repeated them would take the unfolded size.
-	std::unordered_map<const nlang_ba::formula*, bool> memo[2];
-	auto walk = [&](auto& self, const nlang_ba::fptr& n, bool o) -> bool {
+	using F = nlang_ba::formula;
+	using K = F::kind;
+	// The answer for each compound node and polarity, found once: operands
+	// are shared (a chain of `^` holds its left operand twice per step), and
+	// a walk that repeated them would take the unfolded size.
+	std::unordered_map<const F*, bool> memo[2];
+	// A frame asks whether its node is the constant `one` says; `stage`
+	// counts the operands already answered, whose answer is in `answer`.
+	struct frame { const F* f; bool one; unsigned char stage; };
+	std::vector<frame> todo;
+	todo.push_back({ f.get(), one, 0 });
+	bool answer = false;
+	while (!todo.empty()) {
+		frame& fr = todo.back();
+		const F* n = fr.f;
+		const bool o = fr.one;
 		switch (n->k) {
-		case K::bot:  return !o;
-		case K::top:  return o;
-		case K::atom: return false;
+		case K::bot:  answer = !o; todo.pop_back(); continue;
+		case K::top:  answer = o; todo.pop_back(); continue;
+		case K::atom: answer = false; todo.pop_back(); continue;
 		default: break;
 		}
 		auto& known = memo[o];
-		if (auto it = known.find(n.get()); it != known.end())
-			return it->second;
-		bool r;
-		if (n->k == K::not_) r = self(self, n->inner, !o);
-		else if ((n->k == K::and_) == o)
-			r = self(self, n->lhs, o) && self(self, n->rhs, o);
-		else r = self(self, n->lhs, o) || self(self, n->rhs, o)
-			|| n->lhs->is_complement_of(*n->rhs);
-		known.emplace(n.get(), r);
-		return r;
-	};
-	return walk(walk, f, one);
+		if (fr.stage == 0) {
+			if (auto it = known.find(n); it != known.end()) {
+				answer = it->second;
+				todo.pop_back();
+				continue;
+			}
+		}
+		if (n->k == K::not_) {
+			// the answer of the operand, for the other constant, is
+			// the answer of the negation
+			if (fr.stage == 0) {
+				fr.stage = 1;
+				todo.push_back({ n->inner.get(), !o, 0 });
+				continue;
+			}
+		} else {
+			// both sides (`all`), else either side or a complement
+			const bool all = (n->k == K::and_) == o;
+			if (fr.stage == 0) {
+				fr.stage = 1;
+				todo.push_back({ n->lhs.get(), o, 0 });
+				continue;
+			}
+			// at stage 1 a left answer other than `all` decides
+			if (fr.stage == 1 && answer == all) {
+				fr.stage = 2;
+				todo.push_back({ n->rhs.get(), o, 0 });
+				continue;
+			}
+			if (fr.stage == 2 && !all && !answer)
+				answer = n->lhs->is_complement_of(*n->rhs);
+		}
+		known.emplace(n, answer);
+		todo.pop_back();
+	}
+	return answer;
 }
 
 inline result<bool> nlang_ba::semantically_equal(const nlang_ba& o) const {
@@ -526,8 +633,16 @@ inline result<bool> nlang_is_constant(const nlang_ba::fptr& f, bool one) {
 	if (nlang_syntactic_is_constant(f, one)) return result<bool>{true};
 	// a side that is the other constant decides without the oracle
 	if (nlang_syntactic_is_constant(f, !one)) return result<bool>{false};
-	if (f->k == K::not_) return nlang_is_constant(f->inner, !one);
-	const std::string s = f->to_string(false);
+	// A negation is the other constant of its operand. Structure answers
+	// a negation as it answers its operand for the other constant, so
+	// once it has not decided the negation it decides no operand below:
+	// the negations are peeled in a loop, not in a call per level.
+	const nlang_ba::formula* n = f.get();
+	while (n->k == K::not_) {
+		n = n->inner.get();
+		one = !one;
+	}
+	const std::string s = n->to_string(false);
 	return one ? llm_is_universal(s) : llm_is_empty(s);
 }
 
@@ -650,29 +765,39 @@ inline result<nlang_ba> nlang_splitter(const nlang_ba& x,
 {
 	using K = nlang_ba::formula::kind;
 	result<nlang_ba> r;
-	if (x.fm->k == K::bot) return r.with_value(nlang_ba::bottom());
-	if (x.fm->k == K::or_) {
+	auto part = [](const nlang_ba::fptr& f) {
+		nlang_ba p;
+		p.fm = f;
+		return p;
+	};
+	// A disjunction whose split is the split of one operand continues
+	// with that operand: a loop, not a call per level.
+	nlang_ba cur = x;
+	for (;;) {
+		if (cur.fm->k == K::bot) return r.with_value(nlang_ba::bottom());
+		if (cur.fm->k != K::or_) break;
 		// The left operand is a proper part only when it is not empty and
 		// the right one adds to it. Decide what the structure shows: an
 		// empty operand leaves x equal to the other one, a full operand
 		// makes x full, and an operand equal to the other adds nothing.
-		auto part = [](const nlang_ba::fptr& f) {
-			nlang_ba p;
-			p.fm = f;
-			return p;
-		};
-		const auto& lhs = x.fm->lhs;
-		const auto& rhs = x.fm->rhs;
-		if (nlang_syntactic_is_constant(lhs, false))
-			return nlang_splitter(part(rhs), splitter_type::lower);
+		const nlang_ba::fptr lhs = cur.fm->lhs;
+		const nlang_ba::fptr rhs = cur.fm->rhs;
+		if (nlang_syntactic_is_constant(lhs, false)) {
+			cur = part(rhs);
+			continue;
+		}
 		if (nlang_syntactic_is_constant(rhs, false)
 			|| part(lhs).to_string() == part(rhs).to_string())
-			return nlang_splitter(part(lhs), splitter_type::lower);
+		{
+			cur = part(lhs);
+			continue;
+		}
 		if (!nlang_syntactic_is_constant(lhs, true)
 			&& !nlang_syntactic_is_constant(rhs, true))
 			return r.with_value(part(lhs));
+		break;
 	}
-	auto stronger = llm_stronger_statement(x.to_string(false));
+	auto stronger = llm_stronger_statement(cur.to_string(false));
 	if (stronger.has_error()) { r.merge(std::move(stronger)); return r; }
 	return r.with_value(nlang_ba{stronger.value()});
 }
