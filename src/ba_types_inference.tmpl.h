@@ -1011,9 +1011,9 @@ std::variant<tref, inference_error, parse_error> update_predicate_fallback(
 // ref-shaped sides in the relation's typed bf > bf_ref, records the
 // head signature with that type in @p function_symbols, and rebuilds
 // the rec_relation. Returns a parse_error when the body turns out to be a
-// formula (a wff cannot define a function); when the relation's type is
-// still untyped, returns the leaf-updated relation without rewrapping
-// or recording it.
+// formula (a wff cannot define a function). A relation whose type is
+// still untyped is wrapped untyped, as an untyped call is
+// (update_functional_ref), and its signature is not recorded.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_functional_rr(
 		type_scoped_resolver<node>& resolver, tref n, auto& function_symbols,
@@ -1032,15 +1032,22 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// from a term position still carries the wff_ref the parser gave it,
 	// and rewrapping that as-is yields a wff_ref holding a bf, which
 	// matches nothing. Strip that wrapper so the rewrap below sees the bare
-	// reference. A bf wrapper is left untouched: it is already the right
-	// shape and carries the types just established.
+	// reference. A bf > bf_ref wrapper is stripped too and made again with
+	// the type found now: a relation wrapped untyped and typed in a later
+	// round must match its typed calls.
 	auto unwrap_wff_ref = [](tref n) {
 		if (!tau::get(n).is(tau::wff)) return n;
 		tref ref = unwrap_to_ref<node>(n);
 		return ref ? ref : n;
 	};
-	head = unwrap_wff_ref(head);
-	body = unwrap_wff_ref(body);
+	auto unwrap_bf_ref = [](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return n;
+		tref ref = tau::get(t.first()).first();
+		return is<node, tau::ref>(ref) ? ref : n;
+	};
+	head = unwrap_bf_ref(unwrap_wff_ref(head));
+	body = unwrap_bf_ref(unwrap_wff_ref(body));
 	// If the body is a formula and not a term, reject with a proper error:
 	// a null tref returned here used to flow into the caller's transformed
 	// map unchecked and crash the parent rebuild (update_default) on a null
@@ -1053,8 +1060,6 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				"type, so its body must be a term; remove the head type "
 				"to define a predicate" };
 	size_t type = find_ba_type<node>(std::get<tref>(updated));
-	// DBG(assert(!is_untyped<node>(type)));
-	if (is_untyped<node>(type)) return updated;
 	tref new_head = is<node, tau::ref>(head)
 				? tau::get_typed(tau::bf,
 					tau::get_typed(tau::bf_ref, head, type),
@@ -1067,8 +1072,10 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				: body;
 
 	// Add new function definition to available definitions
-	auto sig = get_function_signature<node>(tau::trim2(new_head));
-	function_symbols.insert_or_assign(sig, type);
+	if (!is_untyped<node>(type)) {
+		auto sig = get_function_signature<node>(tau::trim2(new_head));
+		function_symbols.insert_or_assign(sig, type);
+	}
 	return tau::get(tau::rec_relation, { new_head, new_body });
 }
 
