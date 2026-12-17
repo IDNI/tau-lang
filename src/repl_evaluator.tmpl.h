@@ -1098,6 +1098,14 @@ tref repl_evaluator<BAs...>::normalize_cmd(const tt& n) {
 	if (!check) return nullptr;
 	auto [type, value] = check.value();
 	if (reject_unsupported_spec(value)) return nullptr;
+	// A call written as the whole argument parses as a formula; when its
+	// definition is a function, type inference leaves the applied call as
+	// a term under the formula's wrapper (wff > wff_ref > bf). It is
+	// normalized as that term, as `n i1[t]` is: as a formula reading a
+	// stream it would get an `always`.
+	if (type == tau::wff)
+		if (tref term = tt(value) | tau::wff_ref | tau::bf | tt::ref; term)
+			value = term, type = tau::bf;
 	tref r = nullptr;
 	switch (type) {
 	case tau::wff: {
