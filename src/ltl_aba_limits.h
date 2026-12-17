@@ -101,10 +101,12 @@ inline size_t ltl_self_check_steps_param = 64;
  * guard nearly that deep.
  *
  * A deeper encoding is refused with its size (code::out_of_range): `run`
- * says so in its error, and the self-check says that it did not run, so the
- * verdict stands unchecked. Not an option: it guards the stack.
+ * then plays the strategy of the data game on formulas when that gives one,
+ * and otherwise says so in its error, and the self-check says that it did
+ * not run, so the verdict stands unchecked. Not an option: it guards the
+ * stack; the tests lower it.
  */
-inline constexpr size_t ltl_executable_max_depth = 2048;
+inline size_t ltl_executable_max_depth = 2048;
 
 /**
  * @brief The most operands of one conjunction or disjunction of a formula a
@@ -123,9 +125,10 @@ inline constexpr size_t ltl_executable_max_depth = 2048;
  * conjunction of its k transition rules (and the few atoms every edge
  * asserts), or the edges of its busiest state: a 145-state strategy fits.
  *
- * A wider encoding is refused as a deeper one is. Not an option.
+ * A wider encoding is refused as a deeper one is. Not an option; the tests
+ * lower it.
  */
-inline constexpr size_t ltl_executable_max_width = 1024;
+inline size_t ltl_executable_max_width = 1024;
 
 /// Why the latest strategy encoding of this thread was refused for its size
 /// (empty when none was), for its messages. Whether a build or a step was
@@ -168,15 +171,17 @@ inline constexpr size_t overflow_warnings_max = 8;
 inline size_t ltl_window_max_paths_param = 0;
 
 /**
- * @brief Most value combinations the data game tabulates for one comparison
- * its circuits do not encode (`tabulate`); past it the comparison has no
- * code, and the game takes formula regions for it.
+ * @brief Most value combinations the first codes of a data game tabulate
+ * for one comparison their circuits do not encode (`tabulate`); past it the
+ * comparison has no code there, and the game takes formula regions for it.
  *
  * A choice of method, not a limit: one normalization per combination is
  * cheaper than the formula regions only for few combinations: the 2^24 of
  * three 8-bit values would hold a command for hours, where the formula
- * regions ask one question for the comparison. The default of the removed
- * option `ltl-data-game-max-combinations`; no option sets it.
+ * regions ask one question for the comparison. When those leave the game
+ * open, the codes built again tabulate every combination, and only the
+ * limits of the command end them. The default of the removed option
+ * `ltl-data-game-max-combinations`; no option sets it.
  */
 inline constexpr size_t data_game_tabulate_max = 4096;
 

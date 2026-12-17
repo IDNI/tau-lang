@@ -58,6 +58,7 @@ set(TESTS
 	qlt_route_differential
 	ltl_aba_limit_polls
 	data_game_closed_regions
+	data_game_codes_rebuilt
 	cli_options
 	cvc5_version
 	platform_macros

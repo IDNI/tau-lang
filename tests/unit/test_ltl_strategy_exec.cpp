@@ -1052,3 +1052,107 @@ TEST_SUITE("Strategy execution: reset of a revised data game") {
 		}
 	}
 }
+
+// The strategy of the abstraction runs as a safety formula only within the
+// bounds that guard the stack (ltl_executable_max_depth). Past them it is
+// no answer while the data game on formulas gives the strategy to play: the
+// run plays that one, whichever of the encoder and the interpreter refused
+// the formula.
+TEST_SUITE("Strategy execution: a strategy too large to encode") {
+
+	// The node table of the codes and the depth bound, restored when a case
+	// ends.
+	struct encoding_bounds {
+		size_t nodes = data_game_test_max_nodes;
+		size_t depth = ltl_executable_max_depth;
+		~encoding_bounds() {
+			data_game_test_max_nodes = nodes;
+			ltl_executable_max_depth = depth;
+		}
+	};
+
+	// o21 = i21 relates two streams, so the data game has a skeleton; with a
+	// node table of one node its codes give no strategy, and the strategy of
+	// the abstraction is the one encoded.
+	const char* granted = "(G(F(i21[t]:bv[1] = 0))) -> "
+		"G(i21[t]:bv[1] = 1 -> F(o21[t]:bv[1] = i21[t]:bv[1])).";
+
+	// Whether `run` of `granted` plays the data game; fails the case when
+	// it is refused.
+	static bool run_plays_data_game() {
+		io_context<node_t> ctx;
+		auto nso = get_nso_rr<node_t>(ctx,
+			tau::get(granted).value_or(nullptr));
+		REQUIRE(nso.has_value());
+		auto made = interpreter<node_t>::make_interpreter(
+			nso.value().main->get(), ctx);
+		INFO(messages_of(made.report()));
+		REQUIRE(made.has_value());
+		return made.value().plays_data_game();
+	}
+
+	// CONTROL: within the bounds the strategy of the abstraction runs as its
+	// safety formula.
+	TEST_CASE("[EXEC-ENC-01] a strategy within the bounds runs as its "
+		"safety formula" * doctest::skip(!ltlsynt_available()))
+	{
+		encoding_bounds restore;
+		data_game_test_max_nodes = 1;
+		tref fm = spec_main(granted);
+		REQUIRE(fm != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy,
+			false);
+		INFO(messages_of(full.report()));
+		REQUIRE(full.has_value());
+		CHECK(strategy == nullptr);
+		CHECK(std::get<0>(full.value()) != nullptr);
+		CHECK_FALSE(run_plays_data_game());
+	}
+
+	// Before, the encoder's refusal was the answer: "Tau specification is
+	// not executable: ... it is too large to execute".
+	TEST_CASE("[EXEC-ENC-02] a strategy the encoder refuses plays the data "
+		"game" * doctest::skip(!ltlsynt_available()))
+	{
+		encoding_bounds restore;
+		data_game_test_max_nodes = 1;
+		ltl_executable_max_depth = 2;
+		tref fm = spec_main(granted);
+		REQUIRE(fm != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy,
+			false);
+		INFO(messages_of(full.report()));
+		REQUIRE(full.has_value());
+		CHECK(strategy != nullptr);
+		CHECK(std::get<0>(full.value()) == nullptr);
+		CHECK(run_plays_data_game());
+	}
+
+	// A bound one node below the depth of the safety formula the encoder
+	// gives: the encoder or the interpreter, which measures that formula
+	// before it normalizes it, refuses it. Before, the refusal was the
+	// answer.
+	TEST_CASE("[EXEC-ENC-03] a safety formula one node too deep plays the "
+		"data game" * doctest::skip(!ltlsynt_available()))
+	{
+		encoding_bounds restore;
+		data_game_test_max_nodes = 1;
+		tref fm = spec_main(granted);
+		REQUIRE(fm != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy,
+			false);
+		INFO(messages_of(full.report()));
+		REQUIRE(full.has_value());
+		const tref safety = std::get<0>(full.value());
+		REQUIRE(safety != nullptr);
+		const size_t depth = formula_depth_upto<node_t>(safety,
+			ltl_executable_max_depth);
+		REQUIRE(depth > 2);
+		REQUIRE(depth <= ltl_executable_max_depth);
+		ltl_executable_max_depth = depth - 1;
+		CHECK(run_plays_data_game());
+	}
+}
