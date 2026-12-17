@@ -130,7 +130,7 @@ add_repl_test(run_cmd-ltl_correctness-adv_bv_01_g_b10110101
 # every step must print a value for both outputs.
 add_repl_test(run_cmd-ltl_correctness-adv_bv_02_g_two_equal_outputs
 	"o1:bv[2] := out console. o2:bv[2] := out console. run 3 steps G (o1[t]:bv[2] = o2[t]:bv[2])."
-	"o1\\[0\\] := ([0-3]|\\{ 1 \\}).*o2\\[0\\] := ([0-3]|\\{ 1 \\}).*o1\\[1\\] := ([0-3]|\\{ 1 \\}).*o2\\[1\\] := ([0-3]|\\{ 1 \\}).*o1\\[2\\] := ([0-3]|\\{ 1 \\}).*o2\\[2\\] := ([0-3]|\\{ 1 \\})" REQUIRES bv)
+	"o1\\[0\\] := (0|1|2|3|\\{ 1 \\}).*o2\\[0\\] := (0|1|2|3|\\{ 1 \\}).*o1\\[1\\] := (0|1|2|3|\\{ 1 \\}).*o2\\[1\\] := (0|1|2|3|\\{ 1 \\}).*o1\\[2\\] := (0|1|2|3|\\{ 1 \\}).*o2\\[2\\] := (0|1|2|3|\\{ 1 \\})" REQUIRES bv)
 
 # ── stop command ──────────────────────────────────────────────────────────────
 add_repl_test(stop_cmd-no_run_in_progress "stop" "no run in progress")
