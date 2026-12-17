@@ -79,36 +79,69 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                         | (wff   _ "->"  _ wff)              :wff_imply
                         | (wff   _ "<-"  _ wff)              :wff_rimply
                         | (wff   _ "<->" _ wff)              :wff_equiv
-                        | (wff   _ "||"  _ wff)              :wff_or
-                        | (wff   _ "^^"  _ wff)              :wff_xor
-                        | (wff   _ "&&"  _ wff)              :wff_and
+                        | wff_or
+                        | wff_tight_op.
+
+# The first || starts a disjunction. Read the remaining ordinary operands
+# as a list and fold it to the right when building the Tau tree. Predicting a
+# full wff at each separator would recognize every subchain and every split.
+wff_or                 => wff_or_operand _ "||" _ wff_or_rhs.
+wff_or_operand         => wff_parenthesis | wff_all | wff_ex | wff_ref
+                        | constraint | wff_tight_op.
+wff_or_rhs             => wff_all | wff_ex | wff_ref | wff_scoped_or
+                        | wff_or_list | wff_or_operand.
+wff_or_list            => wff_or_operand (_ "||" _ wff_or_operand)* _ "||" _ wff_or_tail.
+wff_or_tail            => wff_all | wff_ex | wff_ref | wff_scoped_or | wff_or_operand.
+
+# A bare quantifier or reference can own the remaining formula, as in
+# p() || ex x (q() || r()). Under a prefix the split can fall outside it,
+# as in p() || (!ex x q()) || r(). Keep the binary rule at such boundaries.
+# Test the exclusion through the separator so the end of a closed operand
+# does not itself become an error location on malformed input.
+wff_scoped_or          => ((wff_or_operand _ "||") & ~(or_closed_syntax _ "||")) _ wff.
+
+# A conservative subset with no exposed formula-valued suffix. Anything
+# outside the subset uses the binary rule. In particular a name followed by
+# whitespace in an implicit product can also end in a scope keyword (Gex).
+or_closed_syntax       => wff_parenthesis | constraint | history | capture | wff_t | wff_f
+                        | (or_closed_call & ~bf_min & ~bf_max)
+                        | or_closed_term _ ("<=" | "=" | "!=" | "<" | "!<" | "!<="
+                            | ">" | "!>" | ">=" | "!>=") _ or_closed_term
+                        | or_closed_term _ "<=" _ or_closed_term _ "<=" _ or_closed_term
+                        | ("!" | "-" | "sometimes" | "<>" | "F" | "always" | "[]" | "G"
+                            | "once" | "O" | "historically" | "H" | "A" | "E") _ or_closed_syntax
+                        | or_closed_syntax _ ("^^" | "&&" | "U" | "until" | "R" | "release"
+                            | "W" | "weak_until" | "S" | "since" | "T" | "trigger") _ or_closed_syntax.
+or_closed_call         => sym [offsets] ref_args [typed].
+or_closed_term         => or_closed_factor
+                          (_ (">>" | "<<" | '+' | '-' | '*' | '/' | '%'
+                            | "!|" | "!^" | "!&" | '|' | '^' | '&') _ or_closed_factor)*.
+or_closed_factor       => (or_product_name __)* (or_closed_names | or_closed_unary).
+or_closed_unary        => ('(' _ type _ ')' _)* or_closed_atom (_ "'")*.
+or_product_name        => or_closed_names & ~([chars] ("all" | "ex" | "fallback")).
+or_closed_names        => bf & chars.
+or_closed_atom         => bf_parenthesis | ba_constant | variable | bf_min | bf_max
+                        | bf_t | bf_f | capture | or_closed_call.
+
+wff_tight_op           => (wff_or_operand _ "^^" _ wff_or_operand) :wff_xor
+                        | (wff_or_operand _ "&&" _ wff_or_operand) :wff_and
                           # one level, grouped to the right: a binary
                           # temporal left operand needs parentheses
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("U" | "until")      _ wff)     :wff_until
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("R" | "release")    _ wff)     :wff_release
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("W" | "weak_until") _ wff)     :wff_weak_until
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("S" | "since")      _ wff)     :wff_since
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("T" | "trigger")    _ wff)     :wff_trigger
-                        | ('!'   _ wff)                      :wff_neg
-                        | (("sometimes" | "<>" | "F")  _ wff) :wff_sometimes
-                        | (("always"    | "[]"  | "G")  _ wff) :wff_always
+                        | (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand)      :wff_until
+                        | (wff_temporal_lhs _ ("R" | "release") _ wff_or_operand)    :wff_release
+                        | (wff_temporal_lhs _ ("W" | "weak_until") _ wff_or_operand) :wff_weak_until
+                        | (wff_temporal_lhs _ ("S" | "since") _ wff_or_operand)      :wff_since
+                        | (wff_temporal_lhs _ ("T" | "trigger") _ wff_or_operand)    :wff_trigger
+                        | ('!' _ wff_or_operand)                     :wff_neg
+                        | (("sometimes" | "<>" | "F") _ wff_or_operand) :wff_sometimes
+                        | (("always" | "[]" | "G") _ wff_or_operand)    :wff_always
                           # past duals of sometimes and always, read as
                           # T S wff and !(T S !wff)
-                        | (("once"         | "O")  _ wff)     :wff_once
-                        | (("historically" | "H")  _ wff)     :wff_historically
-                        | ("A"  _ wff)                       :wff_A
-                        | ("E"  _ wff)                       :wff_E
-                        | ('-'  _ wff)                       :wff_semantic_neg
+                        | (("once" | "O") _ wff_or_operand)          :wff_once
+                        | (("historically" | "H") _ wff_or_operand)  :wff_historically
+                        | ("A" _ wff_or_operand)                     :wff_A
+                        | ("E" _ wff_or_operand)                     :wff_E
+                        | ('-' _ wff_or_operand)                     :wff_semantic_neg
                         | 'T'                                :wff_t
                         | 'F'                                :wff_f
                         | (bf    _ "<="  _ bf _ "<=" _ bf)   :bf_interval
@@ -128,6 +161,9 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                           # a term: `x %2` is the remainder of x by 2
                         |                                     history
                         |                                     capture.
+wff_temporal_lhs       => wff_or_operand & ~wff_until & ~wff_release
+                        & ~wff_weak_until & ~wff_since & ~wff_trigger.
+
 # relational operators for base types
 #
 # they are named bf_* as they involve boolean functions,
@@ -441,7 +477,10 @@ fm_or_term     => wff | bf.
         ctnvar, option_name, option_value, type_name, member_name.
 
 # inline intermediate nodes and eliminate parenthesis
-@inline char classes, expr_ref, chars, q_var, src_c, uconst, spec_part,
+@inline char classes, expr_ref, wff_tight_op, wff_temporal_lhs,
+        wff_or_tail > wff_or_operand, wff_or_rhs > wff_or_operand,
+        wff_or_operand > wff_parenthesis > wff,
+        chars, q_var, src_c, uconst, spec_part,
         inst_args, bf_cmd_arg, wff_cmd_arg, nf_cmd_arg, onf_cmd_arg, spec_arg,
         uconst > uconst_name,
         wff > wff_parenthesis > wff,
