@@ -113,14 +113,26 @@ result<tref> tau_spec<node>::build() {
 	}
 
 	using tt = tau::traverser;
+	// The parsed parts went through adt_flatten inside tau::get above; a
+	// main or a definition given by add() did not. One read without
+	// flattening still holds what only flattening reads (an annotation
+	// naming a declared type, a member access), so it is flattened here
+	// with the types this spec declares, as the parsed parts were. A tree
+	// that was flattened already is joined as given (flatten_added).
+	tref added_main = main_;
+	trefs added_defs = defs_;
+	if (!r.merge_take(flatten_added(added_main, added_defs))) {
+		errors_.push_back("ADT flattening of the added parts failed");
+		return r;
+	}
 	tt t(spec);
-	tref main = main_ ? tau::get(tau::main, main_)
+	tref main = added_main ? tau::get(tau::main, added_main)
 			  : (t | tau::main | tt::ref);
 	trefs spec_defs = t | tau::definitions || tt::children || tt::refs;
-	if (defs_.size()) {
+	if (added_defs.size()) {
 		TAU_LOG_DEBUG << "Definitions added with add() joined to the spec: "
-			<< LOG_VAL(defs_);
-		for (tref def : defs_) spec_defs.push_back(def);
+			<< LOG_VAL(added_defs);
+		for (tref def : added_defs) spec_defs.push_back(def);
 	}
 	// A later function or predicate definition of the same head, up to the
 	// names of its parameters, replaces the earlier one in place.
@@ -203,6 +215,65 @@ result<tref> tau_spec<node>::build() {
 }
 
 template <NodeType node>
+result<bool> tau_spec<node>::flatten_added(tref& main, trefs& defs) const {
+	using tt = tau::traverser;
+	result<bool> r;
+	if (type_defs_.empty() || (!main && defs.empty()))
+		return r.with_value(true);
+	auto declared = [this](size_t name_sid) {
+		for (const htref& h : type_defs_)
+			if ((tt(h->get()) | tau::new_type_name | tt::data)
+				== name_sid) return true;
+		return false;
+	};
+	// An annotation naming a declared type is left only by a tree read
+	// without flattening: flattening rewrites an alias to its base type
+	// and a tuple into its members. A member access alone is no sign of
+	// one: the dotted name of a flattened member, printed and read again,
+	// is a member access that flattening leaves as it is.
+	auto unflattened = [&declared](tref n) {
+		return tau::get(n).find_top([&declared](tref m) {
+			return tau::get(m).is(tau::typed) && declared(
+				tt(m) | tau::type | tt::data);
+		}) != nullptr;
+	};
+	if (!added_spec_type_def_ && !(main && unflattened(main))
+		&& std::ranges::none_of(defs, unflattened))
+			return r.with_value(true);
+	// A spec added with type definitions of its own is read as when it is
+	// written in one piece: its declarations go in with its parts, so the
+	// registry counts them as its own and a member access on a variable
+	// of no declared type is refused, as in a parsed spec. Each name is
+	// held once in type_defs_ (see add()), so none is declared twice.
+	// Otherwise the types are given as declared apart, as the parsed parts
+	// get them (get_options()).
+	trefs ch;
+	if (added_spec_type_def_)
+		for (const htref& h : type_defs_) ch.push_back(h->get());
+	for (tref d : defs) ch.push_back(d);
+	trefs top;
+	if (!ch.empty()) top.push_back(tau::get(tau::definitions, ch));
+	if (main) top.push_back(tau::get(tau::main, main));
+	TAU_LOG_DEBUG << "Added parts flattened with the declared types";
+	TAU_TRY(tref flat, tau_lang::adt_flatten<node>(
+		tau::get(tau::spec, top),
+		tau_lang::definitions<node>::instance().get_io_context(),
+		added_spec_type_def_ ? nullptr : &type_defs_));
+	if (!flat) return r.with_error(code::type_error,
+		"the added parts could not be flattened");
+	tt f(flat);
+	if (main) {
+		main = f | tau::main | tt::first | tt::ref;
+		if (!main) return r.with_error(code::type_error,
+			"the added main formula could not be flattened");
+	}
+	// A tuple-typed stream definition is registered per member in the
+	// io context and leaves the tree, as in a parsed spec.
+	defs = f | tau::definitions || tt::children || tt::refs;
+	return r.with_value(true);
+}
+
+template <NodeType node>
 bool tau_spec<node>::add(tref expr) {
 	if (expr == nullptr) return false;
 	TAU_LOG_TRACE << "add/expr: " << LOG_FM(expr);
@@ -219,6 +290,27 @@ bool tau_spec<node>::add(tref expr) {
 		TAU_LOG_DEBUG << "Main formula set: " << LOG_FM(main_);
 		return true;
 	};
+	// Recorded into this spec's own context (not defs_/spec_defs: a
+	// type_def carries no wff/bf content for infer_ba_types to see), so
+	// get_options()'s session_type_defs hands it to adt_flatten on every
+	// later part() of this same spec, and flatten_added() applies it to
+	// the parts given by add().
+	//
+	// A later declaration replaces an earlier one of the same name (see
+	// adt_registry::build) -- keep one stored type_def per name, or the
+	// warning it raises would fire again on every later part().
+	auto add_type_def = [this](tref td) {
+		added_type_def_ = true;
+		size_t name_sid = tt(td) | tau::new_type_name | tt::data;
+		htrefs& defs = type_defs_;
+		size_t idx = defs.size();
+		for (size_t i = 0; i < defs.size(); ++i)
+			if ((tt(defs[i]->get()) | tau::new_type_name | tt::data)
+				== name_sid) { idx = i; break; }
+		if (idx == defs.size()) defs.push_back(tau::geth(td));
+		else defs[idx] = tau::geth(td);
+		TAU_LOG_DEBUG << "Type definition added: " << LOG_FM(td);
+	};
 	switch (nt) {
 	case tau::spec:
 		// GR-R3: a second main is refused loudly, as parse() does,
@@ -234,14 +326,23 @@ bool tau_spec<node>::add(tref expr) {
 			|| tau::rec_relation || tt::refs; defs.size())
 				for (tref def : defs) add_def(def);
 		// The grammar allows io defs inside `definitions` too
-		// (definitions => (rec_relation | input_def | output_def)+), so
-		// they are kept like the top-level cases below.
+		// (definitions => (rec_relation | input_def | output_def
+		// | type_def)+), so they are kept like the top-level cases below.
 		if (trefs defs = t | tau::definitions
 			|| tau::input_def || tt::refs; defs.size())
 				for (tref def : defs) add_def(def);
 		if (trefs defs = t | tau::definitions
 			|| tau::output_def || tt::refs; defs.size())
 				for (tref def : defs) add_def(def);
+		// A type definition of a spec that was not flattened is kept
+		// as a top-level one is: without it, the annotations naming
+		// the type could not be read.
+		if (trefs tds = t | tau::definitions
+			|| tau::type_def || tt::refs; tds.size())
+		{
+			added_spec_type_def_ = true;
+			for (tref td : tds) add_type_def(td);
+		}
 		break;
 	case tau::bf:
 	case tau::wff:
@@ -255,27 +356,7 @@ bool tau_spec<node>::add(tref expr) {
 	case tau::input_def:
 	case tau::output_def:
 	case tau::rec_relation: add_def(expr); break;
-	case tau::type_def: {
-		// Recorded into this spec's own context (not defs_/spec_defs: a
-		// type_def carries no wff/bf content for infer_ba_types to see),
-		// so get_options()'s session_type_defs hands it to adt_flatten on
-		// every later part() of this same spec.
-		//
-		// A later declaration replaces an earlier one of the same name
-		// (see adt_registry::build) -- keep one stored type_def per
-		// name, or the warning it raises would fire again on every
-		// later part().
-		added_type_def_ = true;
-		size_t name_sid = tt(expr) | tau::new_type_name | tt::data;
-		htrefs& defs = type_defs_;
-		size_t idx = defs.size();
-		for (size_t i = 0; i < defs.size(); ++i)
-			if ((tt(defs[i]->get()) | tau::new_type_name | tt::data)
-				== name_sid) { idx = i; break; }
-		if (idx == defs.size()) defs.push_back(tau::geth(expr));
-		else defs[idx] = tau::geth(expr);
-		break;
-	}
+	case tau::type_def: add_type_def(expr); break;
 	default:
 		TAU_LOG_DEBUG << "Expression of unexpected kind, not added: "
 			<< LOG_FM(expr);

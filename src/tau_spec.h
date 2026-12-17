@@ -63,9 +63,11 @@ struct tau_spec {
 	/**
 	 * @brief Append a pre-built tree @p expr to the specification.
 	 *
-	 * A `spec` contributes its main formula and definitions, a `wff` or `bf`
-	 * becomes the main formula, an io def or `rec_relation` a definition,
-	 * and a `type_def` replaces any earlier type of the same name.
+	 * A `spec` contributes its main formula and definitions (its type
+	 * definitions included), a `wff` or `bf` becomes the main formula, an
+	 * io def or `rec_relation` a definition, and a `type_def` replaces any
+	 * earlier type of the same name. A part given without ADT flattening
+	 * is flattened by get() with the declared types.
 	 * @param expr Tree to add; may be null.
 	 * @return `false` when @p expr is null, of another node kind, or a second
 	 * main formula (recorded in errors()); `true` otherwise.
@@ -110,6 +112,12 @@ struct tau_spec {
 private:
 	/// @brief get() without the restore of the session on an error.
 	result<tref> build();
+	/// @brief Flatten the main formula @p main and the definitions @p defs
+	/// given by add() with this spec's declared types, in place, when a
+	/// spec given by add() held type definitions or a part holds an
+	/// annotation naming a declared type (a tree read without ADT
+	/// flattening); left as given otherwise.
+	result<bool> flatten_added(tref& main, trefs& defs) const;
 	/// @brief Build tree-get options from current parser state.
 	typename tau::get_options get_options() const;
 	/// @brief Record @p error_msg as the pending end-of-input message and
@@ -144,6 +152,9 @@ private:
 	htref as_written_{};
 	// a type definition was given by add(): it has no tree as written
 	bool added_type_def_ = false;
+	// a spec given by add() held type definitions of its own: it was read
+	// without ADT flattening, and get() flattens what was added
+	bool added_spec_type_def_ = false;
 	enum class build_mode { folded, as_written, pinned };
 	build_mode mode_ = build_mode::folded;
 	bool warn_implicit_always_ = true;

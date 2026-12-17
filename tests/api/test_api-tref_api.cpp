@@ -1659,6 +1659,74 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		CHECK(tau::get(got.value()).select_all(
 			is<node_t, tau::variable>).size() >= 2);
 	}
+
+	// Trees read without ADT flattening, as a caller of tau::get may.
+	static tref unflattened(const char* src, size_t start) {
+		typename tau::get_options opts;
+		opts.parse.start = start;
+		opts.infer_ba_types = false;
+		opts.flatten_adts = false;
+		return tau::get(src, opts).value_or(nullptr);
+	}
+
+	static std::string built_from_text(const char* src) {
+		tau_spec<node_t> spec;
+		if (!spec.parse(src)) return "";
+		auto got = spec.get();
+		return got.has_value() && got.value()
+			? tau::get(got.value()).to_str() : "";
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "an added spec keeps its type "
+			"definitions and is flattened with them") {
+		tref raw = unflattened("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair.", tau::spec);
+		REQUIRE(raw != nullptr);
+		REQUIRE(!tau::get(raw).select_all(
+			is<node_t, tau::type_def>).empty());
+		tau_spec<node_t> spec;
+		CHECK(spec.add(raw));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		const std::string s = tau::get(got.value()).to_str();
+		// no annotation names the tuple type: it is read member by
+		// member, as the same spec given as text is
+		CHECK(s.find("Pair") == std::string::npos);
+		CHECK(s == built_from_text("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair."));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "an added main is flattened with an "
+			"added type definition") {
+		tref pt = unflattened("type Pair = {a: sbf, b: sbf}", tau::type_def);
+		tref fm = unflattened("x:Pair = y:Pair", tau::wff);
+		REQUIRE(pt != nullptr);
+		REQUIRE(fm != nullptr);
+		tau_spec<node_t> spec;
+		CHECK(spec.add(pt));
+		CHECK(spec.add(fm));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		const std::string s = tau::get(got.value()).to_str();
+		CHECK(s.find("Pair") == std::string::npos);
+		CHECK(s == built_from_text("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair."));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a member access in an added spec on a "
+			"variable of no declared type is refused") {
+		tref raw = unflattened("type Pair = {a: sbf, b: sbf}. "
+			"z.a = 0.", tau::spec);
+		REQUIRE(raw != nullptr);
+		tau_spec<node_t> spec;
+		CHECK(spec.add(raw));
+		CHECK(!spec.get().has_value());
+		tau_spec<node_t> text;
+		REQUIRE(text.parse("type Pair = {a: sbf, b: sbf}. z.a = 0."));
+		CHECK(!text.get().has_value());
+	}
 }
 
 // Each htref overload given a live handle answers what its tref overload
