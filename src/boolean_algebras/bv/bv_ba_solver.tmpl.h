@@ -957,6 +957,50 @@ inline std::optional<bool> bv_decide_on_growing_bits(
 	}
 }
 
+/**
+ * @brief The verdict of @p question on its bits, for a question cvc5 left
+ * unknown with no budget spent; nullopt when its bits cannot decide it
+ * either.
+ *
+ * A bitvector question has an answer, and its bits give it
+ * (cvc5_bitblast_sat) when they fit; cvc5's quantifier instantiation is
+ * incomplete, and its unknown says nothing about the question. So the bits
+ * take it at any width, on a table of as many nodes as the command allows:
+ * under a memory limit, those whose bytes (bv_bitblast_bytes_per_node) are
+ * half of what the command may still add, as bv_growing_bits_cap; without
+ * one, `bv_bitblast_retry_max_nodes`. A product wider than that table
+ * holds (bv_product_width_within) is declined at once instead of filling
+ * it, so a product of two 32-bit values stays unknown without a limit that
+ * allows a table for it.
+ *
+ * What the bits cannot decide there is left unknown, as cvc5 left it, and
+ * is no error: the callers that probe a formula (pack_sat_status) read it
+ * as "decide it the long way", which may still decide it. Only the user's
+ * time limit passing while the bits work is noted, as in the first attempt.
+ * @param question A translated, Boolean cvc5 term.
+ * @param deadline When the question's own time is up.
+ * @param late Out: set when the bits stopped at @p deadline.
+ * @return The verdict; nullopt when the bits decline.
+ */
+inline std::optional<bool> bv_decide_what_cvc5_left(
+	const cvc5::Term& question,
+	std::chrono::steady_clock::time_point deadline, bool& late)
+{
+	const size_t most = std::min<size_t>(data_bdd::max_ids - 1,
+		SIZE_MAX / 8);
+	const size_t nodes = limits_memory() != 0
+		? (size_t)std::min<uint64_t>(limits_memory_left() / 2
+			/ bv_bitblast_bytes_per_node, most)
+		: std::min(bv_bitblast_retry_max_nodes, most);
+	late = false;
+	const auto v = cvc5_bitblast_sat(question,
+		std::numeric_limits<size_t>::max(), nodes, deadline, &late,
+		bv_product_width_within(nodes));
+	if (v) LOG_DEBUG << "cvc5 left it unknown, decided on the bits (BDD, "
+		<< nodes << " nodes): " << (*v ? "sat" : "unsat");
+	return v;
+}
+
 /** @internal @copydoc bv_formula_sat_status @endinternal */
 template <NodeType node>
 result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
@@ -1214,6 +1258,19 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
+	// cvc5's own unknown, with no budget spent, is no answer of the
+	// question: its bits decide it where they fit, at any width. Where they
+	// do not it stays unknown, and a probe reads it as undecided; only the
+	// time limit passing there is a budget spent, as above.
+	if (result == bv_sat_status::unknown && !ran_out) {
+		bool late = false;
+		if (auto v = bv_decide_what_cvc5_left(expr.value(), deadline, late))
+			return memo(*v ? bv_sat_status::sat : bv_sat_status::unsat);
+		if (late) {
+			ran_out = true;
+			note_time_budget_exhausted(bv_solve_timeout_message());
+		}
+	}
 	return memo(result);
 }
 

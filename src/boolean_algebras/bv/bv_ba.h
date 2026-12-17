@@ -367,7 +367,10 @@ enum class bv_sat_status { sat, unsat, unknown };
  * `bv_solve_timeout`; a query killed at the timeout answers unknown. A
  * limit of the command reached ends the command with the limit's error
  * (global_limits.h); the second attempt on the bits stays within a share of
- * them and leaves to cvc5 what it cannot decide there.
+ * them and leaves to cvc5 what it cannot decide there. cvc5's own unknown,
+ * with no budget spent, goes back to the bits at any width
+ * (bv_decide_what_cvc5_left); what they cannot decide either stays
+ * unknown.
  *
  * @param form The bit-vector formula to be checked for satisfiability.
  * @return The tri-state result; a value-less optional if translation to cvc5
