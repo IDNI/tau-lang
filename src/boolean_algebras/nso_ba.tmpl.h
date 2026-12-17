@@ -3,8 +3,20 @@
 #include "nso_ba.h"
 #include "normal_forms.h"
 
+#include "tau_diagnostics.h"
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "nso_ba"
+
+// The report of a bf met by a wff that is no (in)equation: the operators
+// have no channel for an error, so it waits in the pending report.
+inline report nso_ba_unfoldable_report(std::string_view op) {
+	report rep;
+	rep.error(code::internal_error, std::string("nso_ba ") + std::string(op)
+		+ ": a bf and a wff that is no (in)equation have no fold; "
+		"the left operand is returned");
+	return rep;
+}
 
 namespace idni::tau_lang {
 
@@ -41,8 +53,20 @@ const tree<node<BAs...>>& operator&(const tree<node<BAs...>>& lt,
 		tau n_rt = tau::get(norm_equation<node<BAs...>>(rt.get()));
 		return tau::get(tau::build_bf_neq_0((lt & n_rt[0][0]).get()));
 	}
+	// an (in)equation against a bf: & is commutative, so mirror the
+	// bf-against-(in)equation cases above
+	if (lt.is(tau::wff) && rt.is(tau::bf)
+		&& (lt[0].is(tau::bf_eq) || lt[0].is(tau::bf_neq)))
+		return rt & lt;
 	if (lt.is(tau::wff) && rt.is(tau::wff))
 		return tau::get(tau::build_wff_and(lt.get(), rt.get()));
+	// a bf against a wff that is no (in)equation has no fold: report it
+	// (at the next boundary) rather than drop one operand silently
+	if ((lt.is(tau::bf) && rt.is(tau::wff))
+		|| (lt.is(tau::wff) && rt.is(tau::bf))) {
+		note_pending_report(nso_ba_unfoldable_report("and"));
+		return lt;
+	}
 	DBG(assert(false && "nso_ba and: wrong types");)
 	return lt;
 }
@@ -80,8 +104,20 @@ const tree<node<BAs...>>& operator|(const tree<node<BAs...>>& lt,
 		tau n_rt = tau::get(norm_equation<node<BAs...>>(rt.get()));
 		return tau::get(tau::build_bf_neq_0((lt | n_rt[0][0]).get()));
 	}
+	// an (in)equation against a bf: | is commutative, so mirror the
+	// bf-against-(in)equation cases above
+	if (lt.is(tau::wff) && rt.is(tau::bf)
+		&& (lt[0].is(tau::bf_eq) || lt[0].is(tau::bf_neq)))
+		return rt | lt;
 	if (lt.is(tau::wff) && rt.is(tau::wff))
 		return tau::get(tau::build_wff_or(lt.get(), rt.get()));
+	// a bf against a wff that is no (in)equation has no fold: report it
+	// (at the next boundary) rather than drop one operand silently
+	if ((lt.is(tau::bf) && rt.is(tau::wff))
+		|| (lt.is(tau::wff) && rt.is(tau::bf))) {
+		note_pending_report(nso_ba_unfoldable_report("or"));
+		return lt;
+	}
 	DBG(assert(false && "nso_ba or: wrong types");)
 	return lt;
 }
@@ -154,8 +190,20 @@ const tree<node<BAs...>>& operator^(const tree<node<BAs...>>& lt,
 		tau n_rt = tau::get(norm_equation<node<BAs...>>(rt.get()));
 		return tau::get(tau::build_bf_neq_0((lt ^ n_rt[0][0]).get()));
 	}
+	// an (in)equation against a bf: ^ is commutative, so mirror the
+	// bf-against-(in)equation cases above
+	if (lt.is(tau::wff) && rt.is(tau::bf)
+		&& (lt[0].is(tau::bf_eq) || lt[0].is(tau::bf_neq)))
+		return rt ^ lt;
 	if (lt.is(tau::wff) && rt.is(tau::wff))
 		return tau::get(tau::build_wff_xor(lt.get(), rt.get()));
+	// a bf against a wff that is no (in)equation has no fold: report it
+	// (at the next boundary) rather than drop one operand silently
+	if ((lt.is(tau::bf) && rt.is(tau::wff))
+		|| (lt.is(tau::wff) && rt.is(tau::bf))) {
+		note_pending_report(nso_ba_unfoldable_report("xor"));
+		return lt;
+	}
 	DBG(assert(false && "nso_ba xor: wrong types");)
 	return lt;
 }

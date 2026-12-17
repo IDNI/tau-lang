@@ -22,7 +22,8 @@ namespace idni::tau_lang {
  *
  * Folds 0 and 1, combines two BA constants of one type with the constant's
  * own `&`, builds `bf_and` for two `bf`s and `wff_and` for two `wff`s; a `bf`
- * against an (in)equation is pushed into the normalized equation's left side.
+ * against an (in)equation (on either side) is pushed into the normalized
+ * equation's left side.
  * @param l Left-hand side operand.
  * @param r Right-hand side operand.
  * @return The conjunction; @p l for any other operand shape.
