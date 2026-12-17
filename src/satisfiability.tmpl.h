@@ -1501,7 +1501,7 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 }
 
 // ---------------------------------------------------------------------------
-// The backward walk of continuation_use::verdict (R287, verdict side).
+// The backward walk of continuation_use::verdict (far fixed steps, verdict side).
 //
 // A fixed step far from the first step (a numeral such as [t = 100001] or a
 // fixed position such as o2[100000]) makes the step-by-step computation below

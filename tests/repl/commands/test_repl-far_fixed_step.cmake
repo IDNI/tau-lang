@@ -137,7 +137,7 @@ far_sat(input_irrelevant
 far_sat(fixed_input_far
 	"sat G(o1[t]:sbf = o1[t-1]:sbf) && i1[100000]:sbf = 0" F)
 
-# The counterexamples of the design reviews (R287). CX1: the clause starts at
+# Counterexamples found while designing this walk. CX1: the clause starts at
 # 100, so o1[99] is free and o2[100] = o1[99] can be 1; o1 is 0 from 100 on.
 set(_cx1 "G(o1[t]:bv[1] = 0 && o2[t]:bv[1] = o1[t-1]:bv[1]) && o2[100]:bv[1] = 1 && G(o3[t]:bv[1] = o3[t-100]:bv[1])")
 far_sat(cx1_near_sat "sat ${_cx1}" T REQUIRES bv)
