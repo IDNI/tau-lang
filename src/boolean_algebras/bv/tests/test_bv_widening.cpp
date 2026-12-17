@@ -841,12 +841,12 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 	}
 
 	TEST_CASE("bf_interval: all three sides extended together") {
-		// bf_interval only survives past construction as a literal 3-child
-		// node when hooks are off (with hooks on, the wff hook always
-		// splits it into wff_and(bf_lteq, bf_lteq) before widen_atom could
-		// ever see it); this is a defensive/structural test of the
-		// interval branch, not a claim that this shape occurs in the
-		// real hooks-on pipeline.
+		// With hooks on, the wff hook widens the three sides of an
+		// interval together (this branch of widen_atom) and then splits it
+		// into wff_and(bf_lteq, bf_lteq); the interval survives past
+		// construction as a literal 3-child node only when hooks are off,
+		// when it is over the cap, or when a side calls a definition. Here
+		// it is built with hooks off and widened directly.
 		auto opts = tau::get_options{
 			.parse = { .start = tau::wff },
 			.reget_with_hooks = false
@@ -1823,6 +1823,68 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		CHECK(is_tau_formula_sat<node_t>(normalized).value_or(false));
 	}
 
+	// An interval is one atom, and its three sides take one width. The
+	// construction hook reads `a <= x <= b` as two comparisons; it used to
+	// split first, so each comparison was widened on its own and the
+	// middle term computed twice, at two widths.
+	TEST_CASE("the two comparisons of an interval share its width") {
+		tref fm = nullptr;
+		{
+			bv_widening_scope widen;
+			fm = parse_wff_or_fail("{ 2 }:bv[2] <= (x:bv[2] - { 3 }:bv[2])"
+				" <= ({ 3 }:bv[2] + y:bv[2])");
+			INFO("built: " << tree<node_t>::get(fm).to_str());
+			// both at the three bits the sum needs
+			trefs atoms = tree<node_t>::get(fm).select_top(
+				is<node_t>(tau::bf_lteq));
+			REQUIRE(atoms.size() == 2);
+			for (tref atom : atoms)
+				CHECK(tree<node_t>::get(atom).get_ba_type()
+					== bv_type_id<node_t>(3));
+			// the pass has nothing left to widen
+			CHECK(widen_bv_arithmetic<node_t>(fm).value_or(nullptr) == fm);
+
+			// 2 <= 0 - 3 <= 3 + 3 at three bits: 2 <= 5 <= 6
+			fm = parse_wff_or_fail("{ 2 }:bv[2] <= (0:bv[2] - { 3 }:bv[2])"
+				" <= ({ 3 }:bv[2] + { 3 }:bv[2])");
+			CHECK( bv_valid<node_t>(
+				widen_bv_arithmetic<node_t>(fm).value_or(nullptr)) );
+			// with variables bound to the same values
+			fm = parse_wff_or_fail("x:bv[2] = 0 && y:bv[2] = { 3 }:bv[2]"
+				" && { 2 }:bv[2] <= (x - { 3 }:bv[2]) <= ({ 3 }:bv[2] + y)");
+			CHECK( bv_sat<node_t>(
+				widen_bv_arithmetic<node_t>(fm).value_or(nullptr)) );
+		}
+		REQUIRE(!bv_widening);
+		// modular: 0 - 3 is 1 and 3 + 3 is 2 at two bits, and 2 <= 1 fails
+		fm = parse_wff_or_fail("{ 2 }:bv[2] <= (0:bv[2] - { 3 }:bv[2])"
+			" <= ({ 3 }:bv[2] + { 3 }:bv[2])");
+		CHECK( bv_unsat<node_t>(fm) );
+	}
+
+	TEST_CASE("an interval that needs no more bits is split as before") {
+		tref modular = parse_wff_or_fail("{ 1 }:bv[4] <= x:bv[4] <= { 3 }:bv[4]");
+		bv_widening_scope widen;
+		tref fm = parse_wff_or_fail("{ 1 }:bv[4] <= x:bv[4] <= { 3 }:bv[4]");
+		CHECK(tree<node_t>::subtree_equals(fm, modular));
+		CHECK(tree<node_t>::get(fm).find_top(is<node_t>(tau::bf_interval))
+			== nullptr);
+	}
+
+	TEST_CASE("an interval over the cap stays whole and reports the cap") {
+		bv_widening_scope widen;
+		bv_max_width_scope cap(12);
+		// One atom of 16 bits for the product, past the cap of 12: the
+		// interval is not split, and the pass reports the cap on it.
+		tref fm = parse_wff_or_fail(
+			"{ 2 }:bv[8] <= (x:bv[8] * y:bv[8]) <= z:bv[8]");
+		CHECK(tree<node_t>::get(fm).find_top(is<node_t>(tau::bf_interval))
+			!= nullptr);
+		result<tref> widened = widen_bv_arithmetic<node_t>(fm);
+		CHECK_FALSE(widened.has_value());
+		CHECK(widened.has_error());
+	}
+
 	// A stricter variant of the audit above: `x * {3}` (a genuine constant
 	// factor) is the shape get_bvmul_arguments<node>/atom_arith_verdict's
 	// `blasting_unsupported` lambda considers blasting-SUPPORTED --
@@ -2421,8 +2483,9 @@ TEST_SUITE("bv widening - mixed shapes end-to-end (cvc5)") {
 	}
 
 	TEST_CASE("interval: x*y <= z <= k") {
-		// The hooks split the interval into two atoms; only the first
-		// widens. modular: 0 <= 200 <= 250; exact: 256 <= 200 fails.
+		// The hooks widen the interval's three sides together, at the 16
+		// bits of the product, and then split it. modular: 0 <= 200 <=
+		// 250; exact: 256 <= 200 fails.
 		CHECK(sat_both("ex x ex y ex z ex k (x = { 16 }:bv[8] && y = { 16 }:bv[8] "
 			"&& z = { 200 }:bv[8] && k = { 250 }:bv[8] && x * y <= z <= k)")
 			== modular_only);
