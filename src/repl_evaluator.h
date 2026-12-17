@@ -437,15 +437,14 @@ private:
 	/// formula inside a command (`(%1) && T`) checked: it names an entry,
 	/// usable in the session's mode (history_usable). An entry that holds
 	/// a node marked exact, also inside its tau constants
-	/// (off_history_exact), or any entry under `overflow off`, stays a
-	/// reference,
-	/// which make_cli splices as the stored tree; any other is replaced by
-	/// its formula, in parentheses, read and typed with the rest of the
-	/// command, as on devel. Nullopt,
+	/// (off_history_exact), any entry under `overflow off`, and in a
+	/// command line any formula, stays a reference, which make_cli splices
+	/// as the stored tree; any other is replaced by its text, in
+	/// parentheses, read and typed with the rest of the command. Nullopt,
 	/// with the reason printed, when one cannot be used. @p start is what
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
-	/// reads from the console, which make_cli never reads, so there a
-	/// reference that would stay is refused instead.
+	/// reads from the console, which make_cli never reads, so there an
+	/// exact entry or any entry under `overflow off` is refused instead.
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
 
