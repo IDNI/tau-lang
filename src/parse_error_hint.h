@@ -126,7 +126,7 @@ inline std::string mask_literals(std::string text) {
 		it != std::sregex_iterator(); ++it)
 	{
 		out.append(last, text.cbegin() + it->position());
-		out.append(it->length(), 'a');
+		out.append(static_cast<std::string::size_type>(it->length()), 'a');
 		last = text.cbegin() + it->position() + it->length();
 	}
 	out.append(last, text.cend());
