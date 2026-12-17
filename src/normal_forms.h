@@ -52,6 +52,9 @@ tref squeeze_positives(tref n, size_t type_id);
 
 template <NodeType node>
 tref replace_free_vars_by(tref fm, tref val);
+
+template <NodeType node>
+result<tref> reduce_beside_always_parts(tref fm);
 /// @endcond
 
 /**

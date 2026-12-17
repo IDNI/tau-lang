@@ -887,6 +887,82 @@ TEST_SUITE("term Boole decomposition on a variable of the term") {
 	}
 }
 
+TEST_SUITE("temporal_layer_to_dnf") {
+
+	// The temporal layer of the spec @p s in DNF, the always statements of
+	// each clause merged.
+	tref layer_dnf(const char* s) {
+		auto r = temporal_layer_to_dnf<node_t>(spec_or_fail(s));
+		REQUIRE( r.has_value() );
+		return merge_clause_always_statements<node_t>(r.value());
+	}
+
+	// A clause is complete only at the root of the temporal layer. Below
+	// it an always statement conjoined further out still joins the always
+	// part of the clause and delays its start (README "Lookback
+	// initialization"): here to step 1, so `o1` may differ from 0 at step
+	// 0. The reduce of the inner conjunction read `always o1[t] = 0` beside
+	// `sometimes o1[t] != 0` as a contradiction and dropped the only
+	// satisfiable alternative.
+	TEST_CASE("a temporal dual is no contradiction before the clause is complete") {
+		for (const char* s : {
+			"(((always o1[t] = 0) || (always o2[t] = 1)) && "
+			"(sometimes o1[t] != 0)) && (always o2[t-1] = 0).",
+			"((always o1[t] = 0) || (always o2[t] = 1)) && "
+			"((sometimes o1[t] != 0) && (always o2[t-1] = 0)).",
+			"(always o2[t-1] = 0) && ((sometimes o1[t] != 0) && "
+			"((always o2[t] = 1) || (always o1[t] = 0))).",
+			"((always o2[t-1] = 0) && (sometimes o1[t] != 0)) && "
+			"((always o2[t] = 1) || (always o1[t] = 0)).",
+			"!(!(((always o1[t] = 0) || (always o2[t] = 1)) && "
+			"(sometimes o1[t] != 0)) || !(always o2[t-1] = 0)).",
+		}) {
+			CAPTURE( s );
+			CHECK( sat_or_fail(layer_dnf(s)) );
+			CHECK( sat_or_fail(s) );
+		}
+	}
+
+	// `always o1[t-1] = 0` holds from step 1 on and leaves `o2[0]` free in
+	// its clause; folding it with `sometimes o1[t-1] != 0` to T left only
+	// the clause that starts at step 0.
+	TEST_CASE("a temporal dual is no tautology before the clause is complete") {
+		const char* s = "(((always o1[t-1] = 0) || (sometimes o1[t-1] != 0))"
+			" && (sometimes o4[t] = 1)) && (always (o2[t] = 0 && o2[0] = 1)).";
+		CHECK( sat_or_fail(layer_dnf(s)) );
+		CHECK( sat_or_fail(s) );
+	}
+
+	// The alternative with `always o2[t-1] = 0` starts at step 1 once
+	// `always o1[t] = 0` joins it, and the one without at step 0.
+	TEST_CASE("an alternative with an always statement is not absorbed by one without") {
+		const char* s = "(((sometimes o3[t] = 1) || ((sometimes o3[t] = 1) && "
+			"(always o2[t-1] = 0))) && (sometimes o4[t] = 1)) && "
+			"(always (o1[t] = 0 && o1[0] = 1)).";
+		CHECK( sat_or_fail(layer_dnf(s)) );
+		CHECK( sat_or_fail(s) );
+	}
+
+	// Controls: with one lookback the start of no clause moves.
+	TEST_CASE("always statements of one lookback keep their verdicts") {
+		CHECK( !sat_or_fail("(((always o1[t] = 0) || (always (o1[t] = 0 && "
+			"o3[t] = 1))) && (sometimes o1[t] != 0)) && (always o2[t] = 0).") );
+		CHECK( !sat_or_fail("((always o1[t] = 0) || (always (o1[t] = 0 && "
+			"o3[t] = 1))) && ((sometimes o1[t] != 0) && (always o2[t] = 0)).") );
+		CHECK( !sat_or_fail("(((always o1[t] = 0) || (sometimes o1[t] != 0))"
+			" && (sometimes o4[t] = 1)) && (always (o2[t] = 0 && o2[0] = 1)).") );
+	}
+
+	// What stands beside one always part is still reduced: the second
+	// alternative of the right operand is absorbed.
+	TEST_CASE("clauses with the same always part are reduced together") {
+		tref got = layer_dnf("((always o1[t] = 0) && (sometimes o2[t] = 0)) && "
+			"((sometimes o2[t] = 0) || (sometimes o3[t] = 0)).");
+		CHECK( get_dnf_wff_clauses<node_t>(got).size() == 1 );
+		CHECK( sat_or_fail(got) );
+	}
+}
+
 TEST_SUITE("are_nso_equivalent per component") {
 
 	// k variable-disjoint components, spelled in two equivalent ways; with
