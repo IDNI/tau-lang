@@ -991,3 +991,13 @@ add_multiline_repl_test(adt-capture_binder_with_a_declared_type
 	"%1: T[\r\n]"
 	STDIN "type T = {a: sbf}. n ex $c $c = 0\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Assert|Abort|%1: F|%2:")
+
+# The fixed point of a recurrence over a member (demo_4.3): qz[1] is qz[0],
+# so qz(p.a) is p.a = 0. The expansion after the fixed point has no call
+# left to expand; rebuilding that formula is no step of it, and was refused
+# as a cycle ("definition expansion oscillates"). The same call over p.b and
+# over a plain variable were answered.
+add_repl_test(adt-fixed_point_over_the_first_member
+	"qz[0](x) := (x:sbf = 0). qz[n](x) := qz[n-1](x) && (x:sbf != 1). type Point = {a: sbf, b: sbf}. n (p:Point = p) && qz(p.a)"
+	"%[0-9]+: p\\.a:sbf = 0[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates")
