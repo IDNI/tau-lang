@@ -483,6 +483,105 @@ TEST_SUITE("io helper extractors") {
 	}
 }
 
+// The always clauses share one start, so shift_forward_references delays
+// them together, and with them a conjunct with a statement that joins them
+// from under `||`, `!` or `->` (README "Lookback initialization").
+TEST_SUITE("shift_forward_references") {
+
+	// The main formula of `src` with its forward references shifted (the
+	// parse shifts them already; a second shift changes nothing), with no
+	// construction hook folding a written literal.
+	static tref shifted(const char* src) {
+		use_hooks_guard<node_t> hooks_off(false);
+		auto r = shift_forward_references<node_t>(spec_or_fail(src));
+		REQUIRE( r.has_value() );
+		return r.value();
+	}
+
+	// The deepest lookback `fm` reads the stream `name` with: 0 for `[t]`
+	// alone, -1 when a forward reference to it is left.
+	static int_t lookback(tref fm, const char* name) {
+		int_t k = 0;
+		for (tref v : tau::get(fm).select_top(
+			is_child<node_t, tau::io_var>))
+		{
+			if (get_var_name<node_t>(v) != name
+				|| is_io_initial<node_t>(v)) continue;
+			if (tau::get(v).find_top(is<node_t, tau::fwd_shift>))
+				return -1;
+			k = std::max(k, get_io_var_shift<node_t>(v));
+		}
+		return k;
+	}
+
+	TEST_CASE("shift_forward_references: an always statement under || moves with the always clauses") {
+		// one step later, all of them: o1 is read at t-1, and each
+		// statement of the disjunction is anchored at the step it had
+		tref fm = shifted("(G(o1[t] = 0)) && "
+			"((G(o2[t+1] = 1)) || (G(o3[t+1] = 1))).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// the forward reference in an always clause
+		fm = shifted("(G(o1[t+1] = 0)) && "
+			"((G(o2[t] = 1)) || (G(o3[t] = 1))).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// by the furthest forward reference among them all
+		fm = shifted("(G(o1[t] = 0)) && ((G(o2[t+2] = 1)) || "
+			"((G(o3[t+1] = 1)) && ((G(o4[t] = 1)) || (G(o5[t-1] = 1))))).");
+		CHECK( lookback(fm, "o1") == 2 );
+		CHECK( lookback(fm, "o2") == 2 );
+		CHECK( lookback(fm, "o3") == 2 );
+		CHECK( lookback(fm, "o4") == 2 );
+		CHECK( lookback(fm, "o5") == 3 );
+	}
+
+	TEST_CASE("shift_forward_references: a statement read under a negation") {
+		// !F is an always statement
+		tref fm = shifted("(G(o1[t] = 0)) && !(F(o2[t+1] = 0)).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o2") == 1 );
+		// so is the F on the left of ->, as the G on its right
+		fm = shifted("(G(o1[t] = 0)) && "
+			"((F(o2[t+1] = 0)) -> (G(o3[t] = 1))).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		fm = shifted("(G(o1[t] = 0)) && "
+			"((G(o3[t] = 1)) <- (F(o2[t+1] = 0))).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// <-> reads both sides both ways
+		fm = shifted("(G(o1[t] = 0)) && "
+			"((F(o2[t+1] = 1)) <-> (F(o3[t] = 1))).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+	}
+
+	TEST_CASE("shift_forward_references: a sometimes statement is delayed alone") {
+		tref fm = shifted("(G(o1[t] = 0)) && "
+			"((F(o2[t+1] = 1)) || (F(o3[t+1] = 1))).");
+		CHECK( lookback(fm, "o1") == 0 );
+		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// !G is a sometimes statement, as the G on the left of ->
+		fm = shifted("(G(o1[t] = 0)) && !(G(o2[t+1] = 0)).");
+		CHECK( lookback(fm, "o1") == 0 );
+		CHECK( lookback(fm, "o2") == 1 );
+		fm = shifted("(G(o1[t] = 0)) && "
+			"((G(o2[t+1] = 0)) -> (F(o3[t] = 1))).");
+		CHECK( lookback(fm, "o1") == 0 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// and beside always clauses that move, it stays
+		fm = shifted("(G(o1[t] = 0)) && (G(o2[t+1] = 1)) && "
+			"(F(o3[t] = 1)).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 0 );
+	}
+}
+
 TEST_SUITE("semantic-error predicates") {
 
 	TEST_CASE("has_negative_offset flags a negative ref offset, accepts a positive one") {

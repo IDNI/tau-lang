@@ -994,7 +994,9 @@ with it (`[t >= 2]` becomes `[t >= 3]`). The top-level `always` clauses,
 which share one start (see
 [Lookback initialization](#lookback-initialization)), move together, also
 one with a temporal operator in its body when the formula has a future
-operator. Because
+operator, and so does a conjunct with a statement that joins them from under
+`||`, `!` or `->`: in `(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1))`
+the invariant on `o1` holds from step 0. Because
 a clause starts at its deepest lookback, the rewrite keeps its meaning, also
 under `U`, `R` and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U
 (o1[t] = 1)` read from step 1. A clause that reads nothing at `t` or before
