@@ -245,6 +245,28 @@ add_repl_test(ltl_temporal-valid_past_invariant_holds
 	"valid H((o1[t]:bv[1] = 1) || (o1[t]:bv[1] = 0))" ": T"
 	REQUIRES ltlsynt bv)
 
+# The scope of a formula is decided on the formula as written: one with a
+# future operator holds at step 0, also when the past-over-future rewrite
+# removes that operator. `O (G p)` is `G p`, so the equivalence holds at every
+# step and the rewrite leaves `H([t = 0])`, which keeps the step-0 scope of
+# the formula it came from and holds there.
+add_repl_test(ltl_temporal-past_over_future_realizable_at_step_zero
+	"realizable H([t = 0] && (O(G (o1[t]:bv[1] = 1)) <-> G (o1[t]:bv[1] = 1)))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_sat_at_step_zero
+	"sat H([t = 0] && (O(G (o1[t]:bv[1] = 1)) <-> G (o1[t]:bv[1] = 1)))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
+	REQUIRES ltlsynt bv)
+# Control: without a future operator the formula holds at every step, where
+# [t = 0] fails at step 1.
+add_repl_test(ltl_temporal-past_only_sat_holds_at_every_step
+	"sat H([t = 0])" "%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: T"
+	REQUIRES ltlsynt)
+
 # A bare conjunct holds at every step beside a past clause too; any other
 # connective keeps the scope check.
 add_repl_test(ltl_temporal-bare_conjunct_beside_once
