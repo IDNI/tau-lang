@@ -61,7 +61,6 @@
 	1. [Core synthesis algorithms](#core-synthesis-algorithms)
 	2. [Type enumeration (ω-categorical theories)](#type-enumeration-ω-categorical-theories)
 	3. [Supporting infrastructure](#supporting-infrastructure)
-	4. [Algorithm A/B soundness rule](#algorithm-ab-soundness-rule)
 9. [The C++ API and language bindings](#the-c-api-and-language-bindings)
 10. [The Theory behind the Tau Language](#the-theory-behind-the-tau-language)
 11. [Known issues](#known-issues)
@@ -581,10 +580,7 @@ only when `realizable` would answer F; when realizability is undecided the
 message says UNKNOWN and names the budget or the reason that stopped it.
 The global options, the budgets among them, are given before the verb
 (`tau --time-limit 120 compile spec.tau`).  A spec `run` cannot execute is
-refused the same way.  An Algorithm-B verdict over the `qlt` type (see the
-synthesis algorithms below), whose strategy is over bookkeeping bits rather
-than the data, is not such a spec: `run` and `tau compile` solve it again by
-the default path and play the strategy of its abstraction or data game.
+refused the same way.
 
 Full worked example: `examples/reactive_program/` (the `Makefile` runs
 `tau compile`; its `main.cpp` documents the shape of the emitted
@@ -1311,12 +1307,12 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    over the same streams that equal or complement one another share one
    variable, each read as it or its negation: over `bv[1]`, `x = 0` and
    `x != 1` are `¬d_i` for the `d_i` of `x = 1`.
-3. For `qlt` specifications only (Algorithms A, B and D), a type enumeration
-   over the named constants in the formula (T₁ for output
-   memory, T₂ for (memory, input) pairs) builds a propositional formula that
-   encodes which (memory-type, data-pattern) triples are feasible.  The formula
-   also adds input propositions (P-bits) that expose the current input's T₁ type
-   to the synthesizer, enabling type-aware strategies.
+3. For `qlt` specifications under `ltl-alg D` only (Algorithm D), a type
+   enumeration over the named constants in the formula (T₁ for output
+   memory) builds the product game of the propositional game and the
+   (memory-type, data-pattern) triples that are feasible. By default `qlt`
+   takes the same steps as every other algebra: its data game decides over the
+   order types of the window.
 4. Spot's `ltlsynt` decides realizability of the propositional formula and
    extracts a winning Mealy strategy automaton (HOA format).
 5. The **ABA oracle** (tau-lang's own quantifier-elimination engine) checks
@@ -1490,47 +1486,23 @@ configuration error.
 
 #### Synthesis algorithms
 
-The algorithms below are the `qlt` plugin's propositional synthesis, tried
-first for a formula whose atoms are all `qlt` comparisons that its order types
-encode (the T₃ fragment below). A formula outside it, and a formula over any
-other algebra, goes to the default abstraction and the data game described
-above. The `qlt` paths are:
+The `qlt` plugin keeps one propositional synthesis, Algorithm D, which runs
+only under `ltl-alg D` (`TAU_LTL_ALG=D`). Every other formula, and every
+formula by default, goes to the default abstraction and the data game described
+above, whose codes for `qlt` are the order types of the window among the
+constants. `ltl-alg A` and `ltl-alg B` are deprecated and have no effect:
+setting either prints a one-time warning, and the default routing decides.
 
 | Algorithm | `TAU_LTL_ALG` | Description |
 |-----------|--------------|-------------|
-| **Algorithm B** (default for input-bearing `qlt`) | `auto` (the default) or `B` | Adds `⌈log₂\|T₂\|⌉` *input* propositions (P-bits) binary-encoding the T₂ type σ = (pos_m, pos_x, rel_mx). The strategy observes the current input's T₁ type, making it sound for formulas with input variables (e.g. `G(o1 > i1)`). Formula structure: `(Φ_I ∧ Ψ_I) → (Φ_O^R ∧ Φ_δ ∧ φ*)` where Φ_I/Ψ_I are env assumptions about P-bits. |
-| **Algorithm A** | automatic for pure-output formulas, or `A` for pure-output formulas | Uses only R-bits for memory type with no input propositions. Fast for pure-output formulas. When input variables are present, Algorithm A is intentionally bypassed because it cannot observe the environment's T₁ type. |
-| **Algorithm D** | `D` | Output-only direct parity-game construction. Builds the propositional synthesis game for φ*(D_i) via `ltlsynt --print-game-hoa`, then solves the data product game (synthesis game × T₁) using Zielonka's recursive attractor solver. D-patterns are decoded by AP name (`d_i`), not by HOA AP order. A formula it does not apply to (input variables, several outputs, an atom outside T₃) goes to the default abstraction, not to Algorithm B. |
+| **Algorithm D** | `D` | Output-only direct parity-game construction. Builds the propositional synthesis game for φ*(D_i) via `ltlsynt --print-game-hoa`, then solves the data product game (synthesis game × T₁) using Zielonka's recursive attractor solver. D-patterns are decoded by AP name (`d_i`), not by HOA AP order. A formula it does not apply to (input variables, several outputs, an atom outside T₃), and one whose strategy `ltlsynt` refuses after D won the game, goes to the default abstraction. |
 
-Algorithm B is the default for formulas over the `qlt` type that contain input
-variables. Pure-output `qlt` formulas route to Algorithm A because no P-bits are
-needed. Algorithm D is selected by `ltl-alg` set to `D` (`TAU_LTL_ALG=D`), but stays output-only.
-The algorithm picker follows the same soundness rule: A and D are excluded when
-input variables are present.
-
-Before Algorithm B, a fast path asks whether constant outputs win. For each
-choice of one T₁ position per output (at most `qlt-const-output-max`
-choices), every comparison of outputs alone is evaluated at those positions,
-every comparison that reads an input stays a proposition, and `ltlfilt -r`
-checks whether the formula that results is a tautology. A proposition that
-stands for a data subformula (see `ltl-propositions`) is written out with its
-Boolean structure, so a constant output that makes a whole subformula hold
-for every input is found too. The first choice that works gives the strategy
-`always (o1[t] = c1 && …)`, which `run`, `gen` and `compile` play as it is:
-
-```
-tau> ltl G(F((o1[t]:qlt > {0}:qlt && o1[t]:qlt < {2}:qlt) || i1[t]:qlt > {3}:qlt)).
-...
-Safety formula: always o1[t]:qlt = { 1 }:qlt
-REALIZABLE
-```
-
-A, B and D are offered only a formula without a lookback (`o1[t-1]`), a time
+D is offered only a formula without a lookback (`o1[t-1]`), a time
 constraint, a past operator (`S`, `T`, `O`, `H`) or an uninterpreted
-constant, and never under `ltl-semantics finite`. They run on the T₃ =
+constant, and never under `ltl-semantics finite`. It runs on the T₃ =
 (memory, input, output) types: one input slot, one output slot, and the
 previous output as memory. Any other formula takes the default ABA-oracle path
-instead: more data atoms than `qlt-t3-cap`, two or more input streams, two or
+instead: more data atoms than `qlt-t3-cap`, an input stream, two or
 more output streams, a stream of unknown direction (the declaration decides
 the direction, not the first letter of the name), a positional atom such as
 `o1[2]`, a comparison of two streams where a side is more than the
@@ -1563,7 +1535,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas, `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D. Under `A` or `D`, a formula with inputs goes to the default abstraction, not to Algorithm B. Any other word is an error. |
+| `ltl-alg` | `auto` (the default abstraction and the data game) | The synthesis algorithm: `D` requests the output-only Algorithm D; a formula with inputs goes to the default abstraction. `A` and `B` are deprecated and have no effect: they print a one-time warning and route as `auto`. Any other word is an error. |
 | `ltl-hoa-max-states` | 4194304 (2^22) | No effect: a state count of an `ltlsynt` HOA above the length of its text is a garbled header, and no number decides whether a HOA is read. |
 | `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
 | `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). 0 = no check. |
@@ -1731,10 +1703,10 @@ that is no count is an error too.
 
 An algebra declares its own options, named `<ba>-<option>`. They exist when
 that algebra is in the pack. `qlt` declares `qlt-t3-cap` (data atoms its T3
-encodings accept, default 20, at most 30, and 0 means 30), `qlt-const-output-max`
-(constant-output assignments the fast path in front of Algorithm B
-enumerates, default 100), and the retired `qlt-cells-budget` and
-`qlt-cells-max-params`, which stay settable but have no effect (a decision by
+encodings of `ltl-alg D` and the semantic revision accept, default 20, at
+most 30, and 0 means 30), and the retired `qlt-const-output-max`,
+`qlt-cells-budget` and `qlt-cells-max-params`, which stay settable but have no
+effect (no constant-output fast path enumerates assignments, and a decision by
 cells has no count cap, see below). `hsb`
 declares the retired `hsb-max-dimension` and `hsb-max-dnf-clauses`, which
 stay settable and have no effect. `nlang`
@@ -5039,7 +5011,7 @@ over the variable:
 | -A, --cache-bound             | bound the synthesis caches and the verdict memos keyed on a start time, FIFO eviction (default 4096; 0 = unbounded) |
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
-| -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
+| -L, --ltl-alg                 | omcat synthesis algorithm: `D` or `auto`; `A` and `B` are deprecated and have no effect (default `auto`) |
 | -Y, --ltl-hoa-max-states      | no effect: a garbled state count of an ltlsynt HOA is one above the length of its text (default 4194304) |
 | -D, --ltl-refinement-rounds   | no effect: the ABA-oracle refinement of a realizability check is not capped (default 0) |
 |     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a run that stops before them, or a program that cannot be built is an internal error; a formula that looks back as many steps or more is not checked, with a warning (default 64; 0 = no check) |
@@ -5404,8 +5376,10 @@ each command. It is on by default.
 * `debug`: Can be on/off. Controls debug mode. Only a build with `DEBUG` has
 it, and there it is on by default.
 
-* `ltl-alg`: `A`, `B`, `D` or `auto`, the omcat synthesis algorithm. `auto`
-by default. The word is read in any case, and an empty text is `auto`.
+* `ltl-alg`: `D` or `auto`, the omcat synthesis algorithm. `auto` by
+default. The word is read in any case, and an empty text is `auto`. `A` and
+`B` are deprecated: they are accepted, print a one-time warning and have no
+effect.
 
 The other session options are counts. They take a number through
 `set <option> <n>`. A number past what a count can hold is refused, never
@@ -6288,8 +6262,6 @@ tau-lang's LTL(ABA) synthesis pipeline over ω-categorical theories.
 
 | Header | Status | Purpose |
 |--------|--------|---------|
-| `src/algorithm_b_skeleton.h` | Default for input-bearing `qlt` formulas over T₃ | Algorithm B: `build_algorithm_b_skeleton(T1_size, T2_size, K, feasible_set_b, t2_pos_m, phi_star)`. Adds ⌈log₂\|T₂\|⌉ input P-bits encoding T₂ = (pos_m, pos_x, rel_mx). Assembles `(Φ_I ∧ Ψ_I) → (Φ_O^R ∧ Φ_δ ∧ φ*)`. Sound for input-variable formulas. Activated by default or `TAU_LTL_ALG=B`. |
-| `src/algorithm_a_skeleton.h` | Default for pure-output `qlt` formulas over T₃ | Algorithm A: `build_algorithm_a_skeleton(T1_size, K, feasible_set, phi_star)`. Uses ⌈log₂\|T₁\|⌉ output R-bits (at least one) for the memory type, no input propositions. Faster for pure-output formulas; bypassed when input variables appear. |
 | `src/algorithm_d_game.h` | Available for output-only formulas (`TAU_LTL_ALG=D`) | Algorithm D: direct parity-game construction. Synthesis game parser (`parse_synth_game_hoa`); `build_product_game` (synthesis game × T₁, with T₃ feasibility pruning); `zielonka_win_player1` (recursive attractor + subgame solver, odd priority = system wins). |
 
 ## Type enumeration (ω-categorical theories)
@@ -6305,14 +6277,6 @@ tau-lang's LTL(ABA) synthesis pipeline over ω-categorical theories.
 |--------|---------|
 | `src/parse_error_hint.h` | `classify_parse_error(formula)` for actionable parse error messages. |
 | `src/tau_lang_api.h` | The engine functions under `api<node>` (`get_nso_rr`, `is_tau_formula_sat`, `run`), and the preparation a caller that calls them directly does itself. |
-
-## Algorithm A/B soundness rule
-
-Algorithm A has no input propositions, so it is sound only when the formula has
-no input variables. If a `qlt` formula of the T₃ fragment contains input variables, the default
-routing uses Algorithm B (see [Synthesis algorithms](#synthesis-algorithms)), and `TAU_LTL_ALG=A` sends it to the default
-abstraction. Algorithm B adds P-bits for the current T₂ type, making the
-synthesized strategy type-aware.
 
 # **The C++ API and language bindings**
 
@@ -6554,12 +6518,6 @@ This is a short list of known issues that will be fixed in a subsequent release:
   `ltlsynt` prints) for output-only formulas; under `ltl-alg D` a formula with
   inputs goes to the default abstraction. Extending D to them (the T₂
   dimension in the environment states) is open.
-* **Type encoding for other Boolean algebras**: only `qlt` uses the type
-  enumeration (T₁, T₂, T₃) of Algorithms A, B and D. Extending it to `sbf`, `bv` and `tau` needs
-  a BDD-based encoding: the type of an element relative to the formula's named
-  constants is the atom of the subalgebra generated by those constants that the
-  element falls in — equivalently, the element's BDD restricted to the constant
-  variables.
 * **CTL\***: decide `valid` for formulas with `A`, `E` or `-`, give `E` an exact
   encoding when its path formula contains `S` or `T`, and encode the placements
   of `A`/`E` that are refused today.

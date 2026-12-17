@@ -92,7 +92,8 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	auto mix = [&seed](uint64_t v) {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
-	mix(std::hash<std::string>{}(ltl_algorithm_choice()));
+	// of the ltl-alg values, only D changes a route
+	mix(ltl_algorithm_choice() == "D");
 	mix(data_game_test_max_nodes);
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
@@ -334,8 +335,8 @@ bool ltlsynt_available();
  * @brief The data atom each AP stands for, matched by name.
  *
  * The one mapping from a label literal to its atom: an AP that names no data
- * atom is a bookkeeping proposition of the synthesis encoding (Algorithm A's
- * R-bits, Algorithm B's P-bits, ...) and maps to nullptr.
+ * atom is a bookkeeping proposition of the synthesis encoding and maps to
+ * nullptr.
  * @param aps Atomic proposition names, by AP index.
  * @param atoms Data atoms and their proposition names.
  * @return The atom of each AP index, or nullptr.
@@ -671,16 +672,9 @@ bool ctn_holds_at(tref constraint, int_t time_point);
 //   - `aut.num_states == 0` means "realizable with no strategy automaton";
 //     is_ltl_aba_realizable reports such a solution REALIZABLE without
 //     running the ABA oracle; parse_hoa never produces it (a strategy text
-//     with fewer than one state is refused).  `num_states == 0`
-//     with `executable == true` and non-empty `const_outputs` means
-//     "constant strategy": `const_formula` is the executable
-//     `always(⋀ o_k = c_k)` and `const_outputs` lists (stream, "p/q").
-//   - `executable == false` marks a solution that cannot be compiled into a
-//     program over the user's streams (Algorithm B bookkeeping bits);
-//     ltl_to_safety_formula_full solves the formula again without
-//     propositional synthesis to get a strategy over the data.
+//     with fewer than one state is refused).
 //   - `atoms` carry the AP names the automaton uses (p_i on the default
-//     path, d_i on Algorithms A/D); the oracle and the safety encoding match
+//     path, d_i on Algorithm D); the oracle and the safety encoding match
 //     by NAME, so a mismatch makes both vacuous.
 
 /**

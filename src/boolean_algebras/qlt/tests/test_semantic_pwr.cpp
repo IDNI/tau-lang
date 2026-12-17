@@ -509,8 +509,8 @@ TEST_SUITE("[LS-1: and_distribute below conjunction roots]") {
 // body (skeleton build, solve_algorithm_d_full, Win/θ construction, the sat
 // verification) has never executed.  These cases use qlt atoms so it does.
 //
-// LS-2: the body runs the same T3 encoding as Algorithm A in
-// `ltl_aba_builders`, but WITHOUT Algorithm A's two soundness guards —
+// LS-2: the body runs the same T3 encoding as Algorithm D, and needs the
+// same two soundness guards —
 // (a) atoms that no T3 type can classify (a named point `{c}:qlt`), and
 // (b) two or more distinct output variables, which the single Y/M slot
 // conflates.  Both must fall back (nullptr) rather than return a θ built from
@@ -593,7 +593,7 @@ TEST_SUITE("[LS-2/LS-16: semantic_pwr_optimal]") {
 
 	// LS-2 (a): `{c}:qlt` gives qlt_atom_holds_in_type3 == nullopt for every
 	// T3 type, so the atom is completely unconstrained in the symbolic
-	// encoding — `h != false` maps nullopt to "holds".  Algorithm A refuses
+	// encoding — `h != false` maps nullopt to "holds".  Algorithm D refuses
 	// this shape; optimal mode must too.
 	//
 	// The clause carries an ordinary rational constant so that
@@ -706,82 +706,55 @@ static std::vector<omcat::rational> cuts(std::initializer_list<long long> c) {
 	return v;
 }
 
-// A stream at T1 position pos of the cut points, read by the evaluator of
-// Algorithm A (pure outputs) and by that of Algorithm B (o1 is the role y).
-static std::pair<atom_verdict, atom_verdict> both_at(const char* s, int pos,
+// A stream at T1 position pos of the cut points, read by the T_3 evaluator
+// Algorithm D and the semantic PWR use (o1 is the role y).
+static atom_verdict at(const char* s, int pos,
 	const std::vector<omcat::rational>& c)
 {
 	tref a = atom_of(s);
 	REQUIRE(a != nullptr);
-	auto pa = eval_pure_output_atom_at<node_t>(a, { { "o1", pos } }, c);
-	REQUIRE(pa.has_value());
 	omcat::qlt_type3 t3;
 	t3.pos_y = pos;
 	t3.constants = c;
-	auto pb = qlt_atom_holds_in_type3<node_t>(a, t3, c);
-	REQUIRE(pb.has_value());
-	return { pa.value(), pb.value() };
+	auto v = qlt_atom_holds_in_type3<node_t>(a, t3, c);
+	REQUIRE(v.has_value());
+	return v.value();
 }
 
-TEST_SUITE("[QLT-ATOM: Algorithms A and B read a stream as a point]") {
+TEST_SUITE("[QLT-ATOM: the T_3 encoding reads a stream as a point]") {
 
 	TEST_CASE("[QLT-ATOM-01] a stream equals a point only at it") {
 		const auto c = cuts({ 0, 1 });
 		for (int pos : { 0, 2, 3, 4 }) {
-			auto [a, b] = both_at("o1[t]:qlt = {0}:qlt.", pos, c);
-			CHECK(a == atom_verdict::fails);
-			CHECK(b == atom_verdict::fails);
-			auto [na, nb] = both_at("o1[t]:qlt != {0}:qlt.", pos, c);
-			CHECK(na == atom_verdict::holds);
-			CHECK(nb == atom_verdict::holds);
+			CHECK(at("o1[t]:qlt = {0}:qlt.", pos, c) == atom_verdict::fails);
+			CHECK(at("o1[t]:qlt != {0}:qlt.", pos, c) == atom_verdict::holds);
 		}
 	}
 
 	TEST_CASE("[QLT-ATOM-02] a bare 0 is the rational 0") {
-		auto [a, b] = both_at("o1[t]:qlt = 0.", 1, cuts({ 0 }));
-		CHECK(a == atom_verdict::holds);
-		CHECK(b == atom_verdict::holds);
+		CHECK(at("o1[t]:qlt = 0.", 1, cuts({ 0 })) == atom_verdict::holds);
 	}
 
 	TEST_CASE("[QLT-ATOM-03] a stream equals a one-point constant at it") {
-		auto [a, b] = both_at("o1[t]:qlt = {0}:qlt.", 1, cuts({ 0 }));
-		CHECK(a == atom_verdict::holds);
-		CHECK(b == atom_verdict::holds);
-		auto [na, nb] = both_at("o1[t]:qlt = {0}:qlt.", 2, cuts({ 0 }));
-		CHECK(na == atom_verdict::fails);
-		CHECK(nb == atom_verdict::fails);
+		CHECK(at("o1[t]:qlt = {0}:qlt.", 1, cuts({ 0 })) == atom_verdict::holds);
+		CHECK(at("o1[t]:qlt = {0}:qlt.", 2, cuts({ 0 })) == atom_verdict::fails);
 	}
 
 	TEST_CASE("[QLT-ATOM-04] an order atom compares two points") {
 		const auto c = cuts({ 0, 1 });
-		auto [a0, b0] = both_at("o1[t]:qlt < {0}:qlt.", 0, c);
-		CHECK(a0 == atom_verdict::holds);
-		CHECK(b0 == atom_verdict::holds);
-		auto [a1, b1] = both_at("o1[t]:qlt < {0}:qlt.", 1, c);
-		CHECK(a1 == atom_verdict::fails);
-		CHECK(b1 == atom_verdict::fails);
+		CHECK(at("o1[t]:qlt < {0}:qlt.", 0, c) == atom_verdict::holds);
+		CHECK(at("o1[t]:qlt < {0}:qlt.", 1, c) == atom_verdict::fails);
 		// the old `o > (0,1)` is `o >= 1`: at 1 (also written `>=`), and
 		// above it
-		auto [ag, bg] = both_at("o1[t]:qlt >= {1}:qlt.", 3, c);
-		CHECK(ag == atom_verdict::holds);
-		CHECK(bg == atom_verdict::holds);
-		auto [ag2, bg2] = both_at("o1[t]:qlt >= {1}:qlt.", 2, c);
-		CHECK(ag2 == atom_verdict::fails);
-		CHECK(bg2 == atom_verdict::fails);
-		auto [a3, b3] = both_at("o1[t]:qlt = {1}:qlt.", 3, c);
-		CHECK(a3 == atom_verdict::holds);
-		CHECK(b3 == atom_verdict::holds);
-		auto [a4, b4] = both_at("o1[t]:qlt > {1}:qlt.", 4, c);
-		CHECK(a4 == atom_verdict::holds);
-		CHECK(b4 == atom_verdict::holds);
-		auto [a2, b2] = both_at("o1[t]:qlt > {1}:qlt.", 2, c);
-		CHECK(a2 == atom_verdict::fails);
-		CHECK(b2 == atom_verdict::fails);
+		CHECK(at("o1[t]:qlt >= {1}:qlt.", 3, c) == atom_verdict::holds);
+		CHECK(at("o1[t]:qlt >= {1}:qlt.", 2, c) == atom_verdict::fails);
+		CHECK(at("o1[t]:qlt = {1}:qlt.", 3, c) == atom_verdict::holds);
+		CHECK(at("o1[t]:qlt > {1}:qlt.", 4, c) == atom_verdict::holds);
+		CHECK(at("o1[t]:qlt > {1}:qlt.", 2, c) == atom_verdict::fails);
 	}
 
 	TEST_CASE("[QLT-ATOM-05] a named endpoint leaves the atom undecided") {
-		auto [a, b] = both_at("o1[t]:qlt = {c}:qlt.", 1, cuts({ 0 }));
-		CHECK(a == atom_verdict::undecided);
-		CHECK(b == atom_verdict::undecided);
+		CHECK(at("o1[t]:qlt = {c}:qlt.", 1, cuts({ 0 }))
+			== atom_verdict::undecided);
 	}
 }

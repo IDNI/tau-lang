@@ -272,7 +272,7 @@ inline std::vector<qlt_type2> enumerate_qlt_T2(const std::vector<rational>& cons
 	return out;
 }
 
-// ── 3-types (m, x, y) for Algorithm A (binary T_3 encoding). ────────────
+// ── 3-types (m, x, y) for the T_3 encoding of Algorithm D. ──────────────
 
 /**
  * @brief Transitivity check for a (r_mx, r_xy, r_my) triple.

@@ -16,6 +16,7 @@
 #include "logging.h"
 #include "read_env.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cctype>
 #include <cstddef>
@@ -211,8 +212,10 @@ inline size_t compile_build_timeout = 0;
 inline size_t ltl_max_game_aps_param = 30;
 
 /**
- * @brief Synthesis algorithm override for the omcat (qlt) encodings:
- * `"A"`, `"B"` or `"D"`, or `"auto"` for the default routing.
+ * @brief Synthesis algorithm override for the omcat (qlt) encodings: `"D"`
+ * for Algorithm D, or `"auto"` for the default routing. `"A"` and `"B"` are
+ * deprecated and have no effect: setting one warns once
+ * (@ref warn_ltl_alg_retired) and the default routing decides.
  *
  * Runtime parameter by policy (`--ltl-alg`, REPL `set ltl-alg`,
  * `api::set_ltl_algorithm`). Default `auto`; the empty string reads as
@@ -358,7 +361,8 @@ inline std::optional<std::string> ltl_algorithm_name(std::string v) {
 
 /**
  * @brief Effective synthesis algorithm choice: `"A"`, `"B"`, `"D"` or `""`
- * for the default routing.
+ * for the default routing. Only `"D"` routes differently; A and B take the
+ * default routing too.
  *
  * Anything other than A, B, D or auto (case-insensitive) is reported once
  * per value and thread and read as the default: a typo must not silently
@@ -374,6 +378,23 @@ inline std::string ltl_algorithm_choice() {
 			"B, D and auto are); using the default routing";
 	}
 	return "";
+}
+
+/**
+ * @brief Tells once per process that `ltl-alg A` and `ltl-alg B` are
+ * deprecated and have no effect, when @ref ltl_algorithm_param names one of
+ * them. Every way of setting the option (`set`, the command line, the
+ * environment, `api::set_ltl_algorithm`) calls this, so the first one
+ * warns and the others stay quiet.
+ */
+inline void warn_ltl_alg_retired() {
+	const auto v = ltl_algorithm_name(ltl_algorithm_param);
+	if (!v || (*v != "A" && *v != "B")) return;
+	static std::atomic<bool> warned{ false };
+	if (warned.exchange(true)) return;
+	TAU_LOG_WARNING << "ltl-alg " << *v << " is deprecated and has no "
+		"effect: the default routing, whose data game decides qlt, decides "
+		"the formula";
 }
 
 /**
@@ -596,17 +617,16 @@ inline thread_local bool ltl_observed_abstraction = false;
 inline thread_local bool ltl_input_twins = false;
 
 /**
- * @brief Cleared while execution solves again a formula whose algebra
- * synthesised it propositionally with a strategy that names no data (a
- * strategy over bookkeeping bits): the default path then builds the
- * abstraction and the data game, whose strategies can be played.
+ * @brief Cleared to keep a formula from its algebra's propositional
+ * synthesis (`ltl-alg D`), so the default path builds the abstraction and
+ * the game skeleton of the data game: execution of a CTL* witness reduction
+ * needs that skeleton, and the differential test compares the two routes.
  */
 inline thread_local bool ltl_propositional_synthesis = true;
 
 /**
  * @brief How many decisions each route ended on this thread, by name: a
- * claim of the qlt propositional synthesis ("qlt algorithm A", "qlt
- * algorithm B", "qlt constant output", "qlt algorithm D"), and in
+ * claim of the qlt propositional synthesis ("qlt algorithm D"), and in
  * decide_ltl_aba_realizable the Tau fixpoints ("fixpoints"), the parts of a
  * split ("parts"), the exact abstraction ("exact abstraction") and the data
  * game ("data game on codes", "data game on formulas"). A decision none of
