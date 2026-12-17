@@ -174,6 +174,31 @@ add_repl_test(program_set-input_free_meet_keeps_deeper_start
 	"sat (${_o1_zero} & ${_o2_zero_late} & { { always o2[0]:sbf = 1 }:tau }) != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
+# Over finite traces a trace may end before a delayed start, where the
+# delayed statement asks nothing: on a trace that ends at step 0 the meet
+# of the first two left o1[0] free, and was not below its first operand.
+# Each start is written there as a clause of its own (compile_program_set).
+add_repl_test(program_set-input_free_meet_below_its_operand_finite
+	"set ltl-semantics finite . sat ((${_o1_zero} & ${_o2_zero_late}) & ${_o1_zero}') != 0"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-input_free_meet_keeps_shallower_start_finite
+	"set ltl-semantics finite . sat (${_o1_zero} & ${_o2_zero_late} & { { always o1[0]:sbf = 1 }:tau }) != 0"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
+	REQUIRES ltlsynt sbf)
+# The complement keeps its starts as well: the negation of the sometimes
+# statement of the second literal is an always statement, which started at
+# step 1 with the always part of the first and left o1[0] free.
+set(_o1_zero_at_0 "sometimes (o1[t]:sbf = 0 && [t = 0])")
+add_repl_test(program_set-input_free_meet_with_complement_keeps_its_start_finite
+	"set ltl-semantics finite . sat ({ { ${_o1_zero_at_0} && always o2[t-1]:sbf = 1 }:tau } & { { ${_o1_zero_at_0} }:tau }') != 0"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
+	REQUIRES ltlsynt sbf)
+# control: the deeper operand still starts at its own step
+add_repl_test(program_set-input_free_meet_keeps_deeper_start_finite
+	"set ltl-semantics finite . sat (${_o1_zero} & ${_o2_zero_late} & { { always o2[0]:sbf = 1 }:tau }) != 0"
+	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
+	REQUIRES ltlsynt sbf)
 # When the expression that keeps the starts is refused (a complemented CTL*
 # literal), the intersection gives no verdict: the conjunction of the mains
 # would answer with the merged start.
