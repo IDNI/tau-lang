@@ -804,7 +804,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// an operation on an update the run carries is one (run_update)
-	if (run_update || other.run_update)
+	if ((run_update || other.run_update) && !is_program_set()
+		&& !other.is_program_set())
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			& tau_ba<BAs...>(other, false), true);
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
@@ -862,7 +863,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 	// as in operator&
-	if (run_update || other.run_update)
+	if ((run_update || other.run_update) && !is_program_set()
+		&& !other.is_program_set())
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			| tau_ba<BAs...>(other, false), true);
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
@@ -890,7 +892,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	// as in operator&
-	if (run_update || other.run_update)
+	if ((run_update || other.run_update) && !is_program_set()
+		&& !other.is_program_set())
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			+ tau_ba<BAs...>(other, false), true);
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
