@@ -559,6 +559,26 @@ struct print_all_types_scope {
 	print_all_types_scope(const print_all_types_scope&) = delete;
 	print_all_types_scope& operator=(const print_all_types_scope&) = delete;
 };
+/// Print the type a read back needs: with pretty_printer_all_types off, an
+/// atom or a term printed whole whose text carries no type otherwise prints
+/// the type of its first free variable that is not tau (`x:bv[8]^y`), so
+/// the text reads back with that type. Only the text shown to the user
+/// turns it on (print_read_back_types_scope): to_str is also a sort and
+/// dedup key (the atom order of normal_forms_bf, atomless_stable_sort, ...),
+/// and those keys stay the untyped text whatever is printed.
+inline bool pretty_printer_read_back_types = false;
+/// Turns pretty_printer_read_back_types on for its scope.
+struct print_read_back_types_scope {
+	bool saved = pretty_printer_read_back_types;
+	print_read_back_types_scope() { pretty_printer_read_back_types = true; }
+	~print_read_back_types_scope() {
+		pretty_printer_read_back_types = saved;
+	}
+	print_read_back_types_scope(const print_read_back_types_scope&)
+		= delete;
+	print_read_back_types_scope& operator=(
+		const print_read_back_types_scope&) = delete;
+};
 
 /** @internal @copydoc tree::print @endinternal */
 template <NodeType node>
@@ -584,6 +604,35 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// it is not tau, in every mode: `(bv[2]) 1:bv[1]`, `(bv[16]) x:bv[8]`;
 	// printed without it the text does not type.
 	size_t in_cast = 0;
+	// For each atom (`=`, `<`, ...) being printed, when the text is for the
+	// user (pretty_printer_read_back_types) and print-types is off, whether
+	// its text still lacks a type: no part of it outside a cast and a call
+	// prints one (atom_gives_type). Its first free variable that is not
+	// tau then prints its type, and inference gives that type to the whole
+	// atom: `x != y && y !< x && x !< y` over bv[17] printed without one
+	// reads back over tau, where it is satisfiable. Every such atom prints
+	// its own annotation: inference types the scope of a quantifier before
+	// the formula around it, so one annotation per variable elsewhere comes
+	// too late for an atom inside a quantifier.
+	std::vector<bool> atom_needs_type;
+	// A term printed as the whole text (a term of the history, `%1: x^y`,
+	// or its normal form) is a typing scope of its own, as an atom is:
+	// read back alone, `x^y` over bv[8] is tau. It takes the type of its
+	// first free variable the same way (atom_needs_type). A variable
+	// printed alone is left as it is: that is also the name of a solution,
+	// whose typed value follows it.
+	const tref scalar_root = [&]() -> tref {
+		if (!pretty_printer_read_back_types || pretty_printer_all_types)
+			return nullptr;
+		const tref r = this->get();
+		const auto& n = get(r);
+		if (!n.is(bf) || (n.children_size() == 1
+			&& get(n.first()).is(variable))) return nullptr;
+		return r;
+	}();
+	// inside the arguments of a call (in_call > 0), which the definition
+	// types
+	size_t in_call = 0;
 	auto is_atom = [](size_t nt) {
 		switch (nt) {
 			case bf_interval: case bf_eq: case bf_neq: case bf_lt:
@@ -673,6 +722,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// gets a b<n> too. The names of the free variables are taken first.
 	std::unordered_set<std::string> used_names, renamed_binders;
 	std::unordered_map<std::string, std::string> bound_names;
+	// the names of every variable a quantifier of the printed tree binds.
+	// A wff binder has an internal name no free variable has; a functional
+	// binder (fex, fall) keeps its own, and inference types it by that name
+	// across the formula, so a free variable of that name has its type.
+	std::unordered_set<std::string> binder_names;
 	auto collect_binders = [&](tref n) {
 		const auto& c = tau::get(n);
 		const bool quant = c.is(wff_all) || c.is(wff_ex) || c.is(bf_fall)
@@ -681,6 +735,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			&& c[0][0].is(var_name))
 		{
 			const std::string& nm = c[0][0].get_string();
+			binder_names.insert(nm);
 			if (!is_bound_var_name(nm) && !is_readable_var_name(nm,
 				pretty_printer_charvar)) renamed_binders.insert(nm);
 		}
@@ -694,6 +749,39 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			used_names.insert(nm);
 	};
 	pre_order<node>(get()).visit_unique(collect_free);
+	// Whether a part of the atom @p r outside a cast and a call prints a
+	// type in the default mode: a `{ ... }` constant, an annotation, a
+	// stream, a cast (its target type), an annotated variable, an
+	// uninterpreted constant that is not tau; or a bound variable that is
+	// not tau, which its binder or the body of its quantifier types
+	// (body_types_binder). A 0, a 1 and a free variable print none. The
+	// operand of a cast is a typing scope of its own and the arguments of
+	// a call are typed by its definition, so neither gives the atom a type.
+	auto atom_gives_type = [&](tref r) {
+		std::vector<tref> todo{ r };
+		while (!todo.empty()) {
+			const auto& n = get(todo.back());
+			todo.pop_back();
+			if (n.is(ba_constant) || n.is(typed) || n.is(bf_cast))
+				return true;
+			if (n.is(ref_args)) continue;
+			if (n.is(variable) && n.has_child()) {
+				const auto& c = n[0];
+				if (c.is(io_var)) return true;
+				for (tref ch : n.children())
+					if (get(ch).is(typed)) return true;
+				const size_t ty = n.get_ba_type();
+				const bool not_tau = ty && !is_untyped<node>(ty)
+					&& !is_tau_type<node>(ty);
+				if (not_tau && (c.is(uconst_name) || (c.is(var_name)
+					&& binder_names.contains(c.get_string()))))
+						return true;
+				continue;
+			}
+			for (tref c : n.children()) todo.push_back(c);
+		}
+		return false;
+	};
 	auto bound_name = [&](const std::string& internal) {
 		if (auto it = bound_names.find(internal); it != bound_names.end())
 			return it->second;
@@ -1030,6 +1118,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (inc_indent(nt)) indented.insert(ref);
 		if (pretty_printer_all_types && is_atom(nt))
 			atom_typed.push_back(carries_type(ref));
+		if (is_atom(nt) || ref == scalar_root) atom_needs_type.push_back(
+			pretty_printer_read_back_types && !pretty_printer_all_types
+			&& !atom_gives_type(ref));
 		if (syntax_highlight(nt)) highlighted.insert(ref);
 
 		// track the position of the child for on_between
@@ -1050,7 +1141,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case weak_mark:         out("*"); break;
 			case fp_fallback:       out(" fallback "); break;
 			// wraps
-			case ref_args:          out("("); break;
+			case ref_args:          out("("); ++in_call; break;
 			case constraint:
 			case subtype:
 			case offsets:           out("["); break;
@@ -1604,6 +1695,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 #endif
 		// t.print_tree( << "leaving: ") << "\n";
 		if (pretty_printer_all_types && is_atom(nt)) atom_typed.pop_back();
+		if (is_atom(nt) || ref == scalar_root) atom_needs_type.pop_back();
 		switch (nt) {
 			case bf_cast:           --in_cast; break;
 			case bf_neg:            out("'");
@@ -1628,7 +1720,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case tuple:             out("}"); break;
 			case offset:            if (pnt == io_var) out("]");
 						break;
-			case ref_args:
+			case ref_args:          out(")"); --in_call; break;
 			case bf_min:
 			case bf_max:            out(")"); break;
 			case bf_f:
@@ -1693,8 +1785,14 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					&& get(t.first()).is(var_name)
 					&& (path || get(t.first()).get_string().find('.')
 						!= std::string::npos);
+				// The first free variable of an atom that prints no type
+				// otherwise (atom_needs_type), outside a cast and a call.
+				const bool atom_free = !atom_needs_type.empty()
+					&& atom_needs_type.back() && !in_cast && !in_call
+					&& t.has_child() && get(t.first()).is(var_name)
+					&& !binder_names.contains(get(t.first()).get_string());
 				if (!(pretty_printer_all_types || in_cast || binder
-					|| constant || member) || !t.has_child()
+					|| constant || member || atom_free) || !t.has_child()
 					|| get(t.first()).is(io_var) || pnt == offset
 					|| pnt == offsets || pnt == shift
 					|| pnt == fwd_shift) break;
@@ -1707,6 +1805,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
 					out(get(type_tree));
 					type_printed = true;
+					if (atom_free) atom_needs_type.back() = false;
 				}
 				break;
 			}

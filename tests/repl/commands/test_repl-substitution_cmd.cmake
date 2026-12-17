@@ -93,9 +93,9 @@ add_repl_test(substitution_cmd-into_dnf_result_typed_pattern
 # pattern against the scope the earlier command left behind -- which is what
 # makes the default-typed cases above the ones that actually exercised the bug.
 add_repl_test(substitution_cmd-into_result_non_default_type
-	"n x:sbf | y:sbf. s % [x / z]" ": z\\|y")
+	"n x:sbf | y:sbf. s % [x / z]" ": z(:sbf)?\\|y")
 add_repl_test(substitution_cmd-into_result_non_default_type_typed_pattern
-	"n x:sbf | y:sbf. s % [x:sbf / z]" ": z\\|y")
+	"n x:sbf | y:sbf. s % [x:sbf / z]" ": z(:sbf)?\\|y")
 
 # Multiple substitution (issue #99)
 #
@@ -179,12 +179,12 @@ add_repl_test(substitution_cmd_type_mismatch_inst
 
 # Controls: well-typed substitutions keep working
 add_repl_test(substitution_cmd_type_ok_sbf
-	"s x:sbf & y:sbf = 0 [x:sbf / z:sbf]" ": zy = 0")
+	"s x:sbf & y:sbf = 0 [x:sbf / z:sbf]" ": z:sbf y = 0")
 add_repl_test(substitution_cmd_type_ok_bv
-	"s x:bv[8] + y:bv[8] = 0 [x:bv[8] / z:bv[8]]" ": z\\+y = 0")
+	"s x:bv[8] + y:bv[8] = 0 [x:bv[8] / z:bv[8]]" ": z:bv\\[8\\]\\+y = 0")
 # an unannotated replacement adopts the matched context's type
 add_repl_test(substitution_cmd_type_ok_untyped_replace
-	"s x:sbf & y:sbf = 0 [x:sbf / z]" ": zy = 0")
+	"s x:sbf & y:sbf = 0 [x:sbf / z]" ": z:sbf y = 0")
 
 # No silent no-op
 #
@@ -253,7 +253,7 @@ add_repl_test(substitution_cmd_groups_type
 # rewrite the z the first group introduced into an sbf context even though a
 # command line pattern never carries the inferred sbf type id
 add_repl_test(substitution_cmd_groups_untyped_pattern_chain
-	"s x:sbf & y:sbf = 0 [x:sbf / z] [z / w]" ": wy = 0")
+	"s x:sbf & y:sbf = 0 [x:sbf / z] [z / w]" ": w:sbf y = 0")
 
 # each argument is typed on its own: one constant may take two types in two
 # replacements

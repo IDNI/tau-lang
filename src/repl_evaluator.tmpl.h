@@ -148,6 +148,10 @@ void repl_evaluator<BAs...>::print_history(const htref& mem, const size_t id,
 		out << TC.CLEAR();
 	}
 	out << ": ";
+	// The entry is shown to be read back: it prints the type that its text
+	// needs to keep (print_read_back_types_scope). Only the printing does;
+	// the work of the command keeps the untyped text as its sort keys.
+	print_read_back_types_scope read_back;
 	tau_api::print(out, mem) << "\n";
 }
 
@@ -1212,7 +1216,11 @@ void repl_evaluator<BAs...>::subformulas_cmd(const tt& n) {
 	tref value = get_any(n[1].get());
 	if (!value) return;
 	size_t i = 0;
-	for (tref sub : subformulas(value))
+	const trefs subs = subformulas(value);
+	// each subformula is printed to be read back on its own, with the type
+	// its text needs (print_history)
+	print_read_back_types_scope read_back;
+	for (tref sub : subs)
 		tau_api::print(out << TC_OUTPUT << ++i << TC.CLEAR() << ": ", sub)
 			<< "\n";
 }
