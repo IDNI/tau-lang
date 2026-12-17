@@ -282,6 +282,45 @@ add_repl_test(start_at_zero-history_inside_formula_overflow_off
 add_repl_test(start_at_zero-history_inside_formula_realizable
 	"always o1[t+1] = 1. realizable (%1) && o1[0] = 0"
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# Two formulas typed one after the other that shift to the same tree are
+# two entries: always (o1[t+1] = 1 && o2[t] = 0) leaves o1[0] free, always
+# (o1[t] = 1 && o2[t-1] = 0) asks o1[0] = 1. Each reference reads the
+# entry it names as typed, in both orders, inside a formula and alone.
+add_repl_test(start_at_zero-history_same_shift_lookback_last
+	"always (o1[t+1] = 1 && o2[t] = 0). always (o1[t] = 1 && o2[t-1] = 0). sat (%) && o1[0] = 0"
+	"%3: F[\r\n]" FAIL_REGEX "%3: T|not supported|rror")
+add_repl_test(start_at_zero-history_same_shift_forward_last
+	"always (o1[t] = 1 && o2[t-1] = 0). always (o1[t+1] = 1 && o2[t] = 0). sat (%) && o1[0] = 0"
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+add_repl_test(start_at_zero-history_same_shift_lookback_last_alone
+	"always (o1[t+1] = 1 && o2[t] = 0). always (o1[t] = 1 && o2[t-1] = 0). sat %"
+	"o2\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_same_shift_forward_last_alone
+	"always (o1[t] = 1 && o2[t-1] = 0). always (o1[t+1] = 1 && o2[t] = 0). sat %"
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+# A normalized formula stands for the formula it was computed from as
+# typed: its result has the read ahead moved back, which the start at step
+# 0 would read again.
+add_repl_test(start_at_zero-history_normalized_inside_formula
+	"n always o1[t+1] = 1. sat (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_normalized_inside_formula_control
+	"n always o1[t+1] = 1. sat (%1) && o1[1] = 0"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|not supported|rror")
+add_repl_test(start_at_zero-history_normalized_alone
+	"n always o1[t+1] = 1. sat %1"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# through an entry typed alone (the result may be the entry itself)
+add_repl_test(start_at_zero-history_normalized_entry
+	"always o1[t+1] = 1. n %1. sat (%) && o1[0] = 0"
+	"%[23]: T[\r\n]" FAIL_REGEX "%[23]: F|not supported|rror")
+# A selection keeps no formula as typed: refused, never read again.
+add_repl_test(start_at_zero-history_selected_moved_refused
+	"always o1[t+1] = 1. select 1 %1. sat (%2) && o1[0] = 0"
+	"computed from a formula with a read ahead" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_selected_moved_refused_alone
+	"always o1[t+1] = 1. select 1 %1. sat %2"
+	"computed from a formula with a read ahead" FAIL_REGEX "${_zero_verdict}")
 # A call taken alone is the body it calls: refused for now when the body
 # reads back (the rule gives F for the first), never read from step 1 (T).
 add_repl_test(start_at_zero-call_argument_reads_back
