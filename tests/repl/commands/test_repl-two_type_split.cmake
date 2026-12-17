@@ -216,6 +216,20 @@ two_type_verdict(input_formula_is_both_zero_and_one
 	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0} = 1)" 1 T)
 two_type_verdict(two_zeros_join_to_one
 	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0}' = 0) && (({always i1[t]:sbf = 0} | {always i1[t]:sbf = 0}') = 1)" 1 T)
+# The same join in a run: the constant is no 0 the join may drop, so the
+# value `{sometimes i2[t] != 0}` joined to `{always i2[t] = 0}` is T, not
+# the input alone (o1[0] := F). The control joins a zero constant of two
+# disjuncts, which kept its answer.
+add_multiline_repl_test(two_type_split-run_joins_an_input_to_a_zero_constant
+	"o1\\[0\\] := T[\r\n]"
+	FAIL_REGEX "o1\\[0\\] := F|rror|UNKNOWN|Assertion|Segmentation"
+	STDIN "run 1 steps G (o1[t]:tau = (i1[t]:tau | {always i2[t]:sbf = 0}))\\n{sometimes i2[t]:sbf != 0}\\nq\\nq\\n"
+	REQUIRES ltlsynt sbf)
+add_multiline_repl_test(two_type_split-run_joins_an_input_to_a_zero_constant_of_two_disjuncts
+	"o1\\[0\\] := T[\r\n]"
+	FAIL_REGEX "o1\\[0\\] := F|rror|UNKNOWN|Assertion|Segmentation"
+	STDIN "run 1 steps G (o1[t]:tau = (i1[t]:tau | {(always i2[t]:sbf = 0) || (always i2[t]:sbf = 1)}))\\n{sometimes i2[t]:sbf != 0}\\nq\\nq\\n"
+	REQUIRES ltlsynt sbf)
 # The same zero test where the clauses share no stream and the constant is
 # decided one component at a time (ba-component-factoring): a component
 # over an input that no program meets makes the constant zero, although a

@@ -721,7 +721,8 @@ template <typename node> static result<int> factored_tau_valid(tref fm);
  *
  * A valid @p fm becomes `T`; validity is decided only at @p start_time
  * `0`. Otherwise @p fm is normalized and every DNF
- * path that is not unsatisfiable is kept; the kept paths are deduplicated
+ * path that is not unsatisfiable is kept, and so is every path that reads an
+ * input, whose zero test does not distribute over `|`; the kept paths are deduplicated
  * and absorbed by `simplify_dnf_clauses`. With component factoring on
  * (`pack_ba_component_factoring_enabled`) and @p start_time `0`, validity
  * and each path's satisfiability are decided unit-wise where that is exact.

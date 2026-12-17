@@ -5172,8 +5172,13 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// realizable, which does not distribute over a disjunction:
 			// (G o = i) && (F o = 1 || G o = 0) is realizable although
 			// neither disjunct is. Beside another path it is kept, and
-			// the decision of the whole formula judges it.
-			if (paths.size() > 1 && atom_has_any_input<node>(clause)) {
+			// the decision of the whole formula judges it. Alone it is
+			// kept too: the formula is a constant of type tau that a
+			// later `|` may join to another one, and two such zeros can
+			// join to one (`{ always i1[t] = 0 }:tau` and its negation),
+			// so F in its place would answer that join with the other
+			// operand alone. Its zero test still decides it unrealizable.
+			if (atom_has_any_input<node>(clause)) {
 				clauses.push_back(clause);
 				return true;
 			}
