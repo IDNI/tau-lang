@@ -530,6 +530,22 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					nlang_warned = true;
 					r.warning(std::string(messages::nlang_defunct));
 				}
+				// A bitvector width outside 1 to 65535 (get_bv_width's
+				// range) is refused where it is written, before a type
+				// with no bits is stored or a later path names an
+				// internal check: the error discards the whole tree, as
+				// for a numeral out of range.
+				if (ch.size() == 2 && pack_owns_ba_type_name<node>("bv")
+					&& m_get(ch[0]).get_string() == "bv")
+				{
+					const std::string w = parse_tree::get(ch[1])
+						.get_terminals();
+					auto v = parse_whole_integer<uint64_t>(w);
+					if (!v || *v < 1 || *v > 0xffff)
+						r.error(code::invalid_argument, "a bitvector "
+							"width is a number from 1 to 65535",
+							{{label::value, "bv[" + w + "]"}});
+				}
 				x = ch.size() == 2
 					? get(node(nt, name_data, is_term, ba_type),
 						m_ref(ch[1]))

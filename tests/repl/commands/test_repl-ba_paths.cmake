@@ -274,10 +274,25 @@ add_repl_test(ba_paths-qlt_qelim_keeps_bounds_under_another_binder
 add_repl_test(ba_paths-qlt_qelim_bounds_under_another_binder_refute
 	"qelim ex w:qlt (w:qlt > {3}:qlt && ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt)))"
 	"%1[^\r\n]*: F[\r\n]" NO_TRACE)
-# a width bv does not take is named as such, a missing one as missing
+# a width bv does not take is refused where it is written, with the range,
+# before anything is stored; a missing one is named as missing
 add_repl_test(ba_paths-bv_width_out_of_range
 	"sat ex x:bv[0] x = 0"
-	"Incomplete type :bv\\[0\\] .*The parameter is not one the type takes" NO_FAIL_REGEX)
+	"a bitvector width is a number from 1 to 65535 \\(value=bv\\[0\\]\\)" NO_FAIL_REGEX)
+add_multiline_repl_test(ba_paths-bv_width_zero_not_stored
+	"a bitvector width is a number from 1 to 65535[^~]*history is empty"
+	"x:bv[0]" "history" NO_FAIL_REGEX)
+add_repl_test(ba_paths-bv_width_above_range "whatis x:bv[65536]"
+	"a bitvector width is a number from 1 to 65535 \\(value=bv\\[65536\\]\\)"
+	FAIL_REGEX "BA type" NO_TRACE)
+add_repl_test(ba_paths-bv_width_largest "whatis x:bv[65535]"
+	"BA type: :bv\\[65535\\]" NO_TRACE)
+add_repl_test(ba_paths-bv_width_zero_cast "n (bv[0]) x:bv[8] = 0"
+	"a bitvector width is a number from 1 to 65535"
+	FAIL_REGEX "get_bv_width|%1" NO_TRACE)
+add_raw_repl_test(ba_paths-bv_width_zero_exit_status
+	"out=$(${TAU_RUN} -b false --error-quits -e \"x:bv[0]\" 2>&1); echo \"exit=$? $out\""
+	"^exit=1 .*a bitvector width is a number from 1 to 65535" NO_FAIL_REGEX)
 # a family that takes no parameter refuses one: sbf[8] is no new type
 add_repl_test(ba_paths-parameter_on_a_type_that_takes_none
 	"n x:sbf[8] = 0" "Incomplete type :sbf\\[8\\] .*The parameter is not one the type takes"

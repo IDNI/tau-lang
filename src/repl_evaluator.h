@@ -140,10 +140,16 @@ struct repl_evaluator {
 	 *
 	 * No line follows, so an input that ends too early is reported as a
 	 * syntax error, as any other one, instead of waiting for more lines.
+	 * With @p console_values false (`tau -e`), a run that waits for the
+	 * value of a console input is an error and ends right after its
+	 * command, before the next command of @p src runs.
 	 * @param src One or more `.`-separated commands.
+	 * @param console_values Whether the input could give the value of a
+	 * console input stream.
 	 * @return The REPL code of eval(), never 2.
 	 */
-	idni::diagnostics::result<int> eval_whole(const std::string& src);
+	idni::diagnostics::result<int> eval_whole(const std::string& src,
+		bool console_values = true);
 	/**
 	 * @brief End the input of the session, once the frontend or `tau -e`
 	 * has no more of it.
@@ -380,6 +386,10 @@ private:
 	/// unsat is its only error, or the error.
 	void print_solver_result(result<subtree_map<node, tref>>& res,
 		tref value);
+	/// @brief Report that the type option of `solve` contradicts the type
+	/// of @p typed, a variable or constant of its formula, naming the
+	/// annotation as the user wrote it and where.
+	void report_contradicted_type(tref typed);
 	// normal forms
 	/// @brief Convert the formula, term or history entry @p arg with the
 	/// normal form @p convert of the api.
@@ -431,8 +441,12 @@ private:
 	/// after a `run` answer is ruled out). The time reading @p src took,
 	/// read_before_ and its parse here, counts in the time limits of its
 	/// commands, each its share (reading_share).
+	/// @param line The line as the user typed it.
+	/// @param at Where @p src begins in @p line; none when @p src is a
+	/// rewritten text (its history references replaced).
 	/// @return eval()'s code: 0, 1 to quit, 2 when more input is needed.
-	int run_commands(const std::string& src);
+	int run_commands(const std::string& src, const std::string& line,
+		std::optional<size_t> at);
 
 	/// @brief The types and the directions of the streams and the global
 	/// type scope before a command line, and the names of the streams the
@@ -685,6 +699,14 @@ private:
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.
 	bool whole_input_ = false;
+	// Set by eval_whole for a source with no console values (`tau -e`):
+	// no later line answers a run that waits for one, so run_commands
+	// ends such a run after its command.
+	bool no_console_values_ = false;
+	/// @brief End a run that waits for the value of a console input that
+	/// no line will give, and report the stream and step as an error.
+	/// @return Whether a run was ended.
+	bool end_unanswerable_run();
 	// The text of the command the last eval() found incomplete, which the
 	// next line continues; end_input() evaluates it when none comes.
 	std::string incomplete_;
@@ -698,6 +720,13 @@ private:
 	/// where the stored tree only has what it was read as.
 	std::vector<std::string> cli_texts_;
 	std::string cmd_text_;
+	/// Where each command of the line make_cli() read last begins in it;
+	/// and the line as typed of the command eval_cmd() is evaluating, with
+	/// where that command begins in it (none when unknown), to name a
+	/// place of the line in a message.
+	std::vector<size_t> cli_begins_;
+	const std::string* cmd_line_ = nullptr;
+	std::optional<size_t> cmd_begin_;
 	/// The tuple formals recorded by the definitions read before the last
 	/// make_cli(); a definition the REPL refuses after reading it puts its
 	/// symbol's records back (def_rr_cmd).
