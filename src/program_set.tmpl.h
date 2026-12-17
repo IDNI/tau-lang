@@ -487,8 +487,14 @@ struct compiler {
 		switch (e.op) {
 		case kind::literal: return positive(e.spec);
 		case kind::complement: return negative(e.args[0].spec);
-		case kind::intersection:
-			return tau::build_wff_and(emit(e.args[0]), emit(e.args[1]));
+		case kind::intersection: {
+			// emit numbers streams and appends to the outputs, so the
+			// operands are compiled in a fixed order: the order of
+			// evaluating call arguments is unspecified in C++.
+			tref a = emit(e.args[0]);
+			tref b = emit(e.args[1]);
+			return tau::build_wff_and(a, b);
+		}
 		case kind::set_union: return set_union(e);
 		}
 		return nullptr;

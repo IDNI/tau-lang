@@ -487,6 +487,35 @@ TEST_SUITE("program_set parameter compilation") {
 		CHECK( s.find("<:c>") != std::string::npos );
 	}
 
+	// The streams are numbered in the order the literals are compiled,
+	// the left operand first, whatever order the compiler evaluates the
+	// arguments of a call in.
+	TEST_CASE("two complements are numbered left to right") {
+		auto c = api<node_t>::program_set_compile(term_of(
+			"{ always (o1[t]:sbf = o1[t-1]:sbf && i1[t]:sbf = 0) }:tau'"
+			" & { always o2[t]:sbf = i1[t]:sbf }:tau'"));
+		REQUIRE( c.has_value() );
+		REQUIRE( c.value().negatives.size() == 2 );
+		REQUIRE( c.value().hidden.size() == 2 );
+		CHECK( c.value().hidden[0].first == "w_ps0_d_i1" );
+		CHECK( c.value().hidden[1].first == "w_ps1_d_i1" );
+		CHECK( c.value().negatives[0].predictions
+			== std::vector<std::string>{ "w_ps0_d_i1" } );
+		CHECK( c.value().negatives[1].predictions
+			== std::vector<std::string>{ "w_ps1_d_i1" } );
+		// the left literal reads one step back, the right one does not
+		CHECK( c.value().negatives[0].lookback == 1 );
+		CHECK( c.value().negatives[1].lookback == 0 );
+	}
+
+	TEST_CASE("control: a single complement keeps the first stream") {
+		auto c = api<node_t>::program_set_compile(term_of(
+			"{ always o2[t]:sbf = i1[t]:sbf }:tau'"));
+		REQUIRE( c.has_value() );
+		REQUIRE( c.value().hidden.size() == 1 );
+		CHECK( c.value().hidden[0].first == "w_ps0_d_i1" );
+	}
+
 	TEST_CASE("a fixed value leaves no parameter") {
 		tref t = term_of("{ always (i1[t]:sbf & <:c> = 0) }:tau");
 		auto expr = program_set_of_term<node_t>(t);
