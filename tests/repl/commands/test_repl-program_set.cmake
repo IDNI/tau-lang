@@ -76,6 +76,43 @@ program_set_verdict(lookback_beside_positive_literal_is_zero
 program_set_verdict(lookback_beside_positive_literal_not_nonzero
 	"sat { always o1[t]:sbf = o1[t-1]:sbf }:tau & { always (i1[t]:sbf = 1 || [t > 0]) }:tau != 0" F)
 
+# Without an input each operand of an intersection keeps its own start too.
+# `{ always o2[t-1] = 0 }:tau` starts at step 1, and the one conjunction of
+# the mains started `always o1[t] = 0` there as well, leaving o1[0] free:
+# o1[0] = 1 made the intersection nonempty, and it was not below its first
+# operand, whose complement it then met.
+set(_o1_zero "{ always o1[t]:sbf = 0 }:tau")
+set(_o2_zero_late "{ always o2[t-1]:sbf = 0 }:tau")
+set(_o2_zero "{ always o2[t]:sbf = 0 }:tau")
+set(_start_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort|Segmentation")
+add_repl_test(program_set-input_free_meet_keeps_shallower_start
+	"sat (${_o1_zero} & ${_o2_zero_late} & { always o1[0]:sbf = 1 }:tau) != 0"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-input_free_meet_below_its_operand
+	"sat ((${_o1_zero} & ${_o2_zero_late}) & ${_o1_zero}') != 0"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
+	REQUIRES ltlsynt sbf)
+# controls: with equal starts the intersection was already below its
+# operand, and the deeper operand still starts at its own step, so o2[0]
+# stays free
+add_repl_test(program_set-input_free_meet_equal_starts_below_its_operand
+	"sat ((${_o1_zero} & ${_o2_zero}) & ${_o1_zero}') != 0"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-input_free_meet_keeps_deeper_start
+	"sat (${_o1_zero} & ${_o2_zero_late} & { always o2[0]:sbf = 1 }:tau) != 0"
+	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
+	REQUIRES ltlsynt sbf)
+# When the expression that keeps the starts is refused (a complemented CTL*
+# literal), the intersection gives no verdict: the conjunction of the mains
+# would answer with the merged start.
+add_repl_test(program_set-input_free_meet_with_refused_starts_gives_no_verdict
+	"fragment ctl_star. sat (${_o1_zero} & ${_o2_zero_late} & { E (sometimes o3[t]:sbf = 1) }:tau') != 0"
+	"start of each kept, and its program-set expression is refused"
+	NO_TRACE FAIL_REGEX "UNKNOWN|ssert|Abort|Segmentation|: T[\r\n]|: F[\r\n]"
+	REQUIRES ltlsynt sbf)
+
 # The Tau BA equalities: a constant over inputs is its set of programs
 program_set_verdict(copier_not_equal_to_zero
 	"sat ${_copy} = ${_zero}" F)
