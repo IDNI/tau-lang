@@ -498,6 +498,35 @@ add_repl_test(start_at_zero-sat_negated_always_refused
 add_repl_test(start_at_zero-valid_implication_antecedent_open
 	"valid (G o1[t-1] = 0) -> o2[0] = 1"
 	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# A comparison at a fixed step has the same value at every step, so it needs
+# no temporal operator beside a statement under !, -> or ||, as it needs none
+# as a conjunct. NNF: F o1[t] != 0 || o2[0] = 1, which the trace with o1 = 0
+# at every step and o2[0] = 0 falsifies: F.
+add_repl_test(start_at_zero-valid_implication_fixed_consequent
+	"valid (G o1[t]:bv[1] = 0) -> o2[0]:bv[1] = 1"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|not decided|rror|scoped by a temporal")
+# G o1[t] = 0 asks o1[0] = 0, so o1[0] = 1 never holds beside it: T
+add_repl_test(start_at_zero-valid_implication_fixed_negated_consequent
+	"valid (G o1[t]:bv[1] = 0) -> !(o1[0]:bv[1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror|scoped by a temporal")
+# sat of the negation agrees with unsat of the conjunction (below)
+add_repl_test(start_at_zero-sat_negated_conjunction_fixed
+	"sat !((G o1[t]:bv[1] = 0) && o2[0]:bv[1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror|scoped by a temporal")
+# The alternative o1[0] = 0 is read at step 0: G o1[t] = 1 rules it out, and
+# the sometimes beside it too, so the conjunction is unsat: T.
+add_repl_test(start_at_zero-unsat_fixed_alternative_contradicted
+	"unsat (G o1[t]:bv[1] = 1) && ((F o1[t]:bv[1] = 0) || o1[0]:bv[1] = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror|scoped by a temporal")
+# Control: the conjunction itself keeps its answer
+add_repl_test(start_at_zero-unsat_conjunction_fixed_control
+	"unsat (G o1[t]:bv[1] = 0) && o2[0]:bv[1] = 1"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|not decided|rror|scoped by a temporal")
+# Control: an alternative that reads step t outside every temporal operator
+# is still refused
+add_repl_test(start_at_zero-relative_alternative_still_refused
+	"sat (F o1[t]:bv[1] = 0) || o2[t]:bv[1] = 1"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "${_zero_verdict}")
 # Every choice for o1[t-1] = 1 at step 0 leaves o1[0] = 0 against
 # o1[0] = 1, which the second statement asks at step 1: unsat for every
 # choice, T.

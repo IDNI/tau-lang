@@ -2279,6 +2279,30 @@ static result<bool> missing_temp_quants_written_out(tref fm) {
 			return false;
 		return true;
 	};
+	// A part that reads streams only at fixed steps (`o2[0] = 1`) has the
+	// same value at every step, so it needs no scope of its own: beside a
+	// temporal operator under `!`, `->` or `||` it is accepted as it is
+	// alone, or as a conjunct, where `always` is written around it
+	// (always_of_bare_conjuncts) without changing its meaning. A part that
+	// reads a stream at a relative step, a time constraint, a call, a
+	// capture or a variable other than a stream or an uninterpreted
+	// constant still needs one; a bare t is refused as too open before.
+	auto fixed = [](tref n) {
+		if (reads_stream_at_relative_time<node>(n)) return false;
+		return !tau::get(n).find_top([](tref m) {
+			const tau& m_t = tau::get(m);
+			return is_temporal_quantifier<node>(m)
+				|| m_t.is(tau::constraint) || m_t.is(tau::ref)
+				|| m_t.is(tau::capture)
+				|| (m_t.is(tau::variable)
+					&& !m_t.child_is(tau::io_var)
+					&& !m_t.child_is(tau::uconst_name));
+		});
+	};
+	// asked of atoms only, so that each part is read once
+	auto scoped = [&atom, &fixed](tref n) {
+		return is_temporal_quantifier<node>(n) || (atom(n) && fixed(n));
+	};
 	for (tref f : fms) {
 		// Without a future operator each conjunct holds at every step, so
 		// one with no temporal operator needs no scope of its own.
@@ -2287,16 +2311,14 @@ static result<bool> missing_temp_quants_written_out(tref fm) {
 		for (tref c : invariant ? get_cnf_wff_clauses<node>(f) : trefs{ f }) {
 			if (invariant && !tau::get(c).find_top(is_temporal_quantifier<node>))
 				continue;
-			if (tref a = tau::get(c).find_top_until(atom,
-				is_temporal_quantifier<node>); a) {
+			if (tref a = tau::get(c).find_top_until(atom, scoped); a) {
 				// a guard stands at the scope of the comparison it
 				// guards: name that comparison, or the clause without
 				// its guards where no comparison is left beside them
 				if (reads_ltl_guard_stream<node>(a)) {
 					const tref shown =
 						without_ltl_guards_for_message<node>(c);
-					const tref b = tau::get(shown).find_top_until(atom,
-						is_temporal_quantifier<node>);
+					const tref b = tau::get(shown).find_top_until(atom, scoped);
 					a = b ? b : shown;
 				}
 				r.warning("the formula must be scoped by a temporal quantifier",
