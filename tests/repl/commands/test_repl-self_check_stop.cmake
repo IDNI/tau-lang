@@ -67,10 +67,12 @@ add_repl_test(self_check_stop-unrealizable_cmd
 	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# A term of type tau is decided by `realizable` of its formula, so it takes
-# the same check. Before: %1: T, then the run stops at step 1.
+# A set of programs is decided by `realizable` of its compiled formula, so it
+# takes the same check. Before: %1: T, then the run stops at step 1. (A term
+# of type tau whose formula reads back is refused over infinite traces, where
+# every statement starts at step 0: its constant keeps the formula as read.)
 add_repl_test(self_check_stop-program_set
-	"realizable { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau. run 6 steps { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau."
+	"realizable { { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau }. run 6 steps { { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau }."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
