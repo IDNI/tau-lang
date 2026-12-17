@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -230,10 +231,14 @@ inline dnf dnf_and(const dnf& a, const dnf& b) {
 	return r;
 }
 
-inline dnf dnf_or(dnf a, const dnf& b) {
-	a.insert(a.end(), b.begin(), b.end());
+inline dnf dnf_or(dnf a, dnf&& b) {
+	a.insert(a.end(), std::make_move_iterator(b.begin()),
+		std::make_move_iterator(b.end()));
 	return a;
 }
+
+// Give back the storage of a value that its only reader has consumed.
+inline void release(dnf& d) { dnf().swap(d); }
 
 // ¬(c1 ∨ … ∨ cn) = ∧_i (∨_l ¬l)
 inline dnf dnf_not(const dnf& a) {
@@ -261,14 +266,26 @@ inline dnf dnf_not(const dnf& a) {
  */
 inline dnf to_dnf(const expr& e) {
 	using namespace detail;
+	// Every node is the operand of one node at most (read() builds a tree),
+	// so an operand's DNF is freed once its parent has used it: only the
+	// DNFs still waiting for their parent are alive, not those of all nodes.
 	return fold<dnf>(e, [&](const node& n, std::vector<dnf>& v) -> dnf {
 		switch (n.k) {
 		case kind::tt:   return dnf{ cube{} };
 		case kind::ff:   return dnf{};
 		case kind::ap:   return dnf{ cube{ lit{ n.ap, true } } };
-		case kind::neg:  return dnf_not(v[n.lhs]);
-		case kind::conj: return dnf_and(v[n.lhs], v[n.rhs]);
-		case kind::disj: return dnf_or(std::move(v[n.lhs]), v[n.rhs]);
+		case kind::neg: {
+			dnf r = dnf_not(v[n.lhs]);
+			release(v[n.lhs]);
+			return r;
+		}
+		case kind::conj: {
+			dnf r = dnf_and(v[n.lhs], v[n.rhs]);
+			release(v[n.lhs]), release(v[n.rhs]);
+			return r;
+		}
+		case kind::disj:
+			return dnf_or(std::move(v[n.lhs]), std::move(v[n.rhs]));
 		}
 		return dnf{};
 	});

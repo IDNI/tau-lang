@@ -306,6 +306,35 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( reading_share(0s, lengths, 0, 3) == 0s );
 	}
 
+	// A line of many commands charges each its share: the sum of the
+	// lengths is made once for the line, so the charging is linear in the
+	// count of commands (it took the square of it, tens of seconds at this
+	// size, when every share summed all the lengths again).
+	TEST_CASE("a line of many commands is charged in linear time") {
+		using namespace std::chrono_literals;
+		const size_t count = 400000;
+		std::vector<size_t> lengths(count, 2);
+		const auto read = 4000000ns;
+		const long double total = reading_total(lengths, count);
+		CHECK( total == 800000.0L );
+		const auto start = std::chrono::steady_clock::now();
+		auto charged = read - read;
+		for (size_t i = 0; i < count; ++i)
+			charged += reading_share(read, lengths, i, count, total);
+		const auto took = std::chrono::steady_clock::now() - start;
+		// every command has the same share and the shares add up to the reading
+		CHECK( reading_share(read, lengths, 0, count, total) == 10ns );
+		CHECK( charged == read );
+		CHECK( took < 20s );
+		// the control: the form that sums the lengths itself agrees
+		CHECK( reading_share(read, lengths, 7, count)
+			== reading_share(read, lengths, 7, count, total) );
+		// a count other than the lengths': equal shares
+		CHECK( reading_total(lengths, count - 1) == 0.0L );
+		CHECK( reading_share(read, lengths, 0, count - 1,
+			reading_total(lengths, count - 1)) == 10ns );
+	}
+
 	// The parser stops reading at the limit: it takes 8 s and more on a
 	// fast core to read this conjunction of 320 disequalities, and the call
 	// answers the limit of 1 s within 3 s of it, what a loaded machine adds
