@@ -623,7 +623,8 @@ TEST_SUITE("Tau API - runtime limits") {
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
 		const size_t saved_aps = ltl_max_game_aps_param;
 		const std::string saved_alg = ltl_algorithm_param;
-		tau_api::set_ltl_max_game_aps(ltl_max_game_aps() - 1);
+		tau_api::set_ltl_max_game_aps(
+			static_cast<size_t>(ltl_max_game_aps() - 1));
 		CHECK( verdict_budget_fingerprint<node_t>() != base );
 		ltl_max_game_aps_param = saved_aps;
 		tau_api::set_ltl_algorithm("D");
