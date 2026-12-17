@@ -79,3 +79,23 @@ this_stream(chosen_constant_played
 	"run 2 steps G(o1[t]:sbf = <:c>) && G(o3[t] = this[t]).\\nq\\n"
 	"o1\\[0\\] := 0\n.*o1\\[1\\] := 0\n"
 	"o1\\[[01]\\] := 1")
+
+# u[t] = this[t] writes the running spec back as its update, its time
+# constraints moved onto the run's clock: [t <= 0] of the counter is
+# [t <= 2] in the update written at step 1. The always part of the spec
+# implies it, so the spec stays as it is and the counter goes on (README,
+# Pointwise revision details), on bv as on any other type. The spec must not
+# take a shifted copy of the counter at each step, nor restart it.
+this_stream(rewritten_spec_leaves_bv_counter
+	"run 6 steps G(u[t] = this[t]) && G([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}).\\nq\\n"
+	"o1\\[2\\] := 2\n.*o1\\[3\\] := 3\n"
+	"o1\\[2\\] := [^2\n]|o1\\[3\\] := [^3\n]|Updated specification[^\n]*\\[t <= 2\\]"
+	TIMEOUT 120 REQUIRES bv)
+# Control: an update the spec does not imply still revises it. The spec
+# leaves o1 free up to step 3, the update of step 0 asks the counter from
+# step 2 on ([t <= 1] on the run's clock).
+this_stream(unimplied_update_revises_bv_counter
+	"run 3 steps G(u[t] = i1[t]) && G([t > 3] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}).\\nG([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}).\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification[^\n]*\\[t <= 1\\]"
+	"No solution found"
+	TIMEOUT 120 REQUIRES bv)
