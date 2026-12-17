@@ -43,6 +43,64 @@ add_repl_test(ltl_features-forward_reference_constrains_step_one_unsat
 add_repl_test(ltl_features-forward_reference_keeps_other_always_at_step_zero_unsat
 	"sat (G(o1[t+1]:bv[1] = 1)) && (G(o2[t]:bv[1] = 1)) && (F(o2[t]:bv[1] = 0 && [t = 0]))"
 	": F")
+# An always statement under `||`, `!` or `->` joins the always clauses in a
+# clause of the disjunctive normal form, where they share one start. A
+# forward reference in it moves them all together: delayed alone, it read
+# one step back, and `G(o1[t] = 0)` started at step 1 with it.
+add_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_unrealizable
+	"realizable (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+add_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_compositional
+	"set ltl-compositional on. realizable (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+add_multiline_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_run
+	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1"
+	STDIN "run 2 steps (G(o1[t]:bv[1] = 1)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))).\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|unsat|Error")
+# the controls: the statements of the disjunction keep their own start, so
+# step 0 is free for o2 and o3, and step 1 is not
+add_repl_test(ltl_features-forward_reference_under_or_leaves_step_zero_free_sat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o2[0]:bv[1] = 0) && (o3[0]:bv[1] = 0)"
+	"%[0-9]+: T" FAIL_REGEX "%[0-9]+: F|Error")
+add_repl_test(ltl_features-forward_reference_under_or_constrains_step_one_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o2[1]:bv[1] = 0) && (o3[1]:bv[1] = 0)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+# the forward reference in an always clause, the disjunction reading `t`
+add_repl_test(ltl_features-forward_reference_beside_or_keeps_it_at_step_zero_unsat
+	"sat (G(o1[t+1]:bv[1] = 0)) && ((G(o2[t]:bv[1] = 1)) || (G(o3[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0) && (o3[0]:bv[1] = 0)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+# `!F` and the right side of `->` are always statements, `<->` reads both
+# sides both ways
+add_repl_test(ltl_features-forward_reference_under_negation_keeps_always_at_step_zero_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && !(F(o2[t+1]:bv[1] = 0) && F(o3[t+1]:bv[1] = 0)) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_under_implication_keeps_always_at_step_zero_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && (F(o2[t+1]:bv[1] = 0) -> G(o3[t+1]:bv[1] = 1)) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_under_equivalence_keeps_always_at_step_zero_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) <-> (G(o3[t]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+# beside a sometimes statement, two levels down, and two steps ahead
+add_repl_test(ltl_features-forward_reference_under_or_beside_sometimes_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (F(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_under_nested_or_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || ((G(o3[t+1]:bv[1] = 1)) && ((G(o4[t+2]:bv[1] = 1)) || (G(o5[t]:bv[1] = 1))))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_two_steps_under_or_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+2]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o1[1]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+# with an input: o1 copies i1 at step 0 too, so the program cannot fix o1[0]
+add_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_input
+	"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && ((G(o2[t+1]:bv[1] = i1[t]:bv[1])) || (G(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+# a sometimes statement is a clause of its own and is delayed alone
+add_repl_test(ltl_features-forward_reference_under_or_of_sometimes_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((F(o2[t+1]:bv[1] = 1)) || (F(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
 # a time constraint moves with its clause
 add_repl_test(ltl_features-forward_reference_time_constraint_unsat
 	"sat (G([t >= 2] -> o1[t+1]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0 && [t = 3]))"
