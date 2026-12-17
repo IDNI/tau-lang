@@ -184,7 +184,7 @@ result<bool> var_free_holds(tref eq) {
 		return tau::get(t).find_top([](tref n) {
 			const auto& x = tau::get(n);
 			return (x.is_ba_constant()
-					&& is_tau_type<node>(x.get_ba_type()))
+					&& is_spec_type<node>(x.get_ba_type()))
 				|| is_uconst<node>(n); }) != nullptr;
 	};
 	if (reads_tau_or_constant(eq) || reads_tau_or_constant(v))
@@ -4823,7 +4823,7 @@ static std::vector<trefs> independent_conjuncts(tref form) {
 	auto links_otherwise = [](tref n) {
 		const auto& t = tau::get(n);
 		return is_io_var<node>(n) || is_temporal_quantifier<node>(n)
-			|| (t.is_ba_constant() && (is_tau_type<node>(t.get_ba_type())
+			|| (t.is_ba_constant() && (is_spec_type<node>(t.get_ba_type())
 				|| pack_type_is_non_aba_omcat<node>(t.get_ba_type())));
 	};
 	std::vector<size_t> parent(conjs.size());

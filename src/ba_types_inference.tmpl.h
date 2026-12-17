@@ -1734,9 +1734,19 @@ void inference_error_message(
 			? " (" + element_of(inference_err.other) + " has "
 				+ expected + ")"
 			: std::string();
+		// a formula and a set of programs: say how to make the formula
+		// a set (program_set_type.h)
+		auto is_pair = [](size_t a, size_t b) {
+			return is_tau_type<node>(a) && is_program_set_type<node>(b);
+		};
+		const bool formula_and_set =
+			is_pair(inference_err.expected, inference_err.found)
+			|| is_pair(inference_err.found, inference_err.expected);
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
-			+ ", expected " + expected + ", found " + found + source);
+			+ ", expected " + expected + ", found " + found + source
+			+ (formula_and_set ? ". " + std::string(messages::
+				formula_and_program_set_do_not_combine) : ""));
 		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
 		else if (inference_err.detail.has_error())
 			LOG_ERROR << inference_err.detail;
@@ -2839,6 +2849,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	subtree_map<node, tref> transformed;
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
+	// a stream declared here with the type of the sets of programs
+	tref set_stream_declared = nullptr;
 	// Under `overflow off` its width rule types the operand of a cast
 	// (ba_types_inference_off.tmpl.h), and the operand keeps its own width.
 	if (!options.off_state)
@@ -3113,6 +3125,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							// which the registry would keep in the type tree.
 							auto type_id = get_ba_type_id<node>(
 								tau::trim_right_sibling(c));
+							if (is_program_set_type<node>(type_id)
+								&& !set_stream_declared)
+								set_stream_declared = io_var;
 							resolver.insert(canonized_io_var);
 							// An io var has no merge to complete a bare
 							// family from, unlike an atom's cast.
@@ -4177,6 +4192,28 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::erase_if(n_global_scope, [&written](const auto& entry) {
 		return written.contains(head_name_sid<node>(entry.first));
 	});
+
+	// A set of programs is written as braces around a closed term; no
+	// variable or stream holds one (program_set_type.h). A stream is
+	// refused at its declaration, whose head is no variable of the tree:
+	// the scope a later line brings is not searched again.
+	tref set_var = set_stream_declared ? set_stream_declared
+		: tau::get(new_n).find_top([](tref t) {
+			return tau::get(t).is(tau::variable)
+				&& is_program_set_type<node>(
+					tau::get(t).get_ba_type()); });
+	if (set_var) {
+		const std::string msg = std::string(
+			messages::no_variable_holds_a_program_set) + ": "
+			+ truncate_for_message(TAU_TO_STR(set_var))
+			+ ". A set of programs is written as braces around a "
+			"closed term of type tau, as in {{A}}";
+		if (options.diagnostics)
+			options.diagnostics->error(code::type_error, msg);
+		else LOG_ERROR << msg << "\n";
+		return
+			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+	}
 
 	LOG_DEBUG << "BA types inferred: " << LOG_VAL(new_n);
 	LOG_TRACE << "infer_ba_types/new_n: " << LOG_VAL(new_n);

@@ -816,7 +816,8 @@ definitions => ( (function_def | predicate_def | stream_def | type_def) "." )+
 ```
 where `type_def` declares an abstract data type (see
 [Abstract data types](#abstract-data-types)), a `term` main part is a Boolean
-combination of constants of type `tau` (see
+combination of constants of type `tau`, read as the formula it gives, or of
+sets of programs, whose compiled specification is played (see
 [Program-level combination of specifications](#program-level-combination-of-specifications)),
 and `local_spec` is a formula defined by the rules:
 
@@ -2353,162 +2354,213 @@ API accept `A`, `E` and `-` without it.
 
 ## **Program-level combination of specifications**
 
-A specification denotes the set of causal programs that satisfy it on every
-input sequence. As an element of the Tau Boolean algebra, `{ S }:tau` is that
-set, and the Boolean operations of the term are the operations on sets of
+Tau has two algebras over specifications, and the braces tell them
+apart.
+
+A constant of type tau, `{ S }:tau`, is the formula `S` itself. Its `'`,
+`&`, `|` and `^` are the negation, conjunction, disjunction and exclusive or
+of formulas: `{ S }:tau'` is the negation of `S` in negation normal form, and
+`{ S1 }:tau | { S2 }:tau` is `{ S1 || S2 }:tau`. A conjunct with no temporal
+operator is read as its `always`, as a specification is, so
+`{ o1[t] = i1[t] }:tau'` is `{ sometimes o1[t] != i1[t] }:tau`. The zero
+test of a formula is unrealizability: `{ S }:tau = 0` says that no program
+satisfies `S` on every input sequence, the inputs being chosen by the
+environment. `{ S }:tau = 1` says that `{ S }:tau'` is 0, that is, that the
+negation of `S` is unrealizable, which over an input is not validity:
+`{ always (i1[t] = 0 || o1[t] = 1) }:tau = 1` is `T`, since a program can
+always output 1, although a trace breaks the formula.
+`{ S1 }:tau = { S2 }:tau` says that `{ S1 }:tau ^ { S2 }:tau` is 0, so
+`{ always o1[t] = i1[t] }:tau = { always o1[t] = 0 }:tau` is `T`: on the
+input that stays 0 every program satisfies both formulas or neither.
+`realizable`, `unrealizable`, `unrealizable_core`, `explain`, `ltl`, `run`, a
+specification file and `tau gen` read a Boolean combination of constants of
+type tau as the formula it gives, each constant with its own definitions and
+those of the session written out:
+`realizable { always o1[t] = i1[t] }:tau & { always o1[t] = 0 }:tau'`
+decides `(always o1[t] = i1[t]) && (sometimes o1[t] != 0)`, which is `F`,
+since the environment can keep `i1` at 0. A variable is no constant there:
+`realizable x:tau | { S }:tau'` is refused. Inside a run, the Boolean
+operations on tau-typed stream values are the same operations on formulas.
+
+Over inputs this zero test has a known limit: two zeros can join to one, so
+type tau is then no Boolean algebra. No program keeps the input `i1` at 0
+whatever the environment does, and no program makes it nonzero at some
+step either. So `{ always i1[t] = 0 }:tau` is 0, and so is its negation
+`{ sometimes i1[t] != 0 }:tau`, while their disjunction is 1: the formula
+`{ always i1[t] = 0 }:tau` is both `= 0` and `= 1`, and so is
+`{ sometimes i1[t] = 1 }:tau`. The sets of programs below have no such
+limit.
+
+Braces around a closed term of type tau make the second algebra, the sets
+of programs. `{ { S }:tau }`, also written `{{ S }}`, is the set of causal
+programs that satisfy `S` on every input sequence. Braces around any other
+closed term of type tau make the set of programs of the formula the term
+gives: `{ { S1 }:tau | { S2 }:tau }` is the set of programs of `S1 || S2`,
+and `{ { S }:tau' }` the set of programs of the negation of `S`. The
+operations of a term over such sets are the operations on sets of
 programs:
 
 | term | set of programs |
 |---|---|
-| `{ S }:tau` | the programs that satisfy `S` on every input |
+| `{ { S }:tau }` | the programs that satisfy `S` on every input |
 | `E'` | the programs outside `E` |
 | `E1 & E2` | the programs in both |
 | `E1 \| E2` | the programs in one of them |
 | `E1 ^ E2` | the programs in exactly one of them |
 | `E = 0` | `E` has no program |
 | `E = 1` | every program is in `E` |
-| `{ S1 }:tau & { S2 }:tau' = 0` | every program of `S1` is a program of `S2` |
+| `{ { S1 }:tau } & { { S2 }:tau }' = 0` | every program of `S1` is a program of `S2` |
 
-A constant can call a definition of the specification it is written in,
-also from the body of another definition there. Of several definitions of
-one head, the one inside the braces comes first, then the one of the
-specification, then the one of the session. The specification
-`g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau.` is the set of the
-programs that always output 0 on `o1`.
+A formula and a set do not combine in one term:
+`{ S1 }:tau & { { S2 }:tau }` is a type error whose message says to put
+braces around the formula; error messages name the type of the sets
+`progs`. Only a closed term stands inside the outer braces: a variable or a
+stream there (`{ o1[t]:tau & {T} }`) is refused, and so is the type `:tau`
+on such braces (`{ { S }:tau' }:tau`), since they make a set of programs,
+not a formula. No variable, stream or member of a tuple type holds a set, a
+set is cast to no other type, and a substitution puts no set where a
+formula stands, nor a formula where a set stands. `sat E != 0` asks
+whether the set `E` has a program, and so does `realizable E`.
 
-A program is outside `{ S }:tau` as soon as one input sequence makes it break
-`S`, so the complement is not the negation of `S`: `{ always o1[t] = i1[t] }:tau'`
-holds every program but the copier, while `always o1[t] != i1[t]` is one
-specification among them. A program is in `E1 | E2` when it is in one of the
-two for every input, which the disjunction `S1 || S2` does not say: the
-disjunction would let the program pick a side after reading the inputs. For
-that reason the complement and the union of constants that read an input are
-compiled rather than rewritten. A complement gets one hidden output per input
-stream, the prediction `w_ps<n>_d_<input>`, and the clause "if the inputs follow
-the predictions from the value chosen before step 0 on, `S` fails"; a union
-gets one hidden output `w_ps<n>_b`, constant from before step 0, that selects
-the side whose clauses hold. The compiled specification is realizable exactly
-when the set has a program, and that is how `sat`, `valid`, `realizable` and
-the equalities between tau constants decide it. An expression none of whose
-constants reads an input is decided as the plain combination of the
-specifications, since such a program has one trace: there `'` is the negation
-and `|` the disjunction. The complement and the union themselves
-stay terms until they are decided, because whether the expression reads an
-input is known only then: `{ always o1[t] = 0 }:tau'` is not the constant
-`{ always o1[t] != 0 }:tau`, which the copier is outside of, but every program
-with some input sequence and some step where it outputs a nonzero value.
-A constant with no temporal operator is read as its `always`, as a
-specification is, so `{ o1[t] = i1[t] }:tau` and `{ always o1[t] = i1[t] }:tau`
-are one set. A past operator over a future operand inside a constant is read
-as `realizable` reads it, exactly (see
+A program is outside `{ { S }:tau }` as soon as one input sequence makes it
+break `S`, so the complement is not the set of the negation:
+`{ { always o1[t] = i1[t] }:tau }'` holds every program but the copier,
+while `{ { always o1[t] = i1[t] }:tau' }`, the set of
+`sometimes o1[t] != i1[t]`, does not hold the program that always outputs
+0, which never mismatches on the input that stays 0. A program is in
+`E1 | E2` when it is in one of the two for every input, which the set of
+the disjunction does not say: the disjunction would let the program pick a
+side after reading the inputs. For that reason the complement and the
+union of sets that read an input are compiled rather than rewritten. A
+complement gets one hidden output per input stream, the prediction
+`w_ps<n>_d_<input>`, and the clause "if the inputs follow the predictions
+from the value chosen before step 0 on, `S` fails"; a union gets one hidden
+output `w_ps<n>_b`, constant from before step 0, that selects the side
+whose clauses hold. The compiled specification is realizable exactly when
+the set has a program, and that is how `sat`, `valid`, `realizable` and the
+equalities between sets decide it. An expression none of whose sets reads
+an input is decided as the plain combination of the specifications, since
+such a program has one trace: there `'` is the negation and `|` the
+disjunction. The complement and the union themselves stay terms until they
+are decided, because whether the expression reads an input is known only
+then: `{ { always o1[t] = 0 }:tau }'` is not the set
+`{ { always o1[t] != 0 }:tau }`, which the copier is outside of, but every
+program with some input sequence and some step where it outputs a nonzero
+value. As in a formula, a constant with no temporal operator is read as its
+`always`, so `{ { o1[t] = i1[t] }:tau }` and
+`{ { always o1[t] = i1[t] }:tau }` are one set. A past operator over a
+future operand inside a set is read as `realizable` reads it, exactly (see
 [Full LTL operators](#full-ltl-operators)): in
-`{ (o1[t] = 1) W (O (G (i1[t] = 1))) }:tau'` an identity makes `O (G χ)`
-`G χ`. Inside a run the Boolean operations on tau-typed stream values are
-the negation, disjunction and exclusive or of the specifications.
+`{ { (o1[t] = 1) W (O (G (i1[t] = 1))) }:tau }'` an identity makes
+`O (G χ)` `G χ`.
 
-`sometimes χ` has one reading everywhere: the programs that reach χ whatever
-the inputs do, which is `F χ` under the game. The complement of `always ψ` is
-therefore not `sometimes !ψ` once ψ reads an input: `{ always i1[t] = 0 }:tau'`
-is every program, since no program keeps an input at 0, while
-`sometimes i1[t] != 0` admits none. The programs with *some* input sequence
-reaching χ are `{ always !χ }:tau'`. `E (sometimes χ)` in the CTL\* fragment is
-not the same set: the branch of an `E` starts with the input the environment
-gave (see [CTL\* operators](#ctl-operators)), so for `χ = [t = 0] && i1[t] = 1`
+`sometimes χ` has one reading in a set: the programs that reach χ whatever
+the inputs do, which is `F χ` under the game. The complement of
+`{ { always ψ }:tau }` is therefore not `{ { sometimes !ψ }:tau }` once ψ
+reads an input: `{ { always i1[t] = 0 }:tau }'` is every program, since no
+program keeps an input at 0, while `{ { sometimes i1[t] != 0 }:tau }` has
+none. The programs with *some* input sequence reaching χ are
+`{ { always !χ }:tau }'`. `E (sometimes χ)` in the CTL\* fragment is not the
+same set: the branch of an `E` starts with the input the environment gave
+(see [CTL\* operators](#ctl-operators)), so for `χ = [t = 0] && i1[t] = 1`
 the complement is realizable and `E (sometimes χ)` is not.
-`{ S }:tau = 1` asks whether every program satisfies `S`, which is `valid S`,
-every input read as an output: `{ sometimes i1[t] = 1 }:tau` is `0` and is not
-`1`. The checks of the pointwise revision and of the splitter compare
-specifications the same way, over traces: a trace implication entails the
-inclusion of the sets of programs, so an update the specification implies is
-never missed there, and no game is played at each update.
+`{ { S }:tau } = 1` asks whether every program satisfies `S`, which is
+`valid S`, every input read as an output: `{ { sometimes i1[t] = 1 }:tau }`
+is `0` and is not `1`, while the formula `{ sometimes i1[t] = 1 }:tau` is
+both. The checks of the pointwise revision and of the splitter compare
+formulas over traces: a trace implication entails the inclusion of the sets
+of programs, so an update the specification implies is never missed there,
+and no game is played at each update.
 
 ```
-tau> realizable { always o1[t] = i1[t] }:tau & { always o1[t] = 0 }:tau'
+tau> sat { { always o1[t] = i1[t] }:tau } & { { always o1[t] = 0 }:tau }' != 0
 %1: T
+tau> sat { { always o1[t] = i1[t] }:tau } = { { always o1[t] = 0 }:tau }
+%2: F
+tau> sat { { always o1[t] = i1[t] }:tau } & { { always (i1[t] = 1 -> o1[t] = 1) }:tau }' != 0
+%2: F
+tau> sat ({ { always o1[t] = 1 }:tau } | { { always o1[t] = 0 }:tau }) & { { always ((i1[t] = 1) <-> (o1[t] = 1)) }:tau } != 0
+%2: F
 tau> sat { always o1[t] = i1[t] }:tau = { always o1[t] = 0 }:tau
-%2: F
-tau> realizable { always o1[t] = i1[t] }:tau & { always (i1[t] = 1 -> o1[t] = 1) }:tau'
-%2: F
-tau> realizable ({ always o1[t] = 1 }:tau | { always o1[t] = 0 }:tau) & { always ((i1[t] = 1) <-> (o1[t] = 1)) }:tau
-%2: F
+%3: T
 ```
 
 The first says the copier is not the constant-zero program, the third that
-copying entails the implication, the fourth that no single side of the union
-fits both inputs; a verdict equal to the last entry of the memory keeps its
-position, here `%2`. `realizable`, `unrealizable`, `ltl`, `unrealizable_core` and `explain`
-accept a term of type tau, and the C++ API decides one with
-`api::program_set_realizable`; `api::program_set_compile` gives the compiled
-specification and the names of its hidden streams. `run`, a specification
-file and `tau gen` take a term as the main part too, as long as it is a
-Boolean combination of constants of type tau (any other term there is an
-invalid formula): the run plays the compiled specification, and the hidden
-streams are solved every step and never printed. A constant of such an
-expression holds a term of the same kind, which it then is
-(`{ { S }:tau' }:tau` is `{ S }:tau'`), or a plain specification.
-A constant applies the definitions it holds first, then those of the
-session: after `p(x:sbf) := x = i1[t]:sbf.`, the constant
-`{ always p(o1[t]:sbf) }:tau` is the set `{ always o1[t]:sbf = i1[t]:sbf }:tau`,
-and its complement predicts `i1`. A redefinition changes the set from then
-on. `realizable` and `run` refuse a specification that still holds a
-constant of type tau once read, as `{ o1[t] = { always o2[t] = 0 }:tau }:tau`
-does, where a stream is compared with one. Reading the constant decides a
+copying entails the implication, the fourth that no single side of the
+union fits both inputs, and the last that the two formulas are equal under
+the zero test of formulas; a verdict equal to the last entry of the memory
+keeps its position, here `%2`. `realizable`, `unrealizable`, `ltl`,
+`unrealizable_core` and `explain` accept a set, and the C++ API decides one
+with `api::program_set_realizable`; `api::program_set_compile` gives the
+compiled specification and the names of its hidden streams. `run`, a
+specification file and `tau gen` take a set as the main part too: the run
+plays the compiled specification, and the hidden streams are solved every
+step and never printed. A formula constant applies the definitions it
+holds first, then those of the specification it is written in, also from
+the body of another definition there, then those of the session:
+`g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau.` is the formula
+`always o1[t]:sbf = 0`. A set applies the definitions its formula holds, then
+those of the session: after `p(x:sbf) := x = i1[t]:sbf.`, the set
+`{ { always p(o1[t]:sbf) }:tau }` is the set
+`{ { always o1[t]:sbf = i1[t]:sbf }:tau }`, and its complement predicts
+`i1`. A redefinition changes the formula and the set from then on.
+`realizable` and `run` refuse a set whose formula still holds a constant of
+type tau once read, as `{ { o1[t] = { always o2[t] = 0 }:tau }:tau }` does,
+where a stream is compared with one. Reading the constant decides a
 comparison between `{ }` constants of type tau inside it, which then leaves
-none behind:
-`{ { always o1[t] = 0 }:tau = 0 }:tau` is `{ F }:tau`, the empty set. A
-comparison that holds a complement stays, since a complement stays a term
-until it is decided, and so does one with `1`, which reads as a complement
-compared with `0`: `realizable` refuses `{ { always o1[t] = 0 }:tau = 1 }:tau`.
-`ltl` names the hidden streams first, so its trace can be read: which input
-each prediction steers on the path that breaks which literal, and which union
-a selector chooses. A program of a complement carries its obligation on the
-predicted path only.
+none behind: `{ { always o1[t] = 0 }:tau = 0 }:tau` is `{ F }:tau`, and the
+set of programs of it is empty. `ltl` names the hidden streams first, so
+its trace can be read: which input each prediction steers on the path that
+breaks which literal, and which union a selector chooses. A program of a
+complement carries its obligation on the predicted path only.
 
-Three negations are available and mean different things: `!` inside a
-specification negates a step formula (`always !(o1[t] = 1)`), `'` on a tau
-constant is the complement of its set of programs, and `-` in the CTL\*
-fragment is the negated realizability verdict. A constant whose
-specification holds `A`, `E` or `-` joins an intersection or a union like any
-other, but its complement is refused: a tree property has no per-path
-negation, so no predicted path can witness it. The hidden streams are the
-system's own: a specification may not name them, and the lags they are read
-with give no clause a warm-up, since the system chose those values before the
-step. Each literal keeps its own warm-up, in an intersection as under the
-complement: a clause is enforced from the deepest lookback it reads, so
-`{ always o1[t] = 1 }:tau` is included in `{ always o1[t] = o1[t-1] }:tau`,
-whose clause starts at step 1, and
-`{ always o1[t] = o1[t-1] }:tau & { always (i1[t] = 1 || [t > 0]) }:tau` is
-empty, as the second set is, since no program forces the first input. The
-one specification `{ (always o1[t] = o1[t-1]) && (always (i1[t] = 1 || [t > 0])) }:tau`
+Four negations are available and mean different things: `!` inside a
+specification negates a step formula (`always !(o1[t] = 1)`), `'` on a
+formula constant is the negation of the formula, `'` on a set is the
+complement of the set, and `-` in the CTL\* fragment is the negated
+realizability verdict. A set whose specification holds `A`, `E` or `-` joins
+an intersection or a union like any other, but its complement is refused: a
+tree property has no per-path negation, so no predicted path can witness
+it. The hidden streams are the system's own: a specification may not name
+them, and the lags they are read with give no clause a warm-up, since the
+system chose those values before the step. Each set keeps its own warm-up,
+in an intersection as under the complement: a clause is enforced from the
+deepest lookback it reads, so `{ { always o1[t] = 1 }:tau }` is included in
+`{ { always o1[t] = o1[t-1] }:tau }`, whose clause starts at step 1, and
+`{ { always o1[t] = o1[t-1] }:tau } & { { always (i1[t] = 1 || [t > 0]) }:tau }`
+is empty, as the second set is, since no program forces the first input.
+The one specification
+`{ { (always o1[t] = o1[t-1]) && (always (i1[t] = 1 || [t > 0])) }:tau }`
 is not empty: its always part has one start, step 1 (see the rules of the
-warm-up under [Lookback initialization](#lookback-initialization)).
-Every complement of a constant over inputs adds one atom per input stream to
-the formula `ltlsynt` decides, and a union adds one, so the game grows with
-each of them: a union of eight complements of a copier already takes
-`ltlsynt` more than a minute. The type of the operands gives these
-operations their meaning, and no option changes it: on constants of type
-tau, `'`, `|` and `^` are the complement, union and symmetric difference of
-their sets of programs in `sat`, the equalities, `realizable` and `ltl`
-alike, while the connectives inside a specification keep their meaning on
-formulas. The former option `ba-complement`, which read them as the
-negation, disjunction and exclusive or of the specifications in the
-equalities alone, is an unknown option.
+warm-up under [Lookback initialization](#lookback-initialization)). The
+conjunction of the two formulas, `{ always o1[t] = o1[t-1] }:tau &
+{ always (i1[t] = 1 || [t > 0]) }:tau`, is today that one specification. Every
+complement of a set over inputs adds one atom per input stream to the
+formula `ltlsynt` decides, and a union adds one, so the game grows with each
+of them: a union of eight complements of a copier already takes `ltlsynt`
+more than a minute. The type of the operands gives these operations their
+meaning, and no option changes it: on formulas, `'`, `&`, `|` and `^` are
+the negation, conjunction, disjunction and exclusive or of the
+specifications, and on sets they are the complement, intersection, union
+and symmetric difference of the sets of programs, in `sat`, the equalities,
+`realizable` and `ltl` alike. The former option `ba-complement` is an
+unknown option.
 
 ### Parameters
 
-An uninterpreted constant `<:c>` inside a constant of type tau is a
-parameter of the expression: a constant symbol of the signature, as it is
-anywhere else, and never quantified, neither by the program nor by the
-environment. One name is one constant in every set of the expression, the
-literals keep it as it is, and the decision reads it as it reads the
-uninterpreted constants of any specification:
-`{ always (i1[t]:sbf & <:c> = 0) }:tau` is nonempty, as `realizable` of the
-specification `always (i1[t]:sbf & <:c> = 0)` is. Through the C++ API the
-parameters can be given values: `api::program_set_realizable(term, values)`
-substitutes them in every constant before deciding, with
-`program_set_with_values` and the parameters `program_set_compile` lists
-(`parameters`, each with its name, type and the constant to key the value
-by). `ltl` names each parameter.
+An uninterpreted constant `<:c>` inside a set of programs is a parameter of
+the expression: a constant symbol of the signature, as it is anywhere else,
+and never quantified, neither by the program nor by the environment. One
+name is one constant in every set of the expression, the literals keep it
+as it is, and the decision reads it as it reads the uninterpreted constants
+of any specification: `{ { always (i1[t]:sbf & <:c> = 0) }:tau }` is
+nonempty, as `realizable` of the specification
+`always (i1[t]:sbf & <:c> = 0)` is. Through the C++ API the parameters can
+be given values: `api::program_set_realizable(term, values)` substitutes
+them in every constant before deciding, with `program_set_with_values` and
+the parameters `program_set_compile` lists (`parameters`, each with its
+name, type and the constant to key the value by). `ltl` names each
+parameter.
 
 ## **Satisfiability and execution**
 
@@ -2540,7 +2592,7 @@ specification must reach the `sometimes` whatever the inputs do. So
 `sometimes i1[t] = 1` is unsatisfiable, since the input can stay 0 at every
 step, while `sometimes o1[t] = i1[t]` is satisfiable, since the output can
 copy the input at the step it reads it. The programs with some input sequence
-that reaches a goal are the complement of a constant, `{ always i1[t] != 1 }:tau'`
+that reaches a goal are the complement of a set, `{ { always i1[t] != 1 }:tau }'`
 (see [Program-level combination of specifications](#program-level-combination-of-specifications)).
 
 The same holds for an input at a fixed step: a conjunct that pins an input
@@ -4040,7 +4092,7 @@ where the part with streams reads a constant of a type with infinitely
 many values under a path quantifier `A`/`E`, or a `qlt` constant whose
 order types are not listed: there the answer is `UNKNOWN` too. Any other
 constant of a type with infinitely many values is held as one value fixed
-at step 0 on every path. A complement or union over inputs that reads it
+at step 0 on every path. A complement or union of sets over inputs that reads it
 is decided as above, when it is nonempty for every value or by the
 condition of its data game (unless one of its sets holds `A`, `E` or `-`),
 and a semantic
@@ -6339,10 +6391,11 @@ expression.
 * `realizable <repl_memory|tau|rr|term>`: checks whether a winning system strategy
 exists for every input sequence and prints `T` or `F`, or the reason when the
 verdict is UNKNOWN (for example `the CTL* formula has no sound reduction to
-LTL`). A term of type tau is a
-combination of sets of programs (see [Program-level combination of
-specifications](#program-level-combination-of-specifications)): `T` when the
-set has a program.
+LTL`). A Boolean combination of constants of type tau is read as the
+formula it gives, and a combination of sets of programs (see
+[Program-level combination of
+specifications](#program-level-combination-of-specifications)) is `T` when
+the set has a program.
 
 * `unrealizable <repl_memory|tau|rr|term>`: the complement of `realizable`; an
 UNKNOWN verdict stays UNKNOWN.
@@ -6408,8 +6461,9 @@ original by it: `x = 0 && x' = 0`.
 
 Finally, you can run a given Tau specification. The syntax for the commands is:
 
-* `run|r <repl_memory|tau|term>`: runs the given Tau specification, or the one
-compiled from a term of type tau.
+* `run|r <repl_memory|tau|term>`: runs the given Tau specification, the
+formula of a Boolean combination of constants of type tau, or the
+specification compiled from a set of programs.
 
 * `run N steps <repl_memory|tau>` (or `run N step`): runs the specification for exactly `N` steps
 and keeps the session; `run N steps` continues the stored session for `N` more

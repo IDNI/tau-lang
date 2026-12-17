@@ -825,6 +825,38 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			// structurally equal
 			tref raw = thiz;
 			if (in_typed) thiz = stamp(infer_for_match(thiz));
+			// A formula and a set of programs never meet, also not
+			// through a substitution, whose result a fold (an
+			// absorbing 0) could hide from the inference below. A set
+			// replaces only a set; what replaces a set is a set or a
+			// bare 0, 1 or variable, which takes its type.
+			if (in_typed && is<node, tau::bf>(thiz)) {
+				// inferred alone, without defaults and without the
+				// session scope, so that nothing is recorded and an
+				// unannotated replacement stays untyped
+				report quiet;
+				tref w = infer_ba_types<node>(with, nullptr, nullptr,
+					{ .use_defaults = false, .diagnostics = &quiet })
+					.first;
+				const bool with_set = w && is_program_set_type<node>(
+					tau::get(w).get_ba_type());
+				const bool thiz_set = is_program_set_type<node>(
+					tau::get(thiz).get_ba_type());
+				const bool with_typed = tau::get(with).find_top(
+					[](tref c) { return tau::get(c).is(tau::typed)
+						|| tau::get(c).is(tau::ba_constant); });
+				if ((with_set && !thiz_set)
+					|| (thiz_set && !with_set && with_typed))
+				{
+					print_error(code::type_error, "Substitution "
+						"rejected: a formula of type tau and a set "
+						"of programs do not combine",
+						{{label::value, truncate_for_message(
+							tau::get(raw).to_str() + " / "
+							+ tau::get(with).to_str())}});
+					return nullptr;
+				}
+			}
 			// strip bf of variables so we match also quantifiers
 			const bool stripped = is<node, tau::bf>(thiz)
 				&& is_child<node, tau::variable>(thiz);
@@ -1410,10 +1442,21 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 
 	TAU_LOG_DEBUG << "Spec to decide by LTL synthesis: " << TAU_LOG_FM(value);
 
-	// A term of type tau is explained through its compiled expression: the
+	if (auto as_spec = program_set_as_specification<node>(value);
+		as_spec.has_error())
+	{
+		fail(as_spec);
+		return;
+	}
+	// A term of type tau is the formula it stands for.
+	if (auto f = formula_of_tau_term<node>(value); !f.has_value()) {
+		fail(f);
+		return;
+	} else value = f.value();
+	// A set of programs is explained through its compiled expression: the
 	// hidden streams first, so the trace below can be read.
 	if (tau::get(value).is(tau::bf)
-		&& is_tau_type<node>(tau::get(value).get_ba_type()))
+		&& is_program_set_type<node>(tau::get(value).get_ba_type()))
 	{
 		auto compiled = tau_api::program_set_compile(value);
 		if (!compiled.has_value()) { fail(compiled); return; }
@@ -4377,7 +4420,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "usage:\n"
 		<< "  ltl <formula>           print the translation pipeline for the given LTL(ABA) formula\n"
-		<< "  ltl <term>              print the compiled specification of a term of type tau, then its pipeline\n"
+		<< "  ltl <term>              print the pipeline of the formula of a Boolean combination of constants of type tau\n"
+		<< "                          ({S}' is the negation of S, & the conjunction, | the disjunction), or the compiled\n"
+		<< "                          specification of a set of programs {{S}}, then its pipeline\n"
 		<< "  ltl <repl_history>      print the pipeline for the formula at the given history position\n"
 		<< "\n"
 		<< "pipeline steps shown:\n"
@@ -4401,7 +4446,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "and then a value is written into each specified output stream such that the Tau formula being executed is satisfied\n\n"
 		<< "usage:\n"
 		<< "  run <tau>               execute the given Tau formula\n"
-		<< "  run <term>              execute the specification compiled from a Boolean combination of constants of type tau\n"
+		<< "  run <term>              execute the specification compiled from a set of programs {{S}}, or the formula of a Boolean combination of constants of type tau\n"
 		<< "  run <repl_history>      execute the Tau formula stored at the specified repl history position\n"
 		<< "  run N steps <tau>       execute the given formula for exactly N steps\n"
 		<< "  run N steps             continue the stored run for N more steps\n"
@@ -4568,7 +4613,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "usage:\n"
 		<< "  realizable <rr>              checks the given tau formula with additional predicate and function definitions for realizability\n"
 		<< "  realizable <tau>             checks the given tau formula for realizability\n"
-		<< "  realizable <term>            checks whether a term of type tau denotes a nonempty set of programs: {S}:tau is the set of programs of S, ' its complement, & the intersection, | the union\n"
+		<< "  realizable <term>            checks the formula of a Boolean combination of constants of type tau: {S}' is the negation of S, & the conjunction, | the disjunction,\n"
+		<< "                               or whether a set of programs is nonempty: {{S}} is the set of programs of S, ' its complement, & the intersection, | the union\n"
 		<< "  realizable <repl_history>    checks the Tau formula stored at the specified repl history position for realizability\n";
 		break;
 	case tau::unrealizable_sym: out
@@ -4580,7 +4626,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "usage:\n"
 		<< "  unrealizable <rr>              checks the given tau formula with additional predicate and function definitions for unrealizability\n"
 		<< "  unrealizable <tau>             checks the given tau formula for unrealizability\n"
-		<< "  unrealizable <term>            checks whether a term of type tau denotes an empty set of programs\n"
+		<< "  unrealizable <term>            checks the formula of a Boolean combination of constants of type tau for unrealizability,\n"
+		<< "                                 or whether a set of programs {{S}} is empty\n"
 		<< "  unrealizable <repl_history>    checks the Tau formula stored at the specified repl history position for unrealizability\n";
 		break;
 	case tau::unrealizable_core_sym: out
@@ -4591,7 +4638,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "usage:\n"
 		<< "  unrealizable_core <tau>          prints the core of the given specification\n"
-		<< "  unrealizable_core <term>         prints the core of the specification compiled from a term of type tau\n"
+		<< "  unrealizable_core <term>         prints the core of the formula of a Boolean combination of constants of type tau,\n"
+		<< "                                   or of the specification compiled from a set of programs {{S}}\n"
 		<< "  unrealizable_core <repl_history> prints the core of the specification at the given history position\n";
 		break;
 	case tau::explain_sym: out
@@ -4602,7 +4650,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "usage:\n"
 		<< "  explain <tau>                    explains the given specification\n"
-		<< "  explain <term>                   explains the specification compiled from a term of type tau\n"
+		<< "  explain <term>                   explains the formula of a Boolean combination of constants of type tau,\n"
+		<< "                                   or the specification compiled from a set of programs {{S}}\n"
 		<< "  explain <repl_history>           explains the specification at the given history position\n";
 		break;
 	case tau::dnf_sym: out

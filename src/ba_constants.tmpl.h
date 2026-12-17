@@ -286,6 +286,15 @@ result<typename node::constant_with_type> ba_constants<node>::get_input(
 	// braced, as the inside of a constant (`{1}` is the number one)
 	if (!braced) return get_value(value, type_tree);
 	auto& [source, type] = *braced;
+	// Untyped braces around a closed term of type tau make a set of
+	// programs (program_set_type.h), which no stream holds.
+	if (type.empty() && type_tree && is_tau_type<node>(type_tree)
+		&& classify_brace_body(source) == brace_body_kind::lift)
+		return r.with_assert_check_error(code::type_error,
+			std::string(messages::no_variable_holds_a_program_set)
+			+ ": the value of a stream of type tau is a formula, and "
+			"braces around a closed term of type tau make a set of "
+			"programs", {{label::value, truncate_for_message(value)}});
 	if (!type.empty()) {
 		TAU_TRY(std::string stream_type,
 			get_ba_type_name<node>(get_ba_type_id<node>(type_tree)));

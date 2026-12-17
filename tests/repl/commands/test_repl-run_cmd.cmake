@@ -635,10 +635,11 @@ add_multiline_repl_test(run_cmd-tau_value_not_constant-solved
 	"o9\\[0\\] := [^\n]*o5\\[0\\]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF01][^0-9A-Za-z]"
 	STDIN "run 1 steps G (o9[t] = i1[t]).\\no5[0]:bv[1] = 0.\\nq\\nq\\n")
-# A term over an input stands for every program, so it equals 1, and is
-# written in its own form: the term 1, not the formula T, on both routes.
-# Its complement equals 0 and is written 0. A value written as the term 1 is
-# the term form's one as well.
+# A value written as a term over tau constants is the formula the operators
+# of formulas give, here `X || !X`, which equals 1, and is written in its
+# own form: the term 1, not the formula T, on both routes. Its complement
+# equals 0 and is written 0. A value written as the term 1 is the term
+# form's one as well.
 add_multiline_repl_test(run_cmd-tau_term_equal_to_one-keeps_form
 	"o9\\[0\\] := 1[^0-9A-Za-z]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^1\n]"

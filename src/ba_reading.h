@@ -1,27 +1,11 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The reading of the Boolean operations on tau-typed values during a run.
+// How a run reads the tau-typed values of its steps and updates.
 
 #ifndef __IDNI__TAU__BA_READING_H__
 #define __IDNI__TAU__BA_READING_H__
 
 namespace idni::tau_lang {
-
-/**
- * @brief Depth of the interpreter activity in progress (tau_ba_trace_scope).
- * Inside a run the Boolean operations on tau-typed stream values keep the
- * trace reading, the one the pointwise revision checks use, where outside
- * one they are the set operations of their type (ba_complement_program).
- */
-inline unsigned tau_ba_trace_depth = 0;
-
-/// Marks an interpreter activity for its lifetime (tau_ba_trace_depth).
-struct tau_ba_trace_scope {
-	tau_ba_trace_scope() { ++tau_ba_trace_depth; }
-	~tau_ba_trace_scope() { --tau_ba_trace_depth; }
-	tau_ba_trace_scope(const tau_ba_trace_scope&) = delete;
-	tau_ba_trace_scope& operator=(const tau_ba_trace_scope&) = delete;
-};
 
 /**
  * @brief Depth of a run's step or update in progress (run_values_scope).
@@ -44,6 +28,27 @@ struct run_values_scope {
 	~run_values_scope() { --run_values_depth; }
 	run_values_scope(const run_values_scope&) = delete;
 	run_values_scope& operator=(const run_values_scope&) = delete;
+};
+
+/**
+ * @brief Depth of a run in progress (run_update_scope): its construction,
+ * a step or an update. There an update the run carries (tau_ba::run_update)
+ * is read by its normalization alone, since whether it has a program
+ * depends on the steps before the one it takes effect at, which the
+ * revision reads (interpreter::read_history). Every other tau value is a
+ * formula, read as one inside a run as outside it. Unlike run_values_depth
+ * no read lifts it: an input read with its conditions (run_values_lift) is
+ * still read inside the run.
+ */
+inline thread_local unsigned run_update_depth = 0;
+
+/// Marks a run's construction, step or update for its lifetime
+/// (run_update_depth).
+struct run_update_scope {
+	run_update_scope() { ++run_update_depth; }
+	~run_update_scope() { --run_update_depth; }
+	run_update_scope(const run_update_scope&) = delete;
+	run_update_scope& operator=(const run_update_scope&) = delete;
 };
 
 /// Reads values as outside a run for its lifetime (run_values_depth 0):
