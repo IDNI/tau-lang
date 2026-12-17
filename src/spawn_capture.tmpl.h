@@ -97,6 +97,13 @@ inline std::string spawn_output_text(const std::string& out) {
 		: truncate_for_message(out);
 }
 
+// The bound of the watchdog in milliseconds, 0 for none: the milliseconds of
+// the options when they are set, else the whole seconds of the call.
+inline int64_t spawn_timeout_ms(int timeout_sec, const spawn_options& opts) {
+	if (opts.timeout_ms > 0) return opts.timeout_ms;
+	return timeout_sec > 0 ? int64_t{ timeout_sec } * 1000 : 0;
+}
+
 // Wakes the timeout watchdog the moment the child's output is drained, so
 // the caller, which joins the watchdog before reaping the child, never waits
 // out a polling interval after every spawn.
@@ -381,17 +388,18 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	std::atomic<limit_kind> stopped_for{limit_kind::none};
 	std::thread killer;
 	const child_limits command = child_limits::of_command();
-	if (timeout_sec > 0 || command.bound()) {
+	const int64_t timeout_ms = spawn_timeout_ms(timeout_sec, opts);
+	if (timeout_ms > 0 || command.bound()) {
 		HANDLE proc = pi.hProcess;
-		killer = std::thread([proc, job, timeout_sec, command, &done,
+		killer = std::thread([proc, job, timeout_ms, command, &done,
 			&watchdog_fired, &stopped_for]()
 		{
 			using clock = std::chrono::steady_clock;
-			const auto own = clock::now() + std::chrono::seconds(
-				timeout_sec > 0 ? timeout_sec : 0);
+			const auto own = clock::now()
+				+ std::chrono::milliseconds(timeout_ms);
 			const auto step = command.bound()
 				? std::chrono::milliseconds(50)
-				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
+				: std::chrono::milliseconds(timeout_ms);
 			// the whole tree of the child when it is in its job
 			auto terminate = [&] {
 				return job ? TerminateJobObject(job, 128 + 15)
@@ -412,7 +420,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 					if (terminate()) stopped_for.store(k);
 					return;
 				}
-				if (timeout_sec > 0 && clock::now() >= own) {
+				if (timeout_ms > 0 && clock::now() >= own) {
 					if (terminate()) watchdog_fired.store(true);
 					return;
 				}
@@ -809,16 +817,17 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	std::atomic<limit_kind> stopped_for{limit_kind::none};
 	std::thread killer;
 	const child_limits command = child_limits::of_command();
-	if (timeout_sec > 0 || command.bound()) {
-		killer = std::thread([pid, timeout_sec, command, &done, &fired,
+	const int64_t timeout_ms = spawn_timeout_ms(timeout_sec, opts);
+	if (timeout_ms > 0 || command.bound()) {
+		killer = std::thread([pid, timeout_ms, command, &done, &fired,
 			&stopped_for]()
 		{
 			using clock = std::chrono::steady_clock;
-			const auto own = clock::now() + std::chrono::seconds(
-				timeout_sec > 0 ? timeout_sec : 0);
+			const auto own = clock::now()
+				+ std::chrono::milliseconds(timeout_ms);
 			const auto step = command.bound()
 				? std::chrono::milliseconds(50)
-				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
+				: std::chrono::milliseconds(timeout_ms);
 			for (;;) {
 				if (!done.wait_for(step)) return;
 				// nothing may leave this thread: a measure that fails
@@ -831,7 +840,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 					if (command.memory) k = limit_kind::memory;
 				}
 				if (k != limit_kind::none) { stopped_for.store(k); break; }
-				if (timeout_sec > 0 && clock::now() >= own) {
+				if (timeout_ms > 0 && clock::now() >= own) {
 					fired.store(true);
 					break;
 				}
