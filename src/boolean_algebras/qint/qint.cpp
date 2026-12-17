@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "qint.h"
+#include "global_limits.h"
 #include "boolean_algebras/exact_rational.h"
 
 namespace idni::tau_lang {
@@ -293,16 +294,35 @@ result<qint> qint_eval_parse_tree(
 	}
 
 	case type::qint_union: {
+		// The grammar nests a union to the right, once per piece. Walk
+		// the chain here instead of recursing on it: the depth is the
+		// literal's, and a union per level would copy the tail each time.
 		// qint_union children = [interval, qint]
-		auto children = (n | tt::children)();
-		if (children.size() < 2)
-			return r.with_error(code::parse_error,
-				"qint union needs two operands");
-
-		TAU_TRY(auto left, qint_eval_interval(children[0]));
-		TAU_TRY(auto right, qint_eval_parse_tree(children[1]));
-
-		return r.with_value(left | right);
+		std::map<qint_rational, qint_rational> merged;
+		auto add = [&merged](const qint& q) {
+			for (auto& [lo, hi] : q.intervals) {
+				auto [it, fresh] = merged.try_emplace(lo, hi);
+				if (!fresh) it->second = std::max(it->second, hi);
+			}
+		};
+		auto cur = n;
+		while (true) {
+			poll_limits();
+			auto children = (cur | tt::children)();
+			if (children.size() < 2)
+				return r.with_error(code::parse_error,
+					"qint union needs two operands");
+			TAU_TRY(auto piece, qint_eval_interval(children[0]));
+			add(piece);
+			auto next = children[1] | tt::only_child;
+			if ((next | tt::nonterminal) != type::qint_union) {
+				TAU_TRY(auto last, qint_eval_parse_tree(children[1]));
+				add(last);
+				break;
+			}
+			cur = next;
+		}
+		return r.with_value(qint::normalize_map(std::move(merged)));
 	}
 
 	default:
