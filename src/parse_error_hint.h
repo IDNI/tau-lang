@@ -285,7 +285,7 @@ inline std::string classify_parse_error(const std::string& formula,
 {
 	using parse_hint_detail::position;
 	using parse_hint_detail::trailing_operator;
-	static const std::regex re_type_ann(R"([\}a-zA-Z0-9]:\s*[a-zA-Z]\w*)");
+	static const std::regex re_type_ann(R"([\]\}a-zA-Z0-9]:\s*[a-zA-Z]\w*)");
 	static const std::regex re_type_extract(R"(:(\w+))");
 	// a bv operand beside a bare numeral, as in `o1[t]:bv[8] = 255`
 	static const std::regex re_bare_bv_numeral(
@@ -397,7 +397,8 @@ inline std::string classify_parse_error(const std::string& formula,
 
 	// Unknown type annotation; the valid names are the configured pack's and
 	// the session's declared types, or one declared in this very text.
-	// Syntax: {source}:type or variable:type — match }:word or \w:word.
+	// Syntax: {source}:type, variable:type or stream[offset]:type — match
+	// }:word, \w:word or ]:word.
 	if (regex_ok && std::regex_search(code, re_type_ann)) {
 		constexpr auto known_types = node::ba::type_names();
 		// Extract all :word occurrences and check each.
