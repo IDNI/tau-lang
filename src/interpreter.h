@@ -1934,13 +1934,27 @@ std::string stream_before_start_message(tref fm);
 /**
  * @brief Run a Tau specification for at most @p steps time steps.
  *
- * Prepares @p form as the REPL's `run` does: refuses a stream position
- * before step 0 (stream_before_start_message), reads it under the infinite
+ * Prepares @p form as the REPL's `run` does: refuses a time t read outside
+ * every temporal operator (check_spec_time), so a formula is run under an
+ * explicit `always` and never under an implicit one; refuses a free
+ * variable (spec_free_variables), a stream named with a prefix Tau keeps
+ * for its own streams (reserved_stream_refusal) and a stream position
+ * before step 0 (stream_before_start_message); reads it under the infinite
  * semantics a run follows (shift_forward_references), and applies the
  * registered definitions it calls (api::add_definition), which the REPL
  * takes from its session. Then clears the global definitions<node>, builds
  * an interpreter with make_interpreter, and drives it with
  * run_loop(@p steps).
+ *
+ * These checks read @p form as it is given, that is after the parser's
+ * simplification, not the text the caller wrote. So a bare conjunct that
+ * simplifies away (to T, say) is not seen here, though the REPL's `run`,
+ * which reads the text as written, refuses it. Parsing a specification
+ * also writes `always` around each bare conjunct beside a future temporal
+ * operator, so `always o1[t] = 0 && o2[t] = 0` parsed as a specification
+ * reaches run() as `always o1[t] = 0 && always o2[t] = 0` and is accepted
+ * here; api::get_formula gives such a formula back as written, and run()
+ * refuses it.
  * @tparam node Tree node type.
  * @param form Tau formula, as make_interpreter takes it.
  * @param ctx I/O context for stream I/O.
@@ -1953,6 +1967,22 @@ std::string stream_before_start_message(tref fm);
 template <NodeType node>
 result<interpreter<node>> run(tref form,
 	const io_context<node>& ctx, const size_t steps = 0);
+
+/// The refusal of a time t outside every temporal operator that the REPL's
+/// run gives; defined in api.tmpl.h, which run() is instantiated with.
+template <NodeType node>
+result<bool> check_spec_time(tref input);
+
+/// The refusal of a stream named with a prefix Tau keeps for its own streams
+/// (is_reserved_stream_name) that the REPL's run gives; defined in
+/// api.tmpl.h, which run() is instantiated with.
+template <NodeType node>
+result<bool> reserved_stream_refusal(tref written);
+
+/// The specification or formula run() reads of @p input, null for a term of
+/// type tau or a set of programs; defined in api.tmpl.h.
+template <NodeType node>
+tref run_input_of(tref input);
 
 /**
  * @brief Find the `repl_pending_input_stream` at the bottom of @p stream's
