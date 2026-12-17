@@ -514,11 +514,21 @@ TEST_SUITE("shift_forward_references") {
 		return k;
 	}
 
+	// Whether every term node `bf` of `fm` has its type, as a debug parse
+	// checks: the anchor of a delayed statement, built with the hooks off,
+	// was untyped and aborted the parse ("Untyped term node").
+	static bool terms_typed(tref fm) {
+		for (tref n : tau::get(fm).select_all(is<node_t, tau::bf>))
+			if (tau::get(n).get_ba_type() == 0) return false;
+		return true;
+	}
+
 	TEST_CASE("shift_forward_references: an always statement under || moves with the always clauses") {
 		// one step later, all of them: o1 is read at t-1, and each
 		// statement of the disjunction is anchored at the step it had
 		tref fm = shifted("(G(o1[t] = 0)) && "
 			"((G(o2[t+1] = 1)) || (G(o3[t+1] = 1))).");
+		CHECK( terms_typed(fm) );
 		CHECK( lookback(fm, "o1") == 1 );
 		CHECK( lookback(fm, "o2") == 1 );
 		CHECK( lookback(fm, "o3") == 1 );
