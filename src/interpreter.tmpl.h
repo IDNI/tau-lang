@@ -8220,21 +8220,33 @@ result<typename interpreter<node>::update_plan>
 		~past_from_start_scope() { ltl_past_from_start_time = outer; }
 	} past_from_start;
 	ltl_past_from_start_time = true;
-	// the fixed steps already played read their values
+	// the fixed steps already played read their values: from memory,
+	// else from the run's history. Memory keeps only the steps the
+	// compiled specification reads (prune_memory), and a fixed step the
+	// running specification reads can be one the compiled form does not;
+	// the history keeps the value memory held for it when it was played.
+	// A step neither holds stays unread, and the alternative that reads
+	// it is not rebased (rebase).
+	auto played_value = [&](tref v) -> tref {
+		const int_t tp = get_io_time_point<node>(v);
+		const size_t type = tau::get(v).get_ba_type();
+		const bool input = tau::get(v).is_input_variable();
+		tref name = get_var_name_node<node>(v);
+		auto it = memory.find(input
+			? build_in_var_at_n<node>(name, tp, type)
+			: build_out_var_at_n<node>(name, tp, type));
+		if (it != memory.end()) return tau::trim(it->second);
+		tref x = history_.value(get_var_name<node>(v), type, input, tp);
+		return x ? tau::trim(x) : nullptr;
+	};
 	auto played = [&](tref fm) {
 		subtree_map<node, tref> values;
 		for (tref v : tau::get(fm).select_top(
 			is_child<node, tau::io_var>))
 		{
 			if (!is_io_initial<node>(v)) continue;
-			const int_t tp = get_io_time_point<node>(v);
-			if (tp >= (int_t)time_point) continue;
-			const size_t type = tau::get(v).get_ba_type();
-			tref name = get_var_name_node<node>(v);
-			auto it = memory.find(tau::get(v).is_input_variable()
-				? build_in_var_at_n<node>(name, tp, type)
-				: build_out_var_at_n<node>(name, tp, type));
-			if (it != memory.end()) values.emplace(v, tau::trim(it->second));
+			if (get_io_time_point<node>(v) >= (int_t)time_point) continue;
+			if (tref x = played_value(v)) values.emplace(v, x);
 		}
 		return rewriter::replace<node>(fm, values);
 	};
@@ -8308,6 +8320,8 @@ result<typename interpreter<node>::update_plan>
 	// So does every time constraint, which the candidate holds on the
 	// run's clock: `[t > 3]` of a part running from step 0 is `[t > 1]`
 	// in a game played from step 2.
+	// the played step the last refused rebase read
+	tref rebase_unread = nullptr;
 	auto rebase = [&](tref fm) -> tref {
 		subtree_map<node, tref> changes;
 		for (tref v : tau::get(fm).select_top(
@@ -8316,7 +8330,7 @@ result<typename interpreter<node>::update_plan>
 			if (!is_io_initial<node>(v)) continue;
 			const int_t tp = get_io_time_point<node>(v)
 				- (int_t)time_point;
-			if (tp < 0) return nullptr;
+			if (tp < 0) { rebase_unread = v; return nullptr; }
 			const size_t type = tau::get(v).get_ba_type();
 			tref name = get_var_name_node<node>(v);
 			changes.emplace(v, tau::trim(tau::get(v).is_input_variable()
@@ -8626,6 +8640,8 @@ result<typename interpreter<node>::update_plan>
 		~restore_ctx() { to = from; }
 	} restore{ ctx, entry_ctx };
 	std::vector<std::pair<std::string, size_t>> candidate_witnesses;
+	// the step the run dropped is named once
+	bool dropped_named = false;
 	for (const auto& [given, keeps_goals, last_resort] : candidates) {
 		if (!candidate_witnesses.empty()) {
 			ctx = entry_ctx;
@@ -8717,6 +8733,23 @@ result<typename interpreter<node>::update_plan>
 		}
 		tref rebased = rebase(alt);
 		if (!rebased) {
+			// a step the run no longer keeps (revision_history_steps)
+			// is named, as read_history names it
+			if (rebase_unread && !dropped_named) {
+				const int_t at = get_io_time_point<node>(rebase_unread);
+				const int_t oldest = oldest_kept_step();
+				if (at < oldest && !played_value(rebase_unread)) {
+					dropped_named = true;
+					r.warning("the revision reads step "
+						+ std::to_string(at) + ", before step "
+						+ std::to_string(oldest) + ", the oldest the run "
+						"keeps (stream " + get_var_name<node>(rebase_unread)
+						+ ", revision-history-steps "
+						+ std::to_string(revision_history_steps) + ")",
+						{{label::value,
+							truncate_for_message(TAU_TO_STR(alt))}});
+				}
+			}
 			if (direct) return fail_candidate("the revised specification "
 				"reads a fixed step already played");
 			undecided = true;

@@ -1717,6 +1717,71 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 		CHECK(every->history_.kept_values() >= 9);
 	}
 #endif // TAU_PACK_HAS_BA_BV
+
+	// A revision reads each fixed step the running specification reads at
+	// the value the run played there. Memory keeps only the steps the
+	// compiled specification reads (prune_memory); the run's history
+	// keeps the steps played. A fixed step memory no longer holds is read
+	// from the history, at the value played, and the revision is the one
+	// made while memory holds it. A step neither holds is never given a
+	// value: the revision names the step the run dropped, and no update
+	// is made.
+	TEST_CASE("[IAX-HIST-03] a revision reads a played fixed step from the "
+		"history when memory no longer holds it"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		// o1 is 1 at step 0, a fixed step the running spec reads
+		const char* spec = "(always o2[t] = 1) && o1[0] = 1.";
+		// played by the data game of the revised spec (IAX-PWR-12)
+		const char* nested = "sometimes (always o3[t]:tau = 1)";
+		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+		enum class drop { none, memory, memory_and_history };
+		struct outcome { bool accepted = false; std::string spec, report; };
+		auto revise = [&](drop d) {
+			outcome o;
+			auto i = make(spec);
+			REQUIRE(i.has_value());
+			REQUIRE_FALSE(i->plays_data_game());
+			for (int k = 0; k < 2; ++k) REQUIRE(i->step().has_value());
+			REQUIRE(i->time_point == 2);
+			tref played = i->history_.value("o1", tid, false, 0);
+			REQUIRE(played != nullptr);
+			if (d != drop::none) {
+				// as prune_memory drops a step the compiled spec does
+				// not read
+				auto is_o1_0 = [](const auto& kv) {
+					tref v = tau::trim(kv.first);
+					return is_io_var<node_t>(v) && is_io_initial<node_t>(v)
+						&& get_io_time_point<node_t>(v) == 0
+						&& get_var_name<node_t>(v) == "o1";
+				};
+				std::erase_if(i->memory, is_o1_0);
+				REQUIRE(std::ranges::none_of(i->memory, is_o1_0));
+				REQUIRE(i->history_.value("o1", tid, false, 0) == played);
+			}
+			if (d == drop::memory_and_history) {
+				i->history_.forget_before(2);
+				REQUIRE(i->history_.value("o1", tid, false, 0) == nullptr);
+			}
+			tref psi = parse_formula(nested);
+			REQUIRE(psi != nullptr);
+			auto ur = i->update(psi);
+			o.accepted = ur.has_value() && ur.value();
+			o.spec = i->current_spec();
+			o.report = report_text(ur);
+			return o;
+		};
+		const outcome kept = revise(drop::none);
+		REQUIRE_MESSAGE(kept.accepted, kept.report);
+		const outcome pruned = revise(drop::memory);
+		CHECK_MESSAGE(pruned.accepted, pruned.report);
+		CHECK(pruned.spec == kept.spec);
+		const outcome dropped = revise(drop::memory_and_history);
+		CHECK_FALSE(dropped.accepted);
+		CHECK_MESSAGE(dropped.report.find("the revision reads step 0, "
+			"before step 2, the oldest the run keeps (stream o1")
+			!= std::string::npos, dropped.report);
+	}
 }
 
 // ============================================================================

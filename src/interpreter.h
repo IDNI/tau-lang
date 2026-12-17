@@ -1161,6 +1161,10 @@ private:
 	/// The update reads the run before this step in its past operators,
 	/// and a running part the run since it started (read_history); when
 	/// one reads a step the run no longer keeps, no update is performed.
+	/// A fixed step already played reads the value the run played there,
+	/// from memory, else from the run's history; an alternative reading
+	/// one that neither holds is not played, and a step older than the
+	/// ones the run keeps is named.
 	/// Every
 	/// part reads its time constraints on the run's clock, which the game
 	/// moves onto its own, counted from this step.
