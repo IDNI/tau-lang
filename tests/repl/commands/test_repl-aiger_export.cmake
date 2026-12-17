@@ -36,6 +36,20 @@ add_raw_repl_test(aiger_export-two_step_history
 	"\naag [0-9]+ 1 (1[0-9]+|[2-9][0-9]*) 1 [0-9]+\n.*\ni0 i1\no0 o1\n"
 	REQUIRES hostfs bv ltlsynt)
 
+# --aiger writes the circuit and no machine program, so a --machine beside
+# it is reported, with the circuit still written; without --machine nothing
+# is said about it.
+add_raw_repl_test(aiger_export-machine_beside_aiger_is_reported
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger --machine \"$d/s.tau\" 2>&1; r=$?; cat \"$d/s.aag\"; rm -rf \"$d\"; exit $r"
+	"--machine is ignored with --aiger.*\naag [0-9]+ 1 0 1 [0-9]+\n"
+	FAIL_REGEX "Error"
+	REQUIRES hostfs bv ltlsynt)
+add_raw_repl_test(aiger_export-aiger_alone_has_no_machine_warning
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" 2>&1; r=$?; cat \"$d/s.aag\"; rm -rf \"$d\"; exit $r"
+	"\naag [0-9]+ 1 0 1 [0-9]+\n"
+	FAIL_REGEX "--machine is ignored|Error"
+	REQUIRES hostfs bv ltlsynt)
+
 # A clause that reads nothing at t or before keeps its later start, which
 # the prepared formula carries as an internal warm-up stream. The verdict the
 # circuit is checked against is the one `realizable` gives on the spec as
