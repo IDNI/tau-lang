@@ -4,8 +4,10 @@
 // operations without an exact value that a run of the specification
 // reaches (README, "Overflow warnings").
 
+#include <optional>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -144,6 +146,24 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	}
 	// the trace printed is the one of the specification, not its checks
 	fixpoint_trace_scope quiet(false);
+	// The warnings are optional: a question of theirs that passes a time
+	// budget (bv-solve-timeout) has no answer and drops its own warning,
+	// but never the verdict in r. The flag the budget leaves would reach
+	// the boundary of the unit of work, which turns any exhausted budget
+	// into an error without a value, so each question runs in a scope of
+	// its own that keeps the flag (time_budget_handled). What the question
+	// left in the caches was computed from the missing answer, so they are
+	// emptied; no reference into one is held between two questions.
+	auto ask = [&](auto&& question) {
+		using value_t = std::remove_cvref_t<decltype(question().value())>;
+		std::optional<value_t> answer;
+		time_budget_handled budget;
+		auto a = question();
+		if (budget.ran_out()) tree<node>::clear_caches();
+		else if (a.has_value()) answer = a.value();
+		checked.append(std::move(a).report());
+		return answer;
+	};
 	for (const auto& c : checks) {
 		// reached: some trace of the specification has a step where the
 		// operation's case holds and its atom is true there, so the
@@ -152,11 +172,9 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		// unsatisfiable), so they are read as outputs here: the divisor
 		// i2[t] of i1[t] / i2[t] is 0 on some trace, whatever a
 		// controller does.
-		auto reached = sat(inputs_as_outputs<node>(tau::build_wff_and(
-			spec, tau::build_wff_sometimes(c.hit))));
-		const std::optional<bool> hit = reached.has_value()
-			? std::optional<bool>(reached.value()) : std::nullopt;
-		checked.append(std::move(reached).report());
+		const auto hit = ask([&] {
+			return sat(inputs_as_outputs<node>(tau::build_wff_and(
+				spec, tau::build_wff_sometimes(c.hit)))); });
 		// undecided: the operation may be reached
 		if (!hit) {
 			r.warning("overflow: " + c.what + ", and whether a run of the "
@@ -168,25 +186,23 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		std::string who;
 		if (realizable_verdict) {
 			// forced: no controller keeps that step away
-			auto avoided = realizable(tau::build_wff_and(spec,
-				tau::build_wff_always(tau::build_wff_neg(c.hit))));
-			who = !avoided.has_value()
+			const auto avoided = ask([&] {
+				return realizable(tau::build_wff_and(spec,
+					tau::build_wff_always(tau::build_wff_neg(c.hit)))); });
+			who = !avoided
 				? "; whether a controller can avoid it could not be "
 					"decided"
-				: avoided.value() ? "; a controller can avoid it"
+				: *avoided ? "; a controller can avoid it"
 				: "; the inputs can force it on every controller";
-			checked.append(std::move(avoided).report());
 		}
 		std::string example;
-		auto sol = solve(c.hit);
-		if (sol.has_value()) {
-			for (const auto& [var, val] : sol.value()) {
+		if (const auto sol = ask([&] { return solve(c.hit); })) {
+			for (const auto& [var, val] : *sol) {
 				example += example.empty() ? " (for example " : ", ";
 				example += TAU_TO_STR(var) + " = " + TAU_TO_STR(val);
 			}
 			if (!example.empty()) example += ")";
 		}
-		checked.append(std::move(sol).report());
 		r.warning("overflow: " + c.what + ", and a run of the "
 			"specification reaches it" + example + who,
 			{{ label::value, truncate_for_message(c.text) }});
