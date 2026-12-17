@@ -921,7 +921,18 @@ struct api {
 	/// expansion that keeps growing runs until a limit of the command is
 	/// reached, as the REPL's does. A parameter whose annotation a
 	/// definition read raw keeps as written (`f(x:sbf)`) is typed as
-	/// written. A call whose argument's type does not unify with a typed
+	/// written. A definition whose parameter is left untyped is first
+	/// copied once for each combination of types the typed arguments of its
+	/// calls give it, the copy's body typed with them, so the calls its
+	/// expansion makes match it inside a fixed point calculation too
+	/// (`g(z:sbf)` with `g[0](x) := x = 0` and `g[n](x) := g[n-1](x)` is
+	/// `z = 0`, and `g(z:sbf) && g(w:tau)` is `z = 0 && w = 0`, as the REPL
+	/// gives them); a quantified variable of the name of a parameter keeps
+	/// its own type. A definition whose body has a free variable other
+	/// than its parameters (`f(x) := x = y`), or calls one that has, is not
+	/// copied, and applies as the definitions given. An error names a
+	/// copy as the definition it was copied from. A call
+	/// whose argument's type does not unify with a typed
 	/// parameter of its definition (a bare family `x:bv` takes a `bv[8]`
 	/// argument, and the expansion is typed `bv[8]`), and an expansion
 	/// that gives a parameter arguments of two types, are a type_error,
