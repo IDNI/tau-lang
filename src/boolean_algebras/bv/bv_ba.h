@@ -108,6 +108,23 @@ inline size_t bv_bitblast_max_nodes = size_t{1} << 20;
 /// `bv-bitblast-qf-max-nodes`.
 inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 
+/// Most nodes the table of `bv_formula_sat_status`'s second attempt on the
+/// bits may grow to when no memory limit bounds the command (global_limits.h).
+/// A question with quantifier alternation or a functional quantifier that
+/// the first attempt (`bv_bitblast_max_nodes`, products of two values of at
+/// most 10 bits) declined for want of room is tried again, on values of at
+/// most `bv_bitblast_max_width` bits, on tables that double, each with the
+/// products of two values it can hold, before cvc5 takes it: cvc5's
+/// instantiation does not finish on such questions past a few bits. Under a
+/// memory limit the tables take at most half the memory the command may
+/// still add, by a bound on the bytes of a node; without one, this many
+/// nodes. Under a time limit the attempt takes at most half the time left.
+/// Past its budget the question goes to cvc5, so the attempt never reaches
+/// a limit of the command itself. Default 2^22 (products of up to 12 bits):
+/// the table and its memo then hold under a gigabyte. 0 tries no second
+/// time.
+inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
+
 /// Widest bit-vector the BDD decision takes; a formula with a wider one goes
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider
 /// values outgrows any useful budget. A formula holding fex or fall is taken
@@ -346,8 +363,11 @@ enum class bv_sat_status { sat, unsat, unknown };
  * unknown/nullopt as "cannot decide", not as unsat.
  *
  * Obeys `bv_quantifier_free_decision`, `bv_bitblast_max_nodes`,
- * `bv_bitblast_qf_max_nodes` and `bv_solve_timeout`; a query killed at
- * the timeout answers unknown.
+ * `bv_bitblast_qf_max_nodes`, `bv_bitblast_retry_max_nodes` and
+ * `bv_solve_timeout`; a query killed at the timeout answers unknown. A
+ * limit of the command reached ends the command with the limit's error
+ * (global_limits.h); the second attempt on the bits stays within a share of
+ * them and leaves to cvc5 what it cannot decide there.
  *
  * @param form The bit-vector formula to be checked for satisfiability.
  * @return The tri-state result; a value-less optional if translation to cvc5
