@@ -222,8 +222,8 @@ add_repl_test(realizable_cmd-qlt-always_positive_sometimes_below_one_sat "realiz
 add_repl_test(realizable_cmd-qlt-always_half_conflicts_sometimes_above_three_quarter_unsat "realizable (always o1[t]:qlt = {1/2}:qlt) && (sometimes o1[t]:qlt > {3/4}:qlt)." ": F")
 add_repl_test(realizable_cmd-qlt-strictly_increasing_sat "realizable (always o1[t]:qlt > o1[t-1]:qlt)." ": T")
 
-# qlt propositional fast path (Algorithms A, B, D): a spec its T_3 encoding
-# cannot represent must decline to the default path, not answer.
+# qlt propositional fast path (Algorithm D, under ltl-alg D): a spec its T_3
+# encoding cannot represent must decline to the default path, not answer.
 # The direction of a stream is its declaration, not its first letter.
 add_repl_test(realizable_cmd-qlt-fast_path-outputs_named_i_sat "ia:qlt := out console. ib:qlt := out console. realizable F(ia[t]:qlt > {0}:qlt && ib[t]:qlt < {0}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-fast_path-input_named_o_unsat "oin:qlt := in console. realizable F(oin[t]:qlt > {0}:qlt)." ": F" REQUIRES ltlsynt)
@@ -235,8 +235,9 @@ add_repl_test(realizable_cmd-qlt-fast_path-two_inputs_unsat "realizable F(o1[t]:
 # A join or a meet of qlt streams is a type error: qlt is no Boolean algebra.
 add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_refused "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." "The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 # A type whose witness is past long long (above LLONG_MAX, or between two
-# adjacent integers at the top) is judged at that exact witness.
-foreach(_alg A D B)
+# adjacent integers at the top) is judged at that exact witness, by the
+# default path and by Algorithm D.
+foreach(_alg auto D)
 	add_repl_test(realizable_cmd-qlt-fast_path-above_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt > {9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
 	add_repl_test(realizable_cmd-qlt-fast_path-below_minus_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt < {-9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
 	add_repl_test(realizable_cmd-qlt-fast_path-between_top_integers_alg_${_alg}_sat "realizable F(o1[t]:qlt > {9223372036854775806}:qlt && o1[t]:qlt < {9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)

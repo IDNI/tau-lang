@@ -7,7 +7,6 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "ltl_aba.h"
-#include "algorithm_a_skeleton.h"
 #include "algorithm_d_game.h"
 #include "cpp_codegen.h"
 #include "interpreter.h"
@@ -430,34 +429,6 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D gates") {
 }
 
 TEST_SUITE("LTL(ABA) open points: Spot processes") {
-
-	// The ltlfilt call gets what is left of the time limit of the command,
-	// and the command ends when it is reached.
-	TEST_CASE("constant-output fast path honours the time limit"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		tref fm = spec_main("F (o15[t]:qlt > {0}:qlt).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(!atoms.empty());
-		// One ltlfilt call decides every candidate output. The stub waits
-		// a minute, so the bound tells a call stopped at the 1 s time limit
-		// from one that runs to its end, on a loaded runner too.
-		path_stubs stubs({{"ltlfilt", "#!/bin/sh\nexec sleep 60\n"}});
-		api<node_t>::set_time_limit(1);
-		auto t0 = std::chrono::steady_clock::now();
-		limit_kind reached = limit_kind::none;
-		{
-			limits_scope command;
-			try { (void) constant_output_realizable<node_t>(fm, atoms); }
-			catch (const limit_reached& e) { reached = e.kind; }
-		}
-		const double elapsed = seconds_since(t0);
-		api<node_t>::set_time_limit(0);
-		INFO("elapsed " << elapsed << " s");
-		CHECK(reached == limit_kind::time);
-		CHECK(elapsed < 4.0);
-	}
 
 	TEST_CASE("tautology check takes a formula beyond the argument limit"
 		* doctest::skip(!ltlsynt_available()))
@@ -1180,39 +1151,6 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		}
 	}
 
-	TEST_CASE("a spec decided by Algorithm B runs when the data game declines"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		path_stubs stubs({{"ltlsynt", no_data_game_ltlsynt}});
-		for (const char* s : {
-			"G F (o61[t]:qlt > i61[t]:qlt)",
-			"G F (o61[t]:qlt > i61[t]:qlt) && G F (o61[t]:qlt < {0}:qlt)",
-			"G (F (o61[t]:qlt > i61[t]:qlt) && F (o61[t]:qlt < i61[t]:qlt))",
-			"F G (o61[t]:qlt >= i61[t]:qlt && o61[t]:qlt != {3}:qlt)",
-		}) {
-			const std::string text = s;
-			CAPTURE(text);
-			tref fm = spec_main((std::string(s) + ".").c_str());
-			REQUIRE(fm != nullptr);
-			auto fast = solve_ltl_aba<node_t>(fm);
-			REQUIRE(fast.has_value());
-			REQUIRE(fast.value().has_value());
-			REQUIRE_FALSE(fast.value()->executable);
-			auto rz = api<node_t>::realizable(std::string(s));
-			INFO(report_text(rz.report()));
-			REQUIRE(rz.has_value());
-			REQUIRE(rz.value());
-			io_context<node_t> ctx;
-			auto nso = get_nso_rr<node_t>(ctx,
-				tau::get(std::string(s) + ".").value_or(nullptr));
-			REQUIRE(nso.has_value());
-			auto i = interpreter<node_t>::make_interpreter(
-				nso.value().main->get(), ctx);
-			INFO(report_text(i.report()));
-			CHECK(i.has_value());
-		}
-	}
-
 	// A self-check that cannot start proves nothing. The stub answers the
 	// first two ltlsynt calls, enough for the verdict (the strategy, and the
 	// game the capped data game reads), and refuses every later one, so the
@@ -1515,12 +1453,13 @@ TEST_SUITE("LTL(ABA) open points: sound abstraction") {
 
 TEST_SUITE("LTL(ABA) open points: initial memory") {
 
-	// Algorithm A lets the first move follow any previous type, while
-	// Algorithm D fixes it to the type of 0, the value the interpreter
-	// supplies. On a step-0 read of o[t-1] the two must still agree, and a
-	// realizable verdict must be one run can execute.
-	TEST_CASE("Algorithms A and D agree on a first step reading the past"
-		* doctest::skip(!ltlsynt_available()))
+	// Algorithm D fixes the first move's previous type to the type of 0,
+	// the value the interpreter supplies, and the default path plays the
+	// steps before 0 with values of its own. On a step-0 read of o[t-1] the
+	// two must still agree, and a realizable verdict must be one run can
+	// execute.
+	TEST_CASE("Algorithm D and the default path agree on a first step "
+		"reading the past" * doctest::skip(!ltlsynt_available()))
 	{
 		for (const char* spec_text : {
 			"G (o111[t-1]:qlt = {1}:qlt) && F (o111[t]:qlt > {0}:qlt)",
@@ -1532,33 +1471,32 @@ TEST_SUITE("LTL(ABA) open points: initial memory") {
 			const std::string s = spec_text;
 			CAPTURE(s);
 			std::map<std::string, std::optional<bool>> verdict;
-			for (const char* alg : {"", "A", "D"}) {
+			for (const char* alg : {"", "D"}) {
 				ltl_alg_scope scope(alg);
 				auto r = api<node_t>::realizable(s);
 				verdict[alg] = r.has_value()
 					? std::optional<bool>(r.value()) : std::nullopt;
 			}
-			REQUIRE(verdict["A"].has_value());
-			CHECK(verdict["A"] == verdict["D"]);
-			CHECK(verdict["A"] == verdict[""]);
+			REQUIRE(verdict[""].has_value());
+			CHECK(verdict["D"] == verdict[""]);
 			io_context<node_t> ctx;
 			auto nso = get_nso_rr<node_t>(ctx,
 				tau::get(s + ".").value_or(nullptr));
 			REQUIRE(nso.has_value());
 			auto i = interpreter<node_t>::make_interpreter(
 				nso.value().main->get(), ctx);
-			CHECK(i.has_value() == *verdict["A"]);
+			CHECK(i.has_value() == *verdict[""]);
 			if (i.has_value()) CHECK(i.value().step().has_value());
 		}
 	}
 
 	// A formula reading the past needs a step guard, and solve_ltl_aba
-	// offers no step-guarded formula to the qlt fast paths: A never sees
-	// a first step reading o[t-1], so its props stay p_i, not d_i.
-	TEST_CASE("Algorithm A is not offered a formula reading the past"
+	// offers no step-guarded formula to the qlt propositional synthesis: D
+	// never sees a first step reading o[t-1], so its props stay p_i, not d_i.
+	TEST_CASE("Algorithm D is not offered a formula reading the past"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		ltl_alg_scope alg("A");
+		ltl_alg_scope alg("D");
 		tref fm = spec_main("F (o115[t]:qlt > {1}:qlt) && "
 			"G (o115[t]:qlt > o115[t-1]:qlt).");
 		REQUIRE(fm != nullptr);
@@ -1570,27 +1508,6 @@ TEST_SUITE("LTL(ABA) open points: initial memory") {
 			CAPTURE(prop);
 			CHECK(prop.rfind("d_", 0) != 0);
 		}
-	}
-
-	// Step 0 of Algorithm A reads the fixed initial memory type, as D does:
-	// from memory type 0 only d_0 is feasible, from type 1 anything is, so
-	// a first move with !d_0 needs the memory the run does not have.
-	TEST_CASE("Algorithm A binds step 0 to the initial memory type"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		const std::vector<std::tuple<int,int,int>> feasible = {
-			{0, 0, 1}, {0, 1, 1},
-			{1, 0, 0}, {1, 0, 1}, {1, 1, 0}, {1, 1, 1} };
-		auto decide = [&](int init_sigma) {
-			auto b = alg_a::build_algorithm_a_skeleton(2, 1, feasible,
-				"!d_0", init_sigma);
-			auto r = call_ltlsynt(b.formula, {}, b.outs);
-			REQUIRE(r.has_value());
-			return r.value().first;
-		};
-		CHECK(decide(-1));
-		CHECK(decide(1));
-		CHECK_FALSE(decide(0));
 	}
 }
 
@@ -1683,29 +1600,20 @@ TEST_SUITE("LTL(ABA) open points: mixed algebras") {
 	}
 }
 
-TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
+TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 
-	TEST_CASE("the constant-output fast path proves an implication "
-		"tautology over an input" * doctest::skip(!ltlsynt_available()))
+	// The default path decides these: a constant output above 0 wins each,
+	// a formula over one data subformula under `subformulas` included,
+	// where the two copies of i1 > 0 are one leaf.
+	TEST_CASE("a qlt formula a constant output wins is realizable"
+		* doctest::skip(!ltlsynt_available()))
 	{
-		// o1 := a value above 0 leaves G(p -> true) over the input atom
-		tref fm = spec_main(
+		auto r = op_realizable(
 			"G (i1[t]:qlt > {0}:qlt -> o1[t]:qlt > {0}:qlt).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(!atoms.empty());
-		auto win = constant_output_realizable<node_t>(fm, atoms);
-		INFO(report_text(win.report()));
-		REQUIRE(win.has_value());
-		CHECK(win.value().has_value());
-	}
-
-	TEST_CASE("the constant-output fast path reads every connective of a "
-		"data subformula" * doctest::skip(!ltlsynt_available()))
-	{
+		INFO(report_text(r.report()));
+		REQUIRE(r.has_value());
+		CHECK(r.value());
 		propositions_scope route("subformulas");
-		// each spec is one proposition; a constant o1 makes it hold for
-		// every value of i1, where the two copies of i1 > 0 are one leaf
 		for (const char* body : {
 			"i1[t]:qlt > {0}:qlt || o1[t]:qlt > {0}:qlt",
 			"!(i1[t]:qlt > {0}:qlt && o1[t]:qlt < {0}:qlt)",
@@ -1715,73 +1623,17 @@ TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 				"o1[t]:qlt > {0}:qlt)",
 			"o1[t]:qlt > {0}:qlt <- i1[t]:qlt > {0}:qlt",
 			"i1[t]:qlt > {0}:qlt ? o1[t]:qlt > {0}:qlt : "
-				"!(o1[t]:qlt < {0}:qlt)" })
+				"!(o1[t]:qlt < {0}:qlt)",
+			// o1 has to follow i1: no constant wins, a strategy does
+			"i1[t]:qlt > {0}:qlt <-> o1[t]:qlt > {0}:qlt" })
 		{
-			INFO(std::string(body));
-			tref fm = spec_main("G (" + std::string(body) + ").");
-			REQUIRE(fm != nullptr);
-			auto atoms = extract_data_atoms<node_t>(fm);
-			REQUIRE(atoms.size() == 1u);
-			auto win = constant_output_realizable<node_t>(fm, atoms);
-			INFO(report_text(win.report()));
-			REQUIRE(win.has_value());
-			CHECK(win.value().has_value());
+			const std::string spec = "G (" + std::string(body) + ").";
+			INFO(spec);
+			auto rb = op_realizable(spec.c_str());
+			INFO(report_text(rb.report()));
+			REQUIRE(rb.has_value());
+			CHECK(rb.value());
 		}
-		// o1 would have to follow i1: no constant wins
-		tref fm = spec_main(
-			"G (i1[t]:qlt > {0}:qlt <-> o1[t]:qlt > {0}:qlt).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		auto win = constant_output_realizable<node_t>(fm, atoms);
-		REQUIRE(win.has_value());
-		CHECK_FALSE(win.value().has_value());
-	}
-
-	TEST_CASE("the constant-output fast path runs ltlfilt once per batch"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		// two outputs over one constant: 9 candidates, none a tautology
-		tref fm = spec_main("G (o1[t]:qlt > i1[t]:qlt && "
-			"o2[t]:qlt < i1[t]:qlt && i1[t]:qlt != {0}:qlt).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		path_stubs stubs({{"ltlfilt", "#!/bin/sh\necho call >> @DIR@/log\n"
-			"exec @REAL_ltlfilt@ \"$@\"\n"}});
-		auto win = constant_output_realizable<node_t>(fm, atoms);
-		REQUIRE(win.has_value());
-		CHECK_FALSE(win.value().has_value());
-		CHECK(count_lines(stubs.file("log")) == 1u);
-	}
-
-	TEST_CASE("Algorithm B without a verdict declines to the default path"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		// Algorithm B's outputs start with its R-bits r_0, ...
-		path_stubs stubs({{"ltlsynt", "#!/bin/sh\n"
-			"for a in \"$@\"; do case \"$a\" in --outs=r_*) exit 2;; "
-			"esac; done\nexec @REAL_ltlsynt@ \"$@\"\n"}});
-		auto r = op_realizable("G (F (o1[t]:qlt > i1[t]:qlt)).");
-		INFO(report_text(r.report()));
-		REQUIRE(r.has_value());
-		CHECK(r.value());
-	}
-
-	TEST_CASE("Algorithm B's skeleton lists the feasible D-patterns of a "
-		"(sigma, rho) pair") {
-		// one feasible pattern of 8 for (0, 0): one clause, not seven
-		auto b = alg_b::build_algorithm_b_skeleton(1, 1, 3,
-			{ { 0, 0, 5 } }, { 0 }, "d_0");
-		CHECK(b.formula.find("G((true & !r_0) -> ((d_0 & !d_1 & d_2)))")
-			!= std::string::npos);
-		CHECK(b.formula.find("G(!(true & !r_0 & ") == std::string::npos);
-		// seven feasible of 8: the one infeasible pattern is forbidden
-		std::vector<std::tuple<int,int,int>> most;
-		for (int A = 1; A < 8; ++A) most.emplace_back(0, 0, A);
-		auto c = alg_b::build_algorithm_b_skeleton(1, 1, 3, most, { 0 },
-			"d_0");
-		CHECK(c.formula.find("G(!(true & !r_0 & !d_0 & !d_1 & !d_2))")
-			!= std::string::npos);
-		CHECK(c.formula.find("-> ((") == std::string::npos);
 	}
 
 	TEST_CASE("a refused step of a strategy with no skeleton is undecided "

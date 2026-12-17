@@ -626,8 +626,11 @@ TEST_SUITE("Tau API - runtime limits") {
 		tau_api::set_ltl_max_game_aps(ltl_max_game_aps() - 1);
 		CHECK( verdict_budget_fingerprint<node_t>() != base );
 		ltl_max_game_aps_param = saved_aps;
-		tau_api::set_ltl_algorithm("B");
+		tau_api::set_ltl_algorithm("D");
 		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		// A and B are retired: they route as auto does
+		tau_api::set_ltl_algorithm("B");
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		ltl_algorithm_param = saved_alg;
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}

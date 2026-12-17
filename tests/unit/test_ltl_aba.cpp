@@ -33,8 +33,7 @@
 //   27. Adversarial: negation and NNF — duality laws, double negation, contradiction.
 //   28. Adversarial: SBF type — unsatisfiable/tautology constants, complex expressions,
 //       safety/liveness/until/release, past lookback, conflicting constraints, echo.
-//   29. Algorithm A (binary T_3 encoding) end-to-end: TAU_LTL_ALG=A gate.
-//   30. Algorithm B (polarity-complete pairwise constraints) end-to-end: TAU_LTL_ALG=B gate.
+//   29. qlt over order types: verdicts of the default path.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -4059,26 +4058,15 @@ TEST_SUITE("[Adversarial: SBF type]") {
 
 } // TEST_SUITE("[Adversarial: SBF type]")
 
-// ── Algorithm A: binary T_3 encoding end-to-end ──────────────────────────────
+// ── qlt over order types: decided by the default path ───────────────────────
 //
-// Forces algorithm A for each test via RAII guard; auto is restored after.
-// Algorithm A is applicable iff all atoms are qlt-typed with lookback ≤ 1,
-// single-io_var comparison sides, one output variable, and every atom
-// classifiable in some T_3 type (algorithm_a_skeleton.h: the D_i + R_ρ
-// encoding, ⌈log₂|T_1|⌉ R-bits for the memory type plus one D-bit per atom;
-// it replaced the older binary T_3 "Q-bit" encoding).
-//
-// 0-constant formulas → 13 T_3 types, |T_1| = 1; 1-constant → |T_1| = 3.
-TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
-
-    struct alg_a_guard {
-        alg_a_guard()  { ltl_algorithm_param = "A"; }
-        ~alg_a_guard() { ltl_algorithm_param = "auto"; }
-    };
+// Verdicts of qlt formulas over the order types, the same under ltl-alg A,
+// ltl-alg B and auto: the default path decides them.
+// 0 constants: 13 T_3 types; 1 constant: |T_1| = 3.
+TEST_SUITE("[qlt order types: default path verdicts]") {
 
     // 0-constant: atom y = m (output equals previous output) — 3 of 13 types satisfy.
     TEST_CASE("[ALG-A-01] G(o1[t] = o1[t-1]) is REALIZABLE (0 constants, 13 types)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt = o1[t-1]:qlt).");
         REQUIRE(fm != nullptr);
         CHECK(sat(fm));
@@ -4086,7 +4074,6 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 0-constant: atom y > m — strictly increasing output (Q has no max, so realizable).
     TEST_CASE("[ALG-A-02] G(o1[t] > o1[t-1]) is REALIZABLE (0 constants, strictly increasing)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt).");
         REQUIRE(fm != nullptr);
         CHECK(sat(fm));
@@ -4094,7 +4081,6 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 0-constant contradiction: y>m AND y<m simultaneously → no satisfying type.
     TEST_CASE("[ALG-A-03] G(o1[t] > o1[t-1]) && G(o1[t] < o1[t-1]) is UNREALIZABLE (0 constants)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt) && G (o1[t]:qlt < o1[t-1]:qlt).");
         REQUIRE(fm != nullptr);
         CHECK_FALSE(realizable(fm));
@@ -4102,7 +4088,6 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 1-constant (0): output always strictly above 0.
     TEST_CASE("[ALG-A-04] G(o1[t] > {0}:qlt) is REALIZABLE (1 constant)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt > {0}:qlt).");
         REQUIRE(fm != nullptr);
         CHECK(sat(fm));
@@ -4110,7 +4095,6 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 1-constant (1/2): eventually output > 1/2 (liveness).
     TEST_CASE("[ALG-A-05] F(o1[t] > {1/2}:qlt) is REALIZABLE (1 constant, liveness)") {
-        alg_a_guard guard;
         tref fm = spec_main("F (o1[t]:qlt > {1/2}:qlt).");
         REQUIRE(fm != nullptr);
         CHECK(sat(fm));
@@ -4118,80 +4102,18 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 1-constant (0) contradiction: y>0 AND y<0 simultaneously → UNREALIZABLE.
     TEST_CASE("[ALG-A-06] G(o1[t] > {0}:qlt) && G(o1[t] < {0}:qlt) is UNREALIZABLE (1 constant)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt > {0}:qlt) && G (o1[t]:qlt < {0}:qlt).");
         REQUIRE(fm != nullptr);
         CHECK_FALSE(realizable(fm));
     }
 
-} // TEST_SUITE("[Algorithm A: binary T3 encoding]")
-
-// ── Algorithm B: polarity-complete pairwise constraints end-to-end ──────────
-//
-// Forces algorithm B via RAII guard. Algorithm B adds mixed-polarity
-// pairwise constraints (¬δ_i∧δ_j, δ_i∧¬δ_j, ¬δ_i∧¬δ_j) for all non-lookback
-// non-input atom pairs, using existential feasibility checks.
-//
-// Tests mirror ALG-A-01..06 so the two algorithms agree on all these cases.
-TEST_SUITE("[Algorithm B: polarity-complete pairwise constraints]") {
-
-    struct alg_b_guard {
-        alg_b_guard()  { ltl_algorithm_param = "B"; }
-        ~alg_b_guard() { ltl_algorithm_param = "auto"; }
-    };
-
-    TEST_CASE("[ALG-B-01] G(o1[t] = o1[t-1]) is REALIZABLE (0 constants)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt = o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-02] G(o1[t] > o1[t-1]) is REALIZABLE (0 constants, strictly increasing)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-03] G(o1[t] > o1[t-1]) && G(o1[t] < o1[t-1]) is UNREALIZABLE (0 constants)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt) && G (o1[t]:qlt < o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK_FALSE(realizable(fm));
-    }
-
-    TEST_CASE("[ALG-B-04] G(o1[t] > {0}:qlt) is REALIZABLE (1 constant)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > {0}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-05] F(o1[t] > {1/2}:qlt) is REALIZABLE (1 constant, liveness)") {
-        alg_b_guard guard;
-        tref fm = spec_main("F (o1[t]:qlt > {1/2}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-06] G(o1[t] > {0}:qlt) && G(o1[t] < {0}:qlt) is UNREALIZABLE (1 constant)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > {0}:qlt) && G (o1[t]:qlt < {0}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK_FALSE(realizable(fm));
-    }
-
-    // The polarity-complete pass alone makes this negated-U shape realizable
-    // for ltlsynt's first strategy, without an oracle refinement round.
     TEST_CASE("[ALG-B-07] !(o1[t]=0 until o1[t]!=0) is REALIZABLE (p0=T,p1=F always)") {
-        alg_b_guard guard;
         tref fm = spec_main("!(o1[t] = 0 until o1[t] != 0).");
         REQUIRE(fm != nullptr);
         CHECK(realizable(fm));
     }
 
-} // TEST_SUITE("[Algorithm B: polarity-complete pairwise constraints]")
+} // TEST_SUITE("[qlt order types: default path verdicts]")
 
 // ── Positional atoms: X-encoding in the LTL(ABA) skeleton ───────────────────
 //
@@ -5652,9 +5574,9 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 		CHECK(guard_feasible("", aps, atoms));
 	}
 
-	// APs that are not user atoms (Algorithm A's R-bits, Algorithm B's
-	// P-bits, the ppLTLTT tester state vars) carry no data meaning and must
-	// keep dropping out — regression guard for QE-03/QE-09/QE-15.
+	// APs that are not user atoms (the ppLTLTT tester state vars, the step
+	// counter bits) carry no data meaning and must keep dropping out —
+	// regression guard for QE-03/QE-09/QE-15.
 	TEST_CASE("[GF-05] bookkeeping APs still drop out") {
 		auto [atoms, aps] = two_exclusive_qlt_atoms();
 		aps.push_back("r_0");   // index 2: no matching atom
@@ -6728,8 +6650,8 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK(extract_data_atoms<node_t>(fm).size() == 2);
 	}
 
-	TEST_CASE("Algorithm A takes one d_i per data subformula"
-		* doctest::skip(!ltlsynt_available()))
+	TEST_CASE("the default path takes one proposition per qlt data "
+		"subformula" * doctest::skip(!ltlsynt_available()))
 	{
 		propositions_scope mode("subformulas");
 		tref fm = parse_wff_or_fail(
@@ -6737,8 +6659,7 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		REQUIRE(fm != nullptr);
 		auto s = solve_ltl(fm);
 		REQUIRE(s.has_value());
-		REQUIRE(s->atoms.size() == 1);
-		CHECK(s->atoms[0].second == "d_0");
+		CHECK(s->atoms.size() == 1);
 	}
 }
 

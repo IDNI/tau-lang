@@ -74,7 +74,7 @@ Windows, adjust those paths.
 | `demo_6.7-program_sets.tau` | Sets of programs: `{ S }:tau` combined with `'`, `&` and `\|`, `= 0` and `= 1`, the hidden streams `ltl` names, a `run` of a program-set expression, a set with no program that `run` refuses, an uninterpreted constant in a set, and `ba-complement` (`program`, `trace`) |
 | `demo_6.8-reading_steps.tau` | How a specification reads its steps: the warning of the implicit `always`, `explicit` and `explicit_valid`, weak reads `x[t+1*]` over finite traces, fixed steps beside relative time under temporal operators |
 | `demo_7.1-qint.tau` | The `qint` algebra: unions of rational intervals, complement, `solve` with `--min` and `--max` (and the error when no minimum exists), streams |
-| `demo_7.2-qlt.tau` | The `qlt` dense order: `solve` (also `solve --qlt`), quantifiers, `realizable`, `ltl-alg`, `qlt-const-output-max` and `qlt-t3-cap` |
+| `demo_7.2-qlt.tau` | The `qlt` dense order: `solve` (also `solve --qlt`), quantifiers, `realizable` and `ltl-alg` |
 | `demo_7.3-hsb.tau` | The `hsb` algebra: half-spaces, complement, meet, `solve`, streams, and a high coordinate index |
 | `demo_7.4-nlang.tau` | The `nlang` algebra without a key: structural Boolean operations, the questions only the oracle answers, which are UNKNOWN without a key, and its options (`nlang-max-tokens`, `nlang-fallback`, `nlang-effort` and `nlang-cache-max` included) |
 | `demo_8.1-gen_compile.sh` | Shell script: `tau gen`, `--aiger`, `tau compile`, `--machine` on a mirror spec, and `--compile-max-table-edges` |

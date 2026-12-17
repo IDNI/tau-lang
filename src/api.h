@@ -356,10 +356,12 @@ struct api {
 	 * general solver. Default 0 = unlimited. */
 	static void set_max_constant_size(size_t n);
 	/**
-	 * @brief Choose the omcat synthesis algorithm: `"A"`, `"B"`, `"D"` or
-	 * `"auto"` (`ltl_algorithm_param`); default `"auto"`, and the empty string
-	 * reads as `auto` too. Case-insensitive; an unrecognised value is reported once and read
-	 * as `auto`.
+	 * @brief Choose the omcat synthesis algorithm: `"D"` or `"auto"`
+	 * (`ltl_algorithm_param`); default `"auto"`, and the empty string
+	 * reads as `auto` too. `"A"` and `"B"` are deprecated and have no
+	 * effect: they print a one-time warning, and the default routing
+	 * decides. Case-insensitive; an unrecognised value is reported once and
+	 * read as `auto`.
 	 */
 	static void set_ltl_algorithm(const std::string& alg);
 	/**
