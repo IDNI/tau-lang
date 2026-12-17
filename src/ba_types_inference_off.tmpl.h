@@ -86,6 +86,13 @@ struct overflow_off_state {
 	/// resolver: a cast operand typed again with no new type since it
 	/// failed fails again.
 	size_t learned = 0;
+	/// Whether the walk is preceded by off_prelearn (infer_ba_types): set
+	/// from the second round on, when the first one left terms pending.
+	bool prelearn = false;
+	/// While off_prelearn runs: the variables a typer has given a new type
+	/// are appended to learned_keys, to type the atoms using them again.
+	bool log_learned = false;
+	trefs learned_keys;
 };
 
 namespace off_detail {
@@ -2428,8 +2435,10 @@ struct off_typer {
 				continue;
 			const size_t before = resolver.type_id_of(k);
 			auto a = resolver.assign(k, t);
-			if (auto nt = std::get_if<size_t>(&a); nt && *nt != before)
+			if (auto nt = std::get_if<size_t>(&a); nt && *nt != before) {
 				++st.learned;
+				if (st.log_learned) st.learned_keys.push_back(k);
+			}
 			if (auto e = std::get_if<inference_error>(&a)) {
 				fail("Incompatible type information in "
 					+ off_str<node>(e->element) + ", expected "
