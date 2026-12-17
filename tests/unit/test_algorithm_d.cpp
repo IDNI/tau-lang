@@ -1627,6 +1627,45 @@ TEST_SUITE("[Algorithm D: sd decides no verdict and no game]") {
 		CHECK(!game.value().multi_colored);
 		CHECK(system_wins_sd(game.value()));
 	}
+
+	// The game of an identical request is cached; the warning that the
+	// game is that of another construction is reported with every answer,
+	// not only the one that made the entry.
+	TEST_CASE("a cached game asked with sd still warns that it is that of acd"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::string warn = "so the game is that of --algo=acd";
+		const std::vector<std::string> ins{ "i" };
+		const std::vector<std::string> outs{ "a", "b", "c" };
+		auto first = alg_d::call_ltlsynt_game(sd_wrong, ins, outs, "sd");
+		auto again = alg_d::call_ltlsynt_game(sd_wrong, ins, outs, "sd");
+		const std::string t1 = printed(first.report());
+		const std::string t2 = printed(again.report());
+		INFO(t1);
+		INFO(t2);
+		REQUIRE(first.has_value());
+		REQUIRE(again.has_value());
+		CHECK(t1.find(warn) != std::string::npos);
+		CHECK(t2.find(warn) != std::string::npos);
+		CHECK(system_wins_sd(again.value()));
+	}
+
+	// Control: acd is asked as acd, so no answer, cached or not, warns.
+	TEST_CASE("a cached game asked with acd carries no warning"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::vector<std::string> ins{ "i" };
+		const std::vector<std::string> outs{ "a", "b", "c" };
+		auto first = alg_d::call_ltlsynt_game(sd_wrong, ins, outs, "acd");
+		auto again = alg_d::call_ltlsynt_game(sd_wrong, ins, outs, "acd");
+		REQUIRE(first.has_value());
+		REQUIRE(again.has_value());
+		CHECK(printed(first.report()).find("--algo=acd")
+			== std::string::npos);
+		CHECK(printed(again.report()).find("--algo=acd")
+			== std::string::npos);
+		CHECK(system_wins_sd(again.value()));
+	}
 }
 
 // ── LG-12 / AL-N4: one initial-memory convention, (F) ρ₀ = type_of(0) ────────
