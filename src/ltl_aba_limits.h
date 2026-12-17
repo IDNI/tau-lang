@@ -730,7 +730,9 @@ inline thread_local bool ltl_propositional_synthesis = true;
  * split ("parts"), the exact abstraction ("exact abstraction"), the data
  * game ("data game on codes", "data game on formulas") and, where the data
  * game is undecided or has no arena, the abstraction and its refinement
- * ("abstraction").
+ * ("abstraction"). A run counts the strategy of the abstraction it plays,
+ * or takes the values of its constants from, there ("abstraction
+ * strategy").
  * Only counted, never read by a decision: the differential test of
  * `ltl-alg D` against the default routing (test_qlt_route_differential)
  * reports from it which route decided each formula.

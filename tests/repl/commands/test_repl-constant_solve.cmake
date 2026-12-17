@@ -333,6 +333,15 @@ add_multiline_repl_test(constant_solve-run_takes_the_one_winning_value
 	STDIN "run 2 steps ${_only3}.\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt bv)
+# The data game gives the condition x = 3. The strategy of the abstraction,
+# tried for a condition too, could not be checked against the data: that
+# check is no message beside the game's answer, neither the UNKNOWN of the
+# refinement nor the refusal that names the strategy.
+add_multiline_repl_test(constant_solve-run_keeps_the_abstraction_check_out_of_the_game_answer
+	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 3 \\}:bv\\[32\\][\r\n].*o1\\[0\\] := 3[\r\n]"
+	STDIN "run 2 steps ${_only3}.\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|could not be checked against the data|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt bv)
 # 5. A constant beside data atoms of four other outputs, after the session
 #    met the sbf names in two orders and with propositions read as atoms:
 #    the same answer, T, in both sessions.
