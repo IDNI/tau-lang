@@ -32,11 +32,26 @@ namespace idni::tau_lang {
 // from there.
 inline constexpr int64_t last_time_point = std::numeric_limits<int_t>::max();
 
+/// How the refusal of a time point past last_time_point starts.
+inline constexpr std::string_view no_time_point_words =
+	"the search needs time point ";
+
 /// The error for time point @p point, past the last one an int_t holds.
 inline std::string no_time_point(int64_t point) {
-	return "the search needs time point " + std::to_string(point)
+	return std::string(no_time_point_words) + std::to_string(point)
 		+ ", past " + std::to_string(last_time_point)
 		+ ", the last one Tau represents";
+}
+
+/// Whether @p rep holds the refusal of a time point past last_time_point:
+/// the spec asks a time point Tau does not represent, which is a refusal
+/// of the spec, not a search that stopped without its result.
+inline bool refused_time_point(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (n.tag == code::unsupported_operation
+			&& rep.str(n.key).starts_with(no_time_point_words))
+			return true;
+	return false;
 }
 
 /// @p point as an int_t, or the error that names it when it is past the
@@ -2674,8 +2689,12 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			// No value = a search stopped without a fixpoint (an
 			// undecided implication or solver question) or a
 			// normalization cap: no verdict, so report an error
-			// instead of deciding on a missing continuation.
+			// instead of deciding on a missing continuation. A spec
+			// that asks a time point past the last one Tau represents
+			// is refused with that time point and the limit: no search
+			// stopped undecided there.
 			if (!ubd_res) {
+				if (refused_time_point(r.report())) return r;
 				return r.with_assert_check_error(code::solver_error,
 					"the temporal normalization stopped before "
 					"reaching a result; the specification could "

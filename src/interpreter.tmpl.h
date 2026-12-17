@@ -922,6 +922,16 @@ inline bool report_refutes(const report& rep) {
 	return found;
 }
 
+// The step a run at @p time_point that looks @p lookback steps back first
+// decides its whole specification at: their sum, made in 64 bits, or
+// last_time_point when the sum is past it. interpreter::step refuses every
+// step once this is last_time_point, so no step reads the time point the
+// cut sum stands for.
+inline int_t run_reach(int_t time_point, int_t lookback) {
+	return static_cast<int_t>(std::min(
+		int64_t{ time_point } + lookback, last_time_point));
+}
+
 // The code of the last error of `rep`, the error of the failed call itself
 // (the errors of its parts come before it); nullopt when it has none.
 inline std::optional<code> last_error_code(const report& rep) {
@@ -2814,7 +2824,7 @@ result<interpreter<node>>
 	// Mirrors compute_lookback_and_initial(): without this, formula_time_point
 	// stays 0 and a step-0 lookback atom resolves to a negative, never-written
 	// memory position instead of catching up first like the solve path does.
-	i.formula_time_point = i.time_point + lookback;
+	i.formula_time_point = run_reach(i.time_point, lookback);
 	i.provider_ = std::move(provider);
 	i.live_probe_atoms.reserve(live_probe_atoms.size());
 	for (tref a : live_probe_atoms)
@@ -3934,6 +3944,18 @@ interpreter<node>::step(const assignment<node>& values)
 	result<step_result> r;
 	if (stopped_midway) return r.with_error(code::runtime_error,
 		messages_stopped_midway);
+	// The step after the last time point Tau represents, or a step the
+	// specification would be decided at past it (run_reach), is refused
+	// before the step counter or the steps the specification reads would
+	// wrap around to negative time points.
+	if (time_point >= last_time_point
+		|| formula_time_point >= last_time_point)
+		return r.with_error(code::unsupported_operation,
+			"the run needs a time point past "
+			+ std::to_string(last_time_point)
+			+ ", the last one Tau represents, at step "
+			+ std::to_string(time_point) + " with a lookback of "
+			+ std::to_string(lookback));
 	midway_guard midway{ stopped_midway };
 	LOG_TRACE << "step/values: " << LOG_VAL(values);
 	// One report per rejected step-completion probe (fast-path decode,
@@ -4958,6 +4980,32 @@ static tref shift_time_constraints(tref f, const int_t by) {
 	return moved.empty() ? f : rewriter::replace<node>(f, moved);
 }
 
+// The refusal of moving @p f @p by steps later, as shift_time_constraints
+// and shift_const_io_vars_in_fm do, when a fixed step or the numeral of a
+// time constraint of @p f lands past the last time point Tau represents,
+// where the sum would wrap around to a negative time point; nullopt when
+// every one of them lands at or before it.
+template <NodeType node>
+static std::optional<std::string> moved_past_last_time_point(tref f,
+	const int_t by)
+{
+	using tau = tree<node>;
+	int64_t furthest = -1;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v)) furthest = std::max(furthest,
+			int64_t{ get_io_time_point<node>(v) });
+	for (tref c : tau::get(f).select_top(is<node, tau::constraint>)) {
+		const auto& rel = tau::get(c)[0];
+		furthest = std::max(furthest, int64_t{ get_payload_int<node>(
+			rel[0].is(tau::num) ? rel[0] : rel[1]) });
+	}
+	if (furthest < 0 || furthest + by <= last_time_point)
+		return std::nullopt;
+	return "the update needs time point " + std::to_string(furthest + by)
+		+ ", past " + std::to_string(last_time_point)
+		+ ", the last one Tau represents";
+}
+
 /** @internal @copydoc interpreter::update_to_time_point @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::update_to_time_point(
@@ -5118,7 +5166,7 @@ void interpreter<node>::compute_lookback_and_initial() {
 	}
 	lookback = get_max_shift<node>(io_vars);
 	if (provider_) lookback = std::max(lookback, provider_->lookback());
-	formula_time_point = time_point + lookback;
+	formula_time_point = run_reach(time_point, lookback);
 	highest_initial_pos = get_max_initial<node>(io_vars);
 	if (provider_) highest_initial_pos = std::max(highest_initial_pos,
 		provider_->highest_fixed_step());
@@ -6471,6 +6519,11 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	// time constraints: an update's clock counts the step it takes effect
 	// at as 0, and the revised specification reads every constraint on the
 	// run's clock, where the running parts keep theirs.
+	// Each of those moves adds time_point to a fixed step or to the numeral
+	// of a time constraint: a sum past the last time point Tau represents
+	// is refused, where it would wrap around to a negative time point.
+	if (auto past = moved_past_last_time_point<node>(update, time_point))
+		return r.with_error(code::unsupported_operation, *past);
 	update = shift_time_constraints<node>(update, time_point);
 	trefs io_vars = tau::get(update).select_top(is_child<node, tau::io_var>);
 	tref shifted = shift_const_io_vars_in_fm<node>(update, io_vars,
@@ -7612,6 +7665,14 @@ result<typename interpreter<node>::update_plan>
 		std::optional<ltl_aba_solution<node>>&& sol)
 		-> std::optional<update_plan>
 	{
+		if (auto past = moved_past_last_time_point<node>(safety_fm,
+			time_point))
+		{
+			report refused;
+			refused.error(code::unsupported_operation, *past);
+			failures.emplace_back(alt, std::move(refused));
+			return std::nullopt;
+		}
 		safety_fm = shift_time_constraints<node>(safety_fm,
 			(int_t)time_point);
 		trefs fixed = tau::get(safety_fm).select_top(
