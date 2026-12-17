@@ -388,7 +388,7 @@ add_repl_test(overflow_cmd-review1_boolean_term_of_constants
 	"%1: [^\n]*[{] 3 [}]:bv\\[8\\][^\n]*[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_invalid_width
 	"overflow off. n x:bv[65536] = {5}:bv[8]"
-	"Incompatible type information in x" ${_err} REQUIRES bv)
+	"a bitvector width is a number from 1 to 65535 \\(value=bv\\[65536\\]\\)" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review1_plus_zero_is_identity
 	"overflow off. valid x:bv[8] + 0 = x" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_zero_operands
@@ -614,7 +614,7 @@ add_repl_test(overflow_cmd-review4_shift_amount_is_a_bitvector
 	"a shift amount is a bitvector" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review4_written_width_out_of_range
 	"overflow off. sat x:bv[65536] / {1}:bv[2] = {3}:bv[2]"
-	"whose width is not a width the type can have" ${_err} REQUIRES bv)
+	"a bitvector width is a number from 1 to 65535 \\(value=bv\\[65536\\]\\)" ${_err} REQUIRES bv)
 # bv-max-width is retired: 2, which refused a term of width 3, changes nothing
 add_repl_test(overflow_cmd-review4_retired_cap_changes_nothing
 	"set bv-max-width 2. overflow off. sat {3}:bv[3] / {1}:bv[3] = {3}:bv[3]"
@@ -784,7 +784,7 @@ add_repl_test(overflow_cmd-review6_cube_width
 	"overflow off. sat (x*x)*x = {27}:bv[6]" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_binder_width_out_of_range
 	"overflow off. n (fex x:bv[65536] (x & {1}:bv[2])) + {1}:bv[2]"
-	"whose width is not a width the type can have" ${_err} REQUIRES bv)
+	"a bitvector width is a number from 1 to 65535 \\(value=bv\\[65536\\]\\)" ${_err} REQUIRES bv)
 # the retired cap from the command line: 2 refused the amount of width 3
 add_repl_test(overflow_cmd-review6_retired_cap_flag_changes_nothing
 	"overflow off. valid x:bv[2] >> 0:bv[3] = x"
@@ -1294,7 +1294,7 @@ add_repl_test(overflow_cmd-shift_amount_of_a_bare_family
 	"%1: \\(bv\\[3\\]\\) x:bv\\[2\\]<<[{] 1 [}]:bv\\[3\\][\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-shift_amount_of_no_width_refused
 	"overflow off. n x:bv[2] << {1}:bv[0]"
-	"`[{] 1 [}]:bv\\[0\\]` is written with the type :bv\\[0\\], whose width is not a width the type can have"
+	"a bitvector width is a number from 1 to 65535 \\(value=bv\\[0\\]\\)"
 	${_err} REQUIRES bv)
 # the unique-width search counts the shift amount in its bound
 add_repl_test(overflow_cmd-shift_of_a_cube_width
@@ -1344,7 +1344,7 @@ add_repl_test(overflow_cmd-two_untyped_constants_name_the_first
 	${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-written_widths_out_of_range
 	"overflow off. n {1}:bv[0] + x:bv[8]. n 1:bv[0] + x:bv[8]. n ((bv[0]) x:bv[2]) + y:bv[8]"
-	"`[{] 1 [}]:bv\\[0\\]` is written with the type :bv\\[0\\], whose width is not a width the type can have.*`1:bv\\[0\\]` is written with the type :bv\\[0\\].*`\\(bv\\[0\\]\\) x:bv\\[2\\]` is written with the type :bv\\[0\\]"
+	"a bitvector width is a number from 1 to 65535 \\(value=bv\\[0\\]\\).*a bitvector width is a number from 1 to 65535 \\(value=bv\\[0\\]\\).*a bitvector width is a number from 1 to 65535 \\(value=bv\\[0\\]\\)"
 	${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-bare_family_variable_takes_its_position
 	"overflow off. n (x:bv & y:bv[8]) + {1}:bv[8] = z:bv[9]"

@@ -4085,7 +4085,8 @@ WebAssembly build has no `bv`, `hsb` or `nlang` (see [Constants](#constants)):
 
 1. `tau`: the type of Tau specifications,
 2. `sbf`: the type of simple Boolean functions,
-3. `bv[n]`: the type of bitvectors of bit width `n`,
+3. `bv[n]`: the type of bitvectors of bit width `n`, a number from 1 to
+   65535 (another width is refused where it is written),
 4. `qlt`: the ω-categorical theory of the rationals under `<` (dense linear order, no endpoints) — ω-categorical and decidable, hence supported,
 5. `qint`: the Boolean algebra of left-closed, right-open rational intervals `[x, y)`; accepts both rational (`1/4`) and decimal (`0.25`) endpoint constants,
 6. `nlang`: the Natural Language Boolean Algebra (its oracle needs an API key: `nlang-api-key`, `TAU_NLANG_API_KEY`, or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, see [nlang](#nlang--natural-language-boolean-algebra-experimental)), and

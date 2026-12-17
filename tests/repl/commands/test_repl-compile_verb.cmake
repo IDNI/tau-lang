@@ -483,6 +483,16 @@ add_compile_machine_test(compile_verb-machine_later_fixed_input_latched
 add_compile_machine_test(compile_verb-machine_later_fixed_input_under_since
 	"G((o1[t]:bv[1] = 1) S (i1[1]:bv[1] = 1 || o2[t]:bv[1] = 1))"
 	INPUT "0|1|0|0|0|0")
+# A refused specification gives the reason tau::get found, and no line about
+# an internal tree after it.
+add_raw_repl_test(compile_verb-aiger_refusal_names_no_internal_tree
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1 && o1[t]:sbf = 0)\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" 2>&1; echo \"exit=$?\"; rm -rf \"$d\""
+	"Incompatible type information in o1[^~]*exit=1"
+	FAIL_REGEX "tau tree" REQUIRES hostfs bv)
+add_raw_repl_test(compile_verb-aiger_unscoped_refusal_names_no_internal_tree
+	"d=$(mktemp -d) && printf '(o1[t]:bv[1] = 1) || (F (o2[t]:bv[1] = 1))\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" 2>&1; echo \"exit=$?\"; rm -rf \"$d\""
+	"value=o1\\[t\\][^~]*exit=1"
+	FAIL_REGEX "tau tree" REQUIRES hostfs bv)
 # A CTL* path quantifier has no circuit.
 add_raw_repl_test(compile_verb-aiger_refuses_ctl_star
 	"d=$(mktemp -d) && printf 'A G(o1[t]:bv[1] = 1)\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
