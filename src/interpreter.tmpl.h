@@ -5851,11 +5851,11 @@ static tref decide_time_constraints(tref f, const int_t t) {
 // `[t = 10] -> o3[t] = 1` at step 11, where the constraint is false and
 // o3[10] would be free. The executable form of a part asks such steps as the
 // fixed positions of its run prefix; an always body kept as written, as
-// compute_part_continuations keeps a conditional or middle alternative, has
-// none. When the deepest lookback of @p f, read back from t, reaches a step
-// before @p start, the step the specification took effect at, the step t of
-// @p f is in its own warm-up: nullptr too, whichever of its io vars the
-// constraint guards. A step of @p f that reads a past value the run did not
+// compute_part_continuations keeps a conditional alternative, has none.
+// When the deepest lookback of @p f, read back from t, reaches a step before
+// @p start, the step the specification took effect at, the step t of @p f is
+// in its own warm-up: nullptr too, whichever of its io vars the constraint
+// guards. A step of @p f that reads a past value the run did not
 // keep, an input no earlier step read, cannot be asked as written: nullptr
 // as well: the caller asks @p f at ut alone, as it asks any continuation
 // (get_ubt_ctn_at), and never plays a weaker alternative in its place.
@@ -6863,22 +6863,13 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	// Uninterpreted constants are solved per alternative here; a model is
 	// baked into the alternative it was solved on, so each alternative
 	// stays self-consistent even when the chosen values differ.
-	//
-	// Only the first alternative and the last one (the most recent
-	// last-resort update clause, the part's universally executable anchor)
-	// get the full executability transform: it runs a phi-fixpoint with a
-	// cvc5 implication check per unroll step, and for a middle alternative
-	// its only effects are fixpoint tightening of a step formula that is
-	// solved in milliseconds anyway, or an F verdict that would send a
-	// conditional alternative to the body continuation regardless. Stack
-	// samples on bv[64]x14 put ~80% of the per-update wall in these
-	// transforms, one per alternative. Middle alternatives that need the
-	// transform's machinery (sometimes clauses, uninterpreted constants)
-	// still take it.
-	// Both shortcuts below skip get_executable_spec, and with it
-	// its rejection of constant time positions below 0. Apply that check
-	// here so a lookback-shifted alternative cannot slip through as a
-	// continuation with an unresolvable negative position.
+	// Every alternative takes the executability transform: a step formula
+	// left untightened lets a step pick values that no alternative can
+	// follow at the next step.
+	// The conditional fallback below skips get_executable_spec, and with
+	// it its rejection of constant time positions below 0. Apply that
+	// check here so a lookback-shifted alternative cannot slip through as
+	// a continuation with an unresolvable negative position.
 	auto has_negative_position = [](tref f) {
 		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
 			if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
@@ -6891,25 +6882,13 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	// the alternative it was tried on. Demoted when another alternative
 	// survives, kept as errors when none does.
 	std::vector<std::pair<tref, report>> dropped;
+	// The positions in ctns of the conditional alternatives, and the
+	// executable form of the last alternative when the transform built
+	// one (the anchor step() falls through to).
+	std::vector<size_t> conditional;
+	tref anchor = nullptr;
 	for (size_t idx = 0; idx < alts.size(); ++idx) {
 		const htref& alt = alts[idx];
-		if (idx != 0 && idx != alts.size() - 1) {
-			const tau& c = tau::get(alt->get());
-			tref aw = c.find_top(is_child<node, tau::wff_always>);
-			if (aw && !c.find_top(
-					is_child<node, tau::wff_sometimes>)
-				&& !c.find_top(is_uconst<node>)
-				&& !has_negative_position(alt->get()))
-			{
-				LOG_DEBUG << "Middle always alternative kept without the "
-					"executability transform: " << LOG_FM(alt->get());
-				kept.push_back(alt);
-				ctns.push_back(tree<node>::geth(
-					rewriter::replace<node>(alt->get(),
-						aw, tau::trim2(aw))));
-				continue;
-			}
-		}
 		tref clause_t = alt->get();
 		// With @p chosen a constant solved in an earlier alternative is
 		// read at its value here: one value for the whole run.
@@ -6952,6 +6931,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 				LOG_DEBUG << "Conditional alternative kept, its always "
 					"body is the continuation: " << LOG_FM(alt->get());
 				kept.push_back(alt);
+				conditional.push_back(ctns.size());
 				ctns.push_back(tree<node>::geth(
 					rewriter::replace<node>(alt->get(),
 						aw, tau::trim2(aw))));
@@ -6971,7 +6951,16 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		tref ctn_v = ctn_r.value();
 		r.merge(std::move(ctn_r));
 		ctns.push_back(tree<node>::geth(ctn_v));
+		if (idx == alts.size() - 1) anchor = ctn_v;
 	}
+	// A conditional alternative's body alone may pick values after which
+	// no alternative solves at the next step, the anchor included. Each
+	// such step also keeps the anchor's executable form, which the
+	// transform made solvable at the next step for every input, so the
+	// fall through always finds the anchor solvable.
+	if (anchor) for (size_t i : conditional)
+		ctns[i] = tree<node>::geth(
+			tau::build_wff_and(ctns[i]->get(), anchor));
 	if (kept.empty()) {
 		for (auto& [candidate, rep] : dropped) {
 			append_rejected_candidate(r, "the alternative has no executable "
