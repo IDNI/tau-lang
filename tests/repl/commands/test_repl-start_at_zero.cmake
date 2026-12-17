@@ -279,3 +279,74 @@ add_repl_test(start_at_zero-semantic_negation_keeps_old_start
 add_repl_test(start_at_zero-semantic_negation_covered_keeps_old_start
 	"fragment ctl_star. sat (G ([t > 0] -> o5[t] = o5[t-1])) && -(F i1[t] = 1)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
+
+# ── negation, implication and equivalence around temporal statements ───────
+
+# The Boolean structure above the temporal statements is put in negation
+# normal form first, so that each statement is started at step 0 where it
+# occurs positively. A comparison that still reads before step 0 then stands
+# for a truth value of its own; valid, sat and unsat accept only the verdict
+# that holds for every choice of these values.
+
+# NNF: F !(o2[t] = 1 && o1[t-2] = o1[t-2]) || G o2[t] = 1. The comparison
+# o1[t-2] = o1[t-2] gets one free value c0 at step 0 and one c1 at step 1.
+# When o2 is 1 at every step, the consequent holds; otherwise the antecedent
+# fails. So the formula holds on every trace for every choice: T.
+add_repl_test(start_at_zero-valid_implication_free_sample
+	"valid (G (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (G o2[t] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror")
+# NNF: F o1[t] != o1[t-1]. On a constant trace it holds exactly when the
+# free value of o1[0] = o1[t-1] at step 0 is F, so the choice changes the
+# truth there: refused, naming the read.
+add_repl_test(start_at_zero-sat_negated_always_refused
+	"sat !(G o1[t] = o1[t-1])"
+	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# NNF: F o1[t-1] != 0 || o2[0] = 1. On the trace with o1 = 0 at every step
+# and o2[0] = 0 the formula is the negation of the free value of
+# o1[t-1] = 0 at step 0: the antecedent's truth decides it. Refused, naming
+# the read, never F or T.
+add_repl_test(start_at_zero-valid_implication_antecedent_open
+	"valid (G o1[t-1] = 0) -> o2[0] = 1"
+	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# Every choice for o1[t-1] = 1 at step 0 leaves o1[0] = 0 against
+# o1[0] = 1, which the second statement asks at step 1: unsat for every
+# choice, T.
+add_repl_test(start_at_zero-unsat_every_choice
+	"unsat (G o1[t] = 0) && (G o1[t-1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror")
+# An equivalence of a covered always and the negation of a covered
+# sometimes: (a && b) || (!a && !b) in negation normal form, with a and b
+# the same statement read two ways. No read before step 0 is left: T.
+add_repl_test(start_at_zero-valid_equivalence_covered
+	"valid (G ([t > 0] -> o1[t] = o1[t-1])) <-> (!(F ([t > 0] && o1[t] != o1[t-1])))"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror")
+# On the trace with o1 = 0 and o2 = 0 at every step the equivalence is the
+# free value of o1[t-1] = 0 at step 0: refused, naming the read.
+add_repl_test(start_at_zero-sat_equivalence_open
+	"sat (G o1[t-1] = 0) <-> (G o2[t] = 0)"
+	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# realizable takes no bound: the read is refused as before
+add_repl_test(start_at_zero-realizable_implication_refused
+	"realizable (G (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (G o2[t] = 1)"
+	"o1\\[t-2\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# U beside a read back stays refused, also under a negation
+add_repl_test(start_at_zero-negated_until_refused
+	"sat (G ([t > 0] -> o1[t] = o1[t-1])) && !((o2[t] = 1) U (o3[t] = 1))"
+	"not supported" FAIL_REGEX "${_zero_verdict}")
+
+# ── a stream the user names like a mark ─────────────────────────────────────
+
+# The unsat command makes the mark o__zero_0 for o1[t-1] at step 0. A stream
+# the user writes with that name is reserved, after it on the line or in a
+# formula that has a mark of its own: refused as before, never a verdict
+# reached by fixing it to the mark's bound.
+add_repl_test(start_at_zero-user_mark_name_refused_after_mark
+	"unsat (G o1[t] = 0) && (G o1[t-1] = 1). sat o__zero_0[0] != 1"
+	"reserved internal prefix \\(name=o__zero_0\\)"
+	FAIL_REGEX ": F|%2: T|Assertion|Segmentation fault|terminate called")
+add_repl_test(start_at_zero-user_mark_name_refused_beside_mark
+	"sat (G o1[t-1] = 1) && o__zero_0[0] != 1"
+	"reserved internal prefix \\(name=o__zero_0\\)" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-user_mark_name_refused_alone
+	"sat o__zero_0[0] != 1"
+	"reserved internal prefix \\(name=o__zero_0\\)" FAIL_REGEX "${_zero_verdict}")
