@@ -5308,7 +5308,10 @@ the system chooses before the play: the constant is not 0 when some choice of th
 lets the system win: `{ always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau` is not 0. So two update
 values are equal exactly when they agree for every choice of the values before step 0: the
 value of a constant does not change when an update puts it at a step whose history is any
-of them. The safety pipeline and the game read these values alike.
+of them. The safety pipeline and the game read these values alike. A decision or a run of
+the constant itself, `realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`, is anchored at
+step 0 as the formula written in its place is: over infinite traces it is refused, unless
+its formula holds `A`, `E` or `-` (see [Lookback initialization](#lookback-initialization)).
 
 The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
