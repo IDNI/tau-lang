@@ -40,7 +40,7 @@ foreach(_trace infinite finite)
 	add_repl_test(ltl_finite-refuse_bare_prediction-${_trace}
 		"realizable ${_o} = i1[t+1]:bv[1]"
 		"Time t occurs outside a temporal operator"
-		FAIL_REGEX "%[0-9]+: [TF]|no future temporal operator"
+		FAIL_REGEX "%[0-9]+: (T|F)|no future temporal operator"
 		NO_TRACE ENV TAU_LTL_SEMANTICS=${_trace} REQUIRES bv)
 endforeach()
 ltl_semantics_pair(realizable_always_prediction
@@ -132,7 +132,7 @@ function(ltl_semantics_refused_pair name cmd refusal finite)
 			REQUIRES ltlsynt bv)
 	else()
 		add_repl_test(ltl_finite-${name}-infinite "${cmd}" "${refusal}"
-			FAIL_REGEX "%[0-9]+: [TF]|Assertion|Segmentation fault"
+			FAIL_REGEX "%[0-9]+: (T|F)|Assertion|Segmentation fault"
 			REQUIRES ltlsynt bv)
 	endif()
 	add_repl_test(ltl_finite-${name}-finite "${cmd}" ": ${finite}"
@@ -144,9 +144,11 @@ ltl_semantics_refused_pair(lookback_eventuality_needs_witness
 ltl_semantics_refused_pair(lookback_eventuality_of_constant_output
 	"realizable (G(${_o} = 1)) && (F(o1[t-1]:bv[1] = 0))"
 	"o1\\[t-1\\]${_before_0}" F)
-# the system sets o1[0] = 1 whatever value is chosen for o1[t-1] at step 0
+# over infinite traces the value chosen for o1[t-1] at step 0 decides it on
+# the trace where o1 stays 0, so it is refused; over finite traces the
+# system sets o1[0] = 1 and the clause starts at step 1
 ltl_semantics_refused_pair(lookback_eventuality_system_witness
-	"realizable F(o1[t-1]:bv[1] = 1)" "o1\\[t-1\\]${_before_0}" T T)
+	"realizable F(o1[t-1]:bv[1] = 1)" "o1\\[t-1\\]${_before_0}" T)
 # the values chosen for i1[t-1] and o1[t-1] at step 0 decide it when the
 # environment keeps i1 at 0
 ltl_semantics_refused_pair(lookback_disjunction_with_always

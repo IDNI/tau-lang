@@ -22,14 +22,13 @@ endfunction()
 add_sat_fixed_future_test(lookback_two_input_five
 	"sat F([t > 1] && o1[t-2]:bv[1] = i1[5]:bv[1] && [t < 4])" T)
 # A negated always that reads two steps back, F(o1[t-2] = i1[5] && [t < 4])
-# in negation normal form, is satisfiable for every value chosen for o1[t-2]
-# at steps 0 and 1: at step 2 o1[0] can equal i1[5]. sat takes an F only
-# where such a value is left open, so the interpreter may refuse, naming
-# the reads, but never answers F.
+# in negation normal form, is refused, never decided: on a trace where o1[0]
+# and o1[1] both differ from i1[5], the value chosen for o1[t-2] = i1[5] at
+# step 0 or 1 decides whether the formula holds there. sat names the reads.
 add_repl_test(sat_fixed_future_input-not_G_lookback_two_input_five
 	"sat !G(o1[t-2]:bv[1] != i1[5]:bv[1] || [t >= 4])"
-	"o1\\[t-2\\][^ ]* at step 0.*reads? before step 0|%1: T(\r|\n|$)"
-	NO_TRACE FAIL_REGEX "%1: F|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+	"o1\\[t-2\\][^ ]* at step 0.*reads? before step 0"
+	NO_TRACE FAIL_REGEX "%1: (T|F)|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
 add_sat_fixed_future_test(sometimes_lookback_two_input_five
 	"sat sometimes ([t > 1] && o1[t-2]:bv[1] = i1[5]:bv[1] && [t < 4])" T)
 add_sat_fixed_future_test(two_steps_input_five
