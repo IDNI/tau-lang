@@ -4944,19 +4944,63 @@ TEST_SUITE("Data game strategy") {
 		}
 	}
 
+	// A strategy of two states, each with the same two guards over the atoms
+	// of `fm`, as the window oracle reads one.
+	static ltl_aba_solution<node_t> two_label_strategy(tref fm) {
+		ltl_aba_solution<node_t> sol;
+		sol.atoms = extract_data_atoms<node_t>(fm);
+		for (auto& [_, name] : sol.atoms) sol.aut.aps.push_back(name);
+		sol.aut.num_states = 2;
+		sol.aut.edges.resize(2);
+		for (size_t s = 0; s < 2; ++s) {
+			hoa_edge same, other;
+			same.guard_label = "0", same.dst = s;
+			other.guard_label = "!0", other.dst = 1 - s;
+			sol.aut.edges[s] = { same, other };
+		}
+		return sol;
+	}
+
 	// The window oracle checks every strategy path of W edges; a path
 	// shares its guards with many others, and each guard label is
-	// prepared once.
+	// prepared once. The strategy is given here: realizable decides an sbf
+	// spec of these atoms by the data game, before the abstraction, so no
+	// strategy of the abstraction reaches the oracle there.
 	TEST_CASE("the window oracle prepares each guard label once") {
-		tref fm = spec_main("(((o1[t]:sbf = i2[t-1]:sbf) until "
-			"(o2[t]:sbf = {X | (Y & Z)}:sbf)) since "
-			"(i1[t-2]:sbf = {Z}:sbf)) until (o1[t]:sbf = 1).");
+		tref fm = parse_wff_or_fail("G(o1[t]:sbf = i2[t-1]:sbf) "
+			"&& F(o2[t]:sbf = {X | (Y & Z)}:sbf) "
+			"&& G(i1[t-2]:sbf = {Z}:sbf)");
 		REQUIRE(fm != nullptr);
+		const htref keep_fm = tau::geth(fm);
+		auto sol = two_label_strategy(fm);
+		REQUIRE(sol.atoms.size() >= 2);
+		const int_t W = 1 + max_atom_lookback<node_t>(sol.atoms);
+		REQUIRE(W == 3);
 		window_oracle_paths_checked = window_oracle_guards_prepared = 0;
-		CHECK(realizable(fm));
-		CHECK(window_oracle_paths_checked > 0);
-		// before, every edge of every path was prepared again
-		CHECK(window_oracle_guards_prepared < window_oracle_paths_checked);
+		auto checked = window_infeasible_paths<node_t>(sol, W);
+		REQUIRE(checked.has_value());
+		// 2 states * 2^3 paths of three edges
+		CHECK(window_oracle_paths_checked == 16);
+		// once per label, not once per edge of a path (48)
+		CHECK(window_oracle_guards_prepared == 2);
+	}
+
+	// Control: a shorter window over the same strategy checks fewer paths
+	// and still prepares the same two labels.
+	TEST_CASE("a window of two edges prepares the same two labels") {
+		tref fm = parse_wff_or_fail("G(o1[t]:sbf = i2[t-1]:sbf) "
+			"&& F(o2[t]:sbf = {X | (Y & Z)}:sbf)");
+		REQUIRE(fm != nullptr);
+		const htref keep_fm = tau::geth(fm);
+		auto sol = two_label_strategy(fm);
+		REQUIRE(sol.atoms.size() >= 2);
+		const int_t W = 1 + max_atom_lookback<node_t>(sol.atoms);
+		REQUIRE(W == 2);
+		window_oracle_paths_checked = window_oracle_guards_prepared = 0;
+		auto checked = window_infeasible_paths<node_t>(sol, W);
+		REQUIRE(checked.has_value());
+		CHECK(window_oracle_paths_checked == 8);
+		CHECK(window_oracle_guards_prepared == 2);
 	}
 
 	// Over the default type the goal asks for a value other than 0, 1 and
