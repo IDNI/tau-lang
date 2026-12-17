@@ -164,8 +164,8 @@ add_repl_test(program_set-input_free_meet_below_its_operand
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
 # controls: with equal starts the intersection was already below its
-# operand, and the deeper operand starts at step 0 too, so at step 1 it
-# reads o2[0] = 0, whatever o2[-1] holds: o2[0] = 1 leaves no program
+# operand, and whatever o2[-1] holds, the deeper operand still requires
+# o2[0] = 0 at step 1: o2[0] = 1 leaves no program
 add_repl_test(program_set-input_free_meet_equal_starts_below_its_operand
 	"sat ((${_o1_zero} & ${_o2_zero}) & ${_o1_zero}') != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
