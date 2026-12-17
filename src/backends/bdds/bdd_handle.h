@@ -785,6 +785,9 @@ template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 
 /// A constant whose DNF has more clauses prints in Shannon form.
 inline constexpr size_t bdd_print_dnf_clauses = 256;
+// a canonical cover of more than 12 atoms is printed up to the same bound
+static_assert(bdd_canonical_detail::diagram_max_clauses
+	== bdd_print_dnf_clauses);
 /// The most nodes a constant prints in Shannon form.
 inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 
@@ -794,24 +797,22 @@ inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 /// A DNF of more than bdd_print_dnf_clauses clauses prints in Shannon form
 /// instead (see bdd::print_factored), whose size follows the BDD's; past
 /// bdd_print_factored_nodes nodes it ends in `...` and leaves an error.
-/// Over Bool, a function of at most 12 atoms prints its canonical clauses
-/// (printed_clauses) instead, however many: at most 2048.
+/// Over Bool, a function prints its canonical clauses (printed_clauses)
+/// instead: of at most 12 atoms however many (at most 2048), of more atoms
+/// when they are at most 256.
 /// A null handle prints as `null`.
 template<typename B, bdd_options o = bdd_options::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 	if (!f) return os << "null";
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';
-	// Over Bool, a function of at most 12 atoms prints the clauses of the
-	// canonical order of atoms (bdd_canonical.h, printed_clauses), whatever
-	// their number (at most 2048), so its text does not depend on the
-	// session; any other prints the engine's clauses (dnf), or in Shannon
-	// form when they are more than bdd_print_dnf_clauses, counted before
-	// they are built.
-	bool canonical = false;
-	if constexpr (canonical_is_bool<hbdd<B, o>>)
-		canonical = f->get_vars().size()
-			<= bdd_canonical_detail::table_max_atoms;
+	// Over Bool, a function prints the clauses of the canonical order of
+	// atoms (bdd_canonical.h, printed_clauses), so its text does not depend
+	// on the session; any other, and one printed_clauses leaves to the
+	// engine, prints the engine's clauses (dnf), or in Shannon form when
+	// they are more than bdd_print_dnf_clauses, counted before they are
+	// built.
+	auto canonical = printed_clauses(f);
 	if (!canonical && f->dnf_clauses(bdd_print_dnf_clauses + 1)
 		> bdd_print_dnf_clauses)
 	{
@@ -830,7 +831,8 @@ std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 		}
 		return os;
 	}
-	std::set<std::pair<B, std::vector<int_t>>> dnf = printed_clauses(f);
+	std::set<std::pair<B, std::vector<int_t>>> dnf = canonical
+		? std::move(*canonical) : f->dnf();
 	size_t n = dnf.size();
 	std::set<std::string> ss;
 	for (auto& c : dnf) {

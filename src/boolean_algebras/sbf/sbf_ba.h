@@ -157,7 +157,8 @@ inline std::vector<int_t> sbf_canonical_atoms(const sbf_ba& x) {
  * computed with the atoms in canonical order, each clause a list of signed
  * variable ids (canonical_cover). The printed form of an sbf value is these
  * clauses, literals and clauses sorted as text. nullopt for a value of more
- * than 12 atoms, which prints the engine's own clauses instead.
+ * than 12 atoms whose covers have more than 256 clauses, or when the node
+ * table ran full: those print the engine's own text instead.
  */
 inline std::optional<std::vector<std::vector<int_t>>> sbf_canonical_clauses(
 	const sbf_ba& x)
