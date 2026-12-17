@@ -255,10 +255,9 @@ TEST_SUITE("sbf canonical form") {
 		return r;
 	}
 
-	// The canonical form stops at 12 atoms: up to there the cover is
-	// computed on the truth table; beyond, the engine's own clauses are
-	// printed, as before.
-	TEST_CASE("twelve atoms print canonically, thirteen as the engine does") {
+	// Up to 12 atoms the cover is computed on the truth table; beyond, by the
+	// same procedure on the engine's diagram, still in the order of names.
+	TEST_CASE("twelve and thirteen atoms print canonically") {
 		// seen in reverse order of name
 		std::vector<sbf_ba> v;
 		for (const char* n : { "tl", "tk", "tj", "ti", "th", "tg", "tf",
@@ -272,25 +271,105 @@ TEST_SUITE("sbf canonical form") {
 		CHECK(cf_text(twelve) == "ta tb | tc td | te tf | tg th | ti tj | tk tl");
 		sbf_ba thirteen = twelve | (v[12] & v[0]);
 		REQUIRE(sbf_canonical_atoms(thirteen).size() == 13);
-		CHECK_FALSE(sbf_canonical_clauses(thirteen).has_value());
-		CHECK(cf_text(thirteen) == cf_engine_text(thirteen));
+		REQUIRE(sbf_canonical_clauses(thirteen).has_value());
+		const std::string canonical =
+			"ta tb | tc td | te tf | tg th | ti tj | tk tl | tl tm";
+		CHECK(cf_text(thirteen) == canonical);
+		// the engine's clauses, with tl first, read otherwise
+		CHECK(cf_engine_text(thirteen) != canonical);
 	}
 
-	// Printing builds neither a handle nor a node in the shared table, in
-	// either case: a print cannot fill it.
+	// The same values over two sets of 16 names, one seen in the order of
+	// name and one in reverse, so the engine orders them oppositely: their
+	// texts agree but for the names, and each cover is the value and
+	// irredundant.
+	TEST_CASE("more than twelve atoms print the same in either order of first sight") {
+		const std::string letters = "abcdefghijklmnop";
+		std::vector<sbf_ba> r(16), s(16);
+		for (size_t i = 0; i < 16; ++i)
+			r[i] = cf_var(("r" + letters.substr(i, 1)).c_str());
+		for (size_t i = 16; i-- > 0; )
+			s[i] = cf_var(("s" + letters.substr(i, 1)).c_str());
+		auto as_s = [](std::string t) {
+			for (char& c : t) if (c == 'r') c = 's';
+			return t;
+		};
+		auto cube = [](const std::vector<int_t>& c) {
+			sbf_ba x = cf_one();
+			for (int_t l : c)
+				x = x & bdd_handle<Bool>::bit(l > 0, lit_var(l));
+			return x;
+		};
+		// (m | a) b c ... l: the engine puts ra, and sm, on top
+		auto shape = [](const std::vector<sbf_ba>& v) {
+			sbf_ba f = v[12] | v[0];
+			for (size_t i = 1; i < 12; ++i) f = f & v[i];
+			return f;
+		};
+		CHECK(cf_text(shape(r)) == "ra rb rc rd re rf rg rh ri rj rk rl | "
+			"rb rc rd re rf rg rh ri rj rk rl rm");
+		CHECK(cf_text(shape(s)) == as_s(cf_text(shape(r))));
+		uint64_t seed = 61217;
+		auto next = [&seed]() {
+			seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+			return seed >> 33;
+		};
+		for (size_t n = 13; n <= 16; ++n) for (size_t round = 0; round < 5; ++round) {
+			sbf_ba fr = cf_zero(), fs = cf_zero();
+			for (size_t k = 0; k < 6; ++k) {
+				sbf_ba cr = cf_one(), cs = cf_one();
+				for (size_t i = 0; i < n; ++i)
+					switch (next() % 3) {
+					case 0: cr = cr & r[i], cs = cs & s[i]; break;
+					case 1: cr = cr & ~r[i], cs = cs & ~s[i]; break;
+					default: break;
+					}
+				fr = fr | cr, fs = fs | cs;
+			}
+			CHECK(cf_text(fs) == as_s(cf_text(fr)));
+			auto cover = sbf_canonical_clauses(fr);
+			REQUIRE(cover.has_value());
+			sbf_ba all = cf_zero();
+			for (auto& c : *cover) all = all | cube(c);
+			CHECK(all == fr);
+			for (size_t i = 0; i < cover->size(); ++i) {
+				sbf_ba rest = cf_zero();
+				for (size_t j = 0; j < cover->size(); ++j)
+					if (j != i) rest = rest | cube((*cover)[j]);
+				CHECK(rest != fr);
+			}
+		}
+	}
+
+	// Above 12 atoms a value whose covers have more than 256 clauses (a
+	// parity of 13 atoms has 4096) prints the engine's own text: its
+	// Shannon form, which stays short.
+	TEST_CASE("thirteen atoms of more than 256 clauses print as the engine does") {
+		sbf_ba f = cf_zero();
+		for (const char* n : { "xa", "xb", "xc", "xd", "xe", "xf", "xg",
+			"xh", "xi", "xj", "xk", "xl", "xm" })
+			f = f ^ cf_var(n);
+		REQUIRE(sbf_canonical_atoms(f).size() == 13);
+		CHECK_FALSE(sbf_canonical_clauses(f).has_value());
+		const std::string t = cf_text(f);
+		CHECK_FALSE(t.empty());
+		CHECK(t.size() < 1000);
+	}
+
+	// Printing a value of at most 12 atoms builds neither a handle nor a
+	// node in the shared table: such a print cannot fill it. Above 12 atoms
+	// the cover is computed on the engine's table.
 	TEST_CASE("printing builds nothing in the shared table") {
 		std::vector<sbf_ba> v;
 		for (const char* n : { "ul", "uk", "uj", "ui", "uh", "ug", "uf",
-			"ue", "ud", "uc", "ub", "ua", "um", "un" })
+			"ue", "ud", "uc", "ub", "ua" })
 			v.push_back(cf_var(n));
-		sbf_ba small_v = cf_zero(), large_v = cf_zero();
+		sbf_ba small_v = cf_zero();
 		for (size_t k = 0; k < 12; k += 2)
 			small_v = small_v | (v[k] & ~v[k + 1]);
-		large_v = small_v | (v[12] & v[13]);
 		const size_t handles = bdd_handle<Bool>::Mn().size();
 		const size_t nodes = bdd<Bool>::V.size();
 		CHECK_FALSE(cf_text(small_v).empty());
-		CHECK_FALSE(cf_text(large_v).empty());
 		CHECK(bdd_handle<Bool>::Mn().size() == handles);
 		CHECK(bdd<Bool>::V.size() == nodes);
 	}
