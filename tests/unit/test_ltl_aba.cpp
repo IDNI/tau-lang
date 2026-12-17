@@ -5223,6 +5223,14 @@ TEST_SUITE("ltl_explain diagnostics") {
 		CHECK_FALSE(ok_r.has_value());
 		CHECK(out.find("REFUSED:") != std::string::npos);
 		CHECK(out.find("REALIZABLE") == std::string::npos);
+		// what the round built before the refusal comes before it; the
+		// skeleton and its lists were not built, so they are not shown as
+		// empty
+		const auto head = out.find("\nData ");
+		CHECK((head == std::string::npos
+			|| head < out.find("REFUSED:")));
+		CHECK(out.find("LTL skeleton:") == std::string::npos);
+		CHECK(out.find("(none)") == std::string::npos);
 		MESSAGE(out);
 	}
 
