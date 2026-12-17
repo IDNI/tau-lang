@@ -813,10 +813,11 @@ group_shift_families(const std::vector<std::pair<tref, std::string>>& atoms)
 // and unconditionally through a wff_always's body -- G is transparent
 // scaffolding here, not a temporal wrapper of its own, so leaf classification
 // below does the real positional/relative split.
-// A leaf conjunct whose atoms are all positional, with no F/U/R/W/S/T in
-// it, is hoisted; conjuncts without positional content are left
-// untouched. A conjunct that cannot be hoisted (it mixes a positional atom
-// with relative-time content, or holds a temporal operator) puts its
+// A leaf conjunct whose atoms are all positional, with no F/U/R/W/S/T and
+// no data quantifier in it, is hoisted; conjuncts without positional
+// content are left untouched. A conjunct that cannot be hoisted (it mixes a
+// positional atom with relative-time content, or holds a temporal operator
+// or a node the guard has no text for) puts its
 // positional atoms in @p latched, and so does a hoistable conjunct sharing
 // one of them, since a hoisted conjunct's atoms leave the propositions:
 // each gets a latch (apply_step_counter_encoding).
@@ -838,6 +839,34 @@ static std::vector<tref> collect_hoist_conjuncts(
 		for (auto& [a, name] : atoms)
 			if (tau::subtree_equals(a, n)) return true;
 		return false;
+	};
+	// Whether the guard of a hoisted conjunct has text for @p n: the
+	// nodes build_guard_skel (apply_step_counter_encoding) renders, which
+	// refuses every other one.
+	std::function<bool(tref)> guard_renders = [&](tref n) {
+		if (is_atom(n)) return true;
+		const auto& t = tau::get(n);
+		if (!t.has_child()) return true;
+		const auto& op = t[0];
+		switch (op.value.nt) {
+		case tau::wff_t:
+		case tau::wff_f:
+		case tau::constraint:
+			return true;
+		case tau::wff_neg:
+		case tau::wff_and:
+		case tau::wff_or:
+		case tau::wff_xor:
+		case tau::wff_imply:
+		case tau::wff_equiv:
+		case tau::wff_rimply:
+		case tau::wff_conditional:
+			for (size_t i = 0; i < op.children_size(); ++i)
+				if (!guard_renders(op.child(i))) return false;
+			return true;
+		default:
+			return false;
+		}
 	};
 	// the leaf conjuncts holding a positional atom, each with its atoms and
 	// whether it can be hoisted
@@ -874,6 +903,11 @@ static std::vector<tref> collect_hoist_conjuncts(
 		// step, so a temporal operator anywhere in it latches instead
 		if (t.find_top(is_child_temporal_quantifier<node>))
 			l.hoistable = false;
+		// and it has text only for atoms, Boolean connectives and time
+		// constraints (build_guard_skel): any other node, such as a data
+		// quantifier whose comparisons read a fixed step, latches, so
+		// the skeleton walk meets it as it meets one anywhere else
+		if (l.hoistable && !guard_renders(n)) l.hoistable = false;
 		leaves.push_back(std::move(l));
 	};
 	walk(fm);

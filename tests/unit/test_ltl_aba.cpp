@@ -6745,6 +6745,34 @@ TEST_SUITE("LTL(ABA) hoisting of positional conjuncts") {
 		CHECK(latched.empty());
 	}
 
+	// The guard of a hoisted conjunct has no text for a quantifier, so a
+	// conjunct whose positional comparisons read its bound variable latches
+	// them, and the skeleton walk meets the quantifier as it meets one
+	// anywhere else. Hoisted, the step-counter encoding refused it.
+	TEST_CASE("a positional conjunct holding a data quantifier latches") {
+		tref fm = parse_wff_or_fail(
+			"(ex x (o1[0] = x && x != 0)) && G(o2[t] = 0)");
+		REQUIRE(fm != nullptr);
+		trefs latched;
+		auto hoist = collect_hoist_conjuncts<node_t>(fm,
+			extract_data_atoms<node_t>(fm), latched);
+		CHECK(hoist.empty());
+		CHECK(latched.size() == 1);
+	}
+
+	// Control: Boolean connectives over positional atoms have guard text,
+	// so such a conjunct still hoists.
+	TEST_CASE("a positional conjunct of Boolean connectives hoists") {
+		tref fm = parse_wff_or_fail(
+			"((o1[0] = 0) -> (o2[1] = 0)) && G(o3[t] = 0)");
+		REQUIRE(fm != nullptr);
+		trefs latched;
+		auto hoist = collect_hoist_conjuncts<node_t>(fm,
+			extract_data_atoms<node_t>(fm), latched);
+		CHECK(hoist.size() == 1);
+		CHECK(latched.empty());
+	}
+
 	// only the atoms of a conjunct that cannot be hoisted are latched, and
 	// a hoistable conjunct sharing one of them is latched with it
 	TEST_CASE("the hoistable conjuncts beside a latched one stay hoisted") {
