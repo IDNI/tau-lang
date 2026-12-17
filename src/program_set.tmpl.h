@@ -314,19 +314,39 @@ void split_clauses(tref fm, trefs& out) {
 	} else out.push_back(fm);
 }
 
-// The body of @p clause when it is an `always` with no temporal operator
-// inside, a statement of the always part of its specification; nullptr
-// otherwise. A parenthesis around the statement is read through.
+// The body of @p clause when it is an `always`, a statement of the always
+// part of its specification; nullptr otherwise. A parenthesis around the
+// statement is read through.
 template <NodeType node>
-tref always_part_body(tref clause) {
+tref always_clause_body(tref clause) {
 	using tau = tree<node>;
 	while (tau::get(clause).child_is(tau::wff_parenthesis))
 		clause = tau::get(clause)[0].first();
 	const auto& t = tau::get(clause);
-	if (!t.child_is(tau::wff_always)) return nullptr;
-	tref body = t[0].first();
-	return tau::get(body).find_top(is_temporal_quantifier<node>)
-		? nullptr : body;
+	return t.child_is(tau::wff_always) ? t[0].first() : nullptr;
+}
+
+// The body of @p clause when it is an `always` with no temporal operator
+// inside; nullptr otherwise.
+template <NodeType node>
+tref always_part_body(tref clause) {
+	using tau = tree<node>;
+	tref body = always_clause_body<node>(clause);
+	return body && !tau::get(body).find_top(is_temporal_quantifier<node>)
+		? body : nullptr;
+}
+
+// Whether the body @p body of an `always` can be read at the previous steps
+// (delay_part): a time translation moves every operator in a body alike,
+// where a path quantifier or a semantic negation is read on the paths of
+// its own step, so a body with one is left as written.
+template <NodeType node>
+bool is_delayable_temporal_body(tref body) {
+	using tau = tree<node>;
+	return !tau::get(body).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff_A) || t.is(tau::wff_E)
+			|| t.is(tau::wff_semantic_neg); });
 }
 
 // Whether @p clause is an `always` (a parenthesis around it read through),
@@ -344,9 +364,8 @@ bool is_always_clause(tref clause) {
 // one clause. An `always` with a temporal operator in its body (`always
 // sometimes o1[t-1] = 1`) is a statement of that part as well: the
 // decision starts the part at the lookback of the whole clause
-// (always_part_start), though it cannot be read at the previous steps
-// (delay_always_part). Counting it here keeps the start the delay aims
-// at the one the decision gives the literal.
+// (always_part_start). Counting it here keeps the start the delay
+// (delay_always_part) aims at the one the decision gives the literal.
 template <NodeType node>
 int_t always_part_lookback(tref spec) {
 	trefs clauses;
@@ -365,7 +384,12 @@ int_t always_part_lookback(tref spec) {
 // then reads lookback d deeper and starts d steps later, where its copies
 // reach back to the steps the written part started at. The decision
 // merges the always parts of the literals into one clause with one start,
-// and so written each literal keeps its own.
+// and so written each literal keeps its own. A statement with a temporal
+// operator is delayed as well: its copy at the j-th previous step is the
+// statement translated j steps back in time, which asks at a step what the
+// statement asked j steps earlier. Left as written it would start at the
+// shared start and drop the steps before it, so that a literal with a
+// deeper lookback beside it would widen the set of the literal.
 template <NodeType node>
 tref delay_always_part(tref spec, int_t d) {
 	using tau = tree<node>;
@@ -377,10 +401,14 @@ tref delay_always_part(tref spec, int_t d) {
 	tref out = nullptr;
 	for (tref c : clauses) {
 		tref n = c;
-		if (tref b = always_part_body<node>(c)) {
+		tref b = always_clause_body<node>(c);
+		if (b && is_delayable_temporal_body<node>(b)) {
 			tref body = b;
+			// a since or a trigger keeps to the steps it read before
+			const std::string tvar = relative_time_variable<node>(b);
 			for (int_t j = 1; j <= d; ++j)
-				body = tau::build_wff_and(body, delay_part<node>(b, j));
+				body = tau::build_wff_and(body, keep_past_ranges<node>(
+					delay_part<node>(b, j), j, tvar));
 			n = tau::build_wff_always(body);
 		}
 		out = out ? tau::build_wff_and(out, n) : n;

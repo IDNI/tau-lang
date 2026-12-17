@@ -283,6 +283,33 @@ TEST_SUITE("program_set lookback of one literal") {
 			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau"
 			" & { always (o1[t]:sbf = 0 || [t > 0]) }:tau") == F );
 	}
+	// An always with a temporal body is written back to the shared start as
+	// the other statements are: beside a literal that reads three steps
+	// back, the first literal below is still asked at step 0, where the
+	// first output is 1 and so the second one must be 1 some time later,
+	// against its 0 (F). Left as written, the statement started at step 3
+	// and the set was nonempty.
+	PS_CASE("K10-4 a temporal always is asked from step 0 beside a deeper lookback") {
+		CHECK( nonempty("{ always (o1[t]:sbf = 1 -> sometimes o2[t]:sbf = 1) }:tau"
+			" & { always o2[t]:sbf = 0 }:tau"
+			" & { always (o1[0]:sbf = 1) }:tau"
+			" & { always o3[t-3]:sbf = 0 }:tau") == F );
+	}
+	// The same on a side of a union: the other side is empty (its output is
+	// 0 from step 3 on, and then not 0), so the union is as empty as the
+	// side with the temporal statement.
+	PS_CASE("K10-5 the same on one side of a union") {
+		CHECK( nonempty("({ (always (o1[t]:sbf = 1 -> sometimes o2[t]:sbf = 1))"
+			" && (always o2[t]:sbf = 0) && (always (o1[0]:sbf = 1)) }:tau"
+			" | { (always o3[t-3]:sbf = 0) && (always o3[t]:sbf != 0) }:tau)") == F );
+	}
+	// Control: without the demand on the first output the first output
+	// may stay 0 and the statement holds, deeper lookback or not.
+	PS_CASE("K10-6 control: the same without the step-0 demand") {
+		CHECK( nonempty("{ always (o1[t]:sbf = 1 -> sometimes o2[t]:sbf = 1) }:tau"
+			" & { always o2[t]:sbf = 0 }:tau"
+			" & { always o3[t-3]:sbf = 0 }:tau") == T );
+	}
 	// The selector of a union is constant from before step 0 beside a
 	// literal with a lookback as well: a program whose constant value
 	// follows the first input is on neither side.
