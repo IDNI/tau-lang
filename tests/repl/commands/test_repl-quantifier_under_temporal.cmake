@@ -299,9 +299,11 @@ add_repl_test(quantifier_under_temporal-lookback_witness_stays_out_of_predicate_
 	NO_TRACE FAIL_REGEX "k\\(o1\\[t-1\\]" "Error")
 # The normal form stored before the definition, used after it: o1 is
 # constant, so it is not 0 and then 1. `\0451` is the history reference
-# `%1` (the payload goes through printf).
+# `%1` (the payload goes through printf). The call written out puts the
+# variable of `ex` over sbf under always, which the LTL skeleton has no
+# proposition for: the answer is F, or no verdict, never T.
 add_multiline_repl_test(quantifier_under_temporal-call_defined_later_sat_not_true
-	"(%2: F[\r\n]|UNKNOWN: )"
+	"(%2: F[\r\n]|UNKNOWN: |data quantifier `ex` over streams under a temporal operator. realizability could not be decided)"
 	"normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))"
 	"k(y:sbf) := G(o1[t]:sbf = y)"
 	"sat \\0451 && o1[0]:sbf = 0 && o1[1]:sbf = 1"
