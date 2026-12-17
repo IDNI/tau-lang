@@ -975,7 +975,11 @@ every step; at the root of the formula, where time starts, `φ S ψ`, `φ T ψ`,
 `(!α) W ψ` and `G(α -> H ψ)` is `G((F α) -> ψ)`, when the always part reads
 no lookback: one that does starts its always statements at that lookback
 (see [Lookback initialization](#lookback-initialization)), while `O ψ` there
-still sees the steps before it, so the testers decide it.
+still sees the steps before it, so the testers decide it. A top-level
+conjunct `O ψ` (or `H ψ`, `φ S ψ`, `φ T ψ`) is then asked at that lookback
+too: `realizable always (o1[t] = i1[t-1]) && o2[0] = 0 && o3[0] = 0 &&
+O((o3[t] = 1) U (o2[t] = 1))` is `T`, since at step 1 the system can set
+`o2[1] = 1`.
 `run` executes a pure past formula with a lookback of its own as a safety
 formula, with each `S` compiled to an auxiliary output stream.
 

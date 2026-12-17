@@ -637,12 +637,26 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output);
  * @tparam node Tree node type.
  * @param fm Formula to rewrite.
  * @param at_start Whether @p fm is read from step 0, which lets the root
- * identities apply. Those under a root always apply only when @p fm reads
- * no lookback, so that its always statements start at step 0 too.
+ * identities apply. They apply only when the always part of @p fm reads no
+ * lookback, so that its always statements start at step 0 too. Otherwise
+ * a top-level `S` or `T` over a future operand is asked where the always
+ * part starts (root_past_over_future_at_always_start), outside a revision.
  * @return The rewritten formula, @p fm itself when no identity applies.
  */
 template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start);
+
+/**
+ * @brief @p fm with each top-level conjunct `φ S ψ` or `φ T ψ` whose operands
+ * read the future, negated or not, asked at the step k its always part
+ * starts at (README "Lookback initialization"), as `G([t = k] -> c)`: the
+ * conjunct belongs to that part and sees the steps before k. @p fm itself
+ * when the part starts at step 0 or no conjunct has that shape.
+ * @tparam node Tree node type.
+ * @param fm Formula read from step 0.
+ */
+template <NodeType node>
+tref root_past_over_future_at_always_start(tref fm);
 
 /**
  * @brief The parts of a conjunction that share no output, for
