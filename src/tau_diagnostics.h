@@ -76,12 +76,6 @@ struct messages {
 	static constexpr sv substitution_failed = "Substitution failed";
 	static constexpr sv spec_contains_free_variables
 		= "Spec contains free variables";
-	static constexpr sv could_not_normalize_for_satisfiability
-		= "Could not normalize the formula; its satisfiability "
-		  "cannot be decided";
-	static constexpr sv is_tau_impl_no_verdict_validity
-		= "is_tau_impl returned neither a value nor an error while "
-		  "checking validity";
 	static constexpr sv specification_could_not_be_compiled
 		= "the specification could not be compiled";
 	static constexpr sv failed_to_write_outputs = "Failed to write outputs";
@@ -103,8 +97,6 @@ struct messages {
 		= "Execution stopped on a failed step";
 	static constexpr sv failed_to_read_step_input
 		= "Failed to read step input";
-	static constexpr sv algorithm_d_no_verdict
-		= "Algorithm D: the product game could not be built; no verdict";
 	static constexpr sv decision_without_verdict_or_error
 		= "internal error: a decision returned neither a verdict nor "
 		  "an error";
