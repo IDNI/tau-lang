@@ -298,13 +298,14 @@ add_repl_test(early_time-alternative_beside_always_part_verdict_today
 # realizable starts the clauses as sat does, and the self-check reads the
 # program of its T from the same steps: `G o3` or `G o2` from step 2, the
 # witnesses at step 0
-# (from step 0 both are F, as sat is; refused for now, never T)
+# (from step 0 both are F, as sat is; realizable takes no truth value of its
+# own for a missing sample, so the read at step 0 is refused, never T)
 add_repl_test(early_time-alternative_beside_always_part_realizable
 	"realizable ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
-	"not supported|%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
+	"not supported|o1\\[t-2\\][^ ]* at step 0 is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(early_time-alternative_beside_always_part_realizable_bv
 	"realizable ((G o3[t]:bv[1] = 0) || (G o2[t]:bv[1] = 0)) && (G o1[t]:bv[1] = i1[t-2]:bv[1]) && (F ([t = 0] && o3[t]:bv[1] = 1)) && (F ([t = 0] && o2[t]:bv[1] = 1))"
-	"not supported|%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt bv)
+	"not supported|i1\\[t-2\\][^ ]* at step 0 is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt bv)
 add_repl_test(early_time-explicit_refuses_alternative_beside_always_part
 	"explicit ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
 	"not rewritten: always statements that share a clause across a disjunction" FAIL_REGEX "${_after_refusal}" NO_TRACE)
