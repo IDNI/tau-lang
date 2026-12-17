@@ -356,6 +356,66 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( caught );
 	}
 
+	// Work that blocks without polling (a solver running in this process)
+	// returns after the deadline with fewer polls than a period behind it,
+	// so no poll checked the limits. The boundary of the command checks
+	// when the work returns: its answer is the limit, not the value the
+	// late work computed.
+	TEST_CASE("a command whose work returned after its time limit has no "
+		"value") {
+		// restored when a REQUIRE ends the case too
+		struct restore {
+			size_t saved = time_limit_param;
+			~restore() { time_limit_param = saved; }
+		} restore_time_limit;
+		time_limit_param = 1;
+		// the work passes its deadline and polls less than a period
+		const auto late = [] {
+			limits().deadline = limits_state::clock::now();
+			limits_countdown = limits_poll_period;
+			for (int i = 0; i < 10; ++i) poll_limits();
+			return result<bool>{}.with_value(true);
+		};
+		// the control: the same work within its limit keeps its value
+		const auto in_time = [] {
+			for (int i = 0; i < 10; ++i) poll_limits();
+			return result<bool>{}.with_value(true);
+		};
+		auto a = with_budget<node_t>(late);
+		CHECK_FALSE( a.has_value() );
+		CHECK( a.has_error() );
+		auto b = within_limits(late);
+		CHECK_FALSE( b.has_value() );
+		CHECK( b.has_error() );
+		auto c = limited_step<node_t>(late);
+		CHECK_FALSE( c.has_value() );
+		CHECK( c.has_error() );
+		auto d = with_budget<node_t>(in_time);
+		REQUIRE( d.has_value() );
+		CHECK( d.value() == true );
+		auto e = within_limits(in_time);
+		REQUIRE( e.has_value() );
+		CHECK( e.value() == true );
+		auto f = limited_step<node_t>(in_time);
+		REQUIRE( f.has_value() );
+		CHECK( f.value() == true );
+		// the call inside a command that opened the limits already (the
+		// REPL's line) answers the limit itself, before the command
+		// prints the value: the same late work, one level down
+		{
+			limits_scope command;
+			auto g = with_budget<node_t>(late);
+			CHECK_FALSE( g.has_value() );
+			CHECK( g.has_error() );
+		}
+		{
+			limits_scope command;
+			auto h = with_budget<node_t>(in_time);
+			REQUIRE( h.has_value() );
+			CHECK( h.value() == true );
+		}
+	}
+
 	TEST_CASE("ltl algorithm: an unknown word is an error by name") {
 		const std::string saved = ltl_algorithm_param;
 		tau_api::set_ltl_algorithm("");

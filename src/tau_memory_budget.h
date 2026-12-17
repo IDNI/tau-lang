@@ -327,8 +327,18 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 		// an inner call leaves the limit to the outermost, or to the one
 		// that opened the command
 		if (depth > 1 && !opened) return f();
-		try { return f(); }
-		catch (const limit_reached& e) {
+		try {
+			R v = f();
+			// The polls of the work check the limits once in a period of
+			// calls, and work that blocks without polling (a solver
+			// running in this process) ends between two checks: the
+			// call checks them when its work returns, so an answer that
+			// came after a limit is no answer. This holds inside a
+			// command that opened the limits already (the REPL's): it
+			// is the call that answers, before the command prints it.
+			if (limited) check_limits();
+			return v;
+		} catch (const limit_reached& e) {
 			caught = e.kind;
 			return limit_result<R>(e.kind);
 		} catch (const std::bad_alloc&) {
@@ -403,7 +413,13 @@ std::invoke_result_t<F> limited_step(F&& f) {
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)
 		return limit_result<R>(k);
 	R r = [&]() -> R {
-		try { return f(); }
+		try {
+			R v = f();
+			// work that returned between two polls is checked here: an
+			// answer that came after a limit is no answer
+			check_limits();
+			return v;
+		}
 		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
 		catch (const std::bad_alloc&) {
 			note_memory_exhausted();
