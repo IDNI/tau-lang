@@ -264,9 +264,11 @@ inline std::string trailing_operator(const std::string& text) {
  * with an operator (the parser stopped at the end), an unknown non-numeric
  * type annotation (against the configured pack's type names and the
  * declared ones), and an operand missing right where the parser stopped
- * inside the input (`(x=)`). A missing `.` gets no hint: every start symbol
- * that reaches here takes the final `.` as optional, so it never causes a
- * parse error. Pure: no side effects.
+ * inside the input (`(x=)`), and a command right after a '.' that has no
+ * space on either side (`sat x = 0.q`), which ends no command. A missing
+ * `.` gets no hint: every start symbol that reaches here takes the final
+ * `.` as optional, so it never causes a parse error. Pure: no side
+ * effects.
  * @tparam node Node type supplying `node::ba::type_names()` and
  * `node::ba::types_joined()`.
  * @param formula Raw formula text that failed to parse.
@@ -444,6 +446,20 @@ inline std::string classify_parse_error(const std::string& formula,
 				+ position(formula, stop);
 		}
 	}
+
+	// A '.' with no space before or after it ends no command (tau.tgf cli;
+	// directly before a letter it starts a member path, `x.a`): a command
+	// written right after it, as in `sat x = 0.q`, is no part of the term
+	// before it, and the parser gives up at its first character.
+	if (live.sure && located && !at_end && stop >= 2
+		&& stop < live.text.size() && live.text[stop - 1] == '.'
+		&& !std::isspace(static_cast<unsigned char>(live.text[stop]))
+		&& !std::isspace(static_cast<unsigned char>(live.text[stop - 2])))
+			return "the '.' at " + position(formula, stop - 1)
+				+ " ends no command: a '.' with no space before or "
+				"after it never does (before a letter it starts a "
+				"member path, as in x.a); write a space after a '.' "
+				"that ends a command";
 
 	return "";
 }

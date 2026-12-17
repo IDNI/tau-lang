@@ -372,6 +372,15 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		// after it is no input
 		CHECK(at("sat o1[t] = 0 && # add a condition || x", 39)
 			== "the input ends with '&&', which needs an operand after it");
+		// a '.' with no space on either side ends no command
+		CHECK(at("sat x = 0.q", 10) == "the '.' at 1:10 ends no command: "
+			"a '.' with no space before or after it never does (before a "
+			"letter it starts a member path, as in x.a); write a space "
+			"after a '.' that ends a command");
+		CHECK(at("x = y.%1", 6).starts_with("the '.' at 1:6 ends no command"));
+		CHECK(at("sat x = 0 .q", 11).empty());
+		CHECK(at("sat x = 0. q", 11).empty());
+		CHECK(at("sat x = 0.q", 4).empty());
 	}
 
 	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {

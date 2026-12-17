@@ -5664,7 +5664,11 @@ starts with the continuation prompt `...>`, aligned with the end of the
 followed by `= n` defines `test(n) := (n = 0 -> 1 = n).` A command that a piped
 input leaves incomplete at its end is a syntax error like any other.
 
-An input may hold several commands, separated by `.`. They run one by one,
+An input may hold several commands, separated by `.` with a space before
+or after it, as in `f(x) := x. g(y) := y.`. A `.` with no space on either
+side separates nothing: before a letter it is the `.` of a member path
+(`x.a`), so `f(x:P) := x.a = x.b` is one definition, and `sat x = 0.q`
+does not parse. The commands run one by one,
 each read and typed as if it stood on a line of its own. A later command
 knows the definitions, streams and history entries of the earlier ones. It
 takes no type from a variable of another command: after

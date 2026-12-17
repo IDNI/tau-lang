@@ -21,10 +21,11 @@
 #
 # Member-path/annotation syntax notes (verified against build-Debug/tau
 # before being written here):
-# - `ex x:Point (x.a = 0)` is the valid form for "annotate the quantified
-#   variable, then use a member of it" -- WITHOUT the parens the quantifier
-#   body swallows differently and the flattener rejects the bare tuple-typed
-#   `x` ("used outside an equality or quantifier context").
+# - `ex x:Point (x.a = 0)` and `ex x:Point x.a = 0` both annotate the
+#   quantified variable, then use a member of it. A '.' with no space on
+#   either side, before a letter, is a member path's and ends no command
+#   (tau.tgf cli); the REPL once split the second form at that '.' and
+#   refused the bare tuple-typed `x`.
 # - a variable's ADT type can also be fixed outside any quantifier by
 #   comparing an annotated occurrence against the plain one in an equality,
 #   e.g. `x:Point = x`, which is what the solve case below uses to keep `x`
@@ -518,6 +519,47 @@ add_multiline_repl_test(adt-refused_definition_keeps_stored_formals
 	"a tuple argument does not have the members its definition was read with"
 	"type P={a:sbf,b:sbf}" "f(x:P) := x.a = x.b" "type P={c:sbf}" "g[0](y) := y = 0" "g[n](y) := g[n-1](y)" "f(x:P) := g[n](x.c)" "sat f(y:P)"
 	NO_FAIL_REGEX)
+
+# A '.' with no space on either side ends no command, and directly before
+# a letter it is the '.' of a member path (tau.tgf cli): the body of
+# `f(x:P) := x.a = x.b` is the equation, without parentheses, not the term
+# x followed by the commands `a = x` and `b`. f(y) holds only where y.a and
+# y.b are equal.
+add_multiline_repl_test(adt-member_path_after_define_unparenthesized
+	"%1: F[\r\n]"
+	"type P={a:sbf,b:sbf}" "f(x:P) := x.a = x.b" "sat f(y:P) && y.a = 0 && y.b = 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+# the same in the body of a quantifier
+add_multiline_repl_test(adt-member_path_in_unparenthesized_quantifier
+	"%1: T[\r\n]"
+	"type P={a:sbf,b:sbf}" "sat ex x:P x.a = 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+# ... on one line too, where a '.' and a space end each command
+add_repl_test(adt-member_path_then_command_on_one_line
+	"type P={a:sbf,b:sbf}. f(x:P) := x.a = x.b. sat f(y:P) && y.a = 0 && y.b = 1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+# A '.' with a space after it or before it still ends a definition: two
+# definitions on one line, h(z) && k(z) needs z = 0 and z = 1.
+add_multiline_repl_test(adt-dot_space_still_ends_definitions
+	"%1: F[\r\n]"
+	"h(x) := x = 0. k(y) := y = 1." "sat h(z) && k(z)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_multiline_repl_test(adt-space_dot_still_ends_definitions
+	"%1: F[\r\n]"
+	"h(x) := x = 0 .k(y) := y = 1" "sat h(z) && k(z)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# A command written right after a '.' with no space on either side is no
+# command of its own: the line is refused with a hint, and no part of it
+# runs.
+add_repl_test(adt-glued_dot_before_command_hint
+	"sat x = 0.q"
+	"hint: the '.' at 1:10 ends no command: a '.' with no space before or after it never does"
+	FAIL_REGEX "%1:" NO_TRACE)
+add_repl_test(adt-glued_dot_before_history_reference_hint
+	"sat x = 0. sat x = 1.%1"
+	"hint: the '.' at 1:21 ends no command"
+	FAIL_REGEX "%1:" NO_TRACE)
 
 # A stream declared on an earlier line keeps its tuple type: an annotation
 # of another tuple type on it is a conflict, as a scalar one is, and not a
