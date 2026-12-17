@@ -13,8 +13,10 @@
 #ifndef __IDNI__TAU__BOUNDED_CHILD_H__
 #define __IDNI__TAU__BOUNDED_CHILD_H__
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <string>
 
 #include "bounded_call.h"
@@ -62,13 +64,19 @@ inline bounded_outcome run_bounded_child(const std::string& kind,
 		out.rep.append(std::move(tmp).report());
 		return finish(bounded_outcome::failed);
 	}
-	// whole seconds, rounded up, so the child is never killed before the
-	// bound; with no bound only the limits of the command end it
-	// (spawn_capture)
-	const uint64_t secs = timeout_ms == no_bound_ms ? 0
+	// The child is killed at the bound to the millisecond, as run_bounded
+	// kills a forked one: a question with 50 ms of a shared budget left
+	// must not run for a whole second, and the same input must not give a
+	// different verdict by platform. The seconds, rounded up, are only
+	// what the error reports. With no bound only the limits of the command
+	// end the child (spawn_capture).
+	const bool bound = timeout_ms != no_bound_ms;
+	const uint64_t secs = !bound ? 0
 		: timeout_ms / 1000 + (timeout_ms % 1000 != 0);
 	spawn_options opts;
 	opts.stdin_path = tmp.value().path();
+	if (bound) opts.timeout_ms = static_cast<int64_t>(std::min<uint64_t>(
+		timeout_ms, uint64_t{ INT32_MAX } * 1000));
 	auto r = spawn_capture({ bounded_child_program(),
 		std::string(bounded_child_verb), kind },
 		secs > INT32_MAX ? INT32_MAX : static_cast<int>(secs),
