@@ -411,6 +411,34 @@ TEST_SUITE("file streams") {
 		CHECK(!report_has_code(take_pending_report(), code::io_error));
 	}
 
+	// The error for a blank row looks ahead to the value row after it. A
+	// caller that goes on after the error must read that row, not the one
+	// after it.
+	TEST_CASE("a blank row error keeps the value row after it") {
+		temp_path tf("blank_keeps_next");
+		std::ofstream(tf.path) << "1\n\n0\n1\n";
+		file_input_stream in(tf.str());
+		(void)take_pending_report();
+		CHECK(in.get(0) == std::optional<std::string>("1"));
+		CHECK(!in.get(1).has_value());
+		CHECK(report_has_code(take_pending_report(), code::io_error));
+		CHECK(in.get(1) == std::optional<std::string>("0"));
+		CHECK(in.get(2) == std::optional<std::string>("1"));
+		CHECK(in.get(3) == std::optional<std::string>(""));
+	}
+
+	// Control: without a blank row every row is read in order.
+	TEST_CASE("rows without a blank row are read in order") {
+		temp_path tf("no_blank_in_order");
+		std::ofstream(tf.path) << "1\n0\n1\n";
+		file_input_stream in(tf.str());
+		(void)take_pending_report();
+		CHECK(in.get(0) == std::optional<std::string>("1"));
+		CHECK(in.get(1) == std::optional<std::string>("0"));
+		CHECK(in.get(2) == std::optional<std::string>("1"));
+		CHECK(!report_has_code(take_pending_report(), code::io_error));
+	}
+
 #if defined(__linux__) && defined(__GLIBCXX__)
 	// A read that fails answers nullopt with a pending report naming the
 	// file, as get() promises. A directory opens here, and reading it sets

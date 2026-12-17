@@ -219,7 +219,12 @@ inline std::optional<std::string> file_input_stream::get() {
 		return std::string{};
 	};
 	std::string line;
-	if (!std::getline(file, line)) {
+	if (held_row) {
+		// the value row a blank-row error looked ahead to: it is the next
+		// row, so a reader that goes on after the error reads it
+		line = std::move(*held_row);
+		held_row.reset();
+	} else if (!std::getline(file, line)) {
 		// A file that never opened also reads as end of file to getline;
 		// the cause waits for the reader, which drains the pending report.
 		if (!file.is_open()) {
@@ -245,6 +250,9 @@ inline std::optional<std::string> file_input_stream::get() {
 		std::string rest;
 		while (std::getline(file, rest))
 			if (!blank(rest)) {
+				// keep the row for the next get(): dropping it would lose
+				// the value and shift every later row by one
+				held_row = std::move(rest);
 				report rep;
 				rep.error(code::io_error, "the input file has a blank row "
 					"before a value", {{label::name, filename}});
