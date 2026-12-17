@@ -2117,8 +2117,9 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	// as definitions::add will (types left out): a stored rule of another
 	// head of its symbol stays in force.
 	auto untyped = [](tref h) {
-		return pre_order<node>(h).apply_unique(
-			[](tref x) { return tau::untype(x); });
+		// apply_unique takes its callback as an lvalue
+		auto untype = [](tref x) { return tau::untype(x); };
+		return pre_order<node>(h).apply_unique(untype);
 	};
 	using rule_t = std::pair<off_signature, std::pair<htref, htref>>;
 	std::multimap<size_t, rule_t> by_symbol;
