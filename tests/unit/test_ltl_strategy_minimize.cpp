@@ -289,6 +289,33 @@ TEST_SUITE("minimize_strategy") {
 		CHECK(a.value().num_states == 1);
 	}
 
+	TEST_CASE("[MIN-16] an edge whose guard is false reaches nothing") {
+		// state 1 is the target of a false edge only: it is not reachable,
+		// and the false edge is not part of state 0's moves
+		auto a = automaton(0, 0, { { { "t", 0 }, { "f", 1 } }, {} });
+		auto q = minimize_strategy(a);
+		CHECK(q.num_states == 1);
+		REQUIRE(q.edges.size() == 1);
+		CHECK(q.edges[0].size() == 1);
+		same_runs(a, q);
+		// a state whose only edge is false moves like a state with none
+		auto b = automaton(1, 0, {
+			{ { "0", 1 }, { "!0", 2 } },
+			{ { "f", 0 } },
+			{} });
+		auto r = minimize_strategy(b);
+		CHECK(r.num_states == 2);
+		same_runs(b, r);
+		// past 16 propositions the text `f` is read as false too
+		auto c = automaton(17, 0, { { { "t", 0 }, { "f", 1 } }, {} });
+		CHECK(minimize_strategy(c).num_states == 1);
+		// control: a true edge to the dead state keeps both states
+		auto d = automaton(0, 0, { { { "t", 0 }, { "t", 1 } }, {} });
+		auto u = minimize_strategy(d);
+		CHECK(u.num_states == 2);
+		same_runs(d, u);
+	}
+
 	// The refinement needs a round per length of chain of states with
 	// distinct futures: it polls the limits of the command.
 	TEST_CASE("[MIN-15] the refinement ends at the time limit of the command") {
