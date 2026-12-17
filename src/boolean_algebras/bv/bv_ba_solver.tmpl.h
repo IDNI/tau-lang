@@ -999,28 +999,28 @@ inline std::optional<bool> bv_decide_on_growing_bits(
 
 /**
  * @brief The verdict of @p question on its bits, for a question cvc5 left
- * unknown with no budget spent; nullopt when its bits cannot decide it
- * either.
+ * unknown with no budget spent.
  *
  * A bitvector question has an answer, and its bits give it
- * (cvc5_bitblast_sat) when they fit; cvc5's quantifier instantiation is
- * incomplete, and its unknown says nothing about the question. So the bits
- * take it at any width, on a table of as many nodes as the command allows:
- * under a memory limit, those whose bytes (bv_bitblast_bytes_per_node) are
- * half of what the command may still add, as bv_growing_bits_cap; without
- * one, `bv_bitblast_retry_max_nodes`. A product wider than that table
- * holds (bv_product_width_within) is declined at once instead of filling
- * it, so a product of two 32-bit values stays unknown without a limit that
- * allows a table for it.
- *
- * What the bits cannot decide there is left unknown, as cvc5 left it, and
- * is no error: the callers that probe a formula (pack_sat_status) read it
- * as "decide it the long way", which may still decide it. Only the user's
- * time limit passing while the bits work is noted, as in the first attempt.
+ * (cvc5_bitblast_sat); cvc5's quantifier instantiation is incomplete, and
+ * its unknown says nothing about the question. This is the last procedure
+ * the question gets, so no budget of tau's own ends it: the bits take it at
+ * any width, on tables that double from twice `bv_bitblast_max_nodes` up to
+ * as many nodes as a table can name, and only the limits the user set stop
+ * them. A limit of the command reached while they work (the BDD checks
+ * them as it grows) ends the command with that limit, as everywhere else
+ * (global_limits.h); the question's own time (`bv-solve-timeout`) passing
+ * sets @p late. A product too wide for a table (bv_product_width_within)
+ * is declined at once there, and the largest table takes a product of any
+ * width, so a product of two 32-bit values runs until it is decided or a
+ * limit stops it, never ending undecided on a bound of its own.
  * @param question A translated, Boolean cvc5 term.
  * @param deadline When the question's own time is up.
  * @param late Out: set when the bits stopped at @p deadline.
- * @return The verdict; nullopt when the bits decline.
+ * @return The verdict; nullopt when the bits stopped at @p deadline, when
+ * they decline the question for another reason than room (an operator
+ * without a circuit), or when even a table of data_bdd::max_ids nodes
+ * could not hold them.
  */
 inline std::optional<bool> bv_decide_what_cvc5_left(
 	const cvc5::Term& question,
@@ -1028,17 +1028,32 @@ inline std::optional<bool> bv_decide_what_cvc5_left(
 {
 	const size_t most = std::min<size_t>(data_bdd::max_ids - 1,
 		SIZE_MAX / 8);
-	const size_t nodes = limits_memory() != 0
-		? (size_t)std::min<uint64_t>(limits_memory_left() / 2
-			/ bv_bitblast_bytes_per_node, most)
-		: std::min(bv_bitblast_retry_max_nodes, most);
+	const size_t first = std::max(bv_bitblast_max_nodes, size_t{ 1 });
+	size_t nodes = first > most / 2 ? most : 2 * first;
 	late = false;
-	const auto v = cvc5_bitblast_sat(question,
-		std::numeric_limits<size_t>::max(), nodes, deadline, &late,
-		bv_product_width_within(nodes));
-	if (v) LOG_DEBUG << "cvc5 left it unknown, decided on the bits (BDD, "
-		<< nodes << " nodes): " << (*v ? "sat" : "unsat");
-	return v;
+	for (;;) {
+		bool outgrown = false;
+		// the largest table declines no product before trying it
+		const size_t product_width = nodes >= most
+			? std::numeric_limits<size_t>::max()
+			: bv_product_width_within(nodes);
+		const auto v = cvc5_bitblast_sat(question,
+			std::numeric_limits<size_t>::max(), nodes, deadline, &late,
+			product_width, &outgrown);
+		if (v) {
+			LOG_DEBUG << "cvc5 left it unknown, decided on the bits "
+				"(BDD, " << nodes << " nodes): "
+				<< (*v ? "sat" : "unsat");
+			return v;
+		}
+		if (late || !outgrown) return std::nullopt;
+		if (nodes >= most) {
+			LOG_DEBUG << "The bits outgrew a table of " << nodes
+				<< " nodes";
+			return std::nullopt;
+		}
+		nodes = nodes > most / 2 ? most : 2 * nodes;
+	}
 }
 
 /** @internal @copydoc bv_formula_sat_status @endinternal */
@@ -1311,9 +1326,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
 	// cvc5's own unknown, with no budget spent, is no answer of the
-	// question: its bits decide it where they fit, at any width. Where they
-	// do not it stays unknown, and a probe reads it as undecided; only the
-	// time limit passing there is a budget spent, as above.
+	// question: its bits decide it, at any width and on tables bounded only
+	// by the limits the user set, which end the command when reached. Only
+	// the question's own time passing there is a budget spent, as above.
 	if (result == bv_sat_status::unknown && !ran_out) {
 		bool late = false;
 		if (auto v = bv_decide_what_cvc5_left(expr.value(), deadline, late))
