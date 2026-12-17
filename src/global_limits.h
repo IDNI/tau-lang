@@ -125,10 +125,13 @@ inline constexpr size_t memory_limit_max = size_t{1} << 30;
 /// Which limit stopped a command.
 enum class limit_kind : uint8_t { none, time, memory };
 
-/// The answer of a command a limit stopped.
+/// The answer of a command a limit stopped. A failed allocation stops a
+/// command as its memory limit does, also with no limit set: then no limit
+/// was reached, and the answer says that the machine ran out of memory.
 inline std::string_view limit_message(limit_kind k) {
-	return k == limit_kind::memory ? "memory limit reached"
-		: "time limit reached";
+	if (k != limit_kind::memory) return "time limit reached";
+	return memory_limit_param ? "memory limit reached"
+		: "the machine ran out of memory";
 }
 
 /// Thrown where the work finds a limit reached; the boundary of the
