@@ -152,6 +152,27 @@ add_repl_test(start_at_zero-plain_echo_realizable
 add_repl_test(start_at_zero-fixed_step_member_beside_forward_read
 	"sat (G ([t < 0] -> F o1[0] = 1)) && o1[0] = 0 && (G o2[t+1] = 1)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror")
+# The same when no always member reads a relative stream and the delay
+# comes from always statements under `||`: the anchor sits on their read,
+# so [t < 0], delayed to [t < 1], still asks nothing at step 0.
+add_repl_test(start_at_zero-fixed_step_member_beside_forward_read_under_or
+	"sat (G ([t < 0] -> o1[0] = 1)) && ((G F o2[t+1] = 1) || (G F o3[t+1] = 1)) && o1[0] = 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror")
+add_repl_test(start_at_zero-fixed_step_member_beside_forward_read_under_or_control
+	"sat (G ([t < 1] -> o1[0] = 1)) && ((G F o2[t+1] = 1) || (G F o3[t+1] = 1)) && o1[0] = 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror")
+
+# ── a formula no decision takes: the grouping of before ────────────────────
+
+# A formula stored in the history is shifted as before the start at step 0:
+# an always statement with a temporal body, and one under `||`, moves with
+# the always clauses, so G o2[t] = 0 and G o1[t] = 0 read one step back.
+add_repl_test(start_at_zero-stored_always_with_temporal_body_moves_the_group
+	"(always o2[t] = 0) && (always F o1[t+1] = 1) && o2[0] = 1"
+	"%1: [^\r\n]*o2\\[t-1\\]" FAIL_REGEX "%1: [^\r\n]*o2\\[t\\]|rror")
+add_repl_test(start_at_zero-stored_always_under_or_moves_the_group
+	"(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1)) && o1[0] = 1"
+	"%1: [^\r\n]*o1\\[t-1\\]" FAIL_REGEX "%1: [^\r\n]*o1\\[t\\]|rror")
 
 # ── finite traces and CTL*: the old start ──────────────────────────────────
 

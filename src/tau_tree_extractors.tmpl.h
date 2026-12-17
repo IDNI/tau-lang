@@ -2995,13 +2995,14 @@ static tref anchor_at_now(tref part, size_t i, bool statement,
 // them, by the furthest forward reference among them all. Any other
 // top-level clause is delayed alone, and each statement in it starts at its
 // own lookback. A statement read `delta` steps later starts `delta` steps
-// later, so each keeps its meaning. A formula without a future operator,
-// one with A, E or `-` (below), and, unless @p joint_always, any formula
-// keep the old grouping: only the always clauses whose bodies have no
-// temporal operator are its always part, with one anchor. The caller
-// clears @p joint_always for a formula a command takes over finite traces,
-// one no decision takes on the line it is read on, and one that calls a
-// definition with A, E or `-`.
+// later, so each keeps its meaning. A formula without a future operator
+// and one with A, E or `-` (below) keep the old grouping: only the always
+// clauses whose bodies have no temporal operator are its always part, with
+// one anchor. Unless @p joint_always, a formula keeps the grouping above
+// with one anchor too, as it was before every statement started at step
+// 0: the caller clears @p joint_always for a formula a command takes over
+// finite traces, one no decision takes on the line it is read on, and one
+// that calls a definition with A, E or `-`.
 template <NodeType node>
 static result<tref> shift_forward_references_of_wff(tref fm,
 	bool joint_always = true)
@@ -3092,9 +3093,11 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 	// lookback, not from the start of the always part (`(o2[t-1] = 0) &&
 	// ((o1[t+1] = 1) S (o3[t] = 1)) && o3[0] = 0` is unsat: the since asks
 	// o3[0] = 1), so it is delayed alone; delayed with the others, it would
-	// start at their deepest lookback and lose step 0. So does any formula
-	// the caller does not start at step 0 (not @p joint_always).
-	const bool old_grouping = !joint_always || bare_past
+	// start at their deepest lookback and lose step 0. A formula the caller
+	// does not start at step 0 (not @p joint_always) keeps the grouping of
+	// the others, a conjunct that joins the always part from under a
+	// connective included, and has the one anchor below.
+	const bool old_grouping = bare_past
 		|| tau::get(fm).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.child_is(tau::wff_E) || t.child_is(tau::wff_A)
@@ -3196,7 +3199,7 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 	// anchor of a member that reads none (anchor_at_now puts its literal
 	// on a relative stream).
 	tref always_reader = nullptr;
-	// CTL*: whether a member of the group reads at `t` or before
+	// with one anchor: whether a member of the group reads at `t` or before
 	bool always_now = false;
 	for (tref c : conjuncts) if (is_always(c)) {
 		always_ahead = std::max(always_ahead, max_forward_offset<node>(c));
@@ -3216,6 +3219,23 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		return is_always(c) || joins_always_part(c) ? always_ahead
 			: max_forward_offset<node>(c);
 	};
+	// With no always member that reads a relative stream, the anchor of a
+	// member with a time constraint sits on the read of a conjunct that
+	// joins the always part from under a connective: the delay comes from
+	// such a conjunct then. `G ([t < 0] -> o1[0] = 1)` beside
+	// `(G F o2[t+1] = 1) || (G F o3[t+1] = 1)` is delayed to `[t < 1]`,
+	// which must not hold at step 0.
+	tref group_reader = always_reader;
+	if (!group_reader)
+		for (tref c : conjuncts)
+			if (!is_always(c) && joins_always_part(c)
+				&& reads_relative_stream(c))
+			{
+				group_reader = c;
+				break;
+			}
+	// one anchor on the first member that reads a relative stream
+	const bool one_anchor = old_grouping || !joint_always;
 	// A clause with since or trigger is delayed or refused by the trace
 	// semantics (below), which a command line does not know while it is
 	// parsed: the formula is left as written for the command that takes it.
@@ -3268,14 +3288,14 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		// `G o2[t+1] = 1` is delayed to `[t < 1]`, which must not hold at
 		// step 0. With fixed steps only, it says the same at every step
 		// and needs none.
-		if (aw && old_grouping) {
+		if (aw && one_anchor) {
 			if (!always_now && c == always_reader)
 				c = anchor_at_now<node>(c, 0, true);
 		} else if (aw) {
 			if (!reads_now_or_before<node>(c)
 				&& (reads_relative_stream(c)
 					|| tau::get(c).find_top(is<node, tau::constraint>)))
-				c = anchor_at_now<node>(c, 0, true, always_reader);
+				c = anchor_at_now<node>(c, 0, true, group_reader);
 		} else if (!is_temporal(c)) {
 			if (!reads_now_or_before<node>(c))
 				c = anchor_at_now<node>(c, 0, false);
