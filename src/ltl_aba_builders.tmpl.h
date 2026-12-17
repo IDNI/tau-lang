@@ -10,9 +10,17 @@ namespace idni::tau_lang {
 
 
 // X^n(inner), used by append_step_guard_drivers.
-inline std::string nest_x(std::string inner, int_t n) {
-	for (int_t i = 0; i < n; ++i) inner = "X(" + inner + ")";
-	return inner;
+// Built from both ends in one pass, not by wrapping n times, which copies
+// the text n times; n is a user's lookback or position, so it polls the
+// limits.
+inline std::string nest_x(const std::string& inner, int_t n) {
+	std::string open, close;
+	for (int_t i = 0; i < n; ++i) {
+		poll_limits();
+		open += "X(";
+		close += ')';
+	}
+	return open + inner + close;
 }
 
 // Drives each step_guard_prop(k) low for steps [0, k) and G-true from k
@@ -26,8 +34,10 @@ static void append_step_guard_drivers(ltl_aba_solution<node>& sol,
 		std::string g = step_guard_prop(k);
 		sol.output_props.push_back(g);
 		sol.step_guard_ks.push_back(k);
-		for (int_t i = 0; i < k; ++i)
+		for (int_t i = 0; i < k; ++i) {
+			poll_limits();
 			sol.skeleton += " & " + nest_x("!" + g, i);
+		}
 		sol.skeleton += " & " + nest_x("G(" + g + ")", k);
 		LOG_DEBUG << "Step guard " << g << " driven true from step " << k;
 	}
