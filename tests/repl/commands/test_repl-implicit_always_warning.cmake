@@ -101,16 +101,19 @@ add_raw_repl_test(implicit_always_warning-spec_file_call_of_sometimes_is_not_sco
 add_repl_test(implicit_always_warning-repl_call_of_sometimes_is_not_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). sat p(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "Error|must be scoped|semantic error" NO_TRACE)
-# The scoping check reads such a call as scoped, as the scoping leaves it:
-# directly (above), through another definition, and under a negation.
+# The scoping check reads a formula that calls a definition written out:
+# the calls expanded and the bare conjuncts scoped as at parse. It refuses
+# such a formula exactly when it refuses the formula written out. A call of
+# sometimes is so scoped: directly (above), through another definition, and
+# under a negation.
 add_repl_test(implicit_always_warning-repl_nested_call_of_sometimes_is_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x). sat r(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error" NO_TRACE)
 add_repl_test(implicit_always_warning-repl_negated_call_of_sometimes_is_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). sat !p(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error" NO_TRACE)
-# A part beside the call in its conjunct still needs a scope, and a call
-# of a definition without a temporal operator is no scope at all.
+# A part beside the call in its conjunct still needs a scope, as written
+# out, and a call of a definition without a temporal operator is no scope.
 add_repl_test(implicit_always_warning-repl_atom_beside_call_of_sometimes_is_refused
 	"p(x:sbf) := F (o1[t]:sbf = x). sat (p(1:sbf) || o2[t]:sbf = 0) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
@@ -119,8 +122,8 @@ add_repl_test(implicit_always_warning-repl_call_without_temporal_operator_is_ref
 	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
 # An atom at an absolute step passes the time check, so the scoping check
 # alone refuses it: beside the call, and hidden in the body of a definition
-# that calls one with sometimes, as written out it is refused too. A body
-# whose every atom lies under a temporal operator still scopes its call.
+# that calls one with sometimes, as written out. A body whose every atom
+# lies under a temporal operator scopes its call.
 add_repl_test(implicit_always_warning-repl_initial_atom_beside_call_of_sometimes_is_refused
 	"p(x:sbf) := F (o1[t]:sbf = x). sat (p(1:sbf) || o2[0]:sbf = 0) && G (o3[t]:sbf = 0)"
 	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
@@ -136,11 +139,12 @@ add_repl_test(implicit_always_warning-repl_atom_in_body_of_call_is_refused
 add_repl_test(implicit_always_warning-repl_scoped_body_of_call_is_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) && G (o2[t]:sbf = x). sat r(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error" NO_TRACE)
-# A call that is a conjunct of the formula has the bare conjuncts of its
-# body scoped as `always` once expanded, as written out at parse: such a
-# body scopes its call, directly and through a further call. Under a
-# negation or beside a disjunct the bare conjunct is not scoped, and the
-# call is refused.
+# A call that is a conjunct of the formula brings the bare conjuncts of its
+# body among the conjuncts of the formula, where the scoping reads them as
+# `always`, as written out: directly and through a further call. Under a
+# negation (beside another future operator or alone), beside a disjunct, or
+# in the scope of a quantifier, the bare conjunct is not scoped, as written
+# out, and the formula is refused.
 add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_conjunct_call_is_scoped
 	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat q() && G (o3[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|too open|Error" NO_TRACE)
@@ -153,6 +157,20 @@ add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_negated_call
 add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_disjunct_call_is_refused
 	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat (q() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
 	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_negated_call_beside_sometimes_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat !q() && F (o4[t]:sbf = 1)"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_negated_call_alone_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat !q()"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_quantified_call_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat all x:sbf (q() && G (o3[t]:sbf = x))"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+# A call that does not expand statically, here a recursion that does not
+# end, is read as an atom, and gives no verdict.
+add_repl_test(implicit_always_warning-repl_call_of_unending_recursion_is_refused
+	"p() := F (o1[t]:sbf = 1) && G (p()). sat p() && G (o3[t]:sbf = 0)"
+	"must be scoped by a temporal quantifier|Error" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
 # TLSF INVARIANTS import under always: the circuit comes without the warning
 add_raw_repl_test(implicit_always_warning-tlsf_invariants_are_silent
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } INVARIANTS { g <-> r; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf -o $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau && head -1 $d/s.aag; r=$?; rm -rf $d; exit $r"
