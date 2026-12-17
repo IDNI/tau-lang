@@ -1958,6 +1958,65 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		for (auto& s : d->output_streams)
 			CHECK(s.bind == stream_desc::binding::console);
 	}
+
+	// ── the machine a program plays when `run` builds none ────────────────
+
+	// A program-set expression is played as its compiled specification, as
+	// `run` plays it. Before, the game that decides the spec gave no machine
+	// for one ("not of a program-set expression"), so gen built no program.
+	TEST_CASE("verdict_machine: a program-set expression plays its compiled spec"
+		* doctest::skip(!ltlsynt_available())) {
+		compile_detail::scoped_clean_definitions<node_t> clean_defs;
+		tref fm = parse_like_compile_spec(
+			"{ (always o1[t]:bv[1] = i1[t]:bv[1]) "
+			"&& (sometimes o2[t]:bv[1] = 1) }:tau.");
+		REQUIRE(fm != nullptr);
+		REQUIRE(tau::get(fm).is(tau::bf));
+		tref played = nullptr;
+		auto m = compile_detail::verdict_machine<node_t>(fm, &played);
+		REQUIRE_MESSAGE(m.has_value(), report_text_of(m));
+		// the program prints the streams of the compiled spec
+		REQUIRE(played != nullptr);
+		auto outs = compile_detail::spec_outputs<node_t>(played);
+		CHECK(std::ranges::any_of(outs,
+			[](const auto& o) { return o.first == "o1"; }));
+		CHECK(std::ranges::any_of(outs,
+			[](const auto& o) { return o.first == "o2"; }));
+	}
+
+	// The uninterpreted constants take the values `run` chooses before its
+	// first step, and the table plays the spec with them in it. Before, the
+	// game gave no machine for a spec that reads one.
+	TEST_CASE("verdict_machine: uninterpreted constants are fixed before the table is built"
+		* doctest::skip(!ltlsynt_available())) {
+		compile_detail::scoped_clean_definitions<node_t> clean_defs;
+		tref fm = parse_like_compile_spec(
+			"(always o1[t]:bv[8] = <:c>:bv[8]) "
+			"&& (sometimes o2[t]:bv[1] = 1).");
+		REQUIRE(fm != nullptr);
+		REQUIRE(tau::get(fm).find_top(is_uconst<node_t>) != nullptr);
+		tref played = nullptr;
+		auto m = compile_detail::verdict_machine<node_t>(fm, &played);
+		REQUIRE_MESSAGE(m.has_value(), report_text_of(m));
+		// no atom of the table reads the constant
+		for (const auto& [atom, prop] : m.value().atoms)
+			CHECK(tau::get(atom).find_top(is_uconst<node_t>) == nullptr);
+		// the streams are those of the spec as written
+		REQUIRE(played != nullptr);
+		CHECK(tau::get(played).find_top(is_uconst<node_t>) != nullptr);
+	}
+
+	// CONTROL: a spec with neither gets its machine, before and after.
+	TEST_CASE("verdict_machine: an LTL spec without constants keeps its machine"
+		* doctest::skip(!ltlsynt_available())) {
+		compile_detail::scoped_clean_definitions<node_t> clean_defs;
+		tref fm = parse_like_compile_spec(
+			"(always o1[t]:bv[1] = i1[t]:bv[1]) "
+			"&& (sometimes o2[t]:bv[1] = 1).");
+		REQUIRE(fm != nullptr);
+		auto m = compile_detail::verdict_machine<node_t>(fm);
+		CHECK_MESSAGE(m.has_value(), report_text_of(m));
+	}
 }
 
 TEST_SUITE("the reactive_program example") {
