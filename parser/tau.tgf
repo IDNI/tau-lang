@@ -304,7 +304,15 @@ _                      => __ | null.                      # optional whitespace
 
 # cli related rules, using cli as a starting point for parsing
 #
-cli                    => _ | _ cli_command _ ('.' _ cli_command _)* ['.' _] .
+# A '.' ends a command when a space (or a comment) stands before or after
+# it, and at the end of the input. A '.' with no space on either side is
+# never the end of a command: directly before a letter it is the '.' of a
+# member path (`x.a`, member_path), so `f(x:P) := x.a = x.b` is one
+# definition, while `f(x) := x. g(y) := y.` holds two. Asking for the space
+# keeps the two readings apart without a lookahead, which the parser would
+# pay for after every '.' of a long line.
+cli                    => _ | _ cli_command ((__ '.' _ | '.' __) cli_command)*
+                                [_ '.'] _ .
 cli_command            =>
           ("q" | "quit")   :quit_sym                          :quit_cmd
         | ("v" | "version"):version_sym                       :version_cmd
