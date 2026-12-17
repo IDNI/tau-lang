@@ -30,7 +30,7 @@ function(add_blasting_equiv_test test_name variable width formula)
 		list(APPEND _tau_checks no-quantifier)
 	endif()
 	add_test(NAME "test_repl-${test_name}"
-		COMMAND bash "${TAU_BLASTING_CHECKER}"
+		COMMAND ${TAU_REPL_BASH} "${TAU_BLASTING_CHECKER}"
 			"${TAU_RUN_FILE}" "${variable}" "${width}" "${formula}"
 			${_tau_checks})
 	# No PASS_REGULAR_EXPRESSION: the script's EXIT CODE is the verdict.

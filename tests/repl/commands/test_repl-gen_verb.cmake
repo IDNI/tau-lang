@@ -29,7 +29,8 @@ function(add_gen_test test_name)
 		list(APPEND _args "-DSPEC2=${_tau_SPEC2}")
 	endif()
 	add_test(NAME "${_test}"
-		COMMAND ${CMAKE_COMMAND} ${_args} -P "${TAU_GEN_VERB_CHECKER}")
+		COMMAND ${TAU_REPL_EXEC} ${CMAKE_COMMAND} ${_args}
+			-P "${TAU_GEN_VERB_CHECKER}")
 	set_tests_properties("${_test}" PROPERTIES TIMEOUT 300)
 	tau_test_mark_compile("${_test}")
 	tau_repl_disable_skipped("${_test}")

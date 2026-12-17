@@ -11,7 +11,7 @@ function(add_strategy_export_test test_name test_cmd)
 	cmake_parse_arguments(PARSE_ARGV 2 _tau "" "" REQUIRES)
 	tau_repl_gate_case("test_repl-${test_name}" test_cmd)
 	add_test(NAME "test_repl-${test_name}"
-		COMMAND bash "${TAU_STRATEGY_EXPORT_CHECKER}"
+		COMMAND ${TAU_REPL_BASH} "${TAU_STRATEGY_EXPORT_CHECKER}"
 			"${TAU_RUN_FILE}" "${test_cmd}")
 	# The script's EXIT CODE is the verdict, not a pattern.
 	set_tests_properties("test_repl-${test_name}" PROPERTIES TIMEOUT 300)
