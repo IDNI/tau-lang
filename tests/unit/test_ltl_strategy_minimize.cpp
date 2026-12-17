@@ -288,4 +288,29 @@ TEST_SUITE("minimize_strategy") {
 		REQUIRE(a.has_value());
 		CHECK(a.value().num_states == 1);
 	}
+
+	// The refinement needs a round per length of chain of states with
+	// distinct futures: it polls the limits of the command.
+	TEST_CASE("[MIN-15] the refinement ends at the time limit of the command") {
+		auto chain = [](size_t n) {
+			std::vector<std::vector<std::pair<std::string, size_t>>> e(n);
+			for (size_t s = 0; s + 1 < n; ++s) e[s].push_back({ "0", s + 1 });
+			return automaton(1, 0, std::move(e));
+		};
+		// control: within its limits the chain keeps every state
+		{
+			limits_scope command;
+			auto q = minimize_strategy(chain(10));
+			CHECK(q.num_states == 10);
+		}
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now()
+				- std::chrono::seconds(1);
+			try { (void) minimize_strategy(chain(5000)); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		CHECK(reached == limit_kind::time);
+	}
 }
