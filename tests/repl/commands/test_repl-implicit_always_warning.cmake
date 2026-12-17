@@ -164,19 +164,20 @@ add_repl_test(implicit_always_warning-repl_atom_beside_call_of_sometimes_is_refu
 add_repl_test(implicit_always_warning-repl_call_without_temporal_operator_is_refused
 	"q(x:sbf) := o1[t]:sbf = x. sat q(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
-# An atom at an absolute step passes the time check, so the scoping check
-# alone refuses it: beside the call, and hidden in the body of a definition
-# that calls one with sometimes, as written out. A body whose every atom
-# lies under a temporal operator scopes its call.
-add_repl_test(implicit_always_warning-repl_initial_atom_beside_call_of_sometimes_is_refused
-	"p(x:sbf) := F (o1[t]:sbf = x). sat (p(1:sbf) || o2[0]:sbf = 0) && G (o3[t]:sbf = 0)"
-	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
-add_repl_test(implicit_always_warning-repl_initial_atom_in_body_of_call_is_refused
+# An atom at an absolute step has the same value at every step, so it needs
+# no scope of its own: beside the call, and in the body of a definition that
+# calls one with sometimes, as written out. With o1 = 0 at every step the
+# alternative o2[0] = 0 alone makes the first formula hold. A part that reads
+# a relative step in such a body still needs a scope (below).
+add_repl_test(implicit_always_warning-repl_initial_atom_beside_call_of_sometimes_is_scoped
+	"p(x:sbf) := F (o1[t]:sbf = x). sat (p(1:sbf) || o2[0]:sbf = 0) && G (o1[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|%1: F" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_initial_atom_in_body_of_call_is_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[0]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
-	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
-add_repl_test(implicit_always_warning-repl_initial_atom_in_nested_body_of_call_is_refused
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|%1: F" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_initial_atom_in_nested_body_of_call_is_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[0]:sbf = x. s(x:sbf) := !r(x). sat s(1:sbf) && G (o3[t]:sbf = 0)"
-	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|%1: F" NO_TRACE)
 add_repl_test(implicit_always_warning-repl_atom_in_body_of_call_is_refused
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[t]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
 	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
@@ -199,14 +200,15 @@ add_repl_test(implicit_always_warning-repl_deep_static_unroll_is_scoped
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|Error" NO_TRACE)
 # A REPL line runs its commands in order: a formula is written out by the
 # definitions in force when its command runs, not by one the line states
-# after it. The sat below runs with the registered p, an atom at step 0
-# beside sometimes, and is refused as that formula written out is; with
-# the registered p under sometimes it is scoped.
+# after it. The sat below runs with the registered p, an atom at step 0, and
+# holds (o1[0] = 1); read with the p the line states after it, under
+# sometimes, it would not. With the registered p under sometimes it is
+# scoped.
 add_multiline_repl_test(implicit_always_warning-repl_definition_after_formula_is_not_read
-	"must be scoped by a temporal quantifier"
-	"p() := o1[0]:sbf = 1"
-	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := F (o1[t]:sbf = 1)"
-	FAIL_REGEX "%[0-9]+: [TF]")
+	"%[0-9]+: T[\r\n]"
+	"p() := o1[0]:sbf = 0"
+	"sat !p() && G (o1[t]:sbf = 1). p() := F (o1[t]:sbf = 1)"
+	FAIL_REGEX "%[0-9]+: F[\r\n]|must be scoped|semantic error")
 add_multiline_repl_test(implicit_always_warning-repl_registered_definition_is_read
 	"%[0-9]+: T[\r\n]"
 	"p() := F (o1[t]:sbf = 1)"
@@ -215,14 +217,14 @@ add_multiline_repl_test(implicit_always_warning-repl_registered_definition_is_re
 # A formula written twice in a line is read in each command by the
 # definitions in force when that command runs: the REPL reads each command
 # of a line after the commands before it ran. The first sat below runs with
-# the registered p under sometimes and is answered; the second runs after p
-# is stated again, an atom at step 0, and is refused as the formula written
-# out is.
+# the registered p under sometimes, which G o1[t] = 1 contradicts; the
+# second runs after p is stated again, an atom at step 0, and holds, as the
+# formula written out does.
 add_multiline_repl_test(implicit_always_warning-repl_same_formula_read_per_command
-	"%1: T[\r\n].*must be scoped by a temporal quantifier"
+	"%1: F[\r\n].*%2: T[\r\n]"
 	"p() := F (o1[t]:sbf = 1)"
-	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := o1[0]:sbf = 1. sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
-	FAIL_REGEX "%1: F|%2: T|%2: F")
+	"sat !p() && G (o1[t]:sbf = 1). p() := o1[0]:sbf = 0. sat !p() && G (o1[t]:sbf = 1)"
+	FAIL_REGEX "%1: T|%2: F|must be scoped|semantic error")
 # A definition command replaces the registered definition of its head when
 # it runs, before the commands after it: a call there is written out by the
 # new body, never read by the old one. Below, sat q() runs with
@@ -253,23 +255,24 @@ add_multiline_repl_test(implicit_always_warning-repl_spec_own_definition_wins_ov
 	FAIL_REGEX "too open|must be scoped|semantic error")
 # A history entry is read with the definitions in force when a command
 # uses it, not those in force when it was stored: the sat below runs with
-# p stated again, an atom at step 0, and is refused as the formula written
-# out is, whether the entry stands alone or inside a formula. With p stated
-# again under sometimes it is scoped.
+# p stated again, an atom at step 0, and holds as the formula written out
+# does, whether the entry stands alone or inside a formula; read with the p
+# under sometimes it was stored with, G o1[t] = 1 would contradict it. With
+# p stated again under sometimes it is scoped.
 add_multiline_repl_test(implicit_always_warning-repl_history_entry_read_with_definitions_in_force
-	"must be scoped by a temporal quantifier"
+	"%[0-9]+: T[\r\n]"
 	"p() := F (o1[t]:sbf = 1)"
-	"(p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
-	"p() := o1[0]:sbf = 1"
+	"!p() && G (o1[t]:sbf = 1)"
+	"p() := o1[0]:sbf = 0"
 	"sat %1"
-	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+	FAIL_REGEX "%[0-9]+: F[\r\n]|must be scoped|semantic error")
 add_multiline_repl_test(implicit_always_warning-repl_history_entry_in_formula_read_with_definitions_in_force
-	"must be scoped by a temporal quantifier"
+	"%[0-9]+: T[\r\n]"
 	"p() := F (o1[t]:sbf = 1)"
-	"(p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
-	"p() := o1[0]:sbf = 1"
+	"!p() && G (o1[t]:sbf = 1)"
+	"p() := o1[0]:sbf = 0"
 	"sat %1 && G (o5[t]:sbf = 0)"
-	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+	FAIL_REGEX "%[0-9]+: F[\r\n]|must be scoped|semantic error")
 add_multiline_repl_test(implicit_always_warning-repl_history_entry_read_with_scoped_definition_in_force
 	"%[0-9]+: T[\r\n]"
 	"p() := F (o1[t]:sbf = 1)"
