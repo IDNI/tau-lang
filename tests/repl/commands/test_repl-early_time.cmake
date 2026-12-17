@@ -785,11 +785,27 @@ add_repl_test(early_time-explicit_sat_bare_read_back_conjunct
 	"explicit (o1[t-1] = 0 && (G o2[t] = 0))"
 	"o1\\[t\\] = 0 && always o2\\[t\\+1\\] = 0"
 	FAIL_REGEX "not rewritten|${_after_refusal}" NO_TRACE)
+# the parse-time scoping check reads the argument of explicit_valid by the
+# clauses of its negation too: a bare read back that is a conjunct of the
+# negation passes it, also when the root is the negation, and is written
+# with its start (shifted or guarded)
+add_repl_test(early_time-explicit_valid_bare_read_back_under_negation
+	"explicit_valid !(o1[t-1] = 0 && (G o2[t] = 0))"
+	"o1\\[t\\] = 0|\\[t > 0\\] -> o1\\[t-1\\] = 0"
+	FAIL_REGEX "not rewritten|must be scoped|semantic error|${_after_refusal}"
+	NO_TRACE)
+# control: valid itself still reads its formula as written, where the bare
+# read back stands beside G unscoped
+add_repl_test(early_time-valid_bare_read_back_conjunct_still_refused
+	"valid (o1[t-1] = 0 && (G o2[t] = 0)) -> (G o3[t] = 0)"
+	"must be scoped by a temporal quantifier \\(value=o1\\[t-1\\]"
+	FAIL_REGEX "%1: [TF]" NO_TRACE)
 # control: read as valid, a bare read back on the left of -> inside a
-# disjunction is no top-level conjunct and is still refused
+# disjunction is no conjunct of the negation, so no reading scopes it: the
+# scoping check refuses it, as it does the same alternative read as sat
 add_repl_test(early_time-explicit_valid_refuses_bare_read_back_in_alternative
 	"explicit_valid ((o2[t-1] = 0) || (G o3[t] = 0)) -> (G o1[t] = 0)"
-	"not rewritten: a read back beside a statement, outside it"
+	"must be scoped by a temporal quantifier \\(value=o2\\[t-1\\]"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # a path operator read with both polarities, under <->, ^^ or the condition
 # of ?:, or read negated on the left of <-, is refused under a guard
