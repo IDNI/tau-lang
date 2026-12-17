@@ -3397,6 +3397,12 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<tref> r;
+	// The enumeration reads the indexes a rule step gives as numbers: the
+	// shift hook folds `n - 1` at n = 2 to 1, and does not take a step to
+	// an index below 0. Hooks on whatever the caller's setting, so that a
+	// caller writing calls out with the hooks off (check_spec_time) gets
+	// the value the decision reads.
+	use_hooks_guard<node> hooks_on(true);
 	// Only the rules the call reaches decide it: another relation's rule
 	// would move the first enumerated index, or fail the cycle check.
 	const rr<node> nso_rr = call_sig
