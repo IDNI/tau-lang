@@ -555,16 +555,25 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// which neither get_bf nor get_wff takes: nf_cmd_arg offers it first,
 	// and every other command that takes one applies it (get_any). It is
 	// read the same way here, and is then the bf or the wff it stands for.
+	// Type inference hands the call over wrapped (wff > wff_ref > ref, or
+	// bf > bf_ref > ref), and a history entry keeps it so: the wrappers
+	// are looked through, or the call is substituted into unapplied.
 	const tref arg = t.second();
 	const bool is_call = tau::get(arg).is(tau::history)
 		? [&] { auto h = history_retrieve(arg, true);
-			return h && tau::get(h.value().first->get()).is(tau::ref); }()
-		: tau::get(arg).is(tau::ref);
+			return h && unwrap_to_ref<node>(h.value().first->get()); }()
+		: unwrap_to_ref<node>(arg) != nullptr;
 	tref in = nullptr;
 	bool bf_in = false;
 	if (is_call) {
 		in = get_any(arg);
 		if (!in) return nullptr;
+		// a function call read as a formula is applied to a term left
+		// under the formula's wrapper (wff > wff_ref > bf): it is that
+		// term, as normalize reads it
+		if (tau::get(in).is(tau::wff))
+			if (tref term = tt(in) | tau::wff_ref | tau::bf | tt::ref;
+				term) in = term;
 		bf_in = tau::get(in).is(tau::bf);
 		if (!bf_in && !tau::get(in).is(tau::wff)) return invalid_argument();
 	} else {

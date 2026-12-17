@@ -279,9 +279,18 @@ add_repl_test(substitution_cmd-call_wff "p(x) := x = 0. s p(a) [a / b]"
 add_repl_test(substitution_cmd-call_history_wff
 	"p(x) := x = 0. p(a). s %1 [a / b]" ": b = 0"
 	FAIL_REGEX "${_subst_call_fail}")
+# Inference hands the call over wrapped as a formula (wff > wff_ref > ref),
+# and the history keeps it so: it is still applied, not substituted into as
+# the call f(b).
+add_repl_test(substitution_cmd-call_history_bf
+	"f(x) := x'. f(a). s %1 [a / b]" "%2: b'"
+	FAIL_REGEX "${_subst_call_fail}|f\\(b\\)")
 # the control: a term that is no call keeps its answer
 add_repl_test(substitution_cmd-call_control_bf "f(x) := x'. a'. s %1 [a / b]"
 	": b'" FAIL_REGEX "${_subst_call_fail}")
+# the control: a call without a definition stays the call
+add_repl_test(substitution_cmd-call_control_undefined "s p(a) [a / b]"
+	"%1: p\\(b\\)" FAIL_REGEX "${_subst_call_fail}")
 
 # A replacement without annotation takes the type of the term it replaces,
 # also when it replaces the whole input and no typed term is left beside it.
