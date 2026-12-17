@@ -415,10 +415,54 @@ TEST_SUITE("far fixed steps: the run side") {
 		CHECK( take_pending_report().nodes().empty() );
 	}
 
+	// A give-up injected past the warm-up comes after the step provider
+	// solved the step spec, which then holds the run-side executable of
+	// the registered part: what that solve noted goes with the dropped
+	// attempt, so the run notes what the run with the run side off notes.
+	// Each solve of a part notes a warning no other solve repeats.
+	TEST_CASE("a dropped attempt's solve of a far part leaves no note") {
+		const char* spec = "always (o1[t]:bv[1] = o1[t-1]:bv[1] && "
+			"o1[40]:bv[1] = 1).";
+		const int_t giveup = 43;
+		const size_t steps = static_cast<size_t>(giveup) + 1;
+		struct note_hook {
+			note_hook() {
+				continuation_run_inject_note = true;
+				continuation_run_injected_notes = 0;
+			}
+			~note_hook() { continuation_run_inject_note = false; }
+			note_hook(const note_hook&) = delete;
+			note_hook& operator=(const note_hook&) = delete;
+		} hook;
+		auto injected = []() {
+			return count_of(messages_of(take_pending_report()),
+				"an injected note of a step question");
+		};
+		std::vector<std::string> off, force;
+		size_t off_notes = 0, force_notes = 0;
+		{
+			run_hooks h(continuation_schedule_setting::off);
+			(void) take_pending_report();
+			off = run_of(spec, steps);
+			off_notes = injected();
+		}
+		{
+			run_hooks h(continuation_schedule_setting::force, giveup);
+			(void) take_pending_report();
+			force = run_of(spec, steps);
+			force_notes = injected();
+			CHECK( continuation_run_engaged > 0 );
+			CHECK( continuation_run_demoted == 1 );
+		}
+		CHECK( force == off );
+		CHECK( off_notes > 0 );
+		CHECK( force_notes == off_notes );
+	}
+
 	// An error raised before any registered part is read (a step after a
 	// stop midway, through the API's step(values), which step() checks
-	// first) is HEAD's own: the attempt keeps it, and no part is built
-	// step by step for it.
+	// first) is the step-by-step path's own: the attempt keeps it, and no
+	// part is built step by step for it.
 	TEST_CASE("an error before any part is read takes nothing back") {
 		run_hooks h(continuation_schedule_setting::force);
 		io_context<node_t> ctx;
@@ -439,9 +483,9 @@ TEST_SUITE("far fixed steps: the run side") {
 	}
 
 	// An update that revises a registered part takes its step-by-step
-	// executable back at the commit, as HEAD holds it: the update reports
-	// what it reports with the run side off, nothing of the build, and
-	// the run goes on as it does off.
+	// executable back at the commit, as the step-by-step path holds it:
+	// the update reports what it reports with the run side off, nothing
+	// of the build, and the run goes on as it does off.
 	TEST_CASE("an update commit builds without a trace") {
 		const char* spec = "always (o1[t]:bv[1] = o1[t-1]:bv[1] && "
 			"o1[40]:bv[1] = 1).";

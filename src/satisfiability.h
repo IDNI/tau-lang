@@ -225,6 +225,11 @@ inline size_t continuation_run_attempt_nodes = size_t{ 1 } << 14;
 /// back is made to fail.
 inline int_t continuation_run_inject_giveup = -1;
 inline bool continuation_run_inject_demote_fail = false;
+/// A note hook of the tests: whether each part the default step provider
+/// solves notes a warning of its own, numbered by the count of such notes
+/// so far, which no other solve repeats.
+inline bool continuation_run_inject_note = false;
+inline size_t continuation_run_injected_notes = 0;
 
 /// Why a part takes the step-by-step executable; indexes
 /// `continuation_run_fallback`.
@@ -336,7 +341,9 @@ struct far_attempt_budget {
 /**
  * @brief A scope of an attempt of the run side in which it asks a question
  * the step-by-step executable never leads to: one on a part's window-sized
- * formula. The pending reports the scope adds are moved to @p aside, which
+ * formula or its run-side executable, or on a step spec that holds one
+ * (the provider's solve of that part, the zero checks and the fallback
+ * solve of the step). The pending reports the scope adds are moved to @p aside, which
  * the attempt keeps when it is kept and drops with it otherwise, so no
  * note of such a question is put back after the redo
  * (restore_unrepeated). A scope a limit unwinds moves them there as well.
