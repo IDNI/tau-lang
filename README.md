@@ -6124,6 +6124,17 @@ o1 : tau := out console
 sensor : bv[8] := in file("samples.in")
 ```
 
+A type or a direction that type inference finds for a stream lasts for the
+command line it is found in; the next line infers it again, so an earlier
+question never changes the meaning of a later one. What lasts in a session is
+what a line defines: a stream declaration (with its type and direction), a
+definition in force (with the types of the streams it uses; a definition
+replaced since no longer counts) and an ADT type. A stored formula (`%1`)
+keeps the types written in it. After `sat G o[t]:bv[1] = 0`,
+`sat G (o[t] != 0 && o[t] != 1)` reads `o` with the default type, as in a
+fresh session; after `o : bv[1] := out console` it reads `o` as `bv[1]`. A
+declaration without a type (`o := out console`) gives the stream none.
+
 ## **Memory related commands**
 
 The results that are formulas or terms are stored in the REPL memory, the `T`

@@ -2724,6 +2724,32 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	if (!bound) {
 		*defs.get_io_context() = io_before;
 		*defs.get_global_scope() = scope_before;
+		// The parse registered the name of each type the line declares
+		// (names) before the declaration was checked: `type
+		// P={a:sbf,a:sbf}` is refused for its duplicate member only when
+		// the line is typed. A line that is not read keeps no such name,
+		// so `(P)` is still a variable on the next line; a type the
+		// session declared before stays.
+		std::function<void(tref)> forget = [&](tref p) {
+			const auto& pt = tau_parser::tree::get(p);
+			if (!pt.is_nt()) return;
+			if (pt.get_nt() == tau_parser::new_type_name) {
+				const auto loc = pt.get_location();
+				const std::string name =
+					filt.substr(loc[0], loc[1] - loc[0]);
+				if (std::ranges::none_of(type_defs,
+					[&](const htref& hd) {
+						return dict(tt(hd->get())
+							| tau::new_type_name
+							| tt::data) == name;
+					}))
+					for (auto& [_, values] : names.values)
+						values.erase(name);
+				return;
+			}
+			for (tref c : pt.get_children()) forget(c);
+		};
+		forget(t);
 		if (!r.has_error())
 			r.error(code::parse_error, messages::failed_to_parse_spec);
 		// eval()'s own result<int> return carries REPL quit codes, not
@@ -3494,6 +3520,16 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		auto req = *pending;
 		pending.reset();
 		error = false;
+		// A value a suspended run reads, and the end of the run, are
+		// commands of their own: what they leave in the session's stream
+		// types and directions is dropped as after a line (a value of
+		// type tau is read as a specification, and records its streams).
+		const stream_types_before before = save_stream_types();
+		struct forget_on_exit {
+			repl_evaluator& e;
+			const stream_types_before& b;
+			~forget_on_exit() { e.forget_inferred_stream_types(b); }
+		} forget{ *this, before };
 		bool stop = run_abort_
 			|| (quit_answer
 				&& (req.kind == pending_request::continue_or_quit
@@ -3686,6 +3722,11 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	// of the passes that may name it, so the set is cleared before it.
 	finite_trace_warned().clear();
 	std::vector<size_t> lengths;
+	// A type or a direction that inference finds for a stream lasts as
+	// long as the commands of this line: an earlier question must not
+	// change the meaning of a later one. A declaration of the stream, and
+	// a definition that uses it, keep theirs.
+	stream_types_before before = save_stream_types();
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
 	tref cli = make_cli(src, &lengths).value_or(nullptr);
@@ -3707,12 +3748,21 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	htref cli_pin = cli ? tau::geth(cli) : htref{};
 	auto tau_spec = tt(cli);
 	int quit = 0;
+	bool reset = false;
 	if (tau_spec) {
 		// the same commands as written, in the same order
 		htref aw_pin = cli_as_written_;
 		trefs aw = aw_pin ? (tt(aw_pin->get()) || tau::cli_command
 			|| tt::refs) : trefs{};
 		const auto commands = (tau_spec || tau::cli_command)();
+		for (const auto& cmd : commands) {
+			const size_t nt = cmd | tt::only_child | tt::nt;
+			if (nt == tau::reset_cmd) reset = true;
+			if (nt == tau::def_rr_cmd || nt == tau::def_input_cmd
+				|| nt == tau::def_output_cmd)
+					add_stream_names((cmd | tt::only_child).value(),
+						before.kept);
+		}
 		// the sum of the lengths, once for the line, not once per command
 		const long double total = reading_total(lengths, commands.size());
 		for (size_t i = 0; i < commands.size(); ++i) {
@@ -3724,7 +3774,109 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 		cmd_as_written_ = nullptr;
 		cmd_text_.clear();
 	} else if (!error) return 2;
+	// A reset cleared the session on purpose.
+	if (!reset) forget_inferred_stream_types(before);
 	return quit;
+}
+
+/** @internal @copydoc repl_evaluator::save_stream_types @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+typename repl_evaluator<BAs...>::stream_types_before
+	repl_evaluator<BAs...>::save_stream_types() const
+{
+	auto& defs = definitions<node>::instance();
+	auto& ctx = *defs.get_io_context();
+	stream_types_before before{ ctx.types, ctx.inputs, ctx.outputs,
+		*defs.get_global_scope(), {}, {} };
+	for (const auto& kv : before.scope)
+		before.pins.push_back(tau::geth(kv.first));
+	return before;
+}
+
+/** @internal @copydoc repl_evaluator::add_stream_names @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::add_stream_names(tref t,
+	std::set<std::string>& names)
+{
+	// the stream a declaration names (a bare name, not a variable)
+	if (t && (tau::get(t).is(tau::def_input_cmd)
+		|| tau::get(t).is(tau::def_output_cmd)))
+			t = tt(t) | tt::first | tt::ref;
+	if (t && (tau::get(t).is(tau::input_def)
+		|| tau::get(t).is(tau::output_def)))
+		if (tref name = tau::get(t).first(); name)
+			names.insert(tau::get(name).to_str());
+	// the streams a definition uses
+	auto collect = [&](tref v) {
+		if (tau::get(v).is(tau::variable) && is_io_var<node>(v))
+			names.insert(get_var_name<node>(v));
+		return true;
+	};
+	if (t) pre_order<node>(t).visit(collect);
+}
+
+/** @internal @copydoc repl_evaluator::forget_inferred_stream_types @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::forget_inferred_stream_types(
+	const stream_types_before& before)
+{
+	auto& defs = definitions<node>::instance();
+	auto& ctx = *defs.get_io_context();
+	// What the session defines: the declared streams and the streams the
+	// definitions in force use. A definition replaced since no longer
+	// counts. The members of a tuple stream are named <root>.<member>;
+	// tuple streams keep their members.
+	std::set<std::string> session;
+	for (const htref& d : io_defs) add_stream_names(d->get(), session);
+	for (const htref& d : rr_defs) add_stream_names(d->get(), session);
+	for (const auto& [sid, layout] : ctx.adt_streams)
+		session.insert(dict(sid));
+	auto in = [](const std::set<std::string>& names, tref var) {
+		const std::string name = get_var_name<node>(var);
+		return names.contains(name)
+			|| names.contains(name.substr(0, name.find('.')));
+	};
+	// The internal streams of a run (reserved names) stay registered for
+	// the text the run parses later.
+	auto reserved = [](tref var) {
+		return is_reserved_stream_name(get_var_name<node>(var));
+	};
+	// A stream the session defines keeps the entry this line gave it if
+	// the line declared or defined it, and the entry it had before the
+	// line otherwise; every other stream has no entry after the line, so
+	// a declaration without a type gives the stream none. Only an
+	// internal stream of a run takes a new entry from a line that neither
+	// declares nor defines it. Entries of other variables stay as the
+	// line left them.
+	auto put_back = [&](auto& now, const auto& old, auto key) {
+		std::remove_cvref_t<decltype(now)> next;
+		for (const auto& [var, value] : now)
+			if (!is_io_var<node>(key(var))) next.emplace(var, value);
+		for (const auto& [var, value] : old) {
+			tref v = key(var);
+			if (is_io_var<node>(v) && (in(session, v) || reserved(v))
+				&& !in(before.kept, v))
+					next.emplace(var, value);
+		}
+		for (const auto& [var, value] : now) {
+			tref v = key(var);
+			if (!is_io_var<node>(v)) continue;
+			if (in(before.kept, v) ? in(session, v) || reserved(v)
+				: reserved(v) && !old.contains(var))
+					next.insert_or_assign(var, value);
+		}
+		now = std::move(next);
+	};
+	auto of_handle = [](const htref& h) { return h->get(); };
+	put_back(ctx.types, before.types, of_handle);
+	put_back(ctx.inputs, before.inputs, of_handle);
+	put_back(ctx.outputs, before.outputs, of_handle);
+	// get_global_scope() merges in the stream types kept above
+	auto& scope = *defs.get_global_scope();
+	put_back(scope, before.scope, [](tref t) { return t; });
 }
 
 /** @internal @copydoc repl_evaluator::eval_whole @endinternal */
