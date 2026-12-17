@@ -790,6 +790,27 @@ TEST_SUITE("table_step_provider") {
 			!= std::string::npos);
 	}
 
+	// A self-lookback carrier atom names one variable (two free-var nodes),
+	// so it is solved per edge like a data atom, not refused as "several
+	// variables". The o1 = i1 test above is the control: it still has no
+	// flag slot.
+	TEST_CASE("a carrier output self-lookback atom: table is built"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		std::string ct = carrier_type_str();
+		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
+		std::string spec = "G(o1[t]" + ct + " != o1[t-1]" + ct + ").";
+		io_context<node_t> ctx;
+		ctx.add_output("o1", carrier_tid, std::make_shared<vector_output_stream>());
+		tref fm = parse_against(ctx, spec);
+		REQUIRE(fm != nullptr);
+		auto r = solve_ltl_aba<node_t>(fm);
+		REQUIRE(r.has_value());
+		REQUIRE(r.value());
+		auto table = make_table_provider<node_t>(*r.value());
+		CHECK(table.has_value());
+	}
+
 	// Disequalities over an atomless type make an edge eligible for the
 	// direct decode; an equality does not.
 	TEST_CASE("direct decode eligibility of an edge") {
