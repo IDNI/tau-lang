@@ -533,6 +533,25 @@ add_repl_test(definitions-fixed_point_unrelated_initial_condition
 add_repl_test(definitions-fixed_point_unrelated_cycle
 	"${_rec_alt}. c[n](y) := c[n](y) || y = 0. n h(1) fallback first" ": F")
 
+# sat and valid decide a fixed point call as normalize reads it. Their time
+# check writes the calls out with the hooks off; the enumeration there
+# refused the index of a step as no number (value=g[2-1](y)), and the
+# command gave no verdict while normalize gave y = 0.
+set(_rec_or "g[n](x) := g[n-1](x) || x = 0. g[0](x) := F")
+add_repl_test(definitions-fixed_point_call_sat
+	"${_rec_or}. sat g(y)" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "calculate_fixed_point|rror" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_call_valid_as_normalized
+	"${_rec_or}. valid g(y) <-> y = 0" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "calculate_fixed_point|rror" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_fallback_call_sat
+	"f[0](x) := x = 0. f[n](x) := f[n-1](x). sat (f(y) fallback T) && z = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "calculate_fixed_point|rror" TIMEOUT 60)
+# a term call: g alternates 0, 1, ..., and its last value is 1
+add_repl_test(definitions-fixed_point_term_call_valid
+	"g[0](x) := 0. g[n](x) := g[n-1](x)'. valid (g(y) fallback last) = 1"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "calculate_fixed_point|rror" TIMEOUT 60)
+
 # A definition without arguments (issue #196): k() takes its type from its
 # atom or its definition, as a call with arguments takes it from them. Left
 # untyped, it never matched the typed head of k and was answered F.
