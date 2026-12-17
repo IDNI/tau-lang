@@ -3682,10 +3682,11 @@ static bool mentions_input_stream(tref part, const std::string& name) {
  * folded by the syntactic simplification, so `expression_paths` enumerates
  * one path per such guard. When `interpreter::definitional_propagation` is
  * on: normalize @p part_at_t once, substitute every top-level `o = c` with c
- * a constant, simplify, and repeat until no new constant appears. A
- * top-level `o = c` holds in every solution, so the result is equivalent
- * and its solutions, extended by @p propagated (bf(o) -> bf(c)), are exactly
- * the original ones. Returns @p part_at_t unchanged when the switch is off.
+ * a constant and o no input, simplify, and repeat until no new constant
+ * appears. A top-level `o = c` holds in every solution, so the result is
+ * equivalent and its solutions, extended by @p propagated (bf(o) -> bf(c)),
+ * are exactly the original ones. Returns @p part_at_t unchanged when the
+ * switch is off.
  * @param part_at_t Step formula, phrased at the step's time point.
  * @param propagated Out: receives each substituted bf(o) -> bf(c).
  * @return The propagated formula (a round that does not normalize stops the
@@ -3732,6 +3733,13 @@ result<tref> propagate_step_definitions(tref part_at_t,
 			if (lc == rc) continue;
 			tref vbf = lc ? rbf : lbf;
 			if (!tau::get(vbf).child_is(tau::variable)) continue;
+			// An input is no definition: the step reads its value and
+			// the spec only tests it. Substituted away, an input `i = c`
+			// (an alternative `i2[t] = 7 && o1[t] = 7` of a revised part)
+			// would hide the input from those the step reads
+			// (appear_within_lookback), and the solver would return
+			// i = c as a value to write.
+			if (tau::get(vbf).is_input_variable()) continue;
 			// The constant may still be an unevaluated term of the
 			// algebra: fold it before it is substituted and reported.
 			TAU_TRY(tref cbf, normalize_ba<node>(lc ? lbf : rbf));
