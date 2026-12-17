@@ -74,6 +74,37 @@ inline std::string_view near_command_word(std::string_view word) {
 	return {};
 }
 
+/// The first word of a command, when an argument follows it.
+struct command_head {
+	size_t begin = 0, end = 0; ///< the word, as offsets of the text
+	bool argument = false;     ///< a space, then what can start an argument
+};
+
+/// The first word (letters and `_`) of `text`, and whether an argument
+/// follows it. A word followed by an operator, as in `help = 0`, starts a
+/// formula, not a command; `!` starts an argument (`sat !F`) unless it
+/// spells `!=`, `!<` or `!>`.
+inline command_head command_head_of(std::string_view text) {
+	command_head h;
+	const size_t b = text.find_first_not_of(" \t\r\n");
+	if (b == std::string_view::npos) return h;
+	size_t e = b;
+	while (e < text.size() && (std::isalpha(
+		static_cast<unsigned char>(text[e])) || text[e] == '_')) ++e;
+	h.begin = b, h.end = e;
+	if (e == b || e >= text.size() || (text[e] != ' ' && text[e] != '\t'))
+		return h;
+	const size_t n = text.find_first_not_of(" \t", e);
+	if (n == std::string_view::npos) return h;
+	const char c = text[n];
+	if (c == '!') h.argument = n + 1 < text.size()
+		&& std::string_view("=<>").find(text[n + 1])
+			== std::string_view::npos;
+	else h.argument = std::string_view("=<>&|^+-*/%'.:)").find(c)
+		== std::string_view::npos;
+	return h;
+}
+
 /// The longest run of word characters, or of white space, in `text`.
 /// std::regex matches a repeated character by recursion, one level per
 /// character, so a regex over a line with a very long run (a million-letter

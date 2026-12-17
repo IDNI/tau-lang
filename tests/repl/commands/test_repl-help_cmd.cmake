@@ -68,10 +68,20 @@ add_repl_test(help_set_names_zero_exceptions "help set"
 # the product of its letters; a warning says so instead of storing it
 # silently. A misspelled command gets the command's name in its hint.
 add_repl_test(help_cmd-unknown_topic_is_not_read_silently "help nonexistent"
-	"not as the command `help`" NO_FAIL_REGEX)
+	"command `help`" NO_FAIL_REGEX)
 add_repl_test(help_cmd-unknown_fragment_is_not_read_silently "fragment foo."
-	"not as the command `fragment`" NO_FAIL_REGEX)
+	"command `fragment`" NO_FAIL_REGEX)
 add_repl_test(help_cmd-misspelled_command_gets_a_hint "sta T."
 	"did you mean `sat`" NO_FAIL_REGEX)
 add_repl_test(help_cmd-a_product_of_variables_gets_no_warning "ab cd"
-	"abcd" FAIL_REGEX "not as the command|rror")
+	"abcd" FAIL_REGEX "command|rror")
+# The warning is about the word the user typed. A formula over a variable
+# whose name a command word begins, or over letters that spell one, names no
+# command and gets none; with charvar off `help nonexistent` is two
+# variables, and still not the command.
+add_repl_test(help_cmd-a_longer_name_is_no_command "helpful_2 = 0."
+	"helpful_2 = 0" FLAGS --charvar=false FAIL_REGEX "command|rror")
+add_repl_test(help_cmd-spelled_out_letters_are_no_command "h e l p x = 0."
+	"helpx = 0" FAIL_REGEX "command|rror")
+add_repl_test(help_cmd-unknown_topic_without_charvar "help nonexistent"
+	"command `help`" FLAGS --charvar=false NO_FAIL_REGEX)
