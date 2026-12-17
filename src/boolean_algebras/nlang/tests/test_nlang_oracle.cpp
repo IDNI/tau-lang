@@ -356,23 +356,24 @@ TEST_CASE("nlang-http-timeout stops a request before a later time limit") {
 // still needed fails at once here, which is an error, not a part.
 TEST_CASE("a split of a disjunction is a proper part or an error") {
 	failing_endpoint endpoint;
-	auto split = [](const std::string& text) {
-		auto fm = parse_nlang_grammar(text);
-		REQUIRE( fm.has_value() );
-		return nlang_splitter(nlang_ba::from_fm(*fm), splitter_type::lower);
+	using F = nlang_ba::formula;
+	auto split = [](const nlang_ba::fptr& fm) {
+		return nlang_splitter(nlang_ba::from_fm(fm), splitter_type::lower);
 	};
-	for (const char* text : { "(nothing) or (it is raining)",
-		"(it is raining) or (nothing)",
-		"(it is raining) or (it is raining)" })
+	// A literal folds these when it is read; a decomposition by the oracle
+	// still builds them raw, so the splitter is given the raw trees.
+	const auto rain = F::mk_atom("it is raining");
+	for (const auto& fm : { F::mk_or(F::mk_bot(), rain),
+		F::mk_or(rain, F::mk_bot()), F::mk_or(rain, rain) })
 	{
-		CAPTURE( text );
-		auto s = split(text);
+		CAPTURE( fm->to_string() );
+		auto s = split(fm);
 		CHECK( (s.has_error() || !is_nlang_zero(s.value())) );
 		if (s.has_value())
-			CHECK( s.value().to_string() != nlang_ba::from_fm(
-				*parse_nlang_grammar(text)).to_string() );
+			CHECK( s.value().to_string() != fm->to_string() );
 	}
-	auto two = split("(it is raining) or (it is snowing)");
+	auto two = split(*parse_nlang_grammar(
+		"(it is raining) or (it is snowing)"));
 	REQUIRE( two.has_value() );
 	CHECK( two.value().to_string() == nlang_ba{ "it is raining" }.to_string() );
 }
@@ -574,8 +575,11 @@ TEST_CASE("the printed text of a value reads back as the same value") {
 		CAPTURE( text );
 		auto atom = F::mk_atom(text);
 		auto other = F::mk_atom("it rains");
+		// Each tree is one the operators build: a literal is read through
+		// them, so a raw tree they would fold (`(a) and (a)`) reads back
+		// as the folded value.
 		for (auto fm : { F::mk_not(atom), F::mk_and(atom, other),
-			F::mk_or(other, atom), F::mk_not(F::mk_and(atom, atom)) })
+			F::mk_or(other, atom), F::mk_not(F::mk_and(atom, other)) })
 		{
 			auto v = nlang_ba::from_fm(fm);
 			CAPTURE( v.to_string() );
