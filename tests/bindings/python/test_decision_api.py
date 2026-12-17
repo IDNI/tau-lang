@@ -102,9 +102,10 @@ def test_warm_ups_as_written():
 	read = r"o1\[t-2\][^ ]* at step 0 is a read before step 0"
 	refused(tau.sat(spec), read)
 	refused(tau.realizable(spec), read)
-	# the negation is a statement of its own beside the read back
+	# the negation, read in negation normal form, reads the same comparison
+	# before step 0 in the sometimes it turns the always statement into
 	refused(tau.valid("!((always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
-		"&& (sometimes o2[t-1] = 0))."), "not supported yet")
+		"&& (sometimes o2[t-1] = 0))."), read)
 	refused(tau.unsat_core(spec, realizability=False), read)
 	refused(tau.get_interpreter("always (o2[t] = 1 && o1[t-2] = o1[t-2])."),
 		read)

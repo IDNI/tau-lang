@@ -5138,9 +5138,11 @@ TEST_SUITE("Data game strategy") {
 	// Refining the abstraction's strategy for this spec, which the data
 	// game shows unrealizable, did not finish. The library keeps the types
 	// of the streams it has seen, so the names are this test's own. Every
-	// statement starts at step 0, so the always covers the whole body and
-	// the guards [t > 1] and [t > 0] keep the reads back from step 0: the
-	// spec means what it meant when each clause started at its lookback.
+	// statement starts at step 0: the guards [t > 1] and [t > 0] keep each
+	// read back from reading before step 0, and the always asks
+	// o73[t]' = 0 at steps 0 and 1 too, which the start of the always part
+	// at its lookback of 2 left free. That only constrains an output
+	// further, so the spec stays unrealizable.
 	TEST_CASE("a run the data game proves unrealizable is refused at once") {
 		auto t0 = std::chrono::steady_clock::now();
 		auto ir = api<node_t>::get_interpreter(std::string(
