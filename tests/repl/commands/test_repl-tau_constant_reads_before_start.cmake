@@ -9,6 +9,11 @@
 # revision that compared two values of `u` reading the run before their step
 # 0 stopped there and performed no update.
 #
+# The zero test of a Tau constant is unrealizability with the inputs universal
+# and the past chosen by the system: an input read at a fixed step before step
+# 0 is a value the system chooses as well, on the safety pipeline and in the
+# game alike.
+#
 
 include(add_repl_test)
 include(tau_repl_pack)
@@ -21,6 +26,15 @@ function(before_start_test name cmd verdict)
 	add_repl_test(tau_constant_reads_before_start-${name} "${cmd}"
 		"%1: ${verdict}[\r\n]" NO_TRACE
 		FAIL_REGEX "${_before_start_fail}" REQUIRES ltlsynt bv)
+endfunction()
+
+# before_start_verdict_test(<name> <cmd> <verdict> <wrong>): as
+# before_start_test, failing on the verdict <wrong> too
+function(before_start_verdict_test name cmd verdict wrong)
+	add_repl_test(tau_constant_reads_before_start-${name} "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE
+		FAIL_REGEX "${_before_start_fail}|%1: ${wrong}[\r\n]"
+		REQUIRES ltlsynt bv)
 endfunction()
 
 # The second disjunct holds when the system keeps o2 at the value it chose
@@ -45,26 +59,44 @@ before_start_test(input_or_guarded_copy
 before_start_test(input_or_input_copy
 	"valid {always (i1[t]:bv[1] = 0) || always (i2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
 	T)
-# An input read before step 0 is the environment's, played like any other
-# step, so the system sees it from step 0 on. The held copy of a fixed step
-# before step 0 does not parse, and the answer was UNKNOWN. Here the system
-# keeps o2 at the input read, whatever it is, so the constant is not 0.
+# The held copy of a fixed step before step 0 does not parse, and the answer
+# was UNKNOWN. Here the system keeps o2 at the input read, so the constant is
+# not 0.
 before_start_test(input_or_input_before_start_copy
 	"valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
 	F)
-# The system has no say in i2, which the environment can set apart from the
-# input read before step 0: the constant is 0.
+# The system has no say in i2, which the environment can set apart from any
+# value of the input read before step 0: the constant is 0.
 before_start_test(input_or_input_vs_input_before_start
 	"valid {always (i1[t]:bv[1] = 0) || always (i2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
 	T)
+# The system chooses the input read before step 0, as the past of the
+# constant: it takes 0 and wins the first disjunct, whatever i2 does, so the
+# constant is not 0. The game read the input as the environment's and gave 0.
+before_start_verdict_test(input_before_start_or_input
+	"valid {always (i1[-1]:bv[1] = 0) || always (i2[t]:bv[1] = 0)}:tau = 0"
+	F T)
+# The same choice on the safety pipeline, which read the input universally.
+before_start_verdict_test(input_before_start_alone
+	"valid {always (i1[-1]:bv[1] = 0)}:tau = 0"
+	F T)
+# An update text that reads the input of the step before its own: it is not
+# 0, so an update with that text is not dropped as empty.
+before_start_verdict_test(input_before_start_beside_output
+	"valid {always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1)}:tau = 0"
+	F T)
+# Control on the safety pipeline: the system chooses the value before step 0
+# but not i2, which the environment sets apart from it, so the constant is 0.
+before_start_verdict_test(input_vs_input_before_start
+	"valid {always (i2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
+	T F)
 # A formula with no future operator holds at every step: its bare conjuncts
-# are invariants, which the hidden stream of the input read must not turn
-# into a formula read at step 0 only. The disjunction over the input i2, one
-# disjunct of which the system wins alone (o2 kept at 0), sends the formula to
-# the game, which the bare conjuncts alone would not do. o1 cannot both equal
-# the input read and change at every step while the environment keeps it, so
-# the invariant fails at some step and the constant is 0. Read at step 0 only,
-# the bare conjuncts would hold and the answer would be wrong (not 0).
+# are invariants. The disjunction over the input i2, one disjunct of which the
+# system wins alone (o2 kept at 0), sends the formula to the game, which the
+# bare conjuncts alone would not do. o1 cannot both equal the input read and
+# change at every step, so the invariant fails at some step and the constant
+# is 0. Read at step 0 only, the bare conjuncts would hold and the answer
+# would be wrong (not 0).
 before_start_test(bare_invariant_input_before_start
 	"valid {o1[t]:bv[1] = i1[-1]:bv[1] && o1[t]:bv[1] != o1[t-1]:bv[1] && (always (i2[t]:bv[1] = 0) || always (o2[t]:bv[1] = 0))}:tau = 0"
 	T)

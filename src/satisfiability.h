@@ -566,6 +566,28 @@ template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time = 0,
 	const bool output = false, const int_t clause_aw_warm_up = 0);
 
+/**
+ * @brief @p fm with each read of an input at a fixed step before step 0
+ * (`i1[-1]`) read as an output at that step: a value the system chooses.
+ *
+ * Such a read is in the text of a Tau constant only, as in an update: a
+ * specification and a run refuse it. The zero test of a Tau constant is
+ * unrealizability with the inputs universal and the past chosen by the
+ * system, and the past is every step before step 0, its inputs included: a
+ * Tau constant is a formula read at any position of a trace, and its value
+ * must not change when it is put into an update that reads the run's
+ * history there. So an input read before step 0 is decided as an output
+ * read before step 0 is: one value the system chooses before the play. The
+ * output gets a fresh name, one per stream and step, an output by its
+ * prefix, which no stream of @p fm has at any depth of its Tau constants.
+ * @tparam node Tree node type.
+ * @param fm Formula to decide; returned as it is when it reads no input
+ * before step 0.
+ * @return @p fm with those reads renamed.
+ */
+template <NodeType node>
+tref inputs_before_start_as_outputs(tref fm);
+
 
 /**
  * @brief Keep the warm-up of each clause of @p fm at its lookback as written.
