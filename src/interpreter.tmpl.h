@@ -6565,7 +6565,10 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 // held at k at every later step: a future operator in it is written with
 // past operators that count from k (`G a` as `H a && G a`), so a revision
 // that keeps the formula and reads it at a later step reads the steps since
-// k into it. The result reads no step before k through a past operator, so
+// k into it. A variable a quantifier binds is one value at every step: the
+// value of its body at a step is read with it free and bound again, and a
+// value h that reads it is refused, as the split would leave it free. The
+// result reads no step before k through a past operator, so
 // it starts at k as a specification starts at step 0. A running
 // specification reads the steps since it started, which for one a revision
 // installed is that revision's step: its past operators already read the
@@ -6597,6 +6600,7 @@ struct fold_run_history {
 	// it reads unknown, or when the user's time or memory budget runs out
 	// first (`failure` says which).
 	tref operator()(tref fm) {
+		note_binders(fm);
 		tref out = split(fm);
 		return exhausted ? nullptr : out;
 	}
@@ -6607,6 +6611,7 @@ struct fold_run_history {
 	// (stopped()).
 	tref value_at(tref fm, int_t j) {
 		if (stopped()) return nullptr;
+		note_binders(fm);
 		tref v = at(fm, j);
 		return exhausted ? nullptr : v;
 	}
@@ -6656,6 +6661,31 @@ private:
 	bool inside = false;
 	// the last reading took T for such a value it had no choice for
 	bool unchosen_inside = false;
+	// the variables a quantifier of the formula read binds
+	std::set<tref> binders;
+	void note_binders(tref fm) {
+		for (tref q : tau::get(fm).select_all(is_quantifier<node>))
+			binders.insert(tau::get(q).first());
+	}
+	// whether @p f reads one of `binders` that no quantifier in it binds,
+	// those in @p inner binding the node read; @p clean holds the nodes
+	// found reading none with none bound around them
+	bool reads_binder(tref f, std::vector<tref>& inner,
+		std::set<tref>& clean) const
+	{
+		if (inner.empty() && clean.contains(f)) return false;
+		if (binders.contains(f)
+			&& std::ranges::find(inner, f) == inner.end()) return true;
+		const auto& t = tau::get(f);
+		const bool q = is_quantifier<node>(f);
+		if (q) inner.push_back(t.first());
+		bool hit = false;
+		for (size_t i = q ? 1 : 0; !hit && i < t.children_size(); ++i)
+			hit = reads_binder(t.child(i), inner, clean);
+		if (q) inner.pop_back();
+		if (!hit && inner.empty()) clean.insert(f);
+		return hit;
+	}
 
 	// @p x read from start on, split on the values it leaves open. With
 	// h_1 ... h_n those values, x is the disjunction, over every choice c
@@ -6822,6 +6852,10 @@ private:
 		case tau::wff_release:
 			v = future_at(fm, nt, kids, j);
 			break;
+		case tau::wff_ex: case tau::wff_all:
+			v = has_temporal(fm) ? quantified_at(nt == tau::wff_ex,
+				kids[0], kids[1], j) : state_at(fm, j);
+			break;
 		default:
 			if (nt && is_temporal(nt)) fail("a path quantifier or a "
 				"semantic negation reads the steps before");
@@ -6832,6 +6866,27 @@ private:
 		v = constant(v);
 		at_memo.emplace(std::make_pair(fm, j), v);
 		return v;
+	}
+
+	// `ex x φ` or `all x φ` at step j < start, φ with a temporal
+	// operator. x is one value at every step, so the value of φ at j, read
+	// with x left free, is bound by the quantifier again; the binder is
+	// eliminated when no temporal operator is left in it.
+	tref quantified_at(bool exists, tref var, tref body, int_t j) {
+		tref b = at(body, j);
+		if (!b || is_T(b) || is_F(b)) return b;
+		if (!tau::get(b).find_top([&](tref n) { return n == var; }))
+			return b;
+		tref q = exists ? tau::build_wff_ex(var, b, false)
+			: tau::build_wff_all(var, b, false);
+		if (has_temporal(q)) return q;
+		auto n = normalize_non_temp<node>(q);
+		if (!n.has_value() || !n.value()) {
+			fail("a quantifier read at a step before could not be "
+				"decided");
+			return nullptr;
+		}
+		return n.value();
 	}
 
 	// The value of an atom that reads a sample the run does not have, a
@@ -7075,6 +7130,15 @@ private:
 				: tau::build_wff_trigger(phi, done[1]);
 			if (since ? is_F(h) : is_T(h)) return from_here;
 			if (!is_T(h) && !is_F(h) && !same_at_every_step(h)) {
+				// the formula is split on h outside every quantifier,
+				// where a variable one binds would stand free
+				std::vector<tref> inner;
+				std::set<tref> clean;
+				if (!binders.empty() && reads_binder(h, inner, clean)) {
+					fail("a value the steps before leave open reads "
+						"a quantified variable");
+					return nullptr;
+				}
 				if (in_value) inside = true;
 				if (auto it = choice.find(fm); it != choice.end())
 					h = it->second ? tau::_T() : tau::_F();
