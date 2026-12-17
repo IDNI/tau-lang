@@ -659,8 +659,10 @@ add_repl_test(early_time-explicit_call_like_text_typed_by_inference
 	"explicit (G o2[t-1] = 0) && (G o1[t]:nlang = { h(0) })"
 	"always o2\\[t\\] = 0 && always o1\\[t\\+1\\](:nlang)? = \\{ h\\(0\\) \\}(:nlang)?\\.[\r\n]"
 	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE REQUIRES nlang)
+# (h is defined: a call of no definition leaves the constant open, and it is
+# refused as a constant that is not closed before explicit reads it)
 add_repl_test(early_time-explicit_refuses_call_in_a_tau_typed_constant
-	"explicit (G o2[t-1] = 0) && (G o1[t]:tau = { h(0) })"
+	"h(x:sbf) := x = 0. explicit (G o2[t-1] = 0) && (G o1[t]:tau = { h(0) })"
 	"${_calls}h\\(0\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # `sat` of it is T today; read back from step 0 it is F
