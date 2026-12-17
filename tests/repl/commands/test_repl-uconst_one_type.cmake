@@ -45,6 +45,19 @@ add_repl_test(uconst_one_type-untyped_everywhere
 add_repl_test(uconst_one_type-two_commands
 	"sat { <:c>:sbf = 0 }:tau != 0. sat { <:c>:bv[1] = 0 }:tau != 0"
 	"%1: T.*%1: T")
+add_repl_test(uconst_one_type-two_commands_unbraced
+	"sat <:c>:sbf = 0. sat <:c>:bv[1] = 0" "%1: T.*%1: T")
+add_repl_test(uconst_one_type-two_commands_one_braced
+	"sat <:c>:sbf = 0. sat { <:c>:bv[1] = 0 }:tau != 0" "%1: T.*%1: T")
+# The mode an `overflow off` command sets holds for the commands after it.
+add_repl_test(uconst_one_type-two_commands_overflow_off
+	"sat <:c>:sbf = 0. overflow off. sat <:c>:bv[8] + <:d>:bv[8] = {510}:bv[9] && <:c> = {255}:bv[8] && <:d> = {255}:bv[8]"
+	"%1: T.*%1: T")
+# A definition of the line gives its constant's type to a block of a later
+# command that calls it, and not to a command that does not.
+add_repl_test(uconst_one_type-line_definition_per_command
+	"p() := <:c>:bv[1] = 0. sat p() && { <:c> != 0 && <:c> != 1 }:tau != 0. sat <:c>:sbf = 0"
+	"%[0-9]+: F.*%[0-9]+: T")
 add_repl_test(uconst_one_type-across_brace_conflict
 	"sat <:c>:sbf = 0 && { <:c>:bv[1] = 1 }:tau != 0"
 	"Incompatible type information in <:c>" NO_FAIL_REGEX)

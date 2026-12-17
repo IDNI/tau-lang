@@ -3997,7 +3997,9 @@ the same name, as an untyped use in an atom takes the atom's type: in
 `sat <:c>:bv[1] != 0 && { <:c> != 0 && <:c> != 1 }:tau != 0` the constant is
 a `bv[1]` inside the block, which no value makes nonempty, so the answer is
 F. Two different types for one name, in a block or out of it, are a type
-error.
+error. The type holds in one command: the commands of one input line may
+give one name different types, as `sat <:c>:sbf = 0. sat <:c>:bv[1] = 0`
+does.
 
 A block that reads no stream, no time point and no temporal operator is 1
 when its formula holds at the value of the constant and 0 otherwise, so a comparison that reads it is the case split on
