@@ -15,7 +15,7 @@ include(add_repl_test)
 # update keeps o1 at 1. Before, step 3 played 2 and step 4 found no
 # solvable alternative.
 add_multiline_repl_test(revision_alternatives-preference_keeps_the_update_answerable
-	"Execution step: 3\n.*o1\\[3\\] *:= \\{ 1 \\}\n.*Execution step: 5\n.*o1\\[5\\] *:= "
+	"Execution step: 3\n.*o1\\[3\\] *:= (\\{ 1 \\}|1)\n.*Execution step: 5\n.*o1\\[5\\] *:= "
 	STDIN "run 6 steps G (u[t] = i1[t] && o1[t]:bv[2] = i2[t]:bv[2]) .\\nG (o1[t]:bv[2] != {0}:bv[2])\\n{3}:bv[2]\\nG (o1[t]:bv[2] != {3}:bv[2] && o1[t-1]:bv[2] != {2}:bv[2])\\n{3}:bv[2]\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nq\\nq\\n"
 	FAIL_REGEX "no solvable alternative|o1\\[3\\] *:= 2|Error|Assertion|Aborted"
 	REQUIRES bv)
