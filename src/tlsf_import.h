@@ -20,6 +20,9 @@
 #ifndef __IDNI__TAU__TLSF_IMPORT_H__
 #define __IDNI__TAU__TLSF_IMPORT_H__
 
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
 #include <set>
 #include <string>
 #include <string_view>
@@ -69,6 +72,45 @@ inline bool reads_over_time(tref n) {
 	for (tref c : children(n))
 		if (!ptree::get(c).is_t() && reads_over_time(c)) return true;
 	return false;
+}
+
+// The byte of the first binary operator letter (U, R, W) in the formulas
+// below n that touches a name, or text.size() when there is none. TLSF
+// reads letters, digits and '_' side by side as one name, as the reference
+// tool SyFCo does, so neither `aU b` nor `a Ub` is an until of a and b. The
+// grammar refuses an operator only where the whole of it is a name
+// (`aUb`); where the letter touches a name on one side only, the parser,
+// which cannot read `aU` or `Ub` as a name there, reads the operator, and
+// this check refuses it.
+inline size_t glued_operator(const std::string& text, tref n) {
+	auto word = [&](size_t p) {
+		const unsigned char c = static_cast<unsigned char>(text[p]);
+		return std::isalnum(c) || c == '_';
+	};
+	auto letter = [&](size_t p) {
+		return text[p] == 'U' || text[p] == 'R' || text[p] == 'W';
+	};
+	size_t first = text.size();
+	const size_t k = nt_of(n);
+	if (k == nt::f_until || k == nt::f_release || k == nt::f_weak_until) {
+		trefs ops;
+		for (tref c : children(n)) if (!ptree::get(c).is_t())
+			ops.push_back(c);
+		if (ops.size() == 2) {
+			// the operator sits between the end of the left operand
+			// and the start of the right one, with no space on a
+			// side where it touches
+			const size_t l = ptree::get(ops[0]).value.second[1];
+			const size_t r = ptree::get(ops[1]).value.second[0];
+			if (l > 0 && l < r && r <= text.size() && letter(l)
+				&& word(l - 1)) first = l;
+			else if (l < r && r < text.size() && letter(r - 1)
+				&& word(r)) first = r - 1;
+		}
+	}
+	for (tref c : children(n)) if (!ptree::get(c).is_t())
+		first = std::min(first, glued_operator(text, c));
+	return first;
 }
 
 inline std::string ident_of(tref n) {
@@ -190,8 +232,10 @@ inline bool starts_with_operator_word(const std::string& s) {
  * error for text that is not TLSF basic, for strict or Moore semantics, for
  * a signal whose name Tau reads as an operator, or as one in front of the
  * rest of the name (G, F, O, H, A, E, always, sometimes, once, historically),
- * or keeps for its own streams (is_reserved_stream_name), and for a signal
- * declared both as an input and as an output.
+ * or keeps for its own streams (is_reserved_stream_name), for a signal
+ * declared both as an input and as an output, and for an operator letter U,
+ * R or W that touches a name on one side (`aU b`, `a Ub`), which TLSF reads
+ * as part of the name.
  */
 inline result<std::string> tlsf_to_tau(const std::string& text) {
 	using namespace tlsf_detail;
@@ -202,6 +246,18 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 		{{label::value, truncate_for_message(parsed.parse_error.to_str(
 			tlsf_parser::error::info_lvl::INFO_BASIC))}});
 	tref root = parsed.get_shaped_tree2();
+	if (const size_t g = glued_operator(text, root); g < text.size()) {
+		const size_t bol = g == 0 ? std::string::npos
+			: text.rfind('\n', g - 1);
+		const size_t line = 1 + static_cast<size_t>(std::count(
+			text.begin(), text.begin() + static_cast<std::ptrdiff_t>(g),
+			'\n'));
+		const size_t col = bol == std::string::npos ? g + 1 : g - bol;
+		return r.with_error(code::parse_error, "line "
+			+ std::to_string(line) + ", column " + std::to_string(col)
+			+ ": the operator " + text[g] + " touches a name, and TLSF "
+			"reads letters and digits side by side as one name");
+	}
 	trefs sems;
 	collect(root, nt::semantics, sems);
 	for (tref s : sems) {
