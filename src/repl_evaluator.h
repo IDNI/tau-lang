@@ -668,6 +668,11 @@ private:
 	/// eval_cmd() is evaluating.
 	htref cli_as_written_;
 	tref cmd_as_written_ = nullptr;
+	/// The source text of each command of the line make_cli() read last,
+	/// and of the command eval_cmd() is evaluating: what the user typed,
+	/// where the stored tree only has what it was read as.
+	std::vector<std::string> cli_texts_;
+	std::string cmd_text_;
 	/// The tuple formals recorded by the definitions read before the last
 	/// make_cli(); a definition the REPL refuses after reading it puts its
 	/// symbol's records back (def_rr_cmd).
