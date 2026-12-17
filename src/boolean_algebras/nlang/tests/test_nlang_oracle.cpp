@@ -407,4 +407,44 @@ TEST_CASE("the order of nlang values agrees with equality") {
 	CHECK( std::is_neq(lookalike <=> compound) );
 }
 
+// The text of a constant is what parse_nlang reads back, also when an atom
+// holds parentheses or backslashes: the compound forms printed them bare, so
+// the grammar did not match and the whole text became one new atom.
+TEST_CASE("the printed text of a value reads back as the same value") {
+	using F = nlang_ba::formula;
+	auto read_back = [](const nlang_ba& v) {
+		auto c = parse_nlang<TAU_PACK_BASE_BAS>("{" + v.to_string() + "}");
+		REQUIRE( c.has_value() );
+		return std::get<nlang_ba>(c->first);
+	};
+	for (const char* text : { "it is fine :)", "a (b", "f(x) > 3",
+		"(a) and (b)", "back\\slash", "a\\(b", "plain" })
+	{
+		CAPTURE( text );
+		auto atom = F::mk_atom(text);
+		auto other = F::mk_atom("it rains");
+		for (auto fm : { F::mk_not(atom), F::mk_and(atom, other),
+			F::mk_or(other, atom), F::mk_not(F::mk_and(atom, atom)) })
+		{
+			auto v = nlang_ba::from_fm(fm);
+			CAPTURE( v.to_string() );
+			CHECK( read_back(v) == v );
+		}
+	}
+	// a value that is one atom keeps its text, parentheses included, and
+	// the oracle is given the text as it is
+	nlang_ba fine{ "it is fine :)" };
+	CHECK( fine.to_string() == "it is fine :)" );
+	CHECK( read_back(fine) == fine );
+	nlang_ba negated = nlang_ba::from_fm(F::mk_not(fine.fm));
+	CHECK( negated.to_string() == "not (it is fine :\\))" );
+	CHECK( negated.to_string(false) == "not (it is fine :))" );
+	// control: a text without parentheses prints as before
+	nlang_ba rains{ "it rains" };
+	CHECK( nlang_ba::from_fm(F::mk_not(rains.fm)).to_string()
+		== "not (it rains)" );
+	CHECK( nlang_ba::from_fm(F::mk_and(rains.fm, fine.fm)).to_string()
+		== "(it rains) and (it is fine :\\))" );
+}
+
 }
