@@ -844,7 +844,9 @@ TEST_SUITE("hsb — splitter") {
 		CHECK(is_hsb_zero(s) == false);
 	}
 
-	TEST_CASE("a split past hsb-max-dnf-clauses is an error, not x itself") {
+	TEST_CASE("a split is a proper part whatever hsb-max-dnf-clauses says") {
+		// The option is retired: with 1 the product of two disjunctions
+		// still splits, and the part is nonempty, inside x and short of x.
 		auto a = make_hs({1.0, 0.0}, 5.0);
 		auto b = make_hs({-1.0, 0.0}, 5.0);
 		auto c = make_hs({0.0, 1.0}, 5.0);
@@ -855,11 +857,34 @@ TEST_SUITE("hsb — splitter") {
 		auto s = idni::tau_lang::ba_descriptor<hsb, node_t>::splitter(
 			x, splitter_type::lower);
 		idni::tau_lang::hsb_max_dnf_clauses = saved;
-		CHECK(s.has_error());
-		auto ok = idni::tau_lang::ba_descriptor<hsb, node_t>::splitter(
+		REQUIRE(s.has_value());
+		CHECK(!is_hsb_zero(s.value()));
+		CHECK(is_hsb_zero(s.value() & ~x));
+		CHECK(!is_hsb_zero(x & ~s.value()));
+	}
+
+	TEST_CASE("a thin strip splits into two nonempty parts") {
+		// 0 <= x[0] < 1/1000: a closed and an open bound, the nearest an
+		// element comes to the hyperplane x[0] = 0, still has two points.
+		auto x = make_hs({-1.0}, 0.0) & make_hs({1.0}, -0.001);
+		auto s = idni::tau_lang::ba_descriptor<hsb, node_t>::splitter(
 			x, splitter_type::lower);
-		REQUIRE(ok.has_value());
-		CHECK(ok.value().root_ref() != x.root_ref());
+		REQUIRE(s.has_value());
+		CHECK(!is_hsb_zero(s.value()));
+		CHECK(is_hsb_zero(s.value() & ~x));
+		CHECK(!is_hsb_zero(x & ~s.value()));
+	}
+
+	TEST_CASE("x[0] = 0 is no element, and its split is empty, not an error") {
+		// A positive leading coefficient makes a half-space open, so
+		// x[0] <= 0 is no element: the complements of x[0] < 0 and of
+		// -x[0] <= 0 are x[0] >= 0 and x[0] < 0, which meet nowhere.
+		auto x = ~make_hs({1.0}, 0.0) & ~make_hs({-1.0}, 0.0);
+		CHECK(is_hsb_zero(x));
+		auto s = idni::tau_lang::ba_descriptor<hsb, node_t>::splitter(
+			x, splitter_type::lower);
+		REQUIRE(s.has_value());
+		CHECK(is_hsb_zero(s.value()));
 	}
 
 	TEST_CASE("splitter of disjunction") {

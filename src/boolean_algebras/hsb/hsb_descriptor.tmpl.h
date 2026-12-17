@@ -102,19 +102,21 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 		return r.with_value(normalize_hsb(x));
 	}
 
-	/// A part of @p x below it (hsb_splitter); @p st is ignored. An UNKNOWN
-	/// error when no proper part is found for an element that is not known
-	/// to be empty, as past `hsb-max-dnf-clauses`.
+	/// A part of @p x below it (hsb_splitter); @p st is ignored. An error
+	/// when the LRA solver answers no question that would give one.
 	static result<hsb> splitter(const hsb& x, splitter_type st) {
 		result<hsb> r;
 		hsb s = hsb_splitter(x, st);
-		// hsb_splitter gives x back when it finds no proper part. Only an
-		// empty element has none, so for any other x that is a lost
-		// answer, not a split.
-		if (s.root_ref() == x.root_ref() && try_is_hsb_zero(x) != true)
-			return r.with_error(code::solver_error, "UNKNOWN: no proper "
-				"part of an hsb constant was found within "
-				"hsb-max-dnf-clauses");
+		// hsb_splitter gives x back only when no DNF clause of x has a
+		// point, which is a split of an empty x. A nonempty x there means
+		// the solver answered nothing, and x is no proper part of itself.
+		if (s.root_ref() != x.root_ref()) return r.with_value(std::move(s));
+		const auto zero = try_is_hsb_zero(x);
+		if (!zero) return r.with_error(code::solver_error, "UNKNOWN: the "
+			"LRA solver did not decide an hsb emptiness question");
+		if (!*zero) return r.with_error(code::internal_error, "internal "
+			"error: the LRA solver found no point of a nonempty hsb "
+			"constant to split");
 		return r.with_value(std::move(s));
 	}
 
