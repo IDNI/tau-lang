@@ -283,6 +283,41 @@ add_repl_test(normalize_cmd-fp_patterned_relation_at_changing_arguments_loops
 add_repl_test(normalize_cmd-fp_rotating_disjunction
 	"R[0](x,y,z) := F. R[n](x,y,z) := x = 1 || R[n-1](y,z,x). normalize R(0,0,1)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|too early")
+# A call whose argument reads a stream reads it at the step of the formula
+# it is in. Each step of p(o1[t]) was normalized as a specification of its
+# own, under an implicit always, so the call became `sometimes always
+# o1[t] = 0` (from some step on), not `sometimes o1[t] = 0`.
+add_repl_test(normalize_cmd-fp_call_keeps_caller_temporal_scope
+	"p[n](x) := x = 0. n sometimes p(o1[t])"
+	"%1: (sometimes|F) o1\\[t\\][^\r\n]* = 0[\r\n]")
+# An output that is 0 at some step and not 0 infinitely often (alternating
+# 0 and 1) meets it; under the stray always it was unrealizable.
+add_repl_test(normalize_cmd-fp_call_keeps_caller_temporal_scope_realizable
+	"p[n](x) := x = 0. realizable (sometimes p(o1[t])) && (always sometimes o1[t] != 0)"
+	": T[\r\n]" NO_TRACE REQUIRES ltlsynt)
+# A recurrence whose rule calls an arithmetic recurrence by its fixed point:
+# the step q(x) was Boole-expanded over x as x q(1) | x' q(0), which holds
+# for a Boolean body only, and f(x) came out as {1} & x', not x + {1}.
+set(_fp_arith_callee "q[n](x):bv[2] := x + {1}. f[n](x):bv[2] := q(x)")
+add_repl_test(normalize_cmd-fp_call_of_arithmetic_recurrence
+	"${_fp_arith_callee}. n f(x:bv[2])"
+	"%1: [^\r\n&']*\\+[^\r\n&']*[\r\n]")
+add_repl_test(normalize_cmd-fp_call_of_arithmetic_recurrence_valid
+	"${_fp_arith_callee}. valid f(x:bv[2]) = x + {1}"
+	"%1[^%]*: T[\r\n]")
+# A callee that selects its rule by its argument keeps Boole's expansion: q
+# is 1 at 0 and its argument elsewhere, so q(y) is not q at a variable,
+# which no rule but the last matches and which would give the bare y.
+set(_fp_selecting_callee "q[0](x:sbf):sbf := x. q[n](0:sbf):sbf := 1. q[n](x:sbf):sbf := q[n-1](x). f[n](x:sbf):sbf := q(x)")
+add_repl_test(normalize_cmd-fp_call_of_argument_selected_recurrence
+	"${_fp_selecting_callee}. n f(y:sbf)"
+	"%1: [^\r\n]+[\r\n]" FAIL_REGEX "%1: y[\r\n]|rror")
+# A step that calls a plain recurrence beside one that selects its rule by
+# its arguments keeps the expansion: f(1) = 0 & 1 = 0 and f(0) = 1 & 1 = 1,
+# so f(x) = x'.
+add_repl_test(normalize_cmd-fp_mixed_call_keeps_argument_selection
+	"q[0](x:sbf):sbf := x. q[n](0:sbf):sbf := 1. q[n](x:sbf):sbf := q[n-1](x). g[n](x:sbf):sbf := x'. f[n](x:sbf):sbf := g(x) & q(x). n f(y:sbf)"
+	"%1: y'[\r\n]" FAIL_REGEX "%1: 0[\r\n]|rror")
 # h has a value at index 0 only: f reads h[n-1] at every n, which the
 # definitions leave open. An error that names the call, not a search that
 # never ends.
