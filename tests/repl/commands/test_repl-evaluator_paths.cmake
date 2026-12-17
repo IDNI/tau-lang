@@ -265,6 +265,17 @@ add_repl_test(evaluator_paths-ltl_export_strategy_unknown_format
 add_raw_repl_test(evaluator_paths-ltl_export_strategy_prints_once
 	"${TAU_RUN} --benchmarks false --ltl-export-strategy hoa -e 'realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)' 2>&1 | grep -c '=== STRATEGY HOA ==='; echo end"
 	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+# The strategy exported is the one of the verdict. The skeleton of the first
+# spec is realizable (the system sets both propositions true), but the data
+# refuses it (o1 > i1 fails at i1 = 255), so the verdict is F: nothing is
+# printed or written, where the refuted abstract strategy was.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_none_when_unrealizable
+	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G (o1[t]:bv[8] > i1[t]:bv[8]) && F (o1[t]:bv[8] = 1)' > \"$d/out\" 2>&1; grep -c '%1: F' \"$d/out\"; grep -c '=== STRATEGY HOA ===' \"$d/out\"; [ -e \"$d/s.hoa\" ] && echo file=written || echo file=none; rm -rf \"$d\"; echo end"
+	"^1\n0\nfile=none\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+# CONTROL: the same shape, realizable (o1 = 255 meets both), still exports.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_written_when_realizable
+	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G (o1[t]:bv[8] >= i1[t]:bv[8]) && F (o1[t]:bv[8] = 255)' > \"$d/out\" 2>&1; grep -c '%1: T' \"$d/out\"; grep -c 'HOA: v1' \"$d/s.hoa\"; rm -rf \"$d\"; echo end"
+	"^1\n1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 add_raw_repl_test(evaluator_paths-self_check_prints_no_normalization_of_its_run
 	"${TAU_RUN} --benchmarks false -e 'realizable G(o1[t+1]:bv[1] = 1)' 2>&1 | grep -c 'Temporal normalization'; echo end"
 	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)

@@ -1352,7 +1352,7 @@ static result<tref> input_reads_before_start_as_environment_streams(tref fm) {
 	return r.with_value(out);
 }
 
-/** @internal @copydoc is_ltl_aba_realizable @endinternal */
+// is_ltl_aba_realizable, before the strategy of its verdict is exported.
 // A past tester whose operands read the future has a value at a step that
 // depends on inputs not given yet. The system owns it first: it must then
 // predict those inputs, so its win is a win, and with no input it is exact.
@@ -1367,7 +1367,9 @@ static result<tref> input_reads_before_start_as_environment_streams(tref fm) {
 // (append_tester_constraints), and predicts nothing the formula does not
 // need; the environment's definition stays exact.
 template <NodeType node>
-result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
+static result<bool> decide_ltl_aba_realizable_by_cases(tref fm,
+	int_t start_time, bool output)
+{
 	// A data quantifier over time of finitely many values is its expansion
 	// (eliminate_quantifiers_over_time), on every route: a formula normalize
 	// did not see reaches the pipeline here as written.
@@ -1422,6 +1424,20 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		: "UNREALIZABLE") << " (past over future, testers hidden from the "
 		"system)";
 	return r.with_value(*exact);
+}
+
+/** @internal @copydoc is_ltl_aba_realizable @endinternal */
+// The strategies the decision gets from ltlsynt are exported once its
+// verdict is REALIZABLE (strategy_export_scope): on an UNREALIZABLE or
+// undecided end the abstract strategies it tried were refuted or are none
+// of the verdict's.
+template <NodeType node>
+result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
+	strategy_export_scope exports;
+	auto verdict = decide_ltl_aba_realizable_by_cases<node>(fm, start_time,
+		output);
+	if (verdict.has_value() && verdict.value()) exports.commit(verdict.report());
+	return verdict;
 }
 
 // The values of the constants of @p fm for which the strategy of its
