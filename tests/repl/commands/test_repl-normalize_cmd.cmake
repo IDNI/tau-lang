@@ -365,6 +365,16 @@ add_repl_test(normalize_cmd-fp_call_and_its_boole_expansion
 	"g[n](x):sbf := (g[n-1](x) & x) | (g[n-1](x) & x'). normalize g(y:sbf) fallback y:sbf"
 	"%1: g\\[0\\]\\(0\\)y(:sbf)?'\\|g\\[0\\]\\(1\\)y[\r\n]"
 	FAIL_REGEX "could not be decided|Error")
+# f is 0, then g[0](0)g[0](1)' at every step after: not a fixed point at
+# step 0, since g may be the complement, where the value is 1. With g called
+# on two arguments, no meaning of g tried (each call a value of its own, a
+# constant, a projection) told the two apart, and the search stopped with
+# "the equality could not be decided". A call of a function is read by the
+# values at the corners of its arguments, which decides.
+add_repl_test(normalize_cmd-fp_calls_at_two_corners_differ
+	"g[n](x):sbf := g[n-1](x). f[0](x):sbf := 0. f[n](x):sbf := g[n](0) & g[n](1)'. normalize f(y:sbf)"
+	"%1: (g\\[0\\]\\(0\\) ?g\\[0\\]\\(1\\)'|g\\[0\\]\\(1\\)' ?g\\[0\\]\\(0\\))[\r\n]"
+	FAIL_REGEX "could not be decided|Error")
 # rotate(0,0,1) is 1, 0, 0, 1, ...: its next value is the one of (0,1,0),
 # not one of its own, so two equal values are not a fixed point.
 add_repl_test(normalize_cmd-fp_rotating_arguments_loop
