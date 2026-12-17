@@ -2766,6 +2766,188 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 	return r.with_value(out);
 }
 
+// A starred lookback `x[t-k*]` makes its comparison true at a step t < k
+// (an atomic one; a negated one false there), where a plain lookback
+// cannot be read. A clause is asked from the deepest lookback it reads,
+// starred or not (README "Lookback initialization"), so a star cannot keep
+// the steps before k in its clause. It is read where its clause starts at
+// k or later all the same: there it never falls before step 0, and it is
+// the plain read. That holds where its comparison reads k or more steps
+// back with a plain read, or where the body of the always statement that
+// holds it does, the body having no temporal operator: every clause that
+// holds the statement is asked from that lookback on, and the statement's
+// body only from its clause's start. Inside a past operator, A, E, a
+// semantic negation or a definition the body of an always statement can
+// be read before that start, so there only the comparison counts. In a
+// comparison a plain read that falls before step 0 decides it whatever its
+// starred reads give, as a plain read past the end of a finite trace does
+// beside a starred one (guard_reads_past_end). Returns @p fm with those
+// stars removed, or the refusal of any other starred lookback, which
+// would move the start of its clause, and of a starred negative position
+// (`x[-k*]`), which reads the history of a running specification.
+template <NodeType node>
+static result<tref> strip_covered_weak_lookbacks(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	auto is_lookback = [](tref v) {
+		return tau::get(v)[1][0].is(tau::shift); };
+	auto is_negative = [](tref v) {
+		const auto& off = tau::get(v)[1][0];
+		return off.is_integer() && off.get_integer() < 0;
+	};
+	bool any = false;
+	for (tref v : tau::get(fm).select_all(is<node, tau::io_var>))
+		if (is_weak_read<node>(v) && (is_lookback(v) || is_negative(v))) {
+			any = true;
+			break;
+		}
+	if (!any) return r.with_value(fm);
+	auto is_comparison = [](tref n) {
+		return is_atomic_fm<node>(n)
+			|| tau::get(n).child_is(tau::bf_interval);
+	};
+	// the stream reads of @p n, constants left out: they are data
+	auto reads = [](tref n) {
+		trefs out;
+		std::function<void(tref)> go = [&](tref x) {
+			const auto& t = tau::get(x);
+			if (t.is(tau::ba_constant)) return;
+			if (t.is(tau::io_var)) { out.push_back(x); return; }
+			for (tref c : t.children()) go(c);
+		};
+		go(n);
+		return out;
+	};
+	// the deepest plain lookback of the comparison @p n; a hidden stream
+	// of the compiler is an initialized slot and does not count
+	auto plain_lookback = [&](tref n) {
+		int_t k = 0;
+		for (tref v : reads(n)) {
+			if (!is_lookback(v) || is_weak_read<node>(v)) continue;
+			const std::string name = get_var_name<node>(v);
+			if (name.empty() || name[0] == '_' || name.starts_with("o__")
+				|| name.starts_with("w_ps")) continue;
+			k = std::max(k, get_payload_int<node>(tau::get(v)[1][0][1]));
+		}
+		return k;
+	};
+	// the deepest plain lookback of the comparisons in @p n
+	auto body_lookback = [&](tref n) {
+		int_t k = 0;
+		std::function<void(tref)> go = [&](tref x) {
+			const auto& t = tau::get(x);
+			if (t.is(tau::ba_constant)) return;
+			if (is_comparison(x)) {
+				k = std::max(k, plain_lookback(x));
+				return;
+			}
+			for (tref c : t.children()) go(c);
+		};
+		go(n);
+		return k;
+	};
+	auto is_temporal = [](const tau& t) {
+		return t.is(tau::wff) && (t.child_is(tau::wff_always)
+			|| t.child_is(tau::wff_sometimes)
+			|| t.child_is(tau::wff_until)
+			|| t.child_is(tau::wff_weak_until)
+			|| t.child_is(tau::wff_release)
+			|| t.child_is(tau::wff_since)
+			|| t.child_is(tau::wff_trigger)
+			|| t.child_is(tau::wff_once)
+			|| t.child_is(tau::wff_historically)
+			|| t.child_is(tau::wff_A)
+			|| t.child_is(tau::wff_E)
+			|| t.child_is(tau::wff_semantic_neg));
+	};
+	// where the body of an always statement may be read before its
+	// clause starts
+	auto is_closing = [](const tau& t) {
+		return t.is(tau::rec_relation) || (t.is(tau::wff)
+			&& (t.child_is(tau::wff_since)
+			|| t.child_is(tau::wff_trigger)
+			|| t.child_is(tau::wff_once)
+			|| t.child_is(tau::wff_historically)
+			|| t.child_is(tau::wff_A)
+			|| t.child_is(tau::wff_E)
+			|| t.child_is(tau::wff_semantic_neg)));
+	};
+	// Per occurrence: trees are shared, and one comparison can stand in a
+	// covering statement and elsewhere. `bound` is the plain lookback of
+	// the always statement around, `open` whether one may count.
+	std::set<tref> covered;
+	tref refused = nullptr;
+	std::set<std::tuple<tref, int_t, bool>> seen;
+	std::function<void(tref, int_t, bool)> walk = [&](tref n, int_t bound,
+		bool open)
+	{
+		if (refused) return;
+		const auto& t = tau::get(n);
+		if (t.is(tau::ba_constant)) return;
+		if (!seen.emplace(n, bound, open).second) return;
+		if (is_comparison(n)) {
+			const int_t have = std::max(bound, plain_lookback(n));
+			for (tref v : reads(n)) {
+				if (!is_weak_read<node>(v)) continue;
+				if (is_negative(v)) { refused = v; return; }
+				if (!is_lookback(v)) continue;
+				if (get_payload_int<node>(tau::get(v)[1][0][1]) > have)
+				{
+					refused = v;
+					return;
+				}
+				covered.insert(v);
+			}
+			return;
+		}
+		if (is_closing(t)) {
+			open = false;
+			bound = 0;
+		} else if (is_temporal(t)) {
+			bound = 0;
+			if (open && t.child_is(tau::wff_always)) {
+				tref body = t[0].first();
+				if (!tau::get(body).find_top([&](tref x) {
+						return is_temporal(tau::get(x)); }))
+					bound = body_lookback(body);
+			}
+		}
+		for (tref c : t.children()) walk(c, bound, open);
+	};
+	walk(fm, 0, true);
+	// a starred read the walk did not reach stands outside a comparison
+	if (!refused)
+		for (tref v : tau::get(fm).select_all(is<node, tau::io_var>))
+			if (is_weak_read<node>(v) && (is_negative(v)
+				|| (is_lookback(v) && !covered.contains(v))))
+			{
+				refused = v;
+				break;
+			}
+	if (refused && is_negative(refused))
+		return r.with_error(code::unsupported_operation,
+			"a weak read of a negative position (x[-k*]) is not "
+			"supported", {{label::value,
+				truncate_for_message(TAU_TO_STR(refused))}});
+	if (refused)
+		return r.with_error(code::unsupported_operation,
+			"a weak read before the current step (x[t-k*]) is supported "
+			"only where its comparison, or the body of the always "
+			"statement that holds it, reads k or more steps back with a "
+			"plain read: a clause starts at its deepest lookback, so "
+			"elsewhere the star would move that start instead of making "
+			"the comparison true before step 0", {{label::value,
+				truncate_for_message(TAU_TO_STR(refused))}});
+	subtree_map<node, tref> m;
+	for (tref o : tau::get(fm).select_all(is<node, tau::offset>)) {
+		const auto& t = tau::get(o);
+		if (t.children_size() > 1 && t[1].is(tau::weak_mark)
+			&& t[0].is(tau::shift))
+			m[o] = tau::get(tau::offset, t.child(0));
+	}
+	return r.with_value(m.empty() ? fm : rewriter::replace<node>(fm, m));
+}
+
 /** @internal @copydoc shift_forward_references @endinternal */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm) {
@@ -2796,17 +2978,9 @@ result<tref> shift_forward_references(tref fm) {
 		}
 		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
 	}
-	// A weak read before step 0 needs the start-at-zero rule: today a
-	// clause starts at its deepest lookback and never reads before 0.
-	for (tref v : tau::get(fm).select_all(is<node, tau::io_var>)) {
-		if (!is_weak_read<node>(v)) continue;
-		const auto& off = tau::get(v)[1][0];
-		if (off.is(tau::shift) || (off.is_integer() && off.get_integer() < 0))
-			return r.with_error(code::unsupported_operation,
-				"a weak read before the current step (x[t-k*], x[-k*]) "
-				"is not supported yet", {{label::value,
-					truncate_for_message(TAU_TO_STR(v))}});
-	}
+	// A starred lookback reads as a plain one where its clause starts at
+	// its step all the same; any other is refused.
+	TAU_TRY(fm, strip_covered_weak_lookbacks<node>(fm));
 	// On finite traces a forward read stays at the step it is written at:
 	// the LTLf skeleton reads its comparison with a next operator, strong
 	// for a plain read and weak for a starred one, so that a plain read
