@@ -77,16 +77,12 @@ run 2 steps { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = i1[t]:sb
 
 realizable { always (i1[t]:sbf & <:c> = 0) }:tau
 
-# ba-complement trace reads ', | and ^ of tau constants as the negation, the
-# disjunction and the exclusive or of their specifications, where program
-# (the default) reads them on sets of programs. Under trace the copier equals
-# the zero program, because both specifications are satisfiable on some
-# trace; under program they differ:
+# The type gives ', | and ^ their meaning: on tau constants they are always
+# the operations on sets of programs, in an equality as in realizable, and
+# no option changes that. So the copier and the zero program differ as sets
+# of programs: the copier writes its input, the other writes 0 on any input:
 
 sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau
-set ba-complement trace
-sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau
-set ba-complement program
 
 # Three negations mean different things: ! inside a specification negates a
 # step formula, ' on a tau constant is the complement of its set of programs,

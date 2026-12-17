@@ -642,13 +642,8 @@ add_repl_test(sat_cmd-block_condition_valid_nonempty_block_or_other_value_contro
 # the block below is 1, at c != 0 it is 0, so it never equals c.
 add_repl_test(sat_cmd-block_condition_constant_equals_its_block
 	"sat <:c>:tau = { <:c>:tau = 0 }:tau" ": F")
-add_repl_test(sat_cmd-block_condition_constant_equals_its_block_trace
-	"sat <:c>:tau = { <:c>:tau = 0 }:tau" ": F" FLAGS --ba-complement trace)
 add_repl_test(sat_cmd-block_condition_tau_one
 	"sat (<:c>:tau = 1) && ({ <:c>:tau = 0 }:tau != 0)" ": F")
-add_repl_test(sat_cmd-block_condition_tau_one_trace
-	"sat (<:c>:tau = 1) && ({ <:c>:tau = 0 }:tau != 0)" ": F"
-	FLAGS --ba-complement trace)
 add_repl_test(sat_cmd-block_condition_constant_differs_from_its_block
 	"sat <:c>:tau != { <:c>:tau = 0 }:tau" ": T")
 add_repl_test(sat_cmd-block_condition_inside_a_term

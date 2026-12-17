@@ -118,7 +118,7 @@ const char* tau_lang_get_ltl_algorithm(void);
 
 // Every option of the engine, core and of the algebras, by the name it has on
 // the command line (time-limit, bv-bitblast-qf-max-nodes,
-// ba-complement); tau_lang_option_names() lists them. The value is the text
+// ba-decision-pins); tau_lang_option_names() lists them. The value is the text
 // the command line takes (a number, on/off, a word) and the text read back is
 // the one in force: the one set, else the option's TAU_* environment
 // variable, else its default.

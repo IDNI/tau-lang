@@ -373,7 +373,7 @@ def get_ltl_algorithm() -> str:
 # ---------------------------------------------------------------------------
 #
 # Every option of the engine, core and of the algebras, by its command-line
-# name (time-limit, bv-bitblast-qf-max-nodes, ba-complement), set and
+# name (time-limit, bv-bitblast-qf-max-nodes, ba-decision-pins), set and
 # read as the text the command line takes. The limits above are the numeric
 # options of the C++ api under their api names.
 
