@@ -3627,7 +3627,13 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// The value of template @p q at index @p i: the rules applied in
 	// rounds as the unfolding applies them (apply_in_round), to
 	// saturation, the residual references checked, normalized.
-	auto value_at = [&](size_t q, size_t i) -> result<tref> {
+	// With @p known_too, the fixed point call (template 0) puts in the
+	// values known for the calls its rules make, as the other templates
+	// do: its step then takes one round of the rules, not an unfolding
+	// down to the fixed-index rules, but is not the unfolding it prints.
+	auto value_at = [&](size_t q, size_t i, bool known_too = false)
+		-> result<tref>
+	{
 		result<tref> r;
 		tref current = q ? at_index(q, i)
 			: build_enumerated_main_step<node>(form, i, offset_arity);
@@ -3648,8 +3654,9 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 					changed = step_changed = true;
 					// a call whose value is known is that value
 					// (the fixed point call is unfolded in full, so
-					// that its printed value is the one it was)
-					if (q && !known_values.empty())
+					// that its printed value is the one it was, unless
+					// known_too: only its class is wanted then)
+					if ((q || known_too) && !known_values.empty())
 						current = put_in_known(current);
 				}
 			}
@@ -4234,14 +4241,44 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		}
 		return nullptr;
 	};
-	trefs values; // of the call, from `start` on
+	// The value of the fixed point call is the one it printed when it was
+	// unfolded in full, however the search found its class: the search
+	// reads the class of template 0 from a step that puts in the values
+	// known (value_at, known_too), which takes one round of the rules at
+	// each index, not the unfolding of every index before it. That step is
+	// the same value only up to equivalence, so only the classes come from
+	// it; the one or two values the search ends with are unfolded in full
+	// once, below. This holds where the known value of a call is its
+	// value wherever it stands: no relation selects its rule by its
+	// arguments (patterned), and no template reads them as a rule leaves
+	// them (nests).
+	const bool class_from_known = patterned.empty()
+		&& std::ranges::none_of(nests, [](char n) { return n != 0; });
+	trefs values; // of the call, from `start` on; 0 where only its class
+	auto unfolded_value = [&](size_t k) -> result<tref> {
+		if (tref v = values[k - start]) {
+			result<tref> got;
+			return got.with_value(v);
+		}
+		return value_at(0, k);
+	};
 	std::vector<std::vector<size_t>> classes(tmpl.size());
 	std::map<std::vector<size_t>, size_t> states; // to its first index
 	for (size_t i = start; ; ++i) {
 		check_limits();
 		for (size_t q = 0; q != tmpl.size(); ++q) {
 			if (open[q] || i < first_index[q]) continue;
-			TAU_TRY(tref v, value_at(q, i));
+			result<tref> step;
+			bool from_known = false;
+			if (q == 0 && class_from_known) {
+				// an error of this step is left to the unfolding in
+				// full, which is tried next and gives the error as
+				// before
+				step = value_at(0, i, true);
+				from_known = step.has_value();
+			}
+			if (!from_known) step = value_at(q, i);
+			TAU_TRY(tref v, std::move(step));
 			// A value that holds an open call depends on a value the
 			// definitions leave open, which may differ at each index:
 			// no repeated state would show a repeat of the values.
@@ -4258,7 +4295,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 						TAU_TO_STR(oc))},
 					 {label::name, truncate_for_message(
 						TAU_TO_STR(form))}});
-			if (q == 0) values.push_back(v);
+			if (q == 0) values.push_back(from_known ? nullptr : v);
 			TAU_TRY(size_t cls, class_of(q, v));
 			classes[q].push_back(cls);
 			// A template of a relation that selects its rule by its
@@ -4296,8 +4333,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		for (size_t k = from; k != i; ++k)
 			fixed = fixed && classes[0][k - start]
 				== classes[0][i - start];
-		tref now = values[i - start], before = values[i - 1 - start];
 		if (fixed) {
+			TAU_TRY(tref before, unfolded_value(i - 1));
 			LOG_DEBUG << "Fixed point reached at step " << LOG_VAL(i)
 				<< ": " << LOG_FM(before);
 			LOG_TRACE << "calculate_fixed_point/result: "
@@ -4305,12 +4342,14 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			return r.with_value(before);
 		}
 		if (last) {
+			TAU_TRY(tref before, unfolded_value(i - 1));
 			LOG_DEBUG << "Loop without fixed point at step "
 				<< LOG_VAL(i) << ", returning its last value: "
 				<< LOG_FM(before);
 			return r.with_value(before);
 		}
 		if (first) {
+			TAU_TRY(tref now, unfolded_value(i));
 			LOG_DEBUG << "Loop without fixed point at step "
 				<< LOG_VAL(i) << ", returning its first value: "
 				<< LOG_FM(now);
