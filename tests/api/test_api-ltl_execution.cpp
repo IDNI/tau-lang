@@ -221,11 +221,15 @@ TEST_SUITE("Tau API - LTL execution through get_interpreter") {
 				data_game_test_max_nodes = saved;
 			}
 		} table;
+		// Written in the forward form: every statement starts at step 0,
+		// so a read i8[t-1] or i7[t-1] at step 0 would be refused; the
+		// forward form is read back as the statement delayed one step,
+		// which starts at step 1 as it did before.
 		auto maybe_i = tau_api::get_interpreter(
 			"(sometimes o7[t]:bv[1] = i9[t]:bv[1]) "
-			"&& (sometimes (o8[t]:bv[1] = i8[t-1]:bv[1])) "
-			"&& (sometimes ((i7[t-1]:bv[1] = i7[t]:bv[1] "
-			"|| i7[t-1]:bv[1] = 1))).");
+			"&& (sometimes (o8[t+1]:bv[1] = i8[t]:bv[1])) "
+			"&& (sometimes ((i7[t]:bv[1] = i7[t+1]:bv[1] "
+			"|| i7[t]:bv[1] = 1))).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		bool asked_i9 = false, dropped_i9 = false;
@@ -539,7 +543,9 @@ TEST_SUITE("Tau API - aiger") {
 	TEST_CASE("aiger gives the circuit of a bv[1] spec"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		auto circuit = tau_api::aiger("G(o81[t]:bv[1] = i81[t-1]:bv[1]).");
+		// forward form: G(o81[t] = i81[t-1]) reads i81 before step 0 and
+		// is refused, as every statement starts at step 0
+		auto circuit = tau_api::aiger("G(o81[t+1]:bv[1] = i81[t]:bv[1]).");
 		REQUIRE_MESSAGE(circuit.has_value(), circuit.report());
 		CHECK(circuit.value().starts_with("aag "));
 	}

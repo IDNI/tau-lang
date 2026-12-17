@@ -1698,25 +1698,45 @@ TEST_SUITE("LTL(ABA) open points: initial memory") {
 	// The default path plays the steps before 0 with values of its own, and
 	// so does the data game the deprecated ltl-alg D asks first. On a step-0
 	// read of o[t-1] the two must agree, and a realizable verdict must be
-	// one run can execute.
+	// one run can execute. Every statement of a decided formula starts at
+	// step 0, and a read of o[t-1] at step 0 reads a missing sample: where
+	// the value it gets there can change the truth of the statement (G B or
+	// F B with B reading o[t-1]), both paths refuse the formula, naming the
+	// read; G F B does not depend on it and is decided.
 	TEST_CASE("ltl-alg D and the default path agree on a first step "
 		"reading the past" * doctest::skip(!ltlsynt_available()))
 	{
-		for (const char* spec_text : {
-			"G (o111[t-1]:qlt = {1}:qlt) && F (o111[t]:qlt > {0}:qlt)",
-			"G F (o112[t-1]:qlt = {1}:qlt && o112[t]:qlt > {0}:qlt)",
-			"F (o113[t-1]:qlt = {1}:qlt)",
-			"G (o114[t-1]:qlt = {1}:qlt || o114[t]:qlt = {5}:qlt) && "
-				"F (o114[t]:qlt < {0}:qlt)",
-		}) {
-			const std::string s = spec_text;
+		struct { const char* text; bool refused; } cases[] = {
+			{ "G (o111[t-1]:qlt = {1}:qlt) && F (o111[t]:qlt > {0}:qlt)",
+				true },
+			{ "G F (o112[t-1]:qlt = {1}:qlt && o112[t]:qlt > {0}:qlt)",
+				false },
+			{ "F (o113[t-1]:qlt = {1}:qlt)", true },
+			{ "G (o114[t-1]:qlt = {1}:qlt || o114[t]:qlt = {5}:qlt) && "
+				"F (o114[t]:qlt < {0}:qlt)", true },
+		};
+		for (const auto& c : cases) {
+			const std::string s = c.text;
 			CAPTURE(s);
 			std::map<std::string, std::optional<bool>> verdict;
+			std::string refusal;
 			for (const char* alg : {"", "D"}) {
 				ltl_alg_scope scope(alg);
 				auto r = api<node_t>::realizable(s);
 				verdict[alg] = r.has_value()
 					? std::optional<bool>(r.value()) : std::nullopt;
+				if (!r.has_value() && std::string(alg).empty()) {
+					std::ostringstream msg;
+					r.report().print(msg);
+					refusal = msg.str();
+				}
+			}
+			if (c.refused) {
+				INFO(refusal);
+				CHECK_FALSE(verdict[""].has_value());
+				CHECK_FALSE(verdict["D"].has_value());
+				CHECK(refusal.find("before step 0") != std::string::npos);
+				continue;
 			}
 			REQUIRE(verdict[""].has_value());
 			CHECK(verdict["D"] == verdict[""]);
