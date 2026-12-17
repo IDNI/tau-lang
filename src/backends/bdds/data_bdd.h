@@ -331,13 +331,29 @@ struct data_bdd {
 			+ rename_ops.size());
 		return ops.try_emplace(key, next).first->second;
 	}
+	// The memo op code of quantify_kept() for mask `qs` and quantifier
+	// `exists`, and of rename_kept() for renaming `to`. The lookup reads the
+	// whole key: a caller that quantifies or renames by one key many times
+	// looks its code up once and passes it.
+	uint32_t quantify_op(const std::vector<bool>& qs, bool exists) {
+		return op_of(quantify_ops, std::pair{ qs, exists });
+	}
+	uint32_t rename_op(const std::vector<uint32_t>& to) {
+		return op_of(rename_ops, to);
+	}
 	// quantify(), remembering the result of each node it walks in the
 	// memo, under an op code of its own per mask and quantifier: a later
 	// quantification of a function sharing nodes with this one walks only
 	// the nodes not met before. The entries go as those of apply() do.
 	id quantify_kept(id a, const std::vector<bool>& qs, bool exists) {
 		if (!keep_walks) return quantify(a, qs, exists);
-		const uint32_t op = op_of(quantify_ops, std::pair{ qs, exists });
+		return quantify_kept(a, qs, exists, quantify_op(qs, exists));
+	}
+	// quantify_kept() under `op`, the code quantify_op(qs, exists) gave.
+	id quantify_kept(id a, const std::vector<bool>& qs, bool exists,
+		uint32_t op)
+	{
+		if (!keep_walks) return quantify(a, qs, exists);
 		std::function<id(id)> go = [&](id n) -> id {
 			if (n <= T || full) return n <= T ? n : F;
 			if (const id* r = recall(op, n, F)) return *r;
@@ -355,7 +371,13 @@ struct data_bdd {
 	// renaming fails is not remembered.
 	id rename_kept(id a, const std::vector<uint32_t>& to, bool& ok) {
 		if (!keep_walks) return rename(a, to, ok);
-		const uint32_t op = op_of(rename_ops, to);
+		return rename_kept(a, to, ok, rename_op(to));
+	}
+	// rename_kept() under `op`, the code rename_op(to) gave.
+	id rename_kept(id a, const std::vector<uint32_t>& to, bool& ok,
+		uint32_t op)
+	{
+		if (!keep_walks) return rename(a, to, ok);
 		std::function<id(id)> go = [&](id n) -> id {
 			if (n <= T) return n;
 			if (const id* r = recall(op, n, F)) return *r;
