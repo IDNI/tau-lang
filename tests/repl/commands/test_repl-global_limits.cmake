@@ -16,8 +16,12 @@ set(_values "x:bv[128] * y:bv[128] = ${_prime} && x:bv[128] > {1}:bv[128] && y:b
 set(_closed "ex x:bv[128] ex y:bv[128] (${_values})")
 set(_streams "o1[t]:bv[128] * o2[t]:bv[128] = ${_prime} && o1[t]:bv[128] > {1}:bv[128] && o2[t]:bv[128] > {1}:bv[128] && o1[t]:bv[128] < ${_half} && o2[t]:bv[128] < ${_half}")
 
-# Products of 16-bit values under an until, decided through synthesis
-set(_slow_bv "(((i1[t]:bv[16] = (o2[t-1]:bv[16] + o1[t]:bv[16])) && (o2[t]:bv[16] != i1[t]:bv[16])) U ((i1[t]:bv[16] = o2[t-1]:bv[16]) || ((o2[t]:bv[16] * o1[t]:bv[16]) < (o1[t]:bv[16] + o1[t]:bv[16]))))")
+# Products of 16-bit values under an until, decided through synthesis. The
+# until is written in forward form, its reads one step ahead: written with
+# o2[t-1], it starts at step 0, where the read before step 0 can decide it,
+# and is refused before the time limit is reached. Shifted, it is the until
+# with o2[t-1] started at step 1, as it was decided before.
+set(_slow_bv "(((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:bv[16] != i1[t+1]:bv[16])) U ((i1[t+1]:bv[16] = o2[t]:bv[16]) || ((o2[t+1]:bv[16] * o1[t+1]:bv[16]) < (o1[t+1]:bv[16] + o1[t+1]:bv[16]))))")
 
 # Each command family, under each limit: the answer names the limit, and is
 # never a verdict, an assignment, a step or UNKNOWN.

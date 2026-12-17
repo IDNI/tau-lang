@@ -3717,7 +3717,10 @@ static tref anchor_at_now(tref part, size_t i, bool statement,
 	const auto& off = tau::get(io_var_node<node>(v))[1][0];
 	const int_t ahead = off.is(tau::shift) ? -get_io_shift<node>(v)
 		: forward_offset<node>(v);
-	tref now = tau::get(tau::bf, delay_part<node>(v, ahead));
+	// typed like the read it copies: the caller builds with the hooks
+	// off, where a node does not take the type of its child
+	tref at = delay_part<node>(v, ahead);
+	tref now = tau::get_typed(tau::bf, at, tau::get(at).get_ba_type());
 	tref lit = tau::build_bf_eq(now, now);
 	if (!statement) return tau::build_wff_and(part, lit);
 	trefs ch = tau::get(part)[0].get_children();
