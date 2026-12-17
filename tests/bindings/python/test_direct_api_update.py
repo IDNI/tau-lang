@@ -52,7 +52,7 @@ STEPS = [("T.", "T"), ("F.", "F"), ("T.", "T"),
 
 def main():
 
-	spec = "u[t] = i[t]."
+	spec = "always u[t] = i[t]."
 	updater = TauDirectUpdater(spec)
 	assert updater.i.spec_revision == 0
 

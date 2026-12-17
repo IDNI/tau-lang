@@ -73,7 +73,7 @@ def test_update_changes_current_spec_and_reports_on_garbage():
 
 def test_can_extend_reports_on_garbage():
 	i = make()
-	r = i.can_extend("o1[t] = 1")
+	r = i.can_extend("always o1[t] = 1")
 	assert isinstance(r.value, bool)
 	bad = i.can_extend(")(")
 	assert not bad and bad.value is None
@@ -81,7 +81,7 @@ def test_can_extend_reports_on_garbage():
 
 def test_is_realizable_verdicts_and_errors():
 	assert tau.is_realizable("always o1[t] = i1[t].").value is True
-	assert tau.is_realizable("always o1[t] = 1 && o1[t] = 0.").value is False
+	assert tau.is_realizable("always (o1[t] = 1 && o1[t] = 0).").value is False
 	bad = tau.is_realizable("not a spec ((")
 	assert not bad and bad.value is None
 	assert bad.report.has_error and bad.report.errors

@@ -36,7 +36,7 @@ def test_a_bad_severity_is_refused():
 	assert tau.set_severity("error").value == "error"
 
 def test_highlighting():
-	spec = "o1[t]:sbf = 0 && o2[t]:sbf = 0."
+	spec = "always (o1[t]:sbf = 0 && o2[t]:sbf = 0)."
 	tau.set_highlighting(True)
 	off = tau.get_interpreter(spec).value.current_spec()
 	# the library prints plain text until a host turns colors on
@@ -57,7 +57,7 @@ def test_charvar():
 	tau.set_charvar(True)
 
 def test_indenting():
-	spec = "always o1[t]:sbf = 0 && o2[t]:sbf = 1."
+	spec = "always (o1[t]:sbf = 0 && o2[t]:sbf = 1)."
 	tau.set_indenting(True)
 	indented = tau.get_interpreter(spec).value.current_spec()
 	tau.set_indenting(False)
