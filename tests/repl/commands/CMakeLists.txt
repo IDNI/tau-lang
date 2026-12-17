@@ -185,6 +185,8 @@ include(test_repl-io_definition_cmd.cmake)
 include(test_repl-adt.cmake)
 # the variables that fex and fall bind, typed apart from the others
 include(test_repl-functional_binder_types.cmake)
+# s and i beside the variables that fex and fall bind
+include(test_repl-functional_binders.cmake)
 
 
 # session management and type inspection
