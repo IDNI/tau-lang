@@ -117,6 +117,24 @@ if(NOT EMSCRIPTEN)
 		FAIL_REGEX "node type|UNKNOWN" TIMEOUT 60)
 endif()
 
+# Under a limit a line is read as without one. The parser reads back the
+# name a type definition declares while it reads the rest of the line, and
+# that reading back moved the place the reading under a limit went on from,
+# so no line with a type definition was read under any limit: it was a
+# syntax error after `type N0 =`. The line with a type definition, read
+# once as a whole and once per command, and a line without one, the
+# control, keep their answers.
+add_repl_test(global_limits-time_reading_type_definition
+	"type N0 = {a: sbf, b: sbf}. sat ex x:N0 (x != 0)"
+	"%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "Syntax Error|limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30)
+add_repl_test(global_limits-time_reading_without_type_definition
+	"sat x = 0"
+	"%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "Syntax Error|limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30)
+
 # The reading stops at the limit. The parser takes 8 s and more on a fast
 # core to read this conjunction of 320 disequalities. Read as the value of a
 # tau input in the first step of a run, whose limit bounds that reading, it
