@@ -436,7 +436,10 @@ private:
 	/// which make_cli splices as a tree; any other is replaced by its
 	/// formula, in parentheses, read and typed with the rest of the
 	/// command, as on devel. Either way the reference stands for the
-	/// formula as it was typed (history_as_typed). Nullopt,
+	/// formula as it was typed (history_as_typed). Over infinite traces
+	/// an entry H_relative marks is refused in a decision or a run, unless
+	/// its formula may keep the old start, and in a definition or a value
+	/// a run reads. Nullopt,
 	/// with the reason printed, when one cannot be used. @p start is what
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
 	/// reads from the console, which make_cli never reads, so there a
@@ -444,10 +447,12 @@ private:
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
 
-	/// @brief Whether the history entry @p entry, named @p ref, may be used
-	/// in the session's mode: under `overflow off`, not when it holds
-	/// arithmetic typed under `overflow on` that can wrap. Prints why not.
-	bool history_usable(tref entry, const std::string& ref) const;
+	/// @brief Whether the history entry at 0-based position @p pos, named
+	/// @p ref, may be used in the session's mode: under `overflow off`, not
+	/// when it, or the formula it stands for as typed (history_as_typed),
+	/// holds arithmetic typed under `overflow on` that can wrap. Prints
+	/// why not.
+	bool history_usable(size_t pos, const std::string& ref) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -495,36 +500,34 @@ private:
 	/// error printed) when it does not exist.
 	history_ref history_retrieve(const tt& n, bool silent = false) const;
 	/// @brief Append @p value to the history unless the last entry is the
-	/// same, also as typed (history_as_typed) and in H_moved_result
-	/// (always when @p new_position, as `select` asks), and print the
-	/// last entry when `print_history_store` is on.
+	/// same, also as typed (history_as_typed) and in H_relative (always
+	/// when @p new_position, as `select` asks), and print the last entry
+	/// when `print_history_store` is on.
 	/// @param before_shift The formula @p value stands for as typed, before
 	/// its forward references were shifted (H_before_shift), or nullptr.
-	/// @param moved_result @p value is a command's result that has its
-	/// reads ahead moved back and no formula as typed (H_moved_result).
+	/// @param relative A decision or a run over infinite traces refuses
+	/// the entry (H_relative).
 	void history_store(tref value, bool new_position = false,
-		tref before_shift = nullptr, bool moved_result = false);
-	/// @brief For the result @p result of the command @p command of the
-	/// kind @p command_type, what history_store keeps beside it: the
-	/// formula it stands for as typed, for a result that keeps the
-	/// meaning of its one formula argument (normalize, dnf, cnf, nnf,
-	/// mnf, onf, qelim) when the forward shift moved the reads ahead of
-	/// that argument; otherwise nullptr, and whether the result has
-	/// reads ahead moved back that the start at step 0 would read
-	/// differently (H_moved_result).
-	std::pair<tref, bool> result_as_typed(const tt& command,
-		typename node::type command_type, tref result) const;
-	/// @brief Whether the history entry at 0-based position @p pos stands
-	/// for a formula whose reads ahead the forward shift moved back: one
-	/// typed with them, or a command's result computed from one.
-	bool history_moved(size_t pos) const;
-	/// @brief Whether a decision over infinite traces reads @p fm as the
-	/// engine reads it: it reads nothing ahead and the start at step 0
-	/// leaves it as it is (start_at_step_zero).
-	bool starts_as_stored(tref fm) const;
-	/// @brief Print the refusal of the history entry @p ref, which
-	/// H_moved_result marks, as a formula the start at step 0 reads.
-	void refuse_moved_result(const std::string& ref) const;
+		tref before_shift = nullptr, bool relative = false);
+	/// @brief Whether @p fm, or a definition it calls, holds a relative
+	/// step other than t: a read ahead [t+k] or a read back [t-k], also in
+	/// the offsets of a call.
+	bool reads_relative(tref fm) const;
+	/// @brief The 0-based positions of the history entries that @p fm
+	/// names as history references.
+	std::vector<size_t> named_entries(tref fm) const;
+	/// @brief Whether a decision or a run over infinite traces refuses the
+	/// history entry at 0-based position @p pos (H_relative).
+	bool history_relative(size_t pos) const;
+	/// @brief Whether a decision or a run over infinite traces refuses the
+	/// result @p result of the command @p command (H_relative): the
+	/// result, the command as typed, or an entry it names, as stored or
+	/// as typed, holds a relative step other than t (reads_relative), or
+	/// that entry is refused itself. A verdict, T or F, is never refused.
+	bool derived_relative(const tt& command, tref result) const;
+	/// @brief Print the refusal of the history entry @p ref (H_relative)
+	/// in a decision or a run over infinite traces.
+	void refuse_relative_entry(const std::string& ref) const;
 	/// @brief Print the history entry @p mem at 0-based position @p id of
 	/// @p size entries, as `%id+1`, and also its relative index when
 	/// @p print_relative_index.
@@ -601,18 +604,19 @@ private:
 	/// (H_before_shift) rewritten, or the entry itself, when nothing
 	/// changes.
 	/// @return @p arg, the formula that replaces it, or nullptr when the
-	/// rule refuses the formula (with the error printed).
+	/// rule refuses the formula, or the entry is refused there
+	/// (H_relative), with the error printed.
 	tref history_started_at_zero(tref arg) const;
 	/// @brief The history entry at 0-based position @p pos as it was typed:
 	/// for an entry stored from a formula typed alone, that formula before
-	/// its forward references were shifted (H_before_shift), and for a
-	/// result kept with the formula it was computed from
-	/// (result_as_typed), that formula; the entry itself otherwise. A
-	/// reference inside a larger formula stands for it, so that the
-	/// shift, and the start at step 0 of a decision over infinite traces,
-	/// read it once, as they read the formula written in its place: the
-	/// entry has its reads ahead moved back already, which the start at
-	/// step 0 would read as reads before step 0.
+	/// its forward references were shifted (H_before_shift); the entry
+	/// itself otherwise. A reference inside a larger formula stands for
+	/// it, so that the shift, and the start at step 0 of a decision over
+	/// infinite traces, read it once, as they read the formula written in
+	/// its place: the entry has its reads ahead moved back already, which
+	/// the start at step 0 would read as reads before step 0. A command's
+	/// result is used as it is stored only when the start at step 0 reads
+	/// it as the engine does (H_relative).
 	tref history_as_typed(size_t pos) const;
 	/// @brief @p fm with its forward references shifted under the trace
 	/// semantics in force now (shift_forward_references), which a command
@@ -650,24 +654,21 @@ private:
 	std::vector<htrefs> H_texts;
 	/// For each history entry stored from a formula typed alone, that
 	/// formula typed and scoped, before its forward references were
-	/// shifted (get_options::before_shift); for a result of a command that
-	/// keeps the meaning of a formula whose reads ahead were moved back,
-	/// that formula so (result_as_typed); empty for any other entry. A
+	/// shifted (get_options::before_shift); empty for any other entry. A
 	/// decision over infinite traces starts every statement of it at step
 	/// 0 (history_started_at_zero): the entry itself has the reads ahead
 	/// already moved back.
 	std::vector<htref> H_before_shift;
-	/// For each history entry, whether it is a command's result computed
-	/// from a formula whose reads ahead the forward shift moved back, with
-	/// no formula as typed in H_before_shift, that the start at step 0
-	/// reads differently from the engine (starts_as_stored). Its moved
-	/// reads would be read again as reads at or before step 0, and the
-	/// formula it was computed from is not kept: a decision that starts it
-	/// at step 0 refuses it, alone or inside a formula.
-	std::vector<bool> H_moved_result;
-	/// Whether the last make_cli() read its line over finite traces, where
-	/// the forward shift leaves the reads ahead where they are.
-	bool line_read_finite_ = false;
+	/// For each history entry, whether a decision or a run over infinite
+	/// traces refuses it, alone, inside a formula, in a definition or in a
+	/// value a run reads, unless the formula keeps the old start (CTL*):
+	/// a command's result that holds, or was derived from a formula or an
+	/// entry that holds, a relative step other than t (derived_relative);
+	/// a formula typed alone that names such an entry, or that is kept
+	/// without its formula as typed and holds such a step. The start at
+	/// step 0 would read the reads ahead the shift moved back in it again,
+	/// and the formula as typed is not kept.
+	std::vector<bool> H_relative;
 	/// The texts of the command being evaluated: the command as written,
 	/// then the texts of the history entries it refers to.
 	htrefs command_texts_;

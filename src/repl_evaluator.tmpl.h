@@ -173,7 +173,7 @@ void repl_evaluator<BAs...>::history_list_cmd() {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store(tref o, bool new_position,
-	tref before_shift, bool moved_result)
+	tref before_shift, bool relative)
 {
 	auto v = tau::geth(o);
 	// do not add into history if the last history value is the same,
@@ -186,7 +186,8 @@ void repl_evaluator<BAs...>::history_store(tref o, bool new_position,
 	// `always (o1[t+1] = 1 && o2[t] = 0)` and `always (o1[t] = 1 &&
 	// o2[t-1] = 0)` are one tree, which the start at step 0 reads
 	// differently. A formula as typed that the shift did not move is the
-	// value itself.
+	// value itself. An entry a decision over infinite traces refuses
+	// (H_relative) is another entry than one it takes.
 	auto moved_from = [](tref typed, tref value) {
 		return typed && typed != value
 			&& max_forward_offset<node>(typed) > 0 ? typed : value;
@@ -197,11 +198,9 @@ void repl_evaluator<BAs...>::history_store(tref o, bool new_position,
 		const tref last_typed = last < H_before_shift.size()
 			&& H_before_shift[last] ? H_before_shift[last]->get()
 			: nullptr;
-		const bool last_moved = last < H_moved_result.size()
-			&& H_moved_result[last];
 		same = moved_from(last_typed, H[last]->get())
 				== moved_from(before_shift, o)
-			&& last_moved == moved_result;
+			&& history_relative(last) == relative;
 	}
 	if (new_position || !same) {
 		H.push_back(v);
@@ -210,8 +209,8 @@ void repl_evaluator<BAs...>::history_store(tref o, bool new_position,
 		H_before_shift.resize(H.size());
 		H_before_shift.back() = before_shift
 			? tau::geth(before_shift) : htref{};
-		H_moved_result.resize(H.size(), false);
-		H_moved_result.back() = moved_result;
+		H_relative.resize(H.size(), false);
+		H_relative.back() = relative;
 	}
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
@@ -246,7 +245,19 @@ void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
 			c.child_is(tau::history_store_cmd)
 			&& c[0].child_is(tau::wff))
 			before_shift = c[0].first();
-	history_store(stored, false, before_shift);
+	// A formula typed alone is decided as typed. It is refused over
+	// infinite traces when it names an entry refused there, or, kept
+	// without the formula as typed, when it reads at a relative step
+	// other than t.
+	std::vector<size_t> named = named_entries(command.value());
+	named.insert(named.end(), expanded_history_refs_.begin(),
+		expanded_history_refs_.end());
+	bool relative = std::ranges::any_of(named,
+		[this](size_t pos) { return history_relative(pos); });
+	if (!relative && !before_shift && tau::get(stored).is(tau::wff)
+		&& !open_time_fragment<node>(stored))
+		relative = reads_relative(stored);
+	history_store(stored, false, before_shift, relative);
 }
 
 /** @internal @copydoc repl_evaluator::get_ @endinternal */
@@ -261,9 +272,9 @@ tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
 		// that follows, which reports it
 		auto check = history_retrieve(n, suppress_error);
 		if (!check) return nullptr;
-		const auto& h = check.value().first;
+		const auto& [h, pos] = check.value();
 		if (tau::get(h).is(nt))
-			return history_usable(h->get(), tau::get(n).to_str())
+			return history_usable(pos, tau::get(n).to_str())
 				? h->get() : nullptr;
 		else if (!suppress_error)
 			print_error(code::invalid_argument,
@@ -363,8 +374,25 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 	// the message.
 	if (tau::get(arg).is(tau::history)) {
 		auto h = history_retrieve(tt(arg));
-		if (!h || !history_usable(h.value().first->get(),
+		if (!h || !history_usable(h.value().second,
 			tau::get(arg).to_str())) return nullptr;
+	}
+	// A formula that names, inside it, an entry a decision or a run over
+	// infinite traces refuses (H_relative) is refused, unless it keeps the
+	// old start (CTL*): the entry is pasted as it is stored.
+	if (start_at_zero && !ltl_finite_routing()
+		&& !tau::get(arg).is(tau::history))
+	{
+		std::vector<size_t> named = named_entries(arg);
+		named.insert(named.end(), expanded_history_refs_.begin(),
+			expanded_history_refs_.end());
+		for (size_t pos : named)
+			if (history_relative(pos)
+				&& !holds_ctl_star<node>(arg, {}))
+			{
+				refuse_relative_entry("%" + std::to_string(pos + 1));
+				return nullptr;
+			}
 	}
 	// The command's input in full, as written: a stream named with a
 	// prefix Tau keeps for its own streams is refused, as `run` refuses it
@@ -415,20 +443,18 @@ tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
 	if (!h) return arg;
 	const auto [entry, pos] = h.value();
 	tref stored = entry->get();
-	// a result whose formula as typed is not kept (H_moved_result)
-	if (pos < H_moved_result.size() && H_moved_result[pos]) {
-		refuse_moved_result(tau::get(arg).to_str());
-		return nullptr;
-	}
 	// The formula the entry was read from: the entry has its reads ahead
 	// moved back already, which the rule would read as reads before step
-	// 0. A result a command stored is the formula itself, or the formula
-	// it was computed from as typed when it keeps its meaning
-	// (result_as_typed).
+	// 0. A result a command stored is the formula itself.
 	tref read = history_as_typed(pos);
 	// a stored call alone, as a formula
 	if (tau::get(read).is(tau::ref))
 		read = tau::get(tau::wff, tau::get(tau::wff_ref, read));
+	// an entry refused here (H_relative), unless it keeps the old start
+	if (history_relative(pos) && !holds_ctl_star<node>(read, {})) {
+		refuse_relative_entry(tau::get(arg).to_str());
+		return nullptr;
+	}
 	if (!tau::get(read).is(tau::wff)) return arg;
 	auto started = start_at_step_zero<node>(read);
 	if (!started.has_value()) {
@@ -454,121 +480,77 @@ tref repl_evaluator<BAs...>::history_as_typed(size_t pos) const {
 		? H_before_shift[pos]->get() : H[pos]->get();
 }
 
-/** @internal @copydoc repl_evaluator::history_moved @endinternal */
+/** @internal @copydoc repl_evaluator::reads_relative @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::history_moved(size_t pos) const {
-	if (pos < H_moved_result.size() && H_moved_result[pos]) return true;
-	if (pos >= H.size() || pos >= H_before_shift.size()
-		|| !H_before_shift[pos]) return false;
-	return max_forward_offset<node>(H_before_shift[pos]->get()) > 0
-		&& max_forward_offset<node>(H[pos]->get()) == 0;
+bool repl_evaluator<BAs...>::reads_relative(tref fm) const {
+	if (!fm) return false;
+	auto relative = [](tref n) {
+		return tau::get(n).find_top([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::shift) || t.is(tau::fwd_shift);
+		}) != nullptr;
+	};
+	if (relative(fm)) return true;
+	return std::ranges::any_of(definitions_of_calls<node>(fm),
+		[&](const auto& d) { return relative(d.second); });
 }
 
-/** @internal @copydoc repl_evaluator::starts_as_stored @endinternal */
+/** @internal @copydoc repl_evaluator::named_entries @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::starts_as_stored(tref fm) const {
-	// only a formula has statements to start
-	if (!fm || !tau::get(fm).is(tau::wff)) return true;
-	if (max_forward_offset<node>(fm) > 0) return false;
-	// a formula with A, E or `-` keeps the old start (a null value)
-	auto started = start_at_step_zero<node>(fm);
-	return started.has_value()
-		&& (!started.value() || started.value() == fm);
+std::vector<size_t> repl_evaluator<BAs...>::named_entries(tref fm) const {
+	std::vector<size_t> out;
+	if (!fm) return out;
+	for (tref h : tau::get(fm).select_all(is<node, tau::history>))
+		if (auto pos = get_history_index(tt(h), H.size(), true);
+			pos && pos.value() < H.size())
+			out.push_back(pos.value());
+	return out;
 }
 
-/** @internal @copydoc repl_evaluator::refuse_moved_result @endinternal */
+/** @internal @copydoc repl_evaluator::history_relative @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::refuse_moved_result(const std::string& ref)
+bool repl_evaluator<BAs...>::history_relative(size_t pos) const {
+	return pos < H_relative.size() && H_relative[pos];
+}
+
+/** @internal @copydoc repl_evaluator::derived_relative @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::derived_relative(const tt& command,
+	tref result) const
+{
+	// a verdict means the same at every step
+	if (!result || tau::get(result).equals_T()
+		|| tau::get(result).equals_F())
+		return false;
+	if (reads_relative(result) || reads_relative(command.value())
+		|| reads_relative(cmd_before_shift_))
+		return true;
+	// the entries it names, as an argument or inside a formula, as stored
+	// and as typed, and what they were derived from
+	std::vector<size_t> named = named_entries(command.value());
+	named.insert(named.end(), expanded_history_refs_.begin(),
+		expanded_history_refs_.end());
+	return std::ranges::any_of(named, [this](size_t pos) {
+		return pos < H.size() && (history_relative(pos)
+			|| reads_relative(H[pos]->get())
+			|| reads_relative(history_as_typed(pos)));
+	});
+}
+
+/** @internal @copydoc repl_evaluator::refuse_relative_entry @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::refuse_relative_entry(const std::string& ref)
 	const
 {
-	print_error(code::unsupported_operation, "a history entry that a "
-		"command computed from a formula with a read ahead [t+k] is not "
-		"supported yet inside a formula, nor in a decision or a run over "
-		"infinite traces, where every statement starts at step 0: the "
-		"entry has that read moved back, which the start at step 0 would "
-		"read again, and the formula as typed is not kept. Write the "
-		"formula out, or give the command the formula as typed",
-		{{label::value, ref}});
-}
-
-/** @internal @copydoc repl_evaluator::result_as_typed @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-std::pair<tref, bool> repl_evaluator<BAs...>::result_as_typed(
-	const tt& command, typename node::type command_type, tref result) const
-{
-	if (!result) return { nullptr, false };
-	// The command as typed, before its forward references were shifted.
-	// Its reads ahead are moved back when the line is read over infinite
-	// traces, or when the command shifts its argument over them
-	// (get_type_and_arg), and so are those of the definitions it calls.
-	const tref typed = cmd_before_shift_ ? cmd_before_shift_
-		: command.value();
-	bool moved = false;
-	if (!line_read_finite_ || !ltl_finite_routing()) {
-		moved = max_forward_offset<node>(typed) > 0;
-		if (!moved) for (const auto& d : definitions_of_calls<node>(typed))
-			if (max_forward_offset<node>(d.second) > 0) {
-				moved = true;
-				break;
-			}
-	}
-	// the history entries it names, as an argument or inside a formula
-	if (!moved) for (tref h : tau::get(command.value()).select_all(
-		is<node, tau::history>))
-		if (auto pos = get_history_index(tt(h), H.size(), true);
-			pos && history_moved(pos.value()))
-		{
-			moved = true;
-			break;
-		}
-	if (!moved) for (size_t pos : expanded_history_refs_)
-		if (pos < H.size() && history_moved(pos)) {
-			moved = true;
-			break;
-		}
-	if (!moved) return { nullptr, false };
-	// A command that keeps the meaning of its formula argument stores the
-	// result of that formula as typed: a decision of the entry, or a
-	// formula that names it, reads that formula, which the start at step
-	// 0 and the shift then read once.
-	size_t arg = 0;
-	switch (command_type) {
-	case tau::normalize_cmd: case tau::dnf_cmd: case tau::cnf_cmd:
-	case tau::nnf_cmd: case tau::mnf_cmd: case tau::qelim_cmd:
-		arg = 1;
-		break;
-	case tau::onf_cmd: arg = 2; break;
-	default: break;
-	}
-	if (arg && cmd_before_shift_ && tau::get(result).is(tau::wff)) {
-		const auto& c = tau::get(cmd_before_shift_);
-		tref a = c.child_is(static_cast<size_t>(command_type))
-			&& c[0].children_size() > arg ? c[0].child(arg) : nullptr;
-		// a specification without definitions stands for its main
-		// formula
-		if (a && tau::get(a).is(tau::spec))
-			a = tau::get(a).find_top(is<node, tau::rec_relation>)
-				? nullptr
-				: tt(a) | tau::main | tau::wff | tt::ref;
-		// an entry it names, as typed, unless the formula it was
-		// computed from is not kept
-		if (a && tau::get(a).is(tau::history)) {
-			auto pos = get_history_index(tt(a), H.size(), true);
-			a = pos && !(pos.value() < H_moved_result.size()
-					&& H_moved_result[pos.value()])
-				? history_as_typed(pos.value()) : nullptr;
-		}
-		// A call reads the definitions in force when it is decided,
-		// which may not be those the command read.
-		if (a && tau::get(a).is(tau::wff)
-			&& !tau::get(a).find_top(is<node, tau::ref>))
-			return { a, false };
-	}
-	return { nullptr, !starts_as_stored(result) };
+	print_error(code::unsupported_operation, "a history entry derived "
+		"from a formula that reads ahead or back is not reused over "
+		"infinite traces, where every statement starts at step 0; type "
+		"the formula again", {{label::value, ref}});
 }
 
 /** @internal @copydoc repl_evaluator::shift_now @endinternal */
@@ -682,8 +664,8 @@ std::optional<std::pair<size_t, tref>>
 	switch (nt) {
 		case tau::history:
 			if (auto check = history_retrieve(n); check) {
-				auto [value, _] = check.value();
-				if (!history_usable(value->get(),
+				auto [value, pos] = check.value();
+				if (!history_usable(pos,
 					tau::get(n | tt::ref).to_str())) return {};
 				nt = tt(value) | tt::nt;
 				r = value->get();
@@ -1204,7 +1186,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	H.clear();
 	H_texts.clear();
 	H_before_shift.clear();
-	H_moved_result.clear();
+	H_relative.clear();
 	rr_defs.clear();
 	io_defs.clear();
 	type_defs.clear();
@@ -2350,6 +2332,16 @@ inline void collect_formula_history_refs(tref n, bool parent_is_wff,
 		collect_formula_history_refs(c, nt == tau_parser::wff, out);
 }
 
+/// Whether the parse tree @p n holds a node of the kind @p nt.
+inline bool parse_tree_holds(tref n, size_t nt) {
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return false;
+	if (t.get_nt() == nt) return true;
+	for (tref c : t.get_children())
+		if (parse_tree_holds(c, nt)) return true;
+	return false;
+}
+
 /// The source spans of the commands of the parse tree @p n, in order.
 inline void collect_cli_command_spans(tref n,
 	std::vector<std::array<size_t, 2>>& out)
@@ -2403,8 +2395,31 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	tau_parser::result parsed = tau_parser::instance().parse(src.c_str(),
 		src.size(), { .start = start, .dynamic_ctx = &names });
 	if (!parsed.found) return src; // make_cli reports it
+	const tref ptree = parsed.get_shaped_tree2();
 	std::vector<std::array<size_t, 2>> refs;
-	collect_formula_history_refs(parsed.get_shaped_tree2(), false, refs);
+	collect_formula_history_refs(ptree, false, refs);
+	auto holds = [ptree](auto... nts) {
+		return (parse_tree_holds(ptree, static_cast<size_t>(nts))
+			|| ...);
+	};
+	// An entry a decision or a run over infinite traces refuses
+	// (H_relative) is refused here, before the line is read, where the
+	// command decides or runs it: in a decision or a run, unless the
+	// formula may keep the old start (a path quantifier, a semantic
+	// negation or a call written in it, which get_spec_as_written checks
+	// once the line is read), and in a definition or a value a run reads,
+	// which take the entry as it is stored and that no later decision sees
+	// as an entry.
+	const bool infinite = !ltl_finite_routing();
+	const bool kept_apart = infinite && (start != tau::cli
+		|| holds(tau_parser::rec_relation));
+	const bool decides = infinite && holds(tau_parser::sat_cmd,
+		tau_parser::unsat_cmd, tau_parser::valid_cmd,
+		tau_parser::realizable_cmd, tau_parser::unrealizable_cmd,
+		tau_parser::unrealizable_core_cmd, tau_parser::explain_cmd,
+		tau_parser::run_cmd, tau_parser::ltl_cmd)
+		&& !holds(tau_parser::wff_A, tau_parser::wff_E,
+			tau_parser::wff_semantic_neg, tau_parser::ref);
 	std::string out = src;
 	// right to left, so the spans still to replace keep their offsets
 	for (auto it = refs.rbegin(); it != refs.rend(); ++it) {
@@ -2434,7 +2449,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			return std::nullopt;
 		}
 		const size_t pos = *found;
-		if (!history_usable(H[pos]->get(), ref)) return std::nullopt;
+		if (!history_usable(pos, ref)) return std::nullopt;
 		// a reference standing as a formula holds a formula, as a command
 		// argument that is one does (get_); a stored bare call such as
 		// p(y) is a ref, which reads as a formula once its text is pasted
@@ -2444,9 +2459,10 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 				"Argument has a wrong type", {{label::value, ref}});
 			return std::nullopt;
 		}
-		// a result whose formula as typed is not kept (H_moved_result)
-		if (pos < H_moved_result.size() && H_moved_result[pos]) {
-			refuse_moved_result(ref);
+		if (history_relative(pos) && (kept_apart || (decides
+			&& !holds_ctl_star<node>(H[pos]->get(), {}))))
+		{
+			refuse_relative_entry(ref);
 			return std::nullopt;
 		}
 		expanded_history_refs_.push_back(pos);
@@ -2483,7 +2499,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 /** @internal @copydoc repl_evaluator::history_usable @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::history_usable(tref entry,
+bool repl_evaluator<BAs...>::history_usable(size_t pos,
 	const std::string& ref) const
 {
 	// An exact tree (typed under `overflow off`) computes every operator
@@ -2491,8 +2507,12 @@ bool repl_evaluator<BAs...>::history_usable(tref entry,
 	// `overflow on`. A tree typed under `overflow on` whose arithmetic can
 	// wrap (`+ - * / % << >>`, not marked exact) means modular arithmetic,
 	// which `overflow off` does not give: it is used under `overflow on`
-	// only. min and max mean the same in both modes.
-	if (!opt.overflow_off || !off_has_modular_arith<node>(entry))
+	// only. min and max mean the same in both modes. Both the entry and
+	// the formula it stands for as typed (history_as_typed), which a
+	// reference inside a formula and a decision read, are checked.
+	if (!opt.overflow_off || pos >= H.size()
+		|| (!off_has_modular_arith<node>(H[pos]->get())
+			&& !off_has_modular_arith<node>(history_as_typed(pos))))
 		return true;
 	print_error(code::type_error, "the history entry " + ref
 		+ " holds arithmetic typed under `overflow on`, which can wrap: "
@@ -2603,8 +2623,6 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	};
 	tref as_written = nullptr;
 	tref before_shift = nullptr;
-	// the trace semantics the line's forward shift reads
-	line_read_finite_ = ltl_finite_routing();
 	typename tau::get_options opts = {
 		.infer_ba_types = true,
 		.use_default_types = false,
@@ -3225,12 +3243,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 #endif // DEBUG
 	// `select` stores at a new memory position (README "Subformula
 	// selection"), even when the last position holds the same expression
-	if (result) {
-		const auto [typed, moved] = result_as_typed(command, command_type,
-			result);
-		history_store(result, command_type == tau::select_cmd, typed,
-			moved);
-	}
+	if (result) history_store(result, command_type == tau::select_cmd,
+		nullptr, derived_relative(command, result));
 	return 0;
 }
 
