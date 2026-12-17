@@ -1209,6 +1209,14 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// formula regions that leave the game open leave those codes to a
 	// later call, after the abstraction (solve_data_game_once).
 	bool unbuilt = false, undecided = false;
+	// The first node of `r` that a data game which could not be built
+	// wrote: a verdict of a later route (the game on formulas, the
+	// abstraction) answers what it left open, so its UNKNOWN is no answer
+	// beside that verdict (superseded).
+	std::optional<size_t> unbuilt_from;
+	auto superseded = [&](const report& rep) {
+		if (unbuilt_from) hide_superseded_unknowns(rep, *unbuilt_from);
+	};
 	auto on_data = [&](bool formulas, bool codes_only = false,
 		bool codes_again = false) -> std::optional<bool>
 	{
@@ -1222,6 +1230,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		if (!game.has_value()) {
 			report tried = std::move(game).report();
 			unbuilt = set_aside_unbuilt_data_game(tried);
+			if (!unbuilt_from) unbuilt_from = r.report().nodes().size();
 			append_rejected_candidate(r, "the data game could not be built",
 				tau::get(fm).to_str(), std::move(tried));
 			return std::nullopt;
@@ -1338,6 +1347,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 				"verdict", tau::get(fm).to_str(),
 				std::move(*unsynthesized));
 		}
+		superseded(r.report());
 		return r.with_value(*by_data);
 	}
 
@@ -1394,6 +1404,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		count_ltl_route("abstraction");
 		verdict.report().count("ltl_abstraction_decided", (size_t) 1);
 	}
+	if (verdict.has_value()) superseded(verdict.report());
 	return verdict;
 }
 

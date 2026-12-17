@@ -1160,6 +1160,68 @@ static result<tref> normalize_existential_closure(tref fm) {
 	return r.with_value(normalized);
 }
 
+// The universal closure of fm, normalized: the question of an implication
+// or an equality that must hold for every value. An uninterpreted constant
+// is rigid, one value for the whole run, so it must hold at each of the
+// constant's values: the closure is universal over the constants too. As
+// in normalize_existential_closure, quantifying a constant renames only its
+// visible occurrences, and one inside a tau constant comes out of the
+// normalization free (`all x (... { ... <:d>:sbf ... }:tau ...)` leaves
+// `<:d>:sbf = 0`). So, where a tau constant is held, the other variables
+// are eliminated first with the constants kept free, and a projection left
+// over the constants alone is then closed over them. The two groups of
+// outer universals commute. Otherwise, or where the projection keeps
+// anything else, the original question takes the ordinary path.
+template <NodeType node>
+static result<tref> normalize_universal_closure(tref fm) {
+	using tau = tree<node>;
+	auto tau_constant = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is_ba_constant() && is_tau_type<node>(t.get_ba_type());
+	};
+	auto all_closure = [](tref f, bool close_constants) {
+		trefs vars;
+		for (tref v : get_free_vars<node>(f))
+			if (close_constants
+				|| !tau::get(v).child_is(tau::uconst_name))
+					vars.push_back(v);
+		return tau::build_wff_all_many(vars, f);
+	};
+	const auto& f = tau::get(fm);
+	// A read at a fixed step (o1[0]) is a variable here, closed with the
+	// others; a temporal quantifier or a time constraint is no question
+	// of this kind.
+	if (!f.find_top(tau_constant) || f.find_top([](tref n) {
+			return is_temporal_quantifier<node>(n)
+				|| tau::get(n).is(tau::constraint); }))
+		return normalize_non_temp<node>(all_closure(fm, true));
+
+	result<tref> r;
+	TAU_TRY(tref projected,
+		normalize_non_temp<node>(all_closure(fm, false)));
+	if (tau::get(projected).equals_T() || tau::get(projected).equals_F())
+		return r.with_value(projected);
+
+	// The projection left over the constants alone, e.g. `<:d>:sbf = 0`,
+	// holds for every value of them or not; one that still holds a tau
+	// constant may hide more occurrences, and takes the ordinary path.
+	if (!tau::get(projected).find_top([&](tref n) {
+			return tau_constant(n) || is_io_var<node>(n)
+				|| is_temporal_quantifier<node>(n)
+				|| tau::get(n).is(tau::constraint)
+				|| tau::get(n).is(tau::BDD_ID);
+		}) && std::ranges::all_of(get_free_vars<node>(projected), [](tref v) {
+			return tau::get(v).child_is(tau::uconst_name);
+		}))
+		fm = projected;
+	// With no constant free in fm, the projection was the ordinary path.
+	else if (std::ranges::none_of(get_free_vars<node>(fm), [](tref v) {
+			return tau::get(v).child_is(tau::uconst_name); }))
+		return r.with_value(projected);
+	TAU_TRY(tref normalized, normalize_non_temp<node>(all_closure(fm, true)));
+	return r.with_value(normalized);
+}
+
 /** @internal @copydoc is_non_temp_nso_satisfiable @endinternal */
 template <NodeType node>
 result<bool> is_non_temp_nso_satisfiable(tref n) {
@@ -1608,14 +1670,15 @@ result<bool> nso_impl(tref n1, tref n2, const char* who)
 	}
 
 	// Decides `all vars (f -> g)` by closing over f's and g's free
-	// variables and normalizing. nullopt only on a hard normalization
-	// failure, which is already merged onto `r` by the time it returns.
+	// variables, the uninterpreted constants among them, and normalizing
+	// (normalize_universal_closure): an implication that holds only for
+	// some values of a constant does not hold. nullopt only on a hard
+	// normalization failure, which is already merged onto `r` by the time
+	// it returns.
 	auto closed_impl_holds = [&](tref f, tref g) -> std::optional<bool> {
 		tref imp = tau::build_wff_imply(f, g);
-		const trefs& vars = get_free_vars<node>(imp);
-		imp = tau::build_wff_all_many(vars, imp);
-		LOG_DEBUG << "Closed implication to decide: " << LOG_FM(imp);
-		auto nres = r.take_or_error(normalize_non_temp<node>(imp),
+		LOG_DEBUG << "Implication to decide closed: " << LOG_FM(imp);
+		auto nres = r.take_or_error(normalize_universal_closure<node>(imp),
 			code::internal_error, "implication normalization failed");
 		if (!nres) return std::nullopt;
 		if (!check_decided<node>(who, *nres)) {
@@ -1683,8 +1746,34 @@ result<bool> nso_impl(tref n1, tref n2, const char* who)
 	subtree_unordered_set<node> cons_set(cons.begin(), cons.end());
 	const trefs& all_vars =
 		get_free_vars<node>(tau::build_wff_imply(n1, n2));
-	const std::vector<trefs> groups =
+	std::vector<trefs> groups =
 		group_by_shared_vars<node>(both, all_vars);
+	// An uninterpreted constant inside a tau constant is no free variable
+	// of it, yet it is the constant read outside: the groups that hold a
+	// tau constant or read a constant may share one, and are one group.
+	auto rigid = [](tref c) {
+		return tau::get(c).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return is_uconst<node>(n) || (t.is_ba_constant()
+				&& is_tau_type<node>(t.get_ba_type()));
+		}) != nullptr;
+	};
+	if (groups.size() > 1 && std::ranges::any_of(both, [](tref c) {
+			return tau::get(c).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is_ba_constant()
+					&& is_tau_type<node>(t.get_ba_type());
+			}) != nullptr; }))
+	{
+		std::vector<trefs> kept;
+		trefs shared;
+		for (auto& g : groups)
+			if (std::ranges::any_of(g, rigid))
+				shared.insert(shared.end(), g.begin(), g.end());
+			else kept.push_back(std::move(g));
+		if (!shared.empty()) kept.push_back(std::move(shared));
+		groups = std::move(kept);
+	}
 	LOG_DEBUG << "Implication decided per connected component (GitHub #82), "
 		"components: " << LOG_VAL(groups.size());
 	std::vector<trefs> group_ante(groups.size()), group_cons(groups.size());
@@ -1799,12 +1888,10 @@ result<bool> are_bf_equal(tref n1, tref n2) {
 			|| pack_type_is_non_aba_omcat<node>(find_ba_type<node>(b));
 		tref bf_equal_fm = points ? tau::build_bf_eq(a, b)
 			: tau::build_bf_eq_0(tau::build_bf_xor(a, b));
-		const trefs& vars = get_free_vars<node>(bf_equal_fm);
-		bf_equal_fm = tau::build_wff_all_many(vars, bf_equal_fm);
-		LOG_DEBUG << "Equality to decide: " << LOG_FM(bf_equal_fm);
+		LOG_DEBUG << "Equality to decide closed: " << LOG_FM(bf_equal_fm);
 
 		auto normalized = er.merge_take(
-			normalize_non_temp<node>(bf_equal_fm));
+			normalize_universal_closure<node>(bf_equal_fm));
 		if (!normalized) {
 			er.error(code::solver_error, "the equality of two Boolean "
 				"functions could not be normalized",
