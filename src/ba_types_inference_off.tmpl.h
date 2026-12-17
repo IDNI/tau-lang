@@ -1410,9 +1410,13 @@ struct off_typer {
 		// linear function of W(g) with integer slopes, whose constant
 		// parts and break points are sums of the term's own constants:
 		// the widths already known, the shift amounts and one bit per
-		// `+`. Past their sum B two sides that differ are distinct
-		// linear functions, which do not meet again, and two sides that
-		// agree there agree at every larger width too. So every solution
+		// `+`, a known width counted at each operand it is (the two
+		// operands `y:bv[8]` of `x*x = (x*y:bv[8])*y:bv[8]` are one
+		// group, but 2 W(x) = W(x) + 16 adds 8 twice: a bound that
+		// counts the group once misses W(x) = 16). Past their sum B two
+		// sides that differ are distinct linear functions, which do not
+		// meet again, and two sides that agree there agree at every
+		// larger width too. So every solution
 		// is at most B, or else B + 1 and B + 2 are both solutions: the
 		// search up to B + 2 (and the cap) finds whether exactly one
 		// width fits, with no cutoff that could miss a second one.
@@ -1421,9 +1425,19 @@ struct off_typer {
 			if (find(h) == h && resolved(h))
 				if (auto wh = width(h); wh)
 					bound = off_detail::sat_add(bound, *wh);
+		// each use of a known group as an operand adds its width again
+		auto operand = [&](size_t x) {
+			if (resolved(x))
+				if (auto wx = width(x); wx)
+					bound = off_detail::sat_add(bound, *wx);
+		};
 		for (const auto& c : cons) {
 			if (c.k == c_shl) bound = off_detail::sat_add(bound, c.amount);
 			if (c.k == c_add) bound = off_detail::sat_add(bound, 1);
+			if (c.k == c_same_family) continue;
+			operand(c.a);
+			// a shift has one operand, written twice
+			if (c.b != c.a) operand(c.b);
 		}
 		const size_t cap = std::min<size_t>(
 			pack_type_max_width<node>(fam), bound);
