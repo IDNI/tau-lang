@@ -415,6 +415,17 @@ TEST_SUITE("satisfiability public API") {
 		CHECK( tau::get(res).equals_F() );
 	}
 
+	// A lone clause over an input that no program meets is kept: as a
+	// constant of type tau it may be joined to another such clause, and
+	// the two join to one (`always i1[t] = 0` and `sometimes i1[t] != 0`).
+	TEST_CASE("simp_tau_unsat_valid: keeps a lone unrealizable clause over an input") {
+		tref fm = spec_or_fail("always i1[t] = 0.");
+		auto res = simp_tau_unsat_valid<node_t>(fm);
+		REQUIRE( res.has_value() );
+		REQUIRE( res.value() != nullptr );
+		CHECK( !tau::get(res.value()).equals_F() );
+	}
+
 	// Valid from step 0, whose witness is step 0, and unsatisfiable from 1.
 	TEST_CASE("simp_tau_unsat_valid: validity holds from the start time") {
 		tref fm = spec_or_fail("sometimes [t = 0].");
