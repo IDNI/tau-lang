@@ -125,6 +125,21 @@ inline result<hoa_label::dnf> edge_cubes(const std::string& text) {
 	return r.with_value(std::move(*cubes));
 }
 
+// The number of edges the table of @p aut has: one per cube of every edge
+// label, as for_each_edge_cube walks them. A label may print as a sum of
+// products, so this is not the number of HOA edges; a bound on the size of
+// a table counts what the table holds. A label that does not read counts as
+// one, and the build of the table reports it.
+inline size_t table_edge_count(const hoa_automaton& aut) {
+	size_t n = 0;
+	for (size_t s = 0; s < aut.num_states && s < aut.edges.size(); ++s)
+		for (const auto& e : aut.edges[s]) {
+			auto cubes = hoa_label::to_dnf(e.guard_label);
+			n += cubes ? cubes->size() : 1;
+		}
+	return n;
+}
+
 // Format a double as a C++ literal with full precision.
 inline std::string double_to_cpp(double v) {
 	char buf[64];
