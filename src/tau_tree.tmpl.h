@@ -448,23 +448,27 @@ tref scope_bare_clauses(tref fm);
  * Each top-level clause is read k steps later, its streams k steps further
  * back and its time constraints k steps later, where k is its furthest
  * forward reference; the `always` clauses, which share one start, move
- * together. A clause starts at its deepest lookback, so it keeps its
- * meaning. A since or trigger in a delayed clause keeps to the steps it read
- * before: the steps the delay adds before them stand for steps before step
- * 0, where a since finds no witness and a trigger asks nothing. Run after
- * scope_bare_clauses. An error for a forward reference in the offsets of a
- * reference, for one in a clause with E over inputs, and for one in a clause
- * with since or trigger over finite traces (ltl_finite_reading) or under E
- * or A. A specification whose definition reads ahead keeps its
- * definitions, and the formulas that call one, as written: nso_rr_apply
- * delays the formula once its calls are expanded. There an error for a
- * clause of a formula that calls a definition that, read with the
- * definitions it calls, reads ahead and has since or trigger, unless the
- * formula is one always statement with no other temporal statement in it.
- * For a command line (defer_past_forward_shift) a formula with such a
- * clause, a formula that calls a definition, and the body of a definition
- * are returned as written, for the command that takes the formula to shift
- * once its calls are expanded.
+ * together, also one with a temporal operator in its body when the formula
+ * has a future operator (without one, a conjunct with since or trigger is a
+ * clause of its own, read from its own lookback). A clause starts
+ * at its deepest lookback, so it keeps its meaning. A since or trigger in a
+ * delayed clause keeps to the steps it read before: the steps the delay adds
+ * before them stand for steps before step 0, where a since finds no witness
+ * and a trigger asks nothing. Run after scope_bare_clauses. An error for a
+ * forward reference in the offsets of a reference, for one in a clause with
+ * E over inputs, and for one in a clause with since or trigger over finite
+ * traces (ltl_finite_reading) or under E or A. A specification that states
+ * definitions keeps them, and the formulas that call one, as written:
+ * nso_rr_apply delays the formula once its calls are expanded, as the same
+ * formula written in place (a formula without a call whose future operator
+ * a call brought in gets the bare conjuncts beside it scoped as `always`
+ * first, as scope_bare_clauses does at parse). An error for a formula with
+ * since or trigger and no future operator of its own that calls a
+ * registered definition with one. For a command line
+ * (defer_past_forward_shift) a formula with a clause with since or trigger
+ * that reads ahead, a formula that calls a definition, and the body of a
+ * definition are returned as written, for the command that takes the formula
+ * to shift once its calls are expanded.
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);

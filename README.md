@@ -976,9 +976,11 @@ refers to the previous input and `o1[t+1]` to the next output, so
 forward reference is rewritten into lookbacks when the formula is read: each
 top-level clause is read k steps later, k its furthest forward reference, so
 `G(o1[t+1] = i1[t])` is `G(o1[t] = i1[t-1])`, and its time constraints move
-with it (`[t >= 2]` becomes `[t >= 3]`). The `always` clauses whose bodies
-have no temporal operator, which share one start (see
-[Lookback initialization](#lookback-initialization)), move together. Because
+with it (`[t >= 2]` becomes `[t >= 3]`). The top-level `always` clauses,
+which share one start (see
+[Lookback initialization](#lookback-initialization)), move together, also
+one with a temporal operator in its body when the formula has a future
+operator. Because
 a clause starts at its deepest lookback, the rewrite keeps its meaning, also
 under `U`, `R` and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U
 (o1[t] = 1)` read from step 1. A clause that reads nothing at `t` or before
@@ -988,7 +990,8 @@ to the steps it read before the rewrite: the steps the delay adds stand for
 steps before step 0, where `S` finds no witness and `T` asks nothing, so
 `G((o1[t+1] = 1) S (o2[t] = 1))` is `G((o1[t] = 1) S (o2[t-1] = 1 && [t >=
 1]))` read from step 1. A formula without a future operator holds at every
-step, and each of its conjuncts with `S` or `T` is such a clause:
+step, and each of its conjuncts with `S` or `T` is such a clause, read from
+its own lookback, not with the other conjuncts:
 `(o1[t+1] = 1) S (o2[t+1] = 1)` is `G((o1[t] = 1) S (o2[t] = 1 && [t >=
 1]))` read from step 1. Such a clause under `E` or `A`, whose path is read
 from step 0, is refused. On finite traces a forward reference is not
@@ -1002,11 +1005,10 @@ and a definition is read under the semantics of the command that calls it.
 A formula stored in the history keeps the reading of the line that stored
 it. A formula that calls a
 definition is read with the call expanded, so the clause and the
-definition move together; in a specification read whole, such as a file or
-a string given to the API, too, when one of its definitions reads ahead.
-There a clause of a formula that calls a definition is refused when, read
-with the definitions it calls, it reads ahead and has `S` or `T`, unless the
-formula is one `always` statement with no other temporal statement in it.
+definition move together, and is read as the same formula written in place:
+a future operator that the call brings in makes the conjuncts beside it
+`always` clauses that move with the `always` part. In a specification read
+whole, such as a file or a string given to the API, too.
 The result of a command that rewrites a formula, such as `normalize` or `dnf`,
 is the rewritten formula. A forward reference in the offsets of a recurrence
 relation is refused.
