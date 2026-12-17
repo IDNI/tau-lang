@@ -340,4 +340,37 @@ TEST_SUITE("minimize_strategy") {
 		}
 		CHECK(reached == limit_kind::time);
 	}
+
+	// The refinement made a signature per state and round out of copies of
+	// the truth tables (up to 2^16 bits each) and compared them in maps, so
+	// a long chain over many propositions cost rounds * states * table
+	// words. The tables are now interned once and a round compares
+	// integers. The bound is far above the time of the quotient and well
+	// below the time of the copies; the answers do not depend on it.
+	TEST_CASE("[MIN-17] a long chain over many propositions is fast"
+		* doctest::timeout(120))
+	{
+		const size_t n = 2500;
+		// n states in a line, each moving to the next on any of the 16
+		// propositions: the edges to one class are united in every round
+		std::vector<std::vector<std::pair<std::string, size_t>>> e(n);
+		for (size_t s = 0; s + 1 < n; ++s)
+			for (size_t p = 0; p < 16; ++p)
+				e[s].push_back({ std::to_string(p), s + 1 });
+		auto a = automaton(16, 0, std::move(e));
+		auto q = minimize_strategy(a);
+		// every state has a distinct future: none is merged
+		CHECK(q.num_states == n);
+		// control: two equal chains behind a start state become one; the
+		// start reaches both by guards whose union is true
+		const size_t m = 1000;
+		std::vector<std::vector<std::pair<std::string, size_t>>> f(2 * m + 1);
+		f[0] = { { "0", 1 }, { "!0", m + 1 } };
+		for (size_t k = 0; k + 1 < m; ++k) {
+			f[1 + k].push_back({ "1", 2 + k });
+			f[m + 1 + k].push_back({ "1", m + 2 + k });
+		}
+		auto b = automaton(16, 0, std::move(f));
+		CHECK(minimize_strategy(b).num_states == m + 1);
+	}
 }
