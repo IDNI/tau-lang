@@ -2,8 +2,12 @@
 
 #include "tau_tree.h"
 #include "utils.h"
+#include "natural_bits.h"
 
 #include <algorithm>
+#include <optional>
+#include <sstream>
+#include <unordered_map>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "printers"
@@ -633,6 +637,317 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// inside the arguments of a call (in_call > 0), which the definition
 	// types
 	size_t in_call = 0;
+	// ---- typed widths (`overflow off`) --------------------------------
+	// A tree typed under `overflow off` holds the nodes its width rule
+	// built, marked exact (`ext`): each arithmetic operator computed at a
+	// width where it cannot wrap, its operands zero-extended to that width
+	// by casts, a quotient, remainder or right shift cut back to its width
+	// by a cast. Read again, the text goes through the rule again, so these
+	// casts printed as written ones widen each operator once more:
+	// `(bv[9]) x:bv[8]+(bv[9]) y:bv[8]` is a sum of 10 bits, refused beside
+	// a side of 9, and under an outer cast one more cast each time `n` runs.
+	// The text shown to the user (pretty_printer_read_back_types, and
+	// pretty_printer_all_types, the text of a core) prints such a tree as
+	// the rule reads it instead:
+	// - a cast the rule built is left out where the operand printed alone
+	//   gives the width the rule needs, since the rule builds it again
+	//   (`x:bv[8]+y:bv[8]` is the sum of 9 bits);
+	// - a constant operand, which may be folded from such a cast, prints
+	//   at the width that gives the operator its own width when its value
+	//   fits there (`{ 200 }:bv[8]+y:bv[8]` for `{ 200 }:bv[9]+...`);
+	// - an operator whose operands so printed give it another width than
+	//   its own prints under a cast to its own width, which keeps its value
+	//   (the rule computes it without wrapping, the cast cuts it as the
+	//   tree does): `(bv[9]) ({ 300 }:bv[9]+y:bv[8])`.
+	// Each node keeps its value, the text reads back under `overflow off`
+	// at the same widths, and `n` of it prints it again. The text used as
+	// a sort key (to_str without these modes) is left as it was, and a
+	// tree with no exact node (`overflow on`) prints as before.
+	const bool off_text = (pretty_printer_read_back_types
+		|| pretty_printer_all_types)
+		&& get(this->get()).find_top([](tref x) {
+			return get(x).value.ext != 0; }) != nullptr;
+	// the width of the type @p ty, if it has one
+	auto type_width = [](size_t ty) -> std::optional<size_t> {
+		if (!ty || is_untyped<node>(ty)) return std::nullopt;
+		tref type_tree = ba_types<node>::type_tree_or_null(ty);
+		if (!type_tree) return std::nullopt;
+		auto w = pack_type_width<node>(ty, type_tree);
+		if (!w) return std::nullopt;
+		return static_cast<size_t>(*w);
+	};
+	// the type of the term @p b (a bf), or of what it holds
+	auto bf_type = [](tref b) {
+		const auto& n = get(b);
+		size_t ty = n.get_ba_type();
+		if ((!ty || is_untyped<node>(ty)) && n.has_child())
+			ty = n.first_tree().get_ba_type();
+		return ty;
+	};
+	auto is_exact_cast = [](const tau& c) {
+		return c.is(bf_cast) && c.value.ext != 0;
+	};
+	auto is_exact_op = [](const tau& c) {
+		if (c.value.ext == 0) return false;
+		switch (c.get_type()) {
+			case bf_add: case bf_mul: case bf_min: case bf_max:
+			case bf_shl: case bf_shr: case bf_div: case bf_mod:
+				return true;
+			default: return false;
+		}
+	};
+	// the operand (a bf) of the cast @p c
+	auto cast_operand = [](const tau& c) -> tref {
+		tref r = nullptr;
+		for (tref ch : c.children()) if (get(ch).is(bf)) r = ch;
+		return r;
+	};
+	// the operands of the operator @p c whose widths give its width: both,
+	// or the shifted term of a shift (its amount adds a number)
+	auto op_operands = [](const tau& c) {
+		trefs ch = c.get_children();
+		if ((c.is(bf_shl) || c.is(bf_shr)) && ch.size() > 1) ch.resize(1);
+		return ch;
+	};
+	// the decimal digits of the constant @p c as it prints (its source or
+	// its value), empty when it is written otherwise (`#b...`): a width
+	// is only given to a number written in decimal
+	auto decimal_text = [](const tau& c) -> std::string {
+		std::string s;
+		if (tref src = tt(c.get()) | source | tt::ref; src)
+			s = get(src).get_string();
+		else if (c.data() != 0) {
+			std::stringstream ss;
+			ss << c.get_ba_constant();
+			s = ss.str();
+		}
+		while (!s.empty() && s.front() == ' ') s.erase(0, 1);
+		while (!s.empty() && s.back() == ' ') s.pop_back();
+		for (char ch : s) if (ch < '0' || ch > '9') return {};
+		return s;
+	};
+	// The constant held by the term @p b printed at the width @p target,
+	// narrower than its type, when its value fits: that type. A constant
+	// folded from a cast of the rule (`{ 200 }:bv[9]` after `x =
+	// {200}:bv[8]`) would widen its operator printed at its own width.
+	auto narrowed_const = [&](tref b, size_t target) -> size_t {
+		const auto& n = get(b);
+		if (target == 0 || !n.has_child()) return 0;
+		const auto& c = n.first_tree();
+		if (!c.is(ba_constant)) return 0;
+		const size_t ty = c.get_ba_type();
+		if (!ty || is_untyped<node>(ty)
+			|| !pack_type_has_arith_ops<node>(ty)) return 0;
+		const auto w = type_width(ty);
+		const std::string s = decimal_text(c);
+		if (!w || target >= *w || s.empty()) return 0;
+		const auto bits = natural_bits::of_numeral(s);
+		if (!bits || bits->size() > target) return 0;
+		const auto id = pack_type_with_width<node>(ty,
+			static_cast<unsigned short>(target));
+		return id ? *id : 0;
+	};
+	// the written amount of the shift whose amount is the term @p b
+	auto amount_of = [&](tref b) -> std::optional<size_t> {
+		const auto& n = get(b);
+		if (!n.has_child()) return std::nullopt;
+		const auto& c = n.first_tree();
+		if (c.is(bf_f)) return 0;
+		if (!c.is(ba_constant)) return std::nullopt;
+		const std::string s = decimal_text(c);
+		if (s.empty()) return std::nullopt;
+		const auto bits = natural_bits::of_numeral(s);
+		if (!bits) return std::nullopt;
+		const auto k = natural_bits::to_size(*bits);
+		if (!k || *k > 0xffff) return std::nullopt;
+		return k;
+	};
+	// The width of the text of the term @p b printed where any width will
+	// do (an operand of an operator of the rule, the operand of a cast), as
+	// the rule of `overflow off` reads it; nullopt when not known (a 0 or 1
+	// prints its type or not by its place). Computed by free_width below.
+	std::unordered_map<tref, std::optional<size_t>> free_widths;
+	auto known_free_width = [&](tref b) -> std::optional<size_t> {
+		auto it = free_widths.find(b);
+		return it == free_widths.end() ? std::nullopt : it->second;
+	};
+	// How the exact operator @p c of width @p w prints its operands: the
+	// width the rule gives it from them (nullopt: not known), and the type
+	// each constant operand prints at (0: its own). A constant operand
+	// prints at the width that gives the operator its own width when its
+	// value fits there: `{ 200 }:bv[8]+y:bv[8]`, `x:bv[4]*{ 3 }:bv[4]`.
+	struct op_plan {
+		std::optional<size_t> width;
+		size_t narrowed[2] = { 0, 0 };
+	};
+	auto plan_op = [&](const tau& c, size_t w) {
+		op_plan pl;
+		const trefs ch = c.get_children();
+		if (ch.size() != 2) return pl;
+		const auto a = known_free_width(ch[0]);
+		std::optional<size_t> wa = a;
+		if (c.is(bf_shl) || c.is(bf_shr)) {
+			const auto k = amount_of(ch[1]);
+			if (!k) return pl;
+			if (c.is(bf_shl) && w > *k) {
+				pl.narrowed[0] = narrowed_const(ch[0], w - *k);
+				if (pl.narrowed[0]) wa = w - *k;
+			}
+			if (wa) pl.width = c.is(bf_shl) ? *wa + *k : *wa;
+			return pl;
+		}
+		std::optional<size_t> wb = known_free_width(ch[1]);
+		if (c.is(bf_add) && w > 1) {
+			pl.narrowed[0] = narrowed_const(ch[0], w - 1);
+			pl.narrowed[1] = narrowed_const(ch[1], w - 1);
+		} else if (c.is(bf_mul)) {
+			// a constant beside an operand that is none
+			auto is_const = [](tref x) {
+				return get(x).child_is(ba_constant);
+			};
+			if (is_const(ch[0]) && !is_const(ch[1]) && wb && w > *wb)
+				pl.narrowed[0] = narrowed_const(ch[0], w - *wb);
+			if (is_const(ch[1]) && !is_const(ch[0]) && wa && w > *wa)
+				pl.narrowed[1] = narrowed_const(ch[1], w - *wa);
+		}
+		if (pl.narrowed[0]) wa = type_width(pl.narrowed[0]);
+		if (pl.narrowed[1]) wb = type_width(pl.narrowed[1]);
+		if (!wa || !wb) return pl;
+		switch (c.get_type()) {
+			case bf_add: pl.width = std::max(*wa, *wb) + 1; break;
+			case bf_mul: pl.width = *wa + *wb; break;
+			case bf_div: pl.width = *wa; break;
+			case bf_mod: pl.width = *wb; break;
+			default:     pl.width = std::max(*wa, *wb); // min, max
+		}
+		return pl;
+	};
+	// the free width of @p b, its operands' computed already
+	auto free_width_of = [&](tref b) -> std::optional<size_t> {
+		const auto& n = get(b);
+		const auto w = type_width(bf_type(b));
+		if (!n.has_child()) return w;
+		const auto& c = n.first_tree();
+		if (c.is(bf_f) || c.is(bf_t)) return std::nullopt;
+		if (is_exact_cast(c)) {
+			// left out when its operand fits
+			const tref o = cast_operand(c);
+			const auto sw = o ? known_free_width(o) : std::nullopt;
+			return sw && w && *sw <= *w ? sw : w;
+		}
+		if (is_exact_op(c) && w) {
+			// as written when that does not wrap, else under a cast
+			const auto r = plan_op(c, *w).width;
+			return r && *r <= *w ? r : w;
+		}
+		return w;
+	};
+	// Computed with a stack of its own: a term is as deep as the input
+	// writes it.
+	auto free_width = [&](tref root) -> std::optional<size_t> {
+		std::vector<std::pair<tref, bool>> st{ { root, false } };
+		while (!st.empty()) {
+			const auto [b, ready] = st.back();
+			if (free_widths.contains(b)) { st.pop_back(); continue; }
+			if (ready) {
+				st.pop_back();
+				free_widths.emplace(b, free_width_of(b));
+				continue;
+			}
+			st.back().second = true;
+			const auto& n = get(b);
+			if (!n.has_child()) continue;
+			const auto& c = n.first_tree();
+			trefs deps;
+			if (is_exact_cast(c)) {
+				if (tref o = cast_operand(c)) deps.push_back(o);
+			} else if (is_exact_op(c)) deps = op_operands(c);
+			for (tref d : deps)
+				if (!free_widths.contains(d)) st.push_back({ d, false });
+		}
+		return known_free_width(root);
+	};
+	// How each term being printed is printed (off_text): its cast left
+	// out or printed, its operator as written, under a cast to its width
+	// or as before (a width not known), its constant at a narrower width.
+	enum class arith_print : unsigned char { other, cast_out, cast_kept,
+		op_written, op_cast, op_as_is, const_narrow };
+	struct arith_frame {
+		tref ref;
+		arith_print how = arith_print::other;
+		// op_cast and const_narrow: the type printed
+		size_t type = 0;
+		// an operator: the types of its constant operands (op_plan)
+		size_t narrowed[2] = { 0, 0 };
+		// the operands entered so far
+		size_t entered = 0;
+	};
+	// the terms (bf) being printed, innermost last
+	std::vector<arith_frame> arith_frames;
+	// The frame of the term @p ref (a bf) whose parent is @p parent. A
+	// term in a free place (an operand of an operator printed as written
+	// or under a cast, but not a shift amount, or the operand of a cast)
+	// may print at any width that keeps its value; any other must print
+	// at its own width.
+	auto arith_frame_of = [&](tref ref, tref parent) {
+		bool free_place = false;
+		size_t narrowed = 0;
+		if (!arith_frames.empty() && parent) {
+			arith_frame& up = arith_frames.back();
+			const auto& ub = get(up.ref);
+			if (ub.has_child() && ub.first() == parent) {
+				const size_t i = up.entered++;
+				const auto& p = get(parent);
+				switch (up.how) {
+				case arith_print::cast_out:
+				case arith_print::cast_kept: free_place = true; break;
+				case arith_print::op_written:
+				case arith_print::op_cast:
+					free_place = !((p.is(bf_shl) || p.is(bf_shr))
+						&& i == 1);
+					if (i < 2) narrowed = up.narrowed[i];
+					break;
+				default: break;
+				}
+			}
+		}
+		arith_frame f{ ref };
+		const auto& t = get(ref);
+		if (!t.has_child()) return f;
+		const auto w = type_width(bf_type(ref));
+		const auto& c = t.first_tree();
+		if (narrowed) {
+			f.how = arith_print::const_narrow, f.type = narrowed;
+		} else if (c.is(bf_cast)) {
+			f.how = arith_print::cast_kept;
+			if (!is_exact_cast(c)) return f;
+			const tref o = cast_operand(c);
+			const auto sw = o ? free_width(o) : std::nullopt;
+			if (sw && w && (free_place ? *sw <= *w : *sw == *w))
+				f.how = arith_print::cast_out;
+		} else if (is_exact_op(c)) {
+			for (tref o : op_operands(c)) free_width(o);
+			const op_plan pl = w ? plan_op(c, *w) : op_plan{};
+			const auto& r = pl.width;
+			if (!r) f.how = arith_print::op_as_is;
+			else {
+				f.narrowed[0] = pl.narrowed[0];
+				f.narrowed[1] = pl.narrowed[1];
+				if (free_place ? *r <= *w : *r == *w)
+					f.how = arith_print::op_written;
+				else f.how = arith_print::op_cast,
+					f.type = bf_type(ref);
+			}
+		}
+		return f;
+	};
+	// the frame of the term @p ref when it is the one being printed
+	auto arith_frame_at = [&](tref ref) -> const arith_frame* {
+		if (!off_text || arith_frames.empty()) return nullptr;
+		const arith_frame& f = arith_frames.back();
+		const auto& b = get(f.ref);
+		return b.has_child() && b.first() == ref ? &f : nullptr;
+	};
 	auto is_atom = [](size_t nt) {
 		switch (nt) {
 			case bf_interval: case bf_eq: case bf_neq: case bf_lt:
@@ -1144,6 +1459,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			&& !atom_gives_type(ref));
 		if (const std::string* nm = quant_binder(t))
 			scope_binders.push_back(*nm);
+		if (off_text && nt == bf)
+			arith_frames.push_back(arith_frame_of(ref, parent));
 		if (syntax_highlight(nt)) highlighted.insert(ref);
 
 		// track the position of the child for on_between
@@ -1189,9 +1506,17 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				out(" }");
 				// A constant inference has not typed yet (the body of a
 				// stored definition) prints as written: `:untyped` does
-				// not read back.
+				// not read back. An operand of an operator of the
+				// width rule may print at the width that gives the
+				// operator its own (off_text, op_plan).
+				const arith_frame* f = arith_frame_at(ref);
 				if (const size_t ty = t.get_ba_type();
 					is_untyped<node>(ty) || program_set) {}
+				else if (f && f->how == arith_print::const_narrow) {
+					if (tref ba_type_tree = ba_types<node>::
+						type_tree_or_null(f->type); ba_type_tree)
+							out(tau::get(ba_type_tree));
+				}
 				else if (tref ba_type_tree =
 					ba_types<node>::type_tree_or_null(ty); ba_type_tree)
 						out(tau::get(ba_type_tree));
@@ -1279,13 +1604,20 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 			case bf_cast: {
 				// the target type's children, i.e. the
-				// annotation without its leading ':'
-				out("(");
-				if (tref ba_type_tree = ba_types<node>::type_tree_or_null(
-					t.get_ba_type()); ba_type_tree)
+				// annotation without its leading ':'; a cast of the
+				// width rule that the rule builds again prints
+				// nothing, but its operand still prints its types
+				// (off_text)
+				const arith_frame* f = arith_frame_at(ref);
+				if (!f || f->how != arith_print::cast_out) {
+					out("(");
+					if (tref ba_type_tree = ba_types<node>::
+						type_tree_or_null(t.get_ba_type());
+						ba_type_tree)
 						for (tref c : get(ba_type_tree).children())
 							out(get(c));
-				out(") ");
+					out(") ");
+				}
 				++in_cast;
 				break;
 			}
@@ -1393,6 +1725,19 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				}
 				else if (is_digital_nt(nt)) out(t.data());
 				else if (t.is_integer()) out(t.get_integer());
+		}
+		// an operator of the width rule under a cast to its own width,
+		// inside the parenthesis the term may have (off_text)
+		if (off_text && nt == bf && arith_frames.back().how
+			== arith_print::op_cast)
+		{
+			out("(");
+			if (tref ba_type_tree = ba_types<node>::type_tree_or_null(
+				arith_frames.back().type); ba_type_tree)
+					for (tref c : get(ba_type_tree).children())
+						out(get(c));
+			out(") (");
+			++in_cast;
 		}
 		return true;
 	};
@@ -1720,6 +2065,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (pretty_printer_all_types && is_atom(nt)) atom_typed.pop_back();
 		if (is_atom(nt) || ref == scalar_root) atom_needs_type.pop_back();
 		if (quant_binder(t)) scope_binders.pop_back();
+		if (off_text && nt == bf) {
+			if (arith_frames.back().how == arith_print::op_cast)
+				out(")"), --in_cast;
+			arith_frames.pop_back();
+		}
 		switch (nt) {
 			case bf_cast:           --in_cast; break;
 			case bf_neg:            out("'");
