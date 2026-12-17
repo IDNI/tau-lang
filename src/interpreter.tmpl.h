@@ -6305,6 +6305,15 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 		result<bool> r;
 		return r.with_assert_check_value(true);
 	}
+	// The step spec is solved inside the step's scopes (step_attempt_), and
+	// it is built here from the run's memory, so it reads those values as
+	// the step does: an input value whose block reads a constant
+	// (`{ <:a> = 0 }`) put into a fixed-step instance (o1[2] = i1[1]) is
+	// not split into the condition on the constant, which no value of the
+	// step's own copy of the comparison could meet. step() and the api
+	// reach this before any scope is open.
+	run_values_scope run_values;
+	run_update_scope run_update_reading;
 	return far_attempt_<result<bool>>([this](bool* demote) {
 		return calculate_initial_spec_attempt_(demote); });
 }
@@ -12801,6 +12810,10 @@ bool interpreter<node>::is_written_output(tref key) const {
 /** @internal @copydoc interpreter::appear_within_lookback @endinternal */
 template <NodeType node>
 result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
+	// read with the run's values as the step reads them (as in
+	// calculate_initial_spec): the step formula below is the one it solves
+	run_values_scope run_values;
+	run_update_scope run_update_reading;
 	result<trefs> r;
 	trefs appeared;
 	// step_spec is read below for t == time_point; keep it current here too,
