@@ -3422,7 +3422,11 @@ assumes `F o1[t] != 0`.
 
 As can be seen, recurrence relations can also refer to other recurrence relations.
 The rule one must follow is that the `index` at the right-hand side of `:=` is not bigger
-than any `index` on the left. For a rule with a relative index, the index on the left is
+than any `index` on the left. A rule with several fixed indexes compares them with
+those of a call in order, up to the first that differs: `g[0,0](x) := g[0,1](x)`
+reads a later state and is refused, while `g[1,0](x) := g[0,1](x)` reads an earlier
+one. No index of a rule's head may be shifted (`g[0,n-1](x)` is refused).
+For a rule with a relative index, the index on the left is
 the lowest one the rule applies at: the first from which every step back stays at 0 or
 above and that no initial condition takes. With `f[0](x) := F`, the rule
 `f[n](x) := g[2](x)` is refused with "a recurrence relation depends on a future state",

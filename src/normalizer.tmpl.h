@@ -2542,8 +2542,11 @@ tref get_unbindable_relative_offset(tref head, tref body) {
  *  integer-indexed rule neither depends on a relative offset nor on a future
  *  state, and that a relative rule reads no fixed index past the lowest one
  *  it runs at (`f[n](x) := g[1](x)` at 0), nor that index of its own
- *  relation unchanged (`f[n](x) := f[0](x)` with no `f[0]` rule). Only the
- *  first offset of each reference is examined.
+ *  relation unchanged (`f[n](x) := f[0](x)` with no `f[0]` rule). Every
+ *  offset of a reference is examined: a head has no shift in any index, and
+ *  the fixed indexes of a head are compared with a call's in order, up to
+ *  the first that differs. The lowest index of a relative rule is that of
+ *  its first offset.
  * @tparam node Tree node type.
  * @param nso_rr The recurrence relation to validate.
  * @return `true` if all validity conditions are satisfied, or a
@@ -2633,7 +2636,9 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 	for (size_t ri = 0; ri != nso_rr.rec_relations.size(); ++ri) {
 		const auto& rel = nso_rr.rec_relations[ri];
 		tref href = get_ref<node>(rel.first->get());
-		auto left = get_ref_info<node>(href);
+		// Every offset of a reference, not its first only: a shift in a
+		// later head index, or a later index read ahead, is as invalid.
+		auto left = get_ref_info<node>(href, true);
 		for (const auto& [ot, _] : left.second)
 			if (ot == tau::shift) {
 				return r.with_error(code::type_error,
@@ -2643,8 +2648,8 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 						TAU_TO_STR(rel.first->get()))}});
 			}
 		if (left.second.size() == 0) continue; // no offsets
-		// take only first offset for consideration
-		offset_t ho = left.second.front();
+		const auto& hos = left.second;
+		const offset_t head_first = hos.front();
 		// A relative rule runs from the lowest index that its steps back
 		// from the head's index reach (`n-2` needs 2) and that no initial
 		// condition of its relation takes: a more specific rule owns its
@@ -2652,14 +2657,14 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 		// at an index counts as taking all of them, so this index is never
 		// set lower than the one the rule really starts at.
 		int_t lowest = 0;
-		if (ho.first == tau::capture) {
+		if (head_first.first == tau::capture) {
 			for (tref s : tau::get(rel.second)
 				.select_all(is<node, tau::shift>))
 			{
 				const auto& shift = tau::get(s);
 				if (shift[0].is(tau::capture)
 					&& get_payload_int<node>(shift[0])
-						== static_cast<int_t>(ho.second))
+						== static_cast<int_t>(head_first.second))
 					lowest = std::max(lowest,
 						get_payload_int<node>(shift[1]));
 			}
@@ -2670,12 +2675,16 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 		for (tref ref : tau::get(rel.second)
 			.select_all(is<node, tau::ref>))
 		{
-			auto right = get_ref_info<node>(ref);
-			if (right.second.size() == 0) continue; // no offsets
-			auto& bo = right.second.front();
+			const auto right = get_ref_info<node>(ref, true);
+			const auto& bos = right.second;
+			if (bos.empty()) continue; // no offsets
 			// At its lowest index the rule reads a fixed index ahead of
-			// it, or its own call unchanged, which never ends.
-			if (ho.first == tau::capture && bo.first == tau::integer) {
+			// it, or its own call unchanged, which never ends. Both read
+			// the first offset of the head and of the call.
+			if (const auto& bo = bos.front();
+				head_first.first == tau::capture
+				&& bo.first == tau::integer)
+			{
 				const int_t c = static_cast<int_t>(bo.second);
 				if (c > lowest)
 					return r.with_error(code::type_error,
@@ -2691,7 +2700,15 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 						{{label::value, truncate_for_message(
 							TAU_TO_STR(rel.second->get()))}});
 			}
-			if (ho.first == tau::integer) {
+			// The indexes are read in order, as long as the head's is
+			// fixed and the call's equals it: the first that differs
+			// decides. A smaller fixed index there is an earlier state,
+			// whatever follows it (`g[1,0] := g[0,1]`); a relative or
+			// non-fixed head index leaves the call to the enumeration.
+			for (size_t i = 0; i < std::min(hos.size(), bos.size()); ++i) {
+				const auto& ho = hos[i];
+				const auto& bo = bos[i];
+				if (ho.first != tau::integer) break;
 				if (bo.first == tau::capture) {
 					return r.with_error(code::type_error,
 						"a recurrence relation with a fixed "
@@ -2699,9 +2716,9 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 						{{label::value, truncate_for_message(
 							TAU_TO_STR(rel.second->get()))}});
 				}
-				if (bo.first == tau::integer
-					&& ho.second < bo.second)
-				{
+				if (bo.first != tau::integer
+					|| ho.second > bo.second) break;
+				if (ho.second < bo.second) {
 					return r.with_error(code::type_error,
 						"a recurrence relation depends on a "
 						"future state",

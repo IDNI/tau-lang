@@ -63,6 +63,22 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_steps_down
 add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
 	"${_multiindex_rows}. g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
 	"the recurrence relation is cyclic" FAIL_REGEX "%[0-9]+: ")
+# Validation reads every index of a reference, not its first only. A fixed
+# index read ahead after equal ones is a future state, and a shift in a later
+# head index is refused like one in the first. A call whose first differing
+# fixed index is smaller reads an earlier state, whatever follows it.
+add_repl_test(normalize_cmd-multiindex_future_in_second_index
+	"g[0,0](x) := g[0,1](x). normalize g[0,0](x)"
+	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-multiindex_shift_in_second_head_index
+	"g[0,n-1](x) := T. normalize g[0,1](x)"
+	"a recurrence relation head contains an offset shift" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-multiindex_earlier_first_index_reads_later_second
+	"g[0,1](x) := T. g[1,0](x) := g[0,1](x). normalize g[1,0](x)"
+	"%1: T[\r\n]" FAIL_REGEX "future state|Error")
+add_repl_test(normalize_cmd-multiindex_earlier_second_index
+	"g[0,0](x) := T. g[0,1](x) := g[0,0](x). normalize g[0,1](x)"
+	"%1: T[\r\n]" FAIL_REGEX "future state|Error")
 # A call a rule makes may have an index other than its first that moves with
 # the step; these were refused as not supported. g[i,0] reads g[0,i-1], and
 # g[0,m] is Y = 0 at every m.
