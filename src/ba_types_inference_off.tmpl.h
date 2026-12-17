@@ -758,6 +758,11 @@ struct off_typer {
 			am.kind = i_amount, am.bf = in.child(1);
 			am.inner = tau::get(in.child(1)).first();
 			am.nt = tau::get(in.child(1)).first_tree().get_type();
+			// a shift at the top of a sum of the atom typed again by the
+			// digit argument (shift_digits) moves by its new amount
+			if (nt == tau::bf_shl)
+				if (auto m = moved_amounts.find(*k); m != moved_amounts.end())
+					k = m->second;
 			am.seg = a, am.amount = *k;
 			it.ch.push_back(add_item(std::move(am)));
 			it.amount = *k;
@@ -2202,7 +2207,35 @@ struct off_typer {
 
 	/// Types the atom @p a (a comparison or an interval). Returns the
 	/// typed atom and true, or the atom as it is and false.
+	///
+	/// An atom refused (an exact shift by a written amount needs a width
+	/// past every type, as `x:bv[2] << {99999999999999999999999} = 0`
+	/// does) is typed once more with the amounts of the shifts at the top
+	/// of its sums moved down, when shift_digits finds that this keeps
+	/// what the atom says and how it types. Its answer is taken only when
+	/// that typing succeeds; else the first error stands.
 	std::pair<tref, bool> type_atom(tref a) {
+		const auto bound_stack0 = bound_stack;
+		const auto outer_bound_types0 = outer_bound_types;
+		auto first = type_atom_once(a);
+		if (!err || !moved_amounts.empty()) return first;
+		auto moved = shift_digits(a);
+		if (moved.empty()) return first;
+		off_typer again(resolver, fsyms, st, read_only);
+		again.default_type = default_type;
+		again.bound_stack = bound_stack0;
+		again.outer_bound_types = outer_bound_types0;
+		again.moved_amounts = std::move(moved);
+		auto second = again.type_atom(a);
+		if (again.err || !second.second) return first;
+		err.reset();
+		guards_out = std::move(again.guards_out);
+		zero_divisor = again.zero_divisor;
+		return second;
+	}
+
+	/// type_atom, with the shift amounts as moved_amounts moves them.
+	std::pair<tref, bool> type_atom_once(tref a) {
 		atom = a;
 		top_seg = new_seg();
 		std::vector<int> sides;
@@ -2400,6 +2433,157 @@ struct off_typer {
 		return "the width of `" + off_str<node>(c) + "` in `"
 			+ off_str<node>(where) + "` is not determined: write its "
 			"type (overflow off)";
+	}
+
+	// ---- shifts by huge written amounts: the digit argument ---------
+
+	/// For an atom typed again by type_atom: the amount each shift at the
+	/// top of a sum moves by instead of its written one, by the written
+	/// one. Empty in a first typing.
+	std::map<size_t, size_t> moved_amounts;
+
+	/// Whether @p t is the untyped literal `0`: the value 0, of width 0,
+	/// which adds no bit to a sum.
+	static bool untyped_zero(tref t) {
+		const auto& b = tau::get(t);
+		if (!b.is(tau::bf) || b.children_size() != 1) return false;
+		const auto& l = b.first_tree();
+		if (!l.is(tau::bf_f)) return false;
+		const size_t ty = get_effective_ba_type<node>(l.get());
+		return !ty || is_untyped<node>(ty);
+	}
+
+	/**
+	 * @brief The amounts the shifts by written amounts at the top of the
+	 * sums of the atom @p a can move by instead, with the truth of the
+	 * atom and its typing kept; empty when none moves or the atom has
+	 * another shape.
+	 *
+	 * Each side is read as a sum of summands, through `+` and
+	 * parentheses; an untyped `0` is no summand. A summand `u << k` with
+	 * a written amount `k` is at level `k`; any other is at level 0. Each
+	 * coefficient `u` and each summand at level 0 must hold no cast, call
+	 * or term quantifier and type on its own, from its annotations and
+	 * the types known already, at a width of at least 1 bit; a huge shift
+	 * under a product, say, does not. Their widest width is `w`, and `n`
+	 * is the most summands a side has.
+	 *
+	 * The values. Under `overflow off` every value is the exact number,
+	 * so a side is `sum_i C_i 2^(k_i)` over its levels, with every `C_i`,
+	 * the summands of one level, below `2^(w + n)`. Let `G = w + n + 2`.
+	 * Levels closer than `G` form a cluster, which ends below a gap of `G`
+	 * or more: all the levels below a cluster sum to less than the power
+	 * of 2 of its lowest level, so every side is a number in a mixed radix
+	 * whose digits are its clusters, and comparing two sides, by `=`,
+	 * `!=`, an order or an interval, compares their digits from the top.
+	 * Moving every gap of `G` or more down to `G` keeps each digit and
+	 * that order: the atom says the same.
+	 *
+	 * The typing. A side whose highest level is in a lower cluster than
+	 * that of another side is narrower than it, before the move and after
+	 * (at most `w + n - 1` bits over its highest level, against at least 1
+	 * bit over the lowest level of the higher cluster): a width conflict
+	 * either way. Sides whose highest levels share the top cluster are all
+	 * wider by the move of that cluster than they are after it, as at
+	 * every `+` the operand holding a summand of the top cluster is the
+	 * wider one, and an operand of width 0 stays so: their widths agree
+	 * after the move exactly when they agree before it. Everything else
+	 * keeps its width. So the atom types after the move exactly when it
+	 * types before it, given the room, and its variables take the same
+	 * types.
+	 *
+	 * An amount past size_t reads as its largest value and stands for
+	 * every amount from there up: two of them are one level only when they
+	 * are the same tree, and the gap below one is known to be `G` or more
+	 * only when the largest size_t is that far above the level below it.
+	 * A shift by a moved amount inside a coefficient or a summand at level
+	 * 0 would move with it (amounts are moved by their value): no amount
+	 * moves then.
+	 */
+	std::map<size_t, size_t> shift_digits(tref a) {
+		const std::map<size_t, size_t> none;
+		struct summand {
+			tref term;   // u of u << k, or the summand itself
+			size_t level; // k, or 0
+			tref amount;  // the `bf` of k, or nullptr at level 0
+		};
+		std::vector<summand> summands;
+		size_t most_on_a_side = 1;
+		for (tref side : tau::get(a).children()) {
+			size_t count = 0;
+			std::vector<tref> todo{ side };
+			while (!todo.empty()) {
+				poll_limits();
+				tref t = todo.back();
+				todo.pop_back();
+				const auto& b = tau::get(t);
+				if (!b.is(tau::bf) || b.children_size() != 1) return none;
+				const auto& op = b.first_tree();
+				if (op.is(tau::bf_add) || op.is(tau::bf_parenthesis)) {
+					for (size_t i = op.children_size(); i-- > 0; )
+						todo.push_back(op.child(i));
+					continue;
+				}
+				if (untyped_zero(t)) continue;
+				++count;
+				if (op.is(tau::bf_shl) && op.children_size() == 2)
+					if (auto k = literal_amount(op.child(1)); k) {
+						summands.push_back({ op.child(0), *k,
+							op.child(1) });
+						continue;
+					}
+				summands.push_back({ t, 0, nullptr });
+			}
+			most_on_a_side = std::max(most_on_a_side, count);
+		}
+		// every coefficient and summand at level 0 is a number of a width
+		// of its own
+		size_t widest = 0;
+		std::set<size_t> levels;
+		tref past_size_t = nullptr;
+		for (const auto& s : summands) {
+			if (tau::get(s.term).find_top([](tref x) {
+				const auto& xt = tau::get(x);
+				return xt.is(tau::bf_cast) || xt.is(tau::bf_ref)
+					|| xt.is(tau::bf_fall) || xt.is(tau::bf_fex); }))
+				return none;
+			off_typer alone(resolver, fsyms, st, true);
+			auto [typed, ok] = alone.type_term(s.term, 0);
+			(void)typed;
+			if (!ok || alone.err || alone.operand_zero) return none;
+			const size_t t = alone.segs[alone.find(alone.top_seg)].type;
+			auto w = off_width<node>(t);
+			if (!w || *w == 0 || !off_arith_type<node>(t)) return none;
+			widest = std::max(widest, *w);
+			if (!s.amount) continue;
+			levels.insert(s.level);
+			if (s.level != npos) continue;
+			if (past_size_t && !tau::subtree_equals(past_size_t, s.amount))
+				return none;
+			past_size_t = s.amount;
+		}
+		const size_t gap_kept = off_detail::sat_add(
+			off_detail::sat_add(widest, most_on_a_side), 2);
+		std::map<size_t, size_t> moved;
+		size_t old_below = 0, new_below = 0;
+		for (size_t k : levels) {
+			const size_t gap = k - old_below;
+			if (k == npos && gap < gap_kept) return none;
+			const size_t to = new_below + std::min(gap, gap_kept);
+			if (to != k) moved[k] = to;
+			old_below = k;
+			new_below = to;
+		}
+		if (moved.empty()) return none;
+		for (const auto& s : summands)
+			if (tau::get(s.term).find_top([&](tref x) {
+				const auto& xt = tau::get(x);
+				if (!xt.is(tau::bf_shl) || xt.children_size() != 2)
+					return false;
+				auto k = literal_amount(xt.child(1));
+				return k && moved.contains(*k); }))
+				return none;
+		return moved;
 	}
 };
 
