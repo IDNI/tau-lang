@@ -5257,7 +5257,7 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 	// next api call over nodes a sweep would have freed. This is the one
 	// place a sweep can be forced, because it is the one place the whole
 	// root set is known -- see collect_live_refs below.
-	if (!over_tref_soft_mark<node>()) {
+	if (!sweeps_near_budget || !over_tref_soft_mark<node>()) {
 		if (gc_growth_factor <= 0.0) return;
 		// Floor: don't sweep until M is non-trivially large. Bounds peak
 		// size for any workload (a sweep fires no later than
@@ -7341,22 +7341,32 @@ struct fold_run_history {
 		sample_fn read, int_t oldest_kept = 0, carry_fn carried = {})
 		: anchor(from), start(first_step),
 		  oldest(oldest_kept), sample(std::move(read)),
-		  carry(std::move(carried)), deadline(shared_deadline()) {}
+		  carry(std::move(carried)) {}
 
 	// @p fm, read from `start` on, with the steps from `anchor` to `start`
 	// read into its past operators; nullptr when those steps leave a value
-	// it reads unknown, or when the user's time or memory budget runs out
-	// first (`failure` says which).
+	// it reads unknown, or when the store reaches the tree node budget
+	// first (ran_out(); `failure` then names the budget). A value unknown
+	// for a carry the budget kept so is read as unknown: the steps since
+	// may still decide what reads it, and only a reading it leaves
+	// undecided is undecided for the budget (budget_loss). The time and
+	// memory limits of the command end the fold as they end any work: it
+	// throws limit_reached, which the command's boundary answers.
 	tref operator()(tref fm) {
 		note_binders(fm);
 		tref out = split(fm);
+		// undecided because of such a value, or for no other reason the
+		// fold met: no step the run dropped and no value it failed to read
+		if (!out && !exhausted && !loss_reason.empty() && (undecided_by_loss
+			|| (!dropped && failure.empty())))
+				budget_loss = loss_reason;
 		return exhausted ? nullptr : out;
 	}
 
 	// The value of @p fm, a formula with no future operator, at step
 	// @p j < start: T or F, nullptr when unknown, or a formula over a
-	// fixed step from start on; nullptr also when the budget ran out
-	// (stopped()).
+	// fixed step from start on; nullptr also when the tree node budget
+	// was reached (stopped()).
 	tref value_at(tref fm, int_t j) {
 		if (stopped()) return nullptr;
 		note_binders(fm);
@@ -7371,23 +7381,27 @@ struct fold_run_history {
 	std::optional<int_t> dropped;
 	std::string dropped_stream;
 	std::string failure;
+	// When the reading is undecided because of a value the fold read from
+	// a carry the tree node budget kept unknown (carried_past::
+	// out_of_budget), the reason of the first such carry: the reading
+	// reports that budget. Empty when no such value is read, or when the
+	// steps since decide what reads it, or when the reading is undecided
+	// whatever that value is.
+	std::string budget_loss;
 private:
 	const int_t anchor, start, oldest;
 	const sample_fn sample;
 	const carry_fn carry;
-	std::optional<std::chrono::steady_clock::time_point> deadline;
 	bool exhausted = false;
 
-	// Whether the time budget or the memory budget has run out; the fold
-	// checks before each case of its split and each step it reads.
+	// Whether the store has reached the tree node budget; the fold checks
+	// before each case of its split and each step it reads. It checks the
+	// limits of the command there too, which throw when one is reached.
 	bool stopped() {
 		if (exhausted) return true;
-		if (deadline && std::chrono::steady_clock::now() >= *deadline)
-			failure = "the time budget ran out while reading the steps "
-				"before the revision";
-		else if (over_tref_budget<node>())
-			failure = tref_budget_message<node>();
-		else return false;
+		check_limits();
+		if (!over_tref_budget<node>()) return false;
+		failure = tref_budget_message<node>();
 		exhausted = true;
 		return true;
 	}
@@ -7434,6 +7448,17 @@ private:
 		if (!hit && inner.empty()) clean.insert(f);
 		return hit;
 	}
+	// the values at a step (keys of at_memo), and the readings (keys of
+	// folded_memo), that are unknown because of a value read from a carry
+	// the tree node budget kept unknown: one of the unknown values that
+	// leave them undecided is such a value or another one of them
+	std::set<std::pair<tref, int_t>> lost_at;
+	std::set<std::pair<tref, bool>> lost_folded;
+	// the reason of the first carry the budget kept unknown the fold read
+	std::string loss_reason;
+	// the last reading the fold made is undecided because of such a value
+	bool undecided_by_loss = false;
+	bool lost(tref x, int_t j) const { return lost_at.contains({ x, j }); }
 
 	// @p x read from start on, split on the values it leaves open. With
 	// h_1 ... h_n those values, x is the disjunction, over every choice c
@@ -7445,6 +7470,7 @@ private:
 	tref split(tref x) {
 		if (stopped()) return nullptr;
 		tref body = reading(x);
+		if (!body) undecided_by_loss = lost_folded.contains({ x, false });
 		if (!body || open.empty()) return body;
 		// the first value met was read before any other was taken as T
 		const auto values = unchosen_inside
@@ -7486,9 +7512,11 @@ private:
 	// or as T and kept in `open` when it has none
 	tref reading(tref x) {
 		folded_memo.clear();
+		lost_folded.clear();
 		if (inside) {
 			at_memo.clear();
 			reach.clear();
+			lost_at.clear();
 		}
 		open.clear();
 		unchosen_inside = false;
@@ -7556,21 +7584,35 @@ private:
 		if (nt) for (size_t i = 0; i < t[0].children_size(); ++i)
 			kids.push_back(t[0].child(i));
 		tref v = nullptr;
+		// whether v, unknown, is so because of a carry the budget kept
+		// unknown: one of the unknown values it reads is (lost)
+		bool by_loss = false;
+		auto any_lost = [&](const trefs& xs) {
+			return std::ranges::any_of(xs, [&](tref x) {
+				return lost(x, j); });
+		};
 		switch (nt) {
 		case tau::wff_and:
 			v = tau::_T();
 			for (tref c : kids) v = and3(v, at(c, j));
+			by_loss = any_lost(kids);
 			break;
 		case tau::wff_or:
 			v = tau::_F();
 			for (tref c : kids) v = or3(v, at(c, j));
+			by_loss = any_lost(kids);
 			break;
-		case tau::wff_neg: v = neg3(at(kids[0], j)); break;
+		case tau::wff_neg:
+			v = neg3(at(kids[0], j));
+			by_loss = any_lost(kids);
+			break;
 		case tau::wff_imply:
 			v = or3(neg3(at(kids[0], j)), at(kids[1], j));
+			by_loss = any_lost(kids);
 			break;
 		case tau::wff_rimply:
 			v = or3(at(kids[0], j), neg3(at(kids[1], j)));
+			by_loss = any_lost(kids);
 			break;
 		case tau::wff_equiv: case tau::wff_xor: {
 			tref a = at(kids[0], j), b = at(kids[1], j);
@@ -7580,6 +7622,7 @@ private:
 				v = (is_T(a) == is_T(b)) == eq ? tau::_T() : tau::_F();
 			else v = eq ? tau::build_wff_equiv(a, b)
 				: tau::build_wff_xor(a, b);
+			by_loss = any_lost(kids);
 			break;
 		}
 		case tau::wff_conditional: {
@@ -7590,6 +7633,9 @@ private:
 			else if (is_F(c)) v = b;
 			else if (a && b && a == b) v = a;
 			else if (c && a && b) v = tau::build_wff_conditional(c, a, b);
+			// the branch the condition rules out is not read
+			by_loss = lost(kids[0], j) || (!is_F(c) && lost(kids[1], j))
+				|| (!is_T(c) && lost(kids[2], j));
 			break;
 		}
 		case tau::wff_since: case tau::wff_trigger:
@@ -7612,7 +7658,9 @@ private:
 			else v = state_at(fm, j);
 		}
 		v = constant(v);
-		at_memo.emplace(std::make_pair(fm, j), v);
+		// past_at and future_at mark the values they reach themselves
+		if (at_memo.emplace(std::make_pair(fm, j), v).second && !v
+			&& by_loss) lost_at.emplace(fm, j);
 		return v;
 	}
 
@@ -7744,23 +7792,42 @@ private:
 		if (carry) c = carry(fm);
 		if (c && (c->step < anchor || c->step > j || (r && c->step <= *r)))
 			c.reset();
+		// prev is unknown because of a carry the budget kept unknown
+		bool prev_lost = false;
 		if (r && !c) {
 			prev = at_memo.at({ fm, *r });
+			prev_lost = lost(fm, *r);
 			from = *r + 1;
 		} else if (c) {
 			prev = c->value == 1 ? tau::_T()
 				: c->value == 0 ? tau::_F() : nullptr;
-			if (!prev && !c->failure.empty()) fail(c->failure);
+			if (!prev && c->out_of_budget) {
+				// the tree node budget kept the run from carrying the
+				// value over the steps it dropped: unknown, and the
+				// steps since may still decide what it reads; the other
+				// values are read on
+				if (loss_reason.empty()) loss_reason = c->failure;
+				prev_lost = true;
+			} else if (!prev && !c->failure.empty()) fail(c->failure);
 			at_memo.insert_or_assign(std::make_pair(fm, c->step), prev);
+			if (prev_lost) lost_at.emplace(fm, c->step);
+			else lost_at.erase(std::make_pair(fm, c->step));
 			reached(fm, c->step);
 			from = c->step + 1;
 		}
 		for (int_t i = from; i <= j; ++i) {
 			if (stopped()) return nullptr;
 			tref p = at(psi, i), f = at(phi, i);
-			prev = constant(since ? or3(p, and3(f, prev))
-				: and3(p, or3(f, prev)));
-			at_memo.emplace(std::make_pair(fm, i), prev);
+			// the inner operation, then the outer one: each unknown
+			// because of such a carry when one of the unknown values it
+			// reads is
+			tref inner = since ? and3(f, prev) : or3(f, prev);
+			const bool inner_lost = !inner
+				&& (lost(phi, i) || (!prev && prev_lost));
+			prev = constant(since ? or3(p, inner) : and3(p, inner));
+			prev_lost = !prev && (lost(psi, i) || inner_lost);
+			if (at_memo.emplace(std::make_pair(fm, i), prev).second
+				&& prev_lost) lost_at.emplace(fm, i);
 			reached(fm, i);
 		}
 		return at_memo.at({ fm, j });
@@ -7814,31 +7881,39 @@ private:
 	// and its value at start, written as anchored() writes it.
 	tref future_at(tref fm, size_t nt, const trefs& kids, int_t j) {
 		tref next = nullptr;
+		// next is unknown because of a carry the budget kept unknown
+		bool next_lost = false;
 		int_t from = start - 1;
 		if (auto it = reach.find(fm); it != reach.end()) {
 			next = at_memo.at({ fm, it->second });
+			next_lost = lost(fm, it->second);
 			from = it->second - 1;
 		} else {
 			++in_value;
 			next = folded(fm);
 			--in_value;
 			if (next) next = anchored(next);
+			else next_lost = lost_folded.contains({ fm, true });
 		}
 		for (int_t i = from; i >= j; --i) {
 			if (stopped()) return nullptr;
 			tref a = at(kids[0], i);
-			tref v;
-			switch (nt) {
-			case tau::wff_sometimes: v = or3(a, next); break;
-			case tau::wff_always: v = and3(a, next); break;
-			case tau::wff_release:
-				v = and3(at(kids[1], i), or3(a, next));
-				break;
-			default: // until, weak until
-				v = or3(at(kids[1], i), and3(a, next));
+			// the operation on a and next, then for R, U and W the outer
+			// one on it and b: each unknown because of a carry the budget
+			// kept unknown when one of the unknown values it reads is
+			const bool conj = nt == tau::wff_always
+				|| nt == tau::wff_until || nt == tau::wff_weak_until;
+			tref v = conj ? and3(a, next) : or3(a, next);
+			bool v_lost = !v && (lost(kids[0], i) || (!next && next_lost));
+			if (nt != tau::wff_sometimes && nt != tau::wff_always) {
+				tref b = at(kids[1], i);
+				v = nt == tau::wff_release ? and3(b, v) : or3(b, v);
+				v_lost = !v && (lost(kids[1], i) || v_lost);
 			}
 			next = constant(v);
-			at_memo.emplace(std::make_pair(fm, i), next);
+			next_lost = v_lost;
+			if (at_memo.emplace(std::make_pair(fm, i), next).second
+				&& next_lost) lost_at.emplace(fm, i);
 			reach[fm] = i;
 		}
 		return at_memo.at({ fm, j });
@@ -7851,11 +7926,15 @@ private:
 		const auto key = std::make_pair(fm, in_value > 0);
 		if (auto it = folded_memo.find(key); it != folded_memo.end())
 			return it->second;
-		tref out = fold(fm);
+		bool by_loss = false;
+		tref out = fold(fm, by_loss);
 		folded_memo.emplace(key, out);
+		if (!out && by_loss) lost_folded.insert(key);
 		return out;
 	}
-	tref fold(tref fm) {
+	// @p by_loss: set when the reading is undecided because of a carry the
+	// budget kept unknown (lost_folded)
+	tref fold(tref fm, bool& by_loss) {
 		const auto& t = tau::get(fm);
 		if (!t.is(tau::wff) || !t.has_child()) return fm;
 		const auto nt = t[0].get_type();
@@ -7865,13 +7944,19 @@ private:
 		trefs done;
 		for (tref c : kids) {
 			tref d = tau::get(c).is(tau::wff) ? folded(c) : c;
-			if (!d) return nullptr;
+			if (!d) {
+				by_loss = lost_folded.contains({ c, in_value > 0 });
+				return nullptr;
+			}
 			done.push_back(d);
 		}
 		if (nt == tau::wff_since || nt == tau::wff_trigger) {
 			const bool since = nt == tau::wff_since;
 			tref h = past_at(fm, since, kids[0], kids[1], start - 1);
-			if (!h) return nullptr;
+			if (!h) {
+				by_loss = lost(fm, start - 1);
+				return nullptr;
+			}
 			tref phi = done[0];
 			tref from_here = since
 				? tau::build_wff_since(phi, done[1])
@@ -7974,6 +8059,11 @@ void interpreter<node>::carry_past_operators(int_t step) {
 			&& (t[0].get_type() == tau::wff_since
 				|| t[0].get_type() == tau::wff_trigger);
 	};
+	// the oldest step the run keeps once it drops the steps before, which
+	// it does right after this carry (record_history)
+	const int_t kept_from = std::max<int_t>(history_.kept_from(),
+		revision_history_steps
+			? step + 1 - (int_t)revision_history_steps : 0);
 	decltype(past_carry_) next;
 	for (const auto& part : parts_read_by_revision()) {
 		const tref fm = part.first;
@@ -8002,11 +8092,73 @@ void interpreter<node>::carry_past_operators(int_t step) {
 				if (it == past_carry_.end()) return std::nullopt;
 				return it->second.second;
 			});
-		std::vector<std::pair<tref, tref>> values;
-		for (tref op : ops) values.emplace_back(op, fold.value_at(op, step));
-		if (fold.ran_out()) continue;
-		for (const auto& [op, v] : values) {
-			carried_past c{ step, -1, {} };
+		// each operator with its value, and whether the tree node budget
+		// stopped the fold by the end of its reading: the operators read
+		// before it did have their own value
+		struct read_op { tref op, v; bool lost; };
+		std::vector<read_op> values;
+		for (tref op : ops) {
+			tref v = fold.value_at(op, step);
+			values.push_back({ op, v, fold.ran_out() });
+		}
+		// the reason a carry the budget kept unknown gave @p op, read
+		// from it or from an operator inside it; nullptr when none did
+		auto carried_loss = [&](tref op) -> const carried_past* {
+			trefs within = tau::get(op).select_all(is_past);
+			within.push_back(op);
+			for (tref p : within)
+				if (auto it = past_carry_.find({ p, anchor });
+					it != past_carry_.end()
+					&& it->second.second.out_of_budget)
+						return &it->second.second;
+			return nullptr;
+		};
+		// the operators the tree node budget kept the carry from reading:
+		// unknown when it stopped the fold at or before them, or kept a
+		// value they read unknown before (carried_loss); each with the
+		// carry it had and the operators inside it
+		const size_t n = values.size();
+		std::vector<bool> unread(n, false);
+		std::vector<std::optional<carried_past>> before(n);
+		std::vector<std::vector<size_t>> inside(n);
+		std::vector<std::string> why(n);
+		for (size_t i = 0; i < n; ++i) {
+			const auto& [op, v, lost] = values[i];
+			if (auto it = next.find({ op, anchor }); it != next.end())
+				before[i] = it->second.second;
+			if (v) continue;
+			const carried_past* loss = lost ? nullptr : carried_loss(op);
+			if (!lost && !loss) continue;
+			unread[i] = true;
+			why[i] = loss ? loss->failure : "the run could not carry a "
+				"past operator to step " + std::to_string(step)
+				+ " before it dropped the steps before step "
+				+ std::to_string(kept_from) + ": " + fold.failure;
+		}
+		// the operators inside each one, past them in `ops` or before it
+		// when met first elsewhere (select_all visits a subtree once)
+		if (std::find(unread.begin(), unread.end(), true) != unread.end())
+			for (size_t i = 0; i < n; ++i)
+				for (tref p : tau::get(values[i].op).select_all(is_past))
+					for (size_t k = 0; k < n; ++k)
+						if (k != i && values[k].op == p)
+							inside[i].push_back(k);
+		// such an operator keeps the carry it had, and so does each one
+		// inside it, while the steps kept lead on from them; otherwise
+		// it is kept unknown for that budget, which a revision that
+		// needs it reports instead of the steps the run drops now
+		const auto plan = plan_budget_carry(before, inside, unread,
+			anchor, kept_from);
+		for (size_t i = 0; i < n; ++i) {
+			const tref op = values[i].op, v = values[i].v;
+			if (plan[i] == budget_carry::keep) continue;
+			if (plan[i] == budget_carry::lost) {
+				next.insert_or_assign({ op, anchor },
+					std::make_pair(tau::geth(op), carried_past{
+						step, -1, std::move(why[i]), true }));
+				continue;
+			}
+			carried_past c{ step, -1, {}, false };
 			if (v && tau::get(v).equals_T()) c.value = 1;
 			else if (v && tau::get(v).equals_F()) c.value = 0;
 			// a formula over a fixed step not played yet, which a later
@@ -8055,7 +8207,12 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor) {
 			return it->second.second;
 		});
 	tref out = fold(fm);
-	if (!out && fold.dropped && !fold.ran_out()) {
+	// the tree node budget stopped the fold, or kept unknown a value
+	// carried before (carry_past_operators) that leaves the reading
+	// undecided: not one the steps since decide, so a reading undecided
+	// for a step the run dropped alone reports that step
+	const bool budget = fold.ran_out() || !fold.budget_loss.empty();
+	if (!out && fold.dropped && !budget) {
 		r.warning("the revision reads step "
 			+ std::to_string(*fold.dropped) + ", before step "
 			+ std::to_string(oldest) + ", the oldest the run keeps "
@@ -8065,11 +8222,18 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor) {
 		return r.with_value(nullptr);
 	}
 	if (!out) {
-		// An expired budget or an undecided fold is not evidence
-		// that the requested step lies outside the retained history.
+		// The tree node budget reached ends the update with that limit's
+		// error, whatever the formula: the update is not dropped with a
+		// warning while the run goes on under the old specification.
+		if (budget)
+			return r.with_error(code::runtime_error,
+				"the revision cannot read the steps before it: "
+					+ (fold.ran_out() ? fold.failure : fold.budget_loss),
+				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+		// An undecided fold is not evidence that the requested step lies
+		// outside the retained history.
 		if (!has_ctl_star_operators<node>(fm))
-			return r.with_error(fold.ran_out() ? code::runtime_error
-				: code::solver_error,
+			return r.with_error(code::solver_error,
 				"the revision cannot read the steps before it: "
 					+ fold.failure,
 				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
