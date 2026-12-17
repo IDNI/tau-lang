@@ -70,3 +70,31 @@ add_repl_test(uconst_one_type-across_brace_conflict
 add_repl_test(uconst_one_type-sibling_braces_conflict
 	"sat { <:c>:sbf = 1 }:tau != 0 && { <:c>:bv[1] = 1 }:tau != 0"
 	"Incompatible type information in <:c>" NO_FAIL_REGEX)
+
+# A call takes its constants' types from the definitions of its own
+# signature: `p()` from p() := ..., not from a p(x) := ... beside it, written
+# on the line or stored. Before, every definition of the symbol counted, so
+# <:c> was sbf there and bv[1] here and the command was refused.
+add_repl_test(uconst_one_type-call_reads_its_arity_on_line
+	"p(x) := <:c>:sbf = x. p() := <:c>:bv[1] = 0. sat p() && { <:c> != 0 && <:c> != 1 }:tau != 0"
+	"%[0-9]+: F" FAIL_REGEX "Incompatible type information|Error")
+add_multiline_repl_test(uconst_one_type-call_reads_its_arity_stored
+	"%[0-9]+: F"
+	"p(x) := <:c>:sbf = x" "p() := <:c>:bv[1] = 0"
+	"sat p() && { <:c> != 0 && <:c> != 1 }:tau != 0"
+	FAIL_REGEX "Incompatible type information|Error")
+# A definition of the line replaces the stored one of its head only: the
+# stored p() stays in force beside p(x) and gives <:c> its type. Before, the
+# line's p(x) hid every stored p, and the block took the type tau.
+add_multiline_repl_test(uconst_one_type-stored_other_arity_kept
+	"%[0-9]+: F"
+	"p() := <:c>:bv[1] = 0"
+	"p(x) := x = 0. sat p() && { <:c> != 0 && <:c> != 1 }:tau != 0"
+	FAIL_REGEX "%[0-9]+: T|Incompatible type information|Error")
+# Control, the same before and after: a definition of the line with the head
+# of a stored one replaces it, so the stored sbf type does not count.
+add_multiline_repl_test(uconst_one_type-line_definition_replaces_stored_head
+	"%[0-9]+: F"
+	"p() := <:c>:sbf = 0"
+	"p() := <:c>:bv[1] = 0. sat p() && { <:c> != 0 && <:c> != 1 }:tau != 0"
+	FAIL_REGEX "Incompatible type information|Error")

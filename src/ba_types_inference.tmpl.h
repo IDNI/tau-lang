@@ -1947,6 +1947,8 @@ struct uconst_types {
 // The stored definitions of a session (definitions.h, which includes this
 // file first).
 template <NodeType node> struct definitions;
+// Whether two heads are one definition, as definitions::add decides it.
+template <NodeType node> bool same_definition_head(tref a, tref b);
 
 template <typename T>
 concept uconst_holds_spec = requires(const T& c) {
@@ -2057,21 +2059,36 @@ bool record_uconst_types(uconst_types<node>& uc, tref n, tref typed,
 	return ok;
 }
 
-// The symbol of the definition head or call @p t, or of the first reference
-// in it; 0 when it has none.
+// The signature <symbol, offset arity, argument arity> of the definition
+// head or call @p t, or of the first reference in it; none when it has none.
 template <NodeType node>
-size_t uconst_ref_symbol(tref t) {
+std::optional<off_signature> uconst_ref_sig(tref t) {
 	using tau = tree<node>;
 	tref ref = tau::get(t).is(tau::ref) ? t : tau::get(t).find_top(
 		[](tref x) { return tau::get(x).is(tau::ref); });
-	return ref ? tau::get(ref)[0].get_string_id() : 0;
+	if (!ref) return std::nullopt;
+	return get_function_signature<node>(ref);
+}
+
+// Whether a rule of the head signature @p head applies to a call of the
+// signature @p call, as defines_call has it: the same symbol and number of
+// arguments, and the same number of offsets or none (the fixpoint call of
+// an indexed family).
+inline bool uconst_rule_applies(const off_signature& head,
+	const off_signature& call)
+{
+	return std::get<0>(head) == std::get<0>(call)
+		&& std::get<2>(head) == std::get<2>(call)
+		&& (std::get<1>(head) == std::get<1>(call)
+			|| std::get<1>(call) == 0);
 }
 
 // Notes in @p uc the constant types in the bodies of the stored definitions
 // @p n calls, directly or through other definitions, except the ones @p n
 // defines itself, and in those of the commands before @p n on its line
 // (uconst_types::line_rules), which replace the stored ones of their
-// symbols. False on a conflict.
+// heads. A call reads the rules of its signature only: `p()` is not
+// `p(x)`. False on a conflict.
 template <NodeType node>
 bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	const type_inference_options& options)
@@ -2079,39 +2096,63 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	using tau = tree<node>;
 	auto& defs = definitions<node>::instance();
 	if (defs.size() == 0 && uc.line_rules.empty()) return true;
-	std::set<size_t> own, called;
+	std::vector<off_signature> own;
 	for (tref rr : tau::get(n).select_all(is<node, tau::rec_relation>))
-		own.insert(uconst_ref_symbol<node>(tau::get(rr).first()));
-	std::vector<size_t> todo;
+		if (auto s = uconst_ref_sig<node>(tau::get(rr).first()))
+			own.push_back(*s);
+	std::set<off_signature> called;
+	std::vector<off_signature> todo;
 	auto calls_in = [&](tref t) {
-		for (tref ref : tau::get(t).select_all(is<node, tau::ref>))
-			if (size_t s = tau::get(ref)[0].get_string_id();
-				!own.contains(s) && called.insert(s).second)
-					todo.push_back(s);
+		for (tref ref : tau::get(t).select_all(is<node, tau::ref>)) {
+			const off_signature s = get_function_signature<node>(ref);
+			if (std::ranges::any_of(own, [&](const off_signature& h) {
+					return uconst_rule_applies(h, s); }))
+				continue;
+			if (called.insert(s).second) todo.push_back(s);
+		}
 	};
 	calls_in(n);
 	if (todo.empty()) return true;
-	std::multimap<size_t, std::pair<htref, htref>> by_symbol;
-	std::set<size_t> on_line;
+	// A rule of the line replaces the stored rule of the same head only,
+	// as definitions::add will (types left out): a stored rule of another
+	// head of its symbol stays in force.
+	auto untyped = [](tref h) {
+		return pre_order<node>(h).apply_unique(
+			[](tref x) { return tau::untype(x); });
+	};
+	using rule_t = std::pair<off_signature, std::pair<htref, htref>>;
+	std::multimap<size_t, rule_t> by_symbol;
+	std::vector<std::pair<off_signature, tref>> on_line;
 	for (const auto& rule : uc.line_rules) {
-		const size_t s = uconst_ref_symbol<node>(rule.first->get());
-		on_line.insert(s);
-		by_symbol.emplace(s, rule);
+		const auto s = uconst_ref_sig<node>(rule.first->get());
+		if (!s) continue;
+		on_line.emplace_back(*s, untyped(rule.first->get()));
+		by_symbol.emplace(std::get<0>(*s), rule_t{ *s, rule });
 	}
 	for (size_t i = 0; i < defs.size(); ++i) {
 		const auto rule = defs[i];
-		if (const size_t s = uconst_ref_symbol<node>(rule.first->get());
-			!on_line.contains(s))
-				by_symbol.emplace(s, std::make_pair(rule.first, rule.second));
+		const auto s = uconst_ref_sig<node>(rule.first->get());
+		if (!s) continue;
+		tref key = nullptr;
+		if (std::ranges::any_of(on_line, [&](const auto& l) {
+			if (l.first != *s) return false;
+			if (!key) key = untyped(rule.first->get());
+			return same_definition_head<node>(l.second, key);
+		})) continue;
+		by_symbol.emplace(std::get<0>(*s), rule_t{ *s,
+			std::make_pair(rule.first, rule.second) });
 	}
 	const size_t default_type = options.default_type.value_or(
 		tau_type_id<node>());
 	while (!todo.empty()) {
-		const size_t s = todo.back();
+		const off_signature s = todo.back();
 		todo.pop_back();
-		for (auto [it, end] = by_symbol.equal_range(s); it != end; ++it) {
-			tref head = it->second.first->get();
-			tref body = it->second.second->get();
+		for (auto [it, end] = by_symbol.equal_range(std::get<0>(s));
+			it != end; ++it)
+		{
+			if (!uconst_rule_applies(it->second.first, s)) continue;
+			tref head = it->second.second.first->get();
+			tref body = it->second.second.second->get();
 			calls_in(body);
 			bool ok = true;
 			for_each_uconst<node>(body, [&](tref occ, bool) {
@@ -2370,10 +2411,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 
 // Whether the command @p c may hold an uninterpreted constant: one written
 // in it, a tau constant of it not read yet (its source may spell one in any
-// form the grammar takes, `<:c>`, `<foo:c>` or `< :c>`), or, when
-// @p by_calls, any call (what it calls may hold one).
+// form the grammar takes, `<:c>`, `<foo:c>` or `< :c>`). What a call in it
+// calls is not looked at here.
 template <NodeType node>
-bool uconst_command(tref c, bool by_calls) {
+bool uconst_command(tref c) {
 	using tau = tree<node>;
 	bool found = false;
 	for_each_uconst<node>(c, [&](tref, bool) { found = true; });
@@ -2381,7 +2422,7 @@ bool uconst_command(tref c, bool by_calls) {
 			const auto& t = tau::get(x);
 			return t.is_ba_constant() && t.data() == 0
 				&& t.children_size() > 0 && t.first_tree().is_string();
-		}) || (by_calls && tau::get(c).find_top(is<node, tau::ref>));
+		});
 }
 
 // Types the commands of the input line @p n one after the other, each by an
@@ -2450,19 +2491,29 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	if (uc.depth == 0 && n && tau::get(n).is(tau::cli)
 		&& tau::get(n).children_size() > 1)
 	{
-		// a call counts when a definition holds a constant
-		bool by_calls = false;
-		auto& defs = definitions<node>::instance();
-		for (size_t i = 0; !by_calls && i < defs.size(); ++i)
-			by_calls = uconst_command<node>(defs[i].second->get(), false);
-		for (tref rr : tau::get(n).select_all(is<node, tau::rec_relation>))
-			if (!by_calls) by_calls = uconst_command<node>(
-				tau::get(rr).second(), false);
-		size_t holding = 0;
-		for (tref c : tau::get(n).children())
-			if (uconst_command<node>(c, by_calls) && ++holding > 1)
-				return infer_ba_types_by_command<node>(n, global_scope,
-					definition_heads, options);
+		// A call counts when a definition holds a constant. Whether one
+		// does walks every stored body, so it is asked only when the
+		// commands that hold no constant but call decide the count.
+		size_t holding = 0, calling = 0;
+		for (tref c : tau::get(n).children()) {
+			if (uconst_command<node>(c)) {
+				if (++holding > 1) break;
+			} else if (tau::get(c).find_top(is<node, tau::ref>)) ++calling;
+		}
+		auto definitions_hold = [&] {
+			auto& defs = definitions<node>::instance();
+			for (size_t i = 0; i < defs.size(); ++i)
+				if (uconst_command<node>(defs[i].second->get()))
+					return true;
+			for (tref rr : tau::get(n).select_all(
+					is<node, tau::rec_relation>))
+				if (uconst_command<node>(tau::get(rr).second()))
+					return true;
+			return false;
+		};
+		if (holding > 1 || (holding + calling > 1 && definitions_hold()))
+			return infer_ba_types_by_command<node>(n, global_scope,
+				definition_heads, options);
 	}
 	// The record of the constant types lives as long as the outermost
 	// inference, also when a limit unwinds it.
