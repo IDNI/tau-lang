@@ -282,31 +282,48 @@ inline hsb_cell to_cell(const std::vector<linear_constraint>& clause,
 	return c;
 }
 
-/// Whether the halfspaces of @p c, all but the one at @p skip, and @p extra
-/// have a common point.
-inline bool cell_feasible(const hsb_cell& c, size_t skip,
-	const hsb_halfspace& extra, size_t dim)
-{
-	lra_session lra(dim);
-	for (size_t k = 0; k < c.size(); ++k)
-		if (k != skip) lra.push(constraint_of(c[k]));
-	lra.push(constraint_of(extra));
-	return lra.feasible();
-}
-
-/// Drops from @p c every halfspace the others imply.
+/// Drops from @p c every halfspace the others imply. One solver serves the
+/// whole pass: the halfspaces kept so far stay asserted, and only those after
+/// the one tried (and its complement) are pushed and popped for each try.
+/// What is asked at each step is what asking afresh would ask, about the
+/// halfspaces left at that step.
 inline void drop_redundant(hsb_cell& c, size_t dim) {
-	for (size_t k = 0; k < c.size(); )
-		if (!cell_feasible(c, k, c[k].negate(), dim))
-			c.erase(c.begin() + static_cast<std::ptrdiff_t>(k));
-		else ++k;
+	lra_session lra(dim);
+	for (size_t k = 0; k < c.size(); ) {
+		for (size_t j = k + 1; j < c.size(); ++j)
+			lra.push(constraint_of(c[j]));
+		lra.push(constraint_of(c[k].negate()));
+		const bool redundant = !lra.feasible();
+		for (size_t j = k + 1; j < c.size(); ++j) lra.pop();
+		lra.pop();
+		if (redundant) c.erase(c.begin() + static_cast<std::ptrdiff_t>(k));
+		else lra.push(constraint_of(c[k++]));
+	}
 }
 
-/// Whether every point of cell @p c lies in @p h.
-inline bool implies(const hsb_cell& c, const hsb_halfspace& h, size_t dim) {
-	if (std::binary_search(c.begin(), c.end(), h)) return true;
-	return !cell_feasible(c, c.size(), h.negate(), dim);
-}
+/// Whether every point of one cell lies in a halfspace, asked of many
+/// halfspaces: the solver holds the cell once, and each question pushes and
+/// pops only the complement of its halfspace.
+class cell_implier {
+public:
+	cell_implier(const hsb_cell& c, size_t dim) : cell(c), dim(dim) {}
+	/// Whether every point of the cell lies in @p h.
+	bool implies(const hsb_halfspace& h) {
+		if (std::binary_search(cell.begin(), cell.end(), h)) return true;
+		if (!lra) {
+			lra.emplace(dim);
+			for (const auto& g : cell) lra->push(constraint_of(g));
+		}
+		lra->push(constraint_of(h.negate()));
+		const bool r = !lra->feasible();
+		lra->pop();
+		return r;
+	}
+private:
+	const hsb_cell& cell;
+	size_t dim;
+	std::optional<lra_session> lra;
+};
 
 /// The convex union of @p p, which holds @p h, and @p q, which holds its
 /// complement @p nh, when there is one. The union of two cells split by h is
@@ -316,10 +333,11 @@ inline std::optional<hsb_cell> convex_union(const hsb_cell& p,
 	const hsb_cell& q, const hsb_halfspace& h, const hsb_halfspace& nh,
 	size_t dim)
 {
+	cell_implier in_q(q, dim), in_p(p, dim);
 	for (const auto& g : p)
-		if (g != h && !implies(q, g, dim)) return std::nullopt;
+		if (g != h && !in_q.implies(g)) return std::nullopt;
 	for (const auto& g : q)
-		if (g != nh && !implies(p, g, dim)) return std::nullopt;
+		if (g != nh && !in_p.implies(g)) return std::nullopt;
 	hsb_cell u;
 	for (const auto& g : p) if (g != h) u.push_back(g);
 	for (const auto& g : q) if (g != nh) u.push_back(g);
