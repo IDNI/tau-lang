@@ -6076,12 +6076,16 @@ prints the error.
 * `explain <repl_memory|tau|term>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy
   against the core: the Moore machine ltlsynt finds for the negated core, over
-  props it names with their atoms (`p0 := i1[t]:bv[1] = 0`). A core the data
-  game or the safety pipeline decides has no counter-strategy to print. When
-  ltlsynt decides the core but gives no strategy for the negated game, it
-  prints `no counter-strategy:` and why: ltlsynt found that game
-  unrealizable, or did not solve it. A time limit met there ends the command
-  with that limit's error.
+  props it names with their atoms (`p0 := i1[t]:bv[1] = 0`). A core with no
+  model loses for the system whatever the inputs: its counter-strategy is
+  `any inputs`. A core the data game or the
+  safety pipeline decides otherwise has no counter-strategy to print, as the
+  data game builds a strategy for the system only and the fixpoints of the
+  safety pipeline build none; `no counter-strategy:` says which of them
+  decided it. When ltlsynt decides the core but gives no strategy for the
+  negated game, it prints `no counter-strategy:` and why: ltlsynt found that
+  game unrealizable, or did not solve it. A time limit met there ends the
+  command with that limit's error.
 
 * `ltl <repl_memory|tau|term>`: prints the full LTL(ABA) translation pipeline for a
   formula containing LTL operators (`F`, `G`, `U`, `R`, `W`, `S`, `T`).  Shows
