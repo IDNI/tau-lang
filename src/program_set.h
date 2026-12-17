@@ -152,8 +152,10 @@ result<void> program_set_as_specification(tref term);
  * @brief @p term as a specification to decide or play: a term of type tau
  * is the formula of its constants, each with its definitions and those of
  * the session applied, joined by the connectives of formulas (`'` the
- * negation, `&` the conjunction, `|` the disjunction, `^` the exclusive
- * or); anything else, a set of programs among it, is returned as it is.
+ * NNF negation, `&` the conjunction, `|` the disjunction, `^` the
+ * exclusive or) as the operators of :tau join them: a conjunct of an
+ * operand with no future operator is its `always`. Anything else, a set
+ * of programs among it, is returned as it is.
  * @tparam node Tree node type.
  * @param term The specification or term given to realizable,
  * unrealizable, unrealizable_core, ltl, run or gen.

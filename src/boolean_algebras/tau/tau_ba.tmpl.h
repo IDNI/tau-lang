@@ -13,6 +13,7 @@
 #include "boolean_algebras/ba_pack_traits.h"
 
 #include <algorithm>
+#include <cctype>
 #include <deque>
 
 #undef LOG_CHANNEL_NAME
@@ -2969,6 +2970,13 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		return t && tau::get(t).is(tau::bf)
 			&& is_tau_type<node>(tau::get(t).get_ba_type());
 	};
+	// Why a value written with a connective is no term over tau constants,
+	// reported if it is no other value either.
+	std::optional<result<tau_ba<BAs...>>> term_failure;
+	auto add_term_failure = [&]() {
+		if (term_failure) r.merge(std::move(*term_failure));
+		term_failure.reset();
+	};
 	if (as_value) {
 		// A stream value written as a term over tau constants is the
 		// formula the operators of formulas give, in term form (decision
@@ -2991,16 +2999,19 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 				|| tau::get(t).child_is(tau::bf_and)
 				|| tau::get(t).child_is(tau::bf_or)
 				|| tau::get(t).child_is(tau::bf_xor));
-		if (connective)
-			if (auto f = tau_ba_detail::formula_of_term<BAs...>(t);
-				f.has_value())
+		if (connective) {
+			auto f = tau_ba_detail::formula_of_term<BAs...>(t);
+			if (f.has_value())
 				return element(tau_ba<BAs...>(
 					f.value().nso_rr.rec_relations,
 					f.value().nso_rr.main->get(), t));
+			term_failure.emplace(std::move(f));
+		}
 	}
 	// Braces around a term of type tau make a set of programs, so a term
 	// of type tau is no value of a tau constant.
 	auto refuse_term = [&]() -> out_t {
+		add_term_failure();
 		return r.with_error(code::type_error, as_value
 			? "A value of type tau is a formula or a term over closed "
 				"tau constants: " + truncate_for_message(src)
@@ -3021,13 +3032,16 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 				return element(tau_ba<BAs...>::term_constant(*one));
 			if (is_tau_term(term.value())) return refuse_term();
 		}
+		add_term_failure();
 		for (const auto& error : s.errors())
 			r.error(code::parse_error, error);
-		if (!r.has_error())
+		if (s.errors().empty())
 			r.error(code::parse_error, "Failed to parse tau constant");
 		return r;
 	}
-	TAU_TRY(auto nso_rr, s.get_nso_rr());
+	auto read = s.get_nso_rr();
+	if (!read.has_value()) add_term_failure();
+	TAU_TRY(auto nso_rr, std::move(read));
 	// a source that is a term parses as a specification whose main is
 	// that term
 	if (nso_rr.main && nso_rr.rec_relations.empty())

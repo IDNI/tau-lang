@@ -349,10 +349,19 @@ result<tref> formula_of_term(tref term) {
 		TAU_TRY(spec, expand_literal<node>(spec));
 		return r.with_value(spec);
 	}
+	// An operand as the operators of :tau read it: a conjunct with no
+	// future operator is its `always`, so that its negation is
+	// `sometimes !ψ` and not the invariant `always !ψ`.
+	auto operand = [&](size_t i) -> result<tref> {
+		result<tref> o;
+		auto f = o.merge_take(formula_of_term<node>(c.child(i)));
+		if (!f) return o;
+		return o.with_value(always_of_bare_conjuncts<node>(*f));
+	};
 	tref (*build)(tref, tref) = nullptr;
 	if (c.is(tau::bf_neg)) {
-		TAU_TRY(tref a, formula_of_term<node>(c.child(0)));
-		return r.with_value(tau::build_wff_neg(a));
+		TAU_TRY(tref a, operand(0));
+		return r.with_value(to_nnf<node>(tau::build_wff_neg(a)));
 	}
 	if (c.is(tau::bf_and)) build = [](tref a, tref b) {
 		return tau::build_wff_and(a, b); };
@@ -361,9 +370,9 @@ result<tref> formula_of_term(tref term) {
 	else if (c.is(tau::bf_xor)) build = [](tref a, tref b) {
 		return tau::build_wff_xor(a, b); };
 	else return refuse(term);
-	TAU_TRY(tref acc, formula_of_term<node>(c.child(0)));
+	TAU_TRY(tref acc, operand(0));
 	for (size_t i = 1; i < c.children_size(); ++i) {
-		TAU_TRY(tref next, formula_of_term<node>(c.child(i)));
+		TAU_TRY(tref next, operand(i));
 		acc = build(acc, next);
 	}
 	return r.with_value(acc);

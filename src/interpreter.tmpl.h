@@ -2474,6 +2474,14 @@ result<interpreter<node>>
 	if (!spec) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	// A term of type tau is the formula it stands for, read before the
+	// checks below, which then see its constants.
+	if (tau::get(spec).is(tau::bf)
+		&& is_tau_type<node>(tau::get(spec).get_ba_type()))
+	{
+		TAU_TRY(tref f, formula_of_tau_term<node>(spec));
+		spec = resolve_io_vars<node>(ctx, f);
+	}
 	// A `{ }` block of the specification that reads an uninterpreted
 	// constant is replaced, when its comparison is built, by the condition
 	// it places on the constant, which the run's choice of the values reads
@@ -2535,17 +2543,10 @@ result<interpreter<node>>
 	// same way keeps verdict and execution in agreement.
 	bool witness_ltl_route = false;
 	io_context<node> ctx_with_witnesses;
-	// A term of type tau is the formula it stands for. A set of programs
-	// is a program-set expression (program_set.h): the run plays its
-	// compiled specification, whose hidden prediction and selector outputs
-	// are registered like the CTL* witnesses below and never printed
-	// (is_excluded_output).
-	if (tau::get(spec).is(tau::bf)
-		&& is_tau_type<node>(tau::get(spec).get_ba_type()))
-	{
-		TAU_TRY(tref f, formula_of_tau_term<node>(spec));
-		spec = resolve_io_vars<node>(ctx, f);
-	}
+	// A set of programs is a program-set expression (program_set.h): the
+	// run plays its compiled specification, whose hidden prediction and
+	// selector outputs are registered like the CTL* witnesses below and
+	// never printed (is_excluded_output).
 	if (tau::get(spec).is(tau::bf)) {
 		TAU_TRY_VOID(program_set_as_specification<node>(spec));
 		TAU_TRY(auto expr, program_set_of_term<node>(spec));
