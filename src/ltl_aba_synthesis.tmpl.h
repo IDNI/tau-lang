@@ -211,7 +211,7 @@ struct strategy_export_scope {
 		--ltl_strategy_export_depth;
 		auto& pending = ltl_pending_strategy_exports;
 		if (!committed && pending.size() > mark)
-			pending.erase(pending.begin() + mark, pending.end());
+			pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(mark), pending.end());
 	}
 	strategy_export_scope(const strategy_export_scope&) = delete;
 	strategy_export_scope& operator=(const strategy_export_scope&) = delete;

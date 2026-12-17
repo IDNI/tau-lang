@@ -67,7 +67,7 @@ struct adt_scope_entry {
 	// occurrences that reach the bound member (the path or a longer one) are
 	// bound; the other members of the same tuple stay free and keep their
 	// annotation. Empty for a binder of the whole variable.
-	std::vector<size_t> binder_path;
+	std::vector<size_t> binder_path{};
 };
 
 // A name in a scope: its dict id, and whether it names a stream. A stream

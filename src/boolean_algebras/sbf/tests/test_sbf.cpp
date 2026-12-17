@@ -923,7 +923,7 @@ static sbf_ba snamed_chain(const std::string& prefix, int_t n) {
 	for (int_t k = 1; k <= n; ++k)
 		vars.push_back(snamed((prefix + std::to_string(k)).c_str()));
 	sbf_ba chain = sone();
-	for (int_t k = n; k >= 1; --k) chain = vars[k - 1] & chain;
+	for (int_t k = n; k >= 1; --k) chain = vars[static_cast<size_t>(k - 1)] & chain;
 	return chain;
 }
 
