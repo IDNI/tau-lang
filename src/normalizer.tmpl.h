@@ -90,12 +90,16 @@ tref scope_out_independent_conjuncts(tref fm) {
 		// against the other is safe because subtree_less bottoms out in
 		// lcrs_tree::operator<, which compares value and left child only
 		// and ignores the right sibling.
-		if (!hasbc(get_free_vars<node>(body), var, tau::subtree_less))
+		// Bound to a local: hasbc expands its range argument twice (begin
+		// and end), which would otherwise evaluate the call twice.
+		const trefs& body_fv = get_free_vars<node>(body);
+		if (!hasbc(body_fv, var, tau::subtree_less))
 			return body;
 		if (!tau::get(body).child_is(tau::wff_and)) return n;
 		trefs dep, indep;
 		for (tref c : get_cnf_wff_clauses<node>(body)) {
-			if (hasbc(get_free_vars<node>(c), var, tau::subtree_less))
+			const trefs& c_fv = get_free_vars<node>(c);
+			if (hasbc(c_fv, var, tau::subtree_less))
 				dep.push_back(c);
 			else indep.push_back(c);
 		}
@@ -2140,6 +2144,14 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 	// A part reading further back than the one implying it is kept: it
 	// starts later, where the other may no longer hold.
 	auto eliminate_implied = [&](trefs& parts, auto&& repr) {
+		// A part's lookback is a walk over its io variables, and the pair
+		// loop below asks for it O(n^2) times: compute it once per part
+		// and refresh it only when a part is replaced by T (whose
+		// lookback is the same for every replacement).
+		const int_t lookback_of_T = lookback(tau::_T());
+		std::vector<int_t> lb;
+		lb.reserve(parts.size());
+		for (tref part : parts) lb.push_back(lookback(part));
 		for (size_t i = 0; i < parts.size(); ++i) {
 			// Skip parts already replaced by T: is_nso_impl(x, T) is
 			// trivially true and would only re-assign T, so the pair
@@ -2152,13 +2164,13 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 			if (tau::get(parts[i]).equals_T()) continue;
 			for (size_t j = i + 1; j < parts.size(); ++j) {
 				if (tau::get(parts[j]).equals_T()) continue;
-				const int_t li = lookback(parts[i]);
-				const int_t lj = lookback(parts[j]);
+				const int_t li = lb[i];
+				const int_t lj = lb[j];
 				if (lj <= li && impl(repr(parts[i]), repr(parts[j])))
-					parts[j] = tau::_T();
+					parts[j] = tau::_T(), lb[j] = lookback_of_T;
 				else if (li <= lj
 					&& impl(repr(parts[j]), repr(parts[i])))
-					parts[i] = tau::_T();
+					parts[i] = tau::_T(), lb[i] = lookback_of_T;
 			}
 		}
 	};
