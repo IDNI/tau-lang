@@ -164,15 +164,15 @@ add_repl_test(program_set-input_free_meet_below_its_operand
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
 # controls: with equal starts the intersection was already below its
-# operand, and the deeper operand still starts at its own step, so o2[0]
-# stays free
+# operand, and the deeper operand starts at step 0 too, so at step 1 it
+# reads o2[0] = 0, whatever o2[-1] holds: o2[0] = 1 leaves no program
 add_repl_test(program_set-input_free_meet_equal_starts_below_its_operand
 	"sat ((${_o1_zero} & ${_o2_zero}) & ${_o1_zero}') != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-input_free_meet_keeps_deeper_start
 	"sat (${_o1_zero} & ${_o2_zero_late} & { { always o2[0]:sbf = 1 }:tau }) != 0"
-	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
 # When the expression that keeps the starts is refused (a complemented CTL*
 # literal), the intersection gives no verdict: the conjunction of the mains
