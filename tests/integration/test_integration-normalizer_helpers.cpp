@@ -592,12 +592,12 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 	}
 
 	// bf_var_dependence on sides with constants, one case per answer. The
-	// sides are written so that the hooks of the tree builder fold nothing
-	// (they fold { 3 }' to { 252 }, a constant beside a constant, and
-	// $X & $X' or $X | $X' when the two are the operands of one node).
+	// sides are parsed without the hooks of the tree builder, which would
+	// fold them: they fold the first two to 0 = 0 and 1 = 0, so x is gone
+	// before bf_var_dependence reads the side.
 	TEST_CASE("bf_var_dependence with constants") {
 		auto dep = [](const char* s, const char* v) {
-			tref atom = parse_wff_or_fail(s);
+			tref atom = parse_wff_or_fail(s, false);
 			REQUIRE( atom != nullptr );
 			tref x = var_in(atom, v);
 			REQUIRE( x != nullptr );
