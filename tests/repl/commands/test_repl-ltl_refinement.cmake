@@ -251,7 +251,7 @@ add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
 # gives no verdict, and says that the budget is why, with no UNKNOWN.
 add_repl_test(ltl_refinement-ltl_invariant_reports_bv_time_limit
 	"ltl always ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16] && (i1[t]:bv[16] * o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))"
-	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*bitvector time limit reached|bitvector time limit reached.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
+	"After normalization the formula has no temporal operator other than G \\(always\\).*bitvector time limit reached|bitvector time limit reached.*After normalization the formula has no temporal operator other than G \\(always\\)"
 	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed|UNKNOWN" TIMEOUT 120)
 
 # A join of qlt streams is a type error: qlt is no Boolean algebra. The old

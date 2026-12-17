@@ -2870,7 +2870,12 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		}
 	}
 	if (!by_game) {
-		out << "Formula has no LTL operators (treated as G(phi))\n";
+		// G is an LTL operator too: what the normalized formula lacks is
+		// one that needs the game. It said "Formula has no LTL operators"
+		// for `G(...)`.
+		out << "After normalization the formula has no temporal operator "
+			"other than G (always): it goes to the safety pipeline, "
+			"without a game\n";
 		// Fall through to the existing safety pipeline. An error here
 		// (e.g. transform_to_execution's multiple-sometimes refusal) is
 		// undecided, not a decided UNREALIZABLE.
