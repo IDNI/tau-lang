@@ -1774,6 +1774,28 @@ static result<tref> constants_condition_of_part(tref part,
 	return r.with_value(constraints);
 }
 
+// Whether @p fm, a formula the interpreter makes of the safety encoding of
+// a strategy of @p states states, is too large to execute: deeper than
+// ltl_executable_max_depth nodes or with a conjunction or disjunction wider
+// than ltl_executable_max_width operands (strategy_formula_refused, which
+// leaves the reason for strategy_too_large_message). Measured without
+// recursion before each normalization of an encoding, which recurses over
+// it, and after it, before the walks of its normal form.
+template <NodeType node>
+static bool encoding_too_large(tref fm, size_t states, const char* what) {
+	return ::idni::tau_lang::strategy_formula_refused<node>(fm, states,
+		ltl_executable_max_depth, ltl_executable_max_width, what);
+}
+
+// The message of a build or a step that failed because a strategy encoding
+// is too large to execute, from @p rep, which holds the refusal
+// (strategy_refusal_in); empty when it holds none.
+inline std::string encoding_too_large_message(const report& rep) {
+	const std::string why = ::idni::tau_lang::strategy_refusal_in(rep);
+	if (why.empty()) return {};
+	return why + std::string(::idni::tau_lang::strategy_too_large_marker);
+}
+
 // transform_to_execution names the flag streams it adds to a part from 0 in
 // every call (`_f0`, `_e0`, ...: the streams whose name starts with `_`, as
 // has_temporary_io_var reads them), and the step solves the parts one after
@@ -1891,11 +1913,10 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 	if constexpr (pack_can_host_bool<node>())
 	if (ltl_sol && ltl_sol->aut.num_states > 1
 			&& i.formula_time_point >= 1) {
-		const size_t k = ltl_sol->aut.num_states;
-		std::vector<std::string> sv_names;
-		for (size_t j = 0; j < k; ++j)
-			sv_names.push_back(
-				"o__ltl_ms" + std::to_string(j) + "__");
+		// the binary state bits of encode_mealy_as_safety
+		const std::vector<std::string> sv_names =
+			::idni::tau_lang::mealy_state_bits(
+				ltl_sol->aut.num_states);
 		TAU_TRY(tref warmup, encode_mealy_warmup<node>(*ltl_sol,
 			sv_names, i.formula_time_point));
 		if (warmup)
@@ -2458,8 +2479,17 @@ post_normalization:
 				demote_errors_with_code(full.report(), code::unsat);
 				const code failed = last_error_code(full.report())
 					.value_or(code::solver_error);
+				// a strategy whose encoding is too large to execute
+				// says so, with its size
+				const std::string too_large = failed
+					== code::out_of_range
+					? encoding_too_large_message(full.report())
+					: std::string{};
 				fold_failures(false, { &safety_failures });
 				r.merge(std::move(full));
+				if (!too_large.empty()) return no_verdict(failed,
+					"Tau specification is not executable: "
+					+ too_large);
 				return no_verdict(failed, "Tau specification is not "
 					"executable: no strategy was synthesised (see "
 					"`realizable`)");
@@ -2514,7 +2544,26 @@ post_normalization:
 		ltl_sol = std::move(sol_opt);
 		since_aux_anchor = std::move(unanchored_aux);
 		// Normalize the derived safety formula and recurse with it.
+		// The encoding of a strategy was measured as it was built
+		// (encode_mealy_as_safety), and is measured again before this
+		// normalization, which recurses over it, and after it: its
+		// normal form can be a longer chain, which the walks below
+		// recurse over. One too large is refused with its size rather
+		// than overflow the stack.
+		const size_t states = ltl_sol ? ltl_sol->aut.num_states : 0;
+		auto refuse_encoding = [&] {
+			fold_failures(false, { &safety_failures });
+			return no_verdict(code::out_of_range,
+				"Tau specification is not executable: "
+				+ ::idni::tau_lang::strategy_too_large_message());
+		};
+		if (ltl_sol && encoding_too_large<node>(safety_spec, states,
+			"before the normalization the interpreter makes of it"))
+				return refuse_encoding();
 		TAU_TRY(tref nr, normalizer<node>(safety_spec));
+		if (ltl_sol && encoding_too_large<node>(nr, states,
+			"in the normal form the interpreter runs"))
+				return refuse_encoding();
 		spec = nr;
 		LOG_DEBUG << "Safety formula of the synthesized strategy, "
 			"normalized: " << LOG_FM(spec);
@@ -3056,7 +3105,7 @@ struct solve_step_provider : step_provider<node> {
 		// once this function returns.
 		assignment<node> local_memory = memory;
 		solution<node> result;
-		// Solve all state-touching conjuncts jointly: the one-hot state choice
+		// Solve all state-touching conjuncts jointly: the state code choice
 		// and the transition rules constraining it live in separate conjuncts,
 		// and solving those in order commits to a state with no backtracking.
 		trefs solve_parts;
@@ -3468,6 +3517,14 @@ struct data_game_step_provider : step_provider<node> {
 			if (unrealizable_after_reset) return r.with_error(code::unsat,
 				"after the reset, the revised specification is "
 				"unrealizable from step 0");
+			// a strategy whose encoding is too large to execute
+			if (const std::string too_large
+				= encoding_too_large_message(r.report());
+				!too_large.empty()
+				&& last_error_code(r.report()) == code::out_of_range)
+					return r.with_error(code::out_of_range, "after the "
+						"reset, the revised specification is not "
+						"executable from step 0: " + too_large);
 			return r.with_error(last_error_code(r.report())
 					.value_or(code::solver_error),
 				"after the reset, the data game does not decide the "
@@ -4025,7 +4082,7 @@ interpreter<node>::step(const assignment<node>& values)
 	if (!missing_outputs.empty())
 		LOG_DEBUG << "Outputs the solution leaves unset: "
 			<< LOG_VAL(missing_outputs);
-	// Automaton-driven specs thread their one-hot state choice through
+	// Automaton-driven specs thread their state code choice through
 	// solve_step_provider's own state_part ordering; a flat direct
 	// re-grounding of ubt_ctn here has no notion of that ordering, so this
 	// fallback is scoped to pure-safety, lookback-only specs with no LTL
@@ -7527,12 +7584,34 @@ result<typename interpreter<node>::update_plan>
 			is_child<node, tau::io_var>);
 		tref absolute = shift_const_io_vars_in_fm<node>(safety_fm, fixed,
 			time_point);
+		// The encoding of a strategy is measured before and after its
+		// normalization, as make_interpreter measures the one it runs:
+		// one too large to execute is refused with its size.
+		const size_t states = sol ? sol->aut.num_states : 0;
+		auto refuse_encoding = [&] {
+			report too_large;
+			too_large.error(code::out_of_range,
+				::idni::tau_lang::strategy_too_large_message());
+			failures.emplace_back(alt, std::move(too_large));
+		};
+		if (sol && encoding_too_large<node>(absolute, states,
+			"before the normalization the interpreter makes of it"))
+		{
+			refuse_encoding();
+			return std::nullopt;
+		}
 		auto normalized = normalizer<node>(absolute);
 		if (!normalized.has_value()) {
 			failures.emplace_back(alt, std::move(normalized).report());
 			return std::nullopt;
 		}
 		tref spec = normalized.value();
+		if (sol && encoding_too_large<node>(spec, states,
+			"in the normal form the interpreter runs"))
+		{
+			refuse_encoding();
+			return std::nullopt;
+		}
 		report normalized_rep = std::move(normalized).report();
 		for (tref clause : expression_paths<node>(spec)) {
 			union_find_with_sets<decltype(stream_comp), node> uf(
@@ -7790,10 +7869,15 @@ result<typename interpreter<node>::update_plan>
 						std::move(*plan));
 				}
 				// Failing to start one synthesized witness does not
-				// refute the candidate it was synthesized for.
+				// refute the candidate it was synthesized for. A
+				// strategy too large to execute says so, with its size.
+				const std::string too_large = failures.empty()
+					? std::string{}
+					: encoding_too_large_message(failures.back().second);
 				failures.emplace_back(alt, std::move(full_rep));
-				if (direct) return fail_candidate("the safety formula cannot "
-					"run from the revision step");
+				if (direct) return fail_candidate(too_large.empty()
+					? "the safety formula cannot run from the revision "
+						"step" : too_large.c_str());
 				undecided = true;
 				r.info("the revised specification has no executable "
 					"safety formula from the revision step; the "
@@ -7804,8 +7888,13 @@ result<typename interpreter<node>::update_plan>
 			}
 		}
 		if (!full.has_value() || !next) {
+			// a strategy whose encoding is too large to execute
+			// (encode_mealy_as_safety) says so, with its size
+			const std::string too_large = full.has_value()
+				? std::string{} : encoding_too_large_message(full.report());
 			failures.emplace_back(alt, std::move(full).report());
-			if (direct && !unrealizable) return fail_candidate(reason);
+			if (direct && !unrealizable) return fail_candidate(
+				too_large.empty() ? reason : too_large.c_str());
 			if (unrealizable) refuted.insert(given);
 			else undecided = true;
 			r.info(unrealizable
@@ -7941,6 +8030,11 @@ result<typename interpreter<node>::update_plan>
 							TAU_TO_STR(alt))}});
 					continue;
 				} else {
+					// A strategy of that game too large to execute
+					// (encode_mealy_as_safety) is refused with its size
+					// and lands here too: a rejected candidate, whose
+					// errors become warnings, and the strategy in hand
+					// plays.
 					append_rejected_candidate(r, "the game of the revised "
 						"specification without the warm-up of its "
 						"lookbacks does not decide it",
@@ -8888,10 +8982,16 @@ result<void> interpreter<node>::reset() {
 					if (!encoding && restart->unsolved_after_reset) {
 						result<void> r;
 						r.append(std::move(restart->reset_report));
+						// a strategy too large to execute says so
+						const std::string too_large =
+							restart->unrealizable_after_reset ? std::string{}
+							: encoding_too_large_message(r.report());
 						return r.with_error(restart->unrealizable_after_reset
 							? code::unsat : last_error_code(r.report())
 								.value_or(code::solver_error),
-							"cannot restart the revised output groups together");
+							"cannot restart the revised output groups "
+							"together" + (too_large.empty() ? std::string{}
+								: ": " + too_large));
 					}
 				}
 				break;
@@ -8912,7 +9012,22 @@ result<void> interpreter<node>::reset() {
 			result<void> r;
 			r.append(std::move(restart->reset_report));
 			auto& [safety, solution, anchors] = *encoding;
+			// measured before and after its normalization, as
+			// make_interpreter measures the encoding it runs
+			const size_t states = solution ? solution->aut.num_states : 0;
+			if (solution && encoding_too_large<node>(safety, states,
+				"before the normalization the interpreter makes of it"))
+					return r.with_error(code::out_of_range, "the "
+						"revised specification cannot be executed after "
+						"reset: " + ::idni::tau_lang::
+							strategy_too_large_message());
 			TAU_TRY(tref normalized, normalizer<node>(safety));
+			if (solution && encoding_too_large<node>(normalized, states,
+				"in the normal form the interpreter runs"))
+					return r.with_error(code::out_of_range, "the "
+						"revised specification cannot be executed after "
+						"reset: " + ::idni::tau_lang::
+							strategy_too_large_message());
 			std::vector<std::pair<tref, report>> failures;
 			for (tref clause : expression_paths<node>(normalized)) {
 				bool rejected = false;
@@ -8980,7 +9095,7 @@ result<void> interpreter<node>::seed_aux_lookback_bits(
 	// nodes: a freshly parsed `name[t-1]` template can differ structurally
 	// from the encoded formula's node (inference context), and then the
 	// memory keys derived from it never substitute -- the solver
-	// re-chooses the state bits freely at the first step and the one-hot
+	// re-chooses the state bits freely at the first step and the state
 	// system goes unsat a step later (seen on the qlt F execution,
 	// Release). Harvest the lookback occurrences from ubt_ctn instead.
 	std::map<std::string, tref> lookback_occ;
@@ -9053,9 +9168,9 @@ result<size_t> interpreter<node>::current_state() const {
 		if (auto q = provider_->strategy_state())
 			return r.with_assert_check_value(*q);
 	// If the spec needed Mealy synthesis (general LTL with future operators),
-	// the strategy state is encoded in auxiliary one-hot bits
-	// `o__ltl_ms<i>__` per `encode_mealy_as_safety`. Find the unique i with
-	// value 1 at the most-recently committed time step.
+	// the strategy state is encoded in auxiliary bits `o__ltl_ms<i>__` that
+	// hold it in binary, per `encode_mealy_as_safety`: decode them at the
+	// most-recently committed time step.
 	if (!cached_solution.has_value()
 		|| cached_solution->aut.num_states <= 1) {
 		// Pure-safety / pure-past-LTL / single-state strategy: no Mealy
@@ -9067,19 +9182,18 @@ result<size_t> interpreter<node>::current_state() const {
 
 	const size_t k = cached_solution->aut.num_states;
 	// At t=0 (no step yet committed), the encoding leaves the initial
-	// state unpinned — at_least + at_most force some ms[i]=1 but none is
+	// state unpinned — any valid code satisfies it, and none is
 	// distinguished. Report the HOA-declared initial_state in this case.
 	if (time_point == 0)
 		return r.with_assert_check_value(cached_solution->aut.initial_state);
 
-	// Find the auxiliary bit set to 1 at the most-recently committed step.
-	// `memory` holds the full history; we look up time_point - 1 because
-	// time_point has already advanced past the last commit.
+	// Read the bits at the most-recently committed step. `memory` holds
+	// the full history; we look up time_point - 1 because time_point has
+	// already advanced past the last commit.
 	//
-	// `build_state_bit_eq<node>(sv[i], 0, true)` in encode_mealy_as_safety
-	// builds `o__ltl_ms<i>__[t] = 1` in the carrier type. The committed value
-	// in `memory[o__ltl_ms<i>__[t]]` is therefore that type's one for an
-	// active state and its zero for an inactive one.
+	// `mealy_state_literal` in encode_mealy_as_safety reads bit i as 1
+	// when `o__ltl_ms<i>__[t]` is the carrier type's one and as 0 for any
+	// other value, so the committed value is read the same way here.
 	//
 	// The bit is read semantically, not by formatting it: a value written as
 	// `bf_t` of the carrier type is the one, and a value written as a
@@ -9087,32 +9201,43 @@ result<size_t> interpreter<node>::current_state() const {
 	// against "1" only worked while the carrier's one happened to print that
 	// way, which stops being true as soon as the carrier's width changes.
 	const int_t lookup_t = time_point - 1;
-	for (size_t i = 0; i < k; ++i) {
-		const std::string aux_name =
-			"o__ltl_ms" + std::to_string(i) + "__";
-		for (const auto& [var, val] : memory) {
-			tref trimmed = tau::trim(var);
-			if (get_var_name<node>(trimmed) != aux_name) continue;
-			// IN-N12: not every memory entry matching the aux-name
-			// pattern is a position-carrying io_var --
-			// get_io_time_point indexes [1][0] unguarded and
-			// aborts on any other shape, so verify it first.
-			tref ivn = io_var_node<node>(trimmed);
-			if (!ivn || tau::get(ivn).children_size() < 2
-				|| !tau::get(ivn)[1].has_child()) continue;
-			if (get_io_time_point<node>(trimmed) != lookup_t) continue;
-			const auto& v = tau::get(tau::trim(val));
-			if (v.is(tau::bf_t)) return r.with_assert_check_value(i);
-			if (v.is_ba_constant()) {
-				TAU_TRY(bool one, node::ba::is_one(v.get_ba_constant()));
-				if (one) return r.with_assert_check_value(i);
-			}
+	const std::vector<std::string> bits =
+		::idni::tau_lang::mealy_state_bits(k);
+	std::vector<std::optional<bool>> value(bits.size());
+	for (const auto& [var, val] : memory) {
+		tref trimmed = tau::trim(var);
+		const std::string& name = get_var_name<node>(trimmed);
+		auto it = std::ranges::find(bits, name);
+		if (it == bits.end()) continue;
+		// IN-N12: not every memory entry matching the aux-name
+		// pattern is a position-carrying io_var -- get_io_time_point
+		// indexes [1][0] unguarded and aborts on any other shape, so
+		// verify it first.
+		tref ivn = io_var_node<node>(trimmed);
+		if (!ivn || tau::get(ivn).children_size() < 2
+			|| !tau::get(ivn)[1].has_child()) continue;
+		if (get_io_time_point<node>(trimmed) != lookup_t) continue;
+		const auto& v = tau::get(tau::trim(val));
+		bool one = v.is(tau::bf_t);
+		if (!one && v.is_ba_constant()) {
+			TAU_TRY(one, node::ba::is_one(v.get_ba_constant()));
 		}
+		value[static_cast<size_t>(it - bits.begin())] = one;
 	}
-	// No aux bit set — fall back to HOA initial state (shouldn't happen
-	// once t >= 1, but defensive against memory not yet populated for
-	// auxiliary variables on certain code paths).
-	return r.with_assert_check_value(cached_solution->aut.initial_state);
+	// A bit with no value at that step -- fall back to the HOA initial
+	// state (shouldn't happen once t >= 1, but defensive against memory
+	// not yet populated for auxiliary variables on certain code paths).
+	size_t state = 0;
+	for (size_t i = 0; i < bits.size(); ++i) {
+		if (!value[i]) return r.with_assert_check_value(
+			cached_solution->aut.initial_state);
+		if (*value[i]) state |= size_t{1} << i;
+	}
+	// mealy_valid_state forbids a code of no state at every step
+	if (state >= k) return r.with_error(code::internal_error,
+		"the state bits of the strategy name no state: code "
+		+ std::to_string(state) + " of " + std::to_string(k) + " states");
+	return r.with_assert_check_value(state);
 }
 
 // ── admissible_outputs ────────────────────────────────────────────────────────

@@ -995,8 +995,8 @@ TEST_SUITE("LTL skeleton builder") {
 // ── 15. Multi-state Mealy strategy encoding ───────────────────────────────────
 //
 // Formulas that require multi-state strategies from ltlsynt are encoded using
-// one-hot auxiliary state outputs of the Boolean carrier type (o__ltl_ms0__,
-// ...) so the interpreter pipeline can execute them.
+// auxiliary state outputs of the Boolean carrier type (o__ltl_ms0__, ...) that
+// hold the state in binary, so the interpreter pipeline can execute them.
 
 TEST_SUITE("Multi-state Mealy strategy") {
 
@@ -6321,24 +6321,352 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		REQUIRE(tau::get(encoded.value())[0].is(tau::wff_always));
 		// the machine cannot leave state 1, so it can never be there
 		tref body = tau::get(encoded.value())[0].first();
+		// two states: one bit, which is 1 in state 1
 		tref in_1 = tau::build_wff_and(body,
-			build_state_bit_eq<node_t>("o__ltl_ms1__", -1, true));
+			mealy_state_is<node_t>(mealy_state_bits(2), 1, -1));
 		INFO(tau::get(body).to_str());
 		CHECK_FALSE(sat(tau::build_wff_always(in_1)));
 	}
 
 	TEST_CASE("the warm-up takes one transition per step before the G body") {
-		const std::vector<std::string> sv = { "o__ltl_ms0__", "o__ltl_ms1__" };
+		// two states: one state bit, 1 in state 1
+		const std::vector<std::string> sv = mealy_state_bits(2);
+		REQUIRE(sv == std::vector<std::string>{ "o__ltl_ms0__" });
 		auto warm = encode_mealy_warmup<node_t>(two_states(0), sv, 3);
 		REQUIRE(warm.has_value());
 		REQUIRE(warm.value() != nullptr);
 		const std::string s = tau::get(warm.value()).to_str();
 		INFO(s);
-		// 0 -> 1 -> 0 -> 1: state 1 after steps 0 and 2, state 0 after step 1
-		for (const char* bit : { "o__ltl_ms1__[0]", "o__ltl_ms0__[1]",
-			"o__ltl_ms1__[2]" })
+		// 0 -> 1 -> 0 -> 1: the bit at steps 0, 1 and 2
+		for (const char* bit : { "o__ltl_ms0__[0]", "o__ltl_ms0__[1]",
+			"o__ltl_ms0__[2]" })
 			CHECK(s.find(bit) != std::string::npos);
 		CHECK(sat(warm.value()));
+		// the bits of another number of states are refused
+		auto wrong = encode_mealy_warmup<node_t>(two_states(0),
+			{ "o__ltl_ms0__", "o__ltl_ms1__" }, 3);
+		CHECK_FALSE(wrong.has_value());
+		CHECK(report_has_code(wrong.report(), code::invalid_argument));
+	}
+
+	// The binary code of the states: ceil(log2 k) bits, each state one code,
+	// two states never at once, and no step at a code of no state.
+	TEST_CASE("the binary state code names exactly one state at a step") {
+		CHECK(mealy_state_bit_count(2) == 1);
+		CHECK(mealy_state_bit_count(3) == 2);
+		CHECK(mealy_state_bit_count(4) == 2);
+		CHECK(mealy_state_bit_count(5) == 3);
+		CHECK(mealy_state_bit_count(145) == 8);
+		CHECK(mealy_state_bit_count(256) == 8);
+		CHECK(mealy_state_bit_count(257) == 9);
+		for (size_t k : { size_t{2}, size_t{3}, size_t{4}, size_t{5},
+			size_t{6} })
+		{
+			INFO("states " << k);
+			const auto sv = mealy_state_bits(k);
+			const size_t codes = size_t{1} << sv.size();
+			tref valid = mealy_valid_state<node_t>(sv, k);
+			auto holds = [&](tref fm) {
+				return sat(tau::build_wff_always(fm));
+			};
+			for (size_t a = 0; a < codes; ++a) {
+				tref is_a = mealy_state_is<node_t>(sv, a, 0);
+				// a code is valid exactly when it names a state
+				CHECK(holds(tau::build_wff_and(valid, is_a)) == (a < k));
+				// distinct codes exclude each other
+				for (size_t b = a + 1; b < codes; ++b)
+					CHECK_FALSE(holds(tau::build_wff_and(is_a,
+						mealy_state_is<node_t>(sv, b, 0))));
+			}
+		}
+	}
+
+	// A ring of k states, each edge taken unconditionally.
+	ltl_aba_solution<node_t> ring(size_t k) {
+		ltl_aba_solution<node_t> sol;
+		sol.aut.num_states = k;
+		sol.aut.initial_state = 0;
+		for (size_t s = 0; s < k; ++s)
+			sol.aut.edges.push_back({ hoa_edge{ "t", (s + 1) % k,
+				false } });
+		sol.aut.state_accepting.assign(k, false);
+		return sol;
+	}
+
+	// k states, each with an edge for every value of two propositions, to
+	// states spread over the machine: the shape of a synthesized arbiter.
+	ltl_aba_solution<node_t> branching(size_t k) {
+		ltl_aba_solution<node_t> sol;
+		sol.aut.num_states = k;
+		sol.aut.initial_state = 0;
+		sol.aut.aps = { "p0", "p1" };
+		tref x0 = parse_wff_or_fail("x0 = 0");
+		tref x1 = parse_wff_or_fail("x1 = 0");
+		REQUIRE(x0 != nullptr);
+		REQUIRE(x1 != nullptr);
+		sol.atoms = { { x0, "p0" }, { x1, "p1" } };
+		const char* labels[] = { "!0 & !1", "0 & !1", "!0 & 1", "0 & 1" };
+		for (size_t s = 0; s < k; ++s) {
+			std::vector<hoa_edge> edges;
+			for (size_t j = 0; j < 4; ++j)
+				edges.push_back(hoa_edge{ labels[j],
+					(s * 7 + j * 31 + 1) % k, false });
+			sol.aut.edges.push_back(std::move(edges));
+		}
+		sol.aut.state_accepting.assign(k, false);
+		return sol;
+	}
+
+	size_t ceil_log2(size_t n) {
+		size_t l = 0;
+		while ((size_t{1} << l) < n) ++l;
+		return l;
+	}
+
+	TEST_CASE("a balanced fold is logarithmically deep and as wide as its "
+		"operands")
+	{
+		std::vector<tref> atoms;
+		for (size_t i = 0; i < 1000; ++i) {
+			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
+			REQUIRE(a != nullptr);
+			atoms.push_back(a);
+		}
+		const size_t d0 = formula_depth_upto<node_t>(atoms[0], 1000);
+		tref balanced = build_balanced<node_t>(atoms, true);
+		// two levels of the tree per conjunction: the wff and its wff_and
+		CHECK(formula_depth_upto<node_t>(balanced, 100000)
+			<= d0 + 2 * ceil_log2(atoms.size()) + 2);
+		CHECK(widest_junction_upto<node_t>(balanced, 100000) == 1000);
+		CHECK(widest_junction_upto<node_t>(balanced, 64) == 65);
+		// the left fold of the same operands is as deep as they are many
+		tref fold = atoms[0];
+		for (size_t i = 1; i < atoms.size(); ++i)
+			fold = tau::build_wff_and(fold, atoms[i]);
+		CHECK(formula_depth_upto<node_t>(fold, 100000) > 1000);
+		CHECK(formula_depth_upto<node_t>(fold, 64) == 65);
+		// a disjunction under a conjunction is counted on its own
+		tref mixed = tau::build_wff_and(
+			tau::build_wff_or(atoms[0], atoms[1]),
+			tau::build_wff_or(atoms[2],
+				tau::build_wff_or(atoms[3], atoms[4])));
+		CHECK(widest_junction_upto<node_t>(mixed, 1000) == 3);
+		// none: T or F
+		CHECK(tau::get(build_balanced<node_t>({}, true)).equals_T());
+		CHECK(tau::get(build_balanced<node_t>({}, false)).equals_F());
+	}
+
+	// The 145 states of the strategy of the arbiter of five clients: their
+	// one-hot constraint had 10,440 exclusions in one conjunction, more
+	// than any bound that guards the stack. In binary they take 8 bits and
+	// no exclusion, and the encoding fits both bounds, before and after
+	// its normalization.
+	TEST_CASE("the encoding of a 145-state strategy fits the bounds") {
+		for (const auto& sol : { ring(145), branching(145) }) {
+			ltl_strategy_not_executable.clear();
+			auto encoded = encode_mealy_as_safety<node_t>(sol);
+			INFO(ltl_strategy_not_executable);
+			REQUIRE(encoded.has_value());
+			REQUIRE(encoded.value() != nullptr);
+			CHECK(tau::get(encoded.value())[0].is(tau::wff_always));
+			CHECK(ltl_strategy_not_executable.empty());
+			// as measured by the encoder: within both bounds
+			CHECK(formula_depth_upto<node_t>(encoded.value(),
+				ltl_executable_max_depth) <= ltl_executable_max_depth);
+			CHECK(widest_junction_upto<node_t>(encoded.value(),
+				ltl_executable_max_width) <= ltl_executable_max_width);
+		}
+		// the warm-up of the same strategy fits as well
+		ltl_strategy_not_executable.clear();
+		auto warm = encode_mealy_warmup<node_t>(branching(145),
+			mealy_state_bits(145), 2);
+		REQUIRE(warm.has_value());
+		CHECK(warm.value() != nullptr);
+		CHECK(ltl_strategy_not_executable.empty());
+	}
+
+	TEST_CASE("an encoding too wide to execute is refused with its size, "
+		"before it is normalized")
+	{
+		// a ring of 150 states has a conjunction of its 150 transition
+		// rules: under a width bound of 64 it is refused
+		ltl_strategy_not_executable.clear();
+		auto wide = encode_mealy_as_safety<node_t>(ring(150),
+			ltl_executable_max_depth, 64);
+		CHECK_FALSE(wide.has_value());
+		CHECK(report_has_code(wide.report(), code::out_of_range));
+		CHECK(ltl_strategy_not_executable == "the strategy of 150 states "
+			"encodes into a formula with a conjunction or disjunction of "
+			"more than 64 operands before its normalization");
+		// the refusal is read from the report, as the self-check reads it
+		CHECK(strategy_refusal_in(wide.report())
+			== ltl_strategy_not_executable);
+		CHECK(self_check_detail::build_too_large(wide.report())
+			== ltl_strategy_not_executable);
+		ltl_strategy_not_executable.clear();
+	}
+
+	// The interpreter normalizes the encoding it runs and measures it
+	// before and after (encoding_too_large): a ring of 12 states fits the
+	// bounds as built and in its normal form.
+	TEST_CASE("an encoding within the bound runs, one deeper is refused") {
+		ltl_strategy_not_executable.clear();
+		auto fits = encode_mealy_as_safety<node_t>(ring(12));
+		REQUIRE(fits.has_value());
+		REQUIRE(fits.value() != nullptr);
+		CHECK(tau::get(fits.value())[0].is(tau::wff_always));
+		CHECK(ltl_strategy_not_executable.empty());
+		CHECK_FALSE(encoding_too_large<node_t>(fits.value(), 12,
+			"before the normalization the interpreter makes of it"));
+		auto normal = normalizer<node_t>(fits.value());
+		REQUIRE(normal.has_value());
+		REQUIRE(normal.value() != nullptr);
+		CHECK_FALSE(encoding_too_large<node_t>(normal.value(), 12,
+			"in the normal form the interpreter runs"));
+		CHECK(ltl_strategy_not_executable.empty());
+		// with a bound of 8 nodes it is refused for its depth
+		auto deep = encode_mealy_as_safety<node_t>(ring(12), 8);
+		CHECK_FALSE(deep.has_value());
+		CHECK(report_has_code(deep.report(), code::out_of_range));
+		CHECK(ltl_strategy_not_executable == "the strategy of 12 states "
+			"encodes into a formula more than 8 nodes deep before its "
+			"normalization");
+		ltl_strategy_not_executable.clear();
+	}
+
+	// The interpreter's own refusal of a normal form too large to execute
+	// (encoding_too_large, before the walks of make_interpreter, of a reset
+	// and of a revision): one conjunction of more operands than
+	// ltl_executable_max_width is refused, with its reason, and one within
+	// the bound is not.
+	TEST_CASE("the interpreter refuses a normal form too large to execute") {
+		std::vector<tref> atoms;
+		for (size_t i = 0; i <= ltl_executable_max_width; ++i) {
+			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
+			REQUIRE(a != nullptr);
+			atoms.push_back(a);
+		}
+		tref wide = build_balanced<node_t>(atoms, true);
+		ltl_strategy_not_executable.clear();
+		CHECK(encoding_too_large<node_t>(wide, 7,
+			"in the normal form the interpreter runs"));
+		CHECK(ltl_strategy_not_executable == "the strategy of 7 states "
+			"encodes into a formula with a conjunction or disjunction of "
+			"more than " + std::to_string(ltl_executable_max_width)
+			+ " operands in the normal form the interpreter runs");
+		CHECK(strategy_too_large_message() == ltl_strategy_not_executable
+			+ "; it is too large to execute");
+		atoms.pop_back();
+		ltl_strategy_not_executable.clear();
+		CHECK_FALSE(encoding_too_large<node_t>(
+			build_balanced<node_t>(atoms, true), 7,
+			"in the normal form the interpreter runs"));
+		CHECK(ltl_strategy_not_executable.empty());
+	}
+
+	// The self-check reads a refusal for size from the report of the build
+	// or of the step: the latest error has code out_of_range and the
+	// refusal is in the report. Another error, or a refusal followed by an
+	// error of another code, is not one.
+	TEST_CASE("build_too_large tells a refusal for size from other errors") {
+		namespace sc = self_check_detail;
+		const std::string why = "the strategy of 9 states encodes into a "
+			"formula more than 2048 nodes deep in a warm-up step";
+		report refused;
+		refused.error(code::out_of_range, why + "; it is too large to "
+			"execute");
+		CHECK(sc::build_too_large(refused) == why);
+		// as `run` wraps it: a later error of the same code
+		report wrapped;
+		wrapped.error(code::out_of_range, "Tau specification is not "
+			"executable: " + why + "; it is too large to execute");
+		CHECK(sc::build_too_large(wrapped) == why);
+		// an out_of_range error that is no refusal for size
+		report other;
+		other.error(code::out_of_range, "an edge goes to state 5 of 2");
+		CHECK(sc::build_too_large(other).empty());
+		// a refusal the build went past, failing for another reason
+		report past;
+		past.error(code::out_of_range, why + "; it is too large to "
+			"execute");
+		past.error(code::internal_error, "something else failed");
+		CHECK(sc::build_too_large(past).empty());
+		// the reason a thread-local holds does not count, only the report
+		ltl_strategy_not_executable = why;
+		CHECK(sc::build_too_large(other).empty());
+		ltl_strategy_not_executable.clear();
+		CHECK(sc::unchecked_for_size(0, why) == "the self-check did not "
+			"run, so the verdict is not checked: " + why);
+		CHECK(sc::unchecked_for_size(3, why) == "the self-check stopped at "
+			"step 3, so the verdict is checked on the steps before it "
+			"only: " + why);
+	}
+
+	TEST_CASE("a formula of an encoding is refused for its depth or for the "
+		"operands of one conjunction, each with its reason")
+	{
+		std::vector<tref> atoms;
+		for (size_t i = 0; i < 100; ++i) {
+			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
+			REQUIRE(a != nullptr);
+			atoms.push_back(a);
+		}
+		tref fold = atoms[0];
+		for (size_t i = 1; i < atoms.size(); ++i)
+			fold = tau::build_wff_and(fold, atoms[i]);
+		ltl_strategy_not_executable.clear();
+		CHECK(strategy_formula_refused<node_t>(fold, 3, 64, 1000, "here"));
+		CHECK(ltl_strategy_not_executable == "the strategy of 3 states "
+			"encodes into a formula more than 64 nodes deep here");
+		tref balanced = build_balanced<node_t>(atoms, true);
+		ltl_strategy_not_executable.clear();
+		CHECK(strategy_formula_refused<node_t>(balanced, 1, 64, 64,
+			"here"));
+		CHECK(ltl_strategy_not_executable == "the strategy of 1 state "
+			"encodes into a formula with a conjunction or disjunction of "
+			"more than 64 operands here");
+		// the two bounds are separate: deep enough, too wide
+		ltl_strategy_not_executable.clear();
+		CHECK(strategy_formula_refused<node_t>(balanced, 1, 1000, 64,
+			"here"));
+		CHECK_FALSE(ltl_strategy_not_executable.empty());
+		// within both bounds nothing is refused and no reason is left
+		ltl_strategy_not_executable.clear();
+		CHECK_FALSE(strategy_formula_refused<node_t>(balanced, 3, 128, 128,
+			"here"));
+		CHECK(ltl_strategy_not_executable.empty());
+	}
+
+	TEST_CASE("a guard too deep is refused in the warm-up steps") {
+		// each edge guarded by an atom that is a left fold of 1100
+		// disjuncts: deeper than ltl_executable_max_depth nodes
+		tref deep = parse_wff_or_fail("x0 = 0");
+		REQUIRE(deep != nullptr);
+		for (size_t i = 1; i < 1100; ++i) {
+			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
+			REQUIRE(a != nullptr);
+			deep = tau::build_wff_or(deep, a);
+		}
+		REQUIRE(formula_depth_upto<node_t>(deep, ltl_executable_max_depth)
+			> ltl_executable_max_depth);
+		ltl_aba_solution<node_t> sol;
+		sol.aut.num_states = 2;
+		sol.aut.initial_state = 0;
+		sol.aut.aps = { "p0" };
+		sol.aut.edges = { { hoa_edge{ "0", 1, false } },
+			{ hoa_edge{ "0", 0, false } } };
+		sol.aut.state_accepting = { false, false };
+		sol.atoms = { { deep, "p0" } };
+		ltl_strategy_not_executable.clear();
+		auto warmup = encode_mealy_warmup<node_t>(sol, mealy_state_bits(2),
+			1);
+		CHECK_FALSE(warmup.has_value());
+		CHECK(report_has_code(warmup.report(), code::out_of_range));
+		CHECK(ltl_strategy_not_executable == "the strategy of 2 states "
+			"encodes into a formula more than "
+			+ std::to_string(ltl_executable_max_depth) + " nodes deep in "
+			"the guard of an edge of a warm-up step");
+		ltl_strategy_not_executable.clear();
 	}
 }
 
