@@ -285,7 +285,9 @@ inline std::string ltl_algorithm_param = "auto";
 inline bool ltl_witness_param = false;
 
 /// Set while `explain` asks for the environment counter-strategy: it is
-/// computed into the report as with ltl-witness, without the stderr copy.
+/// computed into the report as with ltl-witness, without the stderr copy,
+/// and a route other than ltlsynt reports its own counter-strategy, or why
+/// it has none (report_env_counter_strategy).
 inline thread_local bool ltl_witness_into_report = false;
 
 /// Set while a game whose loss decides nothing is played: the testers of a

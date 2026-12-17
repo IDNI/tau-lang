@@ -115,6 +115,40 @@ inline void print_env_counter_strategy_witness(report& rep,
 		{{label::value, props + neg.value().hoa}});
 }
 
+// For `explain`: the counter-strategy of an unrealizable verdict that the
+// ltlsynt game above did not give (@p found, with @p text the strategy), or
+// why the route that gave the verdict has none (@p text the reason). Only
+// the report takes it: ltl-witness prints the counter-strategies of ltlsynt
+// alone (README). The route that decides a verdict reports after every
+// attempt it replaced, so `explain` reads the last such node of the report.
+inline void report_env_counter_strategy(report& rep, bool found,
+	const std::string& text)
+{
+	if (ltl_witness_suppressed || !ltl_witness_into_report) return;
+	const std::string_view key = found ? "environment counter-strategy"
+		: "no environment counter-strategy";
+	rep.info(key, {{label::value, text}});
+}
+
+// Whether @p rep holds a counter-strategy of the environment, or why there
+// is none (print_env_counter_strategy_witness, report_env_counter_strategy).
+inline bool reports_env_counter_strategy(const report& rep) {
+	for (const auto& d : rep.nodes()) {
+		const auto& k = rep.str(d.key);
+		if (k == "environment counter-strategy"
+			|| k == "no environment counter-strategy") return true;
+	}
+	return false;
+}
+
+// The counter-strategy of a specification with no model: whatever the
+// inputs, no outputs satisfy it, so any play of the environment wins.
+inline void report_counter_strategy_of_no_model(report& rep) {
+	report_env_counter_strategy(rep, true, "any inputs: the specification "
+		"is unsatisfiable, so no outputs satisfy it whatever inputs the "
+		"environment gives");
+}
+
 // ltl-export-strategy hoa|dot: print the winning strategy to stderr.
 // ltl-export-strategy-file <path>: also write the HOA text to that
 // (persistent, user-named) path; a write failure is a report warning, not
