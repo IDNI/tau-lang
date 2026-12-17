@@ -138,6 +138,15 @@ struct tau_ba {
 	 */
 	tau_ba(const rewriter::rules& rec_relations, tref main, tref term);
 
+	/**
+	 * @brief Constructs the element @p x with the mark @p run_update
+	 * (tau_ba::run_update).
+	 *
+	 * @param x The element.
+	 * @param run_update Whether the element is an update the run carries.
+	 */
+	tau_ba(const tau_ba<BAs...>& x, bool run_update);
+
 	/// Constructs the empty element, with a default `nso_rr` and no main
 	/// formula. `is_zero` and `is_one` read it as zero.
 	tau_ba();
@@ -261,6 +270,23 @@ struct tau_ba {
 	 */
 	const htref term;
 
+	/**
+	 * @brief Whether the element is an update the run carries: the value,
+	 * read at a step of a run, of a stream whose values flow into the
+	 * update stream `u`, with a formula that reads the steps before the
+	 * one it is read at through a past operator (interpreter::step).
+	 * Whether such an update has a program depends on those steps, which
+	 * the element does not know, and the revision decides it with them
+	 * (interpreter::read_history). So inside a run (tau_ba_trace_scope)
+	 * it is read by its normalization alone: none of its paths is
+	 * decided, it is 0 or 1 only when that normalization is F or T, and
+	 * its complement keeps the negation in place. The Boolean operations
+	 * keep the mark. Every other element, a tau value of a run that flows
+	 * into no update among them, is decided as a specification is, from
+	 * step 0.
+	 */
+	const bool run_update = false;
+
 private:
 };
 
@@ -291,8 +317,9 @@ requires BAsPack<BAs...>
 bool operator==(const bool& b, const tau_ba<BAs...>& other);
 
 /**
- * @brief Syntactic equality of two tau_ba objects: same main tree and same
- * recurrence relations; no decision procedure runs.
+ * @brief Syntactic equality of two tau_ba objects: same main tree, same
+ * recurrence relations, same term and same mark (tau_ba::run_update); no
+ * decision procedure runs.
  *
  * @tparam BAs Variadic template parameters.
  * @param lhs Reference to first tau_ba.
@@ -386,7 +413,8 @@ std::ostream& operator<<(std::ostream& os, const tau_ba<BAs...>& rs);
 
 } // namespace idni::tau_lang
 
-/// Hash for tau_ba: the hash of its `nso_rr` and of its term.
+/// Hash for tau_ba: the hash of its `nso_rr`, of its term and of its mark
+/// (tau_ba::run_update).
 template <typename... BAs>
 requires idni::tau_lang::BAsPack<BAs...>
 struct std::hash<idni::tau_lang::tau_ba<BAs...>> {
@@ -402,6 +430,7 @@ std::size_t std::hash<idni::tau_lang::tau_ba<BAs...>>::operator()(
 	std::uint64_t seed = rr_hash(f.nso_rr);
 	if (f.term && f.term->get())
 		idni::hash_combine(seed, tree<n>::get(f.term->get()).hash);
+	if (f.run_update) idni::hash_combine(seed, f.run_update);
 	return static_cast<size_t>(seed);
 }
 
