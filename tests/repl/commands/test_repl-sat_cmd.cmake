@@ -104,6 +104,23 @@ add_repl_test(sat_cmd-xor_ladder_quantified
 	"valid all x1 ex x2 (x1 ^ x2 ^ x3 ^ x4 ^ x5 ^ x6 ^ x7 ^ x8 ^ x9 ^ x10 ^ x11 ^ x12 ^ x13 ^ x14 ^ x15 ^ x16 ^ x17 ^ x18 ^ x19 ^ x20 ^ x21 ^ x22 ^ x23 ^ x24 ^ x25 ^ x26 ^ x27 ^ x28 ^ x29 ^ x30 ^ x31 ^ x32 = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
+# Both branches of the selector y hold the same parity, so the side is
+# independent of y and is cleared of it. Reducing the cleared side to DNF
+# built the 2^27 clauses of the parity, so the case never finished. The
+# control is the same shape, small enough to be reduced, and stays F.
+set(_parity "x1")
+foreach(_i RANGE 2 28)
+	string(APPEND _parity " ^ x${_i}")
+endforeach()
+add_repl_test(sat_cmd-xor_independent_selector
+	"sat (y & (${_parity}) | y' & (${_parity})) = 0"
+	": T" NO_TRACE TIMEOUT 60
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F")
+unset(_parity)
+add_repl_test(sat_cmd-xor_independent_selector_control
+	"sat (y & (x1 ^ x2) | y' & (x1 ^ x2)) != 0 && x1 ^ x2 = 0"
+	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: T")
+
 # a top-level sometimes, alone or next to an always, is decided, not
 # rejected as a Boolean combination of models
 add_repl_test(sat_cmd-issue144_sometimes_tautology "sat sometimes (o1[t] = 0 || o1[t] != 0)" ": T")

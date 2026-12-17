@@ -59,11 +59,15 @@ enum class bf_dependence { unknown, depends, zero, one, independent };
  * @param term A bf term
  * @param var The variable wrapped in a bf node, as syntactic_variable_simplification
  * substitutes it
+ * @param one_paths Set, unless the answer is `unknown`, to the number of
+ * paths from the root of the BDD to its 1 terminal (saturating at
+ * SIZE_MAX): the size of the disjoint DNF the BDD spells, a cheap
+ * estimate of the size of the reduced DNF of @p term
  * @return `zero`, `one` or `independent` when proven, `depends` when the
  * Boolean function of the atoms depends on @p var, `unknown` otherwise
  */
 template<NodeType node>
-bf_dependence bf_var_dependence(tref term, tref var) {
+bf_dependence bf_var_dependence(tref term, tref var, size_t& one_paths) {
 	using tau = tree<node>;
 	const size_t cap = bf_dependence_max_nodes;
 	// node 0 is the false terminal, node 1 the true terminal
@@ -143,12 +147,35 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 	try { root = build(term); }
 	catch (const cap_exceeded&) { return bf_dependence::unknown; }
 	if (failed) return bf_dependence::unknown;
+	// A node is created after its two children, so one pass in index
+	// order counts the paths of every node from those of its children
+	std::vector<size_t> paths(root + 1, 0);
+	if (root >= 1) paths[1] = 1;
+	for (size_t i = 2; i <= root; ++i) {
+		const size_t lo = paths[nodes[i].lo], hi = paths[nodes[i].hi];
+		paths[i] = lo > SIZE_MAX - hi ? SIZE_MAX : lo + hi;
+	}
+	one_paths = paths[root];
 	if (root <= 1) return root ? bf_dependence::one : bf_dependence::zero;
 	// var is atom 0, the top of the order: a root that does not test it
 	// means no node does
 	return nodes[root].v == 0 ? bf_dependence::depends
 		: bf_dependence::independent;
 }
+
+/// @copydoc bf_var_dependence(tref, tref, size_t&)
+template<NodeType node>
+bf_dependence bf_var_dependence(tref term, tref var) {
+	size_t one_paths = 0;
+	return bf_var_dependence<node>(term, var, one_paths);
+}
+
+/// The most BDD paths to 1 (see bf_var_dependence) of a side independent of
+/// the variable for which syntactic_variable_simplification still reduces
+/// the side to DNF. Past it the reduced DNF is about as large, up to
+/// exponential in the size of the side (x1 ^ ... ^ xn has 2^(n-1) paths
+/// and as many clauses), so the side is only cleared of the variable.
+inline constexpr size_t bf_independent_reduce_max_paths = 1024;
 
 /**
  * @brief The outcome of syntactic_variable_simplification's cofactor checks
@@ -157,18 +184,35 @@ bf_dependence bf_var_dependence(tref term, tref var) {
  * Such a side equals func[var := 0] in every Boolean algebra, so its two
  * cofactors are equal there and one reduced cofactor gives what the checks
  * on both would: 0, 1, or the reduced cofactor when @p var is gone from it.
+ *
+ * Past `bf_independent_reduce_max_paths` the cofactor is not reduced: its
+ * reduced DNF is about as large as the BDD has paths, and can be
+ * exponential (y x | y' x with x = x1 ^ ... ^ xn: a selector y whose two
+ * branches hold the same parity). The side is then the
+ * cofactor as it is, equal to it in every Boolean algebra and free of
+ * @p var, which is all the callers need; the reduction is left to the later
+ * normalization, as for a side that depends on @p var. The 0 and 1
+ * answers lost that way are only those the reduction finds through a
+ * relation among the constants (the BDD proved the side is not constant
+ * as a Boolean function of its atoms), which a side that depends on @p var
+ * does not get here either.
  * @param func A side of an atom, independent of @p var
  * @param var The variable wrapped in a bf node
+ * @param one_paths The BDD paths to 1 of @p func, from bf_var_dependence
  * @return The simplified side, or the report of a failed
  * `bf_reduce_canonical`.
  */
 template<NodeType node>
-result<tref> independent_side_simplification(tref func, tref var) {
+result<tref> independent_side_simplification(tref func, tref var,
+	size_t one_paths)
+{
 	using tau = tree<node>;
 	result<tref> r;
 	tref func_v_0 = rewriter::replace_if<node>(func, var,
 		_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
-	TAU_TRY(func_v_0, bf_reduce_canonical<node>()(func_v_0));
+	if (one_paths <= bf_independent_reduce_max_paths) {
+		TAU_TRY(func_v_0, bf_reduce_canonical<node>()(func_v_0));
+	}
 	if (tau::get(func_v_0).equals_0())
 		return r.with_value(tau::_0(find_ba_type<node>(func)));
 	if (tau::get(func_v_0).equals_1())
@@ -237,14 +281,17 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	// so nothing fires and func1 stays as it is, which is sound. If
 	// func1 is constant, both cofactors reduce to that constant. If it is
 	// independent of var, both cofactors equal func1[var := 0] in every
-	// Boolean algebra, so reducing that one stands for the two.
-	const auto dep1 = bf_var_dependence<node>(func1, var);
+	// Boolean algebra, so that one stands for the two, reduced only while
+	// the BDD says its reduced DNF stays small.
+	size_t paths1 = 0;
+	const auto dep1 = bf_var_dependence<node>(func1, var, paths1);
 	if (dep1 == bf_dependence::zero)
 		func1 = tau::_0(find_ba_type<node>(func1));
 	else if (dep1 == bf_dependence::one)
 		func1 = tau::_1(find_ba_type<node>(func1));
 	else if (dep1 == bf_dependence::independent) {
-		TAU_TRY(func1, independent_side_simplification<node>(func1, var));
+		TAU_TRY(func1, independent_side_simplification<node>(
+			func1, var, paths1));
 	} else if (dep1 == bf_dependence::unknown) {
 		// Make sure that it works only on Boolean parts by using replace_if
 		tref func1_v_0 = rewriter::replace_if<node>(func1, var,
@@ -272,13 +319,15 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	// Simplify func2. Reached only for bf_lt/bf_lteq atoms: norm_equation
 	// zeroes the right-hand side of every bf_eq/bf_neq, which the return above
 	// then catches.
-	const auto dep2 = bf_var_dependence<node>(func2, var);
+	size_t paths2 = 0;
+	const auto dep2 = bf_var_dependence<node>(func2, var, paths2);
 	if (dep2 == bf_dependence::zero)
 		func2 = tau::_0(find_ba_type<node>(func2));
 	else if (dep2 == bf_dependence::one)
 		func2 = tau::_1(find_ba_type<node>(func2));
 	else if (dep2 == bf_dependence::independent) {
-		TAU_TRY(func2, independent_side_simplification<node>(func2, var));
+		TAU_TRY(func2, independent_side_simplification<node>(
+			func2, var, paths2));
 	} else if (dep2 == bf_dependence::unknown) {
 		tref func2_v_0 = rewriter::replace_if<node>(func2, var,
 			_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);

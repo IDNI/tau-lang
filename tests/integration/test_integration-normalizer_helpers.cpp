@@ -719,6 +719,47 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		CHECK( bf_var_dependence<node_t>(large, x) == bf_dependence::unknown );
 		bf_dependence_max_nodes = saved;
 	}
+
+	// y P | y' P, with P the parity of x1 ... xn, is independent of y: the
+	// side is cleared of y. P has 2^(n-1) BDD paths to 1 and its reduced
+	// DNF as many clauses, so past bf_independent_reduce_max_paths the side
+	// keeps P as it is, with its xor, instead of being reduced to that DNF
+	// (exponential in n: n = 28 never finished). A small parity is reduced
+	// as before, and its result stays equivalent.
+	TEST_CASE("an independent side with many BDD paths is not reduced") {
+		auto atom_of = [](size_t n) {
+			std::string p = "x1";
+			for (size_t i = 2; i <= n; ++i) p += " ^ x" + std::to_string(i);
+			return parse_wff_or_fail(("(y & (" + p + ") | y' & (" + p
+				+ ")) = 0").c_str());
+		};
+		auto has_xor = [](tref fm) {
+			return tau::get(fm).find_top(is<node_t, tau::bf_xor>) != nullptr;
+		};
+		static_assert(bf_independent_reduce_max_paths < (size_t{1} << 11));
+		tref large = atom_of(12), small = atom_of(3);
+		REQUIRE( large != nullptr );
+		REQUIRE( small != nullptr );
+		tref yl = var_in(large, "y"), ys = var_in(small, "y");
+		REQUIRE( yl != nullptr );
+		REQUIRE( ys != nullptr );
+		size_t paths = 0;
+		REQUIRE( bf_var_dependence<node_t>(tau::get(large)[0].first(),
+			tau::get(tau::bf, yl), paths) == bf_dependence::independent );
+		CHECK( paths == (size_t{1} << 11) );
+		REQUIRE( bf_var_dependence<node_t>(tau::get(small)[0].first(),
+			tau::get(tau::bf, ys), paths) == bf_dependence::independent );
+		CHECK( paths == 4 );
+		tref res = syntactic_variable_simplification<node_t>(large, yl).value();
+		REQUIRE( res != nullptr );
+		CHECK( !contains<node_t>(res, yl) );
+		CHECK( has_xor(res) );
+		res = syntactic_variable_simplification<node_t>(small, ys).value();
+		REQUIRE( res != nullptr );
+		CHECK( !contains<node_t>(res, ys) );
+		CHECK( !has_xor(res) );
+		CHECK( are_nso_equivalent<node_t>(res, small).value() );
+	}
 }
 
 // --- Boole decomposition on an atom that is gone after a substitution ---------
