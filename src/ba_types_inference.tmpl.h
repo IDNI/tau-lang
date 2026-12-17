@@ -1013,7 +1013,8 @@ std::variant<tref, inference_error, parse_error> update_predicate_fallback(
 // the rec_relation. Returns a parse_error when the body turns out to be a
 // formula (a wff cannot define a function). A relation whose type is
 // still untyped is wrapped untyped, as an untyped call is
-// (update_functional_ref), and its signature is not recorded.
+// (update_functional_ref), and its signature is not recorded. The type is
+// resolved through any alias first, and a typed relation records its callee.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_functional_rr(
 		type_scoped_resolver<node>& resolver, tref n, auto& function_symbols,
