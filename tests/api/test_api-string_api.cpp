@@ -240,10 +240,14 @@ TEST_SUITE("Tau API - string - malformed input") {
 		}
 	}
 
+	// Stream types last for the process: o2 is typed bv[1] by the cases
+	// above and would print as o2[t]:bv[1], so the case names its own
+	// untyped streams.
 	TEST_CASE_FIXTURE(api_fixture, "substitute a stream inside a formula") {
-		auto r = tau_api::substitute("o1[t] = 0", "o1[t]", "o2[t]");
+		auto r = tau_api::substitute("osub1[t] = 0", "osub1[t]",
+			"osub2[t]");
 		REQUIRE(r.has_value());
-		CHECK(r.value() == "o2[t] = 0");
+		CHECK(r.value() == "osub2[t] = 0");
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "substitute rejects malformed input") {
@@ -344,7 +348,7 @@ TEST_SUITE("Tau API - string - execution") {
 
 #ifdef TAU_PACK_HAS_BA_SBF
 	TEST_CASE("handle type error") {
-		auto maybe_i = tau_api::get_interpreter("o[t]:tau = i[t]:sbf");
+		auto maybe_i = tau_api::get_interpreter("always (o[t]:tau = i[t]:sbf)");
 		CHECK(!maybe_i.has_value());
 	}
 
@@ -1475,7 +1479,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 	// current time point, none missing.
 	TEST_CASE("step rejects a missing input") {
 		auto maybe_i = tau_api::get_interpreter(
-			"oa[t] = ia[t] | ib[t].");
+			"always (oa[t] = ia[t] | ib[t]).");
 		REQUIRE_MESSAGE( maybe_i.has_value(), maybe_i.report() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
@@ -1509,7 +1513,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 	TEST_CASE("step names a tuple stream supplied as a whole") {
 		auto maybe_i = tau_api::get_interpreter(
 			"type Ps = {a: sbf, b: sbf}. ips:Ps := in console. "
-			"ops:Ps := out console. ops[t] = ips[t].");
+			"ops:Ps := out console. always (ops[t] = ips[t]).");
 		REQUIRE_MESSAGE( maybe_i.has_value(), maybe_i.report() );
 		auto& i = maybe_i.value();
 		auto r = tau_api::step(i,
@@ -1570,7 +1574,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		for (const char* v : { "{ x }", "{ x }:sbf", " { x } : sbf ", "{ x }:sbf." }) {
 			CAPTURE(v);
 			auto maybe_i = tau_api::get_interpreter(
-				"osbf_braced[t]:sbf = isbf_braced[t]:sbf.");
+				"always (osbf_braced[t]:sbf = isbf_braced[t]:sbf).");
 			REQUIRE( maybe_i.has_value() );
 			std::map<stream_at, std::string> inputs;
 			inputs[stream_at{ "isbf_braced", 0 }] = v;
@@ -1602,7 +1606,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 
 	TEST_CASE("step parses an unbalanced brace as a bare value") {
 		auto maybe_i = tau_api::get_interpreter(
-			"osbf_unbalanced[t]:sbf = isbf_unbalanced[t]:sbf.");
+			"always (osbf_unbalanced[t]:sbf = isbf_unbalanced[t]:sbf).");
 		REQUIRE( maybe_i.has_value() );
 		std::map<stream_at, std::string> inputs;
 		inputs[stream_at{ "isbf_unbalanced", 0 }] = "{ x";
@@ -1617,7 +1621,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		for (const char* v : { "{ #x01 }:bv[8]", "{ #x01 }:bv", "{ 1 }" }) {
 			CAPTURE(v);
 			auto maybe_i = tau_api::get_interpreter(
-				"obv_braced[t]:bv[8] = ibv_braced[t]:bv[8].");
+				"always (obv_braced[t]:bv[8] = ibv_braced[t]:bv[8]).");
 			REQUIRE( maybe_i.has_value() );
 			std::map<stream_at, std::string> inputs;
 			inputs[stream_at{ "ibv_braced", 0 }] = v;
@@ -1667,7 +1671,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		for (const char* v : { "{ 1 }:bv[16]", "{ 1 }:sbf" }) {
 			CAPTURE(v);
 			auto maybe_i = tau_api::get_interpreter(
-				"obv_other[t]:bv[8] = ibv_other[t]:bv[8].");
+				"always (obv_other[t]:bv[8] = ibv_other[t]:bv[8]).");
 			REQUIRE( maybe_i.has_value() );
 			std::map<stream_at, std::string> inputs;
 			inputs[stream_at{ "ibv_other", 0 }] = v;
@@ -2004,7 +2008,10 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 			+ a.value() + ")");
 		REQUIRE(eq.has_value());
 		CHECK(eq.value());
-		auto b = tau_api::pnf("always (ex x (x = o1[t] && x != i1[t]))");
+		// streams of its own: o1 and i1 are typed bv[1] and bv[24] by the
+		// cases above, and x cannot be both
+		auto b = tau_api::pnf(
+			"always (ex x (x = opnf1[t] && x != ipnf1[t]))");
 		CHECK(!b.has_value());
 		CHECK(report_has_code(b.report(), code::unsupported_operation));
 		// moving ex x over sometimes would read it as always sometimes
