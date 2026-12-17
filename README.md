@@ -4706,7 +4706,9 @@ If it is unsatisfiable, no update is performed. Otherwise, we move to the next s
 form one part. Only the parts that share an output with `update` are revised; the others, among them
 the definition of `u`, are kept unchanged. When `update` joins several parts, they are merged first.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
-first alternative that has a solution for the current inputs and memory is executed. Let `aw_update`
+first alternative that has a solution for the current inputs and memory is executed. When Tau cannot
+decide whether an alternative has a solution, the step stops with the reason instead of executing a
+weaker alternative. Let `aw_update`
 denote the `G` part of `update` and, for each alternative `A_i` of a part, let `b_i` denote its `G` body.
 The clauses of `update` are tried in order, and the first one that yields a revision is taken:
    - If the clause is not satisfiable from the current step on, the next clause is tried.

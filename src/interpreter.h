@@ -940,6 +940,12 @@ private:
 	union_find_with_sets<decltype(stream_comp), node> output_partition;
 	/// Per spec part, the alternatives' continuations at the current step.
 	std::vector<trefs> step_spec;
+	/// Per spec part of step_spec, in the warm-up: the report of the first
+	/// alternative whose continuation could not be normalized at this
+	/// step. The part keeps only the alternatives before it; when none of
+	/// them solves, whether the part solves is undecided (this report), not
+	/// refuted. Empty, or nullopt for a part, when nothing was cut.
+	std::vector<std::optional<report>> step_spec_cut_;
 	/// True once step_spec no longer changes with the time point.
 	bool final_system = false;
 	/// Time point step_spec was last (re)computed for; -1 means stale.
@@ -1097,9 +1103,12 @@ private:
 
 	/// @brief The index of the first alternative of part @p part whose
 	/// continuation is solvable at the current time point under the
-	/// current memory -- the one step() would execute (IN-M2). The value
-	/// is `std::nullopt` when no alternative solves; the report carries
-	/// the probes tried along the way.
+	/// current memory -- the one step() would execute (IN-M2). An error
+	/// with code unsat alone when every alternative is refuted; when a
+	/// probe of an alternative gives up before one solves, an error with
+	/// the code of that failure, since a later alternative is not taken
+	/// in place of an undecided one. The report carries the probes tried
+	/// along the way.
 	result<std::optional<size_t>> first_solvable_alternative(size_t part);
 
 	/// @brief Thin wrapper over the free solution_with_max_update,
@@ -1446,7 +1455,8 @@ result<tref> update_to_time_point(tref f, const int_t t);
  * normalize_non_temp: a step_provider's guard-evaluation counterpart to
  * update_to_time_point.
  * @return Whether the grounded atom normalizes to T; an error when it does
- * not normalize, so "unknown" is never read as false.
+ * not normalize, or normalizes to neither T nor F, so "unknown" is never
+ * read as false.
  */
 template <NodeType node>
 result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
@@ -1460,7 +1470,9 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
  * @tparam node Tree node type.
  * @param spec The formula to solve.
  * @param time_point The step whose update stream `u` is maximized.
- * @return A solution of @p spec; an `unsat` error when it has none.
+ * @return A solution of @p spec; an `unsat` error when it has none. A
+ * solve that gives up on a path is returned as its error: another path
+ * or the fallback could give a smaller update than that path admits.
  */
 template <NodeType node>
 result<assignment<node>> solution_with_max_update(tref spec, int_t time_point);
