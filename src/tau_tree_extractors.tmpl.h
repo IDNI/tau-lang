@@ -2893,7 +2893,9 @@ static tref anchor_at_now(tref part, size_t i, bool statement,
 // initialization"): they share one start, the deepest lookback among them,
 // so they are delayed together by the furthest forward reference among
 // them. In one without, or with a path quantifier or a semantic negation,
-// only those whose bodies have no temporal operator are. Any other
+// only those whose bodies have no temporal operator are. A conjunct with a
+// statement that joins them from under `||`, `!` or `->` is delayed with
+// them, by the furthest forward reference among them all. Any other
 // top-level clause is delayed alone, and each statement in it starts at its
 // own lookback. A statement read `delta` steps
 // later starts `delta` steps later, so each keeps its meaning.
@@ -3015,6 +3017,64 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 			|| t.child_is(tau::wff_until) || t.child_is(tau::wff_release)
 			|| t.child_is(tau::wff_weak_until);
 	};
+	// Whether a statement of the conjunct `c` joins the always part from
+	// under a Boolean connective: an `always` statement read positively, or
+	// a `sometimes` statement read under a negation, with a body is_always
+	// would accept. The normalizer merges it with the top-level always
+	// clauses in each clause of the disjunctive normal form that holds it
+	// (merge_clause_always_statements), where they share one start.
+	auto joins_always_part = [&](tref c) {
+		auto body_joins = [&](tref body) {
+			return !old_grouping || !is_temporal(body);
+		};
+		// how a subformula is read: 1 positively, 2 under a negation, 3 both
+		std::vector<std::pair<tref, int>> todo{ { c, 1 } };
+		while (!todo.empty()) {
+			const auto [n, read] = todo.back();
+			todo.pop_back();
+			const auto& t = tau::get(n);
+			if (!t.is(tau::wff) || !t.has_child()) continue;
+			const auto& op = t[0];
+			const int negated = read == 3 ? 3 : 3 - read;
+			switch (op.value.nt) {
+			case tau::wff_always:
+				if ((read & 1) && body_joins(op.first())) return true;
+				break;
+			case tau::wff_sometimes:
+				if ((read & 2) && body_joins(op.first())) return true;
+				break;
+			case tau::wff_parenthesis:
+			case tau::wff_and:
+			case tau::wff_or:
+				for (tref x : op.get_children()) todo.emplace_back(x, read);
+				break;
+			case tau::wff_neg:
+				todo.emplace_back(op.first(), negated);
+				break;
+			case tau::wff_imply:
+				todo.emplace_back(op.first(), negated);
+				todo.emplace_back(op.second(), read);
+				break;
+			case tau::wff_rimply:
+				todo.emplace_back(op.first(), read);
+				todo.emplace_back(op.second(), negated);
+				break;
+			case tau::wff_equiv:
+			case tau::wff_xor:
+				for (tref x : op.get_children()) todo.emplace_back(x, 3);
+				break;
+			case tau::wff_conditional:
+				todo.emplace_back(op.child(0), 3);
+				todo.emplace_back(op.child(1), read);
+				todo.emplace_back(op.child(2), read);
+				break;
+			// a temporal operator, a quantifier or a comparison: what is
+			// below it does not join the always part of the clause
+			default: break;
+			}
+		}
+		return false;
+	};
 	auto is_input_stream = [](tref n) {
 		return io_var_direction<node>(n) == 1;
 	};
@@ -3036,18 +3096,29 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		always_now = always_now || reads_now_or_before<node>(c);
 		if (!first_always && reads_relative_stream(c)) first_always = c;
 	}
+	// The furthest forward reference among the conjuncts that join the
+	// always part from under a connective. Delayed alone, their always
+	// statements would read further back than the always clauses they are
+	// merged with, and the deepest lookback starts them all: in
+	// `(G a) && ((G b) || (G c))` with a forward reference in b and in c,
+	// `G a` would start one step late, and with one in `G a`, b and c would.
+	for (tref c : conjuncts) if (!is_always(c) && joins_always_part(c))
+		always_ahead = std::max(always_ahead,
+			max_forward_offset<node>(c));
+	auto delay_of = [&](tref c) {
+		return is_always(c) || joins_always_part(c) ? always_ahead
+			: max_forward_offset<node>(c);
+	};
 	// A clause with since or trigger is delayed or refused by the trace
 	// semantics (below), which a command line does not know while it is
 	// parsed: the formula is left as written for the command that takes it.
 	if (defer_past_forward_shift)
 		for (tref c : conjuncts)
-			if ((is_always(c) ? always_ahead
-					: max_forward_offset<node>(c)) > 0
-				&& has_past(c))
+			if (delay_of(c) > 0 && has_past(c))
 				return r.with_value(fm);
 	for (tref& c : conjuncts) {
 		const bool aw = is_always(c);
-		const int_t delta = aw ? always_ahead : max_forward_offset<node>(c);
+		const int_t delta = delay_of(c);
 		if (delta == 0) continue;
 		// Over finite traces the delayed clause asks nothing at the steps
 		// the trace may end within, which drops obligations of the steps
