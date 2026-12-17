@@ -5312,6 +5312,17 @@ static result<data_game_verdict> solve_data_game_once(
 		const data_game_bdd_size& size, bool route,
 		bool for_moves = false) -> codes_end
 	{
+		// Codes without the bounds of the route end only at a limit of the
+		// command, and their table never reads the time of a bitvector
+		// question. Once one went past its time budget (bv-solve-timeout),
+		// the unit of work answers with that budget whatever they decide
+		// (with_budget): they are not built, or with no limit of the
+		// command they would keep it from that answer without end.
+		if (!route && !time_budget_exhausted().empty()) {
+			LOG_DEBUG << "Data game: a bitvector question went past its "
+				"time budget, the codes are not built again";
+			return {};
+		}
 		codes_unbounded = codes_unbounded || !route;
 		code_regions<node> codes(arena, win, size.nodes, size.memo, route);
 		bool decided = false;

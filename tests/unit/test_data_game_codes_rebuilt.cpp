@@ -74,6 +74,27 @@ TEST_SUITE("data game: the codes built again") {
 		CHECK(verdict(s, true) == data_game_verdict::realizable);
 	}
 
+	// A bitvector question of the command that went past its time budget
+	// (bv-solve-timeout) makes the budget the command's answer: the codes
+	// built again, which only a limit of the command ends, are not built,
+	// and the budget stays noted for the boundary of the unit of work.
+	// CONTROL: once the budget is taken, the same game is decided on the
+	// bits again.
+	TEST_CASE("codes are not built again once a question passed its budget"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(
+			"G(F(o1[t]:bv[32] = i1[t]:bv[32] + {1}:bv[32])).");
+		note_time_budget_exhausted("bitvector time limit reached "
+			"(bv-solve-timeout, 3 s)");
+		const auto spent = verdict(s, true);
+		const std::string kept = take_time_budget_exhausted();
+		(void) take_time_budget_report();
+		CHECK(spent == data_game_verdict::undecided);
+		CHECK(kept.find("bv-solve-timeout") != std::string::npos);
+		CHECK(verdict(s, true) == data_game_verdict::realizable);
+	}
+
 	// CONTROL: 8-bit values fit the first window, which decides the game
 	// with or without the formula regions to come.
 	TEST_CASE("a game over 8-bit values is decided by the first window"

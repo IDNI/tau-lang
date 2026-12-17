@@ -72,7 +72,7 @@ add_repl_test(ltl_compositional-unrealizable_part
 # another conjunct makes irrelevant is refused for now, naming the read. The
 # always clause started at its deepest lookback, step 2, before (T).
 add_repl_test(ltl_compositional-part_keeps_clause_start
-	"realizable (always o1[t]:bv[1] = 0 && o2[t]:bv[1] = o2[t-2]:bv[1] && (F (o2[t]:bv[1] = 1))) && (o1[0]:bv[1] = 1) && (G (F (o3[t]:bv[1] = 1)))"
+	"realizable (always (o1[t]:bv[1] = 0 && o2[t]:bv[1] = o2[t-2]:bv[1]) && (F (o2[t]:bv[1] = 1))) && (o1[0]:bv[1] = 1) && (G (F (o3[t]:bv[1] = 1)))"
 	"o2\\[t-2\\][^ ]* at step 0 is a read before step 0|%[0-9]+: F[\r\n]"
 	FAIL_REGEX "%[0-9]+: T|Assertion|Segmentation fault" ${_comp} REQUIRES ltlsynt)
 
