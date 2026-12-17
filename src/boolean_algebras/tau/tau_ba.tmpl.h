@@ -1528,12 +1528,17 @@ static bool term_literal_branches(const tau_ba<BAs...>& x) {
 // chosen before step 0), it would hold of another value than the formula
 // around it reads. So: T when ψ is unrealizable, which it then is at every
 // value; F when ψ is shown realizable at every value, the constants stood
-// in for by inputs fixed at step 0 (realizable_for_every_value). Nested
-// ones are replaced first, and a `-ψ` whose ψ reads no constant stays.
-// Nullopt where one depends on the value or is not read so: ψ holds a path
+// in for by inputs fixed at step 0 (realizable_for_every_value); otherwise
+// `!W`, where W is the set of values ψ is realizable for, as the data game
+// of ψ gives it exactly (ltl_data_game_constants_condition): a formula over
+// the constants alone, so one truth value at every step and on every path,
+// as `-ψ` has. Nested ones are replaced first, and a `-ψ` whose ψ reads no
+// constant stays. Nullopt where one is not read so: ψ holds a path
 // quantifier, a definition, a free variable or a tau constant that reads a
-// constant, or the negation lies under a data quantifier or below a node
-// with an operand that is no formula.
+// constant, the negation lies under a data quantifier or below a node with
+// an operand that is no formula, or its truth depends on the value and the
+// data game gives no exact W without a quantifier (or the traces are
+// finite, which that game does not play).
 template <typename... BAs>
 static result<std::optional<tref>> rigid_semantic_negations(tref fm) {
 	using node = typename tau_ba<BAs...>::node;
@@ -1585,6 +1590,33 @@ static result<std::optional<tref>> rigid_semantic_negations(tref fm) {
 		program_set_detail::collect_parameters<node>(psi, params);
 		TAU_TRY(bool every, realizable_for_every_value<node>(psi, params));
 		if (every) return r.with_value(std::optional<tref>(tau::_F()));
+		// the truth of `-ψ` depends on the value: it is the condition `!W`
+		if (ltl_finite_routing()) return r.with_value(std::nullopt);
+		auto by_data_game = [&]() -> result<tref> {
+			result<tref> r;
+			TAU_TRY(tref target, api<node>::realizability_target(psi));
+			auto w = r.merge_take(
+				ltl_data_game_constants_condition<node>(target));
+			if (!w) return r;
+			return r.with_value(*w);
+		};
+		auto won = by_data_game();
+		// A quantifier left in W would stand under the temporal operators
+		// around `-ψ`, where no decision reads one.
+		if (won.has_value() && won.value() && !tau::get(won.value())
+			.find_top(is_quantifier<node>))
+		{
+			tref w = won.value();
+			r.append(std::move(won).report());
+			LOG_DEBUG << "The values of the constants a semantic negation "
+				"is false for: " << LOG_FM(w);
+			return r.with_value(std::optional<tref>(
+				tau::get(w).equals_T() ? tau::_F()
+				: tau::get(w).equals_F() ? tau::_T()
+				: tau::build_wff_neg(w)));
+		}
+		append_rejected_candidate(r, "the data game gives no exact condition "
+			"on the constants", TAU_TO_STR(psi), std::move(won).report());
 		return r.with_value(std::nullopt);
 	}
 	// data quantifiers bind variables a replaced body would lose
@@ -1830,9 +1862,10 @@ static result<std::optional<tref>> empty_at_values(
  *   inputs is read at each assignment first; a qlt constant or a path
  *   quantifier not so read gives the error. For other types a semantic
  *   negation that reads a constant is then replaced by its truth value
- *   where that is the same at every value (rigid_semantic_negations), and
- *   R, so replaced, and a term with inputs are read as above; a negation
- *   whose truth value depends on the value gives the error.
+ *   where that is the same at every value, else by the condition on the
+ *   constants under which it holds, as the data game of its operand gives
+ *   it (rigid_semantic_negations), and R, so replaced, and a term with
+ *   inputs are read as above; a negation with neither gives the error.
  * P and R sharing a free variable other than a constant makes P empty and R
  * the whole spec, and so does a qlt constant read with a temporal
  * operator (omcat_constant_in_time). Inside a run's step or update
@@ -1977,7 +2010,8 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	//   at step 0 is the constant fixed on every path, unless a literal
 	//   holds a path quantifier or a semantic negation (no condition);
 	// - a semantic negation in R: each `-ψ` that reads the constant is
-	//   replaced by its truth value where that is the same at every value
+	//   replaced by its truth value where that is the same at every value,
+	//   else by `!W`, W the exact values the data game of ψ is won for
 	//   (rigid_semantic_negations); otherwise no condition is given.
 	//   Over finite traces there is no semantic negation to read.
 	// - a constant of a non-aba omega-categorical type (qlt): its game
