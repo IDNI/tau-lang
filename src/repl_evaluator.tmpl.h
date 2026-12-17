@@ -2067,8 +2067,22 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 				if (e.first.first == sym) io.adt_formals.insert(e);
 		}
 	} formals_guard{ *definitions<node>::instance().get_io_context(),
-		adt_formals_before_,
-		tau::get(tau::get(t[0].get()).first()).get_string_id() };
+		adt_formals_before_, [&]() -> size_t {
+			// the head reaches here as written (a ref) or wrapped by type
+			// inference (wff > wff_ref > ref, bf > bf_ref > ref): its
+			// symbol is the first child of the ref below the wrappers
+			tref n = t[0].get();
+			while (n && !tau::get(n).is(tau::ref)) {
+				const auto& w = tau::get(n);
+				if (w.children_size() == 0 || !(w.is(tau::bf)
+					|| w.is(tau::bf_ref) || w.is(tau::wff)
+					|| w.is(tau::wff_ref))) return size_t{0};
+				n = w.first();
+			}
+			if (!n || tau::get(n).children_size() == 0) return size_t{0};
+			const auto& sym = tau::get(tau::get(n).first());
+			return sym.is_string() ? sym.get_string_id() : size_t{0};
+		}() };
 	// Reject a definition that can never be used before it is stored, so
 	// that using it hangs the unfolding (issue 20) and so that it does not
 	// invalidate every later command by sitting in the definition list.
