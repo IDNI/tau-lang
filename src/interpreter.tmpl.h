@@ -207,23 +207,29 @@ static tref value_of_constant(tref point, const assignment<node>& values) {
 // reads the run's value of its point there (output_preference_atoms). A
 // point the run cannot read has no value here, and its preference is
 // dropped (step() warns). Empty outside a step.
+// A function-local thread_local: two thread_local variable templates with
+// dynamic initialisation in one translation unit make GCC emit one guard
+// twice.
 template <NodeType node>
-inline thread_local assignment<node> output_prefer_constants{};
+inline assignment<node>& output_prefer_constants() {
+	static thread_local assignment<node> values{};
+	return values;
+}
 
 template <NodeType node>
 struct output_prefer_constants_scope {
 	assignment<node> outer;
 	explicit output_prefer_constants_scope(assignment<node> values)
-		: outer(std::move(output_prefer_constants<node>))
+		: outer(std::move(output_prefer_constants<node>()))
 	{
-		output_prefer_constants<node> = std::move(values);
+		output_prefer_constants<node>() = std::move(values);
 	}
 	output_prefer_constants_scope(const output_prefer_constants_scope&)
 		= delete;
 	output_prefer_constants_scope& operator=(
 		const output_prefer_constants_scope&) = delete;
 	~output_prefer_constants_scope() {
-		output_prefer_constants<node> = std::move(outer);
+		output_prefer_constants<node>() = std::move(outer);
 	}
 };
 
@@ -3636,7 +3642,7 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 				// the preference is dropped.
 				if (tref point = named_point_of<node>(value))
 					value = value_of_constant<node>(point,
-						output_prefer_constants<node>);
+						output_prefer_constants<node>());
 			}
 			if (value) atoms.push_back(
 				build_bf_eq<node>(tau::get(tau::bf, v), value));

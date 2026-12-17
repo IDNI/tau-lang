@@ -198,7 +198,7 @@ const char* logging_ltlsynt =
 
 // ltlsynt that synthesizes as usual but prints no game, so no data game
 // is ever built; Algorithm D's own game (outputs d_0, d_1, ...) is kept.
-const char* no_data_game_ltlsynt =
+[[maybe_unused]] const char* no_data_game_ltlsynt =
 	"#!/bin/sh\n"
 	"game=0; dprops=0\n"
 	"for a in \"$@\"; do\n"
