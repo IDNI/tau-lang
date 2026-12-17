@@ -1559,8 +1559,10 @@ struct api {
 	/// `update` commits, without mutating @p i, and types `psi` as
 	/// `update` does.
 	/// @return The verdict, or a structured error if `psi` fails to parse,
-	///         gives a stream or an uninterpreted constant another type
-	///         than @p i does, or the check hits a broken invariant.
+	///         reads a time t outside every temporal operator (refused as
+	///         too open, as update() refuses it), gives a stream or an
+	///         uninterpreted constant another type than @p i does, or the
+	///         check hits a broken invariant.
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
 
@@ -1573,10 +1575,16 @@ struct api {
 	/// types, as `o1:tau in the update, o1:sbf in the run`. So is an
 	/// uninterpreted constant of @p i that `psi` names with another type:
 	/// `<:c>:tau in the update, <:c>:sbf in the run`.
+	/// A revision is a specification: a time t that `psi` reads outside
+	/// every temporal operator, as in `o2[t] = 1`, is too open, and is
+	/// refused (code::invalid_argument) as the run of such a specification
+	/// is; no implicit always is read into it. Write `always (...)` around
+	/// it or use an absolute step.
 	/// @return The verdict: true iff the revision was accepted and
 	///         committed; false leaves @p i exactly as it was. The report
 	///         carries the rejection reason, or the error: a parse error
-	///         for `psi`, or the type error above.
+	///         for `psi`, the refusal of a time t outside every temporal
+	///         operator, or the type error above.
 	static result<bool> update(interpreter<node>& i, const std::string& psi);
 
 	/// Enumerate output assignments admissible at @p i's current step

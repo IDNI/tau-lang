@@ -413,7 +413,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 		const std::string spec = tau_api::current_spec(i.value());
 		const size_t revision = tau_api::spec_revision(i.value());
 		auto r = tau_api::can_extend(i.value(),
-			"o65[t]:sbf = i65[t]:sbf | i65[t-1]:sbf");
+			"always (o65[t]:sbf = i65[t]:sbf | i65[t-1]:sbf)");
 		REQUIRE_MESSAGE(r.has_value(), r.report());
 		CHECK(tau_api::current_spec(i.value()) == spec);
 		CHECK(tau_api::spec_revision(i.value()) == revision);
@@ -451,7 +451,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 		const size_t revision = tau_api::spec_revision(i.value());
 		const std::string before = tau_api::current_spec(i.value());
 		auto accepted = tau_api::update(i.value(),
-			"o66[t]:sbf = i66[t]:sbf | i66[t-1]:sbf");
+			"always (o66[t]:sbf = i66[t]:sbf | i66[t-1]:sbf)");
 		REQUIRE_MESSAGE(accepted.has_value(), accepted.report());
 		CHECK(accepted.value());
 		CHECK(tau_api::spec_revision(i.value()) == revision + 1);
@@ -460,7 +460,8 @@ TEST_SUITE("Tau API - interpreter calls") {
 		// an unsatisfiable revision is refused with its reason, and the
 		// spec stays as it was
 		auto refused = tau_api::update(i.value(),
-			"o66[t]:sbf = i66[t]:sbf && o66[t]:sbf != i66[t]:sbf");
+			"always (o66[t]:sbf = i66[t]:sbf "
+			"&& o66[t]:sbf != i66[t]:sbf)");
 		REQUIRE_MESSAGE(refused.has_value(), refused.report());
 		CHECK_FALSE(refused.value());
 		CHECK(has_warning(refused.report()));

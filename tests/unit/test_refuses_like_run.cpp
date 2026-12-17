@@ -412,17 +412,25 @@ TEST_CASE("a specification must bind its time variable") {
 	REQUIRE(fm.has_value());
 	check(a::sat(fm.value()));
 	check(a::get_interpreter(fm.value()));
-	// the C++ run of a formula reads no implicit always into it either
+	// the C++ run of a formula reads no implicit always into it either:
+	// get_formula gives each formula back as written
 	for (const std::string text : {
 		"o191[t]:sbf = 0", "!(o191[t]:sbf = 0)",
-		"(o191[t]:sbf = 0) && G(o191[t]:sbf = 0)",
-		"(o191[t]:sbf = 0) || F(o192[t]:sbf = 0)" })
+		"(o191[t]:sbf = 0) && G(o191[t]:sbf = 0)" })
 	{
 		CAPTURE(text);
 		auto parsed = a::get_formula(text);
 		REQUIRE(parsed.has_value());
 		io_context<node_t> ctx;
 		check(run<node_t>(parsed.value(), ctx, 1));
+	}
+	// a bare read in a disjunction with sometimes never reaches the C++
+	// run: get_formula refuses it, as the REPL does
+	{
+		auto beside_sometimes = a::get_formula(
+			"(o191[t]:sbf = 0) || F(o192[t]:sbf = 0)");
+		INFO(report_of(beside_sometimes.report()));
+		CHECK_FALSE(beside_sometimes.has_value());
 	}
 	check(a::aiger("o193[t-1]:bv[1] = 0."));
 	for (const std::string text : {
