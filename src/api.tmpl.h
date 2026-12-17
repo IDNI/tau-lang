@@ -1946,6 +1946,14 @@ result<bool> api<node>::decide_realizable(tref fm) {
 						[] { return result<bool>(true); })
 					: std::function<result<bool>()>()));
 		};
+		// A verdict that satisfiability gives: an F means no trace
+		// satisfies the formula, so any inputs win for the environment,
+		// the counter-strategy `explain` prints.
+		auto by_satisfiability = [](bool v) {
+			result<bool> s(v);
+			if (!v) report_counter_strategy_of_no_model(s.report());
+			return s;
+		};
 		// a spec whose main is a term of type tau is that expression
 		fm = spec_tau_term_main<node>(fm);
 		// a term of type tau is a program-set expression; any other term
@@ -1972,7 +1980,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// the environment owns i1.
 		if (!atom_has_any_input<node>(fm) && !has_ctl_star_operators<node>(fm))
 			if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
-				return checked(result<bool>(fast.value()));
+				return checked(by_satisfiability(fast.value()));
 			}
 		// LT-7: the synthesis backend reports "no verdict" as a result<T>
 		// error, not an UNREALIZABLE answer; is_ltl_aba_realizable propagates
@@ -1993,6 +2001,14 @@ result<bool> api<node>::decide_realizable(tref fm) {
 					&& !atom_has_any_input<node>(fm);
 		auto pipeline = [&] {
 			return is_ltl_aba_realizable<node>(target, 0, true);
+		};
+		// With no input an F of the pipeline is unsatisfiability too, and
+		// its counter-strategy is the one of no model, whichever route
+		// decided it: reported last, it is the one `explain` prints.
+		auto no_input_loss = [&](result<bool> verdict) {
+			if (sat_decides && verdict.has_value() && !verdict.value())
+				report_counter_strategy_of_no_model(verdict.report());
+			return verdict;
 		};
 		// The satisfiability of fm, decided once: the shortcut on an
 		// unsatisfiable formula and by_sat both read it.
@@ -2044,23 +2060,26 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			// realizable() needs realizability, so it asks the
 			// realizability procedure directly.
 			auto verdict = pipeline();
-			if (auto v = by_sat(verdict)) return checked(result<bool>(*v), true);
+			if (auto v = by_sat(verdict))
+				return checked(by_satisfiability(*v), true);
 			keep_sat(verdict);
-			return checked(std::move(verdict));
+			return checked(no_input_loss(std::move(verdict)));
 		} else if (is_formula(fm) && sat_once().has_value()
 			&& !sat_once().value()) {
 			// unsat(fm) => unrealizable(fm): reject without running
 			// synthesis. An undecided sat (error) is not a decided
 			// false, so it falls through to the real check below.
+			report_counter_strategy_of_no_model(sat_r->report());
 			return adopt(std::move(*sat_r));
 		}
 		// realizable() needs the real verdict, and only
 		// is_ltl_aba_realizable can report a fragment it has no game
 		// construction for.
 		auto verdict = pipeline();
-		if (auto v = by_sat(verdict)) return checked(result<bool>(*v), true);
+		if (auto v = by_sat(verdict))
+			return checked(by_satisfiability(*v), true);
 		keep_sat(verdict);
-		return checked(std::move(verdict));
+		return checked(no_input_loss(std::move(verdict)));
 	});
 }
 
