@@ -27,27 +27,41 @@ static result<std::string> answer_text(std::string text) {
 	return r.with_value(std::move(text));
 }
 
-// The UNKNOWN error of an oracle question that got no answer, saying why.
+// The error of an oracle question the oracle did not answer, saying why:
+// the request failed, or the reply holds no answer to the question. It is
+// no verdict and is never cached.
 template <typename T>
 static result<T> no_answer(const std::string& why,
 	std::initializer_list<idni::diagnostics::attr_in> extra = {})
 {
 	result<T> r;
 	return r.with_error(code::solver_error,
-		"UNKNOWN: the nlang oracle gave no answer (" + why + ")", extra);
+		"the nlang oracle did not answer the question (" + why + ")",
+		extra);
 }
 
-static const char* const no_key_reason = "no API key: set nlang-api-key, "
-	"TAU_NLANG_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY";
+// The error of a question whose request reached @p limit, a limit the
+// user sets (which @p extra carries), before the oracle answered: the
+// user's limit ended the question, as a time limit ends a command.
+template <typename T>
+static result<T> limit_answer(const std::string& limit,
+	std::initializer_list<idni::diagnostics::attr_in> extra)
+{
+	result<T> r;
+	return r.with_error(code::solver_error, "the " + limit
+		+ " was reached before the nlang oracle answered", extra);
+}
 
-// The error of a question asked with no API key: no answer, as no_answer
-// says, for want of a setting. It is a configuration error that names the
-// option (missing_configuration), which a failed request is not.
+static const char* const no_key_reason = "the nlang oracle has no API key: "
+	"set nlang-api-key, TAU_NLANG_API_KEY, OPENAI_API_KEY or "
+	"ANTHROPIC_API_KEY";
+
+// The error of a question asked with no API key: a configuration error
+// that names the option (missing_configuration), which a failed request
+// is not.
 static result<std::string> no_key_answer() {
 	result<std::string> r;
-	return r.with_error(code::not_found,
-		std::string("UNKNOWN: the nlang oracle gave no answer (")
-			+ no_key_reason + ")",
+	return r.with_error(code::not_found, no_key_reason,
 		{{label::name, "nlang-api-key"}});
 }
 
@@ -266,7 +280,7 @@ result<std::string> llm_query(const std::string& prompt) {
 
 	// The command's own limit stopped the request: its boundary answers
 	// "time limit reached", as for any other work the limit interrupts,
-	// and not an UNKNOWN verdict of the oracle.
+	// and not an error of the oracle.
 	if (res == CURLE_OPERATION_TIMEDOUT && by_command)
 		reach_limit(limit_kind::time);
 	if (res != CURLE_OK) {
@@ -277,7 +291,9 @@ result<std::string> llm_query(const std::string& prompt) {
 		// user set, which the error carries as a bounded call's does
 		// (curl's own connect timeout is none)
 		if (res == CURLE_OPERATION_TIMEDOUT && nlang_http_timeout_sec > 0)
-			return no_answer<std::string>(why,
+			return limit_answer<std::string>("time limit "
+				"nlang-http-timeout ("
+				+ std::to_string(nlang_http_timeout_sec) + " s)",
 				{{label::timeout, nlang_http_timeout_sec}});
 		return no_answer<std::string>(why);
 	}
@@ -285,6 +301,14 @@ result<std::string> llm_query(const std::string& prompt) {
 		return no_answer<std::string>("the endpoint answered HTTP "
 			+ std::to_string(status) + "; an endpoint that needs a model "
 			"takes nlang-model");
+
+	// a reply cut at nlang-max-tokens reached a limit the user set: what
+	// it holds is not the whole answer, and a larger limit may give it
+	if (llm_reply_cut_at_max_tokens(cfg.provider, response))
+		return limit_answer<std::string>("token limit nlang-max-tokens ("
+			+ std::to_string(cfg.max_tokens) + ")",
+			{{label::name, "nlang-max-tokens"},
+			 {label::limit, cfg.max_tokens}});
 
 	std::string why;
 	std::string text = llm_extract_text(cfg.provider, response, &why);
@@ -314,8 +338,8 @@ static std::optional<bool> parse_yes_no(const std::string& ans) {
 	return flush();
 }
 
-// The yes or no of the oracle's reply to @p prompt; an UNKNOWN error when
-// there is no reply or it says neither.
+// The yes or no of the oracle's reply to @p prompt; the error of
+// llm_query when there is no reply, and no_answer's when it says neither.
 static result<bool> ask_yes_no(const std::string& prompt) {
 	auto ans = llm_query(prompt);
 	if (ans.has_error()) {
