@@ -1082,15 +1082,17 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			if (!sat) return pass_on_no_verdict(s);
 			return s.with_value(*sat);
 		};
+		const size_t held = env_counter_strategies_held();
 		auto safety = by_fixpoints();
 		if (safety.has_value()) {
 			count_ltl_route("fixpoints");
 			const bool verdict = safety.value();
 			// the fixpoints compute where the system can stay, not a
 			// strategy of the environment; a game they asked on the way
-			// reported its own
+			// reported its own, in their report or in the hold of this
+			// decision (ltl_witness_attempt)
 			const bool shown = reports_env_counter_strategy(
-				safety.report());
+				safety.report()) || env_counter_strategies_held() != held;
 			r.merge(std::move(safety));
 			if (!verdict && !shown) report_env_counter_strategy(
 				r.report(), false, "the verdict rests on the Tau "
@@ -1613,13 +1615,19 @@ static result<bool> decide_ltl_aba_realizable_by_cases(tref fm,
 // The strategies the decision gets from ltlsynt are exported once its
 // verdict is REALIZABLE (strategy_export_scope): on an UNREALIZABLE or
 // undecided end the abstract strategies it tried were refuted or are none
-// of the verdict's.
+// of the verdict's. Likewise the counter-strategy of ltl-witness and
+// `explain` is shown only with an UNREALIZABLE verdict
+// (ltl_witness_attempt): ltlsynt finds it on the abstraction, which the
+// data may refute.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	strategy_export_scope exports;
+	ltl_witness_attempt witness;
 	auto verdict = decide_ltl_aba_realizable_by_cases<node>(fm, start_time,
 		output);
 	if (verdict.has_value() && verdict.value()) exports.commit(verdict.report());
+	witness.close(verdict.report(), verdict.has_value() && !verdict.value(),
+		!verdict.has_value(), output);
 	return verdict;
 }
 

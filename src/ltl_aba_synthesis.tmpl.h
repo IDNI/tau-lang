@@ -66,6 +66,92 @@ inline std::vector<std::string> ltlsynt_game_algorithms() {
 
 // ── stderr side channels (opt-in debug output; no report, no return value) ─
 
+// The counter-strategy of ltl-witness and `explain` is evidence for an
+// UNREALIZABLE verdict, and ltlsynt finds it on the propositional
+// abstraction, which the data game or a refinement may still overturn:
+// `realizable F i[t]:bv[8] <= i[t-1]` has one (the byte rising forever) and
+// is realizable. So within a decision (ltl_witness_attempt) the evidence
+// waits in the hold of the decision, the latest route's replacing the
+// earlier, a nested decision (a part of a conjunction) hands its own up only
+// with an UNREALIZABLE verdict, and the outermost decision shows it, on
+// stderr and in its report, only with an UNREALIZABLE verdict it shows. A
+// call outside any decision (the trace of `ltl`) shows it at once.
+struct ltl_witness_hold {
+	// what ltl-witness prints to stderr, empty when nothing
+	std::string printed;
+	// `printed` is an automaton of ltlsynt, not the reason there is none
+	bool has_strategy = false;
+	// the report entry `explain` reads (report_env_counter_strategy)
+	report entry;
+	// how many times evidence was held, so that a route can tell whether
+	// the routes it asked left some (reports_env_counter_strategy)
+	size_t count = 0;
+};
+inline thread_local ltl_witness_hold* ltl_witness_held = nullptr;
+
+// Where the report entry of the latest route goes: the hold of the current
+// decision, whose earlier entry it replaces, or @p rep outside a decision.
+inline report& env_counter_strategy_report(report& rep) {
+	if (!ltl_witness_held) return rep;
+	ltl_witness_held->entry = report{};
+	++ltl_witness_held->count;
+	return ltl_witness_held->entry;
+}
+
+// The stderr text of ltl-witness: held within a decision, printed outside.
+inline void env_counter_strategy_print(std::string text, bool has_strategy) {
+	if (ltl_witness_held) {
+		ltl_witness_held->printed = ltl_witness_param ? std::move(text)
+			: std::string();
+		ltl_witness_held->has_strategy = has_strategy;
+	} else if (ltl_witness_param) std::fputs(text.c_str(), stderr);
+}
+
+// How many times the current decision held evidence (0 outside one).
+inline size_t env_counter_strategies_held() {
+	return ltl_witness_held ? ltl_witness_held->count : 0;
+}
+
+// One decision of realizability: while it lives, the evidence of its routes
+// goes to its own hold. `close` passes it on with the verdict.
+struct ltl_witness_attempt {
+	ltl_witness_hold held;
+	ltl_witness_hold* const outer = ltl_witness_held;
+	bool open = ltl_witness_param || ltl_witness_into_report;
+	ltl_witness_attempt() { if (open) ltl_witness_held = &held; }
+	~ltl_witness_attempt() { end(); }
+	void end() {
+		if (open) ltl_witness_held = outer;
+		open = false;
+	}
+	// The decision ended: @p unrealizable with an F, @p undecided with no
+	// verdict, @p shown when its verdict is the one printed (output), @p rep
+	// its report. An F hands the evidence to the decision around it, or,
+	// outermost and shown, renders it. Outermost, shown and undecided, an
+	// automaton the data did not confirm is named in one line, no more.
+	void close(report& rep, bool unrealizable, bool undecided, bool shown) {
+		if (!open) return;
+		end();
+		if (unrealizable && held.count) {
+			if (outer) {
+				const size_t count = outer->count + 1;
+				*outer = std::move(held);
+				outer->count = count;
+			} else if (shown) {
+				if (!held.printed.empty())
+					std::fputs(held.printed.c_str(), stderr);
+				rep.append(std::move(held.entry));
+			}
+		} else if (undecided && !outer && shown && ltl_witness_param
+			&& held.has_strategy)
+			std::fputs("=== ENV COUNTER-STRATEGY (UNREAL witness) === none: "
+				"the counter-strategy of the abstraction was not confirmed "
+				"on the data, and the verdict is UNKNOWN\n", stderr);
+	}
+	ltl_witness_attempt(const ltl_witness_attempt&) = delete;
+	ltl_witness_attempt& operator=(const ltl_witness_attempt&) = delete;
+};
+
 // ltl-witness: on UNREALIZABLE, print the environment's winning
 // strategy. By determinacy of ω-regular two-player games, UNREAL means
 // ∃env.∀sys.¬φ, so swapping ins/outs and negating the formula turns the
@@ -97,21 +183,20 @@ inline void print_env_counter_strategy_witness(report& rep,
 				? "ltlsynt was stopped before it solved the dual game"
 			: "ltlsynt did not solve the dual game, which runs "
 				"--semantics=Moore (Spot >= 2.16)";
-		if (ltl_witness_param) std::fprintf(stderr,
-		    "=== ENV COUNTER-STRATEGY (UNREAL witness) ===\nnone: %s\n",
-		    reason.c_str());
+		env_counter_strategy_print("=== ENV COUNTER-STRATEGY (UNREAL "
+			"witness) ===\nnone: " + reason + "\n", false);
 		// a side channel: its failure decides nothing
-		append_rejected_candidate(rep, "no environment counter-strategy",
-			reason, std::move(neg).report());
+		append_rejected_candidate(env_counter_strategy_report(rep),
+			"no environment counter-strategy", reason,
+			std::move(neg).report());
 		return;
 	}
 	std::string props;
 	for (const auto& [p, text] : legend)
 		props += "  " + p + " := " + text + "\n";
-	if (ltl_witness_param) std::fprintf(stderr,
-	    "=== ENV COUNTER-STRATEGY (UNREAL witness) ===\n%s%s\n",
-	    props.c_str(), neg.value().hoa.c_str());
-	rep.info("environment counter-strategy",
+	env_counter_strategy_print("=== ENV COUNTER-STRATEGY (UNREAL witness) "
+		"===\n" + props + neg.value().hoa + "\n", true);
+	env_counter_strategy_report(rep).info("environment counter-strategy",
 		{{label::value, props + neg.value().hoa}});
 }
 
@@ -127,7 +212,7 @@ inline void report_env_counter_strategy(report& rep, bool found,
 	if (ltl_witness_suppressed || !ltl_witness_into_report) return;
 	const std::string_view key = found ? "environment counter-strategy"
 		: "no environment counter-strategy";
-	rep.info(key, {{label::value, text}});
+	env_counter_strategy_report(rep).info(key, {{label::value, text}});
 }
 
 // Whether @p rep holds a counter-strategy of the environment, or why there
@@ -149,18 +234,26 @@ inline void report_counter_strategy_of_no_model(report& rep) {
 		"environment gives");
 }
 
-// ltl-export-strategy hoa|dot: print the winning strategy to stderr.
-// ltl-export-strategy-file <path>: also write the HOA text to that
+// ltl-export-strategy hoa|dot: print the winning strategies to stderr.
+// ltl-export-strategy-file <path>: also write their HOA text to that
 // (persistent, user-named) path; a write failure is a report warning, not
-// a silently dropped error.
-inline void export_strategy(report& rep, const std::string& hoa,
-	int timeout_sec)
+// a silently dropped error. A verdict can rest on several strategies (the
+// parts of a conjunction decided part by part): the file is written once,
+// with all of them in the order printed (a HOA stream holds several
+// automata), so that it keeps every part's strategy, not the last alone.
+// No strategy writes no file.
+inline void export_strategies(report& rep,
+	const std::vector<std::string>& strategies, int timeout_sec)
 {
-	if (!ltl_decision_output_on) return;
+	if (!ltl_decision_output_on || strategies.empty()) return;
 	const std::string& fmt = ltl_export_strategy_param;
 	const std::string& path = ltl_export_strategy_file_param;
 
-	if (!hoa.empty()) {
+	std::string all;
+	for (const auto& hoa : strategies) {
+		if (!all.empty() && all.back() != '\n') all += '\n';
+		all += hoa;
+		if (hoa.empty()) continue;
 		if (fmt == "hoa") {
 			std::fprintf(stderr, "=== STRATEGY HOA ===\n%s\n", hoa.c_str());
 		} else if (fmt == "dot") {
@@ -185,11 +278,17 @@ inline void export_strategy(report& rep, const std::string& hoa,
 		// fwrite buffers, so a write failure can surface only at the
 		// flush that fclose does.
 		bool ok = f
-			&& std::fwrite(hoa.data(), 1, hoa.size(), f) == hoa.size();
+			&& std::fwrite(all.data(), 1, all.size(), f) == all.size();
 		if (f && std::fclose(f) != 0) ok = false;
 		if (!ok) rep.warning("failed to write the strategy export file",
 			{{label::path, path}});
 	}
+}
+
+inline void export_strategy(report& rep, const std::string& hoa,
+	int timeout_sec)
+{
+	export_strategies(rep, { hoa }, timeout_sec);
 }
 
 // A decision exports the strategy of its verdict, not every strategy it
@@ -199,7 +298,9 @@ inline void export_strategy(report& rep, const std::string& hoa,
 // decision (strategy_export_scope) call_ltlsynt keeps the strategies it
 // would export, in order, and the decision exports them when its verdict
 // is REALIZABLE; any other end drops them. A call outside a decision
-// exports at once.
+// exports at once. api::decide_realizable and api::decide_sat open the
+// outermost scope: their self-check can still withdraw a T the decision
+// inside gave, and the strategies wait for the verdict they return.
 inline thread_local std::vector<std::string> ltl_pending_strategy_exports;
 inline thread_local size_t ltl_strategy_export_depth = 0;
 
@@ -224,7 +325,7 @@ struct strategy_export_scope {
 		if (ltl_strategy_export_depth != 1) return;
 		auto pending = std::move(ltl_pending_strategy_exports);
 		ltl_pending_strategy_exports.clear();
-		for (const auto& hoa : pending) export_strategy(rep, hoa, 0);
+		export_strategies(rep, pending, 0);
 	}
 };
 
