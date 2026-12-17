@@ -634,6 +634,48 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		if (x) collect_free(x, {}, out);
 		return out;
 	};
+	// The input of the step as written, before inference. Whether a
+	// variable pattern names a variable that a fall or fex of it binds
+	// and that occurs nowhere free in it: the pattern then asks to replace
+	// a bound variable, which is no free occurrence of anything. A binder
+	// keeps its written name (only a clash renames it), so a structural
+	// match would replace it and the occurrences it binds.
+	tref written_in = nullptr;
+	auto binds_only = [](tref expr, tref pat) {
+		const auto& p = tau::get(pat);
+		if (!p.is(tau::variable) || !p.child_is(tau::var_name))
+			return false;
+		const size_t name = p[0].data();
+		bool bound = false, free = false;
+		std::vector<size_t> scope;
+		std::function<void(tref)> walk = [&](tref m) {
+			const auto& t = tau::get(m);
+			if (t.is(tau::variable)) {
+				if (t.child_is(tau::var_name) && t[0].data() == name
+					&& std::find(scope.begin(), scope.end(), name)
+						== scope.end()) free = true;
+				return;
+			}
+			const trefs ch = t.get_children();
+			// all and ex shadow the name too, but only a fall or fex
+			// makes it "bound only": those two keep the written name
+			const bool binder = is_logical_or_functional_quant<node>(m)
+				&& ch.size() >= 2 && tau::get(ch[0]).is(tau::variable)
+				&& tau::get(ch[0]).child_is(tau::var_name);
+			if (binder) {
+				const size_t b = tau::get(ch[0])[0].data();
+				if (b == name && is_functional_quantifier<node>(m))
+					bound = true;
+				scope.push_back(b);
+			}
+			for (size_t i = binder ? 1 : 0; i < ch.size(); ++i)
+				walk(ch[i]);
+			if (binder) scope.pop_back();
+		};
+		walk(expr);
+		return bound && !free;
+	};
+
 	auto substitute_step = [&](tref in, bool in_typed, const trefs& pairs) -> tref {
 		DBG(assert(pairs.size() >= 2 && pairs.size() % 2 == 0);)
 		// structurally keyed so a re-parsed duplicate pattern is caught
@@ -691,6 +733,29 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				for (int_t k : free_numbers(pr.second))
 					if (!keep.contains(k)) return refuse(k);
 			}
+		}
+		// A fall or fex of the input that binds a name a replacement holds
+		// free would capture it (`s (fex y (x & y)) [x / y]` gave
+		// `fex y (y & y)`): inference renames a binder only on a clash
+		// inside the input, so it gives no help here. Rename those binders
+		// apart now. A binder named in a pattern keeps its name, so a
+		// pattern that holds a whole fall or fex still matches.
+		if (tau::get(in).find_top(is_functional_quantifier<node>)) {
+			std::set<size_t> avoid, matched;
+			for (const auto& [pat, rep] : resolved) {
+				auto names = replacement_names<node>(rep);
+				avoid.insert(names.begin(), names.end());
+				for (tref b : tau::get(pat).select_all(
+					[](tref x) { return is_logical_or_functional_quant<node>(x); }))
+				{
+					const auto& v = tau::get(tau::get(b).first());
+					if (v.is(tau::variable) && v.child_is(tau::var_name))
+						matched.insert(v[0].data());
+				}
+			}
+			for (size_t name : matched) avoid.erase(name);
+			in = avoid_functional_capture<node>(in, avoid,
+				[](const tau&, size_t) { return true; });
 		}
 		for (size_t p = 0; p < resolved.size(); ++p) {
 			tref thiz = resolved[p].first, with = resolved[p].second;
@@ -764,6 +829,19 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				}
 				return true;
 			};
+			// A pattern that names a variable bound by a fall or fex of the
+			// input as written, and occurs nowhere free in it, asks to
+			// replace a bound variable: refuse it, before the structural
+			// match below replaces the binder and what it binds.
+			if (binds_only(written_in, raw)) {
+				print_error(code::invalid_argument,
+					"Substitution refused: the variable is "
+					"bound in the input, and a bound variable "
+					"cannot be replaced",
+					{{label::value, truncate_for_message(
+						tau::get(raw).to_str())}});
+				return nullptr;
+			}
 			if (contains<node>(in, thiz)) {
 				if (!add_change(thiz, with)) return nullptr;
 				continue;
@@ -849,6 +927,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		return r ? tau::reget(r) : r;
 	};
 	auto step = [&](tref in, const trefs& pairs) -> tref {
+		written_in = in;
 		// infer_for_match hides inference failures, but whether the
 		// input actually inferred is needed: only then can a failing
 		// result inference be attributed to the substitution
