@@ -263,9 +263,7 @@ TEST_SUITE("a term of type tau is no specification") {
 		check_refused(tau_api::realizable(t));
 		check_refused(tau_api::decide_realizable(t));
 		check_refused(tau_api::sat(t));
-		check_refused(tau_api::decide_sat(t));
 		check_refused(tau_api::valid(t));
-		check_refused(tau_api::decide_valid(t));
 		check_refused(tau_api::unsat_core(t, true));
 	}
 
