@@ -73,22 +73,55 @@ TEST_SUITE("Tau API - string") {
 
 	// A spec with definitions reads as the Python binding reads it; a
 	// formula without its trailing '.' still reads as before.
-	TEST_CASE_FIXTURE(api_fixture, "a definition with a forward reference under since is refused") {
+	TEST_CASE_FIXTURE(api_fixture, "a definition with a forward reference under since is read with its call"
+		* doctest::skip(!ltlsynt_available())) {
 		// Read on its own, the definition would be delayed apart from the
 		// clause that calls it, which would then start a step late and
-		// leave o1[0] free: T where the answer is F.
+		// leave o1[0] free: T where the answer is F. Expanded, the
+		// clause is delayed with the always part it joins.
 		auto r = tau_api::sat("fwd_since_def() := (o2[t+1]:bv[1] = 1) "
 			"S (o3[t]:bv[1] = 1). (always o1[t]:bv[1] = 0 "
 			"&& fwd_since_def()) && (o1[0]:bv[1] = 1).");
-		CHECK(!r.has_value());
+		REQUIRE(r.has_value());
+		CHECK(!r.value());
+		// beside another always statement, which keeps step 0
+		auto s = tau_api::sat("fwd_since_beside() := (o2[t+1]:bv[1] = 1) "
+			"S (o3[t]:bv[1] = 1). (always o1[t]:bv[1] = 0) "
+			"&& (always fwd_since_beside()) && (o1[0]:bv[1] = 1).");
+		REQUIRE(s.has_value());
+		CHECK(!s.value());
+		auto u = tau_api::sat("fwd_since_alone() := (o2[t+1]:bv[1] = 1) "
+			"S (o3[t]:bv[1] = 1). (always o1[t]:bv[1] = 0) "
+			"&& (always fwd_since_alone()).");
+		REQUIRE(u.has_value());
+		CHECK(u.value());
+		// Without a future operator the since it brings in is a clause
+		// of its own, read from step 0, as written in place: it asks
+		// o3[0] = 1 (delayed with the other conjuncts it started at
+		// step 1 and was T).
+		auto v = tau_api::sat("fwd_since_bare() := (o1[t+1]:bv[1] = 1) "
+			"S (o3[t]:bv[1] = 1). (o2[t-1]:bv[1] = 0) "
+			"&& fwd_since_bare() && (o3[0]:bv[1] = 0).");
+		REQUIRE(v.has_value());
+		CHECK(!v.value());
+		// With a future operator brought in by another call, the since
+		// joins the always part, which starts at step 1 (o2[t-1]), as
+		// written in place: o3[1] = 1 witnesses it (delayed alone it was
+		// read from step 0 and was F).
+		auto w = tau_api::sat("fwd_since_fut(x) := (o1[t+1]:bv[1] = x) "
+			"S (o3[t]:bv[1] = 1). fwd_fut(x) := sometimes "
+			"(o4[t]:bv[1] = x). (o2[t-1]:bv[1] = 0) "
+			"&& fwd_since_fut({1}:bv[1]) && fwd_fut({1}:bv[1]) "
+			"&& (o3[0]:bv[1] = 0).");
+		REQUIRE(w.has_value());
+		CHECK(w.value());
 	}
 
 	// A refused spec leaves the session as it was: the types it read its
 	// streams with do not reach a later formula.
 	TEST_CASE_FIXTURE(api_fixture, "a refused spec leaves no stream type behind") {
-		CHECK(!tau_api::sat("refused_since_def() := (oleft[t+1]:bv[1] = 1) "
-			"S (oright[t]:bv[1] = 1). (always refused_since_def()) "
-			"&& (oleft[0]:bv[1] = 1).")
+		CHECK(!tau_api::sat("refused_rec[n](x) := refused_rec[n+1](x). "
+			"always oleft[t]:bv[1] = oright[t]:bv[1].")
 			.has_value());
 		auto r = tau_api::substitute("oleft[t] = 0", "oleft[t]", "oright[t]");
 		REQUIRE(r.has_value());

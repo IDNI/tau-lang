@@ -1248,12 +1248,15 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 	// find_biggest_quant_id stop at the outermost one.
 	if (new_main != main)
 		new_main = canonize_quantifier_ids<node>(new_main);
-	// A specification read whole whose definition reads ahead keeps its
-	// definitions, and the formulas that call them, as written
-	// (shift_forward_references), and a function body is never shifted: the
-	// expanded formula is delayed now, under the trace semantics in force,
-	// as a command delays a formula it expands. A command line that
-	// defers the delay to a later command keeps the formula as it is.
+	// A specification read whole that states definitions keeps them, and
+	// the formulas that call them, as written (shift_forward_references),
+	// and a function body is never shifted: the expanded formula is delayed
+	// now, under the trace semantics in force, as a command delays a
+	// formula it expands. A future operator the expansion brought in
+	// scopes its bare conjuncts as `always` first, as at parse
+	// (shift_forward_references_of_wff), so the formula gets the answer of
+	// the same formula written in place. A command line that defers the
+	// delay to a later command keeps the formula as it is.
 	if (!defer_past_forward_shift && !ltl_finite_reading()
 		&& max_forward_offset<node>(new_main) > 0)
 	{
