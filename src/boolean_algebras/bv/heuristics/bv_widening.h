@@ -364,7 +364,9 @@ result<tref> widen_atom(tref atom);
  * bv_widening = true;
  * tref fm = tree<node_t>::get("{ 16 }:bv[8] * { 16 }:bv[8] <= { 10 }:bv[8]",
  *     tau::get_options{ .parse = { .start = tau::wff } }).value();
- * CHECK( !is_bv_formula_valid<node_t>(widen_bv_arithmetic<node_t>(fm).value()) );
+ * tref wide = widen_bv_arithmetic<node_t>(fm).value();
+ * CHECK( bv_formula_sat_status<node_t>(tree<node_t>::build_wff_neg(wide))
+ *     .value() == bv_sat_status::sat ); // not valid
  * bv_widening = false;
  * CHECK( widen_bv_arithmetic<node_t>(fm).value() == fm ); // off: pass-through
  * @endcode
