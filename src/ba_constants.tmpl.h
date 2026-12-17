@@ -216,7 +216,7 @@ result<typename ba_constants<node>::constant> ba_constants<node>::get(
  * @brief Split @p value written as `{ v }` or `{ v }:T`, optionally ended by
  * the REPL's `.`, into `v` and `T` without spaces (`T` empty when absent).
  * @return nullopt when @p value is not exactly one braced constant, as in
- * `{ a } & { b }`.
+ * `{ a } & { b }` or `{ a }:tau | { b }:tau'`.
  * @endinternal
  */
 inline std::optional<std::pair<std::string, std::string>>
@@ -242,7 +242,16 @@ inline std::optional<std::pair<std::string, std::string>>
 	std::string type;
 	if (!rest.empty()) {
 		if (rest.front() != ':') return std::nullopt;
-		for (char c : rest.substr(1)) if (!is_space(c)) type += c;
+		// a type name, `bv[8]` say; anything else after it, as in
+		// `{ a }:tau | { b }:tau'`, makes the value a term of several
+		// constants, not one braced constant
+		for (char c : rest.substr(1)) {
+			if (is_space(c)) continue;
+			if (!std::isalnum(static_cast<unsigned char>(c))
+				&& c != '_' && c != '[' && c != ']')
+					return std::nullopt;
+			type += c;
+		}
 		if (type.empty()) return std::nullopt;
 	}
 	return std::make_pair(std::string(trim(value.substr(1, close - 1))),
