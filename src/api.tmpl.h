@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <limits>
 
@@ -1271,6 +1272,9 @@ template <NodeType node>
 tref calls_typed_as(tref fm, const rewriter::rules& rules,
 	call_typing* typing, tref own_of);
 
+template <NodeType node>
+std::vector<rr_sig> own_definition_heads(tref fm);
+
 // The calls of @p expr typed against the heads of @p rules, as simplify
 // types them against the registered heads, so that a call whose arguments
 // inference typed matches an untyped head; a call whose argument a typed
@@ -1379,6 +1383,503 @@ result<rewriter::rules> definitions_typed(tref expr,
 	return r.with_assert_check_value(std::move(typed));
 }
 
+// The type of the argument @p arg (a ref_arg) of a call: its term's, or its
+// variable's when the term is left untyped; 0 when it has none.
+template <NodeType node>
+size_t call_argument_type(tref arg) {
+	using tau = tree<node>;
+	auto is_typed = [](size_t type) {
+		return type != 0 && type != untyped_type_id<node>();
+	};
+	const auto& a = tau::get(arg);
+	if (!a.has_child() || !a[0].has_child()) return 0;
+	if (const size_t wrapped = a[0].get_ba_type(); is_typed(wrapped))
+		return wrapped;
+	if (a[0][0].is(tau::variable) && is_typed(a[0][0].get_ba_type()))
+		return a[0][0].get_ba_type();
+	return 0;
+}
+
+// The parameter of the head @p h at the position @p i when it is a variable
+// left untyped, with no annotation as written; nullptr otherwise.
+template <NodeType node>
+tref untyped_parameter(tref h, size_t i) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	tref args = h ? (tt(h) | tau::ref_args | tt::ref) : nullptr;
+	if (!args || i >= tau::get(args).children_size()) return nullptr;
+	const auto& ha = tau::get(args)[i];
+	if (!ha.has_child() || !ha[0].has_child()
+		|| !ha[0][0].is(tau::variable)
+		|| ha[0][0].child_is(tau::uconst_name)) return nullptr;
+	const auto& v = ha[0][0];
+	if (const size_t type = v.get_ba_type();
+		type != 0 && type != untyped_type_id<node>()) return nullptr;
+	for (tref c : v.get_children())
+		if (tau::get(c).is(tau::typed)) return nullptr;
+	return v.get();
+}
+
+// The type of the parameter of the head @p h at the position @p i when it
+// is a variable that is typed (its annotation inferred); 0 otherwise.
+template <NodeType node>
+size_t typed_parameter_type(tref h, size_t i) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	tref args = h ? (tt(h) | tau::ref_args | tt::ref) : nullptr;
+	if (!args || i >= tau::get(args).children_size()) return 0;
+	const auto& ha = tau::get(args)[i];
+	if (!ha.has_child() || !ha[0].has_child()
+		|| !ha[0][0].is(tau::variable)
+		|| ha[0][0].child_is(tau::uconst_name)) return 0;
+	const size_t type = ha[0][0].get_ba_type();
+	return type == untyped_type_id<node>() ? 0 : type;
+}
+
+// Whether @p n has a free occurrence of a variable whose name is not one of
+// @p names (the variables of the head of its definition, or bound by an
+// enclosing binder): such a variable is typed by inference wherever the
+// definition is typed, so copies typed apart would give it two types the
+// formula they expand in never meets. A capture, a variable without a
+// name (a stream or a constant) and a node that hides its variables (a
+// BDD_ID) count as one.
+template <NodeType node>
+bool has_other_free_variable(tref n, const std::set<std::string>& names) {
+	using tau = tree<node>;
+	if (!n) return false;
+	const auto& t = tau::get(n);
+	if (t.is(tau::capture) || t.is(tau::BDD_ID)) return true;
+	if (t.is(tau::variable)) {
+		const std::string& name = get_var_name<node>(n);
+		return name.empty() || !names.contains(name);
+	}
+	if (!t.has_child()) return false;
+	const trefs& children = t.get_children();
+	if (t.is(tau::wff_ex) || t.is(tau::wff_all)
+		|| t.is(tau::bf_fex) || t.is(tau::bf_fall))
+	{
+		std::set<std::string> inner = names;
+		for (size_t i = 0; i + 1 < children.size(); ++i)
+			for (tref v : tau::get(children[i])
+				.select_all(is<node, tau::variable>))
+					inner.insert(get_var_name<node>(v));
+		return has_other_free_variable<node>(children.back(), inner);
+	}
+	for (tref c : children)
+		if (has_other_free_variable<node>(c, names)) return true;
+	return false;
+}
+
+// Whether the rule @p head := @p body has a free variable other than the
+// variables of its head (has_other_free_variable).
+template <NodeType node>
+bool rule_has_other_free_variable(tref head, tref body) {
+	using tau = tree<node>;
+	std::set<std::string> params;
+	for (tref v : tau::get(head).select_all(is<node, tau::variable>))
+		if (const std::string& name = get_var_name<node>(v);
+			!name.empty()) params.insert(name);
+	return has_other_free_variable<node>(body, params);
+}
+
+// @p n with each free occurrence of a variable of @p changes replaced by its
+// value. A binder (`ex x`, `all x`, `fex x`, `fall x`) that binds a variable
+// of the name of one of them starts a scope where that one is not free, so
+// a quantified variable sharing the name of a parameter keeps its own type.
+template <NodeType node>
+tref free_variables_replaced(tref n, const subtree_map<node, tref>& changes,
+	std::unordered_map<tref, tref>& done)
+{
+	using tau = tree<node>;
+	if (!n || changes.empty()) return n;
+	if (auto it = changes.find(n); it != changes.end()) return it->second;
+	if (auto it = done.find(n); it != done.end()) return it->second;
+	const auto& t = tau::get(n);
+	if (!t.has_child()) return n;
+	subtree_map<node, tref> unbound;
+	std::unordered_map<tref, tref> unbound_done;
+	bool shadowed = false;
+	if (t.is(tau::wff_ex) || t.is(tau::wff_all)
+		|| t.is(tau::bf_fex) || t.is(tau::bf_fall))
+	{
+		std::set<std::string> bound;
+		for (size_t i = 0; i + 1 < t.children_size(); ++i)
+			for (tref v : t[i].select_all(is<node, tau::variable>))
+				bound.insert(get_var_name<node>(v));
+		for (const auto& [from, to] : changes)
+			if (!bound.contains(get_var_name<node>(from)))
+				unbound.emplace(from, to);
+		shadowed = unbound.size() != changes.size();
+	}
+	trefs children;
+	bool changed = false;
+	for (tref c : t.get_children()) {
+		children.push_back(shadowed
+			? free_variables_replaced<node>(c, unbound, unbound_done)
+			: free_variables_replaced<node>(c, changes, done));
+		changed = changed || children.back() != c;
+	}
+	tref replaced = changed ? tau::get(t.value, children) : n;
+	done.emplace(n, replaced);
+	return replaced;
+}
+
+// The call or head @p ref (a ref node) named @p name.
+template <NodeType node>
+tref ref_named(tref ref, const std::string& name) {
+	using tau = tree<node>;
+	const auto& t = tau::get(ref);
+	if (!t.is(tau::ref) || !t.has_child() || !t[0].is(tau::sym)) return ref;
+	trefs children = t.get_children();
+	children[0] = tau::get(tau::sym, name);
+	return tau::get(t.value, children);
+}
+
+// What definitions_specialized gives: the expression with its calls of
+// typed definitions renamed to their typed copies, the rules given with
+// the copies after them, and the name each copy was copied from.
+struct specialized_definitions {
+	tref expr = nullptr;
+	rewriter::rules rules;
+	std::map<std::string, std::string> copied_from;
+};
+
+// The definitions @p expr calls typed with the types of the arguments of
+// their calls, as a spec types a definition whose parameter is annotated:
+// a parameter left untyped (get_definition stores it so) is given the type
+// of the typed argument of a call, and inference types the body with it,
+// the calls the body makes included. Typed once before any application, a
+// definition matches the calls its own expansion makes: a fixed point call
+// (`g(z:sbf)` with `g[0](x) := x = 0` and `g[n](x) := g[n-1](x)`) unfolds
+// `g[i-1](z:sbf)` inside its calculation, where the calls are never typed
+// again and an untyped head never matches it.
+//
+// A definition (the rules of a name and a number of arguments) is copied
+// once for each combination of argument types its calls give it, under a
+// name no input can spell (`g#<type ids>`), and each such call, in @p expr
+// and in the bodies of the copies, is renamed to its copy: calls of one
+// definition with arguments of two types (`g(z:sbf) && g(w:tau)`) each
+// expand as the REPL expands them, and a definition no typed call reaches
+// is left as it is. The rules given are all kept under their own names, for
+// the calls with untyped arguments and those an expansion brings in, which
+// are typed against their heads as before (calls_typed_for_defs). A
+// combination a definition does not type with (a parameter given at two
+// positions with two types, `p(x, x)`), or one past a bound on the copies,
+// is not copied: its calls are left to the rules given, where a call a
+// typed parameter refuses stays a type error. A parameter some rules
+// already type with the type of the argument (`g[0](x:sbf)` beside
+// `g[n](x)`, for `g(z:sbf)`) is copied with the others, kept as it is. A
+// definition whose rules have a free variable other than their parameters,
+// or call one that has, is never copied: each copy would type that
+// variable on its own. The calls of a definition
+// @p expr defines itself are left as they are. The parameters are replaced
+// only where they are free, never in a binder of their name
+// (free_variables_replaced).
+template <NodeType node>
+specialized_definitions definitions_specialized(tref expr,
+	const rewriter::rules& rules, const std::vector<htref>* heads)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	specialized_definitions out{ expr, rules, {} };
+	if (!expr || rules.empty()
+		|| !tau::get(expr).find_top(is<node, tau::ref>)) return out;
+	const std::vector<rr_sig> own = own_definition_heads<node>(expr);
+	// the rules of each definition, by name and number of arguments
+	using name_key = std::pair<size_t, size_t>;
+	std::map<name_key, std::vector<size_t>> group;
+	for (size_t i = 0; i < rules.size(); ++i) {
+		if (!rules[i].first || !rules[i].second) continue;
+		if (tref h = unwrap_to_ref<node>(rules[i].first->get())) {
+			const rr_sig s = get_rr_sig<node>(h);
+			group[{ s.name, s.arg_arity }].push_back(i);
+		}
+	}
+	// the definitions that are not copied: one whose rules have a free
+	// variable other than their parameters, which each copy would type
+	// on its own (`f(x) := x = y` called as `f(z:sbf) && f(w:tau)` would
+	// give y two types where an application of the rules given types it
+	// once), one that calls such a definition, a definition @p expr
+	// defines itself or one no rule given defines, each left to the rules
+	// given as before
+	std::set<name_key> open;
+	std::map<name_key, std::set<name_key>> calls;
+	for (const auto& [key, members] : group) {
+		for (size_t i : members) {
+			tref body = rules[i].second->get();
+			if (rule_has_other_free_variable<node>(
+				rules[i].first->get(), body)) open.insert(key);
+			for (tref call : tau::get(body)
+				.select_all(is<node, tau::ref>))
+			{
+				const rr_sig s = get_rr_sig<node>(call);
+				const name_key callee{ s.name, s.arg_arity };
+				if (!group.contains(callee) || std::ranges::any_of(
+					own, [&](const rr_sig& h) {
+						return defines_call(h, s); }))
+							open.insert(key);
+				else calls[key].insert(callee);
+			}
+		}
+	}
+	for (bool grown = true; grown; ) {
+		grown = false;
+		for (const auto& [key, callees] : calls)
+			if (!open.contains(key) && std::ranges::any_of(callees,
+				[&](const name_key& c) { return open.contains(c); }))
+					grown = open.insert(key).second || grown;
+	}
+	// a definition and the types its parameters take from a call
+	using copy_key = std::pair<name_key, std::vector<size_t>>;
+	// the name of the copy of each, "" when it is not copied
+	std::map<copy_key, std::string> copies;
+	// copies past it are not made: the types come from the arguments,
+	// so a bound is only met by an expansion that keeps retyping
+	constexpr size_t max_copies = 64;
+	// the definition @p call calls and the types of its arguments a
+	// parameter every rule of the definition leaves untyped takes; none
+	// when it calls no definition of @p rules or no such argument is typed
+	auto key_of = [&](tref call) -> std::optional<copy_key> {
+		const rr_sig sig = get_rr_sig<node>(call);
+		if (std::ranges::any_of(own,
+			[&](const rr_sig& h) { return defines_call(h, sig); }))
+				return std::nullopt;
+		auto it = group.find({ sig.name, sig.arg_arity });
+		if (it == group.end() || open.contains(it->first))
+			return std::nullopt;
+		tref args = tt(call) | tau::ref_args | tt::ref;
+		const size_t arity = args ? tau::get(args).children_size() : 0;
+		std::vector<size_t> types(arity, 0);
+		bool typed = false;
+		for (size_t j = 0; j < arity; ++j) {
+			const size_t type = call_argument_type<node>(
+				tau::get(args)[j].get());
+			if (!type) continue;
+			// each rule leaves the parameter untyped or already
+			// gives it the argument's type (`g[0](x:sbf)` beside
+			// `g[n](x)` for `g(z:sbf)`); one rule that does is
+			// enough to need the copy
+			bool retyped = false;
+			if (!std::ranges::all_of(it->second, [&](size_t i) {
+				tref h = unwrap_to_ref<node>(rules[i].first->get());
+				if (untyped_parameter<node>(h, j)) {
+					retyped = true;
+					return true;
+				}
+				return typed_parameter_type<node>(h, j) == type;
+			})) continue;
+			types[j] = type;
+			typed = typed || retyped;
+		}
+		if (!typed) return std::nullopt;
+		return copy_key{ it->first, std::move(types) };
+	};
+	std::function<tref(tref)> calls_renamed;
+	// the name of the copy for @p key, made on its first use
+	std::function<std::string(const copy_key&)> copy_for =
+		[&](const copy_key& key) -> std::string
+	{
+		if (auto it = copies.find(key); it != copies.end())
+			return it->second;
+		// not copied until it types; a call of it in its own body
+		// finds it under the name it is given below
+		copies.emplace(key, std::string{});
+		if (copies.size() > max_copies) return {};
+		rewriter::rules typed;
+		for (size_t i : group.at(key.first)) {
+			tref h = unwrap_to_ref<node>(rules[i].first->get());
+			subtree_map<node, tref> retyped;
+			for (size_t j = 0; j < key.second.size(); ++j) {
+				if (!key.second[j]) continue;
+				tref v = untyped_parameter<node>(h, j);
+				// typed already with the argument's type (key_of)
+				if (!v && typed_parameter_type<node>(h, j)
+					== key.second[j]) continue;
+				if (!v) return {};
+				const auto& vt = tau::get(v);
+				tref tv = tau::get(vt.value.ba_retype(key.second[j]),
+					vt.get_children());
+				// a parameter given at two positions
+				// (`p(x, x)`) with two types
+				if (auto [at, fresh] = retyped.emplace(v, tv);
+					!fresh && at->second != tv) return {};
+			}
+			tref rel = tau::get(tau::rec_relation,
+				rules[i].first->get(), rules[i].second->get());
+			{
+				use_hooks_guard<node> hooks_off(false);
+				std::unordered_map<tref, tref> done;
+				rel = free_variables_replaced<node>(rel, retyped,
+					done);
+			}
+			const tref inferred = infer_ba_types<node>(rel, nullptr,
+				heads, { .use_defaults = false }).first;
+			if (!inferred || !tau::get(inferred).is(tau::rec_relation))
+				return {};
+			const auto& t = tau::get(inferred);
+			typed.emplace_back(tau::geth(t.first()),
+				tau::geth(t.second()));
+		}
+		const std::string from = rr_dict_name(key.first.first);
+		std::string name = from + "#";
+		for (size_t k = 0; k < key.second.size(); ++k)
+			name += (k ? "_" : "") + std::to_string(key.second[k]);
+		copies[key] = name;
+		out.copied_from.emplace(name, from);
+		for (const auto& [head, body] : typed) {
+			tref h = unwrap_to_ref<node>(head->get());
+			tref renamed_head;
+			{
+				use_hooks_guard<node> hooks_off(false);
+				renamed_head = post_order<node>(head->get())
+					.apply_unique([&](tref n) {
+						return n == h
+							? ref_named<node>(n, name) : n;
+					});
+			}
+			out.rules.emplace_back(tau::geth(renamed_head),
+				tau::geth(calls_renamed(body->get())));
+		}
+		return name;
+	};
+	calls_renamed = [&](tref n) -> tref {
+		if (!n || !tau::get(n).find_top(is<node, tau::ref>)) return n;
+		// the copies made first, with the hooks on for their inference
+		bool any = false;
+		for (tref call : tau::get(n).select_all(is<node, tau::ref>))
+			if (auto key = key_of(call))
+				any = !copy_for(*key).empty() || any;
+		if (!any) return n;
+		use_hooks_guard<node> hooks_off(false);
+		return post_order<node>(n).apply_unique([&](tref m) {
+			if (!tau::get(m).is(tau::ref)) return m;
+			const auto key = key_of(m);
+			if (!key) return m;
+			auto it = copies.find(*key);
+			return it == copies.end() || it->second.empty()
+				? m : ref_named<node>(m, it->second);
+		});
+	};
+	out.expr = calls_renamed(expr);
+	return out;
+}
+
+// @p fm with each call of a copy definitions_specialized made (a call an
+// application left, as one whose definition does not expand it) named as
+// the definition it was copied from, as it was called.
+template <NodeType node>
+tref copies_renamed_back(tref fm,
+	const std::map<std::string, std::string>& copied_from)
+{
+	using tau = tree<node>;
+	if (!fm || copied_from.empty()
+		|| !tau::get(fm).find_top(is<node, tau::ref>)) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	return post_order<node>(fm).apply_unique([&](tref n) {
+		if (!tau::get(n).is(tau::ref)) return n;
+		auto it = copied_from.find(
+			rr_dict_name(get_rr_sig<node>(n).name));
+		return it == copied_from.end()
+			? n : ref_named<node>(n, it->second);
+	});
+}
+
+// @p text with each name of a copy definitions_specialized made, @p
+// copied_from, written as the name it was copied from: a name stands
+// alone, never inside a longer one (`rd_g#5` in `rd_g#57`).
+inline std::string copy_names_renamed_back(std::string_view text,
+	const std::map<std::string, std::string>& copied_from)
+{
+	auto is_name_char = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+	};
+	std::string out;
+	size_t i = 0;
+	while (i < text.size()) {
+		bool renamed = false;
+		if (i == 0 || !is_name_char(text[i - 1]))
+			for (const auto& [copy, from] : copied_from) {
+				if (text.substr(i, copy.size()) != copy) continue;
+				const size_t end = i + copy.size();
+				if (end < text.size() && is_name_char(text[end]))
+					continue;
+				out += from;
+				i = end;
+				renamed = true;
+				break;
+			}
+		if (!renamed) out += text[i++];
+	}
+	return out;
+}
+
+// @p rep with each name of a copy definitions_specialized made, @p
+// copied_from, in its messages and text attrs written as the name it was
+// copied from (copy_names_renamed_back), so that an error never shows a
+// name the input did not spell. The report is rebuilt node by node, as
+// demote_errors_with_code rebuilds it; call it on a report with no open
+// scope.
+inline void copy_names_renamed_back(report& rep,
+	const std::map<std::string, std::string>& copied_from)
+{
+	if (copied_from.empty()) return;
+	auto renamed = [&](idni::int_t k) -> std::optional<std::string> {
+		const std::string_view s = rep.str(k);
+		if (s.find('#') == std::string_view::npos) return std::nullopt;
+		std::string t = copy_names_renamed_back(s, copied_from);
+		if (t == s) return std::nullopt;
+		return t;
+	};
+	const auto& nodes = rep.nodes();
+	const auto& attrs = rep.attrs();
+	bool any = false;
+	for (const auto& n : nodes) any = any || renamed(n.key).has_value();
+	for (const attr& at : attrs)
+		any = any || (idni::parser_strings::is_text_label(at.key)
+			&& renamed(static_cast<idni::int_t>(at.value)).has_value());
+	if (!any) return;
+	report out;
+	// a key of rep in out: a static one is shared, a dynamic one is
+	// interned again, renamed when it names a copy
+	auto key_of = [&](idni::int_t k) {
+		if (auto t = renamed(k)) return out.intern_dynamic(*t);
+		return k < 0 ? out.intern_dynamic(rep.str(k)) : k;
+	};
+	// the nodes of rep that are open in out: a node's parent comes before
+	// it, and its subtree right after it
+	std::vector<int32_t> open;
+	// the texts of the attrs of a node, alive until it is pushed
+	std::vector<std::string> texts;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		while (!open.empty() && open.back() != n.parent)
+			out.pop_node(), open.pop_back();
+		texts.clear();
+		texts.reserve(n.attr_cnt);
+		std::vector<diag::attr_in> extra;
+		for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
+			const attr& at = attrs[a];
+			if (idni::parser_strings::is_text_label(at.key)) {
+				const idni::int_t k =
+					static_cast<idni::int_t>(at.value);
+				auto t = renamed(k);
+				texts.push_back(t ? *t : std::string(rep.str(k)));
+				extra.emplace_back(at.key,
+					std::string_view(texts.back()));
+			} else {
+				diag::attr_in in(at);
+				in.key = key_of(at.key);
+				extra.push_back(in);
+			}
+		}
+		out.push_node(n.tag, key_of(n.key), n.value, extra);
+		out.nodes().back().printed = n.printed;
+		open.push_back(static_cast<int32_t>(i));
+	}
+	while (!open.empty()) out.pop_node(), open.pop_back();
+	rep = std::move(out);
+}
+
 // The heads of @p rules.
 inline std::vector<htref> heads_of(const rewriter::rules& rules) {
 	std::vector<htref> heads;
@@ -1484,100 +1985,135 @@ result<tref> api<node>::apply_def(tref def, tref expr) {
 
 template <NodeType node>
 result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
+	// the names of the copies definitions_specialized makes, written
+	// back as the names they were copied from in the report too
+	std::map<std::string, std::string> copied_from;
 	return with_budget<node>([&] {
-		result<tref> r;
-		if (!expr) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		// the calls typed against the definitions given, which apply
-		// here, not the registered ones; a definition whose parameter
-		// keeps its annotation as written typed first
-		rewriter::rules raw;
-		for (tref def : defs) if (def) {
-			const auto& t = tau::get(def);
-			if (t.is(tau::rec_relation))
-				raw.emplace_back(tau::geth(t.first()),
-					tau::geth(t.second()));
-		}
-		const std::vector<htref> raw_heads = heads_of(raw);
-		TAU_TRY(const rewriter::rules given,
-			tau_lang::definitions_typed<node>(expr, raw, &raw_heads));
-		const std::vector<htref> given_heads = heads_of(given);
-		call_typing typing;
-		rewriter::rules rules;
-		io_context<node>& ctx = *definitions<node>::instance().get_io_context();
-		// the first application reads the spec's own definitions; a
-		// later one applies them all again to the formula it gave
-		auto apply = [&](tref e, bool first) -> result<tref> {
-			if (first) {
-				// the application's own report, apart from r
-				result<tref> r;
-				TAU_TRY(auto nso_rr, get_nso_rr(e));
-				for (const auto& [head, body] : given)
-					nso_rr.rec_relations.emplace_back(head,
-						tau::geth(resolve_io_vars<node>(
-							ctx, body->get())));
-				rules = nso_rr.rec_relations;
-				TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
-				return r.with_assert_check_value(applied);
+		result<tref> outcome = [&] {
+			result<tref> r;
+			if (!expr) {
+				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 			}
-			return nso_rr_apply<node>(rr<node>(rules, tau::geth(e)));
-		};
-		TAU_TRY(tref a, tau_lang::calls_typed_and_applied<node>(expr,
-			given, typing, apply));
-		TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
-			typing, &given_heads));
-		r = checked;
-		DBG(assert(r.is_well_formed());)
-		return r;
+			// the calls typed against the definitions given, which apply
+			// here, not the registered ones; a definition whose parameter
+			// keeps its annotation as written typed first
+			rewriter::rules raw;
+			for (tref def : defs) if (def) {
+				const auto& t = tau::get(def);
+				if (t.is(tau::rec_relation))
+					raw.emplace_back(tau::geth(t.first()),
+						tau::geth(t.second()));
+			}
+			const std::vector<htref> raw_heads = heads_of(raw);
+			TAU_TRY(const rewriter::rules annotated,
+				tau_lang::definitions_typed<node>(expr, raw, &raw_heads));
+			// copied typed with the arguments of their calls, so that the
+			// calls their expansion makes match them, inside a fixed point
+			// calculation too, and the calls renamed to the copies
+			const tau_lang::specialized_definitions specialized =
+				tau_lang::definitions_specialized<node>(expr, annotated,
+					&raw_heads);
+			copied_from = specialized.copied_from;
+			const rewriter::rules& given = specialized.rules;
+			const std::vector<htref> given_heads = heads_of(given);
+			call_typing typing;
+			rewriter::rules rules;
+			io_context<node>& ctx = *definitions<node>::instance().get_io_context();
+			// the first application reads the spec's own definitions; a
+			// later one applies them all again to the formula it gave
+			auto apply = [&](tref e, bool first) -> result<tref> {
+				if (first) {
+					// the application's own report, apart from r
+					result<tref> r;
+					TAU_TRY(auto nso_rr, get_nso_rr(e));
+					for (const auto& [head, body] : given)
+						nso_rr.rec_relations.emplace_back(head,
+							tau::geth(resolve_io_vars<node>(
+								ctx, body->get())));
+					rules = nso_rr.rec_relations;
+					TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+					return r.with_assert_check_value(applied);
+				}
+				return nso_rr_apply<node>(rr<node>(rules, tau::geth(e)));
+			};
+			TAU_TRY(tref a, tau_lang::calls_typed_and_applied<node>(
+				specialized.expr, given, typing, apply));
+			TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
+				typing, &given_heads));
+			r = tau_lang::copies_renamed_back<node>(checked,
+				specialized.copied_from);
+			DBG(assert(r.is_well_formed());)
+			return r;
+		}();
+		tau_lang::copy_names_renamed_back(outcome.report(),
+			copied_from);
+		return outcome;
 	});
 }
 
 template <NodeType node>
 result<tref> api<node>::apply_all_defs(tref expr) {
+	// the names of the copies definitions_specialized makes, written
+	// back as the names they were copied from in the report too
+	std::map<std::string, std::string> copied_from;
 	return with_budget<node>([&] {
-		// AP1-4: the globally registered definitions are added to the
-		// expression's own, as the normalizer's apply_defs_to_spec does;
-		// apply_defs({}) would apply only the expression's own.
-		result<tref> r;
-		if (!expr) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		auto& registered = definitions<node>::instance();
-		// the calls typed against the registered heads, as simplify
-		// types them: a call whose arguments inference typed no longer
-		// matches a head stored untyped (get_definition); a definition
-		// read raw, whose parameter keeps its annotation as written,
-		// typed first
-		TAU_TRY(const rewriter::rules defs,
-			tau_lang::definitions_typed<node>(expr,
-				registered.get_sym_defs(),
-				registered.get_definition_heads()));
-		const std::vector<htref> heads = heads_of(defs);
-		call_typing typing;
-		rewriter::rules rules;
-		// the first application reads the spec's own definitions; a
-		// later one applies them all again to the formula it gave
-		auto apply = [&](tref e, bool first) -> result<tref> {
-			if (first) {
-				// the application's own report, apart from r
-				result<tref> r;
-				TAU_TRY(auto nso_rr, get_nso_rr(e));
-				nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
-					defs.begin(), defs.end());
-				rules = nso_rr.rec_relations;
-				TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
-				return r.with_assert_check_value(applied);
+		result<tref> outcome = [&] {
+			// AP1-4: the globally registered definitions are added to the
+			// expression's own, as the normalizer's apply_defs_to_spec does;
+			// apply_defs({}) would apply only the expression's own.
+			result<tref> r;
+			if (!expr) {
+				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 			}
-			return nso_rr_apply<node>(rr<node>(rules, tau::geth(e)));
-		};
-		TAU_TRY(tref a, tau_lang::calls_typed_and_applied<node>(expr,
-			defs, typing, apply));
-		TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
-			typing, &heads));
-		r = checked;
-		DBG(assert(r.is_well_formed());)
-		return r;
+			auto& registered = definitions<node>::instance();
+			// the calls typed against the registered heads, as simplify
+			// types them: a call whose arguments inference typed no longer
+			// matches a head stored untyped (get_definition); a definition
+			// read raw, whose parameter keeps its annotation as written,
+			// typed first
+			TAU_TRY(const rewriter::rules annotated,
+				tau_lang::definitions_typed<node>(expr,
+					registered.get_sym_defs(),
+					registered.get_definition_heads()));
+			// copied typed with the arguments of their calls, so that the
+			// calls their expansion makes match them, inside a fixed point
+			// calculation too (rd_g(z:sbf) unfolds rd_g[i-1](z:sbf)), and
+			// the calls renamed to the copies
+			const tau_lang::specialized_definitions specialized =
+				tau_lang::definitions_specialized<node>(expr, annotated,
+					registered.get_definition_heads());
+			copied_from = specialized.copied_from;
+			const rewriter::rules& defs = specialized.rules;
+			const std::vector<htref> heads = heads_of(defs);
+			call_typing typing;
+			rewriter::rules rules;
+			// the first application reads the spec's own definitions; a
+			// later one applies them all again to the formula it gave
+			auto apply = [&](tref e, bool first) -> result<tref> {
+				if (first) {
+					// the application's own report, apart from r
+					result<tref> r;
+					TAU_TRY(auto nso_rr, get_nso_rr(e));
+					nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
+						defs.begin(), defs.end());
+					rules = nso_rr.rec_relations;
+					TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+					return r.with_assert_check_value(applied);
+				}
+				return nso_rr_apply<node>(rr<node>(rules, tau::geth(e)));
+			};
+			TAU_TRY(tref a, tau_lang::calls_typed_and_applied<node>(
+				specialized.expr, defs, typing, apply));
+			TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
+				typing, &heads));
+			r = tau_lang::copies_renamed_back<node>(checked,
+				specialized.copied_from);
+			DBG(assert(r.is_well_formed());)
+			return r;
+		}();
+		tau_lang::copy_names_renamed_back(outcome.report(),
+			copied_from);
+		return outcome;
 	});
 }
 
