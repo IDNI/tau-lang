@@ -401,8 +401,8 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-fixed-step-split-max-bits",
 		ltl_fixed_step_split_max_bits_param,
 		ranged_count_codec{ 0, ltl_fixed_step_split_bits_cap }, hook));
-	// 0 reads 30 (ltl_max_game_aps); a value above 30 is refused rather
-	// than run as 30, so the value `get` shows is the one in force.
+	// No effect; 0 reads 30 (ltl_max_game_aps), and a value above 30 is
+	// still refused, as before.
 	TAU_TRY_VOID(repo.bind("ltl-max-game-aps", ltl_max_game_aps_param,
 		ranged_count_codec{ 0, 30 }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,

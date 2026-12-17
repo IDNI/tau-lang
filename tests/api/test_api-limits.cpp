@@ -734,7 +734,9 @@ TEST_SUITE("Tau API - runtime limits") {
 	TEST_CASE("a loaded environment moves the budget fingerprint") {
 		struct env { const char* var; size_t* param; bool moves; };
 		const env vars[] = {
-			{ "TAU_LTL_MAX_GAME_APS", &ltl_max_game_aps_param, true },
+			{ "TAU_LTL_STRATEGY_MAX_STATES", &ltl_strategy_max_states_param,
+				true },
+			{ "TAU_LTL_MAX_GAME_APS", &ltl_max_game_aps_param, false },
 			{ "TAU_LTL_MAX_OBSERVATIONS", &ltl_max_observations_param, false },
 			{ "TAU_MAX_CONSISTENCY_SUBSETS",
 				&max_consistency_subsets_param, false },
@@ -756,22 +758,17 @@ TEST_SUITE("Tau API - runtime limits") {
 	// is what tells them a runtime budget moved in between.
 	TEST_CASE("verdict budget fingerprint moves with every budget") {
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
-		const size_t saved_aps = ltl_max_game_aps_param;
 		const std::string saved_alg = ltl_algorithm_param;
-		tau_api::set_ltl_max_game_aps(
-			static_cast<size_t>(ltl_max_game_aps() - 1));
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		ltl_max_game_aps_param = saved_aps;
+		// A, B and D are retired: they route as auto does
 		tau_api::set_ltl_algorithm("D");
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		// A and B are retired: they route as auto does
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		tau_api::set_ltl_algorithm("B");
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		ltl_algorithm_param = saved_alg;
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
 
-	// PW-N4: the semantic PWR fallback is a runtime knob, OFF by default.
+	// pwr-semantic, which has no effect, ships off and reads back.
 	TEST_CASE("pwr semantic fallback ships off and round-trips") {
 		const bool saved = pwr_semantic_fallback;
 		CHECK_FALSE( pwr_semantic_fallback );
@@ -1166,11 +1163,12 @@ TEST_SUITE("Tau API - runtime limits") {
 		ltl_max_observations_param = saved;
 	}
 
-	TEST_CASE("the game aps cap is part of the budget fingerprint") {
+	// ltl-max-game-aps has no effect, so it is no part of the fingerprint.
+	TEST_CASE("ltl-max-game-aps is not in the budget fingerprint") {
 		const size_t s1 = ltl_max_game_aps_param;
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
 		tau_api::set_ltl_max_game_aps(3);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		ltl_max_game_aps_param = s1;
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
@@ -1208,7 +1206,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		}
 		check(&tau_api::set_ltl_max_game_aps, &ltl_max_game_aps_param);
 		{
-			// the game enumerates 1 << n assignments, so it reads at most 30
+			// the retired option still reads at most 30
 			const size_t saved = ltl_max_game_aps_param;
 			tau_api::set_ltl_max_game_aps(40);
 			CHECK( tau_api::get_ltl_max_game_aps() == 30 );

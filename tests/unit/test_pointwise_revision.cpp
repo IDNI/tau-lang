@@ -1268,18 +1268,22 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 		}
 	}
 
-	TEST_CASE("[PWR-RC-10] the semantic fallback leaves a sound revision"
+	TEST_CASE("[PWR-RC-10] pwr-semantic has no effect"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		struct fallback_guard {
 			bool saved = pwr_semantic_fallback;
 			~fallback_guard() { pwr_semantic_fallback = saved; }
 		} guard;
-		pwr_semantic_fallback = true;
 		tref s = spec_main("(o1[t] = 0) until (o2[t] = 0).");
 		tref u = spec_main("(o1[t] = 1) release (o2[t] = 1).");
+		pwr_semantic_fallback = false;
+		tref off = revision_value(s, u);
+		pwr_semantic_fallback = true;
 		tref res = revision_value(s, u);
+		REQUIRE(off != nullptr);
 		REQUIRE(res != nullptr);
+		CHECK(tau::subtree_equals(res, off));
 		CHECK(is_realizable(res));
 		CHECK(entails(res, u));
 	}

@@ -1,9 +1,9 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Differential check of the deprecated `ltl-alg D` against the default
-// routing, which it takes unchanged: every formula of the qlt suites gets the
-// same verdict from both. `A` and `B` take the default routing unchanged too.
-// Each decision also reports the route that ended it (ltl_route_tally).
+// Differential check of the deprecated `ltl-alg A`, `B` and `D` against the
+// default routing, which they take unchanged: every formula of the qlt suites
+// gets the same verdict and the same route under each. Each decision also
+// reports the route that ended it (ltl_route_tally).
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -17,9 +17,9 @@ using namespace idni::tau_lang;
 
 namespace {
 
-// The qlt formulas of the qlt suites (test_ltl_aba.cpp, test_algorithm_d.cpp
-// and the qlt cases of the realizable_cmd, ba_constants_cmd and
-// ltl_routing_verdicts REPL tests), with and without a lookback.
+// The qlt formulas of the qlt suites (test_ltl_aba.cpp and the qlt cases of
+// the realizable_cmd, ba_constants_cmd and ltl_routing_verdicts REPL tests),
+// with and without a lookback.
 const char* const corpus[] = {
 	// no input
 	"G (o1[t]:qlt = o1[t-1]:qlt).",
@@ -119,12 +119,12 @@ bool by_data_game(const decision& d) {
 
 } // namespace
 
-TEST_SUITE("ltl-alg D against the default routing") {
+TEST_SUITE("ltl-alg A, B and D against the default routing") {
 
-	TEST_CASE("every qlt formula gets the default routing's verdict under D"
-		* doctest::skip(!ltlsynt_available()))
+	TEST_CASE("every qlt formula gets auto's verdict and route under A, B "
+		"and D" * doctest::skip(!ltlsynt_available()))
 	{
-		std::map<std::string, std::map<std::string, size_t>> routes;
+		std::map<std::string, size_t> routes;
 		std::ostringstream report;
 		size_t decided_by_game = 0;
 		for (const char* s : corpus) {
@@ -135,56 +135,30 @@ TEST_SUITE("ltl-alg D against the default routing") {
 			// the decision as production makes it
 			const decision game = decide(fm, "auto");
 			CAPTURE(game.route);
-			++routes["auto"][game.route];
-			const decision d = decide(fm, "D");
-			CAPTURE(d.route);
-			// D loses no verdict the default routing gives, and changes
-			// none
-			if (game.verdict != "no verdict") CHECK(d.verdict == game.verdict);
-			++routes["ltl-alg D"][d.route];
-			if (by_data_game(d)) ++decided_by_game;
-			report << game.verdict << "  " << game.route << "  D: "
-				<< d.verdict << " " << d.route << "  " << text << "\n";
-		}
-		for (const auto& [pass, counts] : routes) {
-			report << pass << ":";
-			for (const auto& [route, n] : counts)
-				report << " " << route << " " << n << ";";
-			report << "\n";
-		}
-		MESSAGE("verdict and route by default, then under ltl-alg D:\n"
-			<< report.str());
-		// the comparison is empty unless the game decided under D
-		CHECK(decided_by_game > 0);
-	}
-
-	// ltl-alg A and B are deprecated and have no effect: the default path
-	// decides, with the verdict and the route it gives under auto, for a
-	// formula without an input and for one with an input.
-	TEST_CASE("ltl-alg A and B decide as auto does"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		for (const char* s : {
-			"G (F (o1[t]:qlt > {0}:qlt)).",
-			"G (F (o1[t]:qlt > i1[t]:qlt))." })
-		{
-			const std::string text = s;
-			CAPTURE(text);
-			tref fm = spec_main(text);
-			REQUIRE(fm != nullptr);
-			const decision game = decide(fm, "auto");
-			CHECK(game.verdict == "T");
-			for (const char* alg : { "A", "B" }) {
+			++routes[game.route];
+			if (by_data_game(game)) ++decided_by_game;
+			report << game.verdict << "  " << game.route << "  " << text
+				<< "\n";
+			// a deprecated value changes neither the verdict nor the
+			// route
+			for (const char* alg : { "A", "B", "D" }) {
 				CAPTURE(alg);
 				const decision d = decide(fm, alg);
 				CHECK(d.verdict == game.verdict);
 				CHECK(d.route == game.route);
 			}
 		}
+		report << "auto:";
+		for (const auto& [route, n] : routes)
+			report << " " << route << " " << n << ";";
+		report << "\n";
+		MESSAGE("verdict and route by default:\n" << report.str());
+		// the corpus reaches the data game
+		CHECK(decided_by_game > 0);
 	}
 
-	// Two routes that agree can both be wrong: verdicts the qlt suites state.
-	TEST_CASE("the known verdicts hold on both routes"
+	// Values that agree can all be wrong: verdicts the qlt suites state.
+	TEST_CASE("the known verdicts hold under auto and D"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		for (const auto& [s, expected] : {
