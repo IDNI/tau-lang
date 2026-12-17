@@ -1770,6 +1770,19 @@ TEST_SUITE("normal form passes over hook-free trees") {
 		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!(x = 0)", false))) == "x = 0" );
 	}
 
+	TEST_CASE("to_nnf dualises what a removed double negation leaves") {
+		// control: a single negation of a conjunction
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!(x = 0 && y = 0)", false)))
+			== "x != 0 || y != 0" );
+		// !!!B is !B, which must itself be pushed in
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!(x = 0)", false))) == "x != 0" );
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!(x = 0 && y = 0)", false)))
+			== "x != 0 || y != 0" );
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!!(x = 0)", false))) == "x = 0" );
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!(x = 0 <- y = 0)", false)))
+			== "y = 0 && x != 0" );
+	}
+
 	TEST_CASE("to_nnf dualises the past operators") {
 		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!(x = 0 S y = 0)", false))) == "x != 0 T y != 0" );
 		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!(x = 0 T y = 0)", false))) == "x != 0 S y != 0" );
@@ -1787,6 +1800,11 @@ TEST_SUITE("normal form passes over hook-free trees") {
 
 	TEST_CASE("push_negation_in removes a double complement of a term") {
 		CHECK( str(push_negation_in<node_t, false>(parse_bf_or_fail("x''", false))) == "x" );
+	}
+
+	TEST_CASE("push_negation_in dualises what a removed triple complement leaves") {
+		CHECK( str(push_negation_in<node_t, false>(parse_bf_or_fail("x'''", false))) == "x'" );
+		CHECK( str(push_negation_in<node_t, false>(parse_bf_or_fail("(a&b)'''", false))) == "a'|b'" );
 	}
 
 	TEST_CASE("to_dnf distributes a product of sums of a term") {
