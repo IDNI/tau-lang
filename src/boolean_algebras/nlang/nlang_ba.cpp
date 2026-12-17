@@ -204,6 +204,26 @@ std::string llm_json_string(const std::string& s) {
 	return out + "\"";
 }
 
+llm_request_timeout llm_timeout(size_t http_timeout_sec,
+	std::optional<long long> command_left_ms, long long ms_max)
+{
+	llm_request_timeout t;
+	// The seconds are compared before they are multiplied: the product of
+	// a value past ms_max / 1000 overflows. Such a cap is never reached,
+	// so it is no cap of its own and leaves the command's limit in force.
+	if (http_timeout_sec != 0 && http_timeout_sec
+		<= static_cast<unsigned long long>(ms_max) / 1000)
+		t.ms = static_cast<long long>(http_timeout_sec) * 1000;
+	if (command_left_ms) {
+		// one ms at least: 0 would mean no timeout
+		const long long command_ms = std::clamp<long long>(
+			*command_left_ms, 1, ms_max);
+		t.by_command = !t.ms || command_ms <= t.ms;
+		if (t.by_command) t.ms = command_ms;
+	}
+	return t;
+}
+
 static std::atomic<size_t> llm_requests{ 0 };
 
 size_t llm_request_count() { return llm_requests.load(); }
@@ -242,21 +262,15 @@ result<std::string> llm_query(const std::string& prompt) {
 	// limit of the command, whichever comes first: a request that waits
 	// past the limit of its command would leave the command running on.
 	using limit_clock = limits_state::clock;
-	constexpr long long ms_max = std::numeric_limits<long>::max();
-	long long cap_ms = nlang_http_timeout_sec
-		? std::min<long long>(ms_max,
-			static_cast<long long>(nlang_http_timeout_sec) * 1000) : 0;
-	bool by_command = false;
-	if (const auto deadline = limits_deadline()) {
-		// rounded up, and one ms at least (0 would mean no cap)
-		const auto left = std::chrono::ceil<std::chrono::milliseconds>(
+	std::optional<long long> command_left_ms;
+	if (const auto deadline = limits_deadline())
+		command_left_ms = std::chrono::ceil<std::chrono::milliseconds>(
 			*deadline - limit_clock::now()).count();
-		const long long command_ms = std::clamp<long long>(
-			left, 1, ms_max);
-		by_command = !cap_ms || command_ms <= cap_ms;
-		if (by_command) cap_ms = command_ms;
-	}
-	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long) cap_ms);
+	const llm_request_timeout timeout =
+		llm_timeout(nlang_http_timeout_sec, command_left_ms);
+	const bool by_command = timeout.by_command;
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS,
+		static_cast<long>(timeout.ms));
 
 	CURLcode res = curl_easy_perform(curl);
 	long status = 0;
@@ -275,8 +289,9 @@ result<std::string> llm_query(const std::string& prompt) {
 			"nlang-http-timeout";
 		// a request stopped by nlang-http-timeout met a time limit the
 		// user set, which the error carries as a bounded call's does
-		// (curl's own connect timeout is none)
-		if (res == CURLE_OPERATION_TIMEDOUT && nlang_http_timeout_sec > 0)
+		// (curl's own connect timeout is none, and neither is a cap too
+		// large to be one of its own)
+		if (res == CURLE_OPERATION_TIMEDOUT && timeout.ms > 0)
 			return no_answer<std::string>(why,
 				{{label::timeout, nlang_http_timeout_sec}});
 		return no_answer<std::string>(why);

@@ -4293,6 +4293,9 @@ environment variable at start, and an empty text option takes its default:
   answers**, since an answer of one model is not another's.
 - `nlang-http-timeout` is 0 by default, so a request has no time limit; set it
   to stop a request that takes too long. A request it stops gets no answer.
+  A request also ends at the time limit of its command, if that comes
+  first; a value too large to count in milliseconds is no cap of its own,
+  and the command's limit still applies.
   It is a time limit like the others: met during the self-check of a verdict
   (`ltl-self-check-steps`), it gives its own error.
 

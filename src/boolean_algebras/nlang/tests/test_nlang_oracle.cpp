@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <compare>
+#include <limits>
 #include <optional>
 
 #ifndef _WIN32
@@ -151,6 +152,58 @@ TEST_CASE("a statement goes into a prompt as a JSON string") {
 	CHECK( llm_json_string(std::string("a\x01" "b")) == "\"a\\u0001b\"" );
 }
 
+// The seconds of nlang-http-timeout become milliseconds without overflow:
+// a value too large for the transport is no cap of its own, and the time
+// left to the command still bounds the request.
+TEST_CASE("the timeout of a request saturates instead of overflowing") {
+	constexpr long long ms_max = std::numeric_limits<long>::max();
+	auto t = llm_timeout(0, std::nullopt);
+	CHECK( t.ms == 0 );
+	CHECK( !t.by_command );
+	t = llm_timeout(2, std::nullopt);
+	CHECK( t.ms == 2000 );
+	CHECK( !t.by_command );
+	// the earlier of the two ends the request
+	t = llm_timeout(2, 1500);
+	CHECK( t.ms == 1500 );
+	CHECK( t.by_command );
+	t = llm_timeout(2, 3000);
+	CHECK( t.ms == 2000 );
+	CHECK( !t.by_command );
+	t = llm_timeout(0, 3000);
+	CHECK( t.ms == 3000 );
+	CHECK( t.by_command );
+	// the time left is one ms at least, and at most what the transport takes
+	t = llm_timeout(0, -5);
+	CHECK( t.ms == 1 );
+	CHECK( t.by_command );
+	t = llm_timeout(0, std::numeric_limits<long long>::max());
+	CHECK( t.ms == ms_max );
+	// the largest value that fits, and the ones past it
+	const size_t fits = static_cast<size_t>(ms_max / 1000);
+	CHECK( llm_timeout(fits, std::nullopt).ms
+		== static_cast<long long>(fits) * 1000 );
+	for (size_t huge : { fits + 1,
+		static_cast<size_t>(std::numeric_limits<long long>::max() / 1000)
+			+ 1,
+		std::numeric_limits<size_t>::max() })
+	{
+		CAPTURE( huge );
+		t = llm_timeout(huge, std::nullopt);
+		CHECK( t.ms == 0 );
+		CHECK( !t.by_command );
+		t = llm_timeout(huge, 4000);
+		CHECK( t.ms == 4000 );
+		CHECK( t.by_command );
+	}
+	// a smaller transport limit saturates the same way
+	CHECK( llm_timeout(5, std::nullopt, 5000).ms == 5000 );
+	CHECK( llm_timeout(6, std::nullopt, 5000).ms == 0 );
+	t = llm_timeout(6, 9000, 5000);
+	CHECK( t.ms == 5000 );
+	CHECK( t.by_command );
+}
+
 TEST_CASE("equivalence recognizes structural spellings of both constants") {
 	failing_endpoint ep;
 	using F = nlang_ba::formula;
@@ -255,23 +308,28 @@ TEST_CASE("a request stopped by nlang-http-timeout carries the timeout") {
 // The time limit of the command bounds a request that nlang-http-timeout
 // does not (here a cap of a minute): the request ends at the limit, and
 // the command's limit is what it meets, not an UNKNOWN answer.
+// A cap too large to count in milliseconds is no cap of its own, and the
+// command's limit still stops the request.
 TEST_CASE("the time limit of the command stops a request") {
-	silent_endpoint ep;
-	nlang_http_timeout_sec = 60;
-	const size_t saved = time_limit_param;
-	time_limit_param = 1;
-	std::optional<limit_kind> reached;
-	const auto start = std::chrono::steady_clock::now();
-	{
-		limits_scope command;
-		try { (void) llm_query("ping"); }
-		catch (const limit_reached& e) { reached = e.kind; }
+	for (size_t cap : { size_t{ 60 }, std::numeric_limits<size_t>::max() }) {
+		CAPTURE( cap );
+		silent_endpoint ep;
+		nlang_http_timeout_sec = cap;
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		std::optional<limit_kind> reached;
+		const auto start = std::chrono::steady_clock::now();
+		{
+			limits_scope command;
+			try { (void) llm_query("ping"); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		const auto took = std::chrono::steady_clock::now() - start;
+		time_limit_param = saved;
+		REQUIRE( reached.has_value() );
+		CHECK( *reached == limit_kind::time );
+		CHECK( took < std::chrono::seconds(20) );
 	}
-	const auto took = std::chrono::steady_clock::now() - start;
-	time_limit_param = saved;
-	REQUIRE( reached.has_value() );
-	CHECK( *reached == limit_kind::time );
-	CHECK( took < std::chrono::seconds(20) );
 }
 
 // Control: a time limit longer than nlang-http-timeout changes nothing,
