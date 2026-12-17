@@ -257,19 +257,21 @@ add_multiline_repl_test(implicit_always_warning-repl_spec_own_definition_wins_ov
 # uses it, not those in force when it was stored: the sat below runs with
 # p stated again, an atom at step 0, and holds as the formula written out
 # does, whether the entry stands alone or inside a formula; read with the p
-# under sometimes it was stored with, G o1[t] = 1 would contradict it. With
-# p stated again under sometimes it is scoped.
+# under sometimes it was stored with, both alternatives would be
+# contradicted. The call stands in a disjunction with sometimes, so the
+# entry is scoped alike by both definitions of p. With p stated again under
+# sometimes it is scoped.
 add_multiline_repl_test(implicit_always_warning-repl_history_entry_read_with_definitions_in_force
 	"%[0-9]+: T[\r\n]"
 	"p() := F (o1[t]:sbf = 1)"
-	"!p() && G (o1[t]:sbf = 1)"
+	"(!p() || F (o4[t]:sbf = 1)) && G (o1[t]:sbf = 1) && G (o4[t]:sbf = 0)"
 	"p() := o1[0]:sbf = 0"
 	"sat %1"
 	FAIL_REGEX "%[0-9]+: F[\r\n]|must be scoped|semantic error")
 add_multiline_repl_test(implicit_always_warning-repl_history_entry_in_formula_read_with_definitions_in_force
 	"%[0-9]+: T[\r\n]"
 	"p() := F (o1[t]:sbf = 1)"
-	"!p() && G (o1[t]:sbf = 1)"
+	"(!p() || F (o4[t]:sbf = 1)) && G (o1[t]:sbf = 1) && G (o4[t]:sbf = 0)"
 	"p() := o1[0]:sbf = 0"
 	"sat %1 && G (o5[t]:sbf = 0)"
 	FAIL_REGEX "%[0-9]+: F[\r\n]|must be scoped|semantic error")
