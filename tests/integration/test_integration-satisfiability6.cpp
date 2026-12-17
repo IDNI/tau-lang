@@ -1556,6 +1556,47 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		CHECK( !no.value() );
 	}
 
+	// The initial run of a sometimes clause that looks 2147483647 steps
+	// back instantiates the always part at as many time points; an always
+	// part without streams (T) builds no node there. The loop polls the
+	// limits of the command, so a command whose time limit has passed ends
+	// with that limit. (Before, this case did not return.)
+	TEST_CASE("the initial run ends at the time limit") {
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			try {
+				(void) make_initial_run<node_t>(tau::_T(),
+					2147483647);
+			} catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::time );
+	}
+
+	// The control: in a command whose limit is not reached, a short
+	// initial run of an always part without streams is still T.
+	TEST_CASE("the initial run keeps its value within the time limit") {
+		const size_t saved = time_limit_param;
+		time_limit_param = 60;
+		limit_kind reached = limit_kind::none;
+		tref run = nullptr;
+		{
+			limits_scope command;
+			try {
+				auto res = make_initial_run<node_t>(tau::_T(), 3);
+				if (res.has_value()) run = res.value();
+			} catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::none );
+		REQUIRE( run != nullptr );
+		CHECK( tau::get(run).equals_T() );
+	}
+
 	// Every phi iterate of an always part that reads 501 steps back is the
 	// same formula over two stream positions: the search sees that tree
 	// again at its first step and ends where the fixpoint test is first
