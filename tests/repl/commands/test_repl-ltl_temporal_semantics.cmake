@@ -266,6 +266,29 @@ add_repl_test(ltl_temporal-past_only_sat_holds_at_every_step
 	"sat H([t = 0])" "%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: T"
 	REQUIRES ltlsynt)
+# The program of that verdict keeps the scope too: it is built from the
+# formula after the rewrite, and the remainder `H([t = 0])` held at every step
+# would be unrealizable, so the self-check, which builds and runs the program,
+# reported the verdict as an internal contradiction.
+add_repl_test(ltl_temporal-past_over_future_program_at_step_zero
+	"realizable H([t = 0] && (O(G (o1[t]:bv[1] = 1)) <-> G (o1[t]:bv[1] = 1)))"
+	"%1: T[\r\n]"
+	FLAGS --ltl-self-check-steps 64
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|contradicts itself|not executable|UNKNOWN|%1: F"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_program_sat_at_step_zero
+	"sat H([t = 0] && (O(G (o1[t]:bv[1] = 1)) <-> G (o1[t]:bv[1] = 1)))"
+	"%1: T[\r\n]"
+	FLAGS --ltl-self-check-steps 64
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|contradicts itself|not executable|UNKNOWN|%1: F"
+	REQUIRES ltlsynt bv)
+# Control: a past-only formula with no future operator to remove is still held
+# at every step by the program path, where [t = 0] fails at step 1.
+add_repl_test(ltl_temporal-past_only_program_held_at_every_step
+	"realizable H([t = 0] && o1[t]:bv[1] = 1)" "%1: F[\r\n]"
+	FLAGS --ltl-self-check-steps 64
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|contradicts itself|UNKNOWN|%1: T"
+	REQUIRES ltlsynt bv)
 
 # A bare conjunct holds at every step beside a past clause too; any other
 # connective keeps the scope check.
