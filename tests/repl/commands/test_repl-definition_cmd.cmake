@@ -177,6 +177,45 @@ add_repl_test(definitions-call_constant_arg_width_mismatch
 	"g(x:bv[2]) := x:bv[2]. sat g({1}:bv[4]) = {1}:bv[2]."
 	"Incompatible type information" NO_FAIL_REGEX)
 
+# A bare 0 or 1 passed to a predicate takes the type of its parameter, as an
+# untyped constant in an atom takes the atom's type, and as a function's
+# argument takes the function's type. It stayed untyped, so every such call
+# was refused ("the call disagrees with the argument types of its definition
+# and can never match"). Each case says that the call with the bare constant
+# is the call with the typed constant, and the atom with the bare constant.
+set(_peq "peq(a:sbf, b:sbf) := a = b")
+set(_qeq "qeq(a:bv[4], b:bv[4]) := a = b")
+set(_le "le(a:qlt, b:qlt) := a <= b")
+set(_bare_fail "disagrees|Error|unresolved")
+foreach(_c
+	"sbf_zero@@${_peq}@@(peq(x:sbf, 0) <-> peq(x:sbf, 0:sbf)) && (peq(x:sbf, 0) <-> (x:sbf = 0))"
+	"sbf_one@@${_peq}@@(peq(x:sbf, 1) <-> peq(x:sbf, 1:sbf)) && (peq(x:sbf, 1) <-> (x:sbf = 1))"
+	"bv_zero@@${_qeq}@@(qeq(x:bv[4], 0) <-> qeq(x:bv[4], 0:bv[4])) && (qeq(x:bv[4], 0) <-> (x:bv[4] = 0))"
+	"qlt_one@@${_le}@@(le(1, y:qlt) <-> le(1:qlt, y:qlt)) && (le(1, y:qlt) <-> (1 <= y:qlt))"
+	# each argument takes its own parameter's type, though the two bare
+	# zeros of m(0, 0) are one node of the tree
+	"mixed_types@@m(a:qlt, b:sbf) := a <= 0 && b = 0@@(m(0, 0) <-> m(0:qlt, 0:sbf)) && (m(1, 1) <-> m(1:qlt, 1:sbf))"
+	"under_all@@${_peq}@@all y:sbf (peq(y, 0) <-> (y = 0))"
+	# a call that is a definition's whole body
+	"body_alone@@${_peq}. pz(a:sbf) := peq(a, 0)@@(pz(x:sbf) <-> (x:sbf = 0)) && pz(0) && !pz(1)"
+	"recurrence_step@@p[0](a:sbf) := a = 0. p[n](a:sbf) := p[n-1](a)@@p[2](0) && !p[2](1)")
+	string(REPLACE "@@" ";" _p "${_c}")
+	list(GET _p 0 _n)
+	list(GET _p 1 _d)
+	list(GET _p 2 _q)
+	add_repl_test(definitions-call_bare_${_n} "${_d}. valid ${_q}"
+		"%[0-9]+: T[\r\n]" FAIL_REGEX "${_bare_fail}")
+endforeach()
+# Controls, the same before and after: an annotated constant of another
+# type is refused, and an untyped parameter reads a bare constant as tau.
+add_repl_test(definitions-call_bare_annotated_other_type
+	"${_peq}. valid peq(x:sbf, 1:bv[4])"
+	"disagrees with the argument types|Incompatible type information"
+	NO_FAIL_REGEX)
+add_repl_test(definitions-call_bare_untyped_parameter
+	"pu(a) := a = 0. valid pu(0) && !pu(1)"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "${_bare_fail}")
+
 # A reference with no definition at all reaching solve is not an internal
 # error: solve gives the error sat gives for an unresolved symbol.
 add_repl_test(definitions-solve_unresolved_reference

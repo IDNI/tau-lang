@@ -192,6 +192,7 @@ include(test_repl-definition_cmd.cmake)
 include(test_repl-definition_rule_order.cmake)
 include(test_repl-definition_symbolic_call.cmake)
 include(test_repl-uconst_binding.cmake)
+include(test_repl-uconst_one_type.cmake)
 include(test_repl-io_definition_cmd.cmake)
 # ADT (algebraic data type) definitions (def_type_cmd) and their effect on
 # normalize/sat/unsat/solve/run once a `type` statement has been accepted.
