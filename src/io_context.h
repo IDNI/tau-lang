@@ -270,6 +270,9 @@ protected:
 	/// Whether the next row is the first one of the file, which can start
 	/// with a UTF-8 byte order mark.
 	bool first_row = true;
+	/// The value row found after a blank row, which `get()` reported as an
+	/// error: it is the next row to read, not lost.
+	std::optional<std::string> held_row;
 	/// The step the next row belongs to, once a read has set it.
 	std::optional<size_t> next_row;
 	/// The row last read by `get(time_point)`, and its step.
