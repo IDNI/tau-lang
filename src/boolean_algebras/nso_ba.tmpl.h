@@ -8,6 +8,17 @@
 
 namespace idni::tau_lang {
 
+// type of a folded 0/1: the left operand's, else the right one's, so the
+// result does not depend on which side is the untyped constant
+template <typename... BAs>
+requires BAsPack<BAs...>
+static size_t nso_ba_fold_type(const tree<node<BAs...>>& lt,
+	const tree<node<BAs...>>& rt)
+{
+	size_t type = find_ba_type<node<BAs...>>(lt.get());
+	return type != 0 ? type : find_ba_type<node<BAs...>>(rt.get());
+}
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 const tree<node<BAs...>>& operator&(const tree<node<BAs...>>& lt,
@@ -17,7 +28,7 @@ const tree<node<BAs...>>& operator&(const tree<node<BAs...>>& lt,
 
 	// trivial cases
 	if (lt.equals_0() || rt.equals_0()) return tau::get_0(
-		find_ba_type<node<BAs...>>(lt.get()));
+		nso_ba_fold_type(lt, rt));
 	if (lt.equals_1()) return rt;
 	if (rt.equals_1()) return lt;
 	// more elaborate cases
@@ -56,7 +67,7 @@ const tree<node<BAs...>>& operator|(const tree<node<BAs...>>& lt,
 
 
 	// trivial cases
-	if (lt.equals_1() || rt.equals_1()) return tau::get_1(find_ba_type<node<BAs...>>(lt.get()));
+	if (lt.equals_1() || rt.equals_1()) return tau::get_1(nso_ba_fold_type(lt, rt));
 	if (lt.equals_0()) return rt;
 	if (rt.equals_0()) return lt;
 	// more elaborate cases
