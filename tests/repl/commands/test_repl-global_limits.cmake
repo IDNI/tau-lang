@@ -48,6 +48,28 @@ add_repl_test(global_limits-time_until
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60
 	FLAGS --time-limit 2 REQUIRES bv)
 
+# A fex or fall of a very wide body is one quantifier per bit of it, each over
+# a constant and a value of the body's width: quadratic in the width, with a
+# BDD that stays tiny, so neither its node budget nor its deadline saw the
+# work, and it ran on until the memory was gone. The limits of the command
+# stop it, in the building of the terms and on the bits. At 8 bits the same
+# question is answered as before.
+add_repl_test(global_limits-time_wide_fex
+	"sat (fex x:bv[65535] (x + x)) = {0}:bv[65535]"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: |UNKNOWN|bad_alloc|out of memory" TIMEOUT 60
+	FLAGS --time-limit 2 REQUIRES bv)
+add_repl_test(global_limits-time_wide_fall
+	"solve (fall x:bv[65535] (x + x)) = {0}:bv[65535]"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: |:= |UNKNOWN|bad_alloc|out of memory" TIMEOUT 60
+	FLAGS --time-limit 2 REQUIRES bv)
+add_repl_test(global_limits-time_narrow_fex_control
+	"sat (fex x:bv[8] (x + x)) = {254}:bv[8]"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30 REQUIRES bv)
+
 # A run expands the definitions of its specification before its setup, and
 # that expansion is under the limits too. The arguments of the two calls in
 # each member differ from each other and from those of every other call
