@@ -360,9 +360,10 @@ tref shift_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift) {
 		// Skip initial conditions
 		if (is_io_initial<node>(io_var)) continue;
 		// shift is positive here and get_io_var_shift is a lookback
-		// magnitude, so their sum is a valid size_t shift.
+		// magnitude, so their sum, made in 64 bits so that it cannot
+		// wrap around, is a valid size_t shift.
 		const size_t new_shift = static_cast<size_t>(
-			get_io_var_shift<node>(io_var) + shift);
+			int64_t{ get_io_var_shift<node>(io_var) } + shift);
 		size_t type = tau::get(io_var).get_ba_type();
 		changes[io_var] = tau::get(io_var).is_input_variable()
 			? tau::trim(build_in_var_at_t_minus<node>(get_var_name_node<node>(

@@ -15,6 +15,7 @@
 #include "repl_evaluator.h"
 
 #include <algorithm>
+#include <limits>
 #include <sstream>
 
 using tau_api = api<node_t>;
@@ -48,6 +49,23 @@ TEST_SUITE("interpreter") {
 		// after a successful step the interpreter has moved on to the
 		// next time point
 		CHECK(i.time_point == 1);
+	}
+
+	// The step counter is an int_t. A step at the last time point Tau
+	// represents is refused with the limit, before the counter would wrap
+	// around to a negative time point and the run go on from there.
+	TEST_CASE("a step at the last time point is refused") {
+		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau");
+		REQUIRE(fm_r.has_value());
+		auto maybe_i = tau_api::get_interpreter(fm_r.value());
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		i.time_point = std::numeric_limits<int_t>::max();
+		auto stepped = i.step(assignment<node_t>{});
+		REQUIRE(!stepped.has_value());
+		CHECK(report_has_code(stepped.report(),
+			code::unsupported_operation));
+		CHECK(i.time_point == std::numeric_limits<int_t>::max());
 	}
 
 	TEST_CASE("get_interpreter(tref) rejects a formula with a genuinely "
