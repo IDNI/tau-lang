@@ -3,13 +3,22 @@
 # Boolean expression over sets of programs, and `realizable`, `sat` and the
 # equalities between tau constants decide it through the compiled expression
 # (src/program_set.h). Every case over an input needs ltlsynt on PATH.
+# A set is written as braces around a tau constant, `{ {S}:tau }`, with the
+# operators of sets outside the braces.
 #
 
 include(add_repl_test)
 
-set(_copy "{ always o1[t]:sbf = i1[t]:sbf }:tau")
-set(_zero "{ always o1[t]:sbf = 0 }:tau")
-set(_one "{ always o1[t]:sbf = 1 }:tau")
+set(_copy "{ { always o1[t]:sbf = i1[t]:sbf }:tau }")
+set(_zero "{ { always o1[t]:sbf = 0 }:tau }")
+set(_one "{ { always o1[t]:sbf = 1 }:tau }")
+# The typed spelling, for the cases that match printed text, that write a
+# term inside one constant, or whose literal calls a definition outside it:
+# braces around a literal read it without the definitions of the
+# specification around them.
+set(_copy_tau "{ always o1[t]:sbf = i1[t]:sbf }:tau")
+set(_zero_tau "{ always o1[t]:sbf = 0 }:tau")
+set(_one_tau "{ always o1[t]:sbf = 1 }:tau")
 
 # program_set_verdict(<name> <command> <verdict>)
 function(program_set_verdict name cmd verdict)
@@ -23,11 +32,11 @@ program_set_verdict(complement_of_copier_nonempty
 program_set_verdict(set_and_its_complement_disjoint
 	"realizable ${_copy} & ${_copy}'" F)
 program_set_verdict(copier_outside_eventually_one
-	"realizable ${_copy} & { sometimes o1[t]:sbf = 1 }:tau'" T)
+	"realizable ${_copy} & { { sometimes o1[t]:sbf = 1 }:tau }'" T)
 program_set_verdict(copying_entails_implication
-	"realizable ${_copy} & { always (i1[t]:sbf = 1 -> o1[t]:sbf = 1) }:tau'" F)
+	"realizable ${_copy} & { { always (i1[t]:sbf = 1 -> o1[t]:sbf = 1) }:tau }'" F)
 program_set_verdict(union_cannot_fit_both_inputs
-	"realizable (${_one} | ${_zero}) & { always ((i1[t]:sbf = 1) <-> (o1[t]:sbf = 1)) }:tau" F)
+	"realizable (${_one} | ${_zero}) & { { always ((i1[t]:sbf = 1) <-> (o1[t]:sbf = 1)) }:tau }" F)
 program_set_verdict(double_complement_is_the_set
 	"realizable ${_copy}'' & ${_copy}'" F)
 # The same term written as a specification (a trailing '.') is a spec root
@@ -46,20 +55,20 @@ add_repl_test(program_set-spec_root_main_term_empty_set
 # The lag of a complement's hidden prediction stream starts no clause later,
 # so [t = 0] holds where the clause applies: no warning that it never does
 add_repl_test(program_set-complement_time_constraint_not_dead
-	"realizable { always !([t = 0] && i1[t]:sbf = 1) }:tau'" ": T\n" NO_TRACE
+	"realizable { { always !([t = 0] && i1[t]:sbf = 1) }:tau }'" ": T\n" NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|never holds"
 	REQUIRES ltlsynt sbf)
 
 # The complement of a literal with no lookback is broken from step 0
 # whatever the other literals read
 program_set_verdict(lookback_beside_complement_broken_at_step_0
-	"realizable { always o1[t]:sbf = o1[t-1]:sbf }:tau & { always (i1[t]:sbf = 1 || [t > 0]) }:tau'" T)
+	"realizable { { always o1[t]:sbf = o1[t-1]:sbf }:tau } & { { always (i1[t]:sbf = 1 || [t > 0]) }:tau }'" T)
 program_set_verdict(lookback_of_two_beside_complement_broken_by_step_1
-	"realizable { always o1[t]:sbf = o1[t-2]:sbf }:tau & { always (i1[t]:sbf = 1 || [t > 1]) }:tau'" T)
+	"realizable { { always o1[t]:sbf = o1[t-2]:sbf }:tau } & { { always (i1[t]:sbf = 1 || [t > 1]) }:tau }'" T)
 # A positive literal keeps its own start as well, where one specification
 # with the same statements has one warm-up
 program_set_verdict(lookback_beside_positive_literal_asked_at_step_0
-	"realizable { always o1[t]:sbf = o1[t-1]:sbf }:tau & { always (i1[t]:sbf = 1 || [t > 0]) }:tau" F)
+	"realizable { { always o1[t]:sbf = o1[t-1]:sbf }:tau } & { { always (i1[t]:sbf = 1 || [t > 0]) }:tau }" F)
 # The decision starts the always parts of one specification one step in, at
 # the lookback of o1[t-1], and answers T. The program of that T, as `run`
 # makes it, starts `always (i1[t] = 1 || [t > 0])` with that always part,
@@ -72,21 +81,21 @@ add_repl_test(program_set-one_literal_spelling_keeps_one_warm_up
 # The equalities read the intersection of two plain constants over an input
 # as `realizable` does, not as their one conjunction
 program_set_verdict(lookback_beside_positive_literal_is_zero
-	"sat { always o1[t]:sbf = o1[t-1]:sbf }:tau & { always (i1[t]:sbf = 1 || [t > 0]) }:tau = 0" T)
+	"sat { { always o1[t]:sbf = o1[t-1]:sbf }:tau } & { { always (i1[t]:sbf = 1 || [t > 0]) }:tau } = 0" T)
 program_set_verdict(lookback_beside_positive_literal_not_nonzero
-	"sat { always o1[t]:sbf = o1[t-1]:sbf }:tau & { always (i1[t]:sbf = 1 || [t > 0]) }:tau != 0" F)
+	"sat { { always o1[t]:sbf = o1[t-1]:sbf }:tau } & { { always (i1[t]:sbf = 1 || [t > 0]) }:tau } != 0" F)
 
 # Without an input each operand of an intersection keeps its own start too.
 # `{ always o2[t-1] = 0 }:tau` starts at step 1, and the one conjunction of
 # the mains started `always o1[t] = 0` there as well, leaving o1[0] free:
 # o1[0] = 1 made the intersection nonempty, and it was not below its first
 # operand, whose complement it then met.
-set(_o1_zero "{ always o1[t]:sbf = 0 }:tau")
-set(_o2_zero_late "{ always o2[t-1]:sbf = 0 }:tau")
-set(_o2_zero "{ always o2[t]:sbf = 0 }:tau")
+set(_o1_zero "{ { always o1[t]:sbf = 0 }:tau }")
+set(_o2_zero_late "{ { always o2[t-1]:sbf = 0 }:tau }")
+set(_o2_zero "{ { always o2[t]:sbf = 0 }:tau }")
 set(_start_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort|Segmentation")
 add_repl_test(program_set-input_free_meet_keeps_shallower_start
-	"sat (${_o1_zero} & ${_o2_zero_late} & { always o1[0]:sbf = 1 }:tau) != 0"
+	"sat (${_o1_zero} & ${_o2_zero_late} & { { always o1[0]:sbf = 1 }:tau }) != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-input_free_meet_below_its_operand
@@ -101,14 +110,14 @@ add_repl_test(program_set-input_free_meet_equal_starts_below_its_operand
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-input_free_meet_keeps_deeper_start
-	"sat (${_o1_zero} & ${_o2_zero_late} & { always o2[0]:sbf = 1 }:tau) != 0"
+	"sat (${_o1_zero} & ${_o2_zero_late} & { { always o2[0]:sbf = 1 }:tau }) != 0"
 	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
 	REQUIRES ltlsynt sbf)
 # When the expression that keeps the starts is refused (a complemented CTL*
 # literal), the intersection gives no verdict: the conjunction of the mains
 # would answer with the merged start.
 add_repl_test(program_set-input_free_meet_with_refused_starts_gives_no_verdict
-	"fragment ctl_star. sat (${_o1_zero} & ${_o2_zero_late} & { E (sometimes o3[t]:sbf = 1) }:tau') != 0"
+	"fragment ctl_star. sat (${_o1_zero} & ${_o2_zero_late} & { { E (sometimes o3[t]:sbf = 1) }:tau }') != 0"
 	"start of each kept, and its program-set expression is refused"
 	NO_TRACE FAIL_REGEX "UNKNOWN|ssert|Abort|Segmentation|: T[\r\n]|: F[\r\n]"
 	REQUIRES ltlsynt sbf)
@@ -125,7 +134,7 @@ program_set_verdict(copier_included_in_itself
 program_set_verdict(copier_equal_to_itself
 	"sat ${_copy} = ${_copy}" T)
 program_set_verdict(copier_implies_the_implication
-	"sat ${_copy} & { always (i1[t]:sbf = 1 -> o1[t]:sbf = 1) }:tau' = 0" T)
+	"sat ${_copy} & { { always (i1[t]:sbf = 1 -> o1[t]:sbf = 1) }:tau }' = 0" T)
 program_set_verdict(complement_of_copier_is_not_everything
 	"sat ${_copy}' = 1" F)
 
@@ -136,19 +145,19 @@ program_set_verdict(complement_of_copier_is_not_everything
 # `always o2 = 0` holds the program with o1 = 1 and o2 = 0 forever. The last
 # is a union with a nonempty set.
 program_set_verdict(past_over_future_complement_nonempty
-	"realizable { (o1[t]:sbf = 1) W (O (G (i1[t]:sbf = 1))) }:tau'" T)
+	"realizable { { (o1[t]:sbf = 1) W (O (G (i1[t]:sbf = 1))) }:tau }'" T)
 program_set_verdict(past_over_future_intersection_nonempty
-	"realizable { (o1[t]:sbf = 1) W (O (G (i1[t]:sbf = 1))) }:tau & { always o2[t]:sbf = 0 }:tau" T)
+	"realizable { { (o1[t]:sbf = 1) W (O (G (i1[t]:sbf = 1))) }:tau } & { { always o2[t]:sbf = 0 }:tau }" T)
 program_set_verdict(past_over_future_union_with_nonempty
-	"realizable { (G (o1[t]:sbf = 1)) || (O (G (i1[t]:sbf = 1))) }:tau' | { always o1[t]:sbf = 0 }:tau" T)
+	"realizable { { (G (o1[t]:sbf = 1)) || (O (G (i1[t]:sbf = 1))) }:tau }' | { { always o1[t]:sbf = 0 }:tau }" T)
 
 # Input-free constants keep the plain reading
 add_repl_test(program_set-input_free_one_not_included_in_zero
 	"sat ${_one} & ${_zero}' = 0" ": F\n" NO_TRACE REQUIRES sbf)
 add_repl_test(program_set-input_free_complement_of_everything
-	"sat { T. }:tau' = 0" ": T\n" NO_TRACE)
+	"sat { { T. }:tau }' = 0" ": T\n" NO_TRACE)
 add_repl_test(program_set-input_free_complement_of_nothing
-	"sat { F. }:tau' = 0" ": F\n" NO_TRACE)
+	"sat { { F. }:tau }' = 0" ": F\n" NO_TRACE)
 
 # Two complements in one intersection ask for two paths, which an input
 # gives and one trace has not. A complemented literal whose streams are only
@@ -202,7 +211,7 @@ add_multiline_repl_test(program_set-run_copier_outside_zero
 	FAIL_REGEX "w_ps[^\n]*:=|unrealizable|not executable" REQUIRES ltlsynt sbf)
 add_multiline_repl_test(program_set-run_input_free_union
 	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1"
-	STDIN "run 3 steps ${_one} | { always o1[t]:sbf = o1[t]:sbf }:tau'.\\nq\\n"
+	STDIN "run 3 steps ${_one} | { { always o1[t]:sbf = o1[t]:sbf }:tau }'.\\nq\\n"
 	FAIL_REGEX "w_ps[^\n]*:=|unrealizable|not executable" REQUIRES ltlsynt sbf)
 add_repl_test(program_set-run_of_an_empty_set_is_refused
 	"run 2 steps ${_copy} & ${_copy}'" "unrealizable|not executable|unsat|empty"
@@ -214,10 +223,10 @@ add_repl_test(program_set-ltl_names_the_hidden_streams
 # A literal reads the definitions of the specification around it, after its
 # own, also in the body of another definition there.
 add_repl_test(program_set-literal_calls_a_definition_of_its_specification
-	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau & ${_one}."
+	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau & ${_one_tau}."
 	"%1: F[\r\n]" REQUIRES sbf)
 add_repl_test(program_set-literal_calls_a_definition_of_its_specification_nonempty
-	"realizable g(x:sbf) := x = 1. { always g(o1[t]:sbf) }:tau & ${_one}."
+	"realizable g(x:sbf) := x = 1. { always g(o1[t]:sbf) }:tau & ${_one_tau}."
 	"%1: T[\r\n]" REQUIRES sbf)
 add_repl_test(program_set-enclosing_and_local_rules
 	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau & { g(x:sbf) := x = 1. always g(o1[t]:sbf) }:tau."
@@ -233,6 +242,7 @@ add_multiline_repl_test(program_set-spec_reads_enclosing_rule
 # A generated program solves the hidden streams of a term and never prints
 # them: they get a vector output, no console label. printf spells the
 # complement's quote as \x27, since the command sits in single quotes.
+# `tau gen` reads the typed spelling only.
 add_raw_repl_test(program_set-gen_keeps_the_hidden_streams_silent
 	"d=$(mktemp -d) && printf '{ always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau\\x27.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
 	"ctx.add_output[(]\"w_ps0_d_i1\", [0-9]+, make_shared<vector_output_stream>[(][)][)]"
@@ -240,40 +250,40 @@ add_raw_repl_test(program_set-gen_keeps_the_hidden_streams_silent
 
 # A positive CTL* leaf is conjoined; a complemented one is refused.
 add_repl_test(program_set-positive_E_leaf_is_conjoined
-	"fragment ctl_star. realizable { E (sometimes i1[t]:sbf = 1) }:tau & { always o1[t]:sbf = i1[t]:sbf }:tau"
+	"fragment ctl_star. realizable { { E (sometimes i1[t]:sbf = 1) }:tau } & { { always o1[t]:sbf = i1[t]:sbf }:tau }"
 	": T" REQUIRES ltlsynt sbf)
 add_repl_test(program_set-positive_E_leaf_keeps_its_verdict
-	"fragment ctl_star. realizable { E (always i1[t]:sbf = 1) }:tau & { always o1[t]:sbf = 0 }:tau"
+	"fragment ctl_star. realizable { { E (always i1[t]:sbf = 1) }:tau } & { { always o1[t]:sbf = 0 }:tau }"
 	": F" REQUIRES ltlsynt sbf)
 add_repl_test(program_set-complemented_E_leaf_is_refused
-	"fragment ctl_star. realizable { E (sometimes i1[t]:sbf = 1) }:tau'"
+	"fragment ctl_star. realizable { { E (sometimes i1[t]:sbf = 1) }:tau }'"
 	"complemented program-set literal is a plain specification" NO_FAIL_REGEX REQUIRES sbf)
 # A run plays an E witness and a complement's prediction together; neither
 # is printed.
 add_multiline_repl_test(program_set-run_mixes_E_witness_and_complement
 	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
-	STDIN "fragment ctl_star.\\nrun 3 steps { E (sometimes i1[t]:sbf = 1) }:tau & ${_zero}'.\\n0\\n1\\n0\\nq\\n"
+	STDIN "fragment ctl_star.\\nrun 3 steps { { E (sometimes i1[t]:sbf = 1) }:tau } & ${_zero}'.\\n0\\n1\\n0\\nq\\n"
 	FAIL_REGEX "w_[^\n]*:=|unrealizable|not executable" REQUIRES ltlsynt sbf)
 
 # A constant with no temporal operator is its always: the bare spelling
 # combines with a complement or a union as the always spelling does.
 add_repl_test(program_set-bare_literal_equality
-	"sat { o1[t]:sbf = i1[t]:sbf }:tau = { o1[t]:sbf = 0 }:tau" ": F"
+	"sat { { o1[t]:sbf = i1[t]:sbf }:tau } = { { o1[t]:sbf = 0 }:tau }" ": F"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-bare_literal_not_included
-	"sat { o1[t]:sbf = i1[t]:sbf }:tau & { o1[t]:sbf = 0 }:tau' = 0" ": F"
+	"sat { { o1[t]:sbf = i1[t]:sbf }:tau } & { { o1[t]:sbf = 0 }:tau }' = 0" ": F"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-bare_literal_not_included_either_way
-	"sat { o1[t]:sbf = 0 }:tau & { o1[t]:sbf = i1[t]:sbf }:tau' = 0" ": F"
+	"sat { { o1[t]:sbf = 0 }:tau } & { { o1[t]:sbf = i1[t]:sbf }:tau }' = 0" ": F"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-bare_literal_self_inclusion
-	"sat { o1[t]:sbf = i1[t]:sbf }:tau & { o1[t]:sbf = i1[t]:sbf }:tau' = 0" ": T"
+	"sat { { o1[t]:sbf = i1[t]:sbf }:tau } & { { o1[t]:sbf = i1[t]:sbf }:tau }' = 0" ": T"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-bare_literal_union
-	"realizable { o1[t]:sbf = i1[t]:sbf }:tau | { o1[t]:sbf = 0 }:tau" ": T"
+	"realizable { { o1[t]:sbf = i1[t]:sbf }:tau } | { { o1[t]:sbf = 0 }:tau }" ": T"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-bare_input_free_complement_is_sometimes
-	"sat { o1[t]:sbf = 1 }:tau' = { sometimes o1[t]:sbf != 1 }:tau" ": T"
+	"sat { { o1[t]:sbf = 1 }:tau }' = { { sometimes o1[t]:sbf != 1 }:tau }" ": T"
 	REQUIRES sbf)
 
 # sometimes has one reading, the goal reached whatever the inputs do; = 1 is
@@ -283,7 +293,7 @@ add_repl_test(program_set-sometimes_over_input_is_zero
 add_repl_test(program_set-sometimes_over_input_is_not_one
 	"sat { sometimes i1[t]:sbf = 1 }:tau = 1" ": F" REQUIRES sbf)
 add_repl_test(program_set-complement_of_always_over_input_is_one
-	"sat { always i1[t]:sbf = 0 }:tau' = 1" ": T" REQUIRES sbf)
+	"sat { { always i1[t]:sbf = 0 }:tau }' = 1" ": T" REQUIRES sbf)
 add_repl_test(program_set-one_is_validity
 	"sat { always (i1[t]:sbf = 0 || o1[t]:sbf = 1) }:tau = 1" ": F" REQUIRES sbf)
 add_repl_test(program_set-unrealizable_recurrence_is_zero
@@ -301,7 +311,7 @@ add_repl_test(program_set-parameter_as_in_a_specification
 add_repl_test(program_set-parameter_read_by_the_program
 	"realizable ${_equal_c}" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 program_set_verdict(parameter_shared_by_two_leaves
-	"realizable ${_equal_c} & { always o1[t]:sbf != <:c> }:tau" F)
+	"realizable { ${_equal_c} } & { { always o1[t]:sbf != <:c> }:tau }" F)
 # The constant outside and inside the block is one symbol: the set is
 # empty exactly when c != 1, which some value satisfies.
 add_repl_test(program_set-parameter_constant_one_some_value
@@ -341,17 +351,17 @@ add_multiline_repl_test(program_set-run_with_a_parameter
 # A literal reads the definitions of the session too, after its own: it is
 # the set of its specification with every call written out.
 add_repl_test(program_set-literal_calls_a_session_definition
-	"g(x:sbf) := x = 0. realizable { always g(o1[t]:sbf) }:tau & ${_one}"
+	"g(x:sbf) := x = 0. realizable { always g(o1[t]:sbf) }:tau & ${_one_tau}"
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification|%1: T"
 	REQUIRES sbf)
 add_repl_test(program_set-literal_calls_a_session_definition_nonempty
-	"g(x:sbf) := x = 1. realizable { always g(o1[t]:sbf) }:tau & ${_one}"
+	"g(x:sbf) := x = 1. realizable { always g(o1[t]:sbf) }:tau & ${_one_tau}"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification|%1: F"
 	REQUIRES sbf)
 add_repl_test(program_set-local_rule_calls_a_session_definition
-	"g(x:sbf) := x = 0. realizable { h(x:sbf) := g(x). always h(o1[t]:sbf) }:tau & ${_one}"
+	"g(x:sbf) := x = 0. realizable { h(x:sbf) := g(x). always h(o1[t]:sbf) }:tau & ${_one_tau}"
 	"%1: F[\r\n]" REQUIRES sbf)
 add_repl_test(program_set-run_calls_a_session_definition
 	"g(x:sbf) := x'. run 1 steps { always o1[t]:sbf = g(0:sbf) }:tau"
@@ -362,7 +372,7 @@ add_repl_test(program_set-complement_predicts_an_input_a_definition_reads
 	"w_ps0_d_a: the prediction of a" REQUIRES ltlsynt sbf)
 # One intersection is empty under the first definition of p and holds the
 # copier under the second: the answer follows the redefinition.
-set(_copier_meets_p "sat ${_copy} & { always p(o1[t]:sbf) }:tau = 0")
+set(_copier_meets_p "sat ${_copy_tau} & { always p(o1[t]:sbf) }:tau = 0")
 add_repl_test(program_set-intersection_after_a_redefinition
 	"p(x:sbf) := x = 0. ${_copier_meets_p}. p(x:sbf) := x = i1[t]:sbf. ${_copier_meets_p}."
 	"%1: T[\r\n].*%2: F[\r\n]"
@@ -385,7 +395,7 @@ add_repl_test(program_set-two_complements_over_definitions
 	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
 	REQUIRES ltlsynt sbf)
 add_repl_test(program_set-copier_included_in_a_definition
-	"p(x:sbf) := x = i1[t]:sbf. sat ${_copy} & { always p(o1[t]:sbf) }:tau' = 0"
+	"p(x:sbf) := x = i1[t]:sbf. sat ${_copy_tau} & { always p(o1[t]:sbf) }:tau' = 0"
 	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
 	REQUIRES ltlsynt sbf)
 # A constant over no input is decided as one specification; the streams of
@@ -405,19 +415,19 @@ add_repl_test(program_set-complement_of_an_output_only_a_definition_names
 	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
 	REQUIRES sbf)
 add_repl_test(program_set-input_only_a_local_definition_reads_keeps_the_warm_ups
-	"sat { always o1[t]:sbf = o1[t-1]:sbf }:tau & { p(x:sbf) := (i1[t]:sbf = x || [t > 0]). always p(1:sbf) }:tau = 0"
+	"sat { { always o1[t]:sbf = o1[t-1]:sbf }:tau } & { { p(x:sbf) := (i1[t]:sbf = x || [t > 0]). always p(1:sbf) }:tau } = 0"
 	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssert|Abort"
 	REQUIRES ltlsynt sbf)
 # realizable follows a redefinition too, and a definition of the session
 # can call another one.
-set(_p_meets_one "realizable { always p(o1[t]:sbf) }:tau & ${_one}")
+set(_p_meets_one "realizable { always p(o1[t]:sbf) }:tau & ${_one_tau}")
 add_repl_test(program_set-realizable_after_a_redefinition
 	"p(x:sbf) := x = 0. ${_p_meets_one}. p(x:sbf) := x = 1. ${_p_meets_one}."
 	"%1: F[\r\n].*%2: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification"
 	REQUIRES sbf)
 add_repl_test(program_set-literal_calls_a_chain_of_session_definitions
-	"p(x:sbf) := x = 0. q(x:sbf) := p(x). realizable { always q(o1[t]:sbf) }:tau & ${_one}"
+	"p(x:sbf) := x = 0. q(x:sbf) := p(x). realizable { always q(o1[t]:sbf) }:tau & ${_one_tau}"
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|plain specification"
 	REQUIRES sbf)
@@ -441,37 +451,37 @@ add_repl_test(program_set-input_free_literal_after_a_redefinition
 
 # a literal reads its definitions; a constant that holds a term is that term
 program_set_verdict(literal_with_a_definition
-	"realizable { g(x:sbf) := x = 0. always g(o1[t]:sbf) }:tau & ${_one}" F)
+	"realizable { { g(x:sbf) := x = 0. always g(o1[t]:sbf) }:tau } & ${_one}" F)
 program_set_verdict(constant_holding_a_complement
-	"realizable { ${_copy}' }:tau" T)
+	"realizable { ${_copy_tau}' }:tau" T)
 program_set_verdict(constant_holding_a_complement_meets_its_set
-	"realizable { ${_copy}' }:tau & ${_copy}" F)
+	"realizable { ${_copy_tau}' }:tau & ${_copy_tau}" F)
 # a constant that holds a term is decided by sat and normalize as by
 # realizable, and normalize prints a form that reads back
 program_set_verdict(sat_of_a_constant_holding_a_complement
-	"sat { ${_copy}' }:tau != 0" T)
+	"sat { ${_copy_tau}' }:tau != 0" T)
 program_set_verdict(sat_of_a_constant_holding_a_set_and_its_complement
-	"sat { ${_copy} & ${_copy}' }:tau != 0" F)
+	"sat { ${_copy_tau} & ${_copy_tau}' }:tau != 0" F)
 program_set_verdict(constant_holding_a_complement_is_the_complement
-	"sat { ${_copy}' }:tau = ${_copy}'" T)
+	"sat { ${_copy_tau}' }:tau = ${_copy_tau}'" T)
 add_repl_test(program_set-normalize_of_a_constant_holding_a_complement
-	"normalize { ${_copy}' }:tau"
+	"normalize { ${_copy_tau}' }:tau"
 	": { { always o1\\[t\\]:sbf = i1\\[t\\]:sbf }:tau' }:tau\n"
 	NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt sbf)
 add_repl_test(program_set-normalize_of_a_constant_holding_a_union
-	"normalize { ${_copy} | ${_one} }:tau"
+	"normalize { ${_copy_tau} | ${_one_tau} }:tau"
 	": { { always o1\\[t\\]:sbf = i1\\[t\\]:sbf }:tau\\|{ always o1\\[t\\]:sbf = 1 }:tau }:tau\n"
 	NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt sbf)
 # A complement over no input prints as the complement too: its main
 # `sometimes o1[t] != 0` is only the trace-level reading, and read back it
 # is a set without the copier, which the complement holds.
 add_repl_test(program_set-normalize_of_a_complement_over_no_input
-	"normalize ${_zero}'"
+	"normalize ${_zero_tau}'"
 	": { { always o1\\[t\\]:sbf = 0 }:tau' }:tau\n"
 	NO_TRACE FAIL_REGEX "UNKNOWN|Error|o1\\[t\\]:sbf != 0"
 	REQUIRES ltlsynt sbf)
 program_set_verdict(printed_complement_over_no_input_holds_the_copier
-	"realizable { { always o1[t]:sbf = 0 }:tau' }:tau & ${_copy}" T)
+	"realizable { { always o1[t]:sbf = 0 }:tau' }:tau & ${_copy_tau}" T)
 # control: the complement of a valid specification is empty whatever the
 # inputs, and prints as 0
 add_repl_test(program_set-normalize_of_an_empty_complement_over_no_input
@@ -479,7 +489,7 @@ add_repl_test(program_set-normalize_of_an_empty_complement_over_no_input
 	NO_TRACE FAIL_REGEX "UNKNOWN|Error|: [^\n]*:tau'" REQUIRES ltlsynt sbf)
 # a variable is no constant of the expression
 add_repl_test(program_set-variable_is_refused
-	"realizable x:tau | ${_copy}'"
+	"realizable x:tau | ${_copy_tau}'"
 	"a program-set expression is a Boolean combination of tau constants"
 	NO_TRACE NO_FAIL_REGEX REQUIRES sbf)
 # a literal that compares a stream with a constant of type tau is refused; a
@@ -491,13 +501,13 @@ add_repl_test(program_set-literal_comparing_a_stream_with_a_tau_constant_is_refu
 # a nested tau constant in a literal that reads an input, asked through a
 # comparison, is refused as clearly, not left as UNKNOWN
 add_repl_test(program_set-nested_tau_constant_in_a_comparison_is_refused_not_unknown
-	"sat { always i1[t] = { always o2[t] = 0 }:tau }:tau' != 0"
+	"sat { { always i1[t] = { always o2[t] = 0 }:tau }:tau }' != 0"
 	"this one holds a constant of type tau" NO_TRACE
 	FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt)
 add_repl_test(program_set-literal_comparison_of_tau_constants_is_decided
 	"realizable { { always o1[t] = 0 }:tau = 0 }:tau" ": F\n" NO_TRACE)
 add_repl_test(program_set-literal_comparison_of_tau_constants_complemented
-	"realizable { { always o1[t] = 0 }:tau = 0 }:tau'" ": T\n" NO_TRACE)
+	"realizable { { { always o1[t] = 0 }:tau = 0 }:tau }'" ": T\n" NO_TRACE)
 add_repl_test(program_set-ltl_names_the_selector_of_a_union
 	"ltl ${_copy} | ${_zero}'"
 	"w_ps0_b: the selector of a union, constant from before step 0" NO_TRACE
@@ -505,29 +515,29 @@ add_repl_test(program_set-ltl_names_the_selector_of_a_union
 
 # The programs for which some input sequence reaches χ are the complement
 # `{ always !χ }:tau'`: the table of `sometimes` over inputs, decided by sat
-set(_copier "{ always o1[t]:sbf = i1[t]:sbf }:tau")
+set(_copier "{ { always o1[t]:sbf = i1[t]:sbf }:tau }")
 program_set_verdict(sat_no_program_keeps_an_input
 	"sat { always i1[t]:sbf != 1 }:tau != 0" F)
 program_set_verdict(sat_some_input_sequence_reaches_one
-	"sat { always i1[t]:sbf != 1 }:tau' != 0" T)
+	"sat { { always i1[t]:sbf != 1 }:tau }' != 0" T)
 program_set_verdict(sat_copier_reaches_input_one
-	"sat (${_copier} & { always i1[t]:sbf != 1 }:tau') != 0" T)
+	"sat (${_copier} & { { always i1[t]:sbf != 1 }:tau }') != 0" T)
 program_set_verdict(sat_copier_reaches_output_one
-	"sat (${_copier} & { always o1[t]:sbf != 1 }:tau') != 0" T)
+	"sat (${_copier} & { { always o1[t]:sbf != 1 }:tau }') != 0" T)
 program_set_verdict(sat_copier_reaches_both_one
-	"sat (${_copier} & { always !(i1[t]:sbf = 1 && o1[t]:sbf = 1) }:tau') != 0" T)
+	"sat (${_copier} & { { always !(i1[t]:sbf = 1 && o1[t]:sbf = 1) }:tau }') != 0" T)
 program_set_verdict(sat_copier_and_its_complement
 	"sat (${_copier} & ${_copier}') != 0" F)
 program_set_verdict(sat_copier_meets_second_input
-	"sat (${_copier} & { always i2[t]:sbf != o1[t]:sbf }:tau') != 0" T)
+	"sat (${_copier} & { { always i2[t]:sbf != o1[t]:sbf }:tau }') != 0" T)
 
 # Two complements ask for two input sequences, one each: the copier of the
 # first input outputs 0 on one and 1 on another, however the term is
 # grouped. Without an input there is one run, and the pair is empty.
 # The streams keep their default type, tau.
-set(_first_copier "{ o3[0] = i1[0] }:tau")
-set(_not_zero "{ o3[0] != 0 }:tau'")
-set(_not_one "{ o3[0] != 1 }:tau'")
+set(_first_copier "{ { o3[0] = i1[0] }:tau }")
+set(_not_zero "{ { o3[0] != 0 }:tau }'")
+set(_not_one "{ { o3[0] != 1 }:tau }'")
 program_set_verdict(sat_two_complements_two_paths
 	"sat (${_first_copier} & ${_not_zero} & ${_not_one}) != 0" T)
 program_set_verdict(sat_two_complements_grouped_first
@@ -537,15 +547,15 @@ program_set_verdict(sat_two_complements_grouped_last
 program_set_verdict(sat_two_complements_without_input
 	"sat (${_not_zero} & ${_not_one}) != 0" F)
 program_set_verdict(sat_two_complements_kept_first_input
-	"sat ({ always (o3[t]:sbf = o3[t-1]:sbf && o3[0]:sbf = i1[0]:sbf) }:tau & { always o3[t]:sbf != 0 }:tau' & { always o3[t]:sbf != 1 }:tau') != 0" T)
+	"sat ({ { always (o3[t]:sbf = o3[t-1]:sbf && o3[0]:sbf = i1[0]:sbf) }:tau } & { { always o3[t]:sbf != 0 }:tau }' & { { always o3[t]:sbf != 1 }:tau }') != 0" T)
 
 # Meet distributes over join, and join over meet, when one operand reads an
 # input: (A | B) & C is (A & C) | (B & C). An audit once found the first law
 # false for these three constants; the dual of the two-complements cases
 # above was the only one pinned.
-set(_dist_a "{ o1[0] = 0 }:tau")
-set(_dist_b "{ o1[0] != 0 }:tau")
-set(_dist_c "{ o1[0] = i1[0] }:tau")
+set(_dist_a "{ { o1[0] = 0 }:tau }")
+set(_dist_b "{ { o1[0] != 0 }:tau }")
+set(_dist_c "{ { o1[0] = i1[0] }:tau }")
 set(_dist_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssertion|Aborted|Segmentation|: F[\r\n]")
 add_repl_test(program_set-meet_distributes_over_join
 	"valid ((${_dist_a} | ${_dist_b}) & ${_dist_c}) = ((${_dist_a} & ${_dist_c}) | (${_dist_b} & ${_dist_c}))"
