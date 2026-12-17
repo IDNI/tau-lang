@@ -927,6 +927,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	std::optional<ltl_aba_solution<node>> cached_solution;
 	/// Backs strategy_stale().
 	bool cached_solution_stale_ = false;
+	/// The step the Mealy machine with state the run plays started at in
+	/// its initial state: 0 unless a revision started it as a safety
+	/// formula (plan_data_game_update). Its warm-up is fixed at that step,
+	/// so reset() cannot restart it at step 0 and refuses.
+	int_t strategy_start_ = 0;
 
 	/// LA-N3: auxiliary output names (`o__ltl_s<k>__`) of the inner /
 	/// off-spine S operators from the pure-past compile-away, whose t=0
@@ -1076,6 +1081,10 @@ private:
 		/// The CTL* witness outputs (name, type id) the candidate adds;
 		/// update() registers them in the session's io context.
 		std::vector<std::pair<std::string, size_t>> witnesses;
+		/// The step a Mealy machine with state, which a revision
+		/// started as a safety formula, starts at in its initial state
+		/// (0 for any other plan); update() keeps it in strategy_start_.
+		int_t strategy_start = 0;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
