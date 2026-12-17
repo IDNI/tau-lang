@@ -534,3 +534,18 @@ add_repl_test(start_at_zero-always_statements_in_two_clauses_cnf_refused
 	"cnf ${_two_clauses} . sat %"
 	"${_derived_refused}"
 	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
+
+# ── a negated conjunction of always statements beside the same statements ───
+
+# Under the negation each always statement starts at step 0 as well, so the
+# formula reads (F o1 != 0 || F o2[t-1] != 0) && G o1 = 0 && G o2[t-1] = 0.
+# The two occurrences of o2[t-1] at step 0 stand for values of their own:
+# both true leave the formula satisfiable, so the choice decides it, and it
+# is refused naming the read, as the same formula typed in negation normal
+# form is.
+add_repl_test(start_at_zero-negated_conjunction_of_always_statements_refused
+	"sat !((G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)) && (G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)"
+	"o2\\[t-1\\][^\n]*reads? before step 0" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-negated_conjunction_of_always_statements_nnf_refused
+	"sat ((F o1[t]:sbf != 0) || (F o2[t-1]:sbf != 0)) && (G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)"
+	"o2\\[t-1\\][^\n]*reads? before step 0" FAIL_REGEX "${_zero_verdict}")
