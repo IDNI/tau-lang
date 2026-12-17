@@ -2298,10 +2298,25 @@ static std::string step_counter_minterm(const std::vector<std::string>& bits,
 	return body;
 }
 
+// The step `t` (@p back == 0) or `t - back` of an io variable spelled as
+// the parser reads it: the time variable `t` untyped, as type inference
+// leaves the index variable of every offset. build_io_time_offset types it
+// nat instead, and a moved atom spelled that way would neither equal the
+// formula's own atom over the same reads nor share its variables with the
+// formula's atoms when the pairs of atoms are checked for consistency,
+// which compare io variables as whole trees, type included.
+template <NodeType node>
+static tref time_step_as_read(int_t back) {
+	using tau = tree<node>;
+	tref tv = build_variable<node>("t", untyped_type_id<node>());
+	return back == 0 ? tv
+		: tau::get(tau::shift, tv, tau::get_num((size_t)back));
+}
+
 // ── step-counter encoding of positional atoms (max-position hoisting) ──
 // A binary step counter guards each hoisted conjunct C (collect_hoist_
 // conjuncts) at its own max position k_max: io_var x[j] in C becomes x[t]
-// (j==k_max) or x[t-(k_max-j)], reparsed as C', guarded by
+// (j==k_max) or x[t-(k_max-j)] on the tree, giving C', guarded by
 // G(minterm(k_max) -> C'). C' holds the instances of C at the steps its
 // clause asks, from @p hoist_starts (clause_start_of) on: a time constraint
 // has no effect before its clause starts.
@@ -2403,45 +2418,39 @@ static result<std::string> apply_step_counter_encoding(
 	// drop and repeat a name.
 	size_t next_prop_idx = atoms.size();
 
-	// Rewrites name[j] to name[t] (j==km) or name[t-(km-j)] textually, over
-	// every positional io_var found directly on `n` (not via `atoms`, which
-	// may already have dropped it for an earlier conjunct). A match must
-	// start a name: `o1[2]` inside `xo1[2]` is another stream.
-	auto relativize_text = [&](tref n, int_t km) -> result<tref> {
-		result<tref> rr;
-		std::string txt = tau::get(n).to_str();
-		auto name_char = [](char c) {
-			return std::isalnum((unsigned char)c) || c == '_';
-		};
+	// Rewrites name[j] to name[t] (j==km) or name[t-(km-j)] on the tree,
+	// over every positional io_var found directly on `n` (not via `atoms`,
+	// which may already have dropped it for an earlier conjunct). Only the
+	// step of each such variable changes, to the step as the parser reads
+	// it (time_step_as_read), so that the moved atom is spelled as every
+	// atom of the formula is: its stream, its side, its type and a member
+	// path stay as they are, and so does every other node of the atom,
+	// typed constants included, with no printing and reading back that a
+	// constant's printed form could fail. A weak mark (x[j*]) is dropped:
+	// the guard reads the atom only at step km, where x[t-(km-j)] is x[j],
+	// inside the trace, so the mark changes nothing there, and the parser
+	// spells the read at t without one.
+	auto relativize = [&](tref n, int_t km) -> tref {
+		subtree_map<node, tref> m;
 		for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>)) {
 			if (!is_io_initial<node>(v)) continue;
-			const std::string& vname = get_var_name<node>(v);
-			int_t j = get_io_time_point<node>(v);
-			std::string from = vname + "[" + std::to_string(j) + "]";
-			std::string to = (j == km) ? (vname + "[t]")
-			    : (vname + "[t-" + std::to_string(km - j) + "]");
-			size_t at = 0;
-			while ((at = txt.find(from, at)) != std::string::npos) {
-				if (at > 0 && name_char(txt[at - 1])) {
-					at += from.size();
-					continue;
-				}
-				txt.replace(at, from.size(), to);
-				at += to.size();
-			}
+			const int_t j = get_io_time_point<node>(v);
+			DBG(assert(j <= km);)
+			// variable > io_var > (var_name, offset > (step, [weak mark]))
+			const auto& var = tau::get(v);
+			const auto& io = tau::get(var.first());
+			const auto& off = tau::get(io.child(1));
+			trefs io_ch = io.get_children();
+			io_ch[1] = tau::get(off.value, time_step_as_read<node>(km - j));
+			trefs var_ch = var.get_children();
+			var_ch[0] = tau::get(io.value, io_ch);
+			m[v] = tau::get(var.value, var_ch);
 		}
-		typename tau::get_options opts;
-		opts.parse.start = tau::wff;
-		auto rel = rr.merge_take(tau::get(txt, std::move(opts)));
-		if (!rel) return rr;
-		if (!*rel) return rr.with_error(code::internal_error,
-			"step-counter encoding: the relativized atom does not parse",
-			{{label::value, truncate_for_message(txt)}});
-		// A bare wff parse leaves io_vars unclassified (transform_io_var
-		// later rejects that); resolve them here by name-prefix
-		// direction, the way build_carrier_eq_aux does.
-		return rr.with_value(resolve_io_vars<node>(
-			*definitions<node>::instance().get_io_context(), *rel));
+		tref rel = m.empty() ? n : rewriter::replace<node>(n, m);
+		// Each io_var classified by its registered stream or its name
+		// prefix, as every atom it is compared with below is.
+		return resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), rel);
 	};
 
 	auto drop_prop = [](std::vector<std::string>& props, const std::string& name) {
@@ -2624,9 +2633,7 @@ static result<std::string> apply_step_counter_encoding(
 		result<std::string> rr;
 		if (auto done = resolved_prop.find({ oi, km });
 			done != resolved_prop.end()) return rr.with_value(done->second);
-		auto rel_o = rr.merge_take(relativize_text(orig_pos_atoms[oi], km));
-		if (!rel_o) return rr;
-		tref rel = *rel_o;
+		tref rel = relativize(orig_pos_atoms[oi], km);
 
 		// Compare against a resolved COPY, not the stored tref:
 		// mutating atoms[k].first would break its match against this

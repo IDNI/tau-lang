@@ -74,6 +74,36 @@ add_repl_test(ltl_normalization-fixed_position_inside_longer_name
 	"realizable (always o1[2]:sbf = oo1[2]:sbf) && F(o1[t]:sbf != 0)"
 	": T" REQUIRES ltlsynt)
 
+# The step-counter encoding moves each fixed position of a hoisted conjunct
+# to the counter's step on the tree, typed constants and all, and a moved
+# atom equal to one the formula reads at step t shares its proposition.
+add_repl_test(ltl_normalization-fixed_position_typed_constant_in_branch
+	"realizable (i1[0]:bv[8] = 1 ? (o1[1]:bv[8] = {3}:bv[8]) : (o1[1] = 0)) && G F(o1[t] = 1)"
+	": T" REQUIRES bv ltlsynt)
+add_repl_test(ltl_normalization-fixed_position_typed_constant_product
+	"realizable (o1[1]:bv[8] < i1[0]:bv[8] * {3}:bv[8]) && G F(o1[t] = 1)"
+	": F" REQUIRES bv ltlsynt)
+add_repl_test(ltl_normalization-fixed_position_same_as_lookback_atom
+	"realizable (o1[1]:bv[8] = i1[0]:bv[8]) && G(o1[t] = i1[t-1])"
+	": T" REQUIRES bv ltlsynt)
+add_repl_test(ltl_normalization-fixed_position_against_lookback_atom
+	"realizable (o1[1]:bv[8] = i1[0]:bv[8] + {1}:bv[8]) && G(o1[t] = i1[t-1])"
+	": F" FAIL_REGEX "Error|: T|UNKNOWN" REQUIRES bv ltlsynt)
+# A moved atom is spelled as the formula's atoms are, its time variable
+# untyped, so the pair of atoms checked for consistency shares its
+# variables: o1[0] = i1[0]' and o1[t] = i1[t] at step 0 ask i1[0] = i1[0]'.
+add_repl_test(ltl_normalization-fixed_position_against_present_atom_sbf
+	"realizable (o1[0]:sbf = i1[0]:sbf') && G(o1[t]:sbf = i1[t]:sbf)"
+	": F" FAIL_REGEX "Error|: T|UNKNOWN" REQUIRES ltlsynt)
+# A weak fixed read moves to the plain read at the counter's step, where it
+# is inside the trace, and contradicts the formula's own lookback atom.
+add_repl_test(ltl_normalization-weak_fixed_position_against_lookback_atom
+	"realizable (o1[1*]:bv[8] = i1[0]:bv[8] + {1}:bv[8]) && G(o1[t] = i1[t-1])"
+	": F" FAIL_REGEX "Error|: T" REQUIRES bv ltlsynt)
+add_repl_test(ltl_normalization-fixed_position_two_back_typed_constant
+	"realizable (o1[2]:bv[8] != {3}:bv[8] * i1[0]:bv[8]) && G(o1[t]:bv[8] = i1[t-2]:bv[8] * {3}:bv[8])"
+	": F" REQUIRES bv ltlsynt)
+
 # `tau gen --aiger` writes the circuit of `spec`, then the case prints it.
 function(add_aiger_circuit_test name spec expected)
 	add_raw_repl_test(aiger-${name}

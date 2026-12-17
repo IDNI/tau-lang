@@ -5321,8 +5321,8 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		return nso.value().main->get();
 	}
 
-	// The bare-reparsed positional atom (apply_step_counter_encoding's
-	// relativized "o[t]") now registers as a real output stream, so a full
+	// The positional atom apply_step_counter_encoding relativizes
+	// to "o[t]" now registers as a real output stream, so a full
 	// stepped run succeeds, not just interpreter construction.
 	TEST_CASE("composed positional+temporal tree: safety formula, interpreter "
 	          "construction and a real stepped run all succeed") {
