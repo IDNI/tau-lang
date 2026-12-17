@@ -8,7 +8,7 @@
 # spellings, never decided, either naming the read at step 0 or, for a
 # statement the start at step 0 does not take yet beside a read back (an
 # implication, an always over a sometimes), as not supported.
-set(_split_pairs_verdict ": [TF]([\r\n]|$)|Assertion|Segmentation fault|terminate called")
+set(_split_pairs_verdict ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
 add_repl_test(always_split_pairs-01_joint "valid (G((o2[t-2] != 1) && (o1[t] != 1))) -> (G(o1[t] != 1))" "this statement beside a read before the current step is not supported yet" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-01_split "valid ((G(o2[t-2] != 1)) && (G(o1[t] != 1))) -> (G(o1[t] != 1))" "this statement beside a read before the current step is not supported yet" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-02_joint "valid (G((o1[t] != 0) && (o2[t-1] = 1))) -> (G(o1[t] != 0))" "this statement beside a read before the current step is not supported yet" FAIL_REGEX "${_split_pairs_verdict}")

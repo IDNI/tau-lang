@@ -125,38 +125,38 @@ add_repl_test(ltl_decisions-ltl_agrees_with_realizable
 add_repl_test(ltl_decisions-ltl_merged_always_warm_up
 	"ltl (G (o2[t-1] = 1)) && (G (o1[t] = 1)) && (T U (o1[t] = 0))"
 	"o2\\[t-1\\] at step 0 is a read before step 0|\nUNREALIZABLE"
-	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-realizable_merged_always_warm_up
 	"realizable (G (o2[t-1] = 1)) && (G (o1[t] = 1)) && (T U (o1[t] = 0))"
-	"o2\\[t-1\\] at step 0 is a read before step 0|: F([\r\n]|$)"
-	FAIL_REGEX ": T([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	"o2\\[t-1\\] at step 0 is a read before step 0|: F(\r|\n|$)"
+	FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # with o2[t-1] = 0 read by the until, the value at step 0 decides it:
 # refused under the rule as well
 add_repl_test(ltl_decisions-ltl_merged_always_warm_up_input
 	"ltl (G (o2[t-1] = 1)) && (G (i1[t-2] = o1[t])) && (T U (o2[t-1] = 0))"
 	"o2\\[t-1\\] at step 0 is a read before step 0"
-	FAIL_REGEX "REALIZABLE|UNKNOWN|: [TF]([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	FAIL_REGEX "REALIZABLE|UNKNOWN|: [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # o1 = 1 from step 0 against o1 = 0 again: UNREALIZABLE, or refused
 add_repl_test(ltl_decisions-ltl_merged_always_warm_up_bv
 	"ltl (G (o2[t-1]:bv[1] = 1)) && (G (o1[t]:bv[1] = o3[t-2]:bv[1])) && (G (o1[t]:bv[1] = 1)) && (T U (o1[t]:bv[1] = 0))"
 	"o2\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0|\nUNREALIZABLE"
-	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # (was: the explanation shows the one always part, a single G over both
 # bodies)
 add_repl_test(ltl_decisions-ltl_merged_always_one_clause
 	"ltl (G (o2[t-1] = 1)) && (G (o1[t] = 1)) && (T U (o1[t] = 0))"
 	"o2\\[t-1\\] at step 0 is a read before step 0|\nUNREALIZABLE"
-	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # A literal that reads back is not dropped as a tautology at step 0: the
 # read is refused there. (These kept the warm-up a clause is written with.)
 add_repl_test(ltl_decisions-ltl_written_warm_up_tautology
 	"ltl (G (o2[t] = 1 && o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))"
 	"o1\\[t-2\\] at step 0 is a read before step 0"
-	FAIL_REGEX "REALIZABLE|UNKNOWN|: [TF]([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	FAIL_REGEX "REALIZABLE|UNKNOWN|: [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-ltl_written_warm_up_tautology_own_always
 	"ltl (G (o2[t] = 1)) && (G (o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))"
 	"o1\\[t-2\\] at step 0 is a read before step 0"
-	FAIL_REGEX "REALIZABLE|UNKNOWN|: [TF]([\r\n]|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	FAIL_REGEX "REALIZABLE|UNKNOWN|: [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # a lookback-free always statement beside a sometimes with a lookback
 # still starts at step 0
 add_repl_test(ltl_decisions-ltl_always_beside_sometimes_lookback
