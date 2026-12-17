@@ -441,6 +441,9 @@ make_table_provider(const ltl_aba_solution<node>& given)
 	std::vector<size_t> in_ap_idx;
 	std::vector<std::pair<std::string, tref>> input_atoms;
 	for (auto& p : sol.input_props) {
+		// a past tester hidden from the system has no atom, and the
+		// strategy does not read it (hidden_tester_props)
+		if (p.starts_with(hidden_tester_prefix)) continue;
 		in_ap_idx.push_back(ap_index_of(prop_to_ap, p));
 		input_atoms.emplace_back(p, prop_to_atom.at(p));
 	}

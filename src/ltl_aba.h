@@ -754,7 +754,11 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  *
  * Strategy:
  *   - A formula with past operators is synthesized like any other, and the
- *     strategy the decision found is encoded below.
+ *     strategy the decision found is encoded below. Where a past operator
+ *     over a future operand reads an input, the game is the one of
+ *     is_ltl_aba_realizable: the system's testers first, and when they give
+ *     no strategy, the testers hidden from the system, the environment's
+ *     under their definitions; that strategy reads no tester.
  *   - Single-state Mealy strategies: extract the self-loop output constraint,
  *     wrap in always().
  *   - Multi-state Mealy strategies: encoded as a safety formula with auxiliary
@@ -783,10 +787,10 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * operators, which is otherwise returned as its own safety formula.
  * @param unrealizable Optional sink, set when a procedure deciding the
  * formula exactly (the data game, or an algebra's own synthesis) proves
- * that no strategy exists. A formula whose past operator over a future
- * operand reads an input leaves it unset: its tester is the system's
- * here, which must predict the input, so no game here decides it
- * (is_ltl_aba_realizable hides that tester from the system).
+ * that no strategy exists. Where a past operator over a future operand
+ * reads an input, only the game with the testers hidden from the system
+ * sets it: the system's own testers must predict the input, so their loss
+ * proves nothing (is_ltl_aba_realizable decides the same way).
  * @return {safety formula or nullptr, optional solution, unanchored
  * auxiliary output names}; an error when the strategy cannot be
  * synthesised or encoded as a safety formula and the data game gives none.

@@ -1884,13 +1884,18 @@ static int_t always_part_start(tref fm) {
 	return body_max_lookback<node>(fm);
 }
 
-/** @internal @copydoc ltl_to_safety_formula_full @endinternal */
+// The strategy of @p fm, the formula ltl_to_safety_formula_full plays
+// after its identities, as that function returns it, from the game whose
+// past testers over future operands are the system's (@p predicts: they
+// read an input, so they must predict it, and a loss proves nothing: it
+// neither sets @p unrealizable nor shows a counter-strategy) or, under
+// ltl_past_testers_by_environment, hidden from it.
 template <NodeType node>
-result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
+static result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
                   std::vector<std::string>>>
-ltl_to_safety_formula_full(tref fm,
+ltl_strategy_as_safety_formula(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
-	bool* unrealizable)
+	bool* unrealizable, bool predicts)
 {
 	using tau = tree<node>;
 	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
@@ -1903,46 +1908,9 @@ ltl_to_safety_formula_full(tref fm,
 		append_rejected_candidate(r, why, tau::get(fm).to_str(),
 			std::move(rep));
 	};
-	LOG_TRACE << "ltl_to_safety_formula_full/fm: " << LOG_FM(fm);
-	if (ltl_finite_routing())
-		return r.with_error(code::invalid_argument, "ltl-semantics finite "
-			"decides a specification over finite traces only; a run or "
-			"a program follows it over infinite traces, so it needs "
-			"ltl-semantics infinite");
+	// each pass decides on its own: a check the other pass left
+	// undecided does not keep this one's loss from refuting
 	ltl_verdict_scope verdict_scope;
-	ltl_undecided_checks_scope undecided_checks;
-	// The decision rewrites away the past operators over future operands
-	// that an identity removes (is_ltl_aba_realizable). Compiled, such an
-	// operator is a tester the system owns, which would have to predict
-	// the inputs: `(o1 = 1) W (O (G (i1 = 1)))` is realizable, as
-	// `(o1 = 1) W (G (i1 = 1))`, while its tester loses. The run plays the
-	// formula the decision decides. The identities that hold at every
-	// step, such as `O (G χ)` = `G χ`, apply wherever a clause starts.
-	// Those that hold at step 0 alone apply when the formula is played
-	// from step 0 and its always part starts there: a lookback there
-	// starts that part later, while a past operator in it still sees the
-	// steps before. A revision made later (ltl_played_from_later_step)
-	// gets only the every-step ones, as its decision does.
-	if (ltl_past_over_future_rewrite && tau::get(fm).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
-			&& past_operands_read_future<node>(t[0]); }))
-	{
-		const bool at_start = !ltl_played_from_later_step
-			&& always_part_start<node>(fm) == 0;
-		tref exact = rewrite_past_over_future<node>(fm, at_start);
-		if (exact != fm) {
-			LOG_DEBUG << "Past operators over future operands rewritten "
-				"away before synthesis: " << LOG_FM(exact);
-			fm = exact;
-		}
-	}
-	// The testers of a past operator over a future operand that no
-	// identity removed are the system's here, and must predict the
-	// inputs: a loss of this game proves nothing (is_ltl_aba_realizable
-	// decides with them hidden), so it neither sets @p unrealizable nor
-	// shows a counter-strategy.
-	const bool predicts = past_testers_predict_inputs<node>(fm);
 	if (predicts) unrealizable = nullptr;
 	ltl_witness_suppressed_scope quiet(predicts);
 
@@ -2026,7 +1994,7 @@ ltl_to_safety_formula_full(tref fm,
 	// A game the system loses shows `fm` unrealizable only when the system
 	// predicts no input: a past tester over the future of an input is the
 	// system's here, so its loss is a lower bound (is_ltl_aba_realizable,
-	// and `predicts` above, which leaves `unrealizable` null).
+	// and @p predicts, which leaves `unrealizable` null).
 	const bool loss_refutes = !predicts;
 	// With `data_strategy`, execution plays the strategy of the data game
 	// whenever that game decides the formula, in the order the
@@ -2157,6 +2125,90 @@ ltl_to_safety_formula_full(tref fm,
 		"always body " << LOG_FM(simplified);
 	return r.with_value(full_t{ tau::build_wff_always(simplified),
 		std::move(sol), {} });
+}
+
+/** @internal @copydoc ltl_to_safety_formula_full @endinternal */
+// The game of the strategy is the game of the verdict
+// (is_ltl_aba_realizable): where a past tester over a future operand reads
+// an input, the system's testers are tried first, and when they give no
+// strategy, the testers are hidden from the system, the environment's
+// under their definitions. The strategy of that game reads no tester, so
+// the run plays it on the streams alone, and every formula realizable
+// answers T for on that route has a strategy here.
+template <NodeType node>
+result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
+                  std::vector<std::string>>>
+ltl_to_safety_formula_full(tref fm,
+	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
+	bool* unrealizable)
+{
+	using tau = tree<node>;
+	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
+		std::vector<std::string>>;
+	result<full_t> r;
+	LOG_TRACE << "ltl_to_safety_formula_full/fm: " << LOG_FM(fm);
+	if (ltl_finite_routing())
+		return r.with_error(code::invalid_argument, "ltl-semantics finite "
+			"decides a specification over finite traces only; a run or "
+			"a program follows it over infinite traces, so it needs "
+			"ltl-semantics infinite");
+	ltl_verdict_scope verdict_scope;
+	ltl_undecided_checks_scope undecided_checks;
+	// The decision rewrites away the past operators over future operands
+	// that an identity removes (is_ltl_aba_realizable). Compiled, such an
+	// operator is a tester the system owns, which would have to predict
+	// the inputs: `(o1 = 1) W (O (G (i1 = 1)))` is realizable, as
+	// `(o1 = 1) W (G (i1 = 1))`, while its tester loses. The run plays the
+	// formula the decision decides. The identities that hold at every
+	// step, such as `O (G χ)` = `G χ`, apply wherever a clause starts.
+	// Those that hold at step 0 alone apply when the formula is played
+	// from step 0 and its always part starts there: a lookback there
+	// starts that part later, while a past operator in it still sees the
+	// steps before. A revision made later (ltl_played_from_later_step)
+	// gets only the every-step ones, as its decision does.
+	if (ltl_past_over_future_rewrite && tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
+			&& past_operands_read_future<node>(t[0]); }))
+	{
+		const bool at_start = !ltl_played_from_later_step
+			&& always_part_start<node>(fm) == 0;
+		tref exact = rewrite_past_over_future<node>(fm, at_start);
+		if (exact != fm) {
+			LOG_DEBUG << "Past operators over future operands rewritten "
+				"away before synthesis: " << LOG_FM(exact);
+			fm = exact;
+		}
+	}
+	const bool predicts = !ltl_past_testers_by_environment
+		&& past_testers_predict_inputs<node>(fm);
+	if (!predicts) return ltl_strategy_as_safety_formula<node>(fm,
+		data_strategy, synthesize, unrealizable, false);
+	auto owned = ltl_strategy_as_safety_formula<node>(fm, data_strategy,
+		synthesize, unrealizable, true);
+	if (owned.has_value() && (std::get<0>(owned.value())
+		|| (data_strategy && *data_strategy))) return owned;
+	if (data_strategy) *data_strategy = nullptr;
+	// The checks the system's testers left undecided belong to their game:
+	// they go with its report, under the rejected candidate below, and
+	// neither they nor the flag they set reach an UNKNOWN of the exact game.
+	report owned_report = std::move(owned).report();
+	take_undecided_checks(owned_report);
+	ltl_verdict_undecided = false;
+	struct environment_scope {
+		environment_scope() { ltl_past_testers_by_environment = true; }
+		~environment_scope() { ltl_past_testers_by_environment = false; }
+	} scope;
+	auto exact = r.merge_take(ltl_strategy_as_safety_formula<node>(fm,
+		data_strategy, synthesize, unrealizable, false));
+	// a loss or a failure of the system's testers proves nothing; after
+	// the exact game, which decides
+	append_rejected_candidate(r, "the testers as the system's, which must "
+		"predict the inputs", TAU_TO_STR(fm), std::move(owned_report));
+	if (!exact) return r;
+	LOG_DEBUG << "Past over future: the strategy of the testers hidden "
+		"from the system";
+	return r.with_value(std::move(*exact));
 }
 
 // ── ltl_explain ───────────────────────────────────────────────────────────────
