@@ -816,6 +816,38 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			// structurally equal
 			tref raw = thiz;
 			if (in_typed) thiz = stamp(infer_for_match(thiz));
+			// A formula and a set of programs never meet, also not
+			// through a substitution, whose result a fold (an
+			// absorbing 0) could hide from the inference below. A set
+			// replaces only a set; what replaces a set is a set or a
+			// bare 0, 1 or variable, which takes its type.
+			if (in_typed && is<node, tau::bf>(thiz)) {
+				// inferred alone, without defaults and without the
+				// session scope, so that nothing is recorded and an
+				// unannotated replacement stays untyped
+				report quiet;
+				tref w = infer_ba_types<node>(with, nullptr, nullptr,
+					{ .use_defaults = false, .diagnostics = &quiet })
+					.first;
+				const bool with_set = w && is_program_set_type<node>(
+					tau::get(w).get_ba_type());
+				const bool thiz_set = is_program_set_type<node>(
+					tau::get(thiz).get_ba_type());
+				const bool with_typed = tau::get(with).find_top(
+					[](tref c) { return tau::get(c).is(tau::typed)
+						|| tau::get(c).is(tau::ba_constant); });
+				if ((with_set && !thiz_set)
+					|| (thiz_set && !with_set && with_typed))
+				{
+					print_error(code::type_error, "Substitution "
+						"rejected: a formula of type tau and a set "
+						"of programs do not combine",
+						{{label::value, truncate_for_message(
+							tau::get(raw).to_str() + " / "
+							+ tau::get(with).to_str())}});
+					return nullptr;
+				}
+			}
 			// strip bf of variables so we match also quantifiers
 			const bool stripped = is<node, tau::bf>(thiz)
 				&& is_child<node, tau::variable>(thiz);
@@ -1342,10 +1374,17 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 
 	TAU_LOG_DEBUG << "Spec to decide by LTL synthesis: " << TAU_LOG_FM(value);
 
-	// A term of type tau is explained through its compiled expression: the
-	// hidden streams first, so the trace below can be read.
+	if (auto as_spec = program_set_as_specification<node>(value);
+		as_spec.has_error())
+	{
+		fail(as_spec);
+		return;
+	}
+	// A term of type tau, or a set of programs, is explained through its
+	// compiled expression: the hidden streams first, so the trace below
+	// can be read.
 	if (tau::get(value).is(tau::bf)
-		&& is_tau_type<node>(tau::get(value).get_ba_type()))
+		&& is_spec_type<node>(tau::get(value).get_ba_type()))
 	{
 		auto compiled = tau_api::program_set_compile(value);
 		if (!compiled.has_value()) { fail(compiled); return; }

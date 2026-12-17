@@ -834,6 +834,7 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	// (is_excluded_output).
 	bool hidden_streams = false;
 	if (tau::get(fm).is(tau::bf)) {
+		TAU_TRY_VOID(program_set_as_specification<Node>(fm));
 		TAU_TRY(auto expr, program_set_of_term<Node>(fm));
 		TAU_TRY(auto compiled, compile_program_set<Node>(expr));
 		auto& gctx = *definitions<Node>::instance().get_io_context();

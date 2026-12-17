@@ -121,19 +121,32 @@ struct program_set_compiled {
 /**
  * @brief The program-set expression a term of type tau spells: `{S}:tau`
  * is a literal, `'` the complement, `&` the intersection, `|` the union,
- * `^` the symmetric difference.
+ * `^` the symmetric difference. A constant of the type of the sets of
+ * programs (program_set_type.h) is the expression it holds.
  *
  * The term is read as written, so it has to be built with the construction
  * hooks off (use_hooks_guard): the hooks fold the Boolean operations of two
  * tau constants into one constant, where the structure is lost.
  * @tparam node Tree node type.
- * @param term A `bf` of type tau.
+ * @param term A `bf` of type tau, or of the sets of programs.
  * @return The expression, or an error naming the first subterm that is no
  * Boolean combination of tau constants, or a constant that carries
- * recurrence relations.
+ * recurrence relations, or a type error when the term joins a set of
+ * programs and a constant of type tau.
  */
 template <NodeType node>
 result<program_set_expr<node>> program_set_of_term(tref term);
+
+/**
+ * @brief The refusal of @p term as a specification to decide or play, when
+ * it is a set of programs and program_set_is_a_specification is false
+ * (program_set_type.h); no error otherwise.
+ * @tparam node Tree node type.
+ * @param term The specification or term given to realizable,
+ * unrealizable, unrealizable_core, ltl, run or gen.
+ */
+template <NodeType node>
+result<void> program_set_as_specification(tref term);
 
 /**
  * @brief The expression with every complement pushed to a literal.

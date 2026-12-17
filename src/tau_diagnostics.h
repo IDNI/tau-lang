@@ -58,6 +58,15 @@ struct messages {
 		= "an intersection of tau constants whose specifications start at "
 		  "different steps is decided with the start of each kept, and "
 		  "its program-set expression is refused";
+	static constexpr sv formula_and_program_set_do_not_combine
+		= "A formula of type tau and a set of programs do not combine: "
+		  "put braces around the formula, as in {{A}}, to make it a set "
+		  "of programs";
+	static constexpr sv no_variable_holds_a_program_set
+		= "No variable or stream holds a set of programs";
+	static constexpr sv program_set_is_no_specification
+		= "A set of programs is no specification to decide or run; ask "
+		  "whether it is empty with sat E != 0";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv built_value_failed_its_check = "The value the "

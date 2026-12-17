@@ -18,6 +18,7 @@
 #include "splitter_types.h"
 #include "splitter.h"
 #include "ba_reading.h"
+#include "program_set_type.h"
 
 // TODO (MEDIUM) fix proper types (alias) at this level of abstraction
 //
@@ -69,6 +70,16 @@ inline bool ba_complement_program() {
 /// Misses of the cached is_zero/is_one predicate (decisions computed rather
 /// than found), for tests and diagnostics.
 inline size_t tau_ba_predicate_misses = 0;
+
+/**
+ * @brief Which of the two types over specifications an element belongs to
+ * (program_set_type.h). A `formula` is typed `tau`; a `program_set` is a set
+ * of programs, typed program_set_type_name, written as braces around a
+ * closed term of type tau. A program set always has the program-set reading
+ * of its operators (ba_complement_program), also inside an interpreter
+ * activity.
+ */
+enum class tau_ba_kind : unsigned char { formula, program_set };
 
 // Check https://gcc.gnu.org/bugzilla/show_bug.cgi?id=102609 to follow up on
 // the implementation of "Deducing this" on gcc.
@@ -141,6 +152,26 @@ struct tau_ba {
 	/// Constructs the empty element, with a default `nso_rr` and no main
 	/// formula. `is_zero` and `is_one` read it as zero.
 	tau_ba();
+
+	/**
+	 * @brief Constructs an element of kind @p kind; the other arguments are
+	 * those of the constructor with a term (@p term may be null).
+	 */
+	tau_ba(tau_ba_kind kind, const rewriter::rules& rec_relations,
+		tref main, tref term);
+
+	/**
+	 * @brief The set of programs that satisfy the formula @p f on every
+	 * input: the element `{ {f} }`, of kind program_set. A set @p f is
+	 * returned as it is, with a type error noted (an operand of the wrong
+	 * type, which type inference refuses before any operation runs).
+	 */
+	static tau_ba<BAs...> lift(const tau_ba<BAs...>& f);
+
+	/// Whether the element is a set of programs (tau_ba_kind).
+	bool is_program_set() const {
+		return kind == tau_ba_kind::program_set;
+	}
 
 	/**
 	 * @brief Three-way comparison, memberwise over `nso_rr`.
@@ -254,12 +285,18 @@ struct tau_ba {
 
 	/**
 	 * @brief The program-set term the element came from (`{a}:tau & {b}:tau'`),
-	 * set by `~`, `|`, `+` and by `&` with such an operand outside the
-	 * trace reading (ba_complement_program); null for a plain constant. When the term
+	 * set by `~`, `|`, `+` and by `&` with such an operand on a program set
+	 * and, outside the trace reading (ba_complement_program), on a
+	 * formula; null for a plain constant. When the term
 	 * reads an input stream, `main` is only its trace-level reading and the
 	 * decisions compile the term (program_set.h); otherwise the two agree.
 	 */
 	const htref term;
+
+	/// The type of the element (tau_ba_kind). A program set holds a set
+	/// expression in `term`, or none when it is the set of one formula,
+	/// its main; its main is the trace-level reading, as for a formula.
+	const tau_ba_kind kind = tau_ba_kind::formula;
 
 private:
 };
@@ -367,14 +404,22 @@ result<bool> is_tau_closed(const tau_ba<BAs...>& fm);
 
 /**
  * @brief Parse @p src as a Tau spec constant; the result reports why on failure.
+ *
+ * With @p as_program_set, @p src is the body of braces around a closed term
+ * of type tau (program_set_type.h): the term is evaluated with the
+ * operators of formulas, and the constant is the set of programs of the
+ * formula it gives. Without, a body that is such a term beside a stream, a
+ * variable or an uninterpreted constant is refused.
  * @tparam BAs BA pack.
  * @param src Source string.
- * @return The constant, typed `tau`, or the parse errors.
+ * @param as_program_set Whether the constant is a set of programs.
+ * @return The constant, typed `tau` or as a set of programs, or the parse
+ * errors.
  */
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
-	parse_tau(const std::string& src);
+	parse_tau(const std::string& src, bool as_program_set = false);
 
 /**
  * @brief Print the NSO recurrence-relation of a `tau_ba` to @p os.
@@ -386,7 +431,7 @@ std::ostream& operator<<(std::ostream& os, const tau_ba<BAs...>& rs);
 
 } // namespace idni::tau_lang
 
-/// Hash for tau_ba: the hash of its `nso_rr` and of its term.
+/// Hash for tau_ba: the hash of its `nso_rr`, of its term and of its kind.
 template <typename... BAs>
 requires idni::tau_lang::BAsPack<BAs...>
 struct std::hash<idni::tau_lang::tau_ba<BAs...>> {
@@ -402,6 +447,7 @@ std::size_t std::hash<idni::tau_lang::tau_ba<BAs...>>::operator()(
 	std::uint64_t seed = rr_hash(f.nso_rr);
 	if (f.term && f.term->get())
 		idni::hash_combine(seed, tree<n>::get(f.term->get()).hash);
+	idni::hash_combine(seed, static_cast<std::uint64_t>(f.kind));
 	return static_cast<size_t>(seed);
 }
 
