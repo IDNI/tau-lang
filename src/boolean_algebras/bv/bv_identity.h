@@ -39,7 +39,7 @@ struct Trial {
 	std::vector<Op> program;
 	unsigned width = 0, work = 0, visits = 0;
 
-	static unsigned factorial_twos(unsigned n) { return n - std::popcount(n); }
+	static unsigned factorial_twos(unsigned n) { return n - unsigned(std::popcount(n)); }
 
 	// A difference at alpha is divisible by the product of alpha_i!.
 	// Its valuation bound is monotone, so discarded indices can never
@@ -108,7 +108,8 @@ struct Trial {
 		auto k = t.getKind();
 		if (k == K::CONST_BITVECTOR) {
 			uint64_t value = 0;
-			for (char c : t.getBitVectorValue(2)) value = value * 2 + (c - '0');
+			for (char c : t.getBitVectorValue(2))
+				value = value * 2 + uint64_t(c - '0');
 			auto twos = std::min(width, unsigned(std::countr_zero(value)));
 			program.push_back({k, twos, 0, 0, value});
 			return true;
@@ -310,6 +311,71 @@ struct Trial {
 		return true;
 	}
 
+	using Polynomial = std::vector<Word>;
+
+	Word word_mask() const { return ~Word(0) >> (64 - width); }
+
+	// In the binomial basis, multiplying by t sends b[j] to
+	// j * (b[j] + b[j-1]). Horner steps consume the monomials in place.
+	std::optional<bool> newton(Polynomial& p, size_t remaining) const {
+		const auto n = p.size();
+		for (size_t first = n - 1; first > 0; --first) {
+			if (n - first > remaining || Clock::now() >= deadline) return std::nullopt;
+			remaining -= n - first;
+			for (size_t j = first; j < n; ++j)
+				p[j] = (j - first + 1) * (p[j] + (j + 1 < n ? p[j + 1] : 0));
+		}
+		const Word mask = word_mask();
+		return std::any_of(p.begin(), p.end(), [mask](Word c) { return (c & mask) != 0; });
+	}
+
+	static void add_coefficients(Polynomial& a, const Polynomial& b, bool subtract) {
+		const Word sign = subtract ? Word(0) - 1 : 1;
+		if (a.size() < b.size()) a.resize(b.size());
+		for (size_t i = 0; i < b.size(); ++i) a[i] += sign * b[i];
+	}
+
+	static bool convolve(Polynomial& a, const Polynomial& b, size_t& remaining) {
+		auto pairs = a.size() * b.size();
+		if (pairs > remaining) return false;
+		remaining -= pairs;
+		Polynomial product(a.size() + b.size() - 1);
+		for (size_t i = 0; i < a.size(); ++i)
+			for (size_t j = 0; j < b.size(); ++j)
+				product[i + j] += a[i] * b[j];
+		a.swap(product);
+		return true;
+	}
+
+	std::optional<bool> univariate(size_t variable) const {
+		std::vector<Polynomial> stack;
+		// Charge coefficient pairs and Newton entries separately from grid work.
+		size_t remaining = budget;
+		for (const auto& op : program) {
+			if (Clock::now() >= deadline) return std::nullopt;
+			if (op.kind == K::CONSTANT) {
+				stack.push_back(op.a == variable ? Polynomial{0, 1} : Polynomial{0});
+				continue;
+			}
+			if (op.kind == K::CONST_BITVECTOR) {
+				stack.push_back({op.value});
+				continue;
+			}
+			if (op.kind == K::BITVECTOR_NEG) {
+				for (auto& c : stack.back()) c = 0 - c;
+				continue;
+			}
+			auto& a = stack[stack.size() - 2];
+			auto& b = stack.back();
+			if (op.kind == K::BITVECTOR_MULT) {
+				if (!convolve(a, b, remaining)) return std::nullopt;
+			} else add_coefficients(a, b, op.kind == K::BITVECTOR_SUB);
+			stack.pop_back();
+		}
+		add_coefficients(stack.front(), stack.back(), true);
+		return newton(stack.front(), remaining);
+	}
+
 	std::optional<bool> project(size_t left) const {
 		std::vector<Row> rows;
 		unsigned degree, bits;
@@ -324,7 +390,11 @@ struct Trial {
 		auto admit = [&](const Point&) {
 			return ++count <= cap && Clock::now() < deadline;
 		};
-		if (!walk(axes, 0, degree, bits, x, admit)) return std::nullopt;
+		if (!walk(axes, 0, degree, bits, x, admit)) {
+			// With one pivot every observable value is attained on this axis.
+			if (axes.size() == 1) return univariate(axes.front().variable);
+			return std::nullopt;
+		}
 		std::optional<bool> answer = false;
 		auto evaluate = [&](const Point& p) {
 			if (Clock::now() >= deadline) answer = std::nullopt;
@@ -353,7 +423,7 @@ struct Trial {
 
 	std::optional<bool> differs_at(const Point& x, size_t left) const {
 		// Reducing modulo 2^64 and then taking the low w bits is exact.
-		const uint64_t mask = ~uint64_t(0) >> (64 - width);
+		const uint64_t mask = word_mask();
 		std::array<uint64_t, slots> values{};
 		size_t i = 0;
 		for (const auto& op : program) {

@@ -224,5 +224,53 @@ TEST_SUITE("Polynomial disequalities") {
 		auto shifted = add(p, mul(c(2), xs.back()));
 		CHECK(check(mul(shifted, shifted), mul(p, p)) == true);
 	}
+
+	TEST_CASE("a projected product can vanish with a nonzero leading coefficient") {
+		for (unsigned w : {63u, 64u}) {
+			cvc5::TermManager tm;
+			auto s = tm.mkBitVectorSort(w);
+			auto x = tm.mkConst(s, "x"), y = tm.mkConst(s, "y");
+			auto check = [&](unsigned n, bool repeat_zero, Term rhs) {
+				std::vector<Term> factors;
+				for (unsigned i = 0; i < n; ++i) {
+					if (!i || (repeat_zero && i % 16 == 0)) factors.push_back(x);
+					else factors.push_back(tm.mkTerm(Kind::BITVECTOR_SUB,
+						{x, tm.mkBitVector(w, i)}));
+				}
+				auto p = tm.mkTerm(Kind::BITVECTOR_MULT, factors);
+				auto lhs = tm.mkTerm(Kind::BITVECTOR_ADD, {y, p});
+				auto q = tm.mkTerm(Kind::DISTINCT, {lhs, rhs});
+				return decide(q, Clock::time_point::max());
+			};
+			// 64! has 63 factors of two. At width 64 the first mismatch is x=64.
+			CHECK(check(64, false, y) == (w == 64));
+			if (w != 64) continue;
+			// Replacing roots divisible by 16 with zero saves slots. For 16 | x
+			// the first four powers of two contribute 33+17+9+5 = 64 factors.
+			// Otherwise the valuations are unchanged. 65! has 63 twos and 66! has 64.
+			CHECK(check(65, true, y) == true);
+			CHECK(check(66, true, y) == false);
+			CHECK_FALSE(check(67, true, y).has_value());
+			// With y still present, testing only x would accept a false identity.
+			CHECK_FALSE(check(66, true, tm.mkBitVector(w, 0)).has_value());
+		}
+	}
+
+	TEST_CASE("symbolic products still respect the work limit") {
+		using trial = idni::tau_lang::bv_identity::Trial;
+		cvc5::TermManager tm;
+		auto x = tm.mkConst(tm.mkBitVectorSort(64), "x");
+		auto power = [&](size_t n) {
+			return tm.mkTerm(Kind::BITVECTOR_MULT, std::vector<Term>(n, x));
+		};
+		auto check = [&](Term a, Term b) {
+			return decide(tm.mkTerm(Kind::DISTINCT, {a, b}), Clock::time_point::max());
+		};
+		auto neg = tm.mkTerm(Kind::BITVECTOR_NEG, {power(32)});
+		CHECK(check(power(64), tm.mkTerm(Kind::BITVECTOR_MULT, {neg, neg})) == false);
+		// Both expressions fill the program. The second needs more coefficient
+		// products than the budget allows, even before conversion to differences.
+		CHECK_FALSE(check(power(trial::slots / 2), tm.mkBitVector(64, 0)).has_value());
+	}
 }
 } // namespace

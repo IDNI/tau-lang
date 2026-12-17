@@ -7,12 +7,14 @@ import statistics
 import subprocess
 import sys
 import time
+from functools import reduce
+
+
+def formula(w, names, expr, q="all"):
+    return " ".join(f"{q} {v}:bv[{w}]" for v in names) + " (" + expr + ")"
 
 
 def cases():
-    def formula(w, names, expr, q="all"):
-        return " ".join(f"{q} {v}:bv[{w}]" for v in names) + " (" + expr + ")"
-
     # Each identity follows by expansion in the word ring.
     for w in (9, 10, 64):
         yield f"square-{w}", formula(w, "xy", f"(x+y)*(x+y)=x*x+{{2}}:bv[{w}]*x*y+y*y"), True, True
@@ -32,6 +34,32 @@ def cases():
     yield "affine-32", formula(32, "x", "x+x={2}:bv[32]", "ex"), True, False
 
 
+def boundary_cases():
+    # Eight symbols, but the quartic observes only their sum.
+    names = "abcdefgh"
+    p = reduce(lambda x, y: f"({x}+{y})", names)
+    fourth = reduce(lambda x, y: f"({x}*{y})", [p] * 4)
+    for k in (63, 62):
+        eq = f"({{{1 << k}}}:bv[64]*({fourth}-{p}))={{0}}:bv[64]"
+        yield f"scaled-{k}", formula(64, names, eq), k == 63, True
+    yield "unscaled-32", formula(32, names, f"{fourth}={p}"), False, True
+
+    # Balance the tree so the degree can reach the grid limit before the depth limit.
+    def product(xs):
+        if len(xs) == 1:
+            return xs[0]
+        mid = len(xs) // 2
+        return f"({product(xs[:mid])}*{product(xs[mid:])})"
+
+    # See docs/bv_identity.md for the repeated zero roots and the factorial bounds.
+    for w, n in ((63, 64), (64, 64), (64, 65), (64, 66)):
+        roots = [0 if n > 64 and i % 16 == 0 else i for i in range(n)]
+        factors = [f"(a-{{{i}}}:bv[{w}])" if i else "a" for i in roots]
+        name = f"fall-{w}" if n == 64 else f"roots-{n}"
+        eq = f"({product(factors)}+b)=b"
+        yield name, formula(w, "ab", eq), w == 63 or n == 66, True
+
+
 def limit():
     cap = 1536 << 20
     resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
@@ -40,9 +68,12 @@ def limit():
 def main(binary, selected):
     out = csv.writer(sys.stdout)
     out.writerow(["case", "pair", "mode", "expected", "answer", "api_ns", "decisions", "process_ns", "source"])
-    if set(selected) - {k for k, *_ in cases()}:
+    workloads = list(cases())
+    if selected:
+        workloads.extend(boundary_cases())
+    if set(selected) - {k for k, *_ in workloads}:
         sys.exit("unknown case")
-    for name, src, sat, eligible in cases():
+    for name, src, sat, eligible in workloads:
         if selected and name not in selected:
             continue
         expected = "sat" if sat else "unsat"
