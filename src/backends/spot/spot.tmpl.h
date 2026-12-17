@@ -1386,21 +1386,36 @@ inline result<std::string> synthesize_game(const std::string& formula,
 	if (!game.has_value()) why = ltlsynt_give_up(game.report());
 	if (!why) return game;
 	// the construction gave up on the formula: the game is that of the
-	// next one that does not, with a warning
+	// next one that does not, with a warning. As in synthesize, each
+	// construction that gave up is a rejected candidate, its errors
+	// warnings, so that a later failure (the time limit of the request, a
+	// missing tool) or the give-up of every construction still tells which
+	// ones refused the game and why.
+	const char* gave_up = "ltlsynt gave no verdict with this construction";
 	const auto next_algos = constructions_after_give_up(algo);
+	result<std::string> r;
+	append_rejected_candidate(r, gave_up, construction_name(algo),
+		std::move(game).report());
 	for (const auto& a : next_algos) {
 		auto next = synthesize_game_once(names.formula, names.ins,
 			names.outs, budget, a, names.unobservable, names.original);
-		if (!next.has_value() && ltlsynt_give_up(next.report())) continue;
-		if (next.has_value())
+		if (!next.has_value() && ltlsynt_give_up(next.report())) {
+			append_rejected_candidate(r, gave_up, construction_name(a),
+				std::move(next).report());
+			continue;
+		}
+		if (next.has_value()) {
 			next.warning(give_up_warning(algo, *why, "game", a));
-		return next;
+			// the game is this construction's: why the ones before it
+			// gave up stays in the report, for a reprint, and no print
+			// shows it
+			hide_rejected_candidates(r.report(),
+				[](const std::string&) {});
+		}
+		auto answer = r.merge_take(std::move(next));
+		if (!answer) return r;
+		return r.with_value(std::move(*answer));
 	}
-	result<std::string> r;
-	// the give-up as a warning, as in synthesize
-	report gave_up = std::move(game).report();
-	gave_up.demote_errors_to_warnings();
-	r.append(std::move(gave_up));
 	return r.with_error(code::internal_error,
 		all_gave_up_error(algo, next_algos, *why));
 }
