@@ -295,6 +295,38 @@ add_multiline_repl_test(constant_solve-run_with_a_block_whose_condition_the_data
 	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0).\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|o\\[[0-9]\\] *:= [^0]|o\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf)
+# The same block beside an output, `o1 & {...} != 0`, is left in the
+# specification: no condition of the block alone is given. The run plays the
+# game, as `realizable` decides it: the game reads the condition the block
+# places on c, c = 0, as the condition of the classes of o1, the run takes
+# c := 0, puts it into the block and plays (the run was refused while
+# `realizable` answered T). Under `always`, o1 is never 0 (F).
+set(_block_beside_output "o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0")
+set(_block_beside_output_fail "block of the specification|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
+add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_eventually
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] *:= [^\r\n]+[\r\n].*o1\\[1\\] *:= "
+	STDIN "run 2 steps F(${_block_beside_output}).\\nq\\nq\\n"
+	FAIL_REGEX "${_block_beside_output_fail}"
+	REQUIRES ltlsynt sbf)
+# Only c = 1 keeps the block nonempty (i1 & c' = 0 for every i1 asks
+# c' = 0), so the value comes from the condition, not from a default.
+add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_takes_one
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := (\\{ )?1( \\})?[\r\n].*o1\\[0\\] *:= [^\r\n]+[\r\n].*o1\\[1\\] *:= "
+	STDIN "run 2 steps F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf' = 0) }:tau != 0).\\nq\\nq\\n"
+	FAIL_REGEX "${_block_beside_output_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := (\\{ )?0"
+	REQUIRES ltlsynt sbf)
+add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_always
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] *:= [^\r\n]+[\r\n].*o1\\[1\\] *:= "
+	STDIN "run 2 steps G(${_block_beside_output}).\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= F[\r\n]|${_block_beside_output_fail}"
+	REQUIRES ltlsynt sbf)
+# Control: beside <:c> != 0 no value of c keeps the block nonempty, and the
+# run answers that the specification is unrealizable, with no step.
+add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_no_value_works
+	"unrealizable"
+	STDIN "run 2 steps G(${_block_beside_output} && <:c>:sbf != 0).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|o1\\[[0-9]\\] *:=|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt sbf)
 # An update takes the order of its values from its own input, not from
 # another input of its step that names the same constants in the other
 # order (review 4: d first, from i2, and so d = 0, e = 1), nor from one that

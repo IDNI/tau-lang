@@ -2601,21 +2601,20 @@ result<interpreter<node>>
 	// A `{ }` block of the specification that reads an uninterpreted
 	// constant is replaced, when its comparison is built, by the condition
 	// it places on the constant, which the run's choice of the values reads
-	// with the rest. A block whose condition is not given is left, and a
-	// value chosen without it could break the block's requirement: such a
-	// run is refused (block_left_reading_constant).
+	// with the rest. A block whose condition is not given is left
+	// (block_left_reading_constant), and a value chosen without it could
+	// break the block's requirement. Such a specification is played by the
+	// game, as `realizable` decides it (block_route): the data game reads
+	// the condition the block places on the constant as the condition of a
+	// class (class_code), the values are chosen from those the game is won
+	// for, and they are put into the blocks too, so the game played with
+	// them decides the blocks with no constant left free. A value that
+	// broke a block would leave that game lost, and the run without a
+	// program, never one that breaks the specification.
 	// (A program-set expression is a block itself; its parameters are
 	// compiled, program_set.h.)
-	if (tref block = tau::get(spec).is(tau::bf) ? nullptr
-		: block_left_reading_constant<node>(spec))
-		return r.with_error(code::unsupported_operation,
-			"a `{ }` block of the specification reads an uninterpreted "
-			"constant, and the condition the block places on the "
-			"constant is not given (the block reads it with streams and "
-			"is nonempty for some values only, or stands as a value "
-			"rather than in a comparison with 0); a run would choose "
-			"the value without it, so the specification is not executed",
-			{{label::value, truncate_for_message(TAU_TO_STR(block))}});
+	const bool block_route = !tau::get(spec).is(tau::bf)
+		&& block_left_reading_constant<node>(spec) != nullptr;
 	// the order the constants occur in as written, the order their values
 	// are printed in
 	// the values of the constants are chosen from this text: the
@@ -2798,7 +2797,9 @@ result<interpreter<node>>
 	// Handle G(phi_A) && G(phi_B) with different BA types:
 	// the normalizer merges them into G(phi_A && phi_B) which breaks on mixed
 	// types.  Normalize each G formula independently then combine.
-	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route) {
+	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route
+		&& !block_route)
+	{
 		auto get_g_body = [](tref c) -> tref {
 			const auto& ct = tree<node>::get(c);
 			if (!ct.has_child()) return nullptr;
@@ -2866,7 +2867,9 @@ result<interpreter<node>>
 	// Skip the safety-pipeline normalizer for a formula the game will
 	// handle: ltl_to_safety_formula_full below applies its own LTL-specific
 	// transform, so the general normalizer must not touch spec first.
-	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route) {
+	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route
+		&& !block_route)
+	{
 		TAU_TRY(tref nr, normalizer<node>(spec));
 		spec = nr;
 		LOG_DEBUG << "Normalized spec: " << LOG_FM(spec);
@@ -2889,7 +2892,7 @@ post_normalization:
 	std::optional<ltl_aba_solution<node>> ltl_sol;
 	std::vector<std::string> since_aux_anchor;
 	if (realizability_has_game_operators<node>(spec) || witness_ltl_route
-		|| counter_route || disjunction_route)
+		|| counter_route || disjunction_route || block_route)
 	{
 		// An uninterpreted constant is one value for the whole run, chosen
 		// once, before the first input, as `realizable` decides it (README
@@ -2897,9 +2900,14 @@ post_normalization:
 		// values from those the game is won for (ltl_constants_condition)
 		// and then plays the specification with the values in it: no
 		// step chooses a constant again, and nothing of the constant is
-		// left for a step to read.
-		if (game_constants.empty() && tau::get(spec).find_top(is_uconst<node>))
-		{
+		// left for a step to read. A constant a left `{ }` block reads
+		// (block_route) is one of them: the game reads the condition the
+		// block places on it, and its value is put into the block too.
+		auto reads_constants = [&](tref fm) {
+			return tau::get(fm).find_top(is_uconst<node>)
+				|| (block_route && block_reading_constant<node>(fm));
+		};
+		if (game_constants.empty() && reads_constants(spec)) {
 			auto cond_r = ltl_constants_condition<node>(spec);
 			tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
 			if (!cond || tau::get(cond).equals_F()) {
@@ -2927,7 +2935,8 @@ post_normalization:
 			// every constant of the specification gets a value; one the
 			// condition leaves free gets its type's default
 			TAU_TRY(game_constants, choose_constant_values<node>(cond,
-				constants_of<node>(spec)));
+				block_route ? constants_deep<node>(spec)
+					: constants_of<node>(spec)));
 		}
 		// also when the step-counter route comes back with the
 		// specification as given
@@ -2936,13 +2945,15 @@ post_normalization:
 			subtree_map<node, tref> values;
 			for (const auto& [c, v] : game_constants)
 				values.emplace(c->get(), v->get());
-			spec = rewriter::replace<node>(spec, values);
+			spec = block_route
+				? read_chosen_constants_deep<node>(spec, values)
+				: rewriter::replace<node>(spec, values);
 			LOG_DEBUG << "The specification the run plays, with the "
 				"values of its constants: " << LOG_FM(spec);
 		}
 		// choose_constant_values gives every constant of the
 		// specification a value
-		if (tau::get(spec).find_top(is_uconst<node>))
+		if (reads_constants(spec))
 			return r.with_assert_check_error(code::internal_error,
 				"an uninterpreted constant of the specification got no "
 				"value before the first step");
@@ -3117,7 +3128,8 @@ post_normalization:
 		}
 		auto full = by_game ? std::move(*by_game)
 			: ltl_to_safety_formula_full<node>(spec, &data_strategy,
-				counter_route || disjunction_route, &unrealizable);
+				counter_route || disjunction_route || block_route,
+				&unrealizable);
 		// The whole spec gives no strategy: the parts are tried second, as
 		// the verdict tries them, and play when each gives one. The whole
 		// is then a rejected candidate; otherwise its answer stands, and

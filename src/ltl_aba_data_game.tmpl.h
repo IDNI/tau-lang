@@ -808,9 +808,6 @@ struct code_window {
 	// class of condition i exists exactly when it holds, which the rigid
 	// variable cond_var(i) stands for (class_code)
 	bool constants = false;
-	// whether a class code reads a constant inside a `{ }` block
-	// (class_code)
-	bool block_constants = false;
 	std::vector<htref> conditions;
 	// per uninterpreted constant a comparison over modular streams reads
 	// (its bf node), the conditions of its bits, least significant first
@@ -1370,7 +1367,6 @@ static bool class_code(code_window& w, size_t s,
 	}
 	if (constants) {
 		w.constants = true;
-		w.block_constants = w.block_constants || in_block;
 		x.condition = std::move(conditions);
 	}
 	return true;
@@ -5360,14 +5356,6 @@ static result<data_game_verdict> solve_data_game_once(
 			// such a game is won with no strategy, and is not solved again
 			// on the formulas for one
 			if (won) constants_won = true;
-			// `run` executes no specification whose `{ }` block reads a
-			// constant beside streams (make_interpreter), so a game won
-			// for a condition such a block places has no program to play;
-			// a self-check reads this as a strategy not built
-			if (won && wins && *wins && win.block_constants)
-				note_missing("the game was won for a condition on the "
-					"uninterpreted constants that a `{ }` block reads, "
-					"and `run` executes no such block");
 			auto b = keep_codes && decided && *wins
 				? build(codes, [&] { return codes.declined
 					? "a move reads past the code window"
