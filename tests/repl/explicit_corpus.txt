@@ -50,11 +50,10 @@ sat F refused | h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)
 
 # eighth and ninth reviews: a formula with a definition call is refused
-# The next two are F: the calls expand to [t<0] && o2[t]=0, and [t<0] holds
+# The next one is F: the call expands to [t<0] && o2[t]=0, and [t<0] holds
 # at no step. Since #359 the REPL shifts a formula that calls a definition
-# once the calls are expanded; before, it read these two as T.
+# once the calls are expanded; before, it read this one as T.
 sat F refused | h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))
-sat F refused | h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 # The next three are F as well: each call expands to [t<0], which holds at no step
 sat F refused | g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat F refused | h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
@@ -65,7 +64,6 @@ sat F refused | h(x):=all y:tau y=x. G h(y)
 sat T refused | p(x:sbf):=x=0. x!=0 && p(0:sbf)
 sat F refused | keep(x:bv[1]):=T. keep(o1[t]:bv[1]) && o1[t]!=0 && o1[t]!=1
 sat T refused | h(x):=F. h(x):=T. G h(0)
-sat F refused | k(0):=F. k(x):=T. G k(0&1)
 sat T refused | h(x):=x. F([t=0] && h(o1[t-1])=o1[t-1])
 # A { } constant whose specification reads back is refused, a covered read
 # too: today the specification starts at its deepest read, and so does
