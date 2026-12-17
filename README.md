@@ -436,7 +436,13 @@ program to the requested path. The program makes the moves `run` makes. When
 carries that machine if it has at most `--compile-max-table-edges` edges (400
 by default) and every constant of its atoms can be written in C++ (`sbf`, `bv`
 and `qlt` constants can); otherwise the program executes the embedded
-specification as `run` does, and a warning says why.
+specification as `run` does, and a warning says why. When `run` builds no
+program for the spec, the program carries the machine of the strategy of the
+game that decides it, at any size (`--compile-max-table-edges 0` refuses it),
+with a warning; with no such machine, `gen` answers as `realizable` does: an
+unrealizable spec is UNREALIZABLE, a decision without a verdict gives its own
+error, which names its cause, and a realizable one gets an error that names
+why no strategy can be played.
 
 ```sh
 # 1. Write a spec (mirror-input example).
