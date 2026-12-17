@@ -128,6 +128,48 @@ add_repl_test(normalize_cmd-hooks_wff_equiv-06_x_equiv_negx_eq_f "normalize (x =
 add_repl_test(normalize_cmd-hooks_wff_equiv-07_negx_equiv_x_eq_f "normalize !(x = 0) <-> (x = 0)" ": F")
 add_repl_test(normalize_cmd-hooks_wff_lt_lteq-03_lt_self_eq_f    "normalize x < x"                ": F")
 add_repl_test(normalize_cmd-hooks_wff_lt_lteq-04_lteq_self_eq_t  "normalize x <= x"               ": T")
+# A flat chain of `<->` or `^^` is one exclusive or of its operands: each
+# operand that occurs twice cancels, and the 13 (15) `<->` of the chains
+# below leave T. The expansion of `a <-> b` reads both operands twice, so
+# without the flattening the chain grew to about 2^n leaves. The
+# parenthesized chain is the control: each pair folds to T where it is built.
+add_repl_test(normalize_cmd-equiv_chain_flat_14
+	"normalize x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0 <-> x5 = 0 <-> x6 = 0 <-> x7 = 0 <-> x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0 <-> x5 = 0 <-> x6 = 0 <-> x7 = 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-equiv_chain_flat_16
+	"normalize x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0 <-> x5 = 0 <-> x6 = 0 <-> x7 = 0 <-> x8 = 0 <-> x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0 <-> x5 = 0 <-> x6 = 0 <-> x7 = 0 <-> x8 = 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-equiv_chain_parenthesized_14
+	"normalize (x1 = 0 <-> x1 = 0) <-> (x2 = 0 <-> x2 = 0) <-> (x3 = 0 <-> x3 = 0) <-> (x4 = 0 <-> x4 = 0) <-> (x5 = 0 <-> x5 = 0) <-> (x6 = 0 <-> x6 = 0) <-> (x7 = 0 <-> x7 = 0)"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-xor_chain_flat_14
+	"normalize x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0 ^^ x5 = 0 ^^ x6 = 0 ^^ x7 = 0 ^^ x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0 ^^ x5 = 0 ^^ x6 = 0 ^^ x7 = 0"
+	": F" TIMEOUT 20)
+# A negated operand flips the parity: !a <-> b <-> a <-> b is F in any grouping.
+add_repl_test(normalize_cmd-equiv_chain_negated_operand
+	"normalize !(x1 = 0) <-> x2 = 0 <-> x1 = 0 <-> x2 = 0"
+	": F" TIMEOUT 20)
+# Of a <-> b <-> c <-> a <-> b only c is left.
+add_repl_test(normalize_cmd-equiv_chain_one_left_holds
+	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x1 = 0 <-> x2 = 0) && x3 = 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-equiv_chain_one_left_fails
+	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x1 = 0 <-> x2 = 0) && x3 != 0"
+	": F" TIMEOUT 20)
+# Four distinct operands are rebuilt as a balanced chain: with all four
+# true the three `<->` hold; with one false they fail.
+add_repl_test(normalize_cmd-equiv_chain_four_distinct_holds
+	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-equiv_chain_four_distinct_fails
+	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 != 0"
+	": F" TIMEOUT 20)
+add_repl_test(normalize_cmd-xor_chain_four_distinct_holds
+	"sat (x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 != 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-xor_chain_four_distinct_fails
+	"sat (x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0"
+	": F" TIMEOUT 20)
 
 # quantifiers -- normalized verdict (assertion 2; raw form is in history_cmd)
 add_repl_test(normalize_cmd-quantifiers-ex_01_ex_x_x_eq_0        "normalize ex x x=0."             ": T")
