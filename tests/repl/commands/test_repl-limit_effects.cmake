@@ -119,15 +119,24 @@ add_repl_test(limit_effect-sometimes_reading_back_to_the_last
 	FAIL_REGEX "%[0-9]+: F" TIMEOUT 60 REQUIRES bv)
 # A literal is at most 1073741823, so the cases above stop at the parser.
 # A fixed step and a lookback of that size still reach the last time point
-# together.
+# together. The spec is refused with the time point it needs and the
+# limit; it used to add that the specification could not be decided, as
+# if a search had stopped without its result.
 add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point_in_range
 	"sat always o1[t]:bv[1] = (o1[t-1073741823]:bv[1] ^ o1[1073741823]:bv[1])"
 	"needs time point 2147483648, past 2147483647" NO_TRACE
-	FAIL_REGEX "%1: [TF]" TIMEOUT 60 REQUIRES bv)
+	FAIL_REGEX "%1: [TF]|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 add_repl_test(limit_effect-sometimes_reading_back_to_the_last_in_range
 	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes o1[t-1073741823]:bv[1] = 1)"
 	"needs time point [0-9]+, past 2147483647|%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%[0-9]+: F" TIMEOUT 60 REQUIRES bv)
+	FAIL_REGEX "%[0-9]+: F|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+# A forward read is a lookback from a later step: o1[t+1073741823] =
+# o1[t-1073741823] reads 2147483646 steps back from step 2147483646 on,
+# and the search after that step asks 2147483648. The same refusal.
+add_repl_test(limit_effect-forward_read_and_lookback_past_the_last_time_point
+	"sat always o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]"
+	"needs time point 2147483648, past 2147483647" NO_TRACE
+	FAIL_REGEX "%1: [TF]|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 
 # Definition expansion, recurrence enumeration and rewriting have no step cap:
 # they end with their result, with an error that blames the definitions, or

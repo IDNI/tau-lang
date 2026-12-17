@@ -320,8 +320,9 @@ TEST_CASE("the witness order distinguishes nlang values with identical literal t
 }
 
 // The walks over a formula (printing, decomposing atoms, reading a parse
-// tree) must not use a stack frame per nesting level: a spec can nest a
-// formula far deeper than the stack allows.
+// tree) and its destruction must not use a stack frame per nesting level:
+// a spec can nest a formula far deeper than the stack allows. Each deep
+// formula here is freed by its destructor at the end of its scope.
 namespace {
 
 constexpr size_t nlang_deep = 200000;
@@ -332,22 +333,6 @@ std::string nlang_repeat(const std::string& s, size_t n) {
 	r.reserve(s.size() * n);
 	for (size_t i = 0; i != n; ++i) r += s;
 	return r;
-}
-
-// Frees a deep formula and empties @p f. The destructor of a shared_ptr
-// chain recurses once per level, so a test frees the chain from the top
-// instead and leaves only nodes some other handle still holds.
-void nlang_drop_deep(nlang_ba::fptr& f) {
-	std::vector<nlang_ba::fptr> todo;
-	todo.push_back(std::move(f));
-	f = nullptr;
-	while (!todo.empty()) {
-		nlang_ba::fptr n = std::move(todo.back());
-		todo.pop_back();
-		if (!n || n.use_count() > 1) continue;
-		for (auto* c : { &n->inner, &n->lhs, &n->rhs })
-			if (*c) todo.push_back(std::move(*c));
-	}
 }
 
 // The node of the nonterminal @p nt, for a parse tree built by hand.
@@ -372,21 +357,18 @@ TEST_CASE("nlang: to_string prints a formula nested 200000 deep") {
 	for (size_t i = 0; i != nlang_deep; ++i) f = F::mk_not(std::move(f));
 	CHECK(f->to_string() == nlang_repeat("not (", nlang_deep) + "a"
 		+ nlang_repeat(")", nlang_deep));
-	nlang_drop_deep(f);
 
 	f = F::mk_atom("a");
 	for (size_t i = 0; i != nlang_deep; ++i)
 		f = F::mk_and(std::move(f), F::mk_atom("b"));
 	CHECK(f->to_string() == nlang_repeat("(", nlang_deep) + "a"
 		+ nlang_repeat(") and (b)", nlang_deep));
-	nlang_drop_deep(f);
 
 	f = F::mk_atom("a");
 	for (size_t i = 0; i != nlang_deep; ++i)
 		f = F::mk_or(F::mk_atom("c"), std::move(f));
 	CHECK(f->to_string() == nlang_repeat("(c) or (", nlang_deep) + "a"
 		+ nlang_repeat(")", nlang_deep));
-	nlang_drop_deep(f);
 }
 
 TEST_CASE("nlang: decomposing atoms walks a formula nested 200000 deep") {
@@ -407,8 +389,6 @@ TEST_CASE("nlang: decomposing atoms walks a formula nested 200000 deep") {
 	auto d = nlang_decompose_atoms(f);
 	REQUIRE(d.has_value());
 	CHECK(d.value()->to_string() == expected);
-	nlang_drop_deep(d.value());
-	nlang_drop_deep(f);
 }
 
 TEST_CASE("nlang: eval reads a parse tree nested 200000 deep") {
@@ -445,6 +425,4 @@ TEST_CASE("nlang: eval reads a parse tree nested 200000 deep") {
 	auto got = nlang_eval_parse_tree(P::tree::traverser(f));
 	REQUIRE(got != nullptr);
 	CHECK(got->to_string() == fm->to_string());
-	nlang_drop_deep(got);
-	nlang_drop_deep(fm);
 }

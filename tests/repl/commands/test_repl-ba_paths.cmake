@@ -9,7 +9,8 @@ include(add_repl_test)
 include(tau_repl_pack)
 
 # nlang with no API key: the structural folds decide what they can, and any
-# other question is UNKNOWN, never a default answer.
+# other question is the configuration error that names the key, never a
+# default answer and never UNKNOWN.
 set(_ba_paths_no_key TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
 	TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=)
 add_repl_test(ba_paths-nlang_structural_folds_without_a_key
@@ -26,21 +27,21 @@ add_repl_test(ba_paths-nlang_type_warns_that_it_is_defunct
 	"solve x:nlang < {it rains}:nlang && x != 0"
 	"nlang is defunct: do not rely on it"
 	NO_FAIL_REGEX ENV ${_ba_paths_no_key} REQUIRES nlang)
-set(_nlang_no_key_unknown "UNKNOWN: the nlang oracle gave no answer \\(no API key")
-add_repl_test(ba_paths-nlang_open_constant_without_a_key_is_unknown
-	"n {it rains}:nlang" "${_nlang_no_key_unknown}" NO_FAIL_REGEX
+set(_nlang_no_key "the nlang oracle has no API key: set nlang-api-key")
+add_repl_test(ba_paths-nlang_open_constant_without_a_key_names_the_key
+	"n {it rains}:nlang" "${_nlang_no_key}" FAIL_REGEX "UNKNOWN"
 	ENV ${_ba_paths_no_key})
 # a contradiction the structure does not show is not taken as satisfiable
-add_repl_test(ba_paths-nlang_contradiction_without_a_key_is_unknown
+add_repl_test(ba_paths-nlang_contradiction_without_a_key_names_the_key
 	"sat {it rains and it does not rain}:nlang != 0"
-	"${_nlang_no_key_unknown}" FAIL_REGEX "%1: T" ENV ${_ba_paths_no_key})
+	"${_nlang_no_key}" FAIL_REGEX "%1: T|UNKNOWN" ENV ${_ba_paths_no_key})
 # asked several times, printed once
-add_raw_repl_test(ba_paths-nlang_unknown_printed_once
-	"env TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL= TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT= ${TAU_RUN} -c false -B false -e 'sat {it rains and it does not rain}:nlang != 0' 2>&1 | grep -c 'UNKNOWN'; echo end"
+add_raw_repl_test(ba_paths-nlang_missing_key_printed_once
+	"env TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL= TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT= ${TAU_RUN} -c false -B false -e 'sat {it rains and it does not rain}:nlang != 0' 2>&1 | grep -c 'has no API key'; echo end"
 	"^1\nend" NO_FAIL_REGEX REQUIRES nlang)
 add_repl_test(ba_paths-nlang_stronger_statement_without_a_key
 	"solve x:nlang < {it rains}:nlang && x != 0"
-	"${_nlang_no_key_unknown}" FAIL_REGEX "x := " ENV ${_ba_paths_no_key})
+	"${_nlang_no_key}" FAIL_REGEX "x := |UNKNOWN" ENV ${_ba_paths_no_key})
 
 # nlang against tests/repl/stubs/nlang_llm/server.py, which serves one mode
 # on a free loopback port and points tau at it. Its header lists the modes
@@ -60,12 +61,35 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 	add_nlang_stub_test(openai_world openai ""
 		"n {it rains and it pours}:nlang. n {a square circle exists}:nlang. n {it is always so}:nlang. n {it rains or it pours}:nlang. n {mind the braces}:nlang"
 		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0[\r\n].*: 1[\r\n].*{ \\(it rains\\) or \\(not \\(it pours\\)\\) }:nlang.*{ mind the braces }:nlang")
+	# a decomposition with one malformed node is not taken in part: the
+	# statement stays one atom, which is kept, so it is asked once
+	add_nlang_stub_test(malformed_decomposition_keeps_the_statement openai ""
+		"n {it rains unless it pours}:nlang. n {it rains unless it pours}:nlang"
+		"{ it rains unless it pours }:nlang"
+		FAIL_REGEX "Error|\\(it rains\\) or|stub: decompose it rains unless it pours[\r\n].*stub: decompose it rains unless it pours[\r\n]")
+	# braces in the prose before the object do not hide it
+	add_nlang_stub_test(braces_before_the_decomposition openai ""
+		"n {it rains plus it pours}:nlang"
+		"{ \\(it rains\\) and \\(it pours\\) }:nlang")
+	# a reply cut at the endpoint's own length limit (openai sends no
+	# nlang-max-tokens) is no answer; a reply cut at nlang-max-tokens is the
+	# user's limit, tested below
+	add_nlang_stub_test(reply_cut_at_the_length_limit_is_unanswered length ""
+		"n {it rains and it pours}:nlang"
+		"the nlang oracle did not answer the question \\(the reply holds no answer: the reply stopped with length"
+		FAIL_REGEX "{ \\(it rains\\) and \\(it pours\\) }|UNKNOWN")
 	# a reply with no yes or no is no answer, and is not kept: the second
 	# question is asked again
-	add_nlang_stub_test(answer_without_yes_or_no_is_unknown openai ""
+	add_nlang_stub_test(answer_without_yes_or_no_is_no_answer openai ""
 		"n {i am unsure}:nlang. n {i am unsure}:nlang"
-		"stub: empty i am unsure[\r\n].*stub: empty i am unsure[\r\n].*UNKNOWN: the nlang oracle gave no answer \\(the reply is neither yes nor no"
-		NO_FAIL_REGEX)
+		"stub: empty i am unsure[\r\n].*stub: empty i am unsure[\r\n].*the nlang oracle did not answer the question \\(the reply is not a plain yes or no"
+		FAIL_REGEX "UNKNOWN")
+	# a reply that begins with no and goes on is not a no: the oracle did
+	# not answer, so the next question (is it a tautology) is never asked
+	add_nlang_stub_test(hedged_answer_is_no_answer openai ""
+		"n {a hedge grows}:nlang"
+		"stub: empty a hedge grows[\r\n].*the nlang oracle did not answer the question \\(the reply is not a plain yes or no"
+		FAIL_REGEX "stub: universal a hedge grows|UNKNOWN")
 	# a statement cannot close the quotes around it in a prompt
 	add_nlang_stub_test(statement_with_quotes_reaches_the_oracle_whole openai ""
 		"n {it's a 'square circle' \\\"really\\\"}:nlang"
@@ -80,13 +104,14 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 		"x := { \\(it rains\\) and \\(\\(it rains\\) and \\(not \\(it rains heavily\\)\\)\\) }:nlang"
 		FAIL_REGEX "Error|stub: stronger it rains[\r\n].*stub: stronger it rains[\r\n]|stub: decompose it rains[\r\n].*stub: decompose it rains[\r\n]")
 	# a stronger statement that trims to nothing is no answer
-	add_nlang_stub_test(stronger_statement_of_dots_is_unknown openai ""
+	add_nlang_stub_test(stronger_statement_of_dots_is_no_answer openai ""
 		"solve x:nlang < {count the dots}:nlang && x != 0"
-		"UNKNOWN: the nlang oracle gave no answer \\(the reply is empty"
-		FAIL_REGEX "x := ")
-	# every reply that holds no answer is UNKNOWN, never a constant
-	set(_no_answer "UNKNOWN: the nlang oracle gave no answer \\(")
-	set(_decided "{ \\(it rains\\) and \\(it pours\\) }")
+		"the nlang oracle did not answer the question \\(the reply is empty"
+		FAIL_REGEX "x := |UNKNOWN")
+	# every reply that holds no answer is an error that says so, never a
+	# constant and never UNKNOWN
+	set(_no_answer "the nlang oracle did not answer the question \\(")
+	set(_decided "{ \\(it rains\\) and \\(it pours\\) }|UNKNOWN")
 	add_nlang_stub_test(http_status_is_unanswered status:503 ""
 		"n {it rains and it pours}:nlang"
 		"${_no_answer}the endpoint answered HTTP 503"
@@ -107,10 +132,21 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 		"n {it rains and it pours}:nlang"
 		"${_no_answer}the reply holds no answer: the reply stopped with refusal"
 		FAIL_REGEX "${_decided}")
-	add_nlang_stub_test(timeout_is_unanswered slow "--nlang-http-timeout 1"
+	# a request that nlang-http-timeout stops, and a reply cut at
+	# nlang-max-tokens, reached a limit the user set, which the error names
+	set(_limit_reached "was reached before the nlang oracle answered")
+	set(_timeout_reached
+		"the time limit nlang-http-timeout \\(1 s\\) ${_limit_reached}")
+	add_nlang_stub_test(timeout_is_the_users_limit slow
+		"--nlang-http-timeout 1"
 		"n {it rains and it pours}:nlang"
-		"${_no_answer}the request failed: Timeout was reached"
-		FAIL_REGEX "${_decided}" TIMEOUT 120)
+		"${_timeout_reached}"
+		FAIL_REGEX "${_decided}|did not answer the question" TIMEOUT 120)
+	add_nlang_stub_test(reply_cut_at_max_tokens_is_the_users_limit maxtokens
+		"--nlang-max-tokens 64"
+		"n {it rains and it pours}:nlang"
+		"the token limit nlang-max-tokens \\(64\\) ${_limit_reached}"
+		FAIL_REGEX "${_decided}|did not answer the question" TIMEOUT 120)
 	# nlang-http-timeout is a time limit the user sets. The program of the
 	# verdict asks the oracle at step 0, so the self-check meets that limit
 	# there, and the answer is the limit's own error, as for any time limit
@@ -118,7 +154,7 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 	add_nlang_stub_test(self_check_meets_the_timeout slow
 		"--nlang-http-timeout 1"
 		"sat !(T S (o1[t]:nlang != {it rains}:nlang))"
-		"${_no_answer}the request failed: Timeout was reached"
+		"${_timeout_reached}"
 		FAIL_REGEX "contradicts itself|%1: [TF]" TIMEOUT 120
 		REQUIRES ltlsynt)
 endif()

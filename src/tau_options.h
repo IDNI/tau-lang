@@ -175,7 +175,7 @@ inline const option_set tau_core_option_set{ {
 		"satisfiable verdict; a violated clause, a run that stops before "
 		"them, or a program that cannot be built is an internal error, "
 		"but for a verdict decided on the parts that share no output, "
-		"whose whole program run cannot express: then the program of "
+		"whose whole program run refuses: then the program of "
 		"each part is run, and the verdict stands with a warning; "
 		"a formula that looks back as many steps or more is not checked, "
 		"with a warning (0 = no check)" },
@@ -242,9 +242,9 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ ltl_fixed_step_split_max_bits_param },
 		"over finite traces only: widest bitvector whose later fixed "
 		"step, compared with step t inside since or trigger, is split "
-		"into its values; a wider one is refused there. Over infinite "
-		"traces such a fixed step always reads a held copy (0 = never "
-		"split, at most "
+		"into its values; a wider one, and any other type, reads a held "
+		"copy there, as every fixed step does over infinite traces (0 = "
+		"never split, at most "
 		+ std::to_string(ltl_fixed_step_split_bits_cap) + ")" },
 	{ "ltl-max-game-aps", "ltl",
 		std::size_t{ ltl_max_game_aps_param },
@@ -420,8 +420,10 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-fixed-step-split-max-bits",
 		ltl_fixed_step_split_max_bits_param,
 		ranged_count_codec{ 0, ltl_fixed_step_split_bits_cap }, hook));
+	// 0 reads 30 (ltl_max_game_aps); a value above 30 is refused rather
+	// than run as 30, so the value `get` shows is the one in force.
 	TAU_TRY_VOID(repo.bind("ltl-max-game-aps", ltl_max_game_aps_param,
-		hook));
+		ranged_count_codec{ 0, 30 }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
 		word_set_codec{ "ltl-semantics", { "infinite", "finite" },
 			"infinite" },

@@ -500,7 +500,11 @@ tref scope_bare_clauses(tref fm);
  * For a command line (defer_past_forward_shift) a formula with such a
  * clause, a formula that calls a definition, and the body of a definition
  * are returned as written, for the command that takes the formula to shift
- * once its calls are expanded.
+ * once its calls are expanded. A starred lookback `x[t-k*]` becomes the
+ * plain `x[t-k]` where its comparison, or the body of the always statement
+ * that holds it, reads k or more steps back with a plain read, so that its
+ * clause starts at step k or later all the same; an error for any other
+ * starred lookback, and for a starred negative position `x[-k*]`.
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);

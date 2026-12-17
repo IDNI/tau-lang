@@ -115,6 +115,40 @@ inline void print_env_counter_strategy_witness(report& rep,
 		{{label::value, props + neg.value().hoa}});
 }
 
+// For `explain`: the counter-strategy of an unrealizable verdict that the
+// ltlsynt game above did not give (@p found, with @p text the strategy), or
+// why the route that gave the verdict has none (@p text the reason). Only
+// the report takes it: ltl-witness prints the counter-strategies of ltlsynt
+// alone (README). The route that decides a verdict reports after every
+// attempt it replaced, so `explain` reads the last such node of the report.
+inline void report_env_counter_strategy(report& rep, bool found,
+	const std::string& text)
+{
+	if (ltl_witness_suppressed || !ltl_witness_into_report) return;
+	const std::string_view key = found ? "environment counter-strategy"
+		: "no environment counter-strategy";
+	rep.info(key, {{label::value, text}});
+}
+
+// Whether @p rep holds a counter-strategy of the environment, or why there
+// is none (print_env_counter_strategy_witness, report_env_counter_strategy).
+inline bool reports_env_counter_strategy(const report& rep) {
+	for (const auto& d : rep.nodes()) {
+		const auto& k = rep.str(d.key);
+		if (k == "environment counter-strategy"
+			|| k == "no environment counter-strategy") return true;
+	}
+	return false;
+}
+
+// The counter-strategy of a specification with no model: whatever the
+// inputs, no outputs satisfy it, so any play of the environment wins.
+inline void report_counter_strategy_of_no_model(report& rep) {
+	report_env_counter_strategy(rep, true, "any inputs: the specification "
+		"is unsatisfiable, so no outputs satisfy it whatever inputs the "
+		"environment gives");
+}
+
 // ltl-export-strategy hoa|dot: print the winning strategy to stderr.
 // ltl-export-strategy-file <path>: also write the HOA text to that
 // (persistent, user-named) path; a write failure is a report warning, not
@@ -264,8 +298,9 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 	// LT-7: a backend failure (not on PATH, timeout watchdog,
 	// usage error, no recognized verdict line) is forwarded as an error
 	// here, never read as a decided UNREALIZABLE.
+	const synthesis_options opts = ltlsynt_options(input_props);
 	auto asked = synthesize(ltl_formula, input_props, output_props,
-		timeout_sec, ltlsynt_options(input_props));
+		timeout_sec, opts);
 	const bool unnamed = !asked.has_value()
 		&& ltlsynt_failure_unnamed(asked.report());
 	auto verdict_opt = r.merge_take(std::move(asked));
@@ -283,6 +318,18 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 			input_props, output_props, legend, timeout_sec);
 		return r.with_value(std::make_pair(false, std::string()));
 	}
+
+	// REALIZABLE with no strategy: ltl-verify-strategy rejected the
+	// strategy of every construction (synthesize warns which). Every
+	// caller reads the strategy of this call (it is parsed, then run or
+	// checked against the data), so the formula is refused, and the
+	// strategy ltlsynt gave is not used unchecked.
+	if (opts.check && verdict.hoa.empty())
+		return r.with_error(code::unsupported_operation, "ltlsynt "
+			"answered REALIZABLE, but gave no strategy that satisfies the "
+			"formula, and tau decides and runs this formula from a "
+			"strategy: the formula is refused (with ltl-verify-strategy "
+			"false the strategy of ltlsynt is used unchecked)");
 
 	TAU_TRY_VOID(bound_strategy(verdict.hoa, ltl_formula, input_props,
 		output_props, timeout_sec));

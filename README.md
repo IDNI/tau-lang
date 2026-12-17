@@ -1277,9 +1277,13 @@ negated formula, which for a large one takes far longer than synthesis.
 A strategy that fails is not used: ltlsynt is asked again with its other
 constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), and the
 first strategy that satisfies the formula is taken. When none does, ltlsynt
-has answered REALIZABLE without a strategy that shows it, and the command
-ends with an internal error, never with UNKNOWN. So does a check that cannot
-be made; a missing `ltlfilt`, `ltl2tgba` or `autfilt` is a configuration
+has answered REALIZABLE without a strategy that shows it: a warning names
+the constructions whose strategy was rejected, and the command, which
+decides and runs the formula from a strategy, refuses the formula, never
+with UNKNOWN; with the check off the strategy of ltlsynt is used unchecked.
+Should another construction (`sd` aside, which answers UNREALIZABLE for some
+realizable formulas) answer UNREALIZABLE, the command ends with an internal
+error. So does a check that cannot be made; a missing `ltlfilt`, `ltl2tgba` or `autfilt` is a configuration
 error. A command that reaches its time or memory limit during the check
 answers that limit. The report counts rejected strategies as
 `ltlsynt_rejected_strategies`, and the further launches of ltlsynt as
@@ -1508,7 +1512,12 @@ the update, they give way to it. A revised specification whose strategy
 another procedure gives as a safety formula (a `qlt` update such as
 `always o1[t]:qlt = {5}:qlt`, which the algebra's own synthesis decides),
 and which the game does not decide, runs as that formula from the revision
-step on, unless the strategy has more than one state. If the game refutes
+step on. A strategy with more than one state starts in its initial state at
+the revision step, as one of a specification does at step 0; `reset` then
+refuses, since that machine cannot start at step 0. A strategy whose past
+operators need anchors at step 0, a candidate that names the state streams
+of a strategy, and a compositional run, which plays strategies of the game
+only, are refused with the reason. If the game refutes
 every candidate, the run refuses the update. If the run cannot decide
 an LTL candidate, it stops and reports the reason.
 Otherwise `run` executes the strategy of (4) and (5), as a safety formula
@@ -1583,7 +1592,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-alg` | `auto` (the default abstraction and the data game) | Deprecated. `A`, `B` and `D` print a one-time warning. `A` and `B` have no effect and route as `auto`; `D` asks the data game first, then routes as `auto`, with the same verdict. Any other word is an error. |
 | `ltl-hoa-max-states` | 4194304 (2^22) | No effect: a state count of an `ltlsynt` HOA above the length of its text is a garbled header, and no number decides whether a HOA is read. |
 | `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
-| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses as a program it cannot express (an unsupported operation). The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` does not support the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). 0 = no check. |
+| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses (an unsupported operation): as a program it cannot express, or as a game whose strategy fails `ltl-verify-strategy` with every construction of ltlsynt. The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` refuses the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
@@ -1598,13 +1607,13 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
 | `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. On a REPL line a path that contains a dot must be quoted: `set spot-bin "/path/.tau/x"`; unquoted, the `.` ends the command and the rest runs as a new statement. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
-| `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd`, `ps` and `ds`; a construction that fails leaves the game to the next, and its error is a warning once one gives the game. `sd` is asked as `acd`, with a warning: with it, Spot 2.16.3 answers UNREALIZABLE for some realizable formulas, and builds for them a game the environment wins. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. Any other word is an error. |
-| `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
+| `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd`, `ps` and `ds`; a construction that fails leaves the game to the next, and its error is a warning once one gives the game. `sd` is asked as `acd`, with a warning: with it, Spot 2.16.3 answers UNREALIZABLE for some realizable formulas, and builds for them a game the environment wins. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. When every construction gives up, the command fails with an error that says so: the number of acceptance sets is fixed when Spot is built (its `--enable-max-accsets`, 32 by default), and a Spot built with the patches of the Tau package and a larger `--enable-max-accsets`, given as `spot-bin`, may decide the formula. Any other word is an error. |
+| `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). With `no`, when every construction gives up on the formula for want of acceptance sets, each is asked again with the decomposition on, which solves the parts of the formula that share no output one by one; the verdict is then that of the decomposed call, with a warning. The parity game of the data game is never decomposed. Any other word is an error. |
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
-| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, the command ends with an internal error, never with UNKNOWN (see [Strategy verification](#strategy-verification)). |
+| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, a warning names the constructions rejected and the command, which needs the strategy, refuses the formula, never with UNKNOWN (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat` (unless `ltl-simplification` is a SAT level), and a strategy still above it is used, with a warning; the verdict never depends on it (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of the deprecated qlt semantic revision of `pwr-semantic`, whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
-| `ltl-fixed-step-split-max-bits` | 2 | Over finite traces only: the widest bitvector whose later fixed step, compared with step `t` inside `S` or `T`, is split into its values; each bit doubles the cases, and a wider one is refused there. Over infinite traces such a fixed step always reads a held copy, and the option has no effect (0 = never split, at most 16; a larger value is an error). |
+| `ltl-fixed-step-split-max-bits` | 2 | Over finite traces only: the widest bitvector whose later fixed step, compared with step `t` inside `S` or `T`, is split into its values; each bit doubles the cases, and a wider one, or one of any other type, reads a held copy there. Over infinite traces such a fixed step always reads a held copy, and the option has no effect (0 = never split, at most 16; a larger value is an error). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
@@ -1699,9 +1708,13 @@ Tau tree and infers its types. When a command reads a value of type
 `tau` during a run or an API call parses text, the parser stops reading
 at the command's limit and the command reports that limit. The parser
 itself finishes its error report for a text it stopped reading and its
-parse tree for a text it read in full. The memory the reading
-takes is not counted: the memory of a command is what it adds once it is
-read.
+parse tree for a text it read in full. A spec file read by a run (its
+setup), `tau gen` or `tau compile` counts the same: its reading is part of
+the time of the command that reads it, and tau stops reading it once the
+reading alone has taken the time limit, and answers `time limit reached`
+(on Windows and in WebAssembly, the limit is checked between chunks of the
+file). The memory the reading takes is not counted: the memory of a
+command is what it adds once it is read.
 
 ```bash
 tau --time-limit 60 --memory-limit 4096 -e "realizable G (F (o1[t] = i1[t]))."
@@ -2095,15 +2108,16 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   keeps it, and before that step the value ahead. Over infinite traces it
   does so in a formula with `S` or `T` too, where the value ahead delays
   its clause (see the forward references under
-  [Full LTL operators](#full-ltl-operators)). Over finite traces the
-  delayed clause would ask nothing at the steps the trace may end within,
-  so inside `S` or `T` a later fixed step of a bitvector of at most
-  `ltl-fixed-step-split-max-bits` bits (2 by default) is split into its
-  values instead, one case per value, and a wider one is refused, as a
-  forward reference in such a clause is there. The split repeats its
-  latches and the testers of `S` and `T` for each value: `ltlsynt` can
-  take minutes on a 2-bit one, where the held copy takes about a second,
-  which is why infinite traces never split.
+  [Full LTL operators](#full-ltl-operators)). Over finite traces no clause
+  is delayed: the comparison alone reads the value ahead, false where the
+  trace ends before the fixed step, inside `S` or `T` too, whose tester
+  then reads the future, as one over a future operand does. There a later
+  fixed step of a bitvector of at most `ltl-fixed-step-split-max-bits`
+  bits (2 by default) is split into its values instead, one case per
+  value; a wider one, or one of any other type, reads its held copy. The
+  split repeats its latches and the testers of `S` and `T` for each value:
+  `ltlsynt` can take minutes on a 2-bit one, where the held copy takes
+  about a second, which is why infinite traces never split.
 - **No `X` operator**: `X` is not a keyword. In `G(X o1[t] = 1)` it is read
   as a variable `X` conjoined with `o1[t]`, and a warning says so (the same
   for `Y`); a specification command then refuses the free variable `X`. A next-step
@@ -3111,7 +3125,7 @@ on:
 | `run` / `r`, a specification file, runtime updates                | yes     | every execution step normalizes the current specification, see below |
 | `qelim`                                                          | yes     | it decides the quantifiers of the widened atoms                       |
 | `realizable`, `unrealizable`                                      | yes     | the verdict is the one of the widened formula, see below              |
-| `dnf`, `cnf`, `nnf`, `mnf`, `subst`, `inst`                       | no      | these transform the tree without normalizing it                       |
+| `dnf`, `cnf`, `nnf`, `mnf`, `pnf`, `subst`, `inst`                | no      | these transform the tree without normalizing it                       |
 | a bare term, a history entry                                      | no      | there is no atom to widen; the tree is stored as parsed               |
 
 ```
@@ -3672,7 +3686,17 @@ outside the trace, past the end of a finite trace (see
 [Finite traces (LTLf)](#finite-traces-ltlf)): there a plain read makes its
 comparison false, and a starred one, `o1[t+1*]` or `o1[3*]`, true. On
 infinite traces a starred read means the same as a plain one. A starred read
-before the current step (`o1[t-1*]`) is not supported yet.
+before the current step (`o1[t-k*]`) makes its comparison true at a step
+`t < k`, but a clause starts at its deepest lookback, starred or not (see
+[Lookback initialization](#lookback-initialization)), so it is read only where
+its clause starts at step `k` or later all the same: where its comparison, or
+the body of the `always` statement that holds it (with no temporal operator in
+that body, and not inside `S`, `T`, `O`, `H`, `A`, `E`, `-` or a definition),
+reads `k` or more steps back with a plain read. There it never falls before
+step 0 and reads as `o1[t-k]`: `G(o2[t-1] = 1 && o1[t] = o1[t-1*])` is
+`G(o2[t-1] = 1 && o1[t] = o1[t-1])`. Any other starred lookback, such as
+`G(o1[t] = o1[t-1*])`, is refused, since the star would move the start of its
+clause; so is a starred negative position (`o1[-1*]`).
 
 Whether a stream is an input or an output is determined in one of two ways:
 
@@ -3922,7 +3946,13 @@ text of the run names, because normalization folded it out of the
 specification, takes that default when an input first names it, and keeps
 it for the rest of the run. A `{ }` block of an input
 that reads a constant of the run is decided at the run's value, and so is
-a definition of the session that an input calls.
+a definition of the session that an input calls. A constant that an update
+of a run of the game brings is chosen once, at the revision, in the same
+way, from the values the game of the revised specification, played from
+that step, is won for, and the run keeps it. An update whose game is lost
+for every value is unsat; one whose game is not won from the values already
+played with the value chosen is not performed, since other values are not
+tried.
 
 ## **Type system**
 
@@ -4349,25 +4379,40 @@ environment variable at start, and an empty text option takes its default:
   not every model accepts it. With the fallback on,
   the Anthropic API may answer from another model when the named one declines
   the request.
-- **A question without an answer is UNKNOWN.** No key, a refusal, a reply
-  cut at `nlang-max-tokens`, an error object, an HTTP error, a request that
-  fails or times out, and a reply that says neither yes nor no all make the
-  decision an UNKNOWN error that names the cause. Such a reply is not cached.
+- **A question without an answer is an error that names its cause, never
+  a guess.** No key is a configuration error that names `nlang-api-key`. A
+  reply cut at `nlang-max-tokens` and a request stopped by
+  `nlang-http-timeout` reached that limit, and the error names it. A
+  refusal, a reply cut at the endpoint's own length limit (OpenAI's
+  `finish_reason` `length`), an error object, an HTTP error, a request that
+  fails otherwise, and a reply that is not a plain yes or no are the error
+  "the nlang oracle did not answer the question", with the cause. Such a
+  reply is not cached. A plain yes or no is the word alone, in any case,
+  with only emphasis or quote marks around it and one `.` or `!` after it
+  (`YES`, `No.`, `**yes**`); a reply that goes on after the word (`No
+  further detail is given, but ...`) or holds it among other words (`I
+  cannot answer with only YES or NO`) could hedge or reverse it, and is
+  none.
 - **What is sent.** Parsing a constant or an input value sends nothing. A
   decision sends the text of the constants it needs: normalizing one first
   asks the oracle to split its atoms into `and`, `or` and `not`, then asks
-  whether it is a contradiction or a tautology. Each statement goes into the
+  whether it is a contradiction or a tautology. A split is taken whole or
+  not at all: a reply with a malformed part leaves the statement one atom. Each statement goes into the
   prompt as a JSON string, so its text cannot close the quotes around it.
 - **Changing the provider, endpoint, model or effort drops the cached oracle
   answers**, since an answer of one model is not another's.
 - `nlang-http-timeout` is 0 by default, so a request has no time limit; set it
-  to stop a request that takes too long. A request it stops gets no answer.
+  to stop a request that takes too long. A request it stops ends with the
+  error that this limit was reached.
+  A request also ends at the time limit of its command, if that comes
+  first; a value too large to count in milliseconds is no cap of its own,
+  and the command's limit still applies.
   It is a time limit like the others: met during the self-check of a verdict
   (`ltl-self-check-steps`), it gives its own error.
 
 Without a key only the structural layer decides: a constant whose structure
 makes it `nothing` or `everything` (`(A) and (not (A))`, `(A) or (not (A))`)
-is decided, and any other question is UNKNOWN, a configuration error that
+is decided, and any other question is a configuration error that
 names `nlang-api-key`. A question the structure of
 the phrases settles needs no oracle and keeps its answer: `{nothing}:nlang = 0`
 and `{mammals}:nlang = {mammals}:nlang` are `T` without a key.
@@ -4389,7 +4434,8 @@ form the Boolean operations print).  Any other text is a single atom.
 the provider's own endpoint, its `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) must
 be configured for the oracle to answer. A request has a time limit only
 when `nlang-http-timeout` (or `TAU_NLANG_HTTP_TIMEOUT`) sets one; by default
-it has none. Without a key a question the structure leaves open is UNKNOWN.
+it has none. Without a key a question the structure leaves open is a
+configuration error that names `nlang-api-key`.
 
 #### `bv` — bit width and unification
 
@@ -4745,14 +4791,17 @@ operand of a past operator is asked from its own deepest lookback on, and
 gets its own guard. Under `--ltl-semantics finite` nothing is shifted.
 
 `explicit` does not rewrite a formula that calls a definition, whether
-the definition is in the specification or stored, a recurrence included:
-it refuses with "not rewritten: explicit does not rewrite a formula with
-definition calls (...)", naming the first call. Expand the calls by hand,
-or write the formula without them.
+the definition is in the specification or stored, a recurrence included,
+nor one with a call in a `{ }` constant of tau, written or stored in the
+history: it refuses with "not rewritten: explicit does not rewrite a
+formula with definition calls (...)", naming the first call. Expand the
+calls by hand, or write the formula without them. A definition that no
+call reaches reads no stream, so it is kept as written, whatever it reads:
+`explicit p(x) := o1[t-1] = x. G o2[t-1] = 0` prints
+`p(x) := (o1[t-1] = x). always o2[t] = 0.`
 
 `explicit` refuses, with "not rewritten: ...", every shape where it cannot
-keep the verdicts: a definition that reads back or holds a past operator, a
-`{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
+keep the verdicts: a `{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
 a past operator, two statements in one alternative of a disjunction, a read
 back outside every statement but beside one, and, on finite traces, an
 `until`, `release` or `weak_until` that reads back, and an `always` statement
@@ -4874,6 +4923,20 @@ Furthermore, Tau specifications are always displayed normalized during execution
 The REPL informs the user whenever an update was done successfully by printing the new, updated specification.
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
+
+An update is typed by itself, as a specification is: a stream it names without a type is of type `tau`.
+A stream of the running specification keeps its type, so an update that gives it another type is refused
+with a type error that names the stream and both types. In `run always (u[t] = i1[t] && o1[t]:sbf = 0)`,
+the input `always o1[t] = 1` for `i1[0]` is refused with `o1:tau in the input, o1:sbf in the run`, and
+the step asks for the input again; `always o1[t]:sbf = 1` is applied. The API's `update` and `can_extend`
+type a revision the same way.
+
+A constant of type tau is a specification of its own, so it is typed by itself as well, wherever it is
+written: in a specification file as in the REPL, and whatever the session or the formula around it gives
+its streams. A declaration such as `o1 : sbf := out console` types the run's `o1`, not the `o1` of a
+constant. In `always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)` the `o1` of the constant is of
+type `tau`, so the update it writes on `u` is declined with `o1:tau in the update, o1:sbf in the run`, and
+the run goes on; with `{ always o1[t]:sbf = 1 }:tau` the update is applied.
 
 ### The *this* input stream
 
@@ -5000,8 +5063,6 @@ data game. When the game refutes every alternative of the revision, it plays `up
 with the parts it does not touch.
 For LTL revisions the game tries a weaker alternative only after refuting
 the stronger one. If it cannot decide, the run stops and reports why.
-A strategy that must start at step 0, for instance, cannot take
-over a run that has already played that step.
 
 A specification starts at step 0, and an update holds from the step it takes effect at. A
 past operator in `update` (`O`, `H`, `S`, `T`) reads the steps the run played before that
@@ -5180,10 +5241,10 @@ over the variable:
 | -L, --ltl-alg                 | DEPRECATED, to be removed: `auto` is the default routing; `A` and `B` have no effect, and `D` asks the data game first, then the default routing (default `auto`) |
 | -Y, --ltl-hoa-max-states      | no effect: a garbled state count of an ltlsynt HOA is one above the length of its text (default 4194304) |
 | -D, --ltl-refinement-rounds   | no effect: the ABA-oracle refinement of a realizability check is not capped (default 0) |
-|     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a run that stops before them, or a program that cannot be built is an internal error, but for a verdict decided on the parts that share no output, whose whole program run cannot express: then the program of each part is run, and the verdict stands with a warning; a formula that looks back as many steps or more is not checked, with a warning (default 64; 0 = no check) |
+|     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a run that stops before them, or a program that cannot be built is an internal error, but for a verdict decided on the parts that share no output, whose whole program run refuses: then the program of each part is run, and the verdict stands with a warning; a formula that looks back as many steps or more is not checked, with a warning (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of the deprecated qlt semantic revision of pwr-semantic; a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
-|     --ltl-fixed-step-split-max-bits | over finite traces only: widest bitvector whose later fixed step, compared with step t inside since or trigger, is split into its values; a wider one is refused there. Over infinite traces such a fixed step always reads a held copy (default 2; 0 = never split, at most 16) |
+|     --ltl-fixed-step-split-max-bits | over finite traces only: widest bitvector whose later fixed step, compared with step t inside since or trigger, is split into its values; a wider one, and any other type, reads a held copy there, as every fixed step does over infinite traces (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 | -O, --ltl-window-max-paths    | no effect: the strategy paths the multi-step window oracle examines per check are not capped (default 0) |
@@ -5550,7 +5611,8 @@ first, then the default routing, with the same verdict.
 The other session options are counts. They take a number through
 `set <option> <n>`. A number past what a count can hold is refused, never
 wrapped. `time-limit` and `memory-limit` store a larger value as their ceiling,
-`ltl-fixed-step-split-max-bits` refuses a value above 16, and
+`ltl-fixed-step-split-max-bits` refuses a value above 16,
+`ltl-max-game-aps` one above 30, and
 `tref-budget-soft` one outside 1 to 100. `0` means unlimited, except where
 the entry below says otherwise: `spec-size-warn` reads `0` as off,
 `ba-decision-pins` as none, `gc-min-size` as no floor,
@@ -5561,9 +5623,9 @@ as none, and `bv-max-width` as 65535.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the stored value.
-That is the value in force, except for three options, which show a value
+That is the value in force, except for two options, which show a value
 past their ceiling as it was given while the engine uses the ceiling:
-`ltl-max-game-aps` (30), `qlt-t3-cap` (30) and `bv-defelim-max-atoms` (30).
+`qlt-t3-cap` (30) and `bv-defelim-max-atoms` (30).
 The counts:
 
 * `block-max-splits`: per-block Boole-decomposition split budget in
@@ -5706,11 +5768,13 @@ run step N: <reason>"); and a program the check cannot build ("could not be
 built: <reason>"). One program that cannot be built is no finding: that of a
 verdict decided part by part, on the parts of a conjunction that share no
 output (see [Compositional synthesis](#compositional-synthesis)), which `run`
-refuses as a program it cannot express (an unsupported operation, such as a
-part decided by the Tau fixpoints played inside the game of another part).
+refuses (an unsupported operation): as a program it cannot express, such as
+a part decided by the Tau fixpoints played inside the game of another part,
+or as a game whose strategy fails `ltl-verify-strategy` with every
+construction of ltlsynt (see [Strategy verification](#strategy-verification)).
 Each part is then checked on a run of its own program: a finding in a part is
-the finding, and with none the verdict stands, with a warning that `run` does
-not support the program of the whole. Any other failure to build, or a
+the finding, and with none the verdict stands, with a warning that `run`
+refuses the program of the whole. Any other failure to build, or a
 verdict the conjunction decided as one game, is a finding as before. A time or memory limit met during the check is no finding:
 the answer is that limit's own error. The time limit of an nlang request
 (`nlang-http-timeout`) is one. Nor is a program or setting the run
@@ -5731,13 +5795,14 @@ keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
 `--simplify=bwoa-sat`, and the smaller is kept; one still above the bound is
 used, with a warning. The verdict never depends on it. 0 by default, no bound.
 * `ltl-max-game-aps`: the most atomic propositions of the product game of
-the deprecated qlt semantic revision of `pwr-semantic`, which enumerates every assignment of them; a larger game
-answers UNKNOWN. 30 by default, which is also the most, and 0 is read as 30.
+the deprecated qlt semantic revision of `pwr-semantic`, which enumerates
+every assignment of them; a larger game answers UNKNOWN. 30 by default,
+which is also the most: a larger value is refused, and 0 is read as 30.
 * `ltl-fixed-step-split-max-bits`: over finite traces only, the widest
 bitvector whose later fixed step, compared with step `t` inside `S` or `T`,
-is split into its values, one case per value; a wider one is refused there.
-Over infinite traces such a fixed step always reads a held copy, and the
-option has no effect. 2 by default, 0 never splits, and a value above 16
+is split into its values, one case per value; a wider one, or one of any
+other type, reads a held copy there. Over infinite traces such a fixed step
+always reads a held copy, and the option has no effect. 2 by default, 0 never splits, and a value above 16
 is refused.
 * `ltl-compositional`: Can be on/off. Decides and runs the parts of a
 conjunction that share no output each for itself (see
@@ -6092,6 +6157,14 @@ expression.
 * `onf <var> <repl_memory|tau>`: computes the order normal form of the given
 expression with respect to the given variable.
 
+* `pnf <repl_memory|tau>`: computes the prenex normal form of the given formula:
+its quantifiers are moved to its front, each given a name of its own so that
+none captures another's variable, over a quantifier-free matrix. Tau reads a
+formula with `always`, `sometimes` or another temporal operator by its temporal
+layer, so a quantifier cannot be moved over such an operator, nor out of one,
+without changing the meaning: `pnf` refuses a formula with both a quantifier
+and a temporal operator with an error that says so.
+
 ## **Subformula selection**
 
 Every command above takes a whole expression. To work on one part of it,
@@ -6144,12 +6217,16 @@ prints the error.
 * `explain <repl_memory|tau|term>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy
   against the core: the Moore machine ltlsynt finds for the negated core, over
-  props it names with their atoms (`p0 := i1[t]:bv[1] = 0`). A core the data
-  game or the safety pipeline decides has no counter-strategy to print. When
-  ltlsynt decides the core but gives no strategy for the negated game, it
-  prints `no counter-strategy:` and why: ltlsynt found that game
-  unrealizable, or did not solve it. A time limit met there ends the command
-  with that limit's error.
+  props it names with their atoms (`p0 := i1[t]:bv[1] = 0`). A core with no
+  model loses for the system whatever the inputs: its counter-strategy is
+  `any inputs`. A core the data game or the
+  safety pipeline decides otherwise has no counter-strategy to print, as the
+  data game builds a strategy for the system only and the fixpoints of the
+  safety pipeline build none; `no counter-strategy:` says which of them
+  decided it. When ltlsynt decides the core but gives no strategy for the
+  negated game, it prints `no counter-strategy:` and why: ltlsynt found that
+  game unrealizable, or did not solve it. A time limit met there ends the
+  command with that limit's error.
 
 * `ltl <repl_memory|tau|term>`: prints the full LTL(ABA) translation pipeline for a
   formula containing LTL operators (`F`, `G`, `U`, `R`, `W`, `S`, `T`).  Shows
@@ -6673,9 +6750,9 @@ This is a short list of known issues that will be fixed in a subsequent release:
   `time-limit` or the `memory-limit` of the command is reached.
 * Fixpoint calculation is not supported for recurrence relations with more than
   one offset index.
-* The `anf` (algebraic normal form) and `pnf` (prenex normal form) commands are
-  not implemented and are not reachable from the REPL grammar; the
-  library function `api::pnf` returns an `unsupported_operation` error.
+* `pnf` gives no prenex normal form for a formula with both a quantifier and
+  `always`, `sometimes` or another temporal operator: it refuses it with an
+  `unsupported_operation` error. There is no algebraic normal form (`anf`).
 * LTL-specific:
   * Write the time index on every stream: `G(o1[t]:sbf = i1[t]:sbf)`. Without
     it `o1` and `i1` are ordinary variables, not streams: `G(o1:sbf = i1:sbf)`

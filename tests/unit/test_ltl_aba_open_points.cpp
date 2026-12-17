@@ -616,6 +616,69 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		says_the_request_time_limit(r.report(), 1);
 	}
 
+	// Tools under which every strategy of ltlsynt fails its check at once;
+	// ltlsynt logs its arguments, and @p unrealizable_with, when not empty,
+	// is the construction under which it answers UNREALIZABLE.
+	static std::map<std::string, std::string> failing_check_tools(
+		const std::string& unrealizable_with = "")
+	{
+		std::string ltlsynt = "#!/bin/sh\necho \"$*\" >> @DIR@/log\n";
+		if (!unrealizable_with.empty())
+			ltlsynt += "case \" $* \" in *\" --algo=" + unrealizable_with
+				+ " \"*) echo UNREALIZABLE; exit 1;; esac\n";
+		return {
+			{"ltlsynt", ltlsynt + wrong_strategy_text},
+			{"ltlfilt", "#!/bin/sh\necho 'G \"a\"'\n"},
+			{"ltl2tgba", "#!/bin/sh\necho automaton\n"},
+			{"autfilt", "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in "
+				"--intersect=*) echo 1; exit 0;; esac; done\n"
+				"for a in \"$@\"; do f=\"$a\"; done\n/bin/cat \"$f\"\n"}};
+	}
+
+	// When the strategy of every construction fails its check, the verdict
+	// of ltlsynt comes without a strategy, with a warning that names every
+	// construction rejected: no internal error, and no UNKNOWN. sd, which
+	// answers UNREALIZABLE for some realizable formulas, does not change it.
+	TEST_CASE("a verdict whose every strategy fails its check comes without "
+		"a strategy")
+	{
+		for (const char* sd : { "", "sd" }) {
+			path_stubs stubs(failing_check_tools(sd));
+			synthesis_options opts;
+			opts.check = true;
+			auto r = synthesize("G a", {}, {"a"}, 60, opts);
+			const std::string text = report_text(r.report());
+			INFO(sd << ": " << text);
+			REQUIRE(r.has_value());
+			CHECK(r.value().realizable);
+			CHECK(r.value().hoa.empty());
+			CHECK(count_lines(stubs.file("log")) == 6u);
+			CHECK(text.find("rejected: the default construction, "
+				"--algo=acd, --algo=ps, --algo=ds, --algo=sd, "
+				"--algo=lar.old)") != std::string::npos);
+			CHECK(text.find("internal error") == std::string::npos);
+			CHECK(text.find("UNKNOWN") == std::string::npos);
+		}
+	}
+
+	// A construction other than sd that answers UNREALIZABLE contradicts
+	// the verdict, and no strategy shows it: no verdict is given.
+	TEST_CASE("a verdict another construction contradicts, with no checked "
+		"strategy, is no verdict")
+	{
+		path_stubs stubs(failing_check_tools("acd"));
+		synthesis_options opts;
+		opts.check = true;
+		auto r = synthesize("G a", {}, {"a"}, 60, opts);
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+		CHECK(text.find("UNREALIZABLE with --algo=acd")
+			!= std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
 	// The probes of a new ltlsynt and the ltlsynt calls of the request share
 	// its timeout: four probes of 2 s each do not fit in 3 s.
 	TEST_CASE("the probes of ltlsynt share the timeout of the request")
@@ -914,17 +977,88 @@ TEST_SUITE("ltlsynt outcomes") {
 		CHECK(text.find("UNKNOWN") == std::string::npos);
 	}
 
-	TEST_CASE("every construction giving up is an internal error") {
+	// The limit is one of how Spot was built: a refusal that names it and
+	// the build option that raises it, no internal error
+	TEST_CASE("every construction giving up is a refusal that names the "
+		"limit of Spot")
+	{
 		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n") + give_up}});
 		auto r = api<node_t>::realizable(
 			"G (i87[t]:bv[1] = 1 -> F (o87[t]:bv[1] = 1))");
 		const std::string text = report_text(r.report());
 		INFO(text);
 		REQUIRE_FALSE(r.has_value());
-		CHECK(report_has_code(r.report(), code::internal_error));
-		CHECK(text.find("gave up on this formula with every construction "
-			"asked (lar, its default, --algo=acd, --algo=ps, --algo=ds)")
+		CHECK(report_has_code(r.report(), code::solver_error));
+		CHECK_FALSE(report_has_code(r.report(), code::internal_error));
+		CHECK(report_has_attr(r.report(), tau_lang::label::limit));
+		CHECK(text.find("ltlsynt cannot decide this formula: every "
+			"construction asked (lar, its default; --algo=acd; --algo=ps; "
+			"--algo=ds) needs more acceptance sets than its Spot allows "
+			"(Too many acceptance sets used.  The limit is 32.)")
 			!= std::string::npos);
+		CHECK(text.find("--enable-max-accsets=128") != std::string::npos);
+		CHECK(text.find("spot-bin") != std::string::npos);
+		CHECK(text.find("internal error") == std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
+	// ltl-decompose no: every construction gives up on the formula as a
+	// whole, and each is asked again with the decomposition of ltlsynt on
+	// before the refusal; the verdict is that of the decomposed call, with
+	// a warning
+	TEST_CASE("a decomposition turned off is turned on before every "
+		"construction gives up" * doctest::skip(!ltlsynt_available()))
+	{
+		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n"
+			"case \"$*\" in *--print-game-hoa*) ;;\n"
+			"*--decompose=no*)\n") + give_up + ";;\nesac\n"
+			"exec @REAL_ltlsynt@ \"$@\"\n"}});
+		const std::string saved = ltl_decompose_param;
+		ltl_decompose_param = "no";
+		auto r = api<node_t>::realizable(
+			"G (i90[t]:bv[1] = 1 -> F (o90[t]:bv[1] = 1))");
+		ltl_decompose_param = saved;
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(text.find("with the construction lar, its default, with "
+			"--decompose=no (Too many acceptance sets used")
+			!= std::string::npos);
+		CHECK(text.find("so the verdict is that of lar, its default, "
+			"with --decompose=yes") != std::string::npos);
+		CHECK(text.find("internal error") == std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
+	// with the decomposition on as well, every call gives up: the refusal
+	// names the eight calls asked
+	TEST_CASE("every construction giving up with and without the "
+		"decomposition is a refusal")
+	{
+		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n"
+			"echo \"$*\" >> @DIR@/log\n") + give_up}});
+		const std::string saved = ltl_decompose_param;
+		ltl_decompose_param = "no";
+		auto r = api<node_t>::realizable(
+			"G (i91[t]:bv[1] = 1 -> F (o91[t]:bv[1] = 1))");
+		ltl_decompose_param = saved;
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::solver_error));
+		CHECK(text.find("every construction asked (lar, its default, with "
+			"--decompose=no; --algo=acd, with --decompose=no; --algo=ps, "
+			"with --decompose=no; --algo=ds, with --decompose=no; lar, its "
+			"default, with --decompose=yes; --algo=acd, with "
+			"--decompose=yes; --algo=ps, with --decompose=yes; --algo=ds, "
+			"with --decompose=yes)") != std::string::npos);
+		size_t decomposed = 0;
+		for (const auto& line : read_lines(stubs.file("log")))
+			if (line.find("--decompose=yes") != std::string::npos)
+				++decomposed;
+		CHECK(decomposed >= 4u);
+		CHECK(text.find("internal error") == std::string::npos);
 		CHECK(text.find("UNKNOWN") == std::string::npos);
 	}
 

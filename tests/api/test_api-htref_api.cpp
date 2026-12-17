@@ -422,15 +422,13 @@ TEST_SUITE("Tau API - htref - normal forms") {
 		CHECK(is_invalid_argument(tau_api::onf(htref{}, x.value())));
 	}
 
-	TEST_CASE_FIXTURE(api_fixture, "pnf reports what the tref overload reports") {
+	TEST_CASE_FIXTURE(api_fixture, "pnf") {
 		auto fm = tau_api::geth_formula("(ex x x = 0) && y = 0");
 		REQUIRE(fm.has_value());
 		auto h = tau_api::pnf(fm.value());
-		auto t = tau_api::pnf(fm.value()->get());
-		CHECK(h.has_value() == t.has_value());
-		CHECK(h.has_error() == t.has_error());
-		CHECK(report_has_code(h.report(), code::unsupported_operation)
-			== report_has_code(t.report(), code::unsupported_operation));
+		REQUIRE(h.has_value());
+		CHECK(tau_api::is_formula(h.value()));
+		CHECK(holds(h, tau_api::pnf(fm.value()->get())));
 		CHECK(is_invalid_argument(tau_api::pnf(htref{})));
 	}
 

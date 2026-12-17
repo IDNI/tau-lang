@@ -2,6 +2,8 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
+#include <cctype>
 #include <cstdlib>
 #include <unordered_map>
 #include <atomic>
@@ -27,27 +29,41 @@ static result<std::string> answer_text(std::string text) {
 	return r.with_value(std::move(text));
 }
 
-// The UNKNOWN error of an oracle question that got no answer, saying why.
+// The error of an oracle question the oracle did not answer, saying why:
+// the request failed, or the reply holds no answer to the question. It is
+// no verdict and is never cached.
 template <typename T>
 static result<T> no_answer(const std::string& why,
 	std::initializer_list<idni::diagnostics::attr_in> extra = {})
 {
 	result<T> r;
 	return r.with_error(code::solver_error,
-		"UNKNOWN: the nlang oracle gave no answer (" + why + ")", extra);
+		"the nlang oracle did not answer the question (" + why + ")",
+		extra);
 }
 
-static const char* const no_key_reason = "no API key: set nlang-api-key, "
-	"TAU_NLANG_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY";
+// The error of a question whose request reached @p limit, a limit the
+// user sets (which @p extra carries), before the oracle answered: the
+// user's limit ended the question, as a time limit ends a command.
+template <typename T>
+static result<T> limit_answer(const std::string& limit,
+	std::initializer_list<idni::diagnostics::attr_in> extra)
+{
+	result<T> r;
+	return r.with_error(code::solver_error, "the " + limit
+		+ " was reached before the nlang oracle answered", extra);
+}
 
-// The error of a question asked with no API key: no answer, as no_answer
-// says, for want of a setting. It is a configuration error that names the
-// option (missing_configuration), which a failed request is not.
+static const char* const no_key_reason = "the nlang oracle has no API key: "
+	"set nlang-api-key, TAU_NLANG_API_KEY, OPENAI_API_KEY or "
+	"ANTHROPIC_API_KEY";
+
+// The error of a question asked with no API key: a configuration error
+// that names the option (missing_configuration), which a failed request
+// is not.
 static result<std::string> no_key_answer() {
 	result<std::string> r;
-	return r.with_error(code::not_found,
-		std::string("UNKNOWN: the nlang oracle gave no answer (")
-			+ no_key_reason + ")",
+	return r.with_error(code::not_found, no_key_reason,
 		{{label::name, "nlang-api-key"}});
 }
 
@@ -114,48 +130,74 @@ static std::string extract_balanced(const std::string& json, size_t start) {
 	return "";
 }
 
-// Find and extract the outermost JSON object from a string (skips leading text).
-static std::string extract_outermost_json(const std::string& s) {
-	auto start = s.find('{');
-	if (start == std::string::npos) return "";
-	return extract_balanced(s, start);
-}
-
-// The formula a decomposition object spells. A node that is not one of the
-// four shapes becomes the atom of the whole statement.
-static nlang_ba::fptr formula_from_json(const json::value& v,
-	const std::string& fallback_text)
-{
+// The formula a decomposition object spells, or null when any node of it
+// is malformed. A node is {"op":"atom","text":T} with T not blank,
+// {"op":"not","inner":N}, or {"op":"and"|"or","left":L,"right":R} with N,
+// L and R nodes; anything else (another op, a missing or non-object
+// operand) is malformed. Iterative, as the walks over a formula are.
+static nlang_ba::fptr formula_from_json(const json::value& root) {
 	using F = nlang_ba::formula;
-	auto text = [&](const char* key) -> std::string {
+	auto text = [](const json::value& v, const char* key)
+		-> const std::string*
+	{
 		const json::value* m = v.is_object() ? v.find(key) : nullptr;
-		return m && m->is_string() ? m->as_string() : "";
+		return m && m->is_string() ? &m->as_string() : nullptr;
 	};
-	auto child = [&](const char* key) -> const json::value* {
+	auto child = [](const json::value& v, const char* key)
+		-> const json::value*
+	{
 		const json::value* m = v.is_object() ? v.find(key) : nullptr;
 		return m && m->is_object() ? m : nullptr;
 	};
-	const std::string op = text("op");
-	if (op == "atom") {
-		std::string t = text("text");
-		return t.empty() ? F::mk_atom(fallback_text)
-			: F::mk_atom(std::move(t));
+	// A work item reads a node, or (once the formulas of its operands are
+	// on `done`) builds a negation, conjunction or disjunction.
+	enum class step { read, mk_not, mk_and, mk_or };
+	std::vector<std::pair<const json::value*, step>> todo;
+	std::vector<nlang_ba::fptr> done;
+	todo.emplace_back(&root, step::read);
+	while (!todo.empty()) {
+		const auto [v, s] = todo.back();
+		todo.pop_back();
+		switch (s) {
+		case step::mk_not:
+			done.back() = F::mk_not(std::move(done.back()));
+			continue;
+		case step::mk_and:
+		case step::mk_or: {
+			auto r = std::move(done.back());
+			done.pop_back();
+			auto l = std::move(done.back());
+			done.back() = s == step::mk_and
+				? F::mk_and(std::move(l), std::move(r))
+				: F::mk_or(std::move(l), std::move(r));
+			continue;
+		}
+		case step::read: break;
+		}
+		const std::string* op = text(*v, "op");
+		if (!op) return nullptr;
+		if (*op == "atom") {
+			const std::string* t = text(*v, "text");
+			if (!t || t->find_first_not_of(" \t\n\r") == std::string::npos)
+				return nullptr;
+			done.push_back(F::mk_atom(*t));
+		} else if (*op == "not") {
+			const json::value* inner = child(*v, "inner");
+			if (!inner) return nullptr;
+			todo.emplace_back(nullptr, step::mk_not);
+			todo.emplace_back(inner, step::read);
+		} else if (*op == "and" || *op == "or") {
+			const json::value* left = child(*v, "left");
+			const json::value* right = child(*v, "right");
+			if (!left || !right) return nullptr;
+			todo.emplace_back(nullptr,
+				*op == "and" ? step::mk_and : step::mk_or);
+			// the right operand is pushed first, so the left is read first
+			todo.emplace_back(right, step::read);
+			todo.emplace_back(left, step::read);
+		} else return nullptr;
 	}
-	if (op == "not") {
-		const json::value* inner = child("inner");
-		if (!inner) return F::mk_atom(fallback_text);
-		return F::mk_not(formula_from_json(*inner, fallback_text));
-	}
-	if (op == "and" || op == "or") {
-		const json::value* left = child("left");
-		const json::value* right = child("right");
-		if (!left || !right) return F::mk_atom(fallback_text);
-		auto l = formula_from_json(*left, fallback_text);
-		auto r = formula_from_json(*right, fallback_text);
-		return op == "and" ? F::mk_and(std::move(l), std::move(r))
-		                   : F::mk_or(std::move(l), std::move(r));
-	}
-	return F::mk_atom(fallback_text);
+	return std::move(done.back());
 }
 
 } // namespace
@@ -170,16 +212,21 @@ void llm_clear_cache() {
 	cache.decompose_cache.clear();
 }
 
-nlang_ba::fptr llm_parse_decomposition(const std::string& response,
-	const std::string& statement)
-{
-	using F = nlang_ba::formula;
-	const std::string object = extract_outermost_json(response);
-	if (object.empty()) return F::mk_atom(statement);
-	auto parsed = json::parse(object);
-	if (parsed.has_error() || !parsed.has_value())
-		return F::mk_atom(statement);
-	return formula_from_json(parsed.value(), statement);
+nlang_ba::fptr llm_parse_decomposition(const std::string& response) {
+	// Each top-level object in turn: prose before the answer may hold
+	// braces of its own ("Here is {the format}: {...}"). The objects
+	// inside a balanced one are its nodes, not answers, so the search
+	// goes on after it; a brace that closes nowhere is skipped alone.
+	size_t from = 0;
+	while ((from = response.find('{', from)) != std::string::npos) {
+		const std::string object = extract_balanced(response, from);
+		if (object.empty()) { ++from; continue; }
+		from += object.size();
+		auto parsed = json::parse(object);
+		if (parsed.has_error() || !parsed.has_value()) continue;
+		if (auto f = formula_from_json(parsed.value())) return f;
+	}
+	return nullptr;
 }
 
 std::string llm_json_string(const std::string& s) {
@@ -202,6 +249,26 @@ std::string llm_json_string(const std::string& s) {
 		}
 	}
 	return out + "\"";
+}
+
+llm_request_timeout llm_timeout(size_t http_timeout_sec,
+	std::optional<long long> command_left_ms, long long ms_max)
+{
+	llm_request_timeout t;
+	// The seconds are compared before they are multiplied: the product of
+	// a value past ms_max / 1000 overflows. Such a cap is never reached,
+	// so it is no cap of its own and leaves the command's limit in force.
+	if (http_timeout_sec != 0 && http_timeout_sec
+		<= static_cast<unsigned long long>(ms_max) / 1000)
+		t.ms = static_cast<long long>(http_timeout_sec) * 1000;
+	if (command_left_ms) {
+		// one ms at least: 0 would mean no timeout
+		const long long command_ms = std::clamp<long long>(
+			*command_left_ms, 1, ms_max);
+		t.by_command = !t.ms || command_ms <= t.ms;
+		if (t.by_command) t.ms = command_ms;
+	}
+	return t;
 }
 
 static std::atomic<size_t> llm_requests{ 0 };
@@ -242,21 +309,15 @@ result<std::string> llm_query(const std::string& prompt) {
 	// limit of the command, whichever comes first: a request that waits
 	// past the limit of its command would leave the command running on.
 	using limit_clock = limits_state::clock;
-	constexpr long long ms_max = std::numeric_limits<long>::max();
-	long long cap_ms = nlang_http_timeout_sec
-		? std::min<long long>(ms_max,
-			static_cast<long long>(nlang_http_timeout_sec) * 1000) : 0;
-	bool by_command = false;
-	if (const auto deadline = limits_deadline()) {
-		// rounded up, and one ms at least (0 would mean no cap)
-		const auto left = std::chrono::ceil<std::chrono::milliseconds>(
+	std::optional<long long> command_left_ms;
+	if (const auto deadline = limits_deadline())
+		command_left_ms = std::chrono::ceil<std::chrono::milliseconds>(
 			*deadline - limit_clock::now()).count();
-		const long long command_ms = std::clamp<long long>(
-			left, 1, ms_max);
-		by_command = !cap_ms || command_ms <= cap_ms;
-		if (by_command) cap_ms = command_ms;
-	}
-	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long) cap_ms);
+	const llm_request_timeout timeout =
+		llm_timeout(nlang_http_timeout_sec, command_left_ms);
+	const bool by_command = timeout.by_command;
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS,
+		static_cast<long>(timeout.ms));
 
 	CURLcode res = curl_easy_perform(curl);
 	long status = 0;
@@ -266,7 +327,7 @@ result<std::string> llm_query(const std::string& prompt) {
 
 	// The command's own limit stopped the request: its boundary answers
 	// "time limit reached", as for any other work the limit interrupts,
-	// and not an UNKNOWN verdict of the oracle.
+	// and not an error of the oracle.
 	if (res == CURLE_OPERATION_TIMEDOUT && by_command)
 		reach_limit(limit_kind::time);
 	if (res != CURLE_OK) {
@@ -275,9 +336,12 @@ result<std::string> llm_query(const std::string& prompt) {
 			"nlang-http-timeout";
 		// a request stopped by nlang-http-timeout met a time limit the
 		// user set, which the error carries as a bounded call's does
-		// (curl's own connect timeout is none)
-		if (res == CURLE_OPERATION_TIMEDOUT && nlang_http_timeout_sec > 0)
-			return no_answer<std::string>(why,
+		// (curl's own connect timeout is none, and neither is a cap too
+		// large to be one of its own)
+		if (res == CURLE_OPERATION_TIMEDOUT && timeout.ms > 0)
+			return limit_answer<std::string>("time limit "
+				"nlang-http-timeout ("
+				+ std::to_string(nlang_http_timeout_sec) + " s)",
 				{{label::timeout, nlang_http_timeout_sec}});
 		return no_answer<std::string>(why);
 	}
@@ -286,6 +350,14 @@ result<std::string> llm_query(const std::string& prompt) {
 			+ std::to_string(status) + "; an endpoint that needs a model "
 			"takes nlang-model");
 
+	// a reply cut at nlang-max-tokens reached a limit the user set: what
+	// it holds is not the whole answer, and a larger limit may give it
+	if (llm_reply_cut_at_max_tokens(cfg.provider, response))
+		return limit_answer<std::string>("token limit nlang-max-tokens ("
+			+ std::to_string(cfg.max_tokens) + ")",
+			{{label::name, "nlang-max-tokens"},
+			 {label::limit, cfg.max_tokens}});
+
 	std::string why;
 	std::string text = llm_extract_text(cfg.provider, response, &why);
 	if (text.empty())
@@ -293,29 +365,37 @@ result<std::string> llm_query(const std::string& prompt) {
 	return answer_text(std::move(text));
 }
 
-// The first standalone yes/no word of an oracle reply, case-insensitive
-// (words split on non-letters, so "Answer: YES" is yes and "cannot" is not
-// no); nullopt when there is none.
-static std::optional<bool> parse_yes_no(const std::string& ans) {
-	std::string word;
-	auto flush = [&]() -> std::optional<bool> {
-		if (word == "yes") return true;
-		if (word == "no") return false;
-		word.clear();
-		return std::nullopt;
+// The reply as nlang_ba.h describes it: the bare word, trimmed of blanks,
+// with marks around it and one . or ! after it.
+std::optional<bool> llm_parse_yes_no(const std::string& ans) {
+	constexpr std::string_view blanks = " \t\n\r\f\v";
+	constexpr std::string_view marks = "*_\"'`";
+	std::string_view s = ans;
+	auto drop_front = [&s](std::string_view set) {
+		s.remove_prefix(std::min(s.size(), s.find_first_not_of(set)));
 	};
-	for (char c : ans) {
-		if (std::isalpha(static_cast<unsigned char>(c)))
-			word.push_back(static_cast<char>(std::tolower(
-				static_cast<unsigned char>(c))));
-		else if (!word.empty())
-			if (auto r = flush(); r) return *r;
-	}
-	return flush();
+	auto drop_back = [&s](std::string_view set) {
+		const size_t last = s.find_last_not_of(set);
+		s = s.substr(0, last == std::string_view::npos ? 0 : last + 1);
+	};
+	drop_front(blanks);
+	drop_back(blanks);
+	drop_front(marks);
+	drop_back(marks);
+	if (!s.empty() && (s.back() == '.' || s.back() == '!'))
+		s.remove_suffix(1);
+	drop_back(marks);
+	std::string word;
+	for (char c : s)
+		word.push_back(static_cast<char>(std::tolower(
+			static_cast<unsigned char>(c))));
+	if (word == "yes") return true;
+	if (word == "no") return false;
+	return std::nullopt;
 }
 
-// The yes or no of the oracle's reply to @p prompt; an UNKNOWN error when
-// there is no reply or it says neither.
+// The yes or no of the oracle's reply to @p prompt; the error of
+// llm_query when there is no reply, and no_answer's when it says neither.
 static result<bool> ask_yes_no(const std::string& prompt) {
 	auto ans = llm_query(prompt);
 	if (ans.has_error()) {
@@ -323,8 +403,8 @@ static result<bool> ask_yes_no(const std::string& prompt) {
 		r.merge(std::move(ans));
 		return r;
 	}
-	auto yes = parse_yes_no(ans.value());
-	if (!yes) return no_answer<bool>("the reply is neither yes nor no: "
+	auto yes = llm_parse_yes_no(ans.value());
+	if (!yes) return no_answer<bool>("the reply is not a plain yes or no: "
 		+ truncate_for_message(ans.value()));
 	return result<bool>{*yes};
 }
@@ -459,7 +539,12 @@ result<nlang_ba::fptr> llm_decompose(const std::string& s) {
 		r.merge(std::move(response));
 		return r;
 	}
-	nlang_ba::fptr formula = llm_parse_decomposition(response.value(), s);
+	// A reply that spells no decomposition leaves the statement one atom,
+	// which means exactly what the statement means; no part of a
+	// malformed reply is kept. That atom is what gets cached, so the
+	// same reply is not asked for again.
+	nlang_ba::fptr formula = llm_parse_decomposition(response.value());
+	if (!formula) formula = F::mk_atom(s);
 
 	std::lock_guard<std::mutex> lk(cache.mtx);
 	make_room(cache.decompose_cache);

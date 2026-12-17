@@ -591,14 +591,24 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	TEST_CASE("[IAX-PWR-01] can_extend returns true for compatible psi") {
 		auto i = make("o1[t] = 1.");
 		REQUIRE(i.has_value());
-		// The formula entry leaves an undeclared output untyped. The
-		// planner must report the stream error, even on a dry run.
+		// The formula entry leaves an undeclared output untyped. A
+		// revision is typed by itself, as a specification is: the stream
+		// is tau, the default type, and the revision is compatible.
 		tref untyped = parse_formula("o2[t] = 1");
 		REQUIRE(untyped != nullptr);
-		auto refused = i->can_extend(untyped);
+		auto untyped_r = i->can_extend(untyped);
+		REQUIRE_MESSAGE(untyped_r.has_value(), report_text(untyped_r));
+		CHECK(untyped_r.value());
+
+		// A stream the run types otherwise is a type error naming the
+		// stream and both types, even on a dry run.
+		tref other = parse_formula("o1[t]:sbf = 1");
+		REQUIRE(other != nullptr);
+		auto refused = i->can_extend(other);
 		REQUIRE_FALSE(refused.has_value());
-		CHECK(report_text(refused).find("the output stream must be typed")
-			!= std::string::npos);
+		CHECK(report_has_code(refused.report(), code::type_error));
+		CHECK(report_text(refused).find("o1:sbf in the update, o1:tau in "
+			"the run") != std::string::npos);
 
 		// The same constraint with its stream type is compatible.
 		tref psi = parse_formula("o2[t]:sbf = 1");
@@ -1091,10 +1101,11 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 
 		tref retype = parse_formula("always o1[t]:sbf = {a}:sbf");
 		REQUIRE(retype != nullptr);
+		// a type error naming the stream and both types
 		auto r1 = i->update(retype);
-		REQUIRE(r1.has_value());
-		CHECK_FALSE(r1.value());
-		CHECK(report_text(r1).find("a type other than the running one")
+		CHECK_FALSE(r1.has_value());
+		CHECK(report_has_code(r1.report(), code::type_error));
+		CHECK(report_text(r1).find("o1:sbf in the update, o1:tau in the run")
 			!= std::string::npos);
 
 		tref early = parse_formula("o1[-3] = 1");
@@ -1773,5 +1784,53 @@ TEST_SUITE("[IAX-ZERO: zero defaults]") {
 			REQUIRE(out->contains(o3));
 			CHECK(tau::get(out->at(o3)).equals_0());
 		}
+	}
+
+	// An output whose zero the step did not commit, and which the
+	// fallback solve left without a value. A zero check that gave up is
+	// never turned into a committed zero: the step fails with the
+	// check's code, also when a zero committed with no check (a state
+	// output's) took part, where a refused zero is committed with a
+	// warning instead.
+	TEST_CASE("[IAX-ZERO-04] a zero check that gave up fails the step "
+		"with its code")
+	{
+		using v = missing_witness_verdict;
+		const std::optional<code> none;
+		// the zero check gave up, the fallback solve found nothing
+		// either way: undecided, with the check's code
+		auto a = decide_missing_witness(code::solver_error, none,
+			false, false, false);
+		CHECK(a.kind == v::undecided);
+		CHECK(a.failure == code::solver_error);
+		// with an unchecked zero in memory: still undecided, never a
+		// committed zero, even if the fallback refuted the constraint
+		auto b = decide_missing_witness(code::solver_error, none,
+			false, false, true);
+		CHECK(b.kind == v::undecided);
+		CHECK(b.failure == code::solver_error);
+		auto c = decide_missing_witness(code::solver_error, none,
+			true, false, true);
+		CHECK(c.kind == v::undecided);
+		CHECK(c.failure == code::solver_error);
+		// the fallback that gave up keeps its own code
+		auto d = decide_missing_witness(code::solver_error,
+			code::internal_error, false, false, false);
+		CHECK(d.kind == v::undecided);
+		CHECK(d.failure == code::internal_error);
+		// a refuted constraint no unchecked zero took part in: unsat
+		auto e = decide_missing_witness(code::solver_error, none,
+			true, false, false);
+		CHECK(e.kind == v::unsat);
+		CHECK(e.failure == code::unsat);
+		// a refused zero (its check decided)
+		auto f = decide_missing_witness(none, none, true, false, false);
+		CHECK(f.kind == v::unsat);
+		CHECK(f.failure == code::unsat);
+		auto g = decide_missing_witness(none, none, false, true, false);
+		CHECK(g.kind == v::no_value);
+		CHECK(g.failure == code::internal_error);
+		auto h = decide_missing_witness(none, none, true, false, true);
+		CHECK(h.kind == v::commit_refused_zero);
 	}
 }

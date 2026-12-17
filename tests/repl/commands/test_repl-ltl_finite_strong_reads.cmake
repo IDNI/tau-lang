@@ -183,10 +183,31 @@ strong_read_test(next_output_starred_infinite
 strong_read_test(fixed_starred_infinite
 	"sat G(o1[3*]:bv[1] = 1) && F(o1[3]:bv[1] = 0)" F infinite)
 
-# A starred read before the current step waits for the start-at-zero rule.
+# A starred read before the current step is read where its clause starts at
+# its step all the same: beside a plain read as deep in its comparison or in
+# the body of its always statement. There it is the plain read. Elsewhere
+# the star would move the start of its clause, and it is refused.
+foreach(_sem finite infinite)
+	strong_read_test(starred_lookback_beside_plain_${_sem}
+		"sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1])" T ${_sem})
+	# the always part starts at step 1, where o1[t-1*] reads step 0
+	strong_read_test(starred_lookback_reads_step_zero_${_sem}
+		"sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 1] && o1[t]:bv[1] = 0)" F ${_sem})
+	strong_read_test(starred_lookback_keeps_start_${_sem}
+		"sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 2] && o1[t]:bv[1] = 1)" T ${_sem})
+	# in one comparison the plain read decides before its step
+	strong_read_test(starred_lookback_in_comparison_${_sem}
+		"sat F(o1[t-1*]:bv[1] != o2[t-1]:bv[1]) && G(o1[t]:bv[1] = o2[t]:bv[1])" F ${_sem})
+endforeach()
 add_repl_test(ltl_finite_strong_reads-starred_lookback_refused
 	"sat G(o1[t]:bv[1] = o1[t-1*]:bv[1])"
-	"not supported yet" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+	"would move that start" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+add_repl_test(ltl_finite_strong_reads-starred_lookback_in_past_refused
+	"sat G(o2[t-1]:bv[1] = 1 && H(o1[t]:bv[1] = o1[t-1*]:bv[1]))"
+	"would move that start" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+add_repl_test(ltl_finite_strong_reads-starred_negative_position_refused
+	"sat G(o1[t]:bv[1] = o1[-1*]:bv[1])"
+	"weak read of a negative position" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
 
 # A warning names a plain read that can fall past the end of the trace in a
 # universal position, where the missing value decides the answer; none in

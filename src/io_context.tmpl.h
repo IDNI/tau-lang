@@ -567,10 +567,12 @@ result<void> io_context<node>::update_types(
 		if (adt_streams.contains(dict(name))
 			|| inputs.contains(var) || outputs.contains(var)
 			|| by_name(name)) continue;
+		// What is missing is a direction, and any name takes one once it
+		// is declared: name both declarations that give it.
 		return r.with_error(code::invalid_input_stream,
-			"undefined I/O stream; a stream name must be \"this\","
-			" \"u\", or start with 'i' or 'o'",
-			{{label::name, name}});
+			"undefined I/O stream " + name + ": declare its direction "
+			"first (" + name + " := in console or " + name
+			+ " := out console), or use a name starting with 'i' or 'o'");
 	}
 	// update types of inputs and outputs
 	// and create a default console stream if not defined
