@@ -148,16 +148,17 @@ if(NOT WIN32 AND NOT EMSCRIPTEN)
 		TIMEOUT 300 REQUIRES hostfs bv ltlsynt)
 endif()
 
-# `run` builds no program for a spec whose constant it cannot choose before
-# the first step, and the LTL pipeline decides nothing of it; `realizable`
-# decides it T by its satisfiability (it reads no input). `gen` answers as
-# `realizable` does, with the reason no strategy can be played. Before: "gen:
-# the realizability of the spec is UNKNOWN, so no program was built".
+# A spec whose constant must be chosen before the first step is realizable
+# (it reads no input): `gen` chooses the constant, names its value, and builds
+# the program of the game's table, which ltlsynt solves. Only c = 0 makes
+# x * c = 0 for every x.
+# Before: "gen: the realizability of the spec is UNKNOWN, so no program was
+# built", and later a refusal that no strategy can be played.
 add_raw_repl_test(gen_verb-realizable_spec_answers_as_realizable
 	"d=$(mktemp -d) && printf 'F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8])).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
-	"gen: the spec is realizable, but neither .run. nor the game that decides it gives a strategy a program can play"
-	FAIL_REGEX "realizability of the spec is UNKNOWN|contradicts itself|exit=0|main.cpp|generated:"
-	REQUIRES hostfs bv)
+	"<:c>:bv\\[8\\] := 0[\r\n].*generated:.*exit=0.*main.cpp"
+	FAIL_REGEX "realizability of the spec is UNKNOWN|contradicts itself|UNREALIZABLE|neither .run.|exit=[1-9]"
+	REQUIRES hostfs bv ltlsynt)
 # CONTROL: an unrealizable spec is UNREALIZABLE, before and after.
 add_raw_repl_test(gen_verb-unrealizable_spec_is_refuted
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1) && F(o1[t]:bv[1] = 0).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""

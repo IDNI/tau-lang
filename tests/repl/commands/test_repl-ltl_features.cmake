@@ -531,11 +531,13 @@ add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients_zero_spellin
 	FAIL_REGEX "${_tau_arbiter_self_check_fail}")
 # Only the comparison another proposition holds leaves its subformula: of a
 # hundred one-bit streams one is a goal too, and the other 99 comparisons
-# stay one proposition. Split whole, the exclusion gave 52 data subformulas
-# and took seven times as long.
+# stay one proposition. The goal o1 = 1 is the negation of o1 = 0 (the
+# comparisons of one bv[1] stream form one class), so it reads as !p1 and
+# there are two data subformulas. Split whole, the exclusion gave 52 data
+# subformulas and took seven times as long.
 add_repl_test(ltl_features-hybrid_takes_only_the_shared_comparison_out
 	"ltl G(o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0 || o3[t]:bv[1] = 0 || o4[t]:bv[1] = 0 || o5[t]:bv[1] = 0 || o6[t]:bv[1] = 0 || o7[t]:bv[1] = 0 || o8[t]:bv[1] = 0 || o9[t]:bv[1] = 0 || o10[t]:bv[1] = 0 || o11[t]:bv[1] = 0 || o12[t]:bv[1] = 0 || o13[t]:bv[1] = 0 || o14[t]:bv[1] = 0 || o15[t]:bv[1] = 0 || o16[t]:bv[1] = 0 || o17[t]:bv[1] = 0 || o18[t]:bv[1] = 0 || o19[t]:bv[1] = 0 || o20[t]:bv[1] = 0 || o21[t]:bv[1] = 0 || o22[t]:bv[1] = 0 || o23[t]:bv[1] = 0 || o24[t]:bv[1] = 0 || o25[t]:bv[1] = 0 || o26[t]:bv[1] = 0 || o27[t]:bv[1] = 0 || o28[t]:bv[1] = 0 || o29[t]:bv[1] = 0 || o30[t]:bv[1] = 0 || o31[t]:bv[1] = 0 || o32[t]:bv[1] = 0 || o33[t]:bv[1] = 0 || o34[t]:bv[1] = 0 || o35[t]:bv[1] = 0 || o36[t]:bv[1] = 0 || o37[t]:bv[1] = 0 || o38[t]:bv[1] = 0 || o39[t]:bv[1] = 0 || o40[t]:bv[1] = 0 || o41[t]:bv[1] = 0 || o42[t]:bv[1] = 0 || o43[t]:bv[1] = 0 || o44[t]:bv[1] = 0 || o45[t]:bv[1] = 0 || o46[t]:bv[1] = 0 || o47[t]:bv[1] = 0 || o48[t]:bv[1] = 0 || o49[t]:bv[1] = 0 || o50[t]:bv[1] = 0 || o51[t]:bv[1] = 0 || o52[t]:bv[1] = 0 || o53[t]:bv[1] = 0 || o54[t]:bv[1] = 0 || o55[t]:bv[1] = 0 || o56[t]:bv[1] = 0 || o57[t]:bv[1] = 0 || o58[t]:bv[1] = 0 || o59[t]:bv[1] = 0 || o60[t]:bv[1] = 0 || o61[t]:bv[1] = 0 || o62[t]:bv[1] = 0 || o63[t]:bv[1] = 0 || o64[t]:bv[1] = 0 || o65[t]:bv[1] = 0 || o66[t]:bv[1] = 0 || o67[t]:bv[1] = 0 || o68[t]:bv[1] = 0 || o69[t]:bv[1] = 0 || o70[t]:bv[1] = 0 || o71[t]:bv[1] = 0 || o72[t]:bv[1] = 0 || o73[t]:bv[1] = 0 || o74[t]:bv[1] = 0 || o75[t]:bv[1] = 0 || o76[t]:bv[1] = 0 || o77[t]:bv[1] = 0 || o78[t]:bv[1] = 0 || o79[t]:bv[1] = 0 || o80[t]:bv[1] = 0 || o81[t]:bv[1] = 0 || o82[t]:bv[1] = 0 || o83[t]:bv[1] = 0 || o84[t]:bv[1] = 0 || o85[t]:bv[1] = 0 || o86[t]:bv[1] = 0 || o87[t]:bv[1] = 0 || o88[t]:bv[1] = 0 || o89[t]:bv[1] = 0 || o90[t]:bv[1] = 0 || o91[t]:bv[1] = 0 || o92[t]:bv[1] = 0 || o93[t]:bv[1] = 0 || o94[t]:bv[1] = 0 || o95[t]:bv[1] = 0 || o96[t]:bv[1] = 0 || o97[t]:bv[1] = 0 || o98[t]:bv[1] = 0 || o99[t]:bv[1] = 0 || o100[t]:bv[1] = 0) && G(F(o1[t]:bv[1] = 1))"
-	"Data subformulas [(]3[)]:[^~]*REALIZABLE" FAIL_REGEX "UNREALIZABLE|UNKNOWN|Error"
+	"Data subformulas [(]2[)]:[^~]*REALIZABLE" FAIL_REGEX "UNREALIZABLE|UNKNOWN|Error"
 	FLAGS --bv-widening false REQUIRES ltlsynt TIMEOUT 60)
 
 # `x = 0`, `x != 1` and `x = 1` of one bv[1] stream form one class, which one
