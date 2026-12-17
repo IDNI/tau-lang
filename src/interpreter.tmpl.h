@@ -5334,6 +5334,80 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 		<< ", " << dt_us << " us";
 }
 
+// @p f with each time constraint (`[t > 3]`) decided at step @p t. A
+// continuation kept as its always body, without the executability transform
+// that turns the constraints into flag streams (compute_part_continuations),
+// holds them as written, as does the executable of a part whose body reads
+// no step before its own (clock_read_body), and the solver takes no time
+// constraint.
+template <NodeType node>
+static tref decide_time_constraints(tref f, const int_t t) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values;
+	for (tref c : tau::get(f).select_top(is<node, tau::constraint>))
+		values.emplace(c, tau::trim(ctn_holds_at<node>(c, t)
+			? tau::_T() : tau::_F()));
+	return values.empty() ? f : rewriter::replace<node>(f, values);
+}
+
+// The step @p t of @p f, a continuation that holds its time constraints as
+// written (decide_time_constraints), at a warm-up step @p t that reads @p f
+// at the later step @p ut (get_ubt_ctn_at) where a constraint of @p f reads
+// differently than at t; nullptr when none does. The time constraints of a
+// running specification keep their steps (README, pointwise revision), also
+// in the warm-up an update starts: beside an update with a lookback of 1 that
+// takes effect at step 10, step 10 reads the continuation
+// `[t = 10] -> o3[t] = 1` at step 11, where the constraint is false and
+// o3[10] would be free. The executable form of a part asks such steps as the
+// fixed positions of its run prefix; an always body kept as written, as
+// compute_part_continuations keeps a conditional or middle alternative, has
+// none. When the deepest lookback of @p f, read back from t, reaches a step
+// before @p start, the step the specification took effect at, the step t of
+// @p f is in its own warm-up: nullptr too, whichever of its io vars the
+// constraint guards. A step of @p f that reads a past value the run did not
+// keep, an input no earlier step read, cannot be asked as written: nullptr
+// as well: the caller asks @p f at ut alone, as it asks any continuation
+// (get_ubt_ctn_at), and never plays a weaker alternative in its place.
+template <NodeType node>
+static result<tref> written_clock_step(tref f, const int_t t,
+	const int_t ut, const int_t start, const assignment<node>& memory)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	if (ut == t) return r.with_value(nullptr);
+	const trefs ctns = tau::get(f).select_top(is<node, tau::constraint>);
+	if (std::ranges::none_of(ctns, [&](tref c) {
+			return ctn_holds_at<node>(c, t)
+				!= ctn_holds_at<node>(c, ut); }))
+		return r.with_value(nullptr);
+	const trefs io_vars = tau::get(f).select_top(
+		is_child<node, tau::io_var>);
+	if (int64_t{ t } - get_max_shift<node>(io_vars) < start)
+		return r.with_value(nullptr);
+	// the fixed positions of f, which its step at ut reads alike
+	std::set<std::pair<std::string, int_t>> fixed;
+	for (tref v : io_vars)
+		if (is_io_initial<node>(v)) fixed.emplace(
+			get_var_name<node>(v), get_io_time_point<node>(v));
+	TAU_TRY(tref at_t, fm_at_time_point<node>(f, io_vars, t));
+	at_t = decide_time_constraints<node>(at_t, t);
+	for (tref v : tau::get(at_t).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) continue;
+		const int_t pos = get_io_time_point<node>(v);
+		if (pos >= t || fixed.contains({ get_var_name<node>(v), pos })
+			|| memory.contains(tau::get(tau::bf, v))) continue;
+		LOG_DEBUG << "Warm-up step " << t << ": a time constraint held "
+			"as written reads differently at step " << ut << ", and "
+			"its step " << t << " reads " << TAU_TO_STR(v) << ", which the "
+			"run did not keep: it is asked at step " << ut << " alone";
+		return r.with_value(nullptr);
+	}
+	LOG_DEBUG << "Warm-up step " << t << ": a time constraint held as "
+		"written reads differently at step " << ut << ", its step " << t
+		<< " is asked as well: " << LOG_FM(at_t);
+	return r.with_value(at_t);
+}
+
 /** @internal @copydoc interpreter::get_ubt_ctn_at @endinternal */
 template <NodeType node>
 result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
@@ -5368,6 +5442,10 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 	// executes a kept one that solves, and when none does, the cut report
 	// (step_spec_cut_) is its failure. When it is the first alternative of
 	// its part, the step fails with it here.
+	// An alternative whose step t reads a value the run did not keep
+	// (written_clock_step) is asked at ut alone, as a continuation with no
+	// time constraint that changes between t and ut is: a step never plays
+	// a weaker alternative in place of one it cannot decide.
 	std::vector<std::optional<report>> cut(ubt_ctn.size());
 	// Adjust ubt_ctn to time_point by eliminating inputs and outputs
 	// which are greater than current time_point in a time-compatible fashion
@@ -5377,6 +5455,12 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 		part_alts.reserve(part.size());
 		for (const auto& h : part) {
 		TAU_TRY(tref step_ubt_ctn, update_to_time_point(h->get(), ut));
+		// a time constraint held as written that reads differently at
+		// t than at ut: the step t of the continuation is asked as well
+		TAU_TRY(tref own_step, written_clock_step<node>(h->get(), t, ut,
+			formula_time_point - lookback, memory));
+		if (own_step)
+			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, own_step);
 		auto io_vars = tau::get(step_ubt_ctn).select_top(
 				is_child<node, tau::io_var>);
 		std::sort(io_vars.begin(), io_vars.end(), constant_io_comp<node>);
@@ -5504,22 +5588,6 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 	}
 	LOG_TRACE << "build_inputs_for_step/step_inputs: " << LOG_VAL(step_inputs);
 	return { step_inputs, has_this_stream };
-}
-
-// @p f with each time constraint (`[t > 3]`) decided at step @p t. A
-// continuation kept as its always body, without the executability transform
-// that turns the constraints into flag streams (compute_part_continuations),
-// holds them as written, as does the executable of a part whose body reads
-// no step before its own (clock_read_body), and the solver takes no time
-// constraint.
-template <NodeType node>
-static tref decide_time_constraints(tref f, const int_t t) {
-	using tau = tree<node>;
-	subtree_map<node, tref> values;
-	for (tref c : tau::get(f).select_top(is<node, tau::constraint>))
-		values.emplace(c, tau::trim(ctn_holds_at<node>(c, t)
-			? tau::_T() : tau::_F()));
-	return values.empty() ? f : rewriter::replace<node>(f, values);
 }
 
 // @p f with its time constraints moved onto a clock whose step 0 is step

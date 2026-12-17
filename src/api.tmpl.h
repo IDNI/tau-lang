@@ -1247,6 +1247,234 @@ bool api<node>::is_formula(tref fm) {
 // Using definitions
 // ------------------------------------------------------------
 
+/// What calls_typed_as found in the calls it typed against a definition.
+struct call_typing {
+	/// An argument is typed other than the typed parameter it stands for,
+	/// and the two types do not unify: the call can never match, and the
+	/// REPL refuses it as a type error.
+	bool mismatch = false;
+	/// A typed argument was wrapped in a parameter of another type, an
+	/// untyped one or a bare family (`x:bv` for a `bv[8]` argument): the
+	/// expansion may give the parameter two types (`p(x, y) := x = y`
+	/// called with a `tau` and an `sbf` argument), so it is type-checked.
+	bool rewrapped = false;
+	/// A typed argument and a typed parameter of one family, one of them
+	/// bare, were unified (`x:bv` for a `bv[8]` argument). The argument
+	/// is wrapped in the type of the head, which the head matches only
+	/// with, so the expansion holds nodes of the bare family: the
+	/// inference of the type check (rewrapped) gives them the unified
+	/// type, as the REPL types the definition with the call.
+	bool widened = false;
+};
+
+template <NodeType node>
+tref calls_typed_as(tref fm, const rewriter::rules& rules,
+	call_typing* typing, tref own_of);
+
+// The calls of @p expr typed against the heads of @p rules, as simplify
+// types them against the registered heads, so that a call whose arguments
+// inference typed matches an untyped head; a call whose argument a typed
+// parameter refuses is a type error, as the REPL refuses it. The calls of
+// a definition that the spec @p own_of defines itself are left as they
+// are.
+template <NodeType node>
+result<tref> calls_typed_for_defs(tref expr, const rewriter::rules& rules,
+	call_typing& typing, tref own_of)
+{
+	result<tref> r;
+	tref typed = calls_typed_as<node>(expr, rules, &typing, own_of);
+	if (typing.mismatch) return r.with_assert_check_error(code::type_error,
+		"A call's argument has a type other than the parameter of its "
+		"definition");
+	return r.with_assert_check_value(typed);
+}
+
+// Whether the head @p head of a definition has a parameter whose type is
+// still the annotation as written (`x:sbf`), untyped: a definition read
+// raw (get_definition(..., false)) or built by hand is stored as given.
+template <NodeType node>
+bool head_has_annotated_parameter(tref head) {
+	using tau = tree<node>;
+	return head && tau::get(head).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::variable) || t.child_is(tau::uconst_name))
+			return false;
+		for (tref c : t.get_children())
+			if (tau::get(c).is(tau::typed)) return true;
+		return false;
+	});
+}
+
+// Which of @p rules @p expr may call: a definition whose head defines a
+// call of @p expr, or a call of the body of a definition it may call. A
+// head the spec @p expr defines itself is not told apart: a definition
+// marked that is not called is only typed for nothing.
+template <NodeType node>
+std::vector<bool> definitions_called(tref expr,
+	const rewriter::rules& rules)
+{
+	using tau = tree<node>;
+	std::vector<bool> called(rules.size(), false);
+	std::set<rr_sig> seen;
+	trefs todo{ expr };
+	while (!todo.empty()) {
+		tref n = todo.back();
+		todo.pop_back();
+		if (!n) continue;
+		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
+			const rr_sig sig = get_rr_sig<node>(call);
+			if (!seen.insert(sig).second) continue;
+			for (size_t i = 0; i < rules.size(); ++i) {
+				if (called[i] || !rules[i].first) continue;
+				tref h = unwrap_to_ref<node>(rules[i].first->get());
+				if (!h || !defines_call(get_rr_sig<node>(h), sig))
+					continue;
+				called[i] = true;
+				if (rules[i].second)
+					todo.push_back(rules[i].second->get());
+			}
+		}
+	}
+	return called;
+}
+
+// @p rules with each definition @p expr may call (definitions_called)
+// whose head keeps a parameter annotation as written
+// (head_has_annotated_parameter) typed, as add_definition types it for its
+// check, against @p heads: a call is then typed against the type the head
+// gives its parameter, and refused by it, as the REPL refuses it
+// (`p(x:sbf) := x = 0` refuses `p(z:tau)`); untyped, the parameter took any
+// argument. Every other definition is kept as it is.
+template <NodeType node>
+result<rewriter::rules> definitions_typed(tref expr,
+	const rewriter::rules& rules, const std::vector<htref>* heads)
+{
+	using tau = tree<node>;
+	result<rewriter::rules> r;
+	rewriter::rules typed;
+	// computed for the first annotated head only
+	std::optional<std::vector<bool>> called;
+	auto is_called = [&](size_t i) {
+		if (!called) called = definitions_called<node>(expr, rules);
+		return static_cast<bool>((*called)[i]);
+	};
+	for (size_t i = 0; i < rules.size(); ++i) {
+		const auto& [head, body] = rules[i];
+		if (!head || !body
+			|| !head_has_annotated_parameter<node>(head->get())
+			|| !is_called(i))
+		{
+			typed.emplace_back(head, body);
+			continue;
+		}
+		const tref inferred = infer_ba_types<node>(
+			tau::get(tau::rec_relation, head->get(), body->get()),
+			nullptr, heads, { .use_defaults = false }).first;
+		if (!inferred || !tau::get(inferred).is(tau::rec_relation))
+			return r.with_assert_check_error(code::type_error,
+				"A definition applied does not type");
+		const auto& t = tau::get(inferred);
+		typed.emplace_back(tau::geth(t.first()), tau::geth(t.second()));
+	}
+	return r.with_assert_check_value(std::move(typed));
+}
+
+// The heads of @p rules.
+inline std::vector<htref> heads_of(const rewriter::rules& rules) {
+	std::vector<htref> heads;
+	for (const auto& [head, _] : rules) heads.push_back(head);
+	return heads;
+}
+
+// @p expr with its calls typed against the heads of @p rules
+// (calls_typed_for_defs) and the definitions applied by @p apply (a
+// formula, a term or a spec root to the result of nso_rr_apply; @p first
+// is true for @p expr itself, false for a formula an application gave).
+// An expansion substitutes a typed argument into a call its body makes
+// (`c(x) := z(x)` applied to `c(y:sbf)`), where the hooks type the
+// argument as it is, and that call no longer matches an untyped head
+// either: the calls an application brings in are typed again and the
+// definitions applied again, while some call is retyped and the
+// application expands it. A round passes an argument one call further
+// down, or one level down a recursion (`f[n](x) := f[n-1](x)` called as
+// `f[10](z:sbf)` takes a round per level), so no count of the definitions
+// bounds the rounds: as nso_rr_apply expands a recursion, the rounds run
+// until no call is retyped, and an expansion that keeps growing runs until
+// a limit of the command is reached (check_limits). A formula that comes
+// back to an earlier state after a change is a cycle, an error that
+// blames the definitions, as apply_rules_until_repeat refuses it, never a
+// result holding the calls left. The calls of a definition @p expr defines
+// itself are left as they are.
+template <NodeType node>
+result<tref> calls_typed_and_applied(tref expr, const rewriter::rules& rules,
+	call_typing& typing, auto&& apply)
+{
+	result<tref> r;
+	TAU_TRY(tref typed, calls_typed_for_defs<node>(expr, rules, typing,
+		expr));
+	TAU_TRY_OR(tref applied, apply(typed, true),
+		code::internal_error, "Failed to apply definitions");
+	std::unordered_set<tref> seen{ applied };
+	for (;;) {
+		check_limits();
+		TAU_TRY(tref again, calls_typed_for_defs<node>(applied, rules,
+			typing, expr));
+		// no call retyped
+		if (again == applied) break;
+		TAU_TRY_OR(tref next, apply(again, false),
+			code::internal_error, "Failed to apply definitions");
+		// nothing more expanded: the calls retyped match no head
+		if (next == again) break;
+		// a rule rewrote the retyped calls back to the formula before
+		// them (a definition that calls itself, `f(x) := f(x)`): a
+		// cycle, refused as apply_rules_until_repeat refuses it
+		if (next == applied || !seen.insert(next).second)
+			return r.with_assert_check_error(
+			code::solver_error, "definition expansion oscillates "
+			"without reaching a normal form; the definitions in use "
+			"are most likely non-terminating for this argument");
+		applied = next;
+	}
+	return r.with_assert_check_value(applied);
+}
+
+// @p applied, the definitions applied to calls whose typed arguments were
+// wrapped in parameters of other types (call_typing::rewrapped), as
+// inference types it, or nullptr when it does not type: an expansion that
+// gives one parameter two types does not, and is a type error, as the REPL
+// refuses the call when it types the definition with it.
+template <NodeType node>
+tref applied_calls_typed(tref applied, const std::vector<htref>* heads) {
+	if (!applied) return nullptr;
+	return infer_ba_types<node>(applied, nullptr, heads,
+		{ .use_defaults = false }).first;
+}
+
+inline constexpr const char applied_calls_type_message[] =
+	"The definitions applied give a parameter arguments of two types";
+
+// @p applied type-checked when @p typing says an argument was wrapped in
+// a parameter of another type (applied_calls_typed): a type error when it
+// does not type; when a bare family was unified with a width of it
+// (call_typing::widened), the formula inference gives, whose nodes of the
+// bare family have the unified type, as the REPL types the definition
+// with the call; else @p applied as it is.
+template <NodeType node>
+result<tref> applied_type_checked(tref applied, const call_typing& typing,
+	const std::vector<htref>* heads)
+{
+	result<tref> r;
+	if (!typing.rewrapped) return r.with_assert_check_value(applied);
+	const tref inferred = applied_calls_typed<node>(applied, heads);
+	if (!inferred) return r.with_assert_check_error(code::type_error,
+		applied_calls_type_message);
+	if (!typing.widened) return r.with_assert_check_value(applied);
+	const tref canonical = canonize_quantifier_ids<node>(inferred);
+	if (!canonical) return r.with_assert_check_error(code::internal_error,
+		"Failed to apply definitions");
+	return r.with_assert_check_value(canonical);
+}
+
 template <NodeType node>
 result<tref> api<node>::apply_def(tref def, tref expr) {
 	return with_budget<node>([&] {
@@ -1261,18 +1489,45 @@ result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
 		if (!expr) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		TAU_TRY(auto nso_rr, get_nso_rr(expr));
-		io_context<node>& ctx = *definitions<node>::instance().get_io_context();
+		// the calls typed against the definitions given, which apply
+		// here, not the registered ones; a definition whose parameter
+		// keeps its annotation as written typed first
+		rewriter::rules raw;
 		for (tref def : defs) if (def) {
 			const auto& t = tau::get(def);
-			if (t.is(tau::rec_relation)) {
-				nso_rr.rec_relations.emplace_back(
-					tau::geth(t.first()),
-					tau::geth(resolve_io_vars<node>(ctx, t.second())));
-			}
+			if (t.is(tau::rec_relation))
+				raw.emplace_back(tau::geth(t.first()),
+					tau::geth(t.second()));
 		}
-		TAU_TRY_OR(r, nso_rr_apply<node>(nso_rr),
-			code::internal_error, "Failed to apply definitions");
+		const std::vector<htref> raw_heads = heads_of(raw);
+		TAU_TRY(const rewriter::rules given,
+			tau_lang::definitions_typed<node>(expr, raw, &raw_heads));
+		const std::vector<htref> given_heads = heads_of(given);
+		call_typing typing;
+		rewriter::rules rules;
+		io_context<node>& ctx = *definitions<node>::instance().get_io_context();
+		// the first application reads the spec's own definitions; a
+		// later one applies them all again to the formula it gave
+		auto apply = [&](tref e, bool first) -> result<tref> {
+			if (first) {
+				// the application's own report, apart from r
+				result<tref> r;
+				TAU_TRY(auto nso_rr, get_nso_rr(e));
+				for (const auto& [head, body] : given)
+					nso_rr.rec_relations.emplace_back(head,
+						tau::geth(resolve_io_vars<node>(
+							ctx, body->get())));
+				rules = nso_rr.rec_relations;
+				TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+				return r.with_assert_check_value(applied);
+			}
+			return nso_rr_apply<node>(rr<node>(rules, tau::geth(e)));
+		};
+		TAU_TRY(tref a, tau_lang::calls_typed_and_applied<node>(expr,
+			given, typing, apply));
+		TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
+			typing, &given_heads));
+		r = checked;
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -1288,12 +1543,39 @@ result<tref> api<node>::apply_all_defs(tref expr) {
 		if (!expr) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		TAU_TRY(auto nso_rr, get_nso_rr(expr));
-		const auto& defs = definitions<node>::instance().get_sym_defs();
-		nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
-			defs.begin(), defs.end());
-		TAU_TRY_OR(r, nso_rr_apply<node>(nso_rr),
-			code::internal_error, "Failed to apply definitions");
+		auto& registered = definitions<node>::instance();
+		// the calls typed against the registered heads, as simplify
+		// types them: a call whose arguments inference typed no longer
+		// matches a head stored untyped (get_definition); a definition
+		// read raw, whose parameter keeps its annotation as written,
+		// typed first
+		TAU_TRY(const rewriter::rules defs,
+			tau_lang::definitions_typed<node>(expr,
+				registered.get_sym_defs(),
+				registered.get_definition_heads()));
+		const std::vector<htref> heads = heads_of(defs);
+		call_typing typing;
+		rewriter::rules rules;
+		// the first application reads the spec's own definitions; a
+		// later one applies them all again to the formula it gave
+		auto apply = [&](tref e, bool first) -> result<tref> {
+			if (first) {
+				// the application's own report, apart from r
+				result<tref> r;
+				TAU_TRY(auto nso_rr, get_nso_rr(e));
+				nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
+					defs.begin(), defs.end());
+				rules = nso_rr.rec_relations;
+				TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+				return r.with_assert_check_value(applied);
+			}
+			return nso_rr_apply<node>(rr<node>(rules, tau::geth(e)));
+		};
+		TAU_TRY(tref a, tau_lang::calls_typed_and_applied<node>(expr,
+			defs, typing, apply));
+		TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
+			typing, &heads));
+		r = checked;
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -3668,28 +3950,41 @@ tref join_registered_definitions(tref fm) {
 		definitions<node>::instance().get_sym_defs());
 }
 
-// @p fm, inferred, with each call of a registered definition typed as the
+// @p fm, inferred, with each call of a definition of @p rules typed as the
 // head of the definition has it: the argument of a parameter is wrapped in
 // the type of the parameter, and an argument the head holds itself
 // (`p(0) := F`) is the head's own. Inference types the arguments, and the
 // untyped head (get_definition) then no longer matches the call
-// (transform_ref_args_to_captures). A head the spec @p fm defines itself
-// keeps its calls as inferred.
+// (transform_ref_args_to_captures). A head the spec @p own_of (@p fm when
+// null) defines itself keeps its calls as inferred. With @p typing, an
+// argument whose type does not unify with that of the typed parameter it
+// stands for, as inference unifies them, is left as it is and recorded
+// there as a mismatch, and a typed argument wrapped in a parameter of
+// another type (an untyped one, or a bare family) is recorded too; without
+// it, every argument is wrapped.
 template <NodeType node>
-tref calls_typed_as_registered(tref fm) {
+tref calls_typed_as(tref fm, const rewriter::rules& rules,
+	call_typing* typing, tref own_of)
+{
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	const rewriter::rules registered =
-		definitions<node>::instance().get_sym_defs();
-	if (!fm || registered.empty()
+	if (!fm || rules.empty()
 		|| !tau::get(fm).find_top(is<node, tau::ref>)) return fm;
-	const std::vector<rr_sig> own = own_definition_heads<node>(fm);
+	const std::vector<rr_sig> own =
+		own_definition_heads<node>(own_of ? own_of : fm);
 	auto untype = [](tref n) { return tau::untype(n); };
 	auto untyped = [&untype](tref n) {
 		return pre_order<node>(n).apply_unique(untype);
 	};
-	// the argument @p arg of a call at the position @p i of the head @p h
-	auto as_head = [&](tref h, size_t i, tref arg) -> tref {
+	auto is_typed = [](size_t type) {
+		return type != 0 && type != untyped_type_id<node>();
+	};
+	// the argument @p arg of a call at the position @p i of the head @p h;
+	// @p mismatched is set when the type of @p arg does not unify with
+	// that of the typed parameter of @p h (with @p typing only)
+	auto as_head = [&](tref h, size_t i, tref arg, bool& mismatched)
+		-> tref
+	{
 		tref args = tt(h) | tau::ref_args | tt::ref;
 		if (!args || i >= tau::get(args).children_size()) return nullptr;
 		const auto& ha = tau::get(args)[i];
@@ -3699,6 +3994,36 @@ tref calls_typed_as_registered(tref fm) {
 		{
 			if (!a.has_child() || !a[0].has_child()) return nullptr;
 			const size_t type = ha[0][0].get_ba_type();
+			// an argument wrapped as the head has it already (simplify
+			// typed the call) is not checked again
+			if (const size_t wrapped = a[0].get_ba_type();
+				typing && wrapped != type)
+			{
+				// the argument's type: its term's, or its variable's
+				// when the term is left untyped
+				const size_t at = is_typed(wrapped) ? wrapped
+					: a[0][0].is(tau::variable)
+						? a[0][0].get_ba_type() : 0;
+				if (is_typed(at) && at != type) {
+					// a bare family parameter (`x:bv`) takes
+					// an argument of a width of it (`bv[8]`),
+					// as inference unifies the two; a type
+					// whose ids are no types refuses the call
+					if (is_typed(type)) {
+						auto unified = unify<node>(at, type);
+						if (!unified.has_value()) {
+							mismatched = true;
+							return nullptr;
+						}
+						// wrapped in the head's type,
+						// as the head matches only it:
+						// the expansion is typed with
+						// the unified one after it
+						typing->widened = true;
+					}
+					typing->rewrapped = true;
+				}
+			}
 			return tau::get_typed(tau::ref_arg,
 				tau::get_typed(tau::bf, a[0].first(), type), type);
 		}
@@ -3712,7 +4037,7 @@ tref calls_typed_as_registered(tref fm) {
 			[&](const rr_sig& h) { return defines_call(h, sig); }))
 				return n;
 		trefs heads;
-		for (const auto& [head, _] : registered)
+		for (const auto& [head, _] : rules)
 			if (tref h = unwrap_to_ref<node>(head->get());
 				h && defines_call(get_rr_sig<node>(h), sig))
 					heads.push_back(h);
@@ -3722,7 +4047,12 @@ tref calls_typed_as_registered(tref fm) {
 		for (size_t i = 0; i < tau::get(args).children_size(); ++i) {
 			tref arg = tau::get(args)[i].get();
 			tref as = nullptr;
-			for (tref h : heads) if ((as = as_head(h, i, arg))) break;
+			bool mismatched = false;
+			for (tref h : heads)
+				if ((as = as_head(h, i, arg, mismatched))) break;
+			// no head takes the argument, and a typed parameter
+			// refused its type
+			if (!as && mismatched) typing->mismatch = true;
 			typed.push_back(as ? as : arg);
 		}
 		trefs children;
@@ -3734,6 +4064,14 @@ tref calls_typed_as_registered(tref fm) {
 	// a hook gives an untyped node the type of its first typed child
 	use_hooks_guard<node> hooks_off(false);
 	return post_order<node>(fm).apply_unique(retype);
+}
+
+// calls_typed_as with the definitions registered now, every argument
+// wrapped.
+template <NodeType node>
+tref calls_typed_as_registered(tref fm) {
+	return calls_typed_as<node>(fm,
+		definitions<node>::instance().get_sym_defs(), nullptr, nullptr);
 }
 
 template <NodeType node>

@@ -2548,6 +2548,22 @@ so that `valid φ` implies `sat φ`. For example `valid sometimes i1[t] = 1` is
 F, since the input can stay 0 at every step, and `G (F i1[t] = 1)` is neither
 valid nor satisfiable: the inputs can stay 0, and the system cannot make them 1.
 
+A fixed step far from step 0, such as `[t = 100001]` or `o2[100000]`, in an
+`always` specification with no `sometimes` clause is decided quickly by `sat`,
+`realizable` and `valid`: the steps are walked backward from the far step, and
+a stretch between two fixed steps over which the state repeats is jumped by
+its period, so its length and parity are kept exactly. Where that is not exact
+(a state that keeps a quantifier, too many fixed steps, a fixed step that
+reads outside one lookback window, a read of a later fixed step) the check
+walks every step as before, which is slow but gives the same answer; only the
+time and memory limits stop it. Under such a limit the outcome can differ from
+the step-by-step check alone: the walk may answer where that check would reach
+the limit, and a walk given back adds its own time to the check's. `run`, and
+the self-check of a T (`ltl-self-check-steps`), still build the program step
+by step, so for a far spec `--ltl-self-check-steps 0` makes a T of `sat` fast. With `sat`, the line
+that reports the fixpoint of such a spec prints the condition on its first
+steps that the walk found, not a program.
+
 A verdict that cannot be decided is reported as UNKNOWN (an error, never a T
 or F answer). This covers a backend failure, a resource cap that gave up, an
 `E` over inputs whose path formula holds a past operator, or whose tableau
@@ -5107,7 +5123,28 @@ applies to a safety revision too: a stream the run never had, input or output, t
 before the revision step. In
 `run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update `always o4[t]:bv[1] = 1`
 written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
-step 5 on both hold. A run whose
+step 5 on both hold. A time constraint of the revised specification keeps its step in that
+warm-up, within the following limits. A warm-up step reads each alternative of a part (see the
+alternatives above) at the first step the revised specification is asked whole at. Where a time
+constraint of the alternative holds at the warm-up step and not at that first step, or the other
+way round, the warm-up step also asks the whole alternative as it reads at the warm-up step, its
+time constraints decided there. It does not when the deepest lookback of the alternative, read
+back from the warm-up step, reaches a step before the one the update took effect at, whichever
+clause of the alternative that lookback is in: that step is still in the warm-up of the
+alternative. In `run always (u[t] = i1[t] && ([t = 10] -> o3[t]:bv[1] = 1))`, an update
+`always o5[t]:bv[1] = o5[t-1]:bv[1]` written to `u` at step 9 leaves `o5[10]` free, and step 10
+still asks `o3[10] = 1`. When the alternative at the warm-up step reads a stream at an earlier
+step whose value the run did not keep, such as an input no step read, the run has no value for
+it: the warm-up step then asks the alternative only as it reads at that first step, and never
+plays a weaker alternative in its place. In
+`run always (u[t] = i1[t] && ([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf)`,
+an update `always ([t > 3] -> o1[t]:sbf = 1)` written to `u` at step 1 runs as the alternatives
+`([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf && ([t > 5] -> o1[t]:sbf = 1)`,
+then `[t > 5] -> o1[t]:sbf = 1`. An update `always o5[t]:sbf = o5[t-2]:sbf` written to `u` at
+step 5 takes effect at step 6, and the revised specification is asked whole from step 8. Step 6
+is in the warm-up of the stronger alternative and does not read `i2[6]`; at step 7 the stronger
+alternative would read `i2[6]`, so step 7 asks it as it reads at step 8 alone, which asks
+`o1[7] = i3[7]`; the clause `o1[7] = i2[6]` of step 7 is not asked. A run whose
 strategy comes from the data game is revised differently: its game starts from the values
 already played, so its clauses hold from the revision step on (see the data game above).
 A safety run also sends an update to the data game if it introduces at least one output,
