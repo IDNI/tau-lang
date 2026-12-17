@@ -48,8 +48,14 @@ foreach(_cmd realizable sat ltl)
 		NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|\nREALIZABLE|UNREALIZABLE|Aborted|core dumped")
 endforeach()
 add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_error_on
-	"realizable F (all x G (o1[t]:bv[8] = x:bv[8]))" "${_no_prop}"
-	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped" REQUIRES bv)
+	"realizable G (all x:sbf F (o1[t]:sbf = x))" "${_no_prop}"
+	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped")
+# A quantifier over a bitvector, of finitely many values, is decided: `all x
+# G` moves under the G, and one output cannot equal every value.
+add_repl_test(ltl_decisions-quantifier_over_time_of_finitely_many_values_decided
+	"realizable F (all x G (o1[t]:bv[8] = x:bv[8]))" "%1: F[\r\n]"
+	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|%[0-9]+: T|Error|Aborted|core dumped"
+	REQUIRES bv ltlsynt)
 # A bitvector quantifier with no temporal operator in its scope is one
 # proposition of the skeleton, the quantifier kept inside, which the data
 # game decides closed. For all x, o1 * x = i1 * x exactly when o1 = i1

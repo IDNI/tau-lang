@@ -197,13 +197,14 @@ TEST_SUITE("self-check of every route") {
 	}
 
 	// ltl_self_check gives a finding as one sentence. `run` builds no
-	// program for a data quantifier with a temporal operator in its scope
-	// under F: the skeleton has no proposition for it.
+	// program for a data quantifier over sbf, whose values are not listed,
+	// with a `sometimes` in its scope under G: no exchange moves it, and the
+	// skeleton has no proposition for it.
 	TEST_CASE("ltl_self_check names a program that cannot be built"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto fm = api<node_t>::get_formula(
-			"F(all x G(o151[t]:bv[8] = x:bv[8]))");
+			"G(all x:sbf F(o151[t]:sbf = x))");
 		REQUIRE(fm.has_value());
 		auto found = ltl_self_check<node_t>(fm.value(), 4);
 		INFO(report_of(found.report()));

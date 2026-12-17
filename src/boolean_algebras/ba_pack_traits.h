@@ -846,6 +846,36 @@ tref pack_value_constant(size_t ba_type, size_t value) {
 }
 
 /**
+ * @brief The first value of @p ba_type, as a bf constant, when the BA that
+ * owns it lists the values of the type (ba_has_value_enumeration); nullptr
+ * otherwise: the type has infinitely many values, or none are listed.
+ */
+template <typename Node>
+tref pack_first_value(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (ba_has_value_enumeration<Node, BA>)
+				return ba_descriptor<BA, Node>::first_value(ba_type);
+			return std::nullopt;
+		}).value_or(nullptr);
+}
+
+/**
+ * @brief The value of @p ba_type after @p c, a value pack_first_value or
+ * this function gave: nullptr after the last one; nullopt when @p c is not
+ * a value the owner of the type lists.
+ */
+template <typename Node>
+std::optional<tref> pack_next_value(size_t ba_type, tref c) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::optional<tref>> {
+			if constexpr (ba_has_value_enumeration<Node, BA>)
+				return ba_descriptor<BA, Node>::next_value(ba_type, c);
+			return std::nullopt;
+		}).value_or(std::nullopt);
+}
+
+/**
  * @brief The width n when the values of @p ba_type are the integers
  * 0 .. 2^n - 1 under unsigned modular semantics, from the BA that owns it.
  *

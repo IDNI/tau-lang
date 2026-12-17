@@ -8,6 +8,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <unordered_map>
 
 #include "normalizer.h"
 #include "normal_forms.h"
@@ -346,6 +347,70 @@ tref fold_constant_temporal_operands(tref fm) {
 	return tau::get(t.value, tau::get(op.value, ch));
 }
 
+/** @internal @copydoc eliminate_quantifiers_over_time @endinternal */
+template <NodeType node>
+result<tref> eliminate_quantifiers_over_time(tref fm) {
+	using tau = tree<node>;
+	using namespace quantifiers_over_time_detail;
+	result<tref> r;
+	fm = commute_quantifiers_over_time<node>(fm);
+	if (!fm || !tau::get(fm).find_top(is_temporal_quantifier<node>)
+		|| !tau::get(fm).find_top(is_finite_quantifier_over_time<node>))
+		return r.with_value(fm);
+	// @p scope with @p value in place of each free occurrence of @p var
+	auto instance = [](tref scope, tref var, tref value) {
+		std::unordered_map<tref, tref> memo;
+		std::function<tref(tref)> put = [&](tref n) -> tref {
+			if (auto it = memo.find(n); it != memo.end()) return it->second;
+			tref out = n;
+			if (tau::subtree_equals(n, var)) out = value;
+			else if (!tau::get(n).is_ba_constant()
+				&& !binds<node>(n, var) && tau::get(n).has_child())
+			{
+				const trefs ch = tau::get(n).get_children();
+				trefs put_ch;
+				bool changed = false;
+				for (tref c : ch) {
+					put_ch.push_back(put(c));
+					changed |= put_ch.back() != c;
+				}
+				if (changed) out = tau::get(tau::get(n).value, put_ch);
+			}
+			memo.emplace(n, out);
+			return out;
+		};
+		return put(scope);
+	};
+	bool broken = false;
+	// Post-order: an inner quantifier is expanded before the one around it.
+	auto expand = [&](tref n) -> tref {
+		if (broken || !is_finite_quantifier_over_time<node>(n)) return n;
+		const tref var = tau::get(n)[0].first();
+		const tref scope = tau::get(n)[0].second();
+		const bool all = tau::get(n).child_is(tau::wff_all);
+		const size_t type = tau::get(var).get_ba_type();
+		trefs instances;
+		for (tref v = pack_first_value<node>(type); v; ) {
+			// a value is a bf around the constant, which takes the
+			// place of the variable inside the bf around it
+			instances.push_back(instance(scope, var, tau::trim(v)));
+			auto next = pack_next_value<node>(type, v);
+			if (!next) { broken = true; return n; }
+			v = *next;
+		}
+		return all ? tau::build_wff_and(instances)
+			: tau::build_wff_or(instances);
+	};
+	auto visit = [](tref x) { return while_is_formula<node>(x); };
+	tref out = post_order<node>(fm).apply_unique(expand, visit);
+	if (broken) return r.with_error(code::internal_error, "the values of "
+		"the type of a quantified variable could not be listed: its "
+		"algebra did not read back a value it gave");
+	LOG_DEBUG << "Quantifiers over time expanded over the values of their "
+		"variables: " << LOG_FM(out);
+	return r.with_value(out);
+}
+
 // IDEA (HIGH) rewrite steps as a tuple to optimize the execution
 /** @internal @copydoc normalize @endinternal */
 template <NodeType node>
@@ -387,6 +452,10 @@ result<tref> normalize(tref form) {
 	// Key the memo on the original input: `form` is reassigned below.
 	const tref cache_key = form;
 #endif // TAU_CACHE
+	// A data quantifier whose scope holds a temporal operator goes under
+	// the operators its exchanges allow (`all x G φ` is `G all x φ`), where
+	// the elimination below reaches it.
+	form = commute_quantifiers_over_time<node>(form);
 	// First resolve quantifiers in formulas below temporal quantifiers
 	trefs temps = tau::get(form).select_top(is_child_temporal_quantifier<node>);
 	{
@@ -424,6 +493,32 @@ result<tref> normalize(tref form) {
 	}
 	LOG_DEBUG << "Quantifiers eliminated below the temporal layer: "
 		<< LOG_FM(form);
+	// A quantifier over time the elimination leaves, whose variable has
+	// finitely many values, is its expansion, normalized as a whole: the
+	// instances may hold quantifiers the elimination then reaches. The
+	// expansion leaves no such quantifier, so this recurses once.
+	if (tau::get(form).find_top(is_temporal_quantifier<node>)
+		&& tau::get(form).find_top(is_finite_quantifier_over_time<node>))
+	{
+		tref expanded = nullptr, normalized = nullptr;
+		{
+			auto sg = r.open("eliminate_quantifiers_over_time");
+			TAU_TRY(expanded, eliminate_quantifiers_over_time<node>(form));
+		}
+		if (!expanded || tau::get(expanded).find_top(
+			is_finite_quantifier_over_time<node>))
+				return r.with_assert_check_error(code::internal_error,
+					"the expansion of a quantified variable over its "
+					"values left a quantifier over time of finitely "
+					"many values");
+		TAU_TRY(normalized, normalize<node>(expanded));
+#ifdef TAU_CACHE
+		cache.emplace(cache_key, normalized);
+		report_cache.emplace(cache_key, r.report());
+#endif // TAU_CACHE
+		LOG_TRACE << "normalize/result: " << LOG_FM(normalized);
+		return r.with_assert_check_value(normalized);
+	}
 	// Now normalize the temporal layer and convert the formulas below the temporal
 	// quantifiers to Boole normal form
 	tref result;
@@ -820,8 +915,11 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
  * intact, and `is_bv_solvable_formula` does not reject it because it inspects
  * only `variable` nodes. So does a temporal operator directly inside a
  * quantifier scope (e.g. `all b (always b != c)`), which no case split on `b`
- * settles (see `complete_quantifier_elimination`'s doc comment). Such an
- * input is user-reachable.
+ * settles (see `complete_quantifier_elimination`'s doc comment): `normalize`
+ * removes such a quantifier where it moves it under `always` (`all`) or
+ * `sometimes` (`ex`), or expands it over a type of finitely many values
+ * (eliminate_quantifiers_over_time), but `normalize_non_temp` reads no
+ * temporal operator. Such an input is user-reachable.
  *
  * A negative answer is no conservative reading of an undecided formula: read
  * by `sat` it is F for a satisfiable formula, read by `valid` it is T for a

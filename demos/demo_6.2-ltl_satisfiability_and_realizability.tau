@@ -80,13 +80,12 @@ realizable F (G ((o1[t] = 1)))
 
 realizable G (F (ex x o3[t]:bv[8] = x))
 
-# A quantifier over streams with a temporal operator under it has no
-# proposition in the skeleton, so this one is UNKNOWN: realizable gives no
-# verdict and an error says why, "the LTL skeleton has no proposition for a
-# data quantifier `all` over streams under a temporal operator; realizability
-# could not be decided" (see Known LTL limitations in the README):
+# A quantifier with a temporal operator under it binds one value for its
+# whole scope. `ex y F` is `F ex y`, and over a bitvector `all x F` is the
+# conjunction of its instances, one per value: o3 takes every value of two
+# bits again and again, which is realizable:
 
-realizable G (all x ex y F ((o3[t]:bv[8] = x:bv[8]) && (o4[t]:bv[8] = y:bv[8])))
+realizable G (all x ex y F ((o3[t]:bv[2] = x:bv[2]) && (o4[t]:bv[2] = y:bv[2])))
 
 # The ltl command shows the whole decision pipeline for one formula: the
 # data atoms it abstracts, the propositional LTL skeleton handed to

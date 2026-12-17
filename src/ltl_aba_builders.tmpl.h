@@ -196,6 +196,10 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	using tau = tree<node>;
 	result<std::optional<ltl_aba_solution<node>>> r;
 	LOG_TRACE << "solve_ltl_aba/fm: " << LOG_FM(fm);
+	// Its atoms and skeleton read no data quantifier over time of finitely
+	// many values: such a quantifier is its expansion
+	// (eliminate_quantifiers_over_time), whoever calls.
+	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 
 	// Past operators (S, T) are handled at skeleton level via DFA temporal
 	// testers (ppLTLTT approach), not by AST-level compile-away.  The
@@ -1409,8 +1413,15 @@ static result<tref> input_reads_before_start_as_environment_streams(tref fm) {
 // need; the environment's definition stays exact.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
+	// A data quantifier over time of finitely many values is its expansion
+	// (eliminate_quantifiers_over_time), on every route: a formula normalize
+	// did not see reaches the pipeline here as written.
 	{
 		result<bool> refused;
+		auto expanded = refused.merge_take(
+			eliminate_quantifiers_over_time<node>(fm));
+		if (!expanded) return refused;
+		fm = *expanded;
 		auto read = refused.merge_take(
 			input_reads_before_start_as_environment_streams<node>(fm));
 		if (!read) return refused;
@@ -1497,6 +1508,9 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 	using tau = tree<node>;
 	result<tref> r;
 	ltl_verdict_scope verdict_scope;
+	// as is_ltl_aba_realizable reads it: a data quantifier over time of
+	// finitely many values is its expansion
+	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	// as is_ltl_aba_realizable reads it (ltl_decided_formula): a formula
 	// of past operators only holds at every step
 	if (has_past_operators<node>(fm)
@@ -2475,6 +2489,10 @@ ltl_to_safety_formula_full(tref fm,
 			"decides a specification over finite traces only; a run or "
 			"a program follows it over infinite traces, so it needs "
 			"ltl-semantics infinite");
+	// The run plays the formula the decision decides: a data quantifier
+	// over time of finitely many values is its expansion there too
+	// (is_ltl_aba_realizable).
+	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	ltl_verdict_scope verdict_scope;
 	ltl_undecided_checks_scope undecided_checks;
 	// The decision rewrites away the past operators over future operands
