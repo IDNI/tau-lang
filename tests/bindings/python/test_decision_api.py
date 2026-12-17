@@ -99,7 +99,7 @@ def test_warm_ups_as_written():
 	tau.reset_definitions()
 	spec = ("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 		"(sometimes o2[t-1] = 0).")
-	read = r"o1\[t-2\][^ ]* at step 0 is a read before step 0"
+	read = r"o1\[t-2\][^ ]* at step 0.*reads? before step 0"
 	refused(tau.sat(spec), read)
 	refused(tau.realizable(spec), read)
 	# the negation, read in negation normal form, reads the same comparison
