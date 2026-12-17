@@ -1806,8 +1806,10 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		CHECK(spec.add(h.value()));
 		auto got = spec.get();
 		REQUIRE(got.has_value());
-		// the definitions come first, then the stream definitions
-		CHECK(tau::get(got.value()).to_str() == "ts_g(x) := x'. "
+		// the definitions come first, then the stream definitions; a
+		// function definition lists its return type, so that it reads
+		// back as the function it is
+		CHECK(tau::get(got.value()).to_str() == "ts_g(x):sbf := x'. "
 			"i7:sbf := in console. o7:sbf := out console. "
 			"o7[t]:sbf = ts_g(i7[t]:sbf).");
 	}
