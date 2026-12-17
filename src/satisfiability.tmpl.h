@@ -2038,6 +2038,7 @@ result<tref> always_to_unbounded_continuation(tref fm,
 		if (plan.engaged) {
 			++continuation_schedule_engaged;
 			if (auto v = verdict_by_schedule<node>(plan, output)) {
+				++continuation_schedule_answered;
 				LOG_TRACE << "always_to_unbounded_continuation/"
 					"verdict: " << LOG_FM(*v);
 				return r.with_value(*v);
@@ -3076,16 +3077,31 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	}
 #ifdef TAU_CACHE
 	// bounded: a running specification's updates ask at new start times.
-	// The use is part of the key: a value made for a verdict (a condition
-	// on the first steps, continuation_use) never reaches a reader that
-	// executes the value.
+	// The use is part of the key: a value a backward walk answered (a
+	// condition on the first steps, continuation_use) is kept under
+	// `verdict` alone and never reaches a reader that executes the value.
+	// Every other value is the step-by-step computation, the same for
+	// both uses: it is kept under `head`, where a verdict request also
+	// looks, so an ordinary spec computes its continuation once for both.
 	using memo_key_t = std::tuple<int_t, int_t, int>;
 	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, tref,
 		subtree_pair_less<node, memo_key_t>, 0, &cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	auto cache_key = [&](tref f) {
+	auto cache_key = [&](tref f, continuation_use u) {
 		return std::make_pair(f, memo_key_t{ start_time,
-			clause_aw_warm_up, static_cast<int>(use) });
+			clause_aw_warm_up, static_cast<int>(u) });
+	};
+	// A walk that answered during this request (this clause's own or a
+	// nested one: either keeps the value under `verdict`, the safe side)
+	// moves the counter.
+	const size_t answered_before = continuation_schedule_answered;
+	auto store_use = [&]() {
+		return use == continuation_use::verdict
+			&& continuation_schedule_answered != answered_before
+				? continuation_use::verdict : continuation_use::head;
+	};
+	auto remember = [&](tref f, tref v) -> tref {
+		return cache.emplace(cache_key(f, store_use()), v).first->second;
 	};
 	// The continuation depends on the runtime budgets (the synthesis
 	// knobs, the algebras' options); a change between two queries must
@@ -3096,10 +3112,14 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		cache.clear();
 		cache_budget = fp;
 	}
-	if (auto it = cache.find(cache_key(fm));
-		it != cache.end())
-	{
+	if (auto it = cache.find(cache_key(fm, use)); it != cache.end())
 		return r.with_assert_check_value(it->second);
+	if (use == continuation_use::verdict) {
+		if (auto it = cache.find(cache_key(fm, continuation_use::head));
+			it != cache.end())
+		{
+			return r.with_assert_check_value(it->second);
+		}
 	}
 #endif // TAU_CACHE
 	auto elim_aw = [](tref f) {
@@ -3134,7 +3154,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			LOG_DEBUG << "Sometimes clause unsat with the always part "
 				"alone, the whole clause is unsat: " << LOG_FM(st);
 #ifdef TAU_CACHE
-			cache.emplace(cache_key(fm), tau::_F());
+			remember(fm, tau::_F());
 #endif // TAU_CACHE
 			return r.with_value(tau::_F());
 		}
@@ -3188,12 +3208,12 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 					<< LOG_FM(res);
 #ifdef TAU_CACHE
 				// a later executable request for the continuation
-				// finds it; a verdict's value is never keyed as a
-				// formula of its own
-				if (use == continuation_use::head)
-					cache.emplace(cache_key(elim_aw(ubd_fm)), res);
-				r = cache.emplace(cache_key(fm),
-						     res).first->second;
+				// finds it; a value a walk answered is never keyed
+				// as a formula of its own
+				if (store_use() == continuation_use::head)
+					cache.emplace(cache_key(elim_aw(ubd_fm),
+						continuation_use::head), res);
+				r = remember(fm, res);
 #else
 				r = res;
 #endif // TAU_CACHE
@@ -3218,8 +3238,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 				LOG_TRACE << "transform_to_execution/result: "
 					<< LOG_FM(aw_fm);
 #ifdef TAU_CACHE
-				r = cache.emplace(cache_key(fm),
-						     aw_fm).first->second;
+				r = remember(fm, aw_fm);
 #else
 				r = aw_fm;
 #endif // TAU_CACHE
@@ -3239,8 +3258,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	if (aw_after_ev == nullptr) {
 		tref res = elim_aw(fm);
 #ifdef TAU_CACHE
-		r = cache.emplace(cache_key(fm),
-				     res).first->second;
+		r = remember(fm, res);
 #else
 		r = res;
 #endif // TAU_CACHE
@@ -3282,9 +3300,9 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	res = elim_aw(res);
 	LOG_TRACE << "transform_to_execution/res: " << LOG_FM(res);
 #ifdef TAU_CACHE
-	if (use == continuation_use::head) cache.emplace(cache_key(res), res);
-	r = cache.emplace(cache_key(fm),
-			     res).first->second;
+	if (store_use() == continuation_use::head)
+		cache.emplace(cache_key(res, continuation_use::head), res);
+	r = remember(fm, res);
 #else
 	r = res;
 #endif // TAU_CACHE

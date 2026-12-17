@@ -103,8 +103,9 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * and jumping the periodic stretches between the fixed steps
  * (`continuation_schedule_mode`); its non-F value is a condition on the first
  * steps, not a continuation, and no `head` reader ever receives it (the memo
- * of `transform_to_execution` is keyed on the use). Where that walk is not
- * proven exact, `verdict` runs the step-by-step computation.
+ * of `transform_to_execution` keeps a value a walk answered under `verdict`
+ * alone). Where that walk is not proven exact, `verdict` runs the step-by-step
+ * computation, whose value is the `head` one and is memoized as such.
  */
 enum class continuation_use : int { head, verdict };
 
@@ -138,6 +139,9 @@ inline size_t continuation_schedule_max_entries = 4096;
 /// Debug counters: walks taken, and walks given back by reason.
 inline size_t continuation_schedule_engaged = 0;
 inline size_t continuation_schedule_fallback[4] = { 0, 0, 0, 0 };
+/// Walks that answered, never reset: `transform_to_execution` compares it
+/// before and after a request to know whether its value may come from a walk.
+inline size_t continuation_schedule_answered = 0;
 /// Debug record of the last walk taken: one `(mu, lambda)` per jumped
 /// stretch, from the last stretch to the first; a stretch walked out with no
 /// period found is recorded as `(n, 0)`.
@@ -197,7 +201,9 @@ schedule_jump<S> jump_stretch(const S& x0, int64_t n, size_t max_entries,
  * searched. With two or more `sometimes` clauses each is first decided
  * alone with the always part, and one refuted alone refutes @p fm. With
  * `TAU_CACHE` the result is memoized per (formula, start time,
- * @p clause_aw_warm_up, @p use), and the memo is dropped when
+ * @p clause_aw_warm_up, @p use): a value a backward walk answered under
+ * `verdict` alone, every other value under `head`, where a `verdict` request
+ * also looks; the memo is dropped when
  * `verdict_budget_fingerprint` changes. Its searches have no step cap: the
  * user's time and memory limits bound them.
  * @tparam node Tree node type.
@@ -212,7 +218,7 @@ schedule_jump<S> jump_stretch(const S& x0, int64_t n, size_t max_entries,
  * time.
  * @param use Who reads the result (`continuation_use`); with `verdict` a
  * non-F result is only a witness that @p fm is satisfiable, not a formula to
- * execute. Part of the memo key.
+ * execute. A walk's value is memoized under `verdict` alone.
  * @return Formula ready for step-by-step execution (`F` when @p fm has no
  * satisfiable continuation); an error when @p fm is null, still holds a
  * function or predicate reference, nests a temporal operator inside an
