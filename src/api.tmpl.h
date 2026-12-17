@@ -1120,9 +1120,9 @@ size_t api<node>::reset() {
 	run_reset_hooks();
 	const size_t before = tref_count();
 	std::unordered_set<tref> keep;
-	// The Tau-BDD store is never swept and holds raw Tau trefs.
-	tau_term_bdd<node>::collect_live_refs(keep);
-	bintree<node>::gc(keep);
+	// The Tau-BDD store holds raw Tau trefs and handles reach it from Tau
+	// nodes (BDD_IDs), so the two are swept together.
+	tau_term_bdd<node>::collect_with_tau(keep);
 	const size_t after = tref_count();
 	// keep holds every survivor only when the sweep ran (see
 	// interpreter::maybe_gc); the constants no survivor names go then

@@ -842,12 +842,15 @@ struct api {
 	 * tree node that no `htref` holds.
 	 *
 	 * Options and limits keep their values. The interning pools -- BA
-	 * types, BA constants and the BDD stores -- are kept, since the
-	 * values still held index into them.
+	 * types, BA constants and the BDD stores of the algebras -- are kept,
+	 * since the values still held index into them. The store of the Tau
+	 * term BDDs frees the diagrams no `term_handle` holds, and the atoms
+	 * only they named.
 	 *
 	 * Destroy every interpreter first: an interpreter holds raw trefs the
-	 * sweep cannot see. A value kept across the call must be an `htref`;
-	 * a raw `tref` into a freed node dangles.
+	 * sweep cannot see. A value kept across the call must be an `htref`
+	 * (a `term_handle` for a term BDD); a raw `tref` into a freed node
+	 * dangles.
 	 * @return The number of tree nodes freed.
 	 */
 	static size_t reset();

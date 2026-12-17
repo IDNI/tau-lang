@@ -72,6 +72,66 @@ TEST_SUITE("Tau API - reset") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_SBF
+	// Each round builds a term BDD over two atoms no earlier round used,
+	// as a quantified query does, reads its free variables and gives it a
+	// BDD_ID, then drops everything. A reset must take the store of term
+	// BDDs and the tree back to where the first reset left them, or every
+	// distinct query keeps memory for the life of the process.
+	TEST_CASE("a reset frees the term BDDs and atoms nothing holds") {
+		using bdd = tau_term_bdd<node_t>;
+		using handle = term_handle<node_t>;
+		const size_t type = sbf_type_id<node_t>();
+		auto var = [&](const std::string& name) {
+			return tau::build_variable(name, type);
+		};
+		tau_api::reset();
+		const size_t bdd_nodes = bdd::node_count();
+		const size_t tau_nodes = tau_api::tref_count();
+		for (size_t i = 0; i != 16; ++i) {
+			{
+				handle disposable(bdd::add(var("rd" + std::to_string(i)),
+					bdd::T, bdd::add(var("re" + std::to_string(i)))));
+				REQUIRE( handle::get_free_tau_vars(
+					disposable.get().b).size() == 2 );
+				REQUIRE( handle::convert_to_tau_node(disposable, type)
+					!= nullptr );
+			}
+			REQUIRE( bdd::node_count() > bdd_nodes );
+			tau_api::reset();
+			CHECK( bdd::node_count() == bdd_nodes );
+			CHECK( tau_api::tref_count() <= tau_nodes );
+		}
+	}
+
+	// Control: a diagram a handle holds keeps its nodes, its atoms and its
+	// free variables through the same resets, and T and F stay apart.
+	TEST_CASE("a term BDD a handle holds survives a reset") {
+		using bdd = tau_term_bdd<node_t>;
+		using handle = term_handle<node_t>;
+		const size_t type = sbf_type_id<node_t>();
+		auto var = [&](const std::string& name) {
+			return tau::build_variable(name, type);
+		};
+		handle held(bdd::bdd_not(
+			bdd::add(var("rh"), bdd::add(var("rk")), bdd::F)));
+		const std::string expected =
+			tau::get(held.to_tau_term(type)).to_str();
+		REQUIRE( handle::get_free_tau_vars(held.get().b).size() == 2 );
+		for (size_t i = 0; i != 4; ++i) {
+			bdd::add(var("rt" + std::to_string(i)));
+			tau_api::reset();
+			CHECK( tau::get(held.to_tau_term(type)).to_str() == expected );
+			const auto& vars = handle::get_free_tau_vars(held.get().b);
+			REQUIRE( vars.size() == 2 );
+			CHECK( std::find(vars.begin(), vars.end(), var("rh"))
+				!= vars.end() );
+			CHECK( std::find(vars.begin(), vars.end(), var("rk"))
+				!= vars.end() );
+			CHECK( bdd::bdd_not(bdd::T) == bdd::F );
+			CHECK( bdd::T != bdd::F );
+		}
+	}
+
 	TEST_CASE("a stream may be retyped and a spec run after a reset") {
 		{
 			auto first = tau_api::get_interpreter("G(o7[t]:sbf = i7[t]:sbf).");
