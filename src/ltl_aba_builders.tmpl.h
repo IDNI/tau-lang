@@ -1063,14 +1063,18 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// The data game decides exactly. Over bit sets it runs first; over
 	// formulas, whose quantifier elimination can be slow, it settles an
 	// UNREALIZABLE or undecided abstraction, whose attempt is then a
-	// rejected candidate.
+	// rejected candidate. With `codes_only`, the codes alone, built again
+	// at once past the bounds of the first codes; without `codes_again`,
+	// formula regions that leave the game open leave it to a later call.
 	auto on_data = [&](const ltl_aba_solution<node>& s, bool formulas,
-		result<bool>* attempt) -> std::optional<bool>
+		result<bool>* attempt, bool codes_only = false,
+		bool codes_again = true) -> std::optional<bool>
 	{
 		if (s.game_skeleton.empty()) return std::nullopt;
 		auto sc = r.open("data_game");
 		auto game = solve_data_game<node>(s.game_skeleton, s.atoms,
-			s.input_props, s.output_props, formulas);
+			s.input_props, s.output_props, formulas, nullptr, nullptr,
+			codes_only, codes_again);
 		if (!game.has_value()) {
 			append_rejected_candidate(r, "the data game could not be built",
 				tau::get(fm).to_str(), std::move(game).report());
@@ -1193,9 +1197,12 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// An atom that reads a constant takes a code of the BDD only as a
 	// class code with conditions on the constants (class_code); otherwise
 	// such a formula is played on formula regions at once, which decide it
-	// for every value of its constants.
+	// for every value of its constants. The codes built again past the
+	// bounds of the first codes, which can take long, come after the
+	// refinement there.
 	const bool constants = reads_constant<node>(fm);
-	if (auto v = on_data(*maybe, constants, nullptr)) return r.with_value(*v);
+	if (auto v = on_data(*maybe, constants, nullptr, false, false))
+		return r.with_value(*v);
 
 	const ltl_aba_solution<node> abstraction = *maybe;
 	auto refined = refine_or_observe<node>(fm, *maybe, output);
@@ -1204,6 +1211,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return r.with_value(true);
 	}
 	if (!constants) if (auto v = on_data(abstraction, true, &refined))
+		return r.with_value(*v);
+	if (constants) if (auto v = on_data(abstraction, false, &refined, true))
 		return r.with_value(*v);
 	auto verdict = r.merge_take(std::move(refined));
 	if (!verdict) return r;
@@ -1455,9 +1464,9 @@ static result<tref> strategy_constants_condition(tref fm,
 
 // ltl_constants_condition; with `exact`, only a condition that is exactly
 // the set of values the data game is won for, else nullptr: the condition
-// of the strategy of the abstraction, the lower bound of a past tester over
-// the future of an input, and a game won with no condition and no strategy
-// to read one from give none.
+// of the strategy of the abstraction, the game whose past testers over the
+// future of an input are the system's, and a game won with no condition
+// and no strategy to read one from give none.
 template <NodeType node>
 static result<tref> game_constants_condition(tref fm, bool exact) {
 	using tau = tree<node>;
@@ -1475,11 +1484,11 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 	bool_carrier_scope<node> carrier(fm);
 	if (ltl_past_over_future_rewrite)
 		fm = rewrite_past_over_future<node>(fm, true);
-	// A past tester over a future operand that reads an input is exact
-	// only for the system (the lower bound); given to the environment
-	// it gives the upper bound. As in is_ltl_aba_realizable, a loss of
-	// the lower bound is no proof: the condition is then undecided
-	// unless the upper bound loses too.
+	// A past tester over a future operand that reads an input, given to
+	// the system, must predict the inputs: its game is won only for some
+	// of the values the exact game is won for, and its loss proves
+	// nothing. As in is_ltl_aba_realizable, the exact game hides the
+	// testers from the system (ltl_past_testers_by_environment).
 	const auto& f = tau::get(fm);
 	const bool bounded = !ltl_past_testers_by_environment
 		&& f.find_top([](tref n) {
@@ -1498,7 +1507,10 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 	// condition, and the report stays as warnings then; it is the error of
 	// the decision only when nothing else gives one.
 	std::optional<report> no_arena;
-	auto play = [&]() -> std::optional<played> {
+	// The game on the formula regions, or, `again`, on the codes alone
+	// built again at once past the bounds of the first codes, which can
+	// take long and so come last (solve_data_game_once).
+	auto play = [&](bool again) -> std::optional<played> {
 		ltl_aba_solution<node> partial;
 		auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
 		if (!solved) return std::nullopt;
@@ -1510,9 +1522,13 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 		// atoms without a constant: any value wins where the game is won
 		std::shared_ptr<data_game_strategy<node>> won;
 		htref condition;
-		auto once = solve_data_game_once<node>(s.game_skeleton,
-			s.atoms, s.input_props, s.output_props, true, &won,
-			&condition);
+		auto once = again
+			? solve_data_game_once<node>(s.game_skeleton, s.atoms,
+				s.input_props, s.output_props, false, &won, &condition,
+				nullptr, true)
+			: solve_data_game_once<node>(s.game_skeleton, s.atoms,
+				s.input_props, s.output_props, true, &won, &condition,
+				nullptr, false, true, false);
 		if (!once.has_value() && data_game_gave_no_arena(once.report())) {
 			no_arena = std::move(once).report();
 			return played{ data_game_verdict::undecided,
@@ -1524,48 +1540,88 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 		return played{ *game, std::move(won), condition,
 			std::move(*solved) };
 	};
-	auto lower = play();
+	auto lower = play(false);
 	if (!lower) return r;
-	if (std::get<0>(*lower) == data_game_verdict::unrealizable) {
-		if (!bounded) return r.with_value(tau::_F());
-		struct environment_scope {
-			environment_scope() { ltl_past_testers_by_environment = true; }
-			~environment_scope() { ltl_past_testers_by_environment = false; }
-		} scope;
-		auto upper = play();
-		if (upper && std::get<0>(*upper) == data_game_verdict::unrealizable)
-			return r.with_value(tau::_F());
-		if (no_arena) append_rejected_candidate(r, "the data game builds "
-			"no arena", TAU_TO_STR(fm), std::move(*no_arena));
-		return r.with_value(nullptr);
-	}
-	auto& [verdict, won, by_codes, abstraction] = *lower;
 	// A region of the formula game keeps a quantifier the normalizer
 	// cannot eliminate (the system's outputs, which the environment's
 	// attractor quantifies universally, beside a constant): realizable
 	// then plays the strategy of the abstraction against the data, which
 	// quantifies the outputs existentially, and the values of the
-	// constants that strategy wins for keep the formula.
-	if (verdict == data_game_verdict::undecided && abstraction && !exact) {
-		auto by_strategy = strategy_constants_condition<node>(fm,
-			std::move(*abstraction));
-		if (by_strategy.has_value() && by_strategy.value()) {
-			tref condition = by_strategy.value();
-			r.append(std::move(by_strategy).report());
-			if (no_arena) append_rejected_candidate(r, "the data game "
-				"builds no arena", TAU_TO_STR(fm), std::move(*no_arena));
-			return r.with_value(condition);
+	// constants that strategy wins for keep the formula. The codes built
+	// again come last.
+	if (std::get<0>(*lower) == data_game_verdict::undecided) {
+		auto& abstraction = std::get<3>(*lower);
+		if (abstraction && !exact) {
+			auto by_strategy = strategy_constants_condition<node>(fm,
+				std::move(*abstraction));
+			if (by_strategy.has_value() && by_strategy.value()) {
+				tref condition = by_strategy.value();
+				r.append(std::move(by_strategy).report());
+				if (no_arena) append_rejected_candidate(r, "the data game "
+					"builds no arena", TAU_TO_STR(fm),
+					std::move(*no_arena));
+				return r.with_value(condition);
+			}
+			append_rejected_candidate(r, "the strategy of the abstraction "
+				"is not shown to win on the data for some values of the "
+				"constants", TAU_TO_STR(fm),
+				std::move(by_strategy).report());
 		}
-		append_rejected_candidate(r, "the strategy of the abstraction is "
-			"not shown to win on the data for some values of the "
-			"constants", TAU_TO_STR(fm), std::move(by_strategy).report());
-		if (no_arena) {
-			// nothing else gives a condition: the error stands
-			r.append(std::move(*no_arena));
+		if (!no_arena) {
+			lower = play(true);
+			if (!lower) return r;
+		}
+	}
+	if (std::get<0>(*lower) == data_game_verdict::unrealizable && !bounded)
+		return r.with_value(tau::_F());
+	// The exact game is played when the system's testers lose, decide
+	// nothing, or win where only the exact set of values will do; a win
+	// of theirs stands against its loss, as in is_ltl_aba_realizable. Its
+	// condition and strategy are read with the testers still hidden.
+	struct environment_scope {
+		environment_scope() { ltl_past_testers_by_environment = true; }
+		~environment_scope() { ltl_past_testers_by_environment = false; }
+	};
+	std::optional<environment_scope> hidden;
+	if (bounded && (exact
+		|| std::get<0>(*lower) != data_game_verdict::realizable))
+	{
+		// the report of the system's game that gave no arena, kept apart
+		// from the exact game's own
+		std::optional<report> lower_no_arena =
+			std::exchange(no_arena, std::nullopt);
+		auto keep_lower_no_arena = [&] {
+			if (lower_no_arena) append_rejected_candidate(r, "the data game "
+				"builds no arena", TAU_TO_STR(fm),
+				std::move(*lower_no_arena));
+			lower_no_arena.reset();
+		};
+		hidden.emplace();
+		auto upper = play(false);
+		if (upper && std::get<0>(*upper) == data_game_verdict::undecided
+			&& !no_arena) upper = play(true);
+		if (!upper) {
+			keep_lower_no_arena();
 			return r;
 		}
-		return r.with_value(nullptr);
+		if (std::get<0>(*upper) == data_game_verdict::unrealizable
+			&& std::get<0>(*lower) != data_game_verdict::realizable)
+		{
+			keep_lower_no_arena();
+			return r.with_value(tau::_F());
+		}
+		if (std::get<0>(*upper) == data_game_verdict::realizable) {
+			keep_lower_no_arena();
+			lower = std::move(upper);
+		} else if (std::get<0>(*lower) != data_game_verdict::undecided) {
+			keep_lower_no_arena();
+			if (no_arena) append_rejected_candidate(r, "the data game "
+				"builds no arena", TAU_TO_STR(fm), std::move(*no_arena));
+			return r.with_value(nullptr);
+		} else if (!no_arena) no_arena = std::move(lower_no_arena);
+		else keep_lower_no_arena();
 	}
+	auto& [verdict, won, by_codes, abstraction] = *lower;
 	if (verdict != data_game_verdict::realizable) {
 		if (no_arena) {
 			r.append(std::move(*no_arena));
@@ -1573,7 +1629,6 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 		}
 		return r.with_value(nullptr);
 	}
-	if (exact && bounded) return r.with_value(nullptr);
 	// won over class codes whose comparisons read the constants, or on
 	// regions that keep their quantifiers and hold the constants rigid:
 	// the game is won exactly for the values that satisfy the condition
@@ -2157,6 +2212,66 @@ static int_t always_part_start(tref fm) {
 	return body_max_lookback<node>(fm);
 }
 
+// The always formula that executes the Mealy strategy of @p sol, which
+// has a state at least; an error when it is too large to execute
+// (strategy_formula_refused) or the automaton is degraded.
+template <NodeType node>
+static result<tref> mealy_as_safety_formula(
+	const ltl_aba_solution<node>& sol)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	const auto& aut = sol.aut;
+	if (aut.num_states > 1) {
+		LOG_DEBUG << "Multi-state strategy (" << aut.num_states
+			<< " states): encoding it with auxiliary binary state bits";
+		return encode_mealy_as_safety<node>(sol);
+	}
+
+	// Single-state strategy: the self-loop guard is the perpetual output
+	// constraint. LA-R6: ltlsynt Mealy machines are input-complete, so a
+	// state with no outgoing edge only arises from a degraded automaton;
+	// executing it as `always T` would drop every obligation (the 1-state
+	// analogue of the edgeless-state check of encode_mealy_as_safety). Not
+	// executable.
+	if (aut.edges.empty() || aut.edges[0].empty())
+		return r.with_error(code::invalid_state,
+			"the single-state strategy has no outgoing edge; the "
+			"automaton is degraded and cannot be executed");
+
+	// Build the disjunction of ABA guard formulas over all edges from state 0.
+	// The same bound as for a multi-state strategy
+	// (strategy_formula_refused): a guard, the disjunction of the guards
+	// (joined as a balanced tree) and its normal form are measured before
+	// anything walks them.
+	ltl_strategy_not_executable.clear();
+	auto refused = [&](tref f, const char* what) {
+		return strategy_formula_refused<node>(f, 1,
+			ltl_executable_max_depth, ltl_executable_max_width, what);
+	};
+	auto too_large = [&] {
+		return r.with_error(code::out_of_range,
+			strategy_too_large_message());
+	};
+	std::vector<tref> guards;
+	guards.reserve(aut.edges[0].size());
+	for (const auto& e : aut.edges[0]) {
+		TAU_TRY(tref guard_fm, guard_to_aba<node>(
+			e.guard_label, aut.aps, sol.atoms));
+		if (refused(guard_fm, "in the guard of an edge"))
+			return too_large();
+		TAU_TRY(tref norm_guard, normalize_non_temp<node>(guard_fm));
+		guards.push_back(norm_guard);
+	}
+	tref combined = build_balanced<node>(std::move(guards), false);
+	if (refused(combined, "before its normalization")) return too_large();
+	TAU_TRY(tref simplified, normalize_non_temp<node>(combined));
+	if (refused(simplified, "after its normalization")) return too_large();
+	LOG_DEBUG << "Single-state strategy: its self-loop guards give the "
+		"always body " << LOG_FM(simplified);
+	return r.with_value(tau::build_wff_always(simplified));
+}
+
 // The strategy of @p fm, the formula ltl_to_safety_formula_full plays
 // after its identities, as that function returns it, from the game whose
 // past testers over future operands are the system's (@p predicts: they
@@ -2356,66 +2471,28 @@ ltl_strategy_as_safety_formula(tref fm,
 	if (sol.atoms.empty())
 		return r.with_value(full_t{ tau::_T(), std::move(sol), {} });
 
-	const auto& aut = sol.aut;
-
 	// Trivially realizable: empty automaton.
-	if (aut.num_states == 0)
+	if (sol.aut.num_states == 0)
 		return r.with_value(full_t{ tau::_T(), std::move(sol), {} });
 
-	if (aut.num_states > 1) {
-		LOG_DEBUG << "Multi-state strategy (" << aut.num_states
-			<< " states): encoding it with auxiliary binary state bits";
-		TAU_TRY(tref encoded, encode_mealy_as_safety<node>(sol));
-		return r.with_value(full_t{ encoded, std::move(sol), {} });
+	auto encoded = mealy_as_safety_formula<node>(sol);
+	if (!encoded.has_value()) {
+		// A strategy that cannot run as a safety formula (one too large
+		// to execute, or a degraded automaton) is no answer while the
+		// data game on formulas gives the strategy to play or shows that
+		// none exists.
+		on_data(true);
+		if (has_data() || data_unrealizable) {
+			rejected("the strategy of the abstraction cannot run as a "
+				"safety formula", std::move(encoded).report());
+			return nothing();
+		}
+		r.merge(std::move(encoded));
+		return std::move(r);
 	}
-
-	// Single-state strategy: the self-loop guard is the perpetual output
-	// constraint. LA-R6: ltlsynt Mealy machines are input-complete, so a
-	// state with no outgoing edge only arises from a degraded automaton;
-	// executing it as `always T` would drop every obligation (the 1-state
-	// analogue of the edgeless-state check of encode_mealy_as_safety). Not
-	// executable.
-	if (aut.edges.empty() || aut.edges[0].empty()) {
-		// as above: a data game lost by the system is the verdict, not the
-		// degraded automaton
-		if (none(); has_data() || data_unrealizable) return nothing();
-		return r.with_error(code::invalid_state,
-			"the single-state strategy has no outgoing edge; the "
-			"automaton is degraded and cannot be executed");
-	}
-
-	// Build the disjunction of ABA guard formulas over all edges from state 0.
-	// The same bound as for a multi-state strategy
-	// (strategy_formula_refused): a guard, the disjunction of the guards
-	// (joined as a balanced tree) and its normal form are measured before
-	// anything walks them.
-	ltl_strategy_not_executable.clear();
-	auto refused = [&](tref f, const char* what) {
-		return strategy_formula_refused<node>(f, 1,
-			ltl_executable_max_depth, ltl_executable_max_width, what);
-	};
-	auto too_large = [&] {
-		return r.with_error(code::out_of_range,
-			strategy_too_large_message());
-	};
-	std::vector<tref> guards;
-	guards.reserve(aut.edges[0].size());
-	for (const auto& e : aut.edges[0]) {
-		TAU_TRY(tref guard_fm, guard_to_aba<node>(
-			e.guard_label, aut.aps, sol.atoms));
-		if (refused(guard_fm, "in the guard of an edge"))
-			return too_large();
-		TAU_TRY(tref norm_guard, normalize_non_temp<node>(guard_fm));
-		guards.push_back(norm_guard);
-	}
-	tref combined = build_balanced<node>(std::move(guards), false);
-	if (refused(combined, "before its normalization")) return too_large();
-	TAU_TRY(tref simplified, normalize_non_temp<node>(combined));
-	if (refused(simplified, "after its normalization")) return too_large();
-	LOG_DEBUG << "Single-state strategy: its self-loop guards give the "
-		"always body " << LOG_FM(simplified);
-	return r.with_value(full_t{ tau::build_wff_always(simplified),
-		std::move(sol), {} });
+	const tref safety = encoded.value();
+	r.merge(std::move(encoded));
+	return r.with_value(full_t{ safety, std::move(sol), {} });
 }
 
 /** @internal @copydoc ltl_to_safety_formula_full @endinternal */

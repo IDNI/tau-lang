@@ -270,7 +270,8 @@ static bool is_closed_quantified_proposition(tref n) {
 	})) return false;
 	std::optional<size_t> tid, algebra;
 	bool several = false;
-	for (tref v : t.select_all(is<node, tau::variable>)) {
+	// not the time variable in a stream's offset, which has no owner
+	for (tref v : t.select_top(is<node, tau::variable>)) {
 		const size_t type = find_ba_type<node>(v);
 		const auto o = pack_owner_index<node>(type);
 		if (!o || (algebra && *algebra != *o)) return false;
