@@ -230,8 +230,16 @@ inline result<void> bound_strategy(std::string& hoa,
 // Whether a failed ltlsynt call still needs the error that names its
 // cause: a missing or refused ltlsynt (`code::not_found`, a configuration
 // error), an internal error and a stopped watchdog (`label::timeout`)
-// name theirs. A call of a decision never fails as UNKNOWN.
+// name theirs, and so do the refusals of the backend before a start: a
+// proposition list over the command-line limit (`label::limit`) and a
+// proposition given as two kinds (`label::name`), both `code::solver_error`.
+// A call of a decision never fails as UNKNOWN.
 inline bool ltlsynt_failure_unnamed(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (n.tag == code::solver_error
+			&& (node_attr_value(rep, n, label::limit)
+				|| node_attr_value(rep, n, label::name)))
+			return false;
 	return !report_has_code(rep, code::not_found)
 		&& !report_has_code(rep, code::internal_error)
 		&& !report_has_attr(rep, label::timeout);

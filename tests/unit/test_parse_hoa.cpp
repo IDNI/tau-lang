@@ -741,6 +741,33 @@ TEST_SUITE("ltlsynt proposition lists") {
 			!= std::string::npos);
 	}
 
+	// A refusal the backend names itself (a list over the command-line
+	// limit, a proposition given as two kinds) is no ltlsynt that gave no
+	// verdict: the callers add no internal error to it.
+	TEST_CASE("a refused proposition list is a named failure") {
+		std::vector<std::string> argv;
+		const auto ins = names(ltlsynt_max_list_chars / 4, "i");
+		const auto outs = names(ltlsynt_max_list_chars / 4, "o");
+		auto limit = add_proposition_lists(argv, ins, outs);
+		REQUIRE(limit.has_error());
+		CHECK_FALSE(ltlsynt_failure_unnamed(limit.report()));
+
+		// both kinds hold "shared", and the lists are too long to be
+		// given as they are, so that short names are made
+		auto both_ins = ins, both_outs = outs;
+		both_ins.push_back("shared");
+		both_outs.push_back("shared");
+		auto twice = ltlsynt_names_for("G(shared)", both_ins, both_outs, {});
+		REQUIRE(twice.has_error());
+		CHECK_FALSE(ltlsynt_failure_unnamed(twice.report()));
+
+		// control: a solver error that names no cause still gets the
+		// internal error of the callers
+		result<void> bare;
+		bare.with_error(code::solver_error, "ltlsynt printed nothing");
+		CHECK(ltlsynt_failure_unnamed(bare.report()));
+	}
+
 	// names of ten characters with their comma, so that a list of k of them
 	// takes 10 k - 1 characters after its flag
 	auto sized = [](size_t n, const std::string& prefix) {
