@@ -591,7 +591,7 @@ TEST_SUITE("definition expansion and construction hooks") {
 
 	TEST_CASE("rule sequence preserves the requested mode in either order") {
 		check_expansion_modes(
-			"m3(x,y) := x = y. G m3(o3[t-1],o3[t-1]).", false, true);
+			"mc3(x,y) := x = y. G mc3(o3[t-1],o3[t-1]).", false, true);
 		check_expansion_modes(
 			"m4(x,y) := x = y. G m4(o4[t-1],o4[t-1]).", false, false);
 	}
