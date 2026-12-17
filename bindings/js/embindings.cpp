@@ -10,6 +10,7 @@
 #include <boost/log/core.hpp>
 
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -65,10 +66,14 @@ std::string js_get_last_error() {
 	return g_last_error;
 }
 
-solver_mode parse_solver_mode(const std::string& mode) {
+// The solver mode a word names: "general", "maximum" or "minimum". Nothing for
+// any other word, so a typo is reported and not read as a general solution,
+// which can differ from a maximum or minimum one.
+std::optional<solver_mode> parse_solver_mode(const std::string& mode) {
+	if (mode == "general") return solver_mode::general;
 	if (mode == "maximum") return solver_mode::maximum;
 	if (mode == "minimum") return solver_mode::minimum;
-	return solver_mode::general;
+	return std::nullopt;
 }
 
 // Sets the severity from one of the words of the CLI's -S. False, with the
@@ -155,8 +160,14 @@ val js_valid(const std::string& formula) {
 
 val js_solve(const std::string& formula, const std::string& mode) {
 	if (!begin_engine_call()) return val::null();
+	auto solver = parse_solver_mode(mode);
+	if (!solver.has_value()) {
+		g_last_error = "invalid solver mode '" + mode
+			+ "': expected general, maximum or minimum";
+		return val::null();
+	}
 	return engine_call(
-		[&] { return tau_api::solve(formula, parse_solver_mode(mode)); },
+		[&] { return tau_api::solve(formula, *solver); },
 		[](const std::map<std::string, std::string>& solution) {
 			val out = val::object();
 			for (auto& [var, value] : solution) out.set(var, value);
