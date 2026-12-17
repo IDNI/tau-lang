@@ -2548,6 +2548,22 @@ so that `valid φ` implies `sat φ`. For example `valid sometimes i1[t] = 1` is
 F, since the input can stay 0 at every step, and `G (F i1[t] = 1)` is neither
 valid nor satisfiable: the inputs can stay 0, and the system cannot make them 1.
 
+A fixed step far from step 0, such as `[t = 100001]` or `o2[100000]`, in an
+`always` specification with no `sometimes` clause is decided quickly by `sat`,
+`realizable` and `valid`: the steps are walked backward from the far step, and
+a stretch between two fixed steps over which the state repeats is jumped by
+its period, so its length and parity are kept exactly. Where that is not exact
+(a state that keeps a quantifier, too many fixed steps, a fixed step that
+reads outside one lookback window, a read of a later fixed step) the check
+walks every step as before, which is slow but gives the same answer; only the
+time and memory limits stop it. Under such a limit the outcome can differ from
+the step-by-step check alone: the walk may answer where that check would reach
+the limit, and a walk given back adds its own time to the check's. `run`, and
+the self-check of a T (`ltl-self-check-steps`), still build the program step
+by step, so for a far spec `--ltl-self-check-steps 0` makes a T of `sat` fast. With `sat`, the line
+that reports the fixpoint of such a spec prints the condition on its first
+steps that the walk found, not a program.
+
 A verdict that cannot be decided is reported as UNKNOWN (an error, never a T
 or F answer). This covers a backend failure, a resource cap that gave up, an
 `E` over inputs whose path formula holds a past operator, or whose tableau
