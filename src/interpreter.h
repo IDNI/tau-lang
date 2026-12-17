@@ -14,6 +14,7 @@
 
 #include "solver.h"
 #include "ltl_aba.h"
+#include "satisfiability.h"
 #include "ba_reading.h"
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
@@ -1103,6 +1104,36 @@ private:
 	bool final_system = false;
 	/// Time point step_spec was last (re)computed for; -1 means stale.
 	int_t step_spec_time_point_ = -1;
+	/// A part whose first build took the run side of far fixed steps
+	/// (build_far_run): its walk, the clause and warm-up it was built from
+	/// (for the step-by-step build that takes its place, demote_far_parts_),
+	/// the renames keep_flags_apart made of its flags, the streams it
+	/// names, its last fixed position and the options it was built under.
+	struct far_entry {
+		std::shared_ptr<const far_run<node>> run;
+		htref clause;
+		int_t w = 0;
+		std::map<std::string, std::string> renames;
+		std::set<std::string> streams;
+		int_t P = 0;
+		uint64_t options = 0;
+	};
+	/// The parts built on the run side, by their single alternative (the
+	/// tree, held by ubt_ctn). A part is in it only while that tree is in
+	/// ubt_ctn, unchanged since step 0 of the run.
+	using far_registry = std::unordered_map<tref,
+		std::shared_ptr<const far_entry>>;
+	far_registry far_runs_;
+	/// Set when the step-by-step build of a registered part failed: the run
+	/// stops there, every later step returns it. With far_timed_out_ the
+	/// failure is a bitvector time budget that ran out in that build.
+	std::optional<report> demote_failure_;
+	bool far_timed_out_ = false;
+	/// The values of the registered parts' streams up to their last fixed
+	/// position, as memory held them when the initial segment ended (the
+	/// switch of calculate_initial_spec): the fold of a part taken back
+	/// after it reads them.
+	assignment<node> far_fold_memory_;
 	/// Time point the running formula is phrased at (time_point + lookback).
 	int_t formula_time_point = 0;
 	/// Highest fixed position (o[3]) the spec reads.
@@ -1217,6 +1248,9 @@ private:
 	/// mutating the interpreter.
 	struct update_plan {
 		std::vector<htrefs> ubt_ctn;
+		/// The registered parts (far_runs_) the plan keeps as they
+		/// were, by their tree; empty for a plan that rebuilds them.
+		std::unordered_set<tref> kept_far;
 		std::vector<std::pair<htrefs, htref>> spec;
 		union_find_with_sets<decltype(stream_comp), node> partition;
 		input_streams<node>  inputs;
@@ -1457,7 +1491,62 @@ private:
 	/// where a time constraint it holds as written reads differently there
 	/// (written_clock_step). An alternative whose step @p t reads a past
 	/// value the run did not keep is read at formula_time_point alone.
-	result<std::vector<trefs>> get_ubt_ctn_at(int_t t);
+	result<std::vector<trefs>> get_ubt_ctn_at(int_t t,
+		bool* demote = nullptr);
+
+	/// @brief The alternatives of part @p part_idx at warm-up step @p t,
+	/// read at @p ut (get_ubt_ctn_at); @p cut gets the report of an
+	/// alternative cut off. With @p demote, a registered part is asked on
+	/// its window-sized formula, and a give-up there sets *demote instead
+	/// of an error.
+	result<trefs> part_at_(size_t part_idx, int_t t, int_t ut,
+		std::optional<report>& cut, bool* demote);
+
+	/// @brief The registered entry of @p part in @p reg, when it has one
+	/// alternative that is a key; nullptr otherwise.
+	const far_entry* far_of_(const htrefs& part,
+		const far_registry& reg) const;
+	const far_entry* far_of_(const htrefs& part) const;
+
+	/// @brief Whether a give-up of the run side is injected at this step
+	/// (continuation_run_inject_giveup).
+	bool far_injected_() const;
+
+	/// @brief The window-sized formula of the registered part @p f at
+	/// warm-up step @p t, its flags renamed as in ubt_ctn; nullptr when the
+	/// walk holds no state for it.
+	tref far_surrogate_(const far_entry& f, int_t t) const;
+
+	/// @brief The step-by-step executables of the parts of @p parts that
+	/// are keys of @p which, built as the first build of the run would have
+	/// built them, put in their place. With @p commit (an update commit)
+	/// nothing else changes and a build that fails leaves the part as it
+	/// is; otherwise the registry is emptied, step_spec is brought to the
+	/// new trees, and a build that fails stops the run (demote_failure_).
+	result<void> demote_far_parts_(std::vector<htrefs>& parts,
+		const far_registry& which, bool commit);
+
+	/// @brief Runs @p body as an attempt of the run side while parts are
+	/// registered: a give-up of a registered part's formula (the body sets
+	/// its flag, an error that is no refutation, or a bitvector time budget
+	/// that ran out) undoes it, takes the step-by-step executables back
+	/// (demote_far_parts_) and runs @p body again on them.
+	template <typename R, typename Body>
+	R far_attempt_(Body&& body);
+
+	/// @brief calculate_initial_spec's body, with the flag of a give-up of a
+	/// registered part (far_attempt_).
+	result<bool> calculate_initial_spec_attempt_(bool* demote);
+
+	/// @brief step(values)'s body, with the flag of a give-up of a
+	/// registered part (far_attempt_).
+	result<step_result> step_attempt_(const assignment<node>& values,
+		bool* demote);
+
+	/// @brief admissible_outputs's body, with the flag of a give-up of a
+	/// registered part (far_attempt_).
+	result<std::vector<assignment<node>>> admissible_outputs_attempt_(
+		size_t max_results, bool* demote);
 
 	/// @brief Compute and store the initial specification. The report
 	/// carries get_ubt_ctn_at's report. The value is whether the initial
@@ -1552,10 +1641,15 @@ private:
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
+	/// @param far When not null, the part may be built on the run side of
+	/// far fixed steps (build_far_run): its walk is put there, or null when
+	/// the part took the step-by-step build. Only the first build of a
+	/// part (prepare_safety_clause) passes it.
 	static result<tref> get_executable_spec(tref& clause,
 		const int_t start_time = 0,
 		std::vector<std::pair<htref, htref>>* chosen = nullptr,
-		const int_t aw_warm_up = 0);
+		const int_t aw_warm_up = 0,
+		std::shared_ptr<const far_run<node>>* far = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives. Alternatives that are not executable are dropped from

@@ -2387,6 +2387,29 @@ inline std::string encoding_too_large_message(const report& rep) {
 	return why + std::string(::idni::tau_lang::strategy_too_large_marker);
 }
 
+// @p f with each io var whose stream name @p renamed maps renamed to the
+// name it maps to (keep_flags_apart).
+template <NodeType node>
+static tref rename_flag_streams(tref f,
+	const std::map<std::string, std::string>& renamed)
+{
+	using tau = tree<node>;
+	if (renamed.empty()) return f;
+	subtree_map<node, tref> changes;
+	for (tref v : tau::get(f).select_all([](tref n) {
+		return tau::get(n).is(tau::io_var); }))
+		if (auto it = renamed.find(get_var_name<node>(v));
+			it != renamed.end())
+		{
+			const auto& t = tau::get(v);
+			trefs ch{ build_var_name<node>(it->second) };
+			for (size_t c = 1; c < t.children_size(); ++c)
+				ch.push_back(t.child(c));
+			changes.emplace(v, tau::get(t.value, ch));
+		}
+	return changes.empty() ? f : rewriter::replace<node>(f, changes);
+}
+
 // transform_to_execution names the flag streams it adds to a part from 0 in
 // every call (`_f0`, `_e0`, ...: the streams whose name starts with `_`, as
 // has_temporary_io_var reads them), and the step solves the parts one after
@@ -2394,8 +2417,11 @@ inline std::string encoding_too_large_message(const report& rep) {
 // to the rules of both. Renames each flag of part @p k that another part of
 // @p parts reads, in every alternative of the part alike, to a name no part
 // reads; a part whose flags no other part reads keeps them.
+// With @p renamed, the renames made are put there (old name to new name).
 template <NodeType node>
-static void keep_flags_apart(std::vector<htrefs>& parts, size_t k) {
+static void keep_flags_apart(std::vector<htrefs>& parts, size_t k,
+	std::map<std::string, std::string>* renamed = nullptr)
+{
 	using tau = tree<node>;
 	auto flags_of = [](const htrefs& part, std::set<std::string>& names) {
 		for (const htref& h : part)
@@ -2410,31 +2436,21 @@ static void keep_flags_apart(std::vector<htrefs>& parts, size_t k) {
 	flags_of(parts[k], own);
 	std::set<std::string> taken = others;
 	taken.insert(own.begin(), own.end());
-	std::map<std::string, tref> fresh;
+	std::map<std::string, std::string> fresh;
 	for (const std::string& n : own) {
 		if (!others.contains(n)) continue;
 		size_t c = 0;
 		while (taken.contains(n.substr(0, 2) + std::to_string(c))) ++c;
 		const std::string to = n.substr(0, 2) + std::to_string(c);
 		taken.insert(to);
-		fresh.emplace(n, build_var_name<node>(to));
+		fresh.emplace(n, to);
 	}
+	if (renamed) *renamed = fresh;
 	if (fresh.empty()) return;
 	for (htref& h : parts[k]) {
-		subtree_map<node, tref> changes;
-		for (tref v : tau::get(h->get()).select_all([](tref n) {
-			return tau::get(n).is(tau::io_var); }))
-			if (auto it = fresh.find(get_var_name<node>(v));
-				it != fresh.end())
-			{
-				const auto& t = tau::get(v);
-				trefs ch{ it->second };
-				for (size_t c = 1; c < t.children_size(); ++c)
-					ch.push_back(t.child(c));
-				changes.emplace(v, tau::get(t.value, ch));
-			}
-		if (!changes.empty()) h = tree<node>::geth(
-			rewriter::replace<node>(h->get(), changes));
+		tref renamed_tree = rename_flag_streams<node>(h->get(), fresh);
+		if (renamed_tree != h->get())
+			h = tree<node>::geth(renamed_tree);
 	}
 	LOG_DEBUG << "Flag streams of the part renamed apart from the other "
 		"parts: " << LOG_VAL(parts[k]);
@@ -2454,17 +2470,39 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 	std::vector<htrefs> ubt_ctn;
 	const int_t aw_warm_up =
 		always_lookback_of_clause<node>(clause);
+	// The first build of a part may take the run side of far fixed steps:
+	// its walk is registered under the part's tree once keep_flags_apart
+	// has renamed it (far_runs_).
+	std::shared_ptr<const far_run<node>> last_far;
+	tref last_clause = nullptr;
+	far_registry registry;
 	auto failure = check_clause_parts(spec_partition,
 		[&](const auto& part) {
 			tref clause_t = part.first->get();
+			last_clause = clause_t;
 			return get_executable_spec(clause_t, 0, &clause_constants,
-				aw_warm_up);
+				aw_warm_up, &last_far);
 		},
 		[&](auto&& checked) {
 			tref part = checked.value();
 			r.merge(std::move(checked));
 			ubt_ctn.push_back({ tree<node>::geth(part) });
-			keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1);
+			std::map<std::string, std::string> renamed;
+			keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1, &renamed);
+			if (!last_far) return;
+			auto entry = std::make_shared<far_entry>();
+			entry->run = std::move(last_far);
+			entry->clause = tree<node>::geth(last_clause);
+			entry->w = aw_warm_up;
+			entry->renames = std::move(renamed);
+			tref key = ubt_ctn.back()[0]->get();
+			for (tref v : tau::get(key).select_top(
+				is_child<node, tau::io_var>))
+				entry->streams.insert(get_var_name<node>(v));
+			entry->P = entry->run->P;
+			entry->options = verdict_budget_fingerprint<node>();
+			registry[key] = std::move(entry);
+			last_far.reset();
 		},
 		[](const auto& part) { return TAU_TO_STR(part.first->get()); });
 	rejected = failure.has_value();
@@ -2481,6 +2519,7 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 	assignment<node> memory;
 	auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
 		memory, ctx_eff };
+	i.far_runs_ = std::move(registry);
 	i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 	i.constants_ = std::move(clause_constants);
 
@@ -4647,6 +4686,37 @@ template <NodeType node>
 result<typename interpreter<node>::step_result>
 interpreter<node>::step(const assignment<node>& values)
 {
+	// The members the step writes before it commits whose effect travels
+	// in its report: a step redone on the step-by-step executables
+	// (far_attempt_) starts from them again, with the same values.
+	struct written {
+		std::vector<std::string> dropped_preferences;
+		std::vector<std::pair<htref, htref>> as_written, from_text, texts;
+		std::vector<size_t> chosen_alt;
+	};
+	std::optional<written> before;
+	if (!far_runs_.empty()) before = written{ dropped_preferences_,
+		inputs_as_written_, inputs_from_text_, inputs_texts_,
+		chosen_alt_ };
+	bool again = false;
+	return far_attempt_<result<step_result>>([&](bool* demote) {
+		if (again && before) {
+			dropped_preferences_ = before->dropped_preferences;
+			inputs_as_written_ = before->as_written;
+			inputs_from_text_ = before->from_text;
+			inputs_texts_ = before->texts;
+			chosen_alt_ = before->chosen_alt;
+		}
+		again = true;
+		return step_attempt_(values, demote);
+	});
+}
+
+template <NodeType node>
+result<typename interpreter<node>::step_result>
+interpreter<node>::step_attempt_(const assignment<node>& values,
+	bool* demote)
+{
 	// the trace reading of tau-typed values, as in make_interpreter
 	tau_ba_trace_scope trace_reading;
 	// A `{ }` block a value of the step reads is decided as on devel, not
@@ -4955,9 +5025,15 @@ interpreter<node>::step(const assignment<node>& values)
 	// fallback is scoped to pure-safety, lookback-only specs with no LTL
 	// state of their own. The zeros of an automaton-driven spec are checked
 	// against the step spec the provider solved instead (below).
-	bool has_ltl_state = std::ranges::any_of(ubt_ctn, [](const htrefs& part) {
+	// A registered part names no LTL state (get_executable_spec): its
+	// tree, as large as its far step, is not scanned.
+	bool has_ltl_state = std::ranges::any_of(ubt_ctn, [this](const htrefs& part) {
+		if (far_of_(part)) return false;
 		return std::ranges::any_of(part, [](const htref& h) {
 			return mentions_ltl_state_var<node>(h->get()); }); });
+	// A give-up on a registered part's formula: the step is redone on the
+	// step-by-step executables (far_attempt_).
+	bool far_gave_up = false;
 	// The direct decode conjoins ONE formula per part, so it only applies
 	// while every part has exactly one alternative -- the pure-safety
 	// lookback shape it is scoped to. A part-merged revision (multiple
@@ -4986,14 +5062,40 @@ interpreter<node>::step(const assignment<node>& values)
 		bool direct_decode_ok = true;
 		for (const auto& part : ubt_ctn) {
 			const htref& h = part.front();
-			flatten_and(h->get(), raw_atoms);
+			// A registered part gives one atom that is no atomless
+			// disequality, as its executable holds one (build_far_run):
+			// the atom-by-atom decode applies in neither. Before
+			// formula_time_point its constraint decides nothing here; up
+			// to its last fixed position it is its window-sized formula,
+			// with the same solutions at this step.
+			const far_entry* far = far_of_(part);
+			if (far) raw_atoms.push_back(tau::_T());
+			else flatten_and(h->get(), raw_atoms);
+			if (far && time_point < formula_time_point) continue;
+			tref basis = h->get();
+			if (far && time_point < highest_initial_pos) {
+				basis = far_injected_() ? nullptr
+					: far_surrogate_(*far, time_point);
+				if (!basis) {
+					far_gave_up = true;
+					direct_decode_ok = false;
+					break;
+				}
+			}
 			// The interpreter's own memoized member, not the free
 			// template -- the member shadows it inside the class.
-			TAU_TRY(tref grounded,
-				update_to_time_point(h->get(), time_point));
+			auto ground_r = update_to_time_point(basis, time_point);
+			if (far && !ground_r.has_value()) {
+				far_gave_up = true;
+				direct_decode_ok = false;
+				break;
+			}
+			TAU_TRY(tref grounded, std::move(ground_r));
 			grounded = tau_lang::replace_deciding_tau_equations_last<node>(
 				grounded, memory);
 			auto normalized = normalize_non_temp<node>(grounded);
+			if (!normalized.has_value() && !far_runs_.empty())
+				far_gave_up = true;
 			if (!normalized.has_value()) {
 				step_diag.emplace_back(grounded,
 					std::move(normalized).report());
@@ -5004,7 +5106,9 @@ interpreter<node>::step(const assignment<node>& values)
 			direct_parts.push_back(normed);
 		}
 		if (direct_decode_ok) {
-			direct_conj = direct_parts.size() == 1 ? direct_parts.front()
+			// empty when every part is registered and left out above
+			direct_conj = direct_parts.empty() ? tau::_T()
+				: direct_parts.size() == 1 ? direct_parts.front()
 				: tau::build_wff_and(direct_parts);
 			LOG_DEBUG << "Step constraint grounded at " << time_point
 				<< " under memory: " << LOG_FM(direct_conj);
@@ -5041,6 +5145,13 @@ interpreter<node>::step(const assignment<node>& values)
 			// unconstrained solve, which could commit an early wrong witness
 			// for a free out-of-window lookback var (e.g. o1[-1] before start).
 		}
+	}
+	// A registered part's step formula gave up in the decode: the step goes
+	// no further on it and is redone on the step-by-step executables.
+	if (demote && far_gave_up && !far_runs_.empty()) {
+		*demote = true;
+		return r.with_error(code::solver_error, "a far part gave up on its "
+			"window-sized step formula");
 	}
 	// Zero must run before the general solve, or a free lookback var could
 	// get an early, wrong witness. During warm-up the clauses are not yet
@@ -5263,6 +5374,15 @@ interpreter<node>::step(const assignment<node>& values)
 			"No valid witness for an output stream under the "
 			"step's own constraints");
 	}
+	// A give-up while parts run on their window-sized formulas: nothing is
+	// committed, and the step is redone on the step-by-step executables.
+	if (demote && !far_runs_.empty() && (far_gave_up || !zero_gave_up.empty()
+		|| fallback_gave_up || far_injected_()))
+	{
+		*demote = true;
+		return r.with_error(code::solver_error, "a far part gave up on its "
+			"window-sized step formula");
+	}
 	if (global.empty() && announce_no_output)
 		LOG_INFO << "currently no output is specified";
 	mem.committed = true;
@@ -5470,6 +5590,8 @@ void interpreter<node>::collect_live_refs(std::unordered_set<tref>& keep) const 
 	for (const trefs& part_alts : step_spec)
 		keep.insert(part_alts.begin(), part_alts.end());
 	for (auto& [k, v] : memory)  { keep.insert(k); keep.insert(v); }
+	// the fold of a registered part taken back reads this copy of memory
+	for (auto& [k, v] : far_fold_memory_) { keep.insert(k); keep.insert(v); }
 	for (auto& [k, _] : inputs)  keep.insert(k);
 	for (auto& [k, _] : outputs) keep.insert(k);
 	// IN-M1: the previous step's returned map (see step()'s lifetime
@@ -5646,9 +5768,127 @@ static result<tref> written_clock_step(tref f, const int_t t,
 	return r.with_value(at_t);
 }
 
+/** @internal @copydoc interpreter::far_of_ @endinternal */
+template <NodeType node>
+const typename interpreter<node>::far_entry* interpreter<node>::far_of_(
+	const htrefs& part, const far_registry& reg) const
+{
+	if (part.size() != 1) return nullptr;
+	auto it = reg.find(part[0]->get());
+	return it == reg.end() ? nullptr : it->second.get();
+}
+
+template <NodeType node>
+const typename interpreter<node>::far_entry* interpreter<node>::far_of_(
+	const htrefs& part) const
+{
+	return far_of_(part, far_runs_);
+}
+
+/** @internal @copydoc interpreter::far_injected_ @endinternal */
+template <NodeType node>
+bool interpreter<node>::far_injected_() const {
+	return continuation_run_inject_giveup >= 0 && !far_runs_.empty()
+		&& time_point == continuation_run_inject_giveup;
+}
+
+/** @internal @copydoc interpreter::far_surrogate_ @endinternal */
+template <NodeType node>
+tref interpreter<node>::far_surrogate_(const far_entry& f, int_t t) const {
+	tref z = f.run->surrogate(t);
+	if (!z) return nullptr;
+	++continuation_run_served;
+	return rename_flag_streams<node>(z, f.renames);
+}
+
+/** @internal @copydoc interpreter::part_at_ @endinternal */
+template <NodeType node>
+result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
+	int_t ut, std::optional<report>& cut, bool* demote)
+{
+	result<trefs> r;
+	const htrefs& part = ubt_ctn[part_idx];
+	// A registered part is asked on its window-sized formula: the same
+	// solutions as its executable under the values the run played. What
+	// gives up there is the formula's, not the specification's: the
+	// caller takes the step-by-step executable back and asks again.
+	const far_entry* far = demote ? far_of_(part) : nullptr;
+	auto give_up = [&]() {
+		*demote = true;
+		return r.with_value(trefs{});
+	};
+	trefs part_alts;
+	part_alts.reserve(part.size());
+	for (const auto& h : part) {
+		tref basis = h->get();
+		if (far) {
+			basis = far_injected_() ? nullptr : far_surrogate_(*far, t);
+			if (!basis) return give_up();
+		}
+		auto grounded = update_to_time_point(basis, ut);
+		if (far && !grounded.has_value()) return give_up();
+		TAU_TRY(tref step_ubt_ctn, std::move(grounded));
+		// a time constraint held as written that reads differently at
+		// t than at ut: the step t of the continuation is asked as well
+		auto own = written_clock_step<node>(basis, t, ut,
+			formula_time_point - lookback, memory);
+		if (far && !own.has_value()) return give_up();
+		TAU_TRY(tref own_step, std::move(own));
+		if (own_step)
+			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, own_step);
+		auto io_vars = tau::get(step_ubt_ctn).select_top(
+				is_child<node, tau::io_var>);
+		std::sort(io_vars.begin(), io_vars.end(), constant_io_comp<node>);
+		// All io_vars in fm have to refer to constant time positions
+		assert(std::all_of(io_vars.begin(), io_vars.end(),
+			[](const auto& el) { return is_io_initial<node>(el); }));
+		while (!io_vars.empty()) {
+			tref v = io_vars.back();
+			if (get_io_time_point<node>(v) <= t) {
+				io_vars.pop_back();
+				continue;
+			}
+			if (io_var_direction<node>(tau::get(v).child(0)) == 1)
+				step_ubt_ctn = build_wff_all<node>(v, step_ubt_ctn, false);
+			else step_ubt_ctn = build_wff_ex<node>(v, step_ubt_ctn, false);
+			io_vars.pop_back();
+		}
+
+		// Eliminate added quantifiers (a failure is the normalizer's,
+		// e.g. a bv-widening cap violation, already logged by the pass).
+		auto normalized = normalize_non_temp<node>(step_ubt_ctn);
+		if (far && (!normalized.has_value() || tau::get(normalized.value())
+			.find_top(is_quantifier<node>))) return give_up();
+		if (!normalized.has_value()) {
+			LOG_DEBUG << "Alternative failed to normalize: "
+				<< LOG_FM(step_ubt_ctn);
+			report failed = std::move(normalized).report();
+			demote_errors_with_code(failed, code::unsat);
+			failed.error(last_error_code(failed)
+					.value_or(code::solver_error),
+				"a continuation alternative of the warm-up step could "
+				"not be normalized",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(step_ubt_ctn))}});
+			if (part_alts.empty()) {
+				r.append(std::move(failed));
+				return r;
+			}
+			cut = std::move(failed);
+			break;
+		}
+		tref normed = normalized.value();
+		r.merge(std::move(normalized));
+		part_alts.push_back(normed);
+	}
+	return r.with_value(std::move(part_alts));
+}
+
 /** @internal @copydoc interpreter::get_ubt_ctn_at @endinternal */
 template <NodeType node>
-result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
+result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t,
+	bool* demote)
+{
 	result<std::vector<trefs>> r;
 	LOG_TRACE << "get_ubt_ctn_at/t: " << t;
 
@@ -5679,7 +5919,7 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 	// it are kept, and it and the weaker ones after it are cut off: a step
 	// executes a kept one that solves, and when none does, the cut report
 	// (step_spec_cut_) is its failure. When it is the first alternative of
-	// its part, the step fails with it here.
+	// its part, the step fails with it here (part_at_).
 	// An alternative whose step t reads a value the run did not keep
 	// (written_clock_step) is asked at ut alone, as a continuation with no
 	// time constraint that changes between t and ut is: a step never plays
@@ -5688,60 +5928,9 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 	// Adjust ubt_ctn to time_point by eliminating inputs and outputs
 	// which are greater than current time_point in a time-compatible fashion
 	for (size_t part_idx = 0; part_idx < ubt_ctn.size(); ++part_idx) {
-		const htrefs& part = ubt_ctn[part_idx];
-		trefs part_alts;
-		part_alts.reserve(part.size());
-		for (const auto& h : part) {
-		TAU_TRY(tref step_ubt_ctn, update_to_time_point(h->get(), ut));
-		// a time constraint held as written that reads differently at
-		// t than at ut: the step t of the continuation is asked as well
-		TAU_TRY(tref own_step, written_clock_step<node>(h->get(), t, ut,
-			formula_time_point - lookback, memory));
-		if (own_step)
-			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, own_step);
-		auto io_vars = tau::get(step_ubt_ctn).select_top(
-				is_child<node, tau::io_var>);
-		std::sort(io_vars.begin(), io_vars.end(), constant_io_comp<node>);
-		// All io_vars in fm have to refer to constant time positions
-		assert(std::all_of(io_vars.begin(), io_vars.end(),
-			[](const auto& el) { return is_io_initial<node>(el); }));
-		while (!io_vars.empty()) {
-			tref v = io_vars.back();
-			if (get_io_time_point<node>(v) <= t) {
-				io_vars.pop_back();
-				continue;
-			}
-			if (io_var_direction<node>(tau::get(v).child(0)) == 1)
-				step_ubt_ctn = build_wff_all<node>(v, step_ubt_ctn, false);
-			else step_ubt_ctn = build_wff_ex<node>(v, step_ubt_ctn, false);
-			io_vars.pop_back();
-		}
-
-		// Eliminate added quantifiers (a failure is the normalizer's,
-		// e.g. a bv-widening cap violation, already logged by the pass).
-		auto normalized = normalize_non_temp<node>(step_ubt_ctn);
-		if (!normalized.has_value()) {
-			LOG_DEBUG << "Alternative failed to normalize: "
-				<< LOG_FM(step_ubt_ctn);
-			report failed = std::move(normalized).report();
-			demote_errors_with_code(failed, code::unsat);
-			failed.error(last_error_code(failed)
-					.value_or(code::solver_error),
-				"a continuation alternative of the warm-up step could "
-				"not be normalized",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(step_ubt_ctn))}});
-			if (part_alts.empty()) {
-				r.append(std::move(failed));
-				return r;
-			}
-			cut[part_idx] = std::move(failed);
-			break;
-		}
-		tref normed = normalized.value();
-		r.merge(std::move(normalized));
-		part_alts.push_back(normed);
-		}
+		TAU_TRY(trefs part_alts, part_at_(part_idx, t, ut, cut[part_idx],
+			demote));
+		if (demote && *demote) return r.with_value(std::vector<trefs>{});
 		upd_ubt_ctn.push_back(std::move(part_alts));
 	}
 	LOG_TRACE << "get_ubt_ctn_at/upd_ubt_ctn: " << LOG_VAL(upd_ubt_ctn);
@@ -5749,9 +5938,193 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 	return r.with_assert_check_value(std::move(upd_ubt_ctn));
 }
 
+/** @internal @copydoc interpreter::demote_far_parts_ @endinternal */
+template <NodeType node>
+result<void> interpreter<node>::demote_far_parts_(std::vector<htrefs>& parts,
+	const far_registry& which, bool commit)
+{
+	result<void> r;
+	if (!commit && demote_failure_) {
+		r.append(report(*demote_failure_));
+		return r;
+	}
+	if (which.empty()) return r.with_value();
+	// Every registered part at once, by its tree: an update may have moved
+	// it to another index since it was registered.
+	std::vector<std::pair<size_t, tref>> staged;
+	{
+		// the build of a part prints no fixpoint line mid-run
+		fixpoint_trace_scope quiet(false);
+		for (size_t i = 0; i < parts.size(); ++i) {
+			const far_entry* f = far_of_(parts[i], which);
+			if (!f) continue;
+			if (f->options != verdict_budget_fingerprint<node>())
+				LOG_DEBUG << "A far part is built step by step under "
+					"options changed since its first build";
+			tref clause = f->clause->get();
+			result<tref> built;
+			if (continuation_run_inject_demote_fail) {
+				result<tref> injected;
+				built = std::move(injected.with_error(code::solver_error,
+					"the step-by-step build of the part was made to "
+					"fail (test hook)"));
+			} else built = get_executable_spec(clause, 0, nullptr, f->w);
+			if (!built.has_value()) {
+				// an update keeps the part as it is: an executable
+				// equivalent to the one the build would give
+				if (commit) return r.with_value();
+				far_timed_out_ = !time_budget_exhausted().empty();
+				report failed;
+				failed.append(std::move(built).report());
+				failed.error(last_error_code(failed)
+						.value_or(code::solver_error),
+					std::string(messages::far_run_rebuild_failed),
+					{{label::name, truncate_for_message(
+						TAU_TO_STR(clause))},
+					 {label::value, std::to_string(time_point)}});
+				demote_failure_ = failed;
+				++continuation_run_demote_failed;
+				r.append(std::move(failed));
+				return r;
+			}
+			tref x = rename_flag_streams<node>(built.value(), f->renames);
+			r.merge(std::move(built));
+			staged.emplace_back(i, x);
+		}
+	}
+	for (const auto& [i, x] : staged) parts[i] = htrefs{ tree<node>::geth(x) };
+	++continuation_run_demoted;
+	LOG_DEBUG << "Far parts built step by step: " << staged.size();
+	if (commit) return r.with_value();
+	far_runs_.clear();
+	tp_rewrite_memo_.clear();
+	if (final_system) {
+		// the fold the switch made of these parts, from the memory it
+		// read then
+		for (const auto& [i, x] : staged)
+			if (i < step_spec.size())
+				step_spec[i] = { rewriter::replace<node>(x,
+					far_fold_memory_) };
+		far_fold_memory_.clear();
+	} else if (step_spec_time_point_ == time_point
+		&& step_spec.size() == parts.size())
+	{
+		// step_spec is current: only the parts taken back are asked again
+		const int_t ut = time_point < formula_time_point
+			? formula_time_point : time_point;
+		if (step_spec_cut_.size() != parts.size())
+			step_spec_cut_.resize(parts.size());
+		for (const auto& [i, x] : staged) {
+			std::optional<report> cut;
+			auto alts = part_at_(i, time_point, ut, cut, nullptr);
+			if (!alts.has_value()) {
+				step_spec_time_point_ = -1;
+				r.append(std::move(alts).report());
+				return r;
+			}
+			step_spec[i] = alts.value();
+			step_spec_cut_[i] = std::move(cut);
+			r.merge(std::move(alts));
+		}
+	} else step_spec_time_point_ = -1;
+	return r.with_value();
+}
+
+/** @internal @copydoc interpreter::far_attempt_ @endinternal */
+template <NodeType node>
+template <typename R, typename Body>
+R interpreter<node>::far_attempt_(Body&& body) {
+	if (far_runs_.empty()) return body(nullptr);
+	if (demote_failure_) {
+		R failed;
+		failed.append(report(*demote_failure_));
+		return failed;
+	}
+	// A bitvector time budget already run out: HEAD's code runs with it
+	// as it is, and the boundary of the unit of work reports it. A shared
+	// deadline (tests): the step-by-step executables first.
+	if (!time_budget_exhausted().empty()) return body(nullptr);
+	if (shared_deadline()) {
+		auto demoted = demote_far_parts_(ubt_ctn, far_runs_, false);
+		if (!demoted.has_value()) {
+			R failed;
+			failed.append(std::move(demoted).report());
+			return failed;
+		}
+		return body(nullptr);
+	}
+	bool demote = false, heads_timeout = false, budget_out = false;
+	std::string timeout_message;
+	report timeout_report, dropped;
+	std::optional<R> kept;
+	{
+		far_attempt_budget fb;
+		R attempt = body(&demote);
+		const bool registered = !far_runs_.empty();
+		// a failure of the step-by-step build a nested call took back:
+		// its error and its time budget are HEAD's
+		if (registered && demote_failure_) {
+			if (far_timed_out_ && fb.ran_out()) {
+				timeout_message = take_time_budget_exhausted();
+				timeout_report = take_time_budget_report();
+				heads_timeout = true;
+			}
+			fb.keep_pending();
+			kept.emplace(std::move(attempt));
+		} else if (registered && (demote || fb.ran_out()
+			|| (!attempt.has_value() && !report_refutes(attempt.report()))))
+		{
+			demote = true;
+			budget_out = fb.ran_out();
+			fb.drop_budget();
+			fb.drop_pending();
+			dropped = std::move(fb.dropped);
+		} else {
+			// no part left registered: a nested call took them back, and
+			// what ran out since is HEAD's
+			if (fb.ran_out()) {
+				timeout_message = take_time_budget_exhausted();
+				timeout_report = take_time_budget_report();
+				heads_timeout = true;
+			}
+			fb.keep_pending();
+			kept.emplace(std::move(attempt));
+		}
+	}
+	if (heads_timeout) note_time_budget_exhausted(std::move(timeout_message),
+		std::move(timeout_report));
+	if (kept) return std::move(*kept);
+	// what the attempt cached may hold a missing answer
+	if (budget_out) tree<node>::clear_caches();
+	auto demoted = demote_far_parts_(ubt_ctn, far_runs_, false);
+	if (!demoted.has_value()) {
+		R failed;
+		failed.append(std::move(demoted).report());
+		return failed;
+	}
+	const size_t pending_nodes = pending_report().nodes().size();
+	R again = body(nullptr);
+	if (again.has_value()) again.merge(std::move(demoted));
+	restore_unrepeated(std::move(dropped), pending_nodes);
+	return again;
+}
+
 /** @internal @copydoc interpreter::calculate_initial_spec @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::calculate_initial_spec() {
+	// nothing to compute: no attempt
+	if (final_system || step_spec_time_point_ == time_point) {
+		result<bool> r;
+		return r.with_assert_check_value(true);
+	}
+	return far_attempt_<result<bool>>([this](bool* demote) {
+		return calculate_initial_spec_attempt_(demote); });
+}
+
+template <NodeType node>
+result<bool> interpreter<node>::calculate_initial_spec_attempt_(
+	bool* demote)
+{
 	result<bool> r;
 	if (final_system) return r.with_assert_check_value(true);
 	// Idempotent per time point: appear_within_lookback and step() both
@@ -5764,7 +6137,10 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 	const int_t initial_segment = std::max(highest_initial_pos, formula_time_point);
 	// If time_point < initial_segment, recompute systems
 	if (time_point < initial_segment) {
-		TAU_TRY(step_spec, get_ubt_ctn_at(time_point));
+		auto got = get_ubt_ctn_at(time_point, demote);
+		if (demote && *demote) return r.with_error(code::solver_error,
+			"a far part gave up on its window-sized step formula");
+		TAU_TRY(step_spec, std::move(got));
 		step_spec_time_point_ = time_point;
 		LOG_DEBUG << "Step " << time_point << " is before the end of the "
 			"initial segment " << initial_segment << ", step spec: "
@@ -5775,6 +6151,30 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 		// bridges them to the relative body) are already fixed by memory,
 		// so fold them now: every later step then enumerates the paths of
 		// the relative body only (GitHub #115).
+		// The registered parts' history up to their last fixed position,
+		// as memory holds it now: a part taken back later is folded from
+		// it, as here (demote_far_parts_).
+		far_fold_memory_.clear();
+		if (!far_runs_.empty()) {
+			std::set<std::string> streams;
+			int_t top = 0;
+			for (const auto& [_, f] : far_runs_) {
+				streams.insert(f->streams.begin(), f->streams.end());
+				top = std::max(top, f->P);
+			}
+			for (const auto& [k, v] : memory) {
+				// unwrapped from a complement as prune_memory does
+				tref key = k;
+				while (tau::get(key).has_child()
+					&& tau::get(key)[0].is(tau::bf_neg))
+					key = tau::get(key)[0].first();
+				tref var = tau::trim(key);
+				if (!is_io_var<node>(var) || !is_io_initial<node>(var)
+					|| !streams.contains(get_var_name<node>(var))
+					|| get_io_time_point<node>(var) > top) continue;
+				far_fold_memory_.emplace(k, v);
+			}
+		}
 		step_spec.clear();
 		step_spec_cut_.clear();
 		step_spec.reserve(ubt_ctn.size());
@@ -6061,9 +6461,11 @@ void interpreter<node>::compute_lookback_and_initial() {
 template <NodeType node>
 result<tref> interpreter<node>::get_executable_spec(
 	tref& clause, const int_t start_time,
-	std::vector<std::pair<htref, htref>>* chosen, const int_t aw_warm_up)
+	std::vector<std::pair<htref, htref>>* chosen, const int_t aw_warm_up,
+	std::shared_ptr<const far_run<node>>* far)
 {
 	result<tref> r;
+	if (far) far->reset();
 	if (!clause) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
@@ -6075,8 +6477,90 @@ result<tref> interpreter<node>::get_executable_spec(
 	LOG_TRACE << "get_executable_spec/start_time: " << start_time;
 	LOG_TRACE << "get_executable_spec/aw_warm_up: " << aw_warm_up;
 
-	tref executable;
+	tref executable = nullptr;
+	// The run side of far fixed steps (build_far_run), for a first build
+	// of a part with no uninterpreted constant, no tau-typed stream or
+	// constant, no LTL state and a body the executable does not play as
+	// written. A bitvector time budget that ran out in the attempt drops
+	// it, as any other miss does: the step-by-step build below then runs
+	// on the state it would have had.
+	if (far && start_time == 0
+		&& continuation_run_mode != continuation_schedule_setting::off
+		&& !tau::get(clause).find_top(is<node, tau::uconst_name>)
+		&& !mentions_ltl_state_var<node>(clause)
+		&& !clock_read_body<node>(clause, aw_warm_up)
+		&& !tau::get(clause).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			const size_t tau_tid = get_ba_type_id<node>(tau_type<node>());
+			if (t.is(tau::ba_constant))
+				return find_ba_type<node>(n) == tau_tid;
+			return t.is(tau::variable) && t.child_is(tau::io_var)
+				&& t.get_ba_type() == tau_tid;
+		}))
 	{
+		if (!time_budget_exhausted().empty() || shared_deadline()) {
+			++continuation_run_fallback[static_cast<size_t>(
+				continuation_run_fallback_reason::bv_timeout)];
+		} else {
+			far_build<node> built;
+			bool ran_out = false;
+			report dropped;
+			{
+				far_attempt_budget fb;
+				built = build_far_run<node>(clause, start_time,
+					aw_warm_up);
+				// the constants condition of the step-by-step build is
+				// the run's verdict when it is asked within the run
+				if (built.executable && !fb.ran_out()) {
+					const trefs xv = tau::get(built.executable)
+						.select_top(is_child<node, tau::io_var>);
+					const int64_t ucp = int64_t{ constants_start_time<node>(
+						xv, start_time, aw_warm_up) }
+						+ get_max_shift<node>(xv);
+					if (ucp < built.run->s || ucp >= built.run->run_end) {
+						++continuation_run_fallback[static_cast<size_t>(
+							continuation_run_fallback_reason::uconst)];
+						built = far_build<node>{};
+					}
+				}
+				if (fb.ran_out()) {
+					fb.drop_budget();
+					fb.drop_pending();
+					dropped = std::move(fb.dropped);
+					built = far_build<node>{};
+					ran_out = true;
+				} else if (!built.executable) {
+					fb.drop_pending();
+					dropped = std::move(fb.dropped);
+				} else fb.keep_pending();
+			}
+			if (ran_out) {
+				++continuation_run_fallback[static_cast<size_t>(
+					continuation_run_fallback_reason::bv_timeout)];
+				// what the attempt cached may hold a missing answer
+				tree<node>::clear_caches();
+			}
+			if (built.executable) {
+				executable = built.executable;
+				*far = built.run;
+				print_fixpoint_info("Temporal normalization of G "
+					"specification reached fixpoint after "
+					+ std::to_string(built.steps) + " steps, yielding "
+					"the result: ", TAU_TO_STR(executable), true);
+			} else if (!dropped.nodes().empty()) {
+				const size_t pending_nodes =
+					pending_report().nodes().size();
+				auto sc = r.open("transform_to_execution");
+				TAU_TRY_OR(executable,
+					transform_to_execution<node>(clause, start_time,
+						true, aw_warm_up),
+					code::internal_error, "Specification part could "
+					"not be transformed to an executable form");
+				restore_unrepeated(std::move(dropped), pending_nodes);
+			}
+		}
+	}
+	if (!executable) {
 		auto sc = r.open("transform_to_execution");
 		// The code below is given only to a malformed answer (no value
 		// and no error), which refutes nothing: a refutation is the
@@ -6121,8 +6605,14 @@ result<tref> interpreter<node>::get_executable_spec(
 		TAU_TRY(first_frame, fm_at_time_point<node>(executable, io_vars,
 			first));
 	}
-	TAU_TRY(tref constraints, get_uninterpreted_constants_constraints<node>(
-		executable, io_vars, at));
+	// A part built on the run side names no uninterpreted constant, and
+	// its condition, asked at a step of its run, is the run's verdict:
+	// true, as its walk found.
+	tref constraints = tau::_T();
+	if (!far || !*far) {
+		TAU_TRY(constraints, get_uninterpreted_constants_constraints<node>(
+			executable, io_vars, at));
+	}
 	if (tau::get(constraints).equals_F()) {
 		return r.with_assert_check_error(code::unsat,
 			"Uninterpreted-constant constraints are unsatisfiable");
@@ -7528,6 +8018,7 @@ result<typename interpreter<node>::update_plan>
 			upd = unsqueeze_always(upd);
 		}
 		// Now do pointwise revision on each part of current spec with collected_updates
+		std::unordered_set<tref> kept_far;
 		bool update_valid = true;
 		for (size_t i = 0; i < current_spec.size(); ++i) {
 			// A part with no update keeps its spec; its continuations
@@ -7650,7 +8141,12 @@ result<typename interpreter<node>::update_plan>
 				} else LOG_DEBUG << "The revision leaves the part "
 					"unchanged";
 			}
-			if (!need_recompute) continue;
+			if (!need_recompute) {
+				// a registered part kept as it was stays registered
+				if (far_of_(current_ubd_ctn[i]))
+					kept_far.insert(current_ubd_ctn[i][0]->get());
+				continue;
+			}
 			// A part recomputed here holds a part of the clause: a
 			// merge joins two parts only through one.
 			tref part_before_cpc = part_alts_fm<node>(current_spec[i].first);
@@ -7720,6 +8216,7 @@ result<typename interpreter<node>::update_plan>
 			std::move(current_spec), std::move(uf),
 			std::move(opened.value()), TAU_TO_STR(updated_spec));
 		plan.constants = std::move(chosen);
+		plan.kept_far = std::move(kept_far);
 		return r.with_assert_check_value(std::move(plan));
 	}
 	// An update whose disjuncts no single clause of the safety pipeline
@@ -10141,6 +10638,27 @@ result<bool> interpreter<node>::update(tref update) {
 			starts.push_back(part_goal_start_of(part));
 		part_goal_start_ = std::move(starts);
 	}
+	// The registered parts the plan keeps stay registered; any other is
+	// taken back to its step-by-step executable where the plan holds its
+	// tree as it was, so no part runs on the run side without its walk.
+	if (!far_runs_.empty()) {
+		far_registry kept, dropped;
+		for (auto& [key, entry] : far_runs_) {
+			const bool keeps = !plan->provider
+				&& plan->kept_far.contains(key)
+				&& std::ranges::any_of(plan->ubt_ctn,
+					[&](const htrefs& part) {
+						return part.size() == 1
+							&& part[0]->get() == key; });
+			(keeps ? kept : dropped).emplace(key, entry);
+		}
+		if (!dropped.empty()) {
+			auto demoted = demote_far_parts_(plan->ubt_ctn, dropped, true);
+			r.merge(std::move(demoted));
+		}
+		far_runs_ = std::move(kept);
+	}
+	far_fold_memory_.clear();
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
 	// the constants the update brought, printed in the order of its text
@@ -10949,6 +11467,17 @@ result<void> interpreter<node>::reset() {
 		// The run starts again: every goal counts from step 0.
 		goal_records_.clear();
 		part_goal_start_.clear();
+		far_fold_memory_.clear();
+		// A run that stopped because the step-by-step build of a far part
+		// failed starts again on HEAD's code alone: its parts keep their
+		// executables, equivalent to that build, with no walk. A run that
+		// did not stop keeps its registered parts: they are in ubt_ctn
+		// from the new step 0 on.
+		if (demote_failure_) {
+			demote_failure_.reset();
+			far_timed_out_ = false;
+			far_runs_.clear();
+		}
 	};
 	using game_provider = data_game_step_provider<node>;
 	using composite = composite_step_provider<node>;
@@ -11040,6 +11569,7 @@ result<void> interpreter<node>::reset() {
 						std::move(rep));
 				clear_snapshot();
 				ubt_ctn = std::move(state.ubt_ctn);
+				far_runs_ = std::move(state.far_runs_);
 				original_spec = std::move(state.original_spec);
 				output_partition = std::move(state.output_partition);
 				memory = std::move(state.memory);
@@ -11056,6 +11586,8 @@ result<void> interpreter<node>::reset() {
 				.value_or(code::solver_error), "the safety formula of the "
 				"revised specification cannot be executed after reset");
 		}
+		// the strategy plays the run: no part runs on its walk
+		far_runs_.clear();
 		if (!restart->unsolved_after_reset) {
 			cached_solution.reset();
 			if (restart->strategy->view)
@@ -11248,6 +11780,18 @@ template <NodeType node>
 result<std::vector<assignment<node>>>
 interpreter<node>::admissible_outputs(size_t max_results)
 {
+	// a give-up on a registered part's formula is redone on the
+	// step-by-step executables (far_attempt_)
+	return far_attempt_<result<std::vector<assignment<node>>>>(
+		[&](bool* demote) {
+			return admissible_outputs_attempt_(max_results, demote); });
+}
+
+template <NodeType node>
+result<std::vector<assignment<node>>>
+interpreter<node>::admissible_outputs_attempt_(size_t max_results,
+	bool* demote)
+{
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<std::vector<assignment<node>>> r;
 	std::vector<assignment<node>> results;
@@ -11323,6 +11867,10 @@ interpreter<node>::admissible_outputs(size_t max_results)
 			tref normed = normalized.value();
 			r.merge(std::move(normalized));
 			updated = normed;
+		} else if (demote && !far_runs_.empty()) {
+			*demote = true;
+			return r.with_error(code::solver_error, "a far part gave up "
+				"on its window-sized step formula");
 		} else probe_diag.emplace_back(updated,
 			std::move(normalized).report());
 		current_form = tau::build_wff_and(current_form, updated);
@@ -11861,10 +12409,14 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 							part_alts.size() == 1))
 							.value_or(false)) return r;
 		} else {
-			for (const htrefs& part : ubt_ctn)
+			for (const htrefs& part : ubt_ctn) {
+				// A registered part names no input (build_far_run):
+				// check would return at its first test.
+				if (far_of_(part)) continue;
 				for (const auto& h : part)
 					if (!r.merge_take(check(h->get(), t, false))
 							.value_or(false)) return r;
+			}
 		}
 		// Table mode leaves ubt_ctn empty and seeds live_probe_atoms
 		// instead, so probe it at every t.
