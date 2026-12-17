@@ -271,12 +271,17 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * warm-up, while one literal holding several statements has one.
  * @tparam node Tree node type.
  * @param e Expression to compile.
+ * @param inputs Inputs the programs read besides those of the literals of
+ * @p e: those of an expression @p e is a part of, whose programs read them
+ * all. A complement predicts each of them, and with one @p e is never
+ * input-free.
  * @return The compiled specification and its hidden streams, or the error
  * of a refused literal.
  */
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
-	const program_set_expr<node>& e);
+	const program_set_expr<node>& e,
+	const std::vector<std::pair<std::string, size_t>>& inputs = {});
 
 } // namespace idni::tau_lang
 

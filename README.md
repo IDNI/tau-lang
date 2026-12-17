@@ -2498,8 +2498,9 @@ whose clauses hold. The compiled specification is realizable exactly when
 the set has a program, and that is how `sat`, `valid`, `realizable` and the
 equalities between sets decide it. A union over inputs in an expression
 with no `^` is decided part by part: the expression is brought to a union
-of intersections, with its complements at the literals, and the set is
-nonempty when one of them is and empty when each is, so that
+of intersections, with its complements at the literals, each read over
+the inputs of the whole expression, and the set is nonempty when one of
+them is and empty when each is, so that
 `({{A}} | {{B}}) & {{C}}` is decided as `{{A}} & {{C}}`, then
 `{{B}} & {{C}}`, each a game with no selector. When one of them gives no
 verdict and none has a program, or the union has more than 16 of them,

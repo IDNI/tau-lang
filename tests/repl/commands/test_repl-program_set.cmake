@@ -777,6 +777,14 @@ add_repl_test(program_set-complement_of_intersection_is_a_union
 	"realizable (${_gate2} & ${_no_two_disbursements})' & ${_gate1}"
 	"%[0-9]+: T\n" NO_TRACE FAIL_REGEX "${_gates_fail}F" TIMEOUT 60
 	REQUIRES ltlsynt bv)
+# Each intersection is decided over the inputs of the whole union: there the
+# copier's input i1 lets o1[0] break one complement on each input path, so
+# the first intersection is nonempty, while alone it reads no input and is
+# empty (sat_two_complements_without_input).
+add_repl_test(program_set-union_part_decided_over_inputs_of_the_whole
+	"realizable ({ { o1[0]:sbf = 0 }:tau }' & { { o1[0]:sbf = 1 }:tau }') | (${_copy} & ${_copy}')"
+	"%[0-9]+: T\n" NO_TRACE FAIL_REGEX "${_gates_fail}F" TIMEOUT 60
+	REQUIRES ltlsynt sbf)
 # control: one intersection keeps its route and its answer
 add_repl_test(program_set-gate_with_no_two_disbursements_nonempty
 	"realizable ${_gate1} & ${_no_two_disbursements}"
