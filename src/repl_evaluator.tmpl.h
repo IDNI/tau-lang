@@ -2890,6 +2890,11 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	default: error = true; out << std::endl;
 		print_error(code::invalid_argument, "Unknown command");
 	}
+	// The polls of the work check the limits once in a period of calls, so
+	// work that blocks without polling (a solver running in this process)
+	// can end after a limit with none noted: the command checks when its
+	// work ends, and an answer that came after the limit is not given.
+	if (limited) check_limits();
 	} catch (const limit_reached& e) { stopped = e.kind, result = 0; }
 	catch (const std::bad_alloc&) {
 		stopped = limit_kind::memory, result = 0;
