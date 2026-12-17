@@ -226,6 +226,13 @@ add_repl_test(run_cmd-multiio-t29_both_delayed_9steps
 add_repl_test(run_cmd-multiio-t30_cross_2step_delay_plus_const_false_8steps
 	"i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G ([t > 1] -> (o1[t]:tau = i2[t-2]:tau && o2[t]:tau = 0))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:p> = 0[^0-9A-Za-z].*o2\\[2\\] := F[^0-9A-Za-z].*o1\\[3\\] := <:q> = 0[^0-9A-Za-z].*o2\\[3\\] := F[^0-9A-Za-z].*o1\\[4\\] := <:r> = 0[^0-9A-Za-z].*o2\\[4\\] := F[^0-9A-Za-z].*o1\\[5\\] := <:s> = 0[^0-9A-Za-z].*o2\\[5\\] := F[^0-9A-Za-z].*o1\\[6\\] := <:t> = 0[^0-9A-Za-z].*o2\\[6\\] := F[^0-9A-Za-z].*o1\\[7\\] := <:u> = 0[^0-9A-Za-z].*o2\\[7\\] := F[^0-9A-Za-z]" REQUIRES hostfs)
+# A fixed step the run reaches after its warm-up reads a played input whose
+# value names a constant (<:b> = 0): the step equates o1[2] with that value.
+# The [t > k-1] guards of t11-t30 give such instances (o1[2] = i1[1] at
+# lookback 1), which then had no solution at step 2k.
+add_repl_test(run_cmd-multiio-fixed_step_reads_played_named_input
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 4 steps (always o1[2]:tau = i1[1]:tau) && (always o2[t]:tau = i1[t]:tau)."
+	"o1\\[2\\] := <:b> = 0[^0-9A-Za-z].*o2\\[2\\] := <:c> = 0[^0-9A-Za-z].*o2\\[3\\] := <:d> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 
 # ── ltl_aba_execution (tests/integration/test_integration-ltl_aba_execution.cpp)
 
