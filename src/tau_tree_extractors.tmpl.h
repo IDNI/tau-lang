@@ -1740,34 +1740,52 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 	return tau::get(e).find_top(defined) ? nullptr : e;
 }
 
+// Each head untyped, kept so that a head is untyped once however often it
+// is looked up (definition_of_head).
+template <NodeType node>
+using untyped_heads = subtree_unordered_map<node, tref>;
+
+// @p head untyped, from @p untyped when it was untyped before
+template <NodeType node>
+static tref untyped_head(tref head, untyped_heads<node>& untyped) {
+	using tau = tree<node>;
+	if (auto it = untyped.find(head); it != untyped.end())
+		return it->second;
+	auto do_untype = [](tref n) { return tau::untype(n); };
+	const tref key = pre_order<node>(head).apply_unique(do_untype);
+	untyped.emplace(head, key);
+	return key;
+}
+
 // The index in @p rules of the rule whose head is @p head, up to its types
 // and the names of its parameters, as definitions::add and the REPL's
 // definition command (def_rr_cmd) find the definition a new one replaces:
-// the heads untyped, then compared (same_definition_head). rules.size()
-// when there is none.
+// the heads untyped (each once, kept in @p untyped), then compared
+// (same_definition_head). rules.size() when there is none.
 template <NodeType node>
-static size_t definition_of_head(const rewriter::rules& rules, tref head) {
-	using tau = tree<node>;
-	auto do_untype = [](tref n) { return tau::untype(n); };
-	auto untyped = [&do_untype](tref n) {
-		return pre_order<node>(n).apply_unique(do_untype);
-	};
-	const tref key = untyped(head);
+static size_t definition_of_head(const rewriter::rules& rules, tref head,
+	untyped_heads<node>& untyped)
+{
+	const tref key = untyped_head<node>(head, untyped);
 	for (size_t i = 0; i < rules.size(); ++i)
-		if (same_definition_head<node>(untyped(rules[i].first->get()), key))
-			return i;
+		if (same_definition_head<node>(
+			untyped_head<node>(rules[i].first->get(), untyped), key))
+				return i;
 	return rules.size();
 }
 
 // @p rule put among @p rules as a later definition of a head is put: in
-// place of the rule of the same head (definition_of_head), else after
-// them. So definitions::add registers a definition, and tau_spec::get
-// joins a command's own definitions to the session's (add_session_defs):
-// the command's own definition of a head wins.
+// place of the rule of the same head (definition_of_head, the heads untyped
+// kept in @p untyped), else after them. So definitions::add registers a
+// definition, and tau_spec::get joins a command's own definitions to the
+// session's (add_session_defs): the command's own definition of a head
+// wins.
 template <NodeType node>
-static void put_definition(rewriter::rules& rules, const rewriter::rule& rule)
+static void put_definition(rewriter::rules& rules, const rewriter::rule& rule,
+	untyped_heads<node>& untyped)
 {
-	const size_t at = definition_of_head<node>(rules, rule.first->get());
+	const size_t at = definition_of_head<node>(rules, rule.first->get(),
+		untyped);
 	if (at == rules.size()) rules.push_back(rule);
 	else rules[at] = rule;
 }
@@ -1795,6 +1813,7 @@ static std::vector<rewriter::rules> definitions_in_force(
 	replaces = false;
 	std::vector<rewriter::rules> in_force;
 	rewriter::rules now = definitions<node>::instance().get_sym_defs();
+	untyped_heads<node> untyped;
 	for (size_t i = 0; i < commands.size(); ++i) {
 		in_force.push_back(now);
 		if (!line) continue;
@@ -1807,7 +1826,7 @@ static std::vector<rewriter::rules> definitions_in_force(
 		for (tref d : c.select_all(is<node, tau::rec_relation>))
 			for (const auto& rule : get_rec_relations<node>(d)) {
 				const size_t at = definition_of_head<node>(now,
-					rule.first->get());
+					rule.first->get(), untyped);
 				if (at == now.size()) {
 					now.push_back(rule);
 					continue;
@@ -1919,13 +1938,14 @@ static tref expand_calls_for_check(tref fm, bool& differ, bool scope,
 	// first `at` definitions of fm: those in force when it runs, with the
 	// command's own among the first `at` put in as tau_spec puts them,
 	// none named in `left_out`
+	untyped_heads<node> untyped;
 	auto known_at = [&](size_t at, size_t command,
 		const std::set<size_t>& left_out) -> rewriter::rules
 	{
 		rewriter::rules all = session[command];
 		for (size_t j = 0; j < at; ++j)
 			if (command_of[j] == command)
-				put_definition<node>(all, defs[j]);
+				put_definition<node>(all, defs[j], untyped);
 		rewriter::rules known;
 		for (const auto& rule : all)
 			if (auto name = name_of(rule);
