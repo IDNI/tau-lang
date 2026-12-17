@@ -5260,6 +5260,14 @@ when the result stays satisfiable. If the result is not satisfiable,
 the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
 kept only when the result stays satisfiable; with none kept, `update` alone is taken.
 
+The revision has a known limit: it keeps or drops a rule of the running specification whole. A
+body that conflicts with `update` is dropped as one, and so is a clause the temporal procedure does
+not keep, even when only some of its conjuncts conflict: the conjuncts that agree with `update` go
+with it. In `run always (u[t] = i1[t] && o1[t]:bv[1] = 1 && o2[t]:bv[1] = o1[t]:bv[1])`, the update
+`always o1[t]:bv[1] = 0` leaves `o2` free: `o1` and `o2` form one part, its body conflicts with the
+update, and the update replaces it, so `o2[t] = o1[t]` is no longer asked although the update
+admits it. Keeping the parts of a rule that the update admits is not done yet.
+
 When the safety interpreter plays an update, the new specification starts in the next step
 as if it was started at time step 0 shifted to the correct time step to match the overall
 history. This means, in particular, that streams with lookback `k` only become solvable once the
