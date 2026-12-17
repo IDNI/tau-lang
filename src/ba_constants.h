@@ -27,6 +27,8 @@ namespace idni::tau_lang {
 /**
  * @brief Strip surrounding whitespace and one pair of enclosing braces
  * (and, optionally, one pair of matching quotes) from a BA constant source.
+ * Only a pair that encloses the whole text is removed: the first brace or
+ * quote must close at the last character.
  *
  * Shared preamble of parse_qlt, parse_qint and parse_nlang. parse_hsb
  * does not use it: hsb literals may themselves be brace-delimited sets,
@@ -44,16 +46,29 @@ inline std::string strip_ba_constant_source(std::string s,
 		auto last = x.find_last_not_of(" \t\n\r");
 		if (last != std::string::npos) x = x.substr(0, last + 1);
 	};
+	// The first character must pair with the last one: `{a} and {b}` and
+	// `"a" and "b"` start and end alike but hold two groups, and stripping
+	// them leaves unbalanced text that no longer reads back.
+	auto encloses = [](const std::string& x, char open, char close) {
+		if (x.size() < 2 || x.front() != open || x.back() != close)
+			return false;
+		size_t depth = 0;
+		for (size_t i = 0; i < x.size(); ++i) {
+			if (x[i] == '\\' && open == close) { ++i; continue; }
+			if (open != close) {
+				if (x[i] == open) ++depth;
+				else if (x[i] == close && --depth == 0)
+					return i + 1 == x.size();
+			} else if (i > 0 && x[i] == close)
+				return i + 1 == x.size();
+		}
+		return false;
+	};
 	trim(s);
-	if (!s.empty() && s.front() == '{' && s.back() == '}')
+	if (encloses(s, '{', '}')) s = s.substr(1, s.size() - 2);
+	trim(s);
+	if (strip_quotes && (encloses(s, '"', '"') || encloses(s, '\'', '\'')))
 		s = s.substr(1, s.size() - 2);
-	trim(s);
-	if (strip_quotes) {
-		if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
-			s = s.substr(1, s.size() - 2);
-		else if (s.size() >= 2 && s.front() == '\'' && s.back() == '\'')
-			s = s.substr(1, s.size() - 2);
-	}
 	return s;
 }
 
