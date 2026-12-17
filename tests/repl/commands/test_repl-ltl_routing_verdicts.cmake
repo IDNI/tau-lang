@@ -134,22 +134,23 @@ add_repl_test(ltl_routing-qlt_constant_output_beside_ten_propositions
 # contradicts goes to the winning region over the order types, whose memory
 # slot reads the previous output. No region keeps such a clause beside the
 # update, so the update replaces it, as the syntactic revision does: a clause
-# over the previous output,
+# over the previous output, covered by a time constraint as every statement
+# starts at step 0,
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_over_the_previous_output
 	"o1\\[1\\] := -1\n.*Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t-1\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 2\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G (o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 # one over the output two steps back, which no slot holds,
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_two_steps_back
 	"Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t-2\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 3\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 4 steps (always u[t] = i1[t]) && (G (o1[t]:qlt < o1[t-2]:qlt)).\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 4 steps (always u[t] = i1[t]) && (G ([t > 1] -> o1[t]:qlt < o1[t-2]:qlt)).\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 # and a data subformula whose comparisons read the current and the previous
 # output, so that it holds a warm-up of its own. After the update o1 stays
 # above 6.
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_of_mixed_lookbacks
 	"Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && \\{ 6 \\}:qlt < o1\\[t\\]:qlt\\)\n.*o1\\[2\\] := 7\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ((o1[t]:qlt > {5}:qlt && o1[t-1]:qlt < {0}:qlt) || (o1[t]:qlt < {0}:qlt && o1[t-1]:qlt > {5}:qlt))).\\nG (o1[t]:qlt > {6}:qlt).\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> ((o1[t]:qlt > {5}:qlt && o1[t-1]:qlt < {0}:qlt) || (o1[t]:qlt < {0}:qlt && o1[t-1]:qlt > {5}:qlt)))).\\nG (o1[t]:qlt > {6}:qlt).\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 
 # An ltlsynt that fails, or prints a strategy that is no HOA automaton

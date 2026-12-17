@@ -38,7 +38,7 @@ add_raw_repl_test(ltl_data_fixpoint-help_does_not_list_it
 # on formulas, whose regions grow in two rounds. Over atoms the abstraction
 # does not decide it first (see ltl_data_game-formula_regions_decide). The
 # self-check plays the strategy the game builds.
-set(DF_FORMULA_SPEC "(always (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0))")
+set(DF_FORMULA_SPEC "(always ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0))")
 add_repl_test(ltl_data_fixpoint-formula_game_runs_to_its_fixpoint
 	"realizable ${DF_FORMULA_SPEC}."
 	"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n.*%1: T[\r\n]" NO_TRACE
@@ -60,7 +60,7 @@ add_repl_test(ltl_data_fixpoint-constant_game_runs_to_its_fixpoint
 # of one node (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the tests) leaves the
 # codes undecided, so the abstraction's strategy is checked against the
 # data and the game is played on formulas; both run to their fixpoints.
-set(DF_CHAIN "(always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)")
+set(DF_CHAIN "(always ([t > 1] -> (o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]))) && (sometimes ([t > 0] && o1[t-1]:bv[1] = 1))")
 add_repl_test(ltl_data_fixpoint-strategy_check_runs_to_its_fixpoint
 	"realizable ${DF_CHAIN}"
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%1: F[\r\n]" NO_TRACE
@@ -75,7 +75,7 @@ add_repl_test(ltl_data_fixpoint-strategy_check_runs_to_its_fixpoint
 # about a hundred rounds; each round eliminates quantifiers over bv[8]. The
 # answer names the limit, or, on a machine fast enough, is the verdict T.
 add_repl_test(ltl_data_fixpoint-control_long_chain_ends_at_the_time_limit
-	"realizable (sometimes (i1[t]:bv[8] >= i1[t-1]:bv[8] || i1[t]:bv[8] > {100}:bv[8])) && (always o1[t]:bv[8] = i1[t]:bv[8])."
+	"realizable (sometimes ([t > 0] && (i1[t]:bv[8] >= i1[t-1]:bv[8] || i1[t]:bv[8] > {100}:bv[8]))) && (always o1[t]:bv[8] = i1[t]:bv[8])."
 	"time limit reached|%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "UNKNOWN|%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}" TIMEOUT 60
 	FLAGS --time-limit 2 REQUIRES ltlsynt

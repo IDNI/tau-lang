@@ -19,8 +19,8 @@ function(add_data_game_run_test name input pass fail)
 endfunction()
 
 set(DG_WIDENED_SPEC "(sometimes o1[t]:bv[2] >= i1[t]:bv[2]) && (always (o2[t]:bv[2] > i2[t]:bv[2] || i2[t]:bv[2] = {3}:bv[2]))")
-set(DG_CLASS_SPEC "(sometimes (o1[t]:sbf < {X}:sbf && o1[t]:sbf != 0)) && (always (i1[t-1]:sbf = {X}:sbf -> o2[t]:sbf = {Y}:sbf))")
-set(DG_FORMULA_SPEC "(always (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0))")
+set(DG_CLASS_SPEC "(sometimes (o1[t]:sbf < {X}:sbf && o1[t]:sbf != 0)) && (always ([t > 0] -> (i1[t-1]:sbf = {X}:sbf -> o2[t]:sbf = {Y}:sbf)))")
+set(DG_FORMULA_SPEC "(always ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0))")
 
 # With widening a bv[2] stream is no modular type: a comparison other than
 # an equality gives its streams the four values of the type as codes, and o2
@@ -53,7 +53,7 @@ add_multiline_repl_test(ltl_data_game-widened_values_cache_and_reset
 # widened bv[2] takes its values as codes: o1 alternates and o2 meets its
 # goal at step 0 with a value other than 0 and i1.
 add_data_game_run_test(widened_equalities_take_values
-	"set bv-widening on\\nrun 3 steps (always o1[t]:bv[2] != o1[t-1]:bv[2]) && (sometimes (o2[t]:bv[2] != i1[t]:bv[2] && o2[t]:bv[2] != {0}:bv[2])).\\n2\\nq\\n"
+	"set bv-widening on\\nrun 3 steps (always ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2])) && (sometimes (o2[t]:bv[2] != i1[t]:bv[2] && o2[t]:bv[2] != {0}:bv[2])).\\n2\\nq\\n"
 	"o1\\[0\\] := 0\n.*o2\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 0"
 	"unrealizable|no strategy|not executable")
 
@@ -76,7 +76,7 @@ add_repl_test(ltl_data_game-widened_variable_shift_keeps_its_width
 
 # The bits of a modular type: shifts, min and max are circuits too.
 add_data_game_run_test(bv_shift_min_max
-	"run 2 steps (sometimes ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && (o2[t]:bv[4] >> {1}:bv[4]) = {1}:bv[4] && min(o3[t]:bv[4], i1[t]:bv[4]) = {0}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4])) && (always o5[t]:bv[4] = o5[t-1]:bv[4]).\\n{1}\\nq\\n"
+	"run 2 steps (sometimes ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && (o2[t]:bv[4] >> {1}:bv[4]) = {1}:bv[4] && min(o3[t]:bv[4], i1[t]:bv[4]) = {0}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4])) && (always ([t > 0] -> o5[t]:bv[4] = o5[t-1]:bv[4])).\\n{1}\\nq\\n"
 	"o1\\[0\\] := (4|12)\n.*o2\\[0\\] := [23]\n.*o3\\[0\\] := 0\n.*o4\\[0\\] := 15"
 	"unrealizable|no strategy|not executable")
 
@@ -134,7 +134,7 @@ add_data_game_run_test(decides_before_the_abstraction_run
 # with no formula regions (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the
 # tests) the abstraction gives the verdict
 add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
-	"realizable (sometimes (o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4]) && (always o5[t]:bv[4] = o5[t-1]:bv[4])."
+	"realizable (sometimes (o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4]) && (always ([t > 0] -> o5[t]:bv[4] = o5[t-1]:bv[4]))."
 	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
 	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
@@ -169,7 +169,7 @@ add_data_game_run_test(closed_regions_realizable_run
 # tests, stands for the bound of 2^23 nodes, or the smaller one a memory
 # limit leaves)
 add_repl_test(ltl_data_game-node_bound_falls_back_to_formulas
-	"realizable (always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)"
+	"realizable (always ([t > 1] -> (o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]))) && (sometimes ([t > 0] && o1[t-1]:bv[1] = 1))"
 	"UNREALIZABLE \\(data game\\).*%[0-9]+: F" NO_TRACE
 	FAIL_REGEX "UNKNOWN|limit reached" REQUIRES ltlsynt bv
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
@@ -214,7 +214,7 @@ add_repl_test(ltl_data_game-formula_regions_decide
 # revision drops it (record_fulfilled_goals): any nonzero value is right
 # from the revision step on, not only 1, 2, 1.
 add_data_game_run_test(revision_starts_from_value_codes
-	"set bv-widening on\\nrun 8 steps (always u[t] = i1[t] && o1[t]:bv[2] != o1[t-1]:bv[2]) && (sometimes o2[t]:bv[2] > {1}:bv[2]).\\nF.\\nF.\\nalways o1[t]:bv[2] > {0}:bv[2].\\nF.\\nF.\\nF.\\nq\\n"
+	"set bv-widening on\\nrun 8 steps (always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]))) && (sometimes o2[t]:bv[2] > {1}:bv[2]).\\nF.\\nF.\\nalways o1[t]:bv[2] > {0}:bv[2].\\nF.\\nF.\\nF.\\nq\\n"
 	"o1\\[3\\] := 2\n.*Updated specification[^\n]*\n.*o1\\[4\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[5\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[6\\] (:= [123]\n|:= \\{ [123] \\}\n)"
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|o1\\[[4-7]\\] := \\{ 0 \\}|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
@@ -225,13 +225,13 @@ add_data_game_run_test(revision_starts_from_value_codes
 # values played. The goal is met at step 0 (o1[0] = X x2'), so the revision
 # drops it, and o2[3] may be 0.
 add_data_game_run_test(revision_starts_from_formula_regions
-	"run 7 steps (always (u[t] = i2[t] && (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
+	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
 	"Updated specification[^\n]*\n.*o2\\[3\\] := (0|X Y x1 \\| X Y' Z')\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0\n.*o2\\[6\\] := 0"
 	"does not keep|is not won from|no strategy|unsat"
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
 # the same over class codes: o2 stays nonzero, and Y after an i1 of X
 add_data_game_run_test(revision_starts_from_class_codes
-	"run 7 steps (always u[t] = i2[t] && (i1[t-1]:sbf = {X}:sbf -> o2[t]:sbf = {Y}:sbf)) && (sometimes o1[t]:sbf < {X}:sbf && o1[t]:sbf != 0).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways (o2[t]:sbf != 0).\\nF.\\nF.\\nF.\\nq\\n"
+	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (i1[t-1]:sbf = {X}:sbf -> o2[t]:sbf = {Y}:sbf)))) && (sometimes o1[t]:sbf < {X}:sbf && o1[t]:sbf != 0).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways (o2[t]:sbf != 0).\\nF.\\nF.\\nF.\\nq\\n"
 	"Updated specification[^\n]*\n.*o2\\[3\\] := Y\n.*o2\\[4\\] := Y"
 	"does not keep|is not won from|o2\\[[3-6]\\] := 0|no strategy|unsat")
 
@@ -369,23 +369,23 @@ add_repl_test(ltl_data_game-qlt_run_towards_a_bound_keeps_going
 # bitvector algebra: by 0 every bit of the quotient is set and the remainder
 # is the dividend.
 add_repl_test(ltl_data_game-bv_quotient_remainder_circuits
-	"realizable (sometimes (o1[t]:bv[8] % {10}:bv[8] = {7}:bv[8] && o1[t]:bv[8] / {10}:bv[8] = {12}:bv[8] && o2[t]:bv[8] / {0}:bv[8] = {255}:bv[8] && o3[t]:bv[8] % {0}:bv[8] = {200}:bv[8])) && (always o5[t]:bv[8] = o5[t-1]:bv[8])."
+	"realizable (sometimes (o1[t]:bv[8] % {10}:bv[8] = {7}:bv[8] && o1[t]:bv[8] / {10}:bv[8] = {12}:bv[8] && o2[t]:bv[8] / {0}:bv[8] = {255}:bv[8] && o3[t]:bv[8] % {0}:bv[8] = {200}:bv[8])) && (always ([t > 0] -> o5[t]:bv[8] = o5[t-1]:bv[8]))."
 	"\\[ltl_aba\\] REALIZABLE \\(data game\\)" NO_TRACE
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
 # (an argument, not stdin: the stdin of a case is a printf format, where a
 # % starts a conversion)
 add_repl_test(ltl_data_game-bv_quotient_remainder_values
-	"run 1 step (sometimes (o1[t]:bv[8] % {10}:bv[8] = {7}:bv[8] && o1[t]:bv[8] / {10}:bv[8] = {12}:bv[8] && o2[t]:bv[8] / {0}:bv[8] = {255}:bv[8] && o3[t]:bv[8] % {0}:bv[8] = {200}:bv[8])) && (always o5[t]:bv[8] = o5[t-1]:bv[8])."
+	"run 1 step (sometimes (o1[t]:bv[8] % {10}:bv[8] = {7}:bv[8] && o1[t]:bv[8] / {10}:bv[8] = {12}:bv[8] && o2[t]:bv[8] / {0}:bv[8] = {255}:bv[8] && o3[t]:bv[8] % {0}:bv[8] = {200}:bv[8])) && (always ([t > 0] -> o5[t]:bv[8] = o5[t-1]:bv[8]))."
 	"o1\\[0\\] := 127\n.*o3\\[0\\] := 200" NO_TRACE
 	FAIL_REGEX "unrealizable|no strategy|not executable|UNKNOWN|Error" REQUIRES ltlsynt)
 # No bv[8] stream increases forever: these were UNKNOWN once the formula
 # regions, whose quantifiers stay, ran out of time, since a remainder or a
 # quotient had no circuit and a bv[8] stream has too many values to tabulate.
 add_repl_test(ltl_data_game-bv_remainder_chain_unrealizable
-	"realizable G(o1[t]:bv[8] % { 7 }:bv[8] = { 3 }:bv[8] && o1[t]:bv[8] > o1[t-1]:bv[8]) && G F(o1[t] != 0)."
+	"realizable G([t > 0] -> (o1[t]:bv[8] % { 7 }:bv[8] = { 3 }:bv[8] && o1[t]:bv[8] > o1[t-1]:bv[8])) && G F(o1[t] != 0)."
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)" NO_TRACE
 	FAIL_REGEX "UNKNOWN|\\] REALIZABLE" REQUIRES ltlsynt)
 add_repl_test(ltl_data_game-bv_quotient_chain_unrealizable
-	"realizable G(o1[t]:bv[8] / { 3 }:bv[8] > o1[t-1]:bv[8] / { 3 }:bv[8]) && G F(o1[t] != 0)."
+	"realizable G([t > 0] -> o1[t]:bv[8] / { 3 }:bv[8] > o1[t-1]:bv[8] / { 3 }:bv[8]) && G F(o1[t] != 0)."
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)" NO_TRACE
 	FAIL_REGEX "UNKNOWN|\\] REALIZABLE" REQUIRES ltlsynt)

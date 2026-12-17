@@ -1,4 +1,4 @@
-G (
+G ([t > 1] -> (
     ! (o1[t]:tau = {T.}:tau)
  && ! (o1[t]:tau = {F.}:tau)
  && ! (o2[t]:tau = {T.}:tau)
@@ -19,4 +19,4 @@ G (
  && ! (o2[t]:tau = i2[t-1]:tau)
  && ! (o2[t]:tau = i2[t-2]:tau)
  && ! (o2[t]:tau = i1[t]:tau)
-).
+)).

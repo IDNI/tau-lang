@@ -985,8 +985,12 @@ TEST_SUITE("early_time_api") {
 #endif
 		// read once: nothing in this suite asks it before
 		REQUIRE( early_time_warnings_on() );
+		// always sometimes: every statement starts at step 0, and
+		// `always o1[t-1]:sbf = 0` is refused there before any warning;
+		// always sometimes is accepted with any read in it, and still
+		// reads o1[t-1] at step 0
 		tau_spec<node_t> spec;
-		REQUIRE( spec.parse("always o1[t-1]:sbf = 0.") );
+		REQUIRE( spec.parse("always sometimes o1[t-1]:sbf = 0.") );
 		auto r = api<node_t>::get_interpreter(spec);
 		REQUIRE( r.has_value() );
 		std::stringstream os;

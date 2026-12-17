@@ -1976,8 +1976,8 @@ Every statement of a specification starts at step 0: the formula that
 `sat`, `unsat`, `valid`, `realizable`, `unrealizable`,
 `unrealizable_core`, `explain`, `run` or `ltl` (which prints the verdict
 of `realizable`) takes, and the main formula of a spec file, is asked from
-step 0 on, each `always`, `sometimes`, `until` and
-bare conjunct alike. So is the formula such a command takes through a
+step 0 on, each `always`, `sometimes` and `until` statement and each
+fixed position alike. So is the formula such a command takes through a
 history reference (`sat %1`) or a call written alone (`sat p()`). A read `x[t-k]` at a step `t < k` reads a step before
 step 0, which does not exist: a *missing sample*. The rule for it: each
 comparison as written gets, at each step where it reads a missing sample,
@@ -2010,11 +2010,12 @@ this section).
    `(always o1[t+1] = 1) && (always sometimes o2[t-2] = 0) && o1[2] = 0` is
    unsatisfiable: the first statement asks `o1[2] = 1` at step 1.
 4. **A fixed position**, such as `o3[0] = o1[0]`, holds at the step it names.
-5. **A formula without temporal operators** is an invariant, asked from
-   step 0 like an `always` statement: at each step before its deepest
-   lookback it is read at that fixed step, with the same refusal. So
-   `o1[t] = o1[t-1] + 1 && o1[0] = 0` is refused at step 0; write
-   `([t > 0] -> o1[t] = o1[t-1] + 1) && o1[0] = 0`.
+5. **A formula with `t` outside every temporal operator** is not read at
+   all: such a command refuses it as too open ("Time t occurs outside a
+   temporal operator"), before the start at step 0 reads it, with or
+   without a read back. So `o1[t] = o1[t-1] + 1 && o1[0] = 0` and
+   `([t > 0] -> o1[t] = o1[t-1] + 1) && o1[0] = 0` are both refused; write
+   `(always ([t > 0] -> o1[t] = o1[t-1] + 1)) && o1[0] = 0`.
 6. **Negation, implication and equivalence around statements.** Before
    the shapes above are read, the Boolean structure above the temporal
    statements is put in negation normal form: `!always B` is
@@ -2026,8 +2027,8 @@ this section).
    So `valid (always ([t > 0] -> o1[t] = o1[t-1])) <-> !(sometimes ([t > 0]
    && o1[t] != o1[t-1]))` is `T`.
 7. **A missing sample in `sat`, `unsat` and `valid`.** A comparison that
-   still reads a missing sample at a fixed step after the folding of 2
-   and 5, where it is read under `!`, `&&`, `||`, `->` or a quantifier,
+   still reads a missing sample at a fixed step after the folding of 2,
+   where it is read under `!`, `&&`, `||`, `->` or a quantifier,
    keeps a truth value of its own there. The command fixes it to the
    value that makes the formula strongest (`valid`) or weakest (`sat`,
    `unsat`), and accepts only the verdict that then holds for every
@@ -2068,7 +2069,12 @@ also one that calls a definition with one, the updates of a run and
 `{ }` constants, as `explicit` writes it (see
 [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
 Such a formula keeps the older grouping of its always statements by the
-forward shift too. A formula that reads back beside a capture is
+forward shift too. `run` follows infinite traces only: under
+`ltl-semantics finite` it refuses the specification (see
+[Finite traces (LTLf)](#finite-traces-ltlf)), so no run keeps the older
+start for that reason; a `run` with `ltl-semantics infinite` in force
+reads its formula as a decision over infinite traces does, also a
+history entry stored under finite semantics. A formula that reads back beside a capture is
 refused.
 
 ### Known LTL limitations
@@ -2102,7 +2108,8 @@ refused.
   past operator over a future operand is refused there as not supported
   yet, so the always part of such a formula starts at step 0 and these
   identities apply. Where the older start stays (an update of a run, a
-  `{ }` constant, a formula with `A`, `E` or `-`), a lookback in the always
+  `{ }` constant, a formula with `A`, `E` or `-`; `run` refuses a
+  specification under `ltl-semantics finite`), a lookback in the always
   part, such as `i2[t-1]` in an always statement, starts it later, so the
   formula keeps those operators, and a lookback in a top-level sometimes,
   until, release or weak until starts only its own clause. A revision made

@@ -57,15 +57,15 @@ add_repl_test(run_cmd-ltl_correctness-adv_mir_04_named_mirror
 	"i1:tau := in file(\\\"${NAM}\\\"). o1:tau := out console. run 6 steps G (o1[t]:tau = i1[t]:tau)."
 	"o1\\[0\\] := <:a> = 0.*o1\\[1\\] := <:a> = 0.*o1\\[2\\] := <:a> = 0.*o1\\[3\\] := <:a> = 0.*o1\\[4\\] := <:a> = 0.*o1\\[5\\] := <:a> = 0" REQUIRES hostfs)
 
-# ── ADV-LB: G(o=i[t-1]) -- step 0 is warmup, steps 1+ equal the prior input ────
+# ── ADV-LB: G([t > 0] -> o=i[t-1]) -- step 0 is free, steps 1+ equal the prior input
 add_repl_test(run_cmd-ltl_correctness-adv_lb_01_bottom
-	"i1:tau := in file(\\\"${BOT}\\\"). o1:tau := out console. run 6 steps G (o1[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${BOT}\\\"). o1:tau := out console. run 6 steps G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau))."
 	"o1\\[1\\] := F.*o1\\[2\\] := F.*o1\\[3\\] := F.*o1\\[4\\] := F.*o1\\[5\\] := F" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_correctness-adv_lb_02_top
-	"i1:tau := in file(\\\"${TOP}\\\"). o1:tau := out console. run 6 steps G (o1[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${TOP}\\\"). o1:tau := out console. run 6 steps G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau))."
 	"o1\\[1\\] := T.*o1\\[2\\] := T.*o1\\[3\\] := T.*o1\\[4\\] := T.*o1\\[5\\] := T" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_correctness-adv_lb_03_alt_shifted
-	"i1:tau := in file(\\\"${ALT}\\\"). o1:tau := out console. run 7 steps G (o1[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${ALT}\\\"). o1:tau := out console. run 7 steps G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau))."
 	"o1\\[1\\] := F.*o1\\[2\\] := T.*o1\\[3\\] := F.*o1\\[4\\] := T.*o1\\[5\\] := F.*o1\\[6\\] := T" REQUIRES hostfs)
 
 # ── ADV-F: F(o=c) -- c eventually appears (check_F) ───────────────────────────
@@ -167,64 +167,64 @@ add_repl_test(run_cmd-multiio-t10_mirror_and_const_true_one_g_8steps
 	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G (o1[t]:tau = i1[t]:tau && o2[t]:tau = 1)."
 	"o1\\[0\\] := <:a> = 0[^0-9A-Za-z].*o2\\[0\\] := T[^0-9A-Za-z].*o1\\[1\\] := <:b> = 0[^0-9A-Za-z].*o2\\[1\\] := T[^0-9A-Za-z].*o1\\[2\\] := <:c> = 0[^0-9A-Za-z].*o2\\[2\\] := T[^0-9A-Za-z].*o1\\[3\\] := <:d> = 0[^0-9A-Za-z].*o2\\[3\\] := T[^0-9A-Za-z].*o1\\[4\\] := <:e> = 0[^0-9A-Za-z].*o2\\[4\\] := T[^0-9A-Za-z].*o1\\[5\\] := <:f> = 0[^0-9A-Za-z].*o2\\[5\\] := T[^0-9A-Za-z].*o1\\[6\\] := <:g> = 0[^0-9A-Za-z].*o2\\[6\\] := T[^0-9A-Za-z].*o1\\[7\\] := <:h> = 0[^0-9A-Za-z].*o2\\[7\\] := T[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t11_1step_delay_7steps
-	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 7 steps G (o1[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 7 steps G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := <:a> = 0[^0-9A-Za-z].*o1\\[2\\] := <:b> = 0[^0-9A-Za-z].*o1\\[3\\] := <:c> = 0[^0-9A-Za-z].*o1\\[4\\] := <:d> = 0[^0-9A-Za-z].*o1\\[5\\] := <:e> = 0[^0-9A-Za-z].*o1\\[6\\] := <:f> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t12_2step_delay_8steps
-	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 8 steps G (o1[t]:tau = i1[t-2]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 8 steps G ([t > 1] -> (o1[t]:tau = i1[t-2]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:a> = 0[^0-9A-Za-z].*o1\\[3\\] := <:b> = 0[^0-9A-Za-z].*o1\\[4\\] := <:c> = 0[^0-9A-Za-z].*o1\\[5\\] := <:d> = 0[^0-9A-Za-z].*o1\\[6\\] := <:e> = 0[^0-9A-Za-z].*o1\\[7\\] := <:f> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t13_3step_delay_8steps
-	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 8 steps G (o1[t]:tau = i1[t-3]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 8 steps G ([t > 2] -> (o1[t]:tau = i1[t-3]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := F[^0-9A-Za-z].*o1\\[3\\] := <:a> = 0[^0-9A-Za-z].*o1\\[4\\] := <:b> = 0[^0-9A-Za-z].*o1\\[5\\] := <:c> = 0[^0-9A-Za-z].*o1\\[6\\] := <:d> = 0[^0-9A-Za-z].*o1\\[7\\] := <:e> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t14_crossed_1step_delay_7steps
-	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G (o1[t]:tau = i2[t-1]:tau && o2[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G ([t > 0] -> (o1[t]:tau = i2[t-1]:tau && o2[t]:tau = i1[t-1]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := <:p> = 0[^0-9A-Za-z].*o2\\[1\\] := <:a> = 0[^0-9A-Za-z].*o1\\[2\\] := <:q> = 0[^0-9A-Za-z].*o2\\[2\\] := <:b> = 0[^0-9A-Za-z].*o1\\[3\\] := <:r> = 0[^0-9A-Za-z].*o2\\[3\\] := <:c> = 0[^0-9A-Za-z].*o1\\[4\\] := <:s> = 0[^0-9A-Za-z].*o2\\[4\\] := <:d> = 0[^0-9A-Za-z].*o1\\[5\\] := <:t> = 0[^0-9A-Za-z].*o2\\[5\\] := <:e> = 0[^0-9A-Za-z].*o1\\[6\\] := <:u> = 0[^0-9A-Za-z].*o2\\[6\\] := <:f> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t15_mixed_delays_8steps
-	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = i2[t-2]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G ([t > 1] -> (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = i2[t-2]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:a> = 0[^0-9A-Za-z].*o2\\[2\\] := <:p> = 0[^0-9A-Za-z].*o1\\[3\\] := <:b> = 0[^0-9A-Za-z].*o2\\[3\\] := <:q> = 0[^0-9A-Za-z].*o1\\[4\\] := <:c> = 0[^0-9A-Za-z].*o2\\[4\\] := <:r> = 0[^0-9A-Za-z].*o1\\[5\\] := <:d> = 0[^0-9A-Za-z].*o2\\[5\\] := <:s> = 0[^0-9A-Za-z].*o1\\[6\\] := <:e> = 0[^0-9A-Za-z].*o2\\[6\\] := <:t> = 0[^0-9A-Za-z].*o1\\[7\\] := <:f> = 0[^0-9A-Za-z].*o2\\[7\\] := <:u> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t16_reversed_mixed_delays_7steps
-	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = i2[t-1]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G ([t > 1] -> (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = i2[t-1]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:a> = 0[^0-9A-Za-z].*o2\\[2\\] := <:p> = 0[^0-9A-Za-z].*o1\\[3\\] := <:b> = 0[^0-9A-Za-z].*o2\\[3\\] := <:q> = 0[^0-9A-Za-z].*o1\\[4\\] := <:c> = 0[^0-9A-Za-z].*o2\\[4\\] := <:r> = 0[^0-9A-Za-z].*o1\\[5\\] := <:d> = 0[^0-9A-Za-z].*o2\\[5\\] := <:s> = 0[^0-9A-Za-z].*o1\\[6\\] := <:e> = 0[^0-9A-Za-z].*o2\\[6\\] := <:t> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t17_3step_delay_6steps
-	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 6 steps G (o1[t]:tau = i1[t-3]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 6 steps G ([t > 2] -> (o1[t]:tau = i1[t-3]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := F[^0-9A-Za-z].*o1\\[3\\] := <:a> = 0[^0-9A-Za-z].*o1\\[4\\] := <:b> = 0[^0-9A-Za-z].*o1\\[5\\] := <:c> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t18_crossed_2step_delay_8steps
-	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G (o1[t]:tau = i2[t-2]:tau && o2[t]:tau = i1[t-2]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G ([t > 1] -> (o1[t]:tau = i2[t-2]:tau && o2[t]:tau = i1[t-2]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:p> = 0[^0-9A-Za-z].*o2\\[2\\] := <:a> = 0[^0-9A-Za-z].*o1\\[3\\] := <:q> = 0[^0-9A-Za-z].*o2\\[3\\] := <:b> = 0[^0-9A-Za-z].*o1\\[4\\] := <:r> = 0[^0-9A-Za-z].*o2\\[4\\] := <:c> = 0[^0-9A-Za-z].*o1\\[5\\] := <:s> = 0[^0-9A-Za-z].*o2\\[5\\] := <:d> = 0[^0-9A-Za-z].*o1\\[6\\] := <:t> = 0[^0-9A-Za-z].*o2\\[6\\] := <:e> = 0[^0-9A-Za-z].*o1\\[7\\] := <:u> = 0[^0-9A-Za-z].*o2\\[7\\] := <:f> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t19_1step_delay_xyzwvu_6steps
-	"i1:tau := in file(\\\"${XYZWVU}\\\"). o1:tau := out console. run 6 steps G (o1[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${XYZWVU}\\\"). o1:tau := out console. run 6 steps G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := <:x> = 0[^0-9A-Za-z].*o1\\[2\\] := <:y> = 0[^0-9A-Za-z].*o1\\[3\\] := <:z> = 0[^0-9A-Za-z].*o1\\[4\\] := <:w> = 0[^0-9A-Za-z].*o1\\[5\\] := <:v> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t20_cross_variable_3step_delay_8steps
-	"i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. run 8 steps G (o1[t]:tau = i2[t-3]:tau)."
+	"i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. run 8 steps G ([t > 2] -> (o1[t]:tau = i2[t-3]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := F[^0-9A-Za-z].*o1\\[3\\] := <:p> = 0[^0-9A-Za-z].*o1\\[4\\] := <:q> = 0[^0-9A-Za-z].*o1\\[5\\] := <:r> = 0[^0-9A-Za-z].*o1\\[6\\] := <:s> = 0[^0-9A-Za-z].*o1\\[7\\] := <:t> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t21_delay_plus_const_false_7steps
-	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = 0)."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = 0))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := <:a> = 0[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:b> = 0[^0-9A-Za-z].*o2\\[2\\] := F[^0-9A-Za-z].*o1\\[3\\] := <:c> = 0[^0-9A-Za-z].*o2\\[3\\] := F[^0-9A-Za-z].*o1\\[4\\] := <:d> = 0[^0-9A-Za-z].*o2\\[4\\] := F[^0-9A-Za-z].*o1\\[5\\] := <:e> = 0[^0-9A-Za-z].*o2\\[5\\] := F[^0-9A-Za-z].*o1\\[6\\] := <:f> = 0[^0-9A-Za-z].*o2\\[6\\] := F[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t22_delay_plus_const_true_7steps
-	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = 1)."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = 1))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := <:a> = 0[^0-9A-Za-z].*o2\\[1\\] := T[^0-9A-Za-z].*o1\\[2\\] := <:b> = 0[^0-9A-Za-z].*o2\\[2\\] := T[^0-9A-Za-z].*o1\\[3\\] := <:c> = 0[^0-9A-Za-z].*o2\\[3\\] := T[^0-9A-Za-z].*o1\\[4\\] := <:d> = 0[^0-9A-Za-z].*o2\\[4\\] := T[^0-9A-Za-z].*o1\\[5\\] := <:e> = 0[^0-9A-Za-z].*o2\\[5\\] := T[^0-9A-Za-z].*o1\\[6\\] := <:f> = 0[^0-9A-Za-z].*o2\\[6\\] := T[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t23_current_plus_2step_delay_8steps
-	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G (o1[t]:tau = i1[t]:tau && o2[t]:tau = i2[t-2]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G ([t > 1] -> (o1[t]:tau = i1[t]:tau && o2[t]:tau = i2[t-2]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:a> = 0[^0-9A-Za-z].*o2\\[2\\] := <:p> = 0[^0-9A-Za-z].*o1\\[3\\] := <:b> = 0[^0-9A-Za-z].*o2\\[3\\] := <:q> = 0[^0-9A-Za-z].*o1\\[4\\] := <:c> = 0[^0-9A-Za-z].*o2\\[4\\] := <:r> = 0[^0-9A-Za-z].*o1\\[5\\] := <:d> = 0[^0-9A-Za-z].*o2\\[5\\] := <:s> = 0[^0-9A-Za-z].*o1\\[6\\] := <:e> = 0[^0-9A-Za-z].*o2\\[6\\] := <:t> = 0[^0-9A-Za-z].*o1\\[7\\] := <:f> = 0[^0-9A-Za-z].*o2\\[7\\] := <:u> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t24_both_constant_false_true_10steps
 	"o1:tau := out console. o2:tau := out console. run 10 steps G (o1[t]:tau = 0 && o2[t]:tau = 1)."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := T[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := T[^0-9A-Za-z].*o1\\[2\\] := F[^0-9A-Za-z].*o2\\[2\\] := T[^0-9A-Za-z].*o1\\[3\\] := F[^0-9A-Za-z].*o2\\[3\\] := T[^0-9A-Za-z].*o1\\[4\\] := F[^0-9A-Za-z].*o2\\[4\\] := T[^0-9A-Za-z].*o1\\[5\\] := F[^0-9A-Za-z].*o2\\[5\\] := T[^0-9A-Za-z].*o1\\[6\\] := F[^0-9A-Za-z].*o2\\[6\\] := T[^0-9A-Za-z].*o1\\[7\\] := F[^0-9A-Za-z].*o2\\[7\\] := T[^0-9A-Za-z].*o1\\[8\\] := F[^0-9A-Za-z].*o2\\[8\\] := T[^0-9A-Za-z].*o1\\[9\\] := F[^0-9A-Za-z].*o2\\[9\\] := T[^0-9A-Za-z]")
 add_repl_test(run_cmd-multiio-t25_current_and_1step_delayed_same_input_8steps
-	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G (o1[t]:tau = i1[t]:tau && o2[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G ([t > 0] -> (o1[t]:tau = i1[t]:tau && o2[t]:tau = i1[t-1]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := <:b> = 0[^0-9A-Za-z].*o2\\[1\\] := <:a> = 0[^0-9A-Za-z].*o1\\[2\\] := <:c> = 0[^0-9A-Za-z].*o2\\[2\\] := <:b> = 0[^0-9A-Za-z].*o1\\[3\\] := <:d> = 0[^0-9A-Za-z].*o2\\[3\\] := <:c> = 0[^0-9A-Za-z].*o1\\[4\\] := <:e> = 0[^0-9A-Za-z].*o2\\[4\\] := <:d> = 0[^0-9A-Za-z].*o1\\[5\\] := <:f> = 0[^0-9A-Za-z].*o2\\[5\\] := <:e> = 0[^0-9A-Za-z].*o1\\[6\\] := <:g> = 0[^0-9A-Za-z].*o2\\[6\\] := <:f> = 0[^0-9A-Za-z].*o1\\[7\\] := <:h> = 0[^0-9A-Za-z].*o2\\[7\\] := <:g> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t26_2step_delay_plus_const_true_8steps
-	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = 1)."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G ([t > 1] -> (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = 1))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:a> = 0[^0-9A-Za-z].*o2\\[2\\] := T[^0-9A-Za-z].*o1\\[3\\] := <:b> = 0[^0-9A-Za-z].*o2\\[3\\] := T[^0-9A-Za-z].*o1\\[4\\] := <:c> = 0[^0-9A-Za-z].*o2\\[4\\] := T[^0-9A-Za-z].*o1\\[5\\] := <:d> = 0[^0-9A-Za-z].*o2\\[5\\] := T[^0-9A-Za-z].*o1\\[6\\] := <:e> = 0[^0-9A-Za-z].*o2\\[6\\] := T[^0-9A-Za-z].*o1\\[7\\] := <:f> = 0[^0-9A-Za-z].*o2\\[7\\] := T[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t27_cross_delayed_plus_current_7steps
-	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G (o1[t]:tau = i2[t-1]:tau && o2[t]:tau = i1[t]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 7 steps G ([t > 0] -> (o1[t]:tau = i2[t-1]:tau && o2[t]:tau = i1[t]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := <:p> = 0[^0-9A-Za-z].*o2\\[1\\] := <:a> = 0[^0-9A-Za-z].*o1\\[2\\] := <:q> = 0[^0-9A-Za-z].*o2\\[2\\] := <:b> = 0[^0-9A-Za-z].*o1\\[3\\] := <:r> = 0[^0-9A-Za-z].*o2\\[3\\] := <:c> = 0[^0-9A-Za-z].*o1\\[4\\] := <:s> = 0[^0-9A-Za-z].*o2\\[4\\] := <:d> = 0[^0-9A-Za-z].*o1\\[5\\] := <:t> = 0[^0-9A-Za-z].*o2\\[5\\] := <:e> = 0[^0-9A-Za-z].*o1\\[6\\] := <:u> = 0[^0-9A-Za-z].*o2\\[6\\] := <:f> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t28_3step_delay_plus_current_9steps
-	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 9 steps G (o1[t]:tau = i1[t-3]:tau && o2[t]:tau = i2[t]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 9 steps G ([t > 2] -> (o1[t]:tau = i1[t-3]:tau && o2[t]:tau = i2[t]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := F[^0-9A-Za-z].*o2\\[2\\] := F[^0-9A-Za-z].*o1\\[3\\] := <:a> = 0[^0-9A-Za-z].*o2\\[3\\] := <:p> = 0[^0-9A-Za-z].*o1\\[4\\] := <:b> = 0[^0-9A-Za-z].*o2\\[4\\] := <:q> = 0[^0-9A-Za-z].*o1\\[5\\] := <:c> = 0[^0-9A-Za-z].*o2\\[5\\] := <:r> = 0[^0-9A-Za-z].*o1\\[6\\] := <:d> = 0[^0-9A-Za-z].*o2\\[6\\] := <:s> = 0[^0-9A-Za-z].*o1\\[7\\] := <:e> = 0[^0-9A-Za-z].*o2\\[7\\] := <:t> = 0[^0-9A-Za-z].*o1\\[8\\] := <:f> = 0[^0-9A-Za-z].*o2\\[8\\] := <:u> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t29_both_delayed_9steps
-	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 9 steps G (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = i2[t-2]:tau)."
+	"i1:tau := in file(\\\"${A2J}\\\"). i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 9 steps G ([t > 1] -> (o1[t]:tau = i1[t-1]:tau && o2[t]:tau = i2[t-2]:tau))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:a> = 0[^0-9A-Za-z].*o2\\[2\\] := <:p> = 0[^0-9A-Za-z].*o1\\[3\\] := <:b> = 0[^0-9A-Za-z].*o2\\[3\\] := <:q> = 0[^0-9A-Za-z].*o1\\[4\\] := <:c> = 0[^0-9A-Za-z].*o2\\[4\\] := <:r> = 0[^0-9A-Za-z].*o1\\[5\\] := <:d> = 0[^0-9A-Za-z].*o2\\[5\\] := <:s> = 0[^0-9A-Za-z].*o1\\[6\\] := <:e> = 0[^0-9A-Za-z].*o2\\[6\\] := <:t> = 0[^0-9A-Za-z].*o1\\[7\\] := <:f> = 0[^0-9A-Za-z].*o2\\[7\\] := <:u> = 0[^0-9A-Za-z].*o1\\[8\\] := <:g> = 0[^0-9A-Za-z].*o2\\[8\\] := <:v> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-multiio-t30_cross_2step_delay_plus_const_false_8steps
-	"i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G (o1[t]:tau = i2[t-2]:tau && o2[t]:tau = 0)."
+	"i2:tau := in file(\\\"${P2Y}\\\"). o1:tau := out console. o2:tau := out console. run 8 steps G ([t > 1] -> (o1[t]:tau = i2[t-2]:tau && o2[t]:tau = 0))."
 	"o1\\[0\\] := F[^0-9A-Za-z].*o2\\[0\\] := F[^0-9A-Za-z].*o1\\[1\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:p> = 0[^0-9A-Za-z].*o2\\[2\\] := F[^0-9A-Za-z].*o1\\[3\\] := <:q> = 0[^0-9A-Za-z].*o2\\[3\\] := F[^0-9A-Za-z].*o1\\[4\\] := <:r> = 0[^0-9A-Za-z].*o2\\[4\\] := F[^0-9A-Za-z].*o1\\[5\\] := <:s> = 0[^0-9A-Za-z].*o2\\[5\\] := F[^0-9A-Za-z].*o1\\[6\\] := <:t> = 0[^0-9A-Za-z].*o2\\[6\\] := F[^0-9A-Za-z].*o1\\[7\\] := <:u> = 0[^0-9A-Za-z].*o2\\[7\\] := F[^0-9A-Za-z]" REQUIRES hostfs)
 
 # ── ltl_aba_execution (tests/integration/test_integration-ltl_aba_execution.cpp)
@@ -282,19 +282,19 @@ add_repl_test(run_cmd-ltl_aba_execution-g3_05_const_pair_5steps
 
 # ── Group 4: G lookback inputs (tau) ───────────────────────────────────────
 add_repl_test(run_cmd-ltl_aba_execution-g4_01_lb1_5steps
-	"i1:tau := in file(\\\"${ABA_XYZXW5}\\\"). o1:tau := out console. run 5 steps G(o1[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${ABA_XYZXW5}\\\"). o1:tau := out console. run 5 steps G([t > 0] -> (o1[t]:tau = i1[t-1]:tau))."
 	"o1\\[1\\] := <:x> = 0[^0-9A-Za-z].*o1\\[2\\] := <:y> = 0[^0-9A-Za-z].*o1\\[3\\] := <:z> = 0[^0-9A-Za-z].*o1\\[4\\] := <:x> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g4_02_lb2_6steps
-	"i1:tau := in file(\\\"${ABA_XYZXYW6}\\\"). o1:tau := out console. run 6 steps G(o1[t]:tau = i1[t-2]:tau)."
+	"i1:tau := in file(\\\"${ABA_XYZXYW6}\\\"). o1:tau := out console. run 6 steps G([t > 1] -> (o1[t]:tau = i1[t-2]:tau))."
 	"o1\\[2\\] := <:x> = 0[^0-9A-Za-z].*o1\\[3\\] := <:y> = 0[^0-9A-Za-z].*o1\\[4\\] := <:z> = 0[^0-9A-Za-z].*o1\\[5\\] := <:x> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g4_03_lb3_7steps
-	"i1:tau := in file(\\\"${ABA_XYZWXYZ7}\\\"). o1:tau := out console. run 7 steps G(o1[t]:tau = i1[t-3]:tau)."
+	"i1:tau := in file(\\\"${ABA_XYZWXYZ7}\\\"). o1:tau := out console. run 7 steps G([t > 2] -> (o1[t]:tau = i1[t-3]:tau))."
 	"o1\\[3\\] := <:x> = 0[^0-9A-Za-z].*o1\\[4\\] := <:y> = 0[^0-9A-Za-z].*o1\\[5\\] := <:z> = 0[^0-9A-Za-z].*o1\\[6\\] := <:w> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g4_04_lb1_4steps_compound
-	"i1:tau := in file(\\\"${ABA_WXVZ4}\\\"). o1:tau := out console. run 4 steps G(o1[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${ABA_WXVZ4}\\\"). o1:tau := out console. run 4 steps G([t > 0] -> (o1[t]:tau = i1[t-1]:tau))."
 	"o1\\[1\\] := <:w> = 0[^0-9A-Za-z].*o1\\[2\\] := <:x> = 0[^0-9A-Za-z].*o1\\[3\\] := <:v> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g4_05_two_lookbacks_5steps
-	"i1:tau := in file(\\\"${ABA_XYZWX5}\\\"). o1:tau := out console. o2:tau := out console. run 5 steps G(o1[t]:tau = i1[t-2]:tau && o2[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${ABA_XYZWX5}\\\"). o1:tau := out console. o2:tau := out console. run 5 steps G([t > 1] -> (o1[t]:tau = i1[t-2]:tau && o2[t]:tau = i1[t-1]:tau))."
 	"o2\\[0\\] := F[^0-9A-Za-z].*o2\\[1\\] := F[^0-9A-Za-z].*o1\\[2\\] := <:x> = 0[^0-9A-Za-z].*o2\\[2\\] := <:y> = 0[^0-9A-Za-z].*o1\\[3\\] := <:y> = 0[^0-9A-Za-z].*o2\\[3\\] := <:z> = 0[^0-9A-Za-z].*o1\\[4\\] := <:z> = 0[^0-9A-Za-z].*o2\\[4\\] := <:w> = 0[^0-9A-Za-z]" REQUIRES hostfs)
 
 # ── Group 5: F formulas (tau) ──────────────────────────────────────────────
@@ -365,19 +365,19 @@ add_repl_test(run_cmd-ltl_aba_execution-g8_05_sbf_union_top_5steps
 
 # ── Group 9: sbf G with lookback -- SHAPE-MINIMAL, individually probed live ──
 add_repl_test(run_cmd-ltl_aba_execution-g9_01_sbf_lb1_4steps
-	"i1:sbf := in file(\\\"${SBFONES}\\\"). o1:sbf := out console. run 4 steps G (o1[t]:sbf = i1[t-1]:sbf)."
+	"i1:sbf := in file(\\\"${SBFONES}\\\"). o1:sbf := out console. run 4 steps G ([t > 0] -> (o1[t]:sbf = i1[t-1]:sbf))."
 	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 1[\r\n].*o1\\[2\\] := 1[\r\n].*o1\\[3\\] := 1[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g9_02_sbf_lb1_5steps
-	"i1:sbf := in file(\\\"${SBFONES}\\\"). o1:sbf := out console. run 5 steps G (o1[t]:sbf = i1[t-1]:sbf)."
+	"i1:sbf := in file(\\\"${SBFONES}\\\"). o1:sbf := out console. run 5 steps G ([t > 0] -> (o1[t]:sbf = i1[t-1]:sbf))."
 	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 1[\r\n].*o1\\[2\\] := 1[\r\n].*o1\\[3\\] := 1[\r\n].*o1\\[4\\] := 1[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g9_03_sbf_lb2_5steps
-	"i1:sbf := in file(\\\"${SBFONES}\\\"). o1:sbf := out console. run 5 steps G (o1[t]:sbf = i1[t-2]:sbf)."
+	"i1:sbf := in file(\\\"${SBFONES}\\\"). o1:sbf := out console. run 5 steps G ([t > 1] -> (o1[t]:sbf = i1[t-2]:sbf))."
 	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n].*o1\\[2\\] := 1[\r\n].*o1\\[3\\] := 1[\r\n].*o1\\[4\\] := 1[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g9_04_sbf_lb3_6steps
-	"i1:sbf := in file(\\\"${SBFONES}\\\"). o1:sbf := out console. run 6 steps G (o1[t]:sbf = i1[t-3]:sbf)."
+	"i1:sbf := in file(\\\"${SBFONES}\\\"). o1:sbf := out console. run 6 steps G ([t > 2] -> (o1[t]:sbf = i1[t-3]:sbf))."
 	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n].*o1\\[2\\] := 0[\r\n].*o1\\[3\\] := 1[\r\n].*o1\\[4\\] := 1[\r\n].*o1\\[5\\] := 1[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g9_05_sbf_self_lookback_5steps
-	"o1:sbf := out console. run 5 steps G (o1[t]:sbf = o1[t-1]:sbf)."
+	"o1:sbf := out console. run 5 steps G ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf))."
 	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0[\r\n].*o1\\[2\\] := 0[\r\n].*o1\\[3\\] := 0[\r\n].*o1\\[4\\] := 0[\r\n]")
 
 # ── Group 10: sbf F and U/W operators (no input) ───────────────────────────
@@ -480,7 +480,7 @@ add_repl_test(run_cmd-ltl_aba_execution-g12_03_bv_mirror_5steps
 	"i1:bv[8] := in file(\\\"${BVONES}\\\"). o1:bv[8] := out console. run 5 steps G (o1[t]:bv[8] = i1[t]:bv[8])."
 	"o1\\[0\\] := 255[\r\n].*o1\\[1\\] := 255[\r\n].*o1\\[2\\] := 255[\r\n].*o1\\[3\\] := 255[\r\n].*o1\\[4\\] := 255[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g12_04_bv_lb1_mirror_5steps
-	"i1:bv[8] := in file(\\\"${BVONES}\\\"). o1:bv[8] := out console. run 5 steps G (o1[t]:bv[8] = i1[t-1]:bv[8])."
+	"i1:bv[8] := in file(\\\"${BVONES}\\\"). o1:bv[8] := out console. run 5 steps G ([t > 0] -> (o1[t]:bv[8] = i1[t-1]:bv[8]))."
 	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 255[\r\n].*o1\\[2\\] := 255[\r\n].*o1\\[3\\] := 255[\r\n].*o1\\[4\\] := 255[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g12_05_bv_f_b10110101_4steps
 	"o1:bv[8] := out console. run 4 steps F (o1[t]:bv[8] = {#b10110101}:bv[8])."
@@ -768,7 +768,7 @@ add_repl_test(run_cmd-continue_running-genuine_step_error_finite
 # lets multi-letter stream names like o0seal parse as one variable.
 add_multiline_repl_test(run_cmd-issue76_mixed_tau_streams
 	"Execution step: 1"
-	NO_FAIL_REGEX STDIN "set charvar off\\ni1 : tau := in console\\ni2 : tau := in console\\nrun ( (o0seal[0]:tau = { o1[t]=1 -> o2[t]=1 }) && (o0law[0]:tau = { o1[t]=1 -> o2[t]=1 }) && ( (i2[t]:tau != 0) ? ((o0seal[t]:tau = o0law[t-1]:tau) && (o0law[t]:tau = o0law[t-1]:tau)) : ( ((o0law[t-1]:tau & i1[t]:tau) != 0) ? ((o0seal[t]:tau = o0seal[t-1]:tau) && (o0law[t]:tau = o0law[t-1]:tau & i1[t]:tau)) : ((o0seal[t]:tau = o0seal[t-1]:tau) && (o0law[t]:tau = o0law[t-1]:tau)) ) ) )\\no3[t]=1 -> o4[t]=1\\n0\\nq\\nq\\n"
+	NO_FAIL_REGEX STDIN "set charvar off\\ni1 : tau := in console\\ni2 : tau := in console\\nrun ( (o0seal[0]:tau = { o1[t]=1 -> o2[t]=1 }) && (o0law[0]:tau = { o1[t]=1 -> o2[t]=1 }) && ([t > 0] -> ( (i2[t]:tau != 0) ? ((o0seal[t]:tau = o0law[t-1]:tau) && (o0law[t]:tau = o0law[t-1]:tau)) : ( ((o0law[t-1]:tau & i1[t]:tau) != 0) ? ((o0seal[t]:tau = o0seal[t-1]:tau) && (o0law[t]:tau = o0law[t-1]:tau & i1[t]:tau)) : ((o0seal[t]:tau = o0seal[t-1]:tau) && (o0law[t]:tau = o0law[t-1]:tau)) ) )) )\\no3[t]=1 -> o4[t]=1\\n0\\nq\\nq\\n"
 	TIMEOUT 120)
 
 # --- GitHub #82: state accumulating N clauses in a :tau constant -------------
@@ -781,7 +781,7 @@ add_multiline_repl_test(run_cmd-issue76_mixed_tau_streams
 # ~42 s in a -O0 Debug build, hence the generous timeout.
 add_multiline_repl_test(run_cmd-issue82_accumulated_tau_constant
 	"Execution step: 1"
-	NO_FAIL_REGEX STDIN "set charvar off\\ni1 : tau := in console\\ni2 : tau := in console\\nrun ( (o0a[0]:tau = { (o1[t]=1 -> o2[t]=1) && (o3[t]=1 -> o4[t]=1) && (o5[t]=1 -> o6[t]=1) && (o7[t]=1 -> o8[t]=1) && (o9[t]=1 -> o10[t]=1) && (o11[t]=1 -> o12[t]=1) && (o13[t]=1 -> o14[t]=1) && (o15[t]=1 -> o16[t]=1) && (o17[t]=1 -> o18[t]=1) && (o19[t]=1 -> o20[t]=1) && (o21[t]=1 -> o22[t]=1) && (o23[t]=1 -> o24[t]=1) && (o25[t]=1 -> o26[t]=1) && (o27[t]=1 -> o28[t]=1) && (o29[t]=1 -> o30[t]=1) && (o31[t]=1 -> o32[t]=1) && (o33[t]=1 -> o34[t]=1) && (o35[t]=1 -> o36[t]=1) && (o37[t]=1 -> o38[t]=1) && (o39[t]=1 -> o40[t]=1) }) && (o0b[0]:tau = { (o1[t]=1 -> o2[t]=1) && (o3[t]=1 -> o4[t]=1) && (o5[t]=1 -> o6[t]=1) && (o7[t]=1 -> o8[t]=1) && (o9[t]=1 -> o10[t]=1) && (o11[t]=1 -> o12[t]=1) && (o13[t]=1 -> o14[t]=1) && (o15[t]=1 -> o16[t]=1) && (o17[t]=1 -> o18[t]=1) && (o19[t]=1 -> o20[t]=1) && (o21[t]=1 -> o22[t]=1) && (o23[t]=1 -> o24[t]=1) && (o25[t]=1 -> o26[t]=1) && (o27[t]=1 -> o28[t]=1) && (o29[t]=1 -> o30[t]=1) && (o31[t]=1 -> o32[t]=1) && (o33[t]=1 -> o34[t]=1) && (o35[t]=1 -> o36[t]=1) && (o37[t]=1 -> o38[t]=1) && (o39[t]=1 -> o40[t]=1) }) && ( (i2[t]:tau != 0) ? ((o0a[t]:tau = o0b[t-1]:tau) && (o0b[t]:tau = o0b[t-1]:tau)) : ((o0a[t]:tau = o0a[t-1]:tau) && (o0b[t]:tau = o0b[t-1]:tau & i1[t]:tau)) ) )\\no3[t]=1 -> o4[t]=1\\n0\\nq\\nq\\n"
+	NO_FAIL_REGEX STDIN "set charvar off\\ni1 : tau := in console\\ni2 : tau := in console\\nrun ( (o0a[0]:tau = { (o1[t]=1 -> o2[t]=1) && (o3[t]=1 -> o4[t]=1) && (o5[t]=1 -> o6[t]=1) && (o7[t]=1 -> o8[t]=1) && (o9[t]=1 -> o10[t]=1) && (o11[t]=1 -> o12[t]=1) && (o13[t]=1 -> o14[t]=1) && (o15[t]=1 -> o16[t]=1) && (o17[t]=1 -> o18[t]=1) && (o19[t]=1 -> o20[t]=1) && (o21[t]=1 -> o22[t]=1) && (o23[t]=1 -> o24[t]=1) && (o25[t]=1 -> o26[t]=1) && (o27[t]=1 -> o28[t]=1) && (o29[t]=1 -> o30[t]=1) && (o31[t]=1 -> o32[t]=1) && (o33[t]=1 -> o34[t]=1) && (o35[t]=1 -> o36[t]=1) && (o37[t]=1 -> o38[t]=1) && (o39[t]=1 -> o40[t]=1) }) && (o0b[0]:tau = { (o1[t]=1 -> o2[t]=1) && (o3[t]=1 -> o4[t]=1) && (o5[t]=1 -> o6[t]=1) && (o7[t]=1 -> o8[t]=1) && (o9[t]=1 -> o10[t]=1) && (o11[t]=1 -> o12[t]=1) && (o13[t]=1 -> o14[t]=1) && (o15[t]=1 -> o16[t]=1) && (o17[t]=1 -> o18[t]=1) && (o19[t]=1 -> o20[t]=1) && (o21[t]=1 -> o22[t]=1) && (o23[t]=1 -> o24[t]=1) && (o25[t]=1 -> o26[t]=1) && (o27[t]=1 -> o28[t]=1) && (o29[t]=1 -> o30[t]=1) && (o31[t]=1 -> o32[t]=1) && (o33[t]=1 -> o34[t]=1) && (o35[t]=1 -> o36[t]=1) && (o37[t]=1 -> o38[t]=1) && (o39[t]=1 -> o40[t]=1) }) && ([t > 0] -> ( (i2[t]:tau != 0) ? ((o0a[t]:tau = o0b[t-1]:tau) && (o0b[t]:tau = o0b[t-1]:tau)) : ((o0a[t]:tau = o0a[t-1]:tau) && (o0b[t]:tau = o0b[t-1]:tau & i1[t]:tau)) )) )\\no3[t]=1 -> o4[t]=1\\n0\\nq\\nq\\n"
 	TIMEOUT 300)
 
 # --- GitHub #107: a ?: controller over a bitvector command --------------------
@@ -795,7 +795,7 @@ add_multiline_repl_test(run_cmd-issue82_accumulated_tau_constant
 # (the default since this test) the command is eliminated by cells before any
 # block forms: 9 ms. The outputs are the ones --block-max-splits 1 gives.
 add_raw_repl_test(run_cmd-issue107_bv_command_controller
-	"printf 'set charvar off\\n%s\\n(o9[t]=0)\\n0\\nq\\n' 'run ( (o2[0]:tau = { o5[t]=1 -> o6[t]=1 }) && (o1[0]:tau = { o5[t]=1 -> o6[t]=1 }) && G( (i2[t]:bv[8] = { #x01 }:bv[8]) ? ((o2[t]:tau = o1[t-1]:tau) && (o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x05 }:bv[8])) : ( (o2[t]:tau = o2[t-1]:tau) && ( (i2[t]:bv[8] = { #x02 }:bv[8]) ? ( ((o2[t-1]:tau & i1[t]:tau) != 0) ? ((o1[t]:tau = o2[t-1]:tau & i1[t]:tau) && (o3[t]:bv[8] = { #x03 }:bv[8])) : ((o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x08 }:bv[8])) ) : ( ((o1[t-1]:tau & i1[t]:tau) != 0) ? ((o1[t]:tau = o1[t-1]:tau & i1[t]:tau) && (o3[t]:bv[8] = { #x09 }:bv[8])) : ((o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x08 }:bv[8])) ) ) ) ) )' | ${TAU_RUN} -X"
+	"printf 'set charvar off\\n%s\\n(o9[t]=0)\\n0\\nq\\n' 'run ( (o2[0]:tau = { o5[t]=1 -> o6[t]=1 }) && (o1[0]:tau = { o5[t]=1 -> o6[t]=1 }) && G([t > 0] -> ( (i2[t]:bv[8] = { #x01 }:bv[8]) ? ((o2[t]:tau = o1[t-1]:tau) && (o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x05 }:bv[8])) : ( (o2[t]:tau = o2[t-1]:tau) && ( (i2[t]:bv[8] = { #x02 }:bv[8]) ? ( ((o2[t-1]:tau & i1[t]:tau) != 0) ? ((o1[t]:tau = o2[t-1]:tau & i1[t]:tau) && (o3[t]:bv[8] = { #x03 }:bv[8])) : ((o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x08 }:bv[8])) ) : ( ((o1[t-1]:tau & i1[t]:tau) != 0) ? ((o1[t]:tau = o1[t-1]:tau & i1[t]:tau) && (o3[t]:bv[8] = { #x09 }:bv[8])) : ((o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x08 }:bv[8])) ) ) ) )) )' | ${TAU_RUN} -X"
 	"o3\\[0\\] := 0.*o3\\[1\\] := 9"
 	FAIL_REGEX "unsat|Error" REQUIRES bv TIMEOUT 120)
 
@@ -823,24 +823,28 @@ add_repl_test(run_cmd-mirror_03_always_alt
 # o2 repeats o1 one step late from the initial zeros, so o2[1] is 0 and o2
 # becomes 1 at a later step.
 add_repl_test(run_cmd-delay_chain_initial_conditions_sometimes
-	"o1:tau := out console. o2:tau := out console. run 6 steps (always o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]) && (sometimes o2[t] = 1)."
+	"o1:tau := out console. o2:tau := out console. run 6 steps (always o1[0] = 0 && o2[0] = 0 && ([t > 0] -> o2[t] = o1[t-1])) && (sometimes o2[t] = 1)."
 	"o1\\[0\\] := F.*o2\\[0\\] := F.*o2\\[1\\] := F.*o2\\[[2-5]\\] := T" REQUIRES ltlsynt)
 add_repl_test(run_cmd-delay_chain_initial_conditions_sometimes_bv
-	"o1:bv[2] := out console. o2:bv[2] := out console. run 6 steps (always o1[0]:bv[2] = 0 && o2[0]:bv[2] = 0 && o2[t]:bv[2] = o1[t-1]:bv[2]) && (sometimes o2[t]:bv[2] = 1)."
+	"o1:bv[2] := out console. o2:bv[2] := out console. run 6 steps (always o1[0]:bv[2] = 0 && o2[0]:bv[2] = 0 && ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])) && (sometimes o2[t]:bv[2] = 1)."
 	"o1\\[0\\] := 0.*o2\\[0\\] := 0.*o2\\[1\\] := 0.*o2\\[[2-5]\\] := 3" REQUIRES ltlsynt bv)
 add_repl_test(run_cmd-initial_value_constant_stream_with_sometimes
-	"o1:tau := out console. o2:tau := out console. run 4 steps (always o1[0] = 0 && o1[t] = o1[t-1]) && (sometimes o2[t] = 1)."
+	"o1:tau := out console. o2:tau := out console. run 4 steps (always o1[0] = 0 && ([t > 0] -> o1[t] = o1[t-1])) && (sometimes o2[t] = 1)."
 	"o1\\[0\\] := F.*o1\\[1\\] := F.*o1\\[2\\] := F.*o1\\[3\\] := F" REQUIRES ltlsynt)
 
-# ── Warm-up of a literal normalization drops ──────────────────────────────────
-# o1[t-2] = o1[t-2] gives the always part a two-step warm-up, so o2 takes the
-# bottom value at steps 0 and 1; the spec with a sometimes is executable.
+# ── A literal normalization drops reads before step 0 ─────────────────────────
+# Every statement starts at step 0: at steps 0 and 1 the comparison
+# o1[t-2] = o1[t-2] reads before step 0 and gets a truth value of its own,
+# which decides the always statement there, so the run is refused, naming
+# the read. It gave the always part a two-step warm-up before.
 add_repl_test(run_cmd-warm_up_tautology
 	"o2:tau := out console. run 3 steps always (o2[t] = 1 && o1[t-2] = o1[t-2])."
-	"o2\\[0\\] := F.*o2\\[1\\] := F.*o2\\[2\\] := T")
+	"o1\\[t-2\\][^ ]* at step 0 is a read before step 0"
+	FAIL_REGEX "Execution step|o2\\[[0-9]+\\] :=|Assertion|Segmentation fault")
 add_repl_test(run_cmd-warm_up_tautology_sometimes
 	"o2:tau := out console. run 3 steps (always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes (o2[t-1] = 0))."
-	"o2\\[0\\] := .*o2\\[1\\] := .*o2\\[2\\] := T" REQUIRES ltlsynt)
+	"o1\\[t-2\\][^ ]* at step 0 is a read before step 0"
+	FAIL_REGEX "Execution step|o2\\[[0-9]+\\] :=|Assertion|Segmentation fault")
 
 # Two outputs take the value of one input: the second commit of the same value
 # to the fresh-value ledger is a no-op (recomputing the region did not finish).
@@ -852,21 +856,21 @@ add_repl_test(run_cmd-two_outputs_share_an_input_value
 # the values, may stop the run. Whether it ends at the limit or after its
 # ten steps depends on the machine; the solver never gives up on a value.
 add_repl_test(run_cmd-growing_values_stop_only_at_the_time_limit
-	"set time-limit 10. i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
+	"set time-limit 10. i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always ([t > 0] -> (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t]))."
 	"o1\\[1\\] := " REQUIRES hostfs TIMEOUT 120
 	FAIL_REGEX "constant size budget|no solvable alternative|found no solution for the current step|Assert")
 # Over inputs pinned to 0 the values of the same run stay small DNFs: each
 # complement and conjunction drops its repeated and absorbed disjuncts, and
 # the run takes its ten steps.
 add_repl_test(run_cmd-values_stay_small_dnfs
-	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 10 steps always ([t > 0] -> (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t]))."
 	"o1\\[9\\] := " FAIL_REGEX "Error" REQUIRES hostfs)
 # No size of the fresh values a run builds stops it.
 add_repl_test(run_cmd-fresh_values_do_not_stop_a_run
-	"o1:tau := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
+	"o1:tau := out console. run 3 steps always ([t > 0] -> (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1))."
 	"o1\\[2\\] := " FAIL_REGEX "rror|no solvable alternative")
 add_repl_test(run_cmd-fresh_values_do_not_stop_a_run_sbf
-	"o1:sbf := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
+	"o1:sbf := out console. run 3 steps always ([t > 0] -> (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1))."
 	"o1\\[2\\] := " FAIL_REGEX "rror|no solvable alternative")
 
 # a bounded run leaves its session stored: `run N steps` continues it from
@@ -924,22 +928,24 @@ add_repl_test(run_cmd-time_constraint_beside_sometimes
 	"o3\\[[0-2]\\] := 1"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o4\\[[0-2]\\] := 0|o2\\[[12]\\] := 0"
 	REQUIRES ltlsynt)
-# The always statements of a clause start at the deepest lookback of any,
-# also those run decides apart from it: beside `o1[t-1]` or `o2[t-1]`,
-# `[t >= 1]`, `[t < 5] -> o1[t] = 0` and `o1[t] = 0` are first asked at
-# step 1, while `o1[0] = 1` holds at step 0.
+# Every statement starts at step 0, also beside a read back: `[t >= 1]`
+# fails at step 0, so the first run is unsat. In the other two, G asks
+# o1[0] = 0 against o1[0] = 1 at step 0, whatever o2[t-1] reads there: the
+# rule gives unsat, and a missing sample that only another conjunct makes
+# irrelevant is refused for now, naming the read. They were first asked at
+# step 1, the deepest lookback.
 add_multiline_repl_test(run_cmd-time_constraint_starts_with_its_clause
-	"o1\\[0\\] := 0\n.*o1\\[1\\] := 0\n.*o1\\[2\\] := 0"
+	"Tau specification is unsat"
 	STDIN "run 3 steps G ([t>=1] && o1[t-1]:bv[1] = 0).\\nq\\nq\\n"
-	FAIL_REGEX "unsat|not executable|Error")
+	FAIL_REGEX "o1\\[[0-9]+\\] :=|not executable|Error")
 add_multiline_repl_test(run_cmd-fixed_step_in_the_warm_up_of_its_clause
-	"o1\\[0\\] := 1\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 0\n.*o2\\[1\\] := 0"
+	"o2\\[t-1\\][^ ]* at step 0 is a read before step 0|Tau specification is unsat"
 	STDIN "run 2 steps G (([t<5] -> o1[t]:bv[1] = 0) && o1[0]:bv[1] = 1 && o2[t-1]:bv[1] = 0).\\nq\\nq\\n"
-	FAIL_REGEX "unsat|not executable|reduces to false|Error")
+	FAIL_REGEX "o[12]\\[[0-9]+\\] :=|not executable|Assertion|Segmentation fault")
 add_multiline_repl_test(run_cmd-fixed_step_beside_a_later_start
-	"o1\\[0\\] := 1\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 0\n.*o2\\[1\\] := 0"
+	"o2\\[t-1\\][^ ]* at step 0 is a read before step 0|Tau specification is unsat"
 	STDIN "run 2 steps G (o1[0]:bv[1] = 1 && o1[t]:bv[1] = 0 && o2[t-1]:bv[1] = 0).\\nq\\nq\\n"
-	FAIL_REGEX "unsat|not executable|reduces to false|Error")
+	FAIL_REGEX "o[12]\\[[0-9]+\\] :=|not executable|Assertion|Segmentation fault")
 
 # `run 1 steps <spec>` takes 1 as the step count, not as part of the spec
 # over the variables s, t, e, p; a bare `run 1 steps` continues the run.
@@ -982,12 +988,12 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 # outputs and nothing of those, with the benchmarks off (warnings go to
 # stderr) and on (the step reports go to stdout).
 add_repl_test(run_cmd-rejected_candidates_print_nothing
-	"run 3 steps G(ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4])"
+	"run 3 steps G([t > 0] -> (ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4]))"
 	"o1\\[0\\] := 4[^0-9].*o1\\[1\\] := 14[^0-9].*o1\\[2\\] := 14[^0-9]"
 	FLAGS --preprocessing true --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
 add_repl_test(run_cmd-rejected_candidates_print_nothing_in_benchmarks
-	"run 1 steps G(ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4])"
+	"run 1 steps G([t > 0] -> (ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4]))"
 	"o1\\[0\\] := 4[^0-9].*rejected candidate"
 	FLAGS --preprocessing true NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
@@ -1004,7 +1010,7 @@ add_repl_test(run_cmd-clause_refuted_over_every_bv_value_is_unsat
 # bitvector question (bv-solve-timeout) is not refuted: the answer is that
 # limit, and no line says UNKNOWN.
 add_repl_test(run_cmd-clause_stopped_at_the_bv_time_budget_is_not_unsat
-	"run 1 step always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32])))"
+	"run 1 step always ([t > 0] -> (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32]))))"
 	"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 	FLAGS --bv-solve-timeout 3 NO_TRACE
 	FAIL_REGEX "unsat|unrealizable|:= |UNKNOWN" TIMEOUT 120 REQUIRES bv)
@@ -1046,9 +1052,12 @@ add_repl_test(run_cmd-refuted_clause_is_unsat
 # An undecided disjunct beside a refuted one leaves the spec undecided, in
 # either order: the answer is the time budget the user set for a bitvector
 # question, which stopped it. The spec reads no input, so the safety pipeline
-# decides each disjunct alone.
-set(_run_cmd_undecided "(always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32]))))")
-set(_run_cmd_refuted "(always (o3[t]:bv[8] = {0}:bv[8] && o3[t]:bv[8] != o3[t-1]:bv[8]))")
+# decides each disjunct alone. Every statement starts at step 0, and a
+# disjunction beside a read back is not started there yet: each disjunct is
+# written in its forward form, read from step 0 as the read back was from
+# step 1.
+set(_run_cmd_undecided "(always (((o2[t+1]:bv[32] * o2[t+1]:bv[32]) <= o1[t]:bv[32]) && ((o1[t+1]:bv[32] + o2[t+1]:bv[32]) < (o1[t]:bv[32] + o2[t]:bv[32]))))")
+set(_run_cmd_refuted "(always (o3[t+1]:bv[8] = {0}:bv[8] && o3[t+1]:bv[8] != o3[t]:bv[8]))")
 add_repl_test(run_cmd-undecided_disjunct_before_a_refuted_one_is_not_unsat
 	"run 1 step ${_run_cmd_undecided} || ${_run_cmd_refuted}"
 	"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
@@ -1085,10 +1094,10 @@ add_repl_test(run_cmd-one_solve_per_part
 # (an argument, not stdin: the stdin of a case is a printf format, where a
 # % starts a conversion)
 add_repl_test(run_cmd-bv_rising_remainder_unsat
-	"run 4 steps G(o1[t]:bv[8] % {7}:bv[8] = {3}:bv[8] && o1[t]:bv[8] > o1[t-1]:bv[8])."
+	"run 4 steps G([t > 0] -> (o1[t]:bv[8] % {7}:bv[8] = {3}:bv[8] && o1[t]:bv[8] > o1[t-1]:bv[8]))."
 	"Tau specification is unsat" NO_TRACE
 	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 120 REQUIRES bv)
 add_repl_test(run_cmd-bv_rising_quotient_unsat
-	"run 4 steps G(o1[t]:bv[8] / {3}:bv[8] > o1[t-1]:bv[8] / {3}:bv[8])."
+	"run 4 steps G([t > 0] -> (o1[t]:bv[8] / {3}:bv[8] > o1[t-1]:bv[8] / {3}:bv[8]))."
 	"Tau specification is unsat" NO_TRACE
 	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 120 REQUIRES bv)

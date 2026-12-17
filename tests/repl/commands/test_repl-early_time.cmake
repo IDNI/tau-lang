@@ -44,30 +44,33 @@ add_repl_test(early_time-explicit_round_trip
 	"sat always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1])"
 	": T" FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})
 
-# the warning, with both forms, while switched on
+# the warning, with both forms, while switched on (normalize: every
+# statement of sat starts at step 0, which refuses this read before any
+# warning)
 add_repl_test(early_time-warning_when_switched_on
-	"sat G o1[t-1] = 0"
+	"normalize G o1[t-1] = 0"
 	"${_warn}\\.\n  If you mean it from step 1 on, write: always \\(\\[t > 0\\] -> o1\\[t-1\\] = 0\\)\n  or shifted forward: always o1\\[t\\] = 0"
 	NO_TRACE ${_early})
 
-# the warning changes no verdict
+# the warning changes no verdict (a read back under G F, which no start
+# changes, is warned about and decided)
 add_repl_test(early_time-same_verdict_switched_on
-	"sat (G o1[t-1] = 0) && (F o2[t] = 1)" ": T" NO_TRACE ${_early})
+	"sat (G F o1[t-1] = 0) && (F o2[t] = 1)" ": T" NO_TRACE ${_early})
 add_repl_test(early_time-same_unsat_verdict_switched_on
-	"sat (G o1[t-1] = 0) && (G o1[t] = 1)" ": F" NO_TRACE ${_early})
+	"sat (G F o1[t-1] = 0) && (G o1[t] = 1)" ": F" NO_TRACE ${_early})
 
 # off by default
 add_repl_test(early_time-no_warning_by_default
-	"sat G o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE)
+	"sat G F o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE)
 
 # a value of the switch other than 1 or 0 is reported, not silently off
 # (review c14-03, c16-08)
 add_repl_test(early_time-switch_bad_value_reported
-	"sat G o1[t-1] = 0"
+	"sat G F o1[t-1] = 0"
 	"TAU_EARLY_TIME_WARNINGS_TEMPORARY=true is neither 1 nor 0" NO_TRACE
 	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=true)
 add_repl_test(early_time-switch_zero_is_off
-	"sat G o1[t-1] = 0" ": T"
+	"sat G F o1[t-1] = 0" ": T"
 	FAIL_REGEX "does not exist|neither 1 nor 0|Error" NO_TRACE
 	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=0)
 
@@ -79,9 +82,10 @@ add_repl_test(early_time-forward_read_no_warning
 	"sat G o1[t+1] = o1[t]" ": T"
 	FAIL_REGEX "does not exist|Error" NO_TRACE ${_early})
 
-# a past operator does not keep the bound
+# a past operator does not keep the bound (normalize: sat refuses the read
+# before step 0 before any warning)
 add_repl_test(early_time-past_operator_needs_its_own_guard
-	"sat G ([t > 0] -> H (o1[t-1] = 0))"
+	"normalize G ([t > 0] -> H (o1[t-1] = 0))"
 	"o1\\[t-1\\] is read at step 0" NO_TRACE ${_early})
 
 # the left operand of S is never asked at step 0, so one step back is
@@ -100,8 +104,10 @@ add_multiline_repl_test(early_time-definition_warns
 	"p(x) := o1[t-1] = x" ${_early})
 add_repl_test(early_time-normalize_warns
 	"normalize G o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
+# (under G F, which no start changes: run refuses G o1[t-1] = 0 before any
+# warning)
 add_repl_test(early_time-run_warns
-	"run 1 steps G o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
+	"run 1 steps G F o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
 
 # A call of a definition is refused (ninth review), whether the definition
 # is stored in the session or written in the command, whatever it reads.
@@ -190,9 +196,12 @@ add_repl_test(early_time-explicit_valid_swaps
 add_repl_test(early_time-explicit_valid_same_verdict
 	"valid always ([t > 0] -> o1[t] = 0) && always ([t > 0] -> o2[t-1] = 1) -> always o1[t] = 0"
 	": F" NO_TRACE)
+# Every statement starts at step 0: the formula is A && B -> A, valid
+# whatever o2[t-1] reads at step 0 (it was F, o1[0] free on the left).
+# Refused for now beside the read back, never F.
 add_repl_test(early_time-valid_verdict_today
 	"valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))"
-	": F" NO_TRACE)
+	"not supported|%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault" NO_TRACE)
 
 # a read under a past operator: its own guard, read as if the system chose
 # the value before step 0
@@ -240,9 +249,11 @@ add_repl_test(early_time-explicit_refuses_negated_sometimes_beside_until
 	"not rewritten: a negated sometimes beside an until" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # without such an operator the negated sometimes is an always statement:
 # rewritten, and the rewrite keeps the verdict T of today
+# Every statement starts at step 0: G o3 asks o3[0] = 0 against o3[0] = 1,
+# F whatever o1[t-2] reads before step 0 (it was T). Refused for now, never T.
 add_repl_test(early_time-negated_sometimes_alone_verdict_today
 	"sat !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
-	": T" NO_TRACE)
+	"not supported|%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE)
 add_repl_test(early_time-explicit_negated_sometimes_alone
 	"explicit !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
 	"!F \\(\\[t > 1\\] && o1\\[t-2\\] = 0\\) && always \\(\\[t > 1\\] -> o3\\[t\\] = 0\\)" NO_TRACE)
@@ -273,18 +284,22 @@ add_repl_test(early_time-explicit_split_initializer_kept
 # statements, and today its always statements start together: `G o3` starts
 # at step 2 and the verdict is T. The rewrite started the alternative at 0
 # and gave F, so the shape is refused
+# Every statement starts at step 0, the alternatives too: o3[0] = 1 and
+# o2[0] = 1 refute both, F whatever o1[t-2] reads before step 0 (it was T).
+# Refused for now, never T.
 add_repl_test(early_time-alternative_beside_always_part_verdict_today
 	"sat ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
-	": T" NO_TRACE)
+	"not supported|%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE)
 # realizable starts the clauses as sat does, and the self-check reads the
 # program of its T from the same steps: `G o3` or `G o2` from step 2, the
 # witnesses at step 0
+# (from step 0 both are F, as sat is; refused for now, never T)
 add_repl_test(early_time-alternative_beside_always_part_realizable
 	"realizable ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
-	"%1: T" FAIL_REGEX "contradicts itself" NO_TRACE REQUIRES ltlsynt)
+	"not supported|%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(early_time-alternative_beside_always_part_realizable_bv
 	"realizable ((G o3[t]:bv[1] = 0) || (G o2[t]:bv[1] = 0)) && (G o1[t]:bv[1] = i1[t-2]:bv[1]) && (F ([t = 0] && o3[t]:bv[1] = 1)) && (F ([t = 0] && o2[t]:bv[1] = 1))"
-	"%1: T" FAIL_REGEX "contradicts itself" NO_TRACE REQUIRES ltlsynt bv)
+	"not supported|%1: F[\r\n]" FAIL_REGEX "%1: T|contradicts itself|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt bv)
 add_repl_test(early_time-explicit_refuses_alternative_beside_always_part
 	"explicit ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
 	"not rewritten: always statements that share a clause across a disjunction" FAIL_REGEX "${_after_refusal}" NO_TRACE)
@@ -298,10 +313,11 @@ add_repl_test(early_time-explicit_refuses_nested_negated_sometimes
 	"explicit (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)"
 	"not rewritten: a negated sometimes beside an until" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # second review: a forward read beside the alternatives of a disjunction
-# moves today's start (T today; the formula kept as it is means F from step 0)
+# moved the start (T before); every statement starts at step 0, so the
+# alternatives are asked at step 0, against o3[0] = 1 and o2[0] = 1: F
 add_repl_test(early_time-forward_read_beside_alternatives_verdict_today
 	"sat ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)"
-	": T" NO_TRACE)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_alternatives
 	"explicit ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)"
 	"not rewritten: a forward read beside an always statement" FAIL_REGEX "${_after_refusal}" NO_TRACE)

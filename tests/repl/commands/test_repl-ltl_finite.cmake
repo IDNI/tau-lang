@@ -109,16 +109,31 @@ add_repl_test(ltl_finite-ctl_star_is_refused
 	"no path quantifiers" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
 
-# A clause with a lookback starts after step 0, and the trace may end before
-# it: a witness stays inside the trace, an `always` asks nothing past the end.
-ltl_semantics_pair(lookback_eventuality_needs_witness
-	"realizable F(i1[t-1]:bv[1] = 1)" F F)
-ltl_semantics_pair(lookback_eventuality_of_constant_output
-	"realizable (G(${_o} = 1)) && (F(o1[t-1]:bv[1] = 0))" F F)
-ltl_semantics_pair(lookback_eventuality_system_witness
-	"realizable F(o1[t-1]:bv[1] = 1)" T T)
-ltl_semantics_pair(lookback_disjunction_with_always
-	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1]:bv[1] = 1))" T T)
+# A clause with a lookback starts after step 0 over finite traces, and the
+# trace may end before it: a witness stays inside the trace, an `always` asks
+# nothing past the end. Over infinite traces every statement starts at step
+# 0, where the read before step 0 decides each of these formulas on some
+# trace: refused, never decided.
+# ltl_semantics_refused_pair(<name> <cmd> <refusal> <finite>): the refusal
+# over infinite traces and the verdict over finite ones.
+function(ltl_semantics_refused_pair name cmd refusal finite)
+	add_repl_test(ltl_finite-${name}-infinite "${cmd}" "${refusal}"
+		FAIL_REGEX "%[0-9]+: [TF]|Assertion|Segmentation fault"
+		REQUIRES ltlsynt bv)
+	add_repl_test(ltl_finite-${name}-finite "${cmd}" ": ${finite}"
+		ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+endfunction()
+set(_before_0 "[^\n]* at step 0 is a read before step 0")
+ltl_semantics_refused_pair(lookback_eventuality_needs_witness
+	"realizable F(i1[t-1]:bv[1] = 1)" "i1\\[t-1\\]${_before_0}" F)
+ltl_semantics_refused_pair(lookback_eventuality_of_constant_output
+	"realizable (G(${_o} = 1)) && (F(o1[t-1]:bv[1] = 0))"
+	"o1\\[t-1\\]${_before_0}" F)
+ltl_semantics_refused_pair(lookback_eventuality_system_witness
+	"realizable F(o1[t-1]:bv[1] = 1)" "o1\\[t-1\\]${_before_0}" T)
+ltl_semantics_refused_pair(lookback_disjunction_with_always
+	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1]:bv[1] = 1))"
+	"beside a read before the current step is not supported yet" T)
 
 # A clause whose body is a constant still starts at its written lookback,
 # and the system may end the trace before it: an always asks nothing there,
