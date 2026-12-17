@@ -7,8 +7,6 @@
 //   - REAL checks (is_tau_formula_sat) at temporal operator nodes for
 //     commitment-side selection
 //   - And-distribution into invariant slots for clause-level granularity
-//   - Semantic optimal mode fallback: winning-region
-//     revision via Algorithm D when fast mode drops a clause
 //
 // On safety inputs G(α) * G(β), this produces the per-step formula
 // G(((∃o.α∧β)→α) ∧ β).
@@ -26,17 +24,11 @@
 
 namespace idni::tau_lang {
 
-/// Enable the semantic ("optimal mode") fallback of the temporal pointwise
-/// revision below: when the syntactic revision drops a spec clause,
-/// re-derive it from Algorithm D's winning region
-/// (`pack_semantic_pwr_optimal`). OFF by default. A runtime parameter by policy -- `--pwr-semantic` on the CLI,
-/// `api::set_pwr_semantic_fallback`. Lives here, not in the qlt plugin that
-/// implements the fallback itself: this file is its only reader, and core
-/// must not depend on a plugin-owned global.
-///
-/// DEPRECATED: the default fast-mode revision is the supported one. The
-/// option still works; turning it on only prints the warning of
-/// @ref warn_pwr_semantic_deprecated.
+/// The deprecated `pwr-semantic` option (`--pwr-semantic` on the CLI,
+/// `api::set_pwr_semantic_fallback`). It has no effect: the temporal
+/// pointwise revision below always revises in fast mode. It stays settable
+/// and reads back, so scripts that set it keep running; turning it on only
+/// prints the warning of @ref warn_pwr_semantic_deprecated. OFF by default.
 inline bool pwr_semantic_fallback = false;
 
 /// Tells once per process that `pwr-semantic` is deprecated. Every way of
@@ -47,9 +39,8 @@ inline void warn_pwr_semantic_deprecated() {
 	static std::atomic<bool> warned{ false };
 	if (warned.exchange(true)) return;
 	TAU_LOG_WARNING << "the option pwr-semantic (semantic revision) is "
-		"deprecated and will be removed; it keeps working, but the "
-		"default fast-mode pointwise revision (pwr-semantic off) is "
-		"the supported one";
+		"deprecated and has no effect: the default fast-mode pointwise "
+		"revision revises";
 }
 
 // ---------------------------------------------------------------------------
@@ -685,7 +676,6 @@ tref and_distribute(tref fm) {
  * revised clauses and `update`. When that assembly is not satisfiable, the
  * clauses join `update` one at a time, the ones `update` left untouched
  * first, each one only when the assembly stays satisfiable.
- * Reads pwr_semantic_fallback.
  * @tparam node Tree node type.
  * @param spec Current (normalized) specification.
  * @param update Normalized update formula.
@@ -695,8 +685,8 @@ tref and_distribute(tref fm) {
  * clause at a time, and each always statement of the clause starts at the
  * deepest lookback of any, so every check asks from there.
  * @return The revised specification, with the satisfiability queries'
- * reports (they carry the ltlsynt call count); an error when a check or
- * the semantic fallback fails.
+ * reports (they carry the ltlsynt call count); an error when a check
+ * fails.
  */
 
 template <NodeType node>
@@ -768,33 +758,6 @@ result<tref> pointwise_revision_temporal(
 		if (best) {
 			TAU_TRY(tref rev_clause, revise<node>(sc, best, update,
 				start_time, &memo, clause_aw_warm_up));
-
-			// Optimal mode fallback: if fast mode
-			// returned the update clause unchanged (dropped the spec
-			// clause), try semantic winning-region revision.
-			// Structural comparison: revise() rebuilds nodes, so pointer
-			// identity would miss an unchanged result. Gated by the
-			// pwr_semantic_fallback runtime parameter (default OFF).
-			if (pwr_semantic_fallback
-				&& (tau::subtree_equals(rev_clause, best)
-					|| tau::subtree_equals(rev_clause, update))) {
-				TAU_TRY(tref opt, (pack_semantic_pwr_optimal<node>(
-					sc, update)));
-				// A revision only helps if it is realizable.
-				if (opt) {
-					TAU_TRY(bool opt_real,
-						is_tau_formula_sat<node>(opt,
-							start_time, false,
-							clause_aw_warm_up));
-					if (!opt_real) opt = nullptr;
-				}
-				if (opt) {
-					revised.push_back(opt);
-					untouched.push_back(false);
-					continue;
-				}
-			}
-
 			revised.push_back(rev_clause);
 			untouched.push_back(false);
 		}
@@ -802,11 +765,6 @@ result<tref> pointwise_revision_temporal(
 
 	// Step 5: Assemble and verify
 	// assembly = (∧ revised_clauses) ∧ update
-	// An optimal-mode clause is θ = update ∧ G(Win), so `update`
-	// appears twice in the assembly for those. Harmless (idempotent
-	// conjunct) and kept: fast-revised clauses do need the update here,
-	// and semantic_pwr_optimal's θ-carries-update contract is load-bearing
-	// (see test_semantic_pwr.cpp LS-2/LS-16 suite).
 	tref assembly = update;
 	for (tref rc : revised)
 		assembly = build_wff_and<node>(assembly, rc);

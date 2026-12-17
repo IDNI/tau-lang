@@ -65,9 +65,6 @@ template <NodeType node>
 static result<std::optional<std::string>> qlt_codegen_constant_expr(tref cst);
 
 template <NodeType node>
-result<tref> qlt_semantic_pwr_optimal(tref clause, tref update);
-
-template <NodeType node>
 static std::optional<int> qlt_singleton_cmp(
 	const tree<node>& c1, const tree<node>& c2);
 
@@ -75,8 +72,8 @@ static std::optional<int> qlt_singleton_cmp(
  * @brief The qlt descriptor: the dense linear order of the rationals, whose
  * constants are finite unions of intervals and whose variables denote points.
  *
- * Core reaches its quantifier elimination, ground decision, inequality solver
- * and semantic revision through the optional members below.
+ * Core reaches its quantifier elimination, ground decision and inequality
+ * solver through the optional members below.
  * @tparam PackBAs The BAs of the configured pack.
  */
 template <typename... PackBAs>
@@ -397,12 +394,6 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		return qlt_codegen_constant_expr<node_t>(cst);
 	}
 
-	/** @brief Revise @p clause by @p update through the winning region of
-	 * their product game. */
-	static result<tref> semantic_pwr_optimal(tref clause, tref update) {
-		return qlt_semantic_pwr_optimal<node_t>(clause, update);
-	}
-
 	/**
 	 * @brief A model of @p sys in points; nullopt when no points satisfy
 	 * it, an UNKNOWN error when it cannot be decided.
@@ -434,6 +425,5 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 #include "boolean_algebras/qlt/qlt_qe.tmpl.h"
 #include "boolean_algebras/qlt/qlt_solver.tmpl.h"
 #include "boolean_algebras/qlt/qlt_codegen.tmpl.h"
-#include "boolean_algebras/qlt/qlt_semantic_pwr.tmpl.h"
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_DESCRIPTOR_TMPL_H__
