@@ -131,6 +131,53 @@ TEST_SUITE("self-check of every route") {
 		CHECK_FALSE(self_checked(off.report()));
 	}
 
+	// ltl_self_check gives a finding as one sentence. `run` builds no
+	// program for a data quantifier under F (above).
+	TEST_CASE("ltl_self_check names a program that cannot be built"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto fm = api<node_t>::get_formula(
+			"F(all x:bv[8] (o151[t]:bv[8] * x = {0}:bv[8]))");
+		REQUIRE(fm.has_value());
+		auto found = ltl_self_check<node_t>(fm.value(), 4);
+		INFO(report_of(found.report()));
+		REQUIRE(found.has_value());
+		REQUIRE(found.value().has_value());
+		CHECK(found.value()->starts_with(
+			"the synthesized program could not be built: "));
+	}
+
+	// Under a cap of 16 nodes on the data game (a hook of the tests) the
+	// program of these goals finds no solution at step 1, as in
+	// test_repl-self_check_routes.cmake. A run that takes every step finds
+	// nothing, which is the other consistent outcome.
+	TEST_CASE("ltl_self_check names the step a run stops at"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto fm = api<node_t>::get_formula("G F(o152[t]:sbf = {a}:sbf) && "
+			"G F(o152[t-2]:sbf = {b}:sbf)");
+		REQUIRE(fm.has_value());
+		struct cap_guard {
+			size_t saved = data_game_test_max_nodes;
+			cap_guard() {
+				option_change_guard<node_t> g;
+				data_game_test_max_nodes = 16;
+			}
+			~cap_guard() {
+				option_change_guard<node_t> g;
+				data_game_test_max_nodes = saved;
+			}
+		};
+		auto found = [&] {
+			cap_guard cap;
+			return ltl_self_check<node_t>(fm.value(), 6);
+		}();
+		INFO(report_of(found.report()));
+		REQUIRE(found.has_value());
+		if (found.value()) CHECK(found.value()->starts_with(
+			"the synthesized program could not run step 1: "));
+	}
+
 #ifdef TAU_PACK_HAS_BA_NLANG
 	// The program of an nlang output asks the oracle at step 0. With no
 	// API key it gets no answer, for want of a setting the user makes:

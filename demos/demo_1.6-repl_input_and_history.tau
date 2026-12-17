@@ -1,0 +1,57 @@
+# The REPL itself: version, help examples and clear, history references
+# inside a formula, and input that spans several lines.
+#
+# See demos/README.md for how to run this script.
+
+# version prints the version of tau, the commit it was built from and the
+# algebras of its pack, the same lines as tau --version:
+
+version
+
+# help examples prints examples of the syntax: the definitions of input and
+# output streams on the console and on files, and two definitions, one whose
+# body is a term and one whose body is a formula:
+
+help examples
+
+# clear clears the screen. With the script piped into the REPL there is no
+# screen to clear, and it does nothing:
+
+clear
+
+# A history reference names a stored formula: %1 the first one, % the last
+# one and %-1 the one before it (demo_1.1). Inside a formula it stands for
+# the formula it names, so stored formulas combine without being typed
+# again. Two specifications stored first, at %1 and %2:
+
+always o3[t] = i3[t]
+always o4[t] = 0
+
+# Their conjunction is satisfiable. % is %2 here and %-1 is %1:
+
+sat %-1 && %
+
+# A stored formula combines with one written in the command too. o3 copies
+# every input, so it cannot also stay 0 whatever the input is, and the
+# answer is F:
+
+sat (%1) && (always o3[t] = 0)
+
+# The references may appear more than once, and on both sides of an
+# implication. This one is valid:
+
+valid (%1 && %2) -> (%2)
+
+# An input may span several lines. While it is incomplete, each further line
+# continues it, after the continuation prompt ...> . An open parenthesis keeps
+# the input open until the line that closes it:
+
+sat (always (i1[t] = 1 -> o1[t] = 1)
+  && always o2[t] = 0)
+
+# So does a line that ends with an operator, such as &&:
+
+sat always o6[t] = 0 &&
+  always o7[t] = 1
+
+quit

@@ -1,0 +1,88 @@
+# How a specification reads its steps: the implicit always and its warning,
+# the explicit and explicit_valid commands, weak reads past the end of a
+# finite trace, and fixed steps under temporal operators.
+#
+# See demos/README.md for how to run this script.
+
+# A conjunct with no future temporal operator holds at every step, as if it
+# were written under always (demo_1.1). This reading is going to change: a
+# coming release reads such a conjunct at step 0 only, as TLSF and LTL do.
+# Until then each command warns about the conjuncts it reads as always that
+# read a stream at a relative step, and writing the always keeps their
+# meaning, with no warning:
+
+sat o1[t] = i1[t]
+sat always o1[t] = i1[t]
+
+# The warning names the conjunct, also beside a temporal one:
+
+sat (o2[t] = 1) && (sometimes o3[t] = 1)
+
+# A conjunct that reads only fixed steps, such as o4[0], has the same value
+# at every step, and gets no warning:
+
+sat o4[0] = 1 && (sometimes o3[t] = 1)
+
+# A read o5[t-1] at step 0 asks for a value before step 0, which does not
+# exist. A statement starts at its deepest lookback instead, here step 1; a
+# coming rule starts every statement at step 0 and reads such an atom as
+# false before step 1. explicit prints a specification with the start of
+# each statement written into it, so that it means the same under both
+# readings. Here the start is a shift of every offset by one step:
+
+explicit always o5[t-1] = 0
+
+# Beside a time constraint the start is a guard, [t > 0], and the always
+# statements of a conjunction start together:
+
+explicit (always ([t != 5] -> o6[t] = 1)) && (always o7[t] = o7[t-1])
+
+# Under -> the left side is negated, and there each always statement starts
+# at its own lookback. explicit writes the starts as sat, realizable and run
+# read them:
+
+explicit ((always o8[t] = 0) && (always o9[t-1] = 1)) -> (always o8[t] = 0)
+
+# valid reads a formula by the clauses of its negation, which swaps every
+# polarity, and explicit_valid writes the starts as valid reads them: the two
+# statements on the left start together at step 1. So the formula is not
+# valid, since the left side leaves o8 free at step 0:
+
+explicit_valid ((always o8[t] = 0) && (always o9[t-1] = 1)) -> (always o8[t] = 0)
+valid ((always o8[t] = 0) && (always o9[t-1] = 1)) -> (always o8[t] = 0)
+
+# A forward read such as i10[t+1] reads the next step (demo_1.5). Over the
+# finite traces of ltl-semantics finite (demo_6.2) the last step has no next
+# one: there a plain read makes its comparison false, and a weak read,
+# written with a star, i10[t+1*], makes it true. Asked to copy the next input
+# at every step, the output fails at the last step with a plain read, which
+# a warning points out, and the starred read leaves that step free:
+
+set ltl-semantics finite
+realizable always o10[t]:bv[1] = i10[t+1]:bv[1]
+realizable always o10[t]:bv[1] = i10[t+1*]:bv[1]
+set ltl-semantics infinite
+
+# On infinite traces a starred read means the same as a plain one, and the
+# output would have to predict the input:
+
+realizable always o11[t]:bv[1] = i11[t+1*]:bv[1]
+
+# A fixed step, such as i12[0], reads one value of the run, and it mixes with
+# relative time under any temporal operator. Here the program reads i12[0] at
+# step 0 and keeps to the statement that value picks. The file holds 1, 0, 1
+# and 1, so i12[0] is 1 and o12 is 1 at every step:
+
+i12:bv[1] := in file("fixture/lookback-bv1.in")
+realizable (always (i12[0] = 0 && o12[t]:bv[1] = 0)) || (always (i12[0] != 0 && o12[t]:bv[1] = 1))
+run 3 steps (always (i12[0] = 0 && o12[t]:bv[1] = 0)) || (always (i12[0] != 0 && o12[t]:bv[1] = 1))
+stop
+
+# A fixed step later than the step that reads it is read when the run gets
+# there. Guarded from step 3 on, o13 can follow i13[3]; unguarded, the
+# program would have to know i15[3] at step 0:
+
+realizable always ([t >= 3] -> (o13[t]:bv[1] = 1 <-> i13[3]:bv[1] = 1)) && sometimes o14[t]:bv[1] = 1
+realizable always (o15[t]:bv[1] = 1 <-> i15[3]:bv[1] = 1) && sometimes o16[t]:bv[1] = 1
+
+quit

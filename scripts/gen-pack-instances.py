@@ -120,9 +120,12 @@ names = list(lib) + list(cg)
 dem = subprocess.run([a.cxxfilt], input="\n".join(names), capture_output=True,
 	text=True, check=True).stdout.splitlines()
 assert len(dem) == len(names)
+# A demangler that spells the default options' zero member (fixed_ids) too
+# gives them the spelling SBF holds.
+dem = [d.replace("(unsigned char)32, false}", "(unsigned char)32}") for d in dem]
 
 SBF = ("std::shared_ptr<idni::tau_lang::bdd_handle<idni::tau_lang::Bool, "
-	"idni::tau_lang::bdd_options{(unsigned char)18, (unsigned char)12}>>")
+	"idni::tau_lang::bdd_options{(unsigned char)18, (unsigned char)32}>>")
 STR = ("std::__cxx11::basic_string<char, std::char_traits<char>, "
 	"std::allocator<char>>")
 LOCAL = ("'lambda", "'unnamed", "'block", "(anonymous namespace)", "{lambda",

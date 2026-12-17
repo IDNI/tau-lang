@@ -1,0 +1,83 @@
+# Bitvector arithmetic that does not wrap: the overflow off directive, which
+# makes the width of a term part of its type, and the overflow warnings of a
+# realizability check.
+#
+# See demos/README.md for how to run this script.
+
+# Under overflow on, the default, + - * and << wrap at the width of their
+# operands, as demo_2.3 shows: 200 + 100 is 44 at 8 bits.
+
+n {200}:bv[8] + {100}:bv[8]
+
+# overflow off is a directive of the program, not an option: it holds from
+# where it stands until the next overflow directive, and reset restores
+# overflow on. Under it each operator is computed at a width where it cannot
+# wrap, so the sum of two bv[8] is a bv[9] and the product a bv[16]:
+
+overflow off
+n {200}:bv[8] + {100}:bv[8]
+n {200}:bv[8] * {2}:bv[8]
+
+# On variables, n shows the casts that the widths imply: each operand is
+# zero-extended to the width of the sum.
+
+n x:bv[8] + y:bv[8]
+
+# The sides of a comparison must have one width. A narrowing cast compares
+# the 9-bit sum modulo 2^8, and a 9-bit constant compares it exactly: some
+# sum, 200 + 100 among them, is 44 modulo 2^8 and 300 exactly.
+
+sat ex x:bv[8], y:bv[8] ((bv[8]) (x + y) = {44}:bv[8] && x + y = {300}:bv[9])
+
+# A widening cast compares exactly too. Since nothing wraps, x <= x + x
+# holds for every 8-bit x:
+
+valid all x:bv[8] ((bv[9]) x <= x + x)
+
+# A division by 0 has no value under overflow off, and the atom that holds it
+# is false there. So no y = 0 makes x / y = 0 true, and every y = 0 makes its
+# negation true:
+
+sat ex x:bv[8], y:bv[8] (y = 0 && x / y = 0)
+sat ex x:bv[8], y:bv[8] (y = 0 && !(x / y = 0))
+
+# Back under overflow on, x + x wraps: 128 + 128 is 0 at 8 bits, so the same
+# question without the cast is not valid:
+
+overflow on
+valid all x:bv[8] (x <= x + x)
+
+# A tau constant takes the directive as its first part. Without one it is
+# read in the mode where it stands, so the two constants below differ: n
+# gives 1 for the first, which holds, and 0 for the second, which does not:
+
+n { overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau
+n { all x:bv[8] (x <= x + x) }:tau
+
+# Under overflow on a division by 0 has a value: x / 0 is the maximum of the
+# type, and x % 0 is x. A specification that lets a run reach such a value is
+# not an error, but realizable and unrealizable warn about it, once per
+# operation, with an example of the inputs and outputs that reach it.
+# Unguarded, the inputs can force the divisor to 0 whatever the controller
+# does:
+
+realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]
+
+# A guard written as an implication leaves the atom free where the divisor is
+# 0, so a trace still reaches the division there, and the warning says that a
+# controller can avoid it:
+
+realizable always (i4[t]:bv[8] != {0}:bv[8] -> o2[t]:bv[8] = i3[t]:bv[8] / i4[t]:bv[8])
+
+# A guard written as a conjunction, with the value for a zero divisor chosen
+# by the specification, reaches no fallback value, and there is no warning:
+
+realizable always ((i6[t]:bv[8] != {0}:bv[8] && o3[t]:bv[8] = i5[t]:bv[8] / i6[t]:bv[8]) || (i6[t]:bv[8] = {0}:bv[8] && o3[t]:bv[8] = {0}:bv[8]))
+
+# The option overflow-warnings switches the warnings off (on by default):
+
+set overflow-warnings off
+realizable always o4[t]:bv[8] = i7[t]:bv[8] / i8[t]:bv[8]
+set overflow-warnings on
+
+quit

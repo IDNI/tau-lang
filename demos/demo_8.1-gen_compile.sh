@@ -14,8 +14,9 @@ cd "$work"
 # A spec file holds a specification, here a mirror of one input bit.
 echo 'G(o1[t]:bv[1] = i1[t]:bv[1]).' > spec.tau
 
-# tau gen writes a CMake project next to the spec, <spec>.build, with main.cpp
-# and a CMakeLists.txt that links the tau SDK. Nothing is built.
+# tau gen writes a CMake project next to the spec, spec.tau.build, with
+# main.cpp, a CMakeLists.txt that links the tau SDK and a CMakePresets.json
+# with one preset per platform. Nothing is built.
 "$TAU" gen spec.tau
 ls spec.tau.build
 
@@ -38,7 +39,8 @@ printf '1\n0\n1\n1\n' | ./sim_machine 2>&1 | grep -E 'Execution step|:='
 
 # A machine with more edges than --compile-max-table-edges (400 by default) is
 # not carried as a table: gen warns and writes the program that follows run.
-# The delay below has 6 edges, so a cap of 1 makes it solve as it runs:
+# The delay below has 6 edges, so a cap of 1 makes it solve as it runs, and
+# its main.cpp builds an interpreter:
 echo 'G(o1[t]:bv[1] = i1[t-1]:bv[1]).' > delay.tau
 "$TAU" --compile-max-table-edges 1 gen --machine delay.tau -o delay.build
 grep -c get_interpreter delay.build/main.cpp

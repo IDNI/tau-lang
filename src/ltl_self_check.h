@@ -462,6 +462,13 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		&& !tau::get(written).is(tau::bf)) written = fm;
 	tau_spec<node> run_spec;
 	run_spec.add(written);
+	// The program can decide the specification again: its normalization
+	// trace, its strategy and its warnings are not the decision's.
+	fixpoint_trace_scope no_trace(false);
+	struct decision_output_scope {
+		bool saved = std::exchange(ltl_decision_output_on, false);
+		~decision_output_scope() { ltl_decision_output_on = saved; }
+	} quiet_decision;
 	// the run's report is the check's own business. A program that cannot
 	// be built is a check that cannot start, which proves nothing either:
 	// a stop before the first step.

@@ -94,7 +94,9 @@ add_repl_test(sat_lookback_inputs-output_800_back_is_quick
 	"sat F(o1[t-800]:bv[1] = 1)"
 	"the self-check did not run, so the verdict is not checked: the formula looks 800 steps back, and the check runs 64 steps; set ltl-self-check-steps above 800 to check it\n.*%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "${_sat_lookback_fail}" TIMEOUT 15)
-if(CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$")
+# A pack without bv skips the case.
+if(CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$"
+		AND TEST test_repl-sat_lookback_inputs-output_800_back_is_quick)
 	set_tests_properties(test_repl-sat_lookback_inputs-output_800_back_is_quick
 		PROPERTIES TIMEOUT 60)
 endif()

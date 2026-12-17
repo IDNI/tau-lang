@@ -351,9 +351,10 @@ add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
 # A cast to the type its operand already has is the operand. x = 0 and
 # x != 0 contradict each other, so the sat answers are F; 5/2 lies between
 # 2 and 3. Each atom types x itself: an occurrence inside a cast does not
-# type the occurrences outside it.
+# type the occurrences outside it. The browser REPL page echoes the command,
+# so a cast is looked for in the answer only.
 add_repl_test(normalize_cmd-identity_cast_qlt
-	"n x:qlt < (qlt) y:qlt" "%1[^%]*: x < y" NO_TRACE FAIL_REGEX "Error|[(]qlt[)]")
+	"n x:qlt < (qlt) y:qlt" "%1[^%]*: x < y" NO_TRACE FAIL_REGEX "Error|%1[^\n]*[(]qlt[)]")
 add_repl_test(normalize_cmd-identity_cast_sbf_sat
 	"sat (sbf) x:sbf = 0 && x:sbf != 0" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
 add_repl_test(normalize_cmd-identity_cast_qint_sat

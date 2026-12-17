@@ -8,9 +8,10 @@
 # long spellings, --minimum and --maximum. A formula after an option goes in
 # parentheses.
 
-# Starting with the basics. Here the minimum solution is {F}:tau:
+# Starting with the basics. Here the minimum solution is { F }:tau:
 solve --min (x != 1)
-# but there is no maximum, since x cannot be everything:
+# but there is no maximum, since x cannot be everything, and solve says so
+# with an error, "Solutions exist, but no maximum solution was found":
 solve --max (x != 1)
 
 # Neither bound need exist. In the sbf Boolean algebra, an x that is neither 0

@@ -323,6 +323,12 @@ if(TAU_BUILD_REPL_WASM)
 	set(TAU_BUILD_STATIC_LIBRARY ON)
 endif()
 
+# The installed SDK archive must also link into a shared library (a C ABI for
+# ctypes, a Python extension, a plugin), so it is position independent.
+if(TAU_BUILD_STATIC_LIBRARY AND NOT EMSCRIPTEN)
+	set(TAU_BUILD_PIC ON)
+endif()
+
 
 if(NOT TAU_BUILD_STATIC_LIBRARY AND NOT TAU_BUILD_EXECUTABLE
 	AND NOT TAU_BUILD_UNIT_TESTS AND NOT TAU_BUILD_INTEGRATION

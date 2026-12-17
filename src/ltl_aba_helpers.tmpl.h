@@ -1332,6 +1332,16 @@ static int_t clause_start_of(tref fm, tref c) {
 	return start < 0 ? skeleton_clause_start<node>(fm) : start;
 }
 
+// The words a message gives for a formula of kind @p nt that has no
+// proposition in the skeleton: what the user writes, not the node name.
+template <NodeType node>
+std::string skeleton_kind_word(uint64_t nt) {
+	using tau = tree<node>;
+	if (nt == tau::wff_all) return "data quantifier `all`";
+	if (nt == tau::wff_ex) return "data quantifier `ex`";
+	return "subformula";
+}
+
 // Skeleton generation with temporal tester collection.
 // When encountering S/T nodes, creates a DFA tester entry and returns
 // the state variable name (or its negation for T) instead of the
@@ -1667,9 +1677,9 @@ static result<std::string> skeleton_wff_with_testers(
 			// e.g. a data quantifier under a temporal operator: no
 			// proposition stands for it, and a constant would decide it
 			return r.with_error(code::unsupported_operation,
-				std::string("the LTL skeleton has no proposition for a ")
-				+ node::name(static_cast<size_t>(nt)) + " over streams under a temporal "
-				"operator; realizability could not be decided");
+				"the LTL skeleton has no proposition for a "
+				+ skeleton_kind_word<node>(nt) + " over streams under a "
+				"temporal operator; realizability could not be decided");
 		}
 		auto normalized = normalize_non_temp<node>(n);
 		if (!normalized.has_value()) {
@@ -1685,9 +1695,10 @@ static result<std::string> skeleton_wff_with_testers(
 		// a residue whose value normalization cannot find: a constant
 		// would answer a different question
 		return r.with_error(code::unsupported_operation,
-			std::string("the LTL skeleton has no proposition for a ")
-			+ node::name(static_cast<size_t>(nt)) + " without streams that normalizes to "
-			"neither T nor F (" + truncate_for_message(nf.to_str())
+			"the LTL skeleton has no proposition for a "
+			+ skeleton_kind_word<node>(nt) + " without streams that "
+			"normalizes to neither T nor F ("
+			+ truncate_for_message(nf.to_str())
 			+ "); realizability could not be decided");
 	}
 	}

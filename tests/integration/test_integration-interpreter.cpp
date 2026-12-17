@@ -612,10 +612,9 @@ TEST_SUITE("Execution") {
 			// as a conditional alternative: the executability check
 			// rejects it at delivery, and it loses to the update at
 			// each step where the inputs tell the relations apart.
-			// The rejection at delivery stays a warning. A step that
-			// lost the alternative found its values all the same, so
-			// why the alternative lost goes to the debug log only.
-			CHECK( res.warnings == "Specification part reduces to false\n" );
+			// Keeping it is no failure, and a step that lost it found
+			// its values all the same, so both go to the debug log only.
+			CHECK( res.warnings.empty() );
 		}
 	}
 

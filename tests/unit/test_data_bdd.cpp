@@ -282,6 +282,49 @@ TEST_SUITE("data_bdd memo cap") {
 		}
 	}
 
+	TEST_CASE("a shift by an amount of 2^32 or more empties a 64-bit vector") {
+		// x is 64 bits all set; the amount has the single bit j set, so x
+		// moves by 2^j places, and by 64 or more nothing is left. The
+		// amount's bits 32 to 62 once shifted a size_t by j, which a 32-bit
+		// size_t cannot hold.
+		constexpr size_t n = 64;
+		data_bdd bdd(size_t{1} << 16);
+		const bit_circuits::bits x(n, data_bdd::T);
+		for (size_t j = 0; j < n; ++j) {
+			CAPTURE(j);
+			bit_circuits::bits y(n, data_bdd::F);
+			y[j] = data_bdd::T;
+			for (bool left : { true, false }) {
+				CAPTURE(left);
+				const auto r = bit_circuits::shifted(bdd, x, y, left);
+				REQUIRE( r.size() == n );
+				const uint64_t d = j < 7 ? uint64_t{1} << j : n;
+				for (size_t i = 0; i < n; ++i) {
+					const bool set = left ? i >= d : i + d < n;
+					CHECK( r[i] == (set ? data_bdd::T : data_bdd::F) );
+				}
+			}
+		}
+	}
+
+	TEST_CASE("the distance of a shift is computed only while it fits the word") {
+		// A 32-bit word is the size_t of a 32-bit target: there a bit j of
+		// 32 or more in the amount of a shift of a 64-bit vector once moved
+		// it by 2^(j mod 32) places, and the vector must be emptied.
+		for (size_t j = 0; j < 64; ++j) {
+			CAPTURE(j);
+			const uint32_t d32 = j < 6 ? uint32_t{1} << j : 0;
+			CHECK( bit_circuits::shift_distance<uint32_t>(j, 64) == d32 );
+			const uint64_t d64 = j < 6 ? uint64_t{1} << j : 0;
+			CHECK( bit_circuits::shift_distance<uint64_t>(j, 64) == d64 );
+		}
+		// the largest distance a word holds, below a width it holds
+		CHECK( bit_circuits::shift_distance<uint32_t>(31, ~uint32_t{0})
+			== uint32_t{1} << 31 );
+		CHECK( bit_circuits::shift_distance<uint32_t>(31, uint32_t{1} << 31)
+			== 0 );
+	}
+
 	TEST_CASE("a division that outgrows its cap gives up") {
 		constexpr uint32_t n = nv / 2;
 		data_bdd bdd(size_t{1} << 16);
