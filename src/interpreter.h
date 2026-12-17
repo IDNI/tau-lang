@@ -185,7 +185,85 @@ struct carried_past {
 	/// the reason in `failure`
 	int value = -1;
 	std::string failure;
+	/// whether the reason is the tree node budget, which stopped the
+	/// reading of the value before the run dropped the steps it reads
+	/// (plan_budget_carry)
+	bool out_of_budget = false;
 };
+
+/**
+ * @brief Whether the steps a run keeps, from @p kept_from on, still lead
+ * from the carry @p before of a past operator of the part started at
+ * @p anchor, or from @p anchor when it has none, to the steps after: a
+ * reading from there reads no step the run dropped.
+ */
+inline bool carry_leads_on(const std::optional<carried_past>& before,
+	int_t anchor, int_t kept_from)
+{
+	return before ? before->step + 1 >= kept_from : anchor >= kept_from;
+}
+
+/// What carry_past_operators does with a past operator when the tree node
+/// budget kept it, or one it is inside, from being read (plan_budget_carry).
+enum class budget_carry {
+	/// read as the fold read it
+	read,
+	/// the carry it had, or none, stays
+	keep,
+	/// kept unknown at the step, with the budget as its reason
+	lost
+};
+
+/**
+ * @brief What the run keeps for the past operators of the part started at
+ * @p anchor when the tree node budget kept the carry from reading some of
+ * them (carry_past_operators): `unread[i]` says it did for operator i,
+ * `before[i]` is the carry it had, if any, and `inside[i]` lists the
+ * operators inside it; the steps before @p kept_from are dropped right
+ * after.
+ *
+ * An unread operator keeps the carry it had while the steps kept still
+ * lead on from it and from the carry of each operator inside it
+ * (carry_leads_on), none of which is of a step past the one after its
+ * own: a later carry or revision reads on from there, under the budget
+ * then in force. The operators inside it then keep theirs too,
+ * even one read now: the reading of the outer one from its carry reads
+ * them at the steps after it, which a carry moved past would not give.
+ * Otherwise the steps that led there are gone, and the unread operator is
+ * kept unknown at the step, with the budget as its reason: a reading that
+ * it leaves undecided reports that budget, and one that later steps
+ * decide whatever it was (`S` once its right operand holds) reads on. Any
+ * other operator is read as the fold read it.
+ */
+inline std::vector<budget_carry> plan_budget_carry(
+	const std::vector<std::optional<carried_past>>& before,
+	const std::vector<std::vector<size_t>>& inside,
+	const std::vector<bool>& unread, int_t anchor, int_t kept_from)
+{
+	const size_t n = unread.size();
+	std::vector<budget_carry> plan(n, budget_carry::read);
+	std::vector<bool> stays(n, false);
+	for (size_t i = 0; i < n; ++i) {
+		if (!unread[i]) continue;
+		bool leads = carry_leads_on(before[i], anchor, kept_from);
+		// the reading of i from its carry reads k from the step after
+		// it, which a carry of k at a later step does not give
+		for (size_t k : inside[i])
+			leads = leads && carry_leads_on(before[k], anchor, kept_from)
+				&& (!before[i] || !before[k]
+					|| before[k]->step <= before[i]->step + 1);
+		if (!leads) {
+			plan[i] = budget_carry::lost;
+			continue;
+		}
+		stays[i] = true;
+		for (size_t k : inside[i]) stays[k] = true;
+	}
+	// an operator inside one that stays stays as well, whatever it is
+	for (size_t i = 0; i < n; ++i)
+		if (stays[i]) plan[i] = budget_carry::keep;
+	return plan;
+}
 
 template <NodeType node>
 struct api;
@@ -397,7 +475,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * A sweep fires when bintree<node>::M() has both crossed the
 	 * gc_min_size floor AND grown by at least gc_growth_factor since the
 	 * last sweep. gc_growth_factor <= 0 turns this trigger off; a store
-	 * over its tref soft mark still sweeps. Self-tunes across
+	 * over its tref soft mark still sweeps (unless sweeps_near_budget is
+	 * off). Self-tunes across
 	 * workloads — fast-growing M triggers frequent sweeps at small peak;
 	 * slow-growing M sweeps rarely. Runtime parameters (defaults kept at
 	 * the tuned 256 / 1.5), public like the two limits above so the REPL
@@ -416,6 +495,14 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Whether a step without outputs says so on the console; a run that
 	/// only checks a verdict keeps it off.
 	bool announce_no_output = true;
+
+	/// Whether a step sweeps the store once it passes the soft mark of the
+	/// tree node budget (--tref-budget-soft), whatever gc_growth_factor
+	/// says. A caller that holds trees of its own as raw trefs, which a
+	/// sweep would free, turns it off: it then checks the budget itself
+	/// before each step and stops with the budget's error once the store
+	/// reaches it (the self-check of a verdict does).
+	bool sweeps_near_budget = true;
 
 	/// Set when a step stops at the end of an input, which is how a run
 	/// ends. A step that stops on a value it rejected leaves it unset.
@@ -1324,7 +1411,11 @@ private:
 	/// (past_carry_). Only an operator with no other temporal operator
 	/// than `S` and `T` inside is carried, and only while each step it
 	/// reads is kept or carried: its value at a step is then true, false
-	/// or unknown whatever step a revision reads it from.
+	/// or unknown whatever step a revision reads it from. An operator the
+	/// tree node budget kept the carry from reading keeps the carry it had
+	/// while the steps kept lead on from it and from the carries of the
+	/// operators inside it, which then keep theirs too, and is otherwise
+	/// kept unknown for that budget (plan_budget_carry).
 	void carry_past_operators(int_t step);
 
 	/// @brief @p fm, read from the step at `time_point` on, with what the
