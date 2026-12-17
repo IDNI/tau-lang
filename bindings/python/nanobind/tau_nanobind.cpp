@@ -389,9 +389,8 @@ NB_MODULE(tau, m) {
 			"0 = never split, at most 16." },
 		{ "set_ltl_max_game_aps",
 			&tau_api::set_ltl_max_game_aps,
-			"Most atomic propositions of the product game of "
-			"Algorithm D (--ltl-max-game-aps); a larger game answers "
-			"UNKNOWN. Default 30, at most 30, 0 = 30." },
+			"No effect: the product game it capped is gone "
+			"(--ltl-max-game-aps). Default 30, at most 30, 0 = 30." },
 		{ "set_ltl_window_max_paths",
 			&tau_api::set_ltl_window_max_paths,
 			"Strategy paths the multi-step window oracle examines "
@@ -454,7 +453,8 @@ NB_MODULE(tau, m) {
 	m.def("get_gc_growth_factor", &tau_api::get_gc_growth_factor,
 		"The gc growth factor in force.");
 	m.def("get_ltl_algorithm", &tau_api::get_ltl_algorithm,
-		"The deprecated synthesis algorithm choice: A, B, D or auto.");
+		"The deprecated synthesis algorithm choice: A, B, D or auto; "
+		"none has an effect.");
 	m.def("get_ltl_propositions", &tau_api::get_ltl_propositions,
 		"What one proposition of an LTL skeleton stands for: atoms, "
 		"subformulas or hybrid.");
@@ -484,8 +484,8 @@ NB_MODULE(tau, m) {
 			&tau_api::set_pwr_semantic_fallback,
 			"get_pwr_semantic_fallback",
 			&tau_api::get_pwr_semantic_fallback,
-			"Semantic fallback of the temporal pointwise revision "
-			"(--pwr-semantic); off by default." },
+			"Deprecated, no effect (--pwr-semantic): the default "
+			"fast-mode pointwise revision revises; off by default." },
 		{ "set_ltl_compositional",
 			&tau_api::set_ltl_compositional,
 			"get_ltl_compositional", &tau_api::get_ltl_compositional,
@@ -524,7 +524,8 @@ NB_MODULE(tau, m) {
 		"sweeps).");
 	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
 		"algorithm"_a, "Deprecated synthesis algorithm choice: A, B, D or "
-		"auto (--ltl-alg); the empty string reads as auto.");
+		"auto (--ltl-alg); the empty string reads as auto. A, B and D "
+		"warn once and have no effect.");
 	m.def("set_ltl_propositions",
 		[](const std::string& mode) {
 			raise_if_init_failed();

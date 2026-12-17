@@ -719,29 +719,26 @@ add_repl_test(ba_qlt-qelim_residual_is_equivalent
 	"valid (ex x:qlt (x > y:qlt && x < {c}:qlt)) <-> y < {c}:qlt" "%[0-9]+: T" NO_TRACE)
 
 # Two shapes that gave a wrong T with an interval under :qlt (devel): the
-# interval is refused now, and with a point the default routing and the
-# deprecated ltl-alg D, which asks the data game first, agree.
+# interval is refused now, and with a point the default routing decides.
 add_repl_test(ba_qlt-interval_bounds_on_two_eventualities_refused
 	"realizable F(i1[t]:qlt <= {[0,2]}:qlt) || F(i1[t]:qlt >= {[0,2]}:qlt)"
 	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
 add_repl_test(ba_qlt-interval_negated_order_refused
 	"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {[0,2]}:qlt))"
 	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
-foreach(_alg auto D)
-	add_repl_test(ba_qlt-point_bounds_on_two_eventualities_alg_${_alg}
-		"realizable F(i1[t]:qlt <= {1}:qlt) || F(i1[t]:qlt >= {1}:qlt)"
-		"%[0-9]+: T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
-	add_repl_test(ba_qlt-point_negated_order_alg_${_alg}
-		"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {1}:qlt))"
-		"%[0-9]+: T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
-	add_repl_test(ba_qlt-point_strict_order_unrealizable_alg_${_alg}
-		"realizable F(i1[t]:qlt < {1}:qlt) || F(i1[t]:qlt > {1}:qlt)"
-		"%[0-9]+: F" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
-endforeach()
+add_repl_test(ba_qlt-point_bounds_on_two_eventualities_alg_auto
+	"realizable F(i1[t]:qlt <= {1}:qlt) || F(i1[t]:qlt >= {1}:qlt)"
+	"%[0-9]+: T" ENV TAU_LTL_ALG=auto REQUIRES ltlsynt)
+add_repl_test(ba_qlt-point_negated_order_alg_auto
+	"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {1}:qlt))"
+	"%[0-9]+: T" ENV TAU_LTL_ALG=auto REQUIRES ltlsynt)
+add_repl_test(ba_qlt-point_strict_order_unrealizable_alg_auto
+	"realizable F(i1[t]:qlt < {1}:qlt) || F(i1[t]:qlt > {1}:qlt)"
+	"%[0-9]+: F" ENV TAU_LTL_ALG=auto REQUIRES ltlsynt)
 
-# A specification without inputs, decided under the deprecated ltl-alg D,
-# whose data game is asked first; the self-check replays the strategy for 64
-# steps: a value outside its bounds would answer UNKNOWN.
+# A specification without inputs, decided by the default routing; the
+# self-check replays the strategy for 64 steps: a value outside its bounds
+# would answer UNKNOWN.
 # Controls: the four answer T on 54291fffe too, and no wrong output of them
 # is known.
 foreach(_f
@@ -751,8 +748,8 @@ foreach(_f
 	"G(F(o1[t]:qlt > {7018744543/2}:qlt && o1[t] < {3509372272}:qlt))")
 	string(MD5 _h "${_f}")
 	string(SUBSTRING "${_h}" 0 6 _h)
-	add_repl_test(ba_qlt-control-alg_D_pure_output_replayed_${_h} "realizable ${_f}"
-		"%[0-9]+: T[\r\n]" ENV TAU_LTL_ALG=D REQUIRES ltlsynt NO_TRACE
+	add_repl_test(ba_qlt-control-pure_output_replayed_${_h} "realizable ${_f}"
+		"%[0-9]+: T[\r\n]" REQUIRES ltlsynt NO_TRACE
 		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
 endforeach()
 # `realizable` and its replay accept a strategy whose output is 0 for ever:
@@ -773,9 +770,9 @@ foreach(_c
 	list(GET _p 1 _k)
 	list(GET _p 2 _f)
 	list(GET _p 3 _e)
-	add_repl_test(ba_qlt-control-alg_D_run_meets_${_n}
-		"o1:qlt := out file(\\\"qlt_d_${_n}.out\\\"). run ${_k} steps ${_f}. i:qlt := in file(\\\"qlt_d_${_n}.out\\\"). p:qlt := out console. run ${_k} steps always ((${_e}) -> p[t] = {1}:qlt) && (!(${_e}) -> p[t] = {0}:qlt)."
-		"p\\[[0-9]+\\] := 1[\r\n]" ENV TAU_LTL_ALG=D REQUIRES ltlsynt hostfs NO_TRACE
+	add_repl_test(ba_qlt-control-run_meets_${_n}
+		"o1:qlt := out file(\\\"qlt_run_${_n}.out\\\"). run ${_k} steps ${_f}. i:qlt := in file(\\\"qlt_run_${_n}.out\\\"). p:qlt := out console. run ${_k} steps always ((${_e}) -> p[t] = {1}:qlt) && (!(${_e}) -> p[t] = {0}:qlt)."
+		"p\\[[0-9]+\\] := 1[\r\n]" REQUIRES ltlsynt hostfs NO_TRACE
 		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
 endforeach()
 
