@@ -2685,7 +2685,13 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 				tau::get(rr_defs[idx]->get())[0].get()), new_head)))
 				++idx;
 	if (idx == rr_defs.size()) rr_defs.push_back(tau::geth(def));
-	else rr_defs[idx] = tau::geth(def);
+	else {
+		// The tree caches are keyed on formulas, and a tau constant that
+		// calls the definition is the same tree under the new body: a
+		// result kept for it would answer from the old one.
+		if (rr_defs[idx]->get() != def) tau::clear_caches();
+		rr_defs[idx] = tau::geth(def);
+	}
 	formals_guard.stored = true;
 	out << "[" << idx + 1 << "] " << tau::get(rr_defs[idx]->get()).to_str() << "\n";
 	// Register definition head early so type inference recognizes it
