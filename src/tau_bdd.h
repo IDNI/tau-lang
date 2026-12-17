@@ -127,9 +127,9 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	 * into @p keep.
 	 *
 	 * Each interned `tau_bdd_node` stores its variable as a raw Tau
-	 * `tref` (`v`), and this BDD store is never swept by
-	 * `bintree<node>::gc()` — so those variables (and, transitively,
-	 * their subtrees, e.g. the cached free-vars vectors) must be pinned
+	 * `tref` (`v`), and a sweep of the Tau tree alone does not sweep this
+	 * BDD store (only collect_with_tau does) — so those variables (and,
+	 * transitively, their subtrees) must be pinned
 	 * whenever the Tau tree is collected. Under `TAU_CACHE`, `last_order`'s
 	 * keys are pinned here too: they are not swept from `ex_memo` /
 	 * `quant_memo` (see `prune_caches`), only pruned, so `last_order` must
@@ -138,6 +138,20 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	 * @param keep Set of Tau tree nodes to preserve across gc.
 	 */
 	static void collect_live_refs(std::unordered_set<tref>& keep);
+
+	/**
+	 * @brief Sweep this BDD store and the Tau tree together, from the Tau
+	 * roots in @p keep and every live handle of either store.
+	 *
+	 * A BDD node no `term_handle` (or `U` entry, or `T`/`F`) reaches is
+	 * freed, with the anchor of each atom no surviving node names; the
+	 * rounds repeat while the Tau sweep drops `U` entries. A raw `ref`
+	 * is valid only until the next call: hold a `term_handle` across it.
+	 * Call it only between units of work (api::reset).
+	 * @param keep The Tau roots; on return, every Tau node that survived
+	 * when a Tau sweep ran (as `bintree<node>::gc`), else unchanged.
+	 */
+	static void collect_with_tau(std::unordered_set<tref>& keep);
 
 	using quants  = std::vector<std::pair<tref, Quantifier>>; ///< @brief Quantifier list.
 	using subs_t  = std::vector<std::pair<tref, ref>>;        ///< @brief Substitution list.
