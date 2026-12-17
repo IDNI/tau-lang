@@ -764,16 +764,14 @@ add_repl_test(adt-definition_with_a_type_declared_later_refused
 add_repl_test(adt-definition_with_a_type_declared_before
 	"type octet = bv[8]. invb(u):octet := u'. n invb({1}:bv[8])"
 	"%1: [{] 254 [}]:bv\\[8\\]" REQUIRES bv)
-# A stream declared with a type no earlier line declared keeps the name in
-# its stored definition: once the type is declared, every later command
-# adds that definition with an annotation naming a declared type, so the
-# session's parts are flattened again (tau_spec record_added_formals,
-# flatten_added), the session's stored definitions among them. Those were
-# typed when they were entered, and their heads are wrapped (wff > wff_ref >
-# ref for f, bf > bf_ref > ref for g): flattening reads the symbol of each
-# head below the wrappers. It asserted in get_string_id on the wrapper
-# (a Devel build) or read a wrong id (Release). The command answers as it
-# does in a session without the definitions, and the session goes on.
+# A stream declared with a type no earlier line declared is refused at the
+# declaration (adt-stream_of_an_undeclared_alias_type), so declaring the type
+# afterwards flattens nothing the session kept under that name: the stored
+# definitions, whose heads type inference wrapped, answer as written and the
+# session goes on. The flattening of a stored definition's head looks below
+# those wrappers (adt_flatten_rewrite_rec_relation and the record of its
+# formals), so a path that flattens a stored definition again reads its
+# symbol, not a wrapper.
 add_multiline_repl_test(adt-stored_definition_flattened_with_a_later_type
 	"Definitions:[\r\n]+ +\\[1\\] f[(]x[)] := [(]x = 0[)][.][\r\n]+ +\\[2\\] g[(]x[)] := x'"
 	"i:K := in console" "type K = sbf" "f(x) := x = 0" "g(x) := x'"
