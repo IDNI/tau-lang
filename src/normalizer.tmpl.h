@@ -1340,6 +1340,21 @@ struct fixed_point_patterned_scope {
 //   it has no such argument. Different in one of them means different.
 //   None is made when a call is of a relation a rule fixes at some
 //   arguments (fixed_point_patterned), whose meaning is not free.
+// - by_corner reads each call as the Boolean function of its arguments it
+//   is: g(t) = g(0)t' | g(1)t, and over all k arguments the join of
+//   g(c) & (each t_i or t_i' as c_i is 1 or 0) over the corners c of
+//   {0,1}^k. The value of a function at a corner is the one thing a meaning
+//   chooses, and it may choose any element of the algebra (a constant term),
+//   so each function and corner is one fresh variable of its type. It is
+//   made when every call is of a function (no predicate) of an algebra
+//   with a complement (no order), on arguments of its own type that hold
+//   no call, at most max_corner_args of them, when no binder gives a call
+//   another value at each binding, and when the meaning is free (no
+//   fixed_point_patterned relation). Each of its valuations is a meaning,
+//   so its "different" is exact; its "same" is exact too where no type
+//   called has arithmetic (corner_same), whose functions need not be
+//   Boolean. Where it is not exact, inexact names why, for the error of a
+//   question nothing else settles.
 // A call a registered definition rewrites is no unresolved call: then no
 // reading is made (has_calls false).
 template <NodeType node>
@@ -1349,8 +1364,15 @@ struct unresolved_call_readings {
 	// some function is called on two different arguments
 	bool shared = false;
 	tref a_by_call = nullptr, b_by_call = nullptr;
+	tref a_by_corner = nullptr, b_by_corner = nullptr;
+	// the "same" of the reading by corners holds for every meaning
+	bool corner_same = true;
+	const char* inexact = nullptr;
 	std::vector<std::pair<tref, tref>> meanings;
 };
+
+// The most arguments of one call read by its corners: 2^k corners each.
+inline constexpr size_t max_corner_args = 6;
 
 template <NodeType node>
 unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
@@ -1431,6 +1453,66 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 	}
 	cr.a_by_call = rewriter::replace<node>(n1, by_call);
 	cr.b_by_call = rewriter::replace<node>(n2, by_call);
+	// the reading by corners, where it is made (see above)
+	auto corner_type = [](size_t t) {
+		// a type a BA of the pack owns (atomless or atomic) with a
+		// complement
+		return t && (pack_type_is_atomless<node>(t)
+				|| pack_type_is_atomic<node>(t))
+			&& !pack_type_is_non_aba_omcat<node>(t);
+	};
+	if (cr.binders) cr.inexact = "a quantifier or a temporal operator "
+		"binds a variable the calls may read";
+	else if (!free_meaning) cr.inexact = "a rule fixes the relation "
+		"called at some arguments";
+	for (size_t i = 0; !cr.inexact && i != calls.size(); ++i) {
+		const call_info& ci = info[i];
+		if (ci.predicate) cr.inexact = "a predicate is called, and a "
+			"predicate is not fixed by its values at 0 and 1";
+		else if (!corner_type(ci.type)) cr.inexact = "a call is of a "
+			"type whose terms have no complement";
+		else if (ci.args.size() > max_corner_args) cr.inexact = "a call "
+			"has more than 6 arguments";
+		else for (tref arg : ci.args) {
+			if (!arg || tau::get(arg).find_top(is_call)
+				|| !(tau::get(arg).equals_0()
+					|| tau::get(arg).equals_1()
+					|| tau::get(arg).get_ba_type() == ci.type))
+			{
+				cr.inexact = "an argument of a call holds a call or "
+					"is of another type than the call";
+				break;
+			}
+		}
+	}
+	if (!cr.inexact) {
+		std::map<std::pair<tref, size_t>, tref> corner_value;
+		subtree_map<node, tref> by_corner;
+		for (size_t i = 0; i != calls.size(); ++i) {
+			const call_info& ci = info[i];
+			const size_t k = ci.args.size();
+			tref value = nullptr;
+			for (size_t c = 0; c != (size_t{1} << k); ++c) {
+				tref& v = corner_value[{ ci.constant, c }];
+				if (!v) v = fresh(ci.type);
+				tref term = v;
+				for (size_t j = 0; j != k; ++j)
+					term = tau::build_bf_and(term, (c >> j) & 1
+						? ci.args[j]
+						: tau::build_bf_neg(ci.args[j]));
+				value = value ? tau::build_bf_or(value, term) : term;
+			}
+			by_corner.emplace(calls[i], value);
+			// a function of a type with arithmetic need not be Boolean:
+			// the reading's "same" does not range over its meanings
+			if (pack_type_has_arith_ops<node>(ci.type))
+				cr.corner_same = false;
+		}
+		cr.a_by_corner = rewriter::replace<node>(n1, by_corner);
+		cr.b_by_corner = rewriter::replace<node>(n2, by_corner);
+		if (!cr.corner_same) cr.inexact = "a call is of a type with "
+			"arithmetic, whose functions need not be Boolean";
+	}
 	if (!free_meaning) return cr;
 	// meaning 0: every function constant; meaning k: the projection onto
 	// argument k where the call has one of a fitting type
@@ -1460,9 +1542,11 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 }
 
 // Decides whether n1 and n2 are the same for every meaning of the calls no
-// rule resolves in them, by `same` over the readings above: the same in the
-// reading by call (with no binder) is the same, different in one of the
-// meanings is different. When a function is called on two arguments
+// rule resolves in them, by `same` over the readings above. The reading by
+// corners, where it is made, is exact for "different", and for "the same"
+// where corner_same holds: such an answer is the answer. Otherwise
+// the same in the reading by call (with no binder) is the same, different
+// in one of the meanings is different. When a function is called on two arguments
 // (`g[0](y)` and `g[0](0)y'|g[0](1)y`), the two as they stand are also
 // asked: the normalizer reads a call as a Boolean function of its
 // arguments, and "the same" from it holds for every meaning (its
@@ -1481,6 +1565,17 @@ result<bool> same_over_unresolved_calls(tref n1, tref n2,
 		if (!undecided) undecided.emplace(std::move(d));
 		return std::nullopt;
 	};
+	if (cr.a_by_corner) {
+		LOG_DEBUG << "Calls read as Boolean functions by their corners: "
+			<< LOG_FM(cr.a_by_corner) << " and " << LOG_FM(cr.b_by_corner);
+		auto d = same(cr.a_by_corner, cr.b_by_corner);
+		if (!d.has_value()) undecided.emplace(std::move(d));
+		else {
+			const bool eq = d.value();
+			r.merge(std::move(d));
+			if (!eq || cr.corner_same) return r.with_value(eq);
+		}
+	}
 	if (!cr.binders) {
 		LOG_DEBUG << "Calls read as variables, one per call: "
 			<< LOG_FM(cr.a_by_call) << " and " << LOG_FM(cr.b_by_call);
@@ -1507,7 +1602,10 @@ result<bool> same_over_unresolved_calls(tref n1, tref n2,
 	if (undecided) r.merge(std::move(*undecided));
 	return r.with_error(code::solver_error, std::string("the ") + what
 		+ " could not be decided: the two read calls no rule resolves, "
-		"and no meaning of those calls tried tells them apart",
+		"and no meaning of those calls tried tells them apart"
+		+ (cr.inexact ? std::string(", and they are not read exactly as "
+			"Boolean functions of their arguments: ") + cr.inexact
+			: std::string()),
 		{{label::value, truncate_for_message(TAU_TO_STR(n1) + " and "
 			+ TAU_TO_STR(n2))}});
 }
