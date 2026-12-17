@@ -141,6 +141,75 @@ TEST_SUITE("program_set compile") {
 	}
 }
 
+TEST_SUITE("program_set symmetric difference") {
+
+	// Expanded into `(a & b') | (a' & b)` at each level, a chain of 24
+	// terms holds 2^24 occurrences of its literals; compiled over the
+	// membership of each distinct literal it holds three.
+	TEST_CASE("a chain of ^ holds one bit and one prediction set per distinct literal") {
+		const expr lits[3] = {
+			set_of("always o1[t]:sbf = i1[t]:sbf."),
+			set_of("always o1[t]:sbf = 0."),
+			set_of("always o1[t]:sbf = 1.") };
+		expr chain = lits[0];
+		for (size_t i = 1; i < 24; ++i)
+			chain = expr::symmetric_difference(std::move(chain), lits[i % 3]);
+		auto c = compiled_or_fail(chain);
+		CHECK( c.memberships.size() == 3 );
+		CHECK( c.negatives.size() == 3 );
+		CHECK( c.selectors.empty() );
+		CHECK( c.hidden.size() == 6 );
+	}
+
+	TEST_CASE("the same literal at two places is one literal") {
+		auto c = compiled_or_fail(expr::symmetric_difference(
+			expr::intersection(set_of("always o1[t]:sbf = i1[t]:sbf."),
+				set_of("always o1[t]:sbf = 0.")),
+			set_of("always o1[t]:sbf = i1[t]:sbf.")));
+		CHECK( c.memberships.size() == 2 );
+		CHECK( c.negatives.size() == 2 );
+	}
+
+	// control: a literal beside the symmetric difference, never
+	// complemented, gets no complement
+	TEST_CASE("a literal only in the positive gets no prediction") {
+		auto c = compiled_or_fail(expr::intersection(
+			set_of("E (sometimes i1[t]:sbf = 1)."),
+			expr::symmetric_difference(
+				set_of("always o1[t]:sbf = 0."),
+				set_of("always o1[t]:sbf = 1."))));
+		CHECK( c.memberships.size() == 3 );
+		CHECK( c.negatives.size() == 2 );
+		CHECK( contains(text(c.formula), "E ") );
+	}
+
+	TEST_CASE("a CTL* literal in a symmetric difference is refused") {
+		auto r = compile_program_set<node_t>(expr::symmetric_difference(
+			set_of("E (always o1[t]:sbf = i1[t]:sbf)."),
+			set_of("always o1[t]:sbf = 0.")));
+		CHECK_FALSE( r.has_value() );
+	}
+
+	TEST_CASE("an input-free symmetric difference has no hidden stream") {
+		auto c = compiled_or_fail(expr::symmetric_difference(
+			set_of("always o1[t]:sbf = 1."),
+			set_of("always o1[t]:sbf = 0.")));
+		CHECK( c.input_free );
+		CHECK( c.hidden.empty() );
+		CHECK( c.memberships.empty() );
+	}
+
+	TEST_CASE("the normal form keeps a complement on one operand") {
+		auto n = nnf_program_set<node_t>(expr::complement(
+			expr::symmetric_difference(
+				set_of("always o1[t]:sbf = 1."),
+				set_of("always o1[t]:sbf = 0."))));
+		REQUIRE( n.op == expr::kind::symmetric_difference );
+		CHECK( n.args[0].op == expr::kind::complement );
+		CHECK( n.args[1].op == expr::kind::literal );
+	}
+}
+
 TEST_SUITE("program_set refusals") {
 
 	TEST_CASE("a complemented literal with a CTL* operator is refused") {
@@ -219,15 +288,16 @@ TEST_SUITE("program_set of a term") {
 		auto x = program_set_of_term<node_t>(term_or_fail(
 			"{ always o1[t]:sbf = 1 }:tau ^ { always o1[t]:sbf = 0 }:tau"));
 		REQUIRE( x.has_value() );
-		CHECK( x.value().op == expr::kind::set_union );
+		// a node of its own, whose operands are held once
+		CHECK( x.value().op == expr::kind::symmetric_difference );
 		REQUIRE( x.value().args.size() == 2 );
-		CHECK( x.value().args[0].op == expr::kind::intersection );
+		CHECK( x.value().args[0].op == expr::kind::literal );
+		CHECK( x.value().args[1].op == expr::kind::literal );
 	}
 
-	// The symmetric difference copies each operand into both sides, so a
-	// chain of terms grows exponentially in a plain tree that builds no
-	// node of the tree store: only the reading of the term itself can
-	// stop it at the limit of the command.
+	// The reading of a long chain of terms builds no node of the tree
+	// store, whose polls would reach the limits of the command: the
+	// reading itself stops it at the limit.
 	TEST_CASE("a chain of ^ ends at the limit of the command") {
 		const char* chain =
 			"{ always o1[t]:sbf = 1 }:tau ^ { always o1[t]:sbf = 0 }:tau"
@@ -253,7 +323,7 @@ TEST_SUITE("program_set of a term") {
 			"{ always o1[t]:sbf = 1 }:tau ^ { always o1[t]:sbf = 0 }:tau"
 			" ^ { always o1[t]:sbf = i1[t]:sbf }:tau"));
 		REQUIRE( r.has_value() );
-		CHECK( r.value().op == expr::kind::set_union );
+		CHECK( r.value().op == expr::kind::symmetric_difference );
 	}
 
 	TEST_CASE("a term of another type is refused") {

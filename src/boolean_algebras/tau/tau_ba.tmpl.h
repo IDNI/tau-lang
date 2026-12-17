@@ -178,14 +178,37 @@ static bool has_input_term(const tau_ba<BAs...>& x) {
 		&& reads_input<BAs...>(element_term_tree(x));
 }
 
-// The most complements one intersection of @p e holds, with the
-// complements of @p e pushed to its literals; nullopt when every
-// intersection is empty whatever the inputs (it holds `F` or `T'`). A
-// complement of a literal over no stream is none or every program, and
-// asks for no path of its own.
+// The most complements one intersection holds in an expression and in its
+// complement, with the complements pushed to the literals; nullopt when
+// every intersection is empty whatever the inputs (it holds `F` or `T'`).
 template <NodeType node>
-static std::optional<size_t> complements_per_intersection(
-	const program_set_expr<node>& e)
+struct complement_counts {
+	std::optional<size_t> pos; // of the expression
+	std::optional<size_t> neg; // of its complement
+};
+
+// The sum of two counts (an intersection), the larger (a union).
+static inline std::optional<size_t> sum_counts(
+	const std::optional<size_t>& a, const std::optional<size_t>& b)
+{
+	if (!a || !b) return std::nullopt;
+	return *a + *b;
+}
+static inline std::optional<size_t> max_counts(
+	const std::optional<size_t>& a, const std::optional<size_t>& b)
+{
+	if (!a) return b;
+	if (!b) return a;
+	return std::max(*a, *b);
+}
+
+// The counts of @p e wanted (@p want_pos, @p want_neg), in one pass: a
+// symmetric difference holds each operand in both polarities and copies
+// nothing. It counts like the expanded `(a & b') | (a' & b)`, its
+// complement like `(a & b) | (a' & b')`.
+template <NodeType node>
+static complement_counts<node> complement_counts_of(
+	const program_set_expr<node>& e, bool want_pos, bool want_neg)
 {
 	using Expr = program_set_expr<node>;
 	using kind = typename Expr::kind;
@@ -195,41 +218,61 @@ static std::optional<size_t> complements_per_intersection(
 		return one ? t.equals_T() : t.equals_F();
 	};
 	switch (e.op) {
-	case kind::literal:
-		if (spec_is(e, false)) return std::nullopt;
-		return 0;
-	case kind::complement: {
-		if (spec_is(e.args[0], true)) return std::nullopt;
+	case kind::literal: {
+		complement_counts<node> r;
+		if (want_pos && !spec_is(e, false)) r.pos = 0;
+		if (!want_neg || spec_is(e, true)) return r;
 		// The streams of the literal are read with the session's
 		// definitions applied, as reads_input reads them: a literal
 		// that reaches its streams only through a definition asks for
 		// a path as well. The spec as it is when the application
 		// fails (the report waits for the next boundary).
-		tref spec = e.args[0].spec;
+		tref spec = e.spec;
 		if (tau::get(spec).find_top(is<node, tau::ref>)) {
 			use_hooks_guard<node> hooks_on(true);
 			auto applied = apply_defs_to_spec<node>(spec);
 			if (applied.has_value()) spec = applied.value();
 			else note_pending_failure(std::move(applied));
 		}
-		return tau::get(spec).find_top(
+		// A complement of a literal over no stream is none or every
+		// program, and asks for no path of its own.
+		r.neg = tau::get(spec).find_top(
 			is_child<node, tau::io_var>) ? 1 : 0;
+		return r;
+	}
+	case kind::complement: {
+		auto a = complement_counts_of<node>(e.args[0], want_neg, want_pos);
+		return { a.neg, a.pos };
 	}
 	case kind::intersection: {
-		auto a = complements_per_intersection<node>(e.args[0]);
-		auto b = complements_per_intersection<node>(e.args[1]);
-		if (!a || !b) return std::nullopt;
-		return *a + *b;
+		auto a = complement_counts_of<node>(e.args[0], want_pos, want_neg);
+		auto b = complement_counts_of<node>(e.args[1], want_pos, want_neg);
+		return { sum_counts(a.pos, b.pos), max_counts(a.neg, b.neg) };
 	}
 	case kind::set_union: {
-		auto a = complements_per_intersection<node>(e.args[0]);
-		auto b = complements_per_intersection<node>(e.args[1]);
-		if (!a) return b;
-		if (!b) return a;
-		return std::max(*a, *b);
+		auto a = complement_counts_of<node>(e.args[0], want_pos, want_neg);
+		auto b = complement_counts_of<node>(e.args[1], want_pos, want_neg);
+		return { max_counts(a.pos, b.pos), sum_counts(a.neg, b.neg) };
+	}
+	case kind::symmetric_difference: {
+		auto a = complement_counts_of<node>(e.args[0], true, true);
+		auto b = complement_counts_of<node>(e.args[1], true, true);
+		return {
+			max_counts(sum_counts(a.pos, b.neg), sum_counts(a.neg, b.pos)),
+			max_counts(sum_counts(a.pos, b.pos), sum_counts(a.neg, b.neg)) };
 	}
 	}
-	return 0;
+	return { 0, 0 };
+}
+
+// The most complements one intersection of @p e holds, with the
+// complements of @p e pushed to its literals; nullopt when every
+// intersection is empty whatever the inputs (it holds `F` or `T'`).
+template <NodeType node>
+static std::optional<size_t> complements_per_intersection(
+	const program_set_expr<node>& e)
+{
+	return complement_counts_of<node>(e, true, false).pos;
 }
 
 // Whether the input-free term of @p x is empty (@p of_one false) or
