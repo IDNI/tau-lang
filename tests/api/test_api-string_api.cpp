@@ -592,9 +592,7 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == initial);
 
 		// an applied update bumps the revision exactly once
-		// (u[2] = F & i[1] is F: the revision reads the update played
-		// at step 1, and no second update follows)
-		CHECK(submit("u[t] = i[t] & i[t-1].").has_value());
+		CHECK(submit("u[t] = i[t] | i[t-1].").has_value());
 		CHECK(tau_api::spec_revision(i) == 1);
 		const std::string updated = tau_api::current_spec(i);
 		CHECK(updated != initial);
