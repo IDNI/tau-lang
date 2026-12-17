@@ -2,8 +2,12 @@
 
 #include <sstream>
 
+#include "ba_reading.h"
 #include "global_limits.h"
 #include "splitter.h"
+#include "backends/bdds/data_bdd.h"
+
+#include <unordered_map>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "solver"
@@ -1506,6 +1510,111 @@ result<void> ledger_commit_witness(fresh_element_ledger& ledger, tref value,
 	return r.with_value();
 }
 
+// Whether two elements of the tau algebra meet, decided without building
+// their intersection, for elements that are 0, 1, or a constant whose
+// formula (no recurrence relations, no term) is a Boolean combination of
+// atoms `c = 0` and `c != 0` over uninterpreted constants c. Each constant
+// is free and each type has a nonzero element, so the atoms of distinct
+// constants are independent and a formula is 0 exactly when it is
+// unsatisfiable as a proposition over them: a BDD over the atoms decides
+// it. Any other element, a constant name met with two types, or a full
+// table leaves the decision to the caller (nullopt). The atoms are
+// numbered as met, so the table depends on the operands alone.
+template <NodeType node>
+struct overlap_bdd {
+	using tau = tree<node>;
+	using id = data_bdd::id;
+	data_bdd bdd{ size_t{1} << 16 };
+	bool off = false;
+	std::unordered_map<tref, std::optional<id>> elements, formulas;
+	std::unordered_map<tref, uint32_t> atoms;     // the constant's bf
+	std::unordered_map<tref, tref> typed;         // name -> its bf
+
+	// the BDD variable of the constant `c` (a bf), or nullopt
+	std::optional<id> atom(tref c) {
+		const auto& n = tau::get(c);
+		if (!n.is(tau::bf) || !n.child_is(tau::variable)
+			|| !n[0].child_is(tau::uconst_name)) return std::nullopt;
+		tref name = n[0].first();
+		if (auto [it, added] = typed.try_emplace(name, c);
+			!added && it->second != c) return std::nullopt;
+		auto [it, added] = atoms.try_emplace(c, (uint32_t)atoms.size());
+		return bdd.var(it->second);
+	}
+
+	std::optional<id> formula(tref w) {
+		if (auto it = formulas.find(w); it != formulas.end())
+			return it->second;
+		std::optional<id> r;
+		const auto& n = tau::get(w);
+		auto sub = [&](size_t i) {
+			return formula(i ? n[0].second() : n[0].first()); };
+		if (!n.is(tau::wff) || !n.has_child()) r = std::nullopt;
+		else if (n.child_is(tau::wff_t)) r = data_bdd::T;
+		else if (n.child_is(tau::wff_f)) r = data_bdd::F;
+		else if (n.child_is(tau::wff_neg)) {
+			if (auto x = sub(0)) r = bdd.neg(*x);
+		} else if (n.child_is(tau::wff_and) || n.child_is(tau::wff_or)
+			|| n.child_is(tau::wff_xor) || n.child_is(tau::wff_imply)
+			|| n.child_is(tau::wff_equiv))
+		{
+			auto x = sub(0), y = sub(1);
+			if (x && y) {
+				if (n.child_is(tau::wff_and)) r = bdd.conj(*x, *y);
+				else if (n.child_is(tau::wff_or)) r = bdd.disj(*x, *y);
+				else if (n.child_is(tau::wff_xor)) r = bdd.exor(*x, *y);
+				else if (n.child_is(tau::wff_imply))
+					r = bdd.disj(bdd.neg(*x), *y);
+				else r = bdd.iff(*x, *y);
+			}
+		} else if (n.child_is(tau::bf_eq) || n.child_is(tau::bf_neq)) {
+			tref lhs = n[0].first(), rhs = n[0].second();
+			if (tau::get(lhs).equals_0()) std::swap(lhs, rhs);
+			if (tau::get(rhs).equals_0())
+				if (auto x = atom(lhs))
+					r = n.child_is(tau::bf_eq) ? bdd.neg(*x) : *x;
+		}
+		formulas.emplace(w, r);
+		return r;
+	}
+
+	std::optional<id> element(tref t) {
+		if (auto it = elements.find(t); it != elements.end())
+			return it->second;
+		std::optional<id> r;
+		const auto& n = tau::get(t);
+		if (n.equals_0()) r = data_bdd::F;
+		else if (n.equals_1()) r = data_bdd::T;
+		else if (n.is(tau::bf) && n.has_child() && n[0].is_ba_constant()
+			&& is_tau_type<node>(n[0].get_ba_type()))
+		{
+			tref main = nullptr;
+			std::visit([&](const auto& c) {
+				using C = std::decay_t<decltype(c)>;
+				if constexpr (is_tau_ba_v<C>)
+					if (c.nso_rr.rec_relations.empty() && !c.term
+						&& c.nso_rr.main)
+						main = c.nso_rr.main->get();
+			}, n[0].get_ba_constant());
+			if (main) r = formula(main);
+		}
+		elements.emplace(t, r);
+		return r;
+	}
+
+	// Whether a & b is 0, or nullopt when not decided here.
+	std::optional<bool> meet_is_zero(tref a, tref b) {
+		if (off) return std::nullopt;
+		auto x = element(a);
+		if (!x) return std::nullopt;
+		auto y = element(b);
+		if (!y) return std::nullopt;
+		const id z = bdd.conj(*x, *y);
+		if (bdd.full) return off = true, std::nullopt;
+		return z == data_bdd::F;
+	}
+};
+
 // Choose a value for `var` making every g_i(var, s') != 0, given ground
 // cofactor pairs (c0_i, c1_i), none of which is (0,0) (TABA cor.
 // Multivariate-BFs-over). Disjoint-representatives construction: build
@@ -1557,6 +1666,21 @@ result<std::optional<tref>> atomless_choose_value(
 	// misses for them. Keyed on the unordered tref pair, scoped to this
 	// call only.
 	std::map<std::pair<uintptr_t, uintptr_t>, bool> and_zero_memo;
+	// Over tau, inside a run's step or update, a test whose operands
+	// overlap_bdd reads is decided on its BDD, unless the intersection
+	// would pass max_constant_size or the call already failed or passed it
+	// (then red_and is called as before, for its effect on `oversized`).
+	// Outside a run a constant an element reads is not free (tau_ba
+	// is_zero gives a condition on its value, or unknown), so there every
+	// test goes through red_and.
+	overlap_bdd<node> overlaps;
+	const bool overlaps_on = is_tau_type<node>(type)
+		&& run_values_depth > 0;
+	auto meet_is_zero = [&](tref a, tref b) -> std::optional<bool> {
+		if (!overlaps_on || failed || oversized
+			|| exceeds_constant_size<node>(a, b)) return std::nullopt;
+		return overlaps.meet_is_zero(a, b);
+	};
 	auto is_and_zero = [&](tref a, tref b) -> bool {
 		// Keyed on the tref bit pattern, not the pointers themselves:
 		// comparing unrelated pointers with < is undefined behavior. This
@@ -1566,7 +1690,19 @@ result<std::optional<tref>> atomless_choose_value(
 		auto key = ua <= ub ? std::pair(ua, ub) : std::pair(ub, ua);
 		if (auto it = and_zero_memo.find(key); it != and_zero_memo.end())
 			return it->second;
-		bool z = tau::get(red_and(a, b)).equals_0();
+		bool z;
+		if (auto d = meet_is_zero(a, b)) {
+			++overlap_bdd_decisions;
+			z = *d;
+			if (check_overlap_bdd) {
+				++overlap_intersections_built;
+				if (tau::get(red_and(a, b)).equals_0() != z)
+					++overlap_bdd_disagreements;
+			}
+		} else {
+			++overlap_intersections_built;
+			z = tau::get(red_and(a, b)).equals_0();
+		}
 		and_zero_memo.emplace(key, z);
 		return z;
 	};
