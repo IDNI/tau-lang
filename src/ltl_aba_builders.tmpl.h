@@ -3191,7 +3191,8 @@ bool has_semantic_negation(tref fm) {
 // (ltl_self_check.h).
 template <NodeType node>
 result<bool> checked_realizable_verdict(tref program, tref fm,
-	result<bool>&& verdict);
+	result<bool>&& verdict,
+	const std::function<result<bool>()>& by_satisfiability = {});
 
 // Folds every `-ψ` to a constant. `-ψ` is a closed statement about ψ's own
 // game ("ψ has no winning system strategy"), decided by determinacy from ψ's
