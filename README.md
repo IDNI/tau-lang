@@ -2667,6 +2667,16 @@ by step, so for a far spec `--ltl-self-check-steps 0` makes a T of `sat` fast. W
 that reports the fixpoint of such a spec prints the condition on its first
 steps that the walk found, not a program.
 
+`run` builds such a part quickly too when the part is an `always` body over
+output streams alone, with no input (not even `this`), no uninterpreted
+constant, no arithmetic, cast or quantifier, no time constraint read on the
+run's clock, and no fixed position read by its relation (`o1[t] = o1[0]`).
+Each step of the run then solves a formula of the size of the part's window
+with the same solutions as the step-by-step program under the values played,
+so memory, the steps the run pauses at and the inputs it reads are the same;
+which value a free output takes may differ. Where that formula gives up, the
+part takes the step-by-step program back and the step is solved again.
+
 A verdict that cannot be decided is reported as UNKNOWN (an error, never a T
 or F answer). This covers a backend failure, a resource cap that gave up, an
 `E` over inputs whose path formula holds a past operator, or whose tableau
