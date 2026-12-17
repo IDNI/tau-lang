@@ -616,6 +616,69 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		says_the_request_time_limit(r.report(), 1);
 	}
 
+	// Tools under which every strategy of ltlsynt fails its check at once;
+	// ltlsynt logs its arguments, and @p unrealizable_with, when not empty,
+	// is the construction under which it answers UNREALIZABLE.
+	static std::map<std::string, std::string> failing_check_tools(
+		const std::string& unrealizable_with = "")
+	{
+		std::string ltlsynt = "#!/bin/sh\necho \"$*\" >> @DIR@/log\n";
+		if (!unrealizable_with.empty())
+			ltlsynt += "case \" $* \" in *\" --algo=" + unrealizable_with
+				+ " \"*) echo UNREALIZABLE; exit 1;; esac\n";
+		return {
+			{"ltlsynt", ltlsynt + wrong_strategy_text},
+			{"ltlfilt", "#!/bin/sh\necho 'G \"a\"'\n"},
+			{"ltl2tgba", "#!/bin/sh\necho automaton\n"},
+			{"autfilt", "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in "
+				"--intersect=*) echo 1; exit 0;; esac; done\n"
+				"for a in \"$@\"; do f=\"$a\"; done\n/bin/cat \"$f\"\n"}};
+	}
+
+	// When the strategy of every construction fails its check, the verdict
+	// of ltlsynt comes without a strategy, with a warning that names every
+	// construction rejected: no internal error, and no UNKNOWN. sd, which
+	// answers UNREALIZABLE for some realizable formulas, does not change it.
+	TEST_CASE("a verdict whose every strategy fails its check comes without "
+		"a strategy")
+	{
+		for (const char* sd : { "", "sd" }) {
+			path_stubs stubs(failing_check_tools(sd));
+			synthesis_options opts;
+			opts.check = true;
+			auto r = synthesize("G a", {}, {"a"}, 60, opts);
+			const std::string text = report_text(r.report());
+			INFO(sd << ": " << text);
+			REQUIRE(r.has_value());
+			CHECK(r.value().realizable);
+			CHECK(r.value().hoa.empty());
+			CHECK(count_lines(stubs.file("log")) == 6u);
+			CHECK(text.find("rejected: the default construction, "
+				"--algo=acd, --algo=ps, --algo=ds, --algo=sd, "
+				"--algo=lar.old)") != std::string::npos);
+			CHECK(text.find("internal error") == std::string::npos);
+			CHECK(text.find("UNKNOWN") == std::string::npos);
+		}
+	}
+
+	// A construction other than sd that answers UNREALIZABLE contradicts
+	// the verdict, and no strategy shows it: no verdict is given.
+	TEST_CASE("a verdict another construction contradicts, with no checked "
+		"strategy, is no verdict")
+	{
+		path_stubs stubs(failing_check_tools("acd"));
+		synthesis_options opts;
+		opts.check = true;
+		auto r = synthesize("G a", {}, {"a"}, 60, opts);
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+		CHECK(text.find("UNREALIZABLE with --algo=acd")
+			!= std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
 	// The probes of a new ltlsynt and the ltlsynt calls of the request share
 	// its timeout: four probes of 2 s each do not fit in 3 s.
 	TEST_CASE("the probes of ltlsynt share the timeout of the request")

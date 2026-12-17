@@ -175,7 +175,7 @@ inline const option_set tau_core_option_set{ {
 		"satisfiable verdict; a violated clause, a run that stops before "
 		"them, or a program that cannot be built is an internal error, "
 		"but for a verdict decided on the parts that share no output, "
-		"whose whole program run cannot express: then the program of "
+		"whose whole program run refuses: then the program of "
 		"each part is run, and the verdict stands with a warning; "
 		"a formula that looks back as many steps or more is not checked, "
 		"with a warning (0 = no check)" },

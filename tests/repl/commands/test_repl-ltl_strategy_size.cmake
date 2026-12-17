@@ -34,8 +34,9 @@ add_repl_test(ltl_size-verify_set_get
 	"ltl-verify-strategy: *true" NO_FAIL_REGEX NO_TRACE)
 
 # With the check on, a strategy that does not satisfy its formula is not used
-# (tests/repl/stubs/odd_ltlsynt): another construction is asked, and when
-# none gives one that does, it is an internal error.
+# (tests/repl/stubs/odd_ltlsynt): another construction is asked. When none
+# gives one that does, a warning names every construction rejected, and the
+# command, which decides and runs the formula from a strategy, refuses it.
 if(NOT WIN32)
 	set(_odd_ltlsynt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	set(_recur "realizable G(F(o1[t]:bv[1] = 1))")
@@ -43,10 +44,23 @@ if(NOT WIN32)
 		"TAU_STUB_LTLSYNT=wrong_strategy_default ${_odd_ltlsynt} ${TAU_RUN} -e \"set ltl-verify-strategy true. ${_recur}\""
 		"ltlsynt_rejected_strategies.*%1: T"
 		FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES ltlsynt bv)
-	add_raw_repl_test(ltl_size-wrong_strategy_everywhere_is_an_internal_error
-		"TAU_STUB_LTLSYNT=wrong_strategy_always ${_odd_ltlsynt} ${TAU_RUN} -e \"set ltl-verify-strategy true. ${_recur}\""
-		"internal error: ltlsynt answered REALIZABLE, and no construction of it gave a strategy that satisfies the formula"
-		FAIL_REGEX "%[0-9]+: T|UNKNOWN|no verdict is given|Aborted|core dumped" REQUIRES ltlsynt bv)
+	# The warning and the refusal are each looked for on a line of their
+	# own, whatever their order and the lines around them.
+	set(_has "printf '%s\\n' \"$out\" | grep -qF")
+	add_raw_repl_test(ltl_size-wrong_strategy_everywhere_is_refused
+		"out=$(TAU_STUB_LTLSYNT=wrong_strategy_always ${_odd_ltlsynt} ${TAU_RUN} -e \"set ltl-verify-strategy true. ${_recur}\" 2>&1); printf '%s\\n' \"$out\"; ${_has} 'rejected: the default construction, --algo=acd, --algo=ps, --algo=ds, --algo=sd, --algo=lar.old)' && ${_has} 'gave no strategy that satisfies the formula, and tau decides and runs this formula from a strategy: the formula is refused' && echo WARNED_AND_REFUSED"
+		"WARNED_AND_REFUSED"
+		FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|internal error|no verdict is given|Aborted|core dumped"
+		TIMEOUT 120 REQUIRES ltlsynt bv)
+	# compile asks `run` for the program, which refuses the formula, then
+	# the decision, which refuses it too: compile passes the refusal on,
+	# and does not say that the realizability is UNKNOWN. Both ask ltlsynt
+	# with every construction.
+	add_raw_repl_test(ltl_size-wrong_strategy_everywhere_compile_is_refused
+		"d=$(mktemp -d) && cd \"$d\" && printf 'G(F(o1[t]:bv[1] = 1)).\\n' | TAU_STUB_LTLSYNT=wrong_strategy_always ${_odd_ltlsynt} ${TAU_RUN} --ltl-verify-strategy true compile - 2>&1; echo \"exit=$?\"; cd / && rm -rf \"$d\""
+		"compile: the decision refused the specification \\(see above\\), so no verdict is given.*exit=1"
+		FAIL_REGEX "UNKNOWN|internal error|configuration error|Aborted|core dumped"
+		TIMEOUT 240 REQUIRES hostfs ltlsynt bv)
 	# A machine is run as its graph, whatever acceptance condition it
 	# states: one whose only violating run the condition `Inf(0)` rejects
 	# keeps the output false for ever when run, and is not used.
