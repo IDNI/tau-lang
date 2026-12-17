@@ -5069,7 +5069,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 				return true;
 			}
 			if (factor) {
-				auto fs = factored_tau_sat<node>(clause);
+				auto fs = factored_tau_realizable<node>(clause);
 				if (!fs.has_value()) {
 					failed.emplace(result<tref>{});
 					failed->merge(std::move(fs));
