@@ -4047,7 +4047,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "usage:\n"
 		<< "  ltl <formula>           print the translation pipeline for the given LTL(ABA) formula\n"
-		<< "  ltl <term>              print the compiled specification of a set of programs {{S}}, then its pipeline\n"
+		<< "  ltl <term>              print the pipeline of the formula of a Boolean combination of constants of type tau\n"
+		<< "                          ({S}' is the negation of S, & the conjunction, | the disjunction), or the compiled\n"
+		<< "                          specification of a set of programs {{S}}, then its pipeline\n"
 		<< "  ltl <repl_history>      print the pipeline for the formula at the given history position\n"
 		<< "\n"
 		<< "pipeline steps shown:\n"
@@ -4238,7 +4240,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "usage:\n"
 		<< "  realizable <rr>              checks the given tau formula with additional predicate and function definitions for realizability\n"
 		<< "  realizable <tau>             checks the given tau formula for realizability\n"
-		<< "  realizable <term>            checks whether a set of programs is nonempty: {{S}} is the set of programs of S, ' its complement, & the intersection, | the union\n"
+		<< "  realizable <term>            checks the formula of a Boolean combination of constants of type tau: {S}' is the negation of S, & the conjunction, | the disjunction,\n"
+		<< "                               or whether a set of programs is nonempty: {{S}} is the set of programs of S, ' its complement, & the intersection, | the union\n"
 		<< "  realizable <repl_history>    checks the Tau formula stored at the specified repl history position for realizability\n";
 		break;
 	case tau::unrealizable_sym: out
@@ -4250,7 +4253,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "usage:\n"
 		<< "  unrealizable <rr>              checks the given tau formula with additional predicate and function definitions for unrealizability\n"
 		<< "  unrealizable <tau>             checks the given tau formula for unrealizability\n"
-		<< "  unrealizable <term>            checks whether a set of programs {{S}} is empty\n"
+		<< "  unrealizable <term>            checks the formula of a Boolean combination of constants of type tau for unrealizability,\n"
+		<< "                                 or whether a set of programs {{S}} is empty\n"
 		<< "  unrealizable <repl_history>    checks the Tau formula stored at the specified repl history position for unrealizability\n";
 		break;
 	case tau::unrealizable_core_sym: out
@@ -4261,7 +4265,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "usage:\n"
 		<< "  unrealizable_core <tau>          prints the core of the given specification\n"
-		<< "  unrealizable_core <term>         prints the core of the specification compiled from a set of programs {{S}}\n"
+		<< "  unrealizable_core <term>         prints the core of the formula of a Boolean combination of constants of type tau,\n"
+		<< "                                   or of the specification compiled from a set of programs {{S}}\n"
 		<< "  unrealizable_core <repl_history> prints the core of the specification at the given history position\n";
 		break;
 	case tau::explain_sym: out
@@ -4272,7 +4277,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "usage:\n"
 		<< "  explain <tau>                    explains the given specification\n"
-		<< "  explain <term>                   explains the specification compiled from a set of programs {{S}}\n"
+		<< "  explain <term>                   explains the formula of a Boolean combination of constants of type tau,\n"
+		<< "                                   or the specification compiled from a set of programs {{S}}\n"
 		<< "  explain <repl_history>           explains the specification at the given history position\n";
 		break;
 	case tau::dnf_sym: out
