@@ -13,7 +13,7 @@
  *
  * Blanks (space, tab) may stand between tokens, and an empty label is `t`.
  * Every consumer of a label (the strategy reader, the game reader, the ABA
- * oracle, the product game, minimisation and code generation) reads it here
+ * oracle, minimisation and code generation) reads it here
  * and folds over the result, so a label means the same everywhere and a
  * malformed one is refused everywhere.
  */
