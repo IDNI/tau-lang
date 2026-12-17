@@ -630,7 +630,9 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * @return The verdict: true iff the update was accepted and committed;
 	 *         false leaves the interpreter exactly as it was (spec,
 	 *         streams, memory). The report carries the rejection reason;
-	 *         no value means an internal invariant broke.
+	 *         no value means a code::type_error (the update gives a
+	 *         stream or a constant of the run another type) or a broken
+	 *         internal invariant.
 	 */
 	result<bool> update(tref update);
 
@@ -760,7 +762,7 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// union-find.
 	/// @param psi Normalized update formula; null is trivially accepted.
 	/// @return The verdict; the report carries the rejection reason, and
-	/// no value means an internal invariant broke.
+	/// no value means a type error or a broken invariant, as in update().
 	result<bool> can_extend(tref psi);
 
 	/// @brief Enumerate output assignments admissible at the current step
@@ -823,9 +825,10 @@ struct interpreter : live_registry<interpreter<node>> {
 	result<tref> named_point_value(tref point) const;
 
 	/// @brief Whether the run can read the tau-typed input whose text as
-	/// written is @p as_written (local definitions and main formula): an
-	/// error when it names a constant the run has chosen with another
-	/// type, or one the specification reads that the run has no value for.
+	/// written is @p as_written (local definitions and main formula): a
+	/// code::type_error naming the constant and both types when it names
+	/// a constant the run has chosen with another type, and an error when
+	/// it names one the specification reads that the run has no value for.
 	/// read() refuses such an input and asks for another; the run goes on.
 	result<bool> check_input_constants(tref as_written) const;
 

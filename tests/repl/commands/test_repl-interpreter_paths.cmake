@@ -118,6 +118,14 @@ add_multiline_repl_test(interpreter_paths-update_annotated_stream_of_run_type_ap
 	"Updated specification.*o1\\[2\\] := 1"
 	STDIN "run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nalways o1[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "another type than the run|Failed to read step input|Assertion|Aborted" TIMEOUT 120)
+# A constant is one symbol of one type for the whole run. An update that
+# names a constant of the run with another type, tau when it gives none, is
+# a type error naming the constant and both types, as for a stream: the input
+# is refused, the step asks for it again, and the run goes on.
+add_multiline_repl_test(interpreter_paths-update_constant_of_other_type_refused
+	"<:c>:tau in the input, <:c>:sbf in the run.*<:c>:tau in the input, <:c>:sbf in the run.*o1\\[1\\] := "
+	STDIN "run 2 steps always (u[t] = i1[t] && o1[t]:sbf = <:c>).\\nalways o2[t] = <:c>.\\nalways o2[t]:tau = <:c>:tau.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|o2\\[[0-1]\\] :=|Assertion|Aborted" TIMEOUT 120)
 # A constant of type tau is a specification of its own, typed by itself:
 # the o1 of the constant below is tau, while the run's is sbf. The update it
 # writes on u at each step is declined with the type error, as a warning,
