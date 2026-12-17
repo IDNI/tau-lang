@@ -912,6 +912,57 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				};
 				occs = rewriter::select_top<node>(in, q);
 			}
+			// A variable of a tuple type is flattened into its members
+			// (`x.a`, `x.b`; adt_flatten) when its entry is read, so a
+			// pattern with no annotation that names it, or a member that
+			// is itself a tuple, stands for the members of the input
+			// named after it: `s %1 [x / 0]` replaces each one, as the
+			// substitution written member by member does. The
+			// replacement is 0 or 1, which every member takes, or a
+			// variable with no annotation, whose member of the same path
+			// replaces each one.
+			if (occs.empty() && stripped
+				&& tau::get(raw).is(tau::variable)
+				&& tau::get(raw).children_size() == 1
+				&& tau::get(raw).child_is(tau::var_name))
+			{
+				const std::string prefix =
+					tau::get(raw)[0].get_string() + ".";
+				auto is_member = [&prefix](tref el) {
+					const auto& e = tau::get(el);
+					return e.is(tau::variable)
+						&& e.child_is(tau::var_name)
+						&& e[0].get_string().starts_with(prefix);
+				};
+				trefs members;
+				for (tref m : rewriter::select_top<node>(in, is_member))
+					if (std::find(members.begin(), members.end(), m)
+						== members.end()) members.push_back(m);
+				const auto& w = tau::get(tau::trim(with));
+				const bool constant = w.is(tau::bf_f) || w.is(tau::bf_t);
+				const bool is_var = w.is(tau::variable)
+					&& w.children_size() == 1
+					&& w.child_is(tau::var_name);
+				if (!members.empty() && !constant && !is_var) {
+					print_error(code::invalid_argument,
+						"a tuple is replaced member by member: "
+						"replace it by 0, 1 or a variable of its type",
+						{{label::value, truncate_for_message(
+							tau::get(raw).to_str())}});
+					return nullptr;
+				}
+				for (tref m : members) {
+					// the member's path after the pattern's name
+					const std::string path = tau::get(m)[0]
+						.get_string().substr(prefix.size() - 1);
+					tref by = constant ? with : tau::get(tau::bf,
+						tau::get(tau::variable, tau::build_var_name(
+							w[0].get_string() + path)));
+					if (!add_change(m, tau::trim(typed_as(by,
+						tau::get(tau::bf, m), in_typed)))) return nullptr;
+				}
+				if (!members.empty()) continue;
+			}
 			// a pattern that does not occur in the input can never
 			// fire; say so instead of silently returning the input
 			// unchanged. A warning, not an error: substituting
@@ -2531,15 +2582,22 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 			return std::nullopt;
 		}
 		expanded_history_refs_.push_back(pos);
-		// Under `overflow off`, and for an entry that holds a node marked
-		// exact, also inside its tau constants (off_history_exact), the
-		// reference stays: make_cli splices the stored tree in its place
-		// (history_lookup). Any other entry under
-		// `overflow on` is read with the command, as devel reads it. The
-		// choice depends on the entry's tree alone, never on how, where or
-		// after what it was stored.
-		if (opt.overflow_off || off_history_exact<node>(H[pos]->get())) {
-			if (start == tau::cli) continue;
+		// A formula of the history stays a reference in a command:
+		// make_cli splices the stored tree in its place (history_lookup).
+		// It keeps its names, types and constants, which its printed text
+		// does not carry in every case (a name read under `charvar off`,
+		// the width of a binder), and its free variables stay free under
+		// the binders around it. So does any entry under `overflow off`,
+		// and one that holds a node marked exact, also inside its tau
+		// constants (off_history_exact). A stored bare call (a ref) under
+		// `overflow on` is read from its text with the command. The choice
+		// depends on the entry's tree alone, never on how, where or after
+		// what it was stored.
+		const bool exact = opt.overflow_off
+			|| off_history_exact<node>(H[pos]->get());
+		if (start == tau::cli
+			&& (exact || tau::get(H[pos]->get()).is(tau::wff))) continue;
+		if (exact) {
 			// A tau value a run reads (tau::spec) goes to its stream as
 			// text, never through make_cli: a reference left in it would
 			// reach the run raw. Printed as text the entry would lose
@@ -2553,6 +2611,20 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		// with every type written out: the text is parsed again, and
 		// an untyped variable would take the default type there
 		print_all_types_scope all_types;
+		// and as plain text, whatever the console shows: the escape codes
+		// of colours and highlighting would be read as part of the command
+		struct plain_text_scope {
+			bool highlighting = pretty_printer_highlighting;
+			bool indenting = pretty_printer_indenting;
+			plain_text_scope() {
+				pretty_printer_highlighting = false;
+				pretty_printer_indenting = false;
+			}
+			~plain_text_scope() {
+				pretty_printer_highlighting = highlighting;
+				pretty_printer_indenting = indenting;
+			}
+		} plain_text;
 		const std::string text = tau::get(H[pos]->get()).to_str();
 		out.replace(b, e - b, "(" + text + ")");
 	}

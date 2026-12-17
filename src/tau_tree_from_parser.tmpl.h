@@ -277,6 +277,34 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	// one warning per parse, whatever the number of nlang types written
 	bool nlang_warned = false;
 
+	// The history entries spliced in as stored trees (history_lookup), and
+	// the counter of the names that keep a binder apart from them.
+	std::unordered_set<tref> spliced;
+	size_t apart = 0;
+	// Whether @p body, a converted subtree, holds a spliced entry in which
+	// a variable is named @p name. Inference numbers the bound variables
+	// of an entry, so a name like x there is free; a fex or fall binder
+	// that keeps its name only makes a renaming apart needless.
+	auto spliced_uses = [&spliced](tref body, const std::string& name) {
+		if (spliced.empty()) return false;
+		auto named = [&name](tref k) {
+			const auto& t = get(k);
+			return t.is(var_name) && t.get_string() == name;
+		};
+		auto uses = [&spliced, &named](tref n) {
+			return spliced.contains(n)
+				&& rewriter::find_top<node>(n, named) != nullptr;
+		};
+		return rewriter::find_top<node>(body, uses) != nullptr;
+	};
+	// @p n with the var_name @p from replaced by @p to, outside the
+	// spliced entries
+	auto rename_outside = [&spliced](tref n, tref from, tref to) {
+		subtree_map<node, tref> change{ { from, to } };
+		auto in_entry = [&spliced](tref k) { return spliced.contains(k); };
+		return rewriter::replace_until<node>(n, change, in_entry);
+	};
+
 	auto transformer = [&](tref t, [[maybe_unused]] tref parent) {
 		if (m_ex(t)) return true; // already transformed
 		const auto& ptr = parse_tree::get(t); // get parse tree node
@@ -345,7 +373,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 		// q_vars transformation (ex x,y to ex x ex y)
 		auto process_quantifier_vars =
-			[&ptr, &m_get, &getx](type nt) -> tref
+			[&ptr, &m_get, &getx, &spliced_uses, &rename_outside, &apart]
+			(type nt) -> tref
 		{
 			const auto& q_vars = m_get(ptr.first());
 			const auto& expr = m_get(ptr.second());
@@ -353,6 +382,22 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			if (vars.empty()) // TODO (LOW) is this even reachable?
 				return getx(trefs{ q_vars.get(), expr.get() });
 			tref x = expr.only_child();
+			// A history entry spliced into the body keeps its free
+			// variables free: a binder of the same name is renamed apart
+			// (`ex x:sbf (x = 0 && %1)` with %1 holding `x:sbf = 1`), to
+			// a name the grammar cannot spell
+			for (tref& v : vars) {
+				const auto& vv = get(v);
+				if (!vv.is(variable) || !vv.has_child()
+					|| !vv[0].is(var_name)) continue;
+				const std::string name = vv[0].get_string();
+				if (!spliced_uses(x, name)) continue;
+				tref from = vv.first();
+				tref to = build_var_name(name + "#"
+					+ std::to_string(++apart));
+				x = rename_outside(x, from, to);
+				v = rename_outside(v, from, to);
+			}
 			for (size_t vi = 0; vi != vars.size(); ++vi) {
 				// create a new quantifier node with var and new
 				// children. Note the reversed order!
@@ -577,7 +622,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					tref stored = (*options.history_lookup)(ch[0]);
 					if (!stored) r.error(code::invalid_argument,
 						"the history reference cannot be used here");
-					else x = stored;
+					else x = stored, spliced.insert(stored);
 				}
 
 				// update io_context by stream's input_def or output_def

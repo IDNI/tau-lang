@@ -1427,6 +1427,139 @@ tref adt_flatten_rebuild(tref n, const trefs& new_kids, bool changed,
 	return tau::get_typed(t.get_type(), new_kids, ba_type);
 }
 
+// The pairs of a substitution (`s`) or instantiation (`i`) group, match and
+// replacement in turn. A tuple-typed match side (a variable of a tuple type,
+// or a member that is itself a tuple) stands for its members, as it does in
+// an equality: the pair becomes one pair per member, so that
+// `s x:K = 0 [x:K / 1]` means the same as the substitution written member by
+// member. The replacement is 0 or 1, which every member takes, or a
+// variable: a tuple of the same members, or one with no type, whose member
+// of the same path replaces each member. A member access whose head
+// has no type here (`x.a`, against an entry of the history that was
+// flattened earlier) is written as the flattened member is named (`x.a`, see
+// adt_flatten_build_flat_var), so that it can match it.
+template <NodeType node>
+result<tref> adt_flatten_rewrite_subst_group(tref n,
+		const adt_registry<node>& reg, const adt_scope_stack& scopes,
+		io_context<node>* ctx)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	const auto& t = tau::get(n);
+	const trefs kids = t.get_children();
+	// the `variable` right under a `bf` (an argument as parsed), or null
+	auto var_of = [](tref c) -> tref {
+		const auto& tc = tau::get(c);
+		if (!tc.is(tau::bf) || tc.children_size() != 1) return nullptr;
+		return tau::get(tc.first()).is(tau::variable) ? tc.first() : nullptr;
+	};
+	// `x.a` with no type here, as the flattened member `x.a`; null when
+	// @p c is no such member access
+	auto fold = [&reg, &scopes, &var_of](tref c) -> result<tref> {
+		result<tref> r;
+		tref v = var_of(c);
+		if (!v || !adt_flatten_find_child<node>(v, tau::member_path)
+			|| tau::get(tau::get(v).first()).is(tau::uconst_name))
+			return r.with_value(tref{ nullptr });
+		TAU_TRY(adt_resolution<node> res,
+			adt_resolve_var<node>(v, reg, scopes));
+		if (res.kind != adt_resolution<node>::k_not_adt)
+			return r.with_value(tref{ nullptr });
+		tref typed_node = adt_flatten_find_child<node>(v, tau::typed);
+		return r.with_value(tau::get(tau::bf,
+			adt_flatten_build_flat_var<node>(res.head,
+				adt_flatten_describe_var<node>(v), typed_node,
+				typed_node != nullptr)));
+	};
+	// a match or replacement that is no tuple, rewritten as any term
+	auto plain = [&](tref c) -> result<tref> {
+		result<tref> r;
+		TAU_TRY(tref f, fold(c));
+		if (!f) { TAU_TRY(f, adt_flatten_rewrite<node>(c, reg, scopes, ctx)); }
+		return r.with_value(f);
+	};
+	auto refuse = [&r](const std::string& msg, tref match, tref with)
+		-> result<tref>
+	{
+		return r.with_error(code::type_error, msg,
+			{{label::name, tau::get(match).to_str()},
+			 {label::value, tau::get(with).to_str()}});
+	};
+	const std::string by_member = "a tuple is replaced member by member: "
+		"replace it by 0, 1 or a variable of its type";
+	const std::string other_members =
+		"a tuple is replaced by a tuple of other members";
+	trefs out;
+	bool changed = false;
+	for (size_t i = 0; i + 1 < kids.size(); i += 2) {
+		poll_limits();
+		tref match = kids[i], with = kids[i + 1];
+		tref mv = var_of(match);
+		adt_resolution<node> res;
+		if (mv) { TAU_TRY(res, adt_resolve_var<node>(mv, reg, scopes)); }
+		if (!mv || res.kind != adt_resolution<node>::k_partial) {
+			TAU_TRY(tref fm, plain(match));
+			TAU_TRY(tref fw, plain(with));
+			changed = changed || fm != match || fw != with;
+			out.push_back(fm), out.push_back(fw);
+			continue;
+		}
+		changed = true;
+		// the replacement of each member, in the order of res.members
+		trefs reps;
+		const auto& wc = tau::get(with);
+		tref wcontent = wc.is(tau::bf) && wc.children_size() == 1
+			? wc.first() : nullptr;
+		if (wcontent && (tau::get(wcontent).is(tau::bf_f)
+				|| tau::get(wcontent).is(tau::bf_t))
+			&& !tau::get(wcontent).has_child())
+		{
+			reps.assign(res.members.size(), with);
+		} else if (tref wv = var_of(with); wv) {
+			TAU_TRY(adt_resolution<node> wres,
+				adt_resolve_var<node>(wv, reg, scopes));
+			if (wres.kind == adt_resolution<node>::k_partial) {
+				if (wres.members.size() != res.members.size())
+					return refuse(other_members, match, with);
+				for (size_t k = 0; k < res.members.size(); ++k) {
+					const auto& m = res.members[k];
+					const auto& wm = wres.members[k];
+					if (m.suffix != wm.suffix || !is_same_ba_type<node>(
+							m.base_type, wm.base_type))
+						return refuse(other_members, match, with);
+					reps.push_back(tau::get(tau::bf,
+						adt_flatten_build_flat_var<node>(wres.head,
+							wm.name, wm.base_type, true)));
+				}
+			} else if (wres.kind == adt_resolution<node>::k_not_adt
+				&& !adt_flatten_find_child<node>(wv, tau::typed)
+				&& !adt_flatten_find_child<node>(wv, tau::member_path)
+				&& !tau::get(tau::get(wv).first()).is(tau::uconst_name))
+			{
+				// a variable of no type takes the members' paths
+				// and types
+				const std::string base =
+					adt_flatten_describe_var<node>(wv);
+				for (const auto& m : res.members) {
+					std::string name = base;
+					for (size_t sid : m.suffix) name += "." + dict(sid);
+					reps.push_back(tau::get(tau::bf,
+						adt_flatten_build_flat_var<node>(wres.head,
+							name, m.base_type, true)));
+				}
+			} else return refuse(by_member, match, with);
+		} else return refuse(by_member, match, with);
+		for (size_t k = 0; k < res.members.size(); ++k) {
+			const auto& m = res.members[k];
+			out.push_back(tau::get(tau::bf, adt_flatten_build_flat_var<node>(
+				res.head, m.name, m.base_type, true)));
+			out.push_back(reps[k]);
+		}
+	}
+	if (!changed) return r.with_value(n);
+	return r.with_value(tau::get_typed(t.get_type(), out, t.get_ba_type()));
+}
+
 // Generic dispatch: quantifiers and `=`/`!=` are special-cased,
 // `variable` nodes are resolved/rewritten in place, rec_relation opens its
 // own scope (formals untouched, see adt_flatten_rewrite_rec_relation),
@@ -1544,6 +1677,11 @@ result<tref> adt_flatten_rewrite(tref root, const adt_registry<node>& reg,
 			}
 			case tau::rec_relation: {
 				TAU_TRY(value, adt_flatten_rewrite_rec_relation<node>(
+					n, reg, scopes, ctx));
+				break;
+			}
+			case tau::subst_group: case tau::inst_group: {
+				TAU_TRY(value, adt_flatten_rewrite_subst_group<node>(
 					n, reg, scopes, ctx));
 				break;
 			}
