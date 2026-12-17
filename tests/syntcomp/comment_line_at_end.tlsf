@@ -1,0 +1,13 @@
+// A line comment may end the file without a newline.
+INFO {
+  TITLE:       "line comment at the end"
+  DESCRIPTION: "the last line is a line comment without a newline"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { r; }
+  OUTPUTS { g; }
+  GUARANTEE { G g; }
+}
+// the end, without a newline
