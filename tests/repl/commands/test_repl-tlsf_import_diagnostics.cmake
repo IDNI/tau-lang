@@ -46,20 +46,26 @@ add_tlsf_diagnostic_test(unknown_commented
 	"line 10: unknown section MYSTERY: the MAIN of TLSF basic has INPUTS, OUTPUTS, INITIALLY, PRESET, REQUIRE, ASSUME, ASSERT and GUARANTEE \\(name=MYSTERY\\)")
 
 # A TLSF guarantee nested 5000 deep, `!(!(...g...))` on line 10 of a file
-# written here, has a parse tree far deeper than parse_tree_max_depth
-# (10000 levels), which the parser shaped with a stack frame per level and
-# overflowed the stack: it is refused with its line. The control, nested 100
-# deep, is imported.
+# written here, has a parse tree of tens of thousands of levels, which the
+# parser shapes with a stack frame per level. The depth limit follows the
+# stack of the reading thread, and `tau import-tlsf` reads on a stack of
+# 1 GiB (main.cpp), so the file is imported: a fixed limit of 10000 levels,
+# sized for 8 MiB, refused it. The refusal on a small stack is tested in
+# test_tau_tree_from_parser. Windows and wasm keep the fixed 16 MiB stack
+# they link. The control, nested 100 deep, is imported everywhere.
 foreach(_tlsf_depth 5000 100)
 	string(REPEAT "!(" ${_tlsf_depth} _tlsf_open)
 	string(REPEAT ")" ${_tlsf_depth} _tlsf_close)
 	file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/tlsf_nested_${_tlsf_depth}_deep.tlsf"
 		"INFO {\n  TITLE: \"Nested\"\n  DESCRIPTION: \"A guarantee nested ${_tlsf_depth} deep\"\n  SEMANTICS: Mealy\n  TARGET: Mealy\n}\nMAIN {\n  INPUTS { r; }\n  OUTPUTS { g; }\n  GUARANTEE { G (r -> ${_tlsf_open}g${_tlsf_close}); }\n}\n")
 endforeach()
-add_raw_repl_test(tlsf_import_diagnostics-nested_5000_deep_refused
-	"d=$(mktemp -d) && ${TAU_RUN} import-tlsf \"${CMAKE_CURRENT_BINARY_DIR}/tlsf_nested_5000_deep.tlsf\" -o \"$d/s.tau\"; r=$?; if [ -e \"$d/s.tau\" ]; then echo written; fi; rm -rf \"$d\"; echo exit=$r"
-	"^line 10: the TLSF file is too deep to be read: its parse tree has more than 10000 levels[^\n]*\nexit=1\n$"
-	FAIL_REGEX "${_tlsf_diag_fail}|core dumped" TIMEOUT 180 REQUIRES hostfs)
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	add_raw_repl_test(tlsf_import_diagnostics-nested_5000_deep_imported
+		"d=$(mktemp -d) && ${TAU_RUN} import-tlsf \"${CMAKE_CURRENT_BINARY_DIR}/tlsf_nested_5000_deep.tlsf\" -o \"$d/s.tau\"; r=$?; if [ -e \"$d/s.tau\" ]; then echo written; fi; rm -rf \"$d\"; echo exit=$r"
+		"written\nexit=0\n$"
+		FAIL_REGEX "too deep to be read|terminate called|Assertion|Aborted|Segmentation fault|core dumped"
+		TIMEOUT 300 REQUIRES hostfs)
+endif()
 add_raw_repl_test(tlsf_import_diagnostics-nested_100_deep_imported
 	"${TAU_RUN} import-tlsf \"${CMAKE_CURRENT_BINARY_DIR}/tlsf_nested_100_deep.tlsf\""
 	"g : bv\\[1\\] := out console\\."

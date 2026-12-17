@@ -2457,7 +2457,8 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	if (!parsed.found) return src; // make_cli reports it
 	// make_cli refuses a line nested too deep to shape
 	const std::optional<tref> shaped =
-		shaped_tree_within_depth<tau_parser>(parsed);
+		shaped_tree_within_depth<tau_parser>(parsed,
+			parse_tree_max_depth());
 	if (!shaped) return src;
 	std::vector<std::array<size_t, 2>> refs;
 	collect_formula_history_refs(*shaped, false, refs);
@@ -2653,13 +2654,14 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		}
 		return r.with_value(nullptr); // Unexpected eof, continue with reading input
 	}
-	// a line nested deeper than the parser shapes within the stack is
-	// refused, before any of its commands runs
+	// a line nested deeper than the parser shapes within the stack this
+	// thread has left is refused, before any of its commands runs
+	const size_t max_depth = parse_tree_max_depth();
 	const std::optional<tref> shaped =
-		shaped_tree_within_depth<tau_parser>(result);
+		shaped_tree_within_depth<tau_parser>(result, max_depth);
 	if (!shaped) {
 		error = true;
-		r.error(code::parse_error, parse_tree_too_deep_message());
+		r.error(code::parse_error, parse_tree_too_deep_message(max_depth));
 		r.print(err);
 		return r;
 	}
@@ -3600,7 +3602,8 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		// and a line nested too deep to shape is refused by make_cli
 		if (parsed.found && !filt_text->stopped()) {
 			const std::optional<tref> t =
-				shaped_tree_within_depth<tau_parser>(parsed);
+				shaped_tree_within_depth<tau_parser>(parsed,
+					parse_tree_max_depth());
 			if (t) {
 				collect_formula_history_refs(*t, false, refs);
 				collect_cli_command_spans(*t, commands);
