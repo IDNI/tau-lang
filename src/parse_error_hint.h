@@ -455,17 +455,31 @@ inline std::string classify_parse_error(const std::string& formula,
 	// letter (a command word or a name) or a '%' (a history reference) is
 	// taken for the start of such a command, and a '(' after a ':=' (the
 	// main formula after a definition, `sat f(x) := x.(f(y))`): at a digit
-	// (`sat x.1 = 0`), a '(' with no ':=' before it (`x.(a)`) or
-	// after a second '.' (`x..a`) the '.' was not meant to end a command,
-	// and a space would not mend the line.
+	// (`sat x.1 = 0`), a '(' with no ':=' before it in its command (`x.(a)`,
+	// `f(x) := x. x.(a)`) or after a second '.' (`x..a`) the '.' was not
+	// meant to end a command, and a space would not mend the line.
 	const auto starts_command = [](char c) {
 		return std::isalpha(static_cast<unsigned char>(c)) || c == '%';
+	};
+	const auto is_space = [](char c) {
+		return std::isspace(static_cast<unsigned char>(c)) != 0;
+	};
+	// Where the command (or definition) that holds the byte before @p end
+	// starts: after the last '.' before it with a space before or after
+	// it, which ends a command or a definition (tau.tgf cli, definitions).
+	const auto command_start = [&](size_t end) {
+		const std::string& t = live.text;
+		for (size_t k = std::min(end, t.size()); k-- > 0; )
+			if (t[k] == '.' && ((k + 1 < t.size() && is_space(t[k + 1]))
+				|| (k > 0 && is_space(t[k - 1])))) return k + 1;
+		return size_t{ 0 };
 	};
 	if (live.sure && located && !at_end && stop >= 2
 		&& stop < live.text.size() && live.text[stop - 1] == '.'
 		&& (starts_command(live.text[stop])
 			|| (live.text[stop] == '('
-				&& live.text.find(":=") < stop))
+				&& live.text.find(":=", command_start(stop - 1))
+					< stop))
 		&& live.text[stop - 2] != '.'
 		&& !std::isspace(static_cast<unsigned char>(live.text[stop - 2])))
 			return "the '.' at " + position(formula, stop - 1)

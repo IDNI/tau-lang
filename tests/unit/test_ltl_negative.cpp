@@ -391,6 +391,11 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		// a '(' after a definition starts its main formula
 		CHECK(at("sat f(x):=x.(f(y))", 12).starts_with(
 			"the '.' at 1:12 ends no command"));
+		CHECK(at("sat f(x):=x. g(x):=x.(g(y))", 21).starts_with(
+			"the '.' at 1:21 ends no command"));
+		// ... but not a ':=' in an earlier command or definition
+		CHECK(at("f(x):=x. sat x.(a) = 0", 15).empty());
+		CHECK(at("sat f(x):=x. x.(a) = 0", 15).empty());
 	}
 
 	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {

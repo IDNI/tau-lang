@@ -33,7 +33,7 @@ definitions[loosedot]  => (_ (rec_relation | input_def | output_def | type_def) 
 definitions[strictdot] => _ (rec_relation | input_def | output_def | type_def)
                           ((__ '.' _ | '.' __)
                            (rec_relation | input_def | output_def | type_def))*
-                          (__ '.' | '.' __).
+                          (__ '.' | '.' ws1).
 
 spec_multiline         => (_ spec_part _ '.')* _ spec_part [ _ '.' ] _ | _.
 spec_part              => rec_relation | input_def | output_def | type_def
@@ -314,6 +314,10 @@ comment                => '#' (printable | '\t' | (any & ~ascii))*
                                 ('\n' | '\r' | eof).
 __                     => space | comment | __ space | __ comment. # whitespace
 _                      => __ | null.                      # optional whitespace
+# A single space or comment, as after the last '.' of definitions on a REPL
+# line, where the white space that follows is spec's _: a '.' __ there could
+# split a long run of spaces between __ and _ in as many ways as it is long.
+ws1                    => space | comment.
 
 ################################################################################
 
@@ -510,7 +514,7 @@ fm_or_term     => wff | bf.
 
 # shaping of the parsed tree
 #
-@trim _, __.  # trim whitespace
+@trim _, __, ws1.  # trim whitespace
 
 # remove all terminals except those we need after parsing
 @trim all terminals except children of
