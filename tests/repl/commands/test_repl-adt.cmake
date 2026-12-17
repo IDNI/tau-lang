@@ -120,6 +120,18 @@ add_repl_test(adt-type_named_after_a_base_type-tau
 add_repl_test(adt-type_named_after_a_base_type-tuple
 	"type bv = {a: sbf}. sat x:bv[8] = {3}:bv[8]"
 	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+# nat and untyped are core's own type names, no pack lists them, and they are
+# refused as well; a type that is only named like them stays a new name.
+add_repl_test(adt-type_named_after_nat
+	"type nat = bv[8]. sat x:nat = 1"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_after_untyped
+	"type untyped = {a: sbf}. sat x:untyped = 0"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_like_nat
+	"type nats = bv[8]. valid x:nats = x:bv[8]"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 add_repl_test(adt-type_named_like_a_base_type
 	"type bvx = bv[8]. valid x:bvx = x:bv[8]"
 	"%1: T[\r\n]"
