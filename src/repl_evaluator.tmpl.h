@@ -2144,9 +2144,14 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		return pre_order<node>(n).apply_unique(do_untype);
 	};
 	const tref new_head = untyped(t[0].get());
+	// only a definition whose head has the hash of the new one can match
+	const size_t new_hash = definition_head_hash<node>(t[0].get());
 	size_t idx = 0;
-	while (idx < rr_defs.size() && !same_definition_head<node>(
-		untyped(tau::get(rr_defs[idx]->get())[0].get()), new_head)) ++idx;
+	while (idx < rr_defs.size() && (definition_head_hash<node>(
+			tau::get(rr_defs[idx]->get())[0].get()) != new_hash
+		|| !same_definition_head<node>(
+			untyped(tau::get(rr_defs[idx]->get())[0].get()), new_head)))
+				++idx;
 	if (idx == rr_defs.size()) rr_defs.push_back(tau::geth(def));
 	else rr_defs[idx] = tau::geth(def);
 	formals_guard.stored = true;

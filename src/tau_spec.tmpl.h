@@ -150,20 +150,32 @@ result<tref> tau_spec<node>::build() {
 		for (tref def : added_defs) spec_defs.push_back(def);
 	}
 	// A later function or predicate definition of the same head, up to the
-	// names of its parameters, replaces the earlier one in place.
-	for (size_t i = 0; i < spec_defs.size(); ++i) {
-		const tref head = tau::get(spec_defs[i])[0].get();
-		if (!tau::get(spec_defs[i]).is(tau::rec_relation)) continue;
-		for (size_t j = i + 1; j < spec_defs.size(); ) {
-			const auto& e = tau::get(spec_defs[j]);
-			if (e.is(tau::rec_relation)
-				&& same_definition_head<node>(e[0].get(), head))
-			{
-				spec_defs[i] = spec_defs[j];
-				spec_defs.erase(spec_defs.begin()
-					+ static_cast<std::ptrdiff_t>(j));
-			} else ++j;
+	// names of its parameters, replaces the earlier one in place. The heads
+	// are found by their hash, so each is compared with the kept heads of
+	// its own hash only, not with every other definition.
+	{
+		trefs kept;
+		std::unordered_multimap<size_t, size_t> by_hash;
+		for (tref def : spec_defs) {
+			const auto& d = tau::get(def);
+			if (!d.is(tau::rec_relation)) {
+				kept.push_back(def);
+				continue;
+			}
+			const size_t hash = definition_head_hash<node>(d[0].get());
+			const auto range = by_hash.equal_range(hash);
+			auto same = range.second;
+			for (auto it = range.first; it != range.second; ++it)
+				if (same_definition_head<node>(tau::get(
+					kept[it->second])[0].get(), d[0].get()))
+						{ same = it; break; }
+			if (same != range.second) kept[same->second] = def;
+			else {
+				by_hash.emplace(hash, kept.size());
+				kept.push_back(def);
+			}
 		}
+		spec_defs = std::move(kept);
 	}
 	if (spec_defs.size()) spec = tau::get(tau::spec,
 		tau::get(tau::definitions, spec_defs), main);

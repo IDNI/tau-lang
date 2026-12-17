@@ -65,3 +65,24 @@ add_repl_test(def_rule_order-self_call_at_fixed_index
 	"valid p[n]() := F. p[0]() := p[0](). p[0]()."
 	"unresolved function or predicate symbol|oscillates without reaching"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|[Aa]ssertion|terminate called")
+
+# Registering a definition looked for its head among all the registered ones,
+# untyping each of them again: the cost of n definitions grew with n squared,
+# in the registry, in the REPL's own list and in the check of the new
+# definition. The heads are found by a hash now. 600 predicates took many
+# seconds before; the answers are the ones of a short session.
+set(_many_definitions "")
+foreach(i RANGE 1 600)
+	string(APPEND _many_definitions "d${i}(x) := T. ")
+endforeach()
+add_repl_test(def_rule_order-many_definitions_register_in_linear_time
+	"${_many_definitions}n d1(0) && d600(0)" "%1: T[\r\n]"
+	NO_TRACE TIMEOUT 120 FAIL_REGEX "%1: F|UNKNOWN|[Aa]ssertion|terminate called")
+# Control: a definition of one of those heads, up to its parameter's name,
+# still replaces it in place, and the others keep their rule.
+add_repl_test(def_rule_order-control_many_definitions_redefine_one_head
+	"${_many_definitions}d300(y) := F. n d300(0) || d299(0)" "%1: T[\r\n]"
+	NO_TRACE TIMEOUT 120 FAIL_REGEX "UNKNOWN|[Aa]ssertion|terminate called")
+add_repl_test(def_rule_order-control_many_definitions_redefined_head_is_false
+	"${_many_definitions}d300(y) := F. n d300(0)" "%1: F[\r\n]"
+	NO_TRACE TIMEOUT 120 FAIL_REGEX "%1: T|UNKNOWN|[Aa]ssertion|terminate called")
