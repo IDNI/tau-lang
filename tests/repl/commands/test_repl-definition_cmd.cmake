@@ -802,3 +802,26 @@ add_repl_test(temporal_word_prefixed_name-in_definition_body
 add_repl_test(temporal_word_prefixed_name-history_store
 	"k(x) := x = 0. Ok(x) := x = 1. Ok(1)"
 	"%1: Ok\\(1\\)" FAIL_REGEX "once|reserved|Error")
+
+# A function definition is listed with its return type. Type inference takes
+# the annotation off the head and keeps it in the head's nodes, so a listing
+# without it (`f() := 1.`) reads back as a function of type tau.
+add_repl_test(def_function_return_type_echoed
+	"f():bv[2] := 1" "\\[1\\] f\\(\\):bv\\[2\\] := 1\\."
+	FAIL_REGEX "f\\(\\) := 1|Error" NO_TRACE REQUIRES bv)
+add_repl_test(def_function_return_type_listed
+	"f():bv[2] := 1. defs" "Definitions:\n *\\[1\\] f\\(\\):bv\\[2\\] := 1\\."
+	FAIL_REGEX "f\\(\\) := 1|Error" NO_TRACE REQUIRES bv)
+add_repl_test(def_function_sbf_return_type_listed
+	"g(x):sbf := x'. defs" "\\[1\\] g\\(x\\):sbf := x'\\."
+	FAIL_REGEX "g\\(x\\) := x'|Error" NO_TRACE)
+# a tau function shows its type only where its body is a reference, which
+# without the type defines a predicate
+add_repl_test(def_function_tau_return_type_listed
+	"h(x):tau := x. k(x):tau := h(x). defs"
+	"\\[1\\] h\\(x\\) := x\\.\n *\\[2\\] k\\(x\\):tau := h\\(x\\)\\."
+	FAIL_REGEX "k\\(x\\) := h\\(x\\)|Error" NO_TRACE)
+# control: a predicate and an untyped tau function keep their listing
+add_repl_test(def_function_return_type_control_predicate
+	"p(x) := x = 0. defs" "\\[1\\] p\\(x\\) := [(]?x = 0[)]?\\."
+	FAIL_REGEX "p\\(x\\):|Error" NO_TRACE)
