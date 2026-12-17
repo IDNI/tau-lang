@@ -225,6 +225,18 @@ add_raw_repl_test(compile_verb-gen_view_ignores_retired_bounds
 	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && TAU_LTL_MEALY_MAX_STATES=0 TAU_LTL_MEALY_MAX_EDGES=0 ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && ls \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 	"main.cpp" FAIL_REGEX "Error|Mealy view|does not decide|unsupported"
 	REQUIRES hostfs ltlsynt bv)
+# The program carries the view only if it has at most compile-max-table-edges
+# edges: a bound of 0 makes it solve each step as `run` does, and a warning
+# says why. The control (the default bound) carries the table and says
+# nothing of the kind.
+add_raw_repl_test(compile_verb-gen_view_above_table_edges_warns
+	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && ${TAU_RUN} --compile-max-table-edges 0 gen \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+	"compile-max-table-edges is 0, so the program follows `run`.*SOLVING"
+	REQUIRES hostfs ltlsynt bv)
+add_raw_repl_test(compile_verb-gen_view_within_table_edges_is_silent
+	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q 'table_step_provider<node_t>>(' \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
+	"TABLE" FAIL_REGEX "compile-max-table-edges|follows `run`"
+	REQUIRES hostfs ltlsynt bv)
 add_raw_repl_test(compile_verb-gen_view_default_bounds
 	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && ls \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 	"main.cpp" FAIL_REGEX "Error|Mealy view|does not decide|unsupported"

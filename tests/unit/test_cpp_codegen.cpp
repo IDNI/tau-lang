@@ -176,6 +176,23 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 		CHECK(codegen_detail::edge_cubes("(0|1").has_error());
 	}
 
+	// The bound on a table's size counts the edges the table holds: one per
+	// cube of a guard, not one per HOA edge.
+	TEST_CASE("table_edge_count counts one edge per cube of a guard") {
+		hoa_automaton a;
+		a.num_states = 2;
+		a.aps = {"i0", "i1", "o"};
+		a.edges.resize(2);
+		a.edges[0].push_back(hoa_edge{"0&1 | !0&2", 1, false});
+		a.edges[0].push_back(hoa_edge{"!0&!2", 0, false});
+		a.edges[1].push_back(hoa_edge{"0&1", 0, false});
+		a.state_accepting = {false, false};
+		CHECK(codegen_detail::table_edge_count(a) == 4);
+		// control: guards of one cube each count as the HOA edges do
+		a.edges[0][0].guard_label = "0&1";
+		CHECK(codegen_detail::table_edge_count(a) == 3);
+	}
+
 	// Regression guard: flat conjunctions must keep emitting exactly what they
 	// did before the consolidation.
 	TEST_CASE("[LG4-03] flat conjunctive guards unchanged") {

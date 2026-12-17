@@ -758,8 +758,7 @@ result<ltl_aba_solution<Node>> bit_machine(const std::string& spec_src) {
 					"a table writes its bits in the pack's bit type, "
 					"which is not bv[1]",
 					{{label::name, get_var_name<Node>(v)}});
-		size_t edges = 0;
-		for (const auto& es : sol.aut.edges) edges += es.size();
+		const size_t edges = codegen_detail::table_edge_count(sol.aut);
 		if (compile_max_table_edges == 0 || edges > compile_max_table_edges)
 			return r.with_error(code::unsupported_operation,
 				"the machine has more edges than compile-max-table-edges",
@@ -1056,15 +1055,30 @@ result<codegen_result> gen_spec(
 			const bool revises = std::ranges::any_of(run_outputs,
 				[](const auto& o) { return o.first == "u"
 					&& o.second == get_ba_type_id<Node>(tau_type<Node>()); });
-			size_t edges = 0;
-			if (run.cached_solution)
-				for (const auto& es : run.cached_solution->aut.edges)
-					edges += es.size();
+			// the edges of the table, one per cube of a guard
+			const size_t edges = run.cached_solution
+				? codegen_detail::table_edge_count(
+					run.cached_solution->aut) : 0;
 			const size_t max_edges = compile_max_table_edges;
 			if (run.plays_data_game() && run.cached_solution && !revises
 				&& max_edges > 0 && edges <= max_edges)
 					sol = run.cached_solution;
-			else solves_each_step = true;
+			else {
+				solves_each_step = true;
+				// `run` plays a machine the program does not carry: the
+				// program solves as `run` does, and the user is told why.
+				if (run.plays_data_game() && run.cached_solution) {
+					const char* why = revises
+						? "the spec revises itself through `u`"
+						: max_edges == 0
+						? "compile-max-table-edges is 0"
+						: "the machine has more edges than "
+							"compile-max-table-edges";
+					r.warning(verb + ": " + why + ", so the program "
+						"follows `run`",
+						{{label::value, std::to_string(edges)}});
+				}
+			}
 		}
 		r.merge(std::move(run_r));
 		if (!sol && !solves_each_step) {
