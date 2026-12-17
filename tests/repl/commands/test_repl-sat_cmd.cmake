@@ -958,6 +958,11 @@ add_repl_test(sat_cmd-constants_keep_their_own_definitions_two_names
 	"sat ${_own_defs_zero} & { g(x:sbf) := x = 1. G g(o1[t]:sbf) }:tau != 0"
 	": F[\r\n]" NO_TRACE
 	FAIL_REGEX "${_own_defs_fail}|: T[\r\n]" REQUIRES ltlsynt sbf)
+# the same with two input-free constants of no argument: f() is T in the
+# first and F in the second, so their meet is 0, not T & T
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_input_free
+	"n {f() := T. f()}:tau & {f() := F. f()}:tau" "%1[^\r\n]*: 0[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: 1[\r\n]" TIMEOUT 60)
 # Both constants rename: a defines f and g, b defines f and reads the
 # session's g. The two mains are the same tree, so a rename of the first
 # must not be handed to the second: b keeps its f (o1 = 1) and the session's
