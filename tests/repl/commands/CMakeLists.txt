@@ -7,6 +7,7 @@ include(test_repl-version_cmd.cmake)
 include(test_repl-clear_cmd.cmake)
 include(test_repl-help_cmd.cmake)
 include(test_repl-help_extended_cmd.cmake)
+include(test_repl-help_examples.cmake)
 
 # options commands
 
