@@ -48,7 +48,11 @@ result<void> qlt_bind_options(options_repository& repo) {
 	result<void> r;
 	const option_hook hook = ba_option_hook([] {
 		tree<node>::clear_caches(); });
-	TAU_TRY_VOID(repo.bind("qlt-t3-cap", qlt_t3_encoding_cap, hook));
+	// 0 reads 30 (qlt_t3_encoding_cap_effective); a value above 30 is
+	// refused rather than run as 30, so the value `get` shows is the one
+	// in force.
+	TAU_TRY_VOID(repo.bind("qlt-t3-cap", qlt_t3_encoding_cap,
+		ranged_count_codec{ 0, 30 }, hook));
 	TAU_TRY_VOID(repo.bind("qlt-const-output-max", qlt_const_output_max,
 		hook));
 	TAU_TRY_VOID(repo.bind("qlt-cells-budget", qlt_cells_budget, hook));

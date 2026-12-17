@@ -5399,8 +5399,8 @@ caps `--bv-defelim-max-clauses`, `--bv-defelim-max-atoms`,
 `--bv-defelim-max-subset` and `--bv-defelim-max-rounds` (flattened clauses
 per conjunct, guard atoms per propositional check, clause-subset size and
 rounds per block; defaults 16, 18, 4 and 256, `0` = unlimited except for
-the atoms, which stop at 30), `--bv-quantifier-free-decision` (decide a
-closed bitvector formula whose binders are all of one kind quantifier-free,
+the atoms, where `0` = 30 and a value above 30 is refused),
+`--bv-quantifier-free-decision` (decide a closed bitvector formula whose binders are all of one kind quantifier-free,
 on by default), `--bv-blasting-max-nodes` (the BDD nodes one predicate
 blasting may build before it declines; 500000 by default, `0` = unlimited),
 `--bv-bitblast-max-width` (the widest bitvector a question may hold to be
@@ -5729,20 +5729,18 @@ The other session options are counts. They take a number through
 `set <option> <n>`. A number past what a count can hold is refused, never
 wrapped. `time-limit` and `memory-limit` store a larger value as their ceiling,
 `ltl-fixed-step-split-max-bits` refuses a value above 16,
-`ltl-max-game-aps` one above 30, and
+`ltl-max-game-aps`, `qlt-t3-cap` and `bv-defelim-max-atoms` one above 30, and
 `tref-budget-soft` one outside 1 to 100. `0` means unlimited, except where
 the entry below says otherwise: `spec-size-warn` reads `0` as off,
 `ba-decision-pins` as none, `gc-min-size` as no floor,
-`ltl-max-game-aps` as 30,
+`ltl-max-game-aps`, `qlt-t3-cap` and `bv-defelim-max-atoms` as 30,
 `ltl-self-check-steps` as no check,
 `compile-max-table-edges`
 as none, and `bv-max-width` as 65535.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
-reads its variable `TAU_<NAME>` at start, and `get` shows the stored value.
-That is the value in force, except for two options, which show a value
-past their ceiling as it was given while the engine uses the ceiling:
-`qlt-t3-cap` (30) and `bv-defelim-max-atoms` (30).
+reads its variable `TAU_<NAME>` at start, and `get` shows the stored value,
+which is the value in force.
 The counts:
 
 * `block-max-splits`: per-block Boole-decomposition split budget in
@@ -6028,7 +6026,8 @@ it is read, and drop its binder, before the case split. On by default.
 and `bv-defelim-max-rounds`: the caps of that elimination, on the flattened
 clauses per conjunct, the guard atoms per propositional check, the
 clause-subset size and the rounds per block. 16, 18, 4 and 256 by default,
-0 = unlimited, except for the atoms, which stop at 30.
+0 = unlimited, except for the atoms, where 0 = 30 and a value above 30 is
+refused.
 * `bv-quantifier-free-decision`: decide a closed bitvector formula whose
 binders are all of one kind without quantifiers. On by default.
 * `bv-blasting-max-nodes`: the BDD nodes one predicate blasting may build

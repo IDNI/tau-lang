@@ -184,5 +184,20 @@ add_repl_test(set_cmd-ltl_max_game_aps_refused_keeps_value
 	"outside 0\\.\\.30.*ltl-max-game-aps: *12" NO_FAIL_REGEX)
 add_repl_test(set_cmd-ltl_max_game_aps_in_range
 	"set ltl-max-game-aps 30. get ltl-max-game-aps" "ltl-max-game-aps: *30")
+# qlt-t3-cap and bv-defelim-max-atoms are clamped to 30 where they are used,
+# so a larger value is refused, and 0 shows as 0 (read as 30), not unlimited
+add_repl_test(set_cmd-qlt_t3_cap_above_30
+	"set qlt-t3-cap 100. get qlt-t3-cap"
+	"outside 0\\.\\.30.*qlt-t3-cap: *20" NO_FAIL_REGEX REQUIRES qlt)
+add_repl_test(set_cmd-qlt_t3_cap_zero_and_in_range
+	"set qlt-t3-cap 0. get qlt-t3-cap. set qlt-t3-cap 30. get qlt-t3-cap"
+	"qlt-t3-cap: *0[\r\n].*qlt-t3-cap: *30" NO_FAIL_REGEX REQUIRES qlt)
+add_repl_test(set_cmd-bv_defelim_max_atoms_above_30
+	"set bv-defelim-max-atoms 100. get bv-defelim-max-atoms"
+	"outside 0\\.\\.30.*bv-defelim-max-atoms: *18" NO_FAIL_REGEX REQUIRES bv)
+add_repl_test(set_cmd-bv_defelim_max_atoms_zero_and_in_range
+	"set bv-defelim-max-atoms 0. get bv-defelim-max-atoms. set bv-defelim-max-atoms 30. get bv-defelim-max-atoms"
+	"bv-defelim-max-atoms: *0[\r\n].*bv-defelim-max-atoms: *30"
+	NO_FAIL_REGEX REQUIRES bv)
 add_repl_test(set_cmd-tref_budget_soft_in_range
 	"set tref-budget-soft 50. get tref-budget-soft" "tref-budget-soft: *50")
