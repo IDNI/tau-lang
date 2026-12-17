@@ -10228,7 +10228,22 @@ interpreter<node>::admissible_outputs(size_t max_results)
 	TAU_TRY(const bool initial_ok, calculate_initial_spec());
 	if (!initial_ok) return r.with_assert_check_error(code::internal_error,
 		"Failed to calculate initial spec");
-	if (step_spec.empty()) return r.with_assert_check_value(results);
+	if (step_spec.empty()) {
+		// A data game or table run keeps its constraints in its provider,
+		// so step_spec is empty by construction. An empty answer would
+		// claim no output is admissible; asking the provider for a step
+		// here would advance the strategy's state.
+		if (provider_ && !std::dynamic_pointer_cast<
+			solve_step_provider<node>>(provider_))
+		{
+			return r.with_error(code::unsupported_operation,
+				"the admissible outputs of a run played by a data "
+				"game or a table are the strategy's choice at each "
+				"step and cannot be listed; use step to get the "
+				"strategy's output");
+		}
+		return r.with_assert_check_value(results);
+	}
 
 	// Build the working spec form from step_spec, also substituting memory
 	// (mirrors step()'s line 515-520 update_to_time_point + replace).
