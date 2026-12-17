@@ -156,11 +156,23 @@ TEST_CASE("384-bit inverse, arithmetic one, Boolean top and zero-input drift") {
 	for (int i = 0; i < 191; ++i) inverse += "10";
 	inverse += "11";
 	CHECK(p->next(z, {}) == fields{{"o8", inverse}});
-	auto w = p->check({{"o8", one}}, top);
+	fields weight{{"o8", one}};
+	auto w = p->check(weight, top);
 	REQUIRE(w);
 	CHECK_FALSE(w->holds);
 	CHECK(w->tick == 1);
 	CHECK_FALSE(w->pulse);
+	// Both observation paths must include the drift even without inputs.
+	auto observer = bv_observer::compile(*p, weight);
+	auto monitor = bv_monitor::compile(*p, {weight});
+	REQUIRE(observer);
+	REQUIRE(monitor);
+	auto a = observer->next(observer->initial().state, {});
+	auto b = monitor->next(monitor->initial().state, {});
+	REQUIRE(a);
+	REQUIRE(b);
+	CHECK(a->value == zero);
+	CHECK(b->values == std::vector<std::string>{zero});
 }
 
 TEST_CASE("Unsupported shapes give no verdict") {

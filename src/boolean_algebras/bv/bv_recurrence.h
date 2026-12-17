@@ -173,6 +173,15 @@ private:
 		for (const auto& r : m) y.push_back(dot(r, x, w));
 		return y;
 	}
+	// With z = x - seed, the recurrence is z' = A z + B u + reset_drift().
+	row reset_drift() const {
+		row x = seed;
+		x.resize(seed.size() + input_ids.size());
+		x.emplace_back(1);
+		auto drift = apply(step, x, width);
+		for (size_t i = 0; i < seed.size(); ++i) drift[i] = drift[i] - seed[i];
+		return drift;
+	}
 	static row left(const row& x, const matrix& m, size_t w) {
 		row y(m.front().size());
 		if (w <= 64) {
@@ -265,11 +274,7 @@ inline std::optional<bv_recurrence::invariant_result> bv_recurrence::check(
 	if (!decode(weights, state_ids, r, width) || !valid(target, width)) return {};
 	if ((dot(r, seed, width) - word(target)).nonzero(width)) return invariant_result{false};
 	const size_t n = seed.size();
-	row zero = seed;
-	zero.resize(n + input_ids.size());
-	zero.emplace_back(1);
-	auto drift = apply(step, zero, width);
-	for (size_t i = 0; i < n; ++i) drift[i] = drift[i] - seed[i];
+	const auto drift = reset_drift();
 	// r = L*A^j. Test the zero-input drift before the independent
 	// impulses. Cayley-Hamilton over Z/(2^w) covers all later powers.
 	for (size_t j = 0; j < n; ++j) {

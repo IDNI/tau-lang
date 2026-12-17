@@ -52,11 +52,7 @@ inline std::optional<bv_observer> bv_observer::compile(
 	o.reset = initial.bits(p.width);
 
 	// Center at the reset. H[j] = L A^j [B | A seed + c - seed].
-	row x = p.seed;
-	x.resize(n+m);
-	x.emplace_back(1);
-	auto drift = plan::apply(p.step, x, p.width);
-	for (size_t i = 0; i < n; ++i) drift[i] = drift[i] - p.seed[i];
+	const auto drift = p.reset_drift();
 	matrix h;
 	for (size_t j = 0; j <= 2*n; ++j) {
 		auto t = plan::left(r, p.step, p.width);

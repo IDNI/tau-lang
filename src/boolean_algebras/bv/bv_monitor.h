@@ -117,11 +117,7 @@ inline std::optional<bv_monitor> bv_monitor::build(const plan& p,
 	// K spans displacements after arbitrary sequences of applied steps.
 	// A hold contributes no new displacement. The drift is a generator
 	// even with no input streams.
-	row x = p.seed;
-	x.resize(n+m);
-	x.emplace_back(1);
-	auto drift = plan::apply(p.step, x, w);
-	for (size_t i = 0; i < n; ++i) drift[i] = drift[i] - p.seed[i];
+	const auto drift = p.reset_drift();
 	auto zero = [w](const row& v) {
 		return std::none_of(v.begin(), v.end(), [w](const word& a) { return a.nonzero(w); });
 	};
