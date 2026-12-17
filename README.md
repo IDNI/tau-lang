@@ -1888,10 +1888,15 @@ neither the result nor the formulas it was derived from, through the
 entries it names, read at a relative step other than `t`: a read ahead
 `x[t+k]` or back `x[t-k]` (also in a definition called there) refuses
 it, and so does a formula typed alone that names such an entry; type the
-formula again instead. Over infinite traces such an entry is refused in a
-definition and in a value a run reads too. A verdict `T` or `F` is never refused, and over
-finite traces, or in a formula with `A`, `E` or `-`, nothing is refused;
-listing or printing an entry never is. A read `x[t-k]` at a step `t < k` reads a step before
+formula again instead. A `T` or `F` such a command stored is refused
+alike: `n` may fold to `F` a formula that reads back and that the rule
+below does not decide. Over infinite traces such an
+entry is refused in a value a run reads too, and in a definition, even one
+that nothing decides or runs. The verdict `T` or `F` that `sat`, `unsat`,
+`valid`, `realizable` or `unrealizable` stored was decided from step 0
+already and is never refused, and over finite traces, or in a formula or
+a definition with `A`, `E` or `-`, nothing is refused; listing or printing
+an entry never is. A read `x[t-k]` at a step `t < k` reads a step before
 step 0, which does not exist: a *missing sample*. The rule for it: each
 comparison as written gets, at each step where it reads a missing sample,
 one truth value of its own, the same wherever a temporal operator visits
