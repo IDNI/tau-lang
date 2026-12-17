@@ -1347,22 +1347,63 @@ static result<tref> decided_condition(tref cond) {
 	return r.with_value(d);
 }
 
-// The refusal of a set of programs @p x whose formula, with its definitions
-// applied, reads a stream at a fixed step before step 0, else nothing. A
-// program of the set plays its specification from step 0, so the set is
-// anchored there, as a specification is, and such a read is refused as
-// there (stream_before_start_message): no program plays that step. The
-// emptiness of a set is no zero test of a constant of type tau, whose past
-// the system chooses. A constant compared inside the formula keeps its own
-// reading: select_top does not look inside a constant.
+// The literal of the set of programs, or formula of type tau, @p x that
+// holds a constant of type tau, with its definitions applied, else
+// nullptr: its main @p m (expanded_main of @p x), or one in a constant of
+// its set expression. A literal is a plain specification, and the
+// compilation of the set refuses one that holds such a constant
+// (prepare_literal); the decisions that read the main or the expression
+// must refuse it alike. A comparison of tau constants inside a literal is
+// decided as it is read and leaves none.
 template <typename... BAs>
 requires BAsPack<BAs...>
-static result<void> set_read_before_start_refusal(const tau_ba<BAs...>& x) {
+static tref literal_with_nested_tau(const tau_ba<BAs...>& x, tref m) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	auto is_tau_constant = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is_ba_constant() && is_spec_type<node>(t.get_ba_type());
+	};
+	if (m && tau::get(m).find_top(is_tau_constant)) return m;
+	tref t = element_term_tree(x);
+	if (!t) return nullptr;
+	// the constants of the expression are its literals
+	for (tref c : tau::get(t).select_top(is_tau_constant)) {
+		auto cst = tau::get(c).get_ba_constant();
+		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst))
+			if (tref l = literal_with_nested_tau<BAs...>(*e,
+				expanded_main(*e))) return l;
+	}
+	return nullptr;
+}
+
+// The refusal of a set of programs @p x that the compilation of the set
+// refuses (prepare_literal) before it decides it, else nothing:
+// - a literal that holds a constant of type tau (literal_with_nested_tau).
+//   The zero test of the set, its `= 1` and its realizability give the
+//   same refusal, and none reads the constant as a formula of its own.
+// - a formula, with its definitions applied, that reads a stream at a
+//   fixed step before step 0. A program of the set plays its
+//   specification from step 0, so the set is anchored there, as a
+//   specification is, and such a read is refused as there
+//   (stream_before_start_message): no program plays that step. The
+//   emptiness of a set is no zero test of a constant of type tau, whose
+//   past the system chooses. A constant compared inside the formula keeps
+//   its own reading: select_top does not look inside a constant.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static result<void> set_literal_refusal(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	result<void> r;
 	if (!x.is_program_set()) return r;
 	tref m = expanded_main(x);
+	if (tref l = literal_with_nested_tau<BAs...>(x, m))
+		return r.with_error(code::unsupported_operation,
+			std::string("a program-set literal is a plain specification; "
+				"this one holds ")
+				+ std::string(messages::program_set_nested_tau),
+			{{label::value, truncate_for_message(tau::get(l).to_str())}});
 	if (!m) return r;
 	for (tref v : tau::get(m).select_top(is_child<node, tau::io_var>))
 		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
@@ -1411,7 +1452,7 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 	if (result<bool> r;
 		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	if (result<bool> r; !r.merge_ok(
-		tau_ba_detail::set_read_before_start_refusal(*this))) return r;
+		tau_ba_detail::set_literal_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is empty or not
 	// according to the constant's value: deciding it with a value chosen
 	// for it alone answers another question. Where no condition on the
@@ -1509,7 +1550,7 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	if (result<bool> r;
 		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	if (result<bool> r; !r.merge_ok(
-		tau_ba_detail::set_read_before_start_refusal(*this))) return r;
+		tau_ba_detail::set_literal_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is every program or
 	// not according to the constant's value: it is one exactly when its
 	// complement is empty, a condition that is a verdict only when it is
