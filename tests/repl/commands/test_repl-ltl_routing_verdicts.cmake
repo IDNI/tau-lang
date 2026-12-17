@@ -90,6 +90,20 @@ add_repl_test(ltl_routing-witness_atoms_as_written
 	"set ltl-witness on. realizable (G (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F (o1[t]:bv[1] = 1))"
 	"p[0-9] := o1\\[t\\]:bv\\[1\\] = 1\n"
 	FAIL_REGEX "Error|p[0-9] := [^\n]*'" NO_TRACE REQUIRES ltlsynt)
+# The counter-strategy shows only with an UNREALIZABLE verdict: ltlsynt
+# finds one on the abstraction of F i[t] <= i[t-1] (the byte rising for
+# ever, which no byte can do), and the data game answers T.
+add_repl_test(ltl_routing-witness_none_for_a_realizable_verdict
+	"set ltl-witness on. realizable F i[t]:bv[8] <= i[t-1]"
+	"(^|\n)%1: T(\r?\n|$)"
+	FAIL_REGEX "Error|UNKNOWN|ENV COUNTER-STRATEGY|HOA: v1|Segmentation|core dumped|Assertion"
+	NO_TRACE REQUIRES ltlsynt bv)
+# CONTROL: an unrealizable formula still prints its counter-strategy.
+add_repl_test(ltl_routing-witness_printed_for_an_unrealizable_verdict
+	"set ltl-witness on. realizable F(i1[t]:bv[1] = 0 && o1[t]:bv[1] = 1)"
+	"ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n.*%1: F|%1: F.*ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n"
+	FAIL_REGEX "Error|UNKNOWN|%1: T|Segmentation|core dumped|Assertion"
+	NO_TRACE REQUIRES ltlsynt bv)
 
 # Over finite traces a negated conjunction of temporal clauses stays whole,
 # and its value past the end of the trace is read through the conjunction.

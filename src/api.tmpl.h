@@ -2716,7 +2716,12 @@ result<bool> api<node>::realizable(tref fm) {
 /** @internal @copydoc api::decide_realizable @endinternal */
 template <NodeType node>
 result<bool> api<node>::decide_realizable(tref fm) {
-	return with_budget<node>([&] {
+	// ltl-export-strategy exports the strategies a T rests on, and the
+	// self-check below can still withdraw a T the decision gave: the
+	// decisions inside leave their strategies to this scope, which exports
+	// them with the verdict returned here, a T only.
+	strategy_export_scope exports;
+	auto final_verdict = with_budget<node>([&] {
 		result<bool> r;
 		// The verdict joins the report the prefix left in r.
 		auto adopt = [&r](result<bool>&& verdict) -> result<bool> {
@@ -2887,6 +2892,9 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		keep_sat(verdict);
 		return checked(no_input_loss(std::move(verdict)));
 	});
+	if (final_verdict.has_value() && final_verdict.value())
+		exports.commit(final_verdict.report());
+	return final_verdict;
 }
 
 template <NodeType node>
@@ -3127,7 +3135,10 @@ template <NodeType node>
 result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 	tref program)
 {
-	return with_budget<node>([&] {
+	// As in decide_realizable: the strategies wait for the verdict the
+	// self-check below leaves.
+	strategy_export_scope exports;
+	auto final_verdict = with_budget<node>([&] {
 		result<bool> r;
 		// the specification as written: the check runs the program `run`
 		// makes of it
@@ -3217,6 +3228,9 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 			std::move(verdict), pipeline_gives_no_verdict));
 		return r.with_assert_check_value(v);
 	});
+	if (final_verdict.has_value() && final_verdict.value())
+		exports.commit(final_verdict.report());
+	return final_verdict;
 }
 
 // sat() after its simplify/flatten prefix. realizable() has already paid

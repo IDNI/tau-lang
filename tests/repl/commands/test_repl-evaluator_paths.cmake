@@ -276,6 +276,16 @@ add_raw_repl_test(evaluator_paths-ltl_export_strategy_none_when_unrealizable
 add_raw_repl_test(evaluator_paths-ltl_export_strategy_written_when_realizable
 	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G (o1[t]:bv[8] >= i1[t]:bv[8]) && F (o1[t]:bv[8] = 255)' > \"$d/out\" 2>&1; grep -c '%1: T' \"$d/out\"; grep -c 'HOA: v1' \"$d/s.hoa\"; rm -rf \"$d\"; echo end"
 	"^1\n1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+# A conjunction decided part by part rests on the strategy of each part: both
+# print, and the file holds both, in one HOA stream, not the last alone.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_file_holds_every_part
+	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-compositional true --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G(F(o1[t]:bv[1] = 1)) && G(F(o2[t]:bv[1] = 0))' > \"$d/out\" 2>&1; grep -c '%1: T' \"$d/out\"; grep -c '=== STRATEGY HOA ===' \"$d/out\"; grep -c 'HOA: v1' \"$d/s.hoa\"; grep -c -- '--END--' \"$d/s.hoa\"; rm -rf \"$d\"; echo end"
+	"^1\n2\n2\n2\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+# CONTROL: a part that loses makes the conjunction F, and the strategy of
+# the part that wins is neither printed nor written.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_no_part_when_unrealizable
+	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-compositional true --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G(F(o1[t]:bv[1] = 1)) && G(o2[t]:bv[1] > i1[t]:bv[1])' > \"$d/out\" 2>&1; grep -c '%1: F' \"$d/out\"; grep -c '=== STRATEGY HOA ===' \"$d/out\"; [ -e \"$d/s.hoa\" ] && echo file=written || echo file=none; rm -rf \"$d\"; echo end"
+	"^1\n0\nfile=none\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 add_raw_repl_test(evaluator_paths-self_check_prints_no_normalization_of_its_run
 	"${TAU_RUN} --benchmarks false -e 'realizable G(o1[t+1]:bv[1] = 1)' 2>&1 | grep -c 'Temporal normalization'; echo end"
 	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
