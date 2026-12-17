@@ -934,6 +934,50 @@ add_repl_test(solver_cmd-tau_split_of_a_split_is_not_its_split_finite
 	"set ltl-semantics finite . sat ${_s2} != ${_s1} && ${_s2} != 0"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
 	REQUIRES ltlsynt)
+# Laws of the complement over finite traces, with x = {F o1[t] = 0},
+# y = {F o2[t-1] = 0} and z = x | y. The complement of z holds the always
+# statements G o1[t] != 0 and G o2[t-1] != 0, which started together at
+# step 1 and left o1[0] free on a trace of one step: x | z = z gave T while
+# x & z' = 0 gave F, and so did x & (x | y)' = 0. Each is now a clause of
+# its own (finite_complement_own_starts), and x ^ y is (x & y') | (x' & y).
+set(_fx "{F o1[t]:sbf = 0}:tau")
+set(_fy "{F o2[t-1]:sbf = 0}:tau")
+set(_fz "{F o1[t]:sbf = 0 || F o2[t-1]:sbf = 0}:tau")
+add_repl_test(solver_cmd-tau_join_below_its_operand_with_lookback_finite
+	"set ltl-semantics finite . sat ${_fx} | ${_fz} = ${_fz}"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_keeps_its_starts_finite
+	"set ltl-semantics finite . sat ${_fx} & ${_fz}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_of_a_join_keeps_its_starts_finite
+	"set ltl-semantics finite . sat ${_fx} & (${_fx} | ${_fy})' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_symmetric_difference_keeps_its_starts_finite
+	"set ltl-semantics finite . sat (${_fx} | ${_fz}) ^ ${_fz} = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# The unit test reads the complement too: M below is every trace, since
+# its last alternative, two clauses of their own, is the complement of the
+# first two. Its validity read the negation with G o1[t] != 0 and
+# G o2[t-1] != 0 in one always part, from step 1: M = 1 gave F.
+set(_fm "{F o1[t]:sbf = 0 || F o2[t-1]:sbf = 0 || ((o1[t]:sbf != 0) W F && (o2[t-1]:sbf != 0) W F)}:tau")
+add_repl_test(solver_cmd-tau_one_reads_the_complement_finite
+	"set ltl-semantics finite . sat ${_fm} = 1 && ${_fm}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# Controls: the complement of z is not empty (o1 is never 0 on a trace
+# where o2 is never 0 before its last step), and it is disjoint from x.
+add_repl_test(solver_cmd-tau_complement_keeps_its_starts_control_finite
+	"set ltl-semantics finite . sat ${_fz}' != 0 && ${_fx} & ${_fz}' != 0"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_is_not_empty_finite
+	"set ltl-semantics finite . sat ${_fz}' != 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
 # CONTROL: over infinite traces the split keeps its meaning (an always
 # guard), and the same command has a solution, which passes the check.
 add_repl_test(solver_cmd-control_tau_values_split_inside_a_lookback_clause_infinite

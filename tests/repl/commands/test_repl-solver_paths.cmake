@@ -198,12 +198,16 @@ add_repl_test(solver_paths-bv_capture_inside_a_term_stays_a_capture
 	NO_TRACE FAIL_REGEX "no solution[\r\n]|:= " REQUIRES bv)
 # A solution with a value of type tau is checked against the formula before
 # it is given, also when a bound capture puts a quantifier in the formula.
-# Over finite traces the values split inside a clause with a lookback fail
-# that check (as without the capture); over infinite traces they pass it.
+# Over finite traces the values split inside a clause with a lookback
+# failed that check (as without the capture); over infinite traces they
+# pass it. Over finite traces the complements and meets of constants now
+# keep the start of each always statement (finite_complement_own_starts,
+# finite_meet_own_starts), so a solution, which has passed the check, is
+# accepted as well.
 add_repl_test(solver_paths-bv_capture_beside_tau_values_is_checked
 	"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau && z:bv[4] < \\$a"
-	"The solution the solver built does not satisfy the formula"
-	NO_TRACE FAIL_REGEX "UNKNOWN|x := |y := |z := |no solution[\r\n]|Assert|Abort|Segmentation"
+	"(The solution the solver built does not satisfy the formula|z := \\{ [0-9]+ \\}:bv\\[4\\])"
+	NO_TRACE FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation"
 	REQUIRES bv ltlsynt)
 add_repl_test(solver_paths-bv_capture_beside_tau_values_control
 	"solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau && z:bv[4] < \\$a"
