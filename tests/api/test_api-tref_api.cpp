@@ -1094,29 +1094,34 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(!tau_api::infer(nullptr).has_value());
 	}
 	// A conflicting type annotation is a user type error, not an
-	// internal one. The parse types the formula by the inference infer
-	// runs, so it refuses the conflict already ("Incompatible type
-	// information in infer_conflict_y, expected :sbf, found :tau").
-	TEST_CASE_FIXTURE(api_fixture, "a type conflict is reported as a "
+	// internal one. The parse with simplified=false infers no types, so
+	// it accepts the conflict and infer is the call that refuses it. The
+	// names are one letter and digits, as charvar (on here) reads them.
+	TEST_CASE_FIXTURE(api_fixture, "infer reports a type conflict as a "
 		"type error") {
-		auto raw = tau_api::get_formula("infer_conflict_x:sbf = "
-			"infer_conflict_y:tau", false);
-		CHECK(!raw.has_value());
-		CHECK(report_has_code(raw.report(), code::type_error));
-		CHECK(!report_has_code(raw.report(), code::internal_error));
+		auto raw = tau_api::get_formula("x9310:sbf = y9310:tau", false);
+		REQUIRE(raw.has_value());
+		auto inferred = tau_api::infer(raw.value());
+		CHECK(!inferred.has_value());
+		CHECK(report_has_code(inferred.report(), code::type_error));
+		CHECK(!report_has_code(inferred.report(), code::internal_error));
 	}
 #if defined(TAU_PACK_HAS_BA_BV)
-	// An expression the type inference reads and then refuses must not
-	// pin the types of its streams: they feed the inference of every later
-	// spec.
-	TEST_CASE_FIXTURE(api_fixture, "a refused expression leaves stream "
-		"types unset") {
+	// An expression infer refuses must not pin the types of its streams:
+	// they feed the inference of every later spec.
+	TEST_CASE_FIXTURE(api_fixture, "infer refused leaves stream types unset") {
+		// The parse checks the semantics of each part on its own, so the
+		// refused expression is joined from two parts it accepts: the free
+		// t of the second is kept as a fragment.
+		auto future_r = tau_api::get_formula("F(o9300[t]:bv[8] = 0)", false);
+		REQUIRE(future_r.has_value());
+		auto bare_r = tau_api::get_formula("o9301[t]:bv[8] = 1", false);
+		REQUIRE(bare_r.has_value());
 		// The bare o9301 is beside a future operator but not a conjunct, so
-		// scoping leaves it and the semantic check refuses it. The parse
-		// types the formula and runs that check as infer does, so it
-		// refuses the expression already.
-		auto refused_r = tau_api::get_formula(
-			"F(o9300[t]:bv[8] = 0) || o9301[t]:bv[8] = 1", false);
+		// scoping leaves it and the semantic check refuses it after the
+		// inference typed it bv[8].
+		auto refused_r = tau_api::infer(
+			tau::build_wff_or(future_r.value(), bare_r.value()));
 		CHECK(!refused_r.has_value());
 		CHECK(!report_has_code(refused_r.report(), code::internal_error));
 		// o9301 was not typed bv[8] by the refused call.
