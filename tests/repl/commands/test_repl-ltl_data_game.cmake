@@ -98,11 +98,13 @@ add_repl_test(ltl_data_game-decides_before_the_abstraction_unrealizable
 # so the class where o1 meets it exists under that condition, and the game on
 # codes alone (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the tests) is won
 # for <:c> = 0. Nothing asks the normalizer whether some value satisfies a
-# class whose block hides the constant, which it leaves undecided.
+# class whose block hides the constant, which it leaves undecided. The
+# self-check runs the program `run` plays with <:c> := 0 put into the block
+# (it did not run while `run` refused such a block).
 add_repl_test(ltl_data_game-tau_constant_reading_a_constant_gives_a_class_condition
 	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
 	"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n.*%1: T\n"
-	FAIL_REGEX "ltl_abstraction_decided|UNKNOWN|%1: F|contradicts|Error"
+	FAIL_REGEX "ltl_abstraction_decided|UNKNOWN|%1: F|contradicts|self-check did not run|Error"
 	REQUIRES ltlsynt sbf
 	ENV TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 # A :tau constant that reads an uninterpreted constant beside a loss: the
