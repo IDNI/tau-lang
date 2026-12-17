@@ -490,6 +490,21 @@ program_set_verdict(sat_two_complements_without_input
 program_set_verdict(sat_two_complements_kept_first_input
 	"sat ({ always (o3[t]:sbf = o3[t-1]:sbf && o3[0]:sbf = i1[0]:sbf) }:tau & { always o3[t]:sbf != 0 }:tau' & { always o3[t]:sbf != 1 }:tau') != 0" T)
 
+# Meet distributes over join, and join over meet, when one operand reads an
+# input: (A | B) & C is (A & C) | (B & C). An audit once found the first law
+# false for these three constants; the dual of the two-complements cases
+# above was the only one pinned.
+set(_dist_a "{ o1[0] = 0 }:tau")
+set(_dist_b "{ o1[0] != 0 }:tau")
+set(_dist_c "{ o1[0] = i1[0] }:tau")
+set(_dist_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|ssertion|Aborted|Segmentation|: F[\r\n]")
+add_repl_test(program_set-meet_distributes_over_join
+	"valid ((${_dist_a} | ${_dist_b}) & ${_dist_c}) = ((${_dist_a} & ${_dist_c}) | (${_dist_b} & ${_dist_c}))"
+	": T[\r\n]" NO_TRACE FAIL_REGEX "${_dist_fail}" REQUIRES ltlsynt)
+add_repl_test(program_set-join_distributes_over_meet
+	"valid ((${_dist_a} & ${_dist_b}) | ${_dist_c}) = ((${_dist_a} | ${_dist_c}) & (${_dist_b} | ${_dist_c}))"
+	": T[\r\n]" NO_TRACE FAIL_REGEX "${_dist_fail}" REQUIRES ltlsynt)
+
 # A block that reads an uninterpreted constant together with streams has no
 # condition on the constant (the refusal is not supported yet). The refusal
 # is made once for the constant and kept, so that each comparison and each
