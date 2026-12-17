@@ -13,8 +13,8 @@
 
 namespace idni::tau_lang {
 
-// Sweeps the tree store; the Tau-BDD store is never swept and holds raw Tau
-// trefs, so its live references are kept.
+// Sweeps the tree store alone; the Tau-BDD store, which only a reset sweeps,
+// holds raw Tau trefs, so its live references are kept.
 inline void do_gc() {
 	std::unordered_set<tref> keep;
 	tau_term_bdd<node_t>::collect_live_refs(keep);
