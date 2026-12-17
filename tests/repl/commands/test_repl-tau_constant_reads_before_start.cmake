@@ -104,7 +104,8 @@ before_start_verdict_test(this_before_start_or_output_before_start
 # The constant a self-revising run compares when its update template is
 # `{ o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau`: the template holds with
 # the past the system chooses, and o1 is the system's, so the constant is
-# not 0.
+# not 0. Each of its two paths reads `this`, so no path is decided alone:
+# the realizability of the whole constant decides it.
 before_start_verdict_test(update_template_reading_this_and_output
 	"valid { always this[-1]:tau&o2[-2]:tau = o2[0]:tau && F o1[0]:bv[1] != 0 || always o1[0]:bv[1] = 0 && F this[-1]:tau&o2[-2]:tau != o2[0]:tau }:tau = 0"
 	F T)
@@ -174,5 +175,15 @@ set(_before_start_word "G((i1[t]:bv[2] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) &&
 add_multiline_repl_test(tau_constant_reads_before_start-word_replay
 	"o2\\[0\\] := T[\r\n].*u\\[1\\] +:= always .*o2\\[2\\] := always .*u\\[4\\] +:= always"
 	STDIN "run 5 steps ${_before_start_word} .\\n1\\n2\\n0\\n2\\n3\\nq\\n"
+	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
+	TIMEOUT 240 REQUIRES ltlsynt bv)
+
+# The same template in a run whose other inputs set u to 0: the all-ones
+# input at step 0 and input 4 at step 4, after the template was issued at
+# step 3.
+set(_before_start_idle "G((i1[t]:bv[3] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[3] = {1}:bv[3] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[3] = {2}:bv[3] -> u[t] = { o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau) && (i1[t]:bv[3] = {3}:bv[3] -> u[t] = o2[t]:tau) && (i1[t]:bv[3] >= {4}:bv[3] -> u[t] = 0)) && o2[0]:tau = 1 && G(o3[t]:tau = this[t]:tau)")
+add_multiline_repl_test(tau_constant_reads_before_start-word_replay_idle
+	"u\\[0\\] +:= F[\r\n].*u\\[1\\] +:= always .*o2\\[2\\] := always .*u\\[3\\] +:= always .*u\\[4\\] +:= F[\r\n]"
+	STDIN "run 5 steps ${_before_start_idle} .\\n1\\n2\\n0\\n2\\n4\\nq\\n"
 	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
 	TIMEOUT 240 REQUIRES ltlsynt bv)
