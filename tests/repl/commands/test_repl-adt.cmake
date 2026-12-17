@@ -656,6 +656,18 @@ add_repl_test(adt-member_binder
 	"type P = {a: sbf, b: sbf}. sat x:P = 0 && (ex x.a (x.a = 1))"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F")
+# The binder of one member does not bind the others: x.b stays the free
+# member of the tuple and keeps its declared type bv[1], so no value other
+# than 0 and 1 fits it and the conjunction is unsatisfiable.
+add_repl_test(adt-member_binder_keeps_the_type_of_the_other_members
+	"type P = {a: bv[1], b: bv[1]}. sat G(ex x.a (x:P != 1 && x.b != 0 && x.b != 1))"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" REQUIRES bv)
+# control: the same shape with one value left for x.b stays satisfiable
+add_repl_test(adt-member_binder_other_member_control
+	"type P = {a: bv[1], b: bv[1]}. sat G(ex x.a (x:P != 1 && x.b != 0))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F" REQUIRES bv)
 add_repl_test(adt-member_binder_unknown_member_refused
 	"type P = {a:sbf}. sat x:P = 0 && ex x.c (x.c = 1)"
 	"unknown member in a tuple type [(]value=x[.]c type name=P[)]"
