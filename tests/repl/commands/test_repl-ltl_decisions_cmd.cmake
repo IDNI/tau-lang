@@ -124,10 +124,11 @@ add_repl_test(ltl_decisions-consistency_cap_is_unknown
 	": T" REQUIRES ltlsynt)
 
 # a binary temporal or negated operand of U is wrapped, so the print
-# re-parses as the same tree
+# re-parses as the same tree; entered without a command, since a
+# normalizing command pushes the negation inward
 add_repl_test(ltl_decisions-print_wraps_negated_until_operand
-	"qelim (!((o1[t] = 1) && (o3[t] = 1))) until (o2[t] = 1)"
-	"\\(!\\(o1\\[t\\]:tau = 1 && o3\\[t\\]:tau = 1\\)\\) U o2")
+	"(!((o1[t] = 1) && (o3[t] = 1))) until (o2[t] = 1)"
+	"\\(!\\(o1\\[t\\] = 1 && o3\\[t\\] = 1\\)\\) U o2")
 add_repl_test(ltl_decisions-print_wraps_nested_until
 	"qelim ((o1[t] = 1) until (o2[t] = 1)) until (o3[t] = 1)"
 	"\\(o1\\[t\\]:tau = 1 U o2\\[t\\]:tau = 1\\) U o3")
