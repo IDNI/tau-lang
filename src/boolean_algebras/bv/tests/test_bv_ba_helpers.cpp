@@ -6,6 +6,7 @@
 #include "boolean_algebras/bv/bv_ba.h"
 #include "test_bv_sat_status.h"
 
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -204,13 +205,15 @@ TEST_SUITE("bv literals read in many spellings") {
 		};
 		const auto zero = value("0");
 		const size_t before = bitvector_parser::tree::node_count();
-		auto prev = zero;
+		// a constant is copy constructible but not assignable
+		std::optional<decltype(value("0"))> prev;
+		prev.emplace(zero);
 		for (size_t i = 1; i <= 2000; ++i) {
 			const std::string d = std::to_string(i * 7);
 			const auto v = value(d);
-			CHECK( v != prev );
+			CHECK( v != *prev );
 			CHECK( value("#x" + to_hex(i * 7)) == v );
-			prev = v;
+			prev.emplace(v);
 		}
 		// the REPL's truncation check does not parse a complete literal
 		// either (it used to parse each distinct spelling it was given)
