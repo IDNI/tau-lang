@@ -1371,7 +1371,8 @@ TEST_SUITE("Tau API - string - step error paths") {
 	TEST_CASE("split_braced_constant takes one braced constant only") {
 		using tau_lang::split_braced_constant;
 		for (const char* v : { "", "  ", "x", "{ x", "{ a } & { b }",
-				"{ x }:", "{ x }:.", "x { y }" }) {
+				"{ x }:", "{ x }:.", "x { y }",
+				"{ a }:tau | { b }:tau'.", "{ a }:tau & { b }" }) {
 			CAPTURE(v);
 			CHECK( !split_braced_constant(v).has_value() );
 		}

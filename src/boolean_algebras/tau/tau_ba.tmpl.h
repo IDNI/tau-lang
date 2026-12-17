@@ -116,6 +116,16 @@ static tref element_term_tree(const tau_ba<BAs...>& x) {
 	return x.term ? x.term->get() : nullptr;
 }
 
+// Whether the term of @p x is the bare constant `1` or `0` of the term
+// form (tau_ba::term_constant): the element prints as that constant.
+template <typename... BAs>
+static bool has_term_constant(const tau_ba<BAs...>& x) {
+	using tau = tree<typename tau_ba<BAs...>::node>;
+	tref t = element_term_tree(x);
+	return t && (tau::get(t).child_is(tau::bf_t)
+		|| tau::get(t).child_is(tau::bf_f));
+}
+
 // Whether @p t calls a definition, also inside the tau constants it holds.
 // Its meaning then depends on the session's definitions, and a memo keyed
 // by the tree would outlive a redefinition: the same query would answer
@@ -1106,6 +1116,20 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			if (!sat) return r;
 			return r.with_value(!*sat);
 		});
+}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool tau_ba<BAs...>::is_term_form() const {
+	return term && term->get();
+}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
+tau_ba<BAs...> tau_ba<BAs...>::term_constant(bool one) {
+	const size_t tid = tau_type_id<node>();
+	return tau_ba<BAs...>(rewriter::rules{}, one ? tau::_T() : tau::_F(),
+		one ? tau::build_bf_t_type(tid) : tau::build_bf_f_type(tid));
 }
 
 template <typename... BAs>
@@ -2306,6 +2330,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_one(const tau_ba<BAs...>& fm) {
 	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_T()
+		&& !tau_ba_detail::has_term_constant(fm)
 		&& !tau_ba_detail::decision_awaits_inputs(fm, true);
 }
 
@@ -2318,6 +2343,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_zero(const tau_ba<BAs...>& fm) {
 	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_F()
+		&& !tau_ba_detail::has_term_constant(fm)
 		&& !tau_ba_detail::decision_awaits_inputs(fm, false);
 }
 
@@ -2403,9 +2429,22 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 			std::variant<tau_ba<BAs...>, BAs...>(std::move(e)),
 			tau_type<node>() });
 	};
+	// The bare constant `1` or `0` written as a value of type tau: the
+	// term form's one or zero (decision 12), which prints back as it is.
+	auto bare_constant = [](tref t) -> std::optional<bool> {
+		if (!t || !tau::get(t).is(tau::bf)) return std::nullopt;
+		const size_t ty = tau::get(t).get_ba_type();
+		if (ty && !is_untyped<node>(ty) && !is_tau_type<node>(ty))
+			return std::nullopt;
+		if (tau::get(t).child_is(tau::bf_t)) return true;
+		if (tau::get(t).child_is(tau::bf_f)) return false;
+		return std::nullopt;
+	};
 	// A term of type tau is a program-set expression over constants,
 	// folded through the operators of the algebra.
 	auto of_term = [&](tref t) -> out_t {
+		if (auto one = bare_constant(t))
+			return element(tau_ba<BAs...>::term_constant(*one));
 		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t))
 			return element(*c);
 		auto expr = r.merge_take(program_set_of_term<node>(t));
@@ -2423,8 +2462,9 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	if (!s.parse(src)) {
 		typename tau::get_options term_opts{
 			.parse = { .start = tau::bf } };
-		if (auto term = tau::get(src, term_opts);
-			term.has_value() && is_tau_term(term.value()))
+		if (auto term = tau::get(src, term_opts); term.has_value()
+			&& (is_tau_term(term.value())
+				|| bare_constant(term.value())))
 			return of_term(term.value());
 		for (const auto& error : s.errors())
 			r.error(code::parse_error, error);
@@ -2435,6 +2475,9 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	TAU_TRY(auto nso_rr, s.get_nso_rr());
 	// a source that is a term parses as a specification whose main is
 	// that term: its element is the program-set expression, not a formula
+	if (nso_rr.main && nso_rr.rec_relations.empty()
+		&& bare_constant(nso_rr.main->get()))
+		return of_term(nso_rr.main->get());
 	if (nso_rr.main && is_tau_term(nso_rr.main->get())) {
 		if (nso_rr.rec_relations.empty())
 			return of_term(nso_rr.main->get());
@@ -2451,8 +2494,10 @@ std::ostream& operator<<(std::ostream& os, const tau_ba<BAs...>& rs) {
 	// trace-level reading. That holds for a term over inputs, and for a
 	// complement or a union over none: the copier `o1[t] = i1[t]` is in
 	// `{ always o1[t] = 0 }:tau'` but not in its main `sometimes o1[t] !=
-	// 0`, so the main would read back as another set of programs.
+	// 0`, so the main would read back as another set of programs. The term
+	// form's one and zero print as the constant `1` or `0` (term_constant).
 	if (tau_ba_detail::has_input_term(rs)
+		|| tau_ba_detail::has_term_constant(rs)
 		|| tau_ba_detail::term_outlives_main(rs,
 			tau_ba_detail::element_main(rs)))
 		return os << tree<node<tau_ba<BAs...>, BAs...>>::get(rs.term->get());

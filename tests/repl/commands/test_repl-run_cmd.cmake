@@ -594,6 +594,54 @@ add_multiline_repl_test(run_cmd-braced_value-other_type
 	"the type of the input value is not the type of the stream.*o1\\[0\\] := 3"
 	NO_FAIL_REGEX STDIN "run o1[t]:qlt = i1[t]:qlt.\\n{3}:qint\\n3\\n")
 
+# --- a tau value equal to 1 or 0 is written canonically on every route ------
+# A tau value is a formula or a term {...} (decision 12): one equal to 1 is
+# written T as a formula and 1 as a term, one equal to 0 F or 0. The zero
+# test of a tau value is unrealizability: the complement
+# (o5[0] != 0) && (i7[0] != 1) of the formula input below is unrealizable,
+# so the input equals 1, and the output copying it prints T whether a step is
+# solved or the data game plays it (the F conjunct). An input that is neither
+# 0 nor 1 keeps its formula; one whose own spec is unrealizable equals 0 and
+# prints F.
+add_multiline_repl_test(run_cmd-tau_value_equal_to_one-solved
+	"o9\\[0\\] := T[^0-9A-Za-z]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^T\n]"
+	STDIN "run 1 steps G (o9[t] = i1[t]).\\n(o5[0]:bv[1] = 0) || (i7[0]:bv[1] = 1).\\nq\\nq\\n")
+add_multiline_repl_test(run_cmd-tau_value_equal_to_one-data_game
+	"o9\\[0\\] := T[^0-9A-Za-z]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^T\n]"
+	STDIN "run 1 steps (G (o9[t] = i1[t])) && F(o2[t]:bv[1] = 1).\\n(o5[0]:bv[1] = 0) || (i7[0]:bv[1] = 1).\\nq\\nq\\n"
+	REQUIRES ltlsynt)
+add_multiline_repl_test(run_cmd-tau_value_equal_to_zero-solved
+	"o9\\[0\\] := F[^0-9A-Za-z]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^F\n]"
+	STDIN "run 1 steps G (o9[t] = i1[t]).\\n(o5[0]:bv[1] = 0) && (i7[0]:bv[1] = 1).\\nq\\nq\\n")
+add_multiline_repl_test(run_cmd-tau_value_not_constant-solved
+	"o9\\[0\\] := [^\n]*o5\\[0\\]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF01][^0-9A-Za-z]"
+	STDIN "run 1 steps G (o9[t] = i1[t]).\\no5[0]:bv[1] = 0.\\nq\\nq\\n")
+# A term over an input stands for every program, so it equals 1, and is
+# written in its own form: the term 1, not the formula T, on both routes.
+# Its complement equals 0 and is written 0. A value written as the term 1 is
+# the term form's one as well.
+add_multiline_repl_test(run_cmd-tau_term_equal_to_one-keeps_form
+	"o9\\[0\\] := 1[^0-9A-Za-z]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^1\n]"
+	STDIN "run 1 steps G (o9[t] = i1[t]).\\n{ o5[0]:bv[1] = i7[0]:bv[1] }:tau | { o5[0]:bv[1] = i7[0]:bv[1] }:tau'.\\nq\\nq\\n")
+add_multiline_repl_test(run_cmd-tau_term_equal_to_one-keeps_form-data_game
+	"o9\\[0\\] := 1[^0-9A-Za-z]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^1\n]"
+	STDIN "run 1 steps (G (o9[t] = i1[t])) && F(o2[t]:bv[1] = 1).\\n{ o5[0]:bv[1] = i7[0]:bv[1] }:tau | { o5[0]:bv[1] = i7[0]:bv[1] }:tau'.\\nq\\nq\\n"
+	REQUIRES ltlsynt)
+add_multiline_repl_test(run_cmd-tau_term_equal_to_zero-keeps_form
+	"o9\\[0\\] := 0[^0-9A-Za-z]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^0\n]"
+	STDIN "run 1 steps G (o9[t] = i1[t]).\\n({ o5[0]:bv[1] = i7[0]:bv[1] }:tau | { o5[0]:bv[1] = i7[0]:bv[1] }:tau')'.\\nq\\nq\\n")
+add_multiline_repl_test(run_cmd-tau_term_one_written_as_one
+	"o9\\[0\\] := 1[^0-9A-Za-z]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^1\n]"
+	STDIN "run 1 steps G (o9[t] = i1[t]).\\n1.\\nq\\nq\\n")
+
 # --- the continue-or-quit gate and finish_running ----------------------------
 # A spec constraining only time point 0 stops needing input, so the step loop
 # reaches the "no awaiting stream" case and asks whether to continue. Answering
