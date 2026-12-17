@@ -97,8 +97,8 @@ functional quantifiers (lem:xelim):   ∀ₓf = f₀·f₁      ∃ₓf = f₀ �
 atom shapes reaching the core (post phase 1), each optionally under one ¬:
     f = g   |   f ≤ g   |   f < g
     — never f ≠ g, and no mirrored/negated order operator (≰ ≮ ≥ > ≱ ≯)
-    — over an arithmetic type an order atom is f < g alone: `f ≤ g` is
-      written ¬(g < f) (invariant 4)
+    — where the order is total on its two sides an order atom is f < g
+      alone: `f ≤ g` is written ¬(g < f) (invariant 4)
     — equations stay as written (invariant 4); order atoms are never rewritten
       into equations but by SIMPLIFY_ATOM's arithmetic spelling (§3) —
       never split by the push, they ride whole into clauses —
@@ -161,8 +161,9 @@ atom shapes reaching the core (post phase 1), each optionally under one ¬:
       Untouched by the classification: SIMPLIFY's literal rules, |·|, h,
       FV. Post phase 1 no FUSED negated order operator exists
       (NORMALIZE_OPERATORS), but a ¬ over an order atom does — NEG builds
-      one (§3), and over an arithmetic type it is how `≤` is written,
-      `a ≤ b` as `¬(b < a)` (inv. 4) — and it is no negated equation: an
+      one (§3), and where the order is total on its two sides it is how
+      `≤` is written, `a ≤ b` as `¬(b < a)` (inv. 4) — and it is no negated
+      equation: an
       ∨-node holding one is no tree. The class reads spelling, never the
       KEY (below): a complement literal is an equation, so an ∨-node
       holding one is no tree either. FLAT: a tree whose members are all
@@ -568,9 +569,9 @@ expansion the cold run stopped: the two results may differ, both sound
    warning (§3); no method may answer `F` for "cannot decide".
 4. **Negation is at formula level** from phase 1's operator normalisation
    up to the exit's `FUSE_NEGATIONS` — `¬(f = 0)`, never
-   `f ≠ 0`, and no fused negated order operator. An ORDER ATOM over an
-   arithmetic type has ONE spelling: strict `<`, every other relation
-   through one `¬` (`a ≤ b` is `¬(b < a)`) — written by
+   `f ≠ 0`, and no fused negated order operator. An ORDER ATOM whose
+   order is total on its two sides has ONE spelling: strict `<`, every
+   other relation through one `¬` (`a ≤ b` is `¬(b < a)`) — written by
    `NORMALIZE_OPERATORS` (§3). Equations are *not*
    zero-normalised; `SQUEEZE` — shared by `ELIMINATE_ATOMLESS_CLAUSE` and
    `ELIMINATE_PURE_FINITE_CLAUSE` (§7, shared helpers) — is the only place
@@ -1070,15 +1071,23 @@ NORMALIZE_OPERATORS(φ):
     f ≠ 0     ↦  ¬(f = 0)
     ¬(f ≠ 0)  ↦  f = 0
 
-    // ONE SPELLING for an order atom (inv. 4). Applied ONLY where the operator
-    // denotes ARITHMETIC comparison (today bv[n]) and the order is total on
-    // the operands: the negated rewrites are total-order laws and fail for a
-    // lattice order — over the powerset of {1,2}, a = {1}, b = {2}: ¬(a ≤ b)
-    // holds, b < a does not. The mirror rewrites are plain swaps, valid in
-    // any order, but guarded with the rest. Strict < alone remains, the
-    // fewest operators, and a relation and its negation become one atom in
-    // two signs, which the path sweep and TRY_DECOMPOSE's census pair. A
-    // literal is rewritten together with its ¬: ¬(a ≤ b) ↦ b < a.
+    // No mirrored and no fused negated order operator, every type. A swap
+    // holds in any order, and a fused negation is its relation under ¬.
+    a ≥ b     ↦  b ≤ a                              // bf_gteq
+    a > b     ↦  b < a                              // bf_gt
+    a ≰ b     ↦  ¬(a ≤ b)                           // bf_nlteq
+    a ≮ b     ↦  ¬(a < b)                           // bf_nlt
+    a ≱ b     ↦  ¬(b ≤ a)                           // bf_ngteq
+    a ≯ b     ↦  ¬(b < a)                           // bf_ngt
+
+    // ONE SPELLING for an order atom (inv. 4), where the order is TOTAL on
+    // a and b. The algebra that owns the type answers this for the two
+    // terms; no answer is no. These are total-order laws and fail for any
+    // other order — over the powerset of {1,2}, a = {1}, b = {2}: ¬(a ≤ b)
+    // holds, b < a does not. Strict < alone remains, the fewest operators,
+    // and a relation and its negation become one atom in two signs, which
+    // the path sweep and TRY_DECOMPOSE's census pair. A literal is
+    // rewritten together with its ¬: ¬(a ≤ b) ↦ b < a.
     a ≤ b     ↦  ¬(b < a)                           // bf_lteq
     a ≰ b     ↦  b < a                              // bf_nlteq
     a ≮ b     ↦  ¬(a < b)                           // bf_nlt
@@ -1086,8 +1095,9 @@ NORMALIZE_OPERATORS(φ):
     a > b     ↦  b < a                              // bf_gt
     a ≱ b     ↦  a < b                              // bf_ngteq
     a ≯ b     ↦  ¬(b < a)                           // bf_ngt
-    // Postcondition for arithmetic-typed content: only < remains, under at
-    // most one ¬.
+    // Postcondition: no ≠ and no mirrored or fused negated operator in any
+    // type; where the order is total on the two sides only < remains,
+    // under at most one ¬.
 ```
 
 ```
