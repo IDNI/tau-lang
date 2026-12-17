@@ -6,6 +6,7 @@
 #include "test_Bool_helpers.h"
 #include "normal_forms.h"
 #include "normalizer.h"
+#include "boolean_algebras/bv/heuristics/bv_definitional_elimination.h"
 TEST_SUITE("AntiPrenexBlock") {
 	// Helper: peel the leading ex-quantifier prefix into a block,
 	// innermost variable gets the lowest order index
@@ -1894,7 +1895,13 @@ TEST_SUITE("AntiPrenexBlastingCache") {
 		// blasting-dependent divergence happens at the
 		// eliminate_arithmetic_and_quantifiers level, which still runs through
 		// (and therefore exercises) anti_prenex's per-blasting memo.
+		// The definitional elimination of bv existentials reads
+		// x + 1 = y as x = y - 1 and drops the binder under both
+		// settings, before blasting is reached: it is off here, so that
+		// the block keeps its arithmetic for the blaster.
 		const bool saved = preprocessing;
+		const bool saved_defelim = bv_definitional_elimination;
+		bv_definitional_elimination = false;
 		preprocessing = false;
 		auto off1_r = normalizer<node_t>(fm);
 		REQUIRE( off1_r.has_value() );
@@ -1908,6 +1915,7 @@ TEST_SUITE("AntiPrenexBlastingCache") {
 		REQUIRE( off2_r.has_value() );
 		tref off2 = off2_r.value();
 		preprocessing = saved;
+		bv_definitional_elimination = saved_defelim;
 
 		REQUIRE( off1 != nullptr );
 		REQUIRE( on != nullptr );
@@ -2036,6 +2044,7 @@ TEST_SUITE("BlockPlacementSettings") {
 		solver_site solver = solver_placement;
 		size_t depth = max_blast_reentry_depth;
 		size_t rounds = block_max_rounds;
+		bool defelim = bv_definitional_elimination;
 		~placement_guard() {
 			preprocessing = pre;
 			preprocess_placement = site;
@@ -2043,6 +2052,7 @@ TEST_SUITE("BlockPlacementSettings") {
 			solver_placement = solver;
 			max_blast_reentry_depth = depth;
 			block_max_rounds = rounds;
+			bv_definitional_elimination = defelim;
 		}
 	};
 
@@ -2085,6 +2095,9 @@ TEST_SUITE("BlockPlacementSettings") {
 
 	TEST_CASE("per-leaf preprocessing blasts the arithmetic away") {
 		placement_guard guard;
+		// the definitional elimination would solve x + 1 = y for x under
+		// both settings, leaving no block for the blaster
+		bv_definitional_elimination = false;
 		preprocessing = false;
 		tref off = normalized(open_bv);
 		CHECK( has_add(off) );

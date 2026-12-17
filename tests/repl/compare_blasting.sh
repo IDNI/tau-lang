@@ -5,23 +5,32 @@
 # arithmetic and no ordering, only tests of single bits, and at every value of
 # the free variable it must agree with the formula itself, decided with
 # blasting off. With no-quantifier, the residual must hold no quantifier
-# either.
+# either. With no-definitional-elimination, the blasting run turns off the
+# definitional elimination of bv existentials, which would otherwise solve a
+# block variable defined by an equation such as x + c = y before the blaster
+# sees the block.
 # Usage: compare_blasting.sh <tau-binary> <variable> <width> <formula>
-#	[no-quantifier]
+#	[no-quantifier] [no-definitional-elimination]
 # The exit code is the verdict. Keep it to the bash 3.2 of macOS: no
 # mapfile, no associative arrays.
 set -u
 
-USAGE="usage: compare_blasting.sh <tau-binary> <variable> <width> <formula> [no-quantifier]"
+USAGE="usage: compare_blasting.sh <tau-binary> <variable> <width> <formula> [no-quantifier] [no-definitional-elimination]"
 TAU="${1:?${USAGE}}"
 VAR="${2:?${USAGE}}"
 WIDTH="${3:?${USAGE}}"
 FORMULA="${4:?${USAGE}}"
-case "${5:-}" in
-	"") NO_QUANTIFIER=0 ;;
-	no-quantifier) NO_QUANTIFIER=1 ;;
-	*) echo "${USAGE}" >&2; exit 2 ;;
-esac
+shift 4
+NO_QUANTIFIER=0
+SETTINGS=""
+for check in "$@"; do
+	case "${check}" in
+		no-quantifier) NO_QUANTIFIER=1 ;;
+		no-definitional-elimination)
+			SETTINGS="set bv-definitional-elimination off. " ;;
+		*) echo "${USAGE}" >&2; exit 2 ;;
+	esac
+done
 
 # Resource guards, ported from the C++ helper's constants.
 MEMORY_LIMIT_KB=$((16384 * 1024))
@@ -79,7 +88,7 @@ fail() {
 	exit 1
 }
 
-ON="$(run_tau "blasting on" "set preprocessing on. set bv-blasting on. \
+ON="$(run_tau "blasting on" "${SETTINGS}set preprocessing on. set bv-blasting on. \
 normalize ${FORMULA}. set preprocessing off. set bv-blasting off.\
 $(evaluations %1)")" || exit 1
 REF="$(run_tau "blasting off" "set preprocessing off. set bv-blasting off.\
