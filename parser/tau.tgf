@@ -33,7 +33,7 @@ definitions[loosedot]  => (_ (rec_relation | input_def | output_def | type_def) 
 definitions[strictdot] => _ (rec_relation | input_def | output_def | type_def)
                           ((__ '.' _ | '.' __)
                            (rec_relation | input_def | output_def | type_def))*
-                          (__ '.' | '.' (space | comment)).
+                          (__ '.' | '.' __).
 
 spec_multiline         => (_ spec_part _ '.')* _ spec_part [ _ '.' ] _ | _.
 spec_part              => rec_relation | input_def | output_def | type_def
