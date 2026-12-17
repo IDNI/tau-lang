@@ -1958,12 +1958,13 @@ void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
 	std::vector<written_type> written;
 	std::string option;
 	if (!cmd_text_.empty()) {
-		tau_parser::result parsed = tau_parser::instance().parse(
-			cmd_text_.c_str(), cmd_text_.size(),
+		limited_reading text(cmd_text_);
+		tau_parser::result parsed = parse_tau_text(text,
 			{ .start = tau::cli, .dynamic_ctx = &names });
 		if (parsed.found)
 			if (const std::optional<tref> t =
-				shaped_tree_within_depth<tau_parser>(parsed))
+				shaped_tree_within_depth<tau_parser>(parsed,
+					parse_tree_max_depth()))
 					collect_written_types(*t, cmd_text_, written,
 						option);
 	}
