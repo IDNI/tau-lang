@@ -1240,8 +1240,22 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	// states are compared up to double negations, which the expansion
 	// builds and does not fold with the hooks off
 	std::unordered_set<tref> visited{ without_double_negations<node>(fm) };
+	// A rule rewrites a call, the reference its head wraps: a formula with
+	// no call left is expanded, as in expand_defs_until_settled. A rule
+	// applied to it can still rebuild it (its traversal builds the nodes
+	// again, the construction hooks included), which is no expansion: read
+	// as one, that rebuild was refused as a cycle (`qz(p.a)`, whose fixed
+	// point leaves `p.a = 0`). Only when every head wraps a reference.
+	const bool heads_are_calls = std::ranges::all_of(rules,
+		[](const rewriter::rule& rule) {
+			return unwrap_to_ref<node>(rule.first->get()) != nullptr; });
+	auto expanded = [&](tref f) {
+		return heads_are_calls
+			&& !tree<node>::get(f).find_top(is<node, tree<node>::ref>);
+	};
 	for (;;) {
 		check_limits();
+		if (expanded(fm)) return r.with_value(fm);
 		TAU_TRY(fm, refuse_undecided_calls<node>(rules, fm));
 		tref next = nso_rr_apply<node>(rules, fm);
 		if (next == fm) {
@@ -1253,6 +1267,7 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 			return r.with_value(fm);
 		}
 		fm = next;
+		if (expanded(fm)) return r.with_value(fm);
 		if (!visited.insert(without_double_negations<node>(fm)).second)
 			return definition_expansion_cycles<node>(fm);
 	}
