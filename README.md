@@ -2114,9 +2114,9 @@ definition its formula calls (after `global g(y) := o2[t+1] = y.`, the
 term `{ o2[0] = 0 && always g(1) }:tau`), and that formula holds no `A`,
 `E` or `-`: the start at step 0 cannot tell a read back typed in the
 constant from a read ahead moved back, and the older start could give
-another verdict. Write the formula itself instead. Over infinite traces
-such a term is refused too, unless its formula holds `A`, `E` or `-`, when
-that formula reads a stream at a fixed step before step 0
+another verdict. Write the formula itself instead. Such a term is refused
+too, over infinite and finite traces and with `A`, `E` or `-` alike, when
+its formula reads a stream at a fixed step before step 0
 (`realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`), as the formula
 written in its place is: the decision is anchored at step 0, and no run
 plays the step before it. The zero test of the same constant reads that
@@ -2416,7 +2416,15 @@ those of the session written out:
 `realizable { always o1[t] = i1[t] }:tau & { always o1[t] = 0 }:tau'`
 decides `(always o1[t] = i1[t]) && (sometimes o1[t] != 0)`, which is `F`,
 since the environment can keep `i1` at 0. A variable is no constant there:
-`realizable x:tau | { S }:tau'` is refused. Inside a run, the Boolean
+`realizable x:tau | { S }:tau'` is refused. Such a decision or run is
+anchored at step 0, as the formula written in its place is, over infinite
+and finite traces and with `A`, `E` or `-` alike, so a formula that reads a
+stream at a fixed step before step 0 is refused, naming the read:
+`realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau` says that the
+stream position i1[-1]:sbf is before step 0, which no run plays. A constant
+compared inside the formula keeps the reading of its zero test (see
+[Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
+Inside a run, the Boolean
 operations on tau-typed stream values are the same operations on formulas.
 
 Over inputs this zero test has a known limit: two zeros can join to one, so
@@ -2457,7 +2465,12 @@ on such braces (`{ { S }:tau' }:tau`), since they make a set of programs,
 not a formula. No variable, stream or member of a tuple type holds a set, a
 set is cast to no other type, and a substitution puts no set where a
 formula stands, nor a formula where a set stands. `sat E != 0` asks
-whether the set `E` has a program, and so does `realizable E`.
+whether the set `E` has a program, and so does `realizable E`. A program
+plays its specification from step 0, so a literal is anchored there, and
+one that reads a stream at a fixed step before step 0
+(`{ { always o2[t] = o2[-1] }:tau }`) is refused wherever the set is
+decided: the emptiness of a set is not the zero test of a constant of type
+tau, whose past the system chooses.
 
 A program is outside `{ { S }:tau }` as soon as one input sequence makes it
 break `S`, so the complement is not the set of the negation:
@@ -5310,8 +5323,9 @@ values are equal exactly when they agree for every choice of the values before s
 value of a constant does not change when an update puts it at a step whose history is any
 of them. The safety pipeline and the game read these values alike. A decision or a run of
 the constant itself, `realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`, is anchored at
-step 0 as the formula written in its place is: over infinite traces it is refused, unless
-its formula holds `A`, `E` or `-` (see [Lookback initialization](#lookback-initialization)).
+step 0 as the formula written in its place is, and refuses such a read as a specification
+does, over infinite and finite traces and with `A`, `E` or `-` alike (see
+[Lookback initialization](#lookback-initialization)); so does a set of programs.
 
 The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the

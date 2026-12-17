@@ -129,12 +129,13 @@ add_repl_test(program_set-run_of_read_before_start_refused
 	"fixed step before step 0 is not decided" NO_TRACE
 	FAIL_REGEX "Execution step|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES sbf)
-# Over finite traces the term is decided as before.
-add_repl_test(program_set-read_before_start_decided_over_finite_traces
+# Over finite traces the decision is anchored at step 0 as well, and the
+# term is refused.
+add_repl_test(program_set-read_before_start_refused_over_finite_traces
 	"set ltl-semantics finite. realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
-	": [TF]\n" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
-	FAIL_REGEX "not decided|contradicts itself|ssert|Segmentation|Aborted"
-	REQUIRES ltlsynt sbf)
+	"fixed step before step 0 is not decided" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES sbf)
 # A constant compared inside the formula keeps its own reading: its zero
 # test reads o2[-1] as a value the system chooses, so it is not 0, and the
 # term is not refused.

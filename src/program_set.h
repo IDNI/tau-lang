@@ -161,17 +161,16 @@ result<void> program_set_as_specification(tref term);
  * unrealizable, unrealizable_core, ltl, run or gen.
  * @return The formula or @p term, or an error naming the first subterm
  * that is no Boolean combination of tau constants, a definition call
- * that no definition answers, or a type error when the term joins a set
- * of programs and a constant of type tau. Over infinite traces, where
- * every statement starts at step 0, a term is refused when one of its
- * constants read ahead or back as typed (tau_ba::written_relative) or its
- * formula reads so, and that formula holds no A, E or `-`: the constants
- * keep their formulas with the reads ahead moved back, not as typed. So
- * is a term whose formula reads a stream at a fixed step before step 0
- * (`i1[-1]`), as a specification written in its place is: the zero test
- * of a constant reads that step as a value the system chooses, a decision
- * reads it from step 0, which no run plays before. A constant compared
- * inside the formula keeps its own reading.
+ * that no definition answers, a read of the formula at a fixed step before
+ * step 0 (the decision and the run are anchored at step 0, as the formula
+ * written in its place is, over infinite and finite traces and with A, E
+ * or `-` alike; a constant compared inside the formula keeps its own
+ * reading), or a type error when the term joins a set of programs and a
+ * constant of type tau. Over infinite traces, where every statement starts
+ * at step 0, a term is refused when one of its constants read ahead or
+ * back as typed (tau_ba::written_relative) or its formula reads so, and
+ * that formula holds no A, E or `-`: the constants keep their formulas
+ * with the reads ahead moved back, not as typed.
  */
 template <NodeType node>
 result<tref> formula_of_tau_term(tref term);

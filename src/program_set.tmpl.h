@@ -326,6 +326,19 @@ result<tref> prepare_literal(tref spec) {
 		return refuse(messages::program_set_nested_tau);
 	if (has_program_set_stream<node>(spec))
 		return refuse("a hidden stream of a program-set expression");
+	// A program of the set plays the literal from step 0, so the literal
+	// is anchored there, as a specification is, and a read at a fixed step
+	// before step 0 is refused as there (stream_before_start_message): no
+	// program plays that step. The emptiness of a set is no zero test of a
+	// constant of type tau, whose past the system chooses.
+	for (tref v : tau::get(spec).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
+			return r.with_error(code::unsupported_operation, "a "
+				"program-set literal is a specification its programs "
+				"play from step 0: the stream position "
+				+ tau::get(v).to_str() + " is before step 0, which no "
+				"run plays", {{label::value, truncate_for_message(
+					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	// A conjunct with no future operator is its `always`, written out so
 	// that the literal keeps that reading beside the clauses of a
@@ -1000,6 +1013,25 @@ result<tref> formula_of_tau_term(tref term) {
 			{{label::value, truncate_for_message(
 				tau::get(term).to_str())}});
 	TAU_TRY(tref f, program_set_detail::formula_of_term<node>(term));
+	// A decision or a run of the term is anchored at step 0, as the
+	// formula written in its place is, which is refused when it reads a
+	// stream at a fixed step before step 0 (stream_before_start_message):
+	// no run plays that step. The zero test of a constant reads the same
+	// step floating, as a value of the past the system chooses
+	// (inputs_before_start_as_outputs), and a decision of the term would
+	// take that reading for its own, over infinite and finite traces and
+	// with A, E or `-` alike. The reads of a constant compared inside the
+	// formula are its own and keep that reading: select_top does not look
+	// inside a constant.
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
+			return r.with_error(code::unsupported_operation, "a "
+				"constant of type tau whose formula reads a stream at a "
+				"fixed step before step 0 is not decided or run as a "
+				"specification, which starts at step 0: the stream "
+				"position " + tau::get(v).to_str() + " is before step "
+				"0, which no run plays", {{label::value,
+					truncate_for_message(tau::get(term).to_str())}});
 	LOG_DEBUG << "Term of type tau read as its formula: " << LOG_FM(f);
 	// Over infinite traces every statement of a specification a decision
 	// or a run takes starts at step 0 (start_at_step_zero). A constant of
@@ -1038,24 +1070,6 @@ result<tref> formula_of_tau_term(tref term) {
 			"with its reads ahead moved back, not as it was typed; write "
 			"the formula itself", {{label::value, truncate_for_message(
 				tau::get(term).to_str())}});
-	// A read at a fixed step before step 0 (`i1[-1]`) is anchored as in a
-	// specification written in its place, which a decision and a run
-	// refuse (stream_before_start_message): no run plays that step. The
-	// zero test of a constant reads the same step floating, as a value of
-	// the past the system chooses (inputs_before_start_as_outputs), and a
-	// decision of the term would take that reading for its own. The reads
-	// of a constant compared inside the formula are its own and keep that
-	// reading: they are not reads of the formula.
-	for (tref v : ft.select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
-			return r.with_error(code::unsupported_operation, "a "
-				"constant of type tau whose formula reads a stream at a "
-				"fixed step before step 0 is not decided or run as a "
-				"specification over infinite traces, where every "
-				"statement starts at step 0: the stream position "
-				+ tau::get(v).to_str() + " is before step 0, which no "
-				"run plays", {{label::value, truncate_for_message(
-					tau::get(term).to_str())}});
 	return r.with_value(f);
 }
 
