@@ -471,11 +471,14 @@ make_table_provider(const ltl_aba_solution<node>& given)
 		trefs fvars = get_free_vars<node>(atom_ref);
 		// a data subformula (ltl-propositions subformulas) is solved per
 		// edge, as a data atom is
-		if (fvars.size() != 1 && !is_aba_comparison<node>(atom_ref)) {
+		// A self-lookback atom (o[t] vs o[t-1]) has two free-var nodes but
+		// names one variable; only an atom over several names is refused.
+		const bool one_var = atom_single_var_name<node>(atom_ref).has_value();
+		if (!one_var && !is_aba_comparison<node>(atom_ref)) {
 			template_props.insert(p);
 			continue;
 		}
-		if (fvars.size() != 1) return r.with_error(
+		if (!one_var) return r.with_error(
 			code::unsupported_operation, "a carrier-typed output atom "
 			"over several variables has no flag slot to play it by",
 			{ { label::value, truncate_for_message(
