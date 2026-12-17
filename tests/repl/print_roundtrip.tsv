@@ -63,10 +63,12 @@ ok	w		(x = 0 ? T : F) ? F : T
 ok	w		(a = 0 ? b = 0 : c = 0) ? d = 0 : e = 0
 # a then-branch that ends in a type annotation: the separator `:` after it
 # reads as part of the annotation (`{ a }:sbf : y = 0` as the variable sbf of
-# the type y), so the branch is parenthesised
-ok	w		z = 0 ? x = { a }:sbf : y = 0
-ok	w		z = 0 ? 0 = x:sbf : y = 0
-ok	w		z = 0 ? x = { 1 }:bv[8] : y = 0
+# the type y), so the branch is parenthesised. The input is written with the
+# parentheses too: without them it reads that other way, which is refused
+# (the type y is not a type).
+ok	w		z = 0 ? (x = { a }:sbf) : y = 0
+ok	w		z = 0 ? (0 = x:sbf) : y = 0
+ok	w		z = 0 ? (x = { 1 }:bv[8]) : y = 0
 # an atom of free variables printed without a type (now the atom prints it)
 ok	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
 ok	w		x:bv[1] != 1 && x:bv[1] != 0
