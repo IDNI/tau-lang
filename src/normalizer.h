@@ -641,7 +641,10 @@ result<tref> normalize_temporal_quantifiers(tref fm);
  * LTL pipeline to read: @p fm has a U, R, W, S or T, a path quantifier or
  * a semantic negation, or an always or sometimes over another temporal
  * operator while every stream is read at step t (no lookback, no fixed
- * step, no time constraint).
+ * step) and every time constraint sits in a top-level always or sometimes
+ * statement that shares no stream, variable or uninterpreted constant,
+ * directly or through other statements, with a statement that has a nested
+ * temporal operator.
  *
  * `normalize_temporal_quantifiers` returns such a formula unchanged, and
  * `normalize_with_temp_simp` does not read its temporal layer as a DNF.

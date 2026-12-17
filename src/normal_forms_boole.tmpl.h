@@ -483,6 +483,137 @@ result<tref> term_boole_normal_form(tref formula) {
 	return r.with_value(tbnf);
 }
 
+// Whether every stream of fm is read at step t: no lookback and no fixed
+// step. Every clause of such a formula starts at step 0 (README "Lookback
+// initialization"), so its `&&` and `||` above the temporal operators are
+// the Boolean ones.
+template <NodeType node>
+static bool streams_read_step_t_only(tref fm) {
+	using tau = tree<node>;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
+			return false;
+	return true;
+}
+
+// Absorption on the conjunctions and disjunctions above the temporal
+// operators of fm: (A || B) && B is B, and (A && B) || B is B. A conjunct
+// is dropped when another conjunct has all its disjuncts among those of the
+// first one (it implies the first one), and dually for the disjuncts of a
+// disjunction; of two equal operands the first stays. The operands are
+// compared as written, nothing below a negation, a quantifier or a temporal
+// operator is read, and fm is returned unchanged when nothing is absorbed.
+// The DNF route gets this from reduce; a formula left as written gets it
+// here, with no DNF. Only for a formula whose `&&` and `||` are the Boolean
+// ones (streams_read_step_t_only): with lookbacks a clause starts at its
+// deepest one, and A && B need not imply B.
+template <NodeType node>
+static tref absorb_temporal_layer(tref fm) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	const bool conj = t.child_is(tau::wff_and);
+	if (!conj && !t.child_is(tau::wff_or)) return fm;
+	trefs parts = conj ? get_cnf_wff_clauses<node>(fm)
+		: get_dnf_wff_clauses<node>(fm);
+	bool changed = false;
+	for (tref& p : parts) {
+		tref q = absorb_temporal_layer<node>(p);
+		changed = changed || q != p;
+		p = q;
+	}
+	// the operands of each part under the other connective, and for each
+	// such operand the parts that hold it
+	std::vector<subtree_unordered_set<node>> ops(parts.size());
+	subtree_unordered_map<node, std::vector<size_t>> holders;
+	for (size_t i = 0; i < parts.size(); ++i)
+		for (tref o : conj ? get_dnf_wff_clauses<node>(parts[i])
+				: get_cnf_wff_clauses<node>(parts[i]))
+			if (ops[i].insert(o).second) holders[o].push_back(i);
+	std::vector<bool> absorbed(parts.size(), false);
+	for (size_t j = 0; j < parts.size(); ++j) {
+		// a part that holds every operand of part j holds this one
+		for (size_t i : holders[*ops[j].begin()]) {
+			if (i == j || absorbed[i]) continue;
+			if (ops[j].size() > ops[i].size()
+				|| (ops[j].size() == ops[i].size() && j > i)) continue;
+			if (std::ranges::all_of(ops[j], [&](tref o) {
+				return ops[i].contains(o); })) absorbed[i] = true;
+		}
+	}
+	trefs kept;
+	for (size_t i = 0; i < parts.size(); ++i)
+		if (!absorbed[i]) kept.push_back(parts[i]);
+	if (!changed && kept.size() == parts.size()) return fm;
+	return conj ? tau::build_wff_and(kept) : tau::build_wff_or(kept);
+}
+
+// Whether no time constraint of fm stands in the way of leaving its nested
+// temporal operators as written. The statements of fm are its top-level
+// conjuncts, an always among them once per conjunct of its body (always
+// (X && Y) is always X && always Y). Statements that share a stream, a
+// variable or an uninterpreted constant form a group, and the groups are
+// independent of each other. A time constraint is let through when every
+// statement of its group is plain: an always or a sometimes with no temporal
+// operator in its body, or a formula with none at all. Such a group holds
+// nothing that is left as written for its own sake; the nested operators
+// are in other groups, left as written as they are without it, and the
+// group is read as it is beside a U. A time constraint anywhere else keeps
+// the formula on the DNF route.
+template <NodeType node>
+static bool time_constraints_stand_apart(tref fm) {
+	using tau = tree<node>;
+	auto has_constraint = [](tref f) {
+		return tau::get(f).find_top(is<node, tau::constraint>) != nullptr;
+	};
+	if (!has_constraint(fm)) return true;
+	auto has_temporal = [](tref f) {
+		return tau::get(f).find_top(is_temporal_quantifier<node>)
+			!= nullptr;
+	};
+	// a statement, the group it belongs to, whether it is plain and
+	// whether it has a time constraint
+	struct statement { size_t group; bool plain, timed; };
+	std::vector<statement> statements;
+	std::map<std::string, size_t> group_of_name;
+	auto find = [&](size_t g) {
+		while (statements[g].group != g) g = statements[g].group;
+		return g;
+	};
+	auto add = [&](tref f, bool plain) {
+		const size_t id = statements.size();
+		statements.push_back({ id, plain, has_constraint(f) });
+		std::set<std::string> names;
+		const auto& t = tau::get(f);
+		for (tref v : t.select_top(is_child<node, tau::io_var>))
+			names.insert("s:" + get_var_name<node>(v));
+		for (tref v : t.get_free_vars())
+			if (!tau::get(v).child_is(tau::io_var))
+				names.insert("v:" + tau::get(v).to_str());
+		for (tref u : t.select_all(is_uconst<node>))
+			names.insert("c:" + tau::get(u).to_str());
+		for (const std::string& n : names) {
+			auto [it, fresh] = group_of_name.emplace(n, id);
+			if (!fresh) statements[find(it->second)].group = find(id);
+		}
+	};
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+		const auto& t = tau::get(c);
+		if (t.child_is(tau::wff_always))
+			for (tref b : get_cnf_wff_clauses<node>(tau::trim2(c)))
+				add(b, !has_temporal(b));
+		else add(c, t.child_is(tau::wff_sometimes)
+			? !has_temporal(tau::trim2(c)) : !has_temporal(c));
+	}
+	// a group with a time constraint and a statement that is not plain
+	std::set<size_t> timed, not_plain;
+	for (size_t i = 0; i < statements.size(); ++i) {
+		if (statements[i].timed) timed.insert(find(i));
+		if (!statements[i].plain) not_plain.insert(find(i));
+	}
+	return std::ranges::none_of(timed, [&](size_t g) {
+		return not_plain.contains(g); });
+}
+
 /** @internal @copydoc temporal_layer_left_as_written @endinternal */
 template <NodeType node>
 bool temporal_layer_left_as_written(tref fm) {
@@ -512,7 +643,9 @@ bool temporal_layer_left_as_written(tref fm) {
 	// translate, while the LTL pipeline reads the formula as written. Only
 	// a formula whose streams all read step t is left as is: the always
 	// part merged in normalize_temporal_quantifiers gives statements with
-	// lookbacks one start (README "Lookback initialization").
+	// lookbacks one start (README "Lookback initialization"). A time
+	// constraint is let through in statements that are independent of the
+	// nested ones (time_constraints_stand_apart).
 	auto nested = [](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.child_is(tau::wff_always)
@@ -521,12 +654,8 @@ bool temporal_layer_left_as_written(tref fm) {
 			is_temporal_quantifier<node>) != nullptr;
 	};
 	if (!tau::get(fm).find_top(nested)) return false;
-	const auto& t = tau::get(fm);
-	if (t.find_top(is<node, tau::constraint>)) return false;
-	for (tref v : t.select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
-			return false;
-	return true;
+	return streams_read_step_t_only<node>(fm)
+		&& time_constraints_stand_apart<node>(fm);
 }
 
 /** @internal @copydoc normalize_temporal_quantifiers @endinternal */
@@ -552,9 +681,23 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		return n;
 	};
 	if (temporal_layer_left_as_written<node>(fm)) {
-		LOG_DEBUG << "Formula has LTL or CTL* operators, or nests temporal"
-			" operators and reads step t only: left as is";
-		return r.with_value(fm);
+		// The reductions that need no DNF still run: absorption can drop
+		// the operand that makes the formula full LTL, or one the LTL
+		// pipeline cannot read, and what is left is decided as before.
+		tref absorbed = streams_read_step_t_only<node>(fm)
+			? absorb_temporal_layer<node>(fm) : fm;
+		if (absorbed != fm) {
+			LOG_DEBUG << "Absorbed above the temporal operators: "
+				<< LOG_FM(absorbed);
+		}
+		if (temporal_layer_left_as_written<node>(absorbed)) {
+			LOG_DEBUG << "Formula has LTL or CTL* operators, or nests "
+				"temporal operators and reads step t only: left as is";
+			return r.with_value(absorbed);
+		}
+		LOG_DEBUG << "Nothing of what is left is kept as written: its "
+			"temporal layer is normalized";
+		fm = absorbed;
 	}
 	if (has_temp_var<node>(fm)) {
 		const bool has_temp_quant = tau::get(fm).find_top(st_aw);
