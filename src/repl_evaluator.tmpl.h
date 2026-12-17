@@ -578,6 +578,17 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	}
 	// a formula the command line left as written is shifted now
 	if (!(in = shift_now(in))) return nullptr;
+	// A stream read keeps its direction (input or output) in the data of
+	// its io_var node, and node equality compares that data. An entry of
+	// the history is stamped with it, a pattern typed here is not: stamp
+	// the input, the patterns and the replacements against the streams of
+	// the session, or `s %1 [o1[t] / o2[t]]` never matches the o1[t] of
+	// %1.
+	auto stamp = [](tref x) {
+		return x ? resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), x) : x;
+	};
+	in = stamp(in);
 
 	// one simultaneous substitution step: all of a group's pairs, laid out
 	// flat as match/replace successors in `pairs`, applied in a single
@@ -728,6 +739,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 					with = get_wff(pairs[i + 1]);
 			}
 			if (!thiz || !with) return invalid_argument();
+			thiz = stamp(thiz), with = stamp(with);
 			resolved.emplace_back(thiz, with);
 		}
 		// Refuse a step that could capture a selected variable (see
@@ -803,7 +815,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			// stay raw as well or the two could never be
 			// structurally equal
 			tref raw = thiz;
-			if (in_typed) thiz = infer_for_match(thiz);
+			if (in_typed) thiz = stamp(infer_for_match(thiz));
 			// strip bf of variables so we match also quantifiers
 			const bool stripped = is<node, tau::bf>(thiz)
 				&& is_child<node, tau::variable>(thiz);
@@ -967,8 +979,8 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		// result inference be attributed to the substitution
 		auto in_inferred_r = tau_api::infer(in);
 		if (in_inferred_r.has_value() && in_inferred_r.value())
-			return substitute_step(tau::reget(in_inferred_r.value()),
-				true, pairs);
+			return substitute_step(
+				stamp(tau::reget(in_inferred_r.value())), true, pairs);
 		// The input is substituted as parsed. When that succeeds, the
 		// failed inference is a rejected candidate, kept as warnings;
 		// when it fails too, the inference failure stays an error.

@@ -163,6 +163,7 @@ include(test_repl-output_prefer.cmake)
 include(test_repl-instantiation_cmd.cmake)
 include(test_repl-substitution_cmd.cmake)
 include(test_repl-subst_capture.cmake)
+include(test_repl-subst_stream_pattern.cmake)
 
 # normal form commands
 include(test_repl-cnf_cmd.cmake)
