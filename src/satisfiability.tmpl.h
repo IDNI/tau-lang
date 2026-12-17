@@ -3386,6 +3386,33 @@ result<tref> pin_written_warm_ups(tref fm) {
 		}
 		return kept;
 	};
+	// Over finite traces a clause whose body normalizes to a constant still
+	// starts at its written lookback, and the trace may end before it
+	// (README "Finite traces"): `always F` from step k holds on a trace
+	// that ends before k, `sometimes T` from step k needs a step k. The
+	// construction hooks fold a marker beside a constant, so such a
+	// clause is written with the time constraint of its start instead:
+	// `always [t < k]` and `sometimes [t >= k]`. A formula without
+	// temporal operator (read as its implicit always) is left as before.
+	const bool finite = ltl_finite_routing();
+	bool implicit_always = false;
+	auto normalizes_to = [&](tref n, bool value) -> bool {
+		if (!finite || implicit_always || is_temporal(n)) return false;
+		auto nf = r.merge_take(normalize_non_temp<node>(tau::reget(n)));
+		if (!nf) { failed = true; return false; }
+		return *nf && (value ? tau::get(*nf).equals_T()
+			: tau::get(*nf).equals_F());
+	};
+	auto clock = [&](bool before, int_t k) {
+		return raw([&] {
+			tref t = tau::get(tau::ctnvar, "t");
+			tref num = tau::get_num(static_cast<uint64_t>(k));
+			return before ? tau::build_wff_always(
+					tau::build_wff_ctn_lt(t, num))
+				: tau::build_wff_sometimes(
+					tau::build_wff_ctn_gteq(t, num));
+		});
+	};
 	// The deepest io variable of @p n and its shift.
 	auto written = [&](tref n) -> std::pair<tref, int_t> {
 		tref deepest = nullptr;
@@ -3434,6 +3461,14 @@ result<tref> pin_written_warm_ups(tref fm) {
 		if (has_ref(s)) return s;
 		auto [deepest, k] = written(s);
 		if (k == 0 || kept_lookback(s) >= k) return s;
+		if (i == 0) {
+			const auto nt = tau::get(s)[0].value.nt;
+			tref body = tau::get(s)[0].child(0);
+			if (nt == tau::wff_always && normalizes_to(body, false))
+				return clock(true, k);
+			if (nt == tau::wff_sometimes && normalizes_to(body, true))
+				return clock(false, k);
+		}
 		return with_body(s, i, pin_body(tau::get(s)[0].child(i),
 			deepest, positive));
 	};
@@ -3484,16 +3519,26 @@ result<tref> pin_written_warm_ups(tref fm) {
 			auto [deepest, k] = written(merged);
 			if (!refs && k > 0) {
 				if (positive) {
-					if (kept_lookback(merged) < k)
-						repl[aw[0]] = with_body(aw[0], 0,
-							pin_body(bodies[0], deepest, true));
+					if (kept_lookback(merged) >= k) {
+						// its warm-up is kept as written
+					} else if (normalizes_to(merged, false)) {
+						// the whole always part is F
+						// from its start on
+						repl[aw[0]] = clock(true, k);
+						for (size_t i = 1; i < aw.size(); ++i)
+							repl[aw[i]] = tau::_T();
+					} else repl[aw[0]] = with_body(aw[0], 0,
+						pin_body(bodies[0], deepest, true));
 				// Under a negation each always statement becomes
 				// a clause of its own, which keeps the always
 				// part's warm-up.
-				} else for (size_t i = 0; i < aw.size(); ++i)
-					if (kept_lookback(bodies[i]) < k)
-						repl[aw[i]] = with_body(aw[i], 0,
-							pin_body(bodies[i], deepest, false));
+				} else for (size_t i = 0; i < aw.size(); ++i) {
+					if (kept_lookback(bodies[i]) >= k) continue;
+					repl[aw[i]] = normalizes_to(bodies[i], false)
+						? clock(true, k)
+						: with_body(aw[i], 0, pin_body(
+							bodies[i], deepest, false));
+				}
 			}
 		}
 		if (repl.empty()) return n;
@@ -3541,6 +3586,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 	};
 	// A formula without temporal operator is one clause, read as its
 	// implicit always.
+	implicit_always = !is_temporal(fm);
 	tref res = is_temporal(fm) ? walk(fm, true) : pin_statement(
 		raw([&] { return tau::build_wff_always(fm); }), 0, true);
 	if (failed) return r;
