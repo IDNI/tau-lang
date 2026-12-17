@@ -18,8 +18,8 @@ import time
 
 import tau_loader as tau
 
-GENESIS = ("((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1)"
-	" && (o5[t]:bv[24] = o5[t]:bv[24]).")
+GENESIS = ("always (((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1)"
+	" && (o5[t]:bv[24] = o5[t]:bv[24])).")
 TRANSFER_RULE = ("always (o1[t]:bv[24] = ((i1[t]:bv[24] + { #x000000 }:bv[24])"
 	" & ((i1[t]:bv[24] + { #x000000 }:bv[24]) | { #x000000 }:bv[24]))).")
 DET_RULE = ("always ( ((i1[t]:bv[24] >  i2[t]:bv[24]) && o2[t] = { #x000001 }:bv[24])"
