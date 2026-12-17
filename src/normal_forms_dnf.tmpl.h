@@ -759,11 +759,14 @@ void elim_vars_in_assignment(tref fm, const auto& vars, auto& i,
 
 // Enumerates the assignments of vars[p..] in `fm` (recording 1, -1 or 2 per
 // position in `i`), and at each complete assignment normalizes the remaining
-// coefficient and files its path under it in `dnf` (coefficient -> paths),
-// merging by reduce_paths. A zero coefficient is dropped. `is_wff` selects
-// T/F instead of 1/0. Returns true once some coefficient's paths reduce to
-// the whole space (the formula is that coefficient alone), which stops the
-// enumeration; the error of normalize_ba, to_dnf or reduce otherwise.
+// coefficient and files its path under it in `dnf` (coefficient ->
+// resolving_paths), merging each path as reduce_paths does. At a complete
+// assignment every position holds 1, -1 or 2, which resolving_paths looks
+// up by hash instead of scanning all the paths of the coefficient. A zero
+// coefficient is dropped. `is_wff` selects T/F instead of 1/0. Returns true
+// once some coefficient's paths reduce to the whole space (the formula is
+// that coefficient alone), which stops the enumeration; the error of
+// normalize_ba, to_dnf or reduce otherwise.
 template <NodeType node>
 result<bool> assign_and_reduce(tref fm, const trefs& vars, std::vector<int_t>& i,
 	auto& dnf, const auto& is_var, size_t p, bool is_wff)
@@ -801,25 +804,21 @@ result<bool> assign_and_reduce(tref fm, const trefs& vars, std::vector<int_t>& i
 			<< " leaves the coefficient " << LOG_FM(fm_simp);
 		if (std::ranges::all_of(i, [](const auto el){return el == 2;})){
 			//bool t = is<node>(fm->child[0], tau::bf_t);
-			dnf.emplace(fm_simp, std::vector(0, i));
+			dnf.emplace(fm_simp, resolving_paths());
 			LOG_DEBUG << "Every variable is irrelevant: the term is the"
 				" coefficient alone, enumeration stops";
 			return r.with_value(true);
 		}
 
+		// p != 0 always here (the p == 0 arm returned above). The
+		// path is kept as a new one, or resolved into the paths of
+		// the coefficient; only the constant clause (the paths cover
+		// every assignment) ends the enumeration.
 		auto it = dnf.find(fm_simp);
-		// p != 0 always here (the p == 0 arm returned above), so the vector
-		// size is simply 1.
-		if (it == dnf.end()) {
-			dnf.emplace(fm_simp, std::vector(1, i));
-			return report(false);
-		}
-		else if (!reduce_paths(i, it->second, p)) {
-			// Place coefficient together with variable assignment if no reduction happend
-			it->second.push_back(i);
-		} else std::erase_if(it->second,
-				[](const auto& v) { return v.empty(); });
-		return r.with_value(it->second.empty());
+		if (it == dnf.end()) it = dnf.emplace(fm_simp,
+			resolving_paths()).first;
+		return report(it->second.add(i)
+			== resolving_paths::added::constant);
 	}
 	// variable was already eliminated
 	if (i[p] == 2) {
@@ -904,13 +903,17 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 
 	// Resulting DNF - make it ordered for consistency
 	// Key is coefficient, value is possible variable assignments for coefficient
-	// unordered_tau_map<std::vector<std::vector<int_t>>, BAs...> dnf;
-	subtree_map<node, std::vector<std::vector<int_t>>> dnf;
+	subtree_map<node, resolving_paths> resolved;
 
 	LOG_DEBUG << "Boole normal form of " << LOG_FM(fm)
 		<< " over the variable order " << LOG_VAL(vars);
 	TAU_TRY(auto assigned,
-		assign_and_reduce<node>(fm, vars, i, dnf, is_var, 0, false));
+		assign_and_reduce<node>(fm, vars, i, resolved, is_var, 0,
+			false));
+	// The paths of each coefficient, without the ones resolved away
+	subtree_map<node, std::vector<std::vector<int_t>>> dnf;
+	for (auto& [coeff, paths] : resolved)
+		dnf.emplace_hint(dnf.end(), coeff, paths.take());
 	LOG_DEBUG << "Coefficients and their paths to true: " << LOG_VAL(dnf);
 	if (assigned) {
 		// A fully reduced formula has exactly one coefficient. Anything
