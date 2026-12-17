@@ -168,16 +168,45 @@ add_multiline_repl_test(implicit_always_warning-repl_registered_definition_is_re
 	"p() := F (o1[t]:sbf = 1)"
 	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := o1[0]:sbf = 1"
 	FAIL_REGEX "must be scoped|semantic error")
-# A formula written twice in a line is one tree, read in each command by
-# the definitions in force there. The first sat below is read with the
-# registered p under sometimes; the second runs after p is stated again,
-# an atom at step 0, and is read with its call kept as an atom, as before
-# calls were written out: the line is refused.
+# A formula written twice in a line is read in each command by the
+# definitions in force when that command runs: the REPL reads each command
+# of a line after the commands before it ran. The first sat below runs with
+# the registered p under sometimes and is answered; the second runs after p
+# is stated again, an atom at step 0, and is refused as the formula written
+# out is.
 add_multiline_repl_test(implicit_always_warning-repl_same_formula_read_per_command
-	"must be scoped by a temporal quantifier"
+	"%1: T[\r\n].*must be scoped by a temporal quantifier"
 	"p() := F (o1[t]:sbf = 1)"
 	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := o1[0]:sbf = 1. sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
-	FAIL_REGEX "%[0-9]+: [TF]")
+	FAIL_REGEX "%1: F|%2: T|%2: F")
+# A definition command replaces the registered definition of its head when
+# it runs, before the commands after it: a call there is written out by the
+# new body, never read by the old one. Below, sat q() runs with
+# q() := o1[t]:sbf = 0 and is refused as `sat o1[t]:sbf = 0` typed is; with
+# p stated again under sometimes the formula is scoped, as
+# `sat F (o1[t]:sbf = 1) && G (o3[t]:sbf = 0)` typed is.
+add_multiline_repl_test(implicit_always_warning-repl_definition_stated_again_before_call_is_read
+	"${_open}"
+	"q() := o1[0]:sbf = 0"
+	"q() := o1[t]:sbf = 0. sat q()"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_definition_stated_again_under_sometimes_is_read
+	"%[0-9]+: T[\r\n]"
+	"p() := o1[t]:sbf = 1"
+	"p() := F (o1[t]:sbf = 1). sat p() && G (o3[t]:sbf = 0)"
+	FAIL_REGEX "too open|must be scoped|semantic error")
+# A specification's own definition of a head wins over the session's at its
+# calls, whether the session's was stated earlier on the line or registered
+# before it: the formula is written out by the specification's own, as
+# `sat G (o1[t]:sbf = 1)` and `sat F (o1[t]:sbf = 1) && G (o3[t]:sbf = 0)`.
+add_repl_test(implicit_always_warning-repl_spec_own_definition_wins_over_line_definition
+	"q() := o1[t]:sbf = 0. sat q() := G (o1[t]:sbf = 1). q()."
+	"%1: T[\r\n]" FAIL_REGEX "too open|must be scoped|semantic error|Error" NO_TRACE)
+add_multiline_repl_test(implicit_always_warning-repl_spec_own_definition_wins_over_registered
+	"%[0-9]+: T[\r\n]"
+	"q() := o1[0]:sbf = 1"
+	"sat q() := F (o1[t]:sbf = 1). q() && G (o3[t]:sbf = 0)."
+	FAIL_REGEX "too open|must be scoped|semantic error")
 # A history entry is read with the definitions in force when a command
 # uses it, not those in force when it was stored: the sat below runs with
 # p stated again, an atom at step 0, and is refused as the formula written
