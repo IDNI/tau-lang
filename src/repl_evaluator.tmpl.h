@@ -395,8 +395,7 @@ tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
 	// The formula the entry was read from: the entry has its reads ahead
 	// moved back already, which the rule would read as reads before step
 	// 0. A result a command stored is the formula itself.
-	tref read = pos < H_before_shift.size() && H_before_shift[pos]
-		? H_before_shift[pos]->get() : stored;
+	tref read = history_as_typed(pos);
 	// a stored call alone, as a formula
 	if (tau::get(read).is(tau::ref))
 		read = tau::get(tau::wff, tau::get(tau::wff_ref, read));
@@ -415,6 +414,14 @@ tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
 	if (read != stored && max_forward_offset<node>(read) > 0
 		&& max_forward_offset<node>(stored) == 0) return read;
 	return arg;
+}
+
+/** @internal @copydoc repl_evaluator::history_as_typed @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::history_as_typed(size_t pos) const {
+	return pos < H_before_shift.size() && H_before_shift[pos]
+		? H_before_shift[pos]->get() : H[pos]->get();
 }
 
 /** @internal @copydoc repl_evaluator::shift_now @endinternal */
@@ -2292,7 +2299,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		expanded_history_refs_.push_back(pos);
 		// Under `overflow off`, and for an entry that holds a node marked
 		// exact, also inside its tau constants (off_history_exact), the
-		// reference stays: make_cli splices the stored tree in its place
+		// reference stays: make_cli splices the tree in its place
 		// (history_lookup). Any other entry under
 		// `overflow on` is read with the command, as devel reads it. The
 		// choice depends on the entry's tree alone, never on how, where or
@@ -2309,10 +2316,12 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 				{{label::value, ref}});
 			return std::nullopt;
 		}
-		// with every type written out: the text is parsed again, and
-		// an untyped variable would take the default type there
+		// The formula as it was typed (history_as_typed), with every
+		// type written out: the text is parsed again, and an untyped
+		// variable would take the default type there.
 		print_all_types_scope all_types;
-		const std::string text = tau::get(H[pos]->get()).to_str();
+		const std::string text =
+			tau::get(history_as_typed(pos)).to_str();
 		out.replace(b, e - b, "(" + text + ")");
 	}
 	return out;
@@ -2429,13 +2438,15 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		for (const auto& [b, e] : spans) lengths->push_back(e - b);
 	}
 	auto& defs = definitions<node>::instance();
-	// a history reference standing as a formula is the stored tree itself
-	// (expand_formula_history_refs checked that it may be used here)
+	// a history reference standing as a formula is the stored formula as
+	// it was typed (history_as_typed; expand_formula_history_refs checked
+	// that it may be used here)
 	const std::function<tref(tref)> history_lookup = [this](tref h) -> tref {
 		auto check = history_retrieve(tt(h));
 		if (!check) return nullptr;
-		tref stored = check.value().first->get();
-		return tau::get(stored).is(tau::wff) ? stored : nullptr;
+		if (!tau::get(check.value().first->get()).is(tau::wff))
+			return nullptr;
+		return history_as_typed(check.value().second);
 	};
 	tref as_written = nullptr;
 	tref before_shift = nullptr;
