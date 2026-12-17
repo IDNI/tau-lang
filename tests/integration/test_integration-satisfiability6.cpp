@@ -1648,6 +1648,28 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		std::cerr.rdbuf(old);
 		CHECK( captured.str() == "fixpoint message\nfixpoint result\n" );
 	}
+
+	TEST_CASE("fixpoint_trace_hold prints its lines with the flag renames") {
+		std::stringstream captured;
+		auto* old = std::cerr.rdbuf(captured.rdbuf());
+		const bool saved = use_debug_output_in_sat;
+		use_debug_output_in_sat = true;
+		{
+			fixpoint_trace_hold held;
+			print_fixpoint_info("m", "_f0[t] = 0 && _f10[t] = o1[t]",
+				true);
+			// nothing prints before the release
+			CHECK( captured.str().empty() );
+			held.release({ { "_f0", "_f1" } });
+			print_fixpoint_info("n", "_f0[t] = 0", true);
+		}
+		use_debug_output_in_sat = saved;
+		std::cerr.rdbuf(old);
+		// a whole name is renamed (_f10 stays); a line still held when
+		// the hold ends prints as built
+		CHECK( captured.str() == "m\n_f1[t] = 0 && _f10[t] = o1[t]\n"
+			"n\n_f0[t] = 0\n" );
+	}
 }
 
 TEST_SUITE("solver entry points") {
