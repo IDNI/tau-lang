@@ -1086,16 +1086,18 @@ static bool refers_to_absolute_time(tref unit) {
 
 /**
  * @internal
- * @brief Per-support-component sat/valid decision for a `:tau` constant.
+ * @brief Per-support-component zero/one decision for a `:tau` constant:
+ * its realizability and its validity.
  *
  * `is_zero`/`is_one` decide a constant by running the full temporal decision
  * procedure over its formula. When that formula is a conjunction of units
  * with pairwise disjoint free supports -- the shape a constant takes when
  * independent clauses accumulate into it -- every question pays for all
  * units, although the answer factors: a model of each unit assigns only its
- * own variables, so models over disjoint supports compose where no unit
- * refers to absolute time (`refers_to_absolute_time`), and validity
- * distributes over conjunction. `factored_tau_sat`/`factored_tau_valid`
+ * own variables, so the programs of units over disjoint supports compose
+ * where no unit refers to absolute time (`refers_to_absolute_time`), and
+ * validity distributes over conjunction.
+ * `factored_tau_realizable`/`factored_tau_valid`
  * decide per unit group and cache the verdicts per group (the `create_cache`
  * discipline of `cached_tau_ba_predicate`, compute before emplace), so a
  * constant that grows by one clause pays for that clause.
@@ -1116,11 +1118,12 @@ static bool refers_to_absolute_time(tref unit) {
  * only start time the callers use.
  * @endinternal
  */
-// Component-wise satisfiability; -1 = not applicable (fall back), 0 = unsat,
-// 1 = sat. A group whose decision fails gives no value and its report; the
-// failure is not cached.
+// Component-wise realizability, the zero test of a constant (decided by
+// is_tau_formula_sat, which despite its name decides this realizability);
+// -1 = not applicable (fall back), 0 = unrealizable, 1 = realizable. A group whose
+// decision fails gives no value and its report; the failure is not cached.
 template <typename node>
-static result<int> factored_tau_sat(tref fm) {
+static result<int> factored_tau_realizable(tref fm) {
 	using tau = tree<node>;
 	result<int> r;
 	trefs units;
@@ -1194,25 +1197,25 @@ static result<int> factored_tau_sat(tref fm) {
 	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
 	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
 	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
-	bool all_sat = true;
-	for (size_t c = 0; c < cc.size() && all_sat; ++c) {
+	bool all_realizable = true;
+	for (size_t c = 0; c < cc.size() && all_realizable; ++c) {
 		tref f = cc[c][0];
 		for (size_t j = 1; j < cc[c].size(); ++j)
 			f = tau::build_wff_and(f, cc[c][j]);
 		if (auto it = cache.find(f); it != cache.end()) {
-			all_sat = it->second;
+			all_realizable = it->second;
 			continue;
 		}
 		// compute() before emplace: it can create new trees, and a
 		// rehash of `cache` must not happen with a half-built entry.
-		LOG_DEBUG << "Satisfiability of the component: " << LOG_FM(f);
-		auto sat = r.merge_take(is_tau_formula_sat<node>(f));
-		if (!sat) return r;
+		LOG_DEBUG << "Realizability of the component: " << LOG_FM(f);
+		auto realizable = r.merge_take(is_tau_formula_sat<node>(f));
+		if (!realizable) return r;
 		pin_decided_key<node>(f);
-		cache.insert_or_assign(f, *sat);
-		all_sat = *sat;
+		cache.insert_or_assign(f, *realizable);
+		all_realizable = *realizable;
 	}
-	return r.with_value(all_sat ? 1 : 0);
+	return r.with_value(all_realizable ? 1 : 0);
 }
 
 // Unit-wise validity (distributes over conjunction unconditionally);
@@ -1224,7 +1227,7 @@ static result<int> factored_tau_valid(tref fm) {
 	result<int> r;
 	trefs units;
 	if (factored_tau_units<node>(fm, units) < 0) return r.with_value(-1);
-	// one memo per routing, as in factored_tau_sat
+	// one memo per routing, as in factored_tau_realizable
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
 	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
@@ -1297,12 +1300,13 @@ template <typename... BAs>
 static bool element_reads_uconst(const tau_ba<BAs...>& x);
 
 /// A condition on the constants is a verdict whatever their values when it
-/// is valid or unsatisfiable. The normalizer gives T or F for most; one it
-/// leaves as a formula (a valid DNF over several constants, the condition
-/// of a complement) is decided as an element without constants is: valid
-/// by is_tau_impl(T, ·), empty by is_tau_formula_sat, the constants free in
-/// both. Any other condition is returned as it is: it is neither valid nor
-/// unsatisfiable. When neither decision gives a verdict, the error of the
+/// is valid or unrealizable (it reads no stream, so it then holds at no
+/// value). The normalizer gives T or F for most; one it leaves as a
+/// formula (a valid DNF over several constants, the condition of a
+/// complement) is decided as an element without constants is: valid by
+/// is_tau_impl(T, ·), empty by the realizability is_tau_formula_sat
+/// decides, the constants free in both. Any other condition is returned as
+/// it is: it is neither valid nor unrealizable. When neither decision gives a verdict, the error of the
 /// one that failed is passed on (a decision that fails is no answer that
 /// the condition depends on the constants); a verdict of one of them
 /// stands whatever the other gave. Memoized by the condition, verdicts and
@@ -1327,10 +1331,11 @@ static result<tref> decided_condition(tref cond) {
 		auto valid = is_tau_impl<node>(tau::_T(), nc);
 		if (valid.has_value() && valid.value()) d = tau::_T();
 		else {
-			auto sat = is_tau_formula_sat<node>(nc);
-			if (sat.has_value() && !sat.value()) d = tau::_F();
-			else if (!sat.has_value()) {
-				(void)r.merge_take(std::move(sat));
+			auto realizable = is_tau_formula_sat<node>(nc);
+			if (realizable.has_value() && !realizable.value())
+				d = tau::_F();
+			else if (!realizable.has_value()) {
+				(void)r.merge_take(std::move(realizable));
 				return r;
 			} else if (!valid.has_value()) {
 				(void)r.merge_take(std::move(valid));
@@ -1438,16 +1443,16 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			result<bool> r;
 			if (ba_component_factoring) {
 				auto f = r.merge_take(
-					factored_tau_sat<node>(normalized));
+					factored_tau_realizable<node>(normalized));
 				if (!f) return r;
 				if (*f >= 0) return r.with_value(*f == 0);
 			}
-			LOG_DEBUG << "Satisfiability of the whole constant: "
+			LOG_DEBUG << "Realizability of the whole constant: "
 				<< LOG_FM(normalized);
-			auto sat = r.merge_take(
+			auto realizable = r.merge_take(
 				is_tau_formula_sat<node>(normalized));
-			if (!sat) return r;
-			return r.with_value(!*sat);
+			if (!realizable) return r;
+			return r.with_value(!*realizable);
 		});
 }
 
@@ -2253,7 +2258,7 @@ static result<std::optional<tref>> empty_at_values(
  * emptiness is a condition on the value, which belongs to the formula the
  * constant appears in. Deciding the emptiness with the constant chosen
  * afresh would let the block and the formula around it read two values
- * (`<:c> = 0 && { <:c> != 0 }:tau != 0` would be satisfiable).
+ * (`<:c> = 0 && { <:c> != 0 }:tau != 0` would be T).
  *
  * The normalized spec is split into its conjuncts; an `always` or a
  * `sometimes` of a formula without streams is that formula, and an `always`
@@ -2263,8 +2268,8 @@ static result<std::optional<tref>> empty_at_values(
  * existentially:
  * - R empty: the element is empty iff `!(ex xs P)`;
  * - R reads no uninterpreted constant: the element is empty iff R is
- *   unsatisfiable, else iff `!(ex xs P)`;
- * - R reads one: if R is unsatisfiable for every value it is empty (`T`);
+ *   unrealizable, else iff `!(ex xs P)`;
+ * - R reads one: if R is unrealizable for every value it is empty (`T`);
  *   if R is shown nonempty for every value (nonempty_for_every_value,
  *   asked from outside the logic) it is empty iff `!(ex xs P)`; otherwise,
  *   where every constant has finitely many values or is a point of a
@@ -2716,7 +2721,8 @@ bool operator!=(const bool& b, const tau_ba<BAs...>& other) {
 }
 
 /// Normalizes a tau_ba constant: applies its rec relations to the main
-/// formula (nso_rr_apply) and simplifies unsat/valid subformulas. The
+/// formula (nso_rr_apply) and simplifies its unrealizable and valid
+/// subformulas (simp_tau_unsat_valid). The
 /// result carries the normalized main only — the rec relations, already
 /// applied, are not copied into the returned tau_ba — or the report of a
 /// failed step. Memoized by main tree when @p fm has no rec relations and
@@ -2826,7 +2832,7 @@ result<tref> normalize_for_splitter(const rr<node>& nso_rr) {
 }
 
 /// Purely syntactic check: the main formula is literally T. No rec
-/// relations are applied and no satisfiability check runs — a semantically
+/// relations are applied and no decision runs — a semantically
 /// valid but non-literal main returns false (use is_one() for that).
 /// An input-free term whose answer depends on the inputs of the
 /// expression it ends up in is not literal either (decision_awaits_inputs).
@@ -2839,8 +2845,8 @@ bool is_tau_syntactic_one(const tau_ba<BAs...>& fm) {
 }
 
 /// Purely syntactic check: the main formula is literally F. No rec
-/// relations are applied and no satisfiability check runs — a semantically
-/// unsat but non-literal main returns false (use is_zero() for that).
+/// relations are applied and no realizability check runs — an
+/// unrealizable but non-literal main returns false (use is_zero() for that).
 /// An input-free term whose answer depends on the inputs of the
 /// expression it ends up in is not literal either (decision_awaits_inputs).
 template <typename... BAs>
