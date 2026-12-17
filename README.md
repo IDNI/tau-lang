@@ -1538,7 +1538,13 @@ that requires predicting future inputs does not prove this. When a required
 lookback has no recorded value, the game restarts with its own initial
 values (see [Pointwise revision](#pointwise-revision)).
 When the game shows that the running `sometimes` goals cannot be met along
-the update, they give way to it. A revised specification whose strategy
+the update, they give way to it one at a time: in the order of the running
+specification, each goal is kept when the revision with it and the goals
+kept before it would be played, that is, its game is won from the revision
+step and, as above, from the values already played (or it restarts, when
+the run has no value of a step it reads). So a goal the update rules out,
+alone or with the values already played, does not take the others with it.
+A goal whose game is not won, or not decided, gives way. A revised specification whose strategy
 another procedure gives as a safety formula (a `qlt` update such as
 `always o1[t]:qlt = {5}:qlt`, which the algebra's own synthesis decides),
 and which the game does not decide, runs as that formula from the revision
