@@ -98,6 +98,18 @@ trefs get_dnf_bf_clauses(tref n);
  */
 template <NodeType node>
 trefs get_cnf_bf_clauses(tref n);
+/**
+ * @brief Formula @p fm without the conjuncts that repeat an earlier one
+ * (structural equality, the first kept, the order kept): a top conjunct
+ * equal to an earlier one, a conjunct of an `always` body repeated in that
+ * body, and a conjunct of an `always` body that an earlier `always` body
+ * holds when both bodies read the same steps relative to t (same lookback
+ * and lookahead, so the same start and end) and the body keeps them
+ * without it. An `always` left with no conjunct is dropped. The formula is
+ * equivalent (A && A = A); @p fm itself is returned when nothing repeats.
+ */
+template <NodeType node>
+tref drop_repeated_conjuncts(tref fm);
 
 /**
  * @brief Provides a range over the paths of a term or formula. If the formula has

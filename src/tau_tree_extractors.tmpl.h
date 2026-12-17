@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <algorithm>
+#include <array>
 #include <functional>
 #include <set>
 #include <string>
@@ -2408,6 +2410,86 @@ template <NodeType node>
 static int_t forward_offset(tref v) {
 	const auto& off = tree<node>::get(io_var_node<node>(v))[1][0];
 	return off.is(tree<node>::fwd_shift) ? get_payload_int<node>(off[1]) : 0;
+}
+
+// The steps relative to t that @p conjuncts read: the deepest lookback and
+// lookahead of their strong reads, then of their weak reads. A read at a
+// fixed step is no relative read. Two always bodies of one reach start and
+// end at the same steps, under a decision that gives each body its own
+// start as under one that merges them.
+template <NodeType node>
+static std::array<int_t, 4> relative_reach(const trefs& conjuncts) {
+	using tau = tree<node>;
+	std::array<int_t, 4> reach{};
+	for (tref c : conjuncts)
+		for (tref v : tau::get(c).select_top(
+			is_child<node, tau::io_var>))
+		{
+			if (is_io_initial<node>(v)) continue;
+			const size_t w = is_weak_read<node>(v) ? 2 : 0;
+			reach[w] = std::max(reach[w],
+				get_io_var_shift<node>(v));
+			reach[w + 1] = std::max(reach[w + 1],
+				forward_offset<node>(v));
+		}
+	return reach;
+}
+
+/** @internal @copydoc drop_repeated_conjuncts @endinternal */
+template <NodeType node>
+tref drop_repeated_conjuncts(tref fm) {
+	using tau = tree<node>;
+	if (!fm) return fm;
+	// Joined specifications repeat their clauses: the `&` of two specs
+	// that share clauses, and a revision that conjoins an update with the
+	// clauses of the spec it keeps. Each copy multiplies the paths the
+	// decisions of the spec expand (a DNF over its clauses): the copies of
+	// a spec replayed a few times would stall a run.
+	auto contains = [](const trefs& v, tref x) {
+		return std::ranges::any_of(v, [&](tref y) {
+			return tau::subtree_equals(x, y); });
+	};
+	const trefs clauses = get_cnf_wff_clauses<node>(fm);
+	trefs seen, out;
+	// the conjuncts of the always bodies kept, each with the reach of its
+	// body
+	std::vector<std::pair<tref, std::array<int_t, 4>>> aw_seen;
+	bool dropped = false;
+	for (tref c : clauses) {
+		if (contains(seen, c)) {
+			dropped = true;
+			continue;
+		}
+		seen.push_back(c);
+		if (!tau::get(c).child_is(tau::wff_always)) {
+			out.push_back(c);
+			continue;
+		}
+		const trefs body = get_cnf_wff_clauses<node>(tau::trim2(c));
+		trefs uniq;
+		for (tref b : body) if (!contains(uniq, b)) uniq.push_back(b);
+		const auto reach = relative_reach<node>(uniq);
+		trefs rest;
+		for (tref b : uniq)
+			if (std::ranges::none_of(aw_seen, [&](const auto& p) {
+				return p.second == reach
+					&& tau::subtree_equals(p.first, b); }))
+				rest.push_back(b);
+		for (tref b : uniq) aw_seen.emplace_back(b, reach);
+		// Without the conjuncts an earlier body holds, this body must
+		// still read as far: else it would start or end at other steps.
+		const trefs& kept = (rest.empty()
+			|| relative_reach<node>(rest) == reach) ? rest : uniq;
+		if (kept.size() == body.size()) {
+			out.push_back(c);
+			continue;
+		}
+		dropped = true;
+		if (!kept.empty()) out.push_back(
+			tau::build_wff_always(tau::build_wff_and(kept)));
+	}
+	if (!dropped) return fm;
+	return out.empty() ? tau::_T() : tau::build_wff_and(out);
 }
 
 template <NodeType node>
