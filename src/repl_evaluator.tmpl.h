@@ -4353,6 +4353,20 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		const long double total = reading_total(lengths, commands.size());
 		const bool whole = whole_input_;
 		whole_input_ = true; // each is one complete command
+		// A type or a direction that inference finds for a stream lasts
+		// for the commands of the line, not for the command alone:
+		// run_commands records the streams each command declares or
+		// defines here, and the line forgets the others at its end.
+		struct line_stream_types_scope {
+			repl_evaluator& e;
+			explicit line_stream_types_scope(repl_evaluator& r) : e(r) {
+				e.line_stream_types_.emplace(e.save_stream_types());
+			}
+			~line_stream_types_scope() {
+				e.forget_inferred_stream_types(*e.line_stream_types_);
+				e.line_stream_types_.reset();
+			}
+		} line_types{ *this };
 		for (size_t i = 0; i < commands.size(); ++i) {
 			const auto [b, e] = commands[i];
 			const std::string cmd = filt.substr(b, e - b);
@@ -4424,8 +4438,12 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src,
 	// A type or a direction that inference finds for a stream lasts as
 	// long as the commands of this line: an earlier question must not
 	// change the meaning of a later one. A declaration of the stream, and
-	// a definition that uses it, keep theirs.
-	stream_types_before before = save_stream_types();
+	// a definition that uses it, keep theirs. When eval() runs the line
+	// command by command, the line saved them (line_stream_types_) and
+	// forgets what its commands found at its end.
+	std::optional<stream_types_before> own;
+	if (!line_stream_types_) own.emplace(save_stream_types());
+	stream_types_before& before = own ? *own : *line_stream_types_;
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
 	tref cli = make_cli(src, &lengths).value_or(nullptr);
@@ -4492,8 +4510,11 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src,
 		cmd_begin_.reset();
 		cmd_before_shift_ = nullptr;
 	} else if (!error) return 2;
-	// A reset cleared the session on purpose.
-	if (!reset) forget_inferred_stream_types(before);
+	// A reset cleared the session on purpose. Under a line run command by
+	// command, the commands after the reset are read against the session
+	// it left, and the line forgets what they find from there.
+	if (reset && !own) before = save_stream_types();
+	else if (!reset && own) forget_inferred_stream_types(*own);
 	zero_open_marks.clear();
 	return quit;
 }
