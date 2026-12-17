@@ -2369,7 +2369,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 }
 
 // Whether the command @p c may hold an uninterpreted constant: one written
-// in it, one in the source of a tau constant of it not read yet, or, when
+// in it, a tau constant of it not read yet (its source may spell one in any
+// form the grammar takes, `<:c>`, `<foo:c>` or `< :c>`), or, when
 // @p by_calls, any call (what it calls may hold one).
 template <NodeType node>
 bool uconst_command(tref c, bool by_calls) {
@@ -2379,9 +2380,7 @@ bool uconst_command(tref c, bool by_calls) {
 	return found || tau::get(c).find_top([](tref x) {
 			const auto& t = tau::get(x);
 			return t.is_ba_constant() && t.data() == 0
-				&& t.children_size() > 0 && t.first_tree().is_string()
-				&& t.first_tree().get_string().find("<:")
-					!= std::string::npos;
+				&& t.children_size() > 0 && t.first_tree().is_string();
 		}) || (by_calls && tau::get(c).find_top(is<node, tau::ref>));
 }
 

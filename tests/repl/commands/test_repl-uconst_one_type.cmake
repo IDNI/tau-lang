@@ -45,6 +45,12 @@ add_repl_test(uconst_one_type-untyped_everywhere
 add_repl_test(uconst_one_type-two_commands
 	"sat { <:c>:sbf = 0 }:tau != 0. sat { <:c>:bv[1] = 0 }:tau != 0"
 	"%1: T.*%1: T")
+# A constant named with a prefix, `<foo:c>`, counts in a block too.
+add_repl_test(uconst_one_type-two_commands_named
+	"sat { <foo:c>:sbf = 0 }:tau != 0. sat { <foo:c>:bv[1] = 0 }:tau != 0"
+	"%1: T.*%1: T")
+add_repl_test(uconst_one_type-two_commands_named_one_braced
+	"sat <foo:c>:sbf = 0. sat { <foo:c>:bv[1] = 0 }:tau != 0" "%1: T.*%1: T")
 add_repl_test(uconst_one_type-two_commands_unbraced
 	"sat <:c>:sbf = 0. sat <:c>:bv[1] = 0" "%1: T.*%1: T")
 add_repl_test(uconst_one_type-two_commands_one_braced
