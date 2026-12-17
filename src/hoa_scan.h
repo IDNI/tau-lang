@@ -40,7 +40,8 @@
 // transition the reader cannot read, so it refuses the text rather than
 // lose the transition. `--BODY--` is required, an edge must follow a
 // `State:` line, and a byte outside printable ASCII, tab and CR refuses the
-// text. A second `Start:` line (an alternating automaton, or a garbled
+// text; so does a text with no `Start:` line, as it names no initial state.
+// A second `Start:` line (an alternating automaton, or a garbled
 // header) and an `AP:` line that lists more names than its count refuse the
 // text, as the reader keeps one start state and one name per AP. A CR before the '\n' is dropped, and a header line that starts with
 // a blank continues the line before it, as Spot wraps a long item.
@@ -374,6 +375,9 @@ inline result<automaton> scan(const std::string& hoa_text,
 		else aut.other.push_back(std::move(ln));
 	}
 	if (!seen_states) return error(" has no `States:` header");
+	// no `Start:` is no initial state in HOA, not state 0: a lost or garbled
+	// line must not run the automaton from a state the text never named
+	if (!seen_start) return error(" has no `Start:` header");
 	if (static_cast<size_t>(start) >= aut.num_states)
 		return error(" has a `Start:` state that is not one of its "
 			"states", std::to_string(start));

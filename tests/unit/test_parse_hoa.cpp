@@ -166,11 +166,11 @@ TEST_SUITE("parse_hoa") {
 	// line is a state or an edge, so a line that is neither is refused.
 	TEST_CASE("[HOA-11] unknown header lines are skipped, unknown body lines, malformed edges and markers refused") {
 		// an unknown header line and an empty one
-		CHECK(parse_hoa("HOA: v1\nStates: 1\nname: \"x\"\n\n--BODY--\n"
+		CHECK(parse_hoa("HOA: v1\nStates: 1\nStart: 0\nname: \"x\"\n\n--BODY--\n"
 			"State: 0\n[t] 0\n--END--\n").has_value());
 		auto bad = [](const char* body) {
-			return parse_hoa(std::string("HOA: v1\nStates: 1\n--BODY--\n"
-				"State: 0\n") + body + "--END--\n").has_error();
+			return parse_hoa(std::string("HOA: v1\nStates: 1\nStart: 0\n"
+				"--BODY--\nState: 0\n") + body + "--END--\n").has_error();
 		};
 		CHECK(bad("weird\n[t] 0\n"));
 		// a blank label is `t`, like an empty one
@@ -187,13 +187,32 @@ TEST_SUITE("parse_hoa") {
 		// every line ends with '\n', up to --END--
 		CHECK(parse_hoa("HOA: v1\nStates: 1\n--BODY--\nState: 0")
 			.has_error());
-		CHECK(parse_hoa("HOA: v1\nStates: 1\n--BODY--\n--END--")
+		CHECK(parse_hoa("HOA: v1\nStates: 1\nStart: 0\n--BODY--\n--END--")
 			.has_error());
 		// an AP count above the names listed, a start outside the states
-		CHECK(parse_hoa("HOA: v1\nStates: 1\nAP: 2 \"p0\"\n--BODY--\n"
+		CHECK(parse_hoa("HOA: v1\nStates: 1\nStart: 0\nAP: 2 \"p0\"\n--BODY--\n"
 			"State: 0\n--END--\n").has_error());
 		CHECK(parse_hoa("HOA: v1\nStates: 1\nStart: 1\n--BODY--\n"
 			"State: 0\n--END--\n").has_error());
+	}
+
+	TEST_CASE("[HOA-18] a text with no Start: header is refused, not started at state 0") {
+		const std::string body = "--BODY--\nState: 0\n[t] 1\nState: 1\n[t] 1\n--END--\n";
+		const std::string head = "HOA: v1\nStates: 2\nAP: 0\nAcceptance: 0 t\n";
+		// the lost `Start:` line: no initial state is named
+		auto lost = parse_hoa(head + body);
+		REQUIRE(lost.has_error());
+		auto scanned = hoa_scan::scan(head + body, "the HOA strategy");
+		REQUIRE(scanned.has_error());
+		std::string said;
+		for (size_t i = 0; i < scanned.report().nodes().size(); ++i)
+			said += scanned.report().format_message(i) + "\n";
+		CHECK(said.find("`Start:`") != std::string::npos);
+		// the control: the same text with its `Start: 1` is read from 1
+		auto kept = parse_hoa("HOA: v1\nStates: 2\nStart: 1\nAP: 0\n"
+			"Acceptance: 0 t\n" + body);
+		REQUIRE(kept.has_value());
+		CHECK(kept.value().initial_state == 1);
 	}
 
 	// A strategy of a few thousand states runs to megabytes; the reader is
@@ -296,7 +315,7 @@ TEST_SUITE("parse_hoa") {
 		REQUIRE(crlf.value().edges[0].size() == 1u);
 		CHECK(crlf.value().edges[0][0].guard_label == "0");
 		CHECK(crlf.value().state_accepting[0]);
-		auto wrapped = parse_hoa("HOA: v1\nStates: 1\nAP: 2 \"p0\"\n"
+		auto wrapped = parse_hoa("HOA: v1\nStates: 1\nStart: 0\nAP: 2 \"p0\"\n"
 			"   \"p 1\"\n--BODY--\nState: 0\n[0&1] 0\n--END--\n");
 		REQUIRE(wrapped.has_value());
 		REQUIRE(wrapped.value().aps.size() == 2u);

@@ -831,8 +831,11 @@ State: 3
 		auto game = [](const std::string& header, const std::string& body
 			= "State: 0\n[t] 0\n")
 		{
+			// `Start:` is required, so the header gets one unless it has its own
+			const std::string start = header.find("Start:")
+				== std::string::npos ? "Start: 0\n" : "";
 			return alg_d::parse_synth_game_hoa("HOA: v1\nStates: 1\n"
-				+ header + "--BODY--\n" + body + "--END--\n");
+				+ start + header + "--BODY--\n" + body + "--END--\n");
 		};
 		// a quoted AP name may hold a blank; a short name list is refused
 		auto quoted = game("AP: 2 \"a b\" c\n");
@@ -844,6 +847,9 @@ State: 3
 		// a start outside the states, a state or a target with a trailing
 		// suffix, a malformed acceptance or player list
 		CHECK(game("Start: 1\n").has_error());
+		// no `Start:` names no initial state, it is not state 0
+		CHECK(alg_d::parse_synth_game_hoa("HOA: v1\nStates: 1\n--BODY--\n"
+			"State: 0\n[t] 0\n--END--\n").has_error());
 		CHECK(game("", "State: 0x\n[t] 0\n").has_error());
 		CHECK(game("", "State: 0\n[t] 0x\n").has_error());
 		CHECK(game("Acceptance: x\n").has_error());
