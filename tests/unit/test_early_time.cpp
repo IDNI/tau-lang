@@ -7,6 +7,8 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <array>
+
 namespace {
 
 // The tree of `src` as written: no type inference, no forward shift.
@@ -105,6 +107,27 @@ std::string many_conjuncts(size_t n) {
 		s += std::string(i ? " && " : "") + "(always o"
 			+ std::to_string(i % 3 + 1) + "[t] = 0)";
 	return s;
+}
+
+// The tree of many_conjuncts(n) as written, built from its three
+// statements: the parser reads a long chain of conjunctions in more than
+// quadratic time (1000 conjuncts took 173 s in a Devel build, 5000 far past
+// the test timeout), and no limit of the walk bounds the parse. The hooks
+// are off, as they are for a tree read as written, so no conjunct is
+// folded into another.
+tref many_conjuncts_written(size_t n) {
+	std::array<tref, 3> statements{};
+	for (size_t k = 0; k < statements.size(); ++k) {
+		statements[k] = wff_of("always o" + std::to_string(k + 1)
+			+ "[t] = 0");
+		REQUIRE( statements[k] != nullptr );
+	}
+	use_hooks_guard<node_t> hooks_off(false);
+	tref fm = nullptr;
+	for (size_t i = 0; i < n; ++i)
+		fm = fm ? tau::build_wff_and(fm, statements[i % 3])
+			: statements[i % 3];
+	return fm;
 }
 
 } // namespace
@@ -954,7 +977,7 @@ TEST_SUITE("rewrite_explicit_time") {
 // of top-level conjuncts it ran past a time limit
 TEST_SUITE("early_time_uncovered_reads_limits") {
 	TEST_CASE("a time limit already passed stops the walk over many conjuncts") {
-		tref w = written(many_conjuncts(5000));
+		tref w = many_conjuncts_written(5000);
 		REQUIRE( w != nullptr );
 		CHECK( past_the_time_limit([&] {
 			early_time_uncovered_reads<node_t>(w); }) == limit_kind::time );
