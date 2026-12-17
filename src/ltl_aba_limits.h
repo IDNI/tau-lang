@@ -601,7 +601,9 @@ struct defer_past_forward_shift_scope {
 };
 
 /// True while the parser shifts the forward references of a formula that a
-/// decision or a run takes (get_options::check_spec_time). Every statement
+/// decision or a run takes (get_options::check_spec_time, unless
+/// get_options::start_at_zero is cleared, as for a revision an update
+/// applies to a running interpreter). Every statement
 /// of such a formula starts at step 0: shift_forward_references first
 /// rewrites a formula that reads before the current step so that the start
 /// the engine gives each clause, its deepest lookback, does not matter, or
