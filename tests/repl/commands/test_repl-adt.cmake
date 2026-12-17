@@ -750,3 +750,25 @@ add_repl_test(adt-nested_type_small_keeps_answer
 	"%[0-9]+: T" NO_TRACE
 	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60
 	FLAGS --time-limit 30)
+# The flattening of a chain of nested quantifiers walked the body of every
+# quantifier again, and copied the names its enclosing quantifiers bind and
+# the scopes of the chain at each level, so 2000 levels cost billions of
+# steps before any limit was checked, and a declared type is enough to run
+# them. The walk answers the limits of the command (here 1 s) as the tree
+# store does; a chain the limit allows is answered, so either answer passes
+# and only a command that runs on past the timeout of the case fails.
+set(_chain "")
+foreach(_i RANGE 1 2000)
+	string(APPEND _chain "ex x${_i} ")
+endforeach()
+add_repl_test(adt-deep_quantifier_chain_answers_time_limit
+	"type P = {a: sbf}. sat ${_chain}(x1 = x2000)"
+	"time limit reached|%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 1)
+# control: a short chain over the same declared type keeps its answer
+add_repl_test(adt-short_quantifier_chain_keeps_answer
+	"type P = {a: sbf}. sat ex x1 ex x2 ex x3 (x1 = x3)"
+	"%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30)
