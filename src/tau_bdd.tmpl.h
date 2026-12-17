@@ -762,8 +762,13 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_quant_impl(ref x, const auto& v,
 		// Eliminate the quantifier
 		const ref h = get_high(x), l = get_low(x);
 		const bool ex = is_ex(v[i]);
-		return bdd_quant_impl(ex ? or_synced(h, l, o) : and_synced(h, l, o),
-			v, ++i, o, memo, var_of, is_ex);
+		// Memoize the elimination too: a node shared by several parents
+		// is eliminated once, not from each parent again. Like the
+		// branch below, the result depends on x and v only.
+		const ref r = bdd_quant_impl(
+			ex ? or_synced(h, l, o) : and_synced(h, l, o),
+			v, i + 1, o, memo, var_of, is_ex);
+		return memo.emplace(x, r).first->second;
 	}
 	return memo.emplace(x, add(var,
 		bdd_quant_impl(get_high(x), v, i, o, memo, var_of, is_ex),
@@ -895,26 +900,11 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_many(refs v, const order& o)
 template<NodeType node>
 tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_many(refs v, const order& o,
 	std::unordered_map<refs, ref>& memo) {
-#ifdef TAU_CACHE
-	// Cross-call pairwise-duplicate elimination: only meaningful against
-	// the persistent and_memo (a local per-call memo never sees a prior
-	// call's pairs to begin with), so stays TAU_CACHE-only.
-	for (size_t n = 0; n < v.size(); ++n)
-		for (size_t k = 0; k < n; ++k) {
-			ref x, y;
-			// Make assignment to x and y canonical
-			if (v[n] < v[k]) x = v[n], y = v[k];
-			else x = v[k], y = v[n];
-			if (auto jt = and_memo.find({x, y}); jt != and_memo.end()) {
-				// k and n are bounded container indices.
-				erase_at(v, k);
-				erase_at(v, n - 1);
-				v.push_back(jt->second);
-				n = n - 2;
-				break;
-			}
-		}
-#endif
+	// No pass over the operand pairs already in and_memo here: that probe
+	// costs n(n-1)/2 lookups at every recursion level, and the am_simplify
+	// below finds a cached sub-conjunction through the memo (indexed by
+	// first operand) anyway. The conjunction is canonical, so the result
+	// is the same either way.
 
 	if (v.empty()) return T;
 	if (v.size() == 1) return v[0];
