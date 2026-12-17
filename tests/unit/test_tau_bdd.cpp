@@ -8,6 +8,7 @@
 // order that follows the ba_type pool indices (D8)
 #include "test_Bool_helpers.h"
 #include "tau_bdd.h"
+#include "global_limits.h"
 
 using namespace idni::tau_lang;
 
@@ -1360,5 +1361,94 @@ TEST_SUITE("BDD and_many over shared conjuncts") {
 			}
 			CHECK(bdd::bdd_and_many(v, o) == fold);
 		}
+	}
+}
+
+// The decision nodes of the term BDD live in a store of their own
+// (bintree<tau_bdd_node>), which does not poll the limits; the tree store of
+// Tau, whose nodes do, is not touched by a computation over decision
+// variables alone. So every decision node asked for must poll: a command
+// whose time limit has passed, with the next check of the limits due at the
+// first poll, must be stopped by the call that asks for a node. Every tree
+// the calls take is built, and every atom anchored, before the command
+// opens, so no poll of the tree store can stop them: only the BDD's own.
+namespace {
+// The limit @p f reached, run as a command whose time limit has passed
+// with the next check due at the first poll; none when @p f returned.
+template <typename F>
+limit_kind past_the_time_limit(F&& f) {
+	const size_t saved = time_limit_param;
+	time_limit_param = 1;
+	limit_kind reached = limit_kind::none;
+	{
+		limits_scope command;
+		limits().deadline = limits_state::clock::now();
+		limits_countdown = 1;
+		try { f(); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	time_limit_param = saved;
+	return reached;
+}
+} // namespace
+
+TEST_SUITE("BDD decision nodes poll the limits") {
+
+	TEST_CASE("outside a command the nodes are built") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		tref tp = tau::trim(tau::get("lmtp", opts).value_or(nullptr));
+		limits_countdown = 1;
+		const bdd::ref x = bdd::add(tp, bdd::T, bdd::F);
+		CHECK((x != bdd::T));
+		CHECK((x != bdd::F));
+	}
+
+	TEST_CASE("a decision node over a variable ends at the time limit") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		tref tq = tau::trim(tau::get("lmtq", opts).value_or(nullptr));
+		// anchors tq and builds the node; the call in the command asks
+		// for the same node again, which changes no table
+		const bdd::ref before = bdd::add(tq, bdd::T, bdd::F);
+		CHECK( past_the_time_limit([&] {
+			(void) bdd::add(tq, bdd::T, bdd::F);
+		}) == limit_kind::time );
+		// the limit left the store as it was
+		CHECK((bdd::add(tq, bdd::T, bdd::F) == before));
+	}
+
+	TEST_CASE("a leaf ends at the time limit") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		tref tr = tau::trim(tau::get("lmtr", opts).value_or(nullptr));
+		const bdd::ref before = bdd::add(tr);
+		CHECK( past_the_time_limit([&] {
+			(void) bdd::add(tr);
+		}) == limit_kind::time );
+		CHECK((bdd::add(tr) == before));
+	}
+
+	TEST_CASE("a conjunction of two BDDs ends at the time limit") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		tref ta = tau::trim(tau::get("lmta", opts).value_or(nullptr));
+		tref tb = tau::trim(tau::get("lmtb", opts).value_or(nullptr));
+		bdd::order o {{ta, 0}, {tb, 1}};
+		const bdd::ref a = bdd::from_bit(ta), b = bdd::from_bit(tb);
+		// a & b has the node (a ? b : 0), which no call has asked for yet
+		CHECK( past_the_time_limit([&] {
+			(void) bdd::bdd_and(a, b, o);
+		}) == limit_kind::time );
+		// the same conjunction, asked again, is answered
+		CHECK((bdd::bdd_and(a, b, o) != bdd::F));
 	}
 }
