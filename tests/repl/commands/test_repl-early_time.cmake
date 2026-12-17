@@ -91,12 +91,15 @@ add_repl_test(early_time-past_operator_needs_its_own_guard
 # the left operand of S is never asked at step 0, so one step back is
 # covered there: no warning (review c14-02)
 # an S asked only at step 0 asks only its right operand (second review)
+# Every statement starts at step 0, and an S beside a read back is refused
+# for now (README, Lookback initialization, rule 8): the refusal or T, never
+# the warning and never F
 add_repl_test(early_time-since_asked_at_step_0_no_warning
-	"sat G ([t = 0] -> ((o1[t-2] = 0) S (o2[t] = 1)))" ": T"
-	FAIL_REGEX "does not exist|Error" NO_TRACE ${_early} REQUIRES ltlsynt)
+	"sat G ([t = 0] -> ((o1[t-2] = 0) S (o2[t] = 1)))" "not supported yet|: T"
+	FAIL_REGEX "does not exist|: F|Error|Assertion|Segmentation fault" NO_TRACE ${_early} REQUIRES ltlsynt)
 add_repl_test(early_time-left_of_since_no_warning
-	"sat G ([t > 0] -> (o1[t-1] = 0 S o1[t] = 1))" ": T"
-	FAIL_REGEX "does not exist|Error" NO_TRACE ${_early} REQUIRES ltlsynt)
+	"sat G ([t > 0] -> (o1[t-1] = 0 S o1[t] = 1))" "not supported yet|: T"
+	FAIL_REGEX "does not exist|: F|Error|Assertion|Segmentation fault" NO_TRACE ${_early} REQUIRES ltlsynt)
 
 # a definition body, and the other commands that take a specification
 add_multiline_repl_test(early_time-definition_warns
@@ -237,9 +240,12 @@ add_repl_test(early_time-explicit_refuses_a_statement_under_equiv
 # sometimes with the always part: `G o3` starts at step 0 and the verdict is
 # F today. A rewrite that guarded `G o3` from step 2 made it T, so the shape
 # is refused (review c14-04)
+# Every statement starts at step 0: G o3 asks o3[0] = 0 against o3[0] = 1,
+# F whatever o1[t-2] reads before step 0. An until beside a read back is
+# refused for now (README, rule 8), never T.
 add_repl_test(early_time-negated_sometimes_beside_until_verdict_today
 	"sat !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
-	": F" NO_TRACE REQUIRES ltlsynt)
+	"not supported|%1: F" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(early_time-explicit_refuses_negated_sometimes_beside_until
 	"explicit !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
 	"not rewritten: a negated sometimes beside an until" FAIL_REGEX "${_after_refusal}" NO_TRACE)
@@ -261,16 +267,19 @@ add_repl_test(early_time-negated_sometimes_alone_rewrite_verdict
 # ...)`, a sometimes again, so a second rewrite keeps it and the verdict F of
 # today (review c14-05: `!F ([t = 2] && ...)` was taken into the always part
 # by the second rewrite, which guarded `G o3` and gave T)
+# Every statement starts at step 0, so both are F whatever o1[t-2] reads
+# before step 0; an until beside a read back is refused for now (README,
+# rule 8), never T.
 add_repl_test(early_time-negated_until_verdict_today
 	"sat !((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
-	": F" NO_TRACE REQUIRES ltlsynt)
+	"not supported|%1: F" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 add_multiline_repl_test(early_time-explicit_negated_until_twice
 	"!always \\(\\[t = 2\\] -> o1\\[t-2\\] = 0 U o2\\[t\\] = 1\\) && always o3\\[t\\] = 0 && F \\(\\[t = 0\\] && o3\\[t\\] = 1\\)\\..*!always \\(\\[t = 2\\] -> o1\\[t-2\\] = 0 U o2\\[t\\] = 1\\) && always o3\\[t\\] = 0 && F \\(\\[t = 0\\] && o3\\[t\\] = 1\\)\\."
 	"explicit !((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))"
 	"explicit !always ([t = 2] -> o1[t-2] = 0 U o2[t] = 1) && always o3[t] = 0 && F ([t = 0] && o3[t] = 1)")
 add_repl_test(early_time-negated_until_rewrite_verdict
 	"sat !always ([t = 2] -> o1[t-2] = 0 U o2[t] = 1) && always o3[t] = 0 && F ([t = 0] && o3[t] = 1)"
-	": F" NO_TRACE REQUIRES ltlsynt)
+	"not supported|%1: F" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 # a fixed initializer split off is kept by a second rewrite, not guarded
 add_repl_test(early_time-explicit_split_initializer_kept
 	"explicit always o2[0] = 0 && always ([t > 0] -> o2[t] = o2[t-1])"
@@ -302,9 +311,11 @@ add_repl_test(early_time-explicit_refuses_alternative_beside_always_part
 
 # second review: a negated sometimes nested in a G statement beside an until
 # (F today; the rewrite that guarded the G statements gave T)
+# From step 0 it is F whatever o1[t-1] reads before step 0; refused for now
+# (README, rule 8), never T.
 add_repl_test(early_time-nested_negated_sometimes_verdict_today
 	"sat (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)"
-	": F" NO_TRACE REQUIRES ltlsynt)
+	"not supported|%1: F" FAIL_REGEX ": T|Assertion|Segmentation fault" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(early_time-explicit_refuses_nested_negated_sometimes
 	"explicit (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)"
 	"not rewritten: a negated sometimes beside an until" FAIL_REGEX "${_after_refusal}" NO_TRACE)
