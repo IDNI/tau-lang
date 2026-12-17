@@ -2106,10 +2106,12 @@ refused. A Boolean combination of constants of type tau that a decision or
 a run takes as its specification (`realizable { always o1[t] = i1[t] }:tau`)
 is the formula of its constants, which each keeps as it was read, with its
 reads ahead already moved back, not as it was typed. Over infinite traces
-such a term is refused when that formula reads ahead or back (`x[t+k]` or
-`x[t-k]`) and holds no `A`, `E` or `-`: the start at step 0 cannot tell a
-read back typed in the constant from a read ahead moved back, and the
-older start could give another verdict. Write the formula itself instead.
+such a term is refused when one of its constants, as typed, reads ahead or
+back (`x[t+k]` or `x[t-k]`), even where no such read is left in the formula
+it keeps (`{ o2[0] = 0 && always o2[t+1] = 1 }:tau`), and that formula
+holds no `A`, `E` or `-`: the start at step 0 cannot tell a read back
+typed in the constant from a read ahead moved back, and the older start
+could give another verdict. Write the formula itself instead.
 A set of programs `{ {S}:tau }` keeps the start of each of its sets (see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)).

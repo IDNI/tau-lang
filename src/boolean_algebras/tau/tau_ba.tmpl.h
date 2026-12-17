@@ -199,6 +199,17 @@ static tau_ba<BAs...> formula_part(const tau_ba<BAs...>& x) {
 	return tau_ba<BAs...>(x.nso_rr.rec_relations, x.nso_rr.main);
 }
 
+// @p x marked as a formula written with a read at a relative step other
+// than t (tau_ba::written_relative) when @p written. A set of programs
+// keeps the start of each of its sets and is not marked.
+template <typename... BAs>
+static tau_ba<BAs...> marked_written_relative(const tau_ba<BAs...>& x,
+	bool written)
+{
+	if (!written || x.written_relative || x.is_program_set()) return x;
+	return tau_ba<BAs...>(x, x.run_update, true);
+}
+
 // Whether the set expression of a set of programs reads an input: then
 // its decisions and its printing go through the expression.
 template <typename... BAs>
@@ -611,7 +622,14 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...>::tau_ba(const tau_ba<BAs...>& x, bool run_update)
 	: nso_rr(x.nso_rr), term(x.term), run_update(run_update),
-	  kind(x.kind) {}
+	  kind(x.kind), written_relative(x.written_relative) {}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
+tau_ba<BAs...>::tau_ba(const tau_ba<BAs...>& x, bool run_update,
+	bool written_relative)
+	: nso_rr(x.nso_rr), term(x.term), run_update(run_update),
+	  kind(x.kind), written_relative(written_relative) {}
 
 template<typename ... BAs> requires BAsPack<BAs...>
 tau_ba<BAs...>::tau_ba() : nso_rr() {}
@@ -672,7 +690,8 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 		detail::tau_decision_cache<node>::complement_bases()
 			.insert_or_assign(nmain->get(), nso_rr.main->get());
 	auto nrec_relations = nso_rr.rec_relations;
-	return tau_ba<BAs...>(nrec_relations, nmain);
+	return tau_ba_detail::marked_written_relative(
+		tau_ba<BAs...>(nrec_relations, nmain), written_relative);
 }
 
 /**
@@ -855,8 +874,9 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	}
 	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
 		*this, other, lhs, rhs);
-	return tau_ba<BAs...>(k, nrec_relations, tau::build_wff_and(lhs, rhs),
-		nullptr);
+	return tau_ba_detail::marked_written_relative(tau_ba<BAs...>(k,
+		nrec_relations, tau::build_wff_and(lhs, rhs), nullptr),
+		written_relative || other.written_relative);
 }
 
 template <typename... BAs>
@@ -885,7 +905,9 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
 		*this, other, lhs, rhs);
 	auto nmain = tau::geth(tau::build_wff_or(lhs, rhs));
-	return tau_ba<BAs...>(nrec_relations, nmain);
+	return tau_ba_detail::marked_written_relative(
+		tau_ba<BAs...>(nrec_relations, nmain),
+		written_relative || other.written_relative);
 }
 
 template <typename... BAs>
@@ -912,7 +934,9 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	rewriter::rules nrec_relations =
 		tau_ba_detail::merge_rules_by_name<BAs...>(*this, other, lhs, rhs);
 	auto nmain = tau::geth(tau::build_wff_xor(lhs, rhs));
-	return tau_ba<BAs...>(nrec_relations, nmain);
+	return tau_ba_detail::marked_written_relative(
+		tau_ba<BAs...>(nrec_relations, nmain),
+		written_relative || other.written_relative);
 }
 
 template <typename... BAs>
@@ -2670,7 +2694,9 @@ std::optional<tau_ba<BAs...>> tau_map_parameter_formulas(
 	tref new_main = transform(main);
 	tref new_term = term ? transform(term) : nullptr;
 	if (new_main == main && new_term == term) return std::nullopt;
-	return tau_ba<BAs...>(x.kind, {}, new_main, new_term);
+	return marked_written_relative(
+		tau_ba<BAs...>(x.kind, {}, new_main, new_term),
+		x.written_relative);
 }
 
 template <typename... BAs>
@@ -2696,7 +2722,8 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 		lhs.nso_rr.rec_relations == rhs.nso_rr.rec_relations &&
 		tau_ba_detail::element_term_tree(lhs)
 			== tau_ba_detail::element_term_tree(rhs) &&
-		lhs.run_update == rhs.run_update;
+		lhs.run_update == rhs.run_update &&
+		lhs.written_relative == rhs.written_relative;
 }
 
 template <typename... BAs>
@@ -2768,9 +2795,11 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// the term decides. A main of F or T that no input changes is the
 	// element in every expression.
 	auto with_term = [&](tref main) {
-		return tau_ba<BAs...>(fm.kind, {}, main,
-			tau_ba_detail::term_outlives_main(fm, main)
-				? fm.term->get() : nullptr);
+		return tau_ba_detail::marked_written_relative(
+			tau_ba<BAs...>(fm.kind, {}, main,
+				tau_ba_detail::term_outlives_main(fm, main)
+					? fm.term->get() : nullptr),
+			fm.written_relative);
 	};
 	// The main tref identifies the constant only when it carries no rec
 	// relations and calls no definition, so only that case may use the memo.
@@ -2834,6 +2863,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_one(const tau_ba<BAs...>& fm) {
 	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_T()
+		&& !fm.written_relative
 		&& !tau_ba_detail::has_term_constant(fm)
 		&& !tau_ba_detail::decision_awaits_inputs(fm, true);
 }
@@ -2847,6 +2877,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_zero(const tau_ba<BAs...>& fm) {
 	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_F()
+		&& !fm.written_relative
 		&& !tau_ba_detail::has_term_constant(fm)
 		&& !tau_ba_detail::decision_awaits_inputs(fm, false);
 }
@@ -2917,6 +2948,29 @@ static tau_ba<BAs...> formula_binary(const tau_ba<BAs...>& x,
 	tref lhs = normalized_main_or_own(x), rhs = normalized_main_or_own(y);
 	auto rules = merge_rules_by_name<BAs...>(x, y, lhs, rhs);
 	return tau_ba<BAs...>(rules, build(lhs, rhs));
+}
+
+// Whether the specification @p written, as it was typed (tau_spec::
+// as_written), reads at a relative step other than t (`x[t-k]`, `x[t+k]`):
+// a stream or a call in its main formula, or a stream in a definition
+// when that formula calls one. What tau_ba::written_relative marks.
+template <NodeType node>
+static bool written_reads_relative(tref written) {
+	using tau = tree<node>;
+	if (!written) return false;
+	auto relative = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::shift) || t.is(tau::fwd_shift);
+	};
+	bool calls = false;
+	for (tref m : tau::get(written).select_top(is<node, tau::main>)) {
+		if (tau::get(m).find_top(relative)) return true;
+		if (tau::get(m).find_top(is<node, tau::ref>)) calls = true;
+	}
+	if (calls)
+		for (tref v : tau::get(written).select_all(is<node, tau::io_var>))
+			if (tau::get(v).find_top(relative)) return true;
+	return false;
 }
 
 // The formula a closed term @p t of type tau stands for, its operators
@@ -3156,7 +3210,15 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		if (auto one = bare_constant(nso_rr.main->get()))
 			return element(tau_ba<BAs...>::term_constant(*one));
 	if (nso_rr.main && is_tau_term(nso_rr.main->get())) return refuse_term();
-	return element(tau_ba<BAs...>(nso_rr.rec_relations, nso_rr.main));
+	// A constant keeps its main with its reads ahead moved back, and the
+	// read that kept their start may fold away (`o1[t-1] = o1[t-1]` is
+	// T): whether it read at t-k or t+k as typed is marked beside it, for
+	// a decision or a run that takes it as its specification. A stream
+	// value is decided from step 0 as it is, and is not marked.
+	const bool written = !as_value
+		&& tau_ba_detail::written_reads_relative<node>(s.as_written());
+	return element(tau_ba_detail::marked_written_relative(
+		tau_ba<BAs...>(nso_rr.rec_relations, nso_rr.main), written));
 }
 
 template <typename... BAs>
