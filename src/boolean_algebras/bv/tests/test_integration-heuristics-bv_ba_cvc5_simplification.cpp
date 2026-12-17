@@ -530,4 +530,25 @@ TEST_SUITE("cvc5 tree to tau tree kinds") {
 		conv(cvc5_term_manager.mkTerm(cvc5::Kind::ITE, {cond, y, x}),
 			"max(x, y)");
 	}
+
+	// A term that shares its operand with itself at every level is a DAG of
+	// a few nodes but a tree of 2^depth leaves. The translation visits each
+	// distinct subterm once, so depth 64 is instant; a walk per path would
+	// not finish within the test timeout.
+	TEST_CASE("shared subterms are translated once") {
+		cvc5::Term x = cvc5_term_manager.mkConst(bv8(), "x");
+		cvc5::Term y = cvc5_term_manager.mkConst(bv8(), "y");
+		cvc5::Term t = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_AND, {x, y});
+		tref base = cvc5_tree_to_tau_tree<node_t>(t);
+		REQUIRE( base != nullptr );
+		// control: a shared operand translates to the same node on both sides
+		cvc5::Term t1 = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_XOR, {t, t});
+		tref r1 = cvc5_tree_to_tau_tree<node_t>(t1);
+		REQUIRE( r1 != nullptr );
+		CHECK( tree<node_t>::get(r1).to_str()
+			== tree<node_t>::get(build_bf_xor<node_t>(base, base)).to_str() );
+		for (int i = 0; i < 62; ++i)
+			t1 = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_XOR, {t1, t1});
+		CHECK( cvc5_tree_to_tau_tree<node_t>(t1) != nullptr );
+	}
 }
