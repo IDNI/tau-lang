@@ -454,11 +454,11 @@ add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
 # A fixpoint implication normalization leaves undecided stops the temporal
 # search at once, and the answer is UNKNOWN. The implication reads a tau
-# block that reads a qlt constant and an sbf constant at every step, whose
-# condition no decision computes (the qlt constant has no listed order
-# types beside the sbf one).
+# block that reads a qlt constant and an sbf constant at every step under a
+# path quantifier, whose condition no decision computes (the path E picks is
+# not held to one value of the sbf constant).
 add_repl_test(sat_cmd-undecided_implication_stops_the_search
-	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau))"
+	"fragment ctl_star. sat G ((o1[t]:tau != 0 && o1[t]:tau <= { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau))"
 	"the search stopped once a fixpoint implication went undecided"
 	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt sbf)
 # A rational between two named points is decided: sat reads some value of
@@ -799,6 +799,46 @@ add_repl_test(sat_cmd-block_condition_qlt_cells_sometimes
 	"sat <:c>:qlt > {1}:qlt && { sometimes (o1[t]:qlt < <:c>:qlt && o1[t]:qlt > {1}:qlt) }:tau = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt)
+# A qlt constant beside an sbf constant: the qlt one is read at one value of
+# each order type, and at each the sbf one gets the condition its own routes
+# give. `o2 = d` has a program for every d, and `o1 > c && o1 < 2` exactly
+# for c < 2: the block is empty exactly for c >= 2, whatever d is. F at
+# c > 2, T at c < 2, never the refusal.
+set(_qlt_sbf_block "{ always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = <:d>:sbf) }:tau")
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_empty_above
+	"sat <:c>:qlt > {2}:qlt && ${_qlt_sbf_block} != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_nonempty_below
+	"sat <:c>:qlt < {2}:qlt && <:d>:sbf = 0 && ${_qlt_sbf_block} != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_valid
+	"valid ${_qlt_sbf_block} = 0 || <:c>:qlt < {2}:qlt"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+# `i3 & d = 0` beside it is kept by no program at d != 0, so the block is
+# empty unless d = 0 and c < 2: F at d = 1, whatever c is, or the refusal
+# where the data game gives no exact condition on d; never T.
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_input
+	"sat <:c>:qlt < {2}:qlt && <:d>:sbf = 1 && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau != 0"
+	"%1: F[\r\n]|depends on the value of an uninterpreted constant"
+	FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+# control: with the sbf constant replaced by a value, every constant is
+# read value by value, as before: F at c > 2.
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_control_value
+	"sat <:c>:qlt > {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = 0) }:tau != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+# Read through a path quantifier the block still gets no condition (the
+# path E picks is not held to one value of d): its refusal names the path
+# quantifier; T (c < 2) where a decision gets past it, never F.
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_path_quantifier_named
+	"fragment ctl_star. sat <:c>:qlt < {2}:qlt && { E(G(o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = <:d>:sbf)) }:tau != 0"
+	"a path quantifier reads it|%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
 # control: no stream, no temporal operator, so no game; F as before
 add_repl_test(sat_cmd-block_condition_qlt_cells_control_no_time
 	"sat <:c>:qlt < {2}:qlt && { <:c>:qlt > {2}:qlt }:tau != 0"
@@ -899,6 +939,22 @@ add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_fal
 	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 0"
 	"%[0-9]+: F[\r\n]"
 	FAIL_REGEX "%[0-9]+: T|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+# Over finite traces no decision gives the values the operand of such a
+# negation is realizable for (the data game plays infinite traces): the
+# refusal says so; T (as over infinite traces) where a decision gets past
+# it, never F.
+add_repl_test(sat_cmd-block_condition_semantic_negation_finite_named
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
+	"a semantic negation reads it, and over finite traces|%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|Assert|Abort|Segmentation"
+	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
+# A complement over inputs whose set holds a semantic negation reads the
+# constant afresh there: the refusal names that set.
+add_repl_test(sat_cmd-block_condition_term_literal_branches_named
+	"fragment ctl_star. sat <:c>:sbf = 0 && {G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf))}:tau' != 0"
+	"a set of its term over inputs holds a path quantifier or a semantic negation"
+	FAIL_REGEX "Assert|Abort|Segmentation"
 	REQUIRES ltlsynt sbf)
 # control: the same block with the operand itself in place of its negation
 # is nonempty at c = 0 only, so at c = 1 it is empty: F.
