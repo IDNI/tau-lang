@@ -849,14 +849,18 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 			use_hooks_guard<node> hooks_off(false);
 			auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
 				*this, other, lhs, rhs);
-			return tau_ba<BAs...>(k, rules,
-				own ? own : tau::build_wff_and(lhs, rhs), t);
+			return tau_ba<BAs...>(k, rules, own ? own
+				: drop_repeated_conjuncts<node>(
+					tau::build_wff_and(lhs, rhs)), t);
 		}
 	}
 	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
 		*this, other, lhs, rhs);
-	return tau_ba<BAs...>(k, nrec_relations, tau::build_wff_and(lhs, rhs),
-		nullptr);
+	// Two specs that share clauses (a spec and the one it grew into)
+	// join with each shared clause once: a copy only multiplies the paths
+	// the decisions of the element expand.
+	return tau_ba<BAs...>(k, nrec_relations, drop_repeated_conjuncts<node>(
+		tau::build_wff_and(lhs, rhs)), nullptr);
 }
 
 template <typename... BAs>
