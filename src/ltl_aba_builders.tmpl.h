@@ -9,22 +9,31 @@
 namespace idni::tau_lang {
 
 
-// X^n(inner), used by append_step_guard_drivers.
-// Built from both ends in one pass, not by wrapping n times, which copies
-// the text n times; n is a user's lookback or position, so it polls the
-// limits.
-inline std::string nest_x(const std::string& inner, int_t n) {
-	std::string open, close;
-	for (int_t i = 0; i < n; ++i) {
+// The driver of step_guard_prop(k): !g & X(!g & X(... X(G(g)))), g low at
+// steps [0, k) and G-true from k, with k X's in all. It is built from both
+// ends in one pass, not by wrapping k times, which copies the text k times;
+// k is a user's lookback or position, so it polls the limits.
+// One nested conjunction is linear in k. Conjoining X^i(!g) for each i < k
+// as separate chains is quadratic in k, and the text goes into the skeleton
+// and the data game that read it.
+inline std::string step_guard_driver(const std::string& g, int_t k) {
+	if (k <= 0) return "G(" + g + ")";
+	const size_t n = static_cast<size_t>(k);
+	const std::string low = "!" + g + " & X(";
+	std::string out = "(";
+	out.reserve(low.size() * n + g.size() + 2 * n + 8);
+	for (size_t i = 0; i < n; ++i) {
 		poll_limits();
-		open += "X(";
-		close += ')';
+		out += low;
 	}
-	return open + inner + close;
+	out += "G(" + g + ")";
+	// the k X( parentheses and the one around the whole driver
+	out.append(n + 1, ')');
+	return out;
 }
 
 // Drives each step_guard_prop(k) low for steps [0, k) and G-true from k
-// on, !g & X(!g) & ... & X^k(G(g)), registered as an output the way
+// on, as step_guard_driver builds it, registered as an output the way
 // apply_step_counter_encoding drives its own bits.
 template <NodeType node>
 static void append_step_guard_drivers(ltl_aba_solution<node>& sol,
@@ -34,11 +43,7 @@ static void append_step_guard_drivers(ltl_aba_solution<node>& sol,
 		std::string g = step_guard_prop(k);
 		sol.output_props.push_back(g);
 		sol.step_guard_ks.push_back(k);
-		for (int_t i = 0; i < k; ++i) {
-			poll_limits();
-			sol.skeleton += " & " + nest_x("!" + g, i);
-		}
-		sol.skeleton += " & " + nest_x("G(" + g + ")", k);
+		sol.skeleton += " & " + step_guard_driver(g, k);
 		LOG_DEBUG << "Step guard " << g << " driven true from step " << k;
 	}
 }
