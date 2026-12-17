@@ -505,6 +505,12 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// ends. A step that stops on a value it rejected leaves it unset.
 	bool input_ended = false;
 
+	/// The stream whose value the last read() could not take, empty after
+	/// a read that took every value or ended the input. A driver tells by
+	/// it whether a failed step can ask the value again (a console) or not
+	/// (a file), whatever names the step's diagnostics carry.
+	std::string failed_read_stream;
+
 	/// Set when a step, a write or an update stopped midway, at a limit of
 	/// its command (global_limits.h) or a failed allocation: the state is
 	/// then that of unfinished work, and the interpreter refuses to go on.
