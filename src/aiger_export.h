@@ -372,6 +372,14 @@ result<bit_game> bit_game_of(tref fm) {
 				{{label::name, get_var_name<node>(v)},
 				 {label::type_name, tname}});
 	}
+	// A formula without a future operator holds at every step, as `run` and
+	// the decision (ltl_decided_formula) read it: its conjuncts go under
+	// `always`. solve_ltl_aba reads its formula at one step, so the circuit
+	// of `H(o1[t] = i1[t])` would copy the input at step 0 only. A conjunct
+	// under a future operator is left as written, so a second application
+	// changes nothing.
+	if (!tau::get(fm).find_top(is_future_temporal_quantifier<node>))
+		fm = always_of_bare_conjuncts<node>(fm);
 	ltl_aba_solution<node> partial;
 	TAU_TRY(auto solved, solve_ltl_aba<node>(fm, &partial));
 	const auto& sol = solved ? *solved : partial;
