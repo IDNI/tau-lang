@@ -778,6 +778,46 @@ TEST_SUITE("term Boole decomposition on a variable of the term") {
 		REQUIRE( v != nullptr );
 		CHECK( term_boole_decomposition<node_t>(term, v) == term );
 	}
+
+	// The non-Boolean path simplifies orig to a Boolean term without
+	// decomposing it; that result must not be cached as its own fixed point,
+	// or an equal term given later would come back unreduced.
+	TEST_CASE("a simplified arithmetic term does not shadow its own decomposition") {
+		tref arith = parse_bf_or_fail("x1:bv[8] & y1:bv[8] | (x1:bv[8] + z1:bv[8] - z1:bv[8]) & y1:bv[8]'");
+		REQUIRE( arith != nullptr );
+		auto first = term_boole_decomposition<node_t>(arith);
+		REQUIRE( first.has_value() );
+		// the Boolean term that simplification leaves behind: this is the
+		// term the buggy res -> res entry is keyed on
+		tref left = first.value();
+		REQUIRE( left != arith );
+		REQUIRE( tau::get(left).find_top(is_non_boolean_term<node_t>) == nullptr );
+		// its decomposition, computed the way term_boole_decomposition does
+		// for a Boolean term (uncached)
+		tref bd = push_negation_in<node_t, false>(left);
+		auto vars = get_free_vars_appearance_order<node_t>(bd);
+		REQUIRE( !vars.empty() );
+		std::ranges::stable_sort(vars, variable_order_for_simplification<node_t>);
+		auto expected = rec_term_boole_decomposition<node_t>(bd, vars, 0);
+		REQUIRE( expected.has_value() );
+		// precondition: simplification leaves something Boole decomposition
+		// still reduces, otherwise the stale entry would be harmless
+		REQUIRE( expected.value() != left );
+		auto second = term_boole_decomposition<node_t>(left);
+		REQUIRE( second.has_value() );
+		CHECK( second.value() == expected.value() );
+	}
+
+	// Control: the same Boolean term on a cold cache is reduced.
+	TEST_CASE("a Boolean bv term is decomposed on a cold cache") {
+		tref plain = parse_bf_or_fail("x2:bv[8] & y2:bv[8] | x2:bv[8] & y2:bv[8]'");
+		REQUIRE( plain != nullptr );
+		auto res = term_boole_decomposition<node_t>(plain);
+		REQUIRE( res.has_value() );
+		const std::string s = str(res.value());
+		CHECK( s.find('&') == std::string::npos );
+		CHECK( s.find('|') == std::string::npos );
+	}
 #endif // TAU_PACK_HAS_BA_BV
 
 	TEST_CASE("boole_normal_form is the identity on T and F") {
