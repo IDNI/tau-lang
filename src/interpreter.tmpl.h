@@ -3806,6 +3806,13 @@ result<std::optional<solution<node>>> solve_preferring(tref fm,
  */
 template <NodeType node>
 struct solve_step_provider : step_provider<node> {
+	/// For the next produce, set by the interpreter during an attempt of
+	/// the run side (far_attempt_): which parts of its step_spec, by
+	/// index, are a registered part's formula, and where the notes of
+	/// their solves are set aside (far_only_notes). Null otherwise.
+	const std::vector<bool>* far_parts = nullptr;
+	report* far_notes = nullptr;
+
 	result<std::optional<solution<node>>> produce(
 		const trefs& step_spec, const assignment<node>& memory,
 		int_t time_point, int_t formula_time_point) override
@@ -3825,19 +3832,44 @@ struct solve_step_provider : step_provider<node> {
 		// and solving those in order commits to a state with no backtracking.
 		trefs solve_parts;
 		solve_parts.reserve(step_spec.size());
+		// whether each of solve_parts reads a registered part's formula
+		std::vector<bool> solve_far;
+		solve_far.reserve(step_spec.size());
 		{
 			trefs state_parts;
-			for (tref spec_part : step_spec) {
-				if (mentions_ltl_state_var<node>(spec_part))
+			bool state_far = false;
+			for (size_t i = 0; i < step_spec.size(); ++i) {
+				tref spec_part = step_spec[i];
+				const bool far = far_parts && far_notes
+					&& i < far_parts->size() && (*far_parts)[i];
+				if (mentions_ltl_state_var<node>(spec_part)) {
 					state_parts.push_back(spec_part);
-				else solve_parts.push_back(spec_part);
+					state_far = state_far || far;
+				} else {
+					solve_parts.push_back(spec_part);
+					solve_far.push_back(far);
+				}
 			}
 			// State choice must be committed before conjuncts reading it.
-			if (!state_parts.empty()) solve_parts.insert(solve_parts.begin(),
-				state_parts.size() == 1 ? state_parts.front()
-					: tau::build_wff_and(state_parts));
+			if (!state_parts.empty()) {
+				solve_parts.insert(solve_parts.begin(),
+					state_parts.size() == 1 ? state_parts.front()
+						: tau::build_wff_and(state_parts));
+				solve_far.insert(solve_far.begin(), state_far);
+			}
 		}
-		for (tref spec_part : solve_parts) {
+		for (size_t k = 0; k < solve_parts.size(); ++k) {
+			tref spec_part = solve_parts[k];
+			// a question the step-by-step executables never lead to:
+			// what it notes is the attempt's only
+			std::optional<far_only_notes> aside;
+			if (solve_far[k]) aside.emplace(*far_notes);
+			if (continuation_run_inject_note) {
+				report injected;
+				injected.warning("an injected note of a step question "
+					+ std::to_string(++continuation_run_injected_notes));
+				note_pending_report(std::move(injected));
+			}
 			// A state-bit constraint must reach the solver as a constraint. Its
 			// atoms are plain Boolean-algebra facts once the carrier is a single
 			// bit, and normalization answers those with T -- satisfiable, hence
@@ -4975,9 +5007,41 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	LOG_DEBUG << "Step " << time_point << " spec, first solvable "
 		"alternative of each part: " << LOG_VAL(flat_step_spec);
 
+	// The parts of the step spec that are a registered part's formula (its
+	// window-sized formula in the warm-up, its run-side executable after
+	// it): what a solve reading one of them notes is the attempt's only
+	// (far_only_notes), kept with the attempt and dropped with it, as the
+	// step-by-step executables never lead to that question.
+	std::vector<bool> far_parts(flat_step_spec.size(), false);
+	bool far_spec = false;
+	if (demote)
+		for (size_t i = 0; i < far_parts.size() && i < ubt_ctn.size(); ++i)
+			if (far_of_(ubt_ctn[i])) {
+				far_parts[i] = true;
+				far_spec = true;
+			}
+
 	std::optional<solution<node>> produced;
 	{
 		auto sc = r.open("produce_step_solution");
+		// The default provider sets aside the notes of those parts alone;
+		// another one, all the notes of its solve.
+		auto* solver = dynamic_cast<solve_step_provider<node>*>(
+			provider_.get());
+		std::optional<far_only_notes> aside;
+		if (far_spec && !solver) aside.emplace(far_only_notes_);
+		struct far_parts_scope {
+			solve_step_provider<node>* provider;
+			~far_parts_scope() {
+				if (!provider) return;
+				provider->far_parts = nullptr;
+				provider->far_notes = nullptr;
+			}
+		} parts_scope{ far_spec ? solver : nullptr };
+		if (parts_scope.provider) {
+			parts_scope.provider->far_parts = &far_parts;
+			parts_scope.provider->far_notes = &far_only_notes_;
+		}
 		auto from_provider = r.merge_take(provider_->produce(flat_step_spec,
 			memory, time_point, formula_time_point));
 		// a provider that failed (gave up, say) keeps its own error;
@@ -5167,6 +5231,11 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 		return r.with_error(code::solver_error, "a far part gave up on its "
 			"window-sized step formula");
 	}
+	// The zero checks and the fallback solve below read the step spec or
+	// direct_conj, which hold a registered part's formula when the step
+	// spec does (far_parts): their notes are the attempt's only.
+	std::optional<far_only_notes> conj_aside;
+	if (far_spec) conj_aside.emplace(far_only_notes_);
 	// Zero must run before the general solve, or a free lookback var could
 	// get an early, wrong witness. During warm-up the clauses are not yet
 	// active at this step, so zero is checked against the warm-up step
@@ -5333,6 +5402,7 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			r.append(std::move(rep));
 		}
 	}
+	conj_aside.reset();
 	for (tref ot : zero_default_missing) {
 		if (global.contains(ot)) continue;
 		std::optional<code> own_gave_up;
@@ -5967,10 +6037,10 @@ result<void> interpreter<node>::demote_far_parts_(std::vector<htrefs>& parts,
 		return r;
 	}
 	if (which.empty()) return r.with_value();
-	// At an update commit HEAD builds nothing: what the builds note and
-	// the bitvector time they run out of are dropped, and a build that
-	// fails or runs out of time leaves every part as it is (an executable
-	// equivalent to the one the build would give).
+	// At an update commit the step-by-step path builds nothing: what the
+	// builds note and the bitvector time they run out of are dropped, and
+	// a build that fails or runs out of time leaves every part as it is
+	// (an executable equivalent to the one the build would give).
 	std::optional<far_attempt_budget> commit_budget;
 	if (commit) commit_budget.emplace();
 	auto drop_commit_builds = [&]() {
@@ -6074,9 +6144,9 @@ R interpreter<node>::far_attempt_(Body&& body) {
 		failed.append(report(*demote_failure_));
 		return failed;
 	}
-	// A bitvector time budget already run out: HEAD's code runs with it
-	// as it is, and the boundary of the unit of work reports it. A shared
-	// deadline (tests): the step-by-step executables first.
+	// A bitvector time budget already run out: the step-by-step path runs
+	// with it as it is, and the boundary of the unit of work reports it.
+	// A shared deadline (tests): the step-by-step executables first.
 	if (!time_budget_exhausted().empty()) return body(nullptr);
 	if (shared_deadline()) {
 		auto demoted = demote_far_parts_(ubt_ctn, far_runs_, false);
@@ -6124,7 +6194,7 @@ R interpreter<node>::far_attempt_(Body&& body) {
 		};
 		const bool registered = !far_runs_.empty();
 		// a failure of the step-by-step build a nested call took back:
-		// its error and its time budget are HEAD's
+		// its error and its time budget are the step-by-step path's
 		if (registered && demote_failure_) {
 			if (far_timed_out_ && fb.ran_out()) {
 				timeout_message = take_time_budget_exhausted();
@@ -6146,8 +6216,9 @@ R interpreter<node>::far_attempt_(Body&& body) {
 			dropped = std::move(fb.dropped);
 		} else {
 			// no part left registered: a nested call took them back, and
-			// what ran out since is HEAD's; or an error before any
-			// registered part was read, which is HEAD's as well
+			// what ran out since is the step-by-step path's; or an error
+			// before any registered part was read, which is the
+			// step-by-step path's as well
 			if (fb.ran_out()) {
 				timeout_message = take_time_budget_exhausted();
 				timeout_report = take_time_budget_report();
@@ -11540,10 +11611,10 @@ result<void> interpreter<node>::reset() {
 		far_head_error_ = false;
 		far_attempting_ = false;
 		// A run that stopped because the step-by-step build of a far part
-		// failed starts again on HEAD's code alone: its parts keep their
-		// executables, equivalent to that build, with no walk. A run that
-		// did not stop keeps its registered parts: they are in ubt_ctn
-		// from the new step 0 on.
+		// failed starts again on the step-by-step path alone: its parts
+		// keep their executables, equivalent to that build, with no walk.
+		// A run that did not stop keeps its registered parts: they are in
+		// ubt_ctn from the new step 0 on.
 		if (demote_failure_) {
 			demote_failure_.reset();
 			far_timed_out_ = false;

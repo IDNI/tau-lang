@@ -1130,8 +1130,9 @@ private:
 	std::optional<report> demote_failure_;
 	bool far_timed_out_ = false;
 	/// The notes of the attempt under way (far_attempt_) of questions on
-	/// a part's window-sized formula (far_only_notes): kept with the
-	/// attempt, never put back after its redo.
+	/// a registered part's formula, or on a step spec that holds one
+	/// (far_only_notes): kept with the attempt, never put back after its
+	/// redo.
 	report far_only_notes_;
 	/// Set by the attempt under way (far_attempt_) when it fails before it
 	/// reads any registered part, so its error is the one the step-by-step
