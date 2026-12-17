@@ -189,6 +189,21 @@ TEST_SUITE("bounded child") {
 		CHECK( report_attr_value(out.rep, tau_lang::label::timeout) == 1 );
 	}
 
+	// A bound of a few milliseconds, what the later questions of a shared
+	// budget get, is kept to the millisecond as run_bounded keeps it, not
+	// rounded up to a whole second.
+	TEST_CASE("a bound in milliseconds is not rounded up to seconds") {
+		REQUIRE( bounded_children_available() );
+		auto out = run_bounded_child("test-sleep", "", 50);
+		CHECK( out.status == bounded_outcome::timed_out );
+		CHECK( out.seconds < 0.9 );
+		CHECK( out.rep.has_error() );
+		// a child that answers within a bound of the same size is done
+		auto control = run_bounded_child("test-echo", "abc", 60'000);
+		CHECK( control.status == bounded_outcome::done );
+		CHECK( control.value == 3 );
+	}
+
 	TEST_CASE("a child without an answer failed") {
 		REQUIRE( bounded_children_available() );
 		auto out = run_bounded_child("test-exit", "", 60'000);
