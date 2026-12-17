@@ -6,6 +6,9 @@
 #include "boolean_algebras/bv/bv_ba.h"
 #include "test_bv_sat_status.h"
 
+#include <sstream>
+#include <string>
+
 // A process at the memory limit of the operating system (ulimit -v) fails
 // every allocation, so an allocation in a destructor at exit ends it with
 // std::terminate. Every operator new of this suite's process fails once
@@ -154,6 +157,12 @@ TEST_SUITE("bv memos stay bounded") {
 	}
 }
 
+static std::string to_hex(size_t n) {
+	std::ostringstream os;
+	os << std::hex << n;
+	return os.str();
+}
+
 TEST_SUITE("bv literals read in many spellings") {
 
 	// The parser keeps the tree of every text it reads. A value read again
@@ -180,6 +189,45 @@ TEST_SUITE("bv literals read in many spellings") {
 			CHECK( value("\n#x" + z + "5\r") == five );
 		}
 		CHECK( bitvector_parser::tree::node_count() == before );
+	}
+
+	// The parser keeps the tree of every text it parses, so a literal of the
+	// grammar is read without it: even distinct values add no tree, each
+	// still denotes its own constant, and a text that is no literal is
+	// still handed to the parser and refused.
+	TEST_CASE("distinct values add no parser trees") {
+		tref ty = bv_type<node_t>(16);
+		auto value = [&](const std::string& s) {
+			auto r = ba_constants<node_t>::get(s, ty);
+			REQUIRE( r.has_value() );
+			return r.value().first;
+		};
+		const auto zero = value("0");
+		const size_t before = bitvector_parser::tree::node_count();
+		auto prev = zero;
+		for (size_t i = 1; i <= 2000; ++i) {
+			const std::string d = std::to_string(i * 7);
+			const auto v = value(d);
+			CHECK( v != prev );
+			CHECK( value("#x" + to_hex(i * 7)) == v );
+			prev = v;
+		}
+		// the REPL's truncation check does not parse a complete literal
+		// either (it used to parse each distinct spelling it was given)
+		for (size_t i = 1; i <= 2000; ++i) {
+			CHECK( !ba_descriptor<bv, node_t>::literal_incomplete(
+				std::to_string(i * 7 + 100000)) );
+			CHECK( !ba_descriptor<bv, node_t>::literal_incomplete(
+				" #x" + to_hex(i * 7 + 100000) + " ") );
+		}
+		CHECK( bitvector_parser::tree::node_count() == before );
+		// control: what is no literal is parsed (and refused) as before
+		CHECK( !ba_constants<node_t>::get("12ab", ty).has_value() );
+		CHECK( !ba_constants<node_t>::get("65536", ty).has_value() );
+		CHECK( value("65535") != zero );
+		// control: a truncated literal is still told from a complete one
+		CHECK( ba_descriptor<bv, node_t>::literal_incomplete("#x") );
+		CHECK( ba_descriptor<bv, node_t>::literal_incomplete("#b") );
 	}
 
 	TEST_CASE("leading white space preserves bitvector prefixes") {
