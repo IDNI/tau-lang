@@ -977,3 +977,19 @@ add_repl_test(run_cmd-one_solve_per_part
 	"set benchmarks true. run 1 step G ((o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16]))"
 	"produce_step_solution:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update")
+
+# An 8-bit output held 3 modulo 7 that rises every step has 37 values to rise
+# through, one whose quotient by 3 rises has 86: neither has an infinite run,
+# so the specification is unsat. Its fixpoint checks nest one quantifier per
+# step over a remainder or a quotient; the bits of the values decide them in
+# milliseconds, where cvc5's quantifier instantiation took minutes a step.
+# (an argument, not stdin: the stdin of a case is a printf format, where a
+# % starts a conversion)
+add_repl_test(run_cmd-bv_rising_remainder_unsat
+	"run 4 steps G(o1[t]:bv[8] % {7}:bv[8] = {3}:bv[8] && o1[t]:bv[8] > o1[t-1]:bv[8])."
+	"Tau specification is unsat" NO_TRACE
+	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 120 REQUIRES bv)
+add_repl_test(run_cmd-bv_rising_quotient_unsat
+	"run 4 steps G(o1[t]:bv[8] / {3}:bv[8] > o1[t-1]:bv[8] / {3}:bv[8])."
+	"Tau specification is unsat" NO_TRACE
+	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 120 REQUIRES bv)

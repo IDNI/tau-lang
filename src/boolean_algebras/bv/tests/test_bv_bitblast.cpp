@@ -33,8 +33,12 @@ struct formula_gen {
 	std::mt19937 rng;
 	std::vector<cvc5::Term> scope;
 	size_t fresh = 0;
+	// quotients and remainders too; without, the sequence of a seed stays
+	bool divide = false;
 
-	explicit formula_gen(unsigned seed) : rng(seed) {
+	explicit formula_gen(unsigned seed, bool divide = false)
+		: rng(seed), divide(divide)
+	{
 		scope.push_back(cvc5_term_manager.mkConst(bv_sort(W), "x"));
 		scope.push_back(cvc5_term_manager.mkConst(bv_sort(W), "y"));
 	}
@@ -46,7 +50,9 @@ struct formula_gen {
 			return scope[pick(scope.size())];
 		}
 		const cvc5::Term a = term(depth - 1), b = term(depth - 1);
-		switch (pick(15)) {
+		switch (pick(divide ? size_t{17} : size_t{15})) {
+		case 15: return make_bitvector_div(a, b);
+		case 16: return make_bitvector_mod(a, b);
 		case 0: return make_bitvector_add(a, b);
 		case 1: return make_bitvector_sub(a, b);
 		case 2: return make_bitvector_mul(a, b);
@@ -107,6 +113,23 @@ cvc5::Term falling_chain(size_t w, size_t n) {
 	return make_term_exists(xs[1], body);
 }
 
+// ex x1 ... ex xn (x1 % 7 = 3 && x1 > x0 && ... && xn % 7 = 3 && xn > x(n-1)),
+// x0 free: a stream held 3 modulo 7 that rises every step
+cvc5::Term rising_remainder_chain(size_t w, size_t n) {
+	std::vector<cvc5::Term> xs{ cvc5_term_manager.mkConst(bv_sort(w), "r0") };
+	for (size_t i = 1; i <= n; ++i)
+		xs.push_back(make_bitvector_var(bv_sort(w), "r" + std::to_string(i)));
+	auto step = [&](size_t i) {
+		return make_term_and(make_term_equal(
+			make_bitvector_mod(xs[i], make_bitvector_value(w, 7)),
+			make_bitvector_value(w, 3)), make_term_greater(xs[i], xs[i - 1]));
+	};
+	cvc5::Term body = step(n);
+	for (size_t i = n - 1; i >= 1; --i)
+		body = make_term_exists(xs[i + 1], make_term_and(step(i), body));
+	return make_term_exists(xs[1], body);
+}
+
 } // namespace
 
 TEST_SUITE("cvc5_bitblast_sat") {
@@ -127,6 +150,33 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		}
 		CHECK( decided == 400 );
 		CHECK( compared > 300 );
+	}
+
+	TEST_CASE("agrees with cvc5 on random formulas with quotients and remainders") {
+		formula_gen gen(20261210, true);
+		size_t decided = 0, compared = 0;
+		for (size_t i = 0; i < 400; ++i) {
+			const cvc5::Term f = gen.formula(4);
+			const auto bdd = cvc5_bitblast_sat(f, 16, size_t{1} << 20);
+			if (!bdd) continue;
+			++decided;
+			const auto ref = cvc5_sat(f);
+			if (!ref) continue;
+			++compared;
+			CAPTURE(f.toString());
+			CHECK( *bdd == *ref );
+		}
+		CHECK( decided == 400 );
+		CHECK( compared > 300 );
+	}
+
+	TEST_CASE("a rising chain of remainders longer than the values is unsatisfiable") {
+		// 37 values of 8 bits are 3 modulo 7, the last 255: 37 steps up
+		// from a free r0 fit, 38 do not
+		CHECK( cvc5_bitblast_sat(rising_remainder_chain(8, 37), 16,
+			size_t{1} << 20) == std::optional<bool>(true) );
+		CHECK( cvc5_bitblast_sat(rising_remainder_chain(8, 38), 16,
+			size_t{1} << 20) == std::optional<bool>(false) );
 	}
 
 	TEST_CASE("a falling chain longer than the values is unsatisfiable") {
@@ -193,8 +243,8 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		cvc5::Term y = cvc5_term_manager.mkConst(bv_sort(8), "dy");
 		cvc5::Term z = cvc5_term_manager.mkConst(bv_sort(17), "dz");
 		CHECK( !cvc5_bitblast_sat(make_term_equal(z, z), 16, 1024) );
-		CHECK( !cvc5_bitblast_sat(make_term_equal(
-			make_bitvector_div(x, y), x), 16, 1024) );
+		CHECK( !cvc5_bitblast_sat(make_term_equal(cvc5_term_manager.mkTerm(
+			cvc5::Kind::BITVECTOR_SDIV, { x, y }), x), 16, 1024) );
 		CHECK( !cvc5_bitblast_sat(make_term_equal(
 			make_bitvector_mul(x, y), make_bitvector_value(8, 1)), 16, 64) );
 		CHECK( cvc5_bitblast_sat(make_term_equal(
@@ -209,6 +259,66 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		CHECK( cvc5_bitblast_sat(make_term_equal(
 			make_bitvector_mul(u, u), make_bitvector_value(16, 2)), 16,
 			size_t{1} << 20) == std::optional<bool>(false) );
+	}
+
+	TEST_CASE("quotient and remainder on the bits are those of every 4-bit pair, by 0 too") {
+		// x and y are free, so the circuit is built over their bits and
+		// not folded; the values are those of SMT-LIB's bvudiv and
+		// bvurem, which cvc5 and the bitvector algebra use: x / 0 has
+		// every bit set and x % 0 is x
+		constexpr uint64_t W = 4, ones = (uint64_t{1} << W) - 1;
+		const cvc5::Term x = cvc5_term_manager.mkConst(bv_sort(W), "ux");
+		const cvc5::Term y = cvc5_term_manager.mkConst(bv_sort(W), "uy");
+		const cvc5::Term q = make_bitvector_div(x, y);
+		const cvc5::Term r = make_bitvector_mod(x, y);
+		for (uint64_t a = 0; a <= ones; ++a) {
+			for (uint64_t b = 0; b <= ones; ++b) {
+				CAPTURE(a);
+				CAPTURE(b);
+				const uint64_t qv = b ? a / b : ones;
+				const uint64_t rv = b ? a % b : a;
+				const cvc5::Term at = make_term_and(
+					make_term_equal(x, make_bitvector_value(W, a)),
+					make_term_equal(y, make_bitvector_value(W, b)));
+				const cvc5::Term right = make_term_and(at, make_term_and(
+					make_term_equal(q, make_bitvector_value(W, qv)),
+					make_term_equal(r, make_bitvector_value(W, rv))));
+				const cvc5::Term wrong = make_term_and(at, make_term_or(
+					make_term_distinct(q, make_bitvector_value(W, qv)),
+					make_term_distinct(r, make_bitvector_value(W, rv))));
+				CHECK( cvc5_bitblast_sat(right, 16, size_t{1} << 20)
+					== std::optional<bool>(true) );
+				CHECK( cvc5_bitblast_sat(wrong, 16, size_t{1} << 20)
+					== std::optional<bool>(false) );
+				// cvc5 agrees where it is asked, the divisor 0 most of all
+				if (b == 0 || b == a) {
+					CHECK( cvc5_sat(right) == std::optional<bool>(true) );
+					CHECK( cvc5_sat(wrong) == std::optional<bool>(false) );
+				}
+			}
+		}
+	}
+
+	TEST_CASE("a quotient past 10 bits declines unless its divisor is a constant") {
+		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(16), "qa");
+		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(16), "qb");
+		CHECK( !cvc5_bitblast_sat(make_term_equal(make_bitvector_div(a, b),
+			make_bitvector_value(16, 2)), 16, size_t{1} << 20) );
+		CHECK( !cvc5_bitblast_sat(make_term_equal(make_bitvector_mod(a, b),
+			make_bitvector_value(16, 2)), 16, size_t{1} << 20) );
+		// 65535 / 10 = 6553 and 65535 % 10 = 5
+		CHECK( cvc5_bitblast_sat(make_term_and(make_term_equal(
+			make_bitvector_div(a, make_bitvector_value(16, 10)),
+			make_bitvector_value(16, 6553)), make_term_equal(
+			make_bitvector_mod(a, make_bitvector_value(16, 10)),
+			make_bitvector_value(16, 6))), 16, size_t{1} << 20)
+			== std::optional<bool>(false) );
+		CHECK( cvc5_bitblast_sat(make_term_and(make_term_equal(
+			make_bitvector_div(a, make_bitvector_value(16, 10)),
+			make_bitvector_value(16, 6553)), make_term_equal(
+			make_bitvector_mod(a, make_bitvector_value(16, 10)),
+			make_bitvector_value(16, 5))), 16, size_t{1} << 20)
+			== std::optional<bool>(true) );
 	}
 
 	TEST_CASE("a product of two values past 10 bits declines whatever its first factor") {
@@ -394,5 +504,32 @@ TEST_SUITE("bounded bitvector decision") {
 		REQUIRE( s.has_value() );
 		CHECK( s->size() == 1 );
 		CHECK( take_time_budget_exhausted().empty() );
+	}
+
+	// A quantified question with a quotient and a remainder by a value
+	// goes to the bits; their answers are those of the bitvector algebra,
+	// by 0 too: x = (x / y) * y + x % y for every x and y, x / 0 has every
+	// bit set and x % 0 is x.
+	TEST_CASE("quantified quotients and remainders are those of the algebra") {
+		take_time_budget_exhausted();
+		auto status = [&](const std::string& src) {
+			tref f = tau::get(src, wff_opts).value_or(nullptr);
+			REQUIRE( f );
+			return bv_formula_sat_status<node_t>(f).value();
+		};
+		CHECK( status("all x:bv[4] all y:bv[4] "
+			"x = ((x / y) * y) + (x % y)") == bv_sat_status::sat );
+		CHECK( status("all x:bv[4] all y:bv[4] (y != {0}:bv[4] "
+			"|| (x / y = {15}:bv[4] && x % y = x))")
+			== bv_sat_status::sat );
+		CHECK( status("ex x:bv[4] ex y:bv[4] (y = {0}:bv[4] "
+			"&& (x / y != {15}:bv[4] || x % y != x))")
+			== bv_sat_status::unsat );
+		CHECK( status("all x:bv[4] all y:bv[4] (y = {0}:bv[4] "
+			"|| x % y < y)") == bv_sat_status::sat );
+		CHECK( status("ex x:bv[4] ex y:bv[4] x % y > y")
+			== bv_sat_status::sat );
+		CHECK( take_time_budget_exhausted().empty() );
+		tau::clear_caches();
 	}
 }
