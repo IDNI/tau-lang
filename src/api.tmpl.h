@@ -2666,8 +2666,8 @@ result<tref> api<node>::realizability_target_of(tref fm) {
 		// before normalization.
 		TAU_TRY_OR(tref nf, formula_normal_form(fm, true),
 			code::internal_error,
-			"Could not normalize the formula; "
-			"its satisfiability cannot be decided");
+			"the normalizer gave neither a formula nor an error, so "
+			"the satisfiability of the formula is not checked");
 		// A data quantifier under a full-LTL operator survives normalization;
 		// feeding that residue to is_tau_formula_sat breaks its no-quantifier
 		// invariant, so route the RAW formula to the LTL-ABA solver instead.
@@ -3251,8 +3251,8 @@ result<bool> api<node>::sat_prepared(tref fm) {
 		// realizability_target_of().
 		TAU_TRY_OR(tref nf, normalize_formula(fm),
 			code::internal_error,
-			"Could not normalize the formula; "
-			"its satisfiability cannot be decided");
+			"the normalizer gave neither a formula nor an error, so "
+			"the satisfiability of the formula is not checked");
 		// Same synthesis-backend gate as realizable() -- see the note there:
 		// is_tau_formula_sat's own result<T> error propagates through r.
 		// A data quantifier under a full-LTL operator survives normalization;
@@ -3582,8 +3582,8 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// root applies to has none: it is refused before normalization.
 		TAU_TRY_OR(tref nfm, formula_normal_form(fm, true),
 			code::internal_error,
-			"Could not normalize the formula; "
-			"its validity cannot be decided");
+			"the normalizer gave neither a formula nor an error, so "
+			"the validity of the formula is not checked");
 		// Valid iff T (tautology) implies the normalized formula, i.e. iff
 		// no trace violates it. is_tau_impl checks unsat of the negation
 		// with the inputs quantified universally, which only says the
