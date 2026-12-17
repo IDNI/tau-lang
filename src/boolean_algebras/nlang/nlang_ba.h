@@ -246,34 +246,64 @@ struct nlang_ba {
 		}
 
 		/// Structural order of two trees: kind, then atom text, then the
-		/// operands; equal exactly when struct_eq is.
+		/// operands, left before right; equal exactly when struct_eq is.
+		/// Iterative: the pairs of nodes still to compare are on a stack,
+		/// so the depth of the trees does not use the call stack.
 		std::strong_ordering struct_cmp(const formula& o) const {
-			if (auto c = k <=> o.k; c != 0) return c;
-			switch (k) {
-			case kind::bot:
-			case kind::top:  return std::strong_ordering::equal;
-			case kind::atom: return atom_str <=> o.atom_str;
-			case kind::not_: return inner->struct_cmp(*o.inner);
-			case kind::and_:
-			case kind::or_:
-				if (auto c = lhs->struct_cmp(*o.lhs); c != 0) return c;
-				return rhs->struct_cmp(*o.rhs);
+			std::vector<std::pair<const formula*, const formula*>> todo;
+			todo.emplace_back(this, &o);
+			while (!todo.empty()) {
+				auto [a, b] = todo.back();
+				todo.pop_back();
+				if (auto c = a->k <=> b->k; c != 0) return c;
+				switch (a->k) {
+				case kind::bot:
+				case kind::top:  break;
+				case kind::atom:
+					if (auto c = a->atom_str <=> b->atom_str; c != 0)
+						return c;
+					break;
+				case kind::not_:
+					todo.emplace_back(a->inner.get(), b->inner.get());
+					break;
+				case kind::and_:
+				case kind::or_:
+					// the right pair is pushed first, so the left is
+					// compared first
+					todo.emplace_back(a->rhs.get(), b->rhs.get());
+					todo.emplace_back(a->lhs.get(), b->lhs.get());
+					break;
+				}
 			}
 			return std::strong_ordering::equal;
 		}
 
-		/// Structural (syntactic) equality of two trees.
+		/// Structural (syntactic) equality of two trees. Iterative, as
+		/// struct_cmp.
 		bool struct_eq(const formula& o) const {
-			if (k != o.k) return false;
-			switch (k) {
-			case kind::bot:
-			case kind::top:  return true;
-			case kind::atom: return atom_str == o.atom_str;
-			case kind::not_: return inner->struct_eq(*o.inner);
-			case kind::and_:
-			case kind::or_:  return lhs->struct_eq(*o.lhs) && rhs->struct_eq(*o.rhs);
+			std::vector<std::pair<const formula*, const formula*>> todo;
+			todo.emplace_back(this, &o);
+			while (!todo.empty()) {
+				auto [a, b] = todo.back();
+				todo.pop_back();
+				if (a->k != b->k) return false;
+				switch (a->k) {
+				case kind::bot:
+				case kind::top:  break;
+				case kind::atom:
+					if (a->atom_str != b->atom_str) return false;
+					break;
+				case kind::not_:
+					todo.emplace_back(a->inner.get(), b->inner.get());
+					break;
+				case kind::and_:
+				case kind::or_:
+					todo.emplace_back(a->rhs.get(), b->rhs.get());
+					todo.emplace_back(a->lhs.get(), b->lhs.get());
+					break;
+				}
 			}
-			return false;
+			return true;
 		}
 
 		/// true iff one formula is syntactically the negation of the other.
@@ -281,6 +311,31 @@ struct nlang_ba {
 			if (k == kind::not_ && inner->struct_eq(o)) return true;
 			if (o.k == kind::not_ && o.inner->struct_eq(*this)) return true;
 			return false;
+		}
+
+		formula() = default;
+		formula(const formula&) = default;
+		formula& operator=(const formula&) = default;
+		/// Frees the nodes only this one holds without a call per level:
+		/// the default destructor of a chain of shared_ptr recurses once
+		/// per nesting level and overflows the stack on a deep formula.
+		/// Each child this node alone holds is moved onto a stack before
+		/// its handle is released, so the node it points to has no
+		/// children left when it is destroyed; a child another handle
+		/// still holds is only released.
+		~formula() {
+			std::vector<fptr> todo;
+			auto take = [&todo](fptr& child) {
+				if (child && child.use_count() == 1)
+					todo.push_back(std::move(child));
+				else child.reset();
+			};
+			take(lhs); take(rhs); take(inner);
+			while (!todo.empty()) {
+				fptr n = std::move(todo.back());
+				todo.pop_back();
+				take(n->lhs); take(n->rhs); take(n->inner);
+			}
 		}
 	};
 	/// Shared handle to a formula node.
@@ -415,24 +470,63 @@ void llm_clear_cache();
  * A meet is bottom and a join top when a side is, or when one side is the
  * complement of the other; the other operator needs both sides. An atom,
  * and a meet (join for top) that structure leaves open, answer false.
+ * Iterative, with the sides tried left first and short-circuited as
+ * `&&` and `||` would: a formula nested a hundred thousand deep must not
+ * overflow the stack.
  */
 inline bool nlang_syntactic_is_constant(const nlang_ba::fptr& f, bool one) {
-	using K = nlang_ba::formula::kind;
-	switch (f->k) {
-	case K::bot:  return !one;
-	case K::top:  return one;
-	case K::atom: return false;
-	case K::not_: return nlang_syntactic_is_constant(f->inner, !one);
-	case K::and_:
-	case K::or_:
-		if ((f->k == K::and_) == one)
-			return nlang_syntactic_is_constant(f->lhs, one)
-				&& nlang_syntactic_is_constant(f->rhs, one);
-		return nlang_syntactic_is_constant(f->lhs, one)
-			|| nlang_syntactic_is_constant(f->rhs, one)
-			|| f->lhs->is_complement_of(*f->rhs);
+	using F = nlang_ba::formula;
+	using K = F::kind;
+	// A frame asks whether its node is the constant `one` says; `stage`
+	// counts the operands already answered, whose answer is in `answer`.
+	struct frame { const F* f; bool one; unsigned char stage; };
+	std::vector<frame> todo;
+	todo.push_back({ f.get(), one, 0 });
+	bool answer = false;
+	while (!todo.empty()) {
+		frame& fr = todo.back();
+		const F* n = fr.f;
+		const bool o = fr.one;
+		switch (n->k) {
+		case K::bot:  answer = !o; todo.pop_back(); continue;
+		case K::top:  answer = o; todo.pop_back(); continue;
+		case K::atom: answer = false; todo.pop_back(); continue;
+		case K::not_:
+			// the answer of the operand, for the other constant, is
+			// the answer of the negation
+			if (fr.stage == 0) {
+				fr.stage = 1;
+				todo.push_back({ n->inner.get(), !o, 0 });
+			} else todo.pop_back();
+			continue;
+		case K::and_:
+		case K::or_: {
+			// both sides (`all`), else either side or a complement
+			const bool all = (n->k == K::and_) == o;
+			if (fr.stage == 0) {
+				fr.stage = 1;
+				todo.push_back({ n->lhs.get(), o, 0 });
+				continue;
+			}
+			if (fr.stage == 1 && answer != all) {
+				// the left side decides
+				todo.pop_back();
+				continue;
+			}
+			if (fr.stage == 1) {
+				fr.stage = 2;
+				todo.push_back({ n->rhs.get(), o, 0 });
+				continue;
+			}
+			if (!all && !answer)
+				answer = n->lhs->is_complement_of(*n->rhs);
+			todo.pop_back();
+			continue;
+		}
+		}
+		todo.pop_back();
 	}
-	return false;
+	return answer;
 }
 
 inline result<bool> nlang_ba::semantically_equal(const nlang_ba& o) const {
@@ -458,8 +552,16 @@ inline result<bool> nlang_is_constant(const nlang_ba::fptr& f, bool one) {
 	if (nlang_syntactic_is_constant(f, one)) return result<bool>{true};
 	// a side that is the other constant decides without the oracle
 	if (nlang_syntactic_is_constant(f, !one)) return result<bool>{false};
-	if (f->k == K::not_) return nlang_is_constant(f->inner, !one);
-	const std::string s = f->to_string();
+	// A negation is the other constant of its operand. Structure answers
+	// a negation as it answers its operand for the other constant, so
+	// once it has not decided the negation it decides no operand below:
+	// the negations are peeled in a loop, not in a call per level.
+	const nlang_ba::formula* n = f.get();
+	while (n->k == K::not_) {
+		n = n->inner.get();
+		one = !one;
+	}
+	const std::string s = n->to_string();
 	return one ? llm_is_universal(s) : llm_is_empty(s);
 }
 
@@ -569,29 +671,39 @@ inline result<nlang_ba> nlang_splitter(const nlang_ba& x,
 {
 	using K = nlang_ba::formula::kind;
 	result<nlang_ba> r;
-	if (x.fm->k == K::bot) return r.with_value(nlang_ba::bottom());
-	if (x.fm->k == K::or_) {
+	auto part = [](const nlang_ba::fptr& f) {
+		nlang_ba p;
+		p.fm = f;
+		return p;
+	};
+	// A disjunction whose split is the split of one operand continues
+	// with that operand: a loop, not a call per level.
+	nlang_ba cur = x;
+	for (;;) {
+		if (cur.fm->k == K::bot) return r.with_value(nlang_ba::bottom());
+		if (cur.fm->k != K::or_) break;
 		// The left operand is a proper part only when it is not empty and
 		// the right one adds to it. Decide what the structure shows: an
 		// empty operand leaves x equal to the other one, a full operand
 		// makes x full, and an operand equal to the other adds nothing.
-		auto part = [](const nlang_ba::fptr& f) {
-			nlang_ba p;
-			p.fm = f;
-			return p;
-		};
-		const auto& lhs = x.fm->lhs;
-		const auto& rhs = x.fm->rhs;
-		if (nlang_syntactic_is_constant(lhs, false))
-			return nlang_splitter(part(rhs), splitter_type::lower);
+		const nlang_ba::fptr lhs = cur.fm->lhs;
+		const nlang_ba::fptr rhs = cur.fm->rhs;
+		if (nlang_syntactic_is_constant(lhs, false)) {
+			cur = part(rhs);
+			continue;
+		}
 		if (nlang_syntactic_is_constant(rhs, false)
 			|| part(lhs).to_string() == part(rhs).to_string())
-			return nlang_splitter(part(lhs), splitter_type::lower);
+		{
+			cur = part(lhs);
+			continue;
+		}
 		if (!nlang_syntactic_is_constant(lhs, true)
 			&& !nlang_syntactic_is_constant(rhs, true))
 			return r.with_value(part(lhs));
+		break;
 	}
-	auto stronger = llm_stronger_statement(x.to_string());
+	auto stronger = llm_stronger_statement(cur.to_string());
 	if (stronger.has_error()) { r.merge(std::move(stronger)); return r; }
 	return r.with_value(nlang_ba{stronger.value()});
 }

@@ -377,6 +377,99 @@ TEST_CASE("a split of a disjunction is a proper part or an error") {
 	CHECK( two.value().to_string() == nlang_ba{ "it is raining" }.to_string() );
 }
 
+// Every walk over a formula and its destruction take a loop, not a call
+// per nesting level: a formula nested a hundred thousand deep goes through
+// each entry point without overflowing the stack, with the answers of the
+// shallow forms.
+TEST_CASE("a formula nested 100000 deep goes through every entry point") {
+	using F = nlang_ba::formula;
+	constexpr size_t deep = 100000;
+	failing_endpoint ep;
+	llm_clear_cache();
+	const size_t requests = llm_request_count();
+	// negations, conjunctions and disjunctions in turn around @p leaf
+	auto chain = [](nlang_ba::fptr leaf) {
+		auto f = std::move(leaf);
+		for (size_t i = 0; i != deep; ++i) switch (i % 3) {
+			case 0:  f = F::mk_not(std::move(f)); break;
+			case 1:  f = F::mk_and(std::move(f), F::mk_atom("b")); break;
+			default: f = F::mk_or(F::mk_atom("c"), std::move(f)); break;
+		}
+		return f;
+	};
+	const auto a = nlang_ba::from_fm(chain(F::mk_atom("a")));
+	const auto same = nlang_ba::from_fm(chain(F::mk_atom("a")));
+	const auto other = nlang_ba::from_fm(chain(F::mk_atom("z")));
+
+	// structural equality and order: the innermost atoms decide
+	CHECK( a.fm->struct_eq(*same.fm) );
+	CHECK( !a.fm->struct_eq(*other.fm) );
+	CHECK( a == same );
+	CHECK( a != other );
+	CHECK( std::is_eq(a <=> same) );
+	CHECK( std::is_lt(a <=> other) );
+	CHECK( std::is_gt(other <=> a) );
+	CHECK( a < other );
+	CHECK( a.semantically_equal(same).value() );
+	const auto not_a = ~a;
+	CHECK( not_a.fm->is_complement_of(*same.fm) );
+	CHECK( same.fm->is_complement_of(*not_a.fm) );
+	CHECK( !not_a.fm->is_complement_of(*other.fm) );
+	CHECK( (a & ~same) == nlang_ba::bottom() );
+	CHECK( (a | ~same) == nlang_ba::top() );
+
+	// atoms everywhere: structure decides neither constant
+	CHECK( !nlang_syntactic_is_constant(a.fm, true) );
+	CHECK( !nlang_syntactic_is_constant(a.fm, false) );
+
+	// around bottom, `(everything) and` and `(nothing) or` keep the value
+	// and a negation flips it: structure decides at every level
+	auto k = F::mk_bot();
+	bool top = false;
+	for (size_t i = 0; i != deep; ++i) switch (i % 3) {
+		case 0:  k = F::mk_and(F::mk_top(), std::move(k)); break;
+		case 1:  k = F::mk_not(std::move(k)); top = !top; break;
+		default: k = F::mk_or(F::mk_bot(), std::move(k)); break;
+	}
+	const auto constant = nlang_ba::from_fm(k);
+	CHECK( nlang_syntactic_is_constant(k, true) == top );
+	CHECK( nlang_syntactic_is_constant(k, false) == !top );
+	CHECK( is_nlang_one(constant) == top );
+	CHECK( is_nlang_zero(constant) == !top );
+	CHECK( nlang_is_constant(k, true).value() == top );
+	CHECK( nlang_is_constant(k, false).value() == !top );
+	auto n = normalize_nlang(constant);
+	REQUIRE( n.has_value() );
+	CHECK( n.value() == (top ? nlang_ba::top() : nlang_ba::bottom()) );
+	CHECK( llm_request_count() == requests );
+
+	// negations around an atom: the oracle is asked about the atom, once
+	auto negations = F::mk_atom("a");
+	for (size_t i = 0; i != deep; ++i)
+		negations = F::mk_not(std::move(negations));
+	CHECK( nlang_is_constant(negations, true).has_error() );
+	CHECK( llm_request_count() == requests + 1 );
+
+	// a split goes down a chain of `(nothing) or` to its first proper part
+	auto split = F::mk_or(F::mk_atom("a"), F::mk_atom("b"));
+	for (size_t i = 0; i != deep; ++i)
+		split = F::mk_or(F::mk_bot(), std::move(split));
+	auto s = nlang_splitter(nlang_ba::from_fm(split), splitter_type::lower);
+	REQUIRE( s.has_value() );
+	CHECK( s.value() == nlang_ba{ "a" } );
+
+	// a deep formula shared by another handle stays whole when that
+	// handle goes, and is freed with the last one
+	auto shared = chain(F::mk_atom("a"));
+	{
+		auto holder = F::mk_not(shared);
+		CHECK( holder->inner == shared );
+	}
+	CHECK( shared->struct_eq(*a.fm) );
+	shared = nullptr;
+	CHECK( a.fm->struct_eq(*same.fm) );
+}
+
 TEST_CASE("the order of nlang values agrees with equality") {
 	nlang_ba atom_nothing = nlang_ba::from_fm(
 		nlang_ba::formula::mk_atom("nothing"));
