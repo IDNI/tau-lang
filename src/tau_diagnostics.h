@@ -72,7 +72,9 @@ struct messages {
 	static constexpr sv tau_term_is_no_specification
 		= "A term of type tau is a formula of the tau algebra, no "
 		  "specification to decide or run: ask whether it is realizable "
-		  "with sat E != 0, or unrealizable with sat E = 0";
+		  "with sat E != 0, or unrealizable with sat E = 0; to ask "
+		  "about the programs of each formula A, write it as the set "
+		  "{{A}}, as in realizable ({{A}} | {{B}}) & {{C}}";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv built_value_failed_its_check = "The value the "

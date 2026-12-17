@@ -1206,7 +1206,11 @@ struct api {
 	 * causal program is in it. Decided as the realizability of the
 	 * compiled specification (program_set_compile); realizable(tref) asks
 	 * this for a set of programs, and refuses a term of type tau, a
-	 * formula of the tau algebra (tau_term_as_specification).
+	 * formula of the tau algebra (tau_term_as_specification). A union
+	 * over inputs is decided as its intersections
+	 * (program_set_intersections), each alone: T at the first nonempty
+	 * one, F when each is empty, and the whole compiled specification
+	 * when one gives no verdict and none is nonempty.
 	 * @param term A `bf` of type tau or of the sets of programs, built with
 	 * the hooks off.
 	 * @return `true` iff the set has a program, or an error when the
