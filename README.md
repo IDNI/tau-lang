@@ -853,10 +853,10 @@ The naming conventions for `variable` are discussed in
 [Variables and uninterpreted constants](#variables-and-uninterpreted-constants).
 Furthermore, `term` is discussed in the sections
 [Boolean functions](#boolean-functions) and [Bitvectors](#bitvectors).
-Note that `always` and `sometimes` are ordinary formula-level operators, and a
-specification with no `always`, `sometimes`, `until`, `release` or `weak_until` at all
-is implicitly an `always` statement: `(o1[t] = 1) U [t = 0]` is satisfiable as written
-and unsatisfiable inside `G(...)`.
+Note that `always` and `sometimes` are ordinary formula-level operators, and no
+specification is read inside an implicit `always`: one that reads `t` outside
+every temporal operator is refused as too open (see above), and
+`(o1[t] = 1) U [t = 0]` is satisfiable as written and unsatisfiable inside `G(...)`.
 The `predicate` non-terminal in the above grammar describes how
 to add predicate definitions directly into a formula. See the subsection
 [Functions and predicates](#functions-and-predicates) for the
@@ -6630,9 +6630,15 @@ prints the error.
   top-level conjuncts of a specification that is already unrealizable
   (`always (A && B)` counts as `always A` and `always B`), the REPL form of
   `api::unsat_core`; it prints `realizable` for a realizable specification.
-  Every subset it checks keeps the start of the always part (see
-  [Lookback initialization](#lookback-initialization)): dropping
-  `always o2[t-1] = 0` does not make `always o1[t] = 1` hold at step 0.
+  Every statement starts at step 0, as for `realizable` (see
+  [Lookback initialization](#lookback-initialization)): `always o1[t] = 1`
+  meets `o1[0] = 0` at step 0. A specification whose read before step 0 the
+  rule there does not decide is refused, naming the read, and gets no core.
+  The conjuncts are those the start at step 0 writes: `always B` over a
+  lookback k counts as its instances at the steps before k and
+  `always ([t > k-1] -> B)`. Every subset it checks keeps the one start that
+  reading ahead gives the always part: dropping a conjunct does not start
+  the others earlier.
 
 * `explain <repl_memory|tau|term>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy
@@ -6972,7 +6978,8 @@ nor a revision given to `update` or `can_extend`. `reset_definitions` drops
 the definitions, the stream declarations and the stream types, which a host
 calls between two specifications that type one stream differently.
 `unsat_core` returns a
-subset-minimal set of a specification's top-level conjuncts that is already
+subset-minimal set of the parts the start at step 0 writes for a
+specification (its top-level conjuncts when it reads no step before 0) that is already
 unrealizable (or unsatisfiable), and `reset` returns the process to a fresh
 state, freeing every tree node no `htref` holds. Global switches such as
 `set_charvar`, `set_preprocessing`, `set_ba_component_factoring`,
@@ -7031,7 +7038,8 @@ state (`current_spec`, `spec_revision`, `time_point`,
 specification and return a `tau.result` whose value is the verdict, or `None`
 when the spec does not parse or gets no verdict. `unsat_core(spec,
 realizability=True)` returns a `tau.result` whose value is a subset-minimal
-list of the top-level conjuncts
+list of the parts the start at step 0 writes (the top-level conjuncts
+when nothing reads before step 0)
 (`always (A && B)` counts as `always A` and `always B`) that is already
 unrealizable, or unsatisfiable with `realizability=False`; the list is empty
 for a spec with no conflict. `reset_definitions()` drops the definitions,
