@@ -3303,9 +3303,13 @@ bv-widening: required width exceeds the widest bitvector type (limit=65535 width
 update of a specification that would exceed the cap is refused with the same
 error. The cap is the widest bitvector type, `bv[65535]`; the option
 `bv-max-width`, which used to lower it (1024 by default), is retired and has
-no effect. A shift whose exact width does not fit in 64 bits, such as
-`x:bv[64] << {18446744073709551615}:bv[64]`, is past it too, and its error
-gives no width.
+no effect. A shift by a written amount is not held to the cap when no side
+of its atom depends on the width it runs at (no `-`, `/`, complement or
+shift by a variable outside a cast): the amount moves down to a gap past
+every other bit of the atom, which keeps what the atom says, so
+`sat x:bv[64] << {18446744073709551615}:bv[64] != 0` is `T`. Otherwise a
+shift whose exact width does not fit in 64 bits is past the cap, and its
+error gives no width.
 
 **Cost.** The mode is inert — identical performance — when off. When on,
 a ground or lightly-quantified spec runs about as fast as the default mode;
