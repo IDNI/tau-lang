@@ -153,6 +153,21 @@ add_raw_repl_test(implicit_always_warning-spec_file_definition_calling_sometimes
 add_repl_test(implicit_always_warning-repl_deep_static_unroll_is_scoped
 	"p[0](x:sbf) := F (o1[t]:sbf = x). p[n](x:sbf) := p[n-1](x). sat p[32](1:sbf) && G (o3[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|Error" NO_TRACE)
+# A REPL line runs its commands in order: a formula is written out by the
+# definitions in force when its command runs, not by one the line states
+# after it. The sat below runs with the registered p, an atom at step 0
+# beside sometimes, and is refused as that formula written out is; with
+# the registered p under sometimes it is scoped.
+add_multiline_repl_test(implicit_always_warning-repl_definition_after_formula_is_not_read
+	"must be scoped by a temporal quantifier"
+	"p() := o1[0]:sbf = 1"
+	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := F (o1[t]:sbf = 1)"
+	FAIL_REGEX "%[0-9]+: [TF]")
+add_multiline_repl_test(implicit_always_warning-repl_registered_definition_is_read
+	"%[0-9]+: T[\r\n]"
+	"p() := F (o1[t]:sbf = 1)"
+	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := o1[0]:sbf = 1"
+	FAIL_REGEX "must be scoped|semantic error")
 # A call that is a conjunct of the formula brings the bare conjuncts of its
 # body among the conjuncts of the formula, where the scoping reads them as
 # `always`, as written out: directly and through a further call. Under a
