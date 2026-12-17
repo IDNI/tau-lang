@@ -1803,11 +1803,13 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 		return p;
 	};
 	if (static_cast<uint64_t>(p.L) > max_entries) return too_many();
+	// the step arithmetic is in 64 bits: no int_t sum can overflow
 	std::set<int_t> explicit_steps;
-	for (int_t k = 1; k <= p.L; ++k) explicit_steps.insert(p.s + k);
+	for (int64_t k = 1; k <= int64_t{ p.L }; ++k)
+		explicit_steps.insert(static_cast<int_t>(int64_t{ p.s } + k));
 	for (int_t k : numerals) if (k > p.s) {
 		explicit_steps.insert(k);
-		explicit_steps.insert(k + 1);
+		explicit_steps.insert(static_cast<int_t>(int64_t{ k } + 1));
 	}
 	for (const auto& entry : p.fixed_at) if (entry.first > p.s)
 		explicit_steps.insert(entry.first);
@@ -1817,18 +1819,19 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 		? int64_t{ continuation_schedule_short_gap }
 		: std::max(int64_t{ 2 } * p.L + 2, int64_t{ 8 });
 	bool some_jumped = false;
-	int_t from = p.s + 1;
-	auto add_stretch = [&](int_t lo, int_t hi) {
-		const bool jumped = int64_t{ hi } + 1 - lo > short_gap;
+	int64_t from = int64_t{ p.s } + 1;
+	auto add_stretch = [&](int64_t lo, int64_t hi) {
+		const bool jumped = hi + 1 - lo > short_gap;
 		some_jumped = some_jumped || jumped;
-		p.stretches.push_back({ lo, hi, jumped });
+		p.stretches.push_back({ static_cast<int_t>(lo),
+			static_cast<int_t>(hi), jumped });
 	};
 	for (int_t e : explicit_steps) {
-		if (e > from) add_stretch(from, e - 1);
+		if (int64_t{ e } > from) add_stretch(from, int64_t{ e } - 1);
 		p.stretches.push_back({ e, e, false });
-		from = e + 1;
+		from = int64_t{ e } + 1;
 	}
-	if (from < p.T) add_stretch(from, p.T - 1);
+	if (from < int64_t{ p.T }) add_stretch(from, int64_t{ p.T } - 1);
 	if (!force && !some_jumped) return p;
 	LOG_DEBUG << "Backward walk of the always part: s = " << p.s
 		<< ", T = " << p.T << ", lookback " << p.L << ", "
