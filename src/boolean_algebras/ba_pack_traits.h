@@ -938,6 +938,24 @@ bool pack_term_is_domain_element(size_t ba_type, tref t) {
 }
 
 /**
+ * @brief `true` when the `<` of @p ba_type is a total order between the
+ * terms @p a and @p b (see ba_has_order_is_total).
+ *
+ * `false` when the owner does not declare the capability or no BA owns the
+ * type: a Boolean algebra's order is a lattice order.
+ */
+template <typename Node>
+bool pack_order_is_total(size_t ba_type, tref a, tref b) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_order_is_total<Node, BA>)
+				return ba_descriptor<BA, Node>
+					::order_is_total(ba_type, a, b);
+			return std::nullopt;
+		}).value_or(false);
+}
+
+/**
  * @brief `true` when the BA owning @p ba_type is a non-aba omega-categorical BA.
  *
  * Reads the descriptor flag rather than asking whether the pack contains a

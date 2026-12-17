@@ -71,11 +71,10 @@ tref strict_order_literal(tref atom, bool negated) {
 // narrow it without rewriting those consumers.
 //
 // `rewrite_neq` (default true) rewrites `!=` into a negated equality.
-// `arithmetic_only` (default false) restricts the order rewrites to operators
-// over an arithmetic (bv) type; `!=` is rewritten either way. It reads a
-// comparison with its `!` as one literal and, where the order is total,
-// spells it `<` under at most one `!` (`strict_order_literal`), `<=` included.
-template<NodeType node, bool rewrite_neq, bool arithmetic_only>
+// `strict_order_literals` (default false) reads a comparison with its `!` as
+// one literal and, where the order is total, spells it `<` under at most one
+// `!` (`strict_order_literal`), `<=` included.
+template<NodeType node, bool rewrite_neq, bool strict_order_literals>
 tref normalize_atomic_formula_operators(tref fm) {
 	using tau = tree<node>;
 #ifdef TAU_CACHE
@@ -130,7 +129,7 @@ tref normalize_atomic_formula_operators(tref fm) {
 		}
 	};
 	tref result;
-	if constexpr (arithmetic_only) {
+	if constexpr (strict_order_literals) {
 		// A comparison atom or a `!` over one, rewritten whole.
 		auto rewrite_literal = [&normalize_operators](tref n) {
 			const tau& t = tau::get(n);
@@ -140,21 +139,14 @@ tref normalize_atomic_formula_operators(tref fm) {
 			if (!is_atomic_fm<node>(atom)) return n;
 			const tau& c = tau::get(atom)[0];
 			tref r = atom;
-			// `!=` is formula-level negation, sound in every type.
-			if (c.is(tau::bf_eq) || c.is(tau::bf_neq))
-				r = normalize_operators(atom);
-			else {
-				// ARITHMETIC comparison only (today bv[n]): the negated
-				// rewrites fail for a lattice order -- over the powerset
-				// of {1,2}, `!({1} <= {2})` holds, `{2} < {1}` does not.
-				if (!pack_type_has_arith_ops<node>(
-					find_ba_type<node>(c.first()))) return n;
-				if (!order_is_total<node>(c.first(), c.second()))
+			// `!=` is formula-level negation, sound in every type; off a
+			// total order only swaps and explicit negations are.
+			if (c.is(tau::bf_eq) || c.is(tau::bf_neq)
+				|| !order_is_total<node>(c.first(), c.second()))
 					r = normalize_operators(atom);
-				else if (const tref s =
-					strict_order_literal<node>(atom, negated))
-						return s;
-			}
+			else if (const tref s =
+				strict_order_literal<node>(atom, negated))
+					return s;
 			if (r == atom) return n;
 			return negated ? tau::build_wff_neg(r) : r;
 		};

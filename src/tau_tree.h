@@ -1456,10 +1456,10 @@ template <NodeType node>
 bool is_point_term(size_t ba_type, tref term);
 
 /**
- * @brief Return `false` if @p a or @p b is no domain element of the type
- * they compare in (pack_term_is_domain_element). The laws of a total order
- * (`a >= b` is `!(a < b)`, `a <= a`) hold between values of the type's
- * variables, not for a term that may denote several of them or none.
+ * @brief Return `true` if the algebra owning the type @p a and @p b compare
+ * in answers that its `<` is total between them (pack_order_is_total);
+ * `false` when it does not answer. Only then do the laws of a total order
+ * (`a >= b` is `!(a < b)`, `a <= a`) hold.
  */
 template <NodeType node>
 bool order_is_total(tref a, tref b);

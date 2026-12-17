@@ -429,6 +429,9 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 			ba_type) });
 	}
 
+	/** @brief `<` compares unsigned integers, a total order on any terms. */
+	static bool order_is_total(size_t, tref, tref) { return true; }
+
 	/**
 	 * @brief The width of `bv[n]`: its values are read as unsigned
 	 * integers modulo 2^n.

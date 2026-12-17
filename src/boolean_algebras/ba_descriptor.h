@@ -325,6 +325,15 @@ concept ba_has_term_is_domain_element = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::term_is_domain_element(ty, t) }
 			-> std::convertible_to<bool>; };
 
+/// order_is_total: the type's `<` is a total order between the terms `a`
+/// and `b`, so `a <= b` is `!(b < a)`. A lattice order is not: over the
+/// powerset of {1,2}, `!({1} <= {2})` holds and `{2} < {1}` does not.
+template <typename Node, typename BA>
+concept ba_has_order_is_total = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t ty, tref a, tref b) {
+		{ ba_descriptor<BA, Node>::order_is_total(ty, a, b) }
+			-> std::convertible_to<bool>; };
+
 /// @brief @p BA names which of its types carries a plain 0/1 when that is
 /// not its `type_tree()`: `bool_carrier_type()`.
 template <typename Node, typename BA>

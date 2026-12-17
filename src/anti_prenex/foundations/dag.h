@@ -227,10 +227,10 @@ void set_closed_join(tref n);
 
 // --- classification (§1 literals and trees) -------------------------------------
 
-/// `f < g`, the one order spelling over an arithmetic type after phase 1
-/// (invariant 4); a `≤` there Debug-asserts as a normalisation bug. Every
-/// order atom the module builds is a `<`, so of the order-operator
-/// construction hooks it meets that one alone.
+/// `f < g`, the one order spelling after phase 1 where the order is total
+/// on its two sides (invariant 4); a `≤` there Debug-asserts as a
+/// normalisation bug. Every order atom the module builds is a `<`, so of
+/// the order-operator construction hooks it meets that one alone.
 template <NodeType node> bool is_order_atom(tref n);
 /// One `¬` over an atom.
 template <NodeType node> bool is_negated_atom(tref n);

@@ -200,7 +200,7 @@ TEST_CASE("L3: a `≠` and a bitvector `>` both leave as formula-level "
 	CHECK(!holds(got, tau::bf_neq));
 	CHECK(!holds(got, tau::bf_gt));
 	// The bitvector comparison survives as an un-negated `<` (§3's
-	// postcondition for arithmetic-typed content).
+	// postcondition where the order is total on the two sides).
 	CHECK(holds(got, tau::bf_lt));
 	// The binder is still there, and its body is what was normalised.
 	REQUIRE(is_child<node_t>(got, tau::wff_ex));

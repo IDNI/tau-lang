@@ -154,10 +154,9 @@ binder when both decline: no Boolean-algebra law reaches it, since
 and both `solve` and the substitution heuristics put a variable of your type
 equal to a term only when the term is a point: another variable, or a
 constant your `dense_order_compare` orders against itself.
-A comparison with a term that is no value of your type's variables
-(`term_is_domain_element`, below) is not read with the laws of a total order
-(`order_is_total`): `a >= b` stays `b <= a` rather than `!(a < b)`, and
-`a <= a` is left to your hooks.
+A comparison your `order_is_total` (below) does not call total is not read
+with the laws of a total order: `a >= b` stays `b <= a` rather than
+`!(a < b)`, and `a <= a` is left to your hooks.
 
 `is_one`, `is_zero`, `is_closed`, `normalize`, `splitter`, and
 `simplify_term` can each run a full decision or rewrite procedure. Each one
@@ -229,7 +228,8 @@ need solver or LTL types, which sit beside their single consumer:
 | `decide_closed_linear(form)` | the truth of a closed formula over the type whose arithmetic is linear, by a decision suited to that content; `nullopt` when undecided. Anti-prenexing poses it on a query of its finite method that the method's BDD sweep gives up on (bv declares it) | owner; `decide_closed` when the owner does not declare it |
 | `decide_ground(form)` | the truth of a formula without variables, streams or temporal operators whose constants are all of the type, when simplification leaves it standing because its comparisons cannot be decided one at a time; `nullopt` when undecided. Anti-prenexing then asks such a formula of constants alone as a whole at the end of its run and replaces it by `T` or `F` (qlt declares it, for named endpoints) | owner |
 | `dense_order_compare(ba_type, a, b)` | that the type's values form a dense linear order without endpoints, read by `=` and the order comparisons, and the order (-1, 0, 1) of two constants, `nullopt` for one that is no point of the order. The data game then codes such streams by the order type of their window (qlt declares it) | owner |
-| `term_is_domain_element(ba_type, t)` | that the term `t` denotes a value of the type's variables for every assignment of its free variables, so that `x = t` has a witness. Anti-prenexing then substitutes `t` for `x` and drops the binder only for such a `t`, and `order_is_total` reads a comparison with the laws of a total order only between such terms. Absent means every term qualifies, as in any Boolean algebra (qlt declares it: a variable, or an exact constant of one point) | owner; `true` when no BA owns the type or the owner does not declare it |
+| `term_is_domain_element(ba_type, t)` | that the term `t` denotes a value of the type's variables for every assignment of its free variables, so that `x = t` has a witness. Anti-prenexing then substitutes `t` for `x` and drops the binder only for such a `t`. Absent means every term qualifies, as in any Boolean algebra (qlt declares it: a variable, or an exact constant of one point) | owner; `true` when no BA owns the type or the owner does not declare it |
+| `order_is_total(ba_type, a, b)` | that the type's `<` is a total order between the terms `a` and `b`. Core then reads their comparison with the laws of a total order: `a <= b` is `!(b < a)`, `a <= a` holds, and anti-prenexing spells every comparison between them as `<` under at most one `!`. Absent means no, as for the lattice order of a Boolean algebra (bv declares it for any two terms, qlt for two points) | owner; `false` when no BA owns the type or the owner does not declare it |
 | `can_host_bool`, `bool_carrier_type()` | that one of your types holds a plain 0/1, and which when that is not your `type_tree()` (bv answers `bv[1]`); a carrier must also declare `value_constant` | ranked by `TAU_BOOL_CARRIERS`, pack order as tie-break |
 | `exact_constant(x)` | false when a constant over-approximates its value (one depending on an unknown part, such as qlt's named endpoints); a merge of two constants into such a value (`fuse_constants`) keeps its members instead, and its comparison with 0 or 1 is left to your `=`/`!=` hooks, kept when they decline (qlt declares it) | the constant's own alternative |
 | `omcat_qe(var, body)` | decide a quantifier over your own theory, for every value of the other free variables; `nullopt` asks `omcat_qe_residual` (a `non_aba_omcat` type) or falls through to the atomless path | owner |

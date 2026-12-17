@@ -509,15 +509,15 @@ TEST_CASE("N12: `≠` is rewritten in every type") {
 	CHECK(no_fused_atoms(ap::normalize_operators<node_t>(deep)));
 }
 
-TEST_CASE("N13: the order rewrites fire only on an arithmetic type") {
+TEST_CASE("N13: a mirrored operator is swapped in every type") {
 	// A Boolean order atom never reaches the pass: the construction hooks
-	// rewrite `<`/`<=` over a non-bv type into equations, so
-	// there is nothing left to normalise.
+	// rewrite `<`/`<=` over a type whose algebra defines no order of its own
+	// into equations, so there is nothing left to normalise.
 	tref bool_le = tau::build_bf_lteq(bvar("x"), bvar("y"));
 	CHECK(!holds(bool_le, tau::bf_lteq));
 	CHECK(no_fused_atoms(ap::normalize_operators<node_t>(bool_le)));
 #ifdef TAU_PACK_HAS_BA_BV
-	// A bitvector comparison is the case the rewrites are for.
+	// The order of a bitvector type is total: `>` becomes `<`.
 	tref bv_gt = tau::get("x:bv[8] > y:bv[8]", parse_wff()).value_or(nullptr);
 	REQUIRE(bv_gt != nullptr);
 	REQUIRE(holds(bv_gt, tau::bf_gt));
@@ -528,19 +528,18 @@ TEST_CASE("N13: the order rewrites fire only on an arithmetic type") {
 		CHECK(no_fused_atoms(got));
 	}
 #endif
-	// The guard is on the TYPE, not on the operator: a mirrored operator
-	// whose operands carry no bitvector type — built with the hooks off,
-	// which is the only way to hold one — is left alone, because
-	// `a ≥ b ↦ ¬(a < b)` is a total-order law, unsound for a lattice
-	// order (§3).
+	// A mirrored operator over a lattice order (held only with the hooks off)
+	// is swapped, `x >= y` to `y <= x`, which the hooks build as `y & x' = 0`;
+	// the total-order law `¬(x < y)` is unsound there (§3).
 	tref lattice_gteq = [] {
 		use_hooks_guard<node_t> g(false);
 		return tau::build_bf_gteq(bvar("x"), bvar("y"));
 	}();
 	REQUIRE(is_child<node_t>(lattice_gteq, tau::bf_gteq));
-	CHECK(ap::normalize_operators<node_t>(lattice_gteq) == lattice_gteq);
-	// while the default instantiation, which every other caller uses,
-	// still rewrites it.
+	CHECK(ap::normalize_operators<node_t>(lattice_gteq)
+		== tau::build_bf_lteq(bvar("y"), bvar("x")));
+	// The default instantiation, which every other caller uses, leaves no
+	// `>=` either.
 	CHECK(!holds(normalize_atomic_formula_operators<node_t>(lattice_gteq),
 		tau::bf_gteq));
 }
@@ -606,7 +605,7 @@ TEST_CASE("N24: in bv[1] the NEG of an equation is its complement literal") {
 }
 #endif // TAU_PACK_HAS_BA_BV
 
-TEST_CASE("N15: a lattice order and a non-arithmetic order keep their spelling") {
+TEST_CASE("N15: `<=` keeps its spelling only where the order is not total") {
 	tref lattice_le = [] {
 		use_hooks_guard<node_t> g(false);
 		return tau::build_bf_lteq(bvar("x"), bvar("y"));
@@ -614,13 +613,19 @@ TEST_CASE("N15: a lattice order and a non-arithmetic order keep their spelling")
 	REQUIRE(is_child<node_t>(lattice_le, tau::bf_lteq));
 	CHECK(ap::normalize_operators<node_t>(lattice_le) == lattice_le);
 #ifdef TAU_PACK_HAS_BA_QLT
-	for (const char* src : { "{1}:qlt < x:qlt", "x:qlt <= {1}:qlt",
-		"{1}:qlt <= x:qlt" })
-	{
+	// qlt's order is total between points, a variable and `{1}` alike, so
+	// `a <= b` takes the one spelling `¬(b < a)`.
+	tref lt = tau::get("{1}:qlt < x:qlt", parse_wff()).value_or(nullptr);
+	REQUIRE(lt != nullptr);
+	CHECK(ap::normalize_operators<node_t>(lt) == lt);
+	for (const char* src : { "x:qlt <= {1}:qlt", "{1}:qlt <= x:qlt" }) {
 		tref fm = tau::get(src, parse_wff()).value_or(nullptr);
 		REQUIRE(fm != nullptr);
+		REQUIRE(is_child<node_t>(fm, tau::bf_lteq));
 		CAPTURE(src);
-		CHECK(ap::normalize_operators<node_t>(fm) == fm);
+		const tau& c = tau::get(fm)[0];
+		CHECK(ap::normalize_operators<node_t>(fm)
+			== neg(tau::build_bf_lt(c.second(), c.first())));
 	}
 #endif
 }

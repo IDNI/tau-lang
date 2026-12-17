@@ -267,8 +267,8 @@ void set_closed_join(tref n) {
 template <NodeType node>
 bool is_order_atom(tref n) {
 	using tau = tree<node>;
-	DBG(assert(!is_child<node>(n, tau::bf_lteq)
-		|| !pack_type_has_arith_ops<node>(find_ba_type<node>(n)));)
+	DBG(assert(!is_child<node>(n, tau::bf_lteq) || !order_is_total<node>(
+		tau::get(n)[0].first(), tau::get(n)[0].second()));)
 	return is_child<node>(n, tau::bf_lt);
 }
 

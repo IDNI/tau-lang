@@ -234,6 +234,15 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	}
 
 	/**
+	 * @brief Whether `<` is total between @p a and @p b: it is on the
+	 * points, not on a set of them.
+	 */
+	static bool order_is_total(size_t ba_type, tref a, tref b) {
+		return term_is_domain_element(ba_type, a)
+			&& term_is_domain_element(ba_type, b);
+	}
+
+	/**
 	 * @brief The rational halfway between @p lo and @p hi, one above
 	 * @p lo or below @p hi when only one is given, 0 when neither is.
 	 * @param ba_type Type id the returned constant carries.

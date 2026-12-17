@@ -231,8 +231,7 @@ bool order_is_total(tref a, tref b) {
 	using tau = tree<node>;
 	const size_t ta = tau::get(a).get_ba_type();
 	const size_t type = ta ? ta : tau::get(b).get_ba_type();
-	return pack_term_is_domain_element<node>(type, a)
-		&& pack_term_is_domain_element<node>(type, b);
+	return pack_order_is_total<node>(type, a, b);
 }
 
 /** @internal @copydoc is_atomic_fm @endinternal */

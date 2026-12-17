@@ -118,16 +118,17 @@ template <NodeType node>
 bool holds_fused_operator(tref phi);
 
 /**
- * @brief §3 `NORMALIZE_OPERATORS(φ)`: `f ≠ 0 ↦ ¬(f = 0)` for every type, and
- * the order rewrites (`≤ ≰ ≮ ≥ > ≱ ≯` into `<`) only where the operator
- * denotes ARITHMETIC comparison — today a bitvector type.
+ * @brief §3 `NORMALIZE_OPERATORS(φ)`: `f ≠ 0 ↦ ¬(f = 0)`, a mirrored order
+ * operator swapped and a fused negated one under `¬`, for every type; where
+ * the order is total on the two sides (`order_is_total`), the order rewrites
+ * (`≤ ≰ ≮ ≥ > ≱ ≯` into `<`).
  *
  * The negated rewrites are total-order laws and are unsound for a lattice
- * order, which is why the guard is on the type and not on the operator alone.
+ * order, which is why the owning algebra is asked for the two sides.
  * A comparison is rewritten together with its `¬`, wherever it stands, so the
- * input need not be in NNF and `¬(f ≠ 0)` becomes `f = 0`. Postcondition for
- * arithmetic-typed content where the order is total: only `<` remains, under
- * at most one `¬` (invariant 4).
+ * input need not be in NNF and `¬(f ≠ 0)` becomes `f = 0`. Postcondition:
+ * no fused operator; where the order is total only `<` remains, under at
+ * most one `¬` (invariant 4).
  *
  * It is `normalize_atomic_formula_operators<node, true, true>` under its spec
  * name; that pass caches per instantiation, so the flag keeps these results
