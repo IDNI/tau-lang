@@ -112,6 +112,37 @@ add_repl_test(program_set-read_back_beside_E_not_refused
 	": [TF]\n" NO_TRACE
 	FAIL_REGEX "not decided|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt sbf)
+# A read at a fixed step before step 0 in the formula of a decided term is
+# anchored at step 0, as in the formula written in its place, which is
+# refused: the zero test of the constant reads it as a value the system
+# chooses, and a decision taking that reading would answer T.
+add_repl_test(program_set-read_before_start_refused
+	"realizable { always o2[t] = 1 && i1[-1] = 1 }:tau"
+	"fixed step before step 0 is not decided" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted")
+add_repl_test(program_set-output_read_before_start_refused
+	"realizable { always o2[t] = o2[-1] }:tau"
+	"fixed step before step 0 is not decided" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted")
+add_repl_test(program_set-run_of_read_before_start_refused
+	"run 2 steps { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"fixed step before step 0 is not decided" NO_TRACE
+	FAIL_REGEX "Execution step|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES sbf)
+# Over finite traces the term is decided as before.
+add_repl_test(program_set-read_before_start_decided_over_finite_traces
+	"set ltl-semantics finite. realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	": [TF]\n" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "not decided|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt sbf)
+# A constant compared inside the formula keeps its own reading: its zero
+# test reads o2[-1] as a value the system chooses, so it is not 0, and the
+# term is not refused.
+add_repl_test(program_set-zero_test_inside_reads_before_start
+	"realizable { always (o3[t]:bv[1] = 1 && {o2[-1]:bv[1] = 1}:tau != 0) }:tau"
+	": T\n" NO_TRACE
+	FAIL_REGEX "not decided|: F\n|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
 # The equalities read the intersection of two plain constants over an input
 # as `realizable` does, not as their one conjunction
 program_set_verdict(lookback_beside_positive_literal_is_zero
