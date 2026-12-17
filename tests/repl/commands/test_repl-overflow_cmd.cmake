@@ -1090,13 +1090,13 @@ add_repl_test(overflow_cmd-review8_equal_entry_alone
 # Run through bash (the file goes in as an argument): POSIX only.
 if(NOT CMAKE_HOST_WIN32)
 	set(_ovf_on "${CMAKE_CURRENT_BINARY_DIR}/overflow_cmd_spec_on.tau")
-	file(WRITE "${_ovf_on}" "overflow on.\no1[t]:bv[2] = {1}:bv[2] + {3}:bv[2].\n")
+	file(WRITE "${_ovf_on}" "overflow on.\nalways o1[t]:bv[2] = {1}:bv[2] + {3}:bv[2].\n")
 	add_raw_repl_test(overflow_cmd-review8_spec_file_on
 		"${TAU_RUN} ${_ovf_on} < /dev/null 2>&1"
 		"o1\\[0\\] := 0[\r\n]" FAIL_REGEX "Multiple main|rror|o1\\[0\\] := [1-9]"
 		REQUIRES bv)
 	set(_ovf_off "${CMAKE_CURRENT_BINARY_DIR}/overflow_cmd_spec_off.tau")
-	file(WRITE "${_ovf_off}" "overflow off.\no1[t]:bv[3] = {1}:bv[2] + {3}:bv[2].\n")
+	file(WRITE "${_ovf_off}" "overflow off.\nalways o1[t]:bv[3] = {1}:bv[2] + {3}:bv[2].\n")
 	add_raw_repl_test(overflow_cmd-review8_spec_file_off
 		"${TAU_RUN} ${_ovf_off} < /dev/null 2>&1"
 		"o1\\[0\\] := 4[\r\n]" FAIL_REGEX "Multiple main|rror|o1\\[0\\] := [0-35-9]"

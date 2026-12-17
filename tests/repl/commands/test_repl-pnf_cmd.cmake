@@ -25,7 +25,7 @@ add_repl_test(normal_forms-pnf_refuses_binder_over_sometimes
 	"pnf (ex x x != y) && sometimes o1[t] = 0"
 	"both a quantifier and a temporal operator" NO_FAIL_REGEX TIMEOUT 60)
 add_repl_test(normal_forms-pnf_refuses_binder_over_until
-	"pnf (ex x x = o1[t]) || ((o1[t] = 0) U (o2[t] = 0))"
+	"pnf (always (ex x x = o1[t])) || ((o1[t] = 0) U (o2[t] = 0))"
 	"both a quantifier and a temporal operator" NO_FAIL_REGEX TIMEOUT 60)
 add_repl_test(normal_forms-pnf_refuses_binder_over_ctl
 	"fragment ctl_star. pnf (ex x x != y) && A (G (o1[t] = 1))"
