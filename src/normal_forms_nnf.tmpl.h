@@ -194,7 +194,18 @@ tref distribute_normal_form_layer(tref n, result<tref>& r) {
 	// nothing.
 	if (tau::get(d) == tau::get(n)) return n;
 	if constexpr (merge_always) d = merge_clause_always_statements<node>(d);
-	auto red = reduce<node, cnf>(d);
+	// With merge_always, n is a conjunction inside the temporal layer and
+	// not its root, so the clauses of d are not complete: an always
+	// statement conjoined above n still joins their always parts and
+	// delays their start. The reduce leaves those parts out, and with them
+	// every temporal dual, `always x && sometimes !x`: the caller of
+	// temporal_layer_to_dnf reduces it on the merged clauses of the result.
+	auto reduce_layer = [](tref f) {
+		if constexpr (merge_always)
+			return reduce_beside_always_parts<node>(f);
+		else return reduce<node, cnf>(f);
+	};
+	auto red = reduce_layer(d);
 	if (!red.has_value()) {
 		r.merge(std::move(red));
 		return nullptr;
