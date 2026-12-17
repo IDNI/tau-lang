@@ -371,6 +371,16 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_reads_new_input
 	STDIN "run 6 steps (always u[t] = i1[t] && o1[t]:bv[2] != o1[t-1]:bv[2]) && (sometimes o2[t]:bv[2] = {1}:bv[2]).\\nF.\\nF.\\nalways o2[t]:bv[2] = i2[t]:bv[2].\\nF.\\n{2}:bv[2]\\nF.\\n{2}:bv[2]\\nq\\nq\\n"
 	REQUIRES ltlsynt)
 
+# A governor that amends itself on two approvals: after step 0 its revision has
+# an alternative that holds only for some inputs, which the run keeps and
+# plays when the inputs allow it. Keeping it is no failure, so no line says
+# the part reduces to false; step 2 still warns that the update was not
+# applied.
+add_raw_repl_test(interpreter_paths-kept_conditional_alternative_is_not_reported
+	"printf '2\\n1\\n0\\n' > cond_alt_cnt.in && printf 'always ((i_c[t]:bv[8] >= {1}:bv[8]) ? (u[t]:tau = i_p[t]:tau) : (u[t]:tau = 0)).\\nalways o1[t]:bv[1] = {1}:bv[1].\\nalways o1[t]:bv[1] = {0}:bv[1].\\n' > cond_alt_prop.in && ${TAU_RUN} -e 'i_c:bv[8] := in file(\"cond_alt_cnt.in\"). i_p:tau := in file(\"cond_alt_prop.in\"). run 3 steps always ((i_c[t]:bv[8] >= {2}:bv[8]) ? (u[t] = i_p[t]) : (u[t] = 0))' < /dev/null; r=$?; rm -f cond_alt_cnt.in cond_alt_prop.in; echo rc=$r"
+	"o1\\[2\\] := 1[^~]*update stream u solved to 0[^~]*rc=0"
+	FAIL_REGEX "reduces to false|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES hostfs bv)
+
 # Under a node cap the strategy runs as a two-state Mealy safety encoding,
 # whose revision restarts the lookback window of the revised specification
 # (README, pointwise revision): its clause looks back one step, so o4 is free
