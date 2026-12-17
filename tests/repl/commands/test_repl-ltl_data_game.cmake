@@ -31,10 +31,12 @@ add_data_game_run_test(widened_bv_values_run
 	"unrealizable|no strategy|not executable")
 
 # the retired ltl-mealy-max-states has no effect on a run: the same game, played
-# through its Mealy view, gives the same plays
+# through its Mealy view, gives the same plays as the first three steps of
+# widened_bv_values_run. i1 is read at step 0 only, where the sometimes
+# statement is met, so the three steps read four values.
 add_data_game_run_test(widened_bv_values_without_mealy_view
-	"set bv-widening on\\nset ltl-mealy-max-states 0\\nrun 3 steps ${DG_WIDENED_SPEC}.\\n{1}\\n2\\n0\\n{1}\\n0\\n2\\nq\\n"
-	"o2\\[0\\] := 3\n.*o2\\[1\\] := 2\n.*o2\\[2\\] := 3"
+	"set bv-widening on\\nset ltl-mealy-max-states 0\\nrun 3 steps ${DG_WIDENED_SPEC}.\\n{1}\\n2\\n0\\n{1}\\nq\\n"
+	"o2\\[0\\] := 3\n.*o2\\[1\\] := 2\n.*o2\\[2\\] := 2"
 	"unrealizable|no strategy|not executable")
 
 # The elements of a type are counted once per type and solver budget: the

@@ -231,11 +231,12 @@ revision_reads_history(once_over_future_settled
 	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> O(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
 	"${_settled_o2_is_1}" "${_not_1}")
 
-# the same on bv[2]
-_steps(_settled_o2_is_2 "3,0,0,0,0" "0,1,0,0,0" 2)
+# the same on bv[2]; the number one is given and printed as { 1 }, as a
+# bare 1 given to a bv[2] input is all ones, 3
+_steps(_settled_o2_is_2 "3,0,0,0,0" "0,\\{ 1 \\},0,0,0" 2)
 revision_reads_history(once_over_future_settled_bv2
 	"${_u} && (G (o1[t]:bv[2] = i2[t]:bv[2])) && (G (o4[t]:bv[2] = i3[t]:bv[2]))" 5
-	"F.\\n3\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[2] = { 2 }:bv[2]) <-> O((i2[t]:bv[2] = { 3 }:bv[2]) && F(i3[t]:bv[2] = { 1 }:bv[2]))).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"F.\\n3\\n0\\nF.\\n0\\n{1}\\nG((o2[t]:bv[2] = { 2 }:bv[2]) <-> O((i2[t]:bv[2] = { 3 }:bv[2]) && F(i3[t]:bv[2] = { 1 }:bv[2]))).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
 	"${_settled_o2_is_2}"
 	"o2\\[[0-9]+\\] := [013]|no update was performed|UNKNOWN")
 

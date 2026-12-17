@@ -1292,9 +1292,10 @@ add_multiline_repl_test(realizable_cmd-revision_with_a_constant_chooses_it
 	STDIN "run 3 steps (G (u[t] = i1[t])) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o91\\[[12]\\] *:= 0|could not be decided|no update was performed|UNKNOWN"
 	TIMEOUT 120 REQUIRES ltlsynt)
-# the least value of a bitvector the revised game is won for
+# the least value of a bitvector the revised game is won for; the run writes
+# the number one of a bv[2] stream as { 1 }
 add_multiline_repl_test(realizable_cmd-revision_with_a_bitvector_constant
-	"<:k>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\].*o92\\[1\\] *:= 1[\r\n].*o92\\[2\\] *:= 1[\r\n]"
+	"<:k>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\].*o92\\[1\\] *:= \\{ 1 \\}[\r\n].*o92\\[2\\] *:= \\{ 1 \\}[\r\n]"
 	STDIN "run 3 steps (G (u[t] = i1[t])) && (G (F (o90[t]:bv[1] = {1}:bv[1]))).\\n(G (o92[t]:bv[2] = <:k>:bv[2])) && (F (o92[t]:bv[2] != 0))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o92\\[[12]\\] *:= 0|could not be decided|no update was performed|UNKNOWN"
 	TIMEOUT 120 REQUIRES ltlsynt)

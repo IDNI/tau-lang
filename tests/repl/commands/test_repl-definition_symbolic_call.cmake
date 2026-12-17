@@ -61,8 +61,10 @@ symbolic_call_test(catch_all_only "q(k:sbf) := k = 0. valid q(z:sbf) <-> z:sbf =
 
 # A head holding a constant is refused where it is defined, with the
 # condition form to write instead: such a head would define the predicate
-# case by case, and the cases can conflict when they are used.
+# case by case, and the cases can conflict when they are used. The refusal
+# stops only its own command: p(0) := F is not stored, so the catch-all
+# alone answers the call after it, which is valid.
 add_repl_test(definition_symbolic_call-constant_head_refused
 	"p(0:sbf) := F. p(k:sbf) := T. valid p(z:sbf)"
-	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments"
-	NO_TRACE FLAGS -c false -B false FAIL_REGEX "%[0-9]+: T|depends on the")
+	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments.*%1: T[\r\n]"
+	NO_TRACE FLAGS -c false -B false FAIL_REGEX "%[0-9]+: F|depends on the|%2: ")

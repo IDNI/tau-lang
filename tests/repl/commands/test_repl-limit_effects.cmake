@@ -136,13 +136,15 @@ add_repl_test(limit_effect-sometimes_reading_back_to_the_last_in_range
 	"needs time point [0-9]+, past 2147483647|%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 # A forward read is a lookback from a later step: o1[t+2147483646] = o1[t]
-# reads 2147483646 steps back from step 2147483646 on, as o1[t+1073741823] =
-# o1[t-1073741823] did from its lookback on before every statement started
-# at step 0, and the search after that step asks 2147483648. The same
-# refusal.
+# reads 2147483646 steps back from step 2147483646 on, and the search after
+# that step asks 2147483648. Its literal stops at the parser, as the cases
+# above do. In range, a forward read and a lookback no longer reach the last
+# time point together: every statement starts at step 0, and a lookback
+# past 16384 steps is refused first (start_at_zero-deep_lookback_refused,
+# o1[t+1073741823] = o1[t-1073741823]).
 add_repl_test(limit_effect-forward_read_and_lookback_past_the_last_time_point
 	"sat always o1[t+2147483646]:bv[1] = o1[t]:bv[1]"
-	"needs time point 2147483648, past 2147483647" NO_TRACE
+	"needs time point 2147483648, past 2147483647|numeric literal is out of range" NO_TRACE
 	FAIL_REGEX "%1: [TF]|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 
 # Definition expansion, recurrence enumeration and rewriting have no step cap:

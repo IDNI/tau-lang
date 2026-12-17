@@ -35,10 +35,13 @@ add_repl_test(def_rule_order-repeated_parameter_after_distinct
 add_repl_test(def_rule_order-control_distinct_parameters_take_the_rest
 	"h(x, y) := F. h(x, x) := T. n h(0, 1)" "%1: F[\r\n]")
 
-# A compound term in a head is refused as a constant is.
+# A compound term in a head is refused as a constant is. The refusal stops
+# only its own command: the call after it takes the catch-all, so it is 0
+# and not the argument the refused head would give.
 add_repl_test(def_rule_order-compound_head_refused
-	"f(x') := x. f(x) := 0. n f({ always o2[t] = 0 }')" "${_head_refused}"
-	FAIL_REGEX "%[0-9]+: ")
+	"f(x') := x. f(x) := 0. n f({ always o2[t] = 0 }')"
+	"${_head_refused}.*%1: 0[\r\n]"
+	FAIL_REGEX "%1: [^0]|%2: ")
 
 # A self-call is still a match. The less specific rule cannot supply
 # a truth value for a call whose selected definition never resolves.

@@ -794,6 +794,12 @@ private:
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.
 	bool whole_input_ = false;
+	/// The stream types, directions and global type scope before a line
+	/// that eval() runs command by command, while it runs them: what type
+	/// inference finds for a stream lasts for the commands of the line and
+	/// ends with the line (forget_inferred_stream_types), so run_commands
+	/// saves and forgets none of its own then.
+	std::optional<stream_types_before> line_stream_types_;
 	// Set by eval_whole for a source with no console values (`tau -e`):
 	// no later line answers a run that waits for one, so run_commands
 	// ends such a run after its command.

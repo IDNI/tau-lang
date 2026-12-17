@@ -44,7 +44,10 @@ add_repl_test(functional_binders-subst_bound_variable_refused
 add_repl_test(functional_binders-inst_bound_variable_refused
 	"i (fall y:sbf (x:sbf | y)) = 0 [y:sbf / 0:sbf]" "${_fb_refused}"
 	FAIL_REGEX "%1:|[Aa]ssert")
-# control: the same name written free as well is replaced where it is free
+# control: the same name written free as well is replaced where it is free.
+# The substitution may already print 0; then the normal form is the same
+# value, which the history does not store again, so it prints as %1.
 add_repl_test(functional_binders-subst_free_and_bound_name
-	"s (y:sbf & (fex y:sbf (x:sbf & y))) [y:sbf / 0:sbf]. n %1" "%2: 0[\r\n]"
+	"s (y:sbf & (fex y:sbf (x:sbf & y))) [y:sbf / 0:sbf]. n %1"
+	"%1: [^\r\n]*[\r\n].*%[12]: 0[\r\n]"
 	FAIL_REGEX "${_fb_fail}|refused")
