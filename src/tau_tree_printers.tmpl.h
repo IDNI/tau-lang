@@ -238,11 +238,38 @@ result<bool> serialize_constant(std::stringstream& ss, tref constant,
 	return r.with_assert_check_value(true);
 }
 
+/**
+ * @internal
+ * The return type a function definition prints after its head, or nullptr.
+ * Type inference takes the annotation of `f(x):bv[2] := ...` off the head and
+ * keeps the type in the head's nodes, so the printer has to write it back:
+ * without it the definition reads back as a function of the default type,
+ * tau. A tau function needs the annotation only where its body is a
+ * reference, which without it defines a predicate.
+ * @endinternal
+ */
+template <NodeType node>
+tref printed_head_type(tref head, tref body) {
+	using tau = tree<node>;
+	const auto& h = tau::get(head);
+	if (!h.is(tau::bf) || !h.child_is(tau::bf_ref)) return nullptr;
+	// the grammar has the annotation before a fallback
+	for (tref c : h[0][0].children())
+		if (tau::get(c).is(tau::fp_fallback)) return nullptr;
+	const size_t ty = h.get_ba_type();
+	if (!ty || is_untyped<node>(ty)) return nullptr;
+	if (is_tau_type<node>(ty) && !(tau::get(body).is(tau::bf)
+		&& tau::get(body).child_is(tau::bf_ref))) return nullptr;
+	return ba_types<node>::type_tree_or_null(ty);
+}
+
 /** @internal @copydoc print(std::ostream&, const rewriter::rule&) @endinternal */
 template <NodeType node>
 std::ostream& print(std::ostream& os, const rewriter::rule& r) {
-	return os << tree<node>::get(r.first) << " := "
-			<< tree<node>::get(r.second) << ".";
+	os << tree<node>::get(r.first);
+	if (tref ty = printed_head_type<node>(r.first->get(), r.second->get()))
+		os << tree<node>::get(ty);
+	return os << " := " << tree<node>::get(r.second) << ".";
 }
 
 /** @internal @copydoc print(std::ostream&, const rewriter::rules&) @endinternal */
@@ -1457,7 +1484,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 			case bf_interval:       out(" <= "); last_quant_nt = nul; break;
 
-			case rec_relation:      out(" := "); break;
+			case rec_relation:
+				// the return type of a function
+				if (tref ty = printed_head_type<node>(left, p[1].get()))
+					out(get(ty));
+				out(" := "); break;
 			case ref_args:
 			case bf_min:
 			case bf_max:
