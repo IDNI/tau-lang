@@ -44,6 +44,27 @@ TEST_SUITE("nso_ba bf operators") {
 		CHECK( (~tau::get(one))  == tau::get(zero) );
 	}
 
+	TEST_CASE("trivial 0/1 folds keep the type whichever side is untyped") {
+		const size_t tid = get_ba_type_id<node_t>(
+			pack_bool_carrier_type<node_t>());
+		REQUIRE(tid != 0);
+		const tau& z0 = tau::get_0(0);
+		const tau& o0 = tau::get_1(0);
+		const tau& zt = tau::get_0(tid);
+		const tau& ot = tau::get_1(tid);
+
+		// untyped 0 / 1 against a typed operand: order must not matter
+		CHECK( (z0 & ot) == (ot & z0) );
+		CHECK( (z0 & ot) == zt );
+		CHECK( (o0 | zt) == (zt | o0) );
+		CHECK( (o0 | zt) == ot );
+		// control: both typed, both orders give the typed constant
+		CHECK( (zt & ot) == zt );
+		CHECK( (ot & zt) == zt );
+		CHECK( (ot | zt) == ot );
+		CHECK( (zt | ot) == ot );
+	}
+
 	TEST_CASE("is_zero/is_one predicates") {
 		auto pbf = parse_bf();
 		tref x    = tau::get("X", pbf).value_or(nullptr);
