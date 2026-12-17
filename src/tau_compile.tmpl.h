@@ -273,14 +273,38 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		[](int c) { return c == 0; }, opts);
 	if (!spawned.has_value()) {
 		r.merge(std::move(spawned));
-		std::ifstream log_in(script_log, std::ios::binary);
-		std::ostringstream log_text;
-		log_text << log_in.rdbuf();
-		std::string_view tail = log_text.view();
-		while (!tail.empty() && (tail.back() == '\n' || tail.back() == '\r'))
-			tail.remove_suffix(1);
 		// Long enough to hold the cmake error above the call stack of tau_exit.
 		const size_t tail_len = 400;
+		// The log of a long build is large: read the end of it, not all of
+		// it. The window is wider than the tail, for the line ends that are
+		// cut off the tail first.
+		const std::streamoff window = 4096;
+		std::ifstream log_in(script_log, std::ios::binary);
+		log_in.seekg(0, std::ios::end);
+		const std::streamoff size = std::max<std::streamoff>(0, log_in.tellg());
+		auto load = [&](std::streamoff from) {
+			std::string text(static_cast<size_t>(size - from), '\0');
+			log_in.clear();
+			log_in.seekg(from);
+			log_in.read(text.data(), static_cast<std::streamsize>(text.size()));
+			text.resize(static_cast<size_t>(std::max<std::streamsize>(0,
+				log_in.gcount())));
+			return text;
+		};
+		auto trimmed = [](const std::string& text) {
+			std::string_view t = text;
+			while (!t.empty() && (t.back() == '\n' || t.back() == '\r'))
+				t.remove_suffix(1);
+			return t;
+		};
+		std::string log_text = load(std::max<std::streamoff>(0, size - window));
+		std::string_view tail = trimmed(log_text);
+		// a window that holds less than a tail (mostly line ends) of a larger
+		// log: read the whole log, as the tail then reaches before the window
+		if (tail.size() < tail_len && size > window) {
+			log_text = load(0);
+			tail = trimmed(log_text);
+		}
 		if (tail.size() > tail_len) tail.remove_prefix(tail.size() - tail_len);
 		return r.with_error(code::runtime_error,
 			"compile: the cmake build failed",
