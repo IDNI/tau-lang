@@ -87,7 +87,7 @@ add_repl_test(two_type_split-union_prints_as_sets
 	"i1:sbf := in console. normalize {{ always o1[t]:sbf = 1 }} | {${_tts_copy}}'"
 	"%1: [(]?[{] [{] always o1[[]t[]]:sbf[^\n]*[}]:tau [}] [|] [{] [{] always o1[[]t[]]:sbf = i1[[]t[]]:sbf [}]:tau [}]'[)]?\n"
 	NO_TRACE FAIL_REGEX "%1:[^\n]*progs|Error|UNKNOWN|Assertion|Segmentation"
-	REQUIRES sbf)
+	REQUIRES ltlsynt sbf)
 
 # Refused: braces around a term that is not closed.
 two_type_refused(lift_of_a_stream_is_refused
@@ -112,6 +112,12 @@ two_type_refused(variable_of_sets_is_refused
 two_type_refused(stream_declared_as_a_set_is_refused
 	"o9:progs := out console. sat ${_tts_set_full} = 1"
 	"No variable or stream holds a set of programs")
+# The refused declaration leaves no stream behind: the next line runs.
+add_multiline_repl_test(two_type_split-refused_set_stream_is_not_kept
+	"No variable or stream holds a set of programs.*%1: T\n"
+	"o9:progs := out console"
+	"sat ${_tts_set_full} = 1"
+	FAIL_REGEX "%1: F|Assertion|Segmentation" REQUIRES ltlsynt sbf)
 # The value of a stream of type tau is a formula: a set given as an input
 # value is refused, and the step asks again (the next line is i1[0]).
 add_multiline_repl_test(two_type_split-set_as_a_tau_input_value_is_refused

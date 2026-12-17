@@ -140,9 +140,12 @@ result<void> program_set_as_specification([[maybe_unused]] tref term) {
 	return r;
 }
 
-/** @internal @copydoc program_set_of_term @endinternal */
+namespace program_set_detail {
+
+// program_set_of_term below the root, whose check that no set and formula
+// are joined covers every subterm.
 template <NodeType node>
-result<program_set_expr<node>> program_set_of_term(tref term) {
+result<program_set_expr<node>> expr_of_term(tref term) {
 	using tau = tree<node>;
 	using expr = program_set_expr<node>;
 	result<expr> r;
@@ -153,12 +156,8 @@ result<program_set_expr<node>> program_set_of_term(tref term) {
 		return r.with_error(code::invalid_argument,
 			"a program-set expression is a term of type tau",
 			{{label::value, truncate_for_message(t.to_str())}});
-	if (program_set_detail::joins_a_set_and_a_formula<node>(term))
-		return r.with_error(code::type_error, std::string(
-			messages::formula_and_program_set_do_not_combine),
-			{{label::value, truncate_for_message(t.to_str())}});
 	const auto& c = t[0];
-	auto operand = [&](size_t i) { return program_set_of_term<node>(c.child(i)); };
+	auto operand = [&](size_t i) { return expr_of_term<node>(c.child(i)); };
 	// A connective is read over all its children, since a built tree may
 	// hold more than two.
 	auto fold = [&](auto combine) -> result<expr> {
@@ -197,7 +196,7 @@ result<program_set_expr<node>> program_set_of_term(tref term) {
 			return r.with_error(code::invalid_argument,
 				"a program-set literal is a constant of type tau",
 				{{label::value, truncate_for_message(t.to_str())}});
-		TAU_TRY(tref spec, program_set_detail::spec_of_constant<node>(
+		TAU_TRY(tref spec, spec_of_constant<node>(
 			c.get_ba_constant()));
 		// an expression element of the tau algebra holds its term
 		if (tau::get(spec).is(tau::bf))
@@ -210,6 +209,21 @@ result<program_set_expr<node>> program_set_of_term(tref term) {
 		"a program-set expression is a Boolean combination of tau "
 		"constants",
 		{{label::value, truncate_for_message(t.to_str())}});
+}
+
+} // namespace program_set_detail
+
+/** @internal @copydoc program_set_of_term @endinternal */
+template <NodeType node>
+result<program_set_expr<node>> program_set_of_term(tref term) {
+	using tau = tree<node>;
+	result<program_set_expr<node>> r;
+	if (term && program_set_detail::joins_a_set_and_a_formula<node>(term))
+		return r.with_error(code::type_error, std::string(
+			messages::formula_and_program_set_do_not_combine),
+			{{label::value, truncate_for_message(
+				tau::get(term).to_str())}});
+	return program_set_detail::expr_of_term<node>(term);
 }
 
 /** @internal @copydoc nnf_program_set @endinternal */
