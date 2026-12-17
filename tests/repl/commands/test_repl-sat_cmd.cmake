@@ -1052,3 +1052,21 @@ add_multiline_repl_test(sat_cmd-constants_keep_their_own_definitions_both_rename
 	"%[0-9]+: F[\r\n]"
 	STDIN "g(x:sbf) := x = 1.\\nsat { f(x:sbf) := x = 0. g(x:sbf) := x = 0. G(f(o1[t]:sbf) && g(o2[t]:sbf)) }:tau & { f(x:sbf) := x = 1. G(f(o1[t]:sbf) && g(o2[t]:sbf)) }:tau != 0\\nq\\n"
 	FAIL_REGEX "%[0-9]+: T|rror|Assert|Abort|terminate called|Segmentation" REQUIRES ltlsynt sbf)
+
+# A comment takes any text to the end of its line. A character outside ASCII
+# in it (the bytes of UTF-8 are not printable) was a syntax error at its
+# first byte. The payload writes the bytes of "café" and of an em dash.
+add_multiline_repl_test(sat_cmd-comment_with_non_ascii
+	"%1: T[\r\n]"
+	STDIN "sat T # caf\\xc3\\xa9 \\xe2\\x80\\x94 na\\xc3\\xafve\\nq\\n"
+	FAIL_REGEX "%1: F|rror|Assert|Abort|Segmentation")
+# The comment still ends with its line: the command on the next line runs.
+add_multiline_repl_test(sat_cmd-comment_with_non_ascii_ends_at_newline
+	"%1: T[\r\n].*%2: F[\r\n]"
+	STDIN "sat T # caf\\xc3\\xa9\\nsat F # \\xe2\\x80\\x94\\nq\\n"
+	FAIL_REGEX "rror|Assert|Abort|Segmentation")
+# A character outside ASCII is still no part of a formula.
+add_multiline_repl_test(sat_cmd-non_ascii_outside_comment_is_refused
+	"Syntax Error"
+	STDIN "sat \\xc3\\xa9 = 0\\nq\\n"
+	NO_FAIL_REGEX)
