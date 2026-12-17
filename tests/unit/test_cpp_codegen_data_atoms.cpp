@@ -44,9 +44,50 @@ static bool extract_printed_qlt(const std::string& s, long long& p, long long& q
 	return q != 0;
 }
 
+// How often @p pat occurs in @p s.
+static size_t count_of(const std::string& s, const std::string& pat) {
+	size_t n = 0;
+	for (auto pos = s.find(pat); pos != std::string::npos;
+		pos = s.find(pat, pos + pat.size())) ++n;
+	return n;
+}
+
 } // namespace
 
 TEST_SUITE("cpp_codegen_data_atoms") {
+
+	// A Mealy label may leave an output atom out of its cube: with i1 = 0
+	// the spec holds whatever o1 is. The emitted field starts as nullptr,
+	// which is no qlt value, so such an edge must still assign o1.
+	TEST_CASE("G(o1:qlt > 1/2 || i1:qlt = 0): an edge leaving o1 free "
+	          "still assigns its witness") {
+		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt || i1[t]:qlt = {0}:qlt)");
+		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
+		auto d = build_program_desc<node_t>(*sol);
+		REQUIRE(d.has_value());
+		std::ostringstream os;
+		emit_program(*d, os);
+		std::string s = os.str();
+		const size_t edges = count_of(s, "\t\t\t\tstate_ = ");
+		REQUIRE(edges > 0);
+		// One assignment per edge, none skipped.
+		CHECK(count_of(s, "\t\t\t\to.o1 = w_s") == edges);
+	}
+
+	// Control: o1 is in every cube, so each edge assigned it already.
+	TEST_CASE("G(o1:qlt > 1/2): o1 is in "
+	          "every cube and every edge assigns it") {
+		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt)");
+		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
+		auto d = build_program_desc<node_t>(*sol);
+		REQUIRE(d.has_value());
+		std::ostringstream os;
+		emit_program(*d, os);
+		std::string s = os.str();
+		const size_t edges = count_of(s, "\t\t\t\tstate_ = ");
+		REQUIRE(edges > 0);
+		CHECK(count_of(s, "\t\t\t\to.o1 = w_s") == edges);
+	}
 
 	TEST_CASE("G(o1:qlt > 1/2): emits tref o1 with an exact-rational factory expression") {
 		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt)");
