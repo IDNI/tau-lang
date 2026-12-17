@@ -1298,12 +1298,18 @@ struct api {
 	/// a formula as in a spec root, as unsat, valid and realizable do.
 	/// Merges top-level G-conjuncts before checking; a formula with a
 	/// stream variable and no temporal quantifier is read as its implicit
-	/// `always`, so a one-step solver answer only decides unsat. A closed
-	/// formula that normalization leaves undecided is an error, never
-	/// false: one whose message starts with "UNKNOWN:"
-	/// (`code::solver_error`), the configuration error `code::not_found`
-	/// that names `nlang-api-key` when the nlang oracle has no key, or the
-	/// error of the oracle that names why it did not answer.
+	/// `always`, so a one-step solver answer only decides unsat. A formula
+	/// without a verdict is an error that names why, never false: a
+	/// refusal, the user's error, the time or memory limit of the command,
+	/// the configuration error `code::not_found` that names `nlang-api-key`
+	/// when the nlang oracle has no key, or the error of the oracle that
+	/// names why it did not answer. An error that says the formula could
+	/// not be decided (one whose message starts with "UNKNOWN:" is a
+	/// `code::solver_error`) remains only for the cases the README names
+	/// as not decided yet: CTL* operators, a data quantifier
+	/// under a temporal operator (Known LTL limitations) and a `{ }`
+	/// constant whose condition on an uninterpreted constant is not
+	/// computed (Uninterpreted constants).
 	/// A stream named with a reserved internal prefix is refused with the
 	/// error `run` gives. A free variable is decided; a T of a formula with
 	/// one cannot be self-checked, since `run` refuses it: where the check
@@ -1333,7 +1339,10 @@ struct api {
 
 	/// Check validity: true iff no trace violates the formula (every
 	/// input stream read as an output). Merges top-level G-conjuncts, then
-	/// checks via valid_spec(). An undecided formula is an UNKNOWN error.
+	/// checks via valid_spec(). A formula with CTL* operators (A, E, -)
+	/// is an UNKNOWN error; the other cases the README names as not decided
+	/// yet give an error that says the formula could not be decided (see
+	/// sat()).
 	/// A term of type tau is refused, as realizable() refuses it.
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
