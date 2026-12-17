@@ -7133,6 +7133,42 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK(extract_data_atoms<node_t>(fm).size() == 3);
 	}
 
+	// One comparison of a subformula is the negation of a goal: it alone
+	// leaves the subformula, and the comparisons next to it, which no other
+	// proposition holds, stay one proposition. The whole exclusion was
+	// split, comparison by comparison: 52 propositions for 100 streams.
+	TEST_CASE("hybrid takes only the shared comparison out of a subformula") {
+		propositions_scope mode("hybrid");
+		std::string exclusion;
+		for (int i = 1; i <= 100; ++i)
+			exclusion += std::string(i > 1 ? " || " : "") + "o"
+				+ std::to_string(i) + "[t]:bv[1] = 0";
+		const std::string spec = "G(" + exclusion
+			+ ") && G(F(o1[t]:bv[1] = 1))";
+		tref fm = parse_wff_or_fail(spec.c_str());
+		REQUIRE(fm != nullptr);
+		// o1 = 0, the other 99 comparisons, and the goal o1 = 1
+		const auto atoms = extract_data_atoms<node_t>(fm);
+		CHECK(atoms.size() == 3);
+		size_t whole = 0;
+		for (const auto& [a, _] : atoms)
+			if (tau::get(a).select_all(is_child<node_t, tau::io_var>)
+				.size() == 99) ++whole;
+		CHECK(whole == 1);
+	}
+
+	// A shared comparison in the middle of a conjunction: its neighbours on
+	// both sides stay together.
+	TEST_CASE("hybrid keeps the operands around a shared comparison grouped") {
+		propositions_scope mode("hybrid");
+		tref fm = parse_wff_or_fail("G(F(o2[t]:bv[8] = {1}:bv[8] && "
+			"o1[t]:bv[1] = 0 && o3[t]:bv[8] = {2}:bv[8])) && "
+			"G(F(o1[t]:bv[1] = 1))");
+		REQUIRE(fm != nullptr);
+		// o2 = 1 && o3 = 2, o1 = 0, and the goal o1 = 1
+		CHECK(extract_data_atoms<node_t>(fm).size() == 3);
+	}
+
 	TEST_CASE("hybrid keeps a subformula that only shares streams") {
 		propositions_scope mode("hybrid");
 		tref fm = parse_wff_or_fail("G(F(o1[t]:bv[8] = i1[t]:bv[8])) && "
