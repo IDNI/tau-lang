@@ -1306,7 +1306,9 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    pure-propositional LTL skeleton φ*(d₀, …, d_{K-1}). The atoms of one type
    over the same streams that equal or complement one another share one
    variable, each read as it or its negation: over `bv[1]`, `x = 0` and
-   `x != 1` are `¬d_i` for the `d_i` of `x = 1`.
+   `x != 1` are `¬d_i` for the `d_i` of `x = 1`. The trace of the `ltl`
+   command names these variables `p0`, `p1`, …, over `qlt` as over every
+   other type.
 3. For `qlt` specifications under `ltl-alg D` only (Algorithm D), a type
    enumeration over the named constants in the formula (T₁ for output
    memory) builds the product game of the propositional game and the
@@ -6263,8 +6265,13 @@ click.
 
 # **Developer infrastructure for ω-categorical synthesis**
 
-The following headers (header-only, test-covered) implement
-tau-lang's LTL(ABA) synthesis pipeline over ω-categorical theories.
+The following headers (header-only, test-covered) implement Algorithm D,
+the optional propositional synthesis of `qlt` under `ltl-alg D`, and the type
+enumeration it and the qlt semantic revision of `pwr-semantic` build on. The
+default pipeline, the skeleton, the data game and the abstraction, is
+described under [Realizability algorithm](#realizability-algorithm); a `qlt`
+formula takes it like a formula of any other type. Algorithms A and B, the
+bit encodings of the types that once stood beside D, are gone.
 
 ## Core synthesis algorithms
 
@@ -6524,8 +6531,10 @@ This is a short list of known issues that will be fixed in a subsequent release:
 * **Algorithm D with inputs**: Algorithm D solves the `qlt` product game as a
   parity game (Zielonka's algorithm over the priorities of the acceptance
   `ltlsynt` prints) for output-only formulas; under `ltl-alg D` a formula with
-  inputs goes to the default abstraction. Extending D to them (the T₂
-  dimension in the environment states) is open.
+  inputs goes to the default abstraction and the data game, which decide it
+  over the order types of the window. Whether D stays at all is open; if it
+  does, extending it to inputs (the T₂ dimension in the environment states)
+  is open too.
 * **CTL\***: decide `valid` for formulas with `A`, `E` or `-`, give `E` an exact
   encoding when its path formula contains `S` or `T`, and encode the placements
   of `A`/`E` that are refused today.
