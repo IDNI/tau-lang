@@ -1098,7 +1098,7 @@ TEST_CASE("S18a: an equation between two lone variables is a link of the chain")
 		"c:bv[8] = b:bv[8] + {1}:bv[8]" };
 	const tref want = parse_wff_or_fail("a:bv[8] = {3}:bv[8] "
 		"&& b:bv[8] = {3}:bv[8] && c:bv[8] = {4}:bv[8]");
-	for (const std::string src : {
+	for (const std::string& src : {
 		std::string(links[0]) + " && " + links[1] + " && " + links[2],
 		std::string(links[2]) + " && " + links[1] + " && " + links[0] })
 	{
@@ -1196,7 +1196,7 @@ TEST_CASE("S19c: a raw chain of definitions folds to constants") {
 		+ " && l:bv[8] = {205}:bv[8] && n:bv[8] = {160}:bv[8] "
 		"&& d:bv[8] = {5}:bv[8] "
 		"&& (w:bv[8] = {58}:bv[8] || q:bv[8] = {0}:bv[8])");
-	for (const std::string src : {
+	for (const std::string& src : {
 		links[0] + " && " + links[1] + " && " + links[2] + " && "
 			+ links[3] + " && " + guard,
 		guard + " && " + links[3] + " && " + links[2] + " && "
