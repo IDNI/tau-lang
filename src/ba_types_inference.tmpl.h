@@ -1934,6 +1934,10 @@ struct uconst_types {
 	size_t depth = 0;     ///< Nesting of the running inferences.
 	bool changed = false; ///< A firm type was found or refined in this pass.
 	bool stale = false;   ///< A use took a type that a firm type replaces.
+	/// The definitions <head, body> of the commands before the one typed,
+	/// on its input line (infer_ba_types_by_command): they are stored by the
+	/// time it runs.
+	std::vector<std::pair<htref, htref>> line_rules;
 	static uconst_types& instance() {
 		thread_local uconst_types t;
 		return t;
@@ -2065,14 +2069,16 @@ size_t uconst_ref_symbol(tref t) {
 
 // Notes in @p uc the constant types in the bodies of the stored definitions
 // @p n calls, directly or through other definitions, except the ones @p n
-// defines itself. False on a conflict.
+// defines itself, and in those of the commands before @p n on its line
+// (uconst_types::line_rules), which replace the stored ones of their
+// symbols. False on a conflict.
 template <NodeType node>
 bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	const type_inference_options& options)
 {
 	using tau = tree<node>;
 	auto& defs = definitions<node>::instance();
-	if (defs.size() == 0) return true;
+	if (defs.size() == 0 && uc.line_rules.empty()) return true;
 	std::set<size_t> own, called;
 	for (tref rr : tau::get(n).select_all(is<node, tau::rec_relation>))
 		own.insert(uconst_ref_symbol<node>(tau::get(rr).first()));
@@ -2085,17 +2091,27 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	};
 	calls_in(n);
 	if (todo.empty()) return true;
-	std::multimap<size_t, size_t> by_symbol;
-	for (size_t i = 0; i < defs.size(); ++i)
-		by_symbol.emplace(uconst_ref_symbol<node>(defs[i].first->get()), i);
+	std::multimap<size_t, std::pair<htref, htref>> by_symbol;
+	std::set<size_t> on_line;
+	for (const auto& rule : uc.line_rules) {
+		const size_t s = uconst_ref_symbol<node>(rule.first->get());
+		on_line.insert(s);
+		by_symbol.emplace(s, rule);
+	}
+	for (size_t i = 0; i < defs.size(); ++i) {
+		const auto rule = defs[i];
+		if (const size_t s = uconst_ref_symbol<node>(rule.first->get());
+			!on_line.contains(s))
+				by_symbol.emplace(s, std::make_pair(rule.first, rule.second));
+	}
 	const size_t default_type = options.default_type.value_or(
 		tau_type_id<node>());
 	while (!todo.empty()) {
 		const size_t s = todo.back();
 		todo.pop_back();
 		for (auto [it, end] = by_symbol.equal_range(s); it != end; ++it) {
-			const auto rule = defs[it->second];
-			tref head = rule.first->get(), body = rule.second->get();
+			tref head = it->second.first->get();
+			tref body = it->second.second->get();
 			calls_in(body);
 			bool ok = true;
 			for_each_uconst<node>(body, [&](tref occ, bool) {
@@ -2352,6 +2368,76 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	return { tau::get(t.value, out), global };
 }
 
+// Whether the command @p c may hold an uninterpreted constant: one written
+// in it, one in the source of a tau constant of it not read yet, or, when
+// @p by_calls, any call (what it calls may hold one).
+template <NodeType node>
+bool uconst_command(tref c, bool by_calls) {
+	using tau = tree<node>;
+	bool found = false;
+	for_each_uconst<node>(c, [&](tref, bool) { found = true; });
+	return found || tau::get(c).find_top([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is_ba_constant() && t.data() == 0
+				&& t.children_size() > 0 && t.first_tree().is_string()
+				&& t.first_tree().get_string().find("<:")
+					!= std::string::npos;
+		}) || (by_calls && tau::get(c).find_top(is<node, tau::ref>));
+}
+
+// Types the commands of the input line @p n one after the other, each by an
+// outermost inference of its own: one type for a constant holds in one
+// command. Each command sees the stream types, the definitions and the
+// `overflow` mode the commands before it leave, as infer_ba_types_pass
+// carries them between the runs of a line.
+template <NodeType node>
+std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
+		const subtree_map<node, size_t>* global_scope,
+		const std::vector<htref>* definition_heads,
+		const type_inference_options& options) {
+	using tau = tree<node>;
+	auto& uc = uconst_types<node>::instance();
+	struct line_guard {
+		uconst_types<node>& uc;
+		~line_guard() { uc.line_rules.clear(); }
+	} guard{ uc };
+	overflow_mode_scope keep_mode(arith_overflow_off);
+	const bool modes = !arith_planned_run && off_has_directive_parts<node>(n);
+	subtree_map<node, size_t> scope;
+	if (global_scope) scope = *global_scope;
+	std::vector<htref> heads;
+	if (definition_heads) heads = *definition_heads;
+	trefs out;
+	for (tref c : tau::get(n).children()) {
+		if (modes && tau::get(c).find_top(is<node, tau::overflow_directive>)) {
+			const bool to = off_directive_is_off<node>(c)
+				? (pack_widening_active<node>() ? arith_overflow_off : true)
+				: false;
+			if (to != arith_overflow_off) {
+				arith_overflow_off = to;
+				out.push_back(c);
+				continue;
+			}
+		} else if (modes && tau::get(c).find_top(is<node, tau::reset_cmd>))
+			arith_overflow_off = !overflow_on_by_default;
+		// a line of this one command, as infer_ba_types_pass types a run
+		auto [line, types] = infer_ba_types<node>(
+			tau::get(tau::get(n).value, trefs{ c }), &scope, &heads,
+			options);
+		if (!line) return { nullptr, {} };
+		const tref typed = tau::get(line).first();
+		out.push_back(typed);
+		for (auto& [k, v] : types) scope.insert_or_assign(k, v);
+		for (tref rr : tau::get(typed).select_all(
+				is<node, tau::rec_relation>)) {
+			heads.push_back(tau::geth(tau::get(rr).first()));
+			uc.line_rules.emplace_back(tau::geth(tau::get(rr).first()),
+				tau::geth(tau::get(rr).second()));
+		}
+	}
+	return { tau::get(tau::get(n).value, out), std::move(scope) };
+}
+
 /** @internal @copydoc infer_ba_types @endinternal */
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
@@ -2360,6 +2446,25 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		const type_inference_options& options) {
 	using tau = tree<node>;
 	auto& uc = uconst_types<node>::instance();
+	// An input line where more than one command may hold a constant is
+	// typed command by command; any other line as a whole, as before.
+	if (uc.depth == 0 && n && tau::get(n).is(tau::cli)
+		&& tau::get(n).children_size() > 1)
+	{
+		// a call counts when a definition holds a constant
+		bool by_calls = false;
+		auto& defs = definitions<node>::instance();
+		for (size_t i = 0; !by_calls && i < defs.size(); ++i)
+			by_calls = uconst_command<node>(defs[i].second->get(), false);
+		for (tref rr : tau::get(n).select_all(is<node, tau::rec_relation>))
+			if (!by_calls) by_calls = uconst_command<node>(
+				tau::get(rr).second(), false);
+		size_t holding = 0;
+		for (tref c : tau::get(n).children())
+			if (uconst_command<node>(c, by_calls) && ++holding > 1)
+				return infer_ba_types_by_command<node>(n, global_scope,
+					definition_heads, options);
+	}
 	// The record of the constant types lives as long as the outermost
 	// inference, also when a limit unwinds it.
 	struct depth_guard {
