@@ -115,3 +115,26 @@ add_sat_fixed_future_test(mixed_conjunct_one_step
 add_sat_fixed_future_test(mixed_conjunct_one_step_output_copies_input
 	"sat F(o1[t]:bv[1] = i1[5]:bv[1] && o1[t]:bv[1] = i1[t]:bv[1] && [t < 1])"
 	F)
+
+# A sometimes body that is a disjunction, one disjunct reading a fixed step
+# and the others reading the streams of their own step. The early instances
+# hold only the disjunct of the fixed step: the flag drops at the step where
+# another disjunct holds. With every disjunct in each instance, the tau
+# comparisons below made the normalization of the constant, which decides
+# the nested specification as the self-check of `realizable` decides the
+# value of `this`, take minutes for a fixed step at 8, against 4 s for one
+# at 4, in a Devel build. The TIMEOUT applies to optimized builds only.
+add_repl_test(sat_fixed_future_input-time_tau_disjunction_fixed_step_eight
+	"n always (o9[t]:tau = { sometimes (o3[t]:bv[2] != { 1 }:bv[2] || u[t]:tau != { always ((o3[t]:bv[2] = { 1 }:bv[2] || o3[-1]:bv[2] != 0) && (o3[-1]:bv[2] != { 1 }:bv[2] || o3[-2]:bv[2]' = 0 || o6[-1]:tau = o5[t]:tau && o2[t]:bv[1]' = 0 && o3[t]:bv[2] = { 2 }:bv[2] && o1[t]:bv[1]' = 0) && (o3[-1]:bv[2] != { 2 }:bv[2] || o5[-1]:tau = u[t]:tau && o3[t]:bv[2]' = 0) && (o3[-1]:bv[2] != { 1 }:bv[2] || o3[-2]:bv[2]' != 0 || o2[-2]:bv[1] = o2[t]:bv[1] && o3[t]:bv[2]' = 0)) }:tau || o6[t]:tau != this[t]:tau || o1[t]:bv[1] != 0 || o7[8]:bv[1] != 0 || o2[t]:bv[1] != 0 || o5[t]:tau' != 0) })"
+	"%1: .*o7\\[8\\]:bv\\[1\\] != 0" FLAGS --charvar false NO_TRACE
+	FAIL_REGEX "${_sat_fixed_future_fail}" TIMEOUT 60)
+# Controls: a disjunct of the step itself meets the sometimes before the
+# fixed step, and the answers stay as they were.
+add_sat_fixed_future_test(own_step_disjunct_or_output_nine
+	"sat F(o1[t]:bv[1] != i1[t]:bv[1] || o2[9]:bv[1] = 1)" T)
+add_sat_fixed_future_test(own_step_disjunct_before_fixed_output_nine
+	"sat G(o2[t]:bv[1] = 0) && F(o1[t]:bv[1] = i1[t]:bv[1] || o2[9]:bv[1] = 1)"
+	T)
+add_sat_fixed_future_test(own_step_disjunct_ruled_out_output_three
+	"sat G(o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 0) && F(o1[t]:bv[1] != i1[t]:bv[1] || o2[3]:bv[1] = 1)"
+	F)
