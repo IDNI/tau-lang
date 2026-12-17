@@ -1498,9 +1498,9 @@ static result<tref> strategy_constants_condition(tref fm,
 
 // ltl_constants_condition; with `exact`, only a condition that is exactly
 // the set of values the data game is won for, else nullptr: the condition
-// of the strategy of the abstraction, the lower bound of a past tester over
-// the future of an input, and a game won with no condition and no strategy
-// to read one from give none.
+// of the strategy of the abstraction, the game whose past testers over the
+// future of an input are the system's, and a game won with no condition
+// and no strategy to read one from give none.
 template <NodeType node>
 static result<tref> game_constants_condition(tref fm, bool exact) {
 	using tau = tree<node>;
@@ -1515,11 +1515,11 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 	bool_carrier_scope<node> carrier(fm);
 	if (ltl_past_over_future_rewrite)
 		fm = rewrite_past_over_future<node>(fm, true);
-	// A past tester over a future operand that reads an input is exact
-	// only for the system (the lower bound); given to the environment
-	// it gives the upper bound. As in is_ltl_aba_realizable, a loss of
-	// the lower bound is no proof: the condition is then undecided
-	// unless the upper bound loses too.
+	// A past tester over a future operand that reads an input, given to
+	// the system, must predict the inputs: its game is won only for some
+	// of the values the exact game is won for, and its loss proves
+	// nothing. As in is_ltl_aba_realizable, the exact game hides the
+	// testers from the system (ltl_past_testers_by_environment).
 	const auto& f = tau::get(fm);
 	const bool bounded = !ltl_past_testers_by_environment
 		&& f.find_top([](tref n) {
@@ -1603,20 +1603,54 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 			if (!lower) return r;
 		}
 	}
-	if (std::get<0>(*lower) == data_game_verdict::unrealizable) {
-		if (!bounded) return r.with_value(tau::_F());
-		struct environment_scope {
-			environment_scope() { ltl_past_testers_by_environment = true; }
-			~environment_scope() { ltl_past_testers_by_environment = false; }
-		} scope;
+	if (std::get<0>(*lower) == data_game_verdict::unrealizable && !bounded)
+		return r.with_value(tau::_F());
+	// The exact game is played when the system's testers lose, decide
+	// nothing, or win where only the exact set of values will do; a win
+	// of theirs stands against its loss, as in is_ltl_aba_realizable. Its
+	// condition and strategy are read with the testers still hidden.
+	struct environment_scope {
+		environment_scope() { ltl_past_testers_by_environment = true; }
+		~environment_scope() { ltl_past_testers_by_environment = false; }
+	};
+	std::optional<environment_scope> hidden;
+	if (bounded && (exact
+		|| std::get<0>(*lower) != data_game_verdict::realizable))
+	{
+		// the report of the system's game that gave no arena, kept apart
+		// from the exact game's own
+		std::optional<report> lower_no_arena =
+			std::exchange(no_arena, std::nullopt);
+		auto keep_lower_no_arena = [&] {
+			if (lower_no_arena) append_rejected_candidate(r, "the data game "
+				"builds no arena", TAU_TO_STR(fm),
+				std::move(*lower_no_arena));
+			lower_no_arena.reset();
+		};
+		hidden.emplace();
 		auto upper = play(false);
 		if (upper && std::get<0>(*upper) == data_game_verdict::undecided
 			&& !no_arena) upper = play(true);
-		if (upper && std::get<0>(*upper) == data_game_verdict::unrealizable)
+		if (!upper) {
+			keep_lower_no_arena();
+			return r;
+		}
+		if (std::get<0>(*upper) == data_game_verdict::unrealizable
+			&& std::get<0>(*lower) != data_game_verdict::realizable)
+		{
+			keep_lower_no_arena();
 			return r.with_value(tau::_F());
-		if (no_arena) append_rejected_candidate(r, "the data game builds "
-			"no arena", TAU_TO_STR(fm), std::move(*no_arena));
-		return r.with_value(nullptr);
+		}
+		if (std::get<0>(*upper) == data_game_verdict::realizable) {
+			keep_lower_no_arena();
+			lower = std::move(upper);
+		} else if (std::get<0>(*lower) != data_game_verdict::undecided) {
+			keep_lower_no_arena();
+			if (no_arena) append_rejected_candidate(r, "the data game "
+				"builds no arena", TAU_TO_STR(fm), std::move(*no_arena));
+			return r.with_value(nullptr);
+		} else if (!no_arena) no_arena = std::move(lower_no_arena);
+		else keep_lower_no_arena();
 	}
 	auto& [verdict, won, by_codes, abstraction] = *lower;
 	if (verdict != data_game_verdict::realizable) {
@@ -1626,7 +1660,6 @@ static result<tref> game_constants_condition(tref fm, bool exact) {
 		}
 		return r.with_value(nullptr);
 	}
-	if (exact && bounded) return r.with_value(nullptr);
 	// won over class codes whose comparisons read the constants, or on
 	// regions that keep their quantifiers and hold the constants rigid:
 	// the game is won exactly for the values that satisfy the condition
