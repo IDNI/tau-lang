@@ -267,3 +267,18 @@ add_repl_test(substitution_cmd_one_bare_constant_two_types
 add_repl_test(substitution_cmd_one_variable_two_types
 	"s x:sbf = 0 && y:bv[1] = 0 [x / z:sbf, y / z:bv[1]]"
 	"Incompatible type information in z" NO_FAIL_REGEX)
+
+# A bare function or predicate call is a valid input, as it is for dnf: typed
+# or taken from the history, it is applied and then substituted into. It was
+# refused with `Argument has a wrong type` and `Invalid argument`.
+set(_subst_call_fail "Invalid argument|Argument has a wrong type|Error")
+add_repl_test(substitution_cmd-call_bf "f(x) := x'. s f(a) [a / b]" ": b'"
+	FAIL_REGEX "${_subst_call_fail}")
+add_repl_test(substitution_cmd-call_wff "p(x) := x = 0. s p(a) [a / b]"
+	": b = 0" FAIL_REGEX "${_subst_call_fail}")
+add_repl_test(substitution_cmd-call_history_wff
+	"p(x) := x = 0. p(a). s %1 [a / b]" ": b = 0"
+	FAIL_REGEX "${_subst_call_fail}")
+# the control: a term that is no call keeps its answer
+add_repl_test(substitution_cmd-call_control_bf "f(x) := x'. a'. s %1 [a / b]"
+	": b'" FAIL_REGEX "${_subst_call_fail}")
