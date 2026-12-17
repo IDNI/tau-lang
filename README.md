@@ -3608,25 +3608,35 @@ or registered through the API (`get_definition`), so its calls reach its own
 definition: after `rd_z(x) := x = 0` in the REPL,
 `sat rd_z(x) := x = 1. rd_z(1).` gives `T`.
 
-Beyond the grammar above, a head may also hold a constant (`p(0) := F`), a
-stream read at a fixed step (`p(o1[0]) := T`), a compound term (`p(x') := T`)
-or a repeated parameter (`h(x, x) := T`) beside a catch-all rule. Such a head is
-matched by the text of a call's arguments, so a call whose arguments there are
-closed terms chooses its rule by their text (`p(0)` is `F`, `p(1)` is `T`). A
-call whose argument there holds a free variable or a stream read (`p(z)`,
-`h(a, b)`, `p(i1[t])`), or a term binder (`fall x x`, which is `0` under
-another text), is refused, whatever the order of the rules: which rule applies to it depends on the value of the argument, which its
-text does not show. So is a call of another definition that passes such an
-argument on to such a head (`q(z)` under `q(x) := p(x)`), or whose body calls
-such a head with a variable of its own (`q(x) := all y p(y)`).
+A head takes only variables as its arguments, each with or without a type,
+as the grammar above says. A definition whose head holds anything else, a
+constant (`p(0) := F`, `p({x}:sbf) := T`, `f({1}:bv[8]) := ...`), a stream
+read (`p(o1[0]) := T`), a call or a compound term (`p(x') := T`), is refused
+where it is defined, in the REPL, in a specification and through the API,
+with an error that names the head. Such a head would define the function or
+predicate case by case, and the cases may conflict only when a call is
+evaluated, or describe no function at all: if `a < b < c`, no function the
+algebra expresses can have `f(a) = f(c) = 0` and `f(b) = 1`. Write the case
+split in the body as a condition instead, `p(x) := x != 0` for `p(0) := F`
+beside `p(x) := T`, or use a recurrence, whose cases are told apart by their
+index (`p[0](x)`, `p[n](x)`).
+
+A head may repeat a variable (`h(x, x) := T`) beside a catch-all rule. Such a
+head is matched by the text of a call's arguments, so a call whose arguments
+there are closed terms chooses its rule by their text (`h(0, 0)` takes
+`h(x, x)`, `h(0, 1)` the catch-all). A call whose argument there holds a free
+variable or a stream read (`h(a, b)`, `h(i1[t], 0)`), or a term binder (`fall
+x x`, which is `0` under another text), is refused, whatever the order of the
+rules: which rule applies to it depends on the value of the argument, which
+its text does not show. So is a call of another definition that passes such
+an argument on to such a head (`q(z)` under `q(x) := h(x, 0)`), or whose body
+calls such a head with a variable of its own (`q(x) := all y h(y, x)`).
 
 When the heads of two rules match a call, the more specific head applies,
-whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `p(0)`
-before `p(x)`, `h(x, x)` before `h(x, y)`. In general the head with fewer
-relative indices applies, then the head whose arguments hold the larger
-pattern (more symbols other than parameters, and each repeated use of a
-parameter), and on a tie the one defined first, as for `h(0, y)` and
-`h(x, 0)` on `h(0, 0)`.
+whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `h(x, x)`
+before `h(x, y)`. In general the head with fewer relative indices applies,
+then the head that repeats more parameters, and on a tie the one defined
+first.
 
 A call that no definition applies to, such as a call of a name with no
 definition, has no meaning. Every command that decides a formula (`sat`,
@@ -3732,25 +3742,7 @@ give T), the enumeration decides as before, and when they do, it stops with
 an error that names it. A call a rule makes may have several indexes that
 move with the step: with `g[0,m](Y) := Y = 0` and `g[n,m](Y) := !g[m,n-1](Y)`,
 `f[n](Y) := g[n,n](Y)` reads `g[n,n-1](Y)`, which reads `g[n-1,n-1](Y)`, and
-`normalize f(Y)` gives `Y = 0`. A relation that selects its rule by its
-arguments may be called with an argument that holds a call whose index moves
-with the step: the rule it selects reads that call as the rules leave it. With
-`h[n](x:tau):tau := 0` (and initial conditions of `h` at 1) and
-`g[n](0:tau) := T`, `g[n](x:tau) := F`, the call `g[n](h[n-2](x):tau)` is T
-from the index at which `h[n-2]` is 0, and with `j(z[4](0:sbf)) := T` and
-`j(z[t](0:sbf)) := F` the call `j(z[n-2](0:sbf))` is T at index 6 only. Which
-rule rewrites such a call first decides what it reads, so the enumeration
-stops with an error that names the call where a round of the rules would
-rewrite it in another order than it is rewritten alone, where its arguments
-hold a call of its own relation, where rewriting its arguments leaves no call
-of its relation, where no rule rewrites it, or where a call in its arguments
-reaches back further at each step: with `h[n](x:tau):tau := h[n-1](x)`, the
-call `g[n](h[n](x):tau)` becomes `g[n](h[n-1](x):tau)`, then
-`g[n](h[n-2](x):tau)`, and so on, a new call at each step, and the enumeration
-stops with an error that names it. Where a fixed-index rule could rewrite a
-call in its arguments (`z[4](x):sbf := 1` in `j(z[4](0:sbf))`), the
-enumeration rewrites such a call where it stands, and compares the states only
-past every fixed index. The calls the enumeration
+`normalize f(Y)` gives `Y = 0`. The calls the enumeration
 follows are bounded by the `time-limit` and the `memory-limit` of the
 command, as its steps are: a recurrence whose calls reach back to ever more
 values, such as `g[n,m] := g[n,m-1]` read at `g[n,n]`, runs until one of them

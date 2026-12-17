@@ -337,6 +337,74 @@ result<bool> validate_rr_call_types(const rr<node>& defs) {
 	return validate_rr_call_types_in<node>(defs.rec_relations, roots);
 }
 
+// The first argument of the definition head @p head (as written, or wrapped
+// by type inference) that is not a parameter, or nullptr when each one is.
+// A parameter is a variable, typed or not, a member of one (`x.a`), or a
+// pattern capture. A constant (`p(0) := F`), a stream read (`p(o1[0]) :=
+// T`), a call or a compound term (`p(x') := T`) is not: it would define the
+// function or predicate case by case, and such cases may conflict only
+// when a call is evaluated, or describe no function the algebra has at
+// all (with a < b < c, no Boolean function has f(a) = f(c) = 0 and
+// f(b) = 1).
+// Such heads are refused for now; an index (`p[0](x)`, `p[n](x)`) is no
+// argument and is not looked at.
+template <NodeType node>
+tref definition_head_non_parameter(tref head) {
+	using tau = tree<node>;
+	if (!head) return nullptr;
+	tref ref = tau::get(head).is(tau::ref) ? head
+		: tau::get(head).find_top(is<node, tau::ref>);
+	if (!ref) return nullptr;
+	auto parameter = [](tref a) {
+		// through the ref_arg and bf wrappers around the argument
+		while (a && (tau::get(a).is(tau::ref_arg)
+			|| tau::get(a).is(tau::bf)) && tau::get(a).has_child())
+				a = tau::get(a).first();
+		if (!a) return false;
+		const auto& t = tau::get(a);
+		return t.is(tau::capture)
+			|| (t.is(tau::variable) && t.child_is(tau::var_name));
+	};
+	for (tref c : tau::get(ref).get_children()) {
+		if (!tau::get(c).is(tau::ref_args)) continue;
+		for (tref a : tau::get(c).get_children())
+			if (!parameter(a)) return a;
+	}
+	return nullptr;
+}
+
+// The error for the argument @p arg of the definition head @p head that
+// definition_head_non_parameter found: a user error, naming the head and
+// showing the condition form to write instead.
+template <NodeType node>
+std::string definition_head_non_parameter_message(tref head, tref arg) {
+	const std::string h = truncate_for_message(TAU_TO_STR(head));
+	const std::string a = truncate_for_message(TAU_TO_STR(arg));
+	return "The head " + h + " of a definition has the argument " + a
+		+ ", which is not a variable: a definition takes only variables "
+		"as its arguments. A head holding a constant, a stream read or "
+		"a compound term defines the function or predicate case by "
+		"case, and such cases can conflict when they are used or "
+		"describe no function at all. Put the condition in the body: "
+		"write p(x) := x != 0 instead of p(0) := F and p(x) := T, or "
+		"a recurrence with an index, as p[0](x) and p[n](x)";
+}
+
+// The first definition under @p root whose head has an argument that is not
+// a parameter (definition_head_non_parameter), as its head and that
+// argument, or nullptrs when there is none.
+template <NodeType node>
+std::pair<tref, tref> definition_with_non_parameter_head(tref root) {
+	using tau = tree<node>;
+	if (!root) return { nullptr, nullptr };
+	for (tref d : tau::get(root).select_all(is<node, tau::rec_relation>)) {
+		tref head = tau::get(d).first();
+		if (tref arg = definition_head_non_parameter<node>(head))
+			return { head, arg };
+	}
+	return { nullptr, nullptr };
+}
+
 // Checks the definition @p head := @p body before it is registered beside
 // the rules @p registered, as the api and the REPL register one: its head
 // against the other cases of its recurrence family
@@ -356,6 +424,13 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 {
 	result<bool> r;
 	using tau = tree<node>;
+	// a head built by hand (api add_definition) is not parsed, where a
+	// written one is refused (definition_head_non_parameter)
+	if (tref arg = definition_head_non_parameter<node>(head))
+		return r.with_error(code::invalid_argument,
+			definition_head_non_parameter_message<node>(head, arg),
+			{{label::name, truncate_for_message(TAU_TO_STR(head))},
+			 {label::value, truncate_for_message(TAU_TO_STR(arg))}});
 	const tref key = untyped_definition_head<node>(head);
 	// Only a registered head of the hash of the new one can be of its
 	// head: the others are kept without being untyped and compared.
