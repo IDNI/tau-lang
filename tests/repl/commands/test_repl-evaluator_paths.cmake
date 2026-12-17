@@ -273,8 +273,9 @@ add_raw_repl_test(evaluator_paths-ltl_export_strategy_none_when_unrealizable
 	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G (o1[t]:bv[8] > i1[t]:bv[8]) && F (o1[t]:bv[8] = 1)' > \"$d/out\" 2>&1; grep -c '%1: F' \"$d/out\"; grep -c '=== STRATEGY HOA ===' \"$d/out\"; [ -e \"$d/s.hoa\" ] && echo file=written || echo file=none; rm -rf \"$d\"; echo end"
 	"^1\n0\nfile=none\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 # CONTROL: the same shape, realizable (o1 = 255 meets both), still exports.
+# A bitvector constant other than 0 and 1 is written with its type.
 add_raw_repl_test(evaluator_paths-ltl_export_strategy_written_when_realizable
-	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G (o1[t]:bv[8] >= i1[t]:bv[8]) && F (o1[t]:bv[8] = 255)' > \"$d/out\" 2>&1; grep -c '%1: T' \"$d/out\"; grep -c 'HOA: v1' \"$d/s.hoa\"; rm -rf \"$d\"; echo end"
+	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G (o1[t]:bv[8] >= i1[t]:bv[8]) && F (o1[t]:bv[8] = { 255 }:bv[8])' > \"$d/out\" 2>&1; grep -c '%1: T' \"$d/out\"; grep -c 'HOA: v1' \"$d/s.hoa\"; rm -rf \"$d\"; echo end"
 	"^1\n1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 # A conjunction decided part by part rests on the strategy of each part: both
 # print, and the file holds both, in one HOA stream, not the last alone.
