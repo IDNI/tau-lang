@@ -673,7 +673,14 @@ std::invoke_result_t<F> within_limits(F&& f) {
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)
 		return limit_result<R>(k);
 	R r = [&]() -> R {
-		try { return f(); }
+		try {
+			R v = f();
+			// Work that returned between two polls (a solver running in
+			// this process does not poll) is checked here: an answer that
+			// came after a limit is no answer.
+			check_limits();
+			return v;
+		}
 		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
 		catch (const std::bad_alloc&) {
 			note_memory_exhausted();
