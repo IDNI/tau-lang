@@ -292,3 +292,20 @@ add_repl_test(limit_effect-step_counter_at_time_point_3
 	"realizable G(F(o2[t]:bv[1] = 1)) && G(o1[3]:bv[1] = 1)"
 	": T" NO_TRACE FAIL_REGEX ": F|[Ee]rror|limit reached"
 	TIMEOUT 120 REQUIRES bv)
+
+# A sometimes clause that looks 10^8 steps back, without an always part: its
+# initial run instantiates the always part (T) at 10^8 time points, and none
+# of them builds a node. The time limit must still stop the command a few
+# seconds in, not after the whole loop.
+add_repl_test(limit_effect-time_limit_across_time_points_with_no_step
+	"sat sometimes (o1[t] = 1 && o1[t-100000000] = 0)"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 30
+	FLAGS --time-limit 2)
+
+# The control: the same clause looking 3 steps back is decided well within
+# the time limit.
+add_repl_test(limit_effect-time_limit_short_lookback_decided
+	"sat sometimes (o1[t] = 1 && o1[t-3] = 0)"
+	": T" NO_TRACE FAIL_REGEX ": F|limit reached"
+	FLAGS --time-limit 30)
