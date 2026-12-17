@@ -191,6 +191,7 @@ include(test_repl-sbf_hash_by_names.cmake)
 include(test_repl-definition_cmd.cmake)
 include(test_repl-definition_rule_order.cmake)
 include(test_repl-definition_symbolic_call.cmake)
+include(test_repl-function_call_as_formula.cmake)
 include(test_repl-uconst_binding.cmake)
 include(test_repl-io_definition_cmd.cmake)
 # ADT (algebraic data type) definitions (def_type_cmd) and their effect on
