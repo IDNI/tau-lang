@@ -499,9 +499,11 @@ bool is_bv_formula_unsat(tref form);
  * that satisfies the formula within the context of bit-vector boolean algebras.
  *
  * Runs one cvc5 query with models on a fresh solver. A question
- * `bv_formula_sat_status` would bound by `bv_solve_timeout` is first decided
- * in a child process under that budget, and solved for its model only when
- * the child answers sat. Once a time budget of the unit of work ran out
+ * `bv_formula_sat_status` would bound by `bv_solve_timeout`, and under a
+ * limit of the command every question, runs in a child process under that
+ * budget, which hands its model back; a child that passes the budget or
+ * ends without a model leaves the unit of work the error that says so
+ * (`note_time_budget_exhausted`). Once a time budget of the unit of work ran out
  * (`time_budget_exhausted`), nothing is solved.
  *
  * @param form The term reference representing the formula to solve.
