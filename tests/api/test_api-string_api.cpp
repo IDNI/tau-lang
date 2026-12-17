@@ -492,6 +492,34 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(collected_outputs == std::vector<std::string>({ "F", "T", "F" }));
 	}
 
+	// The context of an interpreter also holds the inputs of the other
+	// machines of the process, so api::step has to check a supplied name
+	// against the streams of its own machine, as the ctypes binding does.
+	TEST_CASE("step refuses an input of another interpreter") {
+		// the other machine is created first, so that the context copy
+		// held by the machine under test already contains its input
+		auto maybe_b = tau_api::get_interpreter(
+			"G(step_other_out[t] = step_other_in[t]).");
+		REQUIRE(maybe_b.has_value());
+		auto maybe_a = tau_api::get_interpreter(
+			"G(step_own_out[t] = step_own_in[t]).");
+		REQUIRE(maybe_a.has_value());
+		auto& a = maybe_a.value();
+
+		// the stray input of the other machine is not accepted
+		auto stray = tau_api::step(a, {
+			{stream_at{"step_own_in", 0}, "T."},
+			{stream_at{"step_other_in", 0}, "F."}}, false);
+		CHECK(!stray.has_value());
+		CHECK(report_has_code(stray.report(), code::invalid_input_stream));
+
+		// control: the own input alone is stepped as before
+		auto own = tau_api::step(a, {{stream_at{"step_own_in", 0}, "T."}},
+			false);
+		REQUIRE(own.has_value());
+		CHECK(own.value().at(stream_at{"step_own_out", 0}) == "T");
+	}
+
 	// get_inputs_for_step now goes through calculate_initial_spec() like
 	// step() does, so a caller can tell "the spec never initialized" apart
 	// from "this step genuinely needs no inputs" via has_value().
