@@ -2055,12 +2055,8 @@ result<bool> api<node>::program_set_realizable(
 		// the hidden streams; its realizability is the nonemptiness. It
 		// is Tau's, not the user's: its hidden streams bear the reserved
 		// prefix w_ps, which `run` refuses from the user.
-		auto decide = [](const program_set_expr<node>& e) {
-			result<bool> r;
-			TAU_TRY(auto compiled, compile_program_set<node>(e));
-			auto v = r.merge_take(decide_realizable(compiled.formula));
-			if (!v) return r;
-			return r.with_value(*v);
+		auto decide = [](const program_set_compiled<node>& c) {
+			return decide_realizable(c.formula);
 		};
 		// A union is decided one intersection at a time: the selector a
 		// compiled union adds multiplies the paths the strategy checks
@@ -2072,22 +2068,32 @@ result<bool> api<node>::program_set_realizable(
 			parts = program_set_disjuncts<node>(
 				nnf_program_set<node>(expr), max_disjuncts);
 		if (!parts || parts->size() < 2) {
-			auto v = r.merge_take(decide(expr));
+			TAU_TRY(auto compiled, compile_program_set<node>(expr));
+			auto v = r.merge_take(decide(compiled));
 			if (!v) return r;
 			return r.with_assert_check_value(*v);
 		}
 		LOG_DEBUG << "Program-set union decided as its intersections: "
 			<< LOG_VAL(parts->size());
+		// A literal the compilation refuses refuses the whole expression,
+		// as it does compiled whole: every intersection is compiled before
+		// any is decided.
+		std::vector<program_set_compiled<node>> compiled;
+		compiled.reserve(parts->size());
+		for (const auto& part : *parts) {
+			TAU_TRY(auto c, compile_program_set<node>(part));
+			compiled.push_back(std::move(c));
+		}
 		// An intersection with no verdict loses to one that is nonempty,
 		// and is the answer's failure when none is.
 		report undecided;
-		for (size_t i = 0; i < parts->size(); ++i) {
-			auto d = decide((*parts)[i]);
+		for (size_t i = 0; i < compiled.size(); ++i) {
+			auto d = decide(compiled[i]);
 			if (!d.has_value()) {
 				append_rejected_candidate(undecided, "an intersection "
 					"of the union gave no verdict", "intersection "
 					+ std::to_string(i + 1) + " of "
-					+ std::to_string(parts->size()),
+					+ std::to_string(compiled.size()),
 					std::move(d).report(), false);
 				continue;
 			}
