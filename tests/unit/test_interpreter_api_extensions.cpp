@@ -1672,3 +1672,106 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 	}
 #endif // TAU_PACK_HAS_BA_BV
 }
+
+// ============================================================================
+// IAX-ZERO: the zero a step gives an output no provider set
+// ============================================================================
+
+// The bf key of the stream `name` read in `fm`, as the step keys memory.
+static tref stream_key(tref fm, const std::string& name) {
+	for (tref v : tau::get(fm).select_top(is_child<node_t, tau::io_var>))
+		if (get_var_name<node_t>(v) == name) return tau::get(tau::bf, v);
+	return nullptr;
+}
+
+// A ground formula, typed, not normalized.
+static tref ground_formula(const char* s) {
+	auto nso_rr = get_nso_rr<node_t>(tau::get(s).value_or(nullptr));
+	return nso_rr.has_value() ? nso_rr.value().main->get() : nullptr;
+}
+
+TEST_SUITE("[IAX-ZERO: zero defaults]") {
+
+	// The check the step makes before it commits the zero of an unset
+	// output: no specification found so far makes a step refuse that zero
+	// (the provider solves every part it is given, and leaves out only
+	// an output its solution does not constrain), so the check is tested
+	// on constraints the step would refuse.
+	TEST_CASE("[IAX-ZERO-01] a zero the constraint refuses is refused") {
+		tref fm = ground_formula("o1[0]:sbf != 0.");
+		REQUIRE(fm != nullptr);
+		tref o1 = stream_key(fm, "o1");
+		REQUIRE(o1 != nullptr);
+		const size_t tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		assignment<node_t> zero, one;
+		zero[o1] = tau::_0(tid);
+		one[o1] = tau::_1(tid);
+		auto refused = probe_keeps_step_constraint<node_t>(fm, zero);
+		REQUIRE(refused.has_value());
+		CHECK_FALSE(refused.value());
+		auto kept = probe_keeps_step_constraint<node_t>(fm, one);
+		REQUIRE(kept.has_value());
+		CHECK(kept.value());
+		// nothing substituted: the constraint has a solution
+		auto open = probe_keeps_step_constraint<node_t>(fm, {});
+		REQUIRE(open.has_value());
+		CHECK(open.value());
+	}
+
+	// Satisfiability, not validity: a zero that leaves the constraint a
+	// solution over another unset output is kept, and refused once that
+	// output is zero too, as the step probes each output with the zeros
+	// it already committed.
+	TEST_CASE("[IAX-ZERO-02] a zero is checked with the zeros committed "
+		"before it")
+	{
+		tref fm = ground_formula("(o1[0]:sbf | o2[0]:sbf) != 0.");
+		REQUIRE(fm != nullptr);
+		tref o1 = stream_key(fm, "o1");
+		tref o2 = stream_key(fm, "o2");
+		REQUIRE(o1 != nullptr);
+		REQUIRE(o2 != nullptr);
+		const size_t tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		assignment<node_t> probe;
+		probe[o1] = tau::_0(tid);
+		auto first = probe_keeps_step_constraint<node_t>(fm, probe);
+		REQUIRE(first.has_value());
+		CHECK(first.value());
+		probe[o2] = tau::_0(tid);
+		auto second = probe_keeps_step_constraint<node_t>(fm, probe);
+		REQUIRE(second.has_value());
+		CHECK_FALSE(second.value());
+	}
+
+	// A control with no probe: a revision with two alternatives is
+	// outside the direct decode, but o3 is read only one step later, so
+	// after the warm-up the grounded step spec of step t does not read
+	// o3[t], and its zero is committed with no solver check, as before
+	// the check existed. The steps complete with o3 at zero; the test
+	// passes without the check too, and guards that the check leaves
+	// this shape alone.
+	TEST_CASE("[IAX-ZERO-03] a revision's step commits the zero of an "
+		"output its constraint does not read, unprobed")
+	{
+		auto i = make("o1[t] = i1[t] && o4[t] = o3[t-1].");
+		REQUIRE(i.has_value());
+		tref conditional = parse_formula(
+			"always (o1[t]:tau = i1[t]:tau' || o1[t]:tau = 0)");
+		REQUIRE(conditional != nullptr);
+		auto update_r = i->update(conditional);
+		REQUIRE(update_r.has_value());
+		REQUIRE(update_r.value());
+		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+		for (int_t t = 0; t < 3; ++t) {
+			assignment<node_t> in;
+			in[build_in_var_at_n<node_t>("i1", t, tid)] = tau::_0(tid);
+			auto sr = i->step(in);
+			REQUIRE(sr.has_value());
+			auto [out, _] = sr.value();
+			REQUIRE(out.has_value());
+			tref o3 = build_out_var_at_n<node_t>("o3", t, tid);
+			REQUIRE(out->contains(o3));
+			CHECK(tau::get(out->at(o3)).equals_0());
+		}
+	}
+}
