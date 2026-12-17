@@ -1116,7 +1116,7 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 
 	// -F path avoids both shell-escaping and the Linux MAX_ARG_STRLEN
 	// limit (131072) that an inline --formula="..." argument hits once a
-	// formula grows (Algorithm B with many constants).
+	// formula grows (a skeleton over many constants).
 	// Propositions that do not fit a command line go to ltlsynt under
 	// short names, and its strategy comes back under theirs. Every call
 	// below sends `names` and `sent`, never the lists of the caller; the

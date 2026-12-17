@@ -27,11 +27,12 @@ namespace idni::tau_lang {
 /// line, the REPL and the environment use one name.
 inline const option_set qlt_option_set{ {
 	{ "qlt-t3-cap", "qlt", std::size_t{ qlt_t3_encoding_cap },
-		"cap the data atoms the qlt T3 synthesis encodings accept before "
-		"the ABA-oracle path decides instead (at most 30; 0 = 30)" },
+		"cap the data atoms the qlt T3 encodings (ltl-alg D, pwr-semantic) "
+		"accept before the default path decides instead (at most 30; "
+		"0 = 30)" },
 	{ "qlt-const-output-max", "qlt", std::size_t{ qlt_const_output_max },
-		"cap the constant-output assignments the fast path in front of "
-		"Algorithm B enumerates (0 = unlimited)" },
+		"no effect: the data game decides qlt, and nothing enumerates "
+		"constant outputs" },
 	{ "qlt-cells-budget", "qlt", std::size_t{ qlt_cells_budget },
 		"no effect: a qlt decision by cells visits every cell it needs "
 		"and stops only at the time or memory limit" },

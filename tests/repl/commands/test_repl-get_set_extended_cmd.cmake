@@ -48,6 +48,19 @@ add_repl_test(set_cmd-ltl_alg_b          "set ltl-alg B"          "ltl-alg: *B")
 add_repl_test(set_cmd-ltl_alg_lowercase  "set ltl-alg d"          "ltl-alg: *D")
 add_repl_test(set_cmd-ltl_alg_auto       "set ltl-alg B. set ltl-alg auto. get ltl-alg" "ltl-alg: *auto")
 add_repl_test(set_cmd-ltl_alg_invalid "set ltl-alg C"      "does not take the value.*name=ltl-alg" NO_FAIL_REGEX)
+# ltl-alg A and B are deprecated and have no effect: setting either prints
+# one warning, however often it is set (set_cmd-ltl_alg_b reads the value
+# back). FAIL_REGEX matches a second copy of the warning.
+add_repl_test(set_cmd-ltl_alg_b_warns_once
+	"set ltl-alg B. set ltl-alg A. set ltl-alg B. get ltl-alg"
+	"[(]Warning[)] ltl-alg B is deprecated and has no effect"
+	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
+# Control: D keeps working and says nothing about it.
+add_repl_test(set_cmd-ltl_alg_d_no_warning
+	"set ltl-alg D. get ltl-alg" "ltl-alg: *D"
+	FAIL_REGEX "Error|deprecated")
+add_repl_test(help_set_marks_ltl_alg_a_b_deprecated
+	"help set" "ltl-alg[^\n]*\n?[^\n]*A and B are deprecated")
 add_repl_test(get_cmd-ltl_hoa_max_states   "get ltl-hoa-max-states"   "ltl-hoa-max-states: *4194304")
 add_repl_test(set_cmd-ltl_hoa_max_states   "set ltl-hoa-max-states 0" "ltl-hoa-max-states: *0")
 add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states
@@ -165,6 +178,8 @@ foreach(opt ltl-max-observations
 endforeach()
 add_repl_test(get_cmd-qlt_const_output_max "get qlt-const-output-max"   "qlt-const-output-max: *100")
 add_repl_test(set_cmd-qlt_const_output_max "set qlt-const-output-max 7" "qlt-const-output-max: *7")
+add_repl_test(help_set_marks_qlt_const_output_max_no_effect
+	"help set" "qlt-const-output-max[^\n]*\n?[^\n]*no effect")
 add_repl_test(get_cmd-qlt_cells_budget "get qlt-cells-budget"   "qlt-cells-budget: *0")
 add_repl_test(set_cmd-qlt_cells_budget "set qlt-cells-budget 9" "qlt-cells-budget: *9")
 add_repl_test(get_cmd-qlt_cells_max_params "get qlt-cells-max-params"   "qlt-cells-max-params: *0")
