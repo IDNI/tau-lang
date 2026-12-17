@@ -224,7 +224,7 @@ Nanobind erases the type on purpose.
 It binds concrete types, so a per-`T` result class would need one new Python class for each result-returning method.
 
 `update` puts the real verdict of the interpreter in `.value`: True when the interpreter accepts the revision, False when it rejects the revision.
-A revision that gives a stream of the running spec another type is a type error, and `.value` is None.
+A revision that gives a stream or an uninterpreted constant of the running spec another type is a type error, and `.value` is None.
 `sat`, `unsat`, `valid`, `realizable` and `unrealizable` return no value when the spec does not parse or the backend gives no verdict.
 `unsat_core` returns the conflicting top-level conjuncts, an empty list when there is no conflict, and no value when the whole spec gets no verdict.
 It never uses False as a substitute verdict.
