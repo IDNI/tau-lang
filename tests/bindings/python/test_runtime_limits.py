@@ -19,8 +19,7 @@ COUNT_SETTERS = (
 	"set_lgrs_max_vars", "set_block_squeeze_cap", "set_max_def_passes",
 	"set_max_enum_steps",
 	"set_max_probe_steps", "set_max_rewrite_rounds",
-	"set_max_simplify_rounds", "set_gc_min_size", "set_tref_budget",
-	"set_tref_budget_soft_percent", "set_spec_size_warn",
+	"set_max_simplify_rounds", "set_gc_min_size", "set_spec_size_warn",
 	"set_revision_history_steps",
 	"set_max_consistency_subsets",
 	"set_cache_bound", "set_max_cover_products",
@@ -40,7 +39,7 @@ COUNT_SETTERS = (
 # The shipped default of each count setter, restored after the round trip.
 COUNT_DEFAULTS = {
 	"set_lgrs_max_vars": 8, "set_max_probe_steps": 0,
-	"set_gc_min_size": 256, "set_tref_budget_soft_percent": 75,
+	"set_gc_min_size": 256,
 	"set_revision_history_steps": 32,
 	"set_max_consistency_subsets": 0, "set_cache_bound": 4096,
 	"set_max_cover_products": 0,
@@ -100,12 +99,19 @@ def test_every_setter_takes_a_value():
 	assert tau.set_ltl_propositions("hybrid")
 	assert verdict(tau.sat(SPEC)) is True
 
-def test_tref_budget_refuses_a_call():
+# tref-budget and tref-budget-soft are gone: the tree store counts under the
+# memory limit. No setter or getter, no option of the names, and a call
+# answers whatever the size of the store.
+def test_tref_budget_is_gone():
 	assert tau.tref_count() > 0
-	tau.set_tref_budget(1)
-	refused = tau.sat(SPEC)
-	tau.set_tref_budget(0)
-	assert not refused and refused.report.has_error, repr(refused)
+	for name in ("set_tref_budget", "get_tref_budget",
+			"set_tref_budget_soft_percent", "get_tref_budget_soft_percent"):
+		assert not hasattr(tau, name), name
+	for option in ("tref-budget", "tref-budget-soft"):
+		refused = tau.set_option(option, "1")
+		assert not refused and refused.report.has_error, repr(refused)
+		assert not tau.get_option(option)
+		assert option not in tau.option_names()
 	assert verdict(tau.sat(SPEC)) is True
 
 # Two 128-bit outputs below 2^64 whose product is the prime 2^127 - 1: no
@@ -229,7 +235,7 @@ def test_ltl_qe_max_vars_is_gone():
 
 def main():
 	test_every_setter_takes_a_value()
-	test_tref_budget_refuses_a_call()
+	test_tref_budget_is_gone()
 	test_memory_limit_is_answered()
 	test_removed_options_are_unknown()
 	test_options()

@@ -691,6 +691,30 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( load_env_with("TAU_LTL_HOA_MAX_STATES", "abc") );
 	}
 
+	// tref-budget and tref-budget-soft are gone: the tree store counts
+	// under the memory limit, like any other memory a command takes. The
+	// api has no setter or getter of them, count_limits() no entry, the
+	// option registry no option, and their variables are not read.
+	template <typename A>
+	static constexpr bool has_tref_budget =
+		requires { A::set_tref_budget(size_t{ 2 }); }
+		|| requires { A::get_tref_budget(); }
+		|| requires { A::set_tref_budget_soft_percent(size_t{ 2 }); }
+		|| requires { A::get_tref_budget_soft_percent(); };
+
+	TEST_CASE("the tree node budget is on no surface") {
+		CHECK_FALSE( has_tref_budget<tau_api> );
+		for (const auto& l : tau_api::count_limits())
+			CHECK( std::string(l.name).find("tref") == std::string::npos );
+		for (const char* option : { "tref-budget", "tref-budget-soft" }) {
+			CHECK_FALSE( idni::options().set_text(option, "3")
+				.has_value() );
+			CHECK_FALSE( idni::options().get_text(option).has_value() );
+		}
+		CHECK( load_env_with("TAU_TREF_BUDGET", "abc") );
+		CHECK( load_env_with("TAU_TREF_BUDGET_SOFT", "abc") );
+	}
+
 	// A limit reached is no verdict, so nothing is memoized under it: the
 	// limits are not part of the fingerprint.
 	TEST_CASE("the limits are not part of the budget fingerprint") {
@@ -1164,9 +1188,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			CHECK( *param == 42 );
 			*param = saved;
 		};
-		check(&tau_api::set_tref_budget, &tref_budget_param);
-		check(&tau_api::set_tref_budget_soft_percent,
-			&tref_budget_soft_param);
 		check(&tau_api::set_max_consistency_subsets,
 			&max_consistency_subsets_param);
 		check(&tau_api::set_max_cover_products, &max_cover_products_param);

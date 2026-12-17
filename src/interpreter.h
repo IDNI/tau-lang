@@ -457,16 +457,17 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * A sweep fires when bintree<node>::M() has both crossed the
 	 * gc_min_size floor AND grown by at least gc_growth_factor since the
 	 * last sweep. gc_growth_factor <= 0 turns this trigger off; a store
-	 * over its tref soft mark still sweeps (unless sweeps_near_budget is
-	 * off). Self-tunes across
+	 * near the memory limit still sweeps (unless sweeps_near_memory_limit
+	 * is off). Self-tunes across
 	 * workloads — fast-growing M triggers frequent sweeps at small peak;
 	 * slow-growing M sweeps rarely. Runtime parameters (defaults kept at
 	 * the tuned 256 / 1.5), public like the two limits above so the REPL
 	 * `get` printers can read them back: set via
 	 * `--gc-min-size`/`--gc-growth-factor`, REPL `gc-min-size`/`gc-growth-factor`,
 	 * or `api::set_gc_min_size`/`api::set_gc_growth_factor`. A floor of 0
-	 * leaves the growth factor as the only trigger. A store past its soft
-	 * tref budget sweeps regardless of both.
+	 * leaves the growth factor as the only trigger. A store near the
+	 * memory limit sweeps regardless of both
+	 * (tree_store_near_memory_limit).
 	 */
 	static inline size_t gc_min_size = 256;
 	/// Growth of bintree<node>::M() since the last sweep that triggers the
@@ -478,13 +479,13 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// only checks a verdict keeps it off.
 	bool announce_no_output = true;
 
-	/// Whether a step sweeps the store once it passes the soft mark of the
-	/// tree node budget (--tref-budget-soft), whatever gc_growth_factor
-	/// says. A caller that holds trees of its own as raw trefs, which a
-	/// sweep would free, turns it off: it then checks the budget itself
-	/// before each step and stops with the budget's error once the store
-	/// reaches it (the self-check of a verdict does).
-	bool sweeps_near_budget = true;
+	/// Whether a step sweeps the store once it nears the memory limit
+	/// (tree_store_near_memory_limit), whatever gc_growth_factor says. A
+	/// caller that holds trees of its own as raw trefs, which a sweep
+	/// would free, turns it off: its store then only grows, and the
+	/// memory limit stops it as any command (the self-check of a verdict
+	/// does).
+	bool sweeps_near_memory_limit = true;
 
 	/// Set when a step stops at the end of an input, which is how a run
 	/// ends. A step that stops on a value it rejected leaves it unset.

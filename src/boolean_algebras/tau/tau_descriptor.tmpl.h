@@ -79,7 +79,7 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// Whether @p x is valid; an error when the decision fails.
 	static result<bool> is_one(const ba_t& x) { return x.is_one(); }
 
-	/// Whether @p x is unsatisfiable; an error when the decision fails.
+	/// Whether @p x is unrealizable; an error when the decision fails.
 	static result<bool> is_zero(const ba_t& x) { return x.is_zero(); }
 
 	/// The condition on the uninterpreted constants under which @p x is

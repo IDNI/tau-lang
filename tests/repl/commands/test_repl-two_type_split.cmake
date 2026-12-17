@@ -216,6 +216,14 @@ two_type_verdict(input_formula_is_both_zero_and_one
 	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0} = 1)" 1 T)
 two_type_verdict(two_zeros_join_to_one
 	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0}' = 0) && (({always i1[t]:sbf = 0} | {always i1[t]:sbf = 0}') = 1)" 1 T)
+# The same zero test where the clauses share no stream and the constant is
+# decided one component at a time (ba-component-factoring): a component
+# over an input that no program meets makes the constant zero, although a
+# trace meets each clause; two components over outputs alone do not.
+two_type_verdict(component_over_an_input_no_program_meets_is_zero
+	"sat {(always o1[t]:sbf = 0) && (always i1[t]:sbf = 0)} = 0" 1 T)
+two_type_verdict(components_over_outputs_are_nonzero
+	"sat {(always o1[t]:sbf = 0) && (always o2[t]:sbf = 1)} != 0" 1 T)
 
 # The same questions as formulas and as sets, side by side, where the two
 # answers differ. (The set twins of the negation of the copier, the

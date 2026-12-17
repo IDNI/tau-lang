@@ -30,7 +30,7 @@ namespace idni::tau_lang {
 /// Support-component factoring of the Tau-BA constant/valid tests
 /// (`is_zero`/`is_one`; see the note in tau_ba.tmpl.h): a conjunction whose
 /// conjuncts share no variables and refer to no absolute time
-/// (`refers_to_absolute_time`) is satisfiable exactly when every component
+/// (`refers_to_absolute_time`) is realizable exactly when every component
 /// is, and validity distributes over conjunction, so the whole-constant
 /// decision of an accumulating spec is replaced by one decision per
 /// component, each remembered across steps. On by default (GitHub #92: the
@@ -242,9 +242,12 @@ struct tau_ba {
 
 	/**
 	 * @brief Checks if the tau_ba is zero, i.e. its normalized spec is
-	 * unsatisfiable, or, for a set of programs, the set is empty (its
-	 * compiled expression is unrealizable, api::program_set_realizable);
-	 * the result reports why on a decision failure.
+	 * unrealizable: no program meets it on every input, the inputs chosen
+	 * by the environment (is_tau_formula_sat decides it: despite its name,
+	 * this realizability, not the existence of a trace). For
+	 * a set of programs, the set is empty (its compiled expression is
+	 * unrealizable, api::program_set_realizable). The result reports why
+	 * on a decision failure.
 	 *
 	 * Memoized by main tree when the element has no recurrence relations;
 	 * obeys `ba_component_factoring`.

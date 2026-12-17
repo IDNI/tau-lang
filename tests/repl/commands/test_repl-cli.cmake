@@ -388,8 +388,6 @@ set(TAU_CLI_LIMIT_ROWS
 	"max_consistency_subsets|max-consistency-subsets|j|9|max-consistency-subsets|9"
 	"cache_bound|cache-bound|A|123|cache-bound|123"
 	"max_cover_products|max-cover-products|n|9|max-cover-products|9"
-	"tref_budget|tref-budget|y|4096|tref-budget|4096"
-	"tref_budget_soft|tref-budget-soft|C|50|tref-budget-soft|50"
 	"time_limit|time-limit||30|time-limit|30"
 	"memory_limit|memory-limit||4096|memory-limit|4096"
 	"ltl_max_observations|ltl-max-observations||5|ltl-max-observations|5"

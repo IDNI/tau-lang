@@ -259,11 +259,6 @@ void api<node>::set_gc_growth_factor(double f) {
 }
 
 template <NodeType node>
-void api<node>::set_tref_budget(size_t n) {
-	tref_budget_param = api_count_param(n);
-}
-
-template <NodeType node>
 void api<node>::set_time_limit(size_t seconds) {
 	time_limit_param = std::min(seconds, time_limit_max);
 }
@@ -271,11 +266,6 @@ void api<node>::set_time_limit(size_t seconds) {
 template <NodeType node>
 void api<node>::set_memory_limit(size_t megabytes) {
 	memory_limit_param = std::min(megabytes, memory_limit_max);
-}
-
-template <NodeType node>
-void api<node>::set_tref_budget_soft_percent(size_t pct) {
-	tref_budget_soft_param = api_count_param(pct);
 }
 
 template <NodeType node>
@@ -522,18 +512,10 @@ double api<node>::get_gc_growth_factor() {
 }
 
 template <NodeType node>
-size_t api<node>::get_tref_budget() { return tref_budget(); }
-
-template <NodeType node>
 size_t api<node>::get_time_limit() { return time_limit_param; }
 
 template <NodeType node>
 size_t api<node>::get_memory_limit() { return memory_limit_param; }
-
-template <NodeType node>
-size_t api<node>::get_tref_budget_soft_percent() {
-	return tref_budget_soft_percent();
-}
 
 template <NodeType node>
 size_t api<node>::get_spec_size_warn() {
@@ -666,11 +648,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "max_simplify_rounds", &a::set_max_simplify_rounds,
 			&a::get_max_simplify_rounds },
 		{ "gc_min_size", &a::set_gc_min_size, &a::get_gc_min_size },
-		{ "tref_budget", &a::set_tref_budget, &a::get_tref_budget },
 		{ "time_limit", &a::set_time_limit, &a::get_time_limit },
 		{ "memory_limit", &a::set_memory_limit, &a::get_memory_limit },
-		{ "tref_budget_soft_percent", &a::set_tref_budget_soft_percent,
-			&a::get_tref_budget_soft_percent },
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
 		{ "revision_history_steps", &a::set_revision_history_steps,
 			&a::get_revision_history_steps },
@@ -3223,9 +3202,9 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 			auto pipeline = is_ltl_aba_realizable<node>(
 				target.value(), 0, false);
 			// A limit of the user's met while asking is that limit:
-			// the command's limit when it is reached, else (the tree
-			// node budget, a bounded call's timeout) the pipeline's own
-			// error, as the self-check answers a limit met in it.
+			// the command's limit when it is reached, else (a bounded
+			// call's timeout) the pipeline's own error, as the
+			// self-check answers a limit met in it.
 			if (!pipeline.has_value()
 				&& self_check_detail::user_limit_met<node>(
 					pipeline.report())) {
