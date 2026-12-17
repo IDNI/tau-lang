@@ -681,8 +681,8 @@ TEST_SUITE("Tau API - string - execution") {
 				&& os.str().find("x is a free variable")
 					!= std::string::npos;
 		};
-		CHECK(refused(tau_api::can_extend(i, "o2[t] = x")));
-		CHECK(refused(tau_api::update(i, "o2[t] = x")));
+		CHECK(refused(tau_api::can_extend(i, "always o2[t] = x")));
+		CHECK(refused(tau_api::update(i, "always o2[t] = x")));
 		CHECK(tau_api::spec_revision(i) == revision);
 		CHECK(tau_api::current_spec(i) == spec);
 	}
@@ -716,7 +716,7 @@ TEST_SUITE("Tau API - string - execution") {
 			"variable is refused") {
 		REQUIRE(tau_api::get_definition("fvp_open(x:tau) := x = y")
 			.has_value());
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("always o[t] = i[t].");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		const size_t revision = tau_api::spec_revision(i);
@@ -729,8 +729,8 @@ TEST_SUITE("Tau API - string - execution") {
 				&& os.str().find("y is a free variable")
 					!= std::string::npos;
 		};
-		CHECK(refused(tau_api::can_extend(i, "fvp_open(o2[t]:tau)")));
-		CHECK(refused(tau_api::update(i, "fvp_open(o2[t]:tau)")));
+		CHECK(refused(tau_api::can_extend(i, "always fvp_open(o2[t]:tau)")));
+		CHECK(refused(tau_api::update(i, "always fvp_open(o2[t]:tau)")));
 		CHECK(tau_api::spec_revision(i) == revision);
 		CHECK(tau_api::current_spec(i) == spec);
 	}
@@ -739,7 +739,7 @@ TEST_SUITE("Tau API - string - execution") {
 			"variable is refused") {
 		REQUIRE(tau_api::get_definition("fvf_open(x:tau) := x & y")
 			.has_value());
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("always o[t] = i[t].");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		const size_t revision = tau_api::spec_revision(i);
@@ -752,8 +752,8 @@ TEST_SUITE("Tau API - string - execution") {
 				&& os.str().find("y is a free variable")
 					!= std::string::npos;
 		};
-		CHECK(refused(tau_api::can_extend(i, "o2[t]:tau = fvf_open(1)")));
-		CHECK(refused(tau_api::update(i, "o2[t]:tau = fvf_open(1)")));
+		CHECK(refused(tau_api::can_extend(i, "always o2[t]:tau = fvf_open(1)")));
+		CHECK(refused(tau_api::update(i, "always o2[t]:tau = fvf_open(1)")));
 		CHECK(tau_api::spec_revision(i) == revision);
 		CHECK(tau_api::current_spec(i) == spec);
 	}
@@ -762,7 +762,7 @@ TEST_SUITE("Tau API - string - execution") {
 			"applied") {
 		REQUIRE(tau_api::get_definition("fvp_closed(x:tau) := x = 0")
 			.has_value());
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("always o[t] = i[t].");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		const size_t revision = tau_api::spec_revision(i);
@@ -773,8 +773,8 @@ TEST_SUITE("Tau API - string - execution") {
 			return verdict.has_value() && verdict.value()
 				&& os.str().find("free variable") == std::string::npos;
 		};
-		CHECK(applied(tau_api::can_extend(i, "fvp_closed(o2[t]:tau)")));
-		CHECK(applied(tau_api::update(i, "fvp_closed(o2[t]:tau)")));
+		CHECK(applied(tau_api::can_extend(i, "always fvp_closed(o2[t]:tau)")));
+		CHECK(applied(tau_api::update(i, "always fvp_closed(o2[t]:tau)")));
 		CHECK(tau_api::spec_revision(i) != revision);
 	}
 

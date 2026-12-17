@@ -1942,7 +1942,12 @@ std::string stream_before_start_message(tref fm);
  * These checks read @p form as it is given, that is after the parser's
  * simplification, not the text the caller wrote. So a bare conjunct that
  * simplifies away (to T, say) is not seen here, though the REPL's `run`,
- * which reads the text as written, refuses it.
+ * which reads the text as written, refuses it. Parsing a specification
+ * also writes `always` around each bare conjunct beside a future temporal
+ * operator, so `always o1[t] = 0 && o2[t] = 0` parsed as a specification
+ * reaches run() as `always o1[t] = 0 && always o2[t] = 0` and is accepted
+ * here; api::get_formula gives such a formula back as written, and run()
+ * refuses it.
  * @tparam node Tree node type.
  * @param form Tau formula, as make_interpreter takes it.
  * @param ctx I/O context for stream I/O.
