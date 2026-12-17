@@ -3542,7 +3542,7 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 					step - 1 + offset, tid));
 				if (it != memory.end()) value = it->second;
 			} else {
-				auto cnst = r.merge_take(ba_constants<node>::get(p.value,
+				auto cnst = r.merge_take(ba_constants<node>::get_input(p.value,
 					get_ba_type_tree<node>(tid)));
 				if (!cnst) {
 					auto type_name = r.merge_take(
@@ -4542,7 +4542,7 @@ interpreter<node>::step(const assignment<node>& values)
 						continue;
 					// a value the type does not parse is reported where the
 					// preference is read (output_preference_atoms)
-					auto cnst = ba_constants<node>::get(p.value,
+					auto cnst = ba_constants<node>::get_input(p.value,
 						get_ba_type_tree<node>(tid));
 					if (!cnst.has_value()) continue;
 					tref point = named_point_of<node>(
