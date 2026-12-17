@@ -1405,7 +1405,7 @@ inline result<std::string> synthesize_game_once(const std::string& formula,
 	// acceptance) instead of ltlsynt's constant-output-substituted one, so
 	// a re-solve under a different feasibility notion is sound (ALG-D-28).
 	// --decompose=no: a decomposed spec prints one game per part; the
-	// product game needs a single game carrying every atom.
+	// data game needs a single game carrying every atom.
 	// --global-equivalence=no and --bypass=no: both preprocessings keep
 	// the propositional winner but may change the letters the game reads,
 	// and the data game plays those letters on the data, so it needs the

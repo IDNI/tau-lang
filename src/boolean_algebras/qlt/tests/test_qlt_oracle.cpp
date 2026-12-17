@@ -420,7 +420,7 @@ TEST_SUITE("qlt: until with an input") {
 			CHECK(decided_realizable(yes));
 			CHECK(!decided_realizable(no));
 		};
-		// Above the T_3 atom cap the default ABA-oracle path decides.
+		// qlt-t3-cap is retired: no value changes a verdict.
 		decide_under("qlt-t3-cap", "1");
 		// qlt-const-output-max is retired: no value changes a verdict.
 		decide_under("qlt-const-output-max", "0");

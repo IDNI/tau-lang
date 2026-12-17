@@ -53,7 +53,7 @@ set(TESTS
 	ltl_many_sorted
 	ltl_strategy_exec
 
-	algorithm_d
+	ltl_synth_game
 	ltl_aba_open_points
 	qlt_route_differential
 	ltl_aba_limit_polls

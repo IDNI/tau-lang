@@ -7,7 +7,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "ltl_aba.h"
-#include "algorithm_d_game.h"
+#include "ltl_synth_game.h"
 #include "cpp_codegen.h"
 #include "interpreter.h"
 #include "preferences.h"
@@ -197,7 +197,7 @@ const char* logging_ltlsynt =
 	"#!/bin/sh\necho \"$*\" >> @DIR@/log\nexec @REAL_ltlsynt@ \"$@\"\n";
 
 // ltlsynt that synthesizes as usual but prints no game, so no data game
-// is ever built; Algorithm D's own game (outputs d_0, d_1, ...) is kept.
+// is ever built; a game whose outputs are named d_0, d_1, ... is printed.
 [[maybe_unused]] const char* no_data_game_ltlsynt =
 	"#!/bin/sh\n"
 	"game=0; dprops=0\n"
@@ -240,26 +240,6 @@ const char* refuting_ltlsynt =
 	"#!/bin/sh\n"
 	"for a in \"$@\"; do [ \"$a\" = \"--print-game-hoa\" ] && exit 2; done\n"
 	"echo UNREALIZABLE\nexit 1\n";
-
-struct ltl_alg_scope {
-	explicit ltl_alg_scope(const std::string& alg) {
-		api<node_t>::set_ltl_algorithm(alg);
-	}
-	~ltl_alg_scope() { api<node_t>::set_ltl_algorithm(""); }
-};
-
-// Algorithm D's product over one memory type in which exactly the
-// D-patterns of `allowed` are feasible; returns whether the system wins.
-bool alg_d_product_wins(const alg_d::synth_game& g, int K,
-	const std::vector<int>& allowed)
-{
-	std::vector<omcat::qlt_type3> T3(allowed.size());
-	auto pg_r = alg_d::build_product_game(g, 1, T3, allowed, K, 0);
-	REQUIRE(pg_r.has_value());
-	const auto& pg = pg_r.value();
-	if (pg.n_states == 0) return false;
-	return alg_d::zielonka_win_player1(pg).count(pg.init) != 0;
-}
 
 } // namespace
 
@@ -334,46 +314,25 @@ TEST_SUITE("LTL(ABA) open points: pairwise consistency") {
 	}
 }
 
-// The product game of Algorithm D, which the semantic revision reads.
-TEST_SUITE("LTL(ABA) open points: Algorithm D acceptance") {
+// qlt verdicts of the default routing, and the acceptance of a game
+// ltlsynt prints.
+TEST_SUITE("LTL(ABA) open points: qlt verdicts and game acceptance") {
 
-	// ltlsynt's default algorithm prints the game of `GF d_0 -> GF d_1`
-	// with Streett acceptance `Fin(0) | Inf(1)`. With `d_1` infeasible on
-	// data, the system wins by never raising `d_0`, a play whose edges
-	// carry no colour.
-	TEST_CASE("Algorithm D wins a Streett game through its uncoloured edges"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		auto g = alg_d::call_ltlsynt_game("G F d_0 -> G F d_1", {},
-			{"d_0", "d_1"});
-		REQUIRE(g.has_value());
-		const auto& G = g.value();
-		REQUIRE(G.num_states > 0);
-		INFO("acc_known=" << G.acc_known << " n_colors=" << G.n_colors);
-		// patterns 0b00 and 0b01 (d_0 only) are the feasible ones
-		CHECK(alg_d_product_wins(G, 2, {0, 1}));
-	}
-
-	TEST_CASE("ltl-alg D realizes a spec won by never raising a premise"
+	TEST_CASE("a spec won by never raising a premise is realizable"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		// o14 <= 0 forever falsifies the premise; the conclusion's atoms
 		// can never hold together
-		const char* s = "(G F (o14[t]:qlt > {0}:qlt)) -> "
-			"(G F (o14[t]:qlt > {1}:qlt && o14[t]:qlt < {0}:qlt)).";
-		auto control = op_realizable(s);
-		REQUIRE(control.has_value());
-		REQUIRE(control.value());
-		ltl_alg_scope alg("D");
-		auto r = op_realizable(s);
+		auto r = op_realizable("(G F (o14[t]:qlt > {0}:qlt)) -> "
+			"(G F (o14[t]:qlt > {1}:qlt && o14[t]:qlt < {0}:qlt)).");
 		REQUIRE(r.has_value());
 		CHECK(r.value());
 	}
 
-	TEST_CASE("Algorithm D refuses a generalized Buchi game") {
+	TEST_CASE("a generalized Buchi game has no known parity acceptance") {
 		// Only colour 0 is ever seen, so Inf(1) fails and the system
 		// cannot win; reading the condition as plain Buchi says it can.
-		auto parsed = alg_d::parse_synth_game_hoa(
+		auto parsed = parse_synth_game_hoa(
 			"HOA: v1\nStates: 2\nStart: 0\nAP: 1 \"d_0\"\n"
 			"acc-name: generalized-Buchi 2\n"
 			"Acceptance: 2 Inf(0)&Inf(1)\n"
@@ -385,20 +344,10 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D acceptance") {
 		const auto& G = parsed.value();
 		REQUIRE(G.num_states == 2);
 		CHECK_FALSE(G.acc_known);
-		// No product game is built from it: an empty one would read as
-		// "the system wins nowhere", that is UNREALIZABLE.
-		std::vector<omcat::qlt_type3> T3(2);
-		CHECK(alg_d::build_product_game(G, 1, T3, {0, 1}, 1, 0)
-			.has_error());
 	}
-}
-
-// The deprecated ltl-alg D asks the data game first: the verdicts that
-// Algorithm D's gates once protected stay those of the default routing.
-TEST_SUITE("LTL(ABA) open points: ltl-alg D") {
 
 	// A single output slot would read o11 > 0 && o12 < 0 as Y > 0 && Y < 0.
-	TEST_CASE("ltl-alg D keeps two output streams apart"
+	TEST_CASE("two output streams are kept apart"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		for (const char* s : {
@@ -407,20 +356,15 @@ TEST_SUITE("LTL(ABA) open points: ltl-alg D") {
 		}) {
 			const std::string text = s;
 			CAPTURE(text);
-			auto control = op_realizable(s);
-			REQUIRE(control.has_value());
-			REQUIRE(control.value());
-			ltl_alg_scope alg("D");
 			auto r = op_realizable(s);
 			REQUIRE(r.has_value());
 			CHECK(r.value());
 		}
 	}
 
-	TEST_CASE("ltl-alg D does not realize a contradiction on a point"
+	TEST_CASE("a contradiction on a point is not realized"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		ltl_alg_scope alg("D");
 		auto r = op_realizable(
 			"F (o13[t]:qlt = {1}:qlt) && G (o13[t]:qlt != {1}:qlt).");
 		REQUIRE(r.has_value());
@@ -799,10 +743,10 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 			"State: 0\\n[t] 2\\nState: 1\\n[t] 3\\nState: 2\\n[0] 1\\n"
 			"State: 3\\n[t] 1\\n--END--\\n'\n"}});
 		auto ask = [] {
-			return alg_d::call_ltlsynt_game("G (d_0 | X d_0)", {},
+			return call_ltlsynt_game("G (d_0 | X d_0)", {},
 				{ "d_0" });
 		};
-		std::optional<result<alg_d::synth_game>> first, second;
+		std::optional<result<synth_game>> first, second;
 		std::thread([&] { first.emplace(ask()); }).join();
 		std::thread([&] { second.emplace(ask()); }).join();
 		REQUIRE(first.has_value());
@@ -1695,12 +1639,11 @@ TEST_SUITE("LTL(ABA) open points: sound abstraction") {
 
 TEST_SUITE("LTL(ABA) open points: initial memory") {
 
-	// The default path plays the steps before 0 with values of its own, and
-	// so does the data game the deprecated ltl-alg D asks first. On a step-0
-	// read of o[t-1] the two must agree, and a realizable verdict must be
-	// one run can execute.
-	TEST_CASE("ltl-alg D and the default path agree on a first step "
-		"reading the past" * doctest::skip(!ltlsynt_available()))
+	// The default path plays the steps before 0 with values of its own. On
+	// a step-0 read of o[t-1] a realizable verdict must be one run can
+	// execute, and an unrealizable one one no run starts.
+	TEST_CASE("the default path decides a first step reading the past "
+		"as a run executes it" * doctest::skip(!ltlsynt_available()))
 	{
 		for (const char* spec_text : {
 			"G (o111[t-1]:qlt = {1}:qlt) && F (o111[t]:qlt > {0}:qlt)",
@@ -1711,22 +1654,15 @@ TEST_SUITE("LTL(ABA) open points: initial memory") {
 		}) {
 			const std::string s = spec_text;
 			CAPTURE(s);
-			std::map<std::string, std::optional<bool>> verdict;
-			for (const char* alg : {"", "D"}) {
-				ltl_alg_scope scope(alg);
-				auto r = api<node_t>::realizable(s);
-				verdict[alg] = r.has_value()
-					? std::optional<bool>(r.value()) : std::nullopt;
-			}
-			REQUIRE(verdict[""].has_value());
-			CHECK(verdict["D"] == verdict[""]);
+			auto verdict = api<node_t>::realizable(s);
+			REQUIRE(verdict.has_value());
 			io_context<node_t> ctx;
 			auto nso = get_nso_rr<node_t>(ctx,
 				tau::get(s + ".").value_or(nullptr));
 			REQUIRE(nso.has_value());
 			auto i = interpreter<node_t>::make_interpreter(
 				nso.value().main->get(), ctx);
-			CHECK(i.has_value() == *verdict[""]);
+			CHECK(i.has_value() == verdict.value());
 			if (i.has_value()) CHECK(i.value().step().has_value());
 		}
 	}
@@ -1939,7 +1875,7 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 		"arena, and the error names the move")
 	{
 		auto game = [](size_t sys_next) {
-			alg_d::synth_game g;
+			synth_game g;
 			g.num_states = 2;
 			g.init = 0;
 			g.player = { 0, 1 };
@@ -1967,7 +1903,7 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 	// Each invariant of ltlsynt's games is named by its own error.
 	TEST_CASE("a game that breaks another invariant names it") {
 		auto base = [] {
-			alg_d::synth_game g;
+			synth_game g;
 			g.num_states = 2;
 			g.init = 0;
 			g.player = { 0, 1 };
@@ -1980,7 +1916,7 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 			g.acc_known = true;
 			return g;
 		};
-		auto text_of = [&](const alg_d::synth_game& g) {
+		auto text_of = [&](const synth_game& g) {
 			data_arena<node_t> a;
 			auto r = build_data_arena<node_t>(a, g, {});
 			CHECK_FALSE(r.has_value());
@@ -2067,7 +2003,7 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 			std::string& label = parity ? odd : even;
 			label += (label.empty() ? "" : " | ") + cube;
 		}
-		alg_d::synth_game g;
+		synth_game g;
 		g.num_states = 3;
 		g.init = 0;
 		g.player = { 0, 1, 1 };
@@ -2091,7 +2027,7 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 	TEST_CASE("a game whose parity condition is named Rabin 1 builds an "
 		"arena")
 	{
-		auto g = alg_d::parse_synth_game_hoa("HOA: v1\nStates: 2\n"
+		auto g = parse_synth_game_hoa("HOA: v1\nStates: 2\n"
 			"Start: 0\nAP: 1 \"p0\"\nacc-name: Rabin 1\n"
 			"Acceptance: 2 Fin(0) & Inf(1)\nspot-state-player: 0 1\n"
 			"controllable-AP: 0\n--BODY--\nState: 0\n[t] 1\nState: 1\n"

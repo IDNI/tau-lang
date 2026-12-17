@@ -17,6 +17,7 @@
 //   PWR-E-*   Edge cases
 //   PWR-P-*   AGM properties
 //   PWR-D-*   DeepSeek nontrivial
+//   PWR-AD-*  and_distribute below conjunction roots
 
 #include <algorithm>
 #include <vector>
@@ -1268,18 +1269,22 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 		}
 	}
 
-	TEST_CASE("[PWR-RC-10] the semantic fallback leaves a sound revision"
+	TEST_CASE("[PWR-RC-10] pwr-semantic has no effect"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		struct fallback_guard {
 			bool saved = pwr_semantic_fallback;
 			~fallback_guard() { pwr_semantic_fallback = saved; }
 		} guard;
-		pwr_semantic_fallback = true;
 		tref s = spec_main("(o1[t] = 0) until (o2[t] = 0).");
 		tref u = spec_main("(o1[t] = 1) release (o2[t] = 1).");
+		pwr_semantic_fallback = false;
+		tref off = revision_value(s, u);
+		pwr_semantic_fallback = true;
 		tref res = revision_value(s, u);
+		REQUIRE(off != nullptr);
 		REQUIRE(res != nullptr);
+		CHECK(tau::subtree_equals(res, off));
 		CHECK(is_realizable(res));
 		CHECK(entails(res, u));
 	}
@@ -1364,4 +1369,63 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 		tref res = revise_value(phi, psi, psi_f);
 		CHECK(get_temporal_op<node_t>(res) == temporal_op::SOMETIMES);
 	}
+}
+
+// ============================================================================
+// LS-1 — and_distribute must recurse below a conjunction root
+// ============================================================================
+//
+// `and_distribute` inspects only the ROOT operator, so a top-level `wff_and`
+// makes `get_temporal_op` return NONE and the whole formula comes back
+// unchanged.  `pointwise_revision_temporal` calls it once on the entire spec
+// BEFORE `gather_top_conjuncts`, and the interpreter feeds it exactly the
+// shape `G(∧ inners) ∧ (∧ rest)` produced by `unsqueeze_always` whenever any
+// non-always clause exists.  Result: whole G-blocks get revised or dropped
+// wholesale instead of per conjunct.
+
+TEST_SUITE("[LS-1: and_distribute below conjunction roots]") {
+
+	static size_t clause_count(tref fm) {
+		std::vector<tref> conjs;
+		gather_top_conjuncts<node_t>(fm, conjs);
+		return conjs.size();
+	}
+
+	// NOTE on the parentheses: `G X && Y` parses as `G (X && Y)` — the
+	// temporal quantifier scopes over the rest of the conjunction.  Without
+	// the explicit parens around each clause the root is an `always`, which
+	// and_distribute already handles, and the case tests nothing.
+	TEST_CASE("[PWR-AD-01] (G(a && b)) && (F c) splits the G block") {
+		tref fm = spec_main("(G (o1[t] = 0 && o2[t] = 0)) && (F (o3[t] = 1)).");
+		REQUIRE(fm != nullptr);
+		REQUIRE(clause_count(fm) == 2);       // G-block + F, undistributed
+		tref d = and_distribute<node_t>(fm);
+		REQUIRE(d != nullptr);
+		CHECK(clause_count(d) == 3);          // G(a), G(b), F(c)
+	}
+
+	TEST_CASE("[PWR-AD-02] a pure G root still distributes (regression)") {
+		tref fm = spec_main("G (o1[t] = 0 && o2[t] = 0).");
+		REQUIRE(fm != nullptr);
+		tref d = and_distribute<node_t>(fm);
+		REQUIRE(d != nullptr);
+		CHECK(clause_count(d) == 2);
+	}
+
+	TEST_CASE("[PWR-AD-03] nested conjunction roots distribute too") {
+		tref fm = spec_main("((G (o1[t] = 0 && o2[t] = 0)) && (G (o3[t] = 0))) "
+		               "&& (F (o4[t] = 1)).");
+		REQUIRE(fm != nullptr);
+		REQUIRE(clause_count(fm) == 3);
+		tref d = and_distribute<node_t>(fm);
+		REQUIRE(d != nullptr);
+		CHECK(clause_count(d) == 4);
+	}
+
+	TEST_CASE("[PWR-AD-04] a formula with nothing to distribute is unchanged") {
+		tref fm = spec_main("(G (o1[t] = 0)) && (F (o2[t] = 1)).");
+		REQUIRE(fm != nullptr);
+		CHECK(and_distribute<node_t>(fm) == fm);
+	}
+
 }

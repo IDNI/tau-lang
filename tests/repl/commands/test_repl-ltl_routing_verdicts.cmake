@@ -114,7 +114,7 @@ add_repl_test(ltl_routing-finite_negated_conjunction_realizable
 
 #
 # qlt: the procedures of the dense order, the data game over its order
-# types and the semantic revision.
+# types and the revision with the retired pwr-semantic on.
 #
 
 # Ten output propositions and one over the input: a constant output above 10
@@ -130,11 +130,9 @@ add_repl_test(ltl_routing-qlt_constant_output_beside_ten_propositions
 	"p10  :=  i1\\[t\\]:qlt < o1\\[t\\]:qlt\n.*[\r\n]REALIZABLE"
 	FAIL_REGEX "UNREALIZABLE|Error" NO_TRACE REQUIRES ltlsynt qlt)
 
-# With the semantic fallback of pointwise revision on, a clause the update
-# contradicts goes to the winning region over the order types, whose memory
-# slot reads the previous output. No region keeps such a clause beside the
-# update, so the update replaces it, as the syntactic revision does: a clause
-# over the previous output,
+# pwr-semantic is deprecated and has no effect: with it on, a clause the
+# update contradicts is revised by the default fast-mode revision, and the
+# update replaces it: a clause over the previous output,
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_over_the_previous_output
 	"o1\\[1\\] := -1\n.*Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t-1\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 2\n"
 	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G (o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nq\\nq\\n"
