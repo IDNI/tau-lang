@@ -1014,6 +1014,13 @@ result<void> tau_term_as_specification(tref term) {
 		{{label::value, truncate_for_message(tau::get(term).to_str())}});
 }
 
+template <NodeType node>
+result<program_set_compiled<node>> compile_program_set(
+	const program_set_expr<node>& e)
+{
+	return compile_program_set<node>(e, {});
+}
+
 /** @internal @copydoc compile_program_set @endinternal */
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(

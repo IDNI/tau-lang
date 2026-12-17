@@ -281,7 +281,12 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e,
-	const std::vector<std::pair<std::string, size_t>>& inputs = {});
+	const std::vector<std::pair<std::string, size_t>>& inputs);
+
+/// @p e over the inputs its own literals read.
+template <NodeType node>
+result<program_set_compiled<node>> compile_program_set(
+	const program_set_expr<node>& e);
 
 } // namespace idni::tau_lang
 
