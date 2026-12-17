@@ -1,0 +1,13 @@
+// a Ub: the U touches the name b at block level, where TLSF reads Ub as one name
+// (also two formulas without their ';'); the glued operator is named first.
+INFO {
+  TITLE:       "operator against a name in a block, right"
+  DESCRIPTION: "an operator letter without a space beside a name"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { a; b; }
+  OUTPUTS { g; }
+  GUARANTEE { a Ub; }
+}
