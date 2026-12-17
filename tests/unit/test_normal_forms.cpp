@@ -331,6 +331,42 @@ TEST_SUITE("normal forms: onf") {
 		CHECK( tau::get(result).find_top(is<node_t, tau::wff_ex>) != nullptr );
 	}
 
+	// onf_subformula used to rewrite only the first equation found in a
+	// clause, and nothing at all when that equation did not mention the
+	// variable.  Every equation mentioning the variable must be rewritten.
+	TEST_CASE("equation without the variable does not block a later equation") {
+		tref x = build_variable<node_t>("x", tau_type_id<node_t>());
+		tref fm = get_nso_rr("y = 0 && x | z = 0.").value().main->get();
+		auto result_r = onf<node_t>(fm, x);
+		REQUIRE(result_r.has_value());
+		CHECK(tau::get(result_r.value()).to_str()
+			!= tau::get(fm).to_str());
+	}
+
+	// Control: the equation mentioning the variable comes first, which was
+	// already handled before.
+	TEST_CASE("equation with the variable first is rewritten") {
+		tref x = build_variable<node_t>("x", tau_type_id<node_t>());
+		tref fm = get_nso_rr("x | z = 0 && y = 0.").value().main->get();
+		auto result_r = onf<node_t>(fm, x);
+		REQUIRE(result_r.has_value());
+		CHECK(tau::get(result_r.value()).to_str()
+			!= tau::get(fm).to_str());
+	}
+
+	TEST_CASE("all equations mentioning the variable are rewritten") {
+		tref x = build_variable<node_t>("x", tau_type_id<node_t>());
+		tref fm = get_nso_rr("x | y = 0 && x | z = 0.").value().main->get();
+		auto result_r = onf<node_t>(fm, x);
+		REQUIRE(result_r.has_value());
+		std::string s = tau::get(result_r.value()).to_str();
+		for (const char* eq : { "x | y = 0.", "x | z = 0." }) {
+			std::string e = tau::get(
+				get_nso_rr(eq).value().main->get()).to_str();
+			CHECK(s.find(e) == std::string::npos);
+		}
+	}
+
 	// The bf_neq loop of onf_subformula: a `!=` atom mentioning the onf
 	// variable is rebuilt as the order-constraint pair
 	// bf_nlteq(f_0, x) || bf_nlteq(x, f_1), which the downstream
