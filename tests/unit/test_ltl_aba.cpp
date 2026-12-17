@@ -4874,6 +4874,21 @@ TEST_SUITE("Data game strategy") {
 		}
 	}
 
+	// The window oracle checks every strategy path of W edges; a path
+	// shares its guards with many others, and each guard label is
+	// prepared once.
+	TEST_CASE("the window oracle prepares each guard label once") {
+		tref fm = spec_main("(((o1[t]:sbf = i2[t-1]:sbf) until "
+			"(o2[t]:sbf = {X | (Y & Z)}:sbf)) since "
+			"(i1[t-2]:sbf = {Z}:sbf)) until (o1[t]:sbf = 1).");
+		REQUIRE(fm != nullptr);
+		window_oracle_paths_checked = window_oracle_guards_prepared = 0;
+		CHECK(realizable(fm));
+		CHECK(window_oracle_paths_checked > 0);
+		// before, every edge of every path was prepared again
+		CHECK(window_oracle_guards_prepared < window_oracle_paths_checked);
+	}
+
 	// Over the default type the goal asks for a value other than 0, 1 and
 	// the input: the strategy's code of it is a value none of the window
 	// holds.
