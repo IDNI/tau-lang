@@ -707,6 +707,75 @@ TEST_SUITE("repl input") {
 		CHECK( err.str().find("a command holds a NUL byte")
 			!= std::string::npos );
 	}
+
+	TEST_CASE("a parse error quotes a character outside ASCII whole") {
+		// the parser's report of `é` (C3 A9) quotes its first byte alone
+		// and ends the excerpt with it
+		const std::string msg =
+			"Syntax Error: Unexpected '\xC3' at 1:1 (1): \xC3";
+		CHECK( visible_utf8(parse_error_in_characters(msg, "\xC3\xA9",
+			1, 1, 0)) == "Syntax Error: Unexpected '\xC3\xA9' at 1:1 (1): "
+			"\xC3\xA9" );
+		// a byte that starts no character is written as \xNN
+		CHECK( visible_utf8(parse_error_in_characters(msg, "\xC3x",
+			1, 1, 0)) == "Syntax Error: Unexpected '\\xc3' at 1:1 (1): "
+			"\\xc3" );
+		// a surrogate, encoded, is no character either
+		CHECK( visible_utf8(parse_error_in_characters(
+			"Syntax Error: Unexpected '\xED' at 1:1 (1): \xED",
+			"\xED\xA0\x80", 1, 1, 0)) == "Syntax Error: Unexpected "
+			"'\\xed' at 1:1 (1): \\xed" );
+	}
+
+	TEST_CASE("a parse error counts its column and offset in characters") {
+		// the parser counts bytes: `@` after `é ` is at byte column 4
+		CHECK( parse_error_in_characters(
+			"Syntax Error: Unexpected '@' at 1:4 (4): \xC3\xA9 @",
+			"\xC3\xA9 @", 1, 4, 3)
+			== "Syntax Error: Unexpected '@' at 1:3 (3): \xC3\xA9 @" );
+		// on a later line the parser counts from the line feed before it
+		CHECK( parse_error_in_characters(
+			"Syntax Error: Unexpected '@' at 2:5 (6): \n\xC3\xA9 @",
+			"x\n\xC3\xA9 @", 2, 5, 5)
+			== "Syntax Error: Unexpected '@' at 2:4 (5): \n\xC3\xA9 @" );
+		// an ASCII line's report is the parser's, byte for byte
+		const std::string ascii =
+			"Syntax Error: Unexpected ';' at 1:6 (6): sat T;";
+		CHECK( parse_error_in_characters(ascii, "sat T;", 1, 6, 5)
+			== ascii );
+		// a report of another shape is left as it is
+		CHECK( parse_error_in_characters("other", "\xC3\xA9", 1, 1, 0)
+			== "other" );
+	}
+
+	TEST_CASE("visible_utf8 writes a control byte and a broken byte as \\xNN") {
+		CHECK( visible_utf8(std::string("a\x16") + "b\tc\n\r\x7F")
+			== "a\\x16b\tc\n\r\\x7f" );
+		CHECK( visible_utf8("\xF0\x9F\x98\x80 \xE2\x80\x94")
+			== "\xF0\x9F\x98\x80 \xE2\x80\x94" );
+		// an overlong form, a cut sequence, a lone continuation byte
+		CHECK( visible_utf8("\xC0\xAF \xE2\x80 \x80")
+			== "\\xc0\\xaf \\xe2\\x80 \\x80" );
+	}
+
+	TEST_CASE("a REPL line keeps a Ctrl-V byte and reports it") {
+		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
+		auto& defs = definitions<node_t>::instance();
+		defs.clear();
+		std::ostringstream out, err;
+		repl_t::options o;
+		o.status = o.colors = o.print_benchmarks = false;
+		o.debug_repl = false;
+		o.severity = boost::log::trivial::error;
+		{
+			repl_t re(o, out, err);
+			// it was dropped, and the line defined p
+			re.eval("p(X) := X\x16 = 0.");
+		}
+		CHECK( defs.get_sym_defs().size() == 0 );
+		CHECK( err.str().find("Unexpected '\\x16'") != std::string::npos );
+		defs.clear();
+	}
 }
 
 // AP2-1: interpreter::step() calls maybe_gc(), and bintree<node>::gc()
