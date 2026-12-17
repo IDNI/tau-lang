@@ -293,6 +293,19 @@ concept ba_has_modular_bits = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::modular_value(t, c) }
 			-> std::convertible_to<std::optional<uint64_t>>; };
 
+/// The type @p t has finitely many values, which @p BA lists in a fixed
+/// order: `first_value(t)` is the first, as a bf constant, and
+/// `next_value(t, c)` the one after the value @p c it listed, nullptr after
+/// the last; nullopt when @p c is no value it lists. A type whose algebra
+/// lacks the capability, or for which first_value is nullptr, is not listed.
+template <typename Node, typename BA>
+concept ba_has_value_enumeration = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t, tref c) {
+		{ ba_descriptor<BA, Node>::first_value(t) }
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::next_value(t, c) }
+			-> std::convertible_to<std::optional<tref>>; };
+
 /// decide_closed decides a closed formula over the type whatever its
 /// quantifier prefix, with no quantifier eliminated first: true when it
 /// holds, false when not, nullopt when undecided (the formula not the
