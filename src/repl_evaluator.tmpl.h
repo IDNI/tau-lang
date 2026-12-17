@@ -3408,13 +3408,6 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	clear_left_after_limit<node>();
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
-		// incomplete value: return 2 so more lines accumulate (multiline)
-		if (!run_abort_ && pending->kind == pending_request::stream_value
-			&& stream_value_incomplete(src, pending->type_tree))
-					return idni::diagnostics::result<int>(2);
-		auto req = *pending;
-		pending.reset();
-		error = false;
 		// q or quit, with spaces around it and the period that ends a
 		// command
 		const bool quit_answer = [&src] {
@@ -3433,12 +3426,30 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		// as "end the run" here too. Without this, a piped script has no
 		// way to leave an always-constrained tuple run: q would be fed to
 		// the wire parser, rejected, and re-prompted until end-of-file.
-		// Plain streams are untouched -- there a bare q could be a value.
+		// A plain stream is in the same place when its type does not read
+		// the word as a value (a bitvector, a specification of type tau):
+		// it was refused and asked again, and every later line of a script
+		// was taken for a value. There q ends the run as well. Where the
+		// type reads it as a value (the sbf variable q), it stays the value.
+		auto no_value_of = [&src](tref type_tree) {
+			return !type_tree || !ba_constants<node>::get_input(src,
+				type_tree).has_value();
+		};
+		// incomplete value: return 2 so more lines accumulate (multiline);
+		// a q or quit that ends the run is never one: a bare `quit` is a
+		// prefix of a tau spec (`quit = 0`) and would wait for more lines
+		if (!run_abort_ && pending->kind == pending_request::stream_value
+			&& !(quit_answer && no_value_of(pending->type_tree))
+			&& stream_value_incomplete(src, pending->type_tree))
+					return idni::diagnostics::result<int>(2);
+		auto req = *pending;
+		pending.reset();
+		error = false;
 		bool stop = run_abort_
-			|| ((req.kind == pending_request::continue_or_quit
-				|| (req.kind == pending_request::stream_value
-					&& !req.type_tree))
-				&& quit_answer);
+			|| (quit_answer
+				&& (req.kind == pending_request::continue_or_quit
+					|| (req.kind == pending_request::stream_value
+						&& no_value_of(req.type_tree))));
 		if (!run_abort_ && !stop
 			&& req.kind == pending_request::stream_value)
 		{
@@ -3969,6 +3980,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "with no formula continue the stored one. `N step` (singular) also works.\n"
 		<< "a step that fails, for instance on an output that cannot be written,\n"
 		<< "ends the run and prints the error.\n"
+		<< "\n"
+		<< "at the prompt of a console input (`i1[0] : bv[8] := `) `q` or `quit` ends\n"
+		<< "the run, unless the type of the stream reads the word as a value (an sbf\n"
+		<< "variable). at `continue? [Enter]/[q]` an empty line runs the next step\n"
+		<< "and `q` ends the run.\n"
 		<< "\n";
 		break;
 	case tau::stop_sym: out
