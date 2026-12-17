@@ -316,6 +316,23 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		CHECK(hd::infer_dim(hsb::mk_not(hs_ref({0.0, 0.0, 1.0}, -1.0))) == 3);
 	}
 
+	// Each level reads the one below it twice, so the formula has 2^40 paths
+	// to its bottom but 121 nodes: a walk that does not remember the nodes
+	// it has read would not end.
+	TEST_CASE("infer_dim: a formula that shares its subtrees is read once "
+		"per node" * doctest::timeout(20))
+	{
+		tref t = hs_ref({0.0, 0.0, 1.0}, -1.0);
+		for (int k = 0; k < 40; ++k)
+			t = hsb::mk_or(
+				hsb::mk_and(t, hs_ref({1.0}, -double(k))),
+				hsb::mk_and(t, hs_ref({-1.0}, double(k) + 0.5)));
+		CHECK(hd::infer_dim(t) == 3);
+		// control: a small shared formula keeps its dimension
+		tref a = hs_ref({1.0, 2.0}, -1.0);
+		CHECK(hd::infer_dim(hsb::mk_and(a, hsb::mk_or(a, a))) == 2);
+	}
+
 	TEST_CASE("find_feasible_point: no constraint is the origin") {
 		auto pt = hd::find_feasible_point({}, 2);
 		REQUIRE(pt.has_value());

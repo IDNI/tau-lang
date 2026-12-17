@@ -6,6 +6,8 @@
 #include "boolean_algebras/hsb/hsb.h"
 #include "global_limits.h"
 
+#include <unordered_set>
+
 namespace idni::tau_lang {
 
 // =============================================================================
@@ -364,22 +366,32 @@ inline tref to_nnf(tref root) {
 	return post_order<hsb_node>(root).apply_unique(f);
 }
 
-/// Infer ambient dimension from the formula tree: the largest dimension of a
-/// halfspace in it, 0 when it has none.
-inline size_t infer_dim(tref n) {
-	if (!n) return 0;
+/// The largest halfspace dimension below @p n; each node is read once, so a
+/// formula that shares subtrees (a DAG) costs its node count, not its number
+/// of paths. @p seen holds the nodes already read: the maximum does not
+/// depend on the order or the number of times a node is visited.
+inline size_t infer_dim_seen(tref n, std::unordered_set<tref>& seen) {
+	if (!n || !seen.insert(n).second) return 0;
 	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
 	switch (k) {
 	case hsb::kind::halfspace:
 		return hsb_halfspace_pool::get(hsb_tree::get(n).value.data).dimension();
 	case hsb::kind::and_:
-	case hsb::kind::or_:
-		return std::max(infer_dim(hsb_tree::get(n).first()),
-		                infer_dim(hsb_tree::get(n).second()));
+	case hsb::kind::or_: {
+		const size_t l = infer_dim_seen(hsb_tree::get(n).first(), seen);
+		return std::max(l, infer_dim_seen(hsb_tree::get(n).second(), seen));
+	}
 	case hsb::kind::not_:
-		return infer_dim(hsb_tree::get(n).first());
+		return infer_dim_seen(hsb_tree::get(n).first(), seen);
 	default: return 0;
 	}
+}
+
+/// Infer ambient dimension from the formula tree: the largest dimension of a
+/// halfspace in it, 0 when it has none.
+inline size_t infer_dim(tref n) {
+	std::unordered_set<tref> seen;
+	return infer_dim_seen(n, seen);
 }
 
 } // namespace detail
