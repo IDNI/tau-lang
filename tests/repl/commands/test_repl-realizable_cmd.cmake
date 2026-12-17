@@ -222,7 +222,7 @@ add_repl_test(realizable_cmd-qlt-always_positive_sometimes_below_one_sat "realiz
 add_repl_test(realizable_cmd-qlt-always_half_conflicts_sometimes_above_three_quarter_unsat "realizable (always o1[t]:qlt = {1/2}:qlt) && (sometimes o1[t]:qlt > {3/4}:qlt)." ": F")
 add_repl_test(realizable_cmd-qlt-strictly_increasing_sat "realizable (always o1[t]:qlt > o1[t-1]:qlt)." ": T")
 
-# qlt shapes the T_3 encoding of the removed Algorithm D could not represent,
+# qlt shapes a T_3 encoding with one output and one input slot cannot hold,
 # decided by the default path. The direction of a stream is its declaration,
 # not its first letter.
 add_repl_test(realizable_cmd-qlt-fast_path-outputs_named_i_sat "ia:qlt := out console. ib:qlt := out console. realizable F(ia[t]:qlt > {0}:qlt && ib[t]:qlt < {0}:qlt)." ": T" REQUIRES ltlsynt)

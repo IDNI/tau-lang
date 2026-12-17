@@ -4136,8 +4136,8 @@ TEST_SUITE("[qlt order types: default path verdicts]") {
         CHECK(realizable(fm));
     }
 
-    // The verdicts the removed Algorithm D's tests stated, decided by the
-    // default path; the always conjuncts are flattened, as a spec's are.
+    // More qlt verdicts of the default path, over constants, inputs and
+    // lookbacks; the always conjuncts are flattened, as a spec's are.
     static bool realizable_spec(const char* src) {
         tref fm = spec_main(src);
         REQUIRE(fm != nullptr);

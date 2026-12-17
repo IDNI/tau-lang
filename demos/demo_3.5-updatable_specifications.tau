@@ -46,22 +46,17 @@ always o1[t] = 0
 # step
 q
 
-# Two options guard the revision. spec-size-warn warns when an updated
-# specification prints longer than the given number of characters (0 is off),
-# and pwr-semantic, deprecated (turning it on warns once; the default fast-mode
-# revision is the supported one), enables the semantic fallback of the
-# temporal revision. The
-# updated specification below prints 21 characters, so a threshold of 10
+# One option guards the revision: spec-size-warn warns when an updated
+# specification prints longer than the given number of characters (0 is off).
+# The updated specification below prints 21 characters, so a threshold of 10
 # makes the warning show after it:
 
 set spec-size-warn 10
-set pwr-semantic on
 run u[0] = i1[0]
 always o1[t] = 1
 # step
 q
 set spec-size-warn 0
-set pwr-semantic off
 
 # Alongside u there is a special input stream named this. It is never asked
 # from the user: at each step, the specification currently running is written

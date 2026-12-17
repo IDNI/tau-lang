@@ -114,7 +114,7 @@ add_repl_test(ltl_routing-finite_negated_conjunction_realizable
 
 #
 # qlt: the procedures of the dense order, the data game over its order
-# types and the semantic revision.
+# types and the revision with the retired pwr-semantic on.
 #
 
 # Ten output propositions and one over the input: a constant output above 10
