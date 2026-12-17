@@ -2294,10 +2294,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		}
 		std::stringstream ss;
 		ss << "the set of programs of " << tau::get(element_term(x))
-			<< " depends on the "
-			"value of an uninterpreted constant it reads together "
-			"with streams; this condition on the constant is not "
-			"supported yet";
+			<< " " << messages::tau_constant_condition_refused;
 		if (!why.empty()) ss << ": " << why;
 		if (keep_refusal) {
 			pin_decided_key<node>(refusal_key);

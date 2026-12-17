@@ -58,6 +58,10 @@ struct messages {
 		= "an intersection of tau constants whose specifications start at "
 		  "different steps is decided with the start of each kept, and "
 		  "its program-set expression is refused";
+	static constexpr sv tau_constant_condition_refused
+		= "depends on the value of an uninterpreted constant it reads "
+		  "together with streams; this condition on the constant is not "
+		  "supported yet";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv built_value_failed_its_check = "The value the "
@@ -200,14 +204,19 @@ void note_pending_nested_tau_refusal(result<T>&& r) {
 }
 
 /// @brief The message of the tau constant refusal waiting in
-/// @ref pending_report, if one does (names_tau_constant_refusal); its lines
-/// are then marked printed, as the caller's own error carries the message
-/// in their place.
+/// @ref pending_report, if one does (names_tau_constant_refusal), or of the
+/// refusal of a condition on an uninterpreted constant that a tau constant
+/// reads (messages::tau_constant_condition_refused), which the comparison
+/// hooks leave there when they keep the atom; its lines are then marked
+/// printed, as the caller's own error carries the message in their place.
 inline std::optional<std::string> take_nested_tau_refusal_message() {
 	std::optional<std::string> msg;
 	for (auto& n : pending_report().nodes())
 		if (diag::is_error(n.tag)
-			&& names_tau_constant_refusal(pending_report().str(n.key)))
+			&& (names_tau_constant_refusal(pending_report().str(n.key))
+				|| pending_report().str(n.key).find(
+					messages::tau_constant_condition_refused)
+						!= std::string::npos))
 		{
 			if (!msg) msg = std::string(pending_report().str(n.key));
 			n.printed = true;
@@ -447,9 +456,11 @@ inline void hide_step_pause(const report& rep) {
 /// undecided would print an UNKNOWN line before it. The line stays in the
 /// report, where a reprint shows it; the attempt's other lines still print.
 /// @param rep The report of the attempt.
-inline void hide_superseded_unknowns(const report& rep) {
+/// @param from The first node of @p rep that the attempt wrote, when the
+///        report holds lines before it.
+inline void hide_superseded_unknowns(const report& rep, size_t from = 0) {
 	const auto& nodes = rep.nodes();
-	for (size_t i = 0; i < nodes.size(); ++i)
+	for (size_t i = from; i < nodes.size(); ++i)
 		if ((diag::is_error(nodes[i].tag) || diag::is_warning(nodes[i].tag))
 			&& rep.str(nodes[i].key).starts_with("UNKNOWN"))
 				nodes[i].printed = true;
