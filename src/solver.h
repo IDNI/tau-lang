@@ -59,6 +59,17 @@ inline size_t unbuilt_value_hits = 0;
 template <NodeType node>
 trefs point_variables(tref fm, size_t untyped_as = 0);
 
+/// For tests: the overlap tests of `atomless_choose_value` that built and
+/// reduced the intersection of their operands to ask whether it is 0, and
+/// those decided on its BDD of the operands' atoms instead (only inside a
+/// run's step or update, where the constants an element reads are free).
+inline size_t overlap_intersections_built = 0;
+inline size_t overlap_bdd_decisions = 0;
+/// For tests: decide each overlap test both ways and count the answers
+/// that differ in `overlap_bdd_disagreements`; the built one is used.
+inline bool check_overlap_bdd = false;
+inline size_t overlap_bdd_disagreements = 0;
+
 /**
  * @brief Finds a ground solution for the given equality.
  *

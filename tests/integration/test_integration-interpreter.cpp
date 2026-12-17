@@ -1809,3 +1809,59 @@ TEST_SUITE("with inputs and outputs") {
 #endif // TAU_PACK_HAS_BA_BV
 
 }
+
+// A step over tau values chooses an output by testing which of its
+// candidate parts overlap. The values are formulas over parameters, and
+// these tests are decided on their atoms, with no intersection built.
+TEST_SUITE("overlap tests of tau values") {
+
+	struct run_result {
+		strings out;
+		size_t built, decided, disagreements;
+	};
+
+	static run_result run_steps(const strings& inputs, bool check) {
+		auto spec = spec_or_fail("always (o1[t] != o1[t-1] && o1[t] != 0 "
+			"&& o1[t] != 1 && o1[t] != i1[t]).");
+		io_context<node_t> ctx;
+		ctx.add_input("i1", tau_type_id<node_t>(),
+			std::make_shared<vector_input_stream>(inputs));
+		auto o1 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o1);
+		const size_t saved = max_constant_size;
+		max_constant_size = 0;
+		check_overlap_bdd = check;
+		overlap_intersections_built = overlap_bdd_decisions
+			= overlap_bdd_disagreements = 0;
+		auto maybe_i = run<node_t>(spec, ctx, inputs.size() + 1);
+		check_overlap_bdd = false;
+		max_constant_size = saved;
+		CHECK( maybe_i.has_value() );
+		return { o1->get_values(), overlap_intersections_built,
+			overlap_bdd_decisions, overlap_bdd_disagreements };
+	}
+
+	TEST_CASE("the overlap tests of a run build no intersection") {
+		const strings in{ "<:a1> != 0", "<:a2> != 0", "<:a3> != 0" };
+		auto r = run_steps(in, false);
+		CHECK( r.out.size() == 4 );
+		CHECK( r.decided > 0 );
+		CHECK( r.built == 0 );
+	}
+
+	// Decided both ways, the answers agree; built every time, as before,
+	// the run makes as many intersections as it has tests.
+	TEST_CASE("the atoms decide as the built intersections do") {
+		for (const strings& in : { strings{ "<:a1> != 0", "<:a2> != 0",
+				"<:a3> != 0" },
+			strings{ "<:a1> != 0", "<:a1> != 0", "<:a1> != 0" },
+			strings{ "<:a1> = 0", "<:a2> != 0 && <:a1> = 0",
+				"<:a2> = 0 || <:a3> != 0" } })
+		{
+			auto r = run_steps(in, true);
+			CHECK( r.disagreements == 0 );
+			CHECK( r.built >= r.decided );
+			CHECK( r.decided > 0 );
+		}
+	}
+}
