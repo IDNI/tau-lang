@@ -48,6 +48,25 @@ add_repl_test(global_limits-time_until
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60
 	FLAGS --time-limit 2 REQUIRES bv)
 
+# A run expands the definitions of its specification before its setup, and
+# that expansion is under the limits too. The arguments of the two calls in
+# each member differ from each other and from those of every other call
+# (a sum and a product of the arguments before them: no construction hook
+# folds them, as it folds x & x' or x''), so the expansion of the n-th
+# member holds 2^n distinct calls and a limit of 1 s stops the expansion of
+# f[40], as it stops the same formula under `sat`. Without the limit it runs
+# until the timeout of the case. A small member under the same limit is
+# expanded and run.
+set(_family "f[0](x:bv[8],y:bv[8]) := x. f[n](x:bv[8],y:bv[8]) := f[n-1](x + y, x) + f[n-1](x, x * y).")
+add_repl_test(global_limits-time_run_expansion
+	"set time-limit 1. ${_family} run 1 steps always f[40](o1[t]:bv[8], o2[t]:bv[8]) = {0}:bv[8]"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "o1\\[0\\] :=|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+add_repl_test(global_limits-time_run_expansion_small
+	"set time-limit 1. ${_family} run 1 steps always f[1](o1[t]:bv[8], o2[t]:bv[8]) = {0}:bv[8]"
+	"o1\\[0\\] :=" NO_TRACE
+	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+
 # Reading a command counts in its time limit. The parser's time grows faster
 # than the square of the number of conjuncts: it reads this conjunction of
 # 320 disequalities in 8 s and more on a fast core in an optimized build (120
