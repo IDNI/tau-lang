@@ -222,6 +222,15 @@ tref get_hook<node>::wff_equiv([[maybe_unused]] const node& v, const tref* ch,
 		HOOK_LOGGING(applied("! $X <-> $X ::= F.");)
 		return bare_wff_F<node>(r);
 	}
+	// A chain of `<->` and `^^`, flattened (hooks_detail::parity_rewrite):
+	// the expansion reads both operands twice, so a flat chain of n
+	// operands would otherwise expand to about 2^n leaves.
+	if (auto p = hooks_detail::parity_rewrite<node>(arg1_fm(ch).get(),
+		arg2_fm(ch).get(), true))
+	{
+		HOOK_LOGGING(applied("$X <-> $Y ::= parity of the chain.");)
+		return tau::get(*p, r);
+	}
 	return tau::get(tau::build_wff_equiv(arg1_fm(ch).get(), arg2_fm(ch).get()), r);
 }
 
