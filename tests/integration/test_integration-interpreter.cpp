@@ -22,7 +22,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 		std::string in_file = random_file(".in");
 		{
 			std::ofstream f(in_file);
-			f << "o1[t] = 1.\n" << "o2[t] = 1.\n" << "o3[t] = 1.\n";
+			f << "always o1[t] = 1.\n" << "always o2[t] = 1.\n" << "always o3[t] = 1.\n";
 		}
 		// The parse must see the ctx for the spec's file() definition to
 		// register its stream (see the ADT file-stream test).
@@ -59,7 +59,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 			std::ofstream f(in_file);
 			// Only the middle step performs a (spec-changing) update;
 			// a T proposal changes nothing and skips the rebuild.
-			f << "T.\n" << "o2[t] = 1.\n" << "T.\n";
+			f << "T.\n" << "always o2[t] = 1.\n" << "T.\n";
 		}
 		io_context<node_t> ctx;
 		std::string sample = "i1 : tau := in file(\"" + in_file + "\").\n"
@@ -206,7 +206,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 		}
 		{
 			std::ofstream f(upd_in);
-			f << "T.\n" << "o2[t] = 1.\n" << "T.\n";
+			f << "T.\n" << "always o2[t] = 1.\n" << "T.\n";
 		}
 		io_context<node_t> ctx;
 		std::string sample = "type Point = {a: sbf, b: sbf}.\n"
@@ -255,7 +255,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 		ctx.add_output("q", tau_type_id<node_t>(), q);
 		ctx.add_input("i1", tau_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(
-				strings{ "T.", "o2[t] = 1.", "T." }));
+				strings{ "T.", "always o2[t] = 1.", "T." }));
 		ctx.add_output("u", tau_type_id<node_t>(),
 			std::make_shared<vector_output_stream>());
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
@@ -338,7 +338,7 @@ TEST_SUITE("Execution") {
 	TEST_CASE("u[t] = i1[t]: dec_seq") {
 		auto spec = spec_or_fail("always (u[t] = i1[t]).");
 		strings i1_values = {
-			"F", "o1[t] = o1[t-1]&i2[t] && o1[0] = 1", "F", "F", "F", "F"
+			"F", "always (o1[t] = o1[t-1]&i2[t] && o1[0] = 1)", "F", "F", "F", "F"
 		};
 		strings i2_values = {
 			"<:x> = 0", "<:y> = 0", "<:z> = 0"
@@ -383,7 +383,7 @@ TEST_SUITE("Execution") {
 		auto spec = spec_or_fail(
 			"always (u[t] = i1[t] && o1[2] = { <:x> = 0 } && o2[1] = { <:y> = 0 }).");
 		strings i1_values = {
-			"F", "F", "o3[t] = o1[-1] & o2[-2]", "F", "F"
+			"F", "F", "always o3[t] = o1[-1] & o2[-2]", "F", "F"
 		};
 		std::vector<strings> u_expected = {
 			{ "F" }, { "F" }, {
@@ -477,7 +477,7 @@ TEST_SUITE("Execution") {
 	TEST_CASE("u[t] = i1[t]: spec_replace") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
-			"F", "o1[t] = 1", "F", "F"
+			"F", "always o1[t] = 1", "F", "F"
 		};
 		strings u_expected = {
 			"F", "always o1[t]:tau' = 0", "F", "F"
@@ -513,7 +513,7 @@ TEST_SUITE("Execution") {
 		auto spec = spec_or_fail(
 			"always (u[t] = i1[t] && o2[t] = 0 && o3[t] = 0).");
 		strings i1_values = {
-			"F", "o2[t] = 0 && o3[t] = 0", "F", "F"
+			"F", "always (o2[t] = 0 && o3[t] = 0)", "F", "F"
 		};
 		std::vector<strings> u_expected = {
 			{ "F" }, {
@@ -545,7 +545,7 @@ TEST_SUITE("Execution") {
 	TEST_CASE("u[t] = i1[t]: implied_update") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
-			"F", "o1[t] = 0", "F", "F"
+			"F", "always o1[t] = 0", "F", "F"
 		};
 		strings u_expected = {
 			"F", "always o1[t]:tau = 0", "F", "F"
@@ -678,7 +678,7 @@ TEST_SUITE("Execution") {
 		auto spec = spec_or_fail(
 			"always (u[t] = i1[t] && o1[t] = o1[t-1] && o1[0] = 0).");
 		strings i1_values = {
-			"F", "o1[t] = 1", "F", "F"
+			"F", "always o1[t] = 1", "F", "F"
 		};
 		// The lookback delays outputs by one step, so the update fed
 		// at step 2 lands at print index 2 and o1 flips one step
@@ -739,7 +739,7 @@ TEST_SUITE("Execution") {
 	TEST_CASE("this_stream") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && this[t] = o1[t]).");
 		strings i1_values = {
-			"o2[t] = 0", "F", "o3[t] = 0", "F"
+			"always o2[t] = 0", "F", "always o3[t] = 0", "F"
 		};
 		strings u_expected = {
 			"always o2[t]:tau = 0", "F", "always o3[t]:tau = 0", "F"
@@ -774,8 +774,8 @@ TEST_SUITE("Execution") {
 	TEST_CASE("u[t] = i1[t]: merge_parts_with_alternatives") {
 		auto spec = spec_or_fail("always (u[t] = i1[t]"
 			" && i2[t] & o2[t]' = 0 && i3[t] & o3[t]' = 0).");
-		strings i1_values = { "F", "o2[t] = 0", "o3[t] = 0",
-			"o2[t] = o3[t]", "F" };
+		strings i1_values = { "F", "always o2[t] = 0", "always o3[t] = 0",
+			"always o2[t] = o3[t]", "F" };
 		strings i2_values = { "F", "F", "F", "F", "F" };
 		strings i3_values = { "F", "F", "F", "F", "F" };
 		io_context<node_t> ctx;
@@ -823,7 +823,7 @@ TEST_SUITE("Execution") {
 	// they do not.
 	TEST_CASE("u[t] = i1[t]: factored_fallback_storage") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
-		strings i1_values = { "F", "o1[t] = 0", "F", "F" };
+		strings i1_values = { "F", "always o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F" };
 		// Pre-update o1 covers i2; post-update the S∧U alternative
 		// (i2 <= o1 && o1 = 0, i.e. o1 = 0 && i2 = 0) fires at step 3
@@ -864,8 +864,8 @@ TEST_SUITE("Execution") {
 	// conflicting update.
 	TEST_CASE("u[t] = i1[t]: additive_revision_growth") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = i2[t]).");
-		strings i1_values = { "F", "o1[t] = 1", "F", "o1[t] = i2[t]'",
-			"F", "o1[t] = 1", "F", "F" };
+		strings i1_values = { "F", "always o1[t] = 1", "F", "always o1[t] = i2[t]'",
+			"F", "always o1[t] = 1", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F", "F", "T", "F", "F" };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -895,8 +895,8 @@ TEST_SUITE("Execution") {
 	// its eight steps.
 	TEST_CASE("u[t] = i1[t]: every revision alternative is kept") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
-		strings i1_values = { "F", "o1[t] = 0", "F", "o1[t] = i2[t]'",
-			"F", "o1[t] = 0", "F", "F" };
+		strings i1_values = { "F", "always o1[t] = 0", "F", "always o1[t] = i2[t]'",
+			"F", "always o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F", "F", "T", "F", "F" };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -937,7 +937,7 @@ TEST_SUITE("Execution") {
 			interpreter<node_t>::gc_growth_factor = growth;
 			auto spec = spec_or_fail(
 				"always (u[t] = i1[t] && o1[t] = 0).");
-			strings i1_values = { "F", "o1[t] = 0", "F", "F" };
+			strings i1_values = { "F", "always o1[t] = 0", "F", "F" };
 			io_context<node_t> ctx;
 			auto i1 = std::make_shared<vector_input_stream>(
 				i1_values);
@@ -1011,7 +1011,7 @@ TEST_SUITE("Execution") {
 	TEST_CASE("u[t] = i1[t]: not_any_always_replacement") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
-			"F", "F o1[t] = 1", "F", "o1[t] = 1", "F"
+			"F", "F o1[t] = 1", "F", "always o1[t] = 1", "F"
 		};
 		strings u_expected = {
 			"F", "F o1[t]:tau' = 0", "F",

@@ -19,7 +19,7 @@ namespace {
 // spec: o1[t] = 0; update: o2[t] = 0.  Result: both clauses preserved.
 TEST_CASE("pwr/path1: extension via conjunction") {
 	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
-	strings i1_values = { "F", "o2[t] = 0", "F", "F" };
+	strings i1_values = { "F", "always o2[t] = 0", "F", "F" };
 	strings u_expected = { "F", "always o2[t]:tau = 0", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -46,7 +46,7 @@ TEST_CASE("pwr/path1: extension via conjunction") {
 // is dropped pointwise on incompatible streams.
 TEST_CASE("pwr/path2: revision drops contradicted spec") {
 	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
-	strings i1_values = { "F", "o1[t] = 1", "F" };
+	strings i1_values = { "F", "always o1[t] = 1", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -83,7 +83,7 @@ TEST_CASE("pwr/path2: revision drops contradicted spec") {
 // when revision succeeds there's NO segfault and result is sat.
 TEST_CASE("pwr/path3-near: simultaneous multi-stream contradiction") {
 	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0 && o2[t] = 0).");
-	strings i1_values = { "F", "o1[t] = 1 && o2[t] = 1", "F" };
+	strings i1_values = { "F", "always (o1[t] = 1 && o2[t] = 1)", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -115,8 +115,8 @@ TEST_CASE("pwr/multi-step: chained revisions overwrite") {
 	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 	strings i1_values = {
 		"F",
-		"o1[t] = {a}:sbf",
-		"o1[t] = {b}:sbf",
+		"always o1[t] = {a}:sbf",
+		"always o1[t] = {b}:sbf",
 		"F"
 	};
 	io_context<node_t> ctx;
@@ -139,7 +139,7 @@ TEST_CASE("pwr/multi-step: chained revisions overwrite") {
 // matching the unsqueezed always-form of the current specification.
 TEST_CASE("pwr/this-stream: contains current spec as tau constant") {
 	auto spec = spec_or_fail("always (u[t] = i1[t] && this[t] = o1[t]).");
-	strings i1_values = { "o2[t] = 0", "F" };
+	strings i1_values = { "always o2[t] = 0", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -179,7 +179,7 @@ TEST_CASE("pwr/trivial: u=T returns spec unchanged") {
 // identity — the new spec equals the old one.
 TEST_CASE("pwr/idempotence: u = current spec yields no change") {
 	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
-	strings i1_values = { "F", "o1[t] = 0", "F" };
+	strings i1_values = { "F", "always o1[t] = 0", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -249,7 +249,7 @@ TEST_CASE("pwr/complex: 4-clause LTL spec revised by 3-clause LTL update") {
 	strings i3_values = {
 		"F",
 		"F",
-		"o1[t] = i1[t]' && o2[t] = i1[t] | i2[t] && o5[t] = o3[t] | o4[t]",
+		"always (o1[t] = i1[t]' && o2[t] = i1[t] | i2[t] && o5[t] = o3[t] | o4[t])",
 		"F",
 		"F"
 	};
@@ -375,7 +375,7 @@ TEST_CASE("pwr/sbf-revision: :sbf-typed spec revised by :sbf update") {
 		"&& o1[t]:sbf = {X}:sbf).");
 	strings i3_values = {
 		"F",
-		"o1[t]:sbf = {Y}:sbf",
+		"always o1[t]:sbf = {Y}:sbf",
 		"F",
 		"F"
 	};
@@ -408,7 +408,7 @@ TEST_CASE("pwr/agm-success: revised spec entails the update") {
 	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 	// Update: o1[t] = 1.  After revision, o1[t]=1 must hold for all t after
 	// the update is consumed.
-	strings i1_values = { "F", "o1[t] = 1", "F", "F", "F" };
+	strings i1_values = { "F", "always o1[t] = 1", "F", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -432,7 +432,7 @@ TEST_CASE("pwr/agm-success: revised spec entails the update") {
 // contradiction) yields a spec where BOTH old and new constraints hold.
 TEST_CASE("pwr/agm-vacuity: consistent update reduces to conjunction") {
 	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
-	strings i1_values = { "F", "o2[t] = 0", "F", "F" };
+	strings i1_values = { "F", "always o2[t] = 0", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -457,7 +457,7 @@ TEST_CASE("pwr/agm-vacuity: consistent update reduces to conjunction") {
 TEST_CASE("pwr/agm-consistency: consistent update yields consistent revision") {
 	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0 && o2[t] = 0).");
 	// Update is satisfiable: o1=1 alone is fine.  Revision must remain so.
-	strings i1_values = { "F", "o1[t] = 1", "F", "F" };
+	strings i1_values = { "F", "always o1[t] = 1", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
