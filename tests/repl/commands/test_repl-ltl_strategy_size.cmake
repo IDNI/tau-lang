@@ -86,9 +86,12 @@ if(NOT WIN32)
 	# sleeps through the check against the formula (`--intersect=`) or
 	# through the check against the inputs (`--is-complete`). The same
 	# command without the sleep answers within the same limit, so the limit
-	# is reached in the check.
+	# is reached in the check. Both cases ask `ltl`, which takes the
+	# strategy of ltlsynt: `sat` plays the data game first, which decides
+	# this formula from ltlsynt's arena alone and checks no strategy of
+	# ltlsynt, so the sleeping check would never run.
 	set(_checked "G(F(o1[t]:bv[1] = 1 || i1[t]:bv[1] = 1))")
-	foreach(_case "formula;ltl;(^|\n)REALIZABLE" "inputs;sat;%[0-9]+: T")
+	foreach(_case "formula;ltl;(^|\n)REALIZABLE" "inputs;ltl;(^|\n)REALIZABLE")
 		list(GET _case 0 _against)
 		list(GET _case 1 _cmd)
 		list(GET _case 2 _answer)
