@@ -289,13 +289,15 @@ add_multiline_repl_test(interpreter_paths-undecided_revision_is_not_skipped_for_
 	REQUIRES ltlsynt bv
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
 
-# The game hits the node cap. Its alternative strategy needs step 0,
-# which the run has passed. Step 0 initializes the lookback, so the two
-# inputs are read at steps 1 and 2. The update must stop play before 3.
+# The game hits the node cap. The strategy of the candidate has more than
+# one state: the machine starts in its initial state at the revision step,
+# and the run plays the candidate as a safety formula from there. Step 0
+# initializes the lookback, so the two inputs before the update are read at
+# steps 1 and 2; o4 and o5 follow the update by step 4.
 add_multiline_repl_test(interpreter_paths-data_game_revision_undecided_under_node_cap
-	"o1\\[2\\] :=.*the updated specification could not be decided.*step 0"
-	STDIN "run 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways (o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4].\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "no update was performed|o1\\[3\\] :=|updated specification is unsat"
+	"o1\\[2\\] :=.*Updated specification.*o4\\[4\\] := (4|12)\n.*o5\\[4\\] := 15\n"
+	STDIN "run 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways (o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4].\\nF.\\n{0}:bv[4]\\nF.\\n{0}:bv[4]\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|could not be decided|updated specification is unsat|start at step 0"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
 
