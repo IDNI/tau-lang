@@ -95,3 +95,16 @@ add_repl_test(io_definition_cmd-label_width_is_per_run
 	"o_a_very_long_stream_name:bv[1] := out console. run 1 steps G (o_a_very_long_stream_name[t]:bv[1] = 1). stop. o1:bv[1] := out console. run 1 steps G (o1[t]:bv[1] = 1)."
 	"o_a_very_long_stream_name\\[0\\] := 1.*o1\\[0\\] := 1"
 	FAIL_REGEX "Error|o1\\[0\\]  +:=" REQUIRES bv)
+
+# A stream with no declared direction: the error names the stream the user
+# wrote and the two declarations that give it one, and the line fails under
+# error-quits. Declared as an output, the same formula is accepted.
+add_repl_test(io_definition_cmd-undeclared_stream_named
+	"sat always (s[t] = 0)"
+	"undefined I/O stream s: declare its direction first \\(s := in console or s := out console\\)"
+	NO_FAIL_REGEX)
+add_raw_repl_test(io_definition_cmd-undeclared_stream_exit_status
+	"out=$(${TAU_RUN} --error-quits -e \"sat always (s[t] = 0)\" 2>&1); echo \"exit=$? $out\""
+	"^exit=1 .*undefined I/O stream s: declare its direction" NO_FAIL_REGEX)
+add_repl_test(io_definition_cmd-declared_stream_accepted
+	"s := out console. sat always (s[t] = 0)" "%[0-9]+: T")

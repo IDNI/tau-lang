@@ -159,3 +159,10 @@ add_repl_test(ba_options-nlang_model_cleared_by_empty_quotes
 	NO_TRACE ENV ${_llm_env} TAU_NLANG_MODEL=env-model)
 add_repl_test(ba_options-quoted_value_of_a_core_option
 	"set severity \\\"info\\\"" "severity: *info" NO_TRACE)
+# A build with assertions prints the tree of each command: the value of a
+# `set` is left out of it, so the key shows in no build (a release build
+# prints no tree).
+add_repl_test(ba_options-nlang_api_key_not_in_the_debug_tree
+	"set nlang-api-key sk-secret_4"
+	"nlang-api-key: set" NO_TRACE FAIL_REGEX "sk-secret_4"
+	ENV ${_llm_env})

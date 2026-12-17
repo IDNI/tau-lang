@@ -555,10 +555,20 @@ add_repl_test(solver_cmd-fex_over_arithmetic
 	FAIL_REGEX "no solution|UNKNOWN|Error" REQUIRES bv)
 
 # solve takes a formula: a term argument is rejected instead of the whole line
-# being stored as a term (`solve x` used to print `%1: solvex`)
-add_repl_test(solver_cmd-term_rejected "solve x" "Invalid formula" NO_FAIL_REGEX)
-add_repl_test(solver_cmd-bv_term_rejected "solve x:bv[1]" "Invalid formula" NO_FAIL_REGEX)
-add_repl_test(solver_cmd-term_with_option_rejected "solve --min x" "Invalid formula" NO_FAIL_REGEX)
+# being stored as a term (`solve x` used to print `%1: solvex`), and the
+# error names the term and says a formula is needed
+add_repl_test(solver_cmd-term_rejected "solve x"
+	"solve needs a formula, such as an equation, and `x` is a term; for example: solve x = 0"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-bv_term_rejected "solve x:bv[1]"
+	"solve needs a formula, such as an equation, and `x[^`]*` is a term"
+	NO_FAIL_REGEX REQUIRES bv)
+add_repl_test(solver_cmd-term_with_option_rejected "solve --min x"
+	"solve needs a formula, such as an equation, and `x` is a term"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-history_term_rejected "x & y. solve %1"
+	"solve needs a formula, such as an equation, and `%1` is a term"
+	NO_FAIL_REGEX)
 
 # GitHub #181: --min/--max compare the solutions of every alternative, not
 # only the first alternative that has one
