@@ -246,18 +246,103 @@ result<tref> to_dnf(tref fm) {
 	return r.with_value(out);
 }
 
-// True when every always statement of fm starts at step 0: fm has no
-// constraint, and each of its streams reads step t (no shift, no fixed
-// step), so no statement has a lookback.
+// The always and sometimes statements of the temporal layer of fm, once per
+// occurrence (select_top would give equal statements once). regular is
+// false when a statement or a stream sits under anything but `&&`, `||`
+// and `!`, where this walk does not look.
+template <NodeType node>
+struct temporal_statements {
+	trefs occurrences;
+	bool regular = true;
+};
+
+template <NodeType node>
+temporal_statements<node> collect_temporal_statements(tref fm) {
+	using tau = tree<node>;
+	temporal_statements<node> out;
+	auto statement = [](tref n) {
+		return is_child<node>(n, tau::wff_always)
+			|| is_child<node>(n, tau::wff_sometimes);
+	};
+	trefs todo{ fm };
+	while (!todo.empty()) {
+		tref n = todo.back();
+		todo.pop_back();
+		const auto& t = tau::get(n);
+		if (statement(n)) out.occurrences.push_back(n);
+		else if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			todo.push_back(t[0].second());
+			todo.push_back(t[0].first());
+		} else if (t.child_is(tau::wff_neg)) todo.push_back(t[0].first());
+		else if (t.find_top(statement)
+			|| t.find_top(is_child<node, tau::io_var>))
+				out.regular = false;
+	}
+	return out;
+}
+
+// True when every always and sometimes statement of fm starts at the same
+// step: fm has no constraint and no stream at a fixed step, and either no
+// stream is shifted, so every statement starts at step 0, or every
+// statement has the same lookback k, so every one starts at step k. In the
+// second case the statements must be all there is to see: a forward
+// reference, or a statement or stream under anything but `&&`, `||` and
+// `!`, answers false.
 template <NodeType node>
 bool always_statements_start_together(tref fm) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (t.find_top(is<node, tau::constraint>)) return false;
-	for (tref v : t.select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
-			return false;
+	bool shifted = false;
+	for (tref v : t.select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) return false;
+		if (get_io_var_shift<node>(v) != 0) shifted = true;
+	}
+	if (!shifted) return true;
+	if (t.find_top(is<node, tau::fwd_shift>)) return false;
+	const auto statements = collect_temporal_statements<node>(fm);
+	if (!statements.regular) return false;
+	std::optional<int_t> start;
+	for (tref s : statements.occurrences) {
+		const int_t lookback = get_max_shift<node>(
+			tau::get(s).select_top(is_child<node, tau::io_var>));
+		if (start && *start != lookback) return false;
+		start = lookback;
+	}
 	return true;
+}
+
+// True when the always statements @p group, the conjuncts of a negated
+// conjunction of the formula with the statements @p all, share nothing
+// with the rest of it: each occurs once, and no other statement reads a
+// stream that one of them reads. reduce then has nothing to cancel them
+// against, one by one.
+template <NodeType node>
+bool always_statements_stand_alone(const trefs& group,
+	const temporal_statements<node>& all)
+{
+	using tau = tree<node>;
+	if (!all.regular) return false;
+	auto streams = [](tref s) {
+		std::set<size_t> names;
+		for (tref v : tau::get(s).select_top(is_child<node, tau::io_var>))
+			names.insert(get_var_name_sid<node>(v));
+		return names;
+	};
+	std::set<size_t> read;
+	for (tref g : group) read.merge(streams(g));
+	std::vector<size_t> seen(group.size(), 0);
+	for (tref s : all.occurrences) {
+		bool member = false;
+		for (size_t i = 0; i < group.size(); ++i)
+			if (tau::get(group[i]) == tau::get(s))
+				member = true, ++seen[i];
+		if (member) continue;
+		for (size_t name : streams(s))
+			if (read.contains(name)) return false;
+	}
+	return std::all_of(seen.begin(), seen.end(),
+		[](size_t n) { return n == 1; });
 }
 
 // The temporal layer of fm in DNF: like to_dnf, but the descent stops at
@@ -278,11 +363,47 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 	// Pushing `!` over `&&` splits a conjunction of always statements, so
 	// its operand is first put in DNF with each clause merged: the negation
 	// then reads the clause's always part as a whole.
+	//
+	// Without merge the negation is pushed over the conjunction as it
+	// stands, with one exception. `!(G a && G b)` would become
+	// `F !a || F !b`, two clauses where the merged `F !(a && b)` is one
+	// goal, and a conjunction of n such negations 2^n clauses that no
+	// reduce folds: ten of them over twenty streams gave 1024 clauses.
+	// Keeping the statements apart only pays when reduce can cancel one of
+	// them against the rest of the formula, as in a chain of `<->`, where
+	// every statement occurs on both sides. So the always statements under
+	// a negated conjunction are still merged when they stand alone in the
+	// formula (always_statements_stand_alone): the statements start
+	// together here, so `G a && G b` is `G (a && b)`.
+	std::optional<temporal_statements<node>> statements;
+	auto merge_alone = [&](tref n) {
+		tref c = tau::get(n)[0].first();
+		trefs always;
+		tref rest = tau::_T();
+		for (tref conj : get_cnf_wff_clauses<node>(c)) {
+			if (is_child<node>(conj, tau::wff_always))
+				always.push_back(conj);
+			else rest = tau::build_wff_and(rest, conj);
+		}
+		if (always.size() < 2) return n;
+		if (!statements)
+			statements = collect_temporal_statements<node>(fm);
+		if (!always_statements_stand_alone<node>(always, *statements))
+			return n;
+		tref always_part = tau::_T();
+		for (tref a : always)
+			always_part = always_conjunction<node>(always_part, a);
+		tref merged = tau::build_wff_always(always_part);
+		return tau::build_wff_neg(tau::get(rest).equals_T() ? merged
+			: tau::build_wff_and(merged, rest));
+	};
 	auto pn = [&](tref n) {
 		const auto& t = tau::get(n);
-		if (merge && t.child_is(tau::wff_neg) && tau::get(t[0].first())
+		if (t.child_is(tau::wff_neg) && tau::get(t[0].first())
 				.child_is(tau::wff_and))
 		{
+			if (!merge) return push_negation_one_in<node>(
+				merge_alone(n));
 			tref c = t[0].first();
 			auto d = temporal_layer_to_dnf<node>(c, merge);
 			if (!d.has_value()) {
@@ -306,14 +427,18 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 
 // The always statements of a clause are one always part, enforced from its
 // deepest lookback, so they are merged before each reduce, which reads every
-// statement as a variable of its own. When they all start at step 0 they
+// statement as a variable of its own. When every statement of the formula
+// starts at the same step, 0 or a common lookback k, a statement means the
+// same alone as in any always part: the part starts at k whichever of them
+// it holds, and so does each sometimes statement, a clause of its own. They
 // are one always part already (`G a && G b` is `G (a && b)`), and merging
 // only renames them: `!(G a && G b)` becomes `F !(a && b)`, an atom beside
 // `F !a` and `F !b`, which reduce cannot cancel against `G a`. Each `<->`
 // negates a conjunction, so a chain of them over always statements grew
 // clauses reduce could not fold: four statements took minutes. Such a
-// formula is put in DNF without the merges; normalize_temporal_quantifiers
-// still merges the clauses of the result.
+// formula is put in DNF without the merges, but for the always statements
+// under a negated conjunction that stand alone in it (see pn above);
+// normalize_temporal_quantifiers still merges the clauses of the result.
 template <NodeType node>
 result<tref> temporal_layer_to_dnf(tref fm) {
 	return temporal_layer_to_dnf<node>(fm,
