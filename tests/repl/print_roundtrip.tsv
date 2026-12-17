@@ -29,7 +29,7 @@ ok	w		x' & 0 = 0
 ok	w		x & 0' = 0
 ok	w		x & 1 = 0
 ok	w		i & o1[0]:sbf = 0
-known stream-session echo:session n:session dnf:session	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
+ok	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
 ok	w		G (x:bv[8] & (bv[8]) o2[t]:bv[4] = { 3 }:bv[8])
 # a complement of a cast printed as the cast of a complement
 ok	b		((bv[4]) i[0]:bv[2])'
@@ -171,11 +171,11 @@ ok	w		(X = 0) R (Y = 0)
 # {[top,top]}:qlt (known qlt: its echo was an equivalent text) is gone: a
 # qlt value is one rational, and a set constant under :qlt is refused.
 known types n:tree dnf:tree	b		{7}:bv[3]	n
-known tuple echo:unread n:unread dnf:unread	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
-# a member of a tuple prints its type, read alone x.a would be tau; the
-# text still reads back in parentheses only, since a dot ends a command
-known tuple n:unread dnf:unread	w	type K={a:bv[1]}.	x:K != 0	n dnf
-known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
+ok	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
+# a member of a tuple prints its type, read alone x.a would be tau; read
+# alone, the printed text reads back as itself
+ok	w	type K={a:bv[1]}.	x:K != 0	n dnf
+ok	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
 known command-name echo:unread	b		d & e & f & s	echo
 ok	w		ex x:bv[1] x<b2147483647	qelim
 ok	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
