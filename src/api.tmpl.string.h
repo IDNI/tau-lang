@@ -646,7 +646,12 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 template <NodeType node>
 std::string api<node>::current_spec(const interpreter<node>& i) {
-	return TAU_TO_STR(i.current_spec_fm());
+	// with the values the run played at its fixed steps, as
+	// interpreter::current_spec reports it, and with the types its text
+	// needs to read back (print_read_back_types_scope)
+	const tref fm = i.with_played_values(i.current_spec_fm());
+	print_read_back_types_scope read_back;
+	return TAU_TO_STR(fm);
 }
 
 template <NodeType node>
@@ -970,9 +975,11 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 {
 	return with_budget<node>([&] {
 		result<bool> r;
-		// a parse error first, as the contract says; then the free
+		// a parse error first, as the contract says, or a time t outside
+		// every temporal operator, as update() refuses it; then the free
 		// variables of the revision as written
-		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false));
+		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false,
+			true));
 		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.can_extend(formula));
@@ -985,11 +992,13 @@ template <NodeType node>
 result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 	return with_budget<node>([&] {
 		result<bool> r;
-		// a parse error first, as the contract says; then the free
-		// variables of the revision as written
-		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false));
+		// a parse error first, as the contract says, or a time t outside
+		// every temporal operator: a revision is a specification, and no
+		// implicit always is read into one; then the free variables of
+		// the revision as written
+		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false,
+			true));
 		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
-		warn_implicit_always<node>(formula, r);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;

@@ -510,7 +510,7 @@ add_multiline_repl_test(cli-bv_widening_spec_file_mode
 # With multi-character names `xy` is one variable, so a printed conjunction
 # must keep its `&` to read back as the same formula.
 add_repl_test(cli-no_charvar_prints_conjunction
-	"normalize (ab:sbf & c_:sbf) = 0:sbf." "(ab&c_|c_&ab) = 0"
+	"normalize (ab:sbf & c_:sbf) = 0:sbf." "(ab:sbf&c_|c_:sbf&ab) = 0"
 	FLAGS --charvar=false --color=false -S error NO_TRACE
 	FAIL_REGEX "Error|abc_|c_ab")
 

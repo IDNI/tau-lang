@@ -711,6 +711,18 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
 			return r;
 		}
+		// A definition takes only variables as its arguments: refused
+		// here, every definition (REPL, spec file, API text) is parsed
+		// before it is used or stored.
+		if (auto [head, arg] = definition_with_non_parameter_head<node>(
+			transformed); head)
+		{
+			r.error(code::invalid_argument,
+				definition_head_non_parameter_message<node>(head, arg),
+				{{label::name, truncate_for_message(TAU_TO_STR(head))},
+				 {label::value, truncate_for_message(TAU_TO_STR(arg))}});
+			return r;
+		}
 
 		if (options.flatten_adts) {
 			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,

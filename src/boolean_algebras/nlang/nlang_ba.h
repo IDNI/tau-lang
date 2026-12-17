@@ -813,6 +813,13 @@ inline nlang_ba nlang_splitter_one() {
 /// Iterative, with an explicit stack: a formula nested a hundred thousand
 /// deep must not overflow the stack.
 /// @param t A traverser pointing at a 'formula' node.
+/// The connectives are built with nlang_ba's operators, which fold
+/// bottom, top, `A | A`, `A | ~A`, their duals and `~~A`, as a value
+/// computed by the engine is: a literal such as `(nothing) or (rain)` is
+/// the atom `rain` itself, so an identity that the structure settles is
+/// decided without the oracle. Raw connectives (formula::mk_or) would keep
+/// a tree that differs structurally from `rain`, and its equality with
+/// `rain` would go to the oracle.
 /// @return The tree; atoms are trimmed of surrounding blanks, and a
 /// connective missing an operand becomes bottom.
 inline nlang_ba::fptr nlang_eval_parse_tree(
@@ -836,16 +843,14 @@ inline nlang_ba::fptr nlang_eval_parse_tree(
 
 		switch (it.o) {
 		case op::mk_not:
-			done.back() = F::mk_not(std::move(done.back()));
+			done.back() = (~nlang_ba::from_fm(std::move(done.back()))).fm;
 			continue;
 		case op::mk_and:
 		case op::mk_or: {
-			auto rhs = std::move(done.back());
+			auto rhs = nlang_ba::from_fm(std::move(done.back()));
 			done.pop_back();
-			auto lhs = std::move(done.back());
-			done.back() = it.o == op::mk_and
-				? F::mk_and(std::move(lhs), std::move(rhs))
-				: F::mk_or(std::move(lhs), std::move(rhs));
+			auto lhs = nlang_ba::from_fm(std::move(done.back()));
+			done.back() = (it.o == op::mk_and ? lhs & rhs : lhs | rhs).fm;
 			continue;
 		}
 		case op::eval: break;

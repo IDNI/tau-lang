@@ -67,9 +67,9 @@ ok	w		(a = 0 ? b = 0 : c = 0) ? d = 0 : e = 0
 ok	w		z = 0 ? x = { a }:sbf : y = 0
 ok	w		z = 0 ? 0 = x:sbf : y = 0
 ok	w		z = 0 ? x = { 1 }:bv[8] : y = 0
-# left open: the type of a free variable or of a cast operand is not printed
-known types echo:tree echo:sat n:tree n:sat dnf:tree dnf:sat	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
-known types echo:tree echo:sat dnf:tree dnf:sat	w		x:bv[1] != 1 && x:bv[1] != 0
+# an atom of free variables printed without a type (now the atom prints it)
+ok	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
+ok	w		x:bv[1] != 1 && x:bv[1] != 0
 ok	b		(bv[16]) x:bv[8]
 ok	w		((bv[8]) y:bv[4]) x = 0
 # left open: a binder that normalization names fq1 reads back as f and q1
@@ -84,7 +84,7 @@ ok	w		ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]
 ok	w		ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]
 ok	w		y:bv[8] = {0b101}:bv[8]
 ok	w		{16}:bv[8] * {16}:bv[8] = {0}:bv[8]
-known types echo:tree echo:sat n:tree n:sat dnf:tree dnf:sat	w		o:bv[8] = x * y
+ok	w		o:bv[8] = x * y
 ok	w		G(o1[t]:bv[1] = oi1[t-1]:bv[1]) && oi1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
 ok	w		(o1[t] = 1) until (o1[t] = 0)
 ok	w		(o1[t] = 1) until (o1[t] = 0 && o1[t] = 1)
@@ -117,7 +117,8 @@ ok	w		G(o1[t] = 0 U o2[t] = 1)
 ok	w		(F U (o1[t]:bv[1] = 0)) -> (G (o1[t]:bv[1] = 0))
 ok	w		(o1[t] = 1) until (i1[t] = 1)
 ok	w		((X=0 && Y=0) || Z=0)
-known types echo:tree n:tree dnf:tree	b		(x:bv[8] ^ y:bv[8])
+# a term printed whole types its first free variable
+ok	b		(x:bv[8] ^ y:bv[8])
 ok	w		(X=0 && (Y=0 || Z=0))
 ok	b		((X | Y) & Z)
 ok	w		x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]
@@ -182,3 +183,10 @@ ok	w		(T?T:F)?F:T	explain
 ok	w		(bv[2])1:bv[1]!={1}	core
 ok	w		x=0. sat !%	display
 ok	b		{<:c>:sbf = 0}:tau	echo
+# an atom of free variables printed without their type reads back over tau
+ok	w		x:bv[17] != y:bv[17] && x !< y && y !< x
+ok	w		x:sbf & y = 0 && x != 0
+# controls: a bound variable, or a constant in another atom, types the
+# variable; these read back without the annotation too
+ok	w		(ex z:bv[17] (z != x && z !< x)) && x != y
+ok	w		x:bv[8] = { 1 }:bv[8] && x != y

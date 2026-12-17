@@ -51,3 +51,31 @@ add_multiline_repl_test(this_stream-revised_alternatives_read_this
 	STDIN "run 9 steps always (u[t] = i1[t] && o3[t]:tau = this[t]:tau && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)).\\nF.\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n0\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|non-equation term|Execution step: 7.*No solution found|not executable|Assertion|Segmentation fault|terminate called"
 	TIMEOUT 300)
+
+# A decision reads this as an input stream of type tau and u as an output one,
+# like any other stream; it does not play the revisions of a run (README,
+# Known LTL limitations). No output makes every input 0, so the constant is 0.
+add_repl_test(this_stream-read_as_an_input_by_the_zero_test
+	"valid {always (this[t]:tau = 0)}:tau = 0"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F[\r\n]"
+	REQUIRES ltlsynt)
+# Control: 0 can be written to u, so the constant is not 0.
+add_repl_test(this_stream-u_read_as_an_output_by_the_zero_test
+	"valid {always (u[t]:tau = 0)}:tau = 0"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: T[\r\n]"
+	REQUIRES ltlsynt)
+
+# The run chooses <:c> := 0 before its first step, and this quotes the spec
+# with the constant at that value, as a revision stores its parts: whether a
+# revision ran must not change the quote.
+this_stream(chosen_constant_at_its_value
+	"run 2 steps G(o1[t]:sbf = <:c>) && G(o3[t] = this[t]).\\nq\\n"
+	"o3\\[0\\] := [^\n]*o1\\[t\\]:sbf[^\n]*\n.*o3\\[1\\] := [^\n]*o1\\[t\\]:sbf[^\n]*\n"
+	"o3\\[[01]\\] := [^\n]*<:c>")
+# Control: the run plays the constant at the same value as before.
+this_stream(chosen_constant_played
+	"run 2 steps G(o1[t]:sbf = <:c>) && G(o3[t] = this[t]).\\nq\\n"
+	"o1\\[0\\] := 0\n.*o1\\[1\\] := 0\n"
+	"o1\\[[01]\\] := 1")

@@ -669,11 +669,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// @brief The current running spec as a tau-syntax string.
 	///
 	/// Reflects whatever the interpreter holds in `original_spec` after any
-	/// pointwise-revision updates: the spec "this[t]" quotes, before the
-	/// values the run played are put in it (with_played_values). A run the
-	/// data game plays reports the spec of its strategy (the conjunction of
-	/// the parts' specs for a compositional run), and `T.` when there is
-	/// none.
+	/// pointwise-revision updates, with the value the run played at each
+	/// fixed step it names (with_played_values): a fixed step the run has
+	/// played is no longer open. A run the data game plays reports the spec
+	/// of its strategy (the conjunction of the parts' specs for a
+	/// compositional run), and `T.` when there is none.
 	///
 	/// IN-M2: a part with several revision alternatives is executed by
 	/// step() as its FIRST solvable alternative, not as their disjunction.
@@ -1291,6 +1291,11 @@ private:
 		/// started as a safety formula, starts at in its initial state
 		/// (0 for any other plan); update() keeps it in strategy_start_.
 		int_t strategy_start = 0;
+		/// Whether update() plays the revised specification from the
+		/// step it takes effect at, its lookbacks reading the steps the
+		/// run played (revision_plays_from_its_step); false restarts it
+		/// with the warm-up of its lookbacks.
+		bool from_its_step = false;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -1335,6 +1340,41 @@ private:
 	/// @return The plan, or a structured error/warning report when no
 	///         clause does.
 	result<update_plan> plan_update(tref update);
+
+	/// @brief Whether the revised specification of a safety plan is played
+	/// from the step the update takes effect at, the current time point,
+	/// with no warm-up of its own: its lookbacks read the values the run
+	/// played, from memory or from the run's history.
+	///
+	/// plan_update asks it only for an update clause that does not read
+	/// back itself: such a clause starts at its own lookback, counted from
+	/// the effect step, and restarts. The reads of an earlier step are
+	/// then those of the clauses the revision keeps.
+	///
+	/// Each part @p rebuilt marks (one the revision recomputed, or one the
+	/// update adds) whose continuations read an earlier step is tested
+	/// against the played prefix: grounded at each step that reads a step
+	/// before the effect step, the played values put in, no comparison may
+	/// read a step the run has no value of (an input no step read, a step
+	/// older than the ones it keeps), checked before normalization, and at
+	/// each of these steps some alternative must have a solution for every
+	/// input, whatever the inputs before it were and whichever solutions
+	/// the steps from the effect step on before it played: the run plays
+	/// one step at a time, so any solution of a step may be the one it
+	/// plays. The other parts keep playing as they did.
+	/// @param spec The parts of the revised specification.
+	/// @param ctn Their continuations, in the same order.
+	/// @param rebuilt Which parts the update recomputed or added.
+	/// @return true when the revision plays from its step; false when it
+	/// restarts with the warm-up of its lookbacks: a run that plays a
+	/// strategy with state or is still in a warm-up of its own, a lookback
+	/// that reaches before step 0, or a recomputed part whose continuation
+	/// holds a fixed step, a sometimes statement or an uninterpreted
+	/// constant. No value when the played prefix refutes the revision (an
+	/// error with code unsat) or the check could not be decided.
+	result<bool> revision_plays_from_its_step(
+		const std::vector<std::pair<htrefs, htref>>& spec,
+		const std::vector<htrefs>& ctn, const std::vector<bool>& rebuilt);
 
 	/// @brief plan_update for a run of the data game's strategy, and for a
 	/// safety run whose update no clause plays: the running spec (the spec
@@ -1415,8 +1455,10 @@ private:
 	/// @brief @p fm with the value the run played at each of its fixed
 	/// steps: one before `time_point`, or an input of `time_point` the step
 	/// has read, from memory, else from history_. A `{ }` block keeps the
-	/// steps it names. The `this` stream quotes the running spec so, at
-	/// every step, whether or not a revision substituted them before.
+	/// steps it names. Each uninterpreted constant the run chose is read
+	/// at its value, inside the `{ }` blocks too. The `this` stream quotes
+	/// the running spec so, at every step, whether or not a revision
+	/// substituted them before.
 	tref with_played_values(tref fm) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,
@@ -1669,8 +1711,13 @@ private:
 		std::shared_ptr<const far_run<node>>* far = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
-	/// alternatives. Alternatives that are not executable are dropped from
-	/// @p alts (they could never fire in step()).
+	/// alternatives, each by the executability transform. Alternatives that
+	/// are not executable are dropped from @p alts (they could never fire in
+	/// step()). A pure always alternative the transform refutes, one that
+	/// holds for some input sequences only, is kept as a preference: its
+	/// step formula is its always body with the disjunction of the
+	/// continuations of the transformed alternatives after it, so a step
+	/// it plays leaves one of them able to answer every input.
 	/// @param aw_warm_up Lookback of the always part of the update clause
 	/// the part is revised by: the always statements of each alternative
 	/// start there (get_executable_spec).
@@ -1929,13 +1976,27 @@ std::string stream_before_start_message(tref fm);
 /**
  * @brief Run a Tau specification for at most @p steps time steps.
  *
- * Prepares @p form as the REPL's `run` does: refuses a stream position
- * before step 0 (stream_before_start_message), reads it under the infinite
+ * Prepares @p form as the REPL's `run` does: refuses a time t read outside
+ * every temporal operator (check_spec_time), so a formula is run under an
+ * explicit `always` and never under an implicit one; refuses a free
+ * variable (spec_free_variables), a stream named with a prefix Tau keeps
+ * for its own streams (reserved_stream_refusal) and a stream position
+ * before step 0 (stream_before_start_message); reads it under the infinite
  * semantics a run follows (shift_forward_references), and applies the
  * registered definitions it calls (api::add_definition), which the REPL
  * takes from its session. Then clears the global definitions<node>, builds
  * an interpreter with make_interpreter, and drives it with
  * run_loop(@p steps).
+ *
+ * These checks read @p form as it is given, that is after the parser's
+ * simplification, not the text the caller wrote. So a bare conjunct that
+ * simplifies away (to T, say) is not seen here, though the REPL's `run`,
+ * which reads the text as written, refuses it. Parsing a specification
+ * also writes `always` around each bare conjunct beside a future temporal
+ * operator, so `always o1[t] = 0 && o2[t] = 0` parsed as a specification
+ * reaches run() as `always o1[t] = 0 && always o2[t] = 0` and is accepted
+ * here; api::get_formula gives such a formula back as written, and run()
+ * refuses it.
  * @tparam node Tree node type.
  * @param form Tau formula, as make_interpreter takes it.
  * @param ctx I/O context for stream I/O.
@@ -1948,6 +2009,22 @@ std::string stream_before_start_message(tref fm);
 template <NodeType node>
 result<interpreter<node>> run(tref form,
 	const io_context<node>& ctx, const size_t steps = 0);
+
+/// The refusal of a time t outside every temporal operator that the REPL's
+/// run gives; defined in api.tmpl.h, which run() is instantiated with.
+template <NodeType node>
+result<bool> check_spec_time(tref input);
+
+/// The refusal of a stream named with a prefix Tau keeps for its own streams
+/// (is_reserved_stream_name) that the REPL's run gives; defined in
+/// api.tmpl.h, which run() is instantiated with.
+template <NodeType node>
+result<bool> reserved_stream_refusal(tref written);
+
+/// The specification or formula run() reads of @p input, null for a term of
+/// type tau or a set of programs; defined in api.tmpl.h.
+template <NodeType node>
+tref run_input_of(tref input);
 
 /**
  * @brief Find the `repl_pending_input_stream` at the bottom of @p stream's

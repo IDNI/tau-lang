@@ -389,7 +389,7 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 				tau_api::spec_revision(i)),
 			TAU_INTERPRETER_ENTRY("run", tau_api::run(i, true)),
 			TAU_INTERPRETER_ENTRY("can_extend",
-				tau_api::can_extend(i, "o2[t] = 0")),
+				tau_api::can_extend(i, "always o2[t] = 0")),
 			TAU_INTERPRETER_ENTRY("update",
 				tau_api::update(i, "always o2[t] = 0")),
 			TAU_INTERPRETER_ENTRY("admissible_outputs",
