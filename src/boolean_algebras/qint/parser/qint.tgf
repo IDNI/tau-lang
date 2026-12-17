@@ -19,13 +19,24 @@
 
 start    => _ qint _.
 
+# A union lists its pieces as a repetition, which the parser reads in time
+# linear in the literal (a union nested to the right takes quadratic time);
+# the last piece is any literal but a union, so the split is unique.
+
 qint     => "top"                        :qint_top
           | "bot"                        :qint_bot
           | "bottom"                     :qint_bot
           | '0'                          :qint_bot
           | '1'                          :qint_top
           | interval                     :qint_interval
-          | ( interval _ '|' _ qint )    :qint_union.
+          | ( interval ( _ '|' _ interval )* _ '|' _ qint_last ) :qint_union.
+
+qint_last => "top"                       :qint_top
+          | "bot"                        :qint_bot
+          | "bottom"                     :qint_bot
+          | '0'                          :qint_bot
+          | '1'                          :qint_top
+          | interval                     :qint_interval.
 
 interval => '[' _ endpoint _ ',' _ endpoint _ ')'.
 

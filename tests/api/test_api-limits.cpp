@@ -1089,10 +1089,12 @@ TEST_SUITE("Tau API - runtime limits") {
 	}
 
 	// Every count limit the bindings enumerate reads back what its setter
-	// wrote, through the getter of the same name.
+	// wrote, through the getter of the same name. The floor is the number of
+	// count limits api::count_limits() lists (34): one retired lowers it,
+	// so a shorter list is a lost entry.
 	TEST_CASE("every count limit round-trips through its getter") {
 		const auto limits = tau_api::count_limits();
-		CHECK( limits.size() >= 37 );
+		CHECK( limits.size() >= 34 );
 		for (const auto& l : limits) {
 			CAPTURE( l.name );
 			const size_t saved = l.get();

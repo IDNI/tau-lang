@@ -21,6 +21,7 @@
 #include <compare>
 #include <cstdint>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <type_traits>
@@ -397,6 +398,47 @@ std::optional<cover_t> diagram_cover(const H& f) {
 	return std::nullopt;
 }
 
+// diagram_cover(f) for f (not constant) as the cube of its leading literals
+// (leading_cube: each a literal every implicant of f holds) and the function
+// g below them, which depends on none of their atoms. On f, every step of
+// both procedures does what it does on g, and a split on one of these atoms
+// has a side that is 0 and adds the literal to the clauses of the other: the
+// covers of f are those of g with the literals added, as many clauses and
+// each in the canonical order. So g is covered and the literals are merged
+// into its clauses; a conjunction of many atoms is not split atom by atom,
+// each split reading the support of what is left.
+template <typename H>
+std::optional<cover_t> diagram_cover_split(const H& f) {
+	auto [cube, g] = f->leading_cube();
+	if (cube.empty()) return diagram_cover(f);
+	std::optional<cover_t> cover = g->is_one()
+		? std::optional<cover_t>(cover_t{ {} }) : diagram_cover(g);
+	if (!cover) return cover;
+	// the canonical rank of every atom of the cover, each name read once
+	std::vector<std::pair<std::string, int_t>> named;
+	std::set<int_t> atoms;
+	for (int_t l : cube) atoms.insert(l < 0 ? -l : l);
+	for (const auto& c : *cover)
+		for (int_t l : c) atoms.insert(l < 0 ? -l : l);
+	named.reserve(atoms.size());
+	for (int_t v : atoms) named.emplace_back(canonical_var_name(v), v);
+	std::sort(named.begin(), named.end());
+	std::map<int_t, size_t> rank;
+	for (size_t i = 0; i < named.size(); ++i) rank.emplace(named[i].second, i);
+	auto before = [&rank](int_t a, int_t b) {
+		return rank.at(a < 0 ? -a : a) < rank.at(b < 0 ? -b : b);
+	};
+	std::sort(cube.begin(), cube.end(), before);
+	for (auto& c : *cover) {
+		std::vector<int_t> merged;
+		merged.reserve(c.size() + cube.size());
+		std::merge(c.begin(), c.end(), cube.begin(), cube.end(),
+			std::back_inserter(merged), before);
+		c = std::move(merged);
+	}
+	return cover;
+}
+
 } // namespace bdd_canonical_detail
 
 /**
@@ -434,9 +476,13 @@ std::optional<std::vector<std::vector<int_t>>> canonical_cover(const H& f) {
 	static_assert(canonical_is_bool<H>, "canonical_cover: a function over Bool");
 	if (f->is_zero()) return std::vector<std::vector<int_t>>{};
 	if (f->is_one()) return std::vector<std::vector<int_t>>{ {} };
-	const std::vector<int_t> atoms = canonical_vars(f);
-	if (atoms.size() > bdd_canonical_detail::table_max_atoms)
-		return bdd_canonical_detail::diagram_cover(f);
+	// the support is sorted only for the truth table: a value of more
+	// atoms may have as many as the node table holds
+	const std::set<int_t> support = f->get_vars();
+	if (support.size() > bdd_canonical_detail::table_max_atoms)
+		return bdd_canonical_detail::diagram_cover_split(f);
+	std::vector<int_t> atoms(support.begin(), support.end());
+	std::sort(atoms.begin(), atoms.end(), canonical_var_less);
 	return bdd_canonical_detail::table_cover(f, atoms);
 }
 

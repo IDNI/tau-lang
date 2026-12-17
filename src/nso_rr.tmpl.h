@@ -1235,6 +1235,7 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
  */
 template <NodeType node>
 result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
+	using tau = tree<node>;
 	result<tref> r;
 	// the start belongs to the states: coming back to it is a cycle; the
 	// states are compared up to double negations, which the expansion
@@ -1246,10 +1247,20 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 		tref next = nso_rr_apply<node>(rules, fm);
 		if (next == fm) {
 			// A cycle closing within one round leaves fm as it was
-			// too: a rule that still rewrites it tells it apart.
-			for (const auto& rule : rules)
+			// too: a rule that still rewrites it tells it apart. As in
+			// nso_rr_apply(rules, fm), a rule whose head signature
+			// occurs nowhere in fm cannot rewrite it and is not tried
+			// (a head that wraps no reference always is).
+			std::unordered_set<rr_sig> present;
+			for (tref ref : tau::get(fm).select_all(is<node, tau::ref>))
+				present.insert(get_rr_sig<node>(ref));
+			for (const auto& rule : rules) {
+				if (tref h = unwrap_to_ref<node>(rule.first->get());
+					h && !present.contains(get_rr_sig<node>(h)))
+						continue;
 				if (nso_rr_apply<node>(rule, fm) != fm)
 					return definition_expansion_cycles<node>(fm);
+			}
 			return r.with_value(fm);
 		}
 		fm = next;
