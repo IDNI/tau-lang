@@ -87,10 +87,12 @@ add_repl_test(uconst_bound-untyped_is_a_product
 	"nnf all <:c> x = 0" "all&<:c>&x = 0" FLAGS --charvar false)
 
 # A constant under a compound argument of a head is refused with it: the
-# head p(<:c>') matched only the calls p(<:c>'), case by case.
+# head p(<:c>') matched only the calls p(<:c>'), case by case. The refusal
+# stops only its own command: the call after it takes the catch-all p(x) :=
+# F, so it is F and not the T of the refused head.
 add_repl_test(uconst_bound-head_compound_constant_refused
-	"p(<:c>') := T. p(x) := F. sat p(<:d>')" "${_head_refused}"
-	FAIL_REGEX "%[0-9]+: [TF]|cannot be bound")
+	"p(<:c>') := T. p(x) := F. sat p(<:d>')" "${_head_refused}.*%1: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|cannot be bound|%2: ")
 # The constant written with its type is the same constant: the later rule
 # replaces the earlier one. The typed head kept its type as a child, the
 # heads compared as different, and `defs` listed the stale rule beside it.

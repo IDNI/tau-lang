@@ -419,11 +419,13 @@ add_repl_test(overflow_cmd-review1_inferred_tau_constant_on_the_line
 	"%1: T[\r\n]" REQUIRES bv)
 
 # ---- second review ---------------------------------------------------------
-# a head holding a term is refused with the line it is on
+# a head holding a term is refused, and only its own command stops: no
+# definition of f is stored, so the call after it stays a call and does not
+# match the head ({255}+{1} is 0 under overflow off) to become T
 add_repl_test(overflow_cmd-review2_head_pattern_with_arithmetic
 	"overflow off. f({255}:bv[8]+{1}:bv[8]) := {1}:bv[8]. normalize f({0}:bv[8]) = {1}:bv[8]"
-	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments"
-	FAIL_REGEX "%[0-9]+:" REQUIRES bv)
+	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments.*%1: f\\(0\\) = \\{ 1 \\}:bv\\[8\\][\r\n]"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]|%2:" REQUIRES bv)
 # in the next one the definition does not type, and the call after it runs
 # (see review1_function_with_arithmetic)
 add_repl_test(overflow_cmd-review2_parameter_order
