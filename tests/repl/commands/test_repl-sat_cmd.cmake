@@ -696,15 +696,48 @@ add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
 	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": F"
 	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
 # Where the decision of the part with streams does not keep the constant
-# rigid, no condition is given: a path quantifier (the path E picks would
-# pick the values of the probe's stand-in input too), and qlt, whose game
-# sets the initial point itself. UNKNOWN, never the T these gave.
+# rigid, no condition is drawn from it as it is: a path quantifier (the path
+# E picks would pick the values of the probe's stand-in input too), and qlt,
+# whose game sets the initial point itself (read at one value of each order
+# type of the constant, below). Never the T these gave.
 add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
 	"fragment ctl_star. sat { <:c>:sbf = 1 && E(F(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
+# A qlt constant has infinitely many values but finitely many order types
+# over the ends of the block's constants and 0: the block is read at one
+# value of each. `o1 > c && o1 < 2` has a program exactly for c < 2, so the
+# block is empty for c = 2 and above: F at c > 2, T at c < 2, never the
+# refusal.
+add_repl_test(sat_cmd-block_condition_qlt_cells_empty_above
+	"sat <:c>:qlt > {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+add_repl_test(sat_cmd-block_condition_qlt_cells_empty_at_the_end
+	"sat <:c>:qlt = {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+add_repl_test(sat_cmd-block_condition_qlt_cells_nonempty_below
+	"sat <:c>:qlt < {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+# the condition is c >= 2, whatever value c takes
+add_repl_test(sat_cmd-block_condition_qlt_cells_valid
+	"valid { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau = 0 || <:c>:qlt < {2}:qlt"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+# a sometimes beside the constant: a program exists exactly when c > 1
+add_repl_test(sat_cmd-block_condition_qlt_cells_sometimes
+	"sat <:c>:qlt > {1}:qlt && { sometimes (o1[t]:qlt < <:c>:qlt && o1[t]:qlt > {1}:qlt) }:tau = 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+# control: no stream, no temporal operator, so no game; F as before
+add_repl_test(sat_cmd-block_condition_qlt_cells_control_no_time
+	"sat <:c>:qlt < {2}:qlt && { <:c>:qlt > {2}:qlt }:tau != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES qlt)
 # A constant of a finite type has finitely many values, so the block is read
 # at each of them: over bv[2], four. `o1 > c` has a program for c = 0, 1, 2
 # and none for c = 3, so the block is empty exactly at c = 3: F there and T
