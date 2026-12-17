@@ -1098,6 +1098,12 @@ check of a realizable verdict runs that same program. Parts that share an
 uninterpreted constant, a free variable or a named constant of a dense order
 are kept together.
 
+The threshold of 8 stream positions is fixed: no option sets it, since it
+changes only the order of the two ways below. Over finite traces
+(`ltl-semantics finite`) the parts share the end of the trace, which the
+system chooses once, so the conjunction is decided whole, with the setting
+or without it.
+
 The parts and the whole formula are two ways to the same verdict. When the
 first way leaves the verdict undecided, the other one is tried, so the
 setting and the number of stream positions change only the order of the two
@@ -1362,21 +1368,49 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    distinct comparisons (`o2[t]:sbf = {X}:sbf`: a code stands for one
    satisfiable valuation of those comparisons, its *class*, and an output
    takes any value of its class), a region is a BDD over codes of those
-   values and the game runs before (4) and (5); otherwise, or when the nodes
-   the regions still need outgrow its node limit (nodes no region needs any
-   more are freed as the table fills), a region is a formula whose
-   quantifiers the normalizer eliminates, and the game settles an
-   UNREALIZABLE or UNKNOWN answer of (4) and (5). When a quantifier stays
-   and every stream is of one bitvector type, the game is played once more
+   values and the game runs before (4) and (5); otherwise, or when the
+   codes take more than 1024 BDD variables (the game of a program, for
+   `tau gen` and `tau compile`, has no such bound, no node limit of its own
+   beyond the memory limit, and no limit of 4096 value combinations for a
+   comparison), or when the nodes the regions still need outgrow its node
+   limit (nodes no region needs any more are freed as the table fills), a
+   region is a formula whose quantifiers the normalizer eliminates, and the
+   game settles an UNREALIZABLE or UNKNOWN answer of (4) and (5).
+
+   Which code a type takes is asked of the solver before the game: whether
+   the type has a third element; whether it has as many values apart from
+   `0` and `1` (and, where a complement reads it, apart from each other's
+   complements) as the window holds of it; whether its constants `0`, `1`,
+   `2`, ... name all its elements, up to 16 of them (a decided
+   answer is kept for the type until `reset`, a change of the options of any
+   algebra or a change of the options of the LTL synthesis that steer the
+   solver's answers, such as `ltl-synth-algo`, `ltl-decompose` and
+   `ltl-propositions`; an answer the solver leaves open is not kept);
+   for a class code, which of the valuations of its comparisons, up to 16,
+   are satisfiable; and the truth of a comparison the circuits do not
+   encode at each combination of the values it reads. A question the
+   solver leaves open is never read as an answer: the type takes the next
+   kind of code, or the game is played on formulas.
+
+   When the formula regions leave the game undecided (a quantifier stays,
+   say), every stream is of a bitvector type (the widths may differ), and
+   no atom reads an uninterpreted constant, the game is played once more
    on formulas that keep their quantifiers, each region decided whole on
    the bits of its values or by the solver, within the limits of the
-   command. `run` plays such a game online: each step's outputs are a
-   model the solver gives of the region's closed question, decided against
-   the region again before they are played. The steps before step 0
+   command. Such a region is never normalized or simplified, so its
+   formula can grow with every round of a fixpoint. `run` plays such a
+   game online: each step's outputs are a model the solver gives of the
+   region's closed question, decided against the region again before they
+   are played. The steps before step 0
    are played like any other step, their inputs by the environment and
-   their outputs by the system. The game answers UNKNOWN only when a
-   quantifier cannot be eliminated or decided; (4) and (5) then keep their
-   answer.
+   their outputs by the system. The game is undecided only when a
+   quantifier of a region cannot be eliminated, or a question about the
+   regions gets no answer: whether a region is empty, whether the steps
+   before step 0 reach it, or whether some value of the uninterpreted
+   constants wins a game over class codes that read them; (4) and (5) then
+   keep their answer. When no game construction of `ltlsynt` gives a game
+   the data game reads as an arena (a parity acceptance, moves of the two
+   players in turn), the data game is not played, and (4) and (5) decide.
 
    No fixpoint of the game has a cap on its rounds: only the time and
    memory limits of the command end one early, and every fixpoint ends.
@@ -1553,7 +1587,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead. |
 | `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
-| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. |
+| `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. On a REPL line a path that contains a dot must be quoted: `set spot-bin "/path/.tau/x"`; unquoted, the `.` ends the command and the rest runs as a new statement. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
 | `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd`, `ps` and `ds`; a construction that fails leaves the game to the next, and its error is a warning once one gives the game. `sd` is asked as `acd`, with a warning: with it, Spot 2.16.3 answers UNREALIZABLE for some realizable formulas, and builds for them a game the environment wins. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
@@ -1623,8 +1657,9 @@ operating system, and measures the memory of the process at most every
 On every platform the tables tau sizes itself, the BDDs and the tree store,
 are counted as they grow, and what a command adds is never less than what it
 adds to them. When a data game decides a verdict, its BDD over codes holds
-at most 8,388,608 nodes, and its codes tabulate at most 4096 value
-combinations for one comparison; past either the game is played
+at most 8,388,608 nodes over at most 1024 variables, and its codes
+tabulate at most 4096 value combinations for one comparison; past any of
+these the game is played
 on formulas instead, a change of route that never ends the game. The
 strategy of a decided game is built after its verdict, on the same table:
 moves that do not fit it are read on the formulas, and when they do not fit
@@ -2390,6 +2425,25 @@ A specification without a temporal operator is read as if it were wrapped in
 `always`, and it gets the same answers as its `always` spelling: a stream
 constraint is not decided as a single step, so `o1[t]:bv[2] > o1[t-1]:bv[2]`
 (an output that must grow forever within a finite range) is unsatisfiable.
+
+Some shortcuts come before the procedures below, and none changes an
+answer. A formula without a temporal operator over an algebra whose solver
+decides a whole query (bitvectors) is first asked of that solver once, with
+every stream position read as a value of its own; for `realizable` only
+when the formula reads no input and has no CTL\* operator. An unsatisfiable
+answer is F at once: `sat o1[t]:bv[8] * {2}:bv[8] = {1}:bv[8]` is F without
+the temporal pipeline, since twice a value is even. A satisfiable answer is
+taken only when the formula reads no stream and no time constraint, as a
+question over uninterpreted constants alone; otherwise that one query has
+lost the link between the steps, and the pipeline decides. Then
+`realizable` of a safety specification (an `always` with no `sometimes` and
+no full LTL operator, no `always` nested in another, and not over finite
+traces) asks its satisfiability first, and an unsatisfiable
+one is F without synthesis. A formula that reads no input is realizable
+exactly when it is satisfiable, since the system chooses the whole trace,
+so when the realizability procedure gives it no verdict (a fixed step
+under `F`, say), the verdict of `sat` is taken. A T taken from any of
+these is self-checked as any other (`ltl-self-check-steps`).
 
 For full LTL (`U`, `R`, `W`, `S`, `T`, nested temporal operators) the same
 notion is realizability: `sat` and `realizable` decide it through the LTL(ABA)
@@ -5527,11 +5581,16 @@ whichever procedure gave it (`realizable`, `sat`, CTL\*, the folding of
 `-ψ`). The program `run` makes of the specification is run on generated
 inputs, and each top-level clause of the formula the decision decides is
 read on the trace from the step the decision starts it (see
-[Lookback initialization](#lookback-initialization)). A clause the trace
-leaves open (an `always` it does not break, a `sometimes` it does not meet)
-counts as kept. Three findings make the answer an internal error, in which
-Tau contradicts itself and asks for a bug report: a violated clause, which no
-correct strategy produces ("the program of that verdict violates the
+[Lookback initialization](#lookback-initialization)). Each clause is read
+in three values: violated, kept, or open. A clause the trace leaves open
+counts as kept: an `always` it does not break, a `sometimes` it does not
+meet, and a comparison that reads a step after the last one or before
+step 0 (`o1[t+1]` at the last step), or whose truth on the values of the
+run the solver does not decide, or changes with an uninterpreted constant the
+run gave no value, unless the rest of the clause decides it.
+Three findings make the answer an internal error, in which Tau contradicts
+itself and asks for a bug report: a violated clause, which no correct
+strategy produces ("the program of that verdict violates the
 specification when run"); a run that stops before its last step ("could not
 run step N: <reason>"); and a program the check cannot build ("could not be
 built: <reason>"). A time or memory limit met during the check is no finding:
@@ -5592,7 +5651,9 @@ UNKNOWN.
 
 * `ltl-witness`, `ltl-export-strategy`, `ltl-export-strategy-file`,
 `spot-bin`: the LTL synthesis outputs and the Spot directory, as in the
-table of LTL synthesis options. Off or empty by default.
+table of LTL synthesis options. Off or empty by default. On a REPL line a
+path that contains a dot is quoted (`set spot-bin "/path/.tau/x"`): unquoted,
+the `.` ends the command and the rest runs as a new statement.
 
 * `ltl-semantics`, `ltl-minimize-strategy`, `ltl-verify-strategy`,
 `ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`: how a temporal
