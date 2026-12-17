@@ -667,11 +667,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// @brief The current running spec as a tau-syntax string.
 	///
 	/// Reflects whatever the interpreter holds in `original_spec` after any
-	/// pointwise-revision updates: the spec "this[t]" quotes, before the
-	/// values the run played are put in it (with_played_values). A run the
-	/// data game plays reports the spec of its strategy (the conjunction of
-	/// the parts' specs for a compositional run), and `T.` when there is
-	/// none.
+	/// pointwise-revision updates, with the value the run played at each
+	/// fixed step it names (with_played_values): a fixed step the run has
+	/// played is no longer open. A run the data game plays reports the spec
+	/// of its strategy (the conjunction of the parts' specs for a
+	/// compositional run), and `T.` when there is none.
 	///
 	/// IN-M2: a part with several revision alternatives is executed by
 	/// step() as its FIRST solvable alternative, not as their disjunction.
