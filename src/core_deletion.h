@@ -18,7 +18,7 @@ std::vector<std::size_t> core_deletion(std::size_t n, bool batch, Check check) {
 	if (!n) return kept;
 	// A successful deletion of m replaces m singleton checks. Spend at
 	// most those savings plus one initial binary search on failed batches.
-	std::size_t credit = batch ? std::bit_width(n) : 0;
+	std::size_t credit = batch ? std::size_t(std::bit_width(n)) : 0;
 	std::size_t first = 0, limit = n - 1, stride = limit;
 	while (first < n) {
 		// Dropping through limit would empty the set or repeat a

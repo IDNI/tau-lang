@@ -2,6 +2,8 @@
 
 #include "test_init.h"
 #include "core_deletion.h"
+#include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <optional>
 
@@ -45,7 +47,7 @@ TEST_SUITE("Ordered deletion of conflicting conjuncts") {
 						return conflict(mask);
 					});
 				REQUIRE(got == expected);
-				REQUIRE(calls <= (batch ? 8 : 5));
+				REQUIRE(calls <= 5 + (batch ? std::bit_width(5u) : 0));
 			}
 		}
 	}
@@ -63,6 +65,21 @@ TEST_SUITE("Ordered deletion of conflicting conjuncts") {
 		CHECK(queries[1] == indices{1, 2, 3, 4, 5});
 		CHECK(got == indices{0, 5});
 	}
+	TEST_CASE("a scattered triple exhausts the batch credits") {
+		const indices core{0, 3, 6};
+		for (size_t n = std::bit_ceil(core.back() + 1); n <= 4096; n *= 2) {
+			size_t calls = 0;
+			auto kept = api_detail::core_deletion(n, true,
+				[&](const indices& prefix, size_t from) -> std::optional<bool> {
+					++calls;
+					return std::all_of(core.begin(), core.end(), [&](size_t i) {
+						return i >= from || std::binary_search(prefix.begin(), prefix.end(), i);
+					});
+				});
+			CHECK(kept == core);
+			CHECK(calls <= n + size_t(std::countr_zero(n)) - 1);
+		}
+	}
 	TEST_CASE("a late pair needs few checks, a dense core has bounded overhead") {
 		for (bool dense : {false, true}) {
 			size_t calls = 0;
@@ -71,7 +88,7 @@ TEST_SUITE("Ordered deletion of conflicting conjuncts") {
 					++calls;
 					return !dense && from <= 4094;
 				});
-			CHECK(calls <= (dense ? 4096 + 13 : 32));
+			CHECK(calls <= (dense ? 4096 + std::bit_width(4096u) : 32));
 			if (dense) CHECK(kept.size() == 4096);
 			else CHECK(kept == indices{4094, 4095});
 		}

@@ -44,6 +44,15 @@ number of subset checks is at most n + bit_width(n), plus the whole check.
 This bounds checks only. There is no bound here on the cost of a check.
 A dense conflict can be slower.
 
+Even a three-occurrence core can take a linear number of checks. Let
+`n = 2^m`, with `m >= 3`, and suppose a set conflicts exactly when it
+contains positions 0, 3 and 6. Finding 0 takes m failed probes of lengths
+`n-1, n/2-1, ..., 1`, leaving two credits. After keeping 0 and again
+after keeping 3, the scan drops one occurrence, fails to drop the next
+two together and drops one more. Those two failed batches spend both
+credits. The remaining `n-7` checks are singletons, for a total of
+`m + 2*3 + (n-7) = n + m - 1`. Sparsity alone gives no logarithmic bound.
+
 An undecided run emits the existing warning and switches to singletons.
 An undecided singleton stays. Only a positive conflict check can drop
 occurrences. With a partial solver or an exhausted budget, warnings, work
