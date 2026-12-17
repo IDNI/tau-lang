@@ -547,6 +547,24 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 	"Updated specification[^\n]*always \\(i2\\[t\\]:tau = 0 && o2\\[t\\]:tau = 0\\) \\|\\| always o2\\[t\\]:tau = 0.*o2\\[2\\] := F\n.*o2\\[3\\] := F\n"
 	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t]).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
 
+# Two updates leave three alternatives, each with o2[t-1] = 0. At step 8
+# (i2 = i3 = 1) the first one has no solution, and the middle one,
+# o2 >= i2 as written, would play o2[8] = 1, after which no alternative
+# solves at step 9. The step keeps the last alternative playable, so it
+# plays o2[8] = 0 and the run goes on.
+add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
+	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0\\)\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
+	STDIN "run 10 steps G(u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nalways (i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1].\\nF.\\nF.\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nT.\\nT.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[8\\] := T|no solvable alternative|No solution found")
+
+# Control: a conditional alternative whose choice keeps the last alternative
+# playable is still the one the step follows: at step 3 (i3 = 1, i2 = 0)
+# o2 = i3 gives o2[3] = 1, where the update alone would leave o2 at 0.
+add_multiline_repl_test(interpreter_paths-conditional_alternative_still_followed
+	"Updated specification[^\n]*\\|\\| always o2\\[t\\]:tau i2\\[t\\]:tau = i2\\[t\\]:tau\\)\n.*o2\\[3\\] := T\n.*o2\\[4\\] := F\n"
+	STDIN "run 5 steps G(u[t] = i1[t] && o2[t] = i3[t]).\\nF.\\nF.\\nalways o2[t] i2[t] = i2[t] && o3[t] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nT.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[3\\] := F|no solvable alternative")
+
 # --- uninterpreted constants and revisions ------------------------------------------------
 # The constraint on an uninterpreted constant is solved with the part that
 # outputs it: o1 is nonzero, as <:a> is. Under the least-model rule a
