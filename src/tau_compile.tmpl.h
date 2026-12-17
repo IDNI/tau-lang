@@ -825,21 +825,14 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 {
 	using tau = tree<Node>;
 	result<ltl_aba_solution<Node>> r;
-	// A term of type tau is the formula it stands for. A set of programs
+	// A term of type tau is no specification to play. A set of programs
 	// is played as its compiled specification, whose hidden prediction and
 	// selector streams are registered as `run` registers them: outputs a
 	// program never prints (is_excluded_output).
 	bool hidden_streams = false;
-	if (tau::get(fm).is(tau::bf)
-		&& is_tau_type<Node>(tau::get(fm).get_ba_type()))
-	{
-		TAU_TRY(tref f, formula_of_tau_term<Node>(fm));
-		fm = resolve_io_vars<Node>(
-			*definitions<Node>::instance().get_io_context(), f);
-	}
+	TAU_TRY_VOID(tau_term_as_specification<Node>(fm));
 	// the values of the constants are chosen from the text `run` chooses
-	// them from (make_interpreter, which also reads a term of type tau as
-	// its formula first)
+	// them from (make_interpreter)
 	constant_choice_text_scope<Node> choice_text(fm);
 	if (tau::get(fm).is(tau::bf)) {
 		TAU_TRY_VOID(program_set_as_specification<Node>(fm));
@@ -1169,6 +1162,8 @@ result<codegen_result> gen_spec(
 	TAU_TRY(tref spec_tree, tau_api::get_spec_as_written(spec_src));
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");
+	// a main part of type tau is a formula, no specification to compile
+	TAU_TRY_VOID(tau_term_as_specification<Node>(spec_tree));
 	// the warnings `run` gives about the spec as written (get_interpreter)
 	warn_dead_time_constraints<Node>(spec_tree, r);
 	warn_next_operator_names<Node>(spec_tree, r);

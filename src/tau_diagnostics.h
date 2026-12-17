@@ -69,6 +69,10 @@ struct messages {
 	static constexpr sv program_set_is_no_specification
 		= "A set of programs is no specification to decide or run; ask "
 		  "whether it is empty with sat E != 0";
+	static constexpr sv tau_term_is_no_specification
+		= "A term of type tau is a formula of the tau algebra, no "
+		  "specification to decide or run: ask whether it is realizable "
+		  "with sat E != 0, or unrealizable with sat E = 0";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv built_value_failed_its_check = "The value the "

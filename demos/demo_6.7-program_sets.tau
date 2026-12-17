@@ -18,11 +18,12 @@
 
 sat { { always o1[t]:sbf = i1[t]:sbf }:tau } & { { always o1[t]:sbf = 0 }:tau }' != 0
 
-# As formulas, the same operators make one specification: copy the input
-# and output a nonzero value at some step. The environment that keeps the
+# As formulas, the same operators make one formula: copy the input and
+# output a nonzero value at some step. A formula is no specification to
+# decide: != 0 asks whether it is realizable. The environment that keeps the
 # input at 0 defeats it:
 
-realizable { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'
+sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0
 
 # The two sets differ. The two formulas are equal under the zero test of
 # formulas: on the input that stays 0 every program satisfies both or

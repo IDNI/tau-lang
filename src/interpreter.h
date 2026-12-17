@@ -536,10 +536,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * normalizes the spec (or, for game operators, synthesizes a strategy
 	 * and encodes it as a safety formula), partitions it by output streams
 	 * and opens its streams.
-	 * @param spec Tau formula as parsed; must not be null.
+	 * @param spec Tau formula as parsed, or a set of programs; must not be
+	 * null.
 	 * @param ctx I/O context.
-	 * @return Initialized interpreter, or an error when @p spec is null, its
-	 * CTL* reduction fails, it does not normalize, it is unsat or
+	 * @return Initialized interpreter, or an error when @p spec is null, a
+	 * term of type tau (tau_term_as_specification), its CTL* reduction fails, it does not normalize, it is unsat or
 	 * unrealizable, its realizability cannot be decided, or a stream cannot
 	 * be typed or opened.
 	 */

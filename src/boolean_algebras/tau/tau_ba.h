@@ -324,7 +324,7 @@ struct tau_ba {
 	 * called a definition at one. Its main has its reads ahead moved back
 	 * and may have folded away the read that kept their start, so the main
 	 * no longer shows it; a decision or a run over infinite traces refuses
-	 * such a constant as its specification (formula_of_tau_term). The
+	 * such a constant as its specification. The
 	 * Boolean operations on formulas and the normalization keep the mark;
 	 * a set of programs has none. A marked element is not syntactically
 	 * zero or one (is_tau_syntactic_zero), so that no hook folds it into

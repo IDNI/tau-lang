@@ -97,19 +97,6 @@ result<tref> spec_of_constant(const typename node::constant& c) {
 	return r.with_value(main);
 }
 
-// Whether the tau constant @p c is a formula that read, as typed, at a
-// relative step other than t (tau_ba::written_relative).
-template <NodeType node>
-bool written_relative_constant(const typename node::constant& c) {
-	bool written = false;
-	std::visit([&](const auto& v) {
-		using T = std::decay_t<decltype(v)>;
-		if constexpr (holds_spec<T>)
-			written = v.written_relative && !v.is_program_set();
-	}, c);
-	return written;
-}
-
 // Whether the connectives of @p term join a constant of the type of the
 // sets of programs and one of type tau: a term built by hand, which type
 // inference never saw.
@@ -362,60 +349,6 @@ result<tref> prepare_literal(tref spec) {
 	prepared = always_of_bare_conjuncts<node>(prepared);
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
-}
-
-// The formula the term @p term of type tau stands for
-// (formula_of_tau_term), below the root.
-template <NodeType node>
-result<tref> formula_of_term(tref term) {
-	using tau = tree<node>;
-	result<tref> r;
-	auto refuse = [&](tref at) {
-		return r.with_error(code::invalid_argument, "a term of type tau "
-			"given as a specification is a Boolean combination of tau "
-			"constants", {{label::value, truncate_for_message(
-				tau::get(at).to_str())}});
-	};
-	if (!term) return r.with_error(code::invalid_argument,
-		messages::invalid_arguments);
-	const auto& t = tau::get(term);
-	if (!t.is(tau::bf) || !t.has_child()) return refuse(term);
-	const auto& c = t[0];
-	if (c.is(tau::bf_t)) return r.with_value(tau::_T());
-	if (c.is(tau::bf_f)) return r.with_value(tau::_F());
-	if (c.is_ba_constant()) {
-		if (!is_tau_type<node>(c.get_ba_type())) return refuse(term);
-		TAU_TRY(tref spec, spec_of_constant<node>(c.get_ba_constant()));
-		TAU_TRY(spec, expand_literal<node>(spec));
-		return r.with_value(spec);
-	}
-	// An operand as the operators of :tau read it: a conjunct with no
-	// future operator is its `always`, so that its negation is
-	// `sometimes !ψ` and not the invariant `always !ψ`.
-	auto operand = [&](size_t i) -> result<tref> {
-		result<tref> o;
-		auto f = o.merge_take(formula_of_term<node>(c.child(i)));
-		if (!f) return o;
-		return o.with_value(always_of_bare_conjuncts<node>(*f));
-	};
-	tref (*build)(tref, tref) = nullptr;
-	if (c.is(tau::bf_neg)) {
-		TAU_TRY(tref a, operand(0));
-		return r.with_value(to_nnf<node>(tau::build_wff_neg(a)));
-	}
-	if (c.is(tau::bf_and)) build = [](tref a, tref b) {
-		return tau::build_wff_and(a, b); };
-	else if (c.is(tau::bf_or)) build = [](tref a, tref b) {
-		return tau::build_wff_or(a, b); };
-	else if (c.is(tau::bf_xor)) build = [](tref a, tref b) {
-		return tau::build_wff_xor(a, b); };
-	else return refuse(term);
-	TAU_TRY(tref acc, operand(0));
-	for (size_t i = 1; i < c.children_size(); ++i) {
-		TAU_TRY(tref next, operand(i));
-		acc = build(acc, next);
-	}
-	return r.with_value(acc);
 }
 
 // The input streams of @p fm, name and type id, appended to @p inputs in
@@ -1013,78 +946,28 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
 	return out;
 }
 
-/** @internal @copydoc formula_of_tau_term @endinternal */
+/** @internal @copydoc tau_term_as_specification @endinternal */
 template <NodeType node>
-result<tref> formula_of_tau_term(tref term) {
+result<void> tau_term_as_specification(tref term) {
 	using tau = tree<node>;
-	result<tref> r;
+	using tt = typename tau::traverser;
+	result<void> r;
+	if (term && tau::get(term).is(tau::start)
+		&& tau::get(term).child_is(tau::spec))
+			term = tau::get(term).first();
+	if (term && tau::get(term).is(tau::spec))
+		term = tt(term) | tau::main | tau::bf | tt::ref;
 	if (!term || !tau::get(term).is(tau::bf)
 		|| !is_tau_type<node>(tau::get(term).get_ba_type()))
-		return r.with_value(term);
+		return r;
 	if (program_set_detail::joins_a_set_and_a_formula<node>(term))
 		return r.with_error(code::type_error, std::string(
 			messages::formula_and_program_set_do_not_combine),
 			{{label::value, truncate_for_message(
 				tau::get(term).to_str())}});
-	TAU_TRY(tref f, program_set_detail::formula_of_term<node>(term));
-	// A decision or a run of the term is anchored at step 0, as the
-	// formula written in its place is, which is refused when it reads a
-	// stream at a fixed step before step 0 (stream_before_start_message):
-	// no run plays that step. The zero test of a constant reads the same
-	// step floating, as a value of the past the system chooses
-	// (inputs_before_start_as_outputs), and a decision of the term would
-	// take that reading for its own, over infinite and finite traces and
-	// with A, E or `-` alike. The reads of a constant compared inside the
-	// formula are its own and keep that reading: select_top does not look
-	// inside a constant.
-	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
-			return r.with_error(code::unsupported_operation, "a "
-				"constant of type tau whose formula reads a stream at a "
-				"fixed step before step 0 is not decided or run as a "
-				"specification, which starts at step 0: the stream "
-				"position " + tau::get(v).to_str() + " is before step "
-				"0, which no run plays", {{label::value,
-					truncate_for_message(tau::get(term).to_str())}});
-	LOG_DEBUG << "Term of type tau read as its formula: " << LOG_FM(f);
-	// Over infinite traces every statement of a specification a decision
-	// or a run takes starts at step 0 (start_at_step_zero). A constant of
-	// type tau keeps its formula as it was read, with its reads ahead
-	// already moved back, and not as it was typed: the start at step 0
-	// cannot tell a read back it holds from a read ahead moved back, and
-	// the older start, each clause at its deepest lookback, can give a
-	// verdict the start at step 0 does not. A term is refused when one of
-	// its constants read ahead or back as typed (tau_ba::written_relative:
-	// the read that kept the start of a read ahead moved back may fold
-	// away, `o2[t-1] = o2[t-1]` is T) or its formula still reads so, unless
-	// that formula holds A, E or `-` and keeps the older start, as a
-	// formula written in its place does. Its definitions are applied
-	// already.
-	const auto& ft = tau::get(f);
-	auto typed_relative = [](tref x) {
-		const auto& t = tau::get(x);
-		return t.is_ba_constant() && t.get_ba_constant_id()
-			&& is_tau_type<node>(t.get_ba_type())
-			&& program_set_detail::written_relative_constant<node>(
-				t.get_ba_constant());
-	};
-	if (ltl_finite_routing() || ft.find_top([](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::wff_A) || t.is(tau::wff_E)
-				|| t.is(tau::wff_semantic_neg); }))
-		return r.with_value(f);
-	if (tau::get(term).find_top(typed_relative)
-		|| ft.find_top([](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::shift) || t.is(tau::fwd_shift); }))
-		return r.with_error(code::unsupported_operation, "a constant of "
-			"type tau whose formula reads ahead or back is not decided "
-			"or run as a specification over infinite traces, where every "
-			"statement starts at step 0: the constant keeps its formula "
-			"with its reads ahead moved back, not as it was typed; write "
-			"the formula itself", {{label::value, truncate_for_message(
-				tau::get(term).to_str())}});
-	return r.with_value(f);
+	return r.with_error(code::invalid_argument,
+		std::string(messages::tau_term_is_no_specification),
+		{{label::value, truncate_for_message(tau::get(term).to_str())}});
 }
 
 /** @internal @copydoc compile_program_set @endinternal */

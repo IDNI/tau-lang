@@ -2593,9 +2593,10 @@ bool is_formula_or_spec_root(tref fm) {
 }
 
 /// A spec whose main part is a term of type tau or a set of programs is
-/// that term, which the realizability routes below read as a bare term
-/// (formula_of_tau_term, program_set_compile). Anything else is returned
-/// as given.
+/// that term, which the realizability routes below read as a bare term:
+/// a term of type tau is refused (tau_term_as_specification), and a set
+/// of programs is compiled (program_set_compile). Anything else is
+/// returned as given.
 template <NodeType node>
 tref spec_tau_term_main(tref fm) {
 	using tau = tree<node>;
@@ -2673,9 +2674,9 @@ result<tref> api<node>::realizability_target(tref fm) {
 		// a spec whose main is such a term is the same expression
 		fm = spec_tau_term_main<node>(fm);
 		TAU_TRY_VOID(program_set_as_specification<node>(fm));
-		// a term of type tau is its formula, and a set of programs is
-		// decided as its compiled expression
-		TAU_TRY(fm, formula_of_tau_term<node>(fm));
+		// a term of type tau is no specification, and a set of programs
+		// is decided as its compiled expression
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		if (fm && tau::get(fm).is(tau::bf)
 			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
@@ -2720,11 +2721,10 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// a spec whose main is a term of type tau is that term
 		fm = spec_tau_term_main<node>(fm);
 		TAU_TRY_VOID(program_set_as_specification<node>(fm));
-		// a term of type tau is its formula, which the checks below read
-		// as written, and a set of programs a program-set expression; any
-		// other term is no formula to decide (the shape check below says
-		// so)
-		TAU_TRY(fm, formula_of_tau_term<node>(fm));
+		// a term of type tau is no specification, and a set of programs
+		// is a program-set expression; any other term is no formula to
+		// decide (the shape check below says so)
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		if (fm && tau::get(fm).is(tau::bf)
 			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
 			auto v = r.merge_take(program_set_realizable(fm));
@@ -3138,6 +3138,8 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 	strategy_export_scope exports;
 	auto final_verdict = with_budget<node>([&] {
 		result<bool> r;
+		// a term of type tau is no formula to decide (E != 0 is one)
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		// the specification as written: the check runs the program `run`
 		// makes of it
 		const tref written = program ? program : fm;
@@ -3322,13 +3324,12 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// decided unchecked, each prepared once.
 		TAU_TRY([[maybe_unused]] bool accepted,
 			run_accepts(fm, realizability));
-		// a spec whose main is a term of type tau is read as that term
+		// a term of type tau is no specification, of sat as of realizable
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
+		// a spec whose main is a set of programs is read as that set
 		if (realizability) fm = spec_tau_term_main<node>(fm);
-		if (realizability) {
+		if (realizability)
 			TAU_TRY_VOID(program_set_as_specification<node>(fm));
-			// a term of type tau is read as its formula
-			TAU_TRY(fm, formula_of_tau_term<node>(fm));
-		}
 		// a set of programs is read as its compiled expression
 		if (realizability && tau::get(fm).is(tau::bf)
 			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
@@ -3461,6 +3462,8 @@ result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 		// The user's input, checked here once, as written: a stream name
 		// `run` refuses as the user's error is refused, as sat refuses it.
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
+		// a term of type tau is no formula to decide (E != 0 is one)
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		TAU_TRY(auto simplified, simplify_as_written(fm));
 		{
 			use_hooks_guard<node> hooks_off(false);
@@ -3492,6 +3495,8 @@ template <NodeType node>
 result<bool> api<node>::decide_valid(tref fm) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a term of type tau is no formula to decide (E != 0 is one)
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		// the formula as written: a T of its negation is checked on the
 		// program `run` makes of that negation as written
 		const tref written = fm;

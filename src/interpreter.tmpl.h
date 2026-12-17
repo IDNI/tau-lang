@@ -2598,14 +2598,9 @@ result<interpreter<node>>
 	if (!spec) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
-	// A term of type tau is the formula it stands for, read before the
-	// checks below, which then see its constants.
-	if (tau::get(spec).is(tau::bf)
-		&& is_tau_type<node>(tau::get(spec).get_ba_type()))
-	{
-		TAU_TRY(tref f, formula_of_tau_term<node>(spec));
-		spec = resolve_io_vars<node>(ctx, f);
-	}
+	// A term of type tau is a formula of the tau algebra, no specification
+	// to run; a set of programs is played below.
+	TAU_TRY_VOID(tau_term_as_specification<node>(spec));
 	// A `{ }` block of the specification that reads an uninterpreted
 	// constant is replaced, when its comparison is built, by the condition
 	// it places on the constant, which the run's choice of the values reads
