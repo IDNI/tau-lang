@@ -307,6 +307,58 @@ TEST_SUITE("adt flatten") {
 		CHECK(tau::get(flattened_r.value())
 			.select_all(is<node_t, tau::type_def>).empty());
 	}
+	// The passes keep their own stacks: the depth of the tree is the nesting
+	// the user writes, and one native frame per level overflowed the process
+	// stack. The tree is built here, around a parsed formula, since the
+	// parser does not read that nesting; 100000 levels overflow a native
+	// stack of 8 MiB. Hooks stay off, as in the parser's tree conversion,
+	// so that each level stays one wff node.
+	TEST_CASE("a formula in 100000 parentheses flattens") {
+		using tt = tau::traverser;
+		auto parse = [](const std::string& src) -> tref {
+			auto p_r = tau::get(src,
+				{ .infer_ba_types = false, .flatten_adts = false });
+			REQUIRE(p_r.has_value());
+			return p_r.value();
+		};
+		const tref ok = parse(PT "ex x:Point x.a = 0.");
+		const tref bad = parse(PT "ex x:Point x.c = 0.");
+		use_hooks_guard<node_t> hooks_off(false);
+		// the spec of @p parsed with its main formula under @p depth
+		// levels of parentheses
+		auto nest = [](tref parsed, size_t depth) -> tref {
+			tref defs = tt(parsed) | tau::spec | tau::definitions | tt::ref;
+			tref deep = tt(parsed) | tau::spec | tau::main | tau::wff | tt::ref;
+			REQUIRE(defs);
+			REQUIRE(deep);
+			for (size_t i = 0; i < depth; ++i) deep = tau::get(tau::wff, deep);
+			return tau::get(tau::spec, defs, tau::get(tau::main, deep));
+		};
+		// the main formula of @p spec under @p depth levels of parentheses
+		auto unnest = [](tref spec, size_t depth) -> tref {
+			tref m = tt(spec) | tau::main | tau::wff | tt::ref;
+			for (size_t i = 0; m && i < depth; ++i)
+				m = tau::get(m).child_is(tau::wff) ? tau::get(m).first() : nullptr;
+			return m;
+		};
+		const size_t depth = 100000;
+		// control: the same formula without the parentheses flattens
+		auto shallow_r = adt_flatten<node_t>(nest(ok, 0));
+		REQUIRE(shallow_r.has_value());
+		tref expected = unnest(shallow_r.value(), 0);
+		REQUIRE(expected);
+		CHECK_FALSE(tau::subtree_equals(expected, unnest(nest(ok, 0), 0)));
+
+		auto deep_r = adt_flatten<node_t>(nest(ok, depth));
+		REQUIRE(deep_r.has_value());
+		tref inner = unnest(deep_r.value(), depth);
+		REQUIRE(inner);
+		CHECK(tau::subtree_equals(inner, expected));
+
+		// an error under the parentheses, inside the quantifier's scope,
+		// is still the error
+		CHECK(adt_flatten<node_t>(nest(bad, depth)).has_error());
+	}
 }
 
 TEST_SUITE("adt flatten refs") {
