@@ -17,7 +17,7 @@ spec_multiline         => (_ spec_part _ '.')* _ spec_part [ _ '.' ] _ | _.
 spec_part              => rec_relation | input_def | output_def | type_def
                         | overflow_directive | main.
 
-rec_relation           => ref _ ":=" _ (capture | (ref & ~bf_min & ~bf_max) | wff | bf).
+rec_relation           => ref _ ":=" _ (capture | expr_ref | wff | bf).
 input_def              => io_var_name [ member_path ] [ typed ] _ ":=" _ "in"    __ stream.
 # `overflow on` (arithmetic wraps at the declared width) or `overflow off`
 # (typed widths: no wrap, arithmetic gives a wider type). It holds from where
@@ -42,8 +42,23 @@ member_path            => '.' member_name ('.' member_name)*.
 
 ref                    => sym [offsets] ref_args [typed] [_ "fallback" __ fp_fallback].
 fp_fallback            => "first":first_sym | "last":last_sym
-                        | capture | (ref & ~bf_min & ~bf_max) | wff | bf.
+                        | capture | expr_ref | wff | bf.
 ref_args               => '(' [ (_ bf:ref_arg) (_ ',' _ ref_arg)* ] _ ')'.
+# A reference standing as an expression. A 2-argument min/max call is the
+# builtin bitvector term (bf_min/bf_max), and a call named exactly by a prefix
+# temporal operator word whose argument is also a formula, `G(p(x))`, is that
+# operator over the parenthesized formula, as `G (p(x))` is: both kinds of
+# names are reserved, and no definition takes a temporal operator word as its
+# name. A name that only starts with such a word (`Ok`, `Above`, `alwaysOn`)
+# is an ordinary name: its call is never read as the operator over the rest.
+expr_ref               => ref & ~bf_min & ~bf_max & ~temporal_call.
+temporal_call          => temporal_word_ref & temporal_prefix.
+temporal_word_ref      => temporal_word [offsets] ref_args [typed]
+                          [_ "fallback" __ fp_fallback].
+temporal_word          => "sometimes" | "F" | "always" | "G" | "once" | "O"
+                        | "historically" | "H" | "A" | "E".
+temporal_prefix        => wff_sometimes | wff_always | wff_once | wff_historically
+                        | wff_A | wff_E.
 
 # wff and bf expressions
 #
@@ -55,10 +70,10 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                         | (wff _ '?' _ wff _ ':' _ wff)      :wff_conditional
                         | ("all"     __ q_vars  __ wff)      :wff_all
                         | ("ex"      __ q_vars  __ wff)      :wff_ex
-                          # a 2-argument min/max call is always the builtin
-                          # bitvector term (bf_min/bf_max), never a predicate
-                          # reference: the names are reserved
-                        | (ref & ~bf_min & ~bf_max)          :wff_ref
+                          # neither a 2-argument min/max call nor a prefix
+                          # temporal operator over a parenthesized formula
+                          # (see expr_ref)
+                        |  expr_ref                          :wff_ref
                         |                                     constraint
                         | (wff   _ "->"  _ wff)              :wff_imply
                         | (wff   _ "<-"  _ wff)              :wff_rimply
@@ -313,7 +328,7 @@ cli_command            =>
 # outputs
         | (("hist" | "history"):history_sym)                  :history_list_cmd
         | (                     history_sym __ history)       :history_print_cmd
-        | (                     ref | wff | bf)               :history_store_cmd
+        | ((ref & ~temporal_call) | wff | bf)                :history_store_cmd
         .
 
 # options
@@ -349,13 +364,13 @@ bf_cmd_arg             => history | bf.
 # term (`solve x` was stored as the history entry `solvex`); production
 # order keeps a formula first.
 wff_cmd_arg            => history | wff | bf.
-                          # ref is excluded from a bare min/max call so the
-                          # builtin (bf_min/bf_max) wins at the command level
+                          # expr_ref, not ref, so the builtin min/max and a
+                          # prefix temporal operator win at the command level
                           # too, not only inside larger formulas
-nf_cmd_arg             => history | (ref & ~bf_min & ~bf_max) | wff | bf.
+nf_cmd_arg             => history | expr_ref | wff | bf.
 onf_cmd_arg            => history | wff | bf.
 # TODO (MEDIUM) check if we could simplify this as ref give us a bf or a wff
-spec_arg               => history | spec | (ref & ~bf_min & ~bf_max) | wff | bf.
+spec_arg               => history | spec | expr_ref | wff | bf.
 # `1 steps ...` also reads as a spec over the variables s, t, e, p; the
 # run command takes it as a step count
 steps_lead             => num __ ("steps" | "step") [__ (printable | space)*].
@@ -421,7 +436,7 @@ fm_or_term     => wff | bf.
         ctnvar, option_name, option_value, type_name, member_name.
 
 # inline intermediate nodes and eliminate parenthesis
-@inline char classes, chars, q_var, src_c, uconst, spec_part,
+@inline char classes, expr_ref, chars, q_var, src_c, uconst, spec_part,
         inst_args, bf_cmd_arg, wff_cmd_arg, nf_cmd_arg, onf_cmd_arg, spec_arg,
         uconst > uconst_name,
         wff > wff_parenthesis > wff,
