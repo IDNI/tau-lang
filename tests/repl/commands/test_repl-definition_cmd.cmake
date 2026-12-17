@@ -397,3 +397,56 @@ add_repl_test(definitions-bare_conjunct_scoped_at_call_under_sometimes
 add_repl_test(definitions-bare_conjunct_call_under_sometimes_unsat
 	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat (G (o1[t]:sbf = 1)) && F q()"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
+
+# A prefix temporal operator word followed by a parenthesized formula is the
+# operator, also when the formula is a single call that could stand as the
+# argument of a call of that name: G(rd_z(o1[t])) is G (rd_z(o1[t])).
+add_repl_test(temporal_word_call-run
+	"rd_z(x) := x = 1. run 2 steps G(rd_z(o1[t]))"
+	"o1\\[0\\] := T.*o1\\[1\\] := T" FAIL_REGEX "o1\\[[01]\\] := F|Error"
+	TIMEOUT 60)
+add_repl_test(temporal_word_call-always_realizable
+	"rd_z(x) := x = 1. realizable always(rd_z(o1[t]))"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" TIMEOUT 60)
+add_repl_test(temporal_word_call-in_definition_body
+	"rd_z(x) := x = 1. q(x) := G(rd_z(x)). defs"
+	"q\\(x\\) := always rd_z\\(x\\)" FAIL_REGEX "G\\(|Error")
+add_repl_test(temporal_word_call-history_store
+	"rd_z(x) := x = 1. F(rd_z(o1[t]))"
+	"%1: sometimes rd_z\\(o1" FAIL_REGEX "F\\(|Error")
+# The words are reserved: no definition takes one as its name, so no call
+# of such a name could be read as the operator instead.
+add_repl_test(temporal_word_definition-refused_predicate
+	"G(x) := x = 0"
+	"G is reserved for a temporal operator" NO_FAIL_REGEX)
+add_repl_test(temporal_word_definition-refused_function
+	"always(x):sbf := x'"
+	"always is reserved for a temporal operator" NO_FAIL_REGEX)
+add_repl_test(temporal_word_definition-refused_in_spec
+	"sat F(x) := x = 1. F(1)."
+	"F is reserved for a temporal operator" NO_FAIL_REGEX)
+# T is not a temporal operator word: a predicate may still be named T.
+add_repl_test(temporal_word_definition-T_still_allowed
+	"T(x) := x = 1. sat T(1)."
+	"%1: T[\r\n]" FAIL_REGEX "reserved|%1: F|Error")
+# Only a name that is exactly a temporal operator word is reserved. A name
+# that merely starts with one (Ok, Above, alwaysOn) is an ordinary name, and
+# its call is never read as the operator over the rest of the name: with
+# k(x) := x = 0 defined, O k(1) would be F where Ok(1) is T.
+foreach(_case
+		"F;its;Fits" "G;ate;Gate" "O;k;Ok" "H;ot;Hot" "A;bove;Above" "E;ven;Even"
+		"always;On;alwaysOn" "sometimes;Up;sometimesUp"
+		"once;More;onceMore" "historically;On;historicallyOn")
+	list(GET _case 0 _word)
+	list(GET _case 1 _rest)
+	list(GET _case 2 _name)
+	add_repl_test(temporal_word_prefixed_name-${_word}
+		"${_rest}(x) := x = 0. ${_name}(x) := x = 1. sat ${_name}(1)."
+		"%1: T[\r\n]" FAIL_REGEX "reserved|%1: F|Error")
+endforeach()
+add_repl_test(temporal_word_prefixed_name-in_definition_body
+	"k(x) := x = 0. Ok(x) := x = 1. q(x) := Ok(x). defs"
+	"q\\(x\\) := [(]?Ok\\(x\\)[)]?" FAIL_REGEX "once|reserved|Error")
+add_repl_test(temporal_word_prefixed_name-history_store
+	"k(x) := x = 0. Ok(x) := x = 1. Ok(1)"
+	"%1: Ok\\(1\\)" FAIL_REGEX "once|reserved|Error")

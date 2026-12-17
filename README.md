@@ -4977,12 +4977,18 @@ run's own, and like those they are never printed.
 
 Tau Language has a set of reserved symbols that cannot be used as identifiers.
 In particular, we require that `T` and `F` are reserved for truth values in Tau specifications
-(no variable name starts with one of them; a function, a predicate or a type may be named `T` or `F`)
+(no variable name starts with one of them; a function or a predicate may be named `T`, and a type `T` or `F`)
 and `0` and `1` stand for the corresponding Boolean
 algebra elements. The names `min` and `max` are reserved for the builtin
 bitvector operations (see [Bitvectors](#bitvectors)): a two-argument call
 `min(x, y)` or `max(x, y)` always denotes the builtin, never a user-defined
 function of the same name.
+The prefix temporal operator words `G`, `F`, `O`, `H`, `A`, `E`, `always`,
+`sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
+operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
+definition named by one of these words is refused. Only these exact words are
+reserved: a name that merely starts with one, such as `Ok`, `Above` or
+`alwaysOn`, is an ordinary name, and `Ok(1)` calls it.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `_e` or `_f`,
