@@ -190,11 +190,14 @@ foreach(_cmd valid sat realizable)
 endforeach()
 # The decisions that `valid` asks give their error once, and it is the last
 # line: no decision adds a line of its own after it. What may follow is only
-# the timings a Devel build prints (a name, a colon and a value).
+# the timings and counts of the report: a name, a colon and a value at the
+# start of a line, or an indented line of a step under it (a rejected
+# candidate of the data game is one: `rejected candidate:`, then its reason
+# and value, each indented by tabs). A message is never indented.
 if(NOT EMSCRIPTEN)
 	add_raw_repl_test(valid-no_spot_error_is_the_last_line
 		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
-		"configuration error: ltlsynt is neither in spot-bin[^\n]*\n([ \t]*[a-z_]+:[^\n]*\n)*\n*$"
+		"configuration error: ltlsynt is neither in spot-bin[^\n]*\n(\t[^\n]*\n|[a-z_]+:[^\n]*\n)*\n*$"
 		FAIL_REGEX "ltlsynt is neither.*ltlsynt is neither|%[0-9]+: [TF]|no verdict is given|UNKNOWN|Aborted|core dumped")
 endif()
 
