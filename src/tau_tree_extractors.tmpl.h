@@ -2878,6 +2878,12 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 // - A formula with no temporal operator is an invariant B, which the engine
 //   reads from step K on: it becomes the instances of B at the fixed steps
 //   0 to K-1 and B, with the same refusal.
+// - Beside a temporal statement, each part without temporal operators the
+//   result holds (a fixed-step instance, a mark, the instances of a
+//   sometimes statement, a fixed-step part outside every statement) is
+//   written as `always`: it reads fixed steps only, so it says the same at
+//   every step, and every part of the result is then scoped by a temporal
+//   quantifier, as the semantic check asks.
 //
 // The result reads a relative stream back only under `[t > K-1]`, under
 // `[t > k-1]` in its own statement, in `G F` and `F G`, or in an invariant
@@ -3217,11 +3223,25 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		tref b = tau::get(o).first();
 		return zero_has_temporal<node>(b) ? nullptr : b;
 	};
+	// A part without temporal operators that the pass gives (a fixed-step
+	// instance, a mark in it, the instances a sometimes statement takes
+	// before its lookback), or one written outside every statement that a
+	// negation normal form leaves beside them, reads fixed steps only and
+	// says the same at every step: it is written as `always`, as
+	// scope_bare_clauses writes a bare conjunct beside a temporal
+	// statement, so that the check that every part is scoped by a temporal
+	// quantifier (missing_temp_quants) reads it as scoped. A mark keeps its
+	// tree under the `always`, so the command still finds it.
+	auto at_every_step = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.equals_T() || t.equals_F() || zero_has_temporal<node>(x)
+			? x : tau::build_wff_always(x);
+	};
 	tref o = zero_op<node>(c);
 	if (!zero_reads_relative<node>(c)
 		&& !tau::get(c).find_top(is<node, tau::constraint>))
 	{
-		out.push_back(c);
+		out.push_back(at_every_step(c));
 		return r.with_value(tau::_T());
 	}
 	const bool always = is_op(o, tau::wff_always);
@@ -3254,7 +3274,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 				return zero_open_read<node>(c, x.read, u);
 			if (x.kind == zero_value::f_v) out.push_back(tau::_F());
 			else if (x.kind == zero_value::formula_v)
-				out.push_back(x.fm);
+				out.push_back(at_every_step(x.fm));
 		}
 		out.push_back(tau::build_wff_always(tau::build_wff_imply(
 			zero_after<node>(relative_time_variable<node>(b), K - 1),
@@ -3275,7 +3295,8 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		tref later = tau::build_wff_sometimes(tau::build_wff_and(
 			zero_after<node>(relative_time_variable<node>(b), k - 1),
 			b));
-		out.push_back(alts ? tau::build_wff_or(alts, later) : later);
+		out.push_back(alts
+			? tau::build_wff_or(at_every_step(alts), later) : later);
 		return r.with_value(tau::_T());
 	}
 	return r.with_error(code::unsupported_operation,

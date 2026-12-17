@@ -78,6 +78,31 @@ add_repl_test(start_at_zero-covered_sometimes_control
 	"sat (G ([t > 0] -> o5[t] = 0)) && (F ([t > 0] && o5[t-1] = 1))"
 	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
 
+# ── fixed-step instances beside the statements ─────────────────────────────
+
+# The instances the start at step 0 gives at the steps before the deepest
+# lookback (o1[0] = 1, a mark, the instances of a sometimes statement) are
+# scoped by always, as a fixed-step conjunct written beside a statement is:
+# never refused as unscoped. G o1[t] = 1 asks o1[0] = 1 and o1[1] = 1; the
+# comparison o2[t] = o2[t-2] gets a value of its own at steps 0 and 1, and
+# the formula is satisfiable only when both are true: refused, naming them.
+add_repl_test(start_at_zero-instances_scoped_beside_read_back
+	"sat (G o1[t] = 1) && (G o2[t] = o2[t-2])"
+	"o2\\[t-2\\] at step [01] and o2\\[t-2\\] at step [01] are reads before step 0"
+	FAIL_REGEX "${_zero_verdict}|semantic error|scoped by a temporal")
+# For every value of o1[t-1] = 0 at step 0, G o1[t] = 1 asks o1[0] = 1,
+# which G o1[t-1] = 0 contradicts at step 1: F, as the old start gives.
+add_repl_test(start_at_zero-instances_scoped_contradiction
+	"sat (G o1[t-1] = 0) && (G o1[t] = 1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "%1: T|not supported|not decided|semantic error|scoped by a temporal")
+# alone, the mark of the read is scoped too, and the command refuses the
+# read by name
+add_repl_test(start_at_zero-mark_scoped_alone
+	"sat G o1[t-1] = 0"
+	"the read o1\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "${_zero_verdict}|semantic error|scoped by a temporal")
+
 # ── a forward read and a read back in always sometimes ──────────────────────
 
 # at step 1 the first statement asks o1[2] = 1
