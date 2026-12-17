@@ -13,12 +13,18 @@ include(add_repl_test)
 # minutes, and the run did not reach its last step.
 #
 # The case is a speed test: an optimized build runs the six steps in well
-# under a minute, and the case fails when they take more than three. It
-# does not read the value of o3[5]; the unit tests of the path reductions
-# (test_normal_forms) check that they keep every answer.
+# under a minute, and the case fails when they take more than three. It also
+# reads every answer. Each step puts the values played so far into its
+# constraint, and the equation u[t] = this[t] then compares two
+# specifications. Only the step where i1 is 2 needs it decided; at the
+# other steps the disjunct i1[t] != {2} is true, and comparing the two
+# specifications there is wasted work. At step 2 the equation is decided
+# and the update is taken. o3 is 1 only at step 5, where the
+# specification holds o1[5] = 1 and o2[5] = 1, which G(o1[t] & o2[t] = 0)
+# excludes.
 set(_quoted_spec "G((i1[t]:bv[2] = {1}:bv[2] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[2] = {2}:bv[2] -> u[t] = this[t]) && (i1[t]:bv[2] = 1 -> u[t] = { o2[0]:bv[1] = 1 }:tau) && (i1[t]:bv[2] = 0 -> u[t] = 0) && ((o3[t]:bv[1] = 1) <-> (this[t] & { G(o1[t]:bv[1] & o2[t]:bv[1] = 0) }:tau = 0)))")
 add_multiline_repl_test(run_cmd-quoted_spec_compared_each_step
-	"o3\\[5\\] := [01][\r\n]"
+	"o3\\[0\\] := 0[\r\n].*o3\\[1\\] := 0[\r\n].*o3\\[2\\] := 0[\r\n].*o3\\[3\\] := 0[\r\n].*o3\\[4\\] := 0[\r\n].*o3\\[5\\] := 1[\r\n]"
 	STDIN "run 6 steps ${_quoted_spec}.\\n0\\n1\\n2\\n0\\n3\\n0\\nq\\n"
 	TIMEOUT 180 REQUIRES ltlsynt bv)
 
