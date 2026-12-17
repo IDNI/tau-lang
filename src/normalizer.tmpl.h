@@ -2502,9 +2502,12 @@ tref get_unbindable_relative_offset(tref head, tref body) {
  *
  *  Checks that no rule's body uses a relative offset its head does not bind
  *  (`get_unbindable_relative_offset`), that the main formula has no relative
- *  offsets, that no rule's head contains a shift offset, and that an
+ *  offsets, that no rule's head contains a shift offset, that an
  *  integer-indexed rule neither depends on a relative offset nor on a future
- *  state. Only the first offset of each reference is examined.
+ *  state, and that a relative rule reads no fixed index past the lowest one
+ *  it runs at (`f[n](x) := g[1](x)` at 0), nor that index of its own
+ *  relation unchanged (`f[n](x) := f[0](x)` with no `f[0]` rule). Only the
+ *  first offset of each reference is examined.
  * @tparam node Tree node type.
  * @param nso_rr The recurrence relation to validate.
  * @return `true` if all validity conditions are satisfied, or a
@@ -2546,9 +2549,55 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 			{{label::value,
 				truncate_for_message(TAU_TO_STR(main_offsets))}});
 	}
+	// The first indexes each relation's initial conditions take.
+	std::map<rr_sig, std::set<int_t>> initial;
+	for (const auto& rel : nso_rr.rec_relations) {
+		auto h = get_ref_info<node>(get_ref<node>(rel.first->get()));
+		if (h.second.size() && h.second.front().first == tau::integer)
+			initial[h.first].insert(
+				static_cast<int_t>(h.second.front().second));
+	}
+	// A body call goes back to the head unchanged when all but its first
+	// offset, and every argument, are those of the head. An argument is
+	// compared by its pattern hole, since its wrappers may carry a type.
+	auto hole = [](tref a) {
+		while (a && !tau::get(a).is(tau::capture)
+			&& tau::get(a).children_size() == 1)
+				a = tau::get(a).first();
+		return a && tau::get(a).is(tau::capture) ? a : nullptr;
+	};
+	auto same_term = [&hole](tref a, tref b) {
+		if (tau::subtree_equals(a, b)) return true;
+		tref ha = hole(a), hb = hole(b);
+		return ha && hb && tau::subtree_equals(ha, hb);
+	};
+	auto same_but_first_offset = [&same_term](tref href, tref ref) {
+		const auto& h = tau::get(href);
+		const auto& b = tau::get(ref);
+		if (h.children_size() != b.children_size()) return false;
+		for (size_t i = 0; i < h.children_size(); ++i) {
+			const auto& hc = h[i];
+			const auto& bc = b[i];
+			if (hc.get_type() != bc.get_type()
+				|| hc.children_size() != bc.children_size())
+					return false;
+			const bool offsets = hc.is(tau::offsets);
+			if (!offsets && !hc.is(tau::ref_args)) {
+				if (!tau::subtree_equals(hc.get(), bc.get()))
+					return false;
+				continue;
+			}
+			for (size_t j = offsets ? 1 : 0;
+				j < hc.children_size(); ++j)
+					if (!same_term(hc[j].get(), bc[j].get()))
+						return false;
+		}
+		return true;
+	};
 	for (size_t ri = 0; ri != nso_rr.rec_relations.size(); ++ri) {
 		const auto& rel = nso_rr.rec_relations[ri];
-		auto left = get_ref_info<node>(get_ref<node>(rel.first->get()));
+		tref href = get_ref<node>(rel.first->get());
+		auto left = get_ref_info<node>(href);
 		for (const auto& [ot, _] : left.second)
 			if (ot == tau::shift) {
 				return r.with_error(code::type_error,
@@ -2560,12 +2609,52 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 		if (left.second.size() == 0) continue; // no offsets
 		// take only first offset for consideration
 		offset_t ho = left.second.front();
+		// A relative rule runs from the lowest index that its steps back
+		// from the head's index reach (`n-2` needs 2) and that no initial
+		// condition of its relation takes: a more specific rule owns its
+		// calls first. An initial condition that takes only some arguments
+		// at an index counts as taking all of them, so this index is never
+		// set lower than the one the rule really starts at.
+		int_t lowest = 0;
+		if (ho.first == tau::capture) {
+			for (tref s : tau::get(rel.second)
+				.select_all(is<node, tau::shift>))
+			{
+				const auto& shift = tau::get(s);
+				if (shift[0].is(tau::capture)
+					&& get_payload_int<node>(shift[0])
+						== static_cast<int_t>(ho.second))
+					lowest = std::max(lowest,
+						get_payload_int<node>(shift[1]));
+			}
+			if (auto it = initial.find(left.first);
+				it != initial.end())
+					while (it->second.contains(lowest)) ++lowest;
+		}
 		for (tref ref : tau::get(rel.second)
 			.select_all(is<node, tau::ref>))
 		{
 			auto right = get_ref_info<node>(ref);
 			if (right.second.size() == 0) continue; // no offsets
 			auto& bo = right.second.front();
+			// At its lowest index the rule reads a fixed index ahead of
+			// it, or its own call unchanged, which never ends.
+			if (ho.first == tau::capture && bo.first == tau::integer) {
+				const int_t c = static_cast<int_t>(bo.second);
+				if (c > lowest)
+					return r.with_error(code::type_error,
+						"a recurrence relation depends on a "
+						"future state",
+						{{label::value, truncate_for_message(
+							TAU_TO_STR(rel.second->get()))}});
+				if (c == lowest && right.first == left.first
+					&& same_but_first_offset(href, ref))
+					return r.with_error(code::type_error,
+						"a relative recurrence rule reads its "
+						"own fixed index",
+						{{label::value, truncate_for_message(
+							TAU_TO_STR(rel.second->get()))}});
+			}
 			if (ho.first == tau::integer) {
 				if (bo.first == tau::capture) {
 					return r.with_error(code::type_error,
@@ -2588,7 +2677,7 @@ result<bool> is_valid(const rr<node>& nso_rr) {
 	}
 	LOG_DEBUG << "Recurrence relation is valid: every relative offset is "
 		"bound, no head shifts, no fixed offset depends on a relative or "
-		"future one";
+		"future one, no relative rule reads ahead of its lowest index";
 	return r.with_value(true);
 }
 
