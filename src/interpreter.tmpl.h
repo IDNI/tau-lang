@@ -2645,6 +2645,17 @@ result<interpreter<node>>
 				}
 				spec = combined;
 				LOG_DEBUG << "Normalized spec: " << LOG_FM(spec);
+				// The goto skips the disjunction check below, so make it
+				// here: a disjunction over an input that the parts of
+				// different types leave to the safety pipeline would have
+				// each disjunct decided alone, before the inputs are known.
+				if (disjunction_needs_game<node>(spec_as_given, spec)) {
+					LOG_DEBUG << "A disjunct would be chosen before its "
+						"inputs are known: the spec goes to the LTL "
+						"pipeline";
+					disjunction_route = true;
+					spec = spec_as_given;
+				}
 				goto post_normalization;
 			}
 		}
