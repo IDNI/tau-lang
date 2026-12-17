@@ -66,3 +66,16 @@ add_repl_test(this_stream-u_read_as_an_output_by_the_zero_test
 	"%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: T[\r\n]"
 	REQUIRES ltlsynt)
+
+# The run chooses <:c> := 0 before its first step, and this quotes the spec
+# with the constant at that value, as a revision stores its parts: whether a
+# revision ran must not change the quote.
+this_stream(chosen_constant_at_its_value
+	"run 2 steps G(o1[t]:sbf = <:c>) && G(o3[t] = this[t]).\\nq\\n"
+	"o3\\[0\\] := [^\n]*o1\\[t\\]:sbf[^\n]*\n.*o3\\[1\\] := [^\n]*o1\\[t\\]:sbf[^\n]*\n"
+	"o3\\[[01]\\] := [^\n]*<:c>")
+# Control: the run plays the constant at the same value as before.
+this_stream(chosen_constant_played
+	"run 2 steps G(o1[t]:sbf = <:c>) && G(o3[t] = this[t]).\\nq\\n"
+	"o1\\[0\\] := 0\n.*o1\\[1\\] := 0\n"
+	"o1\\[[01]\\] := 1")
