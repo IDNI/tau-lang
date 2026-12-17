@@ -4234,10 +4234,12 @@ interpreter<node>::step(const assignment<node>& values)
 		// gave up), zero is checked against the step spec the provider
 		// solved, grounded as the provider grounds it. A run with no step
 		// spec (the strategy of a data game, a table) has no constraint
-		// on the outputs its move leaves unset. This check is a guard
-		// added to shapes that used to commit the zero unchecked, so a
-		// grounding or a probe that gives up keeps that: the zero is
-		// committed; only a definite refusal goes to the fallback solve.
+		// on the outputs its move leaves unset. A probe that gives up is
+		// treated as on the other shapes: the zero is not committed, the
+		// output goes to the fallback solve, and if that gives it no
+		// value the step fails with the give-up's code. The grounding is
+		// the one the provider made of the same parts at the same time
+		// point, so a failure of it fails the step with its own code.
 		// Cost: only a step that leaves unset an output that is not
 		// excluded pays (the run's own state outputs never enter global,
 		// so they are always unset, and are never probed): one grounding
@@ -4247,24 +4249,16 @@ interpreter<node>::step(const assignment<node>& values)
 		auto sc = r.open("zero_check_step_spec");
 		trefs grounded;
 		grounded.reserve(flat_step_spec.size());
-		bool grounded_ok = true;
 		for (tref part : flat_step_spec) {
-			auto g = update_to_time_point(part, formula_time_point);
-			if (!g.has_value()) {
-				LOG_DEBUG << "The step spec could not be grounded "
-					"for the zero check, zeros committed unchecked";
-				grounded_ok = false;
-				break;
-			}
-			grounded.push_back(g.value());
+			TAU_TRY(tref g, update_to_time_point(part,
+				formula_time_point));
+			grounded.push_back(g);
 		}
-		if (grounded_ok) {
-			zero_check_conj = tau_lang::
-				replace_deciding_tau_equations_last<node>(
-					grounded.size() == 1 ? grounded.front()
-					: tau::build_wff_and(grounded), memory);
-			check_read_outputs_only = true;
-		}
+		zero_check_conj = tau_lang::
+			replace_deciding_tau_equations_last<node>(
+				grounded.size() == 1 ? grounded.front()
+				: tau::build_wff_and(grounded), memory);
+		check_read_outputs_only = true;
 	}
 	trefs zero_default_missing;
 	// The outputs whose zero check gave up rather than deciding, with the
@@ -4274,7 +4268,7 @@ interpreter<node>::step(const assignment<node>& values)
 	std::optional<code> fallback_gave_up;
 	bool fallback_refuted = false;
 	// On the step spec: whether a zero committed with no check (an
-	// excluded output's, or one whose probe gave up) was put in memory.
+	// excluded output's) was put in memory.
 	// Later probes and the fallback solve substitute it, so a refusal
 	// they find may come from that zero rather than from the spec.
 	bool unchecked_zero_in_memory = false;
@@ -4308,7 +4302,7 @@ interpreter<node>::step(const assignment<node>& values)
 			// An excluded output's zero is unchecked only where the step
 			// constraint reads it: elsewhere it cannot take part in a
 			// later refusal.
-			bool unchecked = check_read_outputs_only
+			const bool unchecked = check_read_outputs_only
 				&& is_excluded_output(tau::trim(ot))
 				&& zero_check_conj
 				&& tau_lang::contains<node>(zero_check_conj, ot);
@@ -4318,23 +4312,18 @@ interpreter<node>::step(const assignment<node>& values)
 				report zero_default_diag;
 				auto kept = tau_lang::probe_keeps_step_constraint<node>(
 					zero_check_conj, probe);
-				if (!kept.has_value() && check_read_outputs_only) {
-					// On the step spec, an undecided probe keeps the
-					// zero, as before this check existed (see above).
-					LOG_DEBUG << "Zero check of " << LOG_FM(ot)
-						<< " undecided, zero committed";
-					unchecked = true;
-				} else {
-					default_ok = kept.has_value() && kept.value();
-					if (!kept.has_value())
-						zero_gave_up.emplace_back(ot, last_error_code(
-							kept.report())
-							.value_or(code::solver_error));
-					zero_default_diag.append(std::move(kept).report());
-					if (!default_ok)
-						step_diag.emplace_back(ot,
-							std::move(zero_default_diag));
-				}
+				// An undecided probe commits nothing: the output
+				// goes to the fallback solve, and its code is kept
+				// for the case that gives it no value either.
+				default_ok = kept.has_value() && kept.value();
+				if (!kept.has_value())
+					zero_gave_up.emplace_back(ot, last_error_code(
+						kept.report())
+						.value_or(code::solver_error));
+				zero_default_diag.append(std::move(kept).report());
+				if (!default_ok)
+					step_diag.emplace_back(ot,
+						std::move(zero_default_diag));
 			}
 			if (default_ok) {
 				LOG_DEBUG << "Unset output defaults to zero: "
@@ -4388,13 +4377,22 @@ interpreter<node>::step(const assignment<node>& values)
 	}
 	for (tref ot : zero_default_missing) {
 		if (global.contains(ot)) continue;
-		// Only set on the step spec: a zero committed there with no
-		// check took part in the fallback solve (and perhaps in the probe
-		// that refused this zero), so the missing value may come from
-		// that zero and decides nothing. Commit this zero as before the
-		// check existed, with a warning, rather than claim a refutation;
-		// unsat stays for a refusal no unchecked zero took part in.
-		if (unchecked_zero_in_memory) {
+		std::optional<code> own_gave_up;
+		for (const auto& [o, c] : zero_gave_up)
+			if (o == ot) { own_gave_up = c; break; }
+		const missing_witness_verdict verdict = decide_missing_witness(
+			own_gave_up, fallback_gave_up, fallback_refuted,
+			fallback_solved, unchecked_zero_in_memory);
+		// Only on the step spec: a zero committed there with no check
+		// took part in the fallback solve (and perhaps in the probe that
+		// refused this zero), so the missing value may come from that
+		// zero and decides nothing. A zero this output's own probe
+		// refused is then committed as before the check existed, with a
+		// warning, rather than claim a refutation; unsat stays for a
+		// refusal no unchecked zero took part in. A probe of this output
+		// that gave up never commits its zero: the step fails below with
+		// the probe's code.
+		if (verdict.kind == missing_witness_verdict::commit_refused_zero) {
 			auto it = std::ranges::find_if(refused_zeros,
 				[&](const auto& p) { return p.first == ot; });
 			assert(it != refused_zeros.end());
@@ -4412,26 +4410,25 @@ interpreter<node>::step(const assignment<node>& values)
 				"did not succeed", TAU_TO_STR(candidate), std::move(rep),
 				false);
 		}
-		// The step's constraint has no solution (the fallback refuted
-		// it), or zero was refuted for this output: unsat. A fallback or
-		// a zero check that gave up leaves the witness undecided.
-		std::optional<code> failed = fallback_gave_up;
-		if (!failed && !fallback_refuted)
-			for (const auto& [o, c] : zero_gave_up)
-				if (o == ot) { failed = c; break; }
-		if (failed) return r.with_assert_check_error(*failed,
-			"whether an output stream has a witness under the step's own "
-			"constraints could not be decided");
+		// A fallback or a zero check that gave up leaves the witness
+		// undecided.
+		if (verdict.kind == missing_witness_verdict::undecided)
+			return r.with_assert_check_error(verdict.failure,
+				"whether an output stream has a witness under the "
+				"step's own constraints could not be decided");
 		// The step's constraint has a solution, and zero is refuted for
 		// this output under the values the step committed, yet the
 		// solution gives it no value: the completion cannot go on, but
 		// nothing is refuted.
-		if (fallback_solved) return r.with_assert_check_error(
-			code::internal_error, "the solution of the step's own "
-			"constraints gives no value to an output stream that zero "
-			"does not fit");
-		return r.with_assert_check_error(code::unsat, "No valid witness for an output stream "
-			"under the step's own constraints");
+		if (verdict.kind == missing_witness_verdict::no_value)
+			return r.with_assert_check_error(verdict.failure,
+				"the solution of the step's own constraints gives no "
+				"value to an output stream that zero does not fit");
+		// The step's constraint has no solution (the fallback refuted
+		// it), or zero was refuted for this output: unsat.
+		return r.with_assert_check_error(verdict.failure,
+			"No valid witness for an output stream under the "
+			"step's own constraints");
 	}
 	if (global.empty() && announce_no_output)
 		LOG_INFO << "currently no output is specified";

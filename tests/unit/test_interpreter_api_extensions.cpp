@@ -1774,4 +1774,52 @@ TEST_SUITE("[IAX-ZERO: zero defaults]") {
 			CHECK(tau::get(out->at(o3)).equals_0());
 		}
 	}
+
+	// An output whose zero the step did not commit, and which the
+	// fallback solve left without a value. A zero check that gave up is
+	// never turned into a committed zero: the step fails with the
+	// check's code, also when a zero committed with no check (a state
+	// output's) took part, where a refused zero is committed with a
+	// warning instead.
+	TEST_CASE("[IAX-ZERO-04] a zero check that gave up fails the step "
+		"with its code")
+	{
+		using v = missing_witness_verdict;
+		const std::optional<code> none;
+		// the zero check gave up, the fallback solve found nothing
+		// either way: undecided, with the check's code
+		auto a = decide_missing_witness(code::solver_error, none,
+			false, false, false);
+		CHECK(a.kind == v::undecided);
+		CHECK(a.failure == code::solver_error);
+		// with an unchecked zero in memory: still undecided, never a
+		// committed zero, even if the fallback refuted the constraint
+		auto b = decide_missing_witness(code::solver_error, none,
+			false, false, true);
+		CHECK(b.kind == v::undecided);
+		CHECK(b.failure == code::solver_error);
+		auto c = decide_missing_witness(code::solver_error, none,
+			true, false, true);
+		CHECK(c.kind == v::undecided);
+		CHECK(c.failure == code::solver_error);
+		// the fallback that gave up keeps its own code
+		auto d = decide_missing_witness(code::solver_error,
+			code::internal_error, false, false, false);
+		CHECK(d.kind == v::undecided);
+		CHECK(d.failure == code::internal_error);
+		// a refuted constraint no unchecked zero took part in: unsat
+		auto e = decide_missing_witness(code::solver_error, none,
+			true, false, false);
+		CHECK(e.kind == v::unsat);
+		CHECK(e.failure == code::unsat);
+		// a refused zero (its check decided)
+		auto f = decide_missing_witness(none, none, true, false, false);
+		CHECK(f.kind == v::unsat);
+		CHECK(f.failure == code::unsat);
+		auto g = decide_missing_witness(none, none, false, true, false);
+		CHECK(g.kind == v::no_value);
+		CHECK(g.failure == code::internal_error);
+		auto h = decide_missing_witness(none, none, true, false, true);
+		CHECK(h.kind == v::commit_refused_zero);
+	}
 }
