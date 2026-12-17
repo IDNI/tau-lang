@@ -2110,14 +2110,108 @@ inline bool cli_command_is(tref c, NT nt) {
 	return false;
 }
 
-/// @p src without ascii char 22, as the REPL reads a command line. '#'
-/// comments are left to the grammar, which tells them from the `#` of a
-/// {#b...} constant.
-inline std::string filter_cli_source(const std::string& src) {
-	std::string filt;
-	filt.reserve(src.size());
-	for (char c : src) if (static_cast<unsigned char>(c) != 22) filt += c;
-	return filt;
+/// Whether the byte @p c continues a UTF-8 sequence (10xxxxxx).
+inline bool utf8_continuation_byte(char c) {
+	return (static_cast<unsigned char>(c) & 0xC0) == 0x80;
+}
+
+/// The number of characters in the bytes [@p from, @p to) of @p s: a byte
+/// that continues a UTF-8 sequence starts none.
+inline size_t characters_in(const std::string& s, size_t from, size_t to) {
+	size_t n = 0;
+	for (size_t k = from; k < to && k < s.size(); ++k)
+		if (!utf8_continuation_byte(s[k])) ++n;
+	return n;
+}
+
+/// The number of bytes of the UTF-8 character that starts at byte @p at of
+/// @p s, or 0 when no valid one starts there (a continuation byte, a cut
+/// sequence, an overlong form, a surrogate or a value past U+10FFFF).
+inline size_t utf8_char_size(const std::string& s, size_t at) {
+	if (at >= s.size()) return 0;
+	auto u = [&s](size_t k) { return static_cast<unsigned char>(s[k]); };
+	const unsigned char c = u(at);
+	if (c < 0x80) return 1;
+	size_t n = 0;
+	unsigned char lo = 0x80, hi = 0xBF; // the range of the second byte
+	if (c >= 0xC2 && c <= 0xDF) n = 2;
+	else if (c >= 0xE0 && c <= 0xEF) {
+		n = 3;
+		if (c == 0xE0) lo = 0xA0;
+		if (c == 0xED) hi = 0x9F;
+	} else if (c >= 0xF0 && c <= 0xF4) {
+		n = 4;
+		if (c == 0xF0) lo = 0x90;
+		if (c == 0xF4) hi = 0x8F;
+	} else return 0;
+	if (at + n > s.size() || u(at + 1) < lo || u(at + 1) > hi)
+		return 0;
+	for (size_t k = 2; k < n; ++k)
+		if (!utf8_continuation_byte(s[at + k])) return 0;
+	return n;
+}
+
+/// @p text with each byte that is no part of a valid UTF-8 character, and
+/// each control byte other than tab, line feed and carriage return, written
+/// as \xNN, as the parser writes such a byte it quotes: the text is valid
+/// UTF-8 and shows each of its bytes.
+inline std::string visible_utf8(const std::string& text) {
+	static const char* hex = "0123456789abcdef";
+	std::string out;
+	out.reserve(text.size());
+	for (size_t k = 0; k < text.size(); ) {
+		const unsigned char c = static_cast<unsigned char>(text[k]);
+		const size_t n = utf8_char_size(text, k);
+		if (n == 0 || c == 0x7F
+			|| (c < 0x20 && c != '\t' && c != '\n' && c != '\r'))
+		{
+			out += "\\x";
+			out += hex[c >> 4];
+			out += hex[c & 15];
+			++k;
+		} else {
+			out.append(text, k, n);
+			k += n;
+		}
+	}
+	return out;
+}
+
+/// The parser's report @p msg of a parse of @p src that stopped at byte
+/// @p loc, which the parser places at @p line and @p col, with the column
+/// and the offset counted in characters, not bytes. When the byte at @p loc
+/// is outside ASCII, the parser quotes it alone and ends its excerpt with
+/// it, half of a character: the whole character is quoted, and the excerpt
+/// ends with all of it. A report of another shape is returned as it is.
+inline std::string parse_error_in_characters(const std::string& msg,
+	const std::string& src, size_t line, size_t col, size_t loc)
+{
+	// the parser writes "<lead><what><place><excerpt>"; its column is
+	// counted from the byte that starts the line (or the line feed before
+	// it) and its offset from the start of the input, each from 1
+	const std::string lead = "Syntax Error: Unexpected ";
+	if (loc > src.size() || col == 0 || col - 1 > loc
+		|| !msg.starts_with(lead)) return msg;
+	const std::string place = " at " + std::to_string(line) + ":"
+		+ std::to_string(col) + " (" + std::to_string(loc + 1) + "): ";
+	const size_t p = msg.find(place, lead.size());
+	if (p == std::string::npos) return msg;
+	std::string what = msg.substr(lead.size(), p - lead.size());
+	std::string excerpt = msg.substr(p + place.size());
+	if (loc < src.size() && static_cast<unsigned char>(src[loc]) >= 0x80) {
+		const size_t n = utf8_char_size(src, loc);
+		if (n > 1) {
+			if (what == "'" + src.substr(loc, 1) + "'")
+				what = "'" + src.substr(loc, n) + "'";
+			if (!excerpt.empty() && excerpt.back() == src[loc])
+				excerpt.append(src, loc + 1, n - 1);
+		}
+	}
+	const size_t start = loc - (col - 1);
+	return lead + what + " at " + std::to_string(line) + ":"
+		+ std::to_string(1 + characters_in(src, start, loc))
+		+ " (" + std::to_string(1 + characters_in(src, 0, loc))
+		+ "): " + excerpt;
 }
 
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
@@ -2263,7 +2357,10 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	std::vector<size_t>* lengths)
 {
 	result<tref> r;
-	const std::string filt = filter_cli_source(src);
+	// The line is read as typed, each byte of it: '#' comments are left to
+	// the grammar, which tells them from the `#` of a {#b...} constant, and
+	// a byte no rule takes, a control byte say, is reported where it is.
+	const std::string& filt = src;
 	// The line is typed under the session's arithmetic, or, for a run that
 	// eval planned, under the run's mode (which a `reset` at its start may
 	// have changed), as a whole.
@@ -2302,8 +2399,15 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 			// The parser's message plus the hint is the report; it is
 			// printed here because eval()'s result<int> return carries
 			// REPL quit codes, not a report.
-			r.error(code::parse_error,
-				msg + (hint.empty() ? "" : "\nhint: " + hint));
+			// The parser counts the column in bytes and quotes a byte
+			// outside ASCII alone, half of a character: the report
+			// counts characters, quotes whole ones, and writes a byte
+			// that is no text as \xNN.
+			const auto& pe = result.parse_error;
+			r.error(code::parse_error, visible_utf8(
+				parse_error_in_characters(msg, filt, pe.line,
+					pe.col, pe.loc)
+				+ (hint.empty() ? "" : "\nhint: " + hint)));
 			r.print(err);
 			return r;
 		}
@@ -3169,7 +3273,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		const size_t bol = src.rfind('\n', nul);
 		const size_t line = 1 + static_cast<size_t>(std::count(src.begin(),
 			src.begin() + static_cast<std::ptrdiff_t>(nul), '\n'));
-		const size_t col = bol == std::string::npos ? nul + 1 : nul - bol;
+		// the column in characters, not bytes
+		const size_t col = 1 + characters_in(src,
+			bol == std::string::npos ? 0 : bol + 1, nul);
 		print_error(code::parse_error, "a command holds a NUL byte",
 			{{label::line, line}, {label::col, col}});
 		out << "\n", out.flush();
@@ -3198,7 +3304,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			std::chrono::seconds::rep>(
 				std::min(time_limit_param, time_limit_max))))
 		: std::nullopt;
-	const std::string filt = filter_cli_source(src);
+	const std::string& filt = src;
 	std::optional<limited_reading> filt_text;
 	std::vector<std::array<size_t, 2>> refs, commands;
 	// A command that is refused, when it is read, typed or run, or that
