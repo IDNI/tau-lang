@@ -14,27 +14,48 @@ namespace idni::tau_lang {
 
 // tau_bdd_node<node>::v (and tau_term_bdd<node>::T/F's underlying leaf) are
 // plain trefs into tree<node>'s hash-cons pool, embedded in tau_term_bdd
-// nodes that live in a *separate* hash-cons pool (bintree<tau_bdd_node<node>>)
-// which is never gc()'d itself -- so once a tau_term_bdd node is built for an
-// atom, it (and its embedded atom tref) is retained forever from tbdd's own
-// point of view. But tree<node>::gc() has no visibility into that retention:
-// if nothing else keeps the atom reachable (e.g. a test calling gc() with an
-// empty keep set between test cases), the atom gets collected while stale
-// tau_term_bdd nodes keep dereferencing it, reading freed/reused memory.
-// Anchor every atom that ever becomes a BDD leaf/decision-variable via
-// tau::geth() so tree<node>::gc()'s reachability scan (which treats any live
-// htref as a root) always keeps it around, mirroring how ba_types<node>
-// permanently anchors its registered type trees.
+// nodes that live in a *separate* hash-cons pool (bintree<tau_bdd_node<node>>).
+// tree<node>::gc() has no visibility into that retention: if nothing else
+// keeps the atom reachable (e.g. a test calling gc() with an empty keep set
+// between test cases), the atom gets collected while tau_term_bdd nodes keep
+// dereferencing it, reading freed/reused memory. Anchor every atom that
+// becomes a BDD leaf/decision-variable via tau::geth() so tree<node>::gc()'s
+// reachability scan (which treats any live htref as a root) keeps it around,
+// mirroring how ba_types<node> anchors its registered type trees.
+//
+// The anchor lasts as long as a BDD node names the atom: the BDD store is
+// swept at a reset (collect_with_tau), and a node that did not survive is
+// never read again, not even by the next hash-cons lookup. The sweep's
+// callback releases the anchors of the atoms no surviving node names, so
+// the atoms of a dropped query do not stay interned across a reset.
 template <NodeType node>
-static tref protect_bdd_atom(tref v) {
-	using tau = tree<node>;
-	static std::unordered_set<tref> seen;
-	static std::vector<htref> anchors;
-	if (seen.contains(v)) return v;
+inline tref protect_bdd_atom(tref v) {
+	using store = bintree<tau_bdd_node<node>>;
+	// live: a node naming the atom survived the sweep in progress
+	struct anchor { htref atom; bool live = false; };
+	static std::unordered_map<tref, anchor> atoms;
+	static const bool registered = [] {
+		std::unique_lock lock(store::mutex());
+		store::gc_callbacks.push_back(
+			[](const std::unordered_set<tref>& kept) {
+				// Runs with the BDD store's mutex held by its sweep:
+				// kept holds the surviving BDD nodes only, which are
+				// safe to read; the atoms are compared by address.
+				for (tref b : kept)
+					if (auto it = atoms.find(store::get(b).value.v);
+						it != atoms.end()) it->second.live = true;
+				for (auto it = atoms.begin(); it != atoms.end(); )
+					if (it->second.live) it->second.live = false, ++it;
+					else it = atoms.erase(it);
+			});
+		return true;
+	}();
+	(void)registered;
+	if (atoms.contains(v)) return v;
 	// the anchor first: a failed allocation leaves the atom unseen, and the
 	// next call anchors it, never seen and not anchored
-	anchors.push_back(tau::geth(v));
-	seen.insert(v);
+	htref atom = tree<node>::geth(v);
+	atoms.emplace(v, anchor{ std::move(atom) });
 	return v;
 }
 
@@ -88,15 +109,26 @@ bool tau_bdd_ref<node>::operator<(const tau_bdd_ref& other) const {
 	return bdd::get(this->b) < bdd::get(other.b);
 }
 
+// The leaf T and F share. Its handle keeps it through a sweep of the BDD
+// store, which frees every node no handle reaches, and the handle on its
+// atom keeps that through a sweep of the Tau tree; neither depends on the
+// order the collectors are registered in.
+template<NodeType node>
+inline tref term_bdd_terminal() {
+	using bdd = tau_term_bdd<node>;
+	static const htref atom = tree<node>::geth(tree<node>::get(tree<node>::bf_t));
+	static const htref terminal = bdd::geth(bdd::get(
+		typename bdd::bdd_node(atom->get()), nullptr, nullptr));
+	return terminal->get();
+}
+
 template<NodeType node>
 tau_term_bdd<node>::ref tau_term_bdd<node>::T = tau_term_bdd::ref(
-	tau_term_bdd::get(bdd_node(protect_bdd_atom<node>(
-		tree<node>::get(tree<node>::bf_t))), nullptr, nullptr), false);
+	term_bdd_terminal<node>(), false);
 
 template<NodeType node>
 tau_term_bdd<node>::ref tau_term_bdd<node>::F = tau_term_bdd::ref(
-	tau_term_bdd::get(bdd_node(protect_bdd_atom<node>(
-		tree<node>::get(tree<node>::bf_t))), nullptr, nullptr), true);
+	term_bdd_terminal<node>(), true);
 
 #ifdef TAU_CACHE
 template<NodeType node>
@@ -188,17 +220,30 @@ void tau_term_bdd<node>::sync_order_cache(const order& o) {
 	// called from inside bintree<node>::gc(), so this cannot deadlock
 	// against the exclusive lock gc() holds while running gc_callbacks.
 	static const bool registered = [] {
-		std::unique_lock lock(bintree<node>::mutex());
-		bintree<node>::gc_callbacks.push_back(
-			[](const std::unordered_set<tref>& kept) {
-				// Runs with bintree<node>::mutex() held exclusively by
-				// the sweeping gc() -- touch nothing but pointer-set
-				// lookups and iterator-based erases on our own maps.
-				// No bintree::get/tau::get/comparator/hasher call is
-				// safe here: those dereference nodes that may already
-				// be freed, and would also deadlock re-locking it.
-				tau_term_bdd<node>::prune_caches(kept);
-			});
+		{
+			std::unique_lock lock(bintree<node>::mutex());
+			bintree<node>::gc_callbacks.push_back(
+				[](const std::unordered_set<tref>& kept) {
+					// Runs with bintree<node>::mutex() held exclusively by
+					// the sweeping gc() -- touch nothing but pointer-set
+					// lookups and iterator-based erases on our own maps.
+					// No bintree::get/tau::get/comparator/hasher call is
+					// safe here: those dereference nodes that may already
+					// be freed, and would also deadlock re-locking it.
+					tau_term_bdd<node>::prune_caches(kept);
+				});
+		}
+		{
+			// A sweep of the BDD store (collect_with_tau) frees the
+			// nodes the memo tables may name, and their hashes read
+			// the node: drop all five together, without hashing a key,
+			// before a freed slot is reused. One store's lock at a time.
+			std::unique_lock lock(tau_term_bdd::mutex());
+			tau_term_bdd::gc_callbacks.push_back(
+				[](const std::unordered_set<tref>&) {
+					tau_term_bdd<node>::clear_caches();
+				});
+		}
 		on_reset([] { tau_term_bdd<node>::clear_caches(); });
 		return true;
 	}();
@@ -1031,6 +1076,29 @@ void tau_term_bdd<node>::collect_live_refs(std::unordered_set<tref>& keep) {
 #endif
 }
 
+/** @internal @copydoc tau_term_bdd::collect_with_tau(std::unordered_set<tref>&) @endinternal */
+template<NodeType node>
+void tau_term_bdd<node>::collect_with_tau(std::unordered_set<tref>& keep) {
+	const auto& universe = tau_term_bdd_handle<node>::U;
+	const std::unordered_set<tref> roots = keep;
+	for (;;) {
+		const size_t ids = universe.size();
+		// The BDD store first: the atoms of the nodes it frees are then
+		// neither anchored nor named by collect_live_refs.
+		tau_term_bdd::gc();
+		std::unordered_set<tref> next = roots;
+		collect_live_refs(next);
+		bintree<node>::gc(next);
+		// gc() leaves next holding every survivor when it swept; keep
+		// that set for the caller (see api::reset) unless a later round
+		// sweeps again
+		if (next.size() == bintree<node>::node_count()) keep = std::move(next);
+		// The Tau sweep drops the U entries of the BDD_IDs it freed, so
+		// their diagrams lost their last handle: sweep both again.
+		if (universe.size() == ids) return;
+	}
+}
+
 template<NodeType node>
 tau_term_bdd_handle<node>::universe_t& tau_term_bdd_handle<node>::U =
 	bintree<node>::template create_cache<universe_t>();
@@ -1243,8 +1311,35 @@ const trefs& tau_term_bdd_handle<node>::get_free_tau_vars(tref bdd_tref) {
 	// Cache: BDD node -> interned free-var set (deduped with get_free_vars via
 	// intern_free_vars). Unconditional (not TAU_CACHE-gated) so the returned
 	// reference has stable storage.
-	static bdd_fv_cache_t& cache =
-		tbdd::template create_cache<bdd_fv_cache_t>();
+	// The keys are nodes of the BDD store and the values Tau trefs, so each
+	// side registers with the collector of its own store: create_cache on
+	// one store would mark the other's trefs as its own nodes.
+	static bdd_fv_cache_t cache;
+	static const bool registered = [] {
+		{
+			std::unique_lock lock(tbdd::mutex());
+			tbdd::gc_callbacks.push_back(
+				[](const std::unordered_set<tref>& kept) {
+					std::erase_if(cache, [&](const auto& e) {
+						return !kept.contains(e.first); });
+				});
+		}
+		{
+			// the variables may be sibling-trimmed copies no atom holds
+			std::unique_lock lock(bintree<node>::mutex());
+			bintree<node>::gc_expand_callbacks.push_back(
+				[](const std::unordered_set<tref>& reached,
+					std::unordered_set<tref>& mark)
+				{
+					for (const auto& [_, vars] : cache)
+						vars.for_each_tref([&](tref v) {
+							if (!reached.contains(v)) mark.insert(v);
+						});
+				});
+		}
+		return true;
+	}();
+	(void)registered;
 	if (auto it = cache.find(bdd_tref); it != cache.end())
 		return *it->second.sp;
 	subtree_set<node> merged;

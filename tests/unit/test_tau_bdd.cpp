@@ -1259,7 +1259,7 @@ TEST_SUITE("BDD prune_caches via a real gc sweep") {
 		// any earlier sample is just as committed as a standalone one).
 		// So the tref this produces cannot already be a decision
 		// variable of any BDD built earlier in this process: the BDD
-		// store, unlike the Tau tree, is never swept, so any such
+		// store, unlike the Tau tree, is swept only by a reset, so any such
 		// history would pin it forever via collect_live_refs' walk of
 		// decision variables (and via add()'s protect_bdd_atom).
 		tref tunplug = tau::trim(tau::get("unplug", opts).value_or(nullptr));
