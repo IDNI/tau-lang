@@ -1034,6 +1034,50 @@ result<tref> refuse_undecided_calls(const rewriter::rules& rules, tref fm) {
 	return r.with_value(fm);
 }
 
+// The names of the definitions @p fm calls, each once and in the order of
+// their first call ("f, g"), or empty when it calls none.
+template <NodeType node>
+std::string called_definition_names(tref fm) {
+	using tau = tree<node>;
+	std::vector<std::string> names;
+	for (tref ref : tau::get(fm).select_all(is<node, tau::ref>)) {
+		const std::string& name = rr_dict_name(
+			get_rr_sig<node>(ref).name);
+		if (std::ranges::find(names, name) == names.end())
+			names.push_back(name);
+	}
+	std::string out;
+	for (const auto& name : names) {
+		if (!out.empty()) out += ", ";
+		out += name;
+	}
+	return out;
+}
+
+// The error of a definition expansion that comes back to @p at, a form it
+// had reached before. Every step of the expansion is a function of the form
+// it starts from, so from there it goes round the same forms for ever: the
+// definitions do not terminate for this argument. That is a fault of the
+// definitions the user wrote, not a give-up of Tau, so it is a user error
+// (code::invalid_argument) that names the definitions @p at calls and @p at
+// itself.
+template <NodeType node>
+result<tref> definition_expansion_cycles(tref at) {
+	result<tref> r;
+	static constexpr std::string_view msg =
+		"definition expansion oscillates without reaching a normal "
+		"form: unfolding the definitions comes back to a form it "
+		"reached before, so they do not terminate for this argument";
+	const std::string value = truncate_for_message(TAU_TO_STR(at));
+	if (std::string names = called_definition_names<node>(at);
+		!names.empty())
+			return r.with_error(code::invalid_argument, msg,
+				{{label::name, truncate_for_message(names)},
+				 {label::value, value}});
+	return r.with_error(code::invalid_argument, msg,
+		{{label::value, value}});
+}
+
 /**
  * @internal
  * @brief Applies @p rules round by round until the formula stops changing.
@@ -1057,14 +1101,6 @@ result<tref> refuse_undecided_calls(const rewriter::rules& rules, tref fm) {
 template <NodeType node>
 result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	result<tref> r;
-	auto oscillates = [&r](tref at) {
-		return r.with_error(code::solver_error,
-			"definition expansion oscillates without "
-			"reaching a normal form; the definitions in use "
-			"are most likely non-terminating for this "
-			"argument",
-			{{label::value, truncate_for_message(TAU_TO_STR(at))}});
-	};
 	// the start belongs to the states: coming back to it is a cycle
 	std::unordered_set<tref> visited{ fm };
 	for (;;) {
@@ -1076,11 +1112,12 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 			// too: a rule that still rewrites it tells it apart.
 			for (const auto& rule : rules)
 				if (nso_rr_apply<node>(rule, fm) != fm)
-					return oscillates(fm);
+					return definition_expansion_cycles<node>(fm);
 			return r.with_value(fm);
 		}
 		fm = next;
-		if (!visited.insert(fm).second) return oscillates(fm);
+		if (!visited.insert(fm).second)
+			return definition_expansion_cycles<node>(fm);
 	}
 }
 
