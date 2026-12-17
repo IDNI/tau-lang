@@ -31,11 +31,6 @@ namespace idni::tau_lang {
 /// `TAU_LGRS_MAX_VARS`).
 inline size_t lgrs_max_vars = 8;
 
-/// How many times a solver call gave up on a value because building it
-/// passed `max_constant_size`; `solve` reads it to tell that apart from a
-/// system without solutions.
-inline size_t constant_size_hits = 0;
-
 /// How many times the atomless solver built a value that failed its own
 /// check against the inequalities it was built for. None of them was
 /// identically 0, so a solution exists: `solve` reads the count to answer
@@ -148,8 +143,7 @@ result<std::optional<solution<node>>> solve_inequality_system(
  * elimination instead of searching the product of per-inequality choices.
  * Called by `solve_inequality_system` when `pack_type_is_atomless` holds.
  * With `options.ledger` set, a single-variable exclusion system is first
- * answered from the ledger's fresh region. Building a value past
- * `max_constant_size` gives up on it and counts it in `constant_size_hits`.
+ * answered from the ledger's fresh region.
  *
  * @tparam node Tree node type.
  * @param system The inequality system to solve; an atom may be `l != r`, T
@@ -267,9 +261,8 @@ tref var, tref term);
  * clause gets a ground zero of each equation, so every value is a constant
  * a caller can commit as a model (min and max of a bitvector go to its
  * theory solver); `lgrs` returns the reproductive solution instead. Reads
- * `lgrs_max_vars` and `max_constant_size`, and `constant_size_hits` to tell
- * a value given up for its size from unsatisfiability, `unbuilt_value_hits`
- * a value that failed its own check.
+ * `lgrs_max_vars`, and `unbuilt_value_hits` to tell a value that failed its
+ * own check from unsatisfiability.
  * @tparam node Tree node type.
  * @param form The tau form to solve; `always`/`sometimes` wrappers of an
  * atom are accepted, the full-LTL operators are not.

@@ -328,10 +328,6 @@ add_repl_test(cli-gc_growth_factor_flag
 	"get gc-growth-factor" "gc-growth-factor: *2.5" NO_TRACE
 	FLAGS --gc-growth-factor 2.5)
 
-add_repl_test(cli-max_revision_alts_flag
-	"get max-revision-alts" "max-revision-alts: *4" NO_TRACE
-	FLAGS --max-revision-alts 4)
-
 # -K is --ba-component-factoring alone: the help shows it once.
 add_raw_repl_test(cli-help_short_k_is_ba_component_factoring
 	"${TAU_RUN} --help" "--ba-component-factoring\t-K\t")
@@ -378,7 +374,6 @@ endforeach()
 # An empty shortflag field means the option has no short form.
 set(TAU_CLI_LIMIT_ROWS
 	"spec_size_warn|spec-size-warn|w|4096|spec-size-warn|4096"
-	"max_revision_alts|max-revision-alts|a|4|max-revision-alts|4"
 	"block_max_splits|block-max-splits|p|512|block-max-splits|512"
 	"block_max_rounds|block-max-rounds|r|33|block-max-rounds|33"
 	"ba_decision_pins|ba-decision-pins|N|77|ba-decision-pins|77"
@@ -393,7 +388,6 @@ set(TAU_CLI_LIMIT_ROWS
 	"max_consistency_subsets|max-consistency-subsets|j|9|max-consistency-subsets|9"
 	"cache_bound|cache-bound|A|123|cache-bound|123"
 	"max_cover_products|max-cover-products|n|9|max-cover-products|9"
-	"max_constant_size|max-constant-size|u|300|max-constant-size|300"
 	"tref_budget|tref-budget|y|4096|tref-budget|4096"
 	"tref_budget_soft|tref-budget-soft|C|50|tref-budget-soft|50"
 	"time_limit|time-limit||30|time-limit|30"

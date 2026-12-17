@@ -8,11 +8,10 @@ include(add_repl_test)
 add_repl_test(solver_cvc5_cmd "solve x : bv[16] % { 2 } = { 1 }"
 	"x := \\{ 1 \\}:bv\\[16\\]")
 
-# max-constant-size is 0 by default, which bounds nothing: set to 1, it made
-# the solver give up on the value it built and answer "no solution".
-add_repl_test(solver_cmd-max_constant_size_keeps_the_solution
+# No size of the value the solver builds makes it give up on it.
+add_repl_test(solver_cmd-built_value_keeps_the_solution
 	"solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
-	"solution: \\{[^}]*x := " FAIL_REGEX "no solution|constant size budget|rror")
+	"solution: \\{[^}]*x := " FAIL_REGEX "no solution|rror")
 
 # ---------------------------------------------------------------------------
 
@@ -631,48 +630,24 @@ add_repl_test(solver_cmd-min_of_a_union_without_minimum
 	NO_FAIL_REGEX)
 
 # Below { a b } the first clause has solutions ({ a b c }, and so on down), so
-# there is no minimum; above { a b' } there is no maximum. Past the option
-# `max-constant-size` the solver gives up on a value, so whether a solution
-# lies beyond the candidate is not decided: the answer is the budget message,
-# never the candidate as the extreme, and never "no solution".
-add_repl_test(solver_cmd-min_past_constant_size_budget_1
-	"set max-constant-size 1. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-min_past_constant_size_budget_3
-	"set max-constant-size 3. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-max_past_constant_size_budget_1
-	"set max-constant-size 1. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-max_past_constant_size_budget_3
-	"set max-constant-size 3. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-min_without_constant_size_budget
-	"set max-constant-size 0. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
+# there is no minimum; above { a b' } there is no maximum. No size of the
+# values the solver builds leaves that undecided.
+add_repl_test(solver_cmd-min_of_a_descending_chain
+	"solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
 	"no minimum solution was found"
-	FAIL_REGEX "solution: \\{|constant size budget")
-add_repl_test(solver_cmd-max_without_constant_size_budget
-	"set max-constant-size 0. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
+	FAIL_REGEX "solution: \\{")
+add_repl_test(solver_cmd-max_of_an_ascending_chain
+	"solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
 	"no maximum solution was found"
-	FAIL_REGEX "solution: \\{|constant size budget")
-# The same in general mode: the system has solutions, so past the budget the
-# answer is the message and not "no solution", also with the benchmarks off,
-# which print the report only on an error.
-add_repl_test(solver_cmd-general_past_constant_size_budget
-	"set max-constant-size 1. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-general_past_constant_size_budget_benchmarks_off
-	"set benchmarks off. set max-constant-size 1. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-general_without_constant_size_budget
-	"set max-constant-size 0. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
-	"solution: \\{" FAIL_REGEX "constant size budget|Error")
+	FAIL_REGEX "solution: \\{")
+# The same in general mode: the system has solutions, also with the
+# benchmarks off, which print the report only on an error.
+add_repl_test(solver_cmd-general_value_built
+	"solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"solution: \\{" FAIL_REGEX "Error")
+add_repl_test(solver_cmd-general_value_built_benchmarks_off
+	"set benchmarks off. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"solution: \\{" FAIL_REGEX "Error")
 add_repl_test(solver_cmd-max_moves_past_a_path_extreme
 	"solve --max ((x:sbf = 0 && y:sbf = {a}:sbf) || (x & y = 0 && x | y = 1))"
 	"solution: \\{" FAIL_REGEX "x := \\{ 0 \\}:sbf[^\r\n]*y := \\{ a \\}|y := \\{ a \\}:sbf[^\r\n]*x := \\{ 0 \\}|Error")
@@ -1034,17 +1009,11 @@ add_repl_test(solver_cmd-product_asked_point_off_a_path
 
 # Each step excludes the value of the step before and its complement, so no
 # value tried first fits from step 1 on and the fresh-value ledger is asked.
-# Past max-constant-size the ledger is spent after step 0, and the step
-# gives up on its value for its size.
 set(_fresh "G (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t] != o1[t-1] && o1[t] != o1[t-1]')")
 add_repl_test(run_cmd-fresh_value_excluding_the_last_and_its_complement
 	"run 3 steps ${_fresh}"
 	"o1\\[0\\] := x1[\r\n].*o1\\[1\\] := x1' \\| x2[\r\n].*o1\\[2\\] := x1' \\| x2'[\r\n]"
 	FLAGS --benchmarks=false NO_TRACE)
-add_repl_test(run_cmd-fresh_value_past_the_constant_size_budget
-	"set max-constant-size 1. run 3 steps ${_fresh}"
-	"passed the constant size budget" FLAGS --benchmarks=false NO_TRACE
-	FAIL_REGEX "o1\\[1\\] :=|UNKNOWN|Assert")
 # The sbf part of a maximum over sbf and qlt only gave up looking for its
 # greatest solution, as it does alone: no proof that there is none, so the
 # answer says that none was found, not that there is none.

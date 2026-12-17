@@ -206,7 +206,6 @@ TAU_TEST_PACK_LIB(2, quantifier_block<test_node_t > collect_quantifier_block<tes
 TAU_TEST_PACK_LIB(7, rr<test_node_t > transform_ref_args_to_captures<test_node_t >(rr<test_node_t > const&))
 TAU_TEST_PACK_LIB(7, rr_sig get_rr_sig<test_node_t >(tref))
 TAU_TEST_PACK_LIB(7, size_t find_ba_type<test_node_t >(tref))
-TAU_TEST_PACK_LIB(7, size_t generated_constant_size<test_node_t >(tref))
 TAU_TEST_PACK_LIB(7, size_t get_effective_ba_type<test_node_t >(tref))
 TAU_TEST_PACK_LIB(4, size_t get_max_lookback_in_rr<test_node_t >(tref))
 TAU_TEST_PACK_LIB(3, size_t io_var_direction<test_node_t >(tref))

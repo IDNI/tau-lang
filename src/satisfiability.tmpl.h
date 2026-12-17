@@ -141,11 +141,10 @@ inline size_t trace_check_decided_nodes = 0;
 /**
  * @brief Fingerprint of every runtime parameter that can change a
  * satisfiability or realizability verdict: the master preprocessing
- * switch, `max_constant_size`, the
- * options the algebras of the pack declare (`ba_options_fingerprint`)
- * and the LTL(ABA) knobs (`ltl_verdict_budget_fingerprint`). The verdict
- * memos in this file are keyed on the formula only and drop their entries
- * when it changes. (The semantic PWR fallback lives in
+ * switch, the options the algebras of the pack declare
+ * (`ba_options_fingerprint`) and the LTL(ABA) knobs
+ * (`ltl_verdict_budget_fingerprint`). The verdict memos in this file are
+ * keyed on the formula only and drop their entries when it changes. (The semantic PWR fallback lives in
  * pointwise_revision.h, which includes this header; it steers the revision,
  * not these memos.)
  * @tparam node Tree node type.
@@ -158,7 +157,6 @@ uint64_t verdict_budget_fingerprint() {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
 	mix(preprocessing);
-	mix(max_constant_size);
 	// the hooks of the backward walk of continuation_use::verdict
 	mix(static_cast<uint64_t>(continuation_schedule_mode));
 	mix(static_cast<uint64_t>(continuation_schedule_min_run));

@@ -276,13 +276,10 @@ TEST_SUITE("LTL(ABA) open points: guard and HOA parsers") {
 
 	TEST_CASE("HOA strategy with a state count beyond int is refused")
 	{
-		const size_t saved = ltl_hoa_max_states_param;
-		api<node_t>::set_ltl_hoa_max_states(0);
 		auto r = parse_hoa(
 			"HOA: v1\nStates: 4294967297\nStart: 0\nAP: 0\n"
 			"acc-name: all\nAcceptance: 0 t\n--BODY--\n"
 			"State: 0\n[t] 0\n--END--\n");
-		ltl_hoa_max_states_param = saved;
 		CHECK_FALSE(r.has_value());
 	}
 
@@ -1148,16 +1145,6 @@ TEST_SUITE("ltlsynt outcomes") {
 }
 
 TEST_SUITE("LTL(ABA) open points: budgets and memos") {
-
-	TEST_CASE("the constant size budget is part of the options fingerprint")
-	{
-		const size_t saved = max_constant_size;
-		const uint64_t before = api_detail::semantic_options_fingerprint<node_t>();
-		api<node_t>::set_max_constant_size(saved + 17);
-		const uint64_t after = api_detail::semantic_options_fingerprint<node_t>();
-		api<node_t>::set_max_constant_size(saved);
-		CHECK(before != after);
-	}
 
 	TEST_CASE("a repeated full-LTL satisfiability query runs no ltlsynt"
 		* doctest::skip(!ltlsynt_available() || !memo_enabled))

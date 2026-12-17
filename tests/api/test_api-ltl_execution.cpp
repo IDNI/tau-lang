@@ -521,26 +521,14 @@ TEST_SUITE("Tau API - interpreter calls") {
 		CHECK_FALSE(tau_api::realizability_target(nullptr).has_value());
 	}
 
-	// Past max-constant-size the solver gives up on a value, so the
-	// enumeration is not exhausted: the answer is the budget message, not a
-	// list that reads as complete.
-	TEST_CASE("admissible_outputs past max-constant-size is the budget error") {
+	// No size of the values the solver builds stops the enumeration.
+	TEST_CASE("admissible_outputs lists as many as asked") {
 		auto i = tau_api::get_interpreter(
 			"o84[t]:sbf != 0 && o84[t]:sbf != 1.");
 		REQUIRE(i.has_value());
-		const size_t saved = tau_api::get_max_constant_size();
-		tau_api::set_max_constant_size(0);
-		auto unbounded = tau_api::admissible_outputs(i.value(), 4);
-		tau_api::set_max_constant_size(1);
-		auto past = tau_api::admissible_outputs(i.value(), 4);
-		tau_api::set_max_constant_size(saved);
-		REQUIRE_MESSAGE(unbounded.has_value(), unbounded.report());
-		CHECK(unbounded->size() == 4);
-		const std::string text = report_text_of(past);
-		INFO(text);
-		CHECK_FALSE(past.has_value());
-		CHECK(text.find("passed the constant size budget")
-			!= std::string::npos);
+		auto listed = tau_api::admissible_outputs(i.value(), 4);
+		REQUIRE_MESSAGE(listed.has_value(), listed.report());
+		CHECK(listed->size() == 4);
 	}
 }
 #endif // TAU_PACK_HAS_BA_SBF

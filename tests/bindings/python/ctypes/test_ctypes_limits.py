@@ -12,7 +12,7 @@ import tau_lang as tau
 
 def test_count_limits_round_trip():
 	names = tau.limit_names()
-	for expected in ("time_limit", "ltl_hoa_max_states",
+	for expected in ("time_limit", "memory_limit",
 			"ltl_mealy_max_states", "compile_max_table_edges",
 			"bf_dependence_max_nodes", "ltl_max_observations",
 			"ltl_strategy_max_states"):

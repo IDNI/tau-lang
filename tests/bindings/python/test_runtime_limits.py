@@ -21,10 +21,10 @@ COUNT_SETTERS = (
 	"set_max_probe_steps", "set_max_rewrite_rounds",
 	"set_max_simplify_rounds", "set_gc_min_size", "set_tref_budget",
 	"set_tref_budget_soft_percent", "set_spec_size_warn",
-	"set_max_revision_alts", "set_revision_history_steps",
+	"set_revision_history_steps",
 	"set_max_consistency_subsets",
-	"set_cache_bound", "set_max_cover_products", "set_max_constant_size",
-	"set_ltl_hoa_max_states", "set_ltl_ctl_star_tableau_max_states",
+	"set_cache_bound", "set_max_cover_products",
+	"set_ltl_ctl_star_tableau_max_states",
 	"set_ltl_max_refinement_rounds",
 	"set_ltl_self_check_steps",
 	"set_ltl_strategy_max_states", "set_ltl_fixed_step_split_max_bits",
@@ -44,7 +44,6 @@ COUNT_DEFAULTS = {
 	"set_revision_history_steps": 32,
 	"set_max_consistency_subsets": 0, "set_cache_bound": 4096,
 	"set_max_cover_products": 0,
-	"set_ltl_hoa_max_states": 4194304,
 	"set_ltl_ctl_star_tableau_max_states": 64,
 	"set_ltl_max_refinement_rounds": 0,
 	"set_ltl_self_check_steps": 64,
@@ -155,6 +154,17 @@ def test_removed_options_are_unknown():
 	assert not hasattr(tau, "set_ltl_timeout_sec")
 	assert verdict(tau.get_option("time-limit")) == "0"
 	assert verdict(tau.get_option("memory-limit")) == "0"
+
+# Options that capped a result without being a time or memory limit are
+# gone: the size of the values the solver builds, the revision
+# alternatives a run keeps, and the states of an ltlsynt strategy.
+def test_result_caps_are_unknown():
+	for name in ("max-constant-size", "max-revision-alts",
+			"ltl-hoa-max-states"):
+		assert not tau.get_option(name), name
+		assert not tau.set_option(name, "1"), name
+		assert not hasattr(tau, "set_" + name.replace("-", "_")), name
+		assert not hasattr(tau, "get_" + name.replace("-", "_")), name
 
 def test_nlang_text_options(names):
 	if "nlang-model" not in names:

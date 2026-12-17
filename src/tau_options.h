@@ -143,9 +143,6 @@ inline const option_set tau_core_option_set{ {
 		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-rewrite-rounds", "solver", std::size_t{ max_rewrite_rounds },
 		"no effect (time-limit and memory-limit bound the work)" },
-	{ "max-constant-size", "solver", std::size_t{ max_constant_size },
-		"largest region of fresh values, in tree nodes, a run keeps "
-		"across steps (0 = unlimited)" },
 	{ "lean-decide-crosscheck", "solver", false,
 		"re-decide the lean constant tests through the full "
 		"normalization and report a disagreement" },
@@ -161,9 +158,6 @@ inline const option_set tau_core_option_set{ {
 		"DEPRECATED, to be removed: auto is the default routing; A and B "
 		"have no effect, and D asks the data game first, then the default "
 		"routing" },
-	{ "ltl-hoa-max-states", "ltl", std::size_t{ ltl_hoa_max_states_param },
-		"no effect: a garbled state count of an ltlsynt HOA is one above "
-		"the length of its text" },
 	{ "ltl-ctl-star-tableau-max-states", "ltl",
 		std::size_t{ ltl_ctl_star_tableau_max_states_param },
 		"cap the states of the tableau that decides a CTL* E asked at "
@@ -286,9 +280,6 @@ inline const option_set tau_core_option_set{ {
 	{ "output-prefer", "run", std::string(),
 		"soft output preferences of each step, stream=value or "
 		"stream=prev, comma separated, first strongest (empty = none)" },
-	{ "max-revision-alts", "run", std::size_t{ 0 },
-		"cap the revision alternatives kept per specification part, "
-		"dropping middle preference tiers (0 = unlimited)" },
 	{ "revision-history-steps", "run", std::size_t{ 32 },
 		"played steps a run keeps for its revisions; an update that "
 		"reads an older step performs no update (0 = every step)" },
@@ -364,7 +355,6 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("max-probe-steps", max_probe_steps, hook));
 	TAU_TRY_VOID(repo.bind("max-enum-steps", max_enum_steps, hook));
 	TAU_TRY_VOID(repo.bind("max-rewrite-rounds", max_rewrite_rounds, hook));
-	TAU_TRY_VOID(repo.bind("max-constant-size", max_constant_size, hook));
 	TAU_TRY_VOID(repo.bind("lean-decide-crosscheck",
 		lean_decide_crosscheck_param, hook));
 	TAU_TRY_VOID(repo.bind("max-consistency-subsets",
@@ -379,8 +369,6 @@ result<void> bind_core_options(options_repository& repo) {
 	};
 	TAU_TRY_VOID(repo.bind("ltl-alg", ltl_algorithm_param,
 		ltl_algorithm_codec{}, ltl_alg_hook));
-	TAU_TRY_VOID(repo.bind("ltl-hoa-max-states", ltl_hoa_max_states_param,
-		hook));
 	TAU_TRY_VOID(repo.bind("ltl-ctl-star-tableau-max-states",
 		ltl_ctl_star_tableau_max_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-refinement-rounds",
@@ -454,8 +442,6 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("output-prefer", output_prefer_param,
 		output_prefer_codec{}, hook));
-	TAU_TRY_VOID(repo.bind("max-revision-alts", interp::max_revision_alts,
-		hook));
 	TAU_TRY_VOID(repo.bind("revision-history-steps",
 		interp::revision_history_steps, hook));
 	TAU_TRY_VOID(repo.bind("cache-bound", cache_bound, hook));

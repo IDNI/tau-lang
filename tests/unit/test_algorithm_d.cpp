@@ -267,15 +267,12 @@ State: 0
 			"HOA: v1\nStates: 1\nStart: -1" + tail).has_error());
 		CHECK(alg_d::parse_synth_game_hoa(
 			"HOA: v1\nStates: 1\nStart: x" + tail).has_error());
-		// A count above the length of the text is garbled; ltl-hoa-max-states
-		// bounds nothing, so a game above it is read.
+		// A count above the length of the text is garbled; no other count
+		// decides whether a game is read.
 		CHECK(alg_d::parse_synth_game_hoa(
 			"HOA: v1\nStates: 100000\nStart: 0" + tail).has_error());
-		const size_t saved = ltl_hoa_max_states_param;
-		ltl_hoa_max_states_param = 3;
 		auto ok4_r = alg_d::parse_synth_game_hoa(
 			"HOA: v1\nStates: 4\nStart: 0" + tail);
-		ltl_hoa_max_states_param = saved;
 		REQUIRE(ok4_r.has_value());
 		CHECK(ok4_r.value().num_states == 4);
 	}

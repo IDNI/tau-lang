@@ -62,8 +62,6 @@ add_repl_test(set_cmd-ltl_alg_d_warns_once
 	FAIL_REGEX "Error|ltl-alg D is deprecated.*ltl-alg D is deprecated")
 add_repl_test(help_set_marks_ltl_alg_deprecated
 	"help set" "ltl-alg[^\n]*\n?[^\n]*DEPRECATED")
-add_repl_test(get_cmd-ltl_hoa_max_states   "get ltl-hoa-max-states"   "ltl-hoa-max-states: *4194304")
-add_repl_test(set_cmd-ltl_hoa_max_states   "set ltl-hoa-max-states 0" "ltl-hoa-max-states: *0")
 add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states
 	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *64")
 add_repl_test(set_cmd-ltl_ctl_star_tableau_max_states
@@ -140,6 +138,25 @@ foreach(_opt ltl-timeout ltl-closed-regions-timeout ltl-data-game-max-nodes
 	add_raw_repl_test(help_set_does_not_list_${_opt}
 		"${TAU_RUN} -e 'help set'" "time-limit" FAIL_REGEX "${_opt}")
 endforeach()
+# Options that capped a result without being a time or memory limit are gone
+# too: the size of the values the solver builds, the revision alternatives a
+# run keeps, and the states of an ltlsynt strategy.
+foreach(_opt max-constant-size max-revision-alts ltl-hoa-max-states)
+	add_repl_test(get_cmd-${_opt}_is_unknown
+		"get ${_opt}" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_repl_test(set_cmd-${_opt}_is_unknown
+		"set ${_opt} 1" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_raw_repl_test(cli-${_opt}_is_unknown
+		"out=$(${TAU_RUN} --${_opt} 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+		"exit=[1-9].*${_opt}" NO_FAIL_REGEX)
+	add_raw_repl_test(help_set_does_not_list_${_opt}
+		"${TAU_RUN} -e 'help set'" "time-limit" FAIL_REGEX "${_opt}")
+endforeach()
+# Control: the run options beside max-revision-alts, which bound nothing a
+# run answers, are still known and read back what was set.
+add_repl_test(set_cmd-run_options_beside_the_removed_caps
+	"set revision-history-steps 7. set spec-size-warn 9. get revision-history-steps. get spec-size-warn"
+	"revision-history-steps: *7.*spec-size-warn: *9")
 add_repl_test(get_cmd-ltl_propositions "get ltl-propositions"
 	"ltl-propositions: *hybrid")
 add_repl_test(set_cmd-ltl_propositions "set ltl-propositions atoms"

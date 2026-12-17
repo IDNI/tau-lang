@@ -7,6 +7,32 @@
 #endif
 #include "test_integration-solver_helper.h"
 
+namespace {
+
+// The nodes of @p fm with those of the specs its Tau constants embed.
+size_t size_with_embedded(tref fm) {
+	using tau = tree<node_t>;
+	using tt = tau::traverser;
+	size_t n = static_cast<size_t>(node_count<node_t>(fm));
+	for (tref c : tau::get(fm).select_top(is_child<node_t, tau::ba_constant>)) {
+		tref ba_const = tt(c) | tau::ba_constant | tt::ref;
+		if (!ba_const || tau::get(ba_const).get_ba_constant_id() == 0)
+			continue;
+		std::visit([&n](const auto& x) {
+			if constexpr (requires { x.nso_rr.rec_relations; }) {
+				if (x.nso_rr.main) n += static_cast<size_t>(
+					node_count<node_t>(x.nso_rr.main->get()));
+				for (const auto& [head, body] : x.nso_rr.rec_relations)
+					n += static_cast<size_t>(
+						node_count<node_t>(head->get())
+						+ node_count<node_t>(body->get()));
+			}
+		}, tau::get(ba_const).get_ba_constant());
+	}
+	return n;
+}
+
+} // namespace
 
 TEST_SUITE("solve_inequality_system") {
 
@@ -332,9 +358,9 @@ TEST_SUITE("solve_inequality_system") {
 				(tau::get(region) & ~tau::get(v)).get()).value();
 		};
 		tref once = exclude(tau::_1(type_id));
-		REQUIRE( generated_constant_size<node_t>(once) < 60 );
+		REQUIRE( size_with_embedded(once) < 60 );
 		tref twice = exclude(once);
-		CHECK( generated_constant_size<node_t>(twice) < 60 );
+		CHECK( size_with_embedded(twice) < 60 );
 	}
 
 	// A value committed as an sbf output, as a step with outputs of two types
@@ -345,12 +371,6 @@ TEST_SUITE("solve_inequality_system") {
 			+ ":sbf.").value_or(nullptr)).value().main->get();
 		return tau::get(tau::get(eq).first()).second();
 	}
-
-	// Restores max_constant_size when a test case leaves.
-	struct max_constant_size_guard {
-		size_t saved = max_constant_size;
-		~max_constant_size_guard() { max_constant_size = saved; }
-	};
 
 	TEST_CASE("ledger: a commit of another type leaves the region of a type alone") {
 		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
@@ -400,30 +420,9 @@ TEST_SUITE("solve_inequality_system") {
 		CHECK( check_atomless_solution(sys, solution.value()) );
 	}
 
-	// A region past max_constant_size stops the tracking of its own type
-	// only: a later commit of another type still starts a region.
-	TEST_CASE("ledger: exhausting one type leaves another type tracked") {
-		max_constant_size_guard guard;
-		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
-		size_t sbf_id = sbf_type_id<node_t>();
-		fresh_element_ledger ledger;
-		max_constant_size = 1;
-		REQUIRE( ledger_commit_witness<node_t>(ledger,
-			tau_var_operand("{o5[t] = o6[t].}:tau"), type_id).has_value() );
-		REQUIRE( ledger.exhausted.contains(type_id) );
-		CHECK_FALSE( ledger.fresh_regions.contains(type_id) );
-		max_constant_size = guard.saved;
-		REQUIRE( ledger_commit_witness<node_t>(ledger, sbf_value("{a}"),
-			sbf_id).has_value() );
-		CHECK_FALSE( ledger.exhausted.contains(sbf_id) );
-		CHECK( ledger.fresh_regions.contains(sbf_id) );
-		CHECK( ledger.exhausted.contains(type_id) );
-	}
-
-	// max_constant_size is 0 by default, which bounds nothing: no region is
-	// dropped for its size, so the values of later steps do not depend on it.
-	TEST_CASE("ledger: at the default max_constant_size a region stays tracked") {
-		REQUIRE( max_constant_size == 0 );
+	// No region is dropped for its size, so the values of later steps do
+	// not depend on one.
+	TEST_CASE("ledger: a region stays tracked") {
 		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
 		size_t sbf_id = sbf_type_id<node_t>();
 		fresh_element_ledger ledger;
@@ -434,14 +433,11 @@ TEST_SUITE("solve_inequality_system") {
 			sbf_id).has_value() );
 		CHECK( ledger.fresh_regions.contains(sbf_id) );
 		CHECK( ledger.fresh_regions.contains(type_id) );
-		CHECK( ledger.exhausted.empty() );
 	}
 
-	// At the default the fast path mints a witness, and it avoids the
-	// committed value.
-	TEST_CASE("ledger: fast path witness at the default max_constant_size") {
+	// The fast path mints a witness, and it avoids the committed value.
+	TEST_CASE("ledger: fast path witness") {
 		using tau = tree<node_t>;
-		REQUIRE( max_constant_size == 0 );
 		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
 		fresh_element_ledger ledger;
 		tref committed = tau_var_operand("{G (o5[t] = o6[t]).}:tau");
@@ -464,12 +460,9 @@ TEST_SUITE("solve_inequality_system") {
 		CHECK( check_atomless_solution(sys, solution.value()) );
 	}
 
-	// At the default the general path builds the value: set to 1,
-	// max_constant_size made it give up, solve answering that no solution
-	// was found within the budget.
-	TEST_CASE("atomless witness at the default max_constant_size") {
+	// The general path builds the value.
+	TEST_CASE("atomless witness") {
 		using tau = tree<node_t>;
-		REQUIRE( max_constant_size == 0 );
 		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
 		tref x = tau_var_operand("o1[t]:tau");
 		tref y = tau_var_operand("o2[t]:tau");
@@ -614,55 +607,18 @@ TEST_SUITE("solve_inequality_system") {
 	}
 }
 
-// A value given up for passing max_constant_size leaves the answer open: solve
-// fails with the budget's code::solver_error, never with a candidate as the
-// extreme and never with the code::unsat of a system without solutions alone.
-TEST_SUITE("solve past max_constant_size") {
+// No size of the values the solver builds leaves the answer open: below
+// {a b} there is no minimum, above {a b'} no maximum, and the third system
+// has a solution.
+TEST_SUITE("solve without a size budget") {
 
-	// Restores max_constant_size when a test case leaves.
-	struct max_constant_size_guard {
-		size_t saved = max_constant_size;
-		~max_constant_size_guard() { max_constant_size = saved; }
-	};
-
-	// Below {a b} the first clause has solutions ({a b c}, and so on down),
-	// so there is no minimum; above {a b'} there is no maximum.
 	const std::string below
 		= "x:sbf != 0 && x:sbf != {a}:sbf || x:sbf = {a b}:sbf.";
 	const std::string above
 		= "x:sbf != 1 && x:sbf != {a}:sbf || x:sbf = {a b'}:sbf.";
 	const std::string some = "x:sbf != 0 && x:sbf != 1 && x:sbf != {a}:sbf.";
 
-	void check_budget_error(const std::string& system, solver_mode mode) {
-		auto s = test_solve_result(system,
-			test_solve_options(sbf_type<node_t>(), mode));
-		const std::string text = report_text_of(s);
-		INFO( text );
-		CHECK_FALSE( s.has_value() );
-		CHECK( report_has_code(s.report(), code::solver_error) );
-		CHECK( text.find("passed the constant size budget")
-			!= std::string::npos );
-	}
-
-	TEST_CASE("minimum and maximum past the budget are the budget error") {
-		max_constant_size_guard guard;
-		for (size_t budget : { size_t{ 1 }, size_t{ 3 } }) {
-			CAPTURE( budget );
-			max_constant_size = budget;
-			check_budget_error(below, solver_mode::minimum);
-			check_budget_error(above, solver_mode::maximum);
-		}
-	}
-
-	TEST_CASE("general mode past the budget is the budget error") {
-		max_constant_size_guard guard;
-		max_constant_size = 1;
-		check_budget_error(some, solver_mode::general);
-	}
-
-	TEST_CASE("without the budget: no minimum, no maximum, a solution") {
-		max_constant_size_guard guard;
-		max_constant_size = 0;
+	TEST_CASE("no minimum, no maximum, a solution") {
 		CHECK( test_no_extreme_min(below, sbf_type<node_t>()) );
 		CHECK( test_no_extreme_max(above, sbf_type<node_t>()) );
 		CHECK( test_solve(some, sbf_type<node_t>()) );
