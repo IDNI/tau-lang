@@ -3792,11 +3792,11 @@ static zero_value zero_atom(tref w, int_t u, bool mark, bool positive) {
 			: forward_offset<node>(v);
 		if (u + j < 0 && mark) {
 			const size_t type = tau::get(v).get_ba_type();
-			const size_t id = zero_open_marks.size();
-			tref b = build_out_var_at_n<node>(std::string(
-				zero_open_mark_prefix) + std::to_string(id), 0, type);
+			const std::string name = std::string(zero_open_mark_prefix)
+				+ std::to_string(zero_open_marks.size());
+			tref b = build_out_var_at_n<node>(name, 0, type);
 			zero_open_marks.push_back({ TAU_TO_STR(v),
-				static_cast<long long>(u), positive, b });
+				static_cast<long long>(u), positive, name });
 			return { zero_value::formula_v, tau::get(tau::wff,
 				tau::get(tau::bf_eq, b, tau::_1(type))), nullptr };
 		}

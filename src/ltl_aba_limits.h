@@ -631,16 +631,17 @@ struct start_reads_at_zero_scope {
 /// the value that makes the formula strongest (valid) or weakest (sat,
 /// unsat) and accepts only the verdict that then holds for every choice:
 /// T for valid and unsat, F for sat. Any other verdict is refused, naming
-/// every read left open. The command knows a mark by the tree the pass
-/// built (mark), never by its name: the name is reserved
-/// (is_reserved_stream_name), and a stream the command names with it as
-/// written is refused as before, as any other command refuses a formula
-/// that still holds a mark.
+/// every read left open. The command knows a mark by the name of its
+/// stream (name), which the passes after this one keep, and not by the
+/// tree the pass built, which a later pass of the parse may rebuild. The
+/// name is reserved (is_reserved_stream_name): a stream the command names
+/// with it as written is refused before a mark could stand for it, as any
+/// other command refuses a formula that still holds a mark.
 struct zero_open_mark {
 	std::string read;      ///< the read before step 0, as written
 	long long step = 0;    ///< the step it is read at
 	bool positive = true;  ///< the comparison is read positively there
-	const void* mark = nullptr; ///< the tref of the mark's `o__zero_<n>[0]`
+	std::string name;      ///< the mark's stream, `o__zero_<n>`
 };
 
 /// The marks the parse of the current command line made, in the order the
