@@ -1850,6 +1850,13 @@ struct code_regions {
 	// per slot (stream, step back) of a class code with conditions, the
 	// codes whose class the constants let exist (availability)
 	std::map<std::pair<size_t, size_t>, region> available;
+	// per (step back, inputs, exists) of quantify_step: step_vars and the
+	// op code its quantification is remembered under, and the op code of
+	// renaming by w.shift. pre() quantifies and renames by them at every
+	// vertex of every round, and the lookup of a code reads its whole key.
+	std::map<std::tuple<size_t, bool, bool>,
+		std::pair<std::vector<bool>, uint32_t>> step_ops;
+	std::optional<uint32_t> shift_op;
 
 	// whether formula regions follow (below)
 	bool route;
@@ -2009,7 +2016,21 @@ struct code_regions {
 					: bdd.disj(bdd.neg(it->second), body);
 			}
 		}
-		return bdd.quantify_kept(body, step_vars(k, inputs), exists);
+		auto it = step_ops.find({ k, inputs, exists });
+		if (it == step_ops.end()) {
+			std::vector<bool> qs = step_vars(k, inputs);
+			const uint32_t op = bdd.quantify_op(qs, exists);
+			it = step_ops.emplace(std::tuple{ k, inputs, exists },
+				std::pair{ std::move(qs), op }).first;
+		}
+		return bdd.quantify_kept(body, it->second.first, exists,
+			it->second.second);
+	}
+
+	// `r` with every variable moved by w.shift, as data_bdd::rename_kept.
+	region shifted(region r, bool& ok) {
+		if (!shift_op) shift_op = bdd.rename_op(w.shift);
+		return bdd.rename_kept(r, w.shift, ok, *shift_op);
 	}
 
 	// The value of io_var `v` equals the constant `c`, or the value of io_var
@@ -2446,7 +2467,7 @@ struct code_regions {
 			region tgt = mine ? Y[e.dst] : bdd.disj(Y[e.dst], bdd.neg(G[e.dst]));
 			if (e.shift) {
 				bool ok = true;
-				tgt = bdd.rename_kept(tgt, w.shift, ok);
+				tgt = shifted(tgt, ok);
 				if (!ok) { failed = declined = true; return data_bdd::F; }
 			}
 			const region l = labels[edge_base[i] + j];
@@ -2465,7 +2486,7 @@ struct code_regions {
 		region tgt = Y[e.dst];
 		if (e.shift) {
 			bool ok = true;
-			tgt = bdd.rename_kept(tgt, w.shift, ok);
+			tgt = shifted(tgt, ok);
 			if (!ok) { failed = declined = true; return data_bdd::F; }
 		}
 		return check(bdd.conj(labels[edge_base[i] + j], tgt));
