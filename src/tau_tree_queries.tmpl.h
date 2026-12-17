@@ -302,7 +302,7 @@ bool is_point_term(size_t ba_type, tref term) {
 			return tau_constant_is_value(x);
 		else return pack_dense_order_compare<node>(ba_type, term, term)
 			== 0;
-	}, t[0].get_ba_constant());
+	}, *t[0].get_ba_constant_shared());
 }
 
 /** @internal @copydoc order_is_total @endinternal */

@@ -316,7 +316,7 @@ result<tref> normalize_ba(tref fm) {
 		if (t.is(tau::bf_neg) && t[0].child_is(tau::ba_constant)
 			&& !pack_type_is_non_aba_omcat<node>(t[0][0].get_ba_type()))
 		{
-			const auto c = ~t[0][0].get_ba_constant();
+			const auto c = ~*t[0][0].get_ba_constant_shared();
 			return tau::get_ba_constant(c, t.get_ba_type());
 		}
 		// Push negations in
@@ -330,13 +330,13 @@ result<tref> normalize_ba(tref fm) {
 		// Check if node is a constant
 		if (!t.is(tau::ba_constant)) return n;
 		// Node has a Boolean algebra element
-		auto c = t.get_ba_constant();
-		auto nc = node::ba::normalize(c);
+		auto c = t.get_ba_constant_shared();
+		auto nc = node::ba::normalize(*c);
 		if (!nc.has_value()) {
 			r.merge(std::move(nc));
 			return n;
 		}
-		if (c == nc.value()) return n;
+		if (*c == nc.value()) return n;
 		return tau::get_ba_constant(nc.value(), t.get_ba_type());
 	};
 	fm = pre_order<node>(fm).apply_unique(push_negation);

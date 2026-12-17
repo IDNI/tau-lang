@@ -1320,7 +1320,7 @@ size_t generated_constant_size(tref fm) {
 			using BA = std::decay_t<decltype(x)>;
 			if constexpr (ba_has_constant_size<node, BA>)
 				n += ba_descriptor<BA, node>::constant_size(x);
-		}, tau::get(ba_const).get_ba_constant());
+		}, *tau::get(ba_const).get_ba_constant_shared());
 	}
 	return n;
 }
