@@ -23,8 +23,7 @@ struct is_tau_ba<tau_ba<BAs...>> : std::true_type {};
  * @p BaseBAs, seen from the pack node `node<PackBAs...>`.
  *
  * Mandatory surface of ba_descriptor_complete plus the optional
- * hash_constant, constant_size and the component-factoring and
- * decision-pin switches.
+ * hash_constant and the component-factoring and decision-pin switches.
  */
 template <typename... BaseBAs, typename... PackBAs>
 struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
@@ -71,16 +70,6 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 
 	/// Whether @p x is valid; an error when the decision fails.
 	static result<bool> is_one(const ba_t& x) { return x.is_one(); }
-
-	// the nodes of the embedded spec: its main and its rules
-	static size_t constant_size(const ba_t& x) {
-		size_t n = x.nso_rr.main
-			? (size_t) node_count<node_t>(x.nso_rr.main->get()) : 0;
-		for (const auto& [head, body] : x.nso_rr.rec_relations)
-			n += (size_t) node_count<node_t>(head->get())
-				+ (size_t) node_count<node_t>(body->get());
-		return n;
-	}
 
 	/// Whether @p x is unsatisfiable; an error when the decision fails.
 	static result<bool> is_zero(const ba_t& x) { return x.is_zero(); }

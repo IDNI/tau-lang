@@ -312,7 +312,7 @@ def reset() -> int:
 #
 # Every numeric limit of the C++ api is reachable by name, and as
 # set_<name>(n) / get_<name>() like the nanobind module: set_time_limit,
-# get_ltl_hoa_max_states, ... A limit reads back the value in force: the one
+# get_ltl_self_check_steps, ... A limit reads back the value in force: the one
 # set, else the TAU_* environment variable of the option it sets
 # (TAU_LTL_REFINEMENT_ROUNDS for ltl_max_refinement_rounds), else its default.
 

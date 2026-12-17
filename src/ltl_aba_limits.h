@@ -28,17 +28,6 @@
 namespace idni::tau_lang {
 
 /**
- * @brief No effect, kept so that a script that sets it still runs: a
- * garbled state count of an `ltlsynt` HOA is one above the length of its
- * text (hoa_scan::scan), and no number decides whether a HOA is read.
- *
- * Runtime parameter (`--ltl-hoa-max-states`, REPL
- * `set ltl-hoa-max-states`, `api::set_ltl_hoa_max_states`). Default 2^22.
- * Nothing reads it.
- */
-inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
-
-/**
  * @brief Cap on the states, and on the covers of one state, of the tableau
  * of a CTL* `E` asked at several steps; past it the witness paths share one
  * set of directions and an unrealizable verdict is undecided.

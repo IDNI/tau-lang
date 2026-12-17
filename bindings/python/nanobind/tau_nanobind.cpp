@@ -344,9 +344,6 @@ NB_MODULE(tau, m) {
 		{ "set_spec_size_warn", &tau_api::set_spec_size_warn,
 			"Warn when an updated specification exceeds this many "
 			"characters (--spec-size-warn); 0 = off." },
-		{ "set_max_revision_alts", &tau_api::set_max_revision_alts,
-			"Revision alternatives kept per specification part "
-			"(--max-revision-alts); 0 = unlimited." },
 		{ "set_revision_history_steps",
 			&tau_api::set_revision_history_steps,
 			"Played steps a run keeps for its revisions "
@@ -366,13 +363,6 @@ NB_MODULE(tau, m) {
 			"The ABA oracle's mixed-type coverage expansion "
 			"(--max-cover-products); no effect, the expansion is "
 			"not capped. Default TAU_MAX_COVER_PRODUCTS or 0." },
-		{ "set_max_constant_size", &tau_api::set_max_constant_size,
-			"Largest region of fresh values, in tree nodes, a run "
-			"keeps across steps (--max-constant-size); default 0 = "
-			"unlimited." },
-		{ "set_ltl_hoa_max_states", &tau_api::set_ltl_hoa_max_states,
-			"No effect (--ltl-hoa-max-states): a garbled state count "
-			"of an ltlsynt HOA is one above the length of its text." },
 		{ "set_ltl_ctl_star_tableau_max_states",
 			&tau_api::set_ltl_ctl_star_tableau_max_states,
 			"States of the tableau that decides a CTL* E asked at "

@@ -56,10 +56,6 @@ struct messages {
 		  "not supported)";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
-	static constexpr sv generated_constant_too_large = "A value the "
-		"solver built passed the constant size budget (option "
-		"max-constant-size, 0 = unlimited), so no solution was found "
-		"within it";
 	static constexpr sv built_value_failed_its_check = "The value the "
 		"solver built for a variable failed its own check against the "
 		"inequalities";

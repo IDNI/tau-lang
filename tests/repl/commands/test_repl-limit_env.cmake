@@ -13,7 +13,6 @@ include(add_repl_test)
 # on that algebra being in the pack.
 set(TAU_ENV_LIMIT_ROWS
 	"spec_size_warn|TAU_SPEC_SIZE_WARN|99|spec-size-warn|99|spec-size-warn|98"
-	"max_revision_alts|TAU_MAX_REVISION_ALTS|5|max-revision-alts|5|max-revision-alts|6"
 	"block_max_splits|TAU_BLOCK_MAX_SPLITS|7|block-max-splits|7|block-max-splits|9"
 	"block_max_rounds|TAU_BLOCK_MAX_ROUNDS|7|block-max-rounds|7|block-max-rounds|9"
 	"ba_decision_pins|TAU_BA_DECISION_PINS|7|ba-decision-pins|7|ba-decision-pins|9"
@@ -25,7 +24,6 @@ set(TAU_ENV_LIMIT_ROWS
 	"max_enum_steps|TAU_MAX_ENUM_STEPS|7|max-enum-steps|7|max-enum-steps|9"
 	"max_probe_steps|TAU_MAX_PROBE_STEPS|7|max-probe-steps|7|max-probe-steps|9"
 	"max_rewrite_rounds|TAU_MAX_REWRITE_ROUNDS|7|max-rewrite-rounds|7|max-rewrite-rounds|9"
-	"max_constant_size|TAU_MAX_CONSTANT_SIZE|7|max-constant-size|7|max-constant-size|9"
 	"cache_bound|TAU_CACHE_BOUND|7|cache-bound|7|cache-bound|9"
 	"gc_min_size|TAU_GC_MIN_SIZE|7|gc-min-size|7|gc-min-size|9"
 	"gc_growth_factor|TAU_GC_GROWTH_FACTOR|2.5|gc-growth-factor|2.5|gc-growth-factor|3.5"

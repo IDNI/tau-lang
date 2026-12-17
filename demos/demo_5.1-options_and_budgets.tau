@@ -143,9 +143,9 @@ n g2(0:sbf)
 # max-simplify-rounds bounds bitvector rewriting,
 # bv-case-split-max-tests bounds the bitvector
 # case split, ba-decision-pins pins decided tau-algebra rows across the step
-# sweep, and spec-size-warn / max-revision-alts guard the updatable runs of
-# demo_3.5. gc-min-size and gc-growth-factor tune the interpreter's tree garbage
-# collector and keep their defaults unless set.
+# sweep, and spec-size-warn guards the updatable runs of demo_3.5. gc-min-size
+# and gc-growth-factor tune the interpreter's tree garbage collector and keep
+# their defaults unless set.
 
 # The bitvector decision has budgets of its own, and here they pick the path
 # rather than bound the search: the answers are the same whichever path
@@ -178,12 +178,12 @@ set bv-bitblast-max-nodes 1048576
 
 defs
 history
-set max-revision-alts 3
+set spec-size-warn 3
 reset
 defs
 history
-get max-revision-alts
-set max-revision-alts 0
+get spec-size-warn
+set spec-size-warn 0
 
 # The options of the synthesis behind the temporal commands are set the same
 # way. They need ltlsynt (from Spot), which tau looks for in spot-bin

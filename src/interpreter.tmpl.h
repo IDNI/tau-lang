@@ -10244,18 +10244,9 @@ result<htrefs> interpreter<node>::finalize_alternatives(const trefs& alts) {
 			}
 		if (!dup) result.push_back(d);
 	}
-	// Runtime cap on the alternatives kept per part: retain the
-	// strongest prefix and the newest last-resort clause, drop the
-	// middle preference tiers (see max_revision_alts).
-	if (max_revision_alts && result.size() > max_revision_alts) {
-		r.warning("pointwise revision produced more alternatives than "
-			"the cap keeps; the middle preference tiers are dropped",
-			{{label::limit, max_revision_alts},
-			 {label::actual, result.size()}});
-		tref last = result.back();
-		result.resize(max_revision_alts - 1);
-		result.push_back(last);
-	}
+	// Every preference tier is kept: no number of alternatives drops one,
+	// since a dropped tier makes the run play another program. The time
+	// and memory limits bound what keeping them costs.
 	htrefs kept;
 	kept.reserve(result.size());
 	for (tref f : result) kept.push_back(tree<node>::geth(f));
