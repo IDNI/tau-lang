@@ -1177,7 +1177,7 @@ static result<tref> normalize_universal_closure(tref fm) {
 	using tau = tree<node>;
 	auto tau_constant = [](tref n) {
 		const auto& t = tau::get(n);
-		return t.is_ba_constant() && is_tau_type<node>(t.get_ba_type());
+		return t.is_ba_constant() && is_spec_type<node>(t.get_ba_type());
 	};
 	auto all_closure = [](tref f, bool close_constants) {
 		trefs vars;
@@ -1755,14 +1755,14 @@ result<bool> nso_impl(tref n1, tref n2, const char* who)
 		return tau::get(c).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return is_uconst<node>(n) || (t.is_ba_constant()
-				&& is_tau_type<node>(t.get_ba_type()));
+				&& is_spec_type<node>(t.get_ba_type()));
 		}) != nullptr;
 	};
 	if (groups.size() > 1 && std::ranges::any_of(both, [](tref c) {
 			return tau::get(c).find_top([](tref n) {
 				const auto& t = tau::get(n);
 				return t.is_ba_constant()
-					&& is_tau_type<node>(t.get_ba_type());
+					&& is_spec_type<node>(t.get_ba_type());
 			}) != nullptr; }))
 	{
 		std::vector<trefs> kept;

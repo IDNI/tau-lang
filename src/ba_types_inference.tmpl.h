@@ -1975,7 +1975,7 @@ void for_each_uconst(tref root, const auto& f, bool in_value = false) {
 		const auto& t = tau::get(n);
 		return (t.is(tau::variable) && t.child_is(tau::uconst_name))
 			|| (t.is_ba_constant() && t.data() != 0
-				&& is_tau_type<node>(t.get_ba_type()));
+				&& is_spec_type<node>(t.get_ba_type()));
 	})) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::variable)) { f(n, in_value); continue; }
