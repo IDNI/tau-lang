@@ -210,14 +210,17 @@ far_verdict(valid_parity_far_even
 # the verdict (more than continuation_schedule_min_run = 32 steps), and the
 # program the check runs is built step by step. They are kept as near as the
 # row at 40 above (parity_even_past_the_last_check), and have its TIMEOUT:
-# the self-check of a T walks every step up to the fixed one. The check must
-# find nothing wrong with the verdict.
+# the self-check of a T walks every step up to the fixed one, and each step
+# costs more with three streams than with one, so the rotation of three is
+# fixed at 36 (a multiple of 3, still more than 32 steps past the start),
+# where it takes as long as the parity at 42. The check must find nothing
+# wrong with the verdict.
 set(_mid_fail "internal|contradict|could not run|: F[\r\n]|${_far_fail}")
 foreach(_cmd sat realizable)
 	add_repl_test(far_fixed_step-self_check_on_mid_parity_${_cmd}
 		"${_cmd} o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 42] -> o1[t]:sbf = 0))"
 		": T[\r\n]" NO_TRACE FAIL_REGEX "${_mid_fail}" TIMEOUT 600)
-	string(REPLACE "NUM" "42" _spec "${_period3}")
+	string(REPLACE "NUM" "36" _spec "${_period3}")
 	add_repl_test(far_fixed_step-self_check_on_mid_period3_${_cmd}
 		"${_cmd} ${_spec}"
 		": T[\r\n]" NO_TRACE FAIL_REGEX "${_mid_fail}" TIMEOUT 600)
