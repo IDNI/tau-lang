@@ -2200,6 +2200,18 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   says so; see
   [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation)
   for which positions reduce.
+- **`u` and `this` in a decision**: `sat`, `realizable` and the test whether
+  a `:tau` constant is 0 (`{ ... }:tau = 0`) read `u` as an output stream
+  and `this` as an input stream of type `tau`, as any other stream: they ask
+  whether outputs, `u` among them, can be chosen for every input, `this`
+  among them. They do not follow the revisions `run` makes with what `u`
+  carries, and they do not put into `this` the specification that runs (see
+  [Pointwise revision](#pointwise-revision)). So
+  `{always (this[t]:tau = 0)}:tau = 0` is T, since no output makes every
+  input 0, and `{always (u[t]:tau = 0)}:tau = 0` is F, since 0 can be
+  written to `u`. No complete procedure is known for a decision that does
+  follow the revisions: a specification that revises itself through `u` can
+  carry out an unbounded computation. That is a known gap, kept as research.
 - **Nesting depth**: the parser shapes a parse tree with a stack frame per
   level, so an input whose parse tree, before the parser shapes it, has more
   levels than the stack of the thread that reads it holds is refused with a
