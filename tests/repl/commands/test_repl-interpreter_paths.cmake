@@ -317,9 +317,8 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_value_not
 	REQUIRES hostfs)
 # An update with a smaller lookback than the part it revises keeps its own
 # frame in the revised alternatives. Over o1[t] = o2[t-1], the update
-# o1 = i1 && o2 = 1, written at step 2, takes effect at step 3, a warm-up
-# step (the part reads one step back), and every alternative asks o1 = i1 = 1
-# and o2 = 1 from step 4 on. Aligned to the part's lookback, the update read
+# o1 = i1 && o2 = 1, written at step 2, takes effect at step 3, and every
+# alternative asks o1 = i1 = 1 and o2 = 1 from step 4 on. Aligned to the part's lookback, the update read
 # o1[t-1] = i1[t-1] && o2[t-1] = 1 in the stronger alternative, which asked
 # o2[4] = 1 only at step 5 and left o2[4] at 0. Step 0 is the warm-up of the
 # running specification, so no input is read at steps 0 and 3.
@@ -331,10 +330,9 @@ add_multiline_repl_test(interpreter_paths-revision_with_smaller_lookback_holds_a
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o[12]\\[[45]\\] := 0|no update was performed"
 	REQUIRES hostfs)
 # The same part revised by an update of the same lookback: nothing is
-# aligned, step 3 is the warm-up that leaves o2[3] free, and from step 4 on
-# o1 = o2[t-1] and o2 = o2[t-1]' hold.
+# aligned, and from step 4 on o1 = o2[t-1] and o2 = o2[t-1]' hold.
 add_multiline_repl_test(interpreter_paths-revision_with_equal_lookback_holds_after_the_warm_up
-	"Updated specification.*o2\\[3\\] := 0\n.*o1\\[4\\] := 0\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 0\n"
+	"Updated specification.*o1\\[4\\] := 0\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 0\n"
 	STDIN "run 6 steps G(u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1]).\\nF.\\nalways o2[t]:bv[1] = o2[t-1]:bv[1]'.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed")
 # Control without a lookback: no warm-up, and the update holds from step 3.
