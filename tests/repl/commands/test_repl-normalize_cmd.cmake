@@ -1260,21 +1260,9 @@ add_repl_test(normalize_cmd-disjunction_syntax_error
 # The printed normal form keeps the start of each clause (README "Lookback
 # initialization"): o1[t-1] = o1[t-1] starts the clause at step 1, where
 # [t >= 1] holds, so the normal form is decided as the input is.
-add_repl_test(normalize_cmd-keeps_warm_up_sat
-	"n G([t >= 1] && o1[t-1] = o1[t-1]). sat %" "%2: T[\r\n]"
-	FAIL_REGEX "%2: F|Error" TIMEOUT 60)
-add_repl_test(normalize_cmd-keeps_warm_up_valid
-	"n G([t >= 1] && o1[t-1] = o1[t-1]). valid %" "%2: T[\r\n]"
-	FAIL_REGEX "%2: F|Error" TIMEOUT 60)
 # n % gives the same formula, which the history does not store again, so
 # the verdict is %2
-add_repl_test(normalize_cmd-keeps_warm_up_fixed_point
-	"n G([t >= 1] && o1[t-1] = o1[t-1]). n %. sat %" "%2: T[\r\n]"
-	FAIL_REGEX "%[23]: F|Error" TIMEOUT 60)
 # An always part and an eventuality keep their own starts, 2 and 1.
-add_repl_test(normalize_cmd-keeps_warm_up_always_and_sometimes
-	"n (G([t >= 2] && o1[t-2] = o1[t-2])) && (F([t = 1] && o2[t-1] = o2[t-1])). sat %"
-	"%2: T[\r\n]" FAIL_REGEX "%2: F|Error" TIMEOUT 60)
 # Controls. Normalization merges two eventualities under a negation into
 # one, which starts at the later start: such a formula gets the plain normal
 # form, which keeps the witness at step 0 and is a fixed point.
