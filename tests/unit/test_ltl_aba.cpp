@@ -7073,6 +7073,25 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK_FALSE(realizable(fm));
 	}
 
+	TEST_CASE("the step guard of a lookback is driven by one nesting, "
+		"linear in the lookback"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		tref fm = parse_wff_or_fail("F(G(o1[t]:bv[2] = 1 && "
+			"o1[t-3]:bv[2] = 1)) && G(F(o1[t]:bv[2] = 0))");
+		REQUIRE(fm != nullptr);
+		ltl_aba_solution<node_t> partial;
+		auto r = solve_ltl_aba<node_t>(fm, &partial);
+		REQUIRE(r.has_value());
+		INFO(partial.skeleton);
+		const std::string g = "__step_ge3";
+		const std::string driver = "(!" + g + " & X(!" + g + " & X(!" + g
+			+ " & X(G(" + g + ")))))";
+		CHECK(partial.skeleton.find(driver) != std::string::npos);
+		// the old driver: a separate X^i(!g) chain for each i < 3
+		CHECK(partial.skeleton.find("X(X(!" + g + ")") == std::string::npos);
+	}
+
 	TEST_CASE("both modes give the same verdict"
 		* doctest::skip(!ltlsynt_available()))
 	{
