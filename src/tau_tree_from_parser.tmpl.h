@@ -28,6 +28,12 @@ bool open_time_fragment(tref fm) {
 		tau::wff_A, tau::wff_E, tau::wff_semantic_neg }));
 }
 
+/// The parse-tree wrappers for a formula, including operands of a disjunction.
+inline bool is_parsed_wff(size_t nt) {
+	return nt == tau_parser::wff || nt == tau_parser::wff_or_operand
+		|| nt == tau_parser::wff_or_rhs || nt == tau_parser::wff_or_tail;
+}
+
 /// The largest step, offset, index, width or count of a specification: half
 /// the range of int_t, so that the sum of two of them is exact.
 inline constexpr uint64_t max_count_literal = static_cast<uint64_t>(
@@ -284,7 +290,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// simple renaming transformations
 		// TODO (LOW) this should be supported directly by the parser
 		auto retype_nonterminal = [&nt]() -> type {
+			if (is_parsed_wff(nt)) return wff;
 			switch (nt) { // of intermediate nodes
+				case tau_parser::wff_scoped_or:
+					nt = wff_or; break;
 				// bf_and_nosep, bf_neg_oprnd and bf_cast_oprnd
 				case bf_and_nosep_1st_oprnd:
 				case bf_and_nosep_2nd_oprnd:
@@ -485,6 +494,18 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 			case wff_all:
 			case wff_ex: x = process_quantifier_vars(wff); break;
+
+			case tau_parser::wff_or_list: {
+				// A flat disjunction groups to the right. Use raw nodes
+				// here so as_written keeps every operand and its grouping.
+				const auto operands = ptr.get_children();
+				DBG(assert(operands.size() >= 2);)
+				tref tail = m_ref(operands.back());
+				for (size_t i = operands.size() - 1; i > 1; --i)
+					tail = get(wff, get(wff_or, m_ref(operands[i - 1]), tail));
+				x = get(wff_or, m_ref(operands.front()), tail);
+				break;
+			}
 
 			// once φ is T S φ, and historically φ is !once !φ
 			case wff_once:
