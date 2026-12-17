@@ -475,6 +475,25 @@ add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_output
 	STDIN "run 3 steps ${_hidden_win_copy}.\\n1\\n0\\n1\\n1\\n0\\nq\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|not executable|UNKNOWN|Error|o1\\[1\\] := 1|o1\\[2\\] := 0"
 	REQUIRES ltlsynt bv)
+# The same clause beside an output that copies an uninterpreted constant:
+# the values of the constants come from the game the run plays, the one of
+# the testers hidden from the system, which is won for every value, while
+# the system's testers lose. o1 has the one value at steps 1 and 2. Before:
+# "UNKNOWN: the values of the uninterpreted constants ... could not be
+# computed".
+set(_hidden_win_constant "G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0)) && o1[t]:bv[1] = <:c>:bv[1])")
+add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_constant
+	"o1\\[1\\] := 0\n.*o1\\[2\\] := 0"
+	STDIN "run 3 steps ${_hidden_win_constant}.\\n1\\n0\\n1\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "unrealizable|unsat|not executable|UNKNOWN|Error|o1\\[[12]\\] := 1"
+	REQUIRES ltlsynt bv)
+# Control: the exact game of a past tester over an input's future that is
+# lost for every value of the constant still refutes the run.
+add_multiline_repl_test(ltl_temporal-past_over_future_run_constant_exact_loss
+	"unrealizable"
+	STDIN "run 3 steps G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1)))) && G(o2[t]:bv[1] = <:c>:bv[1]).\\nq\\nq\\n"
+	FAIL_REGEX "UNKNOWN|Execution step: 1"
+	REQUIRES ltlsynt bv)
 # Where the system's testers win, `run` plays their strategy: o3 copies i1.
 # The strategy of a win of the hidden testers reads no tester.
 add_multiline_repl_test(ltl_temporal-past_over_future_run_system_testers
