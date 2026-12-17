@@ -3201,9 +3201,17 @@ syntax:
 
 Each operator is computed at a width at which it cannot wrap, its operands
 zero-extended: `x:bv[8] + y:bv[8]` is a `bv[9]`, and `{200}:bv[8] +
-{100}:bv[8]` is `{300}:bv[9]`. `n` shows the casts this implies. Bits are
-dropped only by a cast: a written narrowing, or a `(bv)` that takes a
-narrower width from its atom.
+{100}:bv[8]` is `{300}:bv[9]`. Bits are dropped only by a cast: a written
+narrowing, or a `(bv)` that takes a narrower width from its atom.
+
+A result (`n`, `qelim`, `dnf`, a history entry) prints so that it reads back
+under `overflow off` to the same widths: the casts the rule adds are left
+out, `x:bv[8]+y:bv[8] = (bv[9]) z:bv[8]`, a constant operand prints at the
+width that gives its operator its width when its value fits there,
+`x:bv[4]*{ 3 }:bv[4] = (bv[8]) z:bv[4]`, and an operator that the result
+computes at another width than its text gives prints under a cast to its
+own width, `(bv[9]) ({ 300 }:bv[9]+y:bv[8])`. `n` of that text returns it
+unchanged.
 
 A function is a Boolean function: one type for its result and all its
 parameters, as under `overflow on`, and a type written on the head,
