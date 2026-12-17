@@ -87,8 +87,10 @@ bool parse_tree_deeper_than(tref root, size_t max_depth) {
 inline std::string parse_tree_too_deep_message(
 	size_t max_depth = parse_tree_max_depth)
 {
-	return "the input is nested too deeply to be read: its parse tree "
-		"has more than " + std::to_string(max_depth) + " levels";
+	return "the input is too deep to be read: its parse tree has more "
+		"than " + std::to_string(max_depth) + " levels (nesting, and "
+		"long runs such as a comment, a string or a chain of one "
+		"operator, count toward the limit)";
 }
 
 /**

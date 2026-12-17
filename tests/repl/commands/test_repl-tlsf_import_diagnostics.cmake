@@ -58,10 +58,10 @@ foreach(_tlsf_depth 5000 100)
 endforeach()
 add_raw_repl_test(tlsf_import_diagnostics-nested_5000_deep_refused
 	"d=$(mktemp -d) && ${TAU_RUN} import-tlsf \"${CMAKE_CURRENT_BINARY_DIR}/tlsf_nested_5000_deep.tlsf\" -o \"$d/s.tau\"; r=$?; if [ -e \"$d/s.tau\" ]; then echo written; fi; rm -rf \"$d\"; echo exit=$r"
-	"^line 10: the TLSF formula is nested too deeply to be read: its parse tree has more than 10000 levels\nexit=1\n$"
+	"^line 10: the TLSF file is too deep to be read: its parse tree has more than 10000 levels[^\n]*\nexit=1\n$"
 	FAIL_REGEX "${_tlsf_diag_fail}|core dumped" TIMEOUT 180 REQUIRES hostfs)
 add_raw_repl_test(tlsf_import_diagnostics-nested_100_deep_imported
 	"${TAU_RUN} import-tlsf \"${CMAKE_CURRENT_BINARY_DIR}/tlsf_nested_100_deep.tlsf\""
 	"g : bv\\[1\\] := out console\\."
-	FAIL_REGEX "nested too deeply|terminate called|Assertion|Aborted|Segmentation fault|core dumped"
+	FAIL_REGEX "too deep to be read|terminate called|Assertion|Aborted|Segmentation fault|core dumped"
 	REQUIRES hostfs)
