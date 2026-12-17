@@ -683,7 +683,7 @@ add_repl_test(ba_qlt-subst_meet_typed_in_a_second_step_is_refused
 # typeable in full is folded.
 add_repl_test(ba_qlt-control-subst_keeps_a_point_comparison
 	"s (a+b=c || x < z) [z/w:qlt]"
-	"%1: a\\+b = c \\|\\| x < w[\r\n]" NO_TRACE NO_FAIL_REGEX)
+	"%1: a\\+b = c \\|\\| x:qlt < w[\r\n]" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(ba_qlt-control-subst_folds_what_it_makes_typeable
 	"subst (a+b=c && x & y=z) [a+b=c/T,x/1,y/1,z/1:sbf]"
 	"%1: T[\r\n]" NO_TRACE NO_FAIL_REGEX)

@@ -148,4 +148,35 @@ TEST_SUITE("Tau API - switches read back") {
 		CHECK( typed.find(":sbf") != std::string::npos );
 		CHECK( typed != plain );
 	}
+
+	// With print-types off, the text shown to the user (the REPL's results)
+	// types the atom `x = 0` over sbf, which read back alone is tau. to_str
+	// is also a sort and dedup key, and outside that scope it keeps the
+	// untyped text, so the orders of the normal forms do not change.
+	TEST_CASE("only the text for the user prints the type a read back needs") {
+		const bool saved = tau_api::get_print_types();
+		tau_api::set_print_types(false);
+		auto fm = tau_api::get_formula("x:sbf = 0");
+		REQUIRE( fm.has_value() );
+		const std::string key = tau_api::to_str(fm.value());
+		std::string shown;
+		{
+			print_read_back_types_scope read_back;
+			shown = tau_api::to_str(fm.value());
+		}
+		CHECK( key.find(":sbf") == std::string::npos );
+		CHECK( shown.find("x:sbf") != std::string::npos );
+		CHECK( tau_api::to_str(fm.value()) == key );
+		// control: over tau there is no type to print
+		auto tau_fm = tau_api::get_formula("x = 0");
+		REQUIRE( tau_fm.has_value() );
+		const std::string tau_key = tau_api::to_str(tau_fm.value());
+		std::string tau_shown;
+		{
+			print_read_back_types_scope read_back;
+			tau_shown = tau_api::to_str(tau_fm.value());
+		}
+		CHECK( tau_shown == tau_key );
+		tau_api::set_print_types(saved);
+	}
 }

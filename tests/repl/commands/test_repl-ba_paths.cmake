@@ -51,6 +51,17 @@ add_repl_test(ba_paths-nlang_type_warns_that_it_is_defunct
 	"nlang is defunct: do not rely on it"
 	NO_FAIL_REGEX ENV ${_ba_paths_no_key} REQUIRES nlang)
 set(_nlang_no_key "the nlang oracle has no API key: set nlang-api-key")
+# A literal reads its connectives through the folds, so `(nothing) or (it
+# rains)` is the atom itself and its equality with it needs no key.
+add_repl_test(ba_paths-nlang_join_with_nothing_is_its_operand_without_a_key
+	"sat {(nothing) or (it rains)}:nlang = {it rains}:nlang"
+	"%1: T[\r\n]" FAIL_REGEX "no API key|UNKNOWN|%1: F"
+	ENV ${_ba_paths_no_key} REQUIRES nlang)
+# control: a join the structure does not settle still asks the oracle
+add_repl_test(ba_paths-nlang_join_of_two_atoms_still_asks_without_a_key
+	"sat {(it pours) or (it rains)}:nlang = {it rains}:nlang"
+	"${_nlang_no_key}" FAIL_REGEX "%1: [TF]|UNKNOWN"
+	ENV ${_ba_paths_no_key} REQUIRES nlang)
 add_repl_test(ba_paths-nlang_open_constant_without_a_key_names_the_key
 	"n {it rains}:nlang" "${_nlang_no_key}" FAIL_REGEX "UNKNOWN"
 	ENV ${_ba_paths_no_key})
@@ -253,12 +264,12 @@ add_repl_test(ba_paths-tau_constant_indexed_recurrence_without_base_case
 # infinite, so an excluded point does not keep the quantifier.
 add_repl_test(ba_paths-qlt_qelim_several_lower_bounds
 	"qelim ex x:qlt (y:qlt < x && w:qlt < x && x < z:qlt && x != {1}:qlt)"
-	"%1[^\r\n]*: y < z && w < z" NO_TRACE FAIL_REGEX "ex b")
+	"%1[^\r\n]*: y:qlt < z && w:qlt < z" NO_TRACE FAIL_REGEX "ex b")
 # with every bound closed and one upper bound the single-point case is
 # exact: the point z must not be the excluded 1 unless the interval is wider
 add_repl_test(ba_paths-qlt_qelim_closed_bounds_keep_the_point
 	"qelim ex x:qlt (y:qlt <= x && w:qlt <= x && x <= z:qlt && x != {1}:qlt)"
-	"%1[^\r\n]*: z !< w && z !< y && \\(z != \\{ 1 \\}:qlt \\|\\| y < z && w < z\\)[\r\n]" NO_TRACE
+	"%1[^\r\n]*: z:qlt !< w && z:qlt !< y && \\(z != \\{ 1 \\}:qlt \\|\\| y:qlt < z && w:qlt < z\\)[\r\n]" NO_TRACE
 	FAIL_REGEX "ex b|Error")
 # qlt eliminates one variable at a time; a binder of another variable at the
 # top of the conjuncts it reads is one of them, not that variable's

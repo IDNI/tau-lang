@@ -54,7 +54,7 @@ def test_update_changes_current_spec_and_reports_on_garbage():
 	before = i.current_spec()
 	assert "o2" in before, before
 	rev0 = i.spec_revision
-	r = i.update("o2[t]:sbf = i2[t]:sbf | i2[t-1]:sbf")
+	r = i.update("always (o2[t]:sbf = i2[t]:sbf | i2[t-1]:sbf)")
 	assert r.value is True, r.report.errors
 	assert i.spec_revision == rev0 + 1, (rev0, i.spec_revision)
 	after = i.current_spec()
@@ -62,7 +62,7 @@ def test_update_changes_current_spec_and_reports_on_garbage():
 	# A rejected revision (the result is unsat) reports False and leaves
 	# the running spec alone. The rejection reason travels through as a
 	# warning rather than being dropped on the floor.
-	r = i.update("o2[t]:sbf = i2[t]:sbf && o2[t]:sbf != i2[t]:sbf")
+	r = i.update("always (o2[t]:sbf = i2[t]:sbf && o2[t]:sbf != i2[t]:sbf)")
 	assert r.value is False
 	assert r.report.warnings, r.report.warnings
 	assert i.spec_revision == rev0 + 1, i.spec_revision

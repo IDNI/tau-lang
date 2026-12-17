@@ -1553,7 +1553,15 @@ game is solved again for the revised specification. The game starts from the val
 won from them, and its clauses then hold from the revision step on: a
 lookback reads those values, so no clause waits for a warm-up. A stream
 the run never had, input or output, takes the value 0 before the revision
-step. A revision whose game is lost from the values already played is
+step. This holds also when the game with the warm-up of its lookbacks is
+lost from the revision step: the warm-up asks no clause at a step whose
+lookback reaches before the revision, so a pending `sometimes` goal that
+reads a played step has no witness there, while the values already played
+can give it one. This is not done when a goal could then read a step before
+its own start: a goal counts from the step it took effect at, so a witness
+of it reads no step before that one. The revision is then decided from the
+revision step, as is one whose update has goals or temporal operators of
+its own. A revision whose game is lost from the values already played is
 skipped, and the next candidate is tried. When that game does not decide
 the revision, the game with the warm-up of its lookbacks starts from the
 values already played if it is won from them. In an LTL revision, a
@@ -1564,9 +1572,10 @@ values (see [Pointwise revision](#pointwise-revision)).
 When the game shows that the running `sometimes` goals cannot be met along
 the update, they give way to it one at a time: in the order of the running
 specification, each goal is kept when the revision with it and the goals
-kept before it would be played, that is, its game is won from the revision
-step and, as above, from the values already played (or it restarts, when
-the run has no value of a step it reads). So a goal the update rules out,
+kept before it would be played, that is, its game is won, as above, from
+the values already played (or, when the run has no value of a step it
+reads, its game is won from the revision step and it restarts). So a goal
+the update rules out,
 alone or with the values already played, does not take the others with it.
 A goal whose game is not won, or not decided, gives way. A revised specification whose strategy
 another procedure gives as a safety formula (a `qlt` update such as
@@ -2141,7 +2150,11 @@ specifications](#program-level-combination-of-specifications)).
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
   that no exchange moves it under (`G(all x:sbf F(i1[t]:sbf = x))`), or
   reading a fixed step or an uninterpreted constant, it has no proposition,
-  and the answer is UNKNOWN. A semantic negation `-φ` under a data quantifier
+  and the answer is UNKNOWN. This is a gap in Tau, not an error in the
+  formula: such a quantifier keeps its meaning (under an `always` it may
+  pick a fresh value at each step), but no procedure decides it yet, and
+  the UNKNOWN stands in for a verdict until one is added, so that no wrong
+  answer is given meanwhile. A semantic negation `-φ` under a data quantifier
   whose operand reads the quantified variable is folded only when `φ` is
   realizable for every value of it or for none (see
   [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation));
@@ -2227,6 +2240,18 @@ specifications](#program-level-combination-of-specifications)).
   says so; see
   [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation)
   for which positions reduce.
+- **`u` and `this` in a decision**: `sat`, `realizable` and the test whether
+  a `:tau` constant is 0 (`{ ... }:tau = 0`) read `u` as an output stream
+  and `this` as an input stream of type `tau`, as any other stream: they ask
+  whether outputs, `u` among them, can be chosen for every input, `this`
+  among them. They do not follow the revisions `run` makes with what `u`
+  carries, and they do not put into `this` the specification that runs (see
+  [Pointwise revision](#pointwise-revision)). So
+  `{always (this[t]:tau = 0)}:tau = 0` is T, since no output makes every
+  input 0, and `{always (u[t]:tau = 0)}:tau = 0` is F, since 0 can be
+  written to `u`. No complete procedure is known for a decision that does
+  follow the revisions: a specification that revises itself through `u` can
+  carry out an unbounded computation. That is a known gap, kept as research.
 - **Nesting depth**: the parser shapes a parse tree with a stack frame per
   level, so an input whose parse tree, before the parser shapes it, has more
   levels than the stack of the thread that reads it holds is refused with a
@@ -2554,9 +2579,11 @@ those of the session: after `p(x:sbf) := x = i1[t]:sbf.`, the set
 `{ { always p(o1[t]:sbf) }:tau }` is the set
 `{ { always o1[t]:sbf = i1[t]:sbf }:tau }`, and its complement predicts
 `i1`. A redefinition changes the formula and the set from then on.
-`realizable` and `run` refuse a set whose formula still holds a constant of
-type tau once read, as `{ { o1[t] = { always o2[t] = 0 }:tau }:tau }` does,
-where a stream is compared with one. Reading the constant decides a
+A constant of type tau that stays in the formula once read, as in
+`{ { always o1[t] = { always o2[t] = 0 }:tau }:tau }`, where a stream is
+compared with one, is read as a closed value, as in a specification, and
+the set is decided: `realizable` gives T for it, and F for the same set with
+the input `i1` in place of `o1`. Reading the constant decides a
 comparison between `{ }` constants of type tau inside it, which then leaves
 none behind: `{ { always o1[t] = 0 }:tau = 0 }:tau` is `{ F }:tau`, and the
 set of programs of it is empty. `ltl` names the hidden streams first, so
@@ -3642,25 +3669,35 @@ or registered through the API (`get_definition`), so its calls reach its own
 definition: after `rd_z(x) := x = 0` in the REPL,
 `sat rd_z(x) := x = 1. rd_z(1).` gives `T`.
 
-Beyond the grammar above, a head may also hold a constant (`p(0) := F`), a
-stream read at a fixed step (`p(o1[0]) := T`), a compound term (`p(x') := T`)
-or a repeated parameter (`h(x, x) := T`) beside a catch-all rule. Such a head is
-matched by the text of a call's arguments, so a call whose arguments there are
-closed terms chooses its rule by their text (`p(0)` is `F`, `p(1)` is `T`). A
-call whose argument there holds a free variable or a stream read (`p(z)`,
-`h(a, b)`, `p(i1[t])`), or a term binder (`fall x x`, which is `0` under
-another text), is refused, whatever the order of the rules: which rule applies to it depends on the value of the argument, which its
-text does not show. So is a call of another definition that passes such an
-argument on to such a head (`q(z)` under `q(x) := p(x)`), or whose body calls
-such a head with a variable of its own (`q(x) := all y p(y)`).
+A head takes only variables as its arguments, each with or without a type,
+as the grammar above says. A definition whose head holds anything else, a
+constant (`p(0) := F`, `p({x}:sbf) := T`, `f({1}:bv[8]) := ...`), a stream
+read (`p(o1[0]) := T`), a call or a compound term (`p(x') := T`), is refused
+where it is defined, in the REPL, in a specification and through the API,
+with an error that names the head. Such a head would define the function or
+predicate case by case, and the cases may conflict only when a call is
+evaluated, or describe no function at all: if `a < b < c`, no function the
+algebra expresses can have `f(a) = f(c) = 0` and `f(b) = 1`. Write the case
+split in the body as a condition instead, `p(x) := x != 0` for `p(0) := F`
+beside `p(x) := T`, or use a recurrence, whose cases are told apart by their
+index (`p[0](x)`, `p[n](x)`).
+
+A head may repeat a variable (`h(x, x) := T`) beside a catch-all rule. Such a
+head is matched by the text of a call's arguments, so a call whose arguments
+there are closed terms chooses its rule by their text (`h(0, 0)` takes
+`h(x, x)`, `h(0, 1)` the catch-all). A call whose argument there holds a free
+variable or a stream read (`h(a, b)`, `h(i1[t], 0)`), or a term binder (`fall
+x x`, which is `0` under another text), is refused, whatever the order of the
+rules: which rule applies to it depends on the value of the argument, which
+its text does not show. So is a call of another definition that passes such
+an argument on to such a head (`q(z)` under `q(x) := h(x, 0)`), or whose body
+calls such a head with a variable of its own (`q(x) := all y h(y, x)`).
 
 When the heads of two rules match a call, the more specific head applies,
-whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `p(0)`
-before `p(x)`, `h(x, x)` before `h(x, y)`. In general the head with fewer
-relative indices applies, then the head whose arguments hold the larger
-pattern (more symbols other than parameters, and each repeated use of a
-parameter), and on a tie the one defined first, as for `h(0, y)` and
-`h(x, 0)` on `h(0, 0)`.
+whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `h(x, x)`
+before `h(x, y)`. In general the head with fewer relative indices applies,
+then the head that repeats more parameters, and on a tie the one defined
+first.
 
 A call that no definition applies to, such as a call of a name with no
 definition, has no meaning. Every command that decides a formula (`sat`,
@@ -3766,25 +3803,7 @@ give T), the enumeration decides as before, and when they do, it stops with
 an error that names it. A call a rule makes may have several indexes that
 move with the step: with `g[0,m](Y) := Y = 0` and `g[n,m](Y) := !g[m,n-1](Y)`,
 `f[n](Y) := g[n,n](Y)` reads `g[n,n-1](Y)`, which reads `g[n-1,n-1](Y)`, and
-`normalize f(Y)` gives `Y = 0`. A relation that selects its rule by its
-arguments may be called with an argument that holds a call whose index moves
-with the step: the rule it selects reads that call as the rules leave it. With
-`h[n](x:tau):tau := 0` (and initial conditions of `h` at 1) and
-`g[n](0:tau) := T`, `g[n](x:tau) := F`, the call `g[n](h[n-2](x):tau)` is T
-from the index at which `h[n-2]` is 0, and with `j(z[4](0:sbf)) := T` and
-`j(z[t](0:sbf)) := F` the call `j(z[n-2](0:sbf))` is T at index 6 only. Which
-rule rewrites such a call first decides what it reads, so the enumeration
-stops with an error that names the call where a round of the rules would
-rewrite it in another order than it is rewritten alone, where its arguments
-hold a call of its own relation, where rewriting its arguments leaves no call
-of its relation, where no rule rewrites it, or where a call in its arguments
-reaches back further at each step: with `h[n](x:tau):tau := h[n-1](x)`, the
-call `g[n](h[n](x):tau)` becomes `g[n](h[n-1](x):tau)`, then
-`g[n](h[n-2](x):tau)`, and so on, a new call at each step, and the enumeration
-stops with an error that names it. Where a fixed-index rule could rewrite a
-call in its arguments (`z[4](x):sbf := 1` in `j(z[4](0:sbf))`), the
-enumeration rewrites such a call where it stands, and compares the states only
-past every fixed index. The calls the enumeration
+`normalize f(Y)` gives `Y = 0`. The calls the enumeration
 follows are bounded by the `time-limit` and the `memory-limit` of the
 command, as its steps are: a recurrence whose calls reach back to ever more
 values, such as `g[n,m] := g[n,m-1]` read at `g[n,n]`, runs until one of them
@@ -5271,6 +5290,14 @@ The clauses of `update` are tried in order, and the first one that yields a revi
    - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
    - Each body becomes `b_i && aw_update`, after aligning the lookbacks of both.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
+   - Each alternative is played through its executable form, which answers every input from every
+     step it reaches. An alternative that holds only for some input sequences has none; it is played
+     at the steps where it has a solution that also keeps one of the executable alternatives after
+     it able to answer every input, so a step it plays never leaves the part without a solvable
+     alternative. A middle alternative (neither the first nor the last) made only of `always`
+     statements is played the same way, by its body, when its executable form would add flag
+     streams for its time constraints, which the other alternatives of the part could read under
+     the same names, or when the check of its executable form gives up.
    - If `G` of the disjunction of the new bodies, together with the `F` parts of `update`, is not
      satisfiable, `update` itself is appended as the last alternative. If in that case `update`
      has no `G` part, it replaces the whole part instead.
@@ -5302,11 +5329,45 @@ when the result stays satisfiable. If the result is not satisfiable,
 the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
 kept only when the result stays satisfiable; with none kept, `update` alone is taken.
 
-When the safety interpreter plays an update, the new specification starts in the next step
-as if it was started at time step 0 shifted to the correct time step to match the overall
-history. This means, in particular, that streams with lookback `k` only become solvable once the
-specification has continued for at least `k` steps. For example, updating a specification in
-step `s` with `o1[t] = i1[t-1]` means that in the next step `o1[s+1]` is unspecified.
+The pointwise procedure has a known limit: it keeps or drops the `G` body of an alternative whole.
+A body that is `F` with `update` is dropped as one, even when only some of its conjuncts conflict,
+and the conjuncts that `update` admits go with it. In `run always (u[t] = i1[t] && o1[t]:bv[1] = 1 &&
+o2[t]:bv[1] = o1[t]:bv[1])`, the update `always o1[t]:bv[1] = 0` leaves `o2` free: `o1` and `o2` form
+one part, its body conflicts with the update, and the update replaces it, so `o2[t] = o1[t]` is no
+longer asked although the update admits it. Keeping the conjuncts of a body that the update admits is
+not done yet. The temporal procedure first splits the `always` clauses and the invariant sides of `U`,
+`W`, `S` (left) and `R`, `T` (right) at their top-level conjunctions, so it keeps or revises each of
+those conjuncts on its own. The commitment side of a running clause that `update` meets with the same
+`U`, `W`, `S`, `R` or `T` operator is not split: it is kept whole when it stays satisfiable, and
+otherwise replaced by that of `update`.
+
+When the safety interpreter plays an update, the update takes effect in the next step, its step
+0. When no clause of the update has a lookback, a read of a step counted back from the current
+one such as `o1[t-1]` (a read ahead, `o2[t+1]`, counts as one, as it is played as a read back of
+the other streams; a read of a fixed step played before, such as `o1[-1]`, does not), the
+revised specification holds from that step: the clauses it keeps read the steps the run played,
+from its memory or from its history. In `run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`,
+an update `always o4[t]:bv[1] = 1` written to `u` at step 2 is applied from step 3, where both
+`o1[3] != o1[2]` and `o4[3] = 1` hold. Before such a revision is applied it is tested against
+the steps the run played: when a part it rebuilds reads a step the run has no value of (an input
+no step read, or a step older than the ones it keeps), or when, at the step it takes effect at
+or at a later step whose lookback still reaches a step played before it, some input leaves
+every alternative of that part without a solution, given the values played before and whichever
+solutions the revision played since, no update is performed. In
+`run G(u[t] = i1[t]) && G(o1[t]:bv[8] = o1[t-2]:bv[8]) && o1[1]:bv[8] = {1}:bv[8]`, where `o1`
+alternates between 0 and 1, the update `G(o1[t]:bv[8] = {0}:bv[8])` written at step 3 holds at
+step 4, where `o1[2] = 0` was played, but asks `o1[3] = 0` at step 5, while `o1[3] = 1` was
+played: no update is performed, and `o1` keeps alternating.
+
+Otherwise the new specification starts in the next step as if it was started at time step 0
+shifted to the correct time step to match the overall history: when a clause of the update has
+a lookback, when a lookback of the revised specification reaches before step 0, when the run
+is still in a warm-up of its own, when a part the revision rebuilds has a `sometimes` statement or
+an uninterpreted constant, or its executable form holds a fixed step (the flags of a goal or of a
+time constraint start at one), and when the run plays a strategy with state. This means, in
+particular, that streams with lookback `k` only become solvable once the specification has
+continued for at least `k` steps. For example, updating a specification in step `s` with
+`o1[t] = i1[t-1]` means that in the next step `o1[s+1]` is unspecified.
 To see this, assume we start at step 0. Then `o1[t] = i1[t-1]` will leave `o1[0]` unspecified
 since `i1[-1]` is not defined, since we do not allow defining negative time steps in general. The only
 exception is during pointwise revision in order to allow access to previous stream values,
@@ -5327,14 +5388,14 @@ step 0 as the formula written in its place is, and refuses such a read as a spec
 does, over infinite and finite traces and with `A`, `E` or `-` alike (see
 [Lookback initialization](#lookback-initialization)); so does a set of programs.
 
-The restart applies to the whole revised specification, the parts it keeps from the running one
+A restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
 revision, and its current-time conjuncts are not enforced before. The rule of the data game
 applies to a safety revision too: a stream the run never had, input or output, takes the value 0
 before the revision step. In
-`run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update `always o4[t]:bv[1] = 1`
-written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
-step 5 on both hold. A time constraint of the revised specification keeps its step in that
+`run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update
+`always o4[t]:bv[1] = o4[t-1]:bv[1]` written to `u` at step 3 restarts at step 4. It leaves
+`o1[4]` and `o4[4]` free, and from step 5 on both hold. A time constraint of the revised specification keeps its step in that
 warm-up, within the following limits. A warm-up step reads each alternative of a part (see the
 alternatives above) at the first step the revised specification is asked whole at. Where a time
 constraint of the alternative holds at the warm-up step and not at that first step, or the other
@@ -5904,7 +5965,11 @@ It is off by default.
 
 * `print-types`: Can be on/off. When on, every variable and constant whose
 type is not `tau` is printed with its type (`x:bv[8]^y:bv[8]`), as unsat
-cores always are. It is off by default.
+cores always are. It is off by default; off, a result the REPL prints (a
+history entry, a subformula) still prints the type of the first free
+variable that is not `tau` of each atom, and of a term printed whole, whose
+text carries no type otherwise (`x:bv[8]^y`), so the text reads back with
+that type.
 
 * `charvar`: Can be on/off. Controls usage of character variables in the
 REPL. It is on by default.

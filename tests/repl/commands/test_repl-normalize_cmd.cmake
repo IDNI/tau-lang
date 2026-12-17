@@ -254,12 +254,12 @@ add_repl_test(normalize_cmd-negated_pred_def_used_as_argument
 	"%[0-9]+: !bar\\(1\\)"
 	FAIL_REGEX "%[0-9]+: bar\\(1\\)|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE)
 
-# End-to-end check of the same defect on the script from the issue thread: the
-# `add(int[0](1), x) := x` base case only terminates if `pred` is expanded
-# inside `add`'s argument, which is exactly what did not happen.
-add_repl_test(normalize_cmd-recursive_defs_in_argument_position
-	"succ(int[0](1)) := int[1](1). succ(int[1](1)) := int[2](1). pred(int[t](1)) := int[t-1](1). add(int[0](1), x) := x. add(x, int[0](1)) := x. add(x, y) := add(pred(x), succ(y)). normalize add(int[3](1), int[10](1))"
-	"succ.*succ.*succ.*int")
+# A head whose arguments hold calls (`succ(int[0](1)) := int[1](1)`) is no
+# head of variables, and refused where it is defined.
+add_repl_test(normalize_cmd-calls_in_definition_heads_refused
+	"succ(int[0](1)) := int[1](1). pred(int[t](1)) := int[t-1](1). add(x, y) := add(pred(x), succ(y)). normalize add(int[3](1), int[10](1))"
+	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments"
+	FAIL_REGEX "%[0-9]+: ")
 
 # A relative rule runs from the lowest index its steps back reach and no
 # initial condition takes. A fixed read past that index is a future state,
@@ -363,7 +363,7 @@ add_repl_test(normalize_cmd-fp_two_step_cycle_without_base_rules
 # the same, which is the fixed point.
 add_repl_test(normalize_cmd-fp_call_and_its_boole_expansion
 	"g[n](x):sbf := (g[n-1](x) & x) | (g[n-1](x) & x'). normalize g(y:sbf) fallback y:sbf"
-	"%1: g\\[0\\]\\(0\\)y'\\|g\\[0\\]\\(1\\)y[\r\n]"
+	"%1: g\\[0\\]\\(0\\)y(:sbf)?'\\|g\\[0\\]\\(1\\)y[\r\n]"
 	FAIL_REGEX "could not be decided|Error")
 # rotate(0,0,1) is 1, 0, 0, 1, ...: its next value is the one of (0,1,0),
 # not one of its own, so two equal values are not a fixed point.
@@ -393,9 +393,6 @@ add_repl_test(normalize_cmd-fp_call_in_an_argument_fixed_point
 add_repl_test(normalize_cmd-fp_call_with_a_second_index_loops
 	"g[0,0](a,b,c,d) := a. g[n,0](a,b,c,d) := g[n-1,0](b,c,d,a). f[n](x) := g[n,0](1,1,1,x) = 1. normalize f(x)"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|too early")
-add_repl_test(normalize_cmd-fp_patterned_relation_at_changing_arguments_loops
-	"r[0](a,b,c,d) := a. r[n](0,0,0,0) := 0. r[n](a,b,c,d) := r[n-1](b,c,d,a). f[n](x) := r[n](1,1,1,x) = 1. normalize f(0)"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|too early")
 # A rule with a reference in the argument of another, the call reached
 # through it at the same index: R(0,0,1) holds at 3, and from then on.
 add_repl_test(normalize_cmd-fp_rotating_disjunction
@@ -423,19 +420,6 @@ add_repl_test(normalize_cmd-fp_call_of_arithmetic_recurrence
 add_repl_test(normalize_cmd-fp_call_of_arithmetic_recurrence_valid
 	"${_fp_arith_callee}. valid f(x:bv[2]) = x + {1}"
 	"%1[^%]*: T[\r\n]")
-# A callee that selects its rule by its argument keeps Boole's expansion: q
-# is 1 at 0 and its argument elsewhere, so q(y) is not q at a variable,
-# which no rule but the last matches and which would give the bare y.
-set(_fp_selecting_callee "q[0](x:sbf):sbf := x. q[n](0:sbf):sbf := 1. q[n](x:sbf):sbf := q[n-1](x). f[n](x:sbf):sbf := q(x)")
-add_repl_test(normalize_cmd-fp_call_of_argument_selected_recurrence
-	"${_fp_selecting_callee}. n f(y:sbf)"
-	"%1: [^\r\n]+[\r\n]" FAIL_REGEX "%1: y[\r\n]|rror")
-# A step that calls a plain recurrence beside one that selects its rule by
-# its arguments keeps the expansion: f(1) = 0 & 1 = 0 and f(0) = 1 & 1 = 1,
-# so f(x) = x'.
-add_repl_test(normalize_cmd-fp_mixed_call_keeps_argument_selection
-	"q[0](x:sbf):sbf := x. q[n](0:sbf):sbf := 1. q[n](x:sbf):sbf := q[n-1](x). g[n](x:sbf):sbf := x'. f[n](x:sbf):sbf := g(x) & q(x). n f(y:sbf)"
-	"%1: y'[\r\n]" FAIL_REGEX "%1: 0[\r\n]|rror")
 # h has a value at index 0 only: f reads h[n-1] at every n, which the
 # definitions leave open. An error that names the call, not a search that
 # never ends.
@@ -484,38 +468,6 @@ add_repl_test(normalize_cmd-failed_body_expands_the_other_call_after
 	FAIL_REGEX "%[0-9]+[^:\r\n]*: [^\r\n]*p\\[4\\]|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	TIMEOUT 60)
 
-# A relation that selects its rule by its arguments, called with an argument
-# that holds a call whose index moves with the step. h[n-2] is 1 at indexes 2
-# and 3 and 0 from 4 on, where g's rule for 0 applies: F, F, T, T, ...
-add_repl_test(normalize_cmd-fp_delayed_argument_selects_rule
-	"f[0](x:tau) := F. f[1](x:tau) := F. f[n](x:tau) := g[n](h[n-2](x):tau). h[0](x:tau):tau := 1. h[1](x:tau):tau := 1. h[n](x:tau):tau := 0. g[n](0:tau) := T. g[n](x:tau) := F. normalize f(1:tau)"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
-# p takes its index from the call of z in its argument: w[i] is h[i-1], which
-# is T from index 4 on (h is T, F, F, T, T, ...).
-add_repl_test(normalize_cmd-fp_index_captured_inside_argument
-	"h[0](x) := T. h[1](x) := F. h[n](x) := h[n-1](x) || !h[n-2](x). p(z[t](0:sbf)) := h[t-1](0). z[n](x):sbf := 0. w[n](x) := p(z[n](0:sbf)). normalize w(0)"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
-# j reads the index of the call of z in its argument, not its value (0 at
-# every index): j(z[n-2]) is T at index 6 only, and f keeps it from there.
-add_repl_test(normalize_cmd-fp_fixed_index_inside_delayed_argument
-	"j(z[4](0:sbf)) := T. j(z[t](0:sbf)) := F. z[n](x):sbf := 0. f[0](x) := F. f[1](x) := F. f[n](x) := f[n-1](x) || j(z[n-2](0:sbf)). normalize f(0)"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
-# The same, with the rule of z after that of f: the round that brings
-# j(z[n-2]) in rewrites z in its argument first, and j reads 0, which none of
-# its rules matches, while j(z[n-2]) alone reads the call of z. An error that
-# names the call, not a value of either.
-add_repl_test(normalize_cmd-fp_argument_rewritten_out_of_order_refused
-	"j(z[4](0:sbf)) := T. j(z[t](0:sbf)) := F. f[0](x) := F. f[1](x) := F. f[n](x) := f[n-1](x) || j(z[n-2](0:sbf)). z[n](x):sbf := 0. normalize f(0)"
-	"rewritten by another rule first[^\r\n]*j\\(" NO_FAIL_REGEX TIMEOUT 120)
-# z has only its rule at 4: the round that brings j(z[4]) in, from w[5],
-# rewrites z[4] to 1 before j's rule sees it, so w[5] is j(1), not the F of
-# j(z[4]) alone. f is F up to 4, j(1) at 5 and 6, and F from 7 on: the
-# states compared hold j only past index 4, and the value is F, not j(1).
-# (With a general rule z[n] beside it, the rules sorted most specific first
-# would make z[n] rewrite z[7] after f[n], which the search refuses.)
-add_repl_test(normalize_cmd-fp_fixed_index_rule_rewrites_nested_argument
-	"j(z[t](0:sbf)) := F. w[n](x) := j(z[n-1](0:sbf)). f[0](x) := F. f[n](x) := w[n](x) || j(z[n-2](0:sbf)). z[4](x):sbf := 1. normalize f(0)"
-	"%1: F[\r\n]" FAIL_REGEX "%1: j|rror" TIMEOUT 120)
 # The rules sorted most specific first are u[4], w[n], f[0], f[n], u[n]. The
 # round that rewrites w[5](0) brings in u[4](0) after the turn of u[4] and
 # before that of u[n]; u[n] leaves it to u[4], which rewrites it to T in the
@@ -531,15 +483,10 @@ add_repl_test(normalize_cmd-fp_value_respects_rule_order
 add_repl_test(normalize_cmd-fp_value_respects_rule_order_kept
 	"u[n](x) := F. w[n](x) := u[n-1](x). f[0](x) := F. f[n](x) := f[n-1](x) || w[n](x). u[4](x) := T. normalize f(0)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
-# h[n] in the argument of g steps back at each step: g[n](h[n](x)) becomes
-# g[n](h[n-1](x)), g[n](h[n-2](x)), ..., a new call each time. An error that
-# names the call, not a search that never ends.
-add_repl_test(normalize_cmd-fp_nested_argument_reaching_back_refused
-	"h[0](x:tau):tau := 0. h[n](x:tau):tau := h[n-1](x). g[n](0:tau) := T. g[n](1:tau) := F. f[n](x:tau) := g[n](h[n](x):tau). normalize f(1:tau)"
-	"not the same at every index[^\r\n]*g\\[" NO_FAIL_REGEX TIMEOUT 120)
-# A relation that selects its rule by its arguments, called with constants
-# that run through 32 values: a loop of period 32, so the fallback T.
-set(_fp_cycle5 "r[0]({0}:bv[5]) := T. r[0](x:bv[5]) := F. r[n](x:bv[5]) := r[n-1](x + {1}:bv[5])")
+# A relation whose initial condition is a condition on its argument, called
+# with constants that run through 32 values: a loop of period 32, so the
+# fallback T.
+set(_fp_cycle5 "r[0](x:bv[5]) := x = {0}:bv[5]. r[n](x:bv[5]) := r[n-1](x + {1}:bv[5])")
 add_repl_test(normalize_cmd-fp_patterned_long_period
 	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror")
@@ -642,7 +589,7 @@ add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
 # type the occurrences outside it. The browser REPL page echoes the command,
 # so a cast is looked for in the answer only.
 add_repl_test(normalize_cmd-identity_cast_qlt
-	"n x:qlt < (qlt) y:qlt" "%1[^%]*: x < y" NO_TRACE FAIL_REGEX "Error|%1[^\n]*[(]qlt[)]")
+	"n x:qlt < (qlt) y:qlt" "%1[^%]*: x:qlt < y" NO_TRACE FAIL_REGEX "Error|%1[^\n]*[(]qlt[)]")
 add_repl_test(normalize_cmd-identity_cast_sbf_sat
 	"sat (sbf) x:sbf = 0 && x:sbf != 0" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
 add_repl_test(normalize_cmd-identity_cast_qint_sat
@@ -652,7 +599,7 @@ add_repl_test(normalize_cmd-identity_cast_qlt_solve
 	FAIL_REGEX "Error|UNKNOWN")
 # bitvectors folded their own identity casts already: the control
 add_repl_test(normalize_cmd-identity_cast_bv
-	"n (bv[8]) x:bv[8] = {0}:bv[8]" "%1[^%]*: x = 0" NO_TRACE FAIL_REGEX "Error|[(]bv")
+	"n (bv[8]) x:bv[8] = {0}:bv[8]" "%1[^%]*: x:bv\\[8\\] = 0" NO_TRACE FAIL_REGEX "Error|[(]bv")
 
 # GitHub #120: a chain of bitvector definitions read by two guards folds to
 # constants in either conjunct order (the equality propagation orders the
@@ -751,11 +698,11 @@ add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_moves_down
 	FAIL_REGEX "required width exceeds"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
-	"n x:bv[8] - y <= z" "%1: z !< x-y\n"
+	"n x:bv[8] - y <= z" "%1: z:bv\\[8\\] !< x-y\n"
 	FLAGS --bv-widening REQUIRES bv)
 # widening off: no cast anywhere
 add_repl_test(normalize_cmd-bv_modular_variable_shift
-	"n (x:bv[8] << y) + z <= k" "%1: k !< \\(x<<y\\)\\+z\n"
+	"n (x:bv[8] << y) + z <= k" "%1: k:bv\\[8\\] !< \\(x<<y\\)\\+z\n"
 	FLAGS --bv-widening=false REQUIRES bv)
 # With widening, both comparisons of an interval are printed at the one
 # width the interval needs, three bits for the sum here. The lower
@@ -805,7 +752,7 @@ add_repl_test(normalize_cmd-qlt_pinned_neq_solve
 add_repl_test(normalize_cmd-qlt_pinned_neq_closed
 	"normalize ex a:qlt ex b:qlt ex c:qlt ((((a <= c) && (c <= a) && (b <= c)) || ((a <= c) && (c <= a) && (b < c))) && (c != a))" ": F")
 add_repl_test(normalize_cmd-qlt_pinned_neq_residual
-	"normalize ex x:qlt (a:qlt <= x && x <= a && x != b:qlt)" ": a != b")
+	"normalize ex x:qlt (a:qlt <= x && x <= a && x != b:qlt)" ": a:qlt != b")
 
 # GitHub #149: fex / fall are evaluated before any substitution can cross their
 # binder, on every command, so a binder never captures a variable of the same
@@ -821,9 +768,9 @@ add_repl_test(normalize_cmd-fex_equals_body
 # eliminated by density, ex x (L <= x <= U && x != c) being
 # L < U || (L = U && L != c), and L < U when a bound is strict.
 add_repl_test(normalize_cmd-qlt_density_residual
-	"normalize ex x:qlt (a:qlt <= x && x <= b:qlt && x != c:qlt)" ": a < b \\|\\| a = b && [ab] != c")
+	"normalize ex x:qlt (a:qlt <= x && x <= b:qlt && x != c:qlt)" ": a:qlt < b \\|\\| a:qlt = b && [ab]:qlt != c")
 add_repl_test(normalize_cmd-qlt_density_strict
-	"normalize ex x:qlt (a:qlt < x && x <= b:qlt && x != c:qlt && x != d:qlt)" ": a < b\n")
+	"normalize ex x:qlt (a:qlt < x && x <= b:qlt && x != c:qlt && x != d:qlt)" ": a:qlt < b\n")
 add_repl_test(normalize_cmd-qlt_density_closed_some
 	"normalize ex a:qlt ex b:qlt ex x:qlt (a <= x && x <= b && x != a && x != b)" ": T")
 add_repl_test(normalize_cmd-qlt_density_closed_all
@@ -1047,7 +994,7 @@ add_repl_test(normalize_cmd-qlt_neq-constant_singleton
 	": (a != \\{ 1 \\}:qlt|\\{ 1 \\}:qlt != a)")
 add_repl_test(normalize_cmd-qlt_neq-symbolic_singleton
 	"normalize ex x (a:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt)"
-	": (a != b|b != a)")
+	": (a:qlt != b|b:qlt != a)")
 
 # A bound variable left untyped when its scope closes is tau, and so is the
 # free variable it equals: `y:sbf` outside the quantifier is a mismatch
@@ -1158,7 +1105,7 @@ add_repl_test(normalize_cmd-bound_capture "n ex \\$c (\\$c = 0)" "%[0-9]+: T")
 # Shannon expansion over every part, 48 s for six parts).
 add_repl_test(normalize_cmd-block_over_disjoint_parts
 	"n all x1,x2,x3,x4,x5,x6 (((x1:sbf a1:sbf != 0 && c1:sbf = 0) || (x1' b1:sbf != 0 && d1:sbf = 0)) || ((x2:sbf a2:sbf != 0 && c2:sbf = 0) || (x2' b2:sbf != 0 && d2:sbf = 0)) || ((x3:sbf a3:sbf != 0 && c3:sbf = 0) || (x3' b3:sbf != 0 && d3:sbf = 0)) || ((x4:sbf a4:sbf != 0 && c4:sbf = 0) || (x4' b4:sbf != 0 && d4:sbf = 0)) || ((x5:sbf a5:sbf != 0 && c5:sbf = 0) || (x5' b5:sbf != 0 && d5:sbf = 0)) || ((x6:sbf a6:sbf != 0 && c6:sbf = 0) || (x6' b6:sbf != 0 && d6:sbf = 0)))"
-	"%1: [^\r\n]*(a6 b6|b6 a6) != 0" TIMEOUT 60)
+	"%1: [^\r\n]*(a6(:sbf)? b6|b6(:sbf)? a6) != 0" TIMEOUT 60)
 
 # A fallback belongs to a fixed-point call, written without an index: an
 # indexed call with a fallback is refused, not read as the fixed-point call.

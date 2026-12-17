@@ -1102,3 +1102,16 @@ add_repl_test(run_cmd-bv_rising_quotient_unsat
 	"run 4 steps G([t > 0] -> (o1[t]:bv[8] / {3}:bv[8] > o1[t-1]:bv[8] / {3}:bv[8]))."
 	"Tau specification is unsat" NO_TRACE
 	FAIL_REGEX "UNKNOWN|:= |time limit|Error" TIMEOUT 120 REQUIRES bv)
+
+# Each part of a run names its flag streams from _f0 when it is built, and a
+# flag another part reads is renamed apart afterwards: the fixpoint line of
+# each part names the flags the run uses, so the two parts here do not both
+# print _f0. A part alone keeps its _f0.
+add_repl_test(run_cmd-fixpoint_lines_name_flags_per_part
+	"run 3 steps (always ([t < 2] -> o1[t]:sbf = 0)) && (always ([t < 2] -> o2[t]:sbf = 0))"
+	"_f1\\[t\\].*Execution step: 2"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_f0\\[t\\][^\r\n]*[\r\n]+[^\r\n]*reached fixpoint[^\r\n]*[\r\n]+[^\r\n]*_f0\\[t\\]")
+add_repl_test(run_cmd-fixpoint_line_one_part_keeps_flag_name
+	"run 3 steps always ([t < 2] -> o1[t]:sbf = 0)"
+	"reached fixpoint[^\r\n]*[\r\n]+[^\r\n]*_f0\\[t\\].*Execution step: 2"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|_f1\\[")

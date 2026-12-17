@@ -415,6 +415,17 @@ TEST_SUITE("satisfiability public API") {
 		CHECK( tau::get(res).equals_F() );
 	}
 
+	// A lone clause over an input that no program meets is kept: as a
+	// constant of type tau it may be joined to another such clause, and
+	// the two join to one (`always i1[t] = 0` and `sometimes i1[t] != 0`).
+	TEST_CASE("simp_tau_unsat_valid: keeps a lone unrealizable clause over an input") {
+		tref fm = spec_or_fail("always i1[t] = 0.");
+		auto res = simp_tau_unsat_valid<node_t>(fm);
+		REQUIRE( res.has_value() );
+		REQUIRE( res.value() != nullptr );
+		CHECK( !tau::get(res.value()).equals_F() );
+	}
+
 	// Valid from step 0, whose witness is step 0, and unsatisfiable from 1.
 	TEST_CASE("simp_tau_unsat_valid: validity holds from the start time") {
 		tref fm = spec_or_fail("sometimes [t = 0].");
@@ -1647,6 +1658,28 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		use_debug_output_in_sat = saved;
 		std::cerr.rdbuf(old);
 		CHECK( captured.str() == "fixpoint message\nfixpoint result\n" );
+	}
+
+	TEST_CASE("fixpoint_trace_hold prints its lines with the flag renames") {
+		std::stringstream captured;
+		auto* old = std::cerr.rdbuf(captured.rdbuf());
+		const bool saved = use_debug_output_in_sat;
+		use_debug_output_in_sat = true;
+		{
+			fixpoint_trace_hold held;
+			print_fixpoint_info("m", "_f0[t] = 0 && _f10[t] = o1[t]",
+				true);
+			// nothing prints before the release
+			CHECK( captured.str().empty() );
+			held.release({ { "_f0", "_f1" } });
+			print_fixpoint_info("n", "_f0[t] = 0", true);
+		}
+		use_debug_output_in_sat = saved;
+		std::cerr.rdbuf(old);
+		// a whole name is renamed (_f10 stays); a line still held when
+		// the hold ends prints as built
+		CHECK( captured.str() == "m\n_f1[t] = 0 && _f10[t] = o1[t]\n"
+			"n\n_f0[t] = 0\n" );
 	}
 }
 

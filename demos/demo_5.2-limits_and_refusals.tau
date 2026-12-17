@@ -30,14 +30,19 @@ o__warmup:bv[1] := out console
 run always o__ltl_s1[t]:bv[1] = 1
 sat always o__warmup[t]:bv[1] = 1
 
-# A head that holds a pattern is matched by the text of the arguments of a
-# call (demo_1.7). A call whose argument holds a variable is refused, since
+# A head that repeats a variable is matched by the text of the arguments of
+# a call (demo_1.7). A call whose argument holds a variable is refused, since
 # which rule applies would depend on the value of the variable. The error
 # says how to write the case split in the body instead:
 
-p(x) := T
+h(x, y) := F
+h(x, x) := T
+n h(z, 0)
+
+# A head that holds a constant is refused where it is defined: a definition
+# takes only variables as its arguments. The error shows the condition form:
+
 p(0) := F
-n p(z)
 
 # Under overflow off (demo_2.5) the sides of a comparison must have one
 # width. The error names both widths and the two casts that compare them:

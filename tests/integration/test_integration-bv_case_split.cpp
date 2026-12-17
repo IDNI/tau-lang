@@ -46,7 +46,7 @@ strings run_command_spec(bool on) {
 	// condition: the boundary step quantifies the future command universally
 	// and the future outputs existentially, which is where the split applies.
 	auto spec = spec_or_fail(
-		"(o1[0] = 0) && (i1[t] = { 1 }:bv[2] ? o1[t] = o1[t-1] : o1[t] = o1[t-1]').");
+		"(o1[0] = 0) && always (i1[t] = { 1 }:bv[2] ? o1[t] = o1[t-1] : o1[t] = o1[t-1]').");
 	io_context<node_t> ctx;
 	strings i1_values = { "{ 1 }", "2", "{ 1 }", "0" };
 	ctx.add_input("i1", bv_type_id<node_t>(2),

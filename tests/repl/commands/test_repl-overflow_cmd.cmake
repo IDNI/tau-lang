@@ -283,9 +283,11 @@ add_repl_test(overflow_cmd-function_arithmetic_in_a_cast_refused
 	"overflow off. f(x:bv[8]) := (bv[8]) (x + {1}:bv[4])"
 	"under overflow off a function cannot do arithmetic" FAIL_REGEX "\\[1\\] f"
 	REQUIRES bv)
+# a head holding a term is refused before its arithmetic is looked at: a
+# definition takes only variables as its arguments
 add_repl_test(overflow_cmd-function_head_pattern_arithmetic_refused
 	"overflow off. f({255}:bv[8]+{1}:bv[8]) := {1}:bv[8]"
-	"under overflow off a function cannot do arithmetic" FAIL_REGEX "\\[1\\] f"
+	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments" FAIL_REGEX "\\[1\\] f"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-function_division_refused
 	"overflow off. f(y:bv[8]) := {5}:bv[8] % y"
@@ -417,12 +419,13 @@ add_repl_test(overflow_cmd-review1_inferred_tau_constant_on_the_line
 	"%1: T[\r\n]" REQUIRES bv)
 
 # ---- second review ---------------------------------------------------------
-# in the next two the definition does not type, and the call after it runs
-# (see review1_function_with_arithmetic)
+# a head holding a term is refused with the line it is on
 add_repl_test(overflow_cmd-review2_head_pattern_with_arithmetic
 	"overflow off. f({255}:bv[8]+{1}:bv[8]) := {1}:bv[8]. normalize f({0}:bv[8]) = {1}:bv[8]"
-	"under overflow off a function cannot do arithmetic.*%1: f\\(0\\) = \\{ 1 \\}:bv\\[8\\][\r\n]"
-	FAIL_REGEX "%2:" REQUIRES bv)
+	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments"
+	FAIL_REGEX "%[0-9]+:" REQUIRES bv)
+# in the next one the definition does not type, and the call after it runs
+# (see review1_function_with_arithmetic)
 add_repl_test(overflow_cmd-review2_parameter_order
 	"overflow off. f(x,y:bv[8]) := (bv[8]) (x+x). n f({255}:bv[8],0)"
 	"under overflow off a function cannot do arithmetic.*%1: f\\(1, 0\\)[\r\n]"
@@ -651,7 +654,7 @@ add_repl_test(overflow_cmd-review5_one_argument_predicate_guard
 	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review5_dividing_head_pattern_refused
 	"overflow off. p({2}:bv[2] % 0:bv[2]) := T"
-	"a definition head may not divide" FAIL_REGEX "\\[1\\] p" REQUIRES bv)
+	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments" FAIL_REGEX "\\[1\\] p" REQUIRES bv)
 add_repl_test(overflow_cmd-review5_shift_amount_spellings
 	"overflow off. sat x:bv[2] << {0x2} = {12}:bv[4] && x = {3}:bv[2]. sat x:bv[2] << {0b10} = {12}:bv[4] && x = {3}:bv[2]"
 	"%1: T.*%1: T" REQUIRES bv)
@@ -1386,7 +1389,7 @@ add_repl_test(overflow_cmd-standalone_division_by_a_call_refused
 	${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-head_pattern_quotient_refused
 	"overflow off. p({2}:bv[2] / 0:bv[2]) := T"
-	"a definition head may not divide" FAIL_REGEX "\\[1\\] p" REQUIRES bv)
+	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments" FAIL_REGEX "\\[1\\] p" REQUIRES bv)
 
 # Casts: the operand is of the cast's family; a cast of a variable typed
 # later in its atom waits for it; a variable has one width in and out of a

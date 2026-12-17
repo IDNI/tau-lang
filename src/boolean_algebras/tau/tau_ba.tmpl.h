@@ -1378,10 +1378,12 @@ static result<tref> decided_condition(tref cond) {
 // there (stream_before_start_message): no program plays that step. The
 // emptiness of a set is no zero test of a constant of type tau, whose past
 // the system chooses. A constant compared inside the formula keeps its own
-// reading: select_top does not look inside a constant.
+// reading: select_top does not look inside a constant. A constant of type
+// tau the formula holds is a closed value, decided as in a specification
+// (prepare_literal).
 template <typename... BAs>
 requires BAsPack<BAs...>
-static result<void> set_read_before_start_refusal(const tau_ba<BAs...>& x) {
+static result<void> set_literal_refusal(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	result<void> r;
@@ -1435,7 +1437,7 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 	if (result<bool> r;
 		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	if (result<bool> r; !r.merge_ok(
-		tau_ba_detail::set_read_before_start_refusal(*this))) return r;
+		tau_ba_detail::set_literal_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is empty or not
 	// according to the constant's value: deciding it with a value chosen
 	// for it alone answers another question. Where no condition on the
@@ -1533,7 +1535,7 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	if (result<bool> r;
 		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	if (result<bool> r; !r.merge_ok(
-		tau_ba_detail::set_read_before_start_refusal(*this))) return r;
+		tau_ba_detail::set_literal_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is every program or
 	// not according to the constant's value: it is one exactly when its
 	// complement is empty, a condition that is a verdict only when it is
