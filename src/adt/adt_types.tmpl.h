@@ -91,84 +91,119 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 	// definition may reference a type declared later in the spec), via DFS
 	// with a "currently being resolved" set for cycle detection (a cycle can
 	// run through members, aliases, or parents alike).
+	//
+	// The DFS keeps its own stack of frames instead of recursing: a chain of
+	// types that each name the next one (declared in any order, as long as
+	// the first one is resolved first) is as long as the user writes it, and
+	// one native stack frame per type would overflow the process stack. A
+	// frame resumes where it stopped when the type it waited for is done, so
+	// every check and every error comes in the order a recursive walk had.
 	std::unordered_set<size_t> visiting;
 
-	std::function<bool(size_t)> resolve = [&](size_t name_sid) -> bool {
-		if (reg.resolved_.contains(name_sid)) return true;
-		if (visiting.contains(name_sid)) {
-			r.error(code::type_error, "cyclic type definition",
-				{{label::name, dict(name_sid)}});
-			return false;
-		}
+	// One type being resolved: its definition, what is built of it so far
+	// and how far it has got through its parents and its own members.
+	struct frame {
+		size_t name_sid = 0;
+		tref tuple_ref = nullptr;
+		tref def = nullptr;
+		tref body = nullptr;
+		resolved_type result{};
+		// Names claimed by the groups taken so far (see `claim`).
+		std::unordered_set<size_t> claimed{};
+		std::vector<tref> parents{};  // type_name nodes of a tuple
+		std::vector<tref> members{};  // member nodes of a tuple
+		size_t next_parent = 0;
+		size_t next_member = 0;
+	};
+	enum class progress { done, wait, fail };
+
+	auto open = [&](size_t name_sid) -> frame {
 		visiting.insert(name_sid);
-
-		tref def = defs.at(name_sid);
-		tref body = tt(def) | tau::type_body | tt::ref;
-		resolved_type result;
-
-		// Claims a group of one-level members as a unit: either an entire
-		// inherited parent's own member list, or one own `member`
-		// declaration (always a single member at this level). Rejects the
-		// group if any name it introduces was already claimed by an earlier
-		// group -- that is what "name clash" / "duplicate member" means
-		// here.
-		std::unordered_set<size_t> claimed;
-		auto claim = [&](std::vector<adt_level_member<node>> group) -> bool {
-			// The first clash in written order is the one named: the
-			// order of a hash set of string ids would depend on the
-			// names the session interned before.
-			std::unordered_set<size_t> names;
-			for (const auto& m : group) {
-				names.insert(m.name);
-				if (claimed.contains(m.name)) {
-					r.error(code::type_error,
-						"duplicate member in type",
-						{{label::name, dict(name_sid)},
-						 {label::value, dict(m.name)}});
-					return false;
-				}
-			}
-			for (auto& m : group) result.level_members.push_back(std::move(m));
-			claimed.insert(names.begin(), names.end());
-			return true;
-		};
-
-		if (tref tuple_ref = tt(body) | tau::tuple | tt::ref; tuple_ref) {
-			result.is_tuple = true;
+		frame f;
+		f.name_sid = name_sid;
+		f.def = defs.at(name_sid);
+		f.body = tt(f.def) | tau::type_body | tt::ref;
+		f.tuple_ref = tt(f.body) | tau::tuple | tt::ref;
+		if (f.tuple_ref) {
+			f.result.is_tuple = true;
 			reg.tuple_of_[name_sid] = name_sid;
+			if (tref parents = tt(f.def) | tau::type_parents | tt::ref; parents)
+				for (tref pn : (tt(parents) || tau::type_name).values())
+					f.parents.push_back(pn);
+			for (tref mem : (tt(f.tuple_ref) || tau::member).values())
+				f.members.push_back(mem);
+		}
+		return f;
+	};
 
+	// Claims a group of one-level members as a unit: either an entire
+	// inherited parent's own member list, or one own `member`
+	// declaration (always a single member at this level). Rejects the
+	// group if any name it introduces was already claimed by an earlier
+	// group -- that is what "name clash" / "duplicate member" means
+	// here.
+	auto claim = [&](frame& f,
+		std::vector<adt_level_member<node>> group) -> bool {
+		// The first clash in written order is the one named: the
+		// order of a hash set of string ids would depend on the
+		// names the session interned before.
+		std::unordered_set<size_t> names;
+		for (const auto& m : group) {
+			names.insert(m.name);
+			if (f.claimed.contains(m.name)) {
+				r.error(code::type_error,
+					"duplicate member in type",
+					{{label::name, dict(f.name_sid)},
+					 {label::value, dict(m.name)}});
+				return false;
+			}
+		}
+		for (auto& m : group) f.result.level_members.push_back(std::move(m));
+		f.claimed.insert(names.begin(), names.end());
+		return true;
+	};
+
+	// Takes @p f as far as it goes. A type it needs and that is not
+	// resolved yet is handed back in @p dep with `wait`: nothing of that
+	// step is kept, so it is taken again when @p dep is done.
+	auto advance = [&](frame& f, size_t& dep) -> progress {
+		size_t name_sid = f.name_sid;
+		if (f.tuple_ref) {
 			// Parents' own members come first, in declaration order; a
 			// parent's OWN resolution already carries its own ancestors, so
 			// splicing its level members in is enough to inherit the whole
 			// chain.
-			if (tref parents = tt(def) | tau::type_parents | tt::ref; parents) {
-				for (tref pn : (tt(parents) || tau::type_name).values()) {
-					size_t pname = tau::get(pn).get_string_id();
-					if (!defs.contains(pname)) {
-						r.error(code::type_error,
-							"type inherits from an unknown type",
-							{{label::name, dict(name_sid)},
-							 {label::value, dict(pname)}});
-						return false;
-					}
-					if (!resolve(pname)) return false;
-					if (!reg.resolved_.at(pname).is_tuple) {
-						r.error(code::type_error,
-							"type inherits from a non-tuple type",
-							{{label::name, dict(name_sid)},
-							 {label::value, dict(pname)}});
-						return false;
-					}
-					if (!claim(reg.resolved_.at(pname).level_members))
-						return false;
+			for (; f.next_parent < f.parents.size(); ++f.next_parent) {
+				size_t pname = tau::get(f.parents[f.next_parent])
+					.get_string_id();
+				if (!defs.contains(pname)) {
+					r.error(code::type_error,
+						"type inherits from an unknown type",
+						{{label::name, dict(name_sid)},
+						 {label::value, dict(pname)}});
+					return progress::fail;
 				}
+				if (!reg.resolved_.contains(pname)) {
+					dep = pname;
+					return progress::wait;
+				}
+				if (!reg.resolved_.at(pname).is_tuple) {
+					r.error(code::type_error,
+						"type inherits from a non-tuple type",
+						{{label::name, dict(name_sid)},
+						 {label::value, dict(pname)}});
+					return progress::fail;
+				}
+				if (!claim(f, reg.resolved_.at(pname).level_members))
+					return progress::fail;
 			}
 
 			// Then the type's own members, in declaration order. A member
 			// naming a registered tuple type links to it (adt_type); a
 			// member naming a registered alias resolves through to that
 			// alias's base type right away, same as before.
-			for (tref mem : (tt(tuple_ref) || tau::member).values()) {
+			for (; f.next_member < f.members.size(); ++f.next_member) {
+				tref mem = f.members[f.next_member];
 				size_t mname = tt(mem) | tau::member_name | tt::data;
 				tref typed_ref = tt(mem) | tau::typed | tt::ref;
 				size_t tname = tt(typed_ref) | tau::type | tt::data;
@@ -180,9 +215,12 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 						r.error(code::type_error,
 							"a declared type takes no parameter",
 							{{label::name, dict(tname)}});
-						return false;
+						return progress::fail;
 					}
-					if (!resolve(tname)) return false;
+					if (!reg.resolved_.contains(tname)) {
+						dep = tname;
+						return progress::wait;
+					}
 					const auto& sub = reg.resolved_.at(tname);
 					if (sub.is_tuple) lm.adt_type = tname;
 					else lm.base_type = sub.alias_target;
@@ -191,58 +229,85 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 					// `typed_ref` is already shaped like a base type tree.
 					lm.base_type = typed_ref;
 				}
-				if (!claim({ std::move(lm) })) return false;
+				if (!claim(f, { std::move(lm) })) return progress::fail;
 			}
-
-		} else {
-			// Only a tuple body inherits: a parent list on an alias would be
-			// silently dropped, and the README rejects a parent that is
-			// not a tuple or not declared, so the list itself is refused.
-			if (tref parents = tt(def) | tau::type_parents | tt::ref; parents) {
-				r.error(code::type_error,
-					"a type with parents must be declared with a tuple body",
-					{{label::name, dict(name_sid)}});
-				return false;
-			}
-			// Alias case: type_body's children are [type, subtype?]
-			// directly (no `typed` wrapper -- see grammar note above).
-			tref type_child = tt(body) | tau::type | tt::ref;
-			size_t tname = tau::get(type_child).get_string_id();
-			tref subtype_child = tt(body) | tau::subtype | tt::ref;
-
-			if (defs.contains(tname)) {
-				// Alias of a registered type: a tuple stays a tuple (same
-				// level and flat member lists); a base alias chains through.
-				// A parameter on it would be dropped: refused instead.
-				if (subtype_child) {
-					r.error(code::type_error,
-						"a declared type takes no parameter",
-						{{label::name, dict(tname)}});
-					return false;
-				}
-				if (!resolve(tname)) return false;
-				const auto& sub = reg.resolved_.at(tname);
-				result.is_tuple = sub.is_tuple;
-				if (sub.is_tuple) {
-					result.level_members = sub.level_members;
-					result.members = sub.members;
-					reg.tuple_of_[name_sid] = reg.tuple_of_.at(tname);
-				} else result.alias_target = sub.alias_target;
-			} else {
-				// Unregistered type name: base type alias. Rebuild the
-				// same `typed(type(subtype))` shape ba_types.h's
-				// constructors use -- subtype nests inside type, it is not
-				// a sibling under typed -- generically, no base type is
-				// hardcoded here.
-				tref typed_type = subtype_child
-					? tau::get(node(tau::type, tname), subtype_child)
-					: type_child;
-				result.alias_target = tau::get(tau::typed, typed_type);
-			}
+			return progress::done;
 		}
 
-		reg.resolved_.emplace(name_sid, std::move(result));
-		visiting.erase(name_sid);
+		// Only a tuple body inherits: a parent list on an alias would be
+		// silently dropped, and the README rejects a parent that is
+		// not a tuple or not declared, so the list itself is refused.
+		if (tref parents = tt(f.def) | tau::type_parents | tt::ref; parents) {
+			r.error(code::type_error,
+				"a type with parents must be declared with a tuple body",
+				{{label::name, dict(name_sid)}});
+			return progress::fail;
+		}
+		// Alias case: type_body's children are [type, subtype?]
+		// directly (no `typed` wrapper -- see grammar note above).
+		tref type_child = tt(f.body) | tau::type | tt::ref;
+		size_t tname = tau::get(type_child).get_string_id();
+		tref subtype_child = tt(f.body) | tau::subtype | tt::ref;
+
+		if (defs.contains(tname)) {
+			// Alias of a registered type: a tuple stays a tuple (same
+			// level and flat member lists); a base alias chains through.
+			// A parameter on it would be dropped: refused instead.
+			if (subtype_child) {
+				r.error(code::type_error,
+					"a declared type takes no parameter",
+					{{label::name, dict(tname)}});
+				return progress::fail;
+			}
+			if (!reg.resolved_.contains(tname)) {
+				dep = tname;
+				return progress::wait;
+			}
+			const auto& sub = reg.resolved_.at(tname);
+			f.result.is_tuple = sub.is_tuple;
+			if (sub.is_tuple) {
+				f.result.level_members = sub.level_members;
+				f.result.members = sub.members;
+				reg.tuple_of_[name_sid] = reg.tuple_of_.at(tname);
+			} else f.result.alias_target = sub.alias_target;
+		} else {
+			// Unregistered type name: base type alias. Rebuild the
+			// same `typed(type(subtype))` shape ba_types.h's
+			// constructors use -- subtype nests inside type, it is not
+			// a sibling under typed -- generically, no base type is
+			// hardcoded here.
+			tref typed_type = subtype_child
+				? tau::get(node(tau::type, tname), subtype_child)
+				: type_child;
+			f.result.alias_target = tau::get(tau::typed, typed_type);
+		}
+		return progress::done;
+	};
+
+	auto resolve = [&](size_t root) -> bool {
+		if (reg.resolved_.contains(root)) return true;
+		std::vector<frame> stack;
+		stack.push_back(open(root));
+		while (!stack.empty()) {
+			size_t dep = 0;
+			switch (advance(stack.back(), dep)) {
+			case progress::fail: return false;
+			case progress::wait:
+				if (visiting.contains(dep)) {
+					r.error(code::type_error, "cyclic type definition",
+						{{label::name, dict(dep)}});
+					return false;
+				}
+				stack.push_back(open(dep));
+				break;
+			case progress::done:
+				reg.resolved_.emplace(stack.back().name_sid,
+					std::move(stack.back().result));
+				visiting.erase(stack.back().name_sid);
+				stack.pop_back();
+				break;
+			}
+		}
 		return true;
 	};
 
@@ -298,26 +363,44 @@ const std::vector<adt_member<node>>& adt_registry<node>::members(size_t name_sid
 	if (!t.members.empty()) return t.members;
 	// Walk the one-level members to the flat leaf list, once: a
 	// base-typed member is already a leaf; a linking member's leaves are
-	// its target's own (walked and kept the same way), with its own name
+	// its target's own, with the names of the links walked down to it
 	// prefixed onto each path. A link never reaches back to this type
-	// (build refuses a cycle), so the recursion ends. The leaves of nested
-	// tuples double with every level (a member naming a tuple twice per
-	// level has 2^n of them), and this walk is the first and only place
-	// they are counted out, so it polls the limits of the command for
-	// each one: a time or memory limit stops it, and as nothing is stored
-	// before the end, a walk that throws leaves the type as it was.
+	// (build refuses a cycle), so the walk ends. It keeps its own stack of
+	// levels instead of recursing, and only the list of this type is kept:
+	// a chain of nested types is as deep as the user writes it, so one
+	// native stack frame per level would overflow the process stack, and
+	// keeping the list of every level on the way (each holding a path as
+	// long as the levels below it) would take memory quadratic in the
+	// depth. The leaves of nested tuples double with every level (a member
+	// naming a tuple twice per level has 2^n of them), and this walk is the
+	// first and only place they are counted out, so it polls the limits of
+	// the command for each one: a time or memory limit stops it, and as
+	// nothing is stored before the end, a walk that throws leaves the type
+	// as it was.
+	struct level {
+		const std::vector<adt_level_member<node>>* members;
+		size_t next;
+	};
 	std::vector<adt_member<node>> flat;
-	for (const auto& lm : t.level_members) {
-		if (lm.base_type) {
-			flat.push_back(adt_member<node>{ { lm.name }, lm.base_type });
+	std::vector<level> levels{ { &t.level_members, 0 } };
+	std::vector<size_t> path; // names of the links entered, outer to inner
+	while (!levels.empty()) {
+		level& l = levels.back();
+		if (l.next == l.members->size()) {
+			levels.pop_back();
+			if (!levels.empty()) path.pop_back();
 			continue;
 		}
-		for (const auto& sm : members(lm.adt_type)) {
-			poll_limits();
-			std::vector<size_t> path{ lm.name };
-			path.insert(path.end(), sm.path.begin(), sm.path.end());
-			flat.push_back(adt_member<node>{ std::move(path), sm.base_type });
+		const auto& lm = (*l.members)[l.next++];
+		if (lm.base_type) {
+			if (!path.empty()) poll_limits();
+			std::vector<size_t> leaf = path;
+			leaf.push_back(lm.name);
+			flat.push_back(adt_member<node>{ std::move(leaf), lm.base_type });
+			continue;
 		}
+		path.push_back(lm.name);
+		levels.push_back({ &resolved_.at(lm.adt_type).level_members, 0 });
 	}
 	t.members = std::move(flat);
 	return t.members;
