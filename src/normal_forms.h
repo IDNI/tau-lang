@@ -453,32 +453,23 @@ template <NodeType node>
 result<tref> term_boole_normal_form(tref formula);
 
 /**
- * @brief Convert a formula to Algebraic Normal Form (ANF) for a given type.
- *
- * The ANF is the XOR-AND normal form where each variable appears at most once
- * per monomial. This is used for specific BA types identified by `type`.
- * @tparam node Tree node type.
- * @tparam type BA type identifier.
- * @param n Formula to convert.
- * @return Always a `code::unsupported_operation` error for now.
- *
- * @warning Not implemented yet (normal_forms_boole.tmpl.h): the current body
- * reports an unsupported-operation error.
- */
-template <NodeType node, size_t type>
-result<tref> anf(tref n);
-
-/**
  * @brief Convert a formula to Prenex Normal Form (PNF).
  *
- * Moves all quantifiers to the outermost position, producing a formula of the
- * form `Q1 x1. Q2 x2. ... Qn xn. matrix` where the matrix is quantifier-free.
+ * Gives a formula `Q1 x1 ... Qn xn matrix`, equivalent to @p n, whose matrix
+ * has no `all` or `ex`. The formula is put in negation normal form, every
+ * binder is given a name of its own (so none captures another's variable),
+ * and the binders are moved out of `&&` and `||`, which is sound because
+ * the domain of every type is not empty. The names are then made canonical:
+ * the innermost binder is 1. Functional quantifiers (`fall`, `fex`) are
+ * terms and stay where they are.
  * @tparam node Tree node type.
  * @param n Formula to convert.
- * @return Always a `code::unsupported_operation` error for now.
- *
- * @warning Not implemented yet (normal_forms_boole.tmpl.h): the current body
- * reports an unsupported-operation error.
+ * @return The prenex form; `code::unsupported_operation` when the formula
+ * has both a quantifier and `always`, `sometimes` or another temporal
+ * operator (Tau reads it by its temporal layer, so no binder can be moved
+ * over or out of such an operator), or a quantifier under another operator
+ * it cannot leave; `code::invalid_argument` for a null @p n or one that is
+ * not a formula.
  */
 template <NodeType node>
 result<tref> pnf(tref n);
