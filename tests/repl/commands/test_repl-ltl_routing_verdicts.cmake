@@ -153,20 +153,24 @@ add_multiline_repl_test(ltl_routing-qlt_semantic_revision_of_mixed_lookbacks
 	REQUIRES ltlsynt qlt)
 
 # An ltlsynt that fails, or prints a strategy that is no HOA automaton
-# (tests/repl/stubs), gives the default path no verdict. A formula that
-# reads no input is then decided by its satisfiability, whose program the
-# self-check cannot build with no strategy: the internal error. One that
-# reads an input gets the error of the default path.
+# (tests/repl/stubs), gives the default path no verdict, and the data game
+# no game; each error stays in the report. A formula that reads no input is
+# then decided by its satisfiability (T), whose program `run` cannot build
+# with no strategy: the self-check does not run, and the verdict stands with
+# a warning that says so, not as Tau contradicting itself (ebf48f83b). One
+# that reads an input gets the error of the default path.
 set(_qlt_stub_env "TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home")
 set(_qlt_stub_fail "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped")
+set(_qlt_stub_sat_fail "%[0-9]+: F|contradicts itself|UNKNOWN|synthesis backend failed|Aborted|core dumped")
+set(_qlt_stub_sat_unchecked "the self-check did not run, so the verdict is not checked: [^\n]*reads no input[^\n]*\n.*%1: T")
 add_raw_repl_test(ltl_routing-qlt_failing_ltlsynt
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
-	"internal error: ltlsynt exited without a verdict\n.*Tau contradicts itself: [^\n]*could not be built"
-	FAIL_REGEX "${_qlt_stub_fail}" REQUIRES qlt shstub)
+	"internal error: ltlsynt exited without a verdict\n.*${_qlt_stub_sat_unchecked}"
+	FAIL_REGEX "${_qlt_stub_sat_fail}" REQUIRES qlt shstub)
 add_raw_repl_test(ltl_routing-qlt_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
-	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads\n.*Tau contradicts itself: [^\n]*could not be built"
-	FAIL_REGEX "${_qlt_stub_fail}" REQUIRES qlt shstub)
+	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads\n.*${_qlt_stub_sat_unchecked}"
+	FAIL_REGEX "${_qlt_stub_sat_fail}" REQUIRES qlt shstub)
 add_raw_repl_test(ltl_routing-qlt_input_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable G(F(o1[t]:qlt > i1[t]:qlt))\""
 	"internal error: the strategy ltlsynt printed is not one tau reads"
