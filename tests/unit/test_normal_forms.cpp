@@ -5,6 +5,7 @@
 #include "normal_forms.h"
 #include "normalizer.h"
 
+#include <bit>
 #include <random>
 
 #undef LOG_CHANNEL_NAME
@@ -730,6 +731,87 @@ TEST_SUITE("ReducePathsAndJoinPaths") {
 		std::vector<std::vector<int_t>> paths{ {0, 0}, {1, 1} };
 		join_paths(paths);
 		CHECK( paths.size() == 2 );
+	}
+}
+
+// The loops over path vectors build no tree nodes, so the polls of the tree
+// store never reach them: reduce_paths and join_paths must poll the limits of
+// the command themselves.
+TEST_SUITE("PathReductionsPollTheLimits") {
+	using paths_t = std::vector<std::vector<int_t>>;
+
+	// The limit @p f reached, run as a command whose time limit passed
+	// before it started, with a whole poll period before the next check;
+	// none when @p f returned.
+	template <typename F>
+	static limit_kind past_the_time_limit(F&& f) {
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			limits_countdown = limits_poll_period;
+			try { f(); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		return reached;
+	}
+
+	// The 2^(len-1) paths of the parity function: every two differ in at
+	// least two positions, so no path resolves or subsumes another.
+	static paths_t parity_paths(size_t len) {
+		paths_t paths;
+		for (size_t m = 0; m < (size_t{1} << len); ++m) {
+			if (std::popcount(m) % 2) continue;
+			std::vector<int_t> path(len);
+			for (size_t k = 0; k < len; ++k)
+				path[k] = (m >> k) & 1 ? 1 : -1;
+			paths.push_back(std::move(path));
+		}
+		return paths;
+	}
+
+	TEST_CASE("join_paths of many unrelated paths ends at the time limit") {
+		// 2048 paths of 12 positions: too many index lookups for the
+		// walk over acting pairs, so the quadratic scan runs
+		paths_t paths = parity_paths(12);
+		CHECK( !acting_pairs_paths::applies(paths) );
+		CHECK( past_the_time_limit([&] { join_paths(paths); })
+			== limit_kind::time );
+	}
+
+	TEST_CASE("join_paths of many unrelated paths outside a command "
+		"leaves them (control)")
+	{
+		paths_t paths = parity_paths(12);
+		join_paths(paths);
+		CHECK( paths == parity_paths(12) );
+	}
+
+	TEST_CASE("reduce_paths over many paths ends at the time limit") {
+		paths_t paths = parity_paths(14);
+		std::vector<int_t> i = paths.back();
+		CHECK( past_the_time_limit([&] { reduce_paths(i, paths, 14); })
+			== limit_kind::time );
+	}
+
+	TEST_CASE("reduce_paths over many paths outside a command finds "
+		"no merge (control)")
+	{
+		paths_t paths = parity_paths(14);
+		std::vector<int_t> i = paths.back();
+		CHECK( !reduce_paths(i, paths, 14) );
+	}
+
+	TEST_CASE("a few paths pass a passed time limit before the next "
+		"check (control)")
+	{
+		paths_t paths{ {0, 0}, {1, 0} };
+		CHECK( past_the_time_limit([&] { join_paths(paths); })
+			== limit_kind::none );
+		CHECK( paths.size() == 1 );
 	}
 }
 
