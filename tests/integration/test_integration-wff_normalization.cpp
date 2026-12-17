@@ -425,6 +425,47 @@ TEST_SUITE("NormalizeTemporalQuantifiers") {
 		CHECK(tau::get(result).find_top(is_child<node_t, tau::wff_always>));
 	}
 
+	// Ten conjoined `!(G a && G b)` over twenty streams that read step t.
+	// Each is one goal, `F (!a || !b)`, and the conjunction one clause of
+	// ten goals. Pushing the negation over the conjunction as it stands
+	// gave `F !a || F !b` for each and a DNF of 2^10 clauses, none of
+	// which absorbs another.
+	TEST_CASE("negated_conjunctions_of_always_statements_stay_one_goal_each") {
+		auto pairs = [](size_t n) {
+			std::string s;
+			for (size_t i = 1; i <= n; ++i)
+				s += std::string(s.empty() ? "" : " && ")
+					+ "!((G (o" + std::to_string(i)
+					+ "[t]:bv[1] = 0)) && (G (o" + std::to_string(i + n)
+					+ "[t]:bv[1] = 0)))";
+			return s + ".";
+		};
+		auto nso = get_nso_rr(pairs(10).c_str());
+		REQUIRE(nso.has_value());
+		auto result_r = normalize_temporal_quantifiers<node_t>(
+			nso.value().main->get());
+		REQUIRE(result_r.has_value());
+		tref result = result_r.value();
+		REQUIRE(result != nullptr);
+		CHECK(get_dnf_wff_clauses<node_t>(result).size() == 1);
+		const trefs goals = get_cnf_wff_clauses<node_t>(result);
+		CHECK(goals.size() == 10);
+		for (tref g : goals)
+			CHECK(is_child<node_t>(g, tau::wff_sometimes));
+		// A statement that also occurs outside its negated conjunction is
+		// not merged, so that reduce can cancel it: with `G (o1 = 0)`
+		// beside it the first pair leaves `F (o3 != 0)` alone.
+		auto shared = get_nso_rr("!((G (o1[t]:bv[1] = 0)) && "
+			"(G (o3[t]:bv[1] = 0))) && !((G (o2[t]:bv[1] = 0)) && "
+			"(G (o4[t]:bv[1] = 0))) && (G (o1[t]:bv[1] = 0)).");
+		REQUIRE(shared.has_value());
+		auto shared_r = normalize_temporal_quantifiers<node_t>(
+			shared.value().main->get());
+		REQUIRE(shared_r.has_value());
+		CHECK(get_dnf_wff_clauses<node_t>(shared_r.value()).size() == 1);
+		CHECK(get_cnf_wff_clauses<node_t>(shared_r.value()).size() == 3);
+	}
+
 	// NF-22: a genuinely MIXED top-level disjunction — one disjunct is
 	// already temporal (wrapped in `always`), the other has no temporal
 	// variable at all. Unlike the purely-temporal cases above (where
