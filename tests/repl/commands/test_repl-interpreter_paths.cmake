@@ -638,12 +638,12 @@ add_multiline_repl_test(interpreter_paths-disjunctive_update_output_file_cannot_
 	STDIN "o2:bv[1] := out file(\"${_revision_bits}/out.txt\").\\nrun 4 steps G(u[t] = i1[t] && o1[t] = 0).\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|o1\\[2\\] :=" REQUIRES ltlsynt hostfs)
 
-# --- a step that gives up --------------------------------------------------------
-# Under a constant size budget of one node the solver gives up on the values
-# of o1: the step fails with the limit as its reason, never as a step whose
-# specification has no solution (unsat).
-add_multiline_repl_test(interpreter_paths-step_give_up_is_no_unsat
-	"max-constant-size"
+# --- values that grow with every step ---------------------------------------------
+# No size of the values of o1 makes the solver give up on them: only the time
+# and memory limits bound a step, so every step finds its value, and none
+# fails as a step whose specification has no solution (unsat).
+add_multiline_repl_test(interpreter_paths-growing_values_have_no_size_cap
+	"o1\\[3\\] := "
 	STDIN "run 4 steps always o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t]:sbf != {a}:sbf.\\nq\\n"
 	FAIL_REGEX "found no solution for the current step|has no solvable alternative|No valid witness|Assertion|Segmentation fault|terminate called"
-	FLAGS --max-constant-size 1 REQUIRES sbf)
+	REQUIRES sbf)

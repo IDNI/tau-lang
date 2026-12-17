@@ -111,7 +111,6 @@ uint64_t semantic_options_fingerprint() {
 	mix((size_t) cvc5_options);
 	mix(pwr_semantic_fallback);
 	mix(interpreter<node>::definitional_propagation);
-	mix(interpreter<node>::max_revision_alts);
 	mix(pack_ba_component_factoring_enabled<node>());
 	return seed;
 }
@@ -287,12 +286,6 @@ void api<node>::set_spec_size_warn(size_t n) {
 }
 
 template <NodeType node>
-void api<node>::set_max_revision_alts(size_t n) {
-	option_change_guard<node> guard;
-	interpreter<node>::max_revision_alts = n;
-}
-
-template <NodeType node>
 void api<node>::set_revision_history_steps(size_t n) {
 	// what a run keeps; no normalization or decision reads it
 	interpreter<node>::revision_history_steps = n;
@@ -316,12 +309,6 @@ void api<node>::set_max_cover_products(size_t n) {
 }
 
 template <NodeType node>
-void api<node>::set_max_constant_size(size_t n) {
-	option_change_guard<node> guard;
-	max_constant_size = n;
-}
-
-template <NodeType node>
 void api<node>::set_ltl_algorithm(const std::string& alg) {
 	option_change_guard<node> guard;
 	ltl_algorithm_param = alg;
@@ -338,12 +325,6 @@ result<void> api<node>::set_ltl_propositions(const std::string& mode) {
 	option_change_guard<node> guard;
 	ltl_propositions_param = mode;
 	return r;
-}
-
-template <NodeType node>
-void api<node>::set_ltl_hoa_max_states(size_t n) {
-	option_change_guard<node> guard;
-	ltl_hoa_max_states_param = api_count_param(n);
 }
 
 template <NodeType node>
@@ -557,11 +538,6 @@ size_t api<node>::get_spec_size_warn() {
 }
 
 template <NodeType node>
-size_t api<node>::get_max_revision_alts() {
-	return interpreter<node>::max_revision_alts;
-}
-
-template <NodeType node>
 size_t api<node>::get_revision_history_steps() {
 	return interpreter<node>::revision_history_steps;
 }
@@ -578,9 +554,6 @@ template <NodeType node>
 size_t api<node>::get_max_cover_products() { return max_cover_products_param; }
 
 template <NodeType node>
-size_t api<node>::get_max_constant_size() { return max_constant_size; }
-
-template <NodeType node>
 std::string api<node>::get_ltl_algorithm() {
 	const std::string a = ltl_algorithm_choice();
 	return a.empty() ? "auto" : a;
@@ -590,9 +563,6 @@ template <NodeType node>
 std::string api<node>::get_ltl_propositions() {
 	return ltl_propositions_param;
 }
-
-template <NodeType node>
-size_t api<node>::get_ltl_hoa_max_states() { return ltl_hoa_max_states_param; }
 
 template <NodeType node>
 size_t api<node>::get_ltl_ctl_star_tableau_max_states() {
@@ -699,8 +669,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "tref_budget_soft_percent", &a::set_tref_budget_soft_percent,
 			&a::get_tref_budget_soft_percent },
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
-		{ "max_revision_alts", &a::set_max_revision_alts,
-			&a::get_max_revision_alts },
 		{ "revision_history_steps", &a::set_revision_history_steps,
 			&a::get_revision_history_steps },
 		{ "max_consistency_subsets", &a::set_max_consistency_subsets,
@@ -708,10 +676,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "cache_bound", &a::set_cache_bound, &a::get_cache_bound },
 		{ "max_cover_products", &a::set_max_cover_products,
 			&a::get_max_cover_products },
-		{ "max_constant_size", &a::set_max_constant_size,
-			&a::get_max_constant_size },
-		{ "ltl_hoa_max_states", &a::set_ltl_hoa_max_states,
-			&a::get_ltl_hoa_max_states },
 		{ "ltl_ctl_star_tableau_max_states",
 			&a::set_ltl_ctl_star_tableau_max_states,
 			&a::get_ltl_ctl_star_tableau_max_states },

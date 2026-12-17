@@ -410,24 +410,6 @@ struct interpreter : live_registry<interpreter<node>> {
 	static inline size_t spec_size_warn_threshold = 0;
 
 	/**
-	 * @brief Runtime cap on the revision alternatives kept per spec part.
-	 *
-	 * Every per-update cost of the factored pointwise revision (I1) is
-	 * proportional to the number of alternatives a part carries, and a
-	 * conflicting update can add one each time. When nonzero and a
-	 * revision produces more than this many alternatives, the first
-	 * `max_revision_alts - 1` (the strongest accumulated behavior) and
-	 * the last one (the newest update clause, the part's universally
-	 * executable anchor) are kept and the middle preference tiers are
-	 * dropped with a WARNING. 0 disables the cap (the default). Set via
-	 * the option `max-revision-alts` (`--max-revision-alts`,
-	 * `set max-revision-alts`, `TAU_MAX_REVISION_ALTS`) or
-	 * `api::set_max_revision_alts`; a runtime parameter by policy, never a
-	 * header constant.
-	 */
-	static inline size_t max_revision_alts = 0;
-
-	/**
 	 * @brief The played steps a run keeps for its revisions.
 	 *
 	 * After each step the run keeps the values of its last
@@ -1358,8 +1340,8 @@ private:
 	tref with_played_values(tref fm) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,
-	/// i.e. strongest, position) and apply the max_revision_alts cap.
-	/// The report carries the cap warning; the value is always present.
+	/// i.e. strongest, position); every preference tier is kept. The value
+	/// is always present.
 	static result<htrefs> finalize_alternatives(const trefs& alts);
 
 	/// Memo for update_to_time_point, valid for a single time point:

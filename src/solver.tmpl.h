@@ -1305,36 +1305,6 @@ result<tref> atomless_bad_splitter(tref cte) {
 	return r.with_value(sr);
 }
 
-// The nodes of `fm` with the trees its constants carry, for a Tau constant
-// its embedded spec: what `max_constant_size` bounds.
-template <NodeType node>
-size_t generated_constant_size(tref fm) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	size_t n = (size_t) node_count<node>(fm);
-	for (tref c : tau::get(fm).select_top(is_child<node, tau::ba_constant>)) {
-		tref ba_const = tt(c) | tau::ba_constant | tt::ref;
-		if (!ba_const || tau::get(ba_const).get_ba_constant_id() == 0)
-			continue;
-		std::visit([&n](const auto& x) {
-			using BA = std::decay_t<decltype(x)>;
-			if constexpr (ba_has_constant_size<node, BA>)
-				n += ba_descriptor<BA, node>::constant_size(x);
-		}, *tau::get(ba_const).get_ba_constant_shared());
-	}
-	return n;
-}
-
-// True when a constant built from `a` and `b` may exceed
-// `max_constant_size`.
-template <NodeType node>
-bool exceeds_constant_size(tref a, tref b = nullptr) {
-	if (!max_constant_size) return false;
-	size_t n = generated_constant_size<node>(a);
-	if (b) n += generated_constant_size<node>(b);
-	return n > max_constant_size;
-}
-
 // Ledger-backed fast path for a per-coordinate exclusion system:
 // a single variable `var`, every row a plain exclusion `var != v_j`. A
 // ledger-tracked v_j needs zero solver decisions: freeness (TABA,
@@ -1352,9 +1322,8 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 {
 	using tau = tree<node>;
 	result<std::optional<tref>> r;
-	if (!options.ledger || options.ledger->exhausted.contains(type)
-		|| cofactors.empty())
-			return r.with_value(std::nullopt);
+	if (!options.ledger || cofactors.empty())
+		return r.with_value(std::nullopt);
 
 	auto red_and = [&](tref a, tref b) {
 		return bf_reduce_canonical<node>()(
@@ -1392,8 +1361,6 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 		? fresh->second->get() : nullptr;
 	if (!region) region = tau::_1(type);
 	for (tref v : external) {
-		if (exceeds_constant_size<node>(region, v))
-			return r.with_value(std::nullopt);
 		TAU_TRY(tref not_v, red_not(v));
 		TAU_TRY(region, red_and(region, not_v));
 	}
@@ -1468,9 +1435,8 @@ result<std::optional<solution<node>>> atomless_exclusion_system_ledger(
 // Registers a committed witness with the ledger and shrinks its fresh
 // region to exclude it: every later mint must stay disjoint from everything
 // ever committed, regardless of which solver sub-path produced the value.
-// Reducing the region decides the Tau constants in it, and that cost grows
-// with the region, so a region past `max_constant_size` is dropped and the
-// ledger marked exhausted.
+// Reducing the region decides the Tau constants in it; the time and memory
+// limits bound what that costs, and no size drops the region.
 //
 // Roots the new region as an htref (solver_types.h) so it survives GC
 // across interpreter steps -- the ledger is invisible to
@@ -1494,16 +1460,10 @@ result<void> ledger_commit_witness(fresh_element_ledger& ledger, tref value,
 	if (ledger.is_committed(value)) return r.with_value();
 	ledger.pin(tau::geth(value));
 	ledger.register_committed(value);
-	if (ledger.exhausted.contains(type)) return r.with_value();
 	auto fresh = ledger.fresh_regions.find(type);
 	tref region = fresh != ledger.fresh_regions.end()
 		? fresh->second->get() : nullptr;
 	if (!region) region = tau::_1(type);
-	if (exceeds_constant_size<node>(region, value)) {
-		ledger.exhausted.insert(type);
-		ledger.fresh_regions.erase(type);
-		return r.with_value();
-	}
 	TAU_TRY(tref next, bf_reduce_canonical<node>()(
 		(tau::get(region) & ~tau::get(value)).get()));
 	ledger.fresh_regions[type] = tau::geth(next);
@@ -1630,17 +1590,11 @@ result<std::optional<tref>> atomless_choose_value(
 	result<std::optional<tref>> r;
 	size_t type = find_ba_type<node>(var);
 
-	// Past `max_constant_size` an operation is not built: `oversized` is
-	// set, the operand stands in for the result, and the call answers no
-	// value at the next check, so a stand-in never reaches the caller.
-	// A failed reduction works the same way: its report goes into `r`,
-	// `failed` is set, and the call returns `r` at the next check.
-	bool oversized = false;
+	// A failed reduction is not built on: its report goes into `r`,
+	// `failed` is set, the operand stands in for the result, and the call
+	// returns `r` at the next check, so a stand-in never reaches the
+	// caller.
 	bool failed = false;
-	auto too_big = [&](tref a, tref b = nullptr) {
-		return oversized = oversized
-			|| exceeds_constant_size<node>(a, b);
-	};
 	auto reduce = [&](tref t) -> tref {
 		if (failed) return t;
 		auto reduced = r.merge_take(bf_reduce_canonical<node>()(t));
@@ -1648,15 +1602,12 @@ result<std::optional<tref>> atomless_choose_value(
 		return *reduced;
 	};
 	auto red_and = [&](tref a, tref b) {
-		if (too_big(a, b)) return a;
 		return reduce((tau::get(a) & tau::get(b)).get());
 	};
 	auto red_or = [&](tref a, tref b) {
-		if (too_big(a, b)) return a;
 		return reduce((tau::get(a) | tau::get(b)).get());
 	};
 	auto red_not = [&](tref a) {
-		if (too_big(a)) return a;
 		return reduce((~tau::get(a)).get());
 	};
 
@@ -1667,9 +1618,9 @@ result<std::optional<tref>> atomless_choose_value(
 	// call only.
 	std::map<std::pair<uintptr_t, uintptr_t>, bool> and_zero_memo;
 	// Over tau, inside a run's step or update, a test whose operands
-	// overlap_bdd reads is decided on its BDD, unless the intersection
-	// would pass max_constant_size or the call already failed or passed it
-	// (then red_and is called as before, for its effect on `oversized`).
+	// overlap_bdd reads is decided on its BDD, unless the call already
+	// failed (then red_and is called as before, for its effect on
+	// `failed`).
 	// Outside a run a constant an element reads is not free (tau_ba
 	// is_zero gives a condition on its value, or unknown), so there every
 	// test goes through red_and.
@@ -1677,8 +1628,7 @@ result<std::optional<tref>> atomless_choose_value(
 	const bool overlaps_on = is_tau_type<node>(type)
 		&& run_values_depth > 0;
 	auto meet_is_zero = [&](tref a, tref b) -> std::optional<bool> {
-		if (!overlaps_on || failed || oversized
-			|| exceeds_constant_size<node>(a, b)) return std::nullopt;
+		if (!overlaps_on || failed) return std::nullopt;
 		return overlaps.meet_is_zero(a, b);
 	};
 	auto is_and_zero = [&](tref a, tref b) -> bool {
@@ -1737,7 +1687,6 @@ result<std::optional<tref>> atomless_choose_value(
 
 	for (const auto& [c0, c1] : cofactors) {
 		if (failed) return r;
-		if (oversized) { ++constant_size_hits; return r.with_value(std::nullopt); }
 		bool c1_side = !tau::get(c1).equals_0();
 		tref b = c1_side ? c1 : c0;
 		if (tau::get(b).equals_0()) {
@@ -1840,7 +1789,6 @@ result<std::optional<tref>> atomless_choose_value(
 	}
 
 	if (failed) return r;
-	if (oversized) { ++constant_size_hits; return r.with_value(std::nullopt); }
 	tref x = tau::_0(type);
 	for (size_t i = 0; i < reps.size(); ++i)
 		if (is_c1_side[i]) x = red_or(x, reps[i]);
@@ -1851,10 +1799,6 @@ result<std::optional<tref>> atomless_choose_value(
 		if (!is_and_zero(x, c1)) continue;
 		if (is_and_zero(red_not(x), c0)) {
 			if (failed) return r;
-			if (oversized) {
-				++constant_size_hits;
-				return r.with_value(std::nullopt);
-			}
 			// No row is identically 0, so over an atomless algebra a
 			// value exists (TABA cor. Multivariate-BFs-over); this one
 			// was built wrong, by an operation on the representatives
@@ -1873,7 +1817,6 @@ result<std::optional<tref>> atomless_choose_value(
 		}
 	}
 	if (failed) return r;
-	if (oversized) { ++constant_size_hits; return r.with_value(std::nullopt); }
 	LOG_DEBUG << "Value for " << LOG_FM(var)
 		<< ", the join of the c1-side representatives: " << LOG_FM(x);
 	LOG_TRACE << "atomless_choose_value/x: " << LOG_FM(x);
@@ -2645,13 +2588,12 @@ static result<solution<node>> solve_parameter_form(tref form,
 	solver_options fiber = options;
 	std::erase_if(fiber.asked_points, [&](tref v) {
 		return parameters.contains(tau::get(tau::bf, v)); });
-	const size_t size_hits = constant_size_hits, failed = unbuilt_value_hits;
+	const size_t failed = unbuilt_value_hits;
 	auto found = solve_plain_form<node>(fixed, fiber);
 	// A genuine model of the projection has a nonempty fiber. A witness
-	// dropped for its size or its failed check has its own diagnostic
-	// at the solve boundary.
-	if (!found.has_value() && size_hits == constant_size_hits
-		&& failed == unbuilt_value_hits
+	// dropped for its failed check has its own diagnostic at the solve
+	// boundary.
+	if (!found.has_value() && failed == unbuilt_value_hits
 		&& report_fails_only_with(found.report(), code::unsat))
 		return r.with_error(code::internal_error,
 			messages::solution_failed_its_check);
@@ -2719,18 +2661,16 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	// it rests on, and those notes are about formulas it went past. They
 	// stay only with a failure other than no solution, which they may
 	// explain. A definite no solution decided every path as well: an atom
-	// left undecided fails with its own error, not unsat. A value given up
-	// for its size, or one that failed its own check, turns an unsat into
-	// another answer (solve), so the notes then stay.
+	// left undecided fails with its own error, not unsat. A value that
+	// failed its own check turns an unsat into another answer (solve), so
+	// the notes then stay.
 	report before = take_pending_report();
-	const size_t size_hits = constant_size_hits;
 	const size_t unbuilt = unbuilt_value_hits;
 	auto out = solve_parameter_form<node>(form, options, parameters);
 	report during = take_pending_report();
 	note_pending_report(std::move(before));
 	const bool decided = out.has_value()
 		|| (report_fails_only_with(out.report(), code::unsat)
-			&& size_hits == constant_size_hits
 			&& unbuilt == unbuilt_value_hits);
 	if (!decided) note_pending_report(std::move(during));
 	return out;
@@ -4669,17 +4609,15 @@ static result<solution<node>> solve_plain_form(tref form, solver_options options
 			: beyond_in_order(cand);
 		if (!beyond) return r.with_value(std::move(cand));
 		tref narrowed = tau::build_wff_and(form, beyond);
-		const size_t hits = constant_size_hits;
 		const size_t unbuilt = unbuilt_value_hits;
 		auto above = solve_paths<node>(narrowed, any);
 		if (!above.has_value()) {
-			// a value beyond given up for its size, or one built that
-			// failed its own check, leaves a solution beyond possible
-			const bool gave_up = constant_size_hits != hits
-				|| unbuilt_value_hits != unbuilt;
-			if (gave_up) LOG_DEBUG << "A value beyond the candidate was "
-				"given up for its size or failed its own check, the "
-				"candidate is not known to be extreme: " << LOG_VAL(cand);
+			// a value beyond built that failed its own check leaves a
+			// solution beyond possible
+			const bool gave_up = unbuilt_value_hits != unbuilt;
+			if (gave_up) LOG_DEBUG << "A value beyond the candidate "
+				"failed its own check, the candidate is not known to be "
+				"extreme: " << LOG_VAL(cand);
 			if (gave_up || !report_has_code(above.report(), code::unsat)) {
 				r.merge(std::move(above));
 				return r;
@@ -4958,7 +4896,6 @@ static result<solution<node>> solve_groups(tref form,
 	for (size_t g = 0; g < groups.size(); ++g) {
 		solver_options part = options;
 		part.asked_points = asked[g];
-		const size_t hits = constant_size_hits;
 		const size_t unbuilt = unbuilt_value_hits;
 		auto r = solve_form<node>(
 			tree<node>::build_wff_and(groups[g]), part);
@@ -4966,12 +4903,11 @@ static result<solution<node>> solve_groups(tref form,
 			for (auto& [var, value] : r.value()) all[var] = value;
 			continue;
 		}
-		// A group that gave up on a value, or built one that failed its
-		// check, does not know that it has no solution: solve answers it
-		// with the budget message or the internal error, unless another
-		// group has no solution.
+		// A group that built a value that failed its check does not know
+		// that it has no solution: solve answers it with the internal
+		// error, unless another group has no solution.
 		if (report_fails_only_with(r.report(), code::unsat)
-			&& constant_size_hits == hits && unbuilt_value_hits == unbuilt)
+			&& unbuilt_value_hits == unbuilt)
 		{
 			decided = true;
 			return r;
@@ -4985,28 +4921,18 @@ static result<solution<node>> solve_groups(tref form,
 
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
-	const size_t hits = constant_size_hits;
 	const size_t unbuilt = unbuilt_value_hits;
 	bool decided = false;
 	auto r = solve_groups<node>(form, options, decided);
 	if (r.has_value() || decided || !report_has_code(r.report(), code::unsat))
 		return r;
-	if (constant_size_hits == hits) {
-		if (unbuilt_value_hits == unbuilt) return r;
-		// a value the solver built failed its check: a defect of the
-		// solver, not an undecided system. The unsat
-		// verdict of r is left out, or a caller would still read it as
-		// no solution.
-		result<solution<node>> out;
-		return out.with_error(code::internal_error,
-			messages::built_value_failed_its_check);
-	}
-	// a value was given up for its size: the system may have a solution,
-	// or one beyond the candidate of a minimum or maximum
+	if (unbuilt_value_hits == unbuilt) return r;
+	// a value the solver built failed its check: a defect of the solver,
+	// not an undecided system. The unsat verdict of r is left out, or a
+	// caller would still read it as no solution.
 	result<solution<node>> out;
-	out.merge(std::move(r));
-	return out.with_error(code::solver_error,
-		messages::generated_constant_too_large);
+	return out.with_error(code::internal_error,
+		messages::built_value_failed_its_check);
 }
 
 /** @internal @copydoc solve(const trefs&, solver_options) @endinternal */

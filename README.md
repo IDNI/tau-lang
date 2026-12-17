@@ -1620,7 +1620,6 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | Option | Default | Description |
 |--------|---------|-------------|
 | `ltl-alg` | `auto` (the default abstraction and the data game) | Deprecated. `A`, `B` and `D` print a one-time warning. `A` and `B` have no effect and route as `auto`; `D` asks the data game first, then routes as `auto`, with the same verdict. Any other word is an error. |
-| `ltl-hoa-max-states` | 4194304 (2^22) | No effect: a state count of an `ltlsynt` HOA above the length of its text is a garbled header, and no number decides whether a HOA is read. |
 | `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
 | `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses (an unsupported operation): as a program it cannot express, or as a game whose strategy fails `ltl-verify-strategy` with every construction of ltlsynt. The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` refuses the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
@@ -1822,7 +1821,6 @@ The limits of the engine:
 | Option | Default |
 |--------|---------|
 | `spec-size-warn` | 0 (off) |
-| `max-revision-alts` | 0 (unlimited) |
 | `revision-history-steps` | 32 (0 = every step) |
 | `block-max-splits` | 0 (unlimited) |
 | `block-max-rounds` | 0 (unlimited) |
@@ -1835,7 +1833,6 @@ The limits of the engine:
 | `max-enum-steps` | 0 (no effect) |
 | `max-probe-steps` | 0 (no effect) |
 | `max-rewrite-rounds` | 0 (no effect) |
-| `max-constant-size` | 0 (unlimited) |
 | `cache-bound` | 4096 (0 = unbounded) |
 | `bf-dependence-max-nodes` | 65536 |
 | `log-max-nodes` | 10000 |
@@ -5084,8 +5081,8 @@ The clauses of `update` are tried in order, and the first one that yields a revi
      satisfiable, `update` itself is appended as the last alternative. If in that case `update`
      has no `G` part, it replaces the whole part instead.
    - Each alternative keeps its own `F` statements when they remain satisfiable with it.
-   - Duplicate alternatives are removed, and the option `max-revision-alts` caps how many are kept
-     (the strongest ones and the last one).
+   - Duplicate alternatives are removed. Every other alternative is kept: no option drops a
+     preference tier, since a run without it plays another program.
 
 Taking the alternatives in order realizes
 `update && ( (ex [outputs] aw_update && aw_spec) -> aw_spec)`, where `aw_spec` is the `G` part of the
@@ -5327,7 +5324,6 @@ over the variable:
 | Option                        | Description                                                                            |
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
-| -a, --max-revision-alts       | cap the revision alternatives kept per specification part, dropping middle preference tiers (default 0; 0 = unlimited) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that reads an older step performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED (the default fast-mode revision is the supported one): enable the semantic (winning-region) fallback of the temporal pointwise revision (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
@@ -5348,12 +5344,10 @@ over the variable:
 | -C, --tref-budget-soft        | percentage of `--tref-budget` at which a sweep is forced regardless of the gc growth trigger (default 75; 1 to 100) |
 | -j, --max-consistency-subsets | no effect: the k-ary consistency subset checks per atom group in LTL(ABA) synthesis are not capped (default 0) |
 | -n, --max-cover-products      | no effect: the ABA oracle's mixed-type coverage expansion is not capped (default 0) |
-| -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 0; 0 = unlimited) |
 | -A, --cache-bound             | bound the synthesis caches and the verdict memos keyed on a start time, FIFO eviction (default 4096; 0 = unbounded) |
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
 | -L, --ltl-alg                 | DEPRECATED, to be removed: `auto` is the default routing; `A` and `B` have no effect, and `D` asks the data game first, then the default routing (default `auto`) |
-| -Y, --ltl-hoa-max-states      | no effect: a garbled state count of an ltlsynt HOA is one above the length of its text (default 4194304) |
 | -D, --ltl-refinement-rounds   | no effect: the ABA-oracle refinement of a realizability check is not capped (default 0) |
 |     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a run that stops before them, or a program that cannot be built is an internal error, but for a verdict decided on the parts that share no output, whose whole program run refuses: then the program of each part is run, and the verdict stands with a warning; a formula that looks back as many steps or more is not checked, with a warning (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
@@ -5804,9 +5798,6 @@ sweeps, whatever its gc growth trigger. 75 by default, and 1 to 100.
 * `spec-size-warn`: warn when an updated specification exceeds this many
 printed characters. 0 (off) by default.
 
-* `max-revision-alts`: cap on revision alternatives kept per specification
-part. Unlimited by default.
-
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update
 that reads an older step, or whose past operators need one, performs no
@@ -5839,11 +5830,6 @@ cap them at 4096 and turn an UNREALIZABLE verdict into UNKNOWN.)
 ABA oracle is not capped, and only the `time-limit` or `memory-limit` stops
 it. 0 by default. (It used to cap it at 256 and keep a weaker verdict.)
 
-* `max-constant-size`: largest region of fresh values, in tree nodes, that a
-run keeps across steps. Each value a run commits shrinks the region, which
-grows with it. Past the cap the run stops tracking it, and new values come
-from the general solver. 0 by default = unlimited.
-
 * `cache-bound`: bound on the string-keyed synthesis caches and on the
 verdict memos keyed on a start time, which the updates of a running
 specification keep adding, with FIFO eviction. 4096 by default.
@@ -5856,10 +5842,6 @@ default, no limit.
 * `memory-limit`: megabytes a command may add to what tau holds, the
 programs it starts counted whole; past them it answers `memory limit reached`. 0 by default, no
 limit.
-
-* `ltl-hoa-max-states`: no effect. A state count of an `ltlsynt` HOA above
-the length of its text is a garbled header, and no number decides whether a
-strategy is read. 4194304 by default.
 
 * `ltl-refinement-rounds`: no effect. The ABA-oracle refinement of a
 realizability check (each round blocks an infeasible strategy edge and runs
@@ -5995,7 +5977,7 @@ stays fast.
 A change of a count, of `preprocessing` or of an option of an algebra between
 two queries drops the verdict memos. The next `sat`/`realizable` is then
 decided under the new budgets, not answered from the old ones. A retired
-count with no effect, such as `ltl-hoa-max-states`, is not one of them:
+count with no effect, such as `ltl-refinement-rounds`, is not one of them:
 changing it keeps the memos and the synthesis caches.
 
 Each Boolean algebra in the pack can declare options of its own, named
@@ -6803,7 +6785,7 @@ through its C ABI (`tau_lang_set_limit`, `tau_lang_get_limit`,
 the gc growth factor and the synthesis algorithm). Its
 `tau_lang.py` spells them like the nanobind module
 (`tau_lang.set_max_enum_steps(1000)`,
-`tau_lang.get_limit("ltl_hoa_max_states")`). Every option, the ones the
+`tau_lang.get_limit("time_limit")`). Every option, the ones the
 algebras declare included, is reached by its command-line name through
 `tau_lang_set_option`, `tau_lang_get_option` and `tau_lang_option_names`
 (`tau_lang.set_option("bv-bitblast-qf-max-nodes", "0")`, which returns the
@@ -6821,9 +6803,9 @@ and `tau_lang.reset()` releases every machine. The JavaScript
 The JavaScript module of the WebAssembly build ([`bindings/js`](bindings/js))
 carries the same budgets and switches under the same snake_case names
 (`tau.set_max_enum_steps(1000)`, `tau.set_tref_budget(n)`,
-`tau.set_preprocessing(false)`, `tau.set_max_constant_size(n)`,
+`tau.set_preprocessing(false)`,
 `tau.set_bf_dependence_max_nodes(n)`, `tau.tref_count()`, ...), reads each budget
-back with the getter of the same name (`tau.get_max_constant_size()`,
+back with the getter of the same name (`tau.get_tref_budget()`,
 `tau.get_max_enum_steps()`, `tau.get_gc_growth_factor()`, ...), and
 carries every option by name (`tau.option_names()`,
 `tau.set_option("qlt-t3-cap", "5")`, `tau.set_option("qlt-cells-budget", "0")`,
@@ -6834,7 +6816,7 @@ Its other functions are `get_spec`, `normalize_formula`, `sat`, `unsat`,
 `interpreter_*` step API (see [`bindings/js/README.md`](bindings/js/README.md));
 it has no `realizable`, `unrealizable` or `unsat_core`.
 The WebAssembly build cannot run `ltlsynt`, so the options of that route and
-of the data game played on its game (`set_ltl_algorithm`, `set_ltl_propositions`, `set_ltl_hoa_max_states`,
+of the data game played on its game (`set_ltl_algorithm`, `set_ltl_propositions`,
 `set_ltl_ctl_star_tableau_max_states`,
 `set_ltl_self_check_steps`, `set_ltl_strategy_max_states`,
 `set_ltl_fixed_step_split_max_bits`, `set_ltl_max_game_aps`, `set_ltl_compositional`, `set_ltl_minimize_strategy`,

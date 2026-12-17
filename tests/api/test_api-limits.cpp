@@ -516,14 +516,9 @@ TEST_SUITE("Tau API - runtime limits") {
 	}
 
 	TEST_CASE("ltl game caps write their parameters verbatim") {
-		const size_t s1 = ltl_hoa_max_states_param;
 		const size_t s3 = ltl_max_refinement_rounds_param;
 		const size_t s4 = ltl_window_max_paths_param;
 		const size_t s5 = ltl_max_observations_param;
-		tau_api::set_ltl_hoa_max_states(77);
-		CHECK( ltl_hoa_max_states_param == 77 );
-		tau_api::set_ltl_hoa_max_states(0);
-		CHECK( ltl_hoa_max_states_param == 0 );
 		tau_api::set_ltl_max_refinement_rounds(9);
 		CHECK( ltl_max_refinement_rounds_param == 9 );
 		tau_api::set_ltl_max_refinement_rounds(0);
@@ -535,7 +530,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		tau_api::set_ltl_max_observations(0);
 		CHECK( ltl_max_observations_param == 0 );
 		ltl_max_observations_param = s5;
-		ltl_hoa_max_states_param = s1;
 		ltl_max_refinement_rounds_param = s3;
 		ltl_window_max_paths_param = s4;
 	}
@@ -586,8 +580,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			size_t (*effective)();
 		};
 		const cap caps[] = {
-			{ "TAU_LTL_HOA_MAX_STATES", &ltl_hoa_max_states_param,
-				[] { return ltl_hoa_max_states_param; } },
 			{ "TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES",
 				&ltl_ctl_star_tableau_max_states_param,
 				&ltl_ctl_star_tableau_max_states },
@@ -661,21 +653,40 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
 
-	// ltl-hoa-max-states is retired too: no number decides whether a HOA is
-	// read, so moving it must not empty the verdict memos. A live budget
-	// beside it must still move the fingerprint.
-	TEST_CASE("the retired ltl-hoa-max-states is not part of the budget "
-		"fingerprint") {
-		const uint64_t base = verdict_budget_fingerprint<node_t>();
-		const size_t s1 = ltl_hoa_max_states_param;
-		const size_t s2 = ltl_fixed_step_split_max_bits_param;
-		tau_api::set_ltl_hoa_max_states(s1 + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
-		ltl_hoa_max_states_param = s1;
-		tau_api::set_ltl_fixed_step_split_max_bits(s2 + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		ltl_fixed_step_split_max_bits_param = s2;
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
+	// max-constant-size, max-revision-alts and ltl-hoa-max-states are gone:
+	// the first two changed what a command answers (a value given up for
+	// its size, a preference tier dropped from a revision) without being a
+	// time or memory limit, and the third had no effect. The api has no
+	// setter or getter of them, count_limits() no entry, the option
+	// registry no option, and their variables are not read (a garbage value
+	// is no error).
+	template <typename A>
+	static constexpr bool has_removed_caps =
+		requires { A::set_max_constant_size(size_t{ 2 }); }
+		|| requires { A::get_max_constant_size(); }
+		|| requires { A::set_max_revision_alts(size_t{ 2 }); }
+		|| requires { A::get_max_revision_alts(); }
+		|| requires { A::set_ltl_hoa_max_states(size_t{ 2 }); }
+		|| requires { A::get_ltl_hoa_max_states(); };
+
+	TEST_CASE("the options that capped a result are on no surface") {
+		CHECK_FALSE( has_removed_caps<tau_api> );
+		for (const char* name : { "max_constant_size", "max_revision_alts",
+			"ltl_hoa_max_states" })
+		{
+			for (const auto& l : tau_api::count_limits())
+				CHECK( std::string(l.name) != name );
+		}
+		for (const char* option : { "max-constant-size",
+			"max-revision-alts", "ltl-hoa-max-states" })
+		{
+			CHECK_FALSE( idni::options().set_text(option, "3")
+				.has_value() );
+			CHECK_FALSE( idni::options().get_text(option).has_value() );
+		}
+		CHECK( load_env_with("TAU_MAX_CONSTANT_SIZE", "abc") );
+		CHECK( load_env_with("TAU_MAX_REVISION_ALTS", "abc") );
+		CHECK( load_env_with("TAU_LTL_HOA_MAX_STATES", "abc") );
 	}
 
 	// A limit reached is no verdict, so nothing is memoized under it: the
@@ -950,13 +961,10 @@ TEST_SUITE("Tau API - runtime limits") {
 
 	TEST_CASE("interpreter statics") {
 		const size_t sw = interpreter<node_t>::spec_size_warn_threshold;
-		const size_t ra = interpreter<node_t>::max_revision_alts;
 		const size_t gm = interpreter<node_t>::gc_min_size;
 		const double gf = interpreter<node_t>::gc_growth_factor;
 		tau_api::set_spec_size_warn(4096);
 		CHECK( interpreter<node_t>::spec_size_warn_threshold == 4096 );
-		tau_api::set_max_revision_alts(3);
-		CHECK( interpreter<node_t>::max_revision_alts == 3 );
 		tau_api::set_gc_min_size(512);
 		CHECK( interpreter<node_t>::gc_min_size == 512 );
 		tau_api::set_gc_growth_factor(2.5);
@@ -964,7 +972,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			== doctest::Approx(2.5) );
 		CHECK( tau_api::get_gc_growth_factor() == doctest::Approx(2.5) );
 		interpreter<node_t>::spec_size_warn_threshold = sw;
-		interpreter<node_t>::max_revision_alts = ra;
 		interpreter<node_t>::gc_min_size = gm;
 		interpreter<node_t>::gc_growth_factor = gf;
 	}
@@ -1161,7 +1168,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		check(&tau_api::set_max_consistency_subsets,
 			&max_consistency_subsets_param);
 		check(&tau_api::set_max_cover_products, &max_cover_products_param);
-		check(&tau_api::set_ltl_hoa_max_states, &ltl_hoa_max_states_param);
 		check(&tau_api::set_ltl_ctl_star_tableau_max_states,
 			&ltl_ctl_star_tableau_max_states_param);
 		check(&tau_api::set_ltl_max_refinement_rounds,

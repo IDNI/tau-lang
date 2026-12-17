@@ -324,12 +324,6 @@ struct api {
 	 */
 	static void set_spec_size_warn(size_t n);
 	/**
-	 * @brief Cap the revision alternatives kept per specification part,
-	 * dropping middle preference tiers with a warning; 0 = unlimited
-	 * (default).
-	 */
-	static void set_max_revision_alts(size_t n);
-	/**
 	 * @brief The played steps a run keeps for its revisions: an update
 	 * that reads an older step performs no update; 0 = every step,
 	 * default 32.
@@ -352,10 +346,6 @@ struct api {
 	 * expansion has no effect; the expansion is not capped. Default 0.
 	 */
 	static void set_max_cover_products(size_t n);
-	/** @brief Set the largest region of fresh values, in tree nodes, the
-	 * solver keeps across the steps of a run; past it values come from the
-	 * general solver. Default 0 = unlimited. */
-	static void set_max_constant_size(size_t n);
 	/**
 	 * @brief Set the deprecated synthesis algorithm choice
 	 * (`ltl_algorithm_param`); default `"auto"`, and the empty string
@@ -376,11 +366,6 @@ struct api {
 	 * @return An error for any other word, which leaves the mode as it was.
 	 */
 	static result<void> set_ltl_propositions(const std::string& mode);
-	/**
-	 * @brief No effect (`ltl_hoa_max_states_param`): a garbled state count
-	 * of an `ltlsynt` HOA is one above the length of its text.
-	 */
-	static void set_ltl_hoa_max_states(size_t n);
 	/**
 	 * @brief Cap on the states of the tableau that decides a CTL* `E`
 	 * asked at several steps (`ltl_ctl_star_tableau_max_states_param`);
@@ -575,9 +560,6 @@ struct api {
 	/// The effective updated-spec size warning threshold
 	/// (default and 0 = off).
 	static size_t get_spec_size_warn();
-	/// The effective revision alternatives cap per spec part
-	/// (default and 0 = unlimited).
-	static size_t get_max_revision_alts();
 	/// The effective number of played steps a run keeps for its
 	/// revisions (default 32, 0 = every step).
 	static size_t get_revision_history_steps();
@@ -590,17 +572,12 @@ struct api {
 	/// The effective oracle's mixed-type coverage cap
 	/// (default 256, 0 = unlimited).
 	static size_t get_max_cover_products();
-	/// The effective fresh-value region cap, in tree nodes
-	/// (default 0 = unlimited).
-	static size_t get_max_constant_size();
 	/// The effective deprecated synthesis algorithm choice (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
-	/// The value `set_ltl_hoa_max_states` stores, which nothing reads.
-	static size_t get_ltl_hoa_max_states();
 	/// The effective CTL* E tableau state cap (default 64, 0 = unlimited).
 	static size_t get_ltl_ctl_star_tableau_max_states();
 	/// The effective ABA-oracle refinement round cap
@@ -1427,9 +1404,8 @@ struct api {
 	/// @return A map from variable names (or trefs/htrefs) to their
 	///         solution values, ordered by name for strings and by
 	///         `subtree_less` on the trees for trefs and htrefs, or a
-	///         structured error (code::unsat alone when no solution exists;
-	///         code::solver_error beside it when a value passed
-	///         max-constant-size) on failure.
+	///         structured error (code::unsat alone when no solution exists)
+	///         on failure.
 	static result<std::map<std::string, std::string>> solve(
 		const std::string& formula,
 		solver_mode mode = solver_mode::general);

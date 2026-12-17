@@ -888,16 +888,12 @@ TEST_SUITE("Execution") {
 		CHECK( spec_size < 1000 );
 	}
 
-	// --max-revision-alts: the runtime cap keeps the strongest prefix and
-	// the newest last-resort clause of a revised part and the run still
-	// completes on the same conflicting-update workload.
-	TEST_CASE("u[t] = i1[t]: max_revision_alts cap") {
-		struct cap_guard {
-			~cap_guard() {
-				interpreter<node_t>::max_revision_alts = 0;
-			}
-		} guard;
-		interpreter<node_t>::max_revision_alts = 2;
+	// Every preference tier of a revised part is kept: no option drops
+	// one, since a dropped tier makes the run play another program. On
+	// this conflicting-update workload one update clause appends a
+	// last-resort alternative (1 -> 2), and the run keeps both through
+	// its eight steps.
+	TEST_CASE("u[t] = i1[t]: every revision alternative is kept") {
 		auto spec = spec_or_fail("u[t] = i1[t] && i2[t] & o1[t]' = 0.");
 		strings i1_values = { "F", "o1[t] = 0", "F", "o1[t] = i2[t]'",
 			"F", "o1[t] = 0", "F", "F" };
@@ -912,77 +908,12 @@ TEST_SUITE("Execution") {
 		ctx.add_output("o1", tau_type_id<node_t>(), o1);
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 8);
-		CHECK( maybe_i.has_value() );
+		REQUIRE( maybe_i.has_value() );
 		CHECK( o1->get_values().size() == 8 );
+		size_t max_alts = 0;
 		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			CHECK( alts.size() <= 2 );
-	}
-
-	// interpreter.tmpl.h:1470-1492 -- the dedup + max_revision_alts
-	// trim WARNING body. Runs the IDENTICAL spec and i1/i2 sequence as
-	// the pinned "max_revision_alts cap" case below (copied verbatim,
-	// including the i2[t] gate that keeps o1[t] free wherever i2
-	// disagrees) TWICE: once with the cap disabled (0 == unlimited) as
-	// a growth guard, and once with a cap tight enough to be exceeded
-	// by that growth. Measured (not merely predicted): on this concrete
-	// stream history only ONE of the update clauses actually appends a
-	// last-resort alternative in-process (1 -> 2); the later, distinct
-	// "o1[t] = i2[t]'" and repeated "o1[t] = 0" updates do not add a
-	// third (they either get absorbed as already-implied for the live
-	// alternative set at that point, or dedup against it) -- so the
-	// uncapped pass lands on max_alts == 2, not 3. Growing to 3 would
-	// need a further update that conflicts with BOTH the running
-	// always-alternative AND the already-appended last-resort clause
-	// under this exact history, which this sequence does not produce.
-	// A cap of 2 is therefore never exceeded by any single revision
-	// call and the trim body never runs; cap == 1 IS exceeded by the
-	// one revision call that grows 1 -> 2 (2 > 1), so that pass
-	// exercises the trim, keeping the first max_revision_alts - 1 = 0
-	// alternatives plus the newest clause, landing on exactly 1.
-	TEST_CASE("u[t] = i1[t]: max_revision_alts cap trim") {
-		// RAII restore: run_with_cap's REQUIRE can throw past a
-		// trailing plain-assignment restore, leaking the cap into
-		// every later case -- restore unconditionally in ~dtor
-		// instead, matching the cap_guard pattern above.
-		struct cap_guard {
-			size_t saved = interpreter<node_t>::max_revision_alts;
-			~cap_guard() {
-				interpreter<node_t>::max_revision_alts = saved;
-			}
-		} guard;
-		auto run_with_cap = [&](size_t cap) {
-			interpreter<node_t>::max_revision_alts = cap;
-			auto spec = spec_or_fail(
-				"u[t] = i1[t] && i2[t] & o1[t]' = 0.");
-			strings i1_values = { "F", "o1[t] = 0", "F",
-				"o1[t] = i2[t]'", "F", "o1[t] = 0", "F", "F" };
-			strings i2_values = {
-				"F", "F", "T", "F", "F", "T", "F", "F"
-			};
-			io_context<node_t> ctx;
-			auto i1 = std::make_shared<vector_input_stream>(
-				i1_values);
-			auto i2 = std::make_shared<vector_input_stream>(
-				i2_values);
-			auto o1 = std::make_shared<vector_output_stream>();
-			auto u  = std::make_shared<vector_output_stream>();
-			ctx.add_input( "i1", tau_type_id<node_t>(), i1);
-			ctx.add_input( "i2", tau_type_id<node_t>(), i2);
-			ctx.add_output("o1", tau_type_id<node_t>(), o1);
-			ctx.add_output("u",  tau_type_id<node_t>(), u);
-			auto maybe_i = run<node_t>(spec, ctx, 8);
-			REQUIRE( maybe_i.has_value() );
-			size_t max_alts = 0;
-			for (const auto& [alts, _]
-					: maybe_i.value().original_spec)
-				max_alts = std::max(max_alts, alts.size());
-			return max_alts;
-		};
-		size_t uncapped_max_alts = run_with_cap(0); // growth guard
-		size_t capped_max_alts   = run_with_cap(1); // trim proof
-		CHECK( uncapped_max_alts == 2 );
-		CHECK( capped_max_alts == 1 );
-		CHECK( capped_max_alts < uncapped_max_alts );
+			max_alts = std::max(max_alts, alts.size());
+		CHECK( max_alts == 2 );
 	}
 
 	// The gc knobs must never change observable behavior: an
@@ -992,8 +923,7 @@ TEST_SUITE("Execution") {
 	TEST_CASE("gc knobs preserve semantics") {
 		// RAII restore: run_with's REQUIRE can throw past a trailing
 		// plain-assignment restore, leaking both knobs into every
-		// later case -- restore unconditionally in ~dtor instead,
-		// matching the cap_guard pattern above.
+		// later case -- restore unconditionally in ~dtor instead.
 		struct gc_guard {
 			size_t saved_min = interpreter<node_t>::gc_min_size;
 			double saved_gf = interpreter<node_t>::gc_growth_factor;
@@ -1828,14 +1758,11 @@ TEST_SUITE("overlap tests of tau values") {
 			std::make_shared<vector_input_stream>(inputs));
 		auto o1 = std::make_shared<vector_output_stream>();
 		ctx.add_output("o1", tau_type_id<node_t>(), o1);
-		const size_t saved = max_constant_size;
-		max_constant_size = 0;
 		check_overlap_bdd = check;
 		overlap_intersections_built = overlap_bdd_decisions
 			= overlap_bdd_disagreements = 0;
 		auto maybe_i = run<node_t>(spec, ctx, inputs.size() + 1);
 		check_overlap_bdd = false;
-		max_constant_size = saved;
 		CHECK( maybe_i.has_value() );
 		return { o1->get_values(), overlap_intersections_built,
 			overlap_bdd_decisions, overlap_bdd_disagreements };

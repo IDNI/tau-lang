@@ -166,13 +166,12 @@ add_repl_test(ltl_env-decompose_set_get
 add_env_error_test(ltl_env-decompose_garbage_is_an_error
 	TAU_LTL_DECOMPOSE=maybe)
 
-# ltl-hoa-max-states decides nothing: below the states of this arena, the
-# data game still reads it and decides. The formula needs the data game: one
-# whose propositions are independent, such as F (o1[t] = 0), is decided by
-# its abstraction and builds no game.
-add_repl_test(ltl_env-hoa_state_cap_decides_nothing
-	"realizable G F (o1[t] = i1[t]). set ltl-hoa-max-states 1. realizable G F (o1[t] = i1[t])."
-	"REALIZABLE \\(data game\\).*ltl-hoa-max-states: *1.*\\[ltl_aba\\] REALIZABLE \\(data game\\)"
+# No state count of an ltlsynt strategy decides what the data game reads.
+# The formula needs the data game: one whose propositions are independent,
+# such as F (o1[t] = 0), is decided by its abstraction and builds no game.
+add_repl_test(ltl_env-hoa_state_count_decides_nothing
+	"realizable G F (o1[t] = i1[t])."
+	"REALIZABLE \\(data game\\)"
 	NO_TRACE FAIL_REGEX "malformed state count|UNKNOWN"
 	REQUIRES ltlsynt)
 
@@ -263,23 +262,12 @@ add_repl_test(ltl_env-qlt_const_output_max_flag
 # a REPL option and a TAU_* environment variable. The variable shows through
 # `get` when the flag is absent, the flag wins when both are given, and a
 # garbage value is an error.
-add_repl_test(ltl_env-hoa_max_states_env_is_the_fallback
-	"get ltl-hoa-max-states" "ltl-hoa-max-states: *7" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_HOA_MAX_STATES=7)
-add_repl_test(ltl_env-hoa_max_states_flag_beats_env
-	"get ltl-hoa-max-states" "ltl-hoa-max-states: *9" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_HOA_MAX_STATES=7 FLAGS --ltl-hoa-max-states 9)
-add_env_error_test(ltl_env-hoa_max_states_garbage_is_an_error
-	TAU_LTL_HOA_MAX_STATES=abc)
 add_repl_test(ltl_env-ctl_star_tableau_max_states_env_is_the_fallback
 	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *5" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES=5)
 add_repl_test(ltl_env-ctl_star_tableau_max_states_flag_beats_env
 	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *9" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES=5 FLAGS --ltl-ctl-star-tableau-max-states 9)
-add_repl_test(ltl_env-hoa_max_states_flag_rejects_garbage
-	"get ltl-hoa-max-states" "does not take the value.*name=ltl-hoa-max-states" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-hoa-max-states abc)
 # ltl-guard-max-cubes is gone, and so is its variable: nothing reads it.
 add_repl_test(ltl_env-guard_max_cubes_env_is_not_read "sat T" ": T" NO_TRACE
 	ENV TAU_LTL_GUARD_MAX_CUBES=abc
