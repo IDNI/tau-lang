@@ -114,3 +114,31 @@ add_repl_test(sat_lookback_inputs-control_realizable_output_3_back
 add_sat_lookback_test(control_output_3_back "sat F(o1[t-3]:bv[1] = 1)" T)
 add_sat_lookback_test(control_output_twenty_back_predicts_input
 	"sat sometimes o1[t-20]:bv[1] = i1[t]:bv[1]" F)
+
+# The step guard of a lookback k is driven by one linear nesting of k X's.
+# It used to be one X^i chain for each i < k, quadratic in k and read by the
+# skeleton and the data game alike. The text itself is pinned by the unit
+# test "the step guard of a lookback is driven by one nesting"; the case
+# below only keeps a long lookback quick end to end (the time was not
+# measured against the parent). The answer is the same at every k (the
+# output can hold 1 forever). The controls keep a small lookback, and an
+# input that the system cannot make 1.
+add_repl_test(sat_lookback_inputs-realizable_output_640_back_is_quick
+	"realizable G F (o1[t-640]:bv[1] = 1)" "%1: T[\r\n]"
+	NO_TRACE TIMEOUT 45 FAIL_REGEX "${_sat_lookback_quick_fail}"
+	REQUIRES ltlsynt bv)
+add_repl_test(sat_lookback_inputs-control_realizable_output_3_back_always_eventually
+	"realizable G F (o1[t-3]:bv[1] = 1)" "%1: T[\r\n]"
+	NO_TRACE TIMEOUT 30 FAIL_REGEX "${_sat_lookback_quick_fail}"
+	REQUIRES ltlsynt bv)
+add_repl_test(sat_lookback_inputs-control_realizable_input_3_back_not_forced
+	"realizable G F (i1[t-3]:bv[1] = 1)" "%1: F[\r\n]"
+	NO_TRACE TIMEOUT 30 FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|UNKNOWN|%1: T"
+	REQUIRES ltlsynt bv)
+# A Devel build is slower, as for the 800-step case above.
+if(CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$"
+		AND TEST test_repl-sat_lookback_inputs-realizable_output_640_back_is_quick)
+	set_tests_properties(
+		test_repl-sat_lookback_inputs-realizable_output_640_back_is_quick
+		PROPERTIES TIMEOUT 120)
+endif()
