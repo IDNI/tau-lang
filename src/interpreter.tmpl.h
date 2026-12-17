@@ -11439,14 +11439,21 @@ std::string interpreter<node>::current_spec() const {
 	// The running spec substitutes the values played at its fixed steps
 	// at every step, as the `this` stream quotes it; a fixed step the run
 	// has played is reported with its value, not as still open.
+	// The text is for the user and reads back: it prints the types its
+	// text needs (print_read_back_types_scope), set once the formula is
+	// built, as building it may order by the untyped text.
 	if (original_spec.empty()) {
-		if (tref fm = provider_spec_fm<node>(provider_))
-			return TAU_TO_STR(with_played_values(fm));
+		if (tref fm = provider_spec_fm<node>(provider_)) {
+			const tref played = with_played_values(fm);
+			print_read_back_types_scope read_back;
+			return TAU_TO_STR(played);
+		}
 		return "T.";
 	}
 	// IN-M2: a multi-alternative part is executed as its first solvable
 	// alternative, so once a step has chosen, report the chosen ones.
 	tref combined = unsqueeze_always(with_played_values(chosen_spec_fm()));
+	print_read_back_types_scope read_back;
 	return TAU_TO_STR(combined);
 }
 

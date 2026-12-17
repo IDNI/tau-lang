@@ -5889,7 +5889,11 @@ It is off by default.
 
 * `print-types`: Can be on/off. When on, every variable and constant whose
 type is not `tau` is printed with its type (`x:bv[8]^y:bv[8]`), as unsat
-cores always are. It is off by default.
+cores always are. It is off by default; off, a result the REPL prints (a
+history entry, a subformula) still prints the type of the first free
+variable that is not `tau` of each atom, and of a term printed whole, whose
+text carries no type otherwise (`x:bv[8]^y`), so the text reads back with
+that type.
 
 * `charvar`: Can be on/off. Controls usage of character variables in the
 REPL. It is on by default.

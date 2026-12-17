@@ -120,7 +120,7 @@ add_repl_test(history_ref_in_formula-whole_argument_term "ab cd. n %1."
 # command is not, in either direction.
 add_repl_test(line_commands_apart-free_variable_widths
 	"normalize x:bv[3] = 1. normalize x:bv[8] * y:bv[8] = 1"
-	"%2: \\(x\\*y\\)' = 0"
+	"%2: \\(x:bv\\[8\\]\\*y\\)' = 0"
 	FAIL_REGEX "Incompatible type information|${TAU_REPL_DEFAULT_FAIL_REGEX}")
 add_repl_test(line_commands_apart-earlier_type_not_taken
 	"sat x:bv[1] = 0. valid x = 0 || x = 1"

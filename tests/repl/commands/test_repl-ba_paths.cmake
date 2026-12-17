@@ -264,12 +264,12 @@ add_repl_test(ba_paths-tau_constant_indexed_recurrence_without_base_case
 # infinite, so an excluded point does not keep the quantifier.
 add_repl_test(ba_paths-qlt_qelim_several_lower_bounds
 	"qelim ex x:qlt (y:qlt < x && w:qlt < x && x < z:qlt && x != {1}:qlt)"
-	"%1[^\r\n]*: y < z && w < z" NO_TRACE FAIL_REGEX "ex b")
+	"%1[^\r\n]*: y:qlt < z && w:qlt < z" NO_TRACE FAIL_REGEX "ex b")
 # with every bound closed and one upper bound the single-point case is
 # exact: the point z must not be the excluded 1 unless the interval is wider
 add_repl_test(ba_paths-qlt_qelim_closed_bounds_keep_the_point
 	"qelim ex x:qlt (y:qlt <= x && w:qlt <= x && x <= z:qlt && x != {1}:qlt)"
-	"%1[^\r\n]*: z !< w && z !< y && \\(z != \\{ 1 \\}:qlt \\|\\| y < z && w < z\\)[\r\n]" NO_TRACE
+	"%1[^\r\n]*: z:qlt !< w && z:qlt !< y && \\(z != \\{ 1 \\}:qlt \\|\\| y:qlt < z && w:qlt < z\\)[\r\n]" NO_TRACE
 	FAIL_REGEX "ex b|Error")
 # qlt eliminates one variable at a time; a binder of another variable at the
 # top of the conjuncts it reads is one of them, not that variable's
