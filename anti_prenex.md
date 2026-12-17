@@ -403,7 +403,8 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `order` | the global order (§1), the same for every component and every call — free variables on top, the innermost block at the **bottom** |
 | `prio` | variable priority. inner → **higher** rank; within a component the non-arithmetic variables rank outermost (§5) — read by `EXPAND`'s disjunct key, `DECOMPOSE_ARMS`'s choice among a pin atom's pinned variables, and `FOLD_DECIDED`'s probe variable |
 | `subsume_max` | threshold on a clause's negative count, above which `SUBSUME_NEGATIVES` (finite method only) skips its O3 scan. `K = 32`. Free to tune: subsumption costs no precision, so neither taint nor flush attaches (cache scope, below) |
-| `qbf_node_max` | node budget for the BDD sweep of `DECIDE_FINITE` — peak live nodes of ONE sweep, checked by allocation high-water mark — past which it falls back to `ASK`. `K′ = 2²⁵` |
+| `qbf_node_max` | node budget for the BDD sweep of `DECIDE_FINITE` — peak live nodes of ONE sweep, checked by allocation high-water mark — past which the sweep gives up and the solver decides alone (§7). `K′ = 2²⁵` |
+| `solver_turns` | the lengths of the solver's first turns in `DECIDE_FINITE` (§7): `100 ms, 1 s, 10 s, 60 s`. Past the list a turn is six times the one before it. An EMPTY list gives the solver no turn before the sweep gave up. Read BARE from the process-wide defaults. Precision and time, never soundness: both engines are exact, so neither taint nor flush attaches |
 | `qbf_open_node_max` | node budget for the BDD sweep of `DECIDE_FINITE_OPEN`, counted as `qbf_node_max`'s, past which the open query re-wraps undecided, no `ASK` posed. An open query only detects: the enclosing block that closes the re-wrap decides it — at the top level `DECIDE_LEFTOVERS` (§3) closes it once more, with the units beside it — so a smaller budget here spares work that block repeats. `2²⁰` |
 | `case_max` | threshold on a case pin's branch count, above which the case witness (`TRY_CASE_WITNESS`, `TRY_WITNESS_DEEP`) declines — each branch copies the surrounding spine, repaid only by the deleted binder; past it the conjunct is left to the decomposition and `EXPAND` (§6). `K″ = 16`. Phase 2's `TRY_WITNESS_DEEP` predates any ctx and reads the constant `K″` bare |
 | `accept_growth` | growth factor of the per-component SIZE ACCEPTANCE (§5): a component push whose result exceeds `max(γ·\|input\|, accept_floor)` is discarded for the re-wrapped input (inv. 3). `γ = 16`. Neither taint nor flush attaches (cache scope, below) |
@@ -481,12 +482,13 @@ construction history — save what the joins read from the facets `neg` and
 call or an earlier one; an entry may differ by that, never in meaning — and
 every BDD is built under the one global order
 (§1), so a BDD-valued entry — `push_memo`, `elim_memo`, `cof_memo`, `term_of_memo` — holds
-in every call. Seven knobs sit in no key — the solver configuration,
-`qbf_node_max`, `qbf_open_node_max`, `accept_growth`, `accept_floor`,
-`expand_case_max` and the call's `time_limit` — and are handled three ways.
+in every call. Eight knobs sit in no key — the solver configuration,
+`qbf_node_max`, `qbf_open_node_max`, `solver_turns`, `accept_growth`,
+`accept_floor`, `expand_case_max` and the call's `time_limit` — and are
+handled three ways.
 TAINT: a computation that hit a budget — a
-`qbf_node_max` sweep abandoned to `ASK` that ended
-`unknown`, or a `qbf_open_node_max` sweep that stopped, ONE source per
+`DECIDE_FINITE` in which the solver and the sweep both gave up,
+or a `qbf_open_node_max` sweep that stopped, ONE source per
 stopped sweep, so an open query whose one
 projection serves both closings counts once — or an `ASK` cut off before
 its decision ended (§7), ONE source per cut-off — returns its result (sound,
@@ -505,10 +507,12 @@ changes; a `push_memo`/`elim_memo` entry that embedded a genuine solver
 `unknown` stays sound (inv. 3) yet blind to a stronger solver, so both are
 flushed with it. NEITHER for the acceptance pair: its verdict is re-derived
 outside every cache (§5) and acts only by re-wrapping a formula that later
-keys contain, so a re-tuned γ or floor re-judges the same pushes. `qbf_memo`
+keys contain, so a re-tuned γ or floor re-judges the same pushes. NEITHER
+for `solver_turns`: both engines are exact, so the list moves which one
+answers and when, never the answer. `qbf_memo`
 is exempt from every flush: `DECIDE_FINITE` and `DECIDE_FINITE_OPEN` record
 there only verdicts their own BDD sweeps produced — mathematical truths —
-while verdicts from `DECIDE_FINITE`'s `ASK` fallback live in `solver_memo`
+while verdicts from `DECIDE_FINITE`'s `ASK` live in `solver_memo`
 under that table's flush rule. TAINT for the
 time limit too: a check point past it takes the graceful exit beside it
 (§3) and increments `taint_count` each time, so no `push_memo`/`elim_memo`
@@ -3375,10 +3379,16 @@ SOLVE_ARITHMETIC(clause, X, ctx):                     // the solver path
 ```
 
 ```
-ASK(q, ctx[, LINEAR]) → sat | unsat | unknown:
+ASK(q, ctx[, LINEAR][, turn t]) → sat | unsat | unknown | out of time:
     // A query from DECIDE_FINITE holds no arithmetic beyond LINEAR (§1) and
     // comes with LINEAR: the owner decides it by its decision for LINEAR
     // content where it declares one, else by its closed decision.
+    // With a TURN t (DECIDE_FINITE) the decision ends by t as well. A
+    // decision cut off within a turn, other than at the call's deadline,
+    // answers `out of time`: an ordinary event, not a cut-off — nothing is
+    // recorded, nothing tainted, no message kept. The caller is told
+    // whether the algebra's own bound ended it. Only a call with a turn
+    // answers `out of time`.
     // Key = q in FINISH_TERMS' spelling, then FUSE_CONSTANTS' (§3), its
     // binder ids canonicalised:
     // alpha-variants collide across components, blocks, runs, and the two
@@ -3395,6 +3405,8 @@ ASK(q, ctx[, LINEAR]) → sat | unsat | unknown:
         decision ⇒ unknown; it ends by the call's deadline or by the
         algebra's own bound, whichever comes first, wherever the
         algebra can bound it
+    if the decision was cut off within a turn, and not at the call's
+            deadline: return out of time
     if the decision was cut off:          // its time ran out, or the process
                                           //   deciding it failed
         // No verdict on k: another route, or a call with more time, may
@@ -3734,10 +3746,9 @@ FINITE_TIER2(clause, X, ctx) → formula:
     // Tier 2 — two or more negatives in every DNF clause (several negative
     // conjuncts, or a nested tree's non-literal members), a swallowed
     // binder unit, or a LINEAR conjunct. NP-complete even closed, so
-    // the ladder inside the tier is by representation cost (inv. 8): one
-    // shared BDD sweep, then the solver on a closed query (inside
-    // DECIDE_FINITE), then
-    // surrender — never the 2^k formula expansion. A negative tree blasts
+    // the tier never expands the formula 2^k ways: on a closed query the
+    // solver and one shared BDD sweep take turns (inside DECIDE_FINITE),
+    // then surrender. A negative tree blasts
     // as written: BIT_BLAST is compositional.
     // ONE QUERY PER PART. A query needs only what its non-positive
     // material touches: split the clause by PARTS (§6) over ALL its
@@ -3937,30 +3948,55 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
     // the honest exponential (inv. 8) behind ctx.qbf_node_max. LINEAR content
     // mixes them: a carry or a comparison stays one bit wide in slice-major
     // order, while a shift by k and a constant multiplier or divisor c widen
-    // the sweep by about 2ᵏ and c — what the guard estimates (§9). Past the
-    // budget, ASK: sweep and solver blow up on different instances — a
-    // complementary fallback. q holds no arithmetic beyond LINEAR, so ASK
-    // poses the owner's decision for LINEAR content.
+    // the sweep by about 2ᵏ and c — what the guard estimates (§9).
+    // TWO ENGINES decide q, and they blow up on different instances: the
+    // sweep, and ASK — q holds no arithmetic beyond LINEAR, so ASK poses
+    // the owner's decision for LINEAR content. They TAKE TURNS, the solver
+    // first: where it can answer at all it mostly answers at once.
+    //   solver turn i:  ctx.solver_turns[i]; past the list, six times
+    //                   turn i−1; the algebra's own bound (§3) ends a
+    //                   turn that would pass it, and that turn is its last
+    //   sweep slice i:  five times solver turn i
+    // A solver turn is one ASK, begun afresh: a decision cannot be
+    // resumed. The sweep is ONE sweep, which keeps its state from slice to
+    // slice. An engine GIVES UP when it cannot answer: the solver on an
+    // `unknown`, or after its last turn; the sweep at ctx.qbf_node_max.
+    // The other then runs on alone — the sweep to its end or its budget,
+    // the solver for one ASK under the algebra's own bound.
     k ← CANONICALISE_BINDER_IDS(FUSE_CONSTANTS(FINISH_TERMS(q)))   // ASK's key
     if ctx.qbf_memo[k] exists: return ctx.qbf_memo[k]
     if ctx.solver_memo[k] = sat:   return T   // constant before exponential
-    if ctx.solver_memo[k] = unsat: return F   //   (inv. 8): a verdict from an
-                                              //   earlier budget fallback
-                                              //   decides without re-running
-                                              //   the sweep; a cached
-                                              //   `unknown` stays a miss —
-                                              //   the sweep may still succeed
-    r ← the BDD sweep over BIT_BLAST(q), budgeted by ctx.qbf_node_max
-    if r ∈ {T, F}: ctx.qbf_memo[k] ← r ; return r    // mathematical truth —
+    if ctx.solver_memo[k] = unsat: return F   //   (inv. 8): an earlier
+                                              //   verdict decides without
+                                              //   either engine; a cached
+                                              //   `unknown` means the
+                                              //   solver gave up on k
+    solver ← gave up if ctx.solver_memo[k] = unknown, else in play
+    turns ← solver in play and ctx.solver_turns is not empty
+                                     // no turns: the sweep first, the solver
+                                     //   after it gave up
+    S ← the BDD sweep over BIT_BLAST(q), budgeted by ctx.qbf_node_max,
+        not yet begun
+    for i = 0, 1, …:
+        if turns:
+            a ← ASK(q, ctx, LINEAR, turn i)          // cached in solver_memo
+            sat ⇒ return T ; unsat ⇒ return F        //   under ITS flush rule
+            unknown, or out of time at the algebra's own bound ⇒
+                solver gave up ; turns ← no
+        run S on — for slice i while there are turns, to its end otherwise
+        if S ended with r ∈ {T, F}:
+            ctx.qbf_memo[k] ← r ; return r           // mathematical truth —
                                                      //   never flushed (§1)
-    ASK(q, ctx, LINEAR):                             // cached in solver_memo
-                 sat ⇒ return T, unsat ⇒ return F,
-                 unknown ⇒ ctx.taint_count ← ctx.taint_count + 1 ; return unknown
-                                                     //   under ITS flush rule;
-                                                     //   the budget bound and
-                                                     //   nothing decided: a
-                                                     //   taint source (§1,
-                                                     //   cache scope)
+        if the budget stopped S:                     // the sweep gave up
+            if solver in play:
+                a ← ASK(q, ctx, LINEAR)              // alone, no turn
+                sat ⇒ return T ; unsat ⇒ return F
+            break
+    // Both gave up, nothing decided: a taint source (§1, cache scope). If
+    // the algebra's own bound ended the solver's last turn, the algebra's
+    // message of it is kept now, as ASK keeps a cut-off's (§3). A check
+    // point that stops the call ends the loop wherever it stands (§3).
+    ctx.taint_count ← ctx.taint_count + 1 ; return unknown
 ```
 
 ```
@@ -4069,7 +4105,7 @@ inside it.
 | `DECIDE_LEFTOVERS` (§3) | no recursion edge: one walk of the result's formula level, then one closed decision per closed unit, one `DECIDE_FINITE` or `DECIDE_FINITE_OPEN` per group of units and one ground decision per piece; it never re-enters the push |
 | `FUSE_CONSTANTS` (§3) | no recursion edge: one walk over the plain terms it is handed, each node once; an atom it rebuilds passes the construction hooks, and it never re-enters the push |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
-| `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max` |
+| `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass and one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max`; the solver's turns in between are each one bounded `ASK`, and at the algebra's own bound they end |
 | `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`; no `ASK` |
 | `PROCESS_ALL_BLOCKS` | one post-order pass over a finite tree; each run is eliminated once |
 | §5 size acceptance | no recursion edge: the test runs on a COMPLETED component push and only replaces its result by a re-wrap (inv. 3) |
