@@ -33,6 +33,17 @@ add_repl_test(def_redefinition-replaces_body "f(x) := x. f(x) := x'. n f(a) = a"
 add_repl_test(def_redefinition-keeps_index "f(x) := x. f(x) := x'" "\\[1\\] f\\(x\\) := x'" FAIL_REGEX "\\[2\\] [a-z]|Error")
 add_repl_test(def_redefinition-one_listed "f(x) := x. g(x) := T. f(x) := x'. defs"
 	"\\[1\\] f\\(x\\) := x'.*\\[2\\] g" FAIL_REGEX "\\[3\\] [a-z]|Error")
+# A predicate redefined as a function, or a function as a predicate, is one
+# head: the later definition replaces the earlier one, though one head is
+# registered wrapped as a formula and the other as a term.
+add_repl_test(def_redefinition-predicate_as_function
+	"p(x) := x = 0. p(x) := x. defs"
+	"Definitions:[\r\n]+ +\\[1\\] p\\(x\\) := x\\.[\r\n]"
+	FAIL_REGEX "\\[2\\] p|Error")
+add_repl_test(def_redefinition-function_as_predicate
+	"p(x) := x. p(x) := x = 0. defs"
+	"Definitions:[\r\n]+ +\\[1\\] p\\(x\\) := x = 0"
+	FAIL_REGEX "\\[2\\] p|Error")
 
 # A specification's own definition of a head is nearer to its calls than the
 # session's, so it wins there.
