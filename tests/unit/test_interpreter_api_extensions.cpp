@@ -984,6 +984,35 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		CHECK(after.size() < before.size());
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
+	// A run the data game plays keeps its constraints in the strategy, so
+	// the interpreter has no step spec of its own. Listing no admissible
+	// output for it said that the run has none, while the strategy
+	// answers at every step.
+	TEST_CASE("[IAX-PWR-18] admissible_outputs of a data game run is refused, "
+		"not empty" * doctest::skip(!ltlsynt_available()))
+	{
+		auto i = make("(sometimes o1[t]:bv[1] = 0) && "
+			"(sometimes o1[t]:bv[1] = 1).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->plays_data_game());
+		auto admissible = i->admissible_outputs(10);
+		CHECK_FALSE(admissible.has_value());
+		CHECK(report_text(admissible).find("strategy's choice")
+			!= std::string::npos);
+		// the run itself still answers
+		CHECK(i->step().has_value());
+
+		// a run the solver plays keeps its admissible outputs
+		auto solved = make("(always o2[t]:bv[1] = 1).");
+		REQUIRE(solved.has_value());
+		REQUIRE_FALSE(solved->plays_data_game());
+		auto kept = solved->admissible_outputs(10);
+		REQUIRE_MESSAGE(kept.has_value(), report_text(kept));
+		CHECK_FALSE(kept.value().empty());
+	}
+#endif
+
 	// IN-M1: the map returned by step N stays readable while the host
 	// feeds step N+1 (the sweep at the start of N+1 pins it), with the gc
 	// knobs forced to sweep on every step.
