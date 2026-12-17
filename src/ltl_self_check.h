@@ -19,6 +19,8 @@
 #include <random>
 #include <string>
 
+#include "global_limits.h"
+
 namespace idni::tau_lang {
 
 namespace self_check_detail {
@@ -141,16 +143,36 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	};
 	if (!whole) switch (op.get_type()) {
 	case tau::wff_neg: return tv_not(sub(0, t));
-	case tau::wff_and: {
-		tv v = tv::t;
-		for (size_t i = 0; i < op.children_size(); ++i)
-			v = tv_and(v, sub(i, t));
-		return v;
-	}
-	case tau::wff_or: {
-		tv v = tv::f;
-		for (size_t i = 0; i < op.children_size(); ++i)
-			v = tv_or(v, sub(i, t));
+	case tau::wff_and: case tau::wff_or: {
+		// The operands of a chain of the same connective, read in order
+		// with no frame per link: a long conjunction nests one node per
+		// conjunct (the normalizer merges every top-level `G` into one
+		// body), and a call of eval per link would overflow the stack.
+		// A link that would be read whole is an operand (as above).
+		const auto kind = op.get_type();
+		const bool conj = kind == tau::wff_and;
+		const bool constants = n.find_top(is_uconst<node>) != nullptr;
+		tv v = conj ? tv::t : tv::f;
+		trefs todo;
+		for (size_t i = op.children_size(); i-- > 0; )
+			todo.push_back(op.child(i));
+		while (!todo.empty()) {
+			poll_limits();
+			tref cur = todo.back();
+			todo.pop_back();
+			const auto& c = tau::get(cur);
+			if (c.child_is(kind) && !(constants
+				&& !c.find_top(is_child_temporal_quantifier<node>)
+				&& reads_free_constant<node>(cur, tr)))
+			{
+				const auto& cop = c[0];
+				for (size_t i = cop.children_size(); i-- > 0; )
+					todo.push_back(cop.child(i));
+				continue;
+			}
+			const tv x = eval<node>(cur, t, tr, memo);
+			v = conj ? tv_and(v, x) : tv_or(v, x);
+		}
 		return v;
 	}
 	case tau::wff_imply: return tv_or(tv_not(sub(0, t)), sub(1, t));
@@ -715,10 +737,24 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		const auto& t = tau::get(n);
 		if (t.child_is(tau::wff_parenthesis)) return judge(t[0].first());
 		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			// a chain of one connective is walked with no frame per
+			// link, as eval_step reads it
 			const bool conj = t.child_is(tau::wff_and);
 			tv v = conj ? tv::t : tv::f;
-			for (size_t k = 0; k < t[0].children_size(); ++k) {
-				const tv x = judge(t[0].child(k));
+			trefs todo;
+			for (size_t k = t[0].children_size(); k-- > 0; )
+				todo.push_back(t[0].child(k));
+			while (!todo.empty()) {
+				poll_limits();
+				tref cur = todo.back();
+				todo.pop_back();
+				const auto& c = tau::get(cur);
+				if (c.child_is(conj ? tau::wff_and : tau::wff_or)) {
+					for (size_t k = c[0].children_size(); k-- > 0; )
+						todo.push_back(c[0].child(k));
+					continue;
+				}
+				const tv x = judge(cur);
 				v = conj ? tv_and(v, x) : tv_or(v, x);
 			}
 			return v;
