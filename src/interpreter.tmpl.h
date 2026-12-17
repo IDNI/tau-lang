@@ -6160,16 +6160,16 @@ static bool pwr_contains_arith_content(tref f) {
 	}) != nullptr;
 }
 
-// Whether the body of the sometimes statement @p st holds at step @p j,
-// read from @p memory: its streams taken at step j, its time constraints
-// evaluated at j and the values in memory put in, it normalizes to T.
-// False when the body nests a temporal operator, reads before step 0 or
-// reads a value not in memory.
+// The body of the sometimes statement @p st taken at step @p j, for a goal
+// counting from step @p start: its streams at step j and its time
+// constraints evaluated at j. nullptr when the body nests a temporal
+// operator, or when j is before @p start or the body reads a step before
+// @p start (a value played before the obligation began, under a
+// specification the obligation was not part of, is no witness of it).
 template <NodeType node>
-static bool sometimes_holds_at(tref st, int_t j,
-	const assignment<node>& memory)
-{
+static tref goal_body_at(tref st, int_t j, int_t start) {
 	using tau = tree<node>;
+	if (j < start) return nullptr;
 	tref body = tau::trim2(st);
 	if (tau::get(body).find_top([](tref n) {
 		const auto& t = tau::get(n);
@@ -6177,12 +6177,12 @@ static bool sometimes_holds_at(tref st, int_t j,
 		const auto nt = t[0].value.nt;
 		return nt == tau::wff_always || nt == tau::wff_sometimes
 			|| sat_needs_ltl_pipeline(nt);
-	})) return false;
+	})) return nullptr;
 	trefs io_vars = tau::get(body).select_top(
 		is_child<node, tau::io_var>);
-	if (get_max_shift<node>(io_vars) > j) return false;
+	if (get_max_shift<node>(io_vars) > j - start) return nullptr;
 	auto at = fm_at_time_point<node>(body, io_vars, j);
-	if (!at.has_value() || !at.value()) return false;
+	if (!at.has_value() || !at.value()) return nullptr;
 	subtree_map<node, tref> ctns;
 	for (tref c : tau::get(at.value()).select_top(
 		is_child<node, tau::constraint>))
@@ -6190,52 +6190,153 @@ static bool sometimes_holds_at(tref st, int_t j,
 			? tau::_T() : tau::_F());
 	tref fm = at.value();
 	if (!ctns.empty()) fm = rewriter::replace<node>(fm, ctns);
+	return fm;
+}
+
+// What a goal body taken at a step (goal_body_at) says after step @p j,
+// with the values of @p memory put in: met (it normalizes to T), waiting
+// (it still reads a stream at a fixed step after j, played later) or not
+// met.
+enum class goal_verdict { met, waiting, not_met };
+
+template <NodeType node>
+static std::pair<goal_verdict, tref> decide_goal_body(tref fm, int_t j,
+	const assignment<node>& memory)
+{
+	using tau = tree<node>;
 	fm = rewriter::replace<node>(fm, memory);
-	if (tau::get(fm).find_top(is_child<node, tau::io_var>)) return false;
-	auto n = normalize_non_temp<node>(fm);
-	return n.has_value() && n.value() && tau::get(n.value()).equals_T();
+	trefs left = tau::get(fm).select_top(is_child<node, tau::io_var>);
+	if (left.empty()) {
+		auto n = normalize_non_temp<node>(fm);
+		return { n.has_value() && n.value()
+			&& tau::get(n.value()).equals_T()
+				? goal_verdict::met : goal_verdict::not_met, fm };
+	}
+	// A stream at a fixed later step is played later; any other value
+	// missing from memory never comes.
+	for (tref v : left)
+		if (::idni::tau_lang::is_io_initial<node>(v)
+			&& ::idni::tau_lang::get_io_time_point<node>(v) > j)
+				return { goal_verdict::waiting, fm };
+	return { goal_verdict::not_met, fm };
+}
+
+/** @internal @copydoc interpreter::part_goal_start @endinternal */
+template <NodeType node>
+int_t interpreter<node>::part_goal_start(size_t i) const {
+	return i < part_goal_start_.size() ? part_goal_start_[i] : 0;
+}
+
+/** @internal @copydoc interpreter::running_goals @endinternal */
+template <NodeType node>
+std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals() const {
+	std::vector<std::pair<tref, int_t>> goals;
+	auto add = [&](tref fm, int_t start) {
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
+		for (tref c : cs) {
+			if (!tau::get(c).child_is(tau::wff_sometimes)) continue;
+			std::pair<tref, int_t> g{ c, start };
+			if (std::ranges::find(goals, g) == goals.end())
+				goals.push_back(g);
+		}
+	};
+	if (auto dg = std::dynamic_pointer_cast<data_game_step_provider<node>>(
+		provider_))
+	{
+		if (dg->spec) add(dg->spec->get(), dg->offset);
+		return goals;
+	}
+	if (auto comp = std::dynamic_pointer_cast<
+		composite_step_provider<node>>(provider_))
+	{
+		for (const auto& part : comp->parts)
+			if (part && part->spec) add(part->spec->get(), part->offset);
+		return goals;
+	}
+	for (size_t i = 0; i < original_spec.size(); ++i)
+		for (const htref& alt : original_spec[i].first)
+			add(alt->get(), part_goal_start(i));
+	return goals;
+}
+
+/** @internal @copydoc interpreter::sync_goal_records @endinternal */
+template <NodeType node>
+void interpreter<node>::sync_goal_records() {
+	std::vector<goal_record> kept;
+	for (const auto& running : running_goals()) {
+		const tref goal = running.first;
+		const int_t start = running.second;
+		// a record moved into `kept` above has no goal any more
+		auto it = std::ranges::find_if(goal_records_,
+			[&](const goal_record& g) {
+				return g.goal && g.goal->get() == goal
+					&& g.start == start; });
+		if (it != goal_records_.end()) kept.push_back(std::move(*it));
+		else kept.push_back({ tree<node>::geth(goal), start, false, {} });
+	}
+	goal_records_ = std::move(kept);
 }
 
 /** @internal @copydoc interpreter::goal_fulfilled @endinternal */
 template <NodeType node>
-bool interpreter<node>::goal_fulfilled(tref st) const {
-	for (const htref& g : fulfilled_goals_)
-		if (g->get() == st) return true;
+bool interpreter<node>::goal_fulfilled(tref st, int_t start) const {
+	for (const goal_record& g : goal_records_)
+		if (g.met && g.goal && g.goal->get() == st && g.start == start)
+			return true;
 	return false;
 }
 
 /** @internal @copydoc interpreter::record_fulfilled_goals @endinternal */
 template <NodeType node>
 void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
-	for (const auto& [alts, rep] : original_spec)
-		for (const htref& alt : alts) {
-			trefs conjuncts;
-			::idni::tau_lang::gather_top_conjuncts<node>(
-				alt->get(), conjuncts);
-			for (tref st : conjuncts) {
-				if (!tau::get(st).child_is(tau::wff_sometimes)
-					|| goal_fulfilled(st)) continue;
-				if (!::idni::tau_lang::sometimes_holds_at<node>(st,
-					completed_time_point, memory)) continue;
-				LOG_DEBUG << "Goal met at step "
-					<< completed_time_point << ": "
-					<< LOG_FM(st);
-				fulfilled_goals_.push_back(
-					tree<node>::geth(st));
+	const int_t j = completed_time_point;
+	sync_goal_records();
+	for (goal_record& g : goal_records_) {
+		if (g.met) continue;
+		// first the bodies that waited for a value played now
+		std::vector<htref> still;
+		for (const htref& w : g.waiting) {
+			auto [verdict, fm] = ::idni::tau_lang::
+				decide_goal_body<node>(w->get(), j, memory);
+			if (verdict == goal_verdict::met) { g.met = true; break; }
+			if (verdict == goal_verdict::waiting)
+				still.push_back(tree<node>::geth(fm));
+		}
+		if (!g.met) {
+			if (tref at = ::idni::tau_lang::goal_body_at<node>(
+				g.goal->get(), j, g.start))
+			{
+				const auto decided = ::idni::tau_lang::
+					decide_goal_body<node>(at, j, memory);
+				const tref fm = decided.second;
+				if (decided.first == goal_verdict::met) g.met = true;
+				else if (decided.first == goal_verdict::waiting
+					&& std::ranges::none_of(still,
+						[&](const htref& h) {
+							return h->get() == fm; }))
+					still.push_back(tree<node>::geth(fm));
 			}
 		}
+		if (g.met) {
+			g.waiting.clear();
+			LOG_DEBUG << "Goal met by step " << j << ": "
+				<< LOG_FM(g.goal->get());
+		} else g.waiting = std::move(still);
+	}
 }
 
 /** @internal @copydoc interpreter::drop_fulfilled_goals @endinternal */
 template <NodeType node>
-tref interpreter<node>::drop_fulfilled_goals(tref alt) const {
-	if (fulfilled_goals_.empty()) return alt;
+tref interpreter<node>::drop_fulfilled_goals(tref alt, int_t start) const {
+	if (std::ranges::none_of(goal_records_,
+		[](const goal_record& g) { return g.met; })) return alt;
 	trefs conjuncts, kept;
 	::idni::tau_lang::gather_top_conjuncts<node>(alt, conjuncts);
 	bool dropped = false;
 	for (tref c : conjuncts) {
 		if (tau::get(c).child_is(tau::wff_sometimes)
-			&& goal_fulfilled(c))
+			&& goal_fulfilled(c, start))
 		{
 			LOG_DEBUG << "Goal already met, dropped before the "
 				"revision: " << LOG_FM(c);
@@ -6991,7 +7092,10 @@ result<typename interpreter<node>::update_plan>
 	// statements need to be removed. This working copy does not depend on
 	// the update clause, so compute it once for the whole clause loop.
 	auto memory_spec = original_spec;
-	for (auto& [alts, rep] : memory_spec) {
+	for (size_t i = 0; i < memory_spec.size(); ++i) {
+		auto& alts = memory_spec[i].first;
+		// the step the goals of this part count from
+		const int_t start = part_goal_start(i);
 		// update current spec part with memory
 		// TODO: maybe update constant time positions to current time point in order to avoid loosing initial conditions on restarting updated specification
 		// and with the constants at the values the run chose: the
@@ -7005,7 +7109,7 @@ result<typename interpreter<node>::update_plan>
 		for (htref& alt : alts) {
 			alt = tree<node>::geth(read_chosen_constants<node>(
 				rewriter::replace<node>(
-					drop_fulfilled_goals(alt->get()), memory),
+					drop_fulfilled_goals(alt->get(), start), memory),
 				bound));
 		}
 		LOG_DEBUG << "Running spec part with memory substituted: "
@@ -8413,9 +8517,21 @@ result<typename interpreter<node>::update_plan>
 	// in it already (make_interpreter); a safety run kept its parts as
 	// written.
 	const assignment<node> chosen = chosen_constants();
-	tref running_spec = dg ? dg->spec->get()
-		: safety_run ? read_chosen_constants<node>(
-			spec_partition_fm(original_spec), chosen) : tau::_T();
+	// A goal the run has met is no obligation of the revision, as in
+	// plan_update (record_fulfilled_goals): matched before the constants
+	// are read, which can change the statement.
+	auto running_safety_spec = [&]() {
+		auto spec = original_spec;
+		for (size_t i = 0; i < spec.size(); ++i)
+			for (htref& alt : spec[i].first)
+				alt = tree<node>::geth(drop_fulfilled_goals(
+					alt->get(), part_goal_start(i)));
+		return read_chosen_constants<node>(spec_partition_fm(spec),
+			chosen);
+	};
+	tref running_spec = dg
+		? drop_fulfilled_goals(dg->spec->get(), dg->offset)
+		: safety_run ? running_safety_spec() : tau::_T();
 	tref all_parts = running_spec;
 	// the parts revised, each with the step it started at
 	std::vector<std::pair<tref, int_t>> started;
@@ -8437,8 +8553,10 @@ result<typename interpreter<node>::update_plan>
 						&& update_outputs.contains(
 							get_var_name<node>(v)); });
 			if (hit) {
-				touched.push_back(fm);
-				started.emplace_back(fm, part->offset);
+				// without the goals this part has met
+				tref revised = drop_fulfilled_goals(fm, part->offset);
+				touched.push_back(revised);
+				started.emplace_back(revised, part->offset);
 			} else kept_parts.push_back(part);
 		}
 		running_spec = build_wff_and<node>(touched);
@@ -9496,11 +9614,28 @@ result<bool> interpreter<node>::update(tref update) {
 			gctx.add_output(name, type_id,
 				std::make_shared<vector_output_stream>());
 	}
+	// The goals of a part the revision rebuilt count from the step it
+	// starts at; a part whose continuations it kept as they were plays
+	// on, and its goals keep counting from where they did. The goals met
+	// so far were dropped from the revised spec.
+	{
+		std::vector<int_t> starts;
+		for (const htrefs& part : plan->ubt_ctn) {
+			int_t start = time_point;
+			for (size_t k = 0; k < ubt_ctn.size(); ++k)
+				if (std::ranges::equal(part, ubt_ctn[k], {},
+					[](const htref& h) { return h->get(); },
+					[](const htref& h) { return h->get(); }))
+				{
+					start = part_goal_start(k);
+					break;
+				}
+			starts.push_back(start);
+		}
+		part_goal_start_ = std::move(starts);
+	}
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
-	// The goals met so far were dropped from the revised spec; the goals
-	// it keeps or adds count from the step the revision starts at.
-	fulfilled_goals_.clear();
 	// the constants the update brought, printed in the order of its text
 	// (the texts its values were chosen from, plan_update)
 	trefs update_texts = input_texts_of(update);
@@ -9562,9 +9697,11 @@ result<bool> interpreter<node>::update(tref update) {
 		cached_solution_stale_ = false;
 		strategy_start_ = plan->strategy_start;
 		compute_lookback_and_initial();
+		sync_goal_records();
 		return r.with_assert_check_value(true);
 	}
 	compute_lookback_and_initial();
+	sync_goal_records();
 	// IN-N3: the synthesised strategy (if any) described the spec
 	// before this revision; keep it for reset()'s re-seeding, but mark
 	// it stale for the introspection API.
@@ -10306,7 +10443,9 @@ result<void> interpreter<node>::reset() {
 		announced_step_ = -1;
 		chosen_alt_.clear();
 		last_outputs_.clear();
-		fulfilled_goals_.clear();
+		// The run starts again: every goal counts from step 0.
+		goal_records_.clear();
+		part_goal_start_.clear();
 	};
 	using game_provider = data_game_step_provider<node>;
 	using composite = composite_step_provider<node>;
