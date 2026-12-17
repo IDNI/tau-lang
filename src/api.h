@@ -1488,6 +1488,12 @@ struct api {
 	/// input stream the context does not declare is a
 	/// code::invalid_input_stream error, and a value that does not parse
 	/// as its stream's type, or holds an open tau formula, is an error.
+	/// A value of a tau stream is typed by itself, as `update` types a
+	/// revision: one that names a stream of @p i with another type is a
+	/// code::type_error. An update that the step's update stream carries
+	/// and that gives a stream of @p i another type is declined: the step
+	/// is taken, and its outputs are returned with the type error as a
+	/// warning.
 	/// @param interactive  When true (default), reports code::invalid_state
 	///   if the interpreter signals auto_continue=false (used by CLI tools
 	///   to pause and prompt).  When false, outputs are always returned.
@@ -1501,7 +1507,9 @@ struct api {
 
 	/// Advance the interpreter by one time step without explicit inputs.
 	/// Used when the specification has no input streams. Reports
-	/// code::invalid_state if auto_continue is false.
+	/// code::invalid_state if auto_continue is false. An update of the
+	/// update stream that gives a stream another type is declined with a
+	/// warning, as in step(i, inputs).
 	static result<std::map<stream_at, std::string>> step(
 		interpreter<node>& i);
 
@@ -1547,18 +1555,25 @@ struct api {
 
 	/// Per-revision realisability pre-check: would merging `psi` with
 	/// @p i's running spec keep it realisable?  Dry-runs the same planner
-	/// `update` commits, without mutating @p i.
-	/// @return The verdict, or a structured error if `psi` fails to parse
-	///         or the check hits a broken invariant.
+	/// `update` commits, without mutating @p i, and types `psi` as
+	/// `update` does.
+	/// @return The verdict, or a structured error if `psi` fails to parse,
+	///         gives a stream another type than @p i does, or the check
+	///         hits a broken invariant.
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
 
 	/// Apply a pointwise revision to @p i's running specification. A
 	/// registered definition `psi` calls is read as it was when @p i was
 	/// built (get_interpreter), here and in can_extend().
+	/// `psi` is typed by itself, as a specification is: a stream without a
+	/// type is `tau`, the default type. A stream that @p i runs with
+	/// another type is a code::type_error naming the stream and both
+	/// types, as `o1:tau in the update, o1:sbf in the run`.
 	/// @return The verdict: true iff the revision was accepted and
 	///         committed; false leaves @p i exactly as it was. The report
-	///         carries the rejection reason, or a parse error for `psi`.
+	///         carries the rejection reason, or the error: a parse error
+	///         for `psi`, or the type error above.
 	static result<bool> update(interpreter<node>& i, const std::string& psi);
 
 	/// Enumerate output assignments admissible at @p i's current step

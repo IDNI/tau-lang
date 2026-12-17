@@ -1395,6 +1395,9 @@ void repl_evaluator<BAs...>::continue_running(
 			}
 			// Ended before budget (e.g. input EOF): stop, do not prompt.
 			if (running->steps_to_run) return;
+			// The warnings of a step taken before the pause, such as an
+			// update the run declined.
+			if (produced) print_warnings(st.report());
 			pending = { pending_request::continue_or_quit,
 				"continue? [Enter]/[q]: ", nullptr };
 			reprompt();

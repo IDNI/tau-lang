@@ -1330,6 +1330,37 @@ private:
 	static tref key_tree(tref k) { return k; }
 };
 
+// The session's types of streams, hidden while a constant of type tau is
+// read: the constant is a specification of its own and is typed by itself,
+// as an update is, so a stream it names without a type is tau whatever the
+// session or the formula around it gives that stream. The session's
+// declarations of inputs and outputs stay: they give a stream's direction.
+// When the scope ends, also on unwinding, the session keeps its own types;
+// a stream it had no type for keeps the one the reading gave it, as any line
+// records the streams it reads (a run of a program-set term reads them).
+template <typename node>
+struct own_types_scope {
+	using defs_t = definitions<node>;
+	subtree_htref_map<node, size_t> saved_types;
+	subtree_map<node, size_t> saved_scope;
+	own_types_scope()
+		: saved_types(std::exchange(defs_t::instance().get_types(), {}))
+		, saved_scope(std::exchange(
+			*defs_t::instance().get_global_scope(), {}))
+	{}
+	~own_types_scope() {
+		auto& defs = defs_t::instance();
+		for (const auto& [var, type] : defs.get_types())
+			saved_types.try_emplace(var, type);
+		for (const auto& [var, type] : *defs.get_global_scope())
+			saved_scope.try_emplace(var, type);
+		defs.get_types() = std::move(saved_types);
+		defs.set_global_scope(std::move(saved_scope));
+	}
+	own_types_scope(const own_types_scope&) = delete;
+	own_types_scope& operator=(const own_types_scope&) = delete;
+};
+
 // Whether the formula @p fm is shown realizable for every value of the
 // uninterpreted constants @p params it reads. The question is about the
 // constants and is asked from outside the logic, which never quantifies a
@@ -2360,6 +2391,8 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		return t && tau::get(t).is(tau::bf)
 			&& is_tau_type<node>(tau::get(t).get_ba_type());
 	};
+	// typed by itself, not in the session's stream types
+	tau_ba_detail::own_types_scope<node> own_types;
 	tau_spec<node> s;
 	s.no_implicit_always_warning();
 	if (!s.parse(src)) {

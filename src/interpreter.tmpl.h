@@ -249,6 +249,13 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 					get_io_time_point<node>(tau::trim(var))}});
 		}
 
+		// typed by itself, as an update is: a stream of the run it types
+		// otherwise refuses the input, and the run goes on
+		if (!r.merge_take(check_input_stream_types(line, type))) {
+			it->second->reject(stream_pos(time_step));
+			return r;
+		}
+
 		tref wrapped_const = build_bf_ba_constant<node>(
 			cnst->first, type);
 
@@ -5737,6 +5744,63 @@ result<bool> interpreter<node>::check_input_constants(tref as_written) const
 	return r.with_value(true);
 }
 
+/** @internal @copydoc interpreter::check_stream_types @endinternal */
+template <NodeType node>
+result<bool> interpreter<node>::check_stream_types(tref typed,
+	std::string_view where) const
+{
+	result<bool> r;
+	auto type_name = [](size_t t) {
+		auto n = get_ba_type_name<node>(t);
+		return n.has_value() ? n.value() : std::string("none");
+	};
+	for (tref v : tau::get(typed).select_top(is_child<node, tau::io_var>)) {
+		const size_t type = tau::get(v).get_ba_type();
+		const size_t running = ctx.type_of(v);
+		if (type == 0 || running == 0 || running == type) continue;
+		const std::string name = get_var_name<node>(v);
+		return r.with_error(code::type_error,
+			"a stream has another type than the run gives it; annotate "
+			"the stream with the run's type",
+			{{label::value, name + type_name(type) + " in "
+				+ std::string(where) + ", " + name + type_name(running)
+				+ " in the run"}});
+	}
+	return r.with_value(true);
+}
+
+/** @internal @copydoc interpreter::check_input_stream_types @endinternal */
+template <NodeType node>
+result<bool> interpreter<node>::check_input_stream_types(
+	const std::string& line, size_t type) const
+{
+	result<bool> r;
+	if constexpr (pack_has_tau_ba_v<node>) {
+		// a stream is written with its position in brackets
+		if (!is_tau_type<node>(type)
+			|| line.find('[') == std::string::npos)
+			return r.with_value(true);
+		// `{ v }:tau` is the value v
+		auto braced = split_braced_constant(line);
+		typename tau::get_options opts{
+			.parse = { .start = tau::spec_multiline },
+			.reget_with_hooks = false,
+			.definition_heads =
+				definitions<node>::instance().get_definition_heads() };
+		// The line has been read as a value of the stream already, and
+		// that reading reports what is wrong with it: a line that is not
+		// typed by itself has nothing more to check.
+		auto typed = tau::get(braced ? braced->first : line, opts);
+		if (!typed.has_value() || !typed.value()) {
+			LOG_DEBUG << "Input not typed by itself, its streams are not "
+				"checked: " << line;
+			return r.with_value(true);
+		}
+		return check_stream_types(typed.value(), "the input");
+	}
+	return r.with_value(true);
+}
+
 /** @internal @copydoc interpreter::input_definitions_at_the_values @endinternal */
 template <NodeType node>
 tref interpreter<node>::input_definitions_at_the_values(tref as_written,
@@ -5925,6 +5989,26 @@ result<typename interpreter<node>::update_plan>
 			+ " The update is not applied.");
 		return r;
 	}
+	// An update is typed by itself, as a specification is: a stream
+	// without a type gets the default type tau. A stream the run has typed
+	// otherwise is a conflict, and Tau does not guess which type is meant.
+	if (std::ranges::any_of(tau::get(update).select_top(
+		is_child<node, tau::io_var>),
+		[](tref v) { return tau::get(v).get_ba_type() == 0; }))
+	{
+		tref typed = infer_ba_types<node>(update, nullptr,
+			definitions<node>::instance().get_definition_heads(),
+			{ .diagnostics = &r.report() }).first;
+		if (!typed) {
+			if (!r.report().has_error())
+				r.error(code::type_error, "the update could not be typed",
+					{{label::value,
+						truncate_for_message(TAU_TO_STR(update))}});
+			return r;
+		}
+		update = typed;
+	}
+	if (!r.merge_take(check_stream_types(update, "the update"))) return r;
 	// the early-time rule (early_time.h), while its warnings are switched
 	// on. A value on a tau stream is parsed before the run sees it, so a
 	// forward reference in an update is seen as the lookback it was
@@ -7336,9 +7420,9 @@ result<typename interpreter<node>::update_plan>
 			fms.push_back(part->spec->get());
 		return build_wff_and<node>(fms);
 	};
-	// The game builds values of every stream's type, and the update may
-	// name a stream without one: it takes the type of the running
-	// stream of that name, or the default for a new one.
+	// The game builds values of every stream's type: a stream of the
+	// update (typed in plan_update) must have the type of the running
+	// stream of its name.
 	{
 		subtree_map<node, size_t> running_types;
 		for (tref v : tau::get(all_parts).select_top(
@@ -8152,9 +8236,10 @@ result<bool> interpreter<node>::update(tref update) {
 	midway_guard midway{ stopped_midway };
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
-		// plan_update's report already carries the reason: an
-		// internal_error (broken invariant) leaves r valueless; an
-		// ordinary rejection (warnings only) reports the verdict false.
+		// plan_update's report already carries the reason: an error (a
+		// broken invariant, a stream the run types otherwise) leaves r
+		// valueless; an ordinary rejection (warnings only) reports the
+		// verdict false.
 		if (!r.report().has_error()) r = false;
 		return r;
 	}
@@ -10239,8 +10324,14 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 						return intrprtr.update(update);
 					});
 					for (const auto& w : written) LOG_WARNING << w;
-					// A broken invariant, not an ordinary
-					// rejection, must stop the loop.
+					// An update that gives a stream of the
+					// run another type is declined with a
+					// warning, as in api::step, and the run
+					// goes on. Any other error is a broken
+					// invariant, not an ordinary rejection,
+					// and must stop the loop.
+					demote_errors_with_code(updated.report(),
+						code::type_error);
 					if (updated.report().has_error()) {
 						r.merge(std::move(updated));
 						return r;
