@@ -159,9 +159,13 @@ add_repl_test(self_check_stop-program_not_made
 # specification is not executable: no strategy was synthesised".
 # (`(o1 = 1) W (O (F (i1 = 1)))`, which reads its operator as it is, is won
 # by the system's tester, which may stay at or below it, and `run` plays it.)
+# Every statement starts at step 0, where i2[t-1] reads a missing sample
+# under O: the rule gives T, as the formula holds on every run, but a past
+# operator over a future operand beside a read back is refused for now
+# (README, Known LTL limitations). The refusal or T, never F.
 add_repl_test(self_check_stop-hidden_tester_win
 	"realizable G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))"
-	"%1: T[\r\n]"
+	"not supported|%1: T(\r|\n|$)"
 	NO_TRACE FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 

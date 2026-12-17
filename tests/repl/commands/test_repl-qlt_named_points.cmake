@@ -84,8 +84,11 @@ add_repl_test(qlt_named-realizable_no_value
 	"realizable G (F (o1[t]:qlt = {0} && o1[t] = {b})) && G (o1[t]:qlt != {0})"
 	"%1[^%]*: F[\r\n]"
 	NO_TRACE FAIL_REGEX "${_named_fail}" REQUIRES qlt ltlsynt)
+# Every statement starts at step 0: the time constraint keeps the read back
+# off step 0, where it would read before step 0 (README, Lookback
+# initialization, rule 1); the system still breaks the premise.
 add_repl_test(qlt_named-realizable_lookback_premise
-	"realizable (G (o1[t-1]:qlt = {0} && o1[t-1] = {b})) -> G (i1[t] = 1)"
+	"realizable (G ([t > 0] -> (o1[t-1]:qlt = {0} && o1[t-1] = {b}))) -> G (i1[t] = 1)"
 	"%1[^%]*: T[\r\n]"
 	NO_TRACE FAIL_REGEX "${_named_fail}" REQUIRES qlt ltlsynt)
 # valid asks for every value of b: where b is 0 and i1 stays 0 the premise
