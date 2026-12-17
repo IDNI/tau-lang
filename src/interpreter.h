@@ -1264,7 +1264,11 @@ private:
 
 	/// @brief Return the unbounded continuation formulas at time @p t,
 	/// per spec part in alternative order. The report carries any
-	/// alternative dropped because it did not normalize.
+	/// alternative dropped because it did not normalize. A warm-up step
+	/// reads each continuation at formula_time_point, and also at @p t
+	/// where a time constraint it holds as written reads differently there
+	/// (written_clock_step). An alternative whose step @p t reads a past
+	/// value the run did not keep is read at formula_time_point alone.
 	result<std::vector<trefs>> get_ubt_ctn_at(int_t t);
 
 	/// @brief Compute and store the initial specification. The report
