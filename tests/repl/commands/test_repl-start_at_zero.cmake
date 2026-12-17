@@ -390,14 +390,21 @@ add_repl_test(start_at_zero-history_folded_to_f_refused_inside_formula
 add_repl_test(start_at_zero-history_decided_verdict_decided
 	"sat (always o1[t+1] = 1) && o1[0] = 0. unsat %1"
 	"%2: F[\r\n]" FAIL_REGEX "%2: T|derived from|not supported|rror")
-# In a definition the entry is refused even when nothing decides it, unless
-# the definition holds A, E or `-`: a CTL* formula keeps the old start.
+# In a definition the entry is refused even when nothing decides it, and
+# even when the definition holds A, E or `-`: it is stored as read, where
+# `(E T) && %1` is the entry alone, which `sat q()` would decide as F.
 add_repl_test(start_at_zero-history_derived_in_definition_refused
 	"n G o1[t] = o1[t-1]. q() := %1"
 	"${_derived_refused}" FAIL_REGEX "Assertion|Segmentation fault")
-add_repl_test(start_at_zero-history_derived_in_ctl_star_definition
+add_repl_test(start_at_zero-history_derived_in_ctl_star_definition_refused
 	"n G o1[t] = o1[t-1]. fragment ctl_star. q() := E (%1). defs"
-	"\\[1\\] q\\(\\)" FAIL_REGEX "derived from|rror" REQUIRES ltlsynt)
+	"${_derived_refused}"
+	FAIL_REGEX "\\[1\\] q\\(\\)|Assertion|Segmentation fault"
+	REQUIRES ltlsynt)
+add_repl_test(start_at_zero-history_folded_in_definition_with_e_refused
+	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). q() := (E T) && %1. sat q()"
+	"${_derived_refused}"
+	FAIL_REGEX "%[2-9]: [TF](\r|\n|$)|Assertion|Segmentation fault")
 # A call taken alone is the body it calls: refused for now when the body
 # reads back (the rule gives F for the first), never read from step 1 (T).
 add_repl_test(start_at_zero-call_argument_reads_back
