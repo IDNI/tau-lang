@@ -8,7 +8,7 @@ include(add_repl_test)
 # error on purpose: a refusal it explains (a relative offset no head binds,
 # lgrs of arithmetic, min of sbf, a bv width past its cap, a definition typed
 # unlike the member it reads, A and E outside the ctl_star fragment, a run of an
-# empty program set), a min or max that does not exist, a limit reached
+# empty program set, a formula and a set of programs in one term), a min or max that does not exist, a limit reached
 # (a time limit, a memory limit), or an nlang
 # question without a key.
 set(TAU_DEMOS_SHOWING_ERRORS
