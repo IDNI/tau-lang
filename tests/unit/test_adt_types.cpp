@@ -178,4 +178,48 @@ TEST_SUITE("adt registry") {
 		REQUIRE(r.has_value());
 		CHECK(r->members(sid("T")).size() == 1);
 	}
+
+	// Looking members up by path goes through an index of the flat list, so
+	// it has to return what a scan of the list for the prefix returns, in
+	// the order of the list.
+	TEST_CASE("members with a path prefix are those a scan of the flat list finds") {
+		auto r = reg("type Point = {a: sbf, b: sbf}. type Line = {p: Point, q: Point}."
+			" type Quad = {l: Line, r: Line, t: Point}. x = 0.");
+		REQUIRE(r.has_value());
+		const auto& all = r->members(sid("Quad"));
+		REQUIRE(all.size() == 10);
+		std::vector<std::vector<size_t>> prefixes{ {},
+			{ sid("l") }, { sid("r") }, { sid("t") },
+			{ sid("l"), sid("p") }, { sid("r"), sid("q"), sid("b") },
+			{ sid("t"), sid("a") }, { sid("t"), sid("a"), sid("a") },
+			{ sid("p") }, { sid("l"), sid("a") }, { sid("zz") } };
+		for (const auto& pre : prefixes) {
+			std::vector<const adt_member<node_t>*> scan;
+			for (const auto& m : all)
+				if (m.path.size() >= pre.size()
+					&& std::equal(pre.begin(), pre.end(), m.path.begin()))
+					scan.push_back(&m);
+			CHECK(r->members_with_prefix(sid("Quad"), pre) == scan);
+		}
+		CHECK(r->members_with_prefix(sid("Quad"), { sid("l") }).size() == 4);
+		CHECK(r->members_with_prefix(sid("Quad"), { sid("t") }).size() == 2);
+		CHECK(r->members_with_prefix(sid("Quad"), { sid("t"), sid("b") }).size() == 1);
+		CHECK(r->members_with_prefix(sid("Quad"), { sid("l"), sid("a") }).empty());
+	}
+	TEST_CASE("members with a path prefix of a pinned stream layout") {
+		auto r = reg("type Point = {a: sbf, b: sbf}. x = 0.");
+		REQUIRE(r.has_value());
+		const auto& pts = r->members(sid("Point"));
+		std::vector<adt_member<node_t>> layout;
+		for (const auto& m : pts) {
+			layout.push_back({ { sid("u"), m.path[0] }, m.base_type });
+			layout.push_back({ { sid("v"), m.path[0] }, m.base_type });
+		}
+		// a layout whose prefix `u` is not one run is read by a scan
+		r->pin_stream(sid("s"), sid("Point"), layout);
+		CHECK(r->stream_members_with_prefix(sid("s"), { sid("u") }).size() == 2);
+		CHECK(r->stream_members_with_prefix(sid("s"), { sid("v"), sid("b") }).size() == 1);
+		CHECK(r->stream_members_with_prefix(sid("s"), {}).size() == 4);
+		CHECK(r->stream_members_with_prefix(sid("s"), { sid("w") }).empty());
+	}
 }
