@@ -1574,6 +1574,28 @@ struct api {
 	/// Cannot fail, so this returns the value plainly.
 	static std::string approval_hash(const interpreter<node>& i);
 
+	/// Reset @p i to time t=0 (interpreter::reset), as a command of its
+	/// own: the time and memory limits apply to it, which may solve a
+	/// restarted strategy again, and a failed allocation or a full bdd
+	/// node table is an error.
+	static result<void> reset_interpreter(interpreter<node>& i);
+
+	/// The Mealy state index of @p i (interpreter::current_state), as a
+	/// command of its own.
+	static result<size_t> current_state(const interpreter<node>& i);
+
+	/// The value of the accumulator @p name of @p i
+	/// (interpreter::accumulator_state), as a command of its own.
+	static result<std::string> accumulator_state(const interpreter<node>& i,
+		const std::string& name);
+
+	/// Up to @p n simple paths of @p i's strategy, longest first
+	/// (interpreter::boundary_traces), as a command of its own: its
+	/// search, exponential on some machines, ends at the time or memory
+	/// limit with an error and no value.
+	static result<std::vector<std::vector<size_t>>> boundary_traces(
+		const interpreter<node>& i, int n, int max_length = 100);
+
 	/// Strengthen a spec with operator preferences (lex-priority; see
 	/// preferences.h). Parses @p spec, then applies the ordered
 	/// preferences to its main formula, its definitions applied, dropping
