@@ -92,15 +92,16 @@ bool names_candidate(const report& rep, std::string_view msg) {
 	return false;
 }
 
-#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF)
-// Two formulas normalization leaves undecided: a tau block that reads a
-// constant together with a stream, nonempty for one value of the constant
-// only, whose condition no decision computes yet.
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF) \
+	&& defined(TAU_PACK_HAS_BA_QLT)
+// Two formulas normalization leaves undecided: a tau block that reads a qlt
+// constant at every step, whose condition no decision computes (its game
+// sets the initial point itself).
 const std::string undecided_a =
-	"({ always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)";
+	"({ always (i1[t]:qlt > <:c>:qlt) }:tau != 0)";
 const std::string undecided_b =
-	"({ always (i2[t]:sbf & <:e>:sbf = 0) }:tau != 0)";
-#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF
+	"({ always (i2[t]:qlt > <:e>:qlt) }:tau != 0)";
+#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF && TAU_PACK_HAS_BA_QLT
 
 #ifdef TAU_PACK_HAS_BA_QLT
 // Rationals between two named points, which sat reads as some value of each
@@ -132,7 +133,8 @@ TEST_SUITE("a rational between two named points is decided") {
 }
 #endif // TAU_PACK_HAS_BA_QLT
 
-#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF)
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF) \
+	&& defined(TAU_PACK_HAS_BA_QLT)
 TEST_SUITE("an undecided formula gives no verdict (issue #141)") {
 
 	TEST_CASE("sat, unsat and valid report UNKNOWN") {
@@ -302,7 +304,7 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 		}
 	}
 }
-#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF
+#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF && TAU_PACK_HAS_BA_QLT
 
 TEST_SUITE("functional quantifiers are evaluated (issue #141)") {
 

@@ -426,12 +426,12 @@ add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
 # A fixpoint implication normalization leaves undecided stops the temporal
 # search at once, and the answer is UNKNOWN. The implication reads a tau
-# block that reads a constant together with a stream, nonempty for <:c> = 0
-# only, whose condition no decision computes yet.
+# block that reads a qlt constant at every step, whose condition no
+# decision computes (its game sets the initial point itself).
 add_repl_test(sat_cmd-undecided_implication_stops_the_search
-	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:sbf & <:c>:sbf = 0) }:tau))"
+	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:qlt > <:c>:qlt) }:tau))"
 	"the search stopped once a fixpoint implication went undecided"
-	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES sbf)
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt)
 # A rational between two named points is decided: sat reads some value of
 # each point, and c < d leaves room for o1.
 add_repl_test(sat_cmd-stream_between_named_points_is_sat
@@ -598,11 +598,20 @@ add_repl_test(sat_cmd-block_condition_beside_streams_met
 	"sat { always o1[t]:sbf = <:c> && <:c>:sbf = 0 }:tau != 0 && <:c>:sbf = 0" ": T"
 	REQUIRES ltlsynt sbf)
 # A block that reads the constant together with an input is nonempty for some
-# values only (here c = 0); that condition is not computed yet, so the answer
-# is UNKNOWN, never the T a value chosen for the block alone would give.
-add_repl_test(sat_cmd-block_condition_with_streams_unknown
-	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 1" "UNKNOWN"
-	NO_FAIL_REGEX REQUIRES ltlsynt sbf)
+# values only (here c = 0). sbf has infinitely many values, so the data game
+# of the block, which holds the constant rigid, gives the values it has a
+# program for: F at c = 1 (it was UNKNOWN), never the T a value chosen for
+# the block alone would give. Control: T at c = 0.
+add_repl_test(sat_cmd-block_condition_with_streams_by_the_data_game
+	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "%1: T|UNKNOWN|not supported yet|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_with_streams_by_the_data_game_met
+	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "%1: F|UNKNOWN|not supported yet|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt sbf)
 # Whether such a block is nonempty for every value of the constant is asked
 # from outside the logic (nonempty_for_every_value): the constant is stood in
 # for by an input read at the current step, then at step 0, and T when either
@@ -653,9 +662,11 @@ add_repl_test(sat_cmd-block_condition_stand_in_avoids_a_read_stream
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2] || i__every0[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
 	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
+# The data game gives that block the condition c = 0, which solve meets.
 add_repl_test(solver_cmd-block_condition_with_streams_is_no_unsat
-	"solve { always (i1[t]:sbf & <:c> = 0) }:tau != 0" "not supported yet"
-	FAIL_REGEX "no solution" REQUIRES ltlsynt sbf)
+	"solve { always (i1[t]:sbf & <:c> = 0) }:tau != 0"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := "
+	FAIL_REGEX "no solution|not supported yet|UNKNOWN|rror" REQUIRES ltlsynt sbf)
 add_repl_test(normalize_cmd-block_condition
 	"normalize <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" ": F" REQUIRES sbf)
 add_repl_test(solver_cmd-block_condition_no_solution

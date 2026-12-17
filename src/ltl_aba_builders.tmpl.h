@@ -1487,9 +1487,13 @@ static result<tref> strategy_constants_condition(tref fm,
 	return r.with_value(condition);
 }
 
-/** @internal @copydoc ltl_constants_condition @endinternal */
+// ltl_constants_condition; with `exact`, only a condition that is exactly
+// the set of values the data game is won for, else nullptr: the condition
+// of the strategy of the abstraction, the lower bound of a past tester over
+// the future of an input, and a game won with no condition and no strategy
+// to read one from give none.
 template <NodeType node>
-result<tref> ltl_constants_condition(tref fm) {
+static result<tref> game_constants_condition(tref fm, bool exact) {
 	using tau = tree<node>;
 	result<tref> r;
 	ltl_verdict_scope verdict_scope;
@@ -1573,7 +1577,7 @@ result<tref> ltl_constants_condition(tref fm) {
 	// then plays the strategy of the abstraction against the data, which
 	// quantifies the outputs existentially, and the values of the
 	// constants that strategy wins for keep the formula.
-	if (verdict == data_game_verdict::undecided && abstraction) {
+	if (verdict == data_game_verdict::undecided && abstraction && !exact) {
 		auto by_strategy = strategy_constants_condition<node>(fm,
 			std::move(*abstraction));
 		if (by_strategy.has_value() && by_strategy.value()) {
@@ -1600,20 +1604,44 @@ result<tref> ltl_constants_condition(tref fm) {
 		}
 		return r.with_value(nullptr);
 	}
-	// won over class codes whose comparisons read the constants: the game
-	// is won exactly for the values that satisfy the condition its codes
-	// give (code_regions::condition_formula)
+	if (exact && bounded) return r.with_value(nullptr);
+	// won over class codes whose comparisons read the constants, or on
+	// regions that keep their quantifiers and hold the constants rigid:
+	// the game is won exactly for the values that satisfy the condition
+	// it gives (code_regions::condition_formula, formula_regions::won_for)
 	if (by_codes) {
+		tref cond = by_codes->get();
+		// A quantifier the normalizer leaves standing in it, as the steps
+		// before step 0 of the rigid regions can: a run chooses its values
+		// first from the strategy of the abstraction, whose condition
+		// keeps none (strategy_constants_condition), as for an undecided
+		// game.
+		const bool quantified = tau::get(cond).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_ex) || t.child_is(tau::wff_all);
+		}) != nullptr;
+		if (!exact && quantified && abstraction) {
+			auto by_strategy = strategy_constants_condition<node>(fm,
+				std::move(*abstraction));
+			if (by_strategy.has_value() && by_strategy.value()) {
+				tref condition = by_strategy.value();
+				r.append(std::move(by_strategy).report());
+				return r.with_value(condition);
+			}
+			append_rejected_candidate(r, "the strategy of the abstraction "
+				"is not shown to win on the data for some values of the "
+				"constants", TAU_TO_STR(fm), std::move(by_strategy).report());
+		}
 		LOG_DEBUG << "The values of the constants the game is won for, "
-			"from its class codes: " << LOG_FM(by_codes->get());
-		return r.with_value(by_codes->get());
+			"from its class codes or rigid regions: " << LOG_FM(cond);
+		return r.with_value(cond);
 	}
 	// won over BDD codes that read no constant: the game is won for every
 	// value of the constants
 	const auto* st = dynamic_cast<formula_strategy<node>*>(won.get());
-	if (!st) return r.with_value(tau::_T());
-	// won on regions that keep their quantifiers, which no atom that reads
-	// a constant takes (closed_decision_type): won for every value of them
+	if (!st) return r.with_value(exact ? nullptr : tau::_T());
+	// won on regions that keep their quantifiers and give moves, which
+	// they do only over atoms that read no constant: won for every value
 	if (dynamic_cast<const closed_formula_strategy<node>*>(st))
 		return r.with_value(tau::_T());
 	if (!st->won_init) return r.with_value(nullptr);
@@ -1624,6 +1652,18 @@ result<tref> ltl_constants_condition(tref fm) {
 	if (condition) LOG_DEBUG << "The values of the constants the game is "
 		"won for: " << LOG_FM(condition);
 	return r.with_value(condition);
+}
+
+/** @internal @copydoc ltl_constants_condition @endinternal */
+template <NodeType node>
+result<tref> ltl_constants_condition(tref fm) {
+	return game_constants_condition<node>(fm, false);
+}
+
+/** @internal @copydoc ltl_data_game_constants_condition @endinternal */
+template <NodeType node>
+result<tref> ltl_data_game_constants_condition(tref fm) {
+	return game_constants_condition<node>(fm, true);
 }
 
 // ── Multi-state Mealy → safety formula ───────────────────────────────────────
