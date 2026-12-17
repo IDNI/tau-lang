@@ -519,23 +519,24 @@ add_repl_test(ltl_features-explain_unsatisfiable_core_of_the_game
 # A core the data game decides over an input has no counter-strategy: the
 # game builds the system's strategy only, and the one ltlsynt gave for the
 # abstraction before it is no strategy on the data. The safety pipeline's
-# fixpoints build none either. Each says so.
+# fixpoints build none either. Each says so. A counter-strategy shown is a
+# line of its own; the report key "no environment counter-strategy:" is not.
 add_repl_test(ltl_features-explain_data_game_core
 	"explain G (F (o1[t]:bv[3] > i1[t]:bv[3]))"
 	"unrealizable core:.*no counter-strategy: the verdict rests on the data game"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|environment counter-strategy:|UNKNOWN"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\nenvironment counter-strategy:|UNKNOWN"
 	REQUIRES ltlsynt bv TIMEOUT 60)
 add_repl_test(ltl_features-explain_safety_core
 	"explain G (o1[t]:bv[3] > i1[t]:bv[3])"
 	"unrealizable core:.*no counter-strategy: the verdict rests on the Tau fixpoints"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|environment counter-strategy:|UNKNOWN"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\nenvironment counter-strategy:|UNKNOWN"
 	REQUIRES bv TIMEOUT 60)
 # Tau sat reads inputs universally, so its F on a spec over an input is no
 # unsatisfiability: i1 = 0 defeats the system, i1 = 1 does not
 add_repl_test(ltl_features-explain_safety_core_not_unsatisfiable
 	"explain always (o1[t]:bv[3] < i1[t]:bv[3])"
 	"unrealizable core:.*no counter-strategy: the verdict rests on the Tau fixpoints"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|environment counter-strategy:|UNKNOWN"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\nenvironment counter-strategy:|UNKNOWN"
 	REQUIRES bv TIMEOUT 60)
 
 # a bound that one decision's strategy exceeds keeps that verdict, and the
