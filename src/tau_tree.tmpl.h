@@ -640,14 +640,19 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 	return base_t::get(v, ch, len, r);
 }
 
+// A new right sibling or a new value builds a node in the base store
+// (bintree<T>::get), which never comes back through get above: each
+// polls here, or a rewrite made of these alone would never stop at a limit.
 template <NodeType node>
 tref tree<node>::get(tref n, tref r) {
+	poll_limits();
 	return base_t::get(n, r);
 }
 
 template <NodeType node>
 tref tree<node>::replace_value(const node& v) const {
 	if (!constant_node_fits<node>(v)) return nullptr;
+	poll_limits();
 	return base_t::replace_value(v);
 }
 
