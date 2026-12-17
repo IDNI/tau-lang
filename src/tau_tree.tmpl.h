@@ -19,7 +19,8 @@ template <NodeType node> struct get_hook;
 /**
  * @brief Extract the signature of the recurrence-relation reference @p n:
  * its name interned via `rr_dict`, offset arity and argument arity.
- * @param n A `ref` node or a `bf_ref`/`wff_ref` wrapping one.
+ * @param n A `ref` node, a `bf_ref`/`wff_ref` wrapping one, or a `bf`/`wff`
+ * wrapping one of those, as a definition head is.
  */
 template <NodeType node>
 rr_sig get_rr_sig(tref n);
