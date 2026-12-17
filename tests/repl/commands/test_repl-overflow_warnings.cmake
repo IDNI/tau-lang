@@ -76,6 +76,35 @@ add_repl_test(overflow_warnings-example_is_a_step_of_the_spec
 	"realizable always (o1[t]:bv[3] = o2[t]:bv[3] % o3[t]:bv[3] && o2[t]:bv[3] = {3}:bv[3])"
 	"for example[^\n]*o2\\[t\\][^,)]*= \\{ 3 \\}"
 	FAIL_REGEX "o2\\[t\\][^,)]*= \\{ [0-24-7] \\}|Error" REQUIRES bv)
+# An example writes the top and the bottom of a type as a solve solution
+# does: a bare `1` of a bitvector is all ones, and `i2[t]:bv[8] = 1` reads as
+# the number one, whose complement is not 0. The divisor i2' is 0 only where
+# i2 is 255, and the quotient is then 255.
+add_repl_test(overflow_warnings-example_writes_all_ones_as_a_constant
+	"realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]'"
+	"for example[^\n]*i2\\[t\\]:bv\\[8\\] = \\{ 255 \\}:bv\\[8\\]"
+	FAIL_REGEX "i2\\[t\\]:bv\\[8\\] = 1[,)]|o1\\[t\\]:bv\\[8\\] = 1[,)]|Error"
+	REQUIRES bv)
+add_repl_test(overflow_warnings-example_quotient_is_the_maximum
+	"realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]'"
+	"for example[^\n]*o1\\[t\\]:bv\\[8\\] = \\{ 255 \\}:bv\\[8\\]"
+	FAIL_REGEX "for example[^\n]*= [01][,)]|Error" REQUIRES bv)
+# The divisor i3 * i4 + i1 is 0 at all ones, 255 * 255 + 255 modulo 256: no
+# value of the example is a bare 0 or 1, which hid that.
+add_repl_test(overflow_warnings-example_of_a_compound_divisor
+	"realizable always (o1[t]:bv[8] = (i1[t]:bv[8] * i2[t]:bv[8]) / (i3[t]:bv[8] * i4[t]:bv[8] + i1[t]:bv[8]))"
+	"overflow: the divisor is 0[^\n]*for example[^\n]*i3\\[t\\]:bv\\[8\\] = \\{ [0-9]+ \\}:bv\\[8\\]"
+	FAIL_REGEX "for example[^\n]*= [01][,)]|Error" REQUIRES bv)
+# The other cases write their examples the same way: 1 - 255 goes below 0.
+add_repl_test(overflow_warnings-subtraction_example_writes_constants
+	"realizable always o1[t]:bv[8] = i1[t]:bv[8] - i2[t]:bv[8]"
+	"overflow: the subtraction goes below 0[^\n]*for example[^\n]*i2\\[t\\]:bv\\[8\\] = \\{ [0-9]+ \\}:bv\\[8\\]"
+	FAIL_REGEX "for example[^\n]*= [01][,)]|Error" FLAGS --bv-widening REQUIRES bv)
+# The control: the number one keeps its braces.
+add_repl_test(overflow_warnings-example_number_one_stays_braced
+	"realizable always (o1[t]:bv[8] = o2[t]:bv[8] % o3[t]:bv[8] && o2[t]:bv[8] = {1}:bv[8])"
+	"for example[^\n]*o2\\[t\\]:bv\\[8\\] = \\{ 1 \\}:bv\\[8\\]"
+	FAIL_REGEX "o2\\[t\\]:bv\\[8\\] = 1[,)]|Error" REQUIRES bv)
 # A check that passes bv-solve-timeout leaves the verdict as it is, and its
 # warning names the limit that stopped it.
 add_repl_test(overflow_warnings-undecided_names_the_limit
