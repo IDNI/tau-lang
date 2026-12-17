@@ -1673,8 +1673,10 @@ on formulas instead, a change of route that never ends the game: when the
 formulas leave it open, its codes are built again with none of these
 bounds, and only the limits end them. The
 strategy of a decided game is built after its verdict, on the same table:
-moves that do not fit it are read on the formulas, and when they do not fit
-there either the verdict stands without a strategy. Under a
+moves that do not fit it are read on the formulas, then on the formulas that
+keep their quantifiers where bitvectors give their moves, then on the codes
+built again with none of these bounds; when the memory limit stops those the
+verdict stands without a strategy. Under a
 memory limit that leaves less room the table is smaller, and if the codes
 built again fill it the answer is `memory limit reached`. The game
 a program plays (`compile`) has no such bound: only the limits end it. Under
