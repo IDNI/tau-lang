@@ -67,14 +67,16 @@ def test_other_limits_round_trip():
 
 def test_options_round_trip():
 	names = tau.option_names()
-	for expected in ("time-limit", "ltl-propositions", "ba-complement"):
+	for expected in ("time-limit", "ltl-propositions", "ba-decision-pins"):
 		assert expected in names, f"{expected} missing from {names}"
+	# the operations of a tau constant follow its type, no option reads them
+	assert "ba-complement" not in names
 	assert tau.set_option("time-limit", "9") == "9"
 	assert tau.get_limit("time_limit") == 9
 	assert tau.set_option("time-limit", "0") == "0"
 	assert "ltl-parameters" not in names
 	for name, text in (("ltl-propositions", "atoms"),
-			("ba-complement", "trace")):
+			("ltl-semantics", "finite")):
 		saved = tau.get_option(name)
 		assert tau.set_option(name, text) == text, name
 		assert tau.set_option(name, saved) == saved, name
@@ -91,14 +93,14 @@ def test_bad_options_are_refused():
 	else:
 		raise AssertionError("an unknown option name was read")
 	for name, text in (("no-such-option", "1"),
-			("ba-complement", "no-such-reading")):
+			("ltl-semantics", "no-such-reading")):
 		try:
 			tau.set_option(name, text)
 		except ValueError as e:
 			assert str(e), name
 			continue
 		raise AssertionError(f"{name} = {text} was accepted")
-	assert tau.get_option("ba-complement") == "program"
+	assert tau.get_option("ltl-semantics") == "infinite"
 
 def main():
 	test_count_limits_round_trip()

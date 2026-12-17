@@ -1811,8 +1811,7 @@ each answer cache of the oracle, a full cache is emptied, default 65536, 0 =
 no cap) and `nlang-max-tokens` (tokens per
 reply of an Anthropic model, default 16000, and 0 means the default). The options of `bv` are listed
 under [the command line options](#tau--interpreter-and-repl). The tau algebra
-uses the prefix `ba-`: `ba-component-factoring`, `ba-decision-pins` and
-`ba-complement`.
+uses the prefix `ba-`: `ba-component-factoring` and `ba-decision-pins`.
 `qlt-t3-cap` reads `TAU_QLT_T3_CAP`, and `bv-blastdepth` reads
 `TAU_BV_BLASTDEPTH`, by the same rule.
 
@@ -1846,8 +1845,7 @@ its command line takes every core and algebra option by its long name beside
 its own (see `--help` of the program).
 
 An algebra also declares options that are a flag or a text, on the same
-surfaces. The text options are `ba-complement` of the tau algebra (`program`
-or `trace`) and those of the `nlang` oracle:
+surfaces. The text options are those of the `nlang` oracle:
 `--nlang-provider`, `--nlang-endpoint`, `--nlang-model`, `--nlang-api-key`
 and `--nlang-effort`, beside the flag `--nlang-fallback`. In the REPL
 `set nlang-model claude-opus-5-5` or
@@ -2443,9 +2441,14 @@ warm-up under [Lookback initialization](#lookback-initialization)).
 Every complement of a constant over inputs adds one atom per input stream to
 the formula `ltlsynt` decides, and a union adds one, so the game grows with
 each of them: a union of eight complements of a copier already takes
-`ltlsynt` more than a minute. The setting
-`ba-complement trace` reads `'`, `|` and `^` of tau constants as the
-negation, disjunction and exclusive or of their specifications.
+`ltlsynt` more than a minute. The type of the operands gives these
+operations their meaning, and no option changes it: on constants of type
+tau, `'`, `|` and `^` are the complement, union and symmetric difference of
+their sets of programs in `sat`, the equalities, `realizable` and `ltl`
+alike, while the connectives inside a specification keep their meaning on
+formulas. The former option `ba-complement`, which read them as the
+negation, disjunction and exclusive or of the specifications in the
+equalities alone, is an unknown option.
 
 ### Parameters
 
@@ -5281,7 +5284,6 @@ The general options are the following:
 | -V, --charvar      | char-as-variable short form (enabled by default)        |
 | -B, --preprocessing | master switch for BA-specific preprocessing passes, e.g. bv predicate blasting (disabled by default) |
 | -K, --ba-component-factoring | decide tau-algebra constants per support component (enabled by default) |
-| --ba-complement    | `program` (default) reads `'`, `\|` and `^` of tau constants as the complement, union and symmetric difference of their sets of programs; `trace` as the negation, disjunction and exclusive or of their specifications |
 | -S, --severity     | severity level (trace/debug/info/warning/error); default `info` |
 | -I, --indenting    | indent formulas in output                               |
 | --print-types      | print the type of every variable and constant that is not `tau`, so that the printed text reads back with the types it has (off by default) |
@@ -5687,14 +5689,6 @@ definitional elimination of bv are not among them: `bv-case-split` and
 factoring of the tau-algebra constant tests: a constant whose clauses share no
 variables and refer to no absolute time is decided per component, each
 decision kept across steps, instead of as a whole. It is on by default.
-
-* `ba-complement`: Can be `program` or `trace`. Selects how `'`, `|` and `^`
-of tau constants read: `program` (the default) as the complement, the union
-and the symmetric difference of their sets of programs (see
-[Program-level combination of specifications](#program-level-combination-of-specifications)),
-`trace` as the negation, the
-disjunction and the exclusive or of their specifications. It reads
-`TAU_BA_COMPLEMENT` at start.
 
 * `pwr-semantic`: Can be on/off. **Deprecated**: it keeps working, but setting
 it on prints a one-time warning, and it will be removed. The default fast-mode
@@ -6700,8 +6694,8 @@ reads it back as text; both answer an error for a name the build does not
 declare, `set_option` also for a value the option refuses, which keeps the
 value it had; and `option_names()` lists the names the build has (the same as
 `idni::options().set_text`, `get_text` and `names()`). An empty text gives
-every option its default: `ltl-alg` reads it as `auto`, `ba-complement` as
-`program`, `ltl-propositions` as `hybrid`, `ltl-semantics` as `infinite`, and
+every option its default: `ltl-alg` reads it as `auto`, `ltl-propositions`
+as `hybrid`, `ltl-semantics` as `infinite`, and
 an option whose default is empty returns to it. `nlang-api-key` reads `set` or
 `unset`.
 
@@ -6789,7 +6783,7 @@ the gc growth factor and the synthesis algorithm). Its
 algebras declare included, is reached by its command-line name through
 `tau_lang_set_option`, `tau_lang_get_option` and `tau_lang_option_names`
 (`tau_lang.set_option("bv-bitblast-qf-max-nodes", "0")`, which returns the
-text the option reads afterwards, `tau_lang.get_option("ba-complement")`,
+text the option reads afterwards, `tau_lang.get_option("ltl-semantics")`,
 `tau_lang.option_names()`); an unknown name or a bad text raises and leaves
 the option as it was. The binding reads the `TAU_*` variables at its first
 call, and a bad value there answers every call with an error. Any thread may

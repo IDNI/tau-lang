@@ -12,11 +12,8 @@ add_repl_test(set_cmd-severity_warning "set severity warning. get severity"
 # An empty text gives a word option its default, and a quoted value ends at
 # its closing quote, before the next command of the line.
 add_repl_test(set_cmd-empty_text_gives_the_default
-	"set ba-complement trace. set ltl-propositions atoms. set ba-complement \\\"\\\". set ltl-propositions \\\"\\\". get ba-complement. get ltl-propositions"
-	"ba-complement: *program.*ltl-propositions: *hybrid")
-add_repl_test(set_cmd-empty_ba_complement_reads_programs
-	"set ba-complement \\\"\\\". sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau"
-	"%1: F" REQUIRES ltlsynt)
+	"set ltl-semantics finite. set ltl-propositions atoms. set ltl-semantics \\\"\\\". set ltl-propositions \\\"\\\". get ltl-semantics. get ltl-propositions"
+	"ltl-semantics: *infinite.*ltl-propositions: *hybrid")
 # An option only the command line reads is refused, by set and by the flag
 # commands, and keeps its value.
 add_repl_test(set_cmd-command_line_option_refused "set quit true. get quit"
