@@ -105,7 +105,17 @@ addition, subtraction and multiplication. All zero tests use that projection.
 ## Why a finite check decides an unbounded equality
 
 For $x_t=A x_{t-1}+B u_t+c$, ask whether $Lx_t=k$ at **all** times
-for **all** input sequences. Check $Lx_0=k$ first. Put $d=Ax_0+c-x_0$.
+for **all** input sequences. Check $Lx_0=k$ first.
+
+The invariant checker, observer and monitor use the same coordinates
+$z_t=x_t-x_0$. Substituting $x_{t-1}=z_{t-1}+x_0$ gives
+$z_t=A z_{t-1}+B u_t+d$, where $d=Ax_0+c-x_0$. The private
+`reset_drift()` helper evaluates the step at the reset with zero inputs
+and subtracts the reset. This term can be nonzero even without inputs.
+For example, if $3x_t=x_{t-1}+1$ and $x_0=-1$, then $x_1=0$ since
+3 is invertible modulo $2^w$. Thus $d=1$. Omitting it would keep the
+readout at $-1$ and miss a violation at tick one.
+
 Expanding the recurrence gives
 
 ```math
