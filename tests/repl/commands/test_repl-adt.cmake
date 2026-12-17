@@ -609,6 +609,34 @@ add_repl_test(adt-typed_zero_of_another_tuple_type_refused
 	"type K={a:sbf}. type L={b:sbf}. sat x:K=0:L"
 	"the type of the constant differs from the type of the tuple"
 	NO_FAIL_REGEX)
+# Two constants, one or both annotated with a tuple type: the atom holds in
+# every member of the type (it was refused: K is not one of the base types).
+add_repl_test(adt-tuple_annotated_constants
+	"type K={a:sbf}. sat 0:K=0:K"
+	"%1: T(\r|\n|$)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-tuple_annotated_constants_differ
+	"type K={a:sbf, b:sbf}. sat 0:K=1"
+	"%1: F(\r|\n|$)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-tuple_annotated_constants_inequality
+	"type K={a:sbf}. sat 0:K!=0:K"
+	"%1: F(\r|\n|$)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-tuple_annotated_constants_inequality_differ
+	"type K={a:sbf, b:sbf}. sat 1 != 0:K"
+	"%1: T(\r|\n|$)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-tuple_annotated_constants_of_other_members
+	"type K={a:sbf}. type L={b:sbf}. sat 0:K=0:L"
+	"the type of the constant differs from the type of the other constant"
+	FAIL_REGEX "%1:")
+# The other constant keeps its own annotation: a base type other than the
+# member's is still a type conflict, not dropped.
+add_repl_test(adt-tuple_annotated_constant_beside_another_base_type
+	"type K={a:bv[8]}. sat 0:K=0:sbf"
+	"Incompatible type|[Ee]rror"
+	FAIL_REGEX "%1:")
 
 # An annotation after a member path types the member: it is accepted when it
 # agrees with the member's declared type and refused when it differs.

@@ -1038,6 +1038,66 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 			tau::get_typed(ct.get_type(), kids, ct.get_ba_type())));
 	};
 
+	// Two constants, one or both annotated with a tuple type (`0:K = 0:K`,
+	// `0:K = 1`): the atom holds in every member of the type. A constant
+	// annotated with the tuple type is, in each member atom, that constant
+	// at the member's type; the other side is broadcast as it is (an alias
+	// on it resolved). Two tuple annotations must name types of the same
+	// members (paths and types), as two tuple sides must.
+	auto tuple_of_const = [&](bool is_const, tref content) -> size_t {
+		using tt = typename tau::traverser;
+		if (!is_const) return 0;
+		tref typed_node = adt_flatten_find_child<node>(content, tau::typed);
+		if (!typed_node) return 0;
+		size_t tname = tt(typed_node) | tau::type | tt::data;
+		return reg.is_tuple(tname) ? tname : 0;
+	};
+	size_t l_tuple = tuple_of_const(l_const, l_content);
+	size_t r_tuple = tuple_of_const(r_const, r_content);
+	if (l_const && r_const && (l_tuple || r_tuple)
+		&& !reg.members(l_tuple ? l_tuple : r_tuple).empty())
+	{
+		const auto& mems = reg.members(l_tuple ? l_tuple : r_tuple);
+		if (l_tuple && r_tuple && l_tuple != r_tuple) {
+			const auto& other = reg.members(r_tuple);
+			bool same = mems.size() == other.size();
+			for (size_t i = 0; same && i < mems.size(); ++i)
+				same = mems[i].path == other[i].path
+					&& is_same_ba_type<node>(mems[i].base_type,
+						other[i].base_type);
+			if (!same) return r.with_error(code::type_error,
+				"the type of the constant differs from the type of the other constant",
+				{{label::name, dict(l_tuple)},
+				 {label::value, dict(r_tuple)}});
+		}
+		// The constant @p content (annotated with a tuple type) at the
+		// member type @p base_type: its annotation replaced by the member's.
+		auto member_const = [&](tref content, tref base_type) -> tref {
+			tref typed_node = adt_flatten_find_child<node>(content, tau::typed);
+			trefs kids;
+			for (tref k : tau::get(content).get_children())
+				kids.push_back(k == typed_node ? base_type : k);
+			return tau::get(tau::bf, tau::get(tau::get(content).get_type(), kids));
+		};
+		tref l_other = nullptr, r_other = nullptr;
+		if (!l_tuple) {
+			TAU_TRY(tref nl, adt_flatten_rewrite<node>(l_bf, reg, scopes, ctx));
+			l_other = nl;
+		}
+		if (!r_tuple) {
+			TAU_TRY(tref nr, adt_flatten_rewrite<node>(r_bf, reg, scopes, ctx));
+			r_other = nr;
+		}
+		tref combined = nullptr;
+		for (const auto& m : mems) {
+			tref atom = make_atom(
+				l_tuple ? member_const(l_content, m.base_type) : l_other,
+				r_tuple ? member_const(r_content, m.base_type) : r_other);
+			combined = combined ? combine(combined, atom) : atom;
+		}
+		return r.with_value(tau::get(combined).first());
+	}
+
 	if (!lc->is_partial && !rc->is_partial) {
 		TAU_TRY(tref nl, adt_flatten_rewrite<node>(l_bf, reg, scopes, ctx));
 		TAU_TRY(tref nr, adt_flatten_rewrite<node>(r_bf, reg, scopes, ctx));
