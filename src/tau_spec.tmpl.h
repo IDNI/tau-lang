@@ -366,7 +366,14 @@ bool tau_spec<node>::parse_part(size_t part) {
 
 	auto [found, error_msg] = parse_(current_part_, part);
 	if (found) {
-		prev_part_ = current_part_; // save for possible continuation
+		// A blank or comment-only line holds no spec part. It joins
+		// the part before it instead of replacing it, so a line after
+		// it can still continue that part; with no tree of its own,
+		// a continuation clears the tree of that part, not this one.
+		if (!tau_parser::tree::get(parsed_[part]).has_child()) {
+			parsed_[part] = nullptr;
+			prev_part_ += "\n" + current_part_;
+		} else prev_part_ = current_part_; // save for continuation
 		current_part_ = "";
 		return true; // success
 	} else {

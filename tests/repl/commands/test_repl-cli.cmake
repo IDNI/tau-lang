@@ -74,6 +74,14 @@ add_multiline_repl_test(cli-spec_from_stdin
 	"No more inputs provided|Terminating"
 	NO_FAIL_REGEX STDIN "o[t] = i[t].\\n" NO_X FLAGS "-" "-q")
 
+# A line that starts with `&&` continues the formula of the line before it,
+# also across a blank line and a comment-only line between them.
+add_multiline_repl_test(cli-spec_continuation_after_blank_line
+	"No more inputs provided"
+	FAIL_REGEX "Error|Unexpected|Multiple main"
+	STDIN "always o1[t] = i[t]\\n\\n# gap\\n&& always o2[t] = i[t].\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120)
+
 # An empty specification on stdin returns success early (main.cpp:94) without
 # constructing an interpreter at all.
 add_raw_repl_test(cli-empty_spec_from_stdin
