@@ -5479,8 +5479,7 @@ searches, and its switches. The table names each default;
 `0` means unlimited for every cap except where the table says otherwise
 (`--ba-decision-pins` and `--compile-max-table-edges`
 read it as none, `--spec-size-warn` as off, `--ltl-self-check-steps` as no
-check, `--ltl-max-game-aps` as 30 and
-`--ltl-data-fixpoint-rounds` as 4096, and `--tref-budget-soft` takes 1 to
+check, `--ltl-max-game-aps` as 30, and `--tref-budget-soft` takes 1 to
 100); and the two gc knobs keep their
 tuned defaults. Each is also a REPL option of the same name (see [REPL options](#repl-options))
 and reads its variable `TAU_<NAME>` at start (see
