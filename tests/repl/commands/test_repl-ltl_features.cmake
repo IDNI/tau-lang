@@ -458,18 +458,27 @@ add_repl_test(ltl_features-forward_reference_bare_since_beside_now_finite
 add_repl_test(ltl_features-unrealizable_core
 	"unrealizable_core (G(o2[t]:bv[1] = 1)) && (G(o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1))"
 	"o1\\[t\\]:bv\\[1\\] = 1 -> i1\\[t\\]:bv\\[1\\] = 0.*\n.*F o1" FAIL_REGEX "o2\\[t\\]" REQUIRES ltlsynt)
-# Every conjunct of the always part keeps its start at the always part's
-# deepest lookback (o2[t-1]), so o1[t] = 1 never meets o1[0] = 0.
+# Every statement starts at step 0 (README "Lookback initialization"), so
+# these specifications read ahead where they once read back: the always
+# statements are read from step 1 as one group, as the always part of the
+# old spelling with o2[t-1] started there. Every subset the core checks
+# keeps that start, so o1[t+1] = 1 never meets o1[0] = 0, while
+# o3[t+1] = 1 meets o3[1] = 0. The spelling with o2[t-1] reads before step
+# 0 and is refused (temporal_commands-unrealizable_core_read_before_step_0).
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start
-	"unrealizable_core (always (o2[t-1]:bv[1] = 0 && o3[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
+	"unrealizable_core (always (o2[t]:bv[1] = 0 && o3[t+1]:bv[1] = 1 && o1[t+1]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
 	"always o3\\[t\\]:bv\\[1\\] = 1\n.*o3\\[1\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[")
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_across_statements
-	"unrealizable_core (always (o2[t-1]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
+	"unrealizable_core (always (o2[t]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t+1]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
 	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[")
-# a lookback under sometimes starts the always part too
+# A lookback under always sometimes starts nothing: such a statement
+# depends on no finitely many steps, and every statement starts at step 0,
+# so always o1[t] = 1 meets o1[0] = 0 as o3[0] = 1 meets o3[0] = 0. Either
+# pair is a core, and always o1[t] = 1 enters one as its instance at
+# step 0.
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_of_temporal_body
 	"unrealizable_core (always (sometimes o2[t-2]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
-	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[" REQUIRES ltlsynt)
+	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0|o1\\[0\\]:bv\\[1\\] = 1\n.*o1\\[0\\]:bv\\[1\\] = 0" REQUIRES ltlsynt)
 # an always conjunct with no stream at a relative step starts at step 0 like
 # every statement: `always [t >= 1]` fails there, so it is a core of its own
 # beside the two fixed positions (G F reads no step that matters, so it is
@@ -481,8 +490,9 @@ add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_of_time_gua
 add_repl_test(ltl_features-unrealizable_core_time_guard_past_always_part_start
 	"unrealizable_core (G (F (o2[t] = 0))) && (o3[0] = 1) && (G [t >= 2])"
 	"always \\[t >= 2\\]" REQUIRES ltlsynt)
+# as unrealizable_core_keeps_always_part_start
 add_repl_test(ltl_features-explain_keeps_always_part_start
-	"explain (always (o2[t-1]:bv[1] = 0 && o3[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
+	"explain (always (o2[t]:bv[1] = 0 && o3[t+1]:bv[1] = 1 && o1[t+1]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
 	"unrealizable core:\n  always o3\\[t\\]:bv\\[1\\] = 1\n.*o3\\[1\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[" REQUIRES ltlsynt)
 add_repl_test(ltl_features-unrealizable_core_of_realizable
 	"unrealizable_core (G(o1[t]:bv[1] = i1[t]:bv[1]))"
