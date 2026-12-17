@@ -164,6 +164,15 @@ add_compile_test(compile_verb-define_reaches_configure
 	ARGS "-DEXTRA_ARGS=-DTAU_COMPILE_PROBE=1" "-DEXPECT_LOG=TAU_COMPILE_PROBE"
 		"-DNO_RUN=ON")
 
+# A -D value with a comma is one define: the options repository reads a list
+# text as comma separated entries, and the half after the comma would reach
+# the configure as a define of its own (-Db, which cmake refuses).
+add_compile_test(compile_verb-define_value_keeps_comma
+	"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau"
+	NEEDS_SDK "${CMAKE_BINARY_DIR}/sdk"
+	ARGS "-DEXTRA_ARGS=-DTAU_COMPILE_PROBE=a,b" "-DEXPECT_LOG=TAU_COMPILE_PROBE"
+		"-DNO_RUN=ON")
+
 # Without --preset the build is native: this build's SDK, the compiler that
 # built it and the build type the -D names.
 add_compile_test(compile_verb-native_build_type

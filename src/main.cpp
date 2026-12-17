@@ -166,6 +166,48 @@ void expand_attached_short_values(std::vector<std::string>& args) {
 	}
 }
 
+/// @brief Protect the value of each `-D` / `--define` after the `compile` verb
+/// from the list parser of the options repository.
+///
+/// `define` is a list option, and a list text is split at its commas and
+/// trimmed, so `-DCMAKE_CXX_FLAGS=-Wl,--gc-sections` would reach the configure
+/// as the two defines `CMAKE_CXX_FLAGS=-Wl` and `--gc-sections`, and the
+/// blanks at either end of a value would be lost. A define is one NAME=VALUE
+/// per flag, so a value that the list parser would change is wrapped in the
+/// double quotes it reads as one entry. A value that starts with `-` stays
+/// as it is: it is an option, and the parser reports the missing value. One
+/// that starts with `"` is already a quoted entry.
+/// @param args The command line, argv[0] first, after
+/// expand_attached_short_values; modified in place.
+void quote_define_values(std::vector<std::string>& args) {
+	auto quote = [](std::string& v) {
+		const auto is_blank = [](char c) {
+			return std::isspace(static_cast<unsigned char>(c)) != 0;
+		};
+		if (v.empty() || v[0] == '-' || v[0] == '"') return;
+		if (v.find(',') == std::string::npos
+			&& !is_blank(v.front()) && !is_blank(v.back())) return;
+		std::string quoted = "\"";
+		for (const char c : v) {
+			if (c == '"' || c == '\\') quoted += '\\';
+			quoted += c;
+		}
+		v = quoted + '"';
+	};
+	size_t start = args.size();
+	for (size_t i = 1; i < args.size(); ++i)
+		if (args[i] == "compile") { start = i + 1; break; }
+	for (size_t i = start; i < args.size(); ++i) {
+		if (args[i] == "-D" || args[i] == "--define") {
+			if (i + 1 < args.size()) quote(args[++i]);
+		} else if (args[i].rfind("--define=", 0) == 0) {
+			std::string value = args[i].substr(9);
+			quote(value);
+			args[i] = "--define=" + value;
+		}
+	}
+}
+
 /// @brief Count the `-e` / `--evaluate` options of the command line @p args.
 ///
 /// A short bundle ending in `e` (`-He`) counts too. The word after each one
@@ -337,6 +379,7 @@ int tau_main(int argc, char** argv) {
 	vector<string> args;
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);
 	expand_attached_short_values(args);
+	quote_define_values(args);
 	// The options repository keeps the last value of a repeated string
 	// option, so a second -e would silently replace the first.
 	if (count_evaluate_options(args) > 1)
