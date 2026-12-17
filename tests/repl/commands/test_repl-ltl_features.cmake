@@ -438,6 +438,13 @@ add_repl_test(ltl_features-explain_safety_core
 	"unrealizable core:.*no counter-strategy: the verdict rests on the Tau fixpoints"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|environment counter-strategy:|UNKNOWN"
 	REQUIRES bv TIMEOUT 60)
+# Tau sat reads inputs universally, so its F on a spec over an input is no
+# unsatisfiability: i1 = 0 defeats the system, i1 = 1 does not
+add_repl_test(ltl_features-explain_safety_core_not_unsatisfiable
+	"explain always (o1[t]:bv[3] < i1[t]:bv[3])"
+	"unrealizable core:.*no counter-strategy: the verdict rests on the Tau fixpoints"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|environment counter-strategy:|UNKNOWN"
+	REQUIRES bv TIMEOUT 60)
 
 # a bound that one decision's strategy exceeds keeps that verdict, and the
 # next one's
