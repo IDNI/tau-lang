@@ -202,6 +202,9 @@ TEST_SUITE("Tau API - memory budget") {
 		});
 		CHECK_FALSE( r.has_value() );
 		CHECK( r.has_error() );
+		// the error names the resource limit, never an unknown result
+		CHECK( says(r.report(), "32-bit node ids") );
+		CHECK_FALSE( says(r.report(), "unknown") );
 		CHECK_FALSE( bdd_node_table_exhausted );
 		auto next = with_budget<node_t>([] {
 			return result<bool>{}.with_value(true);

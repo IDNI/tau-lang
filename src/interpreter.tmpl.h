@@ -2259,14 +2259,23 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				"the values chosen for the uninterpreted constants do not "
 				"meet the condition they were chosen from");
 		}
+		// Each value was taken where sat decided the condition with it,
+		// and the condition here is that one with every constant ground:
+		// the normalizer's ground decision, or the same closed decider,
+		// answers it. Only a time limit the user set stops it, which the
+		// unit of work answers with; anything else breaks that invariant.
 		if (!holds) {
-			const code failed = last_error_code(why)
-				.value_or(code::solver_error);
 			r.append(std::move(closed_why));
 			r.append(std::move(why));
-			return r.with_error(failed, "whether the values chosen for "
-				"the uninterpreted constants meet the condition they were "
-				"chosen from could not be decided; the run is refused");
+			if (!time_budget_exhausted().empty())
+				return r.with_error(code::solver_error, "the check that "
+					"the values chosen for the uninterpreted constants "
+					"meet the condition they were chosen from stopped at "
+					"the time limit");
+			return r.with_error(code::internal_error, "the condition "
+				"the uninterpreted constants were chosen from, with every "
+				"chosen value in place, has no truth value, though each "
+				"value kept it satisfiable");
 		}
 		if (why.has_error()) closed_asked = true;
 		closed_why.append(std::move(why));
@@ -5942,10 +5951,12 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
 	}
 	tref value = normalized.value();
 	r.merge(std::move(normalized));
-	// a residue is no truth value: neither T nor F is undecided
+	// Every stream the atom reads has its value from memory, so the atom
+	// is ground, and a ground atom of a supported type normalizes to T or
+	// F: a residue breaks that, and is no truth value.
 	if (!tau::get(value).equals_T() && !tau::get(value).equals_F())
-		return r.with_error(code::solver_error, "the atom does not reduce "
-			"to T or F under the values read",
+		return r.with_error(code::internal_error, "a guard atom, with "
+			"every stream it reads in place, does not reduce to T or F",
 			{{label::value, truncate_for_message(TAU_TO_STR(value))}});
 	return r.with_assert_check_value(tau::get(value).equals_T());
 }
@@ -10618,9 +10629,12 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 						r.append(std::move(live).report());
 						demote_errors_with_code(r.report(), code::unsat);
 						if (r.has_error()) return r;
-						return r.with_error(code::solver_error,
-							"whether the alternative has an execution "
-							"could not be decided");
+						// a failed check carries the error of its
+						// cause, a nested unsat aside
+						return r.with_error(code::internal_error,
+							"the check whether the alternative has an "
+							"execution failed without an error of its "
+							"own");
 					}
 					bool alive = live.value();
 					r.merge(std::move(live));

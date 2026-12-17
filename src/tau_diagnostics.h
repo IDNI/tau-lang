@@ -85,7 +85,7 @@ struct messages {
 		= "the specification could not be compiled";
 	static constexpr sv failed_to_write_outputs = "Failed to write outputs";
 	static constexpr sv bv_extreme_undecided
-		= "a step of the search for an extreme bitvector solution stayed "
+		= "a step of the search for an extreme solution stayed "
 		  "undecided, so no answer is given";
 	static constexpr sv no_minimum_found
 		= "Solutions exist, but no minimum solution was found";
@@ -93,9 +93,12 @@ struct messages {
 		= "Solutions exist, but no maximum solution was found";
 	static constexpr sv no_least_solution = "Solutions exist, but there is no least solution";
 	static constexpr sv no_greatest_solution = "Solutions exist, but there is no greatest solution";
+	// A resource limit, as a memory limit is: the table grows to the 32-bit
+	// node ids (bdd_options::create), so it fills only past 2^32 nodes. What
+	// the call computed after that is no answer, and none is given.
 	static constexpr sv bdd_node_table_exhausted
-		= "bdd node table exhausted: a node or variable did not fit, so the result "
-		  "is unknown and no answer is given";
+		= "bdd node table exhausted: a node or variable did not fit in the "
+		  "32-bit node ids, a resource limit, so no answer is given";
 	static constexpr sv no_ba_element_assigned_to_output
 		= "No Boolean algebra element assigned to output";
 	static constexpr sv execution_stopped_on_failed_step
