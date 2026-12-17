@@ -178,6 +178,48 @@ program_set_expr<node> nnf_program_set(const program_set_expr<node>& e) {
 	return push(e, false);
 }
 
+/** @internal @copydoc program_set_disjuncts @endinternal */
+template <NodeType node>
+std::optional<std::vector<program_set_expr<node>>> program_set_disjuncts(
+	const program_set_expr<node>& e, size_t max_disjuncts)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	using disjuncts = std::vector<expr>;
+	std::function<std::optional<disjuncts>(const expr&)> dnf =
+		[&](const expr& x) -> std::optional<disjuncts>
+	{
+		switch (x.op) {
+		case kind::literal:
+		case kind::complement:
+			return disjuncts{ x };
+		case kind::set_union: {
+			auto a = dnf(x.args[0]);
+			if (!a) return std::nullopt;
+			auto b = dnf(x.args[1]);
+			if (!b || a->size() + b->size() > max_disjuncts)
+				return std::nullopt;
+			for (auto& d : *b) a->push_back(std::move(d));
+			return a;
+		}
+		case kind::intersection: {
+			auto a = dnf(x.args[0]);
+			if (!a) return std::nullopt;
+			auto b = dnf(x.args[1]);
+			if (!b || a->size() * b->size() > max_disjuncts)
+				return std::nullopt;
+			disjuncts out;
+			for (const auto& da : *a)
+				for (const auto& db : *b)
+					out.push_back(expr::intersection(da, db));
+			return out;
+		}
+		}
+		return std::nullopt;
+	};
+	return dnf(e);
+}
+
 namespace program_set_detail {
 
 // The literal @p spec prepared as a specification is for a decision, or

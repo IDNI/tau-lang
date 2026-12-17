@@ -119,6 +119,8 @@ add_repl_test(get_cmd-ltl_mealy_max_states "get ltl-mealy-max-states" "ltl-mealy
 add_repl_test(set_cmd-ltl_mealy_max_states "set ltl-mealy-max-states 0" "ltl-mealy-max-states: *0")
 add_repl_test(get_cmd-ltl_mealy_max_edges "get ltl-mealy-max-edges" "ltl-mealy-max-edges: *65536")
 add_repl_test(set_cmd-ltl_mealy_max_edges "set ltl-mealy-max-edges 12" "ltl-mealy-max-edges: *12")
+add_repl_test(get_cmd-program_set_max_disjuncts "get program-set-max-disjuncts" "program-set-max-disjuncts: *64")
+add_repl_test(set_cmd-program_set_max_disjuncts "set program-set-max-disjuncts 0" "program-set-max-disjuncts: *0")
 add_repl_test(get_cmd-compile_max_table_edges "get compile-max-table-edges" "compile-max-table-edges: *400")
 add_repl_test(set_cmd-compile_max_table_edges "set compile-max-table-edges 12" "compile-max-table-edges: *12")
 add_repl_test(get_cmd-compile_build_timeout "get compile-build-timeout" "compile-build-timeout: *3600")
@@ -136,7 +138,7 @@ add_repl_test(get_cmd-bv_bitblast_qf_max_nodes "get bv-bitblast-qf-max-nodes" "b
 add_repl_test(set_cmd-bv_bitblast_qf_max_nodes "set bv-bitblast-qf-max-nodes 0" "bv-bitblast-qf-max-nodes: *0")
 foreach(opt ltl-max-observations
 		ltl-mealy-max-states ltl-mealy-max-edges compile-max-table-edges
-		compile-build-timeout bf-dependence-max-nodes log-max-nodes)
+		program-set-max-disjuncts compile-build-timeout bf-dependence-max-nodes log-max-nodes)
 	add_repl_test(help_set_lists_${opt} "help set" "${opt}")
 endforeach()
 add_repl_test(get_cmd-qlt_const_output_max "get qlt-const-output-max"   "qlt-const-output-max: *100")
