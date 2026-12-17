@@ -321,29 +321,59 @@ add_repl_test(start_at_zero-history_same_shift_lookback_last_alone
 add_repl_test(start_at_zero-history_same_shift_forward_last_alone
 	"always (o1[t] = 1 && o2[t-1] = 0). always (o1[t+1] = 1 && o2[t] = 0). sat %"
 	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
-# A normalized formula stands for the formula it was computed from as
-# typed: its result has the read ahead moved back, which the start at step
-# 0 would read again.
-add_repl_test(start_at_zero-history_normalized_inside_formula
+# An entry a command stored as its result is decided over infinite traces
+# only when neither the result nor the formulas it was derived from, through
+# the entries it names, read ahead or back: the result has its reads ahead
+# moved back, which the start at step 0 would read again. Otherwise it is
+# refused, alone and inside a formula, never decided.
+set(_derived_refused "derived from a formula that reads ahead or back")
+add_repl_test(start_at_zero-history_normalized_inside_formula_refused
 	"n always o1[t+1] = 1. sat (%1) && o1[0] = 0"
-	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
-add_repl_test(start_at_zero-history_normalized_inside_formula_control
-	"n always o1[t+1] = 1. sat (%1) && o1[1] = 0"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|not supported|rror")
-add_repl_test(start_at_zero-history_normalized_alone
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_normalized_alone_refused
 	"n always o1[t+1] = 1. sat %1"
-	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
-# through an entry typed alone (the result may be the entry itself)
-add_repl_test(start_at_zero-history_normalized_entry
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+# through an entry typed alone, and with a call beside the read ahead: the
+# entry typed alone is decided as typed (T), the normalized one refused
+add_repl_test(start_at_zero-history_normalized_entry_refused
 	"always o1[t+1] = 1. n %1. sat (%) && o1[0] = 0"
-	"%[23]: T[\r\n]" FAIL_REGEX "%[23]: F|not supported|rror")
-# A selection keeps no formula as typed: refused, never read again.
-add_repl_test(start_at_zero-history_selected_moved_refused
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_normalized_with_call_refused
+	"p(t) := o2[t] = 0. always (o1[t+1] = 1 && p(t)). n %1. sat (%2) && o1[0] = 0"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_typed_with_call_decided
+	"p(t) := o2[t] = 0. always (o1[t+1] = 1 && p(t)). sat (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# a formula typed alone that names a refused entry is refused too
+add_repl_test(start_at_zero-history_typed_naming_refused_entry
+	"n always o1[t+1] = 1. (%1) && o1[0] = 0. sat %2"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+# A selection of a formula that reads ahead or back is refused, alone and
+# inside a formula; one of a formula that reads at t alone is decided.
+add_repl_test(start_at_zero-history_selected_read_ahead_refused
 	"always o1[t+1] = 1. select 1 %1. sat (%2) && o1[0] = 0"
-	"computed from a formula with a read ahead" FAIL_REGEX "${_zero_verdict}")
-add_repl_test(start_at_zero-history_selected_moved_refused_alone
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_selected_read_ahead_refused_alone
 	"always o1[t+1] = 1. select 1 %1. sat %2"
-	"computed from a formula with a read ahead" FAIL_REGEX "${_zero_verdict}")
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_selected_read_back_refused
+	"always o1[t] = o1[t-1]. select 1 %1. sat %2"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_selected_reads_at_t_decided
+	"always o1[t] = 1. select 1 %1. sat (%2) && o1[0] = 0"
+	"%3: F[\r\n]" FAIL_REGEX "%3: T|not supported|rror")
+add_repl_test(start_at_zero-history_selected_reads_at_t_decided_alone
+	"always o1[t] = 1. select 1 %1. sat %2"
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+# Over finite traces nothing is refused: the result is decided as before.
+add_repl_test(start_at_zero-history_derived_finite_decided
+	"n G o5[t] = o5[t-1]. sat %1"
+	"%2: T[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_derived_infinite_refused
+	"n G o5[t] = o5[t-1]. sat %1"
+	"${_derived_refused}" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "${_zero_verdict}")
 # A call taken alone is the body it calls: refused for now when the body
 # reads back (the rule gives F for the first), never read from step 1 (T).
 add_repl_test(start_at_zero-call_argument_reads_back
