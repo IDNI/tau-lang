@@ -171,6 +171,28 @@ result<void> tau_term_as_specification(tref term);
 template <NodeType node>
 program_set_expr<node> nnf_program_set(const program_set_expr<node>& e);
 
+/// The most intersections program_set_intersections splits a union into:
+/// each is one decision, and a union of more is decided whole.
+inline constexpr size_t program_set_max_intersections = 16;
+
+/**
+ * @brief The intersections whose union is @p e: its normal form
+ * (nnf_program_set), with every intersection distributed over the unions
+ * below it, so that each part holds literals, complemented literals and
+ * intersections only. `(a | b) & c'` gives `a & c'` and `b & c'`, and
+ * `(a & b)'` gives `a'` and `b'`. The set is nonempty exactly when one of
+ * the parts is.
+ * @tparam node Tree node type.
+ * @param e Expression to split.
+ * @param max The most parts to give.
+ * @return The parts, in the order of the operands; empty when @p e holds a
+ * symmetric difference, whose operands are not copied (see
+ * program_set_expr), or when it has more than @p max parts.
+ */
+template <NodeType node>
+std::vector<program_set_expr<node>> program_set_intersections(
+	const program_set_expr<node>& e, size_t max);
+
 /**
  * @brief The parameters of the literals of @p e (program_set_parameter),
  * in the order they are first met; one entry per distinct name.
@@ -249,9 +271,19 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * warm-up, while one literal holding several statements has one.
  * @tparam node Tree node type.
  * @param e Expression to compile.
+ * @param inputs Inputs the programs read besides those of the literals of
+ * @p e: those of an expression @p e is a part of, whose programs read them
+ * all. A complement predicts each of them, and with one @p e is never
+ * input-free.
  * @return The compiled specification and its hidden streams, or the error
  * of a refused literal.
  */
+template <NodeType node>
+result<program_set_compiled<node>> compile_program_set(
+	const program_set_expr<node>& e,
+	const std::vector<std::pair<std::string, size_t>>& inputs);
+
+/// @p e over the inputs its own literals read.
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e);
