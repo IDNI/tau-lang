@@ -71,3 +71,79 @@ TEST_SUITE("verified point solver") {
 		CHECK( !report_has_code(sol.report(), code::solver_error) );
 	}
 }
+
+// In minimum and maximum mode a search that keeps no extreme candidate asks
+// the formula for any solution. When one exists and a path was left
+// undecided, that path may hold the extreme: the answer is its error, never
+// the "no minimum solution was found" of a search that decided every path.
+TEST_SUITE("the answer of a search without a candidate") {
+
+	using found_t = std::optional<result<solution<node_t>>>;
+	using undecided_t = std::optional<result<std::optional<solution<node_t>>>>;
+
+	found_t some_solution() {
+		found_t f;
+		f.emplace(solution<node_t>());
+		return f;
+	}
+	undecided_t an_undecided_path() {
+		undecided_t u;
+		u.emplace();
+		u->error(code::solver_error, "a path of the test was not decided");
+		return u;
+	}
+
+	TEST_CASE("an undecided path answers before the extreme not found") {
+		for (solver_mode mode : { solver_mode::minimum,
+			solver_mode::maximum })
+		{
+			result<solution<node_t>> r;
+			auto a = answer_without_candidate<node_t>(r, mode,
+				some_solution(), an_undecided_path());
+			REQUIRE_FALSE( a.has_value() );
+			CHECK( report_has_code(a.report(), code::solver_error) );
+			CHECK_FALSE( report_has_code(a.report(), code::unsat) );
+			// no "Solutions exist, but no ... solution was found"
+			CHECK_FALSE( no_extreme_reason(a.report()).has_value() );
+		}
+	}
+
+	// A path is undecided only with an error: one without is Tau's fault.
+	TEST_CASE("an undecided path without an error is an internal error") {
+		result<solution<node_t>> r;
+		undecided_t u;
+		u.emplace();
+		auto a = answer_without_candidate<node_t>(r, solver_mode::general,
+			found_t{}, std::move(u));
+		REQUIRE_FALSE( a.has_value() );
+		CHECK( report_has_code(a.report(), code::internal_error) );
+		CHECK_FALSE( report_has_code(a.report(), code::solver_error) );
+	}
+
+	// Control: with every path decided, the answer stays "not found".
+	TEST_CASE("every path decided keeps the extreme not found") {
+		result<solution<node_t>> r;
+		auto a = answer_without_candidate<node_t>(r, solver_mode::minimum,
+			some_solution(), undecided_t{});
+		REQUIRE_FALSE( a.has_value() );
+		auto reason = no_extreme_reason(a.report());
+		CHECK( reason.has_value() );
+		CHECK_FALSE( no_extreme_proven(a.report()) );
+	}
+
+	// Control: no solution at all is unsat, an undecided path or not.
+	TEST_CASE("a formula without solutions stays unsat") {
+		for (bool with_undecided : { false, true }) {
+			result<solution<node_t>> r;
+			found_t none;
+			none.emplace();
+			none->error(code::unsat,
+				idni::tau_lang::messages::no_solution_found);
+			auto a = answer_without_candidate<node_t>(r,
+				solver_mode::maximum, std::move(none),
+				with_undecided ? an_undecided_path() : undecided_t{});
+			REQUIRE_FALSE( a.has_value() );
+			CHECK( report_fails_only_with(a.report(), code::unsat) );
+		}
+	}
+}

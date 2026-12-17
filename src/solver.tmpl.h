@@ -3261,6 +3261,41 @@ inline std::optional<std::string> no_extreme_reason(const report& rep) {
 	return reason;
 }
 
+// The answer of solve_paths when no path gave a solution, in general mode,
+// or an extreme candidate, in minimum and maximum mode. @p r is the report
+// of the search, @p undecided the failure of the first path left undecided.
+// @p found, given in minimum and maximum mode only, is the general solve of
+// the same formula.
+//
+// A general solve that fails answers: its unsat is a proof that there is no
+// solution at all. Otherwise a path left undecided answers before the
+// "not found" of the mode: that path may hold the extreme, so the search
+// gave up because of it, and its error names the cause. Only a search where
+// every path was decided says that no extreme was found.
+template <NodeType node>
+static result<solution<node>> answer_without_candidate(
+	result<solution<node>>& r, solver_mode mode,
+	std::optional<result<solution<node>>> found,
+	std::optional<result<std::optional<solution<node>>>> undecided)
+{
+	if (found && !found->has_value()) return std::move(*found);
+	if (undecided) {
+		LOG_DEBUG << "No path has a solution or an extreme, and one was "
+			<< "undecided";
+		r.merge(std::move(*undecided));
+		// a path is recorded as undecided only with a failed report
+		if (!r.has_error()) r.error(code::internal_error,
+			"internal error: a path the solver left undecided "
+			"carries no error");
+		return std::move(r);
+	}
+	if (found) return r.with_assert_check_error(code::solver_error,
+		mode == solver_mode::minimum ? messages::no_minimum_found
+			: messages::no_maximum_found);
+	LOG_DEBUG << "No path has a solution, the formula is unsat";
+	return r.with_assert_check_error(code::unsat, messages::no_solution_found);
+}
+
 // The solutions of the formula, path by path (solve_form checks an extreme
 // one against the whole formula).
 // Reports why solve failed: a null form is code::invalid_argument, a
@@ -4351,27 +4386,15 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 		LOG_TRACE << "solve_form/extreme: " << LOG_VAL(extreme);
 		return r.with_assert_check_value(std::move(extreme.value()));
 	}
+	std::optional<result<solution<node>>> found;
 	if (options.mode != solver_mode::general) {
 		LOG_DEBUG << "No extreme solution, is there any solution at all";
 		solver_options any = options;
 		any.mode = solver_mode::general;
-		auto found = solve_paths<node>(form, any);
-		if (!found.has_value()) return found;
-		return r.with_assert_check_error(code::solver_error,
-			options.mode == solver_mode::minimum
-				? messages::no_minimum_found
-				: messages::no_maximum_found);
+		found.emplace(solve_paths<node>(form, any));
 	}
-	if (undecided) {
-		LOG_DEBUG << "No path has a solution, and one was undecided";
-		r.merge(std::move(*undecided));
-		if (!r.has_error()) r.error(code::solver_error,
-			"UNKNOWN: the point solver could not decide a path, "
-			"and no other path has a solution");
-		return r;
-	}
-	LOG_DEBUG << "No path has a solution, the formula is unsat";
-	return r.with_assert_check_error(code::unsat, messages::no_solution_found);
+	return answer_without_candidate<node>(r, options.mode, std::move(found),
+		std::move(undecided));
 }
 
 /**
