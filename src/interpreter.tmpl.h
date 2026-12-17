@@ -7812,6 +7812,10 @@ result<bool> interpreter<node>::update(tref update) {
 		constants_ = std::move(plan->constants);
 	}
 	++spec_revision_;
+	// the streams of the run before this revision
+	std::set<std::string> had;
+	for (const auto& [v, _] : inputs) had.insert(get_var_name<node>(v));
+	for (const auto& [v, _] : outputs) had.insert(get_var_name<node>(v));
 	output_partition = std::move(plan->partition);
 	outputs = std::move(plan->outputs);
 	inputs = std::move(plan->inputs);
@@ -7823,6 +7827,27 @@ result<bool> interpreter<node>::update(tref update) {
 	// The cached step spec belongs to the previous specification.
 	step_spec_time_point_ = -1;
 	step_spec_cut_.clear();
+	// A stream the run never had takes 0 at the steps before the revision.
+	// A fixed step of the revised specification before it reads that
+	// value as one the run played: the solver never chooses it, and no
+	// later step prints a row of a step already played.
+	for (const htrefs& part : ubt_ctn) for (const auto& h : part)
+		for (tref v : tau::get(h->get()).select_top(
+			is_child<node, tau::io_var>))
+		{
+			if (!is_io_initial<node>(v)) continue;
+			const int_t pos = get_io_time_point<node>(v);
+			if (pos < 0 || pos >= time_point) continue;
+			const std::string& name = get_var_name<node>(v);
+			if (had.contains(name) || is_reserved_stream_name(name))
+				continue;
+			tref key = tau::get(tau::bf, v);
+			if (memory.contains(key)) continue;
+			const size_t tid = tau::get(v).get_ba_type();
+			if (history_.value(name, tid, tau::get(v).is_input_variable(),
+				pos)) continue;
+			memory.emplace(key, typed_default_constant<node>(tid));
+		}
 	// A run of the data game's strategy plays the one of the revised spec.
 	if (plan->provider) {
 		provider_ = std::move(plan->provider);

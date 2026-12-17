@@ -63,6 +63,28 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_steps_down
 add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
 	"${_multiindex_rows}. g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
 	"the recurrence relation is cyclic" FAIL_REGEX "%[0-9]+: ")
+# A call a rule makes may have an index other than its first that moves with
+# the step; these were refused as not supported. g[i,0] reads g[0,i-1], and
+# g[0,m] is Y = 0 at every m.
+add_repl_test(normalize_cmd-multiindex_second_index_moves
+	"g[0,m](Y) := Y = 0. g[n,m](Y) := g[m,n-1](Y). normalize g(Y)"
+	"%1: Y = 0[\r\n]" FAIL_REGEX "not supported|Error")
+# Both indexes move, at different lags: g[i,i] reads !g[i,i-1], which reads
+# !g[i-1,i-1], so f is Y = 0 at every index.
+add_repl_test(normalize_cmd-multiindex_indexes_move_apart
+	"g[0,m](Y) := Y = 0. g[n,m](Y) := !g[m,n-1](Y). f[n](Y) := g[n,n](Y). normalize f(Y)"
+	"%1: Y = 0[\r\n]" FAIL_REGEX "not supported|Error")
+# g[i,i] reads !g[i-1,i-1]: Y = 0, Y != 0, Y = 0, ...: a loop, so F.
+add_repl_test(normalize_cmd-multiindex_indexes_move_together_loops
+	"g[0,m](Y) := Y = 0. g[n,m](Y) := !g[n-1,m-1](Y). f[n](Y) := g[n,n](Y). normalize f(Y)"
+	"%1: F[\r\n]" FAIL_REGEX "not supported|Error|%1: Y")
+# g[0,i-1] has a value at i = 1 only (from g[n,m] it would read index -1):
+# f[i] reads it from i = 2 on, a value the definitions leave open. An error
+# that names the call, not the value of f at 0 and 1.
+add_repl_test(normalize_cmd-multiindex_second_index_moves_to_an_open_call
+	"g[0,0](a) := a. g[n,m](a) := g[m,n-1](a). f[n](x) := g[n,0](x) = 1. normalize f(x)"
+	"no rule of the recurrence applies to a call it makes[^\r\n]*g\\[0" NO_FAIL_REGEX
+	TIMEOUT 120)
 
 # by_grammar parse-only cases (SHAPE-I/K/O): assert parse success only.
 add_repl_test(normalize_cmd-by_grammar-shape_i_01_f_f_f_fall_x_o1_and_x_eq_0 "normalize F (F (F ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])))." ": T")
@@ -295,6 +317,13 @@ add_repl_test(normalize_cmd-fp_call_no_rule_gives_a_value
 add_repl_test(normalize_cmd-fp_call_no_rule_absorbed
 	"f[0](x) := T. f[n](x) := f[n-1](x) || u[n](x). normalize f(x)"
 	"%1: T[\r\n]" FAIL_REGEX "rror|no rule")
+# u has a value at index 0 only: f[1] reads it there, T, and f[2] reads
+# u[1], which the definitions leave open. An error that names the call, not
+# T, which states compared from index 0 gave (f[0] and f[1] are both T).
+add_repl_test(normalize_cmd-fp_call_open_past_its_fixed_index_rule
+	"f[0](x) := T. f[n](x) := f[n-1](x) && u[n-1](x). u[0](x) := T. normalize f(x)"
+	"no rule of the recurrence applies to a call it makes[^\r\n]*u\\[" NO_FAIL_REGEX
+	TIMEOUT 120)
 # A relation that selects its rule by its arguments, called with constants
 # that run through 32 values: a loop of period 32, so the fallback T.
 set(_fp_cycle5 "r[0]({0}:bv[5]) := T. r[0](x:bv[5]) := F. r[n](x:bv[5]) := r[n-1](x + {1}:bv[5])")

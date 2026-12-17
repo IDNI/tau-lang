@@ -39,6 +39,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::fail(const report& rep) const {
 	hide_repeated_messages(rep);
+	out.flush(); // the diagnostics follow the output written before them
 	// the timings and counts print with the benchmarks only, as on a success
 	if (opt.print_benchmarks) rep.print(err);
 	else rep.print(idni::diagnostics::sinks{
@@ -62,6 +63,7 @@ void repl_evaluator<BAs...>::print_warning(std::string_view msg,
 {
 	report rep;
 	rep.warning(msg, extra);
+	out.flush();
 	rep.print(err);
 }
 
@@ -500,6 +502,7 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_benchmarks(const report& rep) const {
 	if (!opt.print_benchmarks) return;
 	hide_repeated_messages(rep);
+	out.flush();
 	rep.print(err);
 }
 
@@ -508,6 +511,9 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_warnings(const report& rep) const {
 	hide_repeated_messages(rep);
+	// stdout is block-buffered when piped and stderr is not: what the step
+	// wrote reaches the stream before its diagnostics do
+	out.flush();
 	if (!opt.print_benchmarks) rep.print(idni::diagnostics::sinks{
 		.error = {}, .warning = &err, .info = {} });
 }
@@ -1115,6 +1121,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 		// Shown before the run starts: the setup report itself prints
 		// only with the benchmarks, once the run ends.
+		out.flush();
 		gi.report().print(idni::diagnostics::sinks{
 			.error = {}, .warning = &err, .info = {} });
 		setup_rep.append(std::move(gi.report()));
@@ -1284,6 +1291,7 @@ void repl_evaluator<BAs...>::continue_running(
 					st.report().print(out);
 				} else print_warnings(st.report());
 				out << "\n";
+				out.flush();
 				first = false;
 				continue;
 			}
@@ -1337,6 +1345,7 @@ void repl_evaluator<BAs...>::continue_running(
 					if (tn.has_value())
 						type_name = tn.value();
 					else if (tn.has_error()) {
+						out.flush();
 						tn.report().print(err);
 					}
 					if (!type_name.empty() && type_name.front() == ':')
@@ -1399,6 +1408,7 @@ void repl_evaluator<BAs...>::continue_running(
 			st.report().print(out);
 		} else print_warnings(st.report());
 		out << "\n";
+		out.flush(); // the next step's header follows this step's lines
 		first = false;
 	}
 }
