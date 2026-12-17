@@ -49,7 +49,7 @@ if(NOT WIN32 AND NOT EMSCRIPTEN)
 endif()
 add_raw_repl_test(aiger_export-three_step_history_within_a_limit
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-3]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} --time-limit 120 gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
-	"\naag [0-9]+ 1 ([3-9]|[1-9][0-9]+) 1 [0-9]+\n"
+	"\naag [0-9]+ 1 (3|4|5|6|7|8|9|[1-9][0-9]+) 1 [0-9]+\n"
 	FAIL_REGEX "limit reached|Error"
 	REQUIRES hostfs bv ltlsynt)
 
