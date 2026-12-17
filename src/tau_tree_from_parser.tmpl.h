@@ -775,12 +775,18 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		}
 
 		if (options.check_spec_time) {
-			for (tref spec : input_specifications<node>(transformed)) {
+			// as written, each specification run with the definitions
+			// registered now
+			for (tref spec : input_specifications_of_registered<node>(
+				transformed))
+			{
 				TAU_TRY([[maybe_unused]] bool bound, options.check_spec_time(spec));
 			}
 			// and, in a REPL line, with the calls written out by the
 			// definitions in force when each command runs, as the
-			// formula typed with each call replaced by its body is
+			// formula typed with each call replaced by its body is,
+			// and as written with those definitions where they differ
+			// from the registered ones
 			TAU_TRY([[maybe_unused]] bool written_bound,
 				check_spec_time_written_out<node>(transformed,
 					options.check_spec_time));
