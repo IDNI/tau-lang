@@ -1252,24 +1252,41 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(unsat_f.value());
 		CHECK(!unsat_t.value());
 	}
-	// The always part starts at its deepest lookback (o2[t-1]) in every
-	// checked subset, so o1[t] = 1 never meets o1[0] = 0.
-	TEST_CASE_FIXTURE(api_fixture, "unsat_core keeps the start of the "
-			"always part") {
-		const std::string spec = "(always (o2[t-1]:sbf = 0"
+	// Every statement starts at step 0 (README "Lookback
+	// initialization"), also in the core: always o1[t] = 1 meets
+	// o1[0] = 0 at step 0, and always o3[t] = 1 meets o3[1] = 0. Unguarded,
+	// o2[t-1] reads before step 0 there and the spec is refused, naming
+	// the read; should a later rule decide it, its core must conflict all
+	// the same. Guarded by [t > 0], the spec is decided, and its core,
+	// either pair in the parts the start at step 0 writes, read back is
+	// unsatisfiable (unrealizable) under the same rule.
+	TEST_CASE_FIXTURE(api_fixture, "unsat_core starts every statement at "
+			"step 0") {
+		const std::string open = "(always (o2[t-1]:sbf = 0"
+			" && o3[t]:sbf = 1 && o1[t]:sbf = 1))"
+			" && (o3[1]:sbf = 0) && (o1[0]:sbf = 0).";
+		const std::string guarded = "(always (([t > 0] -> o2[t-1]:sbf = 0)"
 			" && o3[t]:sbf = 1 && o1[t]:sbf = 1))"
 			" && (o3[1]:sbf = 0) && (o1[0]:sbf = 0).";
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
-			auto core = tau_api::unsat_core(spec, realizability);
-			REQUIRE(core.has_value());
-			std::string s;
-			for (const auto& c : core.value()) s += c + "; ";
-			CAPTURE(s);
-			CHECK(core.value().size() == 2);
-			CHECK(s.find("o3[t]:sbf = 1") != std::string::npos);
-			CHECK(s.find("o3[1]:sbf = 0") != std::string::npos);
-			CHECK(s.find("o1[") == std::string::npos);
+			for (const std::string& spec : { open, guarded }) {
+				CAPTURE(spec);
+				auto core = tau_api::unsat_core(spec, realizability);
+				if (spec == open && !core.has_value()) continue;
+				REQUIRE(core.has_value());
+				REQUIRE(!core.value().empty());
+				std::string joined;
+				for (const auto& c : core.value())
+					joined += (joined.empty() ? "(" : " && (")
+						+ c + ")";
+				CAPTURE(joined);
+				auto back = realizability
+					? tau_api::unrealizable(joined)
+					: tau_api::unsat(joined);
+				REQUIRE(back.has_value());
+				CHECK(back.value());
+			}
 		}
 	}
 	TEST_CASE_FIXTURE(api_fixture, "realizable implies sat"

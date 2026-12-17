@@ -6628,9 +6628,15 @@ prints the error.
   top-level conjuncts of a specification that is already unrealizable
   (`always (A && B)` counts as `always A` and `always B`), the REPL form of
   `api::unsat_core`; it prints `realizable` for a realizable specification.
-  Every subset it checks keeps the start of the always part (see
-  [Lookback initialization](#lookback-initialization)): dropping
-  `always o2[t-1] = 0` does not make `always o1[t] = 1` hold at step 0.
+  Every statement starts at step 0, as for `realizable` (see
+  [Lookback initialization](#lookback-initialization)): `always o1[t] = 1`
+  meets `o1[0] = 0` at step 0. A specification whose read before step 0 the
+  rule there does not decide is refused, naming the read, and gets no core.
+  The conjuncts are those the start at step 0 writes: `always B` over a
+  lookback k counts as its instances at the steps before k and
+  `always ([t > k-1] -> B)`. Every subset it checks keeps the one start that
+  reading ahead gives the always part: dropping a conjunct does not start
+  the others earlier.
 
 * `explain <repl_memory|tau|term>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy
