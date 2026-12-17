@@ -660,6 +660,40 @@ add_repl_test(sat_cmd-block_condition_with_free_tau_variable_shared_constant
 add_repl_test(sat_cmd-block_condition_with_free_tau_variable_validity
 	"valid x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau = 0"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+# A fixpoint implication over a block that reads a constant holds for every
+# value of the constant or not at all: d = 1 serves, so the search reaches
+# its fixpoint instead of leaving the condition on d undecided.
+add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_in_block
+	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf & <:d>:sbf != 0) }:tau)"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+# The constant read outside the block is the one read inside: at d = 0 the
+# block is empty.
+add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_shared_with_block
+	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf & <:d>:sbf != 0) }:tau) && <:d>:sbf = 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_validity
+	"valid G(o1[t]:tau != 0 && o1[t]:tau <= { G(i1[t]:sbf & <:d>:sbf = 0) }:tau) -> F"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-fixpoint_implication_block_without_constant
+	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf != 0) }:tau)"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+# Over finite traces the game on codes cannot class a block that reads a
+# constant, and the game on formulas decides: the codes' UNKNOWN is no
+# answer beside that verdict.
+add_repl_test(sat_cmd-finite_rigid_constant_in_block_no_superseded_unknown
+	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { G(i1[t]:sbf & <:d>:sbf = 0) }:tau))"
+	"%1: T" FLAGS --ltl-semantics finite
+	FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
+# A condition on a constant that a block reads, refused over finite traces,
+# is the answer: no UNKNOWN beside it.
+add_repl_test(sat_cmd-finite_block_condition_refusal_is_named
+	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
+	"this condition on the constant is not supported yet"
+	FLAGS --ltl-semantics finite
+	FAIL_REGEX "UNKNOWN|%1: |Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_validity_infinite
+	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
 # A stream equated to a block that reads only a constant takes the block's
 # value at the constant's one value: at x != 0 the block is 0, so o1[2] is 0
 # and not nonzero. Devel decides the block apart from x and answers T. The
