@@ -1323,9 +1323,19 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	if (!by_data && !constants && !unbuilt && !share_stopped)
 		by_data = on_data_shared(true);
 	if (by_data) {
-		if (unsynthesized) append_rejected_candidate(r, "the abstraction "
-			"gave no verdict", tau::get(fm).to_str(),
-			std::move(*unsynthesized));
+		// The game decides on its own: ltlsynt gives it the game arena
+		// alone, which tau solves, and the self-check plays the strategy
+		// tau builds from it. So with ltl-verify-strategy on, a refusal of
+		// the exact abstraction because every strategy of ltlsynt failed
+		// the check (call_ltlsynt) is no refusal of the formula, and is
+		// kept out of every print: its warning that names the rejected
+		// constructions stays.
+		if (unsynthesized) {
+			ltlsynt_strategy_refusals_hidden(*unsynthesized);
+			append_rejected_candidate(r, "the abstraction gave no "
+				"verdict", tau::get(fm).to_str(),
+				std::move(*unsynthesized));
+		}
 		return r.with_value(*by_data);
 	}
 

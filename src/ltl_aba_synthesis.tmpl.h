@@ -315,6 +315,28 @@ inline bool ltlsynt_failure_unnamed(const report& rep) {
 		&& !report_has_attr(rep, label::timeout);
 }
 
+// The refusal of call_ltlsynt when ltlsynt answered REALIZABLE and
+// ltl-verify-strategy rejected the strategy of every construction; a
+// decision that decides on a route of its own (the data game) knows it by
+// this message, and hides it alone (ltlsynt_strategy_refusals_hidden).
+inline constexpr std::string_view ltlsynt_no_checked_strategy_message =
+	"ltlsynt answered REALIZABLE, but gave no strategy that satisfies the "
+	"formula, and tau decides and runs this formula from a strategy: the "
+	"formula is refused (with ltl-verify-strategy false the strategy of "
+	"ltlsynt is used unchecked)";
+
+// Keep out of the prints of @p rep the refusals of call_ltlsynt for want
+// of a strategy that passes ltl-verify-strategy, once a route of its own
+// has decided the formula; every other line of @p rep, the warning that
+// names the rejected constructions and any other refusal among them,
+// still prints.
+inline void ltlsynt_strategy_refusals_hidden(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (n.tag == code::unsupported_operation
+			&& rep.str(n.key) == ltlsynt_no_checked_strategy_message)
+				n.printed = true;
+}
+
 /** @internal @copydoc call_ltlsynt @endinternal */
 inline result<std::pair<bool, std::string>> call_ltlsynt(
     const std::string& ltl_formula,
@@ -359,13 +381,16 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 	// strategy of every construction (synthesize warns which). Every
 	// caller reads the strategy of this call (it is parsed, then run or
 	// checked against the data), so the formula is refused, and the
-	// strategy ltlsynt gave is not used unchecked.
+	// strategy ltlsynt gave is not used unchecked. A decision with a route
+	// of its own still decides: is_ltl_aba_realizable plays the data game,
+	// which takes from ltlsynt the game arena alone, solves it and builds
+	// its own strategy, and so answers `realizable G(F(o1[t]:bv[1] = 1))`
+	// T with this refusal kept out of its print
+	// (ltlsynt_strategy_refusals_hidden); `run` plays that game before it
+	// asks for this call's strategy.
 	if (opts.check && verdict.hoa.empty())
-		return r.with_error(code::unsupported_operation, "ltlsynt "
-			"answered REALIZABLE, but gave no strategy that satisfies the "
-			"formula, and tau decides and runs this formula from a "
-			"strategy: the formula is refused (with ltl-verify-strategy "
-			"false the strategy of ltlsynt is used unchecked)");
+		return r.with_error(code::unsupported_operation,
+			std::string(ltlsynt_no_checked_strategy_message));
 
 	TAU_TRY_VOID(bound_strategy(verdict.hoa, ltl_formula, input_props,
 		output_props, timeout_sec));
