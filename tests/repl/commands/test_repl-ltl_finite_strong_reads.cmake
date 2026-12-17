@@ -408,3 +408,15 @@ strong_read_test(fixed_unequal_past_warm_up_infinite
 	"sat ${_hold} && always o8[1]:bv[1] != o8[1]:bv[1]" F infinite)
 strong_read_test(fixed_unequal_step_zero_in_warm_up_infinite
 	"realizable ${_hold} && always i1[1]:bv[1] != o9[0]:bv[1]" F infinite)
+
+# A clause reading ahead is read at its observation step (delay_part), and
+# its delayed reads are the variables the formula's other atoms read. On a
+# trace of one step o1[1] lies past the end, so its comparison is false; on
+# a longer one the clause asks o1[1] = o2[0] at step 0, against
+# o1[1] = o2[0] + 1. The control is met on a trace of two steps.
+strong_read_test(delayed_read_against_fixed_step
+	"sat (o1[1]:bv[8] = o2[0]:bv[8] + {1}:bv[8]) && G(o1[t+1*]:bv[8] = o2[t]:bv[8])" F)
+strong_read_test(delayed_read_with_fixed_step
+	"sat (o1[1]:bv[8] = o2[0]:bv[8]) && G(o1[t+1*]:bv[8] = o2[t]:bv[8])" T)
+strong_read_test(delayed_read_against_fixed_step_infinite
+	"sat (o1[1]:bv[8] = o2[0]:bv[8] + {1}:bv[8]) && G(o1[t+1*]:bv[8] = o2[t]:bv[8])" F infinite)

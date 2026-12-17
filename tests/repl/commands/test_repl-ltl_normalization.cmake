@@ -218,3 +218,25 @@ add_repl_test(ltl_normalization-negated_nested_disjunction_kept_whole
 add_repl_test(ltl_normalization-nested_implication_kept_whole
 	"valid (G ((F (o1[t]:bv[1] = {1}:bv[1])) && (o1[t]:bv[1] = {1}:bv[1]))) -> (G (o1[t]:bv[1] = {1}:bv[1]))"
 	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt bv)
+
+# A clause reading ahead is delayed (shift_forward_references), and its
+# delayed reads keep the time variable as the parser spells it, so they are
+# the variables the formula's other atoms read. o1[t+1] = i1[t] at step 0
+# asks o1[1] = i1[0], which the fixed positions contradict: over sbf
+# i1[0] = i1[0]' has no solution, over bv[8] i1[0] = i1[0] + 1 neither.
+# Typed nat by the delay, o1[t] and i1[t-1] were other variables than the
+# moved fixed positions read, and the contradiction was missed.
+add_repl_test(ltl_normalization-delayed_clause_against_fixed_position_sbf
+	"realizable (o1[1]:sbf = i1[0]:sbf') && G(o1[t+1]:sbf = i1[t]:sbf)"
+	": F" FAIL_REGEX "Error|: T|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_normalization-delayed_clause_against_fixed_position_bv
+	"realizable (o1[1]:bv[8] = i1[0]:bv[8] + {1}:bv[8]) && G(o1[t+1]:bv[8] = i1[t]:bv[8])"
+	": F" FAIL_REGEX "Error|: T|UNKNOWN" REQUIRES bv ltlsynt)
+# Controls: the fixed positions agree with the delayed clause, which the
+# system meets by copying i1[t] to o1[t+1].
+add_repl_test(ltl_normalization-delayed_clause_with_fixed_position_sbf
+	"realizable (o1[1]:sbf = i1[0]:sbf) && G(o1[t+1]:sbf = i1[t]:sbf)"
+	": T" FAIL_REGEX "Error|: F|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_normalization-delayed_clause_with_fixed_position_bv
+	"realizable (o1[1]:bv[8] = i1[0]:bv[8]) && G(o1[t+1]:bv[8] = i1[t]:bv[8])"
+	": T" FAIL_REGEX "Error|: F|UNKNOWN" REQUIRES bv ltlsynt)
