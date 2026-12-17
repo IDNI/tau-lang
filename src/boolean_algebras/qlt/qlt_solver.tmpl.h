@@ -312,12 +312,14 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 // model whenever one exists, so nullopt says that no points satisfy sys. A
 // named point `{c}` is the uninterpreted constant `<:c>` by then (type
 // inference, constants_as_symbols): a variable of the search like any
-// other, which the model gives a value. An error says the search could not
-// decide: a constant that is not one rational. A
-// function or predicate symbol without a definition is the error
-// satisfiability gives for it. Type checking keeps variables of other types
-// out of a qlt atom, and qlt_point_eval reads every other atom of a qlt
-// system, so either one reaching the search is an internal error.
+// other, which the model gives a value. A function or predicate symbol
+// without a definition is the error satisfiability gives for it. The rest
+// cannot reach the search, so each is an internal error: a constant that is
+// not one rational (only a named endpoint, or an inexact set made from one,
+// is not; a run reads a named point of an input or a preference as its
+// constant too), a variable of another type (type checking keeps it out of
+// a qlt atom) and an atom qlt_point_eval does not read (it reads every
+// other atom of a qlt system).
 template <NodeType node>
 static result<std::optional<solution<node>>> qlt_point_search(
 	const inequality_system<node>& sys, const solver_options& options)
@@ -325,12 +327,6 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	using tau = tree<node>;
 	using eval = qlt_point_eval<node>;
 	result<std::optional<solution<node>>> r;
-	auto undecided = [&](const char* why, tref at) {
-		return r.with_error(code::solver_error,
-			std::string("UNKNOWN: the qlt point solver could not "
-				"decide the system: ") + why,
-			{{label::value, truncate_for_message(TAU_TO_STR(at))}});
-	};
 	auto internal = [&](const char* what, tref at) {
 		return r.with_error(code::internal_error,
 			std::string("the qlt point solver met ") + what,
@@ -344,7 +340,8 @@ static result<std::optional<solution<node>>> qlt_point_search(
 			"predicate symbol: no definition applies to it",
 			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
 	auto ends = eval::ends_of(all);
-	if (!ends) return undecided("a constant is not one rational", all);
+	if (!ends) return internal("a constant that is not one rational",
+		all);
 	trefs vars;
 	auto index_of = [&](tref v) {
 		for (size_t i = 0; i < vars.size(); ++i)
@@ -479,8 +476,9 @@ static result<std::optional<solution<node>>>
  * (`{c} <= x && {2} <= x` has no least solution: c has no least value).
  *
  * nullopt when there is no model. An error says why it does not answer: no
- * extreme exists, no variable, a constant that is not one rational, or a part
- * the evaluator does not read.
+ * extreme exists, or a function or predicate symbol has no definition; no
+ * variable, one of another type, a constant that is not one rational or a
+ * part the evaluator does not read is an internal error (see the body).
  */
 template <NodeType node>
 result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
@@ -489,11 +487,24 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 	using tau = tree<node>;
 	using eval = qlt_point_eval<node>;
 	result<std::optional<solution<node>>> r;
-	auto undecided = [&](const std::string& why) {
-		return r.with_error(code::solver_error, "UNKNOWN: " + why,
+	// solve_form asks for the extreme of one formula whose free variables
+	// are all of the qlt type, at least one; a named point is one of them
+	// by then (a run reads one in an input or a preference as its constant
+	// too). So no variable, a variable of another type, a constant that is
+	// not one rational and an atom qlt_point_eval does not read cannot
+	// reach here: each is an internal error, never an undecided answer.
+	auto internal = [&](const std::string& what) {
+		return r.with_error(code::internal_error,
+			"the qlt extreme solver met " + what,
 			{{label::value, truncate_for_message(
 				tau::get(form).to_str())}});
 	};
+	// A function or predicate symbol still present has no definition that
+	// applies to it: the error qlt_point_search gives for it.
+	if (tref ref = tau::get(form).find_top(is<node, tau::ref>))
+		return r.with_error(code::not_found, "unresolved function or "
+			"predicate symbol: no definition applies to it",
+			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
 	// the variables of form, those of order first and in its order, then
 	// the others as they first appear in form; a variable is known by its
 	// name, whatever type its node carries
@@ -515,18 +526,17 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 		for (tref v : order) take(v);
 		for (tref v : own) take(v);
 	}
-	if (vars.empty())
-		return undecided("--min and --max of qlt need a qlt variable");
+	if (vars.empty()) return internal("a formula without a variable");
 	for (tref v : vars) if (!eval::is_point_var(v))
-		return undecided("a variable is not of the qlt type");
+		return internal("a variable of another type");
 	auto ends = eval::ends_of(form);
-	if (!ends) return undecided("a constant is not one rational");
+	if (!ends) return internal("a constant that is not one rational");
 	eval ev(std::move(*ends));
 	// The lexicographic extreme: each variable in turn, over the projection
 	// of form to it and the ones before, into @p model; or no extreme
-	// (@p stuck: the variable that has none), no model at all, or undecided
-	// (@p why).
-	enum class answer { model, no_extreme, no_model, undecided };
+	// (@p stuck: the variable that has none), no model at all, or an atom
+	// the evaluator does not read (@p why).
+	enum class answer { model, no_extreme, no_model, unread };
 	auto here = [&](std::vector<qlt_rational>& model, size_t& stuck,
 		std::string& why) -> answer
 	{
@@ -544,9 +554,8 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 				auto h = ev.holds(phi);
 				ev.env.pop_back();
 				if (!h) {
-					why = "the qlt point solver does not read a "
-						"part of the formula";
-					return answer::undecided;
+					why = "a part of the formula it does not read";
+					return answer::unread;
 				}
 				if (!*h) continue;
 				if (!(c.piece.lo == c.piece.hi)) {
@@ -568,7 +577,7 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 	size_t stuck = 0;
 	std::string why;
 	const answer a = here(model, stuck, why);
-	if (a == answer::undecided) return undecided(why);
+	if (a == answer::unread) return internal(why);
 	if (a == answer::no_model) return r.with_value(std::nullopt);
 	// The cells are exact: the first cell with a model is an open piece,
 	// whose end no model reaches, a proof that there is no extreme.

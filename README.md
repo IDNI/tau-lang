@@ -4082,6 +4082,21 @@ is a formula over the constant: `ex x:qlt (x > y:qlt && x < {c}:qlt)` is
 `y < <:c>:qlt`.  `{c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt` is `T`, while
 `{c}:qlt < {d}:qlt` stays.
 
+A run reads a named point the same way.  The input `c` (or `{c}:qlt`) of
+a `qlt` stream is the value the run has chosen for `<:c>:qlt`: with
+`G (o1[t]:qlt = i1[t]:qlt && <:c>:qlt = {3}:qlt)` it is 3, and the run
+writes `o1[0] := 3`.  The run chooses nothing for such an input.  An
+input that names a point the run cannot read is refused, and the input
+is asked for again: a name the run has as a constant of another type
+(one name is one constant of one type), a name of the specification that
+normalization folded away, which the run has no value for, and a name
+the run has no constant of.
+An `output-prefer` value is read the same way: `--output-prefer o1=c`
+prefers the run's value of `<:c>:qlt`.  A preference that names a point
+the run cannot read is dropped, with a warning the first time, and the
+step goes on without it; it reads the point once the run has a value for
+it, for example after an update that gives one.
+
 #### `qint` — atomless Boolean algebra of rational intervals
 
 `qint` represents the atomless Boolean algebra of left-closed, right-open
