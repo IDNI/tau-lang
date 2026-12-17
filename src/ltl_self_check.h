@@ -411,7 +411,10 @@ inline bool refutes_specification(const report& rep) {
 /// Whether @p rep failed on a limit the user sets: time (an error with a
 /// timeout, as a bounded call gives it, or a time budget that ran out) or
 /// memory (the tree node budget, --tref-budget).
-/// Such a failure says nothing against the verdict.
+/// Such a failure says nothing against the verdict. A time budget is noted
+/// only for a question past the time the user gave it (bv-solve-timeout);
+/// a child that ended without an answer notes none and is an internal
+/// error (bv_bounded_verdict).
 template <NodeType node>
 bool user_limit_met(const report& rep) {
 	return report_has_attr(rep, label::timeout)

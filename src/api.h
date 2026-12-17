@@ -305,7 +305,8 @@ struct api {
 	 * the command adds to the memory of the process, and all of the
 	 * processes it runs; a command that reaches it fails with the error
 	 * "memory limit reached" and gives no verdict, as does one where an
-	 * allocation fails.
+	 * allocation fails (with no limit set, "the machine ran out of
+	 * memory").
 	 */
 	static void set_memory_limit(size_t megabytes);
 	/**

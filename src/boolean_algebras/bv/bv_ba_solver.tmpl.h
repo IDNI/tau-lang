@@ -753,15 +753,67 @@ inline bool bv_limited_by_command() {
 }
 
 /**
+ * @brief The verdict of a bitvector question from @p out, what the bounded
+ * child asking it gave (run_bounded, run_bounded_child).
+ *
+ * A child killed at its bound passed the time the user gave the question
+ * (`bv_solve_timeout`, or the deadline a scope shares): that is unknown,
+ * sets @p ran_out and notes the budget, with the child's error, for the
+ * boundary of the unit of work (`note_time_budget_exhausted`), which turns
+ * the missing answer into the error that names the limit.
+ * A child that could not be started or ended without a valid answer (a
+ * pipe or fork that failed, a cvc5 exception, a signal, a byte that is no
+ * verdict) met no limit of the user's: noting it as a budget made the
+ * command answer a time limit nobody set, and the self-check take it for
+ * one. It is no verdict either, and the question is not asked again in the
+ * process: it is only reached under a limit of the command (a user time
+ * limit, a memory limit or bv-solve-timeout), which cvc5 in the process
+ * would not honour, and a crash of cvc5 would end the whole process.
+ * @p failure gets an `internal_error` carrying the child's error, no
+ * budget is noted and the verdict is unknown.
+ * @param out The outcome of the child.
+ * @param ran_out Out: set to `true` when the budget ran out; never cleared.
+ * @param failure Out: gets the `internal_error` of a child that gave no
+ * verdict, with the child's error.
+ * @return The verdict; unknown when cvc5 gave up, the budget ran out or the
+ * child gave no verdict.
+ */
+inline bv_sat_status bv_bounded_verdict(bounded_outcome out, bool& ran_out,
+	diag::report& failure)
+{
+	if (out.status == bounded_outcome::done
+		&& out.value <= (uint8_t)bv_sat_status::unknown)
+			return (bv_sat_status)out.value;
+	if (out.status != bounded_outcome::timed_out) {
+		failure.append(std::move(out.rep));
+		if (out.status == bounded_outcome::done)
+			failure.error(code::internal_error, "the bounded child "
+				"gave no verdict of a bitvector question",
+				{{ label::value, std::to_string(out.value) }});
+		else failure.error(code::internal_error, "the process deciding "
+			"a bitvector question ended without an answer");
+		return bv_sat_status::unknown;
+	}
+	ran_out = true;
+	// the child's error travels with the note to the boundary of the unit
+	// of work, which turns the missing answer into an error
+	note_time_budget_exhausted(bv_solve_timeout_message(),
+		std::move(out.rep));
+	return bv_sat_status::unknown;
+}
+
+/**
  * @brief The verdict of @p solver's single checkSat; with @p bounded, run in
  * a child process killed at @p deadline.
  *
  * Without fork the child is a new process of this program, which gets
  * @p question as text (bv_check_sat_request); a question with no text is
  * checked in the process, as without a bound.
- * A child that passes the deadline, or ends without answering, gives
- * unknown, sets @p ran_out and notes the budget, with the child's error,
- * for the boundary of the unit of work (`note_time_budget_exhausted`).
+ * A child that passes the deadline gives unknown, sets @p ran_out and notes
+ * the budget, with the child's error, for the boundary of the unit of work
+ * (`note_time_budget_exhausted`); a child that ends without answering is
+ * no limit: it gives unknown and an `internal_error` in @p failure, and the
+ * question is not asked again in the process (bv_bounded_verdict).
  * @param solver Solver holding the asserted question.
  * @param question The term asserted in @p solver.
  * @param alternating Whether @p solver took
@@ -776,6 +828,8 @@ inline bool bv_limited_by_command() {
  * as any (seventeen values of four bits that must all differ). The child
  * ends at the limit (run_bounded, spawn_capture), and the check with it.
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
+ * @param failure Out: gets the `internal_error` of a child that ended
+ * without an answer.
  * @param quantifier_free Whether @p solver took
  * `config_cvc5_solver_quantifier_free` instead.
  * @return The verdict; unknown when cvc5 gave up or the budget ran out.
@@ -783,7 +837,7 @@ inline bool bv_limited_by_command() {
 inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	const cvc5::Term& question, bool alternating, bool bounded,
 	std::chrono::steady_clock::time_point deadline, bool& ran_out,
-	bool quantifier_free = false)
+	diag::report& failure, bool quantifier_free = false)
 {
 	auto verdict = [&solver] {
 		auto r = solver.checkSat();
@@ -810,23 +864,7 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 		if (!request) return verdict();
 		out = run_bounded_child("bv-check-sat", *request, bound);
 	}
-	if (out.status == bounded_outcome::done) {
-		if (out.value <= (uint8_t)bv_sat_status::unknown)
-			return (bv_sat_status)out.value;
-		out.status = bounded_outcome::failed;
-		out.rep.error(code::runtime_error, "the bounded child gave no "
-			"verdict of a bitvector question", {{ label::value,
-			std::to_string(out.value) }});
-	}
-	ran_out = true;
-	// the child's error travels with the note to the boundary of the unit
-	// of work, which turns the missing answer into an error
-	note_time_budget_exhausted(out.status == bounded_outcome::timed_out
-		? bv_solve_timeout_message()
-		: "the process deciding a bitvector question ended without an "
-			"answer",
-		std::move(out.rep));
-	return bv_sat_status::unknown;
+	return bv_bounded_verdict(std::move(out), ran_out, failure);
 }
 
 /**
@@ -1152,11 +1190,18 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 				++bv_quantifier_free_decisions;
 				// the questions of a scope sharing one budget all count
 				// against it, as on the quantified path below
+				diag::report qf_failure;
 				auto qf_result = bv_check_sat(qf_solver,
 					qf_expr.value(), false,
 					shared_deadline().has_value()
 						|| bv_needs_bound(qf_expr.value()),
-					qf_deadline, ran_out, true);
+					qf_deadline, ran_out, qf_failure, true);
+				// a child that ended without an answer is an error,
+				// never a verdict and never a cached one
+				if (qf_failure.has_error()) {
+					rep.append(std::move(qf_failure));
+					return rep;
+				}
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
 					<< (qf_result == bv_sat_status::sat ? "sat"
 						: qf_result == bv_sat_status::unsat ? "unsat"
@@ -1254,9 +1299,14 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	}
 	solver.assertFormula(expr.value());
 	// the questions of a scope sharing one budget all count against it
+	diag::report failure;
 	auto result = bv_check_sat(solver, expr.value(), alternating,
 		shared_deadline().has_value() || bv_needs_bound(expr.value()),
-		deadline, ran_out);
+		deadline, ran_out, failure);
+	if (failure.has_error()) {
+		rep.append(std::move(failure));
+		return rep;
+	}
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
@@ -1440,19 +1490,29 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 
 	using namespace std::chrono;
 	status = bv_sat_status::unknown;
-	// A child that passes its bound, or ends without a model, leaves the
-	// question without an answer; as in bv_check_sat that is noted, with
-	// the child's error, for the boundary of the unit of work, which turns
-	// the missing answer into an error. A model the child proved but did
-	// not hand back is no "no model" and no "undecided" either.
+	// A child that passes its bound leaves the question without an answer;
+	// as in bv_check_sat that is noted, with the child's error, for the
+	// boundary of the unit of work, which turns the missing answer into
+	// an error. A child that could not be started or ended without a model
+	// met no limit of the user's (bv_bounded_verdict): it is an
+	// internal_error carrying the child's error, which waits for the next
+	// operation boundary (note_pending_report); no budget is noted, and the
+	// question is not asked again in the process. A model the child proved
+	// but did not hand back is no "no model" and no "undecided" either.
 	auto no_answer = [](bounded_outcome::kind k, diag::report rep) {
-		note_time_budget_exhausted(k == bounded_outcome::timed_out
-			? bv_solve_timeout_message()
-			: "the process solving a bitvector question for its "
-				"model ended without an answer",
-			std::move(rep));
-		LOG_DEBUG << "Bitvector system not solved within its budget: "
-			"no model";
+		if (k == bounded_outcome::timed_out) {
+			note_time_budget_exhausted(bv_solve_timeout_message(),
+				std::move(rep));
+			LOG_DEBUG << "Bitvector system not solved within its "
+				"budget: no model";
+			return std::nullopt;
+		}
+		diag::report failure;
+		failure.append(std::move(rep));
+		failure.error(code::internal_error, "the process solving a "
+			"bitvector question for its model ended without an answer");
+		note_pending_report(std::move(failure));
+		LOG_DEBUG << "Bitvector system not solved: the child gave no model";
 		return std::nullopt;
 	};
 	auto file = fs::temp_file::create("tau_bv_model", "");
@@ -1482,7 +1542,7 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 		&& out.value > (uint8_t)bv_sat_status::unknown)
 	{
 		out.status = bounded_outcome::failed;
-		out.rep.error(code::runtime_error, "the bounded child gave no "
+		out.rep.error(code::internal_error, "the bounded child gave no "
 			"verdict of a bitvector question", {{ label::value,
 			std::to_string(out.value) }});
 	}
@@ -1519,7 +1579,7 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 		{
 			status = bv_sat_status::unknown;
 			diag::report rep;
-			rep.error(code::runtime_error, "the bounded child gave no "
+			rep.error(code::internal_error, "the bounded child gave no "
 				"value of a bitvector variable", {{ label::value,
 				truncate_for_message(bits) }});
 			return no_answer(bounded_outcome::failed, std::move(rep));

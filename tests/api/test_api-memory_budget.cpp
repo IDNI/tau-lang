@@ -4,6 +4,7 @@
 #include "test_tau_helpers.h"
 
 #include <cstdlib>
+#include <new>
 
 using tau_api = api<node_t>;
 
@@ -22,9 +23,11 @@ namespace {
 struct budget_guard {
 	size_t budget = tref_budget_param;
 	size_t soft = tref_budget_soft_param;
+	size_t memory = memory_limit_param;
 	~budget_guard() {
 		tref_budget_param = budget;
 		tref_budget_soft_param = soft;
+		memory_limit_param = memory;
 	}
 };
 
@@ -284,26 +287,71 @@ TEST_SUITE("Tau API - memory budget") {
 		CHECK( time_budget_exhausted().empty() );
 	}
 
-#ifdef TAU_EXCEPTION_TYPE_NAME
-	// A failed allocation in cvc5's SAT solver is the memory limit at each
-	// boundary, as std::bad_alloc is, and the next call is answered. It
-	// passed every boundary before and ended the process, at an operating
-	// system's limit of the address space.
-	TEST_CASE("a failed allocation in cvc5's SAT solver is the memory limit") {
+	// A failed allocation ends the command at each boundary as its memory
+	// limit does. With no memory limit set no limit was reached, and the
+	// answer says that the machine ran out of memory: it said "memory limit
+	// reached", naming a limit nobody set.
+	TEST_CASE("a failed allocation with no memory limit names no limit") {
 		budget_guard g;
 		tau_api::set_tref_budget(0);
-		const auto fails = []() -> result<bool> {
-			throw cvc5::internal::Minisat::OutOfMemoryException{};
-		};
+		memory_limit_param = 0;
+		const auto fails = []() -> result<bool> { throw std::bad_alloc{}; };
+		auto call = with_budget<node_t>(fails);
+		CHECK_FALSE( call.has_value() );
+		CHECK( says(call.report(), "the machine ran out of memory") );
+		CHECK_FALSE( says(call.report(), "memory limit reached") );
+		auto step = limited_step<node_t>(fails);
+		CHECK_FALSE( step.has_value() );
+		CHECK( says(step.report(), "the machine ran out of memory") );
+		CHECK_FALSE( says(step.report(), "memory limit reached") );
+		auto build = within_limits(fails);
+		CHECK_FALSE( build.has_value() );
+		CHECK( says(build.report(), "the machine ran out of memory") );
+		CHECK_FALSE( says(build.report(), "memory limit reached") );
+	}
+
+	// Under a memory limit the user set, a failed allocation is that limit,
+	// and the answer names it.
+	TEST_CASE("a failed allocation under a memory limit names the limit") {
+		budget_guard g;
+		tau_api::set_tref_budget(0);
+		memory_limit_param = 4096;
+		const auto fails = []() -> result<bool> { throw std::bad_alloc{}; };
 		auto call = with_budget<node_t>(fails);
 		CHECK_FALSE( call.has_value() );
 		CHECK( says(call.report(), "memory limit reached") );
 		auto step = limited_step<node_t>(fails);
 		CHECK_FALSE( step.has_value() );
 		CHECK( says(step.report(), "memory limit reached") );
+		auto next = with_budget<node_t>([] {
+			return result<bool>{}.with_value(true);
+		});
+		REQUIRE( next.has_value() );
+		CHECK( next.value() == true );
+	}
+
+#ifdef TAU_EXCEPTION_TYPE_NAME
+	// A failed allocation in cvc5's SAT solver is the memory limit at each
+	// boundary, as std::bad_alloc is, and the next call is answered. It
+	// passed every boundary before and ended the process, at an operating
+	// system's limit of the address space. With no memory limit set the
+	// answer says that the machine ran out of memory.
+	TEST_CASE("a failed allocation in cvc5's SAT solver is the memory limit") {
+		budget_guard g;
+		tau_api::set_tref_budget(0);
+		memory_limit_param = 0;
+		const auto fails = []() -> result<bool> {
+			throw cvc5::internal::Minisat::OutOfMemoryException{};
+		};
+		auto call = with_budget<node_t>(fails);
+		CHECK_FALSE( call.has_value() );
+		CHECK( says(call.report(), "the machine ran out of memory") );
+		auto step = limited_step<node_t>(fails);
+		CHECK_FALSE( step.has_value() );
+		CHECK( says(step.report(), "the machine ran out of memory") );
 		auto build = within_limits(fails);
 		CHECK_FALSE( build.has_value() );
-		CHECK( says(build.report(), "memory limit reached") );
+		CHECK( says(build.report(), "the machine ran out of memory") );
 		auto next = with_budget<node_t>([] {
 			return result<bool>{}.with_value(true);
 		});

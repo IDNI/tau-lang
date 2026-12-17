@@ -1644,8 +1644,9 @@ caches the interrupted command filled are emptied once, in the REPL after
 its answer is written and before the next line is read. A tau in which a
 command reached a limit ends without destroying the store it built, so that
 it ends as soon as its output is written. A failed allocation counts
-as reaching the memory limit, also with no limit set. The memory limit bounds
-what a command adds, not what tau holds: tau does not give back all the
+as reaching the memory limit; with no limit set the command answers
+`the machine ran out of memory` instead, since no limit was reached. The
+memory limit bounds what a command adds, not what tau holds: tau does not give back all the
 memory a command took, and a limit on the whole would refuse every later
 command. So over a session tau may come to hold more than the limit, each
 command adding at most the limit to it.
