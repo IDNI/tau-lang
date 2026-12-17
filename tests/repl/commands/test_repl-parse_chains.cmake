@@ -50,18 +50,23 @@ add_repl_test(parse_chains-short_chain_control
 	"sat x:sbf = 0 && x:sbf != 0 && x:sbf = 0" "%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T")
 
-# A formula nested 20000 deep overflowed the stack in the parser's shaping
-# of the parse tree (a stack frame per level), before Tau read it. A parse
-# tree deeper than parse_tree_max_depth (10000 levels; `!(...)` is four) is
-# refused before it is shaped. The line is too long for a Windows command
-# line.
-if(NOT CMAKE_HOST_WIN32)
-	string(REPEAT "!(" 20000 _deep_negs_open)
-	string(REPEAT ")" 20000 _deep_negs_close)
-	add_repl_test(parse_chains-nesting_20000_deep_refused
+# A formula nested deeper than the stack shapes is refused before the
+# parser's shaping of the parse tree (a stack frame per level) overflows the
+# stack. The limit follows the stack of the reading thread, and the CLI
+# reads on a stack of 1 GiB (main.cpp), so a formula in 5000 nested `!(`
+# (20000 levels of the tree, `!(...)` is four) is read and answered: it was
+# refused by a fixed limit of 10000 levels, sized for 8 MiB. The refusal on a
+# small stack is tested in test_tau_tree_from_parser. Windows and wasm keep
+# the fixed 16 MiB stack they link, and the line is too long for a Windows
+# command line.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	string(REPEAT "!(" 5000 _deep_negs_open)
+	string(REPEAT ")" 5000 _deep_negs_close)
+	add_repl_test(parse_chains-nesting_5000_deep_read
 		"n ${_deep_negs_open}x = 0${_deep_negs_close}"
-		"too deep to be read" NO_TRACE
-		FAIL_REGEX "%1: |core dumped|Segmentation fault" TIMEOUT 180)
+		"%1: x = 0[\r\n]" NO_TRACE
+		FAIL_REGEX "too deep to be read|core dumped|Segmentation fault"
+		TIMEOUT 300)
 endif()
 # control: 1000 levels are read and answered
 string(REPEAT "!(" 1000 _negs_open)

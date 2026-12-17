@@ -282,7 +282,7 @@ inline bool starts_with_operator_word(const std::string& s) {
  * declared both as an input and as an output, and for an operator letter U,
  * R or W that touches a name on one side (`aU b`, `a Ub`), which TLSF reads
  * as part of the name, and for a formula whose parse tree has more than
- * parse_tree_max_depth levels.
+ * parse_tree_max_depth() levels on the calling thread.
  */
 inline result<std::string> tlsf_to_tau(const std::string& text) {
 	using namespace tlsf_detail;
@@ -295,16 +295,17 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 		return r.with_error(code::parse_error, syntax_error(text, loc));
 	}
 	// the parser shapes the tree with a stack frame per level: a formula
-	// nested deeper than parse_tree_max_depth levels of the unshaped tree is
-	// refused, at the line where its nesting passes the limit, before it
-	// overflows the stack
+	// nested deeper than the levels of the unshaped tree that the stack
+	// this thread has left shapes is refused, at the line where its
+	// nesting passes the limit, before it overflows the stack
 	tref raw = parsed.get_bintree();
+	const size_t max_depth = parse_tree_max_depth();
 	if (tref deep = parse_tree_node_beyond_depth<tlsf_parser>(raw,
-		parse_tree_max_depth))
+		max_depth))
 			return r.with_error(code::parse_error, on_line(text, deep)
 				+ "the TLSF file is too deep to be read: its parse "
 				"tree has more than "
-				+ std::to_string(parse_tree_max_depth) + " levels "
+				+ std::to_string(max_depth) + " levels "
 				"(nesting, and long runs such as a comment, a string "
 				"or a chain of one operator, count toward the limit)");
 	tref root = parsed.get_shaped_tree2(raw);
