@@ -2282,7 +2282,7 @@ inline void collect_formula_history_refs(tref n, bool parent_is_wff,
 		return;
 	}
 	for (tref c : t.get_children())
-		collect_formula_history_refs(c, nt == tau_parser::wff, out);
+		collect_formula_history_refs(c, is_parsed_wff(nt), out);
 }
 
 /// The source spans of the commands of the parse tree @p n, in order.
