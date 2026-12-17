@@ -307,10 +307,11 @@ result<tref> prepare_literal(tref spec) {
 				"this one holds ") + std::string(what),
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 	};
-	if (tau::get(spec).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is_ba_constant() && is_spec_type<node>(t.get_ba_type()); }))
-		return refuse(messages::program_set_nested_tau);
+	// A constant of type tau the literal holds, a quotation inside the
+	// quotation, is a closed value: the literal compares a stream with it
+	// as a specification does, and the decision of the compiled
+	// specification reads it as there. Its own streams are its own, and
+	// no walk below looks inside a constant.
 	if (has_program_set_stream<node>(spec))
 		return refuse("a hidden stream of a program-set expression");
 	// A program of the set plays the literal from step 0, so the literal
