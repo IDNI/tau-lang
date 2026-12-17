@@ -918,3 +918,16 @@ function(definition_rings name size_a size_b size_c)
 endfunction()
 definition_rings(long 5 6 7)
 definition_rings(short 2 3 5)
+
+# A value read into a tau stream applies the definitions of the session, as
+# the run of the specification does: the input `always rd_z(o1[t])` updates
+# the run as `always o1[t] = 0` does (the control), and o1 is F from the step
+# after it. It was refused as an open formula.
+add_multiline_repl_test(definitions-session_definition_in_tau_input
+	"o1\\[0\\] := T.*o1\\[1\\] := F"
+	STDIN "rd_z(x) := x = 0.\\nrun 2 steps always (u[t] = i1[t] && o1[t] = 1).\\nalways rd_z(o1[t]).\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "open Tau formula|must be closed|o1\\[1\\] := T|Error")
+add_multiline_repl_test(definitions-session_definition_in_tau_input-control
+	"o1\\[0\\] := T.*o1\\[1\\] := F"
+	STDIN "rd_z(x) := x = 0.\\nrun 2 steps always (u[t] = i1[t] && o1[t] = 1).\\nalways o1[t] = 0.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "open Tau formula|must be closed|o1\\[1\\] := T|Error")

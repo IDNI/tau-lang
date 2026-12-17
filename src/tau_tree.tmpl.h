@@ -308,6 +308,23 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	const std::vector<std::pair<tref, tref>>& defs = {});
 
 /**
+ * @brief The heads of the definitions of @p fm, a spec root; none for
+ * anything else.
+ */
+template <NodeType node>
+std::vector<rr_sig> own_definition_heads(tref fm);
+
+/**
+ * @brief The definitions of @p registered that @p fm, a formula, a term or
+ * a spec root whose main is a formula, calls, and those their bodies call;
+ * none for a head the spec defines itself, or when @p fm is a spec root
+ * whose main is a term.
+ */
+template <NodeType node>
+rewriter::rules registered_definitions_called(tref fm,
+	const rewriter::rules& registered);
+
+/**
  * @brief The names of the uninterpreted constants that `sat`, `unsat` and
  * `valid` read the free variables @p names in place of, in the order of
  * @p names: `:x` for x (written `<:x>`), or `:x_1`, `:x_2`, ... when the
