@@ -11,8 +11,9 @@
 
 namespace {
 
-// The term of @p src, parsed with the hooks off (on, two tau constants fold
-// into one; the run reads either).
+// The term of @p src, parsed with the hooks off (on, two sets fold into one;
+// the run reads either). Each constant is a set of programs, `{ {A}:tau }`:
+// the operators of tau constants are those of formulas.
 tref term_or_fail(const char* src) {
 	use_hooks_guard<node_t> hooks_off(false);
 	tref t = tau::get(src, parse_bf()).value_or(nullptr);
@@ -83,8 +84,8 @@ TEST_SUITE("program_set execution") {
 	// T3: the copier, outside "eventually 1" because of the zero input.
 	PS_CASE("S2 the copier copies on a run") {
 		strings in = { "0", "1", "1", "0", "1", "1", "0", "0" };
-		auto out = run_term("{ always o1[t]:sbf = i1[t]:sbf }:tau"
-			" & { sometimes o1[t]:sbf = 1 }:tau'", in, 8);
+		auto out = run_term("{ { always o1[t]:sbf = i1[t]:sbf }:tau }"
+			" & { { sometimes o1[t]:sbf = 1 }:tau }'", in, 8);
 		REQUIRE( out.has_value() );
 		CHECK( *out == sbf_values(in) );
 	}
@@ -92,14 +93,14 @@ TEST_SUITE("program_set execution") {
 	// H1: the second operand is empty, so the first one is played; no
 	// violating path is demanded of the unselected tautology.
 	PS_CASE("H1 a union with an empty operand plays the other") {
-		auto out = run_term("{ always o1[t]:sbf = 1 }:tau"
-			" | { always o1[t]:sbf = o1[t]:sbf }:tau'", {}, 4);
+		auto out = run_term("{ { always o1[t]:sbf = 1 }:tau }"
+			" | { { always o1[t]:sbf = o1[t]:sbf }:tau }'", {}, 4);
 		REQUIRE( out.has_value() );
 		CHECK( *out == sbf_values({ "1", "1", "1", "1" }) );
 	}
 
 	PS_CASE("P1 a recurring goal recurs within the run") {
-		auto out = run_term("{ always sometimes o1[t]:sbf = 1 }:tau", {}, 8);
+		auto out = run_term("{ { always sometimes o1[t]:sbf = 1 }:tau }", {}, 8);
 		REQUIRE( out.has_value() );
 		CHECK( std::ranges::count(*out, sbf_value("1")) >= 1 );
 	}
@@ -118,33 +119,33 @@ TEST_SUITE("program_set execution") {
 				std::not_equal_to<>()) == o.end();
 		};
 		const std::vector<std::pair<const char*, obligation>> cases = {
-			{ "{ always o1[t]:sbf = i1[t]:sbf }:tau'", none },
+			{ "{ { always o1[t]:sbf = i1[t]:sbf }:tau }'", none },
 			// a term that names no o1 writes nothing to it
-			{ "{ always (i1[t]:sbf = 1 || [t > 0]) }:tau'",
+			{ "{ { always (i1[t]:sbf = 1 || [t > 0]) }:tau }'",
 				[](const strings& o) { return o.empty(); } },
-			{ "{ always ((i1[t]:sbf != 0 && i1[t]:sbf != 1) -> o1[t]:sbf != i1[t]:sbf) }:tau'"
-			  " & { always ((i1[t]:sbf != 0 && i1[t]:sbf != 1) -> o1[t]:sbf != i1[t]:sbf') }:tau'",
+			{ "{ { always ((i1[t]:sbf != 0 && i1[t]:sbf != 1) -> o1[t]:sbf != i1[t]:sbf) }:tau }'"
+			  " & { { always ((i1[t]:sbf != 0 && i1[t]:sbf != 1) -> o1[t]:sbf != i1[t]:sbf') }:tau }'",
 				none },
-			{ "{ sometimes o1[t]:sbf = 1 }:tau & { always sometimes o1[t]:sbf = 1 }:tau'",
+			{ "{ { sometimes o1[t]:sbf = 1 }:tau } & { { always sometimes o1[t]:sbf = 1 }:tau }'",
 				none },
-			{ "{ always (i1[t]:sbf != 0 -> sometimes o1[t]:sbf = 1) }:tau"
-			  " & { sometimes o1[t]:sbf = 1 }:tau'", none },
+			{ "{ { always (i1[t]:sbf != 0 -> sometimes o1[t]:sbf = 1) }:tau }"
+			  " & { { sometimes o1[t]:sbf = 1 }:tau }'", none },
 			// o1 keeps its value
-			{ "{ always o1[t]:sbf = o1[t-1]:sbf }:tau", all_equal },
+			{ "{ { always o1[t]:sbf = o1[t-1]:sbf }:tau }", all_equal },
 			// o1 is 1 at step 0
-			{ "{ always (o1[t]:sbf = 1 || [t > 0]) }:tau"
-			  " & { always o1[t]:sbf = o1[t-1]:sbf }:tau'",
+			{ "{ { always (o1[t]:sbf = 1 || [t > 0]) }:tau }"
+			  " & { { always o1[t]:sbf = o1[t-1]:sbf }:tau }'",
 				[&](const strings& o) {
 					return !o.empty() && o[0] == one; } },
 			// o1 repeats i1 two steps later
-			{ "{ always o1[t]:sbf = i1[t-2]:sbf }:tau",
+			{ "{ { always o1[t]:sbf = i1[t-2]:sbf }:tau }",
 				[&](const strings& o) {
 					return o.size() == 4
 						&& o[2] == sbf_value(in[0])
 						&& o[3] == sbf_value(in[1]); } },
 			// i1 is 1 at step 0, so o1 is 1 then and keeps it
-			{ "{ (always o1[t]:sbf = o1[t-1]:sbf)"
-			  " && (always (i1[t]:sbf = 1 -> o1[t]:sbf = 1)) }:tau",
+			{ "{ { (always o1[t]:sbf = o1[t-1]:sbf)"
+			  " && (always (i1[t]:sbf = 1 -> o1[t]:sbf = 1)) }:tau }",
 				[&](const strings& o) {
 					return std::ranges::all_of(o,
 						[&](const std::string& v) {
@@ -172,7 +173,7 @@ TEST_SUITE("program_set execution") {
 		ctx.add_output("o1", sbf_tid(), o1);
 		ctx.add_input("i1", sbf_tid(), std::make_shared<vector_input_stream>());
 		auto i = interpreter<node_t>::make_interpreter(
-			term_or_fail("{ always o1[t]:sbf = i1[t]:sbf }:tau'"), ctx);
+			term_or_fail("{ { always o1[t]:sbf = i1[t]:sbf }:tau }'"), ctx);
 		REQUIRE( i.has_value() );
 		auto& ip = i.value();
 		// the value chosen before step 0 is not kept, so the first input
@@ -212,8 +213,8 @@ TEST_SUITE("program_set execution") {
 		ctx.add_output("o1", sbf_tid(), o1);
 		ctx.add_input("i1", sbf_tid(), std::make_shared<vector_input_stream>());
 		auto i = interpreter<node_t>::make_interpreter(
-			term_or_fail("{ always o1[t]:sbf = i1[t]:sbf }:tau"
-				" & { sometimes o1[t]:sbf = 1 }:tau'"), ctx);
+			term_or_fail("{ { always o1[t]:sbf = i1[t]:sbf }:tau }"
+				" & { { sometimes o1[t]:sbf = 1 }:tau }'"), ctx);
 		REQUIRE( i.has_value() );
 		auto& ip = i.value();
 		tref predicted = nullptr;

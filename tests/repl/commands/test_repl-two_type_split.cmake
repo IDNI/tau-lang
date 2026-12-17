@@ -183,3 +183,53 @@ two_type_refused(cast_of_a_set_inside_a_comparison_is_refused
 # specification is decided or played (program_set_is_a_specification).
 two_type_verdict(realizable_of_a_set
 	"i1:sbf := in console. realizable {${_tts_copy}} & {{ always o1[t]:sbf = 0 }}'" 1 T)
+
+# The operators of :tau are those of formulas, never the complement or union
+# of sets: braces around a term of type tau make a set, and take no :tau.
+two_type_refused(typed_braces_around_a_term_are_refused
+	"sat { {T} | {F}' }:tau = 1"
+	"Braces around a term of type tau make a set of programs, not a tau")
+two_type_verdict(negation_of_a_formula_is_syntactic
+	"sat ${_tts_copy}' = ${_tts_mismatch}" 1 T)
+two_type_verdict(conjunction_of_formulas_is_syntactic
+	"sat ${_tts_copy} & { always o1[t]:sbf = 0 } = { (always o1[t]:sbf = i1[t]:sbf) && (always o1[t]:sbf = 0) }" 1 T)
+two_type_verdict(disjunction_of_formulas_is_syntactic
+	"sat { o1[0]:sbf = 1 } | { o1[0]:sbf != 1 } = 1" 1 T)
+
+# The zero of the formula algebra is an unrealizable formula: no program
+# satisfies it on every input; its one is a valid formula, every input read
+# as an output. The environment keeps i1 at 0, so the first formula is zero.
+# On the input that stays 0 every program satisfies both the copier and the
+# zero output or neither, so their exclusive or is zero and the two are
+# equal. A formula over an input and its negation are both zero, while
+# their disjunction is 1: under this zero test type tau is no Boolean
+# algebra. A zero test that asks for no trace instead would give each zero
+# verdict the other way.
+two_type_verdict(formula_over_an_input_no_program_satisfies_is_zero
+	"sat {sometimes i1[t]:sbf = 1} != 0" 1 F)
+two_type_verdict(copier_formula_equals_zero_output_formula
+	"sat ${_tts_copy} = { always o1[t]:sbf = 0 }" 1 T)
+two_type_verdict(input_formula_and_its_negation_are_each_zero
+	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0}' = 0)" 1 T)
+two_type_verdict(input_formula_is_zero_and_not_one
+	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0} != 1)" 1 T)
+two_type_verdict(two_zeros_join_to_one
+	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0}' = 0) && (({always i1[t]:sbf = 0} | {always i1[t]:sbf = 0}') = 1)" 1 T)
+
+# The same questions as formulas and as sets, side by side, where the two
+# answers differ. (The set twins of the negation of the copier, the
+# realizable intersection and the union over the first input are above.)
+two_type_verdict(copier_set_differs_from_zero_output_set
+	"i1:sbf := in console. sat {${_tts_copy}} = {{ always o1[t]:sbf = 0 }}" 1 F)
+two_type_verdict(formula_copier_beside_eventual_nonzero_is_unrealizable
+	"realizable ${_tts_copy} & { always o1[t]:sbf = 0 }'" 1 F)
+two_type_verdict(negation_of_an_input_formula_is_zero
+	"sat { always i1[t]:sbf = 0 }' != 0" 1 F)
+two_type_verdict(complement_of_an_input_set_is_every_program
+	"i1:sbf := in console. sat {{ always i1[t]:sbf = 0 }}' != 0" 1 T)
+two_type_verdict(negated_block_condition_of_a_formula_is_zero
+	"sat <:c>:sbf = 0 && { G(i1[t]:sbf = <:c>:sbf) }' != 0" 1 F)
+two_type_verdict(complemented_block_condition_of_a_set_is_not_empty
+	"i1:sbf := in console. sat <:c>:sbf = 0 && {{ G(i1[t]:sbf = <:c>:sbf) }}' != 0" 1 T)
+two_type_verdict(disjunction_of_formulas_can_copy_the_first_input
+	"sat ({ o1[0]:sbf = 1 } | { o1[0]:sbf != 1 }) & { o1[0]:sbf = i1[0]:sbf } != 0" 1 T)

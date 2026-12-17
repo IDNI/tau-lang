@@ -688,10 +688,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			}
 			if (options.global_scope)
 				*options.global_scope = std::move(inferred.second);
-			// A term as the main part of a spec denotes a set of
-			// programs only when it is a combination of constants
-			// of type tau or of sets of programs; any other term
-			// stands where a formula must be.
+			// A term as the main part of a spec stands for a
+			// specification only when it is a combination of
+			// constants of type tau (their formula) or of sets of
+			// programs; any other term stands where a formula must
+			// be.
 			using tt = tau::traverser;
 			if (tref sp = tau::get(transformed).is(tau::spec)
 					? transformed

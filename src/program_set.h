@@ -149,6 +149,23 @@ template <NodeType node>
 result<void> program_set_as_specification(tref term);
 
 /**
+ * @brief @p term as a specification to decide or play: a term of type tau
+ * is the formula of its constants, each with its definitions and those of
+ * the session applied, joined by the connectives of formulas (`'` the
+ * negation, `&` the conjunction, `|` the disjunction, `^` the exclusive
+ * or); anything else, a set of programs among it, is returned as it is.
+ * @tparam node Tree node type.
+ * @param term The specification or term given to realizable,
+ * unrealizable, unrealizable_core, ltl, run or gen.
+ * @return The formula or @p term, or an error naming the first subterm
+ * that is no Boolean combination of tau constants, a definition call
+ * that no definition answers, or a type error when the term joins a set
+ * of programs and a constant of type tau.
+ */
+template <NodeType node>
+result<tref> formula_of_tau_term(tref term);
+
+/**
  * @brief The expression with every complement pushed to a literal.
  * @tparam node Tree node type.
  * @param e Expression to normalize.

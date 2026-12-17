@@ -148,8 +148,6 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	}
 
 	/// The main formula of the spec @p x embeds; @p x must have a main.
-	// The trace-level reading of the element: what a run or a revision
-	// reads a tau-typed value as (tau_ba_trace_scope).
 	static tref unpack(const ba_t& x) { return x.nso_rr.main->get(); }
 
 	/// The constant embedding the formula @p t; never nullopt.
@@ -168,6 +166,16 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	{
 		return parse_tau<BaseBAs...>(src,
 			type_tree && is_program_set_type<node_t>(type_tree));
+	}
+
+	/// Parses the stream value @p src: as parse(), and a term over tau
+	/// constants is the formula the operators of formulas give, in term
+	/// form (parse_tau).
+	static result<typename node_t::constant_with_type>
+	parse_value(const std::string& src, tref type_tree)
+	{
+		return parse_tau<BaseBAs...>(src,
+			type_tree && is_program_set_type<node_t>(type_tree), true);
 	}
 
 	/// Set tau's component-factoring switch, owned by tau_ba.h.
