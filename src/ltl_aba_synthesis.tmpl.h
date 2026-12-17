@@ -408,6 +408,24 @@ inline result<hoa_automaton> parse_hoa(const std::string& hoa_text) {
 // of 131072, which a grown skeleton (the data game's, or the semantic
 // revision's φ* with many constants) exceeds.
 
+// The errors of call_ltlsynt_game when ltlsynt ran and printed no game tau
+// reads: a call with the same skeleton fails the same way again.
+inline constexpr std::string_view ltlsynt_no_game_message =
+	"internal error: ltlsynt printed no game";
+inline constexpr std::string_view ltlsynt_unread_game_message =
+	"internal error: the game ltlsynt printed is not one tau reads";
+
+// Whether @p rep holds an error of an ltlsynt that printed no game tau
+// reads (call_ltlsynt_game).
+inline bool ltlsynt_gave_no_game(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (n.tag == code::internal_error
+			&& (rep.str(n.key) == ltlsynt_no_game_message
+				|| rep.str(n.key) == ltlsynt_unread_game_message))
+				return true;
+	return false;
+}
+
 namespace alg_d {
 
 inline result<synth_game> call_ltlsynt_game(
@@ -470,11 +488,16 @@ inline result<synth_game> call_ltlsynt_game(
 		hidden_tester_props(ins));
 	const bool unnamed = !asked.has_value()
 		&& ltlsynt_failure_unnamed(asked.report());
+	// one process, counted as call_ltlsynt counts its own; a cache hit
+	// starts none, so the count stays out of the cached entry. A failure
+	// counts it before its errors, which then stay on adjacent lines.
+	auto spawned = [&r] { r.report().count("ltlsynt_calls", (size_t) 1); };
+	if (!asked.has_value()) spawned();
 	auto hoa_opt = r.merge_take(std::move(asked));
 	if (!hoa_opt) {
 		if (!unnamed) return r;
 		return r.with_error(code::internal_error,
-			"internal error: ltlsynt printed no game");
+			std::string(ltlsynt_no_game_message));
 	}
 	auto& hoa = *hoa_opt;
 
@@ -485,13 +508,16 @@ inline result<synth_game> call_ltlsynt_game(
 	// multi-game text) is a parser error; like a spot failure that is no
 	// verdict, not an UNREALIZABLE one, so refuse here instead of caching
 	// it.
-	auto game_opt = r.merge_take(parse_synth_game_hoa(hoa));
+	auto parsed = parse_synth_game_hoa(hoa);
+	if (!parsed.has_value()) spawned();
+	auto game_opt = r.merge_take(std::move(parsed));
 	if (!game_opt) return r.with_error(code::internal_error,
-		"internal error: the game ltlsynt printed is not one tau reads");
+		std::string(ltlsynt_unread_game_message));
 	auto& game = *game_opt;
 	auto [it, inserted] = cache.emplace(key,
 		cached_game{ std::move(game), r.report() });
 	(void) inserted;  // the find above missed, so this always inserts
+	spawned();
 	return r.with_value(it->second.game);
 }
 

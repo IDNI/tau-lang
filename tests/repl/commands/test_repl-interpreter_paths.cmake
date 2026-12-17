@@ -340,14 +340,15 @@ add_multiline_repl_test(interpreter_paths-data_game_update_output_file_cannot_op
 	STDIN "o5:bv[1] := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o5[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|no update was performed|o1\\[3\\] :="
 	REQUIRES ltlsynt hostfs)
-# The same when the game leaves the candidate undecided under a node cap and
+# The same when the game leaves the candidate undecided under a node cap,
+# on codes alone (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the tests), and
 # the candidate runs as a safety formula instead.
 add_multiline_repl_test(interpreter_paths-safety_formula_update_output_file_cannot_open
 	"failed to open file.*the streams of the updated specification could not be opened; the update cannot be performed"
 	STDIN "o5:bv[1] := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 4 steps (always u[t] = i1[t] && o1[t]:bv[1] = 1) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways (o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4] && o5[t]:bv[1] = 1.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|no update was performed|o1\\[2\\] :="
 	REQUIRES ltlsynt hostfs
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=128 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
 # The revision tries keeping o1 = i3 first. The node cap leaves that
 # candidate undecided. The update alone must not replace it.
@@ -358,17 +359,18 @@ add_multiline_repl_test(interpreter_paths-undecided_revision_is_not_skipped_for_
 	REQUIRES ltlsynt bv
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
 
-# The game hits the node cap. The strategy of the candidate has more than
-# one state: the machine starts in its initial state at the revision step,
-# and the run plays the candidate as a safety formula from there. Step 0
-# initializes the lookback, so the two inputs before the update are read at
-# steps 1 and 2; o4 and o5 follow the update by step 4.
+# The game hits the node cap, on codes alone. The strategy of the
+# candidate has more than one state: the machine starts in its initial
+# state at the revision step, and the run plays the candidate as a safety
+# formula from there. Step 0 initializes the lookback, so the two inputs
+# before the update are read at steps 1 and 2; o4 and o5 follow the update
+# by step 4.
 add_multiline_repl_test(interpreter_paths-data_game_revision_undecided_under_node_cap
 	"o1\\[2\\] :=.*Updated specification.*o4\\[4\\] := (4|12)\n.*o5\\[4\\] := 15\n"
 	STDIN "run 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways (o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4].\\nF.\\n{0}:bv[4]\\nF.\\n{0}:bv[4]\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|could not be decided|updated specification is unsat|start at step 0"
 	REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=128 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
 # --- revisions of a compositional run ------------------------------------------------
 # The second revision reads o2 two steps back, before the first revised
@@ -488,15 +490,16 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_reads_new_input
 	STDIN "run 6 steps (always u[t] = i1[t] && o1[t]:bv[2] != o1[t-1]:bv[2]) && (sometimes o2[t]:bv[2] = {1}:bv[2]).\\nF.\\nF.\\nalways o2[t]:bv[2] = i2[t]:bv[2].\\nF.\\n{2}:bv[2]\\nF.\\n{2}:bv[2]\\nq\\nq\\n"
 	REQUIRES ltlsynt)
 
-# Under a node cap the strategy runs as a two-state Mealy safety encoding,
-# whose revision restarts the lookback window of the revised specification
-# (README, pointwise revision): its clause looks back one step, so o4 is free
-# at step 2 and the clause holds again from step 3, o1 alternating and o4 = 1.
+# Under a node cap, on codes alone, the strategy runs as a two-state Mealy
+# safety encoding, whose revision restarts the lookback window of the
+# revised specification (README, pointwise revision): its clause looks back
+# one step, so o4 is free at step 2 and the clause holds again from step 3,
+# o1 alternating and o4 = 1.
 add_multiline_repl_test(interpreter_paths-mealy_revision_restarts_its_lookback
 	"Updated specification[^\n]*\n.*o4\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n|Updated specification[^\n]*\n.*o4\\[2\\] := 0\n.*o1\\[3\\] := 0\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
 	STDIN "run 6 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=16)
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 # the same restart in a safety run: o1[3] and o4[3] are free, step 4 holds
 add_multiline_repl_test(interpreter_paths-safety_revision_restarts_its_lookback
 	"Updated specification.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"

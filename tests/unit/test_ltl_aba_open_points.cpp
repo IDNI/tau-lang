@@ -1401,11 +1401,12 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	}
 
 	// A self-check that cannot start proves nothing. The stub answers the
-	// first two ltlsynt calls, enough for the verdict (the strategy, and the
-	// game the capped data game reads), and refuses every later one, so the
-	// program the check makes has no strategy ("no strategy was
-	// synthesised"): Tau contradicts itself, and realizable is an internal
-	// error saying the program could not be built. Before, the check found
+	// first two ltlsynt calls, enough for the verdict (the game the capped
+	// data game reads on codes alone, and the strategy of the abstraction),
+	// and refuses every later one, so the program the check makes has no
+	// strategy ("no strategy was synthesised"): Tau contradicts itself, and
+	// realizable is an internal error saying the program could not be
+	// built. Before, the check found
 	// nothing and the verdict was T. o121 is typed here only: a stream's
 	// type holds for the whole process.
 	TEST_CASE("realizable is an internal error when its check cannot build "
@@ -1420,9 +1421,11 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		path_stubs stubs({{"ltlsynt", refusing_after_two}});
 		const size_t saved = data_game_test_max_nodes;
 		data_game_test_max_nodes = 16;
+		data_game_test_no_formulas = true;
 		auto rz = api<node_t>::realizable(std::string(
 			"G F (o121[t]:sbf = {a}:sbf) && G F (o121[t-1]:sbf = {b}:sbf)"));
 		data_game_test_max_nodes = saved;
+		data_game_test_no_formulas = false;
 		const std::string text = report_text(rz.report());
 		INFO(text);
 		const auto calls = read_lines(stubs.file("count"));
@@ -1457,11 +1460,13 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		const size_t saved = data_game_test_max_nodes;
 		const size_t saved_limit = time_limit_param;
 		data_game_test_max_nodes = 16;
+		data_game_test_no_formulas = true;
 		api<node_t>::set_time_limit(10);
 		auto rz = api<node_t>::realizable(std::string(
 			"G F (o122[t]:sbf = {a}:sbf) && G F (o122[t-1]:sbf = {b}:sbf)"));
 		time_limit_param = saved_limit;
 		data_game_test_max_nodes = saved;
+		data_game_test_no_formulas = false;
 		const std::string text = report_text(rz.report());
 		INFO(text);
 		const auto calls = read_lines(stubs.file("count"));

@@ -80,13 +80,37 @@ add_data_game_run_test(bv_shift_min_max
 	"o1\\[0\\] := (4|12)\n.*o2\\[0\\] := [23]\n.*o3\\[0\\] := 0\n.*o4\\[0\\] := 15"
 	"unrealizable|no strategy|not executable")
 
+# The data game decides before the abstraction: the verdicts it gives are
+# its own, realizable and unrealizable, and the abstraction decides none
+# (ltl_abstraction_decided).
+add_repl_test(ltl_data_game-decides_before_the_abstraction_realizable
+	"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)"
+	"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n.*%1: T\n"
+	FAIL_REGEX "ltl_abstraction_decided|UNKNOWN|%1: F|Error"
+	REQUIRES ltlsynt)
+add_repl_test(ltl_data_game-decides_before_the_abstraction_unrealizable
+	"realizable (G (o1[t]:bv[2] = i1[t]:bv[2])) && (G (F (o1[t]:bv[2] != {0}:bv[2])))"
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%1: F\n"
+	FAIL_REGEX "ltl_abstraction_decided|UNKNOWN|%1: T|Error"
+	REQUIRES ltlsynt)
+# A data game its codes leave undecided, with no formula regions to go on
+# (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the tests), still reaches the
+# abstraction, which gives the same verdict and counts it.
+add_repl_test(ltl_data_game-undecided_game_reaches_the_abstraction
+	"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)"
+	"\\[ltl_aba\\] REALIZABLE\n.*ltl_abstraction_decided:.*%1: T\n"
+	FAIL_REGEX "\\(data game\\)|UNKNOWN|%1: F"
+	REQUIRES ltlsynt
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+
 # circuits that outgrow the node cap leave the game on codes undecided, and
-# another decider gives the verdict
+# with no formula regions (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the
+# tests) the abstraction gives the verdict
 add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
 	"realizable (sometimes (o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4]) && (always o5[t]:bv[4] = o5[t-1]:bv[4])."
 	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
 	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=16)
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 # The environment keeps i1 at 0, so o2 < i1 never holds. With the game over
 # codes left undecided, the regions that keep the quantifier of o2 < i1
 # decide that the environment wins. `run`, which asks the game for a
