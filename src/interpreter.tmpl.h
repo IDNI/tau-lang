@@ -2585,16 +2585,61 @@ post_normalization:
 		// recurse over. One too large is refused with its size rather
 		// than overflow the stack.
 		const size_t states = ltl_sol ? ltl_sol->aut.num_states : 0;
-		auto refuse_encoding = [&] {
+		// A safety formula of the strategy that cannot run is no answer
+		// while the data game on formulas over the same skeleton gives a
+		// strategy to play: `failed`, why the formula cannot run, is then
+		// a losing candidate.
+		auto play_data_game_instead = [&](report& failed,
+			std::string_view why) -> std::optional<decltype(r)>
+		{
+			if (!ltl_sol || ltl_sol->game_skeleton.empty())
+				return std::nullopt;
+			std::shared_ptr<data_game_strategy<node>> played;
+			auto game = solve_data_game<node>(ltl_sol->game_skeleton,
+				ltl_sol->atoms, ltl_sol->input_props,
+				ltl_sol->output_props, true, &played);
+			if (!played) {
+				append_rejected_candidate(r, "the data game gives no "
+					"strategy to play", TAU_TO_STR(spec),
+					std::move(game).report());
+				return std::nullopt;
+			}
+			LOG_DEBUG << "The safety formula of the strategy cannot run: "
+				"the data game on formulas gives the strategy to play";
+			append_rejected_candidate(r, why, TAU_TO_STR(safety_spec),
+				std::move(failed));
+			r.merge(std::move(game));
+			std::optional<ltl_aba_solution<node>> view;
+			if (played->view) view = *played->view;
+			return play_game(std::make_shared<
+				data_game_step_provider<node>>(std::move(played), spec),
+				std::move(view));
+		};
+		auto refuse_encoding = [&]() -> decltype(r) {
+			const std::string too_large =
+				::idni::tau_lang::strategy_too_large_message();
+			report refused;
+			refused.error(code::out_of_range, too_large);
+			if (auto played = play_data_game_instead(refused,
+				"the safety formula of the strategy is too large to "
+				"execute")) return std::move(*played);
 			fold_failures(false, { &safety_failures });
 			return no_verdict(code::out_of_range,
-				"Tau specification is not executable: "
-				+ ::idni::tau_lang::strategy_too_large_message());
+				"Tau specification is not executable: " + too_large);
 		};
 		if (ltl_sol && encoding_too_large<node>(safety_spec, states,
 			"before the normalization the interpreter makes of it"))
 				return refuse_encoding();
-		TAU_TRY(tref nr, normalizer<node>(safety_spec));
+		auto normalized = normalizer<node>(safety_spec);
+		if (!normalized.has_value()) {
+			if (auto played = play_data_game_instead(normalized.report(),
+				"the safety formula of the strategy does not normalize"))
+					return std::move(*played);
+			r.merge(std::move(normalized));
+			return r;
+		}
+		const tref nr = normalized.value();
+		r.merge(std::move(normalized));
 		if (ltl_sol && encoding_too_large<node>(nr, states,
 			"in the normal form the interpreter runs"))
 				return refuse_encoding();

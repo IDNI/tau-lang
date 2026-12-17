@@ -2210,6 +2210,66 @@ static int_t always_part_start(tref fm) {
 	return body_max_lookback<node>(fm);
 }
 
+// The always formula that executes the Mealy strategy of @p sol, which
+// has a state at least; an error when it is too large to execute
+// (strategy_formula_refused) or the automaton is degraded.
+template <NodeType node>
+static result<tref> mealy_as_safety_formula(
+	const ltl_aba_solution<node>& sol)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	const auto& aut = sol.aut;
+	if (aut.num_states > 1) {
+		LOG_DEBUG << "Multi-state strategy (" << aut.num_states
+			<< " states): encoding it with auxiliary binary state bits";
+		return encode_mealy_as_safety<node>(sol);
+	}
+
+	// Single-state strategy: the self-loop guard is the perpetual output
+	// constraint. LA-R6: ltlsynt Mealy machines are input-complete, so a
+	// state with no outgoing edge only arises from a degraded automaton;
+	// executing it as `always T` would drop every obligation (the 1-state
+	// analogue of the edgeless-state check of encode_mealy_as_safety). Not
+	// executable.
+	if (aut.edges.empty() || aut.edges[0].empty())
+		return r.with_error(code::invalid_state,
+			"the single-state strategy has no outgoing edge; the "
+			"automaton is degraded and cannot be executed");
+
+	// Build the disjunction of ABA guard formulas over all edges from state 0.
+	// The same bound as for a multi-state strategy
+	// (strategy_formula_refused): a guard, the disjunction of the guards
+	// (joined as a balanced tree) and its normal form are measured before
+	// anything walks them.
+	ltl_strategy_not_executable.clear();
+	auto refused = [&](tref f, const char* what) {
+		return strategy_formula_refused<node>(f, 1,
+			ltl_executable_max_depth, ltl_executable_max_width, what);
+	};
+	auto too_large = [&] {
+		return r.with_error(code::out_of_range,
+			strategy_too_large_message());
+	};
+	std::vector<tref> guards;
+	guards.reserve(aut.edges[0].size());
+	for (const auto& e : aut.edges[0]) {
+		TAU_TRY(tref guard_fm, guard_to_aba<node>(
+			e.guard_label, aut.aps, sol.atoms));
+		if (refused(guard_fm, "in the guard of an edge"))
+			return too_large();
+		TAU_TRY(tref norm_guard, normalize_non_temp<node>(guard_fm));
+		guards.push_back(norm_guard);
+	}
+	tref combined = build_balanced<node>(std::move(guards), false);
+	if (refused(combined, "before its normalization")) return too_large();
+	TAU_TRY(tref simplified, normalize_non_temp<node>(combined));
+	if (refused(simplified, "after its normalization")) return too_large();
+	LOG_DEBUG << "Single-state strategy: its self-loop guards give the "
+		"always body " << LOG_FM(simplified);
+	return r.with_value(tau::build_wff_always(simplified));
+}
+
 // The strategy of @p fm, the formula ltl_to_safety_formula_full plays
 // after its identities, as that function returns it, from the game whose
 // past testers over future operands are the system's (@p predicts: they
@@ -2410,66 +2470,28 @@ ltl_strategy_as_safety_formula(tref fm,
 	if (sol.atoms.empty())
 		return r.with_value(full_t{ tau::_T(), std::move(sol), {} });
 
-	const auto& aut = sol.aut;
-
 	// Trivially realizable: empty automaton.
-	if (aut.num_states == 0)
+	if (sol.aut.num_states == 0)
 		return r.with_value(full_t{ tau::_T(), std::move(sol), {} });
 
-	if (aut.num_states > 1) {
-		LOG_DEBUG << "Multi-state strategy (" << aut.num_states
-			<< " states): encoding it with auxiliary binary state bits";
-		TAU_TRY(tref encoded, encode_mealy_as_safety<node>(sol));
-		return r.with_value(full_t{ encoded, std::move(sol), {} });
+	auto encoded = mealy_as_safety_formula<node>(sol);
+	if (!encoded.has_value()) {
+		// A strategy that cannot run as a safety formula (one too large
+		// to execute, or a degraded automaton) is no answer while the
+		// data game on formulas gives the strategy to play or shows that
+		// none exists.
+		on_data(true);
+		if (has_data() || data_unrealizable) {
+			rejected("the strategy of the abstraction cannot run as a "
+				"safety formula", std::move(encoded).report());
+			return nothing();
+		}
+		r.merge(std::move(encoded));
+		return std::move(r);
 	}
-
-	// Single-state strategy: the self-loop guard is the perpetual output
-	// constraint. LA-R6: ltlsynt Mealy machines are input-complete, so a
-	// state with no outgoing edge only arises from a degraded automaton;
-	// executing it as `always T` would drop every obligation (the 1-state
-	// analogue of the edgeless-state check of encode_mealy_as_safety). Not
-	// executable.
-	if (aut.edges.empty() || aut.edges[0].empty()) {
-		// as above: a data game lost by the system is the verdict, not the
-		// degraded automaton
-		if (none(); has_data() || data_unrealizable) return nothing();
-		return r.with_error(code::invalid_state,
-			"the single-state strategy has no outgoing edge; the "
-			"automaton is degraded and cannot be executed");
-	}
-
-	// Build the disjunction of ABA guard formulas over all edges from state 0.
-	// The same bound as for a multi-state strategy
-	// (strategy_formula_refused): a guard, the disjunction of the guards
-	// (joined as a balanced tree) and its normal form are measured before
-	// anything walks them.
-	ltl_strategy_not_executable.clear();
-	auto refused = [&](tref f, const char* what) {
-		return strategy_formula_refused<node>(f, 1,
-			ltl_executable_max_depth, ltl_executable_max_width, what);
-	};
-	auto too_large = [&] {
-		return r.with_error(code::out_of_range,
-			strategy_too_large_message());
-	};
-	std::vector<tref> guards;
-	guards.reserve(aut.edges[0].size());
-	for (const auto& e : aut.edges[0]) {
-		TAU_TRY(tref guard_fm, guard_to_aba<node>(
-			e.guard_label, aut.aps, sol.atoms));
-		if (refused(guard_fm, "in the guard of an edge"))
-			return too_large();
-		TAU_TRY(tref norm_guard, normalize_non_temp<node>(guard_fm));
-		guards.push_back(norm_guard);
-	}
-	tref combined = build_balanced<node>(std::move(guards), false);
-	if (refused(combined, "before its normalization")) return too_large();
-	TAU_TRY(tref simplified, normalize_non_temp<node>(combined));
-	if (refused(simplified, "after its normalization")) return too_large();
-	LOG_DEBUG << "Single-state strategy: its self-loop guards give the "
-		"always body " << LOG_FM(simplified);
-	return r.with_value(full_t{ tau::build_wff_always(simplified),
-		std::move(sol), {} });
+	const tref safety = encoded.value();
+	r.merge(std::move(encoded));
+	return r.with_value(full_t{ safety, std::move(sol), {} });
 }
 
 /** @internal @copydoc ltl_to_safety_formula_full @endinternal */
