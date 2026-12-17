@@ -1038,12 +1038,14 @@ TEST_SUITE("[PWR-W: always warm-up of the update clause]") {
 		return rr.value();
 	}
 
-	// Whether @p clause is one of the top-level conjuncts of @p fm.
+	// Whether @p clause is one of the top-level conjuncts of @p fm. A
+	// conjunct with a right sibling in @p fm is another node than the clause
+	// built alone, so the conjuncts are compared as subtrees.
 	static bool has_top_conjunct(tref fm, tref clause) {
 		std::vector<tref> conjs;
 		gather_top_conjuncts<node_t>(fm, conjs);
-		return std::find(conjs.begin(), conjs.end(), clause)
-			!= conjs.end();
+		return std::ranges::any_of(conjs, [clause](tref c) {
+			return tau::subtree_equals(c, clause); });
 	}
 
 	// The update's fixed read o1[0] lies before the step the always part
@@ -1095,6 +1097,17 @@ static tref conjunction_of_atoms(size_t n, bool left_deep, std::vector<tref>& at
 		fm = left_deep ? tau::build_wff_and(fm, atoms[i])
 			: tau::build_wff_and(atoms[n - 1 - i], fm);
 	return fm;
+}
+
+// Whether @p conjs are the trees of @p atoms, one by one in order. A
+// conjunct that has a right sibling inside the conjunction is another node
+// than the atom built alone (the sibling is part of a node), so each pair is
+// compared as a subtree and not as a tref.
+static bool same_conjuncts(const std::vector<tref>& conjs,
+	const std::vector<tref>& atoms)
+{
+	return std::ranges::equal(conjs, atoms, [](tref a, tref b) {
+		return tau::subtree_equals(a, b); });
 }
 
 // revise() and its role helpers called directly: through
@@ -1175,7 +1188,7 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 			gather_top_conjuncts<node_t>(fm, conjs);
 			// All conjuncts, in left-to-right order.
 			REQUIRE(conjs.size() == n);
-			CHECK(conjs == atoms);
+			CHECK(same_conjuncts(conjs, atoms));
 		}
 	}
 
@@ -1184,7 +1197,7 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 		std::vector<tref> conjs;
 		tref fm = conjunction_of_atoms(3, true, atoms);
 		gather_top_conjuncts<node_t>(fm, conjs);
-		CHECK(conjs == atoms);
+		CHECK(same_conjuncts(conjs, atoms));
 		// A non-conjunction is its own single conjunct.
 		conjs.clear();
 		gather_top_conjuncts<node_t>(atoms[0], conjs);
