@@ -1056,35 +1056,48 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 	tref value = nullptr;
 	// the specification is a history reference, not a formula
 	bool by_reference = false;
-	if (auto fc = bounded ? (n | tt::third) : (n | tt::second)) {
-		if (reject_free_variables(fc | tt::ref)) return;
-		value = get_spec_as_written(fc | tt::ref);
-		by_reference = tau::get(fc | tt::ref).is(tau::history);
-		// a specification given and refused: no run to continue
-		if (!value) return;
+	tau_spec<node> spec;
+	auto fc = bounded ? (n | tt::third) : (n | tt::second);
+	if (fc) {
+		// The preparation (type inference, the expansion of the
+		// definitions, the checks) is no api call, and a run is not one
+		// command under the limits (see eval_cmd): it is a command of
+		// its own, like the setup and each step after it, or a set
+		// time or memory limit would not stop an expensive expansion
+		// here, though it stops the same expansion under `sat`.
+		auto prepared = limited_step<node>([&]() -> result<bool> {
+			result<bool> r;
+			if (reject_free_variables(fc | tt::ref))
+				return r.with_value(false);
+			value = get_spec_as_written(fc | tt::ref);
+			by_reference = tau::get(fc | tt::ref).is(tau::history);
+			// a specification given and refused: no run to continue
+			if (!value) return r.with_value(false);
+			if (reject_unsupported_spec(value)) return r.with_value(false);
+			// A run follows infinite traces: a formula read under finite
+			// semantics gets the infinite reading of its reads here, as a
+			// decision gets it when it infers the formula again.
+			if (!ltl_finite_routing()) {
+				auto shifted = shift_forward_references<node>(value);
+				if (!shifted.has_value()) {
+					fail(shifted);
+					return r.with_value(false);
+				}
+				value = shifted.value();
+			}
+			TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
+			// The tau_spec path resolves the io_vars of LTL and safety
+			// formulas. IN-N5: the definition bodies are conjoined into the
+			// spec, so they are gated like the main formula, or A/E smuggled
+			// through a def would bypass the fragment check.
+			return r.with_value(add_session_defs(spec, value, true));
+		});
+		// a limit reached during the preparation is its answer
+		if (!prepared.has_value()) { fail(prepared); return; }
+		if (!prepared.value()) return;
 	}
 
-	// A formula that does not build has its report printed: the stored
-	// session is not continued in its place.
-	if (!value && (bounded ? (n | tt::third) : (n | tt::second))) return;
 	if (value) {
-		if (reject_unsupported_spec(value)) return;
-		// A run follows infinite traces: a formula read under finite
-		// semantics gets the infinite reading of its reads here, as a
-		// decision gets it when it infers the formula again.
-		if (!ltl_finite_routing()) {
-			auto shifted = shift_forward_references<node>(value);
-			if (!shifted.has_value()) { fail(shifted); return; }
-			value = shifted.value();
-		}
-		TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
-		// The tau_spec path resolves the io_vars of LTL and safety
-		// formulas. IN-N5: the definition bodies are conjoined into the
-		// spec, so they are gated like the main formula, or A/E smuggled
-		// through a def would bypass the fragment check.
-		tau_spec<node> spec;
-		if (!add_session_defs(spec, value, true)) return;
-
 		report setup_rep;
 		result<interpreter<node>> gi;
 		{
