@@ -56,8 +56,9 @@ add_repl_test(ba_qlt-all_sat_over_a_stream "sat G (all y:qlt (y:qlt = o1[t]:qlt)
 add_repl_test(ba_qlt-all_of_the_order_law "n all y:qlt (x:qlt < y || y <= x:qlt)" ": T")
 add_repl_test(ba_qlt-all_keeps_a_free_conjunct
 	"n all y:qlt (x:qlt < {0}:qlt)" "x < \\{ 0 \\}:qlt")
+# (the read back is guarded, as every statement starts at step 0)
 add_repl_test(ba_qlt-data_game_capped_keeps_its_verdict
-	"realizable F(i1[t-1]:qlt < i1[t]:qlt)" ": F"
+	"realizable F([t > 0] && i1[t-1]:qlt < i1[t]:qlt)" ": F"
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=8 REQUIRES ltlsynt)
 
 # A comparison over names stays open unless it has one truth for every value
