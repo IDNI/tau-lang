@@ -1894,12 +1894,12 @@ below does not decide. Over infinite traces such an
 entry is refused in a value a run reads too, and in a definition, even one
 that nothing decides or runs. The verdict `T` or `F` that `sat`, `unsat`,
 `valid`, `realizable` or `unrealizable` stored was decided from step 0
-already and is never refused, and over finite traces, or in a formula
-decided or run that still holds `A`, `E` or `-` once it is read and
-simplified, nothing is refused (`(E T) && %1` reads as `%1` and is
-refused). Over infinite traces a definition refuses such an entry even
-when the definition or the entry holds `A`, `E` or `-`. Listing or
-printing an entry never is refused. A read `x[t-k]` at a step `t < k` reads a step before
+already and is never refused. Over finite traces nothing is refused, and
+neither is an entry in a formula decided or run that holds `A`, `E` or
+`-` as written: that formula is read as one of CTL*, as it would be if
+typed directly. Over infinite traces a definition refuses such an entry
+even when the definition or the entry holds `A`, `E` or `-`. Listing or
+printing an entry is never refused. A read `x[t-k]` at a step `t < k` reads a step before
 step 0, which does not exist: a *missing sample*. The rule for it: each
 comparison as written gets, at each step where it reads a missing sample,
 one truth value of its own, the same wherever a temporal operator visits
