@@ -125,6 +125,7 @@ include(test_repl-self_check_stop.cmake)
 include(test_repl-self_check_routes.cmake)
 include(test_repl-refuses_like_run.cmake)
 include(test_repl-spec_free_variable.cmake)
+include(test_repl-session_stream_types.cmake)
 # AP-35: solver_cmd.cmake (not solve_cmd.cmake -- no such file ever existed,
 # which is why the commented-out include below never worked) already
 # covers the `solve` command's happy path with a bitvector/cvc5 equation.

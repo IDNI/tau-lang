@@ -17,6 +17,7 @@
 #include <iostream>
 #include <memory>
 #include <ostream>
+#include <set>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
@@ -432,6 +433,31 @@ private:
 	/// commands, each its share (reading_share).
 	/// @return eval()'s code: 0, 1 to quit, 2 when more input is needed.
 	int run_commands(const std::string& src);
+
+	/// @brief The types and the directions of the streams and the global
+	/// type scope before a command line, and the names of the streams the
+	/// line declared or used in a definition.
+	struct stream_types_before {
+		subtree_htref_map<node, size_t> types, inputs, outputs;
+		subtree_map<node, size_t> scope;
+		std::set<std::string> kept;
+		/// the keys of scope are raw trees: held here, so that a gc
+		/// while the line runs (a `run` steps) keeps them
+		std::vector<htref> pins;
+	};
+	/// @brief The stream types, directions and global type scope now,
+	/// for forget_inferred_stream_types after a command line.
+	stream_types_before save_stream_types() const;
+	/// @brief After a line: keeps the types and directions of the
+	/// streams the session declares or its definitions use (as this line
+	/// left them for the streams it declared or defined, in @p
+	/// before.kept, and as they were before it otherwise) and drops every
+	/// other stream's: what type inference found for a stream a command
+	/// only uses ends with that command.
+	void forget_inferred_stream_types(const stream_types_before& before);
+	/// @brief Adds to @p names the stream a declaration @p t names and
+	/// the streams the formula or definition @p t uses.
+	static void add_stream_names(tref t, std::set<std::string>& names);
 
 	/// @brief @p src with each history reference that stands as a whole
 	/// formula inside a command (`(%1) && T`) checked: it names an entry,
