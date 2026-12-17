@@ -12,6 +12,8 @@
 #ifndef DEFINITIONS_H
 #define DEFINITIONS_H
 
+#include <unordered_map>
+
 #include "io_context.h"
 
 namespace idni::tau_lang {
@@ -62,6 +64,56 @@ bool same_definition_head(tref a, tref b) {
 	return same(a, b);
 }
 
+namespace detail {
+
+template <NodeType node>
+size_t definition_head_hash_of(tref x) {
+	using tau = tree<node>;
+	const auto& n = tau::get(x);
+	// a variable or a capture can be renamed, and an uninterpreted
+	// constant is a variable: only its kind is kept
+	if (n.is(tau::variable)) return 1;
+	if (n.is(tau::capture)) return 2;
+	size_t h = (static_cast<size_t>(n.value.nt) << 1)
+		^ (static_cast<size_t>(n.value.data) * 0x9e3779b97f4a7c15ull);
+	for (tref c : n.get_children()) {
+		// a type annotation is not part of the head
+		if (tau::get(c).is(tau::typed)) continue;
+		h ^= definition_head_hash_of<node>(c) + 0x9e3779b97f4a7c15ull
+			+ (h << 6) + (h >> 2);
+	}
+	return h;
+}
+
+} // namespace detail
+
+/**
+ * @brief A hash of the definition head @p head that two heads for which
+ * same_definition_head holds always share: a necessary condition, so heads
+ * of different hashes are different heads and only heads of one hash need
+ * the full comparison. It reads the head as written or typed alike (a type
+ * annotation, a variable's name and its type are left out), without
+ * building an untyped copy, and looks through the wrappers (bf, wff, bf_ref,
+ * wff_ref) that a head registered after type inference carries around the
+ * reference of the head as written.
+ */
+template <NodeType node>
+size_t definition_head_hash(tref head) {
+	using tau = tree<node>;
+	while (head) {
+		const auto& t = tau::get(head);
+		if (t.is(tau::ref) || !(t.is(tau::bf) || t.is(tau::bf_ref)
+			|| t.is(tau::wff) || t.is(tau::wff_ref))) break;
+		tref only = nullptr;
+		size_t count = 0;
+		for (tref c : t.get_children())
+			if (!tau::get(c).is(tau::typed)) { only = c; ++count; }
+		if (count != 1) break;
+		head = only;
+	}
+	return head ? detail::definition_head_hash_of<node>(head) : 0;
+}
+
 /**
  * @brief Registry of function/predicate definitions and I/O stream bindings.
  *
@@ -74,50 +126,52 @@ template<NodeType node>
 struct definitions {
 	using tau = tree<node>;
 
+	/** @brief What add() looks a head up by: the key of each head (the
+	 *  head untyped, without the wrappers of a typed head) in the order of
+	 *  `heads`, and the indices of the heads by the hash of their key.
+	 *  A snapshot carries it, so a restore needs no rebuild. */
+	struct head_index {
+		std::vector<htref> keys;
+		std::unordered_multimap<size_t, size_t> by_hash;
+	};
+
 	/**
 	 * @brief Add or update the rule @p head → @p body.
 	 *
 	 * If a rule with the same head, up to its types and the names of its
 	 * parameters, already exists, it is updated in-place: a head is
 	 * registered as written and again after type inference, and a second
-	 * copy would apply the rule twice per round. Linear in the number of
-	 * rules.
+	 * copy would apply the rule twice per round. Found by the hash of its
+	 * head: only the heads of the same hash are compared.
 	 * @param head Rewrite rule head.
 	 * @param body Rewrite rule body.
 	 * @return Index of the (possibly updated) rule.
 	 */
 	size_t add(htref head, htref body) {
-		auto do_untype = [](tref n) { return tau::untype(n); };
-		auto untyped = [&do_untype](const htref& h) {
-			return pre_order<node>(h->get()).apply_unique(do_untype);
-		};
-		// The REPL registers a head as written (a bare reference) and
-		// again after type inference (wrapped in bf > bf_ref or wff >
-		// wff_ref): compare the references, so the typed rule replaces
-		// the provisional one instead of standing beside it.
-		auto as_ref = [](tref n) {
-			while (n && !tau::get(n).is(tau::ref)) {
-				const auto& t = tau::get(n);
-				if (t.children_size() != 1 || !(t.is(tau::bf)
-					|| t.is(tau::bf_ref) || t.is(tau::wff)
-					|| t.is(tau::wff_ref))) break;
-				n = t.first();
-			}
-			return n;
-		};
-		tref key = as_ref(untyped(head));
+		// Each head's key is kept beside it and found by its hash, so a
+		// registration untypes the new head only and compares it with the
+		// heads of its own hash, not with every head.
+		sync_index();
+		const tref key = head_key(head);
+		const size_t hash = definition_head_hash<node>(key);
 		// Check if rule is updated
-		for (size_t i = 0; i < heads.size(); ++i) {
-			if (same_definition_head<node>(as_ref(untyped(heads[i])), key))
-			{
-				// update definition
-				heads[i] = head;
-				bodies[i] = body;
-				return i;
-			}
+		size_t found = heads.size();
+		const auto range = index.by_hash.equal_range(hash);
+		for (auto it = range.first; it != range.second; ++it)
+			if (it->second < found && same_definition_head<node>(
+				index.keys[it->second]->get(), key))
+					found = it->second;
+		if (found < heads.size()) {
+			// update definition
+			heads[found] = head;
+			bodies[found] = body;
+			index.keys[found] = tau::geth(key);
+			return found;
 		}
 		heads.push_back(head);
 		bodies.push_back(body);
+		index.keys.push_back(tau::geth(key));
+		index.by_hash.emplace(hash, heads.size() - 1);
 		return heads.size() - 1;
 	}
 
@@ -181,11 +235,12 @@ struct definitions {
 		std::vector<htref> bodies;
 		io_context<node> ctx;
 		subtree_map<node, size_t> global_scope;
+		head_index index;
 	};
 
 	/** @brief A copy of the current rule table, I/O context and type scope. */
 	snapshot save() const {
-		return { heads, bodies, ctx, global_scope };
+		return { heads, bodies, ctx, global_scope, index };
 	}
 
 	/**
@@ -197,6 +252,7 @@ struct definitions {
 		bodies = std::move(s.bodies);
 		ctx = std::move(s.ctx);
 		global_scope = std::move(s.global_scope);
+		index = std::move(s.index);
 	}
 
 	/** @brief Capture of the rule table alone (heads and bodies): not the
@@ -204,11 +260,12 @@ struct definitions {
 	struct rules_snapshot {
 		std::vector<htref> heads;
 		std::vector<htref> bodies;
+		head_index index;
 	};
 
 	/** @brief A copy of the current rule table only. */
 	rules_snapshot save_rules() const {
-		return { heads, bodies };
+		return { heads, bodies, index };
 	}
 
 	/**
@@ -219,6 +276,7 @@ struct definitions {
 	void restore_rules(rules_snapshot s) {
 		heads = std::move(s.heads);
 		bodies = std::move(s.bodies);
+		index = std::move(s.index);
 	}
 
 	/** @brief Return a reference to the per-node type map in the I/O context. */
@@ -257,6 +315,7 @@ struct definitions {
 	void clear() {
 		heads.clear();
 		bodies.clear();
+		index = {};
 		ctx.clear();
 		global_scope.clear();
 	}
@@ -277,6 +336,37 @@ private:
 
 	std::vector<htref> heads = {};
 	std::vector<htref> bodies = {};
+	head_index index; // keys of heads, by hash; see sync_index()
+
+	// The key of a head: its reference, untyped. The REPL registers a head
+	// as written (a bare reference) and again after type inference (wrapped
+	// in bf > bf_ref or wff > wff_ref): compare the references, so the typed
+	// rule replaces the provisional one instead of standing beside it.
+	static tref head_key(const htref& h) {
+		auto do_untype = [](tref n) { return tau::untype(n); };
+		tref n = pre_order<node>(h->get()).apply_unique(do_untype);
+		while (n && !tau::get(n).is(tau::ref)) {
+			const auto& t = tau::get(n);
+			if (t.children_size() != 1 || !(t.is(tau::bf)
+				|| t.is(tau::bf_ref) || t.is(tau::wff)
+				|| t.is(tau::wff_ref))) break;
+			n = t.first();
+		}
+		return n;
+	}
+
+	// Builds the index when it does not describe `heads`: only add() changes
+	// the heads and keeps it, and a snapshot restores it with them, so this
+	// is a safeguard that costs one pass over the heads at most.
+	void sync_index() {
+		if (index.keys.size() == heads.size()) return;
+		index = {};
+		for (size_t i = 0; i < heads.size(); ++i) {
+			const tref key = head_key(heads[i]);
+			index.keys.push_back(tau::geth(key));
+			index.by_hash.emplace(definition_head_hash<node>(key), i);
+		}
+	}
 
 	io_context<node> ctx; // input and output definitions
 	subtree_map<node, size_t> global_scope;
