@@ -201,9 +201,26 @@ add_repl_test(early_time-explicit_past_operator
 	"T S \\(\\[t > 0\\] && o2\\[t-1\\] = 1\\)" NO_TRACE)
 
 # shapes whose verdicts the rewrite cannot keep are refused
-add_repl_test(early_time-explicit_refuses_a_definition_that_reads_back
+# a definition that no call reaches reads nothing: it is kept as written,
+# whatever it reads (it was refused as a definition that reads back)
+add_repl_test(early_time-explicit_keeps_an_uncalled_definition_that_reads_back
 	"explicit p(x) := (o1[t-1] = x && o1[t-1] != x). T"
-	"not rewritten: a definition that reads back" FAIL_REGEX "${_after_refusal}" NO_TRACE)
+	"p\\(x\\) := [^\r\n]*o1\\[t-1\\] != x[^\r\n]*\\. T\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+add_repl_test(early_time-explicit_keeps_an_uncalled_typed_definition
+	"explicit g(x) := o1[t-1]:sbf = x. G o1[t]:sbf = 0"
+	"g\\(x\\) := [^\r\n]*o1\\[t-1\\][^\r\n]*\\. always o1\\[t\\](:sbf)? = 0\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+# its reads stay as written beside a statement that is rewritten, and so
+# do those of a definition that only an uncalled definition calls
+add_repl_test(early_time-explicit_keeps_uncalled_definition_beside_a_rewrite
+	"explicit p(x) := o1[t-1] = x. G o2[t-1] = 0"
+	"p\\(x\\) := \\(?o1\\[t-1\\] = x\\)?\\. always o2\\[t\\] = 0\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+add_repl_test(early_time-explicit_keeps_definitions_only_uncalled_ones_call
+	"explicit p(x) := o1[t-1] = x. q(x) := p(x). G o2[t-1] = 0"
+	"p\\(x\\) := \\(?o1\\[t-1\\] = x\\)?\\. q\\(x\\) := [^\r\n]*p\\(x\\)[^\r\n]*\\. always o2\\[t\\] = 0\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_a_call_under_a_past_operator
 	"explicit p(x) := (o1[t-1] = x && o1[t-1] != x). G O p(0)"
 	"${_calls}p\\(0\\)${_calls_end}" FAIL_REGEX "${_after_refusal}" NO_TRACE)
@@ -640,11 +657,18 @@ add_multiline_repl_test(early_time-explicit_refuses_read_back_split_by_a_comment
 	"not rewritten: a \\{ \\} constant that reads back"
 	"explicit { o1[t # c" "- 1] = 0 }:tau != 0."
 	FAIL_REGEX "${_after_refusal}")
-# the control: a stored constant whose formula calls a definition that
-# reads back (refused on 2be6c5d80 too)
+# a stored constant whose formula calls a definition is read from its
+# value: its call is refused as the call of the same constant written is
+# (refused on 2be6c5d80 too, as a constant that reads back)
 add_multiline_repl_test(early_time-explicit_refuses_stored_call_that_reads_back
-	"not rewritten: a \\{ \\} constant that reads back"
+	"${_calls}q\\(0\\)${_calls_end}"
 	"{ q(x) := o1[t-1] = x. G q(0) }:tau != 0." "explicit %1"
+	FAIL_REGEX "${_after_refusal}")
+# a call that reads nothing too: the stored constant was rewritten, the
+# same constant written was refused
+add_multiline_repl_test(early_time-explicit_refuses_stored_call
+	"${_calls}h\\(0\\)${_calls_end}"
+	"{ h(x) := x = 0. h(0). }:tau != 0." "explicit %1"
 	FAIL_REGEX "${_after_refusal}")
 
 # A forward read moves forward with the always part, as a read back does
@@ -726,10 +750,13 @@ add_repl_test(early_time-explicit_keeps_a_stream_definition
 	"explicit i1 : sbf := in console. G o1[t-1] = i1[t]"
 	"i1:sbf := in console\\. always o1\\[t\\] = i1\\[t\\+1\\]\\.[\r\n]"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-# the refusals of the statements explicit does not start
-add_repl_test(early_time-explicit_refuses_a_definition_with_a_past_operator
+# a definition with a past operator that no call reaches is kept too (it
+# was refused)
+add_repl_test(early_time-explicit_keeps_an_uncalled_definition_with_a_past_operator
 	"explicit p(x) := O (o1[t] = x). T"
-	"not rewritten: a definition with a past operator, p" FAIL_REGEX "${_after_refusal}" NO_TRACE)
+	"p\\(x\\) := [^\r\n]*o1\\[t\\] = x[^\r\n]*\\. T\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+# the refusals of the statements explicit does not start
 add_repl_test(early_time-explicit_refuses_statements_under_xor
 	"explicit (G o1[t] = 0) ^^ (G o2[t-1] = 0)"
 	"not rewritten: a statement under <->, \\^\\^ or [?]:" FAIL_REGEX "${_after_refusal}" NO_TRACE)

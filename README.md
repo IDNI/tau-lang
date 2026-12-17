@@ -4676,14 +4676,17 @@ operand of a past operator is asked from its own deepest lookback on, and
 gets its own guard. Under `--ltl-semantics finite` nothing is shifted.
 
 `explicit` does not rewrite a formula that calls a definition, whether
-the definition is in the specification or stored, a recurrence included:
-it refuses with "not rewritten: explicit does not rewrite a formula with
-definition calls (...)", naming the first call. Expand the calls by hand,
-or write the formula without them.
+the definition is in the specification or stored, a recurrence included,
+nor one with a call in a `{ }` constant of tau, written or stored in the
+history: it refuses with "not rewritten: explicit does not rewrite a
+formula with definition calls (...)", naming the first call. Expand the
+calls by hand, or write the formula without them. A definition that no
+call reaches reads no stream, so it is kept as written, whatever it reads:
+`explicit p(x) := o1[t-1] = x. G o2[t-1] = 0` prints
+`p(x) := (o1[t-1] = x). always o2[t] = 0.`
 
 `explicit` refuses, with "not rewritten: ...", every shape where it cannot
-keep the verdicts: a definition that reads back or holds a past operator, a
-`{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
+keep the verdicts: a `{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
 a past operator, two statements in one alternative of a disjunction, a read
 back outside every statement but beside one, and, on finite traces, an
 `until`, `release` or `weak_until` that reads back, and an `always` statement
