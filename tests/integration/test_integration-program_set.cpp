@@ -500,6 +500,39 @@ TEST_SUITE("program_set parameter compilation") {
 		CHECK( c.value().hidden.empty() );
 	}
 
+	TEST_CASE("one name at two types is two parameters, each with its own value") {
+		auto expr = program_set_of_term<node_t>(term_of(
+			"{ always o1[t]:sbf = <:c>:sbf }:tau"
+			" & { always o2[t]:bv[8] = <:c>:bv[8] }:tau"));
+		REQUIRE( expr.has_value() );
+		auto params = program_set_parameters<node_t>(expr.value());
+		// the type is part of the constant: both are listed
+		REQUIRE( params.size() == 2 );
+		CHECK( params[0].name == ":c" );
+		CHECK( params[1].name == ":c" );
+		CHECK( params[0].type != params[1].type );
+		// a value for the first fixes it alone: the other stays listed
+		subtree_map<node_t, tref> values;
+		values[params[0].constant] = tau::_1(params[0].type);
+		auto fixed = program_set_with_values<node_t>(expr.value(), values);
+		auto rest = program_set_parameters<node_t>(fixed);
+		REQUIRE( rest.size() == 1 );
+		CHECK( rest[0].type == params[1].type );
+		// and a value for the listed second one leaves none
+		values[params[1].constant] = tau::_1(params[1].type);
+		CHECK( program_set_parameters<node_t>(
+			program_set_with_values<node_t>(expr.value(), values))
+				.empty() );
+	}
+
+	TEST_CASE("control: two names are two parameters") {
+		auto expr = program_set_of_term<node_t>(term_of(
+			"{ always o1[t]:sbf = <:c>:sbf }:tau"
+			" & { always o2[t]:sbf = <:d>:sbf }:tau"));
+		REQUIRE( expr.has_value() );
+		CHECK( program_set_parameters<node_t>(expr.value()).size() == 2 );
+	}
+
 	TEST_CASE("control: a complement predicts the input only, the parameter gets no stream") {
 		auto c = api<node_t>::program_set_compile(term_of(
 			"{ always (i1[t]:sbf = <:c> -> o1[t]:sbf = 1) }:tau'"));
