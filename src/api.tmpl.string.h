@@ -118,13 +118,17 @@ result<tref> read_for_defs(const std::string& expr, const trefs& heads) {
 		? tt(parsed) | tau::wff_ref | tau::ref | tt::ref : nullptr)
 	{
 		const rr_sig sig = get_rr_sig<node>(call);
-		for (tref head : heads)
-			if (tau::get(head).is(tau::ref)
-				&& get_rr_sig<node>(head) == sig)
-			{
+		for (tref head : heads) {
+			// a function head is wrapped in bf, or a bare ref when the
+			// definition was read without type inference
+			const auto& h = tau::get(head);
+			tref ref = h.is(tau::ref) ? head
+				: h.is(tau::bf) ? unwrap_to_ref<node>(head) : nullptr;
+			if (ref && get_rr_sig<node>(ref) == sig) {
 				TAU_TRY(parsed, api<node>::get_term(text));
 				break;
 			}
+		}
 	}
 	return r.with_assert_check_value(parsed);
 }
