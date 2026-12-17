@@ -104,6 +104,14 @@ add_repl_test(program_set-input_free_meet_keeps_deeper_start
 	"sat (${_o1_zero} & ${_o2_zero_late} & { always o2[0]:sbf = 1 }:tau) != 0"
 	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
 	REQUIRES ltlsynt sbf)
+# When the expression that keeps the starts is refused (a complemented CTL*
+# literal), the intersection gives no verdict: the conjunction of the mains
+# would answer with the merged start.
+add_repl_test(program_set-input_free_meet_with_refused_starts_gives_no_verdict
+	"fragment ctl_star. sat (${_o1_zero} & ${_o2_zero_late} & { E (sometimes o3[t]:sbf = 1) }:tau') != 0"
+	"start of each kept, and its program-set expression is refused"
+	NO_TRACE FAIL_REGEX "UNKNOWN|ssert|Abort|Segmentation|: T[\r\n]|: F[\r\n]"
+	REQUIRES ltlsynt sbf)
 
 # The Tau BA equalities: a constant over inputs is its set of programs
 program_set_verdict(copier_not_equal_to_zero

@@ -73,12 +73,14 @@ sat T refused | h(x):=x. F([t=0] && h(o1[t-1])=o1[t-1])
 # below are F (the fourth is refused for the call in it, before this
 # check). The index of a recurrence and a definition that no formula
 # calls read no stream: they are kept (the text test refused them, for
-# `f[n-1]` and `o2[t-1]`). Verdicts read from 2be6c5d80. A bracket in a
-# comment must close: the checker reads the file as a CMake list, and an
-# open one joins the lines after it to the comment, which then go unread.
+# `f[n-1]` and `o2[t-1]`). Verdicts read from 2be6c5d80; the third is F
+# since an input-free intersection keeps the start of each operand. A
+# bracket in a comment must close: the checker reads the file as a CMake
+# list, and an open one joins the lines after it to the comment, which
+# then go unread.
 sat T refused | { o1[t-1] = 0 }:tau != 0
 sat T refused | { { o1[t-1] = 0 }:tau != 0. }:tau != 0
-sat T refused | ({ G o1[t] = 0 }:tau & { G ([t > 0] -> o2[t-1] = 0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
+sat F refused | ({ G o1[t] = 0 }:tau & { G ([t > 0] -> o2[t-1] = 0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
 sat T refused | ({ G o1[t] = 0 }:tau & { q(x) := o2[t-1] = x. G q(0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
 sat F | ({ G o1[t] = 0 }:tau & { f[0](x) := x = 0. f[n](x) := f[n-1](x). T }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
 sat F | ({ G o1[t] = 0 }:tau & { q(x) := o2[t-1] = x. T }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0

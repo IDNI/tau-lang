@@ -54,6 +54,10 @@ struct messages {
 	static constexpr sv program_set_nested_tau
 		= "a constant of type tau (a quotation nested in a quotation is "
 		  "not supported)";
+	static constexpr sv tau_meet_own_starts_refused
+		= "an intersection of tau constants whose specifications start at "
+		  "different steps is decided with the start of each kept, and "
+		  "its program-set expression is refused";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv built_value_failed_its_check = "The value the "
@@ -165,18 +169,27 @@ void note_pending_failure(result<T>&& r) {
 	if (r.has_error()) note_pending_report(std::move(r).report());
 }
 
-/// @brief Whether @p rep holds the error of a program-set literal that holds
-/// a constant of type tau (messages::program_set_nested_tau).
+/// @brief Whether @p msg refuses a tau constant: a program-set literal that
+/// holds a constant of type tau (messages::program_set_nested_tau), or an
+/// intersection whose operands start at different steps and whose
+/// program-set expression is refused (messages::tau_meet_own_starts_refused).
+inline bool names_tau_constant_refusal(std::string_view msg) {
+	return msg.find(messages::program_set_nested_tau) != std::string::npos
+		|| msg.find(messages::tau_meet_own_starts_refused)
+			!= std::string::npos;
+}
+
+/// @brief Whether @p rep holds the error of a refused tau constant
+/// (names_tau_constant_refusal).
 inline bool has_nested_tau_refusal(const report& rep) {
 	for (const auto& n : rep.nodes())
 		if (diag::is_error(n.tag)
-			&& rep.str(n.key).find(messages::program_set_nested_tau)
-				!= std::string::npos) return true;
+			&& names_tau_constant_refusal(rep.str(n.key))) return true;
 	return false;
 }
 
-/// @brief note_pending_failure of @p r when it is the refusal of a nested
-/// tau constant (has_nested_tau_refusal), and nothing for another failure:
+/// @brief note_pending_failure of @p r when it is the refusal of a tau
+/// constant (has_nested_tau_refusal), and nothing for another failure:
 /// a caller that leaves its atom undecided keeps the reason, so that the
 /// undecided answer says it (nested_tau_refusal_message) and not UNKNOWN.
 template <typename T>
@@ -186,14 +199,15 @@ void note_pending_nested_tau_refusal(result<T>&& r) {
 	if (has_nested_tau_refusal(rep)) note_pending_report(std::move(rep));
 }
 
-/// @brief The message of the nested tau constant refusal waiting in
-/// @ref pending_report, if one does; its lines are then marked printed, as
-/// the caller's own error carries the message in their place.
+/// @brief The message of the tau constant refusal waiting in
+/// @ref pending_report, if one does (names_tau_constant_refusal); its lines
+/// are then marked printed, as the caller's own error carries the message
+/// in their place.
 inline std::optional<std::string> take_nested_tau_refusal_message() {
 	std::optional<std::string> msg;
 	for (auto& n : pending_report().nodes())
-		if (diag::is_error(n.tag) && pending_report().str(n.key)
-			.find(messages::program_set_nested_tau) != std::string::npos)
+		if (diag::is_error(n.tag)
+			&& names_tau_constant_refusal(pending_report().str(n.key)))
 		{
 			if (!msg) msg = std::string(pending_report().str(n.key));
 			n.printed = true;
