@@ -1546,12 +1546,8 @@ void repl_evaluator<BAs...>::continue_running(
 		// (through update() -> pointwise_revision); a backend failure
 		// there is a result<T> error on `st`, ended below by the same
 		// genuine-step-failure path as any other step error.
-		result<std::map<stream_at, std::string>> st;
-		{
-			// a step is a command of its own, checked when it starts
-			tref_budget_admission step_alone(false);
-			st = tau_api::step(running->interp);
-		}
+		result<std::map<stream_at, std::string>> st =
+			tau_api::step(running->interp);
 
 		if (!st.has_value()) {
 			const bool produced =
@@ -3275,17 +3271,13 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 {
 	auto command = n | tt::only_child;
 	auto command_type = command | tt::nt;
-	// Refuse before the command runs, not after: a command allowed to
-	// start keeps its result. This covers the commands that do not go
-	// through the api, while the api's own guard covers the rest; the
-	// check is a cheap measurement, so doing it twice costs nothing.
-	//
-	// The control commands are exempt, and have to be: they are how a
-	// session at its budget recovers. Gating `quit` strands the user in a
-	// REPL they cannot leave, and gating `set`/`clear` takes away the two
-	// ways to get back under the cap. `stop` releases the nodes a run
-	// holds; the commands that only print what the session holds, and
-	// `fragment`, which sets an option, build nothing.
+	// The control commands are exempt from the limits, and have to be:
+	// they are how a session that reached one recovers. Limiting `quit`
+	// strands the user in a REPL they cannot leave, and limiting
+	// `set`/`clear` takes away the ways to change the limits. `stop`
+	// releases the nodes a run holds; the commands that only print what
+	// the session holds, and `fragment`, which sets an option, build
+	// nothing.
 	bool control = false;
 	switch (command_type) {
 	case tau::quit_cmd: case tau::clear_cmd: case tau::help_cmd:
@@ -3298,17 +3290,14 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		control = true;
 		break;
 	default:
-		if (over_tref_budget<node>()) {
-			print_error(code::runtime_error, tref_budget_message<node>());
-			return 0;
-		}
+		break;
 	}
-	// the command passed: the api calls it makes are part of it
-	tref_budget_admission admitted(true);
 	// The time and memory limits (global_limits.h) bound the whole command
-	// and every api call in it. A run is bounded step by step: its setup
-	// and each of its steps are api calls, each a command of its own. The
-	// control commands are exempt, as from the budget above.
+	// and every api call in it, the tree store it grows included. A run is
+	// bounded step by step: its setup and each of its steps are api calls,
+	// each a command of its own. The control commands are exempt, as
+	// above.
+	count_tree_store<node>();
 	// the caches a stopped command could not empty are emptied first; a
 	// command that cannot have them emptied is refused
 	if (!control && !clear_left_after_limit<node>()) {
