@@ -75,32 +75,33 @@ add_repl_test(self_check_routes-sat_fallback
 	FAIL_REGEX "%1: T\n.*not executable|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
 	REQUIRES bv)
 
-# An input-free specification the LTL pipeline gives no verdict for is
-# decided by its satisfiability, and that T rests on no strategy. A
-# quantifier over a constant under F is one: no proposition of the skeleton
-# stands for it (it reads an uninterpreted constant), and it normalizes to
-# neither T nor F (it is `<:c> = 0`), so the LTL pipeline gives no verdict
-# and satisfiability gives T. `run` cannot choose the constant before the
-# first step, so the program of the verdict cannot be built. That is no
-# contradiction of the verdict, which is right (the formula is satisfiable,
-# with `<:c> = 0`): it stands, with a warning that the self-check did not
-# run. Before: the internal error, Tau contradicts itself.
-set(_self_check_routes_sat_unchecked "the self-check did not run, so the verdict is not checked: the verdict is the satisfiability of a specification that reads no input, and .run. has no program for it ")
-add_repl_test(self_check_routes-sat_fallback_over_a_constant
+# An input-free specification the LTL pipeline gives no verdict for: a
+# quantifier over a constant under F has no proposition of the skeleton (it
+# reads an uninterpreted constant) and normalizes to neither T nor F (it is
+# `<:c> = 0`). It went to satisfiability, whose T rests on no strategy, and
+# `run` had no program for it, so the T stood with a warning that the
+# self-check did not run (ebf48f83b). The data game, which decides first,
+# now decides it: it chooses the constant (<:c> = 0) and builds its own
+# strategy, the self-check runs on that program, and the T is checked, with
+# no warning and no contradiction. The warning of a T that rests on no
+# strategy is tested where ltlsynt gives no game (ltl_routing-qlt_* and
+# realizable-data_game_no_game_stays_in_the_report, on stubs).
+set(_self_check_routes_not_run "the self-check did not run")
+add_repl_test(self_check_routes-over_a_constant_data_game_decides
 	"realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))"
-	"normalizes to neither T nor F [^\n]*; realizability could not be decided\n.*${_self_check_routes_sat_unchecked}.*%1: T\n"
+	"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n.*%1: T\n"
 	NO_TRACE
-	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
-	REQUIRES bv)
+	FAIL_REGEX "${_self_check_routes_not_run}|contradicts itself|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
 
-# `sat` of the same specification is decided by the same satisfiability, and
-# gives the same T with the same warning.
-add_repl_test(self_check_routes-sat_fallback_over_a_constant_sat
+# `sat` of the same specification gives the same T, and its self-check
+# runs as well.
+add_repl_test(self_check_routes-over_a_constant_data_game_decides_sat
 	"sat F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))"
-	"${_self_check_routes_sat_unchecked}.*%1: T\n"
+	"%1: T\n"
 	NO_TRACE
-	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
-	REQUIRES bv)
+	FAIL_REGEX "${_self_check_routes_not_run}|contradicts itself|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
 
 # A verdict decided part by part (more than 8 stream positions) is checked on
 # the program `run` executes. Five parts, each with the goals above: under a
