@@ -239,6 +239,17 @@ add_raw_repl_test(cli-input_file_crlf_rows
 	"printf '1\\r\\n0\\r\\n\\r\\n' > cli_crlf.txt && printf 'i1 : sbf := in file(\"cli_crlf.txt\").\\nrun 3 steps always o1[t]:sbf = i1[t]:sbf\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_crlf.txt; echo rc=$r"
 	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "Syntax Error" REQUIRES hostfs)
 
+# The console reads stdin as a file input reads its rows: a CRLF text ends
+# its rows in "\r", and a blank last row is the end of the input, not a value
+# that fails to parse.
+add_raw_repl_test(cli-console_input_crlf_rows
+	"printf 'i1 : sbf := in console.\\no1 : sbf := out console.\\nalways o1[t] = i1[t].\\n' > cli_con_crlf.tau && printf '1\\r\\n0\\r\\n\\r\\n' | ${TAU_RUN} cli_con_crlf.tau -q; r=$?; rm -f cli_con_crlf.tau; echo rc=$r"
+	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "failed to parse|Syntax Error|rc=[1-9]" REQUIRES hostfs)
+# Control: the same rows with plain line ends give the same answer.
+add_raw_repl_test(cli-console_input_lf_rows
+	"printf 'i1 : sbf := in console.\\no1 : sbf := out console.\\nalways o1[t] = i1[t].\\n' > cli_con_lf.tau && printf '1\\n0\\n\\n' | ${TAU_RUN} cli_con_lf.tau -q; r=$?; rm -f cli_con_lf.tau; echo rc=$r"
+	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "failed to parse|Syntax Error|rc=[1-9]" REQUIRES hostfs)
+
 # The first row of an input file may start with a UTF-8 byte order mark, as
 # the first line of stdin and a spec file may.
 add_raw_repl_test(cli-input_file_utf8_bom_first_row
