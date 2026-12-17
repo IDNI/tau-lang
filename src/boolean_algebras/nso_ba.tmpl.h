@@ -8,6 +8,8 @@
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "nso_ba"
 
+namespace idni::tau_lang {
+
 // The report of a bf met by a wff that is no (in)equation: the operators
 // have no channel for an error, so it waits in the pending report.
 inline report nso_ba_unfoldable_report(std::string_view op) {
@@ -17,8 +19,6 @@ inline report nso_ba_unfoldable_report(std::string_view op) {
 		"the left operand is returned");
 	return rep;
 }
-
-namespace idni::tau_lang {
 
 // type of a folded 0/1: the left operand's, else the right one's, so the
 // result does not depend on which side is the untyped constant
