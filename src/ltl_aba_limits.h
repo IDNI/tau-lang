@@ -101,10 +101,12 @@ inline size_t ltl_self_check_steps_param = 64;
  * guard nearly that deep.
  *
  * A deeper encoding is refused with its size (code::out_of_range): `run`
- * says so in its error, and the self-check says that it did not run, so the
- * verdict stands unchecked. Not an option: it guards the stack.
+ * then plays the strategy of the data game on formulas when that gives one,
+ * and otherwise says so in its error, and the self-check says that it did
+ * not run, so the verdict stands unchecked. Not an option: it guards the
+ * stack; the tests lower it.
  */
-inline constexpr size_t ltl_executable_max_depth = 2048;
+inline size_t ltl_executable_max_depth = 2048;
 
 /**
  * @brief The most operands of one conjunction or disjunction of a formula a
@@ -123,9 +125,10 @@ inline constexpr size_t ltl_executable_max_depth = 2048;
  * conjunction of its k transition rules (and the few atoms every edge
  * asserts), or the edges of its busiest state: a 145-state strategy fits.
  *
- * A wider encoding is refused as a deeper one is. Not an option.
+ * A wider encoding is refused as a deeper one is. Not an option; the tests
+ * lower it.
  */
-inline constexpr size_t ltl_executable_max_width = 1024;
+inline size_t ltl_executable_max_width = 1024;
 
 /// Why the latest strategy encoding of this thread was refused for its size
 /// (empty when none was), for its messages. Whether a build or a step was
