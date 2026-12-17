@@ -21,8 +21,8 @@ def test_interpreter_built_before_a_reset():
 	for name, answer in (("step", tau.step(i)),
 			("step with inputs", tau.step(i, {})),
 			("get_inputs_for_step", tau.get_inputs_for_step(i)),
-			("reset", i.reset()), ("update", i.update("o1[t] = 0.")),
-			("can_extend", i.can_extend("o1[t] = 0.")),
+			("reset", i.reset()), ("update", i.update("always o1[t] = 0.")),
+			("can_extend", i.can_extend("always o1[t] = 0.")),
 			("admissible_outputs", i.admissible_outputs()),
 			("current_state", i.current_state())):
 		assert not answer, f"{name} answered after the reset"

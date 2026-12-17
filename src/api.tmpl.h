@@ -891,15 +891,20 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 	});
 }
 
+// @p input parsed as a formula. With @p check_time, a time t read outside
+// every temporal operator is refused as too open (check_spec_time) as the
+// formula is written, before the parse writes `always` around a bare
+// conjunct beside a future temporal operator.
 template <NodeType node>
 result<tref> read_formula_input(const std::string& input, bool simplified,
-	bool keep_free_time)
+	bool keep_free_time, bool check_time = false)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
 		auto opts = get_options<node>(tau::wff, simplified);
 		opts.keep_free_time = keep_free_time;
+		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		TAU_TRY(tref fm, tau::get(input, opts));
 		if (!fm) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula");

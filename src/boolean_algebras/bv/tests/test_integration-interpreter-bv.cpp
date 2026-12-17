@@ -32,11 +32,11 @@ strings run_forking_spec(bool on) {
 	const bool prev = interpreter<node_t>::definitional_propagation;
 	interpreter<node_t>::definitional_propagation = on;
 	auto spec = spec_or_fail(
-		"(o1[t]:bv[8] = (i1[t]:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8])"
+		"always ((o1[t]:bv[8] = (i1[t]:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8])"
 		" && ((o1[t]:bv[8] + { 40 }:bv[8] > { 42 }:bv[8])"
 		"   ? (o2[t]:bv[8] = { 42 }:bv[8]) : (o2[t]:bv[8] = o1[t]:bv[8] + { 40 }:bv[8]))"
 		" && ((o1[t]:bv[8] + { 2 }:bv[8] > { 4 }:bv[8])"
-		"   ? (o3[t]:bv[8] = { 1 }:bv[8]) : (o3[t]:bv[8] = { 0 }:bv[8])).");
+		"   ? (o3[t]:bv[8] = { 1 }:bv[8]) : (o3[t]:bv[8] = { 0 }:bv[8]))).");
 	io_context<node_t> ctx;
 	strings i1_values = { "1", "5", "2", "7" };
 	ctx.add_input("i1", bv_type_id<node_t>(8),
@@ -101,7 +101,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// runs; casting the operands up, dividing, and narrowing the
 	// quotient back down keeps the result exact.
 	TEST_CASE("widening a stream through a cast") {
-		auto spec = spec_or_fail("o1[t]:bv[16] = (bv[16]) i1[t]:bv[8].");
+		auto spec = spec_or_fail("always o1[t]:bv[16] = (bv[16]) i1[t]:bv[8].");
 		io_context<node_t> ctx;
 		strings i1_values = { "200", "7" };
 		ctx.add_input("i1", bv_type_id<node_t>(8),
@@ -116,8 +116,8 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	TEST_CASE("percentage via widen-multiply-divide-narrow") {
 		// 200 * 5 = 1000 wraps to 232 at 8 bits (and 232/100 = 2); at 16
 		// bits the product is exact and 1000/100 = 10 fits back into 8 bits.
-		auto spec = spec_or_fail("o1[t]:bv[8] = (bv[8]) ( ((bv[16]) i1[t]:bv[8]"
-			" * { 5 }:bv[16]) / { 100 }:bv[16] ).");
+		auto spec = spec_or_fail("always (o1[t]:bv[8] = (bv[8]) ( ((bv[16]) i1[t]:bv[8]"
+			" * { 5 }:bv[16]) / { 100 }:bv[16] )).");
 		io_context<node_t> ctx;
 		strings i1_values = { "200", "40" };
 		ctx.add_input("i1", bv_type_id<node_t>(8),
@@ -136,7 +136,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	TEST_CASE("spec exceeding the widening cap cannot be run") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
-		auto spec = spec_or_fail("o1[t]:bv[8] = i1[t]:bv[8] * i1[t]:bv[8].");
+		auto spec = spec_or_fail("always o1[t]:bv[8] = i1[t]:bv[8] * i1[t]:bv[8].");
 		io_context<node_t> ctx;
 		strings i1_values = { "3", "4" };
 		ctx.add_input("i1", bv_type_id<node_t>(8),
@@ -158,7 +158,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	TEST_CASE("update exceeding the widening cap stops the run with the cap error") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
-		auto spec = spec_or_fail("u[t] = i8[t] && o7[t]:bv[8] = i9[t]:bv[8].");
+		auto spec = spec_or_fail("always (u[t] = i8[t] && o7[t]:bv[8] = i9[t]:bv[8]).");
 		strings i1_values = {
 			"F", "o7[t]:bv[8] = i9[t]:bv[8] * i9[t]:bv[8]", "F"
 		};
@@ -284,7 +284,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		// stream-value string).
 		definitions<node_t>::instance().clear();
 		bv_widening_scope widen;
-		auto spec = spec_or_fail("u[t] = i1[t].");
+		auto spec = spec_or_fail("always u[t] = i1[t].");
 		strings i1_values = {
 			"F",
 			"always o1[t]:bv[8] = min(i2[t]:bv[8] * { 3 }:bv[8], { 100 }:bv[8])",
@@ -331,7 +331,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		// output is read and the files removed: Windows removes no open file.
 		{
 			auto spec = spec_or_fail(
-				"u[t] = i1[t] && o9[t]:bv[8] = i9[t]:bv[8].");
+				"always (u[t] = i1[t] && o9[t]:bv[8] = i9[t]:bv[8]).");
 			strings i1_values = {
 				"F", "always o9[t]:bv[8] = i9[t]:bv[8]", "F", "F"
 			};
