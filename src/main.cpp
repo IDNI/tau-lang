@@ -430,6 +430,12 @@ int tau_main(int argc, char** argv) {
 				outputs.push_back(path);
 			}
 		}
+		// --aiger writes the circuit and no program, so a machine table is
+		// never built: a request that is not met is reported, not dropped.
+		if (aiger && repo.get<bool>("machine"))
+			TAU_LOG_WARNING << "tau " << cmd << ": --machine is ignored "
+				"with --aiger: the AIGER circuit is written and no "
+				"machine program";
 		std::vector<std::string> written;
 		for (const auto& spec_file : files) {
 			std::string src;
