@@ -721,8 +721,8 @@ inline auto constant_io_comp = [](tref v1, tref v2) {
  * @par Example
  * `always_to_unbounded_continuation` builds up a `run` formula by
  * conjoining successive `fm_at_time_point<node>(ubd_ctn, io_vars, t)`
- * instantiations and calls `is_run_satisfiable<node>(run)` after each step
- * to detect a contradiction as early as possible. For the always-part of
+ * instantiations and calls `is_run_satisfiable<node>(run)` after 1, 2, 4,
+ * ... steps and after the last one, which alone decides. For the always-part of
  * the test case "smaller_lookback_one_st" of
  * tests/integration/satisfiability/test_integration-satisfiability-bool.cpp
  * (`o1[t] = o1[t-1] && o1[t-1] = 1`), the run instantiated at times 0 and
@@ -1478,6 +1478,11 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 			<= int64_t{ start_time } + lookback
 			|| is_initial_ctn_phase<node>(ctn, t); ++t)
 		{
+			// One initial for every step up to the numeral: a far
+			// numeral makes this loop as long as the numeral, so it
+			// stops at the user's limits itself, not only through the
+			// polls of the tree store.
+			check_limits();
 			TAU_TRY(tref inits, create_initial(ctn, flag_iovar, t));
 			flag_initials = inits;
 		}
@@ -1621,14 +1626,32 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	}
 	// variable furthest back needs to pass all initial conditions
 	for (int_t t = s; t < run_end; ++t) {
+		// The run reaches one step past the last fixed step, however far
+		// that is, and each step normalizes the whole run so far: a far
+		// fixed step makes this loop long and every step slower. It stops
+		// at the user's limits at every step.
+		check_limits();
 		TAU_TRY(tref current_step, fm_at_time_point<node>(ubd_ctn, io_vars, t));
 		run = tau::build_wff_and(run, current_step);
 		LOG_DEBUG << "Run of phi_inf up to time point " << t << ": "
 			<< LOG_FM(run);
 
-		// Check if run is still sat
 		TAU_TRY(auto normed_run, normalize_non_temp<node>(run));
 		run = normed_run;
+		// Check if run is still sat. The run of the last step decides
+		// alone: a later run is the conjunction of an earlier one with
+		// more steps, so it is unsat when an earlier one is, and an
+		// earlier one is sat when it is (dropping conjuncts, and the
+		// quantifiers of the variables only they read, only weakens the
+		// time-compatible quantification). The earlier checks only stop
+		// an unsat run sooner; each quantifies the whole run so far, so
+		// they are made after 1, 2, 4, 8, ... steps, and at once when the
+		// run normalizes to F: an unsat run stops within twice the steps
+		// it needs, and a long run asks the solver a logarithmic number
+		// of times instead of once per step.
+		const int64_t done = int64_t{ t } - s + 1;
+		if (t + 1 < run_end && (done & (done - 1)) != 0
+			&& !tau::get(run).equals_F()) continue;
 		TAU_TRY(auto sat, is_run_satisfiable<node>(run));
 		if (!sat) {
 			LOG_DEBUG << "Run is unsat at time point " << t
