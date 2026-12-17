@@ -213,6 +213,35 @@ struct step_provider {
 		int_t time_point, int_t formula_time_point) = 0;
 
 	/**
+	 * @brief produce() for a step whose parts have alternatives: in each
+	 * part the provider takes the first alternative it solves, so each part
+	 * is solved once. The interpreter asks only a provider that
+	 * chooses_alternatives(); for any other it probes the alternatives
+	 * itself and calls produce() with the chosen ones.
+	 * @param parts The alternatives of each part, in order.
+	 * @param memory Committed memory so far this step (inputs already merged in).
+	 * @param time_point Current execution time point.
+	 * @param formula_time_point Time point the running formula is phrased at.
+	 * @param chosen Set to the index of the alternative each part takes.
+	 * @return As produce(); an error when no alternative of some part
+	 * solves.
+	 */
+	virtual result<std::optional<solution<node>>> produce_choosing(
+		const std::vector<trefs>& parts, const assignment<node>& memory,
+		int_t time_point, int_t formula_time_point,
+		std::vector<size_t>& chosen)
+	{
+		trefs first;
+		for (const auto& alts : parts) first.push_back(alts.front());
+		chosen.assign(parts.size(), 0);
+		return produce(first, memory, time_point, formula_time_point);
+	}
+
+	/// @brief True when the provider chooses the alternative of each part
+	/// itself (produce_choosing).
+	virtual bool chooses_alternatives() const { return false; }
+
+	/**
 	 * @brief The inputs of a step the provider reads.
 	 * @param vars The inputs of the step, one io_var each.
 	 * @return The ones to read, or nullopt to leave the choice to the
