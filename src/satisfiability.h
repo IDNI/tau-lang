@@ -681,13 +681,14 @@ template <NodeType node>
 result<bool> are_tau_equivalent(tref f1, tref f2);
 
 // Support-component factoring (defined in boolean_algebras/tau/tau_ba.tmpl.h,
-// same translation unit): factored_tau_sat and factored_tau_valid let
+// same translation unit): factored_tau_realizable and factored_tau_valid let
 // simp_tau_unsat_valid below decide its validity and per-path
 // satisfiability tests unit-wise where that is exact.
-/// @brief Unit-wise satisfiability of @p fm: 1 sat, 0 unsat, -1 not
-/// applicable (the caller falls back to the monolithic check); no value when
-/// the decision of a group failed.
-template <typename node> static result<int> factored_tau_sat(tref fm);
+/// @brief Unit-wise realizability of @p fm, the test is_tau_formula_sat
+/// makes: 1 realizable, 0 unrealizable, -1 not applicable (the caller falls
+/// back to the monolithic check); no value when the decision of a group
+/// failed.
+template <typename node> static result<int> factored_tau_realizable(tref fm);
 /// @brief Unit-wise validity of @p fm: 1 valid, 0 not valid, -1 not
 /// applicable (the caller falls back to the monolithic check); no value when
 /// the decision of a unit failed.
