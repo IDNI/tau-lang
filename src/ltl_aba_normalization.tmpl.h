@@ -2010,6 +2010,35 @@ static result<void> add_consistency_constraints(
 	return r;
 }
 
+// Reads a text that the decision built itself (a held copy of a fixed step,
+// the auxiliary of a since or trigger) from @p start. Every stream in such a
+// text carries its type annotation, so inference runs without the default
+// type: the default would read a stream left untyped as tau, and the
+// decision would go on with a formula over another algebra than the one
+// written. A text that does not parse, or a stream it leaves untyped, is a
+// broken text and so an internal error.
+template <NodeType node>
+static result<tref> get_built_text(const std::string& txt, size_t start) {
+	using tau = tree<node>;
+	result<tref> r;
+	typename tau::get_options opts;
+	opts.parse.start = start;
+	opts.use_default_types = false;
+	auto parsed = r.merge_take(tau::get(txt, std::move(opts)));
+	if (!parsed) return r;
+	if (!*parsed) return r.with_error(code::internal_error,
+		"a text built for the decision does not parse",
+		{{label::value, truncate_for_message(txt)}});
+	for (tref v : tau::get(*parsed).select_all(is_child<node, tau::io_var>)) {
+		const size_t type = tau::get(v).get_ba_type();
+		if (type != 0 && !is_untyped<node>(type)) continue;
+		return r.with_error(code::internal_error,
+			"a stream in a text built for the decision has no type",
+			{{label::value, truncate_for_message(txt)}});
+	}
+	return r.with_value(*parsed);
+}
+
 // ── held copies of fixed steps read beside step t ─────────────────────────
 // A comparison reading a fixed step x[k] and step t together, such as
 // o3[t] = i1[0], compares data of two steps, so no bit can stand for x[k].
@@ -2056,13 +2085,8 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 
 	auto parse = [&](const std::string& txt, size_t start) -> result<tref> {
 		result<tref> rr;
-		typename tau::get_options opts;
-		opts.parse.start = start;
-		auto parsed = rr.merge_take(tau::get(txt, std::move(opts)));
+		auto parsed = rr.merge_take(get_built_text<node>(txt, start));
 		if (!parsed) return rr;
-		if (!*parsed) return rr.with_error(code::internal_error,
-			"a held copy of a fixed step does not parse",
-			{{label::value, truncate_for_message(txt)}});
 		return rr.with_value(resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), *parsed));
 	};
@@ -3944,9 +3968,7 @@ static result<tref> build_carrier_eq_aux(const std::string& name, int shift, int
 		get_ba_type_id<node>(bool_carrier_type<node>())));
 	std::string expr = name + "[" + t_str + "]" + type_str + " = { "
 	                 + std::to_string(value) + " }";
-	typename tau::get_options opts;
-	opts.parse.start = tau::wff;
-	TAU_TRY(tref fm, tau::get(expr, std::move(opts)));
+	TAU_TRY(tref fm, get_built_text<node>(expr, tau::wff));
 	// A bare wff parse never sets
 	// the io_var input/output bit (that happens during spec parsing), leaving
 	// these aux variables classified as neither, which transform_io_var and
