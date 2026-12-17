@@ -240,6 +240,293 @@ add_repl_test(definitions-rec_fex_binder_shadows_parameter
 	"g[0](x:sbf) := x'. g[n](x:sbf) := g[n-1](x) & (fex x:sbf x). valid g[1](0:sbf) = 1"
 	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
 
+# Expanding a call must not capture a name. A binder in a definition body
+# must leave the free names of the actual arguments free, and a binder
+# around the call must leave the free names of the body free.
+#
+# definition_capture_test(<name> <T|F> <session> [TIMEOUT <sec>]): the
+# verdict of the last command.
+# definition_capture_refused(<name> <session>): the last command is
+# refused, with no verdict.
+function(definition_capture_test name verdict session)
+	if(verdict STREQUAL "T")
+		set(_wrong "F")
+	else()
+		set(_wrong "T")
+	endif()
+	add_repl_test(definitions-capture-${name} "${session}"
+		"%[0-9]+: ${verdict}[\r\n]" NO_TRACE
+		FAIL_REGEX "%[0-9]+: ${_wrong}|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+		${ARGN})
+endfunction()
+function(definition_capture_refused name session)
+	add_repl_test(definitions-capture-${name} "${session}"
+		"depends on the[\r\n ]+values of its arguments" NO_TRACE
+		FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN")
+endfunction()
+
+# In g(z) := fex y (y & z), g(a) is the join of b & a over b, which is a
+# (take b = 1), also when the argument is written y. Substituting the
+# argument under the binder used to capture it: g(y) became the join of
+# b & b, which is 1, so `g(y) = y` answered F and `g(y) = 1` T. The dual
+# with fall and | gives the argument again, where a capture gave 0. The
+# cases with another bound name (w) or argument (a), and the one below an
+# enclosing binder of the query, are controls that kept their answer.
+definition_capture_test(argument-fex_y_y_registered T
+	"g(z) := fex y (y & z). valid g(y) = y.")
+definition_capture_test(argument-fex_y_y_inline T
+	"valid g(z) := fex y (y & z). g(y) = y.")
+definition_capture_test(argument-fex_y_a_registered T
+	"g(z) := fex y (y & z). valid g(a) = a.")
+definition_capture_test(argument-fex_y_a_inline T
+	"valid g(z) := fex y (y & z). g(a) = a.")
+definition_capture_test(argument-fex_w_y_registered T
+	"g(z) := fex w (w & z). valid g(y) = y.")
+definition_capture_test(argument-fex_w_y_inline T
+	"valid g(z) := fex w (w & z). g(y) = y.")
+definition_capture_test(argument-fex_w_a_registered T
+	"g(z) := fex w (w & z). valid g(a) = a.")
+definition_capture_test(argument-fex_w_a_inline T
+	"valid g(z) := fex w (w & z). g(a) = a.")
+definition_capture_test(argument-fex_constant_sat T
+	"g(z) := fex y (y & z). sat g(y) = 0.")
+definition_capture_test(argument-fex_constant_valid F
+	"g(z) := fex y (y & z). valid g(y) = 1.")
+definition_capture_test(argument-fex_unused T
+	"g(z) := fex y z. valid g(y) = y.")
+definition_capture_test(argument-fex_nested T
+	"g(z) := fex y (y & z). h(t) := g(t). valid h(y) = y.")
+definition_capture_test(argument-fex_typed T
+	"g(z:sbf):sbf := fex y:sbf (y & z). valid g(y:sbf) = y:sbf.")
+definition_capture_test(argument-fex_bound T
+	"g(z) := fex y (y & z). valid all y g(y) = y.")
+definition_capture_test(argument-fall_y_y_registered T
+	"g(z) := fall y (y | z). valid g(y) = y.")
+definition_capture_test(argument-fall_y_y_inline T
+	"valid g(z) := fall y (y | z). g(y) = y.")
+definition_capture_test(argument-fall_y_a_registered T
+	"g(z) := fall y (y | z). valid g(a) = a.")
+definition_capture_test(argument-fall_y_a_inline T
+	"valid g(z) := fall y (y | z). g(a) = a.")
+definition_capture_test(argument-fall_w_y_registered T
+	"g(z) := fall w (w | z). valid g(y) = y.")
+definition_capture_test(argument-fall_w_y_inline T
+	"valid g(z) := fall w (w | z). g(y) = y.")
+definition_capture_test(argument-fall_w_a_registered T
+	"g(z) := fall w (w | z). valid g(a) = a.")
+definition_capture_test(argument-fall_w_a_inline T
+	"valid g(z) := fall w (w | z). g(a) = a.")
+definition_capture_test(argument-fall_constant_sat T
+	"g(z) := fall y (y | z). sat g(y) = 1.")
+definition_capture_test(argument-fall_constant_valid F
+	"g(z) := fall y (y | z). valid g(y) = 0.")
+definition_capture_test(argument-fall_unused T
+	"g(z) := fall y z. valid g(y) = y.")
+definition_capture_test(argument-fall_nested T
+	"g(z) := fall y (y | z). h(t) := g(t). valid h(y) = y.")
+definition_capture_test(argument-fall_typed T
+	"g(z:sbf):sbf := fall y:sbf (y | z). valid g(y:sbf) = y:sbf.")
+definition_capture_test(argument-fall_bound T
+	"g(z) := fall y (y | z). valid all y g(y) = y.")
+definition_capture_test(argument-shadow_formal T
+	"f(x:sbf) := x' & (fex x:sbf x). valid f(0:sbf) = 1")
+definition_capture_test(argument-shadow_formal2 T
+	"f(x:sbf) := x' | (fall x:sbf x). valid f(1:sbf) = 0")
+
+# In the other direction a free name of a definition stays free when the
+# call stands under a binder of the caller: with f() := x, the join of f()
+# over a bound x is the free x, not 1. This includes a free name that a
+# call of another definition brings in one round later, in either order of
+# the definitions, a predicate, an indexed and an indirect call.
+definition_capture_test(path-caller F
+	"f():=x:sbf. valid (fex x:sbf f())=1")
+definition_capture_test(path-caller_dual F
+	"f():=x:sbf. valid (fall x:sbf f())=0")
+definition_capture_test(path-caller_control F
+	"f():=x:sbf. valid (fex y:sbf f())=1")
+definition_capture_test(path-future F
+	"g(z:sbf):sbf := fex y:sbf (y & z & k()). k():sbf := y:sbf. valid g(x:sbf) = x:sbf")
+definition_capture_test(path-future_safe F
+	"g(z:sbf):sbf := fex w:sbf (w & z & k()). k():sbf := y:sbf. valid g(x:sbf) = x:sbf")
+definition_capture_test(path-future_first F
+	"k():sbf := y:sbf. g(z:sbf):sbf := fex y:sbf (y & z & k()). valid g(x:sbf) = x:sbf")
+
+# An argument bound by the caller and a binder of the body of the same
+# name are two variables: fall x of a term free of x is that term.
+definition_capture_test(path-opposite T
+	"f(z:sbf) := fex x:sbf z. valid (fall x:sbf f(x)) = 0")
+definition_capture_test(path-opposite_dual T
+	"f(z:sbf) := fall x:sbf z. valid (fex x:sbf f(x)) = 1")
+
+# A fresh binder is needed at each unfolding. r[1](a) is the join of
+# a ^ x over x, which is 1 for every a, so r[2](0) is 1. Reusing the bound
+# name made the inner XOR vanish.
+definition_capture_test(path-recursive T
+	"r[0](z:sbf):=z. r[n](z:sbf):=fex x:sbf (z^r[n-1](x)). valid r[2](0:sbf) = 1")
+definition_capture_test(path-predicate F
+	"p1(z:sbf):=((fex x:sbf (z))=1). valid p1(x:sbf)")
+
+# A binder of the body that shadows its own parameter (a control).
+definition_capture_test(path-pred_shadow T
+	"p1(x:sbf):=((fex x:sbf (x))=1). valid all x:sbf (p1(x))")
+definition_capture_test(path-indexed F
+	"p1[n](z:sbf):=(fex x:sbf (z)). valid (p1[1](x:sbf)=1)")
+definition_capture_test(path-indirect F
+	"h1(z:sbf):=(fex x:sbf (z)). p1(w:sbf):=((fex x:sbf (h1(w)))=1). valid p1(x:sbf)")
+
+# A compound argument, a nested binder of the same name inside the body,
+# and a body that also uses y free beside its binder.
+definition_capture_test(path-names T
+	"g(z:sbf):=fex y:sbf (y & z). valid g(y:sbf & a:sbf) = (y:sbf & a:sbf)")
+definition_capture_test(path-nested_scope T
+	"g(z:sbf):=fex y:sbf (y & (fall y:sbf (y | z))). valid g(y:sbf) = y:sbf")
+definition_capture_test(path-separate T
+	"g(z:sbf):=(fex y:sbf (y & z)) ^ y:sbf. valid g(y:sbf) = 0")
+definition_capture_test(path-compound T
+	"g(z:sbf):=fex y:sbf (y & z). valid g(y:sbf & a:sbf) = (a:sbf & y:sbf)")
+
+# Controls: a guarded rule, a literal head matched by the text of a closed
+# argument, and an unrelated sibling binder of another type.
+definition_capture_test(path-overlap T
+	"g(0:sbf):=0:sbf. g(z:sbf):=fex y:sbf (y & z). valid g(1:sbf) = 1")
+definition_capture_test(path-literal T
+	"p(fex y:sbf 1:sbf) := T. q() := p(fex y:sbf 1:sbf). valid q() || y:sbf = 0")
+definition_capture_test(path-sibling T
+	"sat (fex x:sbf x)=1 && (fex y:bv[2] y)=1")
+
+# Controls: a closed argument written in a call keeps its text, so a
+# literal head can still match it. A binder of the definition is renamed
+# only where it would capture a name of the argument, not because another
+# argument, disjunct, call or binder of the formula mentions the same name.
+# Each case is run with the definitions in both orders. A call k(1) that
+# matches no rule keeps its binder though k(0) expands elsewhere, and an
+# argument whose y is bound has no free y.
+definition_capture_test(closed-unrelated0 T
+	"p(fex y:sbf 1:sbf) := T. q(z:sbf) := p(fex y:sbf z). valid q(1:sbf) || y:sbf = 0")
+definition_capture_test(closed-unrelated1 T
+	"q(z:sbf) := p(fex y:sbf z). p(fex y:sbf 1:sbf) := T. valid q(1:sbf) || y:sbf = 0")
+definition_capture_test(closed-direct0 T
+	"p(fex y:sbf 1:sbf) := T. q(z:sbf) := p(fex y:sbf z). valid q(1:sbf)")
+definition_capture_test(closed-direct1 T
+	"q(z:sbf) := p(fex y:sbf z). p(fex y:sbf 1:sbf) := T. valid q(1:sbf)")
+definition_capture_test(closed-extra0 T
+	"p(fex y:sbf 1:sbf) := T. q(z:sbf,w:sbf) := p(fex y:sbf z). valid q(1:sbf,y:sbf)")
+definition_capture_test(closed-extra1 T
+	"q(z:sbf,w:sbf) := p(fex y:sbf z). p(fex y:sbf 1:sbf) := T. valid q(1:sbf,y:sbf)")
+definition_capture_test(closed-pair0 T
+	"p(fex y:sbf 1:sbf) := T. q(z:sbf) := p(fex y:sbf z). valid q(1:sbf) && q(1:sbf)")
+definition_capture_test(closed-pair1 T
+	"q(z:sbf) := p(fex y:sbf z). p(fex y:sbf 1:sbf) := T. valid q(1:sbf) && q(1:sbf)")
+definition_capture_test(closed-outside0 T
+	"p(fex y:sbf 1:sbf) := T. q(z:sbf) := p(fex y:sbf 1:sbf) && z = 0. valid q(y:sbf) || y:sbf != 0")
+definition_capture_test(closed-outside1 T
+	"q(z:sbf) := p(fex y:sbf 1:sbf) && z = 0. p(fex y:sbf 1:sbf) := T. valid q(y:sbf) || y:sbf != 0")
+definition_capture_test(closed-binder0 T
+	"p(fex y:sbf 1:sbf) := T. q(z:sbf) := p(fex y:sbf z). valid all y:sbf q(1:sbf)")
+definition_capture_test(closed-binder1 T
+	"q(z:sbf) := p(fex y:sbf z). p(fex y:sbf 1:sbf) := T. valid all y:sbf q(1:sbf)")
+definition_capture_test(closed-different_input T
+	"k(0:sbf):sbf := y:sbf. p(fex y:sbf k(1:sbf)) := T. valid p(fex y:sbf k(1:sbf)) && k(0:sbf) = y:sbf")
+definition_capture_test(closed-closed_under_binder T
+	"p(fex y:sbf (fall y:sbf 1:sbf)) := T. q(z:sbf) := p(fex y:sbf z). valid q(fall y:sbf 1:sbf)")
+
+# The call k(0) stays k(0); only k(1) brings in a free y, so the literal
+# head p(fex y k(0)) must still match by text (controls). A name that the
+# argument and the body both hold free must stay apart until the body is
+# built: with g(z) := z ^ y, the join of g(y) over a bound y is 1, where
+# folding y ^ y first gave 0.
+definition_capture_test(alias-noop T
+	"k(z:sbf):sbf := (k(z) & z') | (y & z). p(fex y:sbf k(0:sbf)) := T. valid p(fex y:sbf k(0:sbf)) && k(1:sbf) = y:sbf")
+definition_capture_test(alias-noop_alt T
+	"k(z:sbf):sbf := (k(z) & z') | (w & z). p(fex y:sbf k(0:sbf)) := T. valid p(fex y:sbf k(0:sbf)) && k(1:sbf) = w:sbf")
+definition_capture_test(alias-noop_alone T
+	"k(z:sbf):sbf := (k(z) & z') | (y & z). p(fex y:sbf k(0:sbf)) := T. valid p(fex y:sbf k(0:sbf))")
+definition_capture_test(alias-noop_first T
+	"p(fex y:sbf k(0:sbf)) := T. k(z:sbf):sbf := (k(z) & z') | (y & z). valid p(fex y:sbf k(0:sbf)) && k(1:sbf) = y:sbf")
+definition_capture_test(alias-alias_xor T
+	"g(z:sbf):sbf := z ^ y:sbf. valid (fex y:sbf g(y)) = 1")
+definition_capture_test(alias-alias_xor_fall T
+	"g(z:sbf):sbf := z ^ y:sbf. valid (fall y:sbf g(y)) = 0")
+definition_capture_test(alias-alias_free T
+	"g(z:sbf):sbf := y:sbf. valid (fex y:sbf g(y)) = y:sbf")
+definition_capture_test(alias-alias_mixed T
+	"g(z:sbf):sbf := y:sbf | z. valid (fall y:sbf g(y)) = y:sbf")
+
+# A head with a literal binder over a call, at a call whose argument holds
+# a variable. Which rule applies depends on the value of that argument,
+# and the matching of such heads by text against an argument that a nested
+# call could still rewrite is an open question. These calls are refused,
+# before and after this change, and must stay refused until that question
+# is settled: they must not turn into a verdict here.
+definition_capture_refused(literal-self_y_fex
+	"k(x:sbf,z:sbf):sbf := (k(x,z) & z') | (y:sbf & z). p(fex y:sbf k(y:sbf,0:sbf)) := T. valid p(fex y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = y:sbf")
+definition_capture_refused(literal-self_y_fall
+	"k(x:sbf,z:sbf):sbf := (k(x,z) & z') | (y:sbf & z). p(fall y:sbf k(y:sbf,0:sbf)) := T. valid p(fall y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = y:sbf")
+definition_capture_refused(literal-self_w_fex
+	"k(x:sbf,z:sbf):sbf := (k(x,z) & z') | (w:sbf & z). p(fex y:sbf k(y:sbf,0:sbf)) := T. valid p(fex y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = w:sbf")
+definition_capture_refused(literal-self_w_fall
+	"k(x:sbf,z:sbf):sbf := (k(x,z) & z') | (w:sbf & z). p(fall y:sbf k(y:sbf,0:sbf)) := T. valid p(fall y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = w:sbf")
+definition_capture_refused(literal-pass_y_fex
+	"k(x:sbf,z:sbf):sbf := (x & z') | (y:sbf & z). p(fex y:sbf y:sbf) := T. valid p(fex y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = y:sbf")
+definition_capture_refused(literal-pass_y_fall
+	"k(x:sbf,z:sbf):sbf := (x & z') | (y:sbf & z). p(fall y:sbf y:sbf) := T. valid p(fall y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = y:sbf")
+definition_capture_refused(literal-pass_w_fex
+	"k(x:sbf,z:sbf):sbf := (x & z') | (w:sbf & z). p(fex y:sbf y:sbf) := T. valid p(fex y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = w:sbf")
+definition_capture_refused(literal-pass_w_fall
+	"k(x:sbf,z:sbf):sbf := (x & z') | (w:sbf & z). p(fall y:sbf y:sbf) := T. valid p(fall y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = w:sbf")
+definition_capture_refused(literal-erase_y_fex
+	"k(x:sbf,z:sbf):sbf := (0:sbf & z') | (y:sbf & z). p(fex y:sbf 0:sbf) := T. valid p(fex y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = y:sbf")
+definition_capture_refused(literal-erase_y_fall
+	"k(x:sbf,z:sbf):sbf := (0:sbf & z') | (y:sbf & z). p(fall y:sbf 0:sbf) := T. valid p(fall y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = y:sbf")
+definition_capture_refused(literal-erase_w_fex
+	"k(x:sbf,z:sbf):sbf := (0:sbf & z') | (w:sbf & z). p(fex y:sbf 0:sbf) := T. valid p(fex y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = w:sbf")
+definition_capture_refused(literal-erase_w_fall
+	"k(x:sbf,z:sbf):sbf := (0:sbf & z') | (w:sbf & z). p(fall y:sbf 0:sbf) := T. valid p(fall y:sbf k(y:sbf,0:sbf)) && k(0:sbf,1:sbf) = w:sbf")
+
+# Controls with the same kind of head, where the argument that q passes
+# on is closed once k(0, y) is expanded and gives the text of the head.
+definition_capture_test(literal-q_unused_y T
+	"q(z:sbf) := p(fex y:sbf (k(0:sbf,y) & z)). k(b:sbf,a:sbf):sbf := (b & y:sbf) | b'. p(fex y:sbf 1:sbf) := T. valid q(1:sbf)")
+definition_capture_test(literal-q_unused_w T
+	"q(z:sbf) := p(fex y:sbf (k(0:sbf,y) & z)). k(b:sbf,a:sbf):sbf := (b & w:sbf) | b'. p(fex y:sbf 1:sbf) := T. valid q(1:sbf)")
+definition_capture_test(literal-q_cancel_y T
+	"q(z:sbf) := p(fex y:sbf (k(0:sbf,y) & z)). k(b:sbf,a:sbf):sbf := (b & y:sbf) | (a & b) | b'. p(fex y:sbf 1:sbf) := T. valid q(1:sbf)")
+definition_capture_test(literal-q_cancel_w T
+	"q(z:sbf) := p(fex y:sbf (k(0:sbf,y) & z)). k(b:sbf,a:sbf):sbf := (b & w:sbf) | (a & b) | b'. p(fex y:sbf 1:sbf) := T. valid q(1:sbf)")
+definition_capture_test(literal-q_actual_y T
+	"q(z:sbf) := p(fex y:sbf (k(0:sbf,y) & z)). k(b:sbf,a:sbf):sbf := (b & y:sbf) | a. p(fex y:sbf y:sbf) := T. valid q(1:sbf)")
+definition_capture_test(literal-q_actual_w T
+	"q(z:sbf) := p(fex y:sbf (k(0:sbf,y) & z)). k(b:sbf,a:sbf):sbf := (b & w:sbf) | a. p(fex y:sbf y:sbf) := T. valid q(1:sbf)")
+
+# For k(b,a) := (b & (a ^ y)) | b', k(0,y) is 1 whatever y is, so no
+# binder needs renaming and the literal head p(fex y 1) still matches.
+# Under fex y, k(1,y) is the bound y XOR the free one, whose join is 1
+# (take the complement); treating the two as one name and simplifying
+# first gave 0.
+definition_capture_test(literal-both_y T
+	"valid q(z:sbf) := p(fex y:sbf (k(0:sbf,y:sbf) & z)). k(b:sbf,a:sbf):sbf := (b & (a ^ y:sbf)) | b'. p(fex y:sbf 1:sbf) := T. q(1:sbf).")
+definition_capture_test(literal-both_call_y T
+	"valid q(z:sbf) := p(fex y:sbf (k(0:sbf,y:sbf) & z)). k(b:sbf,a:sbf):sbf := (b & (a ^ y:sbf)) | b'. p(fex y:sbf 1:sbf) := T. (fex y:sbf k(1:sbf,y:sbf)) = 1.")
+definition_capture_test(literal-both_w T
+	"valid q(z:sbf) := p(fex y:sbf (k(0:sbf,y:sbf) & z)). k(b:sbf,a:sbf):sbf := (b & (a ^ w:sbf)) | b'. p(fex y:sbf 1:sbf) := T. q(1:sbf).")
+definition_capture_test(literal-both_call_w T
+	"valid q(z:sbf) := p(fex y:sbf (k(0:sbf,y:sbf) & z)). k(b:sbf,a:sbf):sbf := (b & (a ^ w:sbf)) | b'. p(fex y:sbf 1:sbf) := T. (fex y:sbf k(1:sbf,y:sbf)) = 1.")
+
+# A guarded rule whose catch-all binds y.
+definition_capture_test(guarded_rule T
+	"g[0](z:sbf) := 0:sbf. g[n](z:sbf) := fex y:sbf (y & z). valid g[1](y:sbf) = y:sbf")
+
+# Deep nests, where every level needs its own renaming, which must stay
+# cheap. Each level of the first is g(a) = a, so the nest is y again; a
+# capture at the innermost call made it 1. In the second the free y of f()
+# is under eight binders of y, none of which may bind it.
+definition_capture_test(deep_call_nest T
+	"g(z:sbf):sbf := fex y:sbf (y & z). valid g(g(g(g(g(g(g(g(y:sbf)))))))) = y:sbf"
+	TIMEOUT 60)
+definition_capture_test(deep_binder_nest T
+	"f() := y:sbf. valid (fex y:sbf (fex y:sbf (fex y:sbf (fex y:sbf (fex y:sbf (fex y:sbf (fex y:sbf (fex y:sbf f())))))))) = y:sbf"
+	TIMEOUT 60)
+
 # The same two defects on a recurrence relation, which is unrolled by
 # calculate_fixed_point one rule at a time rather than through nso_rr_apply's
 # fixpoint loop, so the bodies it splices in keep their shifted ids. f

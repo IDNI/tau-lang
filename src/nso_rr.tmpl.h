@@ -56,6 +56,238 @@ rewriter::rule alpha_shift_rule_body(const rewriter::rule& r, tref n) {
 	return { r.first, tau::geth(shifted) };
 }
 
+// Follow pattern_matcher2::match, including its shortcut for equal
+// subtrees. With no environment this is just a cheap filter. With an
+// initially empty environment it also checks repeated captures and
+// records the bindings for substitution. Discard them on failure.
+// Read descendants through the matcher's changes. When checking a
+// priority decision the root itself still denotes the original call.
+template <NodeType node>
+bool may_match(tref p, tref n, const subtree_map<node, tref>* changes,
+	bool n_as_is = false, subtree_map<node, tref>* env = nullptr)
+{
+	using tau = tree<node>;
+	const auto& pt = tau::get(p);
+	if (pt.is(node::type::capture)) {
+		if (!env) return true;
+		auto [it, inserted] = env->emplace(p, n);
+		return inserted || tau::subtree_equals(it->second, n);
+	}
+	const auto& nt = tau::get(changes && !n_as_is
+		? get_cached<node>(n, *changes) : n);
+	if (!(pt.value == nt.value)) return false;
+	auto n_it = nt.children().begin();
+	for (tref pc : pt.children()) {
+		if (n_it == nt.children().end()
+			|| (!tau::subtree_equals(pc, *n_it)
+				&& !may_match<node>(pc, *n_it, changes, false, env)))
+			return false;
+		++n_it;
+	}
+	return n_it == nt.children().end();
+}
+
+// Free names of a replacement. The matcher can bind a capture to the
+// child of a bf wrapper. get_free_vars expects the wrapper itself.
+template <NodeType node>
+std::set<size_t> replacement_names(tref n) {
+	using tau = tree<node>;
+	std::set<size_t> names;
+	auto collect = [&](tref v) {
+		const auto& t = tau::get(v);
+		if (t.is(tau::variable) && t.child_is(tau::var_name))
+			names.insert(t[0].data());
+	};
+	use_hooks_guard<node> off(false);
+	auto visit = [&](tref m) {
+		const auto& t = tau::get(m);
+		if (t.is(tau::offsets)) return false;
+		if (is_functional_quantifier<node>(m)) {
+			tref term = tau::get(tau::bf, m);
+			for (tref v : get_free_vars<node>(term)) collect(v);
+			return false;
+		}
+		if (t.is(tau::variable)) {
+			collect(m);
+			return false;
+		}
+		if (!t.is(tau::bf) && !t.is(tau::wff)) return true;
+		for (tref v : get_free_vars<node>(m)) collect(v);
+		return false;
+	};
+	pre_order<node>(n).visit_unique(visit);
+	return names;
+}
+
+// A binder in a definition must leave the actual arguments free. A
+// binder around the call must leave free names in the definition free.
+// Do not change a closed argument merely because a name elsewhere in
+// the formula coincides with a binder. A literal head matches by text.
+template <NodeType node>
+tref avoid_functional_capture(tref root, const std::set<size_t>& avoid,
+	auto inserts)
+{
+	using tau = tree<node>;
+	if (avoid.empty()) return root;
+	auto named = [](tref m) {
+		const auto& t = tau::get(m);
+		return t.is(tau::variable) && t.child_is(tau::var_name);
+	};
+	// Internal names cannot be written by a later definition. The
+	// printer assigns them readable spellings. Use a local sequence.
+	std::set<size_t> used;
+	size_t next = 0;
+	auto fresh = [&]() {
+		if (!next) {
+			used = avoid;
+			for (tref v : tau::get(root).select_all(is<node, tau::var_name>))
+				used.insert(tau::get(v).data());
+		}
+		for (;;) {
+			tref v = build_var_name<node>("_bf_" + std::to_string(++next));
+			if (used.insert(tau::get(v).data()).second) return v;
+		}
+	};
+	use_hooks_guard<node> off(false);
+	auto scope = [&](tref m) {
+		const auto& t = tau::get(m);
+		if (!is_functional_quantifier<node>(m) || !named(t.first())) return m;
+		const auto name = t[0][0].data();
+		if (!avoid.contains(name) || !inserts(t, name)) return m;
+		tref replacement = fresh();
+		auto descend = [&](tref c) {
+			const auto& u = tau::get(c);
+			if (u.is(tau::offsets) || u.is(tau::io_var)) return false;
+			return c == m || !is_functional_quantifier<node>(c)
+				|| !named(u.first()) || u[0][0].data() != name;
+		};
+		auto rename = [&](tref c) {
+			const auto& u = tau::get(c);
+			if (!named(c) || u[0].data() != name) return c;
+			trefs ch = u.get_children();
+			ch[0] = replacement;
+			return tau::get(u.value, ch);
+		};
+		return pre_order<node>(m).apply_unique_until_change(rename, descend);
+	};
+	return post_order<node>(root).apply_unique(scope);
+}
+
+// Use the actual substitution at each call. For an ordinary definition
+// with no binder and no free names the parser still does all the work.
+template <NodeType node, typename IsCapture>
+struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
+	using tau = tree<node>;
+	const rewriter::rule& rule;
+	bool binds;
+	std::set<size_t> free_names;
+	subtree_map<node, std::set<size_t>> inserted;
+	using base = rewriter::pattern_matcher2<node, IsCapture>;
+	definition_matcher(const rewriter::rule& r, const IsCapture& capture)
+		: base(r, capture), rule(r), binds(tau::get(r.second->get())
+			.find_top(is_functional_quantifier<node>) != nullptr) {
+		if (tau::get(r.second->get()).find_top(is<node, tau::variable>))
+			free_names = replacement_names<node>(r.second->get());
+	}
+	bool operator()(tref m) {
+		if ((!binds && free_names.empty()) || this->changes.contains(m)
+			|| !may_match<node>(rule.first->get(), m, &this->changes, true))
+			return base::operator()(m);
+		subtree_map<node, tref> env;
+		if (!may_match<node>(rule.first->get(), m, &this->changes, true, &env))
+			return base::operator()(m);
+		tref body = binds ? prepare_body(env) : rule.second->get();
+		tref result = rewriter::replace<node>(body, env);
+		if (!result) return false;
+		if (!free_names.empty()) {
+			auto names = inserted_names(body, env, result);
+			if (!names.empty()) inserted.emplace(m, std::move(names));
+		}
+		this->changes[m] = result;
+		return true;
+	}
+	// A name from an argument may also occur free in the definition.
+	// Separate those occurrences before construction can fold y ^ y
+	// to 0. Mark only the argument, so a surviving y is from the body.
+	// For k(b,a) := (b & (a ^ y)) | b', k(0,y) needs no renaming
+	// and k(1,y) does. Neither a list of actual arguments nor the
+	// simplified result alone distinguishes these cases.
+	std::set<size_t> inserted_names(tref body,
+		const subtree_map<node, tref>& env, tref result) const
+	{
+		subtree_map<node, tref> probe;
+		{
+			use_hooks_guard<node> off(false);
+			auto mark = [&](tref m) {
+				const auto& t = tau::get(m);
+				if (!t.is(tau::variable) || !t.child_is(tau::var_name)
+					|| !free_names.contains(t[0].data())) return m;
+				trefs ch = t.get_children();
+				ch[0] = build_var_name<node>("_bf_arg_" + std::to_string(t[0].data()));
+				return tau::get(t.value, ch);
+			};
+			auto visit = [](tref m) {
+				const auto& t = tau::get(m);
+				return !t.is(tau::offsets) && !t.is(tau::io_var);
+			};
+			for (const auto& [param, arg] : env) {
+				tref marked = pre_order<node>(arg)
+					.apply_unique_until_change(mark, visit);
+				if (marked == arg) continue;
+				if (probe.empty()) probe = env;
+				probe[param] = marked;
+			}
+		}
+		if (!probe.empty()) {
+			result = rewriter::replace<node>(body, probe);
+			if (!result) return free_names;
+		}
+		return replacement_names<node>(result);
+	}
+	tref prepare_body(const subtree_map<node, tref>& env) const {
+		std::set<size_t> names;
+		subtree_map<node, std::set<size_t>> by_parameter;
+		for (auto [param, arg] : env) {
+			auto ns = replacement_names<node>(arg);
+			names.insert(ns.begin(), ns.end());
+			by_parameter.emplace(param, std::move(ns));
+		}
+		return avoid_functional_capture<node>(rule.second->get(), names,
+			[&](const tau& t, size_t name) {
+				return t.find_top([&](tref c) {
+					if (!tau::get(c).is(tau::capture)) return false;
+					auto it = by_parameter.find(c);
+					return it != by_parameter.end() && it->second.contains(name);
+				}) != nullptr;
+			});
+	}
+	// A signature alone says nothing about which rule fired. Record
+	// actual insertions during the ordinary pass, then retry only if
+	// one lies under a binder of a free name in the definition. Never
+	// try to recover a captured name from the simplified result.
+	tref apply(tref n, auto& visitor) {
+		if (!free_names.empty()
+			&& !tau::get(n).find_top(is_functional_quantifier<node>))
+			free_names.clear();
+		post_order<node>(n).search_unique(visitor);
+		if (inserted.empty()) return this->replace_root(n);
+		tref subject = avoid_functional_capture<node>(n, free_names,
+			[&](const tau& t, size_t name) {
+				return t.find_top([&](tref c) {
+					auto it = inserted.find(c);
+					return it != inserted.end() && it->second.contains(name);
+				}) != nullptr;
+			});
+		if (subject == n) return this->replace_root(n);
+		this->changes.clear();
+		inserted.clear();
+		free_names.clear();
+		post_order<node>(subject).search_unique(visitor);
+		tref result = this->replace_root(subject);
+		return result == subject ? n : result;
+	}
+};
+
 /** @internal @copydoc nso_rr_apply(const rewriter::rule&, const tref&) @endinternal */
 template <NodeType node>
 tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
@@ -94,8 +326,8 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	// may itself have introduced shifted ids. The result is renumbered once
 	// the expansion has settled, in the rr overload below.
 	const rewriter::rule ar = alpha_shift_rule_body<node>(r, n);
-	auto nn = rewriter::apply_rule<node, decltype(is_capture)>(
-							ar, n, is_capture);
+	definition_matcher<node, decltype(is_capture)> matcher(ar, is_capture);
+	tref nn = matcher.apply(n, matcher);
 	if (rule_counting) count_rule_application(nn);
 	if (n != nn) {
 		LOG_DEBUG << "Rule " << LOG_RULE(r) << " rewrote " << LOG_FM(n)
@@ -107,37 +339,6 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 #endif // TAU_CACHE
 
 	return nn;
-}
-
-// Follow pattern_matcher2::match, including its shortcut for equal
-// subtrees. With no environment this is just a cheap filter. With an
-// initially empty environment it also checks repeated captures and
-// records the bindings for substitution. Discard them on failure.
-// Read descendants through the matcher's changes. When checking a
-// priority decision the root itself still denotes the original call.
-template <NodeType node>
-bool may_match(tref p, tref n, const subtree_map<node, tref>* changes,
-	bool n_as_is = false, subtree_map<node, tref>* env = nullptr)
-{
-	using tau = tree<node>;
-	const auto& pt = tau::get(p);
-	if (pt.is(node::type::capture)) {
-		if (!env) return true;
-		auto [it, inserted] = env->emplace(p, n);
-		return inserted || tau::subtree_equals(it->second, n);
-	}
-	const auto& nt = tau::get(changes && !n_as_is
-		? get_cached<node>(n, *changes) : n);
-	if (!(pt.value == nt.value)) return false;
-	auto n_it = nt.children().begin();
-	for (tref pc : pt.children()) {
-		if (n_it == nt.children().end()
-			|| (!tau::subtree_equals(pc, *n_it)
-				&& !may_match<node>(pc, *n_it, changes, false, env)))
-			return false;
-		++n_it;
-	}
-	return n_it == nt.children().end();
 }
 
 // An earlier rule owns the call if its head matches and its body
@@ -183,7 +384,7 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 	// children, as the matcher does when nothing matches). A false from the
 	// matcher ends the traversal, as in apply_rule.
 	struct guarded {
-		rewriter::pattern_matcher2<node, decltype(is_capture)> base;
+		definition_matcher<node, decltype(is_capture)> base;
 		decltype(own_call)& own;
 		tref head;
 		bool operator()(tref m) {
@@ -207,13 +408,14 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 			// Match the parser's fallback exactly. tau::get can also
 			// propagate a child type into an untyped parent.
 			tref rebuilt = lcrs_tree<node>::get(t.value, ch);
-			if (it->second != rebuilt && !own(m, base.changes))
+			if (it->second != rebuilt && !own(m, base.changes)) {
+				base.inserted.erase(m);
 				it->second = rebuilt;
+			}
 			return true;
 		}
 	} matcher{ { ar, is_capture }, own_call, ar.first->get() };
-	post_order<node>(n).search_unique(matcher);
-	tref nn = matcher.base.replace_root(n);
+	tref nn = matcher.base.apply(n, matcher);
 	if (rule_counting) {
 		auto name = to_str<node>(rs[i]);
 		++rule_apply_counts<node>()[name];
