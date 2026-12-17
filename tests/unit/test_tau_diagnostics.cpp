@@ -108,4 +108,39 @@ TEST_SUITE("tau_diagnostics") {
 		outer.reprint(again);
 		CHECK( again.str().find("the candidate failed") != std::string::npos );
 	}
+	TEST_CASE("a repeated error is not hidden by a warning with its text") {
+		// a later part that gave up in the same words as the first one: its
+		// demoted candidate comes before the error of the failure
+		report r;
+		report cand;
+		cand.error(code::unsat, "the part could not be decided");
+		append_rejected_candidate(r, "the candidate lost", "c",
+			std::move(cand));
+		r.error(code::unsat, "the part could not be decided");
+		hide_repeated_messages(r);
+		size_t warn = node_named(r, "the part could not be decided");
+		REQUIRE( warn < r.nodes().size() );
+		CHECK( is_warning(r.nodes()[warn].tag) );
+		size_t err = warn + 1;
+		while (err < r.nodes().size() && !is_error(r.nodes()[err].tag))
+			++err;
+		REQUIRE( err < r.nodes().size() );
+		CHECK_FALSE( r.nodes()[err].printed );
+		CHECK_FALSE( r.nodes()[warn].printed );
+	}
+	TEST_CASE("a message repeated at the same severity is still hidden once") {
+		report r;
+		r.error(code::unsat, "the same error");
+		r.error(code::unsat, "the same error");
+		r.warning("the same warning");
+		r.warning("the same warning");
+		hide_repeated_messages(r);
+		size_t shown = 0, hidden = 0;
+		for (const auto& n : r.nodes()) {
+			if (!is_error(n.tag) && !is_warning(n.tag)) continue;
+			(n.printed ? hidden : shown)++;
+		}
+		CHECK( shown == 2 );
+		CHECK( hidden == 2 );
+	}
 }

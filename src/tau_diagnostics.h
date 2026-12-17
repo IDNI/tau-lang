@@ -559,16 +559,21 @@ void hide_rejected_candidates(const report& rep, F&& each) {
 ///
 /// A decision that asks the same question several times (a constant
 /// normalized at each occurrence, a step tried again) adds the same message
-/// each time; the user reads it once.
+/// each time; the user reads it once. An error and a warning with the same
+/// text are not repeats of each other: a demoted rejected candidate
+/// (append_rejected_candidate) comes before the error of the failure it
+/// belongs to, and hiding that error would leave the failure shown as a
+/// warning only.
 /// @param rep The report about to be printed.
 inline void hide_repeated_messages(const report& rep) {
-	std::set<std::string> seen;
+	std::set<std::pair<bool, std::string>> seen;
 	const auto& nodes = rep.nodes();
 	for (size_t i = 0; i < nodes.size(); ++i) {
 		const auto& n = nodes[i];
 		if (n.printed || !(diag::is_error(n.tag) || diag::is_warning(n.tag)))
 			continue;
-		if (!seen.insert(rep.format_message(i)).second) n.printed = true;
+		if (!seen.insert({ diag::is_error(n.tag), rep.format_message(i) })
+			.second) n.printed = true;
 	}
 }
 
