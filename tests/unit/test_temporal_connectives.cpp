@@ -37,6 +37,8 @@
 // These tests pin every connective × G/F combination we can name so
 // the regression never reappears.
 
+#include <algorithm>
+
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "ltl_aba.h"
@@ -429,6 +431,17 @@ static tref conjunction_of_atoms(size_t n, bool left_deep, std::vector<tref>& at
 	return fm;
 }
 
+// Whether @p conjs are the trees of @p atoms, one by one in order. A
+// conjunct that has a right sibling inside the conjunction is another node
+// than the atom built alone (the sibling is part of a node), so each pair is
+// compared as a subtree and not as a tref.
+static bool same_conjuncts(const std::vector<tref>& conjs,
+	const std::vector<tref>& atoms)
+{
+	return std::ranges::equal(conjs, atoms, [](tref a, tref b) {
+		return tau::subtree_equals(a, b); });
+}
+
 TEST_SUITE("temporal connectives — top-level conjunct collection") {
 	TEST_CASE("collect_top_and_conjuncts: a very long conjunction is flattened without recursion") {
 		// 200000 nested wff_and nodes overflow the call stack of a
@@ -442,7 +455,7 @@ TEST_SUITE("temporal connectives — top-level conjunct collection") {
 			collect_top_and_conjuncts<node_t>(fm, conjs);
 			// All conjuncts, in left-to-right order.
 			REQUIRE(conjs.size() == n);
-			CHECK(conjs == atoms);
+			CHECK(same_conjuncts(conjs, atoms));
 		}
 	}
 
@@ -451,7 +464,7 @@ TEST_SUITE("temporal connectives — top-level conjunct collection") {
 		std::vector<tref> conjs;
 		tref fm = conjunction_of_atoms(3, true, atoms);
 		collect_top_and_conjuncts<node_t>(fm, conjs);
-		CHECK(conjs == atoms);
+		CHECK(same_conjuncts(conjs, atoms));
 		// A non-conjunction is its own single conjunct.
 		conjs.clear();
 		collect_top_and_conjuncts<node_t>(atoms[0], conjs);
