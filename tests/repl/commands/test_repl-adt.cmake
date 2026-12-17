@@ -880,3 +880,11 @@ add_repl_test(adt-member_prefix_equality_keeps_answer
 add_repl_test(adt-member_prefix_unknown_is_refused
 	"${_idx} sat x:M6 = 0 && x.a.b.c = 0"
 	"unknown member in a tuple type" NO_FAIL_REGEX)
+
+# A quantifier over a capture binder, with a type declared, is rebuilt with
+# its capture as the binder; the answer is the one the same line gives with
+# no type declared. It reads stdin so that the shell does not expand $c.
+add_multiline_repl_test(adt-capture_binder_with_a_declared_type
+	"%1: T[\r\n]"
+	STDIN "type T = {a: sbf}. n ex $c $c = 0\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Assert|Abort|%1: F|%2:")
