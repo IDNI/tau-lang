@@ -64,6 +64,28 @@ TEST_SUITE("Polynomial disequalities") {
 		}
 	}
 
+	TEST_CASE("the slot and depth limits count repeated occurrences") {
+		using trial = idni::tau_lang::bv_identity::Trial;
+		cvc5::TermManager tm;
+		auto x = tm.mkConst(tm.mkBitVectorSort(16), "x");
+		auto check = [&](const Term& t) {
+			auto q = tm.mkTerm(Kind::DISTINCT, {t, tm.mkBitVector(16, 0)});
+			return decide(q, Clock::time_point::max());
+		};
+		// n operands, n-1 additions and the right-hand zero use 2n slots.
+		std::vector<Term> terms(trial::slots / 2, x);
+		CHECK(check(tm.mkTerm(Kind::BITVECTOR_ADD, terms)) == true);
+		terms.push_back(x);
+		CHECK_FALSE(check(tm.mkTerm(Kind::BITVECTOR_ADD, terms)).has_value());
+
+		// Visit the same negation first near the root, then at the depth limit.
+		auto shared = tm.mkTerm(Kind::BITVECTOR_NEG, {x});
+		auto deep = shared;
+		for (unsigned i = 1; i < trial::max_depth; ++i)
+			deep = tm.mkTerm(Kind::BITVECTOR_NEG, {deep});
+		CHECK_FALSE(check(tm.mkTerm(Kind::BITVECTOR_ADD, {shared, deep})).has_value());
+	}
+
 	TEST_CASE("decline out-of-scope operations, variables and resource limits") {
 		cvc5::TermManager tm;
 		auto s = tm.mkBitVectorSort(16);
@@ -79,7 +101,6 @@ TEST_SUITE("Polynomial disequalities") {
 		std::vector<Term> xs;
 		for (int i = 0; i < 9; ++i) xs.push_back(tm.mkConst(s, "x" + std::to_string(i)));
 		decline(tm.mkTerm(Kind::BITVECTOR_ADD,xs));
-		decline(tm.mkTerm(Kind::BITVECTOR_ADD,std::vector<Term>(129,x)));
 		xs.pop_back();
 		auto p = tm.mkTerm(Kind::BITVECTOR_MULT,xs);
 		decline(tm.mkTerm(Kind::BITVECTOR_MULT,{p,p}));

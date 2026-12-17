@@ -25,6 +25,10 @@ This recognizes function identities even when formal coefficients differ. For in
 
 The check accepts literals and free word symbols at one wrapping width of 1–64 bits, with the arithmetic operations above. It declines widening and unsupported expressions. Bounds are eight symbols, depth 64, 256 input visits, 256 program slots, 256 points, 16,384 index pair sums and 16,384 evaluation steps. Falling back preserves the original deadline. A missed deadline cannot produce a verdict here. Model construction and metering are unchanged.
 
+The emitter counts occurrences, including repeated subterms. Adding n copies of x and comparing with zero takes n loads, n−1 additions and one load of zero. The program therefore needs 2n slots. At 128 copies it fits exactly. At 129 the check must decline even though the variable set and grid are the same. Depth is also a property of each path. A negation at depth 64 needs its operand at depth 65, even if a shallower path already visited that negation.
+
+Grid evaluation starts only after these checks. For G points and S slots it executes at most G × S instructions, stopping at the first differing value or a missed deadline.
+
 From the repository root on Linux with the Clang preset, use the same compiler for the SDK and driver.
 
 ```sh

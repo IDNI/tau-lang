@@ -22,6 +22,7 @@ using K = cvc5::Kind;
 // downward closed, so evaluations on this same set suffice.
 struct Trial {
 	static constexpr unsigned variables = 8, slots = 256, points = 256;
+	static constexpr unsigned max_depth = 64;
 	static constexpr unsigned budget = 16384;
 	using Point = std::array<uint8_t, variables>;
 	using Grid = std::set<Point>;
@@ -59,10 +60,15 @@ struct Trial {
 		return true;
 	}
 
+	static bool supported_arity(K kind, size_t n) {
+		return n >= 2 && (kind == K::BITVECTOR_ADD || kind == K::BITVECTOR_MULT
+			|| (kind == K::BITVECTOR_SUB && n == 2));
+	}
+
 	// Emit postorder operations and an upper bound on the monomial
 	// support, including all lower exponents. The result is the last slot.
 	bool emit(const T& t, Grid& grid, unsigned depth = 0) {
-		if (depth > 64 || ++visits > slots || program.size() >= slots
+		if (depth > max_depth || ++visits > slots || program.size() >= slots
 			|| Clock::now() >= deadline) return false;
 		auto s = t.getSort();
 		if (!s.isBitVector() || s.getBitVectorSize() != width) return false;
@@ -90,8 +96,7 @@ struct Trial {
 			program.push_back({k, program.size() - 1});
 			return true;
 		}
-		if (n < 2 || !(k == K::BITVECTOR_ADD || k == K::BITVECTOR_MULT
-			|| (k == K::BITVECTOR_SUB && n == 2))) return false;
+		if (!supported_arity(k, n)) return false;
 		if (!emit(t[0], grid, depth + 1)) return false;
 		for (size_t i = 1; i < n; ++i) {
 			auto a = program.size() - 1;
@@ -118,6 +123,10 @@ struct Trial {
 		if (!emit(b, right)) return std::nullopt;
 		grid.merge(right);
 		if (grid.size() > points || grid.size() * program.size() > budget) return std::nullopt;
+		return differs_on_grid(grid, left);
+	}
+
+	std::optional<bool> differs_on_grid(const Grid& grid, size_t left) const {
 		// Reducing modulo 2^64 and then taking the low w bits is exact.
 		const uint64_t mask = ~uint64_t(0) >> (64 - width);
 		std::array<uint64_t, slots> values{};
