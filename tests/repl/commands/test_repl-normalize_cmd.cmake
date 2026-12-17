@@ -941,3 +941,15 @@ add_repl_test(normalize_cmd-block_over_disjoint_parts
 add_repl_test(normalize_cmd-indexed_call_with_fallback_refused
 	"f[0](x) := x = 0. f[n](x) := f[n-1](x'). normalize f[1](y) fallback T"
 	"A fallback applies only to a fixed-point call" NO_FAIL_REGEX)
+
+# The quick dependence check of the syntactic variable simplification reads a
+# constant as one more Boolean atom, independent of the others. Two constants
+# related in their algebra ({ 3 } & { 4 } is 0 in bv[8]; the two quoted
+# formulas below exclude each other) are then not seen as related there: the
+# atom is left as it is, and the later normalization still decides it.
+add_repl_test(normalize_cmd-related_bv_constants_still_decided
+	"n x:bv[8] & { 3 }:bv[8] & y:bv[8] & { 4 }:bv[8] = { 0 }:bv[8]"
+	"%1: T[\r\n]" NO_TRACE REQUIRES bv TIMEOUT 60)
+add_repl_test(normalize_cmd-related_tau_constants_still_decided
+	"n x & { <:a> = 0 }:tau & z & { <:a> != 0 }:tau != 0"
+	"%1: F[\r\n]" NO_TRACE TIMEOUT 60)

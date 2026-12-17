@@ -17,20 +17,50 @@ namespace idni::tau_lang {
 inline size_t bf_dependence_max_nodes = size_t{1} << 16;
 
 /// What bf_var_dependence could establish about a term and a variable.
-enum class bf_dependence { unknown, depends, zero, one };
+/// `zero`, `one` and `independent` hold in every Boolean algebra whatever
+/// values the constants of the term have. `depends` is about the term as a
+/// Boolean function of its atoms only (see bf_var_dependence): it is a
+/// reason to skip a simplification, never a proof of anything.
+enum class bf_dependence { unknown, depends, zero, one, independent };
 
 /**
  * @brief Exact, cheap classification of a Boolean function against @p var.
  *
  * Builds a reduced ordered BDD of @p term with @p var as the top BDD variable:
- * the term depends on @p var (as a Boolean function) iff the root tests it,
- * and is constant iff the root is a terminal. Only terms built from 0, 1,
- * variables, ', &, | and ^ are handled. Anything else, or a BDD larger than
+ * the term depends on @p var (as a Boolean function of its atoms) iff the
+ * root tests it, and is constant iff the root is a terminal. Only terms built
+ * from 0, 1, variables, closed constants, ', &, | and ^ are handled. Anything
+ * else (a function call, a quantifier, arithmetic, a cast, a capture: nodes
+ * that may hide @p var or are not Boolean operations), or a BDD larger than
  * `bf_dependence_max_nodes`, answers `unknown`.
+ *
+ * A pooled constant (a `ba_constant` leaf) is closed: it names a fixed
+ * element of the algebra and cannot hide @p var (the cofactor substitution
+ * does not enter it either). It is read as one more BDD atom, as a
+ * variable is, and equal constant trees are the same atom. The atoms are thereby taken as
+ * independent of each other, while two different constant trees may be
+ * related in the algebra ({ 3 } and { 252 }' over bv[8], two quoted formulas
+ * that are equivalent, a constant that is 0). This is sound for the answers
+ * the caller acts on:
+ * - `zero`/`one`: the term is 0 (1) as a Boolean function of its atoms, i.e.
+ * an identity of the two-element algebra, so of every Boolean algebra, and
+ * holds for every value of the atoms: for the related values of the
+ * constants too. Example: c & c' is 0 because c is one atom.
+ * - `independent`: the BDD is reduced and @p var is its top variable, so a
+ * root that does not test it means @p var occurs nowhere in it, i.e.
+ * f(0, a) = f(1, a) is an identity, hence f = f[var := 0] in every Boolean
+ * algebra (Boole expansion f = var f(1) | var' f(0)).
+ * - `depends`: only that the cofactors differ as Boolean functions of
+ * independent atoms. Related constants can make them equal in the algebra
+ * (x & { 3 } & { 4 } over bv[8] is 0), so the caller may only use it to skip
+ * a simplification: the term is then left as it is, which is always sound,
+ * and at worst a simplification the reduced cofactors would have found is
+ * missed here and left to the later normalization.
  * @param term A bf term
  * @param var The variable wrapped in a bf node, as syntactic_variable_simplification
  * substitutes it
- * @return `depends`, `zero` or `one` when proven, `unknown` otherwise
+ * @return `zero`, `one` or `independent` when proven, `depends` when the
+ * Boolean function of the atoms depends on @p var, `unknown` otherwise
  */
 template<NodeType node>
 bf_dependence bf_var_dependence(tref term, tref var) {
@@ -85,7 +115,14 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 		const tau& t = tau::get(n);
 		size_t r = 0;
 		if (!t.is(tau::bf) || !t.has_child()) return failed = true, 0;
-		if (t.child_is(tau::variable)) {
+		// A variable, or a closed constant: an atom (see above). Only a
+		// pooled constant is closed: its node is a leaf holding the pool
+		// index. A ba_constant with a child is the parsed `{ $X }` of a
+		// rule, whose capture is an unknown (it may be var itself), or
+		// a source not yet read: refused.
+		if (t.child_is(tau::variable)
+			|| (t[0].is_ba_constant() && !t[0].has_child()))
+		{
 			auto [it, added] = atoms.emplace(n, atoms.size());
 			r = mk(it->second, 0, 1);
 		} else if (t.child_is(tau::bf_t)) r = 1;
@@ -107,7 +144,37 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 	catch (const cap_exceeded&) { return bf_dependence::unknown; }
 	if (failed) return bf_dependence::unknown;
 	if (root <= 1) return root ? bf_dependence::one : bf_dependence::zero;
-	return nodes[root].v == 0 ? bf_dependence::depends : bf_dependence::unknown;
+	// var is atom 0, the top of the order: a root that does not test it
+	// means no node does
+	return nodes[root].v == 0 ? bf_dependence::depends
+		: bf_dependence::independent;
+}
+
+/**
+ * @brief The outcome of syntactic_variable_simplification's cofactor checks
+ * for a side @p func that bf_var_dependence found independent of @p var.
+ *
+ * Such a side equals func[var := 0] in every Boolean algebra, so its two
+ * cofactors are equal there and one reduced cofactor gives what the checks
+ * on both would: 0, 1, or the reduced cofactor when @p var is gone from it.
+ * @param func A side of an atom, independent of @p var
+ * @param var The variable wrapped in a bf node
+ * @return The simplified side, or the report of a failed
+ * `bf_reduce_canonical`.
+ */
+template<NodeType node>
+result<tref> independent_side_simplification(tref func, tref var) {
+	using tau = tree<node>;
+	result<tref> r;
+	tref func_v_0 = rewriter::replace_if<node>(func, var,
+		_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
+	TAU_TRY(func_v_0, bf_reduce_canonical<node>()(func_v_0));
+	if (tau::get(func_v_0).equals_0())
+		return r.with_value(tau::_0(find_ba_type<node>(func)));
+	if (tau::get(func_v_0).equals_1())
+		return r.with_value(tau::_1(find_ba_type<node>(func)));
+	if (!contains<node>(func_v_0, var)) return r.with_value(func_v_0);
+	return r.with_value(func);
 }
 
 /**
@@ -163,15 +230,22 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	tref func2 = tau::get(atomic_fm)[0].second();
 	// The reduced DNF of a cofactor can be exponential (x1 ^ ... ^ xn), so
 	// settle the outcome of the checks below from a BDD when it can. If
-	// func1 depends on var, its cofactors differ as Boolean functions: their
-	// reduced forms can neither coincide nor both be 0 or 1, so nothing
-	// fires. If func1 is constant, both cofactors reduce to that constant.
+	// func1 depends on var, its cofactors differ as Boolean functions of
+	// its atoms: their reduced forms can coincide or both be 0 or 1 only
+	// through a relation among its constants (two related ones, or one
+	// that is 0 or 1 in its algebra), which this pass does not look for,
+	// so nothing fires and func1 stays as it is, which is sound. If
+	// func1 is constant, both cofactors reduce to that constant. If it is
+	// independent of var, both cofactors equal func1[var := 0] in every
+	// Boolean algebra, so reducing that one stands for the two.
 	const auto dep1 = bf_var_dependence<node>(func1, var);
 	if (dep1 == bf_dependence::zero)
 		func1 = tau::_0(find_ba_type<node>(func1));
 	else if (dep1 == bf_dependence::one)
 		func1 = tau::_1(find_ba_type<node>(func1));
-	else if (dep1 == bf_dependence::unknown) {
+	else if (dep1 == bf_dependence::independent) {
+		TAU_TRY(func1, independent_side_simplification<node>(func1, var));
+	} else if (dep1 == bf_dependence::unknown) {
 		// Make sure that it works only on Boolean parts by using replace_if
 		tref func1_v_0 = rewriter::replace_if<node>(func1, var,
 			_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
@@ -203,7 +277,9 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 		func2 = tau::_0(find_ba_type<node>(func2));
 	else if (dep2 == bf_dependence::one)
 		func2 = tau::_1(find_ba_type<node>(func2));
-	else if (dep2 == bf_dependence::unknown) {
+	else if (dep2 == bf_dependence::independent) {
+		TAU_TRY(func2, independent_side_simplification<node>(func2, var));
+	} else if (dep2 == bf_dependence::unknown) {
 		tref func2_v_0 = rewriter::replace_if<node>(func2, var,
 			_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
 		TAU_TRY(func2_v_0, bf_reduce_canonical<node>()(func2_v_0));
