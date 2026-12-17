@@ -826,6 +826,17 @@ struct interpreter : live_registry<interpreter<node>> {
 	result<bool> check_input_stream_types(const std::string& line,
 		size_t type) const;
 
+	/// @brief The tau-typed input @p c, read from the text @p line, with
+	/// the definitions the interpreter was built with
+	/// (registered_definitions) that it calls applied, typed with its
+	/// calls, as api::update applies them to a revision; @p c when it
+	/// calls none of them. Applied before the closure check
+	/// (has_open_tau_fm_in_constant), which reads the definitions
+	/// registered now, and with which a call typed by the input's default
+	/// types matches no untyped head (api::get_definition).
+	result<typename node::constant_with_type> input_with_definitions(
+		const std::string& line, typename node::constant_with_type c) const;
+
 	/// @brief The value of the tau-typed input whose text as written is
 	/// @p as_written, when a local definition of it, a `{ }` block of it
 	/// or a definition of the session it calls reads a constant the run
@@ -986,7 +997,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	std::vector<std::pair<htrefs, htref>> original_spec;
 	/// The registered definitions (definitions<node>) as they were when
 	/// api::get_interpreter built the interpreter: the ones a revision
-	/// given to api::update or api::can_extend calls.
+	/// given to api::update or api::can_extend calls, and the value of a
+	/// tau input (input_with_definitions).
 	rewriter::rules registered_definitions;
 	/// Committed stream values (inputs read and outputs chosen), keyed by
 	/// io var at a time point; pruned to what a future step can read.
