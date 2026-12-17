@@ -4919,6 +4919,20 @@ The REPL informs the user whenever an update was done successfully by printing t
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
 
+An update is typed by itself, as a specification is: a stream it names without a type is of type `tau`.
+A stream of the running specification keeps its type, so an update that gives it another type is refused
+with a type error that names the stream and both types. In `run always (u[t] = i1[t] && o1[t]:sbf = 0)`,
+the input `always o1[t] = 1` for `i1[0]` is refused with `o1:tau in the input, o1:sbf in the run`, and
+the step asks for the input again; `always o1[t]:sbf = 1` is applied. The API's `update` and `can_extend`
+type a revision the same way.
+
+A constant of type tau is a specification of its own, so it is typed by itself as well, wherever it is
+written: in a specification file as in the REPL, and whatever the session or the formula around it gives
+its streams. A declaration such as `o1 : sbf := out console` types the run's `o1`, not the `o1` of a
+constant. In `always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)` the `o1` of the constant is of
+type `tau`, so the update it writes on `u` is declined with `o1:tau in the update, o1:sbf in the run`, and
+the run goes on; with `{ always o1[t]:sbf = 1 }:tau` the update is applied.
+
 ### The *this* input stream
 
 Aside from `u` there is another special stream which can be utilized in specifications incorporating updates.
