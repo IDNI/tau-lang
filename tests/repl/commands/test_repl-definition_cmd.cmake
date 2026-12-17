@@ -843,3 +843,54 @@ add_repl_test(def_function_tau_return_type_listed
 add_repl_test(def_function_return_type_control_predicate
 	"p(x) := x = 0. defs" "\\[1\\] p\\(x\\) := [(]?x = 0[)]?\\."
 	FAIL_REGEX "p\\(x\\):|Error" NO_TRACE)
+
+# The fixed point of three rings of relations read by one relation. A ring
+# of N relations holds T at step 0 in its first relation and each relation
+# copies the one before it a step later, the first one negated: the token
+# goes round and comes back negated, so a ring has period 2N, its first
+# relation holding T at the steps n with n mod 2N < N. `ro` is T at step 0
+# and from then on the conjunction of the first relations of the three
+# rings at the step before. For rings of pairwise coprime sizes the state
+# of all the relations repeats only after the least common multiple of the
+# periods, 2*P*Q*R for sizes P, Q, R: with 5, 6 and 7 that is 420 steps, and
+# the first repeat is at step 421, where the state is the one at step 1
+# (step 0 differs, `ro` being T there by its rule and F at step 420). The
+# values have no fixed point, so the search ends at that repeat: its first
+# value `ro` at step 421 is the conjunction at step 420, where every ring
+# is at the start of its period, T; its last value at step 420 is that at
+# step 419, where every ring is at the end of its period, F.
+# The search unfolded the call in full at every step, a chain of rules as
+# long as the step for each of the three rings: about 3*420^2/2 rounds of
+# the rules, where the other 18 relations take 2 rounds each at every step
+# (about 420*18*2): five times and more the rounds the search takes now,
+# which reads each step of `ro` from the values already known and unfolds
+# in full only the value it returns. The timeout is meant to be met by that
+# search and missed by the unfolding of every step (the time was not
+# measured here); a set of three rings of 2, 3 and 5 is the control, with
+# the same answers.
+function(definition_ring_defs out prefix size)
+	math(EXPR _last "${size} - 1")
+	set(_defs "${prefix}0[0](y) := T. ${prefix}0[n](y) := !${prefix}${_last}[n-1](y).")
+	foreach(_k RANGE 1 ${_last})
+		math(EXPR _prev "${_k} - 1")
+		string(APPEND _defs
+			" ${prefix}${_k}[0](y) := F. ${prefix}${_k}[n](y) := ${prefix}${_prev}[n-1](y).")
+	endforeach()
+	set(${out} "${_defs}" PARENT_SCOPE)
+endfunction()
+function(definition_rings name size_a size_b size_c)
+	definition_ring_defs(_ring_a ra ${size_a})
+	definition_ring_defs(_ring_b rb ${size_b})
+	definition_ring_defs(_ring_c rc ${size_c})
+	set(_defs "${_ring_a} ${_ring_b} ${_ring_c} ro[0](y) := T. ro[n](y) := ra0[n-1](y) & rb0[n-1](y) & rc0[n-1](y).")
+	add_repl_test(definitions-fixed_point_rings_${name}_first
+		"${_defs} n ro(y) fallback first" "%1: T[\r\n]"
+		FAIL_REGEX "%1: F|%2|limit reached|Error|Assertion|Segmentation|Aborted"
+		TIMEOUT 100)
+	add_repl_test(definitions-fixed_point_rings_${name}_last
+		"${_defs} n ro(y) fallback last" "%1: F[\r\n]"
+		FAIL_REGEX "%1: T|%2|limit reached|Error|Assertion|Segmentation|Aborted"
+		TIMEOUT 100)
+endfunction()
+definition_rings(long 5 6 7)
+definition_rings(short 2 3 5)
