@@ -117,6 +117,9 @@ struct messages {
 	static constexpr sv no_verdict_internal
 		= "internal error: a step of the decision failed (see above), so "
 		  "no verdict is given";
+	static constexpr sv no_verdict_refused
+		= "the decision refused the specification (see above), so no "
+		  "verdict is given";
 	static constexpr sv unknown_ctl_star_e_witness
 		= "UNKNOWN: the CTL* reduction is unrealizable, but an E "
 		  "witness is encoded more strictly than E (over a past "
@@ -348,11 +351,15 @@ inline std::optional<std::string> missing_configuration(const report& rep) {
 /// @brief Closes a decision that got no verdict with the error that names
 /// its cause in the report of @p r: a configuration error when something
 /// the decision needs is missing or not trusted (missing_configuration),
-/// an internal error when a step failed (`code::internal_error`), and
-/// @p undecided for any other cause. The first two are never UNKNOWN.
-/// @param r The result of the decision, which holds the cause.
+/// an internal error when a step failed (`code::internal_error`), a
+/// refusal when the decision refused the specification (its own error,
+/// the last of the report, is `code::unsupported_operation`, as when
+/// ltl-verify-strategy rejects every strategy of ltlsynt), and @p undecided
+/// for any other cause. The first three are never UNKNOWN.
+/// @param r The result of the decision, which holds the cause; the report
+///        of the decision is the last merged into it.
 /// @param undecided The message of a decision left undecided.
-/// @param prefix Put before the message of the first two.
+/// @param prefix Put before the message of the first three.
 /// @return @p r with the closing error.
 template <typename T>
 result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
@@ -365,6 +372,14 @@ result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
 	if (report_has_code(rep, code::internal_error))
 		return r.with_error(code::internal_error, prefix
 			+ std::string(messages::no_verdict_internal));
+	// the error of the decision itself, the last (the errors of its
+	// steps come before it)
+	std::optional<code> last;
+	for (const auto& n : rep.nodes())
+		if (diag::is_error(n.tag)) last = n.tag;
+	if (last == code::unsupported_operation)
+		return r.with_error(code::unsupported_operation, prefix
+			+ std::string(messages::no_verdict_refused));
 	return r.with_error(code::solver_error, undecided);
 }
 

@@ -324,9 +324,10 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 /// program or a setting the program needs and the user has not set up
 /// (missing_configuration): the check then leaves a warning. Nor is a
 /// program of a conjunction of parts sharing no output, whose verdict the
-/// parts decided, that `run` cannot express (unsupported_operation) while
-/// the program of each part runs and keeps it: a warning says that the
-/// program of the whole is not supported.
+/// parts decided, that `run` refuses (unsupported_operation: a program it
+/// cannot express, or a game with no strategy that passes
+/// ltl-verify-strategy) while the program of each part runs and keeps it:
+/// a warning says that `run` refuses the program of the whole.
 struct self_check_finding {
 	/// true: the run stopped at @ref step; false: a clause is violated
 	bool stopped = false;
@@ -459,8 +460,9 @@ inline std::string unchecked_for_lookback(int_t lookback, size_t steps) {
 		+ std::to_string(lookback) + " to check it";
 }
 
-/// Whether the build that @p rep reports was refused as a program `run`
-/// cannot express: its last error, the error of the build itself (the
+/// Whether the build that @p rep reports was refused by `run`, as a program
+/// it cannot express or a game with no strategy that passes
+/// ltl-verify-strategy (call_ltlsynt): its last error, the error of the build itself (the
 /// errors of its parts come before it), is code::unsupported_operation.
 inline bool build_unsupported(const report& rep) {
 	std::optional<code> last;
@@ -534,11 +536,11 @@ inline bool decided_by_parts(const report& rep) {
  * One exception: when @p verdict_by_parts says that the verdict was
  * decided part by part, on the parts of the formula that share no output
  * (ltl_output_groups, decided_by_parts), and the program of the whole is
- * refused as one `run` cannot express (its build ends with
- * code::unsupported_operation), that refusal is no finding by itself: each
- * part is checked on a run of its own program instead, and with no finding
- * in any, a warning says that `run` does not support the program of the
- * whole. A build that fails with any other code, or a verdict the whole
+ * refused by `run` (its build ends with code::unsupported_operation: a
+ * program it cannot express, or a game with no strategy that passes
+ * ltl-verify-strategy), that refusal is no finding by itself: each part is
+ * checked on a run of its own program instead, and with no finding in any,
+ * a warning says that `run` refuses the program of the whole. A build that fails with any other code, or a verdict the whole
  * formula decided, is a finding as before.
  * The check finds nothing only when the run takes every step and violates
  * no clause, or when the program needs a program or a setting the user has
@@ -680,11 +682,14 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		// checked on a run of its own program: a finding of a part is the
 		// finding, and with none the verdict stands, with a warning that
 		// `run` cannot build the program of the whole.
-		// Only a program `run` cannot express (unsupported_operation, the
-		// code of the build's own error, its last) of a verdict the parts
-		// decided (decided_by_parts): a refusal for another reason, such
-		// as a game shown unrealizable or an internal error, and a verdict
-		// the whole formula decided as one game, stay a finding.
+		// Only a program `run` refuses (unsupported_operation, the code of
+		// the build's own error, its last) of a verdict the parts decided
+		// (decided_by_parts): one it cannot express, or one whose game as
+		// a whole has no strategy that passes ltl-verify-strategy
+		// (call_ltlsynt), while each part's own does. A refusal for
+		// another reason, such as a game shown unrealizable or an internal
+		// error, and a verdict the whole formula decided as one game, stay
+		// a finding.
 		static thread_local bool checking_parts = false;
 		const trefs parts = verdict_by_parts && !checking_parts
 			&& !compiled_program_set && keep_target
@@ -705,8 +710,8 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			if (!of_part) return r;
 			if (*of_part) return r.with_value(std::move(*of_part));
 		}
-		r.warning("the program of the whole specification is not "
-			"supported by `run` (" + not_made.text + "); its "
+		r.warning("`run` refuses the program of the whole specification ("
+			+ not_made.text + "); its "
 			+ std::to_string(parts.size()) + " parts, which share no "
 			"output, were each checked on a run of their own program");
 		return r.with_value(std::nullopt);
@@ -1004,10 +1009,10 @@ bool self_check_applies(tref fm) {
  *
  * A second program that cannot be built is no contradiction: that of a verdict
  * decided part by part, on the parts of @p fm that share no output
- * (decided_by_parts), which `run` refuses as one it cannot express
- * (code::unsupported_operation). The program of each part is then run
- * instead, and with no finding in any the T stands, with a warning that
- * `run` does not support the program of the whole (ltl_self_check_finding).
+ * (decided_by_parts), which `run` refuses (code::unsupported_operation).
+ * The program of each part is then run instead, and with no finding in any
+ * the T stands, with a warning that `run` refuses the program of the whole
+ * (ltl_self_check_finding).
  *
  * Every answer T to realizability passes here, whatever decided it:
  * `realizable` on each of its routes, `sat`, and the folding of a semantic
