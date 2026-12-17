@@ -4281,13 +4281,15 @@ environment variable at start, and an empty text option takes its default:
   the Anthropic API may answer from another model when the named one declines
   the request.
 - **A question without an answer is UNKNOWN.** No key, a refusal, a reply
-  cut at `nlang-max-tokens`, an error object, an HTTP error, a request that
+  cut at a length limit (`nlang-max-tokens`, or the endpoint's own: OpenAI's
+  `finish_reason` `length`), an error object, an HTTP error, a request that
   fails or times out, and a reply that says neither yes nor no all make the
   decision an UNKNOWN error that names the cause. Such a reply is not cached.
 - **What is sent.** Parsing a constant or an input value sends nothing. A
   decision sends the text of the constants it needs: normalizing one first
   asks the oracle to split its atoms into `and`, `or` and `not`, then asks
-  whether it is a contradiction or a tautology. Each statement goes into the
+  whether it is a contradiction or a tautology. A split is taken whole or
+  not at all: a reply with a malformed part leaves the statement one atom. Each statement goes into the
   prompt as a JSON string, so its text cannot close the quotes around it.
 - **Changing the provider, endpoint, model or effort drops the cached oracle
   answers**, since an answer of one model is not another's.

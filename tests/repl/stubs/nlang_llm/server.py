@@ -14,6 +14,9 @@
 #   nochoices          answer 200 with an openai reply that has no choices
 #   typeerror          answer 200 with {"type":"error"} and no message
 #   refusal            answer 200 with an anthropic refusal
+#   length             answer as openai does, cut at the length limit
+#                      (finish_reason "length")
+#   maxtokens          answer as anthropic does, cut at max_tokens
 #   slow               hold every request 5 seconds and close it unanswered
 #
 # The world: a statement holding "square circle" is a contradiction, one
@@ -21,8 +24,10 @@
 # equivalent; a stronger statement adds "heavily", except for one holding
 # "dots", which gets only dots back; a statement holding " and " decomposes
 # into its two sides, one holding " or " into a disjunction whose right side
-# is negated, one holding "braces" gets braces around text that is not JSON,
-# and any other is atomic. Each question is logged to stderr as
+# is negated, one holding " plus " into a conjunction of its two sides after
+# prose that holds braces of its own, one holding " unless " into a
+# disjunction whose right node is malformed, one holding "braces" gets
+# braces around text that is not JSON, and any other is atomic. Each question is logged to stderr as
 # `stub: <kind> <statement>`.
 
 import http.server
@@ -65,6 +70,14 @@ def ask(prompt):
 		atom = lambda t: {"op": "atom", "text": t}
 		if "braces" in s:
 			return "{op: atom}"
+		if " plus " in s:
+			l, r = s.split(" plus ", 1)
+			return "Here is {the format}: " + json.dumps(
+				{"op": "and", "left": atom(l), "right": atom(r)})
+		if " unless " in s:
+			l, r = s.split(" unless ", 1)
+			return json.dumps({"op": "or", "left": atom(l),
+				"right": {"op": "unless"}})
 		if " and " in s:
 			l, r = s.split(" and ", 1)
 			f = {"op": "and", "left": atom(l), "right": atom(r)}
@@ -127,7 +140,12 @@ class handler(http.server.BaseHTTPRequestHandler):
 		prompt = request["messages"][0]["content"]
 		provider = "anthropic" if self.path.endswith("/messages") \
 			else "openai"
-		self.send(200, json.dumps(reply_of(provider, ask(prompt))))
+		reply = reply_of(provider, ask(prompt))
+		if mode == "length":
+			reply["choices"][0]["finish_reason"] = "length"
+		if mode == "maxtokens":
+			reply["stop_reason"] = "max_tokens"
+		self.send(200, json.dumps(reply))
 
 
 # A client that gave up on a slow answer is not an error of the stub.
@@ -152,7 +170,8 @@ def main():
 		"http://127.0.0.1:%d/v1" % server.server_address[1]
 	env["TAU_NLANG_API_KEY"] = "stub-key"
 	env["TAU_NLANG_PROVIDER"] = \
-		"anthropic" if handler.mode in ("anthropic", "refusal") \
+		"anthropic" if handler.mode in ("anthropic", "refusal",
+			"maxtokens") \
 		else "openai"
 	env["NO_PROXY"] = env["no_proxy"] = "*"
 	status = subprocess.call(sys.argv[3:], env=env)

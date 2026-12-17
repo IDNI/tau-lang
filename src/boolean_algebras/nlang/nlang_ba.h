@@ -445,20 +445,26 @@ inline std::ostream& operator<<(std::ostream& os, const nlang_ba& n) {
  * @brief Decompose a natural-language statement into a formula tree with
  * the oracle (llm_query), cached per statement.
  * @param s The statement.
- * @return Bottom for "nothing", top for "everything"; `mk_atom(s)` when the
- * reply has no JSON object; a malformed subobject becomes the atom @p s in
- * place; an UNKNOWN error when the oracle does not answer.
+ * @return Bottom for "nothing", top for "everything"; the formula the reply
+ * spells (llm_parse_decomposition); `mk_atom(s)`, the statement undivided,
+ * when the reply spells none, so that no part of a malformed reply changes
+ * its meaning; an UNKNOWN error when the oracle does not answer (a reply
+ * cut short at the length limit is no answer). An error is not cached.
  */
 result<nlang_ba::fptr> llm_decompose(const std::string& s);
 /**
- * @brief The formula tree an LLM decomposition reply spells.
+ * @brief The formula tree an LLM decomposition reply spells, or null when
+ * it spells none.
  *
- * @p response may carry prose around the JSON object. A reply with no
- * object, or a node that is none of `and`, `or`, `not` and `atom`, yields
- * the atom of the whole @p statement.
+ * @p response may carry prose around the JSON object, braces included: each
+ * top-level balanced object is tried in turn, and the first that spells a
+ * formula is the answer. An object spells one only when every node of it is
+ * well formed: `{"op":"atom","text":T}` with T not blank,
+ * `{"op":"not","inner":N}` or `{"op":"and"|"or","left":L,"right":R}` with
+ * N, L and R such nodes. One malformed node anywhere makes the whole object
+ * spell nothing.
  */
-nlang_ba::fptr llm_parse_decomposition(const std::string& response,
-	const std::string& statement);
+nlang_ba::fptr llm_parse_decomposition(const std::string& response);
 /// Drop every cached oracle answer: an answer of one model is not another's.
 void llm_clear_cache();
 

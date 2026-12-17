@@ -114,48 +114,74 @@ static std::string extract_balanced(const std::string& json, size_t start) {
 	return "";
 }
 
-// Find and extract the outermost JSON object from a string (skips leading text).
-static std::string extract_outermost_json(const std::string& s) {
-	auto start = s.find('{');
-	if (start == std::string::npos) return "";
-	return extract_balanced(s, start);
-}
-
-// The formula a decomposition object spells. A node that is not one of the
-// four shapes becomes the atom of the whole statement.
-static nlang_ba::fptr formula_from_json(const json::value& v,
-	const std::string& fallback_text)
-{
+// The formula a decomposition object spells, or null when any node of it
+// is malformed. A node is {"op":"atom","text":T} with T not blank,
+// {"op":"not","inner":N}, or {"op":"and"|"or","left":L,"right":R} with N,
+// L and R nodes; anything else (another op, a missing or non-object
+// operand) is malformed. Iterative, as the walks over a formula are.
+static nlang_ba::fptr formula_from_json(const json::value& root) {
 	using F = nlang_ba::formula;
-	auto text = [&](const char* key) -> std::string {
+	auto text = [](const json::value& v, const char* key)
+		-> const std::string*
+	{
 		const json::value* m = v.is_object() ? v.find(key) : nullptr;
-		return m && m->is_string() ? m->as_string() : "";
+		return m && m->is_string() ? &m->as_string() : nullptr;
 	};
-	auto child = [&](const char* key) -> const json::value* {
+	auto child = [](const json::value& v, const char* key)
+		-> const json::value*
+	{
 		const json::value* m = v.is_object() ? v.find(key) : nullptr;
 		return m && m->is_object() ? m : nullptr;
 	};
-	const std::string op = text("op");
-	if (op == "atom") {
-		std::string t = text("text");
-		return t.empty() ? F::mk_atom(fallback_text)
-			: F::mk_atom(std::move(t));
+	// A work item reads a node, or (once the formulas of its operands are
+	// on `done`) builds a negation, conjunction or disjunction.
+	enum class step { read, mk_not, mk_and, mk_or };
+	std::vector<std::pair<const json::value*, step>> todo;
+	std::vector<nlang_ba::fptr> done;
+	todo.emplace_back(&root, step::read);
+	while (!todo.empty()) {
+		const auto [v, s] = todo.back();
+		todo.pop_back();
+		switch (s) {
+		case step::mk_not:
+			done.back() = F::mk_not(std::move(done.back()));
+			continue;
+		case step::mk_and:
+		case step::mk_or: {
+			auto r = std::move(done.back());
+			done.pop_back();
+			auto l = std::move(done.back());
+			done.back() = s == step::mk_and
+				? F::mk_and(std::move(l), std::move(r))
+				: F::mk_or(std::move(l), std::move(r));
+			continue;
+		}
+		case step::read: break;
+		}
+		const std::string* op = text(*v, "op");
+		if (!op) return nullptr;
+		if (*op == "atom") {
+			const std::string* t = text(*v, "text");
+			if (!t || t->find_first_not_of(" \t\n\r") == std::string::npos)
+				return nullptr;
+			done.push_back(F::mk_atom(*t));
+		} else if (*op == "not") {
+			const json::value* inner = child(*v, "inner");
+			if (!inner) return nullptr;
+			todo.emplace_back(nullptr, step::mk_not);
+			todo.emplace_back(inner, step::read);
+		} else if (*op == "and" || *op == "or") {
+			const json::value* left = child(*v, "left");
+			const json::value* right = child(*v, "right");
+			if (!left || !right) return nullptr;
+			todo.emplace_back(nullptr,
+				*op == "and" ? step::mk_and : step::mk_or);
+			// the right operand is pushed first, so the left is read first
+			todo.emplace_back(right, step::read);
+			todo.emplace_back(left, step::read);
+		} else return nullptr;
 	}
-	if (op == "not") {
-		const json::value* inner = child("inner");
-		if (!inner) return F::mk_atom(fallback_text);
-		return F::mk_not(formula_from_json(*inner, fallback_text));
-	}
-	if (op == "and" || op == "or") {
-		const json::value* left = child("left");
-		const json::value* right = child("right");
-		if (!left || !right) return F::mk_atom(fallback_text);
-		auto l = formula_from_json(*left, fallback_text);
-		auto r = formula_from_json(*right, fallback_text);
-		return op == "and" ? F::mk_and(std::move(l), std::move(r))
-		                   : F::mk_or(std::move(l), std::move(r));
-	}
-	return F::mk_atom(fallback_text);
+	return std::move(done.back());
 }
 
 } // namespace
@@ -170,16 +196,21 @@ void llm_clear_cache() {
 	cache.decompose_cache.clear();
 }
 
-nlang_ba::fptr llm_parse_decomposition(const std::string& response,
-	const std::string& statement)
-{
-	using F = nlang_ba::formula;
-	const std::string object = extract_outermost_json(response);
-	if (object.empty()) return F::mk_atom(statement);
-	auto parsed = json::parse(object);
-	if (parsed.has_error() || !parsed.has_value())
-		return F::mk_atom(statement);
-	return formula_from_json(parsed.value(), statement);
+nlang_ba::fptr llm_parse_decomposition(const std::string& response) {
+	// Each top-level object in turn: prose before the answer may hold
+	// braces of its own ("Here is {the format}: {...}"). The objects
+	// inside a balanced one are its nodes, not answers, so the search
+	// goes on after it; a brace that closes nowhere is skipped alone.
+	size_t from = 0;
+	while ((from = response.find('{', from)) != std::string::npos) {
+		const std::string object = extract_balanced(response, from);
+		if (object.empty()) { ++from; continue; }
+		from += object.size();
+		auto parsed = json::parse(object);
+		if (parsed.has_error() || !parsed.has_value()) continue;
+		if (auto f = formula_from_json(parsed.value())) return f;
+	}
+	return nullptr;
 }
 
 std::string llm_json_string(const std::string& s) {
@@ -474,7 +505,12 @@ result<nlang_ba::fptr> llm_decompose(const std::string& s) {
 		r.merge(std::move(response));
 		return r;
 	}
-	nlang_ba::fptr formula = llm_parse_decomposition(response.value(), s);
+	// A reply that spells no decomposition leaves the statement one atom,
+	// which means exactly what the statement means; no part of a
+	// malformed reply is kept. That atom is what gets cached, so the
+	// same reply is not asked for again.
+	nlang_ba::fptr formula = llm_parse_decomposition(response.value());
+	if (!formula) formula = F::mk_atom(s);
 
 	std::lock_guard<std::mutex> lk(cache.mtx);
 	make_room(cache.decompose_cache);
