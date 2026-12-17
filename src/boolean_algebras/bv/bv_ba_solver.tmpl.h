@@ -5,6 +5,8 @@
 #include "backends/cvc5/cvc5_term_text.h"
 #include "bounded_child.h"
 
+#include <filesystem>
+#include <fstream>
 #include <limits>
 
 #undef LOG_CHANNEL_NAME
@@ -1243,6 +1245,115 @@ bool is_bv_formula_valid(tref form) {
 }
 
 /**
+ * @brief The free constants of @p t, each once, in the order a depth-first
+ * walk from the left first meets them.
+ *
+ * The walk reads only the structure of @p t, which cvc5_term_to_text keeps,
+ * so a position here names the same constant in a process that built @p t
+ * again from its text: that is how a bounded child tells which value is
+ * whose (bv_model_child).
+ * @param t The term.
+ * @return The constants.
+ */
+inline std::vector<cvc5::Term> bv_free_constants(const cvc5::Term& t) {
+	std::unordered_set<uint64_t> seen;
+	std::vector<cvc5::Term> found, stack{ t };
+	while (!stack.empty()) {
+		cvc5::Term x = stack.back(); stack.pop_back();
+		if (!seen.insert(x.getId()).second) continue;
+		if (x.getKind() == cvc5::Kind::CONSTANT) found.push_back(x);
+		for (size_t i = x.getNumChildren(); i-- > 0;)
+			stack.push_back(x[i]);
+	}
+	return found;
+}
+
+/**
+ * @brief Solves @p question on a fresh solver set up for models and, when
+ * it is sat, writes the value of each of @p vars to the file at @p path, in
+ * binary, one per line.
+ *
+ * The work of a bounded child that looks for a model: the answer of a child
+ * is one byte, so the model crosses to the parent in the file.
+ * @param question The cvc5 term.
+ * @param alternating Whether the solver also takes
+ * `config_cvc5_solver_alternating_quantifiers`.
+ * @param vars The terms whose values are written.
+ * @param path The UTF-8 path of the file the parent made for the values.
+ * @return The verdict as a `bv_sat_status` byte; nullopt when the values
+ * could not be written.
+ */
+inline std::optional<uint8_t> bv_model_to_file(const cvc5::Term& question,
+	bool alternating, const std::vector<cvc5::Term>& vars,
+	const std::string& path)
+{
+	cvc5_solver solver;
+	if (alternating) config_cvc5_solver_alternating_quantifiers(solver);
+	config_cvc5_solver(solver);
+	solver.assertFormula(question);
+	auto r = solver.checkSat();
+	if (!r.isSat()) return static_cast<uint8_t>(r.isUnknown()
+		? bv_sat_status::unknown : bv_sat_status::unsat);
+	std::string text;
+	for (const auto& v : vars)
+		text += solver.getValue(v).getBitVectorValue(2) + '\n';
+	if (!fs::write(fs::to_path(path), text).has_value())
+		return std::nullopt;
+	return static_cast<uint8_t>(bv_sat_status::sat);
+}
+
+/**
+ * @brief The request of a bounded child that solves @p question for the
+ * values of its free constants (bv_free_constants), as bv_model_to_file
+ * does.
+ * @param question The cvc5 term.
+ * @param alternating As for bv_model_to_file.
+ * @param path The file the child writes the values to.
+ * @return The request, or nullopt when @p question has no text.
+ */
+inline std::optional<std::string> bv_model_request(const cvc5::Term& question,
+	bool alternating, const std::string& path)
+{
+	auto text = cvc5_term_to_text(question);
+	if (!text) return std::nullopt;
+	// the length goes first, so the path may hold any byte
+	return std::to_string(static_cast<int>(cvc5_options))
+		+ (alternating ? " 1 " : " 0 ") + std::to_string(path.size())
+		+ '\n' + path + '\n' + *text;
+}
+
+/**
+ * @brief The job of a bounded child: solves the question of a
+ * bv_model_request for its model.
+ * @param request The request.
+ * @return As bv_model_to_file, or nullopt when @p request is not a valid
+ * request.
+ */
+inline std::optional<uint8_t> bv_model_child(const std::string& request) {
+	std::istringstream in(request);
+	int options = -1, alternating = -1;
+	size_t length = 0;
+	if (!(in >> options >> alternating >> length) || options < 0
+		|| options > static_cast<int>(cvc5_option_set::combined_best)
+		|| (alternating != 0 && alternating != 1)
+		|| length == 0 || length > request.size())
+		return std::nullopt;
+	in.get();
+	std::string path(length, '\0');
+	if (!in.read(path.data(), static_cast<std::streamsize>(length)))
+		return std::nullopt;
+	auto question = cvc5_term_from_text(std::string(
+		std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()));
+	if (!question) return std::nullopt;
+	cvc5_options = static_cast<cvc5_option_set>(options);
+	return bv_model_to_file(*question, alternating == 1,
+		bv_free_constants(*question), path);
+}
+
+inline const bool bv_model_child_registered =
+	(register_bounded_child("bv-model", &bv_model_child), true);
+
+/**
  * @internal
  * @brief The model of @p expr, one value per entry of @p free_vars.
  *
@@ -1261,49 +1372,129 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	bv_sat_status& status)
 {
 	// A question bv_formula_sat_status would bound, and under a limit of
-	// the command every question, is first decided in a child process,
-	// since a model cannot cross the process boundary; only a satisfiable
-	// one is then solved here for its model.
+	// the command every question, is solved for its model in a child
+	// process, under the same bound: cvc5 in this process stops at no
+	// limit, so a model searched here after the child decided would run
+	// past the bound and the limits of the command, and could even come
+	// back unknown for a question proven sat. The child hands the model
+	// back in a file (bv_model_to_file).
 	const auto deadline = bv_question_deadline();
 	const bool timed = deadline != std::chrono::steady_clock::time_point::max()
 		&& (shared_deadline().has_value() || bv_needs_bound(expr));
-	if (timed || bv_limited_by_command()) {
-		cvc5_solver decider;
+	auto in_process = [&]() -> std::optional<subtree_map<node, bv>> {
+		cvc5_solver solver;
 		if (alternating)
-			config_cvc5_solver_alternating_quantifiers(decider);
-		config_cvc5_solver(decider, true);
-		decider.assertFormula(expr);
-		bool ran_out = false;
-		status = bv_check_sat(decider, expr, alternating, timed, deadline,
-			ran_out);
-		if (status != bv_sat_status::sat) {
-			LOG_DEBUG << "Bitvector system not decided sat within its "
-				"budget: no model is searched";
-			return std::nullopt;
+			config_cvc5_solver_alternating_quantifiers(solver);
+		config_cvc5_solver(solver);
+		solver.assertFormula(expr);
+		auto result = solver.checkSat();
+		if (result.isSat()) {
+			status = bv_sat_status::sat;
+			subtree_map<node, bv> model;
+			for (const auto& [tau_var, bv_var] : free_vars)
+				model.emplace(tau_var, solver.getValue(bv_var));
+			return model;
 		}
+		if (result.isUnknown()) {
+			status = bv_sat_status::unknown;
+			LOG_DEBUG << "Bitvector system undecided by cvc5 (unknown): no model";
+		} else {
+			status = bv_sat_status::unsat;
+			LOG_DEBUG << "Bitvector system is unsat: no model";
+		}
+		return std::nullopt;
+	};
+	if (!timed && !bv_limited_by_command()) return in_process();
+
+	using namespace std::chrono;
+	status = bv_sat_status::unknown;
+	// A child that passes its bound, or ends without a model, leaves the
+	// question without an answer; as in bv_check_sat that is noted, with
+	// the child's error, for the boundary of the unit of work, which turns
+	// the missing answer into an error. A model the child proved but did
+	// not hand back is no "no model" and no "undecided" either.
+	auto no_answer = [](bounded_outcome::kind k, diag::report rep) {
+		note_time_budget_exhausted(k == bounded_outcome::timed_out
+			? bv_solve_timeout_message()
+			: "the process solving a bitvector question for its "
+				"model ended without an answer",
+			std::move(rep));
+		LOG_DEBUG << "Bitvector system not solved within its budget: "
+			"no model";
+		return std::nullopt;
+	};
+	auto file = fs::temp_file::create("tau_bv_model", "");
+	if (!file.has_value())
+		return no_answer(bounded_outcome::failed,
+			std::move(file).report());
+	const std::string& path = file.value().path();
+	const auto constants = bv_free_constants(expr);
+	const auto left = timed ? duration_cast<milliseconds>(
+		deadline - steady_clock::now()).count() : INT64_MAX;
+	const uint64_t bound = timed ? (uint64_t)left : no_bound_ms;
+	bounded_outcome out;
+	out.status = bounded_outcome::timed_out;
+	if (left > 0 && bounded_calls_available())
+		out = run_bounded([&] {
+			return bv_model_to_file(expr, alternating, constants, path)
+				.value_or(UINT8_MAX);
+		}, bound);
+	else if (left > 0) {
+		// a question with no text is solved in the process, as
+		// bv_check_sat decides it
+		auto request = bv_model_request(expr, alternating, path);
+		if (!request) return in_process();
+		out = run_bounded_child("bv-model", *request, bound);
 	}
-	// The same quantifier strategy as the decision above, so a question
-	// decided there within its budget is solved here in about that time.
-	cvc5_solver solver;
-	if (alternating) config_cvc5_solver_alternating_quantifiers(solver);
-	config_cvc5_solver(solver);
-	solver.assertFormula(expr);
-	auto result = solver.checkSat();
-	if (result.isSat()) {
-		status = bv_sat_status::sat;
-		subtree_map<node, bv> model;
-		for (const auto& [tau_var, bv_var] : free_vars)
-			model.emplace(tau_var, solver.getValue(bv_var));
-		return model;
+	if (out.status == bounded_outcome::done
+		&& out.value > (uint8_t)bv_sat_status::unknown)
+	{
+		out.status = bounded_outcome::failed;
+		out.rep.error(code::runtime_error, "the bounded child gave no "
+			"verdict of a bitvector question", {{ label::value,
+			std::to_string(out.value) }});
 	}
-	if (result.isUnknown()) {
-		status = bv_sat_status::unknown;
-		LOG_DEBUG << "Bitvector system undecided by cvc5 (unknown): no model";
-	} else {
-		status = bv_sat_status::unsat;
-		LOG_DEBUG << "Bitvector system is unsat: no model";
+	if (out.status != bounded_outcome::done)
+		return no_answer(out.status, std::move(out.rep));
+	status = (bv_sat_status)out.value;
+	if (status != bv_sat_status::sat) {
+		LOG_DEBUG << "Bitvector system is "
+			<< (status == bv_sat_status::unsat ? "unsat"
+				: "undecided by cvc5 (unknown)") << ": no model";
+		return std::nullopt;
 	}
-	return std::nullopt;
+	std::ifstream in(std::filesystem::path(fs::to_path(path)),
+		std::ios::binary);
+	std::vector<std::string> values;
+	for (std::string line; values.size() < constants.size()
+		&& std::getline(in, line);) values.push_back(std::move(line));
+	auto& tm = cvc5_term_manager;
+	subtree_map<node, bv> model;
+	for (const auto& [tau_var, bv_var] : free_vars) {
+		const uint32_t width = bv_var.getSort().getBitVectorSize();
+		const auto at = std::find(constants.begin(), constants.end(),
+			bv_var);
+		// a variable the translated question does not hold has no
+		// bearing on it: any value is one of its model
+		if (at == constants.end()) {
+			model.emplace(tau_var, tm.mkBitVector(width, uint64_t{ 0 }));
+			continue;
+		}
+		const size_t i = static_cast<size_t>(at - constants.begin());
+		const std::string bits = i < values.size() ? values[i] : "";
+		if (bits.size() != width
+			|| bits.find_first_not_of("01") != std::string::npos)
+		{
+			status = bv_sat_status::unknown;
+			diag::report rep;
+			rep.error(code::runtime_error, "the bounded child gave no "
+				"value of a bitvector variable", {{ label::value,
+				truncate_for_message(bits) }});
+			return no_answer(bounded_outcome::failed, std::move(rep));
+		}
+		model.emplace(tau_var, tm.mkBitVector(width, bits, 2));
+	}
+	return model;
 }
 
 /**
