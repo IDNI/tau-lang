@@ -760,6 +760,19 @@ add_repl_test(definitions-bare_conjunct_scoped_at_call_under_sometimes
 add_repl_test(definitions-bare_conjunct_call_under_sometimes_unsat
 	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat (G (o1[t]:sbf = 1)) && F q()"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
+# The scoping check reads such a body with its bare conjunct beside F scoped,
+# as the call scopes it: the definition is kept, not refused as a bare atom.
+add_repl_test(definitions-bare_conjunct_beside_sometimes_passes_scope_check
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat G (q())"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "must be scoped by a temporal quantifier|semantic error|%1: F|Error"
+	REQUIRES ltlsynt)
+# Control: a bare atom in an alternative of F in a body is scoped by no
+# reading, and is still refused.
+add_repl_test(definitions-bare_atom_beside_sometimes_alternative_refused
+	"q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1). sat G (q())"
+	"must be scoped by a temporal quantifier \\(value=o1\\[t\\]"
+	NO_TRACE FAIL_REGEX "%1: [TF]")
 
 # A prefix temporal operator word followed by a parenthesized formula is the
 # operator, also when the formula is a single call that could stand as the
