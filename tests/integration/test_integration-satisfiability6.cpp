@@ -934,6 +934,37 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( !tau::get(res.value()).equals_F() );
 	}
 
+	// Asked from step 2147483647, the run of the always part asks step
+	// 2147483648, which Tau does not represent. The spec is refused with
+	// that time point, and the decision passes the refusal on as it is:
+	// it used to add that the temporal normalization stopped and the
+	// specification could not be decided, as if a search had no result.
+	TEST_CASE("always_to_unbounded_continuation: a time point past the last is refused") {
+		tref spec = spec_or_fail("always o1[t] = o1[t-1]'.");
+		tref aw = tau::get(spec).find_top(is_child<node_t, tau::wff_always>);
+		REQUIRE( aw != nullptr );
+		auto res = always_to_unbounded_continuation<node_t>(aw,
+			2147483647, false);
+		REQUIRE( !res.has_value() );
+		CHECK( refused_time_point(res.report()) );
+		CHECK( !refused_time_point(always_to_unbounded_continuation<node_t>(
+			aw, 0, false).report()) );
+	}
+
+	TEST_CASE("is_tau_formula_sat: a time point past the last is a refusal") {
+		auto res = is_tau_formula_sat<node_t>(
+			spec_or_fail("always o1[t] = o1[t-1]'."), 2147483647);
+		REQUIRE( !res.has_value() );
+		CHECK( refused_time_point(res.report()) );
+		CHECK( report_has_code(res.report(), code::unsupported_operation) );
+		CHECK( !report_has_code(res.report(), code::solver_error) );
+		// the same spec from step 0 is decided
+		auto from_0 = is_tau_formula_sat<node_t>(
+			spec_or_fail("always o1[t] = o1[t-1]'."));
+		REQUIRE( from_0.has_value() );
+		CHECK( from_0.value() );
+	}
+
 	// find_fixpoint_chi on a three-stage delay chain with the target
 	// o4[t] = 1. From the state where o1..o4 are all 0 at time 1, o4 can
 	// only become 1 four steps later (o1[2] = 1 gives o4[5] = 1), so the
