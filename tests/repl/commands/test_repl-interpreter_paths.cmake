@@ -435,7 +435,7 @@ add_multiline_repl_test(interpreter_paths-data_game_update_output_file_cannot_op
 # the candidate runs as a safety formula instead.
 add_multiline_repl_test(interpreter_paths-safety_formula_update_output_file_cannot_open
 	"failed to open file.*the streams of the updated specification could not be opened; the update cannot be performed"
-	STDIN "o5:bv[1] := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 4 steps (always u[t] = i1[t] && o1[t]:bv[1] = 1) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways ((o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4] && o5[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "o5:bv[1] := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 4 steps (always (u[t] = i1[t] && o1[t]:bv[1] = 1)) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways ((o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4] && o5[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|no update was performed|o1\\[2\\] :="
 	REQUIRES ltlsynt hostfs
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=128 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
@@ -444,7 +444,7 @@ add_multiline_repl_test(interpreter_paths-safety_formula_update_output_file_cann
 # candidate undecided. The update alone must not replace it.
 add_multiline_repl_test(interpreter_paths-undecided_revision_is_not_skipped_for_the_update_alone
 	"the updated specification could not be decided"
-	STDIN "run 4 steps (always u[t] = i1[t] && o1[t]:bv[4] = i3[t]:bv[4]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\n{5}:bv[4]\\nalways ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).\\n{5}:bv[4]\\nF.\\n{0}:bv[4]\\n{5}:bv[4]\\nq\\nq\\n"
+	STDIN "run 4 steps (always (u[t] = i1[t] && o1[t]:bv[4] = i3[t]:bv[4])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\n{5}:bv[4]\\nalways ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).\\n{5}:bv[4]\\nF.\\n{0}:bv[4]\\n{5}:bv[4]\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|no update was performed|o1\\[2\\] :="
 	REQUIRES ltlsynt bv
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
@@ -656,7 +656,7 @@ add_multiline_repl_test(interpreter_paths-revision_lookback_skips_the_revision_s
 # hold at every step from 3 on (README, pointwise revision details: "an always
 # clause that looks back k steps holds only from k steps after the revision").
 add_raw_repl_test(interpreter_paths-revised_disequalities_start_after_warm_up
-	"printf 'run 6 steps always u[t] = i1[t] && o1[t]:sbf = 0.\\nF.\\nalways o2[t]:sbf != o3[t]:sbf && o2[t]:sbf != o2[t-1]:sbf.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n' | ${TAU_RUN} -X | bash ${TAU_DISTINCT_CHECKER} 3 o2:o3 o2:o2-1"
+	"printf 'run 6 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nF.\\nalways (o2[t]:sbf != o3[t]:sbf && o2[t]:sbf != o2[t-1]:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n' | ${TAU_RUN} -X | bash ${TAU_DISTINCT_CHECKER} 3 o2:o3 o2:o2-1"
 	"Updated specification.*o2\\[2\\] := .*o3\\[2\\] := .*distinct outputs at 3 steps"
 	FAIL_REGEX "Error|unsat|EQUAL OUTPUTS")
 # The always statements of an update clause start together at the deepest
