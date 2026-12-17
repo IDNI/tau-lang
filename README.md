@@ -2423,7 +2423,7 @@ stream at a fixed step before step 0 is refused, naming the read:
 `realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau` says that the
 stream position i1[-1]:sbf is before step 0, which no run plays. A constant
 compared inside the formula keeps the reading of its zero test (see
-[Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
+[Pointwise revision details](#pointwise-revision-details)).
 Inside a run, the Boolean
 operations on tau-typed stream values are the same operations on formulas.
 
