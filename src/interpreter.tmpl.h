@@ -7905,184 +7905,6 @@ static bool nests_always_or_sometimes(tref fm) {
 	return false;
 }
 
-/** @internal @copydoc interpreter::revision_plays_from_its_step @endinternal */
-template <NodeType node>
-result<bool> interpreter<node>::revision_plays_from_its_step(
-	const std::vector<std::pair<htrefs, htref>>& spec,
-	const std::vector<htrefs>& ctn, const std::vector<bool>& rebuilt)
-{
-	result<bool> r;
-	// the step the update takes effect at, the revised specification's
-	// step 0
-	const int_t e = time_point;
-	// A run that plays a strategy with state restarts its revised
-	// specification, and so does a run still in a warm-up of its own.
-	if (cached_solution || (provider_ && !std::dynamic_pointer_cast<
-		solve_step_provider<node>>(provider_)) || formula_time_point > e)
-		return r.with_value(false);
-	if (spec.size() != ctn.size() || ctn.size() != rebuilt.size())
-		return r.with_error(code::internal_error, "the parts of the "
-			"revised specification and their continuations are out of "
-			"step");
-	auto shift_of = [](const htrefs& part) {
-		int_t shift = 0;
-		for (const auto& h : part)
-			shift = std::max(shift, get_max_shift<node>(tau::get(h->get())
-				.select_top(is_child<node, tau::io_var>)));
-		return shift;
-	};
-	int_t reach = provider_ ? provider_->lookback() : 0;
-	for (const htrefs& part : ctn) reach = std::max(reach, shift_of(part));
-	// Without a lookback no step reads a step played before, and the
-	// restart starts no warm-up. A lookback that reaches before step 0
-	// waits for its first full step, as at the start of a run.
-	if (reach == 0 || e < reach
-		|| int64_t{ e } + reach > last_time_point)
-		return r.with_value(false);
-	// A recomputed part whose continuation holds a fixed step (the flags
-	// of its goals and time constraints start at one), a sometimes
-	// statement or an uninterpreted constant is built from its own start,
-	// and restarts.
-	for (size_t i = 0; i < ctn.size(); ++i) {
-		if (!rebuilt[i]) continue;
-		for (const htref& a : spec[i].first)
-			if (tau::get(a->get()).find_top(
-				is_child<node, tau::wff_sometimes>))
-				return r.with_value(false);
-		for (const auto& h : ctn[i]) {
-			const auto& c = tau::get(h->get());
-			if (c.find_top(is<node, tau::uconst_name>))
-				return r.with_value(false);
-			for (tref v : c.select_top(is_child<node, tau::io_var>))
-				if (is_io_initial<node>(v)) return r.with_value(false);
-		}
-	}
-	// the value the run played of the initial io var v, before e: from
-	// memory, else from the run's history; nullptr when it has none
-	auto played = [&](tref v) -> tref {
-		if (auto it = memory.find(tau::get(tau::bf, v));
-			it != memory.end()) return it->second;
-		return history_.value(get_var_name<node>(v),
-			tau::get(v).get_ba_type(), tau::get(v).is_input_variable(),
-			get_io_time_point<node>(v));
-	};
-	auto initial_before = [&](tref fm) {
-		trefs found;
-		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-			if (is_io_initial<node>(v) && get_io_time_point<node>(v) < e)
-				found.push_back(v);
-		return found;
-	};
-	for (size_t i = 0; i < ctn.size(); ++i) {
-		if (!rebuilt[i]) continue;
-		const int_t shift = shift_of(ctn[i]);
-		// each step whose reads reach a step before e, read with the
-		// values the run played there put in: as read, and normalized
-		trefs as_read, steps;
-		for (int_t j = 0; j < shift; ++j) {
-			const int_t at = e + j;
-			trefs alts;
-			for (const auto& h : ctn[i]) {
-				TAU_TRY(tref g, update_to_time_point(h->get(), at));
-				assignment<node> values;
-				for (tref v : initial_before(g))
-					if (tref x = played(v))
-						values.emplace(tau::get(tau::bf, v), x);
-				alts.push_back(values.empty() ? g
-					: rewriter::replace<node>(g, values));
-			}
-			tref fm = alts.size() == 1 ? alts.front()
-				: tau::build_wff_or(alts);
-			// A step the run has no value of: each comparison that reads
-			// it is a missing step, with a truth value of its own. Any
-			// such comparison refuses the update, before normalization
-			// could drop one whose two readings cancel out, which is
-			// stricter than the missing-step rule and so never accepts
-			// an update the rule refuses.
-			if (const trefs missing = initial_before(fm); !missing.empty())
-				return r.with_error(code::unsat, "the revised "
-					"specification reads " + get_var_name<node>(
-					missing.front()) + " at step " + std::to_string(
-					get_io_time_point<node>(missing.front())) + ", which "
-					"the run has no value of, at step " + std::to_string(
-					at), {{label::value,
-						truncate_for_message(TAU_TO_STR(fm))}});
-			auto normalized = normalize_non_temp<node>(fm);
-			if (!normalized.has_value()) {
-				r.append(std::move(normalized).report());
-				demote_errors_with_code(r.report(), code::unsat);
-				return r.with_error(code::solver_error, "the revised "
-					"specification could not be read at step "
-					+ std::to_string(at) + " with the values the run "
-					"played", {{label::value,
-						truncate_for_message(TAU_TO_STR(fm))}});
-			}
-			as_read.push_back(fm);
-			steps.push_back(normalized.value());
-		}
-		// The run plays one step at a time, and any output that solves a
-		// step may be the one it plays. So each of these steps has, for
-		// every input, an output that solves it, whatever the inputs
-		// before it were and whichever outputs solved the steps from e
-		// on before it: at e + j, the formulas of e to e + j - 1 imply
-		// that one of e + j has a solution, every stream of a step before
-		// e + j and every input of e + j taken for all its values. At e
-		// this is that some alternative has a solution for every input.
-		for (size_t j = 0; j < steps.size(); ++j) {
-			const int_t at = e + static_cast<int_t>(j);
-			tref body = steps[j];
-			if (j != 0) {
-				tref before = steps[0];
-				for (size_t m = 1; m < j; ++m)
-					before = tau::build_wff_and(before, steps[m]);
-				body = tau::build_wff_imply(before, body);
-			}
-			trefs vs;
-			std::unordered_set<tref> seen;
-			for (tref v : tau::get(body).select_top(
-				is_child<node, tau::io_var>))
-				if (seen.insert(v).second) vs.push_back(v);
-			std::sort(vs.begin(), vs.end(), [](tref a, tref b) {
-				const int_t pa = get_io_time_point<node>(a);
-				const int_t pb = get_io_time_point<node>(b);
-				if (pa != pb) return pa < pb;
-				const bool ia = tau::get(a).is_input_variable();
-				const bool ib = tau::get(b).is_input_variable();
-				if (ia != ib) return ia;
-				return get_var_name<node>(a) < get_var_name<node>(b);
-			});
-			// each output of a step is chosen after the inputs of that
-			// step
-			tref closed = body;
-			for (auto it = vs.rbegin(); it != vs.rend(); ++it)
-				closed = (tau::get(*it).is_input_variable()
-					|| get_io_time_point<node>(*it) < at)
-					? build_wff_all<node>(*it, closed, false)
-					: build_wff_ex<node>(*it, closed, false);
-			auto decided = normalize_non_temp<node>(closed);
-			if (!decided.has_value() || (!tau::get(decided.value())
-				.equals_T() && !tau::get(decided.value()).equals_F()))
-			{
-				r.append(std::move(decided).report());
-				demote_errors_with_code(r.report(), code::unsat);
-				return r.with_error(code::solver_error, "whether the "
-					"revised specification can be played at step "
-					+ std::to_string(at) + " with the values the run "
-					"played could not be decided", {{label::value,
-						truncate_for_message(TAU_TO_STR(closed))}});
-			}
-			if (tau::get(decided.value()).equals_F())
-				return r.with_error(code::unsat, "the revised "
-					"specification cannot be played at step "
-					+ std::to_string(at) + " with the values the run "
-					"played before step " + std::to_string(e),
-					{{label::value,
-						truncate_for_message(TAU_TO_STR(as_read[j]))}});
-		}
-	}
-	return r.with_value(true);
-}
-
 /** @internal @copydoc interpreter::plan_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -8460,8 +8282,6 @@ result<typename interpreter<node>::update_plan>
 		// Now do pointwise revision on each part of current spec with collected_updates
 		std::unordered_set<tref> kept_far;
 		bool update_valid = true;
-		// the parts whose continuations this clause computes
-		std::vector<bool> rebuilt(current_spec.size(), false);
 		for (size_t i = 0; i < current_spec.size(); ++i) {
 			// A part with no update keeps its spec; its continuations
 			// only need recomputing when the part was merged (B4).
@@ -8606,7 +8426,6 @@ result<typename interpreter<node>::update_plan>
 			std::map<std::string, std::string> renamed;
 			keep_flags_apart<node>(current_ubd_ctn, i, &renamed);
 			held.release(renamed);
-			rebuilt[i] = true;
 		}
 		if (undecided) break;
 		if (!update_valid) continue;
@@ -8638,29 +8457,6 @@ result<typename interpreter<node>::update_plan>
 			held.release(renamed);
 			current_spec.emplace_back(htrefs{ upd.first },
 				upd.second);
-			rebuilt.push_back(true);
-		}
-		if (undecided) break;
-		if (!update_valid) continue;
-		// The revised specification holds from the step the update takes
-		// effect at, and the lookbacks of the clauses it keeps read the
-		// steps the run played: it is tested against them
-		// (revision_plays_from_its_step). A clause of the update that
-		// reads back itself, as written or once a read ahead is turned
-		// into one, starts at its own lookback counted from its step 0,
-		// the step it takes effect at: the steps before that are not its
-		// steps, so it restarts with the warm-up of its lookbacks.
-		bool plays_from_its_step = false;
-		if (get_max_shift<node>(tau::get(clause).select_top(
-			is_child<node, tau::io_var>)) == 0)
-		{
-			auto from_its_step = revision_plays_from_its_step(
-				current_spec, current_ubd_ctn, rebuilt);
-			if (!from_its_step.has_value()) {
-				reject(spec_partition_fm(current_spec),
-					std::move(from_its_step).report());
-				update_valid = false;
-			} else plays_from_its_step = from_its_step.value();
 		}
 		if (undecided) break;
 		if (!update_valid) continue;
@@ -8691,7 +8487,6 @@ result<typename interpreter<node>::update_plan>
 			std::move(opened.value()), TAU_TO_STR(updated_spec));
 		plan.constants = std::move(chosen);
 		plan.kept_far = std::move(kept_far);
-		plan.from_its_step = plays_from_its_step;
 		return r.with_assert_check_value(std::move(plan));
 	}
 	// An update whose disjuncts no single clause of the safety pipeline
@@ -11295,41 +11090,6 @@ result<bool> interpreter<node>::update(tref update) {
 		return r.with_assert_check_value(true);
 	}
 	compute_lookback_and_initial();
-	if (plan->from_its_step) {
-		// The revised specification holds from this step on, with no
-		// warm-up of its own: its lookbacks read the steps the run played
-		// (revision_plays_from_its_step). Memory keeps the steps the
-		// specification before the revision read; a step a deeper
-		// lookback reads comes from the run's history. A stream the run
-		// did not have takes 0 at the steps before, which no step of the
-		// revised specification depends on (plan_update checked it), so
-		// the solver never chooses a value of a step already played.
-		formula_time_point = time_point;
-		for (const htrefs& part : ubt_ctn) for (const auto& h : part)
-			for (tref v : tau::get(h->get()).select_top(
-				is_child<node, tau::io_var>))
-			{
-				if (is_io_initial<node>(v)) continue;
-				const int_t shift = get_io_var_shift<node>(v);
-				const std::string& name = get_var_name<node>(v);
-				const size_t tid = tau::get(v).get_ba_type();
-				const bool input = tau::get(v).is_input_variable();
-				tref name_node = get_var_name_node<node>(v);
-				for (int_t pos = std::max<int_t>(0, time_point - shift);
-					pos < time_point; ++pos)
-				{
-					tref key = input
-						? build_in_var_at_n<node>(name_node, pos, tid)
-						: build_out_var_at_n<node>(name_node, pos, tid);
-					if (memory.contains(key)) continue;
-					if (tref x = history_.value(name, tid, input, pos))
-						memory.emplace(key, x);
-					else if (!had.contains(name))
-						memory.emplace(key,
-							typed_default_constant<node>(tid));
-				}
-			}
-	}
 	sync_goal_records();
 	// IN-N3: the synthesised strategy (if any) described the spec
 	// before this revision; keep it for reset()'s re-seeding, but mark

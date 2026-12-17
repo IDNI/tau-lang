@@ -325,14 +325,13 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_value_not
 # alternative asks o1 = i1 = 1 and o2 = 1 from step 4 on. Aligned to the part's lookback, the update read
 # o1[t-1] = i1[t-1] && o2[t-1] = 1 in the stronger alternative, which asked
 # o2[4] = 1 only at step 5 and left o2[4] at 0. Step 0 is the warm-up of the
-# running specification, so no input is read at step 0; the revision holds
-# from step 3 on, which reads its input.
+# running specification, so no input is read at steps 0 and 3.
 set(_revised_lookback_ones "${CMAKE_CURRENT_BINARY_DIR}/revised_lookback_ones.in")
 file(WRITE "${_revised_lookback_ones}" "1\n1\n1\n1\n1\n1\n1\n1\n")
-add_multiline_repl_test(interpreter_paths-revision_with_smaller_lookback_holds_from_its_step
-	"Updated specification.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 1\n"
-	STDIN "i1:bv[1] := in file(\"${_revised_lookback_ones}\").\\nrun 6 steps G([t > 0] -> (u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1])).\\nF.\\nalways (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o[12]\\[[345]\\] := 0|no update was performed"
+add_multiline_repl_test(interpreter_paths-revision_with_smaller_lookback_holds_after_the_warm_up
+	"Updated specification.*o1\\[4\\] := 1\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 1\n"
+	STDIN "i1:bv[1] := in file(\"${_revised_lookback_ones}\").\\nrun 6 steps G([t > 0] -> (u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1])).\\nF.\\nalways (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o[12]\\[[45]\\] := 0|no update was performed"
 	REQUIRES hostfs)
 # The same part revised by an update of the same lookback: nothing is
 # aligned, and from step 4 on o1 = o2[t-1] and o2 = o2[t-1]' hold.
@@ -608,40 +607,10 @@ add_multiline_repl_test(interpreter_paths-mealy_revision_restarts_its_lookback
 	STDIN "run 6 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
-# A safety run does not restart: its revised specification holds from the
-# step the update takes effect at, step 3, where o1[3] reads o1[2], which the
-# run played, and o4[3] = 1.
-add_multiline_repl_test(interpreter_paths-safety_revision_holds_from_its_step
-	"Updated specification[^\n]*\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n|Updated specification[^\n]*\n.*o1\\[3\\] := 0\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n"
-	STDIN "run 6 steps always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])) .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o4\\[3\\] := 0|no update was performed")
-# The lookbacks of a revised specification read the steps the run played: a
-# counter and a clause five steps back keep counting at step 9, where the
-# update written at step 8 takes effect, and the clause the update adds,
-# o4 = o1[-1] = o1[8] = 4, holds at step 9 too. Steps 0 to 4 are the warm-up
-# of the running specification and read no input.
-add_multiline_repl_test(interpreter_paths-revision_keeps_counting_at_its_step
-	"o1\\[8\\] := 4\n.*Updated specification[^\n]*\n.*o1\\[9\\] := [{ ]*5[ }]*\n.*o3\\[9\\] := 0\n.*o4\\[9\\] := [{ ]*4[ }]*\n"
-	STDIN "run 10 steps (G([t > 4] -> u[t] = i1[t])) && (G([t > 4] -> o1[t]:bv[8] = o1[t-1]:bv[8] + {1}:bv[8])) && (G([t > 4] -> o3[t]:bv[8] = o1[t-5]:bv[8])) .\\nF .\\nF .\\nF .\\nG(o4[t]:bv[8] = o1[-1]:bv[8]) .\\nF .\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[9\\] := 0|o4\\[9\\] := 0|no update was performed")
-# A read ahead in an update is played as a read back of the other streams of
-# its clause, so the clause starts one step after the update takes effect,
-# counted from that step, and does not read the step played before it: the
-# update o1 = 3 && o2[t+1] = 0, written at step 1 over o1 = 7, takes effect at
-# step 2 with o1[2] = 3 and o2[2] = 0, although o1[1] = 7 was played.
-add_multiline_repl_test(interpreter_paths-revision_read_ahead_starts_at_its_step
-	"o1\\[1\\] := 7\n.*Updated specification[^\n]*\n.*o1\\[2\\] := 3\n.*o2\\[2\\] := 0\n.*o1\\[3\\] := 3\n"
-	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[8] = {7}:bv[8]) .\\nF .\\nG(o1[t]:bv[8] = {3}:bv[8] && o2[t+1]:bv[8] = {0}:bv[8]) .\\nF .\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed")
-# A revision that holds from its step is tested at each step whose lookback
-# still reaches a step played before it, not only at the first: o1 alternates
-# between 0 and 1, and the update o1 = 0 written at step 3 over o1 = o1[t-2]
-# holds at step 4, where o1[2] = 0 was played, but not at step 5, where
-# o1[3] = 1 was played. No update is performed, and o1 keeps alternating.
-add_multiline_repl_test(interpreter_paths-revision_tested_at_each_step_reading_played_steps
-	"o1\\[3\\] := [{ ]*1[ }]*\n.*no update was performed.*o1\\[4\\] := 0\n.*o1\\[5\\] := [{ ]*1[ }]*\n.*o1\\[6\\] := 0\n.*o1\\[7\\] := [{ ]*1[ }]*\n"
-	STDIN "run 8 steps G([t > 1] -> u[t] = i1[t]) && G([t > 1] -> o1[t]:bv[8] = o1[t-2]:bv[8]) && o1[1]:bv[8] = {1}:bv[8] .\\nF .\\nG(o1[t]:bv[8] = {0}:bv[8]) .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n"
-	FAIL_REGEX "Error|UNKNOWN|Updated specification")
+# the same restart in a safety run: o1[3] and o4[3] are free, step 4 holds
+add_multiline_repl_test(interpreter_paths-safety_revision_restarts_its_lookback
+	"Updated specification.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
+	STDIN "run 6 steps always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])) .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n")
 # The restart does not read the values played before the revision (README,
 # pointwise revision details: "updating a specification in step s with
 # o1[t] = i1[t-1] means that in the next step o1[s+1] is unspecified"): the
