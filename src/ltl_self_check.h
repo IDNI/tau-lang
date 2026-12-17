@@ -470,6 +470,15 @@ inline std::string unchecked_for_lookback(int_t lookback, size_t steps) {
 		+ std::to_string(lookback) + " to check it";
 }
 
+/// The warning of a check that does not run because `run` has no program
+/// for a formula that reads a stream at a fixed step before step 0, for the
+/// reason @p why (stream_before_start_message).
+inline std::string unchecked_for_start(const std::string& why) {
+	return "the self-check did not run, so the verdict is not checked: "
+		"`run` has no program for a formula that reads a stream at a fixed "
+		"step before step 0 (" + why + ")";
+}
+
 /// Whether the build that @p rep reports was refused by `run`, as a program
 /// it cannot express or a game with no strategy that passes
 /// ltl-verify-strategy (call_ltlsynt): its last error, the error of the build itself (the
@@ -580,7 +589,8 @@ inline bool decided_by_parts(const report& rep) {
  * (decided_by_parts).
  * @return The first clause the trace violates, else the run's stop;
  * nullopt when there is neither, when the check stopped for what is not
- * set up, or when it did not run for the lookback; an error when a user
+ * set up, or when it did not run for the lookback or for a read before
+ * step 0; an error when a user
  * limit was met.
  */
 template <NodeType node>
@@ -599,6 +609,19 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			written = tau::get(written).first();
 	if (!tau::get(written).is(tau::spec) && !tau::get(written).is(tau::wff)
 		&& !tau::get(written).is(tau::bf)) written = fm;
+	// `run` refuses a read at a fixed step before step 0, which no run
+	// plays. A decision of such a formula is the zero test of a constant of
+	// type tau, which reads that step as a value the system chooses before
+	// the play: `run` has no program to check it on, and building one would
+	// ask a game for a held copy of that step, whose step constraint does
+	// not parse. That shows nothing against the verdict.
+	std::string before_start = stream_before_start_message<node>(written);
+	if (before_start.empty())
+		before_start = stream_before_start_message<node>(fm);
+	if (!before_start.empty()) {
+		r.warning(unchecked_for_start(before_start));
+		return r.with_value(std::nullopt);
+	}
 	tau_spec<node> run_spec;
 	run_spec.add(written);
 	// The program can decide the specification again: its normalization
@@ -1031,7 +1054,8 @@ bool self_check_applies(tref fm) {
  * Not checked: F, an error, `ltl-self-check-steps 0`, finite semantics
  * (a run reads infinite traces), a formula that reads no stream, which
  * no program runs, and, with a warning, one that looks back as many steps
- * as the check runs or more.
+ * as the check runs or more, or one that reads a stream at a fixed step
+ * before step 0, which `run` refuses.
  */
 template <NodeType node>
 result<bool> checked_realizable_verdict(tref program, tref fm,
