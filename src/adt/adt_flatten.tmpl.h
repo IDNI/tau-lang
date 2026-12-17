@@ -62,6 +62,11 @@ struct adt_scope_entry {
 	// scope. adt_sid can then still come from an annotation in the scope
 	// that conflicts with the binder.
 	bool hides = false;
+	// For a binder with a member path (`ex x.a`): that path. Only the
+	// occurrences that reach the bound member (the path or a longer one) are
+	// bound; the other members of the same tuple stay free and keep their
+	// annotation. Empty for a binder of the whole variable.
+	std::vector<size_t> binder_path;
 };
 
 // A name in a scope: its dict id, and whether it names a stream. A stream
@@ -219,7 +224,14 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		if (!e.adt_sid) continue;
 		if (scalar_annotation && (reg.is_tuple(e.adt_sid) || pinned_as(e.adt_sid)))
 			return conflict();
-		if (!have) { adt_sid = e.adt_sid; is_bound = e.is_binder; have = true; }
+		if (!have) {
+			adt_sid = e.adt_sid; have = true;
+			// An occurrence that does not reach the member a member-path
+			// binder binds is not bound by it.
+			is_bound = e.is_binder && path_sids.size() >= e.binder_path.size()
+				&& std::equal(e.binder_path.begin(), e.binder_path.end(),
+					path_sids.begin());
+		}
 		break;
 	}
 	// A stream declared on an earlier line keeps the type it was declared
@@ -565,7 +577,8 @@ result<tref> adt_flatten_rewrite_variable(tref n,
 // binder's, and its flattened occurrences stay bare. Otherwise the binder has
 // a scalar type or none, and it hides an outer tuple of its name: inside the
 // scope, the name means this binder, as for any bound variable. A binder
-// with a member path binds that member only and hides nothing.
+// with a member path binds that member only (recorded in binder_path, so
+// the other members stay free) and hides nothing.
 template <NodeType node>
 void adt_flatten_bind(tref var, const adt_registry<node>& reg,
 		std::map<adt_scope_key, adt_scope_entry>& local)
@@ -575,8 +588,14 @@ void adt_flatten_bind(tref var, const adt_registry<node>& reg,
 	if (!tau::get(var).is(tau::variable)) return;
 	tref head = tau::get(var).first();
 	auto it = local.find(adt_flatten_var_key<node>(head));
-	if (adt_flatten_find_child<node>(var, tau::member_path)) {
-		if (it != local.end()) it->second.is_binder = true;
+	if (tref mp = adt_flatten_find_child<node>(var, tau::member_path); mp) {
+		if (it != local.end()) {
+			it->second.is_binder = true;
+			// Record which member is bound: the other members of the
+			// tuple are free, and must keep their declared type.
+			for (tref c : tau::get(mp).get_children())
+				it->second.binder_path.push_back(tau::get(c).get_string_id());
+		}
 		return;
 	}
 	tref typed = adt_flatten_find_child<node>(var, tau::typed);
