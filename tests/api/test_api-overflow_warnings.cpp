@@ -31,6 +31,16 @@ bool says_undecided(const report& rep) {
 	return false;
 }
 
+// The warning of a question that passed bv-solve-timeout names the limit,
+// as the error of a command that passes it does.
+bool names_the_limit(const report& rep) {
+	const std::string named = "could not be decided: "
+		"bitvector time limit reached (bv-solve-timeout, 1 s)";
+	for (const auto& n : rep.nodes())
+		if (rep.str(n.key).find(named) != std::string::npos) return true;
+	return false;
+}
+
 } // namespace
 
 TEST_SUITE("Tau API - overflow warnings") {
@@ -126,10 +136,12 @@ TEST_SUITE("Tau API - overflow warnings") {
 		REQUIRE( r.has_value() );
 		CHECK( r.value() );
 		CHECK( says_undecided(r.report()) );
+		CHECK( names_the_limit(r.report()) );
 		auto u = tau_api::unrealizable(spec);
 		REQUIRE( u.has_value() );
 		CHECK_FALSE( u.value() );
 		CHECK( says_undecided(u.report()) );
+		CHECK( names_the_limit(u.report()) );
 	}
 
 	// Control: with the same bound, a question that is decided in time

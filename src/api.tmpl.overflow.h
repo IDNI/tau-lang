@@ -12,6 +12,8 @@
 #include <vector>
 
 #include "api.h"
+#include "bounded_call.h"
+#include "ltl_self_check.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "api"
@@ -188,16 +190,31 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	// its own that keeps the flag (time_budget_handled). What the question
 	// left in the caches was computed from the missing answer, so they are
 	// emptied; no reference into one is held between two questions.
+	// A question without an answer leaves in `why` what stopped it: the
+	// limit that ran out, named as its own error names it, or the error of
+	// the question, whose report no print shows; the warning that reads
+	// the missing answer says it.
+	std::string why;
 	auto ask = [&](auto&& question) {
 		using value_t = std::remove_cvref_t<decltype(question().value())>;
 		std::optional<value_t> answer;
+		why.clear();
 		time_budget_handled budget;
 		auto a = question();
-		if (budget.ran_out()) tree<node>::clear_caches();
-		else if (a.has_value()) answer = a.value();
+		if (budget.ran_out()) {
+			why = time_budget_exhausted();
+			tree<node>::clear_caches();
+		} else if (a.has_value()) answer = a.value();
+		else {
+			why = self_check_detail::failure_text(a.report());
+			if (why.empty())
+				why = "the check ended without an answer or an error";
+			else why = "the check failed: " + why;
+		}
 		checked.append(std::move(a).report());
 		return answer;
 	};
+	auto because = [&] { return why.empty() ? std::string{} : ": " + why; };
 	for (const auto& c : checks) {
 		// reached: some trace of the specification has a step where the
 		// operation's case holds and its atom is true there, so the
@@ -212,7 +229,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		// undecided: the operation may be reached
 		if (!hit) {
 			r.warning("overflow: " + c.what + ", and whether a run of the "
-				"specification reaches it could not be decided",
+				"specification reaches it could not be decided"
+				+ because(),
 				{{ label::value, truncate_for_message(c.text) }});
 			continue;
 		}
@@ -225,7 +243,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 					tau::build_wff_always(tau::build_wff_neg(c.hit)))); });
 			who = !avoided
 				? "; whether a controller can avoid it could not be "
-					"decided"
+					"decided" + because()
 				: *avoided ? "; a controller can avoid it"
 				: "; the inputs can force it on every controller";
 		}
