@@ -402,6 +402,35 @@ add_repl_test(normalize_cmd-fp_call_open_past_its_fixed_index_rule
 	"f[0](x) := T. f[n](x) := f[n-1](x) && u[n-1](x). u[0](x) := T. normalize f(x)"
 	"no rule of the recurrence applies to a call it makes[^\r\n]*u\\[" NO_FAIL_REGEX
 	TIMEOUT 120)
+# A call whose body cannot be built is no match at that call only. With
+# f[n](x) := f[n-2](x) and only f[0] defined, f[1](y) has no value (f[-1]),
+# and it used to stop the rule for the whole formula in every round: f[4](y)
+# was left unexpanded beside it. f[4](y) is y, so f[4](y) = y is T, in either
+# order of the two calls.
+add_repl_test(normalize_cmd-failed_body_is_no_match_only_there
+	"f[0](x) := x. f[n](x) := f[n-2](x). normalize f[1](y) = 0 || f[4](y) = y"
+	"%1[^:\r\n]*: T[\r\n]" TIMEOUT 60)
+add_repl_test(normalize_cmd-failed_body_is_no_match_only_there_after
+	"f[0](x) := x. f[n](x) := f[n-2](x). normalize f[4](y) = y || f[1](y) = 0"
+	"%1[^:\r\n]*: T[\r\n]" TIMEOUT 60)
+# The same with a predicate: p[4](y) is y = 0, and p[1](y) is left as it is.
+add_repl_test(normalize_cmd-failed_body_is_no_match_only_there_predicate
+	"p[0](x) := x = 0. p[n](x) := p[n-2](x). normalize p[1](y) || !p[4](y) || y = 0"
+	"%1[^:\r\n]*: T[\r\n]" TIMEOUT 60)
+add_repl_test(normalize_cmd-failed_body_is_no_match_only_there_predicate_after
+	"p[0](x) := x = 0. p[n](x) := p[n-2](x). normalize !p[4](y) || y = 0 || p[1](y)"
+	"%1[^:\r\n]*: T[\r\n]" TIMEOUT 60)
+add_repl_test(normalize_cmd-failed_body_expands_the_other_call
+	"p[0](x) := x = 0. p[n](x) := p[n-2](x). normalize p[1](y) || p[4](y)"
+	"%1[^:\r\n]*: [^\r\n]*p\\[1\\]\\(y\\)"
+	FAIL_REGEX "%[0-9]+[^:\r\n]*: [^\r\n]*p\\[4\\]|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	TIMEOUT 60)
+add_repl_test(normalize_cmd-failed_body_expands_the_other_call_after
+	"p[0](x) := x = 0. p[n](x) := p[n-2](x). normalize p[4](y) || p[1](y)"
+	"%1[^:\r\n]*: [^\r\n]*p\\[1\\]\\(y\\)"
+	FAIL_REGEX "%[0-9]+[^:\r\n]*: [^\r\n]*p\\[4\\]|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	TIMEOUT 60)
+
 # A relation that selects its rule by its arguments, called with constants
 # that run through 32 values: a loop of period 32, so the fallback T.
 set(_fp_cycle5 "r[0]({0}:bv[5]) := T. r[0](x:bv[5]) := F. r[n](x:bv[5]) := r[n-1](x + {1}:bv[5])")

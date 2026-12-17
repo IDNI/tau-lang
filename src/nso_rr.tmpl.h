@@ -189,8 +189,12 @@ struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
 		if (tau::get(r.second->get()).find_top(is<node, tau::variable>))
 			free_names = replacement_names<node>(r.second->get());
 	}
+	// A call whose body cannot be built (a shift below index zero) is
+	// no match at that call only. The parser's matcher would return
+	// false there, which ends the whole traversal and drops every
+	// rewrite this rule made elsewhere in the formula.
 	bool operator()(tref m) {
-		if ((!binds && free_names.empty()) || this->changes.contains(m)
+		if (this->changes.contains(m)
 			|| !may_match<node>(rule.first->get(), m, &this->changes, true))
 			return base::operator()(m);
 		subtree_map<node, tref> env;
@@ -198,7 +202,18 @@ struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
 			return base::operator()(m);
 		tref body = binds ? prepare_body(env) : rule.second->get();
 		tref result = rewriter::replace<node>(body, env);
-		if (!result) return false;
+		if (!result) {
+			// Rebuild m from its children, as the parser's matcher
+			// does when nothing matches.
+			const auto& t = tau::get(m);
+			trefs ch;
+			for (tref c : t.children())
+				ch.push_back(idni::get_cached<node>(c, this->changes));
+			tref rebuilt = lcrs_tree<node>::get(t.value, ch);
+			if (!rebuilt) return false;
+			this->changes[m] = rebuilt;
+			return true;
+		}
 		if (!free_names.empty()) {
 			auto names = inserted_names(body, env, result);
 			if (!names.empty()) inserted.emplace(m, std::move(names));
