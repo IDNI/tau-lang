@@ -7686,6 +7686,64 @@ result<typename interpreter<node>::update_plan>
 			update_plan plan = make_update_plan(std::move(ubt),
 				std::move(parts), std::move(uf), std::move(opened.value()),
 				TAU_TO_STR(clause));
+			// A strategy with state starts in its initial state at the
+			// revision step, as one of a specification starts at step 0
+			// (make_interpreter): the steps before its G body applies,
+			// as many as the lookback of the parts, get the fixed-time
+			// warm-up that starts the machine and takes one transition
+			// per step, moved from step 0 to the revision step. Its
+			// state bits at the steps before the revision are never
+			// read: the warm-up reads none before its first step, and
+			// the G body reads them from its first step after it.
+			if (states > 1) {
+				report started_rep;
+				bool started = false;
+				if constexpr (pack_can_host_bool<node>()) {
+					trefs io_vars;
+					for (const htrefs& ubt_part : plan.ubt_ctn)
+						for (const htref& ubt_alt : ubt_part) {
+							trefs vs = tau::get(ubt_alt->get())
+								.select_top(is_child<node,
+									tau::io_var>);
+							io_vars.insert(io_vars.end(),
+								vs.begin(), vs.end());
+						}
+					const int_t warmup_steps =
+						::idni::tau_lang::get_max_shift<node>(io_vars);
+					if (warmup_steps >= 1) {
+						auto warm = ::idni::tau_lang::
+							encode_mealy_warmup<node>(*sol,
+								::idni::tau_lang::mealy_state_bits(
+									states), warmup_steps);
+						tref warm_fm = warm.has_value()
+							? warm.value() : nullptr;
+						started_rep = std::move(warm).report();
+						if (warm_fm) {
+							warm_fm = shift_const_io_vars_in_fm<node>(
+								warm_fm, tau::get(warm_fm).select_top(
+									is_child<node, tau::io_var>),
+								time_point);
+							plan.ubt_ctn.push_back(htrefs{
+								tree<node>::geth(warm_fm) });
+							// never revised, so no representative
+							plan.spec.emplace_back(htrefs{
+								tree<node>::geth(warm_fm) }, nullptr);
+							plan.strategy_start = (int_t)time_point;
+							started = true;
+						}
+					}
+				}
+				if (!started) {
+					if (!started_rep.has_error())
+						started_rep.error(code::unsupported_operation,
+							"the strategy of the revised specification "
+							"has state, and its initial state cannot "
+							"be fixed at the revision step");
+					failures.emplace_back(alt, std::move(started_rep));
+					return std::nullopt;
+				}
+				r.append(std::move(started_rep));
+			}
 			plan.provider = std::make_shared<solve_step_provider<node>>();
 			plan.solution = std::move(sol);
 			r.append(std::move(normalized_rep));
@@ -7875,12 +7933,22 @@ result<typename interpreter<node>::update_plan>
 			"not refute the revision";
 		if (full.has_value() && !next && !unrealizable) {
 			auto [safety_fm, sol, aux] = std::move(full.value());
-			// A strategy with state or with past-operator anchors
-			// starts at step 0, which a revision does not replay.
-			const bool from_step_zero = !aux.empty()
-				|| (sol && sol->aut.num_states > 1);
-			if (safety_fm && from_step_zero)
-				reason = "the available strategy needs to start at step 0";
+			// A strategy with state starts in its initial state at the
+			// revision step (safety_plan). Its state bits are streams of
+			// their own: a candidate that names a state stream of a
+			// strategy the run played before would share them. The
+			// anchors of past operators are seeded at step 0 only.
+			const bool stateful = sol && sol->aut.num_states > 1;
+			const bool names_state = stateful
+				&& ::idni::tau_lang::mentions_ltl_state_var<node>(rebased);
+			const bool from_step_zero = !aux.empty() || names_state;
+			if (safety_fm && !aux.empty())
+				reason = "the available strategy anchors past operators "
+					"at step 0, and a revision does not replay step 0";
+			else if (safety_fm && names_state)
+				reason = "the revised specification names the state "
+					"streams of a strategy, which the strategy with "
+					"state found for it would also use";
 			else if (safety_fm && comp)
 				reason = "a compositional run requires a data game strategy";
 			// a compositional run plays data-game strategies only
@@ -8251,6 +8319,7 @@ result<bool> interpreter<node>::update(tref update) {
 		provider_ = std::move(plan->provider);
 		cached_solution = std::move(plan->solution);
 		cached_solution_stale_ = false;
+		strategy_start_ = plan->strategy_start;
 		compute_lookback_and_initial();
 		return r.with_assert_check_value(true);
 	}
@@ -8968,6 +9037,16 @@ tref interpreter<node>::with_played_values(tref fm) const {
 template <NodeType node>
 result<void> interpreter<node>::reset() {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	// The warm-up of a strategy with state that a revision started is
+	// fixed at the revision step (plan_data_game_update): from step 0 the
+	// G body would read a state the machine never took. Nothing changes.
+	if (strategy_start_ > 0) {
+		result<void> refused;
+		return refused.with_error(code::unsupported_operation,
+			"reset cannot restart the strategy with state that a "
+			"revision started at step " + std::to_string(strategy_start_)
+			+ "; the run is left as it is");
+	}
 	auto clear_snapshot = [&]() {
 		memory.clear();
 		history_.clear();
@@ -9218,7 +9297,9 @@ result<size_t> interpreter<node>::current_state() const {
 	// At t=0 (no step yet committed), the encoding leaves the initial
 	// state unpinned — any valid code satisfies it, and none is
 	// distinguished. Report the HOA-declared initial_state in this case.
-	if (time_point == 0)
+	// So too before the first step of a machine a revision started: the
+	// state bits before it belong to no step of this machine.
+	if (time_point == 0 || (int_t)time_point <= strategy_start_)
 		return r.with_assert_check_value(cached_solution->aut.initial_state);
 
 	// Read the bits at the most-recently committed step. `memory` holds
