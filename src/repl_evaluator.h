@@ -369,6 +369,12 @@ private:
 	/// folded, so that `lgrs x = x` keeps its variable.
 	/// @return The argument as applied, or nullptr after an error.
 	tref solver_cmd_arg(const tt& n, bool as_written = false) const;
+	/// @brief Report that @p value, the argument of the `solve` or `lgrs`
+	/// command @p n (named @p cmd), is a term where a formula is needed,
+	/// naming the argument as parsed.
+	/// @return Whether @p value is a term, and so was reported.
+	bool reject_term_argument(const tt& n, tref value,
+		std::string_view cmd) const;
 	/// @brief Print the solution @p res of @p value, "no solution" when
 	/// unsat is its only error, or the error.
 	void print_solver_result(result<subtree_map<node, tref>>& res,
