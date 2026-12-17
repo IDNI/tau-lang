@@ -274,8 +274,10 @@ result<bool> has_no_boolean_combs_of_models(tref n);
  * @param n Non-temporal formula to test (must not contain `always`/`sometimes`).
  * @return `true` if satisfiable, `false` if not; an error (UNKNOWN,
  * `code::solver_error`) when normalization leaves the closed formula
- * undecided, `internal_error` when normalization fails, `invalid_argument`
- * for a null @p n.
+ * undecided, the user's `not_found` error of `refuse_unresolved_calls`
+ * when what it leaves holds a call no definition applies to,
+ * `internal_error` when normalization fails, `invalid_argument` for a
+ * null @p n.
  *
  * @par Example
  * @code{.cpp}
@@ -300,7 +302,9 @@ result<bool> is_non_temp_nso_satisfiable(tref n);
  * `always`/`sometimes`).
  * @return `true` if the formula is unsatisfiable, `false` if it is
  * satisfiable; an error (UNKNOWN, `code::solver_error`) when normalization
- * leaves it undecided, `internal_error` when normalization fails,
+ * leaves it undecided, the user's `not_found` error of
+ * `refuse_unresolved_calls` when what it leaves holds a call no definition
+ * applies to, `internal_error` when normalization fails,
  * `invalid_argument` for a null @p n.
  *
  * @par Example
@@ -401,8 +405,9 @@ result<bool> are_nso_equivalent(tref n1, tref n2);
  * @param n2 Consequent formula; must not be null.
  * @return `true` if `n1 => n2` is valid, `false` if not; an error
  * (UNKNOWN, `code::solver_error`) when normalization leaves an implication
- * undecided, `internal_error` when it fails, `invalid_argument` for a null
- * argument.
+ * undecided, the user's `not_found` error of `refuse_unresolved_calls`
+ * when what it leaves holds a call no definition applies to,
+ * `internal_error` when it fails, `invalid_argument` for a null argument.
  *
  * @par Example
  * @code{.cpp}

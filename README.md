@@ -2480,10 +2480,12 @@ A verdict that cannot be decided is reported as UNKNOWN (an error, never a T
 or F answer). This covers a backend failure, a resource cap that gave up, an
 `E` over inputs whose path formula holds a past operator, or whose tableau
 exceeds `ltl-ctl-star-tableau-max-states`, in the CTL\* fragment, and a closed formula that normalization
-leaves undecided, such as a functional quantifier over a function reference (see
-[Boolean functions](#boolean-functions)). When one disjunct of a formula is
-satisfiable, the answer is still decided, even if another disjunct is
-undecided. The node table for `sbf` decision diagrams grows as needed.
+leaves undecided. A call of a function or predicate that no definition applies
+to is not undecided but the user's error, which every decision gives before
+it decides anything (see [Functions and predicates](#functions-and-predicates)).
+When one disjunct of a formula is satisfiable, the answer is still decided,
+even if another disjunct is undecided. The node table for `sbf` decision
+diagrams grows as needed.
 The memory limit of the command, when set, also applies while building the diagram.
 
 ### Execution
@@ -2565,9 +2567,10 @@ expansion: `fex x f` becomes `f[x:=0] | f[x:=1]` and `fall x f` becomes
 quantifier as an atomic term. Over bitvectors the solver decides such a term bit
 by bit: bit `i` of `fex x f` is 1 when some value of `x` makes bit `i` of `f` 1,
 and bit `i` of `fall x f` is 1 when every value does. So `(fex x (x + y:bv[4])) = 0`
-is unsatisfiable, since `x + y` takes every value as `x` does. A function
-reference left in the body is not decided, and a closed formula over it is
-reported as UNKNOWN,
+is unsatisfiable, since `x + y` takes every value as `x` does. A decision
+applies the definitions first, so a function reference still in the body
+calls a function that no definition applies to, and the decision refuses it
+(see [Functions and predicates](#functions-and-predicates)),
 * the conjunction operator `&` may be omitted between two operands, so `x y`,
 and with `charvar` on (the default) `xy`, is the same as `x & y`,
 * `function` is the non-terminal symbol used to incorporate function definitions (see the subsection
@@ -3396,6 +3399,18 @@ relative indices applies, then the head whose arguments hold the larger
 pattern (more symbols other than parameters, and each repeated use of a
 parameter), and on a tie the one defined first, as for `h(0, y)` and
 `h(x, 0)` on `h(0, 0)`.
+
+A call that no definition applies to, such as a call of a name with no
+definition, has no meaning. Every command that decides a formula (`sat`,
+`unsat`, `valid`, `solve`, `lgrs`, `realizable`, `unrealizable`,
+`unrealizable_core`, `explain`, `ltl`, `run`, `tau gen` and `tau compile`, and
+the API's decisions, revisions and preferences) refuses it with
+`unresolved function or predicate symbol: no definition applies to it`,
+naming the call, before it decides anything:
+`realizable G (i1[t]:bv[8] = 1 -> F q(o1[t]:bv[8]))` gives that error for
+`q(o1[t]:bv[8])`. The transformations (`normalize`, `qelim` and the normal
+forms) keep the call as it is, since a definition given later may still
+apply to it.
 
 Furthermore, it is supported to define a function or a predicate by means of a
 recurrence relations. Let's see a small example for such a function definition:
