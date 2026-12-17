@@ -4,9 +4,6 @@ include(add_repl_test)
 # Every demo runs to its end with no report it does not ask for.
 #
 
-# 7.4 runs without an LLM key, so UNKNOWN is part of its output.
-set(TAU_DEMOS_SHOWING_UNKNOWN demo_7.4-nlang)
-
 # A demo stops at its first error (--error-quits), except one that shows an
 # error on purpose: a refusal it explains (a relative offset no head binds,
 # lgrs of arithmetic, min of sbf, a bv width past its cap, a definition typed
@@ -40,10 +37,9 @@ foreach(_demo ${_demos})
 			list(APPEND _requires ${_ba})
 		endif()
 	endforeach()
-	set(_fail "Unknown option|Syntax Error|Found temporal quantifier")
-	if(NOT _name IN_LIST TAU_DEMOS_SHOWING_UNKNOWN)
-		string(APPEND _fail "|UNKNOWN")
-	endif()
+	# no demo answers UNKNOWN: 7.4, run without an LLM key, says that the
+	# key is missing
+	set(_fail "Unknown option|Syntax Error|Found temporal quantifier|UNKNOWN")
 	set(_options "")
 	if(NOT _name IN_LIST TAU_DEMOS_SHOWING_ERRORS)
 		set(_options " --error-quits")

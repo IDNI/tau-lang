@@ -267,4 +267,14 @@ std::string llm_extract_text(llm_provider provider,
 		? extract_anthropic(reply, why) : extract_openai(reply, why);
 }
 
+bool llm_reply_cut_at_max_tokens(llm_provider provider,
+	const std::string& response)
+{
+	if (provider != llm_provider::anthropic) return false;
+	auto parsed = json::parse(response);
+	if (parsed.has_error() || !parsed.has_value()) return false;
+	const std::string* stop = string_member(parsed.value(), "stop_reason");
+	return stop && *stop == "max_tokens";
+}
+
 } // namespace idni::tau_lang

@@ -122,6 +122,12 @@ llm_http_request llm_build_request(const llm_config& cfg,
 std::string llm_extract_text(llm_provider provider,
 	const std::string& response, std::string* why = nullptr);
 
+/// Whether @p response is a reply cut at `max_tokens`, the limit
+/// `nlang-max-tokens` sets: an anthropic reply whose stop_reason says so.
+/// An openai request names no such limit, so its replies never are.
+bool llm_reply_cut_at_max_tokens(llm_provider provider,
+	const std::string& response);
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__NLANG__NLANG_LLM_H__
