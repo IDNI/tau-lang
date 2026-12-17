@@ -72,15 +72,16 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 	}
 
 	// A declared type is a new name (README, "Aliases"): the name of a base
-	// type would change what every annotation with that name means.
+	// type would change what every annotation with that name means. Core
+	// also reserves nat and untyped, which no pack descriptor lists, so the
+	// check asks the pack together with the reserved names.
 	for (size_t name_sid : order)
-		for (std::string_view base : node::ba::type_names())
-			if (dict(name_sid) == base) {
-				r.error(code::type_error,
-					"a type cannot be declared with the name of a base type",
-					{{label::name, dict(name_sid)}});
-				return r;
-			}
+		if (pack_owns_ba_type_name<node>(dict(name_sid))) {
+			r.error(code::type_error,
+				"a type cannot be declared with the name of a base type",
+				{{label::name, dict(name_sid)}});
+			return r;
+		}
 
 	adt_registry<node> reg;
 	reg.declares_locally_ = declares_locally;
