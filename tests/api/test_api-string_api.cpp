@@ -1551,10 +1551,21 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 		CHECK(tau_api::realizable(spec).value_or(false));
 	}
 
-	TEST_CASE_FIXTURE(api_fixture, "pnf reports that it is not implemented") {
+	TEST_CASE_FIXTURE(api_fixture, "pnf moves a quantifier to the front") {
 		auto a = tau_api::pnf("(ex x x = 0) && y = 0");
-		CHECK(!a.has_value());
-		CHECK(report_has_code(a.report(), code::unsupported_operation));
+		REQUIRE(a.has_value());
+		CHECK(a.value().starts_with("ex "));
+		auto eq = tau_api::valid("((ex x x = 0) && y = 0) <-> ("
+			+ a.value() + ")");
+		REQUIRE(eq.has_value());
+		CHECK(eq.value());
+		auto b = tau_api::pnf("always (ex x (x = o1[t] && x != i1[t]))");
+		CHECK(!b.has_value());
+		CHECK(report_has_code(b.report(), code::unsupported_operation));
+		// moving ex x over sometimes would read it as always sometimes
+		auto c = tau_api::pnf("(ex x x != y) && sometimes o1[t] = 0");
+		CHECK(!c.has_value());
+		CHECK(report_has_code(c.report(), code::unsupported_operation));
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "the geth parsers name what they parse") {
