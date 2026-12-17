@@ -747,6 +747,20 @@ program_set_verdict(symmetric_difference_of_a_set_with_itself
 	"realizable ${_copy} ^ ${_copy}" F)
 program_set_verdict(symmetric_difference_of_disjoint_sets
 	"realizable ${_copy} ^ ${_zero}" T)
+# A symmetric difference over inputs is decided as the intersections of
+# `(a & b') | (a' & b)`, each alone, as a union is. `(copy | zero) ^ copy` is
+# `zero & copy'`, and the program that always outputs 0 is in it: T.
+# Compiled whole, the membership bits of both literals in both polarities
+# made one game that gave no verdict in a minute.
+add_repl_test(program_set-symmetric_difference_with_a_union_operand
+	"sat (${_copy} | ${_zero}) ^ ${_copy} != 0" ": T\n" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F|limit" TIMEOUT 30
+	REQUIRES ltlsynt sbf)
+# control: the same set written as an intersection keeps its T
+add_repl_test(program_set-intersection_equal_to_that_symmetric_difference
+	"sat (${_copy} | ${_zero}) & ${_copy}' != 0" ": T\n" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F|limit" TIMEOUT 30
+	REQUIRES ltlsynt sbf)
 
 # A union is decided by the intersections of its normal form, each alone:
 # T at the first nonempty one, F when each is empty. Two gates read the

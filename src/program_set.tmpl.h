@@ -271,6 +271,21 @@ std::vector<program_set_expr<node>> program_set_intersections(
 	using expr = program_set_expr<node>;
 	using kind = typename expr::kind;
 	using parts = std::optional<std::vector<expr>>;
+	// The parts of the union and of the intersection of two operands
+	// split already, or nullopt past @p max.
+	auto join = [&](parts a, parts b) -> parts {
+		if (!a || !b || a->size() + b->size() > max) return std::nullopt;
+		for (auto& p : *b) a->push_back(std::move(p));
+		return a;
+	};
+	auto meet = [&](const parts& a, const parts& b) -> parts {
+		if (!a || !b || a->size() * b->size() > max) return std::nullopt;
+		std::vector<expr> out;
+		for (const auto& p : *a)
+			for (const auto& q : *b)
+				out.push_back(expr::intersection(p, q));
+		return out;
+	};
 	// The complements stand at the literals once the expression is in
 	// NNF, where De Morgan has turned the complement of a union into an
 	// intersection of complements: a complement is never distributed
@@ -283,23 +298,35 @@ std::vector<program_set_expr<node>> program_set_intersections(
 		case kind::set_union: {
 			parts a = split(x.args[0]);
 			if (!a) return std::nullopt;
-			parts b = split(x.args[1]);
-			if (!b || a->size() + b->size() > max) return std::nullopt;
-			for (auto& p : *b) a->push_back(std::move(p));
-			return a;
+			return join(std::move(a), split(x.args[1]));
 		}
 		case kind::intersection: {
 			parts a = split(x.args[0]);
 			if (!a) return std::nullopt;
-			parts b = split(x.args[1]);
-			if (!b || a->size() * b->size() > max) return std::nullopt;
-			std::vector<expr> out;
-			for (const auto& p : *a)
-				for (const auto& q : *b)
-					out.push_back(expr::intersection(p, q));
-			return out;
+			return meet(a, split(x.args[1]));
 		}
-		case kind::symmetric_difference: return std::nullopt;
+		case kind::symmetric_difference: {
+			// `a ^ b` is `(a & b') | (a' & b)`. Compiled whole, its
+			// membership bits put both polarities of every literal into
+			// one game, which with a union under `^` gave no verdict in
+			// a minute where each part alone takes seconds: the parts are
+			// decided alone, as a union's are. The operands are copied
+			// into both sides, so a chain passes @p max after a few
+			// levels and is compiled whole, in the time of its distinct
+			// literals.
+			parts a = split(x.args[0]);
+			if (!a) return std::nullopt;
+			parts b = split(x.args[1]);
+			if (!b) return std::nullopt;
+			parts na = split(nnf_program_set<node>(
+				expr::complement(x.args[0])));
+			if (!na) return std::nullopt;
+			parts nb = split(nnf_program_set<node>(
+				expr::complement(x.args[1])));
+			parts left = meet(a, nb);
+			if (!left) return std::nullopt;
+			return join(std::move(left), meet(na, b));
+		}
 		}
 		return std::nullopt;
 	};

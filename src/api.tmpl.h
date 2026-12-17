@@ -2943,7 +2943,11 @@ result<bool> api<node>::program_set_realizable(
 		// selector. The whole expression is compiled first, so that a
 		// literal it refuses is refused whichever part would decide.
 		// A part is compiled over the inputs of the whole: its programs
-		// read them all, and a complement predicts each of them.
+		// read them all, and a complement predicts each of them. A
+		// symmetric difference over inputs, compiled to membership bits
+		// that put both polarities of every literal into one game, is
+		// split the same way, as `(a & b') | (a' & b)`, while its parts
+		// are few.
 		auto decide_part = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
@@ -2955,7 +2959,9 @@ result<bool> api<node>::program_set_realizable(
 			if (!v) return pr;
 			return pr.with_assert_check_value(*v);
 		};
-		if (!compiled.selectors.empty()) {
+		if (!compiled.selectors.empty()
+			|| !compiled.memberships.empty())
+		{
 			auto parts = program_set_intersections<node>(expr,
 				program_set_max_intersections);
 			LOG_DEBUG << "Program-set union split into intersections: "
