@@ -68,6 +68,12 @@ add_tlsf_glued_test(operator_touches_name_left names_glued_left.tlsf
 	"line 12, column 19: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
 add_tlsf_glued_test(operator_touches_name_right names_glued_right.tlsf
 	"line 12, column 20: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
+# Directly in a block, `aU b;` and `a Ub;` also read as two formulas without
+# their ';': the glued operator is still the error named.
+add_tlsf_glued_test(operator_touches_name_in_block_left names_glued_block_left.tlsf
+	"line 12, column 16: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
+add_tlsf_glued_test(operator_touches_name_in_block_right names_glued_block_right.tlsf
+	"line 12, column 17: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
 # A parenthesis or a comment beside the letter keeps the operator
 add_raw_repl_test(tlsf_import-operator_beside_parenthesis_or_comment
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { G ((r)U(g)); r U/* c */g; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"

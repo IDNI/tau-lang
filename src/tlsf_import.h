@@ -323,8 +323,46 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 					at + "missing ';' after the signal " + a,
 					{{label::name, a}});
 			}
-			if (nt_of(b) == nt::bare_fm) return r.with_error(
-				code::parse_error, at + "missing ';' between two formulas");
+			if (nt_of(b) == nt::bare_fm) {
+				// `aU b` or `a Ub` in a block also reads as two formulas
+				// without their ';': an operator letter glued to a name
+				// at the gap is the glued operator, not a missing ';'
+				auto name_char = [](char c) {
+					return std::isalnum(static_cast<unsigned char>(c))
+						|| c == '_';
+				};
+				auto op = [](char c) {
+					return c == 'U' || c == 'R' || c == 'W'; };
+				size_t g = text.size();
+				if (end >= 2 && end <= text.size() && op(text[end - 1])
+					&& name_char(text[end - 2]))
+						g = end - 1;
+				else {
+					size_t k = end;
+					while (k < text.size() && std::isspace(
+						static_cast<unsigned char>(text[k]))) ++k;
+					if (k + 1 < text.size() && op(text[k])
+						&& name_char(text[k + 1]))
+							g = k;
+				}
+				if (g < text.size()) {
+					const size_t bol = g == 0 ? std::string::npos
+						: text.rfind('\n', g - 1);
+					const size_t line = 1 + static_cast<size_t>(
+						std::count(text.begin(), text.begin()
+							+ static_cast<std::ptrdiff_t>(g), '\n'));
+					const size_t col = bol == std::string::npos
+						? g + 1 : g - bol;
+					return r.with_error(code::parse_error, "line "
+						+ std::to_string(line) + ", column "
+						+ std::to_string(col) + ": the operator "
+						+ text[g] + " touches a name, and TLSF "
+						"reads letters and digits side by side as one "
+						"name");
+				}
+				return r.with_error(code::parse_error,
+					at + "missing ';' between two formulas");
+			}
 			return r.with_error(code::parse_error,
 				at + "missing ';' after the last formula of a section");
 		}
