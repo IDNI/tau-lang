@@ -736,6 +736,18 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// read() refuses such an input and asks for another; the run goes on.
 	result<bool> check_input_constants(tref as_written) const;
 
+	/// @brief Whether @p typed gives each stream of the run the type the
+	/// run gives it: a code::type_error naming the first stream it types
+	/// otherwise and both types, where @p where names @p typed.
+	result<bool> check_stream_types(tref typed, std::string_view where) const;
+
+	/// @brief check_stream_types on the tau-typed input @p line of a
+	/// stream of type @p type, typed by itself as an update is: a stream
+	/// it names without a type is tau. read() refuses an input it fails
+	/// and asks for another; the run goes on.
+	result<bool> check_input_stream_types(const std::string& line,
+		size_t type) const;
+
 	/// @brief The value of the tau-typed input whose text as written is
 	/// @p as_written, when a local definition of it, a `{ }` block of it
 	/// or a definition of the session it calls reads a constant the run

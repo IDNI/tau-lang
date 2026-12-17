@@ -84,6 +84,61 @@ add_multiline_repl_test(interpreter_paths-update_merges_spec_parts
 	STDIN "run 4 steps G(u[t] = i1[t] && o1[t] = 0 && o2[t] = 1).\\nF.\\nalways o1[t] = o2[t].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed")
 
+# The rule of the README's pointwise revision: an update is typed by itself,
+# so a stream it names without a type is tau. On a run that types o1 as sbf,
+# the update o1[t] = 1 is a type error naming o1 and both types: the input is
+# refused, the step asks for it again, and the run goes on with o1 at 0.
+set(_ip_o1_input_refused "annotate the stream with the run's type \\(value=o1:tau in the input, o1:sbf in the run\\)")
+add_multiline_repl_test(interpreter_paths-update_untyped_stream_of_other_type_refused
+	"${_ip_o1_input_refused}.*o1\\[2\\] := 0"
+	STDIN "run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nalways o1[t] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|o1\\[[0-2]\\] := 1|Assertion|Aborted" TIMEOUT 120)
+# annotated with another type: the input is typed by itself too, and is
+# refused with the same type error
+add_multiline_repl_test(interpreter_paths-update_annotated_stream_of_other_type_refused
+	"${_ip_o1_input_refused}.*o1\\[2\\] := 0"
+	STDIN "run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nalways o1[t]:tau = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|o1\\[[0-2]\\] := 1|Incompatible type information|Assertion|Aborted" TIMEOUT 120)
+# annotated with the run's type, the update is applied
+add_multiline_repl_test(interpreter_paths-update_annotated_stream_of_run_type_applied
+	"Updated specification.*o1\\[2\\] := 1"
+	STDIN "run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nalways o1[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "another type than the run|Failed to read step input|Assertion|Aborted" TIMEOUT 120)
+# A constant of type tau is a specification of its own, typed by itself:
+# the o1 of the constant below is tau, while the run's is sbf. The update it
+# writes on u at each step is declined with the type error, as a warning,
+# and the run goes on with o1 at 0: without an input, with one, and before
+# the pause of a run without a step budget.
+set(_ip_o1_refused "annotate the stream with the run's type \\(value=o1:tau in the update, o1:sbf in the run\\)")
+add_multiline_repl_test(interpreter_paths-spec_update_of_other_type_refused_without_input
+	"${_ip_o1_refused}.*o1\\[2\\] := 0"
+	STDIN "disable benchmarks\\nrun 3 steps always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted" TIMEOUT 120)
+add_multiline_repl_test(interpreter_paths-spec_update_of_other_type_refused_run_with_input
+	"${_ip_o1_refused}.*o1\\[1\\] := 1.*${_ip_o1_refused}.*o1\\[2\\] := 0"
+	STDIN "disable benchmarks\\nrun 3 steps always (o1[t]:sbf = i2[t]:sbf && u[t] = { always o1[t] = 1 }:tau).\\n0\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted" TIMEOUT 120)
+add_multiline_repl_test(interpreter_paths-spec_update_of_other_type_refused_before_pause
+	"o1\\[0\\] := 0[^~]*o1:tau in the update, o1:sbf in the run[^~]*continue\\?"
+	STDIN "disable benchmarks\\nrun always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted" TIMEOUT 120)
+# The constant is typed by itself whatever the session holds: after a line
+# that typed o1 as sbf, and beside a declaration of o1, which types the
+# run's o1 only (cli-spec_file_tau_constant_typed_by_itself_*).
+add_multiline_repl_test(interpreter_paths-spec_update_typed_by_itself_after_a_line_typing_its_stream
+	"${_ip_o1_refused}.*o1\\[1\\] := 0"
+	STDIN "disable benchmarks\\nsat always o1[t]:sbf = 0.\\nrun 2 steps always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted" TIMEOUT 120)
+add_multiline_repl_test(interpreter_paths-spec_update_typed_by_itself_beside_a_declaration
+	"${_ip_o1_refused}.*o1\\[1\\] := 0"
+	STDIN "disable benchmarks\\no1 : sbf := out console.\\nrun 2 steps always (o1[t] = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted" TIMEOUT 120)
+# with the run's type in the constant, the update is applied
+add_multiline_repl_test(interpreter_paths-spec_update_of_run_type_applied
+	"Updated specification"
+	STDIN "disable benchmarks\\nrun 2 steps always (o1[t]:sbf = 0 && u[t] = { always o1[t]:sbf = 1 }:tau).\\nq\\nq\\n"
+	FAIL_REGEX "another type than the run|Incompatible type information|Assertion|Aborted" TIMEOUT 120)
+
 # A stream the run never had takes 0 at the steps before the revision. The
 # update of step 0 asks o2 = 0 at step 1 and a goal on o2 by step 4; the
 # update G(o2 = o1) of step 1 names o1, new to the run, from step 2 on. No
