@@ -290,8 +290,8 @@ TEST_SUITE("far fixed steps: the run side") {
 		const char* specs[] = {
 			"always (o1[t]:bv[1] = o1[t-1]:bv[1] && o1[40]:bv[1] = 1).",
 			"always (o1[t]:bv[1] = o1[t-1]:bv[1]' && o1[41]:bv[1] = 1).",
-			"always (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = "
-				"o3[t-5]:bv[1] && o1[4]:bv[1] = 1 && o2[45]:bv[1] = 1).",
+			("always (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = "
+				"o3[t-5]:bv[1] && o1[4]:bv[1] = 1 && o2[45]:bv[1] = 1)."),
 		};
 		// The first two specifications fix every output; the third
 		// leaves o1 free but at 4 (and 44), and o3 free but for its
