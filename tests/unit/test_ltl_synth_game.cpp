@@ -885,7 +885,7 @@ TEST_SUITE("[synthesis game: hoa_label::to_dnf]") {
 
 TEST_SUITE("[synthesis game: call_ltlsynt_game]") {
 
-	// ── LS-10: call_ltlsynt_game's input mechanism ───────────────────────
+	// ── call_ltlsynt_game's input mechanism ──────────────────────────────
 	//
 	// `call_ltlsynt` retired inline `--formula="…"` for tempfile +
 	// posix_spawn precisely because a grown formula (a skeleton over many
