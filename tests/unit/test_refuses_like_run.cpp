@@ -270,10 +270,18 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	// warm-up with the marker o__warmup (pin_written_warm_ups). The input
 	// is checked once, as written; the negation is Tau's own. Before: the
 	// refusal of o__warmup, then UNKNOWN. The until holds at step 0 on a
-	// trace with o170 = 1, so its negation is not valid.
+	// trace with o170 = 1, so its negation is not valid. The formula is
+	// read over finite traces, where its clause keeps the start at its
+	// lookback and with it the warm-up: over infinite traces every
+	// statement starts at step 0, and an until beside a read back is
+	// refused there as not supported yet.
 	TEST_CASE("a name Tau generates is no name of the user's"
 		* doctest::skip(!ltlsynt_available()))
 	{
+		const std::string saved_semantics = ltl_semantics_param;
+		struct restore { std::string s; ~restore() {
+			ltl_semantics_param = s; } } restore_semantics{ saved_semantics };
+		ltl_semantics_param = "finite";
 		// as written, as the REPL reads it: the construction hooks would
 		// fold the clause that keeps the warm-up
 		const std::string text = "!((o169[t]:bv[2] = {1}:bv[2]) "

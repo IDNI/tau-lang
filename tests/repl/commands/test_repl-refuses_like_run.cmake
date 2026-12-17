@@ -99,14 +99,18 @@ add_repl_test(refuses_like_run-definition_is_closed
 # input is checked once, as written, and the negation is decided as Tau
 # prepared it. Before: the refusal of o__warmup, then UNKNOWN. The until
 # holds at step 0 on a trace with o2 = 1, so its negation is not valid.
+# The formula is read over finite traces, where its clause keeps the start
+# at its lookback and with it the warm-up: over infinite traces every
+# statement starts at step 0, and an until beside a read back is refused
+# there as not supported yet.
 set(_generated_marker "!((o1[t]:bv[2] = {1}:bv[2]) U ((o2[t]:bv[2] = {1}:bv[2]) && o3[t-1]:bv[2] = o3[t-1]:bv[2]))")
 add_repl_test(refuses_like_run-valid_generated_marker
-	"valid ${_generated_marker}."
+	"set ltl-semantics finite. valid ${_generated_marker}."
 	"\n%1: F\n"
 	FAIL_REGEX "reserved|%1: T|%2: |UNKNOWN|contradicts itself|ssert|Segmentation|Aborted"
 	NO_TRACE REQUIRES ltlsynt bv)
 add_repl_test(refuses_like_run-valid_generated_marker_unchecked
-	"valid ${_generated_marker}."
+	"set ltl-semantics finite. valid ${_generated_marker}."
 	"\n%1: F\n"
 	FAIL_REGEX "reserved|%1: T|%2: |UNKNOWN|contradicts itself|ssert|Segmentation|Aborted"
 	FLAGS --ltl-self-check-steps 0 NO_TRACE REQUIRES ltlsynt bv)

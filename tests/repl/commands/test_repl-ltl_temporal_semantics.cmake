@@ -50,9 +50,11 @@ add_repl_test(ltl_temporal-hoisted_time_constraint_before_clause_start
 add_repl_test(ltl_temporal-hoisted_time_constraint_beside_eventually_lookback
 	"realizable G(([t >= 1] || i1[0] = 0) && F(o1[t-1] = 1))"
 	"not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
-# the instance of the step the clause starts at is asked
+# the instance of the step the clause starts at is asked (every statement
+# starts at step 0, so the clause is written with the forward read, whose
+# shift must not move the time constraint off step 0)
 add_repl_test(ltl_temporal-hoisted_time_constraint_at_clause_start_unrealizable
-	"realizable (G(([t <= 1] -> i1[0] = 0) && o2[t] = o2[t-1])) && (F(o3[t] = 1))"
+	"realizable (G(([t = 0] -> i1[0] = 0) && o2[t+1] = o2[t])) && (F(o3[t] = 1))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 
 # Time constraints under full-LTL operators read the absolute step, through
@@ -220,9 +222,12 @@ add_repl_test(ltl_temporal-ctl_star_two_E_under_always_realizable
 
 # A past operator inside a clause that reads t-1: the clause starts at step 1,
 # so these agree with the same clause without `historically`.
+# Every statement starts at step 0, and a past operator over a read back is
+# refused for now (README, Lookback initialization, rule 8). The first is F
+# whatever o1[t-1] reads at step 0, so it is refused or F, never T.
 add_repl_test(ltl_temporal-historically_in_lookback_clause_two_goals
 	"realizable (always (historically (o1[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1) && (sometimes o1[t]:bv[1] = 0)"
-	": F" REQUIRES ltlsynt bv)
+	"not supported yet|: F" FAIL_REGEX ": T|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-historically_in_lookback_clause_warm_up_goal
 	"realizable (always (historically (o1[t]:bv[1] = i1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1)"
 	"not supported yet" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt bv)
@@ -579,6 +584,10 @@ add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
 # to predict i3. The second formula is the same clause as a revision at
 # step 1 decides it, after i2 = 1 and i3 = 0 at step 0: either i3 is 1 at
 # some step, or it stays 0 and o2 is 1 at every step.
+# Every statement starts at step 0 now, and a past operator over a future
+# operand beside a read back is refused for now (README, Known LTL
+# limitations): each case is refused or T (o2 = 1 at every step meets it
+# whatever i2[t-1] reads at step 0), and the run is refused or plays o2 = 1.
 set(_pof_psi "(i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)")
 set(_pof_clause "G((o2[t]:bv[1] = 1) || !O(${_pof_psi}))")
 set(_pof_lookback "realizable ${_pof_clause}")
@@ -586,7 +595,7 @@ set(_pof_revision "realizable (G (u[t]:tau = i1[t]:tau && o4[t]:bv[1] = i3[t]:bv
 foreach(_case lookback revision)
 	foreach(_mode atoms subformulas hybrid)
 		add_repl_test(ltl_temporal-past_over_future_negated_${_case}_${_mode}
-			"${_pof_${_case}}" "%1: T[\r\n]"
+			"${_pof_${_case}}" "not supported yet|%1: T(\r|\n|$)"
 			FLAGS --ltl-propositions ${_mode} NO_TRACE
 			FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
 			REQUIRES ltlsynt bv)
@@ -596,7 +605,7 @@ endforeach()
 # `O psi` holds while i3 stays 0, and o2 is 1.
 foreach(_mode atoms subformulas hybrid)
 	add_multiline_repl_test(ltl_temporal-past_over_future_negated_run_${_mode}
-		"o2\\[1\\] := 1\n.*o2\\[2\\] := 1"
+		"not supported yet|o2\\[1\\] := 1\n.*o2\\[2\\] := 1"
 		STDIN "run 3 steps ${_pof_clause}.\\n1\\n0\\n0\\n0\\n0\\nq\\n"
 		FLAGS --ltl-propositions ${_mode}
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|not executable|o2\\[[12]\\] := 0"
