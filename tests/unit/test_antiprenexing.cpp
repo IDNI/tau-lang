@@ -6,6 +6,7 @@
 #include "test_Bool_helpers.h"
 #include "normal_forms.h"
 #include "normalizer.h"
+#include "boolean_algebras/bv/heuristics/bv_definitional_elimination.h"
 TEST_SUITE("AntiPrenexBlock") {
 	// Helper: peel the leading ex-quantifier prefix into a block,
 	// innermost variable gets the lowest order index
@@ -1887,6 +1888,16 @@ TEST_SUITE("AntiPrenexBlastingCache") {
 		tref fm = get_nso_rr("ex x (x:bv[4] + { 1 }:bv[4] = y:bv[4]"
 			" && x != z:bv[4]).").value().main->get();
 		REQUIRE( fm != nullptr );
+		// The definitional elimination reads x + 1 = y as the definition
+		// x = y - 1 (ee5818a6e) and drops the binder before any blasting,
+		// under both settings: it is off here, so that the block still
+		// reaches the blaster and the settings still differ.
+		struct defelim_off {
+			bool saved = bv_definitional_elimination;
+			defelim_off() { bv_definitional_elimination = false; }
+			~defelim_off() { bv_definitional_elimination = saved; }
+		} no_defelim;
+		tau::clear_caches();
 
 		// Through the normalizer entry: the bare anti_prenex call no
 		// longer discriminates on this shape (its blast_block declines
@@ -2029,6 +2040,9 @@ TEST_SUITE("AN-7 heterogeneous block guard") {
 // default. Every case restores them through placement_guard.
 TEST_SUITE("BlockPlacementSettings") {
 
+	// The definitional elimination is off in every case: it reads
+	// open_bv's x + 1 = y as the definition x = y - 1 (ee5818a6e) and drops
+	// the binder before the block reaches any placement of the blaster.
 	struct placement_guard {
 		bool pre = preprocessing;
 		preprocess_site site = preprocess_placement;
@@ -2036,7 +2050,12 @@ TEST_SUITE("BlockPlacementSettings") {
 		solver_site solver = solver_placement;
 		size_t depth = max_blast_reentry_depth;
 		size_t rounds = block_max_rounds;
+		bool defelim = bv_definitional_elimination;
+		placement_guard() { bv_definitional_elimination = false; }
+		placement_guard(const placement_guard&) = delete;
+		placement_guard& operator=(const placement_guard&) = delete;
 		~placement_guard() {
+			bv_definitional_elimination = defelim;
 			preprocessing = pre;
 			preprocess_placement = site;
 			preprocess_method = mode;
