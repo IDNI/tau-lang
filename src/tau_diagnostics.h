@@ -349,14 +349,13 @@ inline std::optional<std::string> missing_configuration(const report& rep) {
 /// its cause in the report of @p r: a configuration error when something
 /// the decision needs is missing or not trusted (missing_configuration),
 /// an internal error when a step failed (`code::internal_error`), and
-/// @p undecided for any other cause. The first two are never UNKNOWN.
+/// otherwise the decision's own error, passed on alone, as
+/// pass_on_no_verdict does. None of them is an UNKNOWN of the caller's.
 /// @param r The result of the decision, which holds the cause.
-/// @param undecided The message of a decision left undecided.
 /// @param prefix Put before the message of the first two.
 /// @return @p r with the closing error.
 template <typename T>
-result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
-	const std::string& prefix = {})
+result<T>&& close_without_verdict(result<T>& r, const std::string& prefix = {})
 {
 	const report& rep = r.report();
 	if (missing_configuration(rep))
@@ -365,7 +364,9 @@ result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
 	if (report_has_code(rep, code::internal_error))
 		return r.with_error(code::internal_error, prefix
 			+ std::string(messages::no_verdict_internal));
-	return r.with_error(code::solver_error, undecided);
+	if (r.has_error()) return std::move(r);
+	return r.with_error(code::internal_error,
+		messages::decision_without_verdict_or_error);
 }
 
 /// @brief Keeps out of the print of a route that another route replaced
