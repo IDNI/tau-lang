@@ -3818,10 +3818,17 @@ its condition answers `UNKNOWN`, and a run whose specification keeps such
 a block is refused before its first step. An update whose block reads a
 constant the update brings is declined. Neither is a
 condition given where the part with
-streams reads the constant under a path quantifier `A`/`E` or a semantic
-negation, through a complement or union over inputs, or where the
+streams reads the constant under a path quantifier `A`/`E`, or where the
 constant is of type `qlt` beside a temporal operator over streams: there
-the answer is `UNKNOWN` too. Over finite traces (`ltl-semantics finite`)
+the answer is `UNKNOWN` too. A constant of a type with infinitely many
+values is held as one value fixed at step 0 on every path. A complement
+or union over inputs that reads it is decided when it is nonempty for
+every value (unless one of its sets holds `A`, `E` or `-`), and a semantic
+negation `-ψ` that reads it is replaced by its truth value where that is
+the same at every value: T when ψ is unrealizable, F when ψ is realizable
+for every value. A semantic negation whose truth depends on the value,
+one under a data quantifier, and one over finite traces still answer
+`UNKNOWN`. Over finite traces (`ltl-semantics finite`)
 an always part is kept whole, since the program may end the trace before
 it starts.
 
