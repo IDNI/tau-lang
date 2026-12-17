@@ -187,7 +187,7 @@ inline auto is_bf_bdd_var = [](tref n) {
  * @brief Functor that converts a formula to Ordered Normal Form (ONF) w.r.t. a variable.
  *
  * Assumes the body under the quantifier prefix is already in DNF. For each
- * conjunct it rewrites the bottom-most equality `f = 0` that mentions the
+ * conjunct it rewrites every equality `f = 0` that mentions the
  * variable into the interval `f[var:=0] <= var <= f'[var:=1]`, and every
  * `f != 0` that mentions it into `!(f[var:=0] <= var) || !(var <= f'[var:=1])`,
  * both bounds canonically reduced. A conjunct containing a non-Boolean term

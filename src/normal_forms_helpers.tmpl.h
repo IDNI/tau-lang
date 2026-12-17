@@ -422,8 +422,8 @@ result<tref> onf_wff<node>::operator()(tref n) const {
  * @internal
  * @copydoc onf_wff::onf_subformula
  *
- * Only the bottom-most `bf_eq` is rewritten, and only if it mentions `var`,
- * while every `bf_neq` mentioning `var` is; `norm_trimmed_equation` first
+ * Every `bf_eq` and every `bf_neq` mentioning `var` is rewritten, while
+ * those not mentioning it are left unchanged; `norm_trimmed_equation` first
  * puts each (in)equality into `g = 0` / `g != 0` form, and both interval
  * bounds are canonically reduced after substituting for `var`.
  * @endinternal
@@ -442,7 +442,6 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		return tau::get(el) == tau::get(var);
 	};
 	const auto& t = tau::get(n);
-	tref eq = t.find_bottom(is<node, tau::bf_eq>);
 	subtree_map<node, tref> changes;
 	// Search both operands (not just the LHS) for the target variable, so
 	// "y = x" (variable on the RHS) is transformed the same way as "x = y".
@@ -456,7 +455,9 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 			? std::pair{ b, a } : std::pair{ a, b };
 	};
 	if (points) {
-		if (eq && tau::get(eq).find_top(has_var)) {
+		for (tref eq : t.select_all(is<node, tau::bf_eq>)) {
+			poll_limits();
+			if (!tau::get(eq).find_top(has_var)) continue;
 			auto [k, x] = var_last(tau::get(eq).first(),
 				tau::get(eq).second());
 			changes[eq] = tau::trim(tau::build_bf_interval(k, x, k));
@@ -470,7 +471,9 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		}
 		return r.with_value(rewriter::replace<node>(n, changes));
 	}
-	if (eq && tau::get(eq).find_top(has_var)) {
+	for (tref eq : t.select_all(is<node, tau::bf_eq>)) {
+		poll_limits();
+		if (!tau::get(eq).find_top(has_var)) continue;
 		// Key the replacement by the ORIGINAL (pre-normalization) equation
 		// node, since that is the node that actually occurs as a subtree of
 		// `n`. Keying by the re-normalized node instead is a no-op unless
