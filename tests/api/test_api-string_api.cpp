@@ -897,6 +897,79 @@ TEST_SUITE("Tau API - string - execution") {
 			CHECK(r.value().count(stream_at{ "orev9", 0 }) == 1);
 		CHECK(tau_api::spec_revision(i) == revision);
 	}
+
+	// An uninterpreted constant is one symbol of one type for the whole
+	// run. A revision or a step input that names a constant of the run
+	// with another type, tau when it gives none, is a type error naming
+	// the constant and both types, as for a stream.
+	TEST_CASE("an update naming a constant of the run with another type "
+		"is a type error")
+	{
+		auto maybe_i = tau_api::get_interpreter(
+			"always orev20[t]:sbf = <:crev20>.");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			const std::string text = os.str();
+			const bool ok = !verdict.has_value()
+				&& report_has_code(verdict.report(), code::type_error)
+				&& text.find("<:crev20>:tau in the update, "
+					"<:crev20>:sbf in the run") != std::string::npos;
+			if (!ok) MESSAGE(text);
+			return ok;
+		};
+		for (const std::string psi : { "always orev21[t] = <:crev20>",
+			"always orev21[t]:tau = <:crev20>:tau" })
+		{
+			CAPTURE(psi);
+			CHECK(refused(tau_api::can_extend(i, psi)));
+			CHECK(refused(tau_api::update(i, psi)));
+			CHECK(tau_api::spec_revision(i) == revision);
+			CHECK(tau_api::current_spec(i) == spec);
+		}
+		const std::string typed = "always orev25[t]:sbf = <:crev20>:sbf";
+		CHECK(revision_accepted(tau_api::can_extend(i, typed)));
+		CHECK(revision_accepted(tau_api::update(i, typed)));
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+	}
+
+	TEST_CASE("a step input naming a constant of the run with another type "
+		"is a type error")
+	{
+		auto maybe_i = tau_api::get_interpreter(
+			"always (u[t] = irev22[t] && orev22[t]:sbf = <:crev22>).");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		auto needed = tau_api::get_inputs_for_step(i);
+		REQUIRE(needed.has_value());
+		REQUIRE(needed.value().size() == 1);
+		const stream_at at = needed.value().front();
+		auto step_with = [&](const std::string& value) {
+			std::map<stream_at, std::string> inputs{ { at, value } };
+			return tau_api::step(i, inputs, false);
+		};
+		auto text_of = [](const auto& r) {
+			std::ostringstream os;
+			os << r.report();
+			return os.str();
+		};
+		auto untyped = step_with("always orev23[t] = <:crev22>.");
+		CHECK(!untyped.has_value());
+		CHECK(report_has_code(untyped.report(), code::type_error));
+		CHECK(text_of(untyped).find(
+			"<:crev22>:tau in the input, <:crev22>:sbf in the run")
+				!= std::string::npos);
+		CHECK(tau_api::spec_revision(i) == revision);
+		auto typed = step_with("always orev24[t]:sbf = <:crev22>:sbf.");
+		if (!typed.has_value()) MESSAGE(text_of(typed));
+		CHECK(typed.has_value());
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+	}
 #endif // TAU_PACK_HAS_BA_SBF
 
 	TEST_CASE("with remapped streams") {

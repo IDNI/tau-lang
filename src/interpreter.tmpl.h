@@ -6222,6 +6222,23 @@ result<bool> interpreter<node>::value_text_constant(tref c) {
 	return r.with_value(false);
 }
 
+// The value of the type error for the constant @p c, which @p where types
+// otherwise than the run, whose type for it is @p running:
+// `<:c>:tau in the update, <:c>:sbf in the run`.
+template <NodeType node>
+static std::string constant_types_text(tref c, size_t running,
+	std::string_view where)
+{
+	auto type_name = [](size_t t) {
+		auto n = get_ba_type_name<node>(t);
+		return n.has_value() ? n.value() : std::string("none");
+	};
+	const auto [name, type] = uconst_name_and_type<node>(c);
+	const std::string text = constant_text<node>(name);
+	return text + type_name(type) + " in " + std::string(where) + ", "
+		+ text + type_name(running) + " in the run";
+}
+
 /** @internal @copydoc interpreter::read_input_constants @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::read_input_constants(tref value) {
@@ -6268,14 +6285,16 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		// A name is one constant of one type: an input that names a
 		// constant of the run with another type is refused (one without
 		// an annotation gets the default type tau).
-		if (std::ranges::any_of(chosen, [&](const auto& kv) {
-			tref k = tau::get(kv.first).find_top(is_uconst<node>);
-			return k && tau::get(k).get_string() == name; }))
+		if (auto k = std::ranges::find_if(chosen, [&](const auto& kv) {
+			return uconst_name_and_type<node>(kv.first).first == name; });
+			k != chosen.end())
 			return r.with_error(code::type_error,
 				"the input names an uninterpreted constant the run has "
 				"chosen, with another type than the run's; annotate the "
 				"constant in the input with its type",
-				{{label::value, TAU_TO_STR(c)}});
+				{{label::value, constant_types_text<node>(c,
+					uconst_name_and_type<node>(k->first).second,
+					"the input")}});
 		// A name of the run's text the run has no value for: no part of
 		// the specification reads it (every constant a part reads is
 		// chosen at setup), so it takes its type's default now, as setup
@@ -6406,18 +6425,21 @@ result<bool> interpreter<node>::check_input_constants(tref as_written) const
 	for (tref c : constants_deep<node>(as_written)) {
 		const auto [name, type] = uconst_name_and_type<node>(c);
 		if (name.empty()) continue;
-		bool same = false, other = false;
+		bool same = false;
+		std::optional<size_t> other;
 		for (const auto& [k, _] : chosen) {
 			const auto [kname, ktype] = uconst_name_and_type<node>(k);
 			if (kname != name) continue;
-			(ktype == type ? same : other) = true;
+			if (ktype == type) same = true;
+			else other = ktype;
 		}
 		if (same) continue;
 		if (other) return r.with_error(code::type_error,
 			"the input names an uninterpreted constant the run has "
 			"chosen, with another type than the run's; annotate the "
 			"constant in the input with its type",
-			{{label::value, TAU_TO_STR(c)}});
+			{{label::value, constant_types_text<node>(c, *other,
+				"the input")}});
 		if (std::ranges::find(constant_order_, name)
 			!= constant_order_.end())
 			return r.with_error(code::unsupported_operation,
@@ -6819,25 +6841,19 @@ result<typename interpreter<node>::update_plan>
 	}
 	constant_choice_text_scope<node> choice_text(std::move(choice_texts),
 		true);
-	// A constant of the run named in the update with another type: the
-	// update does not determine the type the run gave it (one without an
-	// annotation gets the default type tau), and Tau does not guess it.
+	// A constant of the run named in the update with another type (one
+	// without an annotation gets the default type tau) is a type error, as
+	// a stream of another type is.
 	if (auto other = constants_of_other_type<node>(update, bound);
 		!other.empty())
 	{
-		auto type_name = [](size_t t) {
-			auto n = get_ba_type_name<node>(t);
-			return n.has_value() ? n.value() : std::string("none");
-		};
 		for (const auto& [c, type] : other)
-			r.warning("the update names an uninterpreted constant the "
-				"run has chosen, with another type than the run's; "
-				"annotate the constant in the update with its type; "
-				"no update was performed",
-				{{label::value, TAU_TO_STR(c)
-					+ type_name(tau::get(tau::trim(c)).get_ba_type())
-					+ " in the update, " + TAU_TO_STR(c)
-					+ type_name(type) + " in the run"}});
+			r.error(code::type_error,
+				"the update names an uninterpreted constant the run has "
+				"chosen, with another type than the run's; annotate the "
+				"constant in the update with its type",
+				{{label::value, constant_types_text<node>(c, type,
+					"the update")}});
 		return r;
 	}
 	{
