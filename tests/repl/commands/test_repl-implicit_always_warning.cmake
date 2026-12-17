@@ -97,18 +97,18 @@ add_multiline_repl_test(implicit_always_warning-run_update_free_t_folded_away_re
 # free t is refused at step 2, where u reads it: o3 is never written.
 add_multiline_repl_test(implicit_always_warning-run_update_lookback_refused_where_read
 	"Updated specification.*o2\\[2\\] := 1.*${_open}"
-	STDIN "disable benchmarks\\nrun 4 steps G(u[t] = i1[t-1]) && G(o1[t]:sbf = 0).\\nG(o2[t]:sbf = 1).\\no3[t]:sbf = 0.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nrun 4 steps G([t > 0] -> u[t] = i1[t-1]) && G(o1[t]:sbf = 0).\\nG(o2[t]:sbf = 1).\\no3[t]:sbf = 0.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o3\\[[0-9]\\] := |no future temporal operator|Error")
 # The same where the value reaches u through an output a step later.
 add_multiline_repl_test(implicit_always_warning-run_update_through_output_refused_where_read
 	"Updated specification.*o4\\[2\\] := 1.*${_open}"
-	STDIN "disable benchmarks\\nrun 4 steps G(o2[t] = i1[t] && u[t] = o2[t-1]) && G(o1[t]:sbf = 0).\\nG(o4[t]:sbf = 1).\\no3[t]:sbf = 0.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nrun 4 steps G(o2[t] = i1[t] && ([t > 0] -> u[t] = o2[t-1])) && G(o1[t]:sbf = 0).\\nG(o4[t]:sbf = 1).\\no3[t]:sbf = 0.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o3\\[[0-9]\\] := |no future temporal operator|Error")
 # Control: with no free t at any step, the update u reads a step after its
 # input came is performed, and o2 is 1 from the step after on.
 add_multiline_repl_test(implicit_always_warning-run_update_lookback_under_always_applies
 	"Updated specification.*o2\\[2\\] := 1"
-	STDIN "disable benchmarks\\nrun 4 steps G(u[t] = i1[t-1]) && G(o1[t]:sbf = 0).\\nG(o2[t]:sbf = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nrun 4 steps G([t > 0] -> u[t] = i1[t-1]) && G(o1[t]:sbf = 0).\\nG(o2[t]:sbf = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "too open|no future temporal operator|Error")
 
 # A rule of type tau on an input that is no update is a value: no warning,
