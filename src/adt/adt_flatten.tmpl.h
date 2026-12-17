@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "adt_flatten.h"
+#include "global_limits.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "adt"
@@ -428,21 +429,38 @@ tref adt_flatten_build_flat_var(tref head, const std::string& name,
 // the scope's text the annotation and the member access appear relative to
 // each other.
 
+// The walk of adt_flatten_collect_local. @p shadowed is one set shared by the
+// whole descent: a quantifier adds its bound name for the walk of its body
+// and takes it out again after. Copying the set at every quantifier made a
+// chain of N nested quantifiers cost N^2 set nodes for one walk, and N^3 for
+// the walks adt_flatten_rewrite_quantifier makes of every level's body. The
+// walk polls the limits of the command, as the work here is otherwise done
+// before the tree store, which polls them, builds a node.
 template <NodeType node>
-result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
+result<bool> adt_flatten_collect_local_walk(tref n, const adt_registry<node>& reg,
 		std::map<adt_scope_key, adt_scope_entry>& local,
-		const std::set<adt_scope_key>& shadowed)
+		std::set<adt_scope_key>& shadowed)
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	result<bool> r;
 	if (!n) return r.with_value(true);
+	poll_limits();
 	auto t = tau::get(n);
 	if (is_logical_or_functional_quant<node>(n)) {
-		std::set<adt_scope_key> inner = shadowed;
-		if (tref v = t.first(); tau::get(v).is(tau::variable))
-			inner.insert(adt_flatten_var_key<node>(tau::get(v).first()));
-		return adt_flatten_collect_local<node>(t.second(), reg, local, inner);
+		// Only a name this quantifier adds is taken out again: an outer
+		// quantifier of the same name keeps shadowing in the rest of its body.
+		bool added = false;
+		std::set<adt_scope_key>::iterator it;
+		if (tref v = t.first(); tau::get(v).is(tau::variable)) {
+			auto ins = shadowed.insert(adt_flatten_var_key<node>(tau::get(v).first()));
+			added = ins.second;
+			it = ins.first;
+		}
+		result<bool> sub = adt_flatten_collect_local_walk<node>(
+			t.second(), reg, local, shadowed);
+		if (added) shadowed.erase(it);
+		return sub;
 	}
 	if (t.is(tau::rec_relation)) return r.with_value(true); // rec_relation's own scope
 	if (t.is(tau::input_def) || t.is(tau::output_def)) {
@@ -492,10 +510,19 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 		return r.with_value(true);
 	}
 	for (tref c : t.get_children()) {
-		result<bool> sub = adt_flatten_collect_local<node>(c, reg, local, shadowed);
+		result<bool> sub = adt_flatten_collect_local_walk<node>(c, reg, local, shadowed);
 		if (!sub.has_value()) { r.merge(std::move(sub)); return r; }
 	}
 	return r.with_value(true);
+}
+
+template <NodeType node>
+result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
+		std::map<adt_scope_key, adt_scope_entry>& local,
+		const std::set<adt_scope_key>& shadowed)
+{
+	std::set<adt_scope_key> names = shadowed;
+	return adt_flatten_collect_local_walk<node>(n, reg, local, names);
 }
 
 // -----------------------------------------------------------------------------
@@ -613,13 +640,26 @@ void adt_flatten_bind(tref var, const adt_registry<node>& reg,
 // rewritten in place (alias -> base type) if needed.
 template <NodeType node>
 result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
-		const adt_registry<node>& reg, adt_scope_stack scopes,
+		const adt_registry<node>& reg, const adt_scope_stack& open_scopes,
 		io_context<node>* ctx)
 {
 	using tau = tree<node>;
 	result<tref> r;
 	tref bound_var = tau::get(n).first();
 	tref body = tau::get(n).second();
+	poll_limits();
+	// This quantifier's scope is pushed on the stack of the caller and popped
+	// on every way out. A copy of the stack for each level, kept alive for the
+	// whole rewrite of the body, held N^2/2 maps for a chain of N quantifiers.
+	// The stack is a local of adt_flatten (or of a definition's rewrite) and
+	// every function that takes it reads it only between calls that return,
+	// so no one holds a reference into it while this one changes it.
+	adt_scope_stack& scopes = const_cast<adt_scope_stack&>(open_scopes);
+	struct pop_scope {
+		adt_scope_stack& s;
+		bool pushed = false;
+		~pop_scope() { if (pushed) s.pop_back(); }
+	} popper{ scopes };
 
 	std::map<adt_scope_key, adt_scope_entry> local;
 	if (!r.merge_take(adt_flatten_collect_local<node>(bound_var, reg, local, {})))
@@ -642,6 +682,7 @@ result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
 	// adt_scope_entry's comment.
 	adt_flatten_bind<node>(bound_var, reg, local);
 	scopes.push_back(std::move(local));
+	popper.pushed = true;
 
 	std::vector<tref> member_vars;
 	if (!var_binder) {
