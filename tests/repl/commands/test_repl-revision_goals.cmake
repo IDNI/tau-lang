@@ -142,3 +142,16 @@ add_multiline_repl_test(revision_goals-pending_goal_reads_played_steps
 	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0"
 	FAIL_REGEX "unrealizable from the revision step|Error|Assertion|Aborted|no update was performed"
 	REQUIRES ltlsynt)
+
+# A game from the values already played credits no goal with a witness
+# that reads a step before the goal's start. F([t <= 2] && o2 = 1 &&
+# o3[t-2] = 1), written at step 0, starts at step 1; G([t >= 1] -> o2 = 0),
+# written at step 1, takes effect at step 2 and asks o2 = 0 from step 3 on.
+# The only witness left is step 2, which reads o3[0], a step before the
+# goal's start, so the goal is given up and o2[2] is 0.
+add_multiline_repl_test(revision_goals-played_values_give_no_witness_before_its_start
+	"Execution step: 2\n[^\n]*\n.*o2\\[2\\] *:= 0\n"
+	STDIN "run 5 steps G(u[t]=i1[t]) && G(o3[t]:sbf = 1) && F([t <= 3] && o4[t]:sbf = 1 && o3[t-2]:sbf = 1) .\\nF([t <= 2] && o2[t]:sbf = 1 && o3[t-2]:sbf = 1)\\nG([t >= 1] -> o2[t]:sbf = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0,o4=0"
+	FAIL_REGEX "o2\\[2\\] *:= 1|Error|Assertion|Aborted|no update was performed"
+	REQUIRES ltlsynt)

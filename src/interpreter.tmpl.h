@@ -6872,26 +6872,66 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 				return true;
 		return false;
 	};
-	// One alternative kept: its continuation, or the always body of one the
-	// transform refuted, which the continuations of the alternatives after
-	// it guard (below).
+	// One alternative kept: its continuation, or its always body, which
+	// the continuations of the alternatives after it guard (below). With
+	// @c undecided, the body of a middle alternative whose check failed
+	// without a refutation, and that check's report.
 	struct kept_alt {
 		htref alt;
 		tref ctn;
-		bool refuted;
+		bool guarded;
+		std::optional<report> undecided;
 	};
 	std::vector<kept_alt> entries;
+	// The always statement of an alternative that may be played by its
+	// always body: a pure always alternative (a sometimes clause needs the
+	// eventuality machinery of the transform and uninterpreted constants
+	// need its model baking), else nullptr.
+	auto body_playable = [&](tref alt) -> tref {
+		const tau& c = tau::get(alt);
+		tref aw = c.find_top(is_child<node, tau::wff_always>);
+		if (aw && !c.find_top(is_child<node, tau::wff_sometimes>)
+			&& !c.find_top(is_uconst<node>)
+			&& !has_negative_position(alt)) return aw;
+		return nullptr;
+	};
+	// Whether @p f reads a flag stream the transform adds (`_f0`, `_e0`,
+	// ...: the streams whose name starts with `_`).
+	auto reads_flags = [](tref f) {
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			if (const std::string& n = get_var_name<node>(v);
+				!n.empty() && n.front() == '_') return true;
+		return false;
+	};
 	// One report per alternative get_executable_spec rejected, kept with
 	// the alternative it was tried on. Demoted when another alternative
 	// survives, kept as errors when none does.
 	std::vector<std::pair<tref, report>> dropped;
-	for (const htref& alt : alts) {
+	for (size_t idx = 0; idx < alts.size(); ++idx) {
+		const htref& alt = alts[idx];
+		const bool middle = idx != 0 && idx + 1 != alts.size();
 		tref clause_t = alt->get();
 		// With @p chosen a constant solved in an earlier alternative is
 		// read at its value here: one value for the whole run.
 		auto ctn_r = get_executable_spec(clause_t, start_time, chosen,
 			aw_warm_up);
 		if (!ctn_r.has_value()) {
+			// A middle alternative whose check failed without a
+			// refutation (a timeout) is played by its always body, which
+			// the continuations after it guard (below), as before every
+			// alternative took the transform: the update does not fail
+			// on it. With no continuation after it, it fails below.
+			if (middle && !report_refutes(ctn_r.report())) {
+				if (tref aw = body_playable(alt->get()); aw) {
+					LOG_DEBUG << "Middle alternative undecided by the "
+						"transform, its always body is its step formula: "
+						<< LOG_FM(alt->get());
+					entries.push_back({ alt, rewriter::replace<node>(
+						alt->get(), aw, tau::trim2(aw)), true,
+						std::move(ctn_r).report() });
+					continue;
+				}
+			}
 			// Only a proof that the alternative fails for some input
 			// lets it be kept as a preference below. A failed check
 			// gives no reason to weaken this ordered revision.
@@ -6915,17 +6955,11 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			// sometimes clause needs the eventuality machinery of the
 			// transform and uninterpreted constants need its model
 			// baking.
-			const tau& c = tau::get(alt->get());
-			tref aw = c.find_top(is_child<node, tau::wff_always>);
-			if (aw && !c.find_top(
-					is_child<node, tau::wff_sometimes>)
-				&& !c.find_top(is_uconst<node>)
-				&& !has_negative_position(alt->get()))
-			{
+			if (tref aw = body_playable(alt->get()); aw) {
 				LOG_DEBUG << "Alternative kept as a preference, its always "
 					"body is its step formula: " << LOG_FM(alt->get());
 				entries.push_back({ alt, rewriter::replace<node>(
-					alt->get(), aw, tau::trim2(aw)), true });
+					alt->get(), aw, tau::trim2(aw)), true, {} });
 				dropped.emplace_back(alt->get(),
 					std::move(ctn_r).report());
 				continue;
@@ -6939,8 +6973,25 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		}
 		// get_executable_spec may rewrite its tref& clause arg.
 		tref ctn_v = ctn_r.value();
+		// The transform names the flag streams it adds from 0 in every
+		// call, and one memory holds them for every alternative of the
+		// part: a flag a middle alternative wrote would be read, at the
+		// next step, by another alternative under the same name and a
+		// different meaning. A pure always middle alternative whose form
+		// reads flags is played by its always body, guarded below, as
+		// before every alternative took the transform; it adds no flag.
+		if (middle && reads_flags(ctn_v))
+			if (tref aw = body_playable(alt->get()); aw) {
+				LOG_DEBUG << "Middle alternative with flag streams, its "
+					"always body is its step formula: "
+					<< LOG_FM(alt->get());
+				r.merge(std::move(ctn_r));
+				entries.push_back({ alt, rewriter::replace<node>(
+					alt->get(), aw, tau::trim2(aw)), true, {} });
+				continue;
+			}
 		r.merge(std::move(ctn_r));
-		entries.push_back({ tree<node>::geth(clause_t), ctn_v, false });
+		entries.push_back({ tree<node>::geth(clause_t), ctn_v, false, {} });
 	}
 	if (entries.empty()) {
 		for (auto& [candidate, rep] : dropped) {
@@ -6951,28 +7002,41 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			"no alternative of the specification part has an "
 			"executable continuation");
 	}
-	// A preference the transform refuted plays only where the update still
-	// goes on: its body is conjoined with the disjunction of the
-	// continuations the transform built for the alternatives after it. A
-	// step it plays then leaves a state from which one of them answers
+	// An alternative played by its always body plays only where the
+	// update still goes on: its body is conjoined with the disjunction of
+	// the continuations the transform built for the alternatives after it.
+	// A step it plays then leaves a state from which one of them answers
 	// every input, so the update holds and can be answered at every step
 	// (pointwise revision, Corollaries 2 and 3), and the step after it
-	// never finds the part without a solvable alternative. One with no
-	// such alternative after it keeps its body alone.
+	// never finds the part without a solvable alternative. A refuted one
+	// with no such alternative after it keeps its body alone; an undecided
+	// one fails the update with its report, as its check failed.
+	// The disjunction is built from the last alternative backwards, each
+	// one on the disjunction after it, so the step formulas share it.
 	std::vector<tref> step_fms(entries.size(), nullptr);
 	{
-		trefs later;
+		tref later = nullptr;
 		for (size_t k = entries.size(); k-- > 0;) {
-			const kept_alt& e = entries[k];
-			if (!e.refuted) {
+			kept_alt& e = entries[k];
+			if (!e.guarded) {
 				step_fms[k] = e.ctn;
-				later.push_back(e.ctn);
+				later = later ? tau::build_wff_or(e.ctn, later) : e.ctn;
 				continue;
 			}
-			step_fms[k] = later.empty() ? e.ctn : tau::build_wff_and(
-				e.ctn, tau::build_wff_or(later));
-			LOG_DEBUG << "Step formula of the preference: "
-				<< LOG_FM(step_fms[k]);
+			if (!later && e.undecided) {
+				for (auto& [candidate, rep] : dropped)
+					append_rejected_candidate(r, "the alternative has no "
+						"executable continuation", TAU_TO_STR(candidate),
+						std::move(rep));
+				r.append(std::move(*e.undecided));
+				demote_errors_with_code(r.report(), code::unsat);
+				if (r.has_error()) return r;
+				return r.with_error(code::internal_error,
+					"a continuation check failed without a reason");
+			}
+			step_fms[k] = later ? tau::build_wff_and(e.ctn, later) : e.ctn;
+			LOG_DEBUG << "Step formula of the alternative played by its "
+				"always body: " << LOG_FM(step_fms[k]);
 		}
 	}
 	htrefs kept;
@@ -6980,6 +7044,9 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	for (size_t k = 0; k < entries.size(); ++k) {
 		kept.push_back(entries[k].alt);
 		ctns.push_back(tree<node>::geth(step_fms[k]));
+		if (entries[k].undecided)
+			dropped.emplace_back(entries[k].alt->get(),
+				std::move(*entries[k].undecided));
 	}
 	for (auto& [candidate, rep] : dropped) {
 		append_rejected_candidate(r, "the alternative has no executable "
@@ -10210,6 +10277,34 @@ result<typename interpreter<node>::update_plan>
 			: dg ? dg->prior_values(g, played, (int_t)time_point)
 			: from_memory(g, played);
 	};
+	// Whether the game @p g of the candidate @p fm, started from the values
+	// already played, could credit a goal with a witness that reads a step
+	// before the goal's own start: a goal counts from the step it took
+	// effect at, and its witness reads no step before it. The game reads
+	// the @c depth steps before the revision step. Each running goal comes
+	// with its start (running_goals); a goal the candidate does not keep
+	// is counted too, which can only refuse. A goal of the update starts at
+	// the revision step, and an obligation that is no top-level sometimes
+	// statement has no start of its own here: either one refuses.
+	auto reads_before_a_goal_start = [&](const data_game_strategy<node>& g,
+		tref fm)
+	{
+		if (realizability_has_game_operators<node>(update)
+			|| sat_has_ltl_operators<node>(fm)) return true;
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
+		const size_t top = static_cast<size_t>(std::ranges::count_if(cs,
+			[](tref c) {
+				return tau::get(c).child_is(tau::wff_sometimes); }));
+		size_t all = 0;
+		for ([[maybe_unused]] tref n : tau::get(fm).select_all(
+			is_child<node, tau::wff_sometimes>)) ++all;
+		if (top != all) return true;
+		const int_t first_read = (int_t)time_point - (int_t)g.depth;
+		for (const auto& goal : running_goals())
+			if (goal.second > first_read) return true;
+		return false;
+	};
 	// Whether a candidate keeping running goals is won as the loop below
 	// decides the candidate it plays: at step 0, its data game is won.
 	// After step 0, it is won from the values already played (the game
@@ -10222,7 +10317,9 @@ result<typename interpreter<node>::update_plan>
 	// a played step has no witness there, while the played values give
 	// it one. So a goal the played values rule out is given up here, and
 	// one they keep is kept, not decided in the candidate assembled from
-	// the goals kept.
+	// the goals kept. A game lost from the revision step whose game from
+	// the played values reads a step before the start of a running goal
+	// is not decided from them (reads_before_a_goal_start).
 	// False also when the game does not decide it, or the candidate is
 	// not one it decides directly (a CTL* candidate, one that reads a
 	// fixed step already played, or one that brings an uninterpreted
@@ -10259,6 +10356,8 @@ result<typename interpreter<node>::update_plan>
 				true, &lost);
 		}();
 		bool started = false;
+		if (!won_from_step && continuous
+			&& reads_before_a_goal_start(*continuous, rebased)) return false;
 		if (again.has_value() && continuous)
 			if (auto from = prior_of(*continuous, true); from) {
 				auto from_played = continuous->start_from(*from);
@@ -10613,9 +10712,16 @@ result<typename interpreter<node>::update_plan>
 		// whose lookback reaches before the revision, so a pending goal
 		// that reads a played step has no witness there, and the game
 		// with it can be lost while the played values give the goal one.
-		// The game won from those values plays the candidate.
+		// The game won from those values plays the candidate. Not for a
+		// CTL* candidate, whose games read memory only and keep their own
+		// route, and not when the game from the played values reads a step
+		// before the start of a running goal, whose witness must not read
+		// it (reads_before_a_goal_start): the candidate is decided as
+		// before, from the revision step.
 		bool from_played = false;
-		if (time_point > 0 && unrealizable && !next && brought.empty()) {
+		if (direct && time_point > 0 && unrealizable && !next
+			&& brought.empty())
+		{
 			std::shared_ptr<data_game_strategy<node>> continuous;
 			bool lost = false;
 			auto again = [&] {
@@ -10632,7 +10738,8 @@ result<typename interpreter<node>::update_plan>
 				return ltl_to_safety_formula_full<node>(rebased,
 					&continuous, true, &lost);
 			}();
-			if (again.has_value() && continuous)
+			if (again.has_value() && continuous
+				&& !reads_before_a_goal_start(*continuous, rebased))
 				if (auto from = prior_of(*continuous, direct); from) {
 					TAU_TRY(from_played, continuous->start_from(*from));
 				}

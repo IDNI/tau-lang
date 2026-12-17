@@ -1557,7 +1557,11 @@ step. This holds also when the game with the warm-up of its lookbacks is
 lost from the revision step: the warm-up asks no clause at a step whose
 lookback reaches before the revision, so a pending `sometimes` goal that
 reads a played step has no witness there, while the values already played
-can give it one. A revision whose game is lost from the values already played is
+can give it one. This is not done when a goal could then read a step before
+its own start: a goal counts from the step it took effect at, so a witness
+of it reads no step before that one. The revision is then decided from the
+revision step, as is one whose update has goals or temporal operators of
+its own. A revision whose game is lost from the values already played is
 skipped, and the next candidate is tried. When that game does not decide
 the revision, the game with the warm-up of its lookbacks starts from the
 values already played if it is won from them. In an LTL revision, a
@@ -5233,7 +5237,10 @@ The clauses of `update` are tried in order, and the first one that yields a revi
      step it reaches. An alternative that holds only for some input sequences has none; it is played
      at the steps where it has a solution that also keeps one of the executable alternatives after
      it able to answer every input, so a step it plays never leaves the part without a solvable
-     alternative.
+     alternative. A middle alternative (neither the first nor the last) made only of `always`
+     statements is played the same way, by its body, when its executable form would add flag
+     streams for its time constraints, which the other alternatives of the part could read under
+     the same names, or when the check of its executable form gives up.
    - If `G` of the disjunction of the new bodies, together with the `F` parts of `update`, is not
      satisfiable, `update` itself is appended as the last alternative. If in that case `update`
      has no `G` part, it replaces the whole part instead.
