@@ -130,7 +130,7 @@ TEST_SUITE("Polynomial disequalities") {
 		CHECK(check(mul(f,c(0)),c(0)) == false);
 		CHECK(check(mul(mul(f,high),c(2)),c(0)) == false);
 		CHECK(check(mul(f,sub(xs[0],xs[0])),c(0)) == false);
-		CHECK_FALSE(check(mul(f,half),c(0)).has_value());
+		CHECK(check(mul(f,half),c(0)) == true);
 		CHECK_FALSE(check(mul(c(0),tm.mkTerm(Kind::BITVECTOR_AND,xs)),c(0)).has_value());
 	}
 
@@ -187,6 +187,42 @@ TEST_SUITE("Polynomial disequalities") {
 		// Three operands must not be mistaken for a binary scalar product.
 		auto full = tm.mkTerm(Kind::BITVECTOR_MULT, {c(3),x,other});
 		CHECK(check(sub(full,mul(c(3),x)),c(0)) == true);
+	}
+
+	TEST_CASE("project correlated forms without discarding a nonunit direction") {
+		cvc5::TermManager tm;
+		constexpr unsigned width = 16;
+		// The linear term of a fourth power contributes two more factors.
+		constexpr unsigned shift = width - 2;
+		auto s = tm.mkBitVectorSort(width);
+		auto c = [&](uint64_t n) { return tm.mkBitVector(width, n); };
+		auto add = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_ADD, {a, b}); };
+		auto mul = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_MULT, {a, b}); };
+		auto fourth = [&](Term a) { auto b = mul(a, a); return mul(b, b); };
+		auto check = [&](Term a, Term b) {
+			return decide(tm.mkTerm(Kind::DISTINCT, {a, b}), Clock::time_point::max());
+		};
+		std::vector<Term> xs;
+		for (unsigned i = 0; i < idni::tau_lang::bv_identity::Trial::variables; ++i)
+			xs.push_back(tm.mkConst(s, "v" + std::to_string(i)));
+		auto p = add(add(xs[0], xs[1]), xs[2]);
+		auto sum = [&](unsigned last) {
+			Term value = c(0);
+			for (size_t i = 3; i < xs.size(); ++i) {
+				auto factor = c(uint64_t(1) << (i + 1 == xs.size() ? last : shift));
+				value = add(value, fourth(add(p, mul(factor, xs[i]))));
+			}
+			return value;
+		};
+		auto expected = mul(c(xs.size() - 3), fourth(p));
+		CHECK(check(sum(shift), expected) == false);
+		CHECK(check(sum(shift - 1), expected) == true);
+		// Only the second variable survives modulo two.
+		auto odd = add(mul(c(2), xs[0]), xs[1]);
+		CHECK(check(mul(c(uint64_t(1) << (width - 1)), odd), c(0)) == true);
+		// Even columns can still matter at full width.
+		auto shifted = add(p, mul(c(2), xs.back()));
+		CHECK(check(mul(shifted, shifted), mul(p, p)) == true);
 	}
 }
 } // namespace

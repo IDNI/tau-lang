@@ -39,6 +39,8 @@ struct Trial {
 	std::vector<Op> program;
 	unsigned width = 0, work = 0, visits = 0;
 
+	static unsigned factorial_twos(unsigned n) { return n - std::popcount(n); }
+
 	// A difference at alpha is divisible by the product of alpha_i!.
 	// Its valuation bound is monotone, so discarded indices can never
 	// contribute to a retained sum. For width <= 64 each index is <= 65.
@@ -52,7 +54,7 @@ struct Trial {
 				unsigned v = 0;
 				for (size_t i = 0; i < ids.size(); ++i) {
 					unsigned n = x[i] + y[i];
-					v += n - std::popcount(n);
+					v += factorial_twos(n);
 					z[i] = uint8_t(n);
 				}
 				if (v < bits) result.insert(z);
@@ -171,6 +173,168 @@ struct Trial {
 		return grid.size() <= points;
 	}
 
+	using Word = uint64_t;
+	using Row = std::array<Word, variables>;
+
+	// constant + linear.x + a polynomial in previously recorded rows.
+	// Every coefficient of that remainder has at least 'twos' factors of two.
+	struct Form {
+		Row linear{};
+		Word constant = 0;
+		unsigned degree = 0, twos = 0;
+
+		void add(const Form& b, bool subtract) {
+			const Word sign = subtract ? Word(0) - 1 : 1;
+			for (size_t i = 0; i < variables; ++i)
+				linear[i] += sign * b.linear[i];
+			constant += sign * b.constant;
+			degree = std::max(degree, b.degree);
+			twos = std::min(twos, b.twos);
+		}
+
+		void scale(Word factor, unsigned width) {
+			for (auto& c : linear) c *= factor;
+			constant *= factor;
+			twos = std::min(width, twos + unsigned(std::countr_zero(factor)));
+		}
+	};
+
+	// Record the primitive row once and count its scalar only in the bound.
+	unsigned close(Form& f, std::vector<Row>& rows) const {
+		unsigned shift = width;
+		for (Word c : f.linear)
+			shift = std::min(shift, unsigned(std::countr_zero(c)));
+		if (shift < width) {
+			for (auto& c : f.linear) c >>= shift;
+			if (rows.empty() || rows.back() != f.linear) rows.push_back(f.linear);
+		}
+		return std::min({shift, f.twos, unsigned(std::countr_zero(f.constant))});
+	}
+
+	void product(Form& a, Form& b, std::vector<Row>& rows) const {
+		if (!b.degree) a.scale(b.constant, width);
+		else if (!a.degree) {
+			b.scale(a.constant, width);
+			a = b;
+		} else {
+			auto factors = close(a, rows);
+			factors += close(b, rows);
+			a = Form{{}, 0, a.degree + b.degree, std::min(width, factors)};
+		}
+	}
+
+	// The two postorder programs leave their results next to each other.
+	bool collect(std::vector<Row>& rows, unsigned& degree, unsigned& bits) const {
+		std::vector<Form> stack;
+		for (const auto& op : program) {
+			if (Clock::now() >= deadline) return false;
+			if (op.kind == K::CONSTANT || op.kind == K::CONST_BITVECTOR) {
+				auto& f = stack.emplace_back();
+				f.twos = width;
+				if (op.kind == K::CONSTANT) {
+					f.linear[op.a] = 1;
+					f.degree = 1;
+				} else f.constant = op.value;
+			} else if (op.kind == K::BITVECTOR_NEG) {
+				stack.back().scale(Word(0) - 1, width);
+			} else {
+				auto& a = stack[stack.size() - 2];
+				auto& b = stack.back();
+				if (op.kind == K::BITVECTOR_MULT) product(a, b, rows);
+				else a.add(b, op.kind == K::BITVECTOR_SUB);
+				stack.pop_back();
+			}
+		}
+		stack.front().add(stack.back(), true);
+		degree = stack.front().degree;
+		bits = width - close(stack.front(), rows);
+		return true;
+	}
+
+	struct Axis { size_t variable; unsigned shift; };
+	using Axes = std::vector<Axis>;
+
+	// Each iteration squares the error 1 - odd * x.
+	static Word inverse(Word odd, unsigned bits) {
+		Word x = 1;
+		for (unsigned correct = 1; correct < bits; correct *= 2)
+			x *= 2 - odd * x;
+		return x;
+	}
+
+	// Clear a pivot row using only column operations. In the original
+	// coordinates each resulting axis is translated by later axes, which
+	// preserves the consecutive differences on each fibre of the grid.
+	bool reduce(std::vector<Row>& rows, unsigned bits, Axes& axes) const {
+		std::array<bool, variables> used{};
+		while (axes.size() < ids.size()) {
+			if (Clock::now() >= deadline) return false;
+			Axis pivot{0, bits};
+			const Row* source = nullptr;
+			for (const auto& row : rows) {
+				for (size_t j = 0; j < ids.size(); ++j) {
+					if (used[j]) continue;
+					auto shift = unsigned(std::countr_zero(row[j]));
+					if (shift < pivot.shift) {
+						pivot = {j, shift};
+						source = &row;
+					}
+				}
+				if (!pivot.shift) break;
+			}
+			if (!source) break;
+			axes.push_back(pivot);
+			auto i = pivot.variable;
+			used[i] = true;
+			auto inv = inverse((*source)[i] >> pivot.shift, bits - pivot.shift);
+			for (size_t j = 0; j < ids.size(); ++j) {
+				if (used[j] || !(*source)[j]) continue;
+				Word q = ((*source)[j] >> pivot.shift) * inv;
+				for (auto& row : rows) row[j] -= q * row[i];
+			}
+		}
+		return true;
+	}
+
+	template<class Visit>
+	static bool walk(const Axes& axes, size_t j, unsigned degree, unsigned bits,
+		Point& x, Visit& visit) {
+		if (j == axes.size()) return visit(x);
+		const auto [i, shift] = axes[j];
+		for (unsigned a = 0; a <= degree; ++a) {
+			unsigned cost = a * shift + factorial_twos(a);
+			if (cost >= bits) break;
+			x[i] = uint8_t(a);
+			if (!walk(axes, j + 1, degree - a, bits - cost, x, visit)) return false;
+		}
+		return true;
+	}
+
+	std::optional<bool> project(size_t left) const {
+		std::vector<Row> rows;
+		unsigned degree, bits;
+		if (!collect(rows, degree, bits)) return std::nullopt;
+		if (!bits) return false;
+		Axes axes;
+		if (!reduce(rows, bits, axes)) return std::nullopt;
+		const auto cap = std::min(size_t(points), size_t(budget) / program.size());
+		Point x{};
+		// Size the grid before spending any of the evaluation budget.
+		size_t count = 0;
+		auto admit = [&](const Point&) {
+			return ++count <= cap && Clock::now() < deadline;
+		};
+		if (!walk(axes, 0, degree, bits, x, admit)) return std::nullopt;
+		std::optional<bool> answer = false;
+		auto evaluate = [&](const Point& p) {
+			if (Clock::now() >= deadline) answer = std::nullopt;
+			else answer = differs_at(p, left);
+			return answer == false;
+		};
+		walk(axes, 0, degree, bits, x, evaluate);
+		return answer;
+	}
+
 	std::optional<bool> different(const T& a, const T& b) {
 		if (!a.getSort().isBitVector()) return std::nullopt;
 		width = a.getSort().getBitVectorSize();
@@ -178,6 +342,7 @@ struct Trial {
 		if (!emit(a)) return std::nullopt;
 		const auto left = program.size() - 1;
 		if (!emit(b)) return std::nullopt;
+		if (auto r = project(left)) return r;
 		Grid grid, right;
 		if (!support(left, width, grid)
 			|| !support(program.size() - 1, width, right)) return std::nullopt;
@@ -186,27 +351,31 @@ struct Trial {
 		return differs_on_grid(grid, left);
 	}
 
-	std::optional<bool> differs_on_grid(const Grid& grid, size_t left) const {
+	std::optional<bool> differs_at(const Point& x, size_t left) const {
 		// Reducing modulo 2^64 and then taking the low w bits is exact.
 		const uint64_t mask = ~uint64_t(0) >> (64 - width);
 		std::array<uint64_t, slots> values{};
+		size_t i = 0;
+		for (const auto& op : program) {
+			uint64_t v;
+			switch (op.kind) {
+			case K::CONSTANT: v = x[op.a]; break;
+			case K::CONST_BITVECTOR: v = op.value; break;
+			case K::BITVECTOR_NEG: v = 0 - values[op.a]; break;
+			case K::BITVECTOR_ADD: v = values[op.a] + values[op.b]; break;
+			case K::BITVECTOR_SUB: v = values[op.a] - values[op.b]; break;
+			case K::BITVECTOR_MULT: v = values[op.a] * values[op.b]; break;
+			default: return std::nullopt;
+			}
+			values[i++] = v;
+		}
+		return ((values[left] ^ values[i-1]) & mask) != 0;
+	}
+
+	std::optional<bool> differs_on_grid(const Grid& grid, size_t left) const {
 		for (const auto& x : grid) {
 			if (Clock::now() >= deadline) return std::nullopt;
-			size_t i = 0;
-			for (const auto& op : program) {
-				uint64_t v;
-				switch (op.kind) {
-				case K::CONSTANT: v = x[op.a]; break;
-				case K::CONST_BITVECTOR: v = op.value; break;
-				case K::BITVECTOR_NEG: v = 0 - values[op.a]; break;
-				case K::BITVECTOR_ADD: v = values[op.a] + values[op.b]; break;
-				case K::BITVECTOR_SUB: v = values[op.a] - values[op.b]; break;
-				case K::BITVECTOR_MULT: v = values[op.a] * values[op.b]; break;
-				default: return std::nullopt;
-				}
-				values[i++] = v;
-			}
-			if ((values[left] ^ values[i-1]) & mask) return true;
+			if (auto d = differs_at(x, left); d != false) return d;
 		}
 		return false;
 	}
