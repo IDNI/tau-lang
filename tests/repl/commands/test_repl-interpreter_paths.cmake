@@ -47,6 +47,20 @@ add_multiline_repl_test(interpreter_paths-disjunction_played_as_game
 	"o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 1|o2\\[0\\] := 1.*o2\\[1\\] := 0.*o2\\[2\\] := 1"
 	STDIN "run 3 steps (always o1[t]:bv[1] = i1[t]:bv[1]) || (always o2[t]:bv[1] = i1[t]:bv[1]).\\n1\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
+# The same over always parts of different types: they are normalized one by
+# one, and the disjunction over the input i1[0] must still be played as a
+# game. The disjunct is decided by the input 1, so o1 stays 1; deciding the
+# first disjunct alone refused the run as unsat.
+add_multiline_repl_test(interpreter_paths-disjunction_played_as_game_mixed_types
+	"o1\\[0\\] := (1|T).*o1\\[1\\] := (1|T).*o1\\[2\\] := (1|T)"
+	STDIN "run 3 steps G(o2[t]:bv[8] = 0) && G(o3[t]:sbf = 0) && ((i1[0]:sbf = 0 && G(o1[t]:sbf = 0)) || (i1[0]:sbf != 0 && G(o1[t]:sbf = 1))).\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
+# CONTROL: the same specification without the part of the other type is
+# played as a game by the same route and keeps its answer.
+add_multiline_repl_test(interpreter_paths-disjunction_played_as_game_same_type_control
+	"o1\\[0\\] := (1|T).*o1\\[1\\] := (1|T).*o1\\[2\\] := (1|T)"
+	STDIN "run 3 steps G(o3[t]:sbf = 0) && ((i1[0]:sbf = 0 && G(o1[t]:sbf = 0)) || (i1[0]:sbf != 0 && G(o1[t]:sbf = 1))).\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 
 # --- atomless decode of a warm-up step ----------------------------------------
 # The clause starts at its lookback, step 1: step 0, the warm-up step the
