@@ -93,10 +93,22 @@ add_repl_test(ltl_data_game-decides_before_the_abstraction_unrealizable
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%1: F\n"
 	FAIL_REGEX "ltl_abstraction_decided|UNKNOWN|%1: T|Error"
 	REQUIRES ltlsynt)
-# A :tau constant that reads an uninterpreted constant leaves one data game
-# unbuilt, its normalization undecided, and a later game decides: the UNKNOWN
-# of the game left unbuilt is no second answer beside that verdict. Beside
-# it, the same constant over a stream alone keeps its answer.
+# A :tau constant that reads an uninterpreted constant gives the class code
+# of o1 a condition on the constant: the block is nonempty for <:c> = 0 only,
+# so the class where o1 meets it exists under that condition, and the game on
+# codes alone (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the tests) is won
+# for <:c> = 0. Nothing asks the normalizer whether some value satisfies a
+# class whose block hides the constant, which it leaves undecided.
+add_repl_test(ltl_data_game-tau_constant_reading_a_constant_gives_a_class_condition
+	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
+	"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n.*%1: T\n"
+	FAIL_REGEX "ltl_abstraction_decided|UNKNOWN|%1: F|contradicts|Error"
+	REQUIRES ltlsynt sbf
+	ENV TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+# A :tau constant that reads an uninterpreted constant beside a loss: the
+# game is lost whatever the constant, and no UNKNOWN of a game left unbuilt
+# prints beside that verdict. Beside it, the same constant over a stream
+# alone keeps its answer.
 add_repl_test(ltl_data_game-unbuilt_game_unknown_is_superseded
 	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0 && o2[t]:bv[1] = 1) && G(o2[t]:bv[1] = i2[t]:bv[1] && o2[t]:bv[1] != i3[t]:bv[1])"
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%1: F\n"
