@@ -92,8 +92,36 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	auto and_of = [&](const std::vector<tref>& cs) -> tref {
 		return cs.size() == 1 ? cs[0] : tau::build_wff_and(cs);
 	};
-	// `d` is `var = w` or `w = var` with w free of var: w as a term and as
-	// the bf node holding it.
+	// The value of `var` when the term `b` -- a bf holding var once, as an
+	// operand of a chain of `+` and `-` -- equals the term `s`, as a bf; null
+	// when var sits anywhere else in b (under a product, a shift, a cast,
+	// twice) or when s or an operand off the path mentions it. The path
+	// carries var with coefficient +1 or -1, a unit of Z/2^w, so every step
+	// is invertible: `l + x = s` gives `x = s - l`, `x - r = s` gives
+	// `x = s + r`, `l - x = s` gives `x = l - s`. The caller knows that b
+	// contains var, so the operand off the path is the only one searched.
+	std::function<tref(tref, tref, tref)> solve_unit_sum =
+		[&](tref var, tref b, tref s) -> tref {
+			poll_limits();
+			const tau& t = tau::get(b);
+			if (!t.is(tau::bf)) return nullptr;
+			const tau& op = t[0];
+			if (op == tau::get(var)) return s;
+			if (op.is(tau::bf_parenthesis))
+				return solve_unit_sum(var, op[0].get(), s);
+			if (!op.is(tau::bf_add) && !op.is(tau::bf_sub)) return nullptr;
+			const bool add = op.is(tau::bf_add);
+			tref l = op[0].get(), r = op[1].get();
+			if (!contains<node>(r, var))
+				return solve_unit_sum(var, l, add
+					? tau::build_bf_sub(s, r) : tau::build_bf_add(s, r));
+			if (contains<node>(l, var)) return nullptr;
+			return solve_unit_sum(var, r, add
+				? tau::build_bf_sub(s, l) : tau::build_bf_sub(l, s));
+		};
+	// `d` is `var = w` or `w = var` with w free of var, or an equation that
+	// holds var once as a +-1 summand (`t1 + var + t2 = s`, solved to
+	// `var = s - t1 - t2`): w as a term and as the bf node holding it.
 	auto is_eq_of = [&](tref d, tref var, tref& t_out, tref& bf_out) -> bool {
 		const tau& td = tau::get(d);
 		if (!(td.is(tau::wff) && td.child_is(tau::bf_eq))) return false;
@@ -101,10 +129,23 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		tref l = atom[0][0].get(), r = atom[1][0].get();
 		const bool lv = tau::get(l) == tau::get(var);
 		const bool rv = tau::get(r) == tau::get(var);
-		if (lv == rv) return false;
-		tref w = lv ? r : l;
-		if (contains<node>(w, var)) return false;
-		t_out = w; bf_out = lv ? atom[1].get() : atom[0].get();
+		if (lv && rv) return false;
+		if (lv != rv) {
+			tref w = lv ? r : l;
+			if (contains<node>(w, var)) return false;
+			t_out = w; bf_out = lv ? atom[1].get() : atom[0].get();
+			return true;
+		}
+		// Exact arithmetic (bv_widening) is no ring: x + y = s there does
+		// not say x = s - y once the sum has grown past the type.
+		if (bv_widening) return false;
+		const bool lc = contains<node>(atom[0].get(), var);
+		const bool rc = contains<node>(atom[1].get(), var);
+		if (lc == rc) return false;
+		tref v = lc ? solve_unit_sum(var, atom[0].get(), atom[1].get())
+			: solve_unit_sum(var, atom[1].get(), atom[0].get());
+		if (!v) return false;
+		t_out = tau::get(v)[0].get(); bf_out = v;
 		return true;
 	};
 	// Canonical spelling of a guard for the propositional checks. `a <= b`
@@ -471,6 +512,16 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 			bool used = false;
 			for (size_t j = 0; j < defs.size() && !used; ++j) {
 				if (j == i) continue;
+				// A definition made of clauses the eliminated one
+				// consumes goes with them: the same equation solved
+				// for each of its variables (`x + y = s` for x and for
+				// y) mentions the other one in every solution, and
+				// would otherwise block every variable of the sum.
+				const auto& ci = defs[i].second.consumed;
+				const auto& cj = defs[j].second.consumed;
+				if (!cj.empty() && std::ranges::all_of(cj, [&](tref c) {
+					return std::ranges::find(ci, c) != ci.end(); }))
+					continue;
 				for (const dclause& dc : defs[j].second.defs)
 					if ((dc.D && contains<node>(dc.D, defs[i].first.var))
 						|| contains<node>(dc.c, defs[i].first.var)) { used = true; break; }
