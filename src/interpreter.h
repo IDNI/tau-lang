@@ -1413,8 +1413,10 @@ private:
 	/// @brief @p fm with the value the run played at each of its fixed
 	/// steps: one before `time_point`, or an input of `time_point` the step
 	/// has read, from memory, else from history_. A `{ }` block keeps the
-	/// steps it names. The `this` stream quotes the running spec so, at
-	/// every step, whether or not a revision substituted them before.
+	/// steps it names. Each uninterpreted constant the run chose is read
+	/// at its value, inside the `{ }` blocks too. The `this` stream quotes
+	/// the running spec so, at every step, whether or not a revision
+	/// substituted them before.
 	tref with_played_values(tref fm) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,
