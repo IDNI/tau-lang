@@ -1677,63 +1677,164 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs);
 template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n);
 
-// fm, for missing_temp_quants, with each outermost formula that calls a
-// definition replaced by the formula written out: the calls expanded by the
-// definitions fm states and the registered ones as the evaluation expands
-// them (apply_defs_to_spec: the arguments read as captures, the rules most
-// specific first, applied round by round), then scoped as the parse scopes
-// a formula (unnest_nested_always, scope_bare_clauses). A bare conjunct a
-// body brings among the conjuncts of the formula is so read as `always`,
-// and one the call has under a negation or beside a disjunct is not, as in
-// the formula written out. nullptr when fm calls no definition, or when a
-// call of a definition is left after the rounds (a fixpoint call, or a
-// recursion that does not unroll statically): the check then reads fm as it
-// is, a call as an atom.
+// e with the calls of definitions written out by rules as the evaluation
+// expands them (apply_defs_to_spec: the rules most specific first, applied
+// round by round), for expand_calls_for_check; `defined` tells a call of a
+// formula that some definition may define. nullptr when such a call is
+// left: one that no rule expands (a fixpoint call, a call of a definition
+// the rules leave out), or one of a recursion that does not end.
+//
+// Each call is first expanded on its own, and so are the calls its
+// expansion holds, depth first: a call that its own expansion reaches again
+// (the same call with the same arguments) repeats without end. A recursion
+// that unrolls statically lowers a constant index at each call, so no call
+// repeats and it is written out to its end, however deep. Only then do the
+// rounds write e out, until no call is left. Both are held by a safety
+// bound far beyond any nesting of a specification, past which the call is
+// left as well.
+template <NodeType node, typename defined_t>
+static tref expand_calls_statically(tref e, const rewriter::rules& rules,
+	const defined_t& defined)
+{
+	using tau = tree<node>;
+	constexpr size_t max_steps = 10000;
+	auto is_call = [&defined](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && t.has_child() && defined(t.first());
+	};
+	// the calls of the current path, each with the calls of its expansion
+	// still to visit, and those whose expansion is known to end
+	std::vector<std::pair<tref, trefs>> path;
+	subtree_set<node> on_path, done;
+	size_t steps = 0;
+	// false when no rule expands c or the walk is too long
+	auto enter = [&](tref c) {
+		if (++steps > max_steps) return false;
+		const tref x = nso_rr_apply<node>(rules, c);
+		if (x == c) return false;
+		on_path.insert(c);
+		path.emplace_back(c, tau::get(x).select_all(is_call));
+		return true;
+	};
+	for (tref c : tau::get(e).select_all(is_call)) {
+		if (done.contains(c)) continue;
+		if (!enter(c)) return nullptr;
+		while (!path.empty()) {
+			if (path.back().second.empty()) {
+				on_path.erase(path.back().first);
+				done.insert(path.back().first);
+				path.pop_back();
+				continue;
+			}
+			const tref d = path.back().second.back();
+			path.back().second.pop_back();
+			if (done.contains(d)) continue;
+			if (on_path.contains(d) || !enter(d)) return nullptr;
+		}
+	}
+	for (size_t i = 0; i < max_steps && tau::get(e).find_top(defined); ++i) {
+		const tref next = nso_rr_apply<node>(rules, e);
+		if (next == e) break;
+		e = next;
+	}
+	return tau::get(e).find_top(defined) ? nullptr : e;
+}
+
+// fm, for missing_temp_quants, with each outermost formula and each
+// definition body that calls a definition replaced by its text written out.
+//
+// An outermost formula has its calls expanded by the definitions fm states
+// and the registered ones (expand_calls_statically, the arguments read as
+// captures as apply_defs_to_spec reads them), and is then scoped as the
+// parse scopes a formula (unnest_nested_always, scope_bare_clauses). A bare
+// conjunct a body brings among the conjuncts of the formula is so read as
+// `always`, and one the call has under a negation or beside a disjunct is
+// not, as in the formula written out.
+//
+// A definition body has its calls expanded by the definitions known where
+// it is stated: those fm states before it and the registered ones, but none
+// of its own name or of the name of a later definition of fm, whose calls
+// stay calls. It is unnested as the parse unnests a body, and keeps its
+// bare conjuncts, which the check scopes as those of a body
+// (scope_bare_conjuncts_for_check).
+//
+// A formula or a body with a call left (expand_calls_statically) stays as
+// written: the check reads it as before, a call as an atom. nullptr when
+// nothing changes.
 template <NodeType node>
 static tref expand_calls_for_check(tref fm) {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is<node, tau::wff_ref>)) return nullptr;
+	// the definitions fm states, in order, one rule each
+	const trefs stated = tau::get(fm).select_all(is<node, tau::rec_relation>);
 	rewriter::rules defs;
-	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
+	for (tref d : stated)
 		for (const auto& rule : get_rec_relations<node>(d))
 			defs.push_back(rule);
+	if (defs.size() != stated.size()) return nullptr;
 	const auto& registered = definitions<node>::instance().get_sym_defs();
 	defs.insert(defs.end(), registered.begin(), registered.end());
 	if (defs.empty()) return nullptr;
+	auto name_of = [](const rewriter::rule& rule) -> std::optional<size_t> {
+		if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
+			return get_rr_sig<node>(h).name;
+		return std::nullopt;
+	};
 	std::set<size_t> names;
 	for (const auto& rule : defs)
-		if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
-			names.insert(get_rr_sig<node>(h).name);
+		if (auto name = name_of(rule); name) names.insert(*name);
 	// a call of a formula some definition may define
 	auto defined = [&names](tref n) {
 		if (!is<node>(n, tau::wff_ref)) return false;
 		tref ref = tau::get(n).find_top(is<node, tau::ref>);
 		return ref && names.contains(get_rr_sig<node>(ref).name);
 	};
-	// enough for the definitions a specification nests; a recursion
-	// that needs more is read as written
-	constexpr size_t max_rounds = 32;
+	// w written out by the definitions ds, nullptr when a call is left
+	auto expand = [&defined](tref w, const rewriter::rules& ds, bool body)
+		-> tref
+	{
+		const rr<node> captured = transform_ref_args_to_captures<node>(
+			rr<node>(ds, tau::geth(w)));
+		const rewriter::rules rules =
+			order_rules_most_specific_first<node>(captured.rec_relations);
+		tref e = expand_calls_statically<node>(
+			body ? w : captured.main->get(), rules, defined);
+		if (!e) return nullptr;
+		e = unnest_nested_always<node>(canonize_quantifier_ids<node>(e));
+		return body ? e : scope_bare_clauses<node>(e);
+	};
 	subtree_map<node, tref> changes;
 	for (tref w : tau::get(fm).select_top(
 		is<node>({ tau::wff, tau::rec_relation })))
 	{
-		if (!tau::get(w).is(tau::wff) || !tau::get(w).find_top(defined))
+		if (tau::get(w).is(tau::wff)) {
+			if (!tau::get(w).find_top(defined)) continue;
+			if (tref e = expand(w, defs, false); e) changes[w] = e;
 			continue;
-		const rr<node> captured = transform_ref_args_to_captures<node>(
-			rr<node>(defs, tau::geth(w)));
-		const rewriter::rules rules =
-			order_rules_most_specific_first<node>(captured.rec_relations);
-		tref e = captured.main->get();
-		for (size_t i = 0; i < max_rounds && tau::get(e).find_top(defined);
-			++i)
-		{
-			tref next = nso_rr_apply<node>(rules, e);
-			if (next == e) break;
-			e = next;
 		}
-		if (tau::get(e).find_top(defined)) return nullptr;
-		e = canonize_quantifier_ids<node>(e);
-		changes[w] = scope_bare_clauses<node>(unnest_nested_always<node>(e));
+		const tref body = tau::get(w).second();
+		if (!body || !tau::get(body).is(tau::wff)
+			|| !tau::get(body).find_top(defined)) continue;
+		size_t at = 0;
+		while (at < stated.size() && stated[at] != w) ++at;
+		if (at == stated.size()) continue;
+		std::set<size_t> later;
+		for (size_t j = at; j < stated.size(); ++j)
+			if (auto name = name_of(defs[j]); name) later.insert(*name);
+		auto known_here = [&](const rewriter::rule& rule) {
+			auto name = name_of(rule);
+			return !name || !later.contains(*name);
+		};
+		rewriter::rules known;
+		for (size_t j = 0; j < at; ++j)
+			if (known_here(defs[j])) known.push_back(defs[j]);
+		for (const auto& rule : registered)
+			if (known_here(rule)) known.push_back(rule);
+		if (known.empty()) continue;
+		if (tref e = expand(body, known, true); e && e != body) {
+			subtree_map<node, tref> written{ { body, e } };
+			changes[w] = rewriter::replace<node>(w, written);
+		}
 	}
 	return changes.empty() ? nullptr : rewriter::replace<node>(fm, changes);
 }
@@ -1761,8 +1862,11 @@ static tref expand_calls_for_check(tref fm) {
 //
 // A call of a definition is read as its expansion scopes it: the check
 // reads the formula written out (expand_calls_for_check), so it refuses a
-// formula with a call exactly when it refuses the formula written out. A
-// call that does not expand statically is an atom.
+// formula with a call exactly when it refuses the formula written out, and
+// a definition whose body calls one stated before it exactly when it
+// refuses the definition written out. A call that does not expand
+// statically (a fixpoint call, a recursion that does not end, a call of the
+// definition itself or of a later one in its body) is an atom.
 template <NodeType node>
 static tref scope_bare_conjuncts_for_check(tref fm);
 
