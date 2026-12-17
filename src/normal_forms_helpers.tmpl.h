@@ -441,24 +441,18 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 	auto has_var = [&](const auto& el) {
 		return tau::get(el) == tau::get(var);
 	};
-	// The bounds are inclusions of the Boolean algebra. `<=` states one
-	// where it is the lattice order, and the hooks read it as
-	// `a & b' = 0`. An algebra with a `<=` of its own (bv compares
-	// numbers) gets the inclusion written that way.
-	auto own_order = [&](tref term) {
-		size_t type = tau::get(term).get_ba_type();
-		if (!type) type = find_ba_type<node>(var);
-		return pack_ba_type_has_wff_lteq_hook<node>(type);
+	// The bounds are inclusions of the Boolean algebra, `a & b' = 0`. They
+	// are built in that form and not as `a <= b`: a type with an order of
+	// its own (bv: unsigned numbers) reads `<=` as that order, under which
+	// `f[var:=0] <= var` is another statement. Where `<=` is inclusion its
+	// hook writes this same equation.
+	auto included = [](tref a, tref b) {
+		return tau::build_bf_eq_0(
+			tau::build_bf_and(a, tau::build_bf_neg(b)));
 	};
-	auto included = [](tref a, tref b, bool own) {
-		return own ? tau::build_bf_eq_0(tau::build_bf_and(a,
-				tau::build_bf_neg(b)))
-			: tau::build_bf_lteq(a, b);
-	};
-	auto not_included = [](tref a, tref b, bool own) {
-		return own ? tau::build_bf_neq_0(tau::build_bf_and(a,
-				tau::build_bf_neg(b)))
-			: tau::build_bf_nlteq(a, b);
+	auto not_included = [](tref a, tref b) {
+		return tau::build_bf_neq_0(
+			tau::build_bf_and(a, tau::build_bf_neg(b)));
 	};
 	const auto& t = tau::get(n);
 	subtree_map<node, tref> changes;
@@ -508,9 +502,8 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 			rewriter::replace<node>(tau::build_bf_neg(eq_v.first()),
 				var, tau::_1(find_ba_type<node>(var)))));
 
-		const bool own = own_order(eq_v.first());
 		changes[eq] = tau::trim(tau::build_wff_and(
-			included(f_0, var, own), included(var, f_1, own)));
+			included(f_0, var), included(var, f_1)));
 		LOG_DEBUG << "Equation over " << LOG_FM(var)
 			<< " rewritten to its order normal form: "
 			<< LOG_FM(changes.at(eq));
@@ -527,10 +520,8 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		TAU_TRY(tref f_1, bf_reduce_canonical<node>()(
 			rewriter::replace<node>(tau::build_bf_neg(neq.first()),
 				var, tau::_1(find_ba_type<node>(var)))));
-		const bool own = own_order(neq.first());
 		changes[neq_ref] = tau::trim(tau::build_wff_or(
-			not_included(f_0, var, own),
-			not_included(var, f_1, own)));
+			not_included(f_0, var), not_included(var, f_1)));
 		LOG_DEBUG << "Disequation over " << LOG_FM(var)
 			<< " rewritten to its order normal form: "
 			<< LOG_FM(changes.at(neq_ref));
