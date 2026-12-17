@@ -76,12 +76,13 @@ add_repl_test(strategy_exec-exec_io_03_f_o1_eq_i1_3steps
 	"i1:tau := in file(\\\"${SE_A2J}\\\"). o1:tau := out console. run 3 steps F (o1[t]:tau = i1[t]:tau)."
 	"o1\\[0\\] := <:a> = 0[^0-9A-Za-z]" REQUIRES ltlsynt hostfs) # :274
 
-# EXEC-LB: lookback; only steps with a defined lookback are asserted.
+# EXEC-LB: lookback, covered by a time constraint since every statement
+# starts at step 0; only steps with a defined lookback are asserted.
 add_repl_test(strategy_exec-exec_lb_01_g_o1_eq_i1_prev_5steps
-	"i1:tau := in file(\\\"${SE_XYZXW}\\\"). o1:tau := out console. run 5 steps G (o1[t]:tau = i1[t-1]:tau)."
+	"i1:tau := in file(\\\"${SE_XYZXW}\\\"). o1:tau := out console. run 5 steps G ([t > 0] -> o1[t]:tau = i1[t-1]:tau)."
 	"o1\\[1\\] := <:x> = 0[^0-9A-Za-z].*o1\\[2\\] := <:y> = 0[^0-9A-Za-z].*o1\\[3\\] := <:z> = 0[^0-9A-Za-z].*o1\\[4\\] := <:x> = 0[^0-9A-Za-z]" REQUIRES hostfs) # :291
 add_repl_test(strategy_exec-exec_lb_02_g_o1_eq_i1_prev2_6steps
-	"i1:tau := in file(\\\"${SE_A2J}\\\"). o1:tau := out console. run 6 steps G (o1[t]:tau = i1[t-2]:tau)."
+	"i1:tau := in file(\\\"${SE_A2J}\\\"). o1:tau := out console. run 6 steps G ([t > 1] -> o1[t]:tau = i1[t-2]:tau)."
 	"o1\\[2\\] := <:a> = 0[^0-9A-Za-z].*o1\\[3\\] := <:b> = 0[^0-9A-Za-z].*o1\\[4\\] := <:c> = 0[^0-9A-Za-z].*o1\\[5\\] := <:d> = 0[^0-9A-Za-z]" REQUIRES hostfs) # :304
 
 # EXEC-SBF / EXEC-BV: NONEMPTY only (source checks !empty()).

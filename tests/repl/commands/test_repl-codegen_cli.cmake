@@ -96,7 +96,7 @@ if(NOT EMSCRIPTEN)
 	endif()
 endif()
 add_codegen_cli_test(test_codegen_cli-time_limit_is_not_unrealizable
-	"F (o1[t] = 1 && F (i1[t] != i1[t-1]))"
+	"F (o1[t] = 1 && F (i1[t+1] != i1[t]))"
 	"test_codegen_cli-time_limit_is_not_unrealizable.scratch"
 	"time limit reached.*EXIT=1"
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN"
@@ -106,7 +106,7 @@ add_codegen_cli_test(test_codegen_cli-time_limit_is_not_unrealizable
 # The same limit given as the option: the verb reads the global options
 # (without them the stubbed game call waits out its 60 s).
 add_codegen_cli_test(test_codegen_cli-compile_reads_the_time_limit_option
-	"F (o1[t] = 1 && F (i1[t] != i1[t-1]))"
+	"F (o1[t] = 1 && F (i1[t+1] != i1[t]))"
 	"test_codegen_cli-compile_reads_the_time_limit_option.scratch"
 	"time limit reached.*EXIT=1"
 	FAIL_REGEX "UNKNOWN"
@@ -126,7 +126,7 @@ add_codegen_cli_test(test_codegen_cli-backend_failure_exits_1 "F (o1[t] = 1)"
 # only the data game decides this spec: the program plays the Mealy view of
 # that game's strategy, as `run` does
 add_codegen_cli_test(test_codegen_cli-data_game_only_emits
-	"(sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) && (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] || i1[t-1]:bv[1] = 1)))"
+	"(sometimes (o2[t+1]:bv[1] = i2[t]:bv[1])) && (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] || i1[t]:bv[1] = 1)))"
 	"test_codegen_cli-data_game_only_emits.scratch"
 	"EXIT=0.*o2\\[1\\] := 0"
 	FAIL_REGEX "only through|UNREALIZABLE|EXIT=1"
@@ -158,7 +158,7 @@ add_codegen_cli_test(test_codegen_cli-fixed_and_relative_comparison_held
 # variable: the program needs that atom too, and used to stop at start
 # (map::at)
 add_codegen_cli_test(test_codegen_cli-template_witness_atom_emitted
-	"(always o2[0]:bv[1] = 0 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes !(!(o1[t]:bv[1] = 1)))"
+	"(always (o2[0]:bv[1] = 0 && ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes !(!(o1[t]:bv[1] = 1)))"
 	"test_codegen_cli-template_witness_atom_emitted.scratch"
 	"EXIT=0.*o2\\[0\\] := 0"
 	FAIL_REGEX "map::at|terminate called|EXIT=1"

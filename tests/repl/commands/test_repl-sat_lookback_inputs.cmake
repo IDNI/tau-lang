@@ -7,6 +7,13 @@
 # impossible), and `realizable`, which takes an unsat as unrealizable,
 # answered F for `!G(i1[t] > i1[t-2])` too.
 #
+# Every statement starts at step 0 (test_repl-start_at_zero), so each case
+# is written reading ahead: x[t+k] ... x[t] for x[t] ... x[t-k]. The forward
+# shift delays the statement by k, so the engine decides the same statement
+# reading k steps back from step k on, as these cases first asked. A body
+# that reads one stream k steps back only keeps that lookback with the
+# literal o1[t+k] = o1[t+k], which the shift turns into o1[t] = o1[t].
+#
 
 # Crashes, assertions and UNKNOWN fail a case besides the default words.
 set(_sat_lookback_fail
@@ -18,63 +25,63 @@ function(add_sat_lookback_test name cmd verdict)
 endfunction()
 
 # Devel answered F to each of these.
-add_sat_lookback_test(F_bv1_le_two "sat F(i1[t]:bv[1] <= i1[t-2])" T)
+add_sat_lookback_test(F_bv1_le_two "sat F(i1[t+2]:bv[1] <= i1[t])" T)
 add_sat_lookback_test(sometimes_bv1_le_two
-	"sat sometimes i1[t]:bv[1] <= i1[t-2]" T)
-add_sat_lookback_test(not_G_bv1_gt_two "sat !G(i1[t]:bv[1] > i1[t-2])" T)
+	"sat sometimes i1[t+2]:bv[1] <= i1[t]" T)
+add_sat_lookback_test(not_G_bv1_gt_two "sat !G(i1[t+2]:bv[1] > i1[t])" T)
 add_sat_lookback_test(not_G_bv1_gt_two_realizable
-	"realizable !G(i1[t]:bv[1] > i1[t-2])" T REQUIRES ltlsynt)
+	"realizable !G(i1[t+2]:bv[1] > i1[t])" T REQUIRES ltlsynt)
 add_sat_lookback_test(F_bv1_eq_or_lt_two
-	"sat F((i1[t]:bv[1] = i1[t-2]) || (i1[t]:bv[1] < i1[t-2]))" T)
-add_sat_lookback_test(F_bv4_le_two "sat F(i1[t]:bv[4] <= i1[t-2])" T)
+	"sat F((i1[t+2]:bv[1] = i1[t]) || (i1[t+2]:bv[1] < i1[t]))" T)
+add_sat_lookback_test(F_bv4_le_two "sat F(i1[t+2]:bv[4] <= i1[t])" T)
 add_sat_lookback_test(sometimes_bv1_le_three
-	"sat sometimes i1[t]:bv[1] <= i1[t-3]" T)
+	"sat sometimes i1[t+3]:bv[1] <= i1[t]" T)
 add_sat_lookback_test(sometimes_bv1_le_three_with_sometimes
-	"sat (sometimes i1[t]:bv[1] <= i1[t-3]) && (sometimes o1[t]:bv[1] = 1)" T)
+	"sat (sometimes i1[t+3]:bv[1] <= i1[t]) && (sometimes o1[t]:bv[1] = 1)" T)
 # beside an always part with a lookback of its own, guarded at step 0 so
 # that the answer is the same whether a clause starts at step 0 or at its
 # lookback
 add_sat_lookback_test(sometimes_bv1_le_two_with_always
-	"sat (always ([t = 0] || o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes i1[t]:bv[1] <= i1[t-2])"
+	"sat (always ([t = 0] || o1[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes i1[t+2]:bv[1] <= i1[t])"
 	T)
 # beside a second sometimes clause of another lookback
 add_sat_lookback_test(sometimes_bv1_le_two_with_sometimes
-	"sat (sometimes i1[t]:bv[1] <= i1[t-2]) && (sometimes o1[t]:bv[1] = 1)" T)
+	"sat (sometimes i1[t+2]:bv[1] <= i1[t]) && (sometimes o1[t]:bv[1] = 1)" T)
 # The review command of finding c07-02: lookback 2 comes from an output
 # only, while the input is read at the step itself and one step back.
 add_sat_lookback_test(review_c07_02_output_pinned
-	"sat sometimes ((i1[t-1] != 0 || i1[t] = 0) && o1[t-2] = 0)" T)
+	"sat sometimes ((i1[t+1] != 0 || i1[t+2] = 0) && o1[t] = 0)" T)
 add_sat_lookback_test(review_c07_02_output_tautology
-	"sat sometimes ((i1[t-1] != 0 || i1[t] = 0) && o1[t-2] = o1[t-2])" T)
+	"sat sometimes ((i1[t+1] != 0 || i1[t+2] = 0) && o1[t] = o1[t])" T)
 
 # Controls, right on devel already.
 add_sat_lookback_test(control_review_c07_02_base
-	"sat sometimes (i1[t-1] != 0 || i1[t] = 0)" T)
-add_sat_lookback_test(control_F_bv1_le_one "sat F(i1[t]:bv[1] <= i1[t-1])" T)
+	"sat sometimes (i1[t] != 0 || i1[t+1] = 0)" T)
+add_sat_lookback_test(control_F_bv1_le_one "sat F(i1[t+1]:bv[1] <= i1[t])" T)
 add_sat_lookback_test(control_F_output_le_two
-	"sat F(o1[t]:bv[1] <= o1[t-2])" T)
-add_sat_lookback_test(control_G_bv1_gt_two "sat G(i1[t]:bv[1] > i1[t-2])" F)
+	"sat F(o1[t+2]:bv[1] <= o1[t])" T)
+add_sat_lookback_test(control_G_bv1_gt_two "sat G(i1[t+2]:bv[1] > i1[t])" F)
 # a constant input never grows
 add_sat_lookback_test(control_sometimes_bv1_gt_two
-	"sat sometimes i1[t]:bv[1] > i1[t-2]" F)
+	"sat sometimes i1[t+2]:bv[1] > i1[t]" F)
 add_sat_lookback_test(control_sometimes_bv1_rise_two
-	"sat sometimes (i1[t]:bv[1] = 1 && i1[t-2]:bv[1] = 0)" F)
+	"sat sometimes (i1[t+2]:bv[1] = 1 && i1[t]:bv[1] = 0)" F)
 # the output two steps back cannot predict the input: the later drop of the
 # flag gives no output a look at a later input
 add_sat_lookback_test(control_output_predicts_input
-	"sat sometimes o1[t-2]:bv[1] = i1[t]:bv[1]" F)
+	"sat sometimes o1[t]:bv[1] = i1[t+2]:bv[1]" F)
 add_sat_lookback_test(control_output_copies_old_input
-	"sat sometimes o1[t]:bv[1] = i1[t-2]:bv[1]" T)
+	"sat sometimes o1[t+2]:bv[1] = i1[t]:bv[1]" T)
 # Lookback 3: the flag search asks each flag at the step that decides its
 # drop; asked one step too early, these gave up (no verdict) instead of F.
 add_sat_lookback_test(control_sometimes_bv1_gt_three
-	"sat sometimes i1[t]:bv[1] > i1[t-3]" F)
+	"sat sometimes i1[t+3]:bv[1] > i1[t]" F)
 add_sat_lookback_test(control_output_three_back_predicts_input
-	"sat sometimes o1[t-3]:bv[1] = i1[t]:bv[1]" F)
+	"sat sometimes o1[t]:bv[1] = i1[t+3]:bv[1]" F)
 add_sat_lookback_test(control_sbf_le_three
-	"sat sometimes i1[t]:sbf <= i1[t-3]" F)
+	"sat sometimes i1[t+3]:sbf <= i1[t]" F)
 add_sat_lookback_test(control_two_sometimes_three_and_one
-	"sat (sometimes i1[t]:bv[1] <= i1[t-3]) && (sometimes i1[t]:bv[1] > i1[t-1])"
+	"sat (sometimes i1[t+3]:bv[1] <= i1[t]) && (sometimes i1[t+1]:bv[1] > i1[t])"
 	F)
 add_sat_lookback_test(control_input_one_never_forced
 	"sat sometimes i1[t]:bv[1] = 1" F)
@@ -91,7 +98,7 @@ add_sat_lookback_test(control_input_one_never_forced
 # the 64 steps of the check, and a warning says so, which the case pins. So
 # the answer is quick in a Devel build too, and the TIMEOUT holds there.
 add_repl_test(sat_lookback_inputs-output_800_back_is_quick
-	"sat F(o1[t-800]:bv[1] = 1)"
+	"sat F(o1[t]:bv[1] = 1 && o1[t+800]:bv[1] = o1[t+800]:bv[1])"
 	"the self-check did not run, so the verdict is not checked: the formula looks 800 steps back, and the check runs 64 steps; set ltl-self-check-steps above 800 to check it\n.*%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "${_sat_lookback_fail}" TIMEOUT 15)
 # A pack without bv skips the case.
@@ -108,12 +115,12 @@ set(_sat_lookback_quick_fail
 # still refute (held up at no step, or at its first step only, the flag
 # drops before the body is asked and the answer is T).
 add_repl_test(sat_lookback_inputs-control_realizable_output_3_back
-	"realizable F(o1[t-3]:bv[1] = 1)" "%1: T[\r\n]"
+	"realizable F(o1[t]:bv[1] = 1 && o1[t+3]:bv[1] = o1[t+3]:bv[1])" "%1: T[\r\n]"
 	NO_TRACE TIMEOUT 30 FAIL_REGEX "${_sat_lookback_quick_fail}"
 	REQUIRES ltlsynt bv)
-add_sat_lookback_test(control_output_3_back "sat F(o1[t-3]:bv[1] = 1)" T)
+add_sat_lookback_test(control_output_3_back "sat F(o1[t]:bv[1] = 1 && o1[t+3]:bv[1] = o1[t+3]:bv[1])" T)
 add_sat_lookback_test(control_output_twenty_back_predicts_input
-	"sat sometimes o1[t-20]:bv[1] = i1[t]:bv[1]" F)
+	"sat sometimes o1[t]:bv[1] = i1[t+20]:bv[1]" F)
 
 # The step guard of a lookback k is driven by one linear nesting of k X's.
 # It used to be one X^i chain for each i < k, quadratic in k and read by the

@@ -1034,7 +1034,7 @@ add_repl_test(solver_cmd-product_asked_point_off_a_path
 
 # Each step excludes the value of the step before and its complement, so no
 # value tried first fits from step 1 on and the fresh-value ledger is asked.
-set(_fresh "G (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t] != o1[t-1] && o1[t] != o1[t-1]')")
+set(_fresh "G ([t > 0] -> (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t] != o1[t-1] && o1[t] != o1[t-1]'))")
 add_repl_test(run_cmd-fresh_value_excluding_the_last_and_its_complement
 	"run 3 steps ${_fresh}"
 	"o1\\[0\\] := x1[\r\n].*o1\\[1\\] := x1' \\| x2[\r\n].*o1\\[2\\] := x1' \\| x2'[\r\n]"

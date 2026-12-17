@@ -671,9 +671,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		const size_t saved = data_game_mealy_max_states;
 		data_game_mealy_max_states = 0;
 		const std::string m = emitted_main(
-			"(sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) "
-			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
-			"|| i1[t-1]:bv[1] = 1)))", "dg_no_view");
+			"(sometimes (o2[t+1]:bv[1] = i2[t]:bv[1])) "
+			"&& (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] "
+			"|| i1[t]:bv[1] = 1)))", "dg_no_view");
 		data_game_mealy_max_states = saved;
 		CHECK(has(m, "table_step_provider<node_t>::from_start"));
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
@@ -683,8 +683,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		// run executes it by the safety pipeline, with no strategy; the
 		// abstraction's strategy chose o1[0] = 1 and broke the spec
 		const std::string m = emitted_main(
-			"always o2[t]:bv[1] = o1[t-1]:bv[1] "
-			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0",
+			"always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] "
+			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0))",
 			"safety_pipeline");
 		CHECK(has(m, "api<node_t>::get_interpreter"));
 		CHECK_FALSE(has(m, "codegen::strategy strat;"));
@@ -692,9 +692,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	TEST_CASE("compile_spec: the data game's Mealy view is carried as a table") {
 		const std::string m = emitted_main(
-			"(sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) "
-			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
-			"|| i1[t-1]:bv[1] = 1)))", "dg_view");
+			"(sometimes (o2[t+1]:bv[1] = i2[t]:bv[1])) "
+			"&& (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] "
+			"|| i1[t]:bv[1] = 1)))", "dg_view");
 		CHECK(has(m, "table_step_provider<node_t>::from_start"));
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
 	}
@@ -714,8 +714,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// value among the last ones and the constants.
 	TEST_CASE("compile_spec: the data game's Mealy view on order types is carried as a table") {
 		const std::string m = emitted_main(
-			"((i1[t-1]:qlt <= i1[t]:qlt && i1[t-1]:qlt > o1[t-1]:qlt)) "
-			"U ((o1[t]:qlt != i1[t]:qlt && o1[t-1]:qlt != i1[t-1]:qlt))",
+			"((i1[t]:qlt <= i1[t+1]:qlt && i1[t]:qlt > o1[t]:qlt)) "
+			"U ((o1[t+1]:qlt != i1[t+1]:qlt && o1[t]:qlt != i1[t]:qlt))",
 			"dg_view_order");
 		CHECK(has(m, "table_step_provider<node_t>::from_start"));
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
@@ -726,8 +726,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// from that lookback, as run does.
 	TEST_CASE("compile_spec: a table starts from the lookback of its strategy") {
 		const std::string m = emitted_main(
-			"(G (o2[t]:tau = 1 && o1[t-2]:tau = o1[t-2]:tau)) "
-			"&& (F (o2[t-1]:tau = 0))", "warm_up_lookback");
+			"(G ([t > 1] -> (o2[t]:tau = 1 && o1[t-2]:tau = o1[t-2]:tau))) "
+			"&& (F ([t > 0] && o2[t-1]:tau = 0))", "warm_up_lookback");
 		REQUIRE(has(m, "table_step_provider<node_t>::from_start"));
 		CHECK(has(m, "std::move(provider), 2, "));
 	}
@@ -748,8 +748,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	TEST_CASE("compile_spec: a table reads and writes a tuple-typed stream as one") {
 		const std::string m = emitted_main(
 			"type Point = {a: bv[1], b: bv[1]}. i:Point := in console. "
-			"o:Point := out console. (sometimes (o[t].a = i[t-1].a)) "
-			"&& (sometimes ((i[t-1].b = i[t].b || i[t-1].b = 1)))",
+			"o:Point := out console. (sometimes ([t > 0] && o[t].a = i[t-1].a)) "
+			"&& (sometimes ([t > 0] && (i[t-1].b = i[t].b || i[t-1].b = 1)))",
 			"tuple_streams");
 		REQUIRE(has(m, "codegen::strategy strat;"));
 		CHECK(has(m, "l.root_name_sid = dict(\"i\");"));

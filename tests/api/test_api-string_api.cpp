@@ -377,80 +377,61 @@ TEST_SUITE("Tau API - string - execution") {
 
 
 	// A tautological literal still carries its lookback (README "Lookback
-	// initialization"): o2 is free at steps 0 and 1.
+	// initialization"). Every statement starts at step 0, and at steps 0 and
+	// 1 `o1[t-2] = o1[t-2]` reads a missing sample, whose truth value the
+	// always statement depends on (`sometimes o2[t-1] = 0` at step 0 as
+	// well): the specification is refused, naming the read.
 	TEST_CASE("each clause keeps the warm-up it is written with"
 		* doctest::skip(!ltlsynt_available())) {
 		const char* spec = "(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0)";
-		CHECK( tau_api::sat(spec).value() );
-		CHECK( tau_api::realizable(spec).value() );
-		CHECK( !tau_api::unsat(spec).value() );
+		auto s = tau_api::sat(spec);
+		CHECK( !s.has_value() );
+		CHECK( report_has_code(s.report(), code::unsupported_operation) );
+		CHECK( !tau_api::realizable(spec).has_value() );
+		CHECK( !tau_api::unsat(spec).has_value() );
 
+		// the interpreter refuses it as well: o2 is no longer free at
+		// steps 0 and 1
 		auto maybe_i = tau_api::get_interpreter(
 			"always (o2[t] = 1 && o1[t-2] = o1[t-2]).");
-		REQUIRE( maybe_i.has_value() );
-		auto& i = maybe_i.value();
-		std::vector<std::string> collected;
-		for (size_t step = 0; step < 3; ++step) {
-			std::map<stream_at, std::string> no_inputs;
-			auto outputs = tau_api::step(i, no_inputs, false);
-			REQUIRE( outputs.has_value() );
-			for (auto& [output_at, value] : outputs.value()) {
-				CHECK( output_at.name == "o2" );
-				collected.push_back(value);
-			}
-		}
-		CHECK( collected == std::vector<std::string>({ "F", "F", "T" }) );
+		CHECK( !maybe_i.has_value() );
 		tau_api::reset_definitions();
 	}
 
-	// Every entry point that decides or runs a specification reads the
-	// same warm-ups, whatever polarity it decides.
+	// Every entry point that decides or runs a specification refuses the
+	// same missing samples, whatever polarity it decides: every statement
+	// starts at step 0. A negation or an implication beside a read back is
+	// refused as not supported yet.
 	TEST_CASE("the warm-ups as written reach every entry point"
 		* doctest::skip(!ltlsynt_available())) {
 		const char* spec = "(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0)";
 		const std::string neg = std::string("!(") + spec + ")";
-		CHECK( !tau_api::valid(neg).value() );
-		CHECK( !tau_api::valid_spec(neg).value() );
-		CHECK( !tau_api::valid(spec).value() );
-		CHECK( tau_api::valid("(always o2[t] = 1) -> "
-			"(always (o2[t] = 1 && o1[t-2] = o1[t-2]))").value() );
+		CHECK( !tau_api::valid(neg).has_value() );
+		CHECK( !tau_api::valid_spec(neg).has_value() );
+		CHECK( !tau_api::valid(spec).has_value() );
+		CHECK( !tau_api::valid("(always o2[t] = 1) -> "
+			"(always (o2[t] = 1 && o1[t-2] = o1[t-2]))").has_value() );
+		// Known gap, not the rule's answer: no choice of the missing
+		// samples changes the truth of this implication (whenever its
+		// antecedent holds, o2 is 1 at every step), so the rule decides it,
+		// valid (T). The pass refuses an implication beside a read back
+		// (the commit's "What remains"); expect T once that is decided.
 		CHECK( !tau_api::valid("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
-			"-> (always o2[t] = 1)").value() );
-		CHECK( !tau_api::unrealizable(spec).value() );
+			"-> (always o2[t] = 1)").has_value() );
+		CHECK( !tau_api::unrealizable(spec).has_value() );
 		auto core = tau_api::unsat_core(std::string(spec) + ".", false);
-		REQUIRE( core.has_value() );
-		CHECK( core.value().empty() );
+		CHECK( !core.has_value() );
 		tau_api::reset_definitions();
 
-		// get_spec_as_written keeps the spec as written for the tref
-		// procedures
-		auto parsed = tau_api::get_spec_as_written(std::string(spec) + ".");
-		REQUIRE( parsed.has_value() );
-		CHECK( tau_api::sat(parsed.value()).value() );
-		CHECK( tau_api::realizable(parsed.value()).value() );
-		auto negated = tau_api::get_spec_as_written(neg + ".");
-		REQUIRE( negated.has_value() );
-		CHECK( !tau_api::valid(negated.value()).value() );
-		tau_api::reset_definitions();
-
-		// get_interpreter(tref) runs it with the warm-up
-		auto late = tau_api::get_spec_as_written(
-			"always (o2[t] = 1 && o1[t-2] = o1[t-2]).");
-		REQUIRE( late.has_value() );
-		auto maybe_i = tau_api::get_interpreter(late.value());
-		REQUIRE( maybe_i.has_value() );
-		auto& i = maybe_i.value();
-		std::vector<std::string> collected;
-		for (size_t step = 0; step < 3; ++step) {
-			std::map<stream_at, std::string> no_inputs;
-			auto outputs = tau_api::step(i, no_inputs, false);
-			REQUIRE( outputs.has_value() );
-			for (auto& [output_at, value] : outputs.value())
-				collected.push_back(value);
-		}
-		CHECK( collected == std::vector<std::string>({ "F", "F", "T" }) );
+		// get_spec_as_written refuses it too, so no tref of it reaches the
+		// tref procedures or get_interpreter(tref)
+		CHECK( !tau_api::get_spec_as_written(std::string(spec) + ".")
+			.has_value() );
+		CHECK( !tau_api::get_spec_as_written(neg + ".").has_value() );
+		CHECK( !tau_api::get_spec_as_written(
+			"always (o2[t] = 1 && o1[t-2] = o1[t-2]).").has_value() );
 		tau_api::reset_definitions();
 	}
 
@@ -1127,11 +1108,16 @@ TEST_SUITE("Tau API - string - execution") {
 	// is found only by the lookahead step (ilb[t-1]), and ila[1] drops out
 	// once the committed ilb[0] = 1 is substituted (1 | ila[1] = 1). The
 	// stream names are this test's own: definitions persist across tests.
+	// Written in the forward form: every statement starts at step 0, so
+	// ola[t] = ila[t] | ilb[t-1] would read ilb before step 0 and be
+	// refused; the forward form is read back as that clause delayed one
+	// step, which starts at step 1 as the clause did before, with no time
+	// constraint (a guard would add a flag stream and its reads).
 	TEST_CASE("get_inputs_for_step keeps lookahead inputs and drops "
 		  "inputs the committed memory decides")
 	{
 		auto maybe_i = tau_api::get_interpreter(
-			"ola[t]:sbf = ila[t]:sbf | ilb[t-1]:sbf.");
+			"G (ola[t+1]:sbf = ila[t+1]:sbf | ilb[t]:sbf).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		const std::vector<std::vector<std::string>> expected = {

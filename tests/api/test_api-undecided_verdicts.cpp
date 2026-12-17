@@ -647,9 +647,9 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			&& !bounded_children_available()))
 	{
 		option_text_guard budget("bv-solve-timeout", "3");
-		auto i = tau_api::get_interpreter("always (((o82[t]:bv[32] "
+		auto i = tau_api::get_interpreter("always ([t > 0] -> (((o82[t]:bv[32] "
 			"* o82[t]:bv[32]) <= o81[t-1]:bv[32]) && ((o81[t]:bv[32] "
-			"+ o82[t]:bv[32]) < (o81[t-1]:bv[32] + o82[t-1]:bv[32]))).");
+			"+ o82[t]:bv[32]) < (o81[t-1]:bv[32] + o82[t-1]:bv[32])))).");
 		CHECK(!i.has_value());
 		const std::string errors = error_codes(i.report());
 		CAPTURE(errors);
@@ -692,7 +692,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// control: a refuted specification is unsat, and unsat alone
 	TEST_CASE("a refuted specification is unsat") {
 		auto i = tau_api::get_interpreter(
-			"o31[t]:sbf != o31[t-1]:sbf && o31[t]:sbf = i31[t]:sbf.");
+			"([t > 0] -> o31[t]:sbf != o31[t-1]:sbf) && o31[t]:sbf = i31[t]:sbf.");
 		CHECK(!i.has_value());
 		CHECK(report_fails_only_with(i.report(), code::unsat));
 	}
@@ -879,11 +879,11 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			&& !bounded_children_available()))
 	{
 		option_text_guard budget("bv-solve-timeout", "3");
-		const std::string undecided = "(always (((o102[t]:bv[32] "
-			"* o102[t]:bv[32]) <= o101[t-1]:bv[32]) && ((o101[t]:bv[32] "
-			"+ o102[t]:bv[32]) < (o101[t-1]:bv[32] + o102[t-1]:bv[32]))))";
-		const std::string refuted = "(always (o103[t]:bv[8] = {0}:bv[8] "
-			"&& o103[t]:bv[8] != o103[t-1]:bv[8]))";
+		const std::string undecided = "(always (((o102[t+1]:bv[32] "
+			"* o102[t+1]:bv[32]) <= o101[t]:bv[32]) && ((o101[t+1]:bv[32] "
+			"+ o102[t+1]:bv[32]) < (o101[t]:bv[32] + o102[t]:bv[32]))))";
+		const std::string refuted = "(always (o103[t+1]:bv[8] = {0}:bv[8] "
+			"&& o103[t+1]:bv[8] != o103[t]:bv[8]))";
 		for (const std::string& spec : { undecided + " || " + refuted,
 			refuted + " || " + undecided })
 		{
@@ -907,10 +907,10 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	{
 		option_text_guard budget("bv-solve-timeout", "3");
 		auto part = [](const std::string& a, const std::string& b) {
-			return "always (((" + b + "[t]:bv[32] * " + b + "[t]:bv[32]) "
+			return "always ([t > 0] -> (((" + b + "[t]:bv[32] * " + b + "[t]:bv[32]) "
 				"<= " + a + "[t-1]:bv[32]) && ((" + a + "[t]:bv[32] + "
 				+ b + "[t]:bv[32]) < (" + a + "[t-1]:bv[32] + " + b
-				+ "[t-1]:bv[32])))";
+				+ "[t-1]:bv[32]))))";
 		};
 		auto i = tau_api::get_interpreter(part("o111", "o112") + " && "
 			+ part("o114", "o115") + ".");

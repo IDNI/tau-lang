@@ -719,8 +719,9 @@ add_multiline_repl_test(ltl_features-qint-weak_until_run
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 
 # The time limit bounds the game tau solves as it bounds the ltlsynt child.
+# Every statement starts at step 0: the time constraint covers the read.
 add_repl_test(ltl_features-data_game_within_time_limit
-	"set time-limit 1. realizable F(o1[t-800]:bv[1] = 1)"
+	"set time-limit 1. realizable F([t > 799] && o1[t-800]:bv[1] = 1)"
 	"time limit reached" REQUIRES ltlsynt bv NO_FAIL_REGEX)
 
 # The run of the check also returns the uninterpreted constants a step

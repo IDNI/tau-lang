@@ -5137,14 +5137,17 @@ TEST_SUITE("Data game strategy") {
 
 	// Refining the abstraction's strategy for this spec, which the data
 	// game shows unrealizable, did not finish. The library keeps the types
-	// of the streams it has seen, so the names are this test's own.
+	// of the streams it has seen, so the names are this test's own. Every
+	// statement starts at step 0, so the always covers the whole body and
+	// the guards [t > 1] and [t > 0] keep the reads back from step 0: the
+	// spec means what it meant when each clause started at its lookback.
 	TEST_CASE("a run the data game proves unrealizable is refused at once") {
 		auto t0 = std::chrono::steady_clock::now();
 		auto ir = api<node_t>::get_interpreter(std::string(
-			"(always o73[t]:bv[1]' = 0 && o71[t-2]:bv[1] = 0 "
+			"(always (o73[t]:bv[1]' = 0 && ([t > 1] -> o71[t-2]:bv[1] = 0 "
 			"&& (o73[t-2]:bv[1] = o71[t]:bv[1] || i71[t-2]:bv[1] != 0 "
-			"|| i71[t]:bv[1]' != 0 && o71[t-2]:bv[1] = i71[t-2]:bv[1])) "
-			"&& (sometimes o72[t-1]:bv[1] = 0)."));
+			"|| i71[t]:bv[1]' != 0 && o71[t-2]:bv[1] = i71[t-2]:bv[1])))) "
+			"&& (sometimes ([t > 0] && o72[t-1]:bv[1] = 0))."));
 		const double seconds = std::chrono::duration<double>(
 			std::chrono::steady_clock::now() - t0).count();
 		CHECK_FALSE(ir.has_value());

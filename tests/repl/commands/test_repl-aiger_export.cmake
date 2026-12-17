@@ -30,9 +30,10 @@ add_aiger_refusal_test(refuses_uninterpreted_constant
 	"G(o1[t]:bv[1] = <:c>:bv[1])" "<:c>:bv\\[1\\]")
 
 # A read two steps back is a chain of two history outputs, each the one
-# before it a step later: the circuit keeps at least two latches.
+# before it a step later: the circuit keeps at least two latches. Every
+# statement starts at step 0, so the read is written forward.
 add_raw_repl_test(aiger_export-two_step_history
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-2]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t+2]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"\naag [0-9]+ 1 (1[0-9]+|[2-9][0-9]*) 1 [0-9]+\n.*\ni0 i1\no0 o1\n"
 	REQUIRES hostfs bv ltlsynt)
 
@@ -112,7 +113,7 @@ add_aiger_stub_test(circuit_of_an_unrealizable_spec
 # A symbol without a name and the comment after the line `c` are kept as
 # they are.
 add_aiger_stub_test(nameless_symbol_and_comment_kept
-	"G(o1[t]:bv[1] = i1[t-1]:bv[1])"
+	"G(o1[t+1]:bv[1] = i1[t]:bv[1])"
 	"aag 2 1 1 1 0\\n2\\n4 2\\n4\\ni0 i1\\nl0\\no0 o1\\nc\\nmade by a stub\\n"
 	"\naag 2 1 1 1 0\n2\n4 2\n4\ni0 i1\nl0\no0 o1\nc\nmade by a stub\n"
 	"Aborted|core dumped")

@@ -158,21 +158,23 @@ add_repl_test(start_at_zero-path_quantifier_keeps_old_start
 	"fragment ctl_star. sat (G ([t > 0] -> o5[t] = o5[t-1])) && (E (G o6[t] = 1))"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
 
-# ── no temporal operator: an invariant asked from step 0 too ────────────────
+# ── no temporal operator: too open, refused before the start at step 0 ────
 
-# At step 0 o1[0] = 0 and o1[0] = 1 contradict, whatever o1[t-1] reads
-# there: the rule gives F. The missing sample is not absorbed in its own
-# instance, so it is refused for now; it is never read from step 1 (T).
-add_repl_test(start_at_zero-invariant_asked_at_step_0
+# A formula given to a decision with t outside every temporal operator is
+# refused as too open (check_spec_time), before the start at step 0 reads
+# it: never read from step 1 (T), and never refused as a read before step 0.
+set(_zero_open "too open[.] Time t occurs outside a temporal operator[.] Write G [(][.][.][.][)] around the formula or use an absolute step")
+set(_zero_open_fail "${_zero_verdict}|not supported|read before step 0")
+add_repl_test(start_at_zero-bare_formula_uncovered_read_too_open
 	"sat o1[t] = 0 && (o1[t-1] = 0 || o2[t] = 0) && o1[0] = 1"
-	"not supported|%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault")
-# a covered read in an invariant: accepted, and asked from step 0
-add_repl_test(start_at_zero-invariant_covered_read
+	"${_zero_open}" FAIL_REGEX "${_zero_open_fail}" NO_TRACE)
+# a covered read does not bind t either
+add_repl_test(start_at_zero-bare_formula_covered_read_too_open
 	"sat o1[t] = 0 && ([t > 0] -> o2[t] = o2[t-1]) && o1[0] = 1"
-	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
-add_repl_test(start_at_zero-invariant_covered_read_control
+	"${_zero_open}" FAIL_REGEX "${_zero_open_fail}" NO_TRACE)
+add_repl_test(start_at_zero-bare_formula_covered_read_too_open_control
 	"sat o1[t] = 0 && ([t > 0] -> o2[t] = o2[t-1]) && o2[0] = 1"
-	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+	"${_zero_open}" FAIL_REGEX "${_zero_open_fail}" NO_TRACE)
 
 # ── calls: only the definitions the formula calls are read ──────────────────
 
@@ -254,6 +256,14 @@ add_repl_test(start_at_zero-finite_history_keeps_grouping
 	"(G o1[t+1] = 0) && (G o2[t] = 0) && (G F o2[t] = 1) && o3[1] = 1. set ltl-semantics finite. sat %1"
 	"%2: T[\r\n]" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%2: F|not supported|rror")
+# A run under finite traces is left as it is too: the pass does not refuse
+# its read before step 0, and the run itself is refused, since a run
+# follows infinite traces only.
+add_repl_test(start_at_zero-finite_run_left_as_is
+	"set ltl-semantics finite. run 2 steps G o5[t-1] = 0"
+	"over finite traces only" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite
+	FAIL_REGEX "read before step 0|Execution step|${_zero_verdict}")
 
 # ── CTL* through a call ─────────────────────────────────────────────────────
 

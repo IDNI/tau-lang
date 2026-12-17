@@ -36,10 +36,10 @@ add_repl_test(far_fixed_step-this_stream_run
 # the verdict (satisfiability.tmpl.h): they get no time limit, and reaching
 # one fails them.
 add_repl_test(far_fixed_step-parity_odd
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf' && ([t = 11] -> o1[t]:sbf = 0))"
+	"sat o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 11] -> o1[t]:sbf = 0))"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T|${_far_crash}")
 add_repl_test(far_fixed_step-parity_even
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf' && ([t = 10] -> o1[t]:sbf = 0))"
+	"sat o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 10] -> o1[t]:sbf = 0))"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F|${_far_crash}")
 
 # The output copies the previous input, and at step 41 (not a power of two) it
@@ -47,11 +47,11 @@ add_repl_test(far_fixed_step-parity_even
 # quantified and can be 1, so the answer is F. This checks the input
 # quantification at a step that is not a power of two.
 add_repl_test(far_fixed_step-parity_odd_past_the_last_check
-	"sat G(o1[t]:sbf = i1[t-1]:sbf && ([t = 41] -> o1[t]:sbf = 0))"
+	"sat G(([t > 0] -> o1[t]:sbf = i1[t-1]:sbf) && ([t = 41] -> o1[t]:sbf = 0))"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T|${_far_crash}"
 	TIMEOUT 600)
 add_repl_test(far_fixed_step-parity_even_past_the_last_check
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf' && ([t = 40] -> o1[t]:sbf = 0))"
+	"sat o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 40] -> o1[t]:sbf = 0))"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F|${_far_crash}"
 	TIMEOUT 600)
 

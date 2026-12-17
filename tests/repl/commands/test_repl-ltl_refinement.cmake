@@ -17,7 +17,7 @@ include(tau_repl_pack)
 # tests) leaves the data game over codes undecided. o1 would have to repeat
 # every six steps and flip every two; the data game over formulas decides
 # that, before the abstraction is asked.
-set(_chain "(always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)")
+set(_chain "(always ([t > 1] -> (o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]))) && (sometimes ([t > 0] && o1[t-1]:bv[1] = 1))")
 # ltl-refinement-rounds and ltl-window-max-paths are retired: with 1 each the
 # answer is the same verdict with no bound named.
 add_repl_test(ltl_refinement-round_option_has_no_effect
@@ -38,7 +38,7 @@ add_repl_test(ltl_refinement-window_path_option_has_no_effect
 # strategy cannot be checked against the data, is asked; no UNKNOWN of the
 # abstraction is printed with the verdict.
 add_repl_test(ltl_refinement-data_game_verdict_prints_no_unknown_of_the_attempt
-	"realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8])))) && (F (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8])))"
+	"realizable (G ([t > 1] -> (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8]))))) && (F ([t > 1] && (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8]))))"
 	"\\[ltl_aba\\] REALIZABLE \\(data game\\).*%[0-9]+: T"
 	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|Error"
 	REQUIRES ltlsynt
@@ -56,7 +56,7 @@ add_repl_test(ltl_refinement-data_fixpoints_decide_the_chain
 # of the default abstraction loses against the data and no path can be
 # blocked; the abstraction with observations has one that wins
 add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
-	"realizable (always o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])"
+	"realizable (always o2[0]:bv[1] = 1 && ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes ([t > 0] && i1[t-1]:bv[1] = o1[t-1]:bv[1]))"
 	"the strategy loses against the data and no blocking clause was found; solving again with observations.*\\[ltl_aba\\] REALIZABLE.*: T"
 	FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt
@@ -65,7 +65,7 @@ add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
 # nonzero value that o1 does not split, so the sometimes never holds. The
 # data game shows that the environment wins, and `run` answers as
 # `realizable` does.
-set(_unsplit "G(o1[t]:sbf = o1[t-1]:sbf) && G F(i1[t]:sbf != i1[t-1] || i1[t] = 0 || ((i1[t] & o1[t]) != 0 && (i1[t] & o1[t]') != 0))")
+set(_unsplit "G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && G F(i1[t]:sbf != i1[t-1] || i1[t] = 0 || ((i1[t] & o1[t]) != 0 && (i1[t] & o1[t]') != 0))")
 add_repl_test(ltl_refinement-run_lost_strategy_unrealizable_by_data_game
 	"realizable ${_unsplit}"
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\).*%1: F"
@@ -250,7 +250,7 @@ add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
 # `ltl` of an invariant whose bitvector question passes its time budget
 # gives no verdict, and says that the budget is why, with no UNKNOWN.
 add_repl_test(ltl_refinement-ltl_invariant_reports_bv_time_limit
-	"ltl always ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16] && (i1[t]:bv[16] * o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))"
+	"ltl always ((o2[t+1]:bv[16] * o2[t+1]:bv[16]) <= i1[t]:bv[16] && (i1[t+1]:bv[16] * o2[t+1]:bv[16]) < (i1[t]:bv[16] + o2[t]:bv[16]))"
 	"After normalization the formula has no temporal operator other than G \\(always\\).*bitvector time limit reached|bitvector time limit reached.*After normalization the formula has no temporal operator other than G \\(always\\)"
 	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed|UNKNOWN" TIMEOUT 120)
 
@@ -315,7 +315,7 @@ if(NOT WIN32)
 	# long to build stops at the time limit of the command, which answers
 	# that limit, not the verdict found before the check
 	add_raw_repl_test(ltl_refinement-self_check_is_bounded_by_the_time_limit
-		"${TAU_RUN} --time-limit 3 -e \"realizable (always (o4[t]:sbf = o4[t-1] && o4[t-1] = o4[t-2] && o4[t-2] = o4[t-3])) && o1[0]:sbf = 1 && o1[2]:sbf = 0 && (always (o4[t-1] o1[t]' = 0 && o4[t-1]' o1[t] = 0 && o2[t]:sbf = o2[t-2]:sbf)) && (sometimes o3[t]:sbf = 1)\""
+		"${TAU_RUN} --time-limit 3 -e \"realizable (always (o4[t+3]:sbf = o4[t+2] && o4[t+2] = o4[t+1] && o4[t+1] = o4[t])) && o1[0]:sbf = 1 && o1[2]:sbf = 0 && (always (o4[t+2] o1[t+3]' = 0 && o4[t+2]' o1[t+3] = 0 && o2[t+3]:sbf = o2[t+1]:sbf)) && (sometimes o3[t]:sbf = 1)\""
 		"time limit reached"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+: [TF]|UNKNOWN|nternal"
 		TIMEOUT 60 REQUIRES ltlsynt)

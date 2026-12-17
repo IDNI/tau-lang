@@ -26,11 +26,11 @@ add_repl_test(revision_history_steps-set
 # The warning for the skipped update names the stream the update reads, the
 # step and the option, so that the skip is not silent.
 #
-# o1 counts the steps, o1 = 4 at step 4. Step 0 reads no input, as o1 looks
-# back one step, so <at> - 1 inputs come before the update, which is written
-# at step <at> and takes effect at the next step: its `o1[-k]` reads step
-# <at> + 1 - k.
-set(_spec "(G (u[t] = i1[t])) && (G (o1[t]:bv[8] = o1[t-1]:bv[8] + { 1 }:bv[8]))")
+# o1 counts the steps, o1 = 4 at step 4. Step 0 reads no input, as both
+# statements are guarded from step 1 on (o1 looks back one step), so
+# <at> - 1 inputs come before the update, which is written at step <at> and
+# takes effect at the next step: its `o1[-k]` reads step <at> + 1 - k.
+set(_spec "(G ([t > 0] -> u[t] = i1[t])) && (G ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8] + { 1 }:bv[8]))")
 
 # revision_history_steps(<name> <prefix> <at> <k> <pass> <fail> [FLAGS ...]):
 # after the REPL lines <prefix>, a run that writes the update

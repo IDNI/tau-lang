@@ -61,12 +61,13 @@ add_repl_test(ltl_normalization-qe_one_variable_until_realizable
 
 # ltl-max-observations is retired: the combinations of observations no data
 # produces are assumed away whatever the option holds, and the verdict is the
-# one of the default.
+# one of the default. (An until that reads back is refused beside the start
+# at step 0, so the input is read at the current step.)
 add_repl_test(ltl_normalization-max_observations_is_retired
-	"set ltl-max-observations 1. realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
+	"set ltl-max-observations 1. realizable (o1[t]:sbf = i1[t]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
 	": T" REQUIRES ltlsynt)
 add_repl_test(ltl_normalization-max_observations_default_keeps_verdict
-	"realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
+	"realizable (o1[t]:sbf = i1[t]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
 	": T" REQUIRES ltlsynt)
 
 # `o1[2]` inside `oo1[2]` is a fixed position of another stream.
@@ -228,7 +229,7 @@ if(NOT WIN32)
 	add_odd_aiger_test(aiger_unverified "ltlsynt did not verify the AIGER circuit")
 	add_odd_aiger_test(aiger_unrealizable "the AIGER export and `realizable` disagree on this specification; nothing is emitted \\(value=realizable says T\\)")
 	add_raw_repl_test(aiger-machine_unverified_follows_run
-		"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
 endif()
