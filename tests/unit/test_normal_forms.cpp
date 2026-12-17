@@ -384,6 +384,34 @@ TEST_SUITE("normal forms: onf") {
 			|| s == "xy' != 0 || yx' != 0" ));
 	}
 
+	// The bounds are inclusions of the Boolean algebra. bv compares
+	// numbers with `<=`, so the inclusion is written out: `x <= { 2 }`
+	// would hold for x = 1 too, which `x & { 1 } = 0` excludes.
+	TEST_CASE("an algebra with its own order gets the inclusion written out") {
+		for (const char* sample : { "x:bv[2] & {1}:bv[2] = 0.",
+			"x:bv[2] & {1}:bv[2] != 0.",
+			"x:bv[2]' & {1}:bv[2] = 0.",
+			"x:bv[2] & y = 0." })
+		{
+			tref fm = get_nso_rr(sample).value().main->get();
+			tref x = tau::get(fm).find_top([](tref n) {
+				return tau::get(n).is(tau::bf)
+					&& tau::get(n).child_is(tau::variable)
+					&& get_var_name<node_t>(tau::get(n).first()) == "x";
+			});
+			REQUIRE(x);
+			auto result_r = onf<node_t>(fm, x);
+			REQUIRE(result_r.has_value());
+			const std::string s = tau::get(result_r.value()).to_str();
+			CAPTURE(sample);
+			CAPTURE(s);
+			CHECK( s.find("<=") == std::string::npos );
+			CHECK( !tau::get(result_r.value()).find_top([](tref n) {
+				return tau::get(n).is(tau::bf_lteq)
+					|| tau::get(n).is(tau::bf_nlteq); }) );
+		}
+	}
+
 	// A bf_neq NOT mentioning the variable is skipped (the `continue`
 	// guard at the top of the loop), while one mentioning it in the same
 	// formula is still transformed.
