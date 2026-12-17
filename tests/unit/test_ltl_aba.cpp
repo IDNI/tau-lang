@@ -2200,6 +2200,29 @@ static std::pair<std::optional<bool>, std::optional<bool>> whole_and_split(
 	return { whole, verdict(true) };
 }
 
+TEST_SUITE("compositional output groups of a long always body") {
+
+	// `always o1 = 1 && always o2 = 1 && ...` is merged into one always
+	// whose body nests one conjunction per rule. The walk over it keeps no
+	// frame per link: 200000 rules overflow the stack of a recursive one.
+	TEST_CASE("a long always body splits into its two groups") {
+		tref a = parse_wff_or_fail("o1[t] = 1");
+		tref b = parse_wff_or_fail("o2[t] = 1");
+		REQUIRE(a != nullptr);
+		REQUIRE(b != nullptr);
+		auto groups = [&](size_t rules) {
+			tref body = a;
+			for (size_t i = 0; i < rules; ++i)
+				body = tau::build_wff_and(body, i % 2 ? a : b);
+			return ltl_output_groups<node_t>(
+				build_wff_always<node_t>(body)).size();
+		};
+		// control: a short body splits the same way
+		CHECK(groups(4) == 2);
+		CHECK(groups(200000) == 2);
+	}
+}
+
 TEST_SUITE("Compositional parts keep the start of their clause") {
 
 	TEST_CASE("a time constraint with no stream to anchor keeps the "
