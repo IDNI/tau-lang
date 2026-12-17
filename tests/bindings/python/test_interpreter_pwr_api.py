@@ -98,7 +98,8 @@ def test_inspection():
 	assert outputs and len(outputs.value) > 0
 	# no strategy was synthesised for a spec without future operators
 	assert i.visualise_mealy_dot() == ""
-	assert i.boundary_traces(1) == []
+	traces = i.boundary_traces(1)
+	assert traces and traces.value == []
 	assert i.determinise() is not None
 
 def test_inspection_of_a_strategy():
@@ -106,7 +107,8 @@ def test_inspection_of_a_strategy():
 	assert r, r.report.errors
 	i = r.value
 	assert "digraph" in i.visualise_mealy_dot()
-	assert len(i.boundary_traces(1)) == 1
+	traces = i.boundary_traces(1)
+	assert traces and len(traces.value) == 1
 
 def test_set_colors_leaves_reports_plain():
 	tau.set_colors(True)
