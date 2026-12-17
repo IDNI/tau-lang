@@ -3510,6 +3510,13 @@ not_atom(x : tau) := ex y y < x && y != 0
 chain(x,y,z) := x < y && y < z
 ```
 
+An argument written as a bare `0` or `1` has the type of the parameter it is
+passed to, as an untyped constant in an atomic formula has the type of the
+atom. With `peq(a:sbf, b:sbf) := a = b`, the call `peq(x:sbf, 1)` is
+`x:sbf = 1`. A parameter without a type, or typed `tau`, reads it as `tau`.
+An annotated constant keeps its own type: `peq(x:sbf, 1:bv[4])` is refused,
+as `x:sbf = 1:bv[4]` is.
+
 A specification can carry definitions of its own, written before its main
 formula. A later definition of a head there replaces an earlier one, and two
 heads that differ only in the names of their parameters are one head. A
@@ -3991,6 +3998,16 @@ tau> sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0
 tau> sat { <:c>:sbf != 0 }:tau = 0
 %2: T
 ```
+
+It has one type too. An untyped use inside a block takes the type the
+formula around it, another block or a definition the command calls gives
+the same name, as an untyped use in an atom takes the atom's type: in
+`sat <:c>:bv[1] != 0 && { <:c> != 0 && <:c> != 1 }:tau != 0` the constant is
+a `bv[1]` inside the block, which no value makes nonempty, so the answer is
+F. Two different types for one name, in a block or out of it, are a type
+error. The type holds in one command: the commands of one input line may
+give one name different types, as `sat <:c>:sbf = 0. sat <:c>:bv[1] = 0`
+does.
 
 A block that reads no stream, no time point and no temporal operator is 1
 when its formula holds at the value of the constant and 0 otherwise, so a comparison that reads it is the case split on
@@ -4619,6 +4636,12 @@ Depending on the scope, we also merge the types of the different elements to be 
       constants,...
 
 If we have no type information, the default type `tau` is assumed.
+
+An argument of a predicate call that is a bare `0` or `1` takes the type of
+the definition's parameter at its position (see
+[Functions and predicates](#functions-and-predicates)), and an uninterpreted
+constant has one type in a whole command or program, inside its constants of
+type tau too (see [Uninterpreted constants](#uninterpreted-constants)).
 
 ### Examples
 
