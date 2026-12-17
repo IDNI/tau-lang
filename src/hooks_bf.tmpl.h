@@ -617,11 +617,13 @@ tref get_hook<node>::cte(const node& v, const tref* ch, size_t len, tref right){
 	if (len == 1 && tau::get(ch[0]).is_ba_constant()) {
 		const auto& l = tau::get(ch[0]);
 		if (size_t typed = l.get_ba_type(); (!l.has_child()) && typed > 0) {
-			if (node::ba::is_syntactic_zero(l.get_ba_constant())) {
+			// read in the pool: these hooks run on every constant
+			const auto c = l.get_ba_constant_shared();
+			if (node::ba::is_syntactic_zero(*c)) {
 				HOOK_LOGGING(applied("is_syntactic_zero");)
 				return tau::get(tau::get(tau::bf, tau::get_raw(
 						node::ba_typed(tau::bf_f, typed))), right);
-			} else if (node::ba::is_syntactic_one(l.get_ba_constant())) {
+			} else if (node::ba::is_syntactic_one(*c)) {
 				HOOK_LOGGING(applied("is_syntactic_one");)
 				return tau::get(tau::get(tau::bf, tau::get_raw(
 						node::ba_typed(tau::bf_t, typed))), right);
@@ -671,8 +673,8 @@ tref get_hook<node>::cte_binary(const node& v, const tref* ch, size_t len,
 	// a point type (qlt) has no Boolean operation: nothing is computed
 	if (pack_type_is_non_aba_omcat<node>(type))
 		return tau::get_raw(v, ch, len, right);
-	return cte_fold(v, ch, len, right, op(arg1(ch).get_ba_constant(),
-		arg2(ch).get_ba_constant()), type);
+	return cte_fold(v, ch, len, right, op(*arg1(ch).get_ba_constant_shared(),
+		*arg2(ch).get_ba_constant_shared()), type);
 }
 
 // Fold `{l}'` to one constant of l's type; same contract as `cte_fold`.
@@ -683,7 +685,7 @@ tref get_hook<node>::cte_neg(const node& v, const tref* ch, size_t len,
 	HOOK_LOGGING(log("cte_neg", v, ch, len, right);)
 	if (pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 		return tau::get_raw(v, ch, len, right);
-	return cte_fold(v, ch, len, right, ~arg1(ch).get_ba_constant(),
+	return cte_fold(v, ch, len, right, ~*arg1(ch).get_ba_constant_shared(),
 		arg1(ch).get_ba_type());
 }
 

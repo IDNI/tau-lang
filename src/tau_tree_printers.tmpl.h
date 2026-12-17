@@ -100,8 +100,9 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 		const size_t cid = n.get_ba_constant_id();
 		if (n.data == 0)
 			os << " { UNPARSED } : " << type_name;
-		else if (auto c = ba_constants<node>::get(cid); c.has_value())
-			os << " { " << c.value() << " } : " << type_name;
+		else if (auto c = ba_constants<node>::get_shared(cid);
+			c.has_value())
+			os << " { " << *c.value() << " } : " << type_name;
 		else { // the report of the invalid id waits for the next boundary
 			note_pending_failure(std::move(c));
 			os << " { INVALID } : " << type_name;
@@ -1059,7 +1060,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				out("{ ");
 				if (tref src = tt(ref) | source | tt::ref; src)
 					out(tau::get(src).get_string());
-				else out(tau::get(ref).get_ba_constant());
+				else out(*tau::get(ref).get_ba_constant_shared());
 				out(" }");
 				// A constant inference has not typed yet (the body of a
 				// stored definition) prints as written: `:untyped` does

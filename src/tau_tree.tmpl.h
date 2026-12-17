@@ -908,10 +908,10 @@ result<tref> tree<node>::get_ba_constant_from_source(
 template <NodeType node>
 result<tref> tree<node>::get_ba_constant(size_t constant_id, size_t ba_type_id) {
 	result<tref> r;
-	TAU_TRY(constant c, ba_constants<node>::get(constant_id));
+	TAU_TRY(auto c, ba_constants<node>::get_shared(constant_id));
 	// the pool refuses a constant its type does not hold: a qint
 	// interval's id given the type qlt is no qlt value
-	tref value = get_ba_constant(c, ba_type_id);
+	tref value = get_ba_constant(*c, ba_type_id);
 	if (!value) return not_a_value_of_type<node>(r, ba_type_id);
 	return r.with_value(value);
 }
@@ -1239,14 +1239,21 @@ size_t tree<node>::get_ba_constant_id() const {
 
 template <NodeType node>
 tree<node>::constant tree<node>::get_ba_constant() const {
+	return *get_ba_constant_shared();
+}
+
+template <NodeType node>
+std::shared_ptr<const typename tree<node>::constant>
+	tree<node>::get_ba_constant_shared() const
+{
 	DBG(assert(is_ba_constant());)
 	// ba_constants indexes its pool with size_t.
 	const size_t id = static_cast<size_t>(this->data());
-	auto c = ba_constants<node>::get(id);
+	auto c = ba_constants<node>::get_shared(id);
 	if (c.has_value()) return std::move(c.value());
 	// the report of the invalid id waits for the next boundary
 	note_pending_failure(std::move(c));
-	return constant{};
+	return std::make_shared<const constant>();
 }
 
 template <NodeType node>

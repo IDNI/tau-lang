@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__BA_CONSTANTS_H__
 #define __IDNI__TAU__BA_CONSTANTS_H__
 
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -118,6 +119,17 @@ struct ba_constants {
 	static result<constant> get(size_t constant_id);
 
 	/**
+	 * @brief The constant of @p constant_id without copying it: the pooled
+	 * value itself, which nobody changes, and which the handle keeps alive
+	 * after collect() or cleanup() drop it from the pool.
+	 *
+	 * Same refusals as get(size_t). Readers that only look at the value
+	 * (hashing a node, comparing two constants, printing) use this.
+	 */
+	static result<std::shared_ptr<const constant>> get_shared(
+		size_t constant_id);
+
+	/**
 	 * @brief True when a tree node may carry the pool id @p constant_id
 	 * under the type @p type_id: the id's own type, or a type its
 	 * constant fits (ba_constant_fits_type). An id outside the pool has
@@ -210,9 +222,13 @@ struct ba_constants {
 
 private:
 	/// One pool entry. `built` caches the tree node get() built for the
-	/// entry; a gc callback clears it when a sweep frees the node.
+	/// entry; a gc callback clears it when a sweep frees the node. The
+	/// value lives in its own allocation, so that the index can refer to it
+	/// and a reader can share it, both across growth of the pool; a free
+	/// slot has no value.
 	struct slot {
-		std::optional<std::pair<constant, size_t>> value;
+		std::shared_ptr<const constant> value;
+		size_t type_id = 0;
 		tref built = nullptr;
 		size_t used_at = 0; ///< collect() count when last handed out
 	};
@@ -228,16 +244,20 @@ private:
 	// stays the id-ordered store (get(constant_id) reads it); this map
 	// only accelerates get(constant, type_id) on the step() hot path.
 	// Same never-destroyed accessor pattern as C() so the pools share
-	// one lifetime.
+	// one lifetime. A key refers to the value of its slot instead of
+	// holding a copy: a lookup builds its key from the caller's constant,
+	// so a hit copies nothing. An entry is erased before its slot drops
+	// the value (collect(), cleanup()).
+	using key_view = std::pair<const constant&, size_t>;
 	struct pooled_key_hash {
-		size_t operator()(const std::pair<constant, size_t>& p) const {
+		size_t operator()(const key_view& p) const {
 			std::uint64_t seed = std::hash<constant>{}(p.first);
 			hash_combine(seed, p.second);
 			return static_cast<size_t>(seed);
 		}
 	};
-	using pool_index = std::unordered_map<std::pair<constant, size_t>,
-		size_t, pooled_key_hash>;
+	using pool_index = std::unordered_map<key_view, size_t,
+		pooled_key_hash>;
 	static pool_index& index_();
 	// Set by cleanup(); a get() afterwards is a programming error, caught
 	// by an assert in builds with DEBUG instead of silently re-pooling.
