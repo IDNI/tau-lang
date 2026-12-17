@@ -1156,6 +1156,11 @@ private:
 	/// game does not decide,
 	/// whose strategy another route gives as a safety formula of one
 	/// state, runs as that formula with the solve provider.
+	/// An uninterpreted constant the revision brings is chosen once,
+	/// before its game is played, from the values that game is won for
+	/// (ltl_constants_condition, choose_constant_values), and kept in the
+	/// plan's constants; a game lost with the values chosen is not
+	/// declared lost for other values: the update is not performed.
 	result<update_plan> plan_data_game_update(tref update);
 
 	/// @brief The update as the step at `time_point` reads it: its fixed
