@@ -2169,9 +2169,26 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   says so; see
   [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation)
   for which positions reduce.
-- **Nesting depth**: deeply nested formulas may exceed stack or memory limits;
-  there is no built-in depth cap.  Use shallower formulas or increase the process
-  stack size when needed. The executables of an MSVC build link a 16 MiB stack.
+- **Nesting depth**: an input whose parse tree, before the parser shapes it,
+  has more than 10000 levels (`parse_tree_max_depth` in
+  `src/parse_tree_depth.h`) is refused with a parse error that says it is
+  nested too deeply and names the limit, since the parser shapes the tree
+  with a stack frame per level.  This holds for a REPL line, a spec file, a
+  BA constant, an nlang constant and a TLSF file of `tau import-tlsf`.  A
+  level of nesting is several levels of the tree: four for `!(...)` in a
+  formula, four for `(...) + x` in a term, two for `not (...)` in an nlang
+  constant, so about 2500 nested negations are the most that are read.  The
+  parser reads a repetition (`x*`) as a chain one level deeper per item, so
+  a long run counts too: a comment, a string or a `DESCRIPTION` of about
+  10000 characters, or a long chain of one operator, is refused the same
+  way, and is also what overflowed the stack before the limit.  The
+  limit is a deliberate margin below the depth at which an 8 MiB stack
+  overflows, so some input that was read before is refused now: in a Devel
+  build, 2501 to about 3500 nested `!(` were read and are refused.  Below
+  the limit, a formula nested deep enough may still exceed stack or memory
+  limits in the steps after parsing; use shallower formulas or increase the
+  process stack size when needed. The executables of an MSVC build link a
+  16 MiB stack.
 
 ## **CTL\* fragment and semantic negation**
 
@@ -5532,7 +5549,13 @@ an output.
 Each error starts with the line of the file it is about, and names an
 unknown section, a signal or formula without its `;`, and an undeclared
 signal (`line 10: unknown section MYSTERY: ...`); any other syntax error
-gives its line, column and the character found there.
+gives its line, column and the character found there. A formula nested so
+deeply that its parse tree has more than 10000 levels is refused at the line
+where its nesting passes that limit (`line 10: the TLSF formula is nested
+too deeply to be read: ...`), as Tau refuses such an input of its own (see
+[Known LTL limitations](#known-ltl-limitations)); a `!(...)` level of a TLSF
+formula passes through each precedence level of the grammar, so the limit is
+reached at roughly a thousand nested `!(`.
 
 ## When to use which
 
