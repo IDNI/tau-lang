@@ -20,7 +20,9 @@
 #   slow               hold every request 5 seconds and close it unanswered
 #
 # The world: a statement holding "square circle" is a contradiction, one
-# holding "always" a tautology; "it pours" and "it rains hard" are
+# holding "always" a tautology; asked whether it is a contradiction, one
+# holding "unsure" or "hedge" gets a reply that holds a yes or no word but
+# is not a plain yes or no; "it pours" and "it rains hard" are
 # equivalent; a stronger statement adds "heavily", except for one holding
 # "dots", which gets only dots back; a statement holding " and " decomposes
 # into its two sides, one holding " or " into a disjunction whose right side
@@ -51,13 +53,16 @@ def ask(prompt):
 	if s is not None and "a logical contradiction" in prompt:
 		log("empty", s)
 		if "square circle" in s:
-			return "Answer: YES."
+			return "**YES.**"
 		if "unsure" in s:
-			return "I cannot tell"
+			return "I cannot answer with only YES or NO"
+		if "hedge" in s:
+			return "No further detail is given, but it is not a " \
+				"contradiction"
 		return "no"
 	if s is not None and "a tautology" in prompt:
 		log("universal", s)
-		return "yes" if "always" in s else "NO, it is not"
+		return "yes" if "always" in s else "NO"
 	a, b = field(prompt, "First"), field(prompt, "Second")
 	if a is not None and b is not None:
 		log("equivalent", a + " | " + b)

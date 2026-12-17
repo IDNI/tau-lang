@@ -83,8 +83,14 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 	# question is asked again
 	add_nlang_stub_test(answer_without_yes_or_no_is_unknown openai ""
 		"n {i am unsure}:nlang. n {i am unsure}:nlang"
-		"stub: empty i am unsure[\r\n].*stub: empty i am unsure[\r\n].*UNKNOWN: the nlang oracle gave no answer \\(the reply is neither yes nor no"
+		"stub: empty i am unsure[\r\n].*stub: empty i am unsure[\r\n].*UNKNOWN: the nlang oracle gave no answer \\(the reply is not a plain yes or no"
 		NO_FAIL_REGEX)
+	# a reply that begins with no and goes on is not a no: it is UNKNOWN,
+	# so the next question (is it a tautology) is never asked
+	add_nlang_stub_test(hedged_answer_is_unknown openai ""
+		"n {a hedge grows}:nlang"
+		"stub: empty a hedge grows[\r\n].*UNKNOWN: the nlang oracle gave no answer \\(the reply is not a plain yes or no"
+		FAIL_REGEX "stub: universal a hedge grows")
 	# a statement cannot close the quotes around it in a prompt
 	add_nlang_stub_test(statement_with_quotes_reaches_the_oracle_whole openai ""
 		"n {it's a 'square circle' \\\"really\\\"}:nlang"
