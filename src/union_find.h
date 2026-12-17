@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace idni::tau_lang {
 
@@ -168,6 +169,12 @@ struct scoped_union_find {
 	std::deque<size_t> scopes;
 	/// Id of the global scope.
 	scope global = 0;
+	/// The elements registered in each active scope, in the order of
+	/// registration. A list per scope lets a caller that wants only the
+	/// innermost scope read it without scanning every element of `uf`,
+	/// those of closed scopes included. A closed scope's list is dropped:
+	/// its id is never reused, so nothing asks for it again.
+	std::map<scope, std::vector<data_t>> members;
 
 	/** @brief Construct with a single global scope active. */
 	scoped_union_find() {
@@ -196,13 +203,37 @@ struct scoped_union_find {
 			// scope_error remains for a future strict mode.
 			return std::nullopt;
 		}
+		members.erase(scopes.back());
 		scopes.pop_back();
 		return std::nullopt;
+	}
+
+	/**
+	 * @brief The elements registered in the innermost active scope.
+	 * @return The same elements `uf` holds under that scope, each once.
+	 */
+	const std::vector<data_t>& innermost_members() {
+		static const std::vector<data_t> none;
+		auto it = members.find(scopes.back());
+		return it == members.end() ? none : it->second;
 	}
 
 	/** @brief Return the root of the scoped element @p e. */
 	element root(const element& e) {
 		return uf.root(e);
+	}
+
+	/**
+	 * @brief Register @p data in scope @p s unless `uf` holds it there
+	 * already, keeping `members` in step with `uf`.
+	 */
+	element add(scope s, const data_t& data) {
+		element e{s, data};
+		if (uf.find(e) == uf.end()) {
+			uf.emplace(e, e);
+			members[s].push_back(data);
+		}
+		return e;
 	}
 
 	/**
@@ -214,7 +245,7 @@ struct scoped_union_find {
 		for(auto it = scopes.rbegin(); it != scopes.rend(); ++it)
 			if (auto eit = uf.find(element{*it, data}); eit != uf.end())
 				return eit->first;
-		return uf.insert(element{global, data});
+		return add(global, data);
 	}
 
 	/**
@@ -223,7 +254,7 @@ struct scoped_union_find {
 	 * @return Scoped element for @p data.
 	 */
 	element push(const data_t& data) {
-		return uf.insert(element{scopes.back(), data});
+		return add(scopes.back(), data);
 	}
 
 	/**
@@ -250,7 +281,7 @@ struct scoped_union_find {
 		for(auto it = scopes.rbegin(); it != scopes.rend(); ++it)
 			if (auto eit = uf.find(element{*it, data}); eit != uf.end())
 				return eit->first.first;
-		return uf.insert(element{global, data}).first; // global scope
+		return add(global, data).first; // global scope
 	}
 
 	/**
