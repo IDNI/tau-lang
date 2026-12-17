@@ -1712,20 +1712,32 @@ static bool calls_future_definition(tref c, const call_definitions<node>& defs)
 			!= nullptr; });
 }
 
+template <NodeType node>
+static tref always_of_bare_conjuncts_with(tref fm,
+	const call_definitions<node>& defs);
+
 // Whether every @p atom of the definitions of @p defs the call @p c reaches
 // outside a temporal operator lies under one: in the body of each definition
 // matching @p c, and in turn in those of each call such a body makes outside
-// a temporal operator. A body is read once, so a recursion ends; a call that
-// matches no definition is no scope.
+// a temporal operator. A call that stands as a conjunct of a formula with a
+// future operator (@p conjunct) has its body read as that formula reads it
+// once expanded: with its bare conjuncts scoped as `always`, as the scoping
+// step scopes them (always_of_bare_conjuncts_with), and a call that is in
+// turn a conjunct of such a body keeps that position. Any other call (under
+// a negation, beside a disjunct, in a conjunct the scoping leaves as
+// written) has its body read as written, and so on down its calls. A body is read once in each
+// position, so a recursion ends; a call that matches no definition is no
+// scope.
 template <NodeType node, typename atom_t>
-static bool calls_only_scoped_bodies(tref c, const call_definitions<node>& defs,
-	const atom_t& atom)
+static bool calls_only_scoped_bodies(tref c, bool conjunct,
+	const call_definitions<node>& defs, const atom_t& atom)
 {
 	using tau = tree<node>;
 	auto is_call = [](tref n) { return is<node>(n, tau::wff_ref); };
-	trefs calls{ c }, bodies;
+	std::vector<std::pair<tref, bool>> calls{ { c, conjunct } }, bodies;
 	for (size_t i = 0; i < calls.size(); ++i) {
-		tref call = tau::get(calls[i]).find_top(is<node, tau::ref>);
+		const auto [at, positive] = calls[i];
+		tref call = tau::get(at).find_top(is<node, tau::ref>);
 		if (!call) return false;
 		bool defined = false;
 		for (const auto& [head, body] : defs) {
@@ -1733,17 +1745,29 @@ static bool calls_only_scoped_bodies(tref c, const call_definitions<node>& defs,
 			if (!defines_call(get_rr_sig<node>(head),
 				get_rr_sig<node>(call))) continue;
 			defined = true;
-			if (std::ranges::find(bodies, body) != bodies.end()) continue;
-			bodies.push_back(body);
-			// an atom of the body outside a temporal operator
-			if (tau::get(body).find_top_until([&](tref n) {
-					return atom(n) && !is_call(n); },
-				[](tref n) { return is_temporal_quantifier<node>(n)
-					|| is<node>(n, tau::wff_ref); }))
-				return false;
-			for (tref d : rewriter::select_top_until<node>(body,
-				is_call, is_temporal_quantifier<node>))
-					calls.push_back(d);
+			const std::pair<tref, bool> read{ body, positive };
+			if (std::ranges::find(bodies, read) != bodies.end()) continue;
+			bodies.push_back(read);
+			const bool scope = positive && tau::get(body).is(tau::wff);
+			for (tref part : scope ? get_cnf_wff_clauses<node>(
+				always_of_bare_conjuncts_with<node>(body, defs))
+				: trefs{ body })
+			{
+				// a call that is a conjunct of the scoped body
+				if (scope && tau::get(part).child_is(tau::wff_ref)) {
+					calls.emplace_back(part, true);
+					continue;
+				}
+				// an atom of the part outside a temporal operator
+				if (tau::get(part).find_top_until([&](tref n) {
+						return atom(n) && !is_call(n); },
+					[](tref n) { return is_temporal_quantifier<node>(n)
+						|| is<node>(n, tau::wff_ref); }))
+					return false;
+				for (tref d : rewriter::select_top_until<node>(part,
+					is_call, is_temporal_quantifier<node>))
+						calls.emplace_back(d, false);
+			}
 		}
 		if (!defined) return false;
 	}
@@ -1799,16 +1823,32 @@ result<bool> missing_temp_quants(tref fm) {
 	// scoped as a temporal quantifier is when every atom its definitions
 	// reach outside a temporal operator lies under one, as it would have to
 	// written out (calls_only_scoped_bodies); any other part of its
-	// conjunct still needs a scope, and any other call is an atom.
+	// conjunct still needs a scope, and any other call is an atom. A call
+	// that is itself a conjunct of the formula has the bare conjuncts of
+	// its body scoped as `always` once expanded, as the same body written
+	// in its place has them scoped at parse, so the check reads them so.
+	// Under a negation, beside a disjunct, in the scope of a finite
+	// quantifier over time or in the argument of valid, which reads the
+	// formula by its negation, they are not scoped, and the body is read as
+	// written.
 	const call_definitions<node> defs = definitions_of_calls<node>(fm);
-	auto scoped_call = [&defs, &atom](tref n) {
+	auto scoped_call = [&defs, &atom](tref n, bool conjunct) {
 		return is<node>(n, tau::wff_ref)
 			&& calls_future_definition<node>(n, defs)
-			&& calls_only_scoped_bodies<node>(n, defs, atom);
+			&& calls_only_scoped_bodies<node>(n, conjunct, defs, atom);
 	};
 	fm = scope_bare_conjuncts_for_check<node>(fm);
 	fm = commute_quantifiers_over_time<node>(fm);
+	// The calls read in the scope of a finite quantifier over time, which
+	// stands for the conjunction or disjunction of its instances: one is
+	// no conjunct of the formula, though it may be one of that scope.
+	trefs quantified;
 	if (tau::get(fm).find_top(is_finite_quantifier_over_time<node>)) {
+		for (tref q : tau::get(fm).select_all(
+			is_finite_quantifier_over_time<node>))
+			for (tref n : tau::get(q).select_all([](tref x) {
+					return tau::get(x).child_is(tau::wff_ref); }))
+				quantified.push_back(n);
 		auto scope_of = [](tref n) {
 			return is_finite_quantifier_over_time<node>(n)
 				? tau::get(n)[0].second() : n;
@@ -1819,19 +1859,32 @@ result<bool> missing_temp_quants(tref fm) {
 	// All parts of the formula have to be under a temporal quantifier
 	trefs fms = tau::get(fm).select_top(is<node, tau::wff>);
 	if (fms.empty()) return r.with_value(false);
+	// the formulas valid and explicit_valid read by their negation
+	trefs negated;
+	for (tref v : tau::get(fm).select_top(
+		is<node>({ tau::valid_cmd, tau::explicit_valid_cmd })))
+		for (tref w : tau::get(v).select_top(is<node, tau::wff>))
+			negated.push_back(w);
 	for (tref f : fms) {
 		// Without a future operator each conjunct holds at every step, so
 		// one with no temporal operator needs no scope of its own.
 		const bool invariant = !tau::get(f).find_top(
 			is_future_temporal_quantifier<node>);
-		for (tref c : invariant ? get_cnf_wff_clauses<node>(f) : trefs{ f }) {
+		const bool conjuncts = !invariant
+			&& std::ranges::find(negated, f) == negated.end();
+		for (tref c : get_cnf_wff_clauses<node>(f)) {
 			if (invariant && !tau::get(c).find_top(is_temporal_quantifier<node>))
+				continue;
+			// a call that is a conjunct of the formula
+			if (conjuncts && tau::get(c).child_is(tau::wff_ref)
+				&& std::ranges::find(quantified, c) == quantified.end()
+				&& scoped_call(tau::get(c).first(), true))
 				continue;
 			// as written without a future operator, the scoping step
 			// leaves the formula as it is: a call there is an atom
 			auto scoped = [&](tref n) {
 				return is_temporal_quantifier<node>(n)
-					|| (!invariant && scoped_call(n));
+					|| (!invariant && scoped_call(n, false));
 			};
 			if (tref a = tau::get(c).find_top_until(atom, scoped); a) {
 				r.warning("the formula must be scoped by a temporal quantifier",

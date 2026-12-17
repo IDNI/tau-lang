@@ -136,6 +136,23 @@ add_repl_test(implicit_always_warning-repl_atom_in_body_of_call_is_refused
 add_repl_test(implicit_always_warning-repl_scoped_body_of_call_is_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) && G (o2[t]:sbf = x). sat r(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error" NO_TRACE)
+# A call that is a conjunct of the formula has the bare conjuncts of its
+# body scoped as `always` once expanded, as written out at parse: such a
+# body scopes its call, directly and through a further call. Under a
+# negation or beside a disjunct the bare conjunct is not scoped, and the
+# call is refused.
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_conjunct_call_is_scoped
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat q() && G (o3[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|too open|Error" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_nested_body_of_conjunct_call_is_scoped
+	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) && o2[t]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|too open|Error" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_negated_call_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat !q() && G (o3[t]:sbf = 0)"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_disjunct_call_is_refused
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat (q() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
 # TLSF INVARIANTS import under always: the circuit comes without the warning
 add_raw_repl_test(implicit_always_warning-tlsf_invariants_are_silent
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } INVARIANTS { g <-> r; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf -o $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau && head -1 $d/s.aag; r=$?; rm -rf $d; exit $r"
