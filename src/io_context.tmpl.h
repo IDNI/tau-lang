@@ -46,6 +46,15 @@ inline std::optional<std::string> console_input_stream::get() {
 	// only the first line read from stdin can start the input
 	static bool first_line = true;
 	if (first_line) first_line = false, term::drop_utf8_bom(line);
+	// Read as file_input_stream does, so equal bytes give equal results from
+	// both: a CRLF text leaves the "\r" where the line end is "\n", and a
+	// row of blanks only is the end of the input, as the empty line is
+	// (interpreter::read ends the input only on ""). Unlike a file, stdin
+	// cannot be looked ahead without blocking on the user, so a blank row
+	// ends the input here at once.
+	if (!line.empty() && line.back() == '\r') line.pop_back();
+	if (line.find_first_not_of(" \t\r\v\f") == std::string::npos)
+		line.clear();
 	return line;
 }
 
