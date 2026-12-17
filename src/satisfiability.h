@@ -343,8 +343,9 @@ struct far_attempt_budget {
  * the step-by-step executable never leads to: one on a part's window-sized
  * formula or its run-side executable, or on a step spec that holds one
  * (the provider's solve of that part, the zero checks and the fallback
- * solve of the step). The pending reports the scope adds are moved to @p aside, which
- * the attempt keeps when it is kept and drops with it otherwise, so no
+ * solve of the step). The pending reports the scope adds are moved to
+ * @p aside, which the attempt keeps when it is kept and drops with it
+ * otherwise, so no
  * note of such a question is put back after the redo
  * (restore_unrepeated). A scope a limit unwinds moves them there as well.
  */
