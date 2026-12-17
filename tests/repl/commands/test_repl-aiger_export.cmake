@@ -30,9 +30,10 @@ add_aiger_refusal_test(refuses_uninterpreted_constant
 	"G(o1[t]:bv[1] = <:c>:bv[1])" "<:c>:bv\\[1\\]")
 
 # A read two steps back is a chain of two history outputs, each the one
-# before it a step later: the circuit keeps at least two latches.
+# before it a step later: the circuit keeps at least two latches. Every
+# statement starts at step 0, so the read is written forward.
 add_raw_repl_test(aiger_export-two_step_history
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-2]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t+2]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"\naag [0-9]+ 1 (1[0-9]+|[2-9][0-9]*) 1 [0-9]+\n.*\ni0 i1\no0 o1\n"
 	REQUIRES hostfs bv ltlsynt)
 
@@ -40,15 +41,17 @@ add_raw_repl_test(aiger_export-two_step_history
 # is linear work the time limit must be able to end: `tau gen --aiger` of a
 # lookback of 100000 steps with a limit of 2 s answers that limit within a
 # few seconds, never a hang or a circuit. The control, a lookback of three
-# steps with a generous limit, still gives its circuit.
+# steps with a generous limit, still gives its circuit. Every statement
+# starts at step 0, so the reads are written forward: the delay reads back as
+# far.
 if(NOT WIN32 AND NOT EMSCRIPTEN)
 	add_raw_repl_test(aiger_export-far_lookback_obeys_the_time_limit
-		"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-100000]:bv[1])\\n' > \"$d/s.tau\" && s=$(date +%s); out=$(${TAU_RUN} --time-limit 2 gen --aiger \"$d/s.tau\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; ls \"$d\"; rm -rf \"$d\""
+		"d=$(mktemp -d) && printf 'G(o1[t+100000]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && s=$(date +%s); out=$(${TAU_RUN} --time-limit 2 gen --aiger \"$d/s.tau\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; ls \"$d\"; rm -rf \"$d\""
 		"exit=1 took=[0-9] .*time limit reached"
 		FAIL_REGEX "s\\.aag|Aborted|core dumped|bad_alloc" TIMEOUT 120 REQUIRES hostfs bv ltlsynt)
 endif()
 add_raw_repl_test(aiger_export-three_step_history_within_a_limit
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-3]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} --time-limit 120 gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t+3]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} --time-limit 120 gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"\naag [0-9]+ 1 (3|4|5|6|7|8|9|[1-9][0-9]+) 1 [0-9]+\n"
 	FAIL_REGEX "limit reached|Error"
 	REQUIRES hostfs bv ltlsynt)
@@ -112,7 +115,7 @@ add_aiger_stub_test(circuit_of_an_unrealizable_spec
 # A symbol without a name and the comment after the line `c` are kept as
 # they are.
 add_aiger_stub_test(nameless_symbol_and_comment_kept
-	"G(o1[t]:bv[1] = i1[t-1]:bv[1])"
+	"G(o1[t+1]:bv[1] = i1[t]:bv[1])"
 	"aag 2 1 1 1 0\\n2\\n4 2\\n4\\ni0 i1\\nl0\\no0 o1\\nc\\nmade by a stub\\n"
 	"\naag 2 1 1 1 0\n2\n4 2\n4\ni0 i1\nl0\no0 o1\nc\nmade by a stub\n"
 	"Aborted|core dumped")

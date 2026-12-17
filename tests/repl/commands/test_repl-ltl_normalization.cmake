@@ -61,12 +61,13 @@ add_repl_test(ltl_normalization-qe_one_variable_until_realizable
 
 # ltl-max-observations is retired: the combinations of observations no data
 # produces are assumed away whatever the option holds, and the verdict is the
-# one of the default.
+# one of the default. (An until that reads back is refused beside the start
+# at step 0, so the input is read at the current step.)
 add_repl_test(ltl_normalization-max_observations_is_retired
-	"set ltl-max-observations 1. realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
+	"set ltl-max-observations 1. realizable (o1[t]:sbf = i1[t]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
 	": T" REQUIRES ltlsynt)
 add_repl_test(ltl_normalization-max_observations_default_keeps_verdict
-	"realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
+	"realizable (o1[t]:sbf = i1[t]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
 	": T" REQUIRES ltlsynt)
 
 # `o1[2]` inside `oo1[2]` is a fixed position of another stream.
@@ -83,11 +84,13 @@ add_repl_test(ltl_normalization-fixed_position_typed_constant_in_branch
 add_repl_test(ltl_normalization-fixed_position_typed_constant_product
 	"realizable (o1[1]:bv[8] < i1[0]:bv[8] * {3}:bv[8]) && G F(o1[t] = 1)"
 	": F" REQUIRES bv ltlsynt)
+# Every statement starts at step 0, so the lookback atoms below are written
+# forward: the delay reads them back as before.
 add_repl_test(ltl_normalization-fixed_position_same_as_lookback_atom
-	"realizable (o1[1]:bv[8] = i1[0]:bv[8]) && G(o1[t] = i1[t-1])"
+	"realizable (o1[1]:bv[8] = i1[0]:bv[8]) && G(o1[t+1] = i1[t])"
 	": T" REQUIRES bv ltlsynt)
 add_repl_test(ltl_normalization-fixed_position_against_lookback_atom
-	"realizable (o1[1]:bv[8] = i1[0]:bv[8] + {1}:bv[8]) && G(o1[t] = i1[t-1])"
+	"realizable (o1[1]:bv[8] = i1[0]:bv[8] + {1}:bv[8]) && G(o1[t+1] = i1[t])"
 	": F" FAIL_REGEX "Error|: T|UNKNOWN" REQUIRES bv ltlsynt)
 # A moved atom is spelled as the formula's atoms are, its time variable
 # untyped, so the pair of atoms checked for consistency shares its
@@ -98,10 +101,10 @@ add_repl_test(ltl_normalization-fixed_position_against_present_atom_sbf
 # A weak fixed read moves to the plain read at the counter's step, where it
 # is inside the trace, and contradicts the formula's own lookback atom.
 add_repl_test(ltl_normalization-weak_fixed_position_against_lookback_atom
-	"realizable (o1[1*]:bv[8] = i1[0]:bv[8] + {1}:bv[8]) && G(o1[t] = i1[t-1])"
+	"realizable (o1[1*]:bv[8] = i1[0]:bv[8] + {1}:bv[8]) && G(o1[t+1] = i1[t])"
 	": F" FAIL_REGEX "Error|: T" REQUIRES bv ltlsynt)
 add_repl_test(ltl_normalization-fixed_position_two_back_typed_constant
-	"realizable (o1[2]:bv[8] != {3}:bv[8] * i1[0]:bv[8]) && G(o1[t]:bv[8] = i1[t-2]:bv[8] * {3}:bv[8])"
+	"realizable (o1[2]:bv[8] != {3}:bv[8] * i1[0]:bv[8]) && G(o1[t+2]:bv[8] = i1[t]:bv[8] * {3}:bv[8])"
 	": F" REQUIRES bv ltlsynt)
 
 # `tau gen --aiger` writes the circuit of `spec`, then the case prints it.
@@ -162,8 +165,10 @@ add_aiger_circuit_test(streams_named_with_uppercase_letters
 # and o1 = {2} hold pairwise but not together, which the walk forbids; the
 # lookback atom of o6 is skipped. No count of subsets stops the walk. Each atom
 # sits under its own F, so each is a proposition of its own. Over atoms: the
-# default groups propositions by stream, which leaves 20 of o5.
-set(_k_ary_walk_atoms "o1[t]:bv[8] = o2[t]:bv[8] || o2[t]:bv[8] = {1}:bv[8] || o1[t]:bv[8] = {2}:bv[8] || o6[t]:bv[8] = o6[t-1]:bv[8] || o5[t]:bv[8] = {10}:bv[8] || o5[t]:bv[8] = {11}:bv[8] || o5[t]:bv[8] = {12}:bv[8] || o5[t]:bv[8] = {13}:bv[8] || o5[t]:bv[8] = {14}:bv[8] || o5[t]:bv[8] = {15}:bv[8] || o5[t]:bv[8] = {16}:bv[8] || o5[t]:bv[8] = {17}:bv[8] || o5[t]:bv[8] = {18}:bv[8] || o5[t]:bv[8] = {19}:bv[8] || o5[t]:bv[8] = {20}:bv[8] || o5[t]:bv[8] = {21}:bv[8] || o5[t]:bv[8] = {22}:bv[8] || o5[t]:bv[8] = {23}:bv[8] || o5[t]:bv[8] = {24}:bv[8] || o5[t]:bv[8] = {25}:bv[8] || o5[t]:bv[8] = {26}:bv[8] || o5[t]:bv[8] = {27}:bv[8] || o5[t]:bv[8] = {28}:bv[8] || o5[t]:bv[8] = {29}:bv[8]")
+# default groups propositions by stream, which leaves 20 of o5. Every
+# statement starts at step 0, so the F of the lookback atom is guarded by
+# [t > 0], its old start (unguarded, its read of o6 before step 0 is refused).
+set(_k_ary_walk_atoms "o1[t]:bv[8] = o2[t]:bv[8] || o2[t]:bv[8] = {1}:bv[8] || o1[t]:bv[8] = {2}:bv[8] || [t > 0] && o6[t]:bv[8] = o6[t-1]:bv[8] || o5[t]:bv[8] = {10}:bv[8] || o5[t]:bv[8] = {11}:bv[8] || o5[t]:bv[8] = {12}:bv[8] || o5[t]:bv[8] = {13}:bv[8] || o5[t]:bv[8] = {14}:bv[8] || o5[t]:bv[8] = {15}:bv[8] || o5[t]:bv[8] = {16}:bv[8] || o5[t]:bv[8] = {17}:bv[8] || o5[t]:bv[8] = {18}:bv[8] || o5[t]:bv[8] = {19}:bv[8] || o5[t]:bv[8] = {20}:bv[8] || o5[t]:bv[8] = {21}:bv[8] || o5[t]:bv[8] = {22}:bv[8] || o5[t]:bv[8] = {23}:bv[8] || o5[t]:bv[8] = {24}:bv[8] || o5[t]:bv[8] = {25}:bv[8] || o5[t]:bv[8] = {26}:bv[8] || o5[t]:bv[8] = {27}:bv[8] || o5[t]:bv[8] = {28}:bv[8] || o5[t]:bv[8] = {29}:bv[8]")
 string(REPLACE " || " ") || F(" _k_ary_walk_goals "F(${_k_ary_walk_atoms})")
 add_repl_test(ltl_normalization-k_ary_walk_forbids_a_triple
 	"ltl ${_k_ary_walk_goals}"
@@ -228,7 +233,7 @@ if(NOT WIN32)
 	add_odd_aiger_test(aiger_unverified "ltlsynt did not verify the AIGER circuit")
 	add_odd_aiger_test(aiger_unrealizable "the AIGER export and `realizable` disagree on this specification; nothing is emitted \\(value=realizable says T\\)")
 	add_raw_repl_test(aiger-machine_unverified_follows_run
-		"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
 endif()

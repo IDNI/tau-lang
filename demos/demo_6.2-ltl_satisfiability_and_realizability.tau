@@ -55,7 +55,7 @@ realizable G ((o1[t] = 1) <-> (i1[t] = 1))
 
 # Response with delay: what came in at t-1 constrains the output at t:
 
-realizable G ((i1[t-1] = 1) -> (o1[t] = 1))
+realizable G ([t > 0] -> ((i1[t-1] = 1) -> (o1[t] = 1)))
 
 # An impossibility: always 1 and eventually 0 cannot both hold:
 
@@ -134,7 +134,7 @@ set ltl-semantics infinite
 # had for the rest of the session, and i1, o1 and o2 above are of type tau:
 
 set time-limit 2
-realizable ((i10[t]:bv[16] = (o11[t-1]:bv[16] + o10[t]:bv[16])) && (o11[t]:bv[16] != i10[t]:bv[16])) U ((i10[t]:bv[16] = o11[t-1]:bv[16]) || ((o11[t]:bv[16] * o10[t]:bv[16]) < (o10[t]:bv[16] + o10[t]:bv[16])))
+realizable ((i10[t+1]:bv[16] = (o11[t]:bv[16] + o10[t+1]:bv[16])) && (o11[t+1]:bv[16] != i10[t+1]:bv[16])) U ((i10[t+1]:bv[16] = o11[t]:bv[16]) || ((o11[t+1]:bv[16] * o10[t+1]:bv[16]) < (o10[t+1]:bv[16] + o10[t+1]:bv[16])))
 realizable G (F (o1[t] = 1))
 set time-limit 0
 

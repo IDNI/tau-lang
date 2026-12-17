@@ -97,6 +97,19 @@ result<tref> spec_of_constant(const typename node::constant& c) {
 	return r.with_value(main);
 }
 
+// Whether the tau constant @p c is a formula that read, as typed, at a
+// relative step other than t (tau_ba::written_relative).
+template <NodeType node>
+bool written_relative_constant(const typename node::constant& c) {
+	bool written = false;
+	std::visit([&](const auto& v) {
+		using T = std::decay_t<decltype(v)>;
+		if constexpr (holds_spec<T>)
+			written = v.written_relative && !v.is_program_set();
+	}, c);
+	return written;
+}
+
 // Whether the connectives of @p term join a constant of the type of the
 // sets of programs and one of type tau: a term built by hand, which type
 // inference never saw.
@@ -1021,6 +1034,43 @@ result<tref> formula_of_tau_term(tref term) {
 				"0, which no run plays", {{label::value,
 					truncate_for_message(tau::get(term).to_str())}});
 	LOG_DEBUG << "Term of type tau read as its formula: " << LOG_FM(f);
+	// Over infinite traces every statement of a specification a decision
+	// or a run takes starts at step 0 (start_at_step_zero). A constant of
+	// type tau keeps its formula as it was read, with its reads ahead
+	// already moved back, and not as it was typed: the start at step 0
+	// cannot tell a read back it holds from a read ahead moved back, and
+	// the older start, each clause at its deepest lookback, can give a
+	// verdict the start at step 0 does not. A term is refused when one of
+	// its constants read ahead or back as typed (tau_ba::written_relative:
+	// the read that kept the start of a read ahead moved back may fold
+	// away, `o2[t-1] = o2[t-1]` is T) or its formula still reads so, unless
+	// that formula holds A, E or `-` and keeps the older start, as a
+	// formula written in its place does. Its definitions are applied
+	// already.
+	const auto& ft = tau::get(f);
+	auto typed_relative = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.is_ba_constant() && t.get_ba_constant_id()
+			&& is_tau_type<node>(t.get_ba_type())
+			&& program_set_detail::written_relative_constant<node>(
+				t.get_ba_constant());
+	};
+	if (ltl_finite_routing() || ft.find_top([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::wff_A) || t.is(tau::wff_E)
+				|| t.is(tau::wff_semantic_neg); }))
+		return r.with_value(f);
+	if (tau::get(term).find_top(typed_relative)
+		|| ft.find_top([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::shift) || t.is(tau::fwd_shift); }))
+		return r.with_error(code::unsupported_operation, "a constant of "
+			"type tau whose formula reads ahead or back is not decided "
+			"or run as a specification over infinite traces, where every "
+			"statement starts at step 0: the constant keeps its formula "
+			"with its reads ahead moved back, not as it was typed; write "
+			"the formula itself", {{label::value, truncate_for_message(
+				tau::get(term).to_str())}});
 	return r.with_value(f);
 }
 

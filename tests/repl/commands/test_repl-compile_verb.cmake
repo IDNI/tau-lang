@@ -19,6 +19,8 @@ add_compile_test(compile_verb-echo_dot
 # A lookback atom under an eventuality drives a __step_ge<k> guard
 # (ltl_aba_helpers.tmpl.h's step_guard_prop) into the synthesized strategy;
 # this is the emit_main/table_step_provider path's own smoke test for it.
+# Every statement starts at step 0, so the spec reads ahead (o1[t+1] =
+# o1[t]); the forward shift gives the engine the same lookback statement.
 add_compile_test(compile_verb-ltl_lookback_under_eventuality
 	"${CMAKE_SOURCE_DIR}/tests/codegen_specs/ltl_lookback_under_eventuality.tau"
 	REQUIRES hostfs)
@@ -114,8 +116,9 @@ if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
 		REQUIRES hostfs)
 endif()
 
-# A tautological literal still gives its clause a two-step warm-up, so the
-# spec is realizable and compiles (o2 may be 0 at steps 0 and 1).
+# A tautological literal reading two steps back, covered by a guard as every
+# statement starts at step 0: the spec is realizable and compiles (o2 may be
+# 0 at steps 0 and 1).
 add_compile_test(compile_verb-warm_up_tautology
 	"${CMAKE_SOURCE_DIR}/tests/codegen_specs/warm_up_tautology.tau"
 	REQUIRES hostfs)
@@ -124,30 +127,30 @@ add_compile_test(compile_verb-warm_up_tautology
 # data game decides, and the program used to play the abstraction's
 # strategy instead: it stopped at step 2 finding no witness for its edge,
 add_compile_run_test(compile_verb-plays_run_strategy 6
-	"(always o2[t] = o1[t-1] && !(o1[t-1] = 0)) && (sometimes !(o2[t-1] = o1[t]))")
+	"(always ([t > 0] -> (o2[t] = o1[t-1] && !(o1[t-1] = 0)))) && (sometimes ([t > 0] && !(o2[t-1] = o1[t])))")
 # printed nothing (its edge had no solution at step 0),
 add_compile_run_test(compile_verb-plays_run_strategy_from_start 6
-	"(always o2[t] = o1[t-1] && o3[t] = o2[t-1] && (!(o2[t-1] = o1[t]) || !(o2[t-1] = 1))) && (sometimes (o1[t] = 0 && o2[t-1] = o1[t]))")
+	"(always ([t > 0] -> (o2[t] = o1[t-1] && o3[t] = o2[t-1] && (!(o2[t-1] = o1[t]) || !(o2[t-1] = 1))))) && (sometimes ([t > 0] && o1[t] = 0 && o2[t-1] = o1[t]))")
 # never met the awaited event,
 add_compile_run_test(compile_verb-plays_run_strategy_goal_met 6
-	"(always o2[t]:bv[1] = o1[t-1]:bv[1] && o1[t-1]:bv[1] = 0) && (sometimes !(o1[t]:bv[1] = o2[t-1]:bv[1]))")
+	"(always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] && o1[t-1]:bv[1] = 0))) && (sometimes ([t > 0] && !(o1[t]:bv[1] = o2[t-1]:bv[1])))")
 # or was refused, its bitvector output given no witness.
 add_compile_run_test(compile_verb-plays_run_strategy_witness 6
-	"(always o1[t-1]:bv[1] = 0) && (sometimes !(o2[t-1]:bv[1] = 1))")
+	"(always ([t > 0] -> o1[t-1]:bv[1] = 0)) && (sometimes ([t > 0] && !(o2[t-1]:bv[1] = 1)))")
 # An output no atom of the strategy reads is printed, as `run` prints it.
 add_compile_run_test(compile_verb-prints_every_output 6
-	"(always (o2[0]:bv[1] = 1 || o2[0]:bv[1] = 0) && o1[1]:bv[1] = 1 && !((o3[t-1]:bv[1] = 1 && o3[t]:bv[1] = 0))) && (sometimes (o3[t]:bv[1] = o1[t-1]:bv[1] && !(o3[t-2]:bv[1] = 1)))")
+	"(always (o2[0]:bv[1] = 1 || o2[0]:bv[1] = 0) && o1[1]:bv[1] = 1 && (always ([t > 0] -> !((o3[t-1]:bv[1] = 1 && o3[t]:bv[1] = 0))))) && (sometimes ([t > 1] && o3[t]:bv[1] = o1[t-1]:bv[1] && !(o3[t-2]:bv[1] = 1)))")
 # `run` executes each of these specs by solving each step, with no
 # strategy, and so does the program. It used to play the abstraction's
 # strategy, which broke the specification at step 1,
 add_compile_run_test(compile_verb-solves_as_run 6
-	"always o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0")
+	"always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0))")
 # printed nothing,
 add_compile_run_test(compile_verb-solves_as_run_from_start 6
-	"(always o3[0] = 0 && (!(o2[t-1] = o1[t-1]) || o2[t-1] = 0) && o1[t-1] = o3[t-1]) && (sometimes o3[t-1] = o1[t-1])")
+	"(always o3[0] = 0 && (always ([t > 0] -> ((!(o2[t-1] = o1[t-1]) || o2[t-1] = 0) && o1[t-1] = o3[t-1])))) && (sometimes ([t > 0] && o3[t-1] = o1[t-1]))")
 # or was refused, its bitvector output given no witness.
 add_compile_run_test(compile_verb-solves_as_run_witness 6
-	"always o1[t-1]:bv[1] = 1")
+	"always ([t > 0] -> o1[t-1]:bv[1] = 1)")
 
 # --preset, -D and the platform SDK: the artifact configure is driven by the
 # artifact's own CMakePresets.json, so these cases need an SDK to be present.
@@ -207,17 +210,17 @@ add_compile_test(compile_verb-release_w64
 # The data game decides each of these on codes a table carries since the
 # Mealy view covers them: the bits of an 8-bit output,
 add_compile_run_test(compile_verb-plays_view_on_bits 6
-	"(always ((o1[t]:bv[8] < (o1[t]:bv[8] - {3}:bv[8])) || ({0}:bv[8] = o1[t-1]:bv[8]))) && (sometimes ((({3}:bv[8] + o1[t]:bv[8]) <= o1[t-1]:bv[8]) || (o1[t]:bv[8] < {2}:bv[8])))")
+	"(always ([t > 0] -> ((o1[t]:bv[8] < (o1[t]:bv[8] - {3}:bv[8])) || ({0}:bv[8] = o1[t-1]:bv[8])))) && (sometimes ([t > 0] && ((({3}:bv[8] + o1[t]:bv[8]) <= o1[t-1]:bv[8]) || (o1[t]:bv[8] < {2}:bv[8]))))")
 # and the order of qlt values, whose output the program solves each step
 # for the point run takes.
 add_compile_run_test(compile_verb-plays_view_on_order_types 6
-	"(always {0}:qlt <= o1[t]:qlt) && (sometimes ({1/2}:qlt > o1[t]:qlt || o1[t-1]:qlt != o1[t-1]:qlt))")
+	"(always {0}:qlt <= o1[t]:qlt) && (sometimes ([t > 0] && ({1/2}:qlt > o1[t]:qlt || o1[t-1]:qlt != o1[t-1]:qlt)))")
 # With a node table of one node (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the
 # tests) the codes of the same spec do not fit, and the data game decides it
 # on formulas: its strategy has no Mealy view, and the program, reading the
 # same table size from the environment, plays it as run does.
 add_compile_run_test(compile_verb-plays_formula_strategy 6
-	"(always ((o1[t]:bv[8] < (o1[t]:bv[8] - {3}:bv[8])) || ({0}:bv[8] = o1[t-1]:bv[8]))) && (sometimes ((({3}:bv[8] + o1[t]:bv[8]) <= o1[t-1]:bv[8]) || (o1[t]:bv[8] < {2}:bv[8])))")
+	"(always ([t > 0] -> ((o1[t]:bv[8] < (o1[t]:bv[8] - {3}:bv[8])) || ({0}:bv[8] = o1[t-1]:bv[8])))) && (sometimes ([t > 0] && ((({3}:bv[8] + o1[t]:bv[8]) <= o1[t-1]:bv[8]) || (o1[t]:bv[8] < {2}:bv[8]))))")
 if(TEST "test_repl-compile_verb-plays_formula_strategy")
 	set_tests_properties("test_repl-compile_verb-plays_formula_strategy"
 		PROPERTIES ENVIRONMENT "TAU_TEST_DATA_GAME_MAX_NODES=1")
@@ -234,7 +237,8 @@ include(add_repl_test)
 # and is refused as too open, and `always` binds tighter than `&&`, so the
 # chain is parenthesized. The last clause is a sometimes, not an always: under
 # an always it would force every output to 0 and leave a view with no table.
-set(CG_VIEW_SPEC "(always (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1])) && (sometimes o3[t-1]:bv[1] = 0)")
+# Both statements start at step 0, so their reads back are guarded by [t > 0].
+set(CG_VIEW_SPEC "(always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1]))) && (sometimes ([t > 0] && o3[t-1]:bv[1] = 0))")
 add_raw_repl_test(compile_verb-gen_view_ignores_retired_bounds
 	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && TAU_LTL_MEALY_MAX_STATES=0 TAU_LTL_MEALY_MAX_EDGES=0 ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && ls \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 	"main.cpp" FAIL_REGEX "Error|Mealy view|does not decide|unsupported"
@@ -331,7 +335,7 @@ add_raw_repl_test(compile_verb-aiger_arbiter
 	"d=$(mktemp -d) && printf '((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)))\\n' > \"$d/arb.tau\" && ${TAU_RUN} gen --aiger \"$d/arb.tau\" && cat \"$d/arb.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"aag [0-9]+ 2 [0-9]+ 1 [0-9]+\n.*i[01] i1\n.*o0 o1" REQUIRES hostfs ltlsynt)
 add_raw_repl_test(compile_verb-aiger_history_latch
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/copy.tau\" && ${TAU_RUN} gen --aiger \"$d/copy.tau\" && cat \"$d/copy.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/copy.tau\" && ${TAU_RUN} gen --aiger \"$d/copy.tau\" && cat \"$d/copy.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"aag [0-9]+ 1 [0-9]+ 1 [0-9]+\n" REQUIRES hostfs ltlsynt)
 add_raw_repl_test(compile_verb-aiger_refuses_wide_streams
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[2] = { 2 }:bv[2])\\n' > \"$d/w.tau\" && ${TAU_RUN} gen --aiger \"$d/w.tau\"; r=$?; rm -rf \"$d\"; exit $r"
@@ -344,10 +348,10 @@ add_raw_repl_test(compile_verb-aiger_refuses_product
 	"takes atoms over bits only" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
 # -o names the circuit, and a spec from stdin writes a.aag
 add_raw_repl_test(compile_verb-aiger_output_path
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" -o \"$d/c.aag\" && head -1 \"$d/c.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" -o \"$d/c.aag\" && head -1 \"$d/c.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"\naag [0-9]+ 1 [0-9]+ 1 [0-9]+\n" REQUIRES hostfs ltlsynt)
 add_raw_repl_test(compile_verb-aiger_stdin
-	"d=$(mktemp -d) && cd \"$d\" && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' | ${TAU_RUN} gen --aiger - && head -1 a.aag; r=$?; cd / && rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && cd \"$d\" && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' | ${TAU_RUN} gen --aiger - && head -1 a.aag; r=$?; cd / && rm -rf \"$d\"; exit $r"
 	"generated: a.aag.*\naag [0-9]+ 1 [0-9]+ 1 [0-9]+\n" REQUIRES hostfs ltlsynt)
 # Every source survives, including a later input that is the first
 # circuit's default output. These refusals need no synthesis.
@@ -401,7 +405,7 @@ add_raw_repl_test(compile_verb-aiger_refuses_unrealizable
 # as a table and runs with no ltlsynt reachable. A delay keeps its history
 # in the machine's state,
 add_compile_machine_test(compile_verb-machine_delay
-	"G(o1[t]:bv[1] = i1[t-1]:bv[1])"
+	"G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])"
 	INPUT "1|0|1|1|0" EXPECT "o1[1] := 1|o1[2] := 0|o1[3] := 1|o1[4] := 1")
 # an arbiter grants the request it sees,
 add_compile_machine_test(compile_verb-machine_arbiter
@@ -409,7 +413,7 @@ add_compile_machine_test(compile_verb-machine_arbiter
 	INPUT "1|0|0|1|1|0" EXPECT "o1[0] := 1|o1[1] := 0|o1[2] := 1")
 # and a liveness goal is met beside a safety part.
 add_compile_machine_test(compile_verb-machine_liveness
-	"G(F(o1[t]:bv[1] = 1)) && G(o1[t]:bv[1] = 1 -> o1[t-1]:bv[1] = 0) && G(o2[t]:bv[1] = i1[t]:bv[1])"
+	"G(F(o1[t]:bv[1] = 1)) && G([t > 0] -> (o1[t]:bv[1] = 1 -> o1[t-1]:bv[1] = 0)) && G(o2[t]:bv[1] = i1[t]:bv[1])"
 	INPUT "0|1|0|1|0|1" EXPECT "o2[0] := 0|o2[1] := 1|o2[4] := 0|o2[5] := 1"
 	EXPECT_REGEX "o1\\[[0-5]\\] := 1")
 # The same for a clause that keeps its later start: the machine's verdict is
@@ -430,7 +434,7 @@ add_raw_repl_test(compile_verb-gen_table_with_an_unwritable_constant_follows_run
 
 # `tau gen --machine` writes the table main, not the solving one,
 add_raw_repl_test(compile_verb-machine_gen_table
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'table_step_provider<node_t>>(' \"$d/out/main.cpp\" && ! grep -q get_interpreter \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'table_step_provider<node_t>>(' \"$d/out/main.cpp\" && ! grep -q get_interpreter \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
 	"TABLE" REQUIRES hostfs bv ltlsynt)
 # a spec outside the bit fragment follows `run`, with the reason,
 add_raw_repl_test(compile_verb-machine_falls_back
@@ -439,7 +443,7 @@ add_raw_repl_test(compile_verb-machine_falls_back
 	REQUIRES hostfs bv ltlsynt)
 # a machine above compile-max-table-edges also follows `run`,
 add_raw_repl_test(compile_verb-machine_above_table_edges
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 	"more edges than compile-max-table-edges \\(value=[0-9]+\\).*SOLVING"
 	ENV TAU_COMPILE_MAX_TABLE_EDGES=1 REQUIRES hostfs bv ltlsynt)
 # and an unrealizable spec gets no program.
@@ -449,23 +453,23 @@ add_raw_repl_test(compile_verb-machine_unrealizable
 # Each machine program above also has its trace checked against the spec; on
 # seeded random inputs too,
 add_compile_machine_test(compile_verb-machine_delay_random
-	"G(o1[t]:bv[1] = i1[t-1]:bv[1])" STEPS 16 SEED 7)
+	"G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])" STEPS 16 SEED 7)
 add_compile_machine_test(compile_verb-machine_arbiter_random
 	"((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)))"
 	STEPS 16 SEED 11)
 add_compile_machine_test(compile_verb-machine_liveness_random
-	"G(F(o1[t]:bv[1] = 1)) && G(o1[t]:bv[1] = 1 -> o1[t-1]:bv[1] = 0) && G(o2[t]:bv[1] = i1[t]:bv[1])"
+	"G(F(o1[t]:bv[1] = 1)) && G([t > 0] -> (o1[t]:bv[1] = 1 -> o1[t-1]:bv[1] = 0)) && G(o2[t]:bv[1] = i1[t]:bv[1])"
 	STEPS 16 SEED 13)
 # a check that rests on `sat` of the spec and the trace: one wrong output
 # makes it F.
 add_repl_test(compile_verb-machine_trace_check_detects_a_violation
-	"sat G(o1[t]:bv[1] = oi1[t-1]:bv[1]) && oi1[0]:bv[1] = 1 && o1[1]:bv[1] = 0"
+	"sat G([t > 0] -> o1[t]:bv[1] = oi1[t-1]:bv[1]) && oi1[0]:bv[1] = 1 && o1[1]:bv[1] = 0"
 	": F" REQUIRES ltlsynt bv)
 
 # A fixed position: an output's is the machine's to set, the clause beside
-# it starts at its lookback,
+# it guarded from its lookback on (every statement starts at step 0),
 add_compile_machine_test(compile_verb-machine_fixed_output
-	"o1[0]:bv[1] = 1 && G(o1[t]:bv[1] = i1[t-1]:bv[1])"
+	"o1[0]:bv[1] = 1 && G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])"
 	INPUT "0|1|1|0" EXPECT "o1[0] := 1|o1[1] := 0|o1[2] := 1|o1[3] := 1")
 # an input's at step 0 is a copy the machine keeps,
 add_compile_machine_test(compile_verb-machine_fixed_input

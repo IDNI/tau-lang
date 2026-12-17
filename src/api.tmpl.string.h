@@ -991,9 +991,10 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 		result<bool> r;
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator, as update() refuses it; then the free
-		// variables of the revision as written
+		// variables of the revision as written. The revision is read as
+		// update() reads it: not from step 0.
 		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false,
-			true));
+			true, false));
 		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.can_extend(formula));
@@ -1009,9 +1010,11 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator: a revision is a specification, and no
 		// implicit always is read into one; then the free variables of
-		// the revision as written
+		// the revision as written. An update continues a run, so the
+		// revision does not start at step 0: one that reads back, as
+		// o1[t] = i1[t-1], keeps the start the engine gives it.
 		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false,
-			true));
+			true, false));
 		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.update(formula));

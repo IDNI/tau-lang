@@ -70,15 +70,80 @@ program_set_verdict(lookback_of_two_beside_complement_broken_by_step_1
 # with the same statements has one warm-up
 program_set_verdict(lookback_beside_positive_literal_asked_at_step_0
 	"realizable { { always o1[t]:sbf = o1[t-1]:sbf }:tau } & { { always (i1[t]:sbf = 1 || [t > 0]) }:tau }" F)
-# The decision starts the always parts of one specification one step in, at
-# the lookback of o1[t-1], and answers T. The program of that T, as `run`
-# makes it, starts `always (i1[t] = 1 || [t > 0])` with that always part,
-# so the self-check keeps the T. The start-at-zero cutover replaces the case
-# with ones that answer F.
-add_repl_test(program_set-one_literal_spelling_keeps_one_warm_up
+# Every statement of a specification starts at step 0. The one specification
+# as a term of type tau reads back, and its constant keeps the formula as it
+# was read, not as it was typed: over infinite traces the term is refused.
+# The older start answered T there, starting both always statements one step
+# in. Written as a formula with the read guarded, it is decided from step 0:
+# `always (i1[t] = 1 || [t > 0])` asks i1[0] = 1, which no program forces.
+add_repl_test(program_set-one_literal_spelling_refused_at_step_0
 	"realizable { (always o1[t]:sbf = o1[t-1]:sbf) && (always (i1[t]:sbf = 1 || [t > 0])) }:tau"
-	": T\n" NO_TRACE FAIL_REGEX "contradicts itself|ssert|Segmentation|Aborted"
+	"formula reads ahead or back is not decided" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-one_formula_asked_at_step_0
+	"realizable (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always (i1[t]:sbf = 1 || [t > 0]))"
+	": F\n" NO_TRACE
+	FAIL_REGEX ": T\n|not supported|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt sbf)
+# A constant that reads ahead as typed is refused also when its formula
+# keeps no read ahead or back: `always o2[t+1] = 1` is kept as
+# `always o2[t] = 1`, and the read that kept its start, `o2[t-1] = o2[t-1]`,
+# folds to T. Read from step 0 that formula contradicts `o2[0] = 0`, though
+# the formula as typed is realizable.
+add_repl_test(program_set-read_ahead_folded_away_refused
+	"realizable { o2[0] = 0 && always o2[t+1] = 1 }:tau"
+	"formula reads ahead or back is not decided" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted")
+add_repl_test(program_set-run_of_read_ahead_refused
+	"run 2 steps { always o1[t+1]:sbf = 1 }:tau"
+	"formula reads ahead or back is not decided" NO_TRACE
+	FAIL_REGEX "Execution step|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES sbf)
+# Over finite traces such a constant keeps the old start and is decided.
+add_repl_test(program_set-read_back_decided_over_finite_traces
+	"set ltl-semantics finite. realizable { always o1[t]:sbf = o1[t-1]:sbf }:tau"
+	": T\n" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "not decided|: F\n|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt sbf)
+# A formula with A, E or `-` keeps the old start: not refused.
+add_repl_test(program_set-read_back_beside_E_not_refused
+	"fragment ctl_star. realizable { (E (sometimes i1[t]:sbf = 1)) && (always o1[t]:sbf = o1[t-1]:sbf) }:tau"
+	": [TF]\n" NO_TRACE
+	FAIL_REGEX "not decided|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt sbf)
+# A read at a fixed step before step 0 in the formula of a decided term is
+# anchored at step 0, as in the formula written in its place, which is
+# refused: the zero test of the constant reads it as a value the system
+# chooses, and a decision taking that reading would answer T.
+add_repl_test(program_set-read_before_start_refused
+	"realizable { always o2[t] = 1 && i1[-1] = 1 }:tau"
+	"fixed step before step 0 is not decided" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted")
+add_repl_test(program_set-output_read_before_start_refused
+	"realizable { always o2[t] = o2[-1] }:tau"
+	"fixed step before step 0 is not decided" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted")
+add_repl_test(program_set-run_of_read_before_start_refused
+	"run 2 steps { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"fixed step before step 0 is not decided" NO_TRACE
+	FAIL_REGEX "Execution step|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES sbf)
+# Over finite traces the decision is anchored at step 0 as well, and the
+# term is refused.
+add_repl_test(program_set-read_before_start_refused_over_finite_traces
+	"set ltl-semantics finite. realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"fixed step before step 0 is not decided" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES sbf)
+# A constant compared inside the formula keeps its own reading: its zero
+# test reads o2[-1] as a value the system chooses, so it is not 0, and the
+# term is not refused.
+add_repl_test(program_set-zero_test_inside_reads_before_start
+	"realizable { always (o3[t]:bv[1] = 1 && {o2[-1]:bv[1] = 1}:tau != 0) }:tau"
+	": T\n" NO_TRACE
+	FAIL_REGEX "not decided|: F\n|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
 # The equalities read the intersection of two plain constants over an input
 # as `realizable` does, not as their one conjunction
 program_set_verdict(lookback_beside_positive_literal_is_zero

@@ -44,9 +44,11 @@ add_multiline_repl_test(qlt_named_input-copies_the_chosen_value
 	FAIL_REGEX "${_point_fail}|o1\\[[01]\\] := c" REQUIRES qlt)
 
 # A step that reads the input at a later step reads the run's value too.
+# Every statement starts at step 0, so the read is written forward: the
+# delay reads it back from step 1 on.
 add_multiline_repl_test(qlt_named_input-a_lookback_reads_the_chosen_value
 	"o1\\[1\\] := 3[\r\n]"
-	STDIN "disable benchmarks\\nrun 2 steps G (o1[t]:qlt = i1[t-1]:qlt && <:c>:qlt = {3}:qlt).\\nc\\n{1/2}:qlt\\nq\\n"
+	STDIN "disable benchmarks\\nrun 2 steps G (o1[t+1]:qlt = i1[t]:qlt && <:c>:qlt = {3}:qlt).\\nc\\n{1/2}:qlt\\nq\\n"
 	FAIL_REGEX "${_point_fail}|o1\\[1\\] := c" REQUIRES qlt)
 
 # A run whose specification the data game decides (a liveness part on o2)

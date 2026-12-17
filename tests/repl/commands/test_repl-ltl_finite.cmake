@@ -40,7 +40,7 @@ foreach(_trace infinite finite)
 	add_repl_test(ltl_finite-refuse_bare_prediction-${_trace}
 		"realizable ${_o} = i1[t+1]:bv[1]"
 		"Time t occurs outside a temporal operator"
-		FAIL_REGEX "%[0-9]+: [TF]|no future temporal operator"
+		FAIL_REGEX "%[0-9]+: (T|F)|no future temporal operator"
 		NO_TRACE ENV TAU_LTL_SEMANTICS=${_trace} REQUIRES bv)
 endforeach()
 ltl_semantics_pair(realizable_always_prediction
@@ -109,29 +109,75 @@ add_repl_test(ltl_finite-ctl_star_is_refused
 	"no path quantifiers" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
 
-# A clause with a lookback starts after step 0, and the trace may end before
-# it: a witness stays inside the trace, an `always` asks nothing past the end.
-ltl_semantics_pair(lookback_eventuality_needs_witness
-	"realizable F(i1[t-1]:bv[1] = 1)" F F)
-ltl_semantics_pair(lookback_eventuality_of_constant_output
-	"realizable (G(${_o} = 1)) && (F(o1[t-1]:bv[1] = 0))" F F)
-ltl_semantics_pair(lookback_eventuality_system_witness
-	"realizable F(o1[t-1]:bv[1] = 1)" T T)
-ltl_semantics_pair(lookback_disjunction_with_always
-	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1]:bv[1] = 1))" T T)
+# A clause with a lookback starts after step 0 over finite traces, and the
+# trace may end before it: a witness stays inside the trace, an `always` asks
+# nothing past the end. Over infinite traces every statement starts at step
+# 0, where the read before step 0 decides most of these formulas on some
+# trace: refused, never decided. Where the verdict is the same for every
+# value chosen for the read, the rule decides it, and the interpreter may
+# still refuse.
+# ltl_semantics_refused_pair(<name> <cmd> <refusal> <finite> [<infinite>]):
+# the refusal over infinite traces, or the verdict <infinite> the rule gives
+# there when it is given, and the verdict over finite ones.
+function(ltl_semantics_refused_pair name cmd refusal finite)
+	if(ARGC GREATER 4)
+		if(ARGV4 STREQUAL "T")
+			set(_wrong "F")
+		else()
+			set(_wrong "T")
+		endif()
+		add_repl_test(ltl_finite-${name}-infinite "${cmd}"
+			"${refusal}|%[0-9]+: ${ARGV4}(\r|\n|$)"
+			FAIL_REGEX "%[0-9]+: ${_wrong}|Assertion|Segmentation fault"
+			REQUIRES ltlsynt bv)
+	else()
+		add_repl_test(ltl_finite-${name}-infinite "${cmd}" "${refusal}"
+			FAIL_REGEX "%[0-9]+: (T|F)|Assertion|Segmentation fault"
+			REQUIRES ltlsynt bv)
+	endif()
+	add_repl_test(ltl_finite-${name}-finite "${cmd}" ": ${finite}"
+		ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+endfunction()
+set(_before_0 "[^\n]* at step 0 is a read before step 0")
+ltl_semantics_refused_pair(lookback_eventuality_needs_witness
+	"realizable F(i1[t-1]:bv[1] = 1)" "i1\\[t-1\\]${_before_0}" F)
+ltl_semantics_refused_pair(lookback_eventuality_of_constant_output
+	"realizable (G(${_o} = 1)) && (F(o1[t-1]:bv[1] = 0))"
+	"o1\\[t-1\\]${_before_0}" F)
+# over infinite traces the value chosen for o1[t-1] at step 0 decides it on
+# the trace where o1 stays 0, so it is refused; over finite traces the
+# system sets o1[0] = 1 and the clause starts at step 1
+ltl_semantics_refused_pair(lookback_eventuality_system_witness
+	"realizable F(o1[t-1]:bv[1] = 1)" "o1\\[t-1\\]${_before_0}" T)
+# the values chosen for i1[t-1] and o1[t-1] at step 0 decide it when the
+# environment keeps i1 at 0
+ltl_semantics_refused_pair(lookback_disjunction_with_always
+	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1]:bv[1] = 1))"
+	"i1\\[t-1\\]${_before_0}" T)
 
-# A clause whose body is a constant still starts at its written lookback,
-# and the system may end the trace before it: an always asks nothing there,
-# a sometimes has no witness there (README "Finite traces").
+# Over finite traces a clause whose body is a constant still starts at its
+# written lookback, and the system may end the trace before it: an always
+# asks nothing there, a sometimes has no witness there (README "Finite
+# traces"). Over infinite traces it starts at step 0, where the value of the
+# read before step 0 does not change these verdicts.
 ltl_semantics_pair(sat_contradiction_after_warm_up
 	"sat G(o1[t-1]:bv[1] != o1[t-1]:bv[1])" F T)
 ltl_semantics_pair(valid_tautology_after_warm_up
 	"valid F(o1[t-1]:bv[1] = o1[t-1]:bv[1])" T F)
 ltl_semantics_pair(sat_contradiction_beside_always
 	"sat (G(o1[t-1]:bv[1] != o1[t-1]:bv[1])) && (G(o2[t]:bv[1] = 1))" F T)
-# its negation needs a trace that reaches step 1, which the system can choose
-ltl_semantics_pair(sat_negated_contradiction_after_warm_up
-	"sat !(G(o1[t-1]:bv[1] != o1[t-1]:bv[1]))" T T)
+# its negation needs a trace that reaches step 1, which the system can choose.
+# Over infinite traces every statement starts at step 0, where the read
+# before step 0 stays open in sat: the rule gives T (from step 1 on the
+# comparison holds), and sat accepts only an F that holds for every value
+# of the read, so it names the read for now; never F.
+set(_negated_contradiction "sat !(G(o1[t-1]:bv[1] != o1[t-1]:bv[1]))")
+add_repl_test(ltl_finite-sat_negated_contradiction_after_warm_up-infinite
+	"${_negated_contradiction}" "is a read before step 0|: T(\r|\n|$)"
+	FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+add_repl_test(ltl_finite-sat_negated_contradiction_after_warm_up-finite
+	"${_negated_contradiction}" ": T"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
 # without a lookback the clause starts at step 0, which every trace has
 ltl_semantics_pair(sat_contradiction_from_start
 	"sat G(o1[t]:bv[1] != o1[t]:bv[1])" F F)

@@ -49,8 +49,8 @@ def test_synthesize_agrees_with_decide():
 	for spec in ("always o6[t] = i6[t].", UNTIL_INPUT,
 			"always o3[t] = 1 && o3[t] = 0.",
 			"f(x) := x'. always o4[t] = f(o4[t]).",
-			"always o7[t] != o7[t-1].",
-			"o8[0] = 1 && always o8[t] = o8[t-1].",
+			"always ([t > 0] -> o7[t] != o7[t-1]).",
+			"o8[0] = 1 && always ([t > 0] -> o8[t] = o8[t-1]).",
 			"G (o9[t] = i9[t+1]).", "sometimes i1[t] = 1.",
 			"always (i2[t] = 0 -> o2[t] = 1) && always (i2[t] = 0 -> o2[t] = 0).",
 			"not a spec (("):

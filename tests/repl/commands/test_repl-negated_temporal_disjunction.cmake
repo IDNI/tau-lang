@@ -76,12 +76,15 @@ add_multiline_repl_test(negated_temporal_disjunction-unsat_update_not_applied
 # The update planner reads the sometimes statements of an update as its
 # goals. A sometimes below a negation is none: the update !(F (o5 = 0)) &&
 # !(T U (o4 = 1)) asks that o5 is never 0 again. The running o5[t] = o5[t-1]
-# cannot go on from o5 = 0 with it and gives way. The planner used to offer
+# cannot go on from o5 = 0 with it and gives way. (Every statement starts at
+# step 0: [t > 0] covers the read back and, over the whole running body, keeps
+# u from step 1 on as before, so the update is read at step 3 and takes effect
+# at step 4.) The planner used to offer
 # the running specification with the goal F (o5 = 0) instead, and the run
 # went on with o5 = 0.
 add_multiline_repl_test(negated_temporal_disjunction-update_goal_below_negation
 	"Updated specification[^\n]*!F o5\\[t\\]:bv\\[1\\] = 0 && !\\(T U o4\\[t\\]:bv\\[1\\] = 1\\).*o5\\[4\\] *:= 1"
-	STDIN "run 5 steps u[t] = i1[t] && o5[t]:bv[1] = o5[t-1] && (G F (o1[t]:bv[1] = 1)).\\nF.\\nF.\\n!(F (o5[t]:bv[1] = 0)) && !(T U (o4[t]:bv[1] = 1)).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 5 steps ([t > 0] -> (u[t] = i1[t] && o5[t]:bv[1] = o5[t-1])) && (G F (o1[t]:bv[1] = 1)).\\nF.\\nF.\\n!(F (o5[t]:bv[1] = 0)) && !(T U (o4[t]:bv[1] = 1)).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification[^\n]*&& F o5|o5\\[4\\] *:= 0" REQUIRES ltlsynt bv)
 # The same candidate, the running specification with the sometimes statements
 # of the update, dropped an until of the update: (F (o6 = 1)) &&
@@ -90,7 +93,7 @@ add_multiline_repl_test(negated_temporal_disjunction-update_goal_below_negation
 # gives way and o5 becomes 1.
 add_multiline_repl_test(negated_temporal_disjunction-update_keeps_its_until
 	"Updated specification[^\n]* U o5\\[t\\]:bv\\[1\\] = 1"
-	STDIN "run 6 steps u[t] = i1[t] && o5[t]:bv[1] = o5[t-1] && (G F (o1[t]:bv[1] = 1)).\\nF.\\nF.\\n(F (o6[t]:bv[1] = 1)) && ((o4[t]:bv[1] = 0) U (o5[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 6 steps ([t > 0] -> (u[t] = i1[t] && o5[t]:bv[1] = o5[t-1])) && (G F (o1[t]:bv[1] = 1)).\\nF.\\nF.\\n(F (o6[t]:bv[1] = 1)) && ((o4[t]:bv[1] = 0) U (o5[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification[^\n]*o5\\[t-1\\]" REQUIRES ltlsynt bv)
 
 # The other operators that keep a temporal layer as written: R, W, S, T,

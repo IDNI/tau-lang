@@ -238,10 +238,12 @@ add_multiline_repl_test(constant_solve-update_constant_from_its_text
 	STDIN "run 2 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
 # The same for an update that takes effect a step after its input came:
-# its text is kept for the run, not only for the step it was read at.
+# its text is kept for the run, not only for the step it was read at. Every
+# statement starts at step 0: the time constraint covers the read of i1, and
+# the always binds t, as in the cases above.
 add_multiline_repl_test(constant_solve-later_update_constant_from_its_text
 	"${_upd_vals}"
-	STDIN "run 4 steps u[t] = i1[t-1] && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nF.\\nF.\\nq\\n"
+	STDIN "run 4 steps G([t > 0] -> u[t] = i1[t-1]) && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nF.\\nF.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
 # An update takes the streams of its own text, not those of another input
 # of its step that names a constant: o9, which only i2's value names, is

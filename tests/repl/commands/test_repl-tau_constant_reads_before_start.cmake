@@ -90,6 +90,20 @@ before_start_verdict_test(input_before_start_beside_output
 before_start_verdict_test(input_vs_input_before_start
 	"valid {always (i2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
 	T F)
+# The zero test of such a constant inside the formula of a decided term
+# keeps that reading: the constant is not 0, so the term asks only that o3
+# stays 1, and it is realizable. The same constant decided as the term is
+# anchored at step 0, where no run plays i1[-1], and is refused.
+add_repl_test(tau_constant_reads_before_start-zero_test_inside_decided_term
+	"realizable { always (o3[t]:bv[1] = 1 && {always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1)}:tau != 0) }:tau"
+	": T\n" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|: F\n|not decided"
+	REQUIRES ltlsynt bv)
+add_repl_test(tau_constant_reads_before_start-same_constant_decided_refused
+	"realizable { always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau"
+	"fixed step before step 0 is not decided" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|ssertion|terminate called|Segmentation|Aborted"
+	REQUIRES bv)
 # An input and an output both read before step 0, in a disjunction that goes
 # to the game. The game refused such a formula as unsupported, and the
 # comparison with 0 stayed undecided. Both values are the system's: it takes
@@ -193,15 +207,6 @@ add_repl_test(tau_constant_reads_before_start-decided_term_with_E_refused
 	"fragment ctl_star. realizable { (E (sometimes i2[t]:sbf = 1)) && (always o2[t]:sbf = 1 && i1[-1]:sbf = 1) }:tau"
 	"${_term_before_start_refusal}" NO_TRACE
 	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
-# A constant compared inside the formula keeps the reading of its zero test:
-# the system chooses i1[-1], so the constant is not 0, the formula is
-# o3 = 1 at every step, and the term is decided.
-add_repl_test(tau_constant_reads_before_start-zero_test_inside_decided_term
-	"realizable { always (o3[t]:bv[1] = 1 && {always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1)}:tau != 0) }:tau"
-	"%1: T\n" NO_TRACE
-	FAIL_REGEX "${_before_start_fail}|before step 0, which no run plays|%1: F\n"
-	REQUIRES ltlsynt bv)
-
 # A program of a set plays its literal from step 0: the literal is anchored
 # there and a read at a fixed step before step 0 is refused, on the compiled
 # route (over an input, or `realizable`) and on the plain route of an

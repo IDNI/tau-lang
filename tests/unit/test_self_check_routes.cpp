@@ -138,10 +138,11 @@ TEST_SUITE("self-check of every route") {
 	// the program is not built because the specification is unsat, and the
 	// answer is the internal error of the check. Whether the T is taken
 	// from sat is then not asked. The formula is unsat (o148 is 1 at every
-	// step and 0 at every step before one), and the T is forged.
+	// step from step 1 on and 0 at every step before one: written forward,
+	// as every statement starts at step 0), and the T is forged.
 	TEST_CASE("a T that run refutes stays an internal error") {
 		const std::string text =
-			"G(o148[t]:bv[1] = 1 && o148[t-1]:bv[1] = 0)";
+			"G(o148[t+1]:bv[1] = 1 && o148[t]:bv[1] = 0)";
 		auto fm = api<node_t>::get_formula(text);
 		REQUIRE(fm.has_value());
 		auto program = api<node_t>::get_interpreter(text + ".");
