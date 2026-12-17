@@ -11,12 +11,14 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <thread>
@@ -215,34 +217,64 @@ TEST_SUITE("parse_hoa") {
 		CHECK(kept.value().initial_state == 1);
 	}
 
-	// A strategy of a few thousand states runs to megabytes; the reader is
-	// linear, so it reads one in well under a second.
+	// A strategy of a few thousand states runs to megabytes, and the reader
+	// is linear in it. The case compares the time per byte of such a text
+	// with that of a text an eighth as long: a linear reader takes about
+	// the same for both, a quadratic one eight times as long for the long
+	// text. A bound in seconds on the long text alone depended on the
+	// build (Debug, an emulator) and on the load of the machine (ctest -j),
+	// and failed now and then; a load slows both texts alike. Each time is
+	// the least of five reads, so that a pause of the process counts in
+	// neither. The memo of parse_hoa, which keeps the text it read last, is
+	// reset before each timed read, outside the timed window, so that it
+	// answers no read and its release is not timed.
 	TEST_CASE("[HOA-12] a strategy of megabytes is read in linear time") {
-		const size_t states = 3000;
 		std::string guard = "0";
 		for (size_t i = 1; i < 60; ++i)
 			guard += (i % 2 ? " & !" : " | ") + std::to_string(i % 12);
-		std::string hoa = "HOA: v1\nStates: " + std::to_string(states)
-			+ "\nStart: 0\nAP: 12";
-		for (size_t i = 0; i < 12; ++i)
-			hoa += " \"p" + std::to_string(i) + "\"";
-		hoa += "\n--BODY--\n";
-		for (size_t s = 0; s < states; ++s) {
-			hoa += "State: " + std::to_string(s) + "\n";
-			for (size_t e = 0; e < 3; ++e)
-				hoa += "[" + guard + "] "
-					+ std::to_string((s + e) % states) + "\n";
-		}
-		hoa += "--END--\n";
-		REQUIRE(hoa.size() > 2'000'000);
-		auto t0 = std::chrono::steady_clock::now();
-		auto r = parse_hoa(hoa);
-		auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-			std::chrono::steady_clock::now() - t0).count();
+		auto strategy = [&guard](size_t states) {
+			std::string hoa = "HOA: v1\nStates: " + std::to_string(states)
+				+ "\nStart: 0\nAP: 12";
+			for (size_t i = 0; i < 12; ++i)
+				hoa += " \"p" + std::to_string(i) + "\"";
+			hoa += "\n--BODY--\n";
+			for (size_t s = 0; s < states; ++s) {
+				hoa += "State: " + std::to_string(s) + "\n";
+				for (size_t e = 0; e < 3; ++e)
+					hoa += "[" + guard + "] "
+						+ std::to_string((s + e) % states) + "\n";
+			}
+			hoa += "--END--\n";
+			return hoa;
+		};
+		const size_t states = 3000;
+		const std::string long_text = strategy(states);
+		const std::string short_text = strategy(states / 8);
+		REQUIRE(long_text.size() > 2'000'000);
+		auto r = parse_hoa(long_text);
 		REQUIRE(r.has_value());
 		CHECK(r.value().num_states == states);
 		CHECK(r.value().edges[states - 1].size() == 3);
-		CHECK(ms < 5000);
+		// the seconds per byte one read of @p hoa takes
+		auto per_byte = [](const std::string& hoa) {
+			last_hoa_parse.reset();
+			const auto t0 = std::chrono::steady_clock::now();
+			const bool ok = parse_hoa(hoa).has_value();
+			const std::chrono::duration<double> took =
+				std::chrono::steady_clock::now() - t0;
+			CHECK(ok);
+			return took.count() / static_cast<double>(hoa.size());
+		};
+		double long_time = std::numeric_limits<double>::infinity();
+		double short_time = long_time;
+		for (int i = 0; i < 5; ++i)
+			short_time = std::min(short_time, per_byte(short_text));
+		for (int i = 0; i < 5; ++i)
+			long_time = std::min(long_time, per_byte(long_text));
+		INFO("seconds per byte: " << long_time << " for "
+			<< long_text.size() << " bytes, " << short_time << " for "
+			<< short_text.size() << " bytes");
+		CHECK(long_time < 4 * short_time);
 	}
 
 	TEST_CASE("[HOA-13] a line a reader takes must be well formed, an unknown one printable") {
@@ -1231,16 +1263,19 @@ TEST_SUITE("spawn_capture") {
 		}
 	};
 
+	// The child would run a minute; the watchdog ends it after a second.
+	// The time checked only tells the two apart, so a loaded machine or an
+	// emulator, which slows the spawn and the kill, does not fail it.
 	TEST_CASE("[SPAWN-01] the timeout watchdog is a runtime_error with a timeout attr" * doctest::skip(!can_spawn_subprocess())) {
 		auto t0 = std::chrono::steady_clock::now();
 #ifdef _WIN32
-		auto r = spawn_capture({"ping", "-n", "11", "127.0.0.1"}, 1);
+		auto r = spawn_capture({"ping", "-n", "61", "127.0.0.1"}, 1);
 #else
-		auto r = spawn_capture({"sleep", "10"}, 1);
+		auto r = spawn_capture({"sleep", "60"}, 1);
 #endif
 		auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
 			std::chrono::steady_clock::now() - t0).count();
-		CHECK(elapsed < 5);
+		CHECK(elapsed < 20);
 		CHECK(r.has_error());
 		CHECK(!r.has_value());
 		CHECK(report_has_code(r.report(), code::runtime_error));
