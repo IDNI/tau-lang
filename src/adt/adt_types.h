@@ -139,6 +139,14 @@ struct adt_registry {
 	/** @brief Return `true` if this registry defines no types at all (fast-path check). */
 	bool empty() const;
 	/**
+	 * @brief Return `true` if @p a and @p b, two names this registry
+	 * defines, name one type: the same name, two aliases of one base type,
+	 * or two names whose alias chains end at one tuple type. An alias means
+	 * its target anywhere (README, "Aliases"). Two tuple types declared
+	 * apart are not related here.
+	 */
+	bool same_type(size_t a, size_t b) const;
+	/**
 	 * @brief Return `true` if @p build's own @p spec argument held at least
 	 * one `type_def` (independent of any @p session_type_defs supplied).
 	 *
@@ -166,10 +174,16 @@ struct adt_registry {
 		std::vector<adt_member<node>> members);
 	/**
 	 * @brief Return the members @p pin_stream recorded for stream
-	 * @p root_sid read as type @p type_sid, or null when there are none.
+	 * @p root_sid read as type @p type_sid, a name of the type it was
+	 * declared with (see `same_type`), or null when there are none.
 	 */
 	const std::vector<adt_member<node>>* stream_members(size_t root_sid,
 		size_t type_sid) const;
+	/**
+	 * @brief Return the type @p pin_stream recorded for stream @p root_sid,
+	 * or 0 when the stream has no pinned layout.
+	 */
+	size_t stream_type(size_t root_sid) const;
 
 private:
 	/// A stream's declared layout (see `pin_stream`).
@@ -186,7 +200,10 @@ private:
 	 * A tuple's `level_members` is its own representation, one nesting level
 	 * deep (parents' members first, in declaration order, then the type's
 	 * own). `members` is that same tuple walked to its flat leaf list, built
-	 * once here so `adt_registry::members` can keep returning a reference.
+	 * once, when `adt_registry::members` is first asked for it, so it can
+	 * keep returning a reference: the flat list of a type that has two
+	 * members of the type below it doubles with each level, and a type no
+	 * command uses never pays for it.
 	 */
 	struct resolved_type {
 		/// `true` for a tuple, `false` for a base-type alias.
@@ -195,12 +212,17 @@ private:
 		tref alias_target = nullptr;
 		/// Tuple members one nesting level deep.
 		std::vector<adt_level_member<node>> level_members{};
-		/// Tuple members walked to their flat leaf list.
-		std::vector<adt_member<node>> members{};
+		/// Tuple members walked to their flat leaf list by the first call
+		/// of `members` for the type (empty until then; a tuple has at
+		/// least one member).
+		mutable std::vector<adt_member<node>> members{};
 	};
 
 	/// @brief name dict id -> resolved definition, populated by `build`.
 	std::unordered_map<size_t, resolved_type> resolved_{};
+	/// @brief For a name that resolves to a tuple: the tuple type its alias
+	/// chain ends at (its own name for a tuple declared with a body).
+	std::unordered_map<size_t, size_t> tuple_of_{};
 	/// @brief Set by `build` when its own @p spec argument held a `type_def`.
 	bool declares_locally_ = false;
 };

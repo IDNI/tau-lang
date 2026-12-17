@@ -577,12 +577,6 @@ TEST_SUITE("adt io defs") {
 		CHECK(!ctx.adt_streams.contains(dict("p"))); // stale layout retired
 	}
 	TEST_CASE("re-declaring a tuple root is last-def-wins, like a plain stream") {
-		// NOTE the newlines between the two file() defs: two quoted file
-		// names on ONE line of a spec-start parse are a greedy-capture
-		// mis-parse (`file_name` is `printable+`, parser/tau.tgf), now
-		// rejected outright by adt_flatten's upfront scan -- see
-		// test_adt_parsing.cpp's "two file streams on one line" case.
-		//
 		// Regression test for a defect found 2026-08-17: a plain stream
 		// re-declared in one spec is last-def-wins (process_io_def
 		// overwrites the root's entry during construction), but a TUPLE

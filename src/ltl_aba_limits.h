@@ -139,13 +139,23 @@ inline constexpr size_t data_game_tabulate_max = 4096;
  * formulas. 0, the default, leaves the table to data_game_bdd_caps (2^23
  * nodes, or what the memory limit of the command leaves). No option sets
  * it: a test sets it, or the environment variable
- * TAU_TEST_DATA_GAME_MAX_NODES when tau starts.
+ * TAU_TEST_DATA_GAME_MAX_NODES when tau starts. A value that is no count
+ * leaves the default, and the executable refuses it
+ * (data_game_test_max_nodes_bad).
  */
+/// The value of TAU_TEST_DATA_GAME_MAX_NODES when it is no count, empty
+/// otherwise. The executable refuses such a value, as a bad value of the
+/// variable of an option.
+inline std::string data_game_test_max_nodes_bad;
 inline size_t data_game_test_max_nodes = [] {
 	auto v = read_env("TAU_TEST_DATA_GAME_MAX_NODES");
 	if (!v.has_value() || !v.value()) return size_t{0};
-	return static_cast<size_t>(std::strtoull(v.value()->c_str(), nullptr,
-		10));
+	const std::string& text = *v.value();
+	if (text.find_first_not_of("0123456789") != std::string::npos) {
+		data_game_test_max_nodes_bad = text;
+		return size_t{0};
+	}
+	return static_cast<size_t>(std::strtoull(text.c_str(), nullptr, 10));
 }();
 
 /**
@@ -248,6 +258,12 @@ inline std::string ltl_export_strategy_param;
 /// `ltl-export-strategy-file`: a path that also receives the HOA strategy.
 /// Empty writes no file.
 inline std::string ltl_export_strategy_file_param;
+
+/// Whether a decision exports its strategy (`ltl-export-strategy` and its
+/// file) and warns of a capped consistency walk. The self-check turns it
+/// off for the program it runs, which can decide the specification again:
+/// what prints is what the decision decided.
+inline thread_local bool ltl_decision_output_on = true;
 
 /// `ltl-simplification`: the level of `ltlsynt --simplify=`. Empty keeps
 /// the default of ltlsynt.

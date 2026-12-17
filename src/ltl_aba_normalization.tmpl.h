@@ -1257,15 +1257,16 @@ static result<void> extend_consistency_positive_k_ary_walk(
 			if (subset_cap && checks_spent >= subset_cap) {
 				cap_fired = true;
 				ltl_verdict_incomplete = true;
-				LOG_WARNING << "[ltl_aba] k-ary consistency "
-					"walk capped after "
-					<< checks_spent << " subset checks "
-					"(--max-consistency-subsets / `set "
-					"max-consistency-subsets`, 0 = unlimited); "
-					"remaining subsets skipped -- a "
-					"REALIZABLE verdict stays sound (the "
-					"oracle checks every strategy edge), "
-					"an UNREALIZABLE one is undecided\n";
+				if (ltl_decision_output_on)
+					LOG_WARNING << "[ltl_aba] k-ary consistency "
+						"walk capped after "
+						<< checks_spent << " subset checks "
+						"(--max-consistency-subsets / `set "
+						"max-consistency-subsets`, 0 = unlimited); "
+						"remaining subsets skipped -- a "
+						"REALIZABLE verdict stays sound (the "
+						"oracle checks every strategy edge), "
+						"an UNREALIZABLE one is undecided\n";
 				return;
 			}
 			++checks_spent;
@@ -1365,15 +1366,16 @@ static result<void> extend_consistency_positive_k_ary_mus(
 		ltl_verdict_incomplete = true;
 		if (cap_fired) return;
 		cap_fired = true;
-		LOG_WARNING << "[ltl_aba] k-ary consistency "
-			"walk capped after "
-			<< checks_spent << " subset checks "
-			"(--max-consistency-subsets / `set "
-			"max-consistency-subsets`, 0 = unlimited); "
-			"remaining subsets skipped -- a "
-			"REALIZABLE verdict stays sound (the "
-			"oracle checks every strategy edge), "
-			"an UNREALIZABLE one is undecided\n";
+		if (ltl_decision_output_on)
+			LOG_WARNING << "[ltl_aba] k-ary consistency "
+				"walk capped after "
+				<< checks_spent << " subset checks "
+				"(--max-consistency-subsets / `set "
+				"max-consistency-subsets`, 0 = unlimited); "
+				"remaining subsets skipped -- a "
+				"REALIZABLE verdict stays sound (the "
+				"oracle checks every strategy edge), "
+				"an UNREALIZABLE one is undecided\n";
 	};
 	const size_t subset_cap = max_consistency_subsets();
 	auto over_cap = [&]() {

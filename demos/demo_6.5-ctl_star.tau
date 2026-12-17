@@ -1,11 +1,12 @@
 # The CTL* fragment: path quantifiers A and E, and semantic negation.
 #
 # See demos/README.md for how to run this script.
-## Every verdict here goes through ltlsynt (from Spot) on the PATH.
+## Most verdicts here call ltlsynt (from Spot); see demos/README.md for where
+## tau looks for it.
 
 # demo_6.1 switches the fragment on and decides two formulas. This demo asks
 # what A, E and the semantic negation - mean for synthesis. A formula with
-# A or E is rejected until the fragment is switched:
+# A or E is rejected with an error until the fragment is switched:
 
 fragment ltl
 sat A F (o1[t]:bv[1] = 1)
@@ -66,7 +67,8 @@ i1:bv[1] := in file("fixture/lookback-bv1.in")
 run 4 steps A G (o1[t]:bv[1] = i1[t]:bv[1])
 stop
 
-# Without the fragment these operators are an error again:
+# Without the fragment these operators are an error again, the same as at
+# the start:
 
 fragment ltl
 realizable -(G (o1[t]:bv[1] = 1))

@@ -40,9 +40,8 @@ nnf !(X = 0 && Y = 0)
 nnf !(X = 0 || Y != 0)
 
 # onf gives order normal form with respect to one chosen variable, so it takes
-# that variable as its first argument. Its implementation is still incomplete
-# and currently leaves most formulas as they are, so treat the shape of the
-# command rather than its result as the thing being shown here:
+# that variable as its first argument. It gives these two formulas back as
+# they are, so the shape of the command is what is shown here:
 
 onf X (X = 0)
 onf X (X Y = 0 || X' Z = 0)
@@ -68,8 +67,10 @@ subst X = 0 && Y = 0 [X = 0 / A = 0, Y = 0 / B = 0]
 
 # Several bracket groups compose sequentially instead: each group is applied
 # to the previous group's result, so here the B introduced by the first group
-# IS rewritten to D by the second -- compare with the comma form above, where
-# no pair ever rewrites another pair's replacement:
+# IS rewritten to D by the second. In the comma form no pair rewrites another
+# pair's replacement, so B / D finds no B in A | C, and a match pattern that
+# does not occur in the input is reported with a warning rather than silently
+# returning the input unchanged:
 
 subst A | C [A / B] [B / D]
 subst A | C [A / B, B / D]
@@ -82,11 +83,10 @@ subst A | C [A / B, B / D]
 
 subst X:sbf & Y:sbf = 0 [X:sbf / Z]
 
-# A match pattern that does not occur in the input is reported with a warning
-# rather than silently returning the input unchanged. And an input that cannot
-# be type-inferred at all -- like bitvector arithmetic without width
-# annotations -- is matched as parsed, so unannotated patterns still
-# substitute in it:
+# An input that cannot be type-inferred at all -- like bitvector arithmetic
+# without width annotations -- is matched as parsed, after warnings that say
+# why its types could not be inferred, so unannotated patterns substitute in
+# it too:
 
 subst A + B = C [A / D]
 

@@ -21,7 +21,7 @@ add_repl_test(implicit_always_warning-sat_bare_stream
 add_repl_test(implicit_always_warning-realizable_past_only
 	"realizable H(o1[t]:sbf = 0)"
 	"${_iaw_one} [(]value=[^\n]*o1\\[t\\]:sbf = 0[^\n]*[)]\n.*%1: T[\r\n]"
-	FAIL_REGEX "${_iaw_once}" NO_TRACE)
+	FAIL_REGEX "${_iaw_once}" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(implicit_always_warning-run_bare_stream
 	"run 2 steps o1[t]:sbf = 0"
 	"${_iaw_one} [(]value=o1\\[t\\]:sbf = 0[)]"
@@ -37,7 +37,7 @@ add_repl_test(implicit_always_warning-sat_bare_conjunct_beside_sometimes
 add_repl_test(implicit_always_warning-realizable_bare_conjunct_beside_sometimes
 	"realizable o2[t]:sbf = i1[t]:sbf && F(o1[t]:sbf = 1)"
 	"${_iaw_one} [(]value=o2\\[t\\]:sbf = i1\\[t\\]:sbf[)]\n.*%1: T[\r\n]"
-	FAIL_REGEX "${_iaw_once}" NO_TRACE)
+	FAIL_REGEX "${_iaw_once}" NO_TRACE REQUIRES ltlsynt)
 
 # A core is found by deciding subsets of the conjuncts again, and explain
 # decides the core once more: each command still warns once.

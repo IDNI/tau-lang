@@ -122,6 +122,7 @@ inline void print_env_counter_strategy_witness(report& rep,
 inline void export_strategy(report& rep, const std::string& hoa,
 	int timeout_sec)
 {
+	if (!ltl_decision_output_on) return;
 	const std::string& fmt = ltl_export_strategy_param;
 	const std::string& path = ltl_export_strategy_file_param;
 

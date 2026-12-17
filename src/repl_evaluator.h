@@ -232,13 +232,19 @@ private:
 	/// every session option, sorted by name, when it names none.
 	void get_cmd(const tt& n);
 	/// @brief Execute the `set` command @p n: write the value text through
-	/// the option's codec and hook, then print the option's new value.
+	/// the option's codec and hook, then print the option's new value. An
+	/// option only the command line reads is an error.
 	void set_cmd(const tt& n);
 	/// @brief Execute the `enable`/`disable`/`toggle` command @p n with
 	/// @p update_fn, then print the option's new value. An option that is
-	/// no flag is an error.
+	/// no flag, or that only the command line reads, is an error.
 	void update_bool_opt_cmd(const tt& n,
 		const std::function<bool(bool&)>& update_fn);
+	/// @brief Print an error when @p name is an option only the command
+	/// line reads (an option of the executable alone, which
+	/// `is_session_option` rejects): a session cannot change it.
+	/// @return True when the option was refused.
+	bool refuse_command_line_option(const std::string& name);
 	/// @brief Print `<name>: <value>` for the option @p name.
 	/// @return False, with the error printed, when no option has the name.
 	bool print_option(const std::string& name);
@@ -522,16 +528,21 @@ private:
 	/// @p as_written, the relations are also added to the global
 	/// definitions.
 	/// @param as_written As in tau_spec::keep_as_written.
+	/// @param failure When given, receives the report of a failure, which
+	/// is then not printed.
 	/// @return The applied formula or term, or nullptr (with the report
-	/// printed) when the spec does not build.
-	tref get_applied(tref arg, bool as_written = false) const;
+	/// printed, or in @p failure) when the spec does not build.
+	tref get_applied(tref arg, bool as_written = false,
+		report* failure = nullptr) const;
 	/// @brief The argument @p n, or the history entry it names, applied by
 	/// get_applied() and, when @p shift and not @p as_written, shifted by
 	/// shift_now().
+	/// @param failure As in get_applied().
 	/// @return Its node type (the grammar nonterminal, e.g. wff or bf) and
 	/// the applied tree, or nullopt on failure.
 	std::optional<std::pair<size_t, tref>> get_type_and_arg(
-		const tt& n, bool as_written = false, bool shift = true) const;
+		const tt& n, bool as_written = false, bool shift = true,
+		report* failure = nullptr) const;
 	/// @brief @p n when it is a @p nt node, or the history entry it names
 	/// when that is one.
 	/// @param suppress_error Do not print "wrong type", nor that the history

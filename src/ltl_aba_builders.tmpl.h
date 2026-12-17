@@ -3237,7 +3237,8 @@ result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm,
 	LOG_TRACE << "reduce_ctl_star_to_ltl/fm: " << LOG_FM(fm);
 	if (ltl_finite_routing())
 		return r.with_error(code::invalid_argument, "ltl-semantics finite "
-			"reads LTLf, which has no path quantifiers A and E");
+			"reads LTLf, which has no path quantifiers A and E and no "
+			"semantic negation -");
 
 	// Resolved before the counter reset: deciding a `-ψ` runs a reduction
 	// of its own.

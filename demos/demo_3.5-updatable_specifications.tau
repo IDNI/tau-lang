@@ -11,27 +11,28 @@
 
 # The program below takes an update proposal from the console at the first
 # three steps and routes it into u. The streams are tau-typed by default, so
-# each input value is a whole Tau specification ended by a period, as in
-# demo_3.2. The run is constrained at fixed time points only, so from step 3
-# on it needs no input and advances at the continue prompt (on a `# step`
-# comment, q ending the run, as in the other interpreter demos).
+# each input value is a whole Tau specification, as in demo_3.2. The run is
+# constrained at fixed time points only, so from step 3 on it needs no input
+# and advances at the continue prompt (on a `# step` comment, q ending the
+# run, as in the other interpreter demos).
 #
 # While the run is asking for input, every line goes to the stream, so the
 # three proposals follow the run command back to back. What to watch:
 #
-# Step 0 feeds o1[t] = 1. It is satisfiable, so the run prints the merged
-# specification: the constraints still pending for u conjoined with the
+# Step 0 feeds always o1[t] = 1. It is satisfiable, so the run prints the
+# merged specification: the constraints still pending for u conjoined with the
 # accepted update (shown normalized, as o1[t]' = 0). The rejected candidate
 # lines after an update are the revision's report of what it tried; they do
 # not undo the update.
 #
-# Step 1 feeds o2[t] = 0 && o2[t] = 1, which is unsatisfiable -- o2 cannot be
-# 0 and 1 at once. The revision rejects it: u reports F and no "Updated
-# specification" line appears. Note that o1 answers T here, which is the
-# accepted update of step 0 at work (1 of type tau displays as T).
+# Step 1 feeds always (o2[t] = 0 && o2[t] = 1), which is unsatisfiable -- o2
+# cannot be 0 and 1 at once. The revision rejects it: u reports F, a warning
+# says that the rule was not applied, and no "Updated specification" line
+# appears. Note that o1 answers T here, which is the accepted update of step 0
+# at work (1 of type tau displays as T).
 #
-# Step 2 feeds o1[t] = 0: satisfiable on its own, but contradicting the
-# running specification, which requires o1[t] = 1 since step 0. Pointwise
+# Step 2 feeds always o1[t] = 0: satisfiable on its own, but contradicting the
+# running specification, which requires o1[t] = 1 from step 0 on. Pointwise
 # revision resolves the conflict in favor of the update: the o1[t] = 1
 # requirement is dropped and the updated specification becomes just
 # always o1[t] = 0.
@@ -39,9 +40,9 @@
 # Step 3 then shows the new law in force: o1 answers F from here on.
 
 run u[0] = i1[0] && u[1] = i1[1] && u[2] = i1[2]
-o1[t] = 1.
-o2[t] = 0 && o2[t] = 1.
-o1[t] = 0.
+always o1[t] = 1
+always (o2[t] = 0 && o2[t] = 1)
+always o1[t] = 0
 # step
 q
 
@@ -56,7 +57,7 @@ set spec-size-warn 10
 set max-revision-alts 1
 set pwr-semantic on
 run u[0] = i1[0]
-o1[t] = 1.
+always o1[t] = 1
 # step
 q
 set spec-size-warn 0
@@ -69,8 +70,8 @@ set pwr-semantic off
 # running specification itself -- after the update fed at step 0 is accepted,
 # the specification printed at step 1 carries the update too:
 
-run u[0] = i2[0] && o1[t] = this[t]
-o2[t] = 0.
+run u[0] = i2[0] && always o1[t] = this[t]
+always o2[t] = 0
 # step
 q
 
@@ -83,20 +84,20 @@ q
 # Without a preference the step below picks 2 for o5, and with o5=0 it picks 0.
 # A preference never changes whether a step runs:
 
-run 2 steps o5[t]:bv[8] < {3}:bv[8]
+run 2 steps always o5[t]:bv[8] < {3}:bv[8]
 stop
 set output-prefer "o5=0"
-run 2 steps o5[t]:bv[8] < {3}:bv[8]
+run 2 steps always o5[t]:bv[8] < {3}:bv[8]
 stop
 
 # The first preference of a list is the strongest. o5 and o6 must differ, so
 # only one of them gets its 1, and the order of the list says which:
 
 set output-prefer "o5=1,o6=1"
-run 2 steps o5[t]:bv[8] < {3}:bv[8] && o6[t]:bv[8] < {3}:bv[8] && o5[t]:bv[8] != o6[t]:bv[8]
+run 2 steps always (o5[t]:bv[8] < {3}:bv[8] && o6[t]:bv[8] < {3}:bv[8] && o5[t]:bv[8] != o6[t]:bv[8])
 stop
 set output-prefer "o6=1,o5=1"
-run 2 steps o5[t]:bv[8] < {3}:bv[8] && o6[t]:bv[8] < {3}:bv[8] && o5[t]:bv[8] != o6[t]:bv[8]
+run 2 steps always (o5[t]:bv[8] < {3}:bv[8] && o6[t]:bv[8] < {3}:bv[8] && o5[t]:bv[8] != o6[t]:bv[8])
 stop
 
 # prev asks for the value the stream took at the step before. The input below
@@ -105,11 +106,11 @@ stop
 
 set output-prefer ""
 i5:bv[1] := in file("fixture/lookback-bv1.in")
-run 4 steps o5[t]:bv[8] < {3}:bv[8] && (i5[t]:bv[1] = {1}:bv[1] -> o5[t]:bv[8] = {0}:bv[8])
+run 4 steps always (o5[t]:bv[8] < {3}:bv[8] && (i5[t]:bv[1] = {1}:bv[1] -> o5[t]:bv[8] = {0}:bv[8]))
 stop
 set output-prefer "o5=prev"
 i6:bv[1] := in file("fixture/lookback-bv1.in")
-run 4 steps o5[t]:bv[8] < {3}:bv[8] && (i6[t]:bv[1] = {1}:bv[1] -> o5[t]:bv[8] = {0}:bv[8])
+run 4 steps always (o5[t]:bv[8] < {3}:bv[8] && (i6[t]:bv[1] = {1}:bv[1] -> o5[t]:bv[8] = {0}:bv[8]))
 stop
 set output-prefer ""
 

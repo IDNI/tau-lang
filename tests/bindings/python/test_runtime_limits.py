@@ -10,6 +10,9 @@ import sys
 
 import tau_loader as tau
 
+# The search of the memory limit case is over bv[128].
+HAS_BV = any(n.startswith("bv-") for n in tau.option_names())
+
 COUNT_SETTERS = (
 	"set_time_limit", "set_memory_limit",
 	"set_block_max_splits", "set_block_max_rounds", "set_cqe_max_clauses",
@@ -124,7 +127,7 @@ FACTORS = (f"always (o5[t]:{_W} * o6[t]:{_W} = "
 # process of its own for a question, and cvc5 in the process stops at no
 # limit: the test is for the platforms that fork.
 def test_memory_limit_is_answered():
-	if sys.platform == "win32":
+	if sys.platform == "win32" or not HAS_BV:
 		return
 	tau.set_memory_limit(16)
 	tau.set_time_limit(30)
