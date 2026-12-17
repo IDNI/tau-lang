@@ -17,6 +17,117 @@ namespace idni::tau_lang {
 using namespace cvc5;
 using namespace idni;
 
+namespace bv_zero_extension_detail {
+
+// A term and the width of the narrower value it is the zero-extension of.
+struct narrowed { Term term; size_t width; };
+
+// The binary digits of the bitvector constant @p t without leading zeros
+// (empty for 0), so what is left is the number of bits the value needs.
+inline std::string significant_bits(const Term& t) {
+	const std::string digits = t.getBitVectorValue(2);
+	const size_t first = digits.find('1');
+	return first == std::string::npos ? std::string() : digits.substr(first);
+}
+
+// The constant with the significant digits @p sig at width @p width (which
+// they must fit).
+inline Term constant_of_width(const std::string& sig, size_t width) {
+	return make_bitvector_value(width,
+		std::string(width - sig.size(), '0') + sig, 2);
+}
+
+// The term of width w whose zero-extension to the width of @p t is @p t,
+// built from the operators that commute with a zero-extension: ^, & and |
+// (the zero high bits of every operand give a zero high bit), a logical
+// right shift by a constant (it moves only zeros into the high bits), the
+// zero-extension itself and a constant that fits w bits. The complement is
+// not one of them (it sets the high bits), nor are the shift left, the sum
+// and the product (they carry into the high bits). @p hint is the width the
+// caller already knows (0 if none), which is what a constant is read at; a
+// term of another width than the hint does not narrow. @p budget bounds the
+// nodes looked at, so a large term only costs this bounded walk.
+inline std::optional<narrowed> narrow_zero_extension(const Term& t,
+	size_t hint, size_t& budget)
+{
+	if (budget == 0) return std::nullopt;
+	--budget;
+	switch (t.getKind()) {
+	case Kind::BITVECTOR_ZERO_EXTEND: {
+		const Term inner = t[0];
+		const size_t width = inner.getSort().getBitVectorSize();
+		if (hint != 0 && hint != width) return std::nullopt;
+		return narrowed{ inner, width };
+	}
+	case Kind::CONST_BITVECTOR: {
+		if (hint == 0) return std::nullopt;
+		const std::string sig = significant_bits(t);
+		if (sig.size() > hint) return std::nullopt;
+		return narrowed{ constant_of_width(sig, hint), hint };
+	}
+	case Kind::BITVECTOR_XOR: case Kind::BITVECTOR_AND:
+	case Kind::BITVECTOR_OR: {
+		std::vector<std::optional<narrowed>> parts;
+		size_t width = hint;
+		for (size_t i = 0; i < t.getNumChildren(); ++i) {
+			parts.push_back(narrow_zero_extension(t[i], hint, budget));
+			if (width == 0 && parts.back()) width = parts.back()->width;
+		}
+		if (width == 0) return std::nullopt;
+		// a constant operand waits for the width of its siblings
+		std::vector<Term> operands;
+		for (size_t i = 0; i < parts.size(); ++i) {
+			if (!parts[i])
+				parts[i] = narrow_zero_extension(t[i], width, budget);
+			if (!parts[i] || parts[i]->width != width)
+				return std::nullopt;
+			operands.push_back(parts[i]->term);
+		}
+		return narrowed{ cvc5_term_manager.mkTerm(t.getKind(), operands),
+			width };
+	}
+	case Kind::BITVECTOR_LSHR: {
+		if (t[1].getKind() != Kind::CONST_BITVECTOR) return std::nullopt;
+		auto value = narrow_zero_extension(t[0], hint, budget);
+		if (!value) return std::nullopt;
+		const size_t width = value->width;
+		// An amount of width bits or more leaves 0 at either width. One
+		// that does not fit width bits is therefore taken as width itself
+		// (which fits, as width < 2^width).
+		const std::string sig = significant_bits(t[1]);
+		const Term amount = sig.size() > width
+			? make_bitvector_value(width, static_cast<uint64_t>(width))
+			: constant_of_width(sig, width);
+		return narrowed{ make_bitvector_shr(value->term, amount), width };
+	}
+	default: return std::nullopt;
+	}
+}
+
+// The two sides of an equation, narrowed to the one width they are both the
+// zero-extension from, or nullopt when they are not (or already that
+// width). Zero-extension is injective, so the sides are equal exactly when
+// the narrowed sides are, and the comparison is decided at the narrow
+// width: the cost of a quantified question grows steeply with the width.
+inline std::optional<std::pair<Term, Term>> narrow_equation_sides(
+	const Term& lhs, const Term& rhs)
+{
+	if (!lhs.getSort().isBitVector() || !rhs.getSort().isBitVector())
+		return std::nullopt;
+	const size_t full = lhs.getSort().getBitVectorSize();
+	size_t budget = 64;
+	auto a = narrow_zero_extension(lhs, 0, budget);
+	auto b = narrow_zero_extension(rhs, 0, budget);
+	// a side that is only a constant takes the width of the other
+	if (a && !b) b = narrow_zero_extension(rhs, a->width, budget);
+	else if (!a && b) a = narrow_zero_extension(lhs, b->width, budget);
+	if (!a || !b || a->width != b->width || a->width >= full)
+		return std::nullopt;
+	return std::pair<Term, Term>{ a->term, b->term };
+}
+
+} // namespace bv_zero_extension_detail
+
 // Forward declaration: the 3-arg convenience overload below calls this
 // (textually later in the file) with an explicit template argument, which
 // needs the memo-taking overload already declared for ordinary unqualified
@@ -244,8 +355,17 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		switch (nt) {
 		case tau::wff_and: return make_term_and(lhs, rhs);
 		case tau::wff_or: return make_term_or(lhs, rhs);
-		case tau::bf_eq: return make_term_equal(lhs, rhs);
-		case tau::bf_neq: return make_term_distinct(lhs, rhs);
+		case tau::bf_eq: case tau::bf_neq: {
+			// Sides that are zero-extensions of one narrower width are
+			// compared at that width: the answer is the same, and cvc5 and
+			// the bits work at the narrow width.
+			const auto narrow = bv_zero_extension_detail
+				::narrow_equation_sides(lhs, rhs);
+			const bv& l = narrow ? narrow->first : lhs;
+			const bv& rr = narrow ? narrow->second : rhs;
+			return nt == tau::bf_eq ? make_term_equal(l, rr)
+				: make_term_distinct(l, rr);
+		}
 		case tau::bf_lteq: return make_term_less_equal(lhs, rhs);
 		case tau::bf_nlteq: return make_term_not(make_term_less_equal(lhs, rhs));
 		case tau::bf_gt: return make_term_greater(lhs, rhs);
