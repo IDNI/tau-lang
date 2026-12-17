@@ -168,6 +168,16 @@ add_multiline_repl_test(implicit_always_warning-repl_registered_definition_is_re
 	"p() := F (o1[t]:sbf = 1)"
 	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := o1[0]:sbf = 1"
 	FAIL_REGEX "must be scoped|semantic error")
+# A formula written twice in a line is one tree, read in each command by
+# the definitions in force there. The first sat below is read with the
+# registered p under sometimes; the second runs after p is stated again,
+# an atom at step 0, and is read with its call kept as an atom, as before
+# calls were written out: the line is refused.
+add_multiline_repl_test(implicit_always_warning-repl_same_formula_read_per_command
+	"must be scoped by a temporal quantifier"
+	"p() := F (o1[t]:sbf = 1)"
+	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := o1[0]:sbf = 1. sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	FAIL_REGEX "%[0-9]+: [TF]")
 # A call that is a conjunct of the formula brings the bare conjuncts of its
 # body among the conjuncts of the formula, where the scoping reads them as
 # `always`, as written out: directly and through a further call. Under a
