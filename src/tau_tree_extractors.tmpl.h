@@ -1635,12 +1635,20 @@ tref commute_quantifiers_over_time(tref fm) {
 // many values (bool, bv) is the conjunction or disjunction of its instances
 // (is_finite_quantifier_over_time), each scoped as its scope is: the check
 // reads the scope in its place.
+//
+// A definition body and the argument of explicit_valid keep their bare
+// conjuncts as written (scope_bare_clauses), though they are scoped all the
+// same: the check reads them with that scope written out.
+template <NodeType node>
+static tref scope_bare_conjuncts_for_check(tref fm);
+
 template<NodeType node>
 result<bool> missing_temp_quants(tref fm) {
 	result<bool> r;
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
 		return r.with_value(false);
+	fm = scope_bare_conjuncts_for_check<node>(fm);
 	fm = commute_quantifiers_over_time<node>(fm);
 	if (tau::get(fm).find_top(is_finite_quantifier_over_time<node>)) {
 		auto scope_of = [](tref n) {
@@ -1972,6 +1980,85 @@ tref scope_bare_clauses(tref fm) {
 		if (tau::get(w).is(tau::wff))
 			if (tref s = scope_bare_clauses_of_wff<node>(w, defs);
 				s != w) changes[w] = s;
+	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
+}
+
+// w, read with polarity pos, with `always` written around each part that is
+// a conjunct of its negation (every operator above it is a conjunction once
+// negations are pushed inward) and holds no future operator. valid reads a
+// formula by the clauses of its negation, where such a part is an always
+// statement as a bare conjunct is beside a future operator in a sat formula
+// (early_time's visit reads explicit_valid so). The parts are found by
+// position: hash consing makes one subtree stand wherever it is written.
+template <NodeType node>
+static tref scope_negation_conjuncts(tref w, bool pos) {
+	using tau = tree<node>;
+	const auto& t = tau::get(w);
+	if (!t.is(tau::wff) || !t.has_child()) return w;
+	if (!t.find_top(is_future_temporal_quantifier<node>))
+		return t.equals_T() || t.equals_F() ? w : tau::build_wff_always(w);
+	const auto& o = t[0];
+	const bool conjunctive = o.is(tau::wff_neg) || o.is(tau::wff_parenthesis)
+		|| (o.is(tau::wff_and) ? pos : (o.is(tau::wff_or)
+			|| o.is(tau::wff_imply) || o.is(tau::wff_rimply)) && !pos);
+	if (!conjunctive) return w;
+	trefs ch = o.get_children();
+	bool changed = false;
+	for (size_t i = 0; i < ch.size(); ++i) {
+		if (!tau::get(ch[i]).is(tau::wff)) continue;
+		const bool flip = o.is(tau::wff_neg)
+			|| (o.is(tau::wff_imply) && i == 0)
+			|| (o.is(tau::wff_rimply) && i == 1);
+		if (tref n = scope_negation_conjuncts<node>(ch[i], flip ? !pos : pos);
+			n != ch[i]) ch[i] = n, changed = true;
+	}
+	return changed ? tau::get(t.value, tau::get(o.value, ch)) : w;
+}
+
+// fm with the bare conjuncts that scope_bare_clauses leaves as written but
+// that are scoped all the same written under `always`, for
+// missing_temp_quants: those beside a future operator in a definition body,
+// which gets its scope at the call, and the conjuncts of the negation of the
+// argument of explicit_valid. A part that no reading scopes is still found.
+template <NodeType node>
+static tref scope_bare_conjuncts_for_check(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).find_top(is<node>(
+		{ tau::rec_relation, tau::explicit_valid_cmd }))) return fm;
+	const call_definitions<node> defs = definitions_of_calls<node>(fm);
+	// a definition rebuilt as a whole: a body may also stand outside it
+	auto scope_definition = [&](tref d) {
+		subtree_map<node, tref> body;
+		for (tref w : tau::get(d).select_top(is<node, tau::wff>))
+			if (tref s = scope_bare_clauses_of_wff<node>(w, defs); s != w)
+				body[w] = s;
+		return body.empty() ? d : rewriter::replace<node>(d, body);
+	};
+	subtree_map<node, tref> changes;
+	for (tref n : tau::get(fm).select_top(
+		is<node>({ tau::rec_relation, tau::explicit_valid_cmd })))
+	{
+		tref s = n;
+		if (tau::get(n).is(tau::rec_relation)) s = scope_definition(n);
+		else {
+			subtree_map<node, tref> parts;
+			for (tref p : tau::get(n).select_top(
+				is<node>({ tau::wff, tau::rec_relation })))
+			{
+				tref q = p;
+				if (tau::get(p).is(tau::rec_relation))
+					q = scope_definition(p);
+				// a formula without a future operator is read as an
+				// invariant, as scope_bare_clauses_of_wff leaves it
+				else if (tau::get(p).find_top(
+					is_future_temporal_quantifier<node>))
+					q = scope_negation_conjuncts<node>(p, false);
+				if (q != p) parts[p] = q;
+			}
+			if (!parts.empty()) s = rewriter::replace<node>(n, parts);
+		}
+		if (s != n) changes[n] = s;
+	}
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
