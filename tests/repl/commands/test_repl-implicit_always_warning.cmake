@@ -178,6 +178,32 @@ add_multiline_repl_test(implicit_always_warning-repl_same_formula_read_per_comma
 	"p() := F (o1[t]:sbf = 1)"
 	"sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0). p() := o1[0]:sbf = 1. sat (p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
 	FAIL_REGEX "%[0-9]+: [TF]")
+# A history entry is read with the definitions in force when a command
+# uses it, not those in force when it was stored: the sat below runs with
+# p stated again, an atom at step 0, and is refused as the formula written
+# out is, whether the entry stands alone or inside a formula. With p stated
+# again under sometimes it is scoped.
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_read_with_definitions_in_force
+	"must be scoped by a temporal quantifier"
+	"p() := F (o1[t]:sbf = 1)"
+	"(p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	"p() := o1[0]:sbf = 1"
+	"sat %1"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_in_formula_read_with_definitions_in_force
+	"must be scoped by a temporal quantifier"
+	"p() := F (o1[t]:sbf = 1)"
+	"(p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	"p() := o1[0]:sbf = 1"
+	"sat %1 && G (o5[t]:sbf = 0)"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_read_with_scoped_definition_in_force
+	"%[0-9]+: T[\r\n]"
+	"p() := F (o1[t]:sbf = 1)"
+	"(p() || F (o4[t]:sbf = 1)) && G (o3[t]:sbf = 0)"
+	"p() := F (o2[t]:sbf = 1)"
+	"sat %1"
+	FAIL_REGEX "must be scoped|semantic error")
 # A call that is a conjunct of the formula brings the bare conjuncts of its
 # body among the conjuncts of the formula, where the scoping reads them as
 # `always`, as written out: directly and through a further call. Under a

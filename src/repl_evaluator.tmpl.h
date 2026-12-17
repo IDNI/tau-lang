@@ -2782,6 +2782,56 @@ bool repl_evaluator<BAs...>::history_usable(tref entry,
 	return false;
 }
 
+/** @internal @copydoc repl_evaluator::history_arg_unscoped @endinternal */
+// The check reads the command as make_cli reads a typed one: built with
+// the construction hooks off, unnested, with the bare conjuncts beside a
+// future operator under `always`, and as the only command of a line.
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
+	use_hooks_guard<node> hooks_off(false);
+	// a reference left in a command is an argument standing alone: one
+	// inside a formula was replaced by its entry when the line was read
+	subtree_map<node, tref> entries;
+	bool calls = false;
+	for (tref h : tau::get(cmd).select_all(is<node, tau::history>)) {
+		const auto found = history_retrieve(tt(h), true);
+		if (!found) continue;
+		tref e = found.value().first->get();
+		// as history_usable refuses it, which the command prints
+		if (opt.overflow_off && off_has_modular_arith<node>(e)) continue;
+		// a stored bare call of a formula some definition in force
+		// defines is read as that call standing as a formula
+		if (tau::get(e).is(tau::ref)) {
+			const auto name = get_rr_sig<node>(e).name;
+			bool formula = false;
+			for (const auto& rule
+				: definitions<node>::instance().get_sym_defs())
+			{
+				const tref head = rule.first->get();
+				if (tau::get(head).is(tau::wff)
+					&& get_rr_sig<node>(head).name == name)
+						formula = true;
+			}
+			if (!formula) continue;
+			e = tau::get(tau::wff, tau::get(tau::wff_ref, e));
+		} else if (!tau::get(e).is(tau::wff)) continue;
+		if (tau::get(e).find_top(is<node, tau::wff_ref>)) calls = true;
+		entries.emplace(h, e);
+	}
+	if (!calls) return false;
+	tref fm = tau::get(tau::cli, trefs{ rewriter::replace<node>(cmd,
+		entries) });
+	fm = scope_bare_clauses<node>(unnest_nested_always<node>(fm));
+	auto missing = missing_temp_quants<node>(fm);
+	if (missing.has_value() && !missing.value()) return false;
+	report rep;
+	rep.append(std::move(missing).report());
+	rep.error(code::type_error, "the formula has a semantic error");
+	fail(rep);
+	return true;
+}
+
 /** @internal @copydoc repl_evaluator::make_cli @endinternal */
 // Sets every entry of a reserved stream (is_reserved_stream_name) in the
 // session's I/O context and scope back to the one in the snapshot: an entry
@@ -3302,6 +3352,10 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 			print_error(code::runtime_error, tref_budget_message<node>());
 			return 0;
 		}
+		// A history entry the command takes as its argument runs with
+		// the definitions in force now: it is checked as the command
+		// typed now would be, before it runs.
+		if (history_arg_unscoped(n.value())) return 0;
 	}
 	// the command passed: the api calls it makes are part of it
 	tref_budget_admission admitted(true);
