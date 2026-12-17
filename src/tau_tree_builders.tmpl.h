@@ -840,12 +840,17 @@ tref build_ba_constant(const typename node::constant& constant,
 	return tree<node>::get_ba_constant(constant, ba_type_id);
 }
 
+// The bf wrapping the constant @p constant of the type @p ba_type_id;
+// nullptr when the pool refuses the constant for that type (an open qlt
+// interval given the type qlt, see ba_constant_fits_type): a bf with a
+// null child would be dereferenced by the type propagation of tree::get.
 template <NodeType node>
 tref build_bf_ba_constant(const typename node::constant& constant,
 		size_t ba_type_id, tref right) {
 	using tau = tree<node>;
-	return tau::get(tau::bf, {
-		tau::get_ba_constant(constant, ba_type_id) }, right);
+	tref c = tau::get_ba_constant(constant, ba_type_id);
+	if (!c) return nullptr;
+	return tau::get(tau::bf, { c }, right);
 }
 
 template <NodeType node>

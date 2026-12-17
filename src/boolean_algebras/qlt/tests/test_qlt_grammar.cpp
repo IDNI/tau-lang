@@ -323,6 +323,28 @@ TEST_CASE("qlt: the pool refuses a set and a qint interval retagged as qlt") {
 		qlt_id) != nullptr);
 }
 
+// The bf wrapping of a constant its type refuses is no node: it was a bf
+// with a null child, which the type propagation of tree::get dereferenced.
+// Control: a point is wrapped as a bf whose child is the pool's node.
+TEST_CASE("qlt: the bf wrapping of a refused constant is no node") {
+	const size_t qlt_id = ba_types<node_t>::id(qlt_type<node_t>());
+	const qlt_endpoint zero{ qlt_rational(0, 1), qlt_bound::OPEN };
+	const qlt_endpoint one{ qlt_rational(1, 1), qlt_bound::OPEN };
+	const qlt open_unit{ { { zero, one } } };
+	tref wrapped = tau::build_bf_ba_constant(
+		node_t::constant(open_unit), qlt_id);
+	CHECK_MESSAGE(wrapped == nullptr,
+		"wrapped: " << (wrapped ? tau::get(wrapped).to_str()
+					: std::string("no node")));
+	const node_t::constant half(qlt_splitter_one());
+	tref pt = tau::get_ba_constant(half, qlt_id);
+	REQUIRE(pt != nullptr);
+	tref bf = tau::build_bf_ba_constant(half, qlt_id);
+	REQUIRE(bf != nullptr);
+	CHECK(tau::get(bf).is(tau::bf));
+	CHECK(tau::get(bf)[0].get() == pt);
+}
+
 // A node is a pair (pool id, type) and the tree API takes any pair: the pool
 // id of the qint interval [0,1) under the type qlt was a node that printed
 // as a qlt set, and a point's id under qint a qint constant no interval

@@ -790,9 +790,10 @@ tref tree<node>::get_integer(int_t n) {
 // constants
 
 // The error of a constant the pool refused for the type @p ba_type_id
-// (ba_constant_fits_type), in @p r.
-template <NodeType node>
-result<tref> not_a_value_of_type(result<tref>& r, size_t ba_type_id) {
+// (ba_constant_fits_type), in @p r. Any result type: the callers that wrap
+// a constant with build_bf_ba_constant return their own.
+template <NodeType node, typename T>
+result<T> not_a_value_of_type(result<T>& r, size_t ba_type_id) {
 	auto nm = r.merge_take(ba_types<node>::name(ba_type_id));
 	return r.with_error(code::type_error,
 		"the constant is not a value of its type",
