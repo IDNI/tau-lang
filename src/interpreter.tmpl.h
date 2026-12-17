@@ -4201,6 +4201,8 @@ interpreter<node>::step(const assignment<node>& values)
 		formula_time_point = time_point;
 	}
 	record_history(completed_time_point);
+	// Before the memory of the step can be pruned: the goals it fulfils.
+	record_fulfilled_goals(completed_time_point);
 	prune_memory(completed_time_point);
 	// NO maybe_gc() here: the caller consumes the returned output map
 	// AFTER this return (run()'s write, api::step's serialization), and
@@ -5136,6 +5138,94 @@ static bool pwr_contains_arith_content(tref f) {
 	}) != nullptr;
 }
 
+// Whether the body of the sometimes statement @p st holds at step @p j,
+// read from @p memory: its streams taken at step j, its time constraints
+// evaluated at j and the values in memory put in, it normalizes to T.
+// False when the body nests a temporal operator, reads before step 0 or
+// reads a value not in memory.
+template <NodeType node>
+static bool sometimes_holds_at(tref st, int_t j,
+	const assignment<node>& memory)
+{
+	using tau = tree<node>;
+	tref body = tau::trim2(st);
+	if (tau::get(body).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.has_child()) return false;
+		const auto nt = t[0].value.nt;
+		return nt == tau::wff_always || nt == tau::wff_sometimes
+			|| sat_needs_ltl_pipeline(nt);
+	})) return false;
+	trefs io_vars = tau::get(body).select_top(
+		is_child<node, tau::io_var>);
+	if (get_max_shift<node>(io_vars) > j) return false;
+	auto at = fm_at_time_point<node>(body, io_vars, j);
+	if (!at.has_value() || !at.value()) return false;
+	subtree_map<node, tref> ctns;
+	for (tref c : tau::get(at.value()).select_top(
+		is_child<node, tau::constraint>))
+		ctns.emplace(c, ctn_holds_at<node>(tau::get(c).first(), j)
+			? tau::_T() : tau::_F());
+	tref fm = at.value();
+	if (!ctns.empty()) fm = rewriter::replace<node>(fm, ctns);
+	fm = rewriter::replace<node>(fm, memory);
+	if (tau::get(fm).find_top(is_child<node, tau::io_var>)) return false;
+	auto n = normalize_non_temp<node>(fm);
+	return n.has_value() && n.value() && tau::get(n.value()).equals_T();
+}
+
+/** @internal @copydoc interpreter::goal_fulfilled @endinternal */
+template <NodeType node>
+bool interpreter<node>::goal_fulfilled(tref st) const {
+	for (const htref& g : fulfilled_goals_)
+		if (g->get() == st) return true;
+	return false;
+}
+
+/** @internal @copydoc interpreter::record_fulfilled_goals @endinternal */
+template <NodeType node>
+void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
+	for (const auto& [alts, rep] : original_spec)
+		for (const htref& alt : alts) {
+			trefs conjuncts;
+			::idni::tau_lang::gather_top_conjuncts<node>(
+				alt->get(), conjuncts);
+			for (tref st : conjuncts) {
+				if (!tau::get(st).child_is(tau::wff_sometimes)
+					|| goal_fulfilled(st)) continue;
+				if (!::idni::tau_lang::sometimes_holds_at<node>(st,
+					completed_time_point, memory)) continue;
+				LOG_DEBUG << "Goal met at step "
+					<< completed_time_point << ": "
+					<< LOG_FM(st);
+				fulfilled_goals_.push_back(
+					tree<node>::geth(st));
+			}
+		}
+}
+
+/** @internal @copydoc interpreter::drop_fulfilled_goals @endinternal */
+template <NodeType node>
+tref interpreter<node>::drop_fulfilled_goals(tref alt) const {
+	if (fulfilled_goals_.empty()) return alt;
+	trefs conjuncts, kept;
+	::idni::tau_lang::gather_top_conjuncts<node>(alt, conjuncts);
+	bool dropped = false;
+	for (tref c : conjuncts) {
+		if (tau::get(c).child_is(tau::wff_sometimes)
+			&& goal_fulfilled(c))
+		{
+			LOG_DEBUG << "Goal already met, dropped before the "
+				"revision: " << LOG_FM(c);
+			dropped = true;
+			continue;
+		}
+		kept.push_back(c);
+	}
+	if (!dropped) return alt;
+	return kept.empty() ? tau::_T() : build_wff_and<node>(kept);
+}
+
 /** @internal @copydoc interpreter::choose_constant_at_first_sight @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::choose_constant_at_first_sight(tref var) {
@@ -5762,14 +5852,19 @@ result<typename interpreter<node>::update_plan>
 		// revision decides with them (G(o1[t] = <:c>) at <:c> := 0 is
 		// G(o1[t] = 0), which the update G(o1[t] = 1) replaces). The
 		// streams a value drops are kept by the run (keep_run_streams).
+		// A sometimes statement whose body already held is met: it is
+		// no obligation of the revised spec, and testing it against the
+		// update would drop the goals still pending with it. Matched
+		// before the memory is put in, which can change the statement.
 		for (htref& alt : alts) {
 			alt = tree<node>::geth(read_chosen_constants<node>(
-				rewriter::replace<node>(alt->get(), memory), bound));
+				rewriter::replace<node>(
+					drop_fulfilled_goals(alt->get()), memory),
+				bound));
 		}
 		LOG_DEBUG << "Running spec part with memory substituted: "
 			<< LOG_VAL(alts);
 	}
-	// TODO: memory_spec = remove_happend_sometimes(memory_spec);
 
 	// Keep the first failed decision. A weaker clause may follow a
 	// refutation, but only a decision of the whole update may settle
@@ -7794,6 +7889,9 @@ result<bool> interpreter<node>::update(tref update) {
 	}
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
+	// The goals met so far were dropped from the revised spec; the goals
+	// it keeps or adds count from the step the revision starts at.
+	fulfilled_goals_.clear();
 	// the constants the update brought, printed in the order of its text
 	// (the texts its values were chosen from, plan_update)
 	trefs update_texts = input_texts_of(update);
@@ -8118,9 +8216,10 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		}
 
 		// Conjoin an alternative's own sometimes clauses when they
-		// remain sat with it; drop them otherwise (the accumulated
-		// spec's eventualities give way to the update, matching the
-		// previous single-formula behavior).
+		// remain sat with it. Otherwise keep each one, in order, that
+		// remains sat with the ones kept before it, and drop the rest
+		// (the accumulated spec's eventualities give way to the
+		// update, one at a time).
 		auto with_spec_sometimes = [&](tref base,
 			const trefs& sts) -> result<tref> {
 			result<tref> r;
@@ -8130,7 +8229,23 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			if (!check_goals) return r.with_value(with);
 			TAU_TRY(bool sat, pwr_memo_sat<node>(with,
 				start_time, &memo, aw_warm_up));
-			return r.with_value(sat ? with : base);
+			if (sat || sts.size() == 1)
+				return r.with_value(sat ? with : base);
+			// Not all together: each goal is kept, in the order
+			// of the alternative, when it remains satisfiable
+			// with the ones kept before it, so a goal the update
+			// rules out does not take the others with it.
+			tref kept = base;
+			for (tref st : sts) {
+				tref cand = build_wff_and<node>(kept, st);
+				TAU_TRY(bool ok, pwr_memo_sat<node>(cand,
+					start_time, &memo, aw_warm_up));
+				if (ok) kept = cand;
+				else LOG_DEBUG << "Goal dropped, unsatisfiable "
+					"with the revised alternative: "
+					<< LOG_FM(st);
+			}
+			return r.with_value(kept);
 		};
 
 		trefs new_alts;
@@ -8571,6 +8686,7 @@ result<void> interpreter<node>::reset() {
 		announced_step_ = -1;
 		chosen_alt_.clear();
 		last_outputs_.clear();
+		fulfilled_goals_.clear();
 	};
 	using game_provider = data_game_step_provider<node>;
 	using composite = composite_step_provider<node>;
