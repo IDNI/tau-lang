@@ -5,6 +5,8 @@
 // 200+ tests covering: algebra basics, is_zero/is_one/equality, splitter,
 // atomlessness, parser, dispatcher, and LTL(hsb) integration.
 
+#include <bit>
+#include <cstdint>
 #include <limits>
 
 #include "test_init.h"
@@ -47,18 +49,22 @@ TEST_SUITE("hsb — basic construction") {
 	TEST_CASE("a finite ratio can have two operands beyond double range") {
 		using idni::tau_lang::hsb_bigint;
 		const auto p = hsb_bigint::pow(2, 1024);
+		// the bits of the double, so each check asks for that very double
 		auto convert = [](const hsb_bigint& n, const hsb_bigint& d) {
-			return static_cast<double>(hsb_rational::fraction(n, d).value());
+			return std::bit_cast<std::uint64_t>(static_cast<double>(
+				hsb_rational::fraction(n, d).value()));
 		};
-		CHECK(convert(p, p + 1) == 1.0);
-		CHECK(convert(-p, p + 1) == -1.0);
-		CHECK(convert(p, 3) == 0x1.5555555555555p+1022);
-		CHECK(convert(1, p) == 0x1p-1024);
+		auto bits = [](double x) { return std::bit_cast<std::uint64_t>(x); };
+		CHECK(convert(p, p + 1) == bits(1.0));
+		CHECK(convert(-p, p + 1) == bits(-1.0));
+		CHECK(convert(p, 3) == bits(0x1.5555555555555p+1022));
+		CHECK(convert(1, p) == bits(0x1p-1024));
 		CHECK(convert(1, p * hsb_bigint::pow(2, 50))
-			== std::numeric_limits<double>::denorm_min());
+			== bits(std::numeric_limits<double>::denorm_min()));
 		const auto large = p * p;
-		CHECK(convert(large, 1) == std::numeric_limits<double>::infinity());
-		CHECK(convert(1, large) == 0.0);
+		CHECK(convert(large, 1)
+			== bits(std::numeric_limits<double>::infinity()));
+		CHECK(convert(1, large) == bits(0.0));
 	}
 
 	TEST_CASE("bottom and top") {

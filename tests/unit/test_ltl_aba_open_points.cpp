@@ -1767,10 +1767,10 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 		// the old undecided result; any other error is not that
 		CHECK(data_game_gave_no_arena(r.report()));
 		result<int> other;
-		other.with_error(code::internal_error, "another internal error");
+		other.error(code::internal_error, "another internal error");
 		CHECK_FALSE(data_game_gave_no_arena(other.report()));
 		result<int> missing;
-		missing.with_error(code::not_found, "ltlsynt is missing");
+		missing.error(code::not_found, "ltlsynt is missing");
 		CHECK_FALSE(data_game_gave_no_arena(missing.report()));
 		CHECK_FALSE(data_game_gave_no_arena(report{}));
 	}
