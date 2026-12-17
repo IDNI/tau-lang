@@ -709,7 +709,12 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 		return n.ba_type;
 	};
 	poll_limits();
-	if (!base_t::use_hooks) return get_raw(v, ch, len, r);
+	// With the hooks off a numeric shift `n - k` is still folded: it is the
+	// index the substitution of n names, not a simplification, and an
+	// expansion that only stacks shifts (p[2-1-1-...] from p[n] := p[n-1])
+	// never reaches its base rule.
+	if (!base_t::use_hooks) return v.nt == tau::shift && len == 2
+		? get_hook<node>::shift(v, ch, len, r) : get_raw(v, ch, len, r);
 	// get with hooks: set hook first if not hooked. Construct the
 	// (stateless) get_hook inside the lambda -- the stored std::function
 	// outlives this call, so capturing a local by reference would dangle.
