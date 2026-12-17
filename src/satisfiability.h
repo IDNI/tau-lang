@@ -534,9 +534,9 @@ bool disjunction_needs_game(tref fm, tref normalized);
  * the safety route the always statements of @p fm are asked from
  * @p start_time plus the greater of it and their own lookback, as
  * `transform_to_execution` asks them. The pointwise revision decides one
- * part of an update clause at a time. The LTL(ABA) check decides @p fm from
- * its own lookback, a stronger question: its `true` holds with the warm-up
- * too, its `false` may not.
+ * part of an update clause at a time. The LTL(ABA) check asks the always
+ * statements among the top-level conjuncts of @p fm from the warm-up too;
+ * one under a disjunction or a negation keeps its own lookback.
  * @return `true` if the formula is satisfiable: it can be executed
  * indefinitely whatever the inputs (README "Satisfiability"), which for
  * full LTL (U/R/W/S/T, nested temporal operators) is realizability; an
