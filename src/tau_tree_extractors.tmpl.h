@@ -1743,19 +1743,31 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 // fm, for missing_temp_quants, with each outermost formula and each
 // definition body that calls a definition replaced by its text written out.
 //
-// An outermost formula has its calls expanded by the definitions fm states
-// and the registered ones (expand_calls_statically, the arguments read as
-// captures as apply_defs_to_spec reads them), and is then scoped as the
-// parse scopes a formula (unnest_nested_always, scope_bare_clauses). A bare
-// conjunct a body brings among the conjuncts of the formula is so read as
-// `always`, and one the call has under a negation or beside a disjunct is
-// not, as in the formula written out.
+// The definitions known at a part of fm are those in force where it
+// stands. A specification states its definitions together, and a formula
+// of it knows all of them and the registered ones. A REPL line (cli) runs
+// its commands in order, so a formula of a command knows only the
+// definitions in force when the command runs: those stated before it, in a
+// definition command of the line or in its own command (a definition
+// written inside another command is local to that command), and the
+// registered ones, none from before a `reset` of the line. A name stated
+// before it and registered as well is not known: the definition stated
+// replaces the registered one only if it is not refused when it runs,
+// which the parse cannot tell.
+//
+// An outermost formula has its calls expanded by the definitions it knows
+// (expand_calls_statically, the arguments read as captures as
+// apply_defs_to_spec reads them), and is then scoped as the parse scopes a
+// formula (unnest_nested_always, scope_bare_clauses). A bare conjunct a
+// body brings among the conjuncts of the formula is so read as `always`,
+// and one the call has under a negation or beside a disjunct is not, as in
+// the formula written out.
 //
 // A definition body has its calls expanded by the definitions known where
-// it is stated: those fm states before it and the registered ones, but none
-// of its own name or of the name of a later definition of fm, whose calls
-// stay calls. It is unnested as the parse unnests a body, and keeps its
-// bare conjuncts, which the check scopes as those of a body
+// it is stated, as a formula there would know them, but none of its own
+// name or of the name of a later definition of fm, whose calls stay calls.
+// It is unnested as the parse unnests a body, and keeps its bare
+// conjuncts, which the check scopes as those of a body
 // (scope_bare_conjuncts_for_check).
 //
 // A formula or a body with a call left (expand_calls_statically) stays as
@@ -1765,8 +1777,32 @@ template <NodeType node>
 static tref expand_calls_for_check(tref fm) {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is<node, tau::wff_ref>)) return nullptr;
-	// the definitions fm states, in order, one rule each
-	const trefs stated = tau::get(fm).select_all(is<node, tau::rec_relation>);
+	// the commands of a line, in the order they run; a specification is
+	// one command
+	const bool line = tau::get(fm).is(tau::cli);
+	const trefs commands = line ? tau::get(fm).get_children() : trefs{ fm };
+	// for each command, the resets of the line before it, and whether the
+	// definitions it states stay in force after it (a definition command)
+	std::vector<size_t> epoch(commands.size(), 0);
+	std::vector<bool> lasting(commands.size(), true);
+	for (size_t i = 0, resets = 0; i < commands.size(); ++i) {
+		epoch[i] = resets;
+		if (!line) continue;
+		const auto& c = tau::get(commands[i]);
+		lasting[i] = c.child_is(tau::def_rr_cmd);
+		if (c.child_is(tau::reset_cmd)) ++resets;
+	}
+	// the definitions fm states, in order, one rule each, and the command
+	// that states each
+	trefs stated;
+	std::vector<size_t> command_of;
+	for (size_t i = 0; i < commands.size(); ++i)
+		for (tref d : tau::get(commands[i]).select_all(
+			is<node, tau::rec_relation>))
+		{
+			stated.push_back(d);
+			command_of.push_back(i);
+		}
 	rewriter::rules defs;
 	for (tref d : stated)
 		for (const auto& rule : get_rec_relations<node>(d))
@@ -1780,14 +1816,45 @@ static tref expand_calls_for_check(tref fm) {
 			return get_rr_sig<node>(h).name;
 		return std::nullopt;
 	};
-	std::set<size_t> names;
+	std::set<size_t> names, registered_names;
 	for (const auto& rule : defs)
 		if (auto name = name_of(rule); name) names.insert(*name);
+	for (const auto& rule : registered)
+		if (auto name = name_of(rule); name) registered_names.insert(*name);
 	// a call of a formula some definition may define
 	auto defined = [&names](tref n) {
 		if (!is<node>(n, tau::wff_ref)) return false;
 		tref ref = tau::get(n).find_top(is<node, tau::ref>);
 		return ref && names.contains(get_rr_sig<node>(ref).name);
+	};
+	// the definitions known at a part of the command `command` after the
+	// first `at` definitions of fm, none named in `left_out`
+	auto known_at = [&](size_t at, size_t command,
+		const std::set<size_t>& left_out) -> rewriter::rules
+	{
+		auto in_force = [&](size_t j) {
+			const size_t c = command_of[j];
+			return c == command
+				|| (lasting[c] && epoch[c] == epoch[command]);
+		};
+		const bool registry = epoch[command] == 0;
+		std::set<size_t> out = left_out;
+		if (line && registry)
+			for (size_t j = 0; j < at; ++j)
+				if (auto name = name_of(defs[j]); name && in_force(j)
+					&& registered_names.contains(*name))
+						out.insert(*name);
+		auto keep = [&out, &name_of](const rewriter::rule& rule) {
+			auto name = name_of(rule);
+			return !name || !out.contains(*name);
+		};
+		rewriter::rules known;
+		for (size_t j = 0; j < at; ++j)
+			if (in_force(j) && keep(defs[j])) known.push_back(defs[j]);
+		if (registry)
+			for (const auto& rule : registered)
+				if (keep(rule)) known.push_back(rule);
+		return known;
 	};
 	// w written out by the definitions ds, nullptr when a call is left
 	auto expand = [&defined](tref w, const rewriter::rules& ds, bool body)
@@ -1804,32 +1871,31 @@ static tref expand_calls_for_check(tref fm) {
 		return body ? e : scope_bare_clauses<node>(e);
 	};
 	subtree_map<node, tref> changes;
-	for (tref w : tau::get(fm).select_top(
-		is<node>({ tau::wff, tau::rec_relation })))
+	// the definitions of fm stated before the current part
+	size_t seen = 0;
+	for (size_t i = 0; i < commands.size(); ++i)
+		for (tref w : tau::get(commands[i]).select_top(
+			is<node>({ tau::wff, tau::rec_relation })))
 	{
 		if (tau::get(w).is(tau::wff)) {
 			if (!tau::get(w).find_top(defined)) continue;
-			if (tref e = expand(w, defs, false); e) changes[w] = e;
+			const rewriter::rules known = line
+				? known_at(seen, i, {}) : defs;
+			if (known.empty()) continue;
+			if (tref e = expand(w, known, false); e) changes[w] = e;
 			continue;
 		}
+		size_t at = seen;
+		while (at < stated.size() && stated[at] != w) ++at;
+		if (at == stated.size()) continue;
+		seen = at + 1;
 		const tref body = tau::get(w).second();
 		if (!body || !tau::get(body).is(tau::wff)
 			|| !tau::get(body).find_top(defined)) continue;
-		size_t at = 0;
-		while (at < stated.size() && stated[at] != w) ++at;
-		if (at == stated.size()) continue;
 		std::set<size_t> later;
 		for (size_t j = at; j < stated.size(); ++j)
 			if (auto name = name_of(defs[j]); name) later.insert(*name);
-		auto known_here = [&](const rewriter::rule& rule) {
-			auto name = name_of(rule);
-			return !name || !later.contains(*name);
-		};
-		rewriter::rules known;
-		for (size_t j = 0; j < at; ++j)
-			if (known_here(defs[j])) known.push_back(defs[j]);
-		for (const auto& rule : registered)
-			if (known_here(rule)) known.push_back(rule);
+		const rewriter::rules known = known_at(at, i, later);
 		if (known.empty()) continue;
 		if (tref e = expand(body, known, true); e && e != body) {
 			subtree_map<node, tref> written{ { body, e } };
