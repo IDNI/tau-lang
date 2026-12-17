@@ -597,11 +597,13 @@ add_repl_test(normalize_cmd-bv_widened_literal_shift_is_not_pinned
 	"n x:bv[8] << {3}:bv[8] <= z"
 	"%1: \\(bv\\[11\\]\\) z:bv\\[8\\] !< \\(bv\\[11\\]\\) x:bv\\[8\\]<<\\{ 3 \\}:bv\\[11\\]\n"
 	FLAGS --bv-widening REQUIRES bv)
-# a written amount past size_t is a literal too, whose exact shift needs a
-# width past every cap: the cap error, and no normal form
-add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_is_the_cap_error
+# a written amount past size_t is a literal too, which the digit argument
+# moves down: 65 bits of x and z, one summand a side and 2 more keep the
+# comparison at 68
+add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_moves_down
 	"n x:bv[65] << {18446744073709551616}:bv[65] <= z"
-	"required width exceeds the widest bitvector type" FAIL_REGEX "%[0-9]+:"
+	"%1: .*x:bv\\[65\\]<<\\{ 68 \\}:bv\\[133\\]"
+	FAIL_REGEX "required width exceeds"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
 	"n x:bv[8] - y <= z" "%1: z !< x-y\n"

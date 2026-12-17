@@ -102,13 +102,38 @@ add_repl_test(bv_widening-shift_by_a_constant_sum
 add_repl_test(bv_widening-shift_by_a_constant_sum_is_exact
 	"sat ex x (x:bv[8] << ({ 1 }:bv[8] + { 2 }:bv[8]) = {0}:bv[8] && x != {0}:bv[8])"
 	": F" FLAGS --bv-widening REQUIRES bv)
-# An amount past 2^64 needs a width past every cap: an error, no verdict.
-add_repl_test(bv_widening-shift_amount_past_size_t_is_the_cap_error
+# An amount near 2^64 would need a width past every cap, but no side here
+# depends on the width it runs at: the amount moves down to the gap that
+# keeps the comparison (the digit argument), and x 2^k is 0 exactly when x
+# is.
+add_repl_test(bv_widening-shift_amount_past_size_t_is_decided
 	"sat x:bv[64] << {18446744073709551615}:bv[64] != 0"
-	"required width exceeds the widest bitvector type" FAIL_REGEX "%[0-9]+: [TF]"
+	": T" FAIL_REGEX ": F|required width exceeds"
 	FLAGS --bv-widening REQUIRES bv)
-add_repl_test(bv_widening-shift_amount_below_2_64_is_the_cap_error
-	"sat x:bv[64] << {18446744073709551614}:bv[64] != 0"
+add_repl_test(bv_widening-shift_amount_below_2_64_is_decided
+	"valid x:bv[64] << {18446744073709551614}:bv[64] = 0 <-> x = 0"
+	": T" FAIL_REGEX ": F|required width exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+# Two amounts past size_t are compared as the numbers they are:
+# x 2^k = y 2^(k+1) says x = 2 y ...
+add_repl_test(bv_widening-shift_amounts_past_size_t_compared
+	"sat x:bv[65] << {18446744073709551616}:bv[65] = y:bv[65] << {18446744073709551617}:bv[65] && y = {1}:bv[65] && x = {2}:bv[65]"
+	": T" FAIL_REGEX ": F|required width exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+# ... so x = y = 1 does not satisfy it
+add_repl_test(bv_widening-shift_amounts_past_size_t_differ
+	"sat x:bv[65] << {18446744073709551616}:bv[65] = y:bv[65] << {18446744073709551617}:bv[65] && y = {1}:bv[65] && x = {1}:bv[65]"
+	": F" FAIL_REGEX ": T|required width exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+# A huge shift under a product: x 2^k y is 0 exactly when x or y is.
+add_repl_test(bv_widening-huge_shift_under_a_product
+	"sat (x:bv[64] << {18446744073709551615}:bv[64]) * y:bv[64] = 0 && x != 0 && y != 0"
+	": F" FAIL_REGEX ": T|required width exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+# A difference wraps at the width it runs at, which the amount sets: the
+# amount does not move, and the width is past the cap.
+add_repl_test(bv_widening-huge_shift_beside_a_difference_is_the_cap_error
+	"sat (x:bv[64] << {18446744073709551615}:bv[64]) - y:bv[64] != 0"
 	"required width exceeds the widest bitvector type" FAIL_REGEX "%[0-9]+: [TF]"
 	FLAGS --bv-widening REQUIRES bv)
 # The cap is the widest bitvector type, whatever bv-max-width (retired) says.
