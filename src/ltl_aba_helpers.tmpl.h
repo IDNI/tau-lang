@@ -195,11 +195,19 @@ static std::set<std::string> formula_value_names(tref f) {
 	return names;
 }
 
-// The data subformulas `ltl-propositions hybrid` splits into their
-// comparisons, as the last extract_data_atoms of this thread found them: the
-// skeleton walk that follows the extraction reads them too.
+// The comparisons `ltl-propositions hybrid` takes out of the data
+// subformulas that hold them, as the last extract_data_atoms of this thread
+// found them: each is, or is the negation of, a comparison of another
+// proposition. The skeleton walk that follows the extraction reads them too.
 template <NodeType node>
-inline thread_local trefs split_subformulas;
+inline thread_local subtree_set<node> shared_comparisons;
+
+// Whether @p n is a comparison the hybrid propositions keep apart.
+template <NodeType node>
+static bool is_shared_comparison(tref n) {
+	return !shared_comparisons<node>.empty() && is_aba_comparison<node>(n)
+		&& shared_comparisons<node>.contains(n);
+}
 
 // A node the skeleton keeps.
 template <NodeType node>
@@ -289,7 +297,10 @@ static bool is_closed_quantified_proposition(tref n) {
 // (is_closed_quantified_proposition). A negation
 // stays in the skeleton, so `δ` and `!δ` are one proposition. A subformula
 // reading one fixed step only is one (reads_one_fixed_step); one reading
-// any other fixed step is not.
+// any other fixed step is not. Nor is one that holds a comparison the hybrid
+// propositions keep apart (shared_comparisons): that comparison is a
+// proposition of its own, and the operands next to it that hold none join
+// one group as before (data_operand_group).
 template <NodeType node>
 static bool is_data_proposition(tref n) {
 	using tau = tree<node>;
@@ -301,8 +312,8 @@ static bool is_data_proposition(tref n) {
 	if (!ltl_subformula_propositions() || !t.is(tau::wff)
 		|| t.child_is(tau::wff_neg) || t.child_is(tau::wff_parenthesis))
 			return false;
-	for (tref s : split_subformulas<node>)
-		if (tau::subtree_equals(s, n)) return false;
+	if (!shared_comparisons<node>.empty()
+		&& t.find_top(is_shared_comparison<node>)) return false;
 	return !t.find_top([](tref m) {
 		const auto& x = tau::get(m);
 		return is_skeleton_operator<node>(m) || x.child_is(tau::wff_ex)
@@ -320,7 +331,8 @@ static bool is_data_proposition(tref n) {
 // comparison reading a fixed step stays apart, since the step counter may
 // erase it (collect_hoist_conjuncts) or latch it, and the group must not
 // change then. A quantified proposition stays one of its own: joined with
-// other operands it would hold a quantifier, which no group may.
+// other operands it would hold a quantifier, which no group may. So does a
+// comparison the hybrid propositions keep apart.
 template <NodeType node>
 static bool is_data_operand(tref n) {
 	using tau = tree<node>;
@@ -329,7 +341,8 @@ static bool is_data_operand(tref n) {
 		return is_data_operand<node>(t[0].first());
 	return (is_data_proposition<node>(n) && !reads_fixed_step<node>(n)
 			&& observation_delay<node>(n) == 0
-			&& !is_closed_quantified_proposition<node>(n))
+			&& !is_closed_quantified_proposition<node>(n)
+			&& !is_shared_comparison<node>(n))
 		|| (!has_io_var<node>(n) && !t.find_top(is_skeleton_operator<node>));
 }
 
@@ -553,15 +566,11 @@ static tref ground_comparison_term(tref c) {
 	return nullptr;
 }
 
-// Whether the equations or disequations @p a and @p b, each of a term
-// against a ground term, the two terms over the same streams, are one
-// comparison, or one the negation of the other, in their algebra: no data
-// meets one without the other, or no data meets both and none meets
-// neither. Over a type of two values, such as bv[1], `x = 0`, `x != 1`,
-// `x = 1` and `x' = 0` are; over a larger one they are not. A question the
-// algebra leaves open is no overlap, and marks no verdict.
+// Whether @p a and @p b are comparisons ground_comparisons_overlap asks the
+// algebra about: each an equation or disequation of a term against a ground
+// term, the two terms over the same streams.
 template <NodeType node>
-static bool ground_comparisons_overlap(tref a, tref b) {
+static bool ground_comparisons_comparable(tref a, tref b) {
 	using tau = tree<node>;
 	const tref s = ground_comparison_term<node>(a);
 	if (!s) return false;
@@ -579,6 +588,20 @@ static bool ground_comparisons_overlap(tref a, tref b) {
 		for (size_t i = 0; i < vs.size(); ++i)
 			if (!tau::subtree_equals(vs[i], vt[i])) return false;
 	}
+	return true;
+}
+
+// Whether the equations or disequations @p a and @p b, each of a term
+// against a ground term, the two terms over the same streams, are one
+// comparison, or one the negation of the other, in their algebra: no data
+// meets one without the other, or no data meets both and none meets
+// neither. Over a type of two values, such as bv[1], `x = 0`, `x != 1`,
+// `x = 1` and `x' = 0` are; over a larger one they are not. A question the
+// algebra leaves open is no overlap, and marks no verdict.
+template <NodeType node>
+static bool ground_comparisons_overlap(tref a, tref b) {
+	using tau = tree<node>;
+	if (!ground_comparisons_comparable<node>(a, b)) return false;
 	auto never = [](tref x, tref y) {
 		const auto v = aba_existential_feasibility<node>(
 			tau::build_wff_and(x, y));
@@ -593,7 +616,7 @@ static bool ground_comparisons_overlap(tref a, tref b) {
 template <NodeType node>
 std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 	std::vector<std::pair<tref, std::string>> atoms;
-	split_subformulas<node>.clear();
+	shared_comparisons<node>.clear();
 	collect_atoms<node>(fm, atoms, false);
 	if (!ltl_hybrid_propositions()) return atoms;
 	using tau = tree<node>;
@@ -607,8 +630,11 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 	// whether the comparisons @p a and @p b are one comparison or one the
 	// negation of the other: equal operands under the same or a
 	// complementary operator, or one term against ground terms its algebra
-	// shows equal or complementary (`x = 0` and `x = 1` over bv[1])
-	auto overlap = [](tref a, tref b) {
+	// shows equal or complementary (`x = 0` and `x = 1` over bv[1]). The
+	// algebra is asked once for a pair: every round asks the same pairs
+	// again, and a hundred comparisons of one stream are thousands of them.
+	std::map<std::pair<tref, tref>, bool> asked;
+	auto overlap = [&asked](tref a, tref b) {
 		if (tau::subtree_equals(a, b)) return true;
 		const auto& x = tau::get(a)[0];
 		const auto& y = tau::get(b)[0];
@@ -624,33 +650,41 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 				complementary = true;
 		if (complementary && tau::subtree_equals(x.child(0), y.child(0))
 			&& tau::subtree_equals(x.child(1), y.child(1))) return true;
-		return ground_comparisons_overlap<node>(a, b);
+		if (!ground_comparisons_comparable<node>(a, b)) return false;
+		tref ka = tau::trim_right_sibling(a), kb = tau::trim_right_sibling(b);
+		if (std::less<tref>()(kb, ka)) std::swap(ka, kb);
+		const std::pair<tref, tref> key{ ka, kb };
+		if (auto it = asked.find(key); it != asked.end()) return it->second;
+		return asked[key] = ground_comparisons_overlap<node>(a, b);
 	};
-	// Each round splits a data subformula one of whose comparisons, or its
-	// negation, is a comparison of another proposition: the skeleton would
-	// lose what ties them, which the consistency constraints then rebuild
-	// at a higher cost. Splitting adds only comparisons the split one held,
-	// so the rounds end.
-	for (bool split = true; split; ) {
-		split = false;
+	// Each round takes out the comparisons of a data subformula that are,
+	// or whose negations are, comparisons of another proposition: the
+	// skeleton would lose what ties them, which the consistency constraints
+	// then rebuild at a higher cost. Only they leave the subformula: the
+	// operands that hold none stay one proposition, so one stream shared
+	// with a goal does not turn a disjunction of a hundred comparisons into
+	// a hundred propositions. A round adds only comparisons the
+	// propositions held, so the rounds end.
+	for (bool grew = true; grew; ) {
+		grew = false;
 		std::vector<trefs> cmps;
 		for (const auto& [a, _] : atoms) cmps.push_back(comparisons(a));
-		for (size_t i = 0; i < atoms.size() && !split; ++i) {
+		for (size_t i = 0; i < atoms.size(); ++i) {
 			if (is_aba_comparison<node>(atoms[i].first)) continue;
 			for (tref c : cmps[i]) {
-				for (size_t j = 0; j < atoms.size() && !split; ++j)
+				if (shared_comparisons<node>.contains(c)) continue;
+				bool shared = false;
+				for (size_t j = 0; j < atoms.size() && !shared; ++j)
 					if (j != i) for (tref d : cmps[j])
-						if (overlap(c, d)) { split = true; break; }
-				if (split) break;
-			}
-			if (split) {
-				LOG_DEBUG << "Data subformula split, a comparison of it "
-					"belongs to another proposition: "
-					<< LOG_FM(atoms[i].first);
-				split_subformulas<node>.push_back(atoms[i].first);
+						if (overlap(c, d)) { shared = true; break; }
+				if (!shared) continue;
+				LOG_DEBUG << "Comparison taken out of a data subformula, "
+					"it belongs to another proposition: " << LOG_FM(c);
+				shared_comparisons<node>.insert(c);
+				grew = true;
 			}
 		}
-		if (split) {
+		if (grew) {
 			atoms.clear();
 			collect_atoms<node>(fm, atoms, false);
 		}
