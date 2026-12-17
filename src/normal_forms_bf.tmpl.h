@@ -744,25 +744,32 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 		}
 		// Return early if no equation present
 		if (eq_idx == 0) return n;
+		// Key the equations before absorption: the union-find only knows
+		// their own variables, not those an assumption adds.
+		trefs keys(eq_idx);
+		for (size_t i = 0; i < eq_idx; ++i) keys[i] = p.key(cl[i]);
 		// Apply the other scope's assumptions to the equations
 		for (size_t i = 0; i < eq_idx; ++i)
 			cl[i] = p.apply(cl[i], assms[!d].back(), !d);
 		// Sort the equations of the scope's own polarity up front
 		size_t own_idx = 0;
 		for (size_t i = 0; i < eq_idx; ++i) {
-			if (tau::get(cl[i]).child_is(own))
+			if (tau::get(cl[i]).child_is(own)) {
+				std::swap(keys[i], keys[own_idx]);
 				std::swap(cl[i], cl[own_idx++]);
+			}
 		}
 		// Squeeze those that are related
 		for (size_t i = 0; i+1 < own_idx; ++i) {
-			const tref k1 = p.key(cl[i]);
+			const tref k1 = keys[i];
 			if (!k1) continue;
 			for (size_t j = i+1; j < own_idx; ++j) {
-				const tref k2 = p.key(cl[j]);
+				const tref k2 = keys[j];
 				if (!k2 || !p.related(k1, k2)) continue;
 				cl[i] = squeeze<node>(cl[i], cl[j]);
 				// j is below own_idx, itself below cl.size().
 				erase_at(cl, j);
+				erase_at(keys, j);
 				--j;
 				--own_idx;
 				--eq_idx;
