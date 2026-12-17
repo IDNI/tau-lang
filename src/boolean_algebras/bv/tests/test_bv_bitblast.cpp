@@ -437,6 +437,39 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		bv_bitblast_retry_max_nodes = saved_retry;
 	}
 
+	// cvc5's unknown is no answer of the question: the bits decide it at
+	// any width, or it stays unknown, never an error of a probe.
+	TEST_CASE("what cvc5 leaves undecided is decided on the bits") {
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		const auto never = std::chrono::steady_clock::time_point::max();
+		bool late = true;
+		const cvc5::Term x = make_bitvector_var(bv_sort(24), "ux");
+		const cvc5::Term y = make_bitvector_var(bv_sort(24), "uy");
+		// every 24-bit value has a negation, past bv-bitblast-max-width
+		const cvc5::Term negation = make_term_forall(x, make_term_exists(y,
+			make_term_equal(make_bitvector_add(x, y),
+				make_bitvector_value(24, 0))));
+		CHECK( bv_decide_what_cvc5_left(negation, never, late)
+			== std::optional<bool>(true) );
+		CHECK( !late );
+		// control: not every 24-bit value is the double of one
+		const cvc5::Term halves = make_term_forall(x, make_term_exists(y,
+			make_term_equal(make_bitvector_add(y, y), x)));
+		CHECK( bv_decide_what_cvc5_left(halves, never, late)
+			== std::optional<bool>(false) );
+		// the product of two 32-bit values outgrows every table taken
+		// without a memory limit: no verdict, and no error noted
+		const cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(32), "ua");
+		const cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(32), "ub");
+		const cvc5::Term product = make_term_equal(make_bitvector_mul(a, b),
+			make_bitvector_value(32, 6));
+		CHECK( !bv_decide_what_cvc5_left(product, never, late) );
+		CHECK( !late );
+		CHECK( take_time_budget_exhausted().empty() );
+		take_time_budget_report();
+	}
+
 	TEST_CASE("a passed deadline declines, and says so") {
 		bool late = false;
 		const auto past = data_bdd::clock::now() - std::chrono::seconds(1);
