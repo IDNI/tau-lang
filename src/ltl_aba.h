@@ -93,6 +93,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	// of the ltl-alg values, only D changes a route
 	mix(ltl_algorithm_choice() == "D");
 	mix(data_game_test_max_nodes);
+	mix(data_game_test_no_formulas ? 1 : 0);
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
 	mix(std::hash<std::string>{}(ltl_simplification_param));
@@ -713,16 +714,16 @@ bool ctn_holds_at(tref constraint, int_t time_point);
  * @tparam node Tree node type.
  * @param fm Normalised formula to solve.
  * @param partial_out Optional sink for the partial solution.
- * @param skeleton_only Stop before ltlsynt is asked: the result is then
- * `std::nullopt`, which is no verdict, and @p partial_out holds the
- * skeleton and the game skeleton of the data game.
+ * @param deferred When non-null and the formula reaches the ltlsynt call of
+ * its data atoms' abstraction, that call is not made: `*deferred` is set,
+ * @p partial_out holds the abstraction built up to it and the value is
+ * `std::nullopt` (synthesize_ltl_aba makes the call). Needs @p partial_out.
  * @return The strategy solution, `std::nullopt` when UNREALIZABLE, or an
  * error when no verdict could be obtained.
  */
 template <NodeType node>
 static result<std::optional<ltl_aba_solution<node>>> solve_ltl_aba(tref fm,
-	ltl_aba_solution<node>* partial_out = nullptr,
-	bool skeleton_only = false);
+	ltl_aba_solution<node>* partial_out = nullptr, bool* deferred = nullptr);
 
 /**
  * @brief Existential / synthesis feasibility dispatch for a data

@@ -211,6 +211,27 @@ inline size_t data_game_test_max_nodes = [] {
 }();
 
 /**
+ * @brief A hook of the tests: the data game is played on its codes alone,
+ * never on formula regions, so a game the codes leave undecided
+ * (data_game_test_max_nodes) is left to the abstraction, which the
+ * realizability check and `run` ask only then. No option sets it: a test
+ * sets it, or TAU_TEST_DATA_GAME_NO_FORMULAS=1 when tau starts. A value
+ * other than 0 or 1 leaves it off, and the executable refuses it
+ * (data_game_test_no_formulas_bad).
+ */
+/// The value of TAU_TEST_DATA_GAME_NO_FORMULAS when it is neither 0 nor 1,
+/// empty otherwise.
+inline std::string data_game_test_no_formulas_bad;
+inline bool data_game_test_no_formulas = [] {
+	auto v = read_env("TAU_TEST_DATA_GAME_NO_FORMULAS");
+	if (!v.has_value() || !v.value()) return false;
+	const std::string& text = *v.value();
+	if (text.empty() || text == "0") return false;
+	if (text != "1") data_game_test_no_formulas_bad = text;
+	return text == "1";
+}();
+
+/**
  * @brief Retired: the option `--ltl-max-observations` (REPL
  * `set ltl-max-observations`, `api::set_ltl_max_observations`) has no effect.
  * `assume_observation_consistency` assumes away the impossible joint values
@@ -275,9 +296,8 @@ inline size_t ltl_max_game_aps_param = 30;
 /**
  * @brief Deprecated synthesis algorithm choice: `"auto"` for the default
  * routing; `"A"`, `"B"` and `"D"` are deprecated, and setting one warns once
- * (@ref warn_ltl_alg_retired). A and B have no effect. Under D the data
- * game decides first, on the game skeleton alone, and the default routing
- * decides what it leaves open (decide_ltl_aba_realizable).
+ * (@ref warn_ltl_alg_retired). None has an effect: the default routing,
+ * whose data game decides first (decide_ltl_aba_realizable), decides.
  *
  * Runtime parameter by policy (`--ltl-alg`, REPL `set ltl-alg`,
  * `api::set_ltl_algorithm`). Default `auto`; the empty string reads as
@@ -328,6 +348,17 @@ inline std::string ltl_export_strategy_file_param;
 /// off for the program it runs, which can decide the specification again:
 /// what prints is what the decision decided.
 inline thread_local bool ltl_decision_output_on = true;
+
+/// Whether an ltlsynt call of a decision has an output asked of it besides
+/// its verdict: the strategy export, or the environment's counter-strategy
+/// (`ltl-witness`, `explain`). The abstraction then makes its call before
+/// the data game, which decides without it.
+inline bool ltlsynt_outputs_asked() {
+	return (ltl_decision_output_on && (!ltl_export_strategy_param.empty()
+			|| !ltl_export_strategy_file_param.empty()))
+		|| (!ltl_witness_suppressed
+			&& (ltl_witness_param || ltl_witness_into_report));
+}
 
 /// `ltl-simplification`: the level of `ltlsynt --simplify=`. Empty keeps
 /// the default of ltlsynt.
@@ -707,9 +738,10 @@ inline thread_local bool ltl_propositional_synthesis = true;
 /**
  * @brief How many decisions each route of decide_ltl_aba_realizable ended
  * on this thread, by name: the Tau fixpoints ("fixpoints"), the parts of a
- * split ("parts"), the exact abstraction ("exact abstraction") and the data
- * game ("data game on codes", "data game on formulas"). A decision none of
- * them ended was ended by the abstraction and its refinement.
+ * split ("parts"), the exact abstraction ("exact abstraction"), the data
+ * game ("data game on codes", "data game on formulas") and, where the data
+ * game is undecided or has no arena, the abstraction and its refinement
+ * ("abstraction").
  * Only counted, never read by a decision: the differential test of
  * `ltl-alg D` against the default routing (test_qlt_route_differential)
  * reports from it which route decided each formula.

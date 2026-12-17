@@ -1057,7 +1057,9 @@ TEST_SUITE("Strategy execution: reset of a revised data game") {
 // bounds that guard the stack (ltl_executable_max_depth). Past them it is
 // no answer while the data game on formulas gives the strategy to play: the
 // run plays that one, whichever of the encoder and the interpreter refused
-// the formula.
+// the formula. The data game is asked before the abstraction, so a case that
+// needs the safety formula of the abstraction plays the game on codes alone
+// (data_game_test_no_formulas).
 TEST_SUITE("Strategy execution: a strategy too large to encode") {
 
 	// The node table of the codes and the depth bound, restored when a case
@@ -1065,9 +1067,11 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 	struct encoding_bounds {
 		size_t nodes = data_game_test_max_nodes;
 		size_t depth = ltl_executable_max_depth;
+		bool no_formulas = data_game_test_no_formulas;
 		~encoding_bounds() {
 			data_game_test_max_nodes = nodes;
 			ltl_executable_max_depth = depth;
+			data_game_test_no_formulas = no_formulas;
 		}
 	};
 
@@ -1098,6 +1102,7 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 	{
 		encoding_bounds restore;
 		data_game_test_max_nodes = 1;
+		data_game_test_no_formulas = true;
 		tref fm = spec_main(granted);
 		REQUIRE(fm != nullptr);
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
@@ -1139,6 +1144,7 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 	{
 		encoding_bounds restore;
 		data_game_test_max_nodes = 1;
+		data_game_test_no_formulas = true;
 		tref fm = spec_main(granted);
 		REQUIRE(fm != nullptr);
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
@@ -1153,6 +1159,7 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 		REQUIRE(depth > 2);
 		REQUIRE(depth <= ltl_executable_max_depth);
 		ltl_executable_max_depth = depth - 1;
+		data_game_test_no_formulas = false;
 		CHECK(run_plays_data_game());
 	}
 }

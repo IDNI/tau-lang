@@ -441,22 +441,25 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// Under a data-game node cap of 16 the strategy runs as a two-state
-	// Mealy encoding, whose state current_state reads off the state bits
-	// of the last step.
+	// Under a data-game node cap of 16, on codes alone, the strategy runs
+	// as a two-state Mealy encoding, whose state current_state reads off
+	// the state bits of the last step.
 	TEST_CASE("[IAX-MEALY-10] current_state reads the state bits of an "
 		"encoded two-state strategy"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		struct cap_guard {
 			size_t saved = data_game_test_max_nodes;
+			bool saved_codes_only = data_game_test_no_formulas;
 			cap_guard() {
 				option_change_guard<node_t> g;
 				data_game_test_max_nodes = 16;
+				data_game_test_no_formulas = true;
 			}
 			~cap_guard() {
 				option_change_guard<node_t> g;
 				data_game_test_max_nodes = saved;
+				data_game_test_no_formulas = saved_codes_only;
 			}
 		} guard;
 		auto i = make("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
@@ -482,11 +485,13 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 	{
 		struct node_cap {
 			size_t saved = data_game_test_max_nodes;
-			void set(size_t limit) {
+			bool saved_codes_only = data_game_test_no_formulas;
+			void set(size_t limit, bool codes_only = false) {
 				option_change_guard<node_t> guard;
 				data_game_test_max_nodes = limit;
+				data_game_test_no_formulas = codes_only;
 			}
-			~node_cap() { set(saved); }
+			~node_cap() { set(saved, saved_codes_only); }
 		} cap;
 		cap.set(0);
 		using runtime = api<node_t>;
@@ -531,8 +536,9 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		REQUIRE(runtime::spec_revision(*i) == 1);
 		REQUIRE(i->plays_data_game());
 
-		// The revised formula still has a Mealy encoding at this cap.
-		cap.set(1);
+		// The revised formula still has a Mealy encoding at this cap, on
+		// codes alone.
+		cap.set(1, true);
 		const std::string revised_spec = i->current_spec();
 		tref revised = parse_formula(revised_spec.c_str());
 		REQUIRE(revised != nullptr);

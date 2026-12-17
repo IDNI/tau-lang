@@ -653,6 +653,64 @@ private:
 	std::optional<limits_state::clock::time_point> saved_deadline;
 };
 
+/**
+ * @brief Narrows the limits of the command, while it is open, to
+ * @p percent of what is left of each limit set, for work that another
+ * route can stand in for: the work stops at its share as at a limit
+ * (@ref limit_reached), and the other route has the rest.
+ *
+ * @ref end gives the command its own limits back. A stop at the share
+ * alone is then no limit reached, and the command goes on; a limit of the
+ * command itself, reached too, stays reached. Outside a command, or once a
+ * limit is reached, the share narrows nothing.
+ */
+struct limits_share {
+	explicit limits_share(unsigned percent) {
+		auto& s = limits();
+		if (!s.depth || s.reached != limit_kind::none) return;
+		using clock = limits_state::clock;
+		open = true;
+		deadline = s.deadline, memory = s.memory;
+		in_process = limit_reached_in_process().load();
+		const auto now = clock::now();
+		if (s.deadline != clock::time_point::max() && s.deadline > now)
+			s.deadline = now + (s.deadline - now) * percent / 100;
+		if (s.memory) try {
+			const uint64_t added = memory_added(s.process_start,
+				s.accounted_start);
+			if (added < s.memory) s.memory = added + std::max<uint64_t>(
+				1, (s.memory - added) / 100 * percent);
+		} catch (const std::bad_alloc&) { s.memory = memory; }
+	}
+	/// Ends the share: the command has its own limits again. Returns
+	/// whether the work stopped, at its share or at a limit of the
+	/// command; only the latter stays reached.
+	bool end() noexcept {
+		if (!open) return false;
+		open = false;
+		auto& s = limits();
+		s.deadline = deadline, s.memory = memory;
+		if (s.reached == limit_kind::none) return false;
+		s.reached = limit_kind::none;
+		if (limits_state::clock::now() >= s.deadline)
+			s.reached = limit_kind::time;
+		else if (s.memory) try {
+			if (memory_added(s.process_start, s.accounted_start)
+				> s.memory) s.reached = limit_kind::memory;
+		} catch (const std::bad_alloc&) { s.reached = limit_kind::memory; }
+		if (s.reached == limit_kind::none)
+			limit_reached_in_process() = in_process;
+		return true;
+	}
+	~limits_share() { end(); }
+	limits_share(const limits_share&) = delete;
+	limits_share& operator=(const limits_share&) = delete;
+private:
+	bool open = false, in_process = false;
+	limits_state::clock::time_point deadline{};
+	uint64_t memory = 0;
+};
+
 /// The result of a command that limit @p k stopped: the error that names
 /// the limit, and no value.
 template <typename R>

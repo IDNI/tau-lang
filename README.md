@@ -1311,7 +1311,18 @@ The verdict never depends on the bound.
 
 LTL(ABA) realizability uses an oracle-assisted synthesis algorithm. The steps
 are numbered by what each builds on, not by when it runs: the data game of
-step 6 runs before steps 4 and 5 whenever its regions are codes of values.
+step 6 runs before steps 4 and 5, which run only when it is undecided or has
+no arena. When each atom compares a stream of its own with a constant and
+takes both truth values, `ltlsynt` on the skeleton alone decides; when
+`ltl-export-strategy`, `ltl-export-strategy-file`, `ltl-witness` or `explain`
+asks for an output of its `ltlsynt` call, that call is made before the data
+game too, and the verdict stays the data game's. Each verdict that steps 4
+and 5 give adds 1 to the count `ltl_abstraction_decided` of the report.
+Under a `time-limit` or a `memory-limit`, the data game plays on half of what
+is left of each before steps 4 and 5; a game stopped there gives way to
+steps 4 and 5, and is played again on all that is left when they give no
+verdict. Only a stop at the limit of the command itself ends the command.
+`run` plays its strategy in the same order.
 
 1. **Data atoms** — the propositions of the skeleton — are extracted from the
    formula. What one stands for is the option `ltl-propositions`:
@@ -1346,9 +1357,8 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    command names these variables `p0`, `p1`, …, over `qlt` as over every
    other type.
 3. `qlt` takes the same steps as every other algebra: its data game decides
-   over the order types of the window. Under the deprecated `ltl-alg D` the
-   data game is asked first, on the game skeleton alone, and the steps below
-   decide what it leaves open.
+   over the order types of the window. The deprecated `ltl-alg D` takes them
+   unchanged.
 4. Spot's `ltlsynt` decides realizability of the propositional formula and
    extracts a winning Mealy strategy automaton (HOA format).
 5. The **ABA oracle** (tau-lang's own quantifier-elimination engine) checks
@@ -1396,18 +1406,19 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    distinct comparisons (`o2[t]:sbf = {X}:sbf`: a code stands for one
    satisfiable valuation of those comparisons, its *class*, and an output
    takes any value of its class), a region is a BDD over codes of those
-   values and the game runs before (4) and (5); otherwise, or when the
-   codes take more than 1024 BDD variables, or when the nodes the regions
-   still need outgrow its node limit (nodes no region needs any more are
-   freed as the table fills), a region is a formula whose quantifiers the
-   normalizer eliminates, and the game settles an UNREALIZABLE or UNKNOWN
-   answer of (4) and (5). These bounds only choose the route tried first:
-   when the formula regions leave the game open, and for the game of a
-   program (`tau gen` and `tau compile`) at once, the codes are built again
-   without them, in a table only the limits bound: a bitvector of up to 64
-   bits takes its bits, a constant of any width is read bit by bit, a class
-   code tells apart any number of comparisons, and every comparison is
-   tabulated or blasted however many values it reads.
+   values; otherwise, or when the codes take more than 1024 BDD variables,
+   or when the nodes the regions still need outgrow its node limit (nodes
+   no region needs any more are freed as the table fills), a region is a
+   formula whose quantifiers the normalizer eliminates. The game is played
+   on codes first and, when they leave it undecided, on formulas, both
+   before (4) and (5). These bounds only choose the route tried first:
+   when the formula regions leave the game open, the codes are built again
+   without them after (4) and (5), and for the game of a program (`tau gen`
+   and `tau compile`) at once, in a table only the limits bound: a
+   bitvector of up to 64 bits takes its bits, a constant of any width is
+   read bit by bit, a class code tells apart any number of comparisons,
+   and every comparison is tabulated or blasted however many values it
+   reads.
 
    Which code a type takes is asked of the solver before the game: whether
    the type has a third element; whether it has as many values apart from
@@ -1529,7 +1540,8 @@ of a strategy, and a compositional run, which plays strategies of the game
 only, are refused with the reason. If the game refutes
 every candidate, the run refuses the update. If the run cannot decide
 an LTL candidate, it stops and reports the reason.
-Otherwise `run` executes the strategy of (4) and (5), as a safety formula
+Otherwise, when the data game gives no strategy (on codes, then on formulas),
+`run` executes the strategy of (4) and (5), as a safety formula
 (below). A specification whose `always` part reads a fixed step, such as
 `o2[0] = 0`, and which the step-by-step pipeline cannot execute, runs
 through that strategy as well: the step counter of the realizability check
@@ -1568,11 +1580,10 @@ No algebra keeps a propositional synthesis of its own: every formula goes to
 the default abstraction and the data game described above, whose codes for
 `qlt` are the order types of the window among the constants. The option
 `ltl-alg` (`TAU_LTL_ALG`) is deprecated: setting `A`, `B` or `D` prints a
-one-time warning. `A` and `B` have no effect. Under `D` the data game decides
-first, on the game skeleton alone, before `ltlsynt` is asked for the
-abstraction's verdict, and the default routing decides what it leaves open;
-the verdict is the default routing's. Algorithm D, the product game of the
-propositional game with the order types, is gone as a decision procedure.
+one-time warning. None has an effect: the default routing, whose data game
+decides before `ltlsynt` is asked for the abstraction's verdict, decides
+the formula. Algorithm D, the product game of the propositional game with
+the order types, is gone as a decision procedure.
 
 **Long lists of propositions**: `ltlsynt` is told its inputs and outputs on
 its command line, whose length a system limits. When the
@@ -1769,10 +1780,12 @@ read one, and `TAU_CHARVAR=false` changes nothing. A bad value in a variable is
 an error, and tau exits with 1. A count above the largest value it holds is an
 error too, never a wrapped value. Zero is a value, not an absence. For every
 cap here it means unlimited, and for a timeout it means no limit, unless the
-text or the table says otherwise. One variable belongs to no option:
-`TAU_TEST_DATA_GAME_MAX_NODES`, a hook of the tests, caps the node table of
+text or the table says otherwise. Two variables belong to no option, both
+hooks of the tests: `TAU_TEST_DATA_GAME_MAX_NODES` caps the node table of
 the data game (0, the default, leaves the table its own caps), and a value
-that is no count is an error too.
+that is no count is an error too; `TAU_TEST_DATA_GAME_NO_FORMULAS=1` plays
+the data game on codes alone, so a game they leave undecided goes to the
+abstraction, and a value other than `0` or `1` is an error.
 
 An algebra declares its own options, named `<ba>-<option>`. They exist when
 that algebra is in the pack. `qlt` declares `qlt-t3-cap` (data atoms the T3

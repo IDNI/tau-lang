@@ -1,11 +1,9 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Differential check of the deprecated `ltl-alg D`, which asks the data game
-// first, on the game skeleton alone, against the default routing, which asks
-// the abstraction first. Both are exact, so every formula of the qlt suites
-// gets the same verdict from both. `A` and `B` take the default routing
-// unchanged. Each decision also reports the route that ended it
-// (ltl_route_tally).
+// Differential check of the deprecated `ltl-alg D` against the default
+// routing, which it takes unchanged: every formula of the qlt suites gets the
+// same verdict from both. `A` and `B` take the default routing unchanged too.
+// Each decision also reports the route that ended it (ltl_route_tally).
 
 #include "test_init.h"
 #include "test_tau_helpers.h"

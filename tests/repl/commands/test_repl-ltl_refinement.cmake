@@ -1,6 +1,6 @@
 #
-# The routes the LTL pipeline takes when the data game over codes does not
-# decide a specification: the refinement loop that checks the abstraction's
+# The routes the LTL pipeline takes when the data game does not decide a
+# specification: the refinement loop that checks the abstraction's
 # strategy against the data, the abstraction solved again with
 # observations, the `ltl` trace of an ABA-infeasible edge, the time
 # constraints of the skeleton, the CTL* reduction of A and E under each
@@ -14,15 +14,12 @@ include(add_repl_test)
 include(tau_repl_pack)
 
 # A node table of one node (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the
-# tests) leaves the data game over codes undecided, so
-# the abstraction's strategy is refined. o1 would have to repeat every six
-# steps and flip every two; the data game over formulas decides what the
-# refinement leaves open.
+# tests) leaves the data game over codes undecided. o1 would have to repeat
+# every six steps and flip every two; the data game over formulas decides
+# that, before the abstraction is asked.
 set(_chain "(always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)")
-# ltl-refinement-rounds and ltl-window-max-paths are retired: with 1 each, which
-# used to answer "UNKNOWN (ABA refinement bound reached ...)" and "UNKNOWN
-# (window oracle path cap)" before the data game decided, the refinement runs
-# on, and the answer is the same verdict with no bound named.
+# ltl-refinement-rounds and ltl-window-max-paths are retired: with 1 each the
+# answer is the same verdict with no bound named.
 add_repl_test(ltl_refinement-round_option_has_no_effect
 	"set ltl-refinement-rounds 1. realizable ${_chain}"
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%[0-9]+: F[\r\n]"
@@ -36,40 +33,38 @@ add_repl_test(ltl_refinement-window_path_option_has_no_effect
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 # The products game of "smaller tables never change the verdict"
-# (tests/unit/test_ltl_aba.cpp) in a table of 2^11 nodes: the abstraction's
-# strategy cannot be checked against the data, and the data game over
-# formulas decides the game realizable. The UNKNOWN line that closed the
-# abstraction's attempt is no answer beside that verdict, so it is not
-# printed with it.
+# (tests/unit/test_ltl_aba.cpp) in a table of 2^11 nodes: the data game over
+# formulas decides the game realizable before the abstraction, whose
+# strategy cannot be checked against the data, is asked; no UNKNOWN of the
+# abstraction is printed with the verdict.
 add_repl_test(ltl_refinement-data_game_verdict_prints_no_unknown_of_the_attempt
 	"realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8])))) && (F (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8])))"
 	"\\[ltl_aba\\] REALIZABLE \\(data game\\).*%[0-9]+: T"
 	NO_TRACE FAIL_REGEX "UNKNOWN:|could not be decided|Error"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=2048)
-# The data fixpoints have no round cap: the strategy is checked against the
-# data and the data game over formulas decides the chain, with no UNKNOWN
-# on the way.
+# The data fixpoints have no round cap: the data game over formulas decides
+# the chain, with no UNKNOWN on the way.
 add_repl_test(ltl_refinement-data_fixpoints_decide_the_chain
 	"realizable ${_chain}"
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%1: F[\r\n]"
 	FAIL_REGEX "UNKNOWN|%1: T|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
-# the strategy of the default abstraction loses against the data and no path
-# can be blocked; the abstraction with observations has one that wins
+# With the data game on codes alone (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook
+# of the tests) and no room for them, the abstraction decides: the strategy
+# of the default abstraction loses against the data and no path can be
+# blocked; the abstraction with observations has one that wins
 add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
 	"realizable (always o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])"
 	"the strategy loses against the data and no blocking clause was found; solving again with observations.*\\[ltl_aba\\] REALIZABLE.*: T"
 	FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 # o1 never changes: once it is chosen, the environment keeps i1 at one
 # nonzero value that o1 does not split, so the sometimes never holds. The
-# abstraction's strategy loses against the data and its refinement gives no
-# verdict; the data game on formulas then shows that the environment wins.
-# `run` answers as `realizable` does: the failed refinement is no answer
-# beside that.
+# data game shows that the environment wins, and `run` answers as
+# `realizable` does.
 set(_unsplit "G(o1[t]:sbf = o1[t-1]:sbf) && G F(i1[t]:sbf != i1[t-1] || i1[t] = 0 || ((i1[t] & o1[t]) != 0 && (i1[t] & o1[t]') != 0))")
 add_repl_test(ltl_refinement-run_lost_strategy_unrealizable_by_data_game
 	"realizable ${_unsplit}"
@@ -97,7 +92,7 @@ add_repl_test(ltl_refinement-ltl_prints_the_safety_formula
 	"Safety formula: always (o1\\[t\\]:bv\\[1\\]' = 0|o1\\[t\\]:bv\\[1\\] = 1)[\r\n].*REALIZABLE"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN"
 	REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
 # A time constraint reads the step: `[t = 2]` is the step 2 alone, and a
 # number on the left reads the comparison the other way round.
