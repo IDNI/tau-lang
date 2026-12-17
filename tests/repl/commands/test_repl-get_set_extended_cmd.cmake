@@ -77,8 +77,8 @@ add_repl_test(help_set_lists_ltl_options "help set" "ltl-alg")
 add_repl_test(help_set_lists_time_limit "help set" "time-limit")
 add_repl_test(help_set_lists_memory_limit "help set" "memory-limit")
 
-# The semantic pointwise-revision fallback is a Boolean option like factoring:
-# get/set/enable/disable/toggle all reach the same library switch.
+# The retired semantic pointwise-revision option is a Boolean option like
+# factoring: get/set/enable/disable/toggle all reach the same stored switch.
 add_repl_test(get_cmd-pwr_semantic          "get pwr-semantic"            "pwr-semantic: *false")
 add_repl_test(set_cmd-pwr_semantic_on       "set pwr-semantic on"         "pwr-semantic: *true")
 add_repl_test(enable_cmd-pwr_semantic       "enable pwr-semantic. get pwr-semantic"  "pwr-semantic: *true")
@@ -86,17 +86,17 @@ add_repl_test(disable_cmd-pwr_semantic      "enable pwr-semantic. disable pwr-se
 add_repl_test(toggle_cmd-pwr_semantic       "toggle pwr-semantic. get pwr-semantic" "pwr-semantic: *true")
 add_repl_test(help_set_lists_pwr_semantic   "help set" "pwr-semantic")
 
-# pwr-semantic is deprecated: it keeps working, but turning it on prints one
+# pwr-semantic is deprecated and has no effect: turning it on prints one
 # warning that names the default fast-mode revision, however often it is set.
 # FAIL_REGEX matches a second copy of the warning.
 add_repl_test(set_cmd-pwr_semantic_on_warns_once
 	"set pwr-semantic on. set pwr-semantic off. set pwr-semantic on. get pwr-semantic"
 	"[(]Warning[)] the option pwr-semantic [(]semantic revision[)] is deprecated.*default fast-mode pointwise revision"
-	FAIL_REGEX "Error|is deprecated and will be removed.*is deprecated and will be removed")
+	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
 add_repl_test(enable_cmd-pwr_semantic_warns
 	"enable pwr-semantic. get pwr-semantic"
 	"[(]Warning[)] the option pwr-semantic [(]semantic revision[)] is deprecated"
-	FAIL_REGEX "Error|is deprecated and will be removed.*is deprecated and will be removed")
+	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
 # Control: the default (off) and an explicit off say nothing about it, and
 # the option reads back as before.
 add_repl_test(get_cmd-pwr_semantic_default_no_warning
