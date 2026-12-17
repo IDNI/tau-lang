@@ -5512,7 +5512,9 @@ the Mealy semantics of TLSF says,
 `INITIALLY -> (PRESET && ((G REQUIRE) -> (ASSUME -> ((G ASSERT) && GUARANTEE))))`,
 with an empty section left out. Strict and Moore semantics are refused, and so is a `TARGET` other than Mealy. The
 result can be decided with `realizable` or given to `tau gen --aiger`. As in
-SyFCo, a name is read whole, so `Go` and `grantRead` are signals. A signal
+SyFCo, a name is read whole, so `Go` and `grantRead` are signals, and an
+operator letter `U`, `R` or `W` that touches a name on one side only, as in
+`aU b` or `a Ub`, is refused with its line and column. A signal
 named like a Tau operator or constant, or like the special streams `u` and
 `this`, is refused, naming it, and so is one that starts
 with `G`, `F`, `O`, `H`, `A` or `E`, or with the word `always`, `sometimes`,
