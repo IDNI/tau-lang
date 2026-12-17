@@ -248,3 +248,64 @@ add_repl_test(ltl_normalization-negated_nested_disjunction_kept_whole
 add_repl_test(ltl_normalization-nested_implication_kept_whole
 	"valid (G ((F (o1[t]:bv[1] = {1}:bv[1])) && (o1[t]:bv[1] = {1}:bv[1]))) -> (G (o1[t]:bv[1] = {1}:bv[1]))"
 	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt bv)
+
+# Absorption needs no DNF and still runs on a formula left as written:
+# (A || B) && B is B, and (A && B) || B is B. Here A, a quantifier over a
+# nested F, is an operand the LTL pipeline does not read: with it left in
+# place the answer was UNKNOWN, and B alone is realizable.
+add_repl_test(ltl_normalization-absorption_before_as_written
+	"realizable ((G (all x (F (i1[t] = x)))) || (F (o1[t]:bv[1] = 1))) && (F (o1[t]:bv[1] = 1))"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt bv)
+add_repl_test(ltl_normalization-absorption_before_as_written_swapped
+	"realizable (F (o1[t]:bv[1] = 1)) && ((F (o1[t]:bv[1] = 1)) || (G (all x (F (i1[t] = x)))))"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt bv)
+add_repl_test(ltl_normalization-absorption_before_as_written_dual
+	"realizable ((G (all x (F (i1[t] = x)))) && (F (o1[t]:bv[1] = 1))) || (F (o1[t]:bv[1] = 1))"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt bv)
+# the same with U for the inner F
+add_repl_test(ltl_normalization-absorption_before_as_written_until
+	"realizable ((G (all x (F (i1[t] = x)))) || (T U (o1[t]:bv[1] = 1))) && (T U (o1[t]:bv[1] = 1))"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt bv)
+# what is left is decided as before: with G (o1 = 0) beside it, F (o1 = 1)
+# is unrealizable
+add_repl_test(ltl_normalization-absorption_before_as_written_unrealizable
+	"realizable ((G (all x (F (i1[t] = x)))) || (F (o1[t]:bv[1] = 1))) && (F (o1[t]:bv[1] = 1)) && (G (o1[t]:bv[1] = 0))"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt bv)
+# The absorbed formula is printed without the absorbed operand. With a
+# lookback a clause starts at its deepest one and A && B need not imply B:
+# nothing is absorbed then.
+add_repl_test(ltl_normalization-absorption_prints_what_is_left
+	"n ((G (F (o1[t]:bv[1] = 1))) || (T U (o2[t]:bv[1] = 1))) && (T U (o2[t]:bv[1] = 1))"
+	"%1: T U o2\\[t\\]:bv\\[1\\] = 1[\r\n]" NO_TRACE REQUIRES ltlsynt bv)
+add_repl_test(ltl_normalization-no_absorption_with_lookback
+	"n ((G (F (o1[t-1]:bv[1] = 1))) || (T U (o2[t]:bv[1] = 1))) && (T U (o2[t]:bv[1] = 1))"
+	"%1: [^\n]*always F o1\\[t-1\\]:bv\\[1\\] = 1[^\n]*&& T U o2\\[t\\]:bv\\[1\\] = 1[\r\n]" NO_TRACE REQUIRES ltlsynt bv)
+
+# A time constraint beside nested G and F does not send them through the
+# DNF when its statements share no stream with theirs: the fairness pairs
+# above with G([t >= 1] -> o3[t] = 1) appended are decided as without it.
+# In the DNF the answer was UNKNOWN again.
+add_repl_test(ltl_normalization-fairness_pairs_beside_time_constraint
+	"realizable (((((!(G (F (i1[t]:bv[1] = {0}:bv[1])))) || (G (F (o2[t]:bv[1] = {1}:bv[1])))) && ((!(F (G ((i1[t]:bv[1] = {1}:bv[1]) || (o2[t]:bv[1] = {0}:bv[1]))))) || (G (F ((o1[t]:bv[1] = {1}:bv[1]) || (o2[t]:bv[1] = {0}:bv[1])))))) && (((!(G (F ((i2[t]:bv[1] = {0}:bv[1]) && (i2[t]:bv[1] = {1}:bv[1]))))) || (G (F (o2[t]:bv[1] = {0}:bv[1])))) && ((!(G (F (o2[t]:bv[1] = {0}:bv[1])))) || (G (F (!(o2[t]:bv[1] = {0}:bv[1]))))))) && (((!(G (F (!(o1[t]:bv[1] = {1}:bv[1]))))) || (G (F (o1[t]:bv[1] = {0}:bv[1])))) && ((!(G (F (i1[t]:bv[1] = {1}:bv[1])))) || (G (F (o2[t]:bv[1] = {1}:bv[1])))))) && G([t >= 1] -> o3[t]:bv[1] = 1)"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt bv)
+# the time constraint is still read: against G (o3 = 0) it is unrealizable
+add_repl_test(ltl_normalization-fairness_pairs_beside_unrealizable_time_constraint
+	"realizable (((((!(G (F (i1[t]:bv[1] = {0}:bv[1])))) || (G (F (o2[t]:bv[1] = {1}:bv[1])))) && ((!(F (G ((i1[t]:bv[1] = {1}:bv[1]) || (o2[t]:bv[1] = {0}:bv[1]))))) || (G (F ((o1[t]:bv[1] = {1}:bv[1]) || (o2[t]:bv[1] = {0}:bv[1])))))) && (((!(G (F ((i2[t]:bv[1] = {0}:bv[1]) && (i2[t]:bv[1] = {1}:bv[1]))))) || (G (F (o2[t]:bv[1] = {0}:bv[1])))) && ((!(G (F (o2[t]:bv[1] = {0}:bv[1])))) || (G (F (!(o2[t]:bv[1] = {0}:bv[1]))))))) && (((!(G (F (!(o1[t]:bv[1] = {1}:bv[1]))))) || (G (F (o1[t]:bv[1] = {0}:bv[1])))) && ((!(G (F (i1[t]:bv[1] = {1}:bv[1])))) || (G (F (o2[t]:bv[1] = {1}:bv[1])))))) && G([t >= 1] -> o3[t]:bv[1] = 1) && G(o3[t]:bv[1] = 0)"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt bv)
+# and a run meets it: o3 is 1 from step 1 on, beside G F (o1 = 1)
+add_multiline_repl_test(ltl_normalization-nested_run_beside_time_constraint
+	"o3\\[1\\] *:= 1.*o3\\[2\\] *:= 1"
+	STDIN "run 3 steps (G (F (o1[t]:bv[1] = 1))) && G([t >= 1] -> o3[t]:bv[1] = 1)\\nq\\nq\\n"
+	FAIL_REGEX "o3\\[[12]\\] *:= 0|Error" REQUIRES ltlsynt bv)
+# A time constraint on a stream of the nested operators keeps the DNF route,
+# as before: the formula is printed in normal form (o1' = 0 for o1 = 1), and
+# beside an independent one as written.
+add_repl_test(ltl_normalization-time_constraint_on_nested_stream_keeps_dnf
+	"n (G (F (o1[t]:bv[1] = 1))) && G([t >= 1] -> o1[t]:bv[1] = 0)"
+	"%1: [^\n]*F o1\\[t\\]:bv\\[1\\]' = 0" NO_TRACE FAIL_REGEX "F o1\\[t\\]:bv\\[1\\] = 1|Error" REQUIRES bv)
+add_repl_test(ltl_normalization-independent_time_constraint_as_written
+	"n (G (F (o1[t]:bv[1] = 1))) && G([t >= 1] -> o3[t]:bv[1] = 1)"
+	"%1: [^\n]*F o1\\[t\\]:bv\\[1\\] = 1" NO_TRACE FAIL_REGEX "F o1\\[t\\]:bv\\[1\\]' = 0|Error" REQUIRES bv)
+add_repl_test(ltl_normalization-time_constraint_on_nested_stream_verdict
+	"realizable (G (F (o1[t]:bv[1] = 1))) && G([t >= 1] -> o1[t]:bv[1] = 0)"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt bv)
