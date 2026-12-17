@@ -1536,6 +1536,63 @@ result<bool> probe_keeps_step_constraint(tref constraint,
 	const assignment<node>& probe);
 
 /**
+ * @brief How a step ends for an unset output whose zero it did not commit
+ * (the zero check refused the zero or gave up) and which the fallback
+ * solve left without a value.
+ */
+struct missing_witness_verdict {
+	enum kind_t {
+		/// Commit the refused zero, with a warning: a zero committed
+		/// with no check (a state output's) took part in the refusal,
+		/// and this output's own check decided.
+		commit_refused_zero,
+		/// Fail with the code of the check that gave up: whether the
+		/// output has a witness is not decided.
+		undecided,
+		/// Fail: the fallback solved the constraint but gave the
+		/// output no value; nothing is refuted.
+		no_value,
+		/// Fail: the output has no witness under the step's constraint.
+		unsat
+	};
+	kind_t kind;
+	/// The code the step fails with (unused for commit_refused_zero).
+	code failure;
+};
+
+/**
+ * @brief Decide how a step ends for an unset output with no value.
+ * @param zero_gave_up The code of this output's zero check, if it gave up
+ * instead of deciding.
+ * @param fallback_gave_up The code of the fallback solve, if it gave up.
+ * @param fallback_refuted Whether the fallback solve refuted the constraint.
+ * @param fallback_solved Whether the fallback solve found a solution.
+ * @param unchecked_zero_in_memory Whether a zero committed with no check
+ * was in memory during the probes and the fallback solve.
+ */
+inline missing_witness_verdict decide_missing_witness(
+	std::optional<code> zero_gave_up, std::optional<code> fallback_gave_up,
+	bool fallback_refuted, bool fallback_solved,
+	bool unchecked_zero_in_memory)
+{
+	// A refusal an unchecked zero took part in decides nothing; the
+	// refused zero is committed as before the check existed. A check of
+	// this output that gave up is never turned into a committed zero.
+	if (unchecked_zero_in_memory && !zero_gave_up)
+		return { missing_witness_verdict::commit_refused_zero,
+			code::unsat };
+	if (fallback_gave_up)
+		return { missing_witness_verdict::undecided, *fallback_gave_up };
+	// A fallback refutation is the answer unless an unchecked zero took
+	// part in it: then only the give-up of this output's check is left.
+	if (zero_gave_up && (!fallback_refuted || unchecked_zero_in_memory))
+		return { missing_witness_verdict::undecided, *zero_gave_up };
+	if (fallback_solved)
+		return { missing_witness_verdict::no_value, code::internal_error };
+	return { missing_witness_verdict::unsat, code::unsat };
+}
+
+/**
  * @brief Find the maximal update-stream solution for @p spec.
  *
  * Free function: the only interpreter state it reads is the current
