@@ -4235,11 +4235,45 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		CHECK(held);
 	}
 
+	// The split of a fixed step into its values is read over finite traces
+	// only: the test reads its formula as one decision over them.
+	struct finite_reading {
+		bool saved = ltl_finite_decision;
+		finite_reading() { ltl_finite_decision = true; }
+		~finite_reading() { ltl_finite_decision = saved; }
+	};
+
+	// Over infinite traces a comparison of a later fixed step with step t
+	// under since or trigger is not split into the values of the fixed
+	// step, however few its bits: it reads its held copy, which decides
+	// alike, where the split repeated the latches and the past testers for
+	// each value, a game ltlsynt did not finish for 2 bits under trigger.
+	TEST_CASE("over infinite traces a fixed step under since or trigger "
+		"reads its held copy")
+	{
+		REQUIRE(!ltl_finite_decision);
+		for (const char* src : {
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))",
+			"G((o2[t]:bv[2] = {1}:bv[2]) T (o1[t]:bv[2] != i1[2]:bv[2]))" })
+		{
+			CAPTURE(src);
+			tref fm = parse_wff_or_fail(src);
+			REQUIRE(fm != nullptr);
+			auto held = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(held.has_value());
+			// a split comparison gets no held copy
+			CHECK(tau::get(held.value()).to_str().find("o__ltl_ctr_hold0__")
+				!= std::string::npos);
+		}
+	}
+
 	// Under since, a comparison of a later fixed step with step t is split
-	// into the values of the fixed step. Each value takes the place of the
-	// variable under its bf: a whole bf put there made bf(bf(..)), which no
-	// hook folds, and the data game was left an atom it could not decide.
+	// into the values of the fixed step over finite traces. Each value
+	// takes the place of the variable under its bf: a whole bf put there
+	// made bf(bf(..)), which no hook folds, and the data game was left an
+	// atom it could not decide.
 	TEST_CASE("a fixed step split into its values nests no bf in a bf") {
+		finite_reading finite;
 		auto nested_bf = [](tref n) {
 			return tau::get(n).is(tau::bf) && tau::get(n).child_is(tau::bf);
 		};
@@ -4258,12 +4292,14 @@ TEST_SUITE("Positional atoms: X-encoding") {
 	}
 
 	// Under since, a comparison of a later fixed step of a few bits with
-	// step t is split into the values of the fixed step. Each value stands
+	// step t is split into the values of the fixed step over finite
+	// traces. Each value stands
 	// where the fixed step was read, inside the term that read it, so no
 	// term holds another term directly. A term inside a term hid the values
 	// from the atom classes, whose solver call then met 1 = 0 with both
 	// sides such a term, and the bv-widening pass crashed walking into it.
 	TEST_CASE("a fixed step split under since puts each value inside its term") {
+		finite_reading finite;
 		tref fm = parse_wff_or_fail(
 			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))");
 		REQUIRE(fm != nullptr);

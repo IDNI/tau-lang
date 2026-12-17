@@ -239,11 +239,11 @@ inline const option_set tau_core_option_set{ {
 		"a warning (0 = no bound)" },
 	{ "ltl-fixed-step-split-max-bits", "ltl",
 		std::size_t{ ltl_fixed_step_split_max_bits_param },
-		"widest bitvector whose later fixed step, compared with step t "
-		"under since or trigger, is split into its values; a wider one "
-		"reads a held copy over infinite traces, with the same verdict, "
-		"and is refused over finite traces when its clause has since or "
-		"trigger (0 = never split, at most "
+		"over finite traces only: widest bitvector whose later fixed "
+		"step, compared with step t inside since or trigger, is split "
+		"into its values; a wider one is refused there. Over infinite "
+		"traces such a fixed step always reads a held copy (0 = never "
+		"split, at most "
 		+ std::to_string(ltl_fixed_step_split_bits_cap) + ")" },
 	{ "ltl-max-game-aps", "ltl",
 		std::size_t{ ltl_max_game_aps_param },
