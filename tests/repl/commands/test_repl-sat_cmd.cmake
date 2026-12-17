@@ -363,6 +363,34 @@ add_repl_test(sat_cmd-warm_up_split_always_not_absorbed "sat ${_absorbed}"
 	"%1: T" FAIL_REGEX "contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_not_absorbed_normalize "normalize ${_absorbed}" "o2\\[t-1\\]")
+# A clause is complete only where the temporal layer ends: an always statement
+# conjoined further out still joins its always part and delays its start.
+# Before that an always statement beside the sometimes of its complement is no
+# contradiction, the two as alternatives are no tautology, and an alternative
+# with an always statement is not absorbed by one without. In each pair one
+# conjunction is associated in two ways.
+set(_dual_in "((G(o1[t] = 0) || G(o2[t] = 1)) && F(o1[t] != 0)) && G(o2[t-1] = 0)")
+set(_dual_out "(G(o1[t] = 0) || G(o2[t] = 1)) && (F(o1[t] != 0) && G(o2[t-1] = 0))")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual "sat ${_dual_in}" ": T")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_outer "sat ${_dual_out}" ": T")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_mirrored "sat G(o2[t-1] = 0) && (F(o1[t] != 0) && (G(o2[t] = 1) || G(o1[t] = 0)))" ": T")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_mirrored_outer "sat (G(o2[t-1] = 0) && F(o1[t] != 0)) && (G(o2[t] = 1) || G(o1[t] = 0))" ": T")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_valid "valid !(${_dual_in})" ": F")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_valid_outer "valid !(${_dual_out})" ": F")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_negated "sat !(!((G(o1[t] = 0) || G(o2[t] = 1)) && F(o1[t] != 0)) || !G(o2[t-1] = 0))" ": T")
+# Without the self-check, which reads `G(o1[t] = 0) || G(o2[t] = 1)` on the
+# strategy's run from step 0 and answers UNKNOWN.
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_realizable "realizable ${_dual_in}" ": T" FLAGS --ltl-self-check-steps 0 REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_realizable_outer "realizable ${_dual_out}" ": T" FLAGS --ltl-self-check-steps 0 REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_same_lookback "sat ((G(o1[t] = 0) || G(o1[t] = 0 && o3[t] = 1)) && F(o1[t] != 0)) && G(o2[t] = 0)" ": F")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_same_lookback_outer "sat (G(o1[t] = 0) || G(o1[t] = 0 && o3[t] = 1)) && (F(o1[t] != 0) && G(o2[t] = 0))" ": F")
+set(_dual_or "((G(o1[t-1] = 0) || F(o1[t-1] != 0)) && F(o4[t] = 1)) && G(o2[t] = 0)")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_alternatives "sat (${_dual_or}) && o2[0] = 1" ": T")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_alternatives_one "sat ((G(o1[t-1] = 0) && F(o4[t] = 1)) && G(o2[t] = 0)) && o2[0] = 1" ": T")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_alternatives_same_lookback "sat (((G(o1[t] = 0) || F(o1[t] != 0)) && F(o4[t] = 1)) && G(o2[t] = 0)) && o2[0] = 1" ": F")
+set(_kept "((F(o3[t] = 1) || (F(o3[t] = 1) && G(o2[t-1] = 0))) && F(o4[t] = 1)) && G(o1[t] = 0)")
+add_repl_test(sat_cmd-warm_up_partial_clause_always_kept "sat (${_kept}) && o1[0] = 1" ": T")
+add_repl_test(sat_cmd-warm_up_partial_clause_always_kept_one "sat ((F(o3[t] = 1) && G(o2[t-1] = 0)) && F(o4[t] = 1)) && G(o1[t] = 0) && o1[0] = 1" ": T")
 add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" ": F")
 add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" ": F")
 add_repl_test(sat_cmd-warm_up_split_always_valid_same_lookback "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o2[t-1] = 1))" ": T")
