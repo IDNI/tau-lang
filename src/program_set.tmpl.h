@@ -1022,15 +1022,15 @@ result<tref> formula_of_tau_term(tref term) {
 			&& program_set_detail::written_relative_constant<node>(
 				t.get_ba_constant());
 	};
-	if (!ltl_finite_routing()
-		&& (tau::get(term).find_top(typed_relative)
-			|| ft.find_top([](tref x) {
-				const auto& t = tau::get(x);
-				return t.is(tau::shift) || t.is(tau::fwd_shift); }))
-		&& !ft.find_top([](tref x) {
+	if (ltl_finite_routing() || ft.find_top([](tref x) {
 			const auto& t = tau::get(x);
 			return t.is(tau::wff_A) || t.is(tau::wff_E)
 				|| t.is(tau::wff_semantic_neg); }))
+		return r.with_value(f);
+	if (tau::get(term).find_top(typed_relative)
+		|| ft.find_top([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::shift) || t.is(tau::fwd_shift); }))
 		return r.with_error(code::unsupported_operation, "a constant of "
 			"type tau whose formula reads ahead or back is not decided "
 			"or run as a specification over infinite traces, where every "
@@ -1038,6 +1038,24 @@ result<tref> formula_of_tau_term(tref term) {
 			"with its reads ahead moved back, not as it was typed; write "
 			"the formula itself", {{label::value, truncate_for_message(
 				tau::get(term).to_str())}});
+	// A read at a fixed step before step 0 (`i1[-1]`) is anchored as in a
+	// specification written in its place, which a decision and a run
+	// refuse (stream_before_start_message): no run plays that step. The
+	// zero test of a constant reads the same step floating, as a value of
+	// the past the system chooses (inputs_before_start_as_outputs), and a
+	// decision of the term would take that reading for its own. The reads
+	// of a constant compared inside the formula are its own and keep that
+	// reading: they are not reads of the formula.
+	for (tref v : ft.select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
+			return r.with_error(code::unsupported_operation, "a "
+				"constant of type tau whose formula reads a stream at a "
+				"fixed step before step 0 is not decided or run as a "
+				"specification over infinite traces, where every "
+				"statement starts at step 0: the stream position "
+				+ tau::get(v).to_str() + " is before step 0, which no "
+				"run plays", {{label::value, truncate_for_message(
+					tau::get(term).to_str())}});
 	return r.with_value(f);
 }
 

@@ -166,7 +166,12 @@ result<void> program_set_as_specification(tref term);
  * every statement starts at step 0, a term is refused when one of its
  * constants read ahead or back as typed (tau_ba::written_relative) or its
  * formula reads so, and that formula holds no A, E or `-`: the constants
- * keep their formulas with the reads ahead moved back, not as typed.
+ * keep their formulas with the reads ahead moved back, not as typed. So
+ * is a term whose formula reads a stream at a fixed step before step 0
+ * (`i1[-1]`), as a specification written in its place is: the zero test
+ * of a constant reads that step as a value the system chooses, a decision
+ * reads it from step 0, which no run plays before. A constant compared
+ * inside the formula keeps its own reading.
  */
 template <NodeType node>
 result<tref> formula_of_tau_term(tref term);

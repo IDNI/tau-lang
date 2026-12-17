@@ -2108,10 +2108,20 @@ is the formula of its constants, which each keeps as it was read, with its
 reads ahead already moved back, not as it was typed. Over infinite traces
 such a term is refused when one of its constants, as typed, reads ahead or
 back (`x[t+k]` or `x[t-k]`), even where no such read is left in the formula
-it keeps (`{ o2[0] = 0 && always o2[t+1] = 1 }:tau`), and that formula
-holds no `A`, `E` or `-`: the start at step 0 cannot tell a read back
-typed in the constant from a read ahead moved back, and the older start
-could give another verdict. Write the formula itself instead.
+it keeps (`{ o2[0] = 0 && always o2[t+1] = 1 }:tau`), also through a
+definition its formula calls (after `global g(y) := o2[t+1] = y.`, the
+term `{ o2[0] = 0 && always g(1) }:tau`), and that formula holds no `A`,
+`E` or `-`: the start at step 0 cannot tell a read back typed in the
+constant from a read ahead moved back, and the older start could give
+another verdict. Write the formula itself instead. Over infinite traces
+such a term is refused too, unless its formula holds `A`, `E` or `-`, when
+that formula reads a stream at a fixed step before step 0
+(`realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`), as the formula
+written in its place is: the decision is anchored at step 0, and no run
+plays the step before it. The zero test of the same constant reads that
+step as a value of the past the system chooses (`{ always o2[t] = 1 &&
+i1[-1] = 1 }:tau = 0` is F), and so does a constant compared inside the
+formula of the term.
 A set of programs `{ {S}:tau }` keeps the start of each of its sets (see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)).
