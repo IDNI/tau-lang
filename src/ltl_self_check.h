@@ -911,6 +911,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	tr.constants = i.chosen_constants();
 	spec = tau::get(spec).find_top(is_future_temporal_quantifier<node>)
 		? always_of_bare_conjuncts<node>(spec) : tau::build_wff_always(spec);
+	// a top-level past operator over a future operand is asked where the
+	// always part starts, as the decision asks it
+	spec = root_past_over_future_at_always_start<node>(spec);
 	eval_memo memo;
 	// how many reads the check decided, and how many it could not
 	auto counted = [&]() -> decltype(r)& {

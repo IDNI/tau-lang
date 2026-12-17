@@ -2387,30 +2387,6 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
 
 // ── ltl_to_safety_formula_full ────────────────────────────────────────────────
 
-// The step the always part of @p fm starts at: the deepest lookback of its
-// top-level conjuncts but the sometimes, until, release and weak until
-// ones, each of which is a clause of its own (README "Lookback
-// initialization"). The identities of rewrite_past_over_future that hold
-// at step 0 alone apply where no temporal operator stands above them,
-// that is, in this part.
-template <NodeType node>
-static int_t always_part_start(tref fm) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.child_is(tau::wff_parenthesis))
-		return always_part_start<node>(t[0].first());
-	if (t.child_is(tau::wff_and)) {
-		int_t k = 0;
-		for (size_t i = 0; i < t[0].children_size(); ++i)
-			k = std::max(k, always_part_start<node>(t[0].child(i)));
-		return k;
-	}
-	if (t.child_is(tau::wff_sometimes) || t.child_is(tau::wff_until)
-		|| t.child_is(tau::wff_release)
-		|| t.child_is(tau::wff_weak_until)) return 0;
-	return body_max_lookback<node>(fm);
-}
-
 // The always formula that executes the Mealy strategy of @p sol, which
 // has a state at least; an error when it is too large to execute
 // (strategy_formula_refused) or the automaton is degraded.
@@ -2775,16 +2751,17 @@ ltl_to_safety_formula_full(tref fm,
 	// Those that hold at step 0 alone apply when the formula is played
 	// from step 0 and its always part starts there: a lookback there
 	// starts that part later, while a past operator in it still sees the
-	// steps before. A revision made later (ltl_played_from_later_step)
-	// gets only the every-step ones, as its decision does.
+	// steps before, and a top-level one is asked where it starts
+	// (rewrite_past_over_future). A revision made later
+	// (ltl_played_from_later_step) gets only the every-step ones, as its
+	// decision does.
 	if (ltl_past_over_future_rewrite && tau::get(fm).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
 			&& past_operands_read_future<node>(t[0]); }))
 	{
-		const bool at_start = !ltl_played_from_later_step
-			&& always_part_start<node>(fm) == 0;
-		tref exact = rewrite_past_over_future<node>(fm, at_start);
+		tref exact = rewrite_past_over_future<node>(fm,
+			!ltl_played_from_later_step);
 		if (exact != fm) {
 			LOG_DEBUG << "Past operators over future operands rewritten "
 				"away before synthesis: " << LOG_FM(exact);
