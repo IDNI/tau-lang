@@ -56,22 +56,26 @@ static size_t count_of(const std::string& s, const std::string& pat) {
 
 TEST_SUITE("cpp_codegen_data_atoms") {
 
-	// A Mealy label may leave an output atom out of its cube: with i1 = 0
-	// the spec holds whatever o1 is. The emitted field starts as nullptr,
-	// which is no qlt value, so such an edge must still assign o1.
-	TEST_CASE("G(o1:qlt > 1/2 || i1:qlt = 0): an edge leaving o1 free "
-	          "still assigns its witness") {
-		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt || i1[t]:qlt = {0}:qlt)");
+	// A Mealy label may leave an output atom out of its cube: when o2 > 1/2
+	// the spec holds whatever o1 is, and the other way round. The emitted
+	// field starts as nullptr, which is no qlt value, so such an edge must
+	// still assign it. No input: a spec with one may be played by the data
+	// game's Mealy view, whose outputs the standalone step() does not bake.
+	TEST_CASE("G(o1:qlt > 1/2 || o2:qlt > 1/2): an edge leaving an output "
+	          "free still assigns its witness") {
+		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt || o2[t]:qlt > {1/2}:qlt)");
 		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
 		auto d = build_program_desc<node_t>(*sol);
 		REQUIRE(d.has_value());
 		std::ostringstream os;
-		emit_program(*d, os);
+		auto emitted = emit_program(*d, os);
+		REQUIRE(emitted.has_value());
 		std::string s = os.str();
 		const size_t edges = count_of(s, "\t\t\t\tstate_ = ");
 		REQUIRE(edges > 0);
-		// One assignment per edge, none skipped.
+		// One assignment per edge and output, none skipped.
 		CHECK(count_of(s, "\t\t\t\to.o1 = w_s") == edges);
+		CHECK(count_of(s, "\t\t\t\to.o2 = w_s") == edges);
 	}
 
 	// Control: o1 is in every cube, so each edge assigned it already.
