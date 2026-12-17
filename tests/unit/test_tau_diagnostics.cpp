@@ -212,26 +212,25 @@ TEST_SUITE("tau_diagnostics") {
 		r.report().error(code::solver_error, "a step gave up");
 		r.report().error(code::unsupported_operation,
 			"the formula is refused");
-		result<bool> c = close_without_verdict(r, "the realizability of "
-			"the spec is UNKNOWN", "compile: ");
+		result<bool> c = close_without_verdict(r, "compile: ");
 		REQUIRE_FALSE( c.has_value() );
 		const std::string refused = "compile: "
 			+ std::string(tau_lang::messages::no_verdict_refused);
 		size_t at = node_named(c.report(), refused);
 		REQUIRE( at < c.report().nodes().size() );
 		CHECK( c.report().nodes()[at].tag == code::unsupported_operation );
-		CHECK( node_named(c.report(), "the realizability of the spec is "
-			"UNKNOWN") == c.report().nodes().size() );
 	}
 	// A refusal of a step before the decision's own error is not the
-	// decision's answer: the decision stays undecided.
-	TEST_CASE("a decision undecided after a refused step stays undecided") {
+	// decision's answer: the decision's own error is passed on alone.
+	TEST_CASE("a decision undecided after a refused step passes on its error") {
 		result<bool> r;
 		r.report().error(code::unsupported_operation, "a step is refused");
 		r.report().error(code::solver_error, "the decision gave up");
-		result<bool> c = close_without_verdict(r, "UNKNOWN", "compile: ");
+		const size_t before = r.report().nodes().size();
+		result<bool> c = close_without_verdict(r, "compile: ");
 		REQUIRE_FALSE( c.has_value() );
-		size_t at = node_named(c.report(), "UNKNOWN");
+		CHECK( c.report().nodes().size() == before );
+		size_t at = node_named(c.report(), "the decision gave up");
 		REQUIRE( at < c.report().nodes().size() );
 		CHECK( c.report().nodes()[at].tag == code::solver_error );
 	}
