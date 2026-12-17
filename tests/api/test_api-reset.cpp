@@ -153,8 +153,8 @@ TEST_SUITE("Tau API - reset") {
 	// nodes another holds.
 	TEST_CASE("two interpreters revised by one rule survive a sweep") {
 		sweep_at_every_step sweep;
-		const std::string spec = "((!(i0[t] = 0)) ? (u[t] = i0[t] && "
-			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf).";
+		const std::string spec = "always (((!(i0[t] = 0)) ? (u[t] = i0[t] && "
+			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf)).";
 		const std::string rule = "always o2[t]:sbf = i1[t]:sbf.";
 		auto first = tau_api::get_interpreter(spec);
 		auto second = tau_api::get_interpreter(spec);
@@ -183,8 +183,8 @@ TEST_SUITE("Tau API - reset") {
 	// every interpreter the process builds.
 	TEST_CASE("a dropped interpreter leaves no constant in the pool") {
 		sweep_at_every_step sweep;
-		const std::string spec = "((!(i0[t] = 0)) ? (u[t] = i0[t] && "
-			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf).";
+		const std::string spec = "always (((!(i0[t] = 0)) ? (u[t] = i0[t] && "
+			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf)).";
 		const std::string rule = "always o2[t]:sbf = i1[t]:sbf.";
 		auto step = [](auto& i, const std::string& i0) {
 			auto inputs = tau_api::get_inputs_for_step(i);

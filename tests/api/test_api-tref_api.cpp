@@ -1038,13 +1038,15 @@ TEST_SUITE("Tau API - tref - normal forms") {
 	// temporal layer, so ex x (x != y && sometimes o1[t] = 0) is read as
 	// always sometimes, where (ex x x != y) && sometimes o1[t] = 0 is a
 	// sometimes; a formula with both a quantifier and a temporal operator
-	// is refused. A term and a null tree are not formulas.
+	// is refused. A disjunct beside a future operator is no conjunct the
+	// parse scopes, so the binder that reads o1[t] there is written under
+	// always. A term and a null tree are not formulas.
 	TEST_CASE_FIXTURE(api_fixture, "pnf refuses what it cannot prenex") {
 		const char* temporal[] = {
 			"always (ex x (x = o1[t] && x != i1[t]))",
 			"(ex x x != y) && sometimes o1[t] = 0",
 			"(ex x x != y) && always o1[t] = 0",
-			"(ex x x = o1[t]) || ((o1[t] = 0) U (o2[t] = 0))",
+			"(always (ex x x = o1[t])) || ((o1[t] = 0) U (o2[t] = 0))",
 			"(all x x = 0 || x != y) && ((o1[t] = 0) W (o2[t] = 0))",
 			"(ex x x != y) && ((o1[t] = 0) R (o2[t] = 0))" };
 		for (const char* f : temporal) {
@@ -1104,15 +1106,19 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(!report_has_code(inferred.report(), code::internal_error));
 	}
 #if defined(TAU_PACK_HAS_BA_BV)
-	// An expression infer refuses must not pin the types of its streams:
-	// they feed the inference of every later spec.
-	TEST_CASE_FIXTURE(api_fixture, "infer refused leaves stream types unset") {
+	// An expression the type inference reads and then refuses must not
+	// pin the types of its streams: they feed the inference of every later
+	// spec.
+	TEST_CASE_FIXTURE(api_fixture, "a refused expression leaves stream "
+		"types unset") {
 		// The bare o9301 is beside a future operator but not a conjunct, so
-		// scoping leaves it and the semantic check refuses it.
+		// scoping leaves it and the semantic check refuses it. The parse
+		// types the formula and runs that check as infer does, so it
+		// refuses the expression already.
 		auto refused_r = tau_api::get_formula(
 			"F(o9300[t]:bv[8] = 0) || o9301[t]:bv[8] = 1", false);
-		REQUIRE(refused_r.has_value());
-		CHECK(!tau_api::infer(refused_r.value()).has_value());
+		CHECK(!refused_r.has_value());
+		CHECK(!report_has_code(refused_r.report(), code::internal_error));
 		// o9301 was not typed bv[8] by the refused call.
 		CHECK(tau_api::get_interpreter(
 			"G(o9301[t]:bv[16] = 1).").has_value());
@@ -1518,11 +1524,11 @@ TEST_SUITE("Tau API - tref - execution") {
 	TEST_CASE_FIXTURE(api_fixture, "get_interpreter") {
 		// a bare formula, unlike a parsed spec, records no stream types in
 		// the io_context: they are written out
-		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau");
+		auto fm_r = tau_api::get_formula("always (o[t]:tau = i[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		auto maybe_i = tau_api::get_interpreter(fm_r.value());
 		CHECK(maybe_i.has_value());
-		auto spec_r = tau_api::get_spec("o[t]:tau = i[t]:tau.");
+		auto spec_r = tau_api::get_spec("always (o[t]:tau = i[t]:tau).");
 		REQUIRE(spec_r.has_value());
 		CHECK(tau_api::get_interpreter(spec_r.value()).has_value());
 	}
@@ -1703,7 +1709,7 @@ TEST_SUITE("Tau API - tref - argument guards") {
 	TEST_CASE_FIXTURE(api_fixture, "an interpreter is not built for a "
 			"specification with free variables") {
 		tau_spec<node_t> spec;
-		REQUIRE(spec.parse("o1[t] = x."));
+		REQUIRE(spec.parse("always o1[t] = x."));
 		auto i = tau_api::get_interpreter(spec);
 		CHECK(!i.has_value());
 		CHECK(report_has_code(i.report(), code::invalid_argument));
@@ -1712,13 +1718,13 @@ TEST_SUITE("Tau API - tref - argument guards") {
 	TEST_CASE_FIXTURE(api_fixture, "get_interpreter leaves the caller's "
 			"tau_spec as it was") {
 		tau_spec<node_t> spec;
-		REQUIRE(spec.parse("o1[t]:sbf = 0."));
+		REQUIRE(spec.parse("always o1[t]:sbf = 0."));
 		REQUIRE(tau_api::get_interpreter(spec).has_value());
 		// never built by the caller: no tree as written yet, and get()
 		// builds in the default mode, as for a spec never run
 		CHECK(spec.as_written() == nullptr);
 		tau_spec<node_t> fresh;
-		REQUIRE(fresh.parse("o1[t]:sbf = 0."));
+		REQUIRE(fresh.parse("always o1[t]:sbf = 0."));
 		auto built = spec.get();
 		auto expected = fresh.get();
 		REQUIRE(built.has_value());
