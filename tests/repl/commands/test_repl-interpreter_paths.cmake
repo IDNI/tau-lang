@@ -259,6 +259,54 @@ add_multiline_repl_test(interpreter_paths-clock_safety_update_after_guard_settle
 	"run 9 steps G (([t > 0] -> o1[t]:sbf = 1) && u[t] = i1[t] && u[0] = i1[0] && o2[t]:sbf = 0)."
 	"F." "F." "F." "F." "F." "F." "always o2[t]:sbf = 1."
 	"F." "F.")
+# A running part keeps its clock in the warm-up a revision starts, too: the
+# update, written at step 9, takes effect at step 10 and reads one step
+# back, so the revised specification first asks its always part whole at
+# step 11. Step 10 still asks the running [t = 10] at step 10, o3[10] = 1;
+# the update asks nothing of o5 there. No input is read at step 10.
+add_multiline_repl_test(interpreter_paths-clock_running_part_in_revision_warm_up
+	"Updated specification.*o3\\[10\\] := 1\n"
+	STDIN "run 12 steps always (u[t] = i1[t] && ([t = 10] -> o3[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nalways o5[t]:bv[1] = o5[t-1]:bv[1].\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o3\\[10\\] := 0|no update was performed")
+# The same for an alternative a revision keeps as its always body, with its
+# time constraints as written (always_split_pairs-revised_alternative_time_
+# constraints): the first update, written at step 1, takes effect at step 2,
+# and the part runs as (([t < 7] -> o1 = i2) && ([t > 5] -> o1 = 1)), else
+# ([t > 5] -> o1 = 1). The second update, written at step 5, takes effect at
+# step 6 and reads one step back. Step 6 asks the stronger alternative at
+# step 6, where [t < 7] still holds, so i2[6] is read (and i1[6] is not):
+# i2[6] = 1, and o1[6] = 1, which both alternatives ask. Read at step 7
+# alone, where [t < 7] no longer holds, it would leave o1[6] free.
+add_multiline_repl_test(interpreter_paths-clock_kept_alternative_in_revision_warm_up
+	"o1\\[5\\] := 0\n.*Updated specification.*o1\\[6\\] := 1\n.*o1\\[7\\] := 1\n.*o1\\[8\\] := 1\n"
+	STDIN "run 9 steps always (u[t] = i1[t] && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)).\\nF.\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nalways o5[t]:sbf = o5[t-1]:sbf.\\n0\\n1\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[6\\] := 0|no update was performed|No solution found|non-equation term")
+# An alternative whose own step reads a value the run did not keep is asked
+# at the later step alone, and never gives way to a weaker one.
+# The first update, written at step 1, takes effect at step 2; the part runs
+# as (([t < 8] -> o1 = i2[t-1]) && o1[t-1] = i3[t-1] && ([t > 5] -> o1 = 1)),
+# else ([t > 5] -> o1 = 1). The second update, written at step 5, takes
+# effect at step 6 and reads two steps back, so the revised specification is
+# asked whole from step 8. Step 6 is in the warm-up of the stronger
+# alternative (it reads one step back, before step 6) and does not read
+# i2[6]. At step 7, where [t < 8] holds and does not at step 8, the step 7 of
+# the stronger alternative reads i2[6], which no step read: step 7 asks the
+# stronger alternative at step 8 alone, which asks o1[7] = i3[7] = 1. Playing
+# the weaker alternative would leave o1[7] free. i2 and i3 come from a file,
+# so their values do not depend on the steps that read them; i1 is read at
+# steps 1, 3, 4, 5 and 8 only (rule 3 of lookback initialization, and the
+# warm-ups of both updates).
+set(_kept_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/kept_alternative_not_kept_value.in")
+file(WRITE "${_kept_alt_ones}" "1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n")
+add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_value_not_kept
+	"Updated specification.*Execution step: 7.*o1\\[7\\] := 1\n.*Execution step: 8.*o1\\[8\\] := 1\n"
+	"i2:sbf := in file(\"${_kept_alt_ones}\")."
+	"i3:sbf := in file(\"${_kept_alt_ones}\")."
+	"run 9 steps always (u[t] = i1[t] && ([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf)."
+	"always ([t > 3] -> o1[t]:sbf = 1)." "F." "F."
+	"always o5[t]:sbf = o5[t-2]:sbf." "F."
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[7\\] := 0|no update was performed"
+	REQUIRES hostfs)
 # Three clocks in one data-game run: the run's, an update's that takes
 # effect at step 3, and the next update's, at step 5. The first update asks
 # o3 = 0 at its steps 0 and 1 and 1 after, so at steps 3 and 4 and from step
