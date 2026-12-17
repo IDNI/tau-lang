@@ -1415,6 +1415,46 @@ TEST_SUITE("BfReducedDNF") {
 		// The disjoint version retains a bf_or (both paths kept)
 		CHECK( tau::get(res_disjoint).find_top(is<node_t, tau::bf_or>) );
 	}
+
+	// The odd-parity function of n variables, as its 2^(n-1) minterms.
+	// No two minterms differ in one literal and none subsumes another, so
+	// the reduction keeps every path: the paths of the coefficient 1 are
+	// merged one by one at the 2^n leaves of assign_and_reduce, and the
+	// result has exactly 2^(n-1) terms.
+	static std::string odd_parity_minterms(size_t n) {
+		std::string s;
+		for (size_t m = 0; m < (size_t{1} << n); ++m) {
+			if (std::popcount(m) % 2 == 0) continue;
+			if (!s.empty()) s += '|';
+			for (size_t k = 0; k < n; ++k) {
+				s += static_cast<char>('a' + k);
+				if (!(m >> k & 1)) s += '\'';
+			}
+		}
+		return s + " = 0.";
+	}
+	static size_t reduced_terms(const std::string& sample) {
+		tref fm = get_nso_rr(sample.c_str()).value().main->get();
+		tref bf = tau::get(fm)[0].first();
+		auto res_r = bf_reduced_dnf<node_t>(bf);
+		REQUIRE(res_r.has_value());
+		// the terms of an OR chain are one more than its ORs
+		return tau::get(res_r.value()).select_all(
+			is<node_t, tau::bf_or>).size() + 1;
+	}
+
+	// The cost is dominated by the work at each leaf (normalize_ba, to_dnf
+	// and reduce), not by merging the paths, so no timing tells the hashed
+	// merge from the scan at this size; the timeout only bounds the whole
+	// enumeration generously, and the term counts pin the result.
+	TEST_CASE("many paths of one coefficient are all kept"
+		* doctest::timeout(120))
+	{
+		CHECK( reduced_terms(odd_parity_minterms(8)) == 128 );
+	}
+	TEST_CASE("few paths of one coefficient are all kept") {
+		CHECK( reduced_terms(odd_parity_minterms(3)) == 4 );
+	}
 }
 
 TEST_SUITE("SyntacticFormulaSimplification") {
