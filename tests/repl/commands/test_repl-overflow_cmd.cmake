@@ -904,6 +904,17 @@ add_repl_test(overflow_cmd-review7_shift_of_a_shift_width
 add_repl_test(overflow_cmd-review7_cube_width
 	"overflow off. solve (x*x)*x = {27}:bv[6]"
 	"x := [{] 3 [}]:bv\\[2\\]" FAIL_REGEX "${_bad}" REQUIRES bv)
+# a known operand written twice counts twice in the bound of the search:
+# 2 W(x) = W(x) + 8 + 8 fits W(x) = 16 only, past 2 plus the width 8 of y
+# counted once
+add_repl_test(overflow_cmd-unique_width_known_operand_twice
+	"overflow off. sat x*x = (x*y:bv[8])*y:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+# control: written once, 2 W(x) = W(x) + 8 fits W(x) = 8, within either
+# bound
+add_repl_test(overflow_cmd-unique_width_known_operand_once
+	"overflow off. sat x*x = x*y:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
 # two free widths in one atom: the unique-width search does not run, only
 # the backward step types them
 add_repl_test(overflow_cmd-review7_backward_shift_two_variables
