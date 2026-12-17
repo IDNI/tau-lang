@@ -192,6 +192,33 @@ add_repl_test(normalize_cmd-recursive_defs_in_argument_position
 	"succ(int[0](1)) := int[1](1). succ(int[1](1)) := int[2](1). pred(int[t](1)) := int[t-1](1). add(int[0](1), x) := x. add(x, int[0](1)) := x. add(x, y) := add(pred(x), succ(y)). normalize add(int[3](1), int[10](1))"
 	"succ.*succ.*succ.*int")
 
+# A relative rule runs from the lowest index its steps back reach and no
+# initial condition takes. A fixed read past that index is a future state,
+# as for a rule with a fixed head, and a read of its own call at that index
+# never ends. Both were left unchecked, and the call printed unexpanded or
+# with the value read ahead.
+add_repl_test(normalize_cmd-relative_rule_reads_own_lowest_index
+	"f[n](x) := f[0](x). normalize f[0](x)"
+	"a relative recurrence rule reads its own fixed index" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-relative_rule_reads_future_of_other_relation
+	"g[1](x) := T. f[n](x) := g[1](x). normalize f[0](x)"
+	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-relative_rule_reads_past_initial_gap
+	"f[0](x) := F. f[2](x) := T. f[n](x) := f[2](x). normalize f[1](x)"
+	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
+# Reads the check keeps: an index the initial conditions take below the
+# lowest one, the lowest index of another relation, and the lowest index of
+# its own relation with a later index stepping down.
+add_repl_test(normalize_cmd-relative_rule_reads_initial_condition
+	"f[0](x) := T. f[1](x) := F. f[n](x) := f[1](x) || f[n-1](x). normalize f[3](x)"
+	": F")
+add_repl_test(normalize_cmd-relative_rule_reads_other_relation_at_lowest_index
+	"g[0](x) := T. f[n](x) := g[0](x). normalize f[0](x)"
+	": T")
+add_repl_test(normalize_cmd-relative_rule_reads_own_lowest_index_stepping_down
+	"g[n,0](x) := T. g[n,m](x) := g[0,m-1](x). normalize g[0,2](x)"
+	": T")
+
 # Fixpoint calls to FUNCTION recurrences. An offset-free call (`g(y)`) parses
 # as a wff reference, and is_functional_ref only matched exact signatures, so
 # the call was never reclassified into the rules' own bf world: no rule ever
