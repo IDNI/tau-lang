@@ -206,6 +206,7 @@ struct Trial {
 		for (Word c : f.linear)
 			shift = std::min(shift, unsigned(std::countr_zero(c)));
 		if (shift < width) {
+			// Even unmasked, (c >> shift) << shift restores c since only zero bits are lost.
 			for (auto& c : f.linear) c >>= shift;
 			if (rows.empty() || rows.back() != f.linear) rows.push_back(f.linear);
 		}
@@ -287,6 +288,7 @@ struct Trial {
 			axes.push_back(pivot);
 			auto i = pivot.variable;
 			used[i] = true;
+			// source is in rows. Column i stays fixed and we read (*source)[j] before updating it.
 			auto inv = inverse((*source)[i] >> pivot.shift, bits - pivot.shift);
 			for (size_t j = 0; j < ids.size(); ++j) {
 				if (used[j] || !(*source)[j]) continue;
