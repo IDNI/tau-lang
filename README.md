@@ -1248,14 +1248,14 @@ The limits of the engine:
 |--------|---------|
 | `spec-size-warn` | 0 (off) |
 | `max-revision-alts` | 0 (unlimited) |
-| `block-max-splits` | 0 (unlimited) |
-| `block-max-rounds` | 0 (unlimited) |
+| `block-max-splits` | 0 (unlimited). Has no effect. |
+| `block-max-rounds` | 0 (unlimited). Has no effect. |
 | `ba-decision-pins` | 4096 (0 = none) |
-| `cqe-max-clauses` | 0 (unlimited) |
+| `cqe-max-clauses` | 0 (unlimited). Has no effect. |
 | `lgrs-max-vars` | 8 |
 | `max-fixpoint-steps` | 500 |
 | `max-flag-search-steps` | 500 |
-| `block-squeeze-cap` | 0 (unlimited) |
+| `block-squeeze-cap` | 0 (unlimited). Has no effect. |
 | `max-def-passes` | 0 (unlimited) |
 | `max-enum-steps` | 0 (unlimited) |
 | `max-probe-steps` | 10000 |
@@ -3594,7 +3594,7 @@ The general options are the following:
 | -l, --license      | show the license                                        |
 | -v, --version      | show the version of the executable                      |
 | -V, --charvar      | char-as-variable short form (enabled by default)        |
-| -B, --preprocessing | master switch for BA-specific preprocessing passes, e.g. bv predicate blasting (disabled by default) |
+| -B, --preprocessing | master switch for BA-specific preprocessing passes, e.g. bv predicate blasting (disabled by default). Has no effect. |
 | -K, --ba-component-factoring | decide tau-algebra constants per support component (enabled by default) |
 | -S, --severity     | severity level (trace/debug/info/error); default `info` |
 | -I, --indenting    | indent formulas in output                               |
@@ -3637,14 +3637,14 @@ over the variable:
 | -a, --max-revision-alts       | cap the revision alternatives kept per specification part, dropping middle preference tiers (default 0; 0 = unlimited) |
 | -Z, --pwr-semantic            | enable the semantic (winning-region) fallback of the temporal pointwise revision (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
-| -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited) |
-| -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited) |
+| -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
+| -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
 | -N, --ba-decision-pins        | decided tau-algebra rows whose key tree is kept alive across the step sweep (default 4096; 0 = none) |
-| -Q, --cqe-max-clauses         | cap the DNF clauses complete quantifier elimination may distribute one scope into (default 0; 0 = unlimited) |
+| -Q, --cqe-max-clauses         | cap the DNF clauses complete quantifier elimination may distribute one scope into (default 0; 0 = unlimited). Has no effect. |
 | -g, --lgrs-max-vars           | hand a pure-equality bitvector system with more distinct variables than this to the solver instead of squeezing it per width and computing a ground solution algebraically, whose Boole expansion is exponential in them (default 8; 0 = unlimited) |
 | -f, --max-fixpoint-steps      | cap temporal-normalization fixpoint steps; a give-up reports an error, not a verdict (default 500; 0 = unlimited) |
 | -F, --max-flag-search-steps   | cap the eventual-flag search past the flag boundary; a give-up reports an error, not a verdict (default 500; 0 = unlimited) |
-| -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 0; 0 = unlimited) |
+| -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 0; 0 = unlimited). Has no effect. |
 | -P, --max-def-passes          | cap definition-expansion passes (default 0; 0 = unlimited)    |
 | -E, --max-enum-steps          | cap recurrence-relation enumeration steps (default 0; 0 = unlimited) |
 | -M, --max-probe-steps         | cap the untyped saturation probe over a residual recurrence reference (default 10000; 0 = unlimited) |
@@ -3656,7 +3656,7 @@ over the variable:
 | -j, --max-consistency-subsets | cap k-ary consistency subset checks per atom group in LTL(ABA) synthesis (default 4096; 0 = unlimited) |
 | -n, --max-cover-products      | cap the ABA oracle's mixed-type coverage expansion (default 256; 0 = unlimited) |
 | -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 2000; 0 = unlimited) |
-|     --normalize-timeout       | seconds the quantifier elimination of one normalization may take; a quantifier it leaves then makes the command answer UNKNOWN, naming the limit (default 0; 0 = no limit) |
+|     --normalize-timeout       | seconds one quantifier elimination may take, whoever asks for it (a normalization, `qelim`, the API); a quantifier a normalization is left with then makes the command answer UNKNOWN, naming the limit (default 0; 0 = no limit) |
 | -A, --cache-bound             | bound the string-keyed synthesis caches, FIFO eviction (default 4096; 0 = unbounded) |
 | -T, --ltl-timeout             | wall-clock cap in seconds on each `ltlsynt` call and each data game (default 60; 0 = no watchdog) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
@@ -3697,24 +3697,24 @@ over the variable:
 Beyond these, each Boolean algebra in the configured pack (`-DTAU_BAS=`, see
 "Selecting Boolean algebras" above) may declare CLI options of its own,
 addressed `--<ba>-<option>`, and present when that BA is part of the build. bv, for instance, declares `--bv-blasting` (bv's own
-predicate-blasting switch, enabled by default), `--bv-blastdepth` (cap
-blast-block re-entry nesting in anti-prenexing, 0 = unlimited),
+predicate-blasting switch, enabled by default. Has no effect.), `--bv-blastdepth` (cap
+blast-block re-entry nesting in anti-prenexing, 0 = unlimited. Has no effect.),
 `--bv-case-split` (bitvector case split of quantified variables tested
-against constants, enabled by default), `--bv-case-split-max-tests` (cap
+against constants, enabled by default. Has no effect.), `--bv-case-split-max-tests` (cap
 the constants a quantified bitvector variable may be tested against for the
-case split, 0 = unlimited), `--bv-case-split-max-growth` (cap the nodes the
+case split, 0 = unlimited. Has no effect.), `--bv-case-split-max-growth` (cap the nodes the
 case split may build, as a multiple of the formula it splits; 16 by default,
-0 = unlimited), `--bv-definitional-elimination` (eliminate
+0 = unlimited. Has no effect.), `--bv-definitional-elimination` (eliminate
 existentially quantified bitvector variables that a total definition in
-their scope determines, before the case split; on by default) with its
+their scope determines, before the case split; on by default. Has no effect.) with its
 caps `--bv-defelim-max-clauses`, `--bv-defelim-max-atoms`,
 `--bv-defelim-max-subset` and `--bv-defelim-max-rounds` (flattened clauses
 per conjunct, guard atoms per propositional check, clause-subset size and
 rounds per block; defaults 16, 18, 4 and 256, `0` = unlimited except for
-the atoms, which stop at 30), `--bv-quantifier-free-decision` (decide a
+the atoms, which stop at 30. Has no effect.), `--bv-quantifier-free-decision` (decide a
 closed bitvector formula whose binders are all of one kind quantifier-free,
 off by default), `--bv-blasting-max-nodes` (the BDD nodes one predicate
-blasting may build before it declines; 500000 by default, `0` = unlimited),
+blasting may build before it declines; 500000 by default, `0` = unlimited. Has no effect.),
 `--bv-bitblast-max-width` (the widest bitvector a question may hold to be
 decided on the bits of its values instead of by the solver; 16 by default,
 `0` leaves every question to the solver), `--bv-bitblast-max-nodes` (the BDD
@@ -3921,6 +3921,7 @@ REPL. It is on by default.
 * `preprocessing`: Can be on/off. Master switch for every BA-specific
 preprocessing pass, for example the predicate blasting of bv (see below).
 Off disables all of them, whatever their own setting. It is off by default.
+Has no effect.
 
 * `ba-component-factoring`: Can be on/off. Controls support-component
 factoring of the tau-algebra constant tests: a constant whose clauses share no
@@ -3960,17 +3961,17 @@ and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the value in force:
 
 * `block-max-splits`: per-block Boole-decomposition split budget in
-anti-prenexing. Unlimited by default.
+anti-prenexing. Unlimited by default. Has no effect.
 
 * `block-max-rounds`: anti-prenexing quantifier-block driver round cap.
-Unlimited by default.
+Unlimited by default. Has no effect.
 
 * `ba-decision-pins`: how many decided tau-algebra rows keep their key tree
 alive across the step sweep of the interpreter, oldest released first. 4096 by
 default. `0` disables the pinning (a raw count, not "unlimited").
 
 * `cqe-max-clauses`: cap on the DNF clauses complete quantifier elimination
-may distribute one scope into. Unlimited by default.
+may distribute one scope into. Unlimited by default. Has no effect.
 
 * `lgrs-max-vars`: above this many distinct variables, a partition of pure
 bitvector equalities goes to the solver. It is not squeezed per width and
@@ -3989,7 +3990,7 @@ boundary. Default 500, for the same reason as `max-fixpoint-steps`. A give-up
 is an error too, not an unsatisfiable verdict.
 
 * `block-squeeze-cap`: operand-set size above which block squeezing
-declines. Unlimited by default.
+declines. Unlimited by default. Has no effect.
 
 * `max-def-passes`: definition-expansion pass cap. Unlimited by default.
 
@@ -4049,10 +4050,12 @@ run keeps across steps. Each value a run commits shrinks the region, which
 grows with it. Past the cap the run stops tracking it, and new values come
 from the general solver. 2000 by default, 0 = unlimited.
 
-* `normalize-timeout`: seconds the quantifier elimination of one
-normalization may take. Past it the elimination stops with the formula it has
-reached. When that formula still holds a quantifier, the command answers
-UNKNOWN, naming the limit. 0 by default, 0 = no limit.
+* `normalize-timeout`: seconds one quantifier elimination may take, whoever
+asks for it: a normalization, `qelim` or the API. Past it the elimination
+stops with the formula it has reached. When the formula of a normalization
+still holds a quantifier, the command answers UNKNOWN, naming the limit;
+`qelim` and the API return the formula with a warning. 0 by default, 0 = no
+limit.
 
 * `cache-bound`: bound on the string-keyed synthesis caches, with FIFO
 eviction. 4096 by default. 0 = unbounded.
@@ -4174,29 +4177,31 @@ Each Boolean algebra in the pack can declare options of its own, named
 bv, for example, declares:
 
 * `bv-blasting`: its own predicate-blasting switch. On by default, but it
-works only while the master `preprocessing` above is also on.
+works only while the master `preprocessing` above is also on. Has no effect.
 * `bv-blastdepth`: blast-block re-entry nesting cap in anti-prenexing.
-Unlimited by default.
+Unlimited by default. Has no effect.
 * `bv-case-split`: the bitvector case split. A quantified bitvector variable
 that occurs only in comparisons against constants of its type is eliminated
 by one witness per cell those constants cut the domain into, before any
-quantifier block forms. On by default.
+quantifier block forms. On by default. Has no effect.
 * `bv-case-split-max-tests`: cap on the constants a quantified bitvector
 variable may be tested against for the case split. Unlimited by default.
+Has no effect.
 * `bv-case-split-max-growth`: cap on the nodes the case split may build, as a
 multiple of the formula it splits. Variables tested in one shared condition
 multiply each other's cells, so past the cap a variable is left to the rest
-of the pipeline. 16 by default, 0 = unlimited.
+of the pipeline. 16 by default, 0 = unlimited. Has no effect.
 * `bv-definitional-elimination`: substitute an existentially quantified
 bitvector variable that a total definition in its scope determines -- a bare
 equation, or clauses `D_i || x = c_i` whose guards cover every case -- where
 it is read, and drop its binder, before the case split. On by default.
+Has no effect.
 * `bv-defelim-max-clauses`, `bv-defelim-max-atoms`, `bv-defelim-max-subset`
-and `bv-defelim-max-rounds`: the caps of that elimination.
+and `bv-defelim-max-rounds`: the caps of that elimination. Has no effect.
 * `bv-quantifier-free-decision`: decide a closed bitvector formula whose
 binders are all of one kind without quantifiers. Off by default.
 * `bv-blasting-max-nodes`: the BDD nodes one predicate blasting may build
-before it declines. 500000 by default, 0 = unlimited.
+before it declines. 500000 by default, 0 = unlimited. Has no effect.
 * `bv-bitblast-max-width`: the widest bitvector a question may hold to be
 decided on its bits. 16 by default. 0 leaves every question to the solver.
 * `bv-bitblast-max-nodes`: the BDD budget, in nodes in use at once, of the

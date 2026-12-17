@@ -27,48 +27,48 @@ namespace idni::tau_lang {
 inline const option_set bv_option_set{ {
 	{ "bv-blasting", "bv", bool{ bv_blasting },
 		"enable bv predicate blasting (the global `preprocessing` switch "
-		"gates it too -- both must be on for bv to blast)" },
+		"gates it too -- both must be on for bv to blast) (no effect)" },
 	{ "bv-blastdepth", "bv", std::size_t{ max_blast_reentry_depth },
 		"cap blast-block re-entry nesting in anti-prenexing "
-		"(0 = unlimited)" },
+		"(0 = unlimited) (no effect)" },
 	{ "bv-case-split", "bv", bool{ bv_case_split },
 		"bitvector case split of quantified variables tested against "
-		"constants" },
+		"constants (no effect)" },
 	{ "bv-case-split-max-tests", "bv",
 		zero_is_unlimited_codec{}.to_value(bv_case_split_max_tests),
 		"cap the constants a quantified bitvector variable may be tested "
-		"against for the case split (0 = unlimited)" },
+		"against for the case split (0 = unlimited) (no effect)" },
 	{ "bv-case-split-max-growth", "bv",
 		zero_is_unlimited_codec{}.to_value(bv_case_split_max_growth),
 		"cap the nodes the case split may build, as a multiple of the "
-		"formula it splits (0 = unlimited)" },
+		"formula it splits (0 = unlimited) (no effect)" },
 	{ "bv-definitional-elimination", "bv",
 		bool{ bv_definitional_elimination },
 		"eliminate existentially quantified bitvector variables that a "
-		"total definition determines, before the case split" },
+		"total definition determines, before the case split (no effect)" },
 	{ "bv-defelim-max-clauses", "bv",
 		zero_is_unlimited_codec{}.to_value(bv_defelim_max_clauses),
 		"cap the clauses a conjunct is flattened into for the "
-		"definitional elimination (0 = unlimited)" },
+		"definitional elimination (0 = unlimited) (no effect)" },
 	{ "bv-defelim-max-atoms", "bv",
 		zero_is_unlimited_codec{}.to_value(bv_defelim_max_atoms),
 		"cap the guard atoms the definitional elimination brute-forces "
-		"over (at most 30, and 0 = 30)" },
+		"over (at most 30, and 0 = 30) (no effect)" },
 	{ "bv-defelim-max-subset", "bv",
 		zero_is_unlimited_codec{}.to_value(bv_defelim_max_subset),
 		"cap the clause-subset size searched for a total definition "
-		"(0 = unlimited)" },
+		"(0 = unlimited) (no effect)" },
 	{ "bv-defelim-max-rounds", "bv",
 		zero_is_unlimited_codec{}.to_value(bv_defelim_max_rounds),
 		"cap the definitional-elimination rounds per existential block "
-		"(0 = unlimited)" },
+		"(0 = unlimited) (no effect)" },
 	{ "bv-quantifier-free-decision", "bv",
 		bool{ bv_quantifier_free_decision },
 		"decide a closed bitvector formula whose binders are all of one "
 		"kind quantifier-free" },
 	{ "bv-blasting-max-nodes", "bv", std::size_t{ bv_blasting_max_nodes },
 		"cap the BDD nodes one bv predicate blasting may build before it "
-		"declines (0 = unlimited)" },
+		"declines (0 = unlimited) (no effect)" },
 	{ "bv-bitblast-max-width", "bv", std::size_t{ bv_bitblast_max_width },
 		"widest bit-vector a formula may hold to be decided on its bits "
 		"instead of by cvc5 (0 = always cvc5)" },

@@ -467,9 +467,11 @@ struct api {
 	 */
 	static void set_compile_build_timeout(size_t seconds);
 	/**
-	 * @brief Seconds the quantifier elimination of one normalization may
-	 * take (`anti_prenexing::time_limit_sec`); past it a quantifier it
-	 * leaves makes the command answer UNKNOWN. Default 0, 0 = no limit.
+	 * @brief Seconds one quantifier elimination may take, whoever asks for
+	 * it: a normalization, `qelim` or the API
+	 * (`anti_prenexing::time_limit_sec`). Past it a quantifier left makes
+	 * a normalization answer UNKNOWN, and `qelim` and the API return it
+	 * with a warning. Default 0, 0 = no limit.
 	 */
 	static void set_normalize_timeout(size_t seconds);
 	/**
@@ -1042,18 +1044,19 @@ struct api {
 	/// @copydoc normalize_formula(const std::string&)
 	static result<htref> normalize_formula(htref fm);
 
-	/// Push quantifiers inward (anti-prenex transformation).
-	/// Distributes ∀/∃ over ∧/∨ to reduce quantifier scope.
+	/// Push quantifiers inward and eliminate what can be eliminated
+	/// (anti-prenex transformation), after simplifying the formula.
 	static result<std::string> anti_prenex(const std::string& fm);
 	/// @copydoc anti_prenex(const std::string&)
 	static result<tref> anti_prenex(tref fm);
 	/// @copydoc anti_prenex(const std::string&)
 	static result<htref> anti_prenex(htref fm);
 
-	/// Eliminate quantifiers by applying anti-prenex followed by
-	/// quantifier resolution. All definitions are applied first and the
-	/// result simplified: simplifying first types the calls, and a typed
-	/// call no longer matches an untyped definition head.
+	/// Push quantifiers inward and eliminate what can be eliminated. All
+	/// definitions are applied first and the result simplified:
+	/// simplifying first types the calls, and a typed call no longer
+	/// matches an untyped definition head. A quantifier left is returned
+	/// in place, with a warning.
 	static result<std::string> eliminate_quantifiers(const std::string& fm);
 	/// @copydoc eliminate_quantifiers(const std::string&)
 	static result<tref> eliminate_quantifiers(tref fm);

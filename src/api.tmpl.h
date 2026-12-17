@@ -12,7 +12,7 @@
 
 #include "tau_tree_builders.h"
 #include "tau_options.h"
-#include "anti_prenex/foundations/ctx.h"
+#include "anti_prenex/anti_prenex.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "api"
@@ -1472,7 +1472,7 @@ result<tref> api<node>::anti_prenex(tref fm) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
 		TAU_TRY(auto simplified, simplify(fm));
-		TAU_TRY(auto a, tau_lang::anti_prenex<node>(simplified));
+		TAU_TRY(auto a, anti_prenexing::anti_prenex<node>(simplified));
 		r = a;
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -1493,9 +1493,9 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		}
 		TAU_TRY(auto expanded, apply_all_defs(fm));
 		TAU_TRY(auto applied, simplify(expanded));
-		applied = eliminate_functional_quantifiers<node>(applied);
-		TAU_TRY(auto prenexed, tau_lang::anti_prenex<node>(applied));
-		TAU_TRY(auto e, resolve_quantifiers<node>(prenexed));
+		TAU_TRY(auto e, anti_prenexing::anti_prenex<node>(applied));
+		if (tau::get(e).find_top(is_logical_or_functional_quant<node>))
+			r.warning("not every quantifier could be eliminated");
 		r = e;
 		DBG(assert(r.is_well_formed());)
 		return r;

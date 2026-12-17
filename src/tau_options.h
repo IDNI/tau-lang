@@ -103,15 +103,15 @@ inline const option_set tau_core_option_set{ {
 	{ "block-max-splits", "solver",
 		zero_is_unlimited_codec{}.to_value(block_boole_max_splits),
 		"cap per-block Boole-decomposition splits in anti-prenexing "
-		"(0 = unlimited)" },
+		"(0 = unlimited) (no effect)" },
 	{ "block-max-rounds", "solver",
 		zero_is_unlimited_codec{}.to_value(block_max_rounds),
 		"cap anti-prenexing quantifier-block driver rounds "
-		"(0 = unlimited)" },
+		"(0 = unlimited) (no effect)" },
 	{ "cqe-max-clauses", "solver",
 		zero_is_unlimited_codec{}.to_value(cqe_max_clauses),
 		"cap the DNF clauses complete quantifier elimination may "
-		"distribute one scope into (0 = unlimited)" },
+		"distribute one scope into (0 = unlimited) (no effect)" },
 	{ "lgrs-max-vars", "solver",
 		zero_is_unlimited_codec{}.to_value(lgrs_max_vars),
 		"hand a pure-equality bitvector system with more distinct "
@@ -125,7 +125,7 @@ inline const option_set tau_core_option_set{ {
 		"give-up reports an error, not a verdict (0 = unlimited)" },
 	{ "block-squeeze-cap", "solver", std::size_t{ block_squeeze_cap },
 		"skip block squeezing above this operand-set size "
-		"(0 = unlimited)" },
+		"(0 = unlimited) (no effect)" },
 	{ "max-def-passes", "solver", std::size_t{ max_def_passes },
 		"cap definition-expansion passes (0 = unlimited)" },
 	{ "max-probe-steps", "solver", std::size_t{ max_probe_steps },
@@ -140,9 +140,9 @@ inline const option_set tau_core_option_set{ {
 		"across steps (0 = unlimited)" },
 	{ "normalize-timeout", "solver",
 		std::size_t{ anti_prenexing::time_limit_sec },
-		"seconds the quantifier elimination of one normalization may "
-		"take; a quantifier it leaves then answers UNKNOWN "
-		"(0 = no limit)" },
+		"seconds one quantifier elimination may take, whoever asks for "
+		"it (a normalization, qelim, the API); a quantifier left then "
+		"makes a normalization answer UNKNOWN (0 = no limit)" },
 	{ "lean-decide-crosscheck", "solver", false,
 		"re-decide the lean constant tests through the full "
 		"normalization and report a disagreement" },
@@ -265,7 +265,7 @@ inline const option_set tau_core_option_set{ {
 		"sweep (<= 0 disables the growth-triggered sweeps)" },
 	// run
 	{ "preprocessing", "run", bool{ preprocessing },
-		"BA preprocessing, e.g. bv predicate blasting" },
+		"BA preprocessing, e.g. bv predicate blasting (no effect)" },
 	{ "pwr-semantic", "run", bool{ pwr_semantic_fallback },
 		"enable the semantic (winning-region) fallback of the temporal "
 		"pointwise revision" },
