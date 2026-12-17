@@ -3420,7 +3420,12 @@ assumes `F o1[t] != 0`.
 
 As can be seen, recurrence relations can also refer to other recurrence relations.
 The rule one must follow is that the `index` at the right-hand side of `:=` is not bigger
-than any `index` on the left. In addition, there must be no circular dependency among the
+than any `index` on the left. For a rule with a relative index, the index on the left is
+the lowest one the rule applies at: the first from which every step back stays at 0 or
+above and that no initial condition takes. With `f[0](x) := F`, the rule
+`f[n](x) := g[2](x)` is refused with "a recurrence relation depends on a future state",
+and `f[n](x) := f[0](x)` without the initial condition is refused with "a relative
+recurrence rule reads its own fixed index". In addition, there must be no circular dependency among the
 recurrence relation definitions in use at one index: `f[n]` may call `g[n-1]` while `g[n]`
 calls `f[n-1]`, but `f[n]` calling `g[n]` while `g[n]` calls `f[n]` has no normal form,
 and a call of it is refused with "definition expansion oscillates without reaching a
