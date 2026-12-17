@@ -1372,6 +1372,60 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	return names;
 }
 
+/** @internal @copydoc own_definition_heads @endinternal */
+template <NodeType node>
+std::vector<rr_sig> own_definition_heads(tref fm) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	std::vector<rr_sig> own;
+	if (!fm || !tau::get(fm).is(tau::spec)) return own;
+	for (tref d : tt(fm) | tau::definitions || tt::children || tt::refs)
+		if (tau::get(d).is(tau::rec_relation))
+			if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
+				own.push_back(get_rr_sig<node>(h));
+	return own;
+}
+
+/** @internal @copydoc registered_definitions_called @endinternal */
+template <NodeType node>
+rewriter::rules registered_definitions_called(tref fm,
+	const rewriter::rules& registered)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if (!fm || registered.empty()
+		|| !tau::get(fm).find_top(is<node, tau::ref>)) return {};
+	const bool spec = tau::get(fm).is(tau::spec);
+	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
+	if (!main || !(tau::get(main).is(tau::wff)
+		|| tau::get(main).is(tau::bf))) return {};
+	const std::vector<rr_sig> own = own_definition_heads<node>(fm);
+	std::vector<bool> joined(registered.size(), false);
+	std::set<rr_sig> seen;
+	trefs todo{ fm };
+	while (!todo.empty()) {
+		tref n = todo.back();
+		todo.pop_back();
+		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
+			const rr_sig sig = get_rr_sig<node>(call);
+			if (!seen.insert(sig).second || std::ranges::any_of(own,
+				[&](const rr_sig& h) { return defines_call(h, sig); }))
+					continue;
+			for (size_t i = 0; i < registered.size(); ++i) {
+				tref h = unwrap_to_ref<node>(registered[i].first->get());
+				if (joined[i] || !h
+					|| !defines_call(get_rr_sig<node>(h), sig)) continue;
+				joined[i] = true;
+				todo.push_back(registered[i].second->get());
+			}
+		}
+	}
+	rewriter::rules called;
+	for (size_t i = 0; i < registered.size(); ++i)
+		if (joined[i]) called.push_back(registered[i]);
+	return called;
+}
+
 /** @internal @copydoc free_variable_constants @endinternal */
 template <NodeType node>
 std::vector<std::string> free_variable_constants(const trefs& fms,

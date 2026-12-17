@@ -404,9 +404,19 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			it->second->reject(stream_pos(time_step));
 			return r;
 		}
+		// Before the closure check, which reads the definitions
+		// registered now. A value whose blocks were read by condition is
+		// kept as read: read again, its blocks would be decided free.
+		auto applied = by_condition.empty()
+			? r.merge_take(input_with_definitions(line, std::move(*cnst)))
+			: std::move(cnst);
+		if (!applied) {
+			it->second->reject(stream_pos(time_step));
+			return r;
+		}
 
 		tref wrapped_const = build_bf_ba_constant<node>(
-			cnst->first, type);
+			applied->first, type);
 		// A parsed value its type does not hold is refused, not read
 		// as a null.
 		if (!wrapped_const) {
@@ -6769,6 +6779,59 @@ result<bool> interpreter<node>::check_input_stream_types(
 		return check_stream_types(typed.value(), "the input");
 	}
 	return r.with_value(true);
+}
+
+/** @internal @copydoc interpreter::input_with_definitions @endinternal */
+template <NodeType node>
+result<typename node::constant_with_type>
+	interpreter<node>::input_with_definitions(const std::string& line,
+		typename node::constant_with_type c) const
+{
+	using tau = tree<node>;
+	result<typename node::constant_with_type> r;
+	if constexpr (pack_has_tau_ba_v<node>) {
+		tref main = node::ba::unpack_tau_ba(c.first);
+		if (registered_definitions.empty() || !main
+			|| !tau::get(main).find_top(is<node, tau::ref>))
+				return r.with_value(std::move(c));
+		// The value read again from its text, with its own definitions,
+		// which registered_definitions_called leaves to it. The line was
+		// read as a value already, and that reading reports what is wrong
+		// with it: a text that does not read again is kept as it was.
+		auto braced = split_braced_constant(line);
+		const std::string text = braced ? braced->first : line;
+		tau_spec<node> spec;
+		spec.no_implicit_always_warning();
+		if (!spec.parse(text)) return r.with_value(std::move(c));
+		auto read = spec.get();
+		if (!read.has_value() || !read.value())
+			return r.with_value(std::move(c));
+		tref root = read.value();
+		if (tau::get(root).is(tau::start)
+			&& tau::get(root).child_is(tau::spec))
+				root = tau::get(root).first();
+		const rewriter::rules called = registered_definitions_called<node>(
+			root, registered_definitions);
+		if (called.empty()) return r.with_value(std::move(c));
+		// Joined to the value as its definitions, an untyped registered
+		// head is typed with the calls, as a spec types its own
+		// definitions (join_registered_definitions).
+		tau_spec<node> with_called;
+		with_called.no_implicit_always_warning();
+		if (!with_called.parse(text)) return r.with_value(std::move(c));
+		for (const auto& [head, body] : called)
+			with_called.add(tau::get(tau::rec_relation, head->get(),
+				body->get()));
+		TAU_TRY(auto joined, with_called.get_nso_rr());
+		// An indexed definition reaches its base case only when the hooks
+		// fold the offset of each call (is_tau_closed).
+		use_hooks_guard<node> hooks_on(true);
+		TAU_TRY(tref applied, nso_rr_apply<node>(joined));
+		if (auto packed = node::ba::pack_tau_ba(applied))
+			return r.with_value(typename node::constant_with_type{
+				std::move(*packed), c.second });
+	}
+	return r.with_value(std::move(c));
 }
 
 /** @internal @copydoc interpreter::input_definitions_at_the_values @endinternal */

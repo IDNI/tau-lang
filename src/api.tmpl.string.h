@@ -839,7 +839,12 @@ result<std::map<stream_at, std::string>> api<node>::step(
 			}
 			if (!r.merge_take(i.check_input_stream_types(input_value,
 				type_id))) return r;
-			tref c = build_bf_ba_constant<node>(cnst.value().first, type_id);
+			// the definitions the interpreter was built with, as a
+			// revision reads them (interpreter::input_with_definitions)
+			auto applied = r.merge_take(i.input_with_definitions(
+				input_value, std::move(cnst.value())));
+			if (!applied) return r;
+			tref c = build_bf_ba_constant<node>(applied->first, type_id);
 			// A parsed value its type does not hold is refused, not
 			// read as a null.
 			if (!c) return not_a_value_of_type<node>(r, type_id);
@@ -913,11 +918,18 @@ result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle,
 }
 
 template <NodeType node>
-bool api<node>::has_free_revision(const std::string& psi, result<bool>& r) {
+bool api<node>::has_free_revision(const interpreter<node>& i,
+	const std::string& psi, result<bool>& r)
+{
 	// As written: get_formula folds `x = x` to T before plan_update looks.
 	auto written = parse_as_written(psi, false);
 	if (!written.has_value() || !written.value()) return false;
-	const auto names = spec_free_variables<node>(written.value());
+	// the bodies the revision is applied with (revision_with_definitions),
+	// not those registered since the interpreter was built
+	std::vector<std::pair<tref, tref>> defs;
+	for (const auto& [head, body] : i.registered_definitions)
+		defs.emplace_back(head->get(), body->get());
+	const auto names = spec_free_variable_names<node>(written.value(), defs);
 	if (names.empty()) return false;
 	// as plan_update rejects it: no candidate accepts the revision
 	r.warning(spec_free_variables_message(names)
@@ -961,7 +973,7 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 		// a parse error first, as the contract says; then the free
 		// variables of the revision as written
 		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false));
-		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
+		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.can_extend(formula));
 		if (!verdict) return r;
@@ -976,7 +988,7 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 		// a parse error first, as the contract says; then the free
 		// variables of the revision as written
 		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false));
-		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
+		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
 		warn_implicit_always<node>(formula, r);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.update(formula));
