@@ -969,6 +969,41 @@ TEST_SUITE("BDD ex/all quantification") {
 		CHECK((bdd::bdd_all(xy, v, o) == bdd::F));
 	}
 
+	// The quantified variable's node is reached from several parents (the
+	// node of z is shared by both b nodes). Eliminating it is memoized now;
+	// the answer must be the same as for a tree without sharing, also when
+	// the persistent memo is asked a second time.
+	TEST_CASE("bdd_all/bdd_ex over a variable node shared by several parents") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		tref ta = tau::trim(tau::get("a", opts).value_or(nullptr));
+		tref tb = tau::trim(tau::get("b", opts).value_or(nullptr));
+		tref tz = tau::trim(tau::get("z", opts).value_or(nullptr));
+		bdd::order o {{ta, 0}, {tb, 1}, {tz, 2}};
+		bdd::ref f = bdd::build_bdd(tau::get(
+			"a&(b|z)|a'&(b'|z')", opts).value_or(nullptr), o);
+		trefs v {tz};
+		// all z f == ab | a'b'  and  ex z f == 1
+		bdd::ref xnor = bdd::build_bdd(tau::get(
+			"a&b|a'&b'", opts).value_or(nullptr), o);
+		for (int i = 0; i < 2; ++i) {
+			CHECK((bdd::bdd_all(f, v, o) == xnor));
+			CHECK((bdd::bdd_ex(f, v, o) == bdd::T));
+		}
+		// control: a quantifier above the shared node
+		trefs w {tb};
+		bdd::ref az = bdd::build_bdd(tau::get(
+			"a&z|a'&z'", opts).value_or(nullptr), o);
+		// ex b f == a(1)|a'(1) == 1; all b f == az | a'z'
+		CHECK((bdd::bdd_ex(f, w, o) == bdd::T));
+		CHECK((bdd::bdd_all(f, w, o) == az));
+	}
+
 	// TT1-24: the handle wrappers below had zero coverage (which is how
 	// TT1-4's uncompilable convert_to_handle survived).
 	TEST_CASE("convert_to_tau_node registers a mapping convert_to_handle finds") {
