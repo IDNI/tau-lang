@@ -443,8 +443,11 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 *
 	 * Distinct from `parse` failing, which cannot tell the two apart; the REPL
 	 * keeps reading on truncation and stops on a genuine syntax error.
+	 * A literal of the grammar is complete, so it is not handed to the
+	 * parser, which keeps the tree of every text it reads.
 	 */
 	static bool literal_incomplete(const std::string& src) {
+		if (split_bv_literal(src)) return false;
 		auto result = bitvector_parser::instance()
 			.parse(src.c_str(), src.size());
 		return !result.found && result.parse_error.at_eof();
