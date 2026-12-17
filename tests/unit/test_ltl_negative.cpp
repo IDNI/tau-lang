@@ -388,6 +388,9 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(at("sat x.1 = 0", 6).empty());
 		CHECK(at("sat x.(a) = 0", 6).empty());
 		CHECK(at("sat x..a = 0", 7).empty());
+		// a '(' after a definition starts its main formula
+		CHECK(at("sat f(x):=x.(f(y))", 12).starts_with(
+			"the '.' at 1:12 ends no command"));
 	}
 
 	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {
