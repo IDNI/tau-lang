@@ -63,6 +63,15 @@ struct messages {
 		= "depends on the value of an uninterpreted constant it reads "
 		  "together with streams; this condition on the constant is not "
 		  "supported yet";
+	static constexpr sv formula_and_program_set_do_not_combine
+		= "A formula of type tau and a set of programs do not combine: "
+		  "put braces around the formula, as in {{A}}, to make it a set "
+		  "of programs";
+	static constexpr sv no_variable_holds_a_program_set
+		= "No variable or stream holds a set of programs";
+	static constexpr sv program_set_is_no_specification
+		= "A set of programs is no specification to decide or run; ask "
+		  "whether it is empty with sat E != 0";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv built_value_failed_its_check = "The value the "
@@ -72,6 +81,9 @@ struct messages {
 		"solver built does not satisfy the formula when checked; it is "
 		"not given";
 	static constexpr sv invalid_arguments = "Invalid argument(s)";
+	static constexpr sv far_run_rebuild_failed = "the run stops: a "
+		"specification part that ran without unrolling its far steps "
+		"gave up at this step, and the part could not be built in full";
 	static constexpr sv normalization_failed = "Normalization failed";
 	static constexpr sv failed_to_apply_definitions
 		= "Failed to apply definitions";
@@ -539,6 +551,36 @@ inline void demote_errors_with_code(report& rep, code c) {
 	}
 	while (!open.empty()) out.pop_node(), open.pop_back();
 	rep = std::move(out);
+}
+
+/// @brief Appends node @p i of @p rep to @p out at the top level, with its
+/// tag, message, value, attrs and printed mark, and none of its children.
+/// An error or warning prints flat either way, so the line it prints is
+/// the one it printed in @p rep.
+/// @param out The report that takes the node; it has no open scope.
+/// @param rep The report holding the node.
+/// @param i The index of the node in @p rep.
+inline void append_node_alone(report& out, const report& rep, size_t i) {
+	const auto& n = rep.nodes()[i];
+	auto key_of = [&](idni::int_t k) {
+		return k < 0 ? out.intern_dynamic(rep.str(k)) : k;
+	};
+	const auto& attrs = rep.attrs();
+	std::vector<diag::attr_in> extra;
+	for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
+		const attr& at = attrs[a];
+		if (idni::parser_strings::is_text_label(at.key))
+			extra.emplace_back(at.key, rep.str(
+				static_cast<idni::int_t>(at.value)));
+		else {
+			diag::attr_in in(at);
+			in.key = key_of(at.key);
+			extra.push_back(in);
+		}
+	}
+	out.push_node(n.tag, key_of(n.key), n.value, extra);
+	out.nodes().back().printed = n.printed;
+	out.pop_node();
 }
 
 /// @brief Appends the report of a candidate that lost a search to @p r,

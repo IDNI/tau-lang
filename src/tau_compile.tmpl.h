@@ -825,15 +825,24 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 {
 	using tau = tree<Node>;
 	result<ltl_aba_solution<Node>> r;
-	// the values of the constants are chosen from the text `run` chooses
-	// them from (make_interpreter)
-	constant_choice_text_scope<Node> choice_text(fm);
-	// A program-set expression is played as its compiled specification,
-	// whose hidden prediction and selector streams are registered as
-	// `run` registers them: outputs a program never prints
-	// (is_excluded_output).
+	// A term of type tau is the formula it stands for. A set of programs
+	// is played as its compiled specification, whose hidden prediction and
+	// selector streams are registered as `run` registers them: outputs a
+	// program never prints (is_excluded_output).
 	bool hidden_streams = false;
+	if (tau::get(fm).is(tau::bf)
+		&& is_tau_type<Node>(tau::get(fm).get_ba_type()))
+	{
+		TAU_TRY(tref f, formula_of_tau_term<Node>(fm));
+		fm = resolve_io_vars<Node>(
+			*definitions<Node>::instance().get_io_context(), f);
+	}
+	// the values of the constants are chosen from the text `run` chooses
+	// them from (make_interpreter, which also reads a term of type tau as
+	// its formula first)
+	constant_choice_text_scope<Node> choice_text(fm);
 	if (tau::get(fm).is(tau::bf)) {
+		TAU_TRY_VOID(program_set_as_specification<Node>(fm));
 		TAU_TRY(auto expr, program_set_of_term<Node>(fm));
 		TAU_TRY(auto compiled, compile_program_set<Node>(expr));
 		auto& gctx = *definitions<Node>::instance().get_io_context();
@@ -860,17 +869,16 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	// the hidden 0/1 streams in the carrier the spec's types name, as in
 	// the run (make_interpreter)
 	bool_carrier_scope<Node> carrier(fm);
-	if (tau::get(fm).find_top(is_uconst<Node>)) {
-		// A block that reads a constant keeps it out of reach of the
-		// values put in below, so its requirement could break: `run`
-		// refuses it too (block_left_reading_constant).
-		if (tref block = block_left_reading_constant<Node>(fm))
-			return r.with_error(code::unsupported_operation, "a `{ }` "
-				"block of the spec reads an uninterpreted constant whose "
-				"condition is not given, so no value of the constant is "
-				"known to keep the block's requirement",
-				{{label::value, truncate_for_message(
-					tau::get(block).to_str())}});
+	// A `{ }` block left reading a constant (block_left_reading_constant)
+	// takes the value of the constant as `run` gives it: the game reads the
+	// condition the block places on the constant, and the value is put
+	// into the block too (make_interpreter).
+	const bool in_block = block_left_reading_constant<Node>(fm) != nullptr;
+	auto reads_constants = [&](tref f) {
+		return tau::get(f).find_top(is_uconst<Node>)
+			|| (in_block && block_reading_constant<Node>(f));
+	};
+	if (reads_constants(fm)) {
 		// The values `run` plays the spec with: chosen once, before the
 		// first step, from those the game is won for.
 		auto cond_r = ltl_constants_condition<Node>(fm);
@@ -889,7 +897,7 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 			r.append(std::move(rep));
 		}
 		auto values = r.merge_take(choose_constant_values<Node>(cond,
-			constants_of<Node>(fm)));
+			in_block ? constants_deep<Node>(fm) : constants_of<Node>(fm)));
 		if (!values) return r;
 		subtree_map<Node, tref> put;
 		std::string chosen;
@@ -899,9 +907,10 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 				+ tau::get(c->get()).to_str() + " := "
 				+ tau::get(v->get()).to_str();
 		}
-		fm = rewriter::replace<Node>(fm, put);
+		fm = in_block ? read_chosen_constants_deep<Node>(fm, put)
+			: rewriter::replace<Node>(fm, put);
 		// choose_constant_values gives every constant a value
-		if (tau::get(fm).find_top(is_uconst<Node>))
+		if (reads_constants(fm))
 			return r.with_error(code::internal_error, "an uninterpreted "
 				"constant of the spec got no value before the first step");
 		r.warning("the table plays the spec with the values chosen for "

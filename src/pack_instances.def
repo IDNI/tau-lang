@@ -217,7 +217,7 @@ TAU_PACK_INST(198, 6910, idni::char_class_fns<char> idni::predefined_char_classe
 TAU_PACK_INST(199, 6826, idni::diagnostics::result<long const*> idni::tau_lang::pointwise_revision_temporal<idni::tau_lang::tau_pack::node_t>(long const*, long const*, int))
 TAU_PACK_INST(200, 6791, long const* idni::tau_lang::squeeze_positives<idni::tau_lang::node<idni::tau_lang::Bool>>(long const*, unsigned long))
 TAU_PACK_INST(201, 6791, long const* idni::tau_lang::squeeze_positives<idni::tau_lang::tau_pack::node_t>(long const*, unsigned long))
-TAU_PACK_INST(202, 6778, idni::diagnostics::result<long const*> idni::tau_lang::transform_ctn_to_streams<idni::tau_lang::tau_pack::node_t>(long const*, long const*&, long const*&, int, int, bool))
+TAU_PACK_INST(202, 6778, idni::diagnostics::result<long const*> idni::tau_lang::transform_ctn_to_streams<idni::tau_lang::tau_pack::node_t>(long const*, long const*&, long const*&, int, int, bool, std::vector<long const*, std::allocator<long const*>>*))
 TAU_PACK_INST(203, 6771, idni::diagnostics::result<bool> idni::tau_lang::is_non_temp_nso_unsat<idni::tau_lang::tau_pack::node_t>(long const*))
 TAU_PACK_INST(204, 6765, idni::diagnostics::result<bool> idni::tau_lang::is_valid<idni::tau_lang::node<idni::tau_lang::Bool>>(idni::tau_lang::rr<idni::tau_lang::node<idni::tau_lang::Bool>> const&))
 TAU_PACK_INST(205, 6765, idni::diagnostics::result<bool> idni::tau_lang::is_valid<idni::tau_lang::tau_pack::node_t>(idni::tau_lang::rr<idni::tau_lang::tau_pack::node_t> const&))

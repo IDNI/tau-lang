@@ -951,16 +951,16 @@ add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
 # A definition that reads an input inside a block makes the block's
 # complement a set of programs over inputs. No program forces G(i1 = c), for
 # any c: the complement is nonempty at every value, shown with the constant
-# an input fixed at step 0 in the compiled term. T, never the wrong F of the
-# trace negation, nor the refusal.
+# an input fixed at step 0 in the compiled term. T, never the F of the
+# negation of the formula, nor the refusal.
 add_repl_test(sat_cmd-block_condition_definition_reads_an_input
-	"sat <:c>:sbf = 0 && {p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf)}:tau' != 0"
+	"sat <:c>:sbf = 0 && { {p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf)}:tau }' != 0"
 	"%[0-9]+: T[\r\n]"
 	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
 # The same complement written without a definition.
 add_repl_test(sat_cmd-block_condition_complement_over_inputs_every_value
-	"sat <:c>:sbf = 0 && {G(i1[t]:sbf = <:c>:sbf)}:tau' != 0"
+	"sat <:c>:sbf = 0 && { {G(i1[t]:sbf = <:c>:sbf)}:tau }' != 0"
 	"%[0-9]+: T[\r\n]"
 	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
@@ -968,7 +968,7 @@ add_repl_test(sat_cmd-block_condition_complement_over_inputs_every_value
 # G(i1 & c = 0) holds on every trace) has no condition over sbf: F or the
 # refusal, never T.
 add_repl_test(sat_cmd-block_condition_complement_over_inputs_some_values
-	"sat <:c>:sbf = 0 && {G(i1[t]:sbf & <:c>:sbf = 0)}:tau' != 0"
+	"sat <:c>:sbf = 0 && { {G(i1[t]:sbf & <:c>:sbf = 0)}:tau }' != 0"
 	"%[0-9]+: F[\r\n]|UNKNOWN|depends on the value|not supported yet"
 	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
 # A semantic negation in a block that reads the constant is one truth value
@@ -1013,7 +1013,7 @@ add_repl_test(sat_cmd-block_condition_semantic_negation_finite_named
 # A complement over inputs whose set holds a semantic negation reads the
 # constant afresh there: the refusal names that set.
 add_repl_test(sat_cmd-block_condition_term_literal_branches_named
-	"fragment ctl_star. sat <:c>:sbf = 0 && {G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf))}:tau' != 0"
+	"fragment ctl_star. sat <:c>:sbf = 0 && { {G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf))}:tau }' != 0"
 	"a set of its term over inputs holds a path quantifier or a semantic negation"
 	FAIL_REGEX "Assert|Abort|Segmentation"
 	REQUIRES ltlsynt sbf)

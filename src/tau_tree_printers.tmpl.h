@@ -1057,16 +1057,27 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case offset:            if (pnt == io_var) out("[");
 						break;
 			case ba_constant: {
+				// A set of programs prints without its type name: the
+				// braces around a closed term of type tau make one
+				// (program_set_type.h). One the operators built has no
+				// source and prints as its set expression.
+				const bool program_set = is_program_set_type<node>(
+					t.get_ba_type());
+				tref src = tt(ref) | source | tt::ref;
+				if (program_set && !src) {
+					out(*tau::get(ref).get_ba_constant_shared());
+					type_end = written;
+					break;
+				}
 				out("{ ");
-				if (tref src = tt(ref) | source | tt::ref; src)
-					out(tau::get(src).get_string());
+				if (src) out(tau::get(src).get_string());
 				else out(*tau::get(ref).get_ba_constant_shared());
 				out(" }");
 				// A constant inference has not typed yet (the body of a
 				// stored definition) prints as written: `:untyped` does
 				// not read back.
 				if (const size_t ty = t.get_ba_type();
-					is_untyped<node>(ty)) {}
+					is_untyped<node>(ty) || program_set) {}
 				else if (tref ba_type_tree =
 					ba_types<node>::type_tree_or_null(ty); ba_type_tree)
 						out(tau::get(ba_type_tree));
@@ -1632,8 +1643,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				if (!pretty_printer_all_types && in_cast == 0) break;
 				if (in_cast == 0 && !atom_typed.empty()
 					&& atom_typed.back()) break;
+				// The type of the sets of programs has no name in the
+				// language: a 0 or 1 of it takes it from the set it is
+				// compared with.
 				const size_t ty = t.get_ba_type();
-				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty))
+				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty)
+					|| is_program_set_type<node>(ty))
 					break;
 				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
 					out(get(type_tree));
