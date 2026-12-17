@@ -3938,8 +3938,20 @@ before the first step, from those the game is won for, prints them
 The values are chosen with the conditions of the blocks of the
 specification in them: `run` of a specification with
 `{ <:c>:bv[8] != {0}:bv[8] }:tau != 0` gives `<:c>` the least value other
-than 0, `{ 1 }:bv[8]` (over `sbf` the same block leaves no least value,
-and the run is refused). A run reads its inputs and updates at the values
+than 0, `{ 1 }:bv[8]`. Over `sbf` and `tau`, whose values have no order
+of their own, a constant takes its type's zero when the conditions allow
+it, else the least value they allow in a fixed order that reads only the
+conditions: the atoms of the type's constants in them (for `sbf`, their
+variables, by name) cut the values into the rows of a truth table, and a
+value that leaves out the first row where two values differ comes first.
+Over `sbf` this is the canonical order of its values, so
+`<:c>:sbf != 0 && <:c> != {a}:sbf` gives `<:c> := { a' }:sbf` in every
+session, and the same block over `sbf` gives 1. When no value made of those rows
+is allowed, each row is cut in two by a new atom (`x1` when the
+conditions name no atom: `<:c>:sbf != 0 && <:c> != 1` gives `x1'`).
+The search reads the rows a block at a time and has no cap on the
+atoms: the command's time and memory limits bound it. A run reads its inputs
+and updates at the values
 it has chosen, each constant of the specification at its value, one that
 no part of it constrains at its type's default. A constant that only the
 text of the run names, because normalization folded it out of the
