@@ -971,3 +971,11 @@ add_repl_test(run_cmd-one_solve_per_part
 	"set benchmarks true. run 1 step (o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16])"
 	"produce_step_solution:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update")
+
+# A part with several alternatives, as an update leaves it, is solved once a
+# step too: the step provider takes the first alternative it solves, and
+# nothing probes the alternatives before it.
+add_multiline_repl_test(run_cmd-one_solve_per_part_with_alternatives
+	"u\\[1\\] *:= always o1\\[t\\]:sbf i3\\[t-2\\]:sbf = 0.*Execution step: 4.*produce_step_solution"
+	STDIN "set benchmarks true\\nrun 5 steps u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf.\\nF.\\n1\\no1[t]:sbf & i3[t-2]:sbf = 0.\\n1\\n1\\n0\\n1\\n0\\nF.\\n1\\n0\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives|no alternative of the specification part" REQUIRES sbf)
