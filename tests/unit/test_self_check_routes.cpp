@@ -109,8 +109,11 @@ TEST_SUITE("self-check of every route") {
 	// warning that the self-check did not run. The data game decides it
 	// now: it chooses the constant (`<:c> = 0`) and its strategy is the
 	// program the self-check runs. The T stands, checked, and is never a
-	// contradiction; sat gives the same T.
-	TEST_CASE("a quantifier over a constant under F is decided and checked") {
+	// contradiction; sat gives the same T. The data game takes its arena
+	// from ltlsynt: without it, the next case holds.
+	TEST_CASE("a quantifier over a constant under F is decided and checked"
+		* doctest::skip(!ltlsynt_available()))
+	{
 		const std::string text = "F(o153[t]:bv[1] = 1 && "
 			"all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))";
 		auto fm = api<node_t>::get_formula(text);
@@ -126,6 +129,34 @@ TEST_SUITE("self-check of every route") {
 			CHECK(r.value());
 			CHECK(rep.find("self_check_reads") != std::string::npos);
 			CHECK(rep.find(unchecked) == std::string::npos);
+			CHECK(rep.find("contradicts itself") == std::string::npos);
+		}
+	}
+
+	// Without ltlsynt the data game has no arena, and the formula above is
+	// decided by its satisfiability. `run` cannot choose the constant
+	// before the first step, so the check cannot build the program: that
+	// is no contradiction of a right T, which stands with a warning that
+	// the self-check did not run.
+	TEST_CASE("without ltlsynt the sat fallback keeps its T unchecked"
+		* doctest::skip(ltlsynt_available()))
+	{
+		const std::string text = "F(o154[t]:bv[1] = 1 && "
+			"all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))";
+		auto fm = api<node_t>::get_formula(text);
+		REQUIRE(fm.has_value());
+		const std::string unchecked = "the self-check did not run, so the "
+			"verdict is not checked: the verdict is the satisfiability of "
+			"a specification that reads no input";
+		for (const bool realizable : { true, false }) {
+			CAPTURE(realizable);
+			auto r = realizable ? api<node_t>::realizable(fm.value())
+				: api<node_t>::sat(fm.value());
+			const std::string rep = report_of(r.report());
+			INFO(rep);
+			REQUIRE(r.has_value());
+			CHECK(r.value());
+			CHECK(rep.find(unchecked) != std::string::npos);
 			CHECK(rep.find("contradicts itself") == std::string::npos);
 		}
 	}
