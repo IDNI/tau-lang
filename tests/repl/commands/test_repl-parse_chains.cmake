@@ -1,0 +1,51 @@
+#
+# A chain of one binary operator without parentheses, `a && b && c`, was
+# ambiguous for the parser: every bracketing of it was a reading, so the work
+# of the parse grew faster than the square of the length of the chain (400
+# conjuncts took about 30 s, where parenthesised they took 3 s). The parser
+# picks the one bracketing that groups to the right, so the grammar now
+# states that one: the left operand of a connective, or of | ^ &, is not a
+# chain of the same operator. The answers do not change.
+#
+# The timed cases have a TIMEOUT far above the time of the parse: it is
+# enforced only in an optimized build, and it fails the case when the
+# length of the chain makes the parse take the time it took.
+#
+
+include(add_repl_test)
+
+# chain(<out> <count> <separator> <term>): <count> copies of <term> joined by
+# <separator>.
+function(chain out count separator term)
+	set(_terms)
+	foreach(_i RANGE 1 ${count})
+		list(APPEND _terms "${term}")
+	endforeach()
+	list(JOIN _terms "${separator}" _chain)
+	set(${out} "${_chain}" PARENT_SCOPE)
+endfunction()
+
+chain(_and 800 " && " "x:sbf = 0")
+add_repl_test(parse_chains-and_chain "sat ${_and}" "%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 120)
+chain(_or 800 " || " "x:sbf = 0")
+add_repl_test(parse_chains-or_chain "sat ${_or}" "%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 120)
+chain(_bf_or 800 " | " "x:sbf")
+add_repl_test(parse_chains-bf_or_chain "sat ${_bf_or} = 0" "%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 120)
+
+# The bracketing of a chain is the same as before. An implication is not
+# associative: F -> F -> F is F -> (F -> F), which holds, where
+# (F -> F) -> F does not. F <- T <- F is F <- (T <- F), which fails.
+add_repl_test(parse_chains-imply_groups_right "sat F -> F -> F" "%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "%[0-9]+: F")
+add_repl_test(parse_chains-rimply_groups_right "sat F <- T <- F" "%1: F[\r\n]"
+	NO_TRACE FAIL_REGEX "%[0-9]+: T")
+# A chain beside another connective keeps its precedence and its answer.
+add_repl_test(parse_chains-mixed_connectives
+	"sat x:sbf = 0 && x = 0 || x != 0 && x != 0 -> x = 0 && x = 0 && x = 0"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%[0-9]+: F")
+add_repl_test(parse_chains-short_chain_control
+	"sat x:sbf = 0 && x:sbf != 0 && x:sbf = 0" "%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: T")
