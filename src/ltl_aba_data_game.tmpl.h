@@ -101,7 +101,7 @@ static inline bool data_game_gave_no_arena(const report& rep) {
 // Builds the arena of `game` over `atoms`. A game that breaks an invariant
 // of the games ltlsynt prints (a parity acceptance, a start at an
 // environment vertex, env and sys moves that alternate, labels that read
-// their owner's propositions) is no arena: the result is an internal error
+// the propositions of their player) is no arena: the result is an internal error
 // that names the invariant and the vertices it fails at.
 template <NodeType node>
 static result<void> build_data_arena(data_arena<node>& a,
@@ -124,7 +124,7 @@ static result<void> build_data_arena(data_arena<node>& a,
 		return fail("its acceptance is not a parity condition for any "
 			"order of its colours");
 	if (game.player.size() != game.num_states)
-		return fail("it gives an owner to " + std::to_string(game.player.size())
+		return fail("it gives a player to " + std::to_string(game.player.size())
 			+ " vertices of " + std::to_string(game.num_states));
 	if (game.init >= game.num_states)
 		return fail("its initial vertex " + std::to_string(game.init)
@@ -148,25 +148,25 @@ static result<void> build_data_arena(data_arena<node>& a,
 	a.v[sys_sink] = { 0, 1, chooser::none, { { tau::_T(), sys_sink, false } } };
 	a.v[env_sink] = { 0, 0, chooser::none, { { tau::_T(), env_sink, false } } };
 	for (size_t q = 0; q < n; ++q) {
-		const int owner = game.player[q] == 1 ? 1 : 0;
-		a.v[q].owner = owner;
+		const int side = game.player[q] == 1 ? 1 : 0;
+		a.v[q].owner = side;
 		a.v[q].priority = prio(game.state_color[q], game.state_priority[q]);
-		a.v[q].picks = owner ? chooser::outputs : chooser::inputs;
-		const bool shift = owner == 1;
+		a.v[q].picks = side ? chooser::outputs : chooser::inputs;
+		const bool shift = side == 1;
 		tref covered = tau::_F();
 		for (size_t j = 0; j < game.trans[q].size(); ++j) {
 			const auto& [guard, next, color] = game.trans[q][j];
 			const std::string move = "the move from "
-				+ std::string(owner ? "sys" : "env") + " vertex "
+				+ std::string(side ? "sys" : "env") + " vertex "
 				+ std::to_string(q) + " to vertex " + std::to_string(next);
 			if (next >= n)
 				return fail(move + " leads to no vertex of the " +
 					std::to_string(n) + " it has");
 			// The step shift assumes env and sys alternate; a move to a
-			// vertex of the same owner would read a step before step 0.
-			if ((game.player[next] == 1 ? 1 : 0) == owner)
+			// vertex of the same player would read a step before step 0.
+			if ((game.player[next] == 1 ? 1 : 0) == side)
 				return fail("env and sys do not alternate: " + move
-					+ ", both of the " + (owner ? "sys" : "env")
+					+ ", both of the " + (side ? "sys" : "env")
 					+ " player");
 			auto cubes = hoa_label::to_dnf(guard);
 			if (!cubes)
@@ -176,7 +176,7 @@ static result<void> build_data_arena(data_arena<node>& a,
 			for (const auto& c : *cubes) {
 				tref conj = tau::_T();
 				for (const auto& l : c) {
-					// a label reads its owner's props only
+					// a label reads the props of its player only
 					if (l.ap >= atom_of.size()
 						|| l.ap >= game.controllable.size())
 							return fail(move + " has a label that reads "
@@ -185,11 +185,11 @@ static result<void> build_data_arena(data_arena<node>& a,
 									std::min(atom_of.size(),
 										game.controllable.size()))
 								+ " it declares");
-					if (game.controllable[l.ap] != (owner == 1))
+					if (game.controllable[l.ap] != (side == 1))
 						return fail(move + " has a label that reads the "
 							"proposition " + std::to_string(l.ap)
 							+ ", which the "
-							+ (owner ? "env" : "sys") + " player owns");
+							+ (side ? "env" : "sys") + " player owns");
 					if (!atom_of[l.ap]) continue;
 					conj = tau::build_wff_and(conj, l.pos ? atom_of[l.ap]
 						: tau::build_wff_neg(atom_of[l.ap]));
@@ -210,7 +210,7 @@ static result<void> build_data_arena(data_arena<node>& a,
 			a.v[q].edges.push_back({ label, dst, shift });
 		}
 		a.v[q].edges.push_back({ tau::build_wff_neg(covered),
-			owner ? env_sink : sys_sink, shift });
+			side ? env_sink : sys_sink, shift });
 	}
 	return bad.with_value();
 }
@@ -4356,10 +4356,10 @@ protected:
 };
 
 // Whether the regions that keep their quantifiers over `tid`
-// (formula_regions::closed_type) give moves to play: the owner of the type
+// (formula_regions::closed_type) give moves to play: the algebra of the type
 // decides their closed questions (pack_decide_closed) and its own `solve`
 // gives a model of a formula with quantifiers, as bv's does through cvc5.
-// An owner without both keeps such regions without moves.
+// An algebra without both keeps such regions without moves.
 template <NodeType node>
 static bool closed_regions_give_moves(size_t tid) {
 	return pack_type_decides_closed<node>(tid)
@@ -4373,8 +4373,8 @@ static bool closed_regions_give_moves(size_t tid) {
 // The strategy of a game won on formula_regions that keep their quantifiers,
 // played online. Its labels and moves are those regions, never normalized:
 // with the values of the window in place, each question of a step is a
-// closed formula over the type that its owner decides whole, and the
-// outputs of a move are a model the owner's solver gives of the existential
+// closed formula over the type that its algebra decides whole, and the
+// outputs of a move are a model the algebra's solver gives of the existential
 // question "some outputs keep the move" (closed_regions_give_moves). Each
 // choice, the outputs of a step and the values before step 0, is decided
 // against its region again before it is played: a choice that does not keep
@@ -4391,7 +4391,7 @@ struct closed_formula_strategy : formula_strategy<node> {
 	using base::moves;
 	using base::won_init;
 
-	// the type whose owner decides and solves the regions
+	// the type whose algebra decides and solves the regions
 	size_t closed_type = 0;
 
 	explicit closed_formula_strategy(size_t tid) : closed_type(tid) {}
@@ -4401,7 +4401,7 @@ protected:
 
 	// The truth of the closed formula `q`; nullopt when it is not closed (a
 	// value it reads is missing) or undecided. One without quantifiers the
-	// owner does not read (a comparison of 0 and 1 alone names no constant
+	// algebra does not read (a comparison of 0 and 1 alone names no constant
 	// of the type) is the normalizer's.
 	std::optional<bool> decide(tref q) {
 		poll_limits();
@@ -4422,7 +4422,7 @@ protected:
 	}
 
 	// A model of `q`, whose free variables are outputs, from the solver of
-	// the owner; nullopt when `q` has none. A question that ran out of its
+	// the algebra; nullopt when `q` has none. A question that ran out of its
 	// budget, or that reached a limit of the command, is no "none".
 	result<std::optional<values>> model(tref q) {
 		result<std::optional<values>> r;
@@ -4648,7 +4648,7 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // of the method then gives the codes up, and only the limits of the command
 // end them. With `needs_strategy` too, a verdict that comes with no
 // strategy is not given: the regions that keep their quantifiers give moves
-// only where their owner gives models of their questions (closed_regions_
+// only where their algebra gives models of their questions (closed_regions_
 // give_moves), so elsewhere, and where those moves are not built, only the
 // environment's win there decides the game.
 template <NodeType node>
@@ -4892,7 +4892,7 @@ static result<data_game_verdict> solve_data_game_once(
 		if (!formulas || (wins && !moves_only) || (moves_only && mode))
 			break;
 		// Regions that keep quantifiers give moves to play only where their
-		// owner gives models of their questions (closed_regions_give_moves);
+		// algebra gives models of their questions (closed_regions_give_moves);
 		// elsewhere, for a caller that needs the strategy, only the
 		// environment's win there decides the game, as it decides the
 		// verdict of a caller that asks for no strategy.
