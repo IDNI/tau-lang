@@ -7908,6 +7908,20 @@ result<bool> interpreter<node>::revision_plays_from_its_step(
 			}
 			tref fm = alts.size() == 1 ? alts.front()
 				: tau::build_wff_or(alts);
+			// A step the run has no value of: each comparison that reads
+			// it is a missing step, with a truth value of its own. Any
+			// such comparison refuses the update, before normalization
+			// could drop one whose two readings cancel out, which is
+			// stricter than the missing-step rule and so never accepts
+			// an update the rule refuses.
+			if (const trefs missing = initial_before(fm); !missing.empty())
+				return r.with_error(code::unsat, "the revised "
+					"specification reads " + get_var_name<node>(
+					missing.front()) + " at step " + std::to_string(
+					get_io_time_point<node>(missing.front())) + ", which "
+					"the run has no value of, at step " + std::to_string(
+					at), {{label::value,
+						truncate_for_message(TAU_TO_STR(fm))}});
 			auto normalized = normalize_non_temp<node>(fm);
 			if (!normalized.has_value()) {
 				r.append(std::move(normalized).report());
@@ -7919,17 +7933,6 @@ result<bool> interpreter<node>::revision_plays_from_its_step(
 						truncate_for_message(TAU_TO_STR(fm))}});
 			}
 			const tref nf = normalized.value();
-			// A step the run has no value of: its comparisons are
-			// missing steps, and an update whose answer depends on them
-			// is not applied.
-			if (const trefs missing = initial_before(nf); !missing.empty())
-				return r.with_error(code::unsat, "the revised "
-					"specification reads " + get_var_name<node>(
-					missing.front()) + " at step " + std::to_string(
-					get_io_time_point<node>(missing.front())) + ", which "
-					"the run has no value of, at step " + std::to_string(
-					at), {{label::value,
-						truncate_for_message(TAU_TO_STR(nf))}});
 			if (j != 0) continue;
 			// At e some alternative has a solution for every input: each
 			// output of a step is chosen after the inputs of that step.
@@ -8527,14 +8530,24 @@ result<typename interpreter<node>::update_plan>
 		if (undecided) break;
 		if (!update_valid) continue;
 		// The revised specification holds from the step the update takes
-		// effect at, and its lookbacks read the steps the run played: it
-		// is tested against them (revision_plays_from_its_step).
-		auto from_its_step = revision_plays_from_its_step(current_spec,
-			current_ubd_ctn, rebuilt);
-		if (!from_its_step.has_value()) {
-			reject(spec_partition_fm(current_spec),
-				std::move(from_its_step).report());
-			update_valid = false;
+		// effect at, and the lookbacks of the clauses it keeps read the
+		// steps the run played: it is tested against them
+		// (revision_plays_from_its_step). A clause of the update that
+		// reads back itself, as written or once a read ahead is turned
+		// into one, starts at its own lookback counted from its step 0,
+		// the step it takes effect at: the steps before that are not its
+		// steps, so it restarts with the warm-up of its lookbacks.
+		bool plays_from_its_step = false;
+		if (get_max_shift<node>(tau::get(clause).select_top(
+			is_child<node, tau::io_var>)) == 0)
+		{
+			auto from_its_step = revision_plays_from_its_step(
+				current_spec, current_ubd_ctn, rebuilt);
+			if (!from_its_step.has_value()) {
+				reject(spec_partition_fm(current_spec),
+					std::move(from_its_step).report());
+				update_valid = false;
+			} else plays_from_its_step = from_its_step.value();
 		}
 		if (undecided) break;
 		if (!update_valid) continue;
@@ -8565,7 +8578,7 @@ result<typename interpreter<node>::update_plan>
 			std::move(opened.value()), TAU_TO_STR(updated_spec));
 		plan.constants = std::move(chosen);
 		plan.kept_far = std::move(kept_far);
-		plan.from_its_step = from_its_step.value();
+		plan.from_its_step = plays_from_its_step;
 		return r.with_assert_check_value(std::move(plan));
 	}
 	// An update whose disjuncts no single clause of the safety pipeline

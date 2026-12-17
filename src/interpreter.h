@@ -1344,12 +1344,17 @@ private:
 	/// with no warm-up of its own: its lookbacks read the values the run
 	/// played, from memory or from the run's history.
 	///
+	/// plan_update asks it only for an update clause that does not read
+	/// back itself: such a clause starts at its own lookback, counted from
+	/// the effect step, and restarts. The reads of an earlier step are
+	/// then those of the clauses the revision keeps.
+	///
 	/// Each part @p rebuilt marks (one the revision recomputed, or one the
 	/// update adds) whose continuations read an earlier step is tested
 	/// against the played prefix: grounded at each step that reads a step
-	/// before the effect step, the played values put in, no read of a step
-	/// the run has no value of may be left (a stream the run did not have,
-	/// an input no step read, a step older than the ones it keeps), and at
+	/// before the effect step, the played values put in, no comparison may
+	/// read a step the run has no value of (an input no step read, a step
+	/// older than the ones it keeps), checked before normalization, and at
 	/// the effect step some alternative must have a solution for every
 	/// input. The other parts keep playing as they did.
 	/// @param spec The parts of the revised specification.
