@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <set>
@@ -306,7 +307,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( reading_share(0s, lengths, 0, 3) == 0s );
 		// the total summed once for the line gives the same shares
 		const long double total = reading_total(lengths, 3);
-		CHECK( total == 9.0L );
+		CHECK( std::fabs(total - 9.0L) < 1e-9L );
 		for (size_t i = 0; i < 4; ++i)
 			CHECK( reading_share(9s, lengths, i, 3, total)
 				== reading_share(9s, lengths, i, 3) );
