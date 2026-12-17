@@ -3922,6 +3922,79 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start,
 	return out;
 }
 
+// The step the always part of @p fm starts at: the deepest lookback of its
+// top-level conjuncts but the sometimes, until, release and weak until
+// ones, each of which is a clause of its own (README "Lookback
+// initialization"). The identities of rewrite_past_over_future that hold
+// at step 0 alone apply where no temporal operator stands above them,
+// that is, in this part.
+template <NodeType node>
+static int_t always_part_start(tref fm) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis))
+		return always_part_start<node>(t[0].first());
+	if (t.child_is(tau::wff_and)) {
+		int_t k = 0;
+		for (size_t i = 0; i < t[0].children_size(); ++i)
+			k = std::max(k, always_part_start<node>(t[0].child(i)));
+		return k;
+	}
+	if (t.child_is(tau::wff_sometimes) || t.child_is(tau::wff_until)
+		|| t.child_is(tau::wff_release)
+		|| t.child_is(tau::wff_weak_until)) return 0;
+	return body_max_lookback<node>(fm);
+}
+
+// @p fm with each top-level conjunct `φ S ψ` or `φ T ψ` whose operands read
+// the future, negated or not, asked at step @p k: `G([t = k] -> c)`. Such a
+// conjunct belongs to the always part (always_part_start), which starts at
+// its deepest lookback k, and sees the steps before k there. Left at the
+// root, the skeleton reads it as a clause of its own, at step 0:
+// `always o1[t] = i1[t-1] && o2[0] = 0 && o3[0] = 0 && O(o3 U o2)` was
+// unrealizable, though `O(o3 U o2)` asked at step 1 is met by o2[1] = 1.
+// The `always` keeps the reading of an always statement on a finite trace
+// that ends before k, where it asks nothing.
+template <NodeType node>
+static tref ask_root_past_at_step(tref fm, int_t k) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis)) {
+		tref in = t[0].first();
+		tref out = ask_root_past_at_step<node>(in, k);
+		return out == in ? fm : out;
+	}
+	if (t.child_is(tau::wff_and)) {
+		trefs kids;
+		bool changed = false;
+		for (size_t i = 0; i < t[0].children_size(); ++i) {
+			tref c = t[0].child(i);
+			kids.push_back(ask_root_past_at_step<node>(c, k));
+			if (kids.back() != c) changed = true;
+		}
+		return changed ? tau::get(tau::wff,
+			tau::get(tau::wff_and, kids.data(), kids.size())) : fm;
+	}
+	tref p = fm;
+	while (tau::get(p).child_is(tau::wff_neg)
+		|| tau::get(p).child_is(tau::wff_parenthesis))
+			p = tau::get(p)[0].first();
+	const auto& pt = tau::get(p);
+	if (!(pt.child_is(tau::wff_since) || pt.child_is(tau::wff_trigger))
+		|| !past_operands_read_future<node>(pt[0])) return fm;
+	tref at_k = tau::build_wff_ctn_eq(tau::get(tau::ctnvar, "t"),
+		tau::get_num(static_cast<uint64_t>(k)));
+	return tau::build_wff_always(tau::build_wff_imply(at_k, fm));
+}
+
+/** @internal @copydoc root_past_over_future_at_always_start @endinternal */
+template <NodeType node>
+tref root_past_over_future_at_always_start(tref fm) {
+	if (!has_past_operators<node>(fm)) return fm;
+	const int_t k = always_part_start<node>(fm);
+	return k > 0 ? ask_root_past_at_step<node>(fm, k) : fm;
+}
+
 /** @internal @copydoc rewrite_past_over_future @endinternal */
 template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start) {
@@ -3937,23 +4010,11 @@ tref rewrite_past_over_future(tref fm, bool at_start) {
 	// past testers. A top-level sometimes, until, release or weak until is
 	// a clause of its own, whose lookback does not move that start. The
 	// written lookback decides, before an identity drops one.
-	int_t k = 0;
-	std::function<void(tref)> always_part = [&](tref n) {
-		const auto& t = tree<node>::get(n);
-		if (t.child_is(tree<node>::wff_and)) {
-			for (size_t i = 0; i < t[0].children_size(); ++i)
-				always_part(t[0].child(i));
-			return;
-		}
-		if (t.child_is(tree<node>::wff_parenthesis))
-			return always_part(t[0].first());
-		if (t.child_is(tree<node>::wff_sometimes)
-			|| t.child_is(tree<node>::wff_until)
-			|| t.child_is(tree<node>::wff_release)
-			|| t.child_is(tree<node>::wff_weak_until)) return;
-		k = std::max(k, body_max_lookback<node>(n));
-	};
-	if (at_start) always_part(fm);
+	const int_t k = at_start ? always_part_start<node>(fm) : 0;
+	// A revision reads its lookbacks from the steps the run played, so its
+	// always part starts at its own step.
+	if (k > 0 && !ltl_past_from_start_time)
+		fm = ask_root_past_at_step<node>(fm, k);
 	const bool always_at_start = at_start && k == 0;
 	// every identity removes a past operator and adds none
 	for (;;) {

@@ -137,16 +137,22 @@ add_multiline_repl_test(ltl_run_past_over_future-update_not_once_always_or_alway
 	REQUIRES ltlsynt bv)
 
 # `O ψ` is ψ at step 0 only where the always part starts at step 0. With
-# `i1[t-1]` read the always part starts at step 1, and `O ((o3 = 1) U (o2 = 1))`
-# is asked there, where o2[1] = 1 is free, although o2[0] and o3[0] are pinned
-# to 0. The identity read it as the clause ψ at step 0 and answered F.
+# `i1[t-1]` read the always part starts at step 1, and a top-level
+# `O ((o3 = 1) U (o2 = 1))` is asked there, where o2[1] = 1 is free, although
+# o2[0] and o3[0] are pinned to 0. Read as a clause of its own, at step 0,
+# it answered F.
 add_repl_test(ltl_run_past_over_future-once_until_starts_at_lookback
-	"realizable always (o1[t]:bv[1] = i1[t-1]:bv[1]) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (true since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))"
+	"realizable always (o1[t]:bv[1] = i1[t-1]:bv[1]) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))"
 	": T" NO_TRACE FAIL_REGEX ": F|Error" REQUIRES ltlsynt bv)
+# the same written with `once`, run: the program meets the `O` at step 1
+add_multiline_repl_test(ltl_run_past_over_future-once_until_starts_at_lookback-runs
+	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
+	STDIN "run 3 steps (always (o1[t]:bv[1] = i1[t-1]:bv[1] && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0)) && (once ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1))).\\n1\\n0\\n1\\nq\\n"
+	FAIL_REGEX "not executable|unrealizable|Error" REQUIRES ltlsynt bv)
 # control: the always part reads no past, so it starts at step 0, where
 # `O ψ` is ψ and the pinned o2[0] = o3[0] = 0 falsify it
 add_repl_test(ltl_run_past_over_future-once_until_starts_at_zero
-	"realizable always (o1[t]:bv[1] = i1[t]:bv[1]) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (true since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))"
+	"realizable always (o1[t]:bv[1] = i1[t]:bv[1]) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))"
 	": F" NO_TRACE FAIL_REGEX ": T|Error" REQUIRES ltlsynt bv)
 
 # the identity is for a bare `O ψ` at the start step only: below `always` the
@@ -154,5 +160,5 @@ add_repl_test(ltl_run_past_over_future-once_until_starts_at_zero
 # at some step up to each point (o2[0] = 1 gives it), while `G (o3 U o2)` would
 # need o2 at every step, against o2[1] = 0.
 add_repl_test(ltl_run_past_over_future-once_until_under_always_kept
-	"realizable always ((o1[t]:bv[1] = i1[t]:bv[1]) && (true since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))) && o2[0]:bv[1] = 1 && o2[1]:bv[1] = 0"
+	"realizable always ((o1[t]:bv[1] = i1[t]:bv[1]) && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))) && o2[0]:bv[1] = 1 && o2[1]:bv[1] = 0"
 	": T" NO_TRACE FAIL_REGEX ": F|Error" REQUIRES ltlsynt bv)
