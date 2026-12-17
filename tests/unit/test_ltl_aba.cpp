@@ -4999,6 +4999,30 @@ TEST_SUITE("Data game strategy") {
 		CHECK(*first == std::set<std::string>{ "i1", "i2", "i3" });
 	}
 
+	// The attractor shifts and quantifies regions that share most of their
+	// nodes with those of the round before; the results of the nodes walked
+	// stay in the memo of the game, so a node is walked again only after
+	// a collection freed it. Two streams of the same game, so that the
+	// second decision does not reuse the first one's game.
+	TEST_CASE("the shifts and quantifications of a data game walk a node once") {
+		auto walks = [](const char* spec, bool keep) {
+			tref fm = spec_main(spec);
+			REQUIRE(fm != nullptr);
+			data_bdd::keep_walks = keep;
+			data_bdd::walks = 0;
+			const bool won = realizable(fm);
+			data_bdd::keep_walks = true;
+			CHECK(won);
+			return data_bdd::walks;
+		};
+		const size_t plain = walks("G F (o1[t-48]:bv[1] = 1).", false);
+		const size_t kept = walks("G F (o2[t-48]:bv[1] = 1).", true);
+		MESSAGE("walks without the memo " << plain << ", with it " << kept);
+		CHECK( kept > 0 );
+		CHECK( kept * 4 < plain );
+		CHECK( kept <= size_t{100000000} );
+	}
+
 	// A strategy on the bits of a bitvector wider than 4 bits is a Mealy
 	// machine too: its guards read the bits of i1 its moves depend on, and
 	// its outputs are values of the type.
