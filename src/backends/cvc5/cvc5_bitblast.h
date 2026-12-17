@@ -43,8 +43,9 @@ namespace idni::tau_lang {
  * it had, when that more than doubled its room.
  * @return The verdict, or nullopt when a sort is wider than @p max_width,
  * two values that are neither constant nor the same are multiplied at more
- * than 10 bits, an operator has no circuit here (division, remainder, and
- * anything not built by the make_term_* / make_bitvector_* builders), or
+ * than 10 bits, a value is divided by one that is not constant at more than
+ * 10 bits, an operator has no circuit here (signed division and remainder,
+ * and anything not built by the make_term_* / make_bitvector_* builders), or
  * the BDD outgrows @p max_nodes, or the time @p deadline passes, which
  * sets @p late. nullopt says nothing about the formula.
  * @param deadline Time after which the BDD stops and the call declines;
@@ -106,6 +107,12 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 					else if (t[i] != *factor) return std::nullopt;
 				}
 			}
+			// So does a quotient or a remainder by a value; one by a
+			// constant stays small.
+			if ((k == Kind::BITVECTOR_UDIV || k == Kind::BITVECTOR_UREM)
+				&& t.getSort().getBitVectorSize() > max_product_width
+				&& t[1].getKind() != Kind::CONST_BITVECTOR)
+					return std::nullopt;
 			for (size_t i = t.getNumChildren(); i-- > 0; )
 				todo.push_back(t[i]);
 		}
@@ -294,6 +301,17 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 				out = std::move(p);
 			}
 			break;
+		case Kind::BITVECTOR_UDIV: case Kind::BITVECTOR_UREM: {
+			// unsigned, and by 0 as SMT-LIB, cvc5 and the bitvector
+			// algebra define it: x / 0 has every bit set, x % 0 is x.
+			// A quotient gets a quarter of the table, as a product does.
+			bits q, r;
+			if (!bit_circuits::divide(bdd, arg(0), arg(1),
+				bdd.size() + max_nodes / 4, q, r) && !bdd.full)
+					return std::nullopt;
+			out = k == Kind::BITVECTOR_UDIV ? std::move(q) : std::move(r);
+			break;
+		}
 		case Kind::BITVECTOR_SHL: case Kind::BITVECTOR_LSHR:
 			out = bit_circuits::shifted(bdd, arg(0), arg(1),
 				k == Kind::BITVECTOR_SHL);
