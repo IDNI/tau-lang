@@ -372,8 +372,18 @@ result<bit_game> bit_game_of(tref fm) {
 				{{label::name, get_var_name<node>(v)},
 				 {label::type_name, tname}});
 	}
+	// fm is the formula `realizable` decides (api::bit_spec). As
+	// is_ltl_aba_realizable reads it, a formula with past operators only
+	// holds at every step, which the normalizer does not write out for
+	// it: read once, at its first step, `(o1[t]:bv[1] = 0) T
+	// (o1[t]:bv[1] = 0)` gave the circuit o1 = 0, 1, 1, ... where `run`
+	// gives 0 at every step, and both verdicts were T.
+	tref target = fm;
+	if (has_past_operators<node>(target) && !tau::get(target).find_top(
+		is_future_temporal_quantifier<node>))
+			target = always_of_bare_conjuncts<node>(target);
 	ltl_aba_solution<node> partial;
-	TAU_TRY(auto solved, solve_ltl_aba<node>(fm, &partial));
+	TAU_TRY(auto solved, solve_ltl_aba<node>(target, &partial));
 	const auto& sol = solved ? *solved : partial;
 
 	bits b;
@@ -468,10 +478,10 @@ result<bool> same_verdict(tref written, bool realizable) {
 } // namespace aiger_detail
 
 /**
- * @brief The AIGER circuit (ASCII, `aag`) of a controller for @p fm, a
- * prepared formula whose streams are all bv[1] (api::bit_spec), whose
- * verdict `realizable` gives on @p written, the specification as written
- * (api::get_spec_as_written).
+ * @brief The AIGER circuit (ASCII, `aag`) of a controller for @p fm, the
+ * formula `realizable` decides, whose streams are all bv[1]
+ * (api::bit_spec), whose verdict `realizable` gives on @p written, the
+ * specification as written (api::get_spec_as_written).
  *
  * The inputs and outputs of the circuit are the input and output streams,
  * by name. The circuit is a correct controller, not the one `run` executes:

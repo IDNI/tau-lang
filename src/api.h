@@ -1200,8 +1200,10 @@ struct api {
 	/**
 	 * @brief The formula of the spec file text @p spec that aiger and
 	 * `tau gen --machine` synthesize a controller of: the main formula with
-	 * its definitions applied, prepared as realizable prepares it. The
-	 * text is first checked as realizable checks it (run_accepts), as
+	 * its definitions applied, as realizable decides it
+	 * (realizability_target_of of the prepared formula). The bit game
+	 * holds a formula with past operators only at every step, as
+	 * realizable does. The text is first checked as realizable checks it (run_accepts), as
 	 * written: a refused name that simplification would fold away is
 	 * refused too.
 	 */
