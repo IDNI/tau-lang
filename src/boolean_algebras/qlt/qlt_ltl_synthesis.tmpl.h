@@ -2,12 +2,10 @@
 
 /**
  * @file qlt_ltl_synthesis.tmpl.h
- * @brief qlt's propositional synthesis for LTL(ABA): Algorithm D, under
- * `ltl-alg D`, and the T_3 encoding it shares with the semantic PWR.
+ * @brief The T_3 encoding of qlt atoms that the semantic PWR
+ * (qlt_semantic_pwr.tmpl.h) reads its winning region through.
  *
- * Included from qlt_descriptor.tmpl.h and nowhere else. Core reaches all of it
- * through one capability, try_propositional_synthesis, so the (Q,<) order-type
- * theory stays out of the LTL pipeline.
+ * Included from qlt_semantic_pwr.tmpl.h only.
  *
  * ltl_aba.h cannot be included here -- it reaches normalizer.h, which is not
  * available where qlt.h enters through the generated pack header -- so what
@@ -18,36 +16,27 @@
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_LTL_SYNTHESIS_TMPL_H__
 
 #include <cctype>
-#include <map>
+#include <optional>
 #include <set>
 #include <string>
-#include <string_view>
-#include <tuple>
+#include <utility>
 #include <vector>
 
-#include "algorithm_d_game.h"
 #include "ba_types.h"
 #include "boolean_algebras/qlt/omcat_constants.h"
 #include "boolean_algebras/qlt/qlt.h"
 #include "boolean_algebras/qlt/qlt_qe.tmpl.h"
-#include "ltl_aba_limits.h"
-#include <limits>
 // Reaches nothing beyond the standard library itself, unlike normalizer.h,
-// so it is safe here; needed for `result<...>` before ltl_aba_result.h.
+// so it is safe here.
 #include "tau_diagnostics.h"
-#include "ltl_aba_result.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "qlt"
 
 namespace idni::tau_lang {
 
-// Core helpers this file uses, declared in ltl_aba.h and
-// tau_tree_extractors.tmpl.h and completed at instantiation.
-result<std::pair<bool, std::string>> call_ltlsynt(const std::string& formula,
-	const std::vector<std::string>& input_props,
-	const std::vector<std::string>& output_props);
-
+// Core helpers the semantic PWR reads through this file, declared in
+// ltl_aba.h and tau_tree_extractors.tmpl.h and completed at instantiation.
 template <NodeType node>
 std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm);
 
@@ -57,19 +46,6 @@ result<std::string> ltl_skeleton(tref fm,
 
 template <NodeType node>
 bool atom_has_any_input(tref atom);
-
-// Used by the Algorithm D fast path to un-vacuate the ABA oracle over the
-// automaton's own d_i-named atoms (ltl_aba_normalization.tmpl.h).
-// Declared without the real definition's default arguments to avoid a
-// "redefinition of default argument" diagnostic; the one call site here
-// passes every argument explicitly.
-template <NodeType node>
-static result<void> add_consistency_constraints(
-	const std::vector<std::pair<tref, std::string>>& atoms,
-	std::string& skeleton,
-	std::vector<std::string>* out_constraints,
-	bool polarity_complete,
-	std::string seed_input_assumptions);
 
 // What a qlt atom's truth value is under one T_3 type; `undecided` marks an
 // atom this path cannot evaluate.
@@ -82,7 +58,7 @@ inline atom_verdict verdict_from_bool(bool b) {
 
 // ── T_3 type encoding ────────────────────────────────────────────────────────
 //
-// Algorithm D and the semantic PWR read each atom off the T_3 =
+// The semantic PWR reads each atom off the T_3 =
 // (memory, input, output) order types of (ℚ,<) over the formula's constants.
 // Restricted to the fragment is_algorithm_a_applicable accepts.
 
@@ -203,12 +179,12 @@ static bool is_algorithm_a_applicable(
 	// Bound K -- the T_3 encodings compute 1 << K (signed-shift
 	// UB at K >= 31) and enumerate 2^K masks (exponential strings well
 	// before that). The cap is qlt's runtime option `qlt-t3-cap`
-	// (qlt_t3_encoding_cap, qlt.h), shared with the semantic PWR.
+	// (qlt_t3_encoding_cap, qlt.h).
 	const int t3_cap = qlt_t3_encoding_cap_effective();
 	if ((int) atoms.size() > t3_cap) {
 		LOG_WARNING << "[ltl_aba] " << atoms.size() << " data atoms "
 			"exceed the T3-encoding cap (" << t3_cap << ", option "
-			"qlt-t3-cap); falling back to the default ABA-oracle path";
+			"qlt-t3-cap); the semantic revision is not used";
 		return false;
 	}
 	std::set<std::string> inputs;
@@ -364,10 +340,9 @@ static result<atom_verdict> qlt_atom_holds_in_type3(
 	return qlt_lift_verdict<node>(atom, judge);
 }
 
-// ── T_3 encoding soundness guards (shared with semantic_pwr_optimal) ────────
+// ── T_3 encoding soundness guards ───────────────────────────────────────────
 //
-// Both guards below gate the T_3 symbolic encoding, here and in the
-// semantic PWR, which runs the same encoding (LS-2).
+// Both guards below gate the T_3 symbolic encoding of the semantic PWR.
 
 // The T_3 encoding reads the truth of each atom off a T_3 type, so every type
 // has to decide every atom. A comparison no type decides (a named endpoint, a
@@ -427,8 +402,6 @@ static size_t count_distinct_output_vars(
 	return names.size();
 }
 
-// Shared by Algorithm D and the semantic PWR (qlt_semantic_pwr.tmpl.h).
-//
 // Per-T3-type D-bitmask: bit i of type_A[t] is set iff atom i does not fail in
 // T3 type t. Every caller asks alg_a_can_classify first, so no type leaves an
 // atom undecided and the bit is the truth of the atom there.
@@ -473,117 +446,6 @@ static inline std::string rename_skeleton_props_to_d(std::string phi_star,
 		}
 	}
 	return phi_star;
-}
-/**
- * @brief Decide @p fm by Algorithm D, when `ltl-alg D` asks for it and qlt's
- * order types can encode the formula.
- *
- * Declining and proving unrealizable are different answers: the first lets core
- * fall through to the default path, the second is final. Algorithm D produces
- * both, so the result carries the distinction rather than collapsing it.
- * Every other `ltl-alg` value, and a formula D does not apply to, declines:
- * the default path, whose data game decides qlt over its order types, decides
- * it then.
- * @param fm The LTL(ABA) formula.
- * @param atoms Its data atoms with their proposition names.
- * @return Solved, unrealizable or declined; an error when a constant
- * collection, a skeleton, ltlsynt or the HOA parse fails.
- */
-template <NodeType node>
-static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
-	tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	result<propositional_synthesis<node>> r;
-	LOG_TRACE << "qlt_try_propositional_synthesis/fm: " << LOG_FM(fm);
-
-	if (ltl_algorithm_choice() != "D")
-		return r.with_value(synthesis_declined<node>());
-
-	ltl_aba_solution<node> sol;
-	sol.atoms = atoms;
-
-	bool alg_d_has_input = false;
-	for (auto& [f, _] : sol.atoms)
-		if (atom_has_any_input<node>(f)) { alg_d_has_input = true; break; }
-	// D reads each atom off a T_3 type, so it needs one output slot, and
-	// every atom decided by every T_3 type
-	bool alg_d_classifiable = false;
-	if (!alg_d_has_input
-	    && is_algorithm_a_applicable<node>(sol.atoms)
-	    && count_distinct_output_vars<node>(sol.atoms) <= 1) {
-		TAU_TRY(alg_d_classifiable,
-			alg_a_can_classify<node>(fm, sol.atoms));
-	}
-	if (!alg_d_classifiable) {
-		LOG_DEBUG << "Algorithm D not applicable (input variables, non-qlt, "
-			"large lookback, several outputs or an atom outside T_3): "
-			"default routing";
-		return r.with_value(synthesis_declined<node>());
-	}
-
-	TAU_TRY(auto constants, omcat::collect_qlt_constants<node>(fm));
-	auto T3 = omcat::enumerate_qlt_T3(constants);
-	int K = (int)sol.atoms.size();
-	size_t T1_size = 2 * constants.size() + 1;
-
-	// Compute D-bitmask for each T3 type.
-	TAU_TRY(auto type_A,
-		qlt_type_A_bitmasks<node>(sol.atoms, T3, constants));
-
-	// Build φ*(D_i).
-	TAU_TRY(auto phi_star_skel, ltl_skeleton<node>(fm, sol.atoms));
-	std::string phi_star = rename_skeleton_props_to_d(
-		std::move(phi_star_skel), K);
-
-	LOG_DEBUG << "Algorithm D over " << K << " atoms, " << T3.size()
-		<< " T_3 types, |T_1| = " << T1_size << ", skeleton phi*: "
-		<< phi_star;
-
-	// LG-12: fixed initial memory ρ₀ = type_of(0) — the
-	// interpreter's own lookback-at-t=0 convention.
-	TAU_TRY(auto realizable, alg_d::solve_algorithm_d(phi_star,
-		T1_size, T3, type_A, K,
-		alg_d::initial_memory(constants)));
-	LOG_DEBUG << "Algorithm D verdict: "
-		<< (realizable ? "realizable" : "unrealizable");
-
-	if (!realizable) {
-		count_ltl_route("qlt algorithm D");
-		return r.with_value(synthesis_unrealizable<node>());
-	}
-
-	// Realizable: call ltlsynt for the strategy automaton.
-	//
-	// The automaton carries the d_i names, so sol.atoms is renamed
-	// to d_i: the ABA oracle and the safety
-	// encoding match atoms by name. The strategy call carries the
-	// add_consistency_constraints suffix the default path uses,
-	// over the renamed atoms, so ltlsynt cannot pick an
-	// output-contradictory edge (`d_0 & d_1` for (o1>0) U (o1<0),
-	// ALG-D-28): the data-infeasible combinations are excluded from
-	// the strategy instead of being scored by the oracle afterwards.
-	for (int i = 0; i < K; ++i)
-		sol.atoms[(size_t) i].second = "d_" + std::to_string(i);
-	std::string strategy_skeleton = phi_star;
-	TAU_TRY_VOID(add_consistency_constraints<node>(sol.atoms,
-		strategy_skeleton, nullptr, /*polarity_complete=*/false,
-		/*seed_input_assumptions=*/""));
-	std::vector<std::string> D_outs;
-	for (int i = 0; i < K; ++i) D_outs.push_back("d_" + std::to_string(i));
-	TAU_TRY(auto ltlsynt_out, call_ltlsynt(strategy_skeleton, {}, D_outs));
-	auto& [real2, hoa_text] = ltlsynt_out;
-	if (!real2) {
-		// The propositional call disagrees with D: neither answer is
-		// taken, and the default path decides the formula.
-		LOG_DEBUG << "The ltlsynt strategy call disagrees with "
-			"Algorithm D: the default path decides";
-		return r.with_value(synthesis_declined<node>());
-	}
-	sol.skeleton = strategy_skeleton;
-	sol.output_props = D_outs;
-	TAU_TRY(sol.aut, parse_hoa(hoa_text));
-	count_ltl_route("qlt algorithm D");
-	return r.with_value(synthesis_solved(sol));
 }
 
 } // namespace idni::tau_lang

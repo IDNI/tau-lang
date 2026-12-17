@@ -160,9 +160,8 @@ result<tref> qlt_semantic_pwr_optimal(tref clause, tref update) {
 		return r.with_value(nullptr);
 	}
 
-	// The encoding below is the T_3 encoding of Algorithm D, so it needs the
-	// two soundness guards qlt_try_propositional_synthesis applies to that
-	// same encoding, for the same reasons:
+	// The encoding below is the T_3 encoding of Algorithm D, so it needs two
+	// soundness guards:
 	//
 	//   * an atom some T_3 type does not decide (a named endpoint, a compound
 	//     side when both sides read a stream) gives `qlt_atom_holds_in_type3

@@ -55,12 +55,13 @@ add_repl_test(set_cmd-ltl_alg_b_warns_once
 	"set ltl-alg B. set ltl-alg A. set ltl-alg B. get ltl-alg"
 	"[(]Warning[)] ltl-alg B is deprecated and has no effect"
 	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
-# Control: D keeps working and says nothing about it.
-add_repl_test(set_cmd-ltl_alg_d_no_warning
-	"set ltl-alg D. get ltl-alg" "ltl-alg: *D"
-	FAIL_REGEX "Error|deprecated")
-add_repl_test(help_set_marks_ltl_alg_a_b_deprecated
-	"help set" "ltl-alg[^\n]*\n?[^\n]*A and B are deprecated")
+# D is deprecated too: it warns once, and the data game decides first.
+add_repl_test(set_cmd-ltl_alg_d_warns_once
+	"set ltl-alg D. set ltl-alg D. get ltl-alg"
+	"[(]Warning[)] ltl-alg D is deprecated: Algorithm D is gone.*ltl-alg: *D"
+	FAIL_REGEX "Error|ltl-alg D is deprecated.*ltl-alg D is deprecated")
+add_repl_test(help_set_marks_ltl_alg_deprecated
+	"help set" "ltl-alg[^\n]*\n?[^\n]*DEPRECATED")
 add_repl_test(get_cmd-ltl_hoa_max_states   "get ltl-hoa-max-states"   "ltl-hoa-max-states: *4194304")
 add_repl_test(set_cmd-ltl_hoa_max_states   "set ltl-hoa-max-states 0" "ltl-hoa-max-states: *0")
 add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states

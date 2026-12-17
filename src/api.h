@@ -357,12 +357,12 @@ struct api {
 	 * general solver. Default 0 = unlimited. */
 	static void set_max_constant_size(size_t n);
 	/**
-	 * @brief Choose the omcat synthesis algorithm: `"D"` or `"auto"`
+	 * @brief Set the deprecated synthesis algorithm choice
 	 * (`ltl_algorithm_param`); default `"auto"`, and the empty string
-	 * reads as `auto` too. `"A"` and `"B"` are deprecated and have no
-	 * effect: they print a one-time warning, and the default routing
-	 * decides. Case-insensitive; an unrecognised value is reported once and
-	 * read as `auto`.
+	 * reads as `auto` too. `"A"`, `"B"` and `"D"` print a one-time
+	 * warning. A and B have no effect; under D the data game decides
+	 * first, then the default routing. Case-insensitive; an unrecognised
+	 * value is reported once and read as `auto`.
 	 */
 	static void set_ltl_algorithm(const std::string& alg);
 	/**
@@ -420,8 +420,9 @@ struct api {
 	 */
 	static void set_ltl_fixed_step_split_max_bits(size_t n);
 	/**
-	 * @brief Most atomic propositions of the product game of Algorithm D
-	 * (`ltl_max_game_aps_param`); a larger game answers UNKNOWN.
+	 * @brief Most atomic propositions of the product game of the qlt
+	 * semantic revision (`ltl_max_game_aps_param`); a larger game answers
+	 * UNKNOWN.
 	 * Default 30, which is also the most; 0 reads 30.
 	 */
 	static void set_ltl_max_game_aps(size_t n);
@@ -592,7 +593,7 @@ struct api {
 	/// The effective fresh-value region cap, in tree nodes
 	/// (default 0 = unlimited).
 	static size_t get_max_constant_size();
-	/// The effective omcat synthesis algorithm (default and an
+	/// The effective deprecated synthesis algorithm choice (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
@@ -611,7 +612,8 @@ struct api {
 	static size_t get_ltl_strategy_max_states();
 	/// The widest bitvector a fixed step is split for (default 2).
 	static size_t get_ltl_fixed_step_split_max_bits();
-	/// The most atomic propositions of an Algorithm D game (default 30).
+	/// The most atomic propositions of the semantic revision's product game
+	/// (default 30).
 	static size_t get_ltl_max_game_aps();
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).

@@ -22,6 +22,8 @@
 
 using namespace idni::tau_lang;
 
+// The verdict under the deprecated ltl-alg D, whose data game decides first:
+// no verdict comes from Algorithm D, and these are the verdicts it gave.
 static bool alg_d_realizable(const char* s) {
 	ltl_algorithm_param = "D";
 	tref fm = spec_main(s);

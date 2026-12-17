@@ -1,6 +1,10 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Algorithm D: parity game product solver for LTL(ABA).
+// Algorithm D: parity game product solver for LTL(ABA), and the reader of the
+// synthesis games ltlsynt prints, which the data game reads too.
+//
+// No verdict comes from the product game: only the semantic revision of qlt
+// (`pwr-semantic`, deprecated) reads its winning region.
 //
 // Paper sketch (Conclusion): replace each data subformula δ_i with propositional
 // variable D_i, build the synthesis parity game for φ*(D_i), then solve the
@@ -1233,68 +1237,10 @@ inline std::set<size_t> zielonka_win_player1(const product_game& pg) {
 	return zielonka_impl::solver(pg).win_player1();
 }
 
-// ── Main Algorithm D entry point ──────────────────────────────────────────
+// ── Algorithm D entry point: the winning region for the semantic PWR ─────────
 
-/**
- * @brief Decide realizability via Algorithm D: synthesis game, product with
- * T_1, Zielonka from the one initial state.
- *
- * PRECONDITION: output-only qlt atoms. Nothing below guards this --
- * input atoms would silently produce garbage (the env branch never models
- * input choice). Callers must check atom_has_any_input first, as both
- * current callers (qlt_try_propositional_synthesis and, through
- * solve_algorithm_d_full, qlt_semantic_pwr_optimal) do.
- * Returns REALIZABLE/UNREALIZABLE via Algorithm D, or an error result when
- * the ltlsynt subprocess gave no verdict -- that case is undecided, not
- * UNREALIZABLE, and the caller must not read it as one.
- * @param phi_star propositional LTL with D_0,...,D_{K-1} as output
- * propositions.
- * @param T1_size |T_1|.
- * @param T3 enumerated 3-types.
- * @param type_A D_pattern bitmask for each T3 type.
- * @param K number of D propositions.
- * @param init_rho the fixed initial memory type -- pass
- *   initial_memory(constants), which returns the fixed t = 0 memory type
- *   (LG-12: see the convention block at initial_memory).
- * @return `true` iff player 1 wins from (G.init, init_rho); `false` for an
- * empty formula, an empty T_1 or an empty game; an error result when
- * ltlsynt gave no verdict.
- */
-inline result<bool> solve_algorithm_d(
-	const std::string& phi_star,
-	size_t T1_size,
-	const std::vector<omcat::qlt_type3>& T3,
-	const std::vector<int>& type_A,
-	int K,
-	int_t init_rho)
-{
-	result<bool> r;
-	if (phi_star.empty() || T1_size == 0) { return r.with_value(false); }
-
-	// Build list of D propositions as output
-	std::vector<std::string> D_outs;
-	for (int i = 0; i < K; ++i) D_outs.push_back("d_" + std::to_string(i));
-
-	// Get synthesis parity game for φ*(D_i)
-	TAU_TRY(auto G, call_ltlsynt_game(phi_star, {}, D_outs));
-	if (G.num_states == 0) { return r.with_value(false); }
-
-	// Build product game (G × T_1). A refused construction (too many
-	// APs) is not an UNREALIZABLE verdict.
-	TAU_TRY(auto pg, build_product_game(G, T1_size, T3, type_A, K, init_rho));
-
-	// Solve parity game with Zielonka
-	auto W1 = zielonka_win_player1(pg);
-
-	// REALIZABLE iff player 1 wins from the ONE initial state
-	// (G.init, init_rho) — convention (F), see initial_memory.
-	return r.with_value(W1.count(pg.init) != 0);
-}
-
-// ── Extended Algorithm D: returns winning region for semantic PWR ──────────
-
-/// @brief Extended Algorithm D result: verdict plus the winning region and
-/// the games it was computed on (consumed by semantic PWR).
+/// @brief Algorithm D's result: verdict plus the winning region and the
+/// games it was computed on (consumed by the semantic PWR).
 struct alg_d_result {
 	/// Player 1 wins from the initial product state.
 	bool realizable = false;
@@ -1314,12 +1260,16 @@ struct alg_d_result {
 };
 
 /**
- * @brief Same as `solve_algorithm_d`, but returns the winning region and
- * the games for semantic PWR.
+ * @brief Decide @p phi_star by Algorithm D -- synthesis game, product with
+ * T_1, Zielonka from the one initial state -- and return the winning region
+ * and the games for the semantic PWR.
  *
- * PRECONDITION: output-only qlt atoms; see solve_algorithm_d above.
- * An error result means the ltlsynt subprocess gave no verdict (undecided,
- * not unrealizable); see solve_algorithm_d above.
+ * PRECONDITION: output-only qlt atoms. Nothing below guards this -- input
+ * atoms would silently produce garbage (the env branch never models input
+ * choice). The one caller, qlt_semantic_pwr_optimal, checks
+ * atom_has_any_input first.
+ * An error result means the ltlsynt subprocess gave no verdict, or the
+ * product game could not be built (undecided, not unrealizable).
  * @param phi_star propositional LTL with D_0,...,D_{K-1} as output
  * propositions.
  * @param T1_size |T_1|.

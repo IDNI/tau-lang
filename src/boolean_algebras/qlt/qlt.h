@@ -27,12 +27,11 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Cap on the data atoms the omcat (qlt) T3 encodings accept:
- * Algorithm D and the semantic PWR compute `1 << K` and enumerate 2^K
- * masks, so K is bounded here. Above the cap the default
- * ABA-oracle path decides instead. Bound to the option `qlt-t3-cap`;
- * clamped to 30 (a signed shift is undefined at 31); 0 = unlimited within
- * that bound.
+ * @brief Cap on the data atoms the omcat (qlt) T3 encoding accepts: the
+ * semantic PWR computes `1 << K` and enumerates 2^K masks, so K is bounded
+ * here. Above the cap fast mode revises instead. Bound to the option
+ * `qlt-t3-cap`; clamped to 30 (a signed shift is undefined at 31); 0 =
+ * unlimited within that bound.
  */
 inline size_t qlt_t3_encoding_cap = 20;
 

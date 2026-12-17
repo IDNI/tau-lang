@@ -336,6 +336,7 @@ TEST_SUITE("LTL(ABA) open points: pairwise consistency") {
 	}
 }
 
+// The product game of Algorithm D, which the semantic revision reads.
 TEST_SUITE("LTL(ABA) open points: Algorithm D acceptance") {
 
 	// ltlsynt's default algorithm prints the game of `GF d_0 -> GF d_1`
@@ -355,7 +356,7 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D acceptance") {
 		CHECK(alg_d_product_wins(G, 2, {0, 1}));
 	}
 
-	TEST_CASE("Algorithm D realizes a spec won by never raising a premise"
+	TEST_CASE("ltl-alg D realizes a spec won by never raising a premise"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		// o14 <= 0 forever falsifies the premise; the conclusion's atoms
@@ -394,11 +395,12 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D acceptance") {
 	}
 }
 
-TEST_SUITE("LTL(ABA) open points: Algorithm D gates") {
+// The deprecated ltl-alg D asks the data game first: the verdicts that
+// Algorithm D's gates once protected stay those of the default routing.
+TEST_SUITE("LTL(ABA) open points: ltl-alg D") {
 
-	// D's single output slot would read o11 > 0 && o12 < 0 as
-	// Y > 0 && Y < 0.
-	TEST_CASE("Algorithm D keeps two output streams apart"
+	// A single output slot would read o11 > 0 && o12 < 0 as Y > 0 && Y < 0.
+	TEST_CASE("ltl-alg D keeps two output streams apart"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		for (const char* s : {
@@ -417,7 +419,7 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D gates") {
 		}
 	}
 
-	TEST_CASE("Algorithm D does not realize a contradiction on a point"
+	TEST_CASE("ltl-alg D does not realize a contradiction on a point"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		ltl_alg_scope alg("D");
@@ -723,7 +725,7 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		CHECK(all.str().find(gave_up_line) != std::string::npos);
 	}
 
-	// The games of Algorithm D are kept in one cache for the process: the
+	// The games ltlsynt prints are kept in one cache for the process: the
 	// engine runs one call at a time, from whichever thread makes it.
 	TEST_CASE("a game read on one thread is not asked again on another")
 	{
@@ -1566,12 +1568,11 @@ TEST_SUITE("LTL(ABA) open points: sound abstraction") {
 
 TEST_SUITE("LTL(ABA) open points: initial memory") {
 
-	// Algorithm D fixes the first move's previous type to the type of 0,
-	// the value the interpreter supplies, and the default path plays the
-	// steps before 0 with values of its own. On a step-0 read of o[t-1] the
-	// two must still agree, and a realizable verdict must be one run can
-	// execute.
-	TEST_CASE("Algorithm D and the default path agree on a first step "
+	// The default path plays the steps before 0 with values of its own, and
+	// so does the data game the deprecated ltl-alg D asks first. On a step-0
+	// read of o[t-1] the two must agree, and a realizable verdict must be
+	// one run can execute.
+	TEST_CASE("ltl-alg D and the default path agree on a first step "
 		"reading the past" * doctest::skip(!ltlsynt_available()))
 	{
 		for (const char* spec_text : {
@@ -1600,26 +1601,6 @@ TEST_SUITE("LTL(ABA) open points: initial memory") {
 				nso.value().main->get(), ctx);
 			CHECK(i.has_value() == *verdict[""]);
 			if (i.has_value()) CHECK(i.value().step().has_value());
-		}
-	}
-
-	// A formula reading the past needs a step guard, and solve_ltl_aba
-	// offers no step-guarded formula to the qlt propositional synthesis: D
-	// never sees a first step reading o[t-1], so its props stay p_i, not d_i.
-	TEST_CASE("Algorithm D is not offered a formula reading the past"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		ltl_alg_scope alg("D");
-		tref fm = spec_main("F (o115[t]:qlt > {1}:qlt) && "
-			"G (o115[t]:qlt > o115[t-1]:qlt).");
-		REQUIRE(fm != nullptr);
-		REQUIRE_FALSE(collect_step_guards<node_t>(fm).empty());
-		auto solved = solve_ltl_aba<node_t>(fm);
-		REQUIRE(solved.has_value());
-		REQUIRE(solved.value().has_value());
-		for (const auto& [_, prop] : solved.value()->atoms) {
-			CAPTURE(prop);
-			CHECK(prop.rfind("d_", 0) != 0);
 		}
 	}
 }

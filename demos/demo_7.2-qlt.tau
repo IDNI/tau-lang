@@ -17,15 +17,10 @@ sat ex x:qlt (x > {0}:qlt && x < {1}:qlt)
 
 realizable always (o[t]:qlt > {1/4}:qlt && o[t]:qlt < {3/4}:qlt)
 
-# ltl-alg selects the synthesis route of a qlt formula that needs synthesis,
-# here a liveness (see the README): auto, the default, takes the data game
-# over the order types of qlt, and D, Algorithm D, applies to outputs only.
-# Both routes give one verdict here:
+# A liveness needs synthesis: the data game decides it over the order types
+# of qlt (see the README):
 
 realizable G (F (o1[t]:qlt > {0}:qlt))
-set ltl-alg D
-realizable G (F (o1[t]:qlt > {0}:qlt))
-set ltl-alg auto
 
 # An output can follow an input, because density leaves room above it:
 

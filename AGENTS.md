@@ -540,10 +540,9 @@ exceptions: `print_constant` and `hash_constant` are read at the point of use,
 since a variant visit already names the one BA to ask; `uses_oracle` is read by
 the conformance test only (nlang declares it — deciding a question there leaves
 the process, so checks that compare two constants sit it out); and the folds
-needing solver or LTL types sit beside their consumer:
-`omcat_solve_inequality_system` in `solver.tmpl.h`,
-`try_propositional_synthesis` in `ltl_aba_builders.tmpl.h`, and the comparison
-hooks in `hooks_wff.tmpl.h`. The carrier pair feeds
+needing solver types sit beside their consumer:
+`omcat_solve_inequality_system` in `solver.tmpl.h` and the comparison hooks in
+`hooks_wff.tmpl.h`. The carrier pair feeds
 `pack_bool_carrier_type`, the type core builds a plain 0/1 in (an LTL state bit,
 a CTL* witness): `can_host_bool` marks a candidate (bv, sbf, Bool),
 `bool_carrier_type` names *which* of its types when that is not `type_tree()`
