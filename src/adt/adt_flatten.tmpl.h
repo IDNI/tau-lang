@@ -1837,6 +1837,33 @@ result<bool> adt_flatten_check_io_def_file_name(tref n) {
 		{{label::value, name}});
 }
 
+// Returns an error report when a parsed io stream def's annotation names a
+// type that is neither a base type of the configured pack nor declared (by
+// this spec, in any order, or earlier in the session, @p reg), as for a
+// variable's annotation (resolve_scope_type) and a cast. A stream keeps the
+// type it was first given for the rest of a REPL session, so an opaque name
+// would stay its type even after a later line declares that name, while
+// each reread of the stored def resolves the declared type: the two would
+// disagree on every formula that reads the stream.
+template <NodeType node>
+result<bool> adt_flatten_check_io_def_type(tref n,
+		const adt_registry<node>& reg) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<bool> r;
+	tref typed_node = adt_flatten_find_child<node>(n, tau::typed);
+	if (!typed_node) return r.with_value(true);
+	size_t tname = tt(typed_node) | tau::type | tt::data;
+	if (reg.defines(tname) || pack_owns_ba_type_name<node>(dict(tname)))
+		return r.with_value(true);
+	return r.with_error(code::type_error,
+		"unknown type in stream declaration: declare the type before "
+		"the stream",
+		{{label::name, dict(tname)},
+		 {label::value, adt_flatten_describe_var<node>(n)},
+		 {label::expected, node::ba::types_joined()}});
+}
+
 // -----------------------------------------------------------------------------
 // Top-level entry point.
 
@@ -1856,14 +1883,19 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// input_def/output_def wherever it sits in the tree, so this covers
 	// both a spec-file def (under definitions/spec_multiline) and a REPL
 	// def (under def_input_cmd/def_output_cmd) alike, with no separate
-	// per-path handling needed.
+	// per-path handling needed. The same scan refuses a def annotated with
+	// a type no one declared, which the fast path would otherwise keep.
 	for (tref d : tau::get(spec).select_all(is<node, tau::input_def>))
 		if (!r.merge_take(adt_flatten_check_io_def_head<node>(d))
-			|| !r.merge_take(adt_flatten_check_io_def_file_name<node>(d)))
+			|| !r.merge_take(adt_flatten_check_io_def_file_name<node>(d))
+			|| !r.merge_take(adt_flatten_check_io_def_type<node>(
+				d, registered)))
 			return r;
 	for (tref d : tau::get(spec).select_all(is<node, tau::output_def>))
 		if (!r.merge_take(adt_flatten_check_io_def_head<node>(d))
-			|| !r.merge_take(adt_flatten_check_io_def_file_name<node>(d)))
+			|| !r.merge_take(adt_flatten_check_io_def_file_name<node>(d))
+			|| !r.merge_take(adt_flatten_check_io_def_type<node>(
+				d, registered)))
 			return r;
 
 	// Fast path for the fully-empty case: nothing declared anywhere, so no
