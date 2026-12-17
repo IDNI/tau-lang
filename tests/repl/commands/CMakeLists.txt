@@ -183,6 +183,7 @@ include(test_repl-io_definition_cmd.cmake)
 # ADT (algebraic data type) definitions (def_type_cmd) and their effect on
 # normalize/sat/unsat/solve/run once a `type` statement has been accepted.
 include(test_repl-adt.cmake)
+include(test_repl-wire_key_order.cmake)
 # the variables that fex and fall bind, typed apart from the others
 include(test_repl-functional_binder_types.cmake)
 
