@@ -1350,14 +1350,24 @@ struct api {
 	 * The conjuncts are the operands of the main formula's top-level `&&`,
 	 * with `always (A && B)` split into `always A` and `always B`
 	 * (G distributes over conjunction). Every checked subset keeps the
-	 * start of the always part: each of its conjuncts is checked from the
-	 * deepest lookback of the whole always part. Both properties are then
-	 * monotone in the conjunct set, so a deletion pass that drops a
+	 * one start of the always part: each of its conjuncts is checked from
+	 * the deepest lookback of the whole always part, so dropping a
+	 * conjunct does not start the others earlier. Both properties are
+	 * then monotone in the conjunct set, so a deletion pass that drops a
 	 * conjunct whenever the rest still conflicts ends on a subset-minimal
 	 * core: n + 1 decisions for n conjuncts.
 	 *
 	 * The string overload parses a full specification (definitions,
-	 * trailing '.'), as get_interpreter does.
+	 * trailing '.'), as get_interpreter does, and over infinite traces
+	 * starts every statement at step 0, as the specification sat and
+	 * realizable take (README "Lookback initialization"): `always o1[t] =
+	 * 1` meets `o1[0] = 0` at step 0. A specification whose read before
+	 * step 0 is not decided by that rule is refused, naming the read, and
+	 * gets no core. The conjuncts are those the start at step 0 writes:
+	 * `always B` over a lookback k counts as its instances at the steps
+	 * before k and `always ([t > k-1] -> B)`, each of which holds the same
+	 * from any start up to k. The tref overload decides @p spec as given,
+	 * as sat(tref) and realizable(tref) do.
 	 *
 	 * @return The core in source order; empty when @p spec is satisfiable
 	 *         (realizable). An error when the whole spec gets no verdict.
