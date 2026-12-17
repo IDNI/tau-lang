@@ -1062,7 +1062,16 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		if (safety.has_value()) {
 			count_ltl_route("fixpoints");
 			const bool verdict = safety.value();
+			// the fixpoints compute where the system can stay, not a
+			// strategy of the environment; a game they asked on the way
+			// reported its own
+			const bool shown = reports_env_counter_strategy(
+				safety.report());
 			r.merge(std::move(safety));
+			if (!verdict && !shown) report_env_counter_strategy(
+				r.report(), false, "the verdict rests on the Tau "
+				"fixpoints of the safety formula, which compute where "
+				"the system can stay, not a strategy of the environment");
 			return r.with_value(verdict);
 		}
 		// No verdict here is no "not realizable": the Tau fixpoints are a
@@ -1173,6 +1182,12 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		}
 		const bool wins = game.value() == data_game_verdict::realizable;
 		r.merge(std::move(game));
+		// The game keeps the strategy of the system alone: a loss names
+		// no strategy of the environment, and what an ltlsynt call on the
+		// abstraction left before it is no counter-strategy on the data.
+		if (!wins) report_env_counter_strategy(r.report(), false,
+			"the verdict rests on the data game, which builds a strategy "
+			"for the system only, none for the environment");
 		count_ltl_route(formulas ? "data game on formulas"
 			: "data game on codes");
 		if (output) LOG_INFO << "[ltl_aba] " << (wins

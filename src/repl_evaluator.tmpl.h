@@ -1827,23 +1827,29 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 	}();
 	print_benchmarks(verdict);
 	if (!verdict.has_value()) { fail(verdict); return; }
+	// The route that decides the verdict reports its counter-strategy, or
+	// why it has none, after the attempts it replaced: an ltlsynt game on
+	// an abstraction the data game then decided, say. The last such node
+	// is the verdict's.
 	const auto& rep = verdict.report();
-	for (const auto& d : rep.nodes()) {
-		if (rep.str(d.key) == "environment counter-strategy") {
-			out << "environment counter-strategy:\n"
-				<< node_attr_text(rep, d, label::value)
-					.value_or(std::string()) << "\n";
-			return;
-		}
-		if (rep.str(d.key) == "no environment counter-strategy") {
-			out << "no counter-strategy: "
-				<< node_attr_text(rep, d, label::value)
-					.value_or(std::string()) << "\n";
-			return;
-		}
+	const auto& nodes = rep.nodes();
+	std::optional<size_t> last;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& k = rep.str(nodes[i].key);
+		if (k == "environment counter-strategy"
+			|| k == "no environment counter-strategy") last = i;
 	}
-	out << "no counter-strategy: ltlsynt did not decide the core (the data "
-		"game or the safety pipeline did)\n";
+	if (!last) {
+		out << "no counter-strategy: the route that decided the core "
+			"builds no strategy for the environment\n";
+		return;
+	}
+	const auto& d = nodes[*last];
+	const std::string text = node_attr_text(rep, d, label::value)
+		.value_or(std::string());
+	if (rep.str(d.key) == "environment counter-strategy")
+		out << "environment counter-strategy:\n" << text << "\n";
+	else out << "no counter-strategy: " << text << "\n";
 }
 
 /** @internal @copydoc repl_evaluator::def_rr_cmd @endinternal */
@@ -3809,7 +3815,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 	case tau::explain_sym: out
 		<< "the explain command says why a Tau specification is unrealizable: it prints the\n"
 		<< "unrealizable core, then the environment's winning strategy against the core (the\n"
-		<< "counter-strategy, a Moore machine over the atoms it names), when ltlsynt decided it\n"
+		<< "counter-strategy): a Moore machine over the atoms it names when ltlsynt decided\n"
+		<< "the core, any inputs when the core is unsatisfiable, and otherwise why there is none\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  explain <tau>                    explains the given specification\n"

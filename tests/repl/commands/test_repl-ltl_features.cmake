@@ -329,10 +329,33 @@ add_repl_test(ltl_features-explain
 add_repl_test(ltl_features-explain_realizable
 	"explain G(o1[t]:bv[1] = i1[t]:bv[1])" "realizable"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unrealizable|UNKNOWN" REQUIRES ltlsynt)
-# a core the safety pipeline decides has no counter-strategy of ltlsynt
-add_repl_test(ltl_features-explain_without_counter_strategy
-	"explain always o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0"
-	"no counter-strategy: ltlsynt did not decide the core" REQUIRES ltlsynt)
+# A core with no model loses for the system whatever the inputs: its
+# counter-strategy is any inputs, whichever route decides it, the data game
+# included when the core reads no input.
+add_repl_test(ltl_features-explain_unsatisfiable_core
+	"explain always (o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0)"
+	"unrealizable core:.*environment counter-strategy:\nany inputs: the specification is unsatisfiable"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no counter-strategy|UNKNOWN"
+	REQUIRES bv TIMEOUT 30)
+add_repl_test(ltl_features-explain_unsatisfiable_core_of_the_game
+	"explain F (G (o1[t]:bv[3] > o1[t-1]:bv[3]))"
+	"unrealizable core:.*environment counter-strategy:\nany inputs: the specification is unsatisfiable"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no counter-strategy|p[0-9]+ := |UNKNOWN"
+	REQUIRES ltlsynt bv TIMEOUT 60)
+# A core the data game decides over an input has no counter-strategy: the
+# game builds the system's strategy only, and the one ltlsynt gave for the
+# abstraction before it is no strategy on the data. The safety pipeline's
+# fixpoints build none either. Each says so.
+add_repl_test(ltl_features-explain_data_game_core
+	"explain G (F (o1[t]:bv[3] > i1[t]:bv[3]))"
+	"unrealizable core:.*no counter-strategy: the verdict rests on the data game"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|environment counter-strategy:|UNKNOWN"
+	REQUIRES ltlsynt bv TIMEOUT 60)
+add_repl_test(ltl_features-explain_safety_core
+	"explain G (o1[t]:bv[3] > i1[t]:bv[3])"
+	"unrealizable core:.*no counter-strategy: the verdict rests on the Tau fixpoints"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|environment counter-strategy:|UNKNOWN"
+	REQUIRES bv TIMEOUT 60)
 
 # a bound that one decision's strategy exceeds keeps that verdict, and the
 # next one's
