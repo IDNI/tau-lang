@@ -2455,8 +2455,12 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	tau_parser::result parsed = tau_parser::instance().parse(src.c_str(),
 		src.size(), { .start = start, .dynamic_ctx = &names });
 	if (!parsed.found) return src; // make_cli reports it
+	// make_cli refuses a line nested too deep to shape
+	const std::optional<tref> shaped =
+		shaped_tree_within_depth<tau_parser>(parsed);
+	if (!shaped) return src;
 	std::vector<std::array<size_t, 2>> refs;
-	collect_formula_history_refs(parsed.get_shaped_tree2(), false, refs);
+	collect_formula_history_refs(*shaped, false, refs);
 	std::string out = src;
 	// right to left, so the spans still to replace keep their offsets
 	for (auto it = refs.rbegin(); it != refs.rend(); ++it) {
@@ -2649,7 +2653,17 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		}
 		return r.with_value(nullptr); // Unexpected eof, continue with reading input
 	}
-	auto t = result.get_shaped_tree2();
+	// a line nested deeper than the parser shapes within the stack is
+	// refused, before any of its commands runs
+	const std::optional<tref> shaped =
+		shaped_tree_within_depth<tau_parser>(result);
+	if (!shaped) {
+		error = true;
+		r.error(code::parse_error, parse_tree_too_deep_message());
+		r.print(err);
+		return r;
+	}
+	auto t = *shaped;
 	{
 		std::vector<std::array<size_t, 2>> spans;
 		collect_cli_command_spans(t, spans);
@@ -3583,10 +3597,14 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			{ .start = tau::cli, .dynamic_ctx = &names });
 		// a line read past the limit is answered by make_cli, whose
 		// reading stops at once
+		// and a line nested too deep to shape is refused by make_cli
 		if (parsed.found && !filt_text->stopped()) {
-			tref t = parsed.get_shaped_tree2();
-			collect_formula_history_refs(t, false, refs);
-			collect_cli_command_spans(t, commands);
+			const std::optional<tref> t =
+				shaped_tree_within_depth<tau_parser>(parsed);
+			if (t) {
+				collect_formula_history_refs(*t, false, refs);
+				collect_cli_command_spans(*t, commands);
+			}
 		}
 	}
 	auto expanding = clock::now();

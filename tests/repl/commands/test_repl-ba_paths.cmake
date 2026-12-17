@@ -17,6 +17,26 @@ add_repl_test(ba_paths-nlang_structural_folds_without_a_key
 	"n {(it rains) or (not (it rains))}:nlang. n {(it rains) and (not (it rains))}:nlang. n {(nothing) and (it rains)}:nlang. n {(everything) or (it rains)}:nlang"
 	": 1[\r\n].*: 0[\r\n].*: 0[\r\n].*: 1[\r\n]"
 	ENV ${_ba_paths_no_key})
+# The same tautology under 10000 nots (HTW-41, first found 100000 deep) has
+# a parse tree of 20000 levels, which the parser shaped with a stack frame
+# per level and overflowed the stack: it is refused, not read as one atom of
+# its text. The line is too long for a Windows command line.
+if(NOT CMAKE_HOST_WIN32)
+	string(REPEAT "not (" 10000 _deep_nots_open)
+	string(REPEAT ")" 10000 _deep_nots_close)
+	add_repl_test(ba_paths-nlang_nested_10000_deep_refused
+		"n {${_deep_nots_open}(it rains) or (not (it rains))${_deep_nots_close}}:nlang"
+		"nested too deeply to be read"
+		FAIL_REGEX "%1: |core dumped|Segmentation fault" TIMEOUT 180
+		ENV ${_ba_paths_no_key})
+endif()
+# control: under 100 nots it still folds to 1 with no key
+string(REPEAT "not (" 100 _nots_open)
+string(REPEAT ")" 100 _nots_close)
+add_repl_test(ba_paths-nlang_nested_100_deep_folds
+	"n {${_nots_open}(it rains) or (not (it rains))${_nots_close}}:nlang"
+	": 1[\r\n]" FAIL_REGEX "nested too deeply|core dumped|Segmentation fault"
+	ENV ${_ba_paths_no_key})
 # nlang is defunct: a command that uses a constant or a type of it warns, and
 # its answer stays the same
 add_repl_test(ba_paths-nlang_constant_warns_that_it_is_defunct

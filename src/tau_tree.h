@@ -42,6 +42,7 @@
 #include "global_limits.h"
 #include "limited_reading.h"
 #include "tau_parser.generated.h"
+#include "parse_tree_depth.h"
 
 namespace idni::tau_lang {
 
