@@ -1094,16 +1094,16 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(!tau_api::infer(nullptr).has_value());
 	}
 	// A conflicting type annotation is a user type error, not an
-	// internal one.
-	TEST_CASE_FIXTURE(api_fixture, "infer reports a type conflict as a "
+	// internal one. The parse types the formula by the inference infer
+	// runs, so it refuses the conflict already ("Incompatible type
+	// information in infer_conflict_y, expected :sbf, found :tau").
+	TEST_CASE_FIXTURE(api_fixture, "a type conflict is reported as a "
 		"type error") {
 		auto raw = tau_api::get_formula("infer_conflict_x:sbf = "
 			"infer_conflict_y:tau", false);
-		REQUIRE(raw.has_value());
-		auto inferred = tau_api::infer(raw.value());
-		CHECK(!inferred.has_value());
-		CHECK(report_has_code(inferred.report(), code::type_error));
-		CHECK(!report_has_code(inferred.report(), code::internal_error));
+		CHECK(!raw.has_value());
+		CHECK(report_has_code(raw.report(), code::type_error));
+		CHECK(!report_has_code(raw.report(), code::internal_error));
 	}
 #if defined(TAU_PACK_HAS_BA_BV)
 	// An expression the type inference reads and then refuses must not
