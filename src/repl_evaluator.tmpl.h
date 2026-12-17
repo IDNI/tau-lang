@@ -196,19 +196,22 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
 	tref stored = command | tt::first | tt::ref;
-	// A line that a command word begins, but whose argument the command does
-	// not take (`help nonexistent`, `fragment foo`), parses as a term: the
-	// product of its letters, each a variable. It is stored, but said so.
-	std::string text = tau::get(stored).to_str();
-	std::erase_if(text, [](unsigned char c) { return std::isspace(c); });
-	if (auto w = command_word_prefix(text); !w.empty()
-		&& text.size() > w.size()
-		&& std::isalpha(static_cast<unsigned char>(text[w.size()])))
+	// A line that begins with a command word, but whose argument the command
+	// does not take (`help nonexistent`, `fragment foo`), parses as a formula
+	// or a term: with charvar the product of its letters, each a variable,
+	// without it the product of its words. It is stored, but said so. The
+	// word is the one the user typed (cmd_text_), a word of its own followed
+	// by an argument: the stored tree has lost the spelling, and
+	// `helpful_2 = 0` or `h e l p x = 0` name no command.
+	const command_head head = command_head_of(cmd_text_);
+	const std::string word = cmd_text_.substr(head.begin,
+		head.end - head.begin);
+	if (head.argument && std::ranges::find(repl_command_words, word)
+		!= repl_command_words.end())
 	{
-		const std::string cmd(w);
-		print_warning("read as a term of single-letter variables, not as "
-			"the command `" + cmd + "`, whose argument does not fit; `help "
-			+ cmd + "` shows its usage");
+		print_warning("stored as a formula or term, not run as the "
+			"command `" + word + "`, whose argument does not fit; `help "
+			+ word + "` shows its usage");
 	}
 	history_store(stored);
 }
@@ -2480,10 +2483,16 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		return r.with_value(nullptr); // Unexpected eof, continue with reading input
 	}
 	auto t = result.get_shaped_tree2();
-	if (lengths) {
+	{
 		std::vector<std::array<size_t, 2>> spans;
 		collect_cli_command_spans(t, spans);
-		for (const auto& [b, e] : spans) lengths->push_back(e - b);
+		if (lengths)
+			for (const auto& [b, e] : spans) lengths->push_back(e - b);
+		// what the user typed for each command, for the warnings about it
+		cli_texts_.clear();
+		for (const auto& [b, e] : spans)
+			cli_texts_.push_back(b <= e && e <= filt.size()
+				? filt.substr(b, e - b) : std::string());
 	}
 	auto& defs = definitions<node>::instance();
 	// a history reference standing as a formula is the stored tree itself
@@ -3482,6 +3491,8 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
 	tref cli = make_cli(src, &lengths).value_or(nullptr);
+	// a command evaluated below may read a line of its own
+	const std::vector<std::string> texts = cli_texts_;
 	const auto read = std::exchange(read_before_, clock::duration{})
 		+ (clock::now() - reading);
 	// parsing builds the bdds of sbf constants: a line whose constants did
@@ -3506,10 +3517,12 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 		const auto commands = (tau_spec || tau::cli_command)();
 		for (size_t i = 0; i < commands.size(); ++i) {
 			cmd_as_written_ = i < aw.size() ? aw[i] : nullptr;
+			cmd_text_ = texts.size() == commands.size() ? texts[i] : "";
 			if (quit = eval_cmd(commands[i], reading_share(read, lengths,
 				i, commands.size())); quit == 1) break;
 		}
 		cmd_as_written_ = nullptr;
+		cmd_text_.clear();
 	} else if (!error) return 2;
 	return quit;
 }
