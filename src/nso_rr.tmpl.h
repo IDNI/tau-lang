@@ -381,6 +381,26 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 	static const auto is_capture = [](const tref& c) {
 		return tau::get(c).is(node::type::capture);
 	};
+#ifdef TAU_CACHE
+	// The result depends on the rule, on the earlier rules that can own a
+	// call (by their text, not their indices: the same rules meet the same
+	// n in other lists too), and on the settings nso_rr_apply(rule, n)
+	// keys on, for the same reasons.
+	using cache_t = std::map<std::tuple<rewriter::rule, rewriter::rules,
+		tref, bool, bool>, tref>;
+	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	const bool widening = pack_widening_active<node>();
+	const bool hooks = tree<node>::use_hooks;
+	rewriter::rules earlier_rules;
+	earlier_rules.reserve(earlier.size());
+	for (size_t j : earlier) earlier_rules.push_back(rs[j]);
+	// A hit would skip the counting below and the head checks counted in
+	// own_call; while rules are counted the application runs again.
+	if (!rule_counting)
+		if (auto it = cache.find({rs[i], earlier_rules, n, widening, hooks});
+			it != cache.end())
+			return it->second;
+#endif // TAU_CACHE
 	const rewriter::rule ar = alpha_shift_rule_body<node>(rs[i], n);
 	auto own_call = [&](tref call, const subtree_map<node, tref>& changes) {
 		// Test every candidate on the call the matcher saw. Replacing
@@ -440,6 +460,9 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 		LOG_DEBUG << "Rule " << LOG_RULE(rs[i]) << " rewrote " << LOG_FM(n)
 			<< " to " << LOG_FM(nn);
 	}
+#ifdef TAU_CACHE
+	cache[{rs[i], std::move(earlier_rules), n, widening, hooks}] = nn;
+#endif // TAU_CACHE
 	return nn;
 }
 
