@@ -853,39 +853,54 @@ static result<int> factored_tau_sat(tref fm) {
 			if (nm.empty()) return r.with_value(-1);
 			supp[i].push_back(nm);
 		}
-	std::vector<std::vector<std::string>> cn;
+	// Group the units by shared names. Each name is looked up once in a map
+	// to the component that holds it, and merged components are joined in
+	// a union-find over component slots, so the grouping costs near
+	// linear in the total support instead of a scan of every component
+	// name for every unit. A slot keeps its place in creation order, which
+	// the loop below reads; a merged-away slot is left empty. A merge
+	// puts the units in the order the earlier name-by-name scan gave: the
+	// lowest hit slot, then the unit, then the other hit slots from the
+	// last to the first, so the conjunction built per group, its memo key
+	// and the order of the decisions stay as they were.
 	std::vector<trefs> cc;
-	auto shares = [](const std::vector<std::string>& a,
-			 const std::vector<std::string>& b) {
-		for (const auto& x : a) for (const auto& y : b)
-			if (x == y) return true;
-		return false;
+	std::vector<size_t> up; // union-find parent of a slot
+	auto root = [&up](size_t c) {
+		while (up[c] != c) c = up[c] = up[up[c]];
+		return c;
 	};
+	std::unordered_map<std::string, size_t> owner;
+	size_t groups = 0;
 	for (size_t i = 0; i < units.size(); ++i) {
 		std::vector<size_t> hit;
-		for (size_t c = 0; c < cn.size(); ++c)
-			if (shares(cn[c], supp[i])) hit.push_back(c);
+		for (const auto& nm : supp[i])
+			if (auto it = owner.find(nm); it != owner.end())
+				hit.push_back(root(it->second));
+		std::sort(hit.begin(), hit.end());
+		hit.erase(std::unique(hit.begin(), hit.end()), hit.end());
+		size_t base;
 		if (hit.empty()) {
-			cn.push_back(supp[i]);
+			base = cc.size();
 			cc.push_back(trefs{ units[i] });
-			continue;
+			up.push_back(base);
+			++groups;
+		} else {
+			base = hit[0];
+			cc[base].push_back(units[i]);
+			for (size_t k = hit.size(); k-- > 1; ) {
+				size_t c = hit[k];
+				cc[base].insert(cc[base].end(),
+					cc[c].begin(), cc[c].end());
+				cc[c].clear();
+				up[c] = base;
+				--groups;
+			}
 		}
-		size_t base = hit[0];
-		cn[base].insert(cn[base].end(),
-			supp[i].begin(), supp[i].end());
-		cc[base].push_back(units[i]);
-		for (size_t k = hit.size(); k-- > 1; ) {
-			size_t c = hit[k];
-			cn[base].insert(cn[base].end(),
-				cn[c].begin(), cn[c].end());
-			cc[base].insert(cc[base].end(),
-				cc[c].begin(), cc[c].end());
-			// c is a bounded container index.
-			erase_at(cn, c);
-			erase_at(cc, c);
-		}
+		for (const auto& nm : supp[i]) owner[nm] = base;
 	}
-	if (cc.size() < 2) return r.with_value(-1);
+	if (groups < 2) return r.with_value(-1);
+	// drop the merged-away slots
+	std::erase_if(cc, [](const trefs& g) { return g.empty(); });
 	// one memo per routing (finite traces at command level, infinite ones
 	// inside an LTL decision), as for the verdicts of is_zero / is_one
 	using cache_t = subtree_unordered_map<node, bool>;
