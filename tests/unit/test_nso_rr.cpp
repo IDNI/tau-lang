@@ -108,6 +108,25 @@ TEST_SUITE("nso_rr unit tests") {
 			is<node_t, tau::ref>) == nullptr );
 	}
 
+	// A recurrence expanded with the hooks off, as the time check of a
+	// specification expands it, reaches its base rule: the index n - 1 of
+	// q137[2] is 1, not the shift 2 - 1, which no rule but q137[n] matches
+	// and which grew by one shift each round without end.
+	TEST_CASE("nso_rr_apply: a recurrence reaches its base rule with the "
+		"hooks off")
+	{
+		auto maybe = get_nso_rr(
+			"q137[n](x) := q137[n-1](x)."
+			"q137[0](x) := x = 0."
+			"q137[2](y).");
+		REQUIRE( maybe.has_value() );
+		use_hooks_guard<node_t> g(false);
+		auto applied = nso_rr_apply<node_t>(maybe.value());
+		REQUIRE( applied.has_value() );
+		CHECK( tau::get(applied.value()).find_top(
+			is<node_t, tau::ref>) == nullptr );
+	}
+
 	// Control: a chain of definitions that ends in a body is expanded.
 	TEST_CASE("nso_rr_apply: a chain of definitions still expands") {
 		auto maybe = get_nso_rr(

@@ -255,11 +255,14 @@ add_repl_test(normalize_cmd-negated_pred_def_used_as_argument
 	FAIL_REGEX "%[0-9]+: bar\\(1\\)|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE)
 
 # A head whose arguments hold calls (`succ(int[0](1)) := int[1](1)`) is no
-# head of variables, and refused where it is defined.
+# head of variables, and refused where it is defined. With both refused,
+# add(x, y) := add(pred(x), succ(y)) unfolds without end, one pred and one
+# succ more each round, and the normalize gives no result: it runs until
+# the time limit.
 add_repl_test(normalize_cmd-calls_in_definition_heads_refused
 	"succ(int[0](1)) := int[1](1). pred(int[t](1)) := int[t-1](1). add(x, y) := add(pred(x), succ(y)). normalize add(int[3](1), int[10](1))"
 	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments"
-	FAIL_REGEX "%[0-9]+: ")
+	FLAGS --time-limit 2 FAIL_REGEX "%[0-9]+: ")
 
 # A relative rule runs from the lowest index its steps back reach and no
 # initial condition takes. A fixed read past that index is a future state,

@@ -77,15 +77,24 @@ add_subdirectory(solver)
 # tests/repl/commands/test_repl-definition_cmd.cmake).
 set_tests_properties(test_integration-nso_rr_fixed_point PROPERTIES TIMEOUT 60)
 
-# The verdicts of far fixed steps (the backward walk of the always part). It
-# runs well under a minute in a Devel build; the TIMEOUT turns a walk that
-# regresses to the step-by-step run of a far step into a failure, not a hang.
-if(TEST test_integration-far_fixed_steps)
-	set_property(TEST test_integration-far_fixed_steps APPEND PROPERTY
-		LABELS far_fixed)
-	set_tests_properties(test_integration-far_fixed_steps PROPERTIES
-		TIMEOUT 180)
-endif()
+# The verdicts of far fixed steps (the backward walk of the always part). The
+# suite runs as four tests (TAU_TEST_SHARDS_test_integration-far_fixed_steps
+# in tests/CMakeLists.txt), each of which a release build runs within the
+# TIMEOUT: it turns a walk that regresses to the step-by-step run of a far
+# step into a failure, not a hang. An unoptimized build runs a case several
+# times slower and keeps the default timeout, as a REPL case does.
+foreach(_far_fixed_test test_integration-far_fixed_steps
+		test_integration-far_fixed_steps-1 test_integration-far_fixed_steps-2
+		test_integration-far_fixed_steps-3 test_integration-far_fixed_steps-4)
+	if(NOT TEST ${_far_fixed_test})
+		continue()
+	endif()
+	set_property(TEST ${_far_fixed_test} APPEND PROPERTY LABELS far_fixed)
+	if(NOT CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$"
+			AND NOT TAU_ADDRESS_SANITIZER)
+		set_tests_properties(${_far_fixed_test} PROPERTIES TIMEOUT 180)
+	endif()
+endforeach()
 
 # The run side of far fixed steps, near sizes compared with the step-by-step
 # computation: about 17 runs of 3 to 8 steps, and a step-by-step build for
