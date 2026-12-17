@@ -81,7 +81,7 @@ struct adt_shared_physical_output_stream : serialized_constant_output_stream {
 		return inner->put(value, time_point);
 	}
 	bool prepare_deferred() override { return inner->prepare_deferred(); }
-	void commit_deferred() override { inner->commit_deferred(); }
+	bool commit_deferred() override { return inner->commit_deferred(); }
 	void abandon_deferred() override { inner->abandon_deferred(); }
 };
 
@@ -770,8 +770,15 @@ result<bool> interpreter<node>::build_inputs(
 			adapter->reader = reader_it->second;
 			adapter->path = comp->path;
 			out_inputs.emplace(var, std::move(adapter));
-			if (layout.stream_id != 0 && !ctx.input_remaps.contains(
-					dict(root_sid)))
+			if (auto remap = ctx.input_remaps.find(dict(root_sid));
+				remap != ctx.input_remaps.end())
+			{
+				// a remapped reader of a file reads that file
+				if (auto f = std::dynamic_pointer_cast<file_input_stream>(
+					remap->second); f)
+						out_sources[var] = dict(f->path());
+			}
+			else if (layout.stream_id != 0)
 				out_sources[var] = layout.stream_id;
 			continue;
 		}
@@ -786,6 +793,11 @@ result<bool> interpreter<node>::build_inputs(
 				pv != previous_inputs.end())
 				out_inputs.emplace(var, pv->second);
 			else out_inputs.emplace(var, std::move(it->second->rebuild()));
+			// The file a remapped file reader reads is its source, not
+			// the declared one: an output opened over it would empty it.
+			if (auto f = std::dynamic_pointer_cast<file_input_stream>(
+				out_inputs.at(var)); f)
+					out_sources[var] = dict(f->path());
 		} else {
 			if (stream_id == 0) out_inputs.emplace(var,
 				ctx.console_input_factory
@@ -840,20 +852,47 @@ result<bool> interpreter<node>::open_deferred_outputs(
 	output_streams<node>& outs)
 {
 	result<bool> r;
-	std::vector<serialized_constant_output_stream*> held;
+	std::vector<std::pair<tref, serialized_constant_output_stream*>> held;
 	for (auto& [var, stream] : outs) {
 		if (!stream) continue;
 		if (!stream->prepare_deferred()) {
-			for (auto* s : held) s->abandon_deferred();
+			for (auto& [_, s] : held) s->abandon_deferred();
 			return r.with_error(code::io_error,
 				"the file of an output stream could not be opened, "
 				"so no file was emptied",
 				{{label::name, get_var_name<node>(var)}});
 		}
-		held.push_back(stream.get());
+		held.emplace_back(var, stream.get());
 	}
-	for (auto* s : held) s->commit_deferred();
+	// Emptying a held file fails only when neither resizing it nor
+	// opening it again works; the files emptied before it stay empty.
+	for (auto& [var, s] : held)
+		if (!s->commit_deferred())
+			return r.with_error(code::io_error,
+				"the file of an output stream could not be emptied",
+				{{label::name, get_var_name<node>(var)}});
 	return r.with_value(true);
+}
+
+// A new writer for a remapped output stream. A remapped file writer is
+// rebuilt deferred, as a declared file output is: its file is opened, and
+// so emptied, only when the plan it belongs to commits
+// (open_deferred_outputs), never for a plan that is dropped (a rejected
+// candidate, can_extend). A file that cannot be opened (a directory, say)
+// is an error of the plan: rebuilt the old way, the writer would open its
+// file at once and fail only at its first value, after the plan had
+// emptied the files of the other new outputs.
+inline result<std::shared_ptr<serialized_constant_output_stream>>
+	rebuild_remapped_output(
+		const std::shared_ptr<serialized_constant_output_stream>& remap)
+{
+	result<std::shared_ptr<serialized_constant_output_stream>> r;
+	if (auto f = std::dynamic_pointer_cast<file_output_stream>(remap); f) {
+		auto d = r.merge_take(file_output_stream::make(f->path(), true));
+		if (!d) return r;
+		return r.with_value(std::move(*d));
+	}
+	return r.with_value(remap->rebuild());
 }
 
 /** @internal @copydoc interpreter::build_outputs @endinternal */
@@ -948,10 +987,24 @@ result<bool> interpreter<node>::build_outputs(
 							break;
 						}
 					}
+					// A new writer of a file empties it when its plan
+					// commits: the file must be none an input reads.
+					if (!old_physical) {
+						if (auto f = std::dynamic_pointer_cast<
+							file_output_stream>(remap->second); f
+							&& read_as_input(dict(f->path())))
+								return r.with_error(
+									code::invalid_output_stream,
+									messages::input_and_output_on_one_file,
+									{{label::name, f->path()}});
+						auto fresh = r.merge_take(
+							rebuild_remapped_output(remap->second));
+						if (!fresh) return r;
+						old_physical = std::move(*fresh);
+					}
 					physical = std::make_unique<
-						adt_shared_physical_output_stream>(old_physical
-							? std::move(old_physical)
-							: remap->second->rebuild());
+						adt_shared_physical_output_stream>(
+							std::move(old_physical));
 				}
 				else if (layout.stream_id == 0)
 					physical = std::make_unique<
@@ -1021,7 +1074,19 @@ result<bool> interpreter<node>::build_outputs(
 			if (auto pv = previous_outputs.find(var);
 				pv != previous_outputs.end())
 				out_outputs.emplace(var, pv->second);
-			else out_outputs.emplace(var, std::move(it->second->rebuild()));
+			else {
+				// A new writer of a file empties it when its plan
+				// commits: the file must be none an input reads.
+				if (auto f = std::dynamic_pointer_cast<file_output_stream>(
+					it->second); f && read_as_input(dict(f->path())))
+						return r.with_error(code::invalid_output_stream,
+							messages::input_and_output_on_one_file,
+							{{label::name, f->path()}});
+				auto fresh = r.merge_take(
+					rebuild_remapped_output(it->second));
+				if (!fresh) return r;
+				out_outputs.emplace(var, std::move(*fresh));
+			}
 		} else {
 			if (stream_id == 0) out_outputs.emplace(var,
 				std::make_shared<console_prompt_output_stream>(vn,
@@ -11558,7 +11623,7 @@ result<typename interpreter<node>::candidate_streams>
 			return s;
 		if (auto b = s.merge_take(build_outputs(out_ids, outputs,
 			output_stream_sources, cs.outputs, cs.output_sources,
-			&in_ids)); !b) return s;
+			&cs.input_sources)); !b) return s;
 		return s.with_value(true);
 	}();
 	std::swap(ctx, cs.ctx);

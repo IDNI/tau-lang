@@ -15,6 +15,9 @@
 #include "repl_evaluator.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <sstream>
 
@@ -846,5 +849,298 @@ TEST_SUITE("repl gc pinning") {
 		bintree<node_t>::gc(keep);
 		REQUIRE( tau::m_size() < m_before );
 		CHECK( keep.contains(rr) );
+	}
+}
+
+// An update must not open an output over the file one of its inputs reads,
+// and the file checked is the one the input actually reads: a remap
+// replaces the declared one. A remapped file writer is opened, and so
+// emptied, only when its plan commits.
+TEST_SUITE("interpreter: an update's output over its input file") {
+
+	// The rendered report of a call. Printed once per result: a print
+	// marks the warnings it wrote, and the next print leaves them out.
+	template <typename R>
+	static std::string alias_report_text(const R& res) {
+		std::ostringstream oss;
+		res.print(oss);
+		return oss.str();
+	}
+
+	// The file the same-file refusal of @p rep names, empty without one.
+	static std::string alias_refusal_names(const report& rep) {
+		for (const auto& nd : rep.nodes())
+			if (rep.str(nd.key)
+				== idni::tau_lang::messages::input_and_output_on_one_file)
+					return node_attr_text(rep, nd, label::name)
+						.value_or("");
+		return "";
+	}
+
+	static std::string file_contents(const std::string& path) {
+		std::ifstream f(path);
+		return std::string(std::istreambuf_iterator<char>(f),
+			std::istreambuf_iterator<char>());
+	}
+
+	// The global io context keeps the remaps of the last interpreter
+	// built, and with them a reader or writer of a file: on Windows an
+	// open file cannot be removed. They are released first, and the
+	// removal is checked, so that no later case reads a stale file.
+	static void release_and_remove(const std::filesystem::path& dir) {
+		auto& gctx = *definitions<node_t>::instance().get_io_context();
+		gctx.input_remaps.clear();
+		gctx.output_remaps.clear();
+		std::error_code ec;
+		std::filesystem::remove_all(dir, ec);
+		CHECK_MESSAGE(!ec, ec.message());
+		CHECK_FALSE(std::filesystem::exists(dir));
+	}
+
+	// One definition per line: two file streams on one line mis-parse.
+	// i57 declared on the file but remapped to a vector: only the output
+	// uses the file, and the update is valid. It was refused.
+	TEST_CASE("an input remapped away from the file does not block it") {
+		const auto dir = tau_test_tmp("alias_away");
+		const std::string path = (dir / "alias.txt").string();
+		{ std::ofstream f(path); f << "seed\n"; }
+		{
+			interpreter_options opts;
+			opts.input_remaps["i57"] = std::make_shared<
+				vector_input_stream>(std::vector<std::string>{ "1" });
+			auto i = tau_api::get_interpreter(
+				"i57:sbf := in file(\"" + path + "\").\n"
+				"o57:sbf := out file(\"" + path + "\").\n"
+				"always o56[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula(
+				"always o57[t]:sbf = i57[t]:sbf");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			const std::string text = alias_report_text(up);
+			CAPTURE(text);
+			CHECK((up.has_value() && up.value()));
+			// the remapped input feeds the step, and the output file
+			// gets its value
+			CHECK(tau_api::step(i.value()).has_value());
+		}
+		CHECK(file_contents(path) == "1\n");
+		release_and_remove(dir);
+	}
+
+	// i59 declared on the console but remapped to a reader of the file:
+	// the output would empty the file the input reads. It was accepted.
+	TEST_CASE("an input remapped to the file blocks it") {
+		const auto dir = tau_test_tmp("alias_to");
+		const std::string path = (dir / "alias.txt").string();
+		{ std::ofstream f(path); f << "keep me\n"; }
+		{
+			interpreter_options opts;
+			auto reader = file_input_stream::make(path);
+			REQUIRE(reader.has_value());
+			opts.input_remaps["i59"] = reader.value();
+			auto i = tau_api::get_interpreter(
+				"i59:sbf := in console.\n"
+				"o59:sbf := out file(\"" + path + "\").\n"
+				"always o58[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula(
+				"always o59[t]:sbf = i59[t]:sbf");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			CHECK(alias_refusal_names(up.report()) == path);
+			CHECK(file_contents(path) == "keep me\n");
+		}
+		release_and_remove(dir);
+	}
+
+	// A tuple input declared on the file and remapped to a reader of the
+	// same file: the remap must not hide the file from the check.
+	TEST_CASE("a tuple input remapped to a reader of its file blocks it") {
+		const auto dir = tau_test_tmp("alias_tuple");
+		const std::string path = (dir / "alias.txt").string();
+		{ std::ofstream f(path); f << "keep me\n"; }
+		{
+			interpreter_options opts;
+			auto reader = file_input_stream::make(path);
+			REQUIRE(reader.has_value());
+			opts.input_remaps["i61"] = reader.value();
+			auto i = tau_api::get_interpreter(
+				"type K61 = {a: sbf}.\n"
+				"i61:K61 := in file(\"" + path + "\").\n"
+				"o62:sbf := out file(\"" + path + "\").\n"
+				"always o63[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula(
+				"always o62[t]:sbf = i61[t].a");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			CHECK(alias_refusal_names(up.report()) == path);
+			CHECK(file_contents(path) == "keep me\n");
+		}
+		release_and_remove(dir);
+	}
+
+	// An output remapped to a writer of the file an input reads: building
+	// the writer would empty the file, so it is checked first.
+	TEST_CASE("an output remapped to a writer of an input's file blocks it")
+	{
+		const auto dir = tau_test_tmp("alias_out");
+		const std::string path = (dir / "alias.txt").string();
+		{ std::ofstream f(path); f << "keep me\n"; }
+		{
+			interpreter_options opts;
+			auto writer = file_output_stream::make(path, true);
+			REQUIRE(writer.has_value());
+			opts.output_remaps["o64"] = writer.value();
+			auto i = tau_api::get_interpreter(
+				"i65:sbf := in file(\"" + path + "\").\n"
+				"o64:sbf := out console.\n"
+				"always o66[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula(
+				"always o64[t]:sbf = i65[t]:sbf");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			CHECK(alias_refusal_names(up.report()) == path);
+			CHECK(file_contents(path) == "keep me\n");
+		}
+		release_and_remove(dir);
+	}
+
+	// A refused plan opens none of its files: a remapped writer of another
+	// file is not emptied, also by can_extend, whether it is built before
+	// or after the writer that is refused (the names set the order). It
+	// was rebuilt, which empties the file, at once.
+	static void refused_plan_leaves_other(const std::string& other_name,
+		const std::string& refused_name)
+	{
+		const auto dir = tau_test_tmp("alias_refused");
+		const std::string path = (dir / "alias.txt").string();
+		const std::string other = (dir / "other.txt").string();
+		{ std::ofstream f(path); f << "keep me\n"; }
+		{ std::ofstream f(other); f << "keep other\n"; }
+		{
+			interpreter_options opts;
+			auto w1 = file_output_stream::make(other, true);
+			auto w2 = file_output_stream::make(path, true);
+			REQUIRE(w1.has_value());
+			REQUIRE(w2.has_value());
+			opts.output_remaps[other_name] = w1.value();
+			opts.output_remaps[refused_name] = w2.value();
+			auto i = tau_api::get_interpreter(
+				"i72:sbf := in file(\"" + path + "\").\n"
+				+ other_name + ":sbf := out console.\n"
+				+ refused_name + ":sbf := out console.\n"
+				"always o73[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula("always (" + other_name
+				+ "[t]:sbf = 0 && " + refused_name
+				+ "[t]:sbf = i72[t]:sbf)");
+			REQUIRE(psi.has_value());
+			auto ce = i.value().can_extend(psi.value());
+			CHECK_FALSE((ce.has_value() && ce.value()));
+			CHECK(file_contents(other) == "keep other\n");
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			CHECK(alias_refusal_names(up.report()) == path);
+			CHECK(file_contents(other) == "keep other\n");
+			CHECK(file_contents(path) == "keep me\n");
+		}
+		release_and_remove(dir);
+	}
+	TEST_CASE("a refused plan leaves the file of another remapped writer") {
+		refused_plan_leaves_other("o70", "o71");
+		refused_plan_leaves_other("o75", "o74");
+	}
+
+	// A remapped writer of a file that cannot be opened (a directory)
+	// refuses the plan before any file is emptied: it was rebuilt as a
+	// writer that failed only at its first value, the update was accepted
+	// and the file of the other new output was emptied. Both orders.
+	static void unopenable_writer_refuses(const std::string& good_name,
+		const std::string& dir_name)
+	{
+		const auto dir = tau_test_tmp("alias_dir");
+		const std::string good = (dir / "good.txt").string();
+		const std::string sub = (dir / "sub").string();
+		std::error_code ec;
+		std::filesystem::create_directory(sub, ec);
+		REQUIRE(std::filesystem::is_directory(sub));
+		{ std::ofstream f(good); f << "keep good\n"; }
+		{
+			interpreter_options opts;
+			auto w = file_output_stream::make(good, true);
+			REQUIRE(w.has_value());
+			opts.output_remaps[good_name] = w.value();
+			// a stream that names the directory, as a caller may build
+			opts.output_remaps[dir_name] =
+				std::make_shared<file_output_stream>(sub, true);
+			auto i = tau_api::get_interpreter("always o78[t]:sbf = 0.\n"
+				+ good_name + ":sbf := out console.\n"
+				+ dir_name + ":sbf := out console.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula("always (" + good_name
+				+ "[t]:sbf = 0 && " + dir_name + "[t]:sbf = 0)");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			const std::string text = alias_report_text(up);
+			CAPTURE(text);
+			CHECK(text.find("failed to open file") != std::string::npos);
+			CHECK(text.find(sub) != std::string::npos);
+			CHECK(file_contents(good) == "keep good\n");
+		}
+		release_and_remove(dir);
+	}
+	TEST_CASE("a remapped writer of a directory refuses the plan") {
+		unopenable_writer_refuses("o76", "o77");
+		unopenable_writer_refuses("o80", "o79");
+	}
+
+	// A stream whose held file can be opened but not emptied, or not
+	// opened: the update is not performed and says why. A file that could
+	// not be emptied went unreported.
+	struct unemptiable_output : serialized_constant_output_stream {
+		bool prepare_ok, commit_ok;
+		unemptiable_output(bool p, bool c) : prepare_ok(p), commit_ok(c) {}
+		std::shared_ptr<serialized_constant_output_stream> rebuild()
+			override
+		{
+			return std::make_shared<unemptiable_output>(prepare_ok,
+				commit_ok);
+		}
+		bool put(const std::string&) override { return true; }
+		bool prepare_deferred() override { return prepare_ok; }
+		bool commit_deferred() override { return commit_ok; }
+	};
+	static void failed_commit_is_reported(bool prepare_ok, bool commit_ok,
+		const std::string& why)
+	{
+		interpreter_options opts;
+		opts.output_remaps["o81"] = std::make_shared<unemptiable_output>(
+			prepare_ok, commit_ok);
+		auto i = tau_api::get_interpreter(std::string(
+			"always o82[t]:sbf = 0.\no81:sbf := out console."), opts);
+		REQUIRE(i.has_value());
+		auto psi = tau_api::get_formula("always o81[t]:sbf = 0");
+		REQUIRE(psi.has_value());
+		auto up = i.value().update(psi.value());
+		CHECK_FALSE((up.has_value() && up.value()));
+		const std::string text = alias_report_text(up);
+		CAPTURE(text);
+		CHECK(text.find(why) != std::string::npos);
+		CHECK(i.value().current_spec().find("o81") == std::string::npos);
+		auto& gctx = *definitions<node_t>::instance().get_io_context();
+		gctx.output_remaps.clear();
+	}
+	TEST_CASE("an output file that cannot be emptied stops the update") {
+		failed_commit_is_reported(true, false,
+			"the file of an output stream could not be emptied");
+		failed_commit_is_reported(false, true,
+			"the file of an output stream could not be opened");
 	}
 }

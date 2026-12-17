@@ -115,8 +115,10 @@ struct serialized_constant_output_stream {
 	 */
 	virtual bool prepare_deferred() { return true; }
 	/** @brief Empty a file held by prepare_deferred(); the stream is then
-	 *  open as usual. */
-	virtual void commit_deferred() {}
+	 *  open as usual.
+	 *  @return false when the file could not be emptied and stays
+	 *  closed; true for every other stream. */
+	virtual bool commit_deferred() { return true; }
 	/** @brief Release a file held by prepare_deferred(), removing it if
 	 *  holding it created it; the stream stays deferred. */
 	virtual void abandon_deferred() {}
@@ -264,6 +266,8 @@ struct file_input_stream : public serialized_constant_input_stream {
 	 *  @p time_point, as the REPL does after prompting for a console value,
 	 *  reads the row it already read. */
 	virtual std::optional<std::string> get(size_t time_point) override;
+	/** @brief The path of the file this stream reads. */
+	const std::string& path() const { return filename; }
 protected:
 	const std::string filename;
 	std::ifstream file;
@@ -336,9 +340,11 @@ struct file_output_stream : public serialized_constant_output_stream {
 	virtual bool prepare_deferred() override;
 	/** @brief Empty the held file of a deferred stream through its path;
 	 *  the held handle appends, so it then writes from the start. */
-	virtual void commit_deferred() override;
+	virtual bool commit_deferred() override;
 	/** @brief Close the held file, removing the file holding it created. */
 	virtual void abandon_deferred() override;
+	/** @brief The path of the file this stream writes. */
+	const std::string& path() const { return filename; }
 protected:
 	/** @brief Hold and empty a deferred file at once (a first put() of a
 	 *  stream no update held); a failed open stays on the stream, as in
@@ -806,9 +812,10 @@ struct adt_member_output_stream : public serialized_constant_output_stream {
 			return p->prepare_deferred();
 		return true;
 	}
-	virtual void commit_deferred() override {
+	virtual bool commit_deferred() override {
 		if (writer) if (auto p = writer->physical_stream())
-			p->commit_deferred();
+			return p->commit_deferred();
+		return true;
 	}
 	virtual void abandon_deferred() override {
 		if (writer) if (auto p = writer->physical_stream())
