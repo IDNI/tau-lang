@@ -43,6 +43,13 @@ add_aiger_trace_test(aiger_trace-historically_past_only
 # and for a historically beside a copy of an input.
 add_aiger_trace_test(aiger_trace-historically_beside_an_input
 	"H(o1[t]:bv[1] = 0) && H(o2[t]:bv[1] = i1[t]:bv[1])" STEPS 8 SEED 3)
+# A historically of a copy of an input alone, and a trigger whose left side
+# is an input: o1 copies i1 at every step, whatever i2 does. The circuit
+# copied i1 at step 0 and wrote its complement from step 1 on.
+add_aiger_trace_test(aiger_trace-historically_copy_of_an_input
+	"H(o1[t]:bv[1] = i1[t]:bv[1])" STEPS 8 SEED 7)
+add_aiger_trace_test(aiger_trace-trigger_copy_of_an_input
+	"(i2[t]:bv[1] = 1) T (o1[t]:bv[1] = i1[t]:bv[1])" STEPS 8 SEED 11)
 # Controls, right before too: the same under always, a lookback, and an
 # input.
 add_aiger_trace_test(aiger_trace-control_trigger_under_always
