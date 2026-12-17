@@ -10,8 +10,8 @@ namespace idni::tau_lang {
 /**
  * @brief Depth of the interpreter activity in progress (tau_ba_trace_scope).
  * Inside a run the Boolean operations on tau-typed stream values keep the
- * trace reading, the one the pointwise revision checks use, whatever the
- * `ba-complement` option says (ba_complement_program).
+ * trace reading, the one the pointwise revision checks use, where outside
+ * one they are the set operations of their type (ba_complement_program).
  */
 inline unsigned tau_ba_trace_depth = 0;
 
