@@ -112,7 +112,9 @@ bool is_future_op(const tree<node>& t) {
 }
 
 // Whether a sometimes is read with negative polarity anywhere in w,
-// inside temporal operators and quantifiers too, w read with polarity pos:
+// inside temporal operators and quantifiers too, w read with polarity pos
+// (the formula of a semantic negation `-φ` is not entered: it is a
+// specification of its own):
 // `G !F B` holds one. Under `<->`, `^^` and the condition of `?:` both
 // polarities are read.
 template <NodeType node>
@@ -120,6 +122,7 @@ bool has_negated_sometimes(tref w, bool pos) {
 	using tau = tree<node>;
 	const auto& t = tau::get(w);
 	if (t.is(tau::wff_sometimes) && !pos) return true;
+	if (t.is(tau::wff_semantic_neg)) return false;
 	if (t.is(tau::io_var) || t.is(tau::bf) || t.is(tau::ba_constant)
 		|| t.is(tau::constraint)) return false;
 	for (size_t i = 0; i < t.children_size(); ++i) {

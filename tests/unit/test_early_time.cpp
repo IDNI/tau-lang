@@ -524,6 +524,26 @@ TEST_SUITE("rewrite_explicit_time") {
 			!= "ERROR" );
 	}
 
+	// The formula of a semantic negation is a specification of its own: a
+	// negated sometimes in it is not one beside the until around it, so the
+	// refusal does not name it. The same formula without the negation is
+	// refused.
+	TEST_CASE("a negated sometimes in a semantic negation is not refused "
+		"as one beside an until") {
+		auto text = [](const char* src) {
+			auto r = rewrite_explicit_time<node_t>(written(src));
+			if (r.has_value()) return std::string();
+			std::stringstream os;
+			r.report().print(os);
+			return os.str();
+		};
+		const std::string key = "a negated sometimes beside an until";
+		CHECK( text("(-(G !F (o1[t] = 0))) && (G o3[t-1] = 0) && "
+			"(o2[t] = 0 U o2[t] = 1)").find(key) == std::string::npos );
+		CHECK( text("(G !F (o1[t] = 0)) && (G o3[t-1] = 0) && "
+			"(o2[t] = 0 U o2[t] = 1)").find(key) != std::string::npos );
+	}
+
 	// Today one clause takes an alternative of each disjunction and the
 	// top-level statements, and its always statements start together. Each
 	// of these formulas is T today and F after a rewrite that starts an
