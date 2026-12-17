@@ -73,8 +73,9 @@ inline std::optional<size_t> shift_amount(const form& k) {
 		? std::numeric_limits<size_t>::max() : size_t(w);
 }
 
-/// The term @p t of width 1 with `+` and `-` as `^` and `*` as `&`, which
-/// they are modulo 2. A node of another type is not entered.
+/// The term @p t of width 1 with every arithmetic operator as the Boolean one
+/// it is on {0, 1}, the zero-divisor values included. A node of another type
+/// is not entered.
 template <NodeType node>
 tref width_1_boolean(tref t) {
 	using tau = tree<node>;
@@ -91,8 +92,16 @@ tref width_1_boolean(tref t) {
 		const tau& op = x[0];
 		if (op.is(tau::bf_add) || op.is(tau::bf_sub))
 			return build_bf_xor<node>(op.first(), op.second());
-		if (op.is(tau::bf_mul))
+		if (op.is(tau::bf_mul) || op.is(tau::bf_min))
 			return build_bf_and<node>(op.first(), op.second());
+		if (op.is(tau::bf_max))
+			return build_bf_or<node>(op.first(), op.second());
+		if (op.is(tau::bf_shl) || op.is(tau::bf_shr) || op.is(tau::bf_mod))
+			return build_bf_and<node>(op.first(),
+				build_bf_neg<node>(op.second()));
+		if (op.is(tau::bf_div))
+			return build_bf_or<node>(op.first(),
+				build_bf_neg<node>(op.second()));
 		return n;
 	};
 	return pre_order<node>(t).apply_unique_pure(identity, enter, up);

@@ -362,6 +362,40 @@ TEST_SUITE("normalize_arith battery: equivalence") {
 			for (tref t : depth_one_terms(n)) check_term(t);
 	}
 
+	TEST_CASE("width 1: each operator over the four pairs of values") {
+		// The value of each operator on {0, 1}: a shift by 1 gives 0,
+		// `x / 0` is all ones and `x % 0` is `x`.
+		struct op {
+			binary_op build;
+			unsigned (*value)(unsigned, unsigned);
+		};
+		const op ops[] = {
+			{ add, [](unsigned a, unsigned b) { return a ^ b; } },
+			{ sub, [](unsigned a, unsigned b) { return a ^ b; } },
+			{ mul, [](unsigned a, unsigned b) { return a & b; } },
+			{ shl, [](unsigned a, unsigned b) { return b ? 0u : a; } },
+			{ shr, [](unsigned a, unsigned b) { return b ? 0u : a; } },
+			{ bdiv, [](unsigned a, unsigned b) { return b ? a : 1u; } },
+			{ bmod, [](unsigned a, unsigned b) { return b ? 0u : a; } },
+			{ bmin, [](unsigned a, unsigned b) { return a & b; } },
+			{ bmax, [](unsigned a, unsigned b) { return a | b; } },
+		};
+		for (const op& o : ops)
+			for (unsigned a : { 0u, 1u })
+				for (unsigned b : { 0u, 1u }) {
+					tref t;
+					{
+						use_hooks_guard<node_t> g(false);
+						t = o.build(k(a, 1), k(b, 1));
+					}
+					INFO("input: ", str(t));
+					INFO("spelled: ", str(norm(t)));
+					const tref v = k(o.value(a, b), 1);
+					CHECK(same_value(t, v) == verdict::equivalent);
+					CHECK(same_value(norm(t), v) == verdict::equivalent);
+				}
+	}
+
 	TEST_CASE("generated terms, built with and without hooks") {
 		for (size_t n = 1; n <= 4; ++n)
 			for (bool hooks : { true, false }) {

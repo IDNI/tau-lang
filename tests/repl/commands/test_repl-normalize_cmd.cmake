@@ -33,6 +33,11 @@ add_repl_test(normalize_cmd-bv1_excluded_middle "normalize x:bv[1] = 1 || x:bv[1
 add_repl_test(normalize_cmd-bv1_excluded_middle_stream "normalize o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1" ": T")
 add_repl_test(normalize_cmd-bv1_excluded_middle_dual "normalize x:bv[1] != 1 && x:bv[1] != 0" ": F")
 
+# at width 1 `x >> y` is `x & y'`, so the quantifier over x is eliminated
+add_repl_test(normalize_cmd-bv1_shift_quantifier_eliminated
+	"normalize ex x:bv[1] (x >> y:bv[1] = z:bv[1] && x & w:bv[1] = v:bv[1])"
+	": v&\\(w'\\|y\\^z'\\)\\|v'&\\(wz\\|w'yz\\) = 0")
+
 # AP-N3 regression: get_type_and_arg() used to deref a null child.
 add_repl_test(normalize_cmd-multiindex_fixed_point_call
 	"g[0, 0](Y) := Y = 0. g[n, 0](Y) := g[n - 1, 0](Y). normalize g(Y)"

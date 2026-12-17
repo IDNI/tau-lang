@@ -345,12 +345,23 @@ TEST_SUITE("normalize_arith: atoms") {
 		CHECK(same(c, add(p, q)));
 	}
 
-	TEST_CASE("width 1: every other operator stays") {
+	TEST_CASE("width 1: the other operators become Boolean too") {
 		const tref x = bvvar("x", 1), y = bvvar("y", 1), z = bvvar("z", 1);
-		const tref d = build_bf_div<node_t>(add(x, y), z);
-		CHECK(same(norm(d), build_bf_div<node_t>(
-			build_bf_xor<node_t>(x, y), z)));
-		CHECK(same(norm(shl(x, y)), shl(x, y)));
+		const tref ny = build_bf_neg<node_t>(y);
+		const tref and_ny = build_bf_and<node_t>(x, ny);
+		CHECK(same(norm(shl(x, y)), and_ny));
+		CHECK(same(norm(build_bf_shr<node_t>(x, y)), and_ny));
+		CHECK(same(norm(build_bf_mod<node_t>(x, y)), and_ny));
+		CHECK(same(norm(build_bf_div<node_t>(x, y)),
+			build_bf_or<node_t>(x, ny)));
+		CHECK(same(norm(build_bf_min<node_t>(x, y)),
+			build_bf_and<node_t>(x, y)));
+		CHECK(same(norm(build_bf_max<node_t>(x, y)),
+			build_bf_or<node_t>(x, y)));
+		// the operands are rewritten as well
+		CHECK(same(norm(build_bf_div<node_t>(add(x, y), z)),
+			build_bf_or<node_t>(build_bf_xor<node_t>(x, y),
+				build_bf_neg<node_t>(z))));
 		// a cast's operand of another type is not entered
 		const tref a = bvvar("a"), b = bvvar("b");
 		const tref c = build_bf_cast<node_t>(add(a, b), bvt(1));
