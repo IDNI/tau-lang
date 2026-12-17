@@ -587,8 +587,9 @@ failed` with the end of the cmake log `<artifact>/compile.log`), not in a
 dedicated code.  A spec without a strategy is called UNREALIZABLE
 only when `realizable` would answer F; when `realizable` gives no verdict the
 message gives its error: a refusal with its reason, the time or memory limit
-it reached, or, in the cases named as not decided yet (see
-[Satisfiability](#satisfiability)), an UNKNOWN that says why.
+it reached, no verdict from the synthesis backend (a missing tool such as
+`ltlsynt`, or an internal error), or, in the cases named as not decided yet
+(see [Satisfiability](#satisfiability)), an UNKNOWN that says why.
 The global options, the limits among them, are given before the verb
 (`tau --time-limit 120 compile spec.tau`).  A spec `run` cannot execute is
 refused the same way.
@@ -6552,8 +6553,10 @@ is, whether no trace violates it, with every input stream read as an output
 * `unsat <repl_memory|tau>`: checks if the given specification is unsatisfiable.
 
 `sat`, `unsat` and `valid` print `T` or `F`, or an error that names why there
-is no verdict: a refusal with its reason, the user's error, or the
-`time-limit` or `memory-limit` of the command. An UNKNOWN error remains only
+is no verdict: a refusal with its reason, the user's error, an internal or
+configuration error, or a limit (`time-limit`, `memory-limit`,
+`bv-solve-timeout`); the full list is in [Satisfiability](#satisfiability).
+An UNKNOWN error remains only
 for the cases named as not decided yet (see [Satisfiability](#satisfiability)),
 `valid` of a formula with `A`, `E` or `-` among them.
 
@@ -6606,9 +6609,11 @@ expression.
 
 * `realizable <repl_memory|tau|rr|term>`: checks whether a winning system strategy
 exists for every input sequence and prints `T` or `F`, or an error that names
-why there is no verdict: a refusal with its reason (for example `the CTL*
-formula has no sound reduction to LTL`), or the `time-limit` or
-`memory-limit` of the command; an UNKNOWN error remains only for the cases
+why there is no verdict: a refusal with its reason, the user's error, an
+internal or configuration error (for example a missing `ltlsynt`), or a
+limit (`time-limit`, `memory-limit`, `bv-solve-timeout`); a CTL* formula
+with no sound reduction to LTL gives a no-verdict error; an UNKNOWN error
+remains only for the cases
 named as not decided yet (see [Satisfiability](#satisfiability)). A
 combination of sets of programs (see
 [Program-level combination of
