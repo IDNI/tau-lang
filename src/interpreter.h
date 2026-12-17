@@ -1166,6 +1166,11 @@ private:
 	/// @brief The step the goals of part @p i of original_spec count
 	/// from (part_goal_start_, 0 when missing).
 	int_t part_goal_start(size_t i) const;
+	/// @brief The step the goals of a part with the continuations
+	/// @p ctn count from: those of the running part with the same
+	/// continuations, which plays on; else time_point, the step a
+	/// rebuilt part starts at.
+	int_t part_goal_start_of(const htrefs& ctn) const;
 	/// @brief The top-level `sometimes` statements of the running spec,
 	/// each with the step it counts from: the data game's specs when the
 	/// run plays one, else the parts of original_spec.

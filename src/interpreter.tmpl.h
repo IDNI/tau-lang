@@ -6316,6 +6316,41 @@ static bool pwr_contains_arith_content(tref f) {
 	}) != nullptr;
 }
 
+// Whether the body of a sometimes statement nests a temporal operator: no
+// single step is a witness of it.
+template <NodeType node>
+static bool goal_body_nests_temporal(tref body) {
+	using tau = tree<node>;
+	return tau::get(body).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.has_child()) return false;
+		const auto nt = t[0].value.nt;
+		return nt == tau::wff_always || nt == tau::wff_sometimes
+			|| sat_needs_ltl_pipeline(nt);
+	}) != nullptr;
+}
+
+// Whether the obligation of the sometimes statement @p st, issued at a step
+// s, can differ from the same statement issued at a later step u, when no
+// step from s to u-1 met it (goal_body_at). It cannot when the body nests
+// no temporal operator and reads only the step it is taken at, besides
+// played values (put in) and time constraints (on the clock of the run):
+// then a step from u on is a witness of the one exactly when it is a
+// witness of the other. A body that reads an earlier step (t-k) has no
+// witness before s+k or u+k respectively; one that reads a fixed step not
+// yet played may have a witness before u, decided later.
+template <NodeType node>
+static bool goal_depends_on_start(tref st) {
+	using tau = tree<node>;
+	tref body = tau::trim2(st);
+	if (goal_body_nests_temporal<node>(body)) return true;
+	trefs io_vars = tau::get(body).select_top(
+		is_child<node, tau::io_var>);
+	if (get_max_shift<node>(io_vars) > 0) return true;
+	return std::ranges::any_of(io_vars, [](tref v) {
+		return ::idni::tau_lang::is_io_initial<node>(v); });
+}
+
 // The body of the sometimes statement @p st taken at step @p j, for a goal
 // counting from step @p start: its streams at step j and its time
 // constraints evaluated at j. nullptr when the body nests a temporal
@@ -6327,13 +6362,7 @@ static tref goal_body_at(tref st, int_t j, int_t start) {
 	using tau = tree<node>;
 	if (j < start) return nullptr;
 	tref body = tau::trim2(st);
-	if (tau::get(body).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return false;
-		const auto nt = t[0].value.nt;
-		return nt == tau::wff_always || nt == tau::wff_sometimes
-			|| sat_needs_ltl_pipeline(nt);
-	})) return nullptr;
+	if (goal_body_nests_temporal<node>(body)) return nullptr;
 	trefs io_vars = tau::get(body).select_top(
 		is_child<node, tau::io_var>);
 	if (get_max_shift<node>(io_vars) > j - start) return nullptr;
@@ -6381,6 +6410,17 @@ static std::pair<goal_verdict, tref> decide_goal_body(tref fm, int_t j,
 template <NodeType node>
 int_t interpreter<node>::part_goal_start(size_t i) const {
 	return i < part_goal_start_.size() ? part_goal_start_[i] : 0;
+}
+
+/** @internal @copydoc interpreter::part_goal_start_of @endinternal */
+template <NodeType node>
+int_t interpreter<node>::part_goal_start_of(const htrefs& ctn) const {
+	for (size_t k = 0; k < ubt_ctn.size(); ++k)
+		if (std::ranges::equal(ctn, ubt_ctn[k], {},
+			[](const htref& h) { return h->get(); },
+			[](const htref& h) { return h->get(); }))
+				return part_goal_start(k);
+	return time_point;
 }
 
 /** @internal @copydoc interpreter::running_goals @endinternal */
@@ -7471,6 +7511,7 @@ result<typename interpreter<node>::update_plan>
 							unchanged = false;
 							break;
 						}
+				const bool same_text = unchanged;
 				if (!unchanged) {
 					tref old_fm = part_alts_fm<node>(
 						current_spec[i].first);
@@ -7498,6 +7539,46 @@ result<typename interpreter<node>::update_plan>
 							std::move(eq).report());
 					}
 					unchanged = equivalent;
+				}
+				// A kept part plays on with its continuations, and its
+				// goals keep counting from where they did (update());
+				// the goals of the clause count from this step. Kept,
+				// the part meets a goal of the clause only when that
+				// goal is the same obligation from either step
+				// (goal_depends_on_start). A goal that differs (it
+				// reads an earlier step, say) and that the part holds
+				// already, or that the part implies only in the
+				// semantic fallback, rebuilds the part from this step:
+				// one witness from here on then meets both. A part
+				// whose always statements imply the goal (the revision
+				// is the part, without the goal) meets it from any
+				// step, and is kept.
+				if (unchanged && part_goal_start_of(current_ubd_ctn[i])
+					< (int_t)time_point)
+				{
+					trefs clause_cs, part_cs;
+					::idni::tau_lang::gather_top_conjuncts<node>(
+						collected_updates[i], clause_cs);
+					for (const htref& alt : current_spec[i].first)
+						::idni::tau_lang::gather_top_conjuncts<
+							node>(alt->get(), part_cs);
+					for (tref c : clause_cs) {
+						if (!tau::get(c).child_is(
+							tau::wff_sometimes)
+							|| !goal_depends_on_start<node>(c))
+								continue;
+						if (!same_text || std::ranges::find(
+							part_cs, c) != part_cs.end())
+						{
+							LOG_DEBUG << "The update issues "
+								"again a pending goal that "
+								"counts from its start: the "
+								"part is rebuilt: "
+								<< LOG_FM(c);
+							unchanged = false;
+							break;
+						}
+					}
 				}
 				if (!unchanged) {
 					current_spec[i].first =
@@ -9916,18 +9997,8 @@ result<bool> interpreter<node>::update(tref update) {
 	// so far were dropped from the revised spec.
 	{
 		std::vector<int_t> starts;
-		for (const htrefs& part : plan->ubt_ctn) {
-			int_t start = time_point;
-			for (size_t k = 0; k < ubt_ctn.size(); ++k)
-				if (std::ranges::equal(part, ubt_ctn[k], {},
-					[](const htref& h) { return h->get(); },
-					[](const htref& h) { return h->get(); }))
-				{
-					start = part_goal_start(k);
-					break;
-				}
-			starts.push_back(start);
-		}
+		for (const htrefs& part : plan->ubt_ctn)
+			starts.push_back(part_goal_start_of(part));
 		part_goal_start_ = std::move(starts);
 	}
 	ubt_ctn = std::move(plan->ubt_ctn);
