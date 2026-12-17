@@ -6,6 +6,7 @@
 
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -215,6 +216,28 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		return answer;
 	};
 	auto because = [&] { return why.empty() ? std::string{} : ": " + why; };
+	// A value of the example is written as a `solve` solution writes it:
+	// the top and the bottom of the variable's type as its own constant. A
+	// bare `1` of a bitvector is all ones, which a reader of `i2[t]:bv[8] =
+	// 1` takes for the number one, and the example then seems to miss the
+	// case it shows.
+	auto value_text = [&](tref var, tref val) -> std::string {
+		using tt = typename tau::traverser;
+		if (tt(val) | tau::ba_constant) return TAU_TO_STR(val);
+		const size_t t = tau_lang::find_ba_type<node>(var);
+		if (t == 0) return TAU_TO_STR(val);
+		std::stringstream ss;
+		auto ser = tau_lang::serialize_constant<node>(ss, val, t);
+		const bool written = ser.has_value() && ser.value();
+		checked.append(std::move(ser).report());
+		if (!written) return TAU_TO_STR(val);
+		auto type_name = ba_types<node>::name(t);
+		if (!type_name.has_value()) {
+			checked.append(std::move(type_name).report());
+			return TAU_TO_STR(val);
+		}
+		return "{ " + ss.str() + " }" + type_name.value();
+	};
 	for (const auto& c : checks) {
 		// reached: some trace of the specification has a step where the
 		// operation's case holds and its atom is true there, so the
@@ -254,7 +277,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 			{
 				for (const auto& [var, val] : *sol) {
 					example += example.empty() ? " (for example " : ", ";
-					example += TAU_TO_STR(var) + " = " + TAU_TO_STR(val);
+					example += TAU_TO_STR(var) + " = "
+						+ value_text(var, val);
 				}
 				if (!example.empty()) example += ")";
 			}
