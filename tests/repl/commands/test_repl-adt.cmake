@@ -654,11 +654,13 @@ add_multiline_repl_test(adt-member_prints_its_type
 	"type K={a:bv[1]}. n (x:K != 0)" "sat (x.a:bv[1] != 0 && x.a:bv[1] != 1)"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%3:")
 # ... and so does the member read back from that text, which is x with the
-# member path .a: a reference to the formula prints the same text.
+# member path .a: a reference to the formula prints the same text. Read back,
+# it is the same value as the entry, which the history does not store again:
+# it prints as %1, and sat of it is F.
 add_multiline_repl_test(adt-member_reprints_its_type
-	"%2: x[.]a:bv\\[1\\] != 0 && x[.]a:bv\\[1\\] != 1.*%3: F[\r\n]"
-	"type K={a:bv[1]}. (x:K != 0 && x:K != 1)" "%1" "sat %2"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%4:")
+	"%1: x[.]a:bv\\[1\\] != 0 && x[.]a:bv\\[1\\] != 1[\r\n].*%1: x[.]a:bv\\[1\\] != 0 && x[.]a:bv\\[1\\] != 1[\r\n].*%2: F[\r\n]"
+	"type K={a:bv[1]}. (x:K != 0 && x:K != 1)" "%1" "sat %1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%3:")
 
 # 0:K is the 0 of the tuple type K, broadcast to its members as a bare 0 is;
 # the 0 of another tuple type is refused.
