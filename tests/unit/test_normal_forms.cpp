@@ -2171,6 +2171,14 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 	static tref sa_main(const char* src) {
 		return get_nso_rr(src).value().main->get();
 	}
+	// The body of a main written under always: the main keeps the always
+	// the specification is written under, and squeeze_absorb does not go
+	// below a temporal quantifier, so the cases squeeze the body.
+	static tref sa_body(const char* src) {
+		tref fm = sa_main(src);
+		return tau::get(fm).child_is(tau::wff_always)
+			? tau::get(fm)[0].first() : fm;
+	}
 
 	// A != 0 disjunct of a disjunction under a conjunction takes the != 0
 	// assumption of the enclosing disjunction.
@@ -2184,7 +2192,8 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 	// The equations are related by the variables they had before an
 	// assumption added its own, whichever way the variables sort. The
 	// formulas are bare: squeeze_absorb does not enter a temporal
-	// quantifier, so below `always` nothing would be squeezed.
+	// quantifier, so below `always` nothing would be squeezed; sa_body
+	// takes the body of an `always` the main may still be written under.
 	TEST_CASE("absorbed equations are squeezed whatever the assumption's variable sorts as") {
 		for (const char* src : {
 			"axy != 0 || (xy = 0 && yz = 0).",
@@ -2192,7 +2201,7 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 		{
 			const std::string input = src;
 			CAPTURE(input);
-			tref fm = sa_main(src);
+			tref fm = sa_body(src);
 			tref res = squeeze_absorb<node_t>(fm);
 			REQUIRE( res != nullptr );
 			CHECK( tau::get(res).select_all([](tref n) {
@@ -2203,7 +2212,7 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 
 	// Control: equations sharing no variable stay apart.
 	TEST_CASE("absorbed equations with no common variable stay apart") {
-		tref fm = sa_main("axy != 0 || (xy = 0 && zw = 0).");
+		tref fm = sa_body("axy != 0 || (xy = 0 && zw = 0).");
 		tref res = squeeze_absorb<node_t>(fm);
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).select_all([](tref n) {

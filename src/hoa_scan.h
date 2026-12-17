@@ -46,7 +46,9 @@
 // text, as does a second `States:` or `AP:` line (the last would silently
 // win and re-bind every label); the reader keeps one start state and one
 // name per AP. A CR before the '\n' is dropped, and a header line that starts with
-// a blank continues the line before it, as Spot wraps a long item.
+// a blank continues the line before it, as Spot wraps a long item, unless
+// it starts with a header item name (`Acceptance:`): that is an item of its
+// own, indented.
 //
 // Do not replace this reader with the generated parser of parser/hoa.tgf.
 // That grammar is unambiguous and accepts Spot's output
@@ -130,6 +132,20 @@ struct line {
 		return sets.has_value();
 	}
 };
+
+// Whether @p s starts with a header item name, `[a-zA-Z_][0-9a-zA-Z_-]*:`
+// (`Acceptance:`, `AP:`): an indented line that does starts an item of its
+// own and is not the wrapped rest of the item before it.
+inline bool starts_header_item(std::string_view s) {
+	auto alpha = [](char c) {
+		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+	};
+	if (s.empty() || !alpha(s[0])) return false;
+	size_t i = 1;
+	while (i < s.size() && (alpha(s[i]) || (s[i] >= '0' && s[i] <= '9')
+		|| s[i] == '-')) ++i;
+	return i < s.size() && s[i] == ':';
+}
 
 // A header line skipped as unknown: empty, or not starting with '-' or '[',
 // and printable or tab throughout.
@@ -331,8 +347,12 @@ inline result<automaton> scan(const std::string& hoa_text,
 		std::string_view ln = *it;
 		if (!ln.empty() && blank(ln[0]) && !header.empty()) {
 			size_t b = ln.find_first_not_of(" \t");
-			if (b != std::string_view::npos)
-				header.back() += " " + std::string(ln.substr(b));
+			if (b == std::string_view::npos) continue;
+			// an indented item of its own: no value of an item holds a
+			// header name outside a quoted string
+			if (starts_header_item(ln.substr(b)))
+				header.emplace_back(ln.substr(b));
+			else header.back() += " " + std::string(ln.substr(b));
 			continue;
 		}
 		header.emplace_back(ln);

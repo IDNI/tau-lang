@@ -376,6 +376,15 @@ TEST_SUITE("parse_hoa") {
 		REQUIRE(wrapped.has_value());
 		REQUIRE(wrapped.value().aps.size() == 2u);
 		CHECK(wrapped.value().aps[1] == "p 1");
+		// an indented line that starts with a header item name is an item
+		// of its own, not more of the item before it
+		auto indented = parse_hoa("HOA: v1\r\nStates: 1\r\nStart: 0\r\n"
+			"AP: 2 \"i\"\r\n \"o\"\r\n Acceptance: 0 t\r\n--BODY--\r\n"
+			"State: 0\r\n[0&1] 0\r\n[!0&!1] 0\r\n--END--\r\n");
+		REQUIRE(indented.has_value());
+		REQUIRE(indented.value().aps.size() == 2u);
+		CHECK(indented.value().aps[0] == "i");
+		CHECK(indented.value().aps[1] == "o");
 	}
 
 	TEST_CASE("[HOA-14] a malformed edge is refused, a mark may hold a tab") {
