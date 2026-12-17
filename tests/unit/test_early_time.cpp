@@ -605,6 +605,34 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( rewritten("g(x, z) := x = z. T") == "g(x, z) := (x = z). T." );
 	}
 
+	// A definition that no call reaches reads nothing and changes no
+	// verdict: it is kept as written, whatever it reads or holds (it was
+	// refused as a definition that reads back or holds a past operator,
+	// and its reads were reported as uncovered)
+	TEST_CASE("a definition that no call reaches is kept as written") {
+		CHECK( rewritten("g(x) := o1[t-1] = x. G o2[t-1] = 0")
+			== "g(x) := (o1[t-1] = x). always o2[t] = 0." );
+		for (const char* src : {
+			"p(x) := (o1[t-1] = x && o1[t-1] != x). T",
+			"p(x) := O (o1[t] = x). T",
+			"p(x) := O (F o1[t] = x). T",
+			"p(x) := -(G o1[t-1] = x). G o2[t] = 0",
+			"p(x) := o1[t-1] = x. q(x) := p(x). G o2[t-1] = 0" })
+		{
+			CAPTURE(src);
+			std::string r = rewritten(src);
+			CHECK( r != "ERROR" );
+			// kept as written: its read is not moved
+			CHECK( r.find("o1[t") != std::string::npos );
+		}
+		// a call still refuses, however deep the read is
+		CHECK( rewritten("p(x) := o1[t-1] = x. q(x) := p(x). G q(0)")
+			== "ERROR" );
+		// the warning still reads the body: a definition may be called
+		// later
+		CHECK( uncovered("p(x) := o1[t-1] = x. T").size() == 1 );
+	}
+
 	// The text of a constant written with the type of another algebra is
 	// no specification: it reads no stream (below), and call-like text in
 	// it is no call. It was read as a formula of tau, and `h(0)` refused
@@ -689,8 +717,9 @@ TEST_SUITE("rewrite_explicit_time") {
 			!= nullptr );
 		CHECK( tau::get(unused).find_top(is<node_t, tau::ba_constant>)
 			!= nullptr );
-		CHECK( refusal(called).find("not rewritten: a { } constant that "
-			"reads back") != std::string::npos );
+		// its call is refused, as the call of the constant written is
+		CHECK( refusal(called).find("explicit does not rewrite a formula "
+			"with definition calls") != std::string::npos );
 		CHECK( refusal(recurrence) == "" );
 		CHECK( refusal(unused) == "" );
 	}
@@ -785,9 +814,11 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( os.str().find("in the formula of a semantic negation")
 			!= std::string::npos );
 		// a definition is not rewritten: a read back in the formula of a
-		// semantic negation in it refuses
+		// semantic negation in a definition that a call reaches refuses
+		// (the call refuses first); one that no call reaches is kept
+		CHECK( rewritten("p(x) := -(G o1[t-1] = x). G p(0)") == "ERROR" );
 		CHECK( rewritten("p(x) := -(G o1[t-1] = x). G o2[t] = 0")
-			== "ERROR" );
+			!= "ERROR" );
 		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t] = 0))) && "
 			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
 			"-(always i1[t] = 0)) && F ([t = 0] && o2[t] = 1)." );
