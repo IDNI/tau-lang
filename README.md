@@ -5526,6 +5526,10 @@ with `G`, `F`, `O`, `H`, `A` or `E`, or with the word `always`, `sometimes`,
 `G o[t]` and `oncereq[t]` as `once req[t]`, one named like a stream Tau keeps for its own (`w_a`,
 as the CTL\* witnesses are named), and one declared both as an input and as
 an output.
+Each error starts with the line of the file it is about, and names an
+unknown section, a signal or formula without its `;`, and an undeclared
+signal (`line 10: unknown section MYSTERY: ...`); any other syntax error
+gives its line, column and the character found there.
 
 ## When to use which
 

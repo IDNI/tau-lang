@@ -1,0 +1,12 @@
+// the output ack on line 10 lacks its semicolon.
+INFO {
+  TITLE:       "missing semicolon after a signal"
+  DESCRIPTION: "a malformed TLSF file"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { req; }
+  OUTPUTS { ack }
+  GUARANTEE { G (req -> ack); }
+}
