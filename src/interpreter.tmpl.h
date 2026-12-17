@@ -2265,6 +2265,9 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		// answers it. Only a time limit the user set stops it, which the
 		// unit of work answers with; anything else breaks that invariant.
 		if (!holds) {
+			// a failure of the decision keeps its own code; only a
+			// give-up with no error of its own breaks the invariant
+			const auto root = last_error_code(why);
 			r.append(std::move(closed_why));
 			r.append(std::move(why));
 			if (!time_budget_exhausted().empty())
@@ -2272,6 +2275,9 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 					"the values chosen for the uninterpreted constants "
 					"meet the condition they were chosen from stopped at "
 					"the time limit");
+			if (root) return r.with_error(*root, "the check that the "
+				"values chosen for the uninterpreted constants meet the "
+				"condition they were chosen from failed");
 			return r.with_error(code::internal_error, "the condition "
 				"the uninterpreted constants were chosen from, with every "
 				"chosen value in place, has no truth value, though each "
