@@ -8175,19 +8175,16 @@ result<typename interpreter<node>::update_plan>
 				"could not be decided because ") + why,
 				{{label::value, truncate_for_message(TAU_TO_STR(given))}});
 		};
-		// The run chooses its constants before its first input.
-		if (tau::get(alt).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.child_is(tau::variable)
-				&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
-		{
-			if (direct)
-				return fail_candidate("the data game cannot choose a new "
-					"uninterpreted constant at the revision step");
+		// The constants the run has chosen are read at their values
+		// above; one the candidate brings is chosen below, from the
+		// values its game is won for. The LTL reduction of a CTL*
+		// candidate gives no such condition yet: that candidate is
+		// skipped.
+		if (!direct && !constants_of<node>(alt).empty()) {
 			undecided = true;
-			r.info("the revision holds an uninterpreted constant the run "
-				"has not chosen, which a run of the data game cannot "
-				"choose at a revision; the alternative is skipped",
+			r.info("the CTL* revision holds an uninterpreted constant the "
+				"run has not chosen, whose value its LTL reduction does "
+				"not give; the alternative is skipped",
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
@@ -8241,6 +8238,84 @@ result<typename interpreter<node>::update_plan>
 		// hold at step 0 hold here whatever the clause looks back to.
 		if (ltl_past_over_future_rewrite)
 			rebased = rewrite_past_over_future<node>(rebased, true);
+		// A constant the candidate brings is one value for the rest of
+		// the run, chosen once, now, as make_interpreter chooses those of
+		// a run: from the values the game of the candidate, played from
+		// this step, is won for (ltl_constants_condition), and the game
+		// is then played with the values in it. The run keeps them
+		// (plan.constants), so a later revision reads them at their
+		// values. A game lost for every value refutes the candidate.
+		std::vector<std::pair<htref, htref>> brought;
+		if (const trefs fresh = constants_of<node>(rebased); !fresh.empty())
+		{
+			auto cond_r = ltl_constants_condition<node>(rebased);
+			tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
+			if (cond && tau::get(cond).equals_F()) {
+				failures.emplace_back(alt, std::move(cond_r).report());
+				refuted.insert(given);
+				r.info("no values of the uninterpreted constants the "
+					"revision brings win its game from the revision step; "
+					"the alternative is skipped",
+					{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
+				continue;
+			}
+			if (!cond) {
+				failures.emplace_back(alt, std::move(cond_r).report());
+				return fail_candidate("neither the data game nor the "
+					"strategy of the abstraction gives the values of the "
+					"uninterpreted constants the revision brings");
+			}
+			{
+				report rep = std::move(cond_r).report();
+				rep.demote_errors_to_warnings();
+				r.append(std::move(rep));
+			}
+			auto values_r = choose_constant_values<node>(cond, fresh);
+			if (!values_r.has_value()) {
+				// no values meet the condition: a refutation; any other
+				// failure leaves the candidate undecided
+				const bool none = last_error_code(values_r.report())
+					== std::optional<code>(code::unsat);
+				failures.emplace_back(alt, std::move(values_r).report());
+				if (!none) return fail_candidate("the values of the "
+					"uninterpreted constants the revision brings could "
+					"not be chosen");
+				refuted.insert(given);
+				r.info("no values of the uninterpreted constants the "
+					"revision brings meet the condition its game is won "
+					"for; the alternative is skipped",
+					{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
+				continue;
+			}
+			brought = values_r.value();
+			r.append(std::move(values_r).report());
+			subtree_map<node, tref> values;
+			for (const auto& [c, v] : brought)
+				values.emplace(c->get(), v->get());
+			rebased = rewriter::replace<node>(rebased, values);
+			alt = rewriter::replace<node>(alt, values);
+			if (!constants_of<node>(rebased).empty())
+				return r.with_assert_check_error(code::internal_error,
+					"an uninterpreted constant the revision brings got "
+					"no value");
+			LOG_DEBUG << "The revised specification the game plays, with "
+				"the values of the constants it brings: "
+				<< LOG_FM(rebased);
+		}
+		// The values the candidate is played with, the ones the run had
+		// chosen first: the constants of the run once it is applied.
+		auto run_constants = [&] {
+			std::vector<std::pair<htref, htref>> all = constants_;
+			all.insert(all.end(), brought.begin(), brought.end());
+			return all;
+		};
+		// The values brought were chosen from the game played from this
+		// step, not from the values already played: a game lost with
+		// them, there or for its values, refutes them only, and other
+		// values are not searched for.
+		const char* lost_with_chosen = "the game of the revision is lost "
+			"with the values chosen for the uninterpreted constants it "
+			"brings, and other values were not tried";
 		std::shared_ptr<data_game_strategy<node>> next;
 		bool unrealizable = false;
 		// As in make_interpreter, a witness reduction needs the game
@@ -8282,6 +8357,7 @@ result<typename interpreter<node>::update_plan>
 				auto plan = safety_plan(alt, safety_fm, std::move(sol));
 				if (unopened) return refuse_unopened(std::move(*unopened));
 				if (plan) {
+					if (!brought.empty()) plan->constants = run_constants();
 					LOG_DEBUG << "The data game does not decide the "
 						"candidate, it runs as the safety formula "
 						<< LOG_FM(safety_fm);
@@ -8320,6 +8396,8 @@ result<typename interpreter<node>::update_plan>
 			const std::string too_large = full.has_value()
 				? std::string{} : encoding_too_large_message(full.report());
 			failures.emplace_back(alt, std::move(full).report());
+			if (unrealizable && !brought.empty())
+				return fail_candidate(lost_with_chosen);
 			if (direct && !unrealizable) return fail_candidate(
 				too_large.empty() ? reason : too_large.c_str());
 			if (unrealizable) refuted.insert(given);
@@ -8449,6 +8527,8 @@ result<typename interpreter<node>::update_plan>
 					next = std::move(continuous);
 				} else if (lost) {
 					failures.emplace_back(alt, std::move(again).report());
+					if (!brought.empty())
+						return fail_candidate(lost_with_chosen);
 					refuted.insert(given);
 					r.info("the revised specification is not realizable "
 						"from the values already played; the alternative "
@@ -8471,6 +8551,8 @@ result<typename interpreter<node>::update_plan>
 						if (predictive_loss())
 							return fail_candidate("a tester would have "
 								"to predict future inputs");
+						if (!brought.empty())
+							return fail_candidate(lost_with_chosen);
 						refuted.insert(given);
 						r.info("the data game of the revised "
 							"specification is not won from the values "
@@ -8513,6 +8595,7 @@ result<typename interpreter<node>::update_plan>
 			// a CTL* candidate prints as given, without its witnesses
 			TAU_TO_STR(whole(given)));
 		plan.witnesses = std::move(candidate_witnesses);
+		if (!brought.empty()) plan.constants = run_constants();
 		if (comp) {
 			auto parts = kept_parts;
 			parts.push_back(std::move(provider));
