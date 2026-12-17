@@ -9,7 +9,9 @@ include(add_repl_test)
 # The warning comes after the output of step 0 and before the header of step 1.
 # Under `always` the update stays in u[t] and the warning may print at later
 # steps too, so the order is pinned per step and not the count; the run is
-# two steps, so no header of a third step may print.
+# two steps, so no header of a third step may print. The value of the update
+# stream u at step 0 prints with the outputs of the step, so it may stand
+# between o1[0] and the warning.
 #
 
 set(_step_order_run
@@ -17,6 +19,6 @@ set(_step_order_run
 
 add_raw_repl_test(run_step_diagnostic_order
 	"${_step_order_run}"
-	"o1\\[0\\] := [^\n]*\n[^\n]*no update was performed[^\n]*\n\nExecution step: 1"
+	"o1\\[0\\] := [^\n]*\n(u\\[0\\] +:= [^\n]*\n)?[^\n]*no update was performed[^\n]*\n\nExecution step: 1"
 	FAIL_REGEX "Execution step: 2"
 	REQUIRES bv ltlsynt)
