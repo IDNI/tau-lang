@@ -3,7 +3,13 @@
 @use char classes eof, space, digit, xdigit, alpha, alnum, punct, printable,
                  any, ascii.
 
-@enable productions charvar.
+@enable productions charvar, has_call, has_index, nosep.
+
+# The guards has_call, has_index and nosep mark the alternatives that a long
+# run of letters predicts at each of its positions: a call (it needs a '('),
+# an indexed stream (it needs a '[') and an operand of a product without a
+# separator. They are always on, except for one parse of a text that cannot
+# use them (parse_tau_text in src/tau_tree.h).
 
 # default start symbol
 #
@@ -41,7 +47,7 @@ tuple                  => '{' _ (member_name typed):member (_ ',' _ member)* _ '
 member_name            => chars.
 member_path            => '.' member_name ('.' member_name)*.
 
-ref                    => sym [offsets] ref_args [typed] [_ "fallback" __ fp_fallback].
+ref[has_call]          => sym [offsets] ref_args [typed] [_ "fallback" __ fp_fallback].
 fp_fallback            => "first":first_sym | "last":last_sym
                         | capture | expr_ref | wff | bf.
 ref_args               => '(' [ (_ bf:ref_arg) (_ ',' _ ref_arg)* ] _ ')'.
@@ -121,7 +127,7 @@ or_closed_syntax       => wff_parenthesis | constraint | history | capture | wff
                             | "once" | "O" | "historically" | "H" | "A" | "E") _ or_closed_syntax
                         | or_closed_syntax _ ("^^" | "&&" | "U" | "until" | "R" | "release"
                             | "W" | "weak_until" | "S" | "since" | "T" | "trigger") _ or_closed_syntax.
-or_closed_call         => sym [offsets] ref_args [typed].
+or_closed_call[has_call] => sym [offsets] ref_args [typed].
 or_closed_term         => or_closed_factor
                           (_ (">>" | "<<" | '+' | '-' | '*' | '/' | '%'
                             | "!|" | "!^" | "!&" | '|' | '^' | '&') _ or_closed_factor)*.
@@ -218,17 +224,17 @@ bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | ((bf_parenthesis | ba_constant
                           | variable | bf_min | bf_max | bf_ref
                           | bf_t | bf_f | bf_neg | capture)
-                                :bf_neg_oprnd _ "'")         :bf_neg
+                                :bf_neg_oprnd _ "'")         :bf_neg.
                           # bf_and alternation without a separator between operands
-                        | ((bf_parenthesis | variable
+bf[nosep]              => ((bf_parenthesis | variable
                            | bf_min | bf_max | bf_ref | bf_neg
                            | bf_and_nosep | capture)
                                 :bf_and_nosep_1st_oprnd
                            (bf_parenthesis | ba_constant
                            | variable | bf_min | bf_max | bf_ref
                            | bf_neg | capture)
-                                :bf_and_nosep_2nd_oprnd)     :bf_and_nosep
-                        |                                     capture.
+                                :bf_and_nosep_2nd_oprnd)     :bf_and_nosep.
+bf                     =>                                     capture.
 
 # constant time constraints
 constraint =>
@@ -248,7 +254,7 @@ src_c                  => alnum | punct & ~'{' & ~'}' | '{' (src_c | space)* '}'
 variable               => (uconst | io_var | var_name) [ member_path ] [ typed ].
 var_name[charvar]      => (alpha & ~'T' & ~'F') digit*.
 var_name[var]          => (alpha & ~'T' & ~'F') (alnum | '_')*.
-io_var                 => io_var_name '[' offset ']'.
+io_var[has_index]      => io_var_name '[' offset ']'.
 io_var_name            => chars.
 uconst                 => '<' _ ([ chars _ ] ':' _ chars):uconst_name _ '>'.
 
