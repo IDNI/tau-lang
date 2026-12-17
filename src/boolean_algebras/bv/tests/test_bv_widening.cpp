@@ -767,18 +767,34 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 	}
 
 	// A written amount too large for size_t is a literal too, whose exact
-	// shift needs a width past every cap: the cap error, as for any amount
-	// past the cap.
-	TEST_CASE("a shift by a literal past size_t is the cap error") {
+	// shift needs a width past every cap. When no side depends on the
+	// width it runs at, the amount moves down to the gap that keeps the
+	// comparison (bv_move_shift_levels): G = 65 bits of x, y and z, plus
+	// the most summands on a side, plus 2. A difference, which wraps at
+	// the width the amount sets, keeps the cap error.
+	TEST_CASE("a shift by a literal past size_t moves down") {
 		bv_widening_scope widen;
 		tref src = parse_wff_or_fail(
 			"x:bv[65] << { 18446744073709551616 }:bv[65] <= z");
-		auto out = widen_bv_arithmetic<node_t>(src);
-		CHECK(out.has_error());
-		CHECK(!out.has_value());
+		auto out = widen_atom<node_t>(find_atom(src, tau::bf_lteq));
+		REQUIRE(out.has_value());
+		INFO("elaborated atom: " << tree<node_t>::get(out.value()).to_str());
+		// x << 68 at 65 + 68 bits
+		CHECK(tree<node_t>::get(out.value()).get_ba_type()
+			== bv_type_id<node_t>(133));
+		CHECK(widen_bv_arithmetic<node_t>(src).has_value());
 		src = parse_wff_or_fail(
 			"(x:bv[65] << { 18446744073709551616 }:bv[65]) + y <= z");
-		CHECK(widen_bv_arithmetic<node_t>(src).has_error());
+		auto sum = widen_atom<node_t>(find_atom(src, tau::bf_lteq));
+		REQUIRE(sum.has_value());
+		// x << 69, plus y, at 65 + 69 + 1 bits
+		CHECK(tree<node_t>::get(sum.value()).get_ba_type()
+			== bv_type_id<node_t>(135));
+		src = parse_wff_or_fail(
+			"(x:bv[65] << { 18446744073709551616 }:bv[65]) - y <= z");
+		auto refused = widen_bv_arithmetic<node_t>(src);
+		CHECK(refused.has_error());
+		CHECK(!refused.has_value());
 	}
 
 	// A cast the user writes is not a width the pass chose. Every leaf of

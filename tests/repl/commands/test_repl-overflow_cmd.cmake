@@ -679,11 +679,27 @@ add_repl_test(overflow_cmd-huge_left_shift_sum_unequal
 add_repl_test(overflow_cmd-huge_left_shift_sum_order
 	"overflow off. valid (x:bv[2] << {99999999999999999999999}) + y:bv[2] < (z:bv[2] << {99999999999999999999999}) + {1}:bv[1] || x >= z"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|over the" REQUIRES bv)
-# no digit of a sum: a huge shift under a product, and two different amounts
-# past size_t (not known to be one level), keep the refusal
+# a product with a huge shift among its factors is at the level of the
+# shift, its coefficient the other factors: x 2^k y is 0 exactly when x or
+# y is ...
 add_repl_test(overflow_cmd-huge_left_shift_under_a_product
-	"overflow off. sat (x:bv[2] << {99999999999999999999999}) * y:bv[2] = 0"
-	"over the widest bitvector type" ${_err} REQUIRES bv)
+	"overflow off. valid ((x:bv[2] << {99999999999999999999999}) * y:bv[2] = 0) <-> (x = 0 || y = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|over the" REQUIRES bv)
+# ... and not for x = 1, y = 3
+add_repl_test(overflow_cmd-huge_left_shift_under_a_product_nonzero
+	"overflow off. sat (x:bv[2] << {99999999999999999999999}) * y:bv[2] = 0 && x = {1}:bv[2] && y = {3}:bv[2]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|Error|over the" REQUIRES bv)
+# two amounts past size_t are compared as the numbers they are, the levels
+# k and k - 1: x 2^k = y 2^(k-1) says y = 2 x ...
+add_repl_test(overflow_cmd-huge_left_shifts_of_two_amounts_equal
+	"overflow off. sat x:bv[2] << {99999999999999999999999} = y:bv[3] << {99999999999999999999998} && x = {1}:bv[2] && y = {2}:bv[3]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|over the" REQUIRES bv)
+add_repl_test(overflow_cmd-huge_left_shifts_of_two_amounts_unequal
+	"overflow off. sat x:bv[2] << {99999999999999999999999} = y:bv[3] << {99999999999999999999998} && x = {1}:bv[2] && y = {3}:bv[3]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|Error|over the" REQUIRES bv)
+# ... whose sides, of k + 2 and k + 1 bits here, differ in width: a type
+# error, which the moved amounts keep, so the width past the widest type
+# is the error reported
 add_repl_test(overflow_cmd-huge_left_shifts_of_two_amounts
 	"overflow off. sat x:bv[2] << {99999999999999999999999} = y:bv[2] << {99999999999999999999998}"
 	"over the widest bitvector type" ${_err} REQUIRES bv)

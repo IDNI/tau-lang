@@ -283,7 +283,8 @@ tref widen_term(tref bf_node, size_t base_w, size_t W);
  *   Returns no value, carrying a `code::out_of_range` error (the `{label::limit,
  *   ...}`/`{label::width, ...}` attrs give the cap and the required width,
  *   which a width past `size_t` leaves out), when the computed `W` exceeds
- *   the cap `bv_width_cap()` (the cap itself is inclusive).
+ *   the cap `bv_width_cap()` (the cap itself is inclusive) and moving the
+ *   amounts of its shifts down (`bv_move_shift_levels`) does not apply.
  *
  * @par Example
  * @code{.cpp}
