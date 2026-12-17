@@ -282,3 +282,25 @@ add_repl_test(substitution_cmd-call_history_wff
 # the control: a term that is no call keeps its answer
 add_repl_test(substitution_cmd-call_control_bf "f(x) := x'. a'. s %1 [a / b]"
 	": b'" FAIL_REGEX "${_subst_call_fail}")
+
+# A replacement without annotation takes the type of the term it replaces,
+# also when it replaces the whole input and no typed term is left beside it.
+# The result was the lone `1`, which inference types as the default tau.
+add_repl_test(substitution_cmd_whole_term_keeps_type
+	"s x:bv[2] [x / 1]. whatis %"
+	"BA type: :bv\\[2\\]"
+	FAIL_REGEX "BA type: :tau|Error")
+add_repl_test(substitution_cmd_every_occurrence_keeps_type
+	"s x:bv[2] | y [x / 1, y / 0]. whatis %"
+	"BA type: :bv\\[2\\]"
+	FAIL_REGEX "BA type: :tau|Error")
+# the stored top of bv[2] is 3, so it replaces a bv[2] variable
+add_repl_test(substitution_cmd_whole_term_result_is_usable
+	"s x:bv[2] [x / 1]. s y:bv[2] = {3}:bv[2] [y / %1]"
+	"%2[^:]*: T"
+	FAIL_REGEX "not well-typed|Error")
+# the control: an annotated replacement keeps its own type
+add_repl_test(substitution_cmd_whole_term_annotated_control
+	"s x:bv[2] [x / 1:bv[2]]. whatis %"
+	"BA type: :bv\\[2\\]"
+	FAIL_REGEX "BA type: :tau|Error")
