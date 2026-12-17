@@ -99,11 +99,8 @@ TEST_SUITE("parse_hoa") {
 		CHECK(report_has_code(r2.report(), code::internal_error));
 	}
 
-	TEST_CASE("[HOA-16] ltl-hoa-max-states does not decide what is read") {
-		const size_t saved = ltl_hoa_max_states_param;
-		ltl_hoa_max_states_param = 1;
+	TEST_CASE("[HOA-16] no state count decides what is read") {
 		auto r = parse_hoa(good_hoa);
-		ltl_hoa_max_states_param = saved;
 		REQUIRE(r.has_value());
 		CHECK(r.value().num_states == 2);
 	}

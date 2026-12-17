@@ -8,9 +8,8 @@
 //
 // Every count setter has a getter that reads back the value in force, and a
 // budget is also observed through what it changes: the tree-node budget
-// refuses a call, and the constant size budget stops a run. The constant size
-// budget's workload is the one of
-// test_repl-run_cmd-value_past_constant_size_budget.
+// refuses a call. No option bounds the size of the values a run builds: a
+// run whose values grow with every step takes its steps.
 //
 // Needs no native binary. Without TAU_WASM_JS it loads the tau.js of the
 // package it is copied into (<package>/tests), as `npm test` runs it.
@@ -39,10 +38,9 @@ const COUNT_SETTERS = {
 	set_max_rewrite_rounds: 0,
 	set_max_simplify_rounds: 0, set_gc_min_size: 256, set_tref_budget: 0,
 	set_tref_budget_soft_percent: 75, set_spec_size_warn: 0,
-	set_max_revision_alts: 0, set_revision_history_steps: 32,
+	set_revision_history_steps: 32,
 	set_max_consistency_subsets: 0,
 	set_cache_bound: 4096, set_max_cover_products: 0,
-	set_max_constant_size: 0,
 	set_ltl_max_refinement_rounds: 0, set_bf_dependence_max_nodes: 65536,
 	set_log_max_nodes: 10000,
 	set_ba_decision_pins: 4096,
@@ -58,7 +56,7 @@ const FLAG_SETTERS = {
 // played on ltlsynt's game. This build has no process model, so ltlsynt
 // never runs and these are not bound.
 const NOT_BOUND = [
-	'set_ltl_algorithm', 'set_ltl_hoa_max_states',
+	'set_ltl_algorithm',
 	'set_ltl_ctl_star_tableau_max_states',
 	'set_ltl_self_check_steps', 'set_ltl_strategy_max_states',
 	'set_ltl_fixed_step_split_max_bits', 'set_ltl_max_game_aps',
@@ -212,26 +210,18 @@ function growingRun(tau, steps) {
 	} finally { tau.interpreter_free(h); }
 }
 
-function runMaxConstantSize(tau) {
-	check(tau.get_max_constant_size() === 0,
-		`get_max_constant_size() -> ${tau.get_max_constant_size()} `
-			+ '(default 0, unlimited)');
-	tau.set_max_constant_size(300);
-	check(tau.get_max_constant_size() === 300,
-		'get_max_constant_size() reads 300 after set_max_constant_size(300)');
-	tau.set_max_constant_size(0);
-	check(tau.get_max_constant_size() === 0,
-		'get_max_constant_size() reads 0 (unlimited) after '
-			+ 'set_max_constant_size(0)');
-	tau.set_max_constant_size(1);
-	const capped = growingRun(tau, 3);
-	tau.set_max_constant_size(0);
-	check(capped !== null && capped.includes('constant size budget'),
-		'set_max_constant_size(1) stops the growing run at the budget');
-	check(growingRun(tau, 3) === null,
-		'set_max_constant_size(0) runs three steps');
-	check(tau.get_max_constant_size() === 0,
-		'get_max_constant_size() restored');
+// No option caps the size of the values a run builds, nor the revision
+// alternatives it keeps: only the time and memory limits bound a run, and
+// the growing run takes its three steps.
+function runNoSizeCaps(tau) {
+	for (const name of ['set_max_constant_size', 'set_max_revision_alts',
+		'set_ltl_hoa_max_states'])
+		check(typeof tau[name] === 'undefined', `${name} is not bound`);
+	const names = tau.option_names();
+	for (const option of ['max-constant-size', 'max-revision-alts',
+		'ltl-hoa-max-states'])
+		check(!names.includes(option), `option_names() has no ${option}`);
+	check(growingRun(tau, 3) === null, 'the growing run takes three steps');
 }
 
 function runOptions(tau) {
@@ -281,7 +271,7 @@ tauModule().then((tau) => {
 		runColors(tau);
 		runSeverity(tau);
 		runFixpointSteps(tau);
-		runMaxConstantSize(tau);
+		runNoSizeCaps(tau);
 		runOptions(tau);
 	} catch (e) {
 		console.error('EXCEPTION: ' + e.stack);

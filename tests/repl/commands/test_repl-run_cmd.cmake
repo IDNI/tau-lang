@@ -847,26 +847,27 @@ add_repl_test(run_cmd-warm_up_tautology_sometimes
 add_repl_test(run_cmd-two_outputs_share_an_input_value
 	"i1:tau := in file(\\\"${TF}/tau-xyz_disjunction-length_1.in\\\"). o1:tau := out console. o2:tau := out console. run 1 steps (always (i1[t] = o2[t])) && (sometimes (i1[t] = o1[t]))."
 	"o1\\[0\\] := .*<:x>.*o2\\[0\\] := .*<:x>" REQUIRES ltlsynt hostfs)
-# The values of this run grow with every step; past the option
-# `max-constant-size`, set here to 256, the solver gives up with a message.
-add_repl_test(run_cmd-value_past_constant_size_budget
-	"set max-constant-size 256. i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
-	"o1\\[1\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
+# The values of this run grow with every step, and each step takes longer
+# than the one before: only the time limit of the command, not a size of
+# the values, may stop the run. Whether it ends at the limit or after its
+# ten steps depends on the machine; the solver never gives up on a value.
+add_repl_test(run_cmd-growing_values_stop_only_at_the_time_limit
+	"set time-limit 10. i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
+	"o1\\[1\\] := " REQUIRES hostfs TIMEOUT 120
+	FAIL_REGEX "constant size budget|no solvable alternative|found no solution for the current step|Assert")
 # Over inputs pinned to 0 the values of the same run stay small DNFs: each
-# complement and conjunction drops its repeated and absorbed disjuncts. Which
-# values the solver picks depends on the platform, so the budget is set
-# above the 256 of the case above.
-add_repl_test(run_cmd-values_stay_within_constant_size_budget
-	"set max-constant-size 4096. i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
-	"o1\\[9\\] := " FAIL_REGEX "Error|passed the constant size budget" REQUIRES hostfs)
-# max-constant-size is 0 by default, which bounds nothing: set to 1, it
-# stopped this run at step 1, the solver giving up on a fresh value.
-add_repl_test(run_cmd-max_constant_size_does_not_stop_a_run
+# complement and conjunction drops its repeated and absorbed disjuncts, and
+# the run takes its ten steps.
+add_repl_test(run_cmd-values_stay_small_dnfs
+	"i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
+	"o1\\[9\\] := " FAIL_REGEX "Error" REQUIRES hostfs)
+# No size of the fresh values a run builds stops it.
+add_repl_test(run_cmd-fresh_values_do_not_stop_a_run
 	"o1:tau := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
-	"o1\\[2\\] := " FAIL_REGEX "rror|constant size budget|no solvable alternative")
-add_repl_test(run_cmd-max_constant_size_does_not_stop_a_run_sbf
+	"o1\\[2\\] := " FAIL_REGEX "rror|no solvable alternative")
+add_repl_test(run_cmd-fresh_values_do_not_stop_a_run_sbf
 	"o1:sbf := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
-	"o1\\[2\\] := " FAIL_REGEX "rror|constant size budget|no solvable alternative")
+	"o1\\[2\\] := " FAIL_REGEX "rror|no solvable alternative")
 
 # a bounded run leaves its session stored: `run N steps` continues it from
 # where it stopped, `memory` shows what it keeps, `stop` discards it

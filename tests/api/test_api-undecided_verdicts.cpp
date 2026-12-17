@@ -699,13 +699,12 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 
 	// A refutation nested in a failure that did not decide it refutes
 	// nothing: a check that said "No solution found" with code unsat, and
-	// then that the constant size budget stopped it, gave up.
+	// then that a solver error stopped it, gave up.
 	TEST_CASE("a give-up holding a nested refutation is not refuted") {
 		report gave_up;
 		gave_up.error(code::unsat, tau_lang::messages::no_solution_found,
 			{});
-		gave_up.error(code::solver_error,
-			tau_lang::messages::generated_constant_too_large, {});
+		gave_up.error(code::solver_error, "the solver stopped", {});
 		CHECK(!report_refutes(gave_up));
 		report refuted;
 		refuted.error(code::unsat, tau_lang::messages::no_solution_found,

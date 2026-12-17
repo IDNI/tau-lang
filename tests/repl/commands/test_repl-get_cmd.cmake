@@ -22,8 +22,7 @@ foreach(opt block-max-splits block-max-rounds ba-decision-pins
 		block-squeeze-cap
 		max-simplify-rounds max-def-passes max-enum-steps max-probe-steps
 		max-rewrite-rounds gc-min-size gc-growth-factor spec-size-warn
-		max-revision-alts max-consistency-subsets cache-bound
-		max-cover-products max-constant-size)
+		max-consistency-subsets cache-bound max-cover-products)
 	add_repl_test(get_cmd-all_lists_${opt} "get" "${opt}: ")
 endforeach()
 
@@ -54,12 +53,6 @@ add_repl_test(get_cmd-cache_bound_default_finite "get cache-bound"
 	"cache-bound: *4096")
 add_repl_test(get_cmd-cache_bound_zero_is_unlimited
 	"set cache-bound 0. get cache-bound" "cache-bound: *0")
-# no size limit unless the user sets one
-add_repl_test(get_cmd-max_constant_size_default_is_no_limit "get max-constant-size"
-	"max-constant-size: *0[\r\n]" FAIL_REGEX "max-constant-size: *[1-9]")
-add_repl_test(get_cmd-max_constant_size_zero_is_unlimited
-	"set max-constant-size 0. get max-constant-size"
-	"max-constant-size: *0")
 add_repl_test(get_cmd-max_cover_products_default_is_zero "get max-cover-products"
 	"max-cover-products: *0")
 add_repl_test(get_cmd-max_cover_products_zero_is_unlimited

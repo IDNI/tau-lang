@@ -836,7 +836,6 @@ TAU_PACK_INST(819, 778, void idni::tau_lang::get_leaves<idni::tau_lang::node<idn
 TAU_PACK_INST(820, 778, void idni::tau_lang::get_leaves<idni::tau_lang::node<idni::tau_lang::sbf_ba, idni::tau_lang::Bool>>(long const*, idni::tau_lang::node<idni::tau_lang::sbf_ba, idni::tau_lang::Bool>::type, std::vector<long const*, std::allocator<long const*>>&))
 TAU_PACK_INST(821, 778, void idni::tau_lang::get_leaves<idni::tau_lang::tau_pack::node_t>(long const*, idni::tau_lang::tau_pack::node_t::type, std::vector<long const*, std::allocator<long const*>>&))
 TAU_PACK_INST(822, 775, unsigned long idni::tau_lang::api_detail::semantic_options_fingerprint<idni::tau_lang::tau_pack::node_t>())
-TAU_PACK_INST(823, 771, unsigned long idni::tau_lang::generated_constant_size<idni::tau_lang::tau_pack::node_t>(long const*))
 TAU_PACK_INST(824, 768, long const* idni::tau_lang::adt_flatten_build_flat_var<idni::tau_lang::node<cvc5::Term, idni::tau_lang::Bool>>(long const*, std::string const&, long const*, bool))
 TAU_PACK_INST(825, 768, long const* idni::tau_lang::adt_flatten_build_flat_var<idni::tau_lang::node<cvc5::Term, idni::tau_lang::sbf_ba>>(long const*, std::string const&, long const*, bool))
 TAU_PACK_INST(826, 768, long const* idni::tau_lang::adt_flatten_build_flat_var<idni::tau_lang::node<idni::tau_lang::Bool>>(long const*, std::string const&, long const*, bool))
