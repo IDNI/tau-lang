@@ -473,12 +473,18 @@ static result<void> synthesize_abstraction(ltl_abstraction<node>& a) {
 	return r.with_value();
 }
 
-// Whether the line that says the abstraction left realizability undecided
-// is shown beside the verdicts (`output`). Not once a bitvector question of
-// the command has gone unanswered, at its time limit or with its process
+// Whether the line that says the abstraction set its attempt aside is shown
+// beside the verdicts (`output`). Not once a bitvector question of the
+// command has gone unanswered, at its time limit or with its process
 // (time_budget_exhausted): the command answers with that (with_budget), and
 // keeps the UNKNOWN errors of what the missing answer left undecided out of
 // its print, as it cannot keep a line already shown.
+//
+// The line names a candidate, never UNKNOWN: it is printed as the attempt
+// ends, before a later route (the data game played again, another part of
+// a conjunction, satisfiability) may decide the formula, and a printed line
+// cannot be taken back. The UNKNOWN, when nothing decides, is the error of
+// the command, which says why.
 inline bool shows_undecided_line(bool output) {
 	return output && time_budget_exhausted().empty();
 }
@@ -544,7 +550,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 	// never be read as a false verdict, nor be printed as an empty report.
 	auto undecided = [&](const char* why) {
 		if (shows_undecided_line(output))
-			LOG_INFO << "[ltl_aba] UNKNOWN (" << why << ")";
+			LOG_INFO << "[ltl_aba] candidate set aside: " << why;
 		return r.with_error(code::solver_error, std::string("UNKNOWN: ")
 			+ why + "; realizability could not be decided");
 	};
@@ -700,8 +706,9 @@ static result<bool> refine_or_observe(tref fm, ltl_aba_solution<node>& sol,
 	if (!second) return r;
 	if (!*second) {
 		if (shows_undecided_line(output))
-			LOG_INFO << "[ltl_aba] UNKNOWN (the strategy loses against "
-				"the data and the observed abstraction has none)";
+			LOG_INFO << "[ltl_aba] candidate set aside: the strategy "
+				"loses against the data and the observed abstraction has "
+				"none";
 		return r.with_error(code::solver_error,
 			"UNKNOWN: the strategy loses against the data and the observed "
 			"abstraction has none; realizability could not be decided");
@@ -1120,9 +1127,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		// formula (on_data returns its verdict itself).
 		if (reads_constant<node>(fm)) {
 			if (shows_undecided_line(output))
-				LOG_INFO << "[ltl_aba] UNKNOWN (" << how << ", but the "
-					"formula reads an uninterpreted constant the "
-					"abstraction does not hold at one value)";
+				LOG_INFO << "[ltl_aba] candidate set aside: no winning "
+					"strategy (" << how << "), but the formula reads an "
+					"uninterpreted constant the abstraction does not hold "
+					"at one value";
 			return r.with_error(code::solver_error, std::string(
 				"UNKNOWN: the abstraction has no winning strategy, but it "
 				"lets the environment set a comparison with an "
@@ -1132,8 +1140,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		if (auto why = ltl_verdict_unknown_cause()) {
 			if (ltl_verdict_undecided) take_undecided_checks(r);
 			if (shows_undecided_line(output))
-				LOG_INFO << "[ltl_aba] UNKNOWN (" << how << ", but "
-					<< *why << ")";
+				LOG_INFO << "[ltl_aba] candidate set aside: no winning "
+					"strategy (" << how << "), but " << *why;
 			return r.with_error(code::solver_error,
 				ltl_verdict_unknown_message(*why));
 		}
@@ -1245,8 +1253,9 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	{
 		if (!input_atoms_read_one_step<node>(s.atoms)) {
 			if (shows_undecided_line(output))
-				LOG_INFO << "[ltl_aba] UNKNOWN (" << how << ", but an "
-					"input atom reads several steps)";
+				LOG_INFO << "[ltl_aba] candidate set aside: no winning "
+					"strategy (" << how << "), but an input atom reads "
+					"several steps";
 			return r.with_error(code::solver_error, std::string(
 				"UNKNOWN: the abstraction has no winning strategy, but "
 				"an input atom reading several steps lets its "
