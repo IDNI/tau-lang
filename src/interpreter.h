@@ -1289,6 +1289,11 @@ private:
 		/// started as a safety formula, starts at in its initial state
 		/// (0 for any other plan); update() keeps it in strategy_start_.
 		int_t strategy_start = 0;
+		/// Whether update() plays the revised specification from the
+		/// step it takes effect at, its lookbacks reading the steps the
+		/// run played (revision_plays_from_its_step); false restarts it
+		/// with the warm-up of its lookbacks.
+		bool from_its_step = false;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -1333,6 +1338,41 @@ private:
 	/// @return The plan, or a structured error/warning report when no
 	///         clause does.
 	result<update_plan> plan_update(tref update);
+
+	/// @brief Whether the revised specification of a safety plan is played
+	/// from the step the update takes effect at, the current time point,
+	/// with no warm-up of its own: its lookbacks read the values the run
+	/// played, from memory or from the run's history.
+	///
+	/// plan_update asks it only for an update clause that does not read
+	/// back itself: such a clause starts at its own lookback, counted from
+	/// the effect step, and restarts. The reads of an earlier step are
+	/// then those of the clauses the revision keeps.
+	///
+	/// Each part @p rebuilt marks (one the revision recomputed, or one the
+	/// update adds) whose continuations read an earlier step is tested
+	/// against the played prefix: grounded at each step that reads a step
+	/// before the effect step, the played values put in, no comparison may
+	/// read a step the run has no value of (an input no step read, a step
+	/// older than the ones it keeps), checked before normalization, and at
+	/// each of these steps some alternative must have a solution for every
+	/// input, whatever the inputs before it were and whichever solutions
+	/// the steps from the effect step on before it played: the run plays
+	/// one step at a time, so any solution of a step may be the one it
+	/// plays. The other parts keep playing as they did.
+	/// @param spec The parts of the revised specification.
+	/// @param ctn Their continuations, in the same order.
+	/// @param rebuilt Which parts the update recomputed or added.
+	/// @return true when the revision plays from its step; false when it
+	/// restarts with the warm-up of its lookbacks: a run that plays a
+	/// strategy with state or is still in a warm-up of its own, a lookback
+	/// that reaches before step 0, or a recomputed part whose continuation
+	/// holds a fixed step, a sometimes statement or an uninterpreted
+	/// constant. No value when the played prefix refutes the revision (an
+	/// error with code unsat) or the check could not be decided.
+	result<bool> revision_plays_from_its_step(
+		const std::vector<std::pair<htrefs, htref>>& spec,
+		const std::vector<htrefs>& ctn, const std::vector<bool>& rebuilt);
 
 	/// @brief plan_update for a run of the data game's strategy, and for a
 	/// safety run whose update no clause plays: the running spec (the spec
