@@ -245,6 +245,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 	// for (tref var : in_vars)
 	// 	max_length = std::max(max_length, (int_t)TAU_TO_STR(var).length());
 	assignment<node> value;
+	failed_read_stream.clear();
 	for (tref var : sorted_in_vars) {
 		tref vn = canonize<node>(var);
 
@@ -254,6 +255,9 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		// Skip input stream variables with time point greater time_step
 		if (get_io_time_point<node>(tau::trim(var)) > time_step)
 			continue;
+		// named until its value is taken: any failure below is this
+		// stream's
+		failed_read_stream = get_var_name<node>(var);
 
 		auto it = inputs.find(vn);
 		if (it == inputs.end())  {
@@ -276,6 +280,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		if (line.empty()) { // no more inputs
 			LOG_DEBUG << "Empty input line for " << LOG_FM(var)
 				<< ": the input ends, values read so far: " << LOG_VAL(value);
+			failed_read_stream.clear();
 			return r.with_assert_check_value(read_result{ value, true });
 		}
 		size_t type = ctx.type_of(vn);
@@ -497,6 +502,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 	}
 
 	LOG_TRACE << "read/value: " << LOG_VAL(value);
+	failed_read_stream.clear();
 	return r.with_assert_check_value(read_result{ value, false });
 }
 
@@ -5159,6 +5165,7 @@ interpreter<node>::step()
 		announced_step_ = time_point;
 	}
 	input_ended = false;
+	failed_read_stream.clear();
 	// Get inputs for this step
 	auto [step_inputs, _] = build_inputs_for_step(time_point);
 	if (auto reads = provider_->read_set(step_inputs)) {
