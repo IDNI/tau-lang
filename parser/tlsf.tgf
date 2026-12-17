@@ -9,7 +9,7 @@
 # character follows is part of the name, so `Gx` and `aUb` are names and
 # `G x` and `a U b` operators.
 
-@use char classes space, alpha, alnum, printable.
+@use char classes eof, any, space, alpha, alnum, printable.
 
 start       => _ info _ main _.
 
@@ -21,16 +21,37 @@ info_field  => ("TITLE" _ ':' _ qstring)                        :title
              | ("TAGS" _ ':' _ [ ident (_ ',' _ ident)* ])      :tags.
 qstring     => '"' (printable & ~'"')* '"'.
 
-main        => "MAIN" _ '{' _ (section _)* '}'.
-section     => ("INPUTS" _ '{' _ (ident _ ';' _)* '}')          :inputs
-             | ("OUTPUTS" _ '{' _ (ident _ ';' _)* '}')         :outputs
+main        => "MAIN" _ '{' _ (section _)* ('}' | unknown_section).
+section     => ("INPUTS" _ '{' _ signals '}')                   :inputs
+             | ("OUTPUTS" _ '{' _ signals '}')                  :outputs
              | ("INITIALLY" _ block)                            :initially
              | ("PRESET" _ block)                               :preset
              | ("REQUIRE" _ block)                              :require
              | (("ASSUME" | "ASSUMPTIONS") _ block)             :assume
              | (("ASSERT" | "INVARIANTS") _ block)              :assert
              | (("GUARANTEE" | "GUARANTEES") _ block)           :guarantee.
-block       => '{' _ (fm _ ';' _)* '}'.
+signals     => (ident _ ';' _)* [signals_bad].
+block       => '{' _ (fm _ ';' _)* [block_bad] '}'.
+
+# What the importer refuses with a message of its own instead of a syntax
+# error at one character: a section that TLSF basic does not have, and a
+# signal or a formula without its ';', at the end of a section or before
+# another one (which a space or a comment must separate from it). An unknown
+# section is known by its heading, a name and '{': the rest of the file is
+# not read, as its body may be in any syntax, comments included.
+unknown_section => other_name _ '{' unread.
+unread      => (any & ~eof)* eof.
+other_name  => name & ~section_name.
+section_name => "INPUTS" | "OUTPUTS" | "INITIALLY" | "PRESET" | "REQUIRE"
+             | "ASSUME" | "ASSUMPTIONS" | "ASSERT" | "INVARIANTS"
+             | "GUARANTEE" | "GUARANTEES".
+signals_bad => (bare_signal _)
+             | (bare_signal __ (((ident _ ';' _)+ [signals_bad]) | signals_bad)).
+block_bad   => (last_fm _)
+             | (bare_fm __ (((fm _ ';' _)+ [block_bad]) | block_bad)).
+bare_signal => ident.
+last_fm     => fm.
+bare_fm     => fm.
 
 fm          => (imp _ "<->" _ fm)                               :f_equiv
              | imp.
@@ -58,9 +79,10 @@ name        => alpha (alnum | '_')*.
 keyword     => 'X' | 'G' | 'F' | 'U' | 'R' | 'W' | "true" | "false".
 
 _           => (space | comment)*.
+__          => (space | comment) _.
 comment     => ("//" (printable & ~'\n')* '\n')
              | ("/*" ((printable | space) & ~'*' | '*'+ ((printable | space) & ~'*' & ~'/'))* '*'+ '/').
 
-@trim _.
+@trim _, __.
 @trim all terminals except children of name.
 @inline char classes.
