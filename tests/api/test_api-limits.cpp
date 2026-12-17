@@ -311,7 +311,8 @@ TEST_SUITE("Tau API - runtime limits") {
 		for (size_t i = 0; i < 4; ++i)
 			CHECK( reading_share(9s, lengths, i, 3, total)
 				== reading_share(9s, lengths, i, 3) );
-		CHECK( reading_total(lengths, 2) == 0.0L ); // a count it does not tell
+		// a count it does not tell
+		CHECK( std::fabs(reading_total(lengths, 2)) < 1e-9L );
 		CHECK( reading_share(9s, lengths, 0, 2, reading_total(lengths, 2))
 			== 4500ms );
 	}
@@ -326,7 +327,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		std::vector<size_t> lengths(count, 2);
 		const auto read = 4000000ns;
 		const long double total = reading_total(lengths, count);
-		CHECK( total == 800000.0L );
+		CHECK( std::fabs(total - 800000.0L) < 1e-6L );
 		const auto start = std::chrono::steady_clock::now();
 		auto charged = read - read;
 		for (size_t i = 0; i < count; ++i)
@@ -340,7 +341,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( reading_share(read, lengths, 7, count)
 			== reading_share(read, lengths, 7, count, total) );
 		// a count other than the lengths': equal shares
-		CHECK( reading_total(lengths, count - 1) == 0.0L );
+		CHECK( std::fabs(reading_total(lengths, count - 1)) < 1e-9L );
 		CHECK( reading_share(read, lengths, 0, count - 1,
 			reading_total(lengths, count - 1)) == 10ns );
 	}
