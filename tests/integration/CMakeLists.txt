@@ -19,6 +19,7 @@ set(TESTS
 	quantifiers
 	satisfiability6
 	far_fixed_steps
+	far_run
 	normalizer_helpers
 	splitter
 	splitter2
@@ -84,6 +85,14 @@ if(TEST test_integration-far_fixed_steps)
 		LABELS far_fixed)
 	set_tests_properties(test_integration-far_fixed_steps PROPERTIES
 		TIMEOUT 180)
+endif()
+
+# The run side of far fixed steps, near sizes compared with the step-by-step
+# computation.
+if(TEST test_integration-far_run)
+	set_property(TEST test_integration-far_run APPEND PROPERTY
+		LABELS far_run)
+	set_tests_properties(test_integration-far_run PROPERTIES TIMEOUT 300)
 endif()
 
 include(tau-cross-test-environment)

@@ -240,3 +240,62 @@ add_repl_test(far_fixed_step-cx3_run_near
 	"run 5 steps o2[0]:bv[1] = 0 && G(([t < 2] -> o2[t]:bv[1] = o2[t-3]:bv[1]) && o2[t]:bv[1] = o2[t-1]:bv[1]') && o2[61]:bv[1] = 0."
 	"o2\\[2\\] *:= 1.*o2\\[3\\] *:= 0" NO_TRACE
 	FAIL_REGEX "no solution|${_far_fail}" TIMEOUT 300 REQUIRES bv)
+
+# ---------------------------------------------------------------------------
+# The run of a far fixed step. A part over output streams alone is built with
+# the walk of its own conjuncts, and each step before its last fixed position
+# solves a formula of the size of its window, with the same solutions as the
+# step-by-step program under the values played. Each far row takes seconds:
+# its time limit is far above that, and reaching it fails the row. A part that
+# reads an input or plays its time constraints on the run's clock (the first
+# row of this file) is built step by step as before.
+set(_run_fail "limit reached|no solution|No valid witness|${_far_crash}")
+
+# The reported command: o2 is a part of its own, o4 follows this.
+add_repl_test(far_fixed_step-run_fast_this_stream
+	"run 2 steps o2[100000]:bv[1] = 1 && G(o4[t]:bv[1] = 1 <-> this[t] = 0)."
+	"o4\\[1\\] *:=" NO_TRACE FLAGS --time-limit 60
+	FAIL_REGEX "${_run_fail}" TIMEOUT 120 REQUIRES bv)
+# A bitvector time budget changes nothing when no question reaches it.
+add_repl_test(far_fixed_step-run_fast_bv_timeout
+	"run 2 steps o2[100000]:bv[1] = 1 && G(o4[t]:bv[1] = 1 <-> this[t] = 0)."
+	"o4\\[1\\] *:=" NO_TRACE FLAGS --time-limit 60 --bv-solve-timeout 1
+	FAIL_REGEX "bitvector time limit|${_run_fail}" TIMEOUT 120 REQUIRES bv)
+# o1 is constant and 1 at 100000: the first step already plays 1.
+add_repl_test(far_fixed_step-run_fast_lookahead
+	"run 1 steps G(o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[100000]:bv[1] = 1."
+	"o1\\[0\\] *:= 1" NO_TRACE FLAGS --time-limit 60
+	FAIL_REGEX "o1\\[0\\] *:= 0|${_run_fail}" TIMEOUT 120 REQUIRES bv)
+# o1 alternates, 0 at 50000 and 1 at 100001: 0 at every even step. The
+# stretches between the fixed steps keep their parity.
+add_repl_test(far_fixed_step-run_fast_parity
+	"run 3 steps G(o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[50000]:bv[1] = 0 && o1[100001]:bv[1] = 1."
+	"o1\\[0\\] *:= 0.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 0" NO_TRACE
+	FLAGS --time-limit 60
+	FAIL_REGEX "o1\\[0\\] *:= 1|${_run_fail}" TIMEOUT 120 REQUIRES bv)
+# The run of the shape above that starts at 5, where o2[5] = o1[4] = 1; the steps
+# before it read the fixed conjunct o1[4] = 1 below the walk's first step.
+add_repl_test(far_fixed_step-run_fast_below_first_step
+	"run 6 steps G(o2[t]:bv[1] = o1[t-1]:bv[1]) && o1[4]:bv[1] = 1 && o2[100000]:bv[1] = 1 && G(o3[t]:bv[1] = o3[t-5]:bv[1])."
+	"o1\\[4\\] *:= 1.*o2\\[5\\] *:= 1" NO_TRACE FLAGS --time-limit 60
+	FAIL_REGEX "o2\\[5\\] *:= 0|${_run_fail}" TIMEOUT 120 REQUIRES bv)
+# Near controls: more than 32 steps to the last fixed step, so the run is
+# built the same way; they play what the step-by-step program plays.
+add_repl_test(far_fixed_step-run_fast_near_lookahead
+	"run 3 steps G(o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[40]:bv[1] = 1."
+	"o1\\[0\\] *:= 1.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 1" NO_TRACE
+	FAIL_REGEX "o1\\[0\\] *:= 0|o1\\[1\\] *:= 0|o1\\[2\\] *:= 0|${_run_fail}"
+	TIMEOUT 300 REQUIRES bv)
+add_repl_test(far_fixed_step-run_fast_near_parity
+	"run 4 steps G(o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[41]:bv[1] = 1."
+	"o1\\[0\\] *:= 0.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 0.*o1\\[3\\] *:= 1" NO_TRACE
+	FAIL_REGEX "o1\\[0\\] *:= 1|o1\\[1\\] *:= 0|${_run_fail}"
+	TIMEOUT 300 REQUIRES bv)
+# An update beside a far part keeps it as it was built: the run goes on past
+# the step the update takes effect at (written to u at step 1, effective at
+# step 2), and the far fixed step is still asked.
+add_multiline_repl_test(far_fixed_step-run_fast_update_beside
+	"Updated specification.*o5\\[4\\] *:= 0"
+	STDIN "run 5 steps always (u[t] = i1[t] && o1[t]:bv[1] = o1[t-1]:bv[1]) && o3[100000]:bv[1] = 1.\\nF.\\nalways o5[t]:bv[1] = 0.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|${_run_fail}"
+	FLAGS --time-limit 60 TIMEOUT 120 REQUIRES bv)
