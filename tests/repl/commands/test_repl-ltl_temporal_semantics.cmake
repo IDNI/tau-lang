@@ -8,6 +8,12 @@
 # a refusal of a read before step 0, never a verdict
 set(_ltl_zero_verdict ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
 
+# A bare atom or conjunct, one that reads t outside every temporal operator,
+# is refused as too open: it is not read as an implicit always, and no
+# verdict is given. `always A && B` is `(always A) && B`, so B is bare too.
+set(_bare_open "too open[.] Time t occurs outside a temporal operator[.] Write G [(][.][.][.][)] around the formula or use an absolute step")
+set(_bare_verdict "%[0-9]+: [TF]")
+
 # A fixed-position atom read by two hoisted conjuncts of different depths
 # stands for a different step's data in each: `i1[1]` is `i1[t]` at step 1
 # and `i1[t-2]` at step 3. The extra conjunct is satisfiable with
@@ -111,30 +117,33 @@ add_repl_test(ltl_temporal-top_level_trigger_invariant_run
 add_repl_test(ltl_temporal-top_level_since_invariant_realizable
 	"realizable (o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
+# A bare atom beside a weak until is refused, not read as an always.
 add_repl_test(ltl_temporal-bare_atom_beside_weak_until
 	"realizable (o2[t]:bv[1] = 1) && (G((o2[t]:bv[1] = 1) W (o1[t]:bv[1] = 1)))"
-	": T" REQUIRES ltlsynt)
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-bare_fixed_position_atom_beside_eventually
 	"realizable (o1[1]:bv[1] = 1) && (F(o2[t]:bv[1] = 1))"
 	": T" REQUIRES ltlsynt)
-add_repl_test(ltl_temporal-bare_atom_contradicts_eventually
+# Beside an eventually, a bare atom is refused, never read as an always that
+# contradicts it, for an output atom and for an input atom.
+add_repl_test(ltl_temporal-bare_atom_beside_eventually_refused
 	"realizable (o2[t]:bv[1] = 0) && (F(o2[t]:bv[1] = 1))"
-	": F" REQUIRES ltlsynt)
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-bare_input_atom_beside_eventually
 	"realizable (i1[t]:bv[1] = 0) && (F(o2[t]:bv[1] = 1))"
-	": F" REQUIRES ltlsynt)
-# A bare conjunct beside a top-level until is an always statement too
-# (README, "Lookback initialization", rule 1), and it joins the always part:
-# it waits with that part for its deepest lookback.
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt)
+# A bare atom beside a top-level until is refused too: it was an always
+# statement that joined the always part and waited with it for its deepest
+# lookback, and is no longer read so.
 add_repl_test(ltl_temporal-bare_atom_beside_top_level_until
 	"sat ((o1[t]:bv[1] = 0) U (o1[t]:bv[1] = 1)) && (o1[t]:bv[1] = 0)"
-	": F" REQUIRES ltlsynt)
-add_repl_test(ltl_temporal-bare_atom_holds_from_step_0_beside_until
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-bare_atom_beside_until_refused
 	"sat (o1[t]:bv[1] = 1) && ((o3[t]:bv[1] = 0) U (o1[t]:bv[1] = 0))"
-	": F" REQUIRES ltlsynt)
-add_repl_test(ltl_temporal-bare_atom_waits_with_the_always_part
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-bare_atom_beside_always_lookback_and_until_refused
 	"sat (o1[t]:bv[1] = 1) && (G(o2[t-1]:bv[1] = 1)) && ((o3[t]:bv[1] = 0) U (o1[t]:bv[1] = 0))"
-	": T" REQUIRES ltlsynt)
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt)
 
 # A constant left operand leaves ψ read at the first step only: `T R ψ`,
 # `F U ψ` and `F W ψ` are weaker than the always that a bare ψ means, so the
@@ -293,28 +302,28 @@ add_repl_test(ltl_temporal-past_only_program_held_at_every_step
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|contradicts itself|UNKNOWN|%1: T"
 	REQUIRES ltlsynt bv)
 
-# A bare conjunct holds at every step beside a past clause too; any other
-# connective keeps the scope check.
+# A bare conjunct beside a past clause is refused too, as is a bare
+# disjunct: a past operator does not bind its sibling.
 add_repl_test(ltl_temporal-bare_conjunct_beside_once
-	"sat (o1[t]:bv[1] = 1) && (O (o2[t]:bv[1] = 1))" ": T"
-	REQUIRES ltlsynt bv)
+	"sat (o1[t]:bv[1] = 1) && (O (o2[t]:bv[1] = 1))"
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-bare_conjunct_beside_since
-	"sat (o1[t]:bv[1] = 1) && ((o2[t]:bv[1] = 1) S (o1[t]:bv[1] = 1))" ": T"
-	REQUIRES ltlsynt bv)
+	"sat (o1[t]:bv[1] = 1) && ((o2[t]:bv[1] = 1) S (o1[t]:bv[1] = 1))"
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-bare_conjunct_beside_once_realizable
-	"realizable (o1[t]:bv[1] = 1) && (O (o2[t]:bv[1] = 1))" ": T"
-	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-bare_conjunct_holds_at_every_step
-	"sat (o1[t]:bv[1] = 1) && (O (o1[t]:bv[1] = 0))" ": F"
-	REQUIRES ltlsynt bv)
+	"realizable (o1[t]:bv[1] = 1) && (O (o2[t]:bv[1] = 1))"
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-bare_conjunct_beside_once_contradicting_refused
+	"sat (o1[t]:bv[1] = 1) && (O (o1[t]:bv[1] = 0))"
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-bare_disjunct_beside_once_refused
-	"sat (o1[t]:bv[1] = 1) || (O (o2[t]:bv[1] = 1))" "must be scoped"
-	REQUIRES ltlsynt bv NO_FAIL_REGEX)
+	"sat (o1[t]:bv[1] = 1) || (O (o2[t]:bv[1] = 1))"
+	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt bv)
 # The reason is a message, not a metric: no value column before its value.
 add_repl_test(ltl_temporal-unscoped_atom_reason_is_a_message
 	"sat (o1[t]:bv[1] = 1) || (F (o2[t]:bv[1] = 1))"
-	"must be scoped by a temporal quantifier \\(value=o1\\[t\\]"
-	FAIL_REGEX "quantifier: +0|transformed formula" REQUIRES bv)
+	"${_bare_open} [(]value=o1\\[t\\]"
+	FAIL_REGEX "quantifier: +0|transformed formula|${_bare_verdict}" NO_TRACE REQUIRES bv)
 
 # An operand of a past operator that holds a past operator reads lookback k as
 # a whole: it cannot witness, or be asked, before step k.
