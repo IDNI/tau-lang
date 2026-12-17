@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cassert>
 #include <memory>
+#include <new>
 #include <functional>
 #include <cmath>
 #include <algorithm>
@@ -928,22 +929,31 @@ result<bool> bdd<B, o>::get_one_zero(bdd_ref x, std::map<int_t, B>& m) {
 /* A direct-mapped memo: a key has one slot and a newer entry replaces it, so
  * a result may be recomputed but is never misread. Doubles once half its
  * slots are used, up to 2^max_bits; find and end follow std::unordered_map.
+ * A table the allocator refuses leaves the cache with the one it has, which
+ * then counts as fully grown; with none yet, it stays empty and stores nothing.
  */
-template<typename K, typename V, size_t max_bits = 22>
+template<typename K, typename V, size_t max_bits = 25>
 class bdd_cache {
 public:
 	using value_type = std::pair<K, V>;
 
+	bdd_cache() = default;
+	bdd_cache(bdd_cache&& o) noexcept { swap(o); }
+	bdd_cache& operator=(bdd_cache&& o) noexcept {
+		bdd_cache(std::move(o)).swap(*this);
+		return *this;
+	}
+
 	const value_type* find(const K& k) const {
-		if (slots.empty()) return nullptr;
+		if (!slots) return nullptr;
 		const slot& s = slots[index(k)];
 		return s.used && s.kv.first == k ? &s.kv : nullptr;
 	}
 	static constexpr const value_type* end() { return nullptr; }
 
 	void emplace(const K& k, const V& v) {
-		if (slots.empty() || (2 * used >= slots.size() && bits < max_bits))
-			grow();
+		if (!full && (!slots || 2 * used >= capacity)) grow();
+		if (!slots) return;
 		slot& s = slots[index(k)];
 		used += !s.used;
 		s = { { k, v }, true };
@@ -956,8 +966,15 @@ private:
 		value_type kv{};
 		bool used = false;
 	};
-	std::vector<slot> slots;
-	size_t bits = 0, used = 0;
+	std::unique_ptr<slot[]> slots;
+	size_t bits = 0, capacity = 0, used = 0;
+	bool full = false;
+
+	void swap(bdd_cache& o) noexcept {
+		slots.swap(o.slots);
+		std::swap(bits, o.bits), std::swap(capacity, o.capacity);
+		std::swap(used, o.used), std::swap(full, o.full);
+	}
 
 	// The product's high bits: the pair hashes' low bits are weak.
 	size_t index(const K& k) const {
@@ -966,11 +983,21 @@ private:
 	}
 
 	void grow() {
-		bits = slots.empty() ? std::min<size_t>(12, max_bits) : bits + 1;
-		std::vector<slot> old = std::exchange(slots,
-			std::vector<slot>(size_t{ 1 } << bits));
-		used = 0;
-		for (const slot& s : old) if (s.used) emplace(s.kv.first, s.kv.second);
+		const size_t new_bits = slots ? bits + 1 : std::min<size_t>(12, max_bits);
+		const size_t new_capacity = size_t{ 1 } << new_bits;
+		std::unique_ptr<slot[]> table(new (std::nothrow) slot[new_capacity]);
+		if (!table) { full = true; return; }
+		const std::unique_ptr<slot[]> old = std::exchange(slots, std::move(table));
+		const size_t old_capacity = capacity;
+		bits = new_bits, capacity = new_capacity, used = 0;
+		full = bits >= max_bits;
+		for (size_t i = 0; i < old_capacity; ++i) {
+			slot& s = old[i];
+			if (!s.used) continue;
+			slot& t = slots[index(s.kv.first)];
+			used += !t.used;
+			t = std::move(s);
+		}
 	}
 };
 

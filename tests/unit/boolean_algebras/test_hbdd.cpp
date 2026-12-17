@@ -658,6 +658,37 @@ TEST_SUITE("engine tables") {
 		CHECK(held == c.size());
 		CHECK(c.find(64) == c.end());
 	}
+
+	TEST_CASE("a computed table grows up to its limit and no further") {
+		// The first table has 2^12 slots; the limits leave it or double it.
+		bdd_cache<uint_t, uint_t, 12> small;
+		bdd_cache<uint_t, uint_t, 14> large;
+		for (uint_t k = 0; k < 20000; ++k)
+			small.emplace(k, 2 * k), large.emplace(k, 2 * k);
+		CHECK(small.size() <= (size_t{ 1 } << 12));
+		CHECK(large.size() > (size_t{ 1 } << 12));
+		CHECK(large.size() <= (size_t{ 1 } << 14));
+		size_t held = 0;
+		for (uint_t k = 0; k < 20000; ++k)
+			if (const auto it = large.find(k); it != large.end()) {
+				CHECK(it->second == 2 * k);
+				++held;
+			}
+		CHECK(held == large.size());
+	}
+
+	TEST_CASE("a computed table keeps its entries when it is moved") {
+		bdd_cache<uint_t, uint_t, 14> a;
+		for (uint_t k = 0; k < 100; ++k) a.emplace(k, 2 * k);
+		bdd_cache<uint_t, uint_t, 14> b = std::move(a);
+		CHECK(b.size() == 100);
+		CHECK(b.find(7)->second == 14);
+		a = std::move(b);
+		CHECK(a.size() == 100);
+		b = bdd_cache<uint_t, uint_t, 14>();
+		CHECK(b.size() == 0);
+		CHECK(b.find(7) == b.end());
+	}
 }
 
 TEST_SUITE("bdd_reset") {
