@@ -611,14 +611,18 @@ endforeach()
 # With three or more the system never outputs 1, repeats its output whenever
 # the input lets it and so meets every trigger on the spot; only the
 # untriggered obligation loses, since the environment blocks from step 1 on.
+# The triggered cases are written in forward form: with o1[t-1], the witness
+# of a trigger at step 0 reads before step 0, which can decide the formula,
+# and every statement starts at step 0, so it is refused. In forward form the
+# triggers start at step 1, as they did before.
 add_repl_test(ltl_temporal-triggered_lagged_witness_two_elements_unrealizable
-	"realizable (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = o1[t-1]:bv[1]))) && (G(o1[t]:bv[1] != i1[t]:bv[1]))"
+	"realizable (G(i1[t+1]:bv[1] = 1 -> F(o1[t+1]:bv[1] = o1[t]:bv[1]))) && (G(o1[t]:bv[1] != i1[t]:bv[1]))"
 	": F" REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-order_triggered_lagged_witness_two_elements_unrealizable
-	"realizable (G(o1[t]:bv[1] & i1[t]:bv[1]' = 0 -> F(o1[t]:bv[1] = o1[t-1]:bv[1]))) && (G(o1[t]:bv[1] != i1[t]:bv[1]))"
+	"realizable (G(o1[t+1]:bv[1] & i1[t+1]:bv[1]' = 0 -> F(o1[t+1]:bv[1] = o1[t]:bv[1]))) && (G(o1[t]:bv[1] != i1[t]:bv[1]))"
 	": F" REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-triggered_lagged_witness_sbf_realizable
-	"realizable (always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = o1[t-1]:sbf)) && (always o1[t]:sbf != i1[t]:sbf)"
+	"realizable (always (i1[t+1]:sbf = 1 -> sometimes o1[t+1]:sbf = o1[t]:sbf)) && (always o1[t]:sbf != i1[t]:sbf)"
 	": T" REQUIRES ltlsynt sbf)
 add_repl_test(ltl_temporal-untriggered_lagged_witness_sbf_unrealizable
 	"realizable (sometimes ([t > 0] && o1[t]:sbf = o1[t-1]:sbf)) && (always o1[t]:sbf != i1[t]:sbf)"
@@ -627,5 +631,5 @@ add_repl_test(ltl_temporal-lagged_witness_alone_sbf_realizable
 	"realizable sometimes ([t > 0] && o1[t]:sbf = o1[t-1]:sbf)"
 	": T" REQUIRES ltlsynt sbf)
 add_repl_test(ltl_temporal-order_triggered_lagged_witness_sbf_realizable
-	"realizable (always (o1[t]:sbf & i1[t]:sbf' = 0 -> sometimes o1[t]:sbf = o1[t-1]:sbf)) && (always o1[t]:sbf != i1[t]:sbf)"
+	"realizable (always (o1[t+1]:sbf & i1[t+1]:sbf' = 0 -> sometimes o1[t+1]:sbf = o1[t]:sbf)) && (always o1[t]:sbf != i1[t]:sbf)"
 	": T" REQUIRES ltlsynt sbf)
