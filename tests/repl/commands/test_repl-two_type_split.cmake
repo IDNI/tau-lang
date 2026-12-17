@@ -83,9 +83,12 @@ two_type_verdict(braces_around_typed_one_make_the_full_set
 two_type_verdict(printed_union_reads_back
 	"i1:sbf := in console. sat ({ { always o1[t]:sbf = 1 }:tau } | { { always o1[t]:sbf = i1[t]:sbf }:tau }') = {{ always o1[t]:sbf = 1 }} | {${_tts_copy}}'"
 	1 T)
+# The normal form may write the two sets in either order.
+set(_tts_one "\\{ \\{ always o1\\[t\\]:sbf = 1 \\}:tau \\}")
+set(_tts_copy_set "\\{ \\{ always o1\\[t\\]:sbf = i1\\[t\\]:sbf \\}:tau \\}'")
 add_repl_test(two_type_split-union_prints_as_sets
 	"i1:sbf := in console. normalize {{ always o1[t]:sbf = 1 }} | {${_tts_copy}}'"
-	"%1: [(]?[{] [{] always o1[[]t[]]:sbf[^\n]*[}]:tau [}] [|] [{] [{] always o1[[]t[]]:sbf = i1[[]t[]]:sbf [}]:tau [}]'[)]?\n"
+	"%1: \\(?(${_tts_one} \\| ${_tts_copy_set}|${_tts_copy_set} \\| ${_tts_one})\\)?\n"
 	NO_TRACE FAIL_REGEX "%1:[^\n]*progs|Error|UNKNOWN|Assertion|Segmentation"
 	REQUIRES ltlsynt sbf)
 
