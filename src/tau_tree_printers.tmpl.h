@@ -722,23 +722,32 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// gets a b<n> too. The names of the free variables are taken first.
 	std::unordered_set<std::string> used_names, renamed_binders;
 	std::unordered_map<std::string, std::string> bound_names;
-	// the names of every variable a quantifier of the printed tree binds.
-	// A wff binder has an internal name no free variable has; a functional
-	// binder (fex, fall) keeps its own, and inference types it by that name
-	// across the formula, so a free variable of that name has its type.
-	std::unordered_set<std::string> binder_names;
-	auto collect_binders = [&](tref n) {
-		const auto& c = tau::get(n);
+	// The name of the variable the quantifier @p c binds, or null when @p c
+	// is no quantifier or binds a stream.
+	auto quant_binder = [](const tau& c) -> const std::string* {
 		const bool quant = c.is(wff_all) || c.is(wff_ex) || c.is(bf_fall)
 			|| c.is(bf_fex);
 		if (quant && c.has_child() && c[0].is(variable) && c[0].has_child()
-			&& c[0][0].is(var_name))
-		{
-			const std::string& nm = c[0][0].get_string();
-			binder_names.insert(nm);
-			if (!is_bound_var_name(nm) && !is_readable_var_name(nm,
-				pretty_printer_charvar)) renamed_binders.insert(nm);
-		}
+			&& c[0][0].is(var_name)) return &c[0][0].get_string();
+		return nullptr;
+	};
+	// The names that the quantifiers around the node being printed bind,
+	// innermost last. A variable is bound by the name only inside the body
+	// of its quantifier: a functional binder (fex, fall) keeps its written
+	// name, which a free variable of another type can share, and the
+	// binder's type does not reach that free variable
+	// (`x:bv[1] != 0 && (fex x:sbf x) != 0` reads its free x as bv[1]).
+	std::vector<std::string> scope_binders;
+	auto in_scope = [](const std::vector<std::string>& names,
+		const std::string& nm)
+	{
+		return std::find(names.begin(), names.end(), nm) != names.end();
+	};
+	auto collect_binders = [&](tref n) {
+		if (const std::string* nm = quant_binder(tau::get(n));
+			nm && !is_bound_var_name(*nm)
+			&& !is_readable_var_name(*nm, pretty_printer_charvar))
+				renamed_binders.insert(*nm);
 	};
 	pre_order<node>(get()).visit_unique(collect_binders);
 	auto collect_free = [&](tref n) {
@@ -757,11 +766,20 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// (body_types_binder). A 0, a 1 and a free variable print none. The
 	// operand of a cast is a typing scope of its own and the arguments of
 	// a call are typed by its definition, so neither gives the atom a type.
+	// A variable is bound when a quantifier around the atom
+	// (scope_binders) or one in the atom above it binds its name.
 	auto atom_gives_type = [&](tref r) {
-		std::vector<tref> todo{ r };
+		std::vector<std::string> bound(scope_binders);
+		// each node to visit with the number of names of bound in scope
+		// at it: the depth first walk keeps the names of the quantifiers
+		// on the path to the node in that prefix of bound
+		std::vector<std::pair<tref, size_t>> todo{
+			{ r, bound.size() } };
 		while (!todo.empty()) {
-			const auto& n = get(todo.back());
+			const auto [m, scope] = todo.back();
 			todo.pop_back();
+			const auto& n = get(m);
+			bound.resize(scope);
 			if (n.is(ba_constant) || n.is(typed) || n.is(bf_cast))
 				return true;
 			if (n.is(ref_args)) continue;
@@ -774,11 +792,14 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				const bool not_tau = ty && !is_untyped<node>(ty)
 					&& !is_tau_type<node>(ty);
 				if (not_tau && (c.is(uconst_name) || (c.is(var_name)
-					&& binder_names.contains(c.get_string()))))
+					&& in_scope(bound, c.get_string()))))
 						return true;
 				continue;
 			}
-			for (tref c : n.children()) todo.push_back(c);
+			if (const std::string* nm = quant_binder(n))
+				bound.push_back(*nm);
+			for (tref c : n.children())
+				todo.push_back({ c, bound.size() });
 		}
 		return false;
 	};
@@ -1121,6 +1142,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (is_atom(nt) || ref == scalar_root) atom_needs_type.push_back(
 			pretty_printer_read_back_types && !pretty_printer_all_types
 			&& !atom_gives_type(ref));
+		if (const std::string* nm = quant_binder(t))
+			scope_binders.push_back(*nm);
 		if (syntax_highlight(nt)) highlighted.insert(ref);
 
 		// track the position of the child for on_between
@@ -1696,6 +1719,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		// t.print_tree( << "leaving: ") << "\n";
 		if (pretty_printer_all_types && is_atom(nt)) atom_typed.pop_back();
 		if (is_atom(nt) || ref == scalar_root) atom_needs_type.pop_back();
+		if (quant_binder(t)) scope_binders.pop_back();
 		switch (nt) {
 			case bf_cast:           --in_cast; break;
 			case bf_neg:            out("'");
@@ -1790,7 +1814,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				const bool atom_free = !atom_needs_type.empty()
 					&& atom_needs_type.back() && !in_cast && !in_call
 					&& t.has_child() && get(t.first()).is(var_name)
-					&& !binder_names.contains(get(t.first()).get_string());
+					&& !in_scope(scope_binders,
+						get(t.first()).get_string());
 				if (!(pretty_printer_all_types || in_cast || binder
 					|| constant || member || atom_free) || !t.has_child()
 					|| get(t.first()).is(io_var) || pnt == offset
