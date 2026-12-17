@@ -2213,9 +2213,11 @@ inline bool is_early_witness_name(const std::string& name) {
  * conjunction, which the caller requires at each step t where the output
  * `_eNm[t]` (early_local_name) is raised, and the instance at t holds
  * `_eNm[t] != 0` in their place. That keeps the disjunction an implication
- * of the sometimes. A conjunct that mixes a fixed step with an input of
- * its own step, such as `o1[t] = i1[5] + i1[t]`, cannot be split off, and
- * its input stays free in the instance: the game orders it as it orders
+ * of the sometimes. Likewise a disjunct of the body that reads no fixed
+ * step and no time constraint is left out of the instances: the drop of the
+ * flag meets it at its own step. A conjunct that mixes a fixed step with an
+ * input of its own step, such as `o1[t] = i1[5] + i1[t]`, cannot be split
+ * off, and its input stays free in the instance: the game orders it as it orders
  * every stream at a fixed step, before the outputs of its step, so the
  * output at t answers it without seeing i1[5]. Closing that input
  * universally in the instance would make the output at t answer for every
@@ -2265,6 +2267,30 @@ result<tref> early_instances_of_sometimes(tref smt, const int_t st_lookback,
 		local = tau::build_wff_and(local_part);
 		body = tau::build_wff_and(rest);
 		io_vars = tau::get(body).select_top(is_child<node, tau::io_var>);
+	}
+	// The disjuncts of the body that read no fixed step and no time
+	// constraint stay out of the instances: where one holds, the body holds
+	// whatever the fixed steps hold, so the flag drops at that step without
+	// predicting anything. Kept in, each instance would read every stream
+	// they read, the inputs of its own step included, and the normalizer
+	// decides those instances in time exponential in their number (over tau
+	// comparisons, minutes for a fixed step 8 steps on).
+	{
+		const trefs disjuncts = get_dnf_wff_clauses<node>(body);
+		trefs ahead;
+		for (tref d : disjuncts) {
+			const trefs vs = tau::get(d)
+				.select_top(is_child<node, tau::io_var>);
+			bool own_step = !vs.empty()
+				&& !tau::get(d).find_top(is<node, tau::constraint>);
+			for (tref v : vs) if (is_io_initial<node>(v)) own_step = false;
+			if (!own_step) ahead.push_back(d);
+		}
+		if (!ahead.empty() && ahead.size() < disjuncts.size()) {
+			body = tau::build_wff_or(ahead);
+			io_vars = tau::get(body)
+				.select_top(is_child<node, tau::io_var>);
+		}
 	}
 	const size_t flag_type = get_ba_type_id<node>(bool_carrier_type<node>());
 	tref early = tau::_F();
