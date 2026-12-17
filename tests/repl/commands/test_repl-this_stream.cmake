@@ -29,3 +29,25 @@ this_stream(played_step_of_update_left_out
 	"run 4 steps G(u[t] = i1[t]) && G(o3[t] = this[t]).\\no1[0]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	"o3\\[2\\] := always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o3\\[t\\]:tau = this\\[t\\]:tau\\)\n.*o3\\[3\\] := always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o3\\[t\\]:tau = this\\[t\\]:tau\\)\n"
 	"o3\\[[23]\\] := [^\n]*o1\\[")
+
+# A part with several alternatives after a revision, beside the this stream.
+# The step probes its alternatives once for what this carries and picks one
+# to follow; a part that does not read this keeps the first probe's pick, one
+# that reads it is probed again, with this in memory. Either way the run
+# behaves as without the stream: the update is written at step 1, takes
+# effect at step 2, and from step 6 on only it holds ([t > 3]), so o1 is 1
+# at step 6 and, with [t >= 7] freeing o1 from i2, at steps 7 and 8. The TIMEOUT
+# only guards against a hang: the cost of a probe is no measure a test can
+# bound.
+add_multiline_repl_test(this_stream-revised_alternatives_beside_this
+	"Updated specification.*o1\\[5\\] := 0.*o1\\[6\\] := 1.*o1\\[7\\] := 1.*o1\\[8\\] := 1"
+	STDIN "run 9 steps always (u[t] = i1[t] && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)) && always (o3[t]:tau = this[t]:tau).\\nF.\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n0\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|non-equation term|Execution step: 7.*No solution found|not executable|Assertion|Segmentation fault|terminate called"
+	TIMEOUT 300)
+# The same with this read by the part that has the alternatives: the part is
+# probed again after this is written, and must still be followed as before.
+add_multiline_repl_test(this_stream-revised_alternatives_read_this
+	"Updated specification.*o1\\[5\\] := 0.*o1\\[6\\] := 1.*o1\\[7\\] := 1.*o1\\[8\\] := 1"
+	STDIN "run 9 steps always (u[t] = i1[t] && o3[t]:tau = this[t]:tau && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)).\\nF.\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n0\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|non-equation term|Execution step: 7.*No solution found|not executable|Assertion|Segmentation fault|terminate called"
+	TIMEOUT 300)
