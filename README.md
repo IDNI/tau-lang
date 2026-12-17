@@ -1978,13 +1978,20 @@ Every statement of a specification starts at step 0: the formula that
 of `realizable`) takes, and the main formula of a spec file, is asked from
 step 0 on, each `always`, `sometimes` and `until` statement and each
 fixed position alike. So is the formula such a command takes through a
-history reference (`sat %1`) or a call written alone (`sat p()`). The
-entry stands for the formula as it was typed, not for the stored tree,
-whose reads ahead are already moved back: an entry that `n`, `dnf`, `cnf`, `nnf`, `mnf`, `onf` or
-`qelim` computed from a formula with a read ahead stands for that formula
-as typed, and one that another command, such as `subst` or `select`,
-computed from such a formula is refused there and inside a formula, since
-that formula is not kept. A read `x[t-k]` at a step `t < k` reads a step before
+history reference (`sat %1`) or a call written alone (`sat p()`). An
+entry typed as a formula alone stands for that formula as it was typed,
+not for the stored tree, whose reads ahead are already moved back, alone
+and inside a formula. An entry that a command stored as its result
+(`n`, `dnf`, `subst`, `select` and the others) is decided, run, or used
+inside a formula that is decided or run over infinite traces only when
+neither the result nor the formulas it was derived from, through the
+entries it names, read at a relative step other than `t`: a read ahead
+`x[t+k]` or back `x[t-k]` (also in a definition called there) refuses
+it, and so does a formula typed alone that names such an entry; type the
+formula again instead. Over infinite traces such an entry is refused in a
+definition and in a value a run reads too. A verdict `T` or `F` is never refused, and over
+finite traces, or in a formula with `A`, `E` or `-`, nothing is refused;
+listing or printing an entry never is. A read `x[t-k]` at a step `t < k` reads a step before
 step 0, which does not exist: a *missing sample*. The rule for it: each
 comparison as written gets, at each step where it reads a missing sample,
 one truth value of its own, the same wherever a temporal operator visits
