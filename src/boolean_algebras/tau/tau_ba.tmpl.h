@@ -3216,6 +3216,11 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 			if (auto term = tau::get(std::string(text), term_opts);
 				term.has_value()) t = term.value();
 		}
+		// The bare constant `1` or `0`, with its period or not: the term
+		// form's one or zero. Read as a specification it is a term that
+		// stands where a formula must be, which the parse refuses.
+		if (auto one = bare_constant(t))
+			return element(tau_ba<BAs...>::term_constant(*one));
 		const bool connective = t && tau::get(t).is(tau::bf)
 			&& (tau::get(t).child_is(tau::bf_neg)
 				|| tau::get(t).child_is(tau::bf_and)
