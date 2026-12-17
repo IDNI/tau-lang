@@ -4,6 +4,7 @@
 #define __IDNI__TAU__BACKENDS__BDDS__BDD_HANDLE_H__
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -515,37 +516,66 @@ struct bdd_handle {
 			| (bit(false, static_cast<uint_t>(v)) & l);
 	}
 
+	/// The rank of each variable of this function in vars_by_name order.
+	std::map<int_t, size_t> name_ranks() const {
+		std::map<int_t, size_t> rank;
+		for (int_t v : vars_by_name()) rank.emplace(v, rank.size());
+		return rank;
+	}
+
+	/// The variable of this function of the least rank in @p rank, which
+	/// ranks (at least) all its variables: the front of vars_by_name,
+	/// without a name lookup or a sort at every level of a recursion.
+	int_t least_by_rank(const std::map<int_t, size_t>& rank) const {
+		int_t best = 0;
+		size_t best_rank = 0;
+		for (int_t v : get_vars())
+			if (const size_t r = rank.at(v); best == 0 || r < best_rank)
+				best = v, best_rank = r;
+		return best;
+	}
+
 	// The splitter candidates: keep one clause (lower), about half of the
 	// clauses (middle), all but one (upper) of the DNF, read with the
 	// variable of the least name on top. Names, not the engine's ids,
 	// decide which clauses go, so the answer does not depend on the order
-	// in which the session first saw the names.
-	static hbdd<B, o> rm_clause_by_name(const hbdd<B, o>& x) {
+	// in which the session first saw the names. The names are ordered once,
+	// for the whole function (@p rank); every function met in the recursion
+	// has a subset of its variables.
+	static hbdd<B, o> rm_clause_by_name(const hbdd<B, o>& x,
+		const std::map<int_t, size_t>& rank)
+	{
 		if (x->is_constant()) return hfalse;
-		const int_t v = x->vars_by_name().front();
+		const int_t v = x->least_by_rank(rank);
 		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
 			l = x->sub0(static_cast<size_t>(v));
-		if (l->is_zero()) return by_var(v, rm_clause_by_name(h), hfalse);
-		if (h->is_constant()) return by_var(v, h, rm_clause_by_name(l));
-		return by_var(v, rm_clause_by_name(h), l);
+		if (l->is_zero())
+			return by_var(v, rm_clause_by_name(h, rank), hfalse);
+		if (h->is_constant()) return by_var(v, h, rm_clause_by_name(l, rank));
+		return by_var(v, rm_clause_by_name(h, rank), l);
 	}
-	static hbdd<B, o> rm_all_except_one_clause_by_name(const hbdd<B, o>& x) {
+	static hbdd<B, o> rm_all_except_one_clause_by_name(const hbdd<B, o>& x,
+		const std::map<int_t, size_t>& rank)
+	{
 		if (x->is_constant()) return hfalse;
-		const int_t v = x->vars_by_name().front();
+		const int_t v = x->least_by_rank(rank);
 		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
 			l = x->sub0(static_cast<size_t>(v));
 		if (h->is_one()) return bit(true, static_cast<uint_t>(v));
 		if (l->is_one()) return bit(false, static_cast<uint_t>(v));
 		if (h->is_zero()) return by_var(v, hfalse,
-			rm_all_except_one_clause_by_name(l));
-		return by_var(v, rm_all_except_one_clause_by_name(h), hfalse);
+			rm_all_except_one_clause_by_name(l, rank));
+		return by_var(v, rm_all_except_one_clause_by_name(h, rank), hfalse);
 	}
-	static hbdd<B, o> rm_half_clauses_by_name(const hbdd<B, o>& x) {
+	static hbdd<B, o> rm_half_clauses_by_name(const hbdd<B, o>& x,
+		const std::map<int_t, size_t>& rank)
+	{
 		if (x->is_constant()) return hfalse;
-		const int_t v = x->vars_by_name().front();
+		const int_t v = x->least_by_rank(rank);
 		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
 			l = x->sub0(static_cast<size_t>(v));
-		if (l->is_zero()) return by_var(v, rm_half_clauses_by_name(h), hfalse);
+		if (l->is_zero())
+			return by_var(v, rm_half_clauses_by_name(h, rank), hfalse);
 		return by_var(v, h, hfalse);
 	}
 
@@ -568,13 +598,15 @@ struct bdd_handle {
 	/// variable it does not use (fresh_var_by_name).
 	hbdd<B, o> splitter (splitter_type st) {
 		hbdd<B, o> self = get(b), s = hfalse;
+		const auto rank = st == splitter_type::bad
+			? std::map<int_t, size_t>{} : name_ranks();
 		switch(st) {
 			case splitter_type::lower:
-				s = rm_all_except_one_clause_by_name(self); break;
+				s = rm_all_except_one_clause_by_name(self, rank); break;
 			case splitter_type::middle:
-				s = rm_half_clauses_by_name(self); break;
+				s = rm_half_clauses_by_name(self, rank); break;
 			case splitter_type::upper:
-				s = rm_clause_by_name(self); break;
+				s = rm_clause_by_name(self, rank); break;
 			case splitter_type::bad: break;
 		}
 		if (!s->is_zero() && s->b != b) return s;
