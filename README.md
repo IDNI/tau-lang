@@ -3809,26 +3809,31 @@ constant or for none. A block that reads the constant together with
 streams and is nonempty for some values only gets its condition too: over
 a type with finitely many values (`bool`, a bitvector narrower than 64
 bits while `bv-widening` is off) the part with streams is decided at each
-value, and over any other type, a bitvector under `bv-widening` among them
-(`{ always (i1[t]:sbf & <:c> = 0) }:tau`, nonempty only for `<:c> = 0`)
+value; over `qlt`, at one value of each order type the constant takes over
+the other constants of the block and 0 (`{ always (o1[t]:qlt > <:c>:qlt &&
+o1[t]:qlt < {2}:qlt) }:tau` is empty exactly for `<:c>:qlt >= {2}:qlt`);
+and over any other type, a bitvector under `bv-widening` among them
+(`{ always (i1[t]:sbf & <:c> = 0) }:tau`, nonempty only for `<:c> = 0`),
 the data game of that part, which holds the constant at one value for the
-whole play, gives the values it has a program for. Where that game gives
-no exact condition, the block is not supported yet: a decision that needs
-its condition answers `UNKNOWN`, and a run whose specification keeps such
-a block is refused before its first step. An update whose block reads a
-constant the update brings is declined. Neither is a
-condition given where the part with
-streams reads the constant under a path quantifier `A`/`E`, or where the
-constant is of type `qlt` beside a temporal operator over streams: there
-the answer is `UNKNOWN` too. A constant of a type with infinitely many
-values is held as one value fixed at step 0 on every path. A complement
-or union over inputs that reads it is decided when it is nonempty for
-every value (unless one of its sets holds `A`, `E` or `-`), and a semantic
+whole play, gives the values it has a program for. Where none of these
+gives an exact condition, the block is not supported yet: a decision that
+needs its condition answers `UNKNOWN`, and a run whose specification keeps
+such a block is refused before its first step. An update whose block reads
+a constant the update brings is declined. Neither is a condition given
+where the part with streams reads a constant of a type with infinitely
+many values under a path quantifier `A`/`E`, or a `qlt` constant whose
+order types are not listed (beside a constant of another type with
+infinitely many values): there the answer is `UNKNOWN` too. Any other
+constant of a type with infinitely many values is held as one value fixed
+at step 0 on every path. A complement or union over inputs that reads it
+is decided as above, when it is nonempty for every value or by the
+condition of its data game (unless one of its sets holds `A`, `E` or `-`),
+and a semantic
 negation `-ψ` that reads it is replaced by its truth value where that is
 the same at every value: T when ψ is unrealizable, F when ψ is realizable
-for every value. A semantic negation whose truth depends on the value,
-one under a data quantifier, and one over finite traces still answer
-`UNKNOWN`. Over finite traces (`ltl-semantics finite`)
+for every value. A semantic negation that reads the constant and whose
+truth depends on its value, one that reads it under a data quantifier, and
+one over finite traces still answer `UNKNOWN`. Over finite traces (`ltl-semantics finite`)
 an always part is kept whole, since the program may end the trace before
 it starts.
 
