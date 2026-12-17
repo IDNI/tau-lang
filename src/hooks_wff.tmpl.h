@@ -335,6 +335,126 @@ tref get_hook<node>::wff_neg(const node& v, const tref* ch, size_t len, tref r) 
 	return tau::get_raw(v, ch, len, r);
 }
 
+namespace hooks_detail {
+
+// A chain of `<->` and `^^` read as one exclusive or: the formula is the
+// exclusive or of `atoms`, negated when `odd`. On two truth values `^^` is
+// associative and commutative, `a <-> b` is `!(a ^^ b)`, `!a` is `a ^^ T`
+// and `a ^^ a` is `F`, so the operands can be counted modulo 2 in any order.
+struct parity_chain {
+	trefs atoms;
+	bool odd = false;
+	bool nested = false; ///< an operand was itself a `<->` or a `^^`
+};
+
+// The operands `u`, `v` of @p x when @p x is the node that
+// build_wff_equiv(u, v) (@p equiv) or build_wff_xor(u, v) builds: the
+// expansion `(!u || v) && (!v || u)` or `(!u && v) || (!v && u)` names them
+// as the second operands of its sides, and the expansion of these is built
+// again and must be @p x itself. Nullopt when @p x is anything else.
+template <typename node_t>
+std::optional<std::pair<tref, tref>> parity_operands(tref x, bool equiv) {
+	using tau = tree<node_t>;
+	const auto& t = tau::get(x);
+	if (!t.is(tau::wff) || t.children_size() != 1) return std::nullopt;
+	const auto& op = t[0];
+	if (!op.is(equiv ? tau::wff_and : tau::wff_or)
+		|| op.children_size() != 2) return std::nullopt;
+	auto second = [equiv](const tau& side) -> tref {
+		if (!side.is(tau::wff) || side.children_size() != 1)
+			return nullptr;
+		const auto& s = side[0];
+		if (!s.is(equiv ? tau::wff_or : tau::wff_and)
+			|| s.children_size() != 2 || !s[1].is(tau::wff))
+			return nullptr;
+		return s[1].get();
+	};
+	tref v = second(op[0]), u = second(op[1]);
+	if (!u || !v) return std::nullopt;
+	tref again = equiv ? tau::build_wff_equiv(u, v)
+		: tau::build_wff_xor(u, v);
+	if (!(tau::get(again) == t)) return std::nullopt;
+	return std::pair<tref, tref>{ u, v };
+}
+
+// Adds @p x to @p c: T and F as constants, `!y` as y negated, a `<->` or
+// `^^` (as parity_operands finds it) as its two operands, anything else as
+// one operand.
+template <typename node_t>
+void collect_parity(tref x, parity_chain& c) {
+	using tau = tree<node_t>;
+	const auto& t = tau::get(x);
+	if (t.equals_T()) { c.odd = !c.odd; return; }
+	if (t.equals_F()) return;
+	if (t.is(tau::wff) && t.children_size() == 1 && t[0].is(tau::wff_neg)
+		&& t[0].children_size() == 1 && t[0][0].is(tau::wff))
+	{
+		c.odd = !c.odd;
+		collect_parity<node_t>(t[0][0].get(), c);
+		return;
+	}
+	for (bool equiv : { true, false })
+		if (auto uv = parity_operands<node_t>(x, equiv)) {
+			c.nested = true;
+			if (equiv) c.odd = !c.odd;
+			collect_parity<node_t>(uv->first, c);
+			collect_parity<node_t>(uv->second, c);
+			return;
+		}
+	c.atoms.push_back(x);
+}
+
+// The exclusive or of atoms[lo, hi), split in halves so that the expansion,
+// which reads each operand twice, grows with the square of the operand
+// count and not exponentially.
+template <typename node_t>
+tref build_parity(const trefs& atoms, size_t lo, size_t hi) {
+	if (hi - lo == 1) return atoms[lo];
+	const size_t mid = lo + (hi - lo) / 2;
+	return tree<node_t>::build_wff_xor(
+		hooks_detail::build_parity<node_t>(atoms, lo, mid),
+		hooks_detail::build_parity<node_t>(atoms, mid, hi));
+}
+
+// `l <-> r` (@p equiv) or `l ^^ r` when either operand is itself a chain of
+// `<->` and `^^`: the chain flattened to its operands, the negations and
+// the constants counted in one parity bit, the operands that occur twice
+// dropped in pairs, and the rest rebuilt as a balanced chain. Nullopt when
+// no operand is such a chain, or when nothing cancels and the chain is too
+// short for its shape to matter; the caller then builds `l op r` as it is.
+template <typename node_t>
+std::optional<tref> parity_rewrite(tref l, tref r, bool equiv) {
+	using tau = tree<node_t>;
+	parity_chain c;
+	c.odd = equiv; // `l <-> r` is `!(l ^^ r)`
+	hooks_detail::collect_parity<node_t>(l, c);
+	hooks_detail::collect_parity<node_t>(r, c);
+	if (!c.nested) return std::nullopt;
+	trefs kept;
+	bool cancelled = false;
+	for (tref a : c.atoms) {
+		auto it = std::find_if(kept.begin(), kept.end(), [a](tref k) {
+			return tau::get(k) == tau::get(a); });
+		if (it == kept.end()) kept.push_back(a);
+		else {
+			kept.erase(it);
+			cancelled = true;
+		}
+	}
+	if (!cancelled && kept.size() < 4) return std::nullopt;
+	if (kept.empty()) return c.odd ? bare_wff_T<node_t>(nullptr)
+		: bare_wff_F<node_t>(nullptr);
+	if (kept.size() == 1) return c.odd ? tau::build_wff_neg(kept[0])
+		: kept[0];
+	const size_t mid = kept.size() / 2;
+	tref lhs = hooks_detail::build_parity<node_t>(kept, 0, mid);
+	tref rhs = hooks_detail::build_parity<node_t>(kept, mid, kept.size());
+	return c.odd ? tau::build_wff_equiv(lhs, rhs)
+		: tau::build_wff_xor(lhs, rhs);
+}
+
+} // namespace hooks_detail
+
 /** @internal @copydoc get_hook::wff_xor @endinternal */
 template <NodeType node>
 tref get_hook<node>::wff_xor([[maybe_unused]] const node& v, const tref* ch,
@@ -379,6 +499,13 @@ tref get_hook<node>::wff_xor([[maybe_unused]] const node& v, const tref* ch,
 	if (arg1(ch).is(tau::wff_t)) {
 		HOOK_LOGGING(applied("T ^ $X ::= ! $X.");)
 		return tau::get(tau::build_wff_neg(arg2_fm(ch).get()), r);
+	}
+	// A chain of `^^` and `<->`, flattened (hooks_detail::parity_rewrite).
+	if (auto p = hooks_detail::parity_rewrite<node>(arg1_fm(ch).get(),
+		arg2_fm(ch).get(), false))
+	{
+		HOOK_LOGGING(applied("$X ^^ $Y ::= parity of the chain.");)
+		return tau::get(*p, r);
 	}
 	return tau::get(tau::build_wff_xor(arg1_fm(ch).get(), arg2_fm(ch).get()), r);
 }
