@@ -480,6 +480,11 @@ add_repl_test(start_at_zero-semantic_negation_covered_keeps_old_start
 add_repl_test(start_at_zero-valid_implication_free_sample
 	"valid (G (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (G o2[t] = 1)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror")
+# The example of the README, spelled as there: T, not the refusal of a
+# read the command could not find a mark for.
+add_repl_test(start_at_zero-readme_missing_sample_example
+	"valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror")
 # NNF: F o1[t] != o1[t-1]. On a constant trace it holds exactly when the
 # free value of o1[0] = o1[t-1] at step 0 is F, so the choice changes the
 # truth there: refused, naming the read.
@@ -518,6 +523,27 @@ add_repl_test(start_at_zero-realizable_implication_refused
 add_repl_test(start_at_zero-negated_until_refused
 	"sat (G ([t > 0] -> o1[t] = o1[t-1])) && !((o2[t] = 1) U (o3[t] = 1))"
 	"not supported" FAIL_REGEX "${_zero_verdict}")
+
+# ── a deep lookback ─────────────────────────────────────────────────────────
+
+# The start writes a statement out at each step before its lookback: a
+# lookback past the cap is refused at once, with a time constraint too,
+# never after a billion instances.
+add_repl_test(start_at_zero-deep_lookback_refused
+	"sat always o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]"
+	"a read 1073741823 steps before the current step is not supported"
+	FAIL_REGEX "${_zero_verdict}" TIMEOUT 60 REQUIRES bv)
+add_repl_test(start_at_zero-deep_lookback_refused_covered
+	"sat always ([t > 1073741822] -> o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1])"
+	"a read 1073741823 steps before the current step is not supported"
+	FAIL_REGEX "${_zero_verdict}" TIMEOUT 60 REQUIRES bv)
+# A thousand steps back are written out as one statement, in time: valid
+# fixes each comparison read at a step before its lookback to F, and the
+# formula, F for that choice, is refused naming the reads.
+add_repl_test(start_at_zero-lookback_1000_in_time
+	"valid always o1[t+1000]:bv[1] = o1[t-1000]:bv[1]"
+	"the reads o1\\[t-1000\\].* at step 999[ ,].*before step 0"
+	FAIL_REGEX "${_zero_verdict}" TIMEOUT 120 REQUIRES bv)
 
 # ── a stream the user names like a mark ─────────────────────────────────────
 
