@@ -561,7 +561,7 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 # plays o2[8] = 0 and the run goes on.
 add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
 	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0\\)\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
-	STDIN "run 10 steps G(u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nalways (i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1].\\nF.\\nF.\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nT.\\nT.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 10 steps G([t > 0] -> (u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1])).\\nF.\\nalways (i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1].\\nF.\\nF.\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nT.\\nT.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[8\\] := T|no solvable alternative|No solution found")
 
 # Control: a conditional alternative whose choice keeps the last alternative
