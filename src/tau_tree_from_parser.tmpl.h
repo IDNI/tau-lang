@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <set>
+
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 
@@ -109,6 +111,30 @@ tref indexed_call_with_fallback(tref root) {
 		}
 		return index && fallback;
 	});
+}
+
+// The name of the first definition under @p root whose head is named by a
+// prefix temporal operator word, or the empty string when there is none.
+// The grammar reads a call of such a name whose argument is also a formula,
+// `G(p(x))`, as the operator over the parenthesized formula, so a definition
+// of that name could be called only by some of its calls. The names are
+// reserved instead: no definition takes one. The words are the grammar's
+// temporal_word (parser/tau.tgf); a name that only starts with one, such as
+// Ok, is not reserved, and the grammar never reads its call as the operator.
+template <NodeType node>
+std::string temporal_word_definition(tref root) {
+	using tau = tree<node>;
+	static const std::set<std::string> words = { "G", "F", "O", "H", "A",
+		"E", "always", "sometimes", "once", "historically" };
+	for (tref d : tau::get(root).select_all(is<node, tau::rec_relation>)) {
+		const auto& t = tau::get(d);
+		tref ref = tau::get(t.first()).is(tau::ref) ? t.first()
+			: tau::get(t.first()).find_top(is<node, tau::ref>);
+		if (!ref || !tau::get(ref).child_is(tau::sym)) continue;
+		const std::string name = tau::get(ref).first_tree().get_string();
+		if (words.contains(name)) return name;
+	}
+	return {};
 }
 
 // The error for the constant @p c that bound_uconst found bound @p where.
@@ -482,6 +508,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (auto [c, where] = bound_uconst<node>(transformed); c) {
 			r.error(code::type_error,
 				bound_uconst_message<node>(c, where));
+			return r;
+		}
+		if (auto name = temporal_word_definition<node>(transformed);
+			!name.empty())
+		{
+			r.error(code::invalid_argument, "The name " + name + " is "
+				"reserved for a temporal operator and cannot name a "
+				"definition: " + name + "(...) reads as the operator "
+				"applied to a parenthesized formula. Rename the "
+				"definition.", {{label::name, name}});
 			return r;
 		}
 		if (tref ref = indexed_call_with_fallback<node>(transformed); ref) {
