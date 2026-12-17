@@ -233,7 +233,12 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 		auto t = tau_api::unsat_core(term.value(), false);
 		CHECK(!t.has_value());
 		CHECK(report_has_code(t.report(), code::invalid_argument));
-		CHECK(report_str(t).find("Invalid formula") != std::string::npos);
+		// `x & y` takes the default type tau, whose terms are refused by
+		// name; an untyped term is no formula either
+		const std::string text = report_str(t);
+		CHECK((text.find("Invalid formula") != std::string::npos
+			|| text.find(tau_lang::messages::tau_term_is_no_specification)
+				!= std::string::npos));
 	}
 
 	// A bare formula, not a spec root, is its own main formula; with

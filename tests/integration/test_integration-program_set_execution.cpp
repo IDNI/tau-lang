@@ -239,3 +239,46 @@ TEST_SUITE("program_set execution") {
 		}
 	}
 }
+
+// A term of type tau is a formula of the tau algebra and no specification:
+// the entries that decide or run one refuse it with the one named error,
+// and a set of programs of the same formula is still played.
+TEST_SUITE("a term of type tau is no specification") {
+
+	constexpr const char* bare_term = "{ always o1[t]:sbf = 1 }:tau";
+
+	template <typename T>
+	void check_refused(const result<T>& r) {
+		const std::string text = report_text_of(r);
+		CAPTURE( text );
+		CHECK_FALSE( r.has_value() );
+		CHECK( report_has_code(r.report(), code::invalid_argument) );
+		CHECK( text.find(tau_lang::messages::tau_term_is_no_specification)
+			!= std::string::npos );
+	}
+
+	TEST_CASE("the decisions refuse it") {
+		using tau_api = api<node_t>;
+		tref t = term_or_fail(bare_term);
+		check_refused(tau_api::realizable(t));
+		check_refused(tau_api::decide_realizable(t));
+		check_refused(tau_api::sat(t));
+		check_refused(tau_api::valid(t));
+		check_refused(tau_api::unsat_core(t, true));
+	}
+
+	TEST_CASE("make_interpreter refuses it") {
+		io_context<node_t> ctx;
+		ctx.add_output("o1", sbf_tid(),
+			std::make_shared<vector_output_stream>());
+		check_refused(interpreter<node_t>::make_interpreter(
+			term_or_fail(bare_term), ctx));
+	}
+
+	// control: the set of programs of the formula is played
+	PS_CASE("the set of programs of the formula runs") {
+		auto out = run_term("{ { always o1[t]:sbf = 1 }:tau }", {}, 2);
+		REQUIRE( out.has_value() );
+		CHECK( *out == sbf_values({ "1", "1" }) );
+	}
+}

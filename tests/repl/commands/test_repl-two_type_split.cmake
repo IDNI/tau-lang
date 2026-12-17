@@ -245,32 +245,69 @@ two_type_verdict(components_over_outputs_are_nonzero
 two_type_verdict(copier_set_differs_from_zero_output_set
 	"i1:sbf := in console. sat {${_tts_copy}} = {{ always o1[t]:sbf = 0 }}" 1 F)
 two_type_verdict(formula_copier_beside_eventual_nonzero_is_unrealizable
-	"realizable ${_tts_copy} & { always o1[t]:sbf = 0 }'" 1 F)
+	"sat ${_tts_copy} & { always o1[t]:sbf = 0 }' != 0" 1 F)
 two_type_verdict(negation_of_an_input_formula_is_zero
 	"sat { always i1[t]:sbf = 0 }' != 0" 1 F)
 # A conjunct with no temporal operator is its `always`, also where an
 # entry point reads the term: its negation is `sometimes !ψ`.
 set(_tts_negated_bare
 	"{ o1[t]:sbf = i1[t]:sbf }' & { sometimes o1[t]:sbf = i1[t]:sbf }")
-two_type_verdict(negated_bare_formula_is_realizable
-	"realizable ${_tts_negated_bare}" 1 T)
 two_type_verdict(negated_bare_formula_is_nonzero
 	"sat ${_tts_negated_bare} != 0" 1 T)
-# A run of a term of type tau plays a block that reads an uninterpreted
-# constant, as the run of the formula written out does: the value of the
-# constant is chosen from those the game is won for, every value here, so
-# c takes its default 0, and the block is played with it (both runs were
-# refused).
+
+# A term of type tau is a formula of the tau algebra and no specification.
+# Every command that decides, explains or runs a specification refuses it
+# with one error, which says to ask `E != 0` or `E = 0`: realizable answered
+# T for it, and sat and valid an unnamed "Invalid formula". A set of programs
+# stays a specification of realizable and run.
+set(_tts_bare "{ always o1[t]:sbf = 0 }:tau")
+set(_tts_bare_refusal "term of type tau is a formula of the tau algebra, no specification to decide or run: ask whether it is realizable with sat E != 0, or unrealizable with sat E = 0")
+set(_tts_bare_fail "%1: |nvalid formula|UNKNOWN|Execution step|Assertion|Segmentation")
+foreach(_tts_cmd realizable unrealizable sat unsat valid unrealizable_core explain ltl)
+	add_repl_test(two_type_split-bare_term_refused_by_${_tts_cmd}
+		"${_tts_cmd} ${_tts_bare}" "${_tts_bare_refusal}"
+		NO_TRACE FAIL_REGEX "${_tts_bare_fail}" REQUIRES sbf)
+endforeach()
+add_repl_test(two_type_split-bare_term_refused_by_run
+	"run 2 steps ${_tts_bare}" "${_tts_bare_refusal}"
+	NO_TRACE FAIL_REGEX "${_tts_bare_fail}|o1[[]0[]] :=" REQUIRES sbf)
+# as the main part of a specification, with a definition beside it, and as
+# a Boolean combination of constants written without their type
+add_repl_test(two_type_split-bare_term_spec_root_refused
+	"realizable g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau." "${_tts_bare_refusal}"
+	NO_TRACE FAIL_REGEX "${_tts_bare_fail}" REQUIRES sbf)
+add_repl_test(two_type_split-combination_of_formulas_refused
+	"realizable ${_tts_copy}' & { sometimes o1[t]:sbf = 1 }" "${_tts_bare_refusal}"
+	NO_TRACE FAIL_REGEX "${_tts_bare_fail}" REQUIRES sbf)
+add_raw_repl_test(two_type_split-bare_term_refused_by_gen
+	"d=$(mktemp -d) && printf '{ always o1[t]:sbf = 0 }:tau.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" 2>&1; ls \"$d/g\" 2>&1; rm -rf \"$d\""
+	"${_tts_bare_refusal}"
+	FAIL_REGEX "main[.]cpp|CMakeLists|nvalid formula|Assertion|Segmentation" REQUIRES hostfs sbf)
+# controls: `!= 0` and `= 0` ask the question, and realizable and run take
+# the set of programs of the same formula
+two_type_verdict(bare_term_realizability_is_nonzero
+	"sat ${_tts_bare} != 0" 1 T)
+two_type_verdict(bare_term_realizability_is_not_zero
+	"sat ${_tts_bare} = 0" 1 F)
+two_type_verdict(set_of_the_bare_term_is_realizable
+	"realizable { ${_tts_bare} }" 1 T)
+add_repl_test(two_type_split-set_of_the_bare_term_runs
+	"run 2 steps { ${_tts_bare} }" "o1[[]1[]] := 0"
+	NO_TRACE FAIL_REGEX "Error|UNKNOWN|Assertion|Segmentation" REQUIRES sbf)
+# A run plays a block that reads an uninterpreted constant: the value of
+# the constant is chosen from those the game is won for, every value here,
+# so c takes its default 0, and the block is played with it.
 set(_tts_block_value "always (o2[t]:tau = { G(i1[t]:sbf = <:c>:sbf) }:tau)")
 set(_tts_block_value_fail "block of the specification|rror|UNKNOWN|unsat|Assertion|Segmentation")
 add_repl_test(two_type_split-run_of_a_formula_plays_a_block_value
 	"i1:sbf := in console. run 1 steps ${_tts_block_value}"
 	"<:c>(:[a-z]+)? := 0[\r\n].*o2\\[0\\] *:= "
 	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}" REQUIRES ltlsynt sbf)
-add_repl_test(two_type_split-run_of_a_tau_term_plays_a_block_value
+# the same block in a term of type tau, which is no specification
+add_repl_test(two_type_split-run_of_a_tau_term_is_refused
 	"i1:sbf := in console. run 1 steps { ${_tts_block_value} }:tau"
-	"<:c>(:[a-z]+)? := 0[\r\n].*o2\\[0\\] *:= "
-	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}" REQUIRES ltlsynt sbf)
+	"${_tts_bare_refusal}"
+	NO_TRACE FAIL_REGEX "${_tts_bare_fail}|o2[[]0[]] *:=" REQUIRES sbf)
 two_type_verdict(complement_of_an_input_set_is_every_program
 	"i1:sbf := in console. sat {{ always i1[t]:sbf = 0 }}' != 0" 1 T)
 two_type_verdict(negated_block_condition_of_a_formula_is_zero

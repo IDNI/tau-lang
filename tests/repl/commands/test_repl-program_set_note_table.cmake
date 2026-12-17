@@ -71,7 +71,7 @@ note_verdict(T13_recurring_entails_eventually
 	"{ { G F(${_y} = 1) }:tau } & { { F(${_y} = 1) }:tau }'" F)
 # T14: a parameter is never quantified, and c = 0 is one of its values
 add_repl_test(program_set_note-T14_some_parameter
-	"realizable { G(${_x} & <:c> = 0) }:tau" ": T\n" NO_TRACE
+	"realizable { { G(${_x} & <:c> = 0) }:tau }" ": T\n" NO_TRACE
 	REQUIRES ltlsynt sbf)
 note_verdict(T15_complement_of_everything
 	"({ { ${_y0} = 1 }:tau } | { { ${_y0} = 1 }:tau }')'" F)
@@ -88,13 +88,13 @@ note_verdict(H1_union_with_unselected_empty_set_reading_i1
 	"({ { ${_y0} = 1 }:tau } | { { ${_y0} = ${_y0} }:tau }') & ${_reads_i1}" T)
 # G1: two distinct atoms that a language-changing simplification could merge
 note_verdict(G1_distinct_atoms_stay_distinct
-	"{ G((${_y} = ${_x}) <-> (${_y} = ${_x}')) && G F(${_y} = ${_x}) }:tau" F)
+	"{ { G((${_y} = ${_x}) <-> (${_y} = ${_x}')) && G F(${_y} = ${_x}) }:tau }" F)
 # P1: the program outputs 1 again and again, not only stays winning
 note_verdict(P1_recurrence_realizable
-	"{ G F(${_y} = 1) }:tau" T)
+	"{ { G F(${_y} = 1) }:tau }" T)
 # Six steps of a run show no recurrence: a strategy may write its first 1
 # after step 5. The run is asked to play the six steps, and no seventh.
 add_multiline_repl_test(program_set_note-P1_run_plays_six_steps
 	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := .*o1\\[3\\] := .*o1\\[4\\] := .*o1\\[5\\] := "
-	STDIN "run 6 steps { G F(o1[t]:sbf = 1) }:tau.\\nq\\n"
+	STDIN "run 6 steps { { G F(o1[t]:sbf = 1) }:tau }.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unrealizable|not executable|o1\\[6\\]" REQUIRES ltlsynt sbf)

@@ -815,9 +815,9 @@ definitions => ( (function_def | predicate_def | stream_def | type_def) "." )+
 ```
 where `type_def` declares an abstract data type (see
 [Abstract data types](#abstract-data-types)), a `term` main part is a Boolean
-combination of constants of type `tau`, read as the formula it gives, or of
-sets of programs, whose compiled specification is played (see
-[Program-level combination of specifications](#program-level-combination-of-specifications)),
+combination of sets of programs, whose compiled specification is played (see
+[Program-level combination of specifications](#program-level-combination-of-specifications);
+a term of type `tau` is a formula and no specification, and is refused),
 and `local_spec` is a formula defined by the rules:
 
 ```
@@ -2111,26 +2111,13 @@ forward shift too. `run` follows infinite traces only: under
 start for that reason; a `run` with `ltl-semantics infinite` in force
 reads its formula as a decision over infinite traces does, also a
 history entry stored under finite semantics. A formula that reads back beside a capture is
-refused. A Boolean combination of constants of type tau that a decision or
-a run takes as its specification (`realizable { always o1[t] = i1[t] }:tau`)
-is the formula of its constants, which each keeps as it was read, with its
-reads ahead already moved back, not as it was typed. Over infinite traces
-such a term is refused when one of its constants, as typed, reads ahead or
-back (`x[t+k]` or `x[t-k]`), even where no such read is left in the formula
-it keeps (`{ o2[0] = 0 && always o2[t+1] = 1 }:tau`), also through a
-definition its formula calls (after `global g(y) := o2[t+1] = y.`, the
-term `{ o2[0] = 0 && always g(1) }:tau`), and that formula holds no `A`,
-`E` or `-`: the start at step 0 cannot tell a read back typed in the
-constant from a read ahead moved back, and the older start could give
-another verdict. Write the formula itself instead. Such a term is refused
-too, over infinite and finite traces and with `A`, `E` or `-` alike, when
-its formula reads a stream at a fixed step before step 0
-(`realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`), as the formula
-written in its place is: the decision is anchored at step 0, and no run
-plays the step before it. The zero test of the same constant reads that
-step as a value of the past the system chooses (`{ always o2[t] = 1 &&
-i1[-1] = 1 }:tau = 0` is F), and so does a constant compared inside the
-formula of the term.
+refused. A term of type tau is no specification, and no decision or run
+takes one (`realizable { always o1[t] = i1[t] }:tau` is refused; see
+[Program-level combination of
+specifications](#program-level-combination-of-specifications)). The zero
+test of a constant reads a stream at a fixed step before step 0 as a value
+of the past the system chooses (`{ always o2[t] = 1 && i1[-1] = 1 }:tau = 0`
+is F), and so does a constant compared inside a formula.
 A set of programs `{ {S}:tau }` keeps the start of each of its sets (see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)).
@@ -2433,20 +2420,16 @@ always output 1, although a trace breaks the formula.
 `{ S1 }:tau = { S2 }:tau` says that `{ S1 }:tau ^ { S2 }:tau` is 0, so
 `{ always o1[t] = i1[t] }:tau = { always o1[t] = 0 }:tau` is `T`: on the
 input that stays 0 every program satisfies both formulas or neither.
-`realizable`, `unrealizable`, `unrealizable_core`, `explain`, `ltl`, `run`, a
-specification file and `tau gen` read a Boolean combination of constants of
-type tau as the formula it gives, each constant with its own definitions and
-those of the session written out:
-`realizable { always o1[t] = i1[t] }:tau & { always o1[t] = 0 }:tau'`
-decides `(always o1[t] = i1[t]) && (sometimes o1[t] != 0)`, which is `F`,
-since the environment can keep `i1` at 0. A variable is no constant there:
-`realizable x:tau | { S }:tau'` is refused. Such a decision or run is
-anchored at step 0, as the formula written in its place is, over infinite
-and finite traces and with `A`, `E` or `-` alike, so a formula that reads a
-stream at a fixed step before step 0 is refused, naming the read:
-`realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau` says that the
-stream position i1[-1]:sbf is before step 0, which no run plays. A constant
-compared inside the formula keeps the reading of its zero test (see
+A term of type tau is a formula of the tau algebra, not a specification:
+`sat`, `unsat`, `valid`, `realizable`, `unrealizable`, `unrealizable_core`,
+`explain`, `ltl`, `run`, a specification file and `tau gen` refuse it,
+whatever its formula reads, with an error that says to ask `E != 0` or
+`E = 0`. `E != 0` asks whether the formula of `E` is realizable, each
+constant with its own definitions and those of the session written out:
+`sat { always o1[t] = i1[t] }:tau & { always o1[t] = 0 }:tau' != 0` asks
+about `(always o1[t] = i1[t]) && (sometimes o1[t] != 0)`, and is `F`, since
+the environment can keep `i1` at 0. A constant compared inside a formula
+keeps the reading of its zero test (see
 [Pointwise revision details](#pointwise-revision-details)).
 Inside a run, the Boolean
 operations on tau-typed stream values are the same operations on formulas.
@@ -2572,8 +2555,8 @@ plays the compiled specification, and the hidden streams are solved every
 step and never printed. A formula constant applies the definitions it
 holds first, then those of the specification it is written in, also from
 the body of another definition there, then those of the session:
-`g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau.` is the formula
-`always o1[t]:sbf = 0`. A set applies the definitions its formula holds, then
+in `g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau != 0.` the constant is
+the formula `always o1[t]:sbf = 0`. A set applies the definitions its formula holds, then
 those of the session: after `p(x:sbf) := x = i1[t]:sbf.`, the set
 `{ { always p(o1[t]:sbf) }:tau }` is the set
 `{ { always o1[t]:sbf = i1[t]:sbf }:tau }`, and its complement predicts
@@ -2611,9 +2594,7 @@ is not empty: its always part has one start, step 1 (see the rules of the
 warm-up under [Lookback initialization](#lookback-initialization)). The
 conjunction of the two formulas, `{ always o1[t] = o1[t-1] }:tau &
 { always (i1[t] = 1 || [t > 0]) }:tau`, is the formula of that one
-specification, which a decision or a run over infinite traces refuses as
-a specification, since it reads back (see
-[Lookback initialization](#lookback-initialization)). Every
+specification, and like any term of type tau no specification itself. Every
 complement of a set over inputs adds one atom per input stream to the
 formula `ltlsynt` decides, and a union adds one, so the game grows with each
 of them: a union of eight complements of a copier already takes `ltlsynt`
@@ -2621,8 +2602,8 @@ more than a minute. The type of the operands gives these operations their
 meaning, and no option changes it: on formulas, `'`, `&`, `|` and `^` are
 the negation, conjunction, disjunction and exclusive or of the
 specifications, and on sets they are the complement, intersection, union
-and symmetric difference of the sets of programs, in `sat`, the equalities,
-`realizable` and `ltl` alike. The former option `ba-complement` is an
+and symmetric difference of the sets of programs, in `sat` and the
+equalities alike, and in `realizable` and `ltl` of a set. The former option `ba-complement` is an
 unknown option.
 
 ### Parameters
@@ -5403,11 +5384,12 @@ wins, whether each value is decided alone or the data game gives the condition o
 (`{ always (i1[t]:sbf & <:c>:sbf = o2[-1]:sbf) }:tau` is 0 exactly when `<:c>:sbf != 0`). So two update
 values are equal exactly when they agree for every choice of the values before step 0: the
 value of a constant does not change when an update puts it at a step whose history is any
-of them. The safety pipeline and the game read these values alike. A decision or a run of
-the constant itself, `realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`, is anchored at
-step 0 as the formula written in its place is, and refuses such a read as a specification
-does, over infinite and finite traces and with `A`, `E` or `-` alike (see
-[Lookback initialization](#lookback-initialization)); so does a set of programs.
+of them. The safety pipeline and the game read these values alike. The constant itself,
+`realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`, is no specification and is refused,
+as every term of type tau is (see
+[Program-level combination of specifications](#program-level-combination-of-specifications)).
+A set of programs is anchored at step 0 and refuses such a read as a specification does
+(see [Lookback initialization](#lookback-initialization)).
 
 The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
@@ -6542,11 +6524,12 @@ expression.
 * `realizable <repl_memory|tau|rr|term>`: checks whether a winning system strategy
 exists for every input sequence and prints `T` or `F`, or the reason when the
 verdict is UNKNOWN (for example `the CTL* formula has no sound reduction to
-LTL`). A Boolean combination of constants of type tau is read as the
-formula it gives, and a combination of sets of programs (see
+LTL`). A combination of sets of programs (see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)) is `T` when
-the set has a program.
+the set has a program. A term of type tau is a formula and no
+specification: it is refused, and `sat E != 0` asks whether it is
+realizable.
 
 * `unrealizable <repl_memory|tau|rr|term>`: the complement of `realizable`; an
 UNKNOWN verdict stays UNKNOWN.
@@ -6612,9 +6595,9 @@ original by it: `x = 0 && x' = 0`.
 
 Finally, you can run a given Tau specification. The syntax for the commands is:
 
-* `run|r <repl_memory|tau|term>`: runs the given Tau specification, the
-formula of a Boolean combination of constants of type tau, or the
-specification compiled from a set of programs.
+* `run|r <repl_memory|tau|term>`: runs the given Tau specification, or the
+specification compiled from a set of programs. A term of type tau is no
+specification and is refused.
 
 * `run N steps <repl_memory|tau>` (or `run N step`): runs the specification for exactly `N` steps
 and keeps the session; `run N steps` continues the stored session for `N` more

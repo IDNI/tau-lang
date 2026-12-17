@@ -1113,6 +1113,9 @@ struct api {
 	/// pipeline. A specification `run` refuses as the user's error, a
 	/// stream named with a reserved internal prefix or a free variable, is
 	/// refused first, with the error `run` gives (code::invalid_argument).
+	/// A term of type tau is a formula of the tau algebra and no
+	/// specification: it is refused (code::invalid_argument), and `E != 0`
+	/// asks its realizability. A set of programs is decided.
 	static result<bool> realizable(const std::string& spec);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(tref spec);
@@ -1202,8 +1205,8 @@ struct api {
 	 * @brief Whether a program-set expression denotes a nonempty set: some
 	 * causal program is in it. Decided as the realizability of the
 	 * compiled specification (program_set_compile); realizable(tref) asks
-	 * this for a set of programs, and decides a term of type tau as its
-	 * formula (formula_of_tau_term).
+	 * this for a set of programs, and refuses a term of type tau, a
+	 * formula of the tau algebra (tau_term_as_specification).
 	 * @param term A `bf` of type tau or of the sets of programs, built with
 	 * the hooks off.
 	 * @return `true` iff the set has a program, or an error when the
@@ -1300,6 +1303,7 @@ struct api {
 	/// error `run` gives. A free variable is decided; a T of a formula with
 	/// one cannot be self-checked, since `run` refuses it: where the check
 	/// applies (self_check_applies), the T carries a warning that says so.
+	/// A term of type tau is refused, as realizable() refuses it.
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
@@ -1325,6 +1329,7 @@ struct api {
 	/// Check validity: true iff no trace violates the formula (every
 	/// input stream read as an output). Merges top-level G-conjuncts, then
 	/// checks via valid_spec(). An undecided formula is an UNKNOWN error.
+	/// A term of type tau is refused, as realizable() refuses it.
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(tref formula);
