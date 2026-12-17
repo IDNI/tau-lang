@@ -267,6 +267,33 @@ TEST_SUITE("solve_inequality_system") {
 		CHECK( check_atomless_solution(sys, solution.value()) );
 	}
 
+	// register_committed keeps the history a generator is disjoint from only
+	// in DEBUG builds (consult() is the one reader); a release run must not
+	// copy every earlier commit on each commit, which is quadratic in the
+	// length of the run in time and memory.
+	TEST_CASE("ledger: commits keep no per-commit copy of the history") {
+		fresh_element_ledger ledger;
+		const size_t n = 600;
+		std::vector<tref> values;
+		for (size_t i = 0; i < n; ++i)
+			values.push_back(tau_var_operand("o" + std::to_string(i + 1) + "[t]:tau"));
+		for (size_t i = 0; i < n; ++i) {
+			// control: indices, membership and lookup are unchanged
+			REQUIRE( ledger.register_committed(values[i]) == i );
+			REQUIRE( ledger.is_committed(values[i]) );
+			REQUIRE( ledger.committed_generator(values[i]) == std::optional<size_t>(i) );
+		}
+		CHECK( ledger.generators.size() == n );
+		CHECK( ledger.committed_index.size() == n );
+		size_t kept = 0;
+		for (const auto& g : ledger.generators) kept += g.disjoint_from.size();
+#ifdef DEBUG
+		CHECK( kept == n * (n - 1) / 2 );
+#else
+		CHECK( kept == 0 );
+#endif
+	}
+
 	// Committing the same tau constant twice, as the data game does when two
 	// outputs take the value of one input, leaves the fresh region as the
 	// first commit made it; recomputing it did not finish on this constant.
