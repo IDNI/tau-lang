@@ -746,6 +746,24 @@ add_repl_test(early_time-explicit_valid_refuses_forward_read_beside_unread_const
 	"explicit_valid (G [t<0]) && (G ([t<0] && o1[t+1]=0))"
 	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint and reads no stream"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# read as valid, a bare read back on the left of -> is a top-level conjunct
+# of the negation, an always statement as in a sat formula: it is written
+# with its start, not refused (the G beside it starts with it)
+add_repl_test(early_time-explicit_valid_bare_read_back_conjunct
+	"explicit_valid (o1[t-1] = 0 && (G o2[t] = 0)) -> (G o3[t] = 0)"
+	"always \\(\\[t > 0\\] -> o1\\[t-1\\] = 0\\)"
+	FAIL_REGEX "not rewritten|${_after_refusal}" NO_TRACE)
+# control: the same shape read as sat is rewritten
+add_repl_test(early_time-explicit_sat_bare_read_back_conjunct
+	"explicit (o1[t-1] = 0 && (G o2[t] = 0))"
+	"o1\\[t\\] = 0 && always o2\\[t\\+1\\] = 0"
+	FAIL_REGEX "not rewritten|${_after_refusal}" NO_TRACE)
+# control: read as valid, a bare read back on the left of -> inside a
+# disjunction is no top-level conjunct and is still refused
+add_repl_test(early_time-explicit_valid_refuses_bare_read_back_in_alternative
+	"explicit_valid ((o2[t-1] = 0) || (G o3[t] = 0)) -> (G o1[t] = 0)"
+	"not rewritten: a read back beside a statement, outside it"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # a path operator read with both polarities, under <->, ^^ or the condition
 # of ?:, or read negated on the left of <-, is refused under a guard
 foreach(_case
