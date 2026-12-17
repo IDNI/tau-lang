@@ -2599,12 +2599,16 @@ static tref anchor_at_now(tref part, size_t i, bool statement,
 	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
 }
 
-// shift_forward_references on one outermost formula. The `always` clauses
-// whose bodies have no temporal operator share one start, the deepest
-// lookback among them, so they are delayed together by the furthest forward
-// reference among them; any other top-level clause is delayed alone, and
-// each statement in it starts at its own lookback. A statement read `delta` steps later starts
-// `delta` steps later, so each keeps its meaning.
+// shift_forward_references on one outermost formula. In a formula with a
+// future operator the top-level `always` clauses, also one with a temporal
+// operator in its body, are one always part (README "Lookback
+// initialization"): they share one start, the deepest lookback among them,
+// so they are delayed together by the furthest forward reference among
+// them. In one without, or with a path quantifier or a semantic negation,
+// only those whose bodies have no temporal operator are. Any other
+// top-level clause is delayed alone, and each statement in it starts at its
+// own lookback. A statement read `delta` steps
+// later starts `delta` steps later, so each keeps its meaning.
 template <NodeType node>
 static result<tref> shift_forward_references_of_wff(tref fm) {
 	using tau = tree<node>;
@@ -2632,11 +2636,46 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 	const bool future = tau::get(fm).find_top(
 		is_future_temporal_quantifier<node>) != nullptr;
 	const bool bare_past = !future && has_past(fm);
+	// Beside a future operator a conjunct without one reads as `always`
+	// (scope_bare_clauses), and joins the always part. A formula whose
+	// future operator came in by a call, expanded now (nso_rr_apply, a
+	// command's shift_now), had no future operator when it was parsed, so
+	// it is scoped here, as the same formula written in place was at
+	// parse: else a conjunct with since or trigger would be delayed alone,
+	// away from the always part it joins. A formula that still calls a
+	// definition is left as it was scoped: the body of the call is not
+	// seen here (scope_bare_clauses leaves a call to a definition with a
+	// future operator unwrapped, so that F does not become G F). On a
+	// formula scoped at parse this changes nothing.
+	const bool scope_future = future
+		&& !tau::get(fm).find_top(is<node, tau::ref>);
 	trefs conjuncts = future || bare_past
 		? get_cnf_wff_clauses<node>(fm) : trefs{ fm };
 	subtree_map<node, tref> written;
-	if (bare_past) for (tref& c : conjuncts) {
+	// A call to a definition with a future operator in its body hides that
+	// operator here: `always` around the call would read its F as G F once
+	// it is expanded, and the formula, with a future operator once
+	// expanded, groups its since or trigger with the always part. A
+	// specification that states its definitions is shifted with its calls
+	// expanded (nso_rr_apply) and a command line shifts it once its
+	// command expands them, so this is a call to a registered definition
+	// in a formula read whole: refused.
+	if (bare_past) {
+		const call_definitions<node> defs =
+			definitions_of_calls<node>(fm);
+		for (tref c : conjuncts)
+			if (calls_future_definition<node>(c, defs))
+				return r.with_error(code::unsupported_operation,
+					"a forward reference [t+k] in a formula with "
+					"since or trigger whose future operator a call "
+					"brings in is not supported",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(c))}});
+	}
+	if (bare_past || scope_future) for (tref& c : conjuncts) {
 		if (tau::get(c).equals_T() || tau::get(c).equals_F()) continue;
+		if (scope_future && tau::get(c).find_top(
+			is_future_temporal_quantifier<node>)) continue;
 		tref a = tau::build_wff_always(c);
 		written[a] = c;
 		c = a;
@@ -2649,9 +2688,32 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 	auto is_temporal = [](tref n) {
 		return tau::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
 	};
+	// A formula with a path quantifier or a semantic negation keeps the
+	// grouping it had: only the always clauses whose bodies have no
+	// temporal operator are its always part here. So does a formula
+	// without a future operator (bare_past): each conjunct of it with
+	// since or trigger is read from its own lookback, not from the start
+	// of the always part (`(o2[t-1] = 0) && ((o1[t+1] = 1) S (o3[t] = 1))
+	// && o3[0] = 0` is unsat: the since asks o3[0] = 1), so it is delayed
+	// alone; delayed with the others, it would start at their deepest
+	// lookback and lose step 0.
+	const bool old_grouping = bare_past
+		|| tau::get(fm).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_E) || t.child_is(tau::wff_A)
+				|| t.child_is(tau::wff_semantic_neg);
+		}) != nullptr;
+	// A top-level clause that is an always statement. Beside a future
+	// operator every always statement of a clause joins its always part,
+	// whatever its body (merge_clause_always_statements), so one with
+	// since, trigger or a future operator in its body is delayed with the
+	// others: delayed alone, its lookback would move the start of the
+	// always part, and the other always statements would lose their first
+	// steps.
 	auto is_always = [&](tref c) {
 		return tau::get(c).child_is(tau::wff_always)
-			&& !is_temporal(tau::get(c)[0].first());
+			&& (!old_grouping
+				|| !is_temporal(tau::get(c)[0].first()));
 	};
 	// the body a statement's anchor joins: the right side of U, R and W
 	auto body_of = [](tref st) -> size_t {
@@ -2857,96 +2919,21 @@ result<tref> shift_forward_references(tref fm) {
 	// body is read inside the clause that calls it, which the delay of the
 	// body does not move (a predicate `q(x) := o1[t+1] = x` called in
 	// `always (q(1) || o2[t] = 1)`), and a function body is not visited at
-	// all. Read whole (a file, a string given to the API), such a
-	// specification is read as a command line reads one: every
-	// definition, and every formula that calls one, is left as written,
-	// and nso_rr_apply delays the formula once its calls are expanded, so
-	// that each clause and the definitions it calls move together.
-	auto reads_ahead = [](tref b) { return max_forward_offset<node>(b) > 0; };
-	const bool at_call_site = !defer_past_forward_shift
-		&& std::ranges::any_of(bodies, reads_ahead);
-	// Expanded, a formula is the same formula written in place, and a clause
-	// of it with since or trigger beside a forward reference is delayed
-	// apart from the always part it joins, so that the other statements of
-	// that part lose their first steps (`(always o1[t] = 0) && ((o2[t+1] =
-	// 1) S (o3[t] = 1)) && o1[0] = 1` is satisfied). Here such a clause is
-	// refused: a top-level clause of a formula that calls a definition
-	// that, read with the definitions it calls (by name, transitively),
-	// reads ahead and has since or trigger. The call may sit inside the
-	// since or trigger, and the forward read and the since may be in
-	// different conjuncts of a body. Only a formula that is one always
-	// statement, with no other temporal statement in it once expanded, is
-	// read: no other statement has a start the delay could take. A command
-	// line is not refused; it delays the expanded formula the same way.
-	if (at_call_site) {
-		auto has_past = [](tref n) {
-			return tau::get(n).find_top([](tref x) {
-				const auto& t = tau::get(x);
-				return t.child_is(tau::wff_since)
-					|| t.child_is(tau::wff_trigger); }) != nullptr;
-		};
-		auto has_future = [](tref n) {
-			return tau::get(n).find_top(
-				is_future_temporal_quantifier<node>) != nullptr;
-		};
-		// the bodies of each name; a head is a call wrapped in a formula
-		// or a term
-		std::map<size_t, trefs> named;
-		trefs heads;
-		for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>)) {
-			heads.push_back(tau::get(d).first());
-			if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>))
-				named[get_rr_sig<node>(h).name]
-					.push_back(tau::get(d).second());
-		}
-		// the bodies `c` reaches through its calls
-		auto reached = [&](tref c) {
-			trefs out, todo{ c };
-			std::set<size_t> seen;
-			while (!todo.empty()) {
-				tref n = todo.back();
-				todo.pop_back();
-				for (tref ref : tau::get(n).select_all(
-					is<node, tau::ref>))
-				{
-					const size_t name = get_rr_sig<node>(ref).name;
-					if (!seen.insert(name).second) continue;
-					if (auto it = named.find(name); it != named.end())
-						for (tref b : it->second)
-							out.push_back(b), todo.push_back(b);
-				}
-			}
-			return out;
-		};
-		auto expanded_has = [&](tref c, auto&& pred) {
-			return pred(c) || std::ranges::any_of(reached(c), pred);
-		};
-		trefs formulas;
-		for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
-			if (std::ranges::find(bodies, w) == bodies.end()
-				&& std::ranges::find(heads, w) == heads.end())
-					formulas.push_back(w);
-		const bool one_always = formulas.size() == 1
-			&& tau::get(formulas[0]).child_is(tau::wff_always)
-			&& get_cnf_wff_clauses<node>(formulas[0]).size() == 1
-			&& !has_future(tau::get(formulas[0])[0].first())
-			&& !std::ranges::any_of(reached(formulas[0]), has_future);
-		if (!one_always) for (tref w : formulas) {
-			if (!tau::get(w).find_top(is<node, tau::ref>)) continue;
-			for (tref c : get_cnf_wff_clauses<node>(w))
-				if (expanded_has(c, reads_ahead)
-					&& expanded_has(c, has_past))
-					return r.with_error(
-						code::unsupported_operation,
-						"a forward reference [t+k] in a clause "
-						"with since or trigger, read with the "
-						"definitions it calls, is not supported in "
-						"a specification whose definitions read "
-						"ahead, other than in one always statement",
-						{{label::value,
-						truncate_for_message(TAU_TO_STR(c))}});
-		}
-	}
+	// all. Nor can a clause that calls a definition be delayed with the
+	// call unexpanded, whatever the body: the delay moves the streams of
+	// the clause back, not those of the body, and the operators the body
+	// brings in decide how the clause is scoped and grouped (a future
+	// operator scopes the bare conjuncts beside it as `always`, so that a
+	// clause with since or trigger joins the always part, and without one
+	// a call beside a since would be wrapped in `always`, its F read as
+	// G F). Read whole (a file, a string given to the API), a
+	// specification that states definitions is read as a command line
+	// reads one: every definition, and every formula that calls one, is
+	// left as written, and nso_rr_apply delays the formula once its calls
+	// are expanded, as the same formula written in place
+	// (shift_forward_references_of_wff scopes it first when the expansion
+	// brought in its future operator).
+	const bool at_call_site = !defer_past_forward_shift && !bodies.empty();
 	subtree_map<node, tref> changes;
 	for (tref w : tau::get(fm).select_top(is<node, tau::wff>)) {
 		const bool body = std::ranges::find(bodies, w) != bodies.end();
