@@ -209,20 +209,24 @@ inline bool time_limit_expired();
 
 /// The bound of a solver question posed in the running call (§7 `ASK`).
 struct question_bound {
-	/// The time the question ends by.
+	/// The time the question ends by at the latest; `time_point::max()` when
+	/// only `per_question` bounds it.
 	std::chrono::steady_clock::time_point deadline;
 	/// The most it may take: the time left to `deadline`, or the enclosing
-	/// shared deadline's cap of one question when that is smaller.
+	/// shared deadline's cap of one question, or the turn, whichever is
+	/// smallest.
 	std::chrono::steady_clock::duration per_question;
 };
 
 /**
  * @brief §7 the bound of a solver question posed now: the running call's
  * deadline, or an enclosing shared deadline (bounded_call.h) when that ends
- * first, whose cap of one question it keeps; nothing without a limit. One
- * clock read under a limit, none without one.
+ * first, whose cap of one question it keeps, and at most @p turn from now
+ * when one is given (§7 `DECIDE_FINITE`); nothing without a limit or a turn.
+ * One clock read under a limit or a turn, none without either.
  */
-inline std::optional<question_bound> ask_bound();
+inline std::optional<question_bound> ask_bound(
+	std::optional<std::chrono::steady_clock::duration> turn = std::nullopt);
 
 /**
  * @brief §7 `FAIL`: the running call met a node its route cannot read, a

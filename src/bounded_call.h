@@ -263,14 +263,24 @@ inline diag::report& time_budget_report() {
 	return rep;
 }
 
+/// Whether the budget of @ref time_budget_exhausted was the asking
+/// algebra's own bound rather than a deadline shared with it.
+inline bool& time_budget_own_bound() {
+	static bool own = false;
+	return own;
+}
+
 /// Records that work ran past its time budget, described by @p message, and
 /// why, in @p detail; the first message of a unit of work is kept, later
-/// ones are dropped, and every detail is kept.
+/// ones are dropped, and every detail is kept. @p own_bound says whether
+/// the budget was the algebra's own bound; it is kept with the message.
 inline void note_time_budget_exhausted(std::string message,
-	diag::report detail = {})
+	diag::report detail = {}, bool own_bound = false)
 {
-	if (time_budget_exhausted().empty())
+	if (time_budget_exhausted().empty()) {
 		time_budget_exhausted() = std::move(message);
+		time_budget_own_bound() = own_bound;
+	}
 	time_budget_report().append(std::move(detail));
 }
 
@@ -326,6 +336,7 @@ inline std::chrono::steady_clock::time_point budget_deadline(
 struct time_budget_handled {
 	using duration = std::chrono::steady_clock::duration;
 	std::string outer = take_time_budget_exhausted();
+	bool outer_own = time_budget_own_bound();
 	diag::report outer_report = take_time_budget_report();
 	std::optional<std::chrono::steady_clock::time_point> outer_deadline
 		= shared_deadline();
@@ -344,9 +355,13 @@ struct time_budget_handled {
 	time_budget_handled& operator=(const time_budget_handled&) = delete;
 	/// Whether a budget ran out in the scope so far.
 	bool ran_out() const { return !time_budget_exhausted().empty(); }
+	/// Whether the first budget that ran out in the scope was the algebra's
+	/// own bound.
+	bool own_bound() const { return ran_out() && time_budget_own_bound(); }
 	/// Restores the enclosing scope's budget state, dropping what ran out here.
 	~time_budget_handled() {
 		time_budget_exhausted() = std::move(outer);
+		time_budget_own_bound() = outer_own;
 		// TODO (HIGH) dropped error: the reports of what ran out in the scope -- the caller reads its missing answers as "undecided", and an error would make that answer an error.
 		time_budget_report() = std::move(outer_report);
 		shared_deadline() = outer_deadline;

@@ -25,6 +25,11 @@
 // allocates: B7, B8, B14, B17 and B20 run before any other sweep of this
 // binary. A sweep that finds the universe past its budget resets it first
 // (R1).
+//
+// THE TURNS. `decide_finite` lets the solver and the sweep take turns, the
+// solver first (§7). A case that tests the sweep itself switches the turns
+// off (`solver_turns_guard`), which leaves the sweep first and the solver
+// after it; every other case runs with the default list.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -34,6 +39,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace idni::tau_lang;
@@ -90,6 +96,19 @@ struct qbf_node_max_guard {
 	~qbf_node_max_guard() { ap::qbf_node_max = saved; }
 };
 
+/// `solver_turns` for the scope of one case, restored on the way out; empty
+/// unless given, for a case that tests the sweep itself.
+struct solver_turns_guard {
+	const std::vector<std::chrono::steady_clock::duration> saved =
+		ap::solver_turns;
+	explicit solver_turns_guard(
+		std::vector<std::chrono::steady_clock::duration> turns = {})
+	{
+		ap::solver_turns = std::move(turns);
+	}
+	~solver_turns_guard() { ap::solver_turns = saved; }
+};
+
 /// The full-table flag raised for the scope of one block, lowered on the way
 /// out.
 struct table_full_guard {
@@ -97,14 +116,14 @@ struct table_full_guard {
 	~table_full_guard() { bdd_node_table_exhausted = false; }
 };
 
-/// `∃x (∀_y (x·y) = 0)` over bv[2], built with the library's chain
+/// `∃x (∀_y (x·y) = 0)` over bv[@p width], built with the library's chain
 /// constructor: the solver has no case for a chain, the sweep reads it.
-tref chain_query() {
-	const size_t bv2 = bv_type_id<node_t>(2);
-	const tref x = tau::build_variable("x", bv2);
-	const tref y = tau::build_variable("y", bv2);
-	const tref xy = tau::build_bf_and(tau::build_bf_variable("x", bv2),
-		tau::build_bf_variable("y", bv2));
+tref chain_query(size_t width = 2) {
+	const size_t type = bv_type_id<node_t>(width);
+	const tref x = tau::build_variable("x", type);
+	const tref y = tau::build_variable("y", type);
+	const tref xy = tau::build_bf_and(tau::build_bf_variable("x", type),
+		tau::build_bf_variable("y", type));
 	const tref chain = tb::build_functional_quantifiers(
 		{ { y, tb::all } }, xy);
 	REQUIRE(tau::get(chain).child_is(tau::bf_fall));
@@ -208,7 +227,10 @@ TEST_CASE("B14: a capped sweep is nothing, and the same query sweeps "
 	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
 	ap::flush_solver_dependent<node_t>();
-	CHECK(decide(k) == true);
+	{
+		const solver_turns_guard off;
+		CHECK(decide(k) == true);
+	}
 #ifdef TAU_CACHE
 	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == true);
 #endif
@@ -239,7 +261,10 @@ TEST_CASE("B17: a LINEAR query past the budget is the solver's, which decides "
 		CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
 #endif
 		ap::flush_solver_dependent<node_t>();
-		CHECK(decide(k) == r.truth);
+		{
+			const solver_turns_guard off;
+			CHECK(decide(k) == r.truth);
+		}
 #ifdef TAU_CACHE
 		CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == r.truth);
 #endif
@@ -300,6 +325,7 @@ TEST_CASE("B15: the full-table flag stops a sweep, which leaves it raised") {
 }
 
 TEST_CASE("B13: the budget stops a sweep inside the operation that would pass it") {
+	const solver_turns_guard off;
 	using engine = ap::blast_detail::engine;
 	const tref q = ap::canonicalise_binder_ids<node_t>(parse(
 		"ex x, y, z (x:bv[4] & y:bv[4] = z:bv[4] "
@@ -327,10 +353,12 @@ TEST_CASE("B13: the budget stops a sweep inside the operation that would pass it
 // --- the sweep ------------------------------------------------------------------
 
 TEST_CASE("B1: a closed existential is true") {
+	const solver_turns_guard off;
 	CHECK(decide(parse("ex x (x:bv[2] = { 0 }:bv[2]).")) == true);
 }
 
 TEST_CASE("B2: two negatives compete for the atoms of a small algebra") {
+	const solver_turns_guard off;
 	// Over bv[1] both are nonzero only if x is neither 0 nor 1.
 	const tref q = parse(r13);
 	CHECK(decide(q) == false);
@@ -344,12 +372,14 @@ TEST_CASE("B2: two negatives compete for the atoms of a small algebra") {
 }
 
 TEST_CASE("B3: an alternation is decided whole") {
+	const solver_turns_guard off;
 	// y = x′ meets both equations for every x.
 	CHECK(decide(parse("all x ex y (x:bv[2] & y:bv[2] = { 0 }:bv[2] "
 		"&& x:bv[2] | y:bv[2] = { 3 }:bv[2]).")) == true);
 }
 
 TEST_CASE("B4: the sweep reads a constant's bits and the ring sum") {
+	const solver_turns_guard off;
 	// x·10 = 10 holds for x ∈ {10, 11}, not for x = 00.
 	CHECK(decide(parse("ex x (x:bv[2] & { 2 }:bv[2] = { 2 }:bv[2]).")) == true);
 	CHECK(decide(parse("all x (x:bv[2] & { 2 }:bv[2] = { 2 }:bv[2]).")) == false);
@@ -358,6 +388,7 @@ TEST_CASE("B4: the sweep reads a constant's bits and the ring sum") {
 }
 
 TEST_CASE("B5: the sweep decides a unit nested inside the matrix") {
+	const solver_turns_guard off;
 	// By hand: y = 0 meets `y·x = 0` and every other y meets `y ≠ 0`, so the
 	// inner ∀y holds for every x and the query is ∃x (x ≠ 0): true.
 	CHECK(decide(parse("ex x (!(x:bv[2] = { 0 }:bv[2]) && all y ("
@@ -366,12 +397,14 @@ TEST_CASE("B5: the sweep decides a unit nested inside the matrix") {
 }
 
 TEST_CASE("B6: the sweep reads a functional quantifier in the query") {
+	const solver_turns_guard off;
 	// ∀_y (x·y) = (x·0)·(x·1) = 0, so the equation holds for every x.
 	CHECK(decide(chain_query()) == true);
 }
 
 TEST_CASE("B9: arithmetic outside the LINEAR operators is FAIL, never a "
 	"verdict") {
+	const solver_turns_guard off;
 	// A product with no constant side. The call fails and taints, neither
 	// the sweep nor the solver records anything, and the scope lowers the
 	// flag again.
@@ -397,6 +430,7 @@ TEST_CASE("B9: arithmetic outside the LINEAR operators is FAIL, never a "
 // engine's and_many; B10 and B11 guard verdicts that hinge on it.
 
 TEST_CASE("B10: six nonempty pairwise disjoint elements do not fit in bv[5]") {
+	const solver_turns_guard off;
 	const std::string v = "abcdef";
 	auto var = [](char x) { return std::string(1, x) + ":bv[5]"; };
 	std::string q = "ex a, b, c, d, e, f (";
@@ -409,6 +443,7 @@ TEST_CASE("B10: six nonempty pairwise disjoint elements do not fit in bv[5]") {
 }
 
 TEST_CASE("B11: two atoms of bv[8], each distinct from its predecessor") {
+	const solver_turns_guard off;
 	// `x ≤ v → x = 0 ∨ x = v` makes v an atom; bv[8] has eight.
 	CHECK(decide(parse("ex u, v, w (!(v:bv[8] = { 0 }:bv[8]) "
 		"&& all x (!(x:bv[8] & v:bv[8]' = { 0 }:bv[8]) "
@@ -420,6 +455,7 @@ TEST_CASE("B11: two atoms of bv[8], each distinct from its predecessor") {
 }
 
 TEST_CASE("B12: a constant folded from two constants is read by its value") {
+	const solver_turns_guard off;
 	CHECK(decide(parse("ex s (!(s:bv[8] & ({ 2 }:bv[8] | { 4 }:bv[8]) "
 		"= { 0 }:bv[8]) && !(s:bv[8] & { 1 }:bv[8] = { 0 }:bv[8]))."))
 		== true);
@@ -429,6 +465,7 @@ TEST_CASE("B12: a constant folded from two constants is read by its value") {
 }
 
 TEST_CASE("B16: a query over two widths reads each variable at its own") {
+	const solver_turns_guard off;
 	// Three nonempty pairwise disjoint elements fit in bv[4] and not in
 	// bv[2]: read at one width, one of the two verdicts would flip. The
 	// sweep decides, and cvc5, through ASK, agrees.
@@ -452,6 +489,7 @@ TEST_CASE("B16: a query over two widths reads each variable at its own") {
 }
 
 TEST_CASE("B18: the sweep reads every LINEAR operator, the solver asked nothing") {
+	const solver_turns_guard off;
 	// Each verdict is recorded in `qbf_memo` alone; ASK, cvc5 behind it,
 	// is asked afterwards and agrees.
 	struct row { const char* q; bool truth; };
@@ -859,6 +897,7 @@ void check_runs(tref q) {
 
 TEST_CASE("J1: ∃ over ⋀ takes the relational product, with two components, "
 	"a member holding no bit of the run and a bit no member holds") {
+	const solver_turns_guard off;
 	// y and z share no member, the last member holds x alone, and no member
 	// holds y's high bit. The query fails at x = 3.
 	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
@@ -872,6 +911,7 @@ TEST_CASE("J1: ∃ over ⋀ takes the relational product, with two components, "
 
 TEST_CASE("J2: ∀ over ⋁ is the complement of the product over the "
 	"complements") {
+	const solver_turns_guard off;
 	// x = 0 meets the first disjunct for every y.
 	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
 		"ex x all y, z (y:bv[2] & x:bv[2] = { 0 }:bv[2] "
@@ -882,6 +922,7 @@ TEST_CASE("J2: ∀ over ⋁ is the complement of the product over the "
 }
 
 TEST_CASE("J3: ∀ over ⋀ and ∃ over ⋁ quantify each member alone") {
+	const solver_turns_guard off;
 	// x = 0: y·0 = 0 for every y, and y = 0 is some y.
 	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
 		"ex x ((all y (y:bv[2] & x:bv[2] = { 0 }:bv[2] "
@@ -1148,6 +1189,7 @@ TEST_CASE("T5: a call whose question the algebra's own budget cut off warns "
 
 TEST_CASE("T6: a sweep under way stops at the call's limit, and the call "
 	"comes back partly pushed with the time-limit warning") {
+	const solver_turns_guard off;
 	using clock = std::chrono::steady_clock;
 	using namespace std::chrono_literals;
 	// A closed question whose sweep alone runs for seconds: only a clock
@@ -1178,6 +1220,199 @@ TEST_CASE("T6: a sweep under way stops at the call's limit, and the call "
 		!= nullptr);
 	CHECK(!ap::time_limit_expired());
 }
+
+// --- the turns (§7) ------------------------------------------------------------------
+// A turn of a microsecond ends before cvc5 is asked: `out of time` on demand.
+
+namespace {
+
+using std::chrono::microseconds;
+using std::chrono::seconds;
+
+/// T6's question, its `>` spelled `<`: its sweep runs for seconds.
+tref slow_sweep_query() {
+	return ap::canonicalise_binder_ids<node_t>(parse(
+		"ex a:bv[16] ex b:bv[16] ex c:bv[16] ex d:bv[16] "
+		"ex e:bv[16] ex f:bv[16] ex g:bv[16] ex h:bv[16] ex i:bv[16] "
+		"ex j:bv[16] ex k:bv[16] ex l:bv[16] ex m:bv[16] ex o:bv[16] "
+		"ex p:bv[16] ex q:bv[16] a < b && b < c && c < d && d < e "
+		"&& e < f && f < g && g < h && i = a + h && j = b + g "
+		"&& k = c + f && l = d + e && m = i ^ j && o = k ^ l "
+		"&& p = m ^ o && q = p + a && a < q."));
+}
+
+} // namespace
+
+TEST_CASE("U1: the solver answers in its first turn, and the sweep never "
+	"begins") {
+	using engine = ap::blast_detail::engine;
+	// 7 is odd, so `7·x = 3` has a solution. A long turn, so that the
+	// solver's speed does not matter.
+	const solver_turns_guard turns({ seconds(10) });
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (x:bv[5] * { 7 }:bv[5] = { 3 }:bv[5])."));
+	auto c = ctx_of(k);
+	const size_t nodes = engine::V.size();
+	const size_t before = ap::taint_count<node_t>();
+	CHECK(ap::decide_finite<node_t>(k, c) == true);
+	CHECK(engine::V.size() == nodes);
+	CHECK(ap::taint_count<node_t>() == before);
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k) == ap::answer::sat);
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+#endif
+}
+
+TEST_CASE("U2: a first turn out of time leaves the question to the sweep, and "
+	"the solver records nothing") {
+	// 6x is even. The sweep ends before its stop hook is first polled.
+	const solver_turns_guard turns({ microseconds(1) });
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (x:bv[5] * { 6 }:bv[5] = { 3 }:bv[5])."));
+	auto c = ctx_of(k);
+	const size_t before = ap::taint_count<node_t>();
+	CHECK(ap::decide_finite<node_t>(k, c) == false);
+	CHECK(ap::taint_count<node_t>() == before);
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == false);
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+#endif
+}
+
+TEST_CASE("U3: a turn the sweep's hook poses answers, and stops the sweep") {
+	using engine = ap::blast_detail::engine;
+	// The first turn is out of time, the sweep begins, and at its first poll
+	// the second turn decides: a = 0 … g = 6, h = 8 gives q = 15.
+	const solver_turns_guard turns({ microseconds(1), seconds(60) });
+	const tref k = slow_sweep_query();
+	auto c = ctx_of(k);
+	const size_t before = ap::taint_count<node_t>();
+	{
+		const ap::call_scope call(std::chrono::minutes(10));
+		const size_t nodes = engine::V.size();
+		CHECK(ap::decide_finite<node_t>(k, c) == true);
+		CHECK(engine::V.size() > nodes);
+		CHECK(!ap::time_limit_expired());
+		CHECK(ap::call_cut_off().empty());
+	}
+	CHECK(ap::taint_count<node_t>() == before);
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k) == ap::answer::sat);
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+#endif
+}
+
+TEST_CASE("U4: a solver that cannot read the question gives up, and the sweep "
+	"decides alone") {
+	const tref k = ap::canonicalise_binder_ids<node_t>(chain_query(3));
+#ifdef TAU_CACHE
+	REQUIRE(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+#endif
+	auto c = ctx_of(k);
+	const size_t before = ap::taint_count<node_t>();
+	CHECK(ap::decide_finite<node_t>(k, c) == true);
+	CHECK(ap::taint_count<node_t>() == before);
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k)
+		== ap::answer::unknown);
+	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == true);
+#endif
+}
+
+TEST_CASE("U5: a sweep past its budget leaves the solver, still in play after "
+	"a turn out of time, to decide alone") {
+	// 13 is odd, so `13·x = 9` has a solution.
+	const solver_turns_guard turns({ microseconds(1) });
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (x:bv[6] * { 13 }:bv[6] = { 9 }:bv[6])."));
+	qbf_node_max_guard g(0);
+	auto c = ctx_of(k);
+	const size_t before = ap::taint_count<node_t>();
+	CHECK(ap::decide_finite<node_t>(k, c) == true);
+	CHECK(ap::taint_count<node_t>() == before);
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k) == ap::answer::sat);
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+#endif
+}
+
+TEST_CASE("U6: when both give up the answer is unknown and one taint, with "
+	"the algebra's message when its own bound ended the solver's last turn") {
+	qbf_node_max_guard g(0);
+	{
+		// The solver cannot read the question: no message.
+		const tref k = ap::canonicalise_binder_ids<node_t>(chain_query(4));
+		auto c = ctx_of(k);
+		const ap::call_scope call(std::chrono::steady_clock::duration::max());
+		const size_t before = ap::taint_count<node_t>();
+		CHECK(!ap::decide_finite<node_t>(k, c).has_value());
+		CHECK(ap::taint_count<node_t>() == before + 1);
+		CHECK(ap::call_cut_off().empty());
+	}
+	{
+		// A turn longer than bv-solve-timeout, which ends it: the solver's
+		// last. cvc5 does not decide this alternation in a second.
+		const bv_solver_guard knobs(1);
+		const solver_turns_guard turns({ seconds(5) });
+		const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+			"all x ex y all z ex u (!(x:bv[32] ^ y:bv[32] = z:bv[32] "
+			"& u:bv[32]) && z:bv[32] - u:bv[32] < z:bv[32] + y:bv[32] "
+			"&& !(x:bv[32] & z:bv[32] = (y:bv[32] | u:bv[32]) "
+			"+ { 3 }:bv[32]))."));
+		auto c = ctx_of(k);
+		const ap::call_scope call(std::chrono::steady_clock::duration::max());
+		const size_t before = ap::taint_count<node_t>();
+		CHECK(!ap::decide_finite<node_t>(k, c).has_value());
+		CHECK(ap::taint_count<node_t>() == before + 1);
+		CHECK(ap::call_cut_off() == bv_solve_timeout_message());
+		CHECK(!ap::time_limit_expired());
+#ifdef TAU_CACHE
+		CHECK(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+		CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(k).has_value());
+#endif
+	}
+	CHECK(time_budget_exhausted().empty());
+}
+
+TEST_CASE("U7: with no turns the sweep goes first and the solver after it") {
+	const solver_turns_guard off;
+	// 5 is odd, so `5·x = 2` has a solution; `10·x = 5` does not.
+	const tref swept = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (x:bv[5] * { 5 }:bv[5] = { 2 }:bv[5])."));
+	const tref asked = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (x:bv[6] * { 10 }:bv[6] = { 5 }:bv[6])."));
+	CHECK(decide(swept) == true);
+	{
+		qbf_node_max_guard g(0);
+		CHECK(decide(asked) == false);
+	}
+#ifdef TAU_CACHE
+	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(swept) == true);
+	CHECK(!ap::lookup<node_t, ap::table::solver_memo>(swept).has_value());
+	CHECK(ap::lookup<node_t, ap::table::solver_memo>(asked)
+		== ap::answer::unsat);
+	CHECK(!ap::lookup<node_t, ap::table::qbf_memo>(asked).has_value());
+#endif
+}
+
+#ifdef TAU_CACHE
+TEST_CASE("U8: a cached unknown of the solver leaves the question to the "
+	"sweep alone") {
+	// 9 is odd, so `9·x = 4` has a solution: the solver could answer, but
+	// its cached `unknown` says it gave up.
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x (x:bv[5] * { 9 }:bv[5] = { 4 }:bv[5])."));
+	ap::store<node_t, ap::table::solver_memo>(k, ap::answer::unknown);
+	auto c = ctx_of(k);
+	const size_t before = ap::taint_count<node_t>();
+	CHECK(ap::decide_finite<node_t>(k, c) == true);
+	CHECK(ap::taint_count<node_t>() == before);
+	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == true);
+	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k)
+		== ap::answer::unknown);
+	ap::flush_solver_dependent<node_t>();
+}
+#endif
 
 // --- the reset ---------------------------------------------------------------------
 

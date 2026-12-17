@@ -42,7 +42,7 @@ ba_type_id owning_type(tref q) {
 } // namespace ask_detail
 
 template <NodeType node>
-answer ask(tref k, closed_decision decision) {
+answer ask(tref k, closed_decision decision, ask_turn* turn) {
 	DBG(assert(get_free_vars<node>(k).empty());)
 	if (const answer* a = find<node, table::solver_memo>(k)) return *a;
 	// A CHECK POINT (§3), after the lookup so that a cached verdict reads no
@@ -51,7 +51,8 @@ answer ask(tref k, closed_decision decision) {
 	if (call_should_stop<node>()) return answer::unknown;
 	// The scope keeps a cut-off from the boundary of the unit of work and
 	// from every later question, and drops its report.
-	const std::optional<question_bound> b = ask_bound();
+	const std::optional<question_bound> b = ask_bound(turn
+		? std::optional(turn->length) : std::nullopt);
 	time_budget_handled scope(b ? std::optional(b->per_question)
 		: std::nullopt);
 	// The scope dates its deadline from its own, later clock read.
@@ -66,7 +67,12 @@ answer ask(tref k, closed_decision decision) {
 	if (scope.ran_out()) {
 		// Past the deadline the check point marks the call expired and is
 		// the one taint. The message is read before the scope drops it.
-		if (!call_should_stop<node>()) {
+		if (call_should_stop<node>()) return answer::unknown;
+		if (turn) {
+			turn->out_of_time = true;
+			turn->own_bound = scope.own_bound();
+			if (turn->own_bound) turn->message = time_budget_exhausted();
+		} else {
 			taint<node>();
 			note_cut_off(time_budget_exhausted());
 		}

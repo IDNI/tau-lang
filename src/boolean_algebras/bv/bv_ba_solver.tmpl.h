@@ -562,15 +562,20 @@ inline std::string bv_solve_timeout_message() {
 
 /// When a question asked now runs out: at the earlier of the deadline a scope
 /// shares (capped by its budget of one question) and `bv_solve_timeout` from
-/// now; never when no deadline is shared and that budget is 0.
-inline std::chrono::steady_clock::time_point bv_question_deadline() {
+/// now; never when no deadline is shared and that budget is 0. @p own, when
+/// given, is set to whether `bv_solve_timeout` gives that time, alone or tied.
+inline std::chrono::steady_clock::time_point bv_question_deadline(
+	bool* own = nullptr)
+{
 	using clock = std::chrono::steady_clock;
-	const auto own = bv_solve_timeout
+	// Read before the shared bound, so that equal budgets count as the own.
+	const auto mine = bv_solve_timeout
 		? clock::now() + std::chrono::seconds(bv_solve_timeout)
 		: clock::time_point::max();
-	if (!shared_deadline()) return own;
-	return std::min(budget_deadline(std::chrono::seconds(bv_solve_timeout)),
-		own);
+	const auto at = shared_deadline() ? std::min(budget_deadline(
+		std::chrono::seconds(bv_solve_timeout)), mine) : mine;
+	if (own) *own = at == mine;
+	return at;
 }
 
 /**
@@ -659,10 +664,13 @@ inline bool bv_check_cut_off(std::chrono::nanoseconds steady,
  * @param deadline When the check is cut off; `time_point::max()` leaves it
  * unbounded.
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
+ * @param own_bound Whether `bv_solve_timeout` gives @p deadline; the note of
+ * a cut-off says so.
  * @return The verdict; unknown when cvc5 gave up or the budget ran out.
  */
 inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
-	std::chrono::steady_clock::time_point deadline, bool& ran_out)
+	std::chrono::steady_clock::time_point deadline, bool& ran_out,
+	bool own_bound = false)
 {
 	auto verdict = [](const cvc5::Result& r) {
 		return r.isSat() ? bv_sat_status::sat
@@ -694,7 +702,7 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	if (!cut) return status;
 	LOG_DEBUG << "Bitvector check cut off at its turn: unknown";
 	ran_out = true;
-	note_time_budget_exhausted(bv_solve_timeout_message());
+	note_time_budget_exhausted(bv_solve_timeout_message(), {}, own_bound);
 	return bv_sat_status::unknown;
 }
 
@@ -752,7 +760,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		return memo(bv_sat_status::unknown);
 	}
 
-	const auto deadline = bv_question_deadline();
+	bool own_bound = false;
+	const auto deadline = bv_question_deadline(&own_bound);
 	subtree_map<node, bv> vars, free_vars;
 	// Opt-in quantifier-free decision (bv_quantifier_free_decision). A closed
 	// formula whose binders are all existential, all in positive polarity and
@@ -819,7 +828,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 					return memo(std::nullopt);
 				}
 				qf_solver.assertFormula(qf_expr.value());
-				auto qf_result = bv_check_sat(qf_solver, deadline, ran_out);
+				auto qf_result = bv_check_sat(qf_solver, deadline, ran_out,
+					own_bound);
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
 					<< (qf_result == bv_sat_status::sat ? "sat"
 						: qf_result == bv_sat_status::unsat ? "unsat"
@@ -886,12 +896,13 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		if (late) {
 			LOG_DEBUG << "Time budget spent while deciding on the bits: unknown";
 			ran_out = true;
-			note_time_budget_exhausted(bv_solve_timeout_message());
+			note_time_budget_exhausted(bv_solve_timeout_message(), {},
+				own_bound);
 			return memo(bv_sat_status::unknown);
 		}
 	}
 	solver.assertFormula(expr.value());
-	auto result = bv_check_sat(solver, deadline, ran_out);
+	auto result = bv_check_sat(solver, deadline, ran_out, own_bound);
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
@@ -944,8 +955,9 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	cvc5::Solver solver(cvc5_term_manager);
 	config_cvc5_solver(solver, false, alternating);
 	solver.assertFormula(expr);
-	bool ran_out = false;
-	status = bv_check_sat(solver, bv_question_deadline(), ran_out);
+	bool ran_out = false, own_bound = false;
+	const auto deadline = bv_question_deadline(&own_bound);
+	status = bv_check_sat(solver, deadline, ran_out, own_bound);
 	if (status == bv_sat_status::sat) {
 		subtree_map<node, bv> model;
 		for (const auto& [tau_var, bv_var] : free_vars)

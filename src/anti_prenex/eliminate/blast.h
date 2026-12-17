@@ -4,8 +4,15 @@
  * @file blast.h
  * @brief §7 `BIT_BLAST`, `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`: the
  * truth of a closed pure or LINEAR query over finite types of one algebra,
- * and the two closings of an open one, decided by a propositional BDD
- * sweep, with the algebra's decision for LINEAR content behind it.
+ * decided by a propositional BDD sweep and the algebra's decision for
+ * LINEAR content taking turns, and the two closings of an open one, decided
+ * by the sweep alone.
+ *
+ * THE TURNS: the solver poses the query first, for a turn of
+ * `solver_turns`' length, then the sweep runs for a slice, then the solver
+ * again, each turn and slice longer than the last. The sweep is ONE sweep:
+ * its stop hook poses the next turn, so its state stays on the stack from
+ * slice to slice. A solver turn is one `ASK`, begun afresh.
  *
  * THE BLAST rides the isomorphism `τ ≅ bool^n` of a finite type of `n` atoms
  * (§7; `bv[n]`, for one): every pure operation acts per bit, so a term is
@@ -24,7 +31,9 @@
  * THE UNIVERSE is the sweep's own, `bdd<Bool, sweep_options>`, never the
  * library's default one. It is process-wide and grows across sweeps, one node
  * serving every query of its shape, until a sweep, closed or open, that
- * finds it past `ctx.qbf_node_max` entries resets it.
+ * finds it past `ctx.qbf_node_max` entries resets it. Nothing on the
+ * solver's route may touch it: a turn runs inside the sweep's own node
+ * construction.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_H__
@@ -57,18 +66,25 @@ inline constexpr auto sweep_options =
  * query @p q, every variable of a finite type of one algebra — `true`,
  * `false`, or nothing, the spec's `unknown`.
  *
- * In order: `qbf_memo`; a `sat` / `unsat` entry of `solver_memo`, where
- * `unknown` is a miss; the BDD sweep over `BIT_BLAST(q)` within
- * `ctx.qbf_node_max` new nodes, whose verdict is recorded in `qbf_memo`;
- * then `ASK`, posing the owner's decision for LINEAR content. Nothing comes
- * back when
- * the sweep did not finish and no solver answered — the elimination's budget
- * taint source (§1 cache scope). A query whose bits exceed the universe's
- * 2^22 variable ids is not swept at all; neither is any query while the
+ * In order: `qbf_memo`; a `sat` / `unsat` entry of `solver_memo`, where an
+ * `unknown` means the solver gave up on @p q; then two engines take turns
+ * (§7): `ASK`, posing the owner's decision for LINEAR content, for turn `i`
+ * of `solver_turns`, and the BDD sweep over `BIT_BLAST(q)` within
+ * `ctx.qbf_node_max` new nodes, for slice `i`, the solver first. A solver
+ * verdict is recorded in `solver_memo`, the sweep's in `qbf_memo`. The
+ * solver gives up on an `unknown` or after a turn the algebra's own bound
+ * ended, the sweep at its budget; the other then runs on alone — the sweep
+ * to its end, the solver for one `ASK` with no turn. An empty
+ * `solver_turns` gives the solver no turn before the sweep gave up. Nothing
+ * comes back when both gave up — the elimination's budget taint source (§1
+ * cache scope), which keeps the algebra's message when its own bound ended
+ * the solver's last turn. A query whose bits exceed the universe's 2^22
+ * variable ids is not swept at all; neither is any query while the
  * full-table flag `bdd_node_table_exhausted` stands. The clock is read
- * before the sweep, at regular intervals of its work, and again in `ASK`
- * (§3 time limit); a cached verdict reads none. Past the limit, or after a
- * FAIL, nothing comes back either, unswept and unrecorded.
+ * before the first engine, at regular intervals of the sweep's work, and in
+ * each `ASK` (§3 time limit); a cached verdict reads none. Past the limit,
+ * or after a FAIL, nothing comes back either, and nothing of a stopped
+ * sweep is recorded.
  *
  * `BIT_BLAST`'s `FAIL`: a node the sweep has no rule for — arithmetic
  * outside the LINEAR operators (§1) or with a non-constant multiplier,

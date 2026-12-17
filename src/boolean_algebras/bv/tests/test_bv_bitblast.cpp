@@ -362,6 +362,57 @@ TEST_SUITE("bounded bitvector decision") {
 		}
 	}
 
+	TEST_CASE("a cut-off check says whether bv-solve-timeout was its bound") {
+		using namespace std::chrono;
+		const size_t timeout = bv_solve_timeout;
+		const size_t nodes = bv_bitblast_max_nodes;
+		bv_bitblast_max_nodes = 0;
+		take_time_budget_exhausted();
+		tref hard = tau::get("all x:bv[16] ex y:bv[16] "
+			"all z:bv[16] ex u:bv[16] (y * x != z * u && z - u < z + y "
+			"&& x * z != y * u + {3}:bv[16])", wff_opts).value_or(nullptr);
+		REQUIRE( hard );
+		{
+			// bv-solve-timeout ends first; cvc5 does not decide it in a second
+			time_budget_handled far(hours(1));
+			bv_solve_timeout = 1;
+			bool own = false;
+			bv_question_deadline(&own);
+			CHECK( own );
+			CHECK( bv_formula_sat_status<node_t>(hard).value()
+				== bv_sat_status::unknown );
+			CHECK( far.ran_out() );
+			CHECK( far.own_bound() );
+		}
+		{
+			// the shared deadline ends first, spent: cvc5 is not asked
+			time_budget_handled spent(nanoseconds::zero());
+			bv_solve_timeout = 60;
+			bool own = true;
+			bv_question_deadline(&own);
+			CHECK( !own );
+			CHECK( bv_formula_sat_status<node_t>(hard).value()
+				== bv_sat_status::unknown );
+			CHECK( spent.ran_out() );
+			CHECK( !spent.own_bound() );
+		}
+		{
+			// the scope's cap of one question equals bv-solve-timeout
+			time_budget_handled tied(hours(1), seconds(1));
+			bv_solve_timeout = 1;
+			bool own = false;
+			bv_question_deadline(&own);
+			CHECK( own );
+			CHECK( bv_formula_sat_status<node_t>(hard).value()
+				== bv_sat_status::unknown );
+			CHECK( tied.ran_out() );
+			CHECK( tied.own_bound() );
+		}
+		CHECK( time_budget_exhausted().empty() );
+		bv_solve_timeout = timeout;
+		bv_bitblast_max_nodes = nodes;
+	}
+
 	TEST_CASE("the quantifier-free decision ends by the shared deadline") {
 		const bool decision = bv_quantifier_free_decision;
 		bv_quantifier_free_decision = true;

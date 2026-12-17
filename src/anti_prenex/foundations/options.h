@@ -2,21 +2,21 @@
 
 /**
  * @file options.h
- * @brief Anti-prenexing foundations: the eleven knobs of the §1 ctx table and
+ * @brief Anti-prenexing foundations: the twelve knobs of the §1 ctx table and
  * the default of §3 `time_limit` as process-wide defaults, plain `inline`
  * globals in a dependency-free header.
  *
  * `ctx::for_component` (ctx.h) copies the first six knobs into a component's
- * ctx when the component is set up. The other five are read bare wherever
+ * ctx when the component is set up. The other six are read bare wherever
  * they are used. `propagate_growth`, which belongs to `SIMPLIFY`,
  * `pin_width_max`, which belongs to the pin sites, and `absorb_occ_max` and
  * `guard_size_max`, which belong to the result joins, run in every phase,
  * with or without a ctx; `expand_case_max`'s budget spans the components of
- * a call.
+ * a call; `solver_turns` belongs to `DECIDE_FINITE`.
  *
- * Every knob is a size or count limit. Exhausting one costs precision, never
- * soundness: the algorithm can always exit gracefully by re-wrapping the
- * block it was pushing (invariant 3). Some budget hits also TAINT the
+ * Every knob is a size, count or time limit. Exhausting one costs precision,
+ * never soundness: the algorithm can always exit gracefully by re-wrapping
+ * the block it was pushing (invariant 3). Some budget hits also TAINT the
  * computation: its result is returned but not cached (ctx.h). Not
  * thread-safe, like every other knob in the library.
  */
@@ -24,7 +24,9 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__OPTIONS_H__
 #define __IDNI__TAU__ANTI_PRENEX__FOUNDATIONS__OPTIONS_H__
 
+#include <chrono>
 #include <cstddef>
+#include <vector>
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -33,9 +35,10 @@ namespace idni::tau_lang::anti_prenexing {
 /// nor flush attaches: subsumption costs no precision.
 inline size_t subsume_max = 32;
 
-/// §1 `qbf_node_max`: node budget for `DECIDE_FINITE`'s BDD sweep — peak live nodes of
-/// ONE sweep — past which it falls back to `ASK`. A sweep abandoned to an
-/// `ASK` that ends `unknown` taints its computation.
+/// §1 `qbf_node_max`: node budget for `DECIDE_FINITE`'s BDD sweep — peak live
+/// nodes of ONE sweep — past which the sweep gives up and the solver, unless
+/// it gave up first, decides alone. A `DECIDE_FINITE` in which both gave up
+/// taints its computation.
 inline size_t qbf_node_max = size_t(1) << 25;
 
 /// §1 `qbf_open_node_max`: node budget for `DECIDE_FINITE_OPEN`'s BDD sweep,
@@ -85,6 +88,22 @@ inline size_t absorb_occ_max = 32;
 /// treat as one unit with its `neg(g)`. Not a component knob: read bare,
 /// here. Precision, never soundness.
 inline size_t guard_size_max = 32;
+
+/// §1 `solver_turns`: the lengths of the solver's first turns in
+/// `DECIDE_FINITE` (§7); past the list a turn is `solver_turn_growth` times
+/// the one before it, and sweep slice i is `sweep_slice_factor` times solver
+/// turn i. An empty list gives the solver no turn before the sweep gave up.
+/// Not a component knob: read bare, here, and in no fingerprint. Precision
+/// and time, never soundness: both engines are exact.
+inline std::vector<std::chrono::steady_clock::duration> solver_turns = {
+	std::chrono::milliseconds(100), std::chrono::seconds(1),
+	std::chrono::seconds(10), std::chrono::seconds(60) };
+
+/// §7 a solver turn past `solver_turns` is this many times the one before.
+inline constexpr int solver_turn_growth = 6;
+
+/// §7 sweep slice i is this many times solver turn i.
+inline constexpr int sweep_slice_factor = 5;
 
 /// §3 `time_limit`'s default, in seconds, for a call that passes none; 0 is
 /// no limit. Past it the call returns its partly pushed formula, sound as it

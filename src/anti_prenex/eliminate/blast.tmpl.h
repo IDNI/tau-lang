@@ -30,8 +30,9 @@
  * `ctx.qbf_open_node_max` for an open one: the insertion that would pass
  * the cap stores nothing and raises the cap's flag, every memoised
  * operation then answers at once, the walk stops at its next node, and the
- * sweep returns nothing. A FAIL stops the walk the same way, and so does the
- * call's time limit, which the universe polls through its stop hook.
+ * sweep returns nothing. A FAIL stops the walk the same way, and so do the
+ * call's time limit and a solver verdict, which the universe polls through
+ * its stop hook.
  *
  * A BINDER RUN, neighbouring binders of one kind, is quantified in one
  * pass. Over a junction the quantifier meets the members: `∀` over `⋀` and
@@ -62,6 +63,7 @@
 #include "blast.h"
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -80,21 +82,85 @@ using sweep_bdd = hbdd<Bool, sweep_options>;
 /// A term's BDDs, slice `i` for its bit `i`.
 using slices    = std::vector<sweep_bdd>;
 
-/// The universe's node cap and the call's clock for one sweep, the previous
-/// cap, stop hook, stop flag and countdown restored after. The cap's flag is
-/// lowered at both ends, so each sweep starts unstopped.
+/// The solver's turns in one `decide_finite` (§7), owned by it: what the stop
+/// hook of its sweep reads to pose the next turn, the sweep's state left on
+/// the stack.
+template <NodeType node>
+struct turns {
+	using clock = std::chrono::steady_clock;
+	/// The question, canonical.
+	tref k;
+	/// The solver has not given up. With an empty `solver_turns` it takes no
+	/// turn and stays in play for the `ASK` after the sweep gave up.
+	bool in_play;
+	/// The number of the next turn.
+	size_t next = 0;
+	/// The length of the last turn posed.
+	clock::duration length{};
+	/// When the current sweep slice ends.
+	clock::time_point slice_end{};
+	/// The solver's verdict, once it gave one.
+	std::optional<bool> verdict{};
+	/// The algebra's message of a last turn its own bound ended.
+	std::string cut_off{};
+
+	bool take_turns() const { return in_play && !solver_turns.empty(); }
+
+	/// Poses the next turn: a verdict, the next sweep slice when the turn
+	/// ran out of time, else the solver gives up.
+	void take() {
+		length = next < solver_turns.size() ? solver_turns[next]
+			: length * solver_turn_growth;
+		++next;
+		ask_turn t{ length };
+		// A pure or LINEAR query, which the owner's decision for LINEAR
+		// content suits.
+		const answer a = ask<node>(k, closed_decision::linear, &t);
+		if (a != answer::unknown) verdict = a == answer::sat;
+		else if (t.out_of_time && !t.own_bound)
+			slice_end = clock::now() + length * sweep_slice_factor;
+		else {
+			in_play = false;
+			cut_off = std::move(t.message);
+		}
+	}
+};
+
+/// The turns of the `decide_finite` whose sweep runs; set for its length.
+template <NodeType node>
+inline turns<node>* running_turns = nullptr;
+
+/// The stop hook of a sweep whose solver takes turns: the call's clock, and
+/// once the current slice is used up, the solver's next turn. A verdict
+/// stops the sweep; a solver that gave up leaves it running.
+template <NodeType node>
+bool stop_or_take_turn() {
+	if (call_should_stop<node>()) return true;
+	turns<node>& t = *running_turns<node>;
+	if (!t.in_play || turns<node>::clock::now() < t.slice_end) return false;
+	t.take();
+	return t.verdict.has_value() || time_limit_expired();
+}
+
+/// The universe's node cap and the call's clock for one sweep, with the
+/// solver's turns when @p t is given; the previous cap, stop hook, stop
+/// flag, countdown and turns restored after. The cap's flag is lowered at
+/// both ends, so each sweep starts unstopped.
 template <NodeType node>
 struct cap_and_clock_scope {
 	const size_t saved_cap = engine::node_cap;
 	bool (*const saved_hook)() = engine::stop_hook;
 	const bool saved_stop = engine::stopped_by_hook;
 	const uint32_t saved_countdown = engine::poll_countdown;
-	explicit cap_and_clock_scope(size_t cap) {
+	turns<node>* const saved_turns = running_turns<node>;
+	cap_and_clock_scope(size_t cap, turns<node>* t) {
 		engine::node_cap = cap;
 		engine::node_cap_reached = false;
-		engine::stop_hook = &call_should_stop<node>;
+		engine::stop_hook = t ? &stop_or_take_turn<node>
+			: &call_should_stop<node>;
 		engine::stopped_by_hook = false;
 		engine::poll_countdown = engine::stop_poll_interval;
+		running_turns<node> = t;
 	}
 	~cap_and_clock_scope() {
 		engine::node_cap = saved_cap;
@@ -102,6 +168,7 @@ struct cap_and_clock_scope {
 		engine::stop_hook = saved_hook;
 		engine::stopped_by_hook = saved_stop;
 		engine::poll_countdown = saved_countdown;
+		running_turns<node> = saved_turns;
 	}
 };
 
@@ -703,9 +770,12 @@ struct swept {
 /// flag stood. An OPEN sweep, `open > 0`, takes the first `open` binders of
 /// `k`, all of one kind, as the run and leaves their bits free: the body
 /// under them is ONE BDD `B`, whatever its shape, read as `B = 1` and
-/// `B ≠ 0` (§7 DECIDE_FINITE_OPEN).
+/// `B ≠ 0` (§7 DECIDE_FINITE_OPEN). With @p t, the solver takes its turns
+/// between the sweep's slices; a verdict stops the sweep.
 template <NodeType node>
-std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
+std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0,
+	turns<node>* t = nullptr)
+{
 	using tau = tree<node>;
 	// While the full-table flag stands every memoised operation answers F,
 	// so no sweep could be read; a unit-of-work boundary lowers it, never a
@@ -738,7 +808,7 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	const std::vector<uint_t> bits = s.bits_of(run);
 	if (call_failed()) return std::nullopt;
 	const cap_and_clock_scope<node> cap(engine::V.size()
-		+ (open ? c.qbf_open_node_max : c.qbf_node_max));
+		+ (open ? c.qbf_open_node_max : c.qbf_node_max), t);
 	// The run needs no abstraction of its own: under ∀ it holds iff the
 	// body is 1, under ∃ unless the body is 0.
 	const bool conj = is_child<node>(body, tau::wff_and);
@@ -769,14 +839,16 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 }
 
 /// The verdict the tables hold on the canonical key @p k: `qbf_memo`, then
-/// a `sat` / `unsat` entry of `solver_memo`, so that an earlier fallback's
-/// verdict decides without a sweep (constant before exponential, invariant
-/// 8). A cached `unknown` is a miss, since the sweep may still succeed.
+/// a `sat` / `unsat` entry of `solver_memo`, so that an earlier verdict
+/// decides without either engine (constant before exponential, invariant
+/// 8). A cached `unknown` decides nothing: the solver gave up on @p k, which
+/// @p solver_gave_up, when given, is set to say.
 template <NodeType node>
-std::optional<bool> cached(tref k) {
+std::optional<bool> cached(tref k, bool* solver_gave_up = nullptr) {
 	if (const auto r = lookup<node, table::qbf_memo>(k)) return *r;
-	if (const auto a = lookup<node, table::solver_memo>(k);
-		a && *a != answer::unknown) return *a == answer::sat;
+	const auto a = lookup<node, table::solver_memo>(k);
+	if (solver_gave_up) *solver_gave_up = a == answer::unknown;
+	if (a && *a != answer::unknown) return *a == answer::sat;
 	return std::nullopt;
 }
 
@@ -784,21 +856,35 @@ std::optional<bool> cached(tref k) {
 
 template <NodeType node>
 std::optional<bool> decide_finite(tref k, ctx<node>& c) {
-	if (const auto r = blast_detail::cached<node>(k)) return *r;
-	// A CHECK POINT (§3): past the limit, or after a FAIL, nothing is swept
-	// or recorded.
+	using namespace blast_detail;
+	bool gave_up = false;
+	if (const auto r = cached<node>(k, &gave_up)) return *r;
+	// A CHECK POINT (§3): past the limit, or after a FAIL, nothing is swept,
+	// asked or recorded.
 	if (call_should_stop<node>()) return std::nullopt;
-	if (const auto r = blast_detail::sweep<node>(k, c)) {
+	turns<node> t{ k, !gave_up };
+	if (t.take_turns()) {
+		t.take();
+		if (t.verdict) return t.verdict;
+		if (time_limit_expired()) return std::nullopt;
+	}
+	const auto r = sweep<node>(k, c, 0, t.take_turns() ? &t : nullptr);
+	if (t.verdict) return t.verdict;
+	if (r) {
 		store<node, table::qbf_memo>(k, r->truth);
 		return r->truth;
 	}
-	// FAIL aborts the call: no budget miss for ASK to make up (§7).
-	if (call_failed()) return std::nullopt;
-	// A pure or LINEAR query, which the owner's decision for LINEAR content
-	// suits.
-	if (const answer a = ask<node>(k, closed_decision::linear);
-		a != answer::unknown)
-		return a == answer::sat;
+	// A FAIL aborts the call, and a check point that stopped it ends the
+	// decision: no budget miss for ASK to make up (§7).
+	if (call_failed() || time_limit_expired()) return std::nullopt;
+	// The sweep gave up: the solver, still in play, decides alone.
+	if (t.in_play) {
+		if (const answer a = ask<node>(k, closed_decision::linear);
+			a != answer::unknown)
+			return a == answer::sat;
+	}
+	// Both gave up: one taint source (§1 cache scope).
+	if (!t.cut_off.empty()) note_cut_off(t.cut_off);
 	taint<node>();
 	return std::nullopt;
 }

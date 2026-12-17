@@ -22,11 +22,27 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ASK_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ASK_H__
 
+#include <chrono>
+#include <string>
+
 #include "../foundations/fwd.h"
 #include "../foundations/ctx.h"
 #include "../foundations/prims.h"
 
 namespace idni::tau_lang::anti_prenexing {
+
+/// §7 a TURN of `ASK`, posed by `decide_finite`: its length in, and how a
+/// decision it cut off ended out.
+struct ask_turn {
+	std::chrono::steady_clock::duration length;
+	/// The decision was cut off within the turn, not at the call's deadline:
+	/// `out of time`, which `ask` answers as `unknown`.
+	bool out_of_time = false;
+	/// With `out_of_time`: the algebra's own bound ended the turn.
+	bool own_bound = false;
+	/// With `own_bound`: the algebra's message of the cut-off.
+	std::string message{};
+};
 
 /**
  * @brief §7 `ASK(q)`: the owning algebra's closed decision on the CLOSED
@@ -49,12 +65,19 @@ namespace idni::tau_lang::anti_prenexing {
  * one taint (§1 cache scope), and marks the call expired past its deadline;
  * the next query is posed afresh.
  *
+ * With a @p turn the decision ends by the turn's length from now as well. A
+ * decision the turn cut off, other than at the call's deadline, is OUT OF
+ * TIME: `unknown`, recorded nowhere, no taint and no cut-off message kept;
+ * @p turn says so, and whether the algebra's own bound ended it.
+ *
  * @param decision `linear` for a query holding no arithmetic beyond LINEAR
  * (§1): the owner decides it by its decision for LINEAR content where it
  * declares one, else by its closed decision.
+ * @param turn in: the turn's length; out: whether it ran out of time
  */
 template <NodeType node>
-answer ask(tref q, closed_decision decision = closed_decision::plain);
+answer ask(tref q, closed_decision decision = closed_decision::plain,
+	ask_turn* turn = nullptr);
 
 /// The verdict on an open query `q` closed both ways, free variables `Z`:
 /// `∀Z.q` holds, `∃Z.q` fails, neither, or not known.
