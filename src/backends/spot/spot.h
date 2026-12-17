@@ -44,7 +44,10 @@ struct synthesis_options {
 	/// Check the strategy against the formula here (strategy_satisfies),
 	/// conjunct by conjunct. A strategy that does not satisfy it is asked
 	/// again with the other constructions (`--algo=`), within the same
-	/// `timeout_sec`, and when none does the call is an error. Not applied
+	/// `timeout_sec`. When none gives one that does, the verdict is
+	/// REALIZABLE with no strategy (an empty `hoa`) and a warning that
+	/// names the constructions rejected; it is an internal error only when
+	/// a construction other than sd answered UNREALIZABLE. Not applied
 	/// with `aiger` or `verify`, where ltlsynt checks for itself.
 	bool check = false;
 	/// `--unobservable-ins=`: inputs the strategy does not see. It reads the
@@ -54,7 +57,9 @@ struct synthesis_options {
 };
 
 /// Verdict of an `ltlsynt` synthesis call. `hoa` is non-empty only when
-/// `realizable` is true.
+/// `realizable` is true; it is empty with `realizable` true only when
+/// `synthesis_options::check` rejected the strategy of every construction,
+/// and a caller that needs a strategy then refuses the formula.
 struct synthesis_verdict {
 	bool realizable;
 	std::string hoa;
@@ -148,7 +153,8 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// @param opts The non-empty fields go to ltlsynt as `--algo=`,
 /// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
 /// `aiger` as `--aiger --verify`.
-/// @return The verdict, with the strategy HOA when realizable, or an error
+/// @return The verdict, with the strategy HOA when realizable (none when
+/// `opts.check` rejected every strategy, see synthesis_options), or an error
 /// (`code::solver_error`) when no verdict was produced, or when `aiger` or
 /// `verify` asked for a verification and a realizable strategy lacks its
 /// note.
