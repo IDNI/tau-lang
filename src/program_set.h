@@ -180,14 +180,15 @@ inline constexpr size_t program_set_max_intersections = 16;
  * (nnf_program_set), with every intersection distributed over the unions
  * below it, so that each part holds literals, complemented literals and
  * intersections only. `(a | b) & c'` gives `a & c'` and `b & c'`, and
- * `(a & b)'` gives `a'` and `b'`. The set is nonempty exactly when one of
- * the parts is.
+ * `(a & b)'` gives `a'` and `b'`, and `a ^ b` the parts of
+ * `(a & b') | (a' & b)`. The set is nonempty exactly when one of the parts
+ * is.
  * @tparam node Tree node type.
  * @param e Expression to split.
  * @param max The most parts to give.
- * @return The parts, in the order of the operands; empty when @p e holds a
- * symmetric difference, whose operands are not copied (see
- * program_set_expr), or when it has more than @p max parts.
+ * @return The parts, in the order of the operands; empty when @p e has
+ * more than @p max parts, which a chain of symmetric differences, each of
+ * whose operands is copied into both sides, soon has.
  */
 template <NodeType node>
 std::vector<program_set_expr<node>> program_set_intersections(
