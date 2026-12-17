@@ -4030,6 +4030,21 @@ static bool holds_ctl_star(tref fm, const call_definitions<node>& stated) {
 	return false;
 }
 
+// The conjunction, or with @p any the disjunction, of @p fs[lo, hi) as a
+// balanced tree, T or F for none: the K instances the start at step 0
+// writes out (start_reads_at_zero) nest log K deep, so no later walker
+// recurses K deep or rebuilds a chain of K for each of them.
+template <NodeType node>
+static tref zero_balanced(const trefs& fs, size_t lo, size_t hi, bool any) {
+	using tau = tree<node>;
+	if (lo >= hi) return any ? tau::_F() : tau::_T();
+	if (hi - lo == 1) return fs[lo];
+	const size_t mid = lo + (hi - lo) / 2;
+	tref a = zero_balanced<node>(fs, lo, mid, any);
+	tref b = zero_balanced<node>(fs, mid, hi, any);
+	return any ? tau::build_wff_or(a, b) : tau::build_wff_and(a, b);
+}
+
 // Whether @p c reads a stream at a relative step.
 template <NodeType node>
 static bool zero_reads_relative(tref c) {
@@ -4105,14 +4120,23 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		return r.with_value(tau::_T());
 	}
 	if (always && b) {
+		// The instances are one statement, `always` over their
+		// conjunction: K statements of their own would make an always
+		// part of K members, which the later passes read member by
+		// member. G a && G b is G (a && b).
+		trefs instances;
+		bool none = false;
 		for (int_t u = 0; u < K; ++u) {
 			const zero_value x = zero_at<node>(b, u, mark);
 			if (x.kind == zero_value::open_v)
 				return zero_open_read<node>(c, x.read, u);
-			if (x.kind == zero_value::f_v) out.push_back(tau::_F());
+			if (x.kind == zero_value::f_v) none = true;
 			else if (x.kind == zero_value::formula_v)
-				out.push_back(at_every_step(x.fm));
+				instances.push_back(x.fm);
 		}
+		if (none) out.push_back(tau::_F());
+		if (!instances.empty()) out.push_back(at_every_step(
+			zero_balanced<node>(instances, 0, instances.size(), false)));
 		out.push_back(tau::build_wff_always(tau::build_wff_imply(
 			zero_after<node>(relative_time_variable<node>(b), K - 1),
 			b)));
@@ -4120,15 +4144,17 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	}
 	if (sometimes && b) {
 		const int_t k = under_or ? K : zero_lookback<node>(b);
-		tref alts = nullptr;
+		trefs instances;
 		for (int_t u = 0; u < k; ++u) {
 			const zero_value x = zero_at<node>(b, u, mark);
 			if (x.kind == zero_value::open_v)
 				return zero_open_read<node>(c, x.read, u);
 			if (x.kind == zero_value::t_v) return r.with_value(tau::_T());
 			if (x.kind == zero_value::formula_v)
-				alts = alts ? tau::build_wff_or(alts, x.fm) : x.fm;
+				instances.push_back(x.fm);
 		}
+		tref alts = instances.empty() ? nullptr
+			: zero_balanced<node>(instances, 0, instances.size(), true);
 		tref later = tau::build_wff_sometimes(tau::build_wff_and(
 			zero_after<node>(relative_time_variable<node>(b), k - 1),
 			b));
@@ -4237,6 +4263,26 @@ static result<tref> start_reads_at_zero(tref fm,
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 	}
 	if (K == 0) return r.with_value(fm);
+	// The instances below are written out at each of the K steps before
+	// the lookback, and read up to the step K-1 plus the furthest forward
+	// reference: a lookback past zero_start_max_lookback, or a step past
+	// the last one an int_t holds, is refused before any is written.
+	if (static_cast<size_t>(K) > zero_start_max_lookback)
+		return r.with_error(code::unsupported_operation,
+			"a read " + std::to_string(K) + " steps before the current "
+			"step is not supported, as every statement starts at step 0 "
+			"and is written out at each step before its lookback: a "
+			"formula may read at most "
+			+ std::to_string(zero_start_max_lookback) + " steps back",
+			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	if (const int64_t last = int64_t{K} - 1
+			+ int64_t{max_forward_offset<node>(fm)};
+		last > int64_t{std::numeric_limits<int_t>::max()})
+		return r.with_error(code::unsupported_operation,
+			"the start at step 0 needs time point " + std::to_string(last)
+			+ ", past " + std::to_string(std::numeric_limits<int_t>::max())
+			+ ", the last one Tau represents",
+			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 	// A capture reads its formula from a step of its own, which the
 	// instances below would not move: refused, so that no verdict comes
 	// from the old start.
@@ -4250,16 +4296,18 @@ static result<tref> start_reads_at_zero(tref fm,
 	// K-1, and B itself, which reads no step before 0 from K on. `o1[t] = 0
 	// && (o1[t-1] = 0 || o2[t] = 0) && o1[0] = 1` is asked at step 0 too.
 	if (!zero_has_temporal<node>(fm)) {
-		tref all = nullptr;
+		trefs instances;
 		for (int_t u = 0; u < K; ++u) {
 			const zero_value x = zero_at<node>(fm, u, mark);
 			if (x.kind == zero_value::open_v)
 				return zero_open_read<node>(fm, x.read, u);
 			if (x.kind == zero_value::t_v) continue;
-			tref i = x.kind == zero_value::f_v ? tau::_F() : x.fm;
-			all = all ? tau::build_wff_and(all, i) : i;
+			instances.push_back(x.kind == zero_value::f_v ? tau::_F()
+				: x.fm);
 		}
-		return r.with_value(all ? tau::build_wff_and(all, fm) : fm);
+		return r.with_value(instances.empty() ? fm
+			: tau::build_wff_and(zero_balanced<node>(instances, 0,
+				instances.size(), false), fm));
 	}
 	// Every temporal statement occurs positively from here on (zero_nnf),
 	// so that a negation, an implication or an equivalence around one is

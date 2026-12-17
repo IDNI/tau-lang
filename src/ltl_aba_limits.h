@@ -611,6 +611,14 @@ struct defer_past_forward_shift_scope {
 /// later over infinite traces shifts it again.
 inline thread_local bool start_reads_at_zero_on = false;
 
+/// The deepest lookback the start at step 0 (start_reads_at_zero) writes
+/// out: it writes each statement of a formula that reads k steps back out
+/// at the k fixed steps before its lookback, so a formula that reads
+/// further back is refused before any instance is written, as a time point
+/// past the last one Tau represents is refused (satisfiability's
+/// no_time_point). README "Lookback initialization".
+inline constexpr size_t zero_start_max_lookback = size_t{1} << 14;
+
 /// The extent of a shift that sets start_reads_at_zero_on.
 struct start_reads_at_zero_scope {
 	bool saved = start_reads_at_zero_on;
