@@ -227,12 +227,27 @@ TEST_SUITE("vector_input_stream") {
 		CHECK(s.get(1) == std::optional<std::string>("0"));
 	}
 
-	TEST_CASE("a rebuilt copy reads the same time point's value again") {
-		vector_input_stream s(std::vector<std::string>{"a", "b"});
-		CHECK(s.get(3) == std::optional<std::string>("a"));
+	// The kept value serves a step entered again within one run. A copy
+	// rebuilt for a new run shares the cursor and continues at it: the step
+	// numbering restarts there, and the earlier run's last value must not
+	// come back for the step that happens to have the same number.
+	TEST_CASE("a rebuilt copy continues instead of replaying the last value") {
+		vector_input_stream s(std::vector<std::string>{"a", "b", "c"});
+		CHECK(s.get(0) == std::optional<std::string>("a"));
 		auto rebuilt = s.rebuild();
-		CHECK(rebuilt->get(3) == std::optional<std::string>("a"));
-		CHECK(rebuilt->get(4) == std::optional<std::string>("b"));
+		CHECK(rebuilt->get(0) == std::optional<std::string>("b"));
+		CHECK(rebuilt->get(1) == std::optional<std::string>("c"));
+	}
+
+	// Control: within the rebuilt copy a step entered again still reads
+	// its value again.
+	TEST_CASE("a rebuilt copy reads its own time point again") {
+		vector_input_stream s(std::vector<std::string>{"a", "b", "c"});
+		CHECK(s.get(0) == std::optional<std::string>("a"));
+		auto rebuilt = s.rebuild();
+		CHECK(rebuilt->get(0) == std::optional<std::string>("b"));
+		CHECK(rebuilt->get(0) == std::optional<std::string>("b"));
+		CHECK(rebuilt->get(1) == std::optional<std::string>("c"));
 	}
 }
 

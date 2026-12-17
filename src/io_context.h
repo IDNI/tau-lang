@@ -391,8 +391,9 @@ struct vector_input_stream : public serialized_constant_input_stream {
 protected:
 	std::shared_ptr<std::vector<std::string>> values;
 	std::shared_ptr<size_t> current;
-	/// The value last taken by `get(time_point)`, and its step; shared
-	/// with every rebuilt copy, as the cursor is.
+	/// The value last taken by `get(time_point)`, and its step; kept per
+	/// stream, so a rebuilt copy (a new run) does not replay it, though it
+	/// shares the cursor.
 	std::shared_ptr<std::optional<std::pair<size_t, std::string>>> delivered
 		= std::make_shared<std::optional<std::pair<size_t, std::string>>>();
 };
