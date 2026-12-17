@@ -118,8 +118,13 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// says on stderr, the formula is asked
 /// again with `--algo=acd`, then `--algo=ps`, then `--algo=ds`, and the
 /// first verdict is the answer, with a warning when the construction was
-/// asked for; when every construction gives up, the call is an internal
-/// error. Any other failure is not asked again. `--algo=sd` is asked as
+/// asked for. When `opts.decompose` turned the decomposition off and every
+/// construction gives up, each is asked again with `--decompose=yes`, and
+/// a verdict so found carries a warning. When every call gives up, the
+/// call is refused (`code::solver_error` with `label::limit`, the limit
+/// ltlsynt printed): the limit is one of how Spot was built
+/// (`--enable-max-accsets`), and the error names it. Any other failure is
+/// not asked again. `--algo=sd` is asked as
 /// `--algo=acd`, with a warning: Spot 2.16.3 answers UNREALIZABLE with it
 /// for some realizable formulas.
 ///
@@ -167,7 +172,8 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 /// letter language of the formula. The inputs of @p unobservable_ins go as
 /// `--unobservable-ins=`, as in `synthesize`; the printed game leaves them
 /// out. A construction that gives up on the formula for want of acceptance
-/// sets is replaced as in `synthesize`, with a warning, and `sd` is asked as
+/// sets is replaced as in `synthesize`, with a warning, and refused as there
+/// when every one gives up (never decomposed), and `sd` is asked as
 /// `acd`, as there: Spot 2.16.3 builds with it, for some realizable
 /// formulas, a game the environment wins. @p timeout_sec bounds the whole
 /// call as in `synthesize`: the probes of ltlsynt and every construction

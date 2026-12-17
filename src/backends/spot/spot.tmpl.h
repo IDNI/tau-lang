@@ -641,16 +641,56 @@ inline std::string construction_name(const std::string& algo) {
 		: "--algo=" + algo;
 }
 
-// The warning of a call whose construction @p asked gave up on the formula
-// (@p why, the line ltlsynt printed), and whose @p what (verdict, game) is
-// that of the construction @p used.
+// The construction of the ltlsynt call @p opts of a verdict as a message
+// names it, with the decomposition it asked, if any.
+inline std::string construction_name(const synthesis_options& opts) {
+	std::string name = construction_name(opts.algo);
+	if (!opts.decompose.empty())
+		name += ", with --decompose=" + opts.decompose;
+	return name;
+}
+
+// The warning of a call whose construction @p asked (construction_name)
+// gave up on the formula (@p why, the line ltlsynt printed), and whose
+// @p what (verdict, game) is that of the construction @p used.
 inline std::string give_up_warning(const std::string& asked,
 	const std::string& why, const std::string& what,
 	const std::string& used)
 {
 	return "ltlsynt gave up on this formula with the construction "
-		+ construction_name(asked) + " (" + why + "), so the " + what
-		+ " is that of " + construction_name(used);
+		+ asked + " (" + why + "), so the " + what + " is that of "
+		+ used;
+}
+
+// The ltlsynt calls of a verdict after the call @p sent gave up on the
+// formula: the constructions after its own (constructions_after_give_up),
+// then, when @p sent turned the decomposition of ltlsynt off
+// (ltl-decompose no), every construction again with it on. Decomposing
+// splits the formula into conjuncts that share no output, each solved on
+// its own, so each needs fewer acceptance sets than the whole; it is the
+// default of ltlsynt, and the formula is realizable exactly when every
+// part is, so the verdict is that of the formula. Only how the verdict
+// is found changes.
+inline std::vector<synthesis_options> attempts_after_give_up(
+	const synthesis_options& sent)
+{
+	std::vector<synthesis_options> attempts;
+	const auto next = constructions_after_give_up(sent.algo);
+	for (const auto& a : next) {
+		synthesis_options again = sent;
+		again.algo = a;
+		attempts.push_back(std::move(again));
+	}
+	if (sent.decompose.empty() || sent.decompose == "yes") return attempts;
+	std::vector<std::string> algos{ sent.algo };
+	algos.insert(algos.end(), next.begin(), next.end());
+	for (const auto& a : algos) {
+		synthesis_options again = sent;
+		again.algo = a;
+		again.decompose = "yes";
+		attempts.push_back(std::move(again));
+	}
+	return attempts;
 }
 
 // With --algo=sd, Spot 2.16.3 answers UNREALIZABLE for some realizable
@@ -666,16 +706,46 @@ inline std::string sd_not_asked_warning(const std::string& what) {
 		+ " is that of --algo=acd";
 }
 
-// The error of a call where every construction asked gave up on the
-// formula: @p asked first, then @p next.
-inline std::string all_gave_up_error(const std::string& asked,
-	const std::vector<std::string>& next, const std::string& why)
+// The number of acceptance sets the Spot of ltlsynt allows, from the line
+// it printed when a construction gave up (ltlsynt_give_up_line): "Too many
+// acceptance sets used.  The limit is 32."; 0 when the line does not say.
+inline size_t accsets_limit(const std::string& why) {
+	const std::string key = "The limit is ";
+	const size_t at = why.find(key);
+	if (at == std::string::npos) return 0;
+	size_t limit = 0;
+	for (size_t i = at + key.size(); i < why.size()
+		&& std::isdigit((unsigned char) why[i]) && limit < 1000000; ++i)
+		limit = limit * 10 + (size_t) (why[i] - '0');
+	return limit;
+}
+
+// The refusal of a call where every construction asked, named in
+// @p names (construction_name) in the order asked, gave up on the formula
+// (@p why, the line ltlsynt printed the first time). The formula needs
+// more acceptance sets than the Spot that runs ltlsynt was built to
+// allow: a limit of that build (its --enable-max-accsets), which no Tau
+// option or construction raises, and no verdict. A code::solver_error
+// with label::limit, the limit when the line says it: a refusal of the
+// backend that names its cause (ltlsynt_failure_unnamed).
+template <typename T>
+result<T> all_gave_up_refusal(result<T>& r,
+	const std::vector<std::string>& names, const std::string& why)
 {
-	std::string names = construction_name(asked);
-	for (const auto& a : next) names += ", " + construction_name(a);
-	return "internal error: ltlsynt gave up on this formula with every "
-		"construction asked (" + names + "): " + why + "; a Spot built "
-		"with a larger --enable-max-accsets may decide it";
+	std::string asked;
+	for (const auto& n : names) asked += (asked.empty() ? "" : "; ") + n;
+	const std::string msg = "ltlsynt cannot decide this formula: every "
+		"construction asked (" + asked + ") needs more acceptance sets "
+		"than its Spot allows (" + why + "). That limit is set when Spot "
+		"is built, not by the formula, and no option of Tau raises it: a "
+		"Spot with the patches of the Tau package, configured with a "
+		"larger --enable-max-accsets (such as --enable-max-accsets=128) "
+		"and given as spot-bin, may decide it";
+	if (const size_t limit = accsets_limit(why))
+		return r.with_error(code::solver_error, msg,
+			{{label::limit, limit}});
+	return r.with_error(code::solver_error, msg,
+		{{label::name, "ltlsynt"}});
 }
 
 // ── checking a strategy against its formula ──────────────────────────────
@@ -1038,7 +1108,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 				!why.empty())
 				return r.with_error(code::unsupported_operation,
 					"ltlsynt gave up on this formula with the "
-					"construction " + construction_name(opts.algo) + ": "
+					"construction " + construction_name(opts) + ": "
 					+ why, {{label::value, why}});
 		if (not_found)
 			return r.with_error(code::solver_error,
@@ -1062,7 +1132,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 			exited_without_verdict = true;
 			return r.with_error(code::unsupported_operation,
 				"ltlsynt gave up on this formula with the construction "
-				+ construction_name(opts.algo) + ": " + why,
+				+ construction_name(opts) + ": " + why,
 				{{label::value, why}});
 		}
 	if (!verdict)
@@ -1134,11 +1204,13 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		budget.left(), timeout_sec, sent, exited, names.original);
 	// A construction that gave up on the formula for want of acceptance
 	// sets (ltlsynt_give_up_line) leaves the verdict to the next one
-	// (constructions_after_give_up). One asked for (ltl-synth-algo) chooses
+	// (attempts_after_give_up). One asked for (ltl-synth-algo) chooses
 	// how the verdict is found, not the verdict, so it is replaced too,
 	// with a warning; lar, the default, gives up for small formulas, and
-	// is replaced silently. Any other failure, a call the watchdog killed
-	// included, is not asked again: it is no give-up.
+	// is replaced silently. A decomposition turned off (ltl-decompose no)
+	// is turned on, with a warning, only once every construction gave up
+	// without it. Any other failure, a call the watchdog killed included,
+	// is not asked again: it is no give-up.
 	if (!first.has_value())
 		if (auto why = ltlsynt_give_up(first.report())) {
 			// Each construction that gave up is a rejected candidate,
@@ -1147,25 +1219,26 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 			// to the decision.
 			const char* gave_up = "ltlsynt gave no verdict with this "
 				"construction";
-			append_rejected_candidate(r, gave_up,
-				construction_name(opts.algo), std::move(first).report());
-			const auto next_algos = constructions_after_give_up(opts.algo);
+			std::vector<std::string> asked{ construction_name(sent) };
+			append_rejected_candidate(r, gave_up, asked.back(),
+				std::move(first).report());
 			bool decided = false;
-			for (const auto& algo : next_algos) {
-				synthesis_options again = sent;
-				again.algo = algo;
+			for (const auto& again : attempts_after_give_up(sent)) {
 				auto next = synthesize_once(tmp.path(), names.ins,
 					names.outs, budget.left(), timeout_sec, again, exited,
 					names.original);
+				asked.push_back(construction_name(again));
 				if (!next.has_value() && ltlsynt_give_up(next.report())) {
-					append_rejected_candidate(r, gave_up,
-						construction_name(algo), std::move(next).report());
+					append_rejected_candidate(r, gave_up, asked.back(),
+						std::move(next).report());
 					continue;
 				}
 				if (next.has_value()) {
 					used = again;
-					if (!opts.algo.empty()) next.warning(give_up_warning(
-						opts.algo, *why, "verdict", algo));
+					if (!opts.algo.empty()
+						|| again.decompose != sent.decompose)
+						next.warning(give_up_warning(asked.front(), *why,
+							"verdict", asked.back()));
 					// the verdict is this construction's: why the ones
 					// before it gave up stays in the report, for a
 					// reprint, and no print shows it
@@ -1176,9 +1249,7 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 				decided = true;
 				break;
 			}
-			if (!decided)
-				return r.with_error(code::internal_error,
-					all_gave_up_error(opts.algo, next_algos, *why));
+			if (!decided) return all_gave_up_refusal(r, asked, *why);
 		}
 	// ltlsynt checks an AIGER circuit, and a strategy asked with --verify,
 	// itself; an unrealizable answer has no strategy
@@ -1405,7 +1476,8 @@ inline result<std::string> synthesize_game(const std::string& formula,
 			continue;
 		}
 		if (next.has_value()) {
-			next.warning(give_up_warning(algo, *why, "game", a));
+			next.warning(give_up_warning(construction_name(algo), *why,
+				"game", construction_name(a)));
 			// the game is this construction's: why the ones before it
 			// gave up stays in the report, for a reprint, and no print
 			// shows it
@@ -1416,8 +1488,13 @@ inline result<std::string> synthesize_game(const std::string& formula,
 		if (!answer) return r;
 		return r.with_value(std::move(*answer));
 	}
-	return r.with_error(code::internal_error,
-		all_gave_up_error(algo, next_algos, *why));
+	// Every construction gave up; each one's give-up is a rejected
+	// candidate of r already. The game is one game of the whole formula
+	// (--decompose=no: tau reads one game), so no decomposition is asked
+	// here.
+	std::vector<std::string> asked{ construction_name(algo) };
+	for (const auto& a : next_algos) asked.push_back(construction_name(a));
+	return all_gave_up_refusal(r, asked, *why);
 }
 
 inline result<std::string> to_dot(const std::string& hoa_text, int timeout_sec) {
