@@ -418,6 +418,37 @@ TEST_SUITE("cvc5 back-translation correctness") {
 		}
 	}
 
+	// DISTINCT(a, b, c) means a, b and c are pairwise different, so the
+	// translation must keep every operand: DISTINCT(x, 1, x) is always
+	// false, not x != 1.
+	TEST_CASE("an n-ary DISTINCT keeps every operand") {
+		auto& tm = cvc5_term_manager;
+		cvc5::Term x = tm.mkConst(tm.mkBitVectorSort(8), "x");
+		tref x_tau = build_variable<node_t>("x",
+			get_ba_type_id<node_t>(bv_type<node_t>(8)));
+		cvc5::Term zero = tm.mkBitVector(8, 0);
+		cvc5::Term one = tm.mkBitVector(8, 1);
+		cvc5::Term two = tm.mkBitVector(8, 2);
+		SUBCASE("ternary DISTINCT with a repeated operand") {
+			check_equivalent_to(x_tau, x, tm.mkTerm(
+				cvc5::Kind::DISTINCT, { x, one, x }));
+		}
+		SUBCASE("ternary DISTINCT that can hold") {
+			check_equivalent_to(x_tau, x, tm.mkTerm(
+				cvc5::Kind::DISTINCT, { x, one, two }));
+		}
+		// Controls: the binary DISTINCT, and a ternary EQUAL, which
+		// mkTerm builds as a chain of binary equalities.
+		SUBCASE("binary DISTINCT") {
+			check_equivalent_to(x_tau, x, tm.mkTerm(
+				cvc5::Kind::DISTINCT, { x, one }));
+		}
+		SUBCASE("ternary EQUAL") {
+			check_equivalent_to(x_tau, x, tm.mkTerm(
+				cvc5::Kind::EQUAL, { x, x, zero }));
+		}
+	}
+
 	TEST_CASE("BITVECTOR_NEG translates to two's complement, not bitwise NOT") {
 		cvc5::Sort bv8 = cvc5_term_manager.mkBitVectorSort(8);
 		cvc5::Term x = cvc5_term_manager.mkConst(bv8, "x");
