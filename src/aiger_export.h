@@ -67,9 +67,13 @@ struct bits {
 		(input ? inputs : outputs).insert(name);
 		const std::string& p = prop(name);
 		if (back == 0) return quoted(p);
-		for (int_t k = 1; k <= back; ++k)
+		// one entry per step back: a lookback up to the largest index
+		// is valid, so the user's limit must be able to end the fill
+		for (int_t k = 1; k <= back; ++k) {
+			poll_limits();
 			history.emplace(std::make_pair(name, k),
 				"__h_" + p + "_" + std::to_string(k));
+		}
 		return history.at({ name, back });
 	}
 
@@ -396,20 +400,27 @@ result<bit_game> bit_game_of(tref fm) {
 				"the AIGER export does not take this specification: "
 				"its skeleton has an input that is no stream",
 				{{label::name, p}});
+	// The constraints are appended to the skeleton once, not wrapped around
+	// it one by one: a wrap copies the whole formula and nests it one
+	// parenthesis deeper, which is quadratic for a long lookback.
+	std::string constraints;
 	for (const auto& [key, h] : b.history) {
+		poll_limits();
 		const auto& [name, k] = key;
 		const std::string prev = k == 1 ? bits::quoted(b.prop(name))
 			: b.history.at({ name, k - 1 });
-		skel = "(" + skel + ") & G(" + prev + " <-> X(" + h + "))";
+		constraints += " & G(" + prev + " <-> X(" + h + "))";
 	}
 	for (const auto& [key, f] : b.fixed) {
 		const auto& [name, k] = key;
-		std::string at_k = "(" + f + " <-> " + bits::quoted(b.prop(name))
-			+ ")";
-		for (int_t j = 0; j < k; ++j) at_k = "X" + at_k;
-		skel = "(" + skel + ") & " + at_k + " & G(" + f + " <-> X(" + f
+		// X^k, grown by one letter a step, not by prepending
+		std::string xs;
+		for (int_t j = 0; j < k; ++j) poll_limits(), xs += 'X';
+		constraints += " & " + xs + "(" + f + " <-> "
+			+ bits::quoted(b.prop(name)) + ") & G(" + f + " <-> X(" + f
 			+ "))";
 	}
+	skel = "(" + skel + ")" + constraints;
 	bit_game g;
 	g.formula = std::move(skel);
 	for (const auto& a : b.inputs) g.ins.push_back(b.prop(a));
