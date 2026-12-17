@@ -1157,9 +1157,10 @@ set(_own_defs_one "{ f(x:sbf) := x = 1. G f(o1[t]:sbf) }:tau")
 add_repl_test(sat_cmd-constants_keep_their_own_definitions_meet
 	"sat ${_own_defs_zero} & ${_own_defs_one} != 0" ": F[\r\n]" NO_TRACE
 	FAIL_REGEX "${_own_defs_fail}|: T[\r\n]" REQUIRES ltlsynt sbf)
-# the symmetric difference of the two is their union, not empty
+# the symmetric difference of the two is their union, not empty; it is
+# written ^, as + is the arithmetic sum, which tau does not have
 add_repl_test(sat_cmd-constants_keep_their_own_definitions_difference
-	"sat ${_own_defs_zero} + ${_own_defs_one} != 0" ": T[\r\n]" NO_TRACE
+	"sat ${_own_defs_zero} ^ ${_own_defs_one} != 0" ": T[\r\n]" NO_TRACE
 	FAIL_REGEX "${_own_defs_fail}|: F[\r\n]" REQUIRES ltlsynt sbf)
 # control: the same name defined the same way by both is one definition
 add_repl_test(sat_cmd-constants_keep_their_own_definitions_same_rules
