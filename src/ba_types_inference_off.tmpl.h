@@ -323,6 +323,10 @@ struct off_typer {
 		/// width 0, so the segment is neither known to be the zero nor
 		/// known not to be.
 		size_t deferred = 0;
+		/// Some constraint (other than c_same_family) computes this
+		/// segment (kept on the root; merge joins the bits). Read by
+		/// produced() in O(1) instead of a scan of every constraint.
+		bool produced = false;
 	};
 	std::vector<size_t> up;
 	std::vector<seg_t> segs;
@@ -340,6 +344,11 @@ struct off_typer {
 	enum ck { c_add, c_mul, c_max, c_shl, c_same_family };
 	struct con { ck k; size_t r, a, b; size_t amount; int item; };
 	std::vector<con> cons;
+	/// Adds the constraint @p c, and marks the segment it computes.
+	void add_con(const con& c) {
+		cons.push_back(c);
+		if (c.k != c_same_family) segs[find(c.r)].produced = true;
+	}
 
 	/// The segment of each variable met, by its key (canonize).
 	subtree_map<node, size_t> var_seg;
@@ -444,6 +453,7 @@ struct off_typer {
 		segs[a].zero = segs[a].zero && segs[b].zero;
 		segs[a].nonzero_leaf = segs[a].nonzero_leaf || segs[b].nonzero_leaf;
 		segs[a].deferred += segs[b].deferred;
+		segs[a].produced = segs[a].produced || segs[b].produced;
 		if (!segs[a].culprit) segs[a].culprit = segs[b].culprit;
 		set_type(a, segs[b].type, what);
 	}
@@ -757,7 +767,7 @@ struct off_typer {
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
 		case tau::bf_max: {
 			int self = add_item(std::move(it));
-			cons.push_back({ nt == tau::bf_add ? c_add
+			add_con({ nt == tau::bf_add ? c_add
 				: nt == tau::bf_mul ? c_mul : c_max,
 				s, f.a, f.b, 0, self });
 			return self;
@@ -766,7 +776,7 @@ struct off_typer {
 			it.divisor = 1;
 			check_bound_divisor(in.child(1), it.bf);
 			int self = add_item(std::move(it));
-			cons.push_back({ c_same_family, s, f.a, f.a, 0, self });
+			add_con({ c_same_family, s, f.a, f.a, 0, self });
 			return self;
 		}
 		case tau::bf_shr: case tau::bf_shl: {
@@ -799,8 +809,8 @@ struct off_typer {
 			// `<<` widens by the amount, `>>` keeps the operand's width;
 			// both need a family with arithmetic
 			if (nt == tau::bf_shl)
-				cons.push_back({ c_shl, s, a, a, *k, self });
-			else cons.push_back({ c_same_family, s, s, s, 0, self });
+				add_con({ c_shl, s, a, a, *k, self });
+			else add_con({ c_same_family, s, s, s, 0, self });
 			return self;
 		}
 		case tau::bf_fall: case tau::bf_fex:
@@ -1736,13 +1746,7 @@ struct off_typer {
 
 	/// Whether segment @p s is the result of a constraint (its width then
 	/// comes from that constraint, not from being all zeros).
-	bool produced(size_t s) {
-		for (const auto& c : cons) {
-			poll_limits();
-			if (c.k != c_same_family && find(c.r) == find(s)) return true;
-		}
-		return false;
-	}
+	bool produced(size_t s) { return segs[find(s)].produced; }
 
 	/// The bare family of the type @p t, or @p t when it has none.
 	static size_t family_of(size_t t) {
@@ -2331,16 +2335,16 @@ struct off_typer {
 	/// gets the default type, as under `overflow on`.
 	void apply_defaults() {
 		if (!default_type) return;
+		// the roots some constraint touches, marked in one pass (a scan of
+		// the constraints for every segment cost segments x constraints)
+		std::vector<char> arith(segs.size(), 0);
+		for (const auto& c : cons) {
+			poll_limits();
+			for (size_t x : { c.r, c.a, c.b }) arith[find(x)] = 1;
+		}
 		for (size_t s = 0; s < segs.size(); ++s) {
 			if (find(s) != s || segs[s].type || segs[s].zero) continue;
-			bool arith = false;
-			for (const auto& c : cons) {
-				poll_limits();
-				for (size_t x : { c.r, c.a, c.b })
-					if (find(x) == s) arith = true;
-				if (arith) break;
-			}
-			if (!arith) segs[s].type = default_type;
+			if (!arith[s]) segs[s].type = default_type;
 		}
 	}
 
