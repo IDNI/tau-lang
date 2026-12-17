@@ -71,7 +71,7 @@ inline size_t ltl_max_refinement_rounds_param = 0;
  * execute (ltl_executable_max_depth, ltl_executable_max_width): the verdict
  * then stands, with a warning, before the run or at the step that met it.
  * So it does when the parts that share no output decided the verdict and `run`
- * cannot express the program of the whole (unsupported_operation), while
+ * refuses the program of the whole (unsupported_operation), while
  * a run of the program of each part finds nothing. A formula that looks
  * back as many steps or more is not checked, with a warning.
  *
@@ -343,8 +343,10 @@ inline bool ltl_minimize_strategy_param = false;
 
 /// `ltl-verify-strategy`: check each strategy ltlsynt returns against the
 /// formula it was asked (strategy_satisfies). One that does not satisfy it
-/// is asked again with the other constructions of ltlsynt, and when none
-/// does the call is an internal error. OFF by default: the check starts
+/// is asked again with the other constructions of ltlsynt. When none
+/// does, ltlsynt's verdict comes without a strategy, with a warning that
+/// names the constructions rejected, and a command that needs the strategy
+/// refuses the formula. OFF by default: the check starts
 /// three more tools per strategy. Turn it on where a wrong strategy is not
 /// acceptable:
 /// for some formulas Spot 2.16 answers REALIZABLE with a strategy of its

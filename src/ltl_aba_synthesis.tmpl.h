@@ -298,8 +298,9 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 	// LT-7: a backend failure (not on PATH, timeout watchdog,
 	// usage error, no recognized verdict line) is forwarded as an error
 	// here, never read as a decided UNREALIZABLE.
+	const synthesis_options opts = ltlsynt_options(input_props);
 	auto asked = synthesize(ltl_formula, input_props, output_props,
-		timeout_sec, ltlsynt_options(input_props));
+		timeout_sec, opts);
 	const bool unnamed = !asked.has_value()
 		&& ltlsynt_failure_unnamed(asked.report());
 	auto verdict_opt = r.merge_take(std::move(asked));
@@ -317,6 +318,18 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 			input_props, output_props, legend, timeout_sec);
 		return r.with_value(std::make_pair(false, std::string()));
 	}
+
+	// REALIZABLE with no strategy: ltl-verify-strategy rejected the
+	// strategy of every construction (synthesize warns which). Every
+	// caller reads the strategy of this call (it is parsed, then run or
+	// checked against the data), so the formula is refused, and the
+	// strategy ltlsynt gave is not used unchecked.
+	if (opts.check && verdict.hoa.empty())
+		return r.with_error(code::unsupported_operation, "ltlsynt "
+			"answered REALIZABLE, but gave no strategy that satisfies the "
+			"formula, and tau decides and runs this formula from a "
+			"strategy: the formula is refused (with ltl-verify-strategy "
+			"false the strategy of ltlsynt is used unchecked)");
 
 	TAU_TRY_VOID(bound_strategy(verdict.hoa, ltl_formula, input_props,
 		output_props, timeout_sec));

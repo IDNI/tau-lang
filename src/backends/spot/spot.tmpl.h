@@ -1284,6 +1284,10 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	auto stopped = [](const report& rep) {
 		return report_has_attr(rep, label::timeout);
 	};
+	// the constructions whose strategy was not used, in order, and the
+	// ones among them, sd aside, that answered UNREALIZABLE: sd answers
+	// UNREALIZABLE for some realizable formulas (sd_not_asked_warning)
+	std::vector<std::string> rejected, contradicting;
 	for (size_t k = 0; k < algos.size(); ++k) {
 		synthesis_options now = used;
 		now.algo = algos[k];
@@ -1307,6 +1311,9 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 				: "ltlsynt gave no strategy", name(algos[k]),
 				std::move(got).report());
 			if (timed_out) return out_of_time();
+			rejected.push_back(name(algos[k]));
+			if (answered && algos[k] != "sd")
+				contradicting.push_back(name(algos[k]));
 			continue;
 		}
 		auto checked = strategy_satisfies(formula, got.value().hoa, budget);
@@ -1348,10 +1355,29 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		r.report().count("ltlsynt_rejected_strategies", (size_t) 1);
 		append_rejected_candidate(r, "the strategy does not satisfy the "
 			"formula", name(algos[k]), std::move(got).report());
+		rejected.push_back(name(algos[k]));
 	}
-	return r.with_error(code::internal_error, "internal error: ltlsynt "
-		"answered REALIZABLE, and no construction of it gave a strategy "
-		"that satisfies the formula (ltl-verify-strategy)");
+	auto listed = [](const std::vector<std::string>& names) {
+		std::string text;
+		for (const auto& n : names) text += (text.empty() ? "" : ", ") + n;
+		return text;
+	};
+	// No strategy is used, and the verdict stands on ltlsynt's word, as it
+	// does with the check off; not when a construction contradicts it, as
+	// then ltlsynt has answered both ways and neither answer is checked.
+	if (!contradicting.empty())
+		return r.with_error(code::internal_error, "internal error: ltlsynt "
+			"answered REALIZABLE, then UNREALIZABLE with "
+			+ listed(contradicting) + ", and no construction of it gave a "
+			"strategy that satisfies the formula (ltl-verify-strategy)");
+	// The verdict comes without a strategy: a caller that runs or refines
+	// one refuses the formula (call_ltlsynt), and this warning names the
+	// constructions whose strategy was rejected.
+	r.warning("ltlsynt answered REALIZABLE, and no construction of it gave "
+		"a strategy that satisfies the formula (ltl-verify-strategy; "
+		"rejected: " + listed(rejected) + "): the verdict comes without a "
+		"strategy");
+	return r.with_value(synthesis_verdict{ true, std::string() });
 }
 
 // One ltlsynt call of `synthesize_game`, with the construction @p algo,
