@@ -9,6 +9,9 @@
  * labelled runs of the automaton, so it is a strategy for every formula
  * the automaton is a strategy for.
  *
+ * The refinement polls the limits of the command (global_limits.h), so the
+ * time and memory limits end it however many rounds it needs.
+ *
  * Include ltl_aba_result.h before this file.
  */
 
@@ -122,15 +125,18 @@ inline hoa_automaton minimize_strategy(const hoa_automaton& aut) {
 	std::vector<size_t> order{ aut.initial_state };
 	std::vector<bool> seen(aut.num_states, false);
 	seen[aut.initial_state] = true;
-	for (size_t k = 0; k < order.size(); ++k)
+	for (size_t k = 0; k < order.size(); ++k) {
+		poll_limits();
 		for (const auto& e : aut.edges[order[k]])
 			if (!seen[e.dst]) seen[e.dst] = true, order.push_back(e.dst);
+	}
 
 	// each guard as a key: its truth table, or its text past the cap
 	const bool by_table = aut.aps.size() <= truth_table_max_aps;
 	std::vector<std::vector<table>> tables(aut.num_states);
 	if (by_table) for (size_t s : order) {
 		for (const auto& e : aut.edges[s]) {
+			poll_limits();
 			auto t = guard_table(e.guard_label, aut.aps.size());
 			if (!t) return aut;
 			tables[s].push_back(std::move(*t));
@@ -147,6 +153,9 @@ inline hoa_automaton minimize_strategy(const hoa_automaton& aut) {
 		std::map<std::pair<size_t, signature>, size_t> ids;
 		std::vector<size_t> next(aut.num_states, 0);
 		for (size_t s : order) {
+			// the rounds are as many as the longest chain of states
+			// with distinct futures: the limits of the command bound them
+			poll_limits();
 			signature sig;
 			for (size_t k = 0; k < aut.edges[s].size(); ++k) {
 				const auto& e = aut.edges[s][k];
