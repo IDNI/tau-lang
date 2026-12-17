@@ -4331,6 +4331,27 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		CHECK(!past_operands_read_ahead<node_t>(tau::get(past)[0]));
 	}
 
+	// The held copies and the auxiliaries of since and trigger are texts
+	// the decision builds, each stream in them annotated, and they are read
+	// without the default type: a stream such a text leaves untyped is an
+	// internal error, where the default read it as tau.
+	TEST_CASE("a built text with an untyped stream is an internal error") {
+		auto untyped = get_built_text<node_t>("G(o1[t] = 0)", tau::wff);
+		CHECK(!untyped.has_value());
+		CHECK(report_has_code(untyped.report(), code::internal_error));
+		// control: an annotated stream keeps its type
+		auto typed = get_built_text<node_t>("G(o1[t]:sbf = 0)", tau::wff);
+		REQUIRE(typed.has_value());
+		tref v = tau::get(typed.value()).find_top(
+			is_child<node_t, tau::io_var>);
+		REQUIRE(v != nullptr);
+		const size_t type = tau::get(v).get_ba_type();
+		CHECK(!is_untyped<node_t>(type));
+		CHECK(!is_tau_type<node_t>(type));
+		CHECK(tau::get(typed.value()).to_str().find(":sbf")
+			!= std::string::npos);
+	}
+
 	// Under since, a comparison of a later fixed step of a few bits with
 	// step t is split into the values of the fixed step over finite
 	// traces. Each value stands
