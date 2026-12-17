@@ -135,6 +135,21 @@ size_t definition_head_hash(tref head) {
 }
 
 /**
+ * @brief The definition head @p head with its types left out, as the heads
+ * are compared up to their types (same_definition_head): `p(x:bv[8])` and
+ * `p(x:bv[16])` give one head. The children are untyped before their
+ * parent: a node built untyped takes the type of its first typed child
+ * (tree::get), so a parent untyped first would take its typed child's type
+ * back, and the bf and ref_arg above `x` would keep the parameter's type.
+ */
+template <NodeType node>
+tref untyped_definition_head(tref head) {
+	using tau = tree<node>;
+	auto do_untype = [](tref n) { return tau::untype(n); };
+	return post_order<node>(head).apply_unique(do_untype);
+}
+
+/**
  * @brief Registry of function/predicate definitions and I/O stream bindings.
  *
  * Singleton (access via `instance()`). Stores ordered head–body rule pairs,
@@ -363,9 +378,8 @@ private:
 	// in bf > bf_ref or wff > wff_ref): compare the references, so the typed
 	// rule replaces the provisional one instead of standing beside it.
 	static tref head_key(const htref& h) {
-		auto do_untype = [](tref n) { return tau::untype(n); };
 		return definition_head_ref<node>(
-			pre_order<node>(h->get()).apply_unique(do_untype));
+			untyped_definition_head<node>(h->get()));
 	}
 
 	// Builds the index when it does not describe `heads`: only add() changes
