@@ -393,15 +393,15 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 
 # --- uninterpreted constants and revisions ------------------------------------------------
 # The constraint on an uninterpreted constant is solved with the part that
-# outputs it: o1 is nonzero, as <:a> is.
-# Changed by the least-model rule: a constant of
-# type tau that must not be 0 and is otherwise free has no order of its
-# values to take the least of, and the run is refused (devel ran it with a
-# value the solver picked).
+# outputs it: o1 is nonzero, as <:a> is. Under the least-model rule a
+# constant of type tau that must not be 0 and is otherwise free takes the
+# least value other than 0 over the tau constants of its condition, none
+# here, so 1 (devel ran it with a value the solver picked; a later round
+# refused the run, UNKNOWN).
 add_multiline_repl_test(interpreter_paths-uconst_constraint_holds_in_outputs
-	"values have no order to choose the least of the others by"
+	"<:a>(:[a-z]+(\\[[0-9]+\\])?)? := [^\r\n]+[\r\n].*o1\\[0\\] := [^\r\n]+[\r\n].*o1\\[1\\] := [^\r\n]+[\r\n]"
 	STDIN "run 2 steps always o1[t] = <:a> && <:a> != 0.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] := |<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "UNKNOWN|o1\\[[0-9]\\] := (0|F)[\r\n]|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := (0|F)[\r\n]|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
 
 # Keeping the running goal o2 = 1 beside the update o2 = 3 loses from the
 # values already played, so the goal gives way and o2 is 3 from step 4.
