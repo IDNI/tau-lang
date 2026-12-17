@@ -548,3 +548,33 @@ add_multiline_repl_test(program_set-unit_validity_definition_fresh_session
 	"%[0-9]+: T[\r\n]"
 	STDIN "g(x:sbf) := x = x.\\nh(x:sbf) := x = x.\\nsat { always g(o1[t]:sbf) && always h(o2[t]:sbf) }:tau = 1\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|rror|Assert|Abort" REQUIRES sbf)
+
+# A chain of ^ is decided in the time of its distinct literals, not of its
+# length: each operand is held once, and one membership bit is chosen for each
+# distinct literal. The chain below has 14 terms over three sets; the copier
+# and the zero program occur an odd number of times and the one program an even
+# number, so the chain is the symmetric difference of the first two, which
+# share no program: T. Held twice at each level, its 2^14 occurrences would
+# not be compiled in the time of the case.
+set(_chain "${_copy}")
+foreach(_i RANGE 1 13)
+	math(EXPR _k "${_i} % 3")
+	if(_k EQUAL 0)
+		set(_next "${_copy}")
+	elseif(_k EQUAL 1)
+		set(_next "${_zero}")
+	else()
+		set(_next "${_one}")
+	endif()
+	string(APPEND _chain " ^ ${_next}")
+endforeach()
+add_repl_test(program_set-symmetric_difference_chain_is_linear
+	"realizable ${_chain}" ": T\n" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F|limit" TIMEOUT 300
+	REQUIRES ltlsynt sbf)
+# controls: the symmetric difference of a set with itself is empty, and with
+# a set that shares no program with it is not
+program_set_verdict(symmetric_difference_of_a_set_with_itself
+	"realizable ${_copy} ^ ${_copy}" F)
+program_set_verdict(symmetric_difference_of_disjoint_sets
+	"realizable ${_copy} ^ ${_zero}" T)

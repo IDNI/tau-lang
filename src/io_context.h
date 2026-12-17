@@ -27,7 +27,8 @@ namespace idni::tau_lang {
 /**
  * @brief True for a hidden stream of a program-set expression: the
  * prediction outputs `w_ps<n>_d_<input>` and the selector outputs
- * `w_ps<n>_b` that compile_program_set adds (program_set.h). They are
+ * `w_ps<n>_b` and the membership outputs `w_ps<n>_m` that
+ * compile_program_set adds (program_set.h). They are
  * solved by the system and never written. A lag on such a stream gives no
  * clause a warm-up (see body_max_lookback): an output was chosen before
  * the step it is read at.
