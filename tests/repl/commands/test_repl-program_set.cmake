@@ -317,3 +317,22 @@ program_set_verdict(sat_two_complements_without_input
 	"sat (${_not_zero} & ${_not_one}) != 0" F)
 program_set_verdict(sat_two_complements_kept_first_input
 	"sat ({ always (o3[t]:sbf = o3[t-1]:sbf && o3[0]:sbf = i1[0]:sbf) }:tau & { always o3[t]:sbf != 0 }:tau' & { always o3[t]:sbf != 1 }:tau') != 0" T)
+
+# A union is decided one intersection at a time (program-set-max-disjuncts):
+# two gates that read back one and two steps, and a guarantee over two
+# steps. Compiled whole, the selector of the union left the window oracle
+# with too many strategy paths to answer.
+set(_a "i_a[t]:bv[2]")
+set(_ok "o_ok[t]:bv[1]")
+set(_gate1 "{ (always (${_ok} = {1}:bv[1] <-> (${_a} = {2}:bv[2] -> i_a[t-1]:bv[2] = {1}:bv[2]))) && (always (o_ok[0]:bv[1] = {1}:bv[1] <-> i_a[0]:bv[2] != {2}:bv[2])) }:tau")
+set(_gate2 "{ (always (${_ok} = {1}:bv[1] <-> (${_a} = {2}:bv[2] -> (i_a[t-1]:bv[2] = {1}:bv[2] || i_a[t-2]:bv[2] = {1}:bv[2])))) && (always (o_ok[0]:bv[1] = {1}:bv[1] <-> i_a[0]:bv[2] != {2}:bv[2])) && (always (o_ok[1]:bv[1] = {1}:bv[1] <-> (i_a[1]:bv[2] = {2}:bv[2] -> i_a[0]:bv[2] = {1}:bv[2]))) }:tau")
+set(_no_two "{ always !((${_ok} = {1}:bv[1] && ${_a} = {2}:bv[2]) && (o_ok[t-1]:bv[1] = {1}:bv[1] && i_a[t-1]:bv[2] = {2}:bv[2])) }:tau")
+add_repl_test(program_set-union_of_gates_with_lookbacks
+	"realizable (${_gate1} | ${_gate2}) & ${_no_two}" ": T\n" NO_TRACE
+	TIMEOUT 60 REQUIRES ltlsynt bv)
+add_repl_test(program_set-union_of_gates_second_first
+	"realizable (${_gate2} | ${_gate1}) & ${_no_two}" ": T\n" NO_TRACE
+	TIMEOUT 60 REQUIRES ltlsynt bv)
+add_repl_test(program_set-union_of_two_empty_intersections
+	"realizable (${_gate2} | ${_gate2}') & ${_no_two} & ${_gate2}" ": F\n"
+	NO_TRACE TIMEOUT 60 REQUIRES ltlsynt bv)

@@ -638,6 +638,17 @@ size_t api<node>::get_ltl_max_game_aps() {
 }
 
 template <NodeType node>
+void api<node>::set_program_set_max_disjuncts(size_t n) {
+	option_change_guard<node> guard;
+	program_set_max_disjuncts_param = api_count_param(n);
+}
+
+template <NodeType node>
+size_t api<node>::get_program_set_max_disjuncts() {
+	return program_set_max_disjuncts_param;
+}
+
+template <NodeType node>
 size_t api<node>::get_ltl_data_fixpoint_rounds() {
 	return ltl_data_fixpoint_rounds();
 }
@@ -750,6 +761,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_ltl_data_fixpoint_rounds },
 		{ "ltl_window_max_paths", &a::set_ltl_window_max_paths,
 			&a::get_ltl_window_max_paths },
+		{ "program_set_max_disjuncts", &a::set_program_set_max_disjuncts,
+			&a::get_program_set_max_disjuncts },
 		{ "ltl_max_observations", &a::set_ltl_max_observations,
 			&a::get_ltl_max_observations },
 		{ "ltl_mealy_max_states", &a::set_ltl_mealy_max_states,
@@ -2038,14 +2051,62 @@ result<bool> api<node>::program_set_realizable(
 {
 	return with_budget<node>([&] {
 		result<bool> r;
-		TAU_TRY(auto compiled, compile_program_set<node>(expr));
 		// The compiled specification is a formula over the visible and
 		// the hidden streams; its realizability is the nonemptiness. It
 		// is Tau's, not the user's: its hidden streams bear the reserved
 		// prefix w_ps, which `run` refuses from the user.
-		auto v = r.merge_take(decide_realizable(compiled.formula));
-		if (!v) return r;
-		return r.with_assert_check_value(*v);
+		auto decide = [](const program_set_expr<node>& e) {
+			result<bool> r;
+			TAU_TRY(auto compiled, compile_program_set<node>(e));
+			auto v = r.merge_take(decide_realizable(compiled.formula));
+			if (!v) return r;
+			return r.with_value(*v);
+		};
+		// A union is decided one intersection at a time: the selector a
+		// compiled union adds multiplies the paths the strategy checks
+		// have to examine. A parameter keeps the expression whole, since
+		// the set is nonempty under every value of it only as a whole.
+		const size_t max_disjuncts = program_set_max_disjuncts_param;
+		std::optional<std::vector<program_set_expr<node>>> parts;
+		if (max_disjuncts > 1 && program_set_parameters<node>(expr).empty())
+			parts = program_set_disjuncts<node>(
+				nnf_program_set<node>(expr), max_disjuncts);
+		if (!parts || parts->size() < 2) {
+			auto v = r.merge_take(decide(expr));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
+		LOG_DEBUG << "Program-set union decided as its intersections: "
+			<< LOG_VAL(parts->size());
+		// An intersection with no verdict loses to one that is nonempty,
+		// and is the answer's failure when none is.
+		report undecided;
+		for (size_t i = 0; i < parts->size(); ++i) {
+			auto d = decide((*parts)[i]);
+			if (!d.has_value()) {
+				append_rejected_candidate(undecided, "an intersection "
+					"of the union gave no verdict", "intersection "
+					+ std::to_string(i + 1) + " of "
+					+ std::to_string(parts->size()),
+					std::move(d).report(), false);
+				continue;
+			}
+			const bool nonempty = d.value();
+			r.append(std::move(d).report());
+			if (!nonempty) continue;
+			undecided.demote_errors_to_warnings();
+			hide_rejected_candidates(undecided, [](const std::string& m) {
+				LOG_DEBUG << "Intersection without a verdict beside a "
+					"nonempty one: " << m;
+			});
+			r.append(std::move(undecided));
+			return r.with_assert_check_value(true);
+		}
+		if (undecided.has_error()) {
+			r.append(std::move(undecided));
+			return r;
+		}
+		return r.with_assert_check_value(false);
 	});
 }
 

@@ -448,6 +448,13 @@ struct api {
 	 */
 	static void set_ltl_window_max_paths(size_t n);
 	/**
+	 * @brief Most intersections a program-set expression with a union is
+	 * decided as, one by one (`program_set_max_disjuncts_param`); past it
+	 * the expression is decided as one specification. Default 64,
+	 * 0 = never split.
+	 */
+	static void set_program_set_max_disjuncts(size_t n);
+	/**
 	 * @brief Cap on the observation props whose impossible joint values the
 	 * synthesis skeleton assumes away (`ltl_max_observations_param`); at
 	 * most 30, and 0 means 30. Default 8.
@@ -633,6 +640,9 @@ struct api {
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_window_max_paths();
+	/// The most intersections a program-set union is decided as
+	/// (default 64, 0 = never split).
+	static size_t get_program_set_max_disjuncts();
 	/// The effective observation prop cap (default 8,
 	/// always in 1..30: 0 reads as 30).
 	static size_t get_ltl_max_observations();
