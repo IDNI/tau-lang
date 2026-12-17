@@ -1670,6 +1670,48 @@ tref commute_quantifiers_over_time(tref fm) {
 	return post_order<node>(fm).apply_unique(step, visit);
 }
 
+// A definition as its head and body: the definitions a formula states and
+// those registered.
+template <NodeType node>
+using call_definitions = std::vector<std::pair<tref, tref>>;
+
+// The definitions @p fm states (a specification) and the registered ones.
+template <NodeType node>
+static call_definitions<node> definitions_of_calls(tref fm) {
+	using tau = tree<node>;
+	call_definitions<node> out;
+	if (tau::get(fm).find_top(is<node, tau::ref>) == nullptr) return out;
+	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
+		if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>); h)
+			out.emplace_back(h, tau::get(d)[1].get());
+	for (const auto& rule :
+		definitions<node>::instance().get_sym_defs())
+			if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
+				out.emplace_back(h, rule.second->get());
+	return out;
+}
+
+// Whether @p c calls, directly or through another definition of @p defs, a
+// definition whose body holds a future temporal operator.
+template <NodeType node>
+static bool calls_future_definition(tref c, const call_definitions<node>& defs)
+{
+	using tau = tree<node>;
+	trefs parts{ c };
+	for (size_t i = 0; i < parts.size(); ++i)
+		for (tref call : tau::get(parts[i]).select_all(is<node, tau::ref>))
+			for (const auto& [head, body] : defs) {
+				// as the api matches a call to its definition
+				if (!defines_call(get_rr_sig<node>(head),
+					get_rr_sig<node>(call))) continue;
+				if (std::ranges::find(parts, body) == parts.end())
+					parts.push_back(body);
+			}
+	return std::ranges::any_of(parts, [](tref p) {
+		return tau::get(p).find_top(is_future_temporal_quantifier<node>)
+			!= nullptr; });
+}
+
 // If a temporal quantifier is found, all other parts of the formula
 // also have to be in the scope of a temporal quantifier.
 //
@@ -1699,6 +1741,17 @@ result<bool> missing_temp_quants(tref fm) {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
 		return r.with_value(false);
+	// Beside a future operator, a call of a definition whose body holds one
+	// (calls_future_definition) carries its own scope: the scoping step
+	// leaves its conjunct as written (always_of_bare_conjuncts_with), since
+	// an `always` around it would turn that `F` into `G F`. Such a call is
+	// scoped as a temporal quantifier is; any other part of its conjunct
+	// still needs a scope, and a call of any other definition is an atom.
+	const call_definitions<node> defs = definitions_of_calls<node>(fm);
+	auto scoped_call = [&defs](tref n) {
+		return is<node>(n, tau::wff_ref)
+			&& calls_future_definition<node>(n, defs);
+	};
 	fm = scope_bare_conjuncts_for_check<node>(fm);
 	fm = commute_quantifiers_over_time<node>(fm);
 	if (tau::get(fm).find_top(is_finite_quantifier_over_time<node>)) {
@@ -1733,8 +1786,13 @@ result<bool> missing_temp_quants(tref fm) {
 		for (tref c : invariant ? get_cnf_wff_clauses<node>(f) : trefs{ f }) {
 			if (invariant && !tau::get(c).find_top(is_temporal_quantifier<node>))
 				continue;
-			if (tref a = tau::get(c).find_top_until(atom,
-				is_temporal_quantifier<node>); a) {
+			// as written without a future operator, the scoping step
+			// leaves the formula as it is: a call there is an atom
+			auto scoped = [&](tref n) {
+				return is_temporal_quantifier<node>(n)
+					|| (!invariant && scoped_call(n));
+			};
+			if (tref a = tau::get(c).find_top_until(atom, scoped); a) {
 				r.warning("the formula must be scoped by a temporal quantifier",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(a))}});
@@ -1926,48 +1984,6 @@ bool is_future_temporal_quantifier(tref n) {
 	return is_temporal_quantifier<node>(n)
 		&& !tau::get(n).is(tau::wff_since)
 		&& !tau::get(n).is(tau::wff_trigger);
-}
-
-// A definition as its head and body: the definitions a formula states and
-// those registered.
-template <NodeType node>
-using call_definitions = std::vector<std::pair<tref, tref>>;
-
-// The definitions @p fm states (a specification) and the registered ones.
-template <NodeType node>
-static call_definitions<node> definitions_of_calls(tref fm) {
-	using tau = tree<node>;
-	call_definitions<node> out;
-	if (tau::get(fm).find_top(is<node, tau::ref>) == nullptr) return out;
-	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
-		if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>); h)
-			out.emplace_back(h, tau::get(d)[1].get());
-	for (const auto& rule :
-		definitions<node>::instance().get_sym_defs())
-			if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
-				out.emplace_back(h, rule.second->get());
-	return out;
-}
-
-// Whether @p c calls, directly or through another definition of @p defs, a
-// definition whose body holds a future temporal operator.
-template <NodeType node>
-static bool calls_future_definition(tref c, const call_definitions<node>& defs)
-{
-	using tau = tree<node>;
-	trefs parts{ c };
-	for (size_t i = 0; i < parts.size(); ++i)
-		for (tref call : tau::get(parts[i]).select_all(is<node, tau::ref>))
-			for (const auto& [head, body] : defs) {
-				// as the api matches a call to its definition
-				if (!defines_call(get_rr_sig<node>(head),
-					get_rr_sig<node>(call))) continue;
-				if (std::ranges::find(parts, body) == parts.end())
-					parts.push_back(body);
-			}
-	return std::ranges::any_of(parts, [](tref p) {
-		return tau::get(p).find_top(is_future_temporal_quantifier<node>)
-			!= nullptr; });
 }
 
 // always_of_bare_conjuncts, leaving a conjunct as written when it calls a
