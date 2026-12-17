@@ -192,6 +192,42 @@ inline void export_strategy(report& rep, const std::string& hoa,
 	}
 }
 
+// A decision exports the strategy of its verdict, not every strategy it
+// tried: the abstract strategy of the skeleton is checked against the data
+// afterwards, and a refinement that blocks what the data refuses may end
+// UNREALIZABLE, with the strategy first exported refuted. Within a
+// decision (strategy_export_scope) call_ltlsynt keeps the strategies it
+// would export, in order, and the decision exports them when its verdict
+// is REALIZABLE; any other end drops them. A call outside a decision
+// exports at once.
+inline thread_local std::vector<std::string> ltl_pending_strategy_exports;
+inline thread_local size_t ltl_strategy_export_depth = 0;
+
+struct strategy_export_scope {
+	const size_t mark = ltl_pending_strategy_exports.size();
+	bool committed = false;
+	strategy_export_scope() { ++ltl_strategy_export_depth; }
+	~strategy_export_scope() {
+		--ltl_strategy_export_depth;
+		auto& pending = ltl_pending_strategy_exports;
+		if (!committed && pending.size() > mark)
+			pending.erase(pending.begin() + mark, pending.end());
+	}
+	strategy_export_scope(const strategy_export_scope&) = delete;
+	strategy_export_scope& operator=(const strategy_export_scope&) = delete;
+
+	// The verdict is REALIZABLE. An inner decision (a part of a
+	// conjunction) leaves its strategies to the decision around it, whose
+	// verdict may still be a loss.
+	void commit(report& rep) {
+		committed = true;
+		if (ltl_strategy_export_depth != 1) return;
+		auto pending = std::move(ltl_pending_strategy_exports);
+		ltl_pending_strategy_exports.clear();
+		for (const auto& hoa : pending) export_strategy(rep, hoa, 0);
+	}
+};
+
 // ── strategy size ───────────────────────────────────────────────────────
 
 // The last strategy parse_hoa read. The strategy a verdict sizes
@@ -333,7 +369,11 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 
 	TAU_TRY_VOID(bound_strategy(verdict.hoa, ltl_formula, input_props,
 		output_props, timeout_sec));
-	export_strategy(r.report(), verdict.hoa, timeout_sec);
+	if (ltl_strategy_export_depth == 0)
+		export_strategy(r.report(), verdict.hoa, timeout_sec);
+	else if (ltl_decision_output_on && (!ltl_export_strategy_param.empty()
+		|| !ltl_export_strategy_file_param.empty()))
+			ltl_pending_strategy_exports.push_back(verdict.hoa);
 
 	if (auto pos = verdict.hoa.find("States:"); pos != std::string::npos) {
 		auto eol = verdict.hoa.find('\n', pos);
