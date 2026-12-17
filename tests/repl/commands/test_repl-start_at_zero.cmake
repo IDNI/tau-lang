@@ -516,3 +516,21 @@ add_multiline_repl_test(start_at_zero-revision_keeps_the_update_frame
 	"Updated specification \\([0-9]+ chars\\): [^\n]*o1\\[t\\]:bv\\[2\\] (!=|>) 0[^\n]*\n.*o1\\[4\\] := [123]\n"
 	STDIN "run 5 steps G([t > 0] -> (u[t] = i1[t] && o1[t]:bv[2] = o2[t-1]:bv[2])) .\\nF.\\nG(o1[t]:bv[2] > 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[t-1\\]:bv\\[2\\] (!=|>) 0|o1\\[4\\] := 0|no update was performed")
+
+# ── always statements in two clauses of a disjunction ───────────────────────
+
+# Each always statement starts at step 0 in its own clause. The first clause
+# asks o1 = 0 at every step and o1 != 0 at some step; the second asks
+# o2 = 0 from step 0 on (its step 0 reads o2 before step 0) and o2 != 0 at
+# some step. Both contradict themselves whatever value the read before
+# step 0 takes: F.
+set(_two_clauses "((G o1[t]:sbf = 0) && (F (o1[t]:sbf != 0 && o3[t]:sbf = 0))) || ((G o2[t-1]:sbf = 0) && (F o2[t]:sbf != 0))")
+add_repl_test(start_at_zero-always_statements_in_two_clauses
+	"sat ${_two_clauses}"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror")
+# its conjunctive normal form, taken from the history, reads back: refused,
+# never decided as one statement over both clauses
+add_repl_test(start_at_zero-always_statements_in_two_clauses_cnf_refused
+	"cnf ${_two_clauses} . sat %"
+	"${_derived_refused}"
+	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
