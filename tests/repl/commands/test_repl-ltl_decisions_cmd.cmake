@@ -525,3 +525,15 @@ foreach(_form sat realizable valid)
 			REQUIRES ltlsynt bv)
 	endforeach()
 endforeach()
+
+# A negated order atom is the reversed one only between two points. A qlt
+# constant of several points is compared point by point, so
+# `o !<= {[0,2]} && {[0,2]} !<= o` says 0 < o < 2 and holds at o = 1: the two
+# atoms are not opposite strict edges of the order graph.
+add_repl_test(ltl_decisions-qlt_negated_set_order_both_sides
+	"realizable G F (o1[t]:qlt !<= {[0,2]}:qlt && {[0,2]}:qlt !<= o1[t]:qlt)"
+	": T" REQUIRES ltlsynt)
+# between two points the order is total and the reversal stays
+add_repl_test(ltl_decisions-qlt_negated_point_order_still_contradicts
+	"realizable G F (o1[t]:qlt !<= {1}:qlt && {1}:qlt !<= o1[t]:qlt)"
+	": F" REQUIRES ltlsynt)
