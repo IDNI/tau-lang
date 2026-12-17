@@ -6,6 +6,7 @@
 
 #include "boolean_algebras/bv/bv_ba.h"
 #include "boolean_algebras/bv/heuristics/bv_predicate_blasting.h"
+#include "reset_hooks.h"
 
 
 // A bitvector variable and a constant of width `w`.
@@ -331,6 +332,23 @@ TEST_SUITE("bitblasting") {
 				return fm.value();
 			}, [&](size_t a, size_t c) { return c == a % d; });
 		}
+	}
+
+	// api::reset empties the per-width rule caches (memory only, so the
+	// cost is not measurable here): the rules are rebuilt on next use and
+	// decide the same.
+	TEST_CASE("bvlt_rules and bvneq_rules are rebuilt after a reset") {
+		CHECK( bvlt_rules<node_t>(2).size() == 2 );
+		CHECK( bvneq_rules<node_t>(2).size() == 2 );
+		run_reset_hooks();
+		CHECK( bvlt_rules<node_t>(2).size() == 2 );
+		CHECK( bvneq_rules<node_t>(2).size() == 2 );
+		auto rule = bvlt_rule<node_t>(2);
+		REQUIRE( rule.has_value() );
+		check_binary_2bit([&](tref x, tref y) {
+			return apply_rules({ rule.value() },
+				make_bvlt_call_from_index<node_t>(x, y, 1));
+		}, [](size_t a, size_t b) { return a < b; });
 	}
 
 	TEST_CASE("bvneq_rule") {
