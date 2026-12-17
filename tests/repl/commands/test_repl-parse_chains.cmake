@@ -49,3 +49,24 @@ add_repl_test(parse_chains-mixed_connectives
 add_repl_test(parse_chains-short_chain_control
 	"sat x:sbf = 0 && x:sbf != 0 && x:sbf = 0" "%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T")
+
+# A formula nested 20000 deep overflowed the stack in the parser's shaping
+# of the parse tree (a stack frame per level), before Tau read it. A parse
+# tree deeper than parse_tree_max_depth (10000 levels; `!(...)` is four) is
+# refused before it is shaped. The line is too long for a Windows command
+# line.
+if(NOT CMAKE_HOST_WIN32)
+	string(REPEAT "!(" 20000 _deep_negs_open)
+	string(REPEAT ")" 20000 _deep_negs_close)
+	add_repl_test(parse_chains-nesting_20000_deep_refused
+		"n ${_deep_negs_open}x = 0${_deep_negs_close}"
+		"nested too deeply to be read" NO_TRACE
+		FAIL_REGEX "%1: |core dumped|Segmentation fault" TIMEOUT 180)
+endif()
+# control: 1000 levels are read and answered
+string(REPEAT "!(" 1000 _negs_open)
+string(REPEAT ")" 1000 _negs_close)
+add_repl_test(parse_chains-nesting_1000_deep_answered
+	"n ${_negs_open}x = 0${_negs_close}"
+	"%1: x = 0[\r\n]" NO_TRACE
+	FAIL_REGEX "nested too deeply|core dumped|Segmentation fault" TIMEOUT 120)

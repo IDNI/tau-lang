@@ -508,7 +508,12 @@ std::pair<bool, std::string> tau_spec<node>::parse_(
 	if (result.found) {
 		TAU_LOG_DEBUG << "Part " << part << " parsed";
 		eof_msg_ = {}; // clear eof
-		parsed_[part] = result.get_shaped_tree2();
+		// a part nested deeper than the parser shapes within the stack
+		// is refused
+		const std::optional<tref> shaped =
+			shaped_tree_within_depth<tau_parser>(result);
+		if (!shaped) return { false, parse_tree_too_deep_message() };
+		parsed_[part] = *shaped;
 		if (!parsed_[part]) { // this should not happen
 			DBG(assert(parsed_[part] != nullptr);)
 			return { false, "Invalid parse tree" };
