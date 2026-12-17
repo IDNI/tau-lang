@@ -3,7 +3,7 @@
 /**
  * @file ltl_aba_limits.h
  * @brief Runtime limits of the LTL(ABA) synthesis game machinery that the
- * game headers (algorithm_d_game.h) need before ltl_aba.h is complete.
+ * game header (ltl_synth_game.h) needs before ltl_aba.h is complete.
  *
  * Every limit here is a runtime parameter by policy (CLI flag, REPL `set`,
  * `api::set_*`), never a header constant; ltl_aba.h documents the surface.
