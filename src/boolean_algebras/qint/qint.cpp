@@ -294,10 +294,9 @@ result<qint> qint_eval_parse_tree(
 	}
 
 	case type::qint_union: {
-		// The grammar nests a union to the right, once per piece. Walk
-		// the chain here instead of recursing on it: the depth is the
-		// literal's, and a union per level would copy the tail each time.
-		// qint_union children = [interval, qint]
+		// qint_union children = [interval, ..., interval, qint_last]: the
+		// grammar lists the pieces of a union, the last one any literal
+		// but a union.
 		std::map<qint_rational, qint_rational> merged;
 		auto add = [&merged](const qint& q) {
 			for (auto& [lo, hi] : q.intervals) {
@@ -305,23 +304,18 @@ result<qint> qint_eval_parse_tree(
 				if (!fresh) it->second = std::max(it->second, hi);
 			}
 		};
-		auto cur = n;
-		while (true) {
+		auto children = (n | tt::children)();
+		if (children.size() < 2)
+			return r.with_error(code::parse_error,
+				"qint union needs two operands");
+		for (size_t i = 0; i + 1 < children.size(); ++i) {
 			poll_limits();
-			auto children = (cur | tt::children)();
-			if (children.size() < 2)
-				return r.with_error(code::parse_error,
-					"qint union needs two operands");
-			TAU_TRY(auto piece, qint_eval_interval(children[0]));
+			TAU_TRY(auto piece, qint_eval_interval(children[i]));
 			add(piece);
-			auto next = children[1] | tt::only_child;
-			if ((next | tt::nonterminal) != type::qint_union) {
-				TAU_TRY(auto last, qint_eval_parse_tree(children[1]));
-				add(last);
-				break;
-			}
-			cur = next;
 		}
+		poll_limits();
+		TAU_TRY(auto last, qint_eval_parse_tree(children.back()));
+		add(last);
 		return r.with_value(qint::normalize_map(std::move(merged)));
 	}
 
