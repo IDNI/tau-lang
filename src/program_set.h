@@ -161,8 +161,11 @@ result<void> program_set_as_specification(tref term);
  * unrealizable, unrealizable_core, ltl, run or gen.
  * @return The formula or @p term, or an error naming the first subterm
  * that is no Boolean combination of tau constants, a definition call
- * that no definition answers, or a type error when the term joins a set
- * of programs and a constant of type tau.
+ * that no definition answers, a read of the formula at a fixed step before
+ * step 0 (the decision and the run are anchored at step 0, as the formula
+ * written in its place is; a constant compared inside the formula keeps
+ * its own reading), or a type error when the term joins a set of programs
+ * and a constant of type tau.
  */
 template <NodeType node>
 result<tref> formula_of_tau_term(tref term);
