@@ -1323,7 +1323,11 @@ bool reads_stream_at_relative_time(tref term);
  *   temporal operator, which binds the time anew.
  * - A reference (`k()`, `k(y)`) counts as such a read. Its definition is
  *   not known here, since a known one is expanded first, and may be given
- *   later as a read at the current step (`k() := o1[t]`).
+ *   later as a read at the current step (`k() := o1[t]`). For the same
+ *   reason var inside a predicate call of the scope (`k(x)`) counts as
+ *   under a temporal operator: a later `k(y) := G(o1[t] = y)` reads it at
+ *   every step from the current one on. A function call (`h(x) = 0`) does
+ *   not, since a function body is a term read at the step of the call.
  * - A read of a stream at a fixed step (`i1[1]`) has one value at every
  *   step of a path, so it may go under `G`, `F`, `U` and the like. Under a
  *   path quantifier (`A`, `E`) it is read on the other paths from the
