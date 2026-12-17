@@ -312,12 +312,17 @@ struct formula_regions {
 			: tau::build_wff_all(fresh, body, false);
 	}
 
-	// The truth of the closed formula `q`, when decided.
+	// The truth of the closed formula `q`, when decided. The cause of a
+	// failed decision (a refusal, a translation error) goes to `rep`, so
+	// the regions it fails report it rather than an undecided game.
 	std::optional<bool> decide(tref q) {
 		const auto& t = tau::get(q);
 		if (t.equals_T()) return true;
 		if (t.equals_F()) return false;
-		return pack_decide_closed<node>(*closed_type, q);
+		auto v = pack_decide_closed<node>(*closed_type, q);
+		if (v.has_value()) return v.value();
+		rep.append(std::move(v).report());
+		return std::nullopt;
 	}
 	// The region operations data_game_solver calls: every position, none,
 	// intersection, union and difference, each result normalized.
@@ -891,7 +896,11 @@ static std::optional<bool> decide_closed_formula(tref q, report& rep) {
 		tid = t;
 	}
 	if (!tid || !pack_type_decides_closed<node>(*tid)) return std::nullopt;
-	return pack_decide_closed<node>(*tid, q);
+	// the cause of a failed decision goes to `rep` for the caller to report
+	auto v = pack_decide_closed<node>(*tid, q);
+	if (v.has_value()) return v.value();
+	rep.append(std::move(v).report());
+	return std::nullopt;
 }
 
 // The condition of the class `f`, a conjunction of comparisons over the
@@ -4409,14 +4418,23 @@ protected:
 		if (t.equals_T()) return true;
 		if (t.equals_F()) return false;
 		if (!t.get_free_vars().empty()) return std::nullopt;
-		if (auto v = pack_decide_closed<node>(closed_type, q)) return v;
-		if (t.find_top(is_quantifier<node>)) return std::nullopt;
+		auto v = pack_decide_closed<node>(closed_type, q);
+		if (v.has_value() && v.value()) return v.value();
+		// The cause of a failed decision (a refusal, a translation error)
+		// is reported unless the normalizer decides the question instead.
+		report why;
+		if (!v.has_value()) why = std::move(v).report();
+		if (t.find_top(is_quantifier<node>)) {
+			rep.append(std::move(why));
+			return std::nullopt;
+		}
 		auto n = normalize_non_temp<node>(q);
 		std::optional<bool> out;
 		if (n.has_value() && n.value()) {
 			if (tau::get(n.value()).equals_T()) out = true;
 			else if (tau::get(n.value()).equals_F()) out = false;
 		}
+		if (!out) rep.append(std::move(why));
 		rep.append(std::move(n).report());
 		return out;
 	}

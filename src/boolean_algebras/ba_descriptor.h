@@ -295,13 +295,15 @@ concept ba_has_modular_bits = ba_has_descriptor_v<Node, BA>
 
 /// decide_closed decides a closed formula over the type whatever its
 /// quantifier prefix, with no quantifier eliminated first: true when it
-/// holds, false when not, nullopt when undecided (the formula untranslatable,
-/// the decision out of budget).
+/// holds, false when not, nullopt when undecided (the formula not the
+/// owner's, the decision out of budget). A failure that has a cause (a
+/// refusal, a translation error) is the result's error, so the caller can
+/// report it rather than an undecided answer.
 template <typename Node, typename BA>
 concept ba_has_closed_decision = ba_has_descriptor_v<Node, BA>
 	&& requires(tref f) {
 		{ ba_descriptor<BA, Node>::decide_closed(f) }
-			-> std::convertible_to<std::optional<bool>>; };
+			-> std::same_as<result<std::optional<bool>>>; };
 
 /// decides_closed_across_types (a static constexpr bool, true): decide_closed
 /// also decides a closed formula whose variables and streams are of several

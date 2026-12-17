@@ -7,6 +7,8 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <sstream>
+
 namespace {
 size_t tid(tref type_tree) { return ba_types<node_t>::id(type_tree); }
 
@@ -151,8 +153,9 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 	}
 	TEST_CASE("pack_type_decides_closed / pack_decide_closed") {
 		CHECK_FALSE(pack_type_decides_closed<node_t>(size_t{0}));
+		// no owner: undecided, and no error
 		CHECK(pack_decide_closed<node_t>(size_t{0}, tree<node_t>::_T())
-			== std::nullopt);
+			.value_or(true) == std::nullopt);
 #ifdef TAU_PACK_HAS_BA_BV
 		using tau = tree<node_t>;
 		const size_t bv8 = ba_descriptor<bv, node_t>::type_id_for(8);
@@ -163,12 +166,52 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 			REQUIRE(f != nullptr);
 			return pack_decide_closed<node_t>(bv8, f);
 		};
-		CHECK(closed("all x:bv[8] ex y:bv[8] x * y = x")
+		// an error reads as undecided here, which no check below accepts
+		auto truth = [&](const char* src) {
+			return closed(src).value_or(std::nullopt);
+		};
+		CHECK(truth("all x:bv[8] ex y:bv[8] x * y = x")
 			== std::optional<bool>{ true });
-		CHECK(closed("ex x:bv[8] all y:bv[8] x + y = y")
+		CHECK(truth("ex x:bv[8] all y:bv[8] x + y = y")
 			== std::optional<bool>{ true });
-		CHECK(closed("ex x:bv[8] all y:bv[8] x * y = {1}:bv[8]")
+		CHECK(truth("ex x:bv[8] all y:bv[8] x * y = {1}:bv[8]")
 			== std::optional<bool>{ false });
+		// A closed decision that fails has a cause, and the caller (the
+		// data game's regions, the interpreter) must be able to report it:
+		// a widening refusal is the result's error, not an undecided
+		// answer. The product of two bv[8] needs 16 bits, past a cap of 12.
+		const char* product = "ex o:bv[8] ex x:bv[8] ex y:bv[8] "
+			"ex z:bv[8] o = min(x * y, z)";
+		// restores the widening options even when a REQUIRE unwinds
+		struct widening_scope {
+			bool widening = bv_widening;
+			size_t max_width = bv_max_width;
+			explicit widening_scope(size_t cap) {
+				bv_widening = true;
+				bv_max_width = cap;
+			}
+			~widening_scope() {
+				bv_widening = widening;
+				bv_max_width = max_width;
+			}
+		};
+		{
+			widening_scope scope(12);
+			auto refused = closed(product);
+			CHECK_FALSE(refused.has_value());
+			CHECK(refused.has_error());
+			std::ostringstream why;
+			refused.print(why);
+			CHECK(why.str().find("exceeds") != std::string::npos);
+		}
+		// the same question under the widest type's cap is decided
+		{
+			widening_scope scope(bv_max_width);
+			auto decided = closed(product);
+			CHECK_FALSE(decided.has_error());
+			CHECK(std::move(decided).value_or(std::nullopt)
+				== std::optional<bool>{ true });
+		}
 #endif
 #ifdef TAU_PACK_HAS_BA_SBF
 		const size_t sbf_id = tid(ba_descriptor<sbf_ba, node_t>::type_tree());

@@ -250,7 +250,8 @@ TEST_SUITE("folds over an owner without the capability") {
 		const size_t sid = ba_types<N>::id(
 			ba_descriptor<sbf_ba, N>::type_tree());
 		CHECK_FALSE( pack_term_is_blasteable<N>(sid, nullptr) );
-		CHECK_FALSE( pack_decide_closed<N>(sid, nullptr).has_value() );
+		CHECK( pack_decide_closed<N>(sid, nullptr).value_or(true)
+			== std::nullopt );
 		CHECK_FALSE( pack_decide_ground<N>(sid, nullptr).has_value() );
 		CHECK_FALSE( pack_modular_value<N>(sid, nullptr).has_value() );
 		CHECK_FALSE( pack_dense_order_compare<N>(sid, nullptr, nullptr)
