@@ -2102,7 +2102,17 @@ forward shift too. `run` follows infinite traces only: under
 start for that reason; a `run` with `ltl-semantics infinite` in force
 reads its formula as a decision over infinite traces does, also a
 history entry stored under finite semantics. A formula that reads back beside a capture is
-refused.
+refused. A Boolean combination of constants of type tau that a decision or
+a run takes as its specification (`realizable { always o1[t] = i1[t] }:tau`)
+is the formula of its constants, which each keeps as it was read, with its
+reads ahead already moved back, not as it was typed. Over infinite traces
+such a term is refused when that formula reads ahead or back (`x[t+k]` or
+`x[t-k]`) and holds no `A`, `E` or `-`: the start at step 0 cannot tell a
+read back typed in the constant from a read ahead moved back, and the
+older start could give another verdict. Write the formula itself instead.
+A set of programs `{ {S}:tau }` keeps the start of each of its sets (see
+[Program-level combination of
+specifications](#program-level-combination-of-specifications)).
 
 ### Known LTL limitations
 
@@ -2548,7 +2558,10 @@ The one specification
 is not empty: its always part has one start, step 1 (see the rules of the
 warm-up under [Lookback initialization](#lookback-initialization)). The
 conjunction of the two formulas, `{ always o1[t] = o1[t-1] }:tau &
-{ always (i1[t] = 1 || [t > 0]) }:tau`, is today that one specification. Every
+{ always (i1[t] = 1 || [t > 0]) }:tau`, is the formula of that one
+specification, which a decision or a run over infinite traces refuses as
+a specification, since it reads back (see
+[Lookback initialization](#lookback-initialization)). Every
 complement of a set over inputs adds one atom per input stream to the
 formula `ltlsynt` decides, and a union adds one, so the game grows with each
 of them: a union of eight complements of a copier already takes `ltlsynt`

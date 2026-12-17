@@ -162,7 +162,10 @@ result<void> program_set_as_specification(tref term);
  * @return The formula or @p term, or an error naming the first subterm
  * that is no Boolean combination of tau constants, a definition call
  * that no definition answers, or a type error when the term joins a set
- * of programs and a constant of type tau.
+ * of programs and a constant of type tau. Over infinite traces, where
+ * every statement starts at step 0, a formula that reads ahead or back and
+ * holds no A, E or `-` is refused: the constants keep their formulas with
+ * the reads ahead moved back, not as typed.
  */
 template <NodeType node>
 result<tref> formula_of_tau_term(tref term);

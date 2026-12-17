@@ -70,14 +70,21 @@ program_set_verdict(lookback_of_two_beside_complement_broken_by_step_1
 # with the same statements has one warm-up
 program_set_verdict(lookback_beside_positive_literal_asked_at_step_0
 	"realizable { { always o1[t]:sbf = o1[t-1]:sbf }:tau } & { { always (i1[t]:sbf = 1 || [t > 0]) }:tau }" F)
-# The decision starts the always parts of one specification one step in, at
-# the lookback of o1[t-1], and answers T. The program of that T, as `run`
-# makes it, starts `always (i1[t] = 1 || [t > 0])` with that always part,
-# so the self-check keeps the T. The start-at-zero cutover replaces the case
-# with ones that answer F.
-add_repl_test(program_set-one_literal_spelling_keeps_one_warm_up
+# Every statement of a specification starts at step 0. The one specification
+# as a term of type tau reads back, and its constant keeps the formula as it
+# was read, not as it was typed: over infinite traces the term is refused.
+# The older start answered T there, starting both always statements one step
+# in. Written as a formula with the read guarded, it is decided from step 0:
+# `always (i1[t] = 1 || [t > 0])` asks i1[0] = 1, which no program forces.
+add_repl_test(program_set-one_literal_spelling_refused_at_step_0
 	"realizable { (always o1[t]:sbf = o1[t-1]:sbf) && (always (i1[t]:sbf = 1 || [t > 0])) }:tau"
-	": T\n" NO_TRACE FAIL_REGEX "contradicts itself|ssert|Segmentation|Aborted"
+	"formula reads ahead or back is not decided" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-one_formula_asked_at_step_0
+	"realizable (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always (i1[t]:sbf = 1 || [t > 0]))"
+	": F\n" NO_TRACE
+	FAIL_REGEX ": T\n|not supported|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt sbf)
 # The equalities read the intersection of two plain constants over an input
 # as `realizable` does, not as their one conjunction

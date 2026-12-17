@@ -988,6 +988,31 @@ result<tref> formula_of_tau_term(tref term) {
 				tau::get(term).to_str())}});
 	TAU_TRY(tref f, program_set_detail::formula_of_term<node>(term));
 	LOG_DEBUG << "Term of type tau read as its formula: " << LOG_FM(f);
+	// Over infinite traces every statement of a specification a decision
+	// or a run takes starts at step 0 (start_at_step_zero). A constant of
+	// type tau keeps its formula as it was read, with its reads ahead
+	// already moved back, and not as it was typed: the start at step 0
+	// cannot tell a read back it holds from a read ahead moved back, and
+	// the older start, each clause at its deepest lookback, can give a
+	// verdict the start at step 0 does not. Such a formula is refused,
+	// unless it holds A, E or `-` and keeps the older start, as a formula
+	// written in its place does. Its definitions are applied already.
+	const auto& ft = tau::get(f);
+	if (!ltl_finite_routing()
+		&& ft.find_top([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::shift) || t.is(tau::fwd_shift); })
+		&& !ft.find_top([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::wff_A) || t.is(tau::wff_E)
+				|| t.is(tau::wff_semantic_neg); }))
+		return r.with_error(code::unsupported_operation, "a constant of "
+			"type tau whose formula reads ahead or back is not decided "
+			"or run as a specification over infinite traces, where every "
+			"statement starts at step 0: the constant keeps its formula "
+			"with its reads ahead moved back, not as it was typed; write "
+			"the formula itself", {{label::value, truncate_for_message(
+				tau::get(term).to_str())}});
 	return r.with_value(f);
 }
 
