@@ -748,9 +748,9 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// effect both share is that unknown console streams named by @p psi get
 	/// registered in the io_context during stream collection. A file
 	/// output that @p psi names is opened, and so emptied, only when
-	/// update(psi) commits: the dry run leaves the file as it was (a
-	/// remapped stream, interpreter_options::output_remaps, is rebuilt as
-	/// before). Non-const because the dry run copies the output_partition
+	/// update(psi) commits: the dry run leaves the file as it was, also
+	/// for a remapped file writer (interpreter_options::output_remaps);
+	/// another remapped stream is rebuilt as before. Non-const because the dry run copies the output_partition
 	/// union-find.
 	/// @param psi Normalized update formula; null is trivially accepted.
 	/// @return The verdict; the report carries the rejection reason, and
@@ -1367,8 +1367,9 @@ private:
 	/// @brief Build the output stream map for @p current_outputs; see
 	/// build_inputs for the continuity/side-effect contract.
 	/// A new output file is refused when an input of the run reads it:
-	/// one in input_stream_sources, or, for an update, one of the
-	/// candidate's own inputs @p candidate_inputs, not yet opened.
+	/// one in input_stream_sources, or, for an update, one the
+	/// candidate's own inputs read: @p candidate_inputs, the sources
+	/// build_inputs gave them (a remapped file reader by its file).
 	result<bool> build_outputs(const subtree_map<node, size_t>& current_outputs,
 		const output_streams<node>& previous_outputs,
 		const subtree_map<node, size_t>& previous_sources,
