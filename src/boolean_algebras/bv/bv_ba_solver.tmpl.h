@@ -1857,6 +1857,11 @@ static result<std::optional<solution<node>>> solve_bv_model(const tref form,
 				alternating, *maximum, *model)
 			: bv_tighten_model_in_order<node>(expr.value(), free_vars,
 				alternating, *maximum, *model, order);
+		// As for the model above: a step stopped by a time limit has
+		// recorded that limit, which the unit of work answers with, and
+		// is no undecided search.
+		if (!tightened && !time_budget_exhausted().empty())
+			return r.with_value(std::nullopt);
 		if (!tightened)
 			return r.with_error(code::solver_error, messages::bv_extreme_undecided);
 	}
