@@ -5344,33 +5344,11 @@ those conjuncts on its own. The commitment side of a running clause that `update
 `U`, `W`, `S`, `R` or `T` operator is not split: it is kept whole when it stays satisfiable, and
 otherwise replaced by that of `update`.
 
-When the safety interpreter plays an update, the update takes effect in the next step, its step
-0. When no clause of the update has a lookback, a read of a step counted back from the current
-one such as `o1[t-1]` (a read ahead, `o2[t+1]`, counts as one, as it is played as a read back of
-the other streams; a read of a fixed step played before, such as `o1[-1]`, does not), the
-revised specification holds from that step: the clauses it keeps read the steps the run played,
-from its memory or from its history. In `run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`,
-an update `always o4[t]:bv[1] = 1` written to `u` at step 2 is applied from step 3, where both
-`o1[3] != o1[2]` and `o4[3] = 1` hold. Before such a revision is applied it is tested against
-the steps the run played: when a part it rebuilds reads a step the run has no value of (an input
-no step read, or a step older than the ones it keeps), or when, at the step it takes effect at
-or at a later step whose lookback still reaches a step played before it, some input leaves
-every alternative of that part without a solution, given the values played before and whichever
-solutions the revision played since, no update is performed. In
-`run G(u[t] = i1[t]) && G(o1[t]:bv[8] = o1[t-2]:bv[8]) && o1[1]:bv[8] = {1}:bv[8]`, where `o1`
-alternates between 0 and 1, the update `G(o1[t]:bv[8] = {0}:bv[8])` written at step 3 holds at
-step 4, where `o1[2] = 0` was played, but asks `o1[3] = 0` at step 5, while `o1[3] = 1` was
-played: no update is performed, and `o1` keeps alternating.
-
-Otherwise the new specification starts in the next step as if it was started at time step 0
-shifted to the correct time step to match the overall history: when a clause of the update has
-a lookback, when a lookback of the revised specification reaches before step 0, when the run
-is still in a warm-up of its own, when a part the revision rebuilds has a `sometimes` statement or
-an uninterpreted constant, or its executable form holds a fixed step (the flags of a goal or of a
-time constraint start at one), and when the run plays a strategy with state. This means, in
-particular, that streams with lookback `k` only become solvable once the specification has
-continued for at least `k` steps. For example, updating a specification in step `s` with
-`o1[t] = i1[t-1]` means that in the next step `o1[s+1]` is unspecified.
+When the safety interpreter plays an update, the new specification starts in the next step
+as if it was started at time step 0 shifted to the correct time step to match the overall
+history. This means, in particular, that streams with lookback `k` only become solvable once the
+specification has continued for at least `k` steps. For example, updating a specification in
+step `s` with `o1[t] = i1[t-1]` means that in the next step `o1[s+1]` is unspecified.
 To see this, assume we start at step 0. Then `o1[t] = i1[t-1]` will leave `o1[0]` unspecified
 since `i1[-1]` is not defined, since we do not allow defining negative time steps in general. The only
 exception is during pointwise revision in order to allow access to previous stream values,
@@ -5391,14 +5369,14 @@ step 0 as the formula written in its place is, and refuses such a read as a spec
 does, over infinite and finite traces and with `A`, `E` or `-` alike (see
 [Lookback initialization](#lookback-initialization)); so does a set of programs.
 
-A restart applies to the whole revised specification, the parts it keeps from the running one
+The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
 revision, and its current-time conjuncts are not enforced before. The rule of the data game
 applies to a safety revision too: a stream the run never had, input or output, takes the value 0
 before the revision step. In
-`run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update
-`always o4[t]:bv[1] = o4[t-1]:bv[1]` written to `u` at step 3 restarts at step 4. It leaves
-`o1[4]` and `o4[4]` free, and from step 5 on both hold. A time constraint of the revised specification keeps its step in that
+`run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update `always o4[t]:bv[1] = 1`
+written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
+step 5 on both hold. A time constraint of the revised specification keeps its step in that
 warm-up, within the following limits. A warm-up step reads each alternative of a part (see the
 alternatives above) at the first step the revised specification is asked whole at. Where a time
 constraint of the alternative holds at the warm-up step and not at that first step, or the other
