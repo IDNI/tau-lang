@@ -28,6 +28,7 @@
 #include <functional>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
 #include <initializer_list>
 #include <tuple>
@@ -567,6 +568,12 @@ struct
 	 * default-constructed constant when the pool lookup fails.
 	 */
 	constant get_ba_constant() const;
+	/**
+	 * @brief The pooled BA constant of this node, shared instead of
+	 * copied (ba_constants::get_shared); a default-constructed constant
+	 * when the pool lookup fails, as get_ba_constant().
+	 */
+	std::shared_ptr<const constant> get_ba_constant_shared() const;
 	/** @brief Return the BA type id for this node. */
 	size_t get_ba_type() const;
 	/** @brief Return the BA type tree of this node's type id, or the error of the lookup. */
