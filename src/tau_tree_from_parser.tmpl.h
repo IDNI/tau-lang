@@ -232,16 +232,22 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 				{{label::value, truncate_for_message(TAU_TO_STR(c))}});
 			// the mark of a read at t-k or t+k as typed is kept
 			// (tau_ba::written_relative)
-			if (written_relative) value = std::visit([](const auto& v)
-				-> typename node::constant
-			{
-				using T = std::decay_t<decltype(v)>;
-				if constexpr (is_tau_ba_v<T>)
-					return typename node::constant(std::in_place_type<T>,
-						T(v, v.run_update, true));
-				else return typename node::constant(
-					std::in_place_type<T>, v);
-			}, *value);
+			// (a constant is copy constructible but not assignable, so
+			// the marked copy is built first and then emplaced)
+			if (written_relative) {
+				typename node::constant marked = std::visit(
+					[](const auto& v) -> typename node::constant
+				{
+					using T = std::decay_t<decltype(v)>;
+					if constexpr (is_tau_ba_v<T>)
+						return typename node::constant(
+							std::in_place_type<T>,
+							T(v, v.run_update, true));
+					else return typename node::constant(
+						std::in_place_type<T>, v);
+				}, *value);
+				value.emplace(std::move(marked));
+			}
 			changes[c] = tau::get_ba_constant(*value, t.get_ba_type());
 		}
 		if (!changes.empty()) specs[sp] = rewriter::replace<node>(sp, changes);
