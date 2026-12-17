@@ -850,12 +850,13 @@ TEST_SUITE("place_implicit_always") {
 			" || (sometimes o5[t] = 0)") );
 	}
 
-	TEST_CASE("an always over a temporal operator is not merged") {
+	TEST_CASE("an always over a temporal operator is merged with the others") {
 		tref fm = parse_wff_or_fail(
 			"(always o1[t] = 0) && (always sometimes o2[t] = 0)");
 		auto r = place_implicit_always<node_t>(fm);
 		REQUIRE( r.has_value() );
-		CHECK( r.value() == fm );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"always (o1[t] = 0 && sometimes o2[t] = 0)") );
 	}
 
 	TEST_CASE("nothing is placed below a temporal operator") {
