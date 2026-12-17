@@ -319,6 +319,7 @@ set(TAU_CLI_LIMIT_ROWS
 	"ltl_max_game_aps|ltl-max-game-aps||5|ltl-max-game-aps|5"
 	"ltl_mealy_max_states|ltl-mealy-max-states||77|ltl-mealy-max-states|77"
 	"ltl_mealy_max_edges|ltl-mealy-max-edges||99|ltl-mealy-max-edges|99"
+	"program_set_max_disjuncts|program-set-max-disjuncts||9|program-set-max-disjuncts|9"
 	"compile_max_table_edges|compile-max-table-edges||50|compile-max-table-edges|50"
 	"compile_build_timeout|compile-build-timeout||50|compile-build-timeout|50"
 	"bf_dependence_max_nodes|bf-dependence-max-nodes||1000|bf-dependence-max-nodes|1000"

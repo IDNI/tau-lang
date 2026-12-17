@@ -892,6 +892,7 @@ TEST_SUITE("Tau API - runtime limits") {
 			CHECK( seen.insert(l.name).second );
 		for (const char* n : { "ltl_mealy_max_states",
 			"ltl_mealy_max_edges", "compile_max_table_edges",
+			"program_set_max_disjuncts",
 			"ltl_max_observations", "time_limit", "memory_limit",
 			"bf_dependence_max_nodes", "max_blast_reentry_depth",
 			"log_max_nodes" })

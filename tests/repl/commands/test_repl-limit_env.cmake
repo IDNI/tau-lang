@@ -39,6 +39,7 @@ set(TAU_ENV_LIMIT_ROWS
 	"ltl_max_game_aps|TAU_LTL_MAX_GAME_APS|7|ltl-max-game-aps|7|ltl-max-game-aps|9"
 	"ltl_mealy_max_states|TAU_LTL_MEALY_MAX_STATES|7|ltl-mealy-max-states|7|ltl-mealy-max-states|9"
 	"ltl_mealy_max_edges|TAU_LTL_MEALY_MAX_EDGES|7|ltl-mealy-max-edges|7|ltl-mealy-max-edges|9"
+	"program_set_max_disjuncts|TAU_PROGRAM_SET_MAX_DISJUNCTS|7|program-set-max-disjuncts|7|program-set-max-disjuncts|9"
 	"compile_max_table_edges|TAU_COMPILE_MAX_TABLE_EDGES|7|compile-max-table-edges|7|compile-max-table-edges|9"
 	"compile_build_timeout|TAU_COMPILE_BUILD_TIMEOUT|7|compile-build-timeout|7|compile-build-timeout|9"
 	"bf_dependence_max_nodes|TAU_BF_DEPENDENCE_MAX_NODES|7|bf-dependence-max-nodes|7|bf-dependence-max-nodes|9"

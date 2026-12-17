@@ -1542,6 +1542,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
 | `ltl-window-max-paths` | 4096 | Strategy paths the multi-step window oracle examines per check (0 = unlimited). A hit cap gives UNKNOWN. |
+| `program-set-max-disjuncts` | 64 | Intersections a program-set expression with a union is decided as, one by one: `({A}:tau \| {B}:tau) & {C}:tau` is nonempty when `{A}:tau & {C}:tau` or `{B}:tau & {C}:tau` is. An expression with more intersections, or with an uninterpreted constant, is decided as one specification (0 = never split). |
 | `max-consistency-subsets` | 4096 | k-ary consistency subset checks per proposition group in LTL(ABA) synthesis (0 = unlimited). A fired cap keeps a REALIZABLE verdict and turns an UNREALIZABLE one into UNKNOWN. |
 | `max-cover-products` | 256 | Literal products the ABA oracle's mixed-type coverage check may expand (0 = unlimited). Beyond it the syntactic verdict stands. |
 | `ltl-max-observations` | 8 | Observation props whose impossible joint values the synthesis skeleton assumes away, at 3^n feasibility checks. Beyond it nothing is assumed, which leaves the environment moves no data produces. At most 30, and 0 means 30. |
@@ -4961,6 +4962,7 @@ over the variable:
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 |     --ltl-data-fixpoint-rounds | cap the rounds of one data fixpoint (a strategy checked against the data, a data game over formulas); the cap answers UNKNOWN (default 64; at most 4096, 0 = 4096) |
 | -O, --ltl-window-max-paths    | cap the strategy paths the multi-step window oracle examines per check (default 4096; 0 = unlimited) |
+|     --program-set-max-disjuncts | most intersections a program-set expression with a union is decided as, one by one; past it the expression is decided as one specification (default 64; 0 = never split) |
 |     --ltl-max-observations    | cap the observation props whose impossible joint values the synthesis skeleton assumes away (default 8; at most 30, 0 = 30) |
 |     --ltl-mealy-max-states    | most states of the Mealy view a data-game strategy is played through (default 4096; 0 = no view) |
 |     --ltl-mealy-max-edges     | most edges of the Mealy view a data-game strategy is played through (default 65536; 0 = no view) |
@@ -5514,6 +5516,11 @@ fixpoint over formulas need not converge. On the cap the verdict is UNKNOWN.
 * `ltl-window-max-paths`: cap on the strategy paths the multi-step window
 oracle examines per check. 4096 by default. 0 = unlimited. A hit cap also
 answers UNKNOWN.
+
+* `program-set-max-disjuncts`: the most intersections a program-set
+expression with a union is decided as, one by one. 64 by default. An
+expression with more, or with an uninterpreted constant, is decided as one
+specification. 0 = never split.
 
 * `ltl-max-observations`: cap on the observation props whose impossible
 joint values the synthesis skeleton assumes away, at 3^n feasibility checks.
@@ -6397,7 +6404,8 @@ of the data game played on its game (`set_ltl_algorithm`, `set_ltl_propositions`
 `set_ltl_fixed_step_split_max_bits`, `set_ltl_max_game_aps`, `set_ltl_compositional`, `set_ltl_minimize_strategy`,
 `set_ltl_verify_strategy`,
 `set_ltl_guard_max_cubes`,
-`set_ltl_window_max_paths`, `set_ltl_max_observations`,
+`set_ltl_window_max_paths`, `set_program_set_max_disjuncts`,
+`set_ltl_max_observations`,
 `set_ltl_mealy_max_states`, `set_ltl_mealy_max_edges`,
 `set_compile_max_table_edges` and `set_compile_build_timeout`) have no
 counterpart there, and neither has `set_max_blast_reentry_depth`, whose `bv`
