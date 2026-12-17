@@ -115,8 +115,8 @@ tref build_win_formula(
  *   4. Build θ = ψ ∧ G(Win)
  *      (using Win_0 ∧ G(Win → X Win) ≡ G(Win) when Win_0 ⊆ Win)
  *
- * Not applicable when an atom reads an input, Algorithm A's gate rejects the
- * atoms, an atom has no T_3 classification, more than one output variable
+ * Not applicable when an atom reads an input, the T_3 gate
+ * (is_algorithm_a_applicable) rejects the atoms, an atom has no T_3 classification, more than one output variable
  * occurs, or the atom count passes `qlt_t3_encoding_cap_effective()`.
  * Runs `ltlsynt` through Algorithm D.
  *
@@ -155,14 +155,14 @@ result<tref> qlt_semantic_pwr_optimal(tref clause, tref update) {
 		return r.with_value(nullptr);
 	}
 	if (!is_algorithm_a_applicable<node>(atoms)) {
-		LOG_DEBUG << "Optimal semantic revision not applicable: Algorithm "
-			"A rejects the atoms";
+		LOG_DEBUG << "Optimal semantic revision not applicable: the T_3 "
+			"encoding rejects the atoms";
 		return r.with_value(nullptr);
 	}
 
-	// The encoding below is Algorithm A's T_3 encoding, so it needs the two
-	// soundness guards qlt_try_propositional_synthesis applies to that same
-	// encoding, for the same reasons:
+	// The encoding below is the T_3 encoding of Algorithm D, so it needs the
+	// two soundness guards qlt_try_propositional_synthesis applies to that
+	// same encoding, for the same reasons:
 	//
 	//   * an atom some T_3 type does not decide (a named endpoint, a compound
 	//     side when both sides read a stream) gives `qlt_atom_holds_in_type3
@@ -185,7 +185,7 @@ result<tref> qlt_semantic_pwr_optimal(tref clause, tref update) {
 	}
 	if (size_t n_out = count_distinct_output_vars<node>(atoms); n_out > 1) {
 		LOG_DEBUG << "Optimal semantic revision not applicable: " << n_out
-			<< " output variables would share Algorithm A's single Y slot";
+			<< " output variables would share the single Y slot of T_3";
 		return r.with_value(nullptr);
 	}
 

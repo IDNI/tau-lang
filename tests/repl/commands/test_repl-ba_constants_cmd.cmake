@@ -726,7 +726,7 @@ add_repl_test(ba_qlt-interval_bounds_on_two_eventualities_refused
 add_repl_test(ba_qlt-interval_negated_order_refused
 	"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {[0,2]}:qlt))"
 	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
-foreach(_alg A B D)
+foreach(_alg auto D)
 	add_repl_test(ba_qlt-point_bounds_on_two_eventualities_alg_${_alg}
 		"realizable F(i1[t]:qlt <= {1}:qlt) || F(i1[t]:qlt >= {1}:qlt)"
 		"%[0-9]+: T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)

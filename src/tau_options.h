@@ -154,7 +154,8 @@ inline const option_set tau_core_option_set{ {
 		"no effect: the ABA oracle's mixed-type coverage expansion is "
 		"not capped; only the time or memory limit stops it" },
 	{ "ltl-alg", "ltl", std::string("auto"),
-		"omcat synthesis algorithm: A, B, D or auto" },
+		"omcat synthesis algorithm: D or auto; A and B are deprecated and "
+		"have no effect (the default routing decides)" },
 	{ "ltl-hoa-max-states", "ltl", std::size_t{ ltl_hoa_max_states_param },
 		"no effect: a garbled state count of an ltlsynt HOA is one above "
 		"the length of its text" },
@@ -361,8 +362,14 @@ result<void> bind_core_options(options_repository& repo) {
 		max_consistency_subsets_param, hook));
 	TAU_TRY_VOID(repo.bind("max-cover-products", max_cover_products_param,
 		hook));
+	// ltl-alg A and B are deprecated: the same cache hook, plus the
+	// one-time warning when the write named one of them.
+	const option_hook ltl_alg_hook = [] {
+		clear_caches_on_semantic_change<node>();
+		warn_ltl_alg_retired();
+	};
 	TAU_TRY_VOID(repo.bind("ltl-alg", ltl_algorithm_param,
-		ltl_algorithm_codec{}, hook));
+		ltl_algorithm_codec{}, ltl_alg_hook));
 	TAU_TRY_VOID(repo.bind("ltl-hoa-max-states", ltl_hoa_max_states_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-ctl-star-tableau-max-states",

@@ -211,9 +211,9 @@ add_ltl_run_test(qlt_points_goal_between_outputs
 	"o1\\[2\\] := -?[0-9/]+\n.*o2\\[2\\] := -?[0-9/]+"
 	"${QLT_NO_POINT}")
 
-# realizability decided by a strategy over bookkeeping bits, which cannot be
-# played: the run plays one over the data instead
-add_ltl_run_test(qlt_points_bookkeeping_strategy_runs
+# an input-bearing goal: the default path decides it and the run plays its
+# strategy over the data
+add_ltl_run_test(qlt_points_input_goal_strategy_runs
 	"run (G (i1[t]:qlt = i1[t]:qlt)) && (F (i1[t]:qlt > o1[t]:qlt)).\\n{1}\\n{2}\\n{0}\\nq\\nq\\n"
 	"o1\\[0\\] := -?[0-9/]+\n.*o1\\[1\\] := -?[0-9/]+\n.*o1\\[2\\] := -?[0-9/]+"
 	"${QLT_NO_POINT}")
@@ -224,34 +224,41 @@ add_ltl_run_test(qlt_unrealizable_data_game
 	"not executable: it is unrealizable"
 	":= |no strategy was synthesised")
 
-# the algebra's own synthesis proves that no strategy exists
-add_ltl_run_test(qlt_unrealizable_propositional
+# the default path proves that no strategy exists for this input-bearing spec
+add_ltl_run_test(qlt_unrealizable_input_goal
 	"run (G ({0}:qlt < i1[t]:qlt)) && (G (F (({0}:qlt != i1[t]:qlt || {1}:qlt != o1[t]:qlt)))).\\nq\\n"
 	"not executable: it is unrealizable"
 	":= |no strategy was synthesised")
 
-# The `ltl` trace of the qlt Algorithms A and B shows the atoms their strategy
-# names and the formula ltlsynt decided; B's strategy is over bookkeeping bits
-# r_i and its d_i are the extracted atoms.
-add_repl_test(ltl_execution-qlt_algorithm_b_trace_names_atoms
+# The `ltl` trace of a qlt formula shows the atoms the default path's
+# strategy names, p_i, and the skeleton ltlsynt decided. `ltl-alg B` is
+# deprecated and has no effect: no B strategy over bookkeeping bits r_i with
+# d_i for the extracted atoms.
+add_repl_test(ltl_execution-qlt_ltl_alg_b_trace_names_default_atoms
 	"set ltl-alg B. ltl G (F (o1[t]:qlt > i1[t]:qlt))"
-	"Data (atoms|subformulas) \\(1\\):\n  d_0  :=  (i1\\[t\\]:qlt < o1\\[t\\]:qlt|o1\\[t\\]:qlt > i1\\[t\\]:qlt).*LTL skeleton: [^\n]*r_0.*REALIZABLE"
-	NO_TRACE REQUIRES qlt ltlsynt)
-add_repl_test(ltl_execution-qlt_algorithm_a_trace_skeleton
+	"Data (atoms|subformulas) \\(1\\):\n  p0  :=  (i1\\[t\\]:qlt < o1\\[t\\]:qlt|o1\\[t\\]:qlt > i1\\[t\\]:qlt).*[\r\n]REALIZABLE"
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN|  d_0  :=|r_0"
+	REQUIRES qlt ltlsynt)
+# Control: under auto the same formula keeps its verdict and its atom.
+add_repl_test(ltl_execution-qlt_auto_trace_names_default_atoms
+	"ltl G (F (o1[t]:qlt > i1[t]:qlt))"
+	"Data (atoms|subformulas) \\(1\\):\n  p0  :=  (i1\\[t\\]:qlt < o1\\[t\\]:qlt|o1\\[t\\]:qlt > i1\\[t\\]:qlt).*[\r\n]REALIZABLE"
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN|  d_0  :=|r_0"
+	REQUIRES qlt ltlsynt)
+add_repl_test(ltl_execution-qlt_trace_skeleton
 	"ltl (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt)))"
-	"Data (atoms|subformulas) \\(2\\):.*LTL skeleton: [^\n]*d_0.*REALIZABLE"
+	"Data (atoms|subformulas) \\(2\\):.*LTL skeleton: [^\n]*p0.*[\r\n]REALIZABLE"
 	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN"
 	REQUIRES qlt ltlsynt)
-# A lookback gives the formula a step guard, so Algorithm B is never offered
-# it: its unfixed initial memory cannot decide an atom.
-add_repl_test(ltl_execution-qlt_algorithm_b_lookback_routed_elsewhere
-	"set ltl-alg B. realizable (G (o1[t]:qlt = o1[t-1]:qlt)) && (F (o1[t]:qlt = {0}:qlt)) && (G (i1[t]:qlt < {5}:qlt -> o1[t]:qlt < {5}:qlt))"
+# A lookback gives the formula a step guard.
+add_repl_test(ltl_execution-qlt_lookback_realizable
+	"realizable (G (o1[t]:qlt = o1[t-1]:qlt)) && (F (o1[t]:qlt = {0}:qlt)) && (G (i1[t]:qlt < {5}:qlt -> o1[t]:qlt < {5}:qlt))"
 	": T" REQUIRES qlt ltlsynt)
-# the step formula of a multi-state qlt strategy mixes the state bits' type
-# with qlt; keeping its quantifier block is no warning to the user. The run
-# alternates between the two goals, starting with either.
+# The run of two qlt goals takes each step with a point of qlt; its step
+# formula keeping a quantifier block over a mixed type is no warning to the
+# user.
 add_multiline_repl_test(ltl_execution-qlt_multi_state_run_no_mixed_type_warning
-	"(o1\\[0\\] := -1.*o1\\[1\\] := 2.*o1\\[2\\] := -1.*o1\\[3\\] := 2|o1\\[0\\] := 2.*o1\\[1\\] := -1.*o1\\[2\\] := 2.*o1\\[3\\] := -1)"
+	"o1\\[0\\] := -?[0-9/]+.*o1\\[1\\] := -?[0-9/]+.*o1\\[2\\] := -?[0-9/]+.*o1\\[3\\] := -?[0-9/]+"
 	STDIN "run 4 steps (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt))).\\nq\\nq\\n"
 	FAIL_REGEX "mix BA types|Error" REQUIRES qlt ltlsynt)
 

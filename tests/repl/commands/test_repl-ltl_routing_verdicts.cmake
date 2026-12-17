@@ -99,12 +99,12 @@ add_repl_test(ltl_routing-finite_negated_conjunction_realizable
 	": T" ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt)
 
 #
-# qlt: the procedures of the dense order, Algorithms A, B and D over its
-# order types, the constant-output check and the semantic revision.
+# qlt: the procedures of the dense order, the data game over its order
+# types and the semantic revision.
 #
 
-# Ten output propositions and one over the input: constant outputs decide
-# it, o1 kept above 10, the strategy `run` executes.
+# Ten output propositions and one over the input: a constant output above 10
+# wins, and the default path, whose data game decides qlt, finds a strategy.
 set(_qlt_constant_output "")
 foreach(_k RANGE 1 9)
 	string(APPEND _qlt_constant_output "(F(o1[t]:qlt != {${_k}}:qlt)) && ")
@@ -113,8 +113,8 @@ string(APPEND _qlt_constant_output
 	"((G(o1[t]:qlt > {10}:qlt)) || (F(o1[t]:qlt > i1[t]:qlt)))")
 add_repl_test(ltl_routing-qlt_constant_output_beside_ten_propositions
 	"ltl ${_qlt_constant_output}"
-	"p10  :=  i1\\[t\\]:qlt < o1\\[t\\]:qlt\n.*Safety formula: always o1\\[t\\]:qlt = \\{ 11 \\}:qlt[\r\n]+REALIZABLE"
-	NO_TRACE REQUIRES ltlsynt qlt)
+	"p10  :=  i1\\[t\\]:qlt < o1\\[t\\]:qlt\n.*[\r\n]REALIZABLE"
+	FAIL_REGEX "UNREALIZABLE|Error" NO_TRACE REQUIRES ltlsynt qlt)
 
 # With the semantic fallback of pointwise revision on, a clause the update
 # contradicts goes to the winning region over the order types, whose memory
@@ -139,21 +139,21 @@ add_multiline_repl_test(ltl_routing-qlt_semantic_revision_of_mixed_lookbacks
 	REQUIRES ltlsynt qlt)
 
 # An ltlsynt that fails, or prints a strategy that is no HOA automaton
-# (tests/repl/stubs), gives Algorithms A and B no verdict. A formula that
+# (tests/repl/stubs), gives the default path no verdict. A formula that
 # reads no input is then decided by its satisfiability, whose program the
 # self-check cannot build with no strategy: the internal error. One that
-# reads an input gets, after Algorithm B, the error of the default path.
+# reads an input gets the error of the default path.
 set(_qlt_stub_env "TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home")
 set(_qlt_stub_fail "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped")
-add_raw_repl_test(ltl_routing-qlt_algorithm_a_failing_ltlsynt
+add_raw_repl_test(ltl_routing-qlt_failing_ltlsynt
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
 	"internal error: ltlsynt exited without a verdict\n.*Tau contradicts itself: [^\n]*could not be built"
 	FAIL_REGEX "${_qlt_stub_fail}" REQUIRES qlt shstub)
-add_raw_repl_test(ltl_routing-qlt_algorithm_a_garbled_strategy
+add_raw_repl_test(ltl_routing-qlt_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
 	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads\n.*Tau contradicts itself: [^\n]*could not be built"
 	FAIL_REGEX "${_qlt_stub_fail}" REQUIRES qlt shstub)
-add_raw_repl_test(ltl_routing-qlt_algorithm_b_garbled_strategy
+add_raw_repl_test(ltl_routing-qlt_input_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable G(F(o1[t]:qlt > i1[t]:qlt))\""
-	"Algorithm B gave no verdict; the default path decides[^\n]*\n.*internal error: the strategy ltlsynt printed is not one tau reads"
+	"internal error: the strategy ltlsynt printed is not one tau reads"
 	FAIL_REGEX "${_qlt_stub_fail}" REQUIRES qlt shstub)

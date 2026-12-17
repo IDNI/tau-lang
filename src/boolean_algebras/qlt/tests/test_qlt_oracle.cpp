@@ -354,9 +354,8 @@ TEST_SUITE("qlt oracle cross-validation (tau vs cvc5 LRA)") {
 }
 
 
-// An until over one input and one output reaches the propositional fast
-// paths: the T_3 classification and the constant-output pre-check in front of
-// Algorithm B.
+// An until over one input and one output, decided by the default path over
+// the order types of qlt.
 TEST_SUITE("qlt: until with an input") {
 
 	static bool decided_realizable(const char* src) {
@@ -423,7 +422,7 @@ TEST_SUITE("qlt: until with an input") {
 		};
 		// Above the T_3 atom cap the default ABA-oracle path decides.
 		decide_under("qlt-t3-cap", "1");
-		// Unlimited constant-output candidates, then too few for one output.
+		// qlt-const-output-max is retired: no value changes a verdict.
 		decide_under("qlt-const-output-max", "0");
 		decide_under("qlt-const-output-max", "1");
 		CHECK(qlt_t3_encoding_cap == found_t3);

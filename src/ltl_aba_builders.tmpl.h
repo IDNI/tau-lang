@@ -510,9 +510,8 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 	};
 
 	// Trivially realizable: no states produced. parse_hoa refuses a
-	// strategy with fewer than one state (LA-8), so only solutions an
-	// algorithm constructed deliberately without an automaton (the
-	// constant-output fast path) reach this branch.
+	// strategy with fewer than one state (LA-8), so only a solution built
+	// without an automaton reaches this branch.
 	if (sol.aut.num_states == 0) {
 		if (output) LOG_INFO << "[ltl_aba] REALIZABLE";
 		return r.with_value(true);
@@ -640,8 +639,8 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			}
 		}
 
-		// A route that keeps no skeleton (Algorithm A) cannot synthesize
-		// again with the edge blocked: its formula and outputs are gone.
+		// A route that keeps no skeleton cannot synthesize again with the
+		// edge blocked: its formula and outputs are gone.
 		if (sol.skeleton.empty())
 			return undecided("the strategy takes a step the data "
 				"refuses, and its route keeps no skeleton to "
@@ -2023,31 +2022,7 @@ ltl_to_safety_formula_full(tref fm,
 		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
 		fm = wrap_always(fm);
 	ltl_aba_solution<node> partial;
-	auto maybe_r = solve_ltl_aba<node>(fm, &partial);
-	// A strategy over bookkeeping bits cannot be played: solve again by
-	// the default path, whose abstraction and data game give strategies
-	// over the data.
-	if (maybe_r.has_value() && maybe_r.value()
-		&& !maybe_r.value()->executable)
-	{
-		partial = {};
-		auto again = [&] {
-			struct restore_synthesis {
-				bool outer;
-				~restore_synthesis() {
-					ltl_propositional_synthesis = outer;
-				}
-			} restore{ ltl_propositional_synthesis };
-			ltl_propositional_synthesis = false;
-			return solve_ltl_aba<node>(fm, &partial);
-		}();
-		if (again.has_value()) {
-			r.merge(std::move(maybe_r));
-			maybe_r = std::move(again);
-		} else rejected("the default path gave no strategy over the data",
-			std::move(again).report());
-	}
-	TAU_TRY(auto maybe, std::move(maybe_r));
+	TAU_TRY(auto maybe, solve_ltl_aba<node>(fm, &partial));
 	// A game the system loses shows `fm` unrealizable only when the system
 	// predicts no input: a past tester over the future of an input is the
 	// system's here, so its loss is a lower bound (is_ltl_aba_realizable,
@@ -2109,58 +2084,33 @@ ltl_to_safety_formula_full(tref fm,
 	auto& sol = *maybe;
 	// Execute the strategy the realizability check accepts, not ltlsynt's
 	// first one, which may take an edge the ABA rules out.
-	if (sol.executable) {
-		auto refined = refine_or_observe<node>(fm, sol, false);
-		if (!refined.has_value()) {
-			on_data(true);
-			// the data game decides what the refinement left open: it
-			// gives the strategy to play, or shows that none exists. The
-			// UNKNOWN that closed the refinement is then no answer.
-			if (has_data() || data_unrealizable) {
-				report tried = std::move(refined).report();
-				hide_superseded_unknowns(tried);
-				rejected("the ABA refinement of the strategy failed",
-					std::move(tried));
-				return nothing();
-			}
-			r.merge(std::move(refined));
-			return std::move(r);
-		}
-		if (!refined.value()) {
-			LOG_DEBUG << "No strategy survives the ABA refinement";
-			// the data game on formulas is the other candidate: when it
-			// gives the strategy, the refinement is one it rejects
-			on_data(true);
-			if (has_data()) rejected("no strategy survives the ABA "
-				"refinement", std::move(refined).report());
-			else r.merge(std::move(refined));
+	auto refined = refine_or_observe<node>(fm, sol, false);
+	if (!refined.has_value()) {
+		on_data(true);
+		// the data game decides what the refinement left open: it gives
+		// the strategy to play, or shows that none exists. The UNKNOWN
+		// that closed the refinement is then no answer.
+		if (has_data() || data_unrealizable) {
+			report tried = std::move(refined).report();
+			hide_superseded_unknowns(tried);
+			rejected("the ABA refinement of the strategy failed",
+				std::move(tried));
 			return nothing();
 		}
 		r.merge(std::move(refined));
+		return std::move(r);
 	}
-
-	// Algorithm B decides realizability by a route whose strategy is not
-	// expressible over the user's data atoms (the P_σ / D-bit machinery):
-	// `always T` would not encode it, and its default outputs could violate
-	// the spec. Execution is refused; the realizability verdict from
-	// `is_ltl_aba_realizable` is unaffected.
-	if (!sol.executable) {
-		// `none` asks the data game on formulas, which may show that no
-		// strategy exists at all: the specification is then unrealizable,
-		// and the error below, which says REALIZABLE, would be wrong.
-		if (none(); has_data() || data_unrealizable) return nothing();
-		return r.with_error(code::unsupported_operation,
-			"the specification is REALIZABLE but the synthesised "
-			"strategy cannot be encoded as a safety formula (Algorithm B "
-			"strategy over bookkeeping bits); it is not executable");
+	if (!refined.value()) {
+		LOG_DEBUG << "No strategy survives the ABA refinement";
+		// the data game on formulas is the other candidate: when it
+		// gives the strategy, the refinement is one it rejects
+		on_data(true);
+		if (has_data()) rejected("no strategy survives the ABA "
+			"refinement", std::move(refined).report());
+		else r.merge(std::move(refined));
+		return nothing();
 	}
-
-	// Constant-output strategy: the executable form is the materialised
-	// `always(⋀ o_k = c_k)` witness, not `always T`.
-	if (sol.const_formula) {
-		LOG_DEBUG << "Constant-output strategy: " << LOG_FM(sol.const_formula);
-		return r.with_value(full_t{ sol.const_formula, std::move(sol), {} });
-	}
+	r.merge(std::move(refined));
 
 	// Purely propositional: realizable but no data constraints to encode.
 	if (sol.atoms.empty())
@@ -2379,20 +2329,11 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	}
 	maybe = std::move(maybe_r.value());
 	r.merge(std::move(maybe_r));
-	// solve_ltl_aba fills sol.atoms before it solves
-	auto extracted = sol.atoms;
 	if (maybe) sol = std::move(*maybe);
 
-	// Algorithm B's solution carries no atoms, since its strategy is over
-	// bookkeeping bits; its skeleton names the extracted atoms d_i in order.
-	auto shown = sol.atoms;
-	if (maybe && shown.empty() && !sol.executable)
-		for (size_t i = 0; i < extracted.size(); ++i)
-			shown.emplace_back(extracted[i].first,
-				"d_" + std::to_string(i));
 	out << (ltl_subformula_propositions() ? "\nData subformulas ("
-		: "\nData atoms (") << shown.size() << "):\n";
-	for (auto& [f, name] : shown)
+		: "\nData atoms (") << sol.atoms.size() << "):\n";
+	for (auto& [f, name] : sol.atoms)
 		out << "  " << name << "  :=  " << atom_text<node>(f) << "\n";
 
 	out << "\nInput propositions:  ";

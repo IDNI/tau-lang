@@ -394,9 +394,9 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	/**
 	 * @brief Synthesise an LTL formula over qlt atoms propositionally.
 	 *
-	 * Algorithms A, B and D encode the (Q,<) order types exactly, so no ABA
-	 * oracle is needed when they apply. Declining and proving unrealizable
-	 * are separate answers -- see @ref propositional_synthesis.
+	 * Algorithm D, under `ltl-alg D`, encodes the (Q,<) order types exactly,
+	 * so no ABA oracle is needed when it applies. Declining and proving
+	 * unrealizable are separate answers -- see @ref propositional_synthesis.
 	 */
 	static result<propositional_synthesis<node_t>> try_propositional_synthesis(
 		tref fm, const std::vector<std::pair<tref, std::string>>& atoms)

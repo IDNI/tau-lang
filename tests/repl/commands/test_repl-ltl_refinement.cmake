@@ -195,25 +195,13 @@ add_repl_test(ltl_refinement-ltl_a_under_eventually_is_unknown
 	"A under an existential or eventual context.*no sound reduction to LTL"
 	NO_FAIL_REGEX REQUIRES ltlsynt)
 
-# An ltlfilt that prints no LTLf translation, and answers each tautology
-# question `0 ` with a trailing blank (tests/repl/stubs/odd_ltlfilt).
+# An ltlfilt that prints no LTLf translation (tests/repl/stubs/odd_ltlfilt).
 if(NOT WIN32)
 	set(_odd_ltlfilt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	add_raw_repl_test(ltl_refinement-ltlfilt_without_ltlf_translation_is_unknown
 		"${_odd_ltlfilt} ${TAU_RUN} -e \"set ltl-semantics finite. realizable F(o1[t]:bv[1] = 1)\""
 		"ltlfilt printed no formula for an LTLf formula"
 		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped" REQUIRES ltlsynt)
-	# no constant output is proven, so Algorithm B decides
-	add_raw_repl_test(ltl_refinement-ltlfilt_without_tautology_leaves_algorithm_b
-		"${_odd_ltlfilt} ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\" -S trace"
-		"REALIZABLE \\(propositional\\).*: T"
-		FAIL_REGEX "Error|Aborted|core dumped" REQUIRES ltlsynt)
-	# an ltlfilt answering one line for several formulas is an error, not a
-	# verdict (tests/repl/stubs/short_ltlfilt)
-	add_raw_repl_test(ltl_refinement-ltlfilt_line_count_mismatch_is_an_error
-		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/short_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\""
-		"ltlfilt printed a line count other than the number of formulas"
-		FAIL_REGEX "Aborted|core dumped|Assertion" REQUIRES ltlsynt)
 endif()
 
 # A formula with no data atom drives the step guards of its time
@@ -265,11 +253,11 @@ add_repl_test(ltl_refinement-ltl_invariant_reports_bv_time_limit
 	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed|UNKNOWN" TIMEOUT 120)
 
 # ltlsynt refusing the strategy Algorithm D asks for, after its game was won,
-# leaves the qlt spec to Algorithm A (tests/repl/stubs/odd_ltlsynt)
+# leaves the qlt spec to the default path (tests/repl/stubs/odd_ltlsynt)
 if(NOT WIN32)
-	add_raw_repl_test(ltl_refinement-algorithm_d_strategy_refused_falls_to_algorithm_a
+	add_raw_repl_test(ltl_refinement-algorithm_d_strategy_refused_falls_to_the_default_path
 		"TAU_STUB_LTLSYNT=d_unrealizable TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt)\""
-		"\\[ltl_aba\\] REALIZABLE\n.*: T"
+		"%[0-9]+: T"
 		FAIL_REGEX "Error|UNREALIZABLE|Aborted|core dumped" REQUIRES ltlsynt qlt)
 endif()
 

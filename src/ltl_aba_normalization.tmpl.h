@@ -49,8 +49,8 @@ result<tref> guard_to_aba(
 		"a strategy edge label is not a HOA label",
 		{{label::value, truncate_for_message(guard_label)}});
 	// A proposition that is no data atom is a bookkeeping proposition of
-	// the synthesis encoding (Algorithm A's R-bits, Algorithm B's P-bits,
-	// ...). The strategy assigns it consistently at runtime, so its literal
+	// the synthesis encoding (a step counter bit, a tester state, ...). The
+	// strategy assigns it consistently at runtime, so its literal
 	// drops out as T in either polarity: `[d_0 & r_0 & !r_1]` must not read
 	// as `d_0 & T & !T = F` (QE-03, QE-09, QE-15).
 	const std::vector<tref> atom = ap_atoms(aps, atoms);
@@ -1687,8 +1687,9 @@ static bool skeleton_has_conjunct(std::string_view skeleton,
 // Appends the ABA consistency constraints described above for `atoms` to
 // `skeleton`, recording each in `out_constraints` when given.
 // `polarity_complete` also checks the mixed-polarity combinations of the
-// same-type system pairs, as Algorithm B always does. Input-only infeasibilities, seeded with `seed_input_assumptions`,
-// become an assumption the whole skeleton is wrapped under.
+// same-type system pairs. Input-only infeasibilities, seeded with
+// `seed_input_assumptions`, become an assumption the whole skeleton is
+// wrapped under.
 template <NodeType node>
 static result<void> add_consistency_constraints(
     const std::vector<std::pair<tref, std::string>>& atoms,
@@ -1793,13 +1794,12 @@ static result<void> add_consistency_constraints(
 		}
 	}
 
-	// Algorithm B: polarity-complete pairwise constraints.
+	// Polarity-complete pairwise constraints.
 	// Extends the positive pairwise check above with the 3 mixed-polarity
 	// combinations (¬p_i ∧ p_j), (p_i ∧ ¬p_j), (¬p_i ∧ ¬p_j) for each pair.
 	// Uses existential feasibility (∃m,x,y. combo) — same standard as the
 	// oracle — so we emit exactly the constraints the oracle would later reject.
-	// Gated on the synthesis algorithm choice being B (`--ltl-alg B` /
-	// `set ltl-alg B` / TAU_LTL_ALG=B) or on `polarity_complete`.
+	// Gated on `polarity_complete` for the system pairs.
 	//
 	// Pure-input pairs are ALWAYS checked, with the infeasible combinations
 	// added as environment assumptions: over a finite algebra such as
@@ -1810,8 +1810,7 @@ static result<void> add_consistency_constraints(
 	// this for soundness (the per-edge oracle refuses infeasible system
 	// moves), hence the gate above stays for it.
 	{
-		const bool alg_b_mode = ltl_algorithm_choice() == "B";
-		const bool sys_pairs = alg_b_mode || polarity_complete;
+		const bool sys_pairs = polarity_complete;
 		for (size_t i = 0; i < atoms.size(); ++i) {
 			const bool in_i = is_pure_input_atom<node>(atoms[i].first);
 			if (!in_i && !sys_pairs) continue;
@@ -2867,26 +2866,6 @@ struct ltl_aba_solution {
 	bool data_game = false;
 	std::vector<tref> history;
 	int_t lookback = 0;
-
-	// False when realizability was decided by a route whose strategy CANNOT
-	// be re-expressed as a safety formula over the user's data atoms:
-	//
-	//   - Algorithm B: the strategy lives over the P_σ / R bits and the
-	//     returned solution carries no `atoms` at all.
-	//
-	// The verdict is sound — `is_ltl_aba_realizable` uses it — but
-	// `ltl_to_safety_formula_full` must not execute such a solution as
-	// `always T`, which would drop every obligation the strategy carries.
-	//
-	// The constant-output fast path materialises its witness:
-	// `const_outputs` names each output stream with its constant rational
-	// value (as the literal text "p/q"), and `const_formula` is the
-	// executable `always(⋀_k o_k = c_k)` over the user's streams.
-	// Convention: `num_states == 0` with `executable == true` and a
-	// non-empty `const_outputs` means "constant strategy const_formula".
-	bool executable = true;
-	std::vector<std::pair<std::string, std::string>> const_outputs;
-	tref const_formula = nullptr;
 };
 
 // A gated prop (counter_gated_props) is read by the skeleton only at its own

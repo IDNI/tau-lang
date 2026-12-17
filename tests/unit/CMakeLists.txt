@@ -53,8 +53,6 @@ set(TESTS
 	ltl_many_sorted
 	ltl_strategy_exec
 
-	algorithm_a
-	algorithm_b
 	algorithm_d
 	ltl_aba_open_points
 	qlt_route_differential

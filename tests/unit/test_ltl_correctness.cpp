@@ -817,30 +817,23 @@ TEST_SUITE("LTL correctness: S under negation / disjunction (LT-2)") {
 } // TEST_SUITE "LTL correctness: S under negation / disjunction (LT-2)"
 
 
-// ── LT-6: solutions that carry no encodable strategy ─────────────────────────
+// ── LT-6: a strategy must survive into execution ─────────────────────────────
 //
-// `solve_ltl_aba_algorithm_b` returns a solution with an EMPTY `atoms` vector
-// (only `aut` is set), and the constant-output fast path returns one with
-// `num_states == 0`.  `ltl_to_safety_formula_full` mapped both to
-// `{tau::_T(), sol}` under the comment "purely propositional: realizable but
-// no data constraints to encode" — but realizability there depended on a
-// concrete output strategy (the P/D-bit machinery, or a specific constant
-// output combination) that the safety formula never encodes.  The interpreter
-// then executes `always T` and emits default outputs, which can violate the
+// A strategy that realizability depends on must be the one execution plays:
+// running `always T` instead emits default outputs, which can violate the
 // very spec that was reported REALIZABLE.
 //
 // The assertions below are deliberately verdict-shaped rather than
 // trace-shaped: it is acceptable for the interpreter to refuse the spec
-// ("not executable"), and it is acceptable for a future implementation to
-// encode the strategy properly — what is NOT acceptable is emitting a trace
-// that violates the spec.
+// ("not executable") — what is NOT acceptable is emitting a trace that
+// violates the spec.
 
 TEST_SUITE("LTL correctness: strategy must survive into execution (LT-6)") {
 
-	// Algorithm B path: qlt atoms with an input variable, one output var.
-	// The liveness conjunct F(o1 = 1/2) is exactly the obligation that
-	// `always T` drops on the floor.
-	TEST_CASE("[LT6-EXEC-01] Algorithm-B spec does not execute as `always T`") {
+	// qlt atoms with an input variable, one output var. The liveness
+	// conjunct F(o1 = 1/2) is exactly the obligation that `always T` drops
+	// on the floor.
+	TEST_CASE("[LT6-EXEC-01] a qlt spec with an input does not execute as `always T`") {
 		const strings i1_vals = {"1/4", "1/4", "1/4", "1/4"};
 		auto vals = run_qlt_with_i1(
 		    "F (o1[t]:qlt = {1/2}:qlt) "
@@ -851,12 +844,8 @@ TEST_SUITE("LTL correctness: strategy must survive into execution (LT-6)") {
 		CHECK((refused || satisfied));
 	}
 
-	// LA-10 correction of this case's original comment: this spec's atoms
-	// include the MIXED atom (i1=1/4 -> o1!=3/4), which the constant-output
-	// fast path cannot evaluate under a fixed output, so realizability is
-	// decided by Algorithm B — whose strategy over bookkeeping bits stays
-	// non-executable. The pin is unchanged: never `always T`.
-	TEST_CASE("[LT6-EXEC-02] Algorithm-B-decided spec does not execute as `always T`") {
+	// The same with a mixed atom (i1=1/4 -> o1!=3/4).
+	TEST_CASE("[LT6-EXEC-02] a qlt spec with a mixed atom does not execute as `always T`") {
 		const strings i1_vals = {"1/4", "1/4", "1/4", "1/4"};
 		auto vals = run_qlt_with_i1(
 		    "F (o1[t]:qlt = {1/2}:qlt) "
@@ -868,18 +857,17 @@ TEST_SUITE("LTL correctness: strategy must survive into execution (LT-6)") {
 		CHECK((refused || satisfied));
 	}
 
-	// LA-10: when the constant-output fast path DOES decide realizability
-	// (pure-output atoms whose fixed values make the skeleton a tautology
-	// over the remaining input atoms), the winning combination is now
-	// materialised as `always(o = c)` and executes — it used to come back
-	// executable == false and be refused.
-	TEST_CASE("[LA10-EXEC-01] constant-output strategy executes with its constant") {
+	// A goal a constant output meets whatever the input does: the run
+	// executes and meets it, with the input holding the until open.
+	TEST_CASE("[LA10-EXEC-01] a goal a constant output meets is met in the run") {
 		const strings i1_vals = {"0", "0", "0", "0"};
 		auto vals = run_qlt_with_i1(
 		    "(i1[t]:qlt = {0}:qlt) until (o1[t]:qlt = {1}:qlt).",
 		    i1_vals, 4);
 		REQUIRE(!vals.empty());
-		for (auto& v : vals) CHECK(v == "1");
+		bool met = false;
+		for (auto& v : vals) if (v == "1") met = true;
+		CHECK(met);
 	}
 
 } // TEST_SUITE "LTL correctness: strategy must survive into execution (LT-6)"

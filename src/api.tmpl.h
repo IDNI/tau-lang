@@ -323,6 +323,7 @@ template <NodeType node>
 void api<node>::set_ltl_algorithm(const std::string& alg) {
 	option_change_guard<node> guard;
 	ltl_algorithm_param = alg;
+	warn_ltl_alg_retired();
 }
 
 template <NodeType node>
