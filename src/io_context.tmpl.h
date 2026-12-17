@@ -426,14 +426,16 @@ inline bool file_output_stream::prepare_deferred() {
 	return true;
 }
 
-inline void file_output_stream::commit_deferred() {
-	if (!deferred || !prepared) return;
+inline bool file_output_stream::commit_deferred() {
+	if (!deferred || !prepared) return true;
 	std::error_code ec;
 	std::filesystem::resize_file(filename, 0, ec);
 	// not resizable (it is held, so it exists): reopen, which empties it
 	if (ec) { file.close(); file.clear(); file.open(filename); }
 	deferred = prepared = false;
 	created_path.clear();
+	// a failed reopen stays on the stream: put() reports it too
+	return file.is_open();
 }
 
 inline void file_output_stream::abandon_deferred() {
