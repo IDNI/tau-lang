@@ -2131,6 +2131,9 @@ result<tref> apply_defs_to_spec (tref spec) {
 template <NodeType node>
 bool registered_def_rewrites(tref fm) {
 	using tau = tree<node>;
+	// a definition rewrites a call: applied to a formula with none, a rule
+	// only rebuilds it, which is no rewrite
+	if (!tau::get(fm).find_top(is<node, tau::ref>)) return false;
 	rr<node> with_defs {tau::geth(fm)};
 	with_defs.rec_relations = definitions<node>::instance().get_sym_defs();
 	const rr<node> captured = transform_ref_args_to_captures<node>(with_defs);
@@ -3814,6 +3817,17 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				same.push_back(ri);
 			}
 	}
+	// A rule rewrites a call, the reference its head wraps: a step with no
+	// call left is expanded, and a rule applied to it only rebuilds it
+	// (its traversal builds the nodes again, the construction hooks
+	// included), which is no change of the step. Only when every head
+	// wraps a reference.
+	const bool heads_are_calls = std::ranges::all_of(round_rules,
+		[](const auto& rule) {
+			return unwrap_to_ref<node>(rule.first->get()) != nullptr; });
+	auto expanded = [&](tref f) {
+		return heads_are_calls && !tau::get(f).find_top(is<node, tau::ref>);
+	};
 	auto apply_in_round = [&](size_t ri, tref fm) {
 		return earlier_same[ri].empty()
 			? nso_rr_apply<node>(round_rules[ri], fm)
@@ -3846,6 +3860,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			check_limits();
 			changed = false;
 			for (size_t ri = 0; ri != round_rules.size(); ++ri) {
+				if (expanded(current)) break;
 				auto prev = current;
 				current = apply_in_round(ri, prev);
 				if (tau::get(current) != tau::get(prev)) {

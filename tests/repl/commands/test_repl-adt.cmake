@@ -993,11 +993,17 @@ add_multiline_repl_test(adt-capture_binder_with_a_declared_type
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Assert|Abort|%1: F|%2:")
 
 # The fixed point of a recurrence over a member (demo_4.3): qz[1] is qz[0],
-# so qz(p.a) is p.a = 0. The expansion after the fixed point has no call
-# left to expand; rebuilding that formula is no step of it, and was refused
-# as a cycle ("definition expansion oscillates"). The same call over p.b and
-# over a plain variable were answered.
-add_repl_test(adt-fixed_point_over_the_first_member
-	"qz[0](x) := (x:sbf = 0). qz[n](x) := qz[n-1](x) && (x:sbf != 1). type Point = {a: sbf, b: sbf}. n (p:Point = p) && qz(p.a)"
-	"%[0-9]+: p\\.a:sbf = 0[\r\n]"
+# so qz(p.a) is p.a = 0. After a line that asked qz[3](p.a), the fixed point
+# was refused with "definition expansion oscillates": a rule applied to a
+# step with no call left only rebuilds it, and that rebuild was read as a
+# change that came back to a form reached before. The lines are separate,
+# as in the demo: chained with '.' on one line, the second was answered.
+add_multiline_repl_test(adt-fixed_point_over_a_member_after_an_indexed_call
+	"%2: p\\.a:sbf = 0[\r\n]"
+	STDIN "qz[0](x) := (x:sbf = 0)\\nqz[n](x) := qz[n-1](x) && (x:sbf != 1)\\ntype Point = {a: sbf, b: sbf}.\\nn (p:Point = p) && qz[3](p.a)\\nn (p:Point = p) && qz(p.a)\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates")
+# The same over a plain variable.
+add_multiline_repl_test(adt-fixed_point_after_an_indexed_call
+	"%2: y:sbf = 0[\r\n]"
+	STDIN "qz[0](x) := (x:sbf = 0)\\nqz[n](x) := qz[n-1](x) && (x:sbf != 1)\\nn (y:sbf = y) && qz[3](y)\\nn (y:sbf = y) && qz(y)\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates")
