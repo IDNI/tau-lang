@@ -67,8 +67,10 @@ inline size_t ltl_max_refinement_rounds_param = 0;
  * program `run` makes violates, a run that stops before its last step, or a
  * program that cannot be built turns the verdict into an internal error,
  * unless what stopped it is a program or setting that is missing
- * (missing_configuration): the verdict then stands, with a warning. So it
- * does when the parts that share no output decided the verdict and `run`
+ * (missing_configuration) or a strategy whose encoding is too large to
+ * execute (ltl_executable_max_depth, ltl_executable_max_width): the verdict
+ * then stands, with a warning, before the run or at the step that met it.
+ * So it does when the parts that share no output decided the verdict and `run`
  * cannot express the program of the whole (unsupported_operation), while
  * a run of the program of each part finds nothing. A formula that looks
  * back as many steps or more is not checked, with a warning.
@@ -78,6 +80,58 @@ inline size_t ltl_max_refinement_rounds_param = 0;
  * check. Default 64. Read through @ref ltl_self_check_steps.
  */
 inline size_t ltl_self_check_steps_param = 64;
+
+/**
+ * @brief The deepest formula a strategy may encode into for execution, in
+ * nodes of its tree from the root to its deepest leaf
+ * (encode_mealy_as_safety, encode_mealy_warmup, the single-state route, and
+ * each normalization the interpreter makes of an encoding, measured before
+ * and after it).
+ *
+ * The normalizer and the interpreter walk a formula recursively, about one
+ * call frame per node of a path, and a binary connective is two nodes (the
+ * wff and its wff_and or wff_or). The self-check of a 145-state strategy,
+ * whose one-hot encoding joined 10,440 exclusions as a left fold, overflowed
+ * the default 8 MB stack at about 10,000 nested levels, each at least one
+ * node. 2048 nodes is at most a fifth of that, which leaves room for the larger frames of an unoptimized
+ * or sanitized build and for the walks that recurse twice per node. The
+ * encodings are balanced trees over a binary state code, so their depth is
+ * that of the deepest guard plus a term logarithmic in the states and in
+ * the edges of a state: a strategy is refused for its depth only for a
+ * guard nearly that deep.
+ *
+ * A deeper encoding is refused with its size (code::out_of_range): `run`
+ * says so in its error, and the self-check says that it did not run, so the
+ * verdict stands unchecked. Not an option: it guards the stack.
+ */
+inline constexpr size_t ltl_executable_max_depth = 2048;
+
+/**
+ * @brief The most operands of one conjunction or disjunction of a formula a
+ * strategy may encode into for execution, counted through nested ones of
+ * its kind (`a && (b && c)` has three), where the same encodings are
+ * measured as for @ref ltl_executable_max_depth.
+ *
+ * Width is bounded on its own because the normalizer folds the operands of
+ * one conjunction or disjunction into a chain as deep as their number,
+ * whatever the depth of its input: 1024 operands give a chain of about 2048
+ * nodes, within @ref ltl_executable_max_depth, so the chain the normalizer
+ * makes of an input within both bounds stays near a fifth of the depth that
+ * crashed (its normal form is measured again before the interpreter walks
+ * it).
+ * The widest junction of the encoding of a k-state strategy is the
+ * conjunction of its k transition rules (and the few atoms every edge
+ * asserts), or the edges of its busiest state: a 145-state strategy fits.
+ *
+ * A wider encoding is refused as a deeper one is. Not an option.
+ */
+inline constexpr size_t ltl_executable_max_width = 1024;
+
+/// Why the latest strategy encoding of this thread was refused for its size
+/// (empty when none was), for its messages. Whether a build or a step was
+/// refused so is read from its report (strategy_refusal_in), which does not
+/// depend on which encoding ran last.
+inline thread_local std::string ltl_strategy_not_executable;
 
 /**
  * @brief Decide a conjunction whose parts share no output part by part,
