@@ -1254,10 +1254,11 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	return r.with_value(true);
 }
 
-// Whether @p fm has a past operator whose operands read the future, in a
-// formula that reads an input: owned by the system, its tester must
-// predict that input, so a loss of that game proves nothing, and
-// is_ltl_aba_realizable decides it with the tester hidden from the system.
+// Whether @p fm has a past operator whose operands read the future
+// (past_operands_read_ahead), in a formula that reads an input: owned by
+// the system, its tester must predict that input, so a loss of that game
+// proves nothing, and is_ltl_aba_realizable decides it with the tester
+// hidden from the system.
 template <NodeType node>
 static bool past_testers_predict_inputs(tref fm) {
 	using tau = tree<node>;
@@ -1265,7 +1266,7 @@ static bool past_testers_predict_inputs(tref fm) {
 	return f.find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
-				&& past_operands_read_future<node>(t[0]); })
+				&& past_operands_read_ahead<node>(t[0]); })
 		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
 }
 

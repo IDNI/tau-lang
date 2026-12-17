@@ -416,12 +416,13 @@ add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early_no_sp
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early_three_bits
 	"realizable G((o1[t]:bv[3] != i1[2]:bv[3]) S ([t = 0]))"
 	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
-# Over finite traces a wider one is refused, never answered T: the
-# environment sets i2[0] = 0, so the since holds at step 0 on every trace,
-# which a clause delayed past a trace that ends there would not ask.
+# Over finite traces a wider one reads its held copy too, and is never
+# answered T: the environment sets i2[0] = 0, so the since holds at step 0
+# on every trace, which a clause delayed past a trace that ends there would
+# not ask. Over finite traces no clause is delayed; it was refused.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_finite_three_bits
 	"realizable G(!((o1[t]:bv[3] = i1[1]:bv[3]) S (i2[t]:bv[3] = {0}:bv[3])))"
-	"not supported|: F" FAIL_REGEX ": T"
+	": F" FAIL_REGEX ": T|not supported|UNKNOWN"
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt)
 # under trigger every step up to now must hold: at step 0 o1[0] must
 # differ from i1[2], which the environment then sets equal

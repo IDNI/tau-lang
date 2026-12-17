@@ -1275,6 +1275,75 @@ static bool past_operands_read_future(const tree<node>& op) {
 			is_future_temporal_quantifier<node>);
 }
 
+// Whether the comparison @p c reads step t beside a fixed step later than
+// step 0, such as `o1[t] = i1[2]`. Before that step it reads the stream
+// ahead (hold_fixed_steps_beside_relative).
+template <NodeType node>
+static bool reads_later_fixed_step_beside_relative(tref c) {
+	using tau = tree<node>;
+	if (!is_aba_comparison<node>(c)) return false;
+	bool later = false, relative = false;
+	for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) relative = true;
+		else if (get_io_time_point<node>(v) > 0) later = true;
+	}
+	return later && relative;
+}
+
+// The width of the bitvector type the stream variable @p v (a node whose
+// child is an io_var) is read at, as written after it (`:bv[2]`); 0 for
+// any other type.
+template <NodeType node>
+static int_t read_bv_width(tref v) {
+	const std::string txt = tree<node>::get(v).to_str();
+	const size_t at = txt.find(':');
+	if (at == std::string::npos) return 0;
+	const std::string type = txt.substr(at);
+	if (!type.starts_with(":bv[") || type.back() != ']') return 0;
+	return (int_t) std::stoi(type.substr(4, type.size() - 5));
+}
+
+// Whether every fixed step the comparison @p c reads is a bitvector of at
+// most ltl-fixed-step-split-max-bits bits: over finite traces, inside a
+// since or trigger, such a comparison is split into the values of its fixed
+// steps (hold_fixed_steps_beside_relative), and reads no stream ahead.
+template <NodeType node>
+static bool fixed_steps_split_into_values(tref c) {
+	using tau = tree<node>;
+	for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) continue;
+		const int_t w = read_bv_width<node>(v);
+		if (w <= 0 || (size_t) w > ltl_fixed_step_split_max_bits())
+			return false;
+	}
+	return true;
+}
+
+// Whether an operand of the S or T node @p op reads a step later than the
+// one it is asked at: it holds a future operator or, over finite traces, a
+// comparison read ahead. That is a comparison the skeleton reads delayed
+// (observation_delay) or, before hold_fixed_steps_beside_relative rewrites
+// it so, one of step t with a later fixed step that is not split into the
+// values of the fixed step. Its tester then reads the future: owned by the
+// system it must predict the values ahead, so a loss of that game proves
+// nothing, and the decision hides it from the system as it does a tester
+// over a future operator. Asked before a decision starts, the semantics are
+// the ones the decision will take (ltl_finite_reading).
+template <NodeType node>
+static bool past_operands_read_ahead(const tree<node>& op) {
+	using tau = tree<node>;
+	if (past_operands_read_future<node>(op)) return true;
+	if (!ltl_finite_reading()) return false;
+	auto ahead = [](tref n) {
+		if (!is_aba_comparison<node>(n)) return false;
+		return observation_delay<node>(n) > 0
+			|| (reads_later_fixed_step_beside_relative<node>(n)
+				&& !fixed_steps_split_into_values<node>(n));
+	};
+	return tau::get(op.first()).find_top(ahead)
+		|| tau::get(op.second()).find_top(ahead);
+}
+
 // The guard of a whole operand of S or T, which reads lookback k: a witness
 // cannot fire before step k, whatever the polarity of the literals inside it,
 // and an obligation asks nothing there. A plain literal needs none of this:
@@ -1448,12 +1517,20 @@ static result<std::string> skeleton_wff_with_testers(
 		// a starred one weak (true there). The front end guards every
 		// such comparison (guard_reads_past_end), so this only decides a
 		// comparison the guard already settles; held copies read plainly.
+		// In an operand of S or T (c.alive) the read is also a transition
+		// of its tester, which holds on every step and is not relativised
+		// to the trace: each step ahead reads the alive proposition itself,
+		// as ltlfilt writes a strong or a weak next, so a value past the
+		// end is false or true there as in the formula part.
 		const auto [strong, weak] = forward_reach<node>(n);
-		std::string read;
-		for (int_t i = 0; i < d; ++i)
-			read += i < strong || strong >= weak ? "X[!](" : "X(";
-		read += p;
-		read.append(static_cast<size_t>(d), ')');
+		const std::string alive = ltl_alive_prop;
+		std::string read = p;
+		for (int_t i = d - 1; i >= 0; --i) {
+			const bool strong_next = i < strong || strong >= weak;
+			if (!c.alive) read = (strong_next ? "X[!](" : "X(") + read + ")";
+			else if (strong_next) read = "X[!](" + alive + " & " + read + ")";
+			else read = "X(!" + alive + " | " + read + ")";
+		}
 		return r.with_value(step_guarded(body_max_lookback<node>(n), read, c));
 	}
 
@@ -1688,7 +1765,7 @@ static result<std::string> skeleton_wff_with_testers(
 		TAU_TRY(auto psi_skel, sk(inner.second(), past_operand_ctx(c.scope(false))));
 		phi_skel = guarded_past_operand<node>(inner.first(), phi_skel, false);
 		psi_skel = guarded_past_operand<node>(inner.second(), psi_skel, true);
-		const bool future = past_operands_read_future<node>(inner);
+		const bool future = past_operands_read_ahead<node>(inner);
 		std::string svar = past_tester_name('s', testers.size(), future);
 		// Transition: next-step state = current evaluation of the S recurrence
 		std::string eval = "(" + psi_skel + " | (" + phi_skel + " & " + svar + "))";
@@ -1702,7 +1779,7 @@ static result<std::string> skeleton_wff_with_testers(
 		TAU_TRY(auto psi_skel, sk(inner.second(), past_operand_ctx(c.scope(true))));
 		phi_skel = guarded_past_operand<node>(inner.first(), phi_skel, true);
 		psi_skel = guarded_past_operand<node>(inner.second(), psi_skel, false);
-		const bool future = past_operands_read_future<node>(inner);
+		const bool future = past_operands_read_ahead<node>(inner);
 		std::string svar = past_tester_name('t', testers.size(), future);
 		// State tracks ¬φ S ¬ψ from the previous step
 		std::string neg_eval = "(!" + psi_skel + " | (!" + phi_skel + " & " + svar + "))";
