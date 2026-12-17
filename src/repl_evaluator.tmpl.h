@@ -545,13 +545,31 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	size_t sz = t.children_size();
 	DBG(assert(sz >= 3);)
 
-	// Since the history command cannot be type-checked we do it here
-	// First try to get bf
-	tref in = get_bf(t.second(), true);
-	bool bf_in = in != nullptr;
-	// First argument was not a bf so it must be a wff
-	if (!bf_in) in = get_wff(t.second());
-	if (!in) return invalid_argument();
+	// A bare call (f(x), p(y)), typed or taken from the history, is a ref,
+	// which neither get_bf nor get_wff takes: nf_cmd_arg offers it first,
+	// and every other command that takes one applies it (get_any). It is
+	// read the same way here, and is then the bf or the wff it stands for.
+	const tref arg = t.second();
+	const bool is_call = tau::get(arg).is(tau::history)
+		? [&] { auto h = history_retrieve(arg, true);
+			return h && tau::get(h.value().first->get()).is(tau::ref); }()
+		: tau::get(arg).is(tau::ref);
+	tref in = nullptr;
+	bool bf_in = false;
+	if (is_call) {
+		in = get_any(arg);
+		if (!in) return nullptr;
+		bf_in = tau::get(in).is(tau::bf);
+		if (!bf_in && !tau::get(in).is(tau::wff)) return invalid_argument();
+	} else {
+		// Since the history command cannot be type-checked we do it here
+		// First try to get bf
+		in = get_bf(arg, true);
+		bf_in = in != nullptr;
+		// First argument was not a bf so it must be a wff
+		if (!bf_in) in = get_wff(arg);
+		if (!in) return invalid_argument();
+	}
 	// a formula the command line left as written is shifted now
 	if (!(in = shift_now(in))) return nullptr;
 
