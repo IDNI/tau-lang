@@ -1053,8 +1053,26 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				"type, so its body must be a term; remove the head type "
 				"to define a predicate" };
 	size_t type = find_ba_type<node>(std::get<tref>(updated));
+	// A function that is only an alias of another (`b() := c()`, or `c()
+	// := 0` called only from such a body) has no type of its own: it takes
+	// the type its symbol got from a call or from the definition that
+	// calls it.
+	if (is_untyped<node>(type))
+		if (tref h = unwrap_to_ref<node>(head); h)
+			if (auto it = function_symbols.find(
+					get_function_signature<node>(h));
+				it != function_symbols.end()
+				&& !is_untyped<node>(it->second))
+					type = it->second;
 	// DBG(assert(!is_untyped<node>(type)));
 	if (is_untyped<node>(type)) return updated;
+	// The body of an alias calls a function of the same type.
+	if (tref callee = unwrap_to_ref<node>(body); callee) {
+		auto sig = get_function_signature<node>(callee);
+		auto it = function_symbols.find(sig);
+		if (it == function_symbols.end() || is_untyped<node>(it->second))
+			function_symbols.insert_or_assign(sig, type);
+	}
 	tref new_head = is<node, tau::ref>(head)
 				? tau::get_typed(tau::bf,
 					tau::get_typed(tau::bf_ref, head, type),
@@ -1812,6 +1830,31 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		type_scoped_resolver<node> resolver;
 		seeded(resolver);
 		auto r = infer_ba_types<node>(n, symbols, resolver, options);
+		// A function typed only through the body of a definition that
+		// comes after its own (`c() := 0. b() := c(). ... b() = 0`) is
+		// still untyped when its definition is typed: type the result once
+		// more, with the function types now known. Without it the
+		// definition kept a bare head, and expanding c() inside b() = 0
+		// left `0 = 0` undecided.
+		auto untyped_function_left = [&](tref m) {
+			for (tref rel : tau::get(m).select_all(
+					is<node, tau::rec_relation>))
+			{
+				tref head = tau::get(rel).first();
+				if (!tau::get(head).is(tau::ref)) continue;
+				auto it = symbols.find(get_function_signature<node>(head));
+				if (it != symbols.end() && !is_untyped<node>(it->second))
+					return true;
+			}
+			return false;
+		};
+		if (r.first && untyped_function_left(r.first)) {
+			type_scoped_resolver<node> again;
+			seeded(again);
+			auto second = infer_ba_types<node>(r.first, symbols, again,
+				options);
+			if (second.first) r = std::move(second);
+		}
 		// the parameter types of the definitions typed here, for the
 		// calls of a later part under `overflow off`
 		if (r.first)
@@ -2202,6 +2245,25 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			available_function_symbols.try_emplace(
 				get_function_signature<node>(ref),
 				untyped_type_id<node>());
+	// The same for a definition whose whole body is a call, `b() := c()`,
+	// when b is a function: c is one too.
+	{
+		const auto rels = tau::get(n).select_all(
+			is<node, tau::rec_relation>);
+		for (bool grew = true; grew; ) {
+			grew = false;
+			for (tref rel : rels) {
+				const auto& t = tau::get(rel);
+				tref head = unwrap_to_ref<node>(t[0].get());
+				tref body = unwrap_to_ref<node>(t[1].get());
+				if (!head || !body || !available_function_symbols.contains(
+					get_function_signature<node>(head))) continue;
+				if (available_function_symbols.try_emplace(
+					get_function_signature<node>(body),
+					untyped_type_id<node>()).second) grew = true;
+			}
+		}
+	}
 
 	subtree_map<node, tref> transformed;
 	std::optional<std::variant<inference_error, parse_error,
