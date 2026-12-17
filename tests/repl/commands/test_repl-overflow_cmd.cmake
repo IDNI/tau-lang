@@ -1502,3 +1502,36 @@ if(NOT CMAKE_HOST_WIN32)
 		"\\[1\\] p\\[[$]k\\]\\(\\) := \\(0 = [$]k\\)[.]"
 		FAIL_REGEX "Error|capture cannot" REQUIRES bv)
 endif()
+
+# A chain of atoms that each need the width of the next one (`a1 = a2 + 0`
+# takes the width of a2) is typed by propagating among the atoms, not by one
+# walk of the whole line per atom. The known width stands last and no other
+# atom types a1 (a plain atom would type it in round 0 and let the forward
+# walk of round 1 settle the chain), the order that took a round per atom.
+# The timeout is generous: it bounds the cost,
+# not the speed.
+set(_chain_rev "")
+foreach(_i RANGE 1 200)
+	math(EXPR _j "${_i} + 1")
+	string(APPEND _chain_rev "a${_i} = a${_j} + 0 && ")
+endforeach()
+string(APPEND _chain_rev "a201 = {5}:bv[8]")
+add_repl_test(overflow_cmd-width_chain_known_last
+	"overflow off. sat ${_chain_rev}"
+	"%1: T[\r\n]" FAIL_REGEX "Error|not determined|%1: F"
+	NO_TRACE TIMEOUT 300 REQUIRES bv)
+set(_chain_fwd "a201 = {5}:bv[8] && ")
+foreach(_i RANGE 200 1 -1)
+	math(EXPR _j "${_i} + 1")
+	string(APPEND _chain_fwd "a${_i} = a${_j} + 0 && ")
+endforeach()
+string(APPEND _chain_fwd "a1 = {5}:bv[8]")
+add_repl_test(overflow_cmd-width_chain_known_first
+	"overflow off. sat ${_chain_fwd}"
+	"%1: T[\r\n]" FAIL_REGEX "Error|not determined|%1: F"
+	NO_TRACE TIMEOUT 300 REQUIRES bv)
+# the same answers on a short chain: the width reaches the first atom, and
+# a value that disagrees with it is still false
+add_repl_test(overflow_cmd-width_chain_short
+	"overflow off. sat a1 = a2 + 0 && a2 = a3 + 0 && a3 = {5}:bv[8] && a1 = {5}:bv[8]. sat a1 = a2 + 0 && a2 = a3 + 0 && a3 = {5}:bv[8] && a1 = {6}:bv[8]"
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T" REQUIRES bv)
