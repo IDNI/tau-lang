@@ -9,8 +9,13 @@ reading stops at the limit. The functions whose command reads no text
 before the limit, and only answer without an exception here; the C++ suite
 test_api-limit_entries reaches the limit in each of them.
 
+The inspection methods of an interpreter that compute (reset, current_state,
+accumulator_state, boundary_traces) run as commands too, and answer a limit
+the same way: boundary_traces searches simple paths, exponentially on some
+strategies, and under a time limit it ends with an error and no value.
+
 The functions that run no command (the setters and getters of the options,
-reset, reset_definitions, tref_count and the inspection methods of an
+reset_definitions, tref_count and the other inspection methods of an
 interpreter) check no limit.
 """
 
@@ -67,6 +72,12 @@ def test_every_command_answers_the_limit():
 			("interpreter.admissible_outputs",
 				lambda: j.admissible_outputs(4)),
 			("step", lambda: tau.step(j)),
+			("interpreter.reset", lambda: j.reset()),
+			("interpreter.current_state", lambda: j.current_state()),
+			("interpreter.accumulator_state",
+				lambda: j.accumulator_state("a")),
+			("interpreter.boundary_traces",
+				lambda: j.boundary_traces(10**6, 10**6)),
 		):
 			answers(name, call)
 	finally:
