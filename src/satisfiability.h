@@ -18,6 +18,11 @@
 #include "tau_diagnostics.h"
 #include "bounded_call.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
 namespace idni::tau_lang {
 
 
@@ -86,6 +91,109 @@ template <NodeType node>
 result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, int_t start_time);
 
 /**
+ * @brief Who reads the value of `transform_to_execution` and
+ * `always_to_unbounded_continuation`.
+ *
+ * `head`, the default, is every reader that builds a program, a run, memory,
+ * history or an update from the value: it gets the step-by-step computation.
+ * `verdict` is passed only where the value is tested for `F` and then dropped
+ * (the safety paths of `is_tau_formula_sat`, `trace_check_sat` and the clause
+ * filter of `simp_tau_unsat_valid`). For an always part with no sometimes
+ * clause and a far fixed step, `verdict` decides by walking the steps backward
+ * and jumping the periodic stretches between the fixed steps
+ * (`continuation_schedule_mode`); its non-F value is a condition on the first
+ * steps, not a continuation, and no `head` reader ever receives it (the memo
+ * of `transform_to_execution` keeps a value a walk answered under `verdict`
+ * alone). Where that walk is not proven exact, `verdict` runs the step-by-step
+ * computation, whose value is the `head` one and is memoized as such.
+ */
+enum class continuation_use : int { head, verdict };
+
+/// Settings of the backward walk of `continuation_use::verdict`: `automatic`
+/// takes it for a far fixed step (`continuation_schedule_min_run`), `off`
+/// never, `force` whenever its shape applies, however near the steps are.
+enum class continuation_schedule_setting : int { automatic, off, force };
+
+/// Why a backward walk gave the decision back to the step-by-step
+/// computation; indexes `continuation_schedule_fallback`.
+enum class continuation_schedule_fallback_reason : size_t {
+	quantifier, normalize, size, tail
+};
+
+// Internal hooks of the backward walk (tests only; no option sets them). The
+// walk is exact where it answers, so they steer time, never a verdict; they
+// are still mixed into `verdict_budget_fingerprint`, so the memos drop their
+// entries when a test changes them.
+/// Whether the walk is taken (`automatic` by default).
+inline continuation_schedule_setting continuation_schedule_mode =
+	continuation_schedule_setting::automatic;
+/// `automatic` walks backward only when the steps from the clause's first
+/// step to the step after its last fixed step are more than this many.
+inline int_t continuation_schedule_min_run = 32;
+/// A stretch between fixed steps of more than this many steps is jumped, a
+/// shorter one walked step by step; 0 means `max(2 * lookback + 2, 8)`.
+inline int_t continuation_schedule_short_gap = 0;
+/// The most fixed steps, and the most states kept while one stretch looks
+/// for its period, before the walk gives the decision back.
+inline size_t continuation_schedule_max_entries = 4096;
+/// Debug counters: walks taken, and walks given back by reason.
+inline size_t continuation_schedule_engaged = 0;
+inline size_t continuation_schedule_fallback[4] = { 0, 0, 0, 0 };
+/// Walks that answered, never reset: `transform_to_execution` compares it
+/// before and after a request to know whether its value may come from a walk.
+inline size_t continuation_schedule_answered = 0;
+/// Debug record of the last walk taken: one `(mu, lambda)` per jumped
+/// stretch, from the last stretch to the first; a stretch walked out with no
+/// period found is recorded as `(n, 0)`.
+inline std::vector<std::pair<size_t, size_t>> continuation_schedule_periods;
+
+/// What one step of a jumped stretch gave (`jump_stretch`).
+enum class schedule_step_outcome : int {
+	ok, is_false, keeps_quantifier, normalize_failed
+};
+
+/// The result of `jump_stretch`.
+template <typename S>
+struct schedule_jump {
+	enum class kind : int { period, walked_out, is_false, fallback };
+	kind what = kind::fallback;
+	continuation_schedule_fallback_reason reason =
+		continuation_schedule_fallback_reason::size;
+	/// For `period`: the iterates from `mu` on repeat with period `lambda`.
+	size_t mu = 0, lambda = 0;
+	/// The iterates computed, `seq[0]` the start; never past index `n`.
+	std::vector<S> seq;
+	/// The iterate equivalent to the one at index @p n.
+	const S& at(int64_t n) const;
+};
+
+/**
+ * @brief Iterate a step from @p x0 at most @p n times and find where the
+ * iterates repeat (Brent's search, by identity and by @p equiv).
+ *
+ * @p step maps the previous iterate to the next one, or says it is false,
+ * keeps a quantifier or failed. An iterate equal (by @p Less) to an earlier
+ * one, or decided equivalent by @p equiv to the tortoise of a Brent round
+ * once that tortoise is the 15th iterate or later, ends the search with
+ * `(mu, lambda)`: every later iterate is equivalent to the one at
+ * `mu + (j - mu) mod lambda`. No iterate past index @p n is ever computed, so
+ * an iterate that is false is false within the @p n steps. With no repeat
+ * found within @p n steps the result is `walked_out`, and more than
+ * @p max_entries iterates give `fallback` with reason `size`.
+ * @tparam S The iterate type.
+ * @tparam Less Strict order of iterates, for the identity index.
+ * @param x0 The first iterate.
+ * @param n The number of steps; at least 1.
+ * @param max_entries The most iterates computed.
+ * @param step `schedule_step_outcome(const S& prev, S& next)`.
+ * @param equiv `bool(const S& a, const S& b)`: true only when decided
+ * equivalent; an undecided equivalence is false.
+ */
+template <typename S, typename Less, typename Step, typename Equiv>
+schedule_jump<S> jump_stretch(const S& x0, int64_t n, size_t max_entries,
+	const Step& step, const Equiv& equiv);
+
+/**
  * @brief Transform a normalized Tau formula into execution form.
  *
  * Replaces the always part by its unbounded continuation and folds the
@@ -93,7 +201,9 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * searched. With two or more `sometimes` clauses each is first decided
  * alone with the always part, and one refuted alone refutes @p fm. With
  * `TAU_CACHE` the result is memoized per (formula, start time,
- * @p clause_aw_warm_up), and the memo is dropped when
+ * @p clause_aw_warm_up, @p use): a value a backward walk answered under
+ * `verdict` alone, every other value under `head`, where a `verdict` request
+ * also looks; the memo is dropped when
  * `verdict_budget_fingerprint` changes. Its searches have no step cap: the
  * user's time and memory limits bound them.
  * @tparam node Tree node type.
@@ -106,6 +216,9 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * always statement of a clause starts at the deepest lookback of any (README
  * "Lookback initialization"); the interpreter decides a clause one part at a
  * time.
+ * @param use Who reads the result (`continuation_use`); with `verdict` a
+ * non-F result is only a witness that @p fm is satisfiable, not a formula to
+ * execute. A walk's value is memoized under `verdict` alone.
  * @return Formula ready for step-by-step execution (`F` when @p fm has no
  * satisfiable continuation); an error when @p fm is null, still holds a
  * function or predicate reference, nests a temporal operator inside an
@@ -133,7 +246,8 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time = 0,
-	const bool output = false, const int_t clause_aw_warm_up = 0);
+	const bool output = false, const int_t clause_aw_warm_up = 0,
+	const continuation_use use = continuation_use::head);
 
 /**
  * @brief Whether the temporal layer of @p fm is a positive combination: no

@@ -98,6 +98,23 @@ template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n);
 
 /**
+ * @brief Apply the rule `rs[i]` to @p n as its turn in a round of
+ * @ref nso_rr_apply(const rewriter::rules&, tref) applies it: a call that
+ * one of the rules `rs[j]`, j in @p earlier, rewrites is theirs and is
+ * left as it is.
+ * @tparam node Tree node type.
+ * @param rs The rules of the round, in their order.
+ * @param i The index of the rule to apply.
+ * @param earlier The indexes of the rules before it with its head
+ *        signature.
+ * @param n Tree node to rewrite.
+ * @return Rewritten node, or @p n if the rule rewrites no call of its own.
+ */
+template <NodeType node>
+tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
+	const std::vector<size_t>& earlier, tref n);
+
+/**
  * @brief Unfold a recurrence relation into a plain formula.
  *
  * Transforms reference arguments to captures, calculates all fixed points,

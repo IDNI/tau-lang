@@ -516,6 +516,21 @@ add_repl_test(normalize_cmd-fp_argument_rewritten_out_of_order_refused
 add_repl_test(normalize_cmd-fp_fixed_index_rule_rewrites_nested_argument
 	"j(z[t](0:sbf)) := F. w[n](x) := j(z[n-1](0:sbf)). f[0](x) := F. f[n](x) := w[n](x) || j(z[n-2](0:sbf)). z[4](x):sbf := 1. normalize f(0)"
 	"%1: F[\r\n]" FAIL_REGEX "%1: j|rror" TIMEOUT 120)
+# The rules sorted most specific first are u[4], w[n], f[0], f[n], u[n]. The
+# round that rewrites w[5](0) brings in u[4](0) after the turn of u[4] and
+# before that of u[n]; u[n] leaves it to u[4], which rewrites it to T in the
+# next round, as the unfolding does. f[n] is u[n-1] || u[n-2]: F up to 4, T
+# at 5 and 6, F from 7 on, so the value is F. (Applied alone, u[n] took
+# u[4](0) and gave f[5] and f[6] as F; the value was F all the same.)
+add_repl_test(normalize_cmd-fp_value_respects_rule_order
+	"u[n](x) := F. w[n](x) := u[n-1](x). f[0](x) := F. f[n](x) := w[n](x) || u[n-2](x). u[4](x) := T. normalize f(0)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror" TIMEOUT 120)
+# The same rules, with f keeping each value of w: f[n] is f[n-1] || u[n-1],
+# F up to 4 and T from 5 on, so the value is T. With u[n] applied alone to the
+# u[4](0) that w[5] brings in, every step of f was F and so was the value.
+add_repl_test(normalize_cmd-fp_value_respects_rule_order_kept
+	"u[n](x) := F. w[n](x) := u[n-1](x). f[0](x) := F. f[n](x) := f[n-1](x) || w[n](x). u[4](x) := T. normalize f(0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
 # h[n] in the argument of g steps back at each step: g[n](h[n](x)) becomes
 # g[n](h[n-1](x)), g[n](h[n-2](x)), ..., a new call each time. An error that
 # names the call, not a search that never ends.
