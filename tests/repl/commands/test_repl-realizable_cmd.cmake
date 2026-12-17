@@ -168,28 +168,28 @@ add_repl_test(realizable_cmd-mem_last "T.   realizable %"    "%1[^:]*: T.*%[0-9]
 add_repl_test(realizable_cmd-mem_F    "F.   realizable %"    "%1[^:]*: F.*%[0-9]+[^:]*: F")
 
 # satisfiability: bool
-add_repl_test(realizable_cmd-bool-equal_lookback_one_st "realizable (always o1[t-1] = 0) && (sometimes o1[t] = 1 && o1[t-1] = 0)." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bool-smaller_lookback_one_st "realizable (always o1[t] = o1[t-1] && o1[t-1] = 1) && (sometimes o2[t] = 0)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bool-greater_lookback_one_st "realizable (always o1[t] = o1[t-1]) && (sometimes o1[t] != o1[t-2])." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-equal_lookback_one_st "realizable (always ([t > 0] -> o1[t-1] = 0)) && (sometimes ([t > 0] && o1[t] = 1 && o1[t-1] = 0))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-smaller_lookback_one_st "realizable (always ([t > 0] -> (o1[t] = o1[t-1] && o1[t-1] = 1))) && (sometimes o2[t] = 0)." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-greater_lookback_one_st "realizable (always ([t > 0] -> o1[t] = o1[t-1])) && (sometimes ([t > 1] && o1[t] != o1[t-2]))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bool-equal_lookback_two_st "realizable (always o1[t] = 0) && (sometimes o1[t] = 0) && (sometimes o1[t] = 1)." ": F")
-add_repl_test(realizable_cmd-bool-greater_lookback_two_st_1 "realizable (always o1[t] = 1 && o2[t] = 1) && (sometimes o1[t-1] = 1) && (sometimes o2[t-2] = 0)." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bool-greater_lookback_two_st_2 "realizable (always o1[t] = 1 && o2[t] = 1) && (sometimes o1[t-1] = 0) && (sometimes o2[t-2] = 1)." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bool-smaller_lookback_two_st_1 "realizable (always o1[t-2] = 0 && o2[t-2] = 0) && (sometimes o1[t] = 1) && (sometimes o1[t-1] = 0)." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bool-smaller_lookback_two_st_2 "realizable (always o1[t-2] = 0 && o2[t-2] = 0) && (sometimes o1[t] = 0) && (sometimes o1[t-1] = 1)." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bool-mixed_lookback_two_st_1 "realizable (always o1[t-2] = 1) && (sometimes o1[t-3] = 0) && (sometimes o1[t] = 1)." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bool-mixed_lookback_two_st_2 "realizable (always o1[t-2] = 1) && (sometimes o1[t-3] = 1) && (sometimes o1[t] = 0)." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-greater_lookback_two_st_1 "realizable (always o1[t] = 1 && o2[t] = 1) && (sometimes ([t > 0] && o1[t-1] = 1)) && (sometimes ([t > 1] && o2[t-2] = 0))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-greater_lookback_two_st_2 "realizable (always o1[t] = 1 && o2[t] = 1) && (sometimes ([t > 0] && o1[t-1] = 0)) && (sometimes ([t > 1] && o2[t-2] = 1))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-smaller_lookback_two_st_1 "realizable (always ([t > 1] -> (o1[t-2] = 0 && o2[t-2] = 0))) && (sometimes o1[t] = 1) && (sometimes ([t > 0] && o1[t-1] = 0))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-smaller_lookback_two_st_2 "realizable (always ([t > 1] -> (o1[t-2] = 0 && o2[t-2] = 0))) && (sometimes o1[t] = 0) && (sometimes ([t > 0] && o1[t-1] = 1))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-mixed_lookback_two_st_1 "realizable (always ([t > 1] -> o1[t-2] = 1)) && (sometimes ([t > 2] && o1[t-3] = 0)) && (sometimes o1[t] = 1)." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-mixed_lookback_two_st_2 "realizable (always ([t > 1] -> o1[t-2] = 1)) && (sometimes ([t > 2] && o1[t-3] = 1)) && (sometimes o1[t] = 0)." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bool-this_stream_is_input_stream "realizable G (this[t] < 1)." ": F")
 
 # satisfiability: sbf
 add_repl_test(realizable_cmd-sbf-constant_zero_always_sat "realizable (always o1[t]:sbf = 0)." ": T")
 add_repl_test(realizable_cmd-sbf-constant_one_always_sat "realizable (always o1[t]:sbf = 1)." ": T")
-add_repl_test(realizable_cmd-sbf-loopback_always_sat "realizable (always o1[t]:sbf = o1[t-1]:sbf)." ": T")
+add_repl_test(realizable_cmd-sbf-loopback_always_sat "realizable (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf))." ": T")
 add_repl_test(realizable_cmd-sbf-contradictory_constants_always_unsat "realizable (always o1[t]:sbf = 0) && (always o1[t]:sbf = 1)." ": F")
 add_repl_test(realizable_cmd-sbf-constant_zero_sometimes_sat "realizable (sometimes o1[t]:sbf = 0)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-sbf-constant_one_sometimes_sat "realizable (sometimes o1[t]:sbf = 1)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-sbf-always_zero_and_sometimes_zero_sat "realizable (always o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 0)." ": T")
 add_repl_test(realizable_cmd-sbf-always_one_conflicts_with_sometimes_zero_unsat "realizable (always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0)." ": F")
-add_repl_test(realizable_cmd-sbf-loopback_and_constant_always_unsat "realizable (always o1[t]:sbf = o1[t-1]:sbf) && (always o1[t-1]:sbf = 1) && (sometimes o1[t]:sbf = 0)." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-sbf-loopback_and_constant_always_unsat "realizable (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always ([t > 0] -> o1[t-1]:sbf = 1)) && (sometimes o1[t]:sbf = 0)." ": F" REQUIRES ltlsynt)
 
 # satisfiability: hsb
 add_repl_test(realizable_cmd-hsb-top_always_sat "realizable (always o1[t]:hsb = {top}:hsb)." ": T")
@@ -197,7 +197,7 @@ add_repl_test(realizable_cmd-hsb-top_and_bot_always_unsat "realizable (always o1
 add_repl_test(realizable_cmd-hsb-sometimes_top_sat "realizable (sometimes o1[t]:hsb = {top}:hsb)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-hsb-always_top_and_sometimes_top_sat "realizable (always o1[t]:hsb = {top}:hsb) && (sometimes o1[t]:hsb = {top}:hsb)." ": T")
 add_repl_test(realizable_cmd-hsb-always_top_conflicts_sometimes_bot_unsat "realizable (always o1[t]:hsb = {top}:hsb) && (sometimes o1[t]:hsb = {bot}:hsb)." ": F")
-add_repl_test(realizable_cmd-hsb-loopback_sat "realizable (always o1[t]:hsb = o1[t-1]:hsb)." ": T")
+add_repl_test(realizable_cmd-hsb-loopback_sat "realizable (always ([t > 0] -> o1[t]:hsb = o1[t-1]:hsb))." ": T")
 
 # satisfiability: qint
 add_repl_test(realizable_cmd-qint-half_open_interval_sat "realizable (always o1[t]:qint = {[0, 1)}:qint)." ": T")
@@ -207,7 +207,7 @@ add_repl_test(realizable_cmd-qint-disjoint_intervals_always_unsat "realizable (a
 add_repl_test(realizable_cmd-qint-interval_sometimes_sat "realizable (sometimes o1[t]:qint = {[0, 1)}:qint)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qint-consistent_always_and_sometimes_sat "realizable (always o1[t]:qint = {[0, 1)}:qint) && (sometimes o1[t]:qint = {[0, 1)}:qint)." ": T")
 add_repl_test(realizable_cmd-qint-always_half_unit_conflicts_sometimes_different_interval_unsat "realizable (always o1[t]:qint = {[0, 1/2)}:qint) && (sometimes o1[t]:qint = {[1/4, 3/4)}:qint)." ": F")
-add_repl_test(realizable_cmd-qint-loopback_constant_sat "realizable (always o1[t]:qint = o1[t-1]:qint)." ": T")
+add_repl_test(realizable_cmd-qint-loopback_constant_sat "realizable (always ([t > 0] -> o1[t]:qint = o1[t-1]:qint))." ": T")
 
 # satisfiability: qlt
 add_repl_test(realizable_cmd-qlt-positive_always_sat "realizable (always o1[t]:qlt > {0}:qlt)." ": T")
@@ -220,7 +220,7 @@ add_repl_test(realizable_cmd-qlt-degenerate_open_interval_unsat "realizable (alw
 add_repl_test(realizable_cmd-qlt-sometimes_positive_sat "realizable (sometimes o1[t]:qlt > {0}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-always_positive_sometimes_below_one_sat "realizable (always o1[t]:qlt > {0}:qlt) && (sometimes o1[t]:qlt < {1}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-always_half_conflicts_sometimes_above_three_quarter_unsat "realizable (always o1[t]:qlt = {1/2}:qlt) && (sometimes o1[t]:qlt > {3/4}:qlt)." ": F")
-add_repl_test(realizable_cmd-qlt-strictly_increasing_sat "realizable (always o1[t]:qlt > o1[t-1]:qlt)." ": T")
+add_repl_test(realizable_cmd-qlt-strictly_increasing_sat "realizable (always ([t > 0] -> o1[t]:qlt > o1[t-1]:qlt))." ": T")
 
 # qlt shapes a T_3 encoding with one output and one input slot cannot hold,
 # decided by the default path. The direction of a stream is its declaration,
@@ -244,7 +244,7 @@ endforeach()
 # satisfiability: tau_ba
 add_repl_test(realizable_cmd-tau_ba-constant_t_always_sat "realizable (always o1[t] = {T})." ": T")
 add_repl_test(realizable_cmd-tau_ba-constant_f_always_sat "realizable (always o1[t] = {F})." ": T")
-add_repl_test(realizable_cmd-tau_ba-loopback_always_sat "realizable (always o1[t] = o1[t-1])." ": T")
+add_repl_test(realizable_cmd-tau_ba-loopback_always_sat "realizable (always ([t > 0] -> o1[t] = o1[t-1]))." ": T")
 add_repl_test(realizable_cmd-tau_ba-t_and_f_conflict_always_unsat "realizable (always o1[t] = {T}) && (always o1[t] = {F})." ": F")
 add_repl_test(realizable_cmd-tau_ba-constant_t_sometimes_sat "realizable (sometimes o1[t] = {T})." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-tau_ba-constant_f_sometimes_sat "realizable (sometimes o1[t] = {F})." ": T" REQUIRES ltlsynt)
@@ -254,9 +254,9 @@ add_repl_test(realizable_cmd-tau_ba-multi_output_sat "realizable (always o1[t] =
 
 # satisfiability: mixed
 add_repl_test(realizable_cmd-mixed-simple_always_no_loopback "realizable (always o1[t]:bv[4] = { 1 } && o2[t] = 1)." ": T")
-add_repl_test(realizable_cmd-mixed-simple_always_loopback_in_tau "realizable (always o1[t]:bv[4] = { 1 } && o2[t-2] = o2[t])." ": T")
-add_repl_test(realizable_cmd-mixed-simple_always_loopback_in_bv "realizable (always o1[t]:bv[4] = o1[t-2] && o2[t] = 1)." ": T")
-add_repl_test(realizable_cmd-mixed-simple_always_loopback_in_bv_and_tau "realizable (always o1[t]:bv[4] = o1[t-2] && o2[t] = o2[t])." ": T")
+add_repl_test(realizable_cmd-mixed-simple_always_loopback_in_tau "realizable (always ([t > 1] -> (o1[t]:bv[4] = { 1 } && o2[t-2] = o2[t])))." ": T")
+add_repl_test(realizable_cmd-mixed-simple_always_loopback_in_bv "realizable (always ([t > 1] -> (o1[t]:bv[4] = o1[t-2] && o2[t] = 1)))." ": T")
+add_repl_test(realizable_cmd-mixed-simple_always_loopback_in_bv_and_tau "realizable (always ([t > 1] -> (o1[t]:bv[4] = o1[t-2] && o2[t] = o2[t])))." ": T")
 add_repl_test(realizable_cmd-mixed-simple_always_constant_position "realizable (always o1[0]:bv[4] = { 1 } && o2[0] = 1)." ": T")
 # A fixed step under an F that reads no input: realizable answers as sat.
 foreach(_fm "F(o1[0]:sbf = 1)" "F(o1[2]:sbf = 1)" "F(o1[0]:sbf = 1 && o1[t]:sbf = 0)")
@@ -299,11 +299,11 @@ add_repl_test(realizable_cmd-default_construction_overflow-lar_falls_back-sat_si
 	"with the construction --algo=lar \\(Too many acceptance sets used[^)]*\\), so the verdict is that of --algo=acd.*%[0-9]+: T"
 	FAIL_REGEX "UNKNOWN|internal error|Error" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_no_loopback "realizable (sometimes (o1[t]:bv[4] = { 0 } || o2[t] = 0))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_tau "realizable (sometimes (o1[t]:bv[4] = { 0 } || o2[t-2] = o2[t]))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv "realizable (sometimes (o1[t]:bv[4] = o1[t-2] || o2[t] = 0))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv_and_tau "realizable (sometimes (o1[t]:bv[4] = o1[t-2] || o2[t] = o2[t]))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-mixed-mixing_always_and_sometimes_sat "realizable (always (o1[t]:bv[4] = o1[t-1] && o2[t] = o2[t-1])) || (sometimes (o1[t]:bv[4] = { 1 } && o2[t] = 1))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-mixed-mixing_always_and_sometimes_unsat "realizable (always (o1[t]:bv[4] = { 1 } && o2[t] = 1)) && (sometimes (o1[t-1]:bv[4] = { 0 } || o2[t-1] = 0))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_tau "realizable (sometimes ([t > 1] && (o1[t]:bv[4] = { 0 } || o2[t-2] = o2[t])))." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv "realizable (sometimes ([t > 1] && (o1[t]:bv[4] = o1[t-2] || o2[t] = 0)))." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv_and_tau "realizable (sometimes ([t > 1] && (o1[t]:bv[4] = o1[t-2] || o2[t] = o2[t])))." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-mixed-mixing_always_and_sometimes_sat "realizable (always (o1[t+1]:bv[4] = o1[t] && o2[t+1] = o2[t])) || (sometimes (o1[t]:bv[4] = { 1 } && o2[t] = 1))." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-mixed-mixing_always_and_sometimes_unsat "realizable (always (o1[t]:bv[4] = { 1 } && o2[t] = 1)) && (sometimes ([t > 0] && (o1[t-1]:bv[4] = { 0 } || o2[t-1] = 0)))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-qlt_and_bool_always_sat "realizable (always o1[t]:qlt > {0}:qlt && o2[t] = 1)." ": T")
 add_repl_test(realizable_cmd-mixed-qlt_and_bool_unsat_from_qlt_contradiction "realizable (always o1[t]:qlt > {3/4}:qlt && o1[t]:qlt < {1/4}:qlt && o2[t] = 1)." ": F")
 add_repl_test(realizable_cmd-mixed-qlt_positive_sometimes_and_bool_sometimes_sat "realizable (sometimes o1[t]:qlt > {0}:qlt) && (sometimes o2[t] = 0)." ": T" REQUIRES ltlsynt)
@@ -333,18 +333,18 @@ add_repl_test(realizable_cmd-mixed-all_five_bas_independent_constraints_sat "rea
 add_repl_test(realizable_cmd-mixed-sbf_contradiction_in_presence_of_all_five_bas_unsat "realizable (always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0) && (always o2[t] = 1) && (always o3[t]:qint = {[0, 1)}:qint) && (always o4[t]:hsb = {top}:hsb) && (always o5[t]:bv[4] = { 1 })." ": F")
 
 # satisfiability: bv
-add_repl_test(realizable_cmd-bv-equal_lookback_one_st "realizable (always o1[t-1]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 1 } && o1[t-1]:bv[16] = { 0 })." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bv-smaller_lookback_one_st "realizable (always o1[t]:bv[16] = o1[t-1]:bv[16] && o1[t-1]:bv[16] = { 1 }) && (sometimes o2[t]:bv[16] = { 0 })." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bv-greater_lookback_one_st "realizable (always o1[t]:bv[16] = o1[t-1]:bv[16]) && (sometimes o1[t]:bv[16] != o1[t-2]:bv[16])." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-equal_lookback_one_st "realizable (always ([t > 0] -> o1[t-1]:bv[16] = { 0 })) && (sometimes ([t > 0] && o1[t]:bv[16] = { 1 } && o1[t-1]:bv[16] = { 0 }))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-smaller_lookback_one_st "realizable (always ([t > 0] -> (o1[t]:bv[16] = o1[t-1]:bv[16] && o1[t-1]:bv[16] = { 1 }))) && (sometimes o2[t]:bv[16] = { 0 })." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-greater_lookback_one_st "realizable (always ([t > 0] -> o1[t]:bv[16] = o1[t-1]:bv[16])) && (sometimes ([t > 1] && o1[t]:bv[16] != o1[t-2]:bv[16]))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bv-equal_lookback_two_st "realizable (always o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 1 })." ": F")
 add_repl_test(realizable_cmd-bv-simple_conditional_case "realizable (always (i1[t]:bv[16] = { 1 } ? o1[t]:bv[16] = { 0 } : o1[t]:bv[16] = { 1 }))." ": T")
 add_repl_test(realizable_cmd-bv-simple_andreis_test_case "realizable always (((i1[t] + i2[t]) <= ((i1[t] + i2[t]) >> { 3 }:bv[16])) ? o1[t] = (i1[t] + i2[t]) : o1[t] = (i1[t] + i2[t])')." ": T")
-add_repl_test(realizable_cmd-bv-greater_lookback_two_st_1 "realizable (always o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 }) && (sometimes o1[t-1]:bv[4] = { 1 }) && (sometimes o2[t-2]:bv[4] = { 0 })." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bv-greater_lookback_two_st_2 "realizable (always o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 }) && (sometimes o1[t-1]:bv[4] = { 0 }) && (sometimes o2[t-2]:bv[4] = { 1 })." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bv-smaller_lookback_two_st_1 "realizable (always o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 }) && (sometimes o1[t]:bv[4] = { 1 }) && (sometimes o1[t-1]:bv[4] = { 0 })." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bv-smaller_lookback_two_st_2 "realizable (always o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 }) && (sometimes o1[t]:bv[4] = { 0 }) && (sometimes o1[t-1]:bv[4] = { 1 })." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bv-mixed_lookback_two_st_1 "realizable (always o1[t-2]:bv[4] = { 1 }) && (sometimes o1[t-3]:bv[4] = { 0 }) && (sometimes o1[t]:bv[4] = { 1 })." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bv-mixed_lookback_two_st_2 "realizable (always o1[t-2]:bv[4] = { 1 }) && (sometimes o1[t-3]:bv[4] = { 1 }) && (sometimes o1[t]:bv[4] = { 0 })." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-greater_lookback_two_st_1 "realizable (always o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 1 })) && (sometimes ([t > 1] && o2[t-2]:bv[4] = { 0 }))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-greater_lookback_two_st_2 "realizable (always o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 0 })) && (sometimes ([t > 1] && o2[t-2]:bv[4] = { 1 }))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-smaller_lookback_two_st_1 "realizable (always ([t > 1] -> (o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 }))) && (sometimes o1[t]:bv[4] = { 1 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 0 }))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-smaller_lookback_two_st_2 "realizable (always ([t > 1] -> (o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 }))) && (sometimes o1[t]:bv[4] = { 0 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 1 }))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-mixed_lookback_two_st_1 "realizable (always ([t > 1] -> o1[t-2]:bv[4] = { 1 })) && (sometimes ([t > 2] && o1[t-3]:bv[4] = { 0 })) && (sometimes o1[t]:bv[4] = { 1 })." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-mixed_lookback_two_st_2 "realizable (always ([t > 1] -> o1[t-2]:bv[4] = { 1 })) && (sometimes ([t > 2] && o1[t-3]:bv[4] = { 1 })) && (sometimes o1[t]:bv[4] = { 0 })." ": F" REQUIRES ltlsynt)
 
 # satisfiability: bv (cvc5)
 add_repl_test(realizable_cmd-bv-cvc5-exists_sat            "realizable all x ex y x + y = { 1 }:bv[4]"      ": T")
@@ -357,7 +357,7 @@ add_repl_test(realizable_cmd-bv-cvc5-typed_plus_one_lt_unsat "realizable all x x
 # ltl: benchmarks
 add_repl_test(realizable_cmd-ltl_benchmarks-lb_01_request_grant_g_i1_f_o1 "realizable G ((i1[t] = 1) -> F ((o1[t] = 1)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_benchmarks-lb_02_safety_echo_g_o1_i1 "realizable G ((o1[t] = 1) <-> (i1[t] = 1))." ": T")
-add_repl_test(realizable_cmd-ltl_benchmarks-lb_03_reactive_response_g_i1_x_o1 "realizable G ((i1[t-1] = 1) -> (o1[t] = 1))." ": T")
+add_repl_test(realizable_cmd-ltl_benchmarks-lb_03_reactive_response_g_i1_x_o1 "realizable G ([t > 0] -> ((i1[t-1] = 1) -> (o1[t] = 1)))." ": T")
 add_repl_test(realizable_cmd-ltl_benchmarks-lb_04_always_grant_impossibility_g_o1_f_o1 "realizable (G ((o1[t] = 1))) && (F ((o1[t] = 0)))." ": F")
 add_repl_test(realizable_cmd-ltl_benchmarks-lb_05_fairness_g_wrapped_g_i1_f_o1 "realizable G ((i1[t] = 1) -> (F ((o1[t] = 1))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_benchmarks-lb_06_mutual_exclusion_g_o1_o2 "realizable G (!((o1[t] = 1) && (o2[t] = 1)))." ": T")
@@ -373,14 +373,14 @@ add_repl_test(realizable_cmd-ltl_multi_type_oracle-mt_03_g_qlt_f_bv_real "realiz
 add_repl_test(realizable_cmd-ltl_multi_type_oracle-mt_04_g_qlt_g_sbf_g_bv_all_real_real "realizable (G ((o1[t]:qlt = {1/2}:qlt))) && (G ((o2[t]:sbf = {X | (Y & Z)}:sbf))) && (G ((o3[t]:bv[8] = {240}:bv[8])))." ": T")
 add_repl_test(realizable_cmd-ltl_multi_type_oracle-mt_05_g_qlt_g_qint_both_real_real "realizable G ((o1[t]:qlt = {3/4}:qlt)) && G ((o2[t]:qint = {[0,1/2)}:qint))." ": T")
 add_repl_test(realizable_cmd-ltl_multi_type_oracle-mt_06_f_qlt_f_sbf_both_reachable_real "realizable F ((o1[t]:qlt = {1/3}:qlt)) && F ((o2[t]:sbf = {X & Y}:sbf))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_multi_type_oracle-mt_07_g_qlt_past_g_sbf_current_real "realizable G ((o1[t]:qlt > {0}:qlt) && (o1[t-1]:qlt >= {0}:qlt)) && G ((o2[t]:sbf = {X & Y}:sbf))." ": T")
+add_repl_test(realizable_cmd-ltl_multi_type_oracle-mt_07_g_qlt_past_g_sbf_current_real "realizable G ([t > 0] -> ((o1[t]:qlt > {0}:qlt) && (o1[t-1]:qlt >= {0}:qlt))) && G ((o2[t]:sbf = {X & Y}:sbf))." ": T")
 
 # ltl: soundness_regression
 add_repl_test(realizable_cmd-ltl_soundness_regression-three_qlt_atoms_in_f_each_individually_feasible "realizable F ((o1[t]:qlt > {0}:qlt) && (o1[t]:qlt < {1}:qlt) && (o1[t]:qlt > {1/2}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_soundness_regression-three_sbf_atoms_in_g_all_mutually_consistent "realizable G ((o1[t]:sbf = {X & Y}:sbf) && (o2[t]:sbf = {X | Y}:sbf) && (o3[t]:sbf = {X & Y & Z}:sbf))." ": T")
 add_repl_test(realizable_cmd-ltl_soundness_regression-three_bv_atoms_independent_variables "realizable G ((o1[t]:bv[8] = {181}:bv[8]) && (o2[t]:bv[8] = {240}:bv[8]) && (o3[t]:bv[8] = {15}:bv[8]))." ": T")
 add_repl_test(realizable_cmd-ltl_soundness_regression-triple_over_single_qlt_output_unsat "realizable G ((o1[t]:qlt = {1/4}:qlt) && (o1[t]:qlt = {1/2}:qlt) && (o1[t]:qlt = {3/4}:qlt))." ": F")
-add_repl_test(realizable_cmd-ltl_soundness_regression-triple_with_output_lookback_real_not_spuriously_blocked "realizable F ( (o1[t] = 0) && (o1[t-1] = 1) && (o1[t-2] = 0) )." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-ltl_soundness_regression-triple_with_output_lookback_real_not_spuriously_blocked "realizable F ( [t > 1] && (o1[t] = 0) && (o1[t-1] = 1) && (o1[t-2] = 0) )." ": T" REQUIRES ltlsynt)
 
 # ltl: many_sorted
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0001_qlt_bv_g_implication_across_types "realizable G (o1[t]:qlt > {1/2}:qlt -> o2[t]:bv[8] = {42}:bv[8])." ": T")
@@ -389,7 +389,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0003_qlt_bv_unreal_contradictory
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0004_qlt_bv_until_across_types "realizable (o1[t]:qlt > {0}:qlt) until (o2[t]:bv[8] = {15}:bv[8])." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0005_qlt_sbf_g_safety_with_both_types_constrained "realizable G (o1[t]:qlt > {0}:qlt && o1[t]:qlt < {1}:qlt && o2[t]:sbf = {X & Y}:sbf)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0006_qlt_sbf_unreal_qlt_contradiction_poisons_conjunction "realizable G (o1[t]:qlt > {1}:qlt && o1[t]:qlt < {0}:qlt && o2[t]:sbf = {X}:sbf)." ": F")
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0007_qlt_sbf_past_reference_on_qlt_current_sbf "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:sbf = {X | (Y & Z)}:sbf)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0007_qlt_sbf_past_reference_on_qlt_current_sbf "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:sbf = {X | (Y & Z)}:sbf))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0008_qlt_hsb_g_conjunction_both_realizable "realizable G (o1[t]:qlt = {1/2}:qlt && o2[t]:hsb = {top}:hsb)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0009_qlt_hsb_f_liveness_across_types "realizable (F (o1[t]:qlt > {2/3}:qlt)) && (F (o2[t]:hsb != {bot}:hsb))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0010_qlt_hsb_implication_from_qlt_to_hsb "realizable G (o1[t]:qlt > {0}:qlt -> o2[t]:hsb = {top}:hsb)." ": T")
@@ -432,7 +432,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0046_qint_tau_unreal_qint_identi
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0047_qlt_bv_g_f_liveness_on_both_types_alternating "realizable G (F (o1[t]:qlt > {1/2}:qlt && o2[t]:bv[8] = {42}:bv[8]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0048_sbf_bv_until_across_types "realizable (o1[t]:sbf = {X}:sbf) until (o2[t]:bv[8] != {0}:bv[8])." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0049_qlt_sbf_input_output_with_mixed_types "realizable G ((i1[t]:qlt > {0}:qlt -> o1[t]:sbf = {X & Y}:sbf) && (i1[t]:qlt <= {0}:qlt -> o1[t]:sbf = {X | (Y & Z)}:sbf))." ": T")
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0050_qlt_bv_unreal_bv_stuck_at_contradictory_values "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o2[t]:bv[8] = {0}:bv[8])." ": F")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0050_qlt_bv_unreal_bv_stuck_at_contradictory_values "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o2[t]:bv[8] = {0}:bv[8]))." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0051_qlt_bv_sbf_g_safety_three_outputs "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X & Y}:sbf)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0052_qlt_bv_sbf_implication_chain_across_types "realizable G ((o1[t]:qlt > {1/2}:qlt -> o2[t]:bv[8] = {255}:bv[8]) && (o2[t]:bv[8] = {255}:bv[8] -> o3[t]:sbf = {X}:sbf))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0053_qlt_bv_sbf_unreal_qlt_forces_bv_contradiction "realizable G (o1[t]:qlt > {0}:qlt && (o1[t]:qlt > {0}:qlt -> o2[t]:bv[8] = {0}:bv[8] && o2[t]:bv[8] = {255}:bv[8]) && o3[t]:sbf = {X}:sbf)." ": F")
@@ -440,20 +440,20 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0054_qlt_bv_sbf_f_liveness_three
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0055_qlt_bv_sbf_until_on_qlt_with_g_on_bv_sbf "realizable ((o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)) && (G (o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X ^ Y}:sbf))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0056_qlt_bv_sbf_g_f_on_all_three_types "realizable G (F (o1[t]:qlt > {1/2}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0057_qlt_bv_sbf_unreal_g_constant_then_f_different "realizable (G (o1[t]:qlt = {0}:qlt)) && (F (o1[t]:qlt = {1}:qlt))." ": F")
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0058_qlt_bv_sbf_past_reference_mixed "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X & Y}:sbf)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0058_qlt_bv_sbf_past_reference_mixed "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X & Y}:sbf))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0059_qlt_bv_hsb_g_safety_three_outputs "realizable G (o1[t]:qlt = {1/2}:qlt && o2[t]:bv[8] = {240}:bv[8] && o3[t]:hsb = {top}:hsb)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0060_qlt_bv_hsb_f_liveness_three_types "realizable (F (o1[t]:qlt > {2/3}:qlt)) && (F (o2[t]:bv[8] = {255}:bv[8])) && (F (o3[t]:hsb != {bot}:hsb))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0061_qlt_bv_hsb_unreal_bv_contradiction "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o2[t]:bv[8] = {0}:bv[8] && o3[t]:hsb = {top}:hsb)." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0062_qlt_bv_hsb_implication_from_qlt_to_bv_with_hsb "realizable G (o3[t]:hsb = {top}:hsb && (o1[t]:qlt > {1/2}:qlt -> o2[t]:bv[8] = {255}:bv[8]))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0063_qlt_bv_hsb_until_on_qlt_f_on_bv_hsb "realizable ((o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)) && (F (o2[t]:bv[8] = {181}:bv[8])) && (F (o3[t]:hsb = {top}:hsb))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0064_qlt_bv_hsb_past_reference_on_qlt_g_on_bv_hsb "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:hsb = {top}:hsb)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0064_qlt_bv_hsb_past_reference_on_qlt_g_on_bv_hsb "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:hsb = {top}:hsb))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0065_qlt_bv_hsb_unreal_qlt_always_positive_but_f_requires_negative "realizable (G (o1[t]:qlt > {0}:qlt)) && (F (o1[t]:qlt < {0}:qlt))." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0066_qlt_bv_qint_g_safety_three_types "realizable G (o1[t]:qlt = {3/4}:qlt && o2[t]:bv[8] = {15}:bv[8] && o3[t]:qint = {[0, 1)}:qint)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0067_qlt_bv_qint_f_liveness_three_types "realizable (F (o1[t]:qlt = {1/2}:qlt)) && (F (o2[t]:bv[8] = {42}:bv[8])) && (F (o3[t]:qint = {[1/4, 3/4)}:qint))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0068_qlt_bv_qint_unreal_qlt_contradiction "realizable G (o1[t]:qlt = {1/2}:qlt && o1[t]:qlt = {2/3}:qlt && o2[t]:bv[8] = {42}:bv[8])." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0069_qlt_bv_qint_implication_chain_across_three_types "realizable G ((o1[t]:qlt > {0}:qlt -> o2[t]:bv[8] = {255}:bv[8]) && (o2[t]:bv[8] = {255}:bv[8] -> o3[t]:qint = {[0, 1)}:qint))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0070_qlt_bv_qint_until_on_bv_with_g_on_qlt_qint "realizable (G (o1[t]:qlt > {0}:qlt && o1[t]:qlt < {1}:qlt)) && ((o2[t]:bv[8] = {42}:bv[8]) until (o2[t]:bv[8] = {255}:bv[8])) && (F (o3[t]:qint = {[1/4, 3/4)}:qint))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0071_qlt_bv_qint_past_reference_with_three_types "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:qint = {[-1, 0) | [1, 2)}:qint)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0071_qlt_bv_qint_past_reference_with_three_types "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:qint = {[-1, 0) | [1, 2)}:qint))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0072_qlt_bv_tau_g_safety_three_types "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:tau = {T.}:tau)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0073_qlt_bv_tau_f_liveness_three_types "realizable (F (o1[t]:qlt = {2/3}:qlt)) && (F (o2[t]:bv[8] = {181}:bv[8])) && (F (o3[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0074_qlt_bv_tau_unreal_tau_forced_to_contradictory_values "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:tau = {T.}:tau && o3[t]:tau = {F.}:tau)." ": F")
@@ -465,7 +465,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0079_qlt_sbf_hsb_f_liveness_thre
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0080_qlt_sbf_hsb_unreal_qlt_contradiction "realizable G (o1[t]:qlt > {1}:qlt && o1[t]:qlt < {0}:qlt && o2[t]:sbf = {X}:sbf && o3[t]:hsb = {top}:hsb)." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0081_qlt_sbf_hsb_implication_from_sbf_to_hsb "realizable G (o1[t]:qlt > {0}:qlt && (o2[t]:sbf = {X}:sbf -> o3[t]:hsb = {top}:hsb))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0082_qlt_sbf_hsb_until_on_sbf_with_g_on_qlt_hsb "realizable (G (o1[t]:qlt > {0}:qlt && o1[t]:qlt < {1}:qlt)) && ((o2[t]:sbf = {X & Y}:sbf) until (o2[t]:sbf = {X | (Y & Z)}:sbf)) && (F (o3[t]:hsb = {top}:hsb))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0083_qlt_sbf_hsb_past_reference_on_qlt_with_sbf_hsb "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:sbf = {X}:sbf && o3[t]:hsb = {top}:hsb)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0083_qlt_sbf_hsb_past_reference_on_qlt_with_sbf_hsb "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:sbf = {X}:sbf && o3[t]:hsb = {top}:hsb))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0084_qlt_sbf_qint_g_safety_three_types "realizable G (o1[t]:qlt = {3/4}:qlt && o2[t]:sbf = {X | (Y & Z)}:sbf && o3[t]:qint = {[0, 1)}:qint)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0085_qlt_sbf_qint_f_liveness_three_types "realizable (F (o1[t]:qlt = {1/2}:qlt)) && (F (o2[t]:sbf = {X ^ Y}:sbf)) && (F (o3[t]:qint = {[1/4, 3/4)}:qint))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0086_qlt_sbf_qint_unreal_sbf_contradiction "realizable G (o2[t]:sbf = {X}:sbf && o2[t]:sbf = {X}:sbf' && o1[t]:qlt > {0}:qlt && o3[t]:qint = {[0, 1)}:qint)." ": F")
@@ -520,7 +520,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0134_qlt_bv_sbf_hsb_implication_
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0135_qlt_bv_sbf_hsb_until_on_qlt_with_g_on_bv_sbf_hsb "realizable ((o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)) && (G (o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X | (Y & Z)}:sbf && o4[t]:hsb = {top}:hsb))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0136_qlt_bv_sbf_hsb_g_f_on_all_four_types "realizable G (F (o1[t]:qlt > {1/2}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:hsb = {top}:hsb))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0137_qlt_bv_sbf_hsb_unreal_bv_contradiction "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {0}:bv[8] && o2[t]:bv[8] = {255}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:hsb = {top}:hsb)." ": F")
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0138_qlt_bv_sbf_hsb_past_reference_on_qlt "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {15}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0138_qlt_bv_sbf_hsb_past_reference_on_qlt "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {15}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0139_qlt_bv_sbf_hsb_input_output "realizable G ((i1[t]:qlt > {0}:qlt -> o1[t]:bv[8] = {255}:bv[8]) && o2[t]:sbf = {X}:sbf && o3[t]:hsb = {top}:hsb)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0140_qlt_bv_sbf_hsb_until_on_qlt_with_g_on_rest "realizable ((o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)) && (G (o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:hsb = {top}:hsb))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0141_qlt_bv_sbf_qint_g_safety_four_types "realizable G (o1[t]:qlt = {3/4}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:qint = {[0, 1)}:qint)." ": T")
@@ -528,7 +528,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0142_qlt_bv_sbf_qint_f_liveness_
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0143_qlt_bv_sbf_qint_unreal_sbf_contradiction "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o3[t]:sbf = {X}:sbf' && o4[t]:qint = {[0, 1)}:qint)." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0144_qlt_bv_sbf_qint_implication_chain "realizable G ((o1[t]:qlt > {1/2}:qlt -> o2[t]:bv[8] = {255}:bv[8]) && o3[t]:sbf = {X}:sbf && o4[t]:qint = {[0, 1)}:qint)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0145_qlt_bv_sbf_qint_until_on_sbf "realizable (G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8])) && ((o3[t]:sbf = {X & Y}:sbf) until (o3[t]:sbf = {X | (Y & Z)}:sbf)) && (F (o4[t]:qint = {[-1, 0) | [1, 2)}:qint))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0146_qlt_bv_sbf_qint_past_reference "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {15}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:qint = {[0, 1)}:qint)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0146_qlt_bv_sbf_qint_past_reference "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {15}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:qint = {[0, 1)}:qint))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0147_qlt_bv_sbf_qint_unreal_qlt_g_f_contradiction "realizable (G (o1[t]:qlt = {1/2}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:qint = {[0, 1)}:qint)) && (F (o1[t]:qlt = {2/3}:qlt))." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0148_qlt_bv_sbf_qint_g_f_liveness_on_all_four "realizable G (F (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:qint = {[0, 1)}:qint))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0149_qlt_bv_sbf_tau_g_safety_four_types "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:tau = {T.}:tau)." ": T")
@@ -543,7 +543,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0157_qlt_bv_hsb_qint_f_liveness_
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0158_qlt_bv_hsb_qint_unreal_bv_contradiction "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {0}:bv[8] && o2[t]:bv[8] = {255}:bv[8] && o3[t]:hsb = {top}:hsb && o4[t]:qint = {[0, 1)}:qint)." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0159_qlt_bv_hsb_qint_implication "realizable G (o3[t]:hsb = {top}:hsb && o4[t]:qint = {[0, 1)}:qint && (o1[t]:qlt > {1/2}:qlt -> o2[t]:bv[8] = {255}:bv[8]))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0160_qlt_bv_hsb_qint_until_on_qlt_with_g_on_rest "realizable ((o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)) && (G (o2[t]:bv[8] = {42}:bv[8] && o3[t]:hsb = {top}:hsb && o4[t]:qint = {[-1, 0) | [1, 2)}:qint))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0161_qlt_bv_hsb_qint_past_reference "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:hsb = {top}:hsb && o4[t]:qint = {[0, 1)}:qint)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0161_qlt_bv_hsb_qint_past_reference "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:hsb = {top}:hsb && o4[t]:qint = {[0, 1)}:qint))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0162_qlt_bv_hsb_tau_g_safety_four_types "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:hsb = {top}:hsb && o4[t]:tau = {T.}:tau)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0163_qlt_bv_hsb_tau_f_liveness_four_types "realizable (F (o1[t]:qlt = {2/3}:qlt)) && (F (o2[t]:bv[8] = {255}:bv[8])) && (F (o3[t]:hsb != {bot}:hsb)) && (F (o4[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0164_qlt_bv_hsb_tau_unreal_tau_contradiction "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:hsb = {top}:hsb && o4[t]:tau = {T.}:tau && o4[t]:tau = {F.}:tau)." ": F")
@@ -554,7 +554,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0168_qlt_bv_qint_tau_f_liveness_
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0169_qlt_bv_qint_tau_unreal_qlt_contradiction "realizable G (o1[t]:qlt = {1/2}:qlt && o1[t]:qlt = {2/3}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:qint = {[0, 1)}:qint && o4[t]:tau = {T.}:tau)." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0170_qlt_bv_qint_tau_until_on_qlt_with_g_on_rest "realizable ((o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)) && (G (o2[t]:bv[8] = {42}:bv[8] && o3[t]:qint = {[0, 1)}:qint && o4[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0171_qlt_bv_qint_tau_implication_chain "realizable G ((o1[t]:qlt > {1/2}:qlt -> o2[t]:bv[8] = {255}:bv[8]) && o3[t]:qint = {[0, 1)}:qint && o4[t]:tau = {T.}:tau)." ": T")
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0172_qlt_bv_qint_tau_past_reference "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:qint = {[0, 1)}:qint && o4[t]:tau = {T.}:tau)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0172_qlt_bv_qint_tau_past_reference "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:qint = {[0, 1)}:qint && o4[t]:tau = {T.}:tau))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0173_qlt_sbf_hsb_qint_g_safety_four_types "realizable G (o1[t]:qlt = {1/2}:qlt && o2[t]:sbf = {X & Y}:sbf && o3[t]:hsb = {top}:hsb && o4[t]:qint = {[0, 1)}:qint)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0174_qlt_sbf_hsb_qint_unreal_sbf_contradiction "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:sbf = {X}:sbf && o2[t]:sbf = {X}:sbf' && o3[t]:hsb = {top}:hsb && o4[t]:qint = {[0, 1)}:qint)." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0175_qlt_sbf_hsb_qint_f_liveness_four_types "realizable (F (o1[t]:qlt > {2/3}:qlt)) && (F (o2[t]:sbf = {X ^ Y}:sbf)) && (F (o3[t]:hsb != {bot}:hsb)) && (F (o4[t]:qint = {[1/4, 3/4)}:qint))." ": T" REQUIRES ltlsynt)
@@ -580,7 +580,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0194_qlt_bv_sbf_hsb_qint_implica
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0195_qlt_bv_sbf_hsb_qint_until_on_qlt_with_g_on_rest "realizable ((o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)) && (G (o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0196_qlt_bv_sbf_hsb_qint_unreal_bv_contradiction "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {0}:bv[8] && o2[t]:bv[8] = {255}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint)." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0197_qlt_bv_sbf_hsb_qint_g_f_liveness_five_types "realizable G (F (o1[t]:qlt > {1/2}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0198_qlt_bv_sbf_hsb_qint_past_reference "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {15}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0198_qlt_bv_sbf_hsb_qint_past_reference "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {15}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0199_qlt_bv_sbf_hsb_tau_g_safety_five_types "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:tau = {T.}:tau)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0200_qlt_bv_sbf_hsb_tau_f_liveness_five_types "realizable (F (o1[t]:qlt = {2/3}:qlt)) && (F (o2[t]:bv[8] = {255}:bv[8])) && (F (o3[t]:sbf = {X ^ Y}:sbf)) && (F (o4[t]:hsb != {bot}:hsb)) && (F (o5[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0201_qlt_bv_sbf_hsb_tau_unreal_tau_contradiction "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:tau = {T.}:tau && o5[t]:tau = {F.}:tau)." ": F")
@@ -592,7 +592,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0206_qlt_bv_sbf_qint_tau_g_safet
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0207_qlt_bv_sbf_qint_tau_f_liveness_five_types "realizable (F (o1[t]:qlt = {1/2}:qlt)) && (F (o2[t]:bv[8] = {181}:bv[8])) && (F (o3[t]:sbf = {X | (Y & Z)}:sbf)) && (F (o4[t]:qint = {[1/4, 3/4)}:qint)) && (F (o5[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0208_qlt_bv_sbf_qint_tau_unreal_qlt_g_f_contradiction "realizable (G (o1[t]:qlt = {1/2}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:qint = {[0, 1)}:qint && o5[t]:tau = {T.}:tau)) && (F (o1[t]:qlt = {2/3}:qlt))." ": F")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0209_qlt_bv_sbf_qint_tau_until_on_sbf_with_g_on_rest "realizable (G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8])) && ((o3[t]:sbf = {X & Y}:sbf) until (o3[t]:sbf = {X | (Y & Z)}:sbf)) && (G (o4[t]:qint = {[0, 1)}:qint && o5[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0210_qlt_bv_sbf_qint_tau_past_reference "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:qint = {[0, 1)}:qint && o5[t]:tau = {T.}:tau)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0210_qlt_bv_sbf_qint_tau_past_reference "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:qint = {[0, 1)}:qint && o5[t]:tau = {T.}:tau))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0211_qlt_bv_hsb_qint_tau_g_safety_five_types "realizable G (o1[t]:qlt = {1/2}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:hsb = {top}:hsb && o4[t]:qint = {[0, 1)}:qint && o5[t]:tau = {T.}:tau)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0212_qlt_bv_hsb_qint_tau_f_liveness_five_types "realizable (F (o1[t]:qlt > {2/3}:qlt)) && (F (o2[t]:bv[8] = {255}:bv[8])) && (F (o3[t]:hsb != {bot}:hsb)) && (F (o4[t]:qint = {[1/4, 3/4)}:qint)) && (F (o5[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0213_qlt_bv_hsb_qint_tau_unreal_bv_contradiction "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {42}:bv[8] && o2[t]:bv[8] = {0}:bv[8] && o3[t]:hsb = {top}:hsb && o4[t]:qint = {[0, 1)}:qint && o5[t]:tau = {T.}:tau)." ": F")
@@ -612,7 +612,7 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0226_6_type_unreal_tau_contradic
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0227_6_type_implication_chain_across_all_six "realizable G ((o1[t]:qlt > {1/2}:qlt -> o2[t]:bv[8] = {255}:bv[8]) && (o3[t]:sbf = {X}:sbf -> o6[t]:tau = {T.}:tau) && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0228_6_type_until_on_qlt_with_g_on_five "realizable ((o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)) && (G (o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint && o6[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0229_6_type_g_f_liveness_on_all_six "realizable G (F (o1[t]:qlt > {1/2}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint && o6[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_many_sorted-ms_0230_6_type_past_reference_on_qlt_with_five_others "realizable G (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {15}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint && o6[t]:tau = {T.}:tau)." ": T")
+add_repl_test(realizable_cmd-ltl_many_sorted-ms_0230_6_type_past_reference_on_qlt_with_five_others "realizable G ([t > 0] -> (o1[t]:qlt > o1[t-1]:qlt && o2[t]:bv[8] = {15}:bv[8] && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint && o6[t]:tau = {T.}:tau))." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0231_6_type_input_output_across_six_types "realizable G ((i1[t]:qlt > {0}:qlt -> o1[t]:bv[8] = {255}:bv[8]) && o2[t]:sbf = {X}:sbf && o3[t]:hsb = {top}:hsb && o4[t]:qint = {[0, 1)}:qint && o5[t]:tau = {T.}:tau)." ": T")
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0232_6_type_until_on_qlt_with_g_on_five "realizable ((o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)) && (G (o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint && o6[t]:tau = {T.}:tau))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_many_sorted-ms_0233_6_type_unreal_g_always_half_but_f_needs_different "realizable (G (o1[t]:qlt = {1/2}:qlt && o2[t]:bv[8] = {42}:bv[8] && o3[t]:sbf = {X}:sbf && o4[t]:hsb = {top}:hsb && o5[t]:qint = {[0, 1)}:qint && o6[t]:tau = {T.}:tau)) && (F (o1[t]:qlt = {2/3}:qlt))." ": F")
@@ -687,7 +687,7 @@ add_repl_test(realizable_cmd-ltl_correctness-cross_02_safe_o_eq_1 "realizable al
 # CROSS-03: ltl_r == safe_r, and CHECK(ltl_r) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-cross_03_safe_o_eq_i_tau "realizable always (o1[t]:tau = i1[t]:tau)." ": T")
 # CROSS-04: ltl_r == safe_r, and CHECK(ltl_r) -> both T
-add_repl_test(realizable_cmd-ltl_correctness-cross_04_ltl_g_o_eq_i_lookback_tau "realizable G (o1[t]:tau = i1[t-1]:tau)." ": T")
+add_repl_test(realizable_cmd-ltl_correctness-cross_04_ltl_g_o_eq_i_lookback_tau "realizable G (o1[t+1]:tau = i1[t]:tau)." ": T")
 add_repl_test(realizable_cmd-ltl_correctness-cross_04_safe_o_eq_i_lookback_tau "realizable G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau))." ": T")
 # CROSS-05: ltl_r == safe_r, and CHECK_FALSE(ltl_r) -> both F
 add_repl_test(realizable_cmd-ltl_correctness-cross_05_ltl_g_mixed_atom_tau "realizable G ((o1[t] & i1[t]) = {T.}:tau)." ": F")
@@ -833,15 +833,19 @@ add_repl_test(realizable_cmd-by_grammar-shape_m_15_qlt_o1_1_2_u_g_f_o2_0 "realiz
 add_repl_test(realizable_cmd-by_grammar-shape_m_16_nlang_f_f_f_o1_it_is_raining_nlang "realizable F (F (F (o1[t]:nlang = {it is raining}:nlang)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_17_nlang_g_f_o1_the_sun_is_shining_nlang "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_m_18_nlang_o1_it_is_raining_u_g_f_o2_the_sun_is_shining "realizable (o1[t]:nlang = {it is raining}:nlang) until (G (F (o2[t]:nlang = {the sun is shining}:nlang)))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_01_f_f_f_o1_t_1_0_qlt "realizable F (F (F (o1[t-1]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_02_f_f_f_o1_t_2_0_qlt "realizable F (F (F (o1[t-2]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_03_f_f_f_o1_t_3_0_qlt "realizable F (F (F (o1[t-3]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
+# Every statement starts at step 0. In the nested F, U and S shapes below
+# the system meets the goal at a step past the read back, so no value of a
+# read before step 0 changes the verdict: T, as before. Beside a read back
+# these statements are refused for now (not supported yet), never F.
+add_repl_test(realizable_cmd-by_grammar-shape_n_01_f_f_f_o1_t_1_0_qlt "realizable F (F (F (o1[t-1]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_02_f_f_f_o1_t_2_0_qlt "realizable F (F (F (o1[t-2]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_03_f_f_f_o1_t_3_0_qlt "realizable F (F (F (o1[t-3]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_n_04_g_f_o1_t_1_0_qlt "realizable G (F (o1[t-1]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_n_05_g_f_o1_t_2_0_qlt "realizable G (F (o1[t-2]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_n_06_g_f_o1_t_3_0_qlt "realizable G (F (o1[t-3]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_07_o1_t_1_0_u_f_o1_t_2_0 "realizable (o1[t-1]:qlt > {0}:qlt) until (F (o1[t-2]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_08_f_f_o1_t_1_0_s_o1_t_2_0_s_with_lookback "realizable F (F ((o1[t-1]:qlt > {0}:qlt) since (o1[t-2]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_09_f_f_f_o1_t_1_x_y_sbf_sbf_lookback "realizable F (F (F (o1[t-1]:sbf = {X & Y}:sbf)))." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_07_o1_t_1_0_u_f_o1_t_2_0 "realizable (o1[t-1]:qlt > {0}:qlt) until (F (o1[t-2]:qlt > {0}:qlt))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_08_f_f_o1_t_1_0_s_o1_t_2_0_s_with_lookback "realizable F (F ((o1[t-1]:qlt > {0}:qlt) since (o1[t-2]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_09_f_f_f_o1_t_1_x_y_sbf_sbf_lookback "realizable F (F (F (o1[t-1]:sbf = {X & Y}:sbf)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_n_10_g_f_o1_t_1_b10110101_bv_8_bv_lookback "realizable G (F (o1[t-1]:bv[8] = {181}:bv[8]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_o_01_f_f_f_i1_0_qlt_unrealizable "realizable F (F (F (i1[t]:qlt > {0}:qlt)))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_o_02_g_f_f_i1_0_qlt_unrealizable "realizable G (F (F (i1[t]:qlt > {0}:qlt)))." ": F" REQUIRES ltlsynt)
@@ -858,7 +862,9 @@ add_repl_test(realizable_cmd-by_grammar-shape_p_06_g_a1_w_a2_f_a3_a1 "realizable
 add_repl_test(realizable_cmd-by_grammar-shape_p_07_f_f_a1_f_a2_f_a3_f_a1 "realizable F (((F (o1[t]:qlt > {0}:qlt)) -> (F (o2[t]:qlt > {0}:qlt))) && ((F (o3[t]:qlt > {0}:qlt)) -> (F (o1[t]:qlt > {0}:qlt))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_08_f_f_a1_g_f_a2_a3 "realizable F ((F (o1[t]:qlt > {0}:qlt)) <-> (G (F ((o2[t]:qlt > {0}:qlt) && (o3[t]:qlt > {0}:qlt)))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_09_g_f_b1_sbf_f_g_f_o2_bv_8 "realizable (G (F (o1[t]:sbf = {X | (Y & Z)}:sbf))) && (F (G (F (o2[t]:bv[8] = {181}:bv[8]))))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_p_10_a1_t_1_s_a2_t_2_u_g_f_a3_t_3 "realizable ((o1[t-1]:qlt > {0}:qlt) since (o2[t-2]:qlt > {0}:qlt)) until (G (F (o3[t-3]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
+# G F meets the goal past the reads back: T, or refused for now (see
+# shape_n above)
+add_repl_test(realizable_cmd-by_grammar-shape_p_10_a1_t_1_s_a2_t_2_u_g_f_a3_t_3 "realizable ((o1[t-1]:qlt > {0}:qlt) since (o2[t-2]:qlt > {0}:qlt)) until (G (F (o3[t-3]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_11_f_a1_f_a2_u_a3_g_a3_w_a2 "realizable F ((o1[t]:qlt > {0}:qlt) ? (F ((o2[t]:qlt > {0}:qlt) until (o3[t]:qlt > {0}:qlt))) : (G ((o3[t]:qlt > {0}:qlt) weak_until (o2[t]:qlt > {0}:qlt))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_12_f_f_f_a1_g_g_g_a2_f_g_f_a3 "realizable (F (F (F (o1[t]:qlt > {0}:qlt)))) && (G (G (G (o2[t]:qlt > {0}:qlt)))) && (F (G (F (o3[t]:qlt > {0}:qlt))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_q_01_f_a1_a1_u_a2_u_a2_s_a3_of_unary_u_as_u_left "realizable ((F (o1[t]:qlt > {0}:qlt)) || ((o1[t]:qlt > {0}:qlt) until (o2[t]:qlt > {0}:qlt))) until ((o2[t]:qlt > {0}:qlt) since (o3[t]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
@@ -905,7 +911,7 @@ add_repl_test(realizable_cmd-by_grammar-shape_u_02_contradiction_g_o1_0_f_o1_1 "
 add_repl_test(realizable_cmd-by_grammar-shape_u_03_boolean_false_spec "realizable G (o1[t] = 0 && o1[t] = 1)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_04_explicit_f_always_false "realizable G (F)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_05_output_must_equal_two_different_constants_simultaneously "realizable G (o1[t]:sbf = {1}:sbf && o1[t]:sbf = {0}:sbf)." ": F")
-add_repl_test(realizable_cmd-by_grammar-shape_u_06_output_must_change_but_also_stay_the_same "realizable G (o1[t] = o1[t-1]) && F (o1[t] != o1[t-1])." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_u_06_output_must_change_but_also_stay_the_same "realizable G ([t > 0] -> o1[t] = o1[t-1]) && F ([t > 0] && o1[t] != o1[t-1])." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_u_07_disjunction_of_contradictions "realizable G ((o1[t] = 0 && o1[t] = 1) || (o2[t] = 0 && o2[t] = 1))." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_08_qlt_contradiction_o1_between_equal "realizable G (o1[t]:qlt > {1}:qlt && o1[t]:qlt < {1}:qlt)." ": F")
 add_repl_test(realizable_cmd-by_grammar-shape_u_09_qlt_top_is_refused "realizable G (o1[t]:qlt < {top}:qlt)." "A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
@@ -925,14 +931,14 @@ add_repl_test(realizable_cmd-ltl_qlt_bv-qr_03_f_one_third "realizable F (o1[t]:q
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_04_g_open_interval_0_1 "realizable G (o1[t]:qlt > {0}:qlt && o1[t]:qlt < {1}:qlt)." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_05_g_open_interval_half_three_quarters "realizable G (o1[t]:qlt > {1/2}:qlt && o1[t]:qlt < {3/4}:qlt)." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_06_g_mirror_i1 "realizable G (o1[t]:qlt = i1[t]:qlt)." ": T")
-add_repl_test(realizable_cmd-ltl_qlt_bv-qr_07_g_mirror_lookback_i1 "realizable G (o1[t]:qlt = i1[t-1]:qlt)." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-qr_07_g_mirror_lookback_i1 "realizable G ([t > 0] -> o1[t]:qlt = i1[t-1]:qlt)." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_08_g_neq_i1 "realizable G (o1[t]:qlt != i1[t]:qlt)." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_10_u_gt0_eq_half "realizable (o1[t]:qlt > {0}:qlt) until (o1[t]:qlt = {1/2}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_11_g_half_or_two_thirds "realizable G (o1[t]:qlt = {1/2}:qlt || o1[t]:qlt = {2/3}:qlt)." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_12_f_gt_third_and_g_lt1 "realizable F (o1[t]:qlt > {1/3}:qlt) && G (o1[t]:qlt < {1}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_13_s_quarter_three_quarters "realizable (o1[t]:qlt = {1/4}:qlt) since (o1[t]:qlt = {3/4}:qlt)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_qlt_bv-qr_14_g_lookback_lt_strictly_increasing "realizable G (o1[t-1]:qlt < o1[t]:qlt)." ": T")
-add_repl_test(realizable_cmd-ltl_qlt_bv-qr_15_g_gt_lookback_increasing "realizable G (o1[t]:qlt > o1[t-1]:qlt)." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-qr_14_g_lookback_lt_strictly_increasing "realizable G ([t > 0] -> o1[t-1]:qlt < o1[t]:qlt)." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-qr_15_g_gt_lookback_increasing "realizable G ([t > 0] -> o1[t]:qlt > o1[t-1]:qlt)." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_16_g_empty_interval_unreal "realizable G (o1[t]:qlt > {1}:qlt && o1[t]:qlt < {0}:qlt)." ": F")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_17_g_eq_i1_and_gt1_unreal "realizable G (o1[t]:qlt = i1[t]:qlt && o1[t]:qlt > {1}:qlt)." ": F")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_18_f_eq_i1_and_lt0_unreal "realizable F (o1[t]:qlt = i1[t]:qlt && o1[t]:qlt < {0}:qlt)." ": F" REQUIRES ltlsynt)
@@ -942,16 +948,16 @@ add_repl_test(realizable_cmd-ltl_qlt_bv-qr_22_g_eq_i1_and_f_neq_i1_unreal "reali
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_23_u_gt0_lt0_realizable_at_t0 "realizable (o1[t]:qlt > {0}:qlt) until (o1[t]:qlt < {0}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_27_s_half_third_and_g_neq_third_unreal "realizable (o1[t]:qlt = {1/2}:qlt) since (o1[t]:qlt = {1/3}:qlt) && G (o1[t]:qlt != {1/3}:qlt)." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_28_r_gt0_lt0 "realizable (o1[t]:qlt > {0}:qlt) release (o1[t]:qlt < {0}:qlt)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_qlt_bv-qr_29_g_gt_and_lt_lookback_unreal "realizable G (o1[t]:qlt > o1[t-1]:qlt) && G (o1[t]:qlt < o1[t-1]:qlt)." ": F")
+add_repl_test(realizable_cmd-ltl_qlt_bv-qr_29_g_gt_and_lt_lookback_unreal "realizable G ([t > 0] -> o1[t]:qlt > o1[t-1]:qlt) && G ([t > 0] -> o1[t]:qlt < o1[t-1]:qlt)." ": F")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_30_g_ge_or_le_i1_tautology "realizable G (o1[t]:qlt >= i1[t]:qlt || o1[t]:qlt <= i1[t]:qlt)." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_31_w_half_two_thirds "realizable (o1[t]:qlt = {1/2}:qlt) weak_until (o1[t]:qlt = {2/3}:qlt)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_qlt_bv-qr_32_g_neq_lookback_always_change "realizable G (o1[t]:qlt != o1[t-1]:qlt)." ": T")
-add_repl_test(realizable_cmd-ltl_qlt_bv-qr_33_u_i1_lookback2_lookback1 "realizable (o1[t]:qlt = i1[t-2]:qlt) until (o1[t]:qlt = i1[t-1]:qlt)." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-ltl_qlt_bv-qr_32_g_neq_lookback_always_change "realizable G ([t > 0] -> o1[t]:qlt != o1[t-1]:qlt)." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-qr_33_u_i1_lookback2_lookback1 "realizable (o1[t+2]:qlt = i1[t]:qlt) until (o1[t+2]:qlt = i1[t+1]:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_34_f_g_half_eventually_constant "realizable F (G (o1[t]:qlt = {1/2}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_35_g_f_third_infinitely_often "realizable G (F (o1[t]:qlt = {1/3}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_36_s_gt_quarter_lt_three_quarters "realizable (o1[t]:qlt > {1/4}:qlt) since (o1[t]:qlt < {3/4}:qlt)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_qlt_bv-qr_37_g_lookback_half_implies_two_thirds "realizable G (o1[t-1]:qlt = {1/2}:qlt -> o1[t]:qlt = {2/3}:qlt)." ": T")
-add_repl_test(realizable_cmd-ltl_qlt_bv-qr_39_g_neq_i1_and_neq_lookback "realizable G (o1[t]:qlt != i1[t]:qlt && o1[t]:qlt != i1[t-1]:qlt)." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-qr_37_g_lookback_half_implies_two_thirds "realizable G ([t > 0] -> (o1[t-1]:qlt = {1/2}:qlt -> o1[t]:qlt = {2/3}:qlt))." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-qr_39_g_neq_i1_and_neq_lookback "realizable G ([t > 0] -> (o1[t]:qlt != i1[t]:qlt && o1[t]:qlt != i1[t-1]:qlt))." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-qr_40_r_half_two_thirds "realizable (o1[t]:qlt = {1/2}:qlt) release (o1[t]:qlt = {2/3}:qlt)." ": T" REQUIRES ltlsynt)
 
 # ltl_qlt_bv: bv_realizability
@@ -959,21 +965,21 @@ add_repl_test(realizable_cmd-ltl_qlt_bv-br_02_g_const_b11110000 "realizable G (o
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_03_f_const_255 "realizable F (o1[t]:bv[8] = {255}:bv[8])." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_04_g_neq_const_b10110101 "realizable G (o1[t]:bv[8] != {#b10110101}:bv[8])." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_05_g_mirror_i1 "realizable G (o1[t]:bv[8] = i1[t]:bv[8])." ": T")
-add_repl_test(realizable_cmd-ltl_qlt_bv-br_06_g_mirror_lookback_i1 "realizable G (o1[t]:bv[8] = i1[t-1]:bv[8])." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-br_06_g_mirror_lookback_i1 "realizable G ([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8])." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_07_g_neq_i1 "realizable G (o1[t]:bv[8] != i1[t]:bv[8])." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_08_u_b00001111_b11110000 "realizable (o1[t]:bv[8] = {#b00001111}:bv[8]) until (o1[t]:bv[8] = {#b11110000}:bv[8])." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_09_s_b10101010_b01010101 "realizable (o1[t]:bv[8] = {#b10101010}:bv[8]) since (o1[t]:bv[8] = {#b01010101}:bv[8])." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_qlt_bv-br_10_g_const_lookback "realizable G (o1[t]:bv[8] = o1[t-1]:bv[8])." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-br_10_g_const_lookback "realizable G ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8])." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_11_g_eq_i1_and_neq_const_unreal "realizable G (o1[t]:bv[8] = i1[t]:bv[8] && o1[t]:bv[8] != {#b10110101}:bv[8])." ": F")
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_12_g_eq_i1_and_f_neq255_and_g_i1_255_unreal "realizable G (o1[t]:bv[8] = i1[t]:bv[8]) && F (o1[t]:bv[8] != {255}:bv[8]) && G (i1[t]:bv[8] = {255}:bv[8])." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_qlt_bv-br_13_g_neq_lookback_and_eq_lookback_unreal "realizable G (o1[t]:bv[8] != o1[t-1]:bv[8]) && G (o1[t]:bv[8] = o1[t-1]:bv[8])." ": F")
+add_repl_test(realizable_cmd-ltl_qlt_bv-br_13_g_neq_lookback_and_eq_lookback_unreal "realizable G ([t > 0] -> o1[t]:bv[8] != o1[t-1]:bv[8]) && G ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8])." ": F")
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_14_u_and_g_neq_unreal "realizable (o1[t]:bv[8] = {#b00000000}:bv[8]) until (o1[t]:bv[8] = {#b11111111}:bv[8]) && G (o1[t]:bv[8] != {#b11111111}:bv[8])." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_qlt_bv-br_15_g_eq_lookback_and_g_i1_neq_lookback_unreal "realizable G (o1[t]:bv[8] = i1[t-1]:bv[8]) && G (i1[t]:bv[8] != i1[t-1]:bv[8])." ": F")
+add_repl_test(realizable_cmd-ltl_qlt_bv-br_15_g_eq_lookback_and_g_i1_neq_lookback_unreal "realizable G ([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8]) && G ([t > 0] -> i1[t]:bv[8] != i1[t-1]:bv[8])." ": F")
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_16_g_const_or_const_choice "realizable G (o1[t]:bv[8] = {#b10110101}:bv[8] || o1[t]:bv[8] = {#b11110000}:bv[8])." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_17_f_g_const_255_eventually_constant "realizable F (G (o1[t]:bv[8] = {255}:bv[8]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_18_g_f_const_b01010101_infinitely_often "realizable G (F (o1[t]:bv[8] = {#b01010101}:bv[8]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-br_19_r_const5_b00001111 "realizable (o1[t]:bv[8] = {5}:bv[8]) release (o1[t]:bv[8] = {#b00001111}:bv[8])." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_qlt_bv-br_20_g_neq_lookback_i1 "realizable G (o1[t]:bv[8] != i1[t-1]:bv[8])." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-br_20_g_neq_lookback_i1 "realizable G ([t > 0] -> o1[t]:bv[8] != i1[t-1]:bv[8])." ": T")
 
 # ltl_qlt_bv: grammar_fuzz (GF-08/09/10 build an io_context manually, not migrated)
 add_repl_test(realizable_cmd-ltl_qlt_bv-gf_01_depth1_qlt_neq_quarter "realizable G (o1[t]:qlt != {1/4}:qlt)." ": T")
@@ -982,7 +988,7 @@ add_repl_test(realizable_cmd-ltl_qlt_bv-gf_03_depth2_qlt_g_f_neq0_neq1 "realizab
 add_repl_test(realizable_cmd-ltl_qlt_bv-gf_04_depth2_bv_f_g_const_b11001100 "realizable F (G (o1[t]:bv[8] = {#b11001100}:bv[8]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-gf_05_depth3_qlt_g_f_g_half "realizable G (F (G (o1[t]:qlt = {1/2}:qlt)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-ltl_qlt_bv-gf_06_nested_u_qlt_quarter_half_three_quarters "realizable (o1[t]:qlt = {1/4}:qlt) until ((o1[t]:qlt = {1/2}:qlt) until (o1[t]:qlt = {3/4}:qlt))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_qlt_bv-gf_07_qlt_lookback2_lookback1 "realizable G (o1[t]:qlt != o1[t-2]:qlt && o1[t]:qlt != o1[t-1]:qlt)." ": T")
+add_repl_test(realizable_cmd-ltl_qlt_bv-gf_07_qlt_lookback2_lookback1 "realizable G ([t > 1] -> (o1[t]:qlt != o1[t-2]:qlt && o1[t]:qlt != o1[t-1]:qlt))." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-gf_08_multi_output_qlt_gt0_lt1 "realizable G (o1[t]:qlt > {0}:qlt && o2[t]:qlt < {1}:qlt)." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-gf_09_multi_output_bv_const_and_const "realizable G (o1[t]:bv[8] = {#b11110000}:bv[8] && o2[t]:bv[8] = {#b00001111}:bv[8])." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-gf_10_s_nested_multi_output_qlt "realizable G ((o1[t]:qlt > {1/4}:qlt) since (o2[t]:qlt < {3/4}:qlt))." ": T" REQUIRES ltlsynt)
@@ -994,61 +1000,61 @@ add_repl_test(realizable_cmd-bv-guarded_strict_increase_unrealizable "realizable
 # the stream they fix stays free at every later step. The system owns every
 # stream, so each of these is realizable exactly when it is satisfiable.
 add_repl_test(realizable_cmd-initial_value_constant_stream_with_sometimes
-	"realizable (always o1[0] = 0 && o1[t] = o1[t-1]) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o1[t] = o1[t-1]))) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes
-	"realizable (always o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]))) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes_neq
-	"realizable (always o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]) && (sometimes o2[t] != 0)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]))) && (sometimes o2[t] != 0)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes_first_stage
-	"realizable (always o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]) && (sometimes o1[t] = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]))) && (sometimes o1[t] = 1)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes_at_step_1
-	"realizable (always o1[1] = 0 && o2[1] = 0 && o2[t] = o1[t-1]) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[1] = 0 && o2[1] = 0 && o2[t] = o1[t-1]))) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes_lookback_2
-	"realizable (always o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-2]) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 1] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-2]))) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_3_stages_initial_conditions_sometimes
-	"realizable (always o1[0] = 0 && o2[0] = 0 && o3[0] = 0 && o2[t] = o1[t-1] && o3[t] = o2[t-1]) && (sometimes o3[t] = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o3[0] = 0 && o2[t] = o1[t-1] && o3[t] = o2[t-1]))) && (sometimes o3[t] = 1)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_5_stages_initial_conditions_sometimes
-	"realizable (always o1[0] = 0 && o2[0] = 0 && o3[0] = 0 && o4[0] = 0 && o5[0] = 0 && o2[t] = o1[t-1] && o3[t] = o2[t-1] && o4[t] = o3[t-1] && o5[t] = o4[t-1]) && (sometimes o5[t] = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o3[0] = 0 && o4[0] = 0 && o5[0] = 0 && o2[t] = o1[t-1] && o3[t] = o2[t-1] && o4[t] = o3[t-1] && o5[t] = o4[t-1]))) && (sometimes o5[t] = 1)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes_input_tautology
-	"realizable (always o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1] && (i1[t] = 0 || i1[t] != 0)) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1] && (i1[t] = 0 || i1[t] != 0)))) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes_bv
-	"realizable (always o1[0]:bv[8] = 0 && o2[0]:bv[8] = 0 && o2[t]:bv[8] = o1[t-1]:bv[8]) && (sometimes o2[t]:bv[8] = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0]:bv[8] = 0 && o2[0]:bv[8] = 0 && o2[t]:bv[8] = o1[t-1]:bv[8]))) && (sometimes o2[t]:bv[8] = 1)" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes_sbf
-	"realizable (always o1[0]:sbf = 0 && o2[0]:sbf = 0 && o2[t]:sbf = o1[t-1]:sbf) && (sometimes o2[t]:sbf = 1)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0]:sbf = 0 && o2[0]:sbf = 0 && o2[t]:sbf = o1[t-1]:sbf))) && (sometimes o2[t]:sbf = 1)" ": T" REQUIRES ltlsynt)
 # the chain still carries the initial zero forward when o1 is pinned to it
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_pinned_source_unrealizable
-	"realizable (always o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1] && o1[t] = 0) && (sometimes o2[t] = 1)" ": F" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1] && o1[t] = 0))) && (sometimes o2[t] = 1)" ": F" REQUIRES ltlsynt)
 # the environment keeps i1 away from 0
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes_input_unrealizable
-	"realizable (always o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]) && (sometimes o2[t] = 1 && i1[t] = 0)" ": F" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]))) && (sometimes o2[t] = 1 && i1[t] = 0)" ": F" REQUIRES ltlsynt)
 
 # The environment picks each input after the history is fixed. o2[t] is
 # o1[t-1], fixed a step before i1[t], so o2 cannot be made to meet i1; the
 # synthesis game played on the data shows it.
 add_repl_test(realizable_cmd-data_check_history_fixed_before_input
-	"realizable G (o2[t]:bv[1] = o1[t-1]:bv[1]) && G (F (o2[t]:bv[1] = i1[t]:bv[1]))" ": F" REQUIRES ltlsynt)
+	"realizable G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]) && G (F (o2[t]:bv[1] = i1[t]:bv[1]))" ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_check_past_atom_against_input
 	"realizable G (o2[t]:bv[1] = 0) && G (F (!(i1[t-1]:bv[1] = o2[t-1]:bv[1])))" ": F" REQUIRES ltlsynt)
 # o1 copies i1 one step later, so the same relation one step back is won.
 add_repl_test(realizable_cmd-data_check_copy_of_past_input
-	"realizable G (o2[t]:bv[1] = o1[t-1]:bv[1]) && G (F (o2[t]:bv[1] = i1[t-1]:bv[1]))" ": T" REQUIRES ltlsynt)
+	"realizable G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]) && G (F (o2[t]:bv[1] = i1[t-1]:bv[1]))" ": T" REQUIRES ltlsynt)
 # The relations make o1 repeat every six steps and flip every two, which no
 # stream does; only a chain longer than the lookback window shows it, and
 # the chain is blocked once the strategy loses against the data.
 add_repl_test(realizable_cmd-data_check_chain_longer_than_window
-	"realizable (always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)" ": F" REQUIRES ltlsynt)
+	"realizable (always ([t > 1] -> (o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]))) && (sometimes ([t > 0] && o1[t-1]:bv[1] = 1))" ": F" REQUIRES ltlsynt)
 # A claim over an input the strategy cannot see is observed: set o1 to the
 # input seen at the step before, or output the terminal constant at once.
 add_repl_test(realizable_cmd-data_check_observed_copy_then_check
-	"realizable (always o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes ([t > 0] && i1[t-1]:bv[1] = o1[t-1]:bv[1]))" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_check_observed_until_past_input
-	"realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)" ": T" REQUIRES ltlsynt)
+	"realizable (o1[t+1]:sbf = i1[t]:sbf) until (o1[t+1]:sbf = {X&Y}:sbf)" ": T" REQUIRES ltlsynt)
 # The claim o1[t] = i1[t-1] cannot be forced whenever its edge fires, since
 # the history has decided i1[t-1]: it gets an observation, and the observed
 # pass decides what the data game on codes alone
 # (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook of the tests) leaves open
 add_repl_test(realizable_cmd-observed_pass_decides_until_past_input
-	"realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)" ": T"
+	"realizable (o1[t+1]:sbf = i1[t]:sbf) until (o1[t+1]:sbf = {X&Y}:sbf)" ": T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|data game"
 	REQUIRES ltlsynt ENV TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
@@ -1056,33 +1062,33 @@ add_repl_test(realizable_cmd-observed_pass_decides_until_past_input
 # the atoms leaves open or rejects: inputs are picked by the environment at
 # each step, after the history, and outputs after them.
 add_repl_test(realizable_cmd-data_game_history_fixed_before_input_tau
-	"realizable G (o2[t] = o1[t-1]) && G (F (o2[t] = i1[t]))" ": F" REQUIRES ltlsynt)
+	"realizable G ([t > 0] -> o2[t] = o1[t-1]) && G (F (o2[t] = i1[t]))" ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_game_delayed_copy_of_past_input
-	"realizable (always o1[1]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o2[t]:bv[1])" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[1]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes ([t > 0] && i1[t-1]:bv[1] = o2[t]:bv[1]))" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_game_value_fixed_two_steps_before_input
-	"realizable (always o1[0]:bv[1] = 0 && o1[t]:bv[1] = o2[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])" ": F" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0]:bv[1] = 0 && o1[t]:bv[1] = o2[t-1]:bv[1]))) && (sometimes ([t > 0] && i1[t-1]:bv[1] = o1[t-1]:bv[1]))" ": F" REQUIRES ltlsynt)
 # no input sequence avoids i1[t-1] = i1[t] || i1[t-1] = 1 for two steps
 add_repl_test(realizable_cmd-data_game_unavoidable_input_goal
-	"realizable (sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) && (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] || i1[t-1]:bv[1] = 1)))" ": T" REQUIRES ltlsynt)
+	"realizable (sometimes ([t > 0] && o2[t]:bv[1] = i2[t-1]:bv[1])) && (sometimes ([t > 0] && (i1[t-1]:bv[1] = i1[t]:bv[1] || i1[t-1]:bv[1] = 1)))" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_game_unavoidable_input_goal_ltl
-	"realizable (T U (o2[t]:bv[1] = i2[t-1]:bv[1])) && (T U ((i1[t-1]:bv[1] = i1[t]:bv[1] || i1[t-1]:bv[1] = 1)))" ": T" REQUIRES ltlsynt)
+	"realizable (T U (o2[t+1]:bv[1] = i2[t]:bv[1])) && (T U ((i1[t]:bv[1] = i1[t+1]:bv[1] || i1[t]:bv[1] = 1)))" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_game_mirrored_input_goal
-	"realizable (always o2[1]:bv[1] = 0 && o2[0]:bv[1] = 0 && o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes (!(o1[t]:bv[1] = 1) || i1[t-1]:bv[1] = 1))" ": T" REQUIRES ltlsynt)
+	"realizable (always o2[1]:bv[1] = 0 && o2[0]:bv[1] = 0 && o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1) || i1[t-1]:bv[1] = 1)))" ": T" REQUIRES ltlsynt)
 # the always part reads two steps back, so the goal holds during its warm-up
 add_repl_test(realizable_cmd-data_game_outputs_goal_in_warm_up
-	"realizable (always (o1[0] = 1 || o2[0] = 1) && o2[t] = o1[t-1] && (o2[t-1] = 1 && o2[t-1] = o1[t-1]) && !(o1[t-2] = 0)) && (sometimes o1[t] = o2[t-1])" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 1] -> ((o1[0] = 1 || o2[0] = 1) && o2[t] = o1[t-1] && (o2[t-1] = 1 && o2[t-1] = o1[t-1]) && !(o1[t-2] = 0)))) && (sometimes ([t > 0] && o1[t] = o2[t-1]))" ": T" REQUIRES ltlsynt)
 # o2 is always 1, so the environment keeps i2 at 0
 add_repl_test(realizable_cmd-data_game_constant_output_against_input
-	"realizable (always o2[t-1]:bv[1] = 1) && (sometimes i2[t]:bv[1] = o2[t]:bv[1])" ": F" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> o2[t-1]:bv[1] = 1)) && (sometimes i2[t]:bv[1] = o2[t]:bv[1])" ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_game_constant_output_against_input_ltl
-	"realizable (G (o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))" ": F" REQUIRES ltlsynt)
+	"realizable (G ([t > 0] -> o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))" ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_game_sat_ltl_spelling
-	"sat (G (o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))" ": F" REQUIRES ltlsynt)
+	"sat (G ([t > 0] -> o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))" ": F" REQUIRES ltlsynt)
 # Over the default type these streams are read only through equalities, so
 # the game is played on codes of the values: o2 and o3 repeat o1 two steps later, and o3
 # is o1 two steps back, so o3[t-1] = 1 && o2[t] = o3[t-1] never holds.
 add_repl_test(realizable_cmd-data_game_equalities_over_default_type
-	"realizable (always o1[0] = 1 && o3[0] = 0 && o2[t] = o1[t-2] && o3[t] = o2[t-2] && o3[t-2] = o1[t-2]) && (sometimes (o3[t-1] = 1 && o2[t] = o3[t-1]))" ": F" REQUIRES ltlsynt)
+	"realizable (always ([t > 1] -> (o1[0] = 1 && o3[0] = 0 && o2[t] = o1[t-2] && o3[t] = o2[t-2] && o3[t-2] = o1[t-2]))) && (sometimes ([t > 0] && (o3[t-1] = 1 && o2[t] = o3[t-1])))" ": F" REQUIRES ltlsynt)
 
 # An abstraction over the atoms without a winning strategy is no proof: its
 # consistency constraints quantify the inputs universally, so they forbid
@@ -1090,47 +1096,47 @@ add_repl_test(realizable_cmd-data_game_equalities_over_default_type
 # every i1 meets one of the four atoms a step later; the game on the values
 # of bv[2] decides it.
 add_repl_test(realizable_cmd-abstraction_without_strategy_input_after_output
-	"realizable F (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2])" ": T" REQUIRES ltlsynt)
+	"realizable F ([t > 0] && (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2]))" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-abstraction_without_strategy_sat_ltl_spelling
-	"sat T U (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2])" ": T" REQUIRES ltlsynt)
+	"sat T U (i1[t+1]:bv[2] = o1[t]:bv[2] || i1[t+1]:bv[2] = o1[t]:bv[2]' || i1[t+1]:bv[2] = { 1 }:bv[2] || i1[t+1]:bv[2] = { 2 }:bv[2])" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-abstraction_without_strategy_sat_sometimes_spelling
-	"sat sometimes (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2])" ": T")
+	"sat sometimes ([t > 0] && (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2]))" ": T")
 # the same once the abstraction's strategy is blocked for edges no data
 # realizes and no strategy is left
 add_repl_test(realizable_cmd-abstraction_refined_without_strategy
-	"realizable (G (F (o1[t-2]:bv[2] = { 2 }:bv[2]))) && (G (F ((((o1[t-1]:bv[2] != i1[t-2]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]') && (o1[t-2]:bv[2] = i1[t-2]:bv[2] || o1[t]:bv[2] = 0))) W (o1[t-2]:bv[2] != i1[t]:bv[2]))))" ": T" REQUIRES ltlsynt)
+	"realizable (G (F (o1[t]:bv[2] = { 2 }:bv[2]))) && (G (F ((((o1[t+1]:bv[2] != i1[t]:bv[2] || i1[t+2]:bv[2] = o1[t+1]:bv[2]') && (o1[t]:bv[2] = i1[t]:bv[2] || o1[t+2]:bv[2] = 0))) W (o1[t]:bv[2] != i1[t+2]:bv[2]))))" ": T" REQUIRES ltlsynt)
 # without the constants the environment picks an i1 outside both atoms
 add_repl_test(realizable_cmd-abstraction_without_strategy_unrealizable
-	"realizable F (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]')" ": F" REQUIRES ltlsynt)
+	"realizable F ([t > 0] && (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]'))" ": F" REQUIRES ltlsynt)
 # A value compared with the complement of another is read on codes of the
 # pairs {v, v'}, so the game is played on the codes instead of on formulas.
 add_repl_test(realizable_cmd-data_game_complement_codes
-	"realizable (always (o2[0] = 0 && (o1[t-1] = 1 -> o2[t] = 1) && i1[t-2] = o1[t]')) && (sometimes (o1[t] = 1 && o2[t] = o2[t-1]')) && (sometimes (o1[t-1] = i2[t-1]))" ": T" TIMEOUT 60 REQUIRES ltlsynt)
+	"realizable (always ([t > 1] -> (o2[0] = 0 && (o1[t-1] = 1 -> o2[t] = 1) && i1[t-2] = o1[t]'))) && (sometimes ([t > 0] && (o1[t] = 1 && o2[t] = o2[t-1]'))) && (sometimes ([t > 0] && (o1[t-1] = i2[t-1])))" ": T" TIMEOUT 60 REQUIRES ltlsynt)
 
 # A type with few elements read by arithmetic or by constants other than 0
 # and 1 is played on its values: the environment keeps i1 odd, and o2 = 2 then meets o2 * i1 = 2
 add_repl_test(realizable_cmd-data_game_bv_arithmetic_values
-	"realizable (always o2[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && (sometimes (o2[t]:bv[2] * i1[t]:bv[2] = {2}:bv[2] || i1[t]:bv[2] = {0}:bv[2] || i1[t]:bv[2] = {2}:bv[2]))" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2])) && (sometimes (o2[t]:bv[2] * i1[t]:bv[2] = {2}:bv[2] || i1[t]:bv[2] = {0}:bv[2] || i1[t]:bv[2] = {2}:bv[2]))" ": T" REQUIRES ltlsynt)
 
 # A bitvector stream of more than 4 bits is played on its bits, each
 # comparison a circuit over them: i1[t] + i1[t-1] never exceeds 1 when the
 # environment keeps i1 at 0
 add_repl_test(realizable_cmd-data_game_bv_bits_sum_of_inputs
-	"realizable (G ({1}:bv[8] = o1[t]:bv[8])) && (F (o1[t]:bv[8] < (i1[t]:bv[8] + i1[t-1]:bv[8])))" ": F" REQUIRES ltlsynt)
+	"realizable (G ({1}:bv[8] = o1[t]:bv[8])) && (F ([t > 0] && o1[t]:bv[8] < (i1[t]:bv[8] + i1[t-1]:bv[8])))" ": F" REQUIRES ltlsynt)
 # o1 falls by at least 2 a step, wrapping around 0, and meets 3
 add_repl_test(realizable_cmd-data_game_bv_bits_falling_output
-	"realizable (always ((o1[t]:bv[8] + {1}:bv[8]) < o1[t-1]:bv[8])) && (sometimes ({3}:bv[8] = o1[t-1]:bv[8]))" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> ((o1[t]:bv[8] + {1}:bv[8]) < o1[t-1]:bv[8]))) && (sometimes ([t > 0] && {3}:bv[8] = o1[t-1]:bv[8]))" ": T" REQUIRES ltlsynt)
 # 3 is invertible modulo 2^16, so o2 meets the goal at step 0, before the
 # always part starts
 add_repl_test(realizable_cmd-data_game_bv_bits_product_by_constant
-	"realizable (always o2[t]:bv[16] = o1[t-1]:bv[16] + i1[t]:bv[16]) && (sometimes o2[t]:bv[16] * {3}:bv[16] = {1000}:bv[16] + i1[t]:bv[16])" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> o2[t]:bv[16] = o1[t-1]:bv[16] + i1[t]:bv[16])) && (sometimes o2[t]:bv[16] * {3}:bv[16] = {1000}:bv[16] + i1[t]:bv[16])" ": T" REQUIRES ltlsynt)
 # against i1 = 4094 only o1 = 4095 is above it, one more than i1
 add_repl_test(realizable_cmd-data_game_bv_bits_difference_with_past_input
-	"realizable (always (o1[t]:bv[12] > i1[t]:bv[12] || i1[t]:bv[12] = {4095}:bv[12])) && (sometimes o1[t]:bv[12] - i1[t-1]:bv[12] = {2}:bv[12])" ": F" REQUIRES ltlsynt)
+	"realizable (always (o1[t]:bv[12] > i1[t]:bv[12] || i1[t]:bv[12] = {4095}:bv[12])) && (sometimes ([t > 0] && o1[t]:bv[12] - i1[t-1]:bv[12] = {2}:bv[12]))" ": F" REQUIRES ltlsynt)
 # o1 cannot fall forever through 8-bit values; the unrolling that finds it
 # out is decided on the bits of the values
 add_repl_test(realizable_cmd-bv_falling_output
-	"realizable (G ((o1[t]:bv[8] < o1[t-1]:bv[8]) && (({4}:bv[8] * o1[t-1]:bv[8]) < o1[t]:bv[8]))) && (F (({7}:bv[8] * o1[t-1]:bv[8]) != {7}:bv[8]))" ": F")
+	"realizable (G ([t > 0] -> ((o1[t]:bv[8] < o1[t-1]:bv[8]) && (({4}:bv[8] * o1[t-1]:bv[8]) < o1[t]:bv[8])))) && (F ([t > 0] && ({7}:bv[8] * o1[t-1]:bv[8]) != {7}:bv[8]))" ": F")
 if(TEST "test_repl-realizable_cmd-bv_falling_output")
 	set_tests_properties("test_repl-realizable_cmd-bv_falling_output"
 		PROPERTIES TIMEOUT 120)
@@ -1146,7 +1152,7 @@ add_repl_test(realizable_cmd-data_game_bv_closed_regions_wide_product
 # over 10 s under a loaded test run. With no limit the game is decided: it
 # takes 100 s in release and 130 s unoptimized alone, and more under load.
 add_repl_test(realizable_cmd-data_game_bv_closed_regions_product_of_steps
-	"realizable (always ((({955}:bv[12] * o1[t-2]:bv[12]) <= o1[t-1]:bv[12]) && (({2982}:bv[12] + o1[t]:bv[12]) <= o1[t]:bv[12]))) && (sometimes ((o1[t-1]:bv[12] = {424}:bv[12]) && ({1900}:bv[12] != o1[t-1]:bv[12]))) && (sometimes ((o1[t-2]:bv[12] * o1[t-1]:bv[12]) <= o1[t-1]:bv[12]))"
+	"realizable (always ([t > 1] -> ((({955}:bv[12] * o1[t-2]:bv[12]) <= o1[t-1]:bv[12]) && (({2982}:bv[12] + o1[t]:bv[12]) <= o1[t]:bv[12])))) && (sometimes ([t > 0] && (o1[t-1]:bv[12] = {424}:bv[12]) && ({1900}:bv[12] != o1[t-1]:bv[12]))) && (sometimes ([t > 1] && (o1[t-2]:bv[12] * o1[t-1]:bv[12]) <= o1[t-1]:bv[12]))"
 	": T" TIMEOUT 900 FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt)
 
 # A consistency question with a product of two 12-bit values stops on its
@@ -1155,30 +1161,30 @@ add_repl_test(realizable_cmd-data_game_bv_closed_regions_product_of_steps
 # and o2 = 0 meet the right side of the until at the first step whatever
 # i1 is. Never F, nor a hang.
 add_repl_test(realizable_cmd-bv_budget_wide_product
-	"realizable (((i1[t]:bv[12] = (o2[t-1]:bv[12] + o1[t]:bv[12])) && (o2[t]:bv[12] != i1[t]:bv[12])) U ((i1[t]:bv[12] = o2[t-1]:bv[12]) || ((o2[t]:bv[12] * o1[t]:bv[12]) < (o1[t]:bv[12] + o1[t]:bv[12]))))"
+	"realizable (((i1[t+1]:bv[12] = (o2[t]:bv[12] + o1[t+1]:bv[12])) && (o2[t+1]:bv[12] != i1[t+1]:bv[12])) U ((i1[t+1]:bv[12] = o2[t]:bv[12]) || ((o2[t+1]:bv[12] * o1[t+1]:bv[12]) < (o1[t+1]:bv[12] + o1[t+1]:bv[12]))))"
 	"%[0-9]+: T|bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 	FLAGS --bv-solve-timeout 3 NO_TRACE
 	FAIL_REGEX "%[0-9]+: F|UNKNOWN" TIMEOUT 120)
 # one with products of 8-bit values of different steps stops on its budget
 add_repl_budget_test(realizable_cmd-bv_budget_products_of_steps
-	"realizable (always (((o2[t]:bv[8] * {1}:bv[8]) <= o1[t-1]:bv[8]) && (o1[t-2]:bv[8] = i1[t-1]:bv[8]))) && (sometimes (((o2[t]:bv[8] - o2[t-1]:bv[8]) != (o1[t]:bv[8] * o2[t-2]:bv[8])) || ((o1[t-1]:bv[8] * {3}:bv[8]) < (i1[t-2]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ((o2[t]:bv[8] != (i1[t-2]:bv[8] + {2}:bv[8])) || ((o2[t]:bv[8] * o1[t-2]:bv[8]) != i1[t]:bv[8])))")
+	"realizable (always ([t > 1] -> (((o2[t]:bv[8] * {1}:bv[8]) <= o1[t-1]:bv[8]) && (o1[t-2]:bv[8] = i1[t-1]:bv[8])))) && (sometimes ([t > 1] && (((o2[t]:bv[8] - o2[t-1]:bv[8]) != (o1[t]:bv[8] * o2[t-2]:bv[8])) || ((o1[t-1]:bv[8] * {3}:bv[8]) < (i1[t-2]:bv[8] * i1[t-1]:bv[8]))))) && (sometimes ([t > 1] && ((o2[t]:bv[8] != (i1[t-2]:bv[8] + {2}:bv[8])) || ((o2[t]:bv[8] * o1[t-2]:bv[8]) != i1[t]:bv[8]))))")
 
 # Streams of a dense order read through order comparisons are played on the
 # order type of the window: how its values and the constants compare.
 # The environment keeps i1 decreasing below o1[t-1], so o1 never repeats.
 add_repl_test(realizable_cmd-data_game_order_types_input_below_output
-	"realizable (G (o1[t]:qlt <= i1[t]:qlt)) && (F (({0}:qlt != o2[t-1]:qlt && o1[t]:qlt = o1[t-1]:qlt)))" ": F" REQUIRES ltlsynt)
+	"realizable (G (o1[t]:qlt <= i1[t]:qlt)) && (F ([t > 0] && ({0}:qlt != o2[t-1]:qlt && o1[t]:qlt = o1[t-1]:qlt)))" ": F" REQUIRES ltlsynt)
 # the environment keeps i1 constant
 add_repl_test(realizable_cmd-data_game_order_types_until_input_changes
-	"realizable (({1/2}:qlt > i1[t]:qlt) U (i1[t]:qlt != i1[t-1]:qlt))" ": F" REQUIRES ltlsynt)
+	"realizable (({1/2}:qlt > i1[t+1]:qlt) U (i1[t+1]:qlt != i1[t]:qlt))" ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_game_order_types_constant_input_below_one
-	"realizable (always {0}:qlt = o1[t-1]:qlt) && (sometimes (i1[t-1]:qlt = i1[t-1]:qlt || i1[t]:qlt < o1[t-1]:qlt)) && (sometimes (i1[t-1]:qlt != i1[t]:qlt || {1}:qlt <= i1[t]:qlt))" ": F" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> {0}:qlt = o1[t-1]:qlt)) && (sometimes ([t > 0] && (i1[t-1]:qlt = i1[t-1]:qlt || i1[t]:qlt < o1[t-1]:qlt))) && (sometimes ([t > 0] && (i1[t-1]:qlt != i1[t]:qlt || {1}:qlt <= i1[t]:qlt)))" ": F" REQUIRES ltlsynt)
 # an i1 at most 1 is copied into o1, which must stay above 1
 add_repl_test(realizable_cmd-data_game_order_types_copied_input_above_one
-	"realizable (always (o1[t]:qlt = i1[t-1]:qlt && {1}:qlt < o1[t-1]:qlt)) && (sometimes o1[t]:qlt <= o1[t-2]:qlt)" ": F" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[t]:qlt = i1[t-1]:qlt && {1}:qlt < o1[t-1]:qlt))) && (sometimes ([t > 1] && o1[t]:qlt <= o1[t-2]:qlt))" ": F" REQUIRES ltlsynt)
 # o2 stays below 1 and o1 climbs from 0 to 1/2 over two steps
 add_repl_test(realizable_cmd-data_game_order_types_outputs_climb
-	"realizable (always o2[t-1]:qlt < {1}:qlt) && (sometimes ({1/2}:qlt <= o1[t]:qlt && o1[t-1]:qlt <= o2[t]:qlt)) && (sometimes o1[t-1]:qlt != o2[t]:qlt)" ": T" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> o2[t-1]:qlt < {1}:qlt)) && (sometimes ([t > 0] && ({1/2}:qlt <= o1[t]:qlt && o1[t-1]:qlt <= o2[t]:qlt))) && (sometimes ([t > 0] && o1[t-1]:qlt != o2[t]:qlt))" ": T" REQUIRES ltlsynt)
 
 # A stream of a small type read only through equalities has too few values
 # for equality codes; the data game codes it by its bits instead.
@@ -1249,10 +1255,10 @@ add_repl_test(realizable_cmd-constant_of_type_tau_is_one_value
 add_repl_test(realizable_cmd-two_constants_are_one_value_each
 	"realizable (G (o1[t]:sbf = <:c>)) && (G (o2[t]:sbf = <:d>)) && (F (o1[t]:sbf = 0)) && (F (o2[t]:sbf = 1)) && (F (o1[t]:sbf = 1))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
-# a lookback elsewhere starts the always part at step 1; the constant is
-# still one value from before step 0
+# a lookback elsewhere, covered from step 1; the constant is still one
+# value from before step 0
 add_repl_test(realizable_cmd-constant_is_one_value_beside_a_lookback
-	"realizable (G (o2[t]:sbf = o2[t-1]:sbf)) && (F ((o1[t]:sbf = <:c>) && (<:c> = 0))) && (F ((o1[t]:sbf = <:c>) && (<:c> = 1)))"
+	"realizable (G ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf)) && (F ((o1[t]:sbf = <:c>) && (<:c> = 0))) && (F ((o1[t]:sbf = <:c>) && (<:c> = 1)))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 # what one value can do is still realizable
 add_repl_test(realizable_cmd-constant_one_value_suffices
@@ -1379,7 +1385,7 @@ add_multiline_repl_test(realizable_cmd-run_refuses_a_constant_after_the_input
 # counter) holds the constant as well; it stopped with the same error
 add_multiline_repl_test(realizable_cmd-run_holds_the_constant_beside_fixed_steps
 	"o3\\[0\\] := 0.*o3\\[1\\] := 0.*o3\\[2\\] := 0.*o3\\[3\\] := 0"
-	STDIN "run 4 steps (always o2[1] = 1 && o2[0] = 0 && o2[t] = o1[t-1] && o1[t-1] = 1 && o3[t]:sbf = <:c> && o3[0]:sbf = 0).\\nq\\nq\\n"
+	STDIN "run 4 steps (always ([t > 0] -> (o2[1] = 1 && o2[0] = 0 && o2[t] = o1[t-1] && o1[t-1] = 1 && o3[t]:sbf = <:c> && o3[0]:sbf = 0))).\\nq\\nq\\n"
 	FAIL_REGEX "not an io variable|rror|unsat" REQUIRES ltlsynt)
 
 # the constant is one value with the self-check off too

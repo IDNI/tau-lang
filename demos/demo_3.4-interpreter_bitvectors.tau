@@ -26,7 +26,7 @@ q
 
 i2:bv[8] := in file("fixture/bv8-length_3.in").
 o2:bv[8] := out console.
-r o2[0] = i2[0] && always o2[t] = o2[t-1] + i2[t]
+r o2[0] = i2[0] && always ([t > 0] -> o2[t] = o2[t-1] + i2[t])
 q
 
 # The wrap above is silent. To saturate instead -- clamp at 255 and stay
@@ -38,7 +38,7 @@ q
 
 i3:bv[8] := in file("fixture/bv8-length_3.in").
 o3:bv[8] := out console.
-r o3[0] = i3[0] && always o3[t] = o3[t-1] + min(i3[t], o3[t-1]')
+r o3[0] = i3[0] && always ([t > 0] -> o3[t] = o3[t-1] + min(i3[t], o3[t-1]'))
 q
 
 # When wrapping is not wanted, compute wide and narrow the result: the

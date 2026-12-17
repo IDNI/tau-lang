@@ -257,6 +257,9 @@ TEST_SUITE("bv definitional elimination") {
 		// o2[3] reused from an earlier round keeps that clause; without it
 		// the temporal fixpoint closes a step early and these unsatisfiable
 		// specs, which differ only in their stream names, read as sat.
+		// Every statement starts at step 0: [t > 1] covers the reads two
+		// steps back, and asks the body from step 2 on, as the old start at
+		// the deepest lookback did.
 		auto sat = [](const char* spec) {
 			defelim_config c(true);
 			auto r = api<node_t>::sat(std::string(spec));
@@ -264,9 +267,9 @@ TEST_SUITE("bv definitional elimination") {
 			return r.value();
 		};
 		for (const char* spec : {
-			"always (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t])))",
-			"always (!(((o1[t-1]:bv[2] = o1[t]) -> (o1[t-2] = o2[t-2]:bv[2]))) && ((o2[t] = o1[t-2]) <-> (o2[t-2] != o1[t])))",
-			"always (!(((o9[t-1]:bv[2] = o9[t]) -> (o9[t-2] = o5[t-2]:bv[2]))) && ((o5[t] = o9[t-2]) <-> (o5[t-2] != o9[t])))",
+			"always ([t > 1] -> (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t]))))",
+			"always ([t > 1] -> (!(((o1[t-1]:bv[2] = o1[t]) -> (o1[t-2] = o2[t-2]:bv[2]))) && ((o2[t] = o1[t-2]) <-> (o2[t-2] != o1[t]))))",
+			"always ([t > 1] -> (!(((o9[t-1]:bv[2] = o9[t]) -> (o9[t-2] = o5[t-2]:bv[2]))) && ((o5[t] = o9[t-2]) <-> (o5[t-2] != o9[t]))))",
 		}) {
 			CAPTURE(spec);
 			CHECK_FALSE(sat(spec));

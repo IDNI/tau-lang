@@ -748,6 +748,17 @@ struct
 		const std::function<tref(tref)>* history_lookup = nullptr;
 		// A parsed subformula can get its time binder from a later caller.
 		bool keep_free_time = false;
+		// Receives the typed tree with its bare clauses scoped, before its
+		// forward references are shifted: a REPL history entry keeps it,
+		// for a decision that takes the entry over infinite traces to start
+		// every statement at step 0 (repl_evaluator::get_spec_as_written).
+		tref* before_shift = nullptr;
+		// With check_spec_time: the formula is one a decision or a run
+		// takes, and every statement of it starts at step 0
+		// (start_reads_at_zero_scope). A revision that an update applies
+		// to a running interpreter clears it: it is checked as written, but
+		// its statements keep the start the engine gives them.
+		bool start_at_zero = true;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */

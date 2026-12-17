@@ -1639,22 +1639,37 @@ TEST_SUITE("LTL(ABA) open points: sound abstraction") {
 
 TEST_SUITE("LTL(ABA) open points: initial memory") {
 
-	// The default path plays the steps before 0 with values of its own. On
-	// a step-0 read of o[t-1] a realizable verdict must be one run can
-	// execute, and an unrealizable one one no run starts.
+	// The default path plays the steps before 0 with values of its own.
+	// Every statement of a decided formula starts at step 0, and a read of
+	// o[t-1] at step 0 reads a missing sample: where the value it gets there
+	// can change the truth of the statement (G B or F B with B reading
+	// o[t-1]), the formula is refused, naming the read; G F B does not
+	// depend on it and is decided, and a realizable verdict must be one run
+	// can execute.
 	TEST_CASE("the default path decides a first step reading the past "
 		"as a run executes it" * doctest::skip(!ltlsynt_available()))
 	{
-		for (const char* spec_text : {
-			"G (o111[t-1]:qlt = {1}:qlt) && F (o111[t]:qlt > {0}:qlt)",
-			"G F (o112[t-1]:qlt = {1}:qlt && o112[t]:qlt > {0}:qlt)",
-			"F (o113[t-1]:qlt = {1}:qlt)",
-			"G (o114[t-1]:qlt = {1}:qlt || o114[t]:qlt = {5}:qlt) && "
-				"F (o114[t]:qlt < {0}:qlt)",
-		}) {
-			const std::string s = spec_text;
+		struct { const char* text; bool refused; } cases[] = {
+			{ "G (o111[t-1]:qlt = {1}:qlt) && F (o111[t]:qlt > {0}:qlt)",
+				true },
+			{ "G F (o112[t-1]:qlt = {1}:qlt && o112[t]:qlt > {0}:qlt)",
+				false },
+			{ "F (o113[t-1]:qlt = {1}:qlt)", true },
+			{ "G (o114[t-1]:qlt = {1}:qlt || o114[t]:qlt = {5}:qlt) && "
+				"F (o114[t]:qlt < {0}:qlt)", true },
+		};
+		for (const auto& c : cases) {
+			const std::string s = c.text;
 			CAPTURE(s);
 			auto verdict = api<node_t>::realizable(s);
+			if (c.refused) {
+				std::ostringstream msg;
+				if (!verdict.has_value()) verdict.report().print(msg);
+				INFO(msg.str());
+				CHECK_FALSE(verdict.has_value());
+				CHECK(msg.str().find("before step 0") != std::string::npos);
+				continue;
+			}
 			REQUIRE(verdict.has_value());
 			io_context<node_t> ctx;
 			auto nso = get_nso_rr<node_t>(ctx,

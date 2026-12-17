@@ -198,10 +198,15 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 		for (tref c : literals) {
 			const auto& t = tau::get(c);
 			std::optional<rr<node>> literal;
+			bool written_relative = false;
 			std::visit([&](const auto& v) {
 				if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>)
 					if (!v.term && v.nso_rr.main && tau::get(v.nso_rr.main)
-						.find_top(is<node, tau::ref>)) literal = v.nso_rr;
+						.find_top(is<node, tau::ref>))
+					{
+						literal = v.nso_rr;
+						written_relative = v.written_relative;
+					}
 			}, t.get_ba_constant());
 			if (!literal) continue;
 			tref expanded;
@@ -225,6 +230,24 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 				"a constant of type tau could not be rebuilt after its "
 				"definitions were expanded",
 				{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+			// the mark of a read at t-k or t+k as typed is kept
+			// (tau_ba::written_relative)
+			// (a constant is copy constructible but not assignable, so
+			// the marked copy is built first and then emplaced)
+			if (written_relative) {
+				typename node::constant marked = std::visit(
+					[](const auto& v) -> typename node::constant
+				{
+					using T = std::decay_t<decltype(v)>;
+					if constexpr (is_tau_ba_v<T>)
+						return typename node::constant(
+							std::in_place_type<T>,
+							T(v, v.run_update, true));
+					else return typename node::constant(
+						std::in_place_type<T>, v);
+				}, *value);
+				value.emplace(std::move(marked));
+			}
 			changes[c] = tau::get_ba_constant(*value, t.get_ba_type());
 		}
 		if (!changes.empty()) specs[sp] = rewriter::replace<node>(sp, changes);
@@ -800,9 +823,17 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (options.warn_implicit_always && !fragment)
 			warn_implicit_always_of_input<node>(transformed, r);
 		transformed = scope_bare_clauses<node>(transformed);
+		if (options.before_shift) *options.before_shift = transformed;
 		{
 			std::optional<defer_past_forward_shift_scope> defer;
 			if (options.defer_past_forward_shift) defer.emplace();
+			// a formula a decision or a run takes starts at step 0, and
+			// any other formula of the input, a revision an update
+			// applies among them, keeps the old grouping of its always
+			// statements
+			std::optional<start_reads_at_zero_scope> zero;
+			if (options.check_spec_time && options.start_at_zero)
+				zero.emplace();
 			TAU_TRY(transformed,
 				shift_forward_references<node>(transformed));
 		}

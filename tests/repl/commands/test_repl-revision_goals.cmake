@@ -138,7 +138,7 @@ add_multiline_repl_test(revision_goals-witness_decided_by_a_later_step
 # was lost, the goal was given up, and o2 stayed 0.
 add_multiline_repl_test(revision_goals-pending_goal_reads_played_steps
 	"Updated specification[^\n]*o3\\[t-2\\][^\n]*\n.*o2\\[[23]\\] *:= 1\n"
-	STDIN "run 6 steps G(u[t]=i1[t]) && G(o3[t]:sbf = 1) && F([t <= 3] && o2[t]:sbf = 1 && o3[t-2]:sbf = 1) .\\nF\\nG(o2[t]:sbf = o1[t]:sbf)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	STDIN "run 6 steps G(u[t]=i1[t]) && G(o3[t]:sbf = 1) && F([t > 1] && [t <= 3] && o2[t]:sbf = 1 && o3[t-2]:sbf = 1) .\\nF\\nG(o2[t]:sbf = o1[t]:sbf)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0"
 	FAIL_REGEX "unrealizable from the revision step|Error|Assertion|Aborted|no update was performed"
 	REQUIRES ltlsynt)
@@ -151,7 +151,7 @@ add_multiline_repl_test(revision_goals-pending_goal_reads_played_steps
 # goal's start, so the goal is given up and o2[2] is 0.
 add_multiline_repl_test(revision_goals-played_values_give_no_witness_before_its_start
 	"Execution step: 2\n[^\n]*\n.*o2\\[2\\] *:= 0\n"
-	STDIN "run 5 steps G(u[t]=i1[t]) && G(o3[t]:sbf = 1) && F([t <= 3] && o4[t]:sbf = 1 && o3[t-2]:sbf = 1) .\\nF([t <= 2] && o2[t]:sbf = 1 && o3[t-2]:sbf = 1)\\nG([t >= 1] -> o2[t]:sbf = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	STDIN "run 5 steps G(u[t]=i1[t]) && G(o3[t]:sbf = 1) && F([t > 1] && [t <= 3] && o4[t]:sbf = 1 && o3[t-2]:sbf = 1) .\\nF([t <= 2] && o2[t]:sbf = 1 && o3[t-2]:sbf = 1)\\nG([t >= 1] -> o2[t]:sbf = 0)\\nF\\nF\\nF\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0,o4=0"
 	FAIL_REGEX "o2\\[2\\] *:= 1|Error|Assertion|Aborted|no update was performed"
 	REQUIRES ltlsynt)

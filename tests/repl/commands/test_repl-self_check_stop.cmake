@@ -67,10 +67,12 @@ add_repl_test(self_check_stop-unrealizable_cmd
 	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# A term of type tau is decided by `realizable` of its formula, so it takes
-# the same check. Before: %1: T, then the run stops at step 1.
+# A set of programs is decided by `realizable` of its compiled formula, so it
+# takes the same check. Before: %1: T, then the run stops at step 1. (A term
+# of type tau whose formula reads back is refused over infinite traces, where
+# every statement starts at step 0: its constant keeps the formula as read.)
 add_repl_test(self_check_stop-program_set
-	"realizable { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau. run 6 steps { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau."
+	"realizable { { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau }. run 6 steps { { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau }."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
@@ -191,8 +193,10 @@ add_repl_test(self_check_stop-nlang_without_a_key_realizable_stands
 # game of ltl_refinement run out, the normalized regions leave the game
 # open, and the regions that keep their quantifiers decide it. The check
 # takes the strategy of that verdict and plays it, as it does the strategy
-# of the codes without the cap.
-set(_self_check_products "realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8])))) && (F (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8])))")
+# of the codes without the cap. Every statement starts at step 0: the time
+# constraints cover the reads back, from the step each clause started at
+# before.
+set(_self_check_products "realizable (G ([t > 1] -> (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8]))))) && (F ([t > 1] && (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8]))))")
 add_repl_test(self_check_stop-won_on_closed_regions_is_checked
 	"${_self_check_products}"
 	"data_games_reused: +1\n.*%1: T\n"
@@ -211,19 +215,20 @@ add_repl_test(self_check_stop-won_on_codes_is_checked
 # check. The program is not built either. The verdict stands, and a warning
 # names the lookback, the steps of the check and the option. With steps past
 # the lookback the check runs and reads the clause: the count of its reads
-# shows it.
+# shows it. Every statement starts at step 0: a time constraint covers the
+# read, and the clause still starts at step 70.
 set(_self_check_lookback_70 "the self-check did not run, so the verdict is not checked: the formula looks 70 steps back, and the check runs 70 steps; set ltl-self-check-steps above 70 to check it\n")
 add_repl_test(self_check_stop-lookback_at_the_steps_is_not_checked
-	"sat F(o1[t-70]:bv[1] = 1)"
+	"sat F([t > 69] && o1[t-70]:bv[1] = 1)"
 	"${_self_check_lookback_70}.*%1: T\n" NO_TRACE
 	FLAGS --ltl-self-check-steps 70
 	FAIL_REGEX "self_check_reads|contradicts itself|%1: F|ssert|Segmentation|Aborted")
 add_repl_test(self_check_stop-lookback_at_the_steps_set_is_not_checked
-	"set ltl-self-check-steps 70. sat F(o1[t-70]:bv[1] = 1)"
+	"set ltl-self-check-steps 70. sat F([t > 69] && o1[t-70]:bv[1] = 1)"
 	"${_self_check_lookback_70}.*%1: T\n" NO_TRACE
 	FAIL_REGEX "self_check_reads|contradicts itself|%1: F|ssert|Segmentation|Aborted")
 add_repl_test(self_check_stop-lookback_below_the_steps_is_checked
-	"sat F(o1[t-70]:bv[1] = 1)"
+	"sat F([t > 69] && o1[t-70]:bv[1] = 1)"
 	"self_check_reads: +[1-9].*%1: T\n" NO_TRACE
 	FLAGS --ltl-self-check-steps 80
 	FAIL_REGEX "self-check did not run|contradicts itself|%1: F|ssert|Segmentation|Aborted")

@@ -6,6 +6,11 @@ include(tau_repl_pack)
 # Each give-up branch is driven to fire with a cap of 1 on a workload that
 # needs more. Workloads verified by hand 2026-08-17.
 #
+# Every statement starts at step 0, so a search workload that reads k steps
+# back is written reading k steps ahead (o1[t+k] = o1[t]): the forward shift
+# gives the engine the same statement reading back from step k on, with no
+# time constraint added (a guard [t > k-1] would be unrolled at k steps).
+#
 
 # The fixpoint searches of the temporal normalization have no step cap: the
 # time and memory limits bound them. An always part that reads 501 steps
@@ -17,12 +22,12 @@ include(tau_repl_pack)
 # still running when a limit of a second is reached. (The lookback-501
 # query now ends in milliseconds, so it no longer shows the limit.)
 add_repl_test(limit_effect-fixpoint_search_past_500_steps
-	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"
+	"sat always o1[t+501]:bv[1] = o1[t]:bv[1]"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "exceeded|gave up|[Ee]rror|UNKNOWN|%[0-9]+: F|%[2-9]"
 	TIMEOUT 300 REQUIRES bv)
 add_repl_test(limit_effect-fixpoint_search_stops_at_the_time_limit
-	"sat always (o1[t]:bv[16] = o1[t-1]:bv[16] + {1}:bv[16] && o1[t]:bv[16] != {0}:bv[16])"
+	"sat always (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t+1]:bv[16] != {0}:bv[16])"
 	"time limit reached" NO_TRACE FAIL_REGEX "%1: [TF]|exceeded"
 	FLAGS --time-limit 1 TIMEOUT 120 REQUIRES bv)
 
@@ -41,23 +46,23 @@ add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point
 # decided well within a minute; before, its implication test between
 # unrolled iterates took minutes.
 add_repl_test(limit_effect-fixpoint_search_long_lookback_within_limit
-	"sat always o1[t]:bv[1] = o1[t-2000]:bv[1]"
+	"sat always o1[t+2000]:bv[1] = o1[t]:bv[1]"
 	"%1: T" NO_TRACE
 	FAIL_REGEX "time limit reached|exceeded|gave up|Error|%[0-9]+: F"
 	FLAGS --time-limit 60 TIMEOUT 120 REQUIRES bv)
 # The same at a lookback of 510.
 add_repl_test(limit_effect-fixpoint_search_lookback_510
-	"sat always o1[t]:bv[1] = o1[t-510]:bv[1]"
+	"sat always o1[t+510]:bv[1] = o1[t]:bv[1]"
 	"%1: T" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: F"
 	TIMEOUT 120 REQUIRES bv)
 # The iterates strengthen one value a step until no state is left (F), or
 # until the reset keeps one (T).
 add_repl_test(limit_effect-fixpoint_search_strengthens_to_F
-	"sat always (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4] && o1[t]:bv[4] != {0}:bv[4])"
+	"sat always (o1[t+1]:bv[4] = o1[t]:bv[4] + {1}:bv[4] && o1[t+1]:bv[4] != {0}:bv[4])"
 	"%1: F" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: T"
 	TIMEOUT 120 REQUIRES bv)
 add_repl_test(limit_effect-fixpoint_search_strengthens_to_a_reset
-	"sat always ((o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4] || o1[t]:bv[4] = {1}:bv[4]) && o1[t]:bv[4] != {0}:bv[4])"
+	"sat always ((o1[t+1]:bv[4] = o1[t]:bv[4] + {1}:bv[4] || o1[t+1]:bv[4] = {1}:bv[4]) && o1[t+1]:bv[4] != {0}:bv[4])"
 	"%1: T" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: F"
 	TIMEOUT 120 REQUIRES bv)
 # The flag search takes as many steps as the counter needs to reach its
@@ -66,16 +71,16 @@ add_repl_test(limit_effect-fixpoint_search_strengthens_to_a_reset
 # finds. The run forces o2 at step 5, where o1 first is 5. The target of
 # a counter by twos is never reached.
 add_repl_test(limit_effect-flag_search_counter_to_the_top
-	"sat always (o1[t]:bv[5] = o1[t-1]:bv[5] + {1}:bv[5]) && sometimes (o1[t]:bv[5] = {31}:bv[5]) && (o1[0]:bv[5] = {0}:bv[5])"
+	"sat always (o1[t+1]:bv[5] = o1[t]:bv[5] + {1}:bv[5]) && sometimes (o1[t]:bv[5] = {31}:bv[5]) && (o1[0]:bv[5] = {0}:bv[5])"
 	"%1: T" NO_TRACE
 	FAIL_REGEX "limit reached|exceeded|gave up|Error|%[0-9]+: F" TIMEOUT 120
 	REQUIRES bv)
 add_repl_test(limit_effect-flag_search_run_forces_the_first_step
-	"o1:bv[3] := out console. o2:bv[1] := out console. run 8 steps (always (o1[0]:bv[3] = 0 && o1[t]:bv[3] = o1[t-1]:bv[3] + {1}:bv[3])) && (sometimes (o1[t]:bv[3] = {5}:bv[3] && o2[t]:bv[1] = 1))"
+	"o1:bv[3] := out console. o2:bv[1] := out console. run 8 steps (always (o1[0]:bv[3] = 0 && o1[t+1]:bv[3] = o1[t]:bv[3] + {1}:bv[3])) && (sometimes (o1[t]:bv[3] = {5}:bv[3] && o2[t]:bv[1] = 1))"
 	"o1\\[5\\] := 5.*o2\\[5\\] := 1" NO_TRACE TIMEOUT 120
 	REQUIRES bv)
 add_repl_test(limit_effect-flag_search_unreachable_target
-	"sat always (o1[t]:bv[4] = o1[t-1]:bv[4] + {2}:bv[4]) && sometimes (o1[t]:bv[4] = {5}:bv[4]) && (o1[0]:bv[4] = {0}:bv[4])"
+	"sat always (o1[t+1]:bv[4] = o1[t]:bv[4] + {2}:bv[4]) && sometimes (o1[t]:bv[4] = {5}:bv[4]) && (o1[0]:bv[4] = {0}:bv[4])"
 	"%1: F" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: T"
 	TIMEOUT 120 REQUIRES bv)
 
@@ -123,18 +128,20 @@ add_repl_test(limit_effect-sometimes_reading_back_to_the_last
 # limit; it used to add that the specification could not be decided, as
 # if a search had stopped without its result.
 add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point_in_range
-	"sat always o1[t]:bv[1] = (o1[t-1073741823]:bv[1] ^ o1[1073741823]:bv[1])"
+	"sat always o1[t+1073741823]:bv[1] = (o1[t]:bv[1] ^ o1[1073741823]:bv[1])"
 	"needs time point 2147483648, past 2147483647" NO_TRACE
 	FAIL_REGEX "%1: [TF]|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 add_repl_test(limit_effect-sometimes_reading_back_to_the_last_in_range
-	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes o1[t-1073741823]:bv[1] = 1)"
+	"sat (always o1[t+1]:bv[1] = o1[t]:bv[1]) && (sometimes (o1[t]:bv[1] = 1 && o1[t+1073741823]:bv[1] = o1[t+1073741823]:bv[1]))"
 	"needs time point [0-9]+, past 2147483647|%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
-# A forward read is a lookback from a later step: o1[t+1073741823] =
-# o1[t-1073741823] reads 2147483646 steps back from step 2147483646 on,
-# and the search after that step asks 2147483648. The same refusal.
+# A forward read is a lookback from a later step: o1[t+2147483646] = o1[t]
+# reads 2147483646 steps back from step 2147483646 on, as o1[t+1073741823] =
+# o1[t-1073741823] did from its lookback on before every statement started
+# at step 0, and the search after that step asks 2147483648. The same
+# refusal.
 add_repl_test(limit_effect-forward_read_and_lookback_past_the_last_time_point
-	"sat always o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]"
+	"sat always o1[t+2147483646]:bv[1] = o1[t]:bv[1]"
 	"needs time point 2147483648, past 2147483647" NO_TRACE
 	FAIL_REGEX "%1: [TF]|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 
@@ -293,9 +300,11 @@ add_repl_test(limit_effect-step_counter_at_time_point_3
 # A sometimes clause that looks 10^8 steps back, without an always part: its
 # initial run instantiates the always part (T) at 10^8 time points, and none
 # of them builds a node. The time limit must still stop the command a few
-# seconds in, not after the whole loop.
+# seconds in, not after the whole loop. Every statement starts at step 0, so
+# the read is written 10^8 steps ahead, which the engine reads 10^8 steps
+# back from step 10^8 on.
 add_repl_test(limit_effect-time_limit_across_time_points_with_no_step
-	"sat sometimes (o1[t] = 1 && o1[t-100000000] = 0)"
+	"sat sometimes (o1[t+100000000] = 1 && o1[t] = 0)"
 	"time limit reached" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 30
 	FLAGS --time-limit 2)
@@ -303,6 +312,6 @@ add_repl_test(limit_effect-time_limit_across_time_points_with_no_step
 # The control: the same clause looking 3 steps back is decided well within
 # the time limit.
 add_repl_test(limit_effect-time_limit_short_lookback_decided
-	"sat sometimes (o1[t] = 1 && o1[t-3] = 0)"
+	"sat sometimes (o1[t+3] = 1 && o1[t] = 0)"
 	": T" NO_TRACE FAIL_REGEX ": F|limit reached"
 	FLAGS --time-limit 30)

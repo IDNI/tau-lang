@@ -812,8 +812,11 @@ add_raw_repl_test(ba_hsb-dnf_cap_has_no_effect_no_unknown_printed
 	"${TAU_RUN} -c false -B false -e 'set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb' 2>&1 | grep -c 'UNKNOWN'; echo end"
 	"^0\nend" NO_FAIL_REGEX REQUIRES hsb)
 # A constant narrowed at every step keeps one bound per side, not one per step.
+# Written in the forward form: every statement starts at step 0, so a read of
+# o1[t-1] at step 0 would be refused; the forward form is read back as the
+# statement delayed one step, which starts at step 1 as it did before.
 add_repl_test(ba_hsb-narrowing_run_keeps_one_bound_per_side
-	"run 20 steps G (o1[t]:hsb != 0 && o1[t]:hsb < o1[t-1]:hsb && o1[t]:hsb <= {x[0] < 1}:hsb)."
+	"run 20 steps G (o1[t+1]:hsb != 0 && o1[t+1]:hsb < o1[t]:hsb && o1[t+1]:hsb <= {x[0] < 1}:hsb)."
 	"o1\\[19\\] := \\(-x\\[0\\] \\+ [0-9.]+ <= 0 & x\\[0\\] - 1 < 0\\)[\r\n]"
 	NO_TRACE TIMEOUT 120)
 add_repl_test(ba_hsb-index_past_64_bits_is_refused

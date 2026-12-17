@@ -141,6 +141,19 @@ struct tau_ba {
 	 */
 	tau_ba(const tau_ba<BAs...>& x, bool run_update);
 
+	/**
+	 * @brief Constructs the element @p x, of its kind, with the mark
+	 * @p run_update (tau_ba::run_update) and the mark @p written_relative
+	 * (tau_ba::written_relative).
+	 *
+	 * @param x The element.
+	 * @param run_update Whether the element is an update the run carries.
+	 * @param written_relative Whether the formula was written with a read
+	 * at a relative step other than t.
+	 */
+	tau_ba(const tau_ba<BAs...>& x, bool run_update,
+		bool written_relative);
+
 	/// Constructs the empty element, with a default `nso_rr` and no main
 	/// formula. `is_zero` and `is_one` read it as zero.
 	tau_ba();
@@ -305,6 +318,20 @@ struct tau_ba {
 	const bool run_update = false;
 	/// The type of the element (tau_ba_kind).
 	const tau_ba_kind kind = tau_ba_kind::formula;
+	/**
+	 * @brief Whether the formula, as it was typed in its constant, read a
+	 * stream at a relative step other than t (`x[t-k]`, `x[t+k]`), or
+	 * called a definition at one. Its main has its reads ahead moved back
+	 * and may have folded away the read that kept their start, so the main
+	 * no longer shows it; a decision or a run over infinite traces refuses
+	 * such a constant as its specification (formula_of_tau_term). The
+	 * Boolean operations on formulas and the normalization keep the mark;
+	 * a set of programs has none. A marked element is not syntactically
+	 * zero or one (is_tau_syntactic_zero), so that no hook folds it into
+	 * the `F` or `T` that has no constant to carry the mark. It is part of
+	 * the equality, not of the hash.
+	 */
+	const bool written_relative = false;
 
 private:
 };
@@ -337,8 +364,8 @@ bool operator==(const bool& b, const tau_ba<BAs...>& other);
 
 /**
  * @brief Syntactic equality of two tau_ba objects: same main tree, same
- * recurrence relations, same term and same mark (tau_ba::run_update); no
- * decision procedure runs.
+ * recurrence relations, same term and same marks (tau_ba::run_update,
+ * tau_ba::written_relative); no decision procedure runs.
  *
  * @tparam BAs Variadic template parameters.
  * @param lhs Reference to first tau_ba.

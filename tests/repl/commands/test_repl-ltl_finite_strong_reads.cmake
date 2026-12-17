@@ -187,18 +187,31 @@ strong_read_test(fixed_starred_infinite
 # its step all the same: beside a plain read as deep in its comparison or in
 # the body of its always statement. There it is the plain read. Elsewhere
 # the star would move the start of its clause, and it is refused.
-foreach(_sem finite infinite)
-	strong_read_test(starred_lookback_beside_plain_${_sem}
-		"sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1])" T ${_sem})
-	# the always part starts at step 1, where o1[t-1*] reads step 0
-	strong_read_test(starred_lookback_reads_step_zero_${_sem}
-		"sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 1] && o1[t]:bv[1] = 0)" F ${_sem})
-	strong_read_test(starred_lookback_keeps_start_${_sem}
-		"sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 2] && o1[t]:bv[1] = 1)" T ${_sem})
-	# in one comparison the plain read decides before its step
-	strong_read_test(starred_lookback_in_comparison_${_sem}
-		"sat F(o1[t-1*]:bv[1] != o2[t-1]:bv[1]) && G(o1[t]:bv[1] = o2[t]:bv[1])" F ${_sem})
-endforeach()
+set(_starred_beside_plain "sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1])")
+set(_starred_step_zero "sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 1] && o1[t]:bv[1] = 0)")
+set(_starred_keeps_start "sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 2] && o1[t]:bv[1] = 1)")
+set(_starred_in_comparison "sat F(o1[t-1*]:bv[1] != o2[t-1]:bv[1]) && G(o1[t]:bv[1] = o2[t]:bv[1])")
+strong_read_test(starred_lookback_beside_plain_finite "${_starred_beside_plain}" T)
+# the always part starts at step 1, where o1[t-1*] reads step 0
+strong_read_test(starred_lookback_reads_step_zero_finite "${_starred_step_zero}" F)
+strong_read_test(starred_lookback_keeps_start_finite "${_starred_keeps_start}" T)
+# in one comparison the plain read decides before its step
+strong_read_test(starred_lookback_in_comparison_finite "${_starred_in_comparison}" F)
+# Over infinite traces every statement starts at step 0, where the plain
+# read o2[t-1] reads a missing sample: whether the always statement holds
+# there, or the comparison with the star, depends on its value, which sat
+# leaves open and names, never answering. With F at steps 0 and 1 the
+# formula is false whatever that value is: F.
+set(_starred_open ENV TAU_LTL_SEMANTICS=infinite REQUIRES ltlsynt bv
+	FAIL_REGEX "%1: [TF]|Assertion|Segmentation fault")
+add_repl_test(ltl_finite_strong_reads-starred_lookback_beside_plain_infinite
+	"${_starred_beside_plain}" "before step 0" NO_TRACE ${_starred_open})
+strong_read_test(starred_lookback_reads_step_zero_infinite
+	"${_starred_step_zero}" F infinite)
+add_repl_test(ltl_finite_strong_reads-starred_lookback_keeps_start_infinite
+	"${_starred_keeps_start}" "before step 0" NO_TRACE ${_starred_open})
+add_repl_test(ltl_finite_strong_reads-starred_lookback_in_comparison_infinite
+	"${_starred_in_comparison}" "before step 0" NO_TRACE ${_starred_open})
 add_repl_test(ltl_finite_strong_reads-starred_lookback_refused
 	"sat G(o1[t]:bv[1] = o1[t-1*]:bv[1])"
 	"would move that start" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
@@ -324,12 +337,14 @@ strong_read_test(one_value_two_operators_sat
 # From the sixth review. Open: a fold the normalizer makes inside S, T, O
 # or H (`o1[1] + 1 - 1 = o1[1]`, absorption) can lose a fixed read there,
 # since a guard inside a past operator is a game ltlsynt does not solve in
-# time (the PR text lists the cases). A normalized formula read under
-# finite semantics and decided over infinite traces keeps its meaning.
-add_repl_test(ltl_finite_strong_reads-normalized_read_finite_decided_infinite
+# time (the PR text lists the cases). A formula normalized under finite
+# semantics that reads ahead is a history entry a command derived from such
+# a formula: over infinite traces it is refused, never decided.
+add_repl_test(ltl_finite_strong_reads-normalized_read_finite_refused_infinite
 	"n G(o1[t+1]:bv[1] != 0). set ltl-semantics infinite. sat %1 && G(o1[t]:bv[1] = 0)"
-	"%2: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
-	FAIL_REGEX "%2: T" REQUIRES ltlsynt bv)
+	"derived from a formula that reads ahead or back" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "%2: [TF]" REQUIRES ltlsynt bv)
 
 # From the seventh review: the system may end the trace on an input it reads
 # before a fixed step, so a fixed read's guard says nothing about the end
@@ -359,6 +374,10 @@ strong_read_test(fixed_read_bare
 # warm-up. Over infinite traces each case is F unless noted (the
 # environment picks i1[1] after o9[0], which the hold fixes for step 1).
 set(_hold "always o9[t]:bv[1] = o9[t-1]:bv[1]")
+# Over infinite traces every statement starts at step 0, so the infinite
+# cases cover the read back by a time constraint, which leaves step 0 to the
+# fixed-step literals as the warm-up did.
+set(_hold_covered "always ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1])")
 
 # A literal naming a step of the warm-up is asked there: on a trace of one
 # step i1[1] is missing, and a trace that reaches step 1 (the sometimes,
@@ -374,15 +393,15 @@ strong_read_test(fixed_step_in_warm_up_reached
 strong_read_test(fixed_step_in_warm_up_reached_unequal
 	"sat always o9[t]:bv[1] = o9[t-2]:bv[1] && always o8[1]:bv[1] != 0 && sometimes ([t = 1] && o8[t]:bv[1] = 0)" F)
 strong_read_test(fixed_step_zero_in_warm_up_infinite
-	"realizable ${_hold} && always i1[1]:bv[1] = o9[0]:bv[1]" F infinite)
+	"realizable ${_hold_covered} && always i1[1]:bv[1] = o9[0]:bv[1]" F infinite)
 strong_read_test(fixed_step_zero_in_warm_up_other_stream_infinite
-	"realizable always o2[t]:bv[1] = o2[t-1]:bv[1] && always i1[1]:bv[1] = o9[0]:bv[1]" F infinite)
+	"realizable always ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) && always i1[1]:bv[1] = o9[0]:bv[1]" F infinite)
 strong_read_test(fixed_step_zero_without_warm_up_infinite
 	"realizable always i1[1]:bv[1] = o9[0]:bv[1]" F infinite)
 strong_read_test(fixed_step_in_warm_up_reached_infinite
-	"sat always o9[t]:bv[1] = o9[t-2]:bv[1] && always o8[1]:bv[1] = 1 && sometimes ([t = 1] && o8[t]:bv[1] = 0)" F infinite)
+	"sat always ([t > 1] -> o9[t]:bv[1] = o9[t-2]:bv[1]) && always o8[1]:bv[1] = 1 && sometimes ([t = 1] && o8[t]:bv[1] = 0)" F infinite)
 strong_read_test(fixed_step_in_warm_up_reached_unequal_infinite
-	"sat always o9[t]:bv[1] = o9[t-2]:bv[1] && always o8[1]:bv[1] != 0 && sometimes ([t = 1] && o8[t]:bv[1] = 0)" F infinite)
+	"sat always ([t > 1] -> o9[t]:bv[1] = o9[t-2]:bv[1]) && always o8[1]:bv[1] != 0 && sometimes ([t = 1] && o8[t]:bv[1] = 0)" F infinite)
 
 # A literal whose steps all lie past the warm-up is asked on a trace that
 # ends before them, and is false there: the system cannot end the trace
@@ -396,11 +415,11 @@ strong_read_test(fixed_output_past_warm_up
 strong_read_test(fixed_output_without_warm_up
 	"sat always o8[1]:bv[1] = 1 && always o8[t]:bv[1] = 0" F)
 strong_read_test(fixed_step_one_past_warm_up_infinite
-	"realizable ${_hold} && always i1[1]:bv[1] = o9[1]:bv[1]" F infinite)
+	"realizable ${_hold_covered} && always i1[1]:bv[1] = o9[1]:bv[1]" F infinite)
 strong_read_test(fixed_step_two_past_warm_up_infinite
-	"realizable ${_hold} && always i1[2]:bv[1] = o9[2]:bv[1]" F infinite)
+	"realizable ${_hold_covered} && always i1[2]:bv[1] = o9[2]:bv[1]" F infinite)
 strong_read_test(fixed_output_past_warm_up_infinite
-	"sat ${_hold} && always o8[1]:bv[1] = 1 && always o8[t]:bv[1] = 0" F infinite)
+	"sat ${_hold_covered} && always o8[1]:bv[1] = 1 && always o8[t]:bv[1] = 0" F infinite)
 strong_read_test(fixed_output_without_warm_up_infinite
 	"sat always o8[1]:bv[1] = 1 && always o8[t]:bv[1] = 0" F infinite)
 
@@ -412,7 +431,7 @@ strong_read_test(fixed_step_one_beside_other_hold
 strong_read_test(fixed_step_one_free_output_infinite
 	"realizable always i1[1]:bv[1] = o9[1]:bv[1]" T infinite)
 strong_read_test(fixed_step_one_beside_other_hold_infinite
-	"realizable always o2[t]:bv[1] = o2[t-1]:bv[1] && always i1[1]:bv[1] = o9[1]:bv[1]" T infinite)
+	"realizable always ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) && always i1[1]:bv[1] = o9[1]:bv[1]" T infinite)
 
 # `!=` is the negation of `=`: true where it reads past the end, so a trace
 # of one step satisfies these, with or without the warm-up. Over infinite
@@ -426,9 +445,9 @@ strong_read_test(fixed_unequal_step_zero_in_warm_up
 strong_read_test(fixed_unequal_past_end_infinite
 	"sat always o8[1]:bv[1] != o8[1]:bv[1]" F infinite)
 strong_read_test(fixed_unequal_past_warm_up_infinite
-	"sat ${_hold} && always o8[1]:bv[1] != o8[1]:bv[1]" F infinite)
+	"sat ${_hold_covered} && always o8[1]:bv[1] != o8[1]:bv[1]" F infinite)
 strong_read_test(fixed_unequal_step_zero_in_warm_up_infinite
-	"realizable ${_hold} && always i1[1]:bv[1] != o9[0]:bv[1]" F infinite)
+	"realizable ${_hold_covered} && always i1[1]:bv[1] != o9[0]:bv[1]" F infinite)
 
 # A clause reading ahead is read at its observation step (delay_part), and
 # its delayed reads are the variables the formula's other atoms read. On a

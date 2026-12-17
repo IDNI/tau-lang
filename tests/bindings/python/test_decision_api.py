@@ -84,20 +84,31 @@ def test_reset_between_typings():
 	tau.reset_definitions()
 	assert verdict(tau.sat("always o9[t]:bv[16] = {1}:bv[16].")) is True
 
+def refused(r, pattern):
+	"""A result with no value whose errors name the refusal."""
+	assert not r, f"not refused: {r!r}"
+	assert any(re.search(pattern, e) for e in r.report.errors), \
+		r.report.errors
+
 def test_warm_ups_as_written():
-	# o1[t-2] = o1[t-2] still gives the always part a two-step warm-up, so
-	# o2 may be 0 at step 0: every procedure reads the same warm-ups.
+	# Every statement starts at step 0: at steps 0 and 1 the comparison
+	# o1[t-2] = o1[t-2] reads before step 0 and gets a truth value of its
+	# own, which decides the always statement there. Every procedure refuses
+	# the spec alike, naming the read (it gave the always part a two-step
+	# warm-up before, and each procedure read the same warm-ups).
 	tau.reset_definitions()
 	spec = ("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 		"(sometimes o2[t-1] = 0).")
-	assert verdict(tau.sat(spec)) is True
-	assert verdict(tau.realizable(spec)) is True
-	assert verdict(tau.valid("!((always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
-		"&& (sometimes o2[t-1] = 0)).")) is False
-	r = tau.unsat_core(spec, realizability=False)
-	assert r and r.value == [], f"core {r.value}"
-	r = tau.get_interpreter("always (o2[t] = 1 && o1[t-2] = o1[t-2]).")
-	assert r, r.report.errors
+	read = r"o1\[t-2\][^ ]* at step 0.*reads? before step 0"
+	refused(tau.sat(spec), read)
+	refused(tau.realizable(spec), read)
+	# the negation, read in negation normal form, reads the same comparison
+	# before step 0 in the sometimes it turns the always statement into
+	refused(tau.valid("!((always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
+		"&& (sometimes o2[t-1] = 0))."), read)
+	refused(tau.unsat_core(spec, realizability=False), read)
+	refused(tau.get_interpreter("always (o2[t] = 1 && o1[t-2] = o1[t-2])."),
+		read)
 	tau.reset_definitions()
 
 def test_apply_preferences():

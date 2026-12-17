@@ -51,13 +51,14 @@ add_aiger_trace_test(aiger_trace-historically_copy_of_an_input
 add_aiger_trace_test(aiger_trace-trigger_copy_of_an_input
 	"(i2[t]:bv[1] = 1) T (o1[t]:bv[1] = i1[t]:bv[1])" STEPS 8 SEED 11)
 # Controls, right before too: the same under always, a lookback, and an
-# input.
+# input. Every statement starts at step 0, so the lookback is covered by a
+# time constraint and the delay is written forward.
 add_aiger_trace_test(aiger_trace-control_trigger_under_always
 	"always ((o1[t]:bv[1] = 0) T (o1[t]:bv[1] = 0))" STEPS 6)
 add_aiger_trace_test(aiger_trace-control_lookback_under_always
-	"always (o1[t-1]:bv[1] = 0)" STEPS 6)
+	"always ([t > 0] -> o1[t-1]:bv[1] = 0)" STEPS 6)
 add_aiger_trace_test(aiger_trace-control_delay_of_an_input
-	"always (o1[t]:bv[1] = i1[t-1]:bv[1])" STEPS 8 SEED 5)
+	"always (o1[t+1]:bv[1] = i1[t]:bv[1])" STEPS 8 SEED 5)
 add_aiger_trace_test(aiger_trace-control_copy_of_an_input
 	"always (o1[t]:bv[1] = i1[t]:bv[1])" STEPS 8 SEED 9)
 

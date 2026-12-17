@@ -508,13 +508,16 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			strings(10, "1"));
 		auto echo = std::make_shared<vector_output_stream>();
 		options.output_remaps["o119"] = echo;
+		// The string entry starts every statement at step 0, so each read
+		// back is covered by [t > 0]: the spec means what it meant when the
+		// clause started at its lookback.
 		std::string spec =
-			"(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
+			"(always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])) "
 			"&& (sometimes o2[t]:bv[1] = 1) "
 			"&& (always o119[t]:bv[1] = i119[t]:bv[1])";
 		if (split)
 			spec += " && (G(F(o121[t]:bv[1] = 1))) "
-				"&& (G(o121[t]:bv[1] != o121[t-1]:bv[1]))";
+				"&& (G([t > 0] -> o121[t]:bv[1] != o121[t-1]:bv[1]))";
 		auto i = runtime::get_interpreter(spec + ".", options);
 		REQUIRE_MESSAGE(i.has_value(), report_text(i));
 		REQUIRE(i->plays_data_game());

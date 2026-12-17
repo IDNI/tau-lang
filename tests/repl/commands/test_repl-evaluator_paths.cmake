@@ -251,7 +251,7 @@ endforeach()
 
 # `tau gen --aiger` names the circuit file it cannot write.
 add_raw_repl_test(evaluator_paths-gen_aiger_cannot_write
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" -o \"$d/no_dir/c.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" -o \"$d/no_dir/c.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"Cannot write file: .*/no_dir/c.aag" NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
 
 # `ltl-export-strategy` takes `hoa`, `dot` or nothing.
@@ -394,7 +394,7 @@ endif()
 # native Windows tau cannot open the /dev/full of its shell.
 if(NOT EMSCRIPTEN AND NOT WIN32)
 	add_raw_repl_test(evaluator_paths-gen_aiger_on_a_full_disk
-		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger -o /dev/full \"$d/s.tau\"; r=$?; rm -rf \"$d\"; echo exit=$r"
+		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger -o /dev/full \"$d/s.tau\"; r=$?; rm -rf \"$d\"; echo exit=$r"
 		"Cannot write file: /dev/full.*exit=1" NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
 	if(TEST test_repl-evaluator_paths-gen_aiger_on_a_full_disk)
 		set_tests_properties(test_repl-evaluator_paths-gen_aiger_on_a_full_disk PROPERTIES SKIP_RETURN_CODE 77)
