@@ -9,6 +9,7 @@
 #include "bounded_cache.h"
 #include "global_limits.h"
 
+#include <cctype>
 #include <cstdlib>
 #include <functional>
 #include <limits>
@@ -84,6 +85,76 @@ struct fixpoint_trace_scope {
 	fixpoint_trace_scope& operator=(const fixpoint_trace_scope&) = delete;
 private:
 	bool saved;
+};
+
+/// The fixpoint lines (message, result) a `fixpoint_trace_hold` keeps back
+/// instead of printing; null when none is alive.
+inline thread_local std::vector<std::pair<std::string, std::string>>*
+	held_fixpoint_lines = nullptr;
+
+/// Prints one fixpoint line, via `LOG_INFO` or std::cerr.
+inline void emit_fixpoint_info(const std::string& message,
+	const std::string& result)
+{
+	if (!use_debug_output_in_sat)
+		LOG_INFO << "\n" << message << "\n" << result << "\n\n";
+	else std::cerr << message << "\n" << result << "\n";
+}
+
+/// @p text with each whole stream name that @p renamed maps written as the
+/// name it maps to: a name is a maximal run of letters, digits and `_`, so
+/// `_f1` is not read inside `_f10`.
+inline std::string rename_streams_in_text(const std::string& text,
+	const std::map<std::string, std::string>& renamed)
+{
+	if (renamed.empty()) return text;
+	auto word = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+	};
+	std::string out;
+	out.reserve(text.size());
+	for (size_t i = 0; i < text.size(); ) {
+		if (!word(text[i])) { out += text[i++]; continue; }
+		size_t j = i;
+		while (j < text.size() && word(text[j])) ++j;
+		const std::string name = text.substr(i, j - i);
+		const auto it = renamed.find(name);
+		out += it != renamed.end() ? it->second : name;
+		i = j;
+	}
+	return out;
+}
+
+/// While alive, keeps back the fixpoint lines `print_fixpoint_info` would
+/// print. The interpreter builds the parts of a run one by one, and each
+/// build names its flag streams from 0 (`_f0`, ...); the flags a part shares
+/// with an earlier part are renamed apart only after its build
+/// (keep_flags_apart). Holding its lines until then lets them name the
+/// flags the run uses: `release` prints them with those renames, and the
+/// destructor prints what is still held as it was built (a part whose build
+/// failed is not renamed). Inside another hold, the lines go to it.
+struct fixpoint_trace_hold {
+	fixpoint_trace_hold() : saved(std::exchange(held_fixpoint_lines,
+		&lines)) {}
+	~fixpoint_trace_hold() {
+		held_fixpoint_lines = saved;
+		release({});
+	}
+	void release(const std::map<std::string, std::string>& renamed) {
+		for (auto& [message, result] : lines) {
+			std::string named = rename_streams_in_text(result,
+				renamed);
+			if (saved) saved->emplace_back(std::move(message),
+				std::move(named));
+			else emit_fixpoint_info(message, named);
+		}
+		lines.clear();
+	}
+	fixpoint_trace_hold(const fixpoint_trace_hold&) = delete;
+	fixpoint_trace_hold& operator=(const fixpoint_trace_hold&) = delete;
+private:
+	std::vector<std::pair<std::string, std::string>> lines;
+	std::vector<std::pair<std::string, std::string>>* saved;
 };
 
 // Why the searches of the temporal normalization end. `find_fixpoint_phi`,
@@ -192,9 +263,12 @@ inline void print_fixpoint_info(const std::string& message,
 	const std::string& result, const bool output)
 {
 	if (!output || !fixpoint_trace_on) return;
-	if (!use_debug_output_in_sat)
-		LOG_INFO << "\n" << message << "\n" << result << "\n\n";
-	else std::cerr << message << "\n" << result << "\n";
+	// a part being built prints its lines once its flags are renamed
+	if (held_fixpoint_lines) {
+		held_fixpoint_lines->emplace_back(message, result);
+		return;
+	}
+	emit_fixpoint_info(message, result);
 }
 
 /**
