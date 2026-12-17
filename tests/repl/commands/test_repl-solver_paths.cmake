@@ -42,13 +42,15 @@ foreach(_chain
 		"solution: \\{[\r\n]+[ \t]*x := \\{ 1 \\}:qlt[\r\n]+[ \t]*z := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+\\}"
 		NO_TRACE FAIL_REGEX "Error|no solution")
 endforeach()
-# Elimination leaves the binder of a disequality beside several bounds on
-# both sides in place, and solve reads no quantifier of a type without
-# arithmetic: it says so, and gives neither a solution nor no solution.
-add_repl_test(solver_paths-quantifier_left_by_elimination_is_refused
+# Elimination removes the binder of a disequality beside several bounds on
+# both sides (every existential over points is eliminated by test points):
+# y lies above a and e, below b and f, and differs from c, which values of
+# the free variables allow, so solve gives a solution, with no value for the
+# bound y and no refusal of a clause it cannot read.
+add_repl_test(solver_paths-binder_between_bounds_is_eliminated
 	"solve ex y:qlt (a:qlt <= y && e:qlt <= y && y <= b:qlt && y <= f:qlt && y != c:qlt)"
-	"found a clause containing a non-equation term the solver cannot handle"
-	NO_TRACE FAIL_REGEX ":= |no solution")
+	"solution: \\{"
+	NO_TRACE FAIL_REGEX "non-equation term|no solution|Error|y := " REQUIRES qlt)
 
 # x = 3 is read off first; y + 3 = 5 goes to the theory solver, which keeps
 # the read-off value beside its own. 2y = 1 has no solution modulo 16.

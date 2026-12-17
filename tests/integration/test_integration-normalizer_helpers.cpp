@@ -594,7 +594,9 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 	// bf_var_dependence on sides with constants, one case per answer. The
 	// sides are written so that the hooks of the tree builder fold nothing
 	// (they fold { 3 }' to { 252 }, a constant beside a constant, and
-	// $X & $X' or $X | $X' when the two are the operands of one node).
+	// $X & $X' or $X | $X' when the two are the operands of one node). A
+	// chain of one operator groups to the right, so a complement and its
+	// operand at the end of a chain are bracketed apart.
 	TEST_CASE("bf_var_dependence with constants") {
 		auto dep = [](const char* s, const char* v) {
 			tref atom = parse_wff_or_fail(s);
@@ -607,7 +609,7 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		// y { 3 } and its complement: equal constant trees are one atom
 		CHECK( dep("x:bv[8] & y:bv[8] & { 3 }:bv[8] & (x:bv[8]' | (y:bv[8] & { 3 }:bv[8])') = { 0 }:bv[8]",
 			"x") == bf_dependence::zero );
-		CHECK( dep("x:bv[8] | (y:bv[8] & { 3 }:bv[8])' | y:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]",
+		CHECK( dep("(x:bv[8] | (y:bv[8] & { 3 }:bv[8])') | y:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]",
 			"x") == bf_dependence::one );
 		CHECK( dep("x:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]", "x")
 			== bf_dependence::depends );
