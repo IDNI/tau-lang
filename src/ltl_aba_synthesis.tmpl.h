@@ -408,7 +408,8 @@ inline result<synth_game> call_ltlsynt_game(
 	const std::string key = phi_prop + '\x1e' + csv(ins) + '\x1e' + csv(outs)
 		+ '\x1e' + algo;
 	if (auto it = cache.find(key); it != cache.end()) {
-		r.append(it->second.warnings);
+		// a copy: the entry keeps its warnings for the next hit
+		r.append(report(it->second.warnings));
 		return r.with_value(it->second.game);
 	}
 
