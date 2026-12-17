@@ -309,3 +309,33 @@ add_multiline_repl_test(far_fixed_step-run_fast_update_beside
 	STDIN "run 5 steps always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] = o1[t-1]:bv[1])) && o3[100000]:bv[1] = 1.\\nF.\\nalways o5[t]:bv[1] = 0.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|${_run_fail}"
 	FLAGS --time-limit 60 TIMEOUT 120 REQUIRES bv)
+
+# ---------------------------------------------------------------------------
+# A sometimes met at one step given by a time constraint, [t = k]. The flags
+# of the constraint get an initial condition for each step up to k, which the
+# search for the step that meets the sometimes asks once per run and not at
+# each of its steps: asked at each step, the search took time quadratic in k
+# (a minute at k = 60 in a Devel build, hours at k = 1000). The witness is
+# o1[300] = 1, so the answer is T; its self-check runs every step up to 300
+# and is turned off, as for the far rows above. The TIMEOUT applies to
+# optimized builds only (add_repl_test.cmake).
+add_repl_test(far_fixed_step-sometimes_at_time_constraint
+	"sat F(o1[t]:bv[1] = 1 && [t = 300])"
+	"%1: T[\r\n]" NO_TRACE FLAGS ${_far_t}
+	FAIL_REGEX "%1: F|${_far_fail}" TIMEOUT 60 REQUIRES bv)
+# Controls: a clause of the always part over a fixed step is asked once in
+# the same search, and the answers stay. o2[3] is 1 at every step, so the
+# sometimes at step 3 can ask o2[3] = 1 but not o2[3] = 0; o1 is 0 at every
+# step, so a sometimes that asks o1[5] = 1 cannot be met.
+add_repl_test(far_fixed_step-sometimes_at_time_constraint_fixed_ok
+	"sat G(o1[t]:bv[1] = 0 && o2[3]:bv[1] = 1) && F(o2[t]:bv[1] = 1 && [t = 3])"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F|${_far_fail}" TIMEOUT 120
+	REQUIRES bv)
+add_repl_test(far_fixed_step-sometimes_at_time_constraint_fixed_clash
+	"sat G(o1[t]:bv[1] = 0 && o2[3]:bv[1] = 1) && F(o2[t]:bv[1] = 0 && [t = 3])"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T|${_far_fail}" TIMEOUT 120
+	REQUIRES bv)
+add_repl_test(far_fixed_step-sometimes_at_time_constraint_always_clash
+	"sat G(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1 && [t = 5])"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T|${_far_fail}" TIMEOUT 120
+	REQUIRES bv)
