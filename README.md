@@ -2029,8 +2029,11 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   `o1[t] = i1[t]` meets it. Over any other type (`qlt`, `sbf`, `tau`, ...),
   with a temporal operator in its scope (`G(all x (F(i1[t] = x)))`), or
   reading a fixed step or an uninterpreted constant, it has no proposition,
-  and the answer is UNKNOWN. A semantic negation `-φ` under a data quantifier is
-  not folded: such a formula has no reduction to LTL, and is refused.
+  and the answer is UNKNOWN. A semantic negation `-φ` under a data quantifier
+  whose operand reads the quantified variable is folded only when `φ` is
+  realizable for every value of it or for none (see
+  [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation));
+  otherwise the answer is UNKNOWN.
 - **Past over future in `run`**: `run`, compiled programs and the AIGER
   export play the formula with the identities of
   [Full LTL operators](#full-ltl-operators) applied. Those that hold at
@@ -2199,7 +2202,15 @@ quantifier it means "φ is unrealizable from this point on", read as φ started
 fresh there — as a specification installed by a revision reads its own
 lookback, what precedes its start is warm-up.  That game is the same at every
 point, so `- φ` folds to the same constant wherever it sits. A `-` under `ex`
-or `all` whose operand reads the quantified variable is refused.
+or `all` whose operand reads the quantified variable is decided when the
+operand is realizable for no value of the variable (`- φ` is true) or for
+every value (`- φ` is false): `G(all x:bv[4] (-(G(i2[t]:bv[4] = x))))` is
+true, as the environment sets `i2` apart from any `x`. When the operand is
+realizable for some values only, the reading matters (the variable as a
+parameter of the operand's game, or chosen by that game as a free variable
+is), and the answer is UNKNOWN; so it is when the values it is realizable
+for are not computed, and when the operand also reads another free
+variable or an uninterpreted constant.
 
 ### Examples
 
@@ -3800,16 +3811,34 @@ For a block with streams, the condition is computed for the part without
 streams, and
 for a block whose part with streams is nonempty for every value of the
 constant or for none. A block that reads the constant together with
-streams and is nonempty for some values only (`{ always (i1[t]:sbf & <:c> =
-0) }:tau`, nonempty only for `<:c> = 0`) is not supported yet: a decision
-that needs its condition answers `UNKNOWN`, a run whose specification
-keeps such a block is refused before its first step, and an update whose
-block reads a constant the update brings is declined. Neither is a
-condition given where the part with
-streams reads the constant under a path quantifier `A`/`E` or a semantic
-negation, through a complement or union over inputs, or where the
-constant is of type `qlt` beside a temporal operator over streams: there
-the answer is `UNKNOWN` too. Over finite traces (`ltl-semantics finite`)
+streams and is nonempty for some values only gets its condition too: over
+a type with finitely many values (`bool`, a bitvector narrower than 64
+bits while `bv-widening` is off) the part with streams is decided at each
+value; over `qlt`, at one value of each order type the constant takes over
+the other constants of the block and 0 (`{ always (o1[t]:qlt > <:c>:qlt &&
+o1[t]:qlt < {2}:qlt) }:tau` is empty exactly for `<:c>:qlt >= {2}:qlt`);
+and over any other type, a bitvector under `bv-widening` among them
+(`{ always (i1[t]:sbf & <:c> = 0) }:tau`, nonempty only for `<:c> = 0`),
+the data game of that part, which holds the constant at one value for the
+whole play, gives the values it has a program for. Where none of these
+gives an exact condition, the block is not supported yet: a decision that
+needs its condition answers `UNKNOWN`, and a run whose specification keeps
+such a block is refused before its first step. An update whose block reads
+a constant the update brings is declined. Neither is a condition given
+where the part with streams reads a constant of a type with infinitely
+many values under a path quantifier `A`/`E`, or a `qlt` constant whose
+order types are not listed (beside a constant of another type with
+infinitely many values): there the answer is `UNKNOWN` too. Any other
+constant of a type with infinitely many values is held as one value fixed
+at step 0 on every path. A complement or union over inputs that reads it
+is decided as above, when it is nonempty for every value or by the
+condition of its data game (unless one of its sets holds `A`, `E` or `-`),
+and a semantic
+negation `-ψ` that reads it is replaced by its truth value where that is
+the same at every value: T when ψ is unrealizable, F when ψ is realizable
+for every value. A semantic negation that reads the constant and whose
+truth depends on its value, one that reads it under a data quantifier, and
+one over finite traces still answer `UNKNOWN`. Over finite traces (`ltl-semantics finite`)
 an always part is kept whole, since the program may end the trace before
 it starts.
 

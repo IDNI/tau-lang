@@ -10,7 +10,9 @@
 #include "tau_diagnostics.h"
 #include "reset_hooks.h"
 #include "ltl_aba_limits.h"
+#include "boolean_algebras/ba_pack_traits.h"
 
+#include <algorithm>
 #include <deque>
 
 #undef LOG_CHANNEL_NAME
@@ -92,6 +94,11 @@ static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
 // api.h is included after the algebras, and the call resolves when the
 // member is instantiated.
 template <NodeType node> struct api;
+
+// The values of the constants a specification is realizable for, as the
+// data game gives them exactly (ltl_aba.h, included after the algebras).
+template <NodeType node>
+result<tref> ltl_data_game_constants_condition(tref fm);
 
 // The program-set term of an element (program_set.h). An element built by
 // `~`, `|`, `+`, or by `&` with such an operand, keeps the term it came
@@ -1264,7 +1271,8 @@ static std::set<std::string> plain_free_vars(tref f, trefs* vars = nullptr) {
 // together with a temporal operator. Its decision goes through a game that
 // sets the initial point itself and can find no program for a value that
 // has one (`T U (<:c>:qlt = {2}:qlt)` normalizes to F), so no condition
-// on the constant is drawn from it.
+// on the constant is drawn from it as it is: tau_zero_condition reads it
+// at one value of each order type of the constant instead.
 template <typename node>
 static bool omcat_constant_in_time(tref f) {
 	using tau = tree<node>;
@@ -1322,31 +1330,34 @@ private:
 	static tref key_tree(tref k) { return k; }
 };
 
-// Whether the program-set expression @p expr is shown nonempty for every
-// value of the uninterpreted constants it reads: under every interpretation
-// of them some program is in it. The question is about the constants and is
-// asked from outside the logic, which never quantifies a constant (a
-// constant is a symbol of the signature, program_set.h). The answer is one
-// sided: T says so, F only that it was not shown, and the caller then gives
-// no condition (UNKNOWN).
+// Whether the formula @p fm is shown realizable for every value of the
+// uninterpreted constants @p params it reads. The question is about the
+// constants and is asked from outside the logic, which never quantifies a
+// constant (a constant is a symbol of the signature, program_set.h). The
+// answer is one sided: T says so, F only that it was not shown.
 //
-// Each constant is stood in for by a fresh input stream, and realizable is
-// asked, in two readings; T when either is realizable:
-// - the input at the current step, `i[t]`: a program in the set whatever
-//   value the environment gives at each step is in it for every value held
+// Each constant is stood in for by a fresh input stream, and realizability
+// is asked, in two readings; T when either is realizable. The formula is
+// Tau's (a stand-in, the hidden streams of a compiled program set), so it is
+// decided without realizable's check of the user's input
+// (decide_realizable):
+// - the input at the current step, `i[t]`: a strategy that wins whatever
+//   value the environment gives at each step wins for every value held
 //   over the whole trace. It adds no lookback, so each clause keeps its
 //   start (over finite traces a program may end the trace before a clause
 //   that reads back starts).
-// - the input at step 0, `i[0]`: a program in the set for every value the
-//   environment gives at step 0 is, restricted to one value, a program for
-//   that value. It decides what needs the value fixed over time
+// - the input at step 0, `i[0]`: a strategy that wins for every value the
+//   environment gives at step 0 is, restricted to one value, a strategy
+//   for that value. It decides what needs the value fixed over time
 //   (`o1[t-1] = c`, `o1[0] = c`), which `i[t]` cannot.
+// Both hold of a game only: a path quantifier or a semantic negation in
+// @p fm reads the stand-in as no rigid value (tau_zero_condition).
 template <typename node>
-result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
+result<bool> realizable_for_every_value(tref fm,
+	const std::vector<program_set_parameter<node>>& params)
+{
 	using tau = tree<node>;
 	result<bool> r;
-	TAU_TRY(auto compiled, compile_program_set<node>(expr));
-	const tref fm = compiled.formula;
 	// fresh names, inputs by their first letter, none the formula reads
 	std::vector<std::string> used, chosen;
 	for (tref v : tau::get(fm).select_all(is_child<node, tau::io_var>))
@@ -1354,7 +1365,7 @@ result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 	struct stand_in { tref var; tref now; tref at_0; };
 	std::vector<stand_in> inputs;
 	size_t k = 0;
-	for (const auto& p : compiled.parameters) {
+	for (const auto& p : params) {
 		std::string name;
 		do name = "i__every" + std::to_string(k++);
 		while (std::ranges::find(used, name) != used.end());
@@ -1383,10 +1394,131 @@ result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 	// the user's own streams, which the formula reads, keep theirs
 	private_session_scope<node> private_session([&](const std::string& n) {
 		return std::ranges::find(chosen, n) != chosen.end(); });
-	TAU_TRY(bool now, api<node>::realizable(with_inputs(false)));
+	TAU_TRY(bool now, api<node>::decide_realizable(with_inputs(false)));
 	if (now || inputs.empty()) return r.with_value(now);
-	TAU_TRY(bool at_0, api<node>::realizable(with_inputs(true)));
+	TAU_TRY(bool at_0, api<node>::decide_realizable(with_inputs(true)));
 	return r.with_value(at_0);
+}
+
+// Whether the program-set expression @p expr is shown nonempty for every
+// value of the uninterpreted constants it reads: its compiled specification
+// realizable for every value (realizable_for_every_value), one sided as
+// that is. Under every interpretation of the constants some program is then
+// in it; F only says that this was not shown, and the caller then gives no
+// condition (UNKNOWN).
+template <typename node>
+result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
+	result<bool> r;
+	TAU_TRY(auto compiled, compile_program_set<node>(expr));
+	TAU_TRY(bool every, realizable_for_every_value<node>(
+		compiled.formula, compiled.parameters));
+	return r.with_value(every);
+}
+
+// Whether a literal of the program-set term of @p x holds a path quantifier
+// or a semantic negation: the stand-in input of a constant is no rigid
+// value there (realizable_for_every_value), and the plain decision of the
+// term resolves a negation with the constant chosen afresh. True also when
+// the term is no program-set expression; its report waits for the next
+// boundary.
+template <typename... BAs>
+static bool term_literal_branches(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using expr = program_set_expr<node>;
+	auto e = program_set_of_term<node>(element_term(x));
+	if (!e.has_value()) return note_pending_failure(std::move(e)), true;
+	auto branches = [](const auto& self, const expr& y) -> bool {
+		if (y.op == expr::kind::literal)
+			return tau_lang::has_ctl_star_operators<node>(y.spec);
+		return std::ranges::any_of(y.args,
+			[&](const expr& a) { return self(self, a); });
+	};
+	return branches(branches, e.value());
+}
+
+// The formula @p fm with each semantic negation `-ψ` whose ψ reads an
+// uninterpreted constant replaced by its truth value, where that truth
+// value is the same at every value of the constants. `-ψ` is a closed
+// statement about ψ, one truth value at every step and on every path;
+// resolved with the constant read afresh, as a decision reads it (one value
+// chosen before step 0), it would hold of another value than the formula
+// around it reads. So: T when ψ is unrealizable, which it then is at every
+// value; F when ψ is shown realizable at every value, the constants stood
+// in for by inputs fixed at step 0 (realizable_for_every_value). Nested
+// ones are replaced first, and a `-ψ` whose ψ reads no constant stays.
+// Nullopt where one depends on the value or is not read so: ψ holds a path
+// quantifier, a definition, a free variable or a tau constant that reads a
+// constant, or the negation lies under a data quantifier or below a node
+// with an operand that is no formula.
+template <typename... BAs>
+static result<std::optional<tref>> rigid_semantic_negations(tref fm) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	result<std::optional<tref>> r;
+	const auto& t = tau::get(fm);
+	if (!t.has_child()
+		|| !t.find_top(tau_lang::is<node, tau::wff_semantic_neg>))
+		return r.with_value(std::optional<tref>(fm));
+	// a negation of the subtree @p f that reads a constant
+	auto negation_reads = [](tref f) -> bool {
+		return tau::get(f).find_top([](tref n) {
+			return tau::get(n).is(tau::wff_semantic_neg)
+				&& reads_uconst<BAs...>(n); }) != nullptr;
+	};
+	// @p fm as it is, unless one of its negations reads a constant
+	auto kept = [&]() {
+		return negation_reads(fm) ? std::optional<tref>()
+			: std::optional<tref>(fm);
+	};
+	const auto& op = t[0];
+	if (t.child_is(tau::wff_semantic_neg)) {
+		TAU_TRY(auto inner, rigid_semantic_negations<BAs...>(op.first()));
+		if (!inner) return r.with_value(std::nullopt);
+		tref psi = *inner;
+		if (!reads_uconst<BAs...>(psi)) return r.with_value(
+			std::optional<tref>(psi == op.first() ? fm
+				: tau::build_wff_semantic_neg(psi)));
+		auto through_a_constant = [](tref n) {
+			const auto& c = tau::get(n);
+			if (!c.is_ba_constant() || !is_tau_type<node>(c.get_ba_type()))
+				return false;
+			auto v = c.get_ba_constant();
+			auto* e = std::get_if<tau_ba<BAs...>>(&v);
+			return e && element_reads_uconst<BAs...>(*e);
+		};
+		if (!plain_free_vars<node>(psi).empty()
+			|| tau::get(psi).find_top([&](tref n) {
+				const auto& u = tau::get(n);
+				return u.is(tau::wff_A) || u.is(tau::wff_E)
+					|| u.is(tau::ref) || through_a_constant(n); }))
+			return r.with_value(std::nullopt);
+		// ψ is a part of the user's formula, not a whole specification:
+		// decided without run's check of one, as resolve_semantic_negations
+		// decides it
+		TAU_TRY(bool some, api<node>::decide_realizable(psi));
+		if (!some) return r.with_value(std::optional<tref>(tau::_T()));
+		std::vector<program_set_parameter<node>> params;
+		program_set_detail::collect_parameters<node>(psi, params);
+		TAU_TRY(bool every, realizable_for_every_value<node>(psi, params));
+		if (every) return r.with_value(std::optional<tref>(tau::_F()));
+		return r.with_value(std::nullopt);
+	}
+	// data quantifiers bind variables a replaced body would lose
+	if (t.child_is(tau::wff_ex) || t.child_is(tau::wff_all))
+		return r.with_value(kept());
+	trefs ch;
+	bool changed = false;
+	for (size_t i = 0; i < op.children_size(); ++i) {
+		tref c = op.child(i);
+		if (!tau::get(c).is(tau::wff)) return r.with_value(kept());
+		TAU_TRY(auto f, rigid_semantic_negations<BAs...>(c));
+		if (!f) return r.with_value(std::nullopt);
+		changed |= *f != c;
+		ch.push_back(*f);
+	}
+	if (!changed) return r.with_value(std::optional<tref>(fm));
+	return r.with_value(std::optional<tref>(
+		tau::get(t.value, tau::get(op.value, ch))));
 }
 
 // The number of values of the type @p tid when pack_value_constant names
@@ -1402,17 +1534,108 @@ static size_t finite_value_count(size_t tid) {
 	return size_t{ 1 } << width;
 }
 
+// A point of a cell of a dense order, with the formula over a constant that
+// says the constant is in that cell; `gap` when the cell is no single point.
+template <typename node>
+struct dense_order_cell {
+	tref value = nullptr;
+	tref formula = nullptr;
+	bool gap = false;
+};
+
+// A constant of a dense order given a point of a gap: the cells of the
+// constants after it are cut by that point, which stands for the constant.
+template <typename node>
+struct dense_order_placed {
+	tref value = nullptr;
+	tref constant = nullptr;
+	size_t type = 0;
+};
+
+// The cells of the dense order of the parameter @p p that the ends of the
+// constants of the literals of @p expr and the point 0, the value of every
+// stream before step 0 (input_before_start), cut the order into: one point
+// of each, in the order of the order, with the formula over the constant of
+// @p p that says it is in that cell. A point of @p placed is named by its
+// constant in the formulas. Every point of a cell gives the expression the
+// same set of programs up to an automorphism of the order that fixes every
+// end, so one point decides the cell. Nullopt when the points cannot be
+// listed or ordered (a named end: the position of another constant).
+template <typename node>
+static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
+	const program_set_expr<node>& expr, const program_set_parameter<node>& p,
+	const std::vector<dense_order_placed<node>>& placed)
+{
+	using tau = tree<node>;
+	using expr_t = program_set_expr<node>;
+	tref zero = pack_zero_constant<node>(p.type);
+	if (!zero) return std::nullopt;
+	tref ends;
+	{
+		// the formula only lists the ends: the hooks must not fold the 0
+		use_hooks_guard<node> hooks(false);
+		ends = tau::build_bf_eq(p.constant, zero);
+		auto add = [&](const auto& self, const expr_t& e) -> void {
+			if (e.op == expr_t::kind::literal)
+				ends = tau::build_wff_and(ends, e.spec);
+			for (const auto& a : e.args) self(self, a);
+		};
+		add(add, expr);
+	}
+	auto points = pack_dense_order_candidates<node>(p.type, ends);
+	if (!points) return std::nullopt;
+	trefs sorted;
+	for (tref x : *points) {
+		size_t at = sorted.size();
+		for (; at > 0; --at) {
+			auto o = pack_dense_order_compare<node>(p.type,
+				sorted[at - 1], x);
+			if (!o || *o == 0) return std::nullopt;
+			if (*o < 0) break;
+		}
+		sorted.insert(sorted.begin() + (std::ptrdiff_t) at, x);
+	}
+	// the cells alternate from a ray to a ray: gap, end, gap, ..., gap
+	if (sorted.size() % 2 == 0) return std::nullopt;
+	auto named = [&](tref x) {
+		for (const auto& q : placed)
+			if (q.type == p.type && pack_dense_order_compare<node>(
+				p.type, q.value, x) == std::optional<int>(0))
+					return q.constant;
+		return x;
+	};
+	std::vector<dense_order_cell<node>> cells;
+	for (size_t k = 0; k < sorted.size(); ++k) {
+		dense_order_cell<node> cell{ sorted[k], nullptr, k % 2 == 0 };
+		if (!cell.gap)
+			cell.formula = tau::build_bf_eq(p.constant, named(sorted[k]));
+		else {
+			cell.formula = tau::_T();
+			if (k > 0) cell.formula = tau::build_wff_and(cell.formula,
+				tau::build_bf_lt(named(sorted[k - 1]), p.constant));
+			if (k + 1 < sorted.size()) cell.formula = tau::build_wff_and(
+				cell.formula, tau::build_bf_lt(p.constant,
+					named(sorted[k + 1])));
+		}
+		cells.push_back(cell);
+	}
+	return cells;
+}
+
 // The condition on the constants of the program set @p expr under which it
 // has no program, when every constant has finitely many values
-// (finite_value_count): the disjunction, over the assignments of a value to
-// each constant at which the set is empty, of the equalities that give
-// them. A set that is empty at every assignment gives T, at none F. Each
-// assignment fixes the constants in the literals before the set is
-// compiled, so what the compile holds rigid (a stand-in input, the one
-// path a path quantifier picks) plays no part. The decisions poll the
-// limits, and so does the walk over the assignments, which grows with the
-// product of the numbers of values. Nullopt when a constant has no finitely
-// many values.
+// (finite_value_count) or is a point of a dense order: the disjunction,
+// over the assignments at which the set is empty, of the formulas that give
+// them. A constant of finitely many values takes each of them, given by an
+// equality; one of a dense order takes one point of each of its cells
+// (dense_order_cells), cut by the constants assigned before it, given by
+// the formula of the cell. A set that is empty at every assignment gives T,
+// at none F. Each assignment fixes the constants in the literals before the
+// set is compiled, so what the compile holds rigid (a stand-in input, the
+// one path a path quantifier picks, the initial point a game sets) plays no
+// part. The decisions poll the limits, and so does the walk over the
+// assignments, which grows with the product of the numbers of values and
+// cells. Nullopt when a constant has neither, or its cells are not listed.
 template <typename node>
 static result<std::optional<tref>> empty_at_values(
 	const program_set_expr<node>& expr)
@@ -1421,35 +1644,62 @@ static result<std::optional<tref>> empty_at_values(
 	result<std::optional<tref>> r;
 	const auto params = program_set_parameters<node>(expr);
 	if (params.empty()) return r.with_value(std::nullopt);
-	std::vector<size_t> counts;
-	for (const auto& p : params) {
-		const size_t n = finite_value_count<node>(p.type);
-		if (!n) return r.with_value(std::nullopt);
-		counts.push_back(n);
-	}
+	for (const auto& p : params)
+		if (!finite_value_count<node>(p.type)
+			&& !pack_type_is_dense_order<node>(p.type))
+				return r.with_value(std::nullopt);
 	tref empty_at = tau::_F();
 	bool every_assignment_empty = true;
-	// the odometer of the values, the first constant its lowest digit
-	std::vector<size_t> at(params.size(), 0);
-	for (bool more = true; more; ) {
-		poll_limits();
-		subtree_map<node, tref> values;
-		tref here = tau::_T();
-		for (size_t i = 0; i < params.size(); ++i) {
-			tref v = pack_value_constant<node>(params[i].type, at[i]);
-			if (!v) return r.with_value(std::nullopt);
-			values.emplace(params[i].constant, v);
-			here = tau::build_wff_and(here,
-				tau::build_bf_eq(params[i].constant, v));
+	subtree_map<node, tref> values;
+	std::vector<dense_order_placed<node>> placed;
+	// The constants from the i-th on, each earlier one at its value in
+	// `values` as `here` says: false when the values or the cells of one
+	// are not listed.
+	auto assign = [&](const auto& self, size_t i, tref here)
+		-> result<bool>
+	{
+		result<bool> r;
+		if (i == params.size()) {
+			poll_limits();
+			TAU_TRY(bool nonempty,
+				api<node>::program_set_realizable(expr, values));
+			if (nonempty) every_assignment_empty = false;
+			else empty_at = tau::build_wff_or(empty_at, here);
+			return r.with_value(true);
 		}
-		TAU_TRY(bool nonempty,
-			api<node>::program_set_realizable(expr, values));
-		if (nonempty) every_assignment_empty = false;
-		else empty_at = tau::build_wff_or(empty_at, here);
-		size_t i = 0;
-		while (i < at.size() && ++at[i] == counts[i]) at[i++] = 0;
-		more = i < at.size();
-	}
+		const auto& p = params[i];
+		if (const size_t n = finite_value_count<node>(p.type)) {
+			for (size_t k = 0; k < n; ++k) {
+				tref v = pack_value_constant<node>(p.type, k);
+				if (!v) return r.with_value(false);
+				values.insert_or_assign(p.constant, v);
+				TAU_TRY(bool listed, self(self, i + 1, tau::build_wff_and(
+					here, tau::build_bf_eq(p.constant, v))));
+				if (!listed) return r.with_value(false);
+			}
+			values.erase(p.constant);
+			return r.with_value(true);
+		}
+		auto cells = dense_order_cells<node>(
+			program_set_with_values<node>(expr, values), p, placed);
+		if (!cells) return r.with_value(false);
+		LOG_DEBUG << "Cells a dense-order constant is read at, one point "
+			"each: " << cells->size();
+		for (const auto& cell : *cells) {
+			values.insert_or_assign(p.constant, cell.value);
+			if (cell.gap) placed.push_back({ cell.value, p.constant,
+				p.type });
+			auto sub = self(self, i + 1,
+				tau::build_wff_and(here, cell.formula));
+			if (cell.gap) placed.pop_back();
+			TAU_TRY(bool listed, std::move(sub));
+			if (!listed) return r.with_value(false);
+		}
+		values.erase(p.constant);
+		return r.with_value(true);
+	};
+	TAU_TRY(bool listed, assign(assign, 0, tau::_T()));
+	if (!listed) return r.with_value(std::nullopt);
 	return r.with_value(std::optional<tref>(
 		every_assignment_empty ? tau::_T() : empty_at));
 }
@@ -1482,14 +1732,27 @@ static result<std::optional<tref>> empty_at_values(
  * - R reads one: if R is unsatisfiable for every value it is empty (`T`);
  *   if R is shown nonempty for every value (nonempty_for_every_value,
  *   asked from outside the logic) it is empty iff `!(ex xs P)`; otherwise,
- *   where every constant has finitely many values, R is read at each
- *   assignment of values (empty_at_values) and the element is empty iff
- *   `!(ex xs P)` or the constants are one of the assignments at which R is
- *   empty; for any other type the condition is not expressed and the
- *   result is an error.
+ *   where every constant has finitely many values or is a point of a
+ *   dense order, R is read at each assignment of values, a point of a
+ *   dense order at one point of each cell its order type names
+ *   (empty_at_values), and the element is empty iff `!(ex xs P)` or the
+ *   constants are one of the assignments at which R is empty; for any
+ *   other type, the data game of R, which holds the constants rigid,
+ *   gives the values W for which R has a program
+ *   (ltl_data_game_constants_condition), and the element is empty iff
+ *   `!(ex xs P)` or `!W`; where that game gives no exact W the condition
+ *   is not expressed and the result is an error. R with a qlt constant, a
+ *   path quantifier, a semantic negation or a program-set term with
+ *   inputs is read at each assignment first; a qlt constant or a path
+ *   quantifier not so read gives the error. For other types a semantic
+ *   negation that reads a constant is then replaced by its truth value
+ *   where that is the same at every value (rigid_semantic_negations), and
+ *   R, so replaced, and a term with inputs are read as above; a negation
+ *   whose truth value depends on the value gives the error.
  * P and R sharing a free variable other than a constant makes P empty and R
- * the whole spec. Inside a run's step or update (run_values_depth) this
- * returns nullopt.
+ * the whole spec, and so does a qlt constant read with a temporal
+ * operator (omcat_constant_in_time). Inside a run's step or update
+ * (run_values_depth) this returns nullopt.
  * @endinternal
  */
 template <typename... BAs>
@@ -1561,10 +1824,12 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	// A plain constant refused before is refused again, at once.
 	if (memoize && refusals.contains(key)) return unsupported_error();
 	// An element whose term reads an input is decided by its term: its
-	// condition is that of a set of programs, decided below as R.
-	if (omcat_constant_in_time<node>(key)) return unsupported_error();
+	// condition is that of a set of programs, decided below as R. So is one
+	// that reads a qlt constant together with a temporal operator, which
+	// is not normalized (omcat_constant_in_time) but read cell by cell.
+	const bool omcat_in_time = omcat_constant_in_time<node>(key);
 	trefs p, rest;
-	if (has_input_term(x)) rest.push_back(nullptr);
+	if (has_input_term(x) || omcat_in_time) rest.push_back(nullptr);
 	else {
 		TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
 		trefs units;
@@ -1594,10 +1859,11 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	std::optional<tau_ba<BAs...>> re;
 	if (rest.size() == 1 && rest[0] == nullptr) re.emplace(x);
 	else re.emplace(conjunction<node>(rest));
-	const bool r_reads = element_reads_uconst<BAs...>(*re);
+	bool r_reads = element_reads_uconst<BAs...>(*re);
 	// R read at each assignment of values to its constants, when each has
-	// finitely many: the condition under which the element is empty, or
-	// nullopt when a constant has infinitely many or no name for its
+	// finitely many or is a point of a dense order, read at one point of
+	// each cell (empty_at_values): the condition under which the element
+	// is empty, or nullopt when a constant has neither or no name for its
 	// values. A value is part of the literals, so no decision has a
 	// constant to keep rigid.
 	auto by_values = [&]() -> result<std::optional<tref>> {
@@ -1617,38 +1883,66 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 			tau::build_wff_or(p_false(), *empty_at)));
 	};
 	// Where R reads a constant, its decisions must hold the constant
-	// rigid, one value on every path and at every step. Two do not yet,
-	// and there the condition is given only value by value (by_values):
-	// - a path quantifier or a semantic negation in R: the path E picks
-	//   is not bound by the assumption that holds the parameter input of
-	//   the universal reading, and the term route of a program-set
-	//   element compiles the parameter the same way;
+	// rigid, one value on every path and at every step. Where they do not
+	// by themselves, the condition is first given value by value
+	// (by_values), and for constants of infinitely many values:
+	// - a path quantifier in R: the path E picks is not bound by the
+	//   stand-in input that holds the constant; no condition is given;
+	// - a program-set term with inputs: its compiled specification holds
+	//   the constant as any specification does, and its stand-in input
+	//   at step 0 is the constant fixed on every path, unless a literal
+	//   holds a path quantifier or a semantic negation (no condition);
+	// - a semantic negation in R: each `-ψ` that reads the constant is
+	//   replaced by its truth value where that is the same at every value
+	//   (rigid_semantic_negations); otherwise no condition is given.
+	//   Over finite traces there is no semantic negation to read.
 	// - a constant of a non-aba omega-categorical type (qlt): its game
 	//   route sets the initial point itself and can find no program for
-	//   a value that has one; its values are not finitely many, so the
-	//   condition is not given.
+	//   a value that has one. Its values are infinitely many, but its
+	//   order types over the ends of the constants of R are finitely
+	//   many, and by_values reads one value of each. Where it cannot,
+	//   no condition is given: none of the routes above or below holds
+	//   such a constant rigid.
 	if (r_reads) {
 		tref rf = rest[0] ? conjunction<node>(rest) : element_main(x);
-		const bool branching = has_input_term(x)
+		const bool input_term = has_input_term(x);
+		const bool path_quantifier = tau::get(rf).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::wff_A) || t.is(tau::wff_E); });
+		const bool semantic_negation = !input_term && tau::get(rf).find_top(
+			tau_lang::is<node, tau::wff_semantic_neg>);
+		const bool omcat = omcat_in_time
 			|| tau::get(rf).find_top([](tref n) {
 				const auto& t = tau::get(n);
-				return t.is(tau::wff_A) || t.is(tau::wff_E)
-					|| t.is(tau::wff_semantic_neg); });
-		const bool omcat = tau::get(rf).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::variable)
-				&& t.child_is(tau::uconst_name)
-				&& pack_type_is_non_aba_omcat<node>(
-					t.get_ba_type()); });
-		if (omcat) return unsupported_error();
-		if (branching) {
+				return t.is(tau::variable)
+					&& t.child_is(tau::uconst_name)
+					&& pack_type_is_non_aba_omcat<node>(
+						t.get_ba_type()); });
+		if (omcat || input_term || path_quantifier || semantic_negation) {
 			auto cond = by_values();
 			if (!cond.has_value()) {
 				(void)r.merge_take(std::move(cond));
 				return r;
 			}
-			if (!cond.value()) return unsupported_error();
-			return r.with_value(done(*cond.value()));
+			if (cond.value()) return r.with_value(done(*cond.value()));
+			// the routes below hold no qlt constant rigid
+			if (omcat || path_quantifier) return unsupported_error();
+			if (input_term) {
+				if (term_literal_branches<BAs...>(x))
+					return unsupported_error();
+			} else {
+				if (ltl_finite_routing()) return unsupported_error();
+				auto resolved = rigid_semantic_negations<BAs...>(rf);
+				if (!resolved.has_value()) {
+					(void)r.merge_take(std::move(resolved));
+					return r;
+				}
+				if (!resolved.value()) return unsupported_error();
+				LOG_DEBUG << "Semantic negations that read a constant "
+					"replaced: " << LOG_FM(*resolved.value());
+				re.emplace(*resolved.value());
+				r_reads = element_reads_uconst<BAs...>(*re);
+			}
 		}
 	}
 	auto zero = r.merge_take(re->is_zero());
@@ -1682,6 +1976,42 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		return r;
 	}
 	if (cond.value()) return r.with_value(done(*cond.value()));
+	// Otherwise the data game of R, whose regions hold the constants
+	// rigid, gives the values W it is won for: R is empty exactly at !W.
+	// That game plays infinite traces. nullptr when it gives no exact W.
+	auto by_data_game = [&]() -> result<tref> {
+		result<tref> r;
+		if (finite) return r.with_value(nullptr);
+		// The compile names its hidden streams `w_ps...`: a session
+		// declaration of such a name must not reach the game.
+		private_session_scope<node> private_session([](const std::string& n) {
+			return n.starts_with("w_ps"); });
+		TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
+		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		// the formula decide_realizable decides for R
+		TAU_TRY(tref target,
+			api<node>::realizability_target(compiled.formula));
+		auto w = r.merge_take(
+			ltl_data_game_constants_condition<node>(target));
+		if (!w) return r;
+		return r.with_value(*w);
+	};
+	auto won = by_data_game();
+	if (won.has_value() && won.value()) {
+		tref w = won.value();
+		r.append(std::move(won).report());
+		LOG_DEBUG << "The values of the constants the data game of R is "
+			"won for: " << LOG_FM(w);
+		if (tau::get(w).equals_T()) return r.with_value(done(p_false()));
+		if (tau::get(w).equals_F()) return r.with_value(done(tau::_T()));
+		return r.with_value(done(
+			tau::build_wff_or(p_false(), tau::build_wff_neg(w))));
+	}
+	// no condition is given: the refusal stands, and what the game found
+	// explains it
+	append_rejected_candidate(r, "the data game gives no exact condition "
+		"on the constants", TAU_TO_STR(element_term(*re)),
+		std::move(won).report(), false);
 	return unsupported_error();
 }
 

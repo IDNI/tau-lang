@@ -170,10 +170,11 @@ add_repl_test(quantifier_under_temporal-semantic_negation_sat_not_true
 	"fragment ctl_star. sat G(ex x:sbf (x = o1[0]:sbf && -(o1[0]:sbf != x)))"
 	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
-# A `-` over a quantified variable is not decided: the answer is UNKNOWN. A
-# constant put in its place would decide it by reading the variable as a
-# parameter of the game, and answered T here, where the same formula over a
-# free x is F: the game chooses x itself, and `x != 0` is realizable.
+# A `-` over a quantified variable whose operand is realizable for some
+# values of it only is not decided: the answer is UNKNOWN. A constant put in
+# its place would decide it by reading the variable as a parameter of the
+# game, and answered T here, where the same formula over a free x is F: the
+# game chooses x itself, and `x != 0` is realizable.
 add_repl_test(quantifier_under_temporal-constant_witness_stays_off_semantic_negation
 	"fragment ctl_star. sat G(ex x:sbf (x = 0 && -(x != 0)))"
 	"no sound reduction to LTL|UNKNOWN" NO_TRACE FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Error")
@@ -184,6 +185,37 @@ add_repl_test(quantifier_under_temporal-case_split_stays_off_semantic_negation
 add_repl_test(quantifier_under_temporal-free_variable_under_semantic_negation
 	"fragment ctl_star. sat G(x:sbf = 0 && -(x:sbf != 0))"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
+# A `-` over a quantified variable whose operand is realizable for no value
+# of it, or for every value, is the same constant whichever way the variable
+# is read. `G(i2[t] = x)` loses for every x, so its `-` is T and the
+# specification holds. Before: refused, as `-` under a data quantifier was
+# not folded.
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_true
+	"fragment ctl_star. realizable G(all x:bv[4] (-(G(i2[t]:bv[4] = x)) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: F|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
+# `G(o2[t] = x)` wins for every x, so its `-` is F, and what is left asks
+# o1[t-1] = i1[t]: the system would have to predict the input. Before:
+# refused.
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_false
+	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] = x)) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: T|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
+# `G(o2[t] & x = i2[t])` wins only for x = 15, so the reading of x decides
+# the `-`: no verdict.
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values
+	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) || o1[t]:bv[4] = x))"
+	"UNKNOWN|no sound reduction to LTL|not implemented" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Aborted|core dumped"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
+# Control, T before and after: the same `-` over a constant in place of x.
+add_repl_test(quantifier_under_temporal-semantic_negation_over_constant_control
+	"fragment ctl_star. realizable G(-(G(i2[t]:bv[4] = {3}:bv[4])) || o1[t-1]:bv[4] = i1[t]:bv[4])"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: F|UNKNOWN|contradicts itself|Aborted|core dumped"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
 
 # Controls. A witness that reads no stream has one value on every path, so
 # it is substituted under a path quantifier.

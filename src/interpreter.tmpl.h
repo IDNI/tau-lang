@@ -1465,17 +1465,38 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		.splitter_one = node::ba::splitter_one(tau_type<node>()),
 		.mode = solver_mode::general
 	};
-	// whether @p fm is satisfiable; nullopt when Tau cannot decide it
-	auto sat = [](tref fm) -> std::optional<bool> {
+	// The questions the normalizer left to the closed decision below: an
+	// error of the refusal, a rejected candidate of the values chosen.
+	report closed_why;
+	bool closed_asked = false;
+	// Whether @p fm is satisfiable; nullopt when Tau cannot decide it. A
+	// quantifier the normalizer leaves standing (the condition of the data
+	// game's regions that hold the constants rigid) is decided, closed over
+	// the constants, by the owner of its type, as that game decided it.
+	auto sat = [&](tref fm) -> std::optional<bool> {
 		auto s = is_non_temp_nso_satisfiable<node>(fm);
-		if (!s.has_value()) return std::nullopt;
-		return s.value();
+		if (s.has_value()) return s.value();
+		closed_asked = true;
+		closed_why.append(std::move(s).report());
+		return decide_closed_formula<node>(
+			close_over_constants<node>(fm, true), closed_why);
+	};
+	// the questions the closed decision decided, after the normalizer
+	// failed on them: rejected candidates of a decision
+	auto fold_closed = [&] {
+		if (!closed_asked) return;
+		append_rejected_candidate(r, "the normalizer, which leaves a "
+			"quantifier of the condition standing", TAU_TO_STR(cond),
+			std::move(closed_why));
+		closed_why.clear();
+		closed_asked = false;
 	};
 	auto with = [](tref fm, tref c, tref v) {
 		return rewriter::replace<node>(fm,
 			subtree_map<node, tref>{ { c, v } });
 	};
 	auto refused = [&](tref c, const std::string& why) {
+		r.append(std::move(closed_why));
 		return r.with_error(code::solver_error,
 			"UNKNOWN: " + why + "; the run is refused",
 			{{label::value, name_of(c)}});
@@ -1512,14 +1533,18 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	tref cur = cond ? cond : tau::_T();
 	if (!tau::get(cur).equals_T()) {
 		auto some = sat(cur);
+		if (!some) r.append(std::move(closed_why));
 		if (!some) return r.with_error(code::solver_error,
 			"UNKNOWN: whether some values of the uninterpreted constants "
 			"meet the condition they are chosen from could not be "
 			"decided; the run is refused");
 		// decided: no values meet it, a refutation
-		if (!*some) return r.with_error(code::unsat,
-			"no values of the uninterpreted constants meet the "
-			"condition they are chosen from");
+		if (!*some) {
+			fold_closed();
+			return r.with_error(code::unsat,
+				"no values of the uninterpreted constants meet the "
+				"condition they are chosen from");
+		}
 	}
 	for (tref c : order) {
 		const size_t tid = tau::get(c).get_ba_type();
@@ -1662,25 +1687,34 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	}
 	// the values together meet the condition
 	if (cond && !tau::get(cond).equals_T()) {
-		auto n = normalize_non_temp<node>(rewriter::replace<node>(cond, model));
+		// the normalizer's truth, or the closed decision of the type of
+		// the quantifiers it leaves standing
+		report why;
+		auto holds = decide_closed_formula<node>(
+			rewriter::replace<node>(cond, model), why);
 		// Each value kept the condition satisfiable, so it holds with all
-		// of them: F breaks that, and a normalizer that leaves the closed
-		// condition undecided gave up.
-		if (n.has_value() && n.value() && tau::get(n.value()).equals_F())
+		// of them: F breaks that, and a closed condition left undecided
+		// means the deciders gave up.
+		if (holds == std::optional<bool>{ false }) {
+			r.append(std::move(closed_why));
+			r.append(std::move(why));
 			return r.with_error(code::internal_error,
 				"the values chosen for the uninterpreted constants do not "
 				"meet the condition they were chosen from");
-		if (!n.has_value() || !n.value() || !tau::get(n.value()).equals_T())
-		{
-			report why = std::move(n).report();
+		}
+		if (!holds) {
 			const code failed = last_error_code(why)
 				.value_or(code::solver_error);
+			r.append(std::move(closed_why));
 			r.append(std::move(why));
 			return r.with_error(failed, "whether the values chosen for "
 				"the uninterpreted constants meet the condition they were "
 				"chosen from could not be decided; the run is refused");
 		}
+		if (why.has_error()) closed_asked = true;
+		closed_why.append(std::move(why));
 	}
+	fold_closed();
 	return r.with_value(std::move(chosen));
 }
 
