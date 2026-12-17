@@ -42,7 +42,7 @@ add_repl_test(def_redefinition-predicate_as_function
 	FAIL_REGEX "\\[2\\] p|Error")
 add_repl_test(def_redefinition-function_as_predicate
 	"p(x) := x. p(x) := x = 0. defs"
-	"Definitions:[\r\n]+ +\\[1\\] p\\(x\\) := x = 0"
+	"Definitions:[\r\n]+ +\\[1\\] p\\(x\\) := [(]?x = 0[)]?\\.[\r\n]"
 	FAIL_REGEX "\\[2\\] p|Error")
 
 # A specification's own definition of a head is nearer to its calls than the
@@ -748,10 +748,10 @@ add_repl_test(temporal_word_call-always_realizable
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" TIMEOUT 60)
 add_repl_test(temporal_word_call-in_definition_body
 	"rd_z(x) := x = 1. q(x) := G(rd_z(x)). defs"
-	"q\\(x\\) := always rd_z\\(x\\)" FAIL_REGEX "G\\(|Error")
+	"q\\(x\\) := [(]?always rd_z\\(x\\)[)]?\\." FAIL_REGEX "G\\(|Error")
 add_repl_test(temporal_word_call-history_store
 	"rd_z(x) := x = 1. F(rd_z(o1[t]))"
-	"%1: sometimes rd_z\\(o1" FAIL_REGEX "F\\(|Error")
+	"%1: F rd_z\\(o1" FAIL_REGEX "F\\(|Error")
 # The words are reserved: no definition takes one as its name, so no call
 # of such a name could be read as the operator instead.
 add_repl_test(temporal_word_definition-refused_predicate

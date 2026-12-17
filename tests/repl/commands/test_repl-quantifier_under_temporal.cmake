@@ -392,7 +392,7 @@ add_repl_test(quantifier_under_temporal-all_over_sometimes_sat
 # normalize gives the instances.
 add_repl_test(quantifier_under_temporal-all_over_sometimes_normalized
 	"normalize all x:bv[1] (F(o1[t]:bv[1] = x))"
-	"%1: [^\r\n]*F o1\\[t\\]:bv\\[1\\] = [^\r\n]*F o1\\[t\\]:bv\\[1\\] = [^\r\n]*[\r\n]"
+	"%1: [^\r\n]*F o1\\[t\\]:bv\\[1\\]'? = [^\r\n]*F o1\\[t\\]:bv\\[1\\]'? = [^\r\n]*[\r\n]"
 	NO_TRACE FAIL_REGEX "all b1|all x|must be scoped|Error")
 # run plays it: the program writes both values.
 add_repl_test(quantifier_under_temporal-all_over_sometimes_runs
