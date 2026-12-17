@@ -263,6 +263,11 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	// the constants at the values the run chose
 	for (const auto& [c, v] : tr.constants) m[c] = v;
 	tref ground = m.empty() ? fm : rewriter::replace<node>(fm, m);
+	// and inside the `{ }` blocks, which the run plays with the same
+	// values (make_interpreter): left free there, the block would be read
+	// with a constant no step of the run has
+	if (!tr.constants.empty())
+		ground = read_chosen_constants_deep<node>(ground, tr.constants);
 	if (tau::get(ground).equals_T() || tau::get(ground).equals_F()) {
 		++memo.decided;
 		return tau::get(ground).equals_T() ? tv::t : tv::f;

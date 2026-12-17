@@ -869,17 +869,16 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	// the hidden 0/1 streams in the carrier the spec's types name, as in
 	// the run (make_interpreter)
 	bool_carrier_scope<Node> carrier(fm);
-	if (tau::get(fm).find_top(is_uconst<Node>)) {
-		// A block that reads a constant keeps it out of reach of the
-		// values put in below, so its requirement could break: `run`
-		// refuses it too (block_left_reading_constant).
-		if (tref block = block_left_reading_constant<Node>(fm))
-			return r.with_error(code::unsupported_operation, "a `{ }` "
-				"block of the spec reads an uninterpreted constant whose "
-				"condition is not given, so no value of the constant is "
-				"known to keep the block's requirement",
-				{{label::value, truncate_for_message(
-					tau::get(block).to_str())}});
+	// A `{ }` block left reading a constant (block_left_reading_constant)
+	// takes the value of the constant as `run` gives it: the game reads the
+	// condition the block places on the constant, and the value is put
+	// into the block too (make_interpreter).
+	const bool in_block = block_left_reading_constant<Node>(fm) != nullptr;
+	auto reads_constants = [&](tref f) {
+		return tau::get(f).find_top(is_uconst<Node>)
+			|| (in_block && block_reading_constant<Node>(f));
+	};
+	if (reads_constants(fm)) {
 		// The values `run` plays the spec with: chosen once, before the
 		// first step, from those the game is won for.
 		auto cond_r = ltl_constants_condition<Node>(fm);
@@ -898,7 +897,7 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 			r.append(std::move(rep));
 		}
 		auto values = r.merge_take(choose_constant_values<Node>(cond,
-			constants_of<Node>(fm)));
+			in_block ? constants_deep<Node>(fm) : constants_of<Node>(fm)));
 		if (!values) return r;
 		subtree_map<Node, tref> put;
 		std::string chosen;
@@ -908,9 +907,10 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 				+ tau::get(c->get()).to_str() + " := "
 				+ tau::get(v->get()).to_str();
 		}
-		fm = rewriter::replace<Node>(fm, put);
+		fm = in_block ? read_chosen_constants_deep<Node>(fm, put)
+			: rewriter::replace<Node>(fm, put);
 		// choose_constant_values gives every constant a value
-		if (tau::get(fm).find_top(is_uconst<Node>))
+		if (reads_constants(fm))
 			return r.with_error(code::internal_error, "an uninterpreted "
 				"constant of the spec got no value before the first step");
 		r.warning("the table plays the spec with the values chosen for "
