@@ -1446,8 +1446,12 @@ static bool past_testers_predict_inputs(tref fm) {
 // does not parse. An input read before step 0 is read as such an output
 // first (inputs_before_start_as_outputs): the past of a Tau constant is the
 // system's, so the values before step 0 are all chosen once, before the play.
+// With @p introduced, the constants put in are added to it, each as the
+// variable of its bf.
 template <NodeType node>
-static tref output_reads_before_start_as_constants(tref fm) {
+static tref output_reads_before_start_as_constants(tref fm,
+	trefs* introduced = nullptr)
+{
 	using tau = tree<node>;
 	trefs before;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
@@ -1471,13 +1475,49 @@ static tref output_reads_before_start_as_constants(tref fm) {
 		taken.insert(name);
 		// the variable of the constant takes the place of the variable
 		// of the stream, inside the bf around it
-		constants.emplace(v, tau::get(tau::build_bf_uconst("", name,
-			tau::get(v).get_ba_type())).first());
+		tref c = tau::get(tau::build_bf_uconst("", name,
+			tau::get(v).get_ba_type())).first();
+		constants.emplace(v, c);
+		if (introduced) introduced->push_back(c);
 	}
 	tref out = rewriter::replace<node>(fm, constants);
 	LOG_DEBUG << "Outputs read before step 0 as uninterpreted constants: "
 		<< LOG_FM(out);
 	return out;
+}
+
+// The condition @p w on the constants of a formula whose reads before step
+// 0 are the constants @p before (output_reads_before_start_as_constants),
+// read over the other constants alone: the system chooses the values
+// before step 0 once, before the play, where the other constants are held
+// at theirs, so the formula is won for the values of the others at which
+// some values of @p before satisfy @p w. They are bound existentially, and
+// the normalizer eliminates what it can; a quantifier left standing keeps
+// the condition exact, as one of a game won over rigid regions can be.
+// nullptr, T and F are as they are.
+template <NodeType node>
+static result<tref> some_values_before_start(tref w, const trefs& before) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!w || tau::get(w).equals_T() || tau::get(w).equals_F())
+		return r.with_value(w);
+	data_quantifier<node> dq;
+	tref q = w;
+	for (tref c : before) {
+		if (!tau::get(q).find_top([&](tref n) {
+			return tau::subtree_equals(n, c); })) continue;
+		tref v = tau::build_variable(find_ba_type<node>(c));
+		subtree_map<node, tref> m{ { c, v } };
+		q = dq.quantify(v, rewriter::replace<node>(q, m), true);
+	}
+	if (tau::get(q).find_top(is_quantifier<node>))
+		if (tref eliminated = dq.eliminate(q)) q = eliminated;
+	const bool failed = dq.rep.has_error();
+	r.append(std::move(dq.rep));
+	if (failed) return r;
+	LOG_DEBUG << "The values of the constants the game is won for, with "
+		"some values before step 0: " << LOG_FM(q);
+	return r.with_value(q);
 }
 
 // is_ltl_aba_realizable, before the strategy of its verdict is exported.
@@ -1639,6 +1679,26 @@ static result<tref> game_constants_condition(tref fm, bool exact,
 	// as is_ltl_aba_realizable reads it: a data quantifier over time of
 	// finitely many values is its expansion
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
+	// as is_ltl_aba_realizable reads it (decide_ltl_aba_realizable_by_
+	// cases): a read of a stream at a fixed step before step 0, which the
+	// zero test of a constant of type tau keeps, is a value the system
+	// chooses before the play, an uninterpreted constant. The game would
+	// otherwise build a held copy of that step (hold_fixed_steps_beside_
+	// relative), whose step constraint [t = -1] does not parse. The
+	// condition is on the constants of the formula as given, so those
+	// values are bound in it (some_values_before_start).
+	{
+		trefs before;
+		tref as_constants = output_reads_before_start_as_constants<node>(
+			inputs_before_start_as_outputs<node>(fm), &before);
+		if (!before.empty()) {
+			TAU_TRY(tref w, game_constants_condition<node>(as_constants,
+				exact, abstraction_tried));
+			TAU_TRY(tref condition,
+				some_values_before_start<node>(w, before));
+			return r.with_value(condition);
+		}
+	}
 	// as is_ltl_aba_realizable reads it (ltl_decided_formula): a formula
 	// of past operators only holds at every step
 	if (has_past_operators<node>(fm)
