@@ -33,6 +33,9 @@ template <NodeType node>
 static tref qlt_cells_residual(tref var, tref body);
 
 template <NodeType node>
+static tref qlt_test_point_residual(tref var, tref body);
+
+template <NodeType node>
 static tref qlt_point_meets(tref body);
 
 template <NodeType node>
@@ -369,13 +372,17 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * @brief Eliminate an existential qlt variable bounded on both sides
 	 * by other terms (Fourier-Motzkin for a dense order), or whose body has
 	 * one other free variable y, as the set of points y may take
-	 * (qlt_cells_residual). A meet of two variables compared with 0 is
-	 * read as the (dis)equality of the points first (qlt_point_meets).
+	 * (qlt_cells_residual); any other Boolean combination of comparisons
+	 * of the variable with points by test points (qlt_test_point_residual),
+	 * so that no such binder is left standing. A meet of two variables
+	 * compared with 0 is read as the (dis)equality of the points first
+	 * (qlt_point_meets).
 	 */
 	static tref omcat_qe_residual(tref var, tref body) {
 		body = qlt_point_meets<node_t>(body);
 		if (tref r = qlt_dlo_fm_residual<node_t>(var, body)) return r;
-		return qlt_cells_residual<node_t>(var, body);
+		if (tref r = qlt_cells_residual<node_t>(var, body)) return r;
+		return qlt_test_point_residual<node_t>(var, body);
 	}
 
 	/** @brief A rational witness for @p var satisfying @p conj, spelled for
