@@ -1965,7 +1965,7 @@ struct code_regions {
 					: bdd.disj(bdd.neg(it->second), body);
 			}
 		}
-		return bdd.quantify(body, step_vars(k, inputs), exists);
+		return bdd.quantify_kept(body, step_vars(k, inputs), exists);
 	}
 
 	// The value of io_var `v` equals the constant `c`, or the value of io_var
@@ -2402,7 +2402,7 @@ struct code_regions {
 			region tgt = mine ? Y[e.dst] : bdd.disj(Y[e.dst], bdd.neg(G[e.dst]));
 			if (e.shift) {
 				bool ok = true;
-				tgt = bdd.rename(tgt, w.shift, ok);
+				tgt = bdd.rename_kept(tgt, w.shift, ok);
 				if (!ok) { failed = declined = true; return data_bdd::F; }
 			}
 			const region l = labels[edge_base[i] + j];
@@ -2421,7 +2421,7 @@ struct code_regions {
 		region tgt = Y[e.dst];
 		if (e.shift) {
 			bool ok = true;
-			tgt = bdd.rename(tgt, w.shift, ok);
+			tgt = bdd.rename_kept(tgt, w.shift, ok);
 			if (!ok) { failed = declined = true; return data_bdd::F; }
 		}
 		return check(bdd.conj(labels[edge_base[i] + j], tgt));
