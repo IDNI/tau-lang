@@ -617,11 +617,11 @@ add_repl_test(start_at_zero-negated_conjunction_of_always_statements_nnf_refused
 # TLSF has no time variable: a guarantee outside every temporal operator is
 # read at step 0, so the import writes it at the fixed step 0, never at a
 # relative step that would be too open, and the fixed step is decided as
-# written.
+# written (g declared, as the import's streams are named by TLSF).
 add_raw_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { g; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf; r=$?; rm -rf $d; exit $r"
 	"\\(always \\(g\\[0\\]:bv\\[1\\] = 1\\)\\)"
 	FAIL_REGEX "g\\[t\\]|too open|rror" REQUIRES hostfs bv)
 add_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step_decided
-	"sat always (g[0]:bv[1] = 1)"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|too open|not supported|rror" REQUIRES bv)
+	"g:bv[1] := out console. sat always (g[0]:bv[1] = 1)"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|too open|not supported|undefined|rror" REQUIRES bv)
