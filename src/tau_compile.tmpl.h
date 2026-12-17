@@ -950,6 +950,41 @@ std::vector<std::pair<std::string, size_t>> spec_outputs(tref fm) {
 	return outs;
 }
 
+// Adds to @p outs the output streams the main formula of the spec @p written
+// names, as written, that it lacks: the normalization folds a constraint true
+// for every value, and its stream with it, which `run` still prints
+// (interpreter::keep_written_outputs). A stream inside a constant (`{ ... }`)
+// is no stream of the run.
+template <NodeType Node>
+void add_written_outputs(std::vector<std::pair<std::string, size_t>>& outs,
+	tref written)
+{
+	using tau = tree<Node>;
+	using tt = typename tau::traverser;
+	if (written && tau::get(written).is(tau::spec))
+		written = tt(written) | tau::main | tt::ref;
+	if (!written) return;
+	auto is_out_var = [](tref n) {
+		const auto& tn = tau::get(n);
+		return tn.is(tau::variable) && tn.child_is(tau::io_var)
+			&& !tn.is_input_variable()
+			&& !interpreter<Node>::is_excluded_output(n);
+	};
+	auto& ctx = *definitions<Node>::instance().get_io_context();
+	for (tref v : tau::get(written).select_all_until(is_out_var,
+		is<Node, tau::ba_constant>))
+	{
+		std::string name = get_var_name<Node>(v);
+		if (std::ranges::any_of(outs,
+			[&](const auto& o) { return o.first == name; })) continue;
+		size_t type = find_ba_type<Node>(v);
+		if (type == 0) type = ctx.type_of(v);
+		// no type, its own or a declared one: no stream the run writes
+		if (type == 0) continue;
+		outs.emplace_back(std::move(name), type);
+	}
+}
+
 // The platform a box serves, read from its layout: <base>/<platform>/sdk in a
 // source tree, <prefix>/.../tau/sdk/<platform>/lib/cmake/Tau installed. A box
 // whose path names no platform (the flat Windows zip) falls back to the
@@ -1175,6 +1210,8 @@ result<codegen_result> gen_spec(
 			spec_free_variables_message(names));
 	TAU_TRY([[maybe_unused]] bool accepted,
 		tau_api::run_accepts(spec_tree, false));
+	// as written, for the outputs `run` prints
+	const tref written = spec_tree;
 	// Each clause keeps the warm-up it is written with.
 	TAU_TRY(spec_tree, tau_api::pin_main(spec_tree));
 	spec_tree = tree<Node>::reget(spec_tree);
@@ -1368,7 +1405,9 @@ result<codegen_result> gen_spec(
 	d.spec_src = spec_src;
 	d.options = compile_detail::generated_under_options();
 	d.charvar = pretty_printer_charvar;
-	// A stream the strategy reads no atom of still prints, as in `run`.
+	// A stream the strategy reads no atom of still prints, as in `run`, and
+	// so does one the spec names that its normalization dropped.
+	if (sol) compile_detail::add_written_outputs<Node>(run_outputs, written);
 	if (sol) for (const auto& [name, type] : run_outputs) {
 		if (std::ranges::any_of(d.output_streams,
 			[&](const auto& s) { return s.name == name; })) continue;
