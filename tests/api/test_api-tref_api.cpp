@@ -553,6 +553,94 @@ TEST_SUITE("Tau API - tref - using definitions") {
 		CHECK(!tau_api::contains(applied, tau::ref));
 		CHECK(tau_api::to_str(applied) == "z' = 0");
 	}
+
+	// A registered definition replaces its call as a whole: the result is
+	// the tree the API parses from the expected text. The REPL gives the
+	// same values: after `whole_f(x) := x'.`, `normalize whole_f(0)` gives
+	// 1, `normalize whole_f(0) & 1` 1 and `normalize whole_f(z)` z'; after
+	// `whole_ft(x:sbf) := x'.`, `normalize whole_ft(z:sbf)` gives z' and
+	// `normalize whole_ft(0:sbf)` 1; after `whole_p(x) := x = 0.`,
+	// `normalize whole_p(z)` gives z = 0 and `normalize whole_p(0)` T;
+	// after `whole_pt(x:sbf) := x = 0.`, `normalize whole_pt(z:sbf)` gives
+	// z = 0.
+	auto is_term = [](const result<tref>& got, const std::string& text) {
+		REQUIRE(got.has_value());
+		auto expected = tau_api::get_term(text);
+		REQUIRE(expected.has_value());
+		const match_result m = matches_tree_mod_and_or(got.value(),
+			expected.value());
+		INFO(m);
+		CHECK(m);
+	};
+	auto is_formula = [](const result<tref>& got, const std::string& text) {
+		REQUIRE(got.has_value());
+		auto expected = tau_api::get_formula(text);
+		REQUIRE(expected.has_value());
+		const match_result m = matches_tree_mod_and_or(got.value(),
+			expected.value());
+		INFO(m);
+		CHECK(m);
+	};
+	auto term = [](const std::string& text) {
+		auto t = tau_api::get_term(text);
+		REQUIRE(t.has_value());
+		return t.value();
+	};
+	auto formula = [](const std::string& text) {
+		auto f = tau_api::get_formula(text);
+		REQUIRE(f.has_value());
+		return f.value();
+	};
+
+	TEST_CASE_FIXTURE(api_fixture, "a registered function call is replaced "
+			"as a whole") {
+		auto def = tau_api::get_definition("whole_f(x) := x'");
+		REQUIRE(def.has_value());
+		is_term(tau_api::apply_all_defs(term("whole_f(0)")), "1");
+		is_term(tau_api::apply_def(def.value(), term("whole_f(0)")), "1");
+		is_term(tau_api::apply_all_defs(term("whole_f(0) & 1")), "1");
+		is_term(tau_api::apply_all_defs(term("whole_f(z)")), "z'");
+		is_formula(tau_api::apply_all_defs(formula("whole_f(z) = 0")),
+			"z' = 0");
+		REQUIRE(tau_api::get_function_def("whole_g(x) := x'").has_value());
+		is_term(tau_api::apply_all_defs(term("whole_g(z)")), "z'");
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a registered typed function call is "
+			"replaced as a whole") {
+		auto def = tau_api::get_definition("whole_ft(x:sbf) := x'");
+		REQUIRE(def.has_value());
+		is_term(tau_api::apply_all_defs(term("whole_ft(z:sbf)")), "z:sbf'");
+		is_term(tau_api::apply_def(def.value(), term("whole_ft(z:sbf)")),
+			"z:sbf'");
+		is_term(tau_api::apply_all_defs(term("whole_ft(0:sbf)")), "1:sbf");
+		REQUIRE(tau_api::get_definition("whole_fh(x):sbf := x'")
+			.has_value());
+		is_term(tau_api::apply_all_defs(term("whole_fh(z:sbf)")), "z:sbf'");
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a registered predicate call is replaced "
+			"as a whole") {
+		auto def = tau_api::get_definition("whole_p(x) := x = 0");
+		REQUIRE(def.has_value());
+		is_formula(tau_api::apply_all_defs(formula("whole_p(z)")), "z = 0");
+		is_formula(tau_api::apply_def(def.value(), formula("whole_p(z)")),
+			"z = 0");
+		is_formula(tau_api::apply_all_defs(formula("whole_p(0)")), "T");
+		REQUIRE(tau_api::get_predicate_def("whole_q(x) := x = 0")
+			.has_value());
+		is_formula(tau_api::apply_all_defs(formula("whole_q(z)")), "z = 0");
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a registered typed predicate call is "
+			"replaced as a whole") {
+		auto def = tau_api::get_definition("whole_pt(x:sbf) := x = 0");
+		REQUIRE(def.has_value());
+		is_formula(tau_api::apply_all_defs(formula("whole_pt(z:sbf)")),
+			"z:sbf = 0");
+		is_formula(tau_api::apply_def(def.value(),
+			formula("whole_pt(z:sbf)")), "z:sbf = 0");
+	}
 }
 
 TEST_SUITE("Tau API - tref - printing") {
