@@ -1768,26 +1768,8 @@ tref commute_quantifiers_over_time(tref fm) {
 // A definition body and the argument of explicit_valid keep their bare
 // conjuncts as written (scope_bare_clauses), though they are scoped all the
 // same: the check reads them with that scope written out.
-//
-// A call of a definition is expanded to its body in place, so it is scoped
-// where that body, as written, is (is_scoped_call): `p(x) := F (o1[t] = x)`
-// makes `p(1) && G(o1[t] = 0)` scoped, as `F (o1[t] = 1) && G(o1[t] = 0)` is.
 template <NodeType node>
 static tref scope_bare_conjuncts_for_check(tref fm);
-
-// A definition as its head and body: the definitions a formula states and
-// those registered.
-template <NodeType node>
-using call_definitions = std::vector<std::pair<tref, tref>>;
-
-template <NodeType node>
-static call_definitions<node> definitions_of_calls(tref fm);
-
-// The first part of @p f that is neither under a temporal quantifier nor a
-// call scoped by the body it is expanded to (is_scoped_call), or nullptr.
-template <NodeType node>
-static tref first_unscoped_atom(tref f, const call_definitions<node>& defs,
-	trefs& checking);
 
 template<NodeType node>
 result<bool> missing_temp_quants(tref fm) {
@@ -1795,10 +1777,6 @@ result<bool> missing_temp_quants(tref fm) {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
 		return r.with_value(false);
-	// A call is expanded to the body of its definition in place, so a call
-	// whose body is scoped is scoped as that body is: the bodies as written,
-	// before the rewrites below scope the bare conjuncts of those fm states.
-	const call_definitions<node> defs = definitions_of_calls<node>(fm);
 	fm = scope_bare_conjuncts_for_check<node>(fm);
 	fm = commute_quantifiers_over_time<node>(fm);
 	if (tau::get(fm).find_top(is_finite_quantifier_over_time<node>)) {
@@ -1812,7 +1790,19 @@ result<bool> missing_temp_quants(tref fm) {
 	// All parts of the formula have to be under a temporal quantifier
 	trefs fms = tau::get(fm).select_top(is<node, tau::wff>);
 	if (fms.empty()) return r.with_value(false);
-	trefs checking;
+	auto atom = [](tref n) {
+		const tau& n_t = tau::get(n);
+		// A constant does not depend on time, so it needs no scope.
+		if (n_t.is(tau::wff_t)       || n_t.is(tau::wff_f) ||
+			n_t.is(tau::wff)         || n_t.is(tau::wff_or) ||
+			n_t.is(tau::wff_and)     || n_t.is(tau::wff_neg) ||
+			n_t.is(tau::wff_xor)     ||
+			n_t.is(tau::wff_imply)   || n_t.is(tau::wff_rimply) ||
+			n_t.is(tau::wff_equiv)   ||
+			n_t.is(tau::wff_conditional))
+			return false;
+		return true;
+	};
 	for (tref f : fms) {
 		// Without a future operator each conjunct holds at every step, so
 		// one with no temporal operator needs no scope of its own.
@@ -1821,7 +1811,8 @@ result<bool> missing_temp_quants(tref fm) {
 		for (tref c : invariant ? get_cnf_wff_clauses<node>(f) : trefs{ f }) {
 			if (invariant && !tau::get(c).find_top(is_temporal_quantifier<node>))
 				continue;
-			if (tref a = first_unscoped_atom<node>(c, defs, checking); a) {
+			if (tref a = tau::get(c).find_top_until(atom,
+				is_temporal_quantifier<node>); a) {
 				r.warning("the formula must be scoped by a temporal quantifier",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(a))}});
@@ -2015,6 +2006,11 @@ bool is_future_temporal_quantifier(tref n) {
 		&& !tau::get(n).is(tau::wff_trigger);
 }
 
+// A definition as its head and body: the definitions a formula states and
+// those registered.
+template <NodeType node>
+using call_definitions = std::vector<std::pair<tref, tref>>;
+
 // The definitions of @p all that @p fm calls, directly or through the body
 // of another one, by signature: the name and the number of arguments, with
 // the same number of offsets or none (a fixpoint call `g(y)` of
@@ -2096,68 +2092,6 @@ static bool calls_future_definition(tref c, const call_definitions<node>& defs)
 	return std::ranges::any_of(parts, [](tref p) {
 		return tau::get(p).find_top(is_future_temporal_quantifier<node>)
 			!= nullptr; });
-}
-
-// Whether @p n is a part that needs a temporal quantifier above it in
-// missing_temp_quants: anything but the boolean glue. A constant (T, F) does
-// not depend on time, so it needs no scope.
-template <NodeType node>
-static bool is_unscoped_atom(tref n) {
-	using tau = tree<node>;
-	const tau& n_t = tau::get(n);
-	return !(n_t.is(tau::wff_t)       || n_t.is(tau::wff_f) ||
-		n_t.is(tau::wff)         || n_t.is(tau::wff_or) ||
-		n_t.is(tau::wff_and)     || n_t.is(tau::wff_neg) ||
-		n_t.is(tau::wff_xor)     ||
-		n_t.is(tau::wff_imply)   || n_t.is(tau::wff_rimply) ||
-		n_t.is(tau::wff_equiv)   ||
-		n_t.is(tau::wff_conditional));
-}
-
-// Whether @p n, a call in a formula (wff_ref), is scoped by the definitions
-// of @p defs it calls: the call is expanded to their body in place (a call
-// of a definition with a future operator stays bare beside another one,
-// always_of_bare_conjuncts_with), so it is scoped when the body of each
-// definition matching it holds a temporal quantifier and every part of that
-// body, read as written, is under one or is such a call. A body without a
-// temporal operator gives no scope, and neither does a call met again while
-// its own body is read (@p checking): those calls stay unscoped parts.
-template <NodeType node>
-static bool is_scoped_call(tref n, const call_definitions<node>& defs,
-	trefs& checking)
-{
-	using tau = tree<node>;
-	if (defs.empty() || !tau::get(n).is(tau::wff_ref)) return false;
-	tref call = tau::get(n).find_top(is<node, tau::ref>);
-	if (!call) return false;
-	const rr_sig sig = get_rr_sig<node>(call);
-	bool found = false;
-	for (const auto& [head, body] : defs) {
-		// as the api matches a call to its definition
-		if (!defines_call(get_rr_sig<node>(head), sig)) continue;
-		const auto& b = tau::get(body);
-		if (!b.is(tau::wff) || !b.find_top(is_temporal_quantifier<node>)
-			|| std::ranges::find(checking, body) != checking.end())
-			return false;
-		checking.push_back(body);
-		const tref open = first_unscoped_atom<node>(body, defs, checking);
-		checking.pop_back();
-		if (open) return false;
-		found = true;
-	}
-	return found;
-}
-
-/** @internal @copydoc first_unscoped_atom @endinternal */
-template <NodeType node>
-static tref first_unscoped_atom(tref f, const call_definitions<node>& defs,
-	trefs& checking)
-{
-	return tree<node>::get(f).find_top_until(is_unscoped_atom<node>,
-		[&defs, &checking](tref n) {
-			return is_temporal_quantifier<node>(n)
-				|| is_scoped_call<node>(n, defs, checking);
-		});
 }
 
 // always_of_bare_conjuncts, leaving a conjunct as written when it calls a
