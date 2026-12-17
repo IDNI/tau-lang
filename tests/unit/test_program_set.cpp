@@ -24,6 +24,13 @@ program_set_compiled<node_t> compiled_or_fail(const expr& e) {
 
 std::string text(tref fm) { return tau::get(fm).to_str(); }
 
+bool has_symmetric_difference_in(const expr& e) {
+	if (e.op == expr::kind::symmetric_difference) return true;
+	for (const auto& a : e.args)
+		if (has_symmetric_difference_in(a)) return true;
+	return false;
+}
+
 bool contains(const std::string& s, const std::string& part) {
 	return s.find(part) != std::string::npos;
 }
@@ -207,6 +214,35 @@ TEST_SUITE("program_set symmetric difference") {
 		REQUIRE( n.op == expr::kind::symmetric_difference );
 		CHECK( n.args[0].op == expr::kind::complement );
 		CHECK( n.args[1].op == expr::kind::literal );
+	}
+
+	// Decided whole, `(a | b) ^ a` gave no verdict: it is split as
+	// `((a | b) & a') | ((a' & b') & a)`, whose parts are decided alone.
+	TEST_CASE("a symmetric difference is split into the intersections of its expansion") {
+		const expr a = set_of("always o1[t]:sbf = i1[t]:sbf.");
+		const expr b = set_of("always o1[t]:sbf = 0.");
+		auto parts = program_set_intersections<node_t>(
+			expr::symmetric_difference(expr::set_union(a, b), a),
+			program_set_max_intersections);
+		REQUIRE( parts.size() == 3 );
+		for (const auto& p : parts) {
+			CHECK( p.op == expr::kind::intersection );
+			CHECK_FALSE( has_symmetric_difference_in(p) );
+		}
+	}
+
+	// control: a chain of 24 terms has 2^23 parts, past the most there
+	// are, and is decided whole
+	TEST_CASE("a long chain of ^ is not split") {
+		const expr lits[3] = {
+			set_of("always o1[t]:sbf = i1[t]:sbf."),
+			set_of("always o1[t]:sbf = 0."),
+			set_of("always o1[t]:sbf = 1.") };
+		expr chain = lits[0];
+		for (size_t i = 1; i < 24; ++i)
+			chain = expr::symmetric_difference(std::move(chain), lits[i % 3]);
+		CHECK( program_set_intersections<node_t>(chain,
+			program_set_max_intersections).empty() );
 	}
 }
 
