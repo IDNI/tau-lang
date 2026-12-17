@@ -7069,10 +7069,11 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 }
 
 // The I3/B10 semantic no-op checks in update()/pointwise_revision are
-// optimizations -- skipping them is always sound. They are restricted to
-// arithmetic-free formulas because is_tau_impl/are_tau_equivalent can hang
-// even on SMALL mixed lookback bv pairs (observed on bv_stress_check inputs
-// of ~100-200 chars).
+// optimizations -- skipping them is always sound. Their decided checks are
+// restricted to arithmetic-free formulas (pwr_always_parts_imply reads an
+// implied update off the formulas on any content) because
+// is_tau_impl/are_tau_equivalent can hang even on SMALL mixed lookback bv
+// pairs (observed on bv_stress_check inputs of ~100-200 chars).
 template <NodeType node>
 static bool pwr_contains_arith_content(tref f) {
 	return tree<node>::get(f).find_top([](tref t) {
@@ -11158,6 +11159,82 @@ static tref pwr_always_part(tref clause) {
 	return build_wff_always<node>(build_wff_and<node>(bodies));
 }
 
+// Whether the conjunct @p s of an always body implies the conjunct @p k of
+// another at every step, read off the two formulas: each disjunct of @p s
+// that is no time constraint is a disjunct of @p k, and the steps where the
+// time constraints among the disjuncts of @p s hold are steps where those
+// of @p k hold. `(X || [t <= 0])` implies `(X || [t <= 2])`, the shape a
+// clause of the spec takes when this[t] writes it back to u, its time
+// constraints moved onto the run's clock.
+template <NodeType node>
+static bool pwr_conjunct_implies(tref s, tref k) {
+	using tau = tree<node>;
+	namespace et = early_time_detail;
+	if (tau::subtree_equals(s, k) || tau::get(k).equals_T()) return true;
+	tref var = nullptr;
+	bool one_var = true;
+	auto split = [&](tref c, trefs& rest) {
+		et::step_set steps = et::step_set::none();
+		for (tref d : get_dnf_wff_clauses<node>(c)) {
+			tref o = et::op_of<node>(d);
+			if (!o || !tau::get(o).is(tau::constraint)) {
+				rest.push_back(d);
+				continue;
+			}
+			// one clock: every constraint names the same variable
+			tref v = tau::get(o).find_top(is<node, tau::ctnvar>);
+			if (!var) var = v;
+			if (!v || !tau::subtree_equals(var, v)) one_var = false;
+			steps = et::unite(steps, et::constraint_steps<node>(o));
+		}
+		return steps;
+	};
+	trefs s_rest, k_rest;
+	const et::step_set s_steps = split(s, s_rest);
+	const et::step_set k_steps = split(k, k_rest);
+	if (!one_var || !et::intersect(s_steps,
+		et::complement(k_steps)).iv.empty()) return false;
+	return std::ranges::all_of(s_rest, [&](tref x) {
+		return std::ranges::any_of(k_rest, [&](tref y) {
+			return tau::subtree_equals(x, y); }); });
+}
+
+// Whether the always part of every alternative of @p alts implies the
+// update clause @p clause, read off the formulas without a decision: the
+// clause is made of always statements only, and each conjunct of its body
+// is implied (pwr_conjunct_implies) by a conjunct of the alternative's
+// body. The two bodies must read as far back and ahead (relative_reach):
+// then they start and end at the same steps, and the implication at every
+// step is one of the always statements. This check needs no solver, so it
+// also covers the formulas with arithmetic, where the decided check of
+// pointwise_revision is skipped (pwr_contains_arith_content): an update
+// equal to the running spec, as u[t] = this[t] writes, leaves a bv spec as
+// it is, instead of adding a copy of its guarded clauses at every step.
+template <NodeType node>
+static bool pwr_always_parts_imply(const trefs& alts, tref clause) {
+	using tau = tree<node>;
+	if (alts.empty()) return false;
+	trefs clause_cs;
+	for (tref c : get_cnf_wff_clauses<node>(clause)) {
+		if (!tau::get(c).child_is(tau::wff_always)) return false;
+		for (tref b : get_cnf_wff_clauses<node>(tau::trim2(c)))
+			clause_cs.push_back(b);
+	}
+	if (clause_cs.empty()) return false;
+	const auto reach = relative_reach<node>(clause_cs);
+	for (tref alt : alts) {
+		tref aw = pwr_always_part<node>(alt);
+		if (!aw) return false;
+		const trefs body = get_cnf_wff_clauses<node>(tau::trim2(aw));
+		if (relative_reach<node>(body) != reach) return false;
+		for (tref k : clause_cs)
+			if (std::ranges::none_of(body, [&](tref s) {
+				return pwr_conjunct_implies<node>(s, k); }))
+				return false;
+	}
+	return true;
+}
+
 /** @internal @copydoc interpreter::pointwise_revision @endinternal */
 template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
@@ -11303,8 +11380,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			spec_always.push_back(aw ? aw : tau::_T());
 		}
 		tref spec_fm = tau::build_wff_or(spec_always);
-		bool spec_implies_clause = false;
-		if (!alts.empty()
+		// First the implication read off the formulas: it needs no
+		// solver, and it is the only one asked on arithmetic content.
+		bool spec_implies_clause =
+			pwr_always_parts_imply<node>(alts, clause);
+		if (!spec_implies_clause && !alts.empty()
 			&& !pwr_contains_arith_content<node>(spec_fm)
 			&& !pwr_contains_arith_content<node>(clause)) {
 			// A no-op needs the implication on every trace, so the
