@@ -2491,10 +2491,15 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 	std::shared_ptr<const far_run<node>> last_far;
 	tref last_clause = nullptr;
 	far_registry registry;
+	// the fixpoint lines of the part being built, printed once its flags
+	// are renamed apart (or as built, when the part is not kept)
+	std::optional<fixpoint_trace_hold> held;
 	auto failure = check_clause_parts(spec_partition,
 		[&](const auto& part) {
 			tref clause_t = part.first->get();
 			last_clause = clause_t;
+			held.reset();
+			held.emplace();
 			return get_executable_spec(clause_t, 0, &clause_constants,
 				aw_warm_up, &last_far);
 		},
@@ -2504,6 +2509,8 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 			ubt_ctn.push_back({ tree<node>::geth(part) });
 			std::map<std::string, std::string> renamed;
 			keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1, &renamed);
+			if (held) held->release(renamed);
+			held.reset();
 			if (!last_far) return;
 			auto entry = std::make_shared<far_entry>();
 			entry->run = std::move(last_far);
@@ -2520,6 +2527,7 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 			last_far.reset();
 		},
 		[](const auto& part) { return TAU_TO_STR(part.first->get()); });
+	held.reset();
 	rejected = failure.has_value();
 	if (failure) {
 		r.append(std::move(*failure));
@@ -8329,6 +8337,8 @@ result<typename interpreter<node>::update_plan>
 			// A part recomputed here holds a part of the clause: a
 			// merge joins two parts only through one.
 			tref part_before_cpc = part_alts_fm<node>(current_spec[i].first);
+			// its fixpoint lines name the flags as renamed below
+			fixpoint_trace_hold held;
 			auto cpc_r = compute_part_continuations(current_spec[i].first,
 				current_ubd_ctn[i], time_point, &chosen, aw_warm_up);
 			if (!cpc_r.has_value()) {
@@ -8338,7 +8348,9 @@ result<typename interpreter<node>::update_plan>
 			}
 			update_failures.emplace_back(part_before_cpc,
 				std::move(cpc_r).report());
-			keep_flags_apart<node>(current_ubd_ctn, i);
+			std::map<std::string, std::string> renamed;
+			keep_flags_apart<node>(current_ubd_ctn, i, &renamed);
+			held.release(renamed);
 		}
 		if (undecided) break;
 		if (!update_valid) continue;
@@ -8346,6 +8358,8 @@ result<typename interpreter<node>::update_plan>
 		// We now add the remaining update parts left in upd_partition
 		for (auto& upd : upd_partition) {
 			tref clause_t = upd.first->get();
+			// its fixpoint lines name the flags as renamed below
+			fixpoint_trace_hold held;
 			auto new_ubd_ctn_r = get_executable_spec(clause_t, time_point,
 				&chosen, aw_warm_up);
 			upd.first = tree<node>::geth(clause_t);
@@ -8362,8 +8376,10 @@ result<typename interpreter<node>::update_plan>
 				"added as a new part: " << LOG_FM(clause_t);
 			current_ubd_ctn.push_back(
 				{ tree<node>::geth(new_ubd) });
+			std::map<std::string, std::string> renamed;
 			keep_flags_apart<node>(current_ubd_ctn,
-				current_ubd_ctn.size() - 1);
+				current_ubd_ctn.size() - 1, &renamed);
+			held.release(renamed);
 			current_spec.emplace_back(htrefs{ upd.first },
 				upd.second);
 		}
@@ -9998,6 +10014,8 @@ result<typename interpreter<node>::update_plan>
 				always_lookback_of_clause<node>(clause);
 			for (auto& [part, rep] : partition) {
 				tref part_t = part->get();
+				// its fixpoint lines name the flags as renamed below
+				fixpoint_trace_hold held;
 				auto ctn = get_executable_spec(part_t, time_point,
 					nullptr, aw_warm_up);
 				if (!ctn.has_value()) {
@@ -10007,7 +10025,9 @@ result<typename interpreter<node>::update_plan>
 					break;
 				}
 				ubt.push_back({ tree<node>::geth(ctn.value()) });
-				keep_flags_apart<node>(ubt, ubt.size() - 1);
+				std::map<std::string, std::string> renamed;
+				keep_flags_apart<node>(ubt, ubt.size() - 1, &renamed);
+				held.release(renamed);
 				parts.emplace_back(htrefs{ part }, rep);
 				r.merge(std::move(ctn));
 			}
