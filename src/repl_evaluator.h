@@ -438,8 +438,9 @@ private:
 	/// command, as on devel. Either way the reference stands for the
 	/// formula as it was typed (history_as_typed). Over infinite traces
 	/// an entry H_relative marks is refused in a decision or a run, unless
-	/// its formula may keep the old start, in a definition, unless it or
-	/// the entry holds A, E or `-`, and in a value a run reads. Nullopt,
+	/// its formula may keep the old start, and in a definition, even one
+	/// that holds A, E or `-` or names an entry that does, and in a value
+	/// a run reads. Nullopt,
 	/// with the reason printed, when one cannot be used. @p start is what
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
 	/// reads from the console, which make_cli never reads, so there a
