@@ -337,12 +337,14 @@ strong_read_test(one_value_two_operators_sat
 # From the sixth review. Open: a fold the normalizer makes inside S, T, O
 # or H (`o1[1] + 1 - 1 = o1[1]`, absorption) can lose a fixed read there,
 # since a guard inside a past operator is a game ltlsynt does not solve in
-# time (the PR text lists the cases). A normalized formula read under
-# finite semantics and decided over infinite traces keeps its meaning.
-add_repl_test(ltl_finite_strong_reads-normalized_read_finite_decided_infinite
+# time (the PR text lists the cases). A formula normalized under finite
+# semantics that reads ahead is a history entry a command derived from such
+# a formula: over infinite traces it is refused, never decided.
+add_repl_test(ltl_finite_strong_reads-normalized_read_finite_refused_infinite
 	"n G(o1[t+1]:bv[1] != 0). set ltl-semantics infinite. sat %1 && G(o1[t]:bv[1] = 0)"
-	"%2: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
-	FAIL_REGEX "%2: T" REQUIRES ltlsynt bv)
+	"derived from a formula that reads ahead or back" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "%2: [TF]" REQUIRES ltlsynt bv)
 
 # From the seventh review: the system may end the trace on an input it reads
 # before a fixed step, so a fixed read's guard says nothing about the end
