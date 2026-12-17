@@ -373,6 +373,21 @@ add_raw_repl_test(compile_verb-aiger_refuses_undefined_predicate
 	"d=$(mktemp -d) && printf 'G (i1[t]:bv[1] = 1 -> F q(o1[t]:bv[1])).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"unresolved function or predicate symbol: no definition applies to it \\(value=q\\("
 	FAIL_REGEX "skeleton|aag " REQUIRES hostfs)
+# An output option given an empty path is refused, not read as "not given":
+# nothing goes to the default destination under the name of a path the
+# caller meant to give. Leaving the option out keeps the default.
+add_raw_repl_test(compile_verb-gen_empty_output_dir_refused
+	"d=$(mktemp -d) && cd $d && printf 'G(o1[t]:bv[1] = 0).\\n' | ${TAU_RUN} gen - --output-dir= 2>&1; echo \"exit=$?\"; ls; cd / && rm -rf $d"
+	"exit=1" FAIL_REGEX "a\\.build" REQUIRES hostfs)
+add_raw_repl_test(compile_verb-gen_empty_short_output_refused
+	"d=$(mktemp -d) && cd $d && printf 'G(o1[t]:bv[1] = 0).\\n' | ${TAU_RUN} gen - -o '' 2>&1; echo \"exit=$?\"; ls; cd / && rm -rf $d"
+	"exit=1" FAIL_REGEX "a\\.build" REQUIRES hostfs)
+add_raw_repl_test(compile_verb-compile_empty_output_refused
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 0).\\n' > $d/s.tau && cd $d && ${TAU_RUN} compile s.tau -o '' 2>&1; echo \"exit=$?\"; ls; cd / && rm -rf $d"
+	"exit=1" FAIL_REGEX "s\\.tau\\.build" REQUIRES hostfs)
+add_raw_repl_test(compile_verb-gen_default_output_dir_kept
+	"d=$(mktemp -d) && cd $d && printf 'G(o1[t]:bv[1] = 0).\\n' | ${TAU_RUN} gen - 2>&1; echo \"exit=$?\"; ls; cd / && rm -rf $d"
+	"exit=0\na\\.build" NO_FAIL_REGEX REQUIRES hostfs)
 add_raw_repl_test(compile_verb-aiger_refuses_unrealizable
 	"d=$(mktemp -d) && printf '(G(o1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0))\\n' > \"$d/u.tau\" && ${TAU_RUN} gen --aiger \"$d/u.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"unrealizable: there is no circuit" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
