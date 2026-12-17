@@ -36,7 +36,7 @@ def main():
 		step(i, {"i0": RULE, "i1": "100", "i2": "50"})
 	for i in interpreters:
 		outputs = step(i, {"i0": "F", "i1": "100", "i2": "50"})
-		assert outputs.get("o2") == "1", outputs
+		assert outputs.get("o2") == "{ 1 }", outputs
 	print("two interpreters: ok")
 
 

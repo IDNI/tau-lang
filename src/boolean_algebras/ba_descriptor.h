@@ -475,6 +475,31 @@ concept ba_has_print_constant = ba_has_descriptor_v<Node, BA>
 			-> std::same_as<std::ostream&>; };
 
 /**
+ * @brief @p BA reads a bare stream value (an input written without braces)
+ * otherwise than the inside of a braced constant: `parse_value(src, t)`.
+ *
+ * Optional capability, probed at the point of use: absent means a bare
+ * value is read with `parse`. bv declares it, since a bare `1` is the top
+ * (all ones), as in a formula, while `{1}` is the number one.
+ */
+template <typename Node, typename BA>
+concept ba_has_parse_value = ba_has_descriptor_v<Node, BA>
+	&& requires(const std::string& src, tref t) {
+		{ ba_descriptor<BA, Node>::parse_value(src, t) }
+			-> std::same_as<result<typename Node::constant_with_type>>; };
+
+/**
+ * @brief @p BA writes a stream value (an output of a run) otherwise than
+ * `print_constant`: `print_value(os, x)`, so that the text reads back
+ * through `parse_value` as @p x. Optional, probed at the point of use.
+ */
+template <typename Node, typename BA>
+concept ba_has_print_value = ba_has_descriptor_v<Node, BA>
+	&& requires(std::ostream& os, const BA& x) {
+		{ ba_descriptor<BA, Node>::print_value(os, x) }
+			-> std::same_as<std::ostream&>; };
+
+/**
  * @brief `true` when @p BA's constants carry a tree that grows with the
  * operations applied to them, and the descriptor measures it.
  *

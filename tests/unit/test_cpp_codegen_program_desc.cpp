@@ -1179,7 +1179,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			return vals[3];
 		};
 
-		std::string interp_1 = interpret_branch("1");  // i[1] == 1
+		// a bare 1 is all ones: the number one is given braced, and the
+		// run writes it braced
+		std::string interp_1 = interpret_branch("{1}");  // i[1] == 1
 		std::string interp_2 = interpret_branch("2");  // i[1] != 1
 		MESSAGE("interpreter o[3] when i[1]=1: ", interp_1);
 		MESSAGE("interpreter o[3] when i[1]!=1: ", interp_2);
@@ -1230,8 +1232,16 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		REQUIRE(edge_2->witness_ctors.size() == 1);
 		CHECK(edge_1->witness_ctors[0].first == "o");
 		CHECK(edge_2->witness_ctors[0].first == "o");
-		CHECK(has(edge_1->witness_ctors[0].second, "\"" + interp_1 + "\""));
-		CHECK(has(edge_2->witness_ctors[0].second, "\"" + interp_2 + "\""));
+		// the witness spells the number without the braces of a run value
+		auto number = [](std::string v) {
+			std::erase_if(v, [](char c) {
+				return c == '{' || c == '}' || c == ' '; });
+			return v;
+		};
+		CHECK(has(edge_1->witness_ctors[0].second,
+			"\"" + number(interp_1) + "\""));
+		CHECK(has(edge_2->witness_ctors[0].second,
+			"\"" + number(interp_2) + "\""));
 	}
 #endif // TAU_PACK_HAS_BA_BV
 
