@@ -498,8 +498,12 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 	// The timeout a caller gives a request is a time limit that caller set.
 	// Reached at any step, it is the answer of the request, said as that
 	// limit: never an undecided verdict, and never an internal error.
-	static void says_the_request_time_limit(const report& rep, int seconds) {
-		const std::string text = report_text(rep);
+	// @p text is the print of @p rep: a print marks the error and warning
+	// lines it wrote, and a second print skips them, so a case that
+	// printed @p rep already passes that print.
+	static void says_the_request_time_limit(const report& rep,
+		const std::string& text, int seconds)
+	{
 		INFO(text);
 		CHECK(report_has_attr(rep, tau_lang::label::timeout));
 		CHECK(text.find("the time limit of the request ("
@@ -507,6 +511,9 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 				!= std::string::npos);
 		CHECK(text.find("UNKNOWN") == std::string::npos);
 		CHECK(text.find("internal error") == std::string::npos);
+	}
+	static void says_the_request_time_limit(const report& rep, int seconds) {
+		says_the_request_time_limit(rep, report_text(rep), seconds);
 	}
 
 	// A strategy ltlsynt does not satisfy G a: every letter is allowed.
@@ -693,7 +700,7 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		const std::string text = report_text(g.report());
 		INFO(text);
 		REQUIRE_FALSE(g.has_value());
-		says_the_request_time_limit(g.report(), 1);
+		says_the_request_time_limit(g.report(), text, 1);
 		CHECK(text.find("gave up on the game of this formula with the "
 			"construction --algo=acd: Too many acceptance sets used")
 			!= std::string::npos);
@@ -819,14 +826,16 @@ TEST_SUITE("ltlsynt outcomes") {
 	// ltlsynt, a comparison that reads the constant fails with the
 	// configuration error, as the same question at the top level does,
 	// never with UNKNOWN (the comparison hook leaves the atom undecided
-	// and keeps only a nested tau refusal of the failure).
+	// and keeps only a nested tau refusal of the failure). The constant
+	// needs ltlsynt: `always o = 1 || always i = 0` is decided without it
+	// (one disjunct reads no input), a response to an input is not.
 	TEST_CASE("a missing ltlsynt under a tau constant is the configuration "
 		"error")
 	{
 		path_stubs none({{"autfilt", "#!/bin/sh\nexit 0\n"}});
 		path_scope no_spot("/nonexistent");
-		auto r = api<node_t>::sat("{ always o131[t]:bv[1] = 1 "
-			"|| always i131[t]:bv[1] = 0 }:tau != 0");
+		auto r = api<node_t>::sat("{ always (i131[t]:bv[1] = 1 -> "
+			"sometimes o131[t]:bv[1] = 1) }:tau != 0");
 		const std::string text = report_text(r.report());
 		INFO(text);
 		REQUIRE_FALSE(r.has_value());
@@ -841,8 +850,8 @@ TEST_SUITE("ltlsynt outcomes") {
 	TEST_CASE("a tau constant compared with 0 is decided with ltlsynt"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		auto r = api<node_t>::sat("{ always o132[t]:bv[1] = 1 "
-			"|| always i132[t]:bv[1] = 0 }:tau != 0");
+		auto r = api<node_t>::sat("{ always (i132[t]:bv[1] = 1 -> "
+			"sometimes o132[t]:bv[1] = 1) }:tau != 0");
 		INFO(report_text(r.report()));
 		REQUIRE(r.has_value());
 		CHECK(r.value());
@@ -888,6 +897,14 @@ TEST_SUITE("ltlsynt outcomes") {
 				CHECK_MESSAGE(line.find("--algo=") == std::string::npos,
 					line);
 	}
+
+	// The data game asks ltlsynt for the game of the formula's skeleton,
+	// whose propositions are p0, p1, ... whatever the streams are called,
+	// and keeps the game for the process (call_ltlsynt_game). A case above
+	// with the real ltlsynt leaves the game of G(!p0 | F p1) there, and
+	// the data game then decides a case below without asking its stub,
+	// whose answers that case checks: the reset empties the cache first.
+	static void forget_kept_games() { api<node_t>::reset(); }
 
 	// What Spot's ltlsynt prints on stderr when a construction needs more
 	// acceptance sets than Spot allows, and its exit code.
@@ -978,6 +995,7 @@ TEST_SUITE("ltlsynt outcomes") {
 	TEST_CASE("every construction giving up with and without the "
 		"decomposition is a refusal")
 	{
+		forget_kept_games();
 		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n"
 			"echo \"$*\" >> @DIR@/log\n") + give_up}});
 		const std::string saved = ltl_decompose_param;
@@ -1007,6 +1025,7 @@ TEST_SUITE("ltlsynt outcomes") {
 	// every construction asked is a rejected candidate of the error, and
 	// its give-up, a warning, tells why
 	TEST_CASE("the give-up of every construction asked stays in the report") {
+		forget_kept_games();
 		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n") + give_up}});
 		auto r = api<node_t>::realizable(
 			"G (i88[t]:bv[1] = 1 -> F (o88[t]:bv[1] = 1))");
@@ -1055,6 +1074,7 @@ TEST_SUITE("ltlsynt outcomes") {
 
 	TEST_CASE("a strategy with a garbled state count is an internal error")
 	{
+		forget_kept_games();
 		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho REALIZABLE\n"
 			"printf 'HOA: v1\\nStates: 4294967297\\nStart: 0\\n"
 			"AP: 1 \"p0\"\\nacc-name: all\\nAcceptance: 0 t\\n"
@@ -1474,10 +1494,10 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		CHECK(i.step().has_value());
 	}
 
-	// An untyped stream of the update named like a running one takes its
-	// type, so its values are the running stream's.
-	TEST_CASE("an untyped update of a running stream takes its type"
-		* doctest::skip(!ltlsynt_available()))
+	// An update of a running stream annotated with the run's type gives
+	// that stream its values.
+	TEST_CASE("an update of a running stream of the run's type gives its "
+		"values" * doctest::skip(!ltlsynt_available()))
 	{
 		io_context<node_t> ctx;
 		auto nso = get_nso_rr<node_t>(ctx,
@@ -1489,7 +1509,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		auto& i = made.value();
 		REQUIRE(i.plays_data_game());
 		REQUIRE(i.step().has_value());
-		auto psi = api<node_t>::get_formula("o1[3] = {7}");
+		auto psi = api<node_t>::get_formula("o1[3]:bv[8] = {7}");
 		REQUIRE(psi.has_value());
 		auto accepted = i.update(psi.value());
 		REQUIRE(accepted.has_value());
@@ -1507,25 +1527,38 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		CHECK(values["o1[4]:bv[8]"] == "{ 7 }:bv[8]");
 	}
 
+	// A revision is typed by itself (2214b0db2): a stream it names without
+	// a type is tau, and one it types otherwise than the run, annotated or
+	// not, is a type error naming the stream and both types. The update is
+	// not applied, and the run goes on.
 	TEST_CASE("an update giving a running stream another type is refused"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		io_context<node_t> ctx;
-		auto nso = get_nso_rr<node_t>(ctx,
-			tau::get("always F (o1[t]:bv[8] = 0).").value_or(nullptr));
-		REQUIRE(nso.has_value());
-		auto made = interpreter<node_t>::make_interpreter(
-			nso.value().main->get(), ctx);
-		REQUIRE(made.has_value());
-		auto& i = made.value();
-		REQUIRE(i.plays_data_game());
-		REQUIRE(i.step().has_value());
-		auto psi = api<node_t>::get_formula("o1[3]:sbf = 1");
-		REQUIRE(psi.has_value());
-		auto accepted = i.update(psi.value());
-		REQUIRE(accepted.has_value());
-		CHECK_FALSE(accepted.value());
-		CHECK(i.step().has_value());
+		for (const char* update : { "o1[3]:sbf = 1", "o1[3] = 1" }) {
+			CAPTURE(update);
+			const std::string other = std::string(update).find(":sbf")
+				!= std::string::npos ? "o1:sbf" : "o1:tau";
+			io_context<node_t> ctx;
+			auto nso = get_nso_rr<node_t>(ctx,
+				tau::get("always F (o1[t]:bv[8] = 0).").value_or(nullptr));
+			REQUIRE(nso.has_value());
+			auto made = interpreter<node_t>::make_interpreter(
+				nso.value().main->get(), ctx);
+			REQUIRE(made.has_value());
+			auto& i = made.value();
+			REQUIRE(i.plays_data_game());
+			REQUIRE(i.step().has_value());
+			auto psi = api<node_t>::get_formula(update);
+			REQUIRE(psi.has_value());
+			auto accepted = i.update(psi.value());
+			const std::string text = report_text(accepted.report());
+			INFO(text);
+			REQUIRE_FALSE(accepted.has_value());
+			CHECK(report_has_code(accepted.report(), code::type_error));
+			CHECK(text.find(other + " in the update, o1:bv")
+				!= std::string::npos);
+			CHECK(i.step().has_value());
+		}
 	}
 
 	TEST_CASE("codegen refuses a strategy edge whose guard does not parse"
