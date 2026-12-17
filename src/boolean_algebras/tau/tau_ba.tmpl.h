@@ -2623,6 +2623,9 @@ static tau_ba<BAs...> element_of_expr(
 	case expr::kind::set_union:
 		return element_of_expr<BAs...>(e.args[0])
 			| element_of_expr<BAs...>(e.args[1]);
+	case expr::kind::symmetric_difference:
+		return element_of_expr<BAs...>(e.args[0])
+			^ element_of_expr<BAs...>(e.args[1]);
 	}
 	return tau_ba<BAs...>();
 }

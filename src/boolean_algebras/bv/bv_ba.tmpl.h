@@ -189,7 +189,7 @@ result<typename node<BAs...>::constant_with_type> parse_bv_spelling(
 				"failed to parse a bitvector constant",
 				{{label::value, src}});
 		}
-		if (!bv_cte_opt) return r;
+		if (!bv_cte_opt) return std::move(r);
 		bv cte = std::move(*bv_cte_opt);
 		return r.with_value(constant_t{ cte, type_tree });
 	};
