@@ -214,7 +214,12 @@ private:
 	template <hooks_detail::order_op op>
 	static tref wff_order      (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `bf_interval` nodes: a type with arithmetic operations
-	/// splits `a <= x <= b` into two `<=` atoms.
+	/// splits `a <= x <= b` into two `<=` atoms. With arithmetic widening on
+	/// (`pack_widening_active`) the three sides are widened together first,
+	/// as the one atom they are, so both atoms compute `x` at one width; an
+	/// interval that needs more bits than the cap admits, or with a side
+	/// that calls a definition (widened once the call is expanded), is
+	/// kept whole.
 	static tref wff_interval   (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `shift` nodes: fold a numeric `n - k` into the integer
 	/// it denotes; keep a variable or capture `t - k` raw.

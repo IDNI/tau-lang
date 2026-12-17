@@ -546,6 +546,43 @@ add_repl_test(sat_cmd-bv_successor_wraps
 add_repl_test(sat_cmd-bv_successor_widened
 	"sat all x x + { 1 } > x:bv[4]" ": T" FLAGS --bv-widening REQUIRES bv)
 
+# An interval is one atom: with widening on its three sides are computed at
+# one width, the widest any of them needs. 3 + 3 needs three bits, where
+# 0 - 3 wraps to 5, and 2 <= 5 <= 6 holds. The interval used to be split
+# into its two comparisons first and each widened on its own: the lower one
+# stayed at two bits, where 0 - 3 is 1.
+set(_interval "{2}:bv[2] <= (0:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + {3}:bv[2])")
+add_repl_test(sat_cmd-bv_widened_interval_has_one_width
+	"sat ${_interval}" ": T" FAIL_REGEX ": F|exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_interval_has_one_width_negated
+	"sat !(${_interval})" ": F" FAIL_REGEX ": T|exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_interval_of_variables_has_one_width
+	"sat x:bv[2] = 0 && y:bv[2] = {3}:bv[2] && {2}:bv[2] <= (x - {3}:bv[2]) <= ({3}:bv[2] + y)"
+	": T" FAIL_REGEX ": F|exceeds" FLAGS --bv-widening REQUIRES bv)
+# modular: 0 - 3 is 1 and 3 + 3 is 2 at two bits, and 2 <= 1 fails
+add_repl_test(sat_cmd-bv_modular_interval
+	"sat ${_interval}" ": F" FAIL_REGEX ": T"
+	FLAGS --bv-widening=false REQUIRES bv)
+# An endpoint that calls a definition keeps the interval whole until the call
+# is expanded: split before, each comparison was widened on its own, and the
+# lower one read 0 - 3 at two bits.
+add_multiline_repl_test(sat_cmd-bv_widened_interval_with_a_call
+	": T"
+	"g(x:bv[2]) := x:bv[2]."
+	"sat g({2}:bv[2]) <= (0:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + {3}:bv[2])"
+	FLAGS --bv-widening FAIL_REGEX ": F|exceeds" REQUIRES bv)
+add_multiline_repl_test(sat_cmd-bv_modular_interval_with_a_call
+	": F"
+	"g(x:bv[2]) := x:bv[2]."
+	"sat g({2}:bv[2]) <= (0:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + {3}:bv[2])"
+	FLAGS --bv-widening=false FAIL_REGEX ": T" REQUIRES bv)
+# an interval that needs no more bits is the two comparisons it always was
+add_repl_test(sat_cmd-bv_widened_plain_interval
+	"sat {1}:bv[4] <= x:bv[4] <= {3}:bv[4] && x = {2}:bv[4]" ": T"
+	FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
+
 # An uninterpreted constant inside a tau constant is the constant outside it:
 # once its value is fixed the block is empty or not, and that is a condition
 # on the value, which the formula around the block reads.

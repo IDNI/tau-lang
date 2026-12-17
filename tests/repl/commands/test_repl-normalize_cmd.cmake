@@ -736,6 +736,28 @@ add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
 add_repl_test(normalize_cmd-bv_modular_variable_shift
 	"n (x:bv[8] << y) + z <= k" "%1: k !< \\(x<<y\\)\\+z\n"
 	FLAGS --bv-widening=false REQUIRES bv)
+# With widening, both comparisons of an interval are printed at the one
+# width the interval needs, three bits for the sum here. The lower
+# comparison used to stay at two bits.
+add_repl_test(normalize_cmd-bv_widened_interval_has_one_width
+	"n {2}:bv[2] <= (x:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + y:bv[2])"
+	"%1: .*\\{ 2 \\}:bv\\[3\\]"
+	FAIL_REGEX "\\{ 2 \\}:bv\\[2\\]|exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+# the same with a definition call as the lower endpoint: the interval is
+# widened once the call is expanded, as one atom
+add_multiline_repl_test(normalize_cmd-bv_widened_interval_with_a_call_has_one_width
+	"%[0-9]+: .*\\{ 2 \\}:bv\\[3\\]"
+	"g(x:bv[2]) := x:bv[2]."
+	"n g({2}:bv[2]) <= (x:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + y:bv[2])"
+	FAIL_REGEX "\\{ 2 \\}:bv\\[2\\]|exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+# widening off: every comparison at the two bits of the sides
+add_repl_test(normalize_cmd-bv_modular_interval
+	"n {2}:bv[2] <= (x:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + y:bv[2])"
+	"%1: .*\\{ 2 \\}:bv\\[2\\]"
+	FAIL_REGEX "bv\\[3\\]"
+	FLAGS --bv-widening=false REQUIRES bv)
 # A cast the user writes is not a width the pass chose. The sum of two
 # three-bit casts needs four bits, at which the shift by a variable amount
 # runs: for x = 2, y = 0 it is 0 = 8. Under a cast the user wrote around it,

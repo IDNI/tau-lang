@@ -429,6 +429,21 @@ add_multiline_repl_test(run_cmd-bv_modular_subtraction
 	FAIL_REGEX "o1\\[0\\] := 1|Error"
 	FLAGS --bv-widening=false REQUIRES bv
 	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n{1}\\n255\\n254\\nq\\n")
+# An interval over streams is one atom, at one width: for i1 = 0 and i2 = 3
+# the three bits of 3 + i2 read 2 <= 5 <= 6, so o1 is 0. Its two comparisons
+# used to be widened apart, the lower one at two bits, where 0 - 3 is 1.
+set(_interval_spec "always ((o1[t]:bv[1] = 0) <-> ({2}:bv[2] <= (i1[t]:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + i2[t]:bv[2])))")
+add_multiline_repl_test(run_cmd-bv_widened_interval_has_one_width
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|Error"
+	FLAGS --bv-widening REQUIRES bv
+	STDIN "run 1 steps ${_interval_spec}\\n0\\n3\\nq\\n")
+# modular: 2 <= 1 fails, so o1 is 1
+add_multiline_repl_test(run_cmd-bv_modular_interval
+	"o1\\[0\\] := 1"
+	FAIL_REGEX "o1\\[0\\] := 0|Error"
+	FLAGS --bv-widening=false REQUIRES bv
+	STDIN "run 1 steps ${_interval_spec}\\n0\\n3\\nq\\n")
 
 add_multiline_repl_test(run_cmd-bv_prefix_after_white_space
 	"o1\\[0\\] := 5[\r\n].*o1\\[1\\] := 5[\r\n]"

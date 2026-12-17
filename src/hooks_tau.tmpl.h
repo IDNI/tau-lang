@@ -428,9 +428,40 @@ tref get_hook<node>::wff_interval([[maybe_unused]] const node& v, const tref* ch
 {
 	HOOK_LOGGING(log("wff_interval", v, ch, len, r);)
 
+	tref x = arg1_fm(ch).get(), y = arg2_fm(ch).get(), z = arg3_fm(ch).get();
+	// To a BA that widens its arithmetic an interval is one atom, whose
+	// three sides are computed at one width, the widest any of them needs.
+	// Split first and widened afterwards, each comparison would take its
+	// own width and the middle term two values: in
+	// `{2}:bv[2] <= 0 - {3} <= {3} + {3}` the subtraction wraps to 1 at
+	// the two bits of the lower comparison and to 5 at the three bits of
+	// the upper one, where one atom of three bits reads 2 <= 5 <= 6. So
+	// the sides are widened here, together, and the split is of the
+	// widened sides. They come back as they are when no side needs more
+	// bits, and are not touched while no widening is on.
+	if (idni::tau_lang::pack_widening_active<node>()) {
+		// A side that calls a definition has no width until the call is
+		// expanded, and the widening sees through no call. Split now, the
+		// two comparisons would be widened apart once it is: with
+		// `g(x:bv[2]) := x:bv[2].`, `g({2}:bv[2]) <= 0 - {3} <= {3} + {3}`
+		// read the subtraction at two bits on one side and at three on
+		// the other. So the interval stays whole; the expansion of the
+		// call builds it again, and this hook widens it then.
+		for (tref side : { x, y, z })
+			if (tau::get(side).find_top(is<node, tau::bf_ref>) != nullptr)
+				return tau::get_raw(v, ch, len, r);
+		auto wide = idni::tau_lang::pack_widen_arithmetic<node>(ch[0]);
+		// The sides need more bits than the BA's cap admits: the interval
+		// stays whole, and the widening of the normalizer reports the cap
+		// on it. Either comparison alone could be folded away or fit.
+		if (!wide.has_value() || wide.value() == nullptr)
+			return tau::get_raw(v, ch, len, r);
+		const tau& w = tau::get(wide.value());
+		if (w.is(tau::bf_interval))
+			x = w.child(0), y = w.child(1), z = w.child(2);
+	}
 	// Every type reads `x <= y <= z` as `x <= y && y <= z`
-	return tau::get(tau::build_bf_interval(
-		arg1_fm(ch).get(), arg2_fm(ch).get(), arg3_fm(ch).get()), r);
+	return tau::get(tau::build_bf_interval(x, y, z), r);
 }
 
 /** @internal @copydoc get_hook::shift @endinternal */
