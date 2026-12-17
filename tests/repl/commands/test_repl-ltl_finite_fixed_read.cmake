@@ -121,5 +121,17 @@ add_repl_test(ltl_finite_fixed_read-since_with_wide_fixed_step_names_the_split
 	"not supported over finite traces; a bitvector of at most ltl-fixed-step-split-max-bits bits is split into its values"
 	NO_TRACE ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXED_STEP_SPLIT_MAX_BITS=1
 	FAIL_REGEX "forward reference|%[0-9]+: [TF]" REQUIRES ltlsynt bv)
+# It names the width of the bitvector beside the value of the option, and
+# for one wider than the option can be set it says so instead.
+add_repl_test(ltl_finite_fixed_read-since_with_wide_fixed_step_names_its_width
+	"realizable G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[1] = 1))"
+	"split into its values, and this one has 2 bits while the option is 1"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXED_STEP_SPLIT_MAX_BITS=1
+	FAIL_REGEX "forward reference|%[0-9]+: [TF]" REQUIRES ltlsynt bv)
+add_repl_test(ltl_finite_fixed_read-since_with_too_wide_fixed_step_names_the_cap
+	"realizable G((o1[t]:bv[17] = i1[1]:bv[17]) S (o2[t]:bv[1] = 1))"
+	"and this one has 17 bits, more than the option allows \\(16\\)"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "while the option is|forward reference|%[0-9]+: [TF]" REQUIRES ltlsynt bv)
 finite_read_test(since_with_later_fixed_step_infinite
 	"realizable G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))" T infinite)

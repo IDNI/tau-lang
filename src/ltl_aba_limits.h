@@ -67,9 +67,11 @@ inline size_t ltl_max_refinement_rounds_param = 0;
  * program `run` makes violates, a run that stops before its last step, or a
  * program that cannot be built turns the verdict into an internal error,
  * unless what stopped it is a program or setting that is missing
- * (missing_configuration): the verdict then stands, with a warning. A
- * formula that looks back as many steps or more is not checked, with a
- * warning.
+ * (missing_configuration): the verdict then stands, with a warning. So it
+ * does when the parts that share no output decided the verdict and `run`
+ * cannot express the program of the whole (unsupported_operation), while
+ * a run of the program of each part finds nothing. A formula that looks
+ * back as many steps or more is not checked, with a warning.
  *
  * Runtime parameter by policy (`--ltl-self-check-steps`, REPL
  * `set ltl-self-check-steps`, `api::set_ltl_self_check_steps`); 0 = no
@@ -419,9 +421,14 @@ inline int ltl_max_game_aps() {
 	return n == 0 || n > 30 ? 30 : (int) n;
 }
 
-/// The widest bitvector a fixed step is split for, at most 16 bits.
+/// The most `ltl-fixed-step-split-max-bits` may be set to.
+inline constexpr size_t ltl_fixed_step_split_bits_cap = 16;
+
+/// The widest bitvector a fixed step is split for, at most
+/// @ref ltl_fixed_step_split_bits_cap bits.
 inline size_t ltl_fixed_step_split_max_bits() {
-	return std::min<size_t>(ltl_fixed_step_split_max_bits_param, 16);
+	return std::min<size_t>(ltl_fixed_step_split_max_bits_param,
+		ltl_fixed_step_split_bits_cap);
 }
 
 /// True when `ltl-semantics` asks for the finite traces of LTLf.
