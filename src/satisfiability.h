@@ -165,7 +165,9 @@ bool temporal_layer_is_positive(tref fm);
  * picks the disjunct to fulfil, as in `(G A) -> (G B)` over an input. True
  * when @p normalized, the normalized @p fm, has more than one path, @p fm
  * reads an input, and the game takes @p fm whole (it has a sometimes or a
- * Boolean combination of models; otherwise the game hands it back).
+ * Boolean combination of models; otherwise the game hands it back). One
+ * disjunct that is satisfiable alone is still exact: is_tau_formula_sat
+ * reads one when the game gives no verdict (no ltlsynt, say).
  * @tparam node Tree node type.
  * @param fm Formula as given.
  * @param normalized @p fm after normalization.

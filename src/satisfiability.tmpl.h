@@ -3462,11 +3462,47 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// A specification is satisfiable when it can be executed indefinitely
 	// whatever the inputs (README "Satisfiability"): for full LTL that is
 	// realizability, decided by the game.
-	auto decide_by_game = [&]() -> result<bool> {
+	// `paths`, when given, is the normalized formula, a disjunction the
+	// safety pipeline decides path by path.
+	auto decide_by_game = [&](tref paths = nullptr) -> result<bool> {
 		auto _s = r.open("ltl_realizability");
 		LOG_DEBUG << "Sat decided as LTL(ABA) realizability (ltlsynt "
 			"game): " << LOG_FM(fm);
 		auto realizable = is_ltl_aba_realizable<node>(fm, start_time, output);
+		// Only a game that could not run at all (no ltlsynt, or a build
+		// that starts no programs: code::not_found) falls back: any other
+		// error of the game (a limit, a failed or distrusted ltlsynt) stands.
+		if (!realizable.has_value() && paths
+			&& report_has_code(realizable.report(), code::not_found)) {
+			// The game could not run.
+			// A disjunct that is satisfiable alone still decides: the
+			// system plays it whatever the inputs, and it implies the
+			// disjunction. Unsatisfiable disjuncts decide nothing, as
+			// the game may choose between them by the inputs: the
+			// error of the game stands then.
+			LOG_DEBUG << "The game gave no verdict: looking for a "
+				"disjunct satisfiable alone in " << LOG_FM(paths);
+			auto by_path = some_path_sat<node>(paths, [&](tref clause) {
+				return transform_to_execution<node>(clause,
+					start_time, output, clause_aw_warm_up);
+			});
+			if (by_path.has_value() && by_path.value()) {
+				append_rejected_candidate(r, "the game gave no verdict; "
+					"a disjunct satisfiable alone decides the "
+					"disjunction", TAU_TO_STR(fm),
+					std::move(realizable).report());
+				r.merge(std::move(by_path));
+				LOG_TRACE << "is_tau_formula_sat/result: "
+					<< LOG_VAL(true);
+				memoize(true);
+				DBG(assert(r.is_well_formed());)
+				return std::move(r);
+			}
+			append_rejected_candidate(r, "no disjunct is satisfiable "
+				"alone, which does not refute a disjunction over "
+				"inputs", TAU_TO_STR(paths),
+				std::move(by_path).report());
+		}
 		if (!realizable.has_value()) {
 			// no verdict at all: the error of the decision says why
 			r.merge(std::move(realizable));
@@ -3500,7 +3536,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	if (disjunction_needs_game<node>(fm, normalized_fm)) {
 		LOG_DEBUG << "Disjunction over inputs: no single path decides, "
 			"the game must choose between them";
-		return decide_by_game();
+		return decide_by_game(normalized_fm);
 	}
 	LOG_DEBUG << "Normalized formula, each path decided by the Tau "
 		"fixpoints: " << LOG_FM(normalized_fm);
