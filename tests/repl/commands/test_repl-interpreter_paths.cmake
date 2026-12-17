@@ -644,7 +644,7 @@ add_multiline_repl_test(interpreter_paths-revision_tested_at_each_step_reading_p
 # Python update tests pin the same values through the bindings.
 add_multiline_repl_test(interpreter_paths-revision_lookback_skips_the_revision_step
 	"Updated specification[^\n]*\n.*u\\[4\\] *:= F\n.*u\\[5\\] *:= F\n.*u\\[6\\] *:= T\n.*u\\[7\\] *:= T\n"
-	STDIN "run 8 steps u[t] = i[t].\\nT.\\nF.\\nT.\\nalways u[t] = i[t] | i[t-1].\\nF.\\nF.\\nT.\\nF.\\nq\\nq\\n")
+	STDIN "run 8 steps always u[t] = i[t].\\nT.\\nF.\\nT.\\nalways u[t] = i[t] | i[t-1].\\nF.\\nF.\\nT.\\nF.\\nq\\nq\\n")
 # A revised clause starts at its own lookback, counted from the revision: the
 # disequalities added at step 1 leave step 2 free (o2[2] may equal o3[2]) and
 # hold at every step from 3 on (README, pointwise revision details: "an always
