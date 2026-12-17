@@ -74,7 +74,7 @@ add_repl_test(io_def_reserved_prefix-bare_in_run "run always o__warmup[t]:bv[8] 
 	"reserved internal prefix" NO_FAIL_REGEX NO_TRACE)
 # Failure to open o3 must leave the previous contents of o2 intact.
 add_raw_repl_test(io_definition_cmd-rejected_update_keeps_every_output_file
-	"printf 'keep me\\n' > io_def_kept2.txt && rm -rf io_def_no_such_dir && printf 'o2 : bv[8] := out file(\"io_def_kept2.txt\").\\no3 : bv[8] := out file(\"io_def_no_such_dir/x.txt\").\\nrun 2 steps u[t] = i1[t]\\nalways ((o2[t]:bv[8] = {3}:bv[8]) && (o3[t]:bv[8] = {4}:bv[8]))\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat io_def_kept2.txt); rm -f io_def_kept2.txt"
+	"printf 'keep me\\n' > io_def_kept2.txt && rm -rf io_def_no_such_dir && printf 'o2 : bv[8] := out file(\"io_def_kept2.txt\").\\no3 : bv[8] := out file(\"io_def_no_such_dir/x.txt\").\\nrun 2 steps always u[t] = i1[t]\\nalways ((o2[t]:bv[8] = {3}:bv[8]) && (o3[t]:bv[8] = {4}:bv[8]))\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat io_def_kept2.txt); rm -f io_def_kept2.txt"
 	"failed to open file[^~]*the update cannot be performed[^~]*kept=keep me"
 	NO_FAIL_REGEX REQUIRES hostfs bv)
 
@@ -84,7 +84,7 @@ add_raw_repl_test(io_def_reserved_prefix-spec_file
 
 # Failure to open an input must leave the new output file intact.
 add_raw_repl_test(io_definition_cmd-rejected_update_keeps_output_file
-	"printf 'keep me\\n' > io_def_kept.txt && rm -f io_def_no_such_input.txt && printf 'o2 : bv[8] := out file(\"io_def_kept.txt\").\\ni2 : bv[8] := in file(\"io_def_no_such_input.txt\").\\nrun 2 steps u[t] = i1[t]\\nalways o2[t]:bv[8] = i2[t]:bv[8]\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat io_def_kept.txt); rm -f io_def_kept.txt"
+	"printf 'keep me\\n' > io_def_kept.txt && rm -f io_def_no_such_input.txt && printf 'o2 : bv[8] := out file(\"io_def_kept.txt\").\\ni2 : bv[8] := in file(\"io_def_no_such_input.txt\").\\nrun 2 steps always u[t] = i1[t]\\nalways o2[t]:bv[8] = i2[t]:bv[8]\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat io_def_kept.txt); rm -f io_def_kept.txt"
 	"failed to open file[^~]*the update cannot be performed[^~]*kept=keep me"
 	NO_FAIL_REGEX REQUIRES hostfs bv)
 

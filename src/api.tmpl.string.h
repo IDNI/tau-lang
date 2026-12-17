@@ -734,7 +734,8 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// open, as update() refuses it: it is not performed, the step is taken
 	// and the refusal is a warning beside its outputs. Any other error
 	// stops the run.
-	auto refused = update ? update_time_refusal<node>(i, update)
+	auto refused = update
+		? update_time_refusal<node>(i, i.current_spec_fm())
 		: result<bool>{};
 	if (update && refused.has_error()) {
 		demote_errors_with_code(refused.report(), code::invalid_argument);
@@ -742,7 +743,8 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		if (r.has_error()) return r;
 	}
 	else if (update) {
-		auto written = implicit_always_update_warnings<node>(i);
+		auto written = implicit_always_update_warnings<node>(i,
+			i.current_spec_fm());
 		auto updated = i.update(update);
 		// An update that gives a stream of the run another type is
 		// declined, as an input of another type is: the step is taken, its

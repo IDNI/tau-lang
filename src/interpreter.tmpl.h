@@ -13095,15 +13095,20 @@ tref unpack_tau_constant(tref constant) {
 // The warnings of warn_implicit_always for an update that a run reads from
 // the update stream u, as lines: the value of u reaches update() normalized
 // into an always, so the rules of type tau that the inputs of the step carry
-// are read as written. A driver calls it only for a step whose u fires (a
-// rule on an input that is no update is a value) and logs the lines after
-// the update, on the channel of the other diagnostics of an update
-// (warn_if_update_dropped), which every driver of a run shows.
+// are read as written. A driver calls it only for a step whose u fires, and
+// only the inputs whose values flow into u under @p spec, the specification
+// the step ran (update_carrying_streams), are read: a rule on another input
+// is a value. The driver logs the lines after the update, on the channel of
+// the other diagnostics of an update (warn_if_update_dropped), which every
+// driver of a run shows.
 template <NodeType node>
-std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i) {
+std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i,
+	tref spec)
+{
 	using tau = tree<node>;
 	std::vector<std::string> lines;
 	if (implicit_always_quiet_depth) return lines;
+	const auto carriers = update_carrying_streams<node>(spec);
 	std::vector<std::pair<std::string, std::string>> warnings;
 	for (const auto& [var, val] : i.memory) {
 		if (!tau::get(var).is(tau::bf)) continue;
@@ -13115,7 +13120,8 @@ std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i) {
 			!= i.time_point - 1) continue;
 		if (i.ctx.type_of(var)
 			!= get_ba_type_id<node>(tau_type<node>())) continue;
-		if (get_var_name<node>(v) == "this") continue;
+		if (get_var_name<node>(v) == "this"
+			|| !carriers.contains(get_var_name<node>(v))) continue;
 		if (tref rule = unpack_tau_constant<node>(val))
 			if (auto w = implicit_always_warning<node>(rule))
 				warnings.push_back(std::move(*w));
@@ -13134,17 +13140,16 @@ std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i) {
 // api::update refuses such a revision with this error (check_spec_time). The
 // value of u reaches update() normalized into an always, so the rules of type
 // tau that the inputs of the step carry are checked as written, as
-// implicit_always_update_warnings reads them. A rule is a source of
-// @p update only when every stream it names is one @p update names: a rule
-// on another input of the step is a value, and refuses nothing. Of several
-// refusals, the first in the order of the rules' text, whatever the order of
-// the memory. Holds true when nothing is refused.
+// implicit_always_update_warnings reads them. Only the inputs whose values
+// flow into u under @p spec, the specification the step ran
+// (update_carrying_streams), are checked: a rule on another input of the
+// step is a value, and refuses nothing. Of several refusals, the first in
+// the order of the rules' text, whatever the order of the memory. Holds
+// true when nothing is refused.
 template <NodeType node>
-result<bool> update_time_refusal(interpreter<node>& i, tref update) {
+result<bool> update_time_refusal(interpreter<node>& i, tref spec) {
 	using tau = tree<node>;
-	std::set<std::string> update_streams;
-	for (tref v : tau::get(update).select_all(is_child<node, tau::io_var>))
-		update_streams.insert(get_var_name<node>(v));
+	const auto carriers = update_carrying_streams<node>(spec);
 	std::map<std::string, tref> refused;
 	for (const auto& [var, val] : i.memory) {
 		if (!tau::get(var).is(tau::bf)) continue;
@@ -13156,16 +13161,10 @@ result<bool> update_time_refusal(interpreter<node>& i, tref update) {
 			!= i.time_point - 1) continue;
 		if (i.ctx.type_of(var)
 			!= get_ba_type_id<node>(tau_type<node>())) continue;
-		if (get_var_name<node>(v) == "this") continue;
+		if (get_var_name<node>(v) == "this"
+			|| !carriers.contains(get_var_name<node>(v))) continue;
 		tref rule = unpack_tau_constant<node>(val);
-		if (!rule) continue;
-		bool source = true;
-		for (tref s : tau::get(rule).select_all(
-			is_child<node, tau::io_var>))
-				source = source && update_streams.contains(
-					get_var_name<node>(s));
-		if (!source || !check_spec_time<node>(rule).has_error())
-			continue;
+		if (!rule || !check_spec_time<node>(rule).has_error()) continue;
 		refused.emplace(TAU_TO_STR(rule), rule);
 	}
 	if (refused.empty()) {
@@ -13454,7 +13453,8 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 					// Any other error stops the loop.
 					auto refused = limited_step<node>([&] {
 						return update_time_refusal<node>(
-							intrprtr, update);
+							intrprtr,
+							intrprtr.current_spec_fm());
 					});
 					if (refused.has_error()) {
 						demote_errors_with_code(
@@ -13468,7 +13468,8 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 					} else {
 						auto written =
 							implicit_always_update_warnings(
-								intrprtr);
+								intrprtr,
+								intrprtr.current_spec_fm());
 						auto updated = limited_step<node>([&] {
 							return intrprtr.update(update);
 						});

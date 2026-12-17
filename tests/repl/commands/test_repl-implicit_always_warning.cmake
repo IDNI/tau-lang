@@ -79,6 +79,18 @@ add_multiline_repl_test(implicit_always_warning-run_update_beside_open_value_app
 	"Updated specification.*o2\\[1\\] := 1"
 	STDIN "disable benchmarks\\nrun 3 steps G(u[t] = i1[t] && o5[t]:tau = i2[t]:tau) && G(o1[t]:sbf = 0).\\nG(o2[t]:sbf = 1).\\no9[t]:sbf = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "too open|Error")
+# The same when that rule names only streams the update names: i2 does not
+# flow into u, so its rule is a value, neither refused nor warned about.
+add_multiline_repl_test(implicit_always_warning-run_update_beside_open_value_on_its_streams_applies
+	"Updated specification.*o2\\[1\\] := 1"
+	STDIN "disable benchmarks\\nrun 3 steps G(u[t] = i1[t] && o5[t]:tau = i2[t]:tau) && G(o1[t]:sbf = 0).\\nG(o2[t]:sbf = 1).\\no2[t]:sbf = 0.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "too open|no future temporal operator|Error")
+# A free t is refused as written, also where the update u carries no longer
+# names the stream it stood on (o3 folds away).
+add_multiline_repl_test(implicit_always_warning-run_update_free_t_folded_away_refused
+	"u\\[0\\] *:= [^\n]*\n.*${_open}.*o1\\[2\\] := 0"
+	STDIN "disable benchmarks\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0).\\no2[t]:sbf = 1 && (o3[t]:sbf = 0 || o3[t]:sbf != 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[[0-9]\\] := |Updated specification|no future temporal operator|Error")
 
 # A rule of type tau on an input that is no update is a value: no warning,
 # at no step.
