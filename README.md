@@ -2003,26 +2003,27 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   keeps those operators. A lookback in a top-level sometimes, until,
   release or weak until starts only its own clause. A revision made after
   step 0 gets only the identities that hold at every step, as its decision
-  does. They play the tester of a past operator over a future operand that
-  remains as an output, which has to predict the inputs. Where the formula
-  reads the operator in one polarity only, the output need only lie on one
-  side of the operator's value: at or below it where the formula reads it
-  as it is, at or above it where the formula reads it negated. So `run` plays
+  does. For a past operator over a future operand that remains, `run` plays
+  the game `realizable` decides with (see
+  [Full LTL operators](#full-ltl-operators)). It first plays the tester as
+  an output, which has to predict the inputs. Where the formula reads the
+  operator in one polarity only, the output need only lie on one side of the
+  operator's value: at or below it where the formula reads it as it is, at
+  or above it where the formula reads it negated. So `run` plays
   `(o1[t] = 1) W (O (F (i1[t] = 1)))` and
   `G((o2[t] = 1) || !O((i2[t-1] = 1) && G(i3[t] = 0)))`, met by o1 = 1 and
-  o2 = 1 forever. Where only the hidden tester of `realizable` wins (see
-  [Full LTL operators](#full-ltl-operators)), which can happen where the
-  formula reads the operator both ways, under `<->`, `^` or a condition, or
-  where a future operator outside it settles what that side leaves open, as
-  in `G(!O((i2[t-1] = 1) && G(i3[t] = 0)) || G(i3[t] = 0))`, which holds on
-  every run, `run` finds no strategy, and says
-  that none was synthesised: a loss of the tester as an output proves
-  nothing, so `run` does not call the formula unrealizable, and neither
-  `ltl-witness` nor `explain` shows that game's counter-strategy. With the
-  default self-check (`ltl-self-check-steps`), `realizable` of such a
-  hidden-tester win is the internal error that the program of the verdict
-  could not be built ("no strategy was synthesised"), until `run` plays the
-  hidden-tester strategy; `set ltl-self-check-steps 0` shows the verdict.
+  o2 = 1 forever. A loss of the tester as an output proves nothing, so
+  neither `ltl-witness` nor `explain` shows that game's counter-strategy.
+  Where it loses, `run` plays the game of the hidden tester: the tester is
+  the environment's, fixed by its definition, and the system does not see
+  it, so the strategy reads only the streams. This is the game that decides
+  where the formula reads the operator both ways, under `<->`, `^` or a
+  condition, or where a future operator outside it settles what that side
+  leaves open, as in `G(!O((i2[t-1] = 1) && G(i3[t] = 0)) || G(i3[t] = 0))`,
+  which holds on every run: `run` takes every step of it, and the program of
+  its verdict passes the self-check (`ltl-self-check-steps`). A loss of the
+  hidden-tester game is exact: `realizable` answers F, and `run` has no
+  strategy to play.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and
