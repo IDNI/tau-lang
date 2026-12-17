@@ -521,7 +521,7 @@ inline bool decided_by_parts(const report& rep) {
  * warm-ups it is written with, and the same interpreter. So the check plays
  * what `run` executes, part by part exactly when `run` plays the parts.
  * A program set's compiled specification, which `run` is never given as
- * such (it compiles the term of type tau itself), is run from the prepared
+ * such (it compiles the set of programs itself), is run from the prepared
  * formula through the formula overload of `get_interpreter`.
  *
  * Each input of a step takes `0` or `1` of its type (a qlt input the
@@ -584,8 +584,8 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	using namespace self_check_detail;
 	result<std::optional<self_check_finding>> r;
 	const htref keep_fm = tau::geth(fm);
-	// What `run` reads: a spec, a formula, or a term of type tau. A parsed
-	// spec comes as `start`, which holds the spec.
+	// What `run` reads: a spec, a formula, a term of type tau or a set of
+	// programs. A parsed spec comes as `start`, which holds the spec.
 	tref written = program ? program : fm;
 	if (tau::get(written).is(tau::start)
 		&& tau::get(written).child_is(tau::spec))
@@ -631,7 +631,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	}
 	// A program set's compiled specification, with its hidden streams
 	// (w_ps..., compile_program_set), is no text `run` is given: `run`
-	// takes the term of type tau and compiles it itself (make_interpreter),
+	// takes the set of programs and compiles it itself (make_interpreter),
 	// and the tau_spec overload refuses the reserved prefix of the hidden
 	// streams. Such a specification is run as the check ran it before: the
 	// prepared formula through the formula overload.

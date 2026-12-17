@@ -256,7 +256,7 @@ bool off_history_exact(tref t) {
 		// a tau constant: the trees of its own specification, its main
 		// formula and its definitions
 		if (!xt.is(tau::ba_constant) || xt.get_ba_constant_id() == 0
-			|| !is_tau_type<node>(xt.get_ba_type())) return false;
+			|| !is_spec_type<node>(xt.get_ba_type())) return false;
 		bool found = false;
 		std::visit([&](const auto& v) {
 			using BA = std::decay_t<decltype(v)>;

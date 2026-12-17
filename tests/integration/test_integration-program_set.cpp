@@ -140,6 +140,36 @@ TEST_SUITE("program_set Boolean operations") {
 	}
 }
 
+TEST_SUITE("program_set two types") {
+	// A term built by hand never met type inference: a set of programs
+	// and a formula joined by a connective are refused, not read as two
+	// sets (the formula's own set of programs).
+	TEST_CASE("a set and a formula in one built term are refused") {
+		tref set = term_of("{{ T }}");
+		tref formula = term_of("{ T }:tau");
+		tref both = nullptr;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			both = tau::build_bf_and(set, formula);
+		}
+		auto r = api<node_t>::program_set_realizable(both);
+		CHECK( !r.has_value() );
+		CHECK( report_has_code(r.report(), code::type_error) );
+	}
+	TEST_CASE("two sets in one built term are a set expression") {
+		tref a = term_of("{{ T }}");
+		tref b = term_of("{{ F }}");
+		tref both = nullptr;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			both = tau::build_bf_or(a, b);
+		}
+		auto r = api<node_t>::program_set_realizable(both);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+	}
+}
+
 TEST_SUITE("program_set Tau BA regressions") {
 
 	PS_CASE("the copier is not included in constant zero") {

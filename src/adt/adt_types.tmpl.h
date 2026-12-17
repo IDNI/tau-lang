@@ -230,6 +230,20 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 					// `typed_ref` is already shaped like a base type tree.
 					lm.base_type = typed_ref;
 				}
+				// no member holds a set of programs, as no variable
+				// or stream does (program_set_type.h)
+				if (lm.base_type
+					&& is_program_set_type<node>(lm.base_type))
+				{
+					r.error(code::type_error, std::string(messages::
+						no_variable_holds_a_program_set) + ", nor a "
+						"member of a tuple type. A set of programs is "
+						"written as braces around a closed term of "
+						"type tau, as in {{A}}",
+						{{label::name, dict(name_sid)},
+						 {label::value, dict(mname)}});
+					return progress::fail;
+				}
 				if (!claim(f, { std::move(lm) })) return progress::fail;
 			}
 			return progress::done;

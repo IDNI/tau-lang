@@ -216,7 +216,7 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 		// can still complement the value. For a deferred-width or
 		// non-Boolean literal only a folded, typed complement is usable.
 		if (!type) return coeff;
-		tref neg = is_tau_type<node>(type)
+		tref neg = is_spec_type<node>(type)
 			? tau::get_ba_constant(~literal.get_ba_constant(), type)
 			: tau::trim(tau::build_bf_neg(coeff));
 		if (!neg || !tau::get(neg).is_ba_constant()) return coeff;
@@ -280,7 +280,7 @@ void stream_names_read(tref f, std::set<std::string>& names) {
 		return tau::get(n).is_ba_constant(); }))
 	{
 		const auto& tc = tau::get(c);
-		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		if (!is_spec_type<node>(tc.get_ba_type())) continue;
 		if (tref m = node::ba::unpack_tau_ba(tc.get_ba_constant()))
 			stream_names_read<node>(m, names);
 	}

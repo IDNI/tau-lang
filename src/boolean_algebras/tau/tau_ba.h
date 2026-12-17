@@ -18,6 +18,7 @@
 #include "splitter_types.h"
 #include "splitter.h"
 #include "ba_reading.h"
+#include "program_set_type.h"
 
 // TODO (MEDIUM) fix proper types (alias) at this level of abstraction
 //
@@ -50,25 +51,18 @@ inline bool ba_component_factoring = true;
 /// `ba-decision-pins` (`TAU_BA_DECISION_PINS`).
 inline size_t ba_decision_pins = 4096;
 
-/**
- * @brief Whether the program-set reading of `'`, `|` and `^` is on.
- * A constant of type tau is a set of programs, so its operations follow
- * its type: `'` is the complement within all causal programs, `|` the
- * union and `^` the symmetric difference, decided by the realizability of
- * the compiled expression (program_set.h). No option switches this, as no
- * option switches it for `realizable` or `ltl` of a term, which compile
- * the term as written. Only an interpreter activity in progress reads the
- * operations as the negation, disjunction and exclusive or of the
- * specifications (tau_ba_trace_depth): the reading of the pointwise
- * revision checks. The two agree on constants that read no input stream.
- */
-inline bool ba_complement_program() {
-	return tau_ba_trace_depth == 0;
-}
-
 /// Misses of the cached is_zero/is_one predicate (decisions computed rather
 /// than found), for tests and diagnostics.
 inline size_t tau_ba_predicate_misses = 0;
+
+/**
+ * @brief Which of the two types over specifications an element belongs to
+ * (program_set_type.h). A `formula` is typed `tau`; a `program_set` is a set
+ * of programs, typed program_set_type_name, written as braces around a
+ * closed term of type tau. The operators of a formula are those of
+ * formulas, and those of a program set the operations of sets.
+ */
+enum class tau_ba_kind : unsigned char { formula, program_set };
 
 // Check https://gcc.gnu.org/bugzilla/show_bug.cgi?id=102609 to follow up on
 // the implementation of "Deducing this" on gcc.
@@ -127,20 +121,20 @@ struct tau_ba {
 	tau_ba(tref main);
 
 	/**
-	 * @brief Constructs an element that stands for the program-set term
-	 * @p term (program_set.h), whose trace-level reading is @p main under
-	 * the recurrence relations @p rec_relations.
+	 * @brief Constructs a formula with recurrence relations
+	 * @p rec_relations and main @p main, written as the term @p term over
+	 * tau constants (is_term_form).
 	 *
 	 * @param rec_relations Recurrence relations of the operands, merged.
 	 * @param main The Boolean combination of the specifications, as the
 	 * operators fold it.
-	 * @param term The term over tau constants the element came from.
+	 * @param term The term over tau constants the element was written as.
 	 */
 	tau_ba(const rewriter::rules& rec_relations, tref main, tref term);
 
 	/**
-	 * @brief Constructs the element @p x with the mark @p run_update
-	 * (tau_ba::run_update).
+	 * @brief Constructs the element @p x, of its kind, with the mark
+	 * @p run_update (tau_ba::run_update).
 	 *
 	 * @param x The element.
 	 * @param run_update Whether the element is an update the run carries.
@@ -152,6 +146,27 @@ struct tau_ba {
 	tau_ba();
 
 	/**
+	 * @brief Constructs an element of kind @p kind; the other arguments are
+	 * those of the constructor with a term (@p term may be null).
+	 */
+	tau_ba(tau_ba_kind kind, const rewriter::rules& rec_relations,
+		tref main, tref term);
+
+	/**
+	 * @brief The set of programs that satisfy the formula @p f on every
+	 * input: the element `{ {f} }`, of kind program_set; the term @p f
+	 * was written as is not kept. A set @p f is
+	 * returned as it is, with a type error noted (an operand of the wrong
+	 * type, which type inference refuses before any operation runs).
+	 */
+	static tau_ba<BAs...> lift(const tau_ba<BAs...>& f);
+
+	/// Whether the element is a set of programs (tau_ba_kind).
+	bool is_program_set() const {
+		return kind == tau_ba_kind::program_set;
+	}
+
+	/**
 	 * @brief Three-way comparison, memberwise over `nso_rr`.
 	 *
 	 * @return Result of the comparison.
@@ -159,14 +174,12 @@ struct tau_ba {
 	auto operator<=>(const tau_ba<BAs...>&) const;
 
 	/**
-	 * @brief Complement. The program-set complement: an expression element
-	 * whose main is the term `{main}:tau'` (program_set.h), since a program
-	 * is outside a specification when one input path breaks it; the term is
-	 * compiled when the element is decided, where the inputs of the whole
-	 * expression are known. Inside an interpreter activity (the trace
-	 * reading, ba_complement_program), the NNF of
-	 * `¬main`, with the temporal quantifiers of `main` normalized; the
-	 * recurrence relations are kept.
+	 * @brief Complement. Of a formula, the NNF of `¬main`, with the
+	 * temporal quantifiers of `main` normalized; the recurrence relations
+	 * are kept. Of a set of programs, the set expression `x'`
+	 * (program_set.h), since a program is outside a specification when one
+	 * input path breaks it; the expression is compiled when the element is
+	 * decided, where the inputs of the whole expression are known.
 	 *
 	 * Total: a failed normalization falls back to the unnormalized main.
 	 * @return The complement element.
@@ -175,9 +188,9 @@ struct tau_ba {
 
 	/**
 	 * @brief Conjunction of the (temporally normalized) main formulas, with
-	 * the recurrence relations of both operands merged: the intersection
-	 * of the two sets of programs. When an operand is an expression
-	 * element, the expression element of the term `a & b`.
+	 * the recurrence relations of both operands merged. Of two sets of
+	 * programs, their intersection, the set expression `a & b` beside that
+	 * conjunction.
 	 *
 	 * @param other The right operand.
 	 * @return The meet of the two elements.
@@ -185,12 +198,11 @@ struct tau_ba {
 	tau_ba<BAs...> operator&(const tau_ba<BAs...>& other) const;
 
 	/**
-	 * @brief Union. The expression element of the term `a | b`
-	 * (program_set.h): a program is in the union when it is in one operand
-	 * for every input, which the disjunction does not say. In the trace
-	 * reading (ba_complement_program), the disjunction of the (temporally
-	 * normalized) main formulas, with the recurrence relations of both
-	 * operands merged.
+	 * @brief Disjunction of the (temporally normalized) main formulas, with
+	 * the recurrence relations of both operands merged. Of two sets of
+	 * programs, their union, the set expression `a | b` (program_set.h): a
+	 * program is in the union when it is in one operand for every input,
+	 * which the disjunction does not say.
 	 *
 	 * @param other The right operand.
 	 * @return The join of the two elements.
@@ -198,9 +210,9 @@ struct tau_ba {
 	tau_ba<BAs...> operator|(const tau_ba<BAs...>& other) const;
 
 	/**
-	 * @brief Symmetric difference (exclusive or): like `operator|`, the
-	 * exclusive or of the (temporally normalized) main formulas, with the
-	 * recurrence relations merged, or the expression element of `a ^ b`.
+	 * @brief Exclusive or: like `operator|`, the exclusive or of the
+	 * (temporally normalized) main formulas, with the recurrence relations
+	 * merged; of two sets of programs, their symmetric difference `a ^ b`.
 	 *
 	 * @param other The right operand.
 	 * @return The symmetric difference of the two elements.
@@ -217,10 +229,9 @@ struct tau_ba {
 
 	/**
 	 * @brief Checks if the tau_ba is zero, i.e. its normalized spec is
-	 * unsatisfiable, or, for an expression element, the set of programs
-	 * of its term is empty (the compiled expression is unrealizable,
-	 * api::program_set_realizable); the result reports why on a decision
-	 * failure.
+	 * unsatisfiable, or, for a set of programs, the set is empty (its
+	 * compiled expression is unrealizable, api::program_set_realizable);
+	 * the result reports why on a decision failure.
 	 *
 	 * Memoized by main tree when the element has no recurrence relations;
 	 * obeys `ba_component_factoring`.
@@ -238,8 +249,8 @@ struct tau_ba {
 
 	/**
 	 * @brief Whether the element is in term form: it was written as a
-	 * term over tau constants (`{a}:tau | {b}:tau'`, `1`, `0`) and carries
-	 * that term, rather than as a formula. A value of type tau is one or
+	 * term over tau constants (a stream value `{a}:tau | {b}:tau'`, `1`,
+	 * `0`) and carries that term, rather than as a formula. A value of type tau is one or
 	 * the other (decision 12): the form a run commits its canonical 1 or
 	 * 0 in, `1` or `0` for a term, `T` or `F` for a formula.
 	 */
@@ -262,11 +273,14 @@ struct tau_ba {
 	const rr<node> nso_rr;
 
 	/**
-	 * @brief The program-set term the element came from (`{a}:tau & {b}:tau'`),
-	 * set by `~`, `|`, `+` and by `&` with such an operand outside the
-	 * trace reading (ba_complement_program); null for a plain constant. When the term
-	 * reads an input stream, `main` is only its trace-level reading and the
-	 * decisions compile the term (program_set.h); otherwise the two agree.
+	 * @brief Of a set of programs, the set expression it came from
+	 * (`{ {a}:tau } & { {b}:tau }'`), set by `~`, `|`, `+` and by `&` with
+	 * such an operand; null for the set of one formula, its main. When
+	 * the expression reads an input stream, `main` is only the Boolean
+	 * combination of its formulas and the decisions compile the expression
+	 * (program_set.h); otherwise the two agree. Of a formula, the term over
+	 * tau constants it was written as (is_term_form): syntax only, which no
+	 * decision reads.
 	 */
 	const htref term;
 
@@ -277,7 +291,7 @@ struct tau_ba {
 	 * one it is read at through a past operator (interpreter::step).
 	 * Whether such an update has a program depends on those steps, which
 	 * the element does not know, and the revision decides it with them
-	 * (interpreter::read_history). So inside a run (tau_ba_trace_scope)
+	 * (interpreter::read_history). So inside a run (run_update_scope)
 	 * it is read by its normalization alone: none of its paths is
 	 * decided, it is 0 or 1 only when that normalization is F or T, and
 	 * its complement keeps the negation in place. The Boolean operations
@@ -286,6 +300,8 @@ struct tau_ba {
 	 * step 0.
 	 */
 	const bool run_update = false;
+	/// The type of the element (tau_ba_kind).
+	const tau_ba_kind kind = tau_ba_kind::formula;
 
 private:
 };
@@ -394,14 +410,28 @@ result<bool> is_tau_closed(const tau_ba<BAs...>& fm);
 
 /**
  * @brief Parse @p src as a Tau spec constant; the result reports why on failure.
+ *
+ * With @p as_program_set, @p src is the body of braces around a closed term
+ * of type tau (program_set_type.h): the term is evaluated with the
+ * operators of formulas, and the constant is the set of programs of the
+ * formula it gives. Without, @p src is a formula: braces around a term of
+ * type tau make a set of programs, not a tau, and are refused, as is a
+ * body that is such a term beside a stream, a variable or an
+ * uninterpreted constant. With @p as_value, @p src is a stream value:
+ * one written as a term over tau constants is the formula the operators
+ * of formulas give, in term form (is_term_form).
  * @tparam BAs BA pack.
  * @param src Source string.
- * @return The constant, typed `tau`, or the parse errors.
+ * @param as_program_set Whether the constant is a set of programs.
+ * @param as_value Whether @p src is a stream value, not a constant body.
+ * @return The constant, typed `tau` or as a set of programs, or the parse
+ * errors.
  */
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
-	parse_tau(const std::string& src);
+	parse_tau(const std::string& src, bool as_program_set = false,
+		bool as_value = false);
 
 /**
  * @brief Print the NSO recurrence-relation of a `tau_ba` to @p os.
@@ -413,8 +443,8 @@ std::ostream& operator<<(std::ostream& os, const tau_ba<BAs...>& rs);
 
 } // namespace idni::tau_lang
 
-/// Hash for tau_ba: the hash of its `nso_rr`, of its term and of its mark
-/// (tau_ba::run_update).
+/// Hash for tau_ba: the hash of its `nso_rr`, of its term, of its mark
+/// (tau_ba::run_update) and of its kind.
 template <typename... BAs>
 requires idni::tau_lang::BAsPack<BAs...>
 struct std::hash<idni::tau_lang::tau_ba<BAs...>> {
@@ -431,6 +461,11 @@ std::size_t std::hash<idni::tau_lang::tau_ba<BAs...>>::operator()(
 	if (f.term && f.term->get())
 		idni::hash_combine(seed, tree<n>::get(f.term->get()).hash);
 	if (f.run_update) idni::hash_combine(seed, f.run_update);
+	// A formula's hash stays as before the sets existed: it orders normal
+	// forms and picks run witnesses.
+	if (f.kind != tau_ba_kind::formula)
+		idni::hash_combine(seed,
+			static_cast<std::uint64_t>(f.kind));
 	return static_cast<size_t>(seed);
 }
 
