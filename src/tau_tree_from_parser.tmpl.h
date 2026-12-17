@@ -853,7 +853,7 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
 	limited_reading text(source, command_limits_due());
-	auto result = text.parse(tau_parser::instance(), parse);
+	auto result = parse_tau_text(text, parse);
 	answer_stopped_reading(text);
 	return tree<node>::get(result, options);
 }
