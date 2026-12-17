@@ -173,22 +173,45 @@ TEST_CASE("nlang: eval '((A) and (B)) or (C)' => or_ with and_ lhs") {
 	CHECK((*fm)->rhs->atom_str == "C");
 }
 
-TEST_CASE("nlang: eval 'not (nothing)' => not_ of bot") {
+// The connectives of a literal fold as the operators of nlang_ba do, so an
+// identity that the structure settles needs no oracle: a raw tree such as
+// `not_(bot)` or `or_(bot, A)` differed structurally from the value it
+// denotes, and its equality with that value went to the oracle.
+TEST_CASE("nlang: eval 'not (nothing)' => top") {
 	auto fm = parse_nlang_grammar("not (nothing)");
 	REQUIRE(fm.has_value());
-	CHECK((*fm)->k == nlang_ba::formula::kind::not_);
-	REQUIRE((*fm)->inner != nullptr);
-	CHECK((*fm)->inner->k == nlang_ba::formula::kind::bot);
+	CHECK((*fm)->k == nlang_ba::formula::kind::top);
 }
 
-TEST_CASE("nlang: eval '(everything) and (nothing)' => and_ of top and bot") {
+TEST_CASE("nlang: eval '(everything) and (nothing)' => bot") {
 	auto fm = parse_nlang_grammar("(everything) and (nothing)");
 	REQUIRE(fm.has_value());
-	CHECK((*fm)->k == nlang_ba::formula::kind::and_);
-	REQUIRE((*fm)->lhs != nullptr);
-	REQUIRE((*fm)->rhs != nullptr);
-	CHECK((*fm)->lhs->k == nlang_ba::formula::kind::top);
-	CHECK((*fm)->rhs->k == nlang_ba::formula::kind::bot);
+	CHECK((*fm)->k == nlang_ba::formula::kind::bot);
+}
+
+TEST_CASE("nlang: a literal that the structure settles is the value it denotes") {
+	auto value = [](const std::string& text) {
+		auto fm = parse_nlang_grammar(text);
+		REQUIRE(fm.has_value());
+		return nlang_ba::from_fm(*fm);
+	};
+	const nlang_ba rain{"rain"};
+	CHECK(value("(nothing) or (rain)") == rain);
+	CHECK(value("(rain) or (nothing)") == rain);
+	CHECK(value("(everything) and (rain)") == rain);
+	CHECK(value("(rain) and (rain)") == rain);
+	CHECK(value("not (not (rain))") == rain);
+	CHECK(value("(rain) or (not (rain))") == nlang_ba::top());
+	CHECK(value("(rain) and (not (rain))") == nlang_ba::bottom());
+	CHECK(value("not (nothing)") == nlang_ba::top());
+	CHECK(value("not (everything)") == nlang_ba::bottom());
+	// the equality the engine decides is zero by structure alone
+	CHECK(is_nlang_zero(value("(nothing) or (rain)") ^ rain));
+	// control: what the structure does not settle keeps its connective
+	const nlang_ba rain_or_snow = value("(rain) or (snow)");
+	CHECK(rain_or_snow.fm->k == nlang_ba::formula::kind::or_);
+	CHECK(rain_or_snow != rain);
+	CHECK_FALSE(is_nlang_zero(rain_or_snow ^ rain));
 }
 
 TEST_CASE("nlang: eval atom strips leading/trailing whitespace") {
