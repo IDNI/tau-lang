@@ -52,6 +52,11 @@ bool agree(const std::string& sample) {
 	return r.has_value() && tau::get(r.value()).equals_T();
 }
 
+// Number of existential binders of a parsed formula.
+size_t ex_count(tref fm) {
+	return tau::get(fm).select_all(is<node_t, tau::wff_ex>).size();
+}
+
 // The block form directly, on a parsed `ex ...` formula: is the binder gone?
 bool binder_removed(const std::string& sample) {
 	tref fm = parse_wff_or_fail(sample);
@@ -84,6 +89,47 @@ TEST_SUITE("bv definitional elimination") {
 		CHECK(norm("ex x (x:bv[8] = { 5 }:bv[8] && x:bv[8] < { 7 }:bv[8])", true) == "T");
 		CHECK(binder_removed("ex x (x:bv[8] = y:bv[8] + { 1 }:bv[8] && x:bv[8] < { 7 }:bv[8])"));
 		CHECK(agree("ex x (x:bv[8] = y:bv[8] + { 1 }:bv[8] && x:bv[8] < { 7 }:bv[8])"));
+	}
+
+	TEST_CASE("a sum with the variable once as a summand defines it") {
+		// x + y = z solves to x = z - y; y - x = z to x = y - z.
+		const char* sum = "ex x (x:bv[8] + y:bv[8] = z:bv[8] && x:bv[8] < { 7 }:bv[8])";
+		CHECK(binder_removed(sum));
+		CHECK(agree(sum));
+		const char* diff = "ex x (y:bv[8] - x:bv[8] = z:bv[8] && x:bv[8] < { 7 }:bv[8])";
+		CHECK(binder_removed(diff));
+		CHECK(agree(diff));
+		// in the middle of a longer sum, on either side of the equation
+		const char* mid = "ex x (a:bv[8] + x:bv[8] + b:bv[8] = c:bv[8] + d:bv[8] && x:bv[8] != { 3 }:bv[8])";
+		CHECK(binder_removed(mid));
+		CHECK(agree(mid));
+		// unread: a unit coefficient always has a solution, so the quantifier is T
+		CHECK(norm("ex x (x:bv[8] + y:bv[8] = z:bv[8])", true) == "T");
+		// every variable of one sum is defined by it: a single round drops one
+		// binder (the others are left as `ex b ex c T`, settled in the next
+		// round), so the pass must remove at least one and keep the verdict
+		const char* all_sum = "ex a ex b ex c (a:bv[8] + b:bv[8] + c:bv[8] = { 0 }:bv[8])";
+		tref all_fm = parse_wff_or_fail(all_sum);
+		REQUIRE(all_fm != nullptr);
+		CHECK(ex_count(all_fm) == 3);
+		CHECK(ex_count(bv_eliminate_definitional_existentials<node_t>(all_fm)) < 3);
+		CHECK(agree(all_sum));
+	}
+
+	TEST_CASE("declines: a coefficient that is no unit, or the variable read elsewhere in the sum") {
+		// 2x = 1 has no solution in eight bits: the binder must stay and the
+		// verdict must be F, as with the pass off.
+		const char* twice = "ex x (x:bv[8] + x:bv[8] = { 1 }:bv[8])";
+		CHECK(!binder_removed(twice));
+		CHECK(norm(twice, true) == "F");
+		CHECK(agree(twice));
+		const char* scaled = "ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] && x:bv[8] < { 7 }:bv[8])";
+		CHECK(!binder_removed(scaled));
+		CHECK(agree(scaled));
+		// the variable on both sides of the equation
+		const char* both = "ex x (x:bv[8] + y:bv[8] = x:bv[8] + z:bv[8] && x:bv[8] < { 7 }:bv[8])";
+		CHECK(!binder_removed(both));
+		CHECK(agree(both));
 	}
 
 	TEST_CASE("a chain of equations under nested binders") {
