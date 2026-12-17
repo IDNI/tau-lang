@@ -1146,10 +1146,17 @@ add_repl_test(realizable_cmd-data_game_bv_closed_regions_product_of_steps
 	"realizable (always ((({955}:bv[12] * o1[t-2]:bv[12]) <= o1[t-1]:bv[12]) && (({2982}:bv[12] + o1[t]:bv[12]) <= o1[t]:bv[12]))) && (sometimes ((o1[t-1]:bv[12] = {424}:bv[12]) && ({1900}:bv[12] != o1[t-1]:bv[12]))) && (sometimes ((o1[t-2]:bv[12] * o1[t-1]:bv[12]) <= o1[t-1]:bv[12]))"
 	": T" TIMEOUT 900 FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt)
 
-# A consistency question with a product of two 12-bit values, and one with
-# products of 8-bit values of different steps, stop on their time budget
-add_repl_budget_test(realizable_cmd-bv_budget_wide_product
-	"realizable (((i1[t]:bv[12] = (o2[t-1]:bv[12] + o1[t]:bv[12])) && (o2[t]:bv[12] != i1[t]:bv[12])) U ((i1[t]:bv[12] = o2[t-1]:bv[12]) || ((o2[t]:bv[12] * o1[t]:bv[12]) < (o1[t]:bv[12] + o1[t]:bv[12]))))")
+# A consistency question with a product of two 12-bit values stops on its
+# time budget or, where the bits of the product fit the second attempt's
+# table of 2^22 nodes within that budget, is decided there: T, since o1 = 1
+# and o2 = 0 meet the right side of the until at the first step whatever
+# i1 is. Never F, nor a hang.
+add_repl_test(realizable_cmd-bv_budget_wide_product
+	"realizable (((i1[t]:bv[12] = (o2[t-1]:bv[12] + o1[t]:bv[12])) && (o2[t]:bv[12] != i1[t]:bv[12])) U ((i1[t]:bv[12] = o2[t-1]:bv[12]) || ((o2[t]:bv[12] * o1[t]:bv[12]) < (o1[t]:bv[12] + o1[t]:bv[12]))))"
+	"%[0-9]+: T|bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
+	FLAGS --bv-solve-timeout 3 NO_TRACE
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN" TIMEOUT 120)
+# one with products of 8-bit values of different steps stops on its budget
 add_repl_budget_test(realizable_cmd-bv_budget_products_of_steps
 	"realizable (always (((o2[t]:bv[8] * {1}:bv[8]) <= o1[t-1]:bv[8]) && (o1[t-2]:bv[8] = i1[t-1]:bv[8]))) && (sometimes (((o2[t]:bv[8] - o2[t-1]:bv[8]) != (o1[t]:bv[8] * o2[t-2]:bv[8])) || ((o1[t-1]:bv[8] * {3}:bv[8]) < (i1[t-2]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ((o2[t]:bv[8] != (i1[t-2]:bv[8] + {2}:bv[8])) || ((o2[t]:bv[8] * o1[t-2]:bv[8]) != i1[t]:bv[8])))")
 
