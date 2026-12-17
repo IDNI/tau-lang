@@ -1768,9 +1768,17 @@ result<tref> apply_defs_to_spec (tref spec) {
 	LOG_TRACE << "apply_defs_to_spec/spec: " << LOG_FM(spec);
 	rr<node> spec_with_defs {tau::geth(spec)};
 	if (tau::get(spec).find_top(is<node, tau::ref>)) {
-		const auto& defs = definitions<node>::instance().get_sym_defs();
-		spec_with_defs.rec_relations.insert(spec_with_defs.rec_relations.end(),
-		       defs.begin(), defs.end());
+		// A registered body is kept as it was read. Its streams are
+		// classified here, against the session, as get_rec_relations
+		// classifies the bodies of a specification's own definitions: a
+		// stream that only the definition names is an input or an output
+		// once the call is expanded, also inside a constant of type tau,
+		// which no other classification reaches.
+		auto& registry = definitions<node>::instance();
+		const io_context<node>& ctx = *registry.get_io_context();
+		for (const auto& [head, body] : registry.get_sym_defs())
+			spec_with_defs.rec_relations.emplace_back(head,
+				tau::geth(resolve_io_vars<node>(ctx, body->get())));
 		auto applied = r.merge_take(nso_rr_apply<node>(spec_with_defs));
 		if (!applied) {
 			r.error(code::internal_error,
