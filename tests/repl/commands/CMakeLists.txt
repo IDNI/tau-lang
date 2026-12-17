@@ -173,6 +173,7 @@ include(test_repl-print_roundtrip.cmake)
 
 # history and definitions commands
 include(test_repl-history_cmd.cmake)
+include(test_repl-listings.cmake)
 include(test_repl-sbf_canonical_print.cmake)
 include(test_repl-sbf_hash_by_names.cmake)
 include(test_repl-definition_cmd.cmake)
