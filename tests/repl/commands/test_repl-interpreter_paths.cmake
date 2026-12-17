@@ -390,9 +390,13 @@ add_raw_repl_test(interpreter_paths-spec_file_tuple_console_input
 # --- compositional parts ---------------------------------------------------------
 # A part whose since clause runs as a safety formula has no data-game
 # strategy, so the specification runs as a whole: o2 follows the since.
+# Every statement starts at step 0, and a since beside a read back is
+# refused for now (README, Lookback initialization, rule 8): the clause
+# reads one step ahead instead, o2[t+1] from o2[t], and its since asks i2
+# from step 1, so the inputs 1 and 0 are those of steps 1 and 2.
 add_multiline_repl_test(interpreter_paths-compositional_part_without_data_game
 	"o2\\[1\\] := 1\n.*o2\\[2\\] := 0\n"
-	STDIN "run 3 steps (G (F (o1[t]:bv[1] = 1))) && (G((o2[t]:bv[1] = 1) <-> ((o2[t-1]:bv[1] = 0) since (i2[t]:bv[1] = 1)))).\\n1\\n\\n0\\nq\\n"
+	STDIN "run 3 steps (G (F (o1[t]:bv[1] = 1))) && (G((o2[t+1]:bv[1] = 1) <-> ((o2[t]:bv[1] = 0) since (i2[t+1]:bv[1] = 1)))).\\n1\\n\\n0\\nq\\n"
 	FAIL_REGEX "Error|unsat|not executable"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 
