@@ -4717,6 +4717,61 @@ trefs simplify_dnf_clauses(const trefs& clauses) {
 	return out;
 }
 
+// @p fm with each always statement among its top-level conjuncts asked from
+// step @p warm_up on, when its body reads less far back: the body gets the
+// marker `o__warmup[t-warm_up] = 0` of pin_written_warm_ups, a fresh output
+// that holds at every step. The game starts a clause at the deepest lookback
+// it reads (skeleton_clause_start), so the marker starts the statement where
+// the safety route starts it with the same warm-up (transform_to_execution);
+// unlike a tautology on a stream of the body, no normalization folds it. An
+// always statement under a disjunction or a negation keeps its own lookback.
+// @p fm itself when nothing changes.
+template <NodeType node>
+static tref always_statements_from_warm_up(tref fm, const int_t warm_up) {
+	using tau = tree<node>;
+	if (warm_up <= 0) return fm;
+	auto peel = [](tref n) {
+		while (tau::get(n).child_is(tau::wff_parenthesis))
+			n = tau::get(n)[0].first();
+		return n;
+	};
+	// the top-level conjuncts, in order, with no frame per link
+	trefs conjs;
+	for (trefs todo{ fm }; !todo.empty(); ) {
+		tref n = peel(todo.back());
+		todo.pop_back();
+		if (const auto& t = tau::get(n); t.child_is(tau::wff_and)) {
+			todo.push_back(t[0].second());
+			todo.push_back(t[0].first());
+		} else conjs.push_back(n);
+	}
+	// New nodes are built raw, as pin_written_warm_ups builds them: a
+	// construction hook could fold a literal of a statement still to be
+	// read.
+	use_hooks_guard<node> hooks_off(false);
+	bool changed = false;
+	for (tref& c : conjs) {
+		const auto& t = tau::get(c);
+		if (!t.child_is(tau::wff_always)) continue;
+		tref body = t[0].first();
+		// a lag on a program-set stream starts no clause later
+		// (body_max_lookback)
+		trefs io_vars;
+		for (tref v : tau::get(body).select_top(
+			is_child<node, tau::io_var>))
+			if (!is_program_set_stream(get_var_name<node>(v)))
+				io_vars.push_back(v);
+		if (get_max_shift<node>(io_vars) >= warm_up) continue;
+		tref marker = tau::build_bf_eq_0(build_out_var_at_t_minus<node>(
+			"o__warmup", static_cast<size_t>(warm_up),
+			get_ba_type_id<node>(bool_carrier_type<node>()),
+			relative_time_variable<node>(body)));
+		c = tau::build_wff_always(tau::build_wff_and(body, marker));
+		changed = true;
+	}
+	return changed ? tau::build_wff_and(conjs) : fm;
+}
+
 /** @internal @copydoc is_tau_formula_sat @endinternal */
 template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
@@ -4875,7 +4930,13 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		auto _s = r.open("ltl_realizability");
 		LOG_DEBUG << "Sat decided as LTL(ABA) realizability (ltlsynt "
 			"game): " << LOG_FM(fm);
-		auto realizable = is_ltl_aba_realizable<node>(fm, start_time, output);
+		// The always statements are asked from the warm-up of the clause
+		// fm is a part of, as the safety route asks them: without it the
+		// game starts them earlier, where a fixed read of the clause can
+		// conflict with them although they hold from the warm-up on.
+		auto realizable = is_ltl_aba_realizable<node>(
+			always_statements_from_warm_up<node>(fm, clause_aw_warm_up),
+			start_time, output);
 		// Only a game that could not run at all (no ltlsynt, or a build
 		// that starts no programs: code::not_found) falls back: any other
 		// error of the game (a limit, a failed or distrusted ltlsynt) stands.
