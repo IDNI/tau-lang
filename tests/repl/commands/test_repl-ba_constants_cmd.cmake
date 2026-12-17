@@ -868,6 +868,24 @@ add_multiline_repl_test(ba_sbf-charvar_toggle_rereads ": T.*set charvar off.*: F
 	"set charvar off"
 	"normalize {xy}:sbf = {x}:sbf & {y}:sbf")
 
+# sbf: a chain of one operator is read in time about linear in its length.
+# The parser once kept every bracketing of the chain, and 512 operands took
+# minutes; the time limit catches that.
+set(_sbf_union "v1")
+foreach(_i RANGE 2 512)
+	string(APPEND _sbf_union "|v${_i}")
+endforeach()
+add_repl_test(ba_sbf-long_disjunction
+	"n {v512}:sbf & {${_sbf_union}}:sbf = {v512}:sbf" "%1: T"
+	FAIL_REGEX "%[0-9]+: F" NO_TRACE TIMEOUT 25)
+
+# The control: the precedence of the operators, and a bare digit before a
+# juxtaposition, which takes the nearest operator before it into the product
+# (a|0b is (a|0)b, and a|b|00c is (a|((b|0)0))c), keep their values.
+add_repl_test(ba_sbf-operator_precedence_kept
+	"n {a|b&c^d e}:sbf = {a | ((b & c) ^ (d & e))}:sbf && {a|0b}:sbf = {a & b}:sbf && {a^b|0c}:sbf = {a ^ (b & c)}:sbf && {a|1b}:sbf = {b}:sbf && {a b|1c}:sbf = {a & c}:sbf && {a|b|00c}:sbf = {a & c}:sbf"
+	"%1: T" FAIL_REGEX "%[0-9]+: F" NO_TRACE)
+
 # Intern distinct names in small disjunctions to keep every BDD small.
 # The next variable and the first denote different Boolean functions.
 set(_sbf_seed)
