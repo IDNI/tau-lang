@@ -148,6 +148,15 @@ struct ba_constants {
 	);
 
 	/**
+	 * @brief Parse a bare stream value (an input written without braces).
+	 *
+	 * As get(), but through the owner's `parse_value` when it declares one
+	 * (bv reads a bare `1` as all ones, as a formula does).
+	 */
+	static result<typename node::constant_with_type> get_value(
+		const std::string& value_source, tref type_tree);
+
+	/**
 	 * @brief Parse the value of an input stream of type @p type_tree.
 	 *
 	 * Takes the bare value (`3`) and the constant as a spec writes it

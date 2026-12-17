@@ -185,9 +185,9 @@ TEST_SUITE("adt integration") {
 		// stand-in for the demo's Segment (bv[8] tag + sbf member): two
 		// DIFFERENT algebras riding one physical stream, distributed to
 		// differently-typed member vars and collected back. Note the
-		// emitted bv leaves use bv's canonical DECIMAL print ("1", "254"),
-		// not the input's #b spelling (verified live against
-		// ./build-Debug/tau -X before pinning).
+		// emitted bv leaves use bv's DECIMAL print ("254"), not the input's
+		// #b spelling, and write the number one braced ("{ 1 }"), as a bare
+		// 1 reads back as all ones.
 		io_context<node_t> ctx;
 		tref parsed = tau::get(
 			"type Rec = {tag: bv[8], a: sbf}. "
@@ -208,7 +208,7 @@ TEST_SUITE("adt integration") {
 		CHECK( maybe_i.has_value() );
 		auto o_values = o->get_values();
 		REQUIRE( o_values.size() == 2 );
-		CHECK( o_values[0] == "{ tag: \"1\", a: \"1\" }" );
+		CHECK( o_values[0] == "{ tag: \"{ 1 }\", a: \"1\" }" );
 		CHECK( o_values[1] == "{ tag: \"254\", a: \"0\" }" );
 	}
 

@@ -1242,8 +1242,44 @@ TEST_SUITE("Tau API - string - step error paths") {
 			inputs[stream_at{ "ibv_braced", 0 }] = v;
 			auto r = tau_api::step(maybe_i.value(), inputs);
 			REQUIRE( r.has_value() );
-			CHECK( r.value()[stream_at{ "obv_braced", 0 }] == "1" );
+			CHECK( r.value()[stream_at{ "obv_braced", 0 }] == "{ 1 }" );
 		}
+	}
+
+	// A bare 1 is all ones, as in a formula, and a step writes each value
+	// so that an input reads it back as the same value.
+	TEST_CASE("step reads a bare bv 1 as all ones and writes values that "
+		"read back")
+	{
+		auto echo = [](const std::string& spec, const std::string& v) {
+			auto maybe_i = tau_api::get_interpreter(spec);
+			REQUIRE( maybe_i.has_value() );
+			std::map<stream_at, std::string> inputs;
+			inputs[stream_at{ "ibv_echo", 0 }] = v;
+			auto r = tau_api::step(maybe_i.value(), inputs);
+			REQUIRE( r.has_value() );
+			return r.value()[stream_at{ "obv_echo", 0 }];
+		};
+		const std::string bv4 = "G(obv_echo[t]:bv[4] = ibv_echo[t]:bv[4]).";
+		CHECK( echo(bv4, "1") == "15" );
+		CHECK( echo(bv4, echo(bv4, "1")) == "15" );
+		CHECK( echo(bv4, "{1}") == "{ 1 }" );
+		CHECK( echo(bv4, echo(bv4, "{1}")) == "{ 1 }" );
+		CHECK( echo(bv4, "#x1") == "{ 1 }" );
+		// any other number keeps its reading
+		CHECK( echo(bv4, "5") == "5" );
+		CHECK( echo(bv4, "0") == "0" );
+	}
+
+	TEST_CASE("step reads and writes the bv[1] value 1 bare") {
+		auto maybe_i = tau_api::get_interpreter(
+			"G(obv1_echo[t]:bv[1] = ibv1_echo[t]:bv[1]).");
+		REQUIRE( maybe_i.has_value() );
+		std::map<stream_at, std::string> inputs;
+		inputs[stream_at{ "ibv1_echo", 0 }] = "1";
+		auto r = tau_api::step(maybe_i.value(), inputs);
+		REQUIRE( r.has_value() );
+		CHECK( r.value()[stream_at{ "obv1_echo", 0 }] == "1" );
 	}
 
 	TEST_CASE("step rejects a braced input value of another type") {

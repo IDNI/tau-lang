@@ -123,6 +123,19 @@ result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& sr
 
 template<typename...BAs>
 requires BAsPack<BAs...>
+result<typename node<BAs...>::constant_with_type> parse_bv_value(
+	const std::string& src, tref type_tree)
+{
+	if (canonical_bv_literal(src) != "1")
+		return parse_bv<BAs...>(src, type_tree);
+	result<typename node<BAs...>::constant_with_type> r;
+	TAU_TRY(size_t bv_size, get_bv_size<node<BAs...>>(type_tree));
+	return r.with_value(typename node<BAs...>::constant_with_type{
+		make_bitvector_top_elem(bv_size), type_tree });
+}
+
+template<typename...BAs>
+requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv_spelling(
 		const std::string& src, const std::string& normalized,
 		tref type_tree) {

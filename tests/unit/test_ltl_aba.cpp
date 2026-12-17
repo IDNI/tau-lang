@@ -5387,7 +5387,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		REQUIRE(ran.has_value());
 		auto vals = o1->get_values();
 		REQUIRE(!vals.empty());
-		CHECK(matches_to_any_of(vals[0], strings{"1"}));
+		CHECK(matches_to_any_of(vals[0], strings{"{ 1 }"}));
 	}
 
 } // TEST_SUITE("Positional atoms: executed safety path")

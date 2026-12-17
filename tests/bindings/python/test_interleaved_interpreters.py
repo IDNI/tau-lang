@@ -86,7 +86,7 @@ def fresh_pair(rule, inputs):
 def case_fresh_instances():
 	x, y = fresh_pair(DET_RULE, {"i1": ["100"], "i2": ["50"]})
 	assert x == y, (x, y)
-	assert x.get("o2") == "1", x
+	assert x.get("o2") == "{ 1 }", x
 
 
 def case_o5_user_policy():

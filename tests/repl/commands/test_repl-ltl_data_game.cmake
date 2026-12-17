@@ -26,14 +26,14 @@ set(DG_FORMULA_SPEC "(always (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)) && (s
 # an equality gives its streams the four values of the type as codes, and o2
 # stays above i2 unless i2 is 3.
 add_data_game_run_test(widened_bv_values_run
-	"set bv-widening on\\nrun 5 steps ${DG_WIDENED_SPEC}.\\n1\\n2\\n0\\n1\\n0\\n2\\nq\\n"
+	"set bv-widening on\\nrun 5 steps ${DG_WIDENED_SPEC}.\\n{1}\\n2\\n0\\n{1}\\n0\\n2\\nq\\n"
 	"o2\\[0\\] := 3\n.*o2\\[1\\] := 2\n.*o2\\[2\\] := 2\n.*o2\\[3\\] := 2\n.*o2\\[4\\] := 3"
 	"unrealizable|no strategy|not executable")
 
 # the retired ltl-mealy-max-states has no effect on a run: the same game, played
 # through its Mealy view, gives the same plays
 add_data_game_run_test(widened_bv_values_without_mealy_view
-	"set bv-widening on\\nset ltl-mealy-max-states 0\\nrun 3 steps ${DG_WIDENED_SPEC}.\\n1\\n2\\n0\\n1\\n0\\n2\\nq\\n"
+	"set bv-widening on\\nset ltl-mealy-max-states 0\\nrun 3 steps ${DG_WIDENED_SPEC}.\\n{1}\\n2\\n0\\n{1}\\n0\\n2\\nq\\n"
 	"o2\\[0\\] := 3\n.*o2\\[1\\] := 2\n.*o2\\[2\\] := 3"
 	"unrealizable|no strategy|not executable")
 
@@ -54,13 +54,13 @@ add_multiline_repl_test(ltl_data_game-widened_values_cache_and_reset
 # goal at step 0 with a value other than 0 and i1.
 add_data_game_run_test(widened_equalities_take_values
 	"set bv-widening on\\nrun 3 steps (always o1[t]:bv[2] != o1[t-1]:bv[2]) && (sometimes (o2[t]:bv[2] != i1[t]:bv[2] && o2[t]:bv[2] != {0}:bv[2])).\\n2\\nq\\n"
-	"o1\\[0\\] := 0\n.*o2\\[0\\] := 1\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 0"
+	"o1\\[0\\] := 0\n.*o2\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 0"
 	"unrealizable|no strategy|not executable")
 
 # a widened bv[5] has more elements than a value code holds: its streams,
 # each read alone against constants, take class codes
 add_data_game_run_test(widened_bv5_class_codes
-	"set bv-widening on\\nrun 4 steps (sometimes o1[t]:bv[5] > {20}:bv[5]) && (always (i1[t]:bv[5] < {3}:bv[5] -> o2[t]:bv[5] > {7}:bv[5])).\\n1\\n9\\n2\\n30\\nq\\n"
+	"set bv-widening on\\nrun 4 steps (sometimes o1[t]:bv[5] > {20}:bv[5]) && (always (i1[t]:bv[5] < {3}:bv[5] -> o2[t]:bv[5] > {7}:bv[5])).\\n{1}\\n9\\n2\\n30\\nq\\n"
 	"o1\\[0\\] := 21\n.*o2\\[0\\] := 8\n.*o2\\[2\\] := 8"
 	"unrealizable|no strategy|not executable")
 
@@ -76,7 +76,7 @@ add_repl_test(ltl_data_game-widened_variable_shift_keeps_its_width
 
 # The bits of a modular type: shifts, min and max are circuits too.
 add_data_game_run_test(bv_shift_min_max
-	"run 2 steps (sometimes ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && (o2[t]:bv[4] >> {1}:bv[4]) = {1}:bv[4] && min(o3[t]:bv[4], i1[t]:bv[4]) = {0}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4])) && (always o5[t]:bv[4] = o5[t-1]:bv[4]).\\n1\\nq\\n"
+	"run 2 steps (sometimes ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && (o2[t]:bv[4] >> {1}:bv[4]) = {1}:bv[4] && min(o3[t]:bv[4], i1[t]:bv[4]) = {0}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4])) && (always o5[t]:bv[4] = o5[t-1]:bv[4]).\\n{1}\\nq\\n"
 	"o1\\[0\\] := (4|12)\n.*o2\\[0\\] := [23]\n.*o3\\[0\\] := 0\n.*o4\\[0\\] := 15"
 	"unrealizable|no strategy|not executable")
 
@@ -108,7 +108,7 @@ add_repl_test(ltl_data_game-closed_regions_unrealizable_run
 # until must hold, so each step keeps o2 < i1 or o3 = 0. The control above
 # keeps its unrealizable answer.
 add_data_game_run_test(closed_regions_realizable_run
-	"run 4 steps ${_closed_until} || G(F(i1[t]:bv[2] = {0}:bv[2])).\\n3\\n2\\n3\\n1\\nq\\n"
+	"run 4 steps ${_closed_until} || G(F(i1[t]:bv[2] = {0}:bv[2])).\\n3\\n2\\n3\\n{1}\\nq\\n"
 	"o2\\[0\\] := .*o3\\[0\\] := .*o2\\[3\\] := .*o3\\[3\\] := "
 	"unrealizable|no strategy|not executable|nternal error|UNKNOWN"
 	bv ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
@@ -162,7 +162,7 @@ add_repl_test(ltl_data_game-formula_regions_decide
 # bv[2] streams carry value codes.
 add_data_game_run_test(revision_starts_from_value_codes
 	"set bv-widening on\\nrun 8 steps (always u[t] = i1[t] && o1[t]:bv[2] != o1[t-1]:bv[2]) && (sometimes o2[t]:bv[2] > {1}:bv[2]).\\nF.\\nF.\\nalways o1[t]:bv[2] > {0}:bv[2].\\nF.\\nF.\\nF.\\nq\\n"
-	"o1\\[3\\] := 2\n.*Updated specification[^\n]*\n.*o1\\[4\\] := 1\n.*o1\\[5\\] := 2\n.*o1\\[6\\] := 1"
+	"o1\\[3\\] := 2\n.*Updated specification[^\n]*\n.*o1\\[4\\] := \\{ 1 \\}\n.*o1\\[5\\] := 2\n.*o1\\[6\\] := \\{ 1 \\}"
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
 # values played, and o2 stays below the last i1 (at step 3 the value the
@@ -230,9 +230,9 @@ add_multiline_repl_test(ltl_data_game-qlt_free_output_is_a_point_in_the_view
 # specification keeps: the 20 steps the run prints, with the input renamed to
 # an output, satisfy the specification (sat of the printed trace).
 add_multiline_repl_test(ltl_data_game-bv_free_output_keeps_the_spec
-	"o1\\[0\\] := 1\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 5\n.*o2\\[1\\] := 6\n.*o1\\[2\\] := 2\n.*o2\\[2\\] := 0\n.*o1\\[3\\] := 6\n.*o2\\[3\\] := 7\n.*o1\\[4\\] := 3\n.*o2\\[4\\] := 0\n.*o1\\[5\\] := 7\n.*o2\\[5\\] := 0\n.*o1\\[6\\] := 0\n.*o2\\[6\\] := 0\n.*o1\\[7\\] := 5\n.*o2\\[7\\] := 6\n.*o1\\[8\\] := 4\n.*o2\\[8\\] := 0\n.*o1\\[9\\] := 6\n.*o2\\[9\\] := 7\n.*o1\\[10\\] := 1\n.*o2\\[10\\] := 0\n.*o1\\[11\\] := 7\n.*o2\\[11\\] := 0\n.*o1\\[12\\] := 2\n.*o2\\[12\\] := 0\n.*o1\\[13\\] := 5\n.*o2\\[13\\] := 6\n.*o1\\[14\\] := 0\n.*o2\\[14\\] := 0\n.*o1\\[15\\] := 6\n.*o2\\[15\\] := 7\n.*o1\\[16\\] := 3\n.*o2\\[16\\] := 0\n.*o1\\[17\\] := 7\n.*o2\\[17\\] := 0\n.*o1\\[18\\] := 4\n.*o2\\[18\\] := 0\n.*o1\\[19\\] := 5\n.*o2\\[19\\] := 6\n.*%1: T\n"
+	"o1\\[0\\] := \\{ 1 \\}\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 5\n.*o2\\[1\\] := 6\n.*o1\\[2\\] := 2\n.*o2\\[2\\] := 0\n.*o1\\[3\\] := 6\n.*o2\\[3\\] := 7\n.*o1\\[4\\] := 3\n.*o2\\[4\\] := 0\n.*o1\\[5\\] := 7\n.*o2\\[5\\] := 0\n.*o1\\[6\\] := 0\n.*o2\\[6\\] := 0\n.*o1\\[7\\] := 5\n.*o2\\[7\\] := 6\n.*o1\\[8\\] := 4\n.*o2\\[8\\] := 0\n.*o1\\[9\\] := 6\n.*o2\\[9\\] := 7\n.*o1\\[10\\] := \\{ 1 \\}\n.*o2\\[10\\] := 0\n.*o1\\[11\\] := 7\n.*o2\\[11\\] := 0\n.*o1\\[12\\] := 2\n.*o2\\[12\\] := 0\n.*o1\\[13\\] := 5\n.*o2\\[13\\] := 6\n.*o1\\[14\\] := 0\n.*o2\\[14\\] := 0\n.*o1\\[15\\] := 6\n.*o2\\[15\\] := 7\n.*o1\\[16\\] := 3\n.*o2\\[16\\] := 0\n.*o1\\[17\\] := 7\n.*o2\\[17\\] := 0\n.*o1\\[18\\] := 4\n.*o2\\[18\\] := 0\n.*o1\\[19\\] := 5\n.*o2\\[19\\] := 6\n.*%1: T\n"
 	FAIL_REGEX "%1: F|has no edge|has no outputs|no solvable|No valid witness|not executable|:= bot"
-	STDIN "run 20 steps G(F(o1[t]:bv[3] = i1[t]:bv[3])) && G(i1[t]:bv[3] > {4}:bv[3] -> o2[t]:bv[3] = i1[t]:bv[3] + {1}:bv[3]).\\n1\\n5\\n2\\n6\\n3\\n7\\n0\\n5\\n4\\n6\\n1\\n7\\n2\\n5\\n0\\n6\\n3\\n7\\n4\\n5\\nsat G(F(o1[t]:bv[3] = o9[t]:bv[3])) && G(o9[t]:bv[3] > {4}:bv[3] -> o2[t]:bv[3] = o9[t]:bv[3] + {1}:bv[3]) && o9[0]:bv[3] = {1}:bv[3] && o1[0]:bv[3] = {1}:bv[3] && o2[0]:bv[3] = {0}:bv[3] && o9[1]:bv[3] = {5}:bv[3] && o1[1]:bv[3] = {5}:bv[3] && o2[1]:bv[3] = {6}:bv[3] && o9[2]:bv[3] = {2}:bv[3] && o1[2]:bv[3] = {2}:bv[3] && o2[2]:bv[3] = {0}:bv[3] && o9[3]:bv[3] = {6}:bv[3] && o1[3]:bv[3] = {6}:bv[3] && o2[3]:bv[3] = {7}:bv[3] && o9[4]:bv[3] = {3}:bv[3] && o1[4]:bv[3] = {3}:bv[3] && o2[4]:bv[3] = {0}:bv[3] && o9[5]:bv[3] = {7}:bv[3] && o1[5]:bv[3] = {7}:bv[3] && o2[5]:bv[3] = {0}:bv[3] && o9[6]:bv[3] = {0}:bv[3] && o1[6]:bv[3] = {0}:bv[3] && o2[6]:bv[3] = {0}:bv[3] && o9[7]:bv[3] = {5}:bv[3] && o1[7]:bv[3] = {5}:bv[3] && o2[7]:bv[3] = {6}:bv[3] && o9[8]:bv[3] = {4}:bv[3] && o1[8]:bv[3] = {4}:bv[3] && o2[8]:bv[3] = {0}:bv[3] && o9[9]:bv[3] = {6}:bv[3] && o1[9]:bv[3] = {6}:bv[3] && o2[9]:bv[3] = {7}:bv[3] && o9[10]:bv[3] = {1}:bv[3] && o1[10]:bv[3] = {1}:bv[3] && o2[10]:bv[3] = {0}:bv[3] && o9[11]:bv[3] = {7}:bv[3] && o1[11]:bv[3] = {7}:bv[3] && o2[11]:bv[3] = {0}:bv[3] && o9[12]:bv[3] = {2}:bv[3] && o1[12]:bv[3] = {2}:bv[3] && o2[12]:bv[3] = {0}:bv[3] && o9[13]:bv[3] = {5}:bv[3] && o1[13]:bv[3] = {5}:bv[3] && o2[13]:bv[3] = {6}:bv[3] && o9[14]:bv[3] = {0}:bv[3] && o1[14]:bv[3] = {0}:bv[3] && o2[14]:bv[3] = {0}:bv[3] && o9[15]:bv[3] = {6}:bv[3] && o1[15]:bv[3] = {6}:bv[3] && o2[15]:bv[3] = {7}:bv[3] && o9[16]:bv[3] = {3}:bv[3] && o1[16]:bv[3] = {3}:bv[3] && o2[16]:bv[3] = {0}:bv[3] && o9[17]:bv[3] = {7}:bv[3] && o1[17]:bv[3] = {7}:bv[3] && o2[17]:bv[3] = {0}:bv[3] && o9[18]:bv[3] = {4}:bv[3] && o1[18]:bv[3] = {4}:bv[3] && o2[18]:bv[3] = {0}:bv[3] && o9[19]:bv[3] = {5}:bv[3] && o1[19]:bv[3] = {5}:bv[3] && o2[19]:bv[3] = {6}:bv[3].\\nq\\n"
+	STDIN "run 20 steps G(F(o1[t]:bv[3] = i1[t]:bv[3])) && G(i1[t]:bv[3] > {4}:bv[3] -> o2[t]:bv[3] = i1[t]:bv[3] + {1}:bv[3]).\\n{1}\\n5\\n2\\n6\\n3\\n7\\n0\\n5\\n4\\n6\\n{1}\\n7\\n2\\n5\\n0\\n6\\n3\\n7\\n4\\n5\\nsat G(F(o1[t]:bv[3] = o9[t]:bv[3])) && G(o9[t]:bv[3] > {4}:bv[3] -> o2[t]:bv[3] = o9[t]:bv[3] + {1}:bv[3]) && o9[0]:bv[3] = {1}:bv[3] && o1[0]:bv[3] = {1}:bv[3] && o2[0]:bv[3] = {0}:bv[3] && o9[1]:bv[3] = {5}:bv[3] && o1[1]:bv[3] = {5}:bv[3] && o2[1]:bv[3] = {6}:bv[3] && o9[2]:bv[3] = {2}:bv[3] && o1[2]:bv[3] = {2}:bv[3] && o2[2]:bv[3] = {0}:bv[3] && o9[3]:bv[3] = {6}:bv[3] && o1[3]:bv[3] = {6}:bv[3] && o2[3]:bv[3] = {7}:bv[3] && o9[4]:bv[3] = {3}:bv[3] && o1[4]:bv[3] = {3}:bv[3] && o2[4]:bv[3] = {0}:bv[3] && o9[5]:bv[3] = {7}:bv[3] && o1[5]:bv[3] = {7}:bv[3] && o2[5]:bv[3] = {0}:bv[3] && o9[6]:bv[3] = {0}:bv[3] && o1[6]:bv[3] = {0}:bv[3] && o2[6]:bv[3] = {0}:bv[3] && o9[7]:bv[3] = {5}:bv[3] && o1[7]:bv[3] = {5}:bv[3] && o2[7]:bv[3] = {6}:bv[3] && o9[8]:bv[3] = {4}:bv[3] && o1[8]:bv[3] = {4}:bv[3] && o2[8]:bv[3] = {0}:bv[3] && o9[9]:bv[3] = {6}:bv[3] && o1[9]:bv[3] = {6}:bv[3] && o2[9]:bv[3] = {7}:bv[3] && o9[10]:bv[3] = {1}:bv[3] && o1[10]:bv[3] = {1}:bv[3] && o2[10]:bv[3] = {0}:bv[3] && o9[11]:bv[3] = {7}:bv[3] && o1[11]:bv[3] = {7}:bv[3] && o2[11]:bv[3] = {0}:bv[3] && o9[12]:bv[3] = {2}:bv[3] && o1[12]:bv[3] = {2}:bv[3] && o2[12]:bv[3] = {0}:bv[3] && o9[13]:bv[3] = {5}:bv[3] && o1[13]:bv[3] = {5}:bv[3] && o2[13]:bv[3] = {6}:bv[3] && o9[14]:bv[3] = {0}:bv[3] && o1[14]:bv[3] = {0}:bv[3] && o2[14]:bv[3] = {0}:bv[3] && o9[15]:bv[3] = {6}:bv[3] && o1[15]:bv[3] = {6}:bv[3] && o2[15]:bv[3] = {7}:bv[3] && o9[16]:bv[3] = {3}:bv[3] && o1[16]:bv[3] = {3}:bv[3] && o2[16]:bv[3] = {0}:bv[3] && o9[17]:bv[3] = {7}:bv[3] && o1[17]:bv[3] = {7}:bv[3] && o2[17]:bv[3] = {0}:bv[3] && o9[18]:bv[3] = {4}:bv[3] && o1[18]:bv[3] = {4}:bv[3] && o2[18]:bv[3] = {0}:bv[3] && o9[19]:bv[3] = {5}:bv[3] && o1[19]:bv[3] = {5}:bv[3] && o2[19]:bv[3] = {6}:bv[3].\\nq\\n"
 	REQUIRES ltlsynt)
 
 # Two distinct atoms of one stream stay two letters of the game: the game is

@@ -64,7 +64,7 @@ strings run_spec(const std::string& spec_src, bool on) {
 	defelim_config c(on);
 	auto spec = spec_or_fail(spec_src.c_str());
 	io_context<node_t> ctx;
-	strings i1_values = { "1", "5", "2", "7" };
+	strings i1_values = { "{ 1 }", "5", "2", "7" };
 	ctx.add_input("i1", bv_type_id<node_t>(8),
 		std::make_shared<vector_input_stream>(i1_values));
 	auto o2 = std::make_shared<vector_output_stream>();
@@ -254,6 +254,6 @@ TEST_SUITE("bv definitional elimination") {
 	TEST_CASE("a run with a computed value read by a guard: same outputs") {
 		const char* spec = "(o1[t]:bv[8] = i1[t]:bv[8] + { 1 }:bv[8]) && ((o1[t]:bv[8] > { 3 }:bv[8]) ? (o2[t]:bv[8] = { 1 }:bv[8]) : (o2[t]:bv[8] = { 0 }:bv[8])).";
 		CHECK(run_spec(spec, false) == run_spec(spec, true));
-		CHECK(run_spec(spec, true) == strings{ "0", "1", "0", "1" });
+		CHECK(run_spec(spec, true) == strings{ "0", "{ 1 }", "0", "{ 1 }" });
 	}
 }
