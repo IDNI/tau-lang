@@ -3,7 +3,8 @@
 // The data game over formula regions, when the normalizer leaves a
 // quantifier standing and the streams have several types of one owner that
 // decides closed formulas over its types together: the game is played
-// again on regions that keep their quantifiers, and decided by that owner.
+// again on regions that keep their quantifiers, and decided by that owner,
+// group by group when streams of other owners sit beside its own.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -88,6 +89,13 @@ const std::string until_spec = "G((o3[t]:bv[1] = 0) U "
 const std::string until_or_spec = "G((o3[t]:bv[1] = 0) U "
 	"(o2[t]:bv[2] < i1[t]:bv[2])) || G(F(i1[t]:bv[2] = {0}:bv[2])).";
 
+// The two above with o3 of sbf: streams of two owners, no comparison
+// reading both.
+const std::string two_owner_until_spec = "G((o3[t]:sbf = 0) U "
+	"(o2[t]:bv[2] < i1[t]:bv[2])).";
+const std::string two_owner_until_or_spec = "G((o3[t]:sbf = 0) U "
+	"(o2[t]:bv[2] < i1[t]:bv[2])) || G(F(i1[t]:bv[2] = {0}:bv[2])).";
+
 // The until of the first case against an uninterpreted constant instead of
 // i1: o2 = 0 keeps it at every step when c is not 0, and nothing does when
 // c is 0. And one that also needs c < i1, which the environment, keeping i1
@@ -114,7 +122,7 @@ std::optional<bool> condition_at(tref cond, tref value, size_t tid) {
 
 } // namespace
 
-TEST_SUITE("data game: closed regions over one owner") {
+TEST_SUITE("data game: closed regions") {
 
 	// The normalizer leaves `ex b (b < i1)` standing. The streams are of
 	// bv[1] and bv[2], two types of bv, which decides closed formulas over
@@ -166,22 +174,74 @@ TEST_SUITE("data game: closed regions over one owner") {
 	}
 
 	// The until of the first case with o3 of sbf: no one owner holds the
-	// types of the streams, so no owner is asked the closed regions. If
-	// anything decides the game, it is unrealizable.
-	TEST_CASE("streams of two owners take no closed regions"
-		* doctest::skip(!ltlsynt_available()))
+	// types of the streams, but no comparison reads two of them. The
+	// regions keep their quantifiers, and each question is decided group
+	// by group: the parts over bv by bv whole, those over sbf by the
+	// normalizer. The environment keeps i1 at 0, so the game is lost.
+	TEST_CASE("streams of two owners: an unrealizable game is decided "
+		"group by group" * doctest::skip(!ltlsynt_available()))
 	{
-		const auto s = solution_of(spec_main("G((o3[t]:sbf = 0) U "
-			"(o2[t]:bv[2] < i1[t]:bv[2]))."));
+		const auto s = solution_of(spec_main(two_owner_until_spec));
 		const auto types = stream_types(s);
 		REQUIRE(types.contains("o3"));
 		REQUIRE(types.contains("i1"));
 		CHECK(pack_owner_index<node_t>(types.at("o3"))
 			!= pack_owner_index<node_t>(types.at("i1")));
-		CHECK_FALSE(closed_decision_type<node_t>(s.atoms).has_value());
+		CHECK(closed_decision_type<node_t>(s.atoms).has_value());
 		auto v = on_formula_regions(s);
-		if (v.has_value())
-			CHECK(v.value() == data_game_verdict::unrealizable);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::unrealizable);
+	}
+
+	// Control: the same or i1 = 0 infinitely often, won with o2 = 0 and
+	// o3 = 0 at every step, as over bv alone.
+	TEST_CASE("streams of two owners: a realizable game is decided group "
+		"by group" * doctest::skip(!ltlsynt_available()))
+	{
+		auto v = on_formula_regions(two_owner_until_or_spec);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::realizable);
+	}
+
+	// Regions decided group by group give no moves to play: a caller that
+	// needs the strategy gets no win without one, and none played online.
+	TEST_CASE("streams of two owners: a won game gives no closed strategy"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main(two_owner_until_or_spec));
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto v = on_formula_regions(s, &strategy);
+		if (v.has_value()) CHECK(strategy != nullptr);
+		CHECK(dynamic_cast<closed_formula_strategy<node_t>*>(
+			strategy.get()) == nullptr);
+	}
+
+	// The time variable in the offset of a stream has no owner, and is no
+	// variable of the question: a bv question that reads a stream at two
+	// steps is of the group of bv.
+	TEST_CASE("a question reading a stream at two steps is of one group") {
+		using tau = tree<node_t>;
+		tref q = spec_main(
+			"ex x:bv[2] (o2[t]:bv[2] < x && x < o2[t-1]:bv[2]).");
+		REQUIRE(q != nullptr);
+		const auto streams = tau::get(q).select_top(
+			is_child<node_t, tau::io_var>);
+		REQUIRE_FALSE(streams.empty());
+		std::optional<closed_group> g;
+		CHECK(one_closed_group<node_t>(q, &g));
+		CHECK(g == closed_group_of<node_t>(
+			find_ba_type<node_t>(streams.front())));
+	}
+
+	// For the same reason a bv quantifier over streams is one proposition
+	// of the skeleton.
+	TEST_CASE("a bv quantifier over streams is one proposition") {
+		tref q = spec_main(
+			"all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x).");
+		REQUIRE(q != nullptr);
+		tref p = tree<node_t>::get(q).find_top(is_child_quantifier<node_t>);
+		REQUIRE(p != nullptr);
+		CHECK(is_closed_quantified_proposition<node_t>(p));
 	}
 
 	// The closed regions are bounded as the rest of the game, by the limits

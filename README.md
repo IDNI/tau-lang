@@ -1393,12 +1393,17 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    kind of code, or the game is played on formulas.
 
    When the formula regions leave the game undecided (a quantifier stays,
-   say), every stream is of a bitvector type (the widths may differ), and
+   say), some stream is of a bitvector type (the widths may differ), and
    no atom reads an uninterpreted constant, the game is played once more
    on formulas that keep their quantifiers, each region decided whole on
    the bits of its values or by the solver, within the limits of the
    command. Such a region is never normalized or simplified, so its
-   formula can grow with every round of a fixpoint. `run` plays such a
+   formula can grow with every round of a fixpoint. Streams of other
+   types may sit beside the bitvectors when no comparison reads both:
+   each question is then split, every quantifier pushed into the parts
+   over its own types, the parts over bitvectors decided whole as above
+   and the others by the normalizer, and such a game gives no strategy to
+   play. When every stream is a bitvector, `run` plays such a
    game online: each step's outputs are a model the solver gives of the
    region's closed question, decided against the region again before they
    are played. The steps before step 0
