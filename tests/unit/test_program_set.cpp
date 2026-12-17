@@ -242,10 +242,15 @@ TEST_SUITE("program_set refusals") {
 		CHECK( c.selectors.size() == 1 );
 	}
 
-	TEST_CASE("a literal holding a tau constant is refused") {
-		auto r = compile_program_set<node_t>(
+	// A constant of type tau that a literal holds is a closed value, which
+	// the literal compares with a stream as a specification does: the
+	// literal is compiled with the constant kept, not refused (476496f85),
+	// and the constant's own stream o1 is no stream of the set.
+	TEST_CASE("a literal holding a tau constant is compiled, not refused") {
+		auto c = compiled_or_fail(
 			set_of("always o2[t]:tau = { always o1[t]:sbf = 1 }:tau."));
-		CHECK_FALSE( r.has_value() );
+		CHECK( c.input_free );
+		CHECK( contains(text(c.formula), "{ always o1[t]:sbf = 1 }") );
 	}
 
 	TEST_CASE("a literal reading a hidden stream is refused") {
