@@ -398,8 +398,9 @@ TEST_SUITE("Tau API - string - execution") {
 
 	// Every entry point that decides or runs a specification refuses the
 	// same missing samples, whatever polarity it decides: every statement
-	// starts at step 0. A negation or an implication beside a read back is
-	// refused as not supported yet.
+	// starts at step 0. A negation or an implication is read in negation
+	// normal form, where the comparison still reads before step 0: refused
+	// alike, naming the read.
 	TEST_CASE("the warm-ups as written reach every entry point"
 		* doctest::skip(!ltlsynt_available())) {
 		const char* spec = "(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
@@ -413,8 +414,10 @@ TEST_SUITE("Tau API - string - execution") {
 		// Known gap, not the rule's answer: no choice of the missing
 		// samples changes the truth of this implication (whenever its
 		// antecedent holds, o2 is 1 at every step), so the rule decides it,
-		// valid (T). The pass refuses an implication beside a read back
-		// (the commit's "What remains"); expect T once that is decided.
+		// valid (T). Only the sat, unsat and valid commands of the REPL
+		// bound a comparison that reads before step 0 (there it is T); an
+		// entry point of the library refuses it, naming the read. Expect T
+		// here once the library bounds it too.
 		CHECK( !tau_api::valid("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
 			"-> (always o2[t] = 1)").has_value() );
 		CHECK( !tau_api::unrealizable(spec).has_value() );
