@@ -39,7 +39,9 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		std::uint64_t seed = rr_hash(x.nso_rr);
 		if (x.term && x.term->get())
 			idni::hash_combine(seed, tau::get(x.term->get()).hash);
-		idni::hash_combine(seed, static_cast<std::uint64_t>(x.kind));
+		if (x.kind != tau_ba_kind::formula)
+			idni::hash_combine(seed,
+				static_cast<std::uint64_t>(x.kind));
 		return seed;
 	}
 	static constexpr bool atomless = true;

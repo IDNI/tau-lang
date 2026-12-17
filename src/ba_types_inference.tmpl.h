@@ -2295,6 +2295,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	subtree_map<node, tref> transformed;
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
+	// a stream declared here with the type of the sets of programs
+	tref set_stream_declared = nullptr;
 	// Under `overflow off` its width rule types the operand of a cast
 	// (ba_types_inference_off.tmpl.h), and the operand keeps its own width.
 	if (!options.off_state)
@@ -2569,6 +2571,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							// which the registry would keep in the type tree.
 							auto type_id = get_ba_type_id<node>(
 								tau::trim_right_sibling(c));
+							if (is_program_set_type<node>(type_id)
+								&& !set_stream_declared)
+								set_stream_declared = io_var;
 							resolver.insert(canonized_io_var);
 							// An io var has no merge to complete a bare
 							// family from, unlike an atom's cast.
@@ -3614,14 +3619,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	});
 
 	// A set of programs is written as braces around a closed term; no
-	// variable or stream holds one (program_set_type.h), also not a
-	// stream declared and never used, whose type is only in the scope.
-	tref set_var = tau::get(new_n).find_top([](tref t) {
-		return tau::get(t).is(tau::variable)
-			&& is_program_set_type<node>(tau::get(t).get_ba_type()); });
-	if (!set_var) for (const auto& [var, type] : n_global_scope)
-		if (tau::get(var).is(tau::variable)
-			&& is_program_set_type<node>(type)) { set_var = var; break; }
+	// variable or stream holds one (program_set_type.h). A stream is
+	// refused at its declaration, whose head is no variable of the tree:
+	// the scope a later line brings is not searched again.
+	tref set_var = set_stream_declared ? set_stream_declared
+		: tau::get(new_n).find_top([](tref t) {
+			return tau::get(t).is(tau::variable)
+				&& is_program_set_type<node>(
+					tau::get(t).get_ba_type()); });
 	if (set_var) {
 		const std::string msg = std::string(
 			messages::no_variable_holds_a_program_set) + ": "

@@ -642,9 +642,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		{
 			// A set of programs is cast to no other type, and no value
 			// to a set: braces around a closed term of type tau make
-			// one (program_set_type.h). The set type has no name a cast
-			// can spell, so only an operand that holds a set is met.
-			if (tree<node>::get(c).find_top([](tref x) {
+			// one (program_set_type.h). The grammar spells no cast to
+			// the set type, whose name is no type_name terminal, but
+			// a cast tree built otherwise is refused too.
+			if (is_program_set_type<node>(
+					tree<node>::get(c).get_ba_type())
+				|| tree<node>::get(c).find_top([](tref x) {
 				return tree<node>::get(x).is_ba_constant()
 					&& is_program_set_type<node>(
 						get_effective_ba_type<node>(x)); }))

@@ -447,7 +447,11 @@ std::size_t std::hash<idni::tau_lang::tau_ba<BAs...>>::operator()(
 	std::uint64_t seed = rr_hash(f.nso_rr);
 	if (f.term && f.term->get())
 		idni::hash_combine(seed, tree<n>::get(f.term->get()).hash);
-	idni::hash_combine(seed, static_cast<std::uint64_t>(f.kind));
+	// A formula's hash stays as before the sets existed: it orders normal
+	// forms and picks run witnesses.
+	if (f.kind != tau_ba_kind::formula)
+		idni::hash_combine(seed,
+			static_cast<std::uint64_t>(f.kind));
 	return static_cast<size_t>(seed);
 }
 
