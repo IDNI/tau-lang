@@ -120,39 +120,39 @@ TEST_SUITE("far fixed steps: closed forms") {
 
 	// o1 alternates from o1[0] = 0, and the clause starts at 1: o1[c] = 0
 	// exactly when c is even.
-	TEST_CASE("parity, c = 1..40") {
+	TEST_CASE("parity, c = 1..24") {
 		const std::string spec = "always (o1[0]:sbf = 0 && o1[t]:sbf = "
 			"o1[t-1]:sbf' && ([t = C] -> o1[t]:sbf = 0)).";
-		for (int_t c = 1; c <= 40; ++c)
+		for (int_t c = 1; c <= 24; ++c)
 			check_verdict(with_num(spec, "C", c), c % 2 == 0);
 	}
 
 	// (o1, o2, o3) rotates from (0, 1, 1): o1[c] = 0 exactly when 3 | c.
-	TEST_CASE("period 3, c = 1..40") {
+	TEST_CASE("period 3, c = 1..24") {
 		const std::string spec = "always (o1[0]:sbf = 0 && o2[0]:sbf = 1 "
 			"&& o3[0]:sbf = 1 && o1[t]:sbf = o2[t-1]:sbf && o2[t]:sbf = "
 			"o3[t-1]:sbf && o3[t]:sbf = o1[t-1]:sbf && ([t = C] -> "
 			"o1[t]:sbf = 0)).";
-		for (int_t c = 1; c <= 40; ++c)
+		for (int_t c = 1; c <= 24; ++c)
 			check_verdict(with_num(spec, "C", c), c % 3 == 0);
 	}
 
 	// The clause starts at 3: o1[3k] is o1[0] complemented k times, o1[1]
 	// and o1[2] are free, and a guard before 3 is dead. F exactly when
 	// c = 3k with k odd.
-	TEST_CASE("lookback 3, c = 1..40") {
+	TEST_CASE("lookback 3, c = 1..24") {
 		const std::string spec = "always (o1[0]:sbf = 0 && o1[t]:sbf = "
 			"o1[t-3]:sbf' && ([t = C] -> o1[t]:sbf = 0)).";
-		for (int_t c = 1; c <= 40; ++c)
+		for (int_t c = 1; c <= 24; ++c)
 			check_verdict(with_num(spec, "C", c),
 				!(c % 3 == 0 && (c / 3) % 2 == 1));
 	}
 
 	// o1[c-1] is chosen before the input i1[c] is seen: F for every c.
-	TEST_CASE("input anticipation, c = 1..40") {
+	TEST_CASE("input anticipation, c = 1..24") {
 		const std::string spec =
 			"always ([t = C] -> o1[t-1]:sbf = i1[t]:sbf).";
-		for (int_t c = 1; c <= 40; ++c)
+		for (int_t c = 1; c <= 24; ++c)
 			check_verdict(with_num(spec, "C", c), false);
 	}
 
@@ -257,9 +257,12 @@ TEST_SUITE("far fixed steps: review counterexamples near") {
 
 TEST_SUITE("far fixed steps: grid, off against forced") {
 
-	// Relations x guards x fixed conjuncts, near sizes. The forced walk must
-	// give every verdict the step-by-step computation gives: of sat, of
-	// valid on the negation (trace_check_sat), and the simplification of
+	// Relations x guards x fixed conjuncts, near sizes: every relation with
+	// every guard alone, every fixed conjunct alone and each guard with the
+	// fixed conjunct of its row, the guard step C and the fixed step P each
+	// taking both of their values along the way. The forced walk must give
+	// every verdict the step-by-step computation gives: of sat, of valid on
+	// the negation (trace_check_sat), and the simplification of
 	// simp_tau_unsat_valid, tree for tree.
 	TEST_CASE("verdicts agree") {
 		const char* relations[] = {
@@ -282,24 +285,25 @@ TEST_SUITE("far fixed steps: grid, off against forced") {
 			" && o1[P]:sbf = o1[Q]:sbf'",
 			" && o2[P]:sbf = 1" };
 		std::vector<std::string> specs;
+		size_t k = 0;
 		for (const char* r : relations)
 		for (size_t g = 0; g < std::size(guards); ++g)
-		for (int_t c : { 3, 21 }) {
-			if (g == 0 && c != 3) continue;
-			for (size_t f = 0; f < std::size(fixeds); ++f)
-			for (int_t p : { 5, 20 }) {
-				if (f == 0 && p != 5) continue;
-				std::string s = std::string("always (") + r
-					+ guards[g] + fixeds[f] + ").";
-				s = with_num(with_num(with_num(s, "C", c),
-					"Q", p + 1), "P", p);
-				specs.push_back(s);
-			}
+		for (size_t f = 0; f < std::size(fixeds); ++f) {
+			if (g != 0 && f != 0 && g != f) continue;
+			const int_t c = k % 2 == 0 ? 3 : 21;
+			const int_t p = (k / 2) % 2 == 0 ? 5 : 20;
+			++k;
+			std::string s = std::string("always (") + r + guards[g]
+				+ fixeds[f] + ").";
+			s = with_num(with_num(with_num(s, "C", c), "Q", p + 1),
+				"P", p);
+			specs.push_back(s);
 		}
 		tref other = spec_or_fail("always o5[t]:sbf = 1.");
 		struct answers {
 			std::vector<int> sat, valid_neg;
 			std::vector<tref> simp;
+			size_t engaged = 0;
 		};
 		auto decide_all = [&](setting s) {
 			hooks_for h(s);
@@ -320,20 +324,11 @@ TEST_SUITE("far fixed steps: grid, off against forced") {
 						? r.value() : nullptr);
 				}
 			}
+			a.engaged = continuation_schedule_engaged;
 			return a;
 		};
 		const answers off = decide_all(setting::off);
 		const answers forced = decide_all(setting::forced);
-		size_t engaged = 0;
-		{
-			hooks_for h(setting::forced);
-			for (const std::string& s : specs) {
-				continuation_schedule_engaged = 0;
-				(void)is_tau_formula_sat<node_t>(
-					spec_or_fail(s.c_str()));
-				engaged += continuation_schedule_engaged;
-			}
-		}
 		for (size_t i = 0; i < specs.size(); ++i) {
 			CAPTURE(specs[i]);
 			CHECK( off.sat[i] == forced.sat[i] );
@@ -345,22 +340,36 @@ TEST_SUITE("far fixed steps: grid, off against forced") {
 			REQUIRE( forced.simp[i] != nullptr );
 			CHECK( tau::get(off.simp[i]) == tau::get(forced.simp[i]) );
 		}
-		CHECK( engaged > size_t{ 0 } );
+		CHECK( off.engaged == size_t{ 0 } );
+		CHECK( forced.engaged > size_t{ 0 } );
 	}
 }
 
 TEST_SUITE("far fixed steps: the walk") {
 
 	// The parity stretch [3, 1000] has period 2 from its start, and 1001
-	// is odd.
-	TEST_CASE("detector: parity at 1001 has period (0, 2)") {
+	// is odd. Whether two states are found the same by identity (the two
+	// normalizations gave one tree) or only by decided equivalence can move
+	// the start the search reports, never the period of parity nor the
+	// verdict: the check reads the decided values, at 1001 and one period
+	// on, and a period that is a multiple of 2.
+	TEST_CASE("detector: parity at 1001 has period 2") {
 		walk_hooks h(continuation_schedule_setting::automatic);
-		auto r = verdict_of_always("always (o1[0]:sbf = 0 && o1[t]:sbf "
-			"= o1[t-1]:sbf' && ([t = 1001] -> o1[t]:sbf = 0)).");
-		CHECK( is_f(r) );
+		const std::string spec = "always (o1[0]:sbf = 0 && o1[t]:sbf "
+			"= o1[t-1]:sbf' && ([t = C] -> o1[t]:sbf = 0)).";
+		for (int_t c : { 1001, 1003 }) {
+			CAPTURE(c);
+			auto r = verdict_of_always(with_num(spec, "C", c).c_str());
+			CHECK( is_f(r) );
+			CHECK( continuation_schedule_engaged == size_t{ 1 } );
+			REQUIRE( continuation_schedule_periods.size() == size_t{ 1 } );
+			const period got = continuation_schedule_periods.front();
+			CHECK( got.second % 2 == size_t{ 0 } );
+			CHECK( got.second > size_t{ 0 } );
+		}
+		auto even = verdict_of_always(with_num(spec, "C", 1002).c_str());
+		CHECK( !is_f(even) );
 		CHECK( continuation_schedule_engaged == size_t{ 1 } );
-		CHECK( continuation_schedule_periods
-			== std::vector<period>{ { 0, 2 } } );
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV

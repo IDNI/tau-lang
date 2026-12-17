@@ -76,10 +76,14 @@ add_subdirectory(solver)
 # tests/repl/commands/test_repl-definition_cmd.cmake).
 set_tests_properties(test_integration-nso_rr_fixed_point PROPERTIES TIMEOUT 60)
 
-# The verdicts of far fixed steps (the backward walk of the always part).
+# The verdicts of far fixed steps (the backward walk of the always part). It
+# runs well under a minute in a Devel build; the TIMEOUT turns a walk that
+# regresses to the step-by-step run of a far step into a failure, not a hang.
 if(TEST test_integration-far_fixed_steps)
 	set_property(TEST test_integration-far_fixed_steps APPEND PROPERTY
 		LABELS far_fixed)
+	set_tests_properties(test_integration-far_fixed_steps PROPERTIES
+		TIMEOUT 180)
 endif()
 
 include(tau-cross-test-environment)
