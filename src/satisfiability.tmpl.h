@@ -2807,9 +2807,6 @@ inline std::string early_witness_name(size_t n) {
 inline std::string early_local_name(size_t n) {
 	return "_e" + std::to_string(n) + "m";
 }
-inline bool is_early_witness_name(const std::string& name) {
-	return name.size() > 3 && name.starts_with("_e") && name.ends_with("w");
-}
 
 /**
  * @internal
@@ -3325,34 +3322,33 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	trefs io_vars = tau::get(aw).select_top(is_child<node, tau::io_var>);
 	trefs st_io_vars = tau::get(st_flags)
 				.select_top(is_child<node, tau::io_var>);
-	// The rules `_eNw[k] != 0 -> (instances of psi before step k)` of
-	// transform_to_eventual_variables read fixed steps only: they hold at
-	// every step once they hold at one. They are asked once, as a step of
-	// each run below, and left out of the steps of the always part and of
-	// chi_inf, which would otherwise carry every stream they read as a
-	// free variable through each of its steps (a fifth to a third of the
-	// time of the slower cases of test_repl-sat_fixed_future_input). The
-	// fixed steps they read stay in io_vars, so the runs still reach them.
-	tref aw_once = tau::_T();
+	// A clause of the always part that reads fixed steps only, such as an
+	// initial condition of the flag of a time constraint (`_f0[3] = 0`, one
+	// per step up to its numeral) or a rule `_eNw[k] != 0 -> (instances of
+	// psi before step k)` of transform_to_eventual_variables, holds at every
+	// step once it holds at one. Each is asked once, as a step of its own of
+	// each run below, which is_run_satisfiable_by_steps conjoins at its last
+	// fixed step, and is left out of the steps of the always part and of
+	// chi_inf. In every step, each step of a run would read the last fixed
+	// step: the whole run would be conjoined there and decided as one
+	// formula at each step down, quadratic in the numeral of
+	// `sometimes (... && [t = k])`. The fixed steps they read stay in
+	// io_vars, so the runs still reach them.
+	trefs aw_once;
 	{
-		trefs rest, once;
+		trefs rest;
 		for (tref c : get_cnf_wff_clauses<node>(aw)) {
 			const trefs vs = tau::get(c)
 				.select_top(is_child<node, tau::io_var>);
-			bool fixed_only = !vs.empty(), early_rule = false;
-			for (tref v : vs) {
-				if (!is_io_initial<node>(v)) fixed_only = false;
-				else if (is_early_witness_name(
-						get_var_name<node>(v)))
-					early_rule = true;
-			}
-			(fixed_only && early_rule ? once : rest).push_back(c);
+			const bool fixed_only = !vs.empty() && std::all_of(
+				vs.begin(), vs.end(), [](tref v) {
+					return is_io_initial<node>(v); });
+			(fixed_only ? aw_once : rest).push_back(c);
 		}
-		if (!once.empty()) {
-			aw_once = tau::build_wff_and(once);
+		if (!aw_once.empty()) {
 			aw = rest.empty() ? tau::_T() : tau::build_wff_and(rest);
-			LOG_DEBUG << "Early witness rules asked once: "
-				<< LOG_FM(aw_once);
+			LOG_DEBUG << "Clauses over fixed steps asked once: "
+				<< LOG_FM(tau::build_wff_and(aw_once));
 		}
 	}
 
@@ -3451,7 +3447,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 			fm_at_time_point<node>(st_flags, st_io_vars, i));
 		if (!st_step) return rr;
 		goal.push_back(*st_step);
-		goal.push_back(aw_once);
+		goal.insert(goal.end(), aw_once.begin(), aw_once.end());
 		auto sat = rr.merge_take(
 			is_run_satisfiable_by_steps<node>(goal));
 		if (!sat) return rr;
@@ -3534,8 +3530,9 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		anchor = std::max(anchor, get_io_time_point<node>(v));
 	trefs reach(run.begin(), run.begin() + std::clamp<int_t>(
 		anchor - s + 2, 1, (int_t)run.size()));
+	reach.insert(reach.end(), aw_once.begin(), aw_once.end());
+	// last: the search below finds it from the end to put chi_k in its place
 	reach.push_back(chi_inf_anchored);
-	reach.push_back(aw_once);
 	LOG_DEBUG << "Fm to check sat (run up to the anchor and chi_inf): "
 		<< LOG_FM(tau::build_wff_and(reach));
 	auto run_sat = r.merge_take(is_run_satisfiable_by_steps<node>(reach));
