@@ -4084,7 +4084,7 @@ TEST_SUITE("[Adversarial: SBF type]") {
 // ── qlt over order types: decided by the default path ───────────────────────
 //
 // Verdicts of qlt formulas over the order types, the same under ltl-alg A,
-// ltl-alg B and auto: the default path decides them.
+// B, D and auto: the default path decides them.
 // 0 constants: 13 T_3 types; 1 constant: |T_1| = 3.
 TEST_SUITE("[qlt order types: default path verdicts]") {
 
@@ -4134,6 +4134,74 @@ TEST_SUITE("[qlt order types: default path verdicts]") {
         tref fm = spec_main("!(o1[t] = 0 until o1[t] != 0).");
         REQUIRE(fm != nullptr);
         CHECK(realizable(fm));
+    }
+
+    // The verdicts the removed Algorithm D's tests stated, decided by the
+    // default path; the always conjuncts are flattened, as a spec's are.
+    static bool realizable_spec(const char* src) {
+        tref fm = spec_main(src);
+        REQUIRE(fm != nullptr);
+        return realizable(flatten_always_conjuncts<node_t>(fm));
+    }
+
+    TEST_CASE("[ALG-D-22] G(o1[t] > {0}:qlt) is REALIZABLE") {
+        CHECK(realizable_spec("G (o1[t]:qlt > {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-23] F(o1[t] > {0}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec("F (o1[t]:qlt > {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-24] G(o1[t] < {0}:qlt) is REALIZABLE") {
+        CHECK(realizable_spec("G (o1[t]:qlt < {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-25] GF(o1[t] > {0}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec("G F (o1[t]:qlt > {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-26] G(o1[t] > {1/2}:qlt) && G(o1[t] < {0}:qlt) is UNREALIZABLE") {
+        CHECK_FALSE(realizable_spec(
+            "G (o1[t]:qlt > {1/2}:qlt) && G (o1[t]:qlt < {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-28] (o1[t] > {0}:qlt) until (o1[t] < {0}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec(
+            "(o1[t]:qlt > {0}:qlt) until (o1[t]:qlt < {0}:qlt)."));
+    }
+
+    // Not qlt: the same routing decides it.
+    TEST_CASE("[ALG-D-29] G(o1[t]:sbf = 0) is satisfiable") {
+        tref fm = spec_main("G (o1[t]:sbf = 0).");
+        REQUIRE(fm != nullptr);
+        CHECK(sat(fm));
+    }
+
+    TEST_CASE("[ALG-D-30] G(o1[t] > i1[t]) over qlt is REALIZABLE") {
+        CHECK(realizable_spec("G (o1[t]:qlt > i1[t]:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-31] G(o1[t] > i1[t-1]) over qlt is REALIZABLE") {
+        CHECK(realizable_spec("G (o1[t]:qlt > i1[t-1]:qlt)."));
+    }
+
+    // A rule reading the past binds only once that past exists: G(o1[t-1]>0)
+    // is vacuous at t = 0 and enforced from t = 1 on, so the spec is
+    // realizable (output 2 forever).
+    TEST_CASE("[ALG-D-71] G(o1[t-1] > {0}:qlt) && F(o1[t] > {1}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec(
+            "(G (o1[t-1]:qlt > {0}:qlt)) && (F (o1[t]:qlt > {1}:qlt))."));
+    }
+
+    // The other direction: >= admits the lookback value 0 at t = 0.
+    TEST_CASE("[ALG-D-72] G(o1[t-1] >= {0}:qlt) && F(o1[t] > {1}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec(
+            "(G (o1[t-1]:qlt >= {0}:qlt)) && (F (o1[t]:qlt > {1}:qlt))."));
     }
 
 } // TEST_SUITE("[qlt order types: default path verdicts]")
