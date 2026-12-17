@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "api.h"
+#include "backends/bdds/bdd_handle.h"
 #include "ltl_self_check.h"
 #include "aiger_export.h"
 
