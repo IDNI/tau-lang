@@ -749,20 +749,20 @@ NB_MODULE(tau, m) {
 		.def("reset",
 			[](interpreter_t& i) {
 				if (tau_api::released(i)) return released_result();
-				return to_py_result(i.reset());
+				return to_py_result(tau_api::reset_interpreter(i));
 			},
 			"Reset the interpreter to time t=0 (preserving spec / streams / cached_solution).")
 		.def("current_state",
 			[](const interpreter_t& i) {
 				if (tau_api::released(i)) return released_result();
-				return to_py_result(i.current_state());
+				return to_py_result(tau_api::current_state(i));
 			},
 			"Opaque Mealy-state index (0 if no Mealy strategy). "
 			"Returns a result carrying the value and the report.")
 		.def("accumulator_state",
 			[](const interpreter_t& i, const std::string& name) {
 				if (tau_api::released(i)) return released_result();
-				return to_py_result(i.accumulator_state(name));
+				return to_py_result(tau_api::accumulator_state(i, name));
 			},
 			"name"_a,
 			"Read-only observability of a Def 5.7 accumulator by name.")
@@ -788,11 +788,14 @@ NB_MODULE(tau, m) {
 			"Return the cached deterministic Mealy strategy automaton.")
 		.def("boundary_traces",
 			[](const interpreter_t& i, int n, int max_length) {
-				raise_if_released(i);
-				return i.boundary_traces(n, max_length);
+				if (tau_api::released(i)) return released_result();
+				return to_py_result(
+					tau_api::boundary_traces(i, n, max_length));
 			},
 			"n"_a, "max_length"_a = 100,
-			"Extract up to n simple paths from the initial Mealy state, longest first.")
+			"Extract up to n simple paths from the initial Mealy state, longest first. "
+			"Returns a result carrying the paths and the report; a time or memory "
+			"limit stops the search with an error and no value.")
 		.def("commit_realiser",
 			[](interpreter_t& i, const std::string& approval_hash) {
 				raise_if_released(i);

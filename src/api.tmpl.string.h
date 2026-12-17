@@ -972,6 +972,35 @@ std::string api<node>::approval_hash(const interpreter<node>& i) {
 }
 
 template <NodeType node>
+result<void> api<node>::reset_interpreter(interpreter<node>& i) {
+	return with_budget<node>([&] { return i.reset(); });
+}
+
+template <NodeType node>
+result<size_t> api<node>::current_state(const interpreter<node>& i) {
+	return with_budget<node>([&] { return i.current_state(); });
+}
+
+template <NodeType node>
+result<std::string> api<node>::accumulator_state(const interpreter<node>& i,
+	const std::string& name)
+{
+	return with_budget<node>([&] { return i.accumulator_state(name); });
+}
+
+template <NodeType node>
+result<std::vector<std::vector<size_t>>> api<node>::boundary_traces(
+	const interpreter<node>& i, int n, int max_length)
+{
+	return with_budget<node>([&] {
+		result<std::vector<std::vector<size_t>>> r;
+		// the search polls the limits of this command: without one it
+		// would run to the end of an exponential enumeration
+		return r.with_assert_check_value(i.boundary_traces(n, max_length));
+	});
+}
+
+template <NodeType node>
 result<std::string> api<node>::apply_preferences(const std::string& spec,
 	const preference_order& po)
 {
