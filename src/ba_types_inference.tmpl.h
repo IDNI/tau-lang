@@ -1901,6 +1901,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	for (size_t round = 0; round < max_rounds; ++round) {
 		poll_limits();
 		new_round(false);
+		// the first round types what the walk reaches in order; a later one
+		// first propagates among the atoms (off_prelearn)
+		st.prelearn = round > 0;
 		type_scoped_resolver<node> resolver;
 		seeded(resolver);
 		auto syms = symbols;
@@ -3433,6 +3436,94 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (auto it = transformed.find(n); it != transformed.end())
 			child_maps.back().insert_or_assign(n, it->second);
 	};
+
+	// Under `overflow off` a round types an atom only with the variable
+	// types known when the walk reaches it, and a type learned from a later
+	// atom reaches an earlier one only in the next round. A chain of atoms
+	// each needing the width of the next (`a = b + 0 && b = c + 0 && ...`,
+	// the known one last) then takes one round per atom, each a walk of
+	// the whole tree. So, before the walk of a later round, the atoms of the
+	// outermost scope are typed to a fixed point on their own: an atom is
+	// typed again only when a variable it uses has just got a type, which
+	// is what the next rounds would have done one atom at a time. Only the
+	// resolver is changed (as the walk does by typing the same atoms, and
+	// the variables are annotated from it when the walk ends): the result
+	// of a typer is dropped, an error is left to the walk, which reports it
+	// (with variable types known sooner, an ill-typed line may report the
+	// error of an earlier atom than without the pass).
+	auto off_prelearn = [&]() {
+		// the atoms the walk types where the global scope is open, in the
+		// order of the walk: not those under a binder, a definition, a call
+		// or a stream definition, which open scopes of their own
+		trefs atoms;
+		trefs todo{ n };
+		while (!todo.empty()) {
+			poll_limits();
+			tref x = todo.back();
+			todo.pop_back();
+			const auto& xt = tau::get(x);
+			switch (xt.get_type()) {
+			case tau::wff_all: case tau::wff_ex: case tau::rec_relation:
+			case tau::ref: case tau::bf: case tau::ref_arg:
+			case tau::input_def: case tau::output_def:
+				continue;
+			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq:
+			case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
+			case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_lt:
+			case tau::bf_nlt: case tau::bf_interval:
+				if (off_needs_typing<node>(x) && !off_has_capture<node>(x))
+					atoms.push_back(x);
+				continue;
+			default: break;
+			}
+			trefs cs;
+			for (tref c : xt.children()) cs.push_back(c);
+			for (auto c = cs.rbegin(); c != cs.rend(); ++c)
+				todo.push_back(*c);
+		}
+		if (atoms.size() < 2) return;
+		// the atoms using each variable
+		subtree_map<node, std::vector<size_t>> users;
+		for (size_t i = 0; i < atoms.size(); ++i)
+			for (tref v : tau::get(atoms[i]).select_all(
+					is<node, tau::variable>))
+			{
+				auto& us = users[canonize<node>(v)];
+				if (us.empty() || us.back() != i) us.push_back(i);
+			}
+		// What the typers note as failed attempts is the walk's to note.
+		auto noted = take_pending_report();
+		std::vector<size_t> queue(atoms.size());
+		for (size_t i = 0; i < queue.size(); ++i) queue[i] = i;
+		std::vector<char> queued(atoms.size(), 1), done(atoms.size(), 0);
+		// A variable gets a type a few times at most (untyped, a family, a
+		// width), so the queue is short; the cap only guards that.
+		const size_t cap = 8 * atoms.size() + 64;
+		off->log_learned = true;
+		off->learned_keys.clear();
+		for (size_t h = 0; h < queue.size(); ++h) {
+			poll_limits();
+			const size_t i = queue[h];
+			queued[i] = 0;
+			auto ty = make_typer();
+			auto typed = ty.type_atom(atoms[i]);
+			if (!ty.err && typed.second) done[i] = 1;
+			for (tref k : off->learned_keys)
+				if (auto it = users.find(k); it != users.end())
+					for (size_t j : it->second)
+						if (j != i && !done[j] && !queued[j]
+							&& queue.size() < cap)
+						{
+							queued[j] = 1;
+							queue.push_back(j);
+						}
+			off->learned_keys.clear();
+		}
+		off->log_learned = false;
+		(void) take_pending_report();
+		note_pending_report(std::move(noted));
+	};
+	if (off && off->prelearn && !off->final_round && !error) off_prelearn();
 
 	// We visit the tree and return the transformed root if no error happened.
 	// If an error happened we return nullptr.
