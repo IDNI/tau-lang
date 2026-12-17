@@ -72,7 +72,11 @@ struct ltl_algorithm_codec {
 			idni::detail::option_text_of(v, r.report());
 		if (!text) return r;
 		auto alg = ltl_algorithm_name(*text);
-		if (!alg) return option_bad_value(r, "ltl-alg", *text);
+		// the refusal names the words the option takes
+		if (!alg) return r.with_error(code::invalid_argument,
+			parser_strings::messages::option_bad_value,
+			{ { label::name, "ltl-alg" }, { label::value, *text },
+				{ label::expected, "A|B|D|auto" } });
 		return r.with_value(alg->empty() ? std::string("auto") : *alg);
 	}
 };
