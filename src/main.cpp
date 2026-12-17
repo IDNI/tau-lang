@@ -561,6 +561,18 @@ int tau_main(int argc, char** argv) {
 		return error("-e/--evaluate takes the whole input and cannot be "
 			"combined with a specification file or a command");
 
+	// An output option given with an empty value names no path: the
+	// default destination is chosen by leaving the option out, not by a
+	// script whose path variable is empty. The options are read as texts
+	// below, where an empty text means "not given", so it is looked for
+	// among the values the command line gave (-o is the same option).
+	for (const auto& [name, value] : pa.values)
+		if ((name == "output" || name == "output-dir")
+			&& std::holds_alternative<std::string>(value)
+			&& std::get<std::string>(value).empty())
+			return error("--" + name + " is given an empty path; "
+				"leave the option out for the default output");
+
 	if (cmd == "gen" || cmd == "codegen") {
 		if (files.empty())
 			return error("Usage: tau " + cmd + " <spec.tau>... [-o out_dir]");
