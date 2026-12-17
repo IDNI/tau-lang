@@ -522,9 +522,16 @@ requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::derived_relative(const tt& command,
 	tref result) const
 {
-	// a verdict means the same at every step
-	if (!result || tau::get(result).equals_T()
-		|| tau::get(result).equals_F())
+	if (!result) return false;
+	// The verdict a decision stored was decided from step 0 already.
+	// Another command's T or F is a formula folded: one that reads ahead
+	// or back may fold to F where the start at step 0 rejects it.
+	if (const auto kind = command | tt::nt; (kind == tau::sat_cmd
+		|| kind == tau::unsat_cmd || kind == tau::valid_cmd
+		|| kind == tau::realizable_cmd
+		|| kind == tau::unrealizable_cmd)
+		&& (tau::get(result).equals_T()
+			|| tau::get(result).equals_F()))
 		return false;
 	if (reads_relative(result) || reads_relative(command.value())
 		|| reads_relative(cmd_before_shift_))
@@ -2342,6 +2349,19 @@ inline bool parse_tree_holds(tref n, size_t nt) {
 	return false;
 }
 
+/// The innermost node of the kind @p nt in the parse tree @p n whose source
+/// span holds the span [@p b, @p e), or nullptr.
+inline tref parse_tree_enclosing(tref n, size_t nt, size_t b, size_t e) {
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return nullptr;
+	const auto loc = t.get_location();
+	if (loc[0] > b || loc[1] < e) return nullptr;
+	for (tref c : t.get_children())
+		if (tref inner = parse_tree_enclosing(c, nt, b, e))
+			return inner;
+	return t.get_nt() == nt ? n : nullptr;
+}
+
 /// The source spans of the commands of the parse tree @p n, in order.
 inline void collect_cli_command_spans(tref n,
 	std::vector<std::array<size_t, 2>>& out)
@@ -2409,7 +2429,9 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	// negation or a call written in it, which get_spec_as_written checks
 	// once the line is read), and in a definition or a value a run reads,
 	// which take the entry as it is stored and that no later decision sees
-	// as an entry.
+	// as an entry. A definition whose body holds a path quantifier or a
+	// semantic negation, or an entry that holds one, keeps the old start
+	// wherever it is called: the entry is not refused there.
 	const bool infinite = !ltl_finite_routing();
 	const bool kept_apart = infinite && (start != tau::cli
 		|| holds(tau_parser::rec_relation));
@@ -2459,11 +2481,27 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 				"Argument has a wrong type", {{label::value, ref}});
 			return std::nullopt;
 		}
-		if (history_relative(pos) && (kept_apart || (decides
-			&& !holds_ctl_star<node>(H[pos]->get(), {}))))
-		{
-			refuse_relative_entry(ref);
-			return std::nullopt;
+		if (history_relative(pos) && (kept_apart || decides)) {
+			const bool ctl_star =
+				holds_ctl_star<node>(H[pos]->get(), {});
+			// the definition the entry is pasted in, if any
+			const tref def = start == tau::cli
+				? parse_tree_enclosing(ptree, static_cast<size_t>(
+					tau_parser::rec_relation), b, e) : nullptr;
+			auto def_holds = [def](size_t nt) {
+				return parse_tree_holds(def, nt); };
+			const bool ctl_star_def = def && (
+				def_holds(static_cast<size_t>(tau_parser::wff_A))
+				|| def_holds(static_cast<size_t>(tau_parser::wff_E))
+				|| def_holds(static_cast<size_t>(
+					tau_parser::wff_semantic_neg)));
+			if (start != tau::cli
+				|| (kept_apart && !ctl_star && !ctl_star_def)
+				|| (decides && !ctl_star))
+			{
+				refuse_relative_entry(ref);
+				return std::nullopt;
+			}
 		}
 		expanded_history_refs_.push_back(pos);
 		// Under `overflow off`, and for an entry that holds a node marked

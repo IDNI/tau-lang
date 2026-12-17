@@ -438,8 +438,8 @@ private:
 	/// command, as on devel. Either way the reference stands for the
 	/// formula as it was typed (history_as_typed). Over infinite traces
 	/// an entry H_relative marks is refused in a decision or a run, unless
-	/// its formula may keep the old start, and in a definition or a value
-	/// a run reads. Nullopt,
+	/// its formula may keep the old start, in a definition, unless it or
+	/// the entry holds A, E or `-`, and in a value a run reads. Nullopt,
 	/// with the reason printed, when one cannot be used. @p start is what
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
 	/// reads from the console, which make_cli never reads, so there a
@@ -523,7 +523,8 @@ private:
 	/// result @p result of the command @p command (H_relative): the
 	/// result, the command as typed, or an entry it names, as stored or
 	/// as typed, holds a relative step other than t (reads_relative), or
-	/// that entry is refused itself. A verdict, T or F, is never refused.
+	/// that entry is refused itself. The verdict, T or F, that sat,
+	/// unsat, valid, realizable or unrealizable stored is never refused.
 	bool derived_relative(const tt& command, tref result) const;
 	/// @brief Print the refusal of the history entry @p ref (H_relative)
 	/// in a decision or a run over infinite traces.
