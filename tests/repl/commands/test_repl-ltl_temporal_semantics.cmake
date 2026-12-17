@@ -267,6 +267,26 @@ add_repl_test(ltl_temporal-unscoped_atom_reason_is_a_message
 	"sat (o1[t]:bv[1] = 1) || (F (o2[t]:bv[1] = 1))"
 	"must be scoped by a temporal quantifier \\(value=o1\\[t\\]"
 	FAIL_REGEX "quantifier: +0|transformed formula" REQUIRES bv)
+# A definition call is scoped by its definition: beside an inline temporal
+# clause, under any connective, a call whose body is under a temporal
+# quantifier needs no scope of its own, and one whose body is not stays
+# refused.
+add_repl_test(ltl_temporal-scoped_call_implies_inline_always
+	"scoped_r() := always (o1[t]:bv[1] = {1}:bv[1]). valid scoped_r() -> (always (o1[t]:bv[1] != {0}:bv[1]))"
+	": T" REQUIRES bv)
+add_repl_test(ltl_temporal-inline_always_implies_scoped_call
+	"scoped_g() := always (o1[t]:bv[1] != {0}:bv[1]). valid (always (o1[t]:bv[1] = {1}:bv[1])) -> scoped_g()"
+	": T" REQUIRES bv)
+add_repl_test(ltl_temporal-scoped_call_or_inline_always_realizable
+	"scoped_r() := always (o1[t]:bv[1] = {1}:bv[1]). realizable scoped_r() || (always (o1[t]:bv[1] = {0}:bv[1]))"
+	": T" REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-scoped_past_call_implies_inline_always
+	"since_rule() := always (o_pay[t]:bv[1] = {1}:bv[1] -> ((i_rej[t]:bv[1] != {1}:bv[1]) since (i_appr[t]:bv[1] = {1}:bv[1]))). valid since_rule() -> (always ((historically i_appr[t]:bv[1] != {1}:bv[1]) -> o_pay[t]:bv[1] != {1}:bv[1]))"
+	": T" REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-unscoped_call_beside_inline_always_refused
+	"bare_b() := o1[t]:bv[1] = {1}:bv[1]. valid bare_b() -> (always (o1[t]:bv[1] != {0}:bv[1]))"
+	"must be scoped by a temporal quantifier \\(value=bare_b\\(\\)\\)"
+	NO_FAIL_REGEX REQUIRES bv)
 
 # An operand of a past operator that holds a past operator reads lookback k as
 # a whole: it cannot witness, or be asked, before step k.
