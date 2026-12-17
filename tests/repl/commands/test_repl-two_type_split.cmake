@@ -225,6 +225,23 @@ two_type_verdict(formula_copier_beside_eventual_nonzero_is_unrealizable
 	"realizable ${_tts_copy} & { always o1[t]:sbf = 0 }'" 1 F)
 two_type_verdict(negation_of_an_input_formula_is_zero
 	"sat { always i1[t]:sbf = 0 }' != 0" 1 F)
+# A conjunct with no temporal operator is its `always`, also where an
+# entry point reads the term: its negation is `sometimes !ψ`.
+set(_tts_negated_bare
+	"{ o1[t]:sbf = i1[t]:sbf }' & { sometimes o1[t]:sbf = i1[t]:sbf }")
+two_type_verdict(negated_bare_formula_is_realizable
+	"realizable ${_tts_negated_bare}" 1 T)
+two_type_verdict(negated_bare_formula_is_nonzero
+	"sat ${_tts_negated_bare} != 0" 1 T)
+# A run of a term of type tau refuses a block that reads an uninterpreted
+# constant, as the run of the formula written out does.
+set(_tts_block_value "always (o2[t]:tau = { G(i1[t]:sbf = <:c>:sbf) }:tau)")
+two_type_refused(run_of_a_formula_refuses_a_block_value
+	"i1:sbf := in console. run ${_tts_block_value}"
+	"block of the specification reads an uninterpreted constant")
+two_type_refused(run_of_a_tau_term_refuses_a_block_value
+	"i1:sbf := in console. run { ${_tts_block_value} }:tau"
+	"block of the specification reads an uninterpreted constant")
 two_type_verdict(complement_of_an_input_set_is_every_program
 	"i1:sbf := in console. sat {{ always i1[t]:sbf = 0 }}' != 0" 1 T)
 two_type_verdict(negated_block_condition_of_a_formula_is_zero
