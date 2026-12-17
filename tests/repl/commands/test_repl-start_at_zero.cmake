@@ -374,6 +374,30 @@ add_repl_test(start_at_zero-history_derived_infinite_refused
 	"n G o5[t] = o5[t-1]. sat %1"
 	"${_derived_refused}" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "${_zero_verdict}")
+# A T or F that a command other than a decision stored is refused alike:
+# the normalizer folds this formula to F, while the start at step 0 leaves
+# its verdict to the values of the two reads before step 0 (both true make
+# it satisfiable). The verdict a decision stored was decided from step 0
+# already: it is decided again.
+add_repl_test(start_at_zero-history_folded_to_f_refused
+	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). sat %1"
+	"${_derived_refused}"
+	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(start_at_zero-history_folded_to_f_refused_inside_formula
+	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). sat (%1) || o2[t] = 0"
+	"${_derived_refused}"
+	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(start_at_zero-history_decided_verdict_decided
+	"sat (always o1[t+1] = 1) && o1[0] = 0. unsat %1"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|derived from|not supported|rror")
+# In a definition the entry is refused even when nothing decides it, unless
+# the definition holds A, E or `-`: a CTL* formula keeps the old start.
+add_repl_test(start_at_zero-history_derived_in_definition_refused
+	"n G o1[t] = o1[t-1]. q() := %1"
+	"${_derived_refused}" FAIL_REGEX "Assertion|Segmentation fault")
+add_repl_test(start_at_zero-history_derived_in_ctl_star_definition
+	"n G o1[t] = o1[t-1]. fragment ctl_star. q() := E (%1). defs"
+	"\\[1\\] q\\(\\)" FAIL_REGEX "derived from|rror" REQUIRES ltlsynt)
 # A call taken alone is the body it calls: refused for now when the body
 # reads back (the rule gives F for the first), never read from step 1 (T).
 add_repl_test(start_at_zero-call_argument_reads_back
