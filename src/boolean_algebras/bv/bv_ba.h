@@ -35,6 +35,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <unordered_map>
 #include <unordered_set>
 #include <cvc5/cvc5.h>
 

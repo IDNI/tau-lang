@@ -8,15 +8,36 @@ namespace idni::tau_lang {
 using namespace cvc5;
 using namespace idni;
 
-/** @internal @copydoc cvc5_tree_to_tau_tree @endinternal */
+// Translation results per cvc5 term (nullptr included: a term that declines
+// declines every time). cvc5 terms are hash-consed DAGs and simplification
+// shares subterms freely, so a plain tree walk visits a subterm once per path
+// to it, exponentially many times in the depth of the sharing.
+using cvc5_tau_memo = std::unordered_map<cvc5::Term, tref>;
+
 template<NodeType node>
-tref cvc5_tree_to_tau_tree(bv n,
-	const std::map<std::string, tref>& var_map) {
+static tref cvc5_tree_to_tau_tree_node(const bv& n,
+	const std::map<std::string, tref>& var_map, cvc5_tau_memo& memo);
+
+// The result depends only on the term (and the fixed var_map), so a subterm
+// reached again is not translated again; the tau trees are hash-consed, so
+// the reused tref is the very node a second translation would build.
+template<NodeType node>
+static tref cvc5_tree_to_tau_tree_memo(const bv& n,
+	const std::map<std::string, tref>& var_map, cvc5_tau_memo& memo) {
+	if (auto it = memo.find(n); it != memo.end()) return it->second;
+	tref res = cvc5_tree_to_tau_tree_node<node>(n, var_map, memo);
+	memo.emplace(n, res);
+	return res;
+}
+
+template<NodeType node>
+static tref cvc5_tree_to_tau_tree_node(const bv& n,
+	const std::map<std::string, tref>& var_map, cvc5_tau_memo& memo) {
 #undef rec
-#define rec(x) (cvc5_tree_to_tau_tree<node>(x, var_map)) // ease recursive calls
+#define rec(x) (cvc5_tree_to_tau_tree_memo<node>(x, var_map, memo)) // ease recursive calls
 	using tau = tree<node>;
 
-	auto from_collection = [&var_map](const bv& t, const auto& f) -> tref {
+	auto from_collection = [&var_map, &memo](const bv& t, const auto& f) -> tref {
 		tref res = rec(t[0]);
 		if (res == nullptr) return nullptr; // Unable to transform to tau (returning null)
 
@@ -258,6 +279,14 @@ tref cvc5_tree_to_tau_tree(bv n,
 		return nullptr;
 	}
 #undef rec
+}
+
+/** @internal @copydoc cvc5_tree_to_tau_tree @endinternal */
+template<NodeType node>
+tref cvc5_tree_to_tau_tree(bv n,
+	const std::map<std::string, tref>& var_map) {
+	cvc5_tau_memo memo;
+	return cvc5_tree_to_tau_tree_memo<node>(n, var_map, memo);
 }
 
 /** @internal @copydoc bv_ba_cvc5_simplification @endinternal */
