@@ -701,6 +701,20 @@ add_repl_test(def_renamed_function_parameter_replaces
 add_repl_test(def_typed_renamed_parameter_replaces
 	"f(x:sbf) := x = 0. f(y:sbf) := y = 1. defs" "\\[1\\] f\\(y"
 	FAIL_REGEX "\\[2\\] f\\(" FLAGS -c false -B false NO_TRACE)
+# a head redefined at other parameter types is the same head: the last
+# definition replaces the first in the list, as in the registry, so no later
+# command sees two cases that disagree on their argument types
+add_repl_test(def_retyped_predicate_replaces
+	"p(x:bv[8]) := x = 0. p(x:bv[16]) := x = 0. defs. sat p(y:bv[16])."
+	"\\[1\\] p\\(.*: T"
+	FAIL_REGEX "\\[2\\] p\\(|disagree on their argument types|Error"
+	FLAGS -c false -B false NO_TRACE)
+# control: the same typed head again still replaces it, and a head of another
+# name is another definition
+add_repl_test(def_retyped_predicate_control
+	"p(x:bv[8]) := x = 0. q(x:bv[8]) := x = 1. p(y:bv[8]) := y = 1. defs"
+	"\\[1\\] p\\(y.*\\[2\\] q\\("
+	FAIL_REGEX "\\[3\\] [a-z]|Error" FLAGS -c false -B false NO_TRACE)
 # a repeated parameter is another head
 add_repl_test(def_repeated_parameter_is_another_head
 	"h(x, x) := T. h(x, y) := F. defs" "\\[2\\] h\\(x, y\\)" NO_TRACE)
