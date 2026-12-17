@@ -102,20 +102,31 @@ std::variant<size_t, inference_error> type_scoped_resolver<node>::merge(const tr
 template<NodeType node>
 subtree_map<node, typename type_scoped_resolver<node>::type_id> type_scoped_resolver<node>::current_types() {
 	subtree_map<node, typename type_scoped_resolver<node>::type_id> current_types;
-	auto current_scope = scoped.scopes.back();
-	for(auto [scoped_var, _] : scoped.uf)
-		if (scoped_var.first == current_scope) {
-			current_types[scoped_var.second] =
-				type_id_of(scoped_var.second);
-		}
+	// Only the current scope's own list: walking the whole union-find
+	// made every call cost the size of all scopes, closed ones included.
+	// type_id_of finds each element in this very scope, so it registers
+	// nothing and the list does not grow under the loop.
+	for (const tref scoped_var : scoped.members_of(scoped.scopes.back()))
+		current_types[scoped_var] = type_id_of(scoped_var);
 	return current_types;
 }
 
 template<NodeType node>
 subtree_map<node, typename type_scoped_resolver<node>::type_id> type_scoped_resolver<node>::all_types() {
 	subtree_map<node, typename type_scoped_resolver<node>::type_id> all_types;
-	for(auto [scoped, _] : scoped.uf)
-		all_types.insert_or_assign(scoped.second, type_id_of(scoped.second));
+	// Scopes in id order, elements in registration order. type_id_of may
+	// register a node held only by closed scopes in the global scope; the
+	// loop indexes its list afresh and is bounded by the size taken at
+	// its start, so such a registration cannot disturb it.
+	for (auto& [_, vars] : scoped.members)
+		for (size_t i = 0, n = vars.size(); i < n; ++i) {
+			const tref v = vars[i];
+			// a node held by several scopes is typed once: type_id_of
+			// resolves it by the innermost active scope, whichever
+			// registration it was reached through
+			if (!all_types.contains(v))
+				all_types.emplace(v, type_id_of(v));
+		}
 	return all_types;
 }
 
