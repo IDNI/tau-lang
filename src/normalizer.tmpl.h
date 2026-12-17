@@ -2200,7 +2200,9 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 		fm = post_fm;
 		LOG_DEBUG << "Definition expansion pass " << LOG_VAL(pass)
 			<< " simplified to: " << LOG_FM(fm);
-		if (!visited.insert(fm).second) return oscillates();
+		// compared as apply_rules_until_repeat compares its rounds
+		if (!visited.insert(expansion_state<node>(fm)).second)
+			return oscillates();
 	}
 }
 
@@ -3839,9 +3841,10 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		// hooks fold back) changes the step in every round without
 		// settling: a revisited step ends it, and one that keeps growing
 		// runs until a limit of the command is reached. Steps are compared
-		// up to double negations, which stay unfolded with the hooks off.
+		// up to double negations, which stay unfolded with the hooks off,
+		// and repeated operands of a chain (expansion_state).
 		subtree_unordered_set<node> step_states;
-		step_states.insert(without_double_negations<node>(current));
+		step_states.insert(expansion_state<node>(current));
 		do { // apply rec relation rules and check for cycle dependency
 			check_limits();
 			changed = false;
@@ -3859,7 +3862,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				}
 			}
 			if (changed && !step_states.insert(
-				without_double_negations<node>(current)).second)
+				expansion_state<node>(current)).second)
 				return definition_expansion_cycles<node>(current);
 		} while (changed);
 

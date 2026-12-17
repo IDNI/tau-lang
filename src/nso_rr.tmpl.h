@@ -1140,6 +1140,75 @@ tref without_double_negations(tref fm) {
 	return post_order<node>(fm).apply_unique(reduce);
 }
 
+// @p fm with each chain of one connective that is idempotent, `&&` and `||`
+// of formulas and `&` and `|` of terms, joining each of its operands once,
+// in the order they first come; a chain without a repeated operand is left
+// as it is. `p && p = p` and `x & x = x` hold in every Boolean algebra, as
+// `!!p = p` does. A definition that conjoins its own call with another part
+// (`g(x) := g(x) & x`) adds an operand the chain holds already in every
+// round, `g(y) & y`, `(g(y) & y) & y`, ..., which the construction hooks do
+// not fold where the chain nests, so it never builds the same tree twice.
+// Up to idempotence it is back at `g(y) & y` after one round. Like
+// without_double_negations, the form is only compared, never returned.
+template <NodeType node>
+tref without_repeated_operands(tref fm) {
+	using tau = tree<node>;
+	// the connective of @p n when it is one of an idempotent chain
+	auto chain = [](tref n) -> const tau* {
+		const auto& t = tau::get(n);
+		if (!(t.is(tau::wff) || t.is(tau::bf)) || !t.has_child())
+			return nullptr;
+		const auto& c = t[0];
+		return c.is(tau::wff_and) || c.is(tau::wff_or)
+			|| c.is(tau::bf_and) || c.is(tau::bf_or) ? &c : nullptr;
+	};
+	if (!fm || !tau::get(fm).find_top([&](tref n) {
+		return chain(n) != nullptr; })) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	// bottom up, so a chain below an operand is reduced first
+	auto reduce = [&](tref n) -> tref {
+		const tau* op = chain(n);
+		if (!op) return n;
+		// the operands of the chain from the left, each once; an
+		// operand is compared without its right sibling
+		trefs operands, todo{ n };
+		bool repeated = false;
+		while (!todo.empty()) {
+			tref x = todo.back();
+			todo.pop_back();
+			if (const tau* xo = chain(x);
+				xo && xo->value.nt == op->value.nt)
+			{
+				const trefs ch = xo->get_children();
+				for (auto it = ch.rbegin(); it != ch.rend(); ++it)
+					todo.push_back(*it);
+				continue;
+			}
+			tref y = tau::trim_right_sibling(x);
+			if (std::ranges::find(operands, y) != operands.end())
+				repeated = true;
+			else operands.push_back(y);
+		}
+		if (!repeated || operands.empty()) return n;
+		const auto& t = tau::get(n);
+		tref out = operands[0];
+		for (size_t i = 1; i < operands.size(); ++i)
+			out = tau::get(t.value,
+				tau::get(op->value, trefs{ out, operands[i] }));
+		return out;
+	};
+	return post_order<node>(fm).apply_unique(reduce);
+}
+
+// The form by which a definition expansion tells whether it came back to a
+// form it had: @p fm up to double negations (without_double_negations) and
+// repeated operands of an idempotent chain (without_repeated_operands).
+template <NodeType node>
+tref expansion_state(tref fm) {
+	return without_repeated_operands<node>(
+		without_double_negations<node>(fm));
+}
+
 // The error of a definition expansion that comes back to @p at, a form it
 // had reached before. Every step of the expansion is a function of the form
 // it starts from, so from there it goes round the same forms for ever: the
@@ -1239,8 +1308,9 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	result<tref> r;
 	// the start belongs to the states: coming back to it is a cycle; the
 	// states are compared up to double negations, which the expansion
-	// builds and does not fold with the hooks off
-	std::unordered_set<tref> visited{ without_double_negations<node>(fm) };
+	// builds and does not fold with the hooks off, and up to repeated
+	// operands of a chain (expansion_state)
+	std::unordered_set<tref> visited{ expansion_state<node>(fm) };
 	for (;;) {
 		check_limits();
 		TAU_TRY(fm, refuse_undecided_calls<node>(rules, fm));
@@ -1264,7 +1334,7 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 			return r.with_value(fm);
 		}
 		fm = next;
-		if (!visited.insert(without_double_negations<node>(fm)).second)
+		if (!visited.insert(expansion_state<node>(fm)).second)
 			return definition_expansion_cycles<node>(fm);
 	}
 }

@@ -576,13 +576,15 @@ add_repl_test(overflow_cmd-deep_disjunction_typed
 # rule casts each operand up to its sum's width: the build of the typed term
 # goes down the chain with a stack of its own, not a stack frame per level
 # (and per cast). The shallow chains keep their exact answers: 1 + 1 + 1 is 3.
+# (x + x) + x of bv[1] is 3 bits wide, so it is compared with constants of
+# bv[3]; a side of another width is refused (have widths), as everywhere.
 string(REPEAT "(" 1000 _cast_open)
 string(REPEAT ") + x" 1000 _cast_sums)
 add_repl_test(overflow_cmd-deep_cast_chain_typed
 	"overflow off. n ${_cast_open}x:bv[1]${_cast_sums} = y:bv[1001]"
 	"%1: " FAIL_REGEX "Error|not determined|have widths" REQUIRES bv)
 add_repl_test(overflow_cmd-shallow_cast_chain_exact
-	"overflow off. sat ex x:bv[1] ((x + x) + x = {3}:bv[2]). sat ex x:bv[1] ((x + x) + x = {4}:bv[3])"
+	"overflow off. sat ex x:bv[1] ((x + x) + x = {3}:bv[3]). sat ex x:bv[1] ((x + x) + x = {4}:bv[3])"
 	"%1: T.*%1: F" FAIL_REGEX "Error|not determined|have widths" REQUIRES bv)
 
 # ---- review of 34cb063d4 -------------------------------------------------
