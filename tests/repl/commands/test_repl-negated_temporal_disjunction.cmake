@@ -20,11 +20,11 @@ include(tau_repl_pack)
 # which the all-ones trace satisfies.
 add_multiline_repl_test(negated_temporal_disjunction-tau_output_sometimes
 	"o9\\[0\\] *:= F[\r\n]"
-	STDIN "run 1 steps o9[t]:tau = { !((G F (o1[t]:bv[1] = 1)) || (F !(o1[t]:bv[1] = 1))) }:tau\\nq\\nq\\n"
+	STDIN "run 1 steps always (o9[t]:tau = { !((G F (o1[t]:bv[1] = 1)) || (F !(o1[t]:bv[1] = 1))) }:tau)\\nq\\nq\\n"
 	FAIL_REGEX "o9\\[0\\] *:= [^F]|Error" REQUIRES ltlsynt bv)
 add_multiline_repl_test(negated_temporal_disjunction-tau_output_until
 	"o9\\[0\\] *:= F[\r\n]"
-	STDIN "run 1 steps o9[t]:tau = { !((G F (o1[t]:bv[1] = 1)) || (T U !(o1[t]:bv[1] = 1))) }:tau\\nq\\nq\\n"
+	STDIN "run 1 steps always (o9[t]:tau = { !((G F (o1[t]:bv[1] = 1)) || (T U !(o1[t]:bv[1] = 1))) }:tau)\\nq\\nq\\n"
 	FAIL_REGEX "o9\\[0\\] *:= [^F]|Error" REQUIRES ltlsynt bv)
 # the decisions of the same formula, which never read its paths
 add_repl_test(negated_temporal_disjunction-sat_control
@@ -66,12 +66,12 @@ add_repl_test(negated_temporal_disjunction-constant_meet_is_empty
 # its first half alone and the run went on with o3 = 1.
 add_multiline_repl_test(negated_temporal_disjunction-update_holds_as_a_whole
 	"Updated specification[^\n]*!\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\).*o1\\[2\\] *:= 0.*o3\\[2\\] *:= 0.*o3\\[4\\] *:= 0"
-	STDIN "run 5 steps u[t] = i1[t] && o3[t]:bv[1] = 1.\\nF.\\n!((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 5 steps always (u[t] = i1[t] && o3[t]:bv[1] = 1).\\nF.\\n!((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o3\\[[234]\\] *:= 1|!always o1" REQUIRES ltlsynt bv)
 # An unsatisfiable one is no update, in the until spelling too.
 add_multiline_repl_test(negated_temporal_disjunction-unsat_update_not_applied
 	"u\\[1\\] *:= F[\r\n].*the rule was not applied"
-	STDIN "run 3 steps u[t] = i1[t] && o2[t]:bv[1] = 0.\\nF.\\n!((G F (o1[t]:bv[1] = 1)) || (T U !(o1[t]:bv[1] = 1))).\\nF.\\nq\\nq\\n"
+	STDIN "run 3 steps always (u[t] = i1[t] && o2[t]:bv[1] = 0).\\nF.\\n!((G F (o1[t]:bv[1] = 1)) || (T U !(o1[t]:bv[1] = 1))).\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification" REQUIRES ltlsynt bv)
 # The update planner reads the sometimes statements of an update as its
 # goals. A sometimes below a negation is none: the update !(F (o5 = 0)) &&
@@ -84,7 +84,7 @@ add_multiline_repl_test(negated_temporal_disjunction-unsat_update_not_applied
 # went on with o5 = 0.
 add_multiline_repl_test(negated_temporal_disjunction-update_goal_below_negation
 	"Updated specification[^\n]*!F o5\\[t\\]:bv\\[1\\] = 0 && !\\(T U o4\\[t\\]:bv\\[1\\] = 1\\).*o5\\[4\\] *:= 1"
-	STDIN "run 5 steps ([t > 0] -> (u[t] = i1[t] && o5[t]:bv[1] = o5[t-1])) && (G F (o1[t]:bv[1] = 1)).\\nF.\\nF.\\n!(F (o5[t]:bv[1] = 0)) && !(T U (o4[t]:bv[1] = 1)).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 5 steps always ([t > 0] -> (u[t] = i1[t] && o5[t]:bv[1] = o5[t-1])) && (G F (o1[t]:bv[1] = 1)).\\nF.\\nF.\\n!(F (o5[t]:bv[1] = 0)) && !(T U (o4[t]:bv[1] = 1)).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification[^\n]*&& F o5|o5\\[4\\] *:= 0" REQUIRES ltlsynt bv)
 # The same candidate, the running specification with the sometimes statements
 # of the update, dropped an until of the update: (F (o6 = 1)) &&
@@ -93,7 +93,7 @@ add_multiline_repl_test(negated_temporal_disjunction-update_goal_below_negation
 # gives way and o5 becomes 1.
 add_multiline_repl_test(negated_temporal_disjunction-update_keeps_its_until
 	"Updated specification[^\n]* U o5\\[t\\]:bv\\[1\\] = 1"
-	STDIN "run 6 steps ([t > 0] -> (u[t] = i1[t] && o5[t]:bv[1] = o5[t-1])) && (G F (o1[t]:bv[1] = 1)).\\nF.\\nF.\\n(F (o6[t]:bv[1] = 1)) && ((o4[t]:bv[1] = 0) U (o5[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 6 steps always ([t > 0] -> (u[t] = i1[t] && o5[t]:bv[1] = o5[t-1])) && (G F (o1[t]:bv[1] = 1)).\\nF.\\nF.\\n(F (o6[t]:bv[1] = 1)) && ((o4[t]:bv[1] = 0) U (o5[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification[^\n]*o5\\[t-1\\]" REQUIRES ltlsynt bv)
 
 # The other operators that keep a temporal layer as written: R, W, S, T,
@@ -191,9 +191,9 @@ add_repl_test(negated_temporal_disjunction-solve_value_kept_whole
 # They used to be !F q && G p and T.
 add_multiline_repl_test(negated_temporal_disjunction-tau_output_of_a_meet
 	"o9\\[0\\] *:= F[\r\n]"
-	STDIN "run 1 steps o9[t]:tau = ({ !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau & { (G (o1[t]:bv[1] = 1)) }:tau)\\nq\\nq\\n"
+	STDIN "run 1 steps always (o9[t]:tau = ({ !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau & { (G (o1[t]:bv[1] = 1)) }:tau))\\nq\\nq\\n"
 	FAIL_REGEX "o9\\[0\\] *:= [^F]|Error" REQUIRES ltlsynt bv)
 add_multiline_repl_test(negated_temporal_disjunction-tau_output_of_a_join
 	"o9\\[0\\] *:= (!\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\|\\| always o1\\[t\\]:bv\\[1\\] = 1|[^\n]*\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau'?[^\n]*)"
-	STDIN "run 1 steps o9[t]:tau = ({ !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau | { (G (o1[t]:bv[1] = 1)) }:tau)\\nq\\nq\\n"
+	STDIN "run 1 steps always (o9[t]:tau = ({ !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau | { (G (o1[t]:bv[1] = 1)) }:tau))\\nq\\nq\\n"
 	FAIL_REGEX "o9\\[0\\] *:= T[\r\n]|Error" REQUIRES ltlsynt bv)

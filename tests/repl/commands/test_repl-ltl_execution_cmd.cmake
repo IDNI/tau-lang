@@ -110,19 +110,19 @@ add_ltl_run_test(data_game_strategy_reads_needed_inputs
 # fixed steps inside the always part that the safety pipeline cannot
 # execute: the run plays a strategy that reads the step counter
 add_ltl_run_test(fixed_steps_through_the_counter
-	"run 4 steps (always o2[1] = 1 && o2[0] = 0 && ([t > 0] -> (o2[t] = o1[t-1] && o1[t-1] = 1))).\\nq\\n"
+	"run 4 steps (always (o2[1] = 1 && o2[0] = 0 && ([t > 0] -> (o2[t] = o1[t-1] && o1[t-1] = 1)))).\\nq\\n"
 	"o2\\[0\\] := F\n.*o2\\[1\\] := T\n.*o2\\[2\\] := T\n.*o2\\[3\\] := T"
 	"unsat|no strategy")
 
 # the same with a sometimes part the normalizer finds implied
 add_ltl_run_test(fixed_steps_through_the_counter_sometimes
-	"run 4 steps (always o2[0] = 0 && ([t > 0] -> (o2[t] = o1[t-1] && !(o1[t-1] = 0) && o1[t-1] = 1))) && (sometimes ([t > 0] && o1[t-1] = 1)).\\nq\\n"
+	"run 4 steps (always (o2[0] = 0 && ([t > 0] -> (o2[t] = o1[t-1] && !(o1[t-1] = 0) && o1[t-1] = 1)))) && (sometimes ([t > 0] && o1[t-1] = 1)).\\nq\\n"
 	"o2\\[0\\] := F\n.*o2\\[1\\] := T\n.*o2\\[2\\] := T\n.*o2\\[3\\] := T"
 	"unsat|no strategy")
 
 # a fixed step no strategy can meet still leaves the spec unsat
 add_ltl_run_test(fixed_steps_unrealizable_stays_unsat
-	"run 4 steps (always o2[0] = 0 && o2[0] = 1 && ([t > 0] -> o2[t] = o1[t-1])).\\nq\\n"
+	"run 4 steps (always (o2[0] = 0 && o2[0] = 1 && ([t > 0] -> o2[t] = o1[t-1]))).\\nq\\n"
 	"unsat"
 	":= ")
 
@@ -132,7 +132,7 @@ add_ltl_run_test(fixed_steps_unrealizable_stays_unsat
 # is read and applied, and neither accepted update is reported as a
 # rejected candidate
 add_ltl_run_test(data_game_strategy_revision
-	"run (always ([t > 0] -> u[t] = i1[t]) && ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\nalways o1[t]:bv[1] = 1.\\nF.\\nalways o1[t]:bv[1] = 0.\\nF.\\nF.\\nq\\nq\\n"
+	"run (always (([t > 0] -> u[t] = i1[t]) && ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\nalways o1[t]:bv[1] = 1.\\nF.\\nalways o1[t]:bv[1] = 0.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*u\\[t\\][^\n]*\n.*o1\\[4\\] := 1\n.*i1\\[5\\].*o1\\[5\\] := 1\n.*Updated specification[^\n]*\n.*o1\\[6\\] := 0\n.*o1\\[7\\] := 0"
 	"cannot follow|unsat|no strategy|candidate was not accepted")
 
@@ -140,14 +140,14 @@ add_ltl_run_test(data_game_strategy_revision
 # step 2, as it was written before) is unrealizable once o1
 # stays 0: the goal gives way to the update
 add_ltl_run_test(data_game_strategy_revision_drops_goal
-	"run (always ([t > 0] -> u[t] = i1[t]) && ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes o1[t]:bv[1] = 1).\\nF.\\nF.\\nalways o1[t]:bv[1] = 0.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	"run (always (([t > 0] -> u[t] = i1[t]) && ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1).\\nF.\\nF.\\nalways o1[t]:bv[1] = 0.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 0\n.*o1\\[6\\] := 0"
 	"cannot follow|unsat|no strategy")
 
 # the revision reads o3, which the run has no values of: its game starts
 # from values of its own, and o3 alternates
 add_ltl_run_test(data_game_strategy_revision_new_stream
-	"run (always ([t > 0] -> u[t] = i1[t]) && ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\nalways o3[t]:bv[1] != o3[t-1]:bv[1].\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	"run (always (([t > 0] -> u[t] = i1[t]) && ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\nalways o3[t]:bv[1] != o3[t-1]:bv[1].\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*\n.*o3\\[4\\] := 0\n.*o3\\[5\\] := 1\n.*o3\\[6\\] := 0|Updated specification[^\n]*\n.*o3\\[4\\] := 1\n.*o3\\[5\\] := 0\n.*o3\\[6\\] := 1"
 	"cannot follow|unsat|no strategy")
 
@@ -155,7 +155,7 @@ add_ltl_run_test(data_game_strategy_revision_new_stream
 # strategy as a safety formula: the run executes that formula from the
 # revision step, and o1 stays 5
 add_ltl_run_test(data_game_strategy_revision_safety_formula
-	"run 6 steps (always ([t > 0] -> u[t] = i2[t]) && ([t > 0] -> o1[t]:qlt != o1[t-1]:qlt)) && (sometimes o1[t]:qlt > i1[t]:qlt).\\n{1}\\nF.\\nF.\\nalways o1[t]:qlt = {5}:qlt.\\nF.\\nF.\\nq\\nq\\n"
+	"run 6 steps (always (([t > 0] -> u[t] = i2[t]) && ([t > 0] -> o1[t]:qlt != o1[t-1]:qlt))) && (sometimes o1[t]:qlt > i1[t]:qlt).\\n{1}\\nF.\\nF.\\nalways o1[t]:qlt = {5}:qlt.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*\n.*o1\\[4\\] := 5\n.*o1\\[5\\] := 5"
 	"unsat|could not be decided|o1\\[4\\] := 6")
 
@@ -190,7 +190,7 @@ add_ltl_run_test(qlt_points_safety_disequality
 
 # the safety pipeline: two outputs equal to each other
 add_ltl_run_test(qlt_points_safety_equal_outputs
-	"run 3 steps always o1[t]:qlt = o2[t]:qlt && ([t > 0] -> o2[t]:qlt != o2[t-1]:qlt).\\nq\\n"
+	"run 3 steps always (o1[t]:qlt = o2[t]:qlt && ([t > 0] -> o2[t]:qlt != o2[t-1]:qlt)).\\nq\\n"
 	"o1\\[1\\] := -?[0-9/]+\n.*o2\\[1\\] := -?[0-9/]+"
 	"${QLT_NO_POINT}")
 

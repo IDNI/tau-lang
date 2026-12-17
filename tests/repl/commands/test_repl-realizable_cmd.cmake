@@ -172,8 +172,8 @@ add_repl_test(realizable_cmd-bool-equal_lookback_one_st "realizable (always ([t 
 add_repl_test(realizable_cmd-bool-smaller_lookback_one_st "realizable (always ([t > 0] -> (o1[t] = o1[t-1] && o1[t-1] = 1))) && (sometimes o2[t] = 0)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bool-greater_lookback_one_st "realizable (always ([t > 0] -> o1[t] = o1[t-1])) && (sometimes ([t > 1] && o1[t] != o1[t-2]))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bool-equal_lookback_two_st "realizable (always o1[t] = 0) && (sometimes o1[t] = 0) && (sometimes o1[t] = 1)." ": F")
-add_repl_test(realizable_cmd-bool-greater_lookback_two_st_1 "realizable (always o1[t] = 1 && o2[t] = 1) && (sometimes ([t > 0] && o1[t-1] = 1)) && (sometimes ([t > 1] && o2[t-2] = 0))." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bool-greater_lookback_two_st_2 "realizable (always o1[t] = 1 && o2[t] = 1) && (sometimes ([t > 0] && o1[t-1] = 0)) && (sometimes ([t > 1] && o2[t-2] = 1))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-greater_lookback_two_st_1 "realizable (always (o1[t] = 1 && o2[t] = 1)) && (sometimes ([t > 0] && o1[t-1] = 1)) && (sometimes ([t > 1] && o2[t-2] = 0))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bool-greater_lookback_two_st_2 "realizable (always (o1[t] = 1 && o2[t] = 1)) && (sometimes ([t > 0] && o1[t-1] = 0)) && (sometimes ([t > 1] && o2[t-2] = 1))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bool-smaller_lookback_two_st_1 "realizable (always ([t > 1] -> (o1[t-2] = 0 && o2[t-2] = 0))) && (sometimes o1[t] = 1) && (sometimes ([t > 0] && o1[t-1] = 0))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bool-smaller_lookback_two_st_2 "realizable (always ([t > 1] -> (o1[t-2] = 0 && o2[t-2] = 0))) && (sometimes o1[t] = 0) && (sometimes ([t > 0] && o1[t-1] = 1))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bool-mixed_lookback_two_st_1 "realizable (always ([t > 1] -> o1[t-2] = 1)) && (sometimes ([t > 2] && o1[t-3] = 0)) && (sometimes o1[t] = 1)." ": F" REQUIRES ltlsynt)
@@ -214,9 +214,9 @@ add_repl_test(realizable_cmd-qlt-positive_always_sat "realizable (always o1[t]:q
 add_repl_test(realizable_cmd-qlt-constant_equality_sat "realizable (always o1[t]:qlt = {1/2}:qlt)." ": T")
 add_repl_test(realizable_cmd-qlt-contradictory_bounds_unsat "realizable (always o1[t]:qlt > {3/4}:qlt) && (always o1[t]:qlt < {1/4}:qlt)." ": F")
 add_repl_test(realizable_cmd-qlt-contradictory_equalities_unsat "realizable (always o1[t]:qlt = {1/3}:qlt) && (always o1[t]:qlt = {2/3}:qlt)." ": F")
-add_repl_test(realizable_cmd-qlt-open_interval_sat "realizable (always o1[t]:qlt > {1/4}:qlt && o1[t]:qlt < {3/4}:qlt)." ": T")
-add_repl_test(realizable_cmd-qlt-negative_open_interval_sat "realizable (always o1[t]:qlt > {-1}:qlt && o1[t]:qlt < {0}:qlt)." ": T")
-add_repl_test(realizable_cmd-qlt-degenerate_open_interval_unsat "realizable (always o1[t]:qlt > {1/2}:qlt && o1[t]:qlt < {1/2}:qlt)." ": F")
+add_repl_test(realizable_cmd-qlt-open_interval_sat "realizable (always (o1[t]:qlt > {1/4}:qlt && o1[t]:qlt < {3/4}:qlt))." ": T")
+add_repl_test(realizable_cmd-qlt-negative_open_interval_sat "realizable (always (o1[t]:qlt > {-1}:qlt && o1[t]:qlt < {0}:qlt))." ": T")
+add_repl_test(realizable_cmd-qlt-degenerate_open_interval_unsat "realizable (always (o1[t]:qlt > {1/2}:qlt && o1[t]:qlt < {1/2}:qlt))." ": F")
 add_repl_test(realizable_cmd-qlt-sometimes_positive_sat "realizable (sometimes o1[t]:qlt > {0}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-always_positive_sometimes_below_one_sat "realizable (always o1[t]:qlt > {0}:qlt) && (sometimes o1[t]:qlt < {1}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-always_half_conflicts_sometimes_above_three_quarter_unsat "realizable (always o1[t]:qlt = {1/2}:qlt) && (sometimes o1[t]:qlt > {3/4}:qlt)." ": F")
@@ -253,7 +253,7 @@ add_repl_test(realizable_cmd-tau_ba-always_t_conflicts_with_sometimes_f_unsat "r
 add_repl_test(realizable_cmd-tau_ba-multi_output_sat "realizable (always o1[t] = {<:z> = 0}) && (always o2[t] = {<:x> = 0}) && (always o3[t] = {<:y> = 0})." ": T")
 
 # satisfiability: mixed
-add_repl_test(realizable_cmd-mixed-simple_always_no_loopback "realizable (always o1[t]:bv[4] = { 1 } && o2[t] = 1)." ": T")
+add_repl_test(realizable_cmd-mixed-simple_always_no_loopback "realizable (always (o1[t]:bv[4] = { 1 } && o2[t] = 1))." ": T")
 add_repl_test(realizable_cmd-mixed-simple_always_loopback_in_tau "realizable (always ([t > 1] -> (o1[t]:bv[4] = { 1 } && o2[t-2] = o2[t])))." ": T")
 add_repl_test(realizable_cmd-mixed-simple_always_loopback_in_bv "realizable (always ([t > 1] -> (o1[t]:bv[4] = o1[t-2] && o2[t] = 1)))." ": T")
 add_repl_test(realizable_cmd-mixed-simple_always_loopback_in_bv_and_tau "realizable (always ([t > 1] -> (o1[t]:bv[4] = o1[t-2] && o2[t] = o2[t])))." ": T")
@@ -304,32 +304,32 @@ add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv "realizable (
 add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv_and_tau "realizable (sometimes ([t > 1] && (o1[t]:bv[4] = o1[t-2] || o2[t] = o2[t])))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-mixing_always_and_sometimes_sat "realizable (always (o1[t+1]:bv[4] = o1[t] && o2[t+1] = o2[t])) || (sometimes (o1[t]:bv[4] = { 1 } && o2[t] = 1))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-mixing_always_and_sometimes_unsat "realizable (always (o1[t]:bv[4] = { 1 } && o2[t] = 1)) && (sometimes ([t > 0] && (o1[t-1]:bv[4] = { 0 } || o2[t-1] = 0)))." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-mixed-qlt_and_bool_always_sat "realizable (always o1[t]:qlt > {0}:qlt && o2[t] = 1)." ": T")
-add_repl_test(realizable_cmd-mixed-qlt_and_bool_unsat_from_qlt_contradiction "realizable (always o1[t]:qlt > {3/4}:qlt && o1[t]:qlt < {1/4}:qlt && o2[t] = 1)." ": F")
+add_repl_test(realizable_cmd-mixed-qlt_and_bool_always_sat "realizable (always (o1[t]:qlt > {0}:qlt && o2[t] = 1))." ": T")
+add_repl_test(realizable_cmd-mixed-qlt_and_bool_unsat_from_qlt_contradiction "realizable (always (o1[t]:qlt > {3/4}:qlt && o1[t]:qlt < {1/4}:qlt && o2[t] = 1))." ": F")
 add_repl_test(realizable_cmd-mixed-qlt_positive_sometimes_and_bool_sometimes_sat "realizable (sometimes o1[t]:qlt > {0}:qlt) && (sometimes o2[t] = 0)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-mixed-qlt_and_bv_4_always_sat "realizable (always o1[t]:qlt = {1/2}:qlt && o2[t]:bv[4] = { 1 })." ": T")
+add_repl_test(realizable_cmd-mixed-qlt_and_bv_4_always_sat "realizable (always (o1[t]:qlt = {1/2}:qlt && o2[t]:bv[4] = { 1 }))." ": T")
 add_repl_test(realizable_cmd-mixed-qlt_contradiction_with_bv_4_unsat "realizable (always o1[t]:qlt > {3/4}:qlt) && (always o1[t]:qlt < {1/4}:qlt) && (always o2[t]:bv[4] = { 1 })." ": F")
-add_repl_test(realizable_cmd-mixed-hsb_top_and_bool_always_sat "realizable (always o1[t]:hsb = {top}:hsb && o2[t] = 1)." ": T")
+add_repl_test(realizable_cmd-mixed-hsb_top_and_bool_always_sat "realizable (always (o1[t]:hsb = {top}:hsb && o2[t] = 1))." ": T")
 add_repl_test(realizable_cmd-mixed-hsb_conflict_with_bool_sometimes_unsat "realizable (always o1[t]:hsb = {top}:hsb) && (always o1[t]:hsb = {bot}:hsb) && (sometimes o2[t] = 1)." ": F")
-add_repl_test(realizable_cmd-mixed-qint_interval_and_bool_always_sat "realizable (always o1[t]:qint = {[0, 1)}:qint && o2[t] = 0)." ": T")
+add_repl_test(realizable_cmd-mixed-qint_interval_and_bool_always_sat "realizable (always (o1[t]:qint = {[0, 1)}:qint && o2[t] = 0))." ": T")
 add_repl_test(realizable_cmd-mixed-qint_contradiction_with_bool_unsat "realizable (always o1[t]:qint = {[0, 1/2)}:qint) && (always o1[t]:qint = {[1/2, 1)}:qint) && (always o2[t] = 1)." ": F")
-add_repl_test(realizable_cmd-mixed-qlt_hsb_and_bv_4_three_streams_sat "realizable (always o1[t]:qlt = {1/2}:qlt && o2[t]:hsb = {top}:hsb && o3[t]:bv[4] = { 1 })." ": T")
+add_repl_test(realizable_cmd-mixed-qlt_hsb_and_bv_4_three_streams_sat "realizable (always (o1[t]:qlt = {1/2}:qlt && o2[t]:hsb = {top}:hsb && o3[t]:bv[4] = { 1 }))." ": T")
 add_repl_test(realizable_cmd-mixed-qlt_hsb_and_bv_4_qlt_contradiction_unsat "realizable (always o1[t]:qlt > {3/4}:qlt) && (always o1[t]:qlt < {1/4}:qlt) && (always o2[t]:hsb = {top}:hsb) && (always o3[t]:bv[4] = { 1 })." ": F")
-add_repl_test(realizable_cmd-mixed-tau_and_sbf_always_sat "realizable (always o1[t] = 1 && o2[t]:sbf = 1)." ": T")
+add_repl_test(realizable_cmd-mixed-tau_and_sbf_always_sat "realizable (always (o1[t] = 1 && o2[t]:sbf = 1))." ": T")
 add_repl_test(realizable_cmd-mixed-sbf_contradiction_with_tau_unsat "realizable (always o2[t]:sbf = 0) && (always o2[t]:sbf = 1) && (always o1[t] = 1)." ": F")
-add_repl_test(realizable_cmd-mixed-sbf_and_qint_always_sat "realizable (always o1[t]:sbf = 1 && o2[t]:qint = {[0, 1)}:qint)." ": T")
+add_repl_test(realizable_cmd-mixed-sbf_and_qint_always_sat "realizable (always (o1[t]:sbf = 1 && o2[t]:qint = {[0, 1)}:qint))." ": T")
 add_repl_test(realizable_cmd-mixed-sbf_contradiction_with_qint_unsat "realizable (always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0) && (always o2[t]:qint = {[0, 1)}:qint)." ": F")
-add_repl_test(realizable_cmd-mixed-sbf_and_hsb_always_sat "realizable (always o1[t]:sbf = 1 && o2[t]:hsb = {top}:hsb)." ": T")
+add_repl_test(realizable_cmd-mixed-sbf_and_hsb_always_sat "realizable (always (o1[t]:sbf = 1 && o2[t]:hsb = {top}:hsb))." ": T")
 add_repl_test(realizable_cmd-mixed-sbf_contradiction_with_hsb_unsat "realizable (always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0) && (always o2[t]:hsb = {top}:hsb)." ": F")
-add_repl_test(realizable_cmd-mixed-sbf_and_bv_4_always_sat "realizable (always o1[t]:sbf = 1 && o2[t]:bv[4] = { 1 })." ": T")
+add_repl_test(realizable_cmd-mixed-sbf_and_bv_4_always_sat "realizable (always (o1[t]:sbf = 1 && o2[t]:bv[4] = { 1 }))." ": T")
 add_repl_test(realizable_cmd-mixed-sbf_contradiction_with_bv_unsat "realizable (always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0) && (always o2[t]:bv[4] = { 1 })." ": F")
-add_repl_test(realizable_cmd-mixed-qint_and_hsb_always_sat "realizable (always o1[t]:qint = {[0, 1)}:qint && o2[t]:hsb = {top}:hsb)." ": T")
+add_repl_test(realizable_cmd-mixed-qint_and_hsb_always_sat "realizable (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:hsb = {top}:hsb))." ": T")
 add_repl_test(realizable_cmd-mixed-qint_contradiction_with_hsb_unsat "realizable (always o1[t]:qint = {[0, 1/2)}:qint) && (always o1[t]:qint = {[1/2, 1)}:qint) && (always o2[t]:hsb = {top}:hsb)." ": F")
-add_repl_test(realizable_cmd-mixed-qint_and_bv_4_always_sat "realizable (always o1[t]:qint = {[0, 1)}:qint && o2[t]:bv[4] = { 1 })." ": T")
+add_repl_test(realizable_cmd-mixed-qint_and_bv_4_always_sat "realizable (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:bv[4] = { 1 }))." ": T")
 add_repl_test(realizable_cmd-mixed-qint_contradiction_with_bv_unsat "realizable (always o1[t]:qint = {[0, 1/2)}:qint) && (always o1[t]:qint = {[1/2, 1)}:qint) && (always o2[t]:bv[4] = { 1 })." ": F")
-add_repl_test(realizable_cmd-mixed-hsb_and_bv_4_always_sat "realizable (always o1[t]:hsb = {top}:hsb && o2[t]:bv[4] = { 1 })." ": T")
+add_repl_test(realizable_cmd-mixed-hsb_and_bv_4_always_sat "realizable (always (o1[t]:hsb = {top}:hsb && o2[t]:bv[4] = { 1 }))." ": T")
 add_repl_test(realizable_cmd-mixed-hsb_contradiction_with_bv_unsat "realizable (always o1[t]:hsb = {top}:hsb) && (always o1[t]:hsb = {bot}:hsb) && (always o2[t]:bv[4] = { 1 })." ": F")
-add_repl_test(realizable_cmd-mixed-all_five_bas_independent_constraints_sat "realizable (always o1[t]:sbf = 1 && o2[t] = 1 && o3[t]:qint = {[0, 1)}:qint && o4[t]:hsb = {top}:hsb && o5[t]:bv[4] = { 1 })." ": T")
+add_repl_test(realizable_cmd-mixed-all_five_bas_independent_constraints_sat "realizable (always (o1[t]:sbf = 1 && o2[t] = 1 && o3[t]:qint = {[0, 1)}:qint && o4[t]:hsb = {top}:hsb && o5[t]:bv[4] = { 1 }))." ": T")
 add_repl_test(realizable_cmd-mixed-sbf_contradiction_in_presence_of_all_five_bas_unsat "realizable (always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0) && (always o2[t] = 1) && (always o3[t]:qint = {[0, 1)}:qint) && (always o4[t]:hsb = {top}:hsb) && (always o5[t]:bv[4] = { 1 })." ": F")
 
 # satisfiability: bv
@@ -339,8 +339,8 @@ add_repl_test(realizable_cmd-bv-greater_lookback_one_st "realizable (always ([t 
 add_repl_test(realizable_cmd-bv-equal_lookback_two_st "realizable (always o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 1 })." ": F")
 add_repl_test(realizable_cmd-bv-simple_conditional_case "realizable (always (i1[t]:bv[16] = { 1 } ? o1[t]:bv[16] = { 0 } : o1[t]:bv[16] = { 1 }))." ": T")
 add_repl_test(realizable_cmd-bv-simple_andreis_test_case "realizable always (((i1[t] + i2[t]) <= ((i1[t] + i2[t]) >> { 3 }:bv[16])) ? o1[t] = (i1[t] + i2[t]) : o1[t] = (i1[t] + i2[t])')." ": T")
-add_repl_test(realizable_cmd-bv-greater_lookback_two_st_1 "realizable (always o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 1 })) && (sometimes ([t > 1] && o2[t-2]:bv[4] = { 0 }))." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bv-greater_lookback_two_st_2 "realizable (always o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 0 })) && (sometimes ([t > 1] && o2[t-2]:bv[4] = { 1 }))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-greater_lookback_two_st_1 "realizable (always (o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 })) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 1 })) && (sometimes ([t > 1] && o2[t-2]:bv[4] = { 0 }))." ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-bv-greater_lookback_two_st_2 "realizable (always (o1[t]:bv[4] = { 1 } && o2[t]:bv[4] = { 1 })) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 0 })) && (sometimes ([t > 1] && o2[t-2]:bv[4] = { 1 }))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bv-smaller_lookback_two_st_1 "realizable (always ([t > 1] -> (o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 }))) && (sometimes o1[t]:bv[4] = { 1 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 0 }))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bv-smaller_lookback_two_st_2 "realizable (always ([t > 1] -> (o1[t-2]:bv[4] = { 0 } && o2[t-2]:bv[4] = { 0 }))) && (sometimes o1[t]:bv[4] = { 0 }) && (sometimes ([t > 0] && o1[t-1]:bv[4] = { 1 }))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bv-mixed_lookback_two_st_1 "realizable (always ([t > 1] -> o1[t-2]:bv[4] = { 1 })) && (sometimes ([t > 2] && o1[t-3]:bv[4] = { 0 })) && (sometimes o1[t]:bv[4] = { 1 })." ": F" REQUIRES ltlsynt)
@@ -1026,7 +1026,7 @@ add_repl_test(realizable_cmd-delay_chain_initial_conditions_pinned_source_unreal
 	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1] && o1[t] = 0))) && (sometimes o2[t] = 1)" ": F" REQUIRES ltlsynt)
 # the environment keeps i1 away from 0
 add_repl_test(realizable_cmd-delay_chain_initial_conditions_sometimes_input_unrealizable
-	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]))) && (sometimes o2[t] = 1 && i1[t] = 0)" ": F" REQUIRES ltlsynt)
+	"realizable (always ([t > 0] -> (o1[0] = 0 && o2[0] = 0 && o2[t] = o1[t-1]))) && (sometimes (o2[t] = 1 && i1[t] = 0))" ": F" REQUIRES ltlsynt)
 
 # The environment picks each input after the history is fixed. o2[t] is
 # o1[t-1], fixed a step before i1[t], so o2 cannot be made to meet i1; the
@@ -1073,7 +1073,7 @@ add_repl_test(realizable_cmd-data_game_unavoidable_input_goal
 add_repl_test(realizable_cmd-data_game_unavoidable_input_goal_ltl
 	"realizable (T U (o2[t+1]:bv[1] = i2[t]:bv[1])) && (T U ((i1[t]:bv[1] = i1[t+1]:bv[1] || i1[t]:bv[1] = 1)))" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_game_mirrored_input_goal
-	"realizable (always o2[1]:bv[1] = 0 && o2[0]:bv[1] = 0 && o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1) || i1[t-1]:bv[1] = 1)))" ": T" REQUIRES ltlsynt)
+	"realizable (always (o2[1]:bv[1] = 0 && o2[0]:bv[1] = 0 && o1[t]:bv[1] = i1[t]:bv[1])) && (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1) || i1[t-1]:bv[1] = 1)))" ": T" REQUIRES ltlsynt)
 # the always part reads two steps back, so the goal holds during its warm-up
 add_repl_test(realizable_cmd-data_game_outputs_goal_in_warm_up
 	"realizable (always ([t > 1] -> ((o1[0] = 1 || o2[0] = 1) && o2[t] = o1[t-1] && (o2[t-1] = 1 && o2[t-1] = o1[t-1]) && !(o1[t-2] = 0)))) && (sometimes ([t > 0] && o1[t] = o2[t-1]))" ": T" REQUIRES ltlsynt)
@@ -1464,7 +1464,7 @@ endforeach()
 # "the output key is not an io variable (value=<:c>)"
 add_multiline_repl_test(realizable_cmd-run_refuses_a_constant_before_a_first_input
 	"not executable: it is unrealizable"
-	STDIN "run 1 steps o[t]:sbf = <:c> && (G(i[0]:sbf = 0 && o[0]:sbf = 0) || G(i[0]:sbf != 0 && o[0]:sbf = 1)).\\n1\\nq\\nq\\n"
+	STDIN "run 1 steps always (o[t]:sbf = <:c>) && (G(i[0]:sbf = 0 && o[0]:sbf = 0) || G(i[0]:sbf != 0 && o[0]:sbf = 1)).\\n1\\nq\\nq\\n"
 	FAIL_REGEX "i\\\\[0\\\\] :|:= |not an io variable" REQUIRES ltlsynt)
 
 # From the update branch of PR #286 (d7b2a677e..266e813eb), on the run chosen values:
@@ -1478,27 +1478,27 @@ add_multiline_repl_test(realizable_cmd-run_refuses_a_constant_before_a_first_inp
 # makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-update_cannot_choose_the_constant_again
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o1\\[1\\] := 0"
-	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf = <:c>) && o2[0]:sbf = 1\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf = <:c>) && o2[0]:sbf = 1\\nF\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|o1\\[1\\] := 1|o2\\[1\\] :=|pdated specification")
 # (run-inputs branch) the input is read at the run's value of the
 # constant before it reaches the update stream: an update the value
 # makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-update_cannot_choose_the_bv_constant_again
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o1\\[1\\] := 0"
-	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:bv[2] = <:c>)\\nG(o2[t]:bv[2] = <:c>) && o2[0]:bv[2] = {1}:bv[2]\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:bv[2] = <:c>)\\nG(o2[t]:bv[2] = <:c>) && o2[0]:bv[2] = {1}:bv[2]\\nF\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := [{] 1|o1\\[1\\] := [{] 1|o2\\[1\\] :=|pdated specification")
 # (run-inputs branch) the input is read at the run's value of the
 # constant before it reaches the update stream: an update the value
 # makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-update_cannot_choose_the_tau_constant_again
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o1\\[1\\] := F"
-	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:tau = <:c>)\\nG(o2[t]:tau = <:c>) && o2[0]:tau = 1\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:tau = <:c>)\\nG(o2[t]:tau = <:c>) && o2[0]:tau = 1\\nF\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|o1\\[1\\] := T|o2\\[1\\] :=|pdated specification")
 # an update that agrees with the value is applied, and the constant is
 # chosen once
 add_multiline_repl_test(realizable_cmd-update_reads_the_chosen_constant
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*pdated specification.*o1\\[1\\] := 0.*o2\\[1\\] := 0"
-	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf = <:c>)\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf = <:c>)\\nF\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |no update")
 # a constant an update names first is chosen with that update and kept: the
 # second update chose it again, as 1
@@ -1507,7 +1507,7 @@ add_multiline_repl_test(realizable_cmd-update_reads_the_chosen_constant
 # makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-constant_of_an_update_is_kept
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o2\\[1\\] := 0.*o2\\[2\\] := 0"
-	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>)\\nG(o3[t]:sbf = <:c>) && o3[0]:sbf = 1\\nF\\nq\\n"
+	STDIN "run 3 steps always (u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>)\\nG(o3[t]:sbf = <:c>) && o3[0]:sbf = 1\\nF\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|o3\\[2\\] :=")
 # A run the data game plays holds the constant in a hidden output. An update
 # naming the constant was skipped whatever it asked; it reads the value the
@@ -1517,21 +1517,21 @@ add_multiline_repl_test(realizable_cmd-constant_of_an_update_is_kept
 # makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-revision_reads_the_held_constant
 	"o1\\[1\\] := 0.*o2\\[1\\] := 0"
-	STDIN "run 2 steps (u[t] = i1[t]) && G(o1[t]:bv[1] = <:c>) && F(o1[t]:bv[1] = 0)\\nG(o2[t]:bv[1] = <:c>)\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:bv[1] = <:c>) && F(o1[t]:bv[1] = 0)\\nG(o2[t]:bv[1] = <:c>)\\nF\\nq\\n"
 	FAIL_REGEX "no update was performed|rror" REQUIRES ltlsynt)
 # (run-inputs branch) the input is read at the run's value of the
 # constant before it reaches the update stream: an update the value
 # makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-sbf_revision_reads_the_held_constant
 	"o1\\[1\\] := 0.*o2\\[1\\] := 0"
-	STDIN "run 2 steps (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>)\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>)\\nF\\nq\\n"
 	FAIL_REGEX "no update was performed|rror" REQUIRES ltlsynt)
 # (run-inputs branch) the input is read at the run's value of the
 # constant before it reaches the update stream: an update the value
 # makes false arrives as F, and no update is tried.
 add_multiline_repl_test(realizable_cmd-revision_cannot_contradict_the_held_constant
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o1\\[1\\] := 0"
-	STDIN "run 2 steps (u[t] = i1[t]) && G(o1[t]:bv[1] = <:c>) && F(o1[t]:bv[1] = 0)\\nG(o2[t]:bv[1] = <:c>) && o2[0]:bv[1] = {1}:bv[1]\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:bv[1] = <:c>) && F(o1[t]:bv[1] = 0)\\nG(o2[t]:bv[1] = <:c>) && o2[0]:bv[1] = {1}:bv[1]\\nF\\nq\\n"
 	FAIL_REGEX "o2\\[1\\] :=|Updated specification|could not be decided" REQUIRES ltlsynt)
 # The run keeps a part as written, with the values of its constants beside
 # it. Kept with the value in it, G(o1[t]:sbf & <:c> = 0) at <:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0 was T,
@@ -1540,7 +1540,7 @@ add_multiline_repl_test(realizable_cmd-revision_cannot_contradict_the_held_const
 # CONTROL: the development branch gives this answer too.
 add_multiline_repl_test(realizable_cmd-control_update_keeps_an_output_the_constant_frees
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o1\\[1\\] := 0.*o2\\[1\\] := 1.*o1\\[2\\] := 0.*o2\\[2\\] := 1"
-	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf & <:c> = 0)\\nG(o2[t]:sbf = 1)\\nF\\nF\\nq\\n"
+	STDIN "run 3 steps always (u[t] = i1[t]) && G(o1[t]:sbf & <:c> = 0)\\nG(o2[t]:sbf = 1)\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update|rror")
 # A constant has one type. An update that names a constant of the run
 # without determining its type gives it the default type tau; the update is
@@ -1551,17 +1551,17 @@ add_multiline_repl_test(realizable_cmd-control_update_keeps_an_output_the_consta
 # read for the same step and the run goes on.
 add_multiline_repl_test(realizable_cmd-update_names_the_constant_without_its_type
 	"annotate the constant in the input with its type.*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
-	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t] = <:c>) && o2[0] = 1\\nF\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>)\\nG(o2[t] = <:c>) && o2[0] = 1\\nF\\nF\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|o2\\[[0-9]\\] *:=|pdated specification|rror|Assertion|Segmentation fault|terminate called")
 # (run-inputs branch) the input itself is refused: one name, one type.
 add_multiline_repl_test(realizable_cmd-game_update_names_the_constant_without_its_type
 	"annotate the constant in the input with its type"
-	STDIN "run 2 steps (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 0)\\nG(o2[t] = <:c>) && o2[0] = 1\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 0)\\nG(o2[t] = <:c>) && o2[0] = 1\\nF\\nq\\n"
 	FAIL_REGEX "o2\\[1\\] :=|pdated specification" REQUIRES ltlsynt)
 # a run of the game that chose 1 for its constant: the update reads 1
 add_multiline_repl_test(realizable_cmd-game_update_reads_a_nonzero_constant
 	"o1\\[0\\] := 1.*pdated specification.*o1\\[1\\] := 1.*o2\\[1\\] := 1"
-	STDIN "run 2 steps (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 1)\\nG(o2[t]:sbf = <:c>)\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 1)\\nG(o2[t]:sbf = <:c>)\\nF\\nq\\n"
 	FAIL_REGEX "no update was performed|o2\\[1\\] := 0|rror" REQUIRES ltlsynt)
 # A revision decides with the constants at their values: G(o1[t] = <:c>) at
 # <:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0 is G(o1[t] = 0), which the update G(o1[t] = 1) replaces. Read as
@@ -1569,23 +1569,23 @@ add_multiline_repl_test(realizable_cmd-game_update_reads_a_nonzero_constant
 # killed the revision, and the update was declined; devel chose <:c> again.
 add_multiline_repl_test(realizable_cmd-update_replaces_the_part_of_a_chosen_constant
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*pdated specification.*o1\\[1\\] := 1.*o1\\[2\\] := 1"
-	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\n"
+	STDIN "run 3 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|no update|rror")
 # The streams of a revision are those of the run and of the update as given:
 # a value can drop a stream from a formula, and the run stopped writing it.
 add_multiline_repl_test(realizable_cmd-update_writes_a_stream_its_constant_frees
 	"o2\\[1\\] := 0.*o3\\[1\\] := 1.*o2\\[2\\] := 0.*o3\\[2\\] := 1"
-	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
+	STDIN "run 3 steps always (u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update|rror")
 # CONTROL: the development branch gives this answer too.
 add_multiline_repl_test(realizable_cmd-control_revision_keeps_the_streams_a_constant_frees
 	"o1\\[1\\] := 0.*o2\\[1\\] := 1.*o5\\[1\\] := 0.*o1\\[2\\] := 0.*o2\\[2\\] := 1.*o5\\[2\\] := 0"
-	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf & <:c> = 0) && G(i2[t]:sbf & <:c> = 0 || o5[t]:sbf = 1)\\nG(o2[t]:sbf = 1)\\nF\\nF\\nq\\n"
+	STDIN "run 3 steps always (u[t] = i1[t]) && G(o1[t]:sbf & <:c> = 0) && G(i2[t]:sbf & <:c> = 0 || o5[t]:sbf = 1)\\nG(o2[t]:sbf = 1)\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update|rror")
 # CONTROL: the development branch gives this answer too.
 add_multiline_repl_test(realizable_cmd-control_game_revisions_keep_an_output_the_constant_frees
 	"o1\\[4\\] := .*o2\\[4\\] := .*o3\\[4\\] := .*o1\\[5\\] := .*o2\\[5\\] := .*o3\\[5\\] := "
-	STDIN "run 6 steps (u[t] = i1[t]) && G(o1[t]:sbf & <:c> = 0) && F(o4[t]:sbf = 1)\\nG(o2[t]:sbf = 1)\\nG(o3[t]:sbf = 1)\\nF\\nF\\nF\\nF\\nq\\n"
+	STDIN "run 6 steps always (u[t] = i1[t]) && G(o1[t]:sbf & <:c> = 0) && F(o4[t]:sbf = 1)\\nG(o2[t]:sbf = 1)\\nG(o3[t]:sbf = 1)\\nF\\nF\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update|rror" REQUIRES ltlsynt)
 
 # c13a-01: the update needs <:c> != 0 beside the kept o1 = <:c>; the run
@@ -1827,7 +1827,7 @@ endforeach()
 # is not performed (it was refused).
 add_multiline_repl_test(realizable_cmd-update_with_a_block_that_reads_a_constant_reads_the_value
 	"o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
-	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf = <:c> && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nF\\nF\\nq\\n"
+	STDIN "run 2 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf = <:c> && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nF\\nF\\nq\\n"
 	FAIL_REGEX "pdated specification|o2\\[[0-9]\\] *:= |block of the input reads|rror|Assertion|Segmentation fault|terminate called")
 
 # Review round 3, found in the first build of the fixes above (round 4).
@@ -1957,18 +1957,18 @@ endif()
 # the planner that says why an update is declined is not asked: said here.
 add_multiline_repl_test(realizable_cmd-update_false_at_the_chosen_constant_is_said
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*it is false at the values the run has chosen for its uninterpreted constants; no update was performed.*o1\\[1\\] *:= 0[\r\n]"
-	STDIN "run 2 steps u[t]=i1[t] && G(o1[t]:sbf=<:c>)\\nG(o2[t]:sbf=<:c> && <:c>:sbf!=0).\\nF.\\nq\\n"
+	STDIN "run 2 steps always (u[t]=i1[t]) && G(o1[t]:sbf=<:c>)\\nG(o2[t]:sbf=<:c> && <:c>:sbf!=0).\\nF.\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|o2\\[[0-9]\\] *:= |pdated specification|rror|Assertion|Segmentation fault|terminate called")
 # (e) A revision of a run the data game plays keeps the streams the update
 # names as written, as the safety revision does: at <:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0 the update
 # says nothing of o2, which the run still writes.
 add_multiline_repl_test(realizable_cmd-game_revision_writes_a_stream_its_constant_frees
 	"o2\\[1\\] *:= 0[\r\n].*o3\\[1\\] *:= 1[\r\n].*o2\\[2\\] *:= 0[\r\n].*o3\\[2\\] *:= 1[\r\n]"
-	STDIN "run 3 steps (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 0)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
+	STDIN "run 3 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>) && F(o1[t]:sbf = 0)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update|rror|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-safety_revision_writes_a_stream_the_chosen_constant_frees
 	"o2\\[1\\] *:= 0[\r\n].*o3\\[1\\] *:= 1[\r\n].*o2\\[2\\] *:= 0[\r\n].*o3\\[2\\] *:= 1[\r\n]"
-	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
+	STDIN "run 3 steps always (u[t] = i1[t]) && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf & <:c> = 0) && G(o3[t]:sbf = 1)\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update|rror|Assertion|Segmentation fault|terminate called")
 
 # An update whose block reads a constant the update brings (block review,
@@ -1978,7 +1978,7 @@ add_multiline_repl_test(realizable_cmd-safety_revision_writes_a_stream_the_chose
 # the run goes on with its specification.
 add_multiline_repl_test(realizable_cmd-update_with_a_block_reading_a_constant_it_brings_is_declined
 	"block of the update reads an uninterpreted constant the update brings.*o1\\[2\\] *:= 0[\r\n]"
-	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:d>:sbf && { always (i3[t]:sbf & <:d>:sbf\\047 = 0) }:tau != 0).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 3 steps always (u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:d>:sbf && { always (i3[t]:sbf & <:d>:sbf\\047 = 0) }:tau != 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "pdated specification|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |o2\\[[0-9]\\] *:=|Assertion|Segmentation fault|terminate called")
 # A block of the update that reads a constant of a finite type the update
 # brings is read, with the input, as the condition it places on the value:

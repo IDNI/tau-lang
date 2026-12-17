@@ -56,7 +56,7 @@ add_repl_test(ltl_refinement-data_fixpoints_decide_the_chain
 # of the default abstraction loses against the data and no path can be
 # blocked; the abstraction with observations has one that wins
 add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
-	"realizable (always o2[0]:bv[1] = 1 && ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])) && (sometimes ([t > 0] && i1[t-1]:bv[1] = o1[t-1]:bv[1]))"
+	"realizable (always (o2[0]:bv[1] = 1 && ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes ([t > 0] && i1[t-1]:bv[1] = o1[t-1]:bv[1]))"
 	"the strategy loses against the data and no blocking clause was found; solving again with observations.*\\[ltl_aba\\] REALIZABLE.*: T"
 	FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt

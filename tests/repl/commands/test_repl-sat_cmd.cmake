@@ -195,7 +195,7 @@ add_repl_test(sat_cmd-warm_up_sometimes_first_step "sat (always (o1[t-1] = 1 && 
 add_repl_test(sat_cmd-warm_up_sometimes_output "sat (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes o2[t] = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
 add_repl_test(sat_cmd-warm_up_realizable "realizable (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes o2[t] = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_continuation "sat (always ((i2[t] = o1[t-2] || o1[t-1] = 0) && o1[t-1] = o1[t])) && (sometimes i1[t] != o1[t])" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
-add_repl_test(sat_cmd-warm_up_same_lookback "sat (always o2[t] = 0 && o1[t-1] = 1) && (sometimes (o2[t] = 1 && o1[t-1] = 1))" ": F")
+add_repl_test(sat_cmd-warm_up_same_lookback "sat (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes (o2[t] = 1 && o1[t-1] = 1))" ": F")
 add_repl_test(sat_cmd-warm_up_none "sat (always o2[t] = 0) && (sometimes o2[t] = 1)" ": F")
 # A comparison that normalization would drop as a tautology, such as
 # o1[t-2] = o1[t-2], still has a truth value of its own at the steps where
@@ -212,9 +212,9 @@ add_repl_test(sat_cmd-warm_up_tautology_bv "sat (always (o2[t]:bv[1] = 1 && o1[t
 add_repl_test(sat_cmd-warm_up_tautology_realizable "realizable (always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_tautology_until "sat (G (o2[t] = 1 && o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))" "not supported yet" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 # beside o2 = 1 at every step no value chosen for it changes the verdict F
-add_repl_test(sat_cmd-warm_up_tautology_sometimes "sat (always o2[t] = 1 && o3[t-1] = 0) && (sometimes (o2[t] = 0 && o1[t-1] = o1[t-1]))" ": F")
+add_repl_test(sat_cmd-warm_up_tautology_sometimes "sat (always (o2[t] = 1 && o3[t-1] = 0)) && (sometimes (o2[t] = 0 && o1[t-1] = o1[t-1]))" ": F")
 # a sometimes part implied by another one is still asked from its own warm-up
-add_repl_test(sat_cmd-warm_up_implied_sometimes "sat (always o1[0] = 0 && o1[t] = 0 && o2[t] = 1 && o3[t-1] = 0) && (sometimes o2[t] = 0) && (sometimes (o2[t] = 0 || o1[t-1] = 1))" ": F")
+add_repl_test(sat_cmd-warm_up_implied_sometimes "sat (always (o1[0] = 0 && o1[t] = 0 && o2[t] = 1 && o3[t-1] = 0)) && (sometimes o2[t] = 0) && (sometimes (o2[t] = 0 || o1[t-1] = 1))" ": F")
 # valid !φ refuses as sat φ does: on the trace with o2 = 1 at every step the
 # value chosen for o2[t-1] at step 0 decides the sometimes. A comparison that
 # reads before step 0, o1[t-2] = o1[t-2] included, has a truth value of its
@@ -231,7 +231,7 @@ add_repl_test(sat_cmd-warm_up_merged_always_valid_negation "valid !((always o2[t
 # with o2 = 0 at step 0 alone, the formula holds when that value is F and
 # fails when it is T, so it is refused
 add_repl_test(sat_cmd-warm_up_tautology_sat_negation "sat !(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])) && (sometimes o2[t] = 0)" "o1\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
-add_repl_test(sat_cmd-warm_up_tautology_sometimes_realizable "realizable (always o2[t] = 1 && o3[t-1] = 0) && (sometimes (o2[t] = 0 && o1[t-1] = o1[t-1]))" ": F")
+add_repl_test(sat_cmd-warm_up_tautology_sometimes_realizable "realizable (always (o2[t] = 1 && o3[t-1] = 0)) && (sometimes (o2[t] = 0 && o1[t-1] = o1[t-1]))" ": F")
 
 # An 8-bit output that falls every step and stays above four times its last
 # value runs out of values only after a long unrolling, whose fixpoint checks
@@ -263,10 +263,10 @@ add_repl_test(sat_cmd-qlt_named_ground_tautology
 # clause reads o1[t-1], so it starts at step 1 and [t = 0] has no effect
 # (GitHub #204). One that still holds there, or whose negation does, is not.
 add_repl_test(sat_cmd-dead_time_constraint_warns
-	"sat always ([t = 0] -> o1[t] = 1) && ([t >= 1] -> o1[t] = o1[t-1])"
+	"sat always (([t = 0] -> o1[t] = 1) && ([t >= 1] -> o1[t] = o1[t-1]))"
 	"never holds.*\\[t = 0\\].*%1[^%]*: T")
 add_repl_test(sat_cmd-dead_time_constraint_lt
-	"sat always ([t < 2] -> o1[t] = 1) && o1[t] = o1[t-2]"
+	"sat always (([t < 2] -> o1[t] = 1) && o1[t] = o1[t-2])"
 	"never holds.*\\[t < 2\\]")
 add_repl_test(sat_cmd-live_time_constraint_quiet
 	"sat always (([t < 3] -> o1[t] = 1) && ([t > 1] -> o1[t] = o1[t-2]))"
@@ -275,7 +275,7 @@ add_repl_test(sat_cmd-time_constraint_at_lookback_quiet
 	"sat always ([t >= 2] -> o1[t] = o1[t-2])"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
 add_repl_test(sat_cmd-time_constraint_without_lookback_quiet
-	"sat always ([t = 0] -> o1[t] = 1) && ([t = 1] -> o1[t] = 1)"
+	"sat always (([t = 0] -> o1[t] = 1) && ([t = 1] -> o1[t] = 1))"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
 
 # A time constraint means the same with the numeral on either side: o1 is 0
