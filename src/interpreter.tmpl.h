@@ -3757,6 +3757,23 @@ bool interpreter<node>::plays_data_game() const {
 // exactly as the solver produced it. `normalize_ba` only simplifies the
 // value's normal form in the tau BA and renames no stream, the
 // `o__split<n>` streams a split value tests included.
+//
+// A value equal to 1 or to 0 is committed as the canonical constant of its
+// form (decision 12: a tau value is a formula or a term `{...}`), so that
+// every route prints and writes the same value: T or F for a formula, the
+// term `1` or `0` (tau_ba::term_constant) for a term. The form is the
+// value's own (tau_ba::is_term_form); the data game plays code 1 or 0 as
+// the window's term-form value with that code when there is one
+// (code_strategy::decode), and its view as a value with that code
+// (code_strategy::build_mealy), so that the value committed here is the
+// same on both routes. Equality is decided as
+// `x = 1` normalized, the test the data game codes a value with: the zero
+// test of a tau value is unrealizability, so `(o5[0] = 0) || (i7[0] = 1)`
+// equals 1 (its complement is unrealizable) although normalize_ba, which
+// tests validity over traces, keeps it. A term-form value equal to neither
+// keeps its form, as it is; a formula keeps its normalized value. An
+// equality that cannot be decided keeps that value, which is equal to the
+// input.
 template <NodeType node>
 static result<tref> canonicalize_committed_value(tref value) {
 	using tau = tree<node>;
@@ -3764,8 +3781,47 @@ static result<tref> canonicalize_committed_value(tref value) {
 	if (!tau::get(value).is(tau::bf)) return r.with_value(value);
 	tref inner = tau::trim(value);
 	if (!tau::get(inner).is_ba_constant()) return r.with_value(value);
-	if (!is_tau_type<node>(tau::get(inner).get_ba_type())) return r.with_value(value);
-	return normalize_ba<node>(value);
+	const size_t tid = tau::get(inner).get_ba_type();
+	if (!is_tau_type<node>(tid)) return r.with_value(value);
+	// the form of the value, read before normalize_ba, which keeps only
+	// the main; and the canonical one or zero of that form
+	const auto cst = tau::get(inner).get_ba_constant();
+	bool term_form = false;
+	std::visit([&](const auto& x) {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>) term_form = x.is_term_form();
+	}, cst);
+	auto canonical = [&](bool one) -> tref {
+		tref out = nullptr;
+		if (term_form) std::visit([&](const auto& x) {
+			using BA = std::decay_t<decltype(x)>;
+			if constexpr (is_tau_ba_v<BA>)
+				out = build_bf_ba_constant<node>(typename node::constant(
+					BA::term_constant(one)), tid);
+		}, cst);
+		if (out) return out;
+		return one ? build_bf_t_type<node>(tid) : build_bf_f_type<node>(tid);
+	};
+	TAU_TRY(tref normalized, normalize_ba<node>(value));
+	// a term keeps its term: it prints as that term (a term over inputs),
+	// which normalize_ba would drop for the main, its trace-level reading
+	tref kept = term_form ? value : normalized;
+	for (const bool one : { true, false }) {
+		tref c = one ? build_bf_t_type<node>(tid)
+			: build_bf_f_type<node>(tid);
+		auto eq = normalize_non_temp<node>(
+			tau::build_bf_eq(normalized, c));
+		if (!eq.has_value() || !eq.value()) {
+			append_rejected_candidate(r, "whether the committed value "
+				"is a constant could not be decided",
+				TAU_TO_STR(normalized), std::move(eq).report());
+			break;
+		}
+		const bool equal = tau::get(eq.value()).equals_T();
+		r.merge(std::move(eq));
+		if (equal) return r.with_value(canonical(one));
+	}
+	return r.with_value(kept);
 }
 
 // The atomless decode of the coordinates `missing` (bf-wrapped) of the

@@ -2779,6 +2779,21 @@ protected:
 	}
 };
 
+// Whether the value @p v (bf-wrapped) is a tau constant in term form
+// (tau_ba::is_term_form): written as a term `{...}`, not as a formula.
+template <NodeType node>
+static bool is_term_form_value(tref v) {
+	using tau = tree<node>;
+	tref inner = tau::trim(v);
+	if (!inner || !tau::get(inner).is_ba_constant()) return false;
+	bool term_form = false;
+	std::visit([&](const auto& x) {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>) term_form = x.is_term_form();
+	}, tau::get(inner).get_ba_constant());
+	return term_form;
+}
+
 // The strategy of a game played on code_regions.
 template <NodeType node>
 struct code_strategy : data_game_strategy<node> {
@@ -3126,9 +3141,27 @@ protected:
 				continue;
 			}
 			if (ws.two || (ws.orbit ? pair == 0 : c < 2)) {
-				f = tau::build_wff_and(f, tau::build_bf_eq(x,
-					(ws.orbit ? side : c) ? build_bf_t_type<node>(tid)
-						: build_bf_f_type<node>(tid)));
+				tref v = (ws.orbit ? side : c) ? build_bf_t_type<node>(tid)
+					: build_bf_f_type<node>(tid);
+				// A tau value is a formula or a term (decision 12): code
+				// 1 or 0 is played as the first value of the window with
+				// that code when it is a term, so that the commit gives
+				// it the canonical constant of its form (`1` or `0`), as
+				// it does on the route that solves the step.
+				if (!ws.two && is_tau_type<node>(tid)) {
+					tref first = nullptr;
+					for (size_t s2 = 0; s2 < streams.size() && !first; ++s2)
+						if (streams[s2].tid == tid && !w.streams[s2].two)
+							for (size_t k2 = 0; k2 < win[s2].size(); ++k2)
+								if (win[s2][k2]
+									&& code_of(bits, s2, k2) == c)
+								{
+									first = win[s2][k2];
+									break;
+								}
+					if (first && is_term_form_value<node>(first)) v = first;
+				}
+				f = tau::build_wff_and(f, tau::build_bf_eq(x, v));
 				continue;
 			}
 			auto same_pair = [&](size_t c2) {
@@ -3849,10 +3882,24 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					e.out.push_back(atom(true, 1, s, 0, 0, x.class_of[c]));
 				else if (!x.values.empty())
 					e.out.push_back(atom(true, 1, s, 0, 0, c));
-				else if (constant(s, c) >= 0)
-					e.out.push_back(atom(true, 0, s, 0, 0,
-						(size_t)constant(s, c)));
-				else {
+				else if (constant(s, c) >= 0) {
+					// A tau value is a formula or a term (decision 12):
+					// code 1 or 0 is played as a partner with that code
+					// when there is one, as decode plays it, so that the
+					// output is that value in its own form and the commit
+					// gives it the canonical constant of that form (`1`
+					// or `0` for a term, T or F for a formula); the
+					// constant atom would make it the formula T or F.
+					size_t a = SIZE_MAX;
+					if (is_tau_type<node>(tid))
+						for (auto [s2, k2] : partners(s, current))
+							if (code_of(full, s2, k2) == c) {
+								a = atom(true, 2, s, s2, k2, 0);
+								break;
+							}
+					e.out.push_back(a != SIZE_MAX ? a : atom(true, 0, s,
+						0, 0, (size_t)constant(s, c)));
+				} else {
 					auto ps = partners(s, current);
 					bool found = false;
 					for (auto [s2, k2] : ps) {
