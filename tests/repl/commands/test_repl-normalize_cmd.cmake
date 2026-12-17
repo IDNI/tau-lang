@@ -1218,6 +1218,22 @@ string(REPEAT "F||" 511 _flat_or)
 add_repl_test(normalize_cmd-long_disjunction
 	"n ${_flat_or}T" ": T" NO_TRACE FAIL_REGEX "%1: F|Error" TIMEOUT 25)
 
+# A formula in 10000 nested negations is read and normalized. The parser
+# takes a native stack frame per level of nesting, and the 8 MiB stack of the
+# main thread ended this line with SIGSEGV and no answer; tau now runs on a
+# thread with a stack of its own (main.cpp). Windows and wasm keep the fixed
+# 16 MiB stack they link. The negations are even in number, so the formula
+# is the one inside, true. The control has three negations: false.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	string(REPEAT "!(" 10000 _deep_not_open)
+	string(REPEAT ")" 10000 _deep_not_close)
+	add_repl_test(normalize_cmd-deep_negations
+		"n ${_deep_not_open}X & X' = 0${_deep_not_close}" "%1: T[\r\n]"
+		NO_TRACE FAIL_REGEX "%1: F|Error|Segmentation|core dumped" TIMEOUT 300)
+endif()
+add_repl_test(normalize_cmd-shallow_negations
+	"n !(!(!(X & X' = 0)))" "%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T|Error")
+
 # Controls: a disjunction read as a list keeps the grouping of the binary
 # rule. A bare quantifier takes the rest of the disjunction in its body; with
 # a negation before the quantifier the final disjunct stands outside the
