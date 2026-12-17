@@ -617,15 +617,15 @@ add_repl_test(sat_cmd-block_condition_with_streams_by_the_data_game_met
 # from outside the logic (nonempty_for_every_value): the constant is stood in
 # for by an input read at the current step, then at step 0, and T when either
 # is realizable. Over bv[2], `o1 = c` has a program for every c, so the block
-# places no condition. `o1 > c` has none for c = 3: the condition is not
-# given, UNKNOWN, or F where it is decided (at c = 3 the block is empty).
+# places no condition. `o1 > c` has none for c = 3, and the block is read
+# at each value of c: F (at c = 3 the block is empty).
 add_repl_test(sat_cmd-block_condition_bv_nonempty_for_every_value
 	"sat { always (o1[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
 add_repl_test(sat_cmd-block_condition_bv_nonempty_for_some_values_unknown
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
-	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
 # a sometimes that needs c != 0 has no program for c = 0
 add_repl_test(sat_cmd-block_condition_sometimes_nonempty_for_some_values_unknown
@@ -654,14 +654,14 @@ add_multiline_repl_test(sat_cmd-block_condition_user_stream_named_like_a_stand_i
 # output, i__every0 would be the system's, and `o1 > i__every0` realizable
 # (T), where c = 3 has no program.
 add_multiline_repl_test(sat_cmd-block_condition_session_output_named_as_the_stand_in
-	"%1: F|UNKNOWN"
+	"%1: F[\r\n]"
 	STDIN "i__every0:bv[2] := out console.\nsat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]\nq\n"
-	FAIL_REGEX "%1: T|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
+	FAIL_REGEX "%1: T|UNKNOWN|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
 # The stand-in avoids a stream the block reads: named i__every0 too, it would
 # make `i__every0 = c` hold at every step (T), where c = 3 has no program.
 add_repl_test(sat_cmd-block_condition_stand_in_avoids_a_read_stream
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2] || i__every0[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
-	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
 # The data game gives that block the condition c = 0, which solve meets.
 add_repl_test(solver_cmd-block_condition_with_streams_is_no_unsat

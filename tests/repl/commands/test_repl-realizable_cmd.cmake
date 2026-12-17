@@ -1954,3 +1954,19 @@ add_multiline_repl_test(realizable_cmd-update_with_a_block_reading_a_constant_it
 	"block of the update reads an uninterpreted constant the update brings.*o1\\[2\\] *:= 0[\r\n]"
 	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:d>:sbf && { always (i3[t]:sbf & <:d>:sbf\\047 = 0) }:tau != 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "pdated specification|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |o2\\[[0-9]\\] *:=|Assertion|Segmentation fault|terminate called")
+# A block of the update that reads a constant of a finite type the update
+# brings is read, with the input, as the condition it places on the value:
+# over bv[2], { always (o3 < d) } has a program for every d but 0, so the
+# update chooses d := 1, the least value that meets it, and o2 follows it.
+add_multiline_repl_test(realizable_cmd-update_with_a_bv_block_reading_a_constant_it_brings
+	"Updated specification.*o2\\[1\\] *:= 1[\r\n].*o2\\[2\\] *:= 1[\r\n]"
+	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:bv[2] = 0)\\nG(o2[t]:bv[2] = <:d>:bv[2] && { always (o3[t]:bv[2] < <:d>:bv[2]) }:tau != 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "block of the update reads|o2\\[[0-9]\\] *:= 0[\r\n]|no update was performed|rror|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt bv)
+# Control: with d = 0 written beside the block, the update is false at
+# every value, and the run goes on with its specification.
+add_multiline_repl_test(realizable_cmd-update_with_a_bv_block_its_constant_breaks
+	"o1\\[2\\] *:= 0[\r\n]"
+	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:bv[2] = 0)\\nG(o2[t]:bv[2] = <:d>:bv[2] && <:d>:bv[2] = {0}:bv[2] && { always (o3[t]:bv[2] < <:d>:bv[2]) }:tau != 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[[0-9]\\] *:=|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt bv)
