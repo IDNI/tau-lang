@@ -308,6 +308,13 @@ add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_eventua
 	STDIN "run 2 steps F(${_block_beside_output}).\\nq\\nq\\n"
 	FAIL_REGEX "${_block_beside_output_fail}"
 	REQUIRES ltlsynt sbf)
+# Only c = 1 keeps the block nonempty (i1 & c' = 0 for every i1 asks
+# c' = 0), so the value comes from the condition, not from a default.
+add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_takes_one
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := (\\{ )?1( \\})?[\r\n].*o1\\[0\\] *:= [^\r\n]+[\r\n].*o1\\[1\\] *:= "
+	STDIN "run 2 steps F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf' = 0) }:tau != 0).\\nq\\nq\\n"
+	FAIL_REGEX "${_block_beside_output_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := (\\{ )?0"
+	REQUIRES ltlsynt sbf)
 add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_always
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] *:= [^\r\n]+[\r\n].*o1\\[1\\] *:= "
 	STDIN "run 2 steps G(${_block_beside_output}).\\nq\\nq\\n"
