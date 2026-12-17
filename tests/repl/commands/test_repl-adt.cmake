@@ -354,7 +354,7 @@ add_multiline_repl_test(adt-cross_line_run_crossed_members
 add_multiline_repl_test(adt-run_streams_defined_on_separate_lines
 	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}.*o\\[1\\] := \\{ a: \"0\", b: \"1\" \\}"
 	FAIL_REGEX "failed to parse"
-	STDIN "type Point = {a: sbf, b: sbf}.\\ni : Point := in console.\\no : Point := out console.\\nrun 2 steps (o[t] = i[t])\\n{ a: \"1\", b: \"0\" }\\n{ a: \"0\", b: \"1\" }\\nq\\n")
+	STDIN "type Point = {a: sbf, b: sbf}.\\ni : Point := in console.\\no : Point := out console.\\nrun 2 steps always (o[t] = i[t])\\n{ a: \"1\", b: \"0\" }\\n{ a: \"0\", b: \"1\" }\\nq\\n")
 
 # A tuple type no command uses costs nothing to declare and keep: T23 has
 # 2^23 flat members, two per member of T22, which every command used to
