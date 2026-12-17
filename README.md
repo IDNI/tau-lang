@@ -3566,7 +3566,8 @@ where `stream_name` is the name of the stream, `type` is a supported type (`tau`
 [Abstract data types](#abstract-data-types)), `in` marks an input stream and `out`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
-file from/into which to read/write (always in double quotes, as in `file("log.tau")`). The first read of an
+file from/into which to read/write (always in double quotes, as in `file("log.tau")`; a file name
+holds no `"`, so several file stream definitions fit on one line). The first read of an
 input file takes its first row, and each step after it has a row of its own,
 skipped when the step does not read the stream. A step reads a stream only when
 its value can matter at that step or at a later one, so a file needs rows only
@@ -3594,11 +3595,6 @@ is declared with a tuple type instead (see
 [Tuple-typed streams](#tuple-typed-streams)). In the REPL, where a `.` ends a
 command, that line reads as the term `o` followed by a definition of a stream
 named `a`.
-
-Write each file stream definition in a command of its own, or end each with a
-`.` (`data := in file("a.in"). sink := out file("b.out").`): two on one line
-with no `.` between them mis-parse, because a file name reads to the end of
-the command.
 
 Stream definitions can be given either as part of a specification's definitions
 (each terminated by `.`) or entered directly in the REPL — see subsection
