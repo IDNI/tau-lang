@@ -106,10 +106,13 @@ struct checked_word_codec {
 };
 
 /// A text option that takes one of @p words, or empty. `none` is stored as
-/// `no` where `no` is a word, since ltlsynt reads `no`.
+/// `no` where `no` is a word, since ltlsynt reads `no`. An empty text is
+/// stored as @p empty_as when it is given: the default of an option whose
+/// readers give the empty text no meaning of its own.
 struct word_set_codec {
 	std::string_view name;
 	std::vector<std::string_view> words;
+	std::string_view empty_as = {};
 	option_value to_value(const std::string& word) const { return word; }
 	result<std::string> from_value(const option_value& v) const {
 		result<std::string> r;
@@ -121,6 +124,8 @@ struct word_set_codec {
 		};
 		if (*text == "none" && known("no"))
 			return r.with_value(std::string("no"));
+		if (text->empty() && !empty_as.empty())
+			return r.with_value(std::string(empty_as));
 		if (!text->empty() && !known(*text))
 			return option_bad_value(r, name, *text);
 		return r.with_value(*text);

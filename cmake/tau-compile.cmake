@@ -13,8 +13,9 @@
 #   TAU_EXTRA_ARGS    list of -D... and -G <gen> items passed to the configure
 #   TAU_OUTPUT        executable destination (default <artifact>/<TAU_EXE_NAME>)
 #   TAU_EXE_NAME      artifact target name (default program)
-#   TAU_CXX           C++ compiler override (optional; the preset or cmake
-#                     otherwise decides)
+#   TAU_CXX           C++ compiler override (optional; otherwise the
+#                     compiler that built the SDK, or the toolchain's for a
+#                     cross platform)
 #   TAU_SDK_DIR       directory holding TauConfig.cmake (optional; else the
 #                     box this script lives in)
 #   TAU_SDK_DEPS      file of -D package hints for the SDK (optional)

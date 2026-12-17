@@ -85,6 +85,10 @@ function(tau_rewrite out cmd)
 	set(${out} "${_r}" PARENT_SCOPE)
 endfunction()
 
+# what a build that cannot start ltlsynt (wasm) answers for a formula only
+# the synthesis backend decides
+set(_no_synthesis "no process model is available under this build|cannot start other programs, so it cannot run ltlsynt")
+
 file(STRINGS "${CORPUS}" _corpus)
 set(_bad "")
 set(_n 0)
@@ -109,7 +113,7 @@ foreach(_line IN LISTS _corpus)
 	# does not hold (bv[1] where the pack has no bv), or one that only the
 	# synthesis backend decides, in a build that cannot start it (wasm)
 	if(_today MATCHES "the type [^ ]+ is not one of "
-	   OR _today MATCHES "no process model is available under this build")
+	   OR _today MATCHES "${_no_synthesis}")
 		math(EXPR _other_build "${_other_build} + 1")
 		continue()
 	endif()
@@ -131,7 +135,7 @@ foreach(_line IN LISTS _corpus)
 	endif()
 	string(REGEX REPLACE "\\.$" "" _r "${_r}")
 	tau_verdict(_after "${_cmd} ${_r}")
-	if(_after MATCHES "no process model is available under this build")
+	if(_after MATCHES "${_no_synthesis}")
 		math(EXPR _n "${_n} - 1")
 		math(EXPR _other_build "${_other_build} + 1")
 		continue()

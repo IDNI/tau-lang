@@ -3,8 +3,11 @@
 # Steps through a Tau demo script one line at a time.
 #
 # Each line of the script is held back until you press a key, so a demo can be
-# read as it runs. Lines containing '##' are dropped instead of being sent to
-# the REPL, which is how a script can carry notes meant only for the reader.
+# read as it runs. Comment lines are sent too, and the REPL ignores them, except
+# while a run waits at its continue prompt, where any line but q takes another
+# step (the demos use a `# step` line). Lines containing '##' are dropped
+# instead of being sent to the REPL, which is how a script can carry notes
+# meant only for the reader.
 #
 # Usage: ./run.sh <demo_file>
 #
@@ -31,7 +34,7 @@ fi
 
 if [ ! -x "$TAU" ]; then
   echo "Tau executable '$TAU' not found." >&2
-  echo "Build it first, from the repository root: ./dev release" >&2
+  echo "Build it first, from the repository root: ./dev preset release-tau" >&2
   exit 1
 fi
 

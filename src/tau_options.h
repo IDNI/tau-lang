@@ -426,11 +426,12 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-max-game-aps", ltl_max_game_aps_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
-		word_set_codec{ "ltl-semantics", { "infinite", "finite" } },
+		word_set_codec{ "ltl-semantics", { "infinite", "finite" },
+			"infinite" },
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-propositions", ltl_propositions_param,
 		word_set_codec{ "ltl-propositions",
-			{ "atoms", "subformulas", "hybrid" } },
+			{ "atoms", "subformulas", "hybrid" }, "hybrid" },
 		hook));
 	TAU_TRY_VOID(repo.bind("gc-min-size", interp::gc_min_size, hook));
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,

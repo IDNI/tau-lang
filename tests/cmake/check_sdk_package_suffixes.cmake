@@ -3,6 +3,8 @@
 # scripts/compile.sh read: one entry per platform, each naming the package of
 # its compiler family and store target.
 # Usage: cmake -DROOT=<source dir> -P check_sdk_package_suffixes.cmake
+# The policies of 3.22, for IN_LIST in a script under an older CMake.
+cmake_minimum_required(VERSION 3.22.1)
 set(PROJECT_SOURCE_DIR "${ROOT}")
 include("${ROOT}/cmake/tau-platform-map.cmake")
 tau_collect_platform_map()

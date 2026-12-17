@@ -4664,6 +4664,9 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	// the alternative it was tried on. Demoted when another alternative
 	// survives, kept as errors when none does.
 	std::vector<std::pair<tref, report>> dropped;
+	// The reports of the conditional alternatives kept although
+	// get_executable_spec rejected them.
+	std::vector<std::pair<tref, report>> conditional;
 	for (size_t idx = 0; idx < alts.size(); ++idx) {
 		const htref& alt = alts[idx];
 		if (idx != 0 && idx != alts.size() - 1) {
@@ -4714,7 +4717,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 				ctns.push_back(tree<node>::geth(
 					rewriter::replace<node>(alt->get(),
 						aw, tau::trim2(aw))));
-				dropped.emplace_back(alt->get(),
+				conditional.emplace_back(alt->get(),
 					std::move(ctn_r).report());
 				continue;
 			}
@@ -4743,6 +4746,12 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	for (auto& [candidate, rep] : dropped) {
 		append_rejected_candidate(r, "the alternative has no executable "
 			"continuation", TAU_TO_STR(candidate), std::move(rep));
+	}
+	for (auto& [candidate, rep] : conditional) {
+		append_kept_conditional_alternative(r, TAU_TO_STR(candidate),
+			std::move(rep), [](const std::string& m) {
+				LOG_DEBUG << "Kept conditional alternative: " << m;
+			});
 	}
 	alts = std::move(kept);
 	LOG_TRACE << "compute_part_continuations/ctns: " << LOG_VAL(ctns);

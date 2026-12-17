@@ -565,8 +565,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       # Stamp VERSION like the Docker nightly target does.
       - name: Stamp nightly version
@@ -667,8 +666,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       # Stamp VERSION like the Docker nightly target does.
       - name: Stamp nightly version
@@ -772,8 +770,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       # macOS has no NIGHTLY build arg; stamp VERSION like the Dockerfile does
       - name: Stamp nightly version
@@ -881,8 +878,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       # macOS has no NIGHTLY build arg; stamp VERSION like the Dockerfile does
       - name: Stamp nightly version

@@ -67,7 +67,7 @@ const NOT_BOUND = [
 	'set_ltl_guard_max_cubes', 'set_ltl_window_max_paths',
 	'set_ltl_max_observations', 'set_ltl_mealy_max_states',
 	'set_ltl_mealy_max_edges',
-	'set_compile_max_table_edges',
+	'set_compile_max_table_edges', 'set_compile_build_timeout',
 ];
 
 function verdictsIntact(tau, label) {
@@ -87,10 +87,26 @@ function runEverySetter(tau) {
 	}
 	verdictsIntact(tau, 'every count setter');
 	for (const [name, dflt] of Object.entries(FLAG_SETTERS)) {
+		const getter = 'get' + name.slice(3);
 		check(typeof tau[name] === 'function', `${name} is bound`);
+		check(typeof tau[getter] === 'function', `${getter} is bound`);
 		tau[name](!dflt);
+		check(tau[getter]() === !dflt, `${getter}() reads ${!dflt}`);
 		check(tau.sat('x = 0') === true, `sat("x = 0") with ${name}(${!dflt})`);
 		tau[name](dflt);
+		check(tau[getter]() === dflt, `${getter}() reads ${dflt} again`);
+	}
+	// The output switches read back what their setter sets.
+	for (const name of ['charvar', 'indenting', 'highlighting', 'print_types',
+			'colors']) {
+		const set = tau['set_' + name], get = tau['get_' + name];
+		check(typeof set === 'function' && typeof get === 'function',
+			`set_${name} and get_${name} are bound`);
+		const saved = get();
+		set(!saved);
+		check(get() === !saved, `get_${name}() reads ${!saved}`);
+		set(saved);
+		check(get() === saved, `get_${name}() reads ${saved} again`);
 	}
 	tau.set_gc_growth_factor(2.0);
 	check(tau.get_gc_growth_factor() === 2.0, 'get_gc_growth_factor() reads 2');
@@ -147,8 +163,10 @@ function runColors(tau) {
 // The severity takes the words of the CLI's -S, and refuses any other word
 // instead of reading it as another level.
 function runSeverity(tau) {
-	for (const word of ['trace', 'debug', 'info', 'warning', 'error'])
+	for (const word of ['trace', 'debug', 'info', 'warning', 'error']) {
 		check(tau.set_severity(word) === true, `set_severity('${word}')`);
+		check(tau.get_severity() === word, `get_severity() reads '${word}'`);
+	}
 	check(tau.set_severity('loud') === false
 		&& tau.get_last_error().includes('loud'),
 		"set_severity('loud') is refused, naming the word");
