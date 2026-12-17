@@ -3582,13 +3582,29 @@ give T), the enumeration decides as before, and when they do, it stops with
 an error that names it. A call a rule makes may have several indexes that
 move with the step: with `g[0,m](Y) := Y = 0` and `g[n,m](Y) := !g[m,n-1](Y)`,
 `f[n](Y) := g[n,n](Y)` reads `g[n,n-1](Y)`, which reads `g[n-1,n-1](Y)`, and
-`normalize f(Y)` gives `Y = 0`. One shape is not supported yet and stops with
-an error that names the call: a relation that selects its rule by its
-arguments called with an argument that holds a call whose index moves with
-the step. The calls the enumeration follows are bounded by the `time-limit`
-and the `memory-limit` of the command, as its steps are: a recurrence whose
-calls reach back to ever more values, such as `g[n,m] := g[n,m-1]` read at
-`g[n,n]`, runs until one of them is reached.
+`normalize f(Y)` gives `Y = 0`. A relation that selects its rule by its
+arguments may be called with an argument that holds a call whose index moves
+with the step: the rule it selects reads that call as the rules leave it. With
+`h[n](x:tau):tau := 0` (and initial conditions of `h` at 1) and
+`g[n](0:tau) := T`, `g[n](x:tau) := F`, the call `g[n](h[n-2](x):tau)` is T
+from the index at which `h[n-2]` is 0, and with `j(z[4](0:sbf)) := T` and
+`j(z[t](0:sbf)) := F` the call `j(z[n-2](0:sbf))` is T at index 6 only. Which
+rule rewrites such a call first decides what it reads, so the enumeration
+stops with an error that names the call where a round of the rules would
+rewrite it in another order than it is rewritten alone, where its arguments
+hold a call of its own relation, where rewriting its arguments leaves no call
+of its relation, where no rule rewrites it, or where a call in its arguments
+reaches back further at each step: with `h[n](x:tau):tau := h[n-1](x)`, the
+call `g[n](h[n](x):tau)` becomes `g[n](h[n-1](x):tau)`, then
+`g[n](h[n-2](x):tau)`, and so on, a new call at each step, and the enumeration
+stops with an error that names it. Where a fixed-index rule could rewrite a
+call in its arguments (`z[4](x):sbf := 1` in `j(z[4](0:sbf))`), the
+enumeration rewrites such a call where it stands, and compares the states only
+past every fixed index. The calls the enumeration
+follows are bounded by the `time-limit` and the `memory-limit` of the
+command, as its steps are: a recurrence whose calls reach back to ever more
+values, such as `g[n,m] := g[n,m-1]` read at `g[n,n]`, runs until one of them
+is reached.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
