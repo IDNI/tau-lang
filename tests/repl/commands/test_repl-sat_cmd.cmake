@@ -847,14 +847,29 @@ add_repl_test(sat_cmd-block_condition_semantic_negation_false_at_every_value
 	"%[0-9]+: F[\r\n]"
 	FAIL_REGEX "%[0-9]+: T|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
-# control: `G(i1 & c = 0)` is realizable at c = 0 only, so its negation
-# depends on the value and no condition is given over sbf. At c = 1 the
-# negation holds and the answer is T; never the F of the negation resolved
-# with c chosen afresh.
+# `G(i1 & c = 0)` is realizable at c = 0 only, so its negation depends on
+# the value: the data game of its operand, which holds c rigid, gives the
+# values it is realizable for (c = 0), and the negation is the condition
+# c != 0 on the constant. At c = 1 the negation holds and the block holds the
+# copy of c: T, never the F of the negation resolved with c chosen afresh,
+# nor the refusal. At c = 0 the negation is false and the block is empty: F.
 add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value
 	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
-	"%[0-9]+: T[\r\n]|UNKNOWN|depends on the value|not supported yet"
-	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_false
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 0"
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+# control: the same block with the operand itself in place of its negation
+# is nonempty at c = 0 only, so at c = 1 it is empty: F.
+add_repl_test(sat_cmd-block_condition_semantic_negation_operand_control
+	"sat { G(o1[t]:sbf = <:c>:sbf) && G(i1[t]:sbf & <:c>:sbf = 0) }:tau != 0 && <:c>:sbf = 1"
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|UNKNOWN|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
 # Determinism: a block that calls a definition is decided with the
 # definition as it is now, after a redefinition as in a fresh session.
 add_multiline_repl_test(sat_cmd-block_emptiness_after_a_redefinition
