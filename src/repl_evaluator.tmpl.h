@@ -680,6 +680,38 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		DBG(assert(pairs.size() >= 2 && pairs.size() % 2 == 0);)
 		// structurally keyed so a re-parsed duplicate pattern is caught
 		subtree_map<node, tref> changes;
+		auto is_annotated = [](tref c) {
+			return tau::get(c).is(tau::typed)
+				|| tau::get(c).get_ba_type()
+					!= untyped_type_id<node>();
+		};
+		// A replacement without any annotation takes the type of the
+		// term @p occ it replaces: inference reads `with = occ` as
+		// written and gives the typed left side. The inference of the
+		// result cannot do it where the replacement leaves no typed
+		// term beside it (`inst x:bv[2] [x / 1]`), and would give it
+		// the default type.
+		auto typed_as = [&](tref with, tref occ, bool in_typed) -> tref {
+			auto shifts_forward = [](tref n) {
+				return tau::get(n).find_top(
+					is<node, tau::fwd_shift>) != nullptr; };
+			if (!in_typed || !tau::get(with).is(tau::bf)
+				|| !tau::get(occ).is(tau::bf)
+				|| tau::get(occ).get_ba_type()
+					== untyped_type_id<node>()
+				|| tau::get(with).find_top(is_annotated)
+				|| shifts_forward(with) || shifts_forward(occ))
+				return with;
+			tref eq = [&] {
+				use_hooks_guard<node> hooks_off(false);
+				return tau::build_bf_eq(with, occ);
+			}();
+			auto inferred = tau_api::simplify_as_written(eq);
+			if (!inferred.has_value() || !inferred.value()) return with;
+			const auto& e = tau::get(inferred.value());
+			if (!e.is(tau::wff) || !e.child_is(tau::bf_eq)) return with;
+			return e[0].first();
+		};
 		std::vector<std::pair<tref, tref>> resolved;
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
 			tref thiz, with;
@@ -773,10 +805,16 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			tref raw = thiz;
 			if (in_typed) thiz = infer_for_match(thiz);
 			// strip bf of variables so we match also quantifiers
-			if (is<node, tau::bf>(thiz)
-				&& is_child<node, tau::variable>(thiz))
-				thiz = tau::trim(thiz), with = tau::trim(with),
-				raw = tau::trim(raw);
+			const bool stripped = is<node, tau::bf>(thiz)
+				&& is_child<node, tau::variable>(thiz);
+			// the replacement for the occurrence @p occ, a term or
+			// a stripped variable
+			auto replacement = [&](tref occ) {
+				if (!stripped) return typed_as(with, occ, in_typed);
+				return tau::trim(typed_as(with,
+					tau::get(tau::bf, occ), in_typed));
+			};
+			if (stripped) thiz = tau::trim(thiz), raw = tau::trim(raw);
 			auto add_change = [&](tref key, tref val) {
 				// Under `overflow off` a term has one type: a typed
 				// replacement of another type is refused here, before a
@@ -843,7 +881,8 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				return nullptr;
 			}
 			if (contains<node>(in, thiz)) {
-				if (!add_change(thiz, with)) return nullptr;
+				if (!add_change(thiz, replacement(thiz)))
+					return nullptr;
 				continue;
 			}
 			// The inferred pattern has no occurrence. A pattern
@@ -854,11 +893,6 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			// inference (e.g. a variable an earlier substitution
 			// or bracket group introduced into a non-default-typed
 			// context). Annotated patterns stay strict.
-			auto is_annotated = [](tref c) {
-				return tau::get(c).is(tau::typed)
-					|| tau::get(c).get_ba_type()
-						!= untyped_type_id<node>();
-			};
 			trefs occs;
 			if (!tau::get(raw).find_top(is_annotated)) {
 				auto q = [&](tref el) {
@@ -877,7 +911,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 					{{label::value, truncate_for_message(
 						tau::get(thiz).to_str())}});
 			else for (tref occ : occs)
-				if (!add_change(occ, with)) return nullptr;
+				if (!add_change(occ, replacement(occ))) return nullptr;
 		}
 		// Substituted with hooks off: a hook could fold the result
 		// before the type check sees it (a meet of two equal qlt points
