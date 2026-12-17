@@ -59,6 +59,7 @@
 #include <vector>
 
 #include "global_limits.h"
+#include "natural_bits.h"
 #include "overflow_mode.h"
 
 namespace idni::tau_lang {
@@ -481,6 +482,32 @@ struct off_typer {
 		return off_detail::numeral(ss.str());
 	}
 
+	/// The value of the literal amount of a shift, as literal_amount
+	/// reads it, of any size.
+	std::optional<natural_bits::natural> literal_level(tref bfn) {
+		const auto& b = tau::get(bfn);
+		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
+		const auto& l = b.first_tree();
+		if (l.is(tau::bf_f)) return natural_bits::natural{};
+		if (l.is(tau::bf_t)) {
+			auto w = off_width<node>(get_effective_ba_type<node>(l.get()));
+			if (!w) return std::nullopt;
+			return natural_bits::all_ones(*w);
+		}
+		if (!l.is(tau::ba_constant)) return std::nullopt;
+		if (l.data() == 0) {
+			if (tref src = tt(l.get()) | tau::source | tt::ref; src)
+				return natural_bits::of_numeral(tau::get(src).get_string());
+			if (l.children_size() > 0)
+				return natural_bits::of_numeral(
+					l.first_tree().get_string());
+			return std::nullopt;
+		}
+		std::stringstream ss;
+		ss << l.get_ba_constant();
+		return natural_bits::of_numeral(ss.str());
+	}
+
 	/// A written shift amount with a type must be a value of that type,
 	/// and of an algebra with arithmetic.
 	bool amount_well_typed(tref bfn) {
@@ -760,9 +787,11 @@ struct off_typer {
 			am.nt = tau::get(in.child(1)).first_tree().get_type();
 			// a shift at the top of a sum of the atom typed again by the
 			// digit argument (shift_digits) moves by its new amount
-			if (nt == tau::bf_shl)
-				if (auto m = moved_amounts.find(*k); m != moved_amounts.end())
-					k = m->second;
+			if (nt == tau::bf_shl && !moved_amounts.empty())
+				if (auto level = literal_level(in.child(1)); level)
+					if (auto m = moved_amounts.find(*level);
+						m != moved_amounts.end())
+						k = m->second;
 			am.seg = a, am.amount = *k;
 			it.ch.push_back(add_item(std::move(am)));
 			it.amount = *k;
@@ -2440,7 +2469,8 @@ struct off_typer {
 	/// For an atom typed again by type_atom: the amount each shift at the
 	/// top of a sum moves by instead of its written one, by the written
 	/// one. Empty in a first typing.
-	std::map<size_t, size_t> moved_amounts;
+	std::map<natural_bits::natural, size_t, natural_bits::order>
+		moved_amounts;
 
 	/// Whether @p t is the untyped literal `0`: the value 0, of width 0,
 	/// which adds no bit to a sum.
@@ -2461,11 +2491,14 @@ struct off_typer {
 	 *
 	 * Each side is read as a sum of summands, through `+` and
 	 * parentheses; an untyped `0` is no summand. A summand `u << k` with
-	 * a written amount `k` is at level `k`; any other is at level 0. Each
-	 * coefficient `u` and each summand at level 0 must hold no cast, call
-	 * or term quantifier and type on its own, from its annotations and
-	 * the types known already, at a width of at least 1 bit; a huge shift
-	 * under a product, say, does not. Their widest width is `w`, and `n`
+	 * a written amount `k` is at level `k`, and so is a product, through
+	 * `*` and parentheses, of such a shift and other factors; its
+	 * coefficient is `u` times the other factors. Any other summand is at
+	 * level 0. Each factor of a coefficient and each summand at level 0
+	 * must hold no cast, call or term quantifier and type on its own,
+	 * from its annotations and the types known already, at a width of at
+	 * least 1 bit; a coefficient is as wide as its factors together. The
+	 * widest coefficient or summand at level 0 is `w` bits wide, and `n`
 	 * is the most summands a side has.
 	 *
 	 * The values. Under `overflow off` every value is the exact number,
@@ -2477,7 +2510,7 @@ struct off_typer {
 	 * whose digits are its clusters, and comparing two sides, by `=`,
 	 * `!=`, an order or an interval, compares their digits from the top.
 	 * Moving every gap of `G` or more down to `G` keeps each digit and
-	 * that order: the atom says the same.
+	 * that order: the atom says the same (natural_bits::moved_levels).
 	 *
 	 * The typing. A side whose highest level is in a lower cluster than
 	 * that of another side is narrower than it, before the move and after
@@ -2486,26 +2519,26 @@ struct off_typer {
 	 * either way. Sides whose highest levels share the top cluster are all
 	 * wider by the move of that cluster than they are after it, as at
 	 * every `+` the operand holding a summand of the top cluster is the
-	 * wider one, and an operand of width 0 stays so: their widths agree
-	 * after the move exactly when they agree before it. Everything else
-	 * keeps its width. So the atom types after the move exactly when it
-	 * types before it, given the room, and its variables take the same
-	 * types.
+	 * wider one, a product is as wide as its factors together, and an
+	 * operand of width 0 stays so: their widths agree after the move
+	 * exactly when they agree before it. Everything else keeps its width.
+	 * So the atom types after the move exactly when it types before it,
+	 * given the room, and its variables take the same types.
 	 *
-	 * An amount past size_t reads as its largest value and stands for
-	 * every amount from there up: two of them are one level only when they
-	 * are the same tree, and the gap below one is known to be `G` or more
-	 * only when the largest size_t is that far above the level below it.
-	 * A shift by a moved amount inside a coefficient or a summand at level
-	 * 0 would move with it (amounts are moved by their value): no amount
-	 * moves then.
+	 * The levels are compared as the numbers they are, past size_t too
+	 * (natural_bits). A shift by a moved amount inside a coefficient or a
+	 * summand at level 0 would move with it (amounts are moved by their
+	 * value): no amount moves then.
 	 */
-	std::map<size_t, size_t> shift_digits(tref a) {
-		const std::map<size_t, size_t> none;
+	std::map<natural_bits::natural, size_t, natural_bits::order>
+		shift_digits(tref a)
+	{
+		using natural = natural_bits::natural;
+		const std::map<natural, size_t, natural_bits::order> none;
 		struct summand {
-			tref term;   // u of u << k, or the summand itself
-			size_t level; // k, or 0
-			tref amount;  // the `bf` of k, or nullptr at level 0
+			std::vector<tref> factors; // of the coefficient, or the summand
+			natural level;             // k, or 0
+			bool shifted;              // whether at the level of a shift
 		};
 		std::vector<summand> summands;
 		size_t most_on_a_side = 1;
@@ -2526,63 +2559,74 @@ struct off_typer {
 				}
 				if (untyped_zero(t)) continue;
 				++count;
-				if (op.is(tau::bf_shl) && op.children_size() == 2)
-					if (auto k = literal_amount(op.child(1)); k) {
-						summands.push_back({ op.child(0), *k,
-							op.child(1) });
+				// the factors of the summand, and those that are shifts by
+				// a written amount
+				std::vector<tref> factors, shifts, fs{ t };
+				while (!fs.empty()) {
+					tref f = fs.back();
+					fs.pop_back();
+					const auto& fb = tau::get(f);
+					if (!fb.is(tau::bf) || fb.children_size() != 1)
+						return none;
+					const auto& fo = fb.first_tree();
+					if (fo.is(tau::bf_mul) || fo.is(tau::bf_parenthesis)) {
+						for (size_t i = fo.children_size(); i-- > 0; )
+							fs.push_back(fo.child(i));
 						continue;
 					}
-				summands.push_back({ t, 0, nullptr });
+					if (fo.is(tau::bf_shl) && fo.children_size() == 2
+						&& literal_level(fo.child(1)))
+						shifts.push_back(f);
+					else factors.push_back(f);
+				}
+				if (shifts.size() == 1) {
+					const auto& sh = tau::get(shifts[0]).first_tree();
+					factors.push_back(sh.child(0));
+					summands.push_back({ std::move(factors),
+						*literal_level(sh.child(1)), true });
+					continue;
+				}
+				summands.push_back({ { t }, natural{}, false });
 			}
 			most_on_a_side = std::max(most_on_a_side, count);
 		}
-		// every coefficient and summand at level 0 is a number of a width
-		// of its own
+		// every factor of a coefficient and every summand at level 0 is a
+		// number of a width of its own
 		size_t widest = 0;
-		std::set<size_t> levels;
-		tref past_size_t = nullptr;
+		std::set<natural, natural_bits::order> levels;
 		for (const auto& s : summands) {
-			if (tau::get(s.term).find_top([](tref x) {
-				const auto& xt = tau::get(x);
-				return xt.is(tau::bf_cast) || xt.is(tau::bf_ref)
-					|| xt.is(tau::bf_fall) || xt.is(tau::bf_fex); }))
-				return none;
-			off_typer alone(resolver, fsyms, st, true);
-			auto [typed, ok] = alone.type_term(s.term, 0);
-			(void)typed;
-			if (!ok || alone.err || alone.operand_zero) return none;
-			const size_t t = alone.segs[alone.find(alone.top_seg)].type;
-			auto w = off_width<node>(t);
-			if (!w || *w == 0 || !off_arith_type<node>(t)) return none;
-			widest = std::max(widest, *w);
-			if (!s.amount) continue;
-			levels.insert(s.level);
-			if (s.level != npos) continue;
-			if (past_size_t && !tau::subtree_equals(past_size_t, s.amount))
-				return none;
-			past_size_t = s.amount;
+			size_t width = 0;
+			for (tref f : s.factors) {
+				if (tau::get(f).find_top([](tref x) {
+					const auto& xt = tau::get(x);
+					return xt.is(tau::bf_cast) || xt.is(tau::bf_ref)
+						|| xt.is(tau::bf_fall) || xt.is(tau::bf_fex); }))
+					return none;
+				off_typer alone(resolver, fsyms, st, true);
+				auto [typed, ok] = alone.type_term(f, 0);
+				(void)typed;
+				if (!ok || alone.err || alone.operand_zero) return none;
+				const size_t t = alone.segs[alone.find(alone.top_seg)].type;
+				auto w = off_width<node>(t);
+				if (!w || *w == 0 || !off_arith_type<node>(t)) return none;
+				width = off_detail::sat_add(width, *w);
+			}
+			widest = std::max(widest, width);
+			if (s.shifted) levels.insert(s.level);
 		}
 		const size_t gap_kept = off_detail::sat_add(
 			off_detail::sat_add(widest, most_on_a_side), 2);
-		std::map<size_t, size_t> moved;
-		size_t old_below = 0, new_below = 0;
-		for (size_t k : levels) {
-			const size_t gap = k - old_below;
-			if (k == npos && gap < gap_kept) return none;
-			const size_t to = new_below + std::min(gap, gap_kept);
-			if (to != k) moved[k] = to;
-			old_below = k;
-			new_below = to;
-		}
+		auto moved = natural_bits::moved_levels(levels, gap_kept);
 		if (moved.empty()) return none;
 		for (const auto& s : summands)
-			if (tau::get(s.term).find_top([&](tref x) {
-				const auto& xt = tau::get(x);
-				if (!xt.is(tau::bf_shl) || xt.children_size() != 2)
-					return false;
-				auto k = literal_amount(xt.child(1));
-				return k && moved.contains(*k); }))
-				return none;
+			for (tref f : s.factors)
+				if (tau::get(f).find_top([&](tref x) {
+					const auto& xt = tau::get(x);
+					if (!xt.is(tau::bf_shl) || xt.children_size() != 2)
+						return false;
+					auto k = literal_level(xt.child(1));
+					return k && moved.contains(*k); }))
+					return none;
 		return moved;
 	}
 };
