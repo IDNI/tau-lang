@@ -172,6 +172,16 @@ TEST_SUITE("verdicts refuse what run refuses") {
 		}
 	}
 
+	// The C++ run of a formula refuses it before it builds a program, so
+	// it needs no solver.
+	TEST_CASE("the C++ run of a formula gets the error of run") {
+		auto fm = api<node_t>::get_formula(
+			"G(o__warmup[t]:bv[1] = i161[t]:bv[1])");
+		REQUIRE(fm.has_value());
+		io_context<node_t> ctx;
+		refused(run<node_t>(fm.value(), ctx, 1), reserved("o__warmup"));
+	}
+
 	TEST_CASE("a free variable gets the error of run from realizable"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -402,6 +412,18 @@ TEST_CASE("a specification must bind its time variable") {
 	REQUIRE(fm.has_value());
 	check(a::sat(fm.value()));
 	check(a::get_interpreter(fm.value()));
+	// the C++ run of a formula reads no implicit always into it either
+	for (const std::string text : {
+		"o191[t]:sbf = 0", "!(o191[t]:sbf = 0)",
+		"(o191[t]:sbf = 0) && G(o191[t]:sbf = 0)",
+		"(o191[t]:sbf = 0) || F(o192[t]:sbf = 0)" })
+	{
+		CAPTURE(text);
+		auto parsed = a::get_formula(text);
+		REQUIRE(parsed.has_value());
+		io_context<node_t> ctx;
+		check(run<node_t>(parsed.value(), ctx, 1));
+	}
 	check(a::aiger("o193[t-1]:bv[1] = 0."));
 	for (const std::string text : {
 		"p(x:sbf) := x = 0.\no191 : sbf := out console.\np(o191[t]).",

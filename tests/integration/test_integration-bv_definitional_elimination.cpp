@@ -298,7 +298,7 @@ TEST_SUITE("bv definitional elimination") {
 	}
 
 	TEST_CASE("a run with a computed value read by a guard: same outputs") {
-		const char* spec = "(o1[t]:bv[8] = i1[t]:bv[8] + { 1 }:bv[8]) && ((o1[t]:bv[8] > { 3 }:bv[8]) ? (o2[t]:bv[8] = { 1 }:bv[8]) : (o2[t]:bv[8] = { 0 }:bv[8])).";
+		const char* spec = "always ((o1[t]:bv[8] = i1[t]:bv[8] + { 1 }:bv[8]) && ((o1[t]:bv[8] > { 3 }:bv[8]) ? (o2[t]:bv[8] = { 1 }:bv[8]) : (o2[t]:bv[8] = { 0 }:bv[8]))).";
 		CHECK(run_spec(spec, false) == run_spec(spec, true));
 		CHECK(run_spec(spec, true) == strings{ "0", "{ 1 }", "0", "{ 1 }" });
 	}

@@ -92,7 +92,7 @@ TEST_SUITE("interpreter") {
 		ctx.add_output("o1", tau_type_id<node_t>(),
 			std::make_shared<vector_output_stream>());
 		auto nso = get_nso_rr<node_t>(ctx,
-			tree<node_t>::get("o1[t] = x.").value_or(nullptr));
+			tree<node_t>::get("always o1[t] = x.").value_or(nullptr));
 		REQUIRE(nso.has_value());
 		tref fm = nso.value().main->get();
 		REQUIRE(fm != nullptr);
@@ -247,8 +247,8 @@ TEST_SUITE("interpreter") {
 		opts.parse.start = tau::wff;
 		auto at = [&](const std::string& t) { return "o[" + t + "]" + ct; };
 		tref fm = tau::get(at("0") + " = {1}" + ct + " && " + at("1")
-			+ " = {1}" + ct + " && " + at("t") + " = " + at("t-1")
-			+ " ^ " + at("t-2"), opts).value_or(nullptr);
+			+ " = {1}" + ct + " && always (" + at("t") + " = " + at("t-1")
+			+ " ^ " + at("t-2") + ")", opts).value_or(nullptr);
 		REQUIRE(fm != nullptr);
 
 		auto ran = run<node_t>(fm, ctx, 6);

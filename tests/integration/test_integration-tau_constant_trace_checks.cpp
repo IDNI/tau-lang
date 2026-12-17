@@ -48,7 +48,7 @@ struct router_run {
 // would read the decisions of the first from the memos and count none.
 router_run run_router(size_t parts) {
 	tau::clear_caches();
-	auto spec = spec_or_fail("((!(i0[t]:tau = 0)) ? "
+	auto spec = spec_or_fail("always ((!(i0[t]:tau = 0)) ? "
 		"( u[t]:tau = i0[t]:tau && o0[t]:tau = 0 ) : o0[t]:tau = 1).");
 	io_context<node_t> ctx;
 	ctx.add_input("i0", tau_type_id<node_t>(),
