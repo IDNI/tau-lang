@@ -119,3 +119,21 @@ ltl_semantics_pair(lookback_eventuality_system_witness
 	"realizable F(o1[t-1]:bv[1] = 1)" T T)
 ltl_semantics_pair(lookback_disjunction_with_always
 	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1]:bv[1] = 1))" T T)
+
+# A clause whose body is a constant still starts at its written lookback,
+# and the system may end the trace before it: an always asks nothing there,
+# a sometimes has no witness there (README "Finite traces").
+ltl_semantics_pair(sat_contradiction_after_warm_up
+	"sat G(o1[t-1]:bv[1] != o1[t-1]:bv[1])" F T)
+ltl_semantics_pair(valid_tautology_after_warm_up
+	"valid F(o1[t-1]:bv[1] = o1[t-1]:bv[1])" T F)
+ltl_semantics_pair(sat_contradiction_beside_always
+	"sat (G(o1[t-1]:bv[1] != o1[t-1]:bv[1])) && (G(o2[t]:bv[1] = 1))" F T)
+# its negation needs a trace that reaches step 1, which the system can choose
+ltl_semantics_pair(sat_negated_contradiction_after_warm_up
+	"sat !(G(o1[t-1]:bv[1] != o1[t-1]:bv[1]))" T T)
+# without a lookback the clause starts at step 0, which every trace has
+ltl_semantics_pair(sat_contradiction_from_start
+	"sat G(o1[t]:bv[1] != o1[t]:bv[1])" F F)
+ltl_semantics_pair(valid_tautology_from_start
+	"valid F(o1[t]:bv[1] = o1[t]:bv[1])" T T)
