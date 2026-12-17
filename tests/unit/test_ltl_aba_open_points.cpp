@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <iostream>
 #include <fstream>
 #include <map>
 #include <optional>
@@ -1891,6 +1892,59 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 		INFO(text);
 		CHECK_FALSE(r.has_value());
 		CHECK(text.find("keeps no skeleton") != std::string::npos);
+		CHECK(count_lines(stubs.file("log")) == 0u);
+	}
+
+	// The trace line of an attempt the refinement leaves open is printed
+	// as it ends, before a later route (the data game played again, another
+	// part of a conjunction) may decide the formula, and a printed line
+	// cannot be taken back: it names a candidate set aside, never UNKNOWN.
+	// The attempt itself stays undecided, its UNKNOWN in the report.
+	TEST_CASE("an undecided refinement prints a candidate set aside, not "
+		"UNKNOWN")
+	{
+		tref gt = parse_wff_or_fail("o1[t]:qlt > {0}:qlt");
+		tref lt = parse_wff_or_fail("o1[t]:qlt < {0}:qlt");
+		REQUIRE(gt != nullptr);
+		REQUIRE(lt != nullptr);
+		ltl_aba_solution<node_t> sol;
+		sol.atoms = { { gt, "d_0" }, { lt, "d_1" } };
+		sol.output_props = { "d_0", "d_1" };
+		auto aut = parse_hoa("HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"d_0\" \"d_1\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[0&1] 0\n--END--\n");
+		REQUIRE(aut.has_value());
+		sol.aut = aut.value();
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
+			"exit 2\n"}});
+		// info lines go to std::cout: held at info, they alone are kept
+		struct info_capture {
+			boost::log::trivial::severity_level level = logging::level();
+			std::ostringstream oss;
+			std::streambuf* saved = std::cout.rdbuf(oss.rdbuf());
+			info_capture() { logging::info(); }
+			~info_capture() {
+				std::cout.rdbuf(saved);
+				logging::set_filter(level);
+			}
+		};
+		std::string printed;
+		auto r = [&] {
+			info_capture out;
+			auto v = refine_ltl_aba_solution<node_t>(sol, true);
+			printed = out.oss.str();
+			return v;
+		}();
+		const std::string text = report_text(r.report());
+		INFO(printed);
+		INFO(text);
+		CHECK(printed.find("UNKNOWN") == std::string::npos);
+		CHECK(printed.find("[ltl_aba] candidate set aside: the strategy "
+			"takes a step the data refuses") != std::string::npos);
+		// the answer is unchanged: no verdict, its UNKNOWN in the report
+		CHECK_FALSE(r.has_value());
+		CHECK(text.find("UNKNOWN: the strategy takes a step the data "
+			"refuses") != std::string::npos);
 		CHECK(count_lines(stubs.file("log")) == 0u);
 	}
 

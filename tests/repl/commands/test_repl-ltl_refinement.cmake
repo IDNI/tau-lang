@@ -40,7 +40,7 @@ add_repl_test(ltl_refinement-window_path_option_has_no_effect
 add_repl_test(ltl_refinement-data_game_verdict_prints_no_unknown_of_the_attempt
 	"realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8])))) && (F (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8])))"
 	"\\[ltl_aba\\] REALIZABLE \\(data game\\).*%[0-9]+: T"
-	NO_TRACE FAIL_REGEX "UNKNOWN:|could not be decided|Error"
+	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|Error"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=2048)
 # The data fixpoints have no round cap: the data game over formulas decides
