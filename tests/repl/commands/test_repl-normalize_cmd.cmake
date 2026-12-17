@@ -551,6 +551,27 @@ add_repl_test(normalize_cmd-fp_patterned_long_period_rule_rounds
 	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
 	"r\\[n\\]\\(x\\) := r\\[n-1\\]\\(x\\+{ 1 }:bv\\[5\\]\\)\\. hits: +[0-9]?[0-9]?[0-9]?[0-9][\r\n]"
 	FAIL_REGEX "%1: F|rror" FLAGS --benchmarks true)
+# The fixed point call itself takes one round of the rules at each index, from
+# the value it had at the index before, like every other call the state holds:
+# h[n]() := h[n-1]() + 1 at width 8 runs through 256 values, and unfolding the
+# call at index i down to index 0 took i rounds (n(n+1)/2 hits of the recursive
+# rule, 32896 here; the search took seconds). About 256 now, a hit count of
+# at most 4 digits.
+set(_fp_counter8 "h[0]():bv[8] := {0}:bv[8]. h[n]():bv[8] := h[n-1]() + {1}:bv[8]")
+add_repl_test(normalize_cmd-fp_main_call_one_round_per_index
+	"${_fp_counter8}. normalize (h() fallback {0}:bv[8]) = {0}:bv[8]"
+	"h\\[n\\][^\r\n]*hits: +[0-9]?[0-9]?[0-9]?[0-9][\r\n]"
+	FAIL_REGEX "%1: F|rror" FLAGS --benchmarks true TIMEOUT 120)
+# The answer of the same call is unchanged: the loop of 256 values gives the
+# fallback.
+add_repl_test(normalize_cmd-fp_main_call_long_period_fallback
+	"${_fp_counter8}. normalize (h() fallback {0}:bv[8]) = {0}:bv[8]"
+	"%1[^%]*: T" FAIL_REGEX "%1[^%]*: F|rror" TIMEOUT 120)
+# Control: a call that settles prints its value, in the form the unfolding of
+# the call gives (the value is unfolded in full once, for the result).
+add_repl_test(normalize_cmd-fp_main_call_settles_keeps_value
+	"h[0]():bv[8] := {7}:bv[8]. h[n]():bv[8] := h[n-1](). normalize h() fallback {0}:bv[8]"
+	"%1: [^\r\n]*\\{ 7 \\}:bv\\[8\\]" FAIL_REGEX "%1: [^\r\n]*\\{ 0 \\}|rror" TIMEOUT 120)
 # The calls the state holds have no count cap: max-enum-steps is retired and
 # bounds nothing, so the loop of 32 values is found with it set to 10.
 add_repl_test(normalize_cmd-fp_state_not_bounded_by_max_enum_steps
