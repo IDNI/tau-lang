@@ -415,7 +415,6 @@ TEST_CASE("nlang: decomposing atoms walks a formula nested 200000 deep") {
 }
 
 TEST_CASE("nlang: eval reads a parse tree nested 200000 deep") {
-	using F = nlang_ba::formula;
 	using P = nlang_parser;
 	// the shallow forms keep their tree
 	for (const char* text : { "not ((A) and (B))", "((A) or (B)) and (not (C))" }) {
@@ -430,22 +429,23 @@ TEST_CASE("nlang: eval reads a parse tree nested 200000 deep") {
 	};
 	auto formula = [&](tref child) { return node(P::formula, child); };
 	tref f = formula(node(P::nlang_bot));
-	auto fm = F::mk_bot();
+	// the connectives fold the constants as the algebra's operators do
+	nlang_ba fm = nlang_ba::bottom();
 	for (size_t i = 0; i != nlang_deep; ++i) switch (i % 3) {
 		case 0:
 			f = formula(node(P::nlang_not, f));
-			fm = F::mk_not(std::move(fm));
+			fm = ~fm;
 			break;
 		case 1:
 			f = formula(node(P::nlang_and, f, formula(node(P::nlang_top))));
-			fm = F::mk_and(std::move(fm), F::mk_top());
+			fm = fm & nlang_ba::top();
 			break;
 		default:
 			f = formula(node(P::nlang_or, formula(node(P::nlang_bot)), f));
-			fm = F::mk_or(F::mk_bot(), std::move(fm));
+			fm = nlang_ba::bottom() | fm;
 			break;
 	}
 	auto got = nlang_eval_parse_tree(P::tree::traverser(f));
 	REQUIRE(got != nullptr);
-	CHECK(got->to_string() == fm->to_string());
+	CHECK(got->to_string() == fm.fm->to_string());
 }

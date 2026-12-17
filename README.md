@@ -2539,9 +2539,11 @@ those of the session: after `p(x:sbf) := x = i1[t]:sbf.`, the set
 `{ { always p(o1[t]:sbf) }:tau }` is the set
 `{ { always o1[t]:sbf = i1[t]:sbf }:tau }`, and its complement predicts
 `i1`. A redefinition changes the formula and the set from then on.
-`realizable` and `run` refuse a set whose formula still holds a constant of
-type tau once read, as `{ { o1[t] = { always o2[t] = 0 }:tau }:tau }` does,
-where a stream is compared with one. Reading the constant decides a
+A constant of type tau that stays in the formula once read, as in
+`{ { always o1[t] = { always o2[t] = 0 }:tau }:tau }`, where a stream is
+compared with one, is read as a closed value, as in a specification, and
+the set is decided: `realizable` gives T for it, and F for the same set with
+the input `i1` in place of `o1`. Reading the constant decides a
 comparison between `{ }` constants of type tau inside it, which then leaves
 none behind: `{ { always o1[t] = 0 }:tau = 0 }:tau` is `{ F }:tau`, and the
 set of programs of it is empty. `ltl` names the hidden streams first, so

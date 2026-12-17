@@ -1537,7 +1537,9 @@ struct api {
 	 * @brief Return @p i's spec revision counter.
 	 *
 	 * Bumped once per applied update, never on a rejected one, so a caller
-	 * can tell that `current_spec` changed without diffing the string.
+	 * can tell that the merged specification changed without diffing it.
+	 * `current_spec` also changes at an ordinary step, when the run plays a
+	 * fixed step the specification names.
 	 */
 	static size_t spec_revision(const interpreter<node>& i);
 
