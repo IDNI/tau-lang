@@ -238,6 +238,22 @@ static bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one) {
 	return complements_per_intersection<node>(pushed).value_or(0) >= 2;
 }
 
+// Whether the term of @p x says more than the main @p main beside it, so
+// that the element keeps it and prints it. Under the program reading a
+// complement or a union is a set of programs, and its main only the
+// trace-level fold, which differs from it once the expression reads an
+// input, even when its literals read none. A main of F or T that no input
+// changes is the element in every expression.
+template <typename... BAs>
+static bool term_outlives_main(const tau_ba<BAs...>& x, tref main) {
+	using node = typename tau_ba<BAs...>::node;
+	if (!ba_complement_program() || !x.term) return false;
+	if (!main) return true;
+	const auto& m = tree<node>::get(main);
+	return !((m.equals_F() || m.equals_T())
+		&& !decision_awaits_inputs(x, m.equals_T()));
+}
+
 // The term of the element: its own, else the constant `{main}:tau`, built
 // with the hooks off so that it stays a leaf.
 template <typename... BAs>
@@ -2180,11 +2196,7 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// the term decides. A main of F or T that no input changes is the
 	// element in every expression.
 	auto with_term = [&](tref main) {
-		const auto& m = tree<node>::get(main);
-		if (!ba_complement_program() || !fm.term
-			|| ((m.equals_F() || m.equals_T())
-				&& !tau_ba_detail::decision_awaits_inputs(fm,
-					m.equals_T())))
+		if (!tau_ba_detail::term_outlives_main(fm, main))
 			return tau_ba<BAs...>(tree<node>::geth(main));
 		return tau_ba<BAs...>(rewriter::rules{}, main, fm.term->get());
 	};
@@ -2389,9 +2401,14 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::ostream& operator<<(std::ostream& os, const tau_ba<BAs...>& rs) {
-	// a term over inputs is what the element means; its main is only the
-	// trace-level reading
-	if (tau_ba_detail::has_input_term(rs))
+	// The term is what the element means; its main is only the
+	// trace-level reading. That holds for a term over inputs, and for a
+	// complement or a union over none: the copier `o1[t] = i1[t]` is in
+	// `{ always o1[t] = 0 }:tau'` but not in its main `sometimes o1[t] !=
+	// 0`, so the main would read back as another set of programs.
+	if (tau_ba_detail::has_input_term(rs)
+		|| tau_ba_detail::term_outlives_main(rs,
+			tau_ba_detail::element_main(rs)))
 		return os << tree<node<tau_ba<BAs...>, BAs...>>::get(rs.term->get());
 	return print<node<tau_ba<BAs...>, BAs...>>(os, rs.nso_rr);
 }

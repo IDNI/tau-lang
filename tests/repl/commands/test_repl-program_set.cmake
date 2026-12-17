@@ -293,6 +293,21 @@ add_repl_test(program_set-normalize_of_a_constant_holding_a_union
 	"normalize { ${_copy} | ${_one} }:tau"
 	": { { always o1\\[t\\]:sbf = i1\\[t\\]:sbf }:tau\\|{ always o1\\[t\\]:sbf = 1 }:tau }:tau\n"
 	NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt sbf)
+# A complement over no input prints as the complement too: its main
+# `sometimes o1[t] != 0` is only the trace-level reading, and read back it
+# is a set without the copier, which the complement holds.
+add_repl_test(program_set-normalize_of_a_complement_over_no_input
+	"normalize ${_zero}'"
+	": { { always o1\\[t\\]:sbf = 0 }:tau' }:tau\n"
+	NO_TRACE FAIL_REGEX "UNKNOWN|Error|o1\\[t\\]:sbf != 0"
+	REQUIRES ltlsynt sbf)
+program_set_verdict(printed_complement_over_no_input_holds_the_copier
+	"realizable { { always o1[t]:sbf = 0 }:tau' }:tau & ${_copy}" T)
+# control: the complement of a valid specification is empty whatever the
+# inputs, and prints as 0
+add_repl_test(program_set-normalize_of_an_empty_complement_over_no_input
+	"normalize { always o1[t]:sbf = o1[t]:sbf }:tau'" ": (0|\\{ F \\}:tau)\n"
+	NO_TRACE FAIL_REGEX "UNKNOWN|Error|: [^\n]*:tau'" REQUIRES ltlsynt sbf)
 # a variable is no constant of the expression
 add_repl_test(program_set-variable_is_refused
 	"realizable x:tau | ${_copy}'"
