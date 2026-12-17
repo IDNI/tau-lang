@@ -65,3 +65,24 @@ add_repl_test(def_rule_order-self_call_at_fixed_index
 	"valid p[n]() := F. p[0]() := p[0](). p[0]()."
 	"unresolved function or predicate symbol|oscillates without reaching"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|[Aa]ssertion|terminate called")
+
+# The rewrite of a call that has an earlier rule of its head is memoized on
+# the rule, the earlier rules and the formula. A deep nest meets the same
+# rule list on many intermediate formulas, and a memo that ignored the
+# earlier rules or the formula would give 0 or 1 for the wrong parity. The
+# generous TIMEOUT only bounds a blow-up; the answers are what is checked.
+# f(f(f(f(f(f(1)))))) = 1 and f(f(f(f(f(f(0)))))) = 0 by f(0) = 1, f(1) = 0.
+add_repl_test(def_rule_order-deep_nest_of_calls_with_an_earlier_rule
+	"f(0) := 1. f(x) := 0. n f(f(f(f(f(f(1))))))" "%1: 1[\r\n]"
+	FAIL_REGEX "%1: 0")
+# Control: the same rules on the other parity keep their answer.
+add_repl_test(def_rule_order-control_deep_nest_of_calls_other_parity
+	"f(0) := 1. f(x) := 0. n f(f(f(f(f(f(0))))))" "%1: 0[\r\n]"
+	FAIL_REGEX "%1: 1")
+foreach(_case deep_nest_of_calls_with_an_earlier_rule
+		control_deep_nest_of_calls_other_parity)
+	if(TEST "test_repl-def_rule_order-${_case}")
+		set_tests_properties("test_repl-def_rule_order-${_case}"
+			PROPERTIES TIMEOUT 120)
+	endif()
+endforeach()
