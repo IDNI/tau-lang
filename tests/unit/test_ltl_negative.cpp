@@ -381,6 +381,13 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(at("sat x = 0 .q", 11).empty());
 		CHECK(at("sat x = 0. q", 11).empty());
 		CHECK(at("sat x = 0.q", 4).empty());
+		// ... nor a definition of a REPL sat or run
+		CHECK(at("sat f(x) := x = 0.g(y)", 18).starts_with(
+			"the '.' at 1:18 ends no command"));
+		// a '.' before what starts no command is no separator: no hint
+		CHECK(at("sat x.1 = 0", 6).empty());
+		CHECK(at("sat x.(a) = 0", 6).empty());
+		CHECK(at("sat x..a = 0", 7).empty());
 	}
 
 	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {
