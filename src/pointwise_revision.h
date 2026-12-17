@@ -715,8 +715,10 @@ result<tref> pointwise_revision_temporal(
 	std::vector<tref> update_clauses;
 	gather_top_conjuncts<node>(update_d, update_clauses);
 
-	// Step 1: Global vacuity
-	tref global_conj = build_wff_and<node>(spec, update);
+	// Step 1: Global vacuity. The update repeats the clauses it shares
+	// with the spec (a replayed spec): each is kept once.
+	tref global_conj = drop_repeated_conjuncts<node>(
+		build_wff_and<node>(spec, update));
 	TAU_TRY(bool globally_real,
 		pwr_memo_sat<node>(global_conj, start_time, &memo,
 			clause_aw_warm_up));
@@ -768,6 +770,7 @@ result<tref> pointwise_revision_temporal(
 	tref assembly = update;
 	for (tref rc : revised)
 		assembly = build_wff_and<node>(assembly, rc);
+	assembly = drop_repeated_conjuncts<node>(assembly);
 
 	TAU_TRY(bool assembly_real,
 		pwr_memo_sat<node>(assembly, start_time, &memo,
@@ -781,7 +784,8 @@ result<tref> pointwise_revision_temporal(
 	for (bool first_pass : { true, false })
 		for (size_t k = 0; k < revised.size(); ++k) {
 			if (untouched[k] != first_pass) continue;
-			tref candidate = build_wff_and<node>(kept, revised[k]);
+			tref candidate = drop_repeated_conjuncts<node>(
+				build_wff_and<node>(kept, revised[k]));
 			TAU_TRY(bool candidate_real,
 				pwr_memo_sat<node>(candidate, start_time, &memo,
 					clause_aw_warm_up));

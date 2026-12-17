@@ -238,3 +238,17 @@ add_multiline_repl_test(tau_constant_reads_before_start-word_replay_idle
 	STDIN "run 5 steps ${_before_start_idle} .\\n1\\n2\\n0\\n2\\n4\\nq\\n"
 	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
 	TIMEOUT 240 REQUIRES ltlsynt bv)
+
+# The word run one step further, input 1 at step 5. Input 3 at step 4 sets u
+# to o2[4], the `&` of the specification played at step 2 and the one played
+# at step 3, which share every clause, and the revision conjoins that update
+# with the clauses the running specification keeps. Each shared clause is
+# kept once: held three times, the zero test of the `this` constant at
+# step 5 expanded its paths over three times the clauses and took minutes.
+# The five steps of tau_constant_reads_before_start-word_replay keep their
+# answer.
+add_multiline_repl_test(tau_constant_reads_before_start-word_replay_step5
+	"u\\[4\\] +:= always .*o3\\[5\\] := always"
+	STDIN "run 6 steps ${_before_start_word} .\\n1\\n2\\n0\\n2\\n3\\n1\\nq\\n"
+	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
+	TIMEOUT 60 REQUIRES ltlsynt bv)
