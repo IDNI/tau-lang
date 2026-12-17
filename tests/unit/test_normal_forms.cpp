@@ -1807,6 +1807,34 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
 	}
 
+	// The equations are related by the variables they had before an
+	// assumption added its own, whichever way the variables sort.
+	TEST_CASE("absorbed equations are squeezed whatever the assumption's variable sorts as") {
+		for (const char* src : {
+			"always (axy != 0 || (xy = 0 && yz = 0)).",
+			"always (zxy != 0 || (xy = 0 && yw = 0))." })
+		{
+			const std::string input = src;
+			CAPTURE(input);
+			tref fm = sa_main(src);
+			tref res = squeeze_absorb<node_t>(fm);
+			REQUIRE( res != nullptr );
+			CHECK( tau::get(res).select_all([](tref n) {
+				return tau::get(n).is(tau::bf_eq); }).size() == 1 );
+			CHECK( are_nso_equivalent<node_t>(fm, res).value() );
+		}
+	}
+
+	// Control: equations sharing no variable stay apart.
+	TEST_CASE("absorbed equations with no common variable stay apart") {
+		tref fm = sa_main("always (axy != 0 || (xy = 0 && zw = 0)).");
+		tref res = squeeze_absorb<node_t>(fm);
+		REQUIRE( res != nullptr );
+		CHECK( tau::get(res).select_all([](tref n) {
+			return tau::get(n).is(tau::bf_eq); }).size() == 2 );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
+	}
+
 	// An equation with no free variable is keyed by its function calls.
 	TEST_CASE("an equation over a call alone is kept") {
 		tref fm = sa_main("g(0) = 0 && x = 0.");
