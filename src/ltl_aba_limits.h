@@ -24,6 +24,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace idni::tau_lang {
 
@@ -598,6 +599,63 @@ struct defer_past_forward_shift_scope {
 	defer_past_forward_shift_scope& operator=(
 		const defer_past_forward_shift_scope&) = delete;
 };
+
+/// True while the parser shifts the forward references of a formula that a
+/// decision or a run takes (get_options::check_spec_time). Every statement
+/// of such a formula starts at step 0: shift_forward_references first
+/// rewrites a formula that reads before the current step so that the start
+/// the engine gives each clause, its deepest lookback, does not matter, or
+/// refuses it (start_reads_at_zero). Only a formula its command reads over
+/// infinite traces is rewritten, by the trace semantics in force when the
+/// command runs (a `set ltl-semantics` before it on the same line counts):
+/// over finite traces, and with A, E or `-`, the old start stays. A definition
+/// is read where it is called, and a formula the engine builds is not
+/// rewritten. While it is set, the always statements of a formula that
+/// starts at step 0 are delayed as one group, and those of any other formula
+/// of the input keep the old grouping (one stored in the history, one a
+/// command takes over finite traces): a decision that reads the formula
+/// later over infinite traces shifts it again.
+inline thread_local bool start_reads_at_zero_on = false;
+
+/// The extent of a shift that sets start_reads_at_zero_on.
+struct start_reads_at_zero_scope {
+	bool saved = start_reads_at_zero_on;
+	start_reads_at_zero_scope() { start_reads_at_zero_on = true; }
+	~start_reads_at_zero_scope() { start_reads_at_zero_on = saved; }
+	start_reads_at_zero_scope(const start_reads_at_zero_scope&) = delete;
+	start_reads_at_zero_scope& operator=(
+		const start_reads_at_zero_scope&) = delete;
+};
+
+/// A comparison that reads before step 0 at a fixed step where the start at
+/// step 0 (start_reads_at_zero) could not fold it away, in a formula that a
+/// sat, unsat or valid command takes. The comparison as written gets one
+/// truth value of its own there (README "Lookback initialization"). The
+/// pass writes it as `o__zero_<n>[0] = 1` on a fresh output, n its index in
+/// zero_open_marks, at a place of known polarity in a formula whose
+/// statements are in negation normal form. The command fixes each mark to
+/// the value that makes the formula strongest (valid) or weakest (sat,
+/// unsat) and accepts only the verdict that then holds for every choice:
+/// T for valid and unsat, F for sat. Any other verdict is refused, naming
+/// every read left open. The command knows a mark by the tree the pass
+/// built (mark), never by its name: the name is reserved
+/// (is_reserved_stream_name), and a stream the command names with it as
+/// written is refused as before, as any other command refuses a formula
+/// that still holds a mark.
+struct zero_open_mark {
+	std::string read;      ///< the read before step 0, as written
+	long long step = 0;    ///< the step it is read at
+	bool positive = true;  ///< the comparison is read positively there
+	const void* mark = nullptr; ///< the tref of the mark's `o__zero_<n>[0]`
+};
+
+/// The marks the parse of the current command line made, in the order the
+/// pass made them; emptied before each line is read and after its commands
+/// ran (repl_evaluator::run_commands).
+inline thread_local std::vector<zero_open_mark> zero_open_marks;
+
+/// The prefix of the name of a mark's stream.
+inline constexpr const char* zero_open_mark_prefix = "o__zero_";
 
 /// The proposition of an LTLf skeleton that holds on the finite trace.
 inline constexpr const char* ltl_alive_prop = "__alive";
