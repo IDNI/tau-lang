@@ -473,9 +473,11 @@ inline vector_input_stream::vector_input_stream(
 inline std::shared_ptr<serialized_constant_input_stream>
 	vector_input_stream::rebuild()
 {
-	auto copy = std::make_shared<vector_input_stream>(values, current);
-	copy->delivered = delivered;
-	return copy;
+	// The copy keeps its own re-delivery cache: it serves a step entered
+	// again within one run, and a new run (an interpreter built from the
+	// same context) must not replay what the earlier run last took, only
+	// continue at the shared cursor.
+	return std::make_shared<vector_input_stream>(values, current);
 }
 
 inline std::optional<std::string> vector_input_stream::get() {
