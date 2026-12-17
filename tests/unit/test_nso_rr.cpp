@@ -265,12 +265,13 @@ TEST_SUITE("the check of earlier heads") {
 	}
 
 	TEST_CASE("a head that matches the call is still tried") {
-		// ec2b brings in ec2(0) after the turn of ec2(0) := F: the
-		// catch-all leaves it to ec2(0), which rewrites it next round.
+		// ec2b brings in ec2[0](x) after the turn of ec2[0](x) := F:
+		// the recurrence leaves it to its initial condition, which
+		// rewrites it next round.
 		auto [fm, c] = expand_counted(
-			"ec2(0) := F."
-			"ec2b(x) := ec2(0)."
-			"ec2(x) := T."
+			"ec2[0](x) := F."
+			"ec2b(x) := ec2[0](x)."
+			"ec2[n](x) := T."
 			"ec2b(y).");
 		CHECK( tau::get(fm).equals_F() );
 		CHECK( c.nodes >= 1 );
@@ -501,11 +502,37 @@ TEST_SUITE("rr_sig printing") {
 
 TEST_SUITE("definition priority") {
 
+	// A definition takes only variables as its arguments: a head holding
+	// a constant defines its predicate case by case, and such cases can
+	// conflict when used or describe no function at all.
+	TEST_CASE("a definition head holding a constant is refused") {
+		for (const char* sample : {
+			"p(0) := F. p(x) := T. p(1).",
+			"p({x}:sbf) := T. p(y:sbf).",
+			"p(o1[0]) := T. p(o1[0]).",
+			"p(x') := T. p(y).",
+			"p[n](0) := T. p[0](1)." }) {
+			CAPTURE(sample);
+			auto parsed = tau::get(std::string(sample));
+			CHECK( !parsed.has_value() );
+			CHECK( report_has_code(parsed.report(),
+				code::invalid_argument) );
+		}
+		// control: the condition in the body, a typed parameter, and a
+		// recurrence whose cases are told apart by their index
+		for (const char* sample : {
+			"p(x) := x != 0. p(1).",
+			"p(x:sbf) := x = 0. p(y:sbf).",
+			"p[0](x) := F. p[n](x) := T. p[1](x)." }) {
+			CAPTURE(sample);
+			CHECK( tau::get(std::string(sample)).has_value() );
+		}
+	}
+
 	TEST_CASE("a rule that returns its call still takes precedence") {
 		for (const char* sample : {
-			"p(0) := p(0). p(x) := T. p(0).",
-			"p(x) := F. p(0) := p(0). p(0).",
 			"p[0](x) := p[0](x). p[n](x) := T. p[0](1).",
+			"p[n](x) := F. p[0](x) := p[0](x). p[0](1).",
 			"p(x,x) := p(x,x). p(x,y) := F. p(1,1)." }) {
 			CAPTURE(sample);
 			auto spec = get_nso_rr(sample);
@@ -528,8 +555,8 @@ TEST_SUITE("definition priority") {
 	TEST_CASE("the order of a rule set asked again is the same order"
 		* doctest::timeout(120))
 	{
-		auto spec = get_nso_rr("p(x) := T. p(0) := F. q(x,y) := F. "
-			"q(x,x) := T. p(0).");
+		auto spec = get_nso_rr("p[n](x) := T. p[0](x) := F. q(x,y) := F. "
+			"q(x,x) := T. p[0](1).");
 		REQUIRE(spec.has_value());
 		auto rr = transform_ref_args_to_captures<node_t>(spec.value());
 		auto first = order_rules_most_specific_first<node_t>(

@@ -107,7 +107,7 @@ add_repl_test(early_time-run_warns
 # is stored in the session or written in the command, whatever it reads.
 # These cases were rewritten, or refused for another reason, by earlier
 # rounds: a call of a stored definition (review c16-16), a local g/2 beside
-# a stored g/1 (second review), a stored g[0](y) or h(0) (third review), a
+# a stored g/1 (second review), a stored g[0](y) (third review), a
 # term-valued body (fifth review)
 add_multiline_repl_test(early_time-explicit_reads_session_definitions
 	"${_calls}g\\(o1\\[t-1\\]\\)${_calls_end}"
@@ -121,10 +121,6 @@ add_multiline_repl_test(early_time-explicit_sees_indexed_session_head
 	"${_calls}g\\[0\\]\\(0\\)${_calls_end}"
 	"g[0](y) := o1[t-1] = y" "explicit g(y) := y = 0. G g[0](0)"
 	FAIL_REGEX "always g\\[0\\]\\(0\\)\\.|${_after_refusal}")
-add_multiline_repl_test(early_time-explicit_sees_pattern_session_head
-	"${_calls}h\\(0\\)${_calls_end}"
-	"h(0) := o1[t-1] = 0" "explicit h(1) := T. G h(0)"
-	FAIL_REGEX "always h\\(0\\)\\.|${_after_refusal}")
 add_multiline_repl_test(early_time-explicit_refuses_session_definition_that_reads_back
 	"${_calls}h\\(0\\)${_calls_end}"
 	"h(y) := o1[t-1] = y" "explicit G h(0)"
@@ -505,10 +501,6 @@ add_repl_test(early_time-explicit_refuses_call_with_clock_and_stream
 	"explicit h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))"
 	"${_calls}h\\(0\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-add_repl_test(early_time-explicit_refuses_call_with_stream_head
-	"explicit h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
-	"${_calls}h\\(o2\\[t\\]\\)${_calls_end}"
-	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forwarded_unused_argument
 	"explicit g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
 	"${_calls}h\\(o2\\[t\\]\\)${_calls_end}"
@@ -557,11 +549,6 @@ add_repl_test(early_time-explicit_refuses_call_that_types_a_stream
 add_repl_test(early_time-explicit_refuses_call_of_a_redefinition
 	"explicit h(x):=F. h(x):=T. G h(0)"
 	"${_calls}h\\(0\\)${_calls_end}"
-	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-# the unsimplified argument chose the generic rule (F, `always T` is T)
-add_repl_test(early_time-explicit_refuses_call_with_pattern_rule
-	"explicit k(0):=F. k(x):=T. G k(0&1)"
-	"${_calls}k\\(0[^)]*1\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # the enclosing equality folds once the call is expanded (T, the guarded
 # print is F)

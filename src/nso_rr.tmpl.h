@@ -865,10 +865,12 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 // arguments, not on their text, or nullptr.
 //
 // A definition head holds parameters (README, "Functions and predicates"),
-// but a head may also hold a constant (`p(0) := F`), a compound term
-// (`p(x') := T`) or a repeated parameter (`h(x, x) := T`). The rewriter
-// matches such a head by the text of the call: `p(0)` matches `p(0)`, while
-// `p(z)` matches only the catch-all `p(k)`, although it is `p(0)` for z = 0.
+// but a parameter may be repeated (`h(x, x) := T`); a written head holding a
+// constant or a compound term is refused where it is defined
+// (definition_head_non_parameter), and is still handled here for rules built
+// otherwise. The rewriter matches such a head by the text of the call:
+// `h(a, a)` matches `h(x, x)`, while `h(a, b)` matches only the catch-all
+// `h(x, y)`, although it is `h(a, a)` for a = b.
 // So a call whose argument at such a position is not a constant (it holds a
 // variable, bound or free, or a stream read) cannot choose its rule by its
 // text, and is reported here, to be refused rather than committed to the
@@ -1073,12 +1075,11 @@ result<tref> refuse_undecided_calls(const rewriter::rules& rules, tref fm) {
 		return r.with_error(code::unsupported_operation,
 			"which definition rule applies to this call depends on the "
 			"values of its arguments, which are not constants: a "
-			"definition it uses has a head holding a constant, a "
-			"stream read at a fixed step, a compound term or a "
-			"repeated parameter, and such a head is "
+			"definition it uses has a head that repeats a parameter, "
+			"and such a head is "
 			"matched by the text of the arguments; write the heads with "
 			"distinct parameters only and put the case split in the body "
-			"(p(x) := (x = 0 && ...) || (x != 0 && ...))",
+			"(h(x, y) := (x = y && ...) || (x != y && ...))",
 			{{label::value, truncate_for_message(TAU_TO_STR(w))}});
 	return r.with_value(fm);
 }
