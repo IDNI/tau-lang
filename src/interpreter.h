@@ -1036,6 +1036,20 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// consumed by seed_since_aux_bits() (make_interpreter and reset()).
 	std::vector<std::string> since_aux_anchor_;
 
+	/// @brief Make every output stream that @p written names, and that the
+	/// normalized specification @p normalized no longer names at all, an
+	/// output of the run. Normalization drops a constraint that holds for
+	/// every value (`o1[t] <= 1` of a bv[1] o1), and with it the stream; the
+	/// user wrote the stream, so it gets a value at every step, chosen as
+	/// for any other output its clause leaves free (zero_default_outputs).
+	/// A stream @p normalized still names, in any clause, keeps what
+	/// make_interpreter chose for it; a written stream without a type
+	/// (neither its own nor a declared one) is left alone.
+	/// @param written The specification as written (no hooks applied).
+	/// @param normalized The specification the interpreter was made from.
+	/// @return true; the report names a stream that cannot be opened.
+	result<bool> keep_written_outputs(tref written, tref normalized);
+
 private:
 	/// Prepare the execution state of one safety clause at step zero.
 	/// The caller owns the streams. A rejected clause lets the caller try

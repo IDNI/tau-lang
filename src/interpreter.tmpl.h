@@ -840,6 +840,58 @@ result<bool> interpreter<node>::build_inputs(
 	return r.with_value(true);
 }
 
+/** @internal @copydoc interpreter::keep_written_outputs @endinternal */
+template<NodeType node>
+result<bool> interpreter<node>::keep_written_outputs(tref written,
+	tref normalized)
+{
+	result<bool> r;
+	if (!written || !normalized) return r.with_value(true);
+	auto is_out_var = [](tref n) {
+		const tau& tn = tau::get(n);
+		return tn.is(tau::variable)
+			&& io_var_direction<node>(tn.child(0)) == 2
+			&& !is_excluded_output(n);
+	};
+	subtree_map<node, size_t> still_named;
+	for (tref v : tau::get(normalized).select_all(is_out_var))
+		still_named.emplace(canonize<node>(v), 0);
+	// Only the streams the normalization dropped: the others keep the
+	// streams make_interpreter opened for them (a stream of a clause not
+	// selected stays closed). A stream inside a constant (`{ ... }`) is
+	// no stream of this run.
+	subtree_map<node, size_t> dropped;
+	for (tref var_node : tau::get(written).select_all_until(is_out_var,
+		is<node, tau::ba_constant>))
+	{
+		tref var = canonize<node>(var_node);
+		if (still_named.contains(var) || outputs.contains(var)
+			|| dropped.contains(var)) continue;
+		size_t type_id = tau::get(var_node).get_ba_type();
+		if (type_id == 0) type_id = ctx.type_of(var);
+		// no type, its own or a declared one: no stream the run can write
+		if (type_id == 0) continue;
+		auto it = ctx.outputs.find(var);
+		if (it == ctx.outputs.end()) {
+			ctx.add_output_console(get_var_name<node>(var), type_id);
+			it = ctx.outputs.find(var);
+		}
+		LOG_DEBUG << "Output written in the specification and dropped by "
+			"its normalization, kept: " << LOG_FM(var);
+		dropped.emplace(var, it->second);
+	}
+	if (dropped.empty()) return r.with_value(true);
+	output_streams<node> added;
+	subtree_map<node, size_t> added_sources;
+	TAU_TRY([[maybe_unused]] bool built, build_outputs(dropped, outputs,
+		output_stream_sources, added, added_sources));
+	TAU_TRY([[maybe_unused]] bool opened, open_deferred_outputs(added));
+	for (auto& [var, stream] : added) outputs.emplace(var, stream);
+	for (auto& [var, sid] : added_sources)
+		output_stream_sources.emplace(var, sid);
+	return r.with_value(true);
+}
+
 /** @internal @copydoc interpreter::rebuild_outputs @endinternal */
 template<NodeType node>
 result<bool> interpreter<node>::rebuild_outputs(
