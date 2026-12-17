@@ -1629,24 +1629,42 @@ result<tref> api<node>::syntactic_formula_simplification(tref fm) {
 template <NodeType node>
 result<tref> api<node>::normalize_formula(tref fm) {
 	return with_budget<node>([&] {
-		result<tref> r;
-		if (!fm) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		LOG_TRACE << "normalize_formula/fm: " << LOG_FM(fm);
-		LOG_DEBUG << "Definitions in use: "
-			<< LOG_VAL(definitions<node>::instance().get_sym_defs());
+		return formula_normal_form(fm, false);
+	});
+}
 
-		TAU_TRY(fm, simplify(join_registered_definitions<node>(fm)));
-		TAU_TRY(auto nso_rr, get_nso_rr(fm));
-		if (!nso_rr.main || tau::get(nso_rr.main).is(tau::bf)) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
+/** @internal @copydoc api::formula_normal_form @endinternal */
+template <NodeType node>
+result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
+	result<tref> r;
+	if (!fm) {
+		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+	}
+	LOG_TRACE << "normalize_formula/fm: " << LOG_FM(fm);
+	LOG_DEBUG << "Definitions in use: "
+		<< LOG_VAL(definitions<node>::instance().get_sym_defs());
+
+	TAU_TRY(fm, simplify(join_registered_definitions<node>(fm)));
+	TAU_TRY(auto nso_rr, get_nso_rr(fm));
+	if (!nso_rr.main || tau::get(nso_rr.main).is(tau::bf)) {
+		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+	}
+	if (!refuse_unresolved) {
 		TAU_TRY_OR(r, normalizer<node>(nso_rr),
 			code::internal_error, "Normalization failed");
 		DBG(assert(r.is_well_formed());)
 		return r;
-	});
+	}
+	// normalizer(nso_rr) in two parts, with the check between them: the
+	// definitions applied, then the formula they give normalized
+	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
+		code::internal_error, "Failed to apply recurrence relations");
+	TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
+		nso_rr.rec_relations));
+	TAU_TRY_OR(r, normalizer<node>(applied),
+		code::internal_error, "Normalization failed");
+	DBG(assert(r.is_well_formed());)
+	return r;
 }
 
 template <NodeType node>
@@ -1844,8 +1862,10 @@ result<tref> api<node>::realizability_target_of(tref fm) {
 		// input: a non-well-founded recurrence, a definition set whose
 		// expansion never settles, a fallback type mismatch, or a get_nso_rr
 		// failure. is_tau_formula_sat() dereferences its argument immediately,
-		// so the failure has to be caught here.
-		TAU_TRY_OR(tref nf, normalize_formula(fm),
+		// so the failure has to be caught here. A call that none of the
+		// definitions of a spec root applies to has none: it is refused
+		// before normalization.
+		TAU_TRY_OR(tref nf, formula_normal_form(fm, true),
 			code::internal_error,
 			"Could not normalize the formula; "
 			"its satisfiability cannot be decided");
@@ -2291,7 +2311,18 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 		// A spec root (what get_spec yields; realizable and valid take it
 		// too) is unwrapped, its definitions applied, to its main formula.
 		if (simplified && tau::get(simplified).is(tau::spec)) {
+			const tref spec_root = simplified;
 			TAU_TRY(simplified, apply_all_defs(simplified));
+			// a call that none of its definitions applies to has none
+			if (tau::get(simplified).find_top(is<node, tau::ref>)) {
+				TAU_TRY(auto own, get_nso_rr(spec_root));
+				rewriter::rules rules = own.rec_relations;
+				const auto& defs =
+					definitions<node>::instance().get_sym_defs();
+				rules.insert(rules.end(), defs.begin(), defs.end());
+				TAU_TRY(simplified, refuse_unresolved_calls<node>(
+					simplified, rules));
+			}
 		}
 		// G(A) ∧ G(B) ≡ G(A ∧ B); merge top-level conjunctions of G so the
 		// downstream safety pipeline sees one wff_always.  Non-mergeable
@@ -2698,8 +2729,9 @@ result<bool> api<node>::decide_valid(tref fm) {
 		}
 		// is_tau_impl() normalizes both arguments straight away and cannot
 		// be handed a null formula, so a normalization failure is an error
-		// without a verdict.
-		TAU_TRY_OR(tref nfm, normalize_formula(fm),
+		// without a verdict. A call that none of the definitions of a spec
+		// root applies to has none: it is refused before normalization.
+		TAU_TRY_OR(tref nfm, formula_normal_form(fm, true),
 			code::internal_error,
 			"Could not normalize the formula; "
 			"its validity cannot be decided");
@@ -2744,10 +2776,7 @@ result<tref> formula_to_solve(tref fm) {
 	// A function or predicate symbol still present has no definition that
 	// applies to it. It has no meaning, so there is neither a model nor a
 	// refutation: the error is the one satisfiability gives, in every type.
-	if (tref ref = tau::get(a).find_top(is<node, tau::ref>))
-		return r.with_error(code::not_found, "unresolved function or "
-			"predicate symbol: no definition applies to it",
-			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
+	TAU_TRY(a, refuse_unresolved_calls<node>(a));
 	if (tau::get(a).find_top(is_temporal_quantifier<node>))
 		return r.with_assert_check_error(code::invalid_argument,
 			"Found temporal quantifier in formula");
@@ -2992,8 +3021,13 @@ result<bool> free_variable_refusal(tref normalized) {
 
 // The normal form `run` builds its program from: the definitions and main
 // formula @p nso_rr applied, normalized; a failure is the error `run` gives.
+// With @p every_definition, @p nso_rr holds every definition its main
+// formula may call, the registered ones too, so a call that none of them
+// applies to has none, and `run` refuses it (refuse_unresolved_calls).
 template <NodeType node>
-result<tref> run_normal_form(const rr<node>& nso_rr) {
+result<tref> run_normal_form(const rr<node>& nso_rr,
+	bool every_definition = false)
+{
 	result<tref> r;
 	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
 		code::internal_error, "Failed to apply definitions");
@@ -3002,6 +3036,10 @@ result<tref> run_normal_form(const rr<node>& nso_rr) {
 	if (auto names = free_variable_names<node>(applied); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
+	if (every_definition) {
+		TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
+			nso_rr.rec_relations));
+	}
 	TAU_TRY_OR(tref normalized, normalizer<node>(applied),
 		code::internal_error, "Normalization failed");
 	return r.with_value(normalized);
@@ -3105,7 +3143,9 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	io_context<node>& ctx, const interpreter_options& options)
 {
 	result<interpreter<node>> r;
-	TAU_TRY(tref normalized, run_normal_form<node>(nso_rr));
+	// both get_interpreter overloads join the registered definitions the
+	// specification calls
+	TAU_TRY(tref normalized, run_normal_form<node>(nso_rr, true));
 	// normalized is ctx-resolved (get_nso_rr), never a bare-reparsed atom.
 	TAU_TRY([[maybe_unused]] bool closed,
 		free_variable_refusal<node>(normalized));
@@ -3687,6 +3727,23 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 			// a formula or a term comes back as such, its calls applied
 			if (joined != expr && !tau::get(expr).is(tau::spec)) {
 				TAU_TRY(checked, apply_defs(subtree_set<node>{}, checked));
+			}
+			// Every definition a formula or a term calls is applied now,
+			// so a call that none of them applies to has none: each
+			// caller decides it, and refuses it first. A spec root still
+			// holds its own definitions, which the caller applies.
+			if (const auto& c = tau::get(checked); !c.is(tau::spec)
+				&& !(c.is(tau::start) && c.child_is(tau::spec))
+				&& c.find_top(is<node, tau::ref>))
+			{
+				// the registered definitions it calls, as joined
+				rewriter::rules rules;
+				if (joined != expr && !tau::get(expr).is(tau::spec)) {
+					TAU_TRY(auto with_defs, get_nso_rr(e));
+					rules = with_defs.rec_relations;
+				}
+				TAU_TRY(checked, refuse_unresolved_calls<node>(checked,
+					rules));
 			}
 			r = checked;
 		}

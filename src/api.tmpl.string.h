@@ -910,7 +910,9 @@ bool api<node>::has_free_revision(const std::string& psi, result<bool>& r) {
 
 // The revision @p formula of @p i with the definitions registered when @p i
 // was built (interpreter::registered_definitions) applied, each typed with
-// its calls (join_registered_definitions).
+// its calls (join_registered_definitions). A call that none of them applies
+// to has none: the revision is refused before it is decided, as sat refuses
+// such a formula (refuse_unresolved_calls).
 template <NodeType node>
 result<tref> revision_with_definitions(const interpreter<node>& i,
 	tref formula)
@@ -918,9 +920,18 @@ result<tref> revision_with_definitions(const interpreter<node>& i,
 	result<tref> r;
 	const tref joined = join_registered_definitions<node>(formula,
 		i.registered_definitions);
-	if (joined == formula) return r.with_value(formula);
-	TAU_TRY(tref typed, api<node>::simplify(joined));
-	TAU_TRY(tref applied, api<node>::apply_defs(subtree_set<node>{}, typed));
+	tref applied = formula;
+	rewriter::rules rules;
+	if (joined != formula) {
+		TAU_TRY(tref typed, api<node>::simplify(joined));
+		TAU_TRY(applied, api<node>::apply_defs(subtree_set<node>{}, typed));
+		// the definitions joined, typed with their calls
+		if (tree<node>::get(applied).find_top(is<node, tree<node>::ref>)) {
+			TAU_TRY(auto with_defs, get_nso_rr<node>(typed));
+			rules = with_defs.rec_relations;
+		}
+	}
+	TAU_TRY(applied, refuse_unresolved_calls<node>(applied, rules));
 	return r.with_value(applied);
 }
 
@@ -1015,6 +1026,10 @@ result<std::string> api<node>::apply_preferences(const std::string& spec,
 		TAU_TRY(auto nso_rr, get_nso_rr(parsed));
 		TAU_TRY_OR(tref fm, nso_rr_apply<node>(nso_rr),
 			code::internal_error, "Failed to apply definitions");
+		// each preference is kept by a realizability verdict, which a
+		// call no definition applies to leaves without a meaning
+		TAU_TRY(fm, refuse_unresolved_calls<node>(fm,
+			nso_rr.rec_relations));
 		TAU_TRY(tref strengthened,
 			::idni::tau_lang::apply_preferences<node>(fm, po));
 		return r.with_assert_check_value(to_str(strengthened));

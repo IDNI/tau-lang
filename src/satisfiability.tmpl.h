@@ -2557,11 +2557,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	DBG(assert(get_dnf_wff_clauses<node>(fm).size() == 1);)
 	// A function/predicate symbol still present has no definition that
 	// applies to it: no verdict can be given about it
-	if (auto ref = tau::get(fm).find_top(is<node, tau::ref>); ref) {
-		return r.with_error(code::not_found, "unresolved function or "
-			"predicate symbol: no definition applies to it",
-			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
-	}
+	TAU_TRY([[maybe_unused]] tref resolved,
+		refuse_unresolved_calls<node>(fm));
 	// The unrolling below reads fm as a clause: it takes the always and the
 	// sometimes statements it finds in fm as the statements of fm. One
 	// below a negation, an implication, an equivalence, an exclusive or or a
