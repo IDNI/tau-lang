@@ -781,6 +781,67 @@ io_context<Node> without_files(const io_context<Node>& ctx) {
 	return c;
 }
 
+// The machine of the strategy of the game that decides fm, for the program
+// of a spec `run` builds none for: the Mealy view of the data game's
+// strategy, else the machine of the abstraction's strategy, which
+// build_program_desc plays only where it can (playable_table_solution: it
+// refines a machine whose claims a step cannot always meet by the data
+// game's codes, whose view a program takes unbounded). An error says why
+// there is none: a game that gives no strategy, a strategy with no machine,
+// or a spec a table cannot follow.
+template <NodeType Node>
+result<ltl_aba_solution<Node>> verdict_machine(tref fm) {
+	using tau = tree<Node>;
+	result<ltl_aba_solution<Node>> r;
+	if (tau::get(fm).is(tau::bf) || has_ctl_star_operators<Node>(fm))
+		return r.with_error(code::unsupported_operation, "a table follows "
+			"the strategy of an LTL specification only, not of a CTL* "
+			"one or of a program-set expression");
+	if (tau::get(fm).find_top(is_uconst<Node>))
+		return r.with_error(code::unsupported_operation, "the spec reads "
+			"an uninterpreted constant, whose value a table does not "
+			"choose before the first step");
+	// the update stream u of a revising spec, which a table does not read
+	const size_t tau_id = get_ba_type_id<Node>(tau_type<Node>());
+	for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>))
+		if (!tau::get(v).is_input_variable()
+			&& get_var_name<Node>(v) == "u"
+			&& find_ba_type<Node>(v) == tau_id)
+				return r.with_error(code::unsupported_operation, "the spec "
+					"revises itself through its update stream u, which a "
+					"table does not follow");
+	std::shared_ptr<data_game_strategy<Node>> strategy;
+	bool unrealizable = false;
+	auto full = r.merge_take(ltl_to_safety_formula_full<Node>(fm, &strategy,
+		true, &unrealizable));
+	if (!full) return r;
+	if (strategy && strategy->view)
+		return r.with_value(*strategy->view);
+	if (auto& sol = std::get<1>(*full); sol)
+		return r.with_value(std::move(*sol));
+	return r.with_error(code::unsupported_operation, unrealizable
+		? "the game that decides the spec shows it unrealizable"
+		: "the strategy of the game that decides the spec has no machine "
+			"a table can carry");
+}
+
+// The output streams of fm `run` prints, with their types, in the order fm
+// names them: those of a program whose run was not built.
+template <NodeType Node>
+std::vector<std::pair<std::string, size_t>> spec_outputs(tref fm) {
+	using tau = tree<Node>;
+	std::vector<std::pair<std::string, size_t>> outs;
+	for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>)) {
+		if (tau::get(v).is_input_variable()
+			|| interpreter<Node>::is_excluded_output(v)) continue;
+		std::string name = get_var_name<Node>(v);
+		if (std::ranges::any_of(outs,
+			[&](const auto& o) { return o.first == name; })) continue;
+		outs.emplace_back(std::move(name), find_ba_type<Node>(v));
+	}
+	return outs;
+}
+
 // The platform a box serves, read from its layout: <base>/<platform>/sdk in a
 // source tree, <prefix>/.../tau/sdk/<platform>/lib/cmake/Tau installed. A box
 // whose path names no platform (the flat Windows zip) falls back to the
@@ -1023,9 +1084,13 @@ result<codegen_result> gen_spec(
 	// the abstraction when it starts, and a revision when the update
 	// stream asks for one), and the program executes the embedded spec the
 	// same way. With machine, a spec that has a bit machine plays it
-	// instead.
+	// instead. When `run` builds no program, the program plays the machine
+	// of the strategy of the game that decides the spec (verdict_machine).
 	std::optional<ltl_aba_solution<Node>> sol;
 	bool solves_each_step = false;
+	// `run` builds no program, and sol is the machine of the strategy of
+	// the game that decides the spec (verdict_machine)
+	bool run_builds_none = false;
 	// the output streams `run` prints, with their types
 	std::vector<std::pair<std::string, size_t>> run_outputs;
 	if (machine) {
@@ -1065,26 +1130,66 @@ result<codegen_result> gen_spec(
 				&& max_edges > 0 && edges <= max_edges)
 					sol = run.cached_solution;
 			else solves_each_step = true;
-		}
-		r.merge(std::move(run_r));
-		if (!sol && !solves_each_step) {
-			// `run` executes nothing, which is not a verdict: the spec may be
-			// realizable or undecided. The message follows what `realizable`
-			// decides, and an undecided check's report names its budget or
-			// reason.
-			auto real = is_ctl_star_realizable<Node>(fm, 0, false);
-			if (!real.has_value()) {
+			r.merge(std::move(run_r));
+		} else {
+			// `run` builds no program for the spec. The program then plays
+			// the machine of the strategy of the game that decides it, and
+			// `run`'s refusal is a losing candidate. With no such machine
+			// the answer follows what `realizable` decides.
+			report run_failed = std::move(run_r).report();
+			auto played = compile_detail::verdict_machine<Node>(fm);
+			if (played.has_value()) {
+				append_rejected_candidate(r, "`run` builds no program for "
+					"the spec", tree<Node>::get(fm).to_str(),
+					std::move(run_failed));
+				sol = std::move(*r.merge_take(std::move(played)));
+				run_builds_none = true;
+				run_outputs = compile_detail::spec_outputs<Node>(fm);
+				// No program solves each step here, so the table is the
+				// program at any size; 0 is the user's choice of none.
+				if (compile_max_table_edges == 0)
+					return r.with_error(code::unsupported_operation, verb
+						+ ": `run` builds no program for the spec, and "
+						"compile-max-table-edges 0 allows no table of the "
+						"strategy of the game that decides it, so no "
+						"program was built");
+				size_t edges = 0;
+				for (const auto& es : sol->aut.edges) edges += es.size();
+				r.warning(verb + ": `run` builds no program for the spec, "
+					"so the program plays the machine of the strategy of "
+					"the game that decides it",
+					{{label::value, std::to_string(edges) + " edges"}});
+			} else {
+				r.append(std::move(run_failed));
+				append_rejected_candidate(r, "the game that decides the "
+					"spec gives no machine for a program to play",
+					tree<Node>::get(fm).to_str(),
+					std::move(played).report());
+				// the verdict `realizable` gives, without its decision
+				// output
+				auto real = [&] {
+					struct quiet_decision {
+						bool saved = std::exchange(
+							ltl_decision_output_on, false);
+						~quiet_decision() {
+							ltl_decision_output_on = saved;
+						}
+					} quiet;
+					return api<Node>::decide_realizable(fm);
+				}();
+				if (!real.has_value()) {
+					r.merge(std::move(real));
+					return close_without_verdict(r, verb + ": ");
+				}
+				const bool realizable = real.value();
 				r.merge(std::move(real));
-				return close_without_verdict(r,
-					verb + ": the realizability of the spec is "
-					"UNKNOWN, so no program was built", verb + ": ");
+				if (!realizable) return r.with_error(code::unsat,
+					verb + ": spec is UNREALIZABLE");
+				return r.with_error(code::unsupported_operation,
+					verb + ": the spec is realizable, but neither `run` nor "
+					"the game that decides it gives a strategy a program "
+					"can play (see above), so no program was built");
 			}
-			if (!real.value()) return r.with_error(code::unsat,
-				verb + ": spec is UNREALIZABLE");
-			r.merge(std::move(real));
-			return r.with_error(code::unsupported_operation,
-				verb + ": the spec is realizable, but `run` executes no "
-				"strategy for it, so no program was built");
 		}
 	}
 
@@ -1100,7 +1205,13 @@ result<codegen_result> gen_spec(
 			/*revisable=*/false,
 			definitions<Node>::instance().get_io_context());
 		if (table.has_value()) d = r.merge_take(std::move(table)).value();
-		else if (report_has_code(table.report(),
+		else if (run_builds_none) {
+			r.merge(std::move(table));
+			return r.with_error(code::unsupported_operation, verb + ": "
+				"`run` builds no program for the spec, and the machine of "
+				"the strategy of the game that decides it has no table a "
+				"program can carry (see above), so no program was built");
+		} else if (report_has_code(table.report(),
 			code::unsupported_operation))
 		{
 			// The table cannot be written (an atom holds a constant its
