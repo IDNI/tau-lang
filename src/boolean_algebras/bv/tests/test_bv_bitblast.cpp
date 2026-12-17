@@ -384,11 +384,19 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		CHECK( !cvc5_bitblast_sat(make_term_equal(z, z), 16, 1024, never,
 			&late, SIZE_MAX, &outgrown) );
 		CHECK( !outgrown );
+		// an operator without a circuit (signed division): an unsigned
+		// quotient has one now, and on a table too small for it that
+		// decline is for want of room
 		outgrown = true;
+		CHECK( !cvc5_bitblast_sat(make_term_equal(cvc5_term_manager.mkTerm(
+			cvc5::Kind::BITVECTOR_SDIV, { x, y }), x), 16, 1024, never,
+			&late, SIZE_MAX, &outgrown) );
+		CHECK( !outgrown );
+		outgrown = false;
 		CHECK( !cvc5_bitblast_sat(make_term_equal(
 			make_bitvector_div(x, y), x), 16, 1024, never, &late, SIZE_MAX,
 			&outgrown) );
-		CHECK( !outgrown );
+		CHECK( outgrown );
 		// nor is a passed deadline
 		outgrown = true;
 		const auto past = data_bdd::clock::now() - std::chrono::seconds(1);
