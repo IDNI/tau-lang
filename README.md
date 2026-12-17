@@ -1345,7 +1345,10 @@ Under a `time-limit` or a `memory-limit`, the data game plays on half of what
 is left of each before steps 4 and 5; a game stopped there gives way to
 steps 4 and 5, and is played again on all that is left when they give no
 verdict. Only a stop at the limit of the command itself ends the command.
-`run` plays its strategy in the same order.
+`run` plays its strategy in the same order. A run that plays the strategy of
+the abstraction where the data game gives none, or takes the values of its
+uninterpreted constants from that strategy, adds 1 to the count
+`ltl_abstraction_strategy` of its setup report.
 
 1. **Data atoms** — the propositions of the skeleton — are extracted from the
    formula. What one stands for is the option `ltl-propositions`:
