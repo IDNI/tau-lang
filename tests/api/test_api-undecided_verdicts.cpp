@@ -746,6 +746,61 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	}
 #endif // TAU_PACK_HAS_BA_SBF
 
+#ifdef TAU_PACK_HAS_BA_QLT
+	// A qlt constant takes the simplest point of the cells the endpoints of
+	// its condition cut Q into. Above 1 and other than 2 that is 3.
+	TEST_CASE("a qlt constant takes the simplest point its condition "
+		"allows")
+	{
+		tref cond = spec_main("<:c74>:qlt > {1}:qlt "
+			"&& <:c74>:qlt != {2}:qlt.");
+		REQUIRE(cond != nullptr);
+		auto chosen = choose_constant_values<node_t>(cond, trefs{});
+		REQUIRE(chosen.has_value());
+		REQUIRE(chosen.value().size() == 1);
+		tref v = chosen.value()[0].second->get();
+		const size_t q = tau::get(v).get_ba_type();
+		const qlt_rational three(3, 1);
+		tref want = tau::get(tau::bf, tau::get_ba_constant(
+			typename node_t::constant(qlt{ { { { three, qlt_bound::CLOSED },
+				{ three, qlt_bound::CLOSED } } } }), q));
+		CHECK(pack_dense_order_compare<node_t>(q, v, want) == 0);
+	}
+
+	// Type inference turns every named point into the constant symbol it
+	// is, so the cells of a condition are always listed. An endpoint left
+	// named breaks that, and is an internal error: it was refused with code
+	// solver_error and the words "UNKNOWN: ... could not be listed", as if
+	// the choice had given up on a supported question.
+	TEST_CASE("an unlisted dense order is an internal error, not UNKNOWN") {
+		tref cond = spec_main("<:c73>:qlt > {1}:qlt "
+			"&& <:c73>:qlt != {2}:qlt.");
+		REQUIRE(cond != nullptr);
+		// {2} becomes the named point {a}, behind inference's back
+		const qlt_rational two(2, 1), a = qlt_rational::make_sym("a");
+		const qlt at_two{ { { { two, qlt_bound::CLOSED },
+			{ two, qlt_bound::CLOSED } } } };
+		subtree_map<node_t, tref> named;
+		for (tref k : tau::get(cond).select_all(
+			is<node_t, tau::ba_constant>))
+		{
+			auto v = tau::get(k).get_ba_constant();
+			if (std::holds_alternative<qlt>(v) && std::get<qlt>(v) == at_two)
+				named.emplace(k, tau::get_ba_constant(
+					typename node_t::constant(qlt{ { { { a,
+						qlt_bound::CLOSED }, { a, qlt_bound::CLOSED } } } }),
+					tau::get(k).get_ba_type()));
+		}
+		REQUIRE(named.size() == 1);
+		cond = rewriter::replace<node_t>(cond, named);
+		auto chosen = choose_constant_values<node_t>(cond, trefs{});
+		CHECK(!chosen.has_value());
+		CHECK(!report_has_code(chosen.report(), code::solver_error));
+		CHECK(error_codes(chosen.report())
+			== codes({ code::internal_error }));
+	}
+#endif // TAU_PACK_HAS_BA_QLT
+
 #ifdef TAU_PACK_HAS_BA_BV
 	// The system owns the tester of a past operator whose operand reads the
 	// future (F) of an input, so it would have to predict the input: a game

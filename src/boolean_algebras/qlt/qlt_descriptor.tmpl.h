@@ -335,7 +335,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * @brief The points that stand for every point of Q in @p fm, simplest
 	 * first (qlt_dense_order_candidates).
 	 * @return nullopt when a constant of @p fm has a named or inexact
-	 * endpoint, or a point does not fit the representation.
+	 * endpoint.
 	 */
 	static std::optional<std::vector<tref>> dense_order_candidates(
 		size_t ba_type, tref fm)
