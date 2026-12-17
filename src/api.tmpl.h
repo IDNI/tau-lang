@@ -295,6 +295,12 @@ void api<node>::set_max_revision_alts(size_t n) {
 }
 
 template <NodeType node>
+void api<node>::set_revision_history_steps(size_t n) {
+	// what a run keeps; no normalization or decision reads it
+	interpreter<node>::revision_history_steps = n;
+}
+
+template <NodeType node>
 void api<node>::set_max_consistency_subsets(size_t n) {
 	option_change_guard<node> guard;
 	max_consistency_subsets_param = api_count_param(n);
@@ -566,6 +572,11 @@ size_t api<node>::get_max_revision_alts() {
 }
 
 template <NodeType node>
+size_t api<node>::get_revision_history_steps() {
+	return interpreter<node>::revision_history_steps;
+}
+
+template <NodeType node>
 size_t api<node>::get_max_consistency_subsets() {
 	return max_consistency_subsets();
 }
@@ -708,6 +719,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
 		{ "max_revision_alts", &a::set_max_revision_alts,
 			&a::get_max_revision_alts },
+		{ "revision_history_steps", &a::set_revision_history_steps,
+			&a::get_revision_history_steps },
 		{ "max_consistency_subsets", &a::set_max_consistency_subsets,
 			&a::get_max_consistency_subsets },
 		{ "cache_bound", &a::set_cache_bound, &a::get_cache_bound },
@@ -771,6 +784,114 @@ void api<node>::set_colors(bool colors) {
 template <NodeType node>
 void api<node>::set_severity(boost::log::trivial::severity_level level) {
 	logging::set_filter(level);
+}
+
+template <NodeType node>
+void api<node>::set_print_types(bool state) {
+	pretty_printer_all_types = state;
+}
+
+template <NodeType node>
+bool api<node>::get_charvar() {
+	return pretty_printer_charvar;
+}
+
+template <NodeType node>
+bool api<node>::get_preprocessing() {
+	return preprocessing;
+}
+
+template <NodeType node>
+int api<node>::get_preprocess_placement() {
+	return static_cast<int>(preprocess_placement);
+}
+
+template <NodeType node>
+int api<node>::get_preprocess_method() {
+	return static_cast<int>(preprocess_method);
+}
+
+template <NodeType node>
+int api<node>::get_solver_placement() {
+	return static_cast<int>(solver_placement);
+}
+
+template <NodeType node>
+int api<node>::get_cvc5_options() {
+	return static_cast<int>(cvc5_options);
+}
+
+template <NodeType node>
+bool api<node>::get_pwr_semantic_fallback() {
+	return pwr_semantic_fallback;
+}
+
+template <NodeType node>
+bool api<node>::get_ltl_compositional() {
+	return ltl_compositional_param;
+}
+
+template <NodeType node>
+bool api<node>::get_ltl_minimize_strategy() {
+	return ltl_minimize_strategy_param;
+}
+
+template <NodeType node>
+bool api<node>::get_ltl_verify_strategy() {
+	return ltl_verify_strategy_param;
+}
+
+template <NodeType node>
+bool api<node>::get_step_definitional_propagation() {
+	return interpreter<node>::definitional_propagation;
+}
+
+template <NodeType node>
+bool api<node>::get_indenting() {
+	return pretty_printer_indenting;
+}
+
+template <NodeType node>
+bool api<node>::get_ba_component_factoring() {
+	return pack_ba_component_factoring<node>();
+}
+
+template <NodeType node>
+bool api<node>::get_highlighting() {
+	return pretty_printer_highlighting;
+}
+
+template <NodeType node>
+bool api<node>::get_print_types() {
+	return pretty_printer_all_types;
+}
+
+template <NodeType node>
+bool api<node>::get_colors() {
+	return idni::TC.enabled;
+}
+
+template <NodeType node>
+typename api<node>::severity_level api<node>::get_severity() {
+	return logging::level();
+}
+
+template <NodeType node>
+result<void> api<node>::set_option(const std::string& name,
+	const std::string& value)
+{
+	option_change_guard<node> guard;
+	return idni::options().set_text(name, value);
+}
+
+template <NodeType node>
+result<std::string> api<node>::get_option(const std::string& name) {
+	return idni::options().get_text(name);
+}
+
+template <NodeType node>
+std::vector<std::string> api<node>::option_names() {
+	return idni::options().names();
 }
 
 // ------------------------------------------------------------
@@ -2579,6 +2700,12 @@ result<subtree_map<node, tref>> api<node>::solve(
 		LOG_TRACE << "solve/fm: " << LOG_FM(fm);
 		TAU_TRY(tref a, formula_to_solve<node>(fm));
 		LOG_DEBUG << "Formula to solve, definitions applied: " << LOG_FM(a);
+		// whether the formula as written has a quantifier (below)
+		const bool quantified = tree<node>::get(a).find_top(
+			is_logical_or_functional_quant<node>) != nullptr;
+		// a free capture that bitvector comparisons read is a value of
+		// their type, which the solution does not give
+		a = bind_bitvector_captures<node>(a);
 		// setting solver options
 		solver_options options = {
 			.splitter_one = node::ba::
@@ -2591,6 +2718,8 @@ result<subtree_map<node, tref>> api<node>::solve(
 		TAU_TRY_OR(r, tau_lang::solve<node>(a, options), code::internal_error,
 			"tau_lang::solve returned neither a value nor an error");
 		DBG(assert(r.is_well_formed());)
+		// the check below reads a free capture as the solver does
+		a = close_free_captures<node>(a);
 		// A value of type tau is built from conjunctions of specifications
 		// whose clause starts are implicit, so it may not mean what the
 		// solver took it to mean: over finite traces the test of step 0
@@ -2603,9 +2732,10 @@ result<subtree_map<node, tref>> api<node>::solve(
 		// The solution is put in for every occurrence of its variables, so
 		// a formula with a quantifier, whose bound variable may share a
 		// solved variable's name (`fall b (a | b)` beside `b = 1`), is not
-		// checked.
-		if (r.has_value() && !tree<node>::get(a).find_top(
-				is_logical_or_functional_quant<node>)
+		// checked. The quantifiers of the bound captures are no such
+		// quantifier: each binds a variable named as its capture, a name
+		// no variable written can have.
+		if (r.has_value() && !quantified
 			&& std::ranges::any_of(r.value(),
 			[](const auto& kv) {
 				return is_tau_type<node>(find_ba_type<node>(kv.second));
@@ -2901,11 +3031,13 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 template <NodeType node>
 result<interpreter<node>> api<node>::get_interpreter(
-	tau_spec<node>& spec,
+	tau_spec<node>& caller_spec,
 	interpreter_options& options)
 {
 	return with_budget<node>([&] {
 		result<interpreter<node>> r;
+		// built in the modes below on a copy: the caller's spec keeps its own
+		tau_spec<node> spec = caller_spec;
 		// See the tref overload above: remaps are assigned into the global
 		// io_context only once every validation step has succeeded.
 		auto& ctx = *definitions<node>::instance().get_io_context();
@@ -3188,14 +3320,6 @@ result<tref> refuse_undecided_calls_with_defs(tref fm) {
 		captured.rec_relations, captured.main->get()));
 	(void)checked;
 	return r.with_value(given);
-}
-
-// Whether a definition of @p head applies to a call of @p call: an
-// offset-free call of an indexed family is its fixpoint call.
-inline bool defines_call(const rr_sig& head, const rr_sig& call) {
-	return head.name == call.name && head.arg_arity == call.arg_arity
-		&& (head.offset_arity == call.offset_arity
-			|| call.offset_arity == 0);
 }
 
 // The heads of the definitions of @p fm, a spec root; none for anything else.

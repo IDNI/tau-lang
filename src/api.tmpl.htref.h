@@ -11,11 +11,13 @@ namespace idni::tau_lang {
 // ------------------------------------------------------------
 
 // Lifts a tref->tref map (e.g. a solver solution) into owning htref
-// handles, so the result survives a tree sweep.
+// handles, so the result survives a tree sweep. The map orders the handles
+// by their trees, as subtree_map does, so the order is the same in every run.
 template <NodeType node>
-std::map<htref, htref> geth(const subtree_map<node, tref>& m) {
-	std::map<htref, htref> hm;
-	for (auto [k, v] : m) hm[tree<node>::geth(k)] = tree<node>::geth(v);
+subtree_htref_map<node, htref> geth(const subtree_map<node, tref>& m) {
+	subtree_htref_map<node, htref> hm;
+	for (auto [k, v] : m)
+		hm.emplace_hint(hm.end(), tree<node>::geth(k), tree<node>::geth(v));
 	return hm;
 }
 
@@ -356,12 +358,12 @@ result<bool> api<node>::valid_spec(htref fm) {
 // ------------------------------------------------------------
 
 template <NodeType node>
-result<std::map<htref, htref>> api<node>::solve(htref fm,
+result<subtree_htref_map<node, htref>> api<node>::solve(htref fm,
 	solver_mode mode)
 {
 	return with_budget<node>([&] {
 		if (!fm) {
-			result<std::map<htref, htref>> r;
+			result<subtree_htref_map<node, htref>> r;
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
 		return solve(fm->get(), mode).transform(
@@ -370,7 +372,7 @@ result<std::map<htref, htref>> api<node>::solve(htref fm,
 }
 
 template <NodeType node>
-result<std::map<htref, htref>> api<node>::lgrs(htref equation) {
+result<subtree_htref_map<node, htref>> api<node>::lgrs(htref equation) {
 	return lift_htref<node>([](tref equation) {
 		return lgrs(equation); }, equation);
 }

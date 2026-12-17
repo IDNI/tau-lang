@@ -212,13 +212,14 @@ add_repl_test(ltl_env-alg_flag_beats_env
 	"get ltl-alg" "ltl-alg: *A" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-alg A ENV TAU_LTL_ALG=D)
 add_env_error_test(ltl_env-alg_garbage_is_an_error TAU_LTL_ALG=C)
-# A value above the most clamps: 366 days, and 2^30 MB.
+# A value above the most clamps: 366 days, and 2^30 MB. The memory value
+# fits the 32-bit size_t of a wasm32 build, which refuses a larger one.
 add_repl_test(ltl_env-time_limit_env_clamps
 	"get time-limit" "time-limit: *31622400" NO_TRACE
 	ENV TAU_TIME_LIMIT=100000000)
 add_repl_test(ltl_env-memory_limit_env_clamps
 	"get memory-limit" "memory-limit: *1073741824" NO_TRACE
-	ENV TAU_MEMORY_LIMIT=99999999999)
+	ENV TAU_MEMORY_LIMIT=4000000000)
 # ltl-qe-max-vars is gone, and so is its variable: nothing reads it.
 add_repl_test(ltl_env-qe_env_is_not_read "sat T" ": T" NO_TRACE
 	ENV TAU_LTL_QE_MAX_VARS=abc
@@ -365,6 +366,13 @@ add_repl_test(tref_budget_refuses_when_exhausted
 	"dnf (x & y) | z" "memory budget exhausted.*--tref-budget" NO_FAIL_REGEX NO_TRACE
 	FLAGS --tref-budget 1)
 
+# Over the budget the commands that release or only print what the session
+# holds still run; a command that builds trees is refused.
+add_repl_test(tref_budget_leaves_the_commands_that_build_nothing
+	"defs. hist. fragment ltl. memory. stop. dnf (x & y) | z"
+	"Definitions: empty.*history is empty.*fragment: ltl.*no run in progress.*memory budget exhausted"
+	NO_TRACE FLAGS --tref-budget 1 FAIL_REGEX "exhausted.*exhausted")
+
 # Unlimited is the shipped default: the same command answers normally.
 add_repl_test(tref_budget_unlimited_by_default
 	"dnf (x & y) | z" "xy\\|z" NO_TRACE
@@ -397,3 +405,10 @@ foreach(_level sat bisim-sat bwoa-sat)
 		": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv
 		ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 endforeach()
+
+# A value of the test hook TAU_TEST_DATA_GAME_MAX_NODES that is no count is
+# an error, as a bad value of the variable of an option: tau exits with 1.
+add_raw_repl_test(ltl_env-data_game_test_hook_not_a_count
+	"TAU_TEST_DATA_GAME_MAX_NODES=many ${TAU_RUN} -e 'sat x = 0'; echo exit=$?"
+	"TAU_TEST_DATA_GAME_MAX_NODES=many is no count.*exit=1"
+	FAIL_REGEX "%1:")

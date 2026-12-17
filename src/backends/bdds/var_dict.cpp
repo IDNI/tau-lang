@@ -28,7 +28,14 @@ map<string, size_t> m;
 /** @internal @copydoc var_dict(const char*) @endinternal */
 sym_t var_dict(const char* s) {
 	if (auto it = m.find(s); it != m.end()) return static_cast<sym_t>(it->second);
-	return m.emplace(s, v.size()), v.push_back(s), static_cast<sym_t>(v.size() - 1);
+	// The table first, the map second, and the table undone when the map
+	// fails: a failed allocation, which the command boundary recovers from,
+	// must leave both as they were. A name in the map with an id the table
+	// lacks would give the next new name the same id.
+	v.push_back(s);
+	try { m.emplace(s, v.size() - 1); }
+	catch (...) { v.pop_back(); throw; }
+	return static_cast<sym_t>(v.size() - 1);
 }
 
 /** @internal @copydoc var_dict(sym_t) @endinternal */

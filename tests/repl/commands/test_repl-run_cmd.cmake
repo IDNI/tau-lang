@@ -582,10 +582,14 @@ add_multiline_repl_test(run_cmd-continue_or_quit_prompt
 	"continue\\?"
 	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\n")
 
+# A devel build echoes each command's parse tree between it and its answer.
+# No empty line comes before the q: the line REPL drops an empty line, while
+# the browser REPL page answers the prompt with it and runs the next step.
+# The page does not echo the answer.
 add_multiline_repl_test(run_cmd-quit_finishes_run
-	"continue\\? \\[Enter\\]/\\[q\\]: q\n.*memory\nno run in progress"
+	"continue\\? \\[Enter\\]/\\[q\\]:[ q]*\n.*memory\n.*no run in progress"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Execution step: 2"
-	STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nmemory\\nq\\n")
+	STDIN "run o[0] = i[0].\\nT.\\nq\\nmemory\\nq\\n")
 
 # q or quit ends the run also with spaces around it and the period that ends
 # a command: the run takes no other step, and the next line is a command.
@@ -813,7 +817,8 @@ add_repl_test(run_cmd-time_constraint_without_lookback_reads_constant
 add_repl_test(run_cmd-time_constraint_beside_sometimes
 	"run 3 steps (always o4[t]:sbf = 1) && (always ([t > 0] -> o2[t]:sbf = 1)) && sometimes (o3[t]:sbf = 1)."
 	"o3\\[[0-2]\\] := 1"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o4\\[[0-2]\\] := 0|o2\\[[12]\\] := 0")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o4\\[[0-2]\\] := 0|o2\\[[12]\\] := 0"
+	REQUIRES ltlsynt)
 # The always statements of a clause start at the deepest lookback of any,
 # also those run decides apart from it: beside `o1[t-1]` or `o2[t-1]`,
 # `[t >= 1]`, `[t < 5] -> o1[t] = 0` and `o1[t] = 0` are first asked at

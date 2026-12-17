@@ -636,6 +636,37 @@ TEST_SUITE("repl input") {
 		CHECK( defs.get_sym_defs().size() == 1 );
 		defs.clear();
 	}
+
+	TEST_CASE("the REPL's refusals go to its error stream") {
+		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
+		definitions<node_t>::instance().clear();
+		repl_t::options o;
+		o.status = o.colors = o.print_benchmarks = false;
+		o.debug_repl = false;
+		o.severity = boost::log::trivial::error;
+		std::ostringstream out, err;
+		// `set tref-budget` sets the option of the core, which outlives
+		// the evaluator: the cases after this one get the budget back
+		struct budget_back {
+			size_t saved = tau_api::get_tref_budget();
+			~budget_back() { tau_api::set_tref_budget(saved); }
+		} restore;
+		{
+			repl_t re(o, out, err);
+			// over the budget a command that builds trees is refused, and
+			// defs, which builds nothing, still runs
+			re.eval("set tref-budget 1. dnf (x & y) | z. defs.");
+			// the parser would read the byte as the end of the input
+			re.eval(std::string("n x = 0\0 && y = 0.", 18));
+		}
+		CHECK( err.str().find("memory budget exhausted")
+			!= std::string::npos );
+		CHECK( out.str().find("memory budget exhausted")
+			== std::string::npos );
+		CHECK( out.str().find("Definitions: empty") != std::string::npos );
+		CHECK( err.str().find("a command holds a NUL byte")
+			!= std::string::npos );
+	}
 }
 
 // AP2-1: interpreter::step() calls maybe_gc(), and bintree<node>::gc()

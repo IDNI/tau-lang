@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <functional>
+#include <set>
 
 #include "tau_tree.h"
 #include "definitions.h"
@@ -24,6 +25,14 @@ rr_sig get_rr_sig(tref n) {
 	return { rr_dict(r | tau::sym | tt::string),
 		(r | tau::offsets || tau::offset).size(),
 		(r | tau::ref_args || tau::ref_arg).size() };
+}
+
+// Whether a definition of @p head applies to a call of @p call: an
+// offset-free call of an indexed family is its fixpoint call.
+inline bool defines_call(const rr_sig& head, const rr_sig& call) {
+	return head.name == call.name && head.arg_arity == call.arg_arity
+		&& (head.offset_arity == call.offset_arity
+			|| call.offset_arity == 0);
 }
 
 /**
@@ -1397,6 +1406,44 @@ result<bool> missing_temp_quants(tref fm) {
 			return false;
 		return true;
 	};
+	// The definitions a call may expand to: those of @p fm itself, a spec,
+	// and those registered in the session.
+	std::vector<std::pair<tref, tref>> rules;
+	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
+		if (tau::get(d).children_size() == 2)
+			rules.emplace_back(tau::get(d).first(), tau::get(d).second());
+	const auto& defs = definitions<node>::instance();
+	for (size_t i = 0; i < defs.size(); ++i)
+		rules.emplace_back(defs[i].first->get(), defs[i].second->get());
+	// A call stands for the body of its definition, so it needs no scope of
+	// its own when every definition that applies to it has a body whose
+	// parts are all under a temporal quantifier. A call with no such
+	// definition, or one met again while its own body is checked, is an
+	// atom like any other.
+	std::set<rr_sig> open;
+	std::function<bool(tref)> scoped;
+	auto scoped_call = [&](tref call) {
+		tref ref = unwrap_to_ref<node>(call);
+		if (!ref) return false;
+		const rr_sig sig = get_rr_sig<node>(ref);
+		if (!open.insert(sig).second) return false;
+		bool any = false, all = true;
+		for (const auto& [head, body] : rules) {
+			tref h = unwrap_to_ref<node>(head);
+			if (!h || !defines_call(get_rr_sig<node>(h), sig)) continue;
+			any = true;
+			all = all && tau::get(body).find_top(
+					is_temporal_quantifier<node>)
+				&& !tau::get(body).find_top_until(atom, scoped);
+			if (!all) break;
+		}
+		open.erase(sig);
+		return any && all;
+	};
+	scoped = [&](tref n) {
+		return is_temporal_quantifier<node>(n)
+			|| (tau::get(n).is(tau::wff_ref) && scoped_call(n));
+	};
 	for (tref f : fms) {
 		// Without a future operator each conjunct holds at every step, so
 		// one with no temporal operator needs no scope of its own.
@@ -1405,8 +1452,7 @@ result<bool> missing_temp_quants(tref fm) {
 		for (tref c : invariant ? get_cnf_wff_clauses<node>(f) : trefs{ f }) {
 			if (invariant && !tau::get(c).find_top(is_temporal_quantifier<node>))
 				continue;
-			if (tref a = tau::get(c).find_top_until(atom,
-				is_temporal_quantifier<node>); a) {
+			if (tref a = tau::get(c).find_top_until(atom, scoped); a) {
 				r.warning("the formula must be scoped by a temporal quantifier",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(a))}});

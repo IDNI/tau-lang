@@ -86,6 +86,21 @@ add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
 	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
 	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16)
+# The environment keeps i1 at 0, so o2 < i1 never holds. With the game over
+# codes left undecided, the regions that keep the quantifier of o2 < i1
+# decide that the environment wins. `run`, which asks the game for a
+# strategy, answers with that win as `realizable` does.
+set(_closed_until "G((o3[t]:bv[1] = 0) U (o2[t]:bv[2] < i1[t]:bv[2]))")
+add_repl_test(ltl_data_game-closed_regions_unrealizable
+	"realizable ${_closed_until}"
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\).*%1: F" NO_TRACE
+	FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+add_repl_test(ltl_data_game-closed_regions_unrealizable_run
+	"run ${_closed_until}"
+	"Tau specification is not executable: it is unrealizable" NO_TRACE
+	FAIL_REGEX "UNKNOWN|no strategy was synthesised" REQUIRES ltlsynt bv
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 # Past its node bound the game over codes is left to the formula regions, a
 # choice of route and never an end: the formula regions decide the same F,
 # with no UNKNOWN and no limit (a node table of one node, a hook of the

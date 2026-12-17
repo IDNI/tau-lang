@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
 The output switches of the CLI, as module functions: the severity silences the
-engine's own lines, a word it does not know is refused, and highlighting and
-charvar reach what the engine prints and parses.
+engine's own lines, a word it does not know is refused, highlighting and
+charvar reach what the engine prints and parses, and every switch reads back
+what its setter sets.
 """
 
 import os
@@ -63,12 +64,30 @@ def test_indenting():
 	flat = tau.get_interpreter(spec).value.current_spec()
 	assert indented != flat, flat
 
+def test_switches_read_back():
+	for name in ("charvar", "indenting", "highlighting", "print_types",
+			"colors", "preprocessing", "ba_component_factoring",
+			"pwr_semantic_fallback", "ltl_compositional",
+			"ltl_minimize_strategy", "ltl_verify_strategy",
+			"step_definitional_propagation"):
+		get, put = getattr(tau, "get_" + name), getattr(tau, "set_" + name)
+		saved = get()
+		put(not saved)
+		assert get() == (not saved), name
+		put(saved)
+		assert get() == saved, name
+	assert tau.set_severity("warning").value == "warning"
+	assert tau.get_severity() == "warning"
+	assert tau.set_severity("error").value == "error"
+	assert tau.get_severity() == "error"
+
 def main():
 	test_severity()
 	test_a_bad_severity_is_refused()
 	test_highlighting()
 	test_charvar()
 	test_indenting()
+	test_switches_read_back()
 	print("Test passed!")
 
 if __name__ == "__main__":

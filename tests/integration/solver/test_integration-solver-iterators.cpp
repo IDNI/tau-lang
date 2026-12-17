@@ -129,10 +129,18 @@ TEST_SUITE("minterm_inequality_system_iterator") {
 		CHECK ( (it == minterm_inequality_system_iterator<node_t>::end) );
 	}
 
-	// NOTE: the constructor's exhausted-break arm (an inequality whose bf
-	// has no minterms) is unreachable from parsed input -- the
-	// construction hooks fold any identically-zero bf before a bf_neq
-	// over it can survive, so it stays untested as a defensive guard.
+	TEST_CASE("a row with an empty minterm range exhausts the product") {
+		const auto zero = tau::_0(sbf_type_id<node_t>());
+		tref row;
+		{
+			use_hooks_guard<node_t> off(false);
+			row = tau::get(tau::wff, tau::get(tau::bf_neq, zero, zero));
+		}
+		inequality_system<node_t> sys{row};
+		minterm_inequality_system_iterator<node_t> it(sys);
+		CHECK(it == it.end);
+		CHECK(++it == it.end);
+	}
 
 	TEST_CASE("one inequality with one var") {
 		const char* sample = "x != 0.";
@@ -542,6 +550,22 @@ TEST_SUITE("find_solution and solve_system edges") {
 	}
 }
 
+TEST_CASE("the atomless splitter ladder declines a nonconstant coefficient") {
+	const auto ty = sbf_type_id<node_t>();
+	tref term = tau::build_bf_variable("x", ty);
+	solver_options options{ .type_id = ty };
+	SUBCASE("coefficient") {
+		auto s = atomless_coefficient_splitter<node_t>(term, options);
+		REQUIRE(s.has_value());
+		CHECK(s.value() == nullptr);
+	}
+	SUBCASE("bad") {
+		auto s = atomless_bad_splitter<node_t>(term);
+		REQUIRE(s.has_value());
+		CHECK(s.value() == nullptr);
+	}
+}
+
 TEST_SUITE("atomless_choose_value_ledger declines") {
 
 	static tref sbf_one() {
@@ -875,6 +899,16 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		REQUIRE( f.has_value() );
 		CHECK_FALSE( f.value().has_value() );
 	}
+}
+
+TEST_CASE("atomless ordering distinguishes types hidden in the ordinary spelling") {
+	// x:sbf and x:bv[8] print alike; their order must not depend on the
+	// order the solver happened to collect them in.
+	tref a = tau::build_bf_variable("x", sbf_type_id<node_t>());
+	tref b = tau::build_bf_variable("x", bv_type_id<node_t>(8));
+	REQUIRE(tau::get(a).to_str() == tau::get(b).to_str());
+	CHECK(atomless_stable_sort<node_t>({a, b}) ==
+		atomless_stable_sort<node_t>({b, a}));
 }
 
 TEST_SUITE("the ordering branch over a finite algebra") {

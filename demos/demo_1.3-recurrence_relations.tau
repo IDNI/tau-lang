@@ -87,7 +87,8 @@ defs 1
 
 # First, a relative offset in the body has to be bound by an offset on the head.
 # Without one there is nothing to count down from, so the definition below is
-# rejected as it is entered rather than looping later:
+# rejected as it is entered rather than looping later, with an error that
+# begins "Definition cannot use the relative offset":
 
 r[0](x) := 1
 r[n](x) := r[n-1](x)
@@ -95,7 +96,7 @@ f2(x) := o1[n] = r[n](x)
 
 # Second, a recursive definition has to make progress towards its base case.
 # This one rewrites to itself forever, which is detected and reported instead of
-# hanging:
+# hanging, as an error that begins "definition expansion oscillates":
 
 f3(x) := f3(x)'
 n f3(1)

@@ -41,7 +41,7 @@ endforeach()
 # The refusal is the error, which every command passes on with no UNKNOWN
 # line of its own: no limit of the user stopped it. Without an input,
 # realizable asks sat as well, which refuses the shape too.
-set(_no_prop "the LTL skeleton has no proposition for a wff_all over streams under a temporal operator; realizability could not be decided")
+set(_no_prop "the LTL skeleton has no proposition for a data quantifier `all` over streams under a temporal operator; realizability could not be decided")
 foreach(_cmd realizable sat ltl)
 	add_repl_test(ltl_decisions-quantifier_under_temporal_${_cmd}_passes_its_error_on
 		"${_cmd} G (all x (F (i1[t] = x)))" "${_no_prop}"

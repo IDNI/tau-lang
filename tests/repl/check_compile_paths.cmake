@@ -3,7 +3,9 @@
 # working directory instead of the artifact directory.
 # Usage: cmake -DTAU=<tau> -DSPEC=<spec> -DTMP=<scratch> -DCASE=<case>
 #               [-DPRESET=<platform>] [-DSDK=<sdk-dir>]
-#               -P check_compile_paths.cmake
+#               [-DEXE_SUFFIX=<.exe|>] -P check_compile_paths.cmake
+# EXE_SUFFIX is the suffix of the programs of the platform: a program for
+# Windows named without an extension gets .exe.
 if(NOT TAU OR NOT SPEC OR NOT TMP OR NOT CASE)
 	message(FATAL_ERROR "usage: -DTAU=<tau> -DSPEC=<spec> -DTMP=<scratch> "
 		"-DCASE=<case> -P check_compile_paths.cmake")
@@ -43,10 +45,10 @@ if(CASE STREQUAL "same_spec")
 		message(FATAL_ERROR "tau compile -o <spec> changed the spec")
 	endif()
 elseif(CASE STREQUAL "default_out")
-	# No -o: the default output drops the extension. The build must not touch
-	# the spec, and a spec with no extension must be refused as its own output.
-	# The builds below have no TIMEOUT of their own: the test's ctest
-	# TIMEOUT, scaled by TAU_TEST_TIME_SCALE, bounds them.
+	# No -o: the default output is the spec path without its extension, with
+	# EXE_SUFFIX. The build must not touch the spec. The build has no TIMEOUT
+	# of its own: the test's ctest TIMEOUT, scaled by TAU_TEST_TIME_SCALE,
+	# bounds it.
 	execute_process(COMMAND ${_command} compile "${_spec}" ${_extra}
 		WORKING_DIRECTORY "${TMP}"
 		RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
@@ -55,9 +57,9 @@ elseif(CASE STREQUAL "default_out")
 			"${_rc}\n${_out}${_err}")
 	endif()
 	get_filename_component(_stem "${_spec}" NAME_WE)
-	if(NOT EXISTS "${TMP}/${_stem}")
-		message(FATAL_ERROR "no default output at ${TMP}/${_stem}\n"
-			"${_out}${_err}")
+	if(NOT EXISTS "${TMP}/${_stem}${EXE_SUFFIX}")
+		message(FATAL_ERROR "no default output at "
+			"${TMP}/${_stem}${EXE_SUFFIX}\n${_out}${_err}")
 	endif()
 	file(SHA256 "${_spec}" _after)
 	if(NOT _before STREQUAL _after)
@@ -72,8 +74,8 @@ elseif(CASE STREQUAL "relative_out")
 	if(NOT _rc STREQUAL "0")
 		message(FATAL_ERROR "tau compile -o sim exited ${_rc}\n${_out}${_err}")
 	endif()
-	if(NOT EXISTS "${TMP}/sim" AND NOT EXISTS "${TMP}/sim.exe")
-		message(FATAL_ERROR "no relative output at ${TMP}/sim\n"
+	if(NOT EXISTS "${TMP}/sim${EXE_SUFFIX}")
+		message(FATAL_ERROR "no relative output at ${TMP}/sim${EXE_SUFFIX}\n"
 			"${_out}${_err}")
 	endif()
 else()

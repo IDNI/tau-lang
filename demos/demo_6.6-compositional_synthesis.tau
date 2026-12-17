@@ -1,7 +1,7 @@
 # Compositional synthesis: a conjunction decided and played part by part.
 #
 # See demos/README.md for how to run this script.
-## Needs ltlsynt (from Spot) on the PATH.
+## Needs ltlsynt (from Spot); see demos/README.md for where tau looks for it.
 
 # By default a conjunction is one synthesis problem. With ltl-compositional on,
 # the parts of a conjunction that share no output are decided each for itself,
