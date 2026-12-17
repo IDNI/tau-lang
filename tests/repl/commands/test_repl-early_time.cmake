@@ -11,7 +11,7 @@ set(_early ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=1)
 # A refusal must stand alone: a rewrite printed after it (a line ending in
 # `.` right after the refusal, such as `T.`) fails the case (fifth review),
 # and so does a crash
-set(_after_refusal "not rewritten[^\r\n]*[\r\n]+[^\r\n]*\\.([\r\n]|$)|Assertion|Segmentation fault|terminate called|core dumped")
+set(_after_refusal "not rewritten[^\r\n]*[\r\n]+[^\r\n]*\\.(\r|\n|$)|Assertion|Segmentation fault|terminate called|core dumped")
 set(_warn "o1\\[t-1\\] is read at step 0, where it does not exist; the atom is false there")
 # the refusal of a formula with a definition call (ninth review), around
 # the call it names

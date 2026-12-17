@@ -573,11 +573,13 @@ TEST_SUITE("shift_forward_references") {
 			"((G(o2[t+1] = 0)) -> (F(o3[t] = 1))).");
 		CHECK( lookback(fm, "o1") == 0 );
 		CHECK( lookback(fm, "o3") == 1 );
-		// and beside always clauses that move, it stays
+		// and beside always clauses that move, it stays; the always
+		// clause that reads only ahead is anchored at the shared delay,
+		// so it reads o2 one step back
 		fm = shifted("(G(o1[t] = 0)) && (G(o2[t+1] = 1)) && "
 			"(F(o3[t] = 1)).");
 		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o2") == 1 );
 		CHECK( lookback(fm, "o3") == 0 );
 	}
 }

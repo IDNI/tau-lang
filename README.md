@@ -991,17 +991,17 @@ forward reference is rewritten into lookbacks when the formula is read: each
 top-level clause is read k steps later, k its furthest forward reference, so
 `G(o1[t+1] = i1[t])` is `G(o1[t] = i1[t-1])`, and its time constraints move
 with it (`[t >= 2]` becomes `[t >= 3]`). The top-level `always` clauses,
-which share one start (see
-[Lookback initialization](#lookback-initialization)), move together, also
-one with a temporal operator in its body when the formula has a future
-operator, and so does a conjunct with a statement that joins them from under
-`||`, `!` or `->`: in `(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1))`
-the invariant on `o1` holds from step 0. Because
-a clause starts at its deepest lookback, the rewrite keeps its meaning, also
-under `U`, `R` and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U
-(o1[t] = 1)` read from step 1. A clause that reads nothing at `t` or before
-keeps its later start too: `G(o1[t+1] = 1)` constrains `o1` from step 1 and
-leaves `o1[0]` free. In a clause with `S` or `T` each past operator keeps
+whatever their bodies, move together by the furthest forward reference
+among them, and each one is read from the step that delay starts at, so
+each still starts at step 0 (see
+[Lookback initialization](#lookback-initialization)). So does a conjunct
+with a statement that joins them from under `||`, `!` or `->`: in
+`(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1))` the invariant on
+`o1` holds from step 0. The rewrite keeps the meaning, also under `U`, `R`
+and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U (o1[t] = 1)`
+read from step 1, which is step 0 of the formula as written.
+`G(o1[t+1] = 1)` asks `o1[t+1] = 1` at step 0 and later, so it constrains
+`o1` from step 1 and leaves `o1[0]` free. In a clause with `S` or `T` each past operator keeps
 to the steps it read before the rewrite: the steps the delay adds stand for
 steps before step 0, where `S` finds no witness and `T` asks nothing, so
 `G((o1[t+1] = 1) S (o2[t] = 1))` is `G((o1[t] = 1) S (o2[t-1] = 1 && [t >=
@@ -1972,129 +1972,104 @@ equivalent and tau-lang automatically merges the latter form into a single
 
 ### Lookback initialization
 
-When a specification uses lookback stream variables (e.g. `i1[t-k]` or
-`o1[t-k]`), the values they read do not exist for the first `k` steps.  The
-interpreter handles this per *clause*, with these rules (the `explicit`
-command writes the start they give into a specification, see
-[Reads before step 0](#reads-before-step-0-and-the-explicit-command)):
+Every statement of a specification starts at step 0: the formula that
+`sat`, `unsat`, `valid`, `realizable`, `unrealizable`,
+`unrealizable_core`, `explain`, `run` or `ltl` (which prints the verdict
+of `realizable`) takes, and the main formula of a spec file, is asked from
+step 0 on, each `always`, `sometimes`, `until` and
+bare conjunct alike. So is the formula such a command takes through a
+history reference (`sat %1`) or a call written alone (`sat p()`). A read `x[t-k]` at a step `t < k` reads a step before
+step 0, which does not exist: a *missing sample*. The rule for it: each
+comparison as written gets, at each step where it reads a missing sample,
+one truth value of its own, the same wherever a temporal operator visits
+that step. A specification is accepted when no choice of these values
+changes its truth on any trace, and its verdict is then the one all
+choices give. Otherwise it is rejected, naming a read. Over infinite
+traces the interpreter decides this rule for the shapes below and refuses
+the others as not supported yet, also beside a capture; it gives no
+verdict there that the rule does not give. Finite traces and CTL\* (`A`,
+`E` and the semantic negation `-`) are not covered yet (see the end of
+this section).
 
-1. **The clauses.** All the `always` and `G` statements of a specification
-   form *one* clause, its *always part*, however many there are and wherever
-   they are written. A top-level conjunct with no `always`, `sometimes`,
-   `until`, `release` or `weak_until` is an `always` statement (see
-   [Tau specifications](#tau-specifications)), also beside temporal
-   conjuncts, so it belongs to the always part. Each `sometimes` statement,
-   and each other top-level conjunct of a full-LTL formula, such as an
-   `until`, is a clause of its own. So
-   `((o1[t] = 0) until (o1[t] = 1)) && o1[t] = 0` is unsatisfiable, since
-   `o1[t] = 0` holds at every step; and in
-   `o1[t] = 1 && (always o2[t-1] = 1) && ((o3[t] = 0) until (o1[t] = 0))`
-   the bare conjunct waits with the always part for step 1 (rule 3), so the
-   `until` is met at step 0 and the specification is satisfiable.
-2. **The start of a clause.** A clause is asked from step `k` on, where `k`
-   is the deepest lookback it reads, and is not asked at all at steps
-   `0`, …, `k-1`: those steps are its *warm-up*. A clause that reads no past
-   starts at step 0.
-3. **One start for the whole always part.** The deepest lookback of *any*
-   `always` or `G` statement sets the start of *every* one of them. A
-   statement that reads only `t-1`, or no past at all, also waits for the
-   deepest one.
-4. **During the warm-up** the outputs are unconstrained by that clause,
-   lookback-free ones included; the interpreter picks the bottom element
-   (`0`/`"F"` for tau, `0`/`"F"` for sbf, etc.) unless a later step of the
-   run needs another value, so `G(o1[t-1] = 1)` starts with `o1[0] = 1`.
-5. **A literal at fixed steps**, such as `o3[0] = o1[0]` or
-   `o3[1] = o3[0] + o1[1]`, holds at the steps it names, warm-up included,
-   whether it is a conjunct of its own or sits inside an `always` statement.
+1. **A read under a time constraint.** `always ([t > 0] -> o1[t] = o1[t-1])`
+   reads `o1[t-1]` only from step 1 on, so no choice matters there. Such a
+   statement starts at step 0 like any other, and so do the statements
+   beside it: `(always ([t > 0] -> o1[t] = o1[t-1])) && (always o2[t] = 0)
+   && o2[0] = 1` is unsatisfiable, since `always o2[t] = 0` holds at step 0.
+2. **`always` and `sometimes` over a formula without temporal operators.**
+   At each step before the deepest lookback of the formula, the statement
+   is read at that fixed step. A comparison that reads before step 0 there
+   must drop out by the time constraints around it; otherwise the formula
+   is refused, naming the read and the step. `always o1[t] = o1[t-1]` is
+   refused: at step 0 its truth depends on the value chosen for
+   `o1[t-1]`. Write `always ([t > 0] -> o1[t] = o1[t-1])`, or the forward
+   form `always o1[t+1] = o1[t]`.
+3. **`always sometimes` and `sometimes always`** over a formula without
+   temporal operators are accepted with any read in it: on infinite traces
+   neither depends on finitely many steps. So
+   `(always o1[t+1] = 1) && (always sometimes o2[t-2] = 0) && o1[2] = 0` is
+   unsatisfiable: the first statement asks `o1[2] = 1` at step 1.
+4. **A fixed position**, such as `o3[0] = o1[0]`, holds at the step it names.
+5. **A formula without temporal operators** is an invariant, asked from
+   step 0 like an `always` statement: at each step before its deepest
+   lookback it is read at that fixed step, with the same refusal. So
+   `o1[t] = o1[t-1] + 1 && o1[0] = 0` is refused at step 0; write
+   `([t > 0] -> o1[t] = o1[t-1] + 1) && o1[0] = 0`.
+6. **Negation, implication and equivalence around statements.** Before
+   the shapes above are read, the Boolean structure above the temporal
+   statements is put in negation normal form: `!always B` is
+   `sometimes !B`, `!sometimes B` is `always !B`, `a -> b` is `!a || b`,
+   `a <-> b` is `(a && b) || (!a && !b)`, `^` and `?:` likewise, and `!!a`
+   is `a`. Each statement then occurs positively, and is read by the
+   shapes above where it stands. A `sometimes` statement under an `||`
+   takes the fixed steps up to the deepest lookback of the whole formula.
+   So `valid (always ([t > 0] -> o1[t] = o1[t-1])) <-> !(sometimes ([t > 0]
+   && o1[t] != o1[t-1]))` is `T`.
+7. **A missing sample in `sat`, `unsat` and `valid`.** A comparison that
+   still reads a missing sample at a fixed step after the folding of 2
+   and 5, where it is read under `!`, `&&`, `||`, `->` or a quantifier,
+   keeps a truth value of its own there. The command fixes it to the
+   value that makes the formula strongest (`valid`) or weakest (`sat`,
+   `unsat`), and accepts only the verdict that then holds for every
+   choice: `T` for `valid` and `unsat`, `F` for `sat`. Any other verdict
+   is refused, naming every read left open. So `valid (always (o2[t] = 1 && o1[t-2] =
+   o1[t-2])) -> (always o2[t] = 1)` is `T`: on every trace, whatever
+   `o1[t-2] = o1[t-2]` reads at steps 0 and 1, either `o2` is 1 at every
+   step or the antecedent fails. `sat !(always o1[t] = o1[t-1])` is
+   refused: on a constant trace it holds exactly when the value chosen
+   for `o1[t-1]` at step 0 makes the comparison false. `valid (always
+   o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands, and a
+   formula taken through a history reference, refuse such a read as 2
+   says.
+8. **Any other statement beside a read back** (an `until`, `release`,
+   `weak_until`, `since` or `trigger`, also under a negation, or another
+   nesting of temporal operators) is refused as not supported yet. So is a call of a
+   definition whose body reads back, or whose body reads a stream at a
+   relative step or holds a time constraint in a formula that reads back:
+   write the calls out. The rule
+   accepts some of these. In
+   `(always ((o1[t] = 1) since (o2[t-1] = 1))) && (always o3[t] = 0) && o3[0] = 1 && (always sometimes o4[t] = 1)`
+   every choice gives `F`, since `always o3[t] = 0` asks `o3[0] = 0`, so
+   the rule accepts it with the verdict `F`; the interpreter refuses it
+   for now.
 
-A clause that reads no past starts at step 0 even beside one that does.
-`(always o1[t] = 1) && (sometimes o1[t-2] = 0)` is unsatisfiable: the
-`always` holds from step 0, so `o1` never was `0` two steps earlier. A
-disjunction of clauses starts each of them at its own step:
-`(always o1[t] = o1[t-1]) && ((sometimes (o1[t] = 1 && [t = 0])) || (sometimes (o1[t] = 0 && [t = 0])))`
-is satisfiable, the witness at step 0 being asked before the `always`
-starts.  Within one clause the deepest lookback counts for every literal:
-`G(o1[t] = 1 && o2[t] = o2[t-1])` leaves `o1[0]` unconstrained, and
-`G(o1[t] = i1[t-1] && o2[t] = i2[t-2])` leaves both outputs unconstrained
-for steps 0 and 1, whatever their individual shifts.  The lookback is the
-one the clause is written with, also where a literal carrying it is a
-tautology or is absorbed by another one: `o1[t-2] = o1[t-2]` still gives its
-clause a two-step warm-up, so
-`(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0)` is
-satisfiable, with `o2[0] = 0`, and so is
-`(always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0)`.
-`sat`, `realizable`, `valid`, `run`, `ltl` and `tau compile` apply the same
-warm-ups: `(G o2[t-1] = 1) && (G o1[t] = 1) && (F o1[t] = 0)` is realizable,
-because its always part reads `o2[t-1]`, so `o1[0]` is free.  The always
-statements of a clause form one always part however they are written, also
-when one sits under a `||` or has a temporal operator in its body:
-`(G o1[t] = 0) && (G F o2[t-1] = 1) && (F o1[t] != 0)` is satisfiable, as
-`(G(o1[t] = 0 && F o2[t-1] = 1)) && (F o1[t] != 0)` is.  A clause read
-under a negation keeps its warm-up too: `valid φ` asks whether some trace
-violates a clause of `φ` after its warm-up, so `valid !φ` is `T` exactly
-when no trace satisfies `φ`, and
-`valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)` is
-`F`.  The LTL synthesis
-pipeline follows the same rule, so `G(p U q)` with `q` reading the past
-agrees with `G q` when `p` is contradictory. A past value that no clause
-guards belongs to a step before step 0, played like any other step: the
-environment picks its inputs and the system its outputs. The operands of
-`since` and `trigger` are guarded like those of `until`: a `ψ` reading
-`i1[t-1]` in `always (φ since ψ)` cannot hold before step 1, so the
-environment can keep it false.
+A forward read does not change the start. The `always` statements of a
+formula are read later together, by the furthest forward read among them,
+whatever their bodies, so each still starts at step 0:
+`(always o1[t] = 0) && o1[0] = 1 && (always ((o2[t+1] = 1) since (o3[t] = 1)))`
+is unsatisfiable.
 
-A time constraint therefore has no effect before its clause starts:
-in `always ([t = 0] -> o1[t] = i1[t]) && ([t >= 1] -> o1[t] = o1[t-1])` the
-clause starts at step 1, so `[t = 0]` never holds and `o1[0]` is free.
-`sat`, `realizable`, `valid` and `run` warn about such a constraint ("this
-time constraint never holds"). A fixed position constrains the warm-up
-steps instead: `always (o1[0] = i1[0]) && ([t >= 1] -> o1[t] = o1[t-1])`
-copies the first input into every step.
-
-#### Pitfall: a deeper rule switches off the early steps of the others
-
-Rule 3 means that adding a rule with a deeper lookback changes what the
-*other* `G` statements say about the first steps. Nothing warns about it,
-and the formula stays well formed; a recurrence simply stops being checked
-where it used to be.
-
-Take a running total `o3` of the payments `o1`, alone:
-
-```
-G(o3[t]:bv[8] = o3[t-1]:bv[8] + o1[t]:bv[8]) && o3[0]:bv[8] = o1[0]:bv[8]
-```
-
-Its always part reads `t-1`, so the recurrence holds from step 1, and with
-`o1[0] = {30}`, `o1[1] = {30}` the total `o3[1] = {61}` is unsatisfiable. Now add a
-rule that reads two steps back:
-
-```
-G((o7[t-2]:bv[1] = {1}:bv[1]) -> o1[t]:bv[8] = {0}:bv[8])
-```
-
-The always part now reads `t-2`, so *both* statements start at step 2. The
-recurrence is no longer asked at step 1, `o3[1]` is free of `o3[0] + o1[1]`,
-and `o3[1] = {61}` becomes satisfiable. From step 2 on the recurrence holds
-again, but from whatever `o3[1]` was. The same happens when the deeper rule
-reads only an input: beside `G(i9[t-3]:bv[1] = {1}:bv[1] -> ...)` a counter
-`G(o2[t]:bv[8] = o2[t-1]:bv[8] + {1})` with `o2[0] = 0` leaves `o2[1]` and
-`o2[2]` free (the increment is `{1}`: a bare `1` is the all-ones element).
-
-You can see it in what `sat` prints: the fixpoint it reaches lists the
-instances of each statement it asks, and the missing steps are absent from it.
-
-**To keep the early steps constrained**, write their instances at fixed
-steps (rule 5). For a statement of lookback `j` in an always part of
-lookback `k > j`, add its instances for the steps `j`, …, `k-1`. For the
-running total (`j = 1`, `k = 2`) that is one conjunct:
-
-```
-... && o3[1]:bv[8] = o3[0]:bv[8] + o1[1]:bv[8]
-```
-
-With it, `o3[1] = {61}` is unsatisfiable again and `o3[1] = {60}` satisfiable.
-For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
-`o2[1] = o2[0] + {1}` and `o2[2] = o2[1] + {1}`.
+What the rule does not cover yet keeps the older start, each clause at its
+deepest lookback, with the verdicts it gave before: a formula read over
+finite traces (`ltl-semantics finite`, also when a `set ltl-semantics
+finite` comes earlier on the same command line), a formula of the CTL\*
+fragment, with a path quantifier `A` or `E` or a semantic negation `-`,
+also one that calls a definition with one, the updates of a run and
+`{ }` constants, as `explicit` writes it (see
+[Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
+Such a formula keeps the older grouping of its always statements by the
+forward shift too. A formula that reads back beside a capture is
+refused.
 
 ### Known LTL limitations
 
@@ -2119,23 +2094,28 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   export play the formula with the identities of
   [Full LTL operators](#full-ltl-operators) applied. Those that hold at
   every step, such as `O (G χ)` = `G χ`, apply wherever a clause starts, so
-  `(o1[t-1] = 1) W (O (G (i1[t] = 1)))` runs. Those that hold at step 0
+  `(o1[t] = 1) W (O (G (i1[t] = 1)))` runs. Those that hold at step 0
   alone, at the root and under a root `always`, apply only when the always
-  part starts at step 0. A lookback in it, such as `i1[t-1]` in an always
-  statement, starts it later (see
-  [Lookback initialization](#lookback-initialization)), so the formula
-  keeps those operators. A lookback in a top-level sometimes, until,
-  release or weak until starts only its own clause. A revision made after
-  step 0 gets only the identities that hold at every step, as its decision
-  does. For a past operator over a future operand that remains, `run` plays
-  the game `realizable` decides with (see
+  part starts at step 0. Every statement of a formula played from step 0
+  starts at step 0 (see
+  [Lookback initialization](#lookback-initialization)): a lookback beside a
+  past operator over a future operand is refused there as not supported
+  yet, so the always part of such a formula starts at step 0 and these
+  identities apply. Where the older start stays (an update of a run, a
+  `{ }` constant, a formula with `A`, `E` or `-`), a lookback in the always
+  part, such as `i2[t-1]` in an always statement, starts it later, so the
+  formula keeps those operators, and a lookback in a top-level sometimes,
+  until, release or weak until starts only its own clause. A revision made
+  after step 0 gets only the identities that hold at every step, as its
+  decision does. For a past operator over a future operand that remains,
+  `run` plays the game `realizable` decides with (see
   [Full LTL operators](#full-ltl-operators)). It first plays the tester as
   an output, which has to predict the inputs. Where the formula reads the
   operator in one polarity only, the output need only lie on one side of the
   operator's value: at or below it where the formula reads it as it is, at
   or above it where the formula reads it negated. So `run` plays
-  `(o1[t] = 1) W (O (F (i1[t] = 1)))` and
-  `G((o2[t] = 1) || !O((i2[t-1] = 1) && G(i3[t] = 0)))`, met by o1 = 1 and
+  `(o1[t] = 1) W (O (F (i1[t] = 1)))`, met by o1 = 1 forever, and, as an
+  update, `G((o2[t] = 1) || !O((i2[t-1] = 1) && G(i3[t] = 0)))`, met by
   o2 = 1 forever. A loss of the tester as an output proves nothing, so
   neither `ltl-witness` nor `explain` shows that game's counter-strategy.
   Where it loses, `run` plays the game of the hidden tester: the tester is
@@ -2143,9 +2123,10 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   it, so the strategy reads only the streams. This is the game that decides
   where the formula reads the operator both ways, under `<->`, `^` or a
   condition, or where a future operator outside it settles what that side
-  leaves open, as in `G(!O((i2[t-1] = 1) && G(i3[t] = 0)) || G(i3[t] = 0))`,
-  which holds on every run: `run` takes every step of it, and the program of
-  its verdict passes the self-check (`ltl-self-check-steps`). A loss of the
+  leaves open, as in `G(!O((i2[t-1] = 1) && G(i3[t] = 0)) || G(i3[t] = 0))`
+  read with the older start (from step 0 it is refused for now), which
+  holds on every run: `run` takes every step of it, and the program of its
+  verdict passes the self-check (`ltl-self-check-steps`). A loss of the
   hidden-tester game is exact: `realizable` answers F, and `run` has no
   strategy to play.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
@@ -4893,13 +4874,11 @@ satisfiable.
 ### Reads before step 0 and the `explicit` command
 
 A read `x[t-k]` at a step `t < k` asks for a value before step 0, which
-does not exist. Today a clause is started at its deepest lookback instead
-(see [Lookback initialization](#lookback-initialization)). This is
-being replaced by the *early-time rule*: every specification starts at
-`t = 0`, and a data atom that reads `k` steps back is false at every step
-`t < k`, as a whole, so `x[t-1] != 0` is false at step 0 while
-`!(x[t-1] = 0)` is true there. The engine does not decide by the
-early-time rule yet.
+does not exist. Every statement of a specification that a decision or a
+run takes starts at step 0, and such a read is decided as
+[Lookback initialization](#lookback-initialization) says. Before that rule,
+a clause started at its deepest lookback instead. That older start is
+still used where that section says, and `explicit` writes it out.
 
 A read does not depend on that choice when the formula *covers* it: on the
 way from the top of the formula to the read, a time constraint makes sure
@@ -4917,9 +4896,11 @@ it. `explicit` writes the starts of `φ` into it as guards, as it does for a
 specification, and a statement that holds `-φ` is guarded, never shifted,
 since a shift would change `φ`.
 
-The command `explicit <spec>` prints a specification with the start each of
-its statements has today written into it, so that every read is covered
-and the meaning is the same today and under the early-time rule:
+The command `explicit <spec>` prints a specification with the start that
+the deepest-lookback rule gave each of its statements written into it. Every
+read is then covered, so the printed formula starts at step 0 with the
+meaning the older start gave. It is the way to carry a specification
+written for that start over to the start at step 0:
 
 ```
 tau> explicit G o1[t-1] = 0

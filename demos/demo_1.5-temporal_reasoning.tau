@@ -24,9 +24,11 @@ sat always (o1[t] & i1[t] = 0 && o1[t] != 0)
 
 # The interplay of always and sometimes is decided too. Repeating the previous
 # output forever makes the output constant, while the sometimes part demands
-# that it differs from the value two steps earlier -- a contradiction:
+# that it differs from the value two steps earlier -- a contradiction. Every
+# statement starts at step 0, so a read back is covered by a time constraint
+# (demo_6.8):
 
-sat (always o1[t] = o1[t-1]) && (sometimes o1[t] != o1[t-2])
+sat (always ([t > 0] -> o1[t] = o1[t-1])) && (sometimes ([t > 1] && o1[t] != o1[t-2]))
 
 # unsat answers the complementary question, so it reports T where sat reports
 # F. A constant-0 output can never sometimes be 1:
@@ -44,9 +46,9 @@ valid always (o1[t] = 0 || o1[t] != 0)
 n (always i1[t]o1[t] = 0) && (sometimes o1[t] = 1)
 
 # A specification with a lookback is satisfiable even though nothing pins its
-# first step: constraints mentioning t-1 only bind from step 1 onwards.
+# first step: the time constraint makes the read of t-1 bind from step 1 on.
 
-sat always o1[t] = i1[t-1]
+sat always ([t > 0] -> o1[t] = i1[t-1])
 
 # Constant time constraints (demo_1.1) participate in the decision. The
 # specification below writes 0 for the first three steps and 1 afterwards;

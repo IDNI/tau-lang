@@ -38,10 +38,12 @@ namespace idni::tau_lang {
  * @brief True for a stream name the interpreter keeps for its own outputs,
  * which it solves every step and never writes: the LTL state bits, the CTL*
  * witnesses `w_<n>`, the step counter bits, a clause's warm-up, and the `_e`
- * and `_f` streams. A specification may not use one.
+ * and `_f` streams, and the marks `o__zero_<n>` of a read before step 0
+ * (zero_open_mark). A specification may not use one.
  */
 inline bool is_reserved_stream_name(const std::string& name) {
 	return (name.size() > 8 && name.starts_with("o__ltl_s"))
+		|| (name.size() > 8 && name.starts_with("o__zero_"))
 		|| (name.size() > 9 && name.starts_with("o__ltl_ms"))
 		|| (name.size() > 10 && name.starts_with("o__ltl_ctr"))
 		|| name == "o__warmup"

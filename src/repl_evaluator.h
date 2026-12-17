@@ -541,7 +541,10 @@ private:
 	/// @brief Append @p value to the history unless it equals the last
 	/// entry (always when @p new_position, as `select` asks), and print
 	/// the last entry when `print_history_store` is on.
-	void history_store(tref value, bool new_position = false);
+	/// @param before_shift The formula @p value was read from, before its
+	/// forward references were shifted (H_before_shift), or nullptr.
+	void history_store(tref value, bool new_position = false,
+		tref before_shift = nullptr);
 	/// @brief Print the history entry @p mem at 0-based position @p id of
 	/// @p size entries, as `%id+1`, and also its relative index when
 	/// @p print_relative_index.
@@ -605,7 +608,21 @@ private:
 	/// @brief get_any() for the commands that decide or run a
 	/// specification: every literal as written, so that each clause keeps
 	/// its warm-up (pin_written_warm_ups).
-	tref get_spec_as_written(tref arg) const;
+	/// @param start_at_zero The command decides or runs the specification
+	/// (sat, unsat, valid, realizable, unrealizable, unrealizable_core,
+	/// explain, run, and ltl, which prints realizable's verdict): a
+	/// history entry or a call it takes is the formula it
+	/// stands for, and over infinite traces every statement of it starts
+	/// at step 0 (start_at_step_zero), as a formula written there does.
+	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
+	/// @brief The history entry @p arg, a formula, with every statement
+	/// started at step 0 when a command that decides it over infinite
+	/// traces takes it (get_spec_as_written): the formula it was read from
+	/// (H_before_shift) rewritten, or the entry itself, when nothing
+	/// changes.
+	/// @return @p arg, the formula that replaces it, or nullptr when the
+	/// rule refuses the formula (with the error printed).
+	tref history_started_at_zero(tref arg) const;
 	/// @brief @p fm with its forward references shifted under the trace
 	/// semantics in force now (shift_forward_references), which a command
 	/// line is parsed without for a clause with since or trigger
@@ -640,6 +657,13 @@ private:
 	/// chooses the values of its uninterpreted constants from these texts
 	/// and checks their `{ }` blocks (constant_choice_texts).
 	std::vector<htrefs> H_texts;
+	/// For each history entry stored from a formula typed alone, that
+	/// formula typed and scoped, before its forward references were
+	/// shifted (get_options::before_shift); empty for any other entry. A
+	/// decision over infinite traces starts every statement of it at step
+	/// 0 (history_started_at_zero): the entry itself has the reads ahead
+	/// already moved back.
+	std::vector<htref> H_before_shift;
 	/// The texts of the command being evaluated: the command as written,
 	/// then the texts of the history entries it refers to.
 	htrefs command_texts_;
@@ -731,6 +755,11 @@ private:
 	/// make_cli(); a definition the REPL refuses after reading it puts its
 	/// symbol's records back (def_rr_cmd).
 	decltype(io_context<node>::adt_formals) adt_formals_before_;
+	/// The command line typed and scoped, before its forward references
+	/// were shifted, from the last make_cli(); and the command of it that
+	/// eval_cmd() is evaluating (H_before_shift).
+	htref cli_before_shift_;
+	tref cmd_before_shift_ = nullptr;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next
 	// resume, instead of treating the (empty) submit as a stream value.
 	bool run_abort_ = false;
