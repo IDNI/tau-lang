@@ -836,17 +836,20 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
 # UNKNOWN: 0fc5ba3f2 printed no solution. (Finite traces keep the old
 # start: the start of every statement at step 0 does not reach these.)
 # Once the solution passes the check, these cases should expect a solution.
+# Over finite traces the conjunction C & ~S keeps the start of the always
+# statement of ~S (finite_meet_own_starts), so they accept the solution as
+# well: one the solver prints has passed its check.
 # The expected answer is an error report, which prints red, so the fail
 # pattern replaces the default one.
 # Each of these decides a tau value over finite traces through the synthesis
 # backend, so a build without ltlsynt (wasm) skips them.
 add_repl_test(solver_cmd-tau_value_below_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
-	"The solution the solver built does not satisfy the formula when checked"
+	"(The solution the solver built does not satisfy the formula when checked|x := )"
 	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 add_repl_test(solver_cmd-tau_value_inside_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && x != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
-	"The solution the solver built does not satisfy the formula when checked"
+	"(The solution the solver built does not satisfy the formula when checked|x := )"
 	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 # solve --min and --max check a candidate by solving the formula narrowed to
 # the solutions beyond it. Below, that check is the first system above: C is
@@ -878,25 +881,104 @@ add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
 # UNKNOWN for the second). The solution is checked against the formula
 # before it is given, so the answer is an internal error, a defect of the
 # solver, and not UNKNOWN; so is a value below another below such a clause.
-set(_sp_fail "UNKNOWN|x := |y := |no solution[\r\n]|Assert|Abort|Segmentation")
+# Over finite traces the conjunctions of the split keep the starts of their
+# always parts (finite_meet_own_starts), so the solution, checked, is
+# accepted as well.
+set(_sp_fail "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation")
 foreach(_case "lookback@{G o1[t-1]:sbf = 1}:tau" "ending_at_step_0@{G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau")
 	string(REPLACE "@" ";" _parts "${_case}")
 	list(GET _parts 0 _name)
 	list(GET _parts 1 _clause)
 	add_repl_test(solver_cmd-tau_values_split_inside_a_clause_${_name}_are_checked
 		"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = ${_clause}"
-		"The solution the solver built does not satisfy the formula"
+		"(The solution the solver built does not satisfy the formula|x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
 		FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
 endforeach()
 # A solution exists: the tau algebra is atomless, so below the nonzero
 # C = {G o1[t-1]:sbf = 1}:tau there is a nonzero x, and below x a nonzero y.
-# The Devel binary of top17f answers no solution here, a wrong answer, while
-# one variable below C alone (x != 0 && x < C) gives the internal error. This
-# case keeps failing on it until the solver is fixed.
+# The solver splits C into x and x into y with the guard
+# F(o__split<n>[t]:tau = 0 && [t = 0]). The complement of x holds the always
+# statement G(o__split1[t]:tau != 0 || [t != 0]), and the conjunction y & x'
+# started it with the always part of y, at step 1, so that y was not below
+# x: the Devel binary of top17f answered no solution, a wrong answer. Over
+# finite traces each operand of a conjunction keeps the starts of its always
+# parts (finite_meet_own_starts), and the solution is found.
 add_repl_test(solver_cmd-tau_value_below_a_value_below_a_lookback_clause_is_checked
-	"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
-	"The solution the solver built does not satisfy the formula"
-	FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
+	"set ltl-semantics finite . solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
+	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
+	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt)
+# The same over the values of a split written out, with the guard on os1
+# and os2: S2 = S1 && F(os2[t]:tau = 0 && [t = 0]) is below S1, so
+# S2 & S1' = 0. The always statement of the complement of S1 started at
+# step 1 with that of S2, and left os1[0] free: the answer was F.
+set(_s1 "{F(os1[t]:tau = 0 && [t = 0]) && G o1[t-1]:sbf = 1}:tau")
+set(_s2 "{F(os1[t]:tau = 0 && [t = 0]) && F(os2[t]:tau = 0 && [t = 0]) && G o1[t-1]:sbf = 1}:tau")
+add_repl_test(solver_cmd-tau_split_of_a_split_is_below_it_finite
+	"set ltl-semantics finite . sat ${_s2} & ${_s1}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# A law of the meet over finite traces: (A & B) & A' = 0, with B reading
+# back. The always statement of A started with that of B at step 1, and a
+# trace that ends at step 0 left A unasked: the answer was F.
+add_repl_test(solver_cmd-tau_meet_below_its_operand_with_lookback_finite
+	"set ltl-semantics finite . sat ({G o1[t]:sbf = 0}:tau & {G o2[t-1]:sbf = 0}:tau) & {G o1[t]:sbf = 0}:tau' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# Controls: each operand keeps its own start, so the deeper one leaves
+# o2[0] free, and the meet is not empty.
+add_repl_test(solver_cmd-tau_meet_keeps_deeper_start_finite
+	"set ltl-semantics finite . sat ({G o1[t]:sbf = 0}:tau & {G o2[t-1]:sbf = 0}:tau & {G o2[0]:sbf = 1}:tau) != 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_split_of_a_split_is_not_its_split_finite
+	"set ltl-semantics finite . sat ${_s2} != ${_s1} && ${_s2} != 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# Laws of the complement over finite traces, with x = {F o1[t] = 0},
+# y = {F o2[t-1] = 0} and z = x | y. The complement of z holds the always
+# statements G o1[t] != 0 and G o2[t-1] != 0, which started together at
+# step 1 and left o1[0] free on a trace of one step: x | z = z gave T while
+# x & z' = 0 gave F, and so did x & (x | y)' = 0. Each is now a clause of
+# its own (finite_complement_own_starts), and x ^ y is (x & y') | (x' & y).
+set(_fx "{F o1[t]:sbf = 0}:tau")
+set(_fy "{F o2[t-1]:sbf = 0}:tau")
+set(_fz "{F o1[t]:sbf = 0 || F o2[t-1]:sbf = 0}:tau")
+add_repl_test(solver_cmd-tau_join_below_its_operand_with_lookback_finite
+	"set ltl-semantics finite . sat ${_fx} | ${_fz} = ${_fz}"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_keeps_its_starts_finite
+	"set ltl-semantics finite . sat ${_fx} & ${_fz}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_of_a_join_keeps_its_starts_finite
+	"set ltl-semantics finite . sat ${_fx} & (${_fx} | ${_fy})' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_symmetric_difference_keeps_its_starts_finite
+	"set ltl-semantics finite . sat (${_fx} | ${_fz}) ^ ${_fz} = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# The unit test reads the complement too: M below is every trace, since
+# its last alternative, two clauses of their own, is the complement of the
+# first two. Its validity read the negation with G o1[t] != 0 and
+# G o2[t-1] != 0 in one always part, from step 1: M = 1 gave F.
+set(_fm "{F o1[t]:sbf = 0 || F o2[t-1]:sbf = 0 || ((o1[t]:sbf != 0) W F && (o2[t-1]:sbf != 0) W F)}:tau")
+add_repl_test(solver_cmd-tau_one_reads_the_complement_finite
+	"set ltl-semantics finite . sat ${_fm} = 1 && ${_fm}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# Controls: the complement of z is not empty (o1 is never 0 on a trace
+# where o2 is never 0 before its last step), and it is disjoint from x.
+add_repl_test(solver_cmd-tau_complement_keeps_its_starts_control_finite
+	"set ltl-semantics finite . sat ${_fz}' != 0 && ${_fx} & ${_fz}' != 0"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_is_not_empty_finite
+	"set ltl-semantics finite . sat ${_fz}' != 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
 # CONTROL: over infinite traces the split keeps its meaning (an always
 # guard), and the same command has a solution, which passes the check.
 add_repl_test(solver_cmd-control_tau_values_split_inside_a_lookback_clause_infinite
