@@ -13099,40 +13099,121 @@ tref unpack_tau_constant(tref constant) {
 	return main;
 }
 
-// The warnings of warn_implicit_always for an update that a run reads from
-// the update stream u, as lines: the value of u reaches update() normalized
-// into an always, so the rules of type tau that the inputs of the step carry
-// are read as written. A driver calls it only for a step whose u fires, and
-// only the inputs whose values flow into u under @p spec, the specification
-// the step ran (update_carrying_streams), are read: a rule on another input
-// is a value. The driver logs the lines after the update, on the channel of
-// the other diagnostics of an update (warn_if_update_dropped), which every
-// driver of a run shows.
+// The streams and steps of type tau whose values the value of the update
+// stream u at step @p at can come from under @p fm: (u, at), then those an
+// atomic formula of @p fm reads beside one of them, at the step its time t
+// gives each, and so on. A read t-k of an atom at the step s of a stream
+// gives t = s + k, and so the step t - j of each read t-j beside it; a
+// fixed read gives its own step. u can read an older step than the one it
+// fires at, as in u[t] = i1[t-1], also through an output, as in o2[t] =
+// i1[t] && u[t] = o2[t-1]: the step's own values are not what u read. Only
+// the steps 0 to @p at are kept: no step after it was played. A forward
+// read is rewritten into lookbacks before a run (shift_forward_references).
 template <NodeType node>
-std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i,
-	tref spec)
+static std::set<std::pair<std::string, int_t>> update_carrying_reads(
+	tref fm, int_t at)
 {
 	using tau = tree<node>;
-	std::vector<std::string> lines;
-	if (implicit_always_quiet_depth) return lines;
-	const auto carriers = update_carrying_streams<node>(spec);
-	std::vector<std::pair<std::string, std::string>> warnings;
+	using point = std::pair<std::string, int_t>;
+	std::set<point> reached{ { "u", at } };
+	if (!fm || at < 0) return reached;
+	const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
+	// a read of an atom: its stream, and its fixed step or its lookback
+	struct read { std::string name; bool fixed; int_t k; };
+	std::vector<std::vector<read>> atoms;
+	for (tref a : tau::get(fm).select_top(is_atomic_fm<node>)) {
+		std::vector<read> reads;
+		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>)) {
+			if (tau::get(v).get_ba_type() != tau_id) continue;
+			const bool fixed = is_io_initial<node>(v);
+			reads.push_back({ get_var_name<node>(v), fixed, fixed
+				? get_io_time_point<node>(v)
+				: get_io_var_shift<node>(v) });
+		}
+		if (reads.size() > 1) atoms.push_back(std::move(reads));
+	}
+	std::vector<point> todo{ { "u", at } };
+	auto reach = [&](const std::string& name, int_t step) {
+		if (step < 0 || step > at) return;
+		if (reached.emplace(name, step).second)
+			todo.emplace_back(name, step);
+	};
+	while (!todo.empty()) {
+		const point p = todo.back();
+		todo.pop_back();
+		for (const auto& reads : atoms)
+			for (const auto& r : reads) {
+				if (r.name != p.first || (r.fixed && r.k != p.second))
+					continue;
+				for (const auto& o : reads)
+					if (o.fixed) reach(o.name, o.k);
+					else if (!r.fixed) reach(o.name, p.second + r.k - o.k);
+					// a fixed read beside a relative one meets it at
+					// every step
+					else for (int_t s = 0; s <= at; ++s) reach(o.name, s);
+			}
+	}
+	return reached;
+}
+
+// The rules of type tau, as written, of the input values the update stream
+// u read at the step the run just took (time_point - 1) under @p spec, the
+// specification the step ran (update_carrying_reads): those of the steps
+// and streams whose values flow into it there, and no other. A rule on
+// another input, or on the same input at a step u did not read, is a value.
+// The memory keeps only what the next step reads (prune_memory), so a step
+// it no longer holds is read from the run's history; one the run no longer
+// keeps either (revision_history_steps) is not read.
+template <NodeType node>
+static trefs update_source_rules(interpreter<node>& i, tref spec) {
+	using tau = tree<node>;
+	const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
+	const auto reads = update_carrying_reads<node>(spec, i.time_point - 1);
+	std::set<std::pair<std::string, int_t>> found;
+	trefs rules;
 	for (const auto& [var, val] : i.memory) {
 		if (!tau::get(var).is(tau::bf)) continue;
 		tref v = tau::trim(var);
 		const tau& tv = tau::get(v);
 		if (!tv.is(tau::variable) || !tv.child_is(tau::io_var)
 			|| !tv[0].is_input_variable()) continue;
-		if (!is_io_initial<node>(v) || get_io_time_point<node>(v)
-			!= i.time_point - 1) continue;
-		if (i.ctx.type_of(var)
-			!= get_ba_type_id<node>(tau_type<node>())) continue;
-		if (get_var_name<node>(v) == "this"
-			|| !carriers.contains(get_var_name<node>(v))) continue;
+		if (!is_io_initial<node>(v) || i.ctx.type_of(var) != tau_id)
+			continue;
+		const auto name = get_var_name<node>(v);
+		const int_t at = get_io_time_point<node>(v);
+		if (name == "this" || !reads.contains({ name, at })) continue;
+		found.emplace(name, at);
 		if (tref rule = unpack_tau_constant<node>(val))
-			if (auto w = implicit_always_warning<node>(rule))
-				warnings.push_back(std::move(*w));
+			rules.push_back(rule);
 	}
+	for (const auto& [name, at] : reads) {
+		if (name == "this" || found.contains({ name, at })) continue;
+		if (tref val = i.history_.value(name, tau_id, true, at))
+			if (tref rule = unpack_tau_constant<node>(val))
+				rules.push_back(rule);
+	}
+	return rules;
+}
+
+// The warnings of warn_implicit_always for an update that a run reads from
+// the update stream u, as lines: the value of u reaches update() normalized
+// into an always, so the rules of type tau that the inputs u read carry are
+// read as written. A driver calls it only for a step whose u fires, and only
+// the input values u read under @p spec, the specification the step ran,
+// are read (update_source_rules): a rule on another input, or at another
+// step, is a value. The driver logs the lines after the update, on the
+// channel of the other diagnostics of an update (warn_if_update_dropped),
+// which every driver of a run shows.
+template <NodeType node>
+std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i,
+	tref spec)
+{
+	std::vector<std::string> lines;
+	if (implicit_always_quiet_depth) return lines;
+	std::vector<std::pair<std::string, std::string>> warnings;
+	for (tref rule : update_source_rules<node>(i, spec))
+		if (auto w = implicit_always_warning<node>(rule))
+			warnings.push_back(std::move(*w));
 	// in the order of their text, whatever the order of the memory
 	std::sort(warnings.begin(), warnings.end(),
 		[](const auto& a, const auto& b) { return a.second < b.second; });
@@ -13146,34 +13227,19 @@ std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i,
 // revision is a specification, no implicit always is read into one, and
 // api::update refuses such a revision with this error (check_spec_time). The
 // value of u reaches update() normalized into an always, so the rules of type
-// tau that the inputs of the step carry are checked as written, as
-// implicit_always_update_warnings reads them. Only the inputs whose values
-// flow into u under @p spec, the specification the step ran
-// (update_carrying_streams), are checked: a rule on another input of the
-// step is a value, and refuses nothing. Of several refusals, the first in
-// the order of the rules' text, whatever the order of the memory. Holds
-// true when nothing is refused.
+// tau that the inputs u read carry are checked as written, as
+// implicit_always_update_warnings reads them. Only the input values u read
+// under @p spec, the specification the step ran, are checked
+// (update_source_rules): a rule on another input of the step, or on the same
+// input at a step u did not read, is a value, and refuses nothing. Of
+// several refusals, the first in the order of the rules' text, whatever the
+// order of the memory. Holds true when nothing is refused.
 template <NodeType node>
 result<bool> update_time_refusal(interpreter<node>& i, tref spec) {
-	using tau = tree<node>;
-	const auto carriers = update_carrying_streams<node>(spec);
 	std::map<std::string, tref> refused;
-	for (const auto& [var, val] : i.memory) {
-		if (!tau::get(var).is(tau::bf)) continue;
-		tref v = tau::trim(var);
-		const tau& tv = tau::get(v);
-		if (!tv.is(tau::variable) || !tv.child_is(tau::io_var)
-			|| !tv[0].is_input_variable()) continue;
-		if (!is_io_initial<node>(v) || get_io_time_point<node>(v)
-			!= i.time_point - 1) continue;
-		if (i.ctx.type_of(var)
-			!= get_ba_type_id<node>(tau_type<node>())) continue;
-		if (get_var_name<node>(v) == "this"
-			|| !carriers.contains(get_var_name<node>(v))) continue;
-		tref rule = unpack_tau_constant<node>(val);
-		if (!rule || !check_spec_time<node>(rule).has_error()) continue;
-		refused.emplace(TAU_TO_STR(rule), rule);
-	}
+	for (tref rule : update_source_rules<node>(i, spec))
+		if (check_spec_time<node>(rule).has_error())
+			refused.emplace(TAU_TO_STR(rule), rule);
 	if (refused.empty()) {
 		result<bool> r;
 		return r.with_value(true);
