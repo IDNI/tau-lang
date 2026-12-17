@@ -1300,6 +1300,64 @@ result<tref> reduce(tref fm) {
 	return r.with_value(reduced_fm);
 }
 
+/**
+ * @brief Reduce a temporal DNF whose clauses are not complete yet.
+ *
+ * Below the root of the temporal layer a clause still meets the conjuncts
+ * distributed over it further up. An always statement among them joins the
+ * always part of the clause, which then starts at a deeper lookback (README
+ * "Lookback initialization"). Nothing follows from an always part before
+ * that: once its start is delayed, `G x && F !x` is no contradiction,
+ * `G x || F !x` no tautology, and `c` does not absorb `c && G x`. So clauses
+ * are reduced together only when they have the same always part, and with
+ * that part set aside. reduce reads what stands beside it: the `sometimes`
+ * statements, each a clause of its own with its own start, and the
+ * conjuncts without a temporal variable. They mean the same whatever joins
+ * the clause. The reduction of a temporal dual is left to the caller, on
+ * complete clauses.
+ * @param fm A temporal DNF with the always statements of each clause
+ *        merged (merge_clause_always_statements).
+ * @return The reduced DNF, its clauses grouped by always part in the order
+ *         these first occur; the error of a failed reduce otherwise.
+ */
+template <NodeType node>
+result<tref> reduce_beside_always_parts(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	LOG_TRACE << "reduce_beside_always_parts/fm: " << LOG_FM(fm);
+	// Each always part, T for the clauses without one, and the disjunction
+	// of what its clauses hold beside it.
+	std::vector<std::pair<tref, tref>> groups;
+	subtree_map<node, size_t> group_of;
+	for (tref clause : get_dnf_wff_clauses<node>(fm)) {
+		tref always_part = tau::_T();
+		tref rest = tau::_T();
+		for (tref conj : get_cnf_wff_clauses<node>(clause)) {
+			if (has_temp_var<node>(conj)
+				&& !is_child<node>(conj, tau::wff_sometimes))
+					always_part = tau::build_wff_and(
+						always_part, conj);
+			else rest = tau::build_wff_and(rest, conj);
+		}
+		const auto [it, fresh] = group_of.emplace(
+			always_part, groups.size());
+		if (fresh) groups.emplace_back(always_part, rest);
+		else {
+			tref& rests = groups[it->second].second;
+			rests = tau::build_wff_or(rests, rest);
+		}
+	}
+	tref res = tau::_F();
+	for (const auto& [always_part, rests] : groups) {
+		TAU_TRY(tref reduced, reduce<node>(rests));
+		for (tref clause : get_dnf_wff_clauses<node>(reduced))
+			res = tau::build_wff_or(res,
+				tau::build_wff_and(always_part, clause));
+	}
+	LOG_TRACE << "reduce_beside_always_parts/res: " << LOG_FM(res);
+	return r.with_value(res);
+}
+
 // `true` when the sorted (by subtree_less) lists v1 and v2 share at least i
 // elements.
 template<NodeType node>
