@@ -2865,7 +2865,17 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			// unsat(fm) => unrealizable(fm): reject without running
 			// synthesis. An undecided sat (error) is not a decided
 			// false, so it falls through to the real check below.
-			report_counter_strategy_of_no_model(sat_r->report());
+			// Without inputs no trace satisfies fm, so any inputs win
+			// for the environment. With inputs Tau sat reads them
+			// universally: its F says that some inputs defeat every
+			// output, not which, and gives no strategy of the
+			// environment.
+			if (sat_decides)
+				report_counter_strategy_of_no_model(sat_r->report());
+			else report_env_counter_strategy(sat_r->report(), false,
+				"the verdict rests on the Tau fixpoints of the safety "
+				"formula, which compute where the system can stay, not "
+				"a strategy of the environment");
 			return adopt(std::move(*sat_r));
 		}
 		// realizable() needs the real verdict, and only
