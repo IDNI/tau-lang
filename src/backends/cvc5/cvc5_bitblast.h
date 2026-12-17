@@ -161,6 +161,13 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 
 	// A Boolean term takes one entry, a bit-vector term one per bit.
 	std::unordered_map<Term, bits> val;
+	// The bits `val` holds, and the most it may hold before the values no
+	// later term reads are dropped, whatever the BDD holds: a very wide
+	// value costs as many ids as it has bits and no node, so a chain of
+	// them (a fex of a wide body is one term per bit of it, each as wide)
+	// would fill the memory with a BDD that stays tiny.
+	constexpr size_t value_bits_floor = size_t(1) << 24;
+	size_t value_bits = 0, value_bits_cap = value_bits_floor;
 	auto each_value = [&](auto&& mark) {
 		for (const auto& [_, x] : val)
 			for (id e : x) mark(e);
@@ -234,6 +241,7 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 				for (size_t b = 0; b < s.size() && b < out.size(); ++b)
 					if (s[s.size() - 1 - b] == '1')
 						out[b] = data_bdd::T;
+				value_bits += out.size();
 				val.emplace(t, std::move(out));
 				continue;
 			}
@@ -242,6 +250,9 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 				if (!val.contains(t[i])) stack.push_back({ t[i], false });
 			continue;
 		}
+		// The BDD checks the limits of the command only when it makes a
+		// node, which a wide term of constants and selections never does.
+		check_limits();
 		const size_t room = bdd.room();
 		const size_t n = t.getNumChildren();
 		auto arg = [&](size_t i) -> const bits& { return val.at(t[i]); };
@@ -378,11 +389,18 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 			continue;
 		}
 		bdd.grow_freely();
+		value_bits += out.size();
 		val.emplace(t, std::move(out));
-		if (bdd.wants_collect()) {
+		const bool wants_drop = value_bits > value_bits_cap;
+		if (wants_drop || bdd.wants_collect()) {
 			drop_values_read();
-			bdd.collect(each_value);
+			value_bits = 0;
+			for (const auto& e : val) value_bits += e.second.size();
+			// twice what stays, so that the walk of the terms still to
+			// come is paid once per as many bits as are then held
+			value_bits_cap = std::max(value_bits_floor, 2 * value_bits);
 		}
+		if (bdd.wants_collect()) bdd.collect(each_value);
 	}
 	const bits& r = val.at(f);
 	if (r.size() != 1) return std::nullopt;

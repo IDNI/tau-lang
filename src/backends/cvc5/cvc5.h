@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "defs.h"
+#include "global_limits.h"
 #include "utility/hashing.h"
 #include "tau_string_hash.h"
 
