@@ -874,6 +874,38 @@ std::string undecided_message(const char* what, tref normalized) {
 	return ss.str();
 }
 
+// The error of a constant left in @p normalized, a formula normalization
+// did not decide (not T, F or a constraint), whose own decision failed for
+// a reason other than an unsupported case (a missing tool, an internal
+// error, a decision that gave up): that failure is why there is no
+// verdict. Its report is merged into @p r, and the caller passes it on in
+// place of the undecided message. The comparison hooks leave the atom of
+// such a constant as it is and keep only a nested tau refusal of its
+// failure (wff_eq_cte, wff_neq_cte), so its decision is asked again here;
+// a decision that succeeded is cached by its algebra. A failure that holds
+// an unsupported case (a constant whose emptiness depends on an
+// uninterpreted constant without a condition given, a refused nested tau
+// constant) keeps the undecided message, which names a refusal. False
+// when no constant failed so.
+template <NodeType node, typename T>
+bool merge_constant_failure(tref normalized, result<T>& r) {
+	using tau = tree<node>;
+	const auto& t = tau::get(normalized);
+	if (t.equals_T() || t.equals_F()
+		|| t.find_top(is<node, tau::constraint>)) return false;
+	for (tref c : t.select_all([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+	{
+		auto zero = node::ba::is_zero(tau::get(c).get_ba_constant());
+		if (zero.has_value()
+			|| report_has_code(zero.report(), code::unsupported_operation))
+			continue;
+		(void)r.merge_take(std::move(zero));
+		return true;
+	}
+	return false;
+}
+
 // Shape-gated shortcut for is_non_temp_nso_satisfiable: a conjunction of
 // comparisons each equating/dis-equating one free `capture` variable to its
 // algebra's own zero. Existential closure distributes over such a
@@ -1022,6 +1054,8 @@ result<bool> is_non_temp_nso_satisfiable(tref n) {
 	TAU_TRY_OR(tref normalized,
 		normalize_existential_closure<node>(n),
 		code::internal_error, "non-temporal normalization failed");
+	if (merge_constant_failure<node>(normalized, r))
+		return pass_on_no_verdict(r);
 
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 
@@ -1055,6 +1089,8 @@ result<bool> is_non_temp_nso_unsat(tref n) {
 	TAU_TRY_OR(tref normalized,
 		normalize_existential_closure<node>(n),
 		code::internal_error, "non-temporal normalization failed");
+	if (merge_constant_failure<node>(normalized, r))
+		return pass_on_no_verdict(r);
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 	if (!check_decided<node>("is_non_temp_nso_unsat", normalized))
 		return r.with_error(code::solver_error,

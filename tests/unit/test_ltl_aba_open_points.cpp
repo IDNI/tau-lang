@@ -808,6 +808,39 @@ TEST_SUITE("spawn_capture failures") {
 // turns a verdict into one.
 TEST_SUITE("ltlsynt outcomes") {
 
+	// The emptiness of a tau constant is a decision of its own: with no
+	// ltlsynt, a comparison that reads the constant fails with the
+	// configuration error, as the same question at the top level does,
+	// never with UNKNOWN (the comparison hook leaves the atom undecided
+	// and keeps only a nested tau refusal of the failure).
+	TEST_CASE("a missing ltlsynt under a tau constant is the configuration "
+		"error")
+	{
+		path_stubs none({{"autfilt", "#!/bin/sh\nexit 0\n"}});
+		path_scope no_spot("/nonexistent");
+		auto r = api<node_t>::sat("{ always o131[t]:bv[1] = 1 "
+			"|| always i131[t]:bv[1] = 0 }:tau != 0");
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::not_found));
+		CHECK(text.find("configuration error: ltlsynt is neither in "
+			"spot-bin") != std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
+	// The control: with ltlsynt the same comparison is decided. Its own
+	// streams, so that no answer of the case above is reused.
+	TEST_CASE("a tau constant compared with 0 is decided with ltlsynt"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto r = api<node_t>::sat("{ always o132[t]:bv[1] = 1 "
+			"|| always i132[t]:bv[1] = 0 }:tau != 0");
+		INFO(report_text(r.report()));
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+	}
+
 	// an ltlsynt that answers UNREALIZABLE to every question, the probes
 	// tau asks before it trusts one included
 	TEST_CASE("an ltlsynt that answers the probes wrongly is not run") {
