@@ -2854,6 +2854,14 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 	// as the parse scopes it now: the check scopes nothing more
 	tref fm = tau::get(tau::cli, trefs{ rewriter::replace<node>(cmd,
 		entries) });
+	// first the time check of the command, its calls written out, as the
+	// parse checks the command typed with the entries in place
+	if (auto bound = check_spec_time_written_out<node>(fm,
+		check_spec_time<node>); !bound.has_value())
+	{
+		fail(bound);
+		return true;
+	}
 	fm = unnest_nested_always<node>(fm);
 	auto missing = missing_temp_quants<node>(fm);
 	if (missing.has_value() && !missing.value()) return false;

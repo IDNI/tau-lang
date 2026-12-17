@@ -495,7 +495,8 @@ private:
 
 	/// @brief Whether the command @p cmd (a cli_command), with each history
 	/// entry it takes as an argument standing alone (`sat %1`) written in
-	/// place of its reference, is refused by the scoping check
+	/// place of its reference, is refused by the time check
+	/// (check_spec_time_written_out) or the scoping check
 	/// (missing_temp_quants) as that command typed now would be: its calls
 	/// written out by the definitions in force now, not by those in force
 	/// when the entry was stored. Prints the refusal. Only an entry with a
