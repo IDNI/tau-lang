@@ -59,3 +59,20 @@ add_repl_test(overflow_warnings-unrealizable_warns_too
 add_repl_test(overflow_warnings-option_off
 	"set overflow-warnings off. realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]"
 	": T" FAIL_REGEX "overflow:|Error" REQUIRES bv)
+# Under bv-widening the atom is computed at 4 bits, where the complement of 7
+# is 8: the divisor is never 0 on the run, though `o3' = 0` holds at the 3
+# bits it is written in.
+add_repl_test(overflow_warnings-widened_divisor_is_not_zero
+	"realizable ((always o1[t]:bv[3] = (o2[t]:bv[3] / o3[t]:bv[3]') + {2}:bv[3]) && always (o2[t]:bv[3] = {3}:bv[3] && o3[t]:bv[3] = {7}:bv[3]))"
+	": T" FAIL_REGEX "overflow:|Error" FLAGS --bv-widening REQUIRES bv)
+# The control: the divisor is 0 on the run, at its written and its widened
+# width, and the warning stays.
+add_repl_test(overflow_warnings-widened_divisor_zero_on_the_run
+	"realizable ((always o1[t]:bv[3] = (o2[t]:bv[3] / o3[t]:bv[3]) + {2}:bv[3]) && always (o2[t]:bv[3] = {3}:bv[3] && o3[t]:bv[3] = {0}:bv[3]))"
+	"overflow: the divisor is 0, where the quotient is the maximum of its type, and a run of the specification reaches it" FLAGS --bv-widening REQUIRES bv)
+# The example is a step of a run of the specification: o2 is 3 there, as the
+# other conjunct says, not a value the case alone leaves free.
+add_repl_test(overflow_warnings-example_is_a_step_of_the_spec
+	"realizable always (o1[t]:bv[3] = o2[t]:bv[3] % o3[t]:bv[3] && o2[t]:bv[3] = {3}:bv[3])"
+	"for example[^\n]*o2\\[t\\][^,)]*= \\{ 3 \\}"
+	FAIL_REGEX "o2\\[t\\][^,)]*= \\{ [0-24-7] \\}|Error" REQUIRES bv)
