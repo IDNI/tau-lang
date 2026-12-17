@@ -1745,14 +1745,13 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 template <NodeType node>
 using untyped_heads = subtree_unordered_map<node, tref>;
 
-// @p head untyped, from @p untyped when it was untyped before
+// @p head untyped as definitions::add and def_rr_cmd untype a head
+// (untyped_definition_head), from @p untyped when it was untyped before
 template <NodeType node>
 static tref untyped_head(tref head, untyped_heads<node>& untyped) {
-	using tau = tree<node>;
 	if (auto it = untyped.find(head); it != untyped.end())
 		return it->second;
-	auto do_untype = [](tref n) { return tau::untype(n); };
-	const tref key = pre_order<node>(head).apply_unique(do_untype);
+	const tref key = untyped_definition_head<node>(head);
 	untyped.emplace(head, key);
 	return key;
 }
