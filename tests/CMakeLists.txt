@@ -140,6 +140,12 @@ option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 # runs once. test_ltl_aba: the second test starts at "smaller tables never
 # change the verdict", which takes over half of the suite's release time.
 set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-)
+# test_integration-far_fixed_steps: the closed forms (1-5), the near
+# counterexamples over sbf (6) and over bv (7, in a pack with bv), and the
+# grid and the walk (8 on). A release run took 53 s for the first five, 32 s
+# and 91 s for the next two, and reached the TIMEOUT of 180 s in the grid as
+# one test.
+set(TAU_TEST_SHARDS_test_integration-far_fixed_steps 1-5 6-6 7-7 8-)
 # test_bv_overflow_oracle: one test per doctest case (the parts of the
 # oracle), each well inside the default timeout.
 set(TAU_TEST_SHARDS_test_bv_overflow_oracle

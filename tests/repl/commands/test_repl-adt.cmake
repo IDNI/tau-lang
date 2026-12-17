@@ -932,10 +932,15 @@ add_repl_test(adt-short_quantifier_chain_keeps_answer
 # from its first name down, one level per type. The chain is as long as the
 # user writes it, so the resolution must not take a native stack frame per
 # type: 40000 types used to end the process with a segmentation fault instead
-# of an answer. The types go in on one line through stdin, as the line is
+# of an answer. The registry of 40000 types is resolved in test_adt_types ("a
+# long alias chain declared in reverse resolves to its base"): through the
+# REPL each declaration is a command of its own, read and typed with the
+# types declared before it, which takes the session a minute and more per
+# thousand types in an unoptimized build. Here a chain of 400 is declared
+# and asked in one session. The types go in on one line through stdin, as the line is
 # longer than an argument of a command.
 add_raw_repl_test(adt-alias_chain_declared_in_reverse_answers
-	"{ i=0; while [ $i -lt 40000 ]; do printf 'type t%d = t%d. ' $i $((i + 1)); i=$((i + 1)); done; printf 'type t40000 = sbf. sat ex x:t0 (x = 0)\\nq\\n'; } | ${TAU_RUN} -X 2>&1"
+	"{ i=0; while [ $i -lt 400 ]; do printf 'type t%d = t%d. ' $i $((i + 1)); i=$((i + 1)); done; printf 'type t400 = sbf. sat ex x:t0 (x = 0)\\nq\\n'; } | ${TAU_RUN} -X 2>&1"
 	"%1: T" TIMEOUT 300
 	FAIL_REGEX "Error|UNKNOWN|%1: F|Segmentation|Aborted")
 # The same chain, short: the answer is the same.
