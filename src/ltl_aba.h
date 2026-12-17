@@ -717,15 +717,25 @@ static result<bool> aba_feasible_dispatch(tref fm, bool pure_input,
 	bool has_input);
 
 /**
- * @brief Multi-state Mealy strategy -> always(phi) with one-hot auxiliary
- * state bits `o__ltl_ms<i>__` (see the block comment at the definition).
+ * @brief Multi-state Mealy strategy -> always(phi) with auxiliary state
+ * bits `o__ltl_ms<i>__` that hold the state in binary, ceil(log2 k) of them
+ * for k states (mealy_state_bits; see the block comment at the definition).
  * @tparam node Tree node type.
  * @param sol Strategy solution to encode.
+ * @param max_depth The most nodes from the root to a leaf of the encoding,
+ * before and after its normalization (see @ref ltl_executable_max_depth).
+ * @param max_width The most operands of one conjunction or disjunction of
+ * the encoding, before and after its normalization (see
+ * @ref ltl_executable_max_width).
  * @return The safety formula `always(phi)`; an error for an edge to a state
- * the automaton does not have, or a body that does not normalize.
+ * the automaton does not have, a body that does not normalize, or an
+ * encoding deeper or wider than those bounds (code::out_of_range, with the
+ * reason in @ref ltl_strategy_not_executable).
  */
 template <NodeType node>
-static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol);
+static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
+	size_t max_depth = ltl_executable_max_depth,
+	size_t max_width = ltl_executable_max_width);
 
 /**
  * @brief Fixed-time constraints for the warm-up steps of a multi-state Mealy
@@ -736,10 +746,14 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol);
  * initial state before step 0 and take one transition per step there.
  * @tparam node Tree node type.
  * @param sol Strategy solution being encoded.
- * @param sv Names of the one-hot state-bit streams.
+ * @param sv Names of the state-bit streams, mealy_state_bits(k) for the k
+ * states of @p sol.
  * @param warmup Number of steps before the G body is enforced.
  * @return The conjunction of the per-step constraints, or nullptr when the
- * initial state is out of range.
+ * initial state is out of range; an error (code::invalid_argument) when @p sv
+ * is not as many bits as the code of k states needs, and (code::out_of_range)
+ * when a constraint is deeper than @ref ltl_executable_max_depth or wider
+ * than @ref ltl_executable_max_width.
  */
 template <NodeType node>
 static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
@@ -762,7 +776,7 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  *   - Single-state Mealy strategies: extract the self-loop output constraint,
  *     wrap in always().
  *   - Multi-state Mealy strategies: encoded as a safety formula with auxiliary
- *     one-hot state bits `o__ltl_ms<i>__` per `encode_mealy_as_safety`.
+ *     binary state bits `o__ltl_ms<i>__` per `encode_mealy_as_safety`.
  *
  * The interpreter caches the solution to introspect the Mealy state at
  * runtime.

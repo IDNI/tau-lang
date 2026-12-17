@@ -1631,12 +1631,22 @@ result<tref> ltl_constants_condition(tref fm) {
 // For a k-state Mealy machine, encodes the strategy as
 // an always(phi) formula with lookback 1.
 //
-// Approach: introduce k auxiliary outputs of the Boolean carrier type,
-// o__ltl_ms0__, o__ltl_ms1__, ..., o__ltl_ms{k-1}__, representing the
-// automaton state in a one-hot encoding.  The always-formula encodes:
-//   (a) one-hot constraint: exactly one state bit is true at every step,
-//   (b) transition relation: if si[t-1]=1 and the edge guard holds, then
-//       s_{dst}[t]=1 and the data atoms satisfy the guard's output conditions.
+// Approach: introduce m = ceil(log2 k) auxiliary outputs of the Boolean
+// carrier type, o__ltl_ms0__, ..., o__ltl_ms{m-1}__ (mealy_state_bits), that
+// hold the automaton state in binary: state s holds at a step when each bit
+// i is the carrier's one exactly where bit i of s is 1 (mealy_state_is). A
+// bit that is not the one reads as 0, whatever other value of the carrier
+// it holds, so every step names exactly one code, and distinct states have
+// distinct codes: at most one state holds by construction. The
+// always-formula encodes:
+//   (a) a valid code: the code is below k (mealy_valid_state), so exactly
+//       one state holds at every step,
+//   (b) transition relation: if the code at t-1 is s and the edge guard
+//       holds, then the code at t is dst and the data atoms satisfy the
+//       guard's output conditions.
+// Readers of the bits: current_state() of the interpreter decodes them, and
+// the interpreter's warm-up (encode_mealy_warmup) names them through
+// mealy_state_bits; every other reader only knows them by their prefix.
 //
 // encode_mealy_warmup pins the steps before the G body applies to the
 // initial state.
@@ -1658,22 +1668,217 @@ static tref build_state_bit_eq(const std::string& name, int shift, bool set)
 					 : build_bf_f_type<node>(tid));
 }
 
-// Exactly one of the state bits `sv` is set at the current step.
+// The conjunction (@p conj) or disjunction of @p fms as a balanced tree, T or
+// F when there are none: its depth grows with the logarithm of their number.
+// A left fold of the k(k-1)/2 exclusions of a one-hot constraint was that
+// many levels deep, and the recursive walks of the normalizer overflowed the
+// stack on it (the self-check of a 145-state strategy ended with SIGSEGV).
 template <NodeType node>
-static tref mealy_one_hot(const std::vector<std::string>& sv) {
+static tref build_balanced(std::vector<tref> fms, bool conj) {
 	using tau = tree<node>;
-	const size_t k = sv.size();
-	tref at_least = tau::_F();
-	for (size_t i = 0; i < k; ++i)
-		at_least = tau::build_wff_or(at_least, build_state_bit_eq<node>(sv[i], 0, true));
-	tref at_most = tau::_T();
-	for (size_t i = 0; i < k; ++i)
-		for (size_t j = i + 1; j < k; ++j)
-			at_most = tau::build_wff_and(at_most,
-			    tau::build_wff_neg(
-			        tau::build_wff_and(build_state_bit_eq<node>(sv[i], 0, true),
-			                          build_state_bit_eq<node>(sv[j], 0, true))));
-	return tau::build_wff_and(at_least, at_most);
+	if (fms.empty()) return conj ? tau::_T() : tau::_F();
+	while (fms.size() > 1) {
+		std::vector<tref> next;
+		next.reserve((fms.size() + 1) / 2);
+		for (size_t i = 0; i + 1 < fms.size(); i += 2)
+			next.push_back(conj ? tau::build_wff_and(fms[i], fms[i + 1])
+				: tau::build_wff_or(fms[i], fms[i + 1]));
+		if (fms.size() % 2) next.push_back(fms.back());
+		fms = std::move(next);
+	}
+	return fms.front();
+}
+
+// The depth of @p fm in levels of the tree, or cap + 1 when it is deeper.
+// Each distinct node is measured once, bottom up, with an explicit stack: a
+// deep formula costs no recursion.
+template <NodeType node>
+static size_t formula_depth_upto(tref fm, size_t cap) {
+	using tau = tree<node>;
+	std::unordered_map<tref, size_t> height;
+	std::vector<std::pair<tref, bool>> todo{ { fm, false } };
+	while (!todo.empty()) {
+		auto [n, expanded] = todo.back();
+		todo.pop_back();
+		if (height.contains(n)) continue;
+		const auto& t = tau::get(n);
+		if (!expanded) {
+			todo.emplace_back(n, true);
+			for (tref c : t.children())
+				if (!height.contains(c)) todo.emplace_back(c, false);
+			continue;
+		}
+		size_t h = 0;
+		for (tref c : t.children()) h = std::max(h, height[c]);
+		if (h + 1 > cap) return cap + 1;
+		height.emplace(n, h + 1);
+	}
+	return height[fm];
+}
+
+// The most operands of one conjunction or disjunction of @p fm, counted
+// through nested ones of the same kind (`a && (b && c)` has three), or
+// cap + 1 when one has more. The normalizer folds the operands of one into a
+// chain as deep as their number. Each distinct node is measured once,
+// bottom up, with an explicit stack.
+template <NodeType node>
+static size_t widest_junction_upto(tref fm, size_t cap) {
+	using tau = tree<node>;
+	// 1 for a conjunction, 2 for a disjunction, 0 for anything else
+	auto kind = [](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.has_child()) return 0;
+		return t.child_is(tau::wff_and) ? 1
+			: t.child_is(tau::wff_or) ? 2 : 0;
+	};
+	std::unordered_map<tref, size_t> width;
+	std::vector<std::pair<tref, bool>> todo{ { fm, false } };
+	size_t widest = 0;
+	while (!todo.empty()) {
+		auto [n, expanded] = todo.back();
+		todo.pop_back();
+		if (width.contains(n)) continue;
+		const auto& t = tau::get(n);
+		if (!expanded) {
+			todo.emplace_back(n, true);
+			for (tref c : t.children())
+				if (!width.contains(c)) todo.emplace_back(c, false);
+			continue;
+		}
+		size_t w = 1;
+		if (const int k = kind(n)) {
+			w = 0;
+			for (tref c : t[0].children())
+				w += kind(c) == k ? width[c] : 1;
+		}
+		if (w > cap) return cap + 1;
+		width.emplace(n, w);
+		widest = std::max(widest, w);
+	}
+	return widest;
+}
+
+// Whether @p fm, a part @p what of the encoding of a strategy of @p states
+// states, is refused for execution: deeper than @p max_depth nodes, or with
+// a conjunction or disjunction of more than @p max_width operands
+// (ltl_executable_max_depth, ltl_executable_max_width). Measured without
+// recursion, before anything that recurses walks it: the normalizer's
+// intermediates cannot be measured from here, so the width of its input is
+// bounded too. A refusal leaves its reason in ltl_strategy_not_executable.
+template <NodeType node>
+static bool strategy_formula_refused(tref fm, size_t states,
+	size_t max_depth, size_t max_width, const char* what)
+{
+	const size_t d = formula_depth_upto<node>(fm, max_depth);
+	const size_t w = d > max_depth ? 0
+		: widest_junction_upto<node>(fm, max_width);
+	if (d <= max_depth && w <= max_width) return false;
+	ltl_strategy_not_executable = "the strategy of "
+		+ std::to_string(states) + (states == 1 ? " state" : " states")
+		+ " encodes into a formula "
+		+ (d > max_depth ? "more than " + std::to_string(max_depth)
+				+ " nodes deep "
+			: "with a conjunction or disjunction of more than "
+				+ std::to_string(max_width) + " operands ") + what;
+	LOG_DEBUG << "Strategy not executed: " << ltl_strategy_not_executable;
+	return true;
+}
+
+// What ends the message of every refusal of strategy_formula_refused, by
+// which strategy_refusal_in finds one in a report.
+inline constexpr std::string_view strategy_too_large_marker
+	= "; it is too large to execute";
+
+// The message of a strategy encoding refused by strategy_formula_refused.
+inline std::string strategy_too_large_message() {
+	return ltl_strategy_not_executable
+		+ std::string(strategy_too_large_marker);
+}
+
+// Why a strategy encoding of the build or step that @p rep reports was
+// refused for its size: the text of the latest error of code out_of_range
+// that ends with strategy_too_large_marker, from "the strategy of" up to the
+// marker; empty when there is none. Read from the report itself, so the
+// refusal of an encoding that a later one replaced, or of another build,
+// is never taken for this one.
+inline std::string strategy_refusal_in(const report& rep) {
+	const auto& ns = rep.nodes();
+	for (size_t k = ns.size(); k-- > 0; ) {
+		if (ns[k].tag != code::out_of_range) continue;
+		std::string text = rep.format_message(k);
+		const size_t end = text.find(strategy_too_large_marker);
+		if (end == std::string::npos) continue;
+		text.resize(end);
+		if (const size_t from = text.find("the strategy of ");
+			from != std::string::npos) text.erase(0, from);
+		return text;
+	}
+	return {};
+}
+
+// The number of state bits of a strategy of @p k states: the least m with
+// 2^m >= k, and at least one.
+inline size_t mealy_state_bit_count(size_t k) {
+	size_t m = 1;
+	while (m < 64 && (size_t{1} << m) < k) ++m;
+	return m;
+}
+
+// The names of the state bits of a strategy of @p k states, bit 0 first.
+// Prefixed "ms" (Mealy state), apart from the compile-away S-operator
+// variables (o__ltl_sN__).
+inline std::vector<std::string> mealy_state_bits(size_t k) {
+	std::vector<std::string> sv;
+	const size_t m = mealy_state_bit_count(k);
+	sv.reserve(m);
+	for (size_t i = 0; i < m; ++i)
+		sv.push_back("o__ltl_ms" + std::to_string(i) + "__");
+	return sv;
+}
+
+// Bit i of the code at @p shift is @p one: the bit is the carrier's one, or
+// it is not. Not `= 0`: in a carrier of more than two elements a value can
+// be neither, and the code must name a state for every value of the bits.
+template <NodeType node>
+static tref mealy_state_literal(const std::string& name, int shift, bool one)
+{
+	using tau = tree<node>;
+	tref is_one = build_state_bit_eq<node>(name, shift, true);
+	return one ? is_one : tau::build_wff_neg(is_one);
+}
+
+// The code of the state bits @p sv at @p shift is @p s (which has no bit at
+// or above sv.size()): a balanced conjunction of one literal per bit.
+template <NodeType node>
+static tref mealy_state_is(const std::vector<std::string>& sv, size_t s,
+	int shift)
+{
+	std::vector<tref> lits;
+	lits.reserve(sv.size());
+	for (size_t i = 0; i < sv.size(); ++i)
+		lits.push_back(mealy_state_literal<node>(sv[i], shift,
+			i < 64 && ((s >> i) & 1)));
+	return build_balanced<node>(std::move(lits), true);
+}
+
+// The code of the state bits @p sv at the current step is below @p k, so it
+// names one of the k states; T when every code does (k = 2^sv.size()). From
+// the lowest bit up, lt_i says that bits 0..i of the code are below bits
+// 0..i of k: where bit i of k is 1, lt_i = (bit i is 0) || lt_{i-1}; where
+// it is 0, lt_i = (bit i is 0) && lt_{i-1}; lt_{-1} = F. The formula is
+// linear in the number of bits, which is the logarithm of k.
+template <NodeType node>
+static tref mealy_valid_state(const std::vector<std::string>& sv, size_t k) {
+	using tau = tree<node>;
+	const size_t m = sv.size();
+	if (m >= 64 || k >= (size_t{1} << m)) return tau::_T();
+	tref lt = nullptr;   // F
+	for (size_t i = 0; i < m; ++i) {
+		tref zero = mealy_state_literal<node>(sv[i], 0, false);
+		if ((k >> i) & 1) lt = lt ? tau::build_wff_or(zero, lt) : zero;
+		else if (lt) lt = tau::build_wff_and(zero, lt);
+	}
+	return lt ? lt : tau::_F();
 }
 
 // The data atoms over an output that every edge of `sol` implies, with the
@@ -1721,21 +1926,19 @@ static result<std::vector<std::pair<tref, bool>>>
 
 /** @internal @copydoc encode_mealy_as_safety @endinternal */
 template <NodeType node>
-static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol)
+static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
+	size_t max_depth, size_t max_width)
 {
 	using tau = tree<node>;
 	result<tref> r;
 	const auto& aut = sol.aut;
 	const size_t k = aut.num_states;
 
-	// Auxiliary output state variable names. Use "ms" (Mealy-state) prefix to
-	// avoid collision with compile-away S-operator variables (o__ltl_sN__).
-	std::vector<std::string> sv;
-	for (size_t i = 0; i < k; ++i)
-		sv.push_back("o__ltl_ms" + std::to_string(i) + "__");
+	// The state bits, which hold the state in binary
+	const std::vector<std::string> sv = mealy_state_bits(k);
 
-	// ── (a) One-hot constraint at the current step ────────────────────────
-	tref one_hot = mealy_one_hot<node>(sv);
+	// ── (a) A valid state code at the current step ────────────────────────
+	tref valid = mealy_valid_state<node>(sv, k);
 
 	// An output atom every edge asserts with one polarity is a conjunct of
 	// its own: G(c ∧ E') ≡ E, since one rule fires at every step. Left in
@@ -1756,12 +1959,29 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol)
 
 	// ── (b) Transition rules with lookback-1 ──────────────────────────────
 	// For each source state s:
-	//   si[t-1]=1  →  ∨_edges_from_s (guard_formula ∧ s_{dst}[t]=1)
-	tref trans = tau::_T();
-	for (size_t s = 0; s < aut.edges.size(); ++s) {
-		tref prev_s = build_state_bit_eq<node>(sv[s], -1, true);
-		tref edges_disj = tau::_F();
-		for (const auto& e : aut.edges[s]) {
+	//   code[t-1] = s  →  ∨_edges_from_s (guard_formula ∧ code[t] = dst)
+	// The edges of a state and the rules of the states are joined as
+	// balanced trees. A state without an entry in the edges has no edges;
+	// entries past the k states name no state and are never reached (every
+	// edge and the initial state are below k), so they are not encoded.
+	ltl_strategy_not_executable.clear();
+	auto refused = [&](tref fm, const char* what) {
+		return strategy_formula_refused<node>(fm, k, max_depth, max_width,
+			what);
+	};
+	auto too_large = [&] {
+		// the message names the bound that was met
+		return r.with_error(code::out_of_range,
+			strategy_too_large_message());
+	};
+	static const std::vector<hoa_edge> no_edges;
+	std::vector<tref> rules;
+	rules.reserve(k);
+	for (size_t s = 0; s < k; ++s) {
+		const auto& edges = s < aut.edges.size() ? aut.edges[s] : no_edges;
+		tref prev_s = mealy_state_is<node>(sv, s, -1);
+		std::vector<tref> edge_fms;
+		for (const auto& e : edges) {
 			if (e.dst >= k)
 				return r.with_error(code::out_of_range, std::string(
 					"the strategy automaton has an edge to state ")
@@ -1770,38 +1990,46 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol)
 					{{label::actual, e.dst}, {label::limit, k}});
 			TAU_TRY(tref guard_fm, guard_to_aba<node>(
 			    e.guard_label, aut.aps, sol.atoms));
+			// measured before the replacement walks it
+			if (refused(guard_fm, "in the guard of an edge"))
+				return too_large();
 			if (!hoisted.empty())
 				guard_fm = rewriter::replace<node>(guard_fm, hoisted);
-			tref next_d = build_state_bit_eq<node>(
-				sv[e.dst], 0, true);
-			edges_disj = tau::build_wff_or(edges_disj,
-			    tau::build_wff_and(guard_fm, next_d));
+			tref next_d = mealy_state_is<node>(sv, e.dst, 0);
+			edge_fms.push_back(tau::build_wff_and(guard_fm, next_d));
 		}
-		if (!aut.edges[s].empty()) {
-			tref rule = tau::build_wff_or(
-			    tau::build_wff_neg(prev_s), edges_disj);
-			trans = tau::build_wff_and(trans, rule);
+		if (!edges.empty()) {
+			rules.push_back(tau::build_wff_or(tau::build_wff_neg(prev_s),
+				build_balanced<node>(std::move(edge_fms), false)));
 		} else {
 			// A state without outgoing edges (possible only
 			// from a truncated HOA -- ltlsynt Mealy machines are
 			// input-complete) must be forbidden as a predecessor,
 			// not left unconstrained.
-			trans = tau::build_wff_and(trans,
-			    tau::build_wff_neg(prev_s));
+			rules.push_back(tau::build_wff_neg(prev_s));
 		}
 	}
+	tref trans = build_balanced<node>(std::move(rules), true);
 
-	TAU_TRY(tref body, normalize_non_temp<node>(tau::build_wff_and(kept,
-		tau::build_wff_and(one_hot, trans))));
-	LOG_DEBUG << "Strategy of " << k << " states encoded with one-hot "
-		"state bits, always body: " << LOG_FM(body);
+	// The normalizer and the interpreter walk the encoding recursively:
+	// one too large for them (ltl_executable_max_depth,
+	// ltl_executable_max_width) is refused with
+	// its size, before the normalizer runs and after it.
+	tref encoded = tau::build_wff_and(kept, tau::build_wff_and(valid,
+		trans));
+	if (refused(encoded, "before its normalization")) return too_large();
+	TAU_TRY(tref body, normalize_non_temp<node>(encoded));
+	if (refused(body, "after its normalization")) return too_large();
+	LOG_DEBUG << "Strategy of " << k << " states encoded with "
+		<< sv.size() << " binary state bits, always body: " << LOG_FM(body);
 	return r.with_value(tau::build_wff_always(body));
 }
 
 // Fixed-time constraints for the steps 0 .. warmup-1, which run before the
 // interpreter enforces the G body of encode_mealy_as_safety: the machine is
 // in its initial state before step 0 and takes exactly one transition per
-// step, so sv[·][t] is the state after step t, as in the G body. A guard
+// step, so the code of sv at t is the state after step t, as in the G body.
+// sv names the state bits of the strategy (mealy_state_bits). A guard
 // literal over an atom that would read a negative time is dropped (the
 // strategy's choice cannot depend on it at that step): for the cube and DNF
 // labels ltlsynt emits that is the existential projection of the guard.
@@ -1814,47 +2042,83 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
 	using tau = tree<node>;
 	result<tref> r;
 	const auto& aut = sol.aut;
-	const size_t k = sv.size();
+	const size_t k = aut.num_states;
 	const size_t init_s = aut.initial_state;
 	if (init_s >= k) return r.with_value(nullptr);
+	// the code of k states needs mealy_state_bit_count(k) bits: fewer
+	// would name two states by one code, which no run may rely on
+	if (sv.size() != mealy_state_bit_count(k))
+		return r.with_error(code::invalid_argument, "the warm-up of a "
+			"strategy of " + std::to_string(k) + " states needs "
+			+ std::to_string(mealy_state_bit_count(k))
+			+ " state bits, and is given " + std::to_string(sv.size()));
 	auto at = [](tref fm, int_t t) -> result<tref> {
 		auto io = tau::get(fm).select_top(is_child<node, tau::io_var>);
 		return fm_at_time_point<node>(fm, io, t);
 	};
-	const tref one_hot = mealy_one_hot<node>(sv);
-	tref all = tau::_T();
+	// Measured as the encoding is (strategy_formula_refused): a guard as
+	// it is decoded, and each step before the shift to its time walks it.
+	ltl_strategy_not_executable.clear();
+	auto refused = [&](tref fm, const char* what) {
+		return strategy_formula_refused<node>(fm, k,
+			ltl_executable_max_depth, ltl_executable_max_width, what);
+	};
+	auto too_large = [&] {
+		return r.with_error(code::out_of_range,
+			strategy_too_large_message());
+	};
+	const tref valid = mealy_valid_state<node>(sv, k);
+	static const std::vector<hoa_edge> no_edges;
+	std::vector<tref> steps;
 	for (int_t t = 0; t < std::max<int_t>(warmup, 1); ++t) {
 		std::vector<std::pair<tref, std::string>> atoms_t;
 		for (const auto& a : sol.atoms)
 			if (max_atom_lookback<node>({a}) <= t) atoms_t.push_back(a);
+		// the edges from s, joined as a balanced tree; null for a guard
+		// too large (its reason is in ltl_strategy_not_executable)
 		auto edges_from = [&](size_t s) -> result<tref> {
 			result<tref> r;
-			tref d = tau::_F();
-			for (const auto& e : aut.edges[s]) {
+			std::vector<tref> d;
+			for (const auto& e : s < aut.edges.size() ? aut.edges[s]
+				: no_edges)
+			{
 				if (e.dst >= k) continue;
 				TAU_TRY(tref g, guard_to_aba<node>(
 					e.guard_label, aut.aps, atoms_t));
+				if (refused(g, "in the guard of an edge of a "
+					"warm-up step")) return r.with_value(nullptr);
 				// e.dst was range-checked against k just above.
-				d = tau::build_wff_or(d, tau::build_wff_and(g,
-					build_state_bit_eq<node>(
-						sv[e.dst], 0, true)));
+				d.push_back(tau::build_wff_and(g,
+					mealy_state_is<node>(sv, e.dst, 0)));
 			}
-			return r.with_value(d);
+			return r.with_value(build_balanced<node>(std::move(d),
+				false));
 		};
 		tref step = tau::_T();
 		// init_s was range-checked against k before the loop.
 		if (t == 0) {
 			TAU_TRY(step, edges_from(init_s));
-		} else for (size_t s = 0; s < sv.size(); ++s) {
-			TAU_TRY(tref from_s, edges_from(s));
-			step = tau::build_wff_and(step, tau::build_wff_or(
-				tau::build_wff_neg(
-					build_state_bit_eq<node>(sv[s], -1, true)),
-				from_s));
+			if (!step) return too_large();
+		} else {
+			std::vector<tref> rules;
+			rules.reserve(k);
+			for (size_t s = 0; s < k; ++s) {
+				TAU_TRY(tref from_s, edges_from(s));
+				if (!from_s) return too_large();
+				rules.push_back(tau::build_wff_or(
+					tau::build_wff_neg(mealy_state_is<node>(
+						sv, s, -1)),
+					from_s));
+			}
+			step = build_balanced<node>(std::move(rules), true);
 		}
-		TAU_TRY(tref at_t, at(tau::build_wff_and(step, one_hot), t));
-		all = tau::build_wff_and(all, at_t);
+		tref step_fm = tau::build_wff_and(step, valid);
+		if (refused(step_fm, "in a warm-up step")) return too_large();
+		TAU_TRY(tref at_t, at(step_fm, t));
+		steps.push_back(at_t);
 	}
+	tref all = build_balanced<node>(std::move(steps), true);
+	if (refused(all, "in its warm-up steps")) return too_large();
 	return r.with_value(all);
 }
 
@@ -2092,7 +2356,7 @@ ltl_strategy_as_safety_formula(tref fm,
 
 	if (aut.num_states > 1) {
 		LOG_DEBUG << "Multi-state strategy (" << aut.num_states
-			<< " states): encoding it with auxiliary one-hot state bits";
+			<< " states): encoding it with auxiliary binary state bits";
 		TAU_TRY(tref encoded, encode_mealy_as_safety<node>(sol));
 		return r.with_value(full_t{ encoded, std::move(sol), {} });
 	}
@@ -2113,14 +2377,33 @@ ltl_strategy_as_safety_formula(tref fm,
 	}
 
 	// Build the disjunction of ABA guard formulas over all edges from state 0.
-	tref combined = tau::_F();
+	// The same bound as for a multi-state strategy
+	// (strategy_formula_refused): a guard, the disjunction of the guards
+	// (joined as a balanced tree) and its normal form are measured before
+	// anything walks them.
+	ltl_strategy_not_executable.clear();
+	auto refused = [&](tref f, const char* what) {
+		return strategy_formula_refused<node>(f, 1,
+			ltl_executable_max_depth, ltl_executable_max_width, what);
+	};
+	auto too_large = [&] {
+		return r.with_error(code::out_of_range,
+			strategy_too_large_message());
+	};
+	std::vector<tref> guards;
+	guards.reserve(aut.edges[0].size());
 	for (const auto& e : aut.edges[0]) {
 		TAU_TRY(tref guard_fm, guard_to_aba<node>(
 			e.guard_label, aut.aps, sol.atoms));
+		if (refused(guard_fm, "in the guard of an edge"))
+			return too_large();
 		TAU_TRY(tref norm_guard, normalize_non_temp<node>(guard_fm));
-		combined = tau::build_wff_or(combined, norm_guard);
+		guards.push_back(norm_guard);
 	}
+	tref combined = build_balanced<node>(std::move(guards), false);
+	if (refused(combined, "before its normalization")) return too_large();
 	TAU_TRY(tref simplified, normalize_non_temp<node>(combined));
+	if (refused(simplified, "after its normalization")) return too_large();
 	LOG_DEBUG << "Single-state strategy: its self-loop guards give the "
 		"always body " << LOG_FM(simplified);
 	return r.with_value(full_t{ tau::build_wff_always(simplified),

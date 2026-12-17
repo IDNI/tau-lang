@@ -645,11 +645,13 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Two states with the same identifier are equivalent for value-function
 	/// lookup and audit-log purposes. A step provider that plays a strategy
 	/// reports its own state. Otherwise, when `cached_solution` holds a
-	/// multi-state strategy, this is the index `i` whose one-hot bit
-	/// `o__ltl_ms<i>__` is set in `memory` at the last committed step (the
-	/// automaton's initial state before the first step or when no bit is
-	/// set). For single-state Mealy or pure-safety specs it is 0.
-	/// @return The state; an error when a bit's value cannot be decided.
+	/// multi-state strategy, this is the state whose code the binary state
+	/// bits `o__ltl_ms<i>__` (bit i of the code, mealy_state_bits) hold in
+	/// `memory` at the last committed step (the automaton's initial state
+	/// before the first step or when a bit has no value there). For
+	/// single-state Mealy or pure-safety specs it is 0.
+	/// @return The state; an error when a bit's value cannot be decided or
+	/// the bits name no state.
 	result<size_t> current_state() const;
 
 	/// @brief Whether pointwise-revising the running spec by @p psi would
@@ -918,8 +920,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	///
 	/// When present, downstream code can:
 	///   - read sol.aut to introspect the Mealy strategy (states, edges),
-	///   - correlate the runtime Mealy state with the auxiliary one-hot bits
-	///     `o__ltl_ms<i>__` in `memory` (per `encode_mealy_as_safety`),
+	///   - correlate the runtime Mealy state with the auxiliary binary state
+	///     bits `o__ltl_ms<i>__` in `memory` (per `encode_mealy_as_safety`),
 	///   - emit DOT visualisations, extract boundary traces, etc. — without
 	///     re-running synthesis.
 	std::optional<ltl_aba_solution<node>> cached_solution;
@@ -1042,7 +1044,7 @@ private:
 	void maybe_gc(const assignment<node>* pin = nullptr);
 
 	/// Shared memory pre-population for auxiliary state bits (the Mealy
-	/// one-hot bits and the LA-N3 inner-S anchors): for each (name → bit)
+	/// state bits and the LA-N3 inner-S anchors): for each (name → bit)
 	/// entry whose `name[t-1]` lookback occurs in `ubt_ctn`, emplace
 	/// memory[name[t = formula_time_point - 1]] := the Boolean carrier's
 	/// true (bit 1) or false (bit 0). No-op when `formula_time_point` is 0

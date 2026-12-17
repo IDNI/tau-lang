@@ -1839,9 +1839,12 @@ opts the codegen test suite into a minutes-long real `cmake` build.
 that the data game does not decide,
 `ltl_to_safety_formula_full` converts the winning Mealy strategy to an executable
 `G(φ)` formula.  Single-state strategies (common for F, G(F), R, W) use the
-self-loop guard directly.  Multi-state strategies are encoded using one-hot
-auxiliary output bitvector variables (`o__ltl_ms0__`, `o__ltl_ms1__`, …) and
-work for any number of states.
+self-loop guard directly.  Multi-state strategies are encoded using auxiliary
+output variables (`o__ltl_ms0__`, `o__ltl_ms1__`, …) that hold the state in
+binary, ⌈log₂ k⌉ of them for k states.  An encoding deeper than 2048 tree
+nodes, or with a conjunction or disjunction of more than 1024 operands, is
+refused with an error that names its size rather than risk the stack; the
+self-check of a realizable verdict then says that it did not run.
 
 ### Operator precedence
 
