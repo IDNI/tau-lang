@@ -984,9 +984,11 @@ refers to the previous input and `o1[t+1]` to the next output, so
 forward reference is rewritten into lookbacks when the formula is read: each
 top-level clause is read k steps later, k its furthest forward reference, so
 `G(o1[t+1] = i1[t])` is `G(o1[t] = i1[t-1])`, and its time constraints move
-with it (`[t >= 2]` becomes `[t >= 3]`). The `always` clauses whose bodies
-have no temporal operator, which share one start (see
-[Lookback initialization](#lookback-initialization)), move together. Because
+with it (`[t >= 2]` becomes `[t >= 3]`). The top-level `always` clauses,
+which share one start (see
+[Lookback initialization](#lookback-initialization)), move together, also
+one with a temporal operator in its body when the formula has a future
+operator. Because
 a clause starts at its deepest lookback, the rewrite keeps its meaning, also
 under `U`, `R` and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U
 (o1[t] = 1)` read from step 1. A clause that reads nothing at `t` or before
@@ -996,7 +998,8 @@ to the steps it read before the rewrite: the steps the delay adds stand for
 steps before step 0, where `S` finds no witness and `T` asks nothing, so
 `G((o1[t+1] = 1) S (o2[t] = 1))` is `G((o1[t] = 1) S (o2[t-1] = 1 && [t >=
 1]))` read from step 1. A formula without a future operator holds at every
-step, and each of its conjuncts with `S` or `T` is such a clause:
+step, and each of its conjuncts with `S` or `T` is such a clause, read from
+its own lookback, not with the other conjuncts:
 `(o1[t+1] = 1) S (o2[t+1] = 1)` is `G((o1[t] = 1) S (o2[t] = 1 && [t >=
 1]))` read from step 1. Such a clause under `E` or `A`, whose path is read
 from step 0, is refused. On finite traces a forward reference is not
@@ -1010,11 +1013,10 @@ and a definition is read under the semantics of the command that calls it.
 A formula stored in the history keeps the reading of the line that stored
 it. A formula that calls a
 definition is read with the call expanded, so the clause and the
-definition move together; in a specification read whole, such as a file or
-a string given to the API, too, when one of its definitions reads ahead.
-There a clause of a formula that calls a definition is refused when, read
-with the definitions it calls, it reads ahead and has `S` or `T`, unless the
-formula is one `always` statement with no other temporal statement in it.
+definition move together, and is read as the same formula written in place:
+a future operator that the call brings in makes the conjuncts beside it
+`always` clauses that move with the `always` part. In a specification read
+whole, such as a file or a string given to the API, too.
 The result of a command that rewrites a formula, such as `normalize` or `dnf`,
 is the rewritten formula. A forward reference in the offsets of a recurrence
 relation is refused.
@@ -3580,13 +3582,29 @@ give T), the enumeration decides as before, and when they do, it stops with
 an error that names it. A call a rule makes may have several indexes that
 move with the step: with `g[0,m](Y) := Y = 0` and `g[n,m](Y) := !g[m,n-1](Y)`,
 `f[n](Y) := g[n,n](Y)` reads `g[n,n-1](Y)`, which reads `g[n-1,n-1](Y)`, and
-`normalize f(Y)` gives `Y = 0`. One shape is not supported yet and stops with
-an error that names the call: a relation that selects its rule by its
-arguments called with an argument that holds a call whose index moves with
-the step. The calls the enumeration follows are bounded by the `time-limit`
-and the `memory-limit` of the command, as its steps are: a recurrence whose
-calls reach back to ever more values, such as `g[n,m] := g[n,m-1]` read at
-`g[n,n]`, runs until one of them is reached.
+`normalize f(Y)` gives `Y = 0`. A relation that selects its rule by its
+arguments may be called with an argument that holds a call whose index moves
+with the step: the rule it selects reads that call as the rules leave it. With
+`h[n](x:tau):tau := 0` (and initial conditions of `h` at 1) and
+`g[n](0:tau) := T`, `g[n](x:tau) := F`, the call `g[n](h[n-2](x):tau)` is T
+from the index at which `h[n-2]` is 0, and with `j(z[4](0:sbf)) := T` and
+`j(z[t](0:sbf)) := F` the call `j(z[n-2](0:sbf))` is T at index 6 only. Which
+rule rewrites such a call first decides what it reads, so the enumeration
+stops with an error that names the call where a round of the rules would
+rewrite it in another order than it is rewritten alone, where its arguments
+hold a call of its own relation, where rewriting its arguments leaves no call
+of its relation, where no rule rewrites it, or where a call in its arguments
+reaches back further at each step: with `h[n](x:tau):tau := h[n-1](x)`, the
+call `g[n](h[n](x):tau)` becomes `g[n](h[n-1](x):tau)`, then
+`g[n](h[n-2](x):tau)`, and so on, a new call at each step, and the enumeration
+stops with an error that names it. Where a fixed-index rule could rewrite a
+call in its arguments (`z[4](x):sbf := 1` in `j(z[4](0:sbf))`), the
+enumeration rewrites such a call where it stands, and compares the states only
+past every fixed index. The calls the enumeration
+follows are bounded by the `time-limit` and the `memory-limit` of the
+command, as its steps are: a recurrence whose calls reach back to ever more
+values, such as `g[n,m] := g[n,m-1]` read at `g[n,n]`, runs until one of them
+is reached.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
@@ -5151,12 +5169,18 @@ run's own, and like those they are never printed.
 
 Tau Language has a set of reserved symbols that cannot be used as identifiers.
 In particular, we require that `T` and `F` are reserved for truth values in Tau specifications
-(no variable name starts with one of them; a function, a predicate or a type may be named `T` or `F`)
+(no variable name starts with one of them; a function or a predicate may be named `T`, and a type `T` or `F`)
 and `0` and `1` stand for the corresponding Boolean
 algebra elements. The names `min` and `max` are reserved for the builtin
 bitvector operations (see [Bitvectors](#bitvectors)): a two-argument call
 `min(x, y)` or `max(x, y)` always denotes the builtin, never a user-defined
 function of the same name.
+The prefix temporal operator words `G`, `F`, `O`, `H`, `A`, `E`, `always`,
+`sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
+operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
+definition named by one of these words is refused. Only these exact words are
+reserved: a name that merely starts with one, such as `Ok`, `Above` or
+`alwaysOn`, is an ordinary name, and `Ok(1)` calls it.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `_e` or `_f`,

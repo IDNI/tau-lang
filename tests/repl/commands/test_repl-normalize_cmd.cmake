@@ -128,6 +128,48 @@ add_repl_test(normalize_cmd-hooks_wff_equiv-06_x_equiv_negx_eq_f "normalize (x =
 add_repl_test(normalize_cmd-hooks_wff_equiv-07_negx_equiv_x_eq_f "normalize !(x = 0) <-> (x = 0)" ": F")
 add_repl_test(normalize_cmd-hooks_wff_lt_lteq-03_lt_self_eq_f    "normalize x < x"                ": F")
 add_repl_test(normalize_cmd-hooks_wff_lt_lteq-04_lteq_self_eq_t  "normalize x <= x"               ": T")
+# A flat chain of `<->` or `^^` is one exclusive or of its operands: each
+# operand that occurs twice cancels, and the 13 (15) `<->` of the chains
+# below leave T. The expansion of `a <-> b` reads both operands twice, so
+# without the flattening the chain grew to about 2^n leaves. The
+# parenthesized chain is the control: each pair folds to T where it is built.
+add_repl_test(normalize_cmd-equiv_chain_flat_14
+	"normalize x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0 <-> x5 = 0 <-> x6 = 0 <-> x7 = 0 <-> x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0 <-> x5 = 0 <-> x6 = 0 <-> x7 = 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-equiv_chain_flat_16
+	"normalize x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0 <-> x5 = 0 <-> x6 = 0 <-> x7 = 0 <-> x8 = 0 <-> x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0 <-> x5 = 0 <-> x6 = 0 <-> x7 = 0 <-> x8 = 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-equiv_chain_parenthesized_14
+	"normalize (x1 = 0 <-> x1 = 0) <-> (x2 = 0 <-> x2 = 0) <-> (x3 = 0 <-> x3 = 0) <-> (x4 = 0 <-> x4 = 0) <-> (x5 = 0 <-> x5 = 0) <-> (x6 = 0 <-> x6 = 0) <-> (x7 = 0 <-> x7 = 0)"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-xor_chain_flat_14
+	"normalize x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0 ^^ x5 = 0 ^^ x6 = 0 ^^ x7 = 0 ^^ x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0 ^^ x5 = 0 ^^ x6 = 0 ^^ x7 = 0"
+	": F" TIMEOUT 20)
+# A negated operand flips the parity: !a <-> b <-> a <-> b is F in any grouping.
+add_repl_test(normalize_cmd-equiv_chain_negated_operand
+	"normalize !(x1 = 0) <-> x2 = 0 <-> x1 = 0 <-> x2 = 0"
+	": F" TIMEOUT 20)
+# Of a <-> b <-> c <-> a <-> b only c is left.
+add_repl_test(normalize_cmd-equiv_chain_one_left_holds
+	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x1 = 0 <-> x2 = 0) && x3 = 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-equiv_chain_one_left_fails
+	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x1 = 0 <-> x2 = 0) && x3 != 0"
+	": F" TIMEOUT 20)
+# Four distinct operands are rebuilt as a balanced chain: with all four
+# true the three `<->` hold; with one false they fail.
+add_repl_test(normalize_cmd-equiv_chain_four_distinct_holds
+	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-equiv_chain_four_distinct_fails
+	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 != 0"
+	": F" TIMEOUT 20)
+add_repl_test(normalize_cmd-xor_chain_four_distinct_holds
+	"sat (x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 != 0"
+	": T" TIMEOUT 20)
+add_repl_test(normalize_cmd-xor_chain_four_distinct_fails
+	"sat (x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0"
+	": F" TIMEOUT 20)
 
 # quantifiers -- normalized verdict (assertion 2; raw form is in history_cmd)
 add_repl_test(normalize_cmd-quantifiers-ex_01_ex_x_x_eq_0        "normalize ex x x=0."             ": T")
@@ -413,6 +455,73 @@ add_repl_test(normalize_cmd-fp_call_open_past_its_fixed_index_rule
 	"f[0](x) := T. f[n](x) := f[n-1](x) && u[n-1](x). u[0](x) := T. normalize f(x)"
 	"no rule of the recurrence applies to a call it makes[^\r\n]*u\\[" NO_FAIL_REGEX
 	TIMEOUT 120)
+# A call whose body cannot be built is no match at that call only. With
+# f[n](x) := f[n-2](x) and only f[0] defined, f[1](y) has no value (f[-1]),
+# and it used to stop the rule for the whole formula in every round: f[4](y)
+# was left unexpanded beside it. f[4](y) is y, so f[4](y) = y is T, in either
+# order of the two calls.
+add_repl_test(normalize_cmd-failed_body_is_no_match_only_there
+	"f[0](x) := x. f[n](x) := f[n-2](x). normalize f[1](y) = 0 || f[4](y) = y"
+	"%1[^:\r\n]*: T[\r\n]" TIMEOUT 60)
+add_repl_test(normalize_cmd-failed_body_is_no_match_only_there_after
+	"f[0](x) := x. f[n](x) := f[n-2](x). normalize f[4](y) = y || f[1](y) = 0"
+	"%1[^:\r\n]*: T[\r\n]" TIMEOUT 60)
+# The same with a predicate: p[4](y) is y = 0, and p[1](y) is left as it is.
+add_repl_test(normalize_cmd-failed_body_is_no_match_only_there_predicate
+	"p[0](x) := x = 0. p[n](x) := p[n-2](x). normalize p[1](y) || !p[4](y) || y = 0"
+	"%1[^:\r\n]*: T[\r\n]" TIMEOUT 60)
+add_repl_test(normalize_cmd-failed_body_is_no_match_only_there_predicate_after
+	"p[0](x) := x = 0. p[n](x) := p[n-2](x). normalize !p[4](y) || y = 0 || p[1](y)"
+	"%1[^:\r\n]*: T[\r\n]" TIMEOUT 60)
+add_repl_test(normalize_cmd-failed_body_expands_the_other_call
+	"p[0](x) := x = 0. p[n](x) := p[n-2](x). normalize p[1](y) || p[4](y)"
+	"%1[^:\r\n]*: [^\r\n]*p\\[1\\]\\(y\\)"
+	FAIL_REGEX "%[0-9]+[^:\r\n]*: [^\r\n]*p\\[4\\]|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	TIMEOUT 60)
+add_repl_test(normalize_cmd-failed_body_expands_the_other_call_after
+	"p[0](x) := x = 0. p[n](x) := p[n-2](x). normalize p[4](y) || p[1](y)"
+	"%1[^:\r\n]*: [^\r\n]*p\\[1\\]\\(y\\)"
+	FAIL_REGEX "%[0-9]+[^:\r\n]*: [^\r\n]*p\\[4\\]|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	TIMEOUT 60)
+
+# A relation that selects its rule by its arguments, called with an argument
+# that holds a call whose index moves with the step. h[n-2] is 1 at indexes 2
+# and 3 and 0 from 4 on, where g's rule for 0 applies: F, F, T, T, ...
+add_repl_test(normalize_cmd-fp_delayed_argument_selects_rule
+	"f[0](x:tau) := F. f[1](x:tau) := F. f[n](x:tau) := g[n](h[n-2](x):tau). h[0](x:tau):tau := 1. h[1](x:tau):tau := 1. h[n](x:tau):tau := 0. g[n](0:tau) := T. g[n](x:tau) := F. normalize f(1:tau)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
+# p takes its index from the call of z in its argument: w[i] is h[i-1], which
+# is T from index 4 on (h is T, F, F, T, T, ...).
+add_repl_test(normalize_cmd-fp_index_captured_inside_argument
+	"h[0](x) := T. h[1](x) := F. h[n](x) := h[n-1](x) || !h[n-2](x). p(z[t](0:sbf)) := h[t-1](0). z[n](x):sbf := 0. w[n](x) := p(z[n](0:sbf)). normalize w(0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
+# j reads the index of the call of z in its argument, not its value (0 at
+# every index): j(z[n-2]) is T at index 6 only, and f keeps it from there.
+add_repl_test(normalize_cmd-fp_fixed_index_inside_delayed_argument
+	"j(z[4](0:sbf)) := T. j(z[t](0:sbf)) := F. z[n](x):sbf := 0. f[0](x) := F. f[1](x) := F. f[n](x) := f[n-1](x) || j(z[n-2](0:sbf)). normalize f(0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" TIMEOUT 120)
+# The same, with the rule of z after that of f: the round that brings
+# j(z[n-2]) in rewrites z in its argument first, and j reads 0, which none of
+# its rules matches, while j(z[n-2]) alone reads the call of z. An error that
+# names the call, not a value of either.
+add_repl_test(normalize_cmd-fp_argument_rewritten_out_of_order_refused
+	"j(z[4](0:sbf)) := T. j(z[t](0:sbf)) := F. f[0](x) := F. f[1](x) := F. f[n](x) := f[n-1](x) || j(z[n-2](0:sbf)). z[n](x):sbf := 0. normalize f(0)"
+	"rewritten by another rule first[^\r\n]*j\\(" NO_FAIL_REGEX TIMEOUT 120)
+# z has only its rule at 4: the round that brings j(z[4]) in, from w[5],
+# rewrites z[4] to 1 before j's rule sees it, so w[5] is j(1), not the F of
+# j(z[4]) alone. f is F up to 4, j(1) at 5 and 6, and F from 7 on: the
+# states compared hold j only past index 4, and the value is F, not j(1).
+# (With a general rule z[n] beside it, the rules sorted most specific first
+# would make z[n] rewrite z[7] after f[n], which the search refuses.)
+add_repl_test(normalize_cmd-fp_fixed_index_rule_rewrites_nested_argument
+	"j(z[t](0:sbf)) := F. w[n](x) := j(z[n-1](0:sbf)). f[0](x) := F. f[n](x) := w[n](x) || j(z[n-2](0:sbf)). z[4](x):sbf := 1. normalize f(0)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: j|rror" TIMEOUT 120)
+# h[n] in the argument of g steps back at each step: g[n](h[n](x)) becomes
+# g[n](h[n-1](x)), g[n](h[n-2](x)), ..., a new call each time. An error that
+# names the call, not a search that never ends.
+add_repl_test(normalize_cmd-fp_nested_argument_reaching_back_refused
+	"h[0](x:tau):tau := 0. h[n](x:tau):tau := h[n-1](x). g[n](0:tau) := T. g[n](1:tau) := F. f[n](x:tau) := g[n](h[n](x):tau). normalize f(1:tau)"
+	"not the same at every index[^\r\n]*g\\[" NO_FAIL_REGEX TIMEOUT 120)
 # A relation that selects its rule by its arguments, called with constants
 # that run through 32 values: a loop of period 32, so the fallback T.
 set(_fp_cycle5 "r[0]({0}:bv[5]) := T. r[0](x:bv[5]) := F. r[n](x:bv[5]) := r[n-1](x + {1}:bv[5])")
