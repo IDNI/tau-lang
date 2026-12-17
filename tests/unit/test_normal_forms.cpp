@@ -2027,6 +2027,52 @@ TEST_SUITE("squeeze_absorb") {
 			return tau::get(n).is(nt); }).size();
 	}
 
+	// The root of a conjunction (or disjunction) chain squeezes all its
+	// clauses; the inner joins of the rebuilt chain must not squeeze their
+	// part of them again. Counts the clause sets squeezed: one for the
+	// chain of x and the k operands, and one for each operand's own chain.
+	TEST_CASE("each conjunction or disjunction chain is squeezed once") {
+		struct counting_policy : squeeze_detail::over_all_vars<node_t> {
+			size_t clause_sets = 0;
+			void begin() {
+				++clause_sets;
+				squeeze_detail::over_all_vars<node_t>::begin();
+			}
+		};
+		for (bool dual : { false, true }) {
+			const std::string eq = dual ? " != 0" : " = 0";
+			const std::string outer = dual ? " || " : " && ";
+			const std::string inner = dual ? " && " : " || ";
+			for (size_t k : { 2u, 4u, 8u }) {
+				std::string src = "x" + eq;
+				for (size_t i = 1; i <= k; ++i) {
+					const std::string idx = std::to_string(i);
+					src += outer + "(b" + idx + eq + inner
+						+ "c" + idx + eq + ")";
+				}
+				src += '.';
+				CAPTURE(src);
+				tref fm = main_of(src.c_str());
+				counting_policy policy;
+				tref res = squeeze_detail::squeeze_absorb_impl<node_t>(
+					fm, policy);
+				REQUIRE( res != nullptr );
+				CHECK( policy.clause_sets == k + 1 );
+			}
+		}
+	}
+
+	// Control: equations of a chain separated by other clauses are still
+	// squeezed together, and the operands keep their own equations.
+	TEST_CASE("equations of a chain split by other clauses are squeezed") {
+		tref fm = main_of(
+			"xy = 0 && (a = 0 || b = 0) && xz = 0 && (c = 0 || d = 0).");
+		tref res = squeeze_absorb<node_t>(fm);
+		REQUIRE( res != nullptr );
+		CHECK( count(res, tau::bf_eq) == 5 );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
+	}
+
 	TEST_CASE("disjoined inequalities sharing a variable are squeezed") {
 		tref fm = main_of("xy != 0 || xz != 0.");
 		tref res = squeeze_absorb<node_t>(fm);

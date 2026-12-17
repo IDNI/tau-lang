@@ -925,16 +925,19 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 	auto f = [&](tref n, tref parent) {
 		if (!tau::get(n).is(tau::wff)) return n;
 		const tau& cn = tau::get(n)[0];
+		// A join with its parent's connective is an inner join of a chain
+		// that the chain's root already flattened and squeezed whole, in
+		// this same scope: going over it again would only squeeze a part
+		// of the clauses again, once per inner join. Its operands are
+		// reached through it, and `up` pops nothing for it either.
 		if (parent != nullptr && is<node>(parent, tau::wff_or)) {
-			if (!cn.is(tau::wff_or)) {
-				// Push new assumption to stack
-				assms[0].push_back(assms[0].back());
-			}
+			if (cn.is(tau::wff_or)) return n;
+			// Push new assumption to stack
+			assms[0].push_back(assms[0].back());
 		} else if (parent != nullptr && is<node>(parent, tau::wff_and)) {
-			if (!cn.is(tau::wff_and)) {
-				// Push new assumption to stack
-				assms[1].push_back(assms[1].back());
-			}
+			if (cn.is(tau::wff_and)) return n;
+			// Push new assumption to stack
+			assms[1].push_back(assms[1].back());
 		} else if (parent != nullptr) {
 			// Below a negation or another connective, what a scope adds
 			// must not reach the scope that holds it.
