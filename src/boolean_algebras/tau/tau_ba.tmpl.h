@@ -600,6 +600,75 @@ static bool negates_realizable(const tau_ba<BAs...>& fm) {
 	return realizable;
 }
 
+namespace tau_ba_detail {
+
+/**
+ * @internal
+ * @brief The main of the input-free intersection term @p t written so that
+ * each of its positive literals keeps the start of its own always part, or
+ * nullptr when they all start at one step: the conjunction of the mains
+ * @p lhs and @p rhs of its operands is then that main.
+ *
+ * A decision merges the always parts of a conjunction into one clause that
+ * starts at the deepest lookback among them, so the steps before it go
+ * unasked for an operand that starts earlier:
+ * `{ always o1[t] = 0 }:tau & { always o2[t-1] = 0 }:tau` would admit
+ * o1[0] = 1 and would not be below its first operand. The compilation of
+ * the term writes each positive literal back to its own start
+ * (delay_always_part). A term that calls a session definition is left to
+ * the conjunction, since the compiled literals hold the definitions as they
+ * are now, and so is a term that is no plain program-set expression (a
+ * nested tau constant, rec relations): the compilation refuses it.
+ * @endinternal
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+static tref main_with_own_starts(tref t, tref lhs, tref rhs) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	using expr = program_set_expr<node>;
+	// Mains that read no stream at a relative offset hold always parts
+	// that all start at step 0: the common case costs no compilation.
+	auto shifted = [](tref m) {
+		return m && tau::get(m).find_top([](tref n) {
+			const auto& x = tau::get(n);
+			return x.is(tau::shift) || x.is(tau::fwd_shift); });
+	};
+	if (!shifted(lhs) && !shifted(rhs)) return nullptr;
+	if (reads_input<BAs...>(t) || reads_definitions<node>(t)) return nullptr;
+	// A term the compilation refuses is no failure of the meet: the
+	// conjunction stays its main, and the decision of that main reports.
+	auto e = program_set_of_term<node>(t);
+	if (!e.has_value()) return nullptr;
+	auto prepared = program_set_detail::prepare_literals<node>(e.value());
+	if (!prepared.has_value()) return nullptr;
+	// the starts of the always parts of the positive literals
+	std::set<int_t> starts;
+	auto collect = [&](const auto& self, const expr& x) -> void {
+		if (x.op == expr::kind::complement) return;
+		if (x.op == expr::kind::literal) {
+			starts.insert(program_set_detail::always_part_lookback<node>(
+				x.spec));
+			return;
+		}
+		for (const auto& a : x.args) self(self, a);
+	};
+	collect(collect, nnf_program_set<node>(prepared.value()));
+	if (starts.size() < 2) return nullptr;
+	auto compiled = compile_program_set<node>(e.value());
+	if (!compiled.has_value()) {
+		note_pending_failure(std::move(compiled));
+		return nullptr;
+	}
+	if (!compiled.value().input_free || !compiled.value().formula)
+		return nullptr;
+	LOG_DEBUG << "Intersection with the starts of its operands: "
+		<< LOG_FM(compiled.value().formula);
+	return compiled.value().formula;
+}
+
+} // namespace tau_ba_detail
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
@@ -608,18 +677,31 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// The intersection of two sets of programs is the conjunction of the
 	// specifications, but each operand keeps its own warm-up, which the
 	// one always part of the conjunction does not: an operand that came
-	// from a term or reads an input keeps the term (program_set.h).
+	// from a term or reads an input keeps the term (program_set.h), and
+	// an input-free one whose always parts start at different steps is
+	// written with each start kept (main_with_own_starts), beside the term.
 	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
-	if (ba_complement_program() && (term || other.term
-		|| reads_input<BAs...>(expanded_main(*this))
-		|| reads_input<BAs...>(expanded_main(other))))
-	{
-		use_hooks_guard<node> hooks_off(false);
-		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
-			*this, other, lhs, rhs);
-		return tau_ba<BAs...>(rules, tau::build_wff_and(lhs, rhs),
-			tau::build_bf_and(tau_ba_detail::element_term(*this),
-				tau_ba_detail::element_term(other)));
+	if (ba_complement_program()) {
+		tref t;
+		{
+			use_hooks_guard<node> hooks_off(false);
+			t = tau::build_bf_and(tau_ba_detail::element_term(*this),
+				tau_ba_detail::element_term(other));
+		}
+		tref own = nso_rr.rec_relations.empty()
+			&& other.nso_rr.rec_relations.empty()
+			? tau_ba_detail::main_with_own_starts<BAs...>(t, lhs, rhs)
+			: nullptr;
+		if (own || term || other.term
+			|| reads_input<BAs...>(expanded_main(*this))
+			|| reads_input<BAs...>(expanded_main(other)))
+		{
+			use_hooks_guard<node> hooks_off(false);
+			auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
+				*this, other, lhs, rhs);
+			return tau_ba<BAs...>(rules,
+				own ? own : tau::build_wff_and(lhs, rhs), t);
+		}
 	}
 	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
 		*this, other, lhs, rhs);
