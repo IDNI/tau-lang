@@ -272,7 +272,7 @@ inline size_t compile_build_timeout = 0;
 
 /**
  * @brief Retired: bound to the option `ltl-max-game-aps`, which has no
- * effect. It capped the product game of Algorithm D, which is gone.
+ * effect: the product game it capped is removed.
  *
  * Still settable (`--ltl-max-game-aps`, REPL `set ltl-max-game-aps`,
  * `api::set_ltl_max_game_aps`) so scripts keep running. Default 30, which
