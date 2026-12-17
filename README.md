@@ -4283,8 +4283,13 @@ environment variable at start, and an empty text option takes its default:
 - **A question without an answer is UNKNOWN.** No key, a refusal, a reply
   cut at a length limit (`nlang-max-tokens`, or the endpoint's own: OpenAI's
   `finish_reason` `length`), an error object, an HTTP error, a request that
-  fails or times out, and a reply that says neither yes nor no all make the
+  fails or times out, and a reply that is not a plain yes or no all make the
   decision an UNKNOWN error that names the cause. Such a reply is not cached.
+  A plain yes or no is the word alone, in any case, with only emphasis or
+  quote marks around it and one `.` or `!` after it (`YES`, `No.`,
+  `**yes**`); a reply that goes on after the word (`No further detail is
+  given, but ...`) or holds it among other words (`I cannot answer with
+  only YES or NO`) could hedge or reverse it, and is none.
 - **What is sent.** Parsing a constant or an input value sends nothing. A
   decision sends the text of the constants it needs: normalizing one first
   asks the oracle to split its atoms into `and`, `or` and `not`, then asks

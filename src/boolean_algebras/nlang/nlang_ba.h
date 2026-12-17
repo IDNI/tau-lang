@@ -142,6 +142,21 @@ result<bool> llm_equivalent(const std::string& a, const std::string& b);
  * there is no reply or it is empty.
  */
 result<std::string> llm_stronger_statement(const std::string& description);
+/**
+ * @brief The answer of a reply to a yes/no question, which asks for only
+ * YES or NO; nullopt when the reply is none.
+ *
+ * Trimmed of blanks, the reply must be the word yes or no, in any case,
+ * and nothing else but emphasis or quote marks around it (any of
+ * `* _ " ' backquote`) and one `.` or `!` after it: "YES", "No.", "yes!",
+ * "**No**", "\"yes\"", "**Yes.**". Any other reply is none: one that only
+ * begins with the word ("Yes, but only if ...", "No further detail is
+ * given, but ..."), that holds it among other words ("I cannot answer with
+ * only YES or NO", "Answer: YES") or that asks back ("Yes?"). Words
+ * around the answer could hedge or reverse it, and an answer read wrong
+ * would be cached; a reply that is none is an UNKNOWN answer instead.
+ */
+std::optional<bool> llm_parse_yes_no(const std::string& reply);
 /// @brief How many requests the oracle has sent to an endpoint so far.
 size_t llm_request_count();
 /// @brief @p s as a JSON string literal, quotes included.

@@ -2,6 +2,8 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
+#include <cctype>
 #include <cstdlib>
 #include <unordered_map>
 #include <atomic>
@@ -339,25 +341,33 @@ result<std::string> llm_query(const std::string& prompt) {
 	return answer_text(std::move(text));
 }
 
-// The first standalone yes/no word of an oracle reply, case-insensitive
-// (words split on non-letters, so "Answer: YES" is yes and "cannot" is not
-// no); nullopt when there is none.
-static std::optional<bool> parse_yes_no(const std::string& ans) {
-	std::string word;
-	auto flush = [&]() -> std::optional<bool> {
-		if (word == "yes") return true;
-		if (word == "no") return false;
-		word.clear();
-		return std::nullopt;
+// The reply as nlang_ba.h describes it: the bare word, trimmed of blanks,
+// with marks around it and one . or ! after it.
+std::optional<bool> llm_parse_yes_no(const std::string& ans) {
+	constexpr std::string_view blanks = " \t\n\r\f\v";
+	constexpr std::string_view marks = "*_\"'`";
+	std::string_view s = ans;
+	auto drop_front = [&s](std::string_view set) {
+		s.remove_prefix(std::min(s.size(), s.find_first_not_of(set)));
 	};
-	for (char c : ans) {
-		if (std::isalpha(static_cast<unsigned char>(c)))
-			word.push_back(static_cast<char>(std::tolower(
-				static_cast<unsigned char>(c))));
-		else if (!word.empty())
-			if (auto r = flush(); r) return *r;
-	}
-	return flush();
+	auto drop_back = [&s](std::string_view set) {
+		const size_t last = s.find_last_not_of(set);
+		s = s.substr(0, last == std::string_view::npos ? 0 : last + 1);
+	};
+	drop_front(blanks);
+	drop_back(blanks);
+	drop_front(marks);
+	drop_back(marks);
+	if (!s.empty() && (s.back() == '.' || s.back() == '!'))
+		s.remove_suffix(1);
+	drop_back(marks);
+	std::string word;
+	for (char c : s)
+		word.push_back(static_cast<char>(std::tolower(
+			static_cast<unsigned char>(c))));
+	if (word == "yes") return true;
+	if (word == "no") return false;
+	return std::nullopt;
 }
 
 // The yes or no of the oracle's reply to @p prompt; an UNKNOWN error when
@@ -369,8 +379,8 @@ static result<bool> ask_yes_no(const std::string& prompt) {
 		r.merge(std::move(ans));
 		return r;
 	}
-	auto yes = parse_yes_no(ans.value());
-	if (!yes) return no_answer<bool>("the reply is neither yes nor no: "
+	auto yes = llm_parse_yes_no(ans.value());
+	if (!yes) return no_answer<bool>("the reply is not a plain yes or no: "
 		+ truncate_for_message(ans.value()));
 	return result<bool>{*yes};
 }

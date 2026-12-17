@@ -634,6 +634,57 @@ TEST_CASE("a nested decomposition is read operand by operand") {
 
 }
 
+TEST_SUITE("nlang llm: yes or no") {
+
+TEST_CASE("a bare yes or no is the answer") {
+	for (const char* r : { "YES", "yes", "Yes", "yEs", "YES.", "yes!",
+		"  Yes\n", "\tyes.\r\n", "**YES**", "**Yes.**", "**yes**.",
+		"\"yes\"", "'Yes'", "`YES`", "_yes_" })
+	{
+		CAPTURE(r);
+		CHECK(llm_parse_yes_no(r) == std::optional<bool>{ true });
+	}
+	for (const char* r : { "NO", "no", "No.", "no!", " NO \n", "**No**",
+		"\"NO.\"", "`no`" })
+	{
+		CAPTURE(r);
+		CHECK(llm_parse_yes_no(r) == std::optional<bool>{ false });
+	}
+}
+
+// A word that only begins the reply, or stands among other words, could
+// be hedged or reversed by the rest: the reply is no answer.
+TEST_CASE("a reply that is more than a bare yes or no is none") {
+	for (const char* r : {
+		"I cannot answer with only YES or NO",
+		"No further detail is given, but it is not a contradiction",
+		"Yes, but only if it rains.",
+		"No, it is not.",
+		"YES. Actually no.",
+		"Answer: YES",
+		"YES or NO",
+		"yes no",
+		"Yes?",
+		"Yes..",
+		"yes.!",
+		"Yesterday",
+		"Nope",
+		"Not",
+		"N/A",
+		"y",
+		"",
+		"   ",
+		"**",
+		"yes\nno",
+		"\"yes\" or \"no\"" })
+	{
+		CAPTURE(r);
+		CHECK(!llm_parse_yes_no(r).has_value());
+	}
+}
+
+}
+
 TEST_SUITE("nlang llm: oracle cache") {
 
 // Nothing listens on port 1, so every query fails at once and gets no answer.
