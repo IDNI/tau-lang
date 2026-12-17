@@ -352,8 +352,13 @@ TEST_SUITE("calculate_all_fixed_points") {
 		CHECK( tau::get(res.value()).to_str() == "Y = 0" );
 	}
 
-	// One whose index other than the first moves with the step is an
-	// error that names its cause.
+	// A call a rule makes may have an index other than its first that
+	// moves with the step: g16s[i, 0] reads g16s[0, i-1], which no rule
+	// rewrites for i > 1 (g16s[n, m] would read index -1 of it). The value
+	// of the call depends on it, so the definitions leave it open: an
+	// error that names that call, not a refusal of the shape (and not
+	// Y = 0, the value at 0 and 1, which a state compared at index 0
+	// would give).
 	TEST_CASE("a multi-index call whose second index moves names its cause") {
 		auto spec = get_nso_rr(
 			"g16s[0, 0](Y) := Y = 0."
@@ -363,7 +368,58 @@ TEST_SUITE("calculate_all_fixed_points") {
 		auto res = calculate_all_fixed_points<node_t>(
 			transform_ref_args_to_captures<node_t>(spec.value()));
 		CHECK( !res.has_value() );
-		CHECK( report_has_code(res.report(), code::unsupported_operation) );
+		CHECK( report_has_code(res.report(), code::type_error) );
+		CHECK( !report_has_code(res.report(),
+			code::unsupported_operation) );
+	}
+
+	// With a rule for every g16u[0, m] the call is defined: g16u[i, 0]
+	// reads g16u[0, i-1], which is Y = 0, so Y = 0 at every i.
+	TEST_CASE("a multi-index call whose second index moves is followed") {
+		auto spec = get_nso_rr(
+			"g16u[0, m](Y) := Y = 0."
+			"g16u[n, m](Y) := g16u[m, n - 1](Y)."
+			"g16u(Y).");
+		REQUIRE( spec.has_value() );
+		auto res = calculate_all_fixed_points<node_t>(
+			transform_ref_args_to_captures<node_t>(spec.value()));
+		REQUIRE( res.has_value() );
+		CHECK( !tau::get(res.value()).find_top(is<node_t, tau::ref>) );
+		CHECK( tau::get(res.value()).to_str() == "Y = 0" );
+	}
+
+	// Both indexes move, at different lags: g16v[i, i] reads
+	// !g16v[i, i-1], which reads !g16v[i-1, i-1], so g16v[i, i] is Y = 0
+	// at every i and g16v[i, i-1] is its negation.
+	TEST_CASE("a multi-index call whose indexes move apart is followed") {
+		auto spec = get_nso_rr(
+			"g16v[0, m](Y) := Y = 0."
+			"g16v[n, m](Y) := !g16v[m, n - 1](Y)."
+			"f16v[n](Y) := g16v[n, n](Y)."
+			"f16v(Y).");
+		REQUIRE( spec.has_value() );
+		auto res = calculate_all_fixed_points<node_t>(
+			transform_ref_args_to_captures<node_t>(spec.value()));
+		REQUIRE( res.has_value() );
+		CHECK( !tau::get(res.value()).find_top(is<node_t, tau::ref>) );
+		CHECK( tau::get(res.value()).to_str() == "Y = 0" );
+	}
+
+	// A call of a relation that only index 0 defines, read one step back:
+	// f16w[1] reads u16w[0], which is T, and f16w[2] reads u16w[1], which
+	// the definitions leave open. An error, not the T of f16w[0] and
+	// f16w[1], which a state compared from index 0 gave.
+	TEST_CASE("an open call read past a fixed-index rule is an error") {
+		auto spec = get_nso_rr(
+			"f16w[0](Y) := T."
+			"f16w[n](Y) := f16w[n - 1](Y) && u16w[n - 1](Y)."
+			"u16w[0](Y) := T."
+			"f16w(Y).");
+		REQUIRE( spec.has_value() );
+		auto res = calculate_all_fixed_points<node_t>(
+			transform_ref_args_to_captures<node_t>(spec.value()));
+		CHECK( !res.has_value() );
+		CHECK( report_has_code(res.report(), code::type_error) );
 	}
 
 	// A fixpoint call that only a definition body brings in is not in the

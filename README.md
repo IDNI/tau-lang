@@ -1558,7 +1558,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
 | `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, the command ends with an internal error, never with UNKNOWN (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat` (unless `ltl-simplification` is a SAT level), and a strategy still above it is used, with a warning; the verdict never depends on it (0 = no bound). |
-| `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
+| `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the deprecated qlt semantic revision of `pwr-semantic`), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases. A wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has `S` or `T` (0 = never split, at most 16; a larger value is an error). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
@@ -3404,12 +3404,16 @@ fixed indexes, such as one of a relation with no rules, has a value of its own
 at each index, which the definitions leave open: when the values of the call
 do not depend on it (`f[0](x) := T` and `f[n](x) := f[n-1](x) || u[n](x)`
 give T), the enumeration decides as before, and when they do, it stops with
-an error that names it. Two shapes are not supported yet and stop with an
-error that names the call: a relation that selects its rule by its arguments
-called with an argument that holds a call whose index moves with the step,
-and a call whose index other than the first moves with the step. The calls
-the enumeration follows are bounded by the `time-limit` and the `memory-limit`
-of the command, as its steps are.
+an error that names it. A call a rule makes may have several indexes that
+move with the step: with `g[0,m](Y) := Y = 0` and `g[n,m](Y) := !g[m,n-1](Y)`,
+`f[n](Y) := g[n,n](Y)` reads `g[n,n-1](Y)`, which reads `g[n-1,n-1](Y)`, and
+`normalize f(Y)` gives `Y = 0`. One shape is not supported yet and stops with
+an error that names the call: a relation that selects its rule by its
+arguments called with an argument that holds a call whose index moves with
+the step. The calls the enumeration follows are bounded by the `time-limit`
+and the `memory-limit` of the command, as its steps are: a recurrence whose
+calls reach back to ever more values, such as `g[n,m] := g[n,m-1]` read at
+`g[n,n]`, runs until one of them is reached.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
@@ -4813,7 +4817,9 @@ fixed steps before step 0; it refuses it.
 
 The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
-revision, and its current-time conjuncts are not enforced before. In
+revision, and its current-time conjuncts are not enforced before. The rule of the data game
+applies to a safety revision too: a stream the run never had, input or output, takes the value 0
+before the revision step. In
 `run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update `always o4[t]:bv[1] = 1`
 written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
 step 5 on both hold. A run whose
@@ -5016,7 +5022,7 @@ over the variable:
 | -D, --ltl-refinement-rounds   | no effect: the ABA-oracle refinement of a realizability check is not capped (default 0) |
 |     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a run that stops before them, or a program that cannot be built is an internal error; a formula that looks back as many steps or more is not checked, with a warning (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
-|     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
+|     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the deprecated qlt semantic revision of pwr-semantic); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has since or trigger (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
@@ -5552,9 +5558,9 @@ keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
 `--simplify=bwoa-sat`, and the smaller is kept; one still above the bound is
 used, with a warning. The verdict never depends on it. 0 by default, no bound.
 * `ltl-max-game-aps`: the most atomic propositions of the product game of
-Algorithm D (`ltl-alg D` and the qlt semantic revision), which enumerates
-every assignment of them; a larger game answers UNKNOWN. 30 by default,
-which is also the most, and 0 is read as 30.
+Algorithm D (`ltl-alg D` and the deprecated qlt semantic revision of
+`pwr-semantic`), which enumerates every assignment of them; a larger game
+answers UNKNOWN. 30 by default, which is also the most, and 0 is read as 30.
 * `ltl-fixed-step-split-max-bits`: the widest bitvector whose later fixed
 step, compared with step `t` in a formula with `S` or `T`, is split into its
 values, one case per value; a wider one reads a held copy over infinite
@@ -5631,7 +5637,9 @@ stays fast.
 
 A change of a count, of `preprocessing` or of an option of an algebra between
 two queries drops the verdict memos. The next `sat`/`realizable` is then
-decided under the new budgets, not answered from the old ones.
+decided under the new budgets, not answered from the old ones. A retired
+count with no effect, such as `ltl-hoa-max-states`, is not one of them:
+changing it keeps the memos and the synthesis caches.
 
 Each Boolean algebra in the pack can declare options of its own, named
 `<ba>-<option>` (`ba-<option>` for the tau algebra, whose options are listed
