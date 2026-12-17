@@ -2,8 +2,8 @@
 # The type of the sets of programs (src/program_set_type.h). Braces around a
 # closed term of type tau, `{ {A} }`, make the set of programs that satisfy
 # A on every input, whose `'`, `&`, `|`, `^` are the complement,
-# intersection, union and symmetric difference of sets. The type has a
-# provisional name and is never printed.
+# intersection, union and symmetric difference of sets. Its name, `progs`,
+# is provisional.
 #
 
 include(add_repl_test)
@@ -197,22 +197,23 @@ two_type_verdict(disjunction_of_formulas_is_syntactic
 	"sat { o1[0]:sbf = 1 } | { o1[0]:sbf != 1 } = 1" 1 T)
 
 # The zero of the formula algebra is an unrealizable formula: no program
-# satisfies it on every input; its one is a valid formula, every input read
-# as an output. The environment keeps i1 at 0, so the first formula is zero.
+# satisfies it on every input; a formula is one when its negation is zero,
+# which over an input is not validity (validity is the one of a set of
+# programs). The environment keeps i1 at 0, so the first formula is zero.
 # On the input that stays 0 every program satisfies both the copier and the
 # zero output or neither, so their exclusive or is zero and the two are
-# equal. A formula over an input and its negation are both zero, while
-# their disjunction is 1: under this zero test type tau is no Boolean
-# algebra. A zero test that asks for no trace instead would give each zero
-# verdict the other way.
+# equal. A formula over an input and its negation are both zero, so the
+# formula is both 0 and 1, and their disjunction is 1: under this zero test
+# type tau is no Boolean algebra. A zero test that asks for no trace instead
+# would give each zero verdict the other way.
 two_type_verdict(formula_over_an_input_no_program_satisfies_is_zero
 	"sat {sometimes i1[t]:sbf = 1} != 0" 1 F)
 two_type_verdict(copier_formula_equals_zero_output_formula
 	"sat ${_tts_copy} = { always o1[t]:sbf = 0 }" 1 T)
 two_type_verdict(input_formula_and_its_negation_are_each_zero
 	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0}' = 0)" 1 T)
-two_type_verdict(input_formula_is_zero_and_not_one
-	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0} != 1)" 1 T)
+two_type_verdict(input_formula_is_both_zero_and_one
+	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0} = 1)" 1 T)
 two_type_verdict(two_zeros_join_to_one
 	"sat ({always i1[t]:sbf = 0} = 0) && ({always i1[t]:sbf = 0}' = 0) && (({always i1[t]:sbf = 0} | {always i1[t]:sbf = 0}') = 1)" 1 T)
 

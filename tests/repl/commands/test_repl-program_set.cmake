@@ -289,16 +289,22 @@ add_repl_test(program_set-bare_input_free_complement_is_sometimes
 	"sat { { o1[t]:sbf = 1 }:tau }' = { { sometimes o1[t]:sbf != 1 }:tau }" ": T"
 	REQUIRES sbf)
 
-# sometimes has one reading, the goal reached whatever the inputs do; = 1 is
-# validity, every input read as an output; = 0 is unrealizability.
+# sometimes has one reading, the goal reached whatever the inputs do; = 0 is
+# unrealizability. A set of programs is 1 when its specification is valid,
+# every input read as an output; a formula is 1 when its negation is
+# unrealizable, so the formula twins over an input are 1.
 add_repl_test(program_set-sometimes_over_input_is_zero
 	"sat { sometimes i1[t]:sbf = 1 }:tau = 0" ": T" REQUIRES sbf)
 add_repl_test(program_set-sometimes_over_input_is_not_one
-	"sat { sometimes i1[t]:sbf = 1 }:tau = 1" ": F" REQUIRES sbf)
+	"sat { { sometimes i1[t]:sbf = 1 }:tau } = 1" ": F" REQUIRES sbf)
+add_repl_test(program_set-sometimes_over_input_formula_is_one
+	"sat { sometimes i1[t]:sbf = 1 }:tau = 1" ": T" REQUIRES sbf)
 add_repl_test(program_set-complement_of_always_over_input_is_one
 	"sat { { always i1[t]:sbf = 0 }:tau }' = 1" ": T" REQUIRES sbf)
 add_repl_test(program_set-one_is_validity
-	"sat { always (i1[t]:sbf = 0 || o1[t]:sbf = 1) }:tau = 1" ": F" REQUIRES sbf)
+	"sat { { always (i1[t]:sbf = 0 || o1[t]:sbf = 1) }:tau } = 1" ": F" REQUIRES sbf)
+add_repl_test(program_set-one_of_a_formula_is_not_validity
+	"sat { always (i1[t]:sbf = 0 || o1[t]:sbf = 1) }:tau = 1" ": T" REQUIRES sbf)
 add_repl_test(program_set-unrealizable_recurrence_is_zero
 	"sat { always (sometimes i1[t]:sbf = 1) }:tau = 0" ": T" REQUIRES ltlsynt sbf)
 
