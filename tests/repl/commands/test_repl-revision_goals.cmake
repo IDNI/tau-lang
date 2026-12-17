@@ -5,20 +5,35 @@
 include(add_repl_test)
 
 # o2[1] = 1 meets F(o2 = 1); the update keeps o2 at 0 and o3 equal to o1,
-# which the goal still pending allows only by o3[2] = 1. Before, the met
-# goal clashed with the update, both goals were dropped and o3[2] := 0
-# was played.
+# which the goal still pending allows only by o3[2] = 1. Its time
+# constraint counts from the step its update takes effect at (README,
+# "Pointwise revision details"): [t <= 1] written at step 0 is step 2 of
+# the run, [t <= 2] in the revised specification. Before, the met goal
+# clashed with the update, both goals were dropped and o3[2] := 0 was
+# played.
 add_multiline_repl_test(revision_goals-met_goal_keeps_pending
 	"Updated specification[^\n]*\n.*Updated specification[^\n]*\n.*o3\\[2\\] *:= 1\n"
-	STDIN "run 4 steps G(u[t]=i1[t]).\\no2[0]:sbf=1 && F(o2[t]:sbf=1) && F([t<=2] && o2[t]:sbf=0 && o3[t]:sbf=1).\\nG(o2[t]:sbf=0 && o3[t]:sbf=o1[t]:sbf).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 4 steps G(u[t]=i1[t]).\\no2[0]:sbf=1 && F(o2[t]:sbf=1) && F([t<=1] && o2[t]:sbf=0 && o3[t]:sbf=1).\\nG(o2[t]:sbf=0 && o3[t]:sbf=o1[t]:sbf).\\nF.\\nF.\\nq\\nq\\n"
 	ENV TAU_OUTPUT_PREFER=o3=0
 	FAIL_REGEX "o3\\[2\\] *:= 0|Error|Assertion|Aborted|no update was performed")
 
+# The same with [t <= 2] written at step 0: the deadline is step 3 of the
+# run, which the revised specifications state as [t <= 3], and the goal
+# kept pending is met by then.
+add_multiline_repl_test(revision_goals-kept_goal_deadline_counts_from_its_update
+	"Updated specification[^\n]*\\[t <= 3\\][^\n]*\n.*Updated specification[^\n]*\\[t <= 3\\][^\n]*\n.*o3\\[[23]\\] *:= 1\n"
+	STDIN "run 4 steps G(u[t]=i1[t]).\\no2[0]:sbf=1 && F(o2[t]:sbf=1) && F([t<=2] && o2[t]:sbf=0 && o3[t]:sbf=1).\\nG(o2[t]:sbf=0 && o3[t]:sbf=o1[t]:sbf).\\nF.\\nF.\\nq\\nq\\n"
+	ENV TAU_OUTPUT_PREFER=o3=0
+	FAIL_REGEX "Error|Assertion|Aborted|no update was performed")
+
 # Two goals pending over the same outputs, the update rules out the first:
-# the second is kept, and met by its deadline. Before, both were dropped,
-# and o3 was no longer played 1.
+# the second is kept, and met by its deadline. Written at step 0, the
+# window [2, 3] counts from step 1, where the update takes effect: steps 3
+# and 4 of the run. The game of the revision keeping both goals is lost,
+# and each goal is then added back while its game is won. Before, both
+# were dropped, and o3 was no longer played 1.
 add_multiline_repl_test(revision_goals-ruled_out_goal_keeps_other
-	"Updated specification[^\n]*\n.*Updated specification[^\n]*\n.*o3\\[[23]\\] *:= 1\n"
+	"Updated specification[^\n]*\n.*Updated specification[^\n]*\n.*o3\\[[34]\\] *:= 1\n"
 	STDIN "run 5 steps G(u[t]=i1[t]).\\nF([t>=2] && [t<=3] && o2[t]:sbf=1 && o3[t]:sbf=1) && F([t>=2] && [t<=3] && o2[t]:sbf=0 && o3[t]:sbf=1).\\nG(o2[t]:sbf=0).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
 	FAIL_REGEX "Error|Assertion|Aborted|no update was performed")
@@ -31,6 +46,29 @@ add_multiline_repl_test(revision_goals-ruled_out_goal_keeps_other_no_deadline
 	STDIN "run 5 steps G(u[t]=i1[t]).\\nF([t>=2] && o2[t]:sbf=1 && o3[t]:sbf=1) && F([t>=2] && o2[t]:sbf=0 && o3[t]:sbf=1).\\nG(o2[t]:sbf=0).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
 	FAIL_REGEX "Error|Assertion|Aborted|no update was performed")
+
+# A goal the values already played rule out: o2[1] = 0 is played, and the
+# update of step 1 keeps o2 at its last value from step 2 on, so only
+# F(o2 = 0 && o3 = 1) can still be met (from step 3, its window counting
+# from step 1; the window keeps it from being met at step 1, where o2 is
+# 0 too, before the revision). From the revision step alone, each goal is won (o2 may
+# start at 1 there), while both together are not. Each goal is now added
+# back when the revision keeping it is won from the values played too, so
+# F(o2 = 1 && o3 = 1) gives way and the other is kept and met. Before, the
+# first goal was kept from the revision step alone, the revision keeping
+# it was then lost from o2[1] = 0, and the run fell back to no running
+# goal: o3 was no longer played 1. Both orders of the goals are tested.
+add_multiline_repl_test(revision_goals-goal_ruled_out_by_played_values
+	"Updated specification[^\n]*\n.*Updated specification[^\n]*\n.*o3\\[[34]\\] *:= 1\n"
+	STDIN "run 5 steps G(u[t]=i1[t]).\\no2[0]:sbf=0 && F(o2[t]:sbf=1 && o3[t]:sbf=1) && F([t>=2] && o2[t]:sbf=0 && o3[t]:sbf=1).\\nG(o2[t]:sbf=o2[t-1]:sbf).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
+	FAIL_REGEX "o2\\[[234]\\] *:= 1|Error|Assertion|Aborted|no update was performed")
+
+add_multiline_repl_test(revision_goals-goal_ruled_out_by_played_values_swapped
+	"Updated specification[^\n]*\n.*Updated specification[^\n]*\n.*o3\\[[34]\\] *:= 1\n"
+	STDIN "run 5 steps G(u[t]=i1[t]).\\no2[0]:sbf=0 && F([t>=2] && o2[t]:sbf=0 && o3[t]:sbf=1) && F(o2[t]:sbf=1 && o3[t]:sbf=1).\\nG(o2[t]:sbf=o2[t-1]:sbf).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
+	FAIL_REGEX "o2\\[[234]\\] *:= 1|Error|Assertion|Aborted|no update was performed")
 
 # A goal met at step 1 (o2 = o3 = 1) is no obligation of the revision made
 # then: the revised spec drops it, and step 2 plays the preferred 0s.
