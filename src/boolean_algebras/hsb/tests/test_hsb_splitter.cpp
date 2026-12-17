@@ -367,3 +367,49 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		CHECK(!is_hsb_zero(x & ~s));     // P3
 	}
 }
+
+// =============================================================================
+
+// `a ^ b` is `(a | b) & ~(a & b)`: each link of a xor chain holds the chain
+// below it twice, so n links make a DAG of about 2n nodes with 2^n paths to
+// its first link. The walks of infer_dim and push_neg, and the emptiness
+// test built on them, must visit a shared node once; a walk per path would
+// need 2^36 steps for the chains here and never end.
+TEST_SUITE("hsb_splitter — shared xor chains") {
+
+	namespace hd = idni::tau_lang::detail;
+
+	// x[0] < k, then each further threshold joined by ^
+	static hsb xor_chain(int first, int last) {
+		hsb c = make_hs({1.0}, -static_cast<double>(first));
+		for (int k = first + 1; k <= last; ++k)
+			c = c ^ make_hs({1.0}, -static_cast<double>(k));
+		return c;
+	}
+
+	TEST_CASE("infer_dim and push_neg of a 36-link chain finish") {
+		hsb c = xor_chain(1, 37);
+		CHECK(c.root_kind() == hsb::kind::and_);
+		CHECK(hd::infer_dim(c.root_ref()) == 1);
+		auto n = hd::push_neg(c.root_ref());
+		CHECK(n != nullptr);
+		CHECK(hd::infer_dim(n) == 1);
+	}
+
+	TEST_CASE("a chain of distinct thresholds is not empty") {
+		hsb c = xor_chain(1, 37);
+		auto z = idni::tau_lang::try_is_hsb_zero(c);
+		REQUIRE(z.has_value());
+		CHECK(!*z);
+	}
+
+	TEST_CASE("a chain xor-ed with its own links in reverse is empty") {
+		// h1 ^ ... ^ h18 ^ h18 ^ ... ^ h1 cancels link by link: 36 links
+		hsb c = xor_chain(1, 18);
+		for (int k = 18; k >= 1; --k)
+			c = c ^ make_hs({1.0}, -static_cast<double>(k));
+		auto z = idni::tau_lang::try_is_hsb_zero(c);
+		REQUIRE(z.has_value());
+		CHECK(*z);
+	}
+}
