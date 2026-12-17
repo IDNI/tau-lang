@@ -1,0 +1,13 @@
+// MAIN has no section MYSTERY (line 10).
+INFO {
+  TITLE:       "unknown section"
+  DESCRIPTION: "a malformed TLSF file"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { req; }
+  MYSTERY { G req; }
+  OUTPUTS { ack; }
+  GUARANTEE { G (req -> ack); }
+}
