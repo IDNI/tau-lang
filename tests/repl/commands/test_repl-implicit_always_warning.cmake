@@ -224,17 +224,42 @@ add_multiline_repl_test(implicit_always_warning-repl_history_entry_with_bare_cal
 	"sat %1"
 	FAIL_REGEX "must be scoped|semantic error")
 # A call that is a conjunct of the formula brings the bare conjuncts of its
-# body among the conjuncts of the formula, where the scoping reads them as
-# `always`, as written out: directly and through a further call. Under a
+# body among the conjuncts of the formula. A bare conjunct that reads t is
+# refused there as too open, as the formula written out is
+# (free_time-sat_bare_conjunct_beside_sometimes): the time check reads the
+# formula written out before any scoping, and the check reads no `always`
+# into it that the formula typed does not get. So directly, through a
+# further call, and with the body reading the stream its F reads. Under a
 # negation (beside another future operator or alone), beside a disjunct, or
-# in the scope of a quantifier, the bare conjunct is not scoped, as written
-# out, and the formula is refused.
-add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_conjunct_call_is_scoped
+# in the scope of a quantifier, it is refused as well.
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_conjunct_call_is_too_open
 	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat q() && G (o3[t]:sbf = 0)"
-	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|too open|Error" NO_TRACE)
-add_repl_test(implicit_always_warning-repl_bare_conjunct_in_nested_body_of_conjunct_call_is_scoped
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_in_nested_body_of_conjunct_call_is_too_open
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) && o2[t]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
-	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|too open|Error" NO_TRACE)
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_bare_conjunct_beside_own_sometimes_in_body_is_too_open
+	"q() := o1[t]:sbf = 0 && F (o1[t]:sbf = 1). sat q() && G (o3[t]:sbf = 0)"
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+# The future operator may come from another call: written out the formula
+# is `o1[t]:sbf = 0 && F (o2[t]:sbf = 1)`, refused as too open, whether
+# the definitions are stated on the line or registered before it.
+add_repl_test(implicit_always_warning-repl_bare_call_beside_call_of_sometimes_is_too_open
+	"q() := o1[t]:sbf = 0. r() := F (o2[t]:sbf = 1). sat q() && r()"
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_multiline_repl_test(implicit_always_warning-repl_registered_bare_call_beside_call_of_sometimes_is_too_open
+	"${_open}"
+	"q() := o1[t]:sbf = 0. r() := F (o2[t]:sbf = 1)"
+	"sat q() && r()"
+	FAIL_REGEX "%[0-9]+: [TF]")
+# A history entry a command takes is checked so too, written out by the
+# definitions in force when the command runs.
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_bare_conjunct_of_body_is_too_open
+	"${_open}"
+	"q() := o1[t]:sbf = 0 && F (o1[t]:sbf = 1)"
+	"q() && G (o3[t]:sbf = 0)"
+	"sat %1"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
 add_repl_test(implicit_always_warning-repl_bare_conjunct_in_body_of_negated_call_is_refused
 	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat !q() && G (o3[t]:sbf = 0)"
 	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)

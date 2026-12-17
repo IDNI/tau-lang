@@ -1740,8 +1740,12 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 	return tau::get(e).find_top(defined) ? nullptr : e;
 }
 
-// fm, for missing_temp_quants, with each outermost formula and each
-// definition body that calls a definition replaced by its text written out.
+// fm, for the checks of the parse, with each outermost formula and each
+// definition body that calls a definition replaced by its text written out,
+// so that a formula with a call goes through the checks a formula typed
+// with each call replaced by its body goes through: the time check
+// (check_spec_time) reads the formula written out before the parse scopes
+// it, `scope` false, and missing_temp_quants after, `scope` true.
 //
 // The definitions known at a part of fm are those in force where it
 // stands. A specification states its definitions together, and a formula
@@ -1757,11 +1761,16 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 //
 // An outermost formula has its calls expanded by the definitions it knows
 // (expand_calls_statically, the arguments read as captures as
-// apply_defs_to_spec reads them), and is then scoped as the parse scopes a
-// formula (unnest_nested_always, scope_bare_clauses). A bare conjunct a
-// body brings among the conjuncts of the formula is so read as `always`,
-// and one the call has under a negation or beside a disjunct is not, as in
-// the formula written out.
+// apply_defs_to_spec reads them), and, with `scope`, is then scoped as the
+// parse scopes a formula (unnest_nested_always, scope_bare_clauses), as
+// missing_temp_quants reads a formula typed. A bare conjunct a body brings
+// among the conjuncts of the formula is so read as `always`, and one the
+// call has under a negation or beside a disjunct is not, as in the formula
+// written out. Neither is scoped for the time check, which the parse runs
+// before it scopes a formula typed: a bare conjunct reading t that a body
+// brings beside a temporal operator is refused as too open there, as it is
+// in the formula written out (`sat o1[t]:sbf = 0 && F (o1[t]:sbf = 1)`),
+// though the scoping check alone would read it as `always`.
 //
 // A definition body has its calls expanded by the definitions known where
 // it is stated, as a formula there would know them, but none of its own
@@ -1780,7 +1789,7 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 // set when two copies there would read differently, and fm or a text
 // written out has a temporal quantifier (the caller then refuses fm).
 template <NodeType node>
-static tref expand_calls_for_check(tref fm, bool& differ) {
+static tref expand_calls_for_check(tref fm, bool& differ, bool scope) {
 	using tau = tree<node>;
 	differ = false;
 	if (!tau::get(fm).find_top(is<node, tau::wff_ref>)) return nullptr;
@@ -1864,8 +1873,8 @@ static tref expand_calls_for_check(tref fm, bool& differ) {
 		return known;
 	};
 	// w written out by the definitions ds, nullptr when a call is left
-	auto expand = [&defined](tref w, const rewriter::rules& ds, bool body)
-		-> tref
+	auto expand = [&defined, scope](tref w, const rewriter::rules& ds,
+		bool body) -> tref
 	{
 		const rr<node> captured = transform_ref_args_to_captures<node>(
 			rr<node>(ds, tau::geth(w)));
@@ -1875,7 +1884,7 @@ static tref expand_calls_for_check(tref fm, bool& differ) {
 			body ? w : captured.main->get(), rules, defined);
 		if (!e) return nullptr;
 		e = unnest_nested_always<node>(canonize_quantifier_ids<node>(e));
-		return body ? e : scope_bare_clauses<node>(e);
+		return body || !scope ? e : scope_bare_clauses<node>(e);
 	};
 	// fm written out command by command, each by its own replacements,
 	// which replace whole parts and reach nothing within a part. Two copies
@@ -2002,7 +2011,7 @@ result<bool> missing_temp_quants(tref fm) {
 	// two copies of a tree in one command that read differently are not
 	// told apart by the written out fm: refused (expand_calls_for_check)
 	bool differ = false;
-	const tref expanded = expand_calls_for_check<node>(fm, differ);
+	const tref expanded = expand_calls_for_check<node>(fm, differ, true);
 	if (differ) {
 		r.warning("the formula must be scoped by a temporal quantifier",
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
@@ -2578,6 +2587,35 @@ trefs input_specifications(tref fm) {
 			targets.push_back(arg);
 	}
 	return targets;
+}
+
+// The time check @p check (check_spec_time) of each specification a
+// command of the REPL line @p fm decides or runs (input_specifications),
+// read with its calls written out by the definitions in force when the
+// command runs (expand_calls_for_check, unscoped): a formula with a call is
+// refused as too open exactly when the formula typed with each call
+// replaced by its body, at the call site, would be. The check of the
+// formula as written reads a call only of a definition registered before
+// the line, and a definition the line states is registered only when its
+// command runs: a body's bare conjunct reading t, which no temporal
+// operator at the call binds, is found here. A specification read whole
+// (a file) has its definitions expanded by check_spec_time itself, and is
+// left to it. A formula with a call left (a fixpoint call, a recursion that
+// does not end) is read as written.
+template <NodeType node>
+static result<bool> check_spec_time_written_out(tref fm,
+	result<bool> (*check)(tref))
+{
+	using tau = tree<node>;
+	result<bool> r;
+	if (!fm || !check || !tau::get(fm).is(tau::cli))
+		return r.with_value(true);
+	bool differ = false;
+	const tref written = expand_calls_for_check<node>(fm, differ, false);
+	if (written) for (tref spec : input_specifications<node>(written)) {
+		TAU_TRY([[maybe_unused]] bool bound, check(spec));
+	}
+	return r.with_value(true);
 }
 
 template <NodeType node, typename R>
