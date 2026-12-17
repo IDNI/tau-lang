@@ -1321,6 +1321,16 @@ private:
 	/// along the way.
 	result<std::optional<size_t>> first_solvable_alternative(size_t part);
 
+	/// What one probe of first_solvable_alternative found, kept to be
+	/// replayed: the pick and the report of the probe.
+	struct solvable_pick {
+		size_t alt;
+		report rep;
+	};
+	/// Per part, the pick executed_spec_fm(true) probed (nullopt for a
+	/// part it did not probe, or whose probe found none).
+	using solvable_picks = std::vector<std::optional<solvable_pick>>;
+
 	/// @brief Thin wrapper over the free solution_with_max_update,
 	/// supplying this interpreter's own time_point.
 	/// @param spec The formula to solve.
@@ -1333,8 +1343,10 @@ private:
 	/// disjunction otherwise; for a run of the data game, which has no
 	/// spec partition, the spec its provider keeps (the conjunction of the
 	/// parts' specs for a compositional run). The report carries the
-	/// per-part solvability probes.
-	result<tref> executed_spec_fm(bool use_memory);
+	/// per-part solvability probes. When @p picks is given, it receives
+	/// the probe of each part that found an alternative.
+	result<tref> executed_spec_fm(bool use_memory,
+		solvable_picks* picks = nullptr);
 	/// The spec restricted to the alternatives the last step chose
 	/// (executed_spec_fm(false)); const, reads chosen_alt_ only.
 	tref chosen_spec_fm() const;

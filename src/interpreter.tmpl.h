@@ -3516,6 +3516,25 @@ static bool mentions_ltl_state_var(tref part) {
 	return found;
 }
 
+// True if any io_var inside `part` is the stream called `name`.
+template <NodeType node>
+static bool mentions_input_stream(tref part, const std::string& name) {
+	using tau = tree<node>;
+	bool found = false;
+	auto f = [&](tref n) {
+		if (found) return false;
+		if (tau::get(n).is(tau::io_var)
+			&& get_var_name<node>(tau::trim(n)) == name)
+		{
+			found = true;
+			return false;
+		}
+		return true;
+	};
+	pre_order<node>(part).visit_unique(f);
+	return found;
+}
+
 /**
  * @brief Definitional propagation of a step formula (GitHub #126).
  *
@@ -4663,6 +4682,9 @@ interpreter<node>::step(const assignment<node>& values)
 
 	bool has_this_stream = has_this_input_stream();
 	// If the "this" input stream is present, write the current spec into it
+	// The probes this feedback makes; select_alternatives replays those
+	// the feedback did not change.
+	solvable_picks fed_back_picks;
 	if (has_this_stream) {
 		if constexpr (!pack_has_tau_ba_v<node>) {
 			return r.with_error(code::unsupported_operation,
@@ -4673,8 +4695,8 @@ interpreter<node>::step(const assignment<node>& values)
 			// (first solvable alternative per part), not the disjunction,
 			// with the values the run has played in it.
 			auto packed = node::ba::pack_tau_ba(unsqueeze_always(
-				with_played_values(r.merge_take(executed_spec_fm(true))
-					.value_or(nullptr))));
+				with_played_values(r.merge_take(executed_spec_fm(true,
+					&fed_back_picks)).value_or(nullptr))));
 			if (!packed)
 				return r.with_error(code::internal_error,
 					"could not pack the executed spec for `this`");
@@ -4715,6 +4737,24 @@ interpreter<node>::step(const assignment<node>& values)
 				flat_step_spec.push_back(part_alts[0]);
 				continue;
 			}
+			// The probe the `this` feedback made of this part is the
+			// probe made here, unless the part reads `this`: the
+			// feedback wrote the spec into memory after it. Replaying
+			// it, with its report, spares solving every path of the
+			// part's alternatives a second time.
+			const bool replay = part_idx < fed_back_picks.size()
+				&& fed_back_picks[part_idx].has_value();
+			const bool reads_this = replay && std::ranges::any_of(
+				part_alts, [](tref alt) {
+					return mentions_input_stream<node>(alt, "this");
+				});
+			if (replay && !reads_this) {
+				const size_t alt = fed_back_picks[part_idx]->alt;
+				r.append(report(fed_back_picks[part_idx]->rep));
+				chosen_alt_[part_idx] = alt;
+				flat_step_spec.push_back(part_alts[alt]);
+				continue;
+			}
 			// Only a refutation of every alternative is unsat; a probe
 			// that gave up keeps its own error.
 			auto pick_r = first_solvable_alternative(part_idx);
@@ -4727,6 +4767,11 @@ interpreter<node>::step(const assignment<node>& values)
 				return r.with_assert_check_error(code::unsat, "Specification part has no "
 					"solvable alternative under the current memory");
 			}
+			if (reads_this && *pick != fed_back_picks[part_idx]->alt)
+				LOG_DEBUG << "Part " << part_idx << ": the step "
+					"follows alternative " << *pick << ", `this` "
+					"carries alternative "
+					<< fed_back_picks[part_idx]->alt;
 			chosen_alt_[part_idx] = *pick;
 			flat_step_spec.push_back(part_alts[*pick]);
 		}
@@ -10358,7 +10403,9 @@ result<std::optional<size_t>> interpreter<node>::first_solvable_alternative(
 
 /** @internal @copydoc interpreter::executed_spec_fm @endinternal */
 template <NodeType node>
-result<tref> interpreter<node>::executed_spec_fm(bool use_memory) {
+result<tref> interpreter<node>::executed_spec_fm(bool use_memory,
+	solvable_picks* picks)
+{
 	result<tref> r;
 	// the strategy of a run of the data game plays its provider's spec
 	if (original_spec.empty())
@@ -10371,12 +10418,17 @@ result<tref> interpreter<node>::executed_spec_fm(bool use_memory) {
 	const bool aligned = step_spec.size() == original_spec.size();
 	trefs part_fms;
 	part_fms.reserve(original_spec.size());
+	if (picks) picks->assign(original_spec.size(), std::nullopt);
 	for (size_t i = 0; i < original_spec.size(); ++i) {
 		const htrefs& alts = original_spec[i].first;
 		std::optional<size_t> pick;
 		if (alts.size() > 1 && aligned) {
 			auto pick_r = first_solvable_alternative(i);
 			pick = pick_r.has_value() ? pick_r.value() : std::nullopt;
+			// Kept with its report, so that a caller that replays the
+			// probe finds the report it would have got from probing.
+			if (picks && pick)
+				(*picks)[i] = solvable_pick{*pick, pick_r.report()};
 			// Falling back to the disjunction below is this
 			// call's own accepted answer for an unsolvable part,
 			// so the probe's report rides along demoted into r.
