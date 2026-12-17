@@ -234,15 +234,21 @@ two_type_verdict(negated_bare_formula_is_realizable
 	"realizable ${_tts_negated_bare}" 1 T)
 two_type_verdict(negated_bare_formula_is_nonzero
 	"sat ${_tts_negated_bare} != 0" 1 T)
-# A run of a term of type tau refuses a block that reads an uninterpreted
-# constant, as the run of the formula written out does.
+# A run of a term of type tau plays a block that reads an uninterpreted
+# constant, as the run of the formula written out does: the value of the
+# constant is chosen from those the game is won for, every value here, so
+# c takes its default 0, and the block is played with it (both runs were
+# refused).
 set(_tts_block_value "always (o2[t]:tau = { G(i1[t]:sbf = <:c>:sbf) }:tau)")
-two_type_refused(run_of_a_formula_refuses_a_block_value
-	"i1:sbf := in console. run ${_tts_block_value}"
-	"block of the specification reads an uninterpreted constant")
-two_type_refused(run_of_a_tau_term_refuses_a_block_value
-	"i1:sbf := in console. run { ${_tts_block_value} }:tau"
-	"block of the specification reads an uninterpreted constant")
+set(_tts_block_value_fail "block of the specification|rror|UNKNOWN|unsat|Assertion|Segmentation")
+add_repl_test(two_type_split-run_of_a_formula_plays_a_block_value
+	"i1:sbf := in console. run 1 steps ${_tts_block_value}"
+	"<:c>(:[a-z]+)? := 0[\r\n].*o2\\[0\\] *:= "
+	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}" REQUIRES ltlsynt sbf)
+add_repl_test(two_type_split-run_of_a_tau_term_plays_a_block_value
+	"i1:sbf := in console. run 1 steps { ${_tts_block_value} }:tau"
+	"<:c>(:[a-z]+)? := 0[\r\n].*o2\\[0\\] *:= "
+	NO_TRACE FAIL_REGEX "${_tts_block_value_fail}" REQUIRES ltlsynt sbf)
 two_type_verdict(complement_of_an_input_set_is_every_program
 	"i1:sbf := in console. sat {{ always i1[t]:sbf = 0 }}' != 0" 1 T)
 two_type_verdict(negated_block_condition_of_a_formula_is_zero
