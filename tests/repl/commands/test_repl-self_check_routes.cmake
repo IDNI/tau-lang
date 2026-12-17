@@ -75,14 +75,31 @@ add_repl_test(self_check_routes-sat_fallback
 	FAIL_REGEX "%1: T\n.*not executable|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
 	REQUIRES bv)
 
-# The same for a quantifier over a constant under F: no proposition of the
-# skeleton stands for it, and it normalizes to neither T nor F (it is
-# `<:c> = 0`), so the LTL pipeline gives no verdict and satisfiability gives
-# T. `run` cannot choose the constant before the first step.
+# An input-free specification the LTL pipeline gives no verdict for is
+# decided by its satisfiability, and that T rests on no strategy. A
+# quantifier over a constant under F is one: no proposition of the skeleton
+# stands for it (it reads an uninterpreted constant), and it normalizes to
+# neither T nor F (it is `<:c> = 0`), so the LTL pipeline gives no verdict
+# and satisfiability gives T. `run` cannot choose the constant before the
+# first step, so the program of the verdict cannot be built. That is no
+# contradiction of the verdict, which is right (the formula is satisfiable,
+# with `<:c> = 0`): it stands, with a warning that the self-check did not
+# run. Before: the internal error, Tau contradicts itself.
+set(_self_check_routes_sat_unchecked "the self-check did not run, so the verdict is not checked: the verdict is the satisfiability of a specification that reads no input, and .run. has no program for it ")
 add_repl_test(self_check_routes-sat_fallback_over_a_constant
-	"realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8])). run 3 steps F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))."
-	"normalizes to neither T nor F [^\n]*; realizability could not be decided\n.*Tau contradicts itself: [^\n]*could not be built: [^\n]+\n.*cannot be executed|%1: T\n.*o1\\[2\\] := "
-	FAIL_REGEX "%1: T\n.*cannot be executed|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
+	"realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))"
+	"normalizes to neither T nor F [^\n]*; realizability could not be decided\n.*${_self_check_routes_sat_unchecked}.*%1: T\n"
+	NO_TRACE
+	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES bv)
+
+# `sat` of the same specification is decided by the same satisfiability, and
+# gives the same T with the same warning.
+add_repl_test(self_check_routes-sat_fallback_over_a_constant_sat
+	"sat F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))"
+	"${_self_check_routes_sat_unchecked}.*%1: T\n"
+	NO_TRACE
+	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES bv)
 
 # A verdict decided part by part (more than 8 stream positions) is checked on
