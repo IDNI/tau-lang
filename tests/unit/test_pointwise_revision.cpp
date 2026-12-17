@@ -1024,11 +1024,11 @@ TEST_SUITE("[PWR-R6: satisfiability memoisation]") {
 
 // The always part of the update clause the revision is for starts at the
 // clause's deepest lookback, and a revision that holds a nested temporal
-// operator asks its checks from there, as the factored path does. The
-// checks that take the safety route (an always clause with the update, no
-// until in it) read the warm-up; the game route decides from the formula's
-// own lookback and ignores it, so the cases below look at the clause the
-// revision keeps and not at whether the whole spec survives.
+// operator asks its checks from there, as the factored path does: on the
+// safety route (an always clause with the update, no until in it) and in the
+// game alike. The spec and the update below read no lookback themselves, so
+// only the warm-up the revision is given moves the start of the always
+// clause; an update that reads back starts it later without any warm-up.
 TEST_SUITE("[PWR-W: always warm-up of the update clause]") {
 
 	static tref warm_revision(tref s, tref u, const int_t warm_up) {
@@ -1049,22 +1049,25 @@ TEST_SUITE("[PWR-W: always warm-up of the update clause]") {
 	}
 
 	// The update's fixed read o1[0] lies before the step the always part
-	// is played from, so the always clause does not conflict with it. The
-	// whole spec cannot be kept (the until clause goes to the game, which
-	// reads the always clause from step 0), but the fallback admits the
-	// always clause, whose check is the safety route's, and drops the
-	// until.
-	TEST_CASE("[PWR-W-01] a fixed read below the warm-up keeps the always "
-			"clause" * doctest::skip(!ltlsynt_available())) {
+	// is played from, so the always clause does not conflict with it and
+	// the whole spec is kept. The checks that hold the until clause go to
+	// the game: one that started the always clause at step 0 there would
+	// refute every conjunction of both clauses with the update, and the
+	// fallback would drop the until.
+	TEST_CASE("[PWR-W-01] a fixed read below the warm-up keeps the whole "
+			"spec" * doctest::skip(!ltlsynt_available())) {
 		tref s = spec_main("(always o1[t] = 1) "
 			"&& ((o2[t] = 0) until (o2[t] = 1)).");
-		tref u = spec_main("(o1[0] = 0) && (always o2[t] = o2[t-2]).");
+		tref u = spec_main("o1[0] = 0.");
 		tref a = spec_main("always o1[t] = 1.");
+		tref c = spec_main("(o2[t] = 0) until (o2[t] = 1).");
 		REQUIRE(s != nullptr);
 		REQUIRE(u != nullptr);
 		REQUIRE(a != nullptr);
+		REQUIRE(c != nullptr);
 		tref res = warm_revision(s, u, 2);
 		CHECK(has_top_conjunct(res, a));
+		CHECK(has_top_conjunct(res, c));
 	}
 
 	// Control: without a warm-up the same read at step 0 conflicts with
@@ -1073,7 +1076,7 @@ TEST_SUITE("[PWR-W: always warm-up of the update clause]") {
 			"is revised" * doctest::skip(!ltlsynt_available())) {
 		tref s = spec_main("(always o1[t] = 1) "
 			"&& ((o2[t] = 0) until (o2[t] = 1)).");
-		tref u = spec_main("(o1[0] = 0) && (always o2[t] = o2[t-2]).");
+		tref u = spec_main("o1[0] = 0.");
 		tref a = spec_main("always o1[t] = 1.");
 		REQUIRE(s != nullptr);
 		REQUIRE(u != nullptr);
@@ -1082,6 +1085,22 @@ TEST_SUITE("[PWR-W: always warm-up of the update clause]") {
 		CHECK(res != build_wff_and<node_t>(s, u));
 		CHECK_FALSE(has_top_conjunct(res, a));
 		CHECK(is_realizable(res));
+	}
+
+	// The game route of is_tau_formula_sat asks the always statements from
+	// the warm-up, as the safety route does; without one the fixed read
+	// conflicts at step 0.
+	TEST_CASE("[PWR-W-03] the game asks the always clause from the warm-up"
+			* doctest::skip(!ltlsynt_available())) {
+		tref fm = spec_main("(always o1[t] = 1) && o1[0] = 0 "
+			"&& ((o2[t] = 0) until (o2[t] = 1)).");
+		REQUIRE(fm != nullptr);
+		auto warm = is_tau_formula_sat<node_t>(fm, 0, false, 2);
+		REQUIRE(warm.has_value());
+		CHECK(warm.value());
+		auto cold = is_tau_formula_sat<node_t>(fm, 0, false, 0);
+		REQUIRE(cold.has_value());
+		CHECK_FALSE(cold.value());
 	}
 }
 
