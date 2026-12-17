@@ -23,11 +23,12 @@ inline std::map<int_t, sbf_ba>& sbf_var_cache() {
 	return cache;
 }
 
-// Returns the BDD of the sbf expression whose wrapper node is t (its only child
-// is the operator or leaf); an error for an unrecognized binary operator.
-// Caches each variable in sbf_var_cache. A source of many terms nests as deep
-// as it is long, so the walk keeps its own stack of operators and its own
-// stack of values instead of recursing, and visits the operands left to right.
+// Returns the BDD of the sbf expression at t; an error for an unrecognized
+// nonterminal. An `sbf` node (the root, a group) stands for its only child.
+// An operator node lists all the operands of its chain. Caches each variable
+// in sbf_var_cache. A juxtaposition or a nesting of groups is as deep as it
+// is long, so the walk keeps its own stack of operators and its own stack of
+// values instead of recursing, and visits the operands left to right.
 inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	using tt = sbf_parser::tree::traverser;
 	using type = sbf_parser::nonterminal;
@@ -35,24 +36,25 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 
 	result<sbf_ba> r;
 	// An operator waiting for its operands: o holds them, next is the one
-	// to visit now, and count how many it has.
+	// to visit now.
 	struct frame {
 		nt_t nt;
 		std::vector<tt> o;
-		size_t next, count;
+		size_t next;
 	};
 	std::vector<frame> ops;
 	std::vector<sbf_ba> vals;
-	// Evaluates a leaf onto vals, or pushes the operator it is
-	auto enter = [&](const tt& w) {
-		auto n  = w | tt::only_child;
+	// Evaluates a leaf onto vals, or pushes the operator it is; false for
+	// a node no rule of the grammar makes an operand
+	auto enter = [&](tt n) {
 		auto nt = n | tt::nonterminal;
+		while (nt == type::sbf) {
+			n = n | tt::only_child;
+			nt = n | tt::nonterminal;
+		}
 		switch (nt) {
 		case type::zero: vals.push_back(sbf_zero()); break;
 		case type::one:  vals.push_back(sbf_one()); break;
-		case type::negation:
-			ops.push_back({ nt, { n | tt::only_child }, 0, 1 });
-			break;
 		case type::variable: {
 			// The var_dict id is the variable's place in the BDD
 			// order, so a name the process met earlier comes first.
@@ -71,45 +73,55 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 			else vals.push_back(cache.emplace(v, h).first->second);
 			break;
 		}
+		case type::negation:
+		case type::disjunction:
+		case type::adjacent_or:
+		case type::exclusive_disjunction:
+		case type::adjacent_xor:
+		case type::conjunction:
+		case type::conjunction_nosep:
+		case type::ending_conjunction:
+		case type::ending_nosep:
+			ops.push_back({ nt, (n | tt::children)(), 0 });
+			break;
 		default:
-			ops.push_back({ nt, (n | tt::children)(), 0, 2 });
+			r.error(code::internal_error,
+				"[sbf] unrecognized nonterminal",
+				{{label::value, sbf_parser::instance().name(nt)}});
+			return false;
 		}
+		return true;
 	};
-	enter(t);
+	if (!enter(t)) return r;
 	while (!ops.empty()) {
-		if (ops.back().next < ops.back().count) {
+		if (ops.back().next < ops.back().o.size()) {
 			// copied out: entering the operand grows ops
 			const tt operand = ops.back().o[ops.back().next++];
-			enter(operand);
+			if (!enter(operand)) return r;
 			continue;
 		}
 		const auto nt = ops.back().nt;
+		const size_t count = ops.back().o.size();
 		ops.pop_back();
 		if (nt == type::negation) {
 			vals.back() = ~vals.back();
 			continue;
 		}
-		const sbf_ba right = std::move(vals.back());
-		vals.pop_back();
-		const sbf_ba l = std::move(vals.back());
-		vals.pop_back();
-		switch (nt) {
-		case type::disjunction:
-			vals.push_back(l | right);
-			break;
-		case type::exclusive_disjunction:
-			vals.push_back(l ^ right);
-			break;
-		case type::conjunction:
-		case type::conjunction_nosep:
-			vals.push_back(l & right);
-			break;
-		default:
-			return r.with_error(code::internal_error,
-				"[sbf] unrecognized binary nonterminal",
-				{{label::value,
-					sbf_parser::instance().name(nt)}});
+		// Folds from the right, as the right-nested tree of a chain did,
+		// so a disjunction of fresh variables builds each BDD suffix
+		// once, in variable order.
+		const size_t first = vals.size() - count;
+		sbf_ba value = std::move(vals.back());
+		for (size_t i = vals.size() - 1; i-- > first; ) {
+			if (nt == type::disjunction || nt == type::adjacent_or)
+				value = vals[i] | value;
+			else if (nt == type::exclusive_disjunction
+					|| nt == type::adjacent_xor)
+				value = vals[i] ^ value;
+			else value = vals[i] & value;
 		}
+		vals.resize(first);
+		vals.push_back(std::move(value));
 	}
 	return r.with_value(std::move(vals.back()));
 }
