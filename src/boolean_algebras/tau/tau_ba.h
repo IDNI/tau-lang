@@ -226,6 +226,24 @@ struct tau_ba {
 	result<bool> is_one() const;
 
 	/**
+	 * @brief Whether the element is in term form: it was written as a
+	 * term over tau constants (`{a}:tau | {b}:tau'`, `1`, `0`) and carries
+	 * that term, rather than as a formula. A value of type tau is one or
+	 * the other (decision 12): the form a run commits its canonical 1 or
+	 * 0 in, `1` or `0` for a term, `T` or `F` for a formula.
+	 */
+	bool is_term_form() const;
+
+	/**
+	 * @brief The canonical one (@p one) or zero of the term form: main `T`
+	 * or `F`, term the constant `1` or `0` of type tau, which it prints
+	 * as. It is decided by its main, like the formula `T` or `F`, but is
+	 * not syntactically one or zero, so the tree does not fold it into the
+	 * `bf_t` or `bf_f` that prints as the formula `T` or `F`.
+	 */
+	static tau_ba<BAs...> term_constant(bool one);
+
+	/**
 	 * @brief The spec this element stands for: its recurrence relations and
 	 * main formula, the Boolean combination of the specifications it was
 	 * built from.
