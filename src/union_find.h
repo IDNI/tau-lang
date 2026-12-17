@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace idni::tau_lang {
 
@@ -168,6 +169,11 @@ struct scoped_union_find {
 	std::deque<size_t> scopes;
 	/// Id of the global scope.
 	scope global = 0;
+	/// The elements registered in each scope, in registration order: lets
+	/// a caller visit one scope without walking `uf`, which holds every
+	/// scope's elements, closed scopes included. Kept in step by `add`
+	/// (every registration goes through it); a closed scope's list stays.
+	std::map<scope, std::vector<data_t>> members;
 
 	/** @brief Construct with a single global scope active. */
 	scoped_union_find() {
@@ -214,7 +220,7 @@ struct scoped_union_find {
 		for(auto it = scopes.rbegin(); it != scopes.rend(); ++it)
 			if (auto eit = uf.find(element{*it, data}); eit != uf.end())
 				return eit->first;
-		return uf.insert(element{global, data});
+		return add(element{global, data});
 	}
 
 	/**
@@ -223,7 +229,7 @@ struct scoped_union_find {
 	 * @return Scoped element for @p data.
 	 */
 	element push(const data_t& data) {
-		return uf.insert(element{scopes.back(), data});
+		return add(element{scopes.back(), data});
 	}
 
 	/**
@@ -250,7 +256,17 @@ struct scoped_union_find {
 		for(auto it = scopes.rbegin(); it != scopes.rend(); ++it)
 			if (auto eit = uf.find(element{*it, data}); eit != uf.end())
 				return eit->first.first;
-		return uf.insert(element{global, data}).first; // global scope
+		return add(element{global, data}).first; // global scope
+	}
+
+	/**
+	 * @brief Elements registered in @p s, in registration order (empty when
+	 * none).
+	 */
+	const std::vector<data_t>& members_of(scope s) const {
+		static const std::vector<data_t> none;
+		auto it = members.find(s);
+		return it == members.end() ? none : it->second;
 	}
 
 	/**
@@ -262,6 +278,16 @@ struct scoped_union_find {
 			if (uf.contains(element{*it, data}))
 				return true;
 		return false;
+	}
+
+private:
+	/// Register @p e in `uf` and in its scope's member list, once.
+	element add(const element& e) {
+		if (uf.find(e) == uf.end()) {
+			uf.emplace(e, e);
+			members[e.first].push_back(e.second);
+		}
+		return e;
 	}
 };
 
