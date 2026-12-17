@@ -1,0 +1,12 @@
+// A TITLE and a DESCRIPTION may hold non-ASCII text.
+INFO {
+  TITLE:       "Ünïcode title — ∀ requests"
+  DESCRIPTION: "naïve arbiter, café edition"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { r; }
+  OUTPUTS { g; }
+  GUARANTEE { G g; }
+}

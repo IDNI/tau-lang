@@ -9,7 +9,7 @@
 # character follows is part of the name, so `Gx` and `aUb` are names and
 # `G x` and `a U b` operators.
 
-@use char classes space, alpha, alnum, printable.
+@use char classes eof, any, space, alpha, alnum, printable.
 
 start       => _ info _ main _.
 
@@ -19,7 +19,10 @@ info_field  => ("TITLE" _ ':' _ qstring)                        :title
              | ("SEMANTICS" _ ':' _ ident (_ ',' _ ident)*)     :semantics
              | ("TARGET" _ ':' _ ident)                         :target
              | ("TAGS" _ ':' _ [ ident (_ ',' _ ident)* ])      :tags.
-qstring     => '"' (printable & ~'"')* '"'.
+# A TITLE or DESCRIPTION holds any character but a quote and a newline,
+# non-ASCII text among them.
+qstring     => '"' qchar* '"'.
+qchar       => any & ~'"' & ~'\n' & ~eof.
 
 main        => "MAIN" _ '{' _ (section _)* '}'.
 section     => ("INPUTS" _ '{' _ (ident _ ';' _)* '}')          :inputs
@@ -57,9 +60,26 @@ ident       => name & ~keyword.
 name        => alpha (alnum | '_')*.
 keyword     => 'X' | 'G' | 'F' | 'U' | 'R' | 'W' | "true" | "false".
 
+# A block comment nests, as TLSF says: inside one, `/*` opens another and
+# `*/` closes the innermost, and `//` is plain text. comment_rest is what
+# follows a `/*`, up to and including its `*/`; its items are read left to
+# right, so a `/` directly before a `*` always opens a comment. A line comment
+# holds any character but a newline: a tab, the \r of a CRLF line ending,
+# non-ASCII text. It ends at a newline or at the end of the file.
 _           => (space | comment)*.
-comment     => ("//" (printable & ~'\n')* '\n')
-             | ("/*" ((printable | space) & ~'*' | '*'+ ((printable | space) & ~'*' & ~'/'))* '*'+ '/').
+comment     => ("//" line_char* ('\n' | eof))
+             | ("/*" comment_rest).
+# without ~eof, the end of the file would also read as an empty line_char
+line_char   => any & ~'\n' & ~eof.
+comment_rest => comment_item* '*'+ '/'.
+comment_item => comment_char
+             | ('/'+ comment_char)
+             | ('/'+ '*' comment_rest)
+             | ('*'+ comment_char).
+# Any character but the two delimiters, through one class, so that a space
+# has one reading (printable and space overlap) and a comment may hold a
+# tab or non-ASCII text.
+comment_char => any & ~'*' & ~'/'.
 
 @trim _.
 @trim all terminals except children of name.
