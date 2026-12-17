@@ -523,22 +523,22 @@ TEST_SUITE("term Boole decomposition over function symbols") {
 
 // syntactic_variable_simplification settles an atom's sides from a BDD of the
 // side with the variable on top when it can (bf_var_dependence), and falls
-// back to the reduced cofactors when the BDD answers unknown: for a term with
-// a constant, or for a BDD past its node cap.
+// back to the reduced cofactors when the BDD answers unknown: for a term
+// with a node that is no Boolean operation, atom or pooled constant, or for
+// a BDD past its node cap. A pooled constant is one more BDD atom.
 TEST_SUITE("syntactic_variable_simplification outcomes") {
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// The BDD is built from 0, 1, variables and the Boolean operations only,
-	// so a constant in the term makes it answer unknown, and the reduced
-	// cofactors decide instead. Here both are 1: the left-hand side is 1,
-	// without being the constant 1, and the equation says 1 = 0.
-	TEST_CASE("a left-hand side the BDD cannot build whose cofactors are 1") {
+	// A constant is one more BDD atom, so the BDD decides a side holding
+	// one. Here the left-hand side is 1 as a Boolean function of x, y and
+	// { 3 }, without being the constant 1, and the equation says 1 = 0.
+	TEST_CASE("a left-hand side with a constant that is 1") {
 		tref atom = parse_wff_or_fail("x:bv[8] & y:bv[8] | x:bv[8]' | y:bv[8]' | { 3 }:bv[8] = { 0 }:bv[8]");
 		REQUIRE( atom != nullptr );
 		tref x = var_in(atom, "x");
 		REQUIRE( x != nullptr );
 		CHECK( bf_var_dependence<node_t>(tau::get(atom)[0].first(),
-			tau::get(tau::bf, x)) == bf_dependence::unknown );
+			tau::get(tau::bf, x)) == bf_dependence::one );
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
@@ -562,33 +562,90 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		CHECK( are_nso_equivalent<node_t>(res, tau::_F()).value() );
 	}
 
-	// A constant again: both reduced cofactors are 0, so the side is 0.
-	TEST_CASE("a right-hand side the BDD cannot build whose cofactors are 0") {
+	// A constant again: the side is 0 whatever { 3 } is.
+	TEST_CASE("a right-hand side with a constant that is 0") {
 		tref atom = parse_wff_or_fail("z:bv[8] < x:bv[8] & y:bv[8] & (x:bv[8]' | y:bv[8]') & { 3 }:bv[8]");
 		REQUIRE( atom != nullptr );
 		tref x = var_in(atom, "x");
 		REQUIRE( x != nullptr );
 		CHECK( bf_var_dependence<node_t>(tau::get(atom)[0].second(),
-			tau::get(tau::bf, x)) == bf_dependence::unknown );
+			tau::get(tau::bf, x)) == bf_dependence::zero );
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
 		CHECK( are_nso_equivalent<node_t>(res, tau::_F()).value() );
 	}
 
-	// Same, with both cofactors 1: the side is 1, the largest value.
-	TEST_CASE("a right-hand side the BDD cannot build whose cofactors are 1") {
+	// Same, with a side that is 1, the largest value.
+	TEST_CASE("a right-hand side with a constant that is 1") {
 		tref atom = parse_wff_or_fail("z:bv[8] < x:bv[8] & y:bv[8] | x:bv[8]' | y:bv[8]' | { 3 }:bv[8]");
 		REQUIRE( atom != nullptr );
 		tref x = var_in(atom, "x");
 		REQUIRE( x != nullptr );
 		CHECK( bf_var_dependence<node_t>(tau::get(atom)[0].second(),
-			tau::get(tau::bf, x)) == bf_dependence::unknown );
+			tau::get(tau::bf, x)) == bf_dependence::one );
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
 		CHECK( are_nso_equivalent<node_t>(res,
 			parse_wff_or_fail("z:bv[8] < { 255 }:bv[8]")).value() );
+	}
+
+	// bf_var_dependence on sides with constants, one case per answer. The
+	// sides are written so that the hooks of the tree builder fold nothing
+	// (they fold { 3 }' to { 252 }, a constant beside a constant, and
+	// $X & $X' or $X | $X' when the two are the operands of one node).
+	TEST_CASE("bf_var_dependence with constants") {
+		auto dep = [](const char* s, const char* v) {
+			tref atom = parse_wff_or_fail(s);
+			REQUIRE( atom != nullptr );
+			tref x = var_in(atom, v);
+			REQUIRE( x != nullptr );
+			return bf_var_dependence<node_t>(tau::get(atom)[0].first(),
+				tau::get(tau::bf, x));
+		};
+		// y { 3 } and its complement: equal constant trees are one atom
+		CHECK( dep("x:bv[8] & y:bv[8] & { 3 }:bv[8] & (x:bv[8]' | (y:bv[8] & { 3 }:bv[8])') = { 0 }:bv[8]",
+			"x") == bf_dependence::zero );
+		CHECK( dep("x:bv[8] | (y:bv[8] & { 3 }:bv[8])' | y:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]",
+			"x") == bf_dependence::one );
+		CHECK( dep("x:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]", "x")
+			== bf_dependence::depends );
+		CHECK( dep("x:bv[8] & y:bv[8] & { 3 }:bv[8] | x:bv[8]' & y:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]",
+			"x") == bf_dependence::independent );
+		// y does not occur in the left-hand side at all
+		CHECK( dep("x:bv[8] & { 3 }:bv[8] = y:bv[8]", "y")
+			== bf_dependence::independent );
+	}
+
+	// Two different constants are two independent atoms although they are
+	// related in bv[8]: { 3 } & { 4 } is 0 there. The BDD answers depends,
+	// the side is left as it is, and the result stays equivalent: a missed
+	// simplification, never a wrong one.
+	TEST_CASE("related constants: depends only skips the simplification") {
+		tref atom = parse_wff_or_fail(
+			"x:bv[8] & { 3 }:bv[8] & y:bv[8] & { 4 }:bv[8] = { 0 }:bv[8]");
+		REQUIRE( atom != nullptr );
+		tref x = var_in(atom, "x");
+		REQUIRE( x != nullptr );
+		CHECK( bf_var_dependence<node_t>(tau::get(atom)[0].first(),
+			tau::get(tau::bf, x)) == bf_dependence::depends );
+		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
+		REQUIRE( res != nullptr );
+		CHECK( are_nso_equivalent<node_t>(res, atom).value() );
+		CHECK( are_nso_equivalent<node_t>(res, tau::_T()).value() );
+	}
+
+	// A side independent of x loses it, from one reduced cofactor.
+	TEST_CASE("a side with a constant independent of the variable") {
+		tref atom = parse_wff_or_fail("x:bv[8] & y:bv[8] & { 3 }:bv[8] | x:bv[8]' & y:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]");
+		REQUIRE( atom != nullptr );
+		tref x = var_in(atom, "x");
+		REQUIRE( x != nullptr );
+		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
+		REQUIRE( res != nullptr );
+		CHECK( !contains<node_t>(res, x) );
+		CHECK( are_nso_equivalent<node_t>(res, atom).value() );
 	}
 
 #endif // TAU_PACK_HAS_BA_BV
