@@ -522,6 +522,34 @@ TEST_SUITE("definition priority") {
 		}
 	}
 
+	// A caller that applies one rule set over and over (the bit blasting
+	// rules of a width) asks for its order every time: the order is
+	// remembered, and a remembered order is the order computed.
+	TEST_CASE("the order of a rule set asked again is the same order"
+		* doctest::timeout(120))
+	{
+		auto spec = get_nso_rr("p(x) := T. p(0) := F. q(x,y) := F. "
+			"q(x,x) := T. p(0).");
+		REQUIRE(spec.has_value());
+		auto rr = transform_ref_args_to_captures<node_t>(spec.value());
+		auto first = order_rules_most_specific_first<node_t>(
+			rr.rec_relations);
+		REQUIRE(first.size() == 4);
+		// the more specific head first, in the place of its signature
+		CHECK(first[0] == rr.rec_relations[1]);
+		CHECK(first[1] == rr.rec_relations[0]);
+		CHECK(first[2] == rr.rec_relations[3]);
+		CHECK(first[3] == rr.rec_relations[2]);
+		for (size_t i = 0; i < 5000; ++i)
+			REQUIRE(order_rules_most_specific_first<node_t>(
+				rr.rec_relations) == first);
+		// control: rules already in order, and a single rule, keep theirs
+		rewriter::rules sorted = first;
+		CHECK(order_rules_most_specific_first<node_t>(sorted) == sorted);
+		rewriter::rules one{ first[0] };
+		CHECK(order_rules_most_specific_first<node_t>(one) == one);
+	}
+
 	TEST_CASE("a failed repeated capture cannot claim an untyped call") {
 		auto spec = get_nso_rr("h(x,x) := T. h(x,y) := F. h(0,1).");
 		REQUIRE(spec.has_value());
