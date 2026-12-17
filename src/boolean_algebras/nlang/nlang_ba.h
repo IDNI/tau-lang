@@ -7,6 +7,7 @@
 #include <string>
 #include <optional>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -101,6 +102,26 @@ inline size_t nlang_cache_max_entries = 65536;
  * request fails, the status is not 2xx or the reply holds no text.
  */
 result<std::string> llm_query(const std::string& prompt);
+
+/// The timeout of one oracle request, as CURLOPT_TIMEOUT_MS takes it.
+struct llm_request_timeout {
+	long long ms = 0;        ///< 0: no timeout
+	bool by_command = false; ///< the time left to the command sets it
+};
+/**
+ * @brief The timeout of a request: @p http_timeout_sec seconds
+ * (nlang-http-timeout, 0 = no cap) or the time left to the command,
+ * @p command_left_ms (none when the command has no time limit), whichever
+ * ends first.
+ *
+ * The result fits @p ms_max (at least 1), the largest timeout the transport
+ * takes. A number of seconds whose milliseconds exceed it is no cap of its
+ * own, so the command's limit still applies; the time left is clamped to
+ * [1, ms_max], as 0 would mean no timeout.
+ */
+llm_request_timeout llm_timeout(size_t http_timeout_sec,
+	std::optional<long long> command_left_ms,
+	long long ms_max = std::numeric_limits<long>::max());
 /// @brief Ask the oracle whether @p description is a contradiction.
 /// @return true for "nothing", false for "everything", else the oracle's
 /// yes or no; an UNKNOWN error when it gives neither.
