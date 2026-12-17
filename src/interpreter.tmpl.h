@@ -3734,6 +3734,71 @@ static result<tref> canonicalize_committed_value(tref value) {
 	return normalize_ba<node>(value);
 }
 
+// The formula @p fm with the values of @p memory put in, as
+// rewriter::replace builds it, except for the equations whose two sides
+// both become tau constants. The hooks decide such an equation while the
+// formula is rebuilt (`{c} = {d} ::= {c} + {d} = 0`): they fold the two
+// constants into one, which normalizes the nested specifications, and test
+// the result for zero. A grounded step constraint often holds the equation
+// in a disjunct that another disjunct makes true, as in
+// `i1[t] != {2} || u[t] = this[t]`, and then that work is thrown away.
+//
+// Such an equation is therefore put in unevaluated first, and the rebuilding
+// simplifies its disjunction or conjunction around it as around any other
+// atom. Each one still present afterwards is then built through the hooks,
+// as replace would have built it. The result is equivalent to replace's,
+// and no comparison of two tau constants is left undecided in it that
+// replace would have decided.
+template <NodeType node>
+static tref replace_deciding_tau_equations_last(tref fm,
+	const assignment<node>& memory)
+{
+	using tau = tree<node>;
+	// the side of an equation once the values are put in, when that is a
+	// tau constant, written there or the value of a stream in memory
+	auto tau_constant = [&memory](tref side) -> tref {
+		if (auto it = memory.find(side); it != memory.end())
+			side = it->second;
+		const auto& t = tau::get(side);
+		if (!t.is(tau::bf) || !t.has_child()) return nullptr;
+		return t[0].is_ba_constant()
+			&& is_tau_type<node>(t[0].get_ba_type()) ? side : nullptr;
+	};
+	// each such equation and its unevaluated form, of the same shape
+	subtree_map<node, tref> unevaluated;
+	subtree_set<node> held;
+	for (tref eq : tau::get(fm).select_all(is_child<node, tau::bf_eq>)) {
+		const auto& e = tau::get(eq)[0];
+		tref a = tau_constant(e.first());
+		tref b = tau_constant(e.second());
+		// equal sides are T at once (X = X), and sides of two types
+		// are no fold of constants
+		if (!a || !b || tau::subtree_equals(a, b)
+			|| tau::get(a)[0].get_ba_type()
+				!= tau::get(b)[0].get_ba_type()) continue;
+		const tref sides[2] = { a, b };
+		tref raw_eq = tau::get_raw(e.value, sides, 2);
+		tref raw = tau::get_raw(tau::get(eq).value, &raw_eq, 1);
+		unevaluated.emplace(eq, raw);
+		held.insert(raw);
+	}
+	if (held.empty()) return rewriter::replace<node>(fm, memory);
+	// replace substitutes top down, so an equation is taken whole before
+	// its sides would be
+	subtree_map<node, tref> changes = memory;
+	for (const auto& [eq, raw] : unevaluated) changes[eq] = raw;
+	tref out = rewriter::replace<node>(fm, changes);
+	subtree_map<node, tref> decided;
+	for (tref n : tau::get(out).select_all([&held](tref m) {
+			return held.contains(m); }))
+	{
+		const auto& e = tau::get(n)[0];
+		decided.emplace(n, tau::build_bf_eq(e.first(), e.second()));
+	}
+	if (decided.empty()) return out;
+	return rewriter::replace<node>(out, decided);
+}
+
 // The atomless decode of the coordinates `missing` (bf-wrapped) of the
 // grounded `atoms`, in first-appearance order; nullopt unless every atom is
 // an atomless disequality and the decode succeeds.
@@ -4002,7 +4067,8 @@ interpreter<node>::step(const assignment<node>& values)
 			// template -- the member shadows it inside the class.
 			TAU_TRY(tref grounded,
 				update_to_time_point(h->get(), time_point));
-			grounded = rewriter::replace<node>(grounded, memory);
+			grounded = tau_lang::replace_deciding_tau_equations_last<node>(
+				grounded, memory);
 			auto normalized = normalize_non_temp<node>(grounded);
 			if (!normalized.has_value()) {
 				step_diag.emplace_back(grounded,
@@ -4063,7 +4129,8 @@ interpreter<node>::step(const assignment<node>& values)
 	bool check_read_outputs_only = false;
 	if (in_warmup) {
 		zero_check_conj = flat_step_spec.empty() ? nullptr
-			: rewriter::replace<node>(flat_step_spec.size() == 1
+			: tau_lang::replace_deciding_tau_equations_last<node>(
+				flat_step_spec.size() == 1
 				? flat_step_spec.front()
 				: tau::build_wff_and(flat_step_spec), memory);
 	} else if (!zero_check_conj && !flat_step_spec.empty()
@@ -4101,8 +4168,9 @@ interpreter<node>::step(const assignment<node>& values)
 			grounded.push_back(g.value());
 		}
 		if (grounded_ok) {
-			zero_check_conj = rewriter::replace<node>(
-				grounded.size() == 1 ? grounded.front()
+			zero_check_conj = tau_lang::
+				replace_deciding_tau_equations_last<node>(
+					grounded.size() == 1 ? grounded.front()
 					: tau::build_wff_and(grounded), memory);
 			check_read_outputs_only = true;
 		}
