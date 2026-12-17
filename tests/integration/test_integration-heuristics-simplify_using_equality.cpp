@@ -161,6 +161,56 @@ TEST_SUITE("simplify_using_equality_sort_atms") {
 		CHECK(tau::get(conjs[1]) == tau::get(orig[1]));
 	}
 
+	// The dependency order was found by comparing every pair of assignments
+	// and scanning all of them for each pick, quadratic in their number. A
+	// chain of a few thousand took seconds; it has to stay far below the
+	// timeout.
+	TEST_CASE("a long chain is ordered by dependency in little time"
+		* doctest::timeout(120))
+	{
+		const size_t n = 6000;
+		const size_t type = tau_type_id<node_t>();
+		auto var = [&](size_t k) {
+			return tau::build_bf_variable("v" + std::to_string(k), type);
+		};
+		// v_k = v_{k+1}' reads what v_{k+1} defines, the last one is 0
+		auto link = [&](size_t k) {
+			return k + 1 == n
+				? tau::build_bf_eq(var(k), tau::_0(type))
+				: tau::build_bf_eq(var(k), tau::build_bf_neg(var(k + 1)));
+		};
+		trefs conjs, expected;
+		for (size_t k = 0; k < n; ++k) {
+			conjs.push_back(link(k));
+			expected.push_back(link(n - 1 - k));
+		}
+		simplify_using_equality_sort_atms<node_t>(conjs);
+		REQUIRE(conjs.size() == n);
+		// the definitions come first: v_{n-1} = 0, then v_{n-2}, ..., v_0
+		bool in_order = true;
+		for (size_t k = 0; k < n; ++k)
+			in_order = in_order && tau::get(conjs[k]) == tau::get(expected[k]);
+		CHECK(in_order);
+	}
+
+	TEST_CASE("a long chain already in dependency order is left alone") {
+		const size_t n = 200;
+		const size_t type = tau_type_id<node_t>();
+		auto var = [&](size_t k) {
+			return tau::build_bf_variable("v" + std::to_string(k), type);
+		};
+		trefs conjs;
+		conjs.push_back(tau::build_bf_eq(var(n - 1), tau::_0(type)));
+		for (size_t k = n - 1; k-- > 0;)
+			conjs.push_back(
+				tau::build_bf_eq(var(k), tau::build_bf_neg(var(k + 1))));
+		const trefs orig = conjs;
+		simplify_using_equality_sort_atms<node_t>(conjs);
+		REQUIRE(conjs.size() == n);
+		for (size_t k = 0; k < n; ++k)
+			CHECK(tau::get(conjs[k]) == tau::get(orig[k]));
+	}
+
 	TEST_CASE("a reader placed before its definition folds either way") {
 		// Both orders of the same chain give the same simplified formula.
 		tref a = get_nso_rr("z = 0 && y = z&w && x = y'.").value().main->get();

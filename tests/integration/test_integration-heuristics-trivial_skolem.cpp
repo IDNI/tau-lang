@@ -1,5 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <algorithm>
 #include <limits>
 
 #include "test_init.h"
@@ -85,6 +86,58 @@ TEST_SUITE("trivial_skolem") {
 		trefs kept;
 		CHECK(trivial_skolem_eliminate<node_t>({ a1 }, { a1 }, phi, kept) == phi);
 		CHECK(kept == trefs{ a1 });
+	}
+
+	// The occurrences were counted by one walk of the formula per variable,
+	// so many variables over a large formula cost their number times its
+	// size. One pass has to serve all of them; the answers stay the same.
+	TEST_CASE("many variables over a large formula are decided in little time"
+		* doctest::timeout(120))
+	{
+		const size_t n = 3000;
+		const size_t type = tau_type_id<node_t>();
+		trefs vars;
+		tref phi = nullptr;
+		for (size_t k = 0; k < n; ++k) {
+			const std::string i = std::to_string(k);
+			vars.push_back(build_variable<node_t>("s" + i, type));
+			tref atm = tau::build_bf_eq(tau::build_bf_variable("s" + i, type),
+				tau::build_bf_variable("c" + i, type));
+			phi = phi ? tau::build_wff_and(phi, atm) : atm;
+		}
+		trefs kept;
+		tref result = trivial_skolem_eliminate<node_t>(vars, vars, phi, kept);
+		// each variable occurs once, in its own solvable atom
+		CHECK(result == tau::_T());
+		CHECK(kept.empty());
+	}
+
+	TEST_CASE("variables among many keep their counts: repeated ones are kept") {
+		const size_t n = 200;
+		const size_t type = tau_type_id<node_t>();
+		trefs vars;
+		tref phi = nullptr;
+		for (size_t k = 0; k < n; ++k) {
+			const std::string i = std::to_string(k);
+			vars.push_back(build_variable<node_t>("s" + i, type));
+			tref v = tau::build_bf_variable("s" + i, type);
+			tref c = tau::build_bf_variable("c" + i, type);
+			// every tenth variable also occurs in a second atom
+			tref atm = k % 10 == 0
+				? tau::build_wff_and(tau::build_bf_eq(v, c),
+					tau::build_bf_eq(v, tau::build_bf_variable("e" + i, type)))
+				: tau::build_bf_eq(v, c);
+			phi = phi ? tau::build_wff_and(phi, atm) : atm;
+		}
+		trefs kept;
+		trivial_skolem_eliminate<node_t>(vars, vars, phi, kept);
+		REQUIRE(kept.size() == n / 10);
+		for (size_t k = 0; k < kept.size(); ++k)
+			CHECK(kept[k] == vars[10 * k]);
+		for (tref v : vars)
+			CHECK(trivial_skolem_count_occurrences<node_t>(phi, v)
+				== (std::find(kept.begin(), kept.end(), v) != kept.end()
+					? 2 : 1));
 	}
 
 	TEST_CASE("non-invertible operator keeps the variable quantified") {
