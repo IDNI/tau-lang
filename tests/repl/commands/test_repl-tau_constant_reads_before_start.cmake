@@ -90,6 +90,30 @@ before_start_verdict_test(input_before_start_beside_output
 before_start_verdict_test(input_vs_input_before_start
 	"valid {always (i2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
 	T F)
+# An input and an output both read before step 0, in a disjunction that goes
+# to the game. The game refused such a formula as unsupported, and the
+# comparison with 0 stayed undecided. Both values are the system's: it takes
+# 0 for the input (or for the output) and wins a disjunct, so the constant
+# is not 0. `this` is an input as well.
+before_start_verdict_test(input_before_start_or_output_before_start
+	"valid {always (i1[-1]:bv[1] = 0) || always (o2[-2]:bv[1] = 0)}:tau = 0"
+	F T)
+before_start_verdict_test(this_before_start_or_output_before_start
+	"valid {always (this[-1]:tau = 0) || always (o2[-2]:tau = 0)}:tau = 0"
+	F T)
+# The constant a self-revising run compares when its update template is
+# `{ o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau`: the template holds with
+# the past the system chooses, and o1 is the system's, so the constant is
+# not 0.
+before_start_verdict_test(update_template_reading_this_and_output
+	"valid { always this[-1]:tau&o2[-2]:tau = o2[0]:tau && F o1[0]:bv[1] != 0 || always o1[0]:bv[1] = 0 && F this[-1]:tau&o2[-2]:tau != o2[0]:tau }:tau = 0"
+	F T)
+# Control: whatever values the system chooses before step 0, the environment
+# sets i2 to 0 and then to 1, which keeps it equal to neither of them: the
+# constant is 0.
+before_start_verdict_test(input_vs_input_or_output_before_start
+	"valid {always (i2[t]:bv[1] = i1[-1]:bv[1]) || always (i2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
+	T F)
 # A formula with no future operator holds at every step: its bare conjuncts
 # are invariants. The disjunction over the input i2, one disjunct of which the
 # system wins alone (o2 kept at 0), sends the formula to the game, which the
@@ -138,3 +162,17 @@ add_repl_test(tau_constant_reads_before_start-driver_replaced_pinned
 	"o3\\[4\\] := 3" NO_TRACE
 	FAIL_REGEX "${_before_start_fail}|no update candidate was accepted"
 	REQUIRES ltlsynt bv)
+
+# A self-revising run whose update template reads `this` and o2 before its
+# step 0. Before step 0 the run decides the comparisons of its constants; the
+# game refused the template as unsupported, they stayed undecided, and the
+# run stopped there as not executable. Input 2 at steps 1 and 3 issues the
+# template, which sets o2[2] to the specification played at step 1; input 0
+# at step 2 issues `o1[0] = 0`; inputs 1 and 3 are the all-ones value, which
+# writes o2 to u.
+set(_before_start_word "G((i1[t]:bv[2] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[2] = {1}:bv[2] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[2] = {2}:bv[2] -> u[t] = { o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau) && (i1[t]:bv[2] = 1 -> u[t] = o2[t]:tau)) && o2[0]:tau = 1 && G(o3[t]:tau = this[t]:tau)")
+add_multiline_repl_test(tau_constant_reads_before_start-word_replay
+	"o2\\[0\\] := T[\r\n].*u\\[1\\] +:= always .*o2\\[2\\] := always .*u\\[4\\] +:= always"
+	STDIN "run 5 steps ${_before_start_word} .\\n1\\n2\\n0\\n2\\n3\\nq\\n"
+	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
+	TIMEOUT 240 REQUIRES ltlsynt bv)
