@@ -372,8 +372,10 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT CMAKE_HOST_WIN32)
 		list(GET _case 2 _box)
 		list(GET _case 3 _marker)
 		list(GET _case 4 _regex)
+		# The copy of tau runs under the recorder of the launcher, so that
+		# the case shell sees that it started and how it ended.
 		add_raw_repl_test(evaluator_paths-compile_${_what}
-			"d=$(mktemp -d \"${CMAKE_BINARY_DIR}/tau-prefix.XXXXXX\") && mkdir \"$d/bin\" && { ln \"${_ep_tau}\" \"$d/bin/tau\" 2>/dev/null || cp \"${_ep_tau}\" \"$d/bin/tau\"; } && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && mkdir -p \"$d/${_box}/cmake\" && touch \"$d/${_box}/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/${_box}/cmake/tau-compile.cmake\" && ${_marker} && \"$d/bin/tau\" compile ${_preset} \"$d/s.tau\" -o \"$d/prog\"; r=$?; cat \"$d/s.tau.build/compile.log\"; rm -rf \"$d\"; exit $r"
+			"d=$(mktemp -d \"${CMAKE_BINARY_DIR}/tau-prefix.XXXXXX\") && mkdir \"$d/bin\" && { ln \"${_ep_tau}\" \"$d/bin/tau\" 2>/dev/null || cp \"${_ep_tau}\" \"$d/bin/tau\"; } && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && mkdir -p \"$d/${_box}/cmake\" && touch \"$d/${_box}/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/${_box}/cmake/tau-compile.cmake\" && ${_marker} && ${TAU_REPL_RECORD}\"$d/bin/tau\" compile ${_preset} \"$d/s.tau\" -o \"$d/prog\"; r=$?; cat \"$d/s.tau.build/compile.log\"; rm -rf \"$d\"; exit $r"
 			"${_regex}" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 	endforeach()
 endif()

@@ -53,7 +53,8 @@ function(add_codegen_cli_test test_name spec_text scratch_stem pass_regex)
 	endif()
 	list(APPEND _args "-DTMP=${CMAKE_BINARY_DIR}/${scratch_stem}")
 	add_test(NAME "${test_name}"
-		COMMAND ${CMAKE_COMMAND} ${_args} -P "${TAU_CODEGEN_CLI_CHECKER}")
+		COMMAND ${TAU_REPL_EXEC} ${CMAKE_COMMAND} ${_args}
+			-P "${TAU_CODEGEN_CLI_CHECKER}")
 	tau_repl_check_case("${test_name}" "${pass_regex}")
 	if(_tau_COMPILES)
 		tau_test_mark_compile("${test_name}")
