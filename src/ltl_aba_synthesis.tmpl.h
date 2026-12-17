@@ -381,7 +381,11 @@ inline result<synth_game> call_ltlsynt_game(
 	// cached entry. One cache for the process, read and written without a
 	// lock: the engine runs one call at a time, whichever thread makes it
 	// (api.h), and api::reset empties it through the hook below.
-	static bounded_cache<std::string, synth_game> cache{&cache_bound};
+	// An entry keeps the warnings of the call that made it (a construction
+	// replaced by another, or one that gave up), so a hit reports as the
+	// miss did.
+	struct cached_game { synth_game game; report warnings; };
+	static bounded_cache<std::string, cached_game> cache{&cache_bound};
 	static const bool reset_registered =
 		(on_reset([] { cache.clear(); }), true);
 	(void)reset_registered;
@@ -395,7 +399,10 @@ inline result<synth_game> call_ltlsynt_game(
 	};
 	const std::string key = phi_prop + '\x1e' + csv(ins) + '\x1e' + csv(outs)
 		+ '\x1e' + algo;
-	if (auto it = cache.find(key); it != cache.end()) { return r.with_value(it->second); }
+	if (auto it = cache.find(key); it != cache.end()) {
+		r.append(it->second.warnings);
+		return r.with_value(it->second.game);
+	}
 
 	// bounded by the limits of the command alone
 	const int timeout_sec = 0;
@@ -426,9 +433,10 @@ inline result<synth_game> call_ltlsynt_game(
 	if (!game_opt) return r.with_error(code::internal_error,
 		"internal error: the game ltlsynt printed is not one tau reads");
 	auto& game = *game_opt;
-	auto [it, inserted] = cache.emplace(key, std::move(game));
+	auto [it, inserted] = cache.emplace(key,
+		cached_game{ std::move(game), r.report() });
 	(void) inserted;  // the find above missed, so this always inserts
-	return r.with_value(it->second);
+	return r.with_value(it->second.game);
 }
 
 } // namespace alg_d
