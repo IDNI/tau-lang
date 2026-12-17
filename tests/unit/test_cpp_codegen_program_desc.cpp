@@ -474,6 +474,43 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK_FALSE(has(s, "void revise("));
 	}
 
+	TEST_CASE("emit_program: a field name that cannot be a struct member is refused") {
+		// The same echo automaton with its output prop renamed: every name
+		// below used to be written into `struct outputs` as it stood.
+		auto emit_with = [](const std::string& in, const std::string& out) {
+			auto a = echo_spec();
+			a.aps = {in, out};
+			auto d = build_program_desc_prop(a, {in}, {out}, "names_dd")
+				.value();
+			std::ostringstream os;
+			return emit_program(d, os);
+		};
+		// control: an ordinary name still emits
+		CHECK(emit_with("in_sig", "out_sig").has_value());
+		// outputs always ends with `bool ok`
+		auto ok = emit_with("in_sig", "ok");
+		CHECK_FALSE(ok.has_value());
+		CHECK(report_has_code(ok.report(), code::invalid_argument));
+		// an input called ok is its own struct's member and stays fine
+		CHECK(emit_with("ok", "out_sig").has_value());
+		// C++ keywords and alternative operator tokens
+		for (const char* kw : {"new", "class", "int", "default", "or"}) {
+			CHECK_FALSE(emit_with("in_sig", kw).has_value());
+			CHECK_FALSE(emit_with(kw, "out_sig").has_value());
+		}
+		// two props that sanitize alike would merge into one member
+		auto two_outputs = [](const std::string& x, const std::string& y) {
+			auto a = echo_spec();
+			a.aps = {"in_sig", x, y};
+			auto d = build_program_desc_prop(
+				a, {"in_sig"}, {x, y}, "names_dd").value();
+			std::ostringstream os;
+			return emit_program(d, os);
+		};
+		CHECK_FALSE(two_outputs("a-b", "a_b").has_value());
+		CHECK(two_outputs("a-b", "a_c").has_value());
+	}
+
 	TEST_CASE("emit_program: echo spec compiles and runs (self-contained)"
 	          * doctest::skip(!can_spawn_subprocess() || !has_cxx())) {
 		auto d = build_program_desc_prop(
