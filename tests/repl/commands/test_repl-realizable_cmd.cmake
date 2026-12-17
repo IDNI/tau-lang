@@ -227,19 +227,15 @@ add_repl_test(realizable_cmd-qlt-strictly_increasing_sat "realizable (always o1[
 # not its first letter.
 add_repl_test(realizable_cmd-qlt-fast_path-outputs_named_i_sat "ia:qlt := out console. ib:qlt := out console. realizable F(ia[t]:qlt > {0}:qlt && ib[t]:qlt < {0}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-fast_path-input_named_o_unsat "oin:qlt := in console. realizable F(oin[t]:qlt > {0}:qlt)." ": F" REQUIRES ltlsynt)
-# A positional atom is not the current value, also under the deprecated
-# ltl-alg D, which asks the data game first.
+# A positional atom is not the current value.
 add_repl_test(realizable_cmd-qlt-fast_path-positional_atom_sat "realizable (always o1[2]:qlt = {5}:qlt) && F(o1[t]:qlt > {7}:qlt)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-qlt-fast_path-positional_atom_alg_d_sat "realizable (always o1[2]:qlt = {5}:qlt) && F(o1[t]:qlt > {7}:qlt)." ": T" ENV TAU_LTL_ALG=D REQUIRES ltlsynt)
 # Two input streams, which T_3's single input slot would have conflated.
 add_repl_test(realizable_cmd-qlt-fast_path-two_inputs_unsat "realizable F(o1[t]:qlt > {0}:qlt) && G(!(i1[t]:qlt > {0}:qlt && i2[t]:qlt < {0}:qlt))." ": F" REQUIRES ltlsynt)
 # A join or a meet of qlt streams is a type error: qlt is no Boolean algebra.
 add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_refused "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." "The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 # A type whose witness is past long long (above LLONG_MAX, or between two
-# adjacent integers at the top) is judged at that exact witness, by the
-# default path and under the deprecated ltl-alg D, which asks the data game
-# first.
-foreach(_alg auto D)
+# adjacent integers at the top) is judged at that exact witness.
+foreach(_alg auto)
 	add_repl_test(realizable_cmd-qlt-fast_path-above_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt > {9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
 	add_repl_test(realizable_cmd-qlt-fast_path-below_minus_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt < {-9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
 	add_repl_test(realizable_cmd-qlt-fast_path-between_top_integers_alg_${_alg}_sat "realizable F(o1[t]:qlt > {9223372036854775806}:qlt && o1[t]:qlt < {9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
@@ -1191,9 +1187,8 @@ add_repl_test(realizable_cmd-data_game_small_type_equalities
 	"REALIZABLE \\(data game\\)"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
 
-# The data game reads a skeleton of more than 30 propositions (33 here); only
-# the product game of the semantic revision enumerates their assignments and
-# is capped.
+# The data game reads a skeleton of more than 30 propositions (33 here):
+# nothing caps the propositions of a game.
 # An unoptimized build needs minutes for this game.
 add_repl_test(realizable_cmd-data_game_many_props
 	"realizable G(F(o1[t]:bv[8] = i1[t]:bv[8])) && G(i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] != {1}:bv[8]) && G(i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] != {2}:bv[8]) && G(i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] != {3}:bv[8]) && G(i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] != {4}:bv[8]) && G(i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] != {5}:bv[8]) && G(i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] != {6}:bv[8]) && G(i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] != {7}:bv[8]) && G(i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] != {8}:bv[8]) && G(i1[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] != {9}:bv[8]) && G(i1[t]:bv[8] = {10}:bv[8] -> o1[t]:bv[8] != {10}:bv[8]) && G(i1[t]:bv[8] = {11}:bv[8] -> o1[t]:bv[8] != {11}:bv[8]) && G(i1[t]:bv[8] = {12}:bv[8] -> o1[t]:bv[8] != {12}:bv[8]) && G(i1[t]:bv[8] = {13}:bv[8] -> o1[t]:bv[8] != {13}:bv[8]) && G(i1[t]:bv[8] = {14}:bv[8] -> o1[t]:bv[8] != {14}:bv[8]) && G(i1[t]:bv[8] = {15}:bv[8] -> o1[t]:bv[8] != {15}:bv[8]) && G(i1[t]:bv[8] = {16}:bv[8] -> o1[t]:bv[8] != {16}:bv[8])"

@@ -62,8 +62,8 @@ struct real_codec {
 };
 
 /// The algorithm word of `ltl-alg`, checked against the words
-/// @ref ltl_algorithm_name accepts. A, B and D are stored in upper case,
-/// so `get` shows the word the router reads.
+/// @ref ltl_algorithm_name accepts. A, B and D, which are deprecated and
+/// have no effect, are stored in upper case.
 struct ltl_algorithm_codec {
 	option_value to_value(const std::string& alg) const { return alg; }
 	result<std::string> from_value(const option_value& v) const {
@@ -155,9 +155,8 @@ inline const option_set tau_core_option_set{ {
 		"no effect: the ABA oracle's mixed-type coverage expansion is "
 		"not capped; only the time or memory limit stops it" },
 	{ "ltl-alg", "ltl", std::string("auto"),
-		"DEPRECATED, to be removed: auto is the default routing; A and B "
-		"have no effect, and D asks the data game first, then the default "
-		"routing" },
+		"DEPRECATED, to be removed: auto is the default routing; A, B "
+		"and D have no effect" },
 	{ "ltl-ctl-star-tableau-max-states", "ltl",
 		std::size_t{ ltl_ctl_star_tableau_max_states_param },
 		"cap the states of the tableau that decides a CTL* E asked at "
@@ -246,9 +245,8 @@ inline const option_set tau_core_option_set{ {
 		+ std::to_string(ltl_fixed_step_split_bits_cap) + ")" },
 	{ "ltl-max-game-aps", "ltl",
 		std::size_t{ ltl_max_game_aps_param },
-		"most atomic propositions of the product game of the deprecated "
-		"qlt semantic revision of pwr-semantic; a larger game answers "
-		"UNKNOWN (at most 30, 0 = 30)" },
+		"no effect: the product game it capped is gone (at most 30, "
+		"0 = 30)" },
 	{ "ltl-semantics", "ltl", std::string("infinite"),
 		"read a temporal formula over infinite traces or over the "
 		"finite traces of LTLf, whose end the system chooses: "
@@ -268,9 +266,8 @@ inline const option_set tau_core_option_set{ {
 	{ "preprocessing", "run", bool{ preprocessing },
 		"BA preprocessing, e.g. bv predicate blasting" },
 	{ "pwr-semantic", "run", bool{ pwr_semantic_fallback },
-		"DEPRECATED, to be removed (the default fast-mode revision is "
-		"the supported one): enable the semantic (winning-region) "
-		"fallback of the temporal pointwise revision" },
+		"DEPRECATED, no effect: the default fast-mode pointwise "
+		"revision revises" },
 	{ "step-definitional-propagation", "run", true,
 		"propagate the constants a step formula determines before its "
 		"paths are enumerated" },
@@ -353,8 +350,8 @@ result<void> bind_core_options(options_repository& repo) {
 		max_consistency_subsets_param, hook));
 	TAU_TRY_VOID(repo.bind("max-cover-products", max_cover_products_param,
 		hook));
-	// ltl-alg A, B and D are deprecated: the same cache hook, plus the
-	// one-time warning when the write named one of them.
+	// ltl-alg A, B and D are deprecated and have no effect: the same cache
+	// hook, plus the one-time warning when the write named one of them.
 	const option_hook ltl_alg_hook = [] {
 		clear_caches_on_semantic_change<node>();
 		warn_ltl_alg_retired();
@@ -420,8 +417,8 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,
 		real_codec{ "gc-growth-factor" }, hook));
 	TAU_TRY_VOID(repo.bind("preprocessing", preprocessing, hook));
-	// pwr-semantic is deprecated: the same cache hook, plus the one-time
-	// warning when the write turned it on.
+	// pwr-semantic is deprecated and has no effect: the same cache hook,
+	// plus the one-time warning when the write turned it on.
 	const option_hook pwr_semantic_hook = [] {
 		clear_caches_on_semantic_change<node>();
 		if (pwr_semantic_fallback) warn_pwr_semantic_deprecated();

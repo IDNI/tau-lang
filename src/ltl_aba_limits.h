@@ -271,14 +271,12 @@ inline size_t compile_max_table_edges = 400;
 inline size_t compile_build_timeout = 0;
 
 /**
- * @brief Most atomic propositions of the product game of the qlt semantic
- * revision (`pwr-semantic`), whose assignments are enumerated as `1 << n`;
- * a larger game answers UNKNOWN.
+ * @brief Retired: bound to the option `ltl-max-game-aps`, which has no
+ * effect. It capped the product game of Algorithm D, which is gone.
  *
- * Runtime parameter by policy (`--ltl-max-game-aps`, REPL
- * `set ltl-max-game-aps`, `api::set_ltl_max_game_aps`). Default 30, which
- * is also the most: a signed shift is undefined at 31, and 0 reads 30.
- * Read through @ref ltl_max_game_aps.
+ * Still settable (`--ltl-max-game-aps`, REPL `set ltl-max-game-aps`,
+ * `api::set_ltl_max_game_aps`) so scripts keep running. Default 30, which
+ * is also the most; 0 reads 30. Read through @ref ltl_max_game_aps.
  */
 inline size_t ltl_max_game_aps_param = 30;
 
@@ -449,8 +447,8 @@ inline std::optional<std::string> ltl_algorithm_name(std::string v) {
 
 /**
  * @brief Effective synthesis algorithm choice: `"A"`, `"B"`, `"D"` or `""`
- * for the default routing. Only `"D"` routes differently, asking the data
- * game first; A and B take the default routing.
+ * for the default routing. None routes differently: every choice takes the
+ * default routing.
  *
  * Anything other than A, B, D or auto (case-insensitive) is reported once
  * per value and thread and read as the default: a typo must not silently
@@ -480,12 +478,6 @@ inline void warn_ltl_alg_retired() {
 	if (!v || v->empty()) return;
 	static std::atomic<bool> warned{ false };
 	if (warned.exchange(true)) return;
-	if (*v == "D") {
-		TAU_LOG_WARNING << "ltl-alg D is deprecated: Algorithm D is "
-			"gone, and the data game decides the formula first, then the "
-			"default routing";
-		return;
-	}
 	TAU_LOG_WARNING << "ltl-alg " << *v << " is deprecated and has no "
 		"effect: the default routing, whose data game decides qlt, decides "
 		"the formula";
@@ -507,8 +499,8 @@ inline size_t ltl_strategy_max_states() {
 	return ltl_strategy_max_states_param;
 }
 
-/// The most atomic propositions of the semantic revision's product game,
-/// 1 to 30.
+/// The value of the retired `ltl-max-game-aps`, 1 to 30 (0 reads 30); it
+/// has no effect.
 inline int ltl_max_game_aps() {
 	const size_t n = ltl_max_game_aps_param;
 	return n == 0 || n > 30 ? 30 : (int) n;
@@ -734,8 +726,9 @@ inline thread_local bool ltl_propositional_synthesis = true;
  * or takes the values of its constants from, there ("abstraction
  * strategy").
  * Only counted, never read by a decision: the differential test of
- * `ltl-alg D` against the default routing (test_qlt_route_differential)
- * reports from it which route decided each formula.
+ * `ltl-alg A`, `B` and `D` against the default routing
+ * (test_qlt_route_differential) reports from it which route decided each
+ * formula.
  */
 inline thread_local std::map<std::string, size_t> ltl_route_tally;
 

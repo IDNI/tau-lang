@@ -71,8 +71,7 @@ inline size_t max_consistency_subsets_param = 0;
 inline size_t max_cover_products_param = 0;
 
 // The algorithm choice (`ltl_algorithm_param` and its accessors) lives in
-// ltl_aba_limits.h so the qlt plugin headers, which are compiled before this
-// header is complete, can read it.
+// ltl_aba_limits.h.
 
 /**
  * @brief Fingerprint of every runtime parameter that can change a
@@ -90,8 +89,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	auto mix = [&seed](uint64_t v) {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
-	// of the ltl-alg values, only D changes a route
-	mix(ltl_algorithm_choice() == "D");
 	mix(data_game_test_max_nodes);
 	mix(data_game_test_no_formulas ? 1 : 0);
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
@@ -102,7 +99,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(ltl_verify_strategy_param ? 1 : 0);
 	mix(ltl_strategy_max_states());
 	mix(ltl_fixed_step_split_max_bits());
-	mix((size_t) ltl_max_game_aps());
 	// the routing, not the option: a check inside a decision over finite
 	// traces reads infinite ones, and its memo entries must not answer
 	// the decision

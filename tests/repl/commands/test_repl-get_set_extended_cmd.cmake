@@ -48,18 +48,28 @@ add_repl_test(set_cmd-ltl_alg_b          "set ltl-alg B"          "ltl-alg: *B")
 add_repl_test(set_cmd-ltl_alg_lowercase  "set ltl-alg d"          "ltl-alg: *D")
 add_repl_test(set_cmd-ltl_alg_auto       "set ltl-alg B. set ltl-alg auto. get ltl-alg" "ltl-alg: *auto")
 add_repl_test(set_cmd-ltl_alg_invalid "set ltl-alg C"      "does not take the value.*name=ltl-alg" NO_FAIL_REGEX)
-# ltl-alg A and B are deprecated and have no effect: setting either prints
+# ltl-alg A, B and D are deprecated and have no effect: setting one prints
 # one warning, however often it is set (set_cmd-ltl_alg_b reads the value
 # back). FAIL_REGEX matches a second copy of the warning.
 add_repl_test(set_cmd-ltl_alg_b_warns_once
 	"set ltl-alg B. set ltl-alg A. set ltl-alg B. get ltl-alg"
 	"[(]Warning[)] ltl-alg B is deprecated and has no effect"
 	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
-# D is deprecated too: it warns once, and the data game decides first.
+# D gets the same warning as A and B, once, and reads back.
 add_repl_test(set_cmd-ltl_alg_d_warns_once
 	"set ltl-alg D. set ltl-alg D. get ltl-alg"
-	"[(]Warning[)] ltl-alg D is deprecated: Algorithm D is gone.*ltl-alg: *D"
+	"[(]Warning[)] ltl-alg D is deprecated and has no effect.*ltl-alg: *D"
 	FAIL_REGEX "Error|ltl-alg D is deprecated.*ltl-alg D is deprecated")
+# Under D the default routing still decides qlt: a realizable and an
+# unrealizable control, each after the named warning.
+add_repl_test(set_cmd-ltl_alg_d_qlt_still_decides_sat
+	"set ltl-alg D. realizable (G(F(o1[t]:qlt > {0}:qlt))) && (G(F(o1[t]:qlt < {0}:qlt)))."
+	"[(]Warning[)] ltl-alg D is deprecated and has no effect.*: T"
+	FAIL_REGEX "Error|UNKNOWN" REQUIRES ltlsynt qlt)
+add_repl_test(set_cmd-ltl_alg_d_qlt_still_decides_unsat
+	"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt) && G(!(i1[t]:qlt > {0}:qlt && i2[t]:qlt < {0}:qlt))."
+	"[(]Warning[)] ltl-alg D is deprecated and has no effect.*: F"
+	FAIL_REGEX "Error|UNKNOWN" REQUIRES ltlsynt qlt)
 add_repl_test(help_set_marks_ltl_alg_deprecated
 	"help set" "ltl-alg[^\n]*\n?[^\n]*DEPRECATED")
 add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states

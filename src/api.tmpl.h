@@ -109,7 +109,6 @@ uint64_t semantic_options_fingerprint() {
 	mix((size_t) preprocess_method);
 	mix((size_t) solver_placement);
 	mix((size_t) cvc5_options);
-	mix(pwr_semantic_fallback);
 	mix(interpreter<node>::definitional_propagation);
 	mix(pack_ba_component_factoring_enabled<node>());
 	return seed;
