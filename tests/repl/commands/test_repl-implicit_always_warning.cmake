@@ -204,6 +204,25 @@ add_multiline_repl_test(implicit_always_warning-repl_history_entry_read_with_sco
 	"p() := F (o2[t]:sbf = 1)"
 	"sat %1"
 	FAIL_REGEX "must be scoped|semantic error")
+# A call beside sometimes whose body has a future operator is stored bare,
+# not under always. With p stated again without one, the parse would now
+# scope the call as always, but the entry runs as stored, p read at step 0
+# only: sat %1 is refused, not answered as the formula stored reads it.
+# With p stated again under sometimes the entry is scoped as it runs.
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_with_bare_call_scoped_otherwise_now
+	"must be scoped by a temporal quantifier"
+	"p() := F (o1[t]:sbf = 1)"
+	"p() && F (o1[t]:sbf = 0)"
+	"p() := o1[t]:sbf = 1"
+	"sat %1"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_history_entry_with_bare_call_scoped_as_now
+	"%[0-9]+: T[\r\n]"
+	"p() := F (o1[t]:sbf = 1)"
+	"p() && F (o1[t]:sbf = 0)"
+	"p() := F (o2[t]:sbf = 1)"
+	"sat %1"
+	FAIL_REGEX "must be scoped|semantic error")
 # A call that is a conjunct of the formula brings the bare conjuncts of its
 # body among the conjuncts of the formula, where the scoping reads them as
 # `always`, as written out: directly and through a further call. Under a

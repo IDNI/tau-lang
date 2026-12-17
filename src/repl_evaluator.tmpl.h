@@ -2784,8 +2784,11 @@ bool repl_evaluator<BAs...>::history_usable(tref entry,
 
 /** @internal @copydoc repl_evaluator::history_arg_unscoped @endinternal */
 // The check reads the command as make_cli reads a typed one: built with
-// the construction hooks off, unnested, with the bare conjuncts beside a
-// future operator under `always`, and as the only command of a line.
+// the construction hooks off, unnested, and as the only command of a line.
+// It does not scope the entries again: the command runs an entry as it was
+// stored, so an entry with a call that the parse would now scope otherwise
+// (a call left bare beside a future operator because its body then had one)
+// is refused, and the others are read as they run.
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
@@ -2816,13 +2819,42 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 			if (!formula) continue;
 			e = tau::get(tau::wff, tau::get(tau::wff_ref, e));
 		} else if (!tau::get(e).is(tau::wff)) continue;
-		if (tau::get(e).find_top(is<node, tau::wff_ref>)) calls = true;
-		entries.emplace(h, e);
+		if (!tau::get(e).find_top(is<node, tau::wff_ref>)) {
+			entries.emplace(h, e);
+			continue;
+		}
+		calls = true;
+		// The command runs the entry as stored: its bare conjuncts
+		// beside a future operator were scoped by the definitions in
+		// force when it was stored, a call whose body then had a
+		// future operator left bare. The check writes out the calls
+		// by the definitions in force now, as the parse now reads a
+		// formula: an entry the parse would now scope otherwise would
+		// be read by the check as it does not run, and is refused.
+		const tref u = unnest_nested_always<node>(e);
+		if (scope_bare_clauses<node>(u) != u) {
+			report rep;
+			rep.warning("the formula must be scoped by a temporal "
+				"quantifier: the history entry "
+				+ tau::get(h).to_str() + " runs as the definitions "
+				"in force when it was stored scoped it, and those in "
+				"force now scope it otherwise: write the formula "
+				"again",
+				{{label::value, truncate_for_message(
+					tau::get(e).to_str())}});
+			rep.error(code::type_error,
+				"the formula has a semantic error");
+			fail(rep);
+			return true;
+		}
+		entries.emplace(h, u);
 	}
 	if (!calls) return false;
+	// the entries as they run (unnesting keeps the meaning), each scoped
+	// as the parse scopes it now: the check scopes nothing more
 	tref fm = tau::get(tau::cli, trefs{ rewriter::replace<node>(cmd,
 		entries) });
-	fm = scope_bare_clauses<node>(unnest_nested_always<node>(fm));
+	fm = unnest_nested_always<node>(fm);
 	auto missing = missing_temp_quants<node>(fm);
 	if (missing.has_value() && !missing.value()) return false;
 	report rep;

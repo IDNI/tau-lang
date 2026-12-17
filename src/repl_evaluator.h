@@ -500,6 +500,10 @@ private:
 	/// written out by the definitions in force now, not by those in force
 	/// when the entry was stored. Prints the refusal. Only an entry with a
 	/// call is read again: one without reads as it did when it was stored.
+	/// The command runs an entry as stored, scoped by the definitions in
+	/// force then: an entry with a call that those in force now would
+	/// scope otherwise is refused, so the check reads the entries as they
+	/// run.
 	/// An entry inside a formula is checked when the line is read, where
 	/// make_cli splices it; a missing or unusable entry is left to the
 	/// command, which reports it.
