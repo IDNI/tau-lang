@@ -1052,9 +1052,10 @@ TEST_SUITE("adt tuple streams") {
 		auto lines = std::make_shared<std::vector<std::string>>();
 		adt_tuple_writer<node_t> writer(
 			std::make_unique<vector_output_stream>(lines), layout);
+		// no empty leaf: the reader refuses one (below)
 		const std::vector<std::string> text{
 			R"(say "yes")", R"(\)", R"(\\)", R"(\n)", R"(")", R"("")",
-			R"(a\")", R"("}, b: ")", "", R"(no quotes)"
+			R"(a\")", R"("}, b: ")", R"(no quotes)"
 		};
 		for (size_t i = 0; i < text.size(); ++i) {
 			REQUIRE(writer.collect(i, { dict("a") }, text[i]).has_value());
@@ -1123,15 +1124,21 @@ TEST_SUITE("adt tuple streams") {
 	}
 
 	// An empty quoted value must not reach interpreter::read() as a leaf: an
-	// empty leaf there means the end of the input.
+	// empty leaf there means the end of the input. The refused row gives way
+	// to the next row, a correction, for every member: no member of the
+	// refused row is read.
 	TEST_CASE("reader rejects an empty leaf value") {
 		auto layout = adt_test_layout();
 		adt_tuple_reader<node_t> reader(
 			std::make_unique<vector_input_stream>(std::vector<std::string>{
-				"{ a: \"\", p: { x: \"1\" } }"
+				"{ a: \"\", p: { x: \"1\" } }",
+				"{ a: \"0\", p: { x: \"2\" } }"
 			}), layout);
 		CHECK(leaf_of(reader, 0, { dict("a") }) == std::nullopt);
-		CHECK(leaf_of(reader, 0, { dict("p"), dict("x") }) == std::nullopt);
+		CHECK(leaf_of(reader, 0, { dict("p"), dict("x") })
+			== std::optional<std::string>("2"));
+		CHECK(leaf_of(reader, 0, { dict("a") })
+			== std::optional<std::string>("0"));
 	}
 
 	TEST_CASE("reader rejects an empty nested leaf value") {

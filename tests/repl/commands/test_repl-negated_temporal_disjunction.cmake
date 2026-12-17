@@ -155,7 +155,8 @@ add_repl_test(negated_temporal_disjunction-constant_conditional_kept_whole
 # !(G p || F q), the join N | G p and the symmetric difference N ^ G p are
 # both N || G p (N implies !G p). The trace with o1 = 0 and o3 = 1 at step 0
 # falsifies N || G p, so neither is T, the old value of both. Each prints
-# as that formula, or as a term over N and G p, either holding N whole. The
+# as that formula, or as a term over N and G p, either holding N whole; the
+# difference also as G p || !G p && N, its folded form. The
 # double complement is N again, not the split !G p || !F q.
 add_repl_test(negated_temporal_disjunction-constant_join_kept_whole
 	"n { !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau | { (G (o1[t]:bv[1] = 1)) }:tau"
@@ -163,7 +164,7 @@ add_repl_test(negated_temporal_disjunction-constant_join_kept_whole
 	NO_TRACE FAIL_REGEX "%1: \\{ T \\}|Error" REQUIRES ltlsynt bv)
 add_repl_test(negated_temporal_disjunction-constant_symmetric_difference_kept_whole
 	"n { !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau ^ { (G (o1[t]:bv[1] = 1)) }:tau"
-	"%1: \\{ (always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1 && always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| !always o1\\[t\\]:bv\\[1\\] = 1 && !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\)|[^\n]*\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau'?[^\n]*) \\}:tau"
+	"%1: \\{ (always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1 && always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| !always o1\\[t\\]:bv\\[1\\] = 1 && !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\)|always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| !always o1\\[t\\]:bv\\[1\\] = 1 && !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\)|[^\n]*\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau'?[^\n]*) \\}:tau"
 	NO_TRACE FAIL_REGEX "%1: \\{ T \\}|Error" REQUIRES ltlsynt bv)
 add_repl_test(negated_temporal_disjunction-constant_double_complement_kept_whole
 	"n { !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau''"

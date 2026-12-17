@@ -108,9 +108,10 @@ two_type_refused(formula_compared_with_a_set
 two_type_refused(variable_of_sets_is_refused
 	"sat ex x:progs x = ${_tts_set_full}"
 	"No variable or stream holds a set of programs")
-# A stream declared with the type of the sets is refused at its declaration.
+# A stream declared with the type of the sets is refused at its declaration
+# (the command after it still runs: refused_set_stream_is_not_kept).
 two_type_refused(stream_declared_as_a_set_is_refused
-	"o9:progs := out console. sat ${_tts_set_full} = 1"
+	"o9:progs := out console."
 	"No variable or stream holds a set of programs")
 # The refused declaration leaves no stream behind: the next line runs.
 add_multiline_repl_test(two_type_split-refused_set_stream_is_not_kept

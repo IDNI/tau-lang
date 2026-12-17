@@ -129,9 +129,16 @@ _compositional_start(own_statement_on_input F
 	"(G ([t >= 1] || i1[t] = 0)) && (G (F (o1[t-1] = 1)))")
 _compositional_start(own_statement_alone F
 	"(G [t >= 1]) && (G (F (o1[t-1] = 1)))")
-# a conjunct with no temporal operator is an always statement too
-_compositional_start(bare_time_guard F
-	"[t >= 1] && G (F (o1[t-1] = 1))")
+# A conjunct with no temporal operator is not an always statement: it is
+# refused as too open, with the setting on and off alike, and never decided
+# (its always form is own_statement_alone above).
+foreach(_order IN ITEMS on off)
+	add_repl_test(ltl_compositional-start_bare_time_guard_${_order}
+		"realizable [t >= 1] && G (F (o1[t-1] = 1))"
+		"too open" NO_TRACE
+		FAIL_REGEX "%1: [TF]" "UNKNOWN" "Assertion" "Segmentation fault"
+		ENV TAU_LTL_COMPOSITIONAL=${_order} REQUIRES ltlsynt)
+endforeach()
 # The same clauses where the guard asks for step 2: the environment wins at
 # step 0 (it won at step 1, where the clause started before).
 _compositional_start(guard_past_the_start R

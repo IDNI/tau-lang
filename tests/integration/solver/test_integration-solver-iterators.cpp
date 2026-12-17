@@ -403,7 +403,10 @@ TEST_SUITE("solve_minterm_system over sbf") {
 		CHECK( solves({ "{a}:sbf x != 0.", "{a}:sbf' x' != 0." }) );
 	}
 
-	TEST_CASE("equal coefficients 1 without a splitter of one give no solution") {
+	// x = {a} solves the system, so the search that cannot split 1 says
+	// so instead of answering that there is no solution.
+	TEST_CASE("equal coefficients 1 without a splitter of one are undecided, "
+		"never no solution") {
 		auto system = minterms_of({ "x : sbf != 0.", "(x : sbf)' != 0." });
 		solver_options options = {
 			.splitter_one = nullptr,
@@ -411,8 +414,9 @@ TEST_SUITE("solve_minterm_system over sbf") {
 			.type_id = sbf_type_id<node_t>()
 		};
 		auto solution_r = solve_minterm_system<node_t>(system, options);
-		REQUIRE( solution_r.has_value() );
-		CHECK( !solution_r.value().has_value() );
+		CHECK_FALSE( solution_r.has_value() );
+		CHECK( report_has_code(solution_r.report(),
+			code::unsupported_operation) );
 	}
 
 	// Without a splitter of 1, as over a two-element algebra: minterms
