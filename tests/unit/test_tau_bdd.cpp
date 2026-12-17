@@ -926,6 +926,59 @@ TEST_SUITE("BDD handle creation") {
 	}
 }
 
+// The BDD store is not swept by a Tau tree sweep, so the nodes of BDD terms
+// that were dropped stayed for the life of the process. collect() frees the
+// nodes no handle keeps alive. The cost is a count of nodes, which does not
+// vary with the machine, so it is checked exactly (no TIMEOUT to tune).
+TEST_SUITE("BDD collect") {
+	TEST_CASE("frees the nodes of dropped terms and keeps those of a live handle") {
+		using bdd = tau_term_bdd<node_t>;
+		using hbdd = term_handle<node_t>;
+		using store = bintree<tau_bdd_node<node_t>>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		// drop what earlier cases left, so the counts below are ours
+		tau::gc();
+		hbdd::collect();
+		const size_t base = store::node_count();
+
+		tref ts = tau::trim(tau::get("s", opts).value_or(nullptr));
+		tref tv = tau::trim(tau::get("v", opts).value_or(nullptr));
+		tref tw = tau::trim(tau::get("w", opts).value_or(nullptr));
+		tref tx = tau::trim(tau::get("x", opts).value_or(nullptr));
+		bdd::order o = {{ts, 0}, {tv, 1}, {tw, 2}, {tx, 3}};
+		tref kept = hbdd::convert_to_tau_node(
+			tau::get("(w|x') & (x|w')", opts).value_or(nullptr), o);
+		const htref kept_handle = tau::geth(kept);
+		const std::string before =
+			tau::get(hbdd::U.find(kept)->second.to_tau_term(1)).to_str();
+		const size_t after_kept = store::node_count();
+		hbdd::convert_to_tau_node(
+			tau::get("(s|v') & (v|s')", opts).value_or(nullptr), o);
+		const size_t built = store::node_count();
+		REQUIRE(after_kept > base);
+		REQUIRE(built > after_kept);
+
+		// the sweep drops the U row of the term nothing refers to
+		tau::gc();
+		const size_t freed = hbdd::collect();
+		CHECK(freed > 0);
+		CHECK(store::node_count() == built - freed);
+		CHECK(store::node_count() == after_kept);
+		// nothing more to free
+		CHECK(hbdd::collect() == 0);
+
+		// control: the live handle still names its BDD, with the same answer
+		auto it = hbdd::U.find(kept);
+		REQUIRE(it != hbdd::U.end());
+		CHECK(tau::get(it->second.to_tau_term(1)).to_str() == before);
+		// T and F survive, and building on them still works
+		CHECK((bdd::build_bdd(tau::get("1", opts).value_or(nullptr), o)
+			== bdd::T));
+	}
+}
+
 // TT1-3: `bdd_ex` and `bdd_all` could not be instantiated at all.  Under
 // TAU_CACHE (ON in Release) the private recursion at tau_bdd.tmpl.h dropped the
 // `memo` argument, and `tau_term_bdd_handle::bdd_ex` bound its `const trefs&`
