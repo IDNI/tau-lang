@@ -137,7 +137,7 @@ add_codegen_cli_test(test_codegen_cli-data_game_only_emits
 add_codegen_cli_test(test_codegen_cli-positional_atom_latched
 	"G([t >= 3] -> (o3[t]:bv[2] = {1} <-> i1[3]:bv[2] = {2})) && F(o2[t]:bv[2] = {2})"
 	"test_codegen_cli-positional_atom_latched.scratch"
-	"EXIT=0.*o3\\[3\\] := 1.*o3\\[4\\] := 1"
+	"EXIT=0.*o3\\[3\\] := \\{ 1 \\}.*o3\\[4\\] := \\{ 1 \\}"
 	FAIL_REGEX "UNKNOWN|UNREALIZABLE|EXIT=1"
 	PROGRAM_STDIN "\\n\\n\\n2\\n\\n\\n"
 	REQUIRES ltlsynt TIMEOUT 900 COMPILES)

@@ -259,7 +259,7 @@ add_multiline_repl_test(adt-run_prompt_hint
 # no tuple hint) and the output prints as a single bv value (canonical
 # decimal), all verified live 2026-08-17.
 add_multiline_repl_test(adt-run_alias_stream
-	"o\\[0\\] := 1"
+	"o\\[0\\] := \\{ 1 \\}"
 	STDIN "type byte = bv[8]. i:byte := in console. o:byte := out console. run o[0] = i[0].\\n#b00000001\\nq\\n")
 
 # R3: type_def echo with parents exercises the printer's type_parents

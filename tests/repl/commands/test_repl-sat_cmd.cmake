@@ -924,7 +924,7 @@ add_multiline_repl_test(run_cmd-input_history_reference_under_overflow_off_is_re
 add_multiline_repl_test(run_cmd-input_history_reference_stays_with_the_input
 	"o1\\[0\\] := 0[\r\n][^~]*<:a>(:bv\\[2\\])? := 0[\r\n][^~]*o2\\[0\\] := 0[\r\n]"
 	STDIN "<:b>:bv[2] = <:b>:bv[2] && <:a>:bv[2] = <:a>:bv[2]\\nrun 1 step G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nrun 1 step G (o2[t]:bv[2] = <:a>:bv[2]) && <:a>:bv[2] != <:b>:bv[2]\\nq\\n"
-	FAIL_REGEX "o2\\[0\\] := 1|<:b>(:bv\\[2\\])? := 0|Assert|Abort" REQUIRES sbf bv)
+	FAIL_REGEX "o2\\[0\\] := [{] 1|<:b>(:bv\\[2\\])? := 0|Assert|Abort" REQUIRES sbf bv)
 # A refused member refuses its whole tuple row: the corrected row is read
 # for every member, and o1[0] is 1. The member names the run's constant with
 # another type (tau, the default), which the run refuses; the named values

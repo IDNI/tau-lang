@@ -224,7 +224,17 @@ result<bool> serialize_constant(std::stringstream& ss, tref constant,
 			if (!zero) return r;
 			ss << *zero;
 		} else return r.with_assert_check_value(false);
-	} else ss << (value | tt::ba_constant);
+	} else {
+		// written so that an input reads it back as the same value: a BA
+		// whose bare literals mean something else (bv's `1`) says how
+		const auto c = value | tt::ba_constant;
+		std::visit([&ss, &c](const auto& a) {
+			using BA = std::decay_t<decltype(a)>;
+			if constexpr (ba_has_print_value<node, BA>)
+				ba_descriptor<BA, node>::print_value(ss, a);
+			else ss << c;
+		}, c);
+	}
 	return r.with_assert_check_value(true);
 }
 

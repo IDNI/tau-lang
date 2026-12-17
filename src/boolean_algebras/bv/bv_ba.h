@@ -570,6 +570,19 @@ requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& src,
 	tref type_tree);
 
+/**
+ * @brief Parses the value of a bitvector stream as an input gives it, bare.
+ *
+ * A bare `1` (in decimal, with or without leading zeros and white space) is
+ * the top, all ones, as wherever a bare `1` stands in a formula; any other
+ * literal is read by parse_bv. A braced input (`{1}`) is the constant
+ * parse_bv reads, the number one.
+ */
+template<typename...BAs>
+requires BAsPack<BAs...>
+result<typename node<BAs...>::constant_with_type> parse_bv_value(
+	const std::string& src, tref type_tree);
+
 /// parse_bv of @p normalized, a spelling of @p src with the #b/#x prefixes;
 /// @p src names the literal in a report.
 template<typename...BAs>

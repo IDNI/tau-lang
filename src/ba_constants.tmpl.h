@@ -255,7 +255,9 @@ result<typename node::constant_with_type> ba_constants<node>::get_input(
 {
 	result<typename node::constant_with_type> r;
 	auto braced = split_braced_constant(value);
-	if (!braced) return get(value, type_tree);
+	// bare, a value is read as a formula reads it (bv: `1` is all ones);
+	// braced, as the inside of a constant (`{1}` is the number one)
+	if (!braced) return get_value(value, type_tree);
 	auto& [source, type] = *braced;
 	if (!type.empty()) {
 		TAU_TRY(std::string stream_type,

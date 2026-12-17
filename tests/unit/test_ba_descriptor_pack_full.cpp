@@ -161,6 +161,8 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_literal_incomplete<N, qlt> && ba_has_literal_incomplete<N, nlang_ba>);
 		static_assert(!ba_has_literal_incomplete<N, tau_t>);
 		static_assert(ba_has_print_constant<N, bv> && !ba_has_print_constant<N, sbf_ba>);
+		static_assert(ba_has_parse_value<N, bv> && !ba_has_parse_value<N, sbf_ba>);
+		static_assert(ba_has_print_value<N, bv> && !ba_has_print_value<N, sbf_ba>);
 		static_assert(ba_has_constant_size<N, tau_t> && !ba_has_constant_size<N, bv>);
 		static_assert(ba_has_type_tree_for<N, bv>);
 		static_assert(ba_arith_ops_v<N, bv> && !ba_arith_ops_v<N, sbf_ba>);

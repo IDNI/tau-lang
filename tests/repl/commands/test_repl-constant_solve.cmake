@@ -85,7 +85,7 @@ add_multiline_repl_test(constant_solve-least_sbf_zero_or_one
 add_multiline_repl_test(constant_solve-least_bv_below_or_above
 	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o\\[0\\] *:= 0[\r\n]"
 	STDIN "run 1 steps G(o[t]:bv[8] = <:x>:bv[8] && (<:x> < {3}:bv[8] || <:x> > {3}:bv[8])).\\nq\\n"
-	FAIL_REGEX "${_least_fail}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[0\\] *:= [1-9]")
+	FAIL_REGEX "${_least_fail}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[0\\] *:= [1-9{]")
 # above 3 over bv[8]: the least number, 4 (CONTROL: devel gives 4 too)
 add_multiline_repl_test(constant_solve-control_least_bv_above
 	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 4 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 4[\r\n]"
@@ -230,7 +230,7 @@ add_repl_test(constant_solve-block_condition_meets_the_constant
 # bitvector, 1, and writes it at every step (the named values alone refused
 # the run at setup).
 add_multiline_repl_test(constant_solve-run_takes_the_value_a_block_requires
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 1[\r\n].*o\\[1\\] *:= 1[\r\n].*o\\[2\\] *:= 1[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= \\{ 1 \\}[\r\n].*o\\[1\\] *:= \\{ 1 \\}[\r\n].*o\\[2\\] *:= \\{ 1 \\}[\r\n]"
 	STDIN "run 3 steps G(o[t]:bv[8] = <:c>:bv[8] && { <:c>:bv[8] != {0}:bv[8] }:tau != 0).\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[[3-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
 	REQUIRES bv)
@@ -330,7 +330,7 @@ foreach(_w 2 8)
 		set(_goal "{5}:bv[8]")
 	endif()
 	add_multiline_repl_test(constant_solve-run_takes_the_modular_value_bv${_w}
-		"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] := [1-9][0-9]*[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]"
+		"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] := ([1-9][0-9]*|\\{ 1 \\})[\r\n].*o1\\[1\\] := ([1-9][0-9]*|\\{ 1 \\})[\r\n]"
 		STDIN "run 2 steps G(o1[t]:bv[${_w}] > <:x>:bv[${_w}]) && F(o1[t]:bv[${_w}] = ${_goal}).\\nq\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt bv)
@@ -390,7 +390,7 @@ add_multiline_repl_test(constant_solve-run_two_byte_constants
 	STDIN "run 2 steps G(o1[t]:bv[8] = <:x>:bv[8]) && G(o2[t]:bv[8] = <:y>:bv[8]) && F(o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8]).\\nq\\nq\\n"
 	FAIL_REGEX "${_cs_fail}" REQUIRES ltlsynt bv)
 add_multiline_repl_test(constant_solve-run_wide_modular_constants
-	"<:x>:bv\\[16\\] := 0[\r\n]+<:y>:bv\\[16\\] := \\{ 301 \\}:bv\\[16\\][\r\n].*o1\\[0\\] := 5[\r\n]+o2\\[0\\] := 300[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]+o2\\[1\\] := (300|[12]?[0-9]?[0-9])[\r\n]"
+	"<:x>:bv\\[16\\] := 0[\r\n]+<:y>:bv\\[16\\] := \\{ 301 \\}:bv\\[16\\][\r\n].*o1\\[0\\] := 5[\r\n]+o2\\[0\\] := 300[\r\n].*o1\\[1\\] := ([1-9][0-9]*|\\{ 1 \\})[\r\n]+o2\\[1\\] := (300|[12]?[0-9]?[0-9]|\\{ 1 \\})[\r\n]"
 	STDIN "run 2 steps G(o1[t]:bv[16] > <:x>:bv[16]) && G(o2[t]:bv[16] < <:y>:bv[16]) && F(o1[t]:bv[16] = {5}:bv[16]) && F(o2[t]:bv[16] = {300}:bv[16]).\\nq\\nq\\n"
 	FAIL_REGEX "${_cs_fail}" REQUIRES ltlsynt bv)
 set(_cs_input "G(o1[t]:bv[8] = <:x>:bv[8] && o2[t]:bv[8] = i1[t]:bv[8]) && F(o1[t]:bv[8] = <:y>:bv[8] + {1}:bv[8]) && G(<:y>:bv[8] > {3}:bv[8])")
