@@ -240,7 +240,7 @@ static bool reads_one_fixed_step(tref n) {
 // the normalizer left quantified. Its comparisons read a bound variable, so
 // they are no propositions apart; the data game decides the whole formula
 // in the closed mode of its regions (closed_decision_type), which needs
-// every stream and every variable of it of the types of one owner that
+// every stream and every variable of it of the types of one algebra that
 // decides closed formulas over them (bv, over any of its widths). Over any
 // other type the quantifier stays no proposition, and the skeleton refuses
 // it. A body holding a node the skeleton keeps, a call, a fixed step or a
@@ -258,13 +258,13 @@ static bool is_closed_quantified_proposition(tref n) {
 			|| x.child_is(tau::wff_semantic_neg)
 			|| x.child_is(tau::wff_A) || x.child_is(tau::wff_E);
 	})) return false;
-	std::optional<size_t> tid, owner;
+	std::optional<size_t> tid, algebra;
 	bool several = false;
 	for (tref v : t.select_all(is<node, tau::variable>)) {
 		const size_t type = find_ba_type<node>(v);
 		const auto o = pack_owner_index<node>(type);
-		if (!o || (owner && *owner != *o)) return false;
-		if (!tid) tid = type, owner = o;
+		if (!o || (algebra && *algebra != *o)) return false;
+		if (!tid) tid = type, algebra = o;
 		else if (type != *tid) several = true;
 	}
 	if (!tid || !pack_type_decides_closed<node>(*tid)) return false;
