@@ -785,21 +785,44 @@ io_context<Node> without_files(const io_context<Node>& ctx) {
 // strategy, else the machine of the abstraction's strategy, which
 // build_program_desc plays only where it can (playable_table_solution: it
 // refines a machine whose claims a step cannot always meet by the data
-// game's codes, whose view a program takes unbounded). An error says why
-// there is none: a game that gives no strategy, a strategy with no machine,
-// or a spec a table cannot follow.
+// game's codes, whose view a program takes unbounded). The game is that of
+// the spec `run` plays: a program-set expression is compiled first, as
+// make_interpreter compiles it, and the uninterpreted constants take the
+// values `run` chooses before its first step (choose_constant_values), so
+// the table plays the spec with them in it. @p streams, when given, gets
+// the spec the game decides before the values are put in, whose output
+// streams the program prints: a value can drop a stream from it. An error
+// says why there is no machine: a game that gives no strategy or no values
+// of the constants, a strategy with no machine, or a spec a table cannot
+// follow.
 template <NodeType Node>
-result<ltl_aba_solution<Node>> verdict_machine(tref fm) {
+result<ltl_aba_solution<Node>> verdict_machine(tref fm,
+	tref* streams = nullptr)
+{
 	using tau = tree<Node>;
 	result<ltl_aba_solution<Node>> r;
-	if (tau::get(fm).is(tau::bf) || has_ctl_star_operators<Node>(fm))
+	// the values of the constants are chosen from the text `run` chooses
+	// them from (make_interpreter)
+	constant_choice_text_scope<Node> choice_text(fm);
+	// A program-set expression is played as its compiled specification,
+	// whose hidden prediction and selector streams are registered as
+	// `run` registers them: outputs a program never prints
+	// (is_excluded_output).
+	bool hidden_streams = false;
+	if (tau::get(fm).is(tau::bf)) {
+		TAU_TRY(auto expr, program_set_of_term<Node>(fm));
+		TAU_TRY(auto compiled, compile_program_set<Node>(expr));
+		auto& gctx = *definitions<Node>::instance().get_io_context();
+		for (const auto& [name, type] : compiled.hidden)
+			gctx.add_output(name, type,
+				std::make_shared<vector_output_stream>());
+		hidden_streams = !compiled.hidden.empty();
+		fm = resolve_io_vars<Node>(gctx, compiled.formula);
+	}
+	if (has_ctl_star_operators<Node>(fm))
 		return r.with_error(code::unsupported_operation, "a table follows "
 			"the strategy of an LTL specification only, not of a CTL* "
-			"one or of a program-set expression");
-	if (tau::get(fm).find_top(is_uconst<Node>))
-		return r.with_error(code::unsupported_operation, "the spec reads "
-			"an uninterpreted constant, whose value a table does not "
-			"choose before the first step");
+			"one");
 	// the update stream u of a revising spec, which a table does not read
 	const size_t tau_id = get_ba_type_id<Node>(tau_type<Node>());
 	for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>))
@@ -809,8 +832,68 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm) {
 				return r.with_error(code::unsupported_operation, "the spec "
 					"revises itself through its update stream u, which a "
 					"table does not follow");
+	if (streams) *streams = fm;
+	// the hidden 0/1 streams in the carrier the spec's types name, as in
+	// the run (make_interpreter)
+	bool_carrier_scope<Node> carrier(fm);
+	if (tau::get(fm).find_top(is_uconst<Node>)) {
+		// A block that reads a constant keeps it out of reach of the
+		// values put in below, so its requirement could break: `run`
+		// refuses it too (block_left_reading_constant).
+		if (tref block = block_left_reading_constant<Node>(fm))
+			return r.with_error(code::unsupported_operation, "a `{ }` "
+				"block of the spec reads an uninterpreted constant whose "
+				"condition is not given, so no value of the constant is "
+				"known to keep the block's requirement",
+				{{label::value, truncate_for_message(
+					tau::get(block).to_str())}});
+		// The values `run` plays the spec with: chosen once, before the
+		// first step, from those the game is won for.
+		auto cond_r = ltl_constants_condition<Node>(fm);
+		tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
+		if (!cond || tau::get(cond).equals_F()) {
+			r.merge(std::move(cond_r));
+			return r.with_error(code::unsupported_operation, cond
+				? "the game that decides the spec is lost for every value "
+					"of its uninterpreted constants"
+				: "the game that decides the spec gives no values of its "
+					"uninterpreted constants to play with");
+		}
+		{
+			report rep = std::move(cond_r).report();
+			rep.demote_errors_to_warnings();
+			r.append(std::move(rep));
+		}
+		auto values = r.merge_take(choose_constant_values<Node>(cond,
+			constants_of<Node>(fm)));
+		if (!values) return r;
+		subtree_map<Node, tref> put;
+		std::string chosen;
+		for (const auto& [c, v] : *values) {
+			put.emplace(c->get(), v->get());
+			chosen += (chosen.empty() ? "" : ", ")
+				+ tau::get(c->get()).to_str() + " := "
+				+ tau::get(v->get()).to_str();
+		}
+		fm = rewriter::replace<Node>(fm, put);
+		// choose_constant_values gives every constant a value
+		if (tau::get(fm).find_top(is_uconst<Node>))
+			return r.with_error(code::internal_error, "an uninterpreted "
+				"constant of the spec got no value before the first step");
+		r.warning("the table plays the spec with the values chosen for "
+			"its uninterpreted constants before the first step",
+			{{label::value, chosen}});
+	}
 	std::shared_ptr<data_game_strategy<Node>> strategy;
 	bool unrealizable = false;
+	// A compiled program set with hidden streams is played as `run` plays
+	// it: on the game skeleton of the default path, since the
+	// propositional shortcut gives no machine.
+	struct restore_synthesis {
+		bool outer;
+		~restore_synthesis() { ltl_propositional_synthesis = outer; }
+	} restore{ ltl_propositional_synthesis };
+	if (hidden_streams) ltl_propositional_synthesis = false;
 	auto full = r.merge_take(ltl_to_safety_formula_full<Node>(fm, &strategy,
 		true, &unrealizable));
 	if (!full) return r;
@@ -1155,14 +1238,18 @@ result<codegen_result> gen_spec(
 			// `run`'s refusal is a losing candidate. With no such machine
 			// the answer follows what `realizable` decides.
 			report run_failed = std::move(run_r).report();
-			auto played = compile_detail::verdict_machine<Node>(fm);
+			// the spec the game decides, whose outputs the program prints
+			tref played_spec = fm;
+			auto played = compile_detail::verdict_machine<Node>(fm,
+				&played_spec);
 			if (played.has_value()) {
 				append_rejected_candidate(r, "`run` builds no program for "
 					"the spec", tree<Node>::get(fm).to_str(),
 					std::move(run_failed));
 				sol = std::move(*r.merge_take(std::move(played)));
 				run_builds_none = true;
-				run_outputs = compile_detail::spec_outputs<Node>(fm);
+				run_outputs = compile_detail::spec_outputs<Node>(
+					played_spec);
 				// No program solves each step here, so the table is the
 				// program at any size; 0 is the user's choice of none.
 				if (compile_max_table_edges == 0)

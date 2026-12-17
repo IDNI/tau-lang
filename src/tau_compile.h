@@ -69,7 +69,9 @@ inline result<std::string> resolve_sdk_dir(const std::string& platform = "",
  * would play a data game's Mealy machine of at most compile_max_table_edges
  * edges, and otherwise embeds the spec and solves as it runs. When `run`
  * builds no program for the spec, the artifact plays the machine of the
- * strategy of the game that decides it as a table, at any size. With
+ * strategy of the game that decides it as a table, at any size: of the
+ * compiled specification of a program-set expression, and with the values
+ * `run` chooses for the uninterpreted constants put in. With
  * @p machine, a spec over bv[1] streams plays ltlsynt's verified machine of
  * its bit game (bit_machine_of) as a table instead, a controller of the spec
  * that need not make the moves `run` makes; a spec outside that fragment,

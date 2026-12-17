@@ -439,7 +439,9 @@ and `qlt` constants can); otherwise the program executes the embedded
 specification as `run` does, and a warning says why. When `run` builds no
 program for the spec, the program carries the machine of the strategy of the
 game that decides it, at any size (`--compile-max-table-edges 0` refuses it),
-with a warning; with no such machine, `gen` answers as `realizable` does: an
+with a warning: a program-set expression is compiled as `run` compiles it, and
+uninterpreted constants take the values `run` chooses before its first step;
+with no such machine, `gen` answers as `realizable` does: an
 unrealizable spec is UNREALIZABLE, a decision without a verdict gives its own
 error, which names its cause, and a realizable one gets an error that names
 why no strategy can be played.
