@@ -3056,7 +3056,16 @@ overflow: the divisor is 0, where the quotient is the maximum of its type, and a
 For a realizable specification the warning says whether a controller can
 avoid the case or the inputs can force it. Each operation costs a
 satisfiability question, and one that a run reaches also a `solve` for the
-example and, after a realizable verdict, a realizability question. At most 8
+example and, after a realizable verdict, a realizability question. A
+question that passes `bv-solve-timeout`, or that fails, leaves the verdict as
+it is; its warning says that it was not decided and what stopped it, the
+limit by name or the error of the question:
+
+```
+overflow: the divisor is 0, where the quotient is the maximum of its type, and whether a run of the specification reaches it could not be decided: bitvector time limit reached (bv-solve-timeout, 1 s) (value=...)
+```
+
+At most 8
 operations of a specification are checked; past them a warning says how many
 were not (`overflow: 3 further operations were not checked (at most 8
 are)`). `set overflow-warnings off` (`--overflow-warnings false`) turns the

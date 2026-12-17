@@ -76,3 +76,9 @@ add_repl_test(overflow_warnings-example_is_a_step_of_the_spec
 	"realizable always (o1[t]:bv[3] = o2[t]:bv[3] % o3[t]:bv[3] && o2[t]:bv[3] = {3}:bv[3])"
 	"for example[^\n]*o2\\[t\\][^,)]*= \\{ 3 \\}"
 	FAIL_REGEX "o2\\[t\\][^,)]*= \\{ [0-24-7] \\}|Error" REQUIRES bv)
+# A check that passes bv-solve-timeout leaves the verdict as it is, and its
+# warning names the limit that stopped it.
+add_repl_test(overflow_warnings-undecided_names_the_limit
+	"realizable G (T || (o1[t]:bv[96] = o2[t]:bv[96] / ((o2[t]:bv[96] * o2[t]:bv[96]) ^ {123456789}:bv[96])))"
+	"reaches it could not be decided: bitvector time limit reached [(]bv-solve-timeout, 1 s[)][^~]*: T"
+	FLAGS --bv-solve-timeout 1 TIMEOUT 120 REQUIRES bv)
