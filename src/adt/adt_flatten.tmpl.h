@@ -1476,10 +1476,10 @@ result<tref> adt_flatten_rewrite(tref root, const adt_registry<node>& reg,
 		tref n;
 		trefs kids;
 		size_t next = 0;
-		trefs new_kids;
+		trefs new_kids{};
 		bool changed = false;
 		bool quantifier = false; // its scope is pushed on scopes
-		std::vector<tref> member_vars;
+		std::vector<tref> member_vars{};
 	};
 	std::vector<frame> stack;
 	// The scope of every quantifier still open is popped on every way out,
