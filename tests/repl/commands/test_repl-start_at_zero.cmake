@@ -253,6 +253,35 @@ add_repl_test(start_at_zero-history_argument_forward_read
 add_repl_test(start_at_zero-history_argument_forward_read_control
 	"(G o1[t] = 0) && o1[0] = 0 && (G F o2[t+1] = 1). sat %1"
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# A reference inside a larger formula stands for the entry as it was typed:
+# the entry itself has its read ahead moved back, which the start at step 0
+# would read again as a read at step 0 (o1[0] = 1) or before it. Always
+# o1[t+1] = 1 leaves o1[0] free.
+add_repl_test(start_at_zero-history_inside_formula_forward_read
+	"always o1[t+1] = 1. sat (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_inside_formula_forward_read_control
+	"always o1[t+1] = 1. sat (%1) && o1[1] = 0"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|not supported|rror")
+# the same with a lookback beside the read ahead, named relatively
+add_repl_test(start_at_zero-history_inside_formula_lookback
+	"(G o1[t+1] = 1) && (G ([t > 0] -> o2[t] = o2[t-1])). sat (%) && o1[0] = 0 && o2[0] = 1"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_inside_formula_lookback_control
+	"(G o1[t+1] = 1) && (G ([t > 0] -> o2[t] = o2[t-1])). T. sat (%-1) && o2[0] = 1 && o2[3] = 0"
+	"%3: F[\r\n]" FAIL_REGEX "%3: T|not supported|rror")
+# an entry stored from a formula that names another, decided later
+add_repl_test(start_at_zero-history_inside_stored_formula
+	"always o1[t+1] = 1. (%1) && o1[0] = 0. sat %2"
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+# under `overflow off` the reference is spliced as a tree
+add_repl_test(start_at_zero-history_inside_formula_overflow_off
+	"overflow off. always o1[t+1] = 1. sat (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# realizable reads the entry the same way
+add_repl_test(start_at_zero-history_inside_formula_realizable
+	"always o1[t+1] = 1. realizable (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
 # A call taken alone is the body it calls: refused for now when the body
 # reads back (the rule gives F for the first), never read from step 1 (T).
 add_repl_test(start_at_zero-call_argument_reads_back
