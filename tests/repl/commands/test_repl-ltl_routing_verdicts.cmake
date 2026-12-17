@@ -91,10 +91,11 @@ add_repl_test(ltl_routing-witness_atoms_as_written
 	"p[0-9] := o1\\[t\\]:bv\\[1\\] = 1\n"
 	FAIL_REGEX "Error|p[0-9] := [^\n]*'" NO_TRACE REQUIRES ltlsynt)
 # The counter-strategy shows only with an UNREALIZABLE verdict: ltlsynt
-# finds one on the abstraction of F i[t] <= i[t-1] (the byte rising for
-# ever, which no byte can do), and the data game answers T.
+# finds one on the abstraction of F i[t+1] <= i[t] (the byte rising for
+# ever, which no byte can do), and the data game answers T. Every statement
+# starts at step 0, so the read is written forward.
 add_repl_test(ltl_routing-witness_none_for_a_realizable_verdict
-	"set ltl-witness on. realizable F i[t]:bv[8] <= i[t-1]"
+	"set ltl-witness on. realizable F i[t+1]:bv[8] <= i[t]"
 	"(^|\n)%1: T(\r?\n|$)"
 	FAIL_REGEX "Error|UNKNOWN|ENV COUNTER-STRATEGY|HOA: v1|Segmentation|core dumped|Assertion"
 	NO_TRACE REQUIRES ltlsynt bv)

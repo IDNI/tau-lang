@@ -89,11 +89,11 @@ far_sat(this_stream_sat
 far_sat(contradiction_far
 	"sat always (o1[t]:bv[1] = 0 && o1[100000]:bv[1] = 1)" F REQUIRES bv)
 far_sat(parity_far_odd
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf' && ([t = 100001] -> o1[t]:sbf = 0))" F)
+	"sat o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 100001] -> o1[t]:sbf = 0))" F)
 far_sat(parity_far_even
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf' && ([t = 100000] -> o1[t]:sbf = 0))" T)
+	"sat o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 100000] -> o1[t]:sbf = 0))" T)
 # (o1, o2, o3) rotates from (0, 1, 1): o1 is 0 exactly at the multiples of 3.
-set(_period3 "o1[0]:sbf = 0 && o2[0]:sbf = 1 && o3[0]:sbf = 1 && G(o1[t]:sbf = o2[t-1]:sbf && o2[t]:sbf = o3[t-1]:sbf && o3[t]:sbf = o1[t-1]:sbf && ([t = NUM] -> o1[t]:sbf = 0))")
+set(_period3 "o1[0]:sbf = 0 && o2[0]:sbf = 1 && o3[0]:sbf = 1 && G(([t > 0] -> (o1[t]:sbf = o2[t-1]:sbf && o2[t]:sbf = o3[t-1]:sbf && o3[t]:sbf = o1[t-1]:sbf)) && ([t = NUM] -> o1[t]:sbf = 0))")
 foreach(_c_v "99999;0;T" "100000;1;F" "100001;2;F")
 	list(GET _c_v 0 _c)
 	list(GET _c_v 1 _r)
@@ -101,9 +101,9 @@ foreach(_c_v "99999;0;T" "100000;1;F" "100001;2;F")
 	string(REPLACE "NUM" "${_c}" _spec "${_period3}")
 	far_sat(period3_${_r} "sat ${_spec}" ${_v})
 endforeach()
-# The clause starts at 3: o1[3k] is o1[0] complemented k times, o1[1] and
-# o1[2] are free. 100002 = 3 * 33334, 100005 = 3 * 33335, 100003 = 3k + 1.
-set(_lookback3 "o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-3]:sbf' && ([t = NUM] -> o1[t]:sbf = 0))")
+# The guard starts the read at 3: o1[3k] is o1[0] complemented k times, o1[1]
+# and o1[2] are free. 100002 = 3 * 33334, 100005 = 3 * 33335, 100003 = 3k + 1.
+set(_lookback3 "o1[0]:sbf = 0 && G(([t > 2] -> o1[t]:sbf = o1[t-3]:sbf') && ([t = NUM] -> o1[t]:sbf = 0))")
 foreach(_c_v "100002;even;T" "100005;odd;F" "100003;free;T")
 	list(GET _c_v 0 _c)
 	list(GET _c_v 1 _r)
@@ -113,70 +113,72 @@ foreach(_c_v "100002;even;T" "100005;odd;F" "100003;free;T")
 endforeach()
 # A window of 41 steps: o1[40k] is o1[0] complemented k times.
 far_sat(wide_window_even
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-40]:sbf' && ([t = 4000] -> o1[t]:sbf = 0))" T)
+	"sat o1[0]:sbf = 0 && G(([t > 39] -> o1[t]:sbf = o1[t-40]:sbf') && ([t = 4000] -> o1[t]:sbf = 0))" T)
 far_sat(wide_window_odd
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-40]:sbf' && ([t = 4040] -> o1[t]:sbf = 0))" F)
+	"sat o1[0]:sbf = 0 && G(([t > 39] -> o1[t]:sbf = o1[t-40]:sbf') && ([t = 4040] -> o1[t]:sbf = 0))" F)
 # o1 is t mod 2.
 far_sat(two_far_fixed_ok
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf') && o1[100000]:sbf = 0 && o1[200001]:sbf = 1" T)
+	"sat o1[0]:sbf = 0 && G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && o1[100000]:sbf = 0 && o1[200001]:sbf = 1" T)
 far_sat(two_far_fixed_bad
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf') && o1[100000]:sbf = 0 && o1[200001]:sbf = 0" F)
+	"sat o1[0]:sbf = 0 && G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && o1[100000]:sbf = 0 && o1[200001]:sbf = 0" F)
 # o2 copies o1 after 150000, and o1 is t mod 2.
 far_sat(fixed_and_constraint_even
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf' && ([t > 150000] -> o2[t]:sbf = o1[t]:sbf)) && o2[150002]:sbf = 1" F)
+	"sat o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t > 150000] -> o2[t]:sbf = o1[t]:sbf)) && o2[150002]:sbf = 1" F)
 far_sat(fixed_and_constraint_odd
-	"sat o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf' && ([t > 150000] -> o2[t]:sbf = o1[t]:sbf)) && o2[150001]:sbf = 1" T)
+	"sat o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t > 150000] -> o2[t]:sbf = o1[t]:sbf)) && o2[150001]:sbf = 1" T)
 # Inputs are universal at their own step: i1[100000] can be 1, and o1[100000]
 # cannot know i1[100001] (a forward image would answer T here).
 far_sat(input_past
-	"sat G(o1[t]:sbf = i1[t-1]:sbf && ([t = 100001] -> o1[t]:sbf = 0))" F)
+	"sat G(([t > 0] -> o1[t]:sbf = i1[t-1]:sbf) && ([t = 100001] -> o1[t]:sbf = 0))" F)
 far_sat(input_anticipate
 	"sat G([t = 100001] -> o1[t-1]:sbf = i1[t]:sbf)" F)
 far_sat(input_irrelevant
-	"sat o1[0]:sbf = 0 && G(o2[t]:sbf = i1[t]:sbf && o1[t]:sbf = o1[t-1]:sbf') && o1[100000]:sbf = 0" T)
+	"sat o1[0]:sbf = 0 && G([t > 0] -> (o2[t]:sbf = i1[t]:sbf && o1[t]:sbf = o1[t-1]:sbf')) && o1[100000]:sbf = 0" T)
 far_sat(fixed_input_far
-	"sat G(o1[t]:sbf = o1[t-1]:sbf) && i1[100000]:sbf = 0" F)
+	"sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && i1[100000]:sbf = 0" F)
 
-# Counterexamples found while designing this walk. CX1: the clause starts at
+# Counterexamples found while designing this walk. Every statement starts at
+# step 0, so the guards [t > k-1] write the start each clause had at its
+# deepest lookback. CX1: the clause starts at
 # 100, so o1[99] is free and o2[100] = o1[99] can be 1; o1 is 0 from 100 on.
-set(_cx1 "G(o1[t]:bv[1] = 0 && o2[t]:bv[1] = o1[t-1]:bv[1]) && o2[100]:bv[1] = 1 && G(o3[t]:bv[1] = o3[t-100]:bv[1])")
+set(_cx1 "G([t > 99] -> (o1[t]:bv[1] = 0 && o2[t]:bv[1] = o1[t-1]:bv[1])) && o2[100]:bv[1] = 1 && G([t > 99] -> o3[t]:bv[1] = o3[t-100]:bv[1])")
 far_sat(cx1_near_sat "sat ${_cx1}" T REQUIRES bv)
 far_sat(cx1_far_unsat "sat ${_cx1} && o2[100000]:bv[1] = 1" F REQUIRES bv)
 far_sat(cx1_sat_far
-	"sat G(o1[t]:bv[1] = 0 && o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o3[t-100]:bv[1]) && o2[100]:bv[1] = 1 && o4[100000]:bv[1] = 1" T REQUIRES bv)
+	"sat G([t > 99] -> (o1[t]:bv[1] = 0 && o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o3[t-100]:bv[1])) && o2[100]:bv[1] = 1 && o4[100000]:bv[1] = 1" T REQUIRES bv)
 # CX2: the clause starts at 5, where o2[5] = o1[4] = 1; o1[99999] is free.
-set(_cx2 "G(o2[t]:bv[1] = o1[t-1]:bv[1]) && o1[4]:bv[1] = 1 && o2[100000]:bv[1] = 1 && G(o3[t]:bv[1] = o3[t-5]:bv[1])")
+set(_cx2 "G([t > 4] -> o2[t]:bv[1] = o1[t-1]:bv[1]) && o1[4]:bv[1] = 1 && o2[100000]:bv[1] = 1 && G([t > 4] -> o3[t]:bv[1] = o3[t-5]:bv[1])")
 far_sat(cx2_sat "sat ${_cx2}" T REQUIRES bv)
 far_sat(cx2_unsat "sat ${_cx2} && o2[5]:bv[1] = 0" F REQUIRES bv)
 # CX3: the clause starts at 3, its guard is dead there; o2[100001] is o2[3]
 # complemented 99998 times, so o2[3] = 0 and o2[2] = 1.
 far_sat(cx3_sat
-	"sat o2[0]:sbf = 0 && G(([t < 2] -> o2[t]:sbf = o2[t-3]:sbf) && o2[t]:sbf = o2[t-1]:sbf') && o2[100001]:sbf = 0" T)
+	"sat o2[0]:sbf = 0 && G([t > 2] -> (([t < 2] -> o2[t]:sbf = o2[t-3]:sbf) && o2[t]:sbf = o2[t-1]:sbf')) && o2[100001]:sbf = 0" T)
 # The guard is live on [2, 39]: o2[k] = k mod 2.
 far_sat(cx3_live_dead_ok
-	"sat o2[0]:sbf = 0 && G(([t < 40] -> o2[t]:sbf = o2[t-2]:sbf) && o2[t]:sbf = o2[t-1]:sbf') && o2[100002]:sbf = 0" T)
+	"sat o2[0]:sbf = 0 && G([t > 1] -> (([t < 40] -> o2[t]:sbf = o2[t-2]:sbf) && o2[t]:sbf = o2[t-1]:sbf')) && o2[100002]:sbf = 0" T)
 far_sat(cx3_live_dead_bad
-	"sat o2[0]:sbf = 0 && G(([t < 40] -> o2[t]:sbf = o2[t-2]:sbf) && o2[t]:sbf = o2[t-1]:sbf') && o2[100001]:sbf = 0" F)
+	"sat o2[0]:sbf = 0 && G([t > 1] -> (([t < 40] -> o2[t]:sbf = o2[t-2]:sbf) && o2[t]:sbf = o2[t-1]:sbf')) && o2[100001]:sbf = 0" F)
 # CX4: a fixed conjunct reaching over more than one window takes the step by
 # step check; near, it is fast. o1 constant: o1[50] = o1[100]. o1 alternating:
 # 49 steps apart differ, 50 apart agree.
-far_sat(cx4_near_const "sat G(o1[t]:sbf = o1[t-1]:sbf) && o1[50]:sbf = o1[100]:sbf'" F)
-far_sat(cx4_near_odd "sat G(o1[t]:sbf = o1[t-1]:sbf') && o1[51]:sbf = o1[100]:sbf'" T)
-far_sat(cx4_near_even "sat G(o1[t]:sbf = o1[t-1]:sbf') && o1[50]:sbf = o1[100]:sbf'" F)
+far_sat(cx4_near_const "sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && o1[50]:sbf = o1[100]:sbf'" F)
+far_sat(cx4_near_odd "sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && o1[51]:sbf = o1[100]:sbf'" T)
+far_sat(cx4_near_even "sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && o1[50]:sbf = o1[100]:sbf'" F)
 # Within one window it is walked backward.
 far_sat(cx4_in_window_const
-	"sat G(o1[t]:sbf = o1[t-1]:sbf) && o1[99999]:sbf = o1[100000]:sbf'" F)
+	"sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && o1[99999]:sbf = o1[100000]:sbf'" F)
 far_sat(cx4_in_window_alt
-	"sat G(o1[t]:sbf = o1[t-1]:sbf') && o1[99999]:sbf = o1[100000]:sbf'" T)
+	"sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && o1[99999]:sbf = o1[100000]:sbf'" T)
 # Far shapes the walk does not read take the step by step check: they stop at
 # the time limit or give its answer, never the other one.
 add_repl_test(far_fixed_step-cx4_far
-	"sat G(o1[t]:sbf = o1[t-1]:sbf) && o1[50000]:sbf = o1[100000]:sbf'"
+	"sat G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && o1[50000]:sbf = o1[100000]:sbf'"
 	"time limit reached|%1: F[\r\n]" NO_TRACE FLAGS --time-limit 2
 	FAIL_REGEX "%1: T|${_far_crash}" TIMEOUT 120)
 # o1[100000] = o1[0] xor (20000 times o1[100000]) = o1[0]: satisfiable.
 add_repl_test(far_fixed_step-forward_ref
-	"sat always o1[t]:bv[1] = (o1[t-5]:bv[1] ^ o1[100000]:bv[1])"
+	"sat always ([t > 4] -> o1[t]:bv[1] = (o1[t-5]:bv[1] ^ o1[100000]:bv[1]))"
 	"time limit reached|%1: T[\r\n]" NO_TRACE FLAGS --time-limit 2
 	FAIL_REGEX "%1: F|${_far_crash}" TIMEOUT 120 REQUIRES bv)
 
@@ -196,13 +198,13 @@ far_verdict(realizable_time_constraint
 far_verdict(realizable_input_anticipate
 	"realizable G([t = 100001] -> o1[t-1]:sbf = i1[t]:sbf)" F)
 far_verdict(realizable_fixed_input_far
-	"realizable G(o1[t]:sbf = o1[t-1]:sbf) && i1[100000]:sbf = 0" F)
+	"realizable G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && i1[100000]:sbf = 0" F)
 # valid refutes the negation: contradiction_far is F, so its negation is
 # valid; parity_far_even is T, so its negation is not.
 far_verdict(valid_contradiction_far
 	"valid !(always (o1[t]:bv[1] = 0 && o1[100000]:bv[1] = 1))" T REQUIRES bv)
 far_verdict(valid_parity_far_even
-	"valid !(o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf' && ([t = 100000] -> o1[t]:sbf = 0)))" F)
+	"valid !(o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 100000] -> o1[t]:sbf = 0)))" F)
 
 # The self-check of a T stays on here: these sizes take the backward walk for
 # the verdict (more than continuation_schedule_min_run = 32 steps), and the
@@ -213,7 +215,7 @@ far_verdict(valid_parity_far_even
 set(_mid_fail "internal|contradict|could not run|: F[\r\n]|${_far_fail}")
 foreach(_cmd sat realizable)
 	add_repl_test(far_fixed_step-self_check_on_mid_parity_${_cmd}
-		"${_cmd} o1[0]:sbf = 0 && G(o1[t]:sbf = o1[t-1]:sbf' && ([t = 42] -> o1[t]:sbf = 0))"
+		"${_cmd} o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 42] -> o1[t]:sbf = 0))"
 		": T[\r\n]" NO_TRACE FAIL_REGEX "${_mid_fail}" TIMEOUT 600)
 	string(REPLACE "NUM" "42" _spec "${_period3}")
 	add_repl_test(far_fixed_step-self_check_on_mid_period3_${_cmd}
@@ -224,7 +226,7 @@ endforeach()
 # The run is built as before, whatever a verdict asked first: in one session
 # the verdict and the run of the same spec, in both orders. o1 alternates and
 # is 0 at 201, so it starts 1, 0, 1. No hidden stream is printed.
-set(_run_small "G(o1[t]:bv[1] = o1[t-1]:bv[1]' && ([t = 201] -> o1[t]:bv[1] = 0))")
+set(_run_small "G(([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && ([t = 201] -> o1[t]:bv[1] = 0))")
 set(_run_small_trace "o1\\[0\\] *:= 1.*o1\\[1\\] *:= 0.*o1\\[2\\] *:= 1")
 add_repl_test(far_fixed_step-cache_sat_then_run
 	"sat ${_run_small}. run 3 steps ${_run_small}."
@@ -237,6 +239,6 @@ add_repl_test(far_fixed_step-cache_run_then_sat
 # The near run of CX3 (bv[1], fixed step 61 = 3 + 58): the clause starts at 3,
 # o2[61] = o2[3] = 0, so o2[2] is 1 and o2[3] is 0.
 add_repl_test(far_fixed_step-cx3_run_near
-	"run 5 steps o2[0]:bv[1] = 0 && G(([t < 2] -> o2[t]:bv[1] = o2[t-3]:bv[1]) && o2[t]:bv[1] = o2[t-1]:bv[1]') && o2[61]:bv[1] = 0."
+	"run 5 steps o2[0]:bv[1] = 0 && G([t > 2] -> (([t < 2] -> o2[t]:bv[1] = o2[t-3]:bv[1]) && o2[t]:bv[1] = o2[t-1]:bv[1]')) && o2[61]:bv[1] = 0."
 	"o2\\[2\\] *:= 1.*o2\\[3\\] *:= 0" NO_TRACE
 	FAIL_REGEX "no solution|${_far_fail}" TIMEOUT 300 REQUIRES bv)

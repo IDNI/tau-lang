@@ -187,18 +187,31 @@ strong_read_test(fixed_starred_infinite
 # its step all the same: beside a plain read as deep in its comparison or in
 # the body of its always statement. There it is the plain read. Elsewhere
 # the star would move the start of its clause, and it is refused.
-foreach(_sem finite infinite)
-	strong_read_test(starred_lookback_beside_plain_${_sem}
-		"sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1])" T ${_sem})
-	# the always part starts at step 1, where o1[t-1*] reads step 0
-	strong_read_test(starred_lookback_reads_step_zero_${_sem}
-		"sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 1] && o1[t]:bv[1] = 0)" F ${_sem})
-	strong_read_test(starred_lookback_keeps_start_${_sem}
-		"sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 2] && o1[t]:bv[1] = 1)" T ${_sem})
-	# in one comparison the plain read decides before its step
-	strong_read_test(starred_lookback_in_comparison_${_sem}
-		"sat F(o1[t-1*]:bv[1] != o2[t-1]:bv[1]) && G(o1[t]:bv[1] = o2[t]:bv[1])" F ${_sem})
-endforeach()
+set(_starred_beside_plain "sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1])")
+set(_starred_step_zero "sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 1] && o1[t]:bv[1] = 0)")
+set(_starred_keeps_start "sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 2] && o1[t]:bv[1] = 1)")
+set(_starred_in_comparison "sat F(o1[t-1*]:bv[1] != o2[t-1]:bv[1]) && G(o1[t]:bv[1] = o2[t]:bv[1])")
+strong_read_test(starred_lookback_beside_plain_finite "${_starred_beside_plain}" T)
+# the always part starts at step 1, where o1[t-1*] reads step 0
+strong_read_test(starred_lookback_reads_step_zero_finite "${_starred_step_zero}" F)
+strong_read_test(starred_lookback_keeps_start_finite "${_starred_keeps_start}" T)
+# in one comparison the plain read decides before its step
+strong_read_test(starred_lookback_in_comparison_finite "${_starred_in_comparison}" F)
+# Over infinite traces every statement starts at step 0, where the plain
+# read o2[t-1] reads a missing sample: whether the always statement holds
+# there, or the comparison with the star, depends on its value, which sat
+# leaves open and names, never answering. With F at steps 0 and 1 the
+# formula is false whatever that value is: F.
+set(_starred_open ENV TAU_LTL_SEMANTICS=infinite REQUIRES ltlsynt bv
+	FAIL_REGEX "%1: [TF]|Assertion|Segmentation fault")
+add_repl_test(ltl_finite_strong_reads-starred_lookback_beside_plain_infinite
+	"${_starred_beside_plain}" "before step 0" NO_TRACE ${_starred_open})
+strong_read_test(starred_lookback_reads_step_zero_infinite
+	"${_starred_step_zero}" F infinite)
+add_repl_test(ltl_finite_strong_reads-starred_lookback_keeps_start_infinite
+	"${_starred_keeps_start}" "before step 0" NO_TRACE ${_starred_open})
+add_repl_test(ltl_finite_strong_reads-starred_lookback_in_comparison_infinite
+	"${_starred_in_comparison}" "before step 0" NO_TRACE ${_starred_open})
 add_repl_test(ltl_finite_strong_reads-starred_lookback_refused
 	"sat G(o1[t]:bv[1] = o1[t-1*]:bv[1])"
 	"would move that start" NO_FAIL_REGEX NO_TRACE REQUIRES bv)

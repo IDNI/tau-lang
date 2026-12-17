@@ -291,7 +291,10 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_in_revision_war
 	STDIN "run 9 steps always (u[t] = i1[t] && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)).\\nF.\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nalways o5[t]:sbf = o5[t-1]:sbf.\\n0\\n1\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[6\\] := 0|no update was performed|No solution found|non-equation term")
 # An alternative whose own step reads a value the run did not keep is asked
-# at the later step alone, and never gives way to a weaker one.
+# at the later step alone, and never gives way to a weaker one. Every
+# statement of the specification a run starts with starts at step 0, so the
+# specifications below write the warm-up of their read back as a guard
+# [t > 0]; their updates keep the older start.
 # The first update, written at step 1, takes effect at step 2; the part runs
 # as (([t < 8] -> o1 = i2[t-1]) && o1[t-1] = i3[t-1] && ([t > 5] -> o1 = 1)),
 # else ([t > 5] -> o1 = 1). The second update, written at step 5, takes
@@ -311,7 +314,7 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_value_not
 	"Updated specification.*Execution step: 7.*o1\\[7\\] := 1\n.*Execution step: 8.*o1\\[8\\] := 1\n"
 	"i2:sbf := in file(\"${_kept_alt_ones}\")."
 	"i3:sbf := in file(\"${_kept_alt_ones}\")."
-	"run 9 steps always (u[t] = i1[t] && ([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf)."
+	"run 9 steps always ([t > 0] -> (u[t] = i1[t] && ([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf))."
 	"always ([t > 3] -> o1[t]:sbf = 1)." "F." "F."
 	"always o5[t]:sbf = o5[t-2]:sbf." "F."
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[7\\] := 0|no update was performed"
@@ -327,14 +330,14 @@ set(_revised_lookback_ones "${CMAKE_CURRENT_BINARY_DIR}/revised_lookback_ones.in
 file(WRITE "${_revised_lookback_ones}" "1\n1\n1\n1\n1\n1\n1\n1\n")
 add_multiline_repl_test(interpreter_paths-revision_with_smaller_lookback_holds_after_the_warm_up
 	"Updated specification.*o1\\[4\\] := 1\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 1\n"
-	STDIN "i1:bv[1] := in file(\"${_revised_lookback_ones}\").\\nrun 6 steps G(u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1]).\\nF.\\nalways (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "i1:bv[1] := in file(\"${_revised_lookback_ones}\").\\nrun 6 steps G([t > 0] -> (u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1])).\\nF.\\nalways (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o[12]\\[[45]\\] := 0|no update was performed"
 	REQUIRES hostfs)
 # The same part revised by an update of the same lookback: nothing is
 # aligned, and from step 4 on o1 = o2[t-1] and o2 = o2[t-1]' hold.
 add_multiline_repl_test(interpreter_paths-revision_with_equal_lookback_holds_after_the_warm_up
 	"Updated specification.*o1\\[4\\] := 0\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 0\n"
-	STDIN "run 6 steps G(u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1]).\\nF.\\nalways o2[t]:bv[1] = o2[t-1]:bv[1]'.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 6 steps G([t > 0] -> (u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1])).\\nF.\\nalways o2[t]:bv[1] = o2[t-1]:bv[1]'.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed")
 # Control without a lookback: no warm-up, and the update holds from step 3.
 add_multiline_repl_test(interpreter_paths-revision_without_lookback_holds_at_its_step
