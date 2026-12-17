@@ -86,7 +86,7 @@ add_repl_test(evaluator_coverage-solve_double_semantic_negation
 add_repl_test(evaluator_coverage-solve_type_option_on_a_history_entry
 	"x:sbf = {a}:sbf. solve --sbf %1" "solution: [{]\n[\t ]+x := [{] a [}]:sbf\n[}]")
 add_repl_test(evaluator_coverage-solve_type_option_contradicted_by_a_history_entry
-	"x = 0. solve --sbf %1" "solve names a type the formula contradicts \\(value=x\\)"
+	"x = 0. solve --sbf %1" "solve --sbf contradicts the type tau the formula has; remove the option to keep that type"
 	FAIL_REGEX "solution")
 
 # unrealizable_core refuses what realizable refuses

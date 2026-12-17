@@ -115,8 +115,11 @@ result<tref> tau_spec<node>::build() {
 		// errors_ still gets a matching entry for tau_spec's own
 		// error surface (spec.errors()).
 		errors_.push_back("spec failed to transform to tau tree");
-		for (const auto& error : errors_)
-			r.error(code::parse_error, error);
+		// The error tau::get attached says why (a semantic error with its
+		// reason, a type conflict): the user reads that, not a second line
+		// naming the internal tree. Without one, the general message.
+		if (!r.has_error())
+			r.error(code::parse_error, messages::failed_to_parse_spec);
 		return r;
 	}
 	tref spec = *parsed;

@@ -520,11 +520,6 @@ int tau_main(int argc, char** argv) {
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);
 	expand_attached_short_values(args);
 	quote_define_values(args);
-	// The options repository keeps the last value of a repeated string
-	// option, so a second -e would silently replace the first.
-	if (count_evaluate_options(args) > 1)
-		return error("-e/--evaluate may be given only once; separate "
-			"several REPL commands with '.' in one -e");
 	vector<char*> arg_ptrs;
 	for (auto& a : args) arg_ptrs.push_back(a.data());
 	// a command line never comes near INT_MAX words
@@ -532,6 +527,14 @@ int tau_main(int argc, char** argv) {
 		arg_ptrs.data(), tau_args_config);
 	parsed.print_pending();
 	if (!parsed.has_value()) return 1;
+	// The options repository keeps the last value of a repeated string
+	// option, so a second -e would silently replace the first. The count
+	// reads the words as written, so it is taken only of a command line
+	// the repository accepted: a mistyped option (`-license`) is reported
+	// as what it is, not as a second -e.
+	if (count_evaluate_options(args) > 1)
+		return error("-e/--evaluate may be given only once; separate "
+			"several REPL commands with '.' in one -e");
 	const parsed_args& pa = parsed.value();
 	const string& cmd = pa.command;
 	const vector<string>& files = pa.inputs;
@@ -839,9 +842,10 @@ int tau_main(int argc, char** argv) {
 	if (evaluate_given && e.empty()) return 0;
 	if (e.size()) {
 		TAU_LOG_DEBUG << "Evaluating the REPL command: " << e;
-		int quit = re.eval_whole(e).value_or(0);
-		// -e is the whole input: a run it left waiting for a console
-		// value gets none
+		// -e is the whole input and reads no console value: a run that
+		// waits for one ends after its command (eval_whole), and one left
+		// by any other path when the input ends (end_input)
+		int quit = re.eval_whole(e, false).value_or(0);
 		if (quit == 0) quit = re.end_input(false).value_or(0);
 		return quit == 1 ? re.exit_code() : quit;
 	}
