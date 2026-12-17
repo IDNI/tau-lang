@@ -538,6 +538,21 @@ TEST_SUITE("simplify_using_equality") {
 			"x = 0 && y = 0 || x' = 0 && z = 1 || x = 0 && w = 0");
 	}
 
+	TEST_CASE("nested_or_scope_inherits_and_undoes") {
+		// The inner disjunct z = y sees y = 0 from its enclosing scope;
+		// its own z ~ 0 must be gone in the sibling w = z, and the
+		// first disjunct's y ~ 0 must be gone in the outer sibling w = y,
+		// while x = 0 reaches every disjunct.
+		const char* sample =
+			"x = 0 && (y = x && (z = y || w = z) || w = y).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		auto res_r = simplify_using_equality<node_t>(fm);
+		REQUIRE(res_r.has_value());
+		tref res = res_r.value();
+		CHECK(matches_wff_mod_and_or(res,
+			"x = 0 && (y = 0 && (z = 0 || w = z) || w = y)"));
+	}
+
 	// ── IO variable all_inputs guard ─────────────────────────────────────────────
 
 	// ── IO variable all_inputs guard ─────────────────────────────────────────────
