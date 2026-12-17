@@ -160,9 +160,11 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		bv_max_width_scope cap(12);
 		auto spec = spec_or_fail("always (u[t] = i8[t] && o7[t]:bv[8] = i9[t]:bv[8]).");
 		strings i1_values = {
-			"F", "o7[t]:bv[8] = i9[t]:bv[8] * i9[t]:bv[8]", "F"
+			"F", "always (o7[t]:bv[8] = i9[t]:bv[8] * i9[t]:bv[8])", "F"
 		};
-		strings i2_values = { "1", "2", "3" };
+		// a bare 1 given to a bv[8] input is all ones (255), so the values
+		// start at 5
+		strings i2_values = { "5", "6", "7" };
 		io_context<node_t> ctx;
 		ctx.add_input("i8", tau_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(i1_values));
@@ -177,7 +179,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		std::stringstream ss;
 		ss << maybe_i.report();
 		CHECK( ss.str().find("exceeds the widest bitvector type") != std::string::npos );
-		CHECK( o1->get_values() == strings{ "1" } );
+		CHECK( o1->get_values() == strings{ "5" } );
 	}
 
 	// bv widening: prove the widened semantics through a live
@@ -317,8 +319,10 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// A remapped file keeps its position across an update. Every update
 	// rebuilt each remapped stream through rebuild(), and a file stream's
 	// rebuild() opens its file again: the input from its first row, the
-	// output emptied. After the update at step 1 the run read rows 1 and
-	// 2 again, and the output file held 1, 2 instead of 1, 2, 3, 4.
+	// output emptied. After the update at step 1 the run read rows 2 and
+	// 3 again, and the output file held 2, 3 instead of 2, 3, 4, 5. A bare
+	// 1 in a row of a bv[8] input is all ones (255), so the rows start at
+	// 2.
 	TEST_CASE("pwr: an update keeps the position of remapped file streams") {
 		definitions<node_t>::instance().clear();
 		namespace fs = std::filesystem;
@@ -326,7 +330,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		REQUIRE( fs::is_directory(dir) );
 		const std::string in_path = (dir / "in.txt").string();
 		const std::string out_path = (dir / "out.txt").string();
-		{ std::ofstream f(in_path); f << "1\n2\n3\n4\n"; }
+		{ std::ofstream f(in_path); f << "2\n3\n4\n5\n"; }
 		// The run holds both files open until it goes out of scope, before the
 		// output is read and the files removed: Windows removes no open file.
 		{
@@ -354,7 +358,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 			std::ifstream f(out_path);
 			for (std::string l; std::getline(f, l); ) rows.push_back(l);
 		}
-		CHECK( rows == strings{ "1", "2", "3", "4" } );
+		CHECK( rows == strings{ "2", "3", "4", "5" } );
 		std::error_code ec;
 		fs::remove_all(dir, ec);
 		CHECK_MESSAGE( !ec, ec.message() );
