@@ -1839,13 +1839,8 @@ template <NodeType node>
 result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 	using tau = tree<node>;
 	result<tref> r;
-	auto oscillates = [&r, &fm]() {
-		return r.with_error(code::solver_error,
-			"definition expansion oscillates without "
-			"reaching a normal form; the definitions in use "
-			"are most likely non-terminating for this "
-			"argument",
-			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	auto oscillates = [&fm]() {
+		return definition_expansion_cycles<node>(fm);
 	};
 	LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
 	std::unordered_set<tref> visited;
@@ -3321,13 +3316,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				}
 			}
 			if (changed && !step_states.insert(current).second)
-				return r.with_error(code::solver_error,
-					"definition expansion oscillates without "
-					"reaching a normal form; the definitions in use "
-					"are most likely non-terminating for this "
-					"argument",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(form))}});
+				return definition_expansion_cycles<node>(current);
 		} while (changed);
 
 		// Past max_lookback no fixed-offset rule matches the call, and
@@ -3342,15 +3331,28 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		if (q == 0 && !step_changed && i > max_lookback
 			&& i >= max_shift)
 		{
+			// The heads of the rules that define the call, which it
+			// fails to match: they show which indexes and arguments
+			// the definitions cover.
+			std::string heads;
+			tref call = unwrap_to_ref<node>(current);
+			for (const auto& [head, _] : nso_rr.rec_relations) {
+				tref h = unwrap_to_ref<node>(head->get());
+				if (call && h && !defines_call(get_rr_sig<node>(h),
+					get_rr_sig<node>(call))) continue;
+				if (!heads.empty()) heads += ", ";
+				heads += TAU_TO_STR(head->get());
+			}
 			return r.with_error(code::type_error,
 				"calculate_fixed_point: no recurrence rule applies "
 				"to the call past its fixed-offset rules; it does "
 				"not match its definitions (an index no rule "
 				"covers, such as one a rule would take below 0, "
 				"or an argument, kind or type mismatch between "
-				"the call site and the rules); giving up.",
+				"the call site and the rules)",
 				{{label::value, truncate_for_message(
-					TAU_TO_STR(current))}});
+					TAU_TO_STR(current))},
+				 {label::expected, truncate_for_message(heads)}});
 		}
 
 		// Partial-match guard: rules were applied to saturation, yet the
