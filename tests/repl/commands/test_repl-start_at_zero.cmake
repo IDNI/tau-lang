@@ -549,3 +549,17 @@ add_repl_test(start_at_zero-negated_conjunction_of_always_statements_refused
 add_repl_test(start_at_zero-negated_conjunction_of_always_statements_nnf_refused
 	"sat ((F o1[t]:sbf != 0) || (F o2[t-1]:sbf != 0)) && (G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)"
 	"o2\\[t-1\\][^\n]*reads? before step 0" FAIL_REGEX "${_zero_verdict}")
+
+# ── a TLSF import has no free time ──────────────────────────────────────────
+
+# TLSF has no time variable: a guarantee outside every temporal operator is
+# read at step 0, so the import writes it at the fixed step 0, never at a
+# relative step that would be too open, and the fixed step is decided as
+# written.
+add_raw_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { g; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf; r=$?; rm -rf $d; exit $r"
+	"\\(always \\(g\\[0\\]:bv\\[1\\] = 1\\)\\)"
+	FAIL_REGEX "g\\[t\\]|too open|rror" REQUIRES hostfs bv)
+add_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step_decided
+	"sat always (g[0]:bv[1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|too open|not supported|rror" REQUIRES bv)
