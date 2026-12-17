@@ -3681,7 +3681,17 @@ outside the trace, past the end of a finite trace (see
 [Finite traces (LTLf)](#finite-traces-ltlf)): there a plain read makes its
 comparison false, and a starred one, `o1[t+1*]` or `o1[3*]`, true. On
 infinite traces a starred read means the same as a plain one. A starred read
-before the current step (`o1[t-1*]`) is not supported yet.
+before the current step (`o1[t-k*]`) makes its comparison true at a step
+`t < k`, but a clause starts at its deepest lookback, starred or not (see
+[Lookback initialization](#lookback-initialization)), so it is read only where
+its clause starts at step `k` or later all the same: where its comparison, or
+the body of the `always` statement that holds it (with no temporal operator in
+that body, and not inside `S`, `T`, `O`, `H`, `A`, `E`, `-` or a definition),
+reads `k` or more steps back with a plain read. There it never falls before
+step 0 and reads as `o1[t-k]`: `G(o2[t-1] = 1 && o1[t] = o1[t-1*])` is
+`G(o2[t-1] = 1 && o1[t] = o1[t-1])`. Any other starred lookback, such as
+`G(o1[t] = o1[t-1*])`, is refused, since the star would move the start of its
+clause; so is a starred negative position (`o1[-1*]`).
 
 Whether a stream is an input or an output is determined in one of two ways:
 
