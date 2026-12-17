@@ -1514,6 +1514,36 @@ TEST_SUITE("SimplifyTemporalClauseUnsat") {
 		CHECK( !tau::get(*res).find_top(is<node_t, tau::wff_sometimes>) );
 	}
 
+	// The lookback of each part is computed once per part and kept across
+	// the pair loop of eliminate_implied, including for a part replaced by
+	// T mid-loop; the surviving parts must be the ones a recomputation
+	// per pair keeps. Parts 2 and 4 are implied by part 1 and go; the part
+	// reading one step back is not implied by it and stays.
+	TEST_CASE("several implied sometimes parts: the survivors are unchanged") {
+		tref clause = get_nso_rr("(sometimes (o2[t] = 0 && o3[t] = 0)) && "
+			"(sometimes o2[t] = 0) && "
+			"(sometimes (o2[t] = 0 || o1[t-1] = 1)) && "
+			"(sometimes o3[t] = 0).").value().main->get();
+		REQUIRE( clause != nullptr );
+		auto res = simplify_temporal_clause<node_t>(clause);
+		REQUIRE( res.has_value() );
+		CHECK( tau::get(*res).select_top(
+			is_child<node_t, tau::wff_sometimes>).size() == 2 );
+	}
+
+	// Control: the same shape over always parts. The first part implies the
+	// other three, which all read no further back, so one part is left.
+	TEST_CASE("several implied always parts leave the strongest one") {
+		tref clause = get_nso_rr("(always (o2[t] = 0 && o3[t] = 0)) && "
+			"(always o2[t] = 0) && (always o3[t] = 0) && "
+			"(always (o2[t] = 0 || o3[t] = 0)).").value().main->get();
+		REQUIRE( clause != nullptr );
+		auto res = simplify_temporal_clause<node_t>(clause);
+		REQUIRE( res.has_value() );
+		CHECK( tau::get(*res).select_top(
+			is_child<node_t, tau::wff_always>).size() == 1 );
+	}
+
 	// The single-part short-circuit at normalizer.tmpl.h:747-749.
 	TEST_CASE("a clause with a single temporal part is returned as is") {
 		tref p = get_nso_rr("x = 0.").value().main->get();
