@@ -3674,9 +3674,13 @@ static tref delay_part(tref part, int_t delta) {
 		const size_t sh = static_cast<size_t>(back + delta);
 		const size_t type = tau::get(v).get_ba_type();
 		tref name = get_var_name_node<node>(v);
-		const bool in = tau::get(v).is_input_variable();
-		m[v] = tau::trim(build_io_var_at<node>(in ? node::input_variable()
-				: node::output_variable(), name, sh == 0 ? tv
+		// The read keeps its direction as it has it. A spec is shifted
+		// while it is parsed, before resolve_io_vars stamps directions:
+		// built as an output there, a delayed input was an output of the
+		// spec as written, to which `run` gave a stream of its own and a
+		// value at every step (interpreter::keep_written_outputs).
+		const node io = tau::get(io_var_node<node>(v)).value;
+		m[v] = tau::trim(build_io_var_at<node>(io, name, sh == 0 ? tv
 				: tau::get(tau::shift, tv, tau::get_num(sh)), type));
 	}
 	for (tref c : tau::get(part).select_top(is<node, tau::constraint>)) {
@@ -4453,9 +4457,10 @@ static zero_value zero_atom(tref w, int_t u, bool mark, bool positive) {
 		if (u + j < 0) return { zero_value::open_v, nullptr, v };
 		const size_t type = tau::get(v).get_ba_type();
 		tref name = get_var_name_node<node>(v);
-		m[v] = tau::trim(tau::get(v).is_input_variable()
-			? build_in_var_at_n<node>(name, u + j, type)
-			: build_out_var_at_n<node>(name, u + j, type));
+		// the read keeps its direction, resolved or not (delay_part)
+		m[v] = tau::trim(build_io_var_at<node>(
+			tau::get(io_var_node<node>(v)).value, name,
+			tau::get_integer(u + j), type));
 	}
 	return { zero_value::formula_v,
 		m.empty() ? w : rewriter::replace<node>(w, m), nullptr };
