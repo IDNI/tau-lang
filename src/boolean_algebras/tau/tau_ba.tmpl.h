@@ -676,34 +676,37 @@ static bool reads_relative_offset(tref m) {
 
 /**
  * @internal
- * @brief Over finite traces, the negation @p nnf of the main of a formula
- * constant, in negation normal form, with each always statement outside
- * every temporal operator written as a clause of its own, `φ W F`
+ * @brief The negation @p nnf of the main of a formula constant, in
+ * negation normal form, with each always statement outside every temporal
+ * operator written as a clause of its own, `φ W F`
  * (program_set_detail::always_as_own_clause).
  *
  * The normalized main holds one always part per clause, so the always
  * statements of the negation are the negations of its sometimes
  * statements, each of which starts at its own lookback. A decision would
  * merge them into one always part that starts at the deepest lookback
- * among them, and a trace may end before that start: the complement of
- * `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau` would leave o1[0] free on a trace
- * of one step, where the constant asks o1[0] = 0, and would not be
- * disjoint from it. As a clause of its own each keeps its start. The
- * negation of a merged always part is one sometimes statement of the
- * disjunction of the negated bodies, which keeps the start of the part,
- * and the negation of `φ W F` is `F !φ` (to_nnf, `ψ R T = T`). Infinite
- * traces, negations that read no stream at a relative offset and those
- * of CTL* (`A`, `E`, `-`) are left as they are.
+ * among them, and the steps before that start would go unasked: the
+ * complement of `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau` would leave o1[0]
+ * free, where the constant asks o1[0] = 0, and would not be disjoint from
+ * it, on finite traces (a trace of one step) and on infinite ones alike.
+ * As a clause of its own each keeps its start: over infinite traces
+ * `φ W F` is `always φ` from its own deepest lookback, and over finite
+ * ones it also asks nothing past the end of the trace. The negation of a
+ * merged always part is one sometimes statement of the disjunction of the
+ * negated bodies, which keeps the start of the part, and the negation of
+ * `φ W F` is `F !φ` (to_nnf, `ψ R T = T`). Negations that read no stream
+ * at a relative offset and those of CTL* (`A`, `E`, `-`) are left as they
+ * are.
  * @endinternal
  */
 template <typename node>
-static tref finite_complement_own_starts(tref nnf) {
-	if (!ltl_finite_routing() || !reads_relative_offset<node>(nnf)
+static tref complement_own_starts(tref nnf) {
+	if (!reads_relative_offset<node>(nnf)
 		|| tau_lang::has_ctl_star_operators<node>(nnf)) return nnf;
 	tref own = program_set_detail::always_as_own_clause<node>(nnf);
 	if (own != nnf) {
 		LOG_DEBUG << "Complement with the start of each of its always "
-			"statements over finite traces: " << LOG_FM(own);
+			"statements: " << LOG_FM(own);
 	}
 	return own;
 }
@@ -735,9 +738,9 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 			tau_ba_detail::normalized_main_or_own(*this)));
 		return tau_ba<BAs...>(kind, nso_rr.rec_relations, nmain, t);
 	}
-	// Over finite traces each always statement of the complement keeps
-	// its start (finite_complement_own_starts).
-	auto nmain = tau::geth(tau_ba_detail::finite_complement_own_starts<
+	// Each always statement of the complement keeps its start
+	// (complement_own_starts).
+	auto nmain = tau::geth(tau_ba_detail::complement_own_starts<
 		node>(to_nnf<node>(tau::build_wff_neg(
 			tau_ba_detail::normalized_main_or_own(*this)))));
 	// The main identifies the element only without rec relations.
@@ -859,12 +862,13 @@ static result<tref> main_with_own_starts(tref t) {
 
 /**
  * @internal
- * @brief Over finite traces, @p lhs and @p rhs, the mains of the operands of
- * a conjunction, written so that each keeps the starts of its always parts.
+ * @brief @p lhs and @p rhs, the mains of the operands of a conjunction,
+ * written so that each keeps the starts of its always parts.
  *
  * A decision merges the always statements of a clause into one always part
- * that starts at the deepest lookback among them, and over finite traces
- * a trace may end before that start, where the part asks nothing. In the
+ * that starts at the deepest lookback among them, where the steps before
+ * it go unasked (and over finite traces a trace may end before that start,
+ * where the part asks nothing at all). In the
  * conjunction of `{ always o1[t] = 0 }:tau` and `{ always o2[t-1] = 0 }:tau`
  * the first statement would start at step 1, and in that of
  * `{ sometimes (o1[t] = 0 && [t = 0]) && always o2[t-1] = 1 }:tau` with the
@@ -874,15 +878,16 @@ static result<tref> main_with_own_starts(tref t) {
  * the two operands start at different steps, whether or not both operands
  * have one, each operand's always part is written as a clause of its own
  * (program_set_detail::always_parts_as_own_clauses), which starts at its
- * own lookback, as in the operand. An operand with a conjunct whose start
- * depends on the clause it ends up in keeps the conjunction as it was.
- * Infinite traces, mains that read no stream at a relative offset and
- * those of CTL* (`A`, `E`, `-`) are left as they are.
+ * own lookback, as in the operand: over infinite traces `φ W F` is
+ * `always φ` from there. An operand with a conjunct whose start depends on
+ * the clause it ends up in keeps the conjunction as it was. Mains that
+ * read no stream at a relative offset and those of CTL* (`A`, `E`, `-`)
+ * are left as they are.
  * @endinternal
  */
 template <typename node>
-static void finite_meet_own_starts(tref& lhs, tref& rhs) {
-	if (!ltl_finite_routing() || !lhs || !rhs
+static void meet_own_starts(tref& lhs, tref& rhs) {
+	if (!lhs || !rhs
 		|| !(reads_relative_offset<node>(lhs)
 			|| reads_relative_offset<node>(rhs))
 		|| tau_lang::has_ctl_star_operators<node>(lhs)
@@ -902,8 +907,8 @@ static void finite_meet_own_starts(tref& lhs, tref& rhs) {
 	tref lo = program_set_detail::always_parts_as_own_clauses<node>(l);
 	tref ro = program_set_detail::always_parts_as_own_clauses<node>(r);
 	if (!lo || !ro) return;
-	LOG_DEBUG << "Conjunction with the starts of its operands over finite "
-		"traces: " << LOG_FM(lo) << " and " << LOG_FM(ro);
+	LOG_DEBUG << "Conjunction with the starts of its operands: "
+		<< LOG_FM(lo) << " and " << LOG_FM(ro);
 	lhs = lo;
 	rhs = ro;
 }
@@ -986,10 +991,9 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 					tau::build_wff_and(lhs, rhs)), t);
 		}
 	}
-	// Over finite traces each operand keeps the starts of its always parts
-	// (finite_meet_own_starts).
+	// Each operand keeps the starts of its always parts (meet_own_starts).
 	if (nso_rr.rec_relations.empty() && other.nso_rr.rec_relations.empty())
-		tau_ba_detail::finite_meet_own_starts<node>(lhs, rhs);
+		tau_ba_detail::meet_own_starts<node>(lhs, rhs);
 	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
 		*this, other, lhs, rhs);
 	// Two specs that share clauses (a spec and the one it grew into)
@@ -1053,14 +1057,12 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 			build_bf_xor<node>(tau_ba_detail::element_term(*this),
 				tau_ba_detail::element_term(other)));
 	}
-	// Over finite traces the exclusive or of constants that read back,
-	// outside CTL*, is `(x & y') | (x' & y)`, whose complements and meets
-	// keep the start of each always statement
-	// (finite_complement_own_starts, finite_meet_own_starts): the decision
-	// of `x ^ y` would push the negations in itself and merge the negated
-	// sometimes statements of an operand into one always part.
-	if (ltl_finite_routing()
-		&& (tau_ba_detail::reads_relative_offset<node>(lhs)
+	// The exclusive or of constants that read back, outside CTL*, is
+	// `(x & y') | (x' & y)`, whose complements and meets keep the start of
+	// each always statement (complement_own_starts, meet_own_starts): the
+	// decision of `x ^ y` would push the negations in itself and merge the
+	// negated sometimes statements of an operand into one always part.
+	if ((tau_ba_detail::reads_relative_offset<node>(lhs)
 			|| tau_ba_detail::reads_relative_offset<node>(rhs))
 		&& !tau_lang::has_ctl_star_operators<node>(lhs)
 		&& !tau_lang::has_ctl_star_operators<node>(rhs))
@@ -1698,13 +1700,11 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	// every program is in the set when none is in its complement
 	if (tau_ba_detail::has_input_term(*this))
 		return term_is_zero<BAs...>(tau_ba_detail::complement_term(*this));
-	// Over finite traces a constant that reads back, outside CTL*, is
-	// every program when its complement, whose always statements keep
-	// their starts (finite_complement_own_starts), is empty: the validity
-	// of its main would read the negation with those statements in one
-	// always part.
-	if (tref m = nso_rr.main->get(); ltl_finite_routing()
-		&& !is_program_set()
+	// A constant that reads back, outside CTL*, is every program when its
+	// complement, whose always statements keep their starts
+	// (complement_own_starts), is empty: the validity of its main would
+	// read the negation with those statements in one always part.
+	if (tref m = nso_rr.main->get(); !is_program_set()
 		&& tau_ba_detail::reads_relative_offset<node>(m)
 		&& !tau_lang::has_ctl_star_operators<node>(m))
 		return (~(*this)).is_zero();
@@ -3127,28 +3127,6 @@ result<bool> is_tau_closed(const tau_ba<BAs...>& fm) {
 
 namespace tau_ba_detail {
 
-// The negation, and the conjunction, disjunction or exclusive or (@p
-// build) of formulas: their temporal quantifiers normalized, their rules
-// merged.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static tau_ba<BAs...> formula_not(const tau_ba<BAs...>& x) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	return tau_ba<BAs...>(x.nso_rr.rec_relations, to_nnf<node>(
-		tau::build_wff_neg(normalized_main_or_own(x))));
-}
-
-template <typename... BAs>
-requires BAsPack<BAs...>
-static tau_ba<BAs...> formula_binary(const tau_ba<BAs...>& x,
-	const tau_ba<BAs...>& y, tref (*build)(tref, tref))
-{
-	tref lhs = normalized_main_or_own(x), rhs = normalized_main_or_own(y);
-	auto rules = merge_rules_by_name<BAs...>(x, y, lhs, rhs);
-	return tau_ba<BAs...>(rules, build(lhs, rhs));
-}
-
 // Whether the specification @p written, as it was typed (tau_spec::
 // as_written), reads at a relative step other than t (`x[t-k]`, `x[t+k]`):
 // a stream or a call in its main formula, or a stream in a definition
@@ -3214,24 +3192,15 @@ static result<tau_ba<BAs...>> formula_of_term(tref t) {
 	auto operand = [&](size_t i) {
 		return formula_of_term<BAs...>(c.child(i));
 	};
-	// Over finite traces the operators of the algebra keep the start of
-	// each always statement (finite_complement_own_starts,
-	// finite_meet_own_starts), which the plain negation and conjunction
-	// of the formulas merge.
-	const bool finite = ltl_finite_routing();
+	// The operators of the algebra keep the start of each always statement
+	// (complement_own_starts, meet_own_starts), which the plain negation
+	// and conjunction of the formulas merge.
 	if (c.is(tau::bf_neg)) {
 		TAU_TRY(auto a, operand(0));
-		if (finite) return r.with_value(formula_part(~a));
-		return r.with_value(formula_not(a));
+		return r.with_value(formula_part(~a));
 	}
-	tref (*build)(tref, tref) = nullptr;
-	if (c.is(tau::bf_and)) build = [](tref a, tref b) {
-		return tau::build_wff_and(a, b); };
-	else if (c.is(tau::bf_or)) build = [](tref a, tref b) {
-		return tau::build_wff_or(a, b); };
-	else if (c.is(tau::bf_xor)) build = [](tref a, tref b) {
-		return tau::build_wff_xor(a, b); };
-	else return refuse(t);
+	if (!c.is(tau::bf_and) && !c.is(tau::bf_or) && !c.is(tau::bf_xor))
+		return refuse(t);
 	// tau_ba is not assignable (const members): accumulate by emplace
 	std::optional<tau_ba<BAs...>> acc;
 	{
@@ -3240,8 +3209,7 @@ static result<tau_ba<BAs...>> formula_of_term(tref t) {
 	}
 	for (size_t i = 1; i < c.children_size(); ++i) {
 		TAU_TRY(auto next, operand(i));
-		if (!finite) acc.emplace(formula_binary(*acc, next, build));
-		else if (c.is(tau::bf_and))
+		if (c.is(tau::bf_and))
 			acc.emplace(formula_part(*acc & next));
 		else if (c.is(tau::bf_or))
 			acc.emplace(formula_part(*acc | next));
