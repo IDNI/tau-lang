@@ -1,4 +1,5 @@
 # macOS ships no GNU timeout; Homebrew coreutils installs it as gtimeout.
+# Without either, run_with_timeout bounds the command itself.
 TIMEOUT_BIN=""
 if command -v timeout >/dev/null 2>&1; then
 	TIMEOUT_BIN="timeout"
@@ -6,12 +7,50 @@ elif command -v gtimeout >/dev/null 2>&1; then
 	TIMEOUT_BIN="gtimeout"
 fi
 
+# run_with_timeout SECONDS COMMAND...: the status of COMMAND, or 124 when it
+# ran past SECONDS and was sent SIGTERM, as GNU timeout does.
 run_with_timeout() {
 	local secs="$1"
 	shift
 	if [ -n "${TIMEOUT_BIN}" ]; then
 		"${TIMEOUT_BIN}" "${secs}" "$@"
-	else
-		"$@"
+		return
 	fi
+	# A background command reads /dev/null unless its input is named.
+	"$@" <&0 &
+	local cmd=$!
+	# The watchdog holds none of the caller's output, so a $(...) around the
+	# call ends with the command. Once it has sent the TERM it ignores its
+	# own, and leaves with 124. Like GNU timeout, it ends every process the
+	# command started too: one left running would keep the output open.
+	(
+		nap=""
+		trap 'kill "${nap}" 2>/dev/null; exit 0' TERM
+		sleep "${secs}" &
+		nap=$!
+		wait "${nap}"
+		trap '' TERM
+		pids="${cmd}"
+		level="${cmd}"
+		while [ -n "${level}" ]; do
+			next=""
+			for p in ${level}; do
+				next="${next} $(pgrep -P "${p}" 2>/dev/null)"
+			done
+			level="$(echo ${next})"
+			pids="${pids} ${level}"
+		done
+		kill -TERM ${pids} 2>/dev/null
+		exit 124
+	) </dev/null >/dev/null 2>&1 &
+	local dog=$!
+	local status=0
+	wait "${cmd}" || status=$?
+	kill -TERM "${dog}" 2>/dev/null || true
+	local fired=0
+	wait "${dog}" || fired=$?
+	if [ "${fired}" -eq 124 ]; then
+		return 124
+	fi
+	return "${status}"
 }
