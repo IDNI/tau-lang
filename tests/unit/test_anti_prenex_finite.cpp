@@ -2522,10 +2522,10 @@ TEST_CASE("S14: COUNT sets the literals of largest valuation aside") {
 
 TEST_CASE("S14: COUNT declines") {
 	// Each fixture fails RE_CHECK and holds no equation SOLVE takes, so COUNT
-	// is the only move left. ARCS would take these six: it is off, and HELLY
-	// and TEST POINTS with it.
+	// is the only move left. ARCS would take these six: it is off, and WINDOW
+	// FM and TEST POINTS with it.
 	const knob_guard no_arcs(ap::arc_max, 0);
-	const knob_guard no_helly(ap::window_fm_atoms_max, 0);
+	const knob_guard no_window_fm(ap::window_fm_atoms_max, 0);
 	const knob_guard no_points(ap::test_points_max, 0);
 	for (const char* src : {
 		// an empty constant interval
@@ -2748,9 +2748,9 @@ TEST_CASE("S15: a literal whose form cancels x takes x ← 0") {
 
 TEST_CASE("S15: the final pass takes up x after the sibling it waited for") {
 	// In the SAFE pass `x`, one form, goes first and is stuck on `x ⊞ y`;
-	// `y`, under a product, is solved after it. HELLY, which would take the
-	// one arc of `x` in the loop, is off.
-	const knob_guard no_helly(ap::window_fm_atoms_max, 0);
+	// `y`, under a product, is solved after it. WINDOW FM, which would take
+	// the one arc of `x` in the loop, is off.
+	const knob_guard no_window_fm(ap::window_fm_atoms_max, 0);
 	fixture f = make("ex x ex y (!(x:bv[8] + y:bv[8] < a:bv[8]) "
 		"&& x:bv[8] + y:bv[8] < b:bv[8] && y:bv[8] * y:bv[8] = c:bv[8] "
 		"&& y:bv[8] = d:bv[8]).");
@@ -2772,7 +2772,7 @@ TEST_CASE("S15: ARCS after an unsafe move on a sibling is kept") {
 }
 
 TEST_CASE("S15: census shapes through the isolation") {
-	// A2 S: two arcs of constant length, which HELLY takes.
+	// A2 S: two arcs of constant length, which WINDOW FM takes.
 	for (const char* src : {
 		"ex b (W:bv[8] - b:bv[8] + { 1 }:bv[8] < { 3 }:bv[8] "
 			"&& !({ 6 }:bv[8] < b:bv[8])).",
@@ -2893,7 +2893,7 @@ TEST_CASE("S15: ARCS declines") {
 		fixture f = make(four);
 		check_eliminated(isolate(f), f);
 	}
-	SUBCASE("arc_max = 0 switches ARCS off, and HELLY takes A2 S") {
+	SUBCASE("arc_max = 0 switches ARCS off, and WINDOW FM takes A2 S") {
 		const char* a2s = "ex b (W:bv[8] - b:bv[8] + { 1 }:bv[8] "
 			"< { 3 }:bv[8] && !({ 6 }:bv[8] < b:bv[8])).";
 		const knob_guard off(ap::arc_max, 0), no_points(ap::test_points_max,
@@ -2902,7 +2902,7 @@ TEST_CASE("S15: ARCS declines") {
 		const auto iso = isolate(f);
 		CHECK(!holds(iso.indep, tau::wff_or));
 		check_eliminated(iso, f);
-		const knob_guard no_helly(ap::window_fm_atoms_max, 0);
+		const knob_guard no_window_fm(ap::window_fm_atoms_max, 0);
 		check_declined(a2s);
 	}
 }
@@ -3084,7 +3084,7 @@ TEST_CASE("S16: ARCS goes first when both apply") {
 
 } // TEST_SUITE
 
-// --- HELLY -----------------------------------------------------------------------
+// --- WINDOW FM over unit arcs ----------------------------------------------------
 
 namespace {
 
@@ -3126,9 +3126,9 @@ std::optional<ap::isolation<node_t>> arcs_off(const std::string& body) {
 	return ap::isolate_arithmetic<node_t>(f.conjuncts, f.P);
 }
 
-/// HELLY takes `x` out of `ex x (body)` over bv[n], the last moves off:
+/// A move takes `x` out of `ex x (body)` over bv[n], the last moves off:
 /// nothing is left but a conjunction, which agrees with brute force.
-void check_helly(const std::string& body, size_t n) {
+void check_taken(const std::string& body, size_t n) {
 	CAPTURE(body);
 	const auto iso = arcs_off(body);
 	REQUIRE(iso.has_value());
@@ -3139,7 +3139,7 @@ void check_helly(const std::string& body, size_t n) {
 }
 
 /// `ex x (body)` over bv[n] declined with the last moves off.
-void check_no_helly(const std::string& body) {
+void check_not_taken(const std::string& body) {
 	CAPTURE(body);
 	CHECK(!arcs_off(body).has_value());
 }
@@ -3199,9 +3199,9 @@ struct arc_rows {
 
 } // namespace
 
-TEST_SUITE("anti_prenex/eliminate/isolate: HELLY") {
+TEST_SUITE("anti_prenex/eliminate/isolate: WINDOW FM over unit arcs") {
 
-TEST_CASE("S18: HELLY agrees with brute force at bv[3] and bv[4]") {
+TEST_CASE("S18: unit arcs agree with brute force at bv[3] and bv[4]") {
 	// Unequal lengths in each family, the three longest at most 2ⁿ − 3, none
 	// 0: CONSTANT RIGHT and BOUNDARY make a one-point arc SOLVE's equation.
 	// Each family rotates through the rows, with constant starts, variable
@@ -3242,7 +3242,7 @@ TEST_CASE("S18: HELLY agrees with brute force at bv[3] and bv[4]") {
 				if (j) body += " && ";
 				body += t.row(kind, named ? vars[j] : nullptr, c, d);
 			}
-			check_helly(body, n);
+			check_taken(body, n);
 		}
 	}
 }
@@ -3250,7 +3250,7 @@ TEST_CASE("S18: HELLY agrees with brute force at bv[3] and bv[4]") {
 TEST_CASE("S18: a merged pair with variable ends, strict at 0 and F") {
 	// `y ⊞ 1 ≤ x ⊞ t ≤ y ⊞ 3`, length 2, under the live guards
 	// `¬(y = 15)`, `¬(y ⊞ 4 = 0)` and `¬(y ⊞ 3 < y ⊞ 1)`.
-	check_helly("y:bv[4] < x:bv[4] + t:bv[4] "
+	check_taken("y:bv[4] < x:bv[4] + t:bv[4] "
 		"&& x:bv[4] + t:bv[4] < y:bv[4] + { 4 }:bv[4] "
 		"&& x:bv[4] + a:bv[4] < { 3 }:bv[4]", 4);
 }
@@ -3305,43 +3305,45 @@ TEST_CASE("S18: k = 1 of any length") {
 }
 
 TEST_CASE("S18: the points of the longest arcs") {
-	SUBCASE("at most 2ⁿ: HELLY") {
+	SUBCASE("at most 2ⁿ") {
 		// lengths 2, 2, 1: 8 points
-		check_helly("x:bv[3] + a:bv[3] < { 3 }:bv[3] "
+		check_taken("x:bv[3] + a:bv[3] < { 3 }:bv[3] "
 			"&& x:bv[3] + b:bv[3] < { 3 }:bv[3] "
 			"&& x:bv[3] + c:bv[3] < { 2 }:bv[3]", 3);
 		// k = 2, lengths 3, 3: 8 points
-		check_helly("x:bv[3] + a:bv[3] < { 4 }:bv[3] "
+		check_taken("x:bv[3] + a:bv[3] < { 4 }:bv[3] "
 			"&& x:bv[3] + b:bv[3] < { 4 }:bv[3]", 3);
 	}
-	SUBCASE("2ⁿ + 1 and 2ⁿ + 2: past HELLY, inside WINDOW FM") {
+	SUBCASE("2ⁿ + 1 and 2ⁿ + 2: inside the window's condition") {
 		// lengths 2, 2, 2 and 3, 2, 2: the window `c = 2` and the two
 		// others sum to at most 2ⁿ − 1
-		check_helly("x:bv[3] + a:bv[3] < { 3 }:bv[3] "
+		check_taken("x:bv[3] + a:bv[3] < { 3 }:bv[3] "
 			"&& x:bv[3] + b:bv[3] < { 3 }:bv[3] "
 			"&& x:bv[3] + c:bv[3] < { 3 }:bv[3]", 3);
-		check_helly("x:bv[3] + a:bv[3] < { 4 }:bv[3] "
+		check_taken("x:bv[3] + a:bv[3] < { 4 }:bv[3] "
 			"&& x:bv[3] + b:bv[3] < { 3 }:bv[3] "
 			"&& x:bv[3] + c:bv[3] < { 3 }:bv[3]", 3);
 		// k = 2, lengths 3 and 4, `c + d = 2ⁿ − 1`: `x` on both sides of
 		// the first keeps COUNT, which the pigeonhole would answer `T`, out.
-		check_helly("x:bv[3] - a:bv[3] < x:bv[3] - a:bv[3] + { 4 }:bv[3] "
+		check_taken("x:bv[3] - a:bv[3] < x:bv[3] - a:bv[3] + { 4 }:bv[3] "
 			"&& x:bv[3] + b:bv[3] < { 5 }:bv[3]", 3);
 	}
-	SUBCASE("2ⁿ + 3, meeting pairwise with no common point: F, not HELLY") {
+	SUBCASE("2ⁿ + 3, meeting pairwise with no common point: F, not "
+		"WINDOW FM")
+	{
 		// [0, 3], [3, 6] and [6, 0]
 		const std::string body = "x:bv[3] < { 4 }:bv[3] "
 			"&& x:bv[3] + { 5 }:bv[3] < { 4 }:bv[3] "
 			"&& x:bv[3] + { 2 }:bv[3] < { 3 }:bv[3]";
-		check_no_helly(body);
+		check_not_taken(body);
 		fixture f = make(ex_x(body).c_str());
 		CHECK(tau::get(isolate(f).indep).equals_F());
 	}
 }
 
 TEST_CASE("S18: a sibling in both starts, without LAST") {
-	// `x` fails RE_CHECK, two forms, and `y` stays under its product: HELLY
-	// takes `x` in the loop, `y` getting the sum of its coefficients.
+	// `x` fails RE_CHECK, two forms, and `y` stays under its product: WINDOW
+	// FM takes `x` in the loop, `y` getting the sum of its coefficients.
 	fixture f = make("ex x ex y (x:bv[8] + y:bv[8] < { 3 }:bv[8] "
 		"&& x:bv[8] - y:bv[8] < { 3 }:bv[8] "
 		"&& y:bv[8] * y:bv[8] = c:bv[8]).");
@@ -3366,7 +3368,7 @@ TEST_CASE("S18: a sibling in both starts, without LAST") {
 }
 
 TEST_CASE("S18: the sibling taken next") {
-	// `y` is LAST once HELLY took `x`, and ENUMERATE takes it.
+	// `y` is LAST once WINDOW FM took `x`, and ENUMERATE takes it.
 	fixture f = make("ex x ex y (x:bv[8] + y:bv[8] < { 3 }:bv[8] "
 		"&& x:bv[8] - y:bv[8] < { 3 }:bv[8] "
 		"&& y:bv[8] * y:bv[8] = c:bv[8] && y:bv[8] < { 3 }:bv[8]).");
@@ -3379,7 +3381,7 @@ TEST_CASE("S18: the merge of the pair atoms") {
 	SUBCASE("one arc of the part") {
 		// `P ∈ [−2, 2]` and `P ∈ [−3, 0]`: one atom under the cap of one
 		const knob_guard one_atom(ap::window_fm_atoms_max, 1);
-		check_helly("!(x:bv[4] + { 13 }:bv[4] - a:bv[4] < { 13 }:bv[4]) "
+		check_taken("!(x:bv[4] + { 13 }:bv[4] - a:bv[4] < { 13 }:bv[4]) "
 			"&& x:bv[4] - b:bv[4] < { 3 }:bv[4] "
 			"&& x:bv[4] - b:bv[4] - { 2 }:bv[4] < { 2 }:bv[4]", 4);
 	}
@@ -3389,10 +3391,10 @@ TEST_CASE("S18: the merge of the pair atoms") {
 			"&& x:bv[3] - b:bv[3] - { 1 }:bv[3] < { 2 }:bv[3]";
 		{
 			const knob_guard one_atom(ap::window_fm_atoms_max, 1);
-			check_no_helly(body);
+			check_not_taken(body);
 		}
 		const knob_guard two_atoms(ap::window_fm_atoms_max, 2);
-		check_helly(body, 3);
+		check_taken(body, 3);
 	}
 	SUBCASE("an empty merge: F") {
 		const std::string body = "!(x:bv[4] + { 14 }:bv[4] - a:bv[4] "
@@ -3412,30 +3414,32 @@ TEST_CASE("S18: window_fm_atoms_max") {
 		"&& x:bv[4] - e:bv[4] < { 4 }:bv[4]";
 	SUBCASE("at the cap") {
 		const knob_guard cap(ap::window_fm_atoms_max, 6);
-		check_helly(body, 4);
+		check_taken(body, 4);
 	}
 	SUBCASE("one past it") {
 		const knob_guard cap(ap::window_fm_atoms_max, 5);
-		check_no_helly(body);
+		check_not_taken(body);
 	}
-	SUBCASE("0 switches HELLY off") {
+	SUBCASE("0 switches WINDOW FM off") {
 		const knob_guard off(ap::window_fm_atoms_max, 0);
-		check_no_helly(body);
+		check_not_taken(body);
 	}
 }
 
 TEST_CASE("S18: a BOUNDARY disequation beside the arcs is their disequation "
 	"row") {
 	// `¬(x = 0)` is the disequation row, no end merging with `x < 3`, so
-	// HELLY declines; COUNT declines too.
-	check_no_helly("!(x:bv[8] = { 0 }:bv[8]) && x:bv[8] < { 3 }:bv[8] "
+	// WINDOW FM declines; COUNT declines too.
+	check_not_taken("!(x:bv[8] = { 0 }:bv[8]) && x:bv[8] < { 3 }:bv[8] "
 		"&& x:bv[8] + a:bv[8] < { 5 }:bv[8]");
 }
 
-TEST_CASE("S18: a disequation beside the arcs: HELLY declines, ARCS takes x") {
+TEST_CASE("S18: a disequation beside the arcs: WINDOW FM declines, ARCS "
+	"takes x")
+{
 	const std::string body = "x:bv[8] + a:bv[8] < { 3 }:bv[8] "
 		"&& x:bv[8] + b:bv[8] < { 2 }:bv[8] && !(x:bv[8] = c:bv[8])";
-	check_no_helly(body);
+	check_not_taken(body);
 	fixture f = make(ex_x(body).c_str());
 	const auto iso = isolate(f);
 	CHECK(holds(iso.indep, tau::wff_or));
@@ -3502,21 +3506,12 @@ bool conjunctive(const std::optional<ap::isolation<node_t>>& iso) {
 		&& !holds(iso->indep, tau::wff_or);
 }
 
-/// The conditions of HELLY or WINDOW FM over the arcs `(b, d)`, the
-/// remainder `d ≥ b − 1` included.
+/// The conditions of WINDOW FM over the arcs `(b, d)`, the remainder
+/// `d ≥ b − 1` included.
 bool fits(const std::vector<std::pair<uint64_t, uint64_t>>& arcs, uint64_t N)
 {
-	std::vector<uint64_t> unit;
-	for (const auto& [b, d] : arcs) if (b == 1) unit.push_back(d);
-	if (unit.size() == arcs.size()) {
-		std::vector<uint64_t> l = unit;
-		std::ranges::sort(l, std::greater{});
-		const size_t m = std::min<size_t>(l.size(), 3);
-		uint64_t total = 0;
-		for (size_t j = 0; j < m; ++j) total += l[j];
-		if (arcs.size() < 2 || total + m <= N) return true;
-	}
-	if (unit.empty()) return false;
+	if (std::ranges::none_of(arcs, [](const auto& a) { return a.first == 1; }))
+		return false;
 	const size_t w = static_cast<size_t>(std::ranges::min_element(arcs,
 		[](const auto& p, const auto& q) {
 			return (p.first == 1 ? p.second : UINT64_MAX)
@@ -3665,7 +3660,7 @@ TEST_CASE("S19: the negative odd and the negative even coefficient") {
 		"!({ 3 }:bv[5] < x:bv[5]) "
 			"&& !({ 9 }:bv[5] < x:bv[5] * { 30 }:bv[5] + t:bv[5])" })
 	{
-		check_helly(body, 5);
+		check_taken(body, 5);
 	}
 }
 
@@ -3673,7 +3668,7 @@ TEST_CASE("S19: the boundary of each condition") {
 	SUBCASE("bᵢ·c + dᵢ") {
 		// `3·3 + 6 = 2ⁿ − 1` takes; at `3·3 + 7 = 2ⁿ` the two arcs always
 		// meet, `T`.
-		check_helly("!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
+		check_taken("!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 6 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])", 4);
 		const std::string past = "!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 7 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])";
@@ -3686,24 +3681,24 @@ TEST_CASE("S19: the boundary of each condition") {
 		// `2·(1 + 1) + 11 = 2ⁿ − 1` takes, the window's start a word so that
 		// FOLD does not decide the scaled arc. At `2ⁿ` it declines: the
 		// formula is `F`, where the pair atoms would say `T`.
-		check_helly("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
+		check_taken("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 11 }:bv[4] < x:bv[4] * { 2 }:bv[4] + { 12 }:bv[4]) "
 			"&& !({ 1 }:bv[4] < x:bv[4] + { 15 }:bv[4])", 4);
 		const std::string past = "!({ 1 }:bv[4] < x:bv[4]) "
 			"&& !({ 12 }:bv[4] < x:bv[4] * { 2 }:bv[4] + { 12 }:bv[4]) "
 			"&& !({ 1 }:bv[4] < x:bv[4] + { 15 }:bv[4])";
 		CHECK(bv_equivalent(brute_ex_x(past, 4), tau::_F()));
-		check_no_helly(past);
-		check_no_helly("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
+		check_not_taken(past);
+		check_not_taken("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 12 }:bv[4] < x:bv[4] * { 2 }:bv[4] + t:bv[4]) "
 			"&& !({ 1 }:bv[4] < x:bv[4] + u:bv[4])");
 	}
-	SUBCASE("c + dᵢ + dⱼ, past HELLY") {
+	SUBCASE("c + dᵢ + dⱼ over three unit arcs") {
 		// `1 + 7 + 7 = 2ⁿ − 1` takes, `1 + 7 + 8 = 2ⁿ` declines.
-		check_helly("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
+		check_taken("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 7 }:bv[4] < x:bv[4] + b:bv[4]) "
 			"&& !({ 7 }:bv[4] < x:bv[4] + e:bv[4])", 4);
-		check_no_helly("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
+		check_not_taken("!({ 1 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 7 }:bv[4] < x:bv[4] + b:bv[4]) "
 			"&& !({ 8 }:bv[4] < x:bv[4] + e:bv[4])");
 	}
@@ -3713,7 +3708,7 @@ TEST_CASE("S19: the window is the shortest unit arc") {
 	// Units of lengths 1, 2 and 4 beside `2 × x ⊞ t ∈ [0, 4]`: with the
 	// window at 1 the conditions hold, `2·(1 + 4) + 4 = 14`; with it at 2
 	// they would not, `2·(2 + 4) + 4 = 16`.
-	check_helly("!({ 2 }:bv[4] < x:bv[4] + a:bv[4]) "
+	check_taken("!({ 2 }:bv[4] < x:bv[4] + a:bv[4]) "
 		"&& !({ 1 }:bv[4] < x:bv[4] + b:bv[4]) "
 		"&& !({ 4 }:bv[4] < x:bv[4] + e:bv[4]) "
 		"&& !({ 4 }:bv[4] < x:bv[4] * { 2 }:bv[4] + t:bv[4])", 4);
@@ -3721,11 +3716,11 @@ TEST_CASE("S19: the window is the shortest unit arc") {
 
 TEST_CASE("S19: an arc as long as its coefficient less one") {
 	SUBCASE("d = b − 1 takes") {
-		check_helly("!({ 3 }:bv[5] < x:bv[5] + a:bv[5]) "
+		check_taken("!({ 3 }:bv[5] < x:bv[5] + a:bv[5]) "
 			"&& !({ 2 }:bv[5] < x:bv[5] * { 3 }:bv[5] + t:bv[5])", 5);
 	}
 	SUBCASE("d = b − 2 declines: a remainder") {
-		check_no_helly("!({ 3 }:bv[5] < x:bv[5] + a:bv[5]) "
+		check_not_taken("!({ 3 }:bv[5] < x:bv[5] + a:bv[5]) "
 			"&& !({ 1 }:bv[5] < x:bv[5] * { 3 }:bv[5] + t:bv[5])");
 	}
 }
@@ -3773,7 +3768,7 @@ TEST_CASE("S19: two arcs that always meet leave their guards") {
 	const std::string body = "!(x:bv[4] + t:bv[4] < a:bv[4]) "
 		"&& !(a:bv[4] + { 3 }:bv[4] < x:bv[4] + t:bv[4]) "
 		"&& !({ 9 }:bv[4] < x:bv[4] * { 3 }:bv[4] + e:bv[4])";
-	check_helly(body, 4);
+	check_taken(body, 4);
 	const auto iso = arcs_off(body);
 	REQUIRE(iso.has_value());
 	CHECK(bv_equivalent(isolated(*iso),
@@ -3790,13 +3785,13 @@ TEST_CASE("S19: two arcs one short of always meeting") {
 				"&& !({ 7 }:bv[4] < x:bv[4] + t:bv[4])" })
 		{
 			CAPTURE(body);
-			check_helly(body, 4);
+			check_taken(body, 4);
 			CHECK(!bv_equivalent(brute_ex_x(body, 4), tau::_T()));
 		}
 	}
 	SUBCASE("dᵢ = bᵢ − 2 declines: a remainder") {
 		// `3·5 + 1 ≥ 2ⁿ − 1`, yet `3 × x ⊞ 15 ∈ [0, 1]` misses `x ∈ [0, 5]`.
-		check_no_helly("!({ 5 }:bv[4] < x:bv[4] + a:bv[4]) "
+		check_not_taken("!({ 5 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 1 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])");
 		CHECK(bv_equivalent(brute_ex_x("!({ 5 }:bv[4] < x:bv[4]) "
 			"&& !({ 1 }:bv[4] < x:bv[4] * { 3 }:bv[4] + { 15 }:bv[4])", 4),
@@ -3860,9 +3855,9 @@ TEST_CASE("S19: WINDOW FM declines") {
 		// no unit arc
 		"!({ 2 }:bv[5] < x:bv[5] * { 4 }:bv[5] + t:bv[5])" })
 	{
-		check_no_helly(body);
+		check_not_taken(body);
 	}
-	SUBCASE("a scaled row WINDOW FM declines: HELLY and ARCS leave it") {
+	SUBCASE("a scaled row WINDOW FM declines: ARCS leaves it") {
 		// No unit arc of constant length, `x` LAST, ARCS on.
 		const knob_guard no_enum(ap::enum_max, 0);
 		check_declined("ex x (x:bv[4] + a:bv[4] < v:bv[4] "
@@ -3874,7 +3869,7 @@ TEST_CASE("S19: WINDOW FM declines") {
 			"+ a2:bv[8] + a3:bv[8] + a4:bv[8] + a5:bv[8] + a6:bv[8]) "
 			"&& !({ 9 }:bv[8] < x:bv[8] * { 2 }:bv[8] + b1:bv[8] "
 			"+ b2:bv[8] + b3:bv[8] + b4:bv[8] + b5:bv[8] + b6:bv[8])";
-		check_no_helly(body);
+		check_not_taken(body);
 		const knob_guard wide(ap::pin_width_max, 12);
 		const auto iso = arcs_off(body);
 		CHECK(conjunctive(iso));
@@ -3889,15 +3884,15 @@ TEST_CASE("S19: window_fm_atoms_max") {
 		"&& !({ 5 }:bv[5] < x:bv[5] * { 2 }:bv[5] + t:bv[5])";
 	SUBCASE("at the cap") {
 		const knob_guard cap(ap::window_fm_atoms_max, 6);
-		check_helly(body, 5);
+		check_taken(body, 5);
 	}
 	SUBCASE("one past it") {
 		const knob_guard cap(ap::window_fm_atoms_max, 5);
-		check_no_helly(body);
+		check_not_taken(body);
 	}
 	SUBCASE("0 switches WINDOW FM off") {
 		const knob_guard off(ap::window_fm_atoms_max, 0);
-		check_no_helly(body);
+		check_not_taken(body);
 	}
 }
 
@@ -4102,7 +4097,7 @@ TEST_CASE("S20: three ends past every window value enum_max allows") {
 	}
 	SUBCASE("window_fm_atoms_max = 0 switches it off") {
 		const knob_guard off(ap::window_fm_atoms_max, 0);
-		check_no_helly(body);
+		check_not_taken(body);
 	}
 }
 
@@ -4119,8 +4114,8 @@ TEST_CASE("S20: the static condition at 2ⁿ − 1 and at 2ⁿ") {
 			"h:bv[4] < x:bv[4] * { 3 }:bv[4] + { 4 }:bv[4]", uint64_t{ 4 } } })
 	{
 		const std::string window = " && x:bv[4] + z:bv[4] < { 5 }:bv[4]";
-		check_helly(taken + window, 4);
-		check_no_helly(past + window);
+		check_taken(taken + window, 4);
+		check_not_taken(past + window);
 		const std::string at_window = std::string(plain)
 			+ " && x:bv[4] < { 5 }:bv[4]";
 		CHECK(!bv_equivalent(parse((at_x(at_window, 4, at) + ".").c_str()),
@@ -4130,7 +4125,7 @@ TEST_CASE("S20: the static condition at 2ⁿ − 1 and at 2ⁿ") {
 		// `5·4 = 20`: `h < 5 × x` at `x = 4` is `h < 4`, `∃x` is `h < 15`.
 		const std::string body = "h:bv[4] < x:bv[4] * { 5 }:bv[4] "
 			"&& x:bv[4] < { 5 }:bv[4]";
-		check_no_helly(body);
+		check_not_taken(body);
 		CHECK(!bv_equivalent(parse((at_x(body, 4, 4) + ".").c_str()),
 			brute_ex_x(body, 4)));
 	}
@@ -4142,20 +4137,20 @@ TEST_CASE("S20: a window with a live guard") {
 	const std::string body = "!(x:bv[4] < z:bv[4]) "
 		"&& !(z:bv[4] + { 4 }:bv[4] < x:bv[4]) "
 		"&& h:bv[4] < x:bv[4] - z:bv[4] + { 7 }:bv[4]";
-	check_helly(body, 4);
+	check_taken(body, 4);
 	CHECK(bv_equivalent(isolated(*arcs_off(body)),
 		parse("!(z:bv[4] + { 4 }:bv[4] < z:bv[4]) "
 			"&& h:bv[4] < { 11 }:bv[4].")));
 }
 
 TEST_CASE("S20: anchored both ways: the window's end") {
-	// Two arcs of constant length holding the window, past HELLY, WINDOW FM
-	// and the two arcs that always meet: the window's guard is left.
+	// Two arcs of constant length holding the window, past WINDOW FM and
+	// the two arcs that always meet: the window's guard is left.
 	const std::string body = "!(x:bv[4] < z:bv[4]) "
 		"&& !(z:bv[4] + { 4 }:bv[4] < x:bv[4]) "
 		"&& !(x:bv[4] - z:bv[4] + { 5 }:bv[4] < { 2 }:bv[4]) "
 		"&& !(x:bv[4] - z:bv[4] + { 6 }:bv[4] < { 4 }:bv[4])";
-	check_helly(body, 4);
+	check_taken(body, 4);
 	CHECK(bv_equivalent(isolated(*arcs_off(body)),
 		parse("!(z:bv[4] + { 4 }:bv[4] < z:bv[4]).")));
 }
@@ -4190,7 +4185,7 @@ TEST_CASE("S20: a merged pair of non-constant length, split") {
 TEST_CASE("S20: a short arc beside the ends") {
 	SUBCASE("on a free start: declines") {
 		// `x ⊞ z < 3` is the window; `x < 5` holds no constant offset to it.
-		check_no_helly("x:bv[4] < { 5 }:bv[4] "
+		check_not_taken("x:bv[4] < { 5 }:bv[4] "
 			"&& h:bv[4] < x:bv[4] + { 7 }:bv[4] "
 			"&& x:bv[4] + z:bv[4] < { 3 }:bv[4]");
 	}
@@ -4199,7 +4194,7 @@ TEST_CASE("S20: a short arc beside the ends") {
 		const std::string body = "x:bv[4] + z:bv[4] < { 5 }:bv[4] "
 			"&& h:bv[4] < x:bv[4] + z:bv[4] + { 7 }:bv[4] "
 			"&& !(x:bv[4] + z:bv[4] + { 1 }:bv[4] < { 4 }:bv[4])";
-		check_helly(body, 4);
+		check_taken(body, 4);
 		CHECK(bv_equivalent(isolated(*arcs_off(body)),
 			parse("h:bv[4] < { 11 }:bv[4].")));
 	}
@@ -4217,7 +4212,7 @@ TEST_CASE("S20: ANCHORED ENDS declines") {
 		"x:bv[4] < { 5 }:bv[4] && h:bv[4] < x:bv[4] + { 7 }:bv[4] "
 			"&& !(x:bv[4] = g:bv[4])" })
 	{
-		check_no_helly(body);
+		check_not_taken(body);
 	}
 }
 
@@ -4248,8 +4243,8 @@ TEST_CASE("S20: a sibling in the other side of an end, without LAST") {
 }
 
 TEST_CASE("S20: the sibling taken next") {
-	// After `x`, `y ⊞ g < 11 ∧ y ⊞ h < 5`: two short arcs, HELLY's. `x ⊞ z`
-	// keeps THE MONOTONE MOVE from a static range.
+	// After `x`, `y ⊞ g < 11 ∧ y ⊞ h < 5`: two short unit arcs, WINDOW
+	// FM's. `x ⊞ z` keeps THE MONOTONE MOVE from a static range.
 	fixture f = make("ex x ex y (y:bv[8] + g:bv[8] < x:bv[8] + z:bv[8] "
 		"+ { 7 }:bv[8] && y:bv[8] + h:bv[8] < x:bv[8] + z:bv[8] + { 1 }:bv[8] "
 		"&& x:bv[8] + z:bv[8] < { 5 }:bv[8]).");
@@ -4387,17 +4382,17 @@ TEST_CASE("S21: the pivot leaves after the split") {
 		check_atoms(iso.indep, { "a:bv[4] < u:bv[4].", "b:bv[4] < u:bv[4].",
 			"b:bv[4] + { 1 }:bv[4] < u:bv[4]." });
 	}
-	SUBCASE("HELLY") {
+	SUBCASE("WINDOW FM over unit arcs") {
 		const std::string body = "max(x:bv[4] + a:bv[4], x:bv[4] + b:bv[4]) "
 			"< { 5 }:bv[4]";
-		check_helly(body, 4);
+		check_taken(body, 4);
 		check_atoms(arcs_off(body)->indep,
 			{ "!({ 8 }:bv[4] < a:bv[4] - b:bv[4] + { 4 }:bv[4])." });
 	}
 	SUBCASE("WINDOW FM") {
 		const std::string body = "max({ 2 }:bv[4] * x:bv[4] + a:bv[4], "
 			"x:bv[4] + b:bv[4]) < { 3 }:bv[4]";
-		check_helly(body, 4);
+		check_taken(body, 4);
 		check_atoms(arcs_off(body)->indep, { "!({ 6 }:bv[4] < { 2 }:bv[4] "
 			"* ({ 0 }:bv[4] - b:bv[4]) - ({ 0 }:bv[4] - a:bv[4]) "
 			"+ { 4 }:bv[4])." });
@@ -4406,7 +4401,7 @@ TEST_CASE("S21: the pivot leaves after the split") {
 		// `x ⊞ z` keeps THE MONOTONE MOVE from a static range.
 		const std::string body = "hi:bv[4] < min(x:bv[4] + z:bv[4] "
 			"+ { 7 }:bv[4], t:bv[4]) && x:bv[4] + z:bv[4] < { 5 }:bv[4]";
-		check_helly(body, 4);
+		check_taken(body, 4);
 		const std::string body8 = "hi:bv[8] < min(x:bv[8] + z:bv[8] "
 			"+ { 7 }:bv[8], t:bv[8]) && x:bv[8] + z:bv[8] < { 5 }:bv[8]";
 		const auto iso = arcs_off(body8);
@@ -4446,7 +4441,7 @@ TEST_CASE("S21: a lattice term free of the pivot stays whole") {
 		CHECK(holds(iso.indep, tau::wff_or));
 		CHECK(holds(iso.indep, tau::bf_min));
 	}
-	SUBCASE("HELLY's one arc in the SAFE pass") {
+	SUBCASE("WINDOW FM's one arc in the SAFE pass") {
 		fixture f = make("ex x (x:bv[8] + a:bv[8] < min(b:bv[8], c:bv[8])).");
 		const tref r = check_safe_eliminated(f);
 		check_atoms(r, { "!(min(b:bv[8], c:bv[8]) = { 0 }:bv[8])." });
@@ -5383,7 +5378,7 @@ TEST_CASE("S25: declined") {
 
 namespace {
 
-/// The arc moves, HELLY's family, ENUMERATE and TEST POINTS off for the
+/// The arc moves, WINDOW FM's family, ENUMERATE and TEST POINTS off for the
 /// scope of a case.
 struct monotone_only {
 	knob_guard no_arcs{ ap::arc_max, 0 }, no_enum{ ap::enum_max, 0 },
@@ -6514,8 +6509,8 @@ bool lattice_holds(tref r, tref x) {
 }
 
 /// `ex x (body && x × x = a)` over bv[n]: the sibling keeps `x`, so that
-/// with the arc moves, HELLY's family and ENUMERATE off only FOLD and SPLIT
-/// MIN/MAX move.
+/// with the arc moves, WINDOW FM's family and ENUMERATE off only FOLD and
+/// SPLIT MIN/MAX move.
 fixture lift_fixture(const std::string& body, size_t n) {
 	return make(ex_x(body + " && " + unreadable_sibling(n, false)).c_str());
 }
@@ -6794,7 +6789,7 @@ TEST_CASE("S32: a constant operand folds into one constant window") {
 			check_atoms(iso->indep, written);
 		}
 	};
-	SUBCASE("unit arcs: HELLY") {
+	SUBCASE("unit arcs: WINDOW FM") {
 		check_window([](const std::string& g) {
 			return "!({ 2 }:bv[4] < " + g + " + a:bv[4]) "
 				"&& !({ 1 }:bv[4] < " + g + " + b:bv[4])"; },
@@ -8024,8 +8019,8 @@ TEST_CASE("S37: the targets, both pivot orders") {
 TEST_CASE("S37: x on both sides with one coefficient is an arc, against "
 	"brute force at bv[3] and bv[4]")
 {
-	// Beside the window `x ≤ 1`, the arc of `a·x ⊞ t` HELLY or WINDOW FM
-	// takes, its length `F ⊟ a` or `a ⊟ 1` meeting WINDOW FM's conditions.
+	// Beside the window `x ≤ 1`, the arc of `a·x ⊞ t` WINDOW FM takes, its
+	// length `F ⊟ a` or `a ⊟ 1` meeting WINDOW FM's conditions.
 	for (size_t n : { size_t{3}, size_t{4} }) {
 		const words b{ n };
 		const uint64_t half = uint64_t{1} << (n - 1);
@@ -8035,11 +8030,11 @@ TEST_CASE("S37: x on both sides with one coefficient is an arc, against "
 			const std::string lit = b.lt(ax + " + " + t, ax + " + " + t
 				+ " + " + b.k(a));
 			for (const std::string& l : { lit, "!(" + lit + ")" })
-				check_helly(b.le(x, b.k(1)) + " && " + l, n);
+				check_taken(b.le(x, b.k(1)) + " && " + l, n);
 		}
 		// `2ⁿ⁻¹·x` against `−2ⁿ⁻¹·x` is one coefficient.
 		const std::string hx = x + " * " + b.k(half);
-		check_helly(b.le(x, b.k(1)) + " && " + b.lt(hx + " + " + t, t + " + "
+		check_taken(b.le(x, b.k(1)) + " && " + b.lt(hx + " + " + t, t + " + "
 			+ b.k(half) + " - " + hx), n);
 	}
 }
@@ -8048,7 +8043,7 @@ TEST_CASE("S37: x on both sides with the coefficient 2 is one scaled arc") {
 	const std::string body = "!({ 3 }:bv[5] < x:bv[5]) "
 		"&& x:bv[5] * { 2 }:bv[5] + t:bv[5] "
 		"< x:bv[5] * { 2 }:bv[5] + t:bv[5] + { 9 }:bv[5]";
-	check_helly(body, 5);
+	check_taken(body, 5);
 	const auto iso = arcs_off(body);
 	REQUIRE(iso.has_value());
 	check_atoms(iso->indep, { "t:bv[5] + { 6 }:bv[5] < { 29 }:bv[5]." });
@@ -8062,9 +8057,9 @@ TEST_CASE("S37: THE PAIR MERGE takes one end of x on both sides") {
 		if (left) r += " && !(x" + w + " + t" + w + " < w" + w + ")";
 		return r;
 	};
-	// A partner on one side: that side merges, one arc, HELLY's guards.
+	// A partner on one side: that side merges, one arc, its guards alone.
 	for (size_t n : { size_t{3}, size_t{4} })
-		for (bool right : { true, false }) check_helly(body(n, right, !right),
+		for (bool right : { true, false }) check_taken(body(n, right, !right),
 			n);
 	{
 		fixture f = make(ex_x(body(8, true, false)).c_str());
@@ -8109,7 +8104,7 @@ TEST_CASE("S37: THE PAIR MERGE takes one end of x on both sides") {
 		for (size_t n : { size_t{3}, size_t{4} }) {
 			const std::string src = shared(n);
 			CAPTURE(src);
-			check_no_helly(src);
+			check_not_taken(src);
 			fixture f = make(ex_x(src).c_str());
 			const auto iso = isolate(f);
 			CHECK(iso.X.empty());

@@ -95,9 +95,9 @@ inline size_t guard_size_max = 32;
 /// Precision, never soundness.
 inline size_t arc_max = 3;
 
-/// §1 `window_fm_atoms_max`: the most pair atoms the isolation's `HELLY`
-/// and `WINDOW FM` (§7) leave after their merge; `0` switches the whole
-/// family off, `ANCHORED ENDS` included.
+/// §1 `window_fm_atoms_max`: the most pair atoms the isolation's
+/// `WINDOW FM` (§7) leaves after its merge; `0` switches the whole family
+/// off, `ANCHORED ENDS` included.
 /// Their output is a conjunction, so the cap bounds its size alone. Not a
 /// component knob: read bare, here. Precision, never soundness.
 inline size_t window_fm_atoms_max = 6;

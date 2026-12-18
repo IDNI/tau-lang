@@ -602,8 +602,8 @@ inline bool fits_word(const modular_word& u, const modular_word& m,
 	return p && !(*p + e < *p);
 }
 
-/// §7 THE ARCS of one variable, read once for HELLY, WINDOW FM, ANCHORED
-/// ENDS and ARCS: each arc `b·x ⊟ s ≤ d` as its start, length and `b`, the
+/// §7 THE ARCS of one variable, read once for WINDOW FM, ANCHORED ENDS
+/// and ARCS: each arc `b·x ⊟ s ≤ d` as its start, length and `b`, the
 /// guards, and for THE PAIR TEST each arc's widest literal and the variables
 /// of its literals but the variable.
 struct arc_reading {
@@ -623,7 +623,8 @@ struct arc_reading {
 	std::vector<trefs> vars;
 	/// An arc read from a disequation.
 	bool diseq = false;
-	/// An arc with `b ≠ 1`, which HELLY and ARCS decline.
+	/// An arc with `b ≠ 1`: ARCS declines it, and WINDOW FM when it is the
+	/// only arc.
 	bool non_unit = false;
 
 	/// THE PAIR TEST of the arcs @p a and @p b.
@@ -1108,7 +1109,7 @@ private:
 	void convert(size_t i, size_t below);
 	/// CONVERT's disequation for @p o in the conjunct @p k.
 	tref converted(size_t k, const occurrence& o);
-	/// The final pass: FM, HELLY or WINDOW FM, ANCHORED ENDS, ARCS,
+	/// The final pass: FM, WINDOW FM, ANCHORED ENDS, ARCS,
 	/// ENUMERATE or TEST POINTS on each LAST candidate.
 	void last_moves();
 	/// The end @p u of a bound after strictness: `u ⊞ 1` for a strict lower,
@@ -1122,8 +1123,8 @@ private:
 	/// THE ARCS of the variable @p i, its guards built; nothing when an
 	/// occurrence is no arc.
 	std::optional<arc_reading> read_arcs(size_t i);
-	/// HELLY, else WINDOW FM, on the variable @p i, its arcs @p r; false,
-	/// nothing touched, when both decline.
+	/// WINDOW FM on the variable @p i, its arcs @p r; false, nothing
+	/// touched, when it declines.
 	bool pair_atoms(size_t i, const arc_reading& r);
 	/// ANCHORED ENDS on the variable @p i, its arcs @p r with their split
 	/// pairs; false as for `pair_atoms`.
@@ -3091,7 +3092,7 @@ void part_isolation<node>::isolate_variable(size_t i) {
 		fm(i);
 		return;
 	}
-	// THE MONOTONE MOVE, then HELLY, WINDOW FM and ANCHORED ENDS: their own
+	// THE MONOTONE MOVE, then WINDOW FM and ANCHORED ENDS: their own
 	// conditions stand in for RE_CHECK.
 	if (unsat || monotone_move(i) || !window_fm_atoms_max) return;
 	if (const std::optional<arc_reading> r = read_arcs(i); r && !pair_atoms(i, *r))
@@ -3301,23 +3302,7 @@ bool part_isolation<node>::pair_atoms(size_t i, const arc_reading& r) {
 			return true;
 		}
 	}
-	// HELLY: the `m` longest arcs hold at most 2ⁿ points, their lengths
-	// summing to at most `2ⁿ − m` in words without overflow.
-	auto helly_fits = [&] {
-		const size_t m = std::min<size_t>(k, 3);
-		std::vector<modular_word> longest = d;
-		std::ranges::partial_sort(longest,
-			longest.begin() + static_cast<std::ptrdiff_t>(m),
-			std::ranges::greater{});
-		modular_word total(width);
-		for (size_t j = 0; j < m; ++j) {
-			modular_word next = total + longest[j];
-			if (next < total) return false;
-			total = std::move(next);
-		}
-		return !(top - modular_word(width, m - 1) < total);
-	};
-	// WINDOW FM: the window, a unit arc of least length `c`; `d ≥ b − 1` and
+	// The window, a unit arc of least length `c`; `d ≥ b − 1` and
 	// one arc at most with `b > 1`, else a remainder or a floor; at most
 	// `2ⁿ − 1` each `bᵢ·c + dᵢ` and, off the window, `bᵢ·(c + dⱼ) + dᵢ`.
 	auto window_fits = [&] {
@@ -3339,8 +3324,7 @@ bool part_isolation<node>::pair_atoms(size_t i, const arc_reading& r) {
 		}
 		return true;
 	};
-	if (k > 1 && (r.non_unit || !helly_fits()) && !window_fits())
-		return false;
+	if (k > 1 && !window_fits()) return false;
 	// Each pair atom `¬(c < f)` as `f` and `c`. An atom on `P ⊞ k₁` merges
 	// one on `P ⊞ k₂` when together they hold at most 2ⁿ + 1 points: as arcs
 	// of `P` they then meet in one arc or none.
