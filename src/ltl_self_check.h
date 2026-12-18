@@ -526,6 +526,59 @@ inline bool decided_by_parts(const report& rep) {
 	return false;
 }
 
+// The first clause of @p spec, the formula the decision decides, that the
+// trace @p tr violates; nullptr when it violates none. The clauses are
+// those the decision asks: @p spec split at the top-level conjunctions,
+// disjunctions and parentheses as its skeleton splits them
+// (ltl_skeleton_with_testers), each read from the step the decision starts
+// it (skeleton_clause_start). Without a future operator @p spec is one
+// invariant, and a bare top-level conjunct beside one is an `always`. The
+// trace of a run (ltl_self_check_finding) and that of an exported circuit
+// (aiger_of) are read so.
+template <NodeType node>
+tref first_violated_clause(tref spec, const trace<node>& tr,
+	eval_memo& memo)
+{
+	using tau = tree<node>;
+	spec = tau::get(spec).find_top(is_future_temporal_quantifier<node>)
+		? always_of_bare_conjuncts<node>(spec) : tau::build_wff_always(spec);
+	// a top-level past operator over a future operand is asked where the
+	// always part starts, as the decision asks it
+	spec = root_past_over_future_at_always_start<node>(spec);
+	std::function<tv(tref)> judge = [&](tref n) -> tv {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_parenthesis)) return judge(t[0].first());
+		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			// a chain of one connective is walked with no frame per
+			// link, as eval_step reads it
+			const bool conj = t.child_is(tau::wff_and);
+			tv v = conj ? tv::t : tv::f;
+			trefs todo;
+			for (size_t k = t[0].children_size(); k-- > 0; )
+				todo.push_back(t[0].child(k));
+			while (!todo.empty()) {
+				poll_limits();
+				tref cur = todo.back();
+				todo.pop_back();
+				const auto& c = tau::get(cur);
+				if (c.child_is(conj ? tau::wff_and : tau::wff_or)) {
+					for (size_t k = c[0].children_size(); k-- > 0; )
+						todo.push_back(c[0].child(k));
+					continue;
+				}
+				const tv x = judge(cur);
+				v = conj ? tv_and(v, x) : tv_or(v, x);
+			}
+			return v;
+		}
+		const int_t start = skeleton_clause_start<node>(n);
+		return start < tr.length ? eval<node>(n, start, tr, memo) : tv::open;
+	};
+	for (tref c : get_cnf_wff_clauses<node>(spec))
+		if (judge(c) == tv::f) return c;
+	return nullptr;
+}
+
 } // namespace self_check_detail
 
 /**
@@ -944,11 +997,6 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// G(<:c> = 0)` lost its future operator and its `H` was read at every
 	// step.
 	tr.constants = i.chosen_constants();
-	spec = tau::get(spec).find_top(is_future_temporal_quantifier<node>)
-		? always_of_bare_conjuncts<node>(spec) : tau::build_wff_always(spec);
-	// a top-level past operator over a future operand is asked where the
-	// always part starts, as the decision asks it
-	spec = root_past_over_future_at_always_start<node>(spec);
 	eval_memo memo;
 	// how many reads the check decided, and how many it could not
 	auto counted = [&]() -> decltype(r)& {
@@ -958,42 +1006,12 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			"self_check_reads_undecided", memo.undecided);
 		return r;
 	};
-	std::function<tv(tref)> judge = [&](tref n) -> tv {
-		const auto& t = tau::get(n);
-		if (t.child_is(tau::wff_parenthesis)) return judge(t[0].first());
-		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-			// a chain of one connective is walked with no frame per
-			// link, as eval_step reads it
-			const bool conj = t.child_is(tau::wff_and);
-			tv v = conj ? tv::t : tv::f;
-			trefs todo;
-			for (size_t k = t[0].children_size(); k-- > 0; )
-				todo.push_back(t[0].child(k));
-			while (!todo.empty()) {
-				poll_limits();
-				tref cur = todo.back();
-				todo.pop_back();
-				const auto& c = tau::get(cur);
-				if (c.child_is(conj ? tau::wff_and : tau::wff_or)) {
-					for (size_t k = c[0].children_size(); k-- > 0; )
-						todo.push_back(c[0].child(k));
-					continue;
-				}
-				const tv x = judge(cur);
-				v = conj ? tv_and(v, x) : tv_or(v, x);
-			}
-			return v;
-		}
-		const int_t start = skeleton_clause_start<node>(n);
-		return start < tr.length ? eval<node>(n, start, tr, memo) : tv::open;
-	};
-	for (tref c : get_cnf_wff_clauses<node>(spec))
-		if (judge(c) == tv::f)
-			return counted().with_value(self_check_finding{ false,
-				tr.length,
-				std::string("the run of ")
-				+ std::to_string(tr.length) + " steps violates "
-				+ truncate_for_message(TAU_TO_STR(c)) });
+	if (tref c = first_violated_clause<node>(spec, tr, memo))
+		return counted().with_value(self_check_finding{ false,
+			tr.length,
+			std::string("the run of ")
+			+ std::to_string(tr.length) + " steps violates "
+			+ truncate_for_message(TAU_TO_STR(c)) });
 	counted();
 	return stop_or_limit();
 }
