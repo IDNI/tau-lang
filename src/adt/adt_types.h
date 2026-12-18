@@ -36,6 +36,7 @@
 #define __IDNI__TAU__ADT_ADT_TYPES_H__
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -205,10 +206,10 @@ private:
 	/// Hash of a member path, for the index of a flat member list.
 	struct path_hash {
 		size_t operator()(const std::vector<size_t>& p) const {
-			size_t h = 1469598103934665603ull;
+			uint64_t h = 1469598103934665603ull;
 			for (size_t sid : p)
 				h = (h ^ sid) * 1099511628211ull + (h >> 29);
-			return h;
+			return static_cast<size_t>(h);
 		}
 	};
 	/**

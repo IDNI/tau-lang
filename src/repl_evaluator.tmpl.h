@@ -870,9 +870,9 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		const auto& p = tau::get(pat);
 		if (!p.is(tau::variable) || !p.child_is(tau::var_name))
 			return false;
-		const size_t name = p[0].data();
+		const uint64_t name = p[0].data();
 		bool bound = false, free = false;
-		std::vector<size_t> scope;
+		std::vector<uint64_t> scope;
 		std::function<void(tref)> walk = [&](tref m) {
 			const auto& t = tau::get(m);
 			if (t.is(tau::variable)) {
@@ -888,7 +888,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				&& ch.size() >= 2 && tau::get(ch[0]).is(tau::variable)
 				&& tau::get(ch[0]).child_is(tau::var_name);
 			if (binder) {
-				const size_t b = tau::get(ch[0])[0].data();
+				const uint64_t b = tau::get(ch[0])[0].data();
 				if (b == name && is_functional_quantifier<node>(m))
 					bound = true;
 				scope.push_back(b);

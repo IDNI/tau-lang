@@ -7362,7 +7362,7 @@ static bool goal_body_nests_temporal(tref body) {
 	return tau::get(body).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return false;
-		const auto nt = t[0].value.nt;
+		const size_t nt = t[0].value.get_nt();
 		return nt == tau::wff_always || nt == tau::wff_sometimes
 			|| sat_needs_ltl_pipeline(nt);
 	}) != nullptr;
