@@ -5927,6 +5927,71 @@ static bool reads_its_step_only(tref f, const int_t t) {
 	return true;
 }
 
+// The rules that carry the state of @p f, the executable form of an
+// alternative, from the step before @p t to @p t, grounded at @p t: its
+// top-level conjuncts that read only streams the executable keeps itself
+// (is_reserved_stream_name: the flags of its time constraints and goals),
+// each at a step relative to its own, one of them at @p t. A warm-up step
+// that asks the alternative only at a later step quantifies its flags at
+// that step away, and leaves the flag at @p t free without them: a flag of
+// a time constraint set there wrongly would hold for good, and the clause
+// it guards would never be asked. A rule is left out when @p f fixes one of
+// its streams at @p t (that initial value is asked), when it reads a step
+// before @p start, the step the part was built from (a flag of the same
+// name before it is another part's), and when it reads an earlier step
+// whose value @p memory does not hold and @p f does not fix. Their
+// conjunction, or nullptr when none is left.
+template <NodeType node>
+static result<tref> state_rules_at(tref f, const int_t t, const int_t start,
+	const assignment<node>& memory)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	// the streams @p f fixes, with the steps it fixes them at
+	std::set<std::pair<std::string, int_t>> fixed;
+	std::set<std::string> fixed_at_t;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) continue;
+		const int_t at = get_io_time_point<node>(v);
+		fixed.emplace(get_var_name<node>(v), at);
+		if (at == t) fixed_at_t.insert(get_var_name<node>(v));
+	}
+	trefs cs, rules;
+	::idni::tau_lang::gather_top_conjuncts<node>(f, cs);
+	for (tref c : cs) {
+		const trefs vs = tau::get(c).select_top(
+			is_child<node, tau::io_var>);
+		if (vs.empty() || !std::ranges::all_of(vs, [&](tref v) {
+				const std::string& name = get_var_name<node>(v);
+				return !is_io_initial<node>(v)
+					&& is_reserved_stream_name(name)
+					&& !fixed_at_t.contains(name); }))
+			continue;
+		TAU_TRY(tref at_t, update_to_time_point<node>(c, t));
+		const trefs grounded = tau::get(at_t).select_top(
+			is_child<node, tau::io_var>);
+		if (std::ranges::none_of(grounded, [&](tref v) {
+				return get_io_time_point<node>(v) == t; })
+			|| std::ranges::any_of(grounded, [&](tref v) {
+				const int_t at = get_io_time_point<node>(v);
+				return at < start || at > t; }))
+			continue;
+		// every earlier step it reads is one the run kept, or one @p f
+		// fixes, which the step asks beside it
+		tref read = rewriter::replace<node>(at_t, memory);
+		if (std::ranges::any_of(tau::get(read).select_top(
+			is_child<node, tau::io_var>), [&](tref v) {
+				const int_t at = get_io_time_point<node>(v);
+				return at != t && !fixed.contains(
+					{ get_var_name<node>(v), at }); }))
+			continue;
+		rules.push_back(at_t);
+	}
+	if (rules.empty()) return r.with_value(nullptr);
+	return r.with_value(rules.size() == 1 ? rules.front()
+		: tau::build_wff_and(rules));
+}
+
 /** @internal @copydoc interpreter::far_of_ @endinternal */
 template <NodeType node>
 const typename interpreter<node>::far_entry* interpreter<node>::far_of_(
@@ -6006,8 +6071,9 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 		// back keeps the start of the whole revised specification. A
 		// registered part keeps its window-sized formula. The free
 		// function grounds it, so the memo of the step ut is kept.
-		if (!far && !own_step && revision_start_ >= 0
-			&& t >= revision_start_ && ut > t
+		const bool revision_warm_up = !far && revision_start_ >= 0
+			&& t >= revision_start_ && ut > t;
+		if (revision_warm_up && !own_step
 			&& reads_its_step_only<node>(basis, t))
 		{
 			TAU_TRY(tref at_t, tau_lang::update_to_time_point<node>(basis,
@@ -6017,6 +6083,27 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 				"alternative that reads no step before its own is asked "
 				"at step " << t << " as well: " << LOG_FM(at_t);
 			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, at_t);
+		} else if (revision_warm_up && !own_step && !far_of_(part)) {
+			// One that reads back is not asked at step t, but the
+			// state its executable form carries from step to step goes
+			// on there: the flag of a time constraint takes its value
+			// at t, as at every step of a run. Left free, it could
+			// switch the clause it guards off for good, a part the
+			// revision keeps included (its flags are fixed only up to
+			// the steps after its own start). The clause itself still
+			// holds only from the end of the deepest lookback of the
+			// revised specification: only the rules that read nothing
+			// but the flags are asked.
+			TAU_TRY(tref rules, state_rules_at<node>(basis, t,
+				part_goal_start(part_idx), memory));
+			if (rules) {
+				LOG_DEBUG << "Warm-up step " << t << " of the revision "
+					"that took effect at step " << revision_start_
+					<< ": the state rules of an alternative that reads "
+					"back are asked at step " << t << ": "
+					<< LOG_FM(rules);
+				step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, rules);
+			}
 		}
 		auto io_vars = tau::get(step_ubt_ctn).select_top(
 				is_child<node, tau::io_var>);

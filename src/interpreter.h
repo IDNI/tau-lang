@@ -1524,7 +1524,10 @@ private:
 	/// read at @p ut (get_ubt_ctn_at); in the warm-up of a safety revision
 	/// (revision_start_), an alternative that reads no step before its own
 	/// and no fixed position at @p t is read at @p t as well
-	/// (reads_its_step_only). @p cut gets the report of an alternative cut
+	/// (reads_its_step_only); of one that reads back, the rules that carry
+	/// the flags of its executable form to @p t are (state_rules_at), so
+	/// the flag of a time constraint keeps its step there, a part the
+	/// revision keeps included. @p cut gets the report of an alternative cut
 	/// off. With @p demote, a registered part is asked on its window-sized
 	/// formula, and a give-up there sets *demote instead of an error.
 	result<trefs> part_at_(size_t part_idx, int_t t, int_t ut,
