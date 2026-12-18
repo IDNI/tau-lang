@@ -78,14 +78,16 @@ add_subdirectory(solver)
 set_tests_properties(test_integration-nso_rr_fixed_point PROPERTIES TIMEOUT 60)
 
 # The verdicts of far fixed steps (the backward walk of the always part). The
-# suite runs as four tests (TAU_TEST_SHARDS_test_integration-far_fixed_steps
+# suite runs as 13 tests (TAU_TEST_SHARDS_test_integration-far_fixed_steps
 # in tests/CMakeLists.txt), each of which a release build runs within the
 # TIMEOUT: it turns a walk that regresses to the step-by-step run of a far
 # step into a failure, not a hang. An unoptimized build runs a case several
 # times slower and keeps the default timeout, as a REPL case does.
-foreach(_far_fixed_test test_integration-far_fixed_steps
-		test_integration-far_fixed_steps-1 test_integration-far_fixed_steps-2
-		test_integration-far_fixed_steps-3 test_integration-far_fixed_steps-4)
+set(_far_fixed_tests test_integration-far_fixed_steps)
+foreach(_far_fixed_shard RANGE 1 13)
+	list(APPEND _far_fixed_tests test_integration-far_fixed_steps-${_far_fixed_shard})
+endforeach()
+foreach(_far_fixed_test ${_far_fixed_tests})
 	if(NOT TEST ${_far_fixed_test})
 		continue()
 	endif()
