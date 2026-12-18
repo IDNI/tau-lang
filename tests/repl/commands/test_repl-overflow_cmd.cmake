@@ -173,15 +173,16 @@ add_repl_test(overflow_cmd-normalize_twice
 # The printed result reads back under `overflow off` at its widths, and `n`
 # of it prints it again: no cast is added on each round. A constant folded
 # from a cast of an operand prints at the width that gives the operator its
-# own.
+# own. The read-back is the same value as the first result, which the
+# history holds once: it prints as %1 again.
 add_repl_test(overflow_cmd-normalize_of_the_printed_result
 	"overflow off. n (bv[8]) (x:bv[8] + y:bv[8]) = z:bv[8]. n (bv[8]) (x:bv[8]+y:bv[8]) = z"
-	"%1: \\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\) = z[\r\n].*%2: \\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\) = z[\r\n]"
-	FAIL_REGEX "bv\\[10\\]" REQUIRES bv)
+	"%1: \\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\) = z[\r\n].*%1: \\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\) = z[\r\n]"
+	FAIL_REGEX "bv\\[10\\]|%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-folded_constant_operand_reads_back
 	"overflow off. n x:bv[8] + y:bv[8] = (bv[9]) z:bv[8] && x = {200}:bv[8]. n x = {200}:bv[8] && {200}:bv[8]+y:bv[8] = (bv[9]) z:bv[8]"
-	"%1: [^\r\n]*[{] 200 [}]:bv\\[8\\]\\+y:bv\\[8\\] = \\(bv\\[9\\]\\) z:bv\\[8\\].*%2: [^\r\n]*[{] 200 [}]:bv\\[8\\]\\+y:bv\\[8\\] = \\(bv\\[9\\]\\) z:bv\\[8\\]"
-	FAIL_REGEX "have widths" REQUIRES bv)
+	"%1: [^\r\n]*[{] 200 [}]:bv\\[8\\]\\+y:bv\\[8\\] = \\(bv\\[9\\]\\) z:bv\\[8\\].*%1: [^\r\n]*[{] 200 [}]:bv\\[8\\]\\+y:bv\\[8\\] = \\(bv\\[9\\]\\) z:bv\\[8\\]"
+	FAIL_REGEX "have widths|%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-folded_constant_factor_reads_back
 	"overflow off. n x:bv[4] * y:bv[4] = (bv[8]) z:bv[4] && y = {3}:bv[4]"
 	"%1: [^\r\n]*x:bv\\[4\\]\\*[{] 3 [}]:bv\\[4\\] = \\(bv\\[8\\]\\) z:bv\\[4\\]"
