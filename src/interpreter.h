@@ -1152,6 +1152,12 @@ private:
 	assignment<node> far_fold_memory_;
 	/// Time point the running formula is phrased at (time_point + lookback).
 	int_t formula_time_point = 0;
+	/// The step the last safety revision took effect at (update), or -1
+	/// when the specification runs from step 0, after a reset, and when a
+	/// data game revised it. In the warm-up of the revision, an alternative
+	/// that reads no step before its own holds from this step on (part_at_,
+	/// README pointwise revision details).
+	int_t revision_start_ = -1;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
@@ -1513,10 +1519,12 @@ private:
 		bool* demote = nullptr);
 
 	/// @brief The alternatives of part @p part_idx at warm-up step @p t,
-	/// read at @p ut (get_ubt_ctn_at); @p cut gets the report of an
-	/// alternative cut off. With @p demote, a registered part is asked on
-	/// its window-sized formula, and a give-up there sets *demote instead
-	/// of an error.
+	/// read at @p ut (get_ubt_ctn_at); in the warm-up of a safety revision
+	/// (revision_start_), an alternative that reads no step before its own
+	/// and no fixed position at @p t is read at @p t as well
+	/// (reads_its_step_only). @p cut gets the report of an alternative cut
+	/// off. With @p demote, a registered part is asked on its window-sized
+	/// formula, and a give-up there sets *demote instead of an error.
 	result<trefs> part_at_(size_t part_idx, int_t t, int_t ut,
 		std::optional<report>& cut, bool* demote);
 

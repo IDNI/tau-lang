@@ -5902,6 +5902,25 @@ static result<tref> written_clock_step(tref f, const int_t t,
 	return r.with_value(at_t);
 }
 
+// Whether @p f, the executable form of an alternative, reads every stream at
+// its own step or at a fixed position other than @p t: no read back or ahead,
+// and so no flag of a time constraint or a goal and no automaton state, whose
+// rules read their previous step. Such an alternative, asked whole at a step
+// t, asks only the values of that step besides its fixed positions, as at
+// any step of a run; one that asks a fixed position at t may have been built
+// for a later start (an update whose always statements start together at the
+// deepest lookback of any, README "Lookback initialization"), and is not.
+template <NodeType node>
+static bool reads_its_step_only(tref f, const int_t t) {
+	using tau = tree<node>;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) {
+			if (get_io_time_point<node>(v) == t) return false;
+		} else if (get_io_var_shift<node>(v) != 0) return false;
+	}
+	return true;
+}
+
 /** @internal @copydoc interpreter::far_of_ @endinternal */
 template <NodeType node>
 const typename interpreter<node>::far_entry* interpreter<node>::far_of_(
@@ -5974,6 +5993,25 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 		TAU_TRY(tref own_step, std::move(own));
 		if (own_step)
 			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, own_step);
+		// In the warm-up of a safety revision, an alternative that reads
+		// no step before its own holds from the step the revision takes
+		// effect at (README, pointwise revision details): its step
+		// t is asked as well, as a run asks each step of it. One that reads
+		// back keeps the start of the whole revised specification. A
+		// registered part keeps its window-sized formula. The free
+		// function grounds it, so the memo of the step ut is kept.
+		if (!far && !own_step && revision_start_ >= 0
+			&& t >= revision_start_ && ut > t
+			&& reads_its_step_only<node>(basis, t))
+		{
+			TAU_TRY(tref at_t, tau_lang::update_to_time_point<node>(basis,
+				t));
+			LOG_DEBUG << "Warm-up step " << t << " of the revision that "
+				"took effect at step " << revision_start_ << ": an "
+				"alternative that reads no step before its own is asked "
+				"at step " << t << " as well: " << LOG_FM(at_t);
+			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, at_t);
+		}
 		auto io_vars = tau::get(step_ubt_ctn).select_top(
 				is_child<node, tau::io_var>);
 		std::sort(io_vars.begin(), io_vars.end(), constant_io_comp<node>);
@@ -11098,10 +11136,16 @@ result<bool> interpreter<node>::update(tref update) {
 		cached_solution = std::move(plan->solution);
 		cached_solution_stale_ = false;
 		strategy_start_ = plan->strategy_start;
+		revision_start_ = -1;
 		compute_lookback_and_initial();
 		sync_goal_records();
 		return r.with_assert_check_value(true);
 	}
+	// The revised specification starts at this step: an alternative that
+	// reads no step before its own holds from here on, and the whole
+	// specification is asked from the end of its deepest lookback on
+	// (part_at_).
+	revision_start_ = time_point;
 	compute_lookback_and_initial();
 	sync_goal_records();
 	// IN-N3: the synthesised strategy (if any) described the spec
@@ -11929,6 +11973,7 @@ result<void> interpreter<node>::reset() {
 		past_carry_.clear();
 		time_point = 0;
 		formula_time_point = 0;
+		revision_start_ = -1;
 		final_system = false;
 		step_spec.clear();
 		step_spec_cut_.clear();
