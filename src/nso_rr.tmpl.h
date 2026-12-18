@@ -29,6 +29,23 @@ earlier_rule_check_counts& earlier_rule_checks() {
 	return c;
 }
 
+// The printable form of @p r that keys the rule counts, printed once per
+// rule between two flushes (flush_rule_counts): printing it at every
+// application took about half the time of a fixed point search that
+// applies a few dozen rules hundreds of thousands of times.
+template <NodeType node>
+std::map<rewriter::rule, std::string>& rule_count_names() {
+	static std::map<rewriter::rule, std::string> m;
+	return m;
+}
+template <NodeType node>
+const std::string& rule_count_name(const rewriter::rule& r) {
+	auto& names = rule_count_names<node>();
+	auto it = names.find(r);
+	if (it == names.end()) it = names.emplace(r, to_str<node>(r)).first;
+	return it->second;
+}
+
 /** @internal @copydoc flush_rule_counts @endinternal */
 template <NodeType node>
 void flush_rule_counts(report& rep) {
@@ -40,6 +57,7 @@ void flush_rule_counts(report& rep) {
 		rep.count(name + " hits", count);
 	applies.clear();
 	hits.clear();
+	rule_count_names<node>().clear();
 }
 
 // Returns @p r with its body's bound variables renamed clear of every bound
@@ -341,7 +359,7 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 		return tree<node>::get(n).is(node::type::capture);
 	};
 	auto count_rule_application = [&r, &n](tref nn) {
-		auto name = to_str<node>(r);
+		const std::string& name = rule_count_name<node>(r);
 		++rule_apply_counts<node>()[name];
 		if (n != nn) ++rule_hit_counts<node>()[name];
 	};
@@ -483,7 +501,7 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 	} matcher{ { ar, is_capture }, own_call, ar.first->get() };
 	tref nn = matcher.base.apply(n, matcher);
 	if (rule_counting) {
-		auto name = to_str<node>(rs[i]);
+		const std::string& name = rule_count_name<node>(rs[i]);
 		++rule_apply_counts<node>()[name];
 		if (n != nn) ++rule_hit_counts<node>()[name];
 	}
