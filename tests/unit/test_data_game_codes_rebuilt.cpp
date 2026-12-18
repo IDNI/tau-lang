@@ -61,6 +61,7 @@ data_game_verdict verdict(const ltl_aba_solution<node_t>& s, bool codes_only,
 
 TEST_SUITE("data game: the codes built again") {
 
+#ifdef TAU_PACK_HAS_BA_BV
 	// o1 is read with i1, so its 32-bit values take no class code: the
 	// first window declines, as they are wider than 16 bits. For a program
 	// the codes are built again at once and decide the game on the bits
@@ -105,6 +106,7 @@ TEST_SUITE("data game: the codes built again") {
 		CHECK(verdict(s, false) == data_game_verdict::realizable);
 		CHECK(verdict(s, true) == data_game_verdict::realizable);
 	}
+#endif // TAU_PACK_HAS_BA_BV
 
 	// Five distinct comparisons read o1 alone, one more than a class code
 	// of the first window tells apart: built again, its classes are the six
@@ -122,6 +124,7 @@ TEST_SUITE("data game: the codes built again") {
 			!= nullptr);
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	// A constant of 12 bits is read bit by bit, more than the 8 bits of the
 	// first window, and so are two streams: o1 = c + i1 is kept for every
 	// value of c.
@@ -149,4 +152,5 @@ TEST_SUITE("data game: the codes built again") {
 		} catch (const limit_reached& e) { reached = e.kind; }
 		CHECK(reached == limit_kind::memory);
 	}
+#endif // TAU_PACK_HAS_BA_BV
 }

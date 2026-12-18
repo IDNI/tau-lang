@@ -71,6 +71,7 @@ TEST_SUITE("Tau API - string") {
 		CHECK(!tau_api::valid_spec("x = 0").value());
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	// A spec with definitions reads as the Python binding reads it; a
 	// formula without its trailing '.' still reads as before.
 	TEST_CASE_FIXTURE(api_fixture, "a definition with a forward reference under since is read with its call"
@@ -113,6 +114,7 @@ TEST_SUITE("Tau API - string") {
 			"&& (o3[0]:bv[1] = 0).");
 		CHECK((!w.has_value() || !w.value()));
 	}
+#endif // TAU_PACK_HAS_BA_BV
 
 	// A refused spec leaves the session as it was: the types it read its
 	// streams with do not reach a later formula.

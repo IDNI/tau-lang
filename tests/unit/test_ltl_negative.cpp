@@ -361,9 +361,11 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			== "a formula is expected after '&&' at 1:19");
 		CHECK(at("x = 1 + . sat T", 8)
 			== "a term is expected after '+' at 1:9");
+#ifdef TAU_PACK_HAS_BA_BV
 		// the operator in the comment at the end is not where it stopped
 		CHECK(at("sat o1[t]:bv[1] == 0 # &&", 17)
 			== "a term is expected after '=' at 1:18");
+#endif // TAU_PACK_HAS_BA_BV
 		// an open bracket is named only when the parser stopped at the end
 		CHECK(at("sat (o1[t] = = 0", 13)
 			== "a term is expected after '=' at 1:14");

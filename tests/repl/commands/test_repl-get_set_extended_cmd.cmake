@@ -232,7 +232,7 @@ endforeach()
 add_repl_test(get_cmd-qlt_const_output_max "get qlt-const-output-max"   "qlt-const-output-max: *100")
 add_repl_test(set_cmd-qlt_const_output_max "set qlt-const-output-max 7" "qlt-const-output-max: *7")
 add_repl_test(help_set_marks_qlt_const_output_max_no_effect
-	"help set" "qlt-const-output-max[^\n]*\n?[^\n]*no effect")
+	"help set" "qlt-const-output-max[^\n]*\n?[^\n]*no effect" REQUIRES qlt)
 add_repl_test(get_cmd-qlt_cells_budget "get qlt-cells-budget"   "qlt-cells-budget: *0")
 add_repl_test(set_cmd-qlt_cells_budget "set qlt-cells-budget 9" "qlt-cells-budget: *9")
 add_repl_test(get_cmd-qlt_cells_max_params "get qlt-cells-max-params"   "qlt-cells-max-params: *0")

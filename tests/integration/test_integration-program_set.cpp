@@ -530,6 +530,7 @@ TEST_SUITE("program_set parameter compilation") {
 		CHECK( c.value().hidden.empty() );
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("one name at two types is two parameters, each with its own value") {
 		// A constant has one type in a command: written in one term,
 		// the two literals are a type error and give no tree.
@@ -569,6 +570,7 @@ TEST_SUITE("program_set parameter compilation") {
 			program_set_with_values<node_t>(expr.value(), values))
 				.empty() );
 	}
+#endif // TAU_PACK_HAS_BA_BV
 
 	TEST_CASE("control: two names are two parameters") {
 		auto expr = program_set_of_term<node_t>(term_of(
