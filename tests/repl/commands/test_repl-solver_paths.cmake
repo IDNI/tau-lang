@@ -409,6 +409,19 @@ add_repl_test(solver_paths-negative_recurrence_index_in_a_predicate_call
 	"p[0](x) := x = 0. p[n](x) := p[n-1](x'). normalize p[-1](y)"
 	"Index in recurrence relation is negative \\(value=p\\[-1\\]\\(y\\)\\)"
 	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
+# The rule p[n] matches the call at n = -1 and its body p[n-1] would read
+# p[-2]: the shift below index zero is no match at that call, as 0 - 1
+# is, and the call is left for the semantic check. The Devel
+# build asserted in the shift hook on the negative integer and aborted,
+# under sat as under normalize, for a function as for a predicate.
+add_repl_test(solver_paths-negative_recurrence_index_in_a_predicate_call_sat
+	"p[0](x) := x = 0. p[n](x) := p[n-1](x'). sat p[-1](y)"
+	"Index in recurrence relation is negative \\(value=p\\[-1\\]\\(y\\)\\)"
+	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
+add_repl_test(solver_paths-negative_recurrence_index_in_a_call_sat
+	"f[0](x) := x. f[n](x) := f[n-1](x)'. sat f[-1](y) = 0"
+	"Index in recurrence relation is negative \\(value=f\\[-1\\]\\(y\\)\\)"
+	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
 
 # A free variable in a cast operand is one element with its occurrences
 # outside the cast: one variable, one type. Truth tables by enumeration over

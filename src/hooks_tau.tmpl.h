@@ -468,7 +468,10 @@ tref get_hook<node>::wff_interval([[maybe_unused]] const node& v, const tref* ch
 // Folds `n - k` over constants to the integer n - k; keeps a variable or
 // capture offset raw, and returns nullptr when n < k: the rewriter reads a
 // null instantiated body as "this rule does not apply", so a recurrence
-// step that would reach a negative index is not taken.
+// step that would reach a negative index is not taken. A negative n (a
+// call written at a negative index, p[-1](y), matched by p[n]) is below
+// every k: the rule does not apply there either, and the call is left for
+// the semantic check, which names the negative index.
 template <NodeType node>
 tref get_hook<node>::shift(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("shift", v, ch, len, r);)
@@ -477,14 +480,14 @@ tref get_hook<node>::shift(const node& v, const tref* ch, size_t len, tref r) {
 	// This node must have two children
 	// The first node is either p::variable, p::capture, p::num or p::integer
 	// The second node must be p::num
-	int_t left = -1;
 	const auto& c0 = tau::get(ch[0]);
-	if (c0.is(tau::integer)) left = c0.get_integer();
-	else if (c0.is(tau::num)) left = get_payload_int<node>(c0);
-	if (left < 0) {
+	if (!c0.is(tau::integer) && !c0.is(tau::num)) {
 		DBG(assert(c0.is(tau::variable) || c0.is(tau::capture));)
 		return tau::get_raw(v, ch, len, r);
 	}
+	const int_t left = c0.is(tau::integer) ? c0.get_integer()
+		: get_payload_int<node>(c0);
+	if (left < 0) return nullptr; // a negative time point
 	int_t right = -1;
 	if (tau::get(ch[1]).is(tau::num))
 		right = get_payload_int<node>(tau::get(ch[1]));
