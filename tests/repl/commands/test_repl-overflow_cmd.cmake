@@ -613,7 +613,7 @@ add_repl_test(overflow_cmd-deep_cast_chain_typed
 	"%1: " FAIL_REGEX "Error|not determined|have widths" REQUIRES bv)
 add_repl_test(overflow_cmd-shallow_cast_chain_exact
 	"overflow off. sat ex x:bv[1] ((x + x) + x = {3}:bv[3]). sat ex x:bv[1] ((x + x) + x = {4}:bv[3])"
-	"%1: T.*%1: F" FAIL_REGEX "Error|not determined|have widths" REQUIRES bv)
+	"%1: T.*%2: F" FAIL_REGEX "Error|not determined|have widths" REQUIRES bv)
 
 # ---- review of 34cb063d4 -------------------------------------------------
 # 1. a capture in a stream offset is an index, not a rule pattern: the sum
