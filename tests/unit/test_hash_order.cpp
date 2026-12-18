@@ -89,7 +89,7 @@ TEST_SUITE("hash order") {
 		});
 		check_prints({
 			{ "x:qlt > {0}:qlt && y:qlt < {1}:qlt && z:qlt > {2}:qlt",
-				"y < { 1 }:qlt && x > { 0 }:qlt && z > { 2 }:qlt" },
+				"y < { 1 }:qlt && { 2 }:qlt < z && { 0 }:qlt < x" },
 		});
 	}
 #endif
