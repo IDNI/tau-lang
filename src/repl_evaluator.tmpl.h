@@ -1156,7 +1156,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				auto q = [&](tref el) {
 					return equal_modulo_types(el, raw);
 				};
-				occs = rewriter::select_top<node>(in, q);
+				occs = tau::get(in).select_top(q);
 			}
 			// A variable of a tuple type is flattened into its members
 			// (`x.a`, `x.b`; adt_flatten) when its entry is read, so a
@@ -1181,7 +1181,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 						&& e[0].get_string().starts_with(prefix);
 				};
 				trefs members;
-				for (tref m : rewriter::select_top<node>(in, is_member))
+				for (tref m : tau::get(in).select_top(is_member))
 					if (std::find(members.begin(), members.end(), m)
 						== members.end()) members.push_back(m);
 				const auto& w = tau::get(tau::trim(with));
