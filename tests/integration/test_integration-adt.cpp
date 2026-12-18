@@ -44,10 +44,8 @@ static const std::filesystem::path& suite_scratch_dir() {
 
 // Runs `spec_body` (preceded by `preamble`, e.g. a definition) over a
 // two-line Point input file and returns the output file's lines, following
-// the "interpreter: tuple io through file streams" case's own idiom: the
-// type/def/stream declarations sit on SEPARATE lines, since two quoted file
-// names on one line are a greedy-capture mis-parse. `tag` keeps concurrent
-// cases' temp files apart.
+// the "interpreter: tuple io through file streams" case's own idiom. `tag`
+// keeps concurrent cases' temp files apart.
 static std::vector<std::string> run_point_spec(const std::string& tag,
 	const std::string& preamble, const std::string& spec_body)
 {
@@ -382,12 +380,7 @@ TEST_SUITE("adt integration") {
 		// Exercises rebuild_inputs'/rebuild_outputs' stream_id != 0 branch
 		// (interpreter.tmpl.h): one physical FILE per tuple stream, wire
 		// literals one per line -- previously only covered manually by
-		// demos/demo_4.1 (file fixtures under demos/fixture/). The two
-		// file() defs sit on SEPARATE lines: two quoted file names on one
-		// line of a spec-start parse are a greedy-capture mis-parse
-		// (file_name is printable+, parser/tau.tgf), rejected outright by
-		// adt_flatten's upfront scan -- see test_adt_parsing.cpp's
-		// "two file streams on one line" case.
+		// demos/demo_4.1 (file fixtures under demos/fixture/).
 		namespace stdfs = std::filesystem;
 		stdfs::path in_p  = suite_scratch_dir() / "tau_test_adt_in.txt";
 		stdfs::path out_p = suite_scratch_dir() / "tau_test_adt_out.txt";
@@ -416,6 +409,45 @@ TEST_SUITE("adt integration") {
 		CHECK( lines[1] == "{ a: \"1\", b: \"0\" }" );
 		std::error_code ec;
 		stdfs::remove(in_p, ec); stdfs::remove(out_p, ec);
+	}
+
+	TEST_CASE("interpreter: three file streams on one line") {
+		// A file name ends at its closing quote: each definition keeps its
+		// own file, a name with spaces included.
+		namespace stdfs = std::filesystem;
+		stdfs::path i_p = suite_scratch_dir() / "tau test adt one line i.txt";
+		stdfs::path j_p = suite_scratch_dir() / "tau test adt one line j.txt";
+		stdfs::path o_p = suite_scratch_dir() / "tau test adt one line o.txt";
+		{
+			std::ofstream f(i_p);
+			f << "{ a: \"1\", b: \"0\" }\n" << "{ a: \"0\", b: \"0\" }\n";
+		}
+		{
+			std::ofstream f(j_p);
+			f << "{ a: \"0\", b: \"1\" }\n" << "{ a: \"0\", b: \"0\" }\n";
+		}
+		io_context<node_t> ctx;
+		std::string spec_src =
+			"type Point = {a: sbf, b: sbf}.\n"
+			"i:Point := in file(\"" + i_p.string() + "\"). "
+			"j:Point := in file(\"" + j_p.string() + "\"). "
+			"o:Point := out file(\"" + o_p.string() + "\").\n"
+			"o[t].a = i[t].a && o[t].b = j[t].b.";
+		tref parsed = tau::get(spec_src, { .context = &ctx }).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
+		auto maybe_i = run<node_t>(spec, ctx, 2);
+		CHECK( maybe_i.has_value() );
+		std::vector<std::string> lines;
+		{
+			std::ifstream f(o_p.string());
+			for (std::string l; std::getline(f, l);) lines.push_back(l);
+		}
+		REQUIRE( lines.size() == 2 );
+		CHECK( lines[0] == "{ a: \"1\", b: \"1\" }" );
+		CHECK( lines[1] == "{ a: \"0\", b: \"0\" }" );
+		std::error_code ec;
+		stdfs::remove(i_p, ec); stdfs::remove(j_p, ec); stdfs::remove(o_p, ec);
 	}
 
 	// --- member OPERATIONS on tuple streams ---------------------------------

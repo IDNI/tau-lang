@@ -1692,6 +1692,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
+| `program-set-max-disjuncts` | 64 | Intersections a program-set expression with a union is decided as, one by one: `({{A}} \| {{B}}) & {{C}}` is nonempty when `{{A}} & {{C}}` or `{{B}} & {{C}}` is. An expression with more intersections, or with an uninterpreted constant, is decided as one specification (0 = never split). |
 | `max-consistency-subsets` | 0 | No effect: the k-ary consistency subset checks per proposition group in LTL(ABA) synthesis are not capped; only the time or memory limit stops them. |
 | `max-cover-products` | 0 | No effect: the ABA oracle's mixed-type coverage expansion is not capped; only the time or memory limit stops it. |
 | `ltl-max-observations` | 0 | No effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped, however many there are; only the time or memory limit stops the feasibility checks. |
@@ -2537,8 +2538,9 @@ the inputs of the whole expression, and the set is nonempty when one of
 them is and empty when each is, so that
 `({{A}} | {{B}}) & {{C}}` is decided as `{{A}} & {{C}}`, then
 `{{B}} & {{C}}`, each a game with no selector. When one of them gives no
-verdict and none has a program, or the union has more than 16 of them,
-the whole compiled specification decides. An expression none of whose
+verdict and none has a program, or the union has more than
+`program-set-max-disjuncts` of them (64 by default), or a set reads an
+uninterpreted constant, the whole compiled specification decides. An expression none of whose
 sets reads an input is decided as the plain combination of the
 specifications, since such a program has one trace: there `'` is the negation and `|` the
 disjunction. The complement and the union themselves stay terms until they
@@ -4092,7 +4094,8 @@ where `stream_name` is the name of the stream, `type` is a supported type (`tau`
 [Abstract data types](#abstract-data-types)), `in` marks an input stream and `out`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
-file from/into which to read/write (always in double quotes, as in `file("log.tau")`). The first read of an
+file from/into which to read/write (always in double quotes, as in `file("log.tau")`; a file name
+holds no `"`, so several file stream definitions fit on one line). The first read of an
 input file takes its first row, and each step after it has a row of its own,
 skipped when the step does not read the stream. A step reads a stream only when
 its value can matter at that step or at a later one, so a file needs rows only
@@ -4120,11 +4123,6 @@ is declared with a tuple type instead (see
 [Tuple-typed streams](#tuple-typed-streams)). In the REPL, where a `.` ends a
 command, that line reads as the term `o` followed by a definition of a stream
 named `a`.
-
-Write each file stream definition in a command of its own, or end each with a
-`.` (`data := in file("a.in"). sink := out file("b.out").`): two on one line
-with no `.` between them mis-parse, because a file name reads to the end of
-the command.
 
 Stream definitions can be given either as part of a specification's definitions
 (each terminated by `.`) or entered directly in the REPL — see subsection
@@ -5729,6 +5727,7 @@ over the variable:
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 | -O, --ltl-window-max-paths    | no effect: the strategy paths the multi-step window oracle examines per check are not capped (default 0) |
+|     --program-set-max-disjuncts | most intersections a program-set expression with a union is decided as, one by one; past it the expression is decided as one specification (default 64; 0 = never split) |
 |     --ltl-max-observations    | no effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped (default 0) |
 |     --ltl-mealy-max-states    | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
 |     --ltl-mealy-max-edges     | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
@@ -6296,6 +6295,11 @@ it. 0 by default.
 impossible joint values of every observation prop, however many there are
 (3^n feasibility checks at most), and only the `time-limit` or `memory-limit`
 stops it. 0 by default.
+
+* `program-set-max-disjuncts`: the most intersections a program-set
+expression with a union is decided as, one by one. 64 by default. An
+expression with more, or with an uninterpreted constant, is decided as one
+specification. 0 = never split.
 
 * `ltl-mealy-max-states`, `ltl-mealy-max-edges`: no effect. The Mealy view of
 the strategy `tau gen` / `tau compile` build a program from is not bounded, and
@@ -7219,7 +7223,8 @@ of the data game played on its game (`set_ltl_algorithm`, `set_ltl_propositions`
 `set_ltl_self_check_steps`, `set_ltl_strategy_max_states`,
 `set_ltl_fixed_step_split_max_bits`, `set_ltl_max_game_aps`, `set_ltl_compositional`, `set_ltl_minimize_strategy`,
 `set_ltl_verify_strategy`,
-`set_ltl_window_max_paths`, `set_ltl_max_observations`,
+`set_ltl_window_max_paths`, `set_program_set_max_disjuncts`,
+`set_ltl_max_observations`,
 `set_ltl_mealy_max_states`, `set_ltl_mealy_max_edges`,
 `set_compile_max_table_edges` and `set_compile_build_timeout`) have no
 counterpart there, and neither has `set_max_blast_reentry_depth`, whose `bv`

@@ -73,21 +73,15 @@ TEST_SUITE("adt grammar") {
 	TEST_CASE("anonymous tuple annotation on a variable fails to parse") {
 		CHECK(parse_no_infer("x:{a: sbf} = 0.") == nullptr);
 	}
-	// `file_name` is `printable+` (parser/tau.tgf), so with TWO file(...)
-	// stream defs on one source line the quoted capture can span greedily
-	// from the first def's opening quote to the last def's closing one,
-	// silently swallowing the second def and registering the first under a
-	// garbage name (found 2026-08-17; the REPL is unaffected -- it splits
-	// commands at periods before parsing). The grammar stays as committed
-	// (nonterminal-id shifts trip the latent anti_prenex assertion, see the
-	// I4-alt note above), so adt_flatten's upfront scan turns the mis-parse
-	// into a hard error instead: a captured file name containing '"' is
-	// never legitimate. Default options here: flattening performs the
-	// rejection, not parsing.
-	TEST_CASE("two file streams on one line are rejected, not mis-captured") {
+	// A file name ends at its closing quote, so the first definition does
+	// not swallow the second.
+	TEST_CASE("two file streams on one line are two definitions") {
+		io_context<node_t> ctx;
 		CHECK(tau::get(std::string(
 			"i1:bool := in file(\"a.in\"). i2:bool := in file(\"b.in\"). "
-			"always o1[t] = i1[t].")).value_or(nullptr) == nullptr);
+			"always o1[t] = i1[t] && o2[t] = i2[t]."),
+			{ .context = &ctx }).value_or(nullptr) != nullptr);
+		CHECK(ctx.inputs.size() == 2);
 	}
 	TEST_CASE("two file streams on separate lines parse fine") {
 		CHECK(tau::get(std::string(

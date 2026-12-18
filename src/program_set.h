@@ -171,10 +171,6 @@ result<void> tau_term_as_specification(tref term);
 template <NodeType node>
 program_set_expr<node> nnf_program_set(const program_set_expr<node>& e);
 
-/// The most intersections program_set_intersections splits a union into:
-/// each is one decision, and a union of more is decided whole.
-inline constexpr size_t program_set_max_intersections = 16;
-
 /**
  * @brief The intersections whose union is @p e: its normal form
  * (nnf_program_set), with every intersection distributed over the unions
@@ -185,7 +181,8 @@ inline constexpr size_t program_set_max_intersections = 16;
  * is.
  * @tparam node Tree node type.
  * @param e Expression to split.
- * @param max The most parts to give.
+ * @param max The most parts to give (program_set_max_disjuncts_param
+ * when the API decides a union).
  * @return The parts, in the order of the operands; empty when @p e has
  * more than @p max parts, which a chain of symmetric differences, each of
  * whose operands is copied into both sides, soon has.

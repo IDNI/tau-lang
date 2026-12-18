@@ -1043,6 +1043,18 @@ TEST_SUITE("semantic-error predicates: the untested polarity") {
 			"g(x) fallback T.").value_or(nullptr) != nullptr);
 	}
 
+	TEST_CASE("a call beside an inline temporal clause is scoped by its definition") {
+		// The body of scoped_r is under always, so scoped_r() needs no
+		// scope of its own under ->; the body of bare_b is not, so the
+		// call written out reads o1[t] outside any temporal quantifier.
+		CHECK(tau::get("scoped_r() := always (o1[t] = 1)."
+			"scoped_r() -> (always (o1[t] != 0)).").value_or(nullptr)
+			!= nullptr);
+		CHECK(tau::get("bare_b() := o1[t] = 1."
+			"bare_b() || (always (o1[t] = 0)).").value_or(nullptr)
+			== nullptr);
+	}
+
 	TEST_CASE("nested temporal quantifiers are accepted") {
 		// Full LTL allows temporal quantifiers to nest (G(F p), F(G p));
 		// the historical safety-fragment restriction that rejected such

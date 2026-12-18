@@ -156,7 +156,7 @@ struct live_text {
 };
 
 /// @p s scanned the way the grammar reads it (live_text). A backslash in a
-/// string is a character like any other (file_name => printable+).
+/// string is a character like any other (file_name => (printable & ~'"')+).
 inline live_text scan_live_text(const std::string& s) {
 	live_text l;
 	l.text = s;

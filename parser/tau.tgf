@@ -431,8 +431,10 @@ solve_option           => "--" (solver_mode | type).
 solver_mode            => ("minimum" | "min"):solver_mode_minimum
                         | ("maximum" | "max"):solver_mode_maximum.
 
+# A file name holds no '"', so it ends at its closing quote, before a second
+# file stream definition on the same line.
 q_file_name            => '"' file_name '"'.
-file_name              => printable+.
+file_name              => (printable & ~'"')+.
 # '-' separates a BA family from its option (e.g. `bv-blasting`).
 option_name            => (alnum | '-')+.
 # '.' admits decimal values (e.g. `set gc-growth-factor 1.5`). A text with a '.'

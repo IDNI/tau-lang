@@ -80,6 +80,8 @@ struct messages {
 		  "{{A}}, as in realizable ({{A}} | {{B}}) & {{C}}";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
+	static constexpr sv kept_conditional_alternative
+		= "kept conditional alternative";
 	static constexpr sv built_value_failed_its_check = "The value the "
 		"solver built for a variable failed its own check against the "
 		"inequalities";
@@ -591,6 +593,31 @@ inline void append_node_alone(report& out, const report& rep, size_t i) {
 	out.pop_node();
 }
 
+/// @brief Keeps the errors and warnings of @p rep under every scope named
+/// @p scope out of every later print of it, and of a report it is appended
+/// to; with an empty @p scope, every error and warning of @p rep.
+/// @param rep The report.
+/// @param scope The name of the scopes whose messages are hidden.
+/// @param each Called with the text of each message it hides, in order.
+template <typename F>
+void hide_scope_messages(const report& rep, std::string_view scope, F&& each) {
+	const auto& nodes = rep.nodes();
+	// nodes are in pre-order: a parent comes before its children
+	std::vector<bool> inside(nodes.size(), false);
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		inside[i] = scope.empty()
+			|| (n.parent >= 0 && static_cast<size_t>(n.parent) < i
+				&& inside[static_cast<size_t>(n.parent)])
+			|| rep.str(n.key) == scope;
+		if (!inside[i] || n.printed
+			|| !(diag::is_error(n.tag) || diag::is_warning(n.tag)))
+				continue;
+		each(rep.format_message(i));
+		n.printed = true;
+	}
+}
+
 /// @brief Appends the report of a candidate that lost a search to @p r,
 /// under a "rejected candidate" scope whose info says why it lost and
 /// names it in a label::value attr.
@@ -648,20 +675,37 @@ void append_gave_up_candidate(R& r, std::string_view why,
 /// @param each Called with the text of each message it hides, in order.
 template <typename F>
 void hide_rejected_candidates(const report& rep, F&& each) {
-	const auto& nodes = rep.nodes();
-	// nodes are in pre-order: a parent comes before its children
-	std::vector<bool> inside(nodes.size(), false);
-	for (size_t i = 0; i < nodes.size(); ++i) {
-		const auto& n = nodes[i];
-		inside[i] = (n.parent >= 0 && static_cast<size_t>(n.parent) < i
-				&& inside[static_cast<size_t>(n.parent)])
-			|| rep.str(n.key) == messages::rejected_candidate;
-		if (!inside[i] || n.printed
-			|| !(diag::is_error(n.tag) || diag::is_warning(n.tag)))
-				continue;
-		each(rep.format_message(i));
-		n.printed = true;
-	}
+	hide_scope_messages(rep, messages::rejected_candidate,
+		std::forward<F>(each));
+}
+
+/// @brief Appends the report of an alternative kept for the inputs that
+/// allow it to @p r, under a "kept conditional alternative" scope whose info
+/// says so and names it in a label::value attr, and keeps its messages out
+/// of every later print.
+///
+/// The executability check of an alternative asks whether it can run for
+/// every input. A conditional alternative cannot, so the check fails, yet a
+/// step plays it whenever the inputs allow it. The failure is why it is
+/// conditional, not a failure of the step: its errors become warnings, and
+/// @p each takes the text of each message for the debug log.
+/// @tparam R A report, or a result whose report takes the alternative.
+/// @param r The report of the caller.
+/// @param alternative The rendered alternative; it goes through
+///        truncate_for_message.
+/// @param alt The report of the executability check of the alternative.
+/// @param each Called with the text of each message it hides, in order.
+template <typename R, typename F>
+void append_kept_conditional_alternative(R& r, std::string_view alternative,
+	report&& alt, F&& each)
+{
+	alt.demote_errors_to_warnings();
+	hide_scope_messages(alt, {}, std::forward<F>(each));
+	auto sc = r.open(messages::kept_conditional_alternative);
+	r.info("the alternative holds only for some inputs; a step plays it "
+		"when the inputs allow it",
+		{{label::value, truncate_for_message(alternative)}});
+	r.append(std::move(alt));
 }
 
 /// @brief Keeps each error and warning of @p rep that repeats an earlier

@@ -892,7 +892,6 @@ TEST_SUITE("interpreter: an update's output over its input file") {
 		CHECK_FALSE(std::filesystem::exists(dir));
 	}
 
-	// One definition per line: two file streams on one line mis-parse.
 	// i57 declared on the file but remapped to a vector: only the output
 	// uses the file, and the update is valid. It was refused.
 	TEST_CASE("an input remapped away from the file does not block it") {

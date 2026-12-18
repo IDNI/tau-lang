@@ -188,6 +188,11 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ ltl_window_max_paths_param },
 		"no effect: the strategy paths the multi-step window oracle "
 		"examines per check are not capped" },
+	{ "program-set-max-disjuncts", "ltl",
+		std::size_t{ program_set_max_disjuncts_param },
+		"most intersections a program-set expression with a union is "
+		"decided as, one by one; past it the expression is decided as one "
+		"specification (0 = never split)" },
 	{ "ltl-max-observations", "ltl",
 		std::size_t{ ltl_max_observations_param },
 		"no effect: the observation props whose impossible joint values "
@@ -370,6 +375,8 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-window-max-paths",
 		ltl_window_max_paths_param, hook));
+	TAU_TRY_VOID(repo.bind("program-set-max-disjuncts",
+		program_set_max_disjuncts_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-max-observations",
 		ltl_max_observations_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-mealy-max-states",

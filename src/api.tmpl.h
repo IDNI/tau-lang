@@ -579,6 +579,17 @@ size_t api<node>::get_ltl_max_game_aps() {
 }
 
 template <NodeType node>
+void api<node>::set_program_set_max_disjuncts(size_t n) {
+	option_change_guard<node> guard;
+	program_set_max_disjuncts_param = api_count_param(n);
+}
+
+template <NodeType node>
+size_t api<node>::get_program_set_max_disjuncts() {
+	return program_set_max_disjuncts_param;
+}
+
+template <NodeType node>
 size_t api<node>::get_ltl_window_max_paths() {
 	return ltl_window_max_paths_param;
 }
@@ -673,6 +684,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_ltl_max_game_aps },
 		{ "ltl_window_max_paths", &a::set_ltl_window_max_paths,
 			&a::get_ltl_window_max_paths },
+		{ "program_set_max_disjuncts", &a::set_program_set_max_disjuncts,
+			&a::get_program_set_max_disjuncts },
 		{ "ltl_max_observations", &a::set_ltl_max_observations,
 			&a::get_ltl_max_observations },
 		{ "ltl_mealy_max_states", &a::set_ltl_mealy_max_states,
@@ -2947,7 +2960,9 @@ result<bool> api<node>::program_set_realizable(
 		// symmetric difference over inputs, compiled to membership bits
 		// that put both polarities of every literal into one game, is
 		// split the same way, as `(a & b') | (a' & b)`, while its parts
-		// are few.
+		// are few (program-set-max-disjuncts). A parameter keeps the
+		// expression whole: the set is nonempty under every value of it
+		// only as a whole, not one intersection for all values.
 		auto decide_part = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
@@ -2959,11 +2974,13 @@ result<bool> api<node>::program_set_realizable(
 			if (!v) return pr;
 			return pr.with_assert_check_value(*v);
 		};
-		if (!compiled.selectors.empty()
+		if ((!compiled.selectors.empty()
 			|| !compiled.memberships.empty())
+			&& program_set_max_disjuncts_param > 1
+			&& program_set_parameters<node>(expr).empty())
 		{
 			auto parts = program_set_intersections<node>(expr,
-				program_set_max_intersections);
+				program_set_max_disjuncts_param);
 			LOG_DEBUG << "Program-set union split into intersections: "
 				<< parts.size();
 			if (parts.size() > 1) {

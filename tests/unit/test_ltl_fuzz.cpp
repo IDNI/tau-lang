@@ -244,8 +244,15 @@ static int tau_decide_realizable(const string& formula_str) {
 static int spot_decide(const string& ltl_formula, const string& ins,
 	const string& outs)
 {
-	// Use timeout to guard against hard instances; suppress stderr noise
-	string cmd = "timeout 30 ltlsynt --formula '" + ltl_formula + "' --ins '"
+	// A hard instance stops after 30 s. macOS has GNU timeout only from
+	// coreutils, and there as gtimeout; with neither, the test's own time
+	// limit bounds the run.
+	static const string bound =
+		::system("command -v timeout > /dev/null 2>&1") == 0 ? "timeout 30 "
+		: ::system("command -v gtimeout > /dev/null 2>&1") == 0
+			? "gtimeout 30 " : "";
+	// stderr is noise here
+	string cmd = bound + "ltlsynt --formula '" + ltl_formula + "' --ins '"
 		+ ins + "' --outs '" + outs + "' 2>/dev/null";
 	FILE* p = popen(cmd.c_str(), "r");
 	if (!p) return -1;
