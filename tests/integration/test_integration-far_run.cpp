@@ -326,6 +326,30 @@ TEST_SUITE("far fixed steps: the run side") {
 		}
 	}
 
+	// A pinned value the tail does not carry (o1[t-1] = 1 forces o1[t] =
+	// 1, o1[t-1] = 0 forces nothing): whether the run side builds the
+	// part or takes the step-by-step build, its runs are the step-by-step
+	// ones, so a certificate that accepts too much shows here.
+	TEST_CASE("a pin the tail does not carry keeps the step-by-step runs") {
+		const char* specs[] = {
+			("always (([t > 0] -> (o1[t-1]:bv[1] = 0 "
+				"|| o1[t]:bv[1] = 1)) && o1[20]:bv[1] = 0)."),
+			("always (([t > 1] -> (o1[t-1]:bv[1] = 0 "
+				"|| o1[t]:bv[1] = 1)) && o1[0]:bv[1] = 1 "
+				"&& o1[20]:bv[1] = 0)."),
+		};
+		for (const char* spec : specs) {
+			CAPTURE(spec);
+			std::vector<std::string> off;
+			{
+				run_hooks h(continuation_schedule_setting::off);
+				off = run_of(spec, 6);
+			}
+			run_hooks h(continuation_schedule_setting::force);
+			CHECK( run_of(spec, 6) == off );
+		}
+	}
+
 	TEST_CASE("shapes out of scope take the step-by-step build") {
 		run_hooks h(continuation_schedule_setting::force);
 		auto pinned = build_far_run<node_t>(always_of("always (o1[t]:bv[1] "
