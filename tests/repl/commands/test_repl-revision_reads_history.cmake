@@ -1,11 +1,15 @@
 #
 # A revision reads the run before it. A specification is anchored at step 0,
-# and an update floats: it holds from the step it takes effect at, and its
-# past operators (`O`, `H`, `S`, `T`) read the steps the run played before
-# that step, as its lookbacks do. A past operator of the running
+# and an update floats: it holds from the step it takes effect at, its step
+# 0. The update reads the steps before only at the fixed positions it names
+# (`i2[-3]`): its lookbacks (`i2[t-1]`) and its past operators (`O`, `H`,
+# `S`, `T`) read no step before its step 0, and its clauses start as those
+# of a specification do at step 0. A past operator of the running
 # specification keeps reading the steps since that specification started.
-# An equation or order comparison that reads a step before step 0, or a
-# sample the run did not keep, is false there; its negation is true. A time
+# The operand of a past operator of the update is asked from its own
+# lookback on, as in a specification. An equation or order comparison of a
+# running part that reads a sample the run did not keep is false there; its
+# negation is true. A time
 # constraint reads the clock of its formula, which for an update counts the
 # step it takes effect at as 0. Every case below runs a data game, whose
 # update is written to `u` at one step and takes effect at the next.
@@ -31,12 +35,13 @@ set(_o1 "(G (o1[t]:bv[1] = i2[t]:bv[1]))")
 set(_o4 "(G (o4[t]:bv[1] = i3[t]:bv[1]))")
 set(_once_i2 "G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))")
 
-# i2 is 1 at step 0, so `O (i2 = 1)` holds at every later step, and the
-# update asks o2 = 1 from step 2 on. Read from step 2 alone, it held o2 at 0.
-revision_reads_history(once_reads_step_before
+# i2 is 1 at step 0 only, before the update takes effect at step 2. `O (i2 =
+# 1)` reads i2 from step 2 on, where it is 0, so o2 stays 0. Read with the
+# steps before step 2, it asked o2 = 1.
+revision_reads_history(once_reads_no_step_before
 	"${_u} && ${_o1}" 4 "F.\\n1\\n${_once_i2}.\\n0\\nF.\\n0\\nF.\\n0\\n"
-	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
-	"o2\\[[0-9]+\\] := 0|no update was performed")
+	"Updated specification[^\n]*\n.*o2\\[2\\] := 0\n.*o2\\[3\\] := 0"
+	"o2\\[[0-9]+\\] := 1|no update was performed")
 
 # Control: i2 is 0 before the update, which reads nothing more from those
 # steps than a run started at step 2 would. o2 follows i2 from step 3.
@@ -44,6 +49,26 @@ revision_reads_history(once_with_nothing_before
 	"${_u} && ${_o1}" 4 "F.\\n0\\n${_once_i2}.\\n0\\nF.\\n0\\nF.\\n1\\n"
 	"o2\\[2\\] := 0\n.*o2\\[3\\] := 1"
 	"no update was performed")
+
+# A lookback of the update reads no step before the update: `o2 = i2[t-1]`
+# starts one step after the update's step 0, as a specification's clause
+# starts at step 1, so o2 is free at step 2, where the run picks 0, and is i2
+# of the step before from step 3 on. Read with the steps before step 2, it
+# asked o2 = 1 at step 2, the value of i2 at step 1.
+revision_reads_history(lookback_reads_no_step_before
+	"${_u} && ${_o1}" 4
+	"F.\\n1\\nG(o2[t]:bv[1] = i2[t-1]:bv[1]).\\n1\\nF.\\n1\\nF.\\n0\\n"
+	"Updated specification[^\n]*\n.*o2\\[2\\] := 0\n.*o2\\[3\\] := 1"
+	"o2\\[2\\] := 1|o2\\[3\\] := 0|no update was performed")
+
+# A fixed position reads the steps before: `i2[-2]` is i2 at step 0, which
+# is 1, so o3 is 1, while `O (i2 = 1)` beside it reads i2 from step 2 on
+# only, and o2 is 0.
+revision_reads_history(fixed_step_beside_own_trace
+	"${_u} && ${_o1}" 4
+	"F.\\n1\\nG(((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)) && ((o3[t]:bv[1] = 1) <-> (i2[-2]:bv[1] = 1))).\\n0\\nF.\\n0\\nF.\\n0\\n"
+	"Updated specification[^\n]*\n.*o2\\[2\\] := 0\n.*o3\\[2\\] := 1\n.*o2\\[3\\] := 0\n.*o3\\[3\\] := 1"
+	"o2\\[[0-9]+\\] := 1|o3\\[[0-9]+\\] := 0|no update was performed")
 
 # The running clause `G (o2 = 1 || !O (F (o3 = 1)))` is kept by the update.
 # o3 is 1 at step 0, so `F (o3 = 1)` held there, `O (F (o3 = 1))` holds at
@@ -66,20 +91,19 @@ revision_reads_history(running_once_kept
 set(_once_until_quiet
 	"G((o2[t]:bv[1] = 1) || !O((i2[t]:bv[1] = 1) && G(i3[t]:bv[1] = 0)))")
 
-# i2 is 1 at step 0 and i3 is 0 at steps 0 and 1: `O psi` holds from step 2
-# on exactly when i3 stays 0 from then on, which no step knows, so o2 is 1
-# while i3 is 0. Started at step 2 the update reads psi only from there on;
-# the game then refused it.
-revision_reads_history(once_left_open_by_steps_before
+# i2 is 1 at step 0 and i3 is 0 at steps 0 and 1. The update reads psi from
+# step 2 on only, where i2 is 0, so `O psi` is false at steps 2 and 3 and
+# leaves o2 free. Read with the steps before step 2, `O psi` held while i3
+# was 0, and asked o2 = 1.
+revision_reads_history(once_over_future_reads_no_step_before
 	"${_u} && ${_o1} && ${_o4}" 4
 	"F.\\n1\\n0\\n${_once_until_quiet}.\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
-	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
-	"o2\\[[0-9]+\\] := 0|no update was performed")
+	"Updated specification[^\n]*\n.*o2\\[2\\] := 0\n.*o2\\[3\\] := 0"
+	"o2\\[[0-9]+\\] := 1|no update was performed")
 
-# i3 is 1 at step 0, so psi held at no step before the update, which then
-# starts as a specification at step 0 does: `G (psi -> G (o2 = 1))`, which
-# leaves o2 free while i2 stays 0, and the revision is made. Started at
-# step 2 with the past operator played as written, the game refused it.
+# i3 is 1 at step 0, which the update does not read either: it starts as a
+# specification at step 0 does, `G (psi -> G (o2 = 1))`, which leaves o2
+# free while i2 stays 0, and the revision is made.
 revision_reads_history(once_settled_by_steps_before
 	"${_u} && ${_o1} && ${_o4}" 4
 	"F.\\n1\\n1\\n${_once_until_quiet}.\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
@@ -88,76 +112,119 @@ revision_reads_history(once_settled_by_steps_before
 
 # A specification that a revision installed reads the steps since the
 # revision. The first update, at step 2, reads `(i3 = 1) S (i2 = 1)` with
-# i2 = 1 at step 0 and i3 = 1 at step 1, so it holds while i3 stays 1. The
-# second update, at step 4, keeps it, and it holds at step 4 too, since i3
-# has been 1 at every step since 1; it fails at step 5, when i3 is 0.
+# i2 = 1 at step 2, so it holds while i3 stays 1. The second update, at step
+# 4, keeps it, and it holds at step 4 too, since i3 has been 1 at every step
+# since 2; it fails at step 5, when i3 is 0.
 revision_reads_history(second_revision_reads_since_first
 	"${_u} && ${_o1} && ${_o4}" 6
-	"F.\\n1\\n0\\nG((o2[t]:bv[1] = 1) <-> ((i3[t]:bv[1] = 1) S (i2[t]:bv[1] = 1))).\\n0\\n1\\nF.\\n0\\n1\\nG(o5[t]:bv[1] = 0).\\n0\\n1\\nF.\\n0\\n1\\nF.\\n0\\n0\\n"
+	"F.\\n0\\n0\\nG((o2[t]:bv[1] = 1) <-> ((i3[t]:bv[1] = 1) S (i2[t]:bv[1] = 1))).\\n0\\n0\\nF.\\n1\\n0\\nG(o5[t]:bv[1] = 0).\\n0\\n1\\nF.\\n0\\n1\\nF.\\n0\\n0\\n"
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o2\\[4\\] := 1\n.*o2\\[5\\] := 0"
 	"no update was performed")
 
 # A value the steps before leave open is read at its own step. The first
-# update, at step 2, finds psi held open at step 0 by i3 = 0 at steps 0 and
-# 1, and asks o2 = 1 while i3 stays 0. i3 is 1 at step 3, which settles psi
-# false at step 0. The second update, at step 5, keeps the clause, which
-# leaves o2 free then. Read at step 5, `G (i3 = 0)` held again, and the
-# clause asked o2 = 1.
+# update, at step 2, finds psi open at step 2, where i2 is 1, and asks o2 = 1
+# while i3 stays 0. i3 is 1 at step 3, which settles psi false at step 2.
+# The second update, at step 5, keeps the clause, reads the steps since the
+# first, and leaves o2 free then. Read at step 5, `G (i3 = 0)` held again,
+# and the clause asked o2 = 1.
 revision_reads_history(open_value_read_at_its_step
 	"${_u} && ${_o1} && ${_o4}" 7
-	"F.\\n1\\n0\\n${_once_until_quiet}.\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n1\\nG(o5[t]:bv[1] = 0).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"F.\\n0\\n0\\n${_once_until_quiet}.\\n0\\n0\\nF.\\n1\\n0\\nF.\\n0\\n1\\nG(o5[t]:bv[1] = 0).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
 	"o2\\[2\\] := 1\n.*o2\\[5\\] := 0\n.*o2\\[6\\] := 0"
 	"o2\\[[56]\\] := 1|no update was performed")
 
 # A lookback in the update: `O ((i2[t-1] = 1) && G (i3 = 0))` holds from
-# step 2 on while i3 stays 0, since i2 is 1 at step 0, so the update is
-# accepted and o2 is 1 at steps 2 to 4. A formula with a lookback keeps its
+# step 3 on while i3 stays 0, since i2 is 1 at step 2, so the update is
+# accepted and o2 is 1 at steps 3 and 4. A formula with a lookback keeps its
 # root always from the identities of rewrite_past_over_future, so the past
 # tester decides it. The formula reads that operator negated, so the system
 # bounds the tester from one side and needs no prediction of i3: the two
 # bounds agree.
 revision_reads_history(lookback_beside_past_over_future
 	"${_u} && ${_o1} && ${_o4}" 5
-	"F.\\n1\\n0\\nG((o2[t]:bv[1] = 1) || !O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0))).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
-	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o2\\[4\\] := 1"
-	"o2\\[[0-9]+\\] := 0|no update was performed|its two bounds differ|no solvable alternative")
+	"F.\\n0\\n0\\nG((o2[t]:bv[1] = 1) || !O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0))).\\n0\\n0\\nF.\\n1\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"o2\\[3\\] := 1\n.*o2\\[4\\] := 1"
+	"o2\\[[34]\\] := 0|no update was performed|its two bounds differ|no solvable alternative")
 
-# `i2[t-1] = 1` is false at step 0, which reads step -1, and its negation
-# `i2[t-1] != 1` is true there, so `O (i2[t-1] != 1)` holds from step 2 on
-# although i2 is 1 at every step. Read from step 2 alone, it held o2 at 0.
-revision_reads_history(not_equal_before_step_0
+# The operand of a past operator of the update is asked from its own
+# lookback on, as in a specification at step 0: `i2[t-1] != 1` is not a
+# witness of `O` at the update's step 0, step 2, which would read step 1,
+# before the update. i2 is 1 at every step, so `O (i2[t-1] != 1)` stays false
+# and o2 is 0 at step 3, where the clause starts. Read with step 1 as a
+# missing step, where `!=` is true, it asked o2 = 1.
+revision_reads_history(not_equal_as_in_a_specification
 	"${_u} && ${_o1}" 4
 	"F.\\n1\\nG((o2[t]:bv[1] = 1) <-> O(i2[t-1]:bv[1] != 1)).\\n1\\nF.\\n1\\nF.\\n1\\n"
-	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
-	"o2\\[[0-9]+\\] := 0|no update was performed")
+	"Updated specification[^\n]*\n.*o2\\[3\\] := 0"
+	"o2\\[3\\] := 1|no update was performed")
 
-# the same for an order: `i2[t-1] < 2` is false at step 0, and its negation
-# `i2[t-1] >= 2` true, although i2 is 0 at every step
-revision_reads_history(order_before_step_0
+# The same formula as a specification: o2 is 0 at every step.
+revision_reads_history(not_equal_in_a_specification
+	"G((o2[t]:bv[1] = 1) <-> O(i2[t-1]:bv[1] != 1))" 3 "1\\n1\\n1\\n"
+	"o2\\[1\\] := 0\n.*o2\\[2\\] := 0"
+	"o2\\[[0-9]+\\] := 1")
+
+# the same for an order: `i2[t-1] >= 2` is no witness at step 2, and i2 is 0
+# at every step, so o2 is 0 at step 3
+revision_reads_history(order_as_in_a_specification
 	"${_u} && (G (o1[t]:bv[8] = i2[t]:bv[8]))" 4
 	"F.\\n0\\nG((o2[t]:bv[1] = 1) <-> O(i2[t-1]:bv[8] >= { 2 }:bv[8])).\\n0\\nF.\\n0\\nF.\\n0\\n"
-	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
-	"o2\\[[0-9]+\\] := 0|no update was performed")
+	"Updated specification[^\n]*\n.*o2\\[3\\] := 0"
+	"o2\\[3\\] := 1|no update was performed")
+
+# `H` asks its operand at every step, so the operand asks nothing at the
+# update's step 0, as at step 0 of a specification: with i2 = 1 at every
+# step, `H (i2[t-1] = 1)` and `H (i2[t-1] != 0)` both hold, and o2 and o3
+# are 1 from step 3, where the clause starts. Read with step 1 as a missing
+# step, where `=` is false, it asked o2 = 0.
+set(_hist "G((o2[t]:bv[1] = 1) <-> H(i2[t-1]:bv[1] = 1)) && G((o3[t]:bv[1] = 1) <-> H(i2[t-1]:bv[1] != 0))")
+revision_reads_history(historically_as_in_a_specification
+	"${_u} && ${_o1}" 5
+	"F.\\n1\\n${_hist}.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\n"
+	"Updated specification[^\n]*\n.*o2\\[3\\] := 1\n.*o3\\[3\\] := 1\n.*o2\\[4\\] := 1\n.*o3\\[4\\] := 1"
+	"o[23]\\[[34]\\] := 0|no update was performed")
+
+# The same formula as a specification: o2 and o3 are 1 from step 1.
+revision_reads_history(historically_in_a_specification
+	"${_hist}" 3 "1\\n1\\n1\\n"
+	"o2\\[1\\] := 1\n.*o3\\[1\\] := 1\n.*o2\\[2\\] := 1\n.*o3\\[2\\] := 1"
+	"o[23]\\[[12]\\] := 0")
+
+# The always statements of the update start together, as those of a
+# specification do: `G (o3 = 1)` reads no past, but waits with
+# `G (o2 = i2[t-1])` for step 3, so o3 is free at the update's step 0, step
+# 2, where the run picks 0.
+set(_together "G(o2[t]:bv[1] = i2[t-1]:bv[1]) && G(o3[t]:bv[1] = 1)")
+revision_reads_history(always_statements_start_together
+	"${_u} && ${_o1}" 4
+	"F.\\n1\\n${_together}.\\n1\\nF.\\n1\\nF.\\n1\\n"
+	"Updated specification[^\n]*\n.*o3\\[2\\] := 0\n.*o3\\[3\\] := 1"
+	"o3\\[3\\] := 0|no update was performed")
+
+# The same formula as a specification: o3 is free at step 0.
+revision_reads_history(always_statements_start_together_in_a_specification
+	"${_together}" 3 "1\\n1\\n1\\n"
+	"o3\\[0\\] := 0\n.*o3\\[1\\] := 1"
+	"o3\\[[12]\\] := 0")
 
 # A time constraint in the update reads its clock, which counts step 2 as 0:
-# step 0 of the run is -2 on it, where `t < 1` holds and i2 is 1, so
-# `O ([t < 1] && (i2 = 1))` holds from step 2 on. Read from step 2 alone, it
-# held o2 at 0.
+# `t < 1` holds at step 2, where i2 is 1, so `O ([t < 1] && (i2 = 1))` holds
+# from step 2 on. Read on the run's clock, it held o2 at 0.
 revision_reads_history(time_constraint_on_update_clock
 	"${_u} && ${_o1}" 4
-	"F.\\n1\\nG((o2[t]:bv[1] = 1) <-> O([t < 1] && (i2[t]:bv[1] = 1))).\\n0\\nF.\\n0\\nF.\\n0\\n"
+	"F.\\n0\\nG((o2[t]:bv[1] = 1) <-> O([t < 1] && (i2[t]:bv[1] = 1))).\\n0\\nF.\\n1\\nF.\\n0\\n"
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
 	"o2\\[[0-9]+\\] := 0|no update was performed")
 
-# i9 is new to the run, which kept no sample of it before step 2: `i9 = 0`
-# is false at steps 0 and 1, and `i9 != 0` true, so `O (i9 != 0)` holds from
-# step 2 on although i9 is 0 at every step. Read from step 2 alone, it held
-# o2 at 0.
+# i9 is new to the run, which kept no sample of it before step 2; the update
+# reads it from step 2 on only, where it is 0, so `O (i9 != 0)` is false and
+# o2 is 0. Read with the steps before step 2, where `i9 != 0` is true, it
+# asked o2 = 1.
 revision_reads_history(stream_new_to_run
 	"${_u} && ${_o1}" 4
 	"F.\\n0\\nG(((o2[t]:bv[1] = 1) <-> O(i9[t]:bv[1] != 0)) && (o3[t]:bv[1] = i9[t]:bv[1])).\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
-	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
-	"o2\\[[0-9]+\\] := 0|no update was performed")
+	"Updated specification[^\n]*\n.*o2\\[2\\] := 0\n.*o2\\[3\\] := 0"
+	"o2\\[[0-9]+\\] := 1|no update was performed")
 
 # A fixed position in an update counts from the step it takes effect at:
 # at step 4, i2[-3] is i2 at step 1, which is 1. The running specification

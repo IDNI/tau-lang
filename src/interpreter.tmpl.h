@@ -5822,15 +5822,130 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	return normalizer<node>(rewriter::replace<node>(shifted, memory));
 }
 
+// ── The trace of an update ───────────────────────────────────────────────────
+//
+// An update floats: its step 0 is the step it takes effect at, and it reads
+// the run before that step only at the fixed positions it names (`x[-k]`,
+// prepare_update_at_time_point). Its relative reads (`x[t-k]`) and its past
+// operators read no step before its step 0, where they are outside its
+// trace. The data game plays the update beside the running specification,
+// whose lookbacks read the values the run played, so the update's own trace
+// is written into it with time constraints on its clock:
+// - the operand of a past operator, which is read at earlier steps than
+//   its clause starts at, is asked from its own deepest lookback k on, as
+//   in a specification (guard_past, the guard the `explicit` command
+//   writes): `[t > k-1] -> x` where the operator asks it at every step
+//   (left of `S`, right of `T`, under `H`), `[t > k-1] && x` where at some
+//   step (right of `S`, left of `T`, under `O`);
+// - a clause starts at its deepest lookback, and its always statements at
+//   the deepest lookback of them all, as at step 0 of a specification
+//   (README "Lookback initialization", and the starts the `explicit`
+//   command writes): `G b` becomes `G ([t < k] || b)`, a conjunct with no
+//   future operator is an always statement, `F b` becomes
+//   `F ([t >= k] && b)`, and another clause `C` is asked at step k,
+//   `F ([t = k] && C)`. The clauses are the operands of the top-level
+//   conjunctions and parentheses; each alternative of a disjunction with a
+//   future operator is started on its own. A clause that reads no relative
+//   stream is kept.
+// A formula with no relative read before the current step is returned as it
+// is.
+template <NodeType node>
+static tref update_on_its_own_trace(tref fm) {
+	using tau = tree<node>;
+	auto relative = [](tref v) {
+		return !is_io_initial<node>(v)
+			&& !is_program_set_stream(get_var_name<node>(v));
+	};
+	// the deepest step before the current one that @p n reads relatively
+	auto lookback = [&](tref n) {
+		int_t k = 0;
+		for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>))
+			if (relative(v)) k = std::max(k, get_io_var_shift<node>(v));
+		return k;
+	};
+	if (lookback(fm) == 0) return fm;
+	const std::string tv = relative_time_variable<node>(fm);
+	auto num = [](int_t k) {
+		return tau::get_num(static_cast<uint64_t>(k)); };
+	auto from = [&](int_t k) {
+		return tau::build_wff_ctn_gteq(tau::get(tau::ctnvar, tv), num(k)); };
+	auto before = [&](int_t k) {
+		return tau::build_wff_ctn_lt(tau::get(tau::ctnvar, tv), num(k)); };
+	auto at = [&](int_t k) {
+		return tau::build_wff_ctn_eq(tau::get(tau::ctnvar, tv), num(k)); };
+	// the operands of the past operators of @p n, each asked from its own
+	// deepest lookback on
+	auto guard_operands = [](tref n) {
+		return early_time_detail::guard_past<node>(n); };
+	auto has_future = [](tref n) {
+		return tau::get(n).find_top(is_future_temporal_quantifier<node>)
+			!= nullptr;
+	};
+	auto is_always = [&](tref c) {
+		return tau::get(c).child_is(tau::wff_always) || !has_future(c);
+	};
+	auto reads_relative = [&](tref c) {
+		return std::ranges::any_of(tau::get(c).select_top(
+			is_child<node, tau::io_var>), relative);
+	};
+	std::function<tref(tref)> start = [&](tref n) -> tref {
+		trefs clauses;
+		std::function<void(tref)> split = [&](tref x) {
+			const auto& t = tau::get(x);
+			if (t.child_is(tau::wff_and)) {
+				split(t[0].first());
+				split(t[0].second());
+			} else if (t.child_is(tau::wff_parenthesis)) split(t[0].first());
+			else clauses.push_back(x);
+		};
+		split(n);
+		auto alternatives = [&](tref c) {
+			return tau::get(c).child_is(tau::wff_or) && has_future(c);
+		};
+		int_t always_start = 0;
+		for (tref c : clauses)
+			if (!alternatives(c) && is_always(c))
+				always_start = std::max(always_start, lookback(c));
+		subtree_map<node, tref> started;
+		for (tref c : clauses) {
+			const auto& t = tau::get(c);
+			const int_t k = lookback(c);
+			tref out = c;
+			if (alternatives(c))
+				out = tau::build_wff_or(start(t[0].first()),
+					start(t[0].second()));
+			else if (!reads_relative(c)) continue;
+			else if (t.child_is(tau::wff_always) || is_always(c)) {
+				tref body = guard_operands(t.child_is(tau::wff_always)
+					? t[0].first() : c);
+				out = tau::build_wff_always(always_start == 0 ? body
+					: tau::build_wff_or(before(always_start), body));
+			} else if (t.child_is(tau::wff_sometimes)) {
+				tref body = guard_operands(t[0].first());
+				out = tau::build_wff_sometimes(k == 0 ? body
+					: tau::build_wff_and(from(k), body));
+			} else {
+				tref body = guard_operands(c);
+				out = k == 0 ? body : tau::build_wff_sometimes(
+					tau::build_wff_and(at(k), body));
+			}
+			if (out != c) started.emplace(c, out);
+		}
+		return started.empty() ? n : rewriter::replace<node>(n, started);
+	};
+	return start(fm);
+}
+
 // ── The run a revision reads ─────────────────────────────────────────────────
 //
-// A specification is anchored at step 0. An update floats: it holds from the
-// step k it takes effect at, and a past operator in it reads the steps the
-// run played before k, as its lookbacks do. The game of a revision starts at
-// k, where its testers would read no step before, so fold_run_history reads
-// those steps into the formula. `φ S ψ` holds at a step t >= k when ψ held at
-// a step j <= t and φ at every step after j; with h the value of `φ S ψ` at
-// k-1,
+// A specification is anchored at step 0, and a past operator of the running
+// specification reads the steps the run played since it started. An update
+// floats: it holds from the step k it takes effect at, and reads no step
+// before k (update_on_its_own_trace). The game of a revision starts at k,
+// where its testers would read no step before, so fold_run_history reads the
+// steps before k into the running parts. `φ S ψ` holds at a step t >= k when
+// ψ held at a step j <= t and φ at every step after j; with h the value of
+// `φ S ψ` at k-1,
 //   φ S ψ  =  (φ S ψ from k)  ||  (h && (H φ from k))
 //   φ T ψ  =  (φ T ψ from k)  &&  (h || (O φ from k))
 // where an operator "from k" reads no step before k, as the game plays it.
@@ -6629,14 +6744,17 @@ result<typename interpreter<node>::update_plan>
 		update = read_chosen_constants_deep<node>(update, chosen);
 		report_read_constants<node>(r, read);
 	}
-	TAU_TRY(tref shifted_update, prepare_update_at_time_point(update));
+	// The update reads the run before the step it takes effect at only at
+	// the fixed positions it names: its relative reads and its past
+	// operators read no step before (update_on_its_own_trace).
+	TAU_TRY(tref shifted_update, prepare_update_at_time_point(
+		update_on_its_own_trace<node>(update)));
 	if (!shifted_update) return r;
-	// The revision reads the run before it (fold_run_history): the update
-	// the steps from 0, and a running part the steps since it started. Each
-	// reads its time constraints on the run's clock: a running part's
-	// count from step 0 (a revision keeps them there), and the update's
-	// were moved there from the step it takes effect at
-	// (prepare_update_at_time_point).
+	// The revision reads the run before it (fold_run_history): a running
+	// part reads the steps since it started, its time constraints counting
+	// from step 0 (a revision keeps them there). The update reads none of
+	// them; its time constraints were moved onto the run's clock from the
+	// step it takes effect at (prepare_update_at_time_point).
 	{
 		// the past operators of the running parts, carried to the step
 		// just played, read no step the run dropped (read_history)
@@ -6654,19 +6772,12 @@ result<typename interpreter<node>::update_plan>
 		trefs parts;
 		for (const auto& [fm, anchor] : started)
 			if (tref p = read(fm, anchor)) parts.push_back(p);
-		tref read_update = read(shifted_update, 0);
 		if (unread) {
 			r.warning("the revision cannot read the steps of the run "
 				"before it; no update was performed");
 			return r;
 		}
 		if (!started.empty()) running_spec = build_wff_and<node>(parts);
-		if (read_update != shifted_update) {
-			TAU_TRY(read_update, normalizer<node>(read_update));
-			LOG_DEBUG << "Update read with the steps before it: "
-				<< LOG_FM(read_update);
-			shifted_update = read_update;
-		}
 	}
 	// What the revision decides now reads no step before this one
 	// through a past operator, so it is decided as a specification is at

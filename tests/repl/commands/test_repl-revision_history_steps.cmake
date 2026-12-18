@@ -6,9 +6,8 @@
 # older than the steps the run keeps, the update reads a value the run does
 # not have, and no update is performed. The run carries the past operators of
 # its running specification forward step by step, so a revision reads them
-# whatever steps the run dropped. A past operator of the update reads a step
-# the run dropped as unknown: when its value depends on that step, no update
-# is performed, and the revision says so.
+# whatever steps the run dropped. A past operator of the update reads no step
+# before the update, so the steps the run dropped never matter to it.
 #
 
 include(add_repl_test)
@@ -71,32 +70,31 @@ revision_history_steps(default_beyond "" 34 33
 revision_history_steps(default_unlimited "set revision-history-steps 0\\n" 34 33
 	"${_kept}2 \\}" "no update was performed")
 
-# The data game reads the steps before an update into its past operators:
-# `O (i2 = 1)` written at step 3 reads i2 at steps 0 to 3. With 4 steps kept
-# it reads them, i2 was 1 at step 0, and o2 is 1 from step 4 on. With 2 steps
-# kept, step 0 is gone and steps 2 and 3 leave the value open: the revision
-# says so, and no update is performed.
+# A past operator of an update reads no step before the update: `O (i2 = 1)`
+# written at step 3 reads i2 from step 4 on, where it is 0, and o2 is 0,
+# however many steps the run keeps. i2 was 1 at step 0 only. With 2 steps
+# kept, step 0 is gone; the revision does not read it, and is made.
 set(_u "(G (u[t] = i1[t]))")
 set(_o1 "(G (o1[t]:bv[1] = i2[t]:bv[1]))")
 set(_once_i2 "G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))")
 set(_once_inputs "F.\\n1\\nF.\\n0\\nF.\\n0\\n${_once_i2}.\\n0\\nF.\\n0\\nF.\\n0\\n")
 add_multiline_repl_test(revision_history_steps-once_within
-	"o2\\[4\\] := 1\n.*o2\\[5\\] := 1"
+	"Updated specification[^\n]*\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0"
 	STDIN "set revision-history-steps 4\\nrun 6 steps ${_u} && ${_o1}.\\n${_once_inputs}q\\nq\\n"
-	FAIL_REGEX "o2\\[[0-9]+\\] := 0|no update was performed|Error"
+	FAIL_REGEX "o2\\[[0-9]+\\] := 1|no update was performed|Error"
 	REQUIRES ltlsynt bv)
 add_multiline_repl_test(revision_history_steps-once_beyond
-	"the revision reads step 0, before step 2, the oldest the run keeps[^\n]*\n.*no update was performed"
+	"Updated specification[^\n]*\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0"
 	STDIN "set revision-history-steps 2\\nrun 6 steps ${_u} && ${_o1}.\\n${_once_inputs}q\\nq\\n"
-	FAIL_REGEX "Updated specification|Error"
+	FAIL_REGEX "o2\\[[0-9]+\\] := 1|revision reads step|no update was performed|Error"
 	REQUIRES ltlsynt bv)
 
-# With 2 steps kept, i2 = 1 at step 2, which the run keeps, settles `O (i2 =
-# 1)` whatever i2 was at steps 0 and 1: the update is performed.
+# With 2 steps kept, i2 = 1 at step 2, which the run keeps but which is
+# before the update: `O (i2 = 1)` does not read it, and o2 is 0.
 add_multiline_repl_test(revision_history_steps-once_settled
-	"o2\\[4\\] := 1\n.*o2\\[5\\] := 1"
+	"Updated specification[^\n]*\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0"
 	STDIN "set revision-history-steps 2\\nrun 6 steps ${_u} && ${_o1}.\\nF.\\n0\\nF.\\n0\\nF.\\n1\\n${_once_i2}.\\n0\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
-	FAIL_REGEX "o2\\[[4-5]\\] := 0|no update was performed|revision reads step|Error"
+	FAIL_REGEX "o2\\[[4-5]\\] := 1|no update was performed|revision reads step|Error"
 	REQUIRES ltlsynt bv)
 
 # A past operator of the running specification is carried forward with the
