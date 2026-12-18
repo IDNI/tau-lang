@@ -643,6 +643,15 @@ add_multiline_repl_test(interpreter_paths-safety_revision_restarts_its_lookback
 add_multiline_repl_test(interpreter_paths-safety_revision_restarts_a_kept_lookback_of_two
 	"Updated specification[^\n]*\n.*(o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 0\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 1\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 1\n.*o4\\[8\\] := 1\n|o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 1\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 1\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 0\n.*o4\\[8\\] := 1\n|o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 0\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 0\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 1\n.*o4\\[8\\] := 1\n|o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 1\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 0\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 0\n.*o4\\[8\\] := 1\n)"
 	STDIN "run 9 steps always ([t > 1] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-2]:bv[1])) .\\nF .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n")
+# Control: an update the running specification already implies revises
+# nothing, so nothing restarts (README, pointwise revision details). Written
+# at step 2, the clause o1[t] != o1[t-1] under [t > 0] reads [t > 3] on the
+# run's clock, which the running clause implies: the specification stays as
+# it is and o1 alternates on at step 3, where a restart would leave it free.
+add_multiline_repl_test(interpreter_paths-implied_update_keeps_the_lookback_running
+	"Updated specification[^\n]*\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
+	STDIN "run 6 steps always (u[t] = i1[t]) && always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) .\\nF .\\nF .\\nalways ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) .\\nF .\\nF .\\nF .\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Updated specification[^\n]*\\[t <= 3\\]|o1\\[3\\] := 0")
 # A part the update brings that reads no step before its own holds from the
 # step the update takes effect at, also beside a part of the same update
 # clause that looks back (README, pointwise revision details): written at

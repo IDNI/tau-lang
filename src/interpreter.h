@@ -1331,6 +1331,11 @@ private:
 		/// started as a safety formula, starts at in its initial state
 		/// (0 for any other plan); update() keeps it in strategy_start_.
 		int_t strategy_start = 0;
+		/// Set by a safety plan that keeps every part of the running
+		/// specification as it was and adds none: an update the
+		/// specification already implies. The run then goes on as it
+		/// did, with no restart of its lookback (update()).
+		bool keeps_run = false;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
