@@ -566,9 +566,11 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 # (i2 = i3 = 1) the first one has no solution, and the middle one,
 # o2 >= i2 as written, would play o2[8] = 1, after which no alternative
 # solves at step 9. The step keeps the last alternative playable, so it
-# plays o2[8] = 0 and the run goes on.
+# plays o2[8] = 0 and the run goes on. The printed update ends with the
+# third alternative, an always over one comparison, printed without
+# parentheses.
 add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
-	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0\\)\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
+	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
 	STDIN "run 10 steps G([t > 0] -> (u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1])).\\nF.\\nalways ((i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nF.\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nT.\\nT.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[8\\] := T|no solvable alternative|No solution found")
 
