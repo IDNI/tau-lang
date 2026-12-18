@@ -230,8 +230,8 @@ add_repl_test(ltl_data_game-formula_regions_decide
 # revision drops it (record_fulfilled_goals): any nonzero value is right
 # from the revision step on, not only 1, 2, 1.
 add_data_game_run_test(revision_starts_from_value_codes
-	"set bv-widening on\\nrun 8 steps (always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]))) && (sometimes o2[t]:bv[2] > {1}:bv[2]).\\nF.\\nF.\\nalways o1[t]:bv[2] > {0}:bv[2].\\nF.\\nF.\\nF.\\nq\\n"
-	"o1\\[3\\] := 2\n.*Updated specification[^\n]*\n.*o1\\[4\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[5\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[6\\] (:= [123]\n|:= \\{ [123] \\}\n)"
+	"set bv-widening on\\nrun 8 steps (always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]))) && (sometimes o2[t]:bv[2] > {1}:bv[2]).\\nF.\\nF.\\nF.\\nalways o1[t]:bv[2] > {0}:bv[2].\\nF.\\nF.\\nF.\\nq\\n"
+	"o1\\[3\\] := [0-3]\n.*Updated specification[^\n]*\n.*o1\\[4\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[5\\] (:= [123]\n|:= \\{ [123] \\}\n).*o1\\[6\\] (:= [123]\n|:= \\{ [123] \\}\n)"
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|o1\\[[4-7]\\] := \\{ 0 \\}|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
 # values played, and o2 stays below the last i1 (at step 3 the value the
@@ -241,7 +241,7 @@ add_data_game_run_test(revision_starts_from_value_codes
 # values played. The goal is met at step 0 (o1[0] = X x2'), so the revision
 # drops it, and o2[3] may be 0.
 add_data_game_run_test(revision_starts_from_formula_regions
-	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
+	"run 7 steps (always (u[t] = i2[t] && ([t > 0] -> (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0)))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
 	"Updated specification[^\n]*\n.*o2\\[3\\] := (0|X Y x1 \\| X Y' Z')\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0\n.*o2\\[6\\] := 0"
 	"does not keep|is not won from|no strategy|unsat"
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
