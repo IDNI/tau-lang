@@ -2329,10 +2329,12 @@ result<tref> always_to_unbounded_continuation(tref fm,
 // numbers from both (the highest fixed position, the lookback) when U is
 // anchored at the step the search starts at and keeps a relevant variable at
 // its deepest shift, and a relevant variable is at the last position of X:
-// each is checked here on the small U (relevant: U does not imply its
-// universal closure over the variable), and a part that fails a check takes
-// the step-by-step build. The walk keeps the state of X's conjuncts at every
-// step from s on: a warm-up step t of the part then asks U, the fixed
+// each is checked here on the small U and the fixed conjuncts (relevant: U
+// does not imply its universal closure over the variable; at the last
+// position: fixed there by a fixed conjunct, by U, or by U keeping a value
+// a fixed conjunct pins at s - 1 or later), and a part that fails a check
+// takes the step-by-step build. The walk keeps the state of X's conjuncts at
+// every step from s on: a warm-up step t of the part then asks U, the fixed
 // conjuncts of X from t up to max(t, s), and the walk state at max(t, s),
 // which has the same solutions as X under the values the run played.
 // ---------------------------------------------------------------------------
@@ -2632,6 +2634,81 @@ far_build<node> build_far_run(tref clause, const int_t start_time,
 			if (auto d = far_determined<node>(psi_c, v, ss); d && *d) {
 				hip_ok = true;
 				relevant.push_back(v);
+				break;
+			}
+		}
+	}
+	// Or a stream that a fixed conjunct over it alone pins at a step e with
+	// e + 1 >= s to a value the tail keeps from one step to the next: the
+	// instances of U from e + 1 to P carry the value to P, so X fixes x[P],
+	// which the instance of U at P names. The flag of a time constraint
+	// such as the guard of G([t > 0] -> o1[t] = o1[t-1]) is one: its last
+	// initial value is the one its rule keeps, while the tail alone fixes
+	// neither the flag nor o1 at its own step.
+	if (!hip_ok) {
+		// the last position each stream is pinned at alone, from s - 1 on
+		std::map<std::string, std::pair<int_t, trefs>> pins;
+		for (const auto& [q, cs] : fixed_at) {
+			if (int64_t{ q } + 1 < int64_t{ s }) continue;
+			for (tref c : cs) {
+				const trefs cv = tau::get(c).select_top(
+					is_child<node, tau::io_var>);
+				if (cv.empty() || std::any_of(cv.begin(), cv.end(),
+					[&cv](tref v) { return v != cv[0]; })) continue;
+				auto& pin = pins[get_var_name<node>(cv[0])];
+				if (pin.second.empty() || pin.first < q)
+					pin = { q, trefs{} };
+				pin.second.push_back(c);
+			}
+		}
+		auto value_is = [](tref x, bool one) {
+			const tref b = tau::get(tau::bf, x);
+			return tau::build_bf_eq_0(one ? tau::build_bf_neg(b) : b);
+		};
+		auto unsat = [](tref f) {
+			auto sat = is_non_temp_nso_satisfiable<node>(f);
+			return sat.has_value() && !sat.value();
+		};
+		for (const auto& [name, pin] : pins) {
+			if (hip_ok) break;
+			const int_t e = pin.first;
+			tref xs = nullptr, xp = nullptr;
+			for (tref v : pc_io) {
+				if (!is_io_initial<node>(v)
+					|| get_var_name<node>(v) != name) continue;
+				const int_t tp = get_io_time_point<node>(v);
+				if (tp == ss) xs = v;
+				else if (tp == ss - 1) xp = v;
+			}
+			if (!xs) continue;
+			const tref xe = tau::get(pin.second[0]).select_top(
+				is_child<node, tau::io_var>)[0];
+			// one stream: x at e, at the step before and at the step of U
+			const size_t ty = tau::get(xs).get_ba_type();
+			if (tau::get(xe).get_ba_type() != ty
+				|| (xp && tau::get(xp).get_ba_type() != ty)) continue;
+			// the instance of U after e reads the pinned position itself
+			if (xp && e < P) {
+				auto inst = fm_at_time_point<node>(U, U_io, e + 1);
+				if (!inst.has_value()) continue;
+				const trefs iv = tau::get(inst.value()).select_top(
+					is_child<node, tau::io_var>);
+				if (std::find(iv.begin(), iv.end(), xe) == iv.end())
+					continue;
+			}
+			tref pinned = tau::_T();
+			for (tref c : pin.second)
+				pinned = tau::build_wff_and(pinned, c);
+			for (bool one : { false, true }) {
+				if (!unsat(tau::build_wff_and(pinned,
+					tau::build_wff_neg(value_is(xe, one))))) continue;
+				tref kept = tau::build_wff_and(psi_c,
+					tau::build_wff_neg(value_is(xs, one)));
+				if (xp) kept = tau::build_wff_and(kept,
+					value_is(xp, one));
+				if (!unsat(kept)) continue;
+				hip_ok = true;
+				relevant.push_back(xs);
 				break;
 			}
 		}
