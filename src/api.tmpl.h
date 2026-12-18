@@ -4031,9 +4031,14 @@ result<bool> check_spec_time(tref input) {
 			};
 			joined = post_order<node>(joined).apply_unique(type_argument);
 			TAU_TRY(auto defs, tau_lang::get_nso_rr<node>(joined));
-			TAU_TRY(fm, nso_rr_apply<node>(defs));
-			if (!fm || has_ctl_star_operators<node>(fm))
-				return r.with_value(true);
+			// A recursion whose expansion grows without end with
+			// nothing folded: its call is read as written, an atom,
+			// as the scoping check reads it (expand_calls_for_check).
+			if (!calls_recur_growing<node>(defs)) {
+				TAU_TRY(fm, nso_rr_apply<node>(defs));
+				if (!fm || has_ctl_star_operators<node>(fm))
+					return r.with_value(true);
+			}
 		}
 	}
 	const tref read = tau::get(fm).find_top_until([](tref n) {
