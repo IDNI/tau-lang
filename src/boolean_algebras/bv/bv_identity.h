@@ -8,6 +8,7 @@
 #include <bit>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -22,9 +23,15 @@ using K = cvc5::Kind;
 // A point indexes a mixed forward difference at zero. The indices are
 // downward closed, so evaluations on this same set suffice.
 struct Trial {
-	static constexpr unsigned variables = 8, slots = 256, points = 256;
-	static constexpr unsigned max_depth = 64;
-	static constexpr unsigned budget = 16384;
+	using Word = uint64_t;
+	static constexpr unsigned word_bits = std::numeric_limits<Word>::digits;
+	// Keep each point in one word and admit the complete square-free grid.
+	static constexpr unsigned variables = sizeof(Word);
+	static constexpr unsigned points = 1u << variables;
+	// Allow a word_bits-factor falling product, including a common addend.
+	static constexpr unsigned slots = 4 * word_bits, max_depth = word_bits;
+	// One full grid at one instruction per bit, also charged for pair sums.
+	static constexpr unsigned budget = points * word_bits;
 	using Point = std::array<uint8_t, variables>;
 	using Grid = std::set<Point>;
 	struct Op {
@@ -174,7 +181,6 @@ struct Trial {
 		return grid.size() <= points;
 	}
 
-	using Word = uint64_t;
 	using Row = std::array<Word, variables>;
 
 	// constant + linear.x + a polynomial in previously recorded rows.
@@ -313,70 +319,7 @@ struct Trial {
 		return true;
 	}
 
-	using Polynomial = std::vector<Word>;
-
-	Word word_mask() const { return ~Word(0) >> (64 - width); }
-
-	// In the binomial basis, multiplying by t sends b[j] to
-	// j * (b[j] + b[j-1]). Horner steps consume the monomials in place.
-	std::optional<bool> newton(Polynomial& p, size_t remaining) const {
-		const auto n = p.size();
-		for (size_t first = n - 1; first > 0; --first) {
-			if (n - first > remaining || Clock::now() >= deadline) return std::nullopt;
-			remaining -= n - first;
-			for (size_t j = first; j < n; ++j)
-				p[j] = (j - first + 1) * (p[j] + (j + 1 < n ? p[j + 1] : 0));
-		}
-		const Word mask = word_mask();
-		return std::any_of(p.begin(), p.end(), [mask](Word c) { return (c & mask) != 0; });
-	}
-
-	static void add_coefficients(Polynomial& a, const Polynomial& b, bool subtract) {
-		const Word sign = subtract ? Word(0) - 1 : 1;
-		if (a.size() < b.size()) a.resize(b.size());
-		for (size_t i = 0; i < b.size(); ++i) a[i] += sign * b[i];
-	}
-
-	static bool convolve(Polynomial& a, const Polynomial& b, size_t& remaining) {
-		auto pairs = a.size() * b.size();
-		if (pairs > remaining) return false;
-		remaining -= pairs;
-		Polynomial product(a.size() + b.size() - 1);
-		for (size_t i = 0; i < a.size(); ++i)
-			for (size_t j = 0; j < b.size(); ++j)
-				product[i + j] += a[i] * b[j];
-		a.swap(product);
-		return true;
-	}
-
-	std::optional<bool> univariate(size_t variable) const {
-		std::vector<Polynomial> stack;
-		// Charge coefficient pairs and Newton entries separately from grid work.
-		size_t remaining = budget;
-		for (const auto& op : program) {
-			if (Clock::now() >= deadline) return std::nullopt;
-			if (op.kind == K::CONSTANT) {
-				stack.push_back(op.a == variable ? Polynomial{0, 1} : Polynomial{0});
-				continue;
-			}
-			if (op.kind == K::CONST_BITVECTOR) {
-				stack.push_back({op.value});
-				continue;
-			}
-			if (op.kind == K::BITVECTOR_NEG) {
-				for (auto& c : stack.back()) c = 0 - c;
-				continue;
-			}
-			auto& a = stack[stack.size() - 2];
-			auto& b = stack.back();
-			if (op.kind == K::BITVECTOR_MULT) {
-				if (!convolve(a, b, remaining)) return std::nullopt;
-			} else add_coefficients(a, b, op.kind == K::BITVECTOR_SUB);
-			stack.pop_back();
-		}
-		add_coefficients(stack.front(), stack.back(), true);
-		return newton(stack.front(), remaining);
-	}
+	Word word_mask() const { return ~Word(0) >> (word_bits - width); }
 
 	std::optional<bool> project(size_t left) const {
 		std::vector<Row> rows;
@@ -387,16 +330,14 @@ struct Trial {
 		if (!reduce(rows, bits, axes)) return std::nullopt;
 		const auto cap = std::min(size_t(points), size_t(budget) / program.size());
 		Point x{};
-		// Size the grid before spending any of the evaluation budget.
+		// On a single axis walk stops before 66, since 66! has 64
+		// factors of two. Only larger grids need a separate work cap.
 		size_t count = 0;
 		auto admit = [&](const Point&) {
 			return ++count <= cap && Clock::now() < deadline;
 		};
-		if (!walk(axes, 0, degree, bits, x, admit)) {
-			// With one pivot every observable value is attained on this axis.
-			if (axes.size() == 1) return univariate(axes.front().variable);
+		if (axes.size() > 1 && !walk(axes, 0, degree, bits, x, admit))
 			return std::nullopt;
-		}
 		std::optional<bool> answer = false;
 		auto evaluate = [&](const Point& p) {
 			if (Clock::now() >= deadline) answer = std::nullopt;
@@ -410,7 +351,7 @@ struct Trial {
 	std::optional<bool> different(const T& a, const T& b) {
 		if (!a.getSort().isBitVector()) return std::nullopt;
 		width = a.getSort().getBitVectorSize();
-		if (!width || width > 64) return std::nullopt;
+		if (!width || width > word_bits) return std::nullopt;
 		if (!emit(a)) return std::nullopt;
 		const auto left = program.size() - 1;
 		if (!emit(b)) return std::nullopt;

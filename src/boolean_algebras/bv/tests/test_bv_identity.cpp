@@ -256,7 +256,7 @@ TEST_SUITE("Polynomial disequalities") {
 		}
 	}
 
-	TEST_CASE("symbolic products still respect the work limit") {
+	TEST_CASE("one axis fits through the last program slot") {
 		using trial = idni::tau_lang::bv_identity::Trial;
 		cvc5::TermManager tm;
 		auto x = tm.mkConst(tm.mkBitVectorSort(64), "x");
@@ -268,9 +268,23 @@ TEST_SUITE("Polynomial disequalities") {
 		};
 		auto neg = tm.mkTerm(Kind::BITVECTOR_NEG, {power(32)});
 		CHECK(check(power(64), tm.mkTerm(Kind::BITVECTOR_MULT, {neg, neg})) == false);
-		// Both expressions fill the program. The second needs more coefficient
-		// products than the budget allows, even before conversion to differences.
-		CHECK_FALSE(check(power(trial::slots / 2), tm.mkBitVector(64, 0)).has_value());
+		// n loads, n-1 multiplications and the right hand zero fill the
+		// program. The value at x = 1 already refutes the identity.
+		auto zero = tm.mkBitVector(64, 0);
+		CHECK(check(power(trial::slots / 2), zero) == true);
+		CHECK_FALSE(check(power(trial::slots / 2 + 1), zero).has_value());
+
+		// x(x+y)^9 needs 66 projected points or 65 support points.
+		// Pad to a full program so the multi-axis allowance fits only 64.
+		auto y = tm.mkConst(x.getSort(), "y");
+		std::vector<Term> factors(9, tm.mkTerm(Kind::BITVECTOR_ADD, {x, y}));
+		factors.push_back(x);
+		auto p = tm.mkTerm(Kind::BITVECTOR_MULT, factors);
+		// Nine additions with two loads each, one x, nine products and zero.
+		constexpr size_t used = 9 * 3 + 1 + 9 + 1;
+		std::vector<Term> sum{p};
+		sum.resize(1 + (trial::slots - used) / 2, zero);
+		CHECK_FALSE(check(tm.mkTerm(Kind::BITVECTOR_ADD, sum), zero).has_value());
 	}
 }
 } // namespace

@@ -35,7 +35,7 @@ Write the word width as w. If D = 2^k Q in the integer polynomial ring, with 0 �
 
 Let P be the sum of eight 64-bit words. In `2^63 (P^4 − P) = 0` only parity matters. The unpruned degree bound gives 495 points. The support rule above retains 1+8+28+56+70 = 163 square-free indices. But only P matters, and every P is attained with seven inputs fixed to zero. This leaves two points, P=0 and P=1. With factor 2^62 the remaining precision is two bits. Four points survive, and the third, P=2, refutes the equality.
 
-The checker first sizes the projected grid. If it is too large and only one axis remains, it tries the coefficient test below. The support grid remains available when projection cannot decide the question. Neither grid spends the evaluation budget before its size is known.
+With two or more independent axes, the checker sizes the projected grid before evaluating it. If projection cannot settle the question within its limits, the support grid is still available. With at most one axis the factorial bound below already limits the entire walk.
 
 1. **Collect the observations.** Each stack entry is a constant, a linear form in the original symbols and a remainder polynomial in rows already collected. Keep a degree bound and a lower bound on the factors of two in every remainder coefficient. Sums combine the affine parts and take the minimum of the remainder bounds. A scalar multiplies all parts. At a nonlinear product, write each nonzero linear form as 2^s times a primitive row, record that row and take the minimum of s, the constant's valuation and the remainder bound. Add the two operand bounds and put the product in the remainder. Apply the same minimum to the final difference. Induction gives D(x) = 2^k F(Ax) modulo 2^w, with total degree at most d. At k=w the function is zero.
 2. **Eliminate dependent columns.** Work modulo 2^r with r=w−k. Pick a pivot of least valuation g among the remaining columns. In its row, clear each other remaining entry by subtracting a multiple of the pivot column. Divide both entries by 2^g before inverting the odd pivot part modulo 2^(r−g). These column operations are invertible. The pivot column is divisible throughout by 2^g. Previously cleared rows stay clear. Stop when all remaining entries vanish. A parity-only rank test would lose information. For example, (x+2y)^2 can differ from x^2 modulo 16.
@@ -44,30 +44,29 @@ The checker first sizes the projected grid. If it is too large and only one axis
 
 The projection pass records at most two rows per nonlinear multiplication and one for the final difference. It chooses at most one pivot per symbol. The extra matrix work is bounded by the number of program slots times the square of the symbol count. Independent variables can pay this cost and still need the support grid.
 
-## When one axis exceeds the budget
+## A single axis needs at most 66 points
 
-With a single pivot i, each other column of A is a multiple of column i modulo 2^r. Thus every value of Ax is attained with just xᵢ varying. Set xᵢ = t and all other symbols to zero. The resulting univariate difference has exactly the same range modulo 2^w as D. A second surviving pivot would invalidate this reduction.
+With one pivot i every other column of A is a multiple of column i modulo 2^r. Every value of Ax can therefore be reached by varying xᵢ alone, even when several symbols occur in the original formula. Set the other symbols to zero. Without a pivot the origin suffices.
 
-Build the two polynomials in t from the same validated program, multiply by convolution and subtract the coefficient vectors. A zero vector proves equality, but a nonzero monomial coefficient alone cannot refute it. Instead, use Horner's rule to convert the difference to the binomial basis. If bⱼ is the coefficient of C(t,j), the step `f(t) ↦ a + t f(t)` gives
+The walk stops as soon as the factorial valuation reaches the remaining bit width. At full width 65! has 63 factors of two and 66! has 64, by n − popcount(n). Thus the only possible indices are 0 through 65. A smaller degree, a smaller width or an even pivot can only shorten the walk. At the program limit this costs at most 66 × 256 = 16,896 instructions. The existing deadline still applies at each point.
 
-- b′₀ = a
-- b′ⱼ = j (bⱼ + bⱼ₋₁) for j ≥ 1, taking missing entries as zero.
-
-This follows from `t C(t,j) = j C(t,j) + (j+1) C(t,j+1)`. Each step grows the converted suffix one slot to the left. Updating from left to right reads both old entries before overwriting either. Unsigned arithmetic preserves the low w bits throughout.
-
-The resulting bⱼ are exactly the forward differences at zero. If every bⱼ vanishes modulo 2^w, the binomial expansion vanishes on every input. Conversely, if the function vanishes on every word, it vanishes on every nonnegative integer by reduction modulo 2^w, so every forward difference vanishes. This decides the Boolean question with **zero point evaluations**. It does not construct a witness.
-
-For example, add a second symbol b to a product of n factors and compare the sum to b. Projection cancels b. For the consecutive roots 0 through 63, the product is always divisible by 64!, which has exactly 63 factors of two. The 63-bit grid fits exactly at 64 × 256 instructions. At width 64, the first mismatch occurs at 64 and a 65th point would exceed the budget.
+For example, compare b + x(x−1)…(x−63) with b. The common b cancels in projection. Over 63 bits the product vanishes since it is a multiple of 64!. Over 64 bits the first mismatch is at 64, just beyond the 64 points that fit the general work budget for a full program.
 
 For a stronger test, start with roots 0 through n−1 for n = 65 or 66. Replace each multiple of 16 by zero to fit the program limit. If 16 does not divide the input, each replaced factor keeps its valuation. If 16 divides the input, the counts of factors divisible by 2, 4, 8 and 16 already give 33+17+9+5 = 64 factors of two. At n = 65 the first mismatch is 65, since 65! has valuation 63. At n = 66 the product vanishes everywhere since 66! has valuation 64. Its leading coefficient is still one.
 
 ## Limits and replay
 
-The check accepts literals and free word symbols at one wrapping width of 1–64 bits, with the arithmetic operations above. It declines widening and unsupported expressions. Bounds are eight symbols, depth 64, 256 input visits, 256 program slots, 256 points, 16,384 index pair sums and 16,384 evaluation steps. Falling back preserves the original deadline. A missed deadline cannot produce a verdict here. Model construction and metering are unchanged.
+The check accepts literals and free symbols at one wrapping width of 1–64 bits, the width of the unsigned evaluator. It declines widening and unsupported expressions. Falling back preserves the original deadline. A missed deadline cannot produce a verdict here. Model construction and metering are unchanged.
+
+The remaining limits are implementation choices. They bound the cost of a failed attempt before fallback.
+
+- A point fits in one 64-bit word with eight byte coordinates. The 256-point limit admits the full square-free grid on those eight symbols.
+- A depth of 64 permits a chain of 64 factors. A balanced version of the example with the common b needs 256 slots, counting one initial x, 63 three-slot differences, 63 products, two loads of b and one addition. The same limit on visits bounds the work of emitting that program.
+- The general grid has a budget of one instruction per word bit at every point, or 256 × 64 = 16,384 instructions. A full 256-slot program can visit 64 points within it. Index pair sums have a separate budget of the same size. Only the projected walk with at most one axis uses the factorial bound instead. A larger general limit would also admit unrelated multi-axis grids.
 
 The emitter counts occurrences, including repeated subterms. Adding n copies of x and comparing with zero takes n loads, n−1 additions and one load of zero. The program therefore needs 2n slots. At 128 copies it fits exactly. At 129 the check must decline even though the variable set and grid are the same. Depth is also a property of each path. A negation at depth 64 needs its operand at depth 65, even if a shallower path already visited that negation.
 
-Grid evaluation starts only after these checks. For G points and S slots it executes at most G × S instructions, stopping at the first differing value or a missed deadline. The coefficient test has a separate allowance of 16,384 combined convolution pairs and Horner updates, using the same work ceiling as grid evaluation. Each vector has at most one more entry than the number of variable occurrences in its subtree. Addition, negation and allocation also cost time. If the allowance runs out, partial coefficients give no verdict.
+Grid evaluation starts only after these checks. For G points and S slots it executes at most G × S instructions, stopping at the first differing value or a missed deadline.
 
 From the repository root on Linux with the Clang preset, use the same compiler for the SDK and driver.
 
@@ -83,7 +82,7 @@ python3 tests/benchmark/bv_identity/replay.py build/identity-replay/bv_identity_
 
 Append case names such as `increment-17 square-10 bitwise-32` to run a subset. The driver checks the default, sets the option through the options repository and times one `api::sat(string)` call per fresh process. The CSV includes the source, expected result, observed verdict, dispatch count and both API and whole-process times in nanoseconds. A verdict or dispatch mismatch fails the run. The script alternates order for six pairs per input with a 15-second solver setting, 21-second outer timeout and 1.5 GiB address-space cap on both sides. It stops a case after two unanswered reference calls and excludes incomplete comparisons from ratios. Compare the two medians separately for each timing column.
 
-The seven projection and coefficient cases are opt-in because the reference solver can exhaust its budget. Run them with
+The seven projection and boundary cases are opt-in because the reference solver can exhaust its budget. Run them with
 
 ```sh
 python3 tests/benchmark/bv_identity/replay.py build/identity-replay/bv_identity_replay \
