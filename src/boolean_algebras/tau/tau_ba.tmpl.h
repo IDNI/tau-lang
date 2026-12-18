@@ -1541,8 +1541,9 @@ static result<void> set_literal_refusal(const tau_ba<BAs...>& x) {
 	for (tref v : tau::get(m).select_top(is_child<node, tau::io_var>))
 		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
 			return r.with_error(code::unsupported_operation, "a "
-				"program-set literal is a specification its programs "
-				"play from step 0: the stream position "
+				+ std::string(messages::
+					program_set_literal_before_start_refused)
+				+ ": the stream position "
 				+ tau::get(v).to_str() + " is before step 0, which no "
 				"run plays");
 	return r;
