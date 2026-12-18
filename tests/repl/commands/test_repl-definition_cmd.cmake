@@ -906,6 +906,17 @@ add_repl_test(def_function_return_type_control_predicate
 # search and missed by the unfolding of every step (the time was not
 # measured here); a set of three rings of 2, 3 and 5 is the control, with
 # the same answers.
+# The conjunction is `&&`: written `&` it was a term, `ra0[n-1](y)` a call
+# of a function no rule defines, and the search stopped at it ("no rule of
+# the recurrence applies to a call it makes", value=ra0[0](0), the call read
+# at the corners of y). `ro` is defined after the rings, so the time check
+# writes its body out by their rules, at n - 1, n - 2, ... without end: it
+# stopped only at its step bound, and a Devel build would abort on the shift
+# of a shift (see definitions-body_calls_a_recurrence_at_n_minus_1).
+# Measured on the top17h Devel build with `&&` and `ro` stated first (so the
+# body is not written out): 3.7 s for the short rings and 49 s for the long
+# ones, about half of it printing each rule at each application for the
+# benchmark counts, which now print each rule once per normalization.
 function(definition_ring_defs out prefix size)
 	math(EXPR _last "${size} - 1")
 	set(_defs "${prefix}0[0](y) := T. ${prefix}0[n](y) := !${prefix}${_last}[n-1](y).")
@@ -920,7 +931,7 @@ function(definition_rings name size_a size_b size_c)
 	definition_ring_defs(_ring_a ra ${size_a})
 	definition_ring_defs(_ring_b rb ${size_b})
 	definition_ring_defs(_ring_c rc ${size_c})
-	set(_defs "${_ring_a} ${_ring_b} ${_ring_c} ro[0](y) := T. ro[n](y) := ra0[n-1](y) & rb0[n-1](y) & rc0[n-1](y).")
+	set(_defs "${_ring_a} ${_ring_b} ${_ring_c} ro[0](y) := T. ro[n](y) := ra0[n-1](y) && rb0[n-1](y) && rc0[n-1](y).")
 	add_repl_test(definitions-fixed_point_rings_${name}_first
 		"${_defs} n ro(y) fallback first" "%1: T[\r\n]"
 		FAIL_REGEX "%1: F|%2|limit reached|Error|Assertion|Segmentation|Aborted"
@@ -932,6 +943,25 @@ function(definition_rings name size_a size_b size_c)
 endfunction()
 definition_rings(long 5 6 7)
 definition_rings(short 2 3 5)
+
+# A definition body that calls a recurrence at n - 1, stated after it: the
+# time check writes the body out by the recurrence's rules, p[n-1](y) by
+# p[n](y) := !p[n-1](y) to !p[n-2](y), and so on; no rule with a number
+# matches an index n - k, so it never ends. The writing out kept the shift
+# of a shift, (n - 1) - 1, which grew at each step until the step bound (the
+# command ran past 15 s on the top17h Devel build); since a shift built with
+# the hooks off goes through the shift hook, a Devel build would abort on its
+# assertion of a variable operand there. It is now one shift, and a
+# call at a lower index of a call on the path is a repeat: the body stays as
+# written. ra0 is T, F, T, ... from 0 and ro[n] is ra0[n-1]: ro[4] is F, and
+# ro from 1 on is T, F, ..., T first.
+set(_body_lowered "ra0[0](y) := T. ra0[n](y) := !ra0[n-1](y). ro[0](y) := T. ro[n](y) := ra0[n-1](y).")
+add_repl_test(definitions-body_calls_a_recurrence_at_n_minus_1
+	"${_body_lowered} n ro[4](y)" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+add_repl_test(definitions-body_calls_a_recurrence_at_n_minus_1_fixed_point
+	"${_body_lowered} n ro(y) fallback first" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
 
 # A value read into a tau stream applies the definitions of the session, as
 # the run of the specification does: the input `always rd_z(o1[t])` updates
