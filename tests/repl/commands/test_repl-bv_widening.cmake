@@ -137,3 +137,11 @@ add_repl_test(bv_widening-class_coded_output_keeps_to_its_type
 add_repl_test(bv_widening-class_coded_strategy_checks_without_abort
 	"realizable G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[8])" ": T"
 	FAIL_REGEX "Error|terminate|UNKNOWN" FLAGS --bv-widening REQUIRES ltlsynt bv)
+
+# The values of a recurrence compared for its fixed point need a width past
+# the cap, so their equality is undecided: an error, not "a new value". Read
+# as one, every value opened a class and the search never ended.
+add_repl_test(bv_widening-recurrence_values_past_the_cap_are_an_error
+	"g[0](x:bv[8],y:bv[8]) := x * y. g[n](x:bv[8],y:bv[8]) := g[n-1](x, y) * {1}:bv[8] + x * y + y * x. normalize g(a:bv[8], b:bv[8]) fallback {7}:bv[8]"
+	"could not be normalized" FAIL_REGEX "%[0-9]+: " TIMEOUT 60
+	FLAGS --bv-widening true --bv-max-width 12 REQUIRES bv)

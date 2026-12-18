@@ -364,9 +364,10 @@ tref get_unbindable_relative_offset(tref head, tref body);
  * @tparam node Tree node type.
  * @param n1 First formula.
  * @param n2 Second formula.
- * @return `true` if `n1` and `n2` are equivalent; `false` also when
- * normalization fails or leaves a direction undecided (a logged,
- * conservative fallback, not a proof).
+ * @return `true` if `n1` and `n2` are equivalent, `false` if they are not;
+ * an error when normalization fails or leaves a direction undecided, which
+ * is no answer: a caller that read it as "not equivalent" would act on a
+ * guess.
  *
  * @par Example
  * @code{.cpp}
@@ -375,14 +376,14 @@ tref get_unbindable_relative_offset(tref head, tref body);
  * // tests/unit/test_normal_forms.cpp).
  * tref n1 = get_nso_rr("x = 0.").value().main->get();
  * tref n2 = get_nso_rr("!(x != 0).").value().main->get();
- * CHECK( are_nso_equivalent<node_t>(n1, n2) );
+ * CHECK( are_nso_equivalent<node_t>(n1, n2).value() );
  *
  * tref n3 = get_nso_rr("y = 0.").value().main->get();
- * CHECK( !are_nso_equivalent<node_t>(n1, n3) );
+ * CHECK( !are_nso_equivalent<node_t>(n1, n3).value() );
  * @endcode
  */
 template <NodeType node>
-bool are_nso_equivalent(tref n1, tref n2);
+result<bool> are_nso_equivalent(tref n1, tref n2);
 
 /**
  * @brief Check whether `n1` implies `n2` as non-temporal NSO formulas.

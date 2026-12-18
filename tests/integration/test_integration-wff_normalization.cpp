@@ -113,7 +113,7 @@ TEST_SUITE("squeeze_absorb") {
 		tref fm = get_nso_rr(sample).value().main->get();
 		REQUIRE(tau::get(fm).find_top(is<node_t, tau::wff_neg>) != nullptr);
 		tref res = squeeze_absorb<node_t>(fm);
-		CHECK(are_nso_equivalent<node_t>(fm, res));
+		CHECK(are_nso_equivalent<node_t>(fm, res).value());
 	}
 }
 
@@ -726,7 +726,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		tref res = scope_out_independent_conjuncts<node_t>(fm);
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
 	// AP-7. Every neighbouring pass documents the term guard as load-bearing:
@@ -757,7 +757,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		tref fm = get_nso_rr("all x (y = 0).").value().main->get();
 		tref res = scope_out_independent_conjuncts<node_t>(fm);
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
 	TEST_CASE("an independent conjunct is lifted, a dependent one is not") {
@@ -765,7 +765,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 			.value().main->get();
 		tref res = scope_out_independent_conjuncts<node_t>(fm);
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 		// z = 0 is out of the scope, so exactly one binder survives and the
 		// lifted conjunct is a top-level conjunct.
 		trefs conjs = get_cnf_wff_clauses<node_t>(res);
@@ -1060,17 +1060,17 @@ TEST_SUITE("Normalizer entry points") {
 		tref px = main_of("p(x).");
 		tref qx = main_of("q(x).");
 		tref eq = main_of("x = 0.");
-		CHECK( are_nso_equivalent<node_t>(px, main_of("p(x).")) );
-		CHECK( !are_nso_equivalent<node_t>(px, qx) );
-		CHECK( !are_nso_equivalent<node_t>(px, eq) );
-		CHECK( !are_nso_equivalent<node_t>(eq, px) );
+		CHECK( are_nso_equivalent<node_t>(px, main_of("p(x).")).value() );
+		CHECK( !are_nso_equivalent<node_t>(px, qx).value() );
+		CHECK( !are_nso_equivalent<node_t>(px, eq).value() );
+		CHECK( !are_nso_equivalent<node_t>(eq, px).value() );
 	}
 
 	TEST_CASE("are_nso_equivalent tells calls with different arguments apart") {
 		CHECK( !are_nso_equivalent<node_t>(main_of("p(x)."),
-			main_of("p(y).")) );
+			main_of("p(y).")).value() );
 		CHECK( are_nso_equivalent<node_t>(main_of("p(x)."),
-			main_of("p(x).")) );
+			main_of("p(x).")).value() );
 	}
 
 	// A call under a single-child operator is not the call: comparing
@@ -1078,10 +1078,50 @@ TEST_SUITE("Normalizer entry points") {
 	TEST_CASE("are_nso_equivalent tells a negated call from the call") {
 		tref px = main_of("p(x).");
 		tref npx = main_of("!p(x).");
-		CHECK( !are_nso_equivalent<node_t>(npx, px) );
-		CHECK( !are_nso_equivalent<node_t>(px, npx) );
-		CHECK( are_nso_equivalent<node_t>(npx, main_of("!p(x).")) );
-		CHECK( !are_nso_equivalent<node_t>(npx, main_of("!q(x).")) );
+		CHECK( !are_nso_equivalent<node_t>(npx, px).value() );
+		CHECK( !are_nso_equivalent<node_t>(px, npx).value() );
+		CHECK( are_nso_equivalent<node_t>(npx, main_of("!p(x).")).value() );
+		CHECK( !are_nso_equivalent<node_t>(npx, main_of("!q(x).")).value() );
+	}
+
+	// A call no rule resolves is a value of its own: the two formulas are
+	// equivalent for every value of p(x). Compared as a tree, a formula
+	// that is a call was "not equivalent" to every other tree.
+	TEST_CASE("are_nso_equivalent reads a call as any value") {
+		tref px = main_of("p(x).");
+		tref split = main_of("(p(x) && x = 0) || (p(x) && x != 0).");
+		REQUIRE( tau::get(px) != tau::get(split) );
+		auto eq = are_nso_equivalent<node_t>(split, px);
+		REQUIRE( eq.has_value() );
+		CHECK( eq.value() );
+		auto qe = are_nso_equivalent<node_t>(split, main_of("q(x)."));
+		REQUIRE( qe.has_value() );
+		CHECK( !qe.value() );
+	}
+
+	// A call of a Boolean function and its Boole expansion are the same
+	// function: g(y) = g(0)y' | g(1)y. Read as values of their own, the
+	// three calls told the two apart, a "not equal" no meaning of g
+	// gives: the normalizer reads a call as a function of its arguments.
+	TEST_CASE("are_bf_equal knows a call by its Boole expansion") {
+		tref fm = main_of("g(y:sbf) = 0:sbf.");
+		tref call = tau::get(fm).find_top(is_child<node_t, tau::bf_ref>);
+		REQUIRE( call != nullptr );
+		tref y = tau::get(call).find_top(is_child<node_t, tau::variable>);
+		REQUIRE( y != nullptr );
+		const size_t type = tau::get(call).get_ba_type();
+		tref at0 = rewriter::replace<node_t>(call, y, tau::_0(type));
+		tref at1 = rewriter::replace<node_t>(call, y, tau::_1(type));
+		tref expansion = tau::build_bf_or(
+			tau::build_bf_and(at0, tau::build_bf_neg(y)),
+			tau::build_bf_and(at1, y));
+		auto eq = are_bf_equal<node_t>(call, expansion);
+		REQUIRE( eq.has_value() );
+		CHECK( eq.value() );
+		// g(y) and g(0) differ where g is the identity
+		auto ne = are_bf_equal<node_t>(call, at0);
+		REQUIRE( ne.has_value() );
+		CHECK( !ne.value() );
 	}
 
 	// The normalizer cache keys on the formula alone, so this formula is
@@ -1105,7 +1145,7 @@ TEST_SUITE("Normalizer entry points") {
 		preprocess_method = saved_mode;
 		REQUIRE( blasted.has_value() );
 		CHECK( !tau::get(blasted.value()).find_top(is<node_t, tau::bf_add>) );
-		CHECK( are_nso_equivalent<node_t>(blasted.value(), fm) );
+		CHECK( are_nso_equivalent<node_t>(blasted.value(), fm).value() );
 	}
 
 	// A functional quantifier over arithmetic stays a binder; its bound
