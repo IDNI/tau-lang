@@ -23,6 +23,6 @@ add_repl_test(select_cmd-no_result_on_error "select 7 x = 0 && y = 0. history"
 # of a formula, eliminate its quantifier, and substitute the result back
 add_repl_test(select_cmd-qelim_subst
 	"x = 0 && ex y (y = 0 && x = 1). select 5 %1. qelim %. s %1 [%2 / %]"
-	"%3[^:]*: x' = 0.*%4[^:]*: x = 0 && x' = 0")
+	"%3[^:]*: x = 1.*%4[^:]*: x = 0 && x = 1")
 
 add_repl_test(help_select_cmd "help select" "the select command stores")
