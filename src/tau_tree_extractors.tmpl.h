@@ -1868,7 +1868,12 @@ static bool calls_end_statically(tref e, const rewriter::rules& rules,
 	// same rules again, without end, as a call its expansion reaches again
 	// does. Its key is the call with that index read as the variable;
 	// nullptr for a call at numbers only, whose recursion ends, or at two
-	// indexes that are no number.
+	// indexes that are no number. The variable less a number may be a
+	// shift of a shift, (n - 1) - 1: the substitution of the body builds
+	// it so with the hooks off (instantiate_body folds a shift of a number
+	// only), and read as no lowered index it let the walk stack a shift at
+	// each of its steps (`ro[n](y) := ra0[n-1](y)` after
+	// `ra0[n](y) := !ra0[n-1](y)` ran past the test timeout).
 	auto lowered_key = [](tref c) -> tref {
 		tref ofs = tt(tau::get(c).first()) | tau::ref | tau::offsets
 			| tt::ref;
@@ -1883,10 +1888,13 @@ static bool calls_end_statically(tref e, const rewriter::rules& rules,
 			auto is_var = [](const tau& v) {
 				return v.is(tau::variable) || v.is(tau::capture);
 			};
-			if (is_var(x)) at = var_of = x.get();
-			else if (x.is(tau::shift) && x.children_size() == 2
-				&& is_var(x[0])) at = x.get(), var_of = x.first();
-			else return nullptr;
+			if (is_var(x)) { at = var_of = x.get(); continue; }
+			// the operand of the shifts, (n - a) - b read to n
+			const tau* v = &x;
+			while (v->is(tau::shift) && v->children_size() == 2)
+				v = &(*v)[0];
+			if (v == &x || !is_var(*v)) return nullptr;
+			at = x.get(), var_of = v->get();
 		}
 		if (!at) return nullptr;
 		return at == var_of ? c
