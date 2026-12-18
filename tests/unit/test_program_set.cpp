@@ -223,7 +223,7 @@ TEST_SUITE("program_set symmetric difference") {
 		const expr b = set_of("always o1[t]:sbf = 0.");
 		auto parts = program_set_intersections<node_t>(
 			expr::symmetric_difference(expr::set_union(a, b), a),
-			program_set_max_intersections);
+			program_set_max_disjuncts_param);
 		REQUIRE( parts.size() == 3 );
 		for (const auto& p : parts) {
 			CHECK( p.op == expr::kind::intersection );
@@ -242,7 +242,7 @@ TEST_SUITE("program_set symmetric difference") {
 		for (size_t i = 1; i < 24; ++i)
 			chain = expr::symmetric_difference(std::move(chain), lits[i % 3]);
 		CHECK( program_set_intersections<node_t>(chain,
-			program_set_max_intersections).empty() );
+			program_set_max_disjuncts_param).empty() );
 	}
 }
 

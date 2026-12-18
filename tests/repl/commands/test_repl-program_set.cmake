@@ -827,6 +827,18 @@ add_repl_test(program_set-union_part_decided_over_inputs_of_the_whole
 	"realizable ({ { o1[0]:sbf = 0 }:tau }' & { { o1[0]:sbf = 1 }:tau }') | (${_copy} & ${_copy}')"
 	"%[0-9]+: T\n" NO_TRACE FAIL_REGEX "${_gates_fail}F" TIMEOUT 60
 	REQUIRES ltlsynt sbf)
+# The operands in the other order give the same T, and a union both of
+# whose intersections are empty, the second gate with G and the second
+# gate's complement with the second gate, gives F
+# (program-set-max-disjuncts bounds the intersections decided alone).
+add_repl_test(program_set-union_of_gates_second_first
+	"realizable (${_gate2} | ${_gate1}) & ${_no_two_disbursements}"
+	"%[0-9]+: T\n" NO_TRACE FAIL_REGEX "${_gates_fail}F" TIMEOUT 60
+	REQUIRES ltlsynt bv)
+add_repl_test(program_set-union_of_two_empty_intersections
+	"realizable (${_gate2} | ${_gate2}') & ${_no_two_disbursements} & ${_gate2}"
+	"%[0-9]+: F\n" NO_TRACE FAIL_REGEX "${_gates_fail}T" TIMEOUT 60
+	REQUIRES ltlsynt bv)
 # control: one intersection keeps its route and its answer
 add_repl_test(program_set-gate_with_no_two_disbursements_nonempty
 	"realizable ${_gate1} & ${_no_two_disbursements}"

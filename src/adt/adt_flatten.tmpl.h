@@ -1808,35 +1808,6 @@ result<bool> adt_flatten_check_io_def_head(tref n) {
 		{{label::value, adt_flatten_describe_var<node>(n)}});
 }
 
-// Returns an error report when a parsed io stream def's file name contains a
-// double quote, which is always a
-// greedy-capture mis-parse, never legitimate input: `file_name` is
-// `printable+` (parser/tau.tgf), delimited by '"', so with TWO file(...)
-// stream defs on one source line the capture can span from the first def's
-// opening quote to the last def's closing one -- silently swallowing the
-// second def and registering the first under the whole garbage span (the
-// REPL is unaffected, it splits commands at periods before parsing;
-// newline-separated defs are unaffected too, printable excludes newline). The grammar itself stays as committed -- tightening file_name's
-// char class would add a synthetic char-class nonterminal and shift ids,
-// the same constraint adt_flatten_check_io_def_head's comment above
-// documents -- so the mis-parse is turned into a hard error here instead,
-// same pattern as that head check.
-template <NodeType node>
-result<bool> adt_flatten_check_io_def_file_name(tref n) {
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	result<bool> r;
-	tref f = tt(n) | tau::stream | tau::q_file_name | tau::file_name
-		| tt::ref;
-	if (!f) return r.with_value(true);
-	std::string name = tau::get(f).get_string();
-	if (name.find('"') == std::string::npos) return r.with_value(true);
-	return r.with_error(code::parse_error,
-		"a stream file name captured a quote; two file stream definitions "
-		"on one line mis-parse",
-		{{label::value, name}});
-}
-
 // Returns an error report when a parsed io stream def's annotation names a
 // type that is neither a base type of the configured pack nor declared (by
 // this spec, in any order, or earlier in the session, @p reg), as for a
@@ -1887,13 +1858,11 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// a type no one declared, which the fast path would otherwise keep.
 	for (tref d : tau::get(spec).select_all(is<node, tau::input_def>))
 		if (!r.merge_take(adt_flatten_check_io_def_head<node>(d))
-			|| !r.merge_take(adt_flatten_check_io_def_file_name<node>(d))
 			|| !r.merge_take(adt_flatten_check_io_def_type<node>(
 				d, registered)))
 			return r;
 	for (tref d : tau::get(spec).select_all(is<node, tau::output_def>))
 		if (!r.merge_take(adt_flatten_check_io_def_head<node>(d))
-			|| !r.merge_take(adt_flatten_check_io_def_file_name<node>(d))
 			|| !r.merge_take(adt_flatten_check_io_def_type<node>(
 				d, registered)))
 			return r;

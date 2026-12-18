@@ -161,6 +161,18 @@ inline constexpr size_t overflow_warnings_max = 8;
 inline size_t ltl_window_max_paths_param = 0;
 
 /**
+ * @brief Most intersections a program-set expression with a union is
+ * decided as, one by one (program_set_intersections); an expression with
+ * more, or one with a parameter, is decided as one compiled specification.
+ * A choice of method, not a limit: either way the verdict is the same.
+ *
+ * Runtime parameter by policy (`--program-set-max-disjuncts`, REPL
+ * `set program-set-max-disjuncts`, `api::set_program_set_max_disjuncts`);
+ * 0 = never split. Default 64.
+ */
+inline size_t program_set_max_disjuncts_param = 64;
+
+/**
  * @brief Most value combinations the first codes of a data game tabulate
  * for one comparison their circuits do not encode (`tabulate`); past it the
  * comparison has no code there, and the game takes formula regions for it.

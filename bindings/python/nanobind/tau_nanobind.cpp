@@ -396,6 +396,12 @@ NB_MODULE(tau, m) {
 			"Strategy paths the multi-step window oracle examines "
 			"per check (--ltl-window-max-paths); no effect, the walk "
 			"is not capped." },
+		{ "set_program_set_max_disjuncts",
+			&tau_api::set_program_set_max_disjuncts,
+			"Intersections a program-set union is decided as, one by "
+			"one (--program-set-max-disjuncts); past it the expression "
+			"is decided as one specification. Default 64, "
+			"0 = never split." },
 		{ "set_ltl_max_observations",
 			&tau_api::set_ltl_max_observations,
 			"Observation props whose impossible joint values the "

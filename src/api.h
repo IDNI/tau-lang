@@ -399,6 +399,13 @@ struct api {
 	 */
 	static void set_ltl_window_max_paths(size_t n);
 	/**
+	 * @brief Most intersections a program-set expression with a union is
+	 * decided as, one by one (`program_set_max_disjuncts_param`); past it
+	 * the expression is decided as one specification. Default 64,
+	 * 0 = never split.
+	 */
+	static void set_program_set_max_disjuncts(size_t n);
+	/**
 	 * @brief Retired: the option of the observation props whose impossible
 	 * joint values the synthesis skeleton assumes away
 	 * (`ltl_max_observations_param`) has no effect; they are not capped.
@@ -568,6 +575,9 @@ struct api {
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_window_max_paths();
+	/// The most intersections a program-set union is decided as
+	/// (default 64, 0 = never split).
+	static size_t get_program_set_max_disjuncts();
 	/// The value of the retired observation prop cap (default 0).
 	static size_t get_ltl_max_observations();
 	/// The value of the retired Mealy view state bound (default 0).

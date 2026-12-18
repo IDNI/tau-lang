@@ -3878,9 +3878,25 @@ struct solve_step_provider : step_provider<node> {
 		const trefs& step_spec, const assignment<node>& memory,
 		int_t time_point, int_t formula_time_point) override
 	{
+		std::vector<trefs> parts;
+		parts.reserve(step_spec.size());
+		for (tref spec_part : step_spec) parts.push_back({ spec_part });
+		std::vector<size_t> chosen;
+		return produce_choosing(parts, memory, time_point,
+			formula_time_point, chosen);
+	}
+
+	bool chooses_alternatives() const override { return true; }
+
+	result<std::optional<solution<node>>> produce_choosing(
+		const std::vector<trefs>& parts, const assignment<node>& memory,
+		int_t time_point, int_t formula_time_point,
+		std::vector<size_t>& chosen) override
+	{
 		using tau = tree<node>;
 		using tt = tau::traverser;
 		result<std::optional<solution<node>>> r;
+		chosen.assign(parts.size(), 0);
 		// Local, provider-private view of memory: needed so a later spec_part
 		// solves against the earlier parts' committed values, exactly as the
 		// shared `memory` did when this loop ran inline in step(). The
@@ -3891,153 +3907,96 @@ struct solve_step_provider : step_provider<node> {
 		// Solve all state-touching conjuncts jointly: the state code choice
 		// and the transition rules constraining it live in separate conjuncts,
 		// and solving those in order commits to a state with no backtracking.
-		trefs solve_parts;
-		solve_parts.reserve(step_spec.size());
+		// A state part has one alternative (calculate_initial_spec, update).
+		std::vector<trefs> solve_parts;
+		std::vector<size_t> solve_part_index;
+		solve_parts.reserve(parts.size());
 		// whether each of solve_parts reads a registered part's formula
 		std::vector<bool> solve_far;
-		solve_far.reserve(step_spec.size());
+		solve_far.reserve(parts.size());
 		{
 			trefs state_parts;
 			bool state_far = false;
-			for (size_t i = 0; i < step_spec.size(); ++i) {
-				tref spec_part = step_spec[i];
+			for (size_t i = 0; i < parts.size(); ++i) {
 				const bool far = far_parts && far_notes
 					&& i < far_parts->size() && (*far_parts)[i];
-				if (mentions_ltl_state_var<node>(spec_part)) {
-					state_parts.push_back(spec_part);
+				if (parts[i].size() == 1
+					&& mentions_ltl_state_var<node>(parts[i][0]))
+				{
+					state_parts.push_back(parts[i][0]);
 					state_far = state_far || far;
 				} else {
-					solve_parts.push_back(spec_part);
+					solve_parts.push_back(parts[i]);
+					solve_part_index.push_back(i);
 					solve_far.push_back(far);
 				}
 			}
 			// State choice must be committed before conjuncts reading it.
 			if (!state_parts.empty()) {
-				solve_parts.insert(solve_parts.begin(),
+				solve_parts.insert(solve_parts.begin(), trefs{
 					state_parts.size() == 1 ? state_parts.front()
-						: tau::build_wff_and(state_parts));
+						: tau::build_wff_and(state_parts) });
+				solve_part_index.insert(solve_part_index.begin(),
+					parts.size());
 				solve_far.insert(solve_far.begin(), state_far);
 			}
 		}
 		for (size_t k = 0; k < solve_parts.size(); ++k) {
-			tref spec_part = solve_parts[k];
+			const trefs& alts = solve_parts[k];
 			// a question the step-by-step executables never lead to:
 			// what it notes is the attempt's only
 			std::optional<far_only_notes> aside;
 			if (solve_far[k]) aside.emplace(*far_notes);
-			if (continuation_run_inject_note) {
-				report injected;
-				injected.warning("an injected note of a step question "
-					+ std::to_string(++continuation_run_injected_notes));
-				note_pending_report(std::move(injected));
-			}
-			// A state-bit constraint must reach the solver as a constraint. Its
-			// atoms are plain Boolean-algebra facts once the carrier is a single
-			// bit, and normalization answers those with T -- satisfiable, hence
-			// true -- which throws away the very choice the encoding needs
-			// committed, leaving the bits to the zero fill.
-			const bool state_part = mentions_ltl_state_var<node>(spec_part);
-			// The substitution commutes with path enumeration, and
-			// enumerating the raw formula's paths first multiplies the
-			// path count by the absolute run prefix that memory already
-			// decides (GitHub #115).
-			TAU_TRY(tref part_at_t, update_to_time_point<node>(spec_part,
-				formula_time_point));
-			TAU_TRY(part_at_t, syntactic_formula_simplification<node>(
-				rewriter::replace<node>(part_at_t, local_memory)));
-			// A state part is left to the solver as a constraint (above).
-			subtree_map<node, tref> propagated;
-			if (!state_part) {
-				TAU_TRY(part_at_t, propagate_step_definitions<node>(
-					part_at_t, propagated));
-			}
-			// A solution of one path of `f`. One report per rejected
-			// path, kept with the path it was tried on, demoted so a
-			// solved part does not read as a failure.
-			auto solve_part = [&](tref f) -> decltype(r) {
-				decltype(r) pr;
-				std::vector<std::pair<tref, report>> path_diag;
-				// whether a path gave up instead of having no solution
-				bool gave_up = false;
-				auto fold_path_diag = [&](bool demote = true) {
-					for (auto& [candidate, rep] : path_diag) {
-						append_rejected_candidate(pr,
-							"the step path did not solve",
-							TAU_TO_STR(candidate), std::move(rep),
-							demote);
+			std::optional<solution<node>> solved;
+			if (alts.size() == 1) {
+				TAU_TRY(solved, solve_spec_part(alts[0], local_memory,
+					memory, time_point, formula_time_point));
+				if (!solved) return r.with_assert_check_value(std::nullopt);
+			} else {
+				// The first alternative that solves is the part's: one
+				// that has no solution is a rejected candidate, and the
+				// reason of the failure when none does. One that gave up
+				// leaves the part undecided: a later one is not taken
+				// in its place (first_solvable_alternative).
+				std::vector<std::pair<tref, report>> rejected;
+				for (size_t a = 0; a < alts.size() && !solved; ++a) {
+					auto attempt = solve_spec_part(alts[a], local_memory,
+						memory, time_point, formula_time_point);
+					if (!attempt.has_value()) {
+						for (auto& [candidate, rep] : rejected)
+							append_rejected_candidate(r, "the alternative "
+								"did not solve under the current memory",
+								TAU_TO_STR(candidate), std::move(rep),
+								false);
+						r.append(std::move(attempt).report());
+						demote_errors_with_code(r.report(), code::unsat);
+						const code failed = last_error_code(r.report())
+							.value_or(code::solver_error);
+						return r.with_error(failed, "whether an "
+							"alternative of the specification part solves "
+							"under the current memory could not be "
+							"decided");
 					}
-					path_diag.clear();
-				};
-				for (tref path : expression_paths<node>(f)) {
-					tref current = path;
-					// Simplify after updating stream variables
-					if (!state_part) {
-						auto normalized = normalize_non_temp<node>(current);
-						if (!normalized.has_value()) {
-							gave_up = true;
-							path_diag.emplace_back(current,
-								std::move(normalized).report());
-							continue;
-						}
-						tref normed = normalized.value();
-						pr.merge(std::move(normalized));
-						current = normed;
-					}
-					// The solver must never bind an input variable
-					// directly; a leftover free input here means memory
-					// substitution or future-time elimination in
-					// get_ubt_ctn_at missed it.
-					auto step_io_vars = tau::get(current).select_top(
-								is_child<node, tau::io_var>);
-					for (tref v : step_io_vars) {
-						bool bad = !is_io_initial<node>(v)
-							|| tau::get(v).is_input_variable()
-							|| get_io_time_point<node>(v) > time_point;
-						if (!bad) continue;
-						fold_path_diag();
-						return pr.with_error(code::internal_error,
-							"an unsolved stream variable remained "
-							"in the step formula at this time point",
-							{{label::value,
-								truncate_for_message(TAU_TO_STR(v))},
-							 {label::time_point, time_point}});
-					}
-					auto path_solution = solution_with_max_update<node>(
-						current, time_point);
-					if (path_solution.has_value()) {
-						auto path_sol = std::move(path_solution.value());
-						pr.merge(std::move(path_solution));
-						fold_path_diag();
-						return pr.with_value(std::move(path_sol));
-					}
-					if (!report_refutes(path_solution.report()))
-						gave_up = true;
-					path_diag.emplace_back(current,
-						std::move(path_solution).report());
+					if (attempt.value()) {
+						solved = std::move(attempt.value());
+						r.merge(std::move(attempt));
+						chosen[solve_part_index[k]] = a;
+						LOG_DEBUG << "Part " << solve_part_index[k]
+							<< ": alternative " << a << " solves under "
+							"the current memory: " << LOG_FM(alts[a]);
+					} else rejected.emplace_back(alts[a],
+						std::move(attempt).report());
 				}
-				// No path solves: the part has no solution only when
-				// each path was refuted; a path that gave up leaves it
-				// undecided, and its error stands.
-				if (gave_up) {
-					fold_path_diag(false);
-					demote_errors_with_code(pr.report(), code::unsat);
-					const code failed = last_error_code(pr.report())
-						.value_or(code::solver_error);
-					return pr.with_error(failed, "whether the step "
-						"formula has a solution could not be decided");
-				}
-				fold_path_diag();
-				return pr.with_value(std::nullopt);
-			};
-			TAU_TRY(trefs atoms, output_preference_atoms<node>(part_at_t,
-				time_point, memory, 0));
-			TAU_TRY(auto solved, solve_preferring<node>(part_at_t, atoms,
-				solve_part));
-			if (!solved) return r.with_assert_check_value(std::nullopt);
+				for (auto& [candidate, rep] : rejected)
+					append_rejected_candidate(r, "the alternative did not "
+						"solve under the current memory",
+						TAU_TO_STR(candidate), std::move(rep),
+						solved.has_value());
+				if (!solved) return r.with_assert_check_error(code::unsat,
+					"no alternative of the specification part solves "
+					"under the current memory");
+			}
 			auto path_sol = std::move(*solved);
-			for (const auto& [pv, pval] : propagated)
-				if (!path_sol.contains(pv))
-					path_sol.emplace(pv, pval);
 			for (const auto& [var, value] : path_sol) {
 				// Unfiltered: step()'s commit block decides what of
 				// this actually reaches the interpreter's memory/output.
@@ -4053,6 +4012,132 @@ struct solve_step_provider : step_provider<node> {
 		return r.with_assert_check_value(std::move(result));
 	}
 
+private:
+	// The solution of @p spec_part, one part of the step: its first path
+	// that solves, with @p local_memory holding the earlier parts' values;
+	// nullopt when each path is refuted, an error when one gave up.
+	result<std::optional<solution<node>>> solve_spec_part(tref spec_part,
+		const assignment<node>& local_memory,
+		const assignment<node>& memory, int_t time_point,
+		int_t formula_time_point)
+	{
+		using tau = tree<node>;
+		result<std::optional<solution<node>>> r;
+		if (continuation_run_inject_note) {
+			report injected;
+			injected.warning("an injected note of a step question "
+				+ std::to_string(++continuation_run_injected_notes));
+			note_pending_report(std::move(injected));
+		}
+		// A state-bit constraint must reach the solver as a constraint. Its
+		// atoms are plain Boolean-algebra facts once the carrier is a single
+		// bit, and normalization answers those with T -- satisfiable, hence
+		// true -- which throws away the very choice the encoding needs
+		// committed, leaving the bits to the zero fill.
+		const bool state_part = mentions_ltl_state_var<node>(spec_part);
+		// The substitution commutes with path enumeration, and
+		// enumerating the raw formula's paths first multiplies the
+		// path count by the absolute run prefix that memory already
+		// decides (GitHub #115).
+		TAU_TRY(tref part_at_t, update_to_time_point<node>(spec_part,
+			formula_time_point));
+		TAU_TRY(part_at_t, syntactic_formula_simplification<node>(
+			rewriter::replace<node>(part_at_t, local_memory)));
+		// A state part is left to the solver as a constraint (above).
+		subtree_map<node, tref> propagated;
+		if (!state_part) {
+			TAU_TRY(part_at_t, propagate_step_definitions<node>(
+				part_at_t, propagated));
+		}
+		// A solution of one path of `f`. One report per rejected
+		// path, kept with the path it was tried on, demoted so a
+		// solved part does not read as a failure.
+		auto solve_part = [&](tref f) -> decltype(r) {
+			decltype(r) pr;
+			std::vector<std::pair<tref, report>> path_diag;
+			// whether a path gave up instead of having no solution
+			bool gave_up = false;
+			auto fold_path_diag = [&](bool demote = true) {
+				for (auto& [candidate, rep] : path_diag) {
+					append_rejected_candidate(pr,
+						"the step path did not solve",
+						TAU_TO_STR(candidate), std::move(rep),
+						demote);
+				}
+				path_diag.clear();
+			};
+			for (tref path : expression_paths<node>(f)) {
+				tref current = path;
+				// Simplify after updating stream variables
+				if (!state_part) {
+					auto normalized = normalize_non_temp<node>(current);
+					if (!normalized.has_value()) {
+						gave_up = true;
+						path_diag.emplace_back(current,
+							std::move(normalized).report());
+						continue;
+					}
+					tref normed = normalized.value();
+					pr.merge(std::move(normalized));
+					current = normed;
+				}
+				// The solver must never bind an input variable
+				// directly; a leftover free input here means memory
+				// substitution or future-time elimination in
+				// get_ubt_ctn_at missed it.
+				auto step_io_vars = tau::get(current).select_top(
+							is_child<node, tau::io_var>);
+				for (tref v : step_io_vars) {
+					bool bad = !is_io_initial<node>(v)
+						|| tau::get(v).is_input_variable()
+						|| get_io_time_point<node>(v) > time_point;
+					if (!bad) continue;
+					fold_path_diag();
+					return pr.with_error(code::internal_error,
+						"an unsolved stream variable remained "
+						"in the step formula at this time point",
+						{{label::value,
+							truncate_for_message(TAU_TO_STR(v))},
+						 {label::time_point, time_point}});
+				}
+				auto path_solution = solution_with_max_update<node>(
+					current, time_point);
+				if (path_solution.has_value()) {
+					auto path_sol = std::move(path_solution.value());
+					pr.merge(std::move(path_solution));
+					fold_path_diag();
+					return pr.with_value(std::move(path_sol));
+				}
+				if (!report_refutes(path_solution.report()))
+					gave_up = true;
+				path_diag.emplace_back(current,
+					std::move(path_solution).report());
+			}
+			// No path solves: the part has no solution only when
+			// each path was refuted; a path that gave up leaves it
+			// undecided, and its error stands.
+			if (gave_up) {
+				fold_path_diag(false);
+				demote_errors_with_code(pr.report(), code::unsat);
+				const code failed = last_error_code(pr.report())
+					.value_or(code::solver_error);
+				return pr.with_error(failed, "whether the step "
+					"formula has a solution could not be decided");
+			}
+			fold_path_diag();
+			return pr.with_value(std::nullopt);
+		};
+		TAU_TRY(trefs atoms, output_preference_atoms<node>(part_at_t,
+			time_point, memory, 0));
+		TAU_TRY(auto solved, solve_preferring<node>(part_at_t, atoms,
+			solve_part));
+		if (!solved) return r.with_assert_check_value(std::nullopt);
+		auto path_sol = std::move(*solved);
+		for (const auto& [pv, pval] : propagated)
+			if (!path_sol.contains(pv))
+				path_sol.emplace(pv, pval);
+		return r.with_assert_check_value(std::move(path_sol));
+	}
 };
 
 // The solution of a conjunction of equalities and disequalities
@@ -5003,77 +5088,22 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	solution<node> global;
 	chosen_alt_.assign(step_spec.size(), 0);
 
-	// I1 / IN-M2: pick each part's first solvable alternative under the
-	// current memory before handing the flattened step spec to the
-	// configured step_provider. State-touching parts carry a single
-	// synthesized alternative (see calculate_initial_spec/update), so this
-	// is a no-op selection for them; solve_step_provider itself still
-	// solves those jointly, before any part reading the resulting state,
-	// exactly as this loop used to do inline.
+	// I1 / IN-M2: each part runs its first solvable alternative under the
+	// current memory. A provider that chooses the alternatives itself
+	// solves each part once; for any other each part with several
+	// alternatives is probed here and the provider is handed the chosen
+	// ones. State-touching parts carry a single synthesized alternative
+	// (see calculate_initial_spec/update), which solve_step_provider
+	// solves jointly, before any part reading the resulting state.
+	std::optional<solution<node>> produced;
 	trefs flat_step_spec;
 	flat_step_spec.reserve(step_spec.size());
-	{
-		auto sc = r.open("select_alternatives");
-		for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
-			const trefs& part_alts = step_spec[part_idx];
-			// A part with one alternative has nothing to choose: probing
-			// it would solve it once more before the provider does. One
-			// whose weaker alternatives were cut off is probed: when its
-			// alternative has no solution, the part is undecided.
-			const bool cut_off = part_idx < step_spec_cut_.size()
-				&& step_spec_cut_[part_idx].has_value();
-			if (part_alts.size() == 1 && !cut_off) {
-				flat_step_spec.push_back(part_alts[0]);
-				continue;
-			}
-			// The probe the `this` feedback made of this part is the
-			// probe made here, unless the part reads `this`: the
-			// feedback wrote the spec into memory after it. Replaying
-			// it, with its report, spares solving every path of the
-			// part's alternatives a second time.
-			const bool replay = part_idx < fed_back_picks.size()
-				&& fed_back_picks[part_idx].has_value();
-			const bool reads_this = replay && std::ranges::any_of(
-				part_alts, [](tref alt) {
-					return mentions_input_stream<node>(alt, "this");
-				});
-			if (replay && !reads_this) {
-				const size_t alt = fed_back_picks[part_idx]->alt;
-				r.append(report(fed_back_picks[part_idx]->rep));
-				chosen_alt_[part_idx] = alt;
-				flat_step_spec.push_back(part_alts[alt]);
-				continue;
-			}
-			// Only a refutation of every alternative is unsat; a probe
-			// that gave up keeps its own error.
-			auto pick_r = first_solvable_alternative(part_idx);
-			const bool refuted = !pick_r.has_value()
-				&& report_refutes(pick_r.report());
-			auto pick = r.merge_take(std::move(pick_r))
-				.value_or(std::nullopt);
-			if (!pick) {
-				if (!refuted && r.has_error()) return r;
-				return r.with_assert_check_error(code::unsat, "Specification part has no "
-					"solvable alternative under the current memory");
-			}
-			if (reads_this && *pick != fed_back_picks[part_idx]->alt)
-				LOG_DEBUG << "Part " << part_idx << ": the step "
-					"follows alternative " << *pick << ", `this` "
-					"carries alternative "
-					<< fed_back_picks[part_idx]->alt;
-			chosen_alt_[part_idx] = *pick;
-			flat_step_spec.push_back(part_alts[*pick]);
-		}
-	}
-	LOG_DEBUG << "Step " << time_point << " spec, first solvable "
-		"alternative of each part: " << LOG_VAL(flat_step_spec);
-
 	// The parts of the step spec that are a registered part's formula (its
 	// window-sized formula in the warm-up, its run-side executable after
 	// it): what a solve reading one of them notes is the attempt's only
 	// (far_only_notes), kept with the attempt and dropped with it, as the
 	// step-by-step executables never lead to that question.
-	std::vector<bool> far_parts(flat_step_spec.size(), false);
+	std::vector<bool> far_parts(step_spec.size(), false);
 	bool far_spec = false;
 	if (demote)
 		for (size_t i = 0; i < far_parts.size() && i < ubt_ctn.size(); ++i)
@@ -5081,28 +5111,108 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 				far_parts[i] = true;
 				far_spec = true;
 			}
-
-	std::optional<solution<node>> produced;
-	{
+	// The default provider sets aside the notes of those parts alone;
+	// another one, all the notes of its solve.
+	auto* solver = dynamic_cast<solve_step_provider<node>*>(provider_.get());
+	struct far_parts_scope {
+		solve_step_provider<node>* provider;
+		~far_parts_scope() {
+			if (!provider) return;
+			provider->far_parts = nullptr;
+			provider->far_notes = nullptr;
+		}
+	} parts_scope{ far_spec ? solver : nullptr };
+	if (parts_scope.provider) {
+		parts_scope.provider->far_parts = &far_parts;
+		parts_scope.provider->far_notes = &far_only_notes_;
+	}
+	// A part whose weaker alternatives were cut off is undecided when its
+	// alternative has no solution, which only the probe tells
+	// (first_solvable_alternative): such a step is probed.
+	const bool step_cut = std::ranges::any_of(step_spec_cut_,
+		[](const std::optional<report>& c) { return c.has_value(); });
+	if (provider_->chooses_alternatives() && !step_cut) {
 		auto sc = r.open("produce_step_solution");
-		// The default provider sets aside the notes of those parts alone;
-		// another one, all the notes of its solve.
-		auto* solver = dynamic_cast<solve_step_provider<node>*>(
-			provider_.get());
 		std::optional<far_only_notes> aside;
 		if (far_spec && !solver) aside.emplace(far_only_notes_);
-		struct far_parts_scope {
-			solve_step_provider<node>* provider;
-			~far_parts_scope() {
-				if (!provider) return;
-				provider->far_parts = nullptr;
-				provider->far_notes = nullptr;
-			}
-		} parts_scope{ far_spec ? solver : nullptr };
-		if (parts_scope.provider) {
-			parts_scope.provider->far_parts = &far_parts;
-			parts_scope.provider->far_notes = &far_only_notes_;
+		std::vector<size_t> chosen;
+		auto from_provider = r.merge_take(provider_->produce_choosing(
+			step_spec, memory, time_point, formula_time_point, chosen));
+		// a provider that failed (gave up, say) keeps its own error;
+		// only its answer that no solution exists is unsat
+		if (!from_provider) {
+			if (r.has_error()) return r;
+			return r.with_error(code::internal_error, "the step "
+				"provider gave neither a solution nor an error");
 		}
+		produced = std::move(*from_provider);
+		if (produced) {
+			chosen_alt_ = std::move(chosen);
+			for (size_t i = 0; i < step_spec.size(); ++i)
+				flat_step_spec.push_back(step_spec[i][chosen_alt_[i]]);
+			LOG_DEBUG << "Step " << time_point << " spec, the alternative "
+				"of each part the provider chose: "
+				<< LOG_VAL(flat_step_spec);
+		}
+	} else {
+		{
+			auto sc = r.open("select_alternatives");
+			for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
+				const trefs& part_alts = step_spec[part_idx];
+				// A part with one alternative has nothing to choose: probing
+				// it would solve it once more before the provider does. One
+				// whose weaker alternatives were cut off is probed: when its
+				// alternative has no solution, the part is undecided.
+				const bool cut_off = part_idx < step_spec_cut_.size()
+					&& step_spec_cut_[part_idx].has_value();
+				if (part_alts.size() == 1 && !cut_off) {
+					flat_step_spec.push_back(part_alts[0]);
+					continue;
+				}
+				// The probe the `this` feedback made of this part is the
+				// probe made here, unless the part reads `this`: the
+				// feedback wrote the spec into memory after it. Replaying
+				// it, with its report, spares solving every path of the
+				// part's alternatives a second time.
+				const bool replay = part_idx < fed_back_picks.size()
+					&& fed_back_picks[part_idx].has_value();
+				const bool reads_this = replay && std::ranges::any_of(
+					part_alts, [](tref alt) {
+						return mentions_input_stream<node>(alt, "this");
+					});
+				if (replay && !reads_this) {
+					const size_t alt = fed_back_picks[part_idx]->alt;
+					r.append(report(fed_back_picks[part_idx]->rep));
+					chosen_alt_[part_idx] = alt;
+					flat_step_spec.push_back(part_alts[alt]);
+					continue;
+				}
+				// Only a refutation of every alternative is unsat; a probe
+				// that gave up keeps its own error.
+				auto pick_r = first_solvable_alternative(part_idx);
+				const bool refuted = !pick_r.has_value()
+					&& report_refutes(pick_r.report());
+				auto pick = r.merge_take(std::move(pick_r))
+					.value_or(std::nullopt);
+				if (!pick) {
+					if (!refuted && r.has_error()) return r;
+					return r.with_assert_check_error(code::unsat, "Specification part has no "
+						"solvable alternative under the current memory");
+				}
+				if (reads_this && *pick != fed_back_picks[part_idx]->alt)
+					LOG_DEBUG << "Part " << part_idx << ": the step "
+						"follows alternative " << *pick << ", `this` "
+						"carries alternative "
+						<< fed_back_picks[part_idx]->alt;
+				chosen_alt_[part_idx] = *pick;
+				flat_step_spec.push_back(part_alts[*pick]);
+			}
+		}
+		LOG_DEBUG << "Step " << time_point << " spec, first solvable "
+			"alternative of each part: " << LOG_VAL(flat_step_spec);
+		auto sc = r.open("produce_step_solution");
+		std::optional<far_only_notes> aside;
+		if (far_spec && !solver) aside.emplace(far_only_notes_);
 		auto from_provider = r.merge_take(provider_->produce(flat_step_spec,
 			memory, time_point, formula_time_point));
 		// a provider that failed (gave up, say) keeps its own error;
@@ -7066,6 +7176,17 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	// the alternative it was tried on. Demoted when another alternative
 	// survives, kept as errors when none does.
 	std::vector<std::pair<tref, report>> dropped;
+	// The reports of the conditional alternatives kept although
+	// get_executable_spec rejected them.
+	std::vector<std::pair<tref, report>> conditional;
+	auto append_conditional = [&]() {
+		for (auto& [candidate, rep] : conditional)
+			append_kept_conditional_alternative(r, TAU_TO_STR(candidate),
+				std::move(rep), [](const std::string& m) {
+					LOG_DEBUG << "Kept conditional alternative: " << m;
+				});
+		conditional.clear();
+	};
 	for (size_t idx = 0; idx < alts.size(); ++idx) {
 		const htref& alt = alts[idx];
 		const bool middle = idx != 0 && idx + 1 != alts.size();
@@ -7099,6 +7220,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 					append_rejected_candidate(r, "the alternative has no "
 						"executable continuation", TAU_TO_STR(candidate),
 						std::move(rep));
+				append_conditional();
 				r.append(std::move(ctn_r).report());
 				demote_errors_with_code(r.report(), code::unsat);
 				if (r.has_error()) return r;
@@ -7119,7 +7241,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 					"body is its step formula: " << LOG_FM(alt->get());
 				entries.push_back({ alt, rewriter::replace<node>(
 					alt->get(), aw, tau::trim2(aw)), true, {} });
-				dropped.emplace_back(alt->get(),
+				conditional.emplace_back(alt->get(),
 					std::move(ctn_r).report());
 				continue;
 			}
@@ -7187,6 +7309,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 					append_rejected_candidate(r, "the alternative has no "
 						"executable continuation", TAU_TO_STR(candidate),
 						std::move(rep));
+				append_conditional();
 				r.append(std::move(*e.undecided));
 				demote_errors_with_code(r.report(), code::unsat);
 				if (r.has_error()) return r;
@@ -7211,6 +7334,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		append_rejected_candidate(r, "the alternative has no executable "
 			"continuation", TAU_TO_STR(candidate), std::move(rep));
 	}
+	append_conditional();
 	alts = std::move(kept);
 	LOG_TRACE << "compute_part_continuations/ctns: " << LOG_VAL(ctns);
 	return r.with_assert_check_value(true);
