@@ -100,9 +100,10 @@ a `sometimes`. tau looks for `ltlsynt`
 in the folder of the `spot-bin` option (`TAU_SPOT_BIN`), then in the Spot
 folder of a Tau package, then on the `PATH`, and runs only an `ltlsynt` that
 passes its checks for the Spot defects that the patched Spot of the package
-fixes. Without one, such a command ends with a configuration error and gives
-no verdict, and the strategy-executing runs of `demo_6.3-ltl_execution.tau`
-cannot start. A wrong answer never occurs.
+fixes. Without one, such a command gives no verdict: it ends with a
+configuration error that names `ltlsynt` and how to install it. The
+strategy-executing runs of `demo_6.3-ltl_execution.tau` cannot start, and a
+wrong answer never occurs.
 
 ## How the test suite runs the demos
 
