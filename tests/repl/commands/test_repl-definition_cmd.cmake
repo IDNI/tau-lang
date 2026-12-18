@@ -902,6 +902,17 @@ add_repl_test(def_function_return_type_control_predicate
 # search and missed by the unfolding of every step (the time was not
 # measured here); a set of three rings of 2, 3 and 5 is the control, with
 # the same answers.
+# The conjunction is `&&`: written `&` it was a term, `ra0[n-1](y)` a call
+# of a function no rule defines, and the search stopped at it ("no rule of
+# the recurrence applies to a call it makes", value=ra0[0](0), the call read
+# at the corners of y). `ro` is defined after the rings, so the time check
+# writes its body out by their rules, at n - 1, n - 2, ... without end: it
+# stopped only at its step bound, and a Devel build would abort on the shift
+# of a shift (see definitions-body_calls_a_recurrence_at_n_minus_1).
+# Measured on the top17h Devel build with `&&` and `ro` stated first (so the
+# body is not written out): 3.7 s for the short rings and 49 s for the long
+# ones, about half of it printing each rule at each application for the
+# benchmark counts, which now print each rule once per normalization.
 function(definition_ring_defs out prefix size)
 	math(EXPR _last "${size} - 1")
 	set(_defs "${prefix}0[0](y) := T. ${prefix}0[n](y) := !${prefix}${_last}[n-1](y).")
@@ -916,7 +927,7 @@ function(definition_rings name size_a size_b size_c)
 	definition_ring_defs(_ring_a ra ${size_a})
 	definition_ring_defs(_ring_b rb ${size_b})
 	definition_ring_defs(_ring_c rc ${size_c})
-	set(_defs "${_ring_a} ${_ring_b} ${_ring_c} ro[0](y) := T. ro[n](y) := ra0[n-1](y) & rb0[n-1](y) & rc0[n-1](y).")
+	set(_defs "${_ring_a} ${_ring_b} ${_ring_c} ro[0](y) := T. ro[n](y) := ra0[n-1](y) && rb0[n-1](y) && rc0[n-1](y).")
 	add_repl_test(definitions-fixed_point_rings_${name}_first
 		"${_defs} n ro(y) fallback first" "%1: T[\r\n]"
 		FAIL_REGEX "%1: F|%2|limit reached|Error|Assertion|Segmentation|Aborted"
