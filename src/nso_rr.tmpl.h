@@ -72,11 +72,15 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	// apply_rule below rebuilds nodes via ordinary construction, which runs
 	// a widening-capable BA's own construction-time folding hooks -- key on
 	// pack_widening_active so a stale entry built under one setting is not
-	// replayed after the setting flips.
-	using cache_t = std::map<std::tuple<rewriter::rule, tref, bool>, tref>;
+	// replayed after the setting flips. Construction hooks also matter
+	// independently of widening: substituting identical arguments in
+	// x = y folds it to T only when the caller enables hooks.
+	using cache_t = std::map<std::tuple<rewriter::rule, tref, bool, bool>,
+		tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const bool widening = pack_widening_active<node>();
-	if (auto it = cache.find({r, n, widening}); it != cache.end()) {
+	const bool hooks = tree<node>::use_hooks;
+	if (auto it = cache.find({r, n, widening, hooks}); it != cache.end()) {
 		if (rule_counting) count_rule_application(it->second);
 		return it->second;
 	}
@@ -99,7 +103,7 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	}
 
 #ifdef TAU_CACHE
-	cache[{r, n, widening}] = nn;
+	cache[{r, n, widening, hooks}] = nn;
 #endif // TAU_CACHE
 
 	return nn;
@@ -233,15 +237,16 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n) {
 #ifdef TAU_CACHE
-	// See the single-rule overload above: key on pack_widening_active for
-	// the same reason.
-	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool>, tref>;
+	// A hit bypasses the single-rule cache. Use both settings here too.
+	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, bool>,
+		tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const bool widening = pack_widening_active<node>();
+	const bool hooks = tree<node>::use_hooks;
 	// A hit here would skip every rule application below; while rules
 	// are counted, the applications run and hit their own cache instead.
 	if (!rule_counting)
-		if (auto it = cache.find({rs, n, widening}); it != cache.end())
+		if (auto it = cache.find({rs, n, widening, hooks}); it != cache.end())
 			return it->second;
 #endif // TAU_CACHE
 
@@ -283,7 +288,7 @@ tref nso_rr_apply(const rewriter::rules& rs, tref n) {
 	}
 
 #ifdef TAU_CACHE
-	cache[{rs, n, widening}] = nn;
+	cache[{rs, n, widening, hooks}] = nn;
 #endif // TAU_CACHE
 	return nn;
 }
