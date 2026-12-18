@@ -1785,19 +1785,22 @@ template <NodeType node>
 rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs);
 template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n);
+template <NodeType node>
+tref expansion_state(tref fm);
 
 // Whether each call of e that `defined` tells, and each call its expansion
 // by rules holds, depth first, expands and ends: false when such a call is
 // left, one that no rule expands (a fixpoint call, a call of a definition
 // the rules leave out), or one of a recursion that does not end. A call
 // that its own expansion reaches again (the same call with the same
-// arguments) repeats without end, and so does a call at variable indexes,
-// or those variables less numbers, that is on the path but for those
-// indexes, each variable lowered by a number of its own (lowered_key),
-// which sets no @p grows, and so does a call of a relation that calls
-// itself again whatever its arguments, on the path with any arguments
-// (repeat_key), whose cycle sets @p grows as below. A recursion that
-// unrolls statically
+// arguments, up to double negations and repeated operands of a chain, as
+// apply_rules_until_repeat compares the states it reaches) repeats without
+// end, and so does a call at variable indexes, or those variables less
+// numbers, that is on the path but for those indexes, each variable
+// lowered by a number of its own (lowered_key), which sets no @p grows,
+// and so does a call of a relation that calls itself again whatever its
+// arguments, on the path with any arguments (repeat_key), whose cycle
+// sets @p grows as below. A recursion that unrolls statically
 // lowers a constant index at each call, so no call repeats and it ends,
 // however deep. A safety bound far beyond any nesting of a specification
 // holds the walk, past which a call is left as well.
@@ -1848,8 +1851,16 @@ static bool calls_end_statically(tref e, const rewriter::rules& rules,
 		subtree_set<node> shallow;
 		tref next = nullptr;
 	};
-	// the calls of the current path, and those whose expansion is known to
-	// end
+	// A call is on the path by its state (expansion_state): with the hooks
+	// off, as the checks expand, no double negation folds, and a
+	// definition that negates its own call (`f3(x):sbf := f3(x)'`, or
+	// `g2(x):sbf := h2(g2(x)). h2(x):sbf := x'`) never builds the same
+	// call twice. Compared exactly, the walk stacked a negation at each of
+	// its 10000 steps, each over the whole call, and the command ran past
+	// the test timeout; up to `x'' = x` it is back at its start after two.
+	auto call_state = [](tref c) { return expansion_state<node>(c); };
+	// the calls of the current path (their states), and those whose
+	// expansion is known to end
 	std::vector<call_step> path;
 	subtree_set<node> on_path, done;
 	size_t steps = 0;
@@ -1869,6 +1880,13 @@ static bool calls_end_statically(tref e, const rewriter::rules& rules,
 	// (`g[n-1,n-2](Y)` and `g[n,n-1](Y)` share `g[n,n-1](Y)`). nullptr for
 	// a call at numbers only, whose recursion ends, or with an index of
 	// another form.
+	// A variable less a number may be a shift of a shift, (n - 1) - 1: the
+	// substitution of the body builds it so with the hooks off
+	// (instantiate_body folds a shift of a number only), and read as no
+	// lowered index it let the walk stack a shift at each of its steps
+	// (`ro[n](y) := ra0[n-1](y)` after `ra0[n](y) := !ra0[n-1](y)` ran past
+	// the test timeout): the shifts are read down to their variable, less
+	// the sum of their numbers.
 	auto lowered_key = [](tref c) -> tref {
 		tref ofs = tt(tau::get(c).first()) | tau::ref | tau::offsets
 			| tt::ref;
@@ -1888,10 +1906,20 @@ static bool calls_end_statically(tref e, const rewriter::rules& rules,
 				|| t[0].is(tau::integer)) continue;
 			const auto& x = t[0];
 			if (is_var(x)) below[k] = { x.get(), 0 };
-			else if (x.is(tau::shift) && x.children_size() == 2
-				&& is_var(x[0]) && x[1].is(tau::num))
-					below[k] = { x.first(), x[1].get_num() };
-			else return nullptr;
+			else {
+				// the operand of the shifts, (n - a) - b read as n
+				// less a + b
+				const tau* v = &x;
+				uint64_t by = 0;
+				while (v->is(tau::shift) && v->children_size() == 2
+					&& (*v)[1].is(tau::num))
+				{
+					by += (*v)[1].get_num();
+					v = &(*v)[0];
+				}
+				if (v == &x || !is_var(*v)) return nullptr;
+				below[k] = { v->get(), by };
+			}
 			auto [it, added] = least.try_emplace(below[k].first,
 				below[k].second);
 			if (!added) it->second = std::min(it->second,
@@ -1999,7 +2027,7 @@ static bool calls_end_statically(tref e, const rewriter::rules& rules,
 		}
 		const tref x = nso_rr_apply<node>(rules, c);
 		if (x == c) return false;
-		on_path.insert(c);
+		on_path.insert(call_state(c));
 		if (key) ++lowered_on_path[key];
 		path.push_back({ c, tau::get(x).select_all(is_call),
 			shallow_calls(x) });
@@ -2010,7 +2038,7 @@ static bool calls_end_statically(tref e, const rewriter::rules& rules,
 		if (!enter(c)) return false;
 		while (!path.empty()) {
 			if (path.back().todo.empty()) {
-				on_path.erase(path.back().call);
+				on_path.erase(call_state(path.back().call));
 				if (tref key = repeat_key(path.back().call)) {
 					auto it = lowered_on_path.find(key);
 					if (it != lowered_on_path.end() && !--it->second)
@@ -2024,12 +2052,13 @@ static bool calls_end_statically(tref e, const rewriter::rules& rules,
 			path.back().todo.pop_back();
 			if (done.contains(d)) continue;
 			path.back().next = d;
-			if (on_path.contains(d)) {
+			if (const tref sd = call_state(d); on_path.contains(sd)) {
 				// the cycle runs from the step of d to the last one
 				for (size_t i = path.size(); i-- > 0;) {
 					if (!path[i].shallow.contains(path[i].next))
 						grows = true;
-					if (tau::subtree_equals(path[i].call, d)) break;
+					if (tau::subtree_equals(call_state(path[i].call), sd))
+						break;
 				}
 				return false;
 			}
