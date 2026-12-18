@@ -8,8 +8,8 @@
 #include "aiger_export.h"
 
 #include "tau_tree_builders.h"
-#include "tau_options.h"
 #include "core_deletion.h"
+#include "tau_options.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "api"
