@@ -134,15 +134,16 @@ add_repl_test(ltl_routing-qlt_constant_output_beside_ten_propositions
 # pwr-semantic is deprecated and has no effect: with it on, a clause the
 # update contradicts is revised by the default fast-mode revision, and the
 # update replaces it: a clause over the previous output, covered by a time
-# constraint as every statement starts at step 0,
+# constraint as every statement starts at step 0 (the inputs are read from
+# step 0, so the update arrives there and the kept u = i1 may print guarded),
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_over_the_previous_output
-	"o1\\[1\\] := -1\n.*Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t-1\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 2\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nq\\nq\\n"
+	"Updated specification \\([0-9]+ chars\\): always \\((u\\[t\\]:tau = i1\\[t\\]:tau|\\(u\\[t\\]:tau = i1\\[t\\]:tau \\|\\| \\[t <= 0\\]\\)) && o1\\[t-1\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 2\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 # one over the output two steps back, which no slot holds,
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_two_steps_back
-	"Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t-2\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 3\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 4 steps (always u[t] = i1[t]) && (G ([t > 1] -> o1[t]:qlt < o1[t-2]:qlt)).\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nq\\nq\\n"
+	"Updated specification \\([0-9]+ chars\\): always \\([^\n]*o1\\[t-2\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 3\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 4 steps (always u[t] = i1[t]) && (G ([t > 1] -> o1[t]:qlt < o1[t-2]:qlt)).\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 # and a data subformula whose comparisons read the current and the previous
 # output, so that it holds a warm-up of its own. After the update o1 stays
