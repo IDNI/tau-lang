@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__LTL_SELF_CHECK_H__
 #define __IDNI__TAU__LTL_SELF_CHECK_H__
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <optional>
@@ -860,6 +861,15 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			tref key = tau::trim(out);
 			if (!is_io_var<node>(key) || !is_io_initial<node>(key))
 				continue;
+			// The trace keeps the values the check gave the inputs. A
+			// value a step reports under the name of an input is no
+			// output of the program: taken, it would replace the input
+			// the program read, and the clauses would be read on inputs
+			// it never got, where a wrong program could pass.
+			if (std::ranges::any_of(i.ctx.inputs, [&key](const auto& in) {
+				return get_var_name<node>(in.first->get())
+					== get_var_name<node>(key); }))
+						continue;
 			const int_t at = get_io_time_point<node>(key);
 			if (at >= 0) tr.values[{ get_var_name<node>(out), at }]
 				= tau::geth(val);
