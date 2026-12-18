@@ -845,10 +845,12 @@ add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
 # rigid, no condition is drawn from it as it is: a path quantifier (the path
 # E picks would pick the values of the probe's stand-in input too), and qlt,
 # whose game sets the initial point itself (read at one value of each order
-# type of the constant, below). Never the T these gave.
+# type of the constant, below). Never the T these gave: the path quantifier
+# is refused by name and no verdict is printed.
 add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
 	"fragment ctl_star. sat { <:c>:sbf = 1 && E(F(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES ltlsynt sbf)
+	"a path quantifier reads it, and the path it picks is not held to one value of the constant"
+	FAIL_REGEX "%1: [TF]|rror|Assert|Abort" REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
