@@ -575,10 +575,12 @@ TEST_SUITE("definition priority") {
 				code::invalid_argument) );
 		}
 		// control: the condition in the body, a typed parameter, and a
-		// recurrence whose cases are told apart by their index
+		// recurrence whose cases are told apart by their index. The call
+		// of the typed parameter takes a constant: a specification with a
+		// free variable is refused as such.
 		for (const char* sample : {
 			"p(x) := x != 0. p(1).",
-			"p(x:sbf) := x = 0. p(y:sbf).",
+			"p(x:sbf) := x = 0. p(0:sbf).",
 			"p[0](x) := F. p[n](x) := T. p[1](x)." }) {
 			CAPTURE(sample);
 			CHECK( tau::get(std::string(sample)).has_value() );

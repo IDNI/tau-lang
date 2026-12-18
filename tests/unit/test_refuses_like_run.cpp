@@ -476,12 +476,13 @@ TEST_CASE("a specification must bind its time variable") {
 // implicit_always_conjuncts, as everywhere else: the stream its body reads
 // at the current step makes the conjunct an implicit `always`. Before: the
 // call was matched to the exact signature, which has an offset, and the
-// body was not read.
+// body was not read. The read stands under a past operator, which binds
+// its t: a bare one is refused as too open before.
 TEST_CASE("a fixpoint call reads the body of the family it names") {
 	using t = tree<node_t>;
 	using tt = t::traverser;
 	auto spec = api<node_t>::get_spec_as_written(
-		"h[0](x:sbf) := x = 0. h[n](x:sbf) := o197[t]:sbf = x "
+		"h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o197[t]:sbf = x) "
 		"&& h[n-1](x). h(0:sbf).");
 	REQUIRE(spec.has_value());
 	tref root = spec.value();
