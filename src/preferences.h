@@ -54,10 +54,11 @@ struct preference_order {
  * spec-so-far ∧ this-preference, decided as `realizable` decides it. A
  * preference is dropped when its stream or its value is no single term,
  * when its type conflicts with the spec, when it makes the spec
- * unrealizable (or the spec is unrealizable already, which the report
- * says instead of blaming the preference), or when its realizability comes back undecided: the report
- * keeps each dropped preference as a rejected candidate that names it and
- * says why. Runs one realizability check per entry.
+ * unrealizable, or when its realizability comes back undecided; when the
+ * spec is unrealizable already, the report says so instead of either. The
+ * report keeps each dropped preference as a rejected candidate that names
+ * it and says why. Runs one realizability check per entry, and one of the
+ * spec alone when a candidate is unrealizable or undecided.
  * @tparam node Tree node type.
  * @param spec Formula of the specification to strengthen (a `wff`), its
  * definitions applied.
@@ -73,16 +74,18 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 	TAU_LOG_TRACE << "apply_preferences/spec: " << LOG_FM(spec);
 	tref strengthened = spec;
 	// Whether the spec alone is realizable, decided once and only when a
-	// candidate comes back unrealizable: no preference can be blamed for
-	// that when the spec is unrealizable without any.
+	// candidate comes back unrealizable or undecided: no preference can be
+	// blamed for that when the spec is unrealizable without any. A spec
+	// whose normal form is F is unrealizable at once; another is decided
+	// by the entry the candidates are decided with (decide_realizable).
 	std::optional<std::optional<bool>> spec_alone;
 	auto spec_is_unrealizable = [&]() {
 		if (!spec_alone) {
 			auto v = [&] {
 				idni::diagnostics::result<bool> r;
 				TAU_TRY(tref nf, normalizer<node>(spec));
-				TAU_TRY(bool real, is_ctl_star_realizable<node>(
-					nf, 0, false));
+				if (tau::get(nf).equals_F()) return r.with_value(false);
+				TAU_TRY(bool real, api<node>::decide_realizable(spec));
 				return r.with_value(real);
 			}();
 			spec_alone = v.has_value()
@@ -144,8 +147,12 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 			? std::optional<bool>(verdict.value()) : std::nullopt;
 		cand.append(std::move(verdict).report());
 		if (!decided) {
-			drop("the preference is dropped: its realizability could not "
-				"be decided");
+			// an unrealizable spec is why, not the candidate's decision
+			if (spec_is_unrealizable())
+				drop("the preference is dropped: the spec is "
+					"unrealizable without it");
+			else drop("the preference is dropped: its realizability "
+				"could not be decided");
 			continue;
 		}
 		if (!*decided) {
