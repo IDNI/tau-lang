@@ -2950,6 +2950,45 @@ result<tref> early_instances_of_sometimes(tref smt, const int_t st_lookback,
 				get_io_time_point<node>(v));
 	if (last_fixed <= start_time + st_lookback)
 		return r.with_value(tau::_F());
+	// The normalizer puts a stream read at a fixed step in place of an
+	// output of the instance's step it equals (`o1[t] != i1[t]` beside
+	// `o1[t] = i1[5]` comes as `i1[t] != i1[5]`), which ties an input of
+	// the step to the fixed step. In the conjunction the output stands for
+	// it again, an equivalent body, so that such a conjunct reads its own
+	// step alone and is asked there (the local part below).
+	{
+		auto stream = [](tref side) -> tref {
+			const auto& s = tau::get(side);
+			return s.is(tau::bf) && s.has_child()
+				&& s[0].child_is(tau::io_var) ? s.first() : nullptr;
+		};
+		trefs cs = get_cnf_wff_clauses<node>(body);
+		subtree_map<node, tref> back;
+		std::vector<char> defines(cs.size(), 0);
+		for (size_t i = 0; i < cs.size(); ++i) {
+			const auto& c = tau::get(cs[i]);
+			if (!c.child_is(tau::bf_eq)) continue;
+			const tref sides[2] = { c[0].first(), c[0].second() };
+			for (size_t k = 0; k < 2; ++k) {
+				const tref o = stream(sides[k]);
+				const tref f = stream(sides[1 - k]);
+				if (!o || !f || is_io_initial<node>(o)
+					|| !tau::get(o).is_output_variable()
+					|| !is_io_initial<node>(f)) continue;
+				if (back.emplace(sides[1 - k], sides[k]).second)
+					defines[i] = 1;
+				break;
+			}
+		}
+		if (!back.empty()) {
+			for (size_t i = 0; i < cs.size(); ++i)
+				if (!defines[i])
+					cs[i] = rewriter::replace<node>(cs[i], back);
+			body = tau::build_wff_and(cs);
+			io_vars = tau::get(body).select_top(
+				is_child<node, tau::io_var>);
+		}
+	}
 	// Split off the local part
 	trefs local_part, rest;
 	for (tref c : get_cnf_wff_clauses<node>(body)) {

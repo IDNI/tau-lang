@@ -963,6 +963,17 @@ add_repl_test(definitions-body_calls_a_recurrence_at_n_minus_1_fixed_point
 	"${_body_lowered} n ro(y) fallback first" "%1: T[\r\n]"
 	FAIL_REGEX "%1: F|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
 
+# A relation that calls itself with new arguments at each call,
+# add(x, y) := add(pred(x), succ(y)), never ends whatever its arguments: the
+# time check wrote the body of q out to its step bound, add(pred(pred(x)),
+# succ(succ(x))) and so on, a call that grew at each step (past 60 s on the
+# top17h Devel build). A call of such a relation on the path is a repeat
+# whatever its arguments, and the body stays as written.
+add_repl_test(definitions-body_calls_a_relation_calling_itself_on_new_arguments
+	"add(x, y) := add(pred(x), succ(y)). q(x) := add(x, x). defs"
+	"\\[2\\] q\\(x\\)"
+	FAIL_REGEX "Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+
 # A value read into a tau stream applies the definitions of the session, as
 # the run of the specification does: the input `always rd_z(o1[t])` updates
 # the run as `always o1[t] = 0` does (the control), and o1 is F from the step
