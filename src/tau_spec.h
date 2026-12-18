@@ -97,6 +97,11 @@ struct tau_spec {
 	tref main() const { return main_; }
 
 private:
+	/// @brief Build tree-get options from current parser state.
+	typename tau::get_options get_options() const;
+	/// @brief Record @p error_msg as the pending end-of-input message and
+	/// return `true` when it reports an unexpected end of file.
+	bool eof_check(const std::string& error_msg);
 	friend rule_inspection describe(const std::string& source);
 	/// Internal prepare/observe seam for the initial, single source line.
 	/// The observer uses the fresh name context to parse that line and may
@@ -138,11 +143,6 @@ private:
 		current_part_.clear();
 		eof_msg_.reset();
 	}
-	/// @brief Build tree-get options from current parser state.
-	typename tau::get_options get_options() const;
-	/// @brief Record @p error_msg as the pending end-of-input message and
-	/// return `true` when it reports an unexpected end of file.
-	bool eof_check(const std::string& error_msg);
 	/// @brief Parse @p input into `parsed_[part]`; returns whether it parsed
 	/// and, when not, the parser's error message.
 	std::pair<bool, std::string> parse_(
