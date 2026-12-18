@@ -69,6 +69,10 @@ TEST_SUITE("cpp_codegen_data_atoms") {
 		REQUIRE(d.has_value());
 		std::ostringstream os;
 		auto emitted = emit_program(*d, os);
+		// the refusal, named when emit_program refuses the description
+		std::ostringstream why;
+		emitted.print(why);
+		INFO(why.str());
 		REQUIRE(emitted.has_value());
 		std::string s = os.str();
 		const size_t edges = count_of(s, "\t\t\t\tstate_ = ");

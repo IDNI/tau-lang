@@ -14,6 +14,7 @@
 
 #include <map>
 #include <memory>
+#include <sstream>
 
 using namespace idni::tau_lang;
 
@@ -207,6 +208,48 @@ TEST_SUITE("table_step_provider") {
 		for (auto& v : solve_vals) CHECK(v == "0");
 		REQUIRE(table_vals.size() == 3);
 		for (auto& v : table_vals) CHECK(v == "0");
+	}
+
+	// A table program registers its warm-up, o__warmup, beside its console
+	// outputs, kept in a vector (tau_compile.tmpl.h's emit_main): it
+	// prints no label, so it does not widen the label column, as in `run`,
+	// which writes `o1[0] := 0`.
+	TEST_CASE("a table program's warm-up does not widen the label column"
+		* doctest::skip(!ltlsynt_available())) {
+		std::string ct = carrier_type_str();
+		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
+		std::string spec = "G(o1[t]" + ct + " = {0}" + ct + ").";
+
+		io_context<node_t> solve_ctx;
+		solve_ctx.add_output("o1", carrier_tid,
+			std::make_shared<vector_output_stream>());
+		tref fm = parse_against(solve_ctx, spec);
+		REQUIRE(fm != nullptr);
+		auto r = solve_ltl_aba<node_t>(fm);
+		REQUIRE(r.has_value());
+		REQUIRE(r.value().has_value());
+		auto table = make_table_provider<node_t>(*r.value());
+		REQUIRE(table.has_value());
+		auto [provider, bounds] = table.value();
+		REQUIRE(provider != nullptr);
+
+		io_context<node_t> table_ctx;
+		table_ctx.add_output_console("o1", carrier_tid);
+		table_ctx.add_output("o__warmup", carrier_tid,
+			std::make_shared<vector_output_stream>());
+		trefs live_probe_atoms = provider->live_probe_atoms();
+		auto interp = interpreter<node_t>::make_table_interpreter(
+			table_ctx, provider, bounds.first, bounds.second,
+			live_probe_atoms);
+		REQUIRE(interp.has_value());
+		std::ostringstream printed;
+		std::streambuf* saved = std::cout.rdbuf(printed.rdbuf());
+		auto stepped = api<node_t>::step(*interp);
+		std::cout.rdbuf(saved);
+		REQUIRE(stepped.has_value());
+		CAPTURE(printed.str());
+		CHECK(printed.str().find("o1[0] := ") != std::string::npos);
+		CHECK(printed.str().find("o1[0]  ") == std::string::npos);
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
