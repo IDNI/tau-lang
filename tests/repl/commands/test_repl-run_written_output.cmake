@@ -25,3 +25,11 @@ add_repl_test(run_written_output-constraint_beside_a_tautology
 	"run 2 steps G (o1[t]:bv[1] <= 1 && o2[t]:bv[1] = 1)."
 	"o2\\[0\\] := 1.*o2\\[1\\] := 1"
 	REQUIRES bv)
+# A stream is an output by its declaration, by its name only without one:
+# `o5 := in console` makes o5 an input, so a written o5 whose constraint the
+# normalization drops is no output the run prints. Read by its name, it was
+# printed as `o5[k] := 0` at every step.
+add_raw_repl_test(run_written_output-declared_input_with_an_output_name
+	"d=$(mktemp -d) && printf 'o5 : sbf := in console.\\nalways (o1[t]:sbf = i1[t] && (o5[t]:sbf | 1) = 1).\\n' > \"$d/s.tau\" && printf '1\\n0\\n' | ${TAU_RUN} \"$d/s.tau\" -q; r=$?; rm -rf \"$d\"; exit $r"
+	"o1\\[0\\] := 1.*o1\\[1\\] := 0"
+	FAIL_REGEX "o5\\[[0-9]+\\] := 0|Error" REQUIRES hostfs)
