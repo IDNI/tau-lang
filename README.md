@@ -3352,9 +3352,12 @@ hence, omitting the `index`. For example, using the recurrence relation `h` from
 we can call the fix point by typing into [REPL](#the-tau-repl) `normalize h(x,y,z,w)`.
 A relation with a type takes it on the call: after the `rotate` rules above,
 `rotate(x,y,z):sbf` is a fixpoint call, while `rotate(x,y,z)` is refused with "the
-call disagrees with the argument types of its definition". A call with an index and a
-`fallback` clause is refused, and so is a fixpoint call of a relation with two indexes
-or more, of one with initial conditions only, or of a cyclic one.
+call disagrees with the argument types of its definition".
+The call of a relation with several indexes follows its first index, its other
+indexes at 0: after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,
+`normalize g(Y)` gives `Y = 0`, the value of `g[i, 0](Y)` at every `i`.
+A call with an index and a `fallback` clause is refused, and so is a fixpoint
+call of a relation with initial conditions only, or of a cyclic one.
 
 Not all recurrence relations have a fixpoint. The enumeration of the successive
 steps may instead enter a loop, and the optional `fallback` clause says what to
@@ -3379,10 +3382,20 @@ step the rules reach back to, and the values of the other relations they call,
 so the enumeration stops only when all of these repeat. For example
 `f[0](x) := T`, `f[1](x) := F` and `f[n](x) := f[n-1](x) || !f[n-2](x)` give
 T, F, F, T, T, ..., whose fixpoint is T, and `rotate(0,0,1):sbf` above gives 1, 0,
-0, 1, ..., a loop. When a reference appears in an argument of another, or a
-relation that selects its rule by its arguments is called with arguments that
-change, the enumeration compares the last values of the call only, so its
-answer may come too early.
+0, 1, ..., a loop. A call in an argument of another, a call with a second
+index, and a relation that selects its rule by its arguments called with
+other arguments are part of what repeats too: with `p(y) := y = 1`,
+`f[n](x) := p(g[n](1,1,1,x))` over a rotation `g` of four arguments gives T,
+T, T, x = 1, T, ..., a loop. A call that no rule rewrites past the rules of
+fixed indexes, such as one of a relation with no rules, has a value of its own
+at each index, which the definitions leave open: when the values of the call
+do not depend on it (`f[0](x) := T` and `f[n](x) := f[n-1](x) || u[n](x)`
+give T), the enumeration decides as before, and when they do, it stops with
+an error that names it. Two shapes are not supported yet and stop with an
+error that names the call: a relation that selects its rule by its arguments
+called with an argument that holds a call whose index moves with the step,
+and a call whose index other than the first moves with the step. The calls
+the enumeration follows are bounded by `max-enum-steps`, as its steps are.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:

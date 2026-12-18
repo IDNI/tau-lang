@@ -308,9 +308,10 @@ struct fixed_point_transformer {
 	// signature names a fixpoint call (see find_fpcalls), calculate the
 	// fixpoint in @p n's own world (wff or bf, from the wrapper) and
 	// memoize it in `changes`; otherwise return @p n as is (the caller
-	// substitutes `changes` afterwards). Returns nullptr on an unsupported
-	// multi-index call or a failed fixpoint calculation, which aborts the
-	// traversal; the cause is in `outcome`.
+	// substitutes `changes` afterwards). A call of a relation with several
+	// indexes follows its first index, the others at 0
+	// (build_enumerated_main_step). Returns nullptr on a failed fixpoint
+	// calculation, which aborts the traversal; the cause is in `outcome`.
 	tref operator()(tref n) {
 		const auto& t = tau::get(n);
 		if (!t.has_child()) return n;
@@ -323,15 +324,6 @@ struct fixed_point_transformer {
 		auto sig = get_rr_sig<node>(ref);
 		if (auto fpopt = fpcall(sig); fpopt) { // is fp call
 			auto offset_arity = fpopt.value().offset_arity;
-			// TODO we don't support FP calc for multiindex offsets yet
-			if (offset_arity > 1) {
-				outcome.error(code::unsupported_operation,
-					"Fixed point calculation of multiindex "
-					"offset relations is not supported yet",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(n))}});
-				return nullptr;
-			}
 			auto typ = t.get_type();
 			// calculate_fixed_point narrows `defs` to the rules
 			// this call reaches, via call_sig.
