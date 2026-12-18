@@ -5303,13 +5303,25 @@ TEST_SUITE("Data game node collection") {
 		}
 	};
 
+	// The cases read a game a question left undecided as no verdict. The
+	// call is no unit of work, so nothing takes what a question past its
+	// bound leaves (time_budget_exhausted, and its reports): it is dropped
+	// here. Left behind, it reached a later case of the suite as that
+	// case's own, and the run of "composed positional+temporal tree"
+	// stopped at once with "bitvector time limit reached (bv-solve-timeout,
+	// 60 s)", the bound set below, where no bound is set.
 	static std::optional<bool> realizable_in(size_t nodes, const char* s) {
 		tref fm = spec_main(s);
 		REQUIRE(fm != nullptr);
 		node_table table(nodes);
-		auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
-		if (!r.has_value()) return std::nullopt;
-		return r.value();
+		std::optional<bool> verdict;
+		{
+			time_budget_handled budget;
+			auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
+			if (r.has_value()) verdict = r.value();
+		}
+		(void) take_pending_report();
+		return verdict;
 	}
 
 	TEST_CASE("an unrealizable game over 5-bit values in 2^14 nodes") {
