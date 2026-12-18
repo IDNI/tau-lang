@@ -132,7 +132,7 @@ add_ltl_run_test(fixed_steps_unrealizable_stays_unsat
 # is read and applied, and neither accepted update is reported as a
 # rejected candidate
 add_ltl_run_test(data_game_strategy_revision
-	"run (always (([t > 0] -> u[t] = i1[t]) && ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\nalways o1[t]:bv[1] = 1.\\nF.\\nalways o1[t]:bv[1] = 0.\\nF.\\nF.\\nq\\nq\\n"
+	"run (always ([t > 0] -> u[t] = i1[t])) && (always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\nalways o1[t]:bv[1] = 1.\\nF.\\nalways o1[t]:bv[1] = 0.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*u\\[t\\][^\n]*\n.*o1\\[4\\] := 1\n.*i1\\[5\\].*o1\\[5\\] := 1\n.*Updated specification[^\n]*\n.*o1\\[6\\] := 0\n.*o1\\[7\\] := 0"
 	"cannot follow|unsat|no strategy|candidate was not accepted")
 
