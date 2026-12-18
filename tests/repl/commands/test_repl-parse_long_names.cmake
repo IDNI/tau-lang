@@ -20,10 +20,13 @@ include(add_repl_test)
 
 string(REPEAT "a" 2000 _tau_long_word)
 
-# charvar: the run is a product of the variable a with itself
-add_repl_test(parse_long_names-charvar_run_of_2000_letters
-	"sat ${_tau_long_word} = 0" "%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%[0-9]+: F|Error|limit reached" TIMEOUT 40)
+# charvar: the run is a product of the variable a with itself. Deciding it
+# recurses deeper than the fixed 16 MiB stack a wasm module links.
+if(NOT EMSCRIPTEN)
+	add_repl_test(parse_long_names-charvar_run_of_2000_letters
+		"sat ${_tau_long_word} = 0" "%1: T[\r\n]" NO_TRACE
+		FAIL_REGEX "%[0-9]+: F|Error|limit reached" TIMEOUT 40)
+endif()
 # var: the run is one variable
 add_repl_test(parse_long_names-var_name_of_2000_letters
 	"sat ${_tau_long_word} = 0 && ${_tau_long_word} != 0" "%1: F[\r\n]"

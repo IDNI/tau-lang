@@ -55,13 +55,13 @@ add_repl_test(early_time-warning_when_switched_on
 # the warning changes no verdict (a read back under G F, which no start
 # changes, is warned about and decided)
 add_repl_test(early_time-same_verdict_switched_on
-	"sat (G F o1[t-1] = 0) && (F o2[t] = 1)" ": T" NO_TRACE ${_early})
+	"sat (G F o1[t-1] = 0) && (F o2[t] = 1)" ": T" NO_TRACE ${_early} REQUIRES ltlsynt)
 add_repl_test(early_time-same_unsat_verdict_switched_on
-	"sat (G F o1[t-1] = 0) && (G o1[t] = 1)" ": F" NO_TRACE ${_early})
+	"sat (G F o1[t-1] = 0) && (G o1[t] = 1)" ": F" NO_TRACE ${_early} REQUIRES ltlsynt)
 
 # off by default
 add_repl_test(early_time-no_warning_by_default
-	"sat G F o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE)
+	"sat G F o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE REQUIRES ltlsynt)
 
 # a value of the switch other than 1 or 0 is reported, not silently off
 # (review c14-03, c16-08)
@@ -72,7 +72,7 @@ add_repl_test(early_time-switch_bad_value_reported
 add_repl_test(early_time-switch_zero_is_off
 	"sat G F o1[t-1] = 0" ": T"
 	FAIL_REGEX "does not exist|neither 1 nor 0|Error" NO_TRACE
-	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=0)
+	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=0 REQUIRES ltlsynt)
 
 # covered reads: no warning
 add_repl_test(early_time-guarded_read_no_warning

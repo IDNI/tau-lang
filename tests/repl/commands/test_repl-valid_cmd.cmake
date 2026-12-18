@@ -86,7 +86,7 @@ add_multiline_repl_test(valid_cmd-fresh_output_direction
 	"%1: F[\r\n]"
 	"o_in_i1:sbf := in console" "o_in_i1_:sbf := in console"
 	"valid G F (i1[t]:sbf = 0)"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" REQUIRES ltlsynt)
 add_multiline_repl_test(valid_cmd-fresh_output_type
 	"%1: F[\r\n]"
 	"o_in_i1:bv[2] := out console" "valid G F (i1[t]:sbf = 0)"

@@ -90,10 +90,13 @@ add_raw_repl_test(gen_verb-empty_spec
 	"d=$(mktemp -d) && : > \"$d/empty.tau\" && ${TAU_RUN} gen \"$d/empty.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"Spec file is empty: .*empty.tau" NO_FAIL_REGEX REQUIRES hostfs)
 # A spec path that is a pipe is read like a file: it is not seekable, so its
-# length cannot be taken before reading.
-add_raw_repl_test(gen_verb-empty_spec_from_pipe
-	": | ${TAU_RUN} gen /dev/stdin"
-	"Spec file is empty: /dev/stdin" FAIL_REGEX "Cannot open file" REQUIRES hostfs)
+# length cannot be taken before reading. A wasm module opens host paths
+# through its /host mount, which does not reach the pipe of /dev/stdin.
+if(NOT EMSCRIPTEN)
+	add_raw_repl_test(gen_verb-empty_spec_from_pipe
+		": | ${TAU_RUN} gen /dev/stdin"
+		"Spec file is empty: /dev/stdin" FAIL_REGEX "Cannot open file" REQUIRES hostfs)
+endif()
 add_raw_repl_test(gen_verb-spec_from_pipe
 	"d=$(mktemp -d) && cat \"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau\" | ${TAU_RUN} gen /dev/stdin -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
 	"generated:" FAIL_REGEX "Cannot open file|Spec file is empty" REQUIRES hostfs bv ltlsynt)

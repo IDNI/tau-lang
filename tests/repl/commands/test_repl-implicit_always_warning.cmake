@@ -141,7 +141,7 @@ add_raw_repl_test(implicit_always_warning-spec_file_always_definition_is_silent
 # there, so G (p(1)) would be GF and the answers unsat.
 add_raw_repl_test(implicit_always_warning-spec_file_call_of_sometimes_is_not_scoped
 	"d=$(mktemp -d) && printf 'p(x:sbf) := F (o1[t]:sbf = x).\\no1 : sbf := out console.\\np(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
-	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat" REQUIRES hostfs)
+	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat" REQUIRES hostfs ltlsynt)
 add_repl_test(implicit_always_warning-repl_call_of_sometimes_is_not_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). sat p(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "Error|must be scoped|semantic error" NO_TRACE)
@@ -192,7 +192,7 @@ add_repl_test(implicit_always_warning-repl_definition_calling_sometimes_is_scope
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|Error" NO_TRACE)
 add_raw_repl_test(implicit_always_warning-spec_file_definition_calling_sometimes_is_scoped
 	"d=$(mktemp -d) && printf 'p() := F (o1[t]:sbf = 1).\\no1 : sbf := out console.\\nr() := p() && G ([t >= 1] -> o1[t]:sbf = 0).\\nr().\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
-	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat|must be scoped" REQUIRES hostfs)
+	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat|must be scoped" REQUIRES hostfs ltlsynt)
 # A recursion that unrolls statically is written out to its end, however
 # deep: each call lowers its constant index.
 add_repl_test(implicit_always_warning-repl_deep_static_unroll_is_scoped
