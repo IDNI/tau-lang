@@ -1246,11 +1246,12 @@ constant of a `sometimes (... && [t = 0])` statement asks the negation of
 that statement from step 0, not from the start of the other operand's
 always part. A trace may end before a delayed start, so each such always
 part is written as a clause of its own, `(φ) W F`, which starts at its
-own lookback. So is each always statement of a complement, the negation
+own lookback. Over infinite traces the operations do the same, and there
+`(φ) W F` is `always φ` from that lookback. So is each always statement of a complement, the negation
 of a `sometimes` statement: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` asks
 `o1[t] != 0` from step 0 and `o2[t-1] != 0` from step 1, and is disjoint
 from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
-`x = y`) is `(x & y') | (x' & y)` over finite traces, and `x = 1` is
+`x = y`) is `(x & y') | (x' & y)` for such constants, and `x = 1` is
 `x' = 0`. A constant as written keeps one start for the always
 statements of each of its clauses, and a formula keeps the older start of
 its clauses (see
