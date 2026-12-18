@@ -62,7 +62,10 @@ TEST_SUITE("step definitional propagation (bv)") {
 		auto off = run_forking_spec(false);
 		auto on = run_forking_spec(true);
 		CHECK(off == on);
-		CHECK(on == strings{ "42", "42", "42", "42", "0", "1", "1", "0" });
+		// o2, then o3; the number one of bv[8] prints braced, as a bare 1
+		// is all ones
+		CHECK(on == strings{ "42", "42", "42", "42",
+			"0", "{ 1 }", "{ 1 }", "0" });
 	}
 }
 
