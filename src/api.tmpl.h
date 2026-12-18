@@ -3951,10 +3951,18 @@ result<bool> reserved_stream_refusal(tref written) {
 }
 
 // A variable left free in @p normalized, the normal form `run` builds its
-// program from: a warning names each one (has_free_vars), then the error.
+// program from: the error names them as the check of the specification as
+// written does (spec_free_variables_message). A free variable that only
+// the normal form shows, as the body of a registered definition the main
+// formula calls (`rfv_q(x:tau) := x = y`, then `always rfv_q(o[t]:tau)`),
+// is named so too. Otherwise a warning names each one (has_free_vars),
+// then the error.
 template <NodeType node>
 result<bool> free_variable_refusal(tref normalized) {
 	result<bool> r;
+	if (auto names = free_variable_names<node>(normalized); !names.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message(names));
 	TAU_TRY(bool has_free, has_free_vars<node>(normalized));
 	if (has_free) return r.with_error(code::invalid_argument,
 		"the specification contains free variables");
