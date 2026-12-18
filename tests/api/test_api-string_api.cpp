@@ -3,6 +3,10 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "prepared_step.h"
+#include <algorithm>
+#include <array>
+#include <numeric>
+#include <random>
 
 using tau_api = api<node_t>;
 
@@ -1498,6 +1502,44 @@ TEST_SUITE("Tau API - prepared step") {
 		auto advanced = prepared_step::make(*run);
 		REQUIRE(advanced.has_value());
 		CHECK_FALSE(advanced->has_value());
+	}
+
+	TEST_CASE("prepared guards agree with the interpreter on every pair of nibbles") {
+		// A remapped output keeps the reference on the stream/solver path.
+		interpreter_options opts;
+		opts.output_remaps["o_min"] = std::make_shared<vector_output_stream>();
+		const char* spec =
+			"always (((i_x[t]:bv[4] < i_y[t]:bv[4]) ? "
+			"(o_min[t]:bv[4] = i_x[t]:bv[4]) : (o_min[t]:bv[4] = i_y[t]:bv[4])) && "
+			"((i_x[t]:bv[4] = i_y[t]:bv[4] || i_y[t]:bv[4] != { 1 }:bv[4]) ? "
+			"(o_alt[t]:bv[4] = i_y[t]:bv[4]) : (o_alt[t]:bv[4] = i_x[t]:bv[4]))).";
+		auto source = tau_api::get_interpreter(spec);
+		auto reference = tau_api::get_interpreter(spec, opts);
+		REQUIRE(source.has_value());
+		REQUIRE(reference.has_value());
+		auto plan = prepared_step::make(*source);
+		REQUIRE(plan.has_value());
+		REQUIRE(plan->has_value());
+		constexpr unsigned domain = 1u << 4;
+		std::array<unsigned, domain * domain> pairs{};
+		std::iota(pairs.begin(), pairs.end(), 0u);
+		std::shuffle(pairs.begin(), pairs.end(), std::mt19937{});
+		size_t t = 0;
+		for (unsigned pair : pairs) {
+			const auto x = pair / domain, y = pair % domain;
+			CAPTURE(pair);
+			auto fast = (*plan)->evaluate({{"i_x", x}, {"i_y", y}});
+			REQUIRE(fast.has_value());
+			std::map<stream_at, std::string> args{
+				{{"i_x", t}, std::to_string(x)}, {{"i_y", t}, std::to_string(y)}};
+			auto out = tau_api::step(*reference, args);
+			REQUIRE(out.has_value());
+			std::map<stream_at, std::string> expected;
+			for (const auto& [name, value] : *fast)
+				expected[{name, t}] = std::to_string(value);
+			CHECK(*out == expected);
+			++t;
+		}
 	}
 
 	TEST_CASE("prepared step returns a value only if alternatives agree") {

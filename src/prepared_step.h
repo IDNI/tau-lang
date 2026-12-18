@@ -113,16 +113,10 @@ template <NodeType node>
 result<std::optional<prepared_step>> prepared_step::make(interpreter<node>& i) {
 	return with_budget<node>([&] {
 		result<std::optional<prepared_step>> r;
-		if (api<node>::released(i) || i.time_point || i.spec_revision()
-			|| i.lookback || !i.memory.empty() || !i.fixed_inputs_.empty()
-			|| !i.input_stream_sources.empty() || !i.output_stream_sources.empty()
-			|| !i.ctx.input_remaps.empty() || !i.ctx.output_remaps.empty()
-			|| i.ctx.console_input_factory || !output_prefer_param.empty()
-			|| !dynamic_cast<solve_step_provider<node>*>(i.provider_.get()))
-			return r.with_value(std::nullopt);
+		if (!i.can_prepare_step()) return r.with_value(std::nullopt);
 		TAU_TRY(auto needed, api<node>::get_inputs_for_step(i));
 		prepared_step plan;
-		if (!i.final_system || i.formula_time_point || i.outputs.empty()
+		if (!i.final_system
 			|| i.outputs.size() != i.step_spec.size()
 			|| needed.size() != i.inputs.size() || !plan.compile(i, needed))
 			return r.with_value(std::nullopt);
