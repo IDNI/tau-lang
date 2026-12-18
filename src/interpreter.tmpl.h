@@ -8892,8 +8892,11 @@ private:
 	bool inside = false;
 	// the last reading took T for such a value it had no choice for
 	bool unchosen_inside = false;
-	// the variables a quantifier of the formula read binds
-	std::set<tref> binders;
+	// the variables a quantifier of the formula read binds. A tree node
+	// is shared with its next sibling, so the variable a quantifier names
+	// (followed by its body) and the same variable read in the body are
+	// different nodes: they are compared as subtrees.
+	subtree_set<node> binders;
 	void note_binders(tref fm) {
 		for (tref q : tau::get(fm).select_all(is_quantifier<node>))
 			binders.insert(tau::get(q).first());
@@ -8905,8 +8908,9 @@ private:
 		std::set<tref>& clean) const
 	{
 		if (inner.empty() && clean.contains(f)) return false;
-		if (binders.contains(f)
-			&& std::ranges::find(inner, f) == inner.end()) return true;
+		if (binders.contains(f) && std::ranges::none_of(inner,
+			[f](tref v) { return tau::subtree_equals(v, f); }))
+				return true;
 		const auto& t = tau::get(f);
 		const bool q = is_quantifier<node>(f);
 		if (q) inner.push_back(t.first());
@@ -9140,8 +9144,11 @@ private:
 	tref quantified_at(bool exists, tref var, tref body, int_t j) {
 		tref b = at(body, j);
 		if (!b || is_T(b) || is_F(b)) return b;
-		if (!tau::get(b).find_top([&](tref n) { return n == var; }))
-			return b;
+		// the variable read in the body is equal to the one the
+		// quantifier names, not the same node (binders)
+		if (!tau::get(b).find_top([&](tref n) {
+			return tau::subtree_equals(n, var); }))
+				return b;
 		tref q = exists ? tau::build_wff_ex(var, b, false)
 			: tau::build_wff_all(var, b, false);
 		if (has_temporal(q)) return q;
