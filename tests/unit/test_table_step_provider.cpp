@@ -210,18 +210,23 @@ TEST_SUITE("table_step_provider") {
 		for (auto& v : table_vals) CHECK(v == "0");
 	}
 
-	// A table program registers its warm-up, o__warmup, beside its console
-	// outputs, kept in a vector (tau_compile.tmpl.h's emit_main): it
-	// prints no label, so it does not widen the label column, as in `run`,
-	// which writes `o1[0] := 0`.
+	// A table program keeps a stream it does not print (its warm-up,
+	// o__warmup, or a program-set stream) in a vector beside its console
+	// outputs (tau_compile.tmpl.h's emit_main): such a stream prints no
+	// label, so its longer name does not widen the label column, as in
+	// `run`, which writes `o1[0] := 0`. Here the stream kept in a vector is
+	// an output the specification writes, so the table plays it.
 	TEST_CASE("a table program's warm-up does not widen the label column"
 		* doctest::skip(!ltlsynt_available())) {
 		std::string ct = carrier_type_str();
 		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
-		std::string spec = "G(o1[t]" + ct + " = {0}" + ct + ").";
+		std::string spec = "G(o1[t]" + ct + " = {0}" + ct
+			+ " && olonglabel[t]" + ct + " = {0}" + ct + ").";
 
 		io_context<node_t> solve_ctx;
 		solve_ctx.add_output("o1", carrier_tid,
+			std::make_shared<vector_output_stream>());
+		solve_ctx.add_output("olonglabel", carrier_tid,
 			std::make_shared<vector_output_stream>());
 		tref fm = parse_against(solve_ctx, spec);
 		REQUIRE(fm != nullptr);
@@ -235,7 +240,7 @@ TEST_SUITE("table_step_provider") {
 
 		io_context<node_t> table_ctx;
 		table_ctx.add_output_console("o1", carrier_tid);
-		table_ctx.add_output("o__warmup", carrier_tid,
+		table_ctx.add_output("olonglabel", carrier_tid,
 			std::make_shared<vector_output_stream>());
 		trefs live_probe_atoms = provider->live_probe_atoms();
 		auto interp = interpreter<node_t>::make_table_interpreter(
