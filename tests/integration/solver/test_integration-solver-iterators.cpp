@@ -467,6 +467,90 @@ TEST_SUITE("solve_inequality_system over a two-element algebra") {
 	}
 }
 
+// Exercise the Boolean minterm solver directly. The ordinary bit-vector
+// solver has a different entry point. Here the three bits stand for atoms.
+TEST_CASE("three conflicting rows can use the parts named by other rows") {
+	// x = 5, y = 1, z = 1, w = 2. A single cut of one cannot witness
+	// x y, x' and x y' on different bits. The last two rows name two
+	// atoms, and the complement of their union is the third.
+	auto rows = build_inequality_system({
+		"x:bv[3] & y:bv[3] != 0.", "(x:bv[3])' != 0.",
+		"x:bv[3] & (y:bv[3])' != 0.", "{1}:bv[3] & z:bv[3] != 0.",
+		"{2}:bv[3] & w:bv[3] != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 5);
+	solver_options options{ .type_id = bv_type_id<node_t>(3) };
+	auto s = solve_inequality_system<node_t>(*rows, options);
+	REQUIRE(s.has_value());
+	REQUIRE(s.value().has_value());
+	tref all = tau::build_wff_and(trefs(rows->begin(), rows->end()));
+	REQUIRE(get_free_vars<node_t>(rewriter::replace<node_t>(all, *s.value())).empty());
+	CHECK(check_solution<node_t>(all, *s.value()));
+}
+
+TEST_CASE("four incompatible rows do not fit on three atoms") {
+	auto rows = build_inequality_system({
+		"x:bv[3] & y:bv[3] != 0.", "(x:bv[3])' & y:bv[3] != 0.",
+		"x:bv[3] & (y:bv[3])' != 0.", "(x:bv[3])' & (y:bv[3])' != 0.",
+		"{1}:bv[3] & z:bv[3] != 0.", "{2}:bv[3] & w:bv[3] != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 6);
+	solver_options options{ .type_id = bv_type_id<node_t>(3) };
+	auto s = solve_minterms_on_parts<node_t>(*rows, options);
+	REQUIRE(s.has_value());
+	CHECK_FALSE(s.value().has_value());
+}
+
+TEST_CASE("a proper splitter can refine a coefficient into three witnesses") {
+	auto rows = build_inequality_system({
+		"{a}:sbf & x & y != 0.", "{a}:sbf & x' != 0.", "{a}:sbf & x & y' != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 3);
+	solver_options options{ .type_id = sbf_type_id<node_t>() };
+	auto s = solve_minterms_on_parts<node_t>(*rows, options);
+	REQUIRE(s.has_value());
+	REQUIRE(s.value().has_value());
+	tref all = tau::build_wff_and(trefs(rows->begin(), rows->end()));
+	REQUIRE(get_free_vars<node_t>(rewriter::replace<node_t>(all, *s.value())).empty());
+	CHECK(check_solution<node_t>(all, *s.value()));
+}
+
+TEST_CASE("independent coefficients need only quadratically many parts") {
+	// All 256 membership patterns exist. Every coefficient must meet
+	// at least eight parts, but we need not construct every pattern.
+	auto rows = build_inequality_system({
+		"{a}:sbf x != 0.", "{b}:sbf x != 0.", "{c}:sbf x != 0.", "{d}:sbf x != 0.",
+		"{e}:sbf x != 0.", "{f}:sbf x != 0.", "{g}:sbf x != 0.", "{h}:sbf x != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 8);
+	solver_options options{ .type_id = sbf_type_id<node_t>() };
+	trefs constants;
+	for (tref m : *rows) constants.push_back(get_constant<node_t>(m, options.type_id));
+	auto result = minterm_parts<node_t>(constants, options);
+	REQUIRE(result.has_value());
+	const auto& parts = result.value();
+	CHECK(parts.size() <= 1 + constants.size() * constants.size());
+	tref covered = tau::_0(options.type_id);
+	for (tref p : parts) {
+		auto overlap = minterm_is_zero<node_t>(tau::get(p) & tau::get(covered));
+		REQUIRE(overlap.has_value());
+		CHECK(overlap.value());
+		covered = (tau::get(covered) | tau::get(p)).get();
+	}
+	auto missing = minterm_is_zero<node_t>(~tau::get(covered));
+	REQUIRE(missing.has_value());
+	CHECK(missing.value());
+	for (tref c : constants) {
+		size_t hits = 0;
+		for (tref p : parts) {
+			auto empty = minterm_is_zero<node_t>(tau::get(p) & tau::get(c));
+			REQUIRE(empty.has_value());
+			if (!empty.value()) ++hits;
+		}
+		CHECK(hits >= constants.size());
+	}
+}
+
 TEST_SUITE("find_solution and solve_system edges") {
 
 	static tref eq_of(const char* src) {
@@ -548,6 +632,14 @@ TEST_SUITE("find_solution and solve_system edges") {
 		REQUIRE( s.has_value() );
 		CHECK( !s.value().has_value() );
 	}
+}
+
+TEST_CASE("a minterm split without a constant reports an undecided coefficient") {
+	const auto ty = sbf_type_id<node_t>();
+	tref term = tau::build_bf_variable("x", ty);
+	auto s = minterm_coefficient_value<node_t>(term);
+	CHECK(s.has_error());
+	CHECK_FALSE(s.has_value());
 }
 
 TEST_CASE("the atomless splitter ladder declines a nonconstant coefficient") {
@@ -814,6 +906,94 @@ bool quad_holds(tref atom, const solution<qnode>& s) {
 
 TEST_SUITE("the minterm loop over a finite algebra") {
 
+	TEST_CASE("a minterm keeps a ground complement and drops only its literals") {
+		tref neg, term, row;
+		const size_t type = quad_type_id();
+		const tref x = qtau::build_bf_variable("x", type);
+		const tref y = qtau::build_bf_variable("y", type);
+		const tref a = quad_bf(1);
+		{
+			// Preserve the syntax of a complement as a Tau constant does.
+			use_hooks_guard<qnode> off(false);
+			neg = qtau::build_bf_neg(a);
+			term = qtau::build_bf_and(neg,
+				qtau::build_bf_and(x, qtau::build_bf_neg(y)));
+			row = qtau::build_bf_neq_0(term);
+		}
+		REQUIRE(qtau::get(neg).child_is(qtau::bf_neg));
+		for (tref m : { term, row }) {
+			const tref c = get_constant<qnode>(m, type);
+			// The complement of {a} is {b}, whether folded or not.
+			CHECK((qtau::subtree_equals(c, neg)
+				|| qtau::subtree_equals(c, quad_bf(2))));
+			CHECK_EQ(get_exponent<qnode>(m).size(), 2u);
+		}
+	}
+
+	TEST_CASE("a retained complement and its folded value denote the same atom") {
+		const auto type = quad_type_id();
+		const tref x = qtau::build_bf_variable("x", type);
+		const tref a = quad_bf(1);
+		tref old_row;
+		{
+			use_hooks_guard<qnode> off(false);
+			old_row = qtau::build_bf_neq_0(qtau::build_bf_and(
+				qtau::build_bf_neg(a), x));
+		}
+		// Both coefficients are b. Its only point cannot witness x
+		// and its complement together, regardless of the spelling of b.
+		const auto next = quad_atom("{b}:quad (x:quad)' != 0.");
+		minterm_system<qnode> old;
+		old.insert(old_row);
+		auto answer = add_minterm_to_disjoint<qnode>(old, next, quad_options(a));
+		REQUIRE(answer.has_value());
+		CHECK_FALSE(answer.value().has_value());
+	}
+
+	// With either splitter of one the chosen atom itself is a witness.
+	// Vary the name to exercise orders of the same three requirements.
+	TEST_CASE("the first split must leave a witness for a later row") {
+		for (std::string name : { "x", "y", "z", "v1" }) {
+			const std::string x = name + ":quad";
+			tref pos = quad_atom((x + " != 0.").c_str());
+			tref neg = quad_atom(("(" + x + ")' != 0.").c_str());
+			for (std::string atom : { "a", "b" }) {
+				const auto row = "{" + atom + "}:quad " + x + " != 0.";
+				tref forced = quad_atom(row.c_str());
+				auto sys = quad_system({ pos, neg, forced });
+				for (unsigned splitter : { 1u, 2u }) {
+					CAPTURE(name);
+					CAPTURE(atom);
+					CAPTURE(splitter);
+					auto s = solve_inequality_system<qnode>(
+						sys, quad_options(quad_bf(splitter)));
+					REQUIRE(s.has_value());
+					CHECK(s.value().has_value());
+					if (s.value())
+						for (tref f : sys) CHECK(quad_holds(f, *s.value()));
+				}
+			}
+		}
+	}
+
+	TEST_CASE("two independent components may need opposite orientations") {
+		auto rows = quad_system({ quad_atom("{a}:quad x:quad != 0."),
+			quad_atom("(x:quad)' != 0."), quad_atom("{b}:quad y:quad != 0."),
+			quad_atom("(y:quad)' != 0.") });
+		auto s = solve_minterms_on_two_parts<qnode>(rows, quad_options(quad_bf(1)));
+		REQUIRE(s.has_value());
+		REQUIRE(s.value().has_value());
+		for (tref f : rows) CHECK(quad_holds(f, *s.value()));
+	}
+
+	TEST_CASE("three pairwise incompatible rows cannot use just two parts") {
+		auto rows = quad_system({ quad_atom("x:quad y:quad != 0."),
+			quad_atom("(x:quad)' != 0."), quad_atom("x:quad (y:quad)' != 0.") });
+		auto s = solve_minterms_on_two_parts<qnode>(rows, quad_options(quad_bf(1)));
+		REQUIRE(s.has_value());
+		CHECK_FALSE(s.value().has_value());
+	}
+
 	TEST_CASE("quad is not atomless") {
 		CHECK_FALSE( pack_type_is_atomless<qnode>(quad_type_id()) );
 	}
@@ -859,6 +1039,20 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 			REQUIRE( s.has_value() );
 			CHECK_FALSE( s.value().has_value() );
 		}
+	}
+
+	TEST_CASE("a ground disjunction is evaluated before the coefficient zero test") {
+		const tref a = quad_bf(1), b = quad_bf(2);
+		tref product;
+		{
+			use_hooks_guard<qnode> off(false);
+			const tref c = qtau::build_bf_or(a, qtau::build_bf_neg(b));
+			product = qtau::build_bf_and(c, b);
+		}
+		// (a | b') b = a b = 0 in the four-element algebra.
+		auto zero = minterm_is_zero<qnode>(qtau::get(product));
+		REQUIRE(zero.has_value());
+		CHECK(zero.value());
 	}
 
 	// x & {a} != {a} says that x lacks a. Read by its left side alone, as
