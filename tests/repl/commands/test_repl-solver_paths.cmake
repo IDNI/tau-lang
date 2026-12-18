@@ -157,3 +157,13 @@ add_repl_test(solver_paths-bare_bv_numeral_hint
 	"sat o1[t]:bv[8] = 255"
 	"hint: a bitvector constant other than 0 and 1 is written with its type: \\{ 255 \\}:bv\\[8\\]"
 	NO_TRACE NO_FAIL_REGEX)
+# An unclosed bracket and a trailing operator are named; the '.' is optional
+# at the end of a command and is not what is missing.
+add_repl_test(solver_paths-unclosed_bracket_hint
+	"sat (o1[t]:bv[1] = 1"
+	"hint: the '\\(' at 1:5 is not closed"
+	FAIL_REGEX "spec terminator" NO_TRACE)
+add_repl_test(solver_paths-trailing_operator_hint
+	"sat o1[t]:bv[1] = 1 &&"
+	"hint: the input ends with '&&', which needs an operand after it"
+	FAIL_REGEX "spec terminator" NO_TRACE)

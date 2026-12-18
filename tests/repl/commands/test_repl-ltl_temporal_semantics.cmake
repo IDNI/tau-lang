@@ -106,6 +106,18 @@ add_repl_test(ltl_temporal-bare_atom_contradicts_eventually
 add_repl_test(ltl_temporal-bare_input_atom_beside_eventually
 	"realizable (i1[t]:bv[1] = 0) && (F(o2[t]:bv[1] = 1))"
 	": F" REQUIRES ltlsynt)
+# A bare conjunct beside a top-level until is an always statement too
+# (README, "Lookback initialization", rule 1), and it joins the always part:
+# it waits with that part for its deepest lookback.
+add_repl_test(ltl_temporal-bare_atom_beside_top_level_until
+	"sat ((o1[t]:bv[1] = 0) U (o1[t]:bv[1] = 1)) && (o1[t]:bv[1] = 0)"
+	": F" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-bare_atom_holds_from_step_0_beside_until
+	"sat (o1[t]:bv[1] = 1) && ((o3[t]:bv[1] = 0) U (o1[t]:bv[1] = 0))"
+	": F" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-bare_atom_waits_with_the_always_part
+	"sat (o1[t]:bv[1] = 1) && (G(o2[t-1]:bv[1] = 1)) && ((o3[t]:bv[1] = 0) U (o1[t]:bv[1] = 0))"
+	": T" REQUIRES ltlsynt)
 
 # A constant left operand leaves ψ read at the first step only: `T R ψ`,
 # `F U ψ` and `F W ψ` are weaker than the always that a bare ψ means, so the
@@ -236,6 +248,11 @@ add_repl_test(ltl_temporal-bare_conjunct_holds_at_every_step
 add_repl_test(ltl_temporal-bare_disjunct_beside_once_refused
 	"sat (o1[t]:bv[1] = 1) || (O (o2[t]:bv[1] = 1))" "must be scoped"
 	REQUIRES ltlsynt bv NO_FAIL_REGEX)
+# The reason is a message, not a metric: no value column before its value.
+add_repl_test(ltl_temporal-unscoped_atom_reason_is_a_message
+	"sat (o1[t]:bv[1] = 1) || (F (o2[t]:bv[1] = 1))"
+	"must be scoped by a temporal quantifier \\(value=o1\\[t\\]"
+	FAIL_REGEX "quantifier: +0|transformed formula" REQUIRES bv)
 
 # An operand of a past operator that holds a past operator reads lookback k as
 # a whole: it cannot witness, or be asked, before step k.
@@ -264,20 +281,64 @@ add_repl_test(ltl_temporal-forward_index_under_e_without_input
 	"fragment ctl_star. realizable E(o1[t+1]:bv[1] = 1)" ": T"
 	REQUIRES ltlsynt bv)
 
-# A past operator over a future operand reads inputs not given yet: a win of the
-# system-owned tester stands, a loss needs the environment-owned bound too.
-add_repl_test(ltl_temporal-past_over_future_bounds_differ
-	"realizable (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))" "UNKNOWN"
-	REQUIRES ltlsynt bv NO_FAIL_REGEX)
-add_repl_test(ltl_temporal-past_over_future_bounds_differ_disjunction
-	"realizable (G (o1[t]:bv[1] = 1)) || (O (G (i1[t]:bv[1] = 1)))" "UNKNOWN"
-	REQUIRES ltlsynt bv NO_FAIL_REGEX)
-add_repl_test(ltl_temporal-past_over_future_both_bounds_lose
+# A past operator over a future operand reads inputs not given yet. One an
+# identity covers is rewritten away before the testers: `O (G χ)` is `G χ` at
+# every step, so the first two are `(o1 = 1) W (G (i1 = 1))`, met by o1 = 1
+# forever, and `(G (o1 = 1)) || (G (i1 = 1))`, met by its first disjunct; the
+# third is `G (i1 = 1)`, which the environment breaks.
+add_repl_test(ltl_temporal-past_over_future_persistent_under_weak_until
+	"realizable (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))" ": T"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_persistent_in_disjunction
+	"realizable (G (o1[t]:bv[1] = 1)) || (O (G (i1[t]:bv[1] = 1)))" ": T"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_persistent_at_root
 	"realizable O (G (i1[t]:bv[1] = 1))" ": F"
 	REQUIRES ltlsynt bv)
+# `O (F χ)` is `F χ` at step 0 and under a root-level always, where
+# `G(α -> O ψ)` is `(!α) W ψ`: o1 = 0 forever meets it.
+add_repl_test(ltl_temporal-past_over_future_once_sometimes_at_root
+	"realizable O (F (i1[t]:bv[1] = 1))" ": F"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_separated_under_always
+	"realizable G ((o1[t]:bv[1] = 1) -> O (F (i1[t]:bv[1] = 1)))" ": T"
+	REQUIRES ltlsynt bv)
+# No identity covers `O (F χ)` under a weak until: a win of the system-owned
+# tester stands, a loss needs the environment-owned bound too, and here the
+# two differ.
+add_repl_test(ltl_temporal-past_over_future_uncovered_bounds_differ
+	"realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))" "UNKNOWN"
+	REQUIRES ltlsynt bv NO_FAIL_REGEX)
 add_repl_test(ltl_temporal-past_over_future_lower_bound_wins
 	"realizable (O (G (o1[t]:bv[1] = 1))) && (G (o2[t]:bv[1] = i1[t]:bv[1]))" ": T"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_no_input
 	"realizable O (G (o1[t]:bv[1] = 1))" ": T"
 	REQUIRES ltlsynt bv)
+
+# An eventuality with a lagged witness, triggered by an input. Whether the
+# environment can block the witness `o1[t] = o1[t-1]` on the trigger step
+# depends on the number of elements of the type. With two elements
+# `o1[t] != i1[t]` dictates the output, so a `1` after a `0` both triggers and
+# blocks, and the environment keeps blocking with `i1[t] = o1[t-1]` forever.
+# With three or more the system never outputs 1, repeats its output whenever
+# the input lets it and so meets every trigger on the spot; only the
+# untriggered obligation loses, since the environment blocks from step 1 on.
+add_repl_test(ltl_temporal-triggered_lagged_witness_two_elements_unrealizable
+	"realizable (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = o1[t-1]:bv[1]))) && (G(o1[t]:bv[1] != i1[t]:bv[1]))"
+	": F" REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-order_triggered_lagged_witness_two_elements_unrealizable
+	"realizable (G(o1[t]:bv[1] & i1[t]:bv[1]' = 0 -> F(o1[t]:bv[1] = o1[t-1]:bv[1]))) && (G(o1[t]:bv[1] != i1[t]:bv[1]))"
+	": F" REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-triggered_lagged_witness_sbf_realizable
+	"realizable (always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = o1[t-1]:sbf)) && (always o1[t]:sbf != i1[t]:sbf)"
+	": T" REQUIRES ltlsynt sbf)
+add_repl_test(ltl_temporal-untriggered_lagged_witness_sbf_unrealizable
+	"realizable (sometimes o1[t]:sbf = o1[t-1]:sbf) && (always o1[t]:sbf != i1[t]:sbf)"
+	": F" REQUIRES ltlsynt sbf)
+add_repl_test(ltl_temporal-lagged_witness_alone_sbf_realizable
+	"realizable sometimes o1[t]:sbf = o1[t-1]:sbf"
+	": T" REQUIRES ltlsynt sbf)
+add_repl_test(ltl_temporal-order_triggered_lagged_witness_sbf_realizable
+	"realizable (always (o1[t]:sbf & i1[t]:sbf' = 0 -> sometimes o1[t]:sbf = o1[t-1]:sbf)) && (always o1[t]:sbf != i1[t]:sbf)"
+	": T" REQUIRES ltlsynt sbf)

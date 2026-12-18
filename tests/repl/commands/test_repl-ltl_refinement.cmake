@@ -27,16 +27,22 @@ add_repl_test(ltl_refinement-window_path_cap_is_unknown_then_data_game
 	"UNKNOWN \\(window oracle path cap\\).*UNREALIZABLE \\(data game\\).*: F"
 	REQUIRES ltlsynt)
 # one fixpoint round decides neither the strategy on the data nor the data
-# game over formulas: no verdict
+# game over formulas; the spec reads no input, so its satisfiability decides
 add_repl_test(ltl_refinement-data_fixpoint_cap_is_unknown
 	"set ltl-data-game-max-nodes 1. set ltl-data-fixpoint-rounds 1. realizable ${_chain}"
-	"UNKNOWN \\(the strategy could not be checked against the data\\)"
-	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
+	"UNKNOWN \\(the strategy could not be checked against the data\\).*decided by its satisfiability.*%[0-9]+: F"
+	REQUIRES ltlsynt)
+# the error of an undecided verdict says UNKNOWN, as every undecided verdict does
+add_repl_test(ltl_refinement-undecided_error_says_unknown
+	"set ltl-data-game-max-nodes 1. set ltl-data-fixpoint-rounds 1. realizable ${_chain}"
+	"UNKNOWN: the strategy could not be checked against the data; realizability could not be decided"
+	NO_FAIL_REGEX REQUIRES ltlsynt)
 # the strategy of the default abstraction loses against the data and no path
 # can be blocked; the abstraction with observations has one that wins
 add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
 	"set ltl-data-game-max-nodes 1. realizable (always o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])"
-	"UNKNOWN \\(the strategy loses against the data and no blocking clause was found\\).*\\[ltl_aba\\] REALIZABLE.*: T"
+	"the strategy loses against the data and no blocking clause was found; solving again with observations.*\\[ltl_aba\\] REALIZABLE.*: T"
+	FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt)
 
 # No pair of o1 != o2, o2 != o3 and o1 != o3 conflicts, and the subset walk
@@ -67,11 +73,10 @@ add_repl_test(ltl_refinement-time_constraint_number_left_after_unsat
 	"realizable (G(o1[t]:bv[1] = 0 || [3 < t])) && (F(o1[t]:bv[1] = 1 && [2 >= t]))"
 	": F" REQUIRES ltlsynt)
 
-# a fixed-step atom under an eventually has no recurring semantics yet
-add_repl_test(ltl_refinement-positional_atom_under_eventually_refused
+# a fixed-step atom under an eventually reads one value of the trace
+add_repl_test(ltl_refinement-positional_atom_under_eventually
 	"realizable (G(o1[0]:bv[1] = 1 || (F(o1[1]:bv[1] = 1)))) && (F(o2[t]:bv[1] = 1))"
-	"positional atom under .* is not yet supported.*UNKNOWN: the LTL\\(ABA\\) pipeline does not support the shape"
-	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
+	": T" REQUIRES ltlsynt)
 
 # E under each connective of the reduction. Without inputs the tree is one
 # path, so E reads as the formula itself.
@@ -152,7 +157,7 @@ add_repl_test(ltl_refinement-ltl_a_under_eventually_is_unknown
 # An ltlfilt that prints no LTLf translation, and answers each tautology
 # question `0 ` with a trailing blank (tests/repl/stubs/odd_ltlfilt).
 if(NOT WIN32)
-	set(_odd_ltlfilt "PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlfilt:$PATH")
+	set(_odd_ltlfilt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	add_raw_repl_test(ltl_refinement-ltlfilt_without_ltlf_translation_is_unknown
 		"${_odd_ltlfilt} ${TAU_RUN} -e \"set ltl-semantics finite. realizable F(o1[t]:bv[1] = 1)\""
 		"ltlfilt printed no formula for an LTLf formula.*UNKNOWN"
@@ -165,7 +170,7 @@ if(NOT WIN32)
 	# an ltlfilt answering one line for several formulas is an error, not a
 	# verdict (tests/repl/stubs/short_ltlfilt)
 	add_raw_repl_test(ltl_refinement-ltlfilt_line_count_mismatch_is_an_error
-		"PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/short_ltlfilt:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\""
+		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/short_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\""
 		"ltlfilt printed a line count other than the number of formulas"
 		FAIL_REGEX "Aborted|core dumped|Assertion" REQUIRES ltlsynt)
 endif()
@@ -179,21 +184,23 @@ add_repl_test(ltl_refinement-atomless_time_constraints_unrealizable
 add_repl_test(ltl_refinement-atomless_time_constraints_sat
 	"sat (F([t > 3])) && (G(F([t > 1])))" ": T" REQUIRES ltlsynt)
 
-# A conjunct with a fixed-step atom whose temporal operator holds no atom:
-# the step-counter encoding has no proposition for it.
-add_repl_test(ltl_refinement-positional_conjunct_with_atomless_eventually_is_unknown
+# A conjunct with a fixed-step atom and a temporal operator holding no atom:
+# the atom is latched, the operator stays in the skeleton.
+add_repl_test(ltl_refinement-positional_conjunct_with_atomless_eventually
 	"realizable (G(o1[0]:bv[1] = 1 || (F([t > 3])))) && (G(o2[t]:bv[1] = 1))"
-	"step-counter encoding: a conjunct with a fixed-position atom holds a subformula that is no atom of it.*UNKNOWN"
-	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
+	": T" REQUIRES ltlsynt)
+add_repl_test(ltl_refinement-positional_conjunct_with_eventually_needs_the_atom
+	"realizable (G(o1[0]:bv[1] = 1 || (F([t > 3] && o2[t]:bv[1] = 0)))) && (G(o2[t]:bv[1] = 1)) && (G(o1[t]:bv[1] = 0))"
+	": F" REQUIRES ltlsynt)
 
 # ltl-compositional with an undecided part: a realizable other part leaves
 # the conjunction undecided, an unrealizable one decides it.
 add_repl_test(ltl_refinement-compositional_undecided_part_is_unknown
-	"set ltl-compositional on. realizable (G(o1[0]:bv[1] = 1 || (F(o1[1]:bv[1] = 1)))) && (G(F(o2[t]:bv[1] = 1)))"
+	"set ltl-compositional on. realizable (G(all x (F(o1[t]:bv[1] = x)))) && (G(F(o2[t]:bv[1] = 1)))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*UNKNOWN|UNKNOWN.*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
 	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(ltl_refinement-compositional_unrealizable_part_after_undecided_one
-	"set ltl-compositional on. realizable (G(o6[0]:bv[1] = 1 || (F(o6[1]:bv[1] = 1)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
+	"set ltl-compositional on. realizable (G(all x (F(o6[t]:bv[1] = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
 	"UNKNOWN.*: F|: F.*UNKNOWN"
 	FAIL_REGEX "%[0-9]+: T|Error"
 	REQUIRES ltlsynt)
@@ -218,7 +225,7 @@ add_repl_test(ltl_refinement-ltl_invariant_past_its_budget_is_unknown
 # leaves the qlt spec to Algorithm A (tests/repl/stubs/odd_ltlsynt)
 if(NOT WIN32)
 	add_raw_repl_test(ltl_refinement-algorithm_d_strategy_refused_falls_to_algorithm_a
-		"TAU_STUB_LTLSYNT=d_unrealizable PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt)\""
+		"TAU_STUB_LTLSYNT=d_unrealizable TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt)\""
 		"\\[ltl_aba\\] REALIZABLE\n.*: T"
 		FAIL_REGEX "Error|UNREALIZABLE|Aborted|core dumped" REQUIRES ltlsynt qlt)
 endif()
@@ -254,7 +261,7 @@ add_repl_test(ltl_refinement-qlt_join_side_is_a_conjunction
 # be written, or not flushed, is a warning that keeps the verdict.
 if(NOT WIN32)
 	add_raw_repl_test(ltl_refinement-export_strategy_dot_without_autfilt
-		"TAU_STUB_LTLSYNT=autfilt_fails PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))\" 2>&1"
+		"TAU_STUB_LTLSYNT=autfilt_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))\" 2>&1"
 		"=== STRATEGY HOA \\(dot unavailable\\) ===\nHOA: v1.*: T|: T.*=== STRATEGY HOA \\(dot unavailable\\) ===\nHOA: v1"
 		FAIL_REGEX "STRATEGY DOT|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	add_repl_test(ltl_refinement-export_strategy_file_flush_failure
@@ -271,18 +278,18 @@ add_repl_test(ltl_refinement-export_strategy_file_unwritable
 # than Spot prints (tests/repl/stubs/odd_ltlsynt).
 if(NOT WIN32)
 	add_raw_repl_test(ltl_refinement-ltl_traces_an_edgeless_strategy_state
-		"TAU_STUB_LTLSYNT=edgeless PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"set ltl-data-game-max-nodes 1. ltl F(o1[t]:bv[1] = 1)\""
+		"TAU_STUB_LTLSYNT=edgeless TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-data-game-max-nodes 1. ltl F(o1[t]:bv[1] = 1)\""
 		"Strategy: 1 state\\(s\\), initial state 0\n[^\n]*\n  state 0:\n    \\(no outgoing edges\\)"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES ltlsynt)
 	# a strategy the run shows to violate the spec makes the verdict unknown,
 	# and the report closes its self-check scope before it leaves; an input
 	# the strategy never reads is drawn, so a clause over it is checked too
 	add_raw_repl_test(ltl_refinement-self_check_catches_a_lying_game
-		"TAU_STUB_LTLSYNT=lying PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = 1)) && (F(o2[t]:bv[1] = 1))\""
+		"TAU_STUB_LTLSYNT=lying TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = 1)) && (F(o2[t]:bv[1] = 1))\""
 		"UNKNOWN: the strategy found for this specification violates it when run"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	add_raw_repl_test(ltl_refinement-self_check_draws_unread_inputs
-		"TAU_STUB_LTLSYNT=lying_input PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt:$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
+		"TAU_STUB_LTLSYNT=lying_input TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
 		"violates always \\(!i1\\[t\\]:bv\\[1\\] = 1 \\|\\| o1"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 endif()

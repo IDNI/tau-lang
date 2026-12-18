@@ -4,7 +4,8 @@
 # A CMake script so the case needs no bash, no mktemp and no trap.
 #   -DNO_LTLSYNT=<dir>   makes the synthesis backend unfindable: PATH and
 #                        TAU_SPOT_BIN point at this empty folder alone.
-#   -DSTUB_PATH=<dir>    prepends <dir> to PATH so a stub tool is found first.
+#   -DSTUB_PATH=<dir>    makes <dir> the spot-bin folder, so a stub tool in it
+#                        is found first; the folder it replaces goes to PATH.
 #   -DENV_EXTRA=<list>   NAME=VALUE items set in the child environment.
 #   -DTAU_FLAGS=<text>   extra `tau` arguments, before the verb.
 #   -DPROGRAM_STDIN=<s>  text, with `\n` for a newline, piped to the built
@@ -36,7 +37,10 @@ if(STUB_PATH)
 	else()
 		set(_sep ":")
 	endif()
-	set(ENV{PATH} "${STUB_PATH}${_sep}$ENV{PATH}")
+	if(NOT "$ENV{TAU_SPOT_BIN}" STREQUAL "")
+		set(ENV{PATH} "$ENV{TAU_SPOT_BIN}${_sep}$ENV{PATH}")
+	endif()
+	set(ENV{TAU_SPOT_BIN} "${STUB_PATH}")
 endif()
 foreach(_env_item IN LISTS ENV_EXTRA)
 	string(FIND "${_env_item}" "=" _eq)

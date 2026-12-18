@@ -67,6 +67,7 @@ struct adt_shared_physical_input_stream : serialized_constant_input_stream {
 	std::optional<std::string> get(size_t time_point) override {
 		return inner->get(time_point);
 	}
+	void reject(size_t time_point) override { inner->reject(time_point); }
 };
 
 struct adt_shared_physical_output_stream : serialized_constant_output_stream {
@@ -81,6 +82,9 @@ struct adt_shared_physical_output_stream : serialized_constant_output_stream {
 	bool put(const std::string& value, size_t time_point) override {
 		return inner->put(value, time_point);
 	}
+	bool prepare_deferred() override { return inner->prepare_deferred(); }
+	void commit_deferred() override { inner->commit_deferred(); }
+	void abandon_deferred() override { inner->abandon_deferred(); }
 };
 
 /** @internal @copydoc find_repl_pending_input @endinternal */
@@ -144,9 +148,11 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		// with time_step != time_point must read its own step.
 		auto maybe_line = it->second->get(stream_pos(time_step)); // get a value from input stream
 		if (!maybe_line.has_value()) {
-			return r.with_assert_check_error(code::io_error,
-				"failed to read from the input stream",
+			r.error(code::io_error, "failed to read from the input stream",
 				{{label::name, get_var_name<node>(var)}});
+			// the cause a stream left behind, since get() has no channel
+			r.append(take_pending_report());
+			return r;
 		}
 		std::string line = maybe_line.value();
 
@@ -163,7 +169,10 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		}
 		auto cnst = r.merge_take(ba_constants<node>::get_input(line,
 				get_ba_type_tree<node>(type)));
+		// A refused value is not read again when the step is entered
+		// again (continue_running re-prompts for it): the next one is.
 		if (!cnst) {
+			it->second->reject(stream_pos(time_step));
 			auto type_name = r.merge_take(get_ba_type_name<node>(type));
 			return r.with_assert_check_error(code::parse_error,
 				"failed to parse the input value for the stream",
@@ -183,6 +192,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			LOG_DEBUG << "Input for " << LOG_FM(var)
 				<< " is an open Tau formula, rejected: "
 				<< LOG_FM(wrapped_const);
+			it->second->reject(stream_pos(time_step));
 			return r;
 		}
 		value[var] = wrapped_const;
@@ -247,9 +257,12 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 		if (!it->second->put(ss.str(),
 			stream_pos(get_io_time_point<node>(tau::trim(io_var)))))
 		{
-			return r.with_assert_check_error(code::invalid_output_stream,
+			r.error(code::invalid_output_stream,
 				"failed to write to the output stream",
 				{{label::name, get_var_name<node>(vn)}});
+			// the cause a stream left behind, since put() has no channel
+			r.append(take_pending_report());
+			return r;
 		}
 	}
 	return r.with_assert_check_value(true);
@@ -354,9 +367,27 @@ result<bool> interpreter<node>::build_inputs(
 				std::unique_ptr<serialized_constant_input_stream> physical;
 				if (auto remap = ctx.input_remaps.find(root_name);
 					remap != ctx.input_remaps.end())
+				{
+					// Continuity, as for a plain remap: the group's
+					// previous physical stream, through a previous member
+					// adapter of this root.
+					std::shared_ptr<serialized_constant_input_stream>
+						old_physical;
+					for (auto& c : layout.components) {
+						auto pv = previous_inputs.find(c.io_var->get());
+						if (pv == previous_inputs.end()) continue;
+						if (auto m = std::dynamic_pointer_cast<
+							adt_member_input_stream<node>>(pv->second))
+						{
+							old_physical = m->reader->physical_stream();
+							break;
+						}
+					}
 					physical = std::make_unique<
-						adt_shared_physical_input_stream>(
-							remap->second->rebuild());
+						adt_shared_physical_input_stream>(old_physical
+							? std::move(old_physical)
+							: remap->second->rebuild());
+				}
 				else if (layout.stream_id != 0) {
 					// Same continuity rule as the plain file branch
 					// below: reuse the group's previous physical file
@@ -422,7 +453,15 @@ result<bool> interpreter<node>::build_inputs(
 		}
 
 		if (auto it = ctx.input_remaps.find(vn); it != ctx.input_remaps.end()) {
-			out_inputs.emplace(var, std::move(it->second->rebuild()));
+			// Continuity across update rebuilds, as for a file below: a
+			// variable that already read from its remapped stream keeps
+			// that stream. rebuild() makes one for a variable new to the
+			// run only: a file_input_stream's rebuild() opens its file
+			// again at the first row.
+			if (auto pv = previous_inputs.find(var);
+				pv != previous_inputs.end())
+				out_inputs.emplace(var, pv->second);
+			else out_inputs.emplace(var, std::move(it->second->rebuild()));
 		} else {
 			if (stream_id == 0) out_inputs.emplace(var,
 				ctx.console_input_factory
@@ -457,10 +496,39 @@ template<NodeType node>
 result<bool> interpreter<node>::rebuild_outputs(
 	const subtree_map<node, size_t>& current_outputs)
 {
-	return rebuild_streams(outputs, output_stream_sources,
+	auto r = rebuild_streams(outputs, output_stream_sources,
 		[&](auto&... args) {
 			return build_outputs(current_outputs, args...);
 		});
+	// build_outputs defers opening a file; an interpreter being built
+	// starts with its output files emptied, as before, and reports one it
+	// cannot open.
+	if (!r.has_value()) return r;
+	auto opened = open_deferred_outputs(outputs);
+	if (!opened.has_value()) return opened;
+	return r;
+}
+
+/** @internal @copydoc interpreter::open_deferred_outputs @endinternal */
+template<NodeType node>
+result<bool> interpreter<node>::open_deferred_outputs(
+	output_streams<node>& outs)
+{
+	result<bool> r;
+	std::vector<serialized_constant_output_stream*> held;
+	for (auto& [var, stream] : outs) {
+		if (!stream) continue;
+		if (!stream->prepare_deferred()) {
+			for (auto* s : held) s->abandon_deferred();
+			return r.with_error(code::io_error,
+				"the file of an output stream could not be opened, "
+				"so no file was emptied",
+				{{label::name, get_var_name<node>(var)}});
+		}
+		held.push_back(stream.get());
+	}
+	for (auto* s : held) s->commit_deferred();
+	return r.with_value(true);
 }
 
 /** @internal @copydoc interpreter::build_outputs @endinternal */
@@ -470,22 +538,33 @@ result<bool> interpreter<node>::build_outputs(
 	const output_streams<node>& previous_outputs,
 	const subtree_map<node, size_t>& previous_sources,
 	output_streams<node>& out_outputs,
-	subtree_map<node, size_t>& out_sources) const
+	subtree_map<node, size_t>& out_sources,
+	const subtree_map<node, size_t>* candidate_inputs) const
 {
 	result<bool> r;
-	// Opening the output would truncate the input the run reads.
-	auto read_as_input = [&](size_t stream_id) {
-		for (const auto& [_, in_id] : input_stream_sources) {
+	// Opening the output would truncate the input the run reads: an
+	// active one, or one the update candidate adds (opened after the
+	// outputs, so not in input_stream_sources yet).
+	auto reads = [&](const subtree_map<node, size_t>& ins, size_t stream_id) {
+		for (const auto& [_, in_id] : ins) {
 			std::error_code ec;
 			if (in_id == stream_id || std::filesystem::equivalent(
 				dict(in_id), dict(stream_id), ec)) return true;
 		}
 		return false;
 	};
+	auto read_as_input = [&](size_t stream_id) {
+		return reads(input_stream_sources, stream_id)
+			|| (candidate_inputs && reads(*candidate_inputs, stream_id));
+	};
 	// Same grouping as build_inputs above, mirrored for the output side.
 	// Called both from rebuild_outputs (construction) and directly from
 	// interpreter::update, so this is rebuilt fresh each call rather than
 	// cached -- ctx.adt_streams can change between calls.
+	// A new file stream is built deferred: its file is opened, and so
+	// emptied, by open_deferred_outputs when the plan it belongs to
+	// commits (update(), construction), never for a plan that is dropped
+	// (a rejected candidate, can_extend).
 	subtree_map<node, size_t> adt_member_root; // member io var -> root_name_sid
 	for (auto& [root_sid, layout] : ctx.adt_streams)
 		if (!layout.is_input)
@@ -515,9 +594,25 @@ result<bool> interpreter<node>::build_outputs(
 				std::unique_ptr<serialized_constant_output_stream> physical;
 				if (auto remap = ctx.output_remaps.find(root_name);
 					remap != ctx.output_remaps.end())
+				{
+					// Continuity, as for the inputs.
+					std::shared_ptr<serialized_constant_output_stream>
+						old_physical;
+					for (auto& c : layout.components) {
+						auto pv = previous_outputs.find(c.io_var->get());
+						if (pv == previous_outputs.end()) continue;
+						if (auto m = std::dynamic_pointer_cast<
+							adt_member_output_stream<node>>(pv->second))
+						{
+							old_physical = m->writer->physical_stream();
+							break;
+						}
+					}
 					physical = std::make_unique<
-						adt_shared_physical_output_stream>(
-							remap->second->rebuild());
+						adt_shared_physical_output_stream>(old_physical
+							? std::move(old_physical)
+							: remap->second->rebuild());
+				}
 				else if (layout.stream_id == 0)
 					physical = std::make_unique<
 						console_prompt_output_stream>(root_name);
@@ -555,7 +650,7 @@ result<bool> interpreter<node>::build_outputs(
 								{{label::name, dict(layout.stream_id)}});
 						auto f = r.merge_take(
 							file_output_stream::make(
-								dict(layout.stream_id)));
+								dict(layout.stream_id), true));
 						if (!f) return r;
 						physical = std::make_unique<
 							adt_shared_physical_output_stream>(
@@ -579,9 +674,14 @@ result<bool> interpreter<node>::build_outputs(
 			continue;
 		}
 
-		if (auto it = ctx.output_remaps.find(vn); it != ctx.output_remaps.end())
-			out_outputs.emplace(var, std::move(it->second->rebuild()));
-		else {
+		if (auto it = ctx.output_remaps.find(vn); it != ctx.output_remaps.end()) {
+			// Continuity, as for the inputs: a file_output_stream's
+			// rebuild() opens, and so empties, its file again.
+			if (auto pv = previous_outputs.find(var);
+				pv != previous_outputs.end())
+				out_outputs.emplace(var, pv->second);
+			else out_outputs.emplace(var, std::move(it->second->rebuild()));
+		} else {
 			if (stream_id == 0) out_outputs.emplace(var,
 				std::make_shared<console_prompt_output_stream>(vn));
 			else {
@@ -602,7 +702,7 @@ result<bool> interpreter<node>::build_outputs(
 							{{label::name, dict(stream_id)}});
 					auto f = r.merge_take(
 						file_output_stream::make(
-							dict(stream_id)));
+							dict(stream_id), true));
 					if (!f) return r;
 					out_outputs.emplace(var, std::move(*f));
 				}
@@ -693,6 +793,42 @@ result<interpreter<node>>
 	// same way keeps verdict and execution in agreement.
 	bool witness_ltl_route = false;
 	io_context<node> ctx_with_witnesses;
+	// A term of type tau is a program-set expression (program_set.h): the
+	// run plays its compiled specification, whose hidden prediction and
+	// selector outputs are registered like the CTL* witnesses below and
+	// never printed (is_excluded_output).
+	if (tau::get(spec).is(tau::bf)) {
+		TAU_TRY(auto expr, program_set_of_term<node>(spec));
+		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		LOG_DEBUG << "Program-set expression compiled for the run: "
+			<< LOG_FM(compiled.formula);
+		// A hidden input has no source in a run: the environment of the
+		// game picks it, and nothing here does.
+		if (!compiled.parameter_inputs.empty())
+			return r.with_error(code::unsupported_operation,
+				"a program-set expression with parameters is decided "
+				"under the universal reading and not run: set "
+				"ltl-parameters existential, or give the parameters "
+				"their values",
+				{{label::value, compiled.parameter_inputs.front()}});
+		if (!compiled.hidden.empty()) {
+			witness_ltl_route = true;
+			ctx_with_witnesses = ctx;
+			auto& gctx = *definitions<node>::instance().get_io_context();
+			for (const auto& [name, type] : compiled.hidden) {
+				ctx_with_witnesses.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+				gctx.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+			}
+		}
+		spec = resolve_io_vars<node>(
+			witness_ltl_route ? ctx_with_witnesses : ctx,
+			compiled.formula);
+	}
+	// the hidden 0/1 streams of the run, in the carrier the spec's types
+	// name; kept on the interpreter for the steps
+	bool_carrier_scope<node> carrier(spec);
 	if (has_ctl_star_operators<node>(spec)) {
 		auto reduction_r = reduce_ctl_star_deciding<node>(spec);
 		if (!reduction_r.has_value() || !reduction_r->ltl_formula) {
@@ -706,8 +842,9 @@ result<interpreter<node>>
 		if (!reduction.witnesses.empty()) {
 			LOG_DEBUG << "Witness outputs of the E reductions, routed "
 				"to the LTL pipeline: " << LOG_VAL(reduction.witnesses);
+			// the hidden streams of a program-set expression stay
+			if (!witness_ltl_route) ctx_with_witnesses = ctx;
 			witness_ltl_route = true;
-			ctx_with_witnesses = ctx;
 			auto& gctx = *definitions<node>::instance()
 				.get_io_context();
 			for (size_t i = 0; i < reduction.witnesses.size(); ++i) {
@@ -715,7 +852,7 @@ result<interpreter<node>>
 				const size_t wtype =
 					i < reduction.witness_types.size()
 					? reduction.witness_types[i]
-					: get_ba_type_id<node>(pack_bool_carrier_type<node>());
+					: get_ba_type_id<node>(bool_carrier_type<node>());
 				ctx_with_witnesses.add_output(wname, wtype,
 					std::make_shared<
 						vector_output_stream>());
@@ -730,8 +867,29 @@ result<interpreter<node>>
 		}
 		LOG_DEBUG << "CTL* spec reduced to LTL: " << LOG_FM(spec);
 	}
-	const io_context<node>& ctx_eff =
-		witness_ltl_route ? ctx_with_witnesses : ctx;
+	// The game plays a specification whose uninterpreted constants are
+	// chosen once, before the first input, as `realizable` decides it
+	// (freeze_uninterpreted_constants). Their hidden outputs are
+	// registered like the witnesses above and never printed.
+	bool frozen_constants = false;
+	if (realizability_has_game_operators<node>(spec)) {
+		std::vector<std::pair<std::string, size_t>> frozen;
+		tref held = freeze_uninterpreted_constants<node>(spec, &frozen);
+		if (!frozen.empty()) {
+			if (!witness_ltl_route) ctx_with_witnesses = ctx;
+			frozen_constants = true;
+			auto& gctx = *definitions<node>::instance().get_io_context();
+			for (const auto& [name, type] : frozen) {
+				ctx_with_witnesses.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+				gctx.add_output(name, type,
+					std::make_shared<vector_output_stream>());
+			}
+			spec = resolve_io_vars<node>(ctx_with_witnesses, held);
+		}
+	}
+	const io_context<node>& ctx_eff = witness_ltl_route || frozen_constants
+		? ctx_with_witnesses : ctx;
 	// A spec whose temporal parts read a fixed step (o1[3] = 1) that the
 	// safety pipeline below cannot execute goes, as written, through the
 	// LTL pipeline instead: the step-counter encoding there turns the
@@ -891,6 +1049,7 @@ post_normalization:
 			assignment<node> memory;
 			auto i = interpreter{ no_ctn, no_spec, no_partition, memory,
 				ctx_eff };
+			i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 			// the Mealy view, when the strategy plays one
 			if (view) i.cached_solution = std::move(view);
 			i.provider_ = std::move(provider);
@@ -915,8 +1074,8 @@ post_normalization:
 		};
 		// ltl-compositional: the parts that share no output each play
 		// their own data-game strategy, when every part has one.
-		if (ltl_compositional_param && !witness_ltl_route && !counter_route
-			&& !disjunction_route)
+		if ((ltl_compositional_param || ltl_run_by_parts) && !witness_ltl_route
+			&& !counter_route && !disjunction_route)
 			if (trefs parts = ltl_output_groups<node>(spec);
 				!parts.empty())
 		{
@@ -1064,6 +1223,7 @@ post_normalization:
 		assignment<node> memory;
 		auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
 			memory, ctx_eff };
+		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 
 		// Cache the LTL synthesis solution (if any) for downstream
 		// introspection of the Mealy strategy. Empty for pure-safety /
@@ -1168,6 +1328,7 @@ result<interpreter<node>>
 	union_find_with_sets<decltype(stream_comp), node> empty_partition(stream_comp);
 	assignment<node> empty_memory;
 	interpreter i{ empty_ubt_ctn, empty_spec, empty_partition, empty_memory, ctx };
+	i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 	// The raw ctor derived these (as 0) from the empty ubt_ctn above; a table
 	// has no spec to derive them from, so they are baked in by the caller.
 	i.lookback = lookback;
@@ -2152,6 +2313,7 @@ interpreter<node>::step(const assignment<node>& values)
 {
 	// the trace reading of tau-typed values, as in make_interpreter
 	tau_ba_trace_scope trace_reading;
+	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<step_result> r;
 	LOG_TRACE << "step/values: " << LOG_VAL(values);
 	// One report per rejected step-completion probe (fast-path decode,
@@ -2504,6 +2666,7 @@ template <NodeType node>
 result<typename interpreter<node>::step_result>
 interpreter<node>::step()
 {
+	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<step_result> r;
 	if (!r.merge_take(calculate_initial_spec()).value_or(false)) {
 		return r.with_assert_check_error(code::internal_error, "Failed to calculate initial spec");
@@ -3531,20 +3694,22 @@ result<typename interpreter<node>::update_plan>
 		input_streams<node>  new_inputs;
 		subtree_map<node, size_t> new_output_sources;
 		subtree_map<node, size_t> new_input_sources;
-		auto built_outputs = build_outputs(out_stream_ids, this->outputs,
-			this->output_stream_sources, new_outputs,
-			new_output_sources);
-		if (!built_outputs.has_value()) {
-			update_failures.emplace_back(clause,
-				std::move(built_outputs).report());
-			continue;
-		}
+		// Inputs first: opening an output file truncates it, and a
+		// candidate whose input is missing must leave it alone.
 		auto built_inputs = build_inputs(in_stream_ids, this->inputs,
 			this->input_stream_sources, new_inputs,
 			new_input_sources);
 		if (!built_inputs.has_value()) {
 			update_failures.emplace_back(clause,
 				std::move(built_inputs).report());
+			continue;
+		}
+		auto built_outputs = build_outputs(out_stream_ids, this->outputs,
+			this->output_stream_sources, new_outputs,
+			new_output_sources, &in_stream_ids);
+		if (!built_outputs.has_value()) {
+			update_failures.emplace_back(clause,
+				std::move(built_outputs).report());
 			continue;
 		}
 		tref updated_spec = spec_partition_fm(current_spec);
@@ -3873,14 +4038,16 @@ result<typename interpreter<node>::update_plan>
 			stream_step(collect_output_streams(clause, out_ids));
 			if (streams_ok)
 				stream_step(collect_input_streams(clause, in_ids));
-			if (streams_ok)
-				stream_step(build_outputs(out_ids, this->outputs,
-					this->output_stream_sources, new_outputs,
-					new_output_sources));
+			// inputs first, as in plan_update: an output file is
+			// truncated when it opens
 			if (streams_ok)
 				stream_step(build_inputs(in_ids, this->inputs,
 					this->input_stream_sources, new_inputs,
 					new_input_sources));
+			if (streams_ok)
+				stream_step(build_outputs(out_ids, this->outputs,
+					this->output_stream_sources, new_outputs,
+					new_output_sources, &in_ids));
 			if (!streams_ok) continue;
 			update_plan plan(std::move(ubt), std::move(parts),
 				std::move(uf), std::move(new_inputs),
@@ -3937,6 +4104,25 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
+		// An uninterpreted constant is chosen once, before the first input
+		// (freeze_uninterpreted_constants, make_interpreter). A revision has
+		// no step before it at which the game could choose the constants
+		// of its update: the hidden stream holding one would start at the
+		// value 0 of a stream the run never had, and played unheld it
+		// changed from step to step. Such an alternative is skipped; the
+		// running spec's own constants are held streams already.
+		if (tau::get(alt).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
+		{
+			undecided = true;
+			r.info("the revision holds an uninterpreted constant, which a "
+				"run of the data game cannot choose at a revision; the "
+				"alternative is skipped",
+				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
+			continue;
+		}
 		// The data game plays the LTL reduction of a CTL* candidate;
 		// its witnesses are internal output streams of the run.
 		bool witnessed = false;
@@ -3959,7 +4145,7 @@ result<typename interpreter<node>::update_plan>
 				const size_t wtype = i < reduction.witness_types.size()
 					? reduction.witness_types[i]
 					: get_ba_type_id<node>(
-						pack_bool_carrier_type<node>());
+						bool_carrier_type<node>());
 				ctx.add_output(reduction.witnesses[i], wtype,
 					std::make_shared<vector_output_stream>());
 				gctx.add_output(reduction.witnesses[i], wtype,
@@ -4158,14 +4344,16 @@ result<typename interpreter<node>::update_plan>
 		stream_step_failed(collect_output_streams(revised, out_ids));
 		if (streams_ok)
 			stream_step_failed(collect_input_streams(revised, in_ids));
-		if (streams_ok)
-			stream_step_failed(build_outputs(out_ids, this->outputs,
-				this->output_stream_sources, new_outputs,
-				new_output_sources));
+		// inputs first, as in plan_update: an output file is truncated
+		// when it opens
 		if (streams_ok)
 			stream_step_failed(build_inputs(in_ids, this->inputs,
 				this->input_stream_sources, new_inputs,
 				new_input_sources));
+		if (streams_ok)
+			stream_step_failed(build_outputs(out_ids, this->outputs,
+				this->output_stream_sources, new_outputs,
+				new_output_sources));
 		if (!streams_ok)
 		{
 			undecided = true;
@@ -4209,6 +4397,7 @@ result<typename interpreter<node>::update_plan>
 /** @internal @copydoc interpreter::update @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::update(tref update) {
+	bool_carrier_scope<node> carrier(bool_carrier_);
 	tau_ba_trace_scope trace_reading;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
@@ -4230,6 +4419,16 @@ result<bool> interpreter<node>::update(tref update) {
 			<< plan->spec_str.size() << " chars exceeds the "
 			"spec-size-warn threshold "
 			<< spec_size_warn_threshold << "\n";
+	// The files of new outputs are held open, and only then emptied,
+	// before anything changes (build_outputs defers them): a file that
+	// cannot be opened leaves the interpreter and every file as they were,
+	// and a plan that is dropped leaves the files.
+	if (auto opened = open_deferred_outputs(plan->outputs);
+		!opened.has_value())
+	{
+		r.merge(std::move(opened));
+		return r;
+	}
 	// Commit: every component was validated by plan_update, so nothing
 	// below can fail and leave the interpreter half-updated.
 	ubt_ctn = std::move(plan->ubt_ctn);
@@ -4264,6 +4463,7 @@ result<bool> interpreter<node>::update(tref update) {
 /** @internal @copydoc interpreter::can_extend @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::can_extend(tref psi) {
+	bool_carrier_scope<node> carrier(bool_carrier_);
 	// Dry-run update(): plan_update leaves the interpreter unchanged by
 	// construction (its build_inputs/build_outputs calls write only into
 	// the returned plan), so the two agree without a separate guard here.
@@ -4283,6 +4483,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	const htrefs& alts_in, tref update, const int_t start_time,
 	bool check_goals)
 {
+	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<std::optional<htrefs>> r;
 	LOG_TRACE << "pointwise_revision/alts_in: " << LOG_VAL(alts_in);
 	LOG_TRACE << "pointwise_revision/update: " << LOG_FM(update);
@@ -4860,6 +5061,7 @@ tref interpreter<node>::chosen_spec_fm() const {
 /** @internal @copydoc interpreter::reset @endinternal */
 template <NodeType node>
 result<void> interpreter<node>::reset() {
+	bool_carrier_scope<node> carrier(bool_carrier_);
 	// Clear the execution snapshot; preserve spec / streams / cached_solution.
 	memory.clear();
 	time_point = 0;
@@ -4897,7 +5099,7 @@ result<void> interpreter<node>::seed_aux_lookback_bits(
 	// and current_state()'s read-side check -- not a numeric constant,
 	// which a one-bit carrier normalizes away (see build_state_bit_eq).
 	const size_t carrier_tid = get_ba_type_id<node>(
-		pack_bool_carrier_type<node>());
+		bool_carrier_type<node>());
 	tref bv_one_val  = build_bf_t_type<node>(carrier_tid);
 	tref bv_zero_val = build_bf_f_type<node>(carrier_tid);
 	// The template variables must be the SPEC'S OWN interned io_var
@@ -4970,6 +5172,7 @@ result<void> interpreter<node>::seed_since_aux_bits() {
 /** @internal @copydoc interpreter::current_state @endinternal */
 template <NodeType node>
 result<size_t> interpreter<node>::current_state() const {
+	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<size_t> r;
 	// A provider playing a Mealy machine itself knows its state.
 	if (provider_)
@@ -5045,6 +5248,7 @@ template <NodeType node>
 result<std::vector<assignment<node>>>
 interpreter<node>::admissible_outputs(size_t max_results)
 {
+	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<std::vector<assignment<node>>> r;
 	std::vector<assignment<node>> results;
 	// A per-part normalization is a best-effort simplification only (the
@@ -5373,6 +5577,7 @@ template <NodeType node>
 result<assignment<node>> interpreter<node>::solution_with_max_update(
 	tref spec)
 {
+	bool_carrier_scope<node> carrier(bool_carrier_);
 	// Thin wrapper: the real implementation is the free function below,
 	// shared with solve_step_provider / table_step_provider, which have
 	// no interpreter instance to read time_point from.
@@ -5662,13 +5867,13 @@ result<bool> has_free_vars(tref fm) {
 			if (       !io_var_node.is_input_variable()
 				&& !io_var_node.is_output_variable()) {
 				found = true;
-				r.info("the stream is not defined as an input or "
+				r.warning("the stream is not defined as an input or "
 					"output stream",
 					{{label::name, io_var_node.to_str()}});
 			}
 		} else if (!is_child<node>(v, tau::uconst_name)) {
 			found = true;
-			r.info("the variable must be quantified and cannot "
+			r.warning("the variable must be quantified and cannot "
 				"appear free",
 				{{label::value, truncate_for_message(TAU_TO_STR(v))}});
 		}

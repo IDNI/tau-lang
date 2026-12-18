@@ -278,10 +278,10 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 * cut off.
 	 *
 	 * Nested quantifier elimination is the option that decides wide
-	 * quantified linear arithmetic best; there is no BDD step, since the
-	 * caller's sweep covered it. The opt-in quantifier-free decision
-	 * (`bv_quantifier_free_decision`) is taken as on the plain route,
-	 * unbounded (see bv_formula_sat_status).
+	 * quantified linear arithmetic best; the quantified formula takes no BDD
+	 * step, since the caller's sweep covered it. The quantifier-free
+	 * decision (`bv_quantifier_free_decision`) is taken as on the plain
+	 * route (see bv_formula_sat_status).
 	 */
 	static std::optional<bool> decide_closed_linear(tref form) {
 		if (!can_solve(form)) return std::nullopt;

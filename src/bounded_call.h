@@ -358,11 +358,14 @@ struct time_budget_handled {
 	/// Whether the first budget that ran out in the scope was the algebra's
 	/// own bound.
 	bool own_bound() const { return ran_out() && time_budget_own_bound(); }
-	/// Restores the enclosing scope's budget state, dropping what ran out here.
+	/// Restores the enclosing scope's budget state. The message of what ran
+	/// out here is dropped, since the caller reads its missing answers as
+	/// "undecided"; the reports go to the pending report, which the boundary
+	/// of the unit of work appends to its result.
 	~time_budget_handled() {
 		time_budget_exhausted() = std::move(outer);
 		time_budget_own_bound() = outer_own;
-		// TODO (HIGH) dropped error: the reports of what ran out in the scope -- the caller reads its missing answers as "undecided", and an error would make that answer an error.
+		note_pending_report(take_time_budget_report());
 		time_budget_report() = std::move(outer_report);
 		shared_deadline() = outer_deadline;
 		shared_question_budget() = outer_question;

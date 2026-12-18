@@ -46,7 +46,10 @@ function(tau_repl_check_case test regex)
 		set_tests_properties("${test}" PROPERTIES
 			FAIL_REGULAR_EXPRESSION "${TAU_REPL_DEFAULT_FAIL_REGEX}")
 	endif()
-	if(_tau_TIMEOUT)
+	# A TIMEOUT guards the time of an optimized build. An -O0 build runs a
+	# REPL case 12 to 20 times slower, more on a 3-core macOS runner, so
+	# there the case keeps the default timeout.
+	if(_tau_TIMEOUT AND NOT CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$")
 		set_tests_properties("${test}" PROPERTIES TIMEOUT "${_tau_TIMEOUT}")
 	endif()
 	# The browser suite reads the node build's registration, where a ltlsynt
@@ -59,6 +62,7 @@ function(tau_repl_check_case test regex)
 		set_tests_properties("${test}" PROPERTIES LABELS browser_skip)
 	endif()
 	tau_repl_measure_case("${test}")
+	tau_test_mark_slow("${test}")
 	tau_repl_disable_skipped("${test}")
 endfunction()
 
@@ -189,7 +193,12 @@ function(add_multiline_repl_test test_name test_regex)
 			COMMAND powershell -NoProfile -Command
 				"& { ${TAU_REPL_PS_NO_BOM} '${_ps_stdin}' | & '${TAU_LAUNCHER}' ${_ps_args} }")
 	else()
-		string(JOIN " " _line "printf '${_payload}' |" "${TAU_RUN}" ${_args})
+		# The payload travels inside printf's single quotes: a single quote
+		# in it closes them, writes one as \' and opens them again. A case
+		# writes a plain quote and never this escape, which PowerShell above
+		# would hand to tau as it is.
+		string(REPLACE "'" "'\\''" _sh_payload "${_payload}")
+		string(JOIN " " _line "printf '${_sh_payload}' |" "${TAU_RUN}" ${_args})
 		add_test(NAME "test_repl-${test_name}" COMMAND bash -c "${_line}")
 	endif()
 	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")

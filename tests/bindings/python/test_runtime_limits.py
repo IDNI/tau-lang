@@ -20,7 +20,9 @@ COUNT_SETTERS = (
 	"set_ltl_hoa_max_states", "set_ltl_ctl_star_tableau_max_states",
 	"set_ltl_guard_max_cubes", "set_ltl_max_refinement_rounds",
 	"set_ltl_data_fixpoint_rounds", "set_ltl_self_check_steps",
-	"set_ltl_strategy_max_states", "set_ltl_window_max_paths",
+	"set_ltl_strategy_max_states", "set_ltl_fixed_step_split_max_bits",
+	"set_ltl_max_game_aps",
+	"set_ltl_window_max_paths",
 	"set_ltl_closed_regions_timeout", "set_ba_decision_pins",
 	"set_ltl_data_game_max_nodes", "set_ltl_data_game_max_memo",
 	"set_ltl_data_game_max_combinations", "set_ltl_max_observations",
@@ -42,6 +44,8 @@ COUNT_DEFAULTS = {
 	"set_ltl_guard_max_cubes": 512, "set_ltl_max_refinement_rounds": 64,
 	"set_ltl_data_fixpoint_rounds": 64, "set_ltl_self_check_steps": 64,
 	"set_ltl_strategy_max_states": 0,
+	"set_ltl_fixed_step_split_max_bits": 2,
+	"set_ltl_max_game_aps": 30,
 	"set_ltl_window_max_paths": 4096, "set_ba_decision_pins": 4096,
 	"set_ltl_closed_regions_timeout": 20,
 	"set_ltl_data_game_max_nodes": 8388608,
@@ -89,6 +93,21 @@ def test_every_setter_takes_a_value():
 	assert tau.get_ltl_algorithm() == "B"
 	tau.set_ltl_algorithm("")
 	assert tau.get_ltl_algorithm() == "auto"
+	assert tau.get_ltl_parameters() == "existential"
+	assert tau.set_ltl_parameters("universal")
+	assert tau.get_ltl_parameters() == "universal"
+	assert not tau.set_ltl_parameters("sometimes")
+	assert tau.get_ltl_parameters() == "universal"
+	assert tau.set_ltl_parameters("existential")
+	assert tau.get_option("ltl-parameters").value == "existential"
+	assert tau.get_ltl_propositions() == "hybrid"
+	assert tau.set_ltl_propositions("atoms")
+	assert tau.get_ltl_propositions() == "atoms"
+	assert not tau.set_ltl_propositions("terms")
+	assert tau.get_ltl_propositions() == "atoms"
+	assert tau.set_ltl_propositions("subformulas")
+	assert tau.get_option("ltl-propositions").value == "subformulas"
+	assert tau.set_ltl_propositions("hybrid")
 	assert verdict(tau.sat(SPEC)) is True
 
 def test_tref_budget_refuses_a_call():

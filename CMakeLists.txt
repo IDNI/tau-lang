@@ -36,6 +36,40 @@ project("${PROJECT_NAME}"
 	DESCRIPTION "IDNI's tau language"
 )
 
+# The store packages build with the release flags for every build type, so
+# an MSVC Debug build links the release runtime too: the debug runtime of
+# /MDd, and the _ITERATOR_DEBUG_LEVEL it sets, do not match the Boost and
+# cvc5 packages.
+if(MSVC)
+	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
+
+# Tau has no C++ modules, so no source needs a clang-scan-deps pass.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+# ccache counts every clang-cl call that carries a -clang: option as
+# uncacheable. CMake passes two by default: the C++23 flag, -clang:-std=c++23,
+# for which clang-cl has its own spelling, and, with Ninja, the gcc depfile
+# flags -clang:-MD/-MT/-MF, which the /showIncludes deps of the MSVC style replace.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+		AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+	include(CheckCXXCompilerFlag)
+	check_cxx_compiler_flag("/std:c++23preview" TAU_CLANG_CL_HAS_STD_CXX23PREVIEW)
+	if(TAU_CLANG_CL_HAS_STD_CXX23PREVIEW)
+		set(CMAKE_CXX23_STANDARD_COMPILE_OPTION "/std:c++23preview")
+		set(CMAKE_CXX23_EXTENSION_COMPILE_OPTION "/std:c++23preview")
+	endif()
+endif()
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	foreach(_tau_lang C CXX)
+		if(CMAKE_${_tau_lang}_COMPILER_ID STREQUAL "Clang"
+				AND CMAKE_${_tau_lang}_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+			set(CMAKE_DEPFILE_FLAGS_${_tau_lang} "/showIncludes")
+			set(CMAKE_${_tau_lang}_DEPFILE_FORMAT msvc)
+		endif()
+	endforeach()
+endif()
+
 # Every supported platform consumes the LOCAL store, which builds a missing
 # package with this preset's compiler. The target value names the platform the
 # package runs on and travels in the id, so one GHCR tag space covers them all.
@@ -105,7 +139,7 @@ option(TAU_LTO "Build the library and the executables with link time optimizatio
 # size; /GL has no fat objects that would let the artifact link without it.
 # clang-cl rejects -flto=auto and has no fat objects either.
 if(TAU_LTO AND MSVC)
-	message(STATUS "LTO off: not used with cl.exe or clang-cl")
+	message(STATUS "LTO off: not used with clang-cl")
 	set(TAU_LTO OFF CACHE BOOL
 		"Build the library and the executables with link time optimization"
 		FORCE)
@@ -131,6 +165,7 @@ option(TAU_BUILD_UNIT_TESTS        "Build unit tests"                      OFF)
 option(TAU_BUILD_INTEGRATION       "Build integration tests"               OFF)
 option(TAU_BUILD_API_TESTS         "Build API tests"                       OFF)
 option(TAU_BUILD_REPL_TESTS        "Build repl tests"                      OFF)
+option(TAU_BUILD_BA_TESTS          "Build the suites the pack's algebras and backends own, with the unit or the integration tests" ON)
 # The environment gives the default, so CI sets it with no change to each configure.
 if(NOT "$ENV{TAU_BUILD_CODEGEN_TESTS}" STREQUAL "")
 	set(_tau_codegen_tests_default "$ENV{TAU_BUILD_CODEGEN_TESTS}")
@@ -459,6 +494,7 @@ message(STATUS "TAU_BUILD_UNIT_TESTS: ${TAU_BUILD_UNIT_TESTS}")
 message(STATUS "TAU_BUILD_INTEGRATION: ${TAU_BUILD_INTEGRATION}")
 message(STATUS "TAU_BUILD_API_TESTS: ${TAU_BUILD_API_TESTS}")
 message(STATUS "TAU_BUILD_REPL_TESTS: ${TAU_BUILD_REPL_TESTS}")
+message(STATUS "TAU_BUILD_BA_TESTS: ${TAU_BUILD_BA_TESTS}")
 message(STATUS "TAU_BUILD_BENCHMARK: ${TAU_BUILD_BENCHMARK}")
 message(STATUS "TAU_TEST_MEASURE: ${TAU_TEST_MEASURE}")
 # TAU_BUILD_JOBS_REASON is only set when TAU_BUILD_JOBS_RESOLVED came from
@@ -551,10 +587,14 @@ if("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
 			OR NOT TAU_GMP_VCPKG_COMMIT MATCHES "^[0-9a-f]+$")
 		message(FATAL_ERROR "cannot read the GMP pins from the cvc5 recipes")
 	endif()
-	# One folder holding gmp/SOURCE.md, merged into each licenses folder.
-	set(TAU_GMP_SOURCE_NOTICE_DIR "${CMAKE_BINARY_DIR}/licenses-gmp")
+	# One folder merged into every licenses folder that holds the cvc5 package
+	# ones: gmp/SOURCE.md and the MiniSat license, which cvc5/COPYING refers to
+	# and the cvc5 package does not carry.
+	set(TAU_CVC5_NOTICE_DIR "${CMAKE_BINARY_DIR}/licenses-cvc5")
 	configure_file("${PROJECT_SOURCE_DIR}/licenses/gmp/SOURCE.md.in"
-		"${TAU_GMP_SOURCE_NOTICE_DIR}/gmp/SOURCE.md" @ONLY)
+		"${TAU_CVC5_NOTICE_DIR}/gmp/SOURCE.md" @ONLY)
+	configure_file("${PROJECT_SOURCE_DIR}/licenses/minisat-LICENSE.txt"
+		"${TAU_CVC5_NOTICE_DIR}/minisat/LICENSE" COPYONLY)
 	# Windows loads a DLL from the folder of the executable, and every
 	# executable of this build lands in the build root.
 	if(TAU_DEPS_TARGET MATCHES "^windows-.*-msvc$")
@@ -770,6 +810,10 @@ tau_finalize_pack_compile_definitions()
 # load common cmake settings and load functions
 # 		target_setup(), target_compile_definitions_if() and exclude()
 include(tau-common)
+# the Ninja job pool of the heavy compiles: tau_heavy_pool()
+include(tau-heavy-pool)
+# the layered instantiation of the pack's templates: -DTAU_PACK_SHARDS=N
+include(tau-pack-shards)
 
 # The installed SDK is prebuilt, so its LTO tuple must match Tau's instead of
 # being forced. A mismatch is a hard error that names both fixes.
@@ -872,7 +916,16 @@ endif (TAU_BUILD_DOC)
 
 set(CPACK_PACKAGE_NAME "${PROJECT_NAME}")
 set(CPACK_PACKAGE_VERSION "${TAU_VERSION}")
-set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}")
+set(CPACK_PACKAGE_FILE_NAME
+	"${CPACK_PACKAGE_NAME}${TAU_PACKAGE_FAMILY_SUFFIX}-${CPACK_PACKAGE_VERSION}")
+# The runtime package of this compiler family, and the one of the other
+# family, which installs the same files.
+set(TAU_RUNTIME_PACKAGE_NAME "tau${TAU_PACKAGE_FAMILY_SUFFIX}")
+if(TAU_PACKAGE_FAMILY_SUFFIX)
+	set(TAU_OTHER_RUNTIME_PACKAGE_NAME "tau")
+else()
+	set(TAU_OTHER_RUNTIME_PACKAGE_NAME "tau-gcc")
+endif()
 # Both macOS targets make the same package format, and so do the MinGW and
 # MSVC builds, so each release asset names its target.
 if(TAU_MACOS_PACKAGE OR (MSVC AND (TAU_WINDOWS_PACKAGE OR TAU_WINDOWS_ZIP_PACKAGE)))
@@ -907,8 +960,8 @@ elseif (TAU_MACOS_PACKAGE)
 endif()
 
 # deb/rpm split the install into the runtime package `tau` (this component)
-# and the SDK package `tau-sdk` (the SDK's "Library" component); every other
-# generator keeps one file component.
+# and the SDK package `tau-sdk` (the SDK's "Library" component), `tau-gcc` and
+# `tau-sdk-gcc` for a gcc build; every other generator keeps one file component.
 if (TAU_DEB_PACKAGE OR TAU_RPM_PACKAGE)
 	set(TAU_PKG_COMPONENT "Runtime")
 endif()
@@ -945,6 +998,7 @@ if (TAU_BUILD_EXECUTABLE)
 		RUNTIME DESTINATION ${TAU_PKG_DESTINATION} COMPONENT ${TAU_PKG_COMPONENT})
 endif()
 install(FILES	"${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md"
+		"${CMAKE_CURRENT_SOURCE_DIR}/NOTICE.txt"
 		"${CMAKE_CURRENT_SOURCE_DIR}/README.md"
 	DESTINATION ${TAU_PKG_DOCS_DESTINATION} COMPONENT ${TAU_PKG_COMPONENT})
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/licenses
@@ -1016,8 +1070,8 @@ else()
 		"cvc5 not required by TAU_BAS=${TAU_BAS}; no cvc5 runtime installed")
 endif()
 
-# The Spot tools of the store package, where tau finds them after PATH and
-# TAU_SPOT_BIN (src/backends/spot/spot.tmpl.h). They link Spot statically. The
+# The Spot tools of the store package, where tau finds them after
+# TAU_SPOT_BIN and before PATH (src/backends/spot/spot.tmpl.h). They link Spot statically. The
 # Windows tools also need the MinGW runtime DLLs that the package puts beside them.
 if(TAU_BUILD_EXECUTABLE AND TAU_SPOT_PREFIX)
 	set(_tau_spot_exe "")
@@ -1031,6 +1085,7 @@ if(TAU_BUILD_EXECUTABLE AND TAU_SPOT_PREFIX)
 			"${TAU_SPOT_PREFIX}/bin/ltlsynt${_tau_spot_exe}"
 			"${TAU_SPOT_PREFIX}/bin/autfilt${_tau_spot_exe}"
 			"${TAU_SPOT_PREFIX}/bin/ltlfilt${_tau_spot_exe}"
+			"${TAU_SPOT_PREFIX}/bin/ltl2tgba${_tau_spot_exe}"
 		DESTINATION "libexec/tau/spot" COMPONENT ${TAU_PKG_COMPONENT})
 	install(DIRECTORY "${TAU_SPOT_PREFIX}/share/licenses/"
 		DESTINATION "${TAU_PKG_DOCS_DESTINATION}/licenses"
@@ -1067,7 +1122,7 @@ if(TAU_DEB_PACKAGE OR TAU_RPM_PACKAGE)
 	endif()
 	set(CPACK_DEB_COMPONENT_INSTALL ON)
 	set(CPACK_RPM_COMPONENT_INSTALL ON)
-	set(CPACK_COMPONENT_RUNTIME_DISPLAY_NAME "tau")
+	set(CPACK_COMPONENT_RUNTIME_DISPLAY_NAME "${TAU_RUNTIME_PACKAGE_NAME}")
 	set(CPACK_COMPONENT_RUNTIME_DESCRIPTION "The tau CLI and REPL")
 	set(CPACK_COMPONENT_LIBRARY_DISPLAY_NAME "${TAU_SDK_PACKAGE_NAME}")
 	set(CPACK_COMPONENT_LIBRARY_DESCRIPTION
@@ -1122,7 +1177,8 @@ elseif (TAU_BUILD_EXECUTABLE AND TAU_MACOS_PACKAGE)
 	endif()
 elseif (TAU_RPM_PACKAGE)
 	set(CPACK_GENERATOR "RPM")
-	set(CPACK_RPM_RUNTIME_PACKAGE_NAME "tau")
+	set(CPACK_RPM_RUNTIME_PACKAGE_NAME "${TAU_RUNTIME_PACKAGE_NAME}")
+	set(CPACK_RPM_RUNTIME_PACKAGE_CONFLICTS "${TAU_OTHER_RUNTIME_PACKAGE_NAME}")
 	set(CPACK_RPM_LIBRARY_PACKAGE_NAME "${TAU_SDK_PACKAGE_NAME}")
 	set(CPACK_RPM_RUNTIME_FILE_NAME
 		"${CPACK_PACKAGE_FILE_NAME}.${TAU_PACKAGE_RPM_ARCH}.rpm")
@@ -1140,14 +1196,14 @@ elseif (TAU_RPM_PACKAGE)
 	# A cross SDK box needs the toolchain that builds an artifact against it,
 	# which is not a distro package for emsdk.
 	if(TAU_SDK_PACKAGE_SUFFIX)
-		set(CPACK_RPM_LIBRARY_PACKAGE_REQUIRES "tau")
+		set(CPACK_RPM_LIBRARY_PACKAGE_REQUIRES "(tau or tau-gcc)")
 		if(TAU_SDK_RPM_TOOLCHAIN_DEPENDS)
 			string(APPEND CPACK_RPM_LIBRARY_PACKAGE_REQUIRES
 				", ${TAU_SDK_RPM_TOOLCHAIN_DEPENDS}")
 		endif()
 	else()
 		set(CPACK_RPM_LIBRARY_PACKAGE_REQUIRES
-			"tau, glibc >= 2.27, gmp >= 6.2.1, libstdc++ >= 4.9${_tau_rpm_curl_requires}")
+			"${TAU_RUNTIME_PACKAGE_NAME}, glibc >= 2.27, gmp >= 6.2.1, libstdc++ >= 4.9${_tau_rpm_curl_requires}")
 	endif()
 	# cvc5 dependencies: glibc, gmp, libstdc++; the SDK package needs the
 	# runtime package for the `tau` binary its script resolves the SDK from.
@@ -1162,22 +1218,24 @@ elseif (TAU_DEB_PACKAGE)
 	if(TAU_SDK_PACKAGE_SUFFIX)
 		set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "all")
 	endif()
-	set(CPACK_DEBIAN_RUNTIME_PACKAGE_NAME "tau")
+	set(CPACK_DEBIAN_RUNTIME_PACKAGE_NAME "${TAU_RUNTIME_PACKAGE_NAME}")
+	set(CPACK_DEBIAN_RUNTIME_PACKAGE_CONFLICTS "${TAU_OTHER_RUNTIME_PACKAGE_NAME}")
 	set(CPACK_DEBIAN_LIBRARY_PACKAGE_NAME "${TAU_SDK_PACKAGE_NAME}")
 	set(CPACK_DEBIAN_RUNTIME_FILE_NAME
 		"${CPACK_PACKAGE_FILE_NAME}_${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}.deb")
 	set(CPACK_DEBIAN_LIBRARY_FILE_NAME
 		"${TAU_SDK_PACKAGE_NAME}_${CPACK_PACKAGE_VERSION}_${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}.deb")
 	# cvc5 dependencies: libc6, libgmp10 (or libgmp), libstdc++6; tau-sdk
-	# depends on tau, and a cross box on the toolchain that builds against it.
+	# depends on the tau of its family, and a cross box on either tau and on
+	# the toolchain that builds against it.
 	set(CPACK_DEBIAN_RUNTIME_PACKAGE_DEPENDS
 		"libc6 (>= 2.27), libgmp10 (>= 2:6.2.1), libstdc++6 (>= 4.9)${_tau_deb_curl_depends}")
 	if(TAU_SDK_PACKAGE_SUFFIX)
 		set(CPACK_DEBIAN_LIBRARY_PACKAGE_DEPENDS
-			"tau, ${TAU_SDK_DEB_TOOLCHAIN_DEPENDS}")
+			"tau | tau-gcc, ${TAU_SDK_DEB_TOOLCHAIN_DEPENDS}")
 	else()
 		set(CPACK_DEBIAN_LIBRARY_PACKAGE_DEPENDS
-			"tau, libc6 (>= 2.27), libgmp10 (>= 2:6.2.1), libstdc++6 (>= 4.9)${_tau_deb_curl_depends}")
+			"${TAU_RUNTIME_PACKAGE_NAME}, libc6 (>= 2.27), libgmp10 (>= 2:6.2.1), libstdc++6 (>= 4.9)${_tau_deb_curl_depends}")
 	endif()
 	set(CPACK_DEBIAN_PACKAGE_SECTION "devel")
 	set(CPACK_DEBIAN_RUNTIME_PACKAGE_SECTION "utils")

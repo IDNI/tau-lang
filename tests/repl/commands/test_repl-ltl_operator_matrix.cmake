@@ -180,17 +180,17 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 	# which needs no ltlsynt
 	foreach(_cmd realizable unrealizable)
 		add_raw_repl_test(ltl_operators-timeout_${_cmd}_unknown
-			"PATH=${_slow}:$PATH ${TAU_RUN} -e \"set ltl-timeout 1. ${_cmd} F(o1[t]:bv[1] = i1[t]:bv[1])\""
+			"TAU_SPOT_BIN=${_slow} PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-timeout 1. ${_cmd} F(o1[t]:bv[1] = i1[t]:bv[1])\""
 			"${_unknown}.*UNKNOWN: the synthesis backend"
 			FAIL_REGEX ": [TF]\n" REQUIRES ltlsynt)
 	endforeach()
 	add_raw_repl_test(ltl_operators-timeout_run_unknown
-		"PATH=${_slow}:$PATH ${TAU_RUN} -e \"set ltl-timeout 1. run 2 steps F(${_o}).\""
+		"TAU_SPOT_BIN=${_slow} PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-timeout 1. run 2 steps F(${_o}).\""
 		"${_unknown}.*no strategy was synthesised"
 		FAIL_REGEX "is unrealizable|o1\\[0\\] :=" REQUIRES ltlsynt)
 	foreach(_verb gen compile)
 		add_raw_repl_test(ltl_operators-timeout_${_verb}_unknown
-			"d=$(mktemp -d) && printf 'G(F(${_o}))\\n' > $d/s.tau && cd $d && PATH=${_slow}:$PATH TAU_LTL_TIMEOUT=1 ${TAU_RUN} ${_verb} s.tau; r=$?; rm -rf $d; exit $r"
+			"d=$(mktemp -d) && printf 'G(F(${_o}))\\n' > $d/s.tau && cd $d && TAU_SPOT_BIN=${_slow} PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_LTL_TIMEOUT=1 ${TAU_RUN} ${_verb} s.tau; r=$?; rm -rf $d; exit $r"
 			"${_unknown}.*no strategy was synthesised"
 			FAIL_REGEX "is unrealizable" REQUIRES ltlsynt hostfs)
 	endforeach()

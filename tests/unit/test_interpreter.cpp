@@ -176,6 +176,36 @@ TEST_SUITE("interpreter") {
 		REQUIRE(ran.has_value());
 		CHECK(o->get_values() == strings{ "1", "1", "0", "1", "1", "0" });
 	}
+
+#ifdef TAU_PACK_HAS_BA_SBF
+	TEST_CASE("a run over sbf keeps its hidden streams in sbf, whatever the "
+		"pack's carrier") {
+		// The time constraints are played through the flag streams _f<k>,
+		// which take the carrier the spec's own types name
+		// (bool_carrier_scope), sbf here, so a pack whose carrier is bv[1]
+		// builds no bitvector term for the run.
+		const size_t sbf = sbf_type_id<node_t>();
+		io_context<node_t> ctx;
+		auto o = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", sbf, o);
+		tau::get_options opts;
+		opts.parse.start = tau::wff;
+		tref fm = tau::get("always ((o1[t]:sbf = 1 && [t > 1]) || "
+			"(o1[t]:sbf = 0 && [t <= 1]))", opts).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		auto ran = run<node_t>(fm, ctx, 3);
+		REQUIRE(ran.has_value());
+		CHECK(o->get_values() == strings{ "0", "0", "1" });
+		// the run wrote the flags, and every stream it wrote is sbf
+		size_t flags = 0;
+		for (const auto& [var, val] : ran.value().memory) {
+			if (get_var_name<node_t>(tau::trim(var)).rfind("_f", 0) == 0)
+				++flags;
+			CHECK(find_ba_type<node_t>(var) == sbf);
+		}
+		CHECK(flags > 0);
+	}
+#endif
 }
 
 // Coverage-driven additions (2026-08-01). interpreter.tmpl.h measured 79.6%
@@ -253,6 +283,54 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		std::ostringstream oss;
 		stepped.print(oss);
 		CHECK(oss.str().find("must be closed") != std::string::npos);
+	}
+
+	// A step stops at the first input with no value yet, and is entered
+	// again once it has one: an input that had a value keeps it, and its
+	// next value is for the next step. The run gives what it gives when
+	// i2 had its values from the start.
+	TEST_CASE("a step entered again keeps the values its inputs had") {
+		auto run_with = [](bool i2_late) {
+			interpreter_options opts;
+			auto i2 = std::make_shared<vector_input_stream>();
+			auto o1 = std::make_shared<vector_output_stream>();
+			opts.input_remaps["i1"] = std::make_shared<vector_input_stream>(
+				std::vector<std::string>{ "T", "F" });
+			opts.input_remaps["i2"] = i2;
+			opts.output_remaps["o1"] = o1;
+			auto maybe_i = tau_api::get_interpreter(
+				"o1[t] = i1[t] & i2[t].", opts);
+			REQUIRE(maybe_i.has_value());
+			if (i2_late) {
+				CHECK(!tau_api::step(maybe_i.value()).has_value());
+				CHECK(maybe_i.value().time_point == 0);
+			}
+			i2->put("T");
+			i2->put("T");
+			for (int k = 0; k < 2; ++k)
+				CHECK(tau_api::step(maybe_i.value()).has_value());
+			return o1->get_values();
+		};
+		const strings at_once = run_with(false);
+		REQUIRE(at_once.size() == 2);
+		CHECK(at_once[0] != at_once[1]);
+		CHECK(run_with(true) == at_once);
+	}
+
+	// A value the step refuses (one that does not parse) is not read again
+	// when the step is entered again: the next value is, as a correction.
+	TEST_CASE("a refused input value gives way to the next one") {
+		interpreter_options opts;
+		auto o1 = std::make_shared<vector_output_stream>();
+		opts.input_remaps["i1"] = std::make_shared<vector_input_stream>(
+			std::vector<std::string>{ "((", "T" });
+		opts.output_remaps["o1"] = o1;
+		auto maybe_i = tau_api::get_interpreter("o1[t] = i1[t].", opts);
+		REQUIRE(maybe_i.has_value());
+		CHECK(!tau_api::step(maybe_i.value()).has_value());
+		CHECK(maybe_i.value().time_point == 0);
+		CHECK(tau_api::step(maybe_i.value()).has_value());
+		CHECK(o1->get_values().size() == 1);
 	}
 
 	TEST_CASE("an output stream that refuses the write makes the step fail") {

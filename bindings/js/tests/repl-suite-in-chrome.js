@@ -52,6 +52,14 @@ const CTEST_DISCOVERY_TIMEOUT_MS = Number(process.env.TAU_BROWSER_DISCOVERY_TIME
 const PROTOCOL_TIMEOUT_MS = Number(process.env.TAU_BROWSER_PROTOCOL_TIMEOUT_MS) || 300000;
 // Below ctest's 7200 s TIMEOUT, so the run reports before ctest kills it.
 const SUITE_DEADLINE_MS = Number(process.env.TAU_BROWSER_SUITE_DEADLINE_MS) || 6600000;
+// Chrome leaks across pages: a few hundred debug cases into one browser it
+// refuses new pages (net::ERR_INSUFFICIENT_RESOURCES), then dies. A browser
+// therefore serves this many cases, and a fresh one takes the next.
+const RECYCLE_EVERY = Number(process.env.TAU_BROWSER_RECYCLE_EVERY) || 150;
+// A case that fails on an exception rather than on its regexes reruns once in
+// a new browser, at most this many times per suite, so a case that breaks
+// Chrome on its own still fails.
+const MAX_RELAUNCHES = Number(process.env.TAU_BROWSER_MAX_RELAUNCHES) || 5;
 
 function parseArgs(argv) {
 	const opts = { pageDir: null, testsDir: null, concurrency: null, limit: null, filter: null };
@@ -346,7 +354,7 @@ async function runCase(browser, baseUrl, c, timeoutMs) {
 			text,
 		};
 	} catch (e) {
-		return { name: c.name, ok: false, reason: e.message || String(e), errors, text: '' };
+		return { name: c.name, ok: false, infra: true, reason: e.message || String(e), errors, text: '' };
 	} finally {
 		if (page) { try { await page.close(); } catch { /* page may already be gone */ } }
 	}
@@ -368,15 +376,18 @@ async function runPool(cases, concurrency, worker) {
 
 // Tracks the browser and server so a signal tears them down: a `finally`
 // block does not run once the process is killed rather than exiting.
-const liveResources = { browser: null, server: null };
+const liveResources = { browsers: new Set(), server: null };
+
+async function closeBrowser(browser) {
+	try { await browser.close(); } catch { /* already gone */ }
+	const proc = typeof browser.process === 'function' ? browser.process() : null;
+	if (proc && proc.exitCode === null) { try { proc.kill('SIGKILL'); } catch { /* already gone */ } }
+}
 
 async function teardownLiveResources() {
-	const { browser, server } = liveResources;
-	if (browser) {
-		try { await browser.close(); } catch { /* already gone */ }
-		const proc = typeof browser.process === 'function' ? browser.process() : null;
-		if (proc && proc.exitCode === null) { try { proc.kill('SIGKILL'); } catch { /* already gone */ } }
-	}
+	const { browsers, server } = liveResources;
+	await Promise.all([...browsers].map(closeBrowser));
+	browsers.clear();
 	if (server) { try { await server.close(); } catch { /* already gone */ } }
 }
 
@@ -439,21 +450,78 @@ async function main() {
 	liveResources.server = { close };
 
 	const deadline = Date.now() + SUITE_DEADLINE_MS;
-	let browser;
 	const start = Date.now();
 	let results = [];
-	try {
-		browser = await puppeteer.launch({
+	const launch = async () => {
+		const browser = await puppeteer.launch({
 			executablePath: chromePath, headless: true, args: CHROME_ARGS,
 			protocolTimeout: PROTOCOL_TIMEOUT_MS,
 		});
-		liveResources.browser = browser;
+		liveResources.browsers.add(browser);
+		return { browser, started: 0, active: 0, retired: false };
+	};
+	const retire = (b) => {
+		liveResources.browsers.delete(b.browser);
+		return closeBrowser(b.browser);
+	};
+	let current = null;
+	let launching = null;
+	let relaunches = 0;
+	let recycles = 0;
+	// A recycled browser closes once its last case ends; a lost one at once.
+	const replace = (old, lost) => {
+		if (current !== old) return launching || Promise.resolve(current);
+		if (!launching) {
+			launching = (async () => {
+				old.retired = true;
+				if (lost) {
+					relaunches += 1;
+					process.stdout.write(`browser lost, relaunching (${relaunches}/${MAX_RELAUNCHES})\n`);
+					await retire(old);
+				} else {
+					recycles += 1;
+					if (old.active === 0) await retire(old);
+				}
+				current = await launch();
+				launching = null;
+				return current;
+			})();
+		}
+		return launching;
+	};
+	const acquire = async () => {
+		for (;;) {
+			if (launching) { await launching; continue; }
+			if (current.started >= RECYCLE_EVERY) { await replace(current, false); continue; }
+			current.started += 1;
+			current.active += 1;
+			return current;
+		}
+	};
+	const release = (b) => {
+		b.active -= 1;
+		if (b.retired && b.active === 0) retire(b);
+	};
+	try {
+		current = await launch();
 		let completed = 0;
 		results = await runPool(cases, concurrency, async (c) => {
-			const left = deadline - Date.now();
-			const r = left <= 0
-				? { name: c.name, ok: false, reason: 'suite deadline reached', errors: [], text: '' }
-				: await runCase(browser, baseUrl, c, Math.min(c.timeoutMs, left));
+			const attempt = async () => {
+				const b = await acquire();
+				try {
+					const left = deadline - Date.now();
+					return [b, left <= 0
+						? { name: c.name, ok: false, reason: 'suite deadline reached', errors: [], text: '' }
+						: await runCase(b.browser, baseUrl, c, Math.min(c.timeoutMs, left))];
+				} finally {
+					release(b);
+				}
+			};
+			let [b, r] = await attempt();
+			if (!r.ok && r.infra && (current !== b || relaunches < MAX_RELAUNCHES)) {
+				await replace(b, true);
+				[b, r] = await attempt();
+			}
 			completed += 1;
 			process.stdout.write(`[${completed}/${cases.length}] ${r.ok ? 'PASS' : 'FAIL'} ${c.name}\n`);
 			if (!r.ok) {
@@ -466,9 +534,9 @@ async function main() {
 		});
 	} finally {
 		await teardownLiveResources();
-		liveResources.browser = null;
 		liveResources.server = null;
 	}
+	process.stdout.write(`browsers: ${recycles} recycled, ${relaunches} relaunched after a failure\n`);
 
 	const wallSec = (Date.now() - start) / 1000;
 	const failed = results.filter((r) => !r.ok);

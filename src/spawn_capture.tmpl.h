@@ -11,9 +11,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <thread>
 
 #if defined(__EMSCRIPTEN__)
@@ -56,6 +59,25 @@ inline std::string spawn_output_text(const std::string& out) {
 	return out.empty() ? std::string("(no output)")
 		: truncate_for_message(out);
 }
+
+// Wakes the timeout watchdog the moment the child's output is drained, so
+// the caller, which joins the watchdog before reaping the child, never waits
+// out a polling interval after every spawn.
+struct spawn_watchdog_stop {
+	// True when the time ran out with no stop().
+	bool wait_for(std::chrono::milliseconds d) {
+		std::unique_lock lock(m_);
+		return !cv_.wait_for(lock, d, [this] { return stopped_; });
+	}
+	void stop() {
+		{ std::lock_guard lock(m_); stopped_ = true; }
+		cv_.notify_all();
+	}
+private:
+	std::mutex m_;
+	std::condition_variable cv_;
+	bool stopped_ = false;
+};
 
 // ── spawn_capture ────────────────────────────────────────────────────────
 
@@ -100,9 +122,9 @@ inline std::string win_quote_arg(const std::string& arg) {
 	return out + '"';
 }
 
-// PATH first, then spot-bin (the store package's bin dir, set by
-// configure), then the Spot folder of a package. Never link Spot; only exec
-// ltlsynt/autfilt/ltlfilt. SearchPathA with a null base searches the current
+// spot-bin first (the store package's bin dir, set by configure), then the
+// Spot folder of a package, then PATH. Never link Spot; only exec
+// ltlsynt/autfilt/ltlfilt/ltl2tgba. SearchPathA with a null base searches the current
 // directory before PATH, so the walk is explicit: an ltlsynt.exe dropped
 // beside tau must not be picked up. A @p name with a path separator is
 // taken as is. Writes the full path into @p exe (size @p exe_sz) and returns
@@ -138,6 +160,9 @@ inline bool win_find_exe(const std::string& name, char* exe, DWORD exe_sz) {
 		out.assign(buf.data(), need - 1);
 		return true;
 	};
+	if (search_in(spot_bin_param)) return true;
+	for (const auto& dir : spot_package_dirs())
+		if (search_in(dir)) return true;
 	std::string path;
 	if (env_var("PATH", path)) {
 		size_t start = 0;
@@ -151,9 +176,6 @@ inline bool win_find_exe(const std::string& name, char* exe, DWORD exe_sz) {
 			start = sep + 1;
 		}
 	}
-	if (search_in(spot_bin_param)) return true;
-	for (const auto& dir : spot_package_dirs())
-		if (search_in(dir)) return true;
 	return false;
 }
 
@@ -170,7 +192,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	char exe[MAX_PATH];
 	if (!win_find_exe(argv[0], exe, MAX_PATH))
 		return r.with_error(code::not_found,
-			"the command was not found on PATH",
+			"the command was not found",
 			{{label::name, argv[0]}});
 
 	std::string cmdline = win_quote_arg(exe);
@@ -244,16 +266,14 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	}
 	CloseHandle(pi.hThread);
 
-	std::atomic<bool> done{false};
+	spawn_watchdog_stop done;
 	std::atomic<bool> watchdog_fired{false};
 	std::thread killer;
 	if (timeout_sec > 0) {
 		HANDLE proc = pi.hProcess;
 		killer = std::thread([proc, timeout_sec, &done, &watchdog_fired]() {
-			const long long polls = 10LL * timeout_sec;
-			for (long long i = 0; i < polls && !done.load(); ++i)
-				Sleep(100);
-			if (!done.load() && TerminateProcess(proc, 128 + 15))
+			if (done.wait_for(std::chrono::seconds(timeout_sec))
+				&& TerminateProcess(proc, 128 + 15))
 				watchdog_fired.store(true);
 		});
 	}
@@ -268,7 +288,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	}
 	CloseHandle(rd);
 
-	done.store(true);
+	done.stop();
 	if (killer.joinable()) killer.join();
 	WaitForSingleObject(pi.hProcess, INFINITE);
 	DWORD ec = 0;
@@ -356,25 +376,24 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	}
 	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
 	posix_spawnattr_setpgroup(&attr, 0);
-	pid_t pid;
-	int rc = posix_spawnp(&pid, cargv[0], &fa, &attr, cargv.data(), environ);
-	if (rc == ENOENT && argv[0].find('/') == std::string::npos) {
-		// posix_spawnp reads PATH only; the store package's bin dir is
-		// the spot-bin option, which configure exports as TAU_SPOT_BIN,
-		// and a package holds the tools in its own Spot folder.
+	// The spot-bin option, which configure exports as TAU_SPOT_BIN for the
+	// store package, and the Spot folder of a package come before PATH: a
+	// host Spot does not carry the patches of the store package.
+	std::string own;
+	if (argv[0].find('/') == std::string::npos) {
 		std::vector<std::string> dirs;
 		if (!spot_bin_param.empty()) dirs.push_back(spot_bin_param);
 		for (auto& dir : spot_package_dirs()) dirs.push_back(std::move(dir));
-		std::string full;
 		for (const auto& dir : dirs) {
-			full = dir + "/" + argv[0];
+			std::string full = dir + "/" + argv[0];
 			if (::access(full.c_str(), X_OK) != 0) continue;
-			cargv[0] = const_cast<char*>(full.c_str());
-			rc = posix_spawnp(&pid, cargv[0], &fa, &attr,
-				cargv.data(), environ);
+			own = std::move(full);
+			cargv[0] = const_cast<char*>(own.c_str());
 			break;
 		}
 	}
+	pid_t pid;
+	int rc = posix_spawnp(&pid, cargv[0], &fa, &attr, cargv.data(), environ);
 	posix_spawnattr_destroy(&attr);
 	posix_spawn_file_actions_destroy(&fa);
 	::close(pipefd[1]);
@@ -382,9 +401,13 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 		::close(pipefd[0]);
 		if (rc == ENOENT)
 			return r.with_error(code::not_found,
-				"the command was not found on PATH",
+				"the command was not found",
 				{{label::name, argv[0]}});
-		return r.with_error(code::io_error, "failed to spawn the command",
+		std::string why = rc == E2BIG
+			? std::string("E2BIG: the argument list is too long")
+			: std::string(std::strerror(rc));
+		return r.with_error(code::io_error,
+			"failed to spawn the command (" + why + ")",
 			{{label::name, argv[0]}});
 	}
 
@@ -392,19 +415,16 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	// process group, and SIGKILL it when it is still running 2 s later
 	// (a child may ignore SIGTERM). The group stays valid until the child
 	// is reaped, which happens only after the watchdog stops.
-	std::atomic<bool> done{false}, fired{false};
+	spawn_watchdog_stop done;
+	std::atomic<bool> fired{false};
 	std::thread killer;
 	if (timeout_sec > 0) {
 		killer = std::thread([pid, timeout_sec, &done, &fired]() {
-			auto wait = [&done](long long polls) {
-				for (long long i = 0; i < polls && !done.load(); ++i)
-					::usleep(100'000);
-				return !done.load();
-			};
-			if (!wait(10LL * timeout_sec)) return;
+			if (!done.wait_for(std::chrono::seconds(timeout_sec))) return;
 			fired.store(true);
 			::kill(-pid, SIGTERM);
-			if (wait(20)) ::kill(-pid, SIGKILL);
+			if (done.wait_for(std::chrono::seconds(2)))
+				::kill(-pid, SIGKILL);
 		});
 	}
 
@@ -424,7 +444,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	// the pid may already belong to another process, and a poll firing in
 	// that window would signal it instead. The pipe is drained, so the
 	// child has already closed its stdout and is exiting either way.
-	done.store(true);
+	done.stop();
 	if (killer.joinable()) killer.join();
 	int status = 0, wp;
 	do { wp = ::waitpid(pid, &status, 0); } while (wp < 0 && errno == EINTR);

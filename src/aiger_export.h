@@ -6,9 +6,11 @@
 // of which can stand for one bit (`o1[t] = 1`, `o1[t] = 0`), and over
 // atoms that read the past. Here each atom becomes a Boolean formula over
 // the bits of its streams, a past read `x[t-k]` a history output tied by
-// `G(x <-> X h)`, a read `x[k]` of a fixed position an output that holds
-// x's value at step k from step 0 on, and ltlsynt synthesizes and verifies a circuit
-// (`--aiger --verify`). The bookkeeping outputs (history and fixed copies,
+// `G(x <-> X h)`, and ltlsynt synthesizes and verifies a circuit
+// (`--aiger --verify`). The pipeline reads a fixed position `x[k]` at step
+// k (step counter, latches, held copies); one left in an atom becomes an
+// output that holds x's value at step k from step 0 on, so it must be no
+// input of a later step. The bookkeeping outputs (history and fixed copies,
 // step guards, step counters, temporal testers) are removed from it, which changes no other
 // output, so the circuit shipped is the one Spot checked. The same game
 // gives the Mealy machine a table program plays (bit_machine_of).
@@ -30,6 +32,13 @@ namespace aiger_detail {
 // The bits read by the atoms, and the history and frozen outputs they
 // need.
 struct bits {
+	/// A stream's name as a proposition of Spot's formula language, where
+	/// a stream named `true` or `false` would read as a constant: double
+	/// quotes make any name a proposition. ltlsynt's --ins and --outs and
+	/// the circuit's symbols take the name itself.
+	static std::string quoted(const std::string& name) {
+		return "\"" + name + "\"";
+	}
 	std::set<std::string> inputs, outputs;
 	std::map<std::pair<std::string, int_t>, std::string> history;
 	/// x[k] at a fixed position: an output that holds x's value at step k
@@ -38,7 +47,7 @@ struct bits {
 
 	std::string at(const std::string& name, int_t back, bool input) {
 		(input ? inputs : outputs).insert(name);
-		if (back == 0) return name;
+		if (back == 0) return quoted(name);
 		for (int_t k = 1; k <= back; ++k)
 			history.emplace(std::make_pair(name, k),
 				"__h_" + name + "_" + std::to_string(k));
@@ -113,12 +122,58 @@ result<std::string> bit_term(tref n, bits& b) {
 		{{label::value, truncate_for_message(TAU_TO_STR(n))}});
 }
 
-// A comparison of bv[1] terms as a Boolean formula.
+// A comparison of bv[1] terms, or a data subformula over such comparisons
+// (ltl-propositions subformulas), as a Boolean formula.
 template <NodeType node>
 result<std::string> bit_atom(tref atom, bits& b) {
 	using tau = tree<node>;
 	result<std::string> r;
 	const auto& t = tau::get(atom);
+	if (t.has_child()) {
+		const auto& op = t[0];
+		auto sub = [&](size_t i) { return bit_atom<node>(op.child(i), b); };
+		auto nary = [&](const char* s) -> result<std::string> {
+			result<std::string> r;
+			std::string out;
+			for (size_t i = 0; i < op.children_size(); ++i) {
+				TAU_TRY(auto x, sub(i));
+				out += (i ? s : "") + x;
+			}
+			return r.with_value("(" + out + ")");
+		};
+		auto bin = [&](size_t a, const char* s, size_t c, bool neg_a)
+			-> result<std::string>
+		{
+			result<std::string> r;
+			TAU_TRY(auto x, sub(a));
+			TAU_TRY(auto y, sub(c));
+			return r.with_value("(" + std::string(neg_a ? "!" : "") + x
+				+ s + y + ")");
+		};
+		switch (op.get_type()) {
+		case tau::wff_t: return r.with_value("1");
+		case tau::wff_f: return r.with_value("0");
+		case tau::wff_parenthesis: return sub(0);
+		case tau::wff_neg: {
+			TAU_TRY(auto x, sub(0));
+			return r.with_value("!" + x);
+		}
+		case tau::wff_and: return nary(" & ");
+		case tau::wff_or: return nary(" | ");
+		case tau::wff_imply: return bin(0, " | ", 1, true);
+		case tau::wff_rimply: return bin(1, " | ", 0, true);
+		case tau::wff_equiv: return bin(0, " <-> ", 1, false);
+		case tau::wff_xor: return bin(0, " xor ", 1, false);
+		case tau::wff_conditional: {
+			TAU_TRY(auto c, sub(0));
+			TAU_TRY(auto x, sub(1));
+			TAU_TRY(auto y, sub(2));
+			return r.with_value("((" + c + " & " + x + ") | (!" + c
+				+ " & " + y + "))");
+		}
+		default: break;
+		}
+	}
 	if (!t.has_child() || t[0].children_size() != 2)
 		return r.with_error(code::unsupported_operation,
 			"the AIGER export takes comparisons of bits only",
@@ -207,6 +262,29 @@ inline result<std::optional<std::string>> synthesize_aiger(
 	return r.with_value(std::move(v.hoa));
 }
 
+// @p skel with each proposition of @p subst replaced by its value, in one
+// pass. A value names streams, and a stream may spell another proposition
+// of the skeleton (a stream named p1): replaced one proposition at a time,
+// that name was replaced again.
+inline std::string replace_propositions(const std::string& skel,
+	const std::map<std::string, std::string>& subst)
+{
+	static const std::regex ident("[A-Za-z_][A-Za-z0-9_]*");
+	std::string out;
+	size_t last = 0;
+	for (auto it = std::sregex_iterator(skel.begin(), skel.end(), ident);
+		it != std::sregex_iterator(); ++it)
+	{
+		const size_t at = (size_t) it->position();
+		out.append(skel, last, at - last);
+		auto s = subst.find(it->str());
+		out += s == subst.end() ? it->str() : s->second;
+		last = at + (size_t) it->length();
+	}
+	out.append(skel, last, std::string::npos);
+	return out;
+}
+
 // The skeleton of a formula over the bits of its streams, with the names
 // ltlsynt reads and the streams a controller drives.
 struct bit_game {
@@ -250,12 +328,18 @@ result<bit_game> bit_game_of(tref fm) {
 	std::string skel = sol.game_skeleton.empty() ? sol.skeleton
 		: sol.game_skeleton;
 	std::set<std::string> atom_props;
+	std::map<std::string, std::string> subst;
 	for (const auto& [atom, prop] : sol.atoms) {
 		TAU_TRY(auto f, bit_atom<node>(atom, b));
 		atom_props.insert(prop);
-		skel = std::regex_replace(skel,
-			std::regex("\\b" + prop + "\\b"), "(" + f + ")");
+		subst[prop] = "(" + f + ")";
 	}
+	// a proposition that is no atom, an output of the skeleton's own, gets
+	// a name no stream spells, as the history bits do
+	auto own = [](const std::string& p) { return "__s_" + p; };
+	for (const auto& p : sol.output_props)
+		if (!atom_props.contains(p)) subst[p] = own(p);
+	skel = replace_propositions(skel, subst);
 	for (const auto& p : sol.input_props)
 		if (!atom_props.contains(p))
 			return r.with_error(code::unsupported_operation,
@@ -264,12 +348,13 @@ result<bit_game> bit_game_of(tref fm) {
 				{{label::name, p}});
 	for (const auto& [key, h] : b.history) {
 		const auto& [name, k] = key;
-		const std::string prev = k == 1 ? name : b.history.at({ name, k - 1 });
+		const std::string prev = k == 1 ? bits::quoted(name)
+			: b.history.at({ name, k - 1 });
 		skel = "(" + skel + ") & G(" + prev + " <-> X(" + h + "))";
 	}
 	for (const auto& [key, f] : b.fixed) {
 		const auto& [name, k] = key;
-		std::string at_k = "(" + f + " <-> " + name + ")";
+		std::string at_k = "(" + f + " <-> " + bits::quoted(name) + ")";
 		for (int_t j = 0; j < k; ++j) at_k = "X" + at_k;
 		skel = "(" + skel + ") & " + at_k + " & G(" + f + " <-> X(" + f
 			+ "))";
@@ -281,7 +366,7 @@ result<bit_game> bit_game_of(tref fm) {
 	for (const auto& [_, h] : b.history) outset.insert(h);
 	for (const auto& [_, f] : b.fixed) outset.insert(f);
 	for (const auto& p : sol.output_props)
-		if (!atom_props.contains(p)) outset.insert(p);
+		if (!atom_props.contains(p)) outset.insert(own(p));
 	// a stream no atom reads is still an output of the circuit
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 		if (!tau::get(v).is_input_variable()) {
@@ -322,8 +407,8 @@ result<bool> same_verdict(tref fm, bool realizable) {
  * where the strategy leaves an output free, `run` picks it per step and the
  * circuit fixes it.
  * @return The circuit; an error for a formula outside the fragment (a
- * non-bv[1] stream, an input at a fixed position after step 0 under a
- * temporal operator, a CTL* operator, the update stream, an atom that is
+ * non-bv[1] stream, an input at a fixed position after step 0 left in an
+ * atom, a CTL* operator, the update stream, an atom that is
  * not a comparison of bits), for an unrealizable formula, and when
  * ltlsynt's verdict on the circuit's formula differs from the one
  * `realizable` gives.

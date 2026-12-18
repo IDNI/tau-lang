@@ -1,10 +1,16 @@
 name: Test Release
 
+# Only a push to devel and the nightly run start it by themselves; any other
+# branch runs it by hand. Every tier (the guard job) builds every platform and
+# pack: a push to devel, a manual run, and the nightly run of devel when it
+# changed. Every tier runs the slow tests. Test Debug
+# (test-debug.yml) calls this workflow with build_type debug: every job of
+# the full tier, each with its debug preset.
 on:
   push:
-    branches: [ "devel", "devel-*", "feature/**", "issue/**" ]
-  pull_request:
-    branches: [ "main", "devel", "devel-*", "feature/**", "issue/**" ]
+    branches: [ "devel" ]
+  schedule:
+    - cron: '30 22 * * *'
   workflow_dispatch:
     inputs:
       commit:
@@ -14,34 +20,78 @@ on:
         required: false
         type: string
         default: ""
+      title:
+        description: >-
+          Run name (default: the workflow name and the first line of the
+          commit message).
+        required: false
+        type: string
+        default: ""
+      launcher:
+        description: The run that started this one to name it (set by the workflow).
+        required: false
+        type: string
+        default: ""
+      requester:
+        description: Who asked for the run, when a workflow starts it (set by the workflow).
+        required: false
+        type: string
+        default: ""
+      nightly:
+        description: The nightly run of devel (set by the workflow).
+        required: false
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      commit:
+        required: false
+        type: string
+        default: ""
+      requester:
+        required: false
+        type: string
+        default: ""
+      # release or debug: the preset family of every test job
+      build_type:
+        required: false
+        type: string
+        default: release
 
 # One resolve job for each store target builds what the remote lacks. When the
 # guard job allows it, configure publishes each entry right after it builds
 # it, so a later failure cannot lose it, and only those jobs ask for
-# packages: write. Only a push or a manual run on devel, devel-* or main by a
-# writer publishes. A pull request and a run on any other branch never publish.
+# packages: write. Only a push or a manual run on devel or main by a
+# writer publishes. A run on any other branch never publishes.
 permissions:
   contents: read
   packages: read
 
-# A manual run on a commit is named after it, so the workflows that take its
-# wheel find the run among those of the branch head.
-run-name: ${{ inputs.commit && format('{0} on {1}', github.workflow, inputs.commit) || '' }}
+# Every run is named "<workflow>: <commit message>". A push run reads the
+# message from its event, whole: an expression cannot cut it at the first
+# line. A manual or scheduled run starts again with the first line of its
+# commit as its title (scripts/ci/name-run.sh).
+run-name: "${{ github.event_name == 'workflow_dispatch' && (inputs.title || format('{0}: naming the run', github.workflow)) || github.event_name == 'schedule' && format('{0}: nightly', github.workflow) || format('{0}: {1}', github.workflow, github.event.head_commit.message || github.ref_name) }}"
 
 env:
-  # The commit a run tests: the pushed one, or the one a manual run names.
-  TARGET: ${{ inputs.commit || github.sha }}
+  # The commit a run tests: the pushed one, the one a manual run names, or the
+  # head of devel for the nightly run.
+  TARGET: ${{ inputs.commit || (github.event_name == 'schedule' && 'devel') || github.sha }}
   TAU_STORE_REMOTE: ghcr.io/${{ github.repository }}
   TAU_BUILD_CODEGEN_TESTS: "OFF"
+  # A debug run keeps its compiler caches apart: ccache-<job>-debug.
+  CCACHE_SUFFIX: ${{ inputs.build_type == 'debug' && '-debug' || '' }}
 
+# A called workflow takes the name of its caller, so Test Debug has its own
+# group. The caller sets none, or the two would wait on each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.commit || github.ref }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'schedule' || inputs.nightly) && 'nightly' || inputs.commit || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # The branch and the pusher's permission gate every publish. GitHub
   # checks the pusher, not the commit author, so the guard reads the
-  # triggering actor. A pull request never publishes.
+  # triggering actor.
   guard:
     name: Setup · pusher permission
     runs-on: ubuntu-24.04
@@ -49,16 +99,66 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      actions: write
     outputs:
       allowed: ${{ steps.permission.outputs.allowed }}
+      tier: ${{ steps.tier.outputs.tier }}
+      # A writer's push or manual run on devel or main, and the nightly run,
+      # save the compiler caches every other run reads.
+      cache_push: ${{ (steps.permission.outputs.allowed == 'true' || github.event_name == 'schedule' || inputs.nightly) && 'true' || 'false' }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci
+
+      # devel: a push to devel; full: a manual run, or the nightly run when
+      # devel changed in the last day; skip: a nightly run with nothing new.
+      - name: Choose the tier
+        id: tier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "${{ github.event_name }}" in
+            push)
+              tier=devel ;;
+            schedule)
+              since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+              date="$(gh api "repos/${{ github.repository }}/commits/devel" --jq .commit.committer.date)"
+              if [[ "$date" > "$since" ]]; then tier=full; else tier=skip; fi ;;
+            *) tier=full ;;
+          esac
+          echo "tier ${tier}"
+          echo "tier=${tier}" >> "$GITHUB_OUTPUT"
+
+      # The nightly run starts again as a manual run of devel that carries
+      # nightly, so its name holds the commit message. A run that Test Debug
+      # calls takes the name of that run.
+      - name: Name the run after its commit
+        if: ${{ !inputs.build_type && steps.tier.outputs.tier != 'skip' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW: ${{ github.workflow }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          EVENT: ${{ github.event_name }}
+          TITLE: ${{ inputs.title }}
+          LAUNCHER: ${{ inputs.launcher }}
+        run: |
+          scripts/ci/name-run.sh name "${{ env.TARGET }}" "${{ github.event_name == 'schedule' && 'devel' || github.ref_name }}" \
+          -f "commit=${{ inputs.commit }}" -f "requester=${{ inputs.requester || github.triggering_actor }}" \
+          -f "nightly=${{ github.event_name == 'schedule' || inputs.nightly }}"
+
+      # A run that a workflow started to name it acts for the person who
+      # started that workflow.
       - name: Read the pusher's permission
         id: permission
         env:
           GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.triggering_actor == 'github-actions[bot]' && inputs.requester || github.triggering_actor }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "pull request: publishing is off"
+          if [ "${{ inputs.nightly }}" = true ]; then
+            echo "nightly run: publishing is off, only a push or a manual run publishes"
             echo "allowed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -71,16 +171,16 @@ jobs:
               ;;
           esac
           case "${{ github.ref }}" in
-            refs/heads/devel|refs/heads/devel-*|refs/heads/main) ;;
+            refs/heads/devel|refs/heads/main) ;;
             *)
-              echo "ref ${{ github.ref }}: publishing is off, only devel, devel-* and main publish"
+              echo "ref ${{ github.ref }}: publishing is off, only devel and main publish"
               echo "allowed=false" >> "$GITHUB_OUTPUT"
               exit 0
               ;;
           esac
-          perm="$(gh api "repos/${{ github.repository }}/collaborators/${{ github.triggering_actor }}/permission" --jq '.permission')" \
-            || echo "::warning::cannot read the permission of ${{ github.triggering_actor }}"
-          echo "pusher ${{ github.triggering_actor }}: permission '${perm}'"
+          perm="$(gh api "repos/${{ github.repository }}/collaborators/${ACTOR}/permission" --jq '.permission')" \
+            || echo "::warning::cannot read the permission of ${ACTOR}"
+          echo "pusher ${ACTOR}: permission '${perm}'"
           case "$perm" in
             write|maintain|admin) echo "allowed=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "allowed=false" >> "$GITHUB_OUTPUT" ;;
@@ -88,6 +188,8 @@ jobs:
 
   probe:
     name: Setup · pack matrix
+    needs: guard
+    if: needs.guard.outputs.tier != 'skip'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -99,10 +201,11 @@ jobs:
 
       # The matrix holds the pack name only, because GitHub appends every
       # matrix value to the job name. The test job maps the name to TAU_BAS.
+      # A push to a feature or issue branch checks the default pack only.
       - name: Choose the packs
         id: matrix
         run: |
-          if [ -f cmake/tau_bas.cmake ]; then
+          if [ -f cmake/tau_bas.cmake ] && [ "${{ needs.guard.outputs.tier }}" != "branch" ]; then
             echo 'matrix={"name":["default","nobv","bvonly"]}' >> "$GITHUB_OUTPUT"
           else
             echo 'matrix={"name":["default"]}' >> "$GITHUB_OUTPUT"
@@ -116,6 +219,7 @@ jobs:
   linux-resolve:
     name: Linux x86_64 · environment
     needs: guard
+    if: needs.guard.outputs.tier != 'skip'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -186,7 +290,7 @@ jobs:
     name: Linux x86_64 · tests
     needs: [guard, probe, linux-resolve]
     runs-on: ubuntu-24.04
-    timeout-minutes: 170
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 170 }}
     # The default entry publishes the tau-wheel package, which no other job
     # builds.
     permissions:
@@ -216,39 +320,52 @@ jobs:
 
       - uses: crazy-max/ghaction-github-runtime@v4
 
-      # A buildkit cache mount lives on the builder, and a runner is
-      # discarded after the job, so the ccache directory needs a round trip
-      # through the actions cache.
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
+
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
+      # compile reads it from a BuildKit mount on this job's builder.
       - name: Restore ccache
-        uses: actions/cache@v6
-        with:
-          path: ccache
-          key: ccache-linux-${{ matrix.name }}-${{ env.TARGET }}
-          restore-keys: |
-            ccache-linux-${{ matrix.name }}-
+        id: restore-ccache
+        run: |
+          scripts/ci/ccache-remote.sh pull linux-${{ matrix.name }}${CCACHE_SUFFIX} ccache
+          scripts/ci/ccache-buildkit.sh inject ccache
 
-      - name: Load ccache into the build mount
-        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-        with:
-          cache-map: '{"ccache": "/root/.ccache"}'
-
+      # The default pack runs measured: the Benchmarks workflow takes the
+      # records of a push to devel from here instead of building again.
+      # TAU_TEST_MEASURE only wraps each test process, so the verdicts are
+      # those of an unmeasured run.
       - name: Build and test
         run: |
-          ./dev docker build-release \
+          ./dev docker ${{ inputs.build_type == 'debug' && 'build-debug' || matrix.name == 'default' && 'build-release-measured' || 'build-release' }} \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --build-arg TAU_BAS=${{ env.PACK }} \
+            --build-arg TAU_PYTHON_EXTRA=3.15 \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-deps \
             --cache-from type=gha,scope=tau-base
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAU_TEST_RESULTS_DIR: build/test-results
 
-      # The wheel reuses the compiled tree of the step above. It runs after a
-      # red test too, so the tau-testnet workflow still gets a wheel.
+      - name: Upload the test records
+        if: ${{ !cancelled() && matrix.name == 'default' && inputs.build_type != 'debug' && hashFiles('build/test-results/junit.xml') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tau-test-results
+          path: build/test-results/
+          retention-days: 7
+
+      # The wheel reuses the compiled tree of the step above, so it passes the
+      # same configure arguments. It runs after a red test too, so the
+      # tau-testnet workflow still gets a wheel. A debug run packs none.
       - name: Pack and publish the tau wheel
-        if: ${{ !cancelled() && matrix.name == 'default' }}
+        if: ${{ !cancelled() && matrix.name == 'default' && inputs.build_type != 'debug' }}
         run: |
           ./dev docker tau-wheel \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
@@ -256,6 +373,7 @@ jobs:
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --build-arg TAU_BAS=${{ env.PACK }} \
+            --build-arg TAU_TEST_MEASURE=ON \
             --secret id=gh_token,env=GH_TOKEN \
             --secret id=store_publish,env=TAU_STORE_PUBLISH \
             --cache-from type=gha,scope=tau-deps \
@@ -264,23 +382,37 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAU_WHEEL_DIR: tau-wheel
 
-      # A pull request cannot publish, so the artifact hands the wheel on.
+      # A run that does not publish hands the wheel on as an artifact.
       - name: Upload the tau wheel
-        if: ${{ !cancelled() && matrix.name == 'default' }}
+        if: ${{ !cancelled() && matrix.name == 'default' && inputs.build_type != 'debug' }}
         uses: actions/upload-artifact@v7
         with:
           name: tau-wheel
           path: tau-wheel/
           if-no-files-found: error
 
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: |
+          scripts/ci/ccache-buildkit.sh extract ccache
+          scripts/ci/ccache-remote.sh push linux-${{ matrix.name }}${CCACHE_SUFFIX} ccache
+
   # The devel build keeps assert() and DBG(...) live, which the release build
-  # removes. It pulls the release packages the environment published, so it
-  # builds none, needs no guard and publishes nothing.
+  # removes. A debug run runs it as it is, so it shares its compiler cache. It pulls the release packages the environment published, so it
+  # builds none and publishes no package; it writes its compiler cache only.
   linux-devel:
     name: Linux x86_64 · tests (devel)
-    needs: linux-resolve
+    needs: [guard, linux-resolve]
     runs-on: ubuntu-24.04
     timeout-minutes: 110
+    permissions:
+      contents: read
+      packages: write
     env:
       # ubuntu-24.04 runners are 4-core
       BUILD_JOBS: 4
@@ -299,18 +431,19 @@ jobs:
 
       - uses: crazy-max/ghaction-github-runtime@v4
 
-      - name: Restore ccache
-        uses: actions/cache@v6
-        with:
-          path: ccache
-          key: ccache-linux-devel-${{ env.TARGET }}
-          restore-keys: |
-            ccache-linux-devel-
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
 
-      - name: Load ccache into the build mount
-        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-        with:
-          cache-map: '{"ccache": "/root/.ccache"}'
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
+      # compile reads it from a BuildKit mount on this job's builder.
+      - name: Restore ccache
+        id: restore-ccache
+        run: |
+          scripts/ci/ccache-remote.sh pull linux-devel ccache
+          scripts/ci/ccache-buildkit.sh inject ccache
 
       # No --cache-to: the test layer changes with every commit.
       - name: Build and test
@@ -325,17 +458,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: |
+          scripts/ci/ccache-buildkit.sh extract ccache
+          scripts/ci/ccache-remote.sh push linux-devel ccache
+
   # Every other Linux job builds with clang. This job builds the library with
-  # gcc, so a gcc error shows in a job of its own. It pulls the packages the
-  # environment published, so it builds none and publishes nothing.
+  # gcc, so a gcc error shows in a job of its own. Its packages are built with
+  # gcc, which no other job resolves: it pulls them from the remote store, and
+  # builds and publishes the ones it misses (a cvc5 build takes most of an
+  # hour on this runner).
   linux-gcc:
     name: Linux x86_64 · tests (gcc)
-    needs: linux-resolve
+    needs: [guard, linux-resolve]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 120 || 90 }}
+    permissions:
+      contents: read
+      packages: write
     env:
-      # ubuntu-24.04 runners are 4-core
-      BUILD_JOBS: 4
+      TAU_STORE_PUBLISH: ${{ needs.guard.outputs.allowed == 'true' && 'ON' || 'OFF' }}
+      # ubuntu-24.04 runners are 4-core with 16 GB. Four uncached gcc -ggdb3
+      # compiles of the library exhaust the memory and the runner is lost, so
+      # the debug build compiles two at a time.
+      BUILD_JOBS: ${{ inputs.build_type == 'debug' && 2 || 4 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -351,47 +503,60 @@ jobs:
 
       - uses: crazy-max/ghaction-github-runtime@v4
 
-      - name: Restore ccache
-        uses: actions/cache@v6
-        with:
-          path: ccache
-          key: ccache-linux-gcc-${{ env.TARGET }}
-          restore-keys: |
-            ccache-linux-gcc-
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
 
-      - name: Load ccache into the build mount
-        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-        with:
-          cache-map: '{"ccache": "/root/.ccache"}'
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
+      # compile reads it from a BuildKit mount on this job's builder.
+      - name: Restore ccache
+        id: restore-ccache
+        run: |
+          scripts/ci/ccache-remote.sh pull linux-gcc${CCACHE_SUFFIX} ccache
+          scripts/ci/ccache-buildkit.sh inject ccache
 
       # No --cache-to: the build layer changes with every commit.
       - name: Build
         run: |
           ./dev docker linux-gcc \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
+            --build-arg GCC_PRESET=${{ inputs.build_type == 'debug' && 'debug-gcc' || 'devel-gcc' }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --secret id=gh_token,env=GH_TOKEN \
+            --secret id=store_publish,env=TAU_STORE_PUBLISH \
             --cache-from type=gha,scope=tau-deps \
             --cache-from type=gha,scope=tau-base
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: |
+          scripts/ci/ccache-buildkit.sh extract ccache
+          scripts/ci/ccache-remote.sh push linux-gcc${CCACHE_SUFFIX} ccache
+
   # The address sanitizer job builds on the environment's tool layers.
-  # release-asan sets TAU_LTO=OFF, which moves the parser SDK id, so this job
-  # publishes that one package. It runs on the devel branches and by hand
-  # only: it is slow.
+  # The asan presets set TAU_LTO=OFF, which moves the parser SDK id, so this job
+  # publishes that one package. It runs on devel, nightly and by hand only:
+  # it is slow.
   linux-asan:
     name: Linux x86_64 · tests (asan)
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && startsWith(github.ref_name, 'devel'))
+      github.event_name == 'schedule' ||
+      (github.event_name == 'push' && github.ref_name == 'devel')
     needs: [guard, linux-resolve]
     runs-on: ubuntu-24.04
-    # actions/cache saves only after a success, so a job that times out never
-    # leaves a ccache and the next one builds cold again: a cold build and the
-    # suite take about 140 min on 4 cores.
-    timeout-minutes: 240
+    # A cold build and the suite take about 140 min on 4 cores.
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 240 }}
     permissions:
       contents: read
       packages: write
@@ -414,24 +579,26 @@ jobs:
 
       - uses: crazy-max/ghaction-github-runtime@v4
 
-      - name: Restore ccache
-        uses: actions/cache@v6
-        with:
-          path: ccache
-          key: ccache-linux-asan-${{ env.TARGET }}
-          restore-keys: |
-            ccache-linux-asan-
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
 
-      - name: Load ccache into the build mount
-        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-        with:
-          cache-map: '{"ccache": "/root/.ccache"}'
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
+      # compile reads it from a BuildKit mount on this job's builder.
+      - name: Restore ccache
+        id: restore-ccache
+        run: |
+          scripts/ci/ccache-remote.sh pull linux-asan${CCACHE_SUFFIX} ccache
+          scripts/ci/ccache-buildkit.sh inject ccache
 
       # No --cache-to: the test layer changes with every commit.
       - name: Build and test
         run: |
           ./dev docker asan \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
+            --build-arg ASAN_PRESET=${{ inputs.build_type == 'debug' && 'debug-asan-tests' || 'release-asan-tests' }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --secret id=gh_token,env=GH_TOKEN \
@@ -441,12 +608,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: |
+          scripts/ci/ccache-buildkit.sh extract ccache
+          scripts/ci/ccache-remote.sh push linux-asan${CCACHE_SUFFIX} ccache
+
   # The Linux arm64 environment. The same image as the x86_64 environment on
   # an arm runner, so the arm64 store packages are built natively. It reads
   # and writes the arm64 scope only: the x86 layers never match an arm runner.
   linux-arm64-resolve:
     name: Linux arm64 · environment
     needs: guard
+    if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     permissions:
@@ -500,9 +679,12 @@ jobs:
   # x86_64 only, so arm64 checks the platform with the default pack.
   linux-arm64:
     name: Linux arm64 · tests
-    needs: linux-arm64-resolve
+    needs: [guard, linux-arm64-resolve]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 120 }}
+    permissions:
+      contents: read
+      packages: write
     env:
       # ubuntu-24.04-arm runners are 4-core
       BUILD_JOBS: 4
@@ -521,35 +703,49 @@ jobs:
 
       - uses: crazy-max/ghaction-github-runtime@v4
 
-      - name: Restore ccache
-        uses: actions/cache@v6
-        with:
-          path: ccache
-          key: ccache-linux-arm64-${{ env.TARGET }}
-          restore-keys: |
-            ccache-linux-arm64-
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
 
-      - name: Load ccache into the build mount
-        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-        with:
-          cache-map: '{"ccache": "/root/.ccache"}'
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh) and the
+      # compile reads it from a BuildKit mount on this job's builder.
+      - name: Restore ccache
+        id: restore-ccache
+        run: |
+          scripts/ci/ccache-remote.sh pull linux-arm64${CCACHE_SUFFIX} ccache
+          scripts/ci/ccache-buildkit.sh inject ccache
 
       - name: Build and test
         run: |
-          ./dev docker build-release \
+          ./dev docker build-${{ inputs.build_type || 'release' }} \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
+            --build-arg TAU_PYTHON_EXTRA=3.15 \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-linux-arm64-deps
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: |
+          scripts/ci/ccache-buildkit.sh extract ccache
+          scripts/ci/ccache-remote.sh push linux-arm64${CCACHE_SUFFIX} ccache
 
   # The darwin-x86_64 environment: resolves and publishes the store and saves it
   # for the tests job below. A miss builds with the preset's own AppleClang.
   macos-x86_64-store:
     name: macOS x86_64 · environment
     needs: guard
+    if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
     runs-on: macos-15-intel
     timeout-minutes: 240
     permissions:
@@ -611,15 +807,34 @@ jobs:
             !~/.tau/store/*/*.staging-*
           key: ${{ steps.cache-store.outputs.cache-primary-key }}
 
+  # Two shards, as the arm64 job above.
   macos-x86_64:
-    name: macOS x86_64 · tests
-    needs: macos-x86_64-store
+    name: macOS x86_64 · tests (${{ matrix.shard }})
+    needs: [guard, macos-x86_64-store]
     runs-on: macos-15-intel
-    timeout-minutes: 300
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: unit
+            options: >-
+              -DTAU_BUILD_TESTS=OFF -DTAU_BUILD_UNIT_TESTS=ON
+              -DTAU_BUILD_API_TESTS=ON -DTAU_BUILD_BA_TESTS=OFF
+              -DTAU_BUILD_BINDING_PYTHON_NANOBIND=OFF
+              -DTAU_BUILD_BINDING_PYTHON_CTYPE=OFF
+          - shard: integration
+            options: >-
+              -DTAU_BUILD_TESTS=OFF -DTAU_BUILD_INTEGRATION=ON
+              -DTAU_BUILD_REPL_TESTS=ON
     env:
       # macos-15-intel runners are 4-core x86_64
       TAU_BUILD_JOBS: 4
-      CCACHE_MAXSIZE: 2G
+      # the objects of a shard take about half a gigabyte
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v7
         with:
@@ -643,22 +858,22 @@ jobs:
       # package supplies the tools.
       - name: Install the binding venv, coreutils, and ccache
         run: |
-          brew install coreutils ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          brew install coreutils
+          scripts/ci/install-ccache-macos.sh
           ./dev dep-python-venv
 
-      # The key ends in the commit, so each run saves a new entry and
-      # restores the newest one of an earlier commit.
-      - name: Restore ccache
-        id: ccache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.ccache
-          key: ccache-macos-15-intel-x86_64-tests-${{ env.TARGET }}
-          restore-keys: |
-            ccache-macos-15-intel-x86_64-tests-
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
 
-      - name: Build tau and tests, run tests (Release)
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh).
+      - name: Restore ccache
+        id: restore-ccache
+        run: scripts/ci/ccache-remote.sh pull macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
+
+      - name: Build tau and tests, run tests
         env:
           # Apple clang prints no stack dump. A crash leaves a preprocessed
           # reproducer here, and that is the only trace of it.
@@ -666,21 +881,28 @@ jobs:
         run: |
           ccache --zero-stats
           mkdir -p "$CLANG_CRASH_DIAGNOSTICS_DIR"
-          ./dev preset release-all run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
-            -DTAU_REQUIRE_LTLSYNT=ON \
+          ./dev preset ${{ inputs.build_type || 'release' }}-all run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+            -DTAU_REQUIRE_LTLSYNT=ON ${{ matrix.options }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The suite above ran the binding under Python 3.14. The same tree runs
+      # its tests again under 3.15, rebuilding only the module.
+      - name: Run the binding tests under Python 3.15
+        if: matrix.shard == 'integration'
+        run: scripts/ci/binding-python-pass.sh ${{ inputs.build_type || 'release' }}-all 3.15
 
       - name: Show the ccache statistics
         if: always()
         run: ccache --show-stats
 
-      # Saved even after a failure, so the next run keeps what did compile.
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always()
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: scripts/ci/ccache-remote.sh push macos-x86_64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Collect the compiler crash reports
         if: failure()
@@ -698,18 +920,19 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: macos-x86_64-clang-crash
+          name: macos-x86_64-clang-crash-${{ matrix.shard }}
           path: ${{ runner.temp }}/clang-crash
           if-no-files-found: ignore
 
       - name: Run tau
-        run: ./build/release/tau -v
+        run: ./build/${{ inputs.build_type || 'release' }}/tau -v
 
   # The darwin-arm64 environment: resolves and publishes the store and saves it
   # for the tests job below. A miss builds with the preset's own AppleClang.
   macos-arm64-store:
     name: macOS arm64 · environment
     needs: guard
+    if: needs.guard.outputs.tier != 'skip'
     runs-on: macos-15
     timeout-minutes: 240
     permissions:
@@ -768,15 +991,44 @@ jobs:
             !~/.tau/store/*/*.staging-*
           key: ${{ steps.cache-store.outputs.cache-primary-key }}
 
+  # A macOS runner compiles a test file in about four core-minutes and links
+  # each suite under LTO in over a minute, so the whole suite after a change
+  # to a header every suite includes takes more than the five hours a job
+  # has. Each architecture runs as two shards of about half the compile and
+  # link each: the unit and API suites, and the integration, algebra and
+  # REPL suites with the bindings. Both build the library and tau.
   macos-arm64:
-    name: macOS arm64 · tests
-    needs: macos-arm64-store
+    name: macOS arm64 · tests (${{ matrix.shard }})
+    needs: [guard, macos-arm64-store]
     runs-on: macos-15
-    timeout-minutes: 300
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: unit
+            options: >-
+              -DTAU_BUILD_TESTS=OFF -DTAU_BUILD_UNIT_TESTS=ON
+              -DTAU_BUILD_API_TESTS=ON -DTAU_BUILD_BA_TESTS=OFF
+              -DTAU_BUILD_BINDING_PYTHON_NANOBIND=OFF
+              -DTAU_BUILD_BINDING_PYTHON_CTYPE=OFF
+          - shard: integration
+            options: >-
+              -DTAU_BUILD_TESTS=OFF -DTAU_BUILD_INTEGRATION=ON
+              -DTAU_BUILD_REPL_TESTS=ON
     env:
       # macos-15 runners are 3-core arm64
       TAU_BUILD_JOBS: 3
-      CCACHE_MAXSIZE: 2G
+      # One test per core. The 7 GB runner shows 3 to 4 GB free or
+      # reclaimable at configure time, which the memory rule of
+      # cmake/tau-jobs.cmake would give 1 or 2 tests, and the suite takes
+      # twice as long with no gain.
+      TAU_TEST_JOBS: 3
+      # the objects of a shard take about half a gigabyte
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v7
         with:
@@ -797,22 +1049,22 @@ jobs:
 
       - name: Install the binding venv, spot, coreutils, and ccache
         run: |
-          brew install spot coreutils ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          brew install spot coreutils
+          scripts/ci/install-ccache-macos.sh
           ./dev dep-python-venv
 
-      # The key ends in the commit, so each run saves a new entry and
-      # restores the newest one of an earlier commit.
-      - name: Restore ccache
-        id: ccache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.ccache
-          key: ccache-macos-15-arm64-tests-${{ env.TARGET }}
-          restore-keys: |
-            ccache-macos-15-arm64-tests-
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
 
-      - name: Build tau and tests, run tests (Release)
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh).
+      - name: Restore ccache
+        id: restore-ccache
+        run: scripts/ci/ccache-remote.sh pull macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
+
+      - name: Build tau and tests, run tests
         env:
           # Apple clang prints no stack dump. A crash leaves a preprocessed
           # reproducer here, and that is the only trace of it.
@@ -820,21 +1072,28 @@ jobs:
         run: |
           ccache --zero-stats
           mkdir -p "$CLANG_CRASH_DIAGNOSTICS_DIR"
-          ./dev preset release-all run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
-            -DTAU_REQUIRE_LTLSYNT=ON \
+          ./dev preset ${{ inputs.build_type || 'release' }}-all run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+            -DTAU_REQUIRE_LTLSYNT=ON ${{ matrix.options }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The suite above ran the binding under Python 3.14. The same tree runs
+      # its tests again under 3.15, rebuilding only the module.
+      - name: Run the binding tests under Python 3.15
+        if: matrix.shard == 'integration'
+        run: scripts/ci/binding-python-pass.sh ${{ inputs.build_type || 'release' }}-all 3.15
 
       - name: Show the ccache statistics
         if: always()
         run: ccache --show-stats
 
-      # Saved even after a failure, so the next run keeps what did compile.
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
       - name: Save ccache
-        if: always()
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: scripts/ci/ccache-remote.sh push macos-arm64-${{ matrix.shard }}${CCACHE_SUFFIX} ~/.ccache
 
       - name: Collect the compiler crash reports
         if: failure()
@@ -852,20 +1111,20 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: macos-arm64-clang-crash
+          name: macos-arm64-clang-crash-${{ matrix.shard }}
           path: ${{ runner.temp }}/clang-crash
           if-no-files-found: ignore
 
       - name: Run tau
-        run: ./build/release/tau -v
+        run: ./build/${{ inputs.build_type || 'release' }}/tau -v
 
-  # The Windows MSVC environment: the windows-x86_64-msvc store. cl.exe and
-  # clang-cl record a different compiler in the curl package id, so this job
-  # resolves both id sets once and saves the store. The test matrix below
-  # restores that store.
+  # The Windows MSVC environment: the windows-x86_64-msvc store. This job
+  # resolves the clang-cl packages once and saves the store, which the test
+  # job below restores.
   windows-msvc-store:
     name: Windows x86_64 · environment
     needs: guard
+    if: needs.guard.outputs.tier != 'skip'
     runs-on: windows-latest
     timeout-minutes: 240
     permissions:
@@ -889,15 +1148,24 @@ jobs:
         uses: seanmiddleditch/gha-setup-ninja@v6
 
       # The -all presets configure the binding, so configure needs the venv
-      # interpreter. It needs no cl.exe, so it runs before the dev prompt.
+      # interpreter. It needs no MSVC, so it runs before the dev prompt.
       - name: Create the binding venv
         run: ./dev dep-python-venv
 
-      # cl.exe and clang-cl use the MSVC headers and libraries.
+      # clang-cl uses the MSVC headers and libraries.
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+
+      # clang-cl from PATH must be the Visual Studio one: the MSVC STL rejects an
+      # older clang, and the standalone LLVM of the runner image lags behind it.
+      - name: Put the Visual Studio clang-cl first on PATH
+        shell: bash
+        run: |
+          llvm="${VCINSTALLDIR}Tools\\Llvm\\x64\\bin"
+          test -f "$llvm\\clang-cl.exe"
+          echo "$llvm" >> "$GITHUB_PATH"
 
       # A claim or a half-built entry of a cancelled run must not reach the next run.
       - name: Restore the dependency store (~/.tau/store)
@@ -924,11 +1192,8 @@ jobs:
         shell: cmd
         run: C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc make"
 
-      - name: Resolve the cl.exe store packages
-        run: ./dev preset release-msvc-cl-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
-
       - name: Resolve the clang-cl store packages
-        run: ./dev preset release-msvc-all-clang-cl --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
+        run: ./dev preset release-msvc-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       # Saved even after a failure, so the next run keeps what did resolve.
       - name: Save the dependency store (~/.tau/store)
@@ -941,25 +1206,26 @@ jobs:
             !~/.tau/store/*/*.staging-*
           key: ${{ steps.cache-store.outputs.cache-primary-key }}
 
-  # The name holds no matrix value: GitHub appends (cl) or (clang-cl) itself,
-  # and a skipped job shows no unexpanded template.
+  # ccache caches an MSVC object only with its CodeView info inside (/Z7, the
+  # Embedded format).
   windows-msvc:
-    name: Windows x86_64 · tests
-    needs: windows-msvc-store
+    name: Windows x86_64 · tests (clang-cl)
+    needs: [guard, windows-msvc-store]
     runs-on: windows-latest
-    timeout-minutes: 240
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
+    permissions:
+      contents: read
+      packages: write
     defaults:
       run:
         shell: bash
     env:
       # windows-latest runners are 4-core
       TAU_BUILD_JOBS: 4
-      PRESET: ${{ matrix.compiler == 'clang-cl' && 'release-msvc-all-clang-cl' || 'release-msvc-cl-all' }}
-      BUILD_DIR: ${{ matrix.compiler == 'clang-cl' && 'build/release-msvc' || 'build/release-msvc-cl' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [cl, clang-cl]
+      # the objects of one compiler, with their CodeView info
+      CCACHE_MAXSIZE: 3G
+      PRESET: ${{ format('{0}-msvc-all', inputs.build_type || 'release') }}
+      BUILD_DIR: ${{ format('build/{0}-msvc', inputs.build_type || 'release') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -972,14 +1238,26 @@ jobs:
       - name: Create the binding venv
         run: ./dev dep-python-venv
 
-      # cl.exe and clang-cl use the MSVC headers and libraries.
+      # clang-cl uses the MSVC headers and libraries.
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
-      # The environment job saved this key for the same commit. Only that job
-      # saves it, so the two matrix entries do not race on one key.
+      # clang-cl from PATH must be the Visual Studio one: the MSVC STL rejects an
+      # older clang, and the standalone LLVM of the runner image lags behind it.
+      - name: Put the Visual Studio clang-cl first on PATH
+        shell: bash
+        run: |
+          llvm="${VCINSTALLDIR}Tools\\Llvm\\x64\\bin"
+          test -f "$llvm\\clang-cl.exe"
+          echo "$llvm" >> "$GITHUB_PATH"
+
+      - name: Install ccache
+        run: scripts/ci/install-ccache-windows.sh x86_64
+
+      # The environment job saved this key for the same commit, and only that
+      # job saves it.
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
         uses: actions/cache/restore@v6
@@ -997,6 +1275,11 @@ jobs:
 
       - name: Log in to the dependency store
         run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh).
+      - name: Restore ccache
+        id: restore-ccache
+        run: scripts/ci/ccache-remote.sh pull windows-x86_64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A store miss builds the Spot package with this toolchain.
       - name: Install the MSYS2 UCRT64 toolchain
@@ -1023,10 +1306,30 @@ jobs:
           # Git Bash would rewrite /DEBUG as a path for cmake.exe.
           MSYS2_ARG_CONV_EXCL: -DCMAKE_EXE_LINKER_FLAGS=
         run: |
+          ccache --zero-stats
           ./dev preset "$PRESET" run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DCMAKE_POLICY_DEFAULT_CMP0141=NEW \
             -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
-            "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF"
+            "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The suite above ran the binding under Python 3.14. The same tree runs
+      # its tests again under 3.15, rebuilding only the module.
+      - name: Run the binding tests under Python 3.15
+        run: scripts/ci/binding-python-pass.sh "$PRESET" 3.15
+
+      - name: Show the ccache statistics
+        if: always()
+        run: ccache --show-stats
+
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: scripts/ci/ccache-remote.sh push windows-x86_64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A dump is named <program>.exe.<pid>.dmp, so only the programs that
       # crashed send their PDB.
@@ -1045,19 +1348,19 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-msvc-crash-dumps-${{ matrix.compiler }}
+          name: windows-msvc-crash-dumps-clang-cl
           path: crash-dumps/
           if-no-files-found: ignore
           retention-days: 7
 
-  # The Windows arm64 environment: the windows-arm64-msvc store. cl.exe and
-  # clang-cl record a different compiler in the curl package id, so this job
-  # resolves both id sets once and saves the store. The test matrix below
-  # restores that store. Boost, cvc5, curl and Spot build from source in the
+  # The Windows arm64 environment: the windows-arm64-msvc store. This job
+  # resolves the clang-cl packages once and saves the store, which the test
+  # job below restores. Boost, cvc5, curl and Spot build from source in the
   # first run on this runner.
   windows-arm64-msvc-store:
     name: Windows arm64 · environment
     needs: guard
+    if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
     runs-on: windows-11-arm
     timeout-minutes: 240
     permissions:
@@ -1081,16 +1384,25 @@ jobs:
         uses: seanmiddleditch/gha-setup-ninja@v6
 
       # The -all presets configure the binding, so configure needs the venv
-      # interpreter. It needs no cl.exe, so it runs before the dev prompt.
+      # interpreter. It needs no MSVC, so it runs before the dev prompt.
       - name: Create the binding venv
         run: ./dev dep-python-venv
 
-      # cl.exe and clang-cl use the MSVC headers and libraries. The action
+      # clang-cl uses the MSVC headers and libraries. The action
       # passes arch to vcvarsall.bat, which selects the native arm64 tools.
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: arm64
+
+      # clang-cl from PATH must be the Visual Studio one: the MSVC STL rejects an
+      # older clang, and the standalone LLVM of the runner image lags behind it.
+      - name: Put the Visual Studio clang-cl first on PATH
+        shell: bash
+        run: |
+          llvm="${VCINSTALLDIR}Tools\\Llvm\\ARM64\\bin"
+          test -f "$llvm\\clang-cl.exe"
+          echo "$llvm" >> "$GITHUB_PATH"
 
       # A claim or a half-built entry of a cancelled run must not reach the next run.
       - name: Restore the dependency store (~/.tau/store)
@@ -1117,9 +1429,6 @@ jobs:
         shell: cmd
         run: C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-clang-aarch64-toolchain make diffutils"
 
-      - name: Resolve the cl.exe store packages
-        run: ./dev preset release-msvc-cl-arm64-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
-
       - name: Resolve the clang-cl store packages
         run: ./dev preset release-msvc-arm64-all --configure-only -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
@@ -1134,25 +1443,24 @@ jobs:
             !~/.tau/store/*/*.staging-*
           key: ${{ steps.cache-store.outputs.cache-primary-key }}
 
-  # The name holds no matrix value: GitHub appends (cl) or (clang-cl) itself,
-  # and a skipped job shows no unexpanded template.
   windows-arm64-msvc:
-    name: Windows arm64 · tests
-    needs: windows-arm64-msvc-store
+    name: Windows arm64 · tests (clang-cl)
+    needs: [guard, windows-arm64-msvc-store]
     runs-on: windows-11-arm
-    timeout-minutes: 240
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 300 }}
+    permissions:
+      contents: read
+      packages: write
     defaults:
       run:
         shell: bash
     env:
       # windows-11-arm runners are 4-core
       TAU_BUILD_JOBS: 4
-      PRESET: ${{ matrix.compiler == 'clang-cl' && 'release-msvc-arm64-all' || 'release-msvc-cl-arm64-all' }}
-      BUILD_DIR: ${{ matrix.compiler == 'clang-cl' && 'build/release-msvc-arm64' || 'build/release-msvc-cl-arm64' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [cl, clang-cl]
+      # the objects of one compiler, with their CodeView info
+      CCACHE_MAXSIZE: 3G
+      PRESET: ${{ format('{0}-msvc-arm64-all', inputs.build_type || 'release') }}
+      BUILD_DIR: ${{ format('build/{0}-msvc-arm64', inputs.build_type || 'release') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1165,15 +1473,27 @@ jobs:
       - name: Create the binding venv
         run: ./dev dep-python-venv
 
-      # cl.exe and clang-cl use the MSVC headers and libraries. The action
+      # clang-cl uses the MSVC headers and libraries. The action
       # passes arch to vcvarsall.bat, which selects the native arm64 tools.
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: arm64
 
-      # The environment job saved this key for the same commit. Only that job
-      # saves it, so the two matrix entries do not race on one key.
+      # clang-cl from PATH must be the Visual Studio one: the MSVC STL rejects an
+      # older clang, and the standalone LLVM of the runner image lags behind it.
+      - name: Put the Visual Studio clang-cl first on PATH
+        shell: bash
+        run: |
+          llvm="${VCINSTALLDIR}Tools\\Llvm\\ARM64\\bin"
+          test -f "$llvm\\clang-cl.exe"
+          echo "$llvm" >> "$GITHUB_PATH"
+
+      - name: Install ccache
+        run: scripts/ci/install-ccache-windows.sh aarch64
+
+      # The environment job saved this key for the same commit, and only that
+      # job saves it.
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
         uses: actions/cache/restore@v6
@@ -1191,6 +1511,11 @@ jobs:
 
       - name: Log in to the dependency store
         run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The cache lives in the registry (scripts/ci/ccache-remote.sh).
+      - name: Restore ccache
+        id: restore-ccache
+        run: scripts/ci/ccache-remote.sh pull windows-aarch64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A store miss builds the Spot package with this toolchain.
       - name: Install the MSYS2 CLANGARM64 toolchain
@@ -1217,10 +1542,30 @@ jobs:
           # Git Bash would rewrite /DEBUG as a path for cmake.exe.
           MSYS2_ARG_CONV_EXCL: -DCMAKE_EXE_LINKER_FLAGS=
         run: |
+          ccache --zero-stats
           ./dev preset "$PRESET" run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DCMAKE_POLICY_DEFAULT_CMP0141=NEW \
             -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
-            "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF"
+            "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The suite above ran the binding under Python 3.14. The same tree runs
+      # its tests again under 3.15, rebuilding only the module.
+      - name: Run the binding tests under Python 3.15
+        run: scripts/ci/binding-python-pass.sh "$PRESET" 3.15
+
+      - name: Show the ccache statistics
+        if: always()
+        run: ccache --show-stats
+
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: scripts/ci/ccache-remote.sh push windows-aarch64-clang-cl${CCACHE_SUFFIX} ~/.ccache
 
       # A dump is named <program>.exe.<pid>.dmp, so only the programs that
       # crashed send their PDB.
@@ -1239,7 +1584,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-arm64-msvc-crash-dumps-${{ matrix.compiler }}
+          name: windows-arm64-msvc-crash-dumps-clang-cl
           path: crash-dumps/
           if-no-files-found: ignore
           retention-days: 7
@@ -1250,7 +1595,8 @@ jobs:
   # force a rebuild.
   wasm-deps:
     name: WebAssembly · environment
-    needs: linux-resolve
+    needs: [guard, linux-resolve]
+    if: needs.guard.outputs.tier == 'devel' || needs.guard.outputs.tier == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -1303,7 +1649,7 @@ jobs:
     name: WebAssembly · tests (node)
     needs: [guard, wasm-deps, linux-resolve]
     runs-on: ubuntu-24.04
-    timeout-minutes: 200
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 200 }}
     permissions:
       contents: read
       packages: write
@@ -1326,10 +1672,25 @@ jobs:
 
       - uses: crazy-max/ghaction-github-runtime@v4
 
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
+
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The node and browser jobs compile the same wasm objects, so they share
+      # one cache in the registry (scripts/ci/ccache-remote.sh).
+      - name: Restore ccache
+        id: restore-ccache
+        run: |
+          scripts/ci/ccache-remote.sh pull wasm${CCACHE_SUFFIX} ccache
+          scripts/ci/ccache-buildkit.sh inject ccache
+
       - name: Resolve and publish the store packages
         run: |
           ./dev docker wasm-node-resolve \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
+            --build-arg WASM_PRESET=${{ inputs.build_type || 'release' }}-wasm \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --build-arg TAU_WASM_NOTHREADS_TESTS=no \
@@ -1345,6 +1706,7 @@ jobs:
         run: |
           ./dev docker wasm-node \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
+            --build-arg WASM_PRESET=${{ inputs.build_type || 'release' }}-wasm \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --build-arg TAU_WASM_NOTHREADS_TESTS=no \
@@ -1355,15 +1717,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: |
+          scripts/ci/ccache-buildkit.sh extract ccache
+          scripts/ci/ccache-remote.sh push wasm${CCACHE_SUFFIX} ccache
+
   # The browser stage copies the store from wasm-node-resolve, so it waits for
   # the node test job, which publishes the wasm packages. It does not wait for
   # the Linux x86_64 test jobs.
   wasm-browser:
     name: WebAssembly · tests (browser)
-    needs: [wasm-deps, wasm-node, linux-resolve]
+    needs: [guard, wasm-deps, wasm-node, linux-resolve]
     runs-on: ubuntu-24.04
     # The job takes 75-85 min on a fast runner and about 155 min on a slow one.
-    timeout-minutes: 200
+    timeout-minutes: ${{ inputs.build_type == 'debug' && 360 || 200 }}
+    permissions:
+      contents: read
+      packages: write
     env:
       # ubuntu-24.04 runners are 4-core
       BUILD_JOBS: 4
@@ -1382,12 +1758,27 @@ jobs:
 
       - uses: crazy-max/ghaction-github-runtime@v4
 
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
+
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The node and browser jobs compile the same wasm objects, so they share
+      # one cache in the registry (scripts/ci/ccache-remote.sh).
+      - name: Restore ccache
+        id: restore-ccache
+        run: |
+          scripts/ci/ccache-remote.sh pull wasm${CCACHE_SUFFIX} ccache
+          scripts/ci/ccache-buildkit.sh inject ccache
+
       # The stage copies the store of wasm-node-resolve, which without the switch
       # resolves the no-thread ids that no job publishes.
       - name: Build and test
         run: |
           ./dev docker wasm-browser \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
+            --build-arg WASM_PRESET=${{ inputs.build_type || 'release' }}-wasm \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --build-arg TAU_WASM_NOTHREADS_TESTS=no \
@@ -1399,15 +1790,32 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Saved after a failure or a cancel too, so the next run keeps what did
+      # compile. Never after a restore that did not finish: the push would
+      # replace the whole cache with the part that arrived.
+      - name: Save ccache
+        if: >-
+          always() && steps.restore-ccache.outcome == 'success'
+          && needs.guard.outputs.cache_push == 'true'
+        run: |
+          scripts/ci/ccache-buildkit.sh extract ccache
+          scripts/ci/ccache-remote.sh push wasm${CCACHE_SUFFIX} ccache
+
   # The IDE tests stand a fake tau in for the binary, so they need no build.
   ide:
     name: Test · IDE
+    needs: guard
+    if: needs.guard.outputs.tier != 'skip'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TARGET }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
 
       - name: Install the IDE dependencies
         run: |
@@ -1417,35 +1825,36 @@ jobs:
       - name: Run the IDE tests
         run: .venv/bin/python -m unittest discover -s ide -t . -p 'test_*.py'
 
-  # A ccache or store key ends in the commit, so every run adds an entry. This
-  # job keeps the newest entry of each key on this ref and deletes the rest. A
-  # failed Linux job saves no ccache. A macOS job saves it also after a failure,
-  # so a run that stops at its time limit keeps the objects it compiled.
+  # A store key ends in the commit, so every run adds an entry. This job keeps
+  # the newest entry of each key on this ref and deletes the rest. The
+  # compiler caches live in the registry, one tag per job.
   cache-cleanup:
     name: Cleanup · old cache entries
-    needs: [linux, linux-devel, linux-gcc, linux-asan, linux-arm64,
-      windows-msvc-store, windows-arm64-msvc-store, macos-arm64-store,
-      macos-x86_64-store, macos-arm64, macos-x86_64]
+    needs: [windows-msvc-store, windows-arm64-msvc-store, macos-arm64-store,
+      macos-x86_64-store, macos-arm64, macos-x86_64, windows-msvc,
+      windows-arm64-msvc]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       actions: write
     steps:
-      - name: Keep the newest entry of each ccache and store key
+      - name: Keep the newest entry of each store key
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          # Newest first. The key without its commit is the job's prefix.
+          # Newest first. The key without its commit is the job's prefix. The
+          # ccache entries of this workflow's jobs predate the registry cache
+          # and all go.
           gh api --paginate "repos/${REPO}/actions/caches?ref=${REF}&per_page=100" \
             --jq '.actions_caches[]
-              | select(.key | test("^(ccache-|tau-store-).*-[0-9a-f]{40}$"))
+              | select(.key | test("^(ccache-(linux|windows)-|ccache-macos-15-(intel-x86_64|arm64)-tests-|tau-store-).*-[0-9a-f]{40}$"))
               | [.created_at, .id, .key] | @tsv' \
             | sort -r \
-            | awk -F '\t' '{ p = $3; sub(/-[0-9a-f]+$/, "", p) } seen[p]++ { print $2 "\t" $3 }' \
+            | awk -F '\t' '{ p = $3; sub(/-[0-9a-f]+$/, "", p) } p ~ /^ccache-/ || seen[p]++ { print $2 "\t" $3 }' \
             | while IFS=$'\t' read -r id key; do
                 echo "delete ${key}"
                 gh api -X DELETE "repos/${REPO}/actions/caches/${id}"

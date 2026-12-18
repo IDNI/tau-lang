@@ -10,7 +10,7 @@ start                  => spec.
 
 # start symbol posibilities:
 # spec, spec_multiline. cli, stream_def and fm_or_term (bellow)
-spec                   => [ definitions ] _ wff:main _ ['.' _].
+spec                   => [ definitions ] _ (wff | bf):main _ ['.' _].
 definitions            => (_ (rec_relation | input_def | output_def | type_def) _ '.')+.
 
 spec_multiline         => (_ spec_part _ '.')* _ spec_part [ _ '.' ] _ | _.
@@ -100,6 +100,11 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                         | (bf    _ "!>"  _ bf)               :bf_ngt
                         | (bf    _ ">="  _ bf)               :bf_gteq
                         | (bf    _ "!>=" _ bf)               :bf_ngteq
+                          # a REPL history reference (%1, %-1, %) standing
+                          # for the formula it holds; the REPL replaces it
+                          # by that formula before the command is read. Not
+                          # a term: `x %2` is the remainder of x by 2
+                        |                                     history
                         |                                     capture.
 # relational operators for base types
 #
@@ -269,6 +274,9 @@ cli_command            =>
         | ("onf":onf_sym __ variable __ onf_cmd_arg)          :onf_cmd
 # qelim
         | ("qelim":qelim_sym __ wff_cmd_arg)                  :qelim_cmd
+# subformula selection
+        | ("subformulas":subformulas_sym __ nf_cmd_arg)       :subformulas_cmd
+        | ("select":select_sym __ num __ nf_cmd_arg)          :select_cmd
 # type inspection
         | ("whatis":whatis_sym __ spec_arg)                   :whatis_cmd
 # session management
@@ -369,6 +377,7 @@ help_arg               => help_sym | version_sym | quit_sym
 # Commented out, not implemented yet
 #                        | anf_sym | pnf_sym
                         | nnf_sym  | mnf_sym | onf_sym | qelim_sym
+                        | subformulas_sym | select_sym
                         | whatis_sym | reset_sym | fragment_sym
                         | ("example" 's'?):examples_sym.
 

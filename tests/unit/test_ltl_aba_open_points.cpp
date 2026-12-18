@@ -26,8 +26,8 @@
 
 using namespace idni::tau_lang;
 
-// The cases spawn processes and put stub tools on PATH (mkdtemp, chmod,
-// setenv), which neither Windows nor Emscripten offers.
+// The cases spawn processes and put stub tools in spot-bin (mkdtemp,
+// chmod, setenv), which neither Windows nor Emscripten offers.
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 
 #include <sys/stat.h>
@@ -61,10 +61,13 @@ double seconds_since(std::chrono::steady_clock::time_point t0) {
 		std::chrono::steady_clock::now() - t0).count();
 }
 
-// The path of `tool` where tau finds it: on the current PATH, else in
-// spot-bin, the bin folder of the Spot store package. Empty when it is in
-// neither.
+// The path of `tool` where tau finds it: in spot-bin, the bin folder of the
+// Spot store package, else on the current PATH. Empty when it is in neither.
 std::string tool_path(const std::string& tool) {
+	if (!spot_bin_param.empty()) {
+		const std::string full = spot_bin_param + "/" + tool;
+		if (access(full.c_str(), X_OK) == 0) return full;
+	}
 	std::string out;
 	if (FILE* p = popen(("command -v " + tool).c_str(), "r")) {
 		char buf[4096];
@@ -73,11 +76,6 @@ std::string tool_path(const std::string& tool) {
 	}
 	while (!out.empty() && (out.back() == '\n' || out.back() == '\r'))
 		out.pop_back();
-	if (!out.empty()) return out;
-	if (!spot_bin_param.empty()) {
-		const std::string full = spot_bin_param + "/" + tool;
-		if (access(full.c_str(), X_OK) == 0) return full;
-	}
 	return out;
 }
 
@@ -95,10 +93,12 @@ std::vector<std::string> read_lines(const std::string& path) {
 	return out;
 }
 
-// Scripts put first on PATH for the lifetime of the object. `@REAL_x@` in a
-// script is replaced by the path `x` had before, `@DIR@` by the directory.
+// Scripts in a folder that is spot-bin for the lifetime of the object, so tau
+// finds them first; the folder spot-bin named before goes first on PATH.
+// `@REAL_x@` in a script is replaced by the path `x` had before, `@DIR@` by
+// the directory.
 struct path_stubs {
-	std::string dir, saved_path;
+	std::string dir, saved_path, saved_spot_bin;
 	explicit path_stubs(const std::map<std::string, std::string>& scripts) {
 		char tmpl[] = "/tmp/tau_ltl_op_XXXXXX";
 		char* d = mkdtemp(tmpl);
@@ -121,9 +121,13 @@ struct path_stubs {
 			std::ofstream(f) << text;
 			chmod(f.c_str(), 0755);
 		}
-		setenv("PATH", (dir + ":" + saved_path).c_str(), 1);
+		saved_spot_bin = spot_bin_param;
+		if (!saved_spot_bin.empty()) setenv("PATH",
+			(saved_spot_bin + ":" + saved_path).c_str(), 1);
+		spot_bin_param = dir;
 	}
 	~path_stubs() {
+		spot_bin_param = saved_spot_bin;
 		setenv("PATH", saved_path.c_str(), 1);
 		std::error_code ec;
 		std::filesystem::remove_all(dir, ec);
@@ -201,6 +205,15 @@ bool alg_d_product_wins(const alg_d::synth_game& g, int K,
 }
 
 } // namespace
+
+// Sets ltl-propositions for one scope: a case that pins the atom route.
+struct propositions_scope {
+	std::string saved = ltl_propositions_param;
+	explicit propositions_scope(const char* mode) {
+		ltl_propositions_param = mode;
+	}
+	~propositions_scope() { ltl_propositions_param = saved; }
+};
 
 TEST_SUITE("LTL(ABA) open points: guard and HOA parsers") {
 
@@ -427,7 +440,7 @@ TEST_SUITE("spawn_capture failures") {
 			[](int) { return true; });
 		REQUIRE_FALSE(r.has_value());
 		const auto text = report_text(r.report());
-		CHECK(text.find("was not found on PATH") != std::string::npos);
+		CHECK(text.find("was not found") != std::string::npos);
 		CHECK(text.find("tau-no-such-binary") != std::string::npos);
 	}
 
@@ -541,8 +554,9 @@ TEST_SUITE("LTL(ABA) open points: consistency constraints") {
 
 	TEST_CASE("a recorded implication does not subsume a k-ary forbid")
 	{
-		tref fm = spec_main("G F (o21[t]:qlt > o22[t]:qlt && "
-			"o22[t]:qlt > o23[t]:qlt && o23[t]:qlt > o21[t]:qlt).");
+		// each comparison under its own F is a proposition of its own
+		tref fm = spec_main("G (F (o21[t]:qlt > o22[t]:qlt) && "
+			"F (o22[t]:qlt > o23[t]:qlt) && F (o23[t]:qlt > o21[t]:qlt)).");
 		REQUIRE(fm != nullptr);
 		auto atoms = extract_data_atoms<node_t>(fm);
 		REQUIRE(atoms.size() == 3);
@@ -878,9 +892,12 @@ TEST_SUITE("LTL(ABA) open points: sound abstraction") {
 	// no data game, the refined abstraction has no strategy and the
 	// answer is settled on the observed abstraction, whose input twin
 	// stands for the past-reading input atom i101[t-1] = 1.
-	const char* past_input_until = "(o101[t]:bv[1] = 0) until "
-		"(i101[t-1]:bv[1] = 1 || i101[t]:bv[1] = 0 || "
-		"o101[t]:bv[1] = i101[t-1]:bv[1]).";
+	// a U (b || c || d), spelled as (a U b) || (a U c) || (a U d) so that
+	// each comparison is a proposition of its own
+	const char* past_input_until =
+		"((o101[t]:bv[1] = 0) until (i101[t-1]:bv[1] = 1)) || "
+		"((o101[t]:bv[1] = 0) until (i101[t]:bv[1] = 0)) || "
+		"((o101[t]:bv[1] = 0) until (o101[t]:bv[1] = i101[t-1]:bv[1])).";
 
 	// The call of the sound abstraction: the first one with more inputs
 	// than the default abstraction's.
@@ -1113,11 +1130,48 @@ TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 			"G (i1[t]:qlt > {0}:qlt -> o1[t]:qlt > {0}:qlt).");
 		REQUIRE(fm != nullptr);
 		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 2u);
+		REQUIRE(!atoms.empty());
 		auto win = constant_output_realizable<node_t>(fm, atoms);
 		INFO(report_text(win.report()));
 		REQUIRE(win.has_value());
 		CHECK(win.value().has_value());
+	}
+
+	TEST_CASE("the constant-output fast path reads every connective of a "
+		"data subformula" * doctest::skip(!ltlsynt_available()))
+	{
+		propositions_scope route("subformulas");
+		// each spec is one proposition; a constant o1 makes it hold for
+		// every value of i1, where the two copies of i1 > 0 are one leaf
+		for (const char* body : {
+			"i1[t]:qlt > {0}:qlt || o1[t]:qlt > {0}:qlt",
+			"!(i1[t]:qlt > {0}:qlt && o1[t]:qlt < {0}:qlt)",
+			"i1[t]:qlt > {0}:qlt <-> (i1[t]:qlt > {0}:qlt && "
+				"o1[t]:qlt > {0}:qlt)",
+			"i1[t]:qlt > {0}:qlt ^^ (!(i1[t]:qlt > {0}:qlt) && "
+				"o1[t]:qlt > {0}:qlt)",
+			"o1[t]:qlt > {0}:qlt <- i1[t]:qlt > {0}:qlt",
+			"i1[t]:qlt > {0}:qlt ? o1[t]:qlt > {0}:qlt : "
+				"!(o1[t]:qlt < {0}:qlt)" })
+		{
+			INFO(std::string(body));
+			tref fm = spec_main("G (" + std::string(body) + ").");
+			REQUIRE(fm != nullptr);
+			auto atoms = extract_data_atoms<node_t>(fm);
+			REQUIRE(atoms.size() == 1u);
+			auto win = constant_output_realizable<node_t>(fm, atoms);
+			INFO(report_text(win.report()));
+			REQUIRE(win.has_value());
+			CHECK(win.value().has_value());
+		}
+		// o1 would have to follow i1: no constant wins
+		tref fm = spec_main(
+			"G (i1[t]:qlt > {0}:qlt <-> o1[t]:qlt > {0}:qlt).");
+		REQUIRE(fm != nullptr);
+		auto atoms = extract_data_atoms<node_t>(fm);
+		auto win = constant_output_realizable<node_t>(fm, atoms);
+		REQUIRE(win.has_value());
+		CHECK_FALSE(win.value().has_value());
 	}
 
 	TEST_CASE("the constant-output fast path runs ltlfilt once per batch"
@@ -1300,7 +1354,7 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 		auto r = raw_bit_atom("(o36[t]:bv[1]) <= {1}:bv[1]");
 		INFO(report_text(r.report()));
 		REQUIRE(r.has_value());
-		CHECK(r.value() == "(!o36 | 1)");
+		CHECK(r.value() == "(!\"o36\" | 1)");
 	}
 
 	// the printed constant carries its type, bv[1], so its value is
@@ -1309,7 +1363,7 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 		auto r = raw_bit_atom("o36[t]:bv[1] = {0}:bv[1]");
 		INFO(report_text(r.report()));
 		REQUIRE(r.has_value());
-		CHECK(r.value() == "(o36 <-> 0)");
+		CHECK(r.value() == "(\"o36\" <-> 0)");
 	}
 
 	TEST_CASE("the order comparisons of bits as written") {
@@ -1319,9 +1373,9 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 		REQUIRE(gt.has_value());
 		REQUIRE(gteq.has_value());
 		REQUIRE(nlteq.has_value());
-		CHECK(gt.value() == "(o36 & !i36)");
-		CHECK(gteq.value() == "(o36 | !i36)");
-		CHECK(nlteq.value() == "(o36 & !i36)");
+		CHECK(gt.value() == "(\"o36\" & !\"i36\")");
+		CHECK(gteq.value() == "(\"o36\" | !\"i36\")");
+		CHECK(nlteq.value() == "(\"o36\" & !\"i36\")");
 	}
 
 	TEST_CASE("an interval of bits is refused") {

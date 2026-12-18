@@ -101,6 +101,7 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = {
 	/* main components*/
 	// "execution",
 	//"interpreter",
+	// "tau_ba",
 	// "hooks",
 	// "normal_forms",
 	// "assign_and_reduce",
@@ -251,12 +252,7 @@ inline size_t log_max_nodes = 10000;
 /// @brief Alias of `TAU_LOG_LINE_PATH`.
 #define LOG_LINE_PATH            TAU_LOG_LINE_PATH
 /// @brief Streams "<file>:<line> "; use as `LOG_TRACE << LOG_LINE << "message";`.
-// cl.exe has no __FILE_NAME__, so it prints the full path instead.
-#if defined(_MSC_VER)
-#define TAU_LOG_LINE             __FILE__ << ":" << __LINE__ << " "
-#else
 #define TAU_LOG_LINE             __FILE_NAME__ << ":" << __LINE__ << " "
-#endif
 /// @brief Alias of `TAU_LOG_LINE`.
 #define LOG_LINE                 TAU_LOG_LINE
 
@@ -333,11 +329,8 @@ inline size_t log_max_nodes = 10000;
 
 /// @brief LOG_BA_COLOR escapes in a stream for `size_t` BA type id; an
 /// unknown id prints "INVALID".
-// TODO (HIGH) dropped error: ba_types::name's report -- an ostream `<<` chain cannot abort the line.
-#define TAU_LOG_BA_TYPE(tid) TAU_LOG_BA_COLOR << [](size_t bid) { \
-		auto nm = ba_types<node>::name(bid); \
-		return nm.has_value() ? nm.value() : std::string("INVALID"); \
-	}(tid) <<TC.CLEAR()
+#define TAU_LOG_BA_TYPE(tid) TAU_LOG_BA_COLOR \
+	<< ba_types<node>::name_or_invalid(tid) <<TC.CLEAR()
 /// @brief Alias of `TAU_LOG_BA_TYPE`.
 #define LOG_BA_TYPE(tid)     TAU_LOG_BA_TYPE(tid)
 
@@ -529,10 +522,17 @@ struct logging {
 		// them to stderr so a failure is visible even when stdout is
 		// captured/redirected, and so the process's observable output
 		// stream stays clean.
+		// Each record is flushed as it is written: the engine shares the
+		// process's stdout with its host (the Python module's caller), and
+		// a record left in std::cout's buffer was later written in pieces,
+		// with the host's own lines landing inside one, and its end lost
+		// when the process exited.
 		add_console_log(std::cout, keywords::format = formatter,
-			keywords::filter = severity < trivial::warning);
+			keywords::filter = severity < trivial::warning,
+			keywords::auto_flush = true);
 		add_console_log(std::cerr, keywords::format = formatter,
-			keywords::filter = severity >= trivial::warning);
+			keywords::filter = severity >= trivial::warning,
+			keywords::auto_flush = true);
  	}
 
 	/// @brief Severity-and-channel logger, thread-safe unless Boost.Log is

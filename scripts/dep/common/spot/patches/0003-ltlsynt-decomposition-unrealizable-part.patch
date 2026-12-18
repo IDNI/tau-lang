@@ -1,0 +1,123 @@
+ltlsynt: solve the whole formula when a decomposed part is unrealizable
+
+With the default decomposition, ltlsynt answers UNREALIZABLE for
+realizable formulas, e.g.
+
+    ltlsynt --ins=i,j --outs=o --realizability \
+        -f '((i <-> o) & j) -> (Xj & XXj)'
+    ltlsynt --ins=i,j --outs=o,a,b --realizability \
+        -f '(G(i <-> o) & GFj) -> ((a <-> Xj) & (b <-> j))'
+
+The controller wins both by choosing o != i at the first step, which
+falsifies the assumption.
+
+split_implication() (spot/twaalgos/synthesis.cc) splits
+(A1 & A2) -> (G1 & G2) into parts and adds back to each part only the
+assumptions that hold no input linked to an output.  An assumption that
+holds such an input but shares nothing with the guarantees forms the
+part A1 -> true, which vanishes, so no part keeps it.  By Lemma 5.2 of
+Finkbeiner et al. (arXiv 2103.08459v3), the decomposition the
+synthesis.hh comment cites, an assumption may be dropped only when its
+negation is unrealizable; nothing checks that here, and the controller
+can falsify i <-> o.
+
+Every part implies the formula and the parts have disjoint outputs, so
+a REALIZABLE answer of all parts is right and their strategies compose.
+Only an UNREALIZABLE part can be wrong.  The fix: when the formula was
+decomposed and a part is unrealizable, ltlsynt prints nothing yet and
+solves the whole formula again without decomposition, whose answer it
+prints.  The cost is one more solve, for unrealizable decomposed
+formulas only.
+
+Checked on Spot 2.16.3 (clang 19.1.1, Linux x86_64): the decomposition
+reproductions of the report give the right answer under Mealy and
+Moore, and on 8000 random calls the answer agrees with
+--decompose=no.
+
+Applies to the 2.16.3 release tarball with "patch -p1".
+
+This patch changes Spot 2.16.3 and is not part of that release. It was
+written on 2026-12-03 for the Tau project and is distributed under the
+license of Spot, the GNU General Public License version 3 or later.
+
+--- a/bin/ltlsynt.cc
++++ b/bin/ltlsynt.cc
+@@ -571,12 +571,19 @@
+     return nullptr;
+   }
+ 
++  // Solve original_f once.  When the formula was decomposed and a
++  // subformula is unrealizable, return 1 without printing anything and
++  // set decomposed_unrealizable: the subformulas imply the formula, but
++  // the decomposition may drop an assumption the controller can
++  // falsify, so the formula itself may still be realizable.
+   static int
+-  solve_formula(spot::formula original_f,
+-                const std::vector<std::string>& input_aps,
+-                const std::vector<std::string>& output_aps,
+-                const std::vector<std::string>& unobs_aps)
++  solve_formula_once(spot::formula original_f,
++                     const std::vector<std::string>& input_aps,
++                     const std::vector<std::string>& output_aps,
++                     const std::vector<std::string>& unobs_aps,
++                     bool& decomposed_unrealizable)
+   {
++    decomposed_unrealizable = false;
+     if (opt_semantics == semantics_moore)
+       gi->moore = true;
+     spot::formula f = original_f;
+@@ -871,6 +878,12 @@
+       {
+       case spot::mealy_like::realizability_code::UNREALIZABLE:
+         {
++          if (sub_form.size() > 1)
++            {
++              decomposed_unrealizable = true;
++              safe_tot_time();
++              return 1;
++            }
+           if (show_status)
+             std::cout << "UNREALIZABLE" << std::endl;
+           safe_tot_time();
+@@ -904,6 +917,12 @@
+             }
+           if (!spot::solve_game(arena, *gi))
+             {
++              if (sub_form.size() > 1)
++                {
++                  decomposed_unrealizable = true;
++                  safe_tot_time();
++                  return 1;
++                }
+               if (show_status)
+                 std::cout << "UNREALIZABLE" << std::endl;
+               safe_tot_time();
+@@ -1069,6 +1088,28 @@
+   }
+ 
+ 
++  static int
++  solve_formula(spot::formula original_f,
++                const std::vector<std::string>& input_aps,
++                const std::vector<std::string>& output_aps,
++                const std::vector<std::string>& unobs_aps)
++  {
++    bool decomposed_unrealizable;
++    int res = solve_formula_once(original_f, input_aps, output_aps,
++                                 unobs_aps, decomposed_unrealizable);
++    if (!decomposed_unrealizable)
++      return res;
++    if (gi->verbose_stream)
++      *gi->verbose_stream << "a subformula is unrealizable; "
++                          << "solving the formula without decomposition\n";
++    bool old_decompose = opt_decompose_ltl;
++    opt_decompose_ltl = false;
++    res = solve_formula_once(original_f, input_aps, output_aps, unobs_aps,
++                             decomposed_unrealizable);
++    opt_decompose_ltl = old_decompose;
++    return res;
++  }
++
+   class ltl_processor final : public job_processor
+   {
+   public:

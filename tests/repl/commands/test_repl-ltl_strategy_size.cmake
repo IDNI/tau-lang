@@ -24,6 +24,34 @@ add_repl_test(ltl_size-bound_below_size_is_unknown
 add_repl_test(ltl_size-bound_set_get
 	"set ltl-strategy-max-states 5. get ltl-strategy-max-states"
 	"ltl-strategy-max-states: *5" NO_FAIL_REGEX NO_TRACE)
+# ltl-verify-strategy is off unless it is switched on
+add_repl_test(ltl_size-verify_default
+	"get ltl-verify-strategy"
+	"ltl-verify-strategy: *false" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(ltl_size-verify_set_get
+	"set ltl-verify-strategy true. get ltl-verify-strategy"
+	"ltl-verify-strategy: *true" NO_FAIL_REGEX NO_TRACE)
+
+# With the check on, a strategy that does not satisfy its formula is not used
+# (tests/repl/stubs/odd_ltlsynt): another construction is asked, and when
+# none gives one that does, the verdict is unknown.
+if(NOT WIN32)
+	set(_odd_ltlsynt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH")
+	set(_recur "realizable G(F(o1[t]:bv[1] = 1))")
+	add_raw_repl_test(ltl_size-wrong_default_strategy_takes_another
+		"TAU_STUB_LTLSYNT=wrong_strategy_default ${_odd_ltlsynt} ${TAU_RUN} -e \"set ltl-verify-strategy true. ${_recur}\""
+		"ltlsynt_rejected_strategies.*%1: T"
+		FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES ltlsynt bv)
+	add_raw_repl_test(ltl_size-wrong_strategy_everywhere_is_unknown
+		"TAU_STUB_LTLSYNT=wrong_strategy_always ${_odd_ltlsynt} ${TAU_RUN} -e \"set ltl-verify-strategy true. ${_recur}\""
+		"no construction of it gave a strategy that satisfies the formula.*UNKNOWN"
+		FAIL_REGEX "%[0-9]+: T|Aborted|core dumped" REQUIRES ltlsynt bv)
+	add_raw_repl_test(ltl_size-wrong_strategy_unchecked_by_default
+		"TAU_STUB_LTLSYNT=wrong_strategy_always ${_odd_ltlsynt} ${TAU_RUN} -e \"${_recur}\""
+		"%1: T"
+		FAIL_REGEX "UNKNOWN|ltlsynt_rejected_strategies|Aborted|core dumped" REQUIRES ltlsynt bv)
+endif()
+
 add_repl_test(ltl_size-minimize_set_get
 	"set ltl-minimize-strategy true. get ltl-minimize-strategy"
 	"ltl-minimize-strategy: *true" NO_FAIL_REGEX NO_TRACE)

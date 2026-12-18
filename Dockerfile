@@ -41,6 +41,7 @@
 
 # use --build-arg BUILD_JOBS=N to set the number of build jobs (default is 5, 0 is for half of the available logical CPU cores)
 # use --build-arg BUILD_PRESET="debug" for building of the debugging version (build stage)
+# use --build-arg PRESET_FAMILY="-gcc" to build and package the gcc family (build and packages stages)
 # use --build-arg TESTS="no" to skip running tests (build, w64-build, wasm-node, wasm-browser)
 # use --build-arg NIGHTLY="yes" to build a nightly package (packages and w64-packages stages)
 
@@ -68,9 +69,8 @@ ARG BUILD_JOBS=5
 FROM ubuntu:24.04@sha256:224a1869083a311ef3f13648a154ba79832fbef6364d31493642ca03082da254 AS base
 
 # Install dependencies
-# python3-dev and python3-venv stay for the tau-testnet stage, whose venv is
-# made from the system interpreter. nanobind never reaches the system Python:
-# the deps stage makes the shared venv the binding builds against.
+# nanobind never reaches the system Python: the deps stage makes the shared
+# Python 3.14 venv the binding builds against.
 RUN echo "(BUILD) -- Installing dependencies" && \
 	apt-get update && apt-get install -y \
 	bash wget git gnupg nsis rpm ninja-build bison ccache curl ca-certificates unzip time \
@@ -129,7 +129,7 @@ ARG BUILD_JOBS=5
 # Dependencies resolve through the store at configure time
 # (cmake/tau-deps.cmake), never a pre-source dist layer. This stage installs
 # oras, the pinned client configure uses to read a missing package from the
-# remote store, and the shared Python 3.12 venv the binding builds against.
+# remote store, and the shared Python 3.14 venv the binding builds against.
 # dep-oras.sh verifies its release by sha256, dep-python-venv.sh pins its uv
 # and its packages.
 COPY ./dev /tau-lang/
@@ -146,16 +146,16 @@ RUN cd /tau-lang && ./dev dep-python-venv
 # Every stage that builds the binding takes the interpreter from here. The
 # shared prefix is /root/.tau in this image, so this is the venv the line
 # above created.
-ENV TAU_PYTHON=/root/.tau/py312/bin/python3
+ENV TAU_PYTHON=/root/.tau/py314/bin/python3
 # The wheel repair finds patchelf on PATH. The venv goes last, so python3
 # stays the system one.
-ENV PATH=${PATH}:/root/.tau/py312/bin
+ENV PATH=${PATH}:/root/.tau/py314/bin
 
 
 # ------------------------------------------------------------
-# Resolve every Linux store package once: the default pack is a superset of
-# the others, and a gcc configure takes the same clang-built packages. The
-# later Linux stages start from here, so their configure finds only local hits.
+# Resolve every clang Linux store package once: the default pack is a superset
+# of the others. The later clang stages start from here, so their configure
+# finds only local hits. The gcc packages resolve in linux-gcc-resolve.
 
 FROM deps AS linux-resolve
 
@@ -183,6 +183,9 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 RUN apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev
 
 ARG BUILD_JOBS=5
+# Argument PRESET_FAMILY=-gcc builds and packages the gcc family (the
+# release-*-gcc presets: tau-gcc, tau-sdk-gcc); empty keeps clang
+ARG PRESET_FAMILY=
 
 # Argument BUILD_PRESET=release/debug picks the CMake preset family
 ARG BUILD_PRESET=release
@@ -206,7 +209,7 @@ ENV CCACHE_DIR=/root/.ccache CCACHE_MAXSIZE=3G
 RUN --mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
 	echo "(BUILD) -- Resolving the Linux store: $(head -n 1 VERSION)" && \
-	scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all --configure-only \
+	scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-all --configure-only \
 		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -227,6 +230,7 @@ RUN if [ "$NIGHTLY" = "yes" ]; then \
 fi
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 
 # Argument BUILD_PRESET=release/debug picks the CMake preset family
 ARG BUILD_PRESET=release
@@ -241,6 +245,10 @@ ARG TAU_BAS=
 # stage); empty leaves the configure as it is
 ARG TAU_TEST_MEASURE=
 
+# Argument TAU_TEST_SKIP_SLOW=ON leaves out the tests of TAU_SLOW_TESTS
+# (tests/CMakeLists.txt); empty leaves the configure as it is
+ARG TAU_TEST_SKIP_SLOW=
+
 # Configure the pack this build compiles. The compile lives in the build stage,
 # which inherits this layer, so a compile failure never rebuilds a dependency.
 # The *-all preset enables the executable and the tests in one configure.
@@ -249,15 +257,16 @@ RUN --mount=type=secret,id=gh_token \
 	echo "(BUILD) -- Resolving ${BUILD_PRESET} dependencies: $(head -n 1 VERSION)" && \
 	echo " (BUILD) -- Tests: $TESTS" && \
 	if [ "$TESTS" = "yes" ]; then \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all --configure-only \
+		scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-all --configure-only \
 			-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 			-DTAU_REQUIRE_LTLSYNT=ON \
 			${TAU_BAS:+-DTAU_BAS=${TAU_BAS}} \
 			${TAU_TEST_MEASURE:+-DTAU_TEST_MEASURE=${TAU_TEST_MEASURE}} \
+			${TAU_TEST_SKIP_SLOW:+-DTAU_TEST_SKIP_SLOW=${TAU_TEST_SKIP_SLOW}} \
 			-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 			-DCMAKE_CXX_COMPILER_LAUNCHER=ccache; \
 	else \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-tau --configure-only \
+		scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-tau --configure-only \
 			-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 			-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 			-DCMAKE_CXX_COMPILER_LAUNCHER=ccache; \
@@ -268,10 +277,12 @@ RUN --mount=type=secret,id=gh_token \
 FROM build-resolve AS build-compile
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
 ARG TESTS=yes
 ARG TAU_BAS=
 ARG TAU_TEST_MEASURE=
+ARG TAU_TEST_SKIP_SLOW=
 
 # *-all enables the executable and the tests in one configure
 RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
@@ -280,14 +291,15 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	echo "(BUILD) -- Building ${BUILD_PRESET} version: $(head -n 1 VERSION)" && \
 	echo " (BUILD) -- Building tests: $TESTS" && \
 	if [ "$TESTS" = "yes" ]; then \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all -DTAU_BUILD_JOBS=${BUILD_JOBS} \
+		scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-all -DTAU_BUILD_JOBS=${BUILD_JOBS} \
 			-DTAU_REQUIRE_LTLSYNT=ON \
 			${TAU_BAS:+-DTAU_BAS=${TAU_BAS}} \
 			${TAU_TEST_MEASURE:+-DTAU_TEST_MEASURE=${TAU_TEST_MEASURE}} \
+			${TAU_TEST_SKIP_SLOW:+-DTAU_TEST_SKIP_SLOW=${TAU_TEST_SKIP_SLOW}} \
 			-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 			-DCMAKE_CXX_COMPILER_LAUNCHER=ccache; \
 	else \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-tau -DTAU_BUILD_JOBS=${BUILD_JOBS} \
+		scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-tau -DTAU_BUILD_JOBS=${BUILD_JOBS} \
 			-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 			-DCMAKE_CXX_COMPILER_LAUNCHER=ccache; \
 	fi && \
@@ -297,16 +309,24 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 FROM build-compile AS build
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
 ARG TESTS=yes
+# Another Python minor (3.15) the binding tests run again under, after the suite.
+ARG TAU_PYTHON_EXTRA=
 
-RUN if [ "$TESTS" = "yes" ]; then \
-	echo "(BUILD) -- Running tests: ${BUILD_PRESET}-all" && \
-	ctest --preset ${BUILD_PRESET}-all -j ${BUILD_JOBS} --output-on-failure; \
+RUN --mount=type=secret,id=gh_token \
+	if [ "$TESTS" = "yes" ]; then \
+	echo "(BUILD) -- Running tests: ${BUILD_PRESET}${PRESET_FAMILY}-all" && \
+	ctest --preset ${BUILD_PRESET}${PRESET_FAMILY}-all -j ${BUILD_JOBS} --output-on-failure && \
+	if [ -n "${TAU_PYTHON_EXTRA}" ]; then \
+		scripts/with-gh-token scripts/ci/binding-python-pass.sh \
+			${BUILD_PRESET}${PRESET_FAMILY}-all "${TAU_PYTHON_EXTRA}"; \
+	fi; \
 fi
 
 # Set the entrypoint to the tau executable
-WORKDIR /tau-lang/build/${BUILD_PRESET}
+WORKDIR /tau-lang/build/${BUILD_PRESET}${PRESET_FAMILY}
 ENTRYPOINT [ "./tau" ]
 CMD []
 
@@ -318,14 +338,25 @@ CMD []
 FROM build-compile AS build-measured
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
+# Another Python minor (3.15) the binding tests run again under. It runs after
+# the results are copied, so it measures nothing, and a failure of it fails
+# the verdict of a passing suite.
+ARG TAU_PYTHON_EXTRA=
 
-RUN mkdir -p /test-results && \
-	echo "(BUILD) -- Running the measured tests: ${BUILD_PRESET}-all" && \
-	{ ctest --preset ${BUILD_PRESET}-all -j ${BUILD_JOBS} --output-on-failure; \
+RUN --mount=type=secret,id=gh_token \
+	mkdir -p /test-results && \
+	echo "(BUILD) -- Running the measured tests: ${BUILD_PRESET}${PRESET_FAMILY}-all" && \
+	{ ctest --preset ${BUILD_PRESET}${PRESET_FAMILY}-all -j ${BUILD_JOBS} --output-on-failure; \
 	  echo $? > /test-results/ctest-status; } && \
-	cp build/${BUILD_PRESET}/Testing/junit.xml /test-results/ && \
-	cp -r build/${BUILD_PRESET}/benchmarks build/${BUILD_PRESET}/measure /test-results/ && \
+	cp build/${BUILD_PRESET}${PRESET_FAMILY}/Testing/junit.xml /test-results/ && \
+	cp -r build/${BUILD_PRESET}${PRESET_FAMILY}/benchmarks build/${BUILD_PRESET}${PRESET_FAMILY}/measure /test-results/ && \
+	if [ -n "${TAU_PYTHON_EXTRA}" ]; then \
+		scripts/with-gh-token scripts/ci/binding-python-pass.sh \
+			${BUILD_PRESET}${PRESET_FAMILY}-all "${TAU_PYTHON_EXTRA}" \
+		|| { [ "$(cat /test-results/ctest-status)" != 0 ] || echo 1 > /test-results/ctest-status; }; \
+	fi && \
 	echo "(BUILD) -- ctest exit status: $(cat /test-results/ctest-status)"
 
 # Only the results, for an --output type=local export.
@@ -338,15 +369,16 @@ COPY --from=build-measured /test-results/ /
 FROM build AS packages
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 
 # Argument TESTS=no is used to skip running tests
 ARG TESTS=yes
 
 WORKDIR /tau-lang
 
-RUN echo "(BUILD) -- Building packages" && \
-	./dev preset release-packages-deb -DTAU_BUILD_JOBS=${BUILD_JOBS} && \
-	./dev preset release-packages-rpm -DTAU_BUILD_JOBS=${BUILD_JOBS}
+RUN echo "(BUILD) -- Building packages${PRESET_FAMILY}" && \
+	./dev preset release-packages-deb${PRESET_FAMILY} -DTAU_BUILD_JOBS=${BUILD_JOBS} && \
+	./dev preset release-packages-rpm${PRESET_FAMILY} -DTAU_BUILD_JOBS=${BUILD_JOBS}
 
 
 # ------------------------------------------------------------
@@ -357,23 +389,29 @@ RUN echo "(BUILD) -- Building packages" && \
 FROM build-compile AS tau-wheel-build
 
 ARG BUILD_JOBS=5
+ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
 # The zip time of the wheel. An empty value takes the zip epoch. The name is
 # not SOURCE_DATE_EPOCH, which BuildKit also applies to the image.
 ARG TAU_WHEEL_EPOCH=
+# The Python minor the wheel binds (3.14 or 3.15). The deps stage holds the
+# 3.14 venv; another minor gets its venv here.
+ARG TAU_PYTHON_VERSION=3.14
 
 RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	--mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
-	SOURCE_DATE_EPOCH="${TAU_WHEEL_EPOCH}" \
-	scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all --keep-cache --target tau_wheel \
+	py="$(./dev dep-python-venv -DTAU_PYTHON_VERSION=${TAU_PYTHON_VERSION} | tail -n 1)" && \
+	SOURCE_DATE_EPOCH="${TAU_WHEEL_EPOCH}" TAU_PYTHON="$py" \
+	scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-all --keep-cache --target tau_wheel \
+		-DTAU_PYTHON_VERSION=${TAU_PYTHON_VERSION} -DPython_EXECUTABLE="$py" \
 		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
 	mkdir -p /tau-wheel && \
-	whl="$(ls build/${BUILD_PRESET}/bindings/python/nanobind/wheel/tau_nanobind-*.whl)" && \
+	whl="$(ls build/${BUILD_PRESET}${PRESET_FAMILY}/bindings/python/nanobind/wheel/tau_nanobind-*.whl)" && \
 	cp "$whl" /tau-wheel/ && \
-	cp build/${BUILD_PRESET}/bindings/python/nanobind/tau-wheel-store-id /tau-wheel/store-id && \
+	cp build/${BUILD_PRESET}${PRESET_FAMILY}/bindings/python/nanobind/tau-wheel-store-id /tau-wheel/store-id && \
 	test -s /tau-wheel/store-id
 
 # Only the wheel and its store id, for an --output type=local export.
@@ -386,10 +424,12 @@ COPY --from=tau-wheel-build /tau-wheel/ /
 # tau-wheel-dir build context (--build-context tau-wheel-dir=<dir>), so this
 # stage compiles nothing of tau.
 
-FROM base AS testnet
+# deps carries the pinned Python 3.14 venv the wheel is built for.
+FROM deps AS testnet
 
 # fastecdsa builds from source where it publishes no wheel, and it needs gmp.
-RUN apt-get update && apt-get install -y --no-install-recommends libgmp-dev
+# coincurve has no cp314 wheel either, and its CMake build needs pkg-config.
+RUN apt-get update && apt-get install -y --no-install-recommends libgmp-dev pkg-config
 
 COPY --from=source /tau-lang /tau-lang
 
@@ -407,11 +447,13 @@ ARG TAU_TESTNET_REF=origin/main
 # export nothing. Empty runs the suite as it is.
 ARG TAU_TESTNET_MEASURE=
 
-# The wheel binds one CPython version and ABI, so the venv takes that version.
+# The wheel binds one CPython version and ABI, so the venv takes that version,
+# the one of the pinned venv in TAU_PYTHON.
 RUN whl="$(ls /tau-wheel/tau_nanobind-*.whl)" && \
 	minor="$(basename "$whl" | sed -nE 's/.*-cp3([0-9]+)-cp3[0-9]+-.*/\1/p')" && \
-	test -n "$minor" && command -v "python3.${minor}" && \
-	export TAU_TESTNET_WHEEL="$whl" TAU_TESTNET_PYTHON="python3.${minor}" \
+	test -n "$minor" && \
+	test "$("$TAU_PYTHON" -c 'import sys; print(sys.version_info.minor)')" = "$minor" && \
+	export TAU_TESTNET_WHEEL="$whl" TAU_TESTNET_PYTHON="$TAU_PYTHON" \
 		TAU_TESTNET_REF="$TAU_TESTNET_REF" && \
 	if [ -n "$TAU_TESTNET_MEASURE" ]; then \
 		mkdir -p /test-results && \
@@ -433,14 +475,16 @@ COPY --from=testnet /test-results/ /
 FROM linux-resolve AS asan
 
 ARG BUILD_JOBS=5
+# Argument ASAN_PRESET=debug-asan-tests builds the debugging version
+ARG ASAN_PRESET=release-asan-tests
 
-# The launchers match linux-resolve, so the store ids match. release-asan sets
-# TAU_LTO=OFF, which moves only the parser SDK id.
+# The launchers match linux-resolve, so the store ids match. The asan presets
+# set TAU_LTO=OFF, which moves only the parser SDK id.
 RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	--mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
-	echo "(BUILD) -- Building and running the address sanitizer tests" && \
-	scripts/with-gh-token ./dev preset release-asan-tests run \
+	echo "(BUILD) -- Building and running the address sanitizer tests: ${ASAN_PRESET}" && \
+	scripts/with-gh-token ./dev preset ${ASAN_PRESET} run \
 		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
@@ -454,29 +498,52 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 FROM linux-resolve AS linux-devel
 
 ARG BUILD_JOBS=5
+ARG TAU_TEST_SKIP_SLOW=
 
 RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	--mount=type=secret,id=gh_token \
 	echo "(BUILD) -- Building and running the devel tests" && \
 	scripts/with-gh-token ./dev preset devel-all run \
 		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
+		${TAU_TEST_SKIP_SLOW:+-DTAU_TEST_SKIP_SLOW=${TAU_TEST_SKIP_SLOW}} \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
 	ccache --show-stats
 
 # ------------------------------------------------------------
-# Build the library with gcc, which no other Linux stage uses. The gcc
-# configure takes the clang-built packages, so it finds only local hits.
-# devel-gcc has no build preset, so this uses its parent devel-ninja-gcc.
+# Resolve the store packages of the gcc build, which no other Linux stage
+# uses: a gcc configure builds its packages with gcc, so their ids differ from
+# the clang ones. The launchers and the preset match linux-gcc, so the ids
+# match there. The store_publish secret publishes each entry it builds.
 
-FROM linux-resolve AS linux-gcc
+FROM linux-resolve AS linux-gcc-resolve
 
 ARG BUILD_JOBS=5
+# Argument GCC_PRESET=debug-gcc builds the debugging version
+ARG GCC_PRESET=devel-gcc
+
+RUN --mount=type=secret,id=gh_token \
+	--mount=type=secret,id=store_publish \
+	echo "(BUILD) -- Resolving the gcc store packages: ${GCC_PRESET}" && \
+	scripts/with-gh-token ./dev preset ${GCC_PRESET} --configure-only \
+		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
+		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
+		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+# ------------------------------------------------------------
+# Build the library with gcc. Its packages resolved in linux-gcc-resolve, so
+# this configure finds only local hits.
+
+FROM linux-gcc-resolve AS linux-gcc
+
+ARG BUILD_JOBS=5
+# Argument GCC_PRESET=debug-gcc builds the debugging version
+ARG GCC_PRESET=devel-gcc
 
 RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	--mount=type=secret,id=gh_token \
-	echo "(BUILD) -- Building the library with gcc" && \
-	scripts/with-gh-token ./dev preset devel-ninja-gcc \
+	echo "(BUILD) -- Building the library with gcc: ${GCC_PRESET}" && \
+	scripts/with-gh-token ./dev preset ${GCC_PRESET} \
 		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
@@ -766,8 +833,9 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 
 ARG BUILD_JOBS=5
 
-# Argument BUILD_PRESET=debug-wasm picks the debugging preset family
-ARG BUILD_PRESET=release-wasm
+# Argument WASM_PRESET=debug-wasm picks the debugging preset family. It is not
+# BUILD_PRESET, which the Linux stages these copy from read too.
+ARG WASM_PRESET=release-wasm
 
 # Argument TESTS=no builds only the library, skipping the suite entirely
 ARG TESTS=yes
@@ -782,6 +850,10 @@ ENV TAU_STORE_REMOTE=${TAU_STORE_REMOTE}
 ARG TAU_BUILD_CODEGEN_TESTS=
 ENV TAU_BUILD_CODEGEN_TESTS=${TAU_BUILD_CODEGEN_TESTS}
 
+# The compiles read a ccache mount, which the CI jobs fill from the registry
+# (scripts/ci/ccache-buildkit.sh); the wasm-browser stage reads the same one.
+ENV CCACHE_DIR=/root/.ccache CCACHE_MAXSIZE=3G
+
 # Native tau is the js_parity reference: tests/CMakeLists.txt registers that
 # test only when TAU_PARITY_NATIVE_BIN exists, so it must be built before the
 # wasm configure below. The wasm default pack skips bv and hsb (cvc5 links
@@ -792,7 +864,8 @@ ENV TAU_BUILD_CODEGEN_TESTS=${TAU_BUILD_CODEGEN_TESTS}
 # The store_publish secret makes configure publish each entry right after it
 # builds it. A secret, unlike a build argument, stays out of the layer cache
 # key, so a test job that does not publish still hits this layer.
-RUN --mount=type=secret,id=gh_token \
+RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
+	--mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
 	if [ "$TESTS" = "yes" ]; then \
 	echo "(BUILD) -- Building native tau (wasm pack) for parity" && \
@@ -812,14 +885,14 @@ RUN --mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
 	echo "(BUILD) -- Resolving the wasm dependencies" && \
 	if [ "$TESTS" = "yes" ]; then \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all-tests --configure-only \
+		scripts/with-gh-token ./dev preset ${WASM_PRESET}-all-tests --configure-only \
 			-DTAU_BUILD_JOBS=${BUILD_JOBS} -DTAU_PARITY_REQUIRE_NATIVE=ON; \
 	else \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET} --configure-only \
+		scripts/with-gh-token ./dev preset ${WASM_PRESET} --configure-only \
 			-DTAU_BUILD_JOBS=${BUILD_JOBS}; \
 	fi && \
 	if [ "$TESTS" = "yes" ] && [ "$TAU_WASM_NOTHREADS_TESTS" = "yes" ]; then \
-		scripts/with-gh-token ./dev preset "${BUILD_PRESET}-nothreads-all-tests" --configure-only \
+		scripts/with-gh-token ./dev preset "${WASM_PRESET}-nothreads-all-tests" --configure-only \
 			-DTAU_BUILD_JOBS=${BUILD_JOBS}; \
 	fi
 
@@ -829,51 +902,53 @@ RUN --mount=type=secret,id=gh_token \
 FROM wasm-node-resolve AS wasm-node
 
 ARG BUILD_JOBS=5
-ARG BUILD_PRESET=release-wasm
+ARG WASM_PRESET=release-wasm
 ARG TESTS=yes
 ARG TAU_WASM_NOTHREADS_TESTS=yes
 
 # The -all-tests preset builds the library, the suite and the CLI from one
 # configure, so the fetched dependencies compile once.
-RUN --mount=type=secret,id=gh_token \
+RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
+	--mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
 	echo "(BUILD) -- Building wasm: tau.js/tau.wasm/tau.esm.mjs" && \
 	echo " (BUILD) -- Running node tests: $TESTS" && \
 	if [ "$TESTS" = "yes" ]; then \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all-tests \
+		scripts/with-gh-token ./dev preset ${WASM_PRESET}-all-tests \
 			-DTAU_BUILD_JOBS=${BUILD_JOBS} -DTAU_PARITY_REQUIRE_NATIVE=ON; \
 	else \
-		scripts/with-gh-token ./dev preset ${BUILD_PRESET} -DTAU_BUILD_JOBS=${BUILD_JOBS}; \
+		scripts/with-gh-token ./dev preset ${WASM_PRESET} -DTAU_BUILD_JOBS=${BUILD_JOBS}; \
 	fi
 
-RUN --mount=type=secret,id=gh_token \
+RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
+	--mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
 	if [ "$TESTS" = "yes" ] && [ "$TAU_WASM_NOTHREADS_TESTS" = "yes" ]; then \
 	echo "(BUILD) -- Building wasm no-thread tests" && \
-	scripts/with-gh-token ./dev preset "${BUILD_PRESET}-nothreads-all-tests" -DTAU_BUILD_JOBS=${BUILD_JOBS}; \
+	scripts/with-gh-token ./dev preset "${WASM_PRESET}-nothreads-all-tests" -DTAU_BUILD_JOBS=${BUILD_JOBS}; \
 fi
 
 RUN if [ "$TESTS" = "yes" ]; then \
 	echo "(BUILD) -- Smoke-testing tau.node.js" && \
-	node build/${BUILD_PRESET}/tau.node.js; \
+	node build/${WASM_PRESET}/tau.node.js; \
 fi
 
 RUN if [ "$TESTS" = "yes" ]; then \
-	echo "(BUILD) -- Running wasm node tests: ${BUILD_PRESET}-all-tests" && \
-	ctest --preset ${BUILD_PRESET}-all-tests -j ${BUILD_JOBS} --output-on-failure; \
+	echo "(BUILD) -- Running wasm node tests: ${WASM_PRESET}-all-tests" && \
+	ctest --preset ${WASM_PRESET}-all-tests -j ${BUILD_JOBS} --output-on-failure; \
 fi
 
 RUN if [ "$TESTS" = "yes" ] && [ "$TAU_WASM_NOTHREADS_TESTS" = "yes" ]; then \
 	echo "(BUILD) -- Running wasm no-thread tests" && \
-	ctest --preset "${BUILD_PRESET}-nothreads-all-tests" -j ${BUILD_JOBS} --output-on-failure; \
+	ctest --preset "${WASM_PRESET}-nothreads-all-tests" -j ${BUILD_JOBS} --output-on-failure; \
 fi
 
 # parity.js compares the wasm module against the native tau built above; the
-# js_parity ctest entry in ${BUILD_PRESET}-all-tests runs it. TAU_WASM_JS names
-# this preset's module, so a non-default BUILD_PRESET does not fall back to
+# js_parity ctest entry in ${WASM_PRESET}-all-tests runs it. TAU_WASM_JS names
+# this preset's module, so a non-default WASM_PRESET does not fall back to
 # parity.js's own build/release-wasm/tau.js default when run by hand.
 ENV TAU_NATIVE_BIN=/tau-lang/build/release/tau
-ENV TAU_WASM_JS=/tau-lang/build/${BUILD_PRESET}/tau.js
+ENV TAU_WASM_JS=/tau-lang/build/${WASM_PRESET}/tau.js
 
 RUN if [ "$TESTS" = "yes" ]; then \
 	echo "(BUILD) -- Re-running wasm vs native parity check" && \
@@ -947,8 +1022,8 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 
 ARG BUILD_JOBS=5
 
-# Argument BUILD_PRESET=debug-wasm picks the debugging preset family
-ARG BUILD_PRESET=release-wasm
+# Argument WASM_PRESET=debug-wasm picks the debugging preset family
+ARG WASM_PRESET=release-wasm
 
 # Argument TESTS=no builds only the library, skipping the suite entirely
 ARG TESTS=yes
@@ -960,35 +1035,42 @@ ENV TAU_STORE_REMOTE=${TAU_STORE_REMOTE}
 ARG TAU_BUILD_CODEGEN_TESTS=
 ENV TAU_BUILD_CODEGEN_TESTS=${TAU_BUILD_CODEGEN_TESTS}
 
+ENV CCACHE_DIR=/root/.ccache CCACHE_MAXSIZE=3G
+
 # TAU_BUILD_BROWSER_TESTS adds the browser_suite ctest entry, which runs the
 # compiled suite in headless Chrome through
 # bindings/js/tests/run-suite-in-chrome.js. This stage does not build the native
 # tau the js_parity gate needs, so it turns that gate off.
-RUN --mount=type=secret,id=gh_token \
+RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
+	--mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
 	if [ "$TESTS" = "yes" ]; then \
-	scripts/with-gh-token ./dev preset ${BUILD_PRESET}-all-tests -DTAU_BUILD_JOBS=${BUILD_JOBS} \
+	scripts/with-gh-token ./dev preset ${WASM_PRESET}-all-tests -DTAU_BUILD_JOBS=${BUILD_JOBS} \
 		-DTAU_BUILD_BROWSER_TESTS=ON -DTAU_PARITY_REQUIRE_NATIVE=OFF; \
 fi
 
+# The wasm-node stage runs the rest of the suite under node, so this stage
+# runs only the entry it adds.
 RUN if [ "$TESTS" = "yes" ]; then \
-	echo "(BUILD) -- Running wasm browser tests: ${BUILD_PRESET}-all-tests" && \
-	ctest --preset ${BUILD_PRESET}-all-tests -j ${BUILD_JOBS} --output-on-failure; \
+	echo "(BUILD) -- Running wasm browser tests: ${WASM_PRESET}-all-tests" && \
+	ctest --preset ${WASM_PRESET}-all-tests -j ${BUILD_JOBS} --output-on-failure \
+		-R '^browser_suite$'; \
 fi
 
 # The FTXUI REPL page (tau_repl_web.js/.wasm and vendor/) plus the REPL suite
 # replayed inside it in headless Chrome. The suite reads its case list from
 # the node build configured above (build/release-wasm).
-RUN --mount=type=secret,id=gh_token \
+RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
+	--mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
 	if [ "$TESTS" = "yes" ]; then \
 	echo "(BUILD) -- Running the REPL suite inside the browser REPL" && \
-	scripts/with-gh-token ./dev preset ${BUILD_PRESET}-repl-tests-browser run -DTAU_BUILD_JOBS=${BUILD_JOBS}; \
+	scripts/with-gh-token ./dev preset ${WASM_PRESET}-repl-tests-browser run -DTAU_BUILD_JOBS=${BUILD_JOBS}; \
 fi
 
 RUN if [ "$TESTS" = "yes" ]; then \
 	echo "(BUILD) -- Checking the browser REPL page in Chrome" && \
-	node bindings/js/tests/repl-browser-check.js build/${BUILD_PRESET}-repl-browser; \
+	node bindings/js/tests/repl-browser-check.js build/${WASM_PRESET}-repl-browser; \
 fi
 
 

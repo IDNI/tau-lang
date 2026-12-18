@@ -185,6 +185,11 @@ inline const option_set tau_core_option_set{ {
 	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
 		"decide and run the parts of a conjunction that share no output "
 		"each for itself (off by default)" },
+	{ "overflow-warnings", "ltl", bool{ overflow_warnings_param },
+		"warn after a realizability check where a run reaches an "
+		"operation without an exact value: a division by 0, and with "
+		"bv-widening a subtraction below 0 or a shift that loses bits "
+		"(on by default)" },
 	{ "ltl-data-fixpoint-rounds", "ltl",
 		std::size_t{ ltl_data_fixpoint_rounds_param },
 		"cap the rounds of one data fixpoint (a strategy checked "
@@ -235,7 +240,7 @@ inline const option_set tau_core_option_set{ {
 		"compare the closed form of Phi_Delta against the solver on "
 		"matching shapes and log a disagreement" },
 	{ "spot-bin", "ltl", std::string(),
-		"directory searched for ltlsynt, autfilt and ltlfilt after "
+		"directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba before "
 		"PATH (empty = off)" },
 	{ "ltl-simplification", "ltl", std::string(),
 		"ltlsynt --simplify: no, bisim, bwoa, sat, bisim-sat or "
@@ -248,15 +253,38 @@ inline const option_set tau_core_option_set{ {
 		"(empty = the ltlsynt default)" },
 	{ "ltl-minimize-strategy", "ltl", false,
 		"merge the bisimilar states of each strategy ltlsynt returns" },
+	{ "ltl-verify-strategy", "ltl", false,
+		"check each strategy ltlsynt returns against its formula, and "
+		"ask its other constructions when it does not satisfy it" },
 	{ "ltl-strategy-max-states", "ltl",
 		std::size_t{ ltl_strategy_max_states_param },
 		"most states of a strategy; above it ltlsynt is asked again with "
 		"--simplify=bwoa-sat, and a strategy still above it answers "
 		"UNKNOWN (0 = no bound)" },
+	{ "ltl-fixed-step-split-max-bits", "ltl",
+		std::size_t{ ltl_fixed_step_split_max_bits_param },
+		"widest bitvector whose later fixed step, compared with step t "
+		"under since or trigger, is split into its values; a wider one "
+		"answers UNKNOWN (0 = never split, at most 16)" },
+	{ "ltl-max-game-aps", "ltl",
+		std::size_t{ ltl_max_game_aps_param },
+		"most atomic propositions of the product game of Algorithm D "
+		"(ltl-alg D and the qlt semantic revision); a larger game answers "
+		"UNKNOWN (at most 30, 0 = 30)" },
 	{ "ltl-semantics", "ltl", std::string("infinite"),
 		"read a temporal formula over infinite traces or over the "
 		"finite traces of LTLf, whose end the system chooses: "
 		"infinite or finite" },
+	{ "ltl-parameters", "ltl", std::string("existential"),
+		"read the uninterpreted constants of a program-set expression "
+		"as values the program chooses once (existential) or as values "
+		"the expression must admit every one of, which the program may "
+		"read (universal)" },
+	{ "ltl-propositions", "ltl", std::string("hybrid"),
+		"what one proposition of an LTL skeleton stands for: a "
+		"comparison over a stream, a data subformula, or a data "
+		"subformula split into its comparisons when another proposition "
+		"holds one of them: atoms, subformulas or hybrid" },
 	// gc
 	{ "gc-min-size", "gc", std::size_t{ 256 },
 		"tree-node count floor before gc may trigger" },
@@ -376,6 +404,8 @@ result<void> bind_core_options(options_repository& repo) {
 		ltl_self_check_steps_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-compositional", ltl_compositional_param,
 		hook));
+	TAU_TRY_VOID(repo.bind("overflow-warnings", overflow_warnings_param,
+		hook));
 	TAU_TRY_VOID(repo.bind("ltl-data-fixpoint-rounds",
 		ltl_data_fixpoint_rounds_param,
 		capped_count_codec{ ltl_data_fixpoint_rounds_hard, true },
@@ -415,10 +445,23 @@ result<void> bind_core_options(options_repository& repo) {
 		word_set_codec{ "ltl-decompose", { "yes", "no" } }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-minimize-strategy",
 		ltl_minimize_strategy_param, hook));
+	TAU_TRY_VOID(repo.bind("ltl-verify-strategy",
+		ltl_verify_strategy_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-strategy-max-states",
 		ltl_strategy_max_states_param, hook));
+	TAU_TRY_VOID(repo.bind("ltl-fixed-step-split-max-bits",
+		ltl_fixed_step_split_max_bits_param, hook));
+	TAU_TRY_VOID(repo.bind("ltl-max-game-aps", ltl_max_game_aps_param,
+		hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
 		word_set_codec{ "ltl-semantics", { "infinite", "finite" } },
+		hook));
+	TAU_TRY_VOID(repo.bind("ltl-parameters", ltl_parameters_param,
+		word_set_codec{ "ltl-parameters", { "existential", "universal" } },
+		hook));
+	TAU_TRY_VOID(repo.bind("ltl-propositions", ltl_propositions_param,
+		word_set_codec{ "ltl-propositions",
+			{ "atoms", "subformulas", "hybrid" } },
 		hook));
 	TAU_TRY_VOID(repo.bind("gc-min-size", interp::gc_min_size, hook));
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,

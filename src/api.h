@@ -18,9 +18,6 @@
  */
 
 // TODO (LOW) add non string api for execution?
-// TODO (HIGH) tests for the htref surface (the tref/string surfaces are
-//             covered by tests/api)
-// TODO (HIGH) decide which parsing get_* methods or other methods will go private if any
 // TODO (MEDIUM) parsing with `bool simplify = true` argument
 
 #ifndef __IDNI__TAU__API_H__
@@ -345,7 +342,7 @@ struct api {
 	static void set_max_constant_size(size_t n);
 	/**
 	 * @brief Wall-clock cap in seconds on each external Spot call
-	 * (`ltlsynt`, `autfilt`, `ltlfilt`; `ltl_timeout_sec_param`); 0 disables
+	 * (`ltlsynt`, `autfilt`, `ltlfilt`, `ltl2tgba`; `ltl_timeout_sec_param`); 0 disables
 	 * the watchdog,
 	 * a negative value restores the default 60. Values above one day
 	 * (86400) clamp.
@@ -358,6 +355,29 @@ struct api {
 	 * as `auto`.
 	 */
 	static void set_ltl_algorithm(const std::string& alg);
+	/**
+	 * @brief Choose how the uninterpreted constants of a program-set
+	 * expression are read (`ltl_parameters_param`, option
+	 * `ltl-parameters`): `"existential"`, the default, lets the program
+	 * choose each value once, before the first input; `"universal"` asks
+	 * the expression to be nonempty for every value, which the program
+	 * may read. See program_set.h.
+	 * @param reading `"existential"` or `"universal"`.
+	 * @return An error for any other word, which leaves the reading as
+	 * it was.
+	 */
+	static result<void> set_ltl_parameters(const std::string& reading);
+	/**
+	 * @brief Choose what one proposition of an LTL skeleton stands for
+	 * (`ltl_propositions_param`, option `ltl-propositions`): `"atoms"`, one
+	 * comparison over a stream; `"subformulas"`, one data subformula, a
+	 * largest subformula without a temporal operator; `"hybrid"`, the
+	 * default, a data subformula none of whose comparisons, or their
+	 * negations, another proposition holds, and its comparisons otherwise.
+	 * @param mode `"atoms"`, `"subformulas"` or `"hybrid"`.
+	 * @return An error for any other word, which leaves the mode as it was.
+	 */
+	static result<void> set_ltl_propositions(const std::string& mode);
 	/**
 	 * @brief Free-variable cap of the omcat quantifier-elimination fast
 	 * path (`ltl_qe_max_vars_param`); values above 2 re-enable a fast path
@@ -407,6 +427,19 @@ struct api {
 	 * still above it answers UNKNOWN. Default 0 = no bound.
 	 */
 	static void set_ltl_strategy_max_states(size_t n);
+	/**
+	 * @brief Widest bitvector whose later fixed step, compared with step t
+	 * in a formula with since or trigger, is split into its values
+	 * (`ltl_fixed_step_split_max_bits_param`); a wider one answers
+	 * UNKNOWN. Default 2, 0 = never split, read as at most 16.
+	 */
+	static void set_ltl_fixed_step_split_max_bits(size_t n);
+	/**
+	 * @brief Most atomic propositions of the product game of Algorithm D
+	 * (`ltl_max_game_aps_param`); a larger game answers UNKNOWN.
+	 * Default 30, which is also the most; 0 reads 30.
+	 */
+	static void set_ltl_max_game_aps(size_t n);
 	/**
 	 * @brief Cap on the strategy paths the multi-step window oracle
 	 * examines per check (`ltl_window_max_paths_param`); a hit cap yields
@@ -502,6 +535,12 @@ struct api {
 	 * (`ltl_minimize_strategy_param`); OFF by default.
 	 */
 	static void set_ltl_minimize_strategy(bool on);
+	/**
+	 * @brief Check each strategy ltlsynt returns against its formula and
+	 * ask its other constructions when it does not satisfy it
+	 * (`ltl_verify_strategy_param`); OFF by default.
+	 */
+	static void set_ltl_verify_strategy(bool on);
 	/**
 	 * @brief Propagate the constants a step formula determines before its
 	 * paths are enumerated (`interpreter::definitional_propagation`); ON
@@ -600,6 +639,12 @@ struct api {
 	/// The effective omcat synthesis algorithm (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
+	/// The reading of the parameters of a program-set expression in
+	/// force: `"existential"` (default) or `"universal"`.
+	static std::string get_ltl_parameters();
+	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
+	/// `"subformulas"` or `"hybrid"` (default).
+	static std::string get_ltl_propositions();
 	/// The effective free-variable cap of the omcat QE fast path
 	/// (default 2, 0 = off).
 	static size_t get_ltl_qe_max_vars();
@@ -620,6 +665,10 @@ struct api {
 	static size_t get_ltl_self_check_steps();
 	/// The bound on the states of a strategy (default 0 = no bound).
 	static size_t get_ltl_strategy_max_states();
+	/// The widest bitvector a fixed step is split for (default 2).
+	static size_t get_ltl_fixed_step_split_max_bits();
+	/// The most atomic propositions of an Algorithm D game (default 30).
+	static size_t get_ltl_max_game_aps();
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_window_max_paths();
@@ -1120,12 +1169,50 @@ struct api {
 	/// @copydoc program_set_realizable(tref)
 	static result<bool> program_set_realizable(
 		const program_set_expr<node>& expr);
+	/**
+	 * @brief program_set_realizable with the parameters in @p values
+	 * fixed to them (program_set_with_values): the fixed reading. A
+	 * parameter without a value keeps the reading of `ltl-parameters`.
+	 * @param term A `bf` of type tau, built with the hooks off.
+	 * @param values The value of each fixed parameter, keyed by its
+	 * constant (program_set_parameter::constant, or the `bf` that
+	 * `build_bf_uconst` builds for the name and type).
+	 * @return `true` iff the set has a program under those values, or an
+	 * error when the expression is refused or the verdict could not be
+	 * obtained.
+	 */
+	static result<bool> program_set_realizable(tref term,
+		const subtree_map<node, tref>& values);
+	/// @copydoc program_set_realizable(tref, const subtree_map<node, tref>&)
+	static result<bool> program_set_realizable(
+		const program_set_expr<node>& expr,
+		const subtree_map<node, tref>& values);
 
 	/// Check if a specification is unrealizable.  Equivalent to
 	/// negating realizable(spec).
 	static result<bool> unrealizable(const std::string& spec);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(tref spec);
+
+	/// Append to @p r, the result of a realizability check of @p spec,
+	/// one warning per operation without an exact value that a run of
+	/// @p spec reaches: a division or remainder by 0, and under bv
+	/// widening a subtraction below 0 or a shift by a variable amount that
+	/// pushes bits out. A run reaches it when some trace of @p spec has a
+	/// step where the case holds and the atom the operation stands in is
+	/// true, so the atom reads the value Tau gives the operation there; a
+	/// guarded operation (`i2 != 0 && o1 = i1 / i2 || ...`) does not warn.
+	/// For a realizable @p spec the warning says whether a controller can
+	/// avoid the case. Off with `overflow-warnings`; at most
+	/// overflow_warnings_max operations are checked. The REPL's
+	/// `realizable` and `unrealizable` and the string API call it.
+	static void add_overflow_warnings(tref spec, result<bool>& r);
+	/// Append to @p r, the result of a satisfiability check of @p spec, a
+	/// hint when the verdict is false and @p spec holds a `sometimes` or a
+	/// negated `always` whose body reads an input: either asks for every
+	/// input sequence, and the programs with some input sequence reaching
+	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
+	static void add_sometimes_input_hint(tref spec, result<bool>& r);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
 
@@ -1306,6 +1393,14 @@ struct api {
 	static result<std::map<stream_at, std::string>> step(
 		interpreter<node>& i);
 
+	/// step(i), reading its inputs from the remapped streams as step(i)
+	/// does, but never pausing: the outputs are always returned, as by
+	/// step(i, inputs, false). For a caller that runs its own loop, such
+	/// as a binding; a separate name, since an overload step(i, bool)
+	/// would take over a call step(i, {}).
+	static result<std::map<stream_at, std::string>> step_noninteractive(
+		interpreter<node>& i);
+
 	/**
 	 * @brief Return @p i's current specification, serialized.
 	 *
@@ -1409,6 +1504,10 @@ private:
 		result<std::map<stream_at, std::string>>&& r,
 		result<typename interpreter<node>::step_result>&& stepped,
 		bool pause);
+	/// The body of step(i) and step_noninteractive(i): a step whose
+	/// inputs come from the remapped streams; @p pause as finish_step's.
+	static result<std::map<stream_at, std::string>> step_from_streams(
+		interpreter<node>& i, bool pause);
 	/// get_spec(), with @p as_written choosing get_spec_as_written().
 	static result<tref> get_spec(const std::string& spec, bool as_written);
 	/// get_formula_or_term() without the construction hooks, for the
@@ -1430,5 +1529,6 @@ private:
 #include "api.tmpl.h"
 #include "api.tmpl.htref.h"
 #include "api.tmpl.string.h"
+#include "api.tmpl.overflow.h"
 
 #endif // __IDNI__TAU__API_H__

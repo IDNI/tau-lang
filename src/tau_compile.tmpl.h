@@ -505,9 +505,10 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 			  << s.ba_type << ");\n";
 	}
 	for (auto& s : d.output_streams) {
-		// The warm-up of a clause (pin_written_warm_ups) is solved like
-		// any output but never printed, so it gets no console label.
-		if (s.name == "o__warmup")
+		// The warm-up of a clause (pin_written_warm_ups) and the hidden
+		// streams of a program-set expression (program_set.h) are solved
+		// like any output but never printed, so they get no console label.
+		if (s.name == "o__warmup" || is_program_set_stream(s.name))
 			f << "\tctx.add_output(\"" << s.name << "\", "
 			  << s.ba_type << ", make_shared<vector_output_stream>());\n";
 		else if (s.bind == stream_desc::binding::file)
@@ -629,12 +630,24 @@ inline std::string box_platform(const std::filesystem::path& sdk_dir) {
 	return line;
 }
 
-// The package that carries a platform's box: the native box is `tau-sdk`, a
-// cross one `tau-sdk-windows-x86_64-mingw`, `tau-sdk-wasm32-emscripten` or
-// `tau-sdk-linux-arm64`, named by the store target.
+// The package that carries a platform's box: the native box is `tau-sdk`
+// (`tau-sdk-gcc` for the gcc family), a cross one
+// `tau-sdk-windows-x86_64-mingw`, `tau-sdk-wasm32-emscripten` or
+// `tau-sdk-linux-arm64`, named by the store target. With no platform named,
+// the box is the one of the family that built this tau.
 inline std::string sdk_package_suffix(const std::string& platform) {
+	if (platform.empty()) {
+#if defined(__linux__) && defined(__GNUC__) && !defined(__clang__)
+		return "-gcc";
+#else
+		return {};
+#endif
+	}
 	// A native MSVC box needs no suffix, on x86_64 and on arm64 alike.
 	if (platform.find("-msvc") != std::string::npos) return {};
+	if (platform.size() >= 4
+		&& platform.compare(platform.size() - 4, 4, "-gcc") == 0)
+		return "-gcc";
 	if (platform.size() >= 4
 		&& platform.compare(platform.size() - 4, 4, "-w64") == 0)
 		return "-windows-x86_64-mingw";
@@ -786,7 +799,9 @@ inline result<std::string> resolve_sdk_dir(const std::string& platform,
 			: platform) + "; install tau-sdk"
 		+ compile_detail::sdk_package_suffix(platform)
 		+ " or build it with ./dev preset "
-		+ (platform.empty() ? std::string("release") : platform));
+		+ (platform.empty()
+			? "release" + compile_detail::sdk_package_suffix(platform)
+			: platform));
 #endif
 }
 
@@ -1022,7 +1037,7 @@ result<codegen_result> compile_spec(
 	// 2. Build through the SDK's cmake script, which writes its logs into the
 	// artifact dir and prints the failing stage. Without --preset the build is
 	// native: the SDK of the running tau, found by the path of its binary, and
-	// cmake's own compiler. With --preset the name maps to a platform whose
+	// the compiler that built it. With --preset the name maps to a platform whose
 	// SDK box and toolchain build the artifact.
 	std::string dest = out_exe.empty()
 		? (stdfs::path(gen.exe_path) / "program").string()

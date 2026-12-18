@@ -103,6 +103,22 @@ inline size_t ltl_self_check_steps_param = 64;
 inline bool ltl_compositional_param = false;
 
 /**
+ * @brief Warn after a realizability check where a run of the specification
+ * reaches an operation without an exact value: a division or remainder by
+ * 0, and under bv widening a subtraction below 0 or a shift by a variable
+ * amount that pushes bits out (api::add_overflow_warnings, README
+ * "Overflow warnings").
+ *
+ * Runtime parameter by policy (`--overflow-warnings`, REPL
+ * `set overflow-warnings`). On by default.
+ */
+inline bool overflow_warnings_param = true;
+
+/// The most operations of one specification the overflow warnings check;
+/// each costs a satisfiability and a realizability question.
+inline constexpr size_t overflow_warnings_max = 8;
+
+/**
  * @brief Cap on the strategy paths the window oracle examines per check
  * (`window_infeasible_paths`); a hit cap yields UNKNOWN, never a verdict.
  *
@@ -200,11 +216,16 @@ inline size_t compile_max_table_edges = 400;
 inline size_t compile_build_timeout = 3600;
 
 /**
- * @brief Hard bound on the atomic propositions of a synthesis game whose
- * assignments are enumerated as `1 << n`: a signed shift is undefined at
- * 31 and the enumeration is hopeless long before. Not tunable.
+ * @brief Most atomic propositions of the product game of Algorithm D
+ * (`ltl-alg D` and the qlt semantic revision), whose assignments are
+ * enumerated as `1 << n`; a larger game answers UNKNOWN.
+ *
+ * Runtime parameter by policy (`--ltl-max-game-aps`, REPL
+ * `set ltl-max-game-aps`, `api::set_ltl_max_game_aps`). Default 30, which
+ * is also the most: a signed shift is undefined at 31, and 0 reads 30.
+ * Read through @ref ltl_max_game_aps.
  */
-inline constexpr int ltl_max_game_aps = 30;
+inline size_t ltl_max_game_aps_param = 30;
 
 /**
  * @brief Wall-clock cap, in seconds, on each external Spot call
@@ -277,6 +298,15 @@ inline std::string ltl_decompose_param;
 /// ltlsynt returns (minimize_strategy) before tau reads it.
 inline bool ltl_minimize_strategy_param = false;
 
+/// `ltl-verify-strategy`: check each strategy ltlsynt returns against the
+/// formula it was asked (strategy_satisfies). One that does not satisfy it
+/// is asked again with the other constructions of ltlsynt, and when none
+/// does the answer is UNKNOWN. OFF by default: the check starts three more
+/// tools per strategy. Turn it on where a wrong strategy is not acceptable:
+/// for some formulas Spot 2.16 answers REALIZABLE with a strategy of its
+/// default construction that does not satisfy the formula.
+inline bool ltl_verify_strategy_param = false;
+
 /**
  * @brief Most states a strategy of ltlsynt may keep, after the
  * minimisation of `ltl-minimize-strategy`.
@@ -289,10 +319,41 @@ inline bool ltl_minimize_strategy_param = false;
  */
 inline size_t ltl_strategy_max_states_param = 0;
 
+/**
+ * @brief Widest bitvector whose later fixed step, compared with step t in a
+ * formula with since or trigger, is split into its values.
+ *
+ * Such a comparison c(x[k]) becomes OR_v (x[k] = v && c(v)), one case per
+ * value, so each bit doubles the cases. A wider one would need a forward
+ * reference, which a clause with since or trigger refuses, and answers
+ * UNKNOWN. Runtime parameter by policy (`--ltl-fixed-step-split-max-bits`,
+ * REPL `set ltl-fixed-step-split-max-bits`,
+ * `api::set_ltl_fixed_step_split_max_bits`); 0 = never split. Default 2:
+ * ltlsynt does not finish the game of a 3-bit split in minutes.
+ * Read through @ref ltl_fixed_step_split_max_bits.
+ */
+inline size_t ltl_fixed_step_split_max_bits_param = 2;
+
 /// `ltl-semantics`: `infinite` (or empty) reads a temporal formula over
 /// infinite traces, `finite` over the finite traces of LTLf, whose end the
 /// system chooses. Read through @ref ltl_finite_semantics.
 inline std::string ltl_semantics_param = "infinite";
+
+/// `ltl-parameters`: how the uninterpreted constants of a program-set
+/// expression are read (program_set.h). `existential` lets the program
+/// choose each value once, before the first input; `universal` asks the
+/// expression to be nonempty for every value, which the program may read.
+/// Read through @ref ltl_universal_parameters.
+inline std::string ltl_parameters_param = "existential";
+
+/// `ltl-propositions`: what one proposition of the LTL skeleton stands for.
+/// `atoms` gives each comparison over a stream its own proposition;
+/// `subformulas` gives one to each data subformula, a largest subformula
+/// without a temporal operator; `hybrid` gives one to a data subformula
+/// none of whose comparisons, or their negations, another proposition
+/// holds, and splits the others into their comparisons. Read
+/// through @ref ltl_subformula_propositions and @ref ltl_hybrid_propositions.
+inline std::string ltl_propositions_param = "hybrid";
 
 /// `phi-delta-crosscheck`: compare the closed form of Φ_Δ against the
 /// solver on matching shapes. It changes logging only, never a verdict.
@@ -381,8 +442,38 @@ inline size_t ltl_strategy_max_states() {
 	return ltl_strategy_max_states_param;
 }
 
+/// The most atomic propositions of an Algorithm D product game, 1 to 30.
+inline int ltl_max_game_aps() {
+	const size_t n = ltl_max_game_aps_param;
+	return n == 0 || n > 30 ? 30 : (int) n;
+}
+
+/// The widest bitvector a fixed step is split for, at most 16 bits.
+inline size_t ltl_fixed_step_split_max_bits() {
+	return std::min<size_t>(ltl_fixed_step_split_max_bits_param, 16);
+}
+
 /// True when `ltl-semantics` asks for the finite traces of LTLf.
 inline bool ltl_finite_semantics() { return ltl_semantics_param == "finite"; }
+
+/// True when `ltl-parameters` asks for the universal reading of the
+/// parameters of a program-set expression.
+inline bool ltl_universal_parameters() {
+	return ltl_parameters_param == "universal";
+}
+
+/// True when `ltl-propositions` gives a data subformula one proposition:
+/// `subformulas` or `hybrid`.
+inline bool ltl_subformula_propositions() {
+	return ltl_propositions_param == "subformulas"
+		|| ltl_propositions_param == "hybrid";
+}
+
+/// True when `ltl-propositions` keeps a data subformula whole only when no
+/// other proposition holds one of its comparisons or their negations.
+inline bool ltl_hybrid_propositions() {
+	return ltl_propositions_param == "hybrid";
+}
 
 /// The LTL decisions running on this thread, each one an ltl_semantics_scope.
 inline thread_local size_t ltl_decision_depth = 0;
@@ -505,6 +596,14 @@ inline thread_local size_t ltl_verdict_scope_depth = 0;
 inline thread_local bool ltl_past_testers_by_environment = false;
 
 /**
+ * @brief Whether is_ltl_aba_realizable removes the past operators over
+ * future operands that rewrite_past_over_future can, before the two
+ * bounds. Off, the testers decide them; the oracle tests of the identities
+ * read the original formula that way.
+ */
+inline thread_local bool ltl_past_over_future_rewrite = true;
+
+/**
  * @brief Set when the last data game ran past `ltl-timeout`. The checks that
  * would follow it read the same steps with no bound, so the decision stops.
  */
@@ -621,6 +720,16 @@ inline thread_local bool ltl_skeleton_without_warm_up = false;
  * part is not split again.
  */
 inline thread_local bool ltl_compositional_part = false;
+
+/// A formula reading more than this many stream positions has its verdict
+/// decided part by part where it splits, also without `ltl-compositional`:
+/// one game over all of them grows exponentially with the parts.
+inline constexpr size_t ltl_split_verdict_above = 8;
+
+/// Set when a verdict was reached part by part without `ltl-compositional`,
+/// and while the run that checks it plays the parts.
+inline thread_local bool ltl_verdict_was_split = false;
+inline thread_local bool ltl_run_by_parts = false;
 
 } // namespace idni::tau_lang
 

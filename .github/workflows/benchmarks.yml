@@ -1,21 +1,23 @@
 name: Benchmarks
 
-# Every push to devel or main measures the time and the peak memory of every
+# Every push to devel measures the time and the peak memory of every
 # test of the Linux release suite and of the tau-testnet suite, and of the
 # tau-overload benchmarks (tests/benchmark/testnet), compares each record with
 # the last records of its series and stores it on the
 # benchmarks-data branch, which the dashboard at docs/benchmarks reads. The
 # test workflows are not touched: this one runs beside them on the same
-# commit and takes their wheel; on main, where Test Release fires on no push,
-# the testnet job dispatches the Test Release run it takes the wheel from.
-# A manual run measures the commit it names, which may lie behind the head
-# of its branch: its record takes the place of the commit in the series,
-# which are ordered by commit date, and replaces an earlier record of it. A
+# commit and takes their wheel. A push to main measures nothing; a manual
+# run measures the commit, branch or tag it names, main included, and when
+# Test Release has no run of that commit the testnet job dispatches the one
+# it takes the wheel from. The commit of a manual run may lie behind the
+# head of its branch: its record takes the place of the commit in the
+# series, which are ordered by commit date, and replaces an earlier record
+# of it. A
 # commit before the measuring build (24b497ff) gets it as a patch
 # (scripts/ci/measuring-backport.patch), as far back as the patch applies.
 on:
   push:
-    branches: [ "devel", "main" ]
+    branches: [ "devel" ]
   workflow_dispatch:
     inputs:
       commit:
@@ -35,9 +37,24 @@ on:
         type: choice
         options: [ "all", "tau-overload" ]
         default: "all"
+      title:
+        description: >-
+          Run name (default: the workflow name and the first line of the
+          commit message).
+        required: false
+        type: string
+        default: ""
+      launcher:
+        description: The run that started this one to name it (set by the workflow).
+        required: false
+        type: string
+        default: ""
 
-# A manual run is named after the commit it measures.
-run-name: ${{ inputs.commit && format('{0} on {1}', github.workflow, inputs.commit) || '' }}
+# Every run is named "<workflow>: <commit message>". A push run reads the
+# message from its event, whole: an expression cannot cut it at the first
+# line. A manual or scheduled run starts again with the first line of its
+# commit as its title (scripts/ci/name-run.sh).
+run-name: "${{ github.event_name == 'workflow_dispatch' && (inputs.title || format('{0}: naming the run', github.workflow)) || github.event_name == 'schedule' && format('{0}: nightly', github.workflow) || format('{0}: {1}', github.workflow, github.event.head_commit.message || github.ref_name) }}"
 
 permissions:
   contents: read
@@ -66,7 +83,10 @@ jobs:
   target:
     name: Benchmarks · target
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
       commit_date: ${{ steps.resolve.outputs.commit_date }}
@@ -77,6 +97,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Name the run after its commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW: ${{ github.workflow }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          EVENT: ${{ github.event_name }}
+          TITLE: ${{ inputs.title }}
+          LAUNCHER: ${{ inputs.launcher }}
+        run: |
+          scripts/ci/name-run.sh name "${{ inputs.commit || github.sha }}" "${{ github.ref_name }}" \
+          -f "commit=${{ inputs.commit }}" -f "suites=${{ inputs.suites }}"
 
       - name: Resolve the commit, its branch and its date
         id: resolve
@@ -114,15 +148,17 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "measuring ${sha} of ${branch} (${commit_date}) into the series${suffix:- of the branch}; measuring build backported: ${backport}"
 
-  # The release suite of the default pack, measured, in the Docker stages of
-  # Test Release. The store packages and most of the compile come from the
-  # caches that workflow fills for the same commit.
+  # The release suite of the default pack, measured: on a push, the records
+  # of the Test Release run of the commit; by hand, in the Docker stages of
+  # Test Release, with the store packages and the compiler cache that
+  # workflow fills.
   linux:
     name: Linux x86_64 · measured tests
     needs: target
     if: inputs.suites != 'tau-overload'
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    # A push waits up to 210 minutes for the records of Test Release.
+    timeout-minutes: 240
     env:
       # ubuntu-24.04 runners are 4-core
       BUILD_JOBS: 4
@@ -155,8 +191,39 @@ jobs:
           cp tooling/scripts/test-with-tau-testnet.sh scripts/test-with-tau-testnet.sh
           git status --short
 
+      # A push to devel measured its suite in the default Linux job of the
+      # Test Release run of the commit, which uploads the records; a manual
+      # run builds and measures here.
+      - name: Wait for the test records of the Test Release run
+        id: records
+        if: github.event_name == 'push'
+        timeout-minutes: 215
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: tooling/scripts/ci/wait-test-release-artifact.sh "${{ needs.target.outputs.sha }}" tau-test-results 210
+
+      - name: Download the test records
+        if: steps.records.outputs.run_id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: tau-test-results
+          path: build/test-results
+          run-id: ${{ steps.records.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      # The exported ctest status is the step's status, so a red suite fails
+      # here as in Test Release, with the measurements kept.
+      - name: Read the ctest status of the Test Release run
+        if: steps.records.outputs.run_id != ''
+        run: |
+          status="$(cat build/test-results/ctest-status)"
+          echo "ctest exit status: ${status}"
+          exit "${status}"
+
       # A full producer build log passes the BuildKit step log limits.
       - uses: docker/setup-buildx-action@v4
+        if: github.event_name != 'push'
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -165,26 +232,29 @@ jobs:
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
       - uses: crazy-max/ghaction-github-runtime@v4
+        if: github.event_name != 'push'
 
-      # The ccache of the Test Release default build of the same branch is
-      # the best start; this workflow keeps its own key after that.
+      - name: Install oras for the compiler cache
+        if: github.event_name != 'push'
+        run: ./dev dep-oras
+
+      - name: Log in to the registry
+        if: github.event_name != 'push'
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The build compiles what the Test Release default build compiles, so it
+      # reads that job's cache from the registry and writes none. The scripts
+      # come from the workflow's commit: the measured one may predate them.
       - name: Restore ccache
-        uses: actions/cache@v6
-        with:
-          path: ccache
-          key: ccache-benchmarks-linux-${{ needs.target.outputs.sha }}
-          restore-keys: |
-            ccache-benchmarks-linux-
-            ccache-linux-default-
-
-      - name: Load ccache into the build mount
-        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-        with:
-          cache-map: '{"ccache": "/root/.ccache"}'
+        if: github.event_name != 'push'
+        run: |
+          tooling/scripts/ci/ccache-remote.sh pull linux-default ccache
+          tooling/scripts/ci/ccache-buildkit.sh inject ccache
 
       # The exported ctest status is the step's status, so a red suite fails
       # here as in Test Release, with the measurements kept.
       - name: Build and run the measured tests
+        if: github.event_name != 'push'
         run: |
           ./dev docker build-release-measured \
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
@@ -196,6 +266,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAU_TEST_RESULTS_DIR: build/test-results
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
 
       - name: Collect the record
         if: ${{ !cancelled() && hashFiles('build/test-results/junit.xml') != '' }}
@@ -270,22 +344,19 @@ jobs:
       # does not expose to run: steps
       - uses: crazy-max/ghaction-github-runtime@v4
 
-      # The tree is the one the Linux job compiles, so its ccache is the best
-      # start; this job keeps its own key after that.
-      - name: Restore ccache
-        uses: actions/cache@v6
-        with:
-          path: ccache
-          key: ccache-benchmarks-overload-${{ needs.target.outputs.sha }}
-          restore-keys: |
-            ccache-benchmarks-overload-
-            ccache-benchmarks-linux-
-            ccache-linux-default-
+      - name: Install oras for the compiler cache
+        run: ./dev dep-oras
 
-      - name: Load ccache into the build mount
-        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
-        with:
-          cache-map: '{"ccache": "/root/.ccache"}'
+      - name: Log in to the registry
+        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+
+      # The build compiles what the Test Release default build compiles, so it
+      # reads that job's cache from the registry and writes none. The scripts
+      # come from the workflow's commit: the measured one may predate them.
+      - name: Restore ccache
+        run: |
+          tooling/scripts/ci/ccache-remote.sh pull linux-default ccache
+          tooling/scripts/ci/ccache-buildkit.sh inject ccache
 
       # The scripts come from the workflow's commit and their stage is
       # appended to the Dockerfile of the measured one, so an older commit is
@@ -302,6 +373,10 @@ jobs:
             --cache-from type=gha,scope=tau-base
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
 
       - name: Collect the tau-overload record
         if: ${{ !cancelled() && hashFiles('build/overload-results/overload.json') != '' }}
@@ -347,6 +422,13 @@ jobs:
       SERIES: testnet
       SERIES_SUFFIX: ${{ needs.target.outputs.suffix }}
     steps:
+      # The scripts of the workflow's own commit, which may be newer than the
+      # measured one.
+      - uses: actions/checkout@v7
+        with:
+          path: tooling
+          sparse-checkout: scripts/ci
+
       - name: Wait for the tau wheel of the Test Release run
         id: wheel
         timeout-minutes: 215
@@ -366,7 +448,7 @@ jobs:
               # a push run has the commit as head, a manual run names it in its title
               run_id="$(gh run list --repo "$REPO" --workflow test-release.yml --limit 100 \
                 --json databaseId,headSha,displayTitle,createdAt \
-                --jq "[.[] | select(.headSha == \"${SHA}\"
+                --jq "[.[] | select((.displayTitle | test(\": (naming the run|nightly)\$\")) | not) | select(.headSha == \"${SHA}\"
                     or ((.displayTitle | test(\" on [0-9a-f]{7,40}\$\"))
                         and ((.displayTitle | sub(\".* on \"; \"\")) as \$t | \"${SHA}\" | startswith(\$t))))]
                   | sort_by(.createdAt) | reverse | .[0].databaseId // empty")"
@@ -376,9 +458,9 @@ jobs:
               dispatched=1
               head="$(gh api "repos/${REPO}/branches/${BRANCH}" --jq .commit.sha 2>/dev/null || true)"
               if [ "$head" = "$SHA" ]; then
-                gh workflow run test-release.yml --repo "$REPO" --ref "$BRANCH"
+                tooling/scripts/ci/name-run.sh dispatch test-release.yml "$SHA" "$BRANCH"
                 echo "No Test Release run of ${SHA}: dispatched one on ${BRANCH}"
-              elif [ -n "$head" ] && gh workflow run test-release.yml --repo "$REPO" --ref "$BRANCH" -f "commit=${SHA}"; then
+              elif [ -n "$head" ] && tooling/scripts/ci/name-run.sh dispatch test-release.yml "$SHA" "$BRANCH" -f "commit=${SHA}"; then
                 echo "No Test Release run of ${SHA}: dispatched one on ${BRANCH} naming the commit"
               else
                 echo "::notice::No Test Release run of ${SHA}, and none can be dispatched (${BRANCH} is no branch), so the testnet series skips this commit."
@@ -483,6 +565,10 @@ jobs:
           TAU_WHEEL_DIR: tau-wheel
           TAU_TESTNET_RESULTS_DIR: build/testnet-results
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
       - name: Collect the record
         if: ${{ !cancelled() && hashFiles('build/testnet-results/junit.xml') != '' }}
         run: |
@@ -534,6 +620,10 @@ jobs:
           pattern: benchmark-*
           path: records
           merge-multiple: true
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
 
       - name: Test the benchmark scripts
         run: |

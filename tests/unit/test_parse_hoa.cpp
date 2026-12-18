@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <sstream>
 
 using namespace idni::tau_lang;
 
@@ -294,6 +295,166 @@ TEST_SUITE("ltlsynt verification note") {
 	}
 }
 
+// ── a strategy is checked against its formula ──────────────────────────────
+
+TEST_SUITE("ltlsynt strategy check") {
+
+	using v = std::vector<std::string>;
+
+	TEST_CASE("[CHECK-01] the formulas a strategy must not satisfy") {
+		auto of = [](const std::string& lbt) {
+			return violation_formulas(lbt_tokens(lbt));
+		};
+		// a conjunction gives one formula per conjunct, in order
+		CHECK(of("& \"a\" & \"b\" p0")
+			== v{ "! \"a\"", "! \"b\"", "! p0" });
+		// a G over a conjunction gives a G per conjunct
+		CHECK(of("G & \"a\" G \"b\"\n")
+			== v{ "! G \"a\"", "! G G \"b\"" });
+		// the assumptions of the leading implications stay
+		CHECK(of("i \"x\" i \"y\" & \"a\" \"b\"")
+			== v{ "& \"x\" & \"y\" ! \"a\"",
+				"& \"x\" & \"y\" ! \"b\"" });
+		// any other formula is one conjunct, an equal conjunct once
+		CHECK(of("| F G \"a b\" t") == v{ "! | F G \"a b\" t" });
+		CHECK(of("& \"a\" \"a\"") == v{ "! \"a\"" });
+		// no formula, two formulas, or an unknown token
+		CHECK_FALSE(of(""));
+		CHECK_FALSE(of("& \"a\""));
+		CHECK_FALSE(of("\"a\" \"b\""));
+		CHECK_FALSE(of("0 "));
+		CHECK_FALSE(of("\""));
+	}
+
+	TEST_CASE("[CHECK-02] the construction of the call goes first, then the others") {
+		CHECK(strategy_constructions("")
+			== v{ "", "acd", "ps", "ds", "sd", "lar.old" });
+		CHECK(strategy_constructions("lar")
+			== v{ "lar", "acd", "ps", "ds", "sd", "lar.old" });
+		CHECK(strategy_constructions("acd")
+			== v{ "acd", "ps", "ds", "sd", "lar.old", "lar" });
+		CHECK(strategy_constructions("lar.old")
+			== v{ "lar.old", "acd", "ps", "ds", "sd", "lar" });
+	}
+
+	TEST_CASE("[CHECK-03] a strategy that violates its formula is told apart" * doctest::skip(!ltlsynt_available())) {
+		const std::string any = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 1 \"a\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[t] 0\n--END--\n";
+		const std::string always = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 1 \"a\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[0] 0\n--END--\n";
+		auto holds = [](const std::string& f, const std::string& hoa) {
+			auto r = strategy_satisfies(f, hoa, 60);
+			REQUIRE(r.has_value());
+			return r.value();
+		};
+		CHECK(holds("G a", always));
+		CHECK_FALSE(holds("G a", any));
+		CHECK(holds("G (a | !a)", any));
+		CHECK(holds("GF a & FG a & G a", always));
+		CHECK_FALSE(holds("G a & FG !a", always));
+		CHECK(holds("G a -> G a", any));
+		CHECK_FALSE(strategy_satisfies("G a", "not an automaton", 60)
+			.has_value());
+	}
+
+	TEST_CASE("[CHECK-05] a strategy without an answer to an input is told apart" * doctest::skip(!ltlsynt_available())) {
+		// G(i <-> o): one state whose only transition is !i & !o. Every
+		// run it has satisfies the formula, and it has none for i.
+		const std::string partial = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"i\" \"o\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[!0&!1] 0\n--END--\n";
+		const std::string whole = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"i\" \"o\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[!0&!1] 0\n[0&1] 0\n--END--\n";
+		auto satisfies = strategy_satisfies("G (i <-> o)", partial, 60);
+		REQUIRE(satisfies.has_value());
+		CHECK(satisfies.value());
+		auto answers = strategy_answers_every_input(partial, { "o" }, 60);
+		REQUIRE(answers.has_value());
+		CHECK_FALSE(answers.value());
+		auto both = strategy_answers_every_input(whole, { "o" }, 60);
+		REQUIRE(both.has_value());
+		CHECK(both.value());
+		// an unreachable state does not count
+		const std::string unreachable = "HOA: v1\nStates: 2\nStart: 0\n"
+			"AP: 2 \"i\" \"o\"\nacc-name: all\nAcceptance: 0 t\n"
+			"--BODY--\nState: 0\n[!0&!1] 0\n[0&1] 0\nState: 1\n"
+			"[!0&!1] 1\n--END--\n";
+		auto reach = strategy_answers_every_input(unreachable, { "o" }, 60);
+		REQUIRE(reach.has_value());
+		CHECK(reach.value());
+	}
+
+	// For this formula the default construction of Spot 2.16 answers
+	// REALIZABLE with a strategy that keeps b false and leaves a and c
+	// free, whose run !a !b !c for ever violates it. Whatever a later Spot
+	// does with it, the check agrees with ltlsynt's own and synthesize
+	// returns a strategy that satisfies the formula.
+	TEST_CASE("[CHECK-04] a formula whose default strategy is wrong" * doctest::skip(!ltlsynt_available())) {
+		const std::string f = "((F G b | (G F c & F G !a)) | "
+			"G(F a & F !c)) & (b -> i)";
+		const v ins{ "i" }, outs{ "a", "b", "c" };
+		auto plain = synthesize(f, ins, outs, 60, {});
+		REQUIRE(plain.has_value());
+		REQUIRE(plain.value().realizable);
+		auto ok = strategy_satisfies(f, plain.value().hoa, 60);
+		REQUIRE(ok.has_value());
+		synthesis_options spot;
+		spot.verify = true;
+		CHECK(synthesize(f, ins, outs, 60, spot).has_value() == ok.value());
+		synthesis_options opts;
+		opts.check = true;
+		auto checked = synthesize(f, ins, outs, 60, opts);
+		REQUIRE(checked.has_value());
+		REQUIRE(checked.value().realizable);
+		auto again = strategy_satisfies(f, checked.value().hoa, 60);
+		REQUIRE(again.has_value());
+		CHECK(again.value());
+	}
+}
+
+// ── ltlsynt --ins= / --outs= within one command line ───────────────────────
+
+TEST_SUITE("ltlsynt proposition lists") {
+
+	auto names = [](size_t n, const std::string& prefix) {
+		std::vector<std::string> v;
+		for (size_t i = 0; i < n; ++i) v.push_back(prefix + std::to_string(i));
+		return v;
+	};
+
+	TEST_CASE("short lists both go") {
+		std::vector<std::string> argv;
+		REQUIRE(add_proposition_lists(argv, {"i0", "i1"}, {"o0"}).has_value());
+		CHECK(argv == std::vector<std::string>{ "--ins=i0,i1", "--outs=o0" });
+		argv.clear();
+		REQUIRE(add_proposition_lists(argv, {}, {"o0"}).has_value());
+		CHECK(argv == std::vector<std::string>{ "--outs=o0" });
+	}
+
+	TEST_CASE("only the shorter list goes when both do not fit") {
+		std::vector<std::string> argv;
+		const auto outs = names(ltlsynt_max_list_chars / 4, "o");
+		REQUIRE(add_proposition_lists(argv, {"i0"}, outs).has_value());
+		CHECK(argv == std::vector<std::string>{ "--ins=i0" });
+	}
+
+	TEST_CASE("a list that does not fit alone is an error before the spawn") {
+		std::vector<std::string> argv;
+		const auto ins = names(ltlsynt_max_list_chars / 4, "i");
+		const auto outs = names(ltlsynt_max_list_chars / 4, "o");
+		auto r = add_proposition_lists(argv, ins, outs);
+		REQUIRE(r.has_error());
+		CHECK(argv.empty());
+		std::ostringstream os;
+		os << r.report();
+		CHECK(os.str().find("too many propositions for ltlsynt")
+			!= std::string::npos);
+	}
+}
+
 // ── SY-RT2: spawn_capture contract ──────────────────────────────────────────
 //
 // The exit code and its meaning are decided inside spawn_capture itself and
@@ -337,6 +498,30 @@ TEST_SUITE("spawn_capture") {
 		CHECK(!r.has_value());
 		CHECK(report_has_code(r.report(), code::runtime_error));
 		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
+	}
+
+	// The caller joins the watchdog before it reaps the child, so a watchdog
+	// that only noticed the end of the child at its next poll would add up
+	// to a poll interval to every spawn. Compared with the same spawns
+	// without a watchdog, so a slow spawn on a loaded machine cancels out.
+	TEST_CASE("[SPAWN-08] the watchdog lets a fast child return at once" * doctest::skip(!can_spawn_subprocess())) {
+#ifdef _WIN32
+		const std::vector<std::string> cmd{"cmd", "/c", "exit", "0"};
+#else
+		const std::vector<std::string> cmd{"true"};
+#endif
+		constexpr int n = 30;
+		auto time_spawns = [&](int timeout_sec) {
+			auto t0 = std::chrono::steady_clock::now();
+			for (int i = 0; i < n; ++i)
+				REQUIRE(spawn_capture(cmd, timeout_sec).has_value());
+			return std::chrono::duration_cast<std::chrono::milliseconds>(
+				std::chrono::steady_clock::now() - t0).count();
+		};
+		const auto without = time_spawns(0);
+		const auto with = time_spawns(60);
+		// a 100 ms poll would add 1500 ms on average here
+		CHECK(with - without < 20 * n);
 	}
 
 	TEST_CASE("[SPAWN-02] a nonexistent binary is not_found") {
@@ -386,6 +571,18 @@ TEST_SUITE("spawn_capture") {
 		CHECK(!r.has_value());
 		CHECK(report_has_code(r.report(), code::invalid_argument));
 	}
+
+#ifdef __linux__
+	// Linux caps one argument at MAX_ARG_STRLEN, 131072 bytes
+	TEST_CASE("an argument too long to spawn names E2BIG" * doctest::skip(!can_spawn_subprocess())) {
+		auto r = spawn_capture({"true", std::string(200000, 'x')});
+		REQUIRE(r.has_error());
+		CHECK(report_has_code(r.report(), code::io_error));
+		std::ostringstream os;
+		os << r.report();
+		CHECK(os.str().find("E2BIG") != std::string::npos);
+	}
+#endif
 
 	TEST_CASE("[SPAWN-06] a signal death is a runtime_error" * doctest::skip(!can_spawn_subprocess())) {
 #ifdef _WIN32
