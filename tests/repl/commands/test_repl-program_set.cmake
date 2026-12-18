@@ -795,9 +795,12 @@ add_repl_test(program_set-intersection_equal_to_that_symmetric_difference
 # G and the second's does not. Compiled whole, the union's selector put the
 # atoms of both gates into one game, whose strategy the window oracle walked
 # path by path over three steps and more, past any time a case can give.
-set(_gate1 "{ { (always (o_ok[t]:bv[1] = 1 <-> (i_a[t]:bv[2] = 2 -> i_a[t-1]:bv[2] = 1))) && (always (o_ok[0]:bv[1] = 1 <-> i_a[0]:bv[2] != 2)) }:tau }")
-set(_gate2 "{ { (always (o_ok[t]:bv[1] = 1 <-> (i_a[t]:bv[2] = 2 -> (i_a[t-1]:bv[2] = 1 || i_a[t-2]:bv[2] = 1)))) && (always (o_ok[0]:bv[1] = 1 <-> i_a[0]:bv[2] != 2)) && (always (o_ok[1]:bv[1] = 1 <-> (i_a[1]:bv[2] = 2 -> i_a[0]:bv[2] = 1))) }:tau }")
-set(_no_two_disbursements "{ { always !((o_ok[t]:bv[1] = 1 && i_a[t]:bv[2] = 2) && (o_ok[t-1]:bv[1] = 1 && i_a[t-1]:bv[2] = 2)) }:tau }")
+# The actions are the numbers {1}:bv[2] and {2}:bv[2] (a bare 1 is all ones
+# and a bare 2 does not parse), and each statement starts at step 0, so the
+# reads back are guarded by [t > k] and steps 0 and 1 are fixed apart.
+set(_gate1 "{ { (always ([t > 0] -> (o_ok[t]:bv[1] = 1 <-> (i_a[t]:bv[2] = {2}:bv[2] -> i_a[t-1]:bv[2] = {1}:bv[2])))) && (always (o_ok[0]:bv[1] = 1 <-> i_a[0]:bv[2] != {2}:bv[2])) }:tau }")
+set(_gate2 "{ { (always ([t > 1] -> (o_ok[t]:bv[1] = 1 <-> (i_a[t]:bv[2] = {2}:bv[2] -> (i_a[t-1]:bv[2] = {1}:bv[2] || i_a[t-2]:bv[2] = {1}:bv[2]))))) && (always (o_ok[0]:bv[1] = 1 <-> i_a[0]:bv[2] != {2}:bv[2])) && (always (o_ok[1]:bv[1] = 1 <-> (i_a[1]:bv[2] = {2}:bv[2] -> i_a[0]:bv[2] = {1}:bv[2]))) }:tau }")
+set(_no_two_disbursements "{ { always ([t > 0] -> !((o_ok[t]:bv[1] = 1 && i_a[t]:bv[2] = {2}:bv[2]) && (o_ok[t-1]:bv[1] = 1 && i_a[t-1]:bv[2] = {2}:bv[2]))) }:tau }")
 set(_gates_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%[0-9]+: ")
 add_repl_test(program_set-union_of_two_gates_with_lookbacks_nonempty
 	"realizable (${_gate1} | ${_gate2}) & ${_no_two_disbursements}"

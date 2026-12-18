@@ -218,9 +218,12 @@ finite_read_test(since_with_later_fixed_step_infinite
 # guarded by a read of a hidden stream at the same step. When the scope
 # check refuses the formula, it names the comparison as written and never
 # the hidden stream, which the user cannot write. Either answer, the
-# refusal naming the comparison or the verdict, is right here.
+# refusal naming the comparison or the verdict, is right here. A debug
+# build prints the parse tree of the command, where the guard stands as
+# `var_name { "o__ltl_alive" }`: the name followed by a quote is that dump,
+# never a message.
 set(_alive_name_fail
-	"o__ltl_alive|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+	"o__ltl_alive[^\"]|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
 add_repl_test(ltl_finite_fixed_read-scope_refusal_names_fixed_read
 	"sat (F o1[t]:bv[1] = 1) || o2[3]:bv[1] = 1"
 	"value=o2\\[3\\]:bv\\[1\\] = 1\\)|%1: T"

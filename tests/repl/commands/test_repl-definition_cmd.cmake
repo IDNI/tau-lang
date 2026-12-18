@@ -536,21 +536,25 @@ add_repl_test(definitions-fixed_point_unrelated_cycle
 # sat and valid decide a fixed point call as normalize reads it. Their time
 # check writes the calls out with the hooks off; the enumeration there
 # refused the index of a step as no number (value=g[2-1](y)), and the
-# command gave no verdict while normalize gave y = 0.
+# command gave no verdict while normalize gave y = 0. The fail pattern
+# names the error text `calculate_fixed_point: ...`, colon right after the
+# name: a debug build prints the time of each call under the key
+# `calculate_fixed_points:`, which is no error.
+set(_fp_fail "calculate_fixed_point: |rror")
 set(_rec_or "g[n](x) := g[n-1](x) || x = 0. g[0](x) := F")
 add_repl_test(definitions-fixed_point_call_sat
 	"${_rec_or}. sat g(y)" "%[0-9]+: T[\r\n]"
-	FAIL_REGEX "calculate_fixed_point|rror" TIMEOUT 60)
+	FAIL_REGEX "${_fp_fail}" TIMEOUT 60)
 add_repl_test(definitions-fixed_point_call_valid_as_normalized
 	"${_rec_or}. valid g(y) <-> y = 0" "%[0-9]+: T[\r\n]"
-	FAIL_REGEX "calculate_fixed_point|rror" TIMEOUT 60)
+	FAIL_REGEX "${_fp_fail}" TIMEOUT 60)
 add_repl_test(definitions-fixed_point_fallback_call_sat
 	"f[0](x) := x = 0. f[n](x) := f[n-1](x). sat (f(y) fallback T) && z = 0"
-	"%[0-9]+: T[\r\n]" FAIL_REGEX "calculate_fixed_point|rror" TIMEOUT 60)
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "${_fp_fail}" TIMEOUT 60)
 # a term call: g alternates 0, 1, ..., and its last value is 1
 add_repl_test(definitions-fixed_point_term_call_valid
 	"g[0](x) := 0. g[n](x) := g[n-1](x)'. valid (g(y) fallback last) = 1"
-	"%[0-9]+: T[\r\n]" FAIL_REGEX "calculate_fixed_point|rror" TIMEOUT 60)
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "${_fp_fail}" TIMEOUT 60)
 
 # A decision reads a call at a constant index down to its base case, as
 # normalize does: the time check of the formula expands the calls with the
