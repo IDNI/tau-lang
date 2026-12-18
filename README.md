@@ -1016,11 +1016,14 @@ and a definition is read under the semantics of the command that calls it.
 A formula stored in the history keeps the reading of the line that stored
 it. A formula that calls a
 definition is read with the call expanded, so the clause and the
-definition move together. The result of a command that rewrites a
-formula, such as `normalize` or `dnf`, is the rewritten formula. In a
-specification read whole, such as a file or a string given to the API, a
-definition is read on its own, and one with such a clause is refused. A
-forward reference in the offsets of a recurrence relation is refused.
+definition move together; in a specification read whole, such as a file or
+a string given to the API, too, when one of its definitions reads ahead.
+There a clause of a formula that calls a definition is refused when, read
+with the definitions it calls, it reads ahead and has `S` or `T`, unless the
+formula is one `always` statement with no other temporal statement in it.
+The result of a command that rewrites a formula, such as `normalize` or `dnf`,
+is the rewritten formula. A forward reference in the offsets of a recurrence
+relation is refused.
 
 Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide
