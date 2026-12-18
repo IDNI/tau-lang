@@ -93,6 +93,11 @@ inline bool bv_quantifier_free_decision = true;
 /// quantifier-free; a test reads it to pin that a question took that path.
 inline size_t bv_quantifier_free_decisions = 0;
 
+/// Optional identity check on a single polynomial disequality.
+inline bool bv_polynomial_identities = false;
+inline size_t bv_identity_decisions = 0;
+extern bool bv_widening;
+
 /// Budget of `bv_formula_sat_status`'s BDD decision (cvc5_bitblast_sat):
 /// the nodes it may keep in use at once before it leaves the formula to
 /// cvc5; default 2^20; 0 leaves every formula to cvc5. The option
@@ -113,11 +118,6 @@ inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider
 /// values outgrows any useful budget. The option `bv-bitblast-max-width`.
 inline size_t bv_bitblast_max_width = 16;
-
-/// Optional identity check on a single polynomial disequality.
-inline bool bv_polynomial_identities = false;
-inline size_t bv_identity_decisions = 0;
-extern bool bv_widening;
 
 /// Wall-clock budget, in seconds, of one quantified cvc5 decision of
 /// `bv_formula_sat_status` or `solve_bv`: the query runs in a child process killed at the
