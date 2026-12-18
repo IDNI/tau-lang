@@ -625,12 +625,16 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	tau_spec<node> run_spec;
 	run_spec.add(written);
 	// The program can decide the specification again: its normalization
-	// trace, its strategy and its warnings are not the decision's.
+	// trace, its strategy and its warnings are not the decision's, nor is
+	// a counter-strategy an ltlsynt call of it finds on an abstraction
+	// (ltl-witness, `explain`): the verdict checked here is a T, which
+	// shows none.
 	fixpoint_trace_scope no_trace(false);
 	struct decision_output_scope {
 		bool saved = std::exchange(ltl_decision_output_on, false);
 		~decision_output_scope() { ltl_decision_output_on = saved; }
 	} quiet_decision;
+	ltl_witness_suppressed_scope quiet_witness(true);
 	// the run's report is the check's own business. A program that cannot
 	// be built is a check that cannot start, which proves nothing either:
 	// a stop before the first step.
@@ -1095,13 +1099,14 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 	// parts decided, ltl_self_check_finding). There is no verdict to give,
 	// and the user is asked to report it.
 	auto taken_from_sat = [&by_satisfiability] {
-		// asking may decide again: its trace and output are not the
-		// verdict's
+		// asking may decide again: its trace and output, a
+		// counter-strategy included, are not the verdict's
 		fixpoint_trace_scope no_trace(false);
 		struct decision_output_scope {
 			bool saved = std::exchange(ltl_decision_output_on, false);
 			~decision_output_scope() { ltl_decision_output_on = saved; }
 		} quiet_decision;
+		ltl_witness_suppressed_scope quiet_witness(true);
 		return by_satisfiability();
 	};
 	if (*found && (*found)->not_made && !(*found)->refuted
