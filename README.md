@@ -1247,8 +1247,9 @@ that statement from step 0, not from the start of the other operand's
 always part. A trace may end before a delayed start, so each such always
 part is written as a clause of its own, `(φ) W F`, which starts at its
 own lookback. Over infinite traces the operations do the same, and there
-`(φ) W F` is `always φ` from that lookback. So is each always statement of a complement, the negation
-of a `sometimes` statement: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` asks
+`(φ) W F` is `always φ` from that lookback. Each always statement of a
+complement, the negation of a `sometimes` statement, is a clause of its
+own in the same way: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` asks
 `o1[t] != 0` from step 0 and `o2[t-1] != 0` from step 1, and is disjoint
 from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
 `x = y`) is `(x & y') | (x' & y)` for such constants, and `x = 1` is
