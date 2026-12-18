@@ -19,6 +19,49 @@
 namespace idni::tau_lang {
 
 /**
+ * @internal
+ * @brief @p t reduced by bf_reduce_canonical, with each constant that is
+ * left marked tau_ba::written_relative and is syntactically 0 or 1 once
+ * the mark is set aside written as that 0 or 1, and reduced again.
+ *
+ * The mark keeps a tau value built from a constant typed with a read at
+ * t-k or t+k from folding into 0 or 1, for a decision or a run that takes
+ * a term as its specification (tau_ba::written_relative). The solver
+ * tests its values for 0 and 1 by their form, once the reduction has
+ * decided them: an empty meet such as C & C' of
+ * C = {G o1[t-1]:sbf = 1}:tau was a nonzero value to it, so that it built
+ * C for a value asked to be below C, and a value of 0 for one asked to be
+ * nonzero. Every other value keeps its mark.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> solver_reduce(tref t) {
+	result<tref> r;
+	TAU_TRY(tref reduced, bf_reduce_canonical<node>()(t));
+	if constexpr (!pack_has_tau_ba_v<node>) return r.with_value(reduced);
+	else {
+		using tau = tree<node>;
+		if (!reduced) return r.with_value(reduced);
+		subtree_map<node, tref> folded;
+		for (tref b : tau::get(reduced).select_top(
+			is_child<node, tau::ba_constant>))
+		{
+			if (!tau::get(b).is(tau::bf)) continue;
+			const auto& leaf = tau::get(b)[0];
+			auto value = node::ba::marked_syntactic_value(
+				leaf.get_ba_constant());
+			if (!value) continue;
+			const size_t type = leaf.get_ba_type();
+			folded.emplace(b, *value ? tau::_1(type) : tau::_0(type));
+		}
+		if (folded.empty()) return r.with_value(reduced);
+		TAU_TRY(tref refolded, bf_reduce_canonical<node>()(
+			rewriter::replace<node>(reduced, folded)));
+		return r.with_value(refolded);
+	}
+}
+
+/**
  * @brief Recursive worker solving one equality f = 0 by successive
  * variable elimination (TABA Theorem 3.1, quoted in the body).
  * find_solution(eq), find_maximal_solution and find_minimal_solution
@@ -72,7 +115,7 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 		// with x <- h(Z)
 		tref g = rewriter::replace<node>(f, vars[0], tau::_1(find_ba_type<node>(vars[0])));
 		tref h = rewriter::replace<node>(f, vars[0], tau::_0(find_ba_type<node>(vars[0])));
-		TAU_TRY(tref gh, bf_reduce_canonical<node>()(
+		TAU_TRY(tref gh, solver_reduce<node>(
 			(tau::get(g) & tau::get(h)).get()));
 		LOG_DEBUG << "Eliminating " << LOG_FM(vars[0])
 			<< " (Theorem 3.1): g = " << LOG_FM(g) << ", h = "
@@ -86,7 +129,7 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 			}
 			else {
 				TAU_TRY(substitution[vars[0]],
-					bf_reduce_canonical<node>()(mode
+					solver_reduce<node>(mode
 						== solver_mode::maximum
 					? rewriter::replace<node>(
 						(~tau::get(g)).get(),
@@ -106,7 +149,7 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 		if (restricted) {
 			//solution.insert(restricted.value().begin(), restricted.value().end());
 			TAU_TRY(substitution[vars[0]],
-				bf_reduce_canonical<node>()(
+				solver_reduce<node>(
 				mode == solver_mode::maximum
 					? rewriter::replace<node>(
 						(~tau::get(g)).get(),
@@ -162,7 +205,7 @@ template <NodeType node>
 result<bool> var_free_holds(tref eq) {
 	using tau = tree<node>;
 	result<bool> r;
-	TAU_TRY(tref v, bf_reduce_canonical<node>()(eq));
+	TAU_TRY(tref v, solver_reduce<node>(eq));
 	if (const auto& w = tau::get(v); w.is(tau::wff)
 		&& (w.child_is(tau::bf_eq) || w.child_is(tau::bf_neq)))
 	{
@@ -314,7 +357,7 @@ result<solution<node>> lgrs(equality eq) {
 	tref f = tt(eq) | tau::bf_eq | tau::bf | tt::ref;
 	solution<node> phi;
 	for (auto [x_i, z_i] : s.value()) {
-		TAU_TRY(phi[x_i], bf_reduce_canonical<node>()(
+		TAU_TRY(phi[x_i], solver_reduce<node>(
 			((tau::get(z_i) & tau::get(f))
 				+ (tau::get(x_i) & ~tau::get(f))).get()));
 	}
@@ -763,7 +806,7 @@ result<tref> minterm_coefficient_value(tref cte) {
 		use_hooks_guard<node> hooks_on(true);
 		cte = tau::reget(cte);
 		if (!is_value(cte)) {
-			TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
+			TAU_TRY(cte, solver_reduce<node>(cte));
 			if (!is_value(cte))
 				return r.with_error(code::unsupported_operation,
 					"the minterm coefficient did not reduce to a constant");
@@ -861,7 +904,7 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 			// case 3
 			} else if (!m_within_d) {
 				new_disjoint.insert(d);
-				TAU_TRY(new_m, bf_reduce_canonical<node>()(
+				TAU_TRY(new_m, solver_reduce<node>(
 					(~d_cte & tau::get(new_m)).get()));
 				LOG_DEBUG << "Case 3, coefficient of " << LOG_FM(d)
 					<< " is strictly within that of the new minterm, "
@@ -901,7 +944,7 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 				}
 				const auto& st = tau::get(s);
 				new_disjoint.insert((st & tau::get(d)).get());
-				TAU_TRY(new_m, bf_reduce_canonical<node>()(
+				TAU_TRY(new_m, solver_reduce<node>(
 					(~st & tau::get(new_m)).get()));
 				LOG_DEBUG << "Case 4, equal coefficients "
 					<< LOG_FM(d_cte.get()) << " split by " << LOG_FM(s)
@@ -1255,7 +1298,7 @@ result<std::optional<solution<node>>> solve_minterm_system(
 	}
 
 	for (tref neq : disjoint_minterms.value()) {
-		TAU_TRY(tref nf, bf_reduce_canonical<node>()(
+		TAU_TRY(tref nf, solver_reduce<node>(
 			tt(neq) | tau::bf_neq | tau::bf | tt::ref));
 		if (tau::get(nf).equals_0()) continue;
 
@@ -1280,7 +1323,7 @@ result<tref> atomless_coefficient_splitter(tref cte, const solver_options& optio
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<tref> r;
-	TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
+	TAU_TRY(cte, solver_reduce<node>(cte));
 	if (tau::get(cte).equals_1()) return r.with_value(options.splitter_one);
 	tref value = tt(cte) | tau::ba_constant | tt::ref;
 	if (!value) return r.with_value(nullptr);
@@ -1298,7 +1341,7 @@ result<tref> atomless_bad_splitter(tref cte) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<tref> r;
-	TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
+	TAU_TRY(cte, solver_reduce<node>(cte));
 	tref value = tt(cte) | tau::ba_constant | tt::ref;
 	if (!value) return r.with_value(nullptr);
 	TAU_TRY(tref sr, tau_splitter(tau::get(value), splitter_type::bad));
@@ -1326,11 +1369,11 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 		return r.with_value(std::nullopt);
 
 	auto red_and = [&](tref a, tref b) {
-		return bf_reduce_canonical<node>()(
+		return solver_reduce<node>(
 			(tau::get(a) & tau::get(b)).get());
 	};
 	auto red_not = [&](tref a) {
-		return bf_reduce_canonical<node>()((~tau::get(a)).get());
+		return solver_reduce<node>((~tau::get(a)).get());
 	};
 
 	trefs external; // category (b): non-ledger, nonzero, non-one targets
@@ -1407,7 +1450,7 @@ result<std::optional<solution<node>>> atomless_exclusion_system_ledger(
 
 	auto cofactor = [&](tref g, bool value) {
 		tref v = value ? tau::_1(type) : tau::_0(type);
-		return bf_reduce_canonical<node>()(
+		return solver_reduce<node>(
 			rewriter::replace<node>(g, var, v));
 	};
 
@@ -1464,7 +1507,7 @@ result<void> ledger_commit_witness(fresh_element_ledger& ledger, tref value,
 	tref region = fresh != ledger.fresh_regions.end()
 		? fresh->second->get() : nullptr;
 	if (!region) region = tau::_1(type);
-	TAU_TRY(tref next, bf_reduce_canonical<node>()(
+	TAU_TRY(tref next, solver_reduce<node>(
 		(tau::get(region) & ~tau::get(value)).get()));
 	ledger.fresh_regions[type] = tau::geth(next);
 	return r.with_value();
@@ -1597,7 +1640,7 @@ result<std::optional<tref>> atomless_choose_value(
 	bool failed = false;
 	auto reduce = [&](tref t) -> tref {
 		if (failed) return t;
-		auto reduced = r.merge_take(bf_reduce_canonical<node>()(t));
+		auto reduced = r.merge_take(solver_reduce<node>(t));
 		if (!reduced) return failed = true, t;
 		return *reduced;
 	};
@@ -1844,7 +1887,7 @@ result<std::optional<solution<node>>> atomless_witness(const trefs& gs,
 
 	auto cofactor = [&](tref g, bool value) {
 		tref v = value ? tau::_1(type) : tau::_0(type);
-		return bf_reduce_canonical<node>()(
+		return solver_reduce<node>(
 			rewriter::replace<node>(g, var, v));
 	};
 
@@ -1854,7 +1897,7 @@ result<std::optional<solution<node>>> atomless_witness(const trefs& gs,
 		TAU_TRY(tref c0, cofactor(g, false));
 		TAU_TRY(tref c1, cofactor(g, true));
 		c0s.push_back(c0); c1s.push_back(c1);
-		TAU_TRY(tref elim, bf_reduce_canonical<node>()(
+		TAU_TRY(tref elim, solver_reduce<node>(
 			(tau::get(c0) | tau::get(c1)).get()));
 		gs_elim.push_back(elim);
 	}
@@ -1867,9 +1910,9 @@ result<std::optional<solution<node>>> atomless_witness(const trefs& gs,
 	std::vector<std::pair<tref, tref>> cofactors;
 	cofactors.reserve(gs.size());
 	for (size_t i = 0; i < gs.size(); ++i) {
-		TAU_TRY(tref c0, bf_reduce_canonical<node>()(
+		TAU_TRY(tref c0, solver_reduce<node>(
 			rewriter::replace<node>(c0s[i], rest.value())));
-		TAU_TRY(tref c1, bf_reduce_canonical<node>()(
+		TAU_TRY(tref c1, solver_reduce<node>(
 			rewriter::replace<node>(c1s[i], rest.value())));
 		cofactors.emplace_back(c0, c1);
 	}
@@ -2024,7 +2067,7 @@ result<std::optional<trefs>> inequality_rows(
 		tref l = tau::get(bf_neq_node).first();
 		tref rhs = tau::get(bf_neq_node).second();
 		if (tau::get(rhs).equals_0()) { gs.push_back(l); continue; }
-		TAU_TRY(tref g, bf_reduce_canonical<node>()(
+		TAU_TRY(tref g, solver_reduce<node>(
 			(tau::get(l) + tau::get(rhs)).get()));
 		gs.push_back(g);
 	}
@@ -2243,7 +2286,7 @@ result<std::optional<solution<node>>> solve_general_system(
 	// of the equality
 	for (tref g_i : system.second) {
 		auto nphi = phi;
-		TAU_TRY(tref ng_i, bf_reduce_canonical<node>()(
+		TAU_TRY(tref ng_i, solver_reduce<node>(
 			rewriter::replace<node>(g_i, nphi)));
 		if (tau::get(ng_i).equals_F()) {
 			LOG_DEBUG << "Inequality " << LOG_FM(g_i)
@@ -2277,7 +2320,7 @@ result<std::optional<solution<node>>> solve_general_system(
 						inequality_solution.value());
 		// Now assign the remaining variables to 0 and compute
 		// resulting value for var
-		TAU_TRY(solution[var], bf_reduce_canonical<node>()(
+		TAU_TRY(solution[var], solver_reduce<node>(
 			replace_free_vars_by<node>(func_with_neq_assgm,
 				tau::_0_trimmed(
 					find_ba_type<node>(func_with_neq_assgm)))));
@@ -2878,7 +2921,7 @@ static result<void> check_point_model(const inequality_system<node>& sys,
 	using tau = tree<node>;
 	result<void> r;
 	for (tref atom : sys) {
-		TAU_TRY(tref value, bf_reduce_canonical<node>()(
+		TAU_TRY(tref value, solver_reduce<node>(
 			rewriter::replace<node>(atom, model)));
 		if (!tau::get(value).equals_T())
 			return r.with_error(code::internal_error,
@@ -2914,7 +2957,7 @@ static result<bool> ordering_atoms_hold(const inequality_system<node>& ords,
 	using tau = tree<node>;
 	result<bool> r;
 	for (tref ord : ords) {
-		TAU_TRY(tref value, bf_reduce_canonical<node>()(
+		TAU_TRY(tref value, solver_reduce<node>(
 			rewriter::replace<node>(ord, sol)));
 		if (!tau::get(value).equals_T()) {
 			LOG_DEBUG << "Ordering atom not T on the solution: "
@@ -3223,7 +3266,7 @@ result<bool> solution_below(const solution<node>& a, const solution<node>& b,
 		use_hooks_guard<node> hooks_on(true);
 		tref le = tau::build_bf_lteq(solution_coordinate<node>(a, var, mode),
 			solution_coordinate<node>(b, var, mode));
-		TAU_TRY(tref reduced, bf_reduce_canonical<node>()(le));
+		TAU_TRY(tref reduced, solver_reduce<node>(le));
 		return r.with_value(tau::get(reduced).equals_T());
 	};
 	for (const auto& [var, _] : a) {

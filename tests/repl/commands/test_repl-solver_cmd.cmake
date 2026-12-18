@@ -905,6 +905,11 @@ endforeach()
 # finite traces each operand of a conjunction keeps the starts of its always
 # parts (meet_own_starts, which now applies over infinite traces too), and
 # the solution is found.
+# Top17i still answered no solution: an empty meet of values derived from
+# C kept the mark of C's read at t-1 (tau_ba::written_relative), which keeps
+# its main F from folding into 0, and the solver, which tests its values for
+# 0 by their form, took it for a nonzero value. It now reads such a value as
+# the 0 it is (solver_reduce).
 add_repl_test(solver_cmd-tau_value_below_a_value_below_a_lookback_clause_is_checked
 	"set ltl-semantics finite . solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
 	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
@@ -1006,6 +1011,26 @@ add_repl_test(solver_cmd-control_tau_values_split_inside_a_lookback_clause_infin
 	"solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau"
 	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
 	FAIL_REGEX "UNKNOWN|no solution|rror|Assert|Abort")
+# A value derived from a constant typed with a read at t-1 keeps the mark
+# tau_ba::written_relative, which keeps a main F from folding into 0. The
+# solver tests its values for 0 by their form, so the empty meet C & C' was
+# a nonzero value to it: below C it built C itself (the solution failed
+# the check), beside the split of C it built y = { F }:tau, and for x below
+# both C and C' it built a solution where there is none (solver_reduce now
+# reads such a value as the 0 or 1 it is). Over finite traces as well.
+add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_infinite
+	"solve x:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau"
+	"x := \\{"
+	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort")
+add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_finite
+	"set ltl-semantics finite . solve x:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau"
+	"x := \\{"
+	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_and_its_complement
+	"solve x:tau != 0 && x <= {G o1[t-1]:sbf = 1}:tau && x <= {G o1[t-1]:sbf = 1}:tau'"
+	"no solution"
+	FAIL_REGEX "x := |UNKNOWN|does not satisfy|failed its own check|rror|Assert|Abort")
 
 # The split stream is the least o__split<n> the formula does not read: a value
 # below a constant that reads o__split1 (of type sbf) tests o__split2. Devel
