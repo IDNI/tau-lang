@@ -5,7 +5,7 @@
  * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
  * router's step 1′, with its moves FOLD, COUNT, SOLVE, CONVERT, RENAME, RANGE
- * RENAME, THE PAIR RULE, SPLIT MIN/MAX, FM, THE MONOTONE MOVE, WINDOW FM,
+ * RENAME, THE PAIR RULE, SPLIT MIN/MAX, THE MONOTONE MOVE, WINDOW FM,
  * ANCHORED ENDS, ARCS, ENUMERATE and TEST POINTS and the
  * transaction that keeps or drops a part's rewrite.
  *
@@ -178,9 +178,9 @@ struct isolation {
  * each tried once, those failing
  * `RE_CHECK` last: RANGE RENAME first, then THE PAIR RULE, then SPLIT
  * MIN/MAX of its holders whose lattice term holds it, then
- * `ISOLATE_VARIABLE` — FM on its
- * own condition, then RENAME, SOLVE or CONVERT, then FM again, then THE
- * MONOTONE MOVE, then WINDOW FM or ANCHORED ENDS, a pivot failing
+ * `ISOLATE_VARIABLE` — FM, THE MONOTONE MOVE on bounds alone, on its
+ * own condition, then RENAME, SOLVE or CONVERT, then THE MONOTONE MOVE, FM
+ * included, then WINDOW FM or ANCHORED ENDS, a pivot failing
  * `RE_CHECK` taking SOLVE, the mask aside, then THE MONOTONE MOVE, then
  * WINDOW FM or ANCHORED ENDS.
  *
@@ -231,8 +231,9 @@ struct isolation {
  *
  * THE MONOTONE MOVE: every literal holding `x` a plain bound of FM's or a
  * literal with a DIRECTION, read on demand from the literal and never
- * stored, at least one and all of one direction; a literal with an end on
- * the form `x` is a bound, never asked for a direction. A term is INCREASING in
+ * stored, all of one direction; a literal with an end on the form `x` is a
+ * bound, never asked for a direction. FM, its first case, is bounds alone:
+ * `∃x` is FM_BOUNDS. A term is INCREASING in
  * `x` when it is `x`; `min` or `max` of increasing terms and terms free of
  * `x`, one increasing; `p ≫ k` or `p / c` over an increasing `p`, `k` a
  * constant and `c` a nonzero one; or a sum read on its form as a monus
@@ -253,8 +254,9 @@ struct isolation {
  * anchored on the side it is taken at is taken at each end there clamped
  * by its anchor ends, those of the end's own bound left out:
  * `max(ℓ*, r₁, …)` below, `min(υ*, r₁, …)` above. Each instance is
- * its own conjunct; every instance and every pair atom passes THE PAIR
- * TEST, else the move declines. No cap and no LAST.
+ * its own conjunct; every instance passes THE PAIR TEST, else the move
+ * declines. An atom of FM_BOUNDS compares two ends as they stand and is not
+ * tested. No cap and no LAST.
  *
  * SOLVE on an equation `e`, `2ᵛ·u·x + q = 0` with `v > 0`: COUNT against the
  * pivot, its `k₀` starting at `v`; then THE MULTIPLE, each `c·x` with
@@ -321,8 +323,8 @@ struct isolation {
  * whose lattice term holds a variable of the block is split.
  *
  * THE FINAL PASS: a candidate still in the block and LAST — every conjunct
- * holding it holds no other variable of the block — takes FM, else THE
- * MONOTONE MOVE, else WINDOW FM, else ANCHORED ENDS, else ARCS,
+ * holding it holds no other variable of the block — takes THE MONOTONE
+ * MOVE, FM included, else WINDOW FM, else ANCHORED ENDS, else ARCS,
  * else ENUMERATE, else TEST POINTS, in both passes, and leaves the
  * block; the disjunction ARCS, ENUMERATE or TEST POINTS emits is free of
  * the block and goes to `indep`. ARCS: `∃x` of `k` unit arcs is the guards
@@ -380,9 +382,9 @@ struct isolation {
  * bound or has none. It stands back when every copy of `g` is the lattice
  * term of a literal SPLIT MIN/MAX reads as a row, THE LIFT ROW where the
  * split takes it first, the other side free of `x`, or when THE MONOTONE
- * MOVE applies to `x`, its width rule
+ * MOVE applies to `x` with a literal with a direction, its width rule
  * included; it declines when a mapped
- * bound or a pair atom fails the width rule, or when a constant end would
+ * bound fails the width rule, or when a constant end would
  * give way to a term while ENUMERATE's count holds.
  *
  * THE PAIR RULE, once RANGE RENAME no longer applies to `x`: `x` and one
@@ -418,7 +420,7 @@ struct isolation {
  *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
- * it entered, with the SAFE moves alone — FOLD, COUNT, FM, THE MONOTONE MOVE,
+ * it entered, with the SAFE moves alone — FOLD, COUNT, THE MONOTONE MOVE,
  * RANGE RENAME, THE PAIR RULE, SPLIT MIN/MAX, WINDOW FM, ANCHORED ENDS,
  * ARCS, ENUMERATE, TEST POINTS,
  * and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part,
@@ -473,8 +475,8 @@ struct isolation {
  * tries, and collects the binders it passes for its binder test on the way;
  * when that walk fails, a second one reads the memoised form of each
  * maximal sum and builds one rest per form;
- * through bounds it builds one mapped end per bound and tests the width of
- * each pair of bounds off the cached sets. THE PAIR RULE searches the
+ * through bounds it builds one mapped end per bound and tests its width.
+ * THE PAIR RULE searches the
  * pivot's holders for its first copy, then walks the holders of the pair
  * once, pruned as RANGE RENAME's walk, reading the memoised form of each
  * maximal sum, and substitutes every copy in one rewrite per holder. SPLIT

@@ -4839,17 +4839,33 @@ TEST_CASE("S22: the stand-back, ENUMERATE's bound and the declines") {
 		check_eliminated(isolate(f), f);
 		check_declined(src(9).c_str());
 	}
-	SUBCASE("the pair test on two bounds") {
-		auto sum = [](const char* a, size_t k) {
+	SUBCASE("the width rule: a pair atom of two wide bounds is not tested") {
+		auto sum = [](const char* a, size_t k, size_t n) {
 			std::string s;
 			for (size_t j = 1; j <= k; ++j)
 				s += (j > 1 ? " + " : "") + std::string(a)
-					+ std::to_string(j) + ":bv[8]";
+					+ std::to_string(j) + ":bv[" + std::to_string(n) + "]";
 			return s;
 		};
-		check_declined(("ex x (!(x:bv[8] < " + sum("a", 6) + ") "
-			"&& x:bv[8] < " + sum("b", 6) + " "
-			"&& min(x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8]).").c_str());
+		// `Σa < Σb` holds twelve variables beside literals of seven.
+		auto body = [&](size_t n) {
+			const std::string bv = ":bv[" + std::to_string(n) + "]";
+			return "!(x" + bv + " < " + sum("a", 6, n) + ") && x" + bv + " < "
+				+ sum("b", 6, n) + " && min(x" + bv + ", t" + bv + ") + v" + bv
+				+ " = d" + bv;
+		};
+		fixture f = make(ex_x(body(8)).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		const std::string a = sum("a", 6, 8), b = sum("b", 6, 8);
+		check_atoms(iso.indep, { (a + " < " + b + ".").c_str(),
+			"!(t:bv[8] < d:bv[8] - v:bv[8]).",
+			("d:bv[8] - v:bv[8] < " + b + ".").c_str(),
+			("!(d:bv[8] - v:bv[8] < min(" + a + ", t:bv[8])).").c_str() });
+		fixture g = make(ex_x(body(3)).c_str());
+		const auto narrow = isolate(g);
+		check_eliminated(narrow, g);
+		CHECK(bv_equivalent(isolated(narrow), brute_ex_x(body(3), 3)));
 	}
 	SUBCASE("x % c beside a bound") {
 		check_declined("ex x (x:bv[8] < c:bv[8] "
@@ -5639,11 +5655,11 @@ TEST_CASE("S26: declined") {
 	{
 		check_no_monotone(body);
 	}
-	auto sum = [](const char* a, size_t k) {
+	auto sum = [](const char* a, size_t k, size_t n = 8) {
 		std::string s;
 		for (size_t j = 1; j <= k; ++j)
 			s += (j > 1 ? " + " : "") + std::string(a) + std::to_string(j)
-				+ ":bv[8]";
+				+ ":bv[" + std::to_string(n) + "]";
 		return s;
 	};
 	SUBCASE("the width rule on an instance") {
@@ -5658,10 +5674,22 @@ TEST_CASE("S26: declined") {
 		check_eliminated(monotone_isolate(f), f);
 		check_no_monotone(body(5));
 	}
-	SUBCASE("the width rule on a pair atom") {
-		check_no_monotone("!(x:bv[8] < " + sum("a", 6) + ") && x:bv[8] < "
-			+ sum("b", 6) + " && min(x:bv[8], c:bv[8]) < u:bv[8] "
-			"&& (x:bv[8] >> { 1 }:bv[8]) < w:bv[8]");
+	SUBCASE("the width rule: a pair atom of two wide bounds is not tested") {
+		// `Σa < Σb` holds twelve variables beside literals of seven.
+		auto body = [&](size_t n) {
+			const std::string bv = ":bv[" + std::to_string(n) + "]";
+			return "!(x" + bv + " < " + sum("a", 6, n) + ") && x" + bv + " < "
+				+ sum("b", 6, n) + " && min(x" + bv + ", c" + bv + ") < u" + bv
+				+ " && (x" + bv + " >> { 1 }" + bv + ") < w" + bv;
+		};
+		fixture f = make(ex_x(body(8)).c_str());
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		const std::string a = sum("a", 6), b = sum("b", 6);
+		check_atoms(iso.indep, { (a + " < " + b + ".").c_str(),
+			("min(" + a + ", c:bv[8]) < u:bv[8].").c_str(),
+			("(" + a + ") >> { 1 }:bv[8] < w:bv[8].").c_str() });
+		check_monotone(body(3), 3);
 	}
 }
 

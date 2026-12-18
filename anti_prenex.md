@@ -3365,7 +3365,8 @@ its affine and slot occurrences carry ONE affine form or ONE slot between
 them, none at all included. Every candidate is offered RANGE RENAME first,
 which reads its occurrences outside the copies alone, as bounds, then THE
 PAIR RULE, then SPLIT MIN/MAX,
-which reads the literals it splits alone; `RE_CHECK` is read after them, on the halves. FM
+which reads the literals it splits alone; `RE_CHECK` is read after them, on the halves. FM,
+THE MONOTONE MOVE's first case,
 comes next, on its own condition, whatever `RE_CHECK` says: a literal read
 through a spelling bounds `x` on a form other than its written one, and
 RENAME would re-spell what FM takes as it stands. One failing `RE_CHECK`
@@ -3376,9 +3377,9 @@ WINDOW FM, then ANCHORED ENDS, whose own conditions stand in for
 `RE_CHECK`, and is otherwise skipped, the pass going on with the next;
 the final pass may still take it by THE MONOTONE MOVE, WINDOW FM,
 ANCHORED ENDS, ARCS or ENUMERATE (below). One passing `RE_CHECK` takes
-RENAME, SOLVE and CONVERT, then FM again, which RENAME's re-spelling and
-CONVERT's BOUNDARY disequations can give its condition, then THE
-MONOTONE MOVE, then WINDOW FM, then ANCHORED ENDS.
+RENAME, SOLVE and CONVERT, then THE MONOTONE MOVE, FM included, whose
+condition RENAME's re-spelling and CONVERT's BOUNDARY disequations can
+give, then WINDOW FM, then ANCHORED ENDS.
 PIVOT ORDER: first the candidates whose every occurrence is read and
 ring-linear, the least valuation among their (dis)equations first; then the
 rest that pass `RE_CHECK`; LAST those failing it; ties in content order
@@ -3716,11 +3717,11 @@ drops as `T`.
   takes there, its cap included, the other side free of `x`: the split
   then takes `g` out, a whole side leaving `x` in plain bounds, with no
   lattice end. It stands back too when THE
-  MONOTONE MOVE applies to `x` — every literal conjunct holding it a plain
-  bound or a literal with a direction, all of one direction, and every
-  instance and PAIR atom passing the move's width rule, all tested before
-  anything is built: the move then leaves the same atoms without the range
-  bound's pair. It declines when a constant end
+  MONOTONE MOVE applies to `x` with a literal with a direction — every
+  literal conjunct holding it a plain bound or a literal with a direction,
+  at least one such, all of one direction, and every instance passing the
+  move's width rule, all tested before anything is built: the move then
+  leaves the same atoms without the range bound's pair. It declines when a constant end
   would give way to an end that is no constant while ENUMERATE's count
   holds on the bounds as they stand — a constant upper bound, at most
   `enum_max` values (below) — so `∃x (x < 3 ∧ max(x, a) × max(x, a) = b)`
@@ -3728,9 +3729,9 @@ drops as `T`.
   each mapped bound written passes the WIDTH GUARD's rule (§3),
   `|a′| ≤ max(|a|, B)`, `|a′| = |FV(ℓ) ∪ FV(g)|` and `|a|` the larger of
   its bound's literal width and `|FV(g)|`, `FV(g)` of a form-level row
-  `{x} ∪ FV(t)`; each PAIR atom passes THE PAIR
-  TEST (the arcs, below) of its two bounds. A bound that stays and the
-  table's bound need none. A failure declines, and `x` stays.
+  `{x} ∪ FV(t)`. A bound that stays, the table's bound and an atom of
+  FM_BOUNDS, two ends compared as they stand (THE MONOTONE MOVE, below),
+  need none. A failure declines, and `x` stays.
 - THE PAIR RULE, once RANGE RENAME no longer applies to `x`: `x` and ONE
   other variable `y` of `X`, every occurrence of each in the part — trees
   and units included, read or not — either
@@ -3903,21 +3904,20 @@ drops as `T`.
   THE ABS ROW takes its term off a whole side and its halves hold no new
   one; a half of THE LIFT ROW holds `c·AF(s)` for `c·μ`, one lattice
   operator fewer. So the splits end.
-- FM, every conjunct holding `x` a literal with an end on the form `x`
-  (the reading, above), a BOUND — an order atom one side of which is `x`
-  itself, the other free of `x`, as written or read through a spelling,
-  or a BOUNDARY disequation: the bounds become `FM_BOUNDS`'s conjunction,
-  each atom built from its ends' terms, and `x` leaves `X`.
-  `a ≤ x ∧ ¬(x ⊞ y < x) ∧ x ≤ h` gives `¬(y′ < a) ∧ ¬(h < a)`.
-- THE MONOTONE MOVE, where FM declines: every literal conjunct holding `x`
-  either a BOUND of FM's, an end on the form `x`, its PLAIN lowers and
-  uppers, or a literal with a DIRECTION (above), at least one such and all
-  of ONE direction. A literal with an end on the form `x` is a bound and is
+- THE MONOTONE MOVE: every conjunct holding `x` a literal, either a BOUND
+  of FM's, a literal with an end on the form `x` (the reading, above) — an
+  order atom one side of which is `x` itself, the other free of `x`, as
+  written or read through a spelling, or a BOUNDARY disequation — its PLAIN
+  lowers and uppers, or a literal with a DIRECTION (above), all of ONE
+  direction. A literal with an end on the form `x` is a bound and is
   never asked for a direction: `¬(y ⊞ x < x)` is, for `y`, the bound
   `y ≤ x′`, never an UP literal anchored by itself. A conjunct that is no
   literal, a literal with no direction and the two directions together
-  decline. With every
-  non-plain literal DOWN, the set `D`:
+  decline. Its first case, FM, has no literal with a direction: the bounds
+  become `FM_BOUNDS`'s conjunction, each atom built from its ends' terms,
+  and `x` leaves `X`; `a ≤ x ∧ ¬(x ⊞ y < x) ∧ x ≤ h` gives
+  `¬(y′ < a) ∧ ¬(h < a)`. With every
+  non-plain literal DOWN, the set `D`, empty for FM:
 
   ```
   ∃x φ   ⟺   FM_BOUNDS(lowers, uppers) ∧ ⋀_{ℓ*} ⋀_{d ∈ D} d[x ← ℓ*]
@@ -3966,11 +3966,13 @@ drops as `T`.
   through `[x ← ℓ*]` (§3); FM_BOUNDS's atoms go through SIMPLIFY_ATOM.
   THE WIDTH RULE, tested before a conjunct is touched: each instance
   `d[x ← ℓ*]` passes THE PAIR TEST (the arcs, below) of `d` and the bound
-  of `ℓ`, and each PAIR atom of FM_BOUNDS that of its two bounds; a
-  failure declines, and `x` stays. FM itself tests no width. The output is
+  of `ℓ`; a failure declines, and `x` stays. An atom of FM_BOUNDS is not
+  tested: it compares two ends, each read from one literal and holding
+  only its variables, and nests neither in another term, so FM tests no
+  width. The output is
   a conjunction of instances of the formula's own literals beside
   FM_BOUNDS, so the move has no cap and needs no LAST. A literal whose form
-  cancels `x` takes `x ← 0` first, as before FM. A `∀` reaches it as the
+  cancels `x` takes `x ← 0` first. A `∀` reaches it as the
   dual cube, where `¬` has swapped the directions.
 
 **The arcs**, which WINDOW FM, ANCHORED ENDS and ARCS read alike:
@@ -4395,7 +4397,7 @@ tree PURE RELATIVE TO X (§1), or a binder unit the split takes to the
 finite side (step 3), with no variable of `X` under arithmetic or in an
 order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
-SAFE moves alone — FOLD, COUNT, FM, THE MONOTONE MOVE, RANGE RENAME, THE PAIR
+SAFE moves alone — FOLD, COUNT, THE MONOTONE MOVE, RANGE RENAME, THE PAIR
 RULE, SPLIT MIN/MAX, WINDOW FM, ANCHORED ENDS, ARCS,
 ENUMERATE, TEST POINTS, SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole
 part, a lattice witness by THE ARM-WISE TEST, PROP 3, and the
@@ -4422,26 +4424,27 @@ end.
 SOLVE by THE ARM-WISE TEST brings no inverse and no mask: every
 atom it writes holds the variables of one receiving literal and of `μ`,
 under the width rule, and a literal written once holds `μ`, whose
-operator the part held in `e` already. FM is safe: an end read through
-a spelling holds only variables of its literal, its coefficients the
-literal's or their negation, so the atoms FM_BOUNDS writes from it bring
-no inverse and no mask. COUNT only
+operator the part held in `e` already. COUNT only
 removes literals, so a COUNT that sets literals aside is safe too, COUNT
 against the pivot among them, and so is FOLD, which builds no atom. THE
-MONOTONE MOVE is safe: a direction never passes `×`, nor `⊞` but in
+MONOTONE MOVE is safe: an end read through a spelling holds only
+variables of its literal, its coefficients the literal's or their
+negation, so an atom of FM_BOUNDS, two ends compared, brings no inverse
+and no mask and holds the variables of two bounds alone; a direction
+never passes `×`, nor `⊞` but in
 LOCAL's `x − r` and `r − x`, their complements, and LOCAL BY RANGE's
 `c·T` beside its rest, so `x` stands only under `min`, `max`, `≫`, `/`,
 `′`, a monus and those sums, and an end enters there with coefficient
 `±1` or under `c`, a coefficient the literal held, under a `min` or `max`
 with anchor ends when clamped, bringing no inverse and no mask; an
 instance holds the variables of one literal and one bound, an anchor end
-holding only variables of its literal or none, a PAIR atom those of two
-bounds, and the width rule bounds each, as WINDOW FM's `bᵢ × sⱼ`. RANGE
+holding only variables of its literal or none, and the width rule bounds
+it, as WINDOW FM's `bᵢ × sⱼ`. RANGE
 RENAME is safe: each atom it rewrites keeps or loses variables, its range
 bound holds only variables of an atom that held `g`, a bound on an operand
 written with `x` holds only variables of that bound, and an atom it builds
-through bounds holds those of `g` and one bound, or of two bounds, under
-the width rule; a form-level rename writes `k·x` for two monomials of one
+through bounds holds those of `g` and one bound, under the width rule, or
+of two bounds, an atom of FM_BOUNDS; a form-level rename writes `k·x` for two monomials of one
 form, `k` a coefficient that form held, and for `|x − E|` subtracts
 `k·AF(E)`, whose variables the form held, so it brings no inverse and no
 mask. THE PAIR RULE is safe: each atom it rewrites keeps or
@@ -4512,9 +4515,8 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
     // after the split.
     for x a candidate of X, in content order, LAST in φ (every conjunct
             holding x holds no other variable of X):
-        if FM applies to x:             φ ← FM(x, φ)
-        else if THE MONOTONE MOVE applies to x:             // no cap
-            φ ← THE MONOTONE MOVE(x, φ)
+        if THE MONOTONE MOVE applies to x:                  // FM its first
+            φ ← THE MONOTONE MOVE(x, φ)                     //   case; no cap
         else if WINDOW FM applies to x: φ ← WINDOW FM(x, φ) // ≤ window_fm_atoms_max
                                                             //   pair atoms
         else if ANCHORED ENDS applies to x:                 // no cap: one
@@ -4530,10 +4532,10 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
 
 ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
     // Each move at most once, in this order; SAFE skips RENAME, CONVERT and
-    // the mask. FM first, on its own condition; failing RE_CHECK, x then
-    // takes SOLVE, the mask aside, then THE MONOTONE MOVE, then WINDOW FM,
-    // then ANCHORED ENDS.
-    if FM applies to x: return (FM(x, φ), ELIMINATED)
+    // the mask. FM, THE MONOTONE MOVE's first case, first, on its own
+    // condition; failing RE_CHECK, x then takes SOLVE, the mask aside, then
+    // THE MONOTONE MOVE, then WINDOW FM, then ANCHORED ENDS.
+    if FM applies to x: return (THE MONOTONE MOVE(x, φ), ELIMINATED)
     checked ← RE_CHECK(x)
     if moves = ALL and checked and RENAME applies to x: φ ← RENAME(x, φ)
     refused ← false
@@ -4572,9 +4574,7 @@ ISOLATE_VARIABLE(x, φ, moves) → (φ, ELIMINATED | SETTLED | STUCK):
         return (φ, STUCK)                           // skipped; x stays as it is
     if moves = ALL and (x has no ring-linear equation or refused):
         φ ← CONVERT every ring-linear disequation of x
-    if FM applies to x: return (FM(x, φ), ELIMINATED)  // again: RENAME and
-                                                        //   CONVERT can give
-                                                        //   it its condition
+    // FM included: RENAME and CONVERT can give its condition.
     if THE MONOTONE MOVE applies to x:
         return (THE MONOTONE MOVE(x, φ), ELIMINATED)
     if WINDOW FM applies to x: return (WINDOW FM(x, φ), ELIMINATED)
@@ -5025,7 +5025,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, FOLD at the top of each round and once before the final pass, each literal tried at most once per FOLD and only dropped, none built; each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, WINDOW FM and ANCHORED ENDS included, at most once, SOLVE by the arms of a lattice witness writing at most two halves per receiving literal, the width rule bounding a chain, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, its direction reading at most four static ranges per sum LOCAL BY RANGE tries, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half of a lattice row strictly smaller than its literal, each half of THE ABS ROW holding one distance fewer, each half of THE LIFT ROW one lattice operator fewer, at most `lift_arms_max` halves of one literal once a LIFT ROW is among its splits, its certificate reading one static range per lattice summand it tries, none built, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, THE MONOTONE MOVE, WINDOW FM, ANCHORED ENDS, ARCS, ENUMERATE or TEST POINTS at most once, TEST POINTS building at most `test_points_max` instances, its reading at most `test_points_max` forms per term, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, FOLD at the top of each round and once before the final pass, each literal tried at most once per FOLD and only dropped, none built; each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, WINDOW FM and ANCHORED ENDS included, at most once, SOLVE by the arms of a lattice witness writing at most two halves per receiving literal, the width rule bounding a chain, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, its direction reading at most four static ranges per sum LOCAL BY RANGE tries, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half of a lattice row strictly smaller than its literal, each half of THE ABS ROW holding one distance fewer, each half of THE LIFT ROW one lattice operator fewer, at most `lift_arms_max` halves of one literal once a LIFT ROW is among its splits, its certificate reading one static range per lattice summand it tries, none built, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes THE MONOTONE MOVE, WINDOW FM, ANCHORED ENDS, ARCS, ENUMERATE or TEST POINTS at most once, TEST POINTS building at most `test_points_max` instances, its reading at most `test_points_max` forms per term, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |

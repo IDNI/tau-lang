@@ -801,7 +801,8 @@ struct var_facts {
 	/// aside.
 	bool count = true;
 	size_t count_below = 0;
-	/// FM: every literal holding the variable has an end on the form `x`.
+	/// FM, THE MONOTONE MOVE on bounds alone: every literal holding the
+	/// variable has an end on the form `x`.
 	bool fm = true;
 	/// Every occurrence a slot or a Boolean side.
 	bool boolean_only = true;
@@ -927,13 +928,13 @@ private:
 	/// lower and upper when both sides hold one, else LONE.
 	trefs fm_bounds(std::span<const fm_bound> lowers,
 		std::span<const fm_bound> uppers);
-	void fm(size_t i);
 	/// The end of the bound @p b after strictness, `ℓ ⊞ 1` for a strict
 	/// lower and `υ ⊟ 1` for a strict upper, a constant one folded.
 	tref end_of(const fm_bound& b);
 	/// THE MONOTONE MOVE's reading of a variable: its plain bounds, each
 	/// with its end, its other literals, all of one DIRECTION, and per
-	/// literal the end of each of its instances, clamped by its anchors.
+	/// literal the end of each of its instances, clamped by its anchors;
+	/// FM, its first case, has no other literal.
 	struct monotone_reading {
 		std::vector<fm_bound> lowers, uppers;
 		std::vector<const form_end*> lower_at, upper_at;
@@ -943,8 +944,8 @@ private:
 	};
 	/// The reading of the variable @p i when THE MONOTONE MOVE applies;
 	/// nothing when a holder is neither a plain bound nor a literal with a
-	/// direction, when both directions occur, when every holder is a plain
-	/// bound, or when an instance or a pair atom fails the width rule.
+	/// direction, when both directions occur, or when an instance fails the
+	/// width rule.
 	std::optional<monotone_reading> read_monotone(size_t i);
 	/// THE MONOTONE MOVE on the variable @p i; false, nothing touched, when
 	/// it declines.
@@ -1109,7 +1110,7 @@ private:
 	void convert(size_t i, size_t below);
 	/// CONVERT's disequation for @p o in the conjunct @p k.
 	tref converted(size_t k, const occurrence& o);
-	/// The final pass: FM, WINDOW FM, ANCHORED ENDS, ARCS,
+	/// The final pass: THE MONOTONE MOVE, WINDOW FM, ANCHORED ENDS, ARCS,
 	/// ENUMERATE or TEST POINTS on each LAST candidate.
 	void last_moves();
 	/// The end @p u of a bound after strictness: `u ⊞ 1` for a strict lower,
@@ -1671,8 +1672,8 @@ std::optional<size_t> part_isolation<node>::pivot() {
 	return best;
 }
 
-// COUNT and FM run right after `facts` compacted the pivot's holders, and
-// what they add is free of the pivot, so its holder list stays as it is.
+// COUNT runs right after `facts` compacted the pivot's holders, and what it
+// adds is free of the pivot, so its holder list stays as it is.
 // Every other move rewrites into conjuncts that may hold the pivot again, so
 // it walks a copy of the list.
 
@@ -1691,26 +1692,6 @@ void part_isolation<node>::count(size_t i) {
 	}
 	if (whole) vs[i].in_X = false;
 	moved = true;
-}
-
-template <NodeType node>
-void part_isolation<node>::fm(size_t i) {
-	const tref x = xs[i];
-	const var_ends& ve = ends_of(i);
-	std::vector<fm_bound> lowers, uppers;
-	for (const form_end& b : ve.ends)
-		if (ve.on_x == b.group) (b.lower ? lowers : uppers).push_back(b);
-	for (size_t k : vs[i].holders) {
-		if (cs[k].r.of(x).empty()) cancel(k, x);
-		else drop(k);
-		if (unsat) return;
-	}
-	vs[i].in_X = false;
-	moved = true;
-	for (tref a : fm_bounds(lowers, uppers)) {
-		add(simplify_atom<node>(a, regime::backed));
-		if (unsat) return;
-	}
 }
 
 template <NodeType node>
@@ -1794,6 +1775,7 @@ auto part_isolation<node>::read_monotone(size_t i)
 		bs.push_back(*b);
 		(b->lower ? r.lower_at : r.upper_at).push_back(b);
 	}
+	if (r.literals.empty()) return r;
 	// Read after every bound: LOCAL's certificates are bounds.
 	std::optional<direction> dir;
 	std::vector<std::vector<local_anchors::anchor>> anchors;
@@ -1805,7 +1787,6 @@ auto part_isolation<node>::read_monotone(size_t i)
 		dir = d;
 		anchors.push_back(std::move(a.anchors));
 	}
-	if (!dir) return std::nullopt;
 	r.up = *dir == direction::up;
 	// DOWN literals are taken at the lower ends, UP ones at the upper ends.
 	const bool below = !r.up;
@@ -1855,17 +1836,12 @@ auto part_isolation<node>::read_monotone(size_t i)
 			}
 		}
 	}
-	// THE WIDTH RULE: each instance merges a literal and a bound, each pair
-	// atom two bounds.
+	// THE WIDTH RULE on each instance, which merges a literal and a bound.
+	// A pair atom compares two ends as they stand, nesting neither.
 	for (size_t b = 0; b < side.size(); ++b)
 		for (size_t j = 0; j < r.literals.size(); ++j)
 			if (!merge_admitted<node>(cs[r.literals[j]].c,
 				cs[at[b]->conjunct].c, x, r.ends[j][b])) return std::nullopt;
-	for (const form_end* l : r.lower_at)
-		for (size_t u = 0; u < r.uppers.size(); ++u)
-			if (!merge_admitted<node>(cs[l->conjunct].c,
-				cs[r.upper_at[u]->conjunct].c, x, r.uppers[u].term))
-					return std::nullopt;
 	return r;
 }
 
@@ -1878,7 +1854,7 @@ bool part_isolation<node>::monotone_move(size_t i) {
 	for (tref a : fm_bounds(r->lowers, r->uppers))
 		out.push_back(simplify_atom<node>(a, regime::backed));
 	// One conjunct per instance: a joined one reads its variables as unread.
-	for (size_t b = 0; b < r->ends.front().size(); ++b)
+	for (size_t b = 0; !r->ends.empty() && b < r->ends.front().size(); ++b)
 		for (size_t j = 0; j < r->literals.size(); ++j)
 			out.push_back(subst_var<node>(cs[r->literals[j]].c, x,
 				r->ends[j][b], regime::backed));
@@ -2539,9 +2515,11 @@ bool part_isolation<node>::through_bounds(size_t i,
 	};
 	if ((min || max) && std::ranges::all_of(others, split_reads))
 		return false;
-	// And where THE MONOTONE MOVE applies, its width rule included: it
-	// leaves the same atoms without the range bound's pair.
-	if (read_monotone(i)) return false;
+	// And where THE MONOTONE MOVE applies with a literal with a direction,
+	// its width rule included: it leaves the same atoms without the range
+	// bound's pair.
+	if (const std::optional<monotone_reading> m = read_monotone(i);
+		m && !m->literals.empty()) return false;
 	const tref l = tau::trim_right_sibling(op.first());
 	const tref r = tau::trim_right_sibling(op.second());
 	const bool left = free_in<node>(l, x);
@@ -2584,9 +2562,7 @@ bool part_isolation<node>::through_bounds(size_t i,
 				&& rest.constant() == on->constant()
 				&& same_summands<node>(rest, *on)) on_p = h;
 		}
-	// Each side's bounds, with their conjuncts for THE PAIR TEST.
 	std::vector<fm_bound> lowers, uppers, lone_lowers, lone_uppers;
-	std::vector<size_t> lower_at, upper_at;
 	bool kept = false, enum_cost = false;
 	for (size_t j : bounds) {
 		// A bijection is bounded by order literals on its form alone.
@@ -2598,7 +2574,6 @@ bool part_isolation<node>::through_bounds(size_t i,
 		const form_end& b = *n;
 		const size_t k = b.conjunct;
 		(b.lower ? lowers : uppers).push_back(b);
-		(b.lower ? lower_at : upper_at).push_back(k);
 		const tref m = mapped(end_of(b));
 		const bool folded = value(m).has_value();
 		// On the conjunctive side `x ≤ min(υ*, t)` is `x ≤ υ* ∧ x ≤ t`.
@@ -2626,11 +2601,6 @@ bool part_isolation<node>::through_bounds(size_t i,
 	}
 	if (enum_cost && enumerable(i)) return false;
 	const bool pairs = !lowers.empty() && !uppers.empty();
-	// THE PAIR TEST: a pair atom holds `FV(ℓ) ∪ FV(υ)`.
-	if (pairs) for (size_t kl : lower_at)
-		for (size_t u = 0; u < uppers.size(); ++u)
-			if (!merge_admitted<node>(cs[kl].c, cs[upper_at[u]].c, x,
-				uppers[u].term)) return false;
 	const trefs guards = pairs ? fm_bounds(lowers, uppers)
 		: fm_bounds(lone_lowers, lone_uppers);
 	mv.atoms.insert(mv.atoms.end(), guards.begin(), guards.end());
@@ -3054,10 +3024,10 @@ void part_isolation<node>::split_min_max(std::optional<size_t> p) {
 template <NodeType node>
 void part_isolation<node>::isolate_variable(size_t i) {
 	const bool all = moves == move_set::all;
-	// FM on its own condition, ahead of RENAME, which would re-spell a bound
-	// read through a spelling.
+	// FM, THE MONOTONE MOVE on bounds alone, on its own condition, ahead of
+	// RENAME, which would re-spell a bound read through a spelling.
 	if (facts(i).fm) {
-		fm(i);
+		monotone_move(i);
 		return;
 	}
 	bool checked = facts(i).re_check;
@@ -3086,14 +3056,9 @@ void part_isolation<node>::isolate_variable(size_t i) {
 		}
 	}
 	if (checked && all && (!f.equation || refused)) convert(i, SIZE_MAX);
-	// Again: RENAME's re-spelling and CONVERT's BOUNDARY disequations can
-	// give FM its condition.
-	if (!unsat && facts(i).fm) {
-		fm(i);
-		return;
-	}
-	// THE MONOTONE MOVE, then WINDOW FM and ANCHORED ENDS: their own
-	// conditions stand in for RE_CHECK.
+	// THE MONOTONE MOVE, FM included, whose condition RENAME's re-spelling
+	// and CONVERT's BOUNDARY disequations can give; then WINDOW FM and
+	// ANCHORED ENDS. Their own conditions stand in for RE_CHECK.
 	if (unsat || monotone_move(i) || !window_fm_atoms_max) return;
 	if (const std::optional<arc_reading> r = read_arcs(i); r && !pair_atoms(i, *r))
 		anchored_ends(i, *r);
@@ -3965,10 +3930,6 @@ void part_isolation<node>::last_moves() {
 		// moves emit is free of the block.
 		if (!std::ranges::all_of(vs[i].holders, [this](size_t k) {
 			return cs[k].r.vars().size() == 1; })) continue;
-		if (facts(i).fm) {
-			fm(i);
-			continue;
-		}
 		if (monotone_move(i)) continue;
 		if (window_fm_atoms_max || arc_max)
 			if (const std::optional<arc_reading> r = read_arcs(i);
