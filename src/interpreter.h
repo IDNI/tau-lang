@@ -181,6 +181,7 @@ struct interpreter : live_registry<interpreter<node>> {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	friend struct api<node>;
+	friend class prepared_step;
 
 	/// api::reset calls so far. An interpreter whose `resets_at_build` is
 	/// behind it holds raw trefs the last sweep freed.
