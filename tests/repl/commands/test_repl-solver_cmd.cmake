@@ -836,9 +836,10 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
 # UNKNOWN: 0fc5ba3f2 printed no solution. (Finite traces keep the old
 # start: the start of every statement at step 0 does not reach these.)
 # Once the solution passes the check, these cases should expect a solution.
-# Over finite traces the conjunction C & ~S keeps the start of the always
-# statement of ~S (meet_own_starts), so they accept the solution as
-# well: one the solver prints has passed its check.
+# The conjunction C & ~S keeps the start of the always statement of ~S
+# (meet_own_starts, over finite and infinite traces; these tests run finite),
+# so they accept the solution as well: one the solver prints has passed its
+# check.
 # The expected answer is an error report, which prints red, so the fail
 # pattern replaces the default one.
 # Each of these decides a tau value over finite traces through the synthesis
@@ -881,9 +882,9 @@ add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
 # UNKNOWN for the second). The solution is checked against the formula
 # before it is given, so the answer is an internal error, a defect of the
 # solver, and not UNKNOWN; so is a value below another below such a clause.
-# Over finite traces the conjunctions of the split keep the starts of their
-# always parts (meet_own_starts), so the solution, checked, is
-# accepted as well.
+# The conjunctions of the split keep the starts of their always parts
+# (meet_own_starts, over finite and infinite traces; these tests run finite),
+# so the solution, checked, is accepted as well.
 set(_sp_fail "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation")
 foreach(_case "lookback@{G o1[t-1]:sbf = 1}:tau" "ending_at_step_0@{G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau")
 	string(REPLACE "@" ";" _parts "${_case}")
@@ -902,7 +903,8 @@ endforeach()
 # started it with the always part of y, at step 1, so that y was not below
 # x: the Devel binary of top17f answered no solution, a wrong answer. Over
 # finite traces each operand of a conjunction keeps the starts of its always
-# parts (meet_own_starts), and the solution is found.
+# parts (meet_own_starts, which now applies over infinite traces too), and
+# the solution is found.
 add_repl_test(solver_cmd-tau_value_below_a_value_below_a_lookback_clause_is_checked
 	"set ltl-semantics finite . solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
 	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
