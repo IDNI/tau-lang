@@ -8558,6 +8558,10 @@ result<typename interpreter<node>::update_plan>
 		// Now do pointwise revision on each part of current spec with collected_updates
 		std::unordered_set<tref> kept_far;
 		bool update_valid = true;
+		// Whether the clause rebuilds a part (a revision, a merge) or
+		// adds one. When it does neither, every part stays as it was,
+		// and the specification plays on as it did (update_plan).
+		bool rebuilds = false;
 		for (size_t i = 0; i < current_spec.size(); ++i) {
 			// A part with no update keeps its spec; its continuations
 			// only need recomputing when the part was merged (B4).
@@ -8685,6 +8689,7 @@ result<typename interpreter<node>::update_plan>
 					kept_far.insert(current_ubd_ctn[i][0]->get());
 				continue;
 			}
+			rebuilds = true;
 			// A part recomputed here holds a part of the clause: a
 			// merge joins two parts only through one.
 			tref part_before_cpc = part_alts_fm<node>(current_spec[i].first);
@@ -8707,6 +8712,7 @@ result<typename interpreter<node>::update_plan>
 		if (!update_valid) continue;
 		// Here, all pointwise revisions were successful
 		// We now add the remaining update parts left in upd_partition
+		if (!upd_partition.empty()) rebuilds = true;
 		for (auto& upd : upd_partition) {
 			tref clause_t = upd.first->get();
 			// its fixpoint lines name the flags as renamed below
@@ -8763,6 +8769,7 @@ result<typename interpreter<node>::update_plan>
 			std::move(opened.value()), TAU_TO_STR(updated_spec));
 		plan.constants = std::move(chosen);
 		plan.kept_far = std::move(kept_far);
+		plan.keeps_run = !rebuilds;
 		return r.with_assert_check_value(std::move(plan));
 	}
 	// An update whose disjuncts no single clause of the safety pipeline
@@ -11376,9 +11383,14 @@ result<bool> interpreter<node>::update(tref update) {
 	// The revised specification starts at this step: an alternative that
 	// reads no step before its own holds from here on, and the whole
 	// specification is asked from the end of its deepest lookback on
-	// (part_at_).
-	revision_start_ = time_point;
+	// (part_at_). An update the specification already implies left every
+	// part as it was (keeps_run): the specification plays on as it did,
+	// with no restart, and a warm-up an earlier revision started goes on
+	// as it would have.
+	const int_t running_formula_time_point = formula_time_point;
+	if (!plan->keeps_run) revision_start_ = time_point;
 	compute_lookback_and_initial();
+	if (plan->keeps_run) formula_time_point = running_formula_time_point;
 	sync_goal_records();
 	// IN-N3: the synthesised strategy (if any) described the spec
 	// before this revision; keep it for reset()'s re-seeding, but mark
