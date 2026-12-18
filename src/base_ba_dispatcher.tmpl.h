@@ -313,6 +313,20 @@ std::optional<std::variant<BAs...>> base_ba_dispatcher<BAs...>::as_run_update(
 	}, elem);
 }
 
+/** @internal @copydoc base_ba_dispatcher::marked_syntactic_value @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<bool> base_ba_dispatcher<BAs...>::marked_syntactic_value(
+	const std::variant<BAs...>& elem)
+{
+	return std::visit([](const auto& x) -> std::optional<bool> {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>)
+			return ba_descriptor<BA, node_t>::marked_syntactic_value(x);
+		else return std::nullopt;
+	}, elem);
+}
+
 /** @internal @copydoc base_ba_dispatcher::normalize @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>

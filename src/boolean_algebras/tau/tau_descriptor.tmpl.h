@@ -165,6 +165,17 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		return ba_t(x, true);
 	}
 
+	/// Of @p x marked tau_ba::written_relative, true when it is
+	/// syntactically one and false when it is syntactically zero once the
+	/// mark is set aside; nullopt when it is unmarked or neither.
+	static std::optional<bool> marked_syntactic_value(const ba_t& x) {
+		if (!x.written_relative) return std::nullopt;
+		const ba_t unmarked(x, x.run_update, false);
+		if (is_tau_syntactic_zero(unmarked)) return false;
+		if (is_tau_syntactic_one(unmarked)) return true;
+		return std::nullopt;
+	}
+
 	/// @p sym unchanged: tau has no symbol simplification.
 	static tref simplify_symbol(tref sym) { return sym; }
 
