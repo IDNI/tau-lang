@@ -538,4 +538,11 @@ if(EXISTS "${CMAKE_BINARY_DIR}/sdk/TauConfig.cmake")
 	add_raw_repl_test(compile_verb-define_keeps_semicolon
 		"d=$(mktemp -d) && cp ${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau \"$d/s.tau\" && ${TAU_RUN} compile \"$d/s.tau\" -o \"$d/p\" -D \"TAU_COMPILE_PROBE=/a$(printf '\\073')/b\" > /dev/null 2>&1; grep -h TAU_COMPILE_PROBE \"$d\"/s.tau.build/build/*/CMakeCache.txt; rm -rf \"$d\""
 		"TAU_COMPILE_PROBE:[A-Z]*=/a./b\n" NO_FAIL_REGEX REQUIRES hostfs subprocess bv)
+	# It configures and builds the program as add_compile_test's cases do,
+	# so it takes their limit and their share of ctest's slots.
+	if(TEST "test_repl-compile_verb-define_keeps_semicolon")
+		set_tests_properties("test_repl-compile_verb-define_keeps_semicolon"
+			PROPERTIES TIMEOUT 900)
+		tau_test_mark_compile("test_repl-compile_verb-define_keeps_semicolon")
+	endif()
 endif()
