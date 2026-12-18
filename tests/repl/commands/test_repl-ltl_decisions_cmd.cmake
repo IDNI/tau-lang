@@ -319,10 +319,11 @@ add_repl_test(ltl_decisions_cmd-fall_over_arithmetic_is_decided
 	"%1: F"
 	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt bv)
 # The checks that gave no answer explain that UNKNOWN: each is named ahead of
-# the closing line.
+# the closing line. Here the block under the path quantifier is refused by
+# name, and that refusal is listed before the closing UNKNOWN.
 add_repl_test(ltl_decisions_cmd-undecided_atom_lists_the_undecided_checks
 	"fragment ctl_star. realizable F(o1[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
-	"UNKNOWN: normalization could not decide .*UNKNOWN: unrealizable only because a feasibility check gave no answer"
+	"a path quantifier reads it, and the path it picks is not held to one value of the constant.*UNKNOWN: unrealizable only because a feasibility check gave no answer"
 	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt sbf)
 # A feasibility check that gives no answer is an attempt: when the decision
 # reaches a verdict all the same, nothing of it prints, on stdout or stderr
