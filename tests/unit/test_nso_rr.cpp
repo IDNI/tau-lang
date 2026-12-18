@@ -46,28 +46,72 @@ TEST_SUITE("nso_rr unit tests") {
 
 }
 
+struct rule_counting_guard {
+	bool previous;
+	rule_counting_guard() : previous(rule_counting) { rule_counting = true; }
+	~rule_counting_guard() { rule_counting = previous; }
+};
+
 // nso_rr_apply(rules, n) skips a definition whose head signature occurs
 // nowhere in the formula. A definition reached only through another
 // definition's body must still fire, whichever order the rules come in.
 TEST_SUITE("definition expansion skips absent heads (#135)") {
 
-	// Applies @p sample's definitions with rule counting on and returns
+	// Applies @p spec's definitions with rule counting on and returns
 	// the expanded main plus the per-rule application counts.
 	static std::pair<tref, std::unordered_map<std::string, size_t>>
-		apply_counted(const char* sample)
+		apply_counted(const rr<node_t>& spec)
 	{
-		auto maybe = get_nso_rr(sample);
-		REQUIRE( maybe.has_value() );
 		rule_apply_counts<node_t>().clear();
 		rule_hit_counts<node_t>().clear();
-		rule_counting = true;
-		auto applied = nso_rr_apply<node_t>(maybe.value());
-		rule_counting = false;
+		auto applied = [&] {
+			rule_counting_guard counting;
+			return nso_rr_apply<node_t>(spec);
+		}();
 		auto counts = rule_apply_counts<node_t>();
 		rule_apply_counts<node_t>().clear();
 		rule_hit_counts<node_t>().clear();
 		REQUIRE( applied.has_value() );
 		return { applied.value(), counts };
+	}
+
+	static std::pair<tref, std::unordered_map<std::string, size_t>>
+		apply_counted(const char* sample)
+	{
+		auto maybe = get_nso_rr(sample);
+		REQUIRE( maybe.has_value() );
+		return apply_counted(maybe.value());
+	}
+
+	TEST_CASE("counting survives a nested expansion and a time limit") {
+		auto spec = get_nso_rr("counter(x) := x = 0. counter(y).");
+		REQUIRE(spec.has_value());
+		struct restore_state {
+			bool saved = rule_counting;
+			uint32_t polls = limits_countdown;
+			~restore_state() {
+				rule_counting = saved;
+				limits_countdown = polls;
+			}
+		} restore;
+		rule_counting = true;
+		apply_counted(spec.value());
+		const bool nested = rule_counting;
+		rule_counting = false;
+		limit_kind reached = limit_kind::none;
+		{
+			// Expire after parsing so the exception leaves the
+			// counted part of the helper.
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			limits_countdown = 1;
+			try { apply_counted(spec.value()); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		const bool after_limit = rule_counting;
+		CHECK(nested);
+		CHECK(reached == limit_kind::time);
+		CHECK_FALSE(after_limit);
 	}
 
 	static bool applied_rule_named(
@@ -154,12 +198,8 @@ TEST_SUITE("the check of earlier heads") {
 		earlier_rule_checks<node_t>() = {};
 		// Rules are counted only during the expansion, also when it
 		// throws: the later suites of this program do not count them.
-		struct counting_rules {
-			counting_rules() { rule_counting = true; }
-			~counting_rules() { rule_counting = false; }
-		};
 		auto applied = [&] {
-			counting_rules on;
+			rule_counting_guard counting;
 			return nso_rr_apply<node_t>(maybe.value());
 		}();
 		auto counts = earlier_rule_checks<node_t>();
@@ -207,9 +247,10 @@ TEST_SUITE("rule counting") {
 			"q[0](y) := F."
 			"q(y).");
 		REQUIRE( with_flag.has_value() );
-		rule_counting = true;
-		auto counted = normalizer<node_t>(with_flag.value());
-		rule_counting = false;
+		auto counted = [&] {
+			rule_counting_guard counting;
+			return normalizer<node_t>(with_flag.value());
+		}();
 		CHECK( counted.has_value() );
 		CHECK( report_has_code(counted.report(), code::info_count) );
 
@@ -235,9 +276,10 @@ TEST_SUITE("rule counting") {
 		auto count_expansion = [&]() -> std::pair<counts_t, counts_t> {
 			rule_apply_counts<node_t>().clear();
 			rule_hit_counts<node_t>().clear();
-			rule_counting = true;
-			auto applied = nso_rr_apply<node_t>(spec.value());
-			rule_counting = false;
+			auto applied = [&] {
+				rule_counting_guard counting;
+				return nso_rr_apply<node_t>(spec.value());
+			}();
 			CHECK( applied.has_value() );
 			std::pair<counts_t, counts_t> counts{
 				rule_apply_counts<node_t>(), rule_hit_counts<node_t>() };
@@ -313,5 +355,60 @@ TEST_SUITE("rr_sig printing") {
 		std::ostringstream os;
 		os << s;
 		CHECK( os.str() == "printed_sig[2]/1" );
+	}
+}
+
+TEST_SUITE("definition priority") {
+
+	TEST_CASE("a rule that returns its call still takes precedence") {
+		for (const char* sample : {
+			"p(0) := p(0). p(x) := T. p(0).",
+			"p(x) := F. p(0) := p(0). p(0).",
+			"p[0](x) := p[0](x). p[n](x) := T. p[0](1).",
+			"p(x,x) := p(x,x). p(x,y) := F. p(1,1)." }) {
+			CAPTURE(sample);
+			auto spec = get_nso_rr(sample);
+			REQUIRE(spec.has_value());
+			auto rr = transform_ref_args_to_captures<node_t>(spec.value());
+			auto rules = order_rules_most_specific_first<node_t>(
+				rr.rec_relations);
+			REQUIRE(rules.size() == 2);
+			tref call = rr.main->get();
+			CHECK(rule_rewrites_at<node_t>(rules[0], call));
+			// Keep the call for the solver to diagnose. The other
+			// rule cannot turn this cycle into a truth value.
+			CHECK(nso_rr_apply<node_t>(rules, call) == call);
+		}
+	}
+
+	TEST_CASE("a failed repeated capture cannot claim an untyped call") {
+		auto spec = get_nso_rr("h(x,x) := T. h(x,y) := F. h(0,1).");
+		REQUIRE(spec.has_value());
+		auto rr = transform_ref_args_to_captures<node_t>(spec.value());
+		REQUIRE(rr.rec_relations.size() == 2);
+		// At the tree API a typed reference may sit below a raw
+		// wrapper. Rebuilding that wrapper through tau::get with
+		// hooks on would give it the type of its child.
+		auto raw = [](tref n) {
+			tref ref = unwrap_to_ref<node_t>(n);
+			REQUIRE(ref != nullptr);
+			use_hooks_guard<node_t> off(false);
+			return tau::get(tau::bf, tau::get_typed(tau::bf_ref,
+				ref, tau_type_id<node_t>()));
+		};
+		tref call = raw(rr.main->get());
+		tref body = build_bf_variable<node_t>("z", tau_type_id<node_t>());
+		rewriter::rules rules;
+		for (const auto& r : rr.rec_relations)
+			rules.emplace_back(tau::geth(raw(r.first->get())), tau::geth(body));
+		use_hooks_guard<node_t> on(true);
+		REQUIRE(tau::get(call).get_ba_type() == 0);
+		REQUIRE(may_match<node_t>(rules[0].first->get(), call, nullptr));
+		CHECK_FALSE(rule_rewrites_at<node_t>(rules[0], call));
+		CHECK(rule_rewrites_at<node_t>(rules[1], call));
+		CHECK(nso_rr_apply_unless_earlier<node_t>(rules, 1, {0}, call)
+			== body);
+		CHECK(nso_rr_apply_unless_earlier<node_t>(rules, 0, {1}, call)
+			== call);
 	}
 }
