@@ -255,93 +255,123 @@ TEST_SUITE("far fixed steps: review counterexamples near") {
 #endif // TAU_PACK_HAS_BA_BV
 }
 
+namespace {
+
+// The grid: relations x guards x fixed conjuncts, near sizes. Every
+// relation comes with every guard alone, every fixed conjunct alone and
+// each guard with the fixed conjunct of its row, the guard step C and the
+// fixed step P each taking both of their values along the way.
+std::vector<std::string> grid_specs() {
+	const char* relations[] = {
+		"o1[t]:sbf = o1[t-1]:sbf",
+		"o1[t]:sbf = o1[t-1]:sbf'",
+		"o1[t]:sbf = o1[t-2]:sbf'",
+		"o1[t]:sbf = o2[t-1]:sbf && o2[t]:sbf = o1[t-1]:sbf'",
+		"o1[t]:sbf = 0",
+		"o2[t]:sbf = o1[t-1]:sbf",
+		"o1[t]:sbf = i1[t-1]:sbf",
+		"o1[t-1]:sbf = i1[t]:sbf",
+		"o1[t]:sbf = o1[0]:sbf'",
+	};
+	const char* guards[] = { "",
+		" && ([t = C] -> o1[t]:sbf = 0)",
+		" && ([t > C] -> o2[t]:sbf = 1)",
+		" && ([t < C] -> o1[t]:sbf = 1)" };
+	const char* fixeds[] = { "",
+		" && o1[P]:sbf = 0",
+		" && o1[P]:sbf = o1[Q]:sbf'",
+		" && o2[P]:sbf = 1" };
+	std::vector<std::string> specs;
+	size_t k = 0;
+	for (const char* r : relations)
+	for (size_t g = 0; g < std::size(guards); ++g)
+	for (size_t f = 0; f < std::size(fixeds); ++f) {
+		if (g != 0 && f != 0 && g != f) continue;
+		const int_t c = k % 2 == 0 ? 3 : 21;
+		const int_t p = (k / 2) % 2 == 0 ? 5 : 20;
+		++k;
+		std::string s = std::string("always (") + r + guards[g]
+			+ fixeds[f] + ").";
+		s = with_num(with_num(with_num(s, "C", c), "Q", p + 1),
+			"P", p);
+		specs.push_back(s);
+	}
+	return specs;
+}
+
+// The specs of the grid whose index is @p part modulo 3, a share of every
+// relation: the forced walk gives every verdict the step-by-step
+// computation gives, of sat, of valid on the negation (trace_check_sat),
+// and the simplification of simp_tau_unsat_valid (of every fifth spec of
+// the grid), tree for tree.
+void check_grid_verdicts(size_t part) {
+	const std::vector<std::string> all = grid_specs();
+	std::vector<size_t> mine;
+	for (size_t i = part; i < all.size(); i += 3) mine.push_back(i);
+	tref other = spec_or_fail("always o5[t]:sbf = 1.");
+	struct answers {
+		std::vector<int> sat, valid_neg;
+		std::vector<tref> simp;
+		size_t engaged = 0;
+	};
+	auto decide_all = [&](setting s) {
+		hooks_for h(s);
+		answers a;
+		for (size_t i : mine) {
+			tref fm = spec_or_fail(all[i].c_str());
+			auto sat = is_tau_formula_sat<node_t>(fm);
+			a.sat.push_back(sat.has_value()
+				? int(sat.value()) : -1);
+			auto v = is_tau_impl<node_t>(tau::_T(),
+				tau::build_wff_neg(fm));
+			a.valid_neg.push_back(v.has_value()
+				? int(v.value()) : -1);
+			if (i % 5 == 0) {
+				auto r = simp_tau_unsat_valid<node_t>(
+					tau::build_wff_or(fm, other));
+				a.simp.push_back(r.has_value()
+					? r.value() : nullptr);
+			}
+		}
+		a.engaged = continuation_schedule_engaged;
+		return a;
+	};
+	const answers off = decide_all(setting::off);
+	const answers forced = decide_all(setting::forced);
+	for (size_t i = 0; i < off.sat.size(); ++i) {
+		CAPTURE(all[mine[i]]);
+		CHECK( off.sat[i] == forced.sat[i] );
+		CHECK( off.valid_neg[i] == forced.valid_neg[i] );
+	}
+	std::vector<size_t> simp_of;
+	for (size_t i : mine) if (i % 5 == 0) simp_of.push_back(i);
+	for (size_t i = 0; i < off.simp.size(); ++i) {
+		CAPTURE(all[simp_of[i]]);
+		REQUIRE( off.simp[i] != nullptr );
+		REQUIRE( forced.simp[i] != nullptr );
+		CHECK( tau::get(off.simp[i]) == tau::get(forced.simp[i]) );
+	}
+	CHECK( off.engaged == size_t{ 0 } );
+	CHECK( forced.engaged > size_t{ 0 } );
+}
+
+} // namespace
+
+// The 90 specs of the grid are decided in three cases, every third spec
+// in each, so the shards of the suite (tests/CMakeLists.txt) run them in
+// parallel.
 TEST_SUITE("far fixed steps: grid, off against forced") {
 
-	// Relations x guards x fixed conjuncts, near sizes: every relation with
-	// every guard alone, every fixed conjunct alone and each guard with the
-	// fixed conjunct of its row, the guard step C and the fixed step P each
-	// taking both of their values along the way. The forced walk must give
-	// every verdict the step-by-step computation gives: of sat, of valid on
-	// the negation (trace_check_sat), and the simplification of
-	// simp_tau_unsat_valid, tree for tree.
-	TEST_CASE("verdicts agree") {
-		const char* relations[] = {
-			"o1[t]:sbf = o1[t-1]:sbf",
-			"o1[t]:sbf = o1[t-1]:sbf'",
-			"o1[t]:sbf = o1[t-2]:sbf'",
-			"o1[t]:sbf = o2[t-1]:sbf && o2[t]:sbf = o1[t-1]:sbf'",
-			"o1[t]:sbf = 0",
-			"o2[t]:sbf = o1[t-1]:sbf",
-			"o1[t]:sbf = i1[t-1]:sbf",
-			"o1[t-1]:sbf = i1[t]:sbf",
-			"o1[t]:sbf = o1[0]:sbf'",
-		};
-		const char* guards[] = { "",
-			" && ([t = C] -> o1[t]:sbf = 0)",
-			" && ([t > C] -> o2[t]:sbf = 1)",
-			" && ([t < C] -> o1[t]:sbf = 1)" };
-		const char* fixeds[] = { "",
-			" && o1[P]:sbf = 0",
-			" && o1[P]:sbf = o1[Q]:sbf'",
-			" && o2[P]:sbf = 1" };
-		std::vector<std::string> specs;
-		size_t k = 0;
-		for (const char* r : relations)
-		for (size_t g = 0; g < std::size(guards); ++g)
-		for (size_t f = 0; f < std::size(fixeds); ++f) {
-			if (g != 0 && f != 0 && g != f) continue;
-			const int_t c = k % 2 == 0 ? 3 : 21;
-			const int_t p = (k / 2) % 2 == 0 ? 5 : 20;
-			++k;
-			std::string s = std::string("always (") + r + guards[g]
-				+ fixeds[f] + ").";
-			s = with_num(with_num(with_num(s, "C", c), "Q", p + 1),
-				"P", p);
-			specs.push_back(s);
-		}
-		tref other = spec_or_fail("always o5[t]:sbf = 1.");
-		struct answers {
-			std::vector<int> sat, valid_neg;
-			std::vector<tref> simp;
-			size_t engaged = 0;
-		};
-		auto decide_all = [&](setting s) {
-			hooks_for h(s);
-			answers a;
-			for (size_t i = 0; i < specs.size(); ++i) {
-				tref fm = spec_or_fail(specs[i].c_str());
-				auto sat = is_tau_formula_sat<node_t>(fm);
-				a.sat.push_back(sat.has_value()
-					? int(sat.value()) : -1);
-				auto v = is_tau_impl<node_t>(tau::_T(),
-					tau::build_wff_neg(fm));
-				a.valid_neg.push_back(v.has_value()
-					? int(v.value()) : -1);
-				if (i % 5 == 0) {
-					auto r = simp_tau_unsat_valid<node_t>(
-						tau::build_wff_or(fm, other));
-					a.simp.push_back(r.has_value()
-						? r.value() : nullptr);
-				}
-			}
-			a.engaged = continuation_schedule_engaged;
-			return a;
-		};
-		const answers off = decide_all(setting::off);
-		const answers forced = decide_all(setting::forced);
-		for (size_t i = 0; i < specs.size(); ++i) {
-			CAPTURE(specs[i]);
-			CHECK( off.sat[i] == forced.sat[i] );
-			CHECK( off.valid_neg[i] == forced.valid_neg[i] );
-		}
-		for (size_t i = 0; i < off.simp.size(); ++i) {
-			CAPTURE(specs[i * 5]);
-			REQUIRE( off.simp[i] != nullptr );
-			REQUIRE( forced.simp[i] != nullptr );
-			CHECK( tau::get(off.simp[i]) == tau::get(forced.simp[i]) );
-		}
-		CHECK( off.engaged == size_t{ 0 } );
-		CHECK( forced.engaged > size_t{ 0 } );
+	TEST_CASE("verdicts agree, first third") {
+		check_grid_verdicts(0);
+	}
+
+	TEST_CASE("verdicts agree, second third") {
+		check_grid_verdicts(1);
+	}
+
+	TEST_CASE("verdicts agree, last third") {
+		check_grid_verdicts(2);
 	}
 }
 
