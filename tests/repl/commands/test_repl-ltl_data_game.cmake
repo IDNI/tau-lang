@@ -263,11 +263,17 @@ add_data_game_run_test(revision_keeps_the_spec_beside_a_nested_goal
 	"run 5 steps always (u[t] = i1[t] && o1[t]:bv[1] = 1).\\nG (o3[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 0)).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*\n.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1.*o1\\[4\\] := 1"
 	"o1\\[[1-4]\\] := 0|no update was performed|No solution found|UNKNOWN|${DG_CLAUSE_LOOP_REFUSALS}")
-# the F below the implication is no goal of the revised specification
+# the F below the implication is no goal of the revised specification.
+# G (i2 = 1 -> F (o1 = 1)) alone is 1 in the algebra of tau values (its
+# complement is unrealizable: the environment keeps i2 at 0), and a value
+# equal to 1 is committed as T, which revises nothing; G (o3 = 0) beside it
+# makes the update a constraint. A goal read out of the implication would
+# stand as a conjunct `F o1[t]:bv[1] = 1` after a closing parenthesis,
+# wherever the printer puts it.
 add_data_game_run_test(revision_adds_no_nested_goal
-	"run 3 steps always (u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1]).\\nG (i2[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)).\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
-	"Updated specification[^\n]*i2\\[t\\]"
-	"Updated specification[^\n]*\\) && F o1\\[t\\]:bv\\[1\\] = 1[\r\n]|no update was performed|${DG_CLAUSE_LOOP_REFUSALS}")
+	"run 3 steps always (u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1]).\\nG (i2[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)) && G (o3[t]:bv[1] = 0).\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
+	"Updated specification[^\n]*i2\\[t\\][^\n]*\\|\\| F o1\\[t\\]:bv\\[1\\] = 1"
+	"Updated specification[^\n]*\\) && F o1\\[t\\]:bv\\[1\\] = 1|no update was performed|${DG_CLAUSE_LOOP_REFUSALS}")
 # F G (o1 = 1) has no always part: o2 = o1 and o1[2] = 0 stay, and o1 is 1
 # for ever after some step
 add_data_game_run_test(revision_keeps_the_spec_beside_an_eventual_always
