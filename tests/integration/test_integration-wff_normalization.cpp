@@ -124,15 +124,30 @@ TEST_SUITE("boole_normal_form") {
 		auto res_r = boole_normal_form<node_t>(fm);
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
-		// The listed strings are not all one AND/OR-commutative class:
-		// pairwise-checking them under matches_wff_mod_and_or splits them
-		// into exactly two -- one factored on b ("b&(a|x')|b'ax") and one
-		// factored on a ("a&(x|b)|x'a'b") -- a genuine second
-		// hash-dependent choice (which variable boole_normal_form factors
-		// on), not a permutation of the same tree. Both stay as canonical
-		// representatives of their class.
-		CHECK( (matches_wff_mod_and_or(res, "ba'x|b'ax' = 0 || b&(a|x')|b'ax != 0")
-			|| matches_wff_mod_and_or(res, "xa'b|x'ab' = 0 || a&(x|b)|x'a'b != 0")) );
+		INFO("boole_normal_form: " << tau::get(res));
+		// Which variable boole_normal_form factors on is a hash-order
+		// choice, and each choice prints another tree: factored on b,
+		// "ba'x|b'ax' = 0 || b&(a|x')|b'ax != 0"; on a,
+		// "xa'b|x'ab' = 0 || a&(x|b)|x'a'b != 0"; and others. The case
+		// checks what every choice shares: the normal form is one
+		// equation and one disequation joined by an or, with no
+		// conjunction, and it means the sample.
+		const auto& r = tau::get(res);
+		CHECK( r.select_all(is<node_t, tau::bf_eq>).size() == 1 );
+		CHECK( r.select_all(is<node_t, tau::bf_neq>).size() == 1 );
+		CHECK( r.select_all(is<node_t, tau::wff_or>).size() == 1 );
+		CHECK( r.find_top(is<node_t, tau::wff_and>) == nullptr );
+		CHECK( r.find_top(is<node_t, tau::wff_neg>) == nullptr );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
+		// both known factorings mean the sample, too
+		for (const char* known : {
+			"ba'x|b'ax' = 0 || b&(a|x')|b'ax != 0.",
+			"xa'b|x'ab' = 0 || a&(x|b)|x'a'b != 0." })
+		{
+			INFO("known factoring: " << known);
+			CHECK( are_nso_equivalent<node_t>(fm,
+				get_nso_rr(known).value().main->get()).value() );
+		}
 	}
 	TEST_CASE("2") {
 		const char* sample = "f(0, 0)f(0, 1) = 0 && f(1, 1)f(1, 0) = 0 && f(1, 0)f(1, 1)|f(0, 1)f(0, 0) != 0.";
