@@ -406,8 +406,9 @@ result<tref> prepare_literal(tref spec) {
 		if (!zero_test_literal && is_io_initial<node>(v)
 			&& get_io_time_point<node>(v) < 0)
 			return r.with_error(code::unsupported_operation, "a "
-				"program-set literal is a specification its programs "
-				"play from step 0: the stream position "
+				+ std::string(messages::
+					program_set_literal_before_start_refused)
+				+ ": the stream position "
 				+ tau::get(v).to_str() + " is before step 0, which no "
 				"run plays", {{label::value, truncate_for_message(
 					tau::get(spec).to_str())}});

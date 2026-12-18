@@ -56,6 +56,9 @@ struct messages {
 		= "an intersection of tau constants whose specifications start at "
 		  "different steps is decided with the start of each kept, and "
 		  "its program-set expression is refused";
+	static constexpr sv program_set_literal_before_start_refused
+		= "program-set literal is a specification its programs play "
+		  "from step 0";
 	static constexpr sv tau_constant_condition_refused
 		= "depends on the value of an uninterpreted constant it reads "
 		  "together with streams; this condition on the constant is not "
@@ -194,10 +197,14 @@ void note_pending_failure(result<T>&& r) {
 
 /// @brief Whether @p msg refuses a tau constant: an intersection whose
 /// operands start at different steps and whose program-set expression is
-/// refused (messages::tau_meet_own_starts_refused).
+/// refused (messages::tau_meet_own_starts_refused), or a set of programs
+/// whose literal reads a stream before step 0
+/// (messages::program_set_literal_before_start_refused).
 inline bool names_tau_constant_refusal(std::string_view msg) {
 	return msg.find(messages::tau_meet_own_starts_refused)
-		!= std::string::npos;
+			!= std::string::npos
+		|| msg.find(messages::program_set_literal_before_start_refused)
+			!= std::string::npos;
 }
 
 /// @brief Whether @p rep holds the error of a refused tau constant
