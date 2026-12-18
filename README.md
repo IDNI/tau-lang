@@ -5475,12 +5475,19 @@ A set of programs is anchored at step 0 and refuses such a read as a specificati
 
 The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
-revision, and its current-time conjuncts are not enforced before. The rule of the data game
+revision. A part of the revised specification, or an alternative of one, whose executable form
+reads no step before its own holds from the step the revision takes effect at, whether the
+update brings it or the revision keeps it, also beside an update clause that looks back:
+`always o2[t] = 1` holds there, and so does a running `u[t] = i1[t]`, which reads its input
+from that step on. One that reads back, among them one whose time constraint or goal the
+executable form keeps in a flag that reads its previous step, is not asked before the end of
+the deepest lookback of the revised specification, current-time conjuncts included; nor is one
+that asks a fixed position at the step. The rule of the data game
 applies to a safety revision too: a stream the run never had, input or output, takes the value 0
 before the revision step. In
 `run always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]))`, an update
-`always o4[t]:bv[1] = 1` written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
-step 5 on both hold. A time constraint of the revised specification keeps its step in that
+`always o4[t]:bv[1] = 1` written to `u` at step 3 is applied from step 4. It asks `o4[4] = 1`
+and leaves `o1[4]` free, and from step 5 on both hold. A time constraint of the revised specification keeps its step in that
 warm-up, within the following limits. A warm-up step reads each alternative of a part (see the
 alternatives above) at the first step the revised specification is asked whole at. Where a time
 constraint of the alternative holds at the warm-up step and not at that first step, or the other
