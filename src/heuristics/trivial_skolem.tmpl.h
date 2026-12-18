@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <limits>
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "trivial_skolem"
 
@@ -244,7 +246,8 @@ bool trivial_skolem_atom_boundary(tref n) {
  * @tparam node Tree node type.
  * @param fm Formula to scan.
  * @param var Variable to count occurrences of.
- * @return The number of syntactic occurrences of @p var in @p fm.
+ * @return The number of syntactic occurrences of @p var in @p fm,
+ * capped at the largest size_t.
  *
  * @par Example
  * @code{.cpp}
@@ -260,17 +263,38 @@ bool trivial_skolem_atom_boundary(tref n) {
  */
 template <NodeType node>
 size_t trivial_skolem_count_occurrences(tref fm, tref var) {
-	using cache_t = std::unordered_map<tref, size_t>;
-	cache_t memo;
-	std::function<size_t(tref)> count = [&](tref n) -> size_t {
-		if (auto it = memo.find(n); it != memo.end()) return it->second;
+	// An explicit stack, not recursion: the formula of a strategy check can
+	// be tens of thousands of levels deep, and a call per level overflowed
+	// the stack there (sat ended with SIGSEGV). A node is visited twice:
+	// first its children are pushed, then, with all of them counted, its
+	// own count is the sum. A shared subtree is counted once per path to
+	// it, as before; the memo only saves the work.
+	std::unordered_map<tref, size_t> memo;
+	std::vector<std::pair<tref, bool>> todo{ { fm, false } };
+	while (!todo.empty()) {
+		auto [n, expanded] = todo.back();
+		if (memo.contains(n)) { todo.pop_back(); continue; }
+		if (!expanded) {
+			todo.back().second = true;
+			for (tref child : tree<node>::get(n).children())
+				if (!memo.contains(child))
+					todo.emplace_back(child, false);
+			continue;
+		}
 		// as subtrees, see trivial_skolem_invert_term
 		size_t total = tree<node>::subtree_equals(n, var) ? 1 : 0;
-		for (tref child : tree<node>::get(n).children()) total += count(child);
+		// Shared subtrees can have exponentially many paths. Wrapping
+		// to one would allow elimination of a repeated variable.
+		constexpr auto limit = std::numeric_limits<size_t>::max();
+		for (tref child : tree<node>::get(n).children()) {
+			const size_t count = memo.at(child);
+			if (count > limit - total) { total = limit; break; }
+			total += count;
+		}
 		memo.emplace(n, total);
-		return total;
-	};
-	return count(fm);
+		todo.pop_back();
+	}
+	return memo.at(fm);
 }
 
 /** @internal @copydoc trivial_skolem_eliminate @endinternal */
