@@ -157,6 +157,16 @@ set(TAU_TEST_SHARDS_test_bv_overflow_oracle
 set(TAU_TEST_SHARDS_test_integration-heuristics-bv_predicate_blasting
 	1-203 204-204 205-205 206-)
 
+# The doctest cases of a suite that build an emitted program with a nested
+# cmake project (one name pattern of doctest's --test-case) run as the test
+# <suite>-compile, a compile test (tau_test_mark_compile) with the TIMEOUT of
+# the REPL compile cases; the suite's own test leaves them out. A suite has
+# either these or shards. test_cpp_codegen_program_desc: the echo case
+# configures and builds its program, minutes in an unoptimized build, while
+# the other 77 cases take half a minute together.
+set(TAU_TEST_COMPILE_CASES_test_cpp_codegen_program_desc
+	"echo.tau: compile_spec emits the artifact*")
+
 # _tau_test_shards(<suite> <out_names> <out_args>): the tests <suite> registers
 # and, for each, its doctest arguments joined by commas.
 function(_tau_test_shards suite out_names out_args)
@@ -492,6 +502,18 @@ function(_tau_add_test_target N src work_dir)
 		set(_TAU_TEST_TIMEOUT 600)
 	endif()
 	_tau_test_shards("${N}" _tau_shard_names _tau_shard_args)
+	if(DEFINED TAU_TEST_COMPILE_CASES_${N})
+		if(DEFINED TAU_TEST_SHARDS_${N})
+			message(FATAL_ERROR "${N}: TAU_TEST_COMPILE_CASES_${N} and "
+				"TAU_TEST_SHARDS_${N} exclude each other")
+		endif()
+		if("${TAU_TEST_COMPILE_CASES_${N}}" MATCHES "[,;]")
+			message(FATAL_ERROR "TAU_TEST_COMPILE_CASES_${N}: one doctest "
+				"name pattern, with no comma or semicolon")
+		endif()
+		set(_tau_shard_args
+			"--test-case-exclude=${TAU_TEST_COMPILE_CASES_${N}}")
+	endif()
 	foreach(_tau_test _tau_args IN ZIP_LISTS _tau_shard_names _tau_shard_args)
 		string(REPLACE "," ";" _tau_args "${_tau_args}")
 		add_test(NAME ${_tau_test} COMMAND ${TEST_RUNNER}
@@ -504,6 +526,20 @@ function(_tau_add_test_target N src work_dir)
 			TIMEOUT ${_TAU_TEST_TIMEOUT})
 		tau_test_mark_slow(${_tau_test} ${N})
 	endforeach()
+	if(DEFINED TAU_TEST_COMPILE_CASES_${N})
+		set(_tau_test "${N}-compile")
+		add_test(NAME ${_tau_test} COMMAND ${TEST_RUNNER}
+			"${PROJECT_BINARY_DIR}/${N}${TEST_SUFFIX}"
+			"--test-case=${TAU_TEST_COMPILE_CASES_${N}}")
+		_tau_suite_environment(_tau_test_env "${_tau_test}")
+		set_tests_properties(${_tau_test}
+			PROPERTIES WORKING_DIRECTORY ${work_dir}
+			ENVIRONMENT "${_tau_test_env}"
+			ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:"
+			TIMEOUT 900)
+		tau_test_mark_compile(${_tau_test})
+		tau_test_mark_slow(${_tau_test} ${N})
+	endif()
 endfunction()
 
 # Sets <out> to the environment in which <test>, a test of a C++ suite, runs;
