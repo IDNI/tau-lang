@@ -1061,7 +1061,9 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// for any other output its clause leaves free (zero_default_outputs).
 	/// A stream @p normalized still names, in any clause, keeps what
 	/// make_interpreter chose for it; a written stream without a type
-	/// (neither its own nor a declared one) is left alone.
+	/// (neither its own nor a declared one) is left alone. A stream is an
+	/// output by its declaration in the context of the run, and by its name
+	/// only when it has none: `o5 := in console` is an input.
 	/// @param written The specification as written (no hooks applied).
 	/// @param normalized The specification the interpreter was made from.
 	/// @return true; the report names a stream that cannot be opened.
