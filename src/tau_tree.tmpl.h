@@ -646,6 +646,23 @@ size_t tree<node>::m_size() {
 }
 
 template <NodeType node>
+trefs tree<node>::select_top(const auto& query) const {
+	trefs selected;
+	size_t visited = 0;
+	// visit_unique passes no node equal (lcrs_tree::subtree_equals) to one
+	// it passed before, which is the equality the library's select_top
+	// searches the selected nodes by: no search is needed
+	auto select = [&query, &selected, &visited](tref n) {
+		if (++visited % size_t{ limits_poll_period } == 0) check_limits();
+		if (!query(n)) return true;
+		selected.push_back(n);
+		return false;
+	};
+	pre_order<node>(get()).visit_unique(select);
+	return selected;
+}
+
+template <NodeType node>
 void tree<node>::clear_caches() {
 	std::unique_lock lock(bintree<node>::mutex());
 	std::unordered_set<tref> interned;
