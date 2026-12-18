@@ -4350,6 +4350,81 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		for (tref c : conjuncts)
 			if (delay_of(c) > 0 && has_past(c))
 				return r.with_value(fm);
+	// In a constant of type tau (tau_constant_shift) a delayed statement
+	// keeps its start with a time constraint, which the construction hooks
+	// keep, where anchor_at_now writes a literal they fold away. The bound
+	// is written at 0 and delay_part moves it to the delay: `always ([t <
+	// 0] || b)` becomes `always ([t < k] || b')`, which asks nothing before
+	// step k, and `sometimes ([t >= 0] && b)` takes no witness before it.
+	// A statement that reads at `t` or before starts there by its own
+	// lookback once delayed, and one that reads no relative stream and has
+	// no time constraint says the same at every step. Where no constraint
+	// keeps the start, `refused` names why and the clause is refused.
+	auto constant_start = [&](tref c, bool aw, const char*& refused)
+		-> tref
+	{
+		const std::string tv = relative_time_variable<node>(c);
+		auto bound = [&](bool always, tref body) -> tref {
+			tref v = tau::get(tau::ctnvar, tv);
+			tref zero = tau::get_num(size_t{0});
+			return always
+				? tau::build_wff_or(tau::build_wff_ctn_lt(v, zero), body)
+				: tau::build_wff_and(tau::build_wff_ctn_gteq(v, zero),
+					body);
+		};
+		auto needs = [&](tref n) {
+			return !reads_now_or_before<node>(n)
+				&& (reads_relative_stream(n) || tau::get(n).find_top(
+					is<node, tau::constraint>));
+		};
+		auto guarded = [&](tref st) -> tref {
+			const auto& t = tau::get(st);
+			const bool always = t.child_is(tau::wff_always);
+			if (!always && !t.child_is(tau::wff_sometimes)) {
+				refused = "a forward reference [t+k] in a constant of "
+					"type tau is not supported in a clause whose "
+					"until, release or weak until it delays";
+				return st;
+			}
+			trefs ch = t[0].get_children();
+			ch[0] = bound(always, ch[0]);
+			return tau::get(tau::wff, tau::get(t[0].value, ch));
+		};
+		if (tau::get(c).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.child_is(tau::wff_E) || t.child_is(tau::wff_A)
+					|| t.child_is(tau::wff_semantic_neg); }))
+		{
+			refused = "a forward reference [t+k] in a constant of type "
+				"tau is not supported in a clause with A, E or -";
+			return c;
+		}
+		if (tau::get(c).find_top(is<node, tau::ref>)) {
+			refused = "a forward reference [t+k] in a constant of type "
+				"tau is not supported in a clause that calls a "
+				"definition";
+			return c;
+		}
+		if (aw) return needs(c) ? guarded(c) : c;
+		// a formula without a temporal operator is one invariant
+		if (!is_temporal(c)) return needs(c) ? bound(true, c) : c;
+		for (tref d : get_dnf_wff_clauses<node>(c))
+			if (!tau::get(d).find_top(is_future_temporal_quantifier<node>)
+				&& !reads_now_or_before<node>(d)
+				&& reads_relative_stream(d))
+			{
+				refused = "a forward reference [t+k] in a constant of "
+					"type tau is not supported in a disjunct beside "
+					"a temporal statement";
+				return c;
+			}
+		subtree_map<node, tref> starts;
+		for (tref st : tau::get(c).select_top(is_statement))
+			if (needs(st)) starts[st] = guarded(st);
+		if (auto whole = starts.find(c); whole != starts.end())
+			return whole->second;
+		return starts.empty() ? c : rewriter::replace<node>(c, starts);
+	};
 	for (tref& c : conjuncts) {
 		const bool aw = is_always(c);
 		const int_t delta = delay_of(c);
@@ -4395,7 +4470,13 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		// `G o2[t+1] = 1` is delayed to `[t < 1]`, which must not hold at
 		// step 0. With fixed steps only, it says the same at every step
 		// and needs none.
-		if (aw && one_anchor) {
+		if (tau_constant_shift) {
+			const char* refused = nullptr;
+			tref started = constant_start(c, aw, refused);
+			if (refused) return r.with_error(code::unsupported_operation,
+				refused, {{label::value, as_written(c)}});
+			c = started;
+		} else if (aw && one_anchor) {
 			if (!always_now && c == always_reader)
 				c = anchor_at_now<node>(c, 0, true);
 		} else if (aw) {
