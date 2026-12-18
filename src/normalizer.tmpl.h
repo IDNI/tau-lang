@@ -934,14 +934,17 @@ std::optional<bool> lean_capture_conjunction_sat(tref n) {
 // The existential closure of n over its free variables and captures. A
 // capture is an unknown as a variable is, and lean_capture_conjunction_sat
 // reads it so; the binders take variables only, so each capture becomes a
-// fresh variable of the type of the term it stands for.
+// fresh variable of the type of the term it stands for. A projection can
+// keep uninterpreted constants free.
 template <NodeType node>
-tref existential_closure(tref n) {
+tref existential_closure(tref n, bool close_constants = true) {
 	using tau = tree<node>;
 	const trefs free_vars = get_free_vars<node>(n);
 	trefs vars;
 	subtree_map<node, tref> fresh;
 	for (tref v : free_vars) {
+		if (!close_constants && tau::get(v).child_is(tau::uconst_name))
+			continue;
 		if (!tau::get(v).is(tau::capture)) {
 			vars.push_back(v);
 			continue;
@@ -959,6 +962,52 @@ tref existential_closure(tref n) {
 	}
 	if (!fresh.empty()) n = rewriter::replace<node>(n, fresh);
 	return tau::build_wff_ex_many(vars, n);
+}
+
+// Quantifying a name renames its visible occurrences. An occurrence
+// inside a tau constant is still hidden, so the two could come to denote
+// different values. For a non-temporal question, eliminate the ordinary
+// variables first. The two groups of outer existentials commute. Written
+// quantifiers remain inside both groups.
+template <NodeType node>
+static result<tref> normalize_existential_closure(tref fm) {
+	using tau = tree<node>;
+	auto tau_constant = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is_ba_constant() && is_tau_type<node>(t.get_ba_type());
+	};
+	auto uses_time = [](tref n) {
+		return is_io_var<node>(n) || is_temporal_quantifier<node>(n)
+			|| tau::get(n).is(tau::constraint);
+	};
+	const auto& f = tau::get(fm);
+	if (!f.find_top(tau_constant) || f.find_top(uses_time)
+		|| !std::ranges::any_of(get_free_vars<node>(fm), [](tref v) {
+			const auto& t = tau::get(v);
+			return t.is(tau::variable) && !t.child_is(tau::uconst_name)
+				&& is_tau_type<node>(t.get_ba_type());
+		}))
+		return normalize_non_temp<node>(existential_closure<node>(fm));
+
+	result<tref> r;
+	TAU_TRY(tref projected,
+		normalize_non_temp<node>(existential_closure<node>(fm, false)));
+	if (tau::get(projected).equals_T() || tau::get(projected).equals_F())
+		return r.with_value(projected);
+
+	// A condition exposed by the projection, e.g. c != 0, can now be
+	// decided together with the other constraints on c. If any values
+	// may still be hidden, leave the original question to the ordinary
+	// normalization path instead of closing only part of the projection.
+	if (!tau::get(projected).find_top([&](tref n) {
+			return tau_constant(n) || uses_time(n) || tau::get(n).is(tau::BDD_ID);
+		}) && std::ranges::all_of(get_free_vars<node>(projected), [](tref v) {
+			return tau::get(v).child_is(tau::uconst_name);
+		}))
+		fm = projected;
+	TAU_TRY(tref normalized,
+		normalize_non_temp<node>(existential_closure<node>(fm)));
+	return r.with_value(normalized);
 }
 
 /** @internal @copydoc is_non_temp_nso_satisfiable @endinternal */
@@ -983,7 +1032,7 @@ result<bool> is_non_temp_nso_satisfiable(tref n) {
 	}
 
 	TAU_TRY_OR(tref normalized,
-		normalize_non_temp<node>(existential_closure<node>(n)),
+		normalize_existential_closure<node>(n),
 		code::internal_error, "non-temporal normalization failed");
 
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
@@ -1017,7 +1066,7 @@ result<bool> is_non_temp_nso_unsat(tref n) {
 
 	LOG_TRACE << "is_non_temp_nso_unsat/n: " << LOG_FM(n);
 	TAU_TRY_OR(tref normalized,
-		normalize_non_temp<node>(existential_closure<node>(n)),
+		normalize_existential_closure<node>(n),
 		code::internal_error, "non-temporal normalization failed");
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 	if (!check_decided<node>("is_non_temp_nso_unsat", normalized, false))
