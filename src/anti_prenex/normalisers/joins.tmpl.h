@@ -113,13 +113,38 @@ bool join_builder<node, conj>::insert(tref r) {
 	// nesting directions, so no member of the view is that connective
 	// again — and the loop stops as soon as one of them decides.
 	if (is_child<node>(r, own)) {
+		if constexpr (conj) {
+			for (tref m : members<node>(r))
+				if (insert_member(m, next_group++)) break;
+			return is_decided;
+		}
 		// §3 CLOSED OPERANDS: an earlier ∨-join's members have met each
-		// other already.
-		const bool closed = !conj && is_closed_join<node>(r);
-		const size_t group = next_group;
-		if (closed) ++next_group;
-		for (tref m : members<node>(r))
-			if (insert_member(m, closed ? group : next_group++)) break;
+		// other already, wherever that join sits in the operand's spine.
+		// TO_NNF re-emits every link of a left-nested chain, so a link
+		// reaches the join as `closed prefix ∨ m`: read as one group per
+		// member, it would re-test every pair of the prefix at every link,
+		// quadratic in the chain. The spine is walked as `members` walks
+		// it (get_leaves: an explicit stack, members left to right); a
+		// link carries its right sibling, and the facet is on the node
+		// without it.
+		trefs stack{ r };
+		while (!stack.empty()) {
+			const tref n = stack.back();
+			stack.pop_back();
+			if (!is_child<node>(n, own)) {
+				if (insert_member(n, next_group++)) return true;
+				continue;
+			}
+			if (is_closed_join<node>(tau::trim_right_sibling(n))) {
+				const size_t group = next_group++;
+				for (tref m : members<node>(n))
+					if (insert_member(m, group)) return true;
+				continue;
+			}
+			const tau& op = tau::get(n)[0];
+			stack.push_back(op.second());
+			stack.push_back(op.first());
+		}
 		return is_decided;
 	}
 	return insert_member(r, next_group++);
