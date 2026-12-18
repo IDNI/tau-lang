@@ -2314,6 +2314,70 @@ bool interpreter<node>::can_prepare_step() const {
 		&& dynamic_cast<solve_step_provider<node>*>(provider_.get());
 }
 
+namespace api_detail {
+// Use the same invalidation key as the normalizer, including stepprop.
+template <NodeType node> uint64_t semantic_options_fingerprint();
+}
+
+// For a fixed current-only rule the next tick just renames the variables.
+// Record the order of the first complete prompt, never the input values.
+template <NodeType node>
+void interpreter<node>::prepare_step(const trefs& vars, const trefs& appeared) {
+	if (prepared_ || time_point || !final_system || !can_prepare_step()
+		|| outputs.size() != step_spec.size() || vars.size() != inputs.size()
+		|| vars.size() != appeared.size()) return;
+	current_step step{prepared_step{}, {}, api_detail::semantic_options_fingerprint<node>()};
+	if (!step.plan.compile(*this)) return;
+	for (tref v : appeared) {
+		auto it = std::ranges::find(vars, v);
+		if (it == vars.end()) return;
+		step.order.push_back(static_cast<size_t>(it - vars.begin()));
+	}
+	prepared_ = std::make_shared<const current_step>(std::move(step));
+}
+
+template <NodeType node>
+bool interpreter<node>::can_reuse_step() const {
+	return prepared_ && final_system && time_point == formula_time_point
+		&& output_prefer_param.empty() && definitional_propagation
+		&& live_probe_atoms.empty() && resets_at_build == resets
+		&& prepared_->options == api_detail::semantic_options_fingerprint<node>()
+		&& inputs.size() == prepared_->order.size()
+		&& outputs.size() == prepared_->plan.roots.size();
+}
+
+template <NodeType node>
+std::optional<solution<node>> interpreter<node>::try_prepared_step(
+	const assignment<node>& values) const
+{
+	if (!can_reuse_step() || values.size() != inputs.size()) return {};
+	prepared_step::values words;
+	for (const auto& [v, _] : inputs) {
+		const size_t type = ctx.type_of(v);
+		auto it = values.find(build_in_var_at_n<node>(get_var_name_node<node>(v),
+			time_point, type));
+		if (it == values.end() || !it->second || !tau::get(it->second).is(tau::bf)
+			|| tau::get(it->second).get_ba_type() != type) return {};
+		auto value = pack_modular_value<node>(type, it->second);
+		if (!value) return {};
+		words.emplace(get_var_name<node>(v), *value);
+	}
+	auto results = prepared_->plan.evaluate(words);
+	if (!results) return {};
+	solution<node> sol;
+	for (const auto& [v, _] : outputs) {
+		auto it = results->find(get_var_name<node>(v));
+		if (it == results->end() || !std::in_range<size_t>(it->second)) return {};
+		const size_t type = ctx.type_of(v);
+		tref var = build_out_var_at_n<node>(get_var_name_node<node>(v), time_point, type);
+		if (memory.contains(var)) return {};
+		tref term = pack_value_constant<node>(type, static_cast<size_t>(it->second));
+		if (!term) return {};
+		sol.emplace(var, term);
+	}
+	return sol;
+}
+
 /** @internal @copydoc interpreter::step(const assignment<node>&) @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::step_result>
@@ -2384,29 +2448,31 @@ interpreter<node>::step(const assignment<node>& values)
 	// solves those jointly, before any part reading the resulting state,
 	// exactly as this loop used to do inline.
 	trefs flat_step_spec;
-	flat_step_spec.reserve(step_spec.size());
-	{
-		auto sc = r.open("select_alternatives");
-		for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
-			const trefs& part_alts = step_spec[part_idx];
-			auto pick = r.merge_take(first_solvable_alternative(part_idx))
-				.value_or(std::nullopt);
-			if (!pick) {
-				return r.with_assert_check_error(code::unsat, "Specification part has no "
-					"solvable alternative under the current memory");
+	auto produced = try_prepared_step(values);
+	if (!produced) {
+		flat_step_spec.reserve(step_spec.size());
+		{
+			auto sc = r.open("select_alternatives");
+			for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
+				const trefs& part_alts = step_spec[part_idx];
+				auto pick = r.merge_take(first_solvable_alternative(part_idx))
+					.value_or(std::nullopt);
+				if (!pick) {
+					return r.with_assert_check_error(code::unsat, "Specification part has no "
+						"solvable alternative under the current memory");
+				}
+				chosen_alt_[part_idx] = *pick;
+				flat_step_spec.push_back(part_alts[*pick]);
 			}
-			chosen_alt_[part_idx] = *pick;
-			flat_step_spec.push_back(part_alts[*pick]);
 		}
-	}
-	LOG_DEBUG << "Step " << time_point << " spec, first solvable "
-		"alternative of each part: " << LOG_VAL(flat_step_spec);
+		LOG_DEBUG << "Step " << time_point << " spec, first solvable "
+			"alternative of each part: " << LOG_VAL(flat_step_spec);
 
-	std::optional<solution<node>> produced;
-	{
-		auto sc = r.open("produce_step_solution");
-		produced = r.merge_take(provider_->produce(flat_step_spec, memory,
-			time_point, formula_time_point)).value_or(std::nullopt);
+		{
+			auto sc = r.open("produce_step_solution");
+			produced = r.merge_take(provider_->produce(flat_step_spec, memory,
+				time_point, formula_time_point)).value_or(std::nullopt);
+		}
 	}
 	if (!produced) {
 		return r.with_assert_check_error(code::unsat, "Step provider found no solution for "
@@ -2454,9 +2520,10 @@ interpreter<node>::step(const assignment<node>& values)
 	// re-grounding of ubt_ctn here has no notion of that ordering, so this
 	// fallback is scoped to pure-safety, lookback-only specs with no LTL
 	// state of their own. Automaton-driven specs keep the old zero-default.
-	bool has_ltl_state = std::ranges::any_of(ubt_ctn, [](const htrefs& part) {
-		return std::ranges::any_of(part, [](const htref& h) {
-			return mentions_ltl_state_var<node>(h->get()); }); });
+	bool has_ltl_state = !missing_outputs.empty()
+		&& std::ranges::any_of(ubt_ctn, [](const htrefs& part) {
+			return std::ranges::any_of(part, [](const htref& h) {
+				return mentions_ltl_state_var<node>(h->get()); }); });
 	// The direct decode conjoins ONE formula per part, so it only applies
 	// while every part has exactly one alternative -- the pure-safety
 	// lookback shape it is scoped to. A part-merged revision (multiple
@@ -4449,6 +4516,7 @@ result<bool> interpreter<node>::update(tref update) {
 	input_stream_sources = std::move(plan->input_sources);
 	// The systems for solver need to be recomputed at beginning of next step
 	final_system = false;
+	prepared_.reset();
 	chosen_alt_.clear();
 	// The cached step spec belongs to the previous specification.
 	step_spec_time_point_ = -1;
@@ -5075,6 +5143,7 @@ result<void> interpreter<node>::reset() {
 	time_point = 0;
 	formula_time_point = 0;
 	final_system = false;
+	prepared_.reset();
 	step_spec.clear();
 	// The step-spec memo remembers the time point step_spec was built
 	// for; with time_point back at 0 a stale memo of 0 would make the
@@ -5700,9 +5769,31 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 	// since callers (e.g. get_inputs_for_step) may reach this before step().
 	TAU_TRY(bool initial_ok, calculate_initial_spec());
 	if (!initial_ok) return r.with_value(appeared);
+	if (prepared_ && !can_reuse_step()) prepared_.reset();
 	// No input to look for (e.g. a spec without inputs): skip the scan,
 	// which substitutes and simplifies every formula at every lookahead t.
-	if (vars.empty()) return r.with_value(appeared);
+	if (vars.empty()) {
+		prepare_step(vars, appeared);
+		return r.with_value(appeared);
+	}
+	if (prepared_ && vars.size() == prepared_->order.size()) {
+		auto bound = [&](const auto& stream) {
+			tref v = stream.first;
+			return memory.contains(build_out_var_at_n<node>(get_var_name_node<node>(v),
+				time_point, ctx.type_of(v)));
+		};
+		// A failed step can leave current coordinates in memory.
+		auto available = [&](size_t j) {
+			const auto& input = prepared_->plan.reads[j];
+			return !memory.contains(vars[j]) && get_var_name<node>(vars[j]) == input.name
+				&& pack_modular_width<node>(tau::get(vars[j]).get_ba_type()) == input.width;
+		};
+		if (std::ranges::all_of(prepared_->order, available)
+			&& std::ranges::none_of(outputs, bound)) {
+			for (size_t j : prepared_->order) appeared.push_back(vars[j]);
+			return r.with_value(std::move(appeared));
+		}
+	}
 	// Conjuncts of this step's formula that name none of `vars`: a part
 	// with one alternative implies them, so a lookahead step may assume
 	// them (the current step decides them before that step reads memory).
@@ -5778,6 +5869,9 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 			if (!r.merge_take(check(h->get(), t, false)).value_or(false))
 				return r;
 	}
+	if (!time_point && !std::ranges::any_of(r.report().nodes(),
+		[](const auto& n) { return n.tag == code::warning; }))
+		prepare_step(vars, appeared);
 	LOG_DEBUG << "Inputs the step spec reads within the lookback: "
 		<< LOG_VAL(appeared);
 	return r.with_value(appeared);

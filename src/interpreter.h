@@ -17,6 +17,7 @@
 #include "ba_reading.h"
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
+#include "prepared_step.h"
 
 #include <functional>
 #include <map>
@@ -668,6 +669,15 @@ private:
 	friend class prepared_step;
 	/// Whether a snapshot can use this interpreter's first step without I/O.
 	bool can_prepare_step() const;
+	struct current_step {
+		prepared_step plan;
+		std::vector<size_t> order;
+		uint64_t options;
+	};
+	std::shared_ptr<const current_step> prepared_;
+	void prepare_step(const trefs& vars, const trefs& appeared);
+	bool can_reuse_step() const;
+	std::optional<solution<node>> try_prepared_step(const assignment<node>& values) const;
 
 	/// Per spec part, the alternatives' continuations at the current step.
 	std::vector<trefs> step_spec;

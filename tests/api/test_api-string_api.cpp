@@ -1450,6 +1450,85 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 
 #ifdef TAU_PACK_HAS_BA_BV
 TEST_SUITE("Tau API - prepared step") {
+	TEST_CASE("Current step guards keep prompt order and evaluate fresh values") {
+		auto run = tau_api::get_interpreter(
+			"always ((o701[t]:bv[24] = i701[t]:bv[24]) && "
+			"((i701[t]:bv[24] > { 1000 }:bv[24] && i702[t]:bv[8] != { 2 }:bv[8]) "
+			"? (o702[t]:bv[24] = 0) : (o702[t]:bv[24] = { 1 }:bv[24]))).");
+		REQUIRE(run.has_value());
+		struct row { std::string amount, signer, verdict; };
+		const row inputs[] = {
+			{ "1000", "0", "1" }, { "1001", "0", "0" },
+			{ "1001", "2", "1" }, { "16777215", "255", "0" },
+			{ "0", "0", "1" }
+		};
+		std::vector<std::string> order;
+		size_t t = 0;
+		for (const auto& in : inputs) {
+			auto prompt = tau_api::get_inputs_for_step(*run);
+			REQUIRE(prompt.has_value());
+			REQUIRE(prompt->size() == 2);
+			for (size_t j = 0; j < prompt->size(); ++j) {
+				if (!t) order.push_back((*prompt)[j].name);
+				CHECK((*prompt)[j].name == order[j]);
+				CHECK((*prompt)[j].time_point == t);
+			}
+			std::map<stream_at, std::string> m{
+				{{"i701", t}, in.amount}, {{"i702", t}, in.signer} };
+			auto out = tau_api::step(*run, m);
+			REQUIRE(out.has_value());
+			CHECK(out->at({"o701", t}) == in.amount);
+			CHECK(out->at({"o702", t}) == in.verdict);
+			++t;
+		}
+	}
+
+	TEST_CASE("Copies keep independent steps across a sweep and an option change") {
+		auto run = tau_api::get_interpreter("always (o721[t]:bv[8] = i721[t]:bv[8]).");
+		REQUIRE(run.has_value());
+		REQUIRE(tau_api::get_inputs_for_step(*run).has_value());
+		auto other = *run;
+		auto min_size = tau_api::get_gc_min_size();
+		auto growth = tau_api::get_gc_growth_factor();
+		auto propagate = interpreter<node_t>::definitional_propagation;
+		tau_api::set_gc_min_size(0);
+		tau_api::set_gc_growth_factor(1.0); // sweep on each step
+		std::map<stream_at, std::string> m{ {{"i721", 0}, "7"} };
+		auto first = tau_api::step(*run, m);
+		tau_api::set_step_definitional_propagation(!propagate);
+		m.begin()->second = "8";
+		auto second = tau_api::step(other, m);
+		tau_api::set_step_definitional_propagation(propagate);
+		tau_api::set_gc_min_size(min_size);
+		tau_api::set_gc_growth_factor(growth);
+		REQUIRE(first.has_value());
+		REQUIRE(second.has_value());
+		CHECK(first->at({"o721", 0}) == "7");
+		CHECK(second->at({"o721", 0}) == "8");
+	}
+
+	TEST_CASE("Revision and reset replace the current step reads") {
+		auto run = tau_api::get_interpreter("always (o711[t]:bv[8] = i711[t]:bv[8]).");
+		REQUIRE(run.has_value());
+		std::map<stream_at, std::string> m{ {{"i711", 0}, "9"} };
+		REQUIRE(tau_api::step(*run, m).has_value());
+		auto revision = tau_api::update(*run, "always (o712[t]:bv[8] = i712[t]:bv[8])");
+		REQUIRE(revision.has_value());
+		REQUIRE(revision.value());
+		for (size_t t : {1u, 0u}) {
+			if (!t) REQUIRE(run->reset().has_value());
+			auto reads = tau_api::get_inputs_for_step(*run);
+			REQUIRE(reads.has_value());
+			REQUIRE(reads->size() == 2);
+			std::map<stream_at, std::string> pair{
+				{{"i711", t}, "10"}, {{"i712", t}, "11"} };
+			auto out = tau_api::step(*run, pair);
+			REQUIRE(out.has_value());
+			CHECK(out->at({"o711", t}) == "10");
+			CHECK(out->at({"o712", t}) == "11");
+		}
+	}
+
 	TEST_CASE("prepared step checks tuple membership only for active streams") {
 		auto tuple = tau_api::get_interpreter(
 			"type PrepPair = {a: bv[8], b: bv[8]}. i_pair:PrepPair := in console. "
@@ -1534,6 +1613,9 @@ TEST_SUITE("Tau API - prepared step") {
 				{{"i_x", t}, std::to_string(x)}, {{"i_y", t}, std::to_string(y)}};
 			auto out = tau_api::step(*reference, args);
 			REQUIRE(out.has_value());
+			auto stepped = tau_api::step(*source, args);
+			REQUIRE(stepped.has_value());
+			CHECK(*stepped == *out);
 			std::map<stream_at, std::string> expected;
 			for (const auto& [name, value] : *fast)
 				expected[{name, t}] = std::to_string(value);

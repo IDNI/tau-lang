@@ -3,7 +3,8 @@
 #ifndef __IDNI__TAU__PREPARED_STEP_H__
 #define __IDNI__TAU__PREPARED_STEP_H__
 
-#include "api.h"
+#include "tau_memory_budget.h"
+#include "boolean_algebras/ba_pack_traits.h"
 
 #include <algorithm>
 #include <bit>
@@ -12,9 +13,13 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace idni::tau_lang {
+
+template <NodeType node> struct interpreter;
+template <NodeType node> struct api;
 
 /**
  * @brief One independent first step, evaluated many times with fresh words.
@@ -36,6 +41,7 @@ public:
 	std::optional<values> evaluate(const values& inputs) const;
 
 private:
+	template <NodeType node> friend struct interpreter;
 	prepared_step() = default;
 	enum class op { literal, eq, neq, lt, nlt, both, either };
 	struct instruction {
@@ -67,7 +73,7 @@ private:
 	}
 
 	template <NodeType node>
-	bool compile(const interpreter<node>& i, const std::vector<stream_at>& needed);
+	bool compile(const interpreter<node>& i);
 	template <NodeType node>
 	bool add_part(tref root, subtree_map<node, size_t>& index,
 		subtree_set<node>& unseen);
@@ -114,20 +120,16 @@ result<std::optional<prepared_step>> prepared_step::make(interpreter<node>& i) {
 	return with_budget<node>([&] {
 		result<std::optional<prepared_step>> r;
 		if (!i.can_prepare_step()) return r.with_value(std::nullopt);
+		// The first input query also prepares the interpreter's own copy.
 		TAU_TRY(auto needed, api<node>::get_inputs_for_step(i));
-		prepared_step plan;
-		if (!i.final_system
-			|| i.outputs.size() != i.step_spec.size()
-			|| needed.size() != i.inputs.size() || !plan.compile(i, needed))
+		if (!i.prepared_ || needed.size() != i.inputs.size())
 			return r.with_value(std::nullopt);
-		return r.with_value(std::move(plan));
+		return r.with_value(i.prepared_->plan);
 	});
 }
 
 template <NodeType node>
-bool prepared_step::compile(const interpreter<node>& i,
-	const std::vector<stream_at>& needed)
-{
+bool prepared_step::compile(const interpreter<node>& i) {
 	using tau = tree<node>;
 	auto width_of = [&](tref v) {
 		// The context can retain tuple declarations from other rules.
@@ -140,9 +142,7 @@ bool prepared_step::compile(const interpreter<node>& i,
 	for (const auto& [v, _] : i.inputs) {
 		const auto& name = get_var_name<node>(v);
 		const size_t width = width_of(v);
-		if (!width || width > bits || name == "this"
-			|| std::ranges::find(needed, stream_at{name, 0}) == needed.end())
-			return false;
+		if (!width || width > bits || name == "this") return false;
 		index.emplace(tau::build_in_var_at_t(get_var_name_node<node>(v),
 			i.ctx.type_of(v)), reads.size());
 		reads.push_back({name, width});
