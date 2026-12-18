@@ -3723,7 +3723,8 @@ operands are their right operand (`T U (<:c>:qlt = {2}:qlt)` is
 `<:c>:qlt = {2}:qlt`), and `φ W ψ` is `φ || ψ`.
 
 A constant is one value for the whole run, which a run fixes once,
-before the first input. A specification the game decides, one with a
+before the first input (one folded out of the specification, see below,
+when an input first names it). A specification the game decides, one with a
 liveness part or another full LTL operator, keeps each constant as one
 symbol: the game is decided for every value of the constants at once, and
 `realizable` asks whether some value lets the system win.
@@ -3736,10 +3737,13 @@ specification in them: `run` of a specification with
 `{ <:c>:bv[8] != {0}:bv[8] }:tau != 0` gives `<:c>` the least value other
 than 0, `{ 1 }:bv[8]` (over `sbf` the same block leaves no least value,
 and the run is refused). A run reads its inputs and updates at the values
-it has chosen. An input or update whose `{ }` block reads a constant of
-the run is refused, since the block is decided when the input is read,
-before the run's value is put in it; so is an input that reaches a constant
-of the run only through a definition of the session.
+it has chosen, each constant of the specification at its value, one that
+no part of it constrains at its type's default. A constant that only the
+text of the run names, because normalization folded it out of the
+specification, takes that default when an input first names it, and keeps
+it for the rest of the run. A `{ }` block of an input
+that reads a constant of the run is decided at the run's value, and so is
+a definition of the session that an input calls.
 
 ## **Type system**
 
