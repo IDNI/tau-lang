@@ -798,12 +798,15 @@ add_repl_test(temporal_word_call-run
 add_repl_test(temporal_word_call-always_realizable
 	"rd_z(x) := x = 1. realizable always(rd_z(o1[t]))"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" TIMEOUT 60)
+# The fail patterns read the answer only: the browser REPL page echoes the
+# command, with its `G(` and `F(`.
 add_repl_test(temporal_word_call-in_definition_body
 	"rd_z(x) := x = 1. q(x) := G(rd_z(x)). defs"
-	"q\\(x\\) := [(]?always rd_z\\(x\\)[)]?\\." FAIL_REGEX "G\\(|Error")
+	"q\\(x\\) := [(]?always rd_z\\(x\\)[)]?\\."
+	FAIL_REGEX "\\] q\\(x\\) := [^\r\n]*G\\(|Error")
 add_repl_test(temporal_word_call-history_store
 	"rd_z(x) := x = 1. F(rd_z(o1[t]))"
-	"%1: F rd_z\\(o1" FAIL_REGEX "F\\(|Error")
+	"%1: F rd_z\\(o1" FAIL_REGEX "%[0-9]+: [^\r\n]*F\\(|Error")
 # The words are reserved: no definition takes one as its name, so no call
 # of such a name could be read as the operator instead.
 add_repl_test(temporal_word_definition-refused_predicate
