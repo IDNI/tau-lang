@@ -477,6 +477,18 @@ add_repl_test(overflow_cmd-c12_02_realizable_sum_output
 	"overflow off. realizable G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[9])"
 	"%1: T[\r\n]" REQUIRES bv ltlsynt)
 
+# A term 2000 operators deep is typed by the width rule: its depth is the
+# input's, and the typer does not take a stack frame per level for it.
+string(REPEAT "(" 1999 _deep_open)
+string(REPEAT ") + x" 1999 _deep_sums)
+add_repl_test(overflow_cmd-deep_sum_typed
+	"overflow off. n ${_deep_open}x${_deep_sums} = y"
+	"the width of `[xy]` in .* is not determined" ${_err} REQUIRES bv)
+string(REPEAT ") | x" 1999 _deep_ors)
+add_repl_test(overflow_cmd-deep_disjunction_typed
+	"overflow off. n (${_deep_open}x:bv[8]${_deep_ors}) + {1}:bv[8] = y:bv[9]"
+	"%1: " FAIL_REGEX "Error|not determined|have widths" REQUIRES bv)
+
 # ---- review of 34cb063d4 -------------------------------------------------
 # 1. a capture in a stream offset is an index, not a rule pattern: the sum
 # beside it is typed by the width rule (3 + 1 is 4, not 0)
