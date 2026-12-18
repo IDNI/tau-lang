@@ -108,9 +108,9 @@ bool may_match(tref p, tref n, const subtree_map<node, tref>* changes,
 // Free names of a replacement. The matcher can bind a capture to the
 // child of a bf wrapper. get_free_vars expects the wrapper itself.
 template <NodeType node>
-std::set<size_t> replacement_names(tref n) {
+std::set<uint64_t> replacement_names(tref n) {
 	using tau = tree<node>;
-	std::set<size_t> names;
+	std::set<uint64_t> names;
 	auto collect = [&](tref v) {
 		const auto& t = tau::get(v);
 		if (t.is(tau::variable) && t.child_is(tau::var_name))
@@ -142,7 +142,7 @@ std::set<size_t> replacement_names(tref n) {
 // Do not change a closed argument merely because a name elsewhere in
 // the formula coincides with a binder. A literal head matches by text.
 template <NodeType node>
-tref avoid_functional_capture(tref root, const std::set<size_t>& avoid,
+tref avoid_functional_capture(tref root, const std::set<uint64_t>& avoid,
 	auto inserts)
 {
 	using tau = tree<node>;
@@ -153,7 +153,7 @@ tref avoid_functional_capture(tref root, const std::set<size_t>& avoid,
 	};
 	// Internal names cannot be written by a later definition. The
 	// printer assigns them readable spellings. Use a local sequence.
-	std::set<size_t> used;
+	std::set<uint64_t> used;
 	size_t next = 0;
 	auto fresh = [&]() {
 		if (!next) {
@@ -229,8 +229,8 @@ struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
 	using tau = tree<node>;
 	const rewriter::rule& rule;
 	bool binds;
-	std::set<size_t> free_names;
-	subtree_map<node, std::set<size_t>> inserted;
+	std::set<uint64_t> free_names;
+	subtree_map<node, std::set<uint64_t>> inserted;
 	using base = rewriter::pattern_matcher2<node, IsCapture>;
 	definition_matcher(const rewriter::rule& r, const IsCapture& capture)
 		: base(r, capture), rule(r), binds(tau::get(r.second->get())
@@ -276,7 +276,7 @@ struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
 	// For k(b,a) := (b & (a ^ y)) | b', k(0,y) needs no renaming
 	// and k(1,y) does. Neither a list of actual arguments nor the
 	// simplified result alone distinguishes these cases.
-	std::set<size_t> inserted_names(tref body,
+	std::set<uint64_t> inserted_names(tref body,
 		const subtree_map<node, tref>& env, tref result) const
 	{
 		subtree_map<node, tref> probe;
@@ -309,15 +309,15 @@ struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
 		return replacement_names<node>(result);
 	}
 	tref prepare_body(const subtree_map<node, tref>& env) const {
-		std::set<size_t> names;
-		subtree_map<node, std::set<size_t>> by_parameter;
+		std::set<uint64_t> names;
+		subtree_map<node, std::set<uint64_t>> by_parameter;
 		for (auto [param, arg] : env) {
 			auto ns = replacement_names<node>(arg);
 			names.insert(ns.begin(), ns.end());
 			by_parameter.emplace(param, std::move(ns));
 		}
 		return avoid_functional_capture<node>(rule.second->get(), names,
-			[&](const tau& t, size_t name) {
+			[&](const tau& t, uint64_t name) {
 				return t.find_top([&](tref c) {
 					if (!tau::get(c).is(tau::capture)) return false;
 					auto it = by_parameter.find(c);
@@ -336,7 +336,7 @@ struct definition_matcher : rewriter::pattern_matcher2<node, IsCapture> {
 		post_order<node>(n).search_unique(visitor);
 		if (inserted.empty()) return this->replace_root(n);
 		tref subject = avoid_functional_capture<node>(n, free_names,
-			[&](const tau& t, size_t name) {
+			[&](const tau& t, uint64_t name) {
 				return t.find_top([&](tref c) {
 					auto it = inserted.find(c);
 					return it != inserted.end() && it->second.contains(name);

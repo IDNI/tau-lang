@@ -999,7 +999,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		// apart now. A binder named in a pattern keeps its name, so a
 		// pattern that holds a whole fall or fex still matches.
 		if (tau::get(in).find_top(is_functional_quantifier<node>)) {
-			std::set<size_t> avoid, matched;
+			std::set<uint64_t> avoid, matched;
 			for (const auto& [pat, rep] : resolved) {
 				auto names = replacement_names<node>(rep);
 				avoid.insert(names.begin(), names.end());
@@ -1011,9 +1011,9 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 						matched.insert(v[0].data());
 				}
 			}
-			for (size_t name : matched) avoid.erase(name);
+			for (uint64_t name : matched) avoid.erase(name);
 			in = avoid_functional_capture<node>(in, avoid,
-				[](const tau&, size_t) { return true; });
+				[](const tau&, uint64_t) { return true; });
 		}
 		for (size_t p = 0; p < resolved.size(); ++p) {
 			tref thiz = resolved[p].first, with = resolved[p].second;
