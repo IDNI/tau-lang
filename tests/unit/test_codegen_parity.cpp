@@ -336,6 +336,11 @@ result<bool> trace_is_admissible(const std::string& spec_src,
 				found = v;
 				break;
 			}
+		// a stream the spec as written reads, and whose every
+		// constraint the parse folded away (o1[t-2] = o1[t-2]), takes
+		// any value
+		if (!found && spec_src.find(a.name + "[") != std::string::npos)
+			continue;
 		if (!found) return r.with_error(code::invalid_argument,
 			"the trace names a stream the spec does not declare",
 			{{tau_lang::label::name, a.name}});

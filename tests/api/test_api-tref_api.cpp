@@ -14,6 +14,21 @@ using tau_api = api<node_t>;
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "testing"
 
+namespace {
+// @p rep printed whole for a failed check. A DBG build asserts on a report
+// with an open scope, and an abort inside doctest's report of a failed
+// check hangs the process, so such a report is named, not printed.
+std::string report_text(const report& rep) {
+	report probe = rep;
+	probe.info("probe");
+	if (probe.nodes().back().parent >= 0)
+		return "(a report with an open scope)";
+	std::ostringstream os;
+	rep.print(os);
+	return os.str();
+}
+} // namespace
+
 TEST_SUITE("Tau API - settings") {
 
 	TEST_CASE("set_charvar") {
@@ -1284,6 +1299,8 @@ TEST_SUITE("Tau API - tref - procedures") {
 			for (const std::string& spec : { open, guarded }) {
 				CAPTURE(spec);
 				auto core = tau_api::unsat_core(spec, realizability);
+				// the refusal, named when a check below fails
+				INFO(report_text(core.report()));
 				if (spec == open && !core.has_value()) {
 					// refused only because it reads before step 0
 					bool before_zero = false;
@@ -1724,7 +1741,9 @@ TEST_SUITE("Tau API - tref - argument guards") {
 			"tau_spec as it was") {
 		tau_spec<node_t> spec;
 		REQUIRE(spec.parse("always o1[t]:sbf = 0."));
-		REQUIRE(tau_api::get_interpreter(spec).has_value());
+		auto built_interpreter = tau_api::get_interpreter(spec);
+		INFO(report_text(built_interpreter.report()));
+		REQUIRE(built_interpreter.has_value());
 		// never built by the caller: no tree as written yet, and get()
 		// builds in the default mode, as for a spec never run
 		CHECK(spec.as_written() == nullptr);
