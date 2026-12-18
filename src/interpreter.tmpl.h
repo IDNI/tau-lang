@@ -857,6 +857,12 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 {
 	result<bool> r;
 	if (!written || !normalized) return r.with_value(true);
+	// The tree as written carries the directions its names give (`o5` an
+	// output); a stream its declaration makes an input (`o5 := in
+	// console`) is an input of the run, and no output it prints. The
+	// directions are those of the streams of this run, as the normalized
+	// specification has them.
+	written = resolve_io_vars<node>(ctx, written);
 	auto is_out_var = [](tref n) {
 		const tau& tn = tau::get(n);
 		return tn.is(tau::variable)

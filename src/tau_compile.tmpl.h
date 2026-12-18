@@ -971,6 +971,9 @@ void add_written_outputs(std::vector<std::pair<std::string, size_t>>& outs,
 			&& !interpreter<Node>::is_excluded_output(n);
 	};
 	auto& ctx = *definitions<Node>::instance().get_io_context();
+	// a stream is an output by its declaration, by its name only without
+	// one: `o5 := in console` is an input, as `run` reads it
+	written = resolve_io_vars<Node>(ctx, written);
 	for (tref v : tau::get(written).select_all_until(is_out_var,
 		is<Node, tau::ba_constant>))
 	{
