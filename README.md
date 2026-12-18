@@ -5476,10 +5476,13 @@ A set of programs is anchored at step 0 and refuses such a read as a specificati
 
 The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
-revision. A part of the revised specification, or an alternative of one, whose executable form
-reads no step before its own holds from the step the revision takes effect at, whether the
-update brings it or the revision keeps it, also beside an update clause that looks back:
-`always o2[t] = 1` holds there, and so does a running `u[t] = i1[t]`, which reads its input
+revision. An update that every part it touches already implies, and that adds no part, leaves the
+specification as it is: there is no restart, and the run goes on as it did, a warm-up an earlier
+revision started included. So `u[t] = this[t]`, which writes the running specification back at
+every step, leaves a counter of it counting. A part of the revised specification, or an
+alternative of one, whose executable form reads no step before its own holds from the step the
+revision takes effect at, whether the update brings it or the revision keeps it, also beside an
+update clause that looks back: `always o2[t] = 1` holds there, and so does a running `u[t] = i1[t]`, which reads its input
 from that step on. One that reads back, among them one whose time constraint or goal the
 executable form keeps in a flag that reads its previous step, is not asked before the end of
 the deepest lookback of the revised specification, current-time conjuncts included; nor is one
