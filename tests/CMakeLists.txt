@@ -141,13 +141,13 @@ option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 # change the verdict", which takes over half of the suite's release time.
 set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-)
 # test_integration-far_fixed_steps: the closed forms (1-5), the near
-# counterexamples over sbf (6) and over bv (7, in a pack with bv), the three
-# thirds of the grid (8, 9, 10) and the walk (11 on). A release run took 53 s
+# counterexamples over sbf (6) and over bv (7, in a pack with bv), the nine
+# parts of the grid (8 to 16) and the walk (17 on). A release run took 53 s
 # for the first five, 32 s and 91 s for the next two, and reached the TIMEOUT
 # of 180 s in the grid as one test; a Devel run took 120 to 192 s for each of
 # the first three shards, and did not finish the whole grid in 600 s.
 set(TAU_TEST_SHARDS_test_integration-far_fixed_steps
-	1-5 6-6 7-7 8-8 9-9 10-10 11-)
+	1-5 6-6 7-7 8-8 9-9 10-10 11-11 12-12 13-13 14-14 15-15 16-16 17-)
 # test_bv_overflow_oracle: one test per doctest case (the parts of the
 # oracle), each well inside the default timeout.
 set(TAU_TEST_SHARDS_test_bv_overflow_oracle

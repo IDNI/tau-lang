@@ -299,15 +299,18 @@ std::vector<std::string> grid_specs() {
 	return specs;
 }
 
-// The specs of the grid whose index is @p part modulo 3, a share of every
-// relation: the forced walk gives every verdict the step-by-step
+constexpr size_t grid_parts = 9;
+
+// The specs of the grid whose index is @p part modulo grid_parts, specs of
+// every relation: the forced walk gives every verdict the step-by-step
 // computation gives, of sat, of valid on the negation (trace_check_sat),
 // and the simplification of simp_tau_unsat_valid (of every fifth spec of
 // the grid), tree for tree.
 void check_grid_verdicts(size_t part) {
 	const std::vector<std::string> all = grid_specs();
 	std::vector<size_t> mine;
-	for (size_t i = part; i < all.size(); i += 3) mine.push_back(i);
+	for (size_t i = part; i < all.size(); i += grid_parts)
+		mine.push_back(i);
 	tref other = spec_or_fail("always o5[t]:sbf = 1.");
 	struct answers {
 		std::vector<int> sat, valid_neg;
@@ -357,21 +360,45 @@ void check_grid_verdicts(size_t part) {
 
 } // namespace
 
-// The 90 specs of the grid are decided in three cases, every third spec
-// in each, so the shards of the suite (tests/CMakeLists.txt) run them in
+// The 90 specs of the grid are decided in nine cases, every ninth spec in
+// each, so the shards of the suite (tests/CMakeLists.txt) run them in
 // parallel.
 TEST_SUITE("far fixed steps: grid, off against forced") {
 
-	TEST_CASE("verdicts agree, first third") {
+	TEST_CASE("verdicts agree, part 1 of 9") {
 		check_grid_verdicts(0);
 	}
 
-	TEST_CASE("verdicts agree, second third") {
+	TEST_CASE("verdicts agree, part 2 of 9") {
 		check_grid_verdicts(1);
 	}
 
-	TEST_CASE("verdicts agree, last third") {
+	TEST_CASE("verdicts agree, part 3 of 9") {
 		check_grid_verdicts(2);
+	}
+
+	TEST_CASE("verdicts agree, part 4 of 9") {
+		check_grid_verdicts(3);
+	}
+
+	TEST_CASE("verdicts agree, part 5 of 9") {
+		check_grid_verdicts(4);
+	}
+
+	TEST_CASE("verdicts agree, part 6 of 9") {
+		check_grid_verdicts(5);
+	}
+
+	TEST_CASE("verdicts agree, part 7 of 9") {
+		check_grid_verdicts(6);
+	}
+
+	TEST_CASE("verdicts agree, part 8 of 9") {
+		check_grid_verdicts(7);
+	}
+
+	TEST_CASE("verdicts agree, part 9 of 9") {
+		check_grid_verdicts(8);
 	}
 }
 
