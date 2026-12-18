@@ -418,6 +418,21 @@ struct
 	/** @brief Number of interned tree nodes (size of `bintree<node>::M()`). */
 	static size_t m_size();
 	/**
+	 * @brief The topmost nodes of this tree that satisfy @p query, in pre
+	 * order, each equal subtree once: what `lcrs_tree::select_top` gives,
+	 * in time linear in the nodes visited.
+	 *
+	 * The parser library's select_top searches the nodes selected so far
+	 * for each new one, which is quadratic in their number: an executable
+	 * that writes out each step up to a far fixed step names one io
+	 * variable per step, and each walk of it took seconds at 12000 steps
+	 * and did not end at 100000. The visit already passes each equal
+	 * subtree once, by the same equality, so that search never finds one.
+	 * A walk that visits many nodes checks the limits of the command
+	 * every `limits_poll_period` nodes, so a time or memory limit stops it.
+	 */
+	trefs select_top(const auto& query) const;
+	/**
 	 * @brief Empty every cache made with `create_cache` and drop what the
 	 * other gc callbacks index.
 	 *
