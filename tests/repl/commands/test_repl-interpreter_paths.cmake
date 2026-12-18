@@ -620,11 +620,13 @@ add_raw_repl_test(interpreter_paths-kept_conditional_alternative_is_not_reported
 
 # Under a node cap, on codes alone, the strategy runs as a two-state Mealy
 # safety encoding, whose revision restarts the lookback window of the
-# revised specification (README, pointwise revision): its clause looks back
-# one step, so o4 is free at step 2 and the clause holds again from step 3,
-# o1 alternating and o4 = 1.
+# revised specification (README, pointwise revision details): the update,
+# written at step 1, takes effect at step 2. Its part o4 = 1 reads no step
+# before its own and holds from step 2 on, while o1 != o1[t-1] and the state
+# of the encoding look back one step, so o1[2] is free and they hold again
+# from step 3, o1 alternating.
 add_multiline_repl_test(interpreter_paths-mealy_revision_restarts_its_lookback
-	"Updated specification[^\n]*\n.*o4\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n|Updated specification[^\n]*\n.*o4\\[2\\] := 0\n.*o1\\[3\\] := 0\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
+	"Updated specification[^\n]*\n.*o4\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n|Updated specification[^\n]*\n.*o4\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
 	STDIN "run 6 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
