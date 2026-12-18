@@ -3383,9 +3383,8 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	// A constant keeps its main as the construction hooks fold it, so a
 	// statement its reads ahead delay keeps its start with a time
 	// constraint (tau_constant_shift). A stream value is decided from step
-	// 0 as it is.
-	std::optional<tau_constant_shift_scope> constant_shift;
-	if (!as_value) constant_shift.emplace();
+	// 0 as it is, also when it is parsed inside a constant's parse.
+	tau_constant_shift_scope constant_shift(!as_value);
 	tau_spec<node> s;
 	s.no_implicit_always_warning();
 	if (!s.parse(src)) {
