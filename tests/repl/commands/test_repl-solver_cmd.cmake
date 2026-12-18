@@ -837,7 +837,7 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
 # start: the start of every statement at step 0 does not reach these.)
 # Once the solution passes the check, these cases should expect a solution.
 # Over finite traces the conjunction C & ~S keeps the start of the always
-# statement of ~S (finite_meet_own_starts), so they accept the solution as
+# statement of ~S (meet_own_starts), so they accept the solution as
 # well: one the solver prints has passed its check.
 # The expected answer is an error report, which prints red, so the fail
 # pattern replaces the default one.
@@ -882,7 +882,7 @@ add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
 # before it is given, so the answer is an internal error, a defect of the
 # solver, and not UNKNOWN; so is a value below another below such a clause.
 # Over finite traces the conjunctions of the split keep the starts of their
-# always parts (finite_meet_own_starts), so the solution, checked, is
+# always parts (meet_own_starts), so the solution, checked, is
 # accepted as well.
 set(_sp_fail "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation")
 foreach(_case "lookback@{G o1[t-1]:sbf = 1}:tau" "ending_at_step_0@{G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau")
@@ -902,7 +902,7 @@ endforeach()
 # started it with the always part of y, at step 1, so that y was not below
 # x: the Devel binary of top17f answered no solution, a wrong answer. Over
 # finite traces each operand of a conjunction keeps the starts of its always
-# parts (finite_meet_own_starts), and the solution is found.
+# parts (meet_own_starts), and the solution is found.
 add_repl_test(solver_cmd-tau_value_below_a_value_below_a_lookback_clause_is_checked
 	"set ltl-semantics finite . solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
 	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
@@ -940,7 +940,7 @@ add_repl_test(solver_cmd-tau_split_of_a_split_is_not_its_split_finite
 # statements G o1[t] != 0 and G o2[t-1] != 0, which started together at
 # step 1 and left o1[0] free on a trace of one step: x | z = z gave T while
 # x & z' = 0 gave F, and so did x & (x | y)' = 0. Each is now a clause of
-# its own (finite_complement_own_starts), and x ^ y is (x & y') | (x' & y).
+# its own (complement_own_starts), and x ^ y is (x & y') | (x' & y).
 set(_fx "{F o1[t]:sbf = 0}:tau")
 set(_fy "{F o2[t-1]:sbf = 0}:tau")
 set(_fz "{F o1[t]:sbf = 0 || F o2[t-1]:sbf = 0}:tau")
@@ -977,6 +977,25 @@ add_repl_test(solver_cmd-tau_complement_keeps_its_starts_control_finite
 	REQUIRES ltlsynt)
 add_repl_test(solver_cmd-tau_complement_is_not_empty_finite
 	"set ltl-semantics finite . sat ${_fz}' != 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# The same laws over infinite traces. The meet of {G o1[t] = 0} and
+# {G o2[t-1] = 0} started both always statements at step 1 and left o1[0]
+# free, so it was not below its first operand, and the complement of z
+# left o1[0] free beside the always statement of o2, so it was not
+# disjoint from x: both gave F. Each always statement keeps its start
+# there too (meet_own_starts, complement_own_starts).
+add_repl_test(solver_cmd-tau_meet_below_its_operand_with_lookback_infinite
+	"sat ({G o1[t]:sbf = 0}:tau & {G o2[t-1]:sbf = 0}:tau) & {G o1[t]:sbf = 0}:tau' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_keeps_its_starts_infinite
+	"sat ${_fx} & ${_fz}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# Controls: the meet and the complement of z are not empty.
+add_repl_test(solver_cmd-tau_meet_and_complement_not_empty_control_infinite
+	"sat {G o1[t]:sbf = 0}:tau & {G o2[t-1]:sbf = 0}:tau != 0 && ${_fz}' != 0"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
 	REQUIRES ltlsynt)
 # CONTROL: over infinite traces the split keeps its meaning (an always
