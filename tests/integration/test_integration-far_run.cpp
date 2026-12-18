@@ -261,6 +261,71 @@ TEST_SUITE("far fixed steps: the run side") {
 		}
 	}
 
+	// A read back guarded by a time constraint: the tail alone fixes
+	// nothing at its own step, and the flag of the guard, which keeps its
+	// last initial value, is what X fixes at its last position. The run
+	// side builds the part, with the highest fixed position and the
+	// lookback of the step-by-step executable, and its runs are the
+	// step-by-step ones. In the last, the guard [t > 1] leaves the step
+	// 1 instance out, which o1[0] = 1 and o1[1] = 0 would contradict.
+	TEST_CASE("a guarded read back is built with its walk") {
+		const char* specs[] = {
+			("always (([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) "
+				"&& o1[20]:bv[1] = 1)."),
+			("always (([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') "
+				"&& o1[21]:bv[1] = 1)."),
+			("always (([t > 1] -> o1[t]:bv[1] = o1[t-1]:bv[1]) "
+				"&& o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0 "
+				"&& o1[20]:bv[1] = 0)."),
+		};
+		for (const char* spec : specs) {
+			CAPTURE(spec);
+			tref aw = always_of(spec);
+			tref head = nullptr;
+			{
+				run_hooks h(continuation_schedule_setting::off);
+				auto x = transform_to_execution<node_t>(aw, 0, false,
+					0);
+				REQUIRE( x.has_value() );
+				head = x.value();
+			}
+			{
+				run_hooks h(continuation_schedule_setting::force);
+				auto fb = build_far_run<node_t>(aw, 0, 0);
+				REQUIRE( fb.executable != nullptr );
+				REQUIRE( fb.run != nullptr );
+				CHECK( fallbacks(continuation_run_fallback_reason::cert_hip)
+					== 0 );
+				const trefs xr = io_vars_of(fb.executable);
+				const trefs xh = io_vars_of(head);
+				CHECK( get_max_initial<node_t>(xr) == fb.run->P );
+				CHECK( get_max_initial<node_t>(xr)
+					== get_max_initial<node_t>(xh) );
+				CHECK( get_max_shift<node_t>(xr)
+					== get_max_shift<node_t>(xh) );
+				for (int_t t : { 0, 1, 2, 3, 10, 20, 21, 22, 25 }) {
+					CAPTURE(t);
+					auto at_r = fm_at_time_point<node_t>(fb.executable,
+						xr, t);
+					auto at_h = fm_at_time_point<node_t>(head, xh, t);
+					REQUIRE( at_r.has_value() );
+					REQUIRE( at_h.has_value() );
+					CHECK( equivalent(at_r.value(), at_h.value()) );
+				}
+			}
+			std::vector<std::string> off;
+			{
+				run_hooks h(continuation_schedule_setting::off);
+				off = run_of(spec, 6);
+			}
+			run_hooks h(continuation_schedule_setting::force);
+			CHECK( run_of(spec, 6) == off );
+			CHECK( continuation_run_engaged > 0 );
+			CHECK( continuation_run_served > 0 );
+			CHECK( continuation_run_demoted == 0 );
+		}
+	}
+
 	TEST_CASE("shapes out of scope take the step-by-step build") {
 		run_hooks h(continuation_schedule_setting::force);
 		auto pinned = build_far_run<node_t>(always_of("always (o1[t]:bv[1] "
