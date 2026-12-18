@@ -1785,9 +1785,38 @@ struct off_typer {
 		}
 	}
 
+	/// The member of the operand of a cast still deferred that nothing
+	/// types, found by typing that operand once more; @p where if none.
+	/// Only on the way to the error: the typing may assign in the resolver.
+	tref deferred_operand_culprit(tref where) {
+		for (size_t i = 0; i < items.size(); ++i) {
+			const item& it = items[i];
+			if (it.kind != i_cast || it.operand) continue;
+			tref operand = tau::get(it.inner).first();
+			off_typer sub(resolver, fsyms, st);
+			setup_cast_typer(sub, it);
+			// a term of the cast's family, which makes an operand of
+			// nothing but `0` the zero: such an operand types, and the
+			// term itself is named, as before
+			auto [typed, ok] = sub.type_term(operand,
+				it.cast_type ? family_of(it.cast_type) : 0);
+			(void)typed;
+			if (!ok && !sub.err) return sub.undetermined_member(operand);
+		}
+		return where;
+	}
+
+	/// The member of the term typed last that nothing types: the culprit
+	/// of an open segment, else of an operand of a deferred cast.
+	tref undetermined_member(tref where) {
+		tref c = culprit_or(where);
+		if (c == where && pending_cast) c = deferred_operand_culprit(where);
+		return c;
+	}
+
 	/// The message for a term whose width is still unknown.
 	std::string undetermined(tref where) {
-		tref c = culprit_or(where);
+		tref c = undetermined_member(where);
 		if (c && tau::get(c).is(tau::ba_constant))
 			return "the width of `" + off_str<node>(c) + "` is not "
 				"determined: write its type, as in `"
