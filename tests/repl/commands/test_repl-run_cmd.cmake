@@ -994,14 +994,21 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 # debug log. With preprocessing each step of this bitvector run rejects
 # paths whose solver answers "No solution found". The run prints its
 # outputs and nothing of those, with the benchmarks off (warnings go to
-# stderr) and on (the step reports go to stdout).
+# stderr) and on (the step reports go to stdout, and the report of a step
+# after the first names a rejected candidate). The relation of two
+# consecutive steps is written forward, o1[t+1] from o1[t], and holds from
+# step 0 on. Written back, as [t > 0] -> ... o1[t] from o1[t-1], it holds
+# from the same step and the run takes no other values, but each step
+# eliminates the quantifier beside the flag of the time constraint: a
+# Devel build took 270 s for one step over bv[3] and over 600 s over bv[4],
+# the forward form 8 s for three steps.
 add_repl_test(run_cmd-rejected_candidates_print_nothing
-	"run 3 steps G([t > 0] -> (ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4]))"
+	"run 3 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4])"
 	"o1\\[0\\] := 4[^0-9].*o1\\[1\\] := 14[^0-9].*o1\\[2\\] := 14[^0-9]"
 	FLAGS --preprocessing true --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
 add_repl_test(run_cmd-rejected_candidates_print_nothing_in_benchmarks
-	"run 1 steps G([t > 0] -> (ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4]))"
+	"run 2 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4])"
 	"o1\\[0\\] := 4[^0-9].*rejected candidate"
 	FLAGS --preprocessing true NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
