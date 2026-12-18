@@ -625,6 +625,14 @@ add_multiline_repl_test(interpreter_paths-mealy_revision_restarts_its_lookback
 add_multiline_repl_test(interpreter_paths-safety_revision_restarts_its_lookback
 	"Updated specification.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
 	STDIN "run 6 steps always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])) .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n")
+# A kept clause that looks back two steps restarts the same way, its time
+# constraint read on the clock of the run: the flag of [t > 1] goes on
+# through the warm-up of the update o4 = 1 written at step 4 (README,
+# pointwise revision details), so o1[5] and o1[6] are free, and from step 7
+# on o1 differs from o1 two steps before; o4 = 1 holds from step 5.
+add_multiline_repl_test(interpreter_paths-safety_revision_restarts_a_kept_lookback_of_two
+	"Updated specification[^\n]*\n.*(o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 0\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 1\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 1\n.*o4\\[8\\] := 1\n|o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 1\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 1\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 0\n.*o4\\[8\\] := 1\n|o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 0\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 0\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 1\n.*o4\\[8\\] := 1\n|o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 1\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 0\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 0\n.*o4\\[8\\] := 1\n)"
+	STDIN "run 9 steps always ([t > 1] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-2]:bv[1])) .\\nF .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n")
 # A part the update brings that reads no step before its own holds from the
 # step the update takes effect at, also beside a part of the same update
 # clause that looks back (README, pointwise revision details): written at

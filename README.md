@@ -5483,7 +5483,12 @@ update brings it or the revision keeps it, also beside an update clause that loo
 from that step on. One that reads back, among them one whose time constraint or goal the
 executable form keeps in a flag that reads its previous step, is not asked before the end of
 the deepest lookback of the revised specification, current-time conjuncts included; nor is one
-that asks a fixed position at the step. The rule of the data game
+that asks a fixed position at the step. Its flags still take their values at every warm-up step,
+as at every step of a run, so that a time constraint the revision keeps reads its step from there:
+in `run always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))`, an update
+`always o4[t]:bv[1] = 1` written to `u` at step 2 asks `o4[3] = 1`, leaves `o1[3]` free, and asks
+`o1[t] != o1[t-1]` again from step 4 on; beside `o1[t] != o1[t-2]` under `[t > 1]` instead, an
+update written at step 4 leaves `o1[5]` and `o1[6]` free and asks the clause from step 7 on. The rule of the data game
 applies to a safety revision too: a stream the run never had, input or output, takes the value 0
 before the revision step. In
 `run always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]))`, an update
