@@ -1648,11 +1648,12 @@ their reading included. A command whose share alone reaches its time limit
 answers `time limit reached` without starting. The parser stops reading a
 line once that reading alone has taken the time limit in force when it
 started: the line answers `time limit reached`, and none of its commands
-runs. In a command, as a value of type `tau` a step of `run` reads or a
-text an API call parses, the parser stops reading at the command's limit,
-and the command answers that limit. Only the reading stops early: the
-parser's report of the error in a text it stopped reading, and the tree it
-builds of a text it read whole, are not stopped. The memory the reading
+runs. The same deadline applies when tau converts the parsed line to a
+Tau tree and infers its types. When a command reads a value of type
+`tau` during a run or an API call parses text, the parser stops reading
+at the command's limit and the command reports that limit. The parser
+itself finishes its error report for a text it stopped reading and its
+parse tree for a text it read in full. The memory the reading
 takes is not counted: the memory of a command is what it adds once it is
 read.
 

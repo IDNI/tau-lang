@@ -2235,9 +2235,12 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	// was.
 	const io_context<node> io_before = *defs.get_io_context();
 	const subtree_map<node, size_t> scope_before = *defs.get_global_scope();
-	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
+	limit_kind stopped;
+	tref bound = r.merge_take(within_reading_deadline(reading_deadline_,
+		stopped, [&] { return tau::get(tau_parser::tree::get(t), opts); }))
 		.value_or(nullptr);
-	cli_as_written_ = as_written ? tau::geth(as_written) : htref{};
+	if (stopped != limit_kind::none) caches_left_after_limit = true;
+	cli_as_written_ = bound && as_written ? tau::geth(as_written) : htref{};
 	if (!bound) {
 		*defs.get_io_context() = io_before;
 		*defs.get_global_scope() = scope_before;

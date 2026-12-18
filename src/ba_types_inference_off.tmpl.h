@@ -58,6 +58,7 @@
 #include <tuple>
 #include <vector>
 
+#include "global_limits.h"
 #include "overflow_mode.h"
 
 namespace idni::tau_lang {
@@ -133,6 +134,7 @@ bool off_has_capture(tref n) {
 	using tau = tree<node>;
 	std::vector<tref> todo{ n };
 	while (!todo.empty()) {
+		poll_limits();
 		const auto& t = tau::get(todo.back());
 		todo.pop_back();
 		if (t.is(tau::offset) || t.is(tau::offsets)) continue;
@@ -539,12 +541,14 @@ struct off_typer {
 	}
 
 	int add_item(item it) {
+		poll_limits();
 		items.push_back(std::move(it));
 		return (int)items.size() - 1;
 	}
 
 	/// Reads the term @p bfn (a `bf` node) into items, in segment @p s.
 	int read(tref bfn, size_t s) {
+		poll_limits();
 		if (err) return -1;
 		const auto& b = tau::get(bfn);
 		if (!b.is(tau::bf) || b.children_size() != 1) {
@@ -949,6 +953,7 @@ struct off_typer {
 	/// variables of the term are known to the resolver.
 	void retype_deferred_casts() {
 		for (int i : deferred_casts) {
+			poll_limits();
 			if (err) return;
 			item& it = itm(i);
 			tref operand = tau::get(it.inner).first();
@@ -1170,6 +1175,7 @@ struct off_typer {
 		const auto saved_segs = segs;
 		searching = true;
 		for (size_t w = 1; w <= cap && count < 2; ++w) {
+			poll_limits();
 			auto t = pack_type_with_width<node>(fam,
 				static_cast<unsigned short>(w));
 			if (!t) break;
@@ -1196,6 +1202,7 @@ struct off_typer {
 		while (changed && !err && rounds++ < 4 * (cons.size() + 2)) {
 			changed = false;
 			for (const auto& c : cons) {
+				poll_limits();
 				if (err) return;
 				size_t r = find(c.r), a = find(c.a), b = find(c.b);
 				// one family for all three
@@ -1279,8 +1286,10 @@ struct off_typer {
 	/// Whether segment @p s is the result of a constraint (its width then
 	/// comes from that constraint, not from being all zeros).
 	bool produced(size_t s) {
-		for (const auto& c : cons)
+		for (const auto& c : cons) {
+			poll_limits();
 			if (c.k != c_same_family && find(c.r) == find(s)) return true;
+		}
 		return false;
 	}
 
@@ -1342,6 +1351,7 @@ struct off_typer {
 
 	/// Item @p i built at the type of its segment.
 	tref emit(int i) {
+		poll_limits();
 		if (err) return nullptr;
 		item& it = itm(i);
 		const size_t t = type_of(i);
@@ -1689,9 +1699,12 @@ struct off_typer {
 		for (size_t s = 0; s < segs.size(); ++s) {
 			if (find(s) != s || segs[s].type || segs[s].zero) continue;
 			bool arith = false;
-			for (const auto& c : cons)
+			for (const auto& c : cons) {
+				poll_limits();
 				for (size_t x : { c.r, c.a, c.b })
 					if (find(x) == s) arith = true;
+				if (arith) break;
+			}
 			if (!arith) segs[s].type = default_type;
 		}
 	}
