@@ -6,6 +6,8 @@
 #   aiger_truncated     for `--aiger`, a verified circuit cut short
 #   aiger_unverified    for `--aiger`, a circuit without its verification
 #   aiger_unrealizable  for `--aiger`, UNREALIZABLE
+#   aiger_copies_input  for `--aiger`, a verified circuit whose output o1
+#                       is its input i1, whatever the formula asks
 #   machine_unverified  for `--verify` alone, a machine without its
 #                       verification
 #   edgeless            for a strategy, REALIZABLE with one state and no edge
@@ -86,6 +88,10 @@ if [ $aiger = yes ]; then
 		aiger_unrealizable)
 			echo UNREALIZABLE
 			exit 1 ;;
+		aiger_copies_input)
+			printf 'REALIZABLE\naag 1 1 0 1 0\n2\n2\ni0 i1\no0 o1\n'
+			printf 'Circuit was verified\n'
+			exit 0 ;;
 	esac
 elif [ $verify = yes ] && [ "$TAU_STUB_LTLSYNT" = machine_unverified ]; then
 	printf 'REALIZABLE\nHOA: v1\n--END--\n'

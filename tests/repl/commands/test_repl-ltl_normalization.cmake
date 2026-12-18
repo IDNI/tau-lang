@@ -234,6 +234,15 @@ if(NOT WIN32)
 	add_odd_aiger_test(aiger_truncated "the AIGER circuit of ltlsynt is truncated")
 	add_odd_aiger_test(aiger_unverified "ltlsynt did not verify the AIGER circuit")
 	add_odd_aiger_test(aiger_unrealizable "the AIGER export and `realizable` disagree on this specification; nothing is emitted \\(value=realizable says T\\)")
+	# A circuit ltlsynt calls verified that breaks the specification: its
+	# o1 copies i1, where o1 must repeat i1 a step later. The circuit
+	# written is played on the self-check's traces, which find the step it
+	# breaks the specification at, and nothing is written.
+	add_raw_repl_test(aiger-aiger_copies_input
+		"d=$(mktemp -d) && printf 'always ([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1]).\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=aiger_copies_input ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
+		"the AIGER circuit of ltlsynt violates the specification at step [1-9][0-9]*; nothing is written"
+		FAIL_REGEX "s\\.aag|Aborted|core dumped"
+		REQUIRES hostfs bv ltlsynt)
 	add_raw_repl_test(aiger-machine_unverified_follows_run
 		"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
