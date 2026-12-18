@@ -256,9 +256,9 @@ add_repl_test(far_fixed_step-cx3_run_near
 # row of this file) is built step by step as before. Every statement starts
 # at step 0: a read back is written as a forward read (x[t+1] = x[t] for the
 # former x[t] = x[t-1]), which the shift moves back to the always part the
-# run side read before, with the start its lookback gave it; a guard
-# [t > k-1] would put the part on the step-by-step build. The update row
-# guards the part of u and o1 alone, as the other update rows do.
+# run side read before, with the start its lookback gave it, or behind a
+# guard [t > k-1] (the guarded rows below). The update row guards the part
+# of u and o1 alone, as the other update rows do.
 set(_run_fail "limit reached|no solution|No valid witness|${_far_crash}")
 
 # The reported command: o2 is a part of its own, o4 follows this.
@@ -301,6 +301,41 @@ add_repl_test(far_fixed_step-run_fast_near_parity
 	"o1\\[0\\] *:= 0.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 0.*o1\\[3\\] *:= 1" NO_TRACE
 	FAIL_REGEX "o1\\[0\\] *:= 1|o1\\[1\\] *:= 0|${_run_fail}"
 	TIMEOUT 300 REQUIRES bv)
+# The read back guarded as start at zero has it written: the flag of the
+# guard keeps its last initial value, which puts a variable at the last fixed
+# position of the executable, so the part is built with its walk as the
+# forward form is. Far steps 4000 and 100000; the step-by-step build takes
+# minutes at 4000.
+add_repl_test(far_fixed_step-run_fast_guarded_4000
+	"run 3 steps G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[4000]:bv[1] = 1 ."
+	"o1\\[0\\] *:= 1.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 1" NO_TRACE
+	FLAGS --time-limit 60
+	FAIL_REGEX "o1\\[0\\] *:= 0|o1\\[1\\] *:= 0|o1\\[2\\] *:= 0|${_run_fail}"
+	TIMEOUT 120 REQUIRES bv)
+add_repl_test(far_fixed_step-run_fast_guarded
+	"run 1 steps G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[100000]:bv[1] = 1 ."
+	"o1\\[0\\] *:= 1" NO_TRACE FLAGS --time-limit 60
+	FAIL_REGEX "o1\\[0\\] *:= 0|${_run_fail}" TIMEOUT 120 REQUIRES bv)
+# o1 alternates from step 1 on and is 1 at 100001: 0 at every even step.
+add_repl_test(far_fixed_step-run_fast_guarded_parity
+	"run 3 steps G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[100001]:bv[1] = 1 ."
+	"o1\\[0\\] *:= 0.*o1\\[1\\] *:= 1.*o1\\[2\\] *:= 0" NO_TRACE
+	FLAGS --time-limit 60
+	FAIL_REGEX "o1\\[0\\] *:= 1|o1\\[1\\] *:= 0|${_run_fail}"
+	TIMEOUT 120 REQUIRES bv)
+# Where the guard matters: [t > 1] leaves out the instance at step 1, which
+# o1[0] = 1 and o1[1] = 0 contradict, so o1 is 0 from step 1 on; with
+# [t > 0] the instance is in and the spec is unsat.
+add_repl_test(far_fixed_step-run_fast_guarded_from_2
+	"run 3 steps G([t > 1] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0 && o1[4000]:bv[1] = 0 ."
+	"o1\\[0\\] *:= 1.*o1\\[1\\] *:= 0.*o1\\[2\\] *:= 0" NO_TRACE
+	FLAGS --time-limit 60
+	FAIL_REGEX "o1\\[1\\] *:= 1|o1\\[2\\] *:= 1|unsat|${_run_fail}"
+	TIMEOUT 120 REQUIRES bv)
+add_repl_test(far_fixed_step-run_fast_guarded_from_1_unsat
+	"run 3 steps G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0 && o1[4000]:bv[1] = 0 ."
+	"unsat" NO_TRACE FLAGS --time-limit 60
+	FAIL_REGEX "o1\\[0\\] *:=|${_run_fail}" TIMEOUT 120 REQUIRES bv)
 # An update beside a far part keeps it as it was built: the run goes on past
 # the step the update takes effect at (written to u at step 1, effective at
 # step 2), and the far fixed step is still asked.
