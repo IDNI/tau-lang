@@ -12,7 +12,10 @@
 // output that holds x's value at step k from step 0 on, so it must be no
 // input of a later step. The bookkeeping outputs (history and fixed copies,
 // step guards, step counters, temporal testers) are removed from it, which changes no other
-// output, so the circuit shipped is the one Spot checked. The same game
+// output, so the circuit shipped is the one Spot checked. It is also played
+// on the self-check's traces and its clauses read there
+// (aiger_detail::circuit_keeps_spec): a circuit that breaks the
+// specification is not written, whatever Spot said of it. The same game
 // gives the Mealy machine a table program plays (bit_machine_of).
 
 #ifndef __IDNI__TAU__AIGER_EXPORT_H__
@@ -20,6 +23,8 @@
 
 #include <charconv>
 #include <map>
+#include <optional>
+#include <random>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -475,6 +480,323 @@ result<bool> same_verdict(tref written, bool realizable) {
 	return r.with_value(true);
 }
 
+// An AIGER circuit (ASCII `aag`) to play step by step: its inputs, latches,
+// outputs and gates by literal, and the names its symbol table gives the
+// inputs and outputs.
+struct aig {
+	struct latch { size_t lit, next; bool init; };
+	size_t maxvar = 0;
+	std::vector<size_t> inputs, outputs;
+	std::vector<latch> latches;
+	/// the gate of each variable an and gate defines: its two operands
+	std::map<size_t, std::pair<size_t, size_t>> ands;
+	std::vector<std::string> input_names, output_names;
+
+	// The value of literal @p lit at the step whose inputs and latches
+	// @p val holds (0 or 1; -1 not yet computed, 2 being computed), the
+	// gates it reads computed on the way; nullopt for a gate that reads
+	// itself.
+	std::optional<bool> value(size_t lit, std::vector<signed char>& val)
+		const
+	{
+		auto known = [&val](size_t v) { return val[v] == 0 || val[v] == 1; };
+		std::vector<size_t> todo{ lit / 2 };
+		while (!todo.empty()) {
+			const size_t v = todo.back();
+			if (known(v)) { todo.pop_back(); continue; }
+			// every variable is an input, a latch or a gate (parse_aig)
+			const auto& [a, b] = ands.at(v);
+			if (known(a / 2) && known(b / 2)) {
+				const bool x = (val[a / 2] != 0) != ((a & 1) != 0);
+				const bool y = (val[b / 2] != 0) != ((b & 1) != 0);
+				val[v] = static_cast<signed char>(x && y ? 1 : 0);
+				todo.pop_back();
+				continue;
+			}
+			// back at a gate whose operands are not all known: one of
+			// them reads the gate itself
+			if (val[v] == 2) return std::nullopt;
+			val[v] = 2;
+			if (!known(a / 2)) todo.push_back(a / 2);
+			if (!known(b / 2)) todo.push_back(b / 2);
+		}
+		return (val[lit / 2] != 0) != ((lit & 1) != 0);
+	}
+
+	// The values of the outputs at one step, whose inputs @p bit gives by
+	// name and whose latches @p state holds, which then holds those of the
+	// next step; nullopt for a gate that reads itself.
+	std::optional<std::vector<bool>> step(
+		const std::map<std::string, bool>& bit, std::vector<bool>& state)
+		const
+	{
+		std::vector<signed char> val(maxvar + 1, -1);
+		val[0] = 0;
+		for (size_t j = 0; j < inputs.size(); ++j)
+			val[inputs[j] / 2] = static_cast<signed char>(
+				bit.at(input_names[j]) ? 1 : 0);
+		for (size_t j = 0; j < latches.size(); ++j)
+			val[latches[j].lit / 2] = static_cast<signed char>(
+				state[j] ? 1 : 0);
+		std::vector<bool> outs;
+		for (size_t o : outputs) {
+			auto v = value(o, val);
+			if (!v) return std::nullopt;
+			outs.push_back(*v);
+		}
+		for (size_t j = 0; j < latches.size(); ++j) {
+			auto v = value(latches[j].next, val);
+			if (!v) return std::nullopt;
+			state[j] = *v;
+		}
+		return outs;
+	}
+};
+
+// The circuit of the text @p aag, as keep_outputs writes it; an error for a
+// text that is no such circuit: a literal out of range, a variable defined
+// twice or never, a latch without a reset value of 0 or 1, an input without
+// a name. An output without a name has the empty one.
+inline result<aig> parse_aig(const std::string& aag) {
+	result<aig> r;
+	auto bad = [&r](const std::string& why, const std::string& line)
+		-> result<aig>
+	{
+		return r.with_error(code::solver_error,
+			"the AIGER circuit of ltlsynt cannot be played: " + why,
+			{{label::value, truncate_for_message(line)}});
+	};
+	std::istringstream in(aag);
+	std::string header;
+	std::getline(in, header);
+	std::istringstream hs(header);
+	std::string tag;
+	size_t ni, nl, no, na;
+	aig c;
+	if (!(hs >> tag >> c.maxvar >> ni >> nl >> no >> na) || tag != "aag")
+		return bad("no header", header);
+	// a variable is written in the text: so many more are no circuit of
+	// it, and a vector of them would only exhaust the memory
+	if (c.maxvar / 64 > aag.size())
+		return bad("more variables than its text can define", header);
+	std::vector<std::string> lines;
+	for (std::string l; std::getline(in, l); ) lines.push_back(l);
+	const size_t n = lines.size();
+	if (ni > n || nl > n || no > n || na > n || n < ni + nl + no + na)
+		return bad("it is truncated", header);
+	// the variables an input, a latch or a gate defines
+	std::vector<bool> defined(c.maxvar + 1, false);
+	defined[0] = true;
+	// the literals of line @p k, at least @p min and at most @p max of
+	// them; nullopt for any other line
+	auto fields = [&](size_t k, size_t min, size_t max)
+		-> std::optional<std::vector<size_t>>
+	{
+		std::istringstream ls(lines[k]);
+		std::vector<size_t> xs;
+		for (std::string w; ls >> w; ) {
+			size_t x = 0;
+			const auto [ptr, ec] = std::from_chars(w.data(),
+				w.data() + w.size(), x);
+			if (ec != std::errc{} || ptr != w.data() + w.size()
+				|| x / 2 > c.maxvar) return std::nullopt;
+			xs.push_back(x);
+		}
+		if (xs.size() < min || xs.size() > max) return std::nullopt;
+		return xs;
+	};
+	auto define = [&](size_t lit) {
+		if (lit < 2 || lit % 2 != 0 || defined[lit / 2]) return false;
+		defined[lit / 2] = true;
+		return true;
+	};
+	size_t k = 0;
+	for (size_t j = 0; j < ni; ++j, ++k) {
+		auto xs = fields(k, 1, 1);
+		if (!xs || !define((*xs)[0])) return bad("a bad input", lines[k]);
+		c.inputs.push_back((*xs)[0]);
+	}
+	for (size_t j = 0; j < nl; ++j, ++k) {
+		auto xs = fields(k, 2, 3);
+		if (!xs || !define((*xs)[0]) || (xs->size() == 3 && (*xs)[2] > 1))
+			return bad("a bad latch", lines[k]);
+		c.latches.push_back({ (*xs)[0], (*xs)[1],
+			xs->size() == 3 && (*xs)[2] == 1 });
+	}
+	for (size_t j = 0; j < no; ++j, ++k) {
+		auto xs = fields(k, 1, 1);
+		if (!xs) return bad("a bad output", lines[k]);
+		c.outputs.push_back((*xs)[0]);
+	}
+	for (size_t j = 0; j < na; ++j, ++k) {
+		auto xs = fields(k, 3, 3);
+		if (!xs || !define((*xs)[0])) return bad("a bad gate", lines[k]);
+		c.ands.emplace((*xs)[0] / 2, std::make_pair((*xs)[1], (*xs)[2]));
+	}
+	// every literal read reads a variable something defines
+	auto reads_defined = [&defined](size_t lit) { return defined[lit / 2]; };
+	for (const auto& l : c.latches)
+		if (!reads_defined(l.next))
+			return bad("a latch reads an undefined variable", header);
+	for (size_t o : c.outputs)
+		if (!reads_defined(o))
+			return bad("an output reads an undefined variable", header);
+	for (const auto& [v, g] : c.ands)
+		if (!reads_defined(g.first) || !reads_defined(g.second))
+			return bad("a gate reads an undefined variable", header);
+	// the symbol table, up to the comment line `c`
+	c.input_names.assign(ni, std::string());
+	c.output_names.assign(no, std::string());
+	for (; k < n && lines[k] != "c"; ++k) {
+		const std::string& l = lines[k];
+		const size_t sp = l.find(' ');
+		if (l.empty() || (l[0] != 'i' && l[0] != 'o')
+			|| sp == std::string::npos) continue;
+		size_t idx = 0;
+		const auto [ptr, ec] = std::from_chars(l.data() + 1, l.data() + sp,
+			idx);
+		if (ec != std::errc{} || ptr != l.data() + sp) continue;
+		auto& names = l[0] == 'i' ? c.input_names : c.output_names;
+		if (idx < names.size()) names[idx] = l.substr(sp + 1);
+	}
+	for (size_t j = 0; j < ni; ++j)
+		if (c.input_names[j].empty())
+			return bad("an input has no name", lines[j]);
+	return r.with_value(std::move(c));
+}
+
+// An error unless the circuit @p aag, the text written to the file, keeps
+// @p fm, the formula `realizable` decides, on the trace the self-check
+// reads a run of `run` on (ltl_self_check_finding): for
+// ltl_self_check_steps() steps, each input of a step 0 or 1, drawn with the
+// self-check's seed, each output the circuit's, and each clause of @p fm
+// read on the trace as the self-check reads it (first_violated_clause).
+// ltlsynt verified its circuit against the formula of the bit game; this
+// checks the circuit written against the specification. The streams of
+// @p fm the circuit written does not output, internal ones that the
+// export removes (keep_outputs), take the values of the outputs of
+// @p whole, the circuit ltlsynt printed, whose propositions @p stream_of
+// names by stream: the same gates on the same inputs. A violated clause
+// names the step of a short prefix of the trace that violates it. Not
+// checked where the self-check is not (self_check_applies).
+template <NodeType node>
+result<bool> circuit_keeps_spec(const std::string& aag,
+	const std::string& whole,
+	const std::map<std::string, std::string>& stream_of, tref fm)
+{
+	using tau = tree<node>;
+	namespace sc = self_check_detail;
+	result<bool> r;
+	if (!self_check_applies<node>(fm)) return r.with_value(true);
+	tref spec = fm;
+	if (tau::get(spec).is(tau::spec))
+		spec = tau::get(spec).find_top(is<node, tau::wff>);
+	if (!spec) return r.with_value(true);
+	TAU_TRY(auto c, parse_aig(aag));
+	TAU_TRY(auto w, parse_aig(whole));
+	for (auto* names : { &w.input_names, &w.output_names })
+		for (auto& name : *names)
+			if (auto it = stream_of.find(name); it != stream_of.end())
+				name = it->second;
+	// the streams of the formula: their types, and which are inputs
+	std::map<std::string, size_t> types;
+	std::set<std::string> in_streams;
+	for (tref x : tau::get(spec).select_top(is_child<node, tau::io_var>)) {
+		const std::string& name = get_var_name<node>(x);
+		if (tau::get(x).is_input_variable()) in_streams.insert(name);
+		if (const size_t tid = find_ba_type<node>(x); tid)
+			types.emplace(name, tid);
+	}
+	// each input is drawn once a step, by name, in the order of the names
+	std::set<std::string> drawn(in_streams);
+	drawn.insert(c.input_names.begin(), c.input_names.end());
+	drawn.insert(w.input_names.begin(), w.input_names.end());
+	const std::set<std::string> written(c.output_names.begin(),
+		c.output_names.end());
+	// Each output of the formula is named exactly once by the circuit
+	// written: an output with no value leaves its clauses open, which no
+	// step would read as broken. (Bookkeeping streams, whose names start
+	// with `_`, take their values from the whole circuit, as below.)
+	{
+		std::map<std::string, size_t> named;
+		for (const auto& name : c.output_names)
+			if (!name.empty()) ++named[name];
+		for (const auto& entry : named)
+			if (entry.second > 1) return r.with_error(
+				code::solver_error,
+				"the AIGER circuit of ltlsynt names the output "
+				+ entry.first + " more than once; nothing is written");
+		for (const auto& entry : types) {
+			const std::string& name = entry.first;
+			if (in_streams.contains(name)) continue;
+			if (!name.empty() && name.front() == '_') continue;
+			if (!written.contains(name)) return r.with_error(
+				code::solver_error,
+				"the AIGER circuit of ltlsynt gives no value to the "
+				"output " + name + "; nothing is written");
+		}
+	}
+	const int_t steps = static_cast<int_t>(ltl_self_check_steps());
+	std::mt19937 rng(0x5e1fc4ec);
+	sc::trace<node> tr;
+	// a value of an input is the one drawn for it
+	auto put = [&](const std::string& name, int_t at, bool one) {
+		if (auto t = types.find(name); t != types.end())
+			tr.values[{ name, at }] = tau::geth(
+				one ? tau::_1(t->second) : tau::_0(t->second));
+	};
+	std::vector<bool> state_c, state_w;
+	for (const auto& l : c.latches) state_c.push_back(l.init);
+	for (const auto& l : w.latches) state_w.push_back(l.init);
+	for (int_t k = 0; k < steps; ++k) {
+		poll_limits();
+		std::map<std::string, bool> bit;
+		for (const auto& name : drawn) {
+			bit[name] = (rng() & 1) != 0;
+			put(name, k, bit[name]);
+		}
+		auto outs_c = c.step(bit, state_c);
+		auto outs_w = w.step(bit, state_w);
+		if (!outs_c || !outs_w) return r.with_error(code::solver_error,
+			"the AIGER circuit of ltlsynt cannot be played: a gate reads "
+			"itself");
+		for (size_t j = 0; j < c.outputs.size(); ++j)
+			if (!in_streams.contains(c.output_names[j]))
+				put(c.output_names[j], k, (*outs_c)[j]);
+		for (size_t j = 0; j < w.outputs.size(); ++j)
+			if (!in_streams.contains(w.output_names[j])
+				&& !written.contains(w.output_names[j]))
+					put(w.output_names[j], k, (*outs_w)[j]);
+	}
+	tr.length = steps;
+	fixpoint_trace_scope no_trace(false);
+	sc::eval_memo memo;
+	tref clause = sc::first_violated_clause<node>(spec, tr, memo);
+	if (!clause) return r.with_value(true);
+	// The step that breaks it: a short prefix of the trace that violates a
+	// clause, as the whole trace does, and the clause that prefix violates.
+	auto prefix_violated = [&](int_t length) {
+		sc::trace<node> p;
+		for (const auto& [key, v] : tr.values)
+			if (key.second < length) p.values.emplace(key, v);
+		p.length = length;
+		sc::eval_memo m;
+		return sc::first_violated_clause<node>(spec, p, m);
+	};
+	int_t lo = 0, hi = steps;
+	while (hi - lo > 1) {
+		const int_t mid = lo + (hi - lo) / 2;
+		if (tref at = prefix_violated(mid)) {
+			hi = mid;
+			clause = at;
+		} else lo = mid;
+	}
+	return r.with_error(code::solver_error,
+		"the AIGER circuit of ltlsynt violates the specification at step "
+		+ std::to_string(hi - 1) + "; nothing is written",
+		{{label::value, truncate_for_message(TAU_TO_STR(clause))}});
+}
+
 } // namespace aiger_detail
 
 /**
@@ -490,9 +812,11 @@ result<bool> same_verdict(tref written, bool realizable) {
  * @return The circuit; an error for a formula outside the fragment (a
  * non-bv[1] stream, an input at a fixed position after step 0 left in an
  * atom, a CTL* operator, the update stream, an atom that is
- * not a comparison of bits), for an unrealizable formula, and when
+ * not a comparison of bits), for an unrealizable formula, when
  * ltlsynt's verdict on the circuit's formula differs from the one
- * `realizable` gives.
+ * `realizable` gives, and when the circuit, played on the traces of the
+ * self-check (aiger_detail::circuit_keeps_spec), violates a clause of
+ * @p fm.
  */
 template <NodeType node>
 result<std::string> aiger_of(tref fm, tref written) {
@@ -511,7 +835,13 @@ result<std::string> aiger_of(tref fm, tref written) {
 	std::set<std::string> outputs;
 	for (const auto& name : g.streams)
 		if (!is_reserved_stream_name(name)) outputs.insert(name);
-	return keep_outputs(*circuit, outputs, stream_of);
+	TAU_TRY(auto kept, keep_outputs(*circuit, outputs, stream_of));
+	// The circuit written, played on the self-check's traces: ltlsynt
+	// verified a circuit of the bit game, which is not this text.
+	TAU_TRY(bool keeps, circuit_keeps_spec<node>(kept, *circuit, stream_of,
+		fm));
+	(void)keeps;
+	return r.with_value(std::move(kept));
 }
 
 /**
