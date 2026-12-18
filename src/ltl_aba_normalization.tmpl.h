@@ -1655,7 +1655,7 @@ static result<tref> merge_complementary_atoms(tref fm) {
 // only occurs under a disjunction, behind an implication, inside a temporal
 // operator or as one branch of another formula is not a conjunct: the
 // skeleton does not assert it.
-static bool skeleton_has_conjunct(std::string_view skeleton,
+static inline bool skeleton_has_conjunct(std::string_view skeleton,
 	std::string_view clause)
 {
 	std::string_view s = skeleton;
@@ -2273,7 +2273,7 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 // overflow. The shift is 64 bits wide: from a clamp of 2^30 on, the int_t
 // `1 << 31` overflowed, and `1 << 32` wrapped the shift count, so the loop
 // did not end. clamp < 2^32, hence w <= 32 and no shift overflows.
-static size_t step_counter_width(int64_t clamp) {
+static inline size_t step_counter_width(int64_t clamp) {
 	size_t w = 1;
 	while ((int64_t(1) << w) <= clamp) ++w;
 	return w;
@@ -2282,8 +2282,8 @@ static size_t step_counter_width(int64_t clamp) {
 // The conjunction of the counter bits fixing the counter to @p value.
 // value is 64 bits wide: `clamp` may not fit in int_t, and `value >> b`
 // must stay defined for every counter bit b (up to 31).
-static std::string step_counter_minterm(const std::vector<std::string>& bits,
-	int64_t value)
+static inline std::string step_counter_minterm(
+	const std::vector<std::string>& bits, int64_t value)
 {
 	std::string body;
 	for (size_t b = 0; b < bits.size(); ++b) {

@@ -139,6 +139,18 @@ static bool has_term_constant(const tau_ba<BAs...>& x) {
 		|| tau::get(t).child_is(tau::bf_f));
 }
 
+// Whether @p x is a formula in term form (tau_ba::is_term_form) whose main
+// the hooks must not fold into the typed `bf_t` or `bf_f`: that prints as
+// the formula `T` or `F`, and a term equal to 1 or 0 is committed as the
+// term `1` or `0` (decision 12; canonicalize_committed_value reads the
+// form from the element). `{ X }:tau | { X }:tau'` has main T, and was
+// folded into T before any commit could read its form.
+template <typename... BAs>
+static bool keeps_term_form(const tau_ba<BAs...>& x) {
+	return has_term_constant(x)
+		|| (element_term_tree(x) && !x.is_program_set());
+}
+
 // Whether @p t calls a definition, also inside the tau constants it holds.
 // Its meaning then depends on the session's definitions, and a memo keyed
 // by the tree would outlive a redefinition: the same query would answer
@@ -1529,8 +1541,9 @@ static result<void> set_literal_refusal(const tau_ba<BAs...>& x) {
 	for (tref v : tau::get(m).select_top(is_child<node, tau::io_var>))
 		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
 			return r.with_error(code::unsupported_operation, "a "
-				"program-set literal is a specification its programs "
-				"play from step 0: the stream position "
+				+ std::string(messages::
+					program_set_literal_before_start_refused)
+				+ ": the stream position "
 				+ tau::get(v).to_str() + " is before step 0, which no "
 				"run plays");
 	return r;
@@ -3063,7 +3076,7 @@ requires BAsPack<BAs...>
 bool is_tau_syntactic_one(const tau_ba<BAs...>& fm) {
 	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_T()
 		&& !fm.written_relative
-		&& !tau_ba_detail::has_term_constant(fm)
+		&& !tau_ba_detail::keeps_term_form(fm)
 		&& !tau_ba_detail::decision_awaits_inputs(fm, true);
 }
 
@@ -3077,7 +3090,7 @@ requires BAsPack<BAs...>
 bool is_tau_syntactic_zero(const tau_ba<BAs...>& fm) {
 	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_F()
 		&& !fm.written_relative
-		&& !tau_ba_detail::has_term_constant(fm)
+		&& !tau_ba_detail::keeps_term_form(fm)
 		&& !tau_ba_detail::decision_awaits_inputs(fm, false);
 }
 
