@@ -11,6 +11,7 @@
 #include "reset_hooks.h"
 #include "ltl_aba_limits.h"
 #include "boolean_algebras/ba_pack_traits.h"
+#include "backends/bdds/babdd.h"
 
 #include <algorithm>
 #include <cctype>
