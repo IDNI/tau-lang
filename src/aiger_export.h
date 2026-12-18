@@ -713,6 +713,29 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 	drawn.insert(w.input_names.begin(), w.input_names.end());
 	const std::set<std::string> written(c.output_names.begin(),
 		c.output_names.end());
+	// Each output of the formula is named exactly once by the circuit
+	// written: an output with no value leaves its clauses open, which no
+	// step would read as broken. (Bookkeeping streams, whose names start
+	// with `_`, take their values from the whole circuit, as below.)
+	{
+		std::map<std::string, size_t> named;
+		for (const auto& name : c.output_names)
+			if (!name.empty()) ++named[name];
+		for (const auto& entry : named)
+			if (entry.second > 1) return r.with_error(
+				code::solver_error,
+				"the AIGER circuit of ltlsynt names the output "
+				+ entry.first + " more than once; nothing is written");
+		for (const auto& entry : types) {
+			const std::string& name = entry.first;
+			if (in_streams.contains(name)) continue;
+			if (!name.empty() && name.front() == '_') continue;
+			if (!written.contains(name)) return r.with_error(
+				code::solver_error,
+				"the AIGER circuit of ltlsynt gives no value to the "
+				"output " + name + "; nothing is written");
+		}
+	}
 	const int_t steps = static_cast<int_t>(ltl_self_check_steps());
 	std::mt19937 rng(0x5e1fc4ec);
 	sc::trace<node> tr;

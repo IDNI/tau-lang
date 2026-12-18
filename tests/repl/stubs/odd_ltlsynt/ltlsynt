@@ -8,6 +8,8 @@
 #   aiger_unrealizable  for `--aiger`, UNREALIZABLE
 #   aiger_copies_input  for `--aiger`, a verified circuit whose output o1
 #                       is its input i1, whatever the formula asks
+#   aiger_drops_output  for `--aiger`, a verified circuit with the input
+#                       i1 and no output at all
 #   machine_unverified  for `--verify` alone, a machine without its
 #                       verification
 #   edgeless            for a strategy, REALIZABLE with one state and no edge
@@ -90,6 +92,10 @@ if [ $aiger = yes ]; then
 			exit 1 ;;
 		aiger_copies_input)
 			printf 'REALIZABLE\naag 1 1 0 1 0\n2\n2\ni0 i1\no0 o1\n'
+			printf 'Circuit was verified\n'
+			exit 0 ;;
+		aiger_drops_output)
+			printf 'REALIZABLE\naag 1 1 0 0 0\n2\ni0 i1\n'
 			printf 'Circuit was verified\n'
 			exit 0 ;;
 	esac
