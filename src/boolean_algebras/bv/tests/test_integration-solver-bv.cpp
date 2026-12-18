@@ -42,7 +42,9 @@ TEST_SUITE("solve: pure bitvector equalities") {
 		REQUIRE( w );
 		form = rewriter::replace<node_t>(form, w, tau::get(tau::capture, "a"));
 		REQUIRE( get_free_vars<node_t>(form).size() == 4 );
-		tref bound = bind_bitvector_captures<node_t>(form);
+		auto binding = bind_solve_captures<node_t>(form);
+		REQUIRE( binding.has_value() );
+		tref bound = binding.value();
 		REQUIRE( bound );
 		CHECK( get_free_vars<node_t>(bound).size() == 3 );
 		// x < 9 and y > 3 stay conjuncts, beside the quantified z < $a
@@ -151,6 +153,40 @@ TEST_SUITE("cvc5_solve simple") {
 		CHECK( !s.has_value() );
 		CHECK( report_has_code(s.report(), code::unsupported_operation) );
 		CHECK( !report_has_code(s.report(), code::unsat) );
+	}
+
+	// Under a limit of the command the model is searched in a child process
+	// that the limit ends, and handed back from there: no cvc5 search runs
+	// unbounded in this process after the child decided.
+	TEST_CASE("under a command limit the model comes from the child") {
+		// restored also when a REQUIRE below leaves the case
+		struct time_limit_set {
+			size_t saved = std::exchange(time_limit_param, 3600);
+			~time_limit_set() { time_limit_param = saved; }
+		} limit;
+		auto factors = [](const char* hi) {
+			return tau::get(std::string("x:bv[8] * y:bv[8] = { 143 }:bv[8]"
+				" && x:bv[8] > { 1 }:bv[8] && y:bv[8] > { 1 }:bv[8]"
+				" && x:bv[8] < { ") + hi + " }:bv[8] && y:bv[8] < { "
+				+ hi + " }:bv[8]", parse_opts_wff_no_hooks)
+				.value_or(nullptr);
+		};
+		tref sat = factors("16"), unsat = factors("11");
+		REQUIRE( sat );
+		REQUIRE( unsat );
+		{
+			limits_scope command;
+			REQUIRE( bv_limited_by_command() );
+			auto found = solve_bv<node_t>(sat);
+			REQUIRE( found.has_value() );
+			REQUIRE( found.value().has_value() );
+			CHECK( satisfies(sat, found.value().value()) );
+			// control: a formula with no model keeps its answer
+			auto none = solve_bv<node_t>(unsat);
+			REQUIRE( none.has_value() );
+			CHECK( !none.value().has_value() );
+			CHECK( time_budget_exhausted().empty() );
+		}
 	}
 
 	TEST_CASE("X = { 1 }:bv[16]") {

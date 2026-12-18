@@ -1,0 +1,12 @@
+// the ';' after the input req on line 9 is missing.
+INFO {
+  TITLE:       "syntax error"
+  DESCRIPTION: "a malformed TLSF file"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { req go; }
+  OUTPUTS { ack; }
+  GUARANTEE { G (req -> ack); }
+}

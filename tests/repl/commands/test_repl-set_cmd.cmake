@@ -12,11 +12,8 @@ add_repl_test(set_cmd-severity_warning "set severity warning. get severity"
 # An empty text gives a word option its default, and a quoted value ends at
 # its closing quote, before the next command of the line.
 add_repl_test(set_cmd-empty_text_gives_the_default
-	"set ba-complement trace. set ltl-propositions atoms. set ba-complement \\\"\\\". set ltl-propositions \\\"\\\". get ba-complement. get ltl-propositions"
-	"ba-complement: *program.*ltl-propositions: *hybrid")
-add_repl_test(set_cmd-empty_ba_complement_reads_programs
-	"set ba-complement \\\"\\\". sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau"
-	"%1: F" REQUIRES ltlsynt)
+	"set ltl-semantics finite. set ltl-propositions atoms. set ltl-semantics \\\"\\\". set ltl-propositions \\\"\\\". get ltl-semantics. get ltl-propositions"
+	"ltl-semantics: *infinite.*ltl-propositions: *hybrid")
 # An option only the command line reads is refused, by set and by the flag
 # commands, and keeps its value.
 add_repl_test(set_cmd-command_line_option_refused "set quit true. get quit"
@@ -72,14 +69,10 @@ add_repl_test(set_cmd-gc_growth_factor_decimal
 	"set gc-growth-factor 2.5. get gc-growth-factor" "gc-growth-factor: *2.5")
 add_repl_test(set_cmd-spec_size_warn
 	"set spec-size-warn 4096. get spec-size-warn" "spec-size-warn: *4096")
-add_repl_test(set_cmd-max_revision_alts
-	"set max-revision-alts 3. get max-revision-alts" "max-revision-alts: *3")
 add_repl_test(set_cmd-max_consistency_subsets
 	"set max-consistency-subsets 7. get max-consistency-subsets" "max-consistency-subsets: *7")
 add_repl_test(set_cmd-cache_bound
 	"set cache-bound 99. get cache-bound" "cache-bound: *99")
-add_repl_test(set_cmd-max_constant_size
-	"set max-constant-size 300. get max-constant-size" "max-constant-size: *300")
 add_repl_test(set_cmd-max_cover_products
 	"set max-cover-products 17. get max-cover-products" "max-cover-products: *17")
 # The two pre-existing numeric options now accept 0 as "unlimited" (they
@@ -157,9 +150,6 @@ add_repl_test(set_cmd-ba_option_change_drops_normalizer_cache
 add_repl_test(set_cmd-preprocessing_off "set preprocessing off" "preprocessing: *false")
 add_repl_test(set_cmd-ba_component_factoring_off "set ba-component-factoring off" "ba-component-factoring: *false")
 add_repl_test(set_cmd-cqe_max_clauses "set cqe-max-clauses 7" "cqe-max-clauses: *7")
-add_repl_test(set_cmd-tref_budget "set tref-budget 5000000"
-	"tref-budget: *5000000")
-add_repl_test(set_cmd-tref_budget_soft "set tref-budget-soft 50" "tref-budget-soft: *50")
 # a flag value that is no on/off spelling leaves the option as it was
 add_repl_test(set_cmd-bool_invalid_value "set status maybe"
 	"does not take the value.*name=status" NO_FAIL_REGEX)
@@ -171,11 +161,27 @@ add_repl_test(set_cmd-ba_flag_invalid_value "set bv-blasting maybe"
 	"does not take the value.*name=bv-blasting" REQUIRES bv NO_FAIL_REGEX)
 # a count option with a documented range refuses a value outside it, so the
 # value `get` shows is the one in force
-add_repl_test(set_cmd-tref_budget_soft_out_of_range "set tref-budget-soft 0"
-	"outside 1\\.\\.100" NO_FAIL_REGEX)
-add_repl_test(set_cmd-tref_budget_soft_above_100 "set tref-budget-soft 500"
-	"outside 1\\.\\.100" NO_FAIL_REGEX)
 add_repl_test(set_cmd-fixed_step_split_bits_above_16
 	"set ltl-fixed-step-split-max-bits 17" "outside 0\\.\\.16" NO_FAIL_REGEX)
-add_repl_test(set_cmd-tref_budget_soft_in_range
-	"set tref-budget-soft 50. get tref-budget-soft" "tref-budget-soft: *50")
+add_repl_test(set_cmd-ltl_max_game_aps_above_30
+	"set ltl-max-game-aps 1000" "outside 0\\.\\.30" NO_FAIL_REGEX)
+add_repl_test(set_cmd-ltl_max_game_aps_refused_keeps_value
+	"set ltl-max-game-aps 12. set ltl-max-game-aps 31. get ltl-max-game-aps"
+	"outside 0\\.\\.30.*ltl-max-game-aps: *12" NO_FAIL_REGEX)
+add_repl_test(set_cmd-ltl_max_game_aps_in_range
+	"set ltl-max-game-aps 30. get ltl-max-game-aps" "ltl-max-game-aps: *30")
+# qlt-t3-cap and bv-defelim-max-atoms are clamped to 30 where they are used,
+# so a larger value is refused, and 0 shows as 0 (read as 30), not unlimited
+add_repl_test(set_cmd-qlt_t3_cap_above_30
+	"set qlt-t3-cap 100. get qlt-t3-cap"
+	"outside 0\\.\\.30.*qlt-t3-cap: *20" NO_FAIL_REGEX REQUIRES qlt)
+add_repl_test(set_cmd-qlt_t3_cap_zero_and_in_range
+	"set qlt-t3-cap 0. get qlt-t3-cap. set qlt-t3-cap 30. get qlt-t3-cap"
+	"qlt-t3-cap: *0[\r\n].*qlt-t3-cap: *30" NO_FAIL_REGEX REQUIRES qlt)
+add_repl_test(set_cmd-bv_defelim_max_atoms_above_30
+	"set bv-defelim-max-atoms 100. get bv-defelim-max-atoms"
+	"outside 0\\.\\.30.*bv-defelim-max-atoms: *18" NO_FAIL_REGEX REQUIRES bv)
+add_repl_test(set_cmd-bv_defelim_max_atoms_zero_and_in_range
+	"set bv-defelim-max-atoms 0. get bv-defelim-max-atoms. set bv-defelim-max-atoms 30. get bv-defelim-max-atoms"
+	"bv-defelim-max-atoms: *0[\r\n].*bv-defelim-max-atoms: *30"
+	NO_FAIL_REGEX REQUIRES bv)

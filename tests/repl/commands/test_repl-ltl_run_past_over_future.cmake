@@ -42,28 +42,39 @@ past_over_future_run(historically_eventually_or_persistence
 	"H (F (i1[t]:bv[1] = 1)) || F (G (i1[t]:bv[1] = 0))" ""
 	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2")
 
-# A lookback moves the start of a clause (README "Lookback
-# initialization"). An identity that holds at every step, `O (G χ)` =
-# `G χ`, holds wherever the clause starts, so a lookback beside it does not
-# keep it from the run: the weak until below starts at step 1 and o1 stays
-# 1, as without the `O`.
-past_over_future_run(weak_until_once_always_lookback
-	"(o1[t-1]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))" "1\\n0\\n1\\n"
-	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1")
-# The identities that hold at step 0 alone need the always part to start
-# there. A top-level sometimes is a clause of its own, and its lookback
-# leaves the always part at step 0, where `G (β || O ψ)` is `β W ψ`: o1
-# stays 1 while i1 has not been 1.
-past_over_future_run(always_or_once_eventually_lookback_in_sometimes
-	"G ((o1[t]:bv[1] = 1) || O (F (i1[t]:bv[1] = 1))) && F (o2[t-1]:bv[1] = 1)"
-	"0\\n0\\n0\\n"
-	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1")
+# Every statement starts at step 0 (README "Lookback initialization"). A
+# weak until that reads o1[t-1] depends at step 0 on the value chosen for
+# it, and a statement other than always or sometimes beside a read back is
+# refused, by realizable and by run alike. (Before, the clause started at
+# its lookback, step 1, and o1 stayed 1.)
+set(_pof_refused "this statement beside a read before the current step is not supported yet")
+add_repl_test(ltl_run_past_over_future-weak_until_once_always_lookback-realizable
+	"realizable (o1[t-1]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))"
+	"${_pof_refused}" NO_TRACE
+	FAIL_REGEX ": [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+add_multiline_repl_test(ltl_run_past_over_future-weak_until_once_always_lookback-runs
+	"${_pof_refused}"
+	STDIN "run 3 steps (o1[t-1]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1))).\\n1\\n0\\n1\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]+\\] :=|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+# Every statement starts at step 0, so the always part starts there, where
+# `G (β || O ψ)` is `β W ψ`: o1 stays 1 while i1 has not been 1, as before.
+# The sometimes meets o2[t-1] = 1 past step 0, so no value read before step
+# 0 changes the verdict (T). Beside the read back the always over
+# `β || O ψ` is refused for now, by realizable and by run alike.
+add_repl_test(ltl_run_past_over_future-always_or_once_eventually_lookback_in_sometimes-realizable
+	"realizable G ((o1[t]:bv[1] = 1) || O (F (i1[t]:bv[1] = 1))) && F (o2[t-1]:bv[1] = 1)"
+	"${_pof_refused}|: T(\r|\n|$)" NO_TRACE
+	FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+add_multiline_repl_test(ltl_run_past_over_future-always_or_once_eventually_lookback_in_sometimes-runs
+	"${_pof_refused}|o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1"
+	STDIN "run 3 steps G ((o1[t]:bv[1] = 1) || O (F (i1[t]:bv[1] = 1))) && F (o2[t-1]:bv[1] = 1).\\n0\\n0\\n0\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]+\\] := 0|not executable|unrealizable|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 
 # Program sets: the identity applies inside a set and inside a complement.
 # The run of a complement plays a program outside the set. The hidden
 # streams of a set are never printed. Each run reads i1 = 1, 0, 1, so
 # `G (i1 = 1)` fails at steps 0 and 1 on it.
-set(_until_once_always "{ (o1[t]:sbf = 1) W (O (G (i1[t]:sbf = 1))) }:tau")
+set(_until_once_always "{ { (o1[t]:sbf = 1) W (O (G (i1[t]:sbf = 1))) }:tau }")
 function(past_over_future_set_run name term outputs)
 	add_multiline_repl_test(ltl_run_past_over_future-${name}-runs
 		"${outputs}"
@@ -79,7 +90,7 @@ endfunction()
 past_over_future_set_run(set_complement "${_until_once_always}'"
 	"o1\\[0\\] := (0\n.*o1\\[1\\] := [01]|1\n.*o1\\[1\\] := 0)\n.*o1\\[2\\] := [01]\n")
 past_over_future_set_run(set_intersection
-	"${_until_once_always} & { always o2[t]:sbf = 0 }:tau"
+	"${_until_once_always} & { { always o2[t]:sbf = 0 }:tau }"
 	"o1\\[0\\] := 1\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 1\n.*o2\\[1\\] := 0\n.*o1\\[2\\] := 1\n.*o2\\[2\\] := 0")
 # The union holds the programs outside `{ (G (o1 = 1)) || (G (i1 = 1)) }:tau`
 # and the constant-zero program, which is one of them. The case asks the
@@ -87,7 +98,7 @@ past_over_future_set_run(set_intersection
 # both disjuncts there. Each step writes 0 or 1. The constant-one program,
 # a member of the excluded set, fails the case.
 past_over_future_set_run(set_complement_in_union
-	"{ (G (o1[t]:sbf = 1)) || (O (G (i1[t]:sbf = 1))) }:tau' | { always o1[t]:sbf = 0 }:tau"
+	"{ { (G (o1[t]:sbf = 1)) || (O (G (i1[t]:sbf = 1))) }:tau }' | { { always o1[t]:sbf = 0 }:tau }"
 	"o1\\[0\\] := (0\n.*o1\\[1\\] := [01]\n.*o1\\[2\\] := [01]|1\n.*o1\\[1\\] := (0\n.*o1\\[2\\] := [01]|1\n.*o1\\[2\\] := 0))\n")
 
 # A revision made after step 0 is decided at its step, where the identities
@@ -135,3 +146,34 @@ add_multiline_repl_test(ltl_run_past_over_future-update_not_once_always_or_alway
 	STDIN "run 5 steps (G (u[t] = i1[t])) && (G (o4[t]:bv[1] = i3[t]:bv[1])).\\nF.\\n0\\n!O(G(i3[t]:bv[1] = 0)) || G(o23[t]:bv[1] = 1).\\n0\\nF.\\n0\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|o23\\[[0-9]+\\] := 0|not executable|Error"
 	REQUIRES ltlsynt bv)
+
+# `O ψ` is ψ at step 0 only where the always part starts at step 0. Every
+# statement starts there now, where the pinned o2[0] = o3[0] = 0 falsify
+# `O ψ` whatever i1[t-1] reads at step 0: F, as in the control below. For
+# now the read i1[t-1] at step 0 is refused, naming it; never T. (Before,
+# the always part started at step 1, where o2[1] = 1 is free, and this was
+# T.)
+add_repl_test(ltl_run_past_over_future-once_until_starts_at_lookback
+	"realizable always (o1[t]:bv[1] = i1[t-1]:bv[1]) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))"
+	"i1\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0|: F(\r|\n|$)" NO_TRACE
+	FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+# the same written with `once`, run: every statement starts at step 0, where
+# the read i1[t-1] is refused as realizable refuses it; the run takes no step
+# (before, the program met the `O` at step 1)
+add_multiline_repl_test(ltl_run_past_over_future-once_until_starts_at_lookback-runs
+	"i1\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0|not supported"
+	STDIN "run 3 steps (always (o1[t]:bv[1] = i1[t-1]:bv[1] && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0)) && (once ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1))).\\n1\\n0\\n1\\nq\\n"
+	FAIL_REGEX "Execution step|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+# control: the always part reads no past, so it starts at step 0, where
+# `O ψ` is ψ and the pinned o2[0] = o3[0] = 0 falsify it
+add_repl_test(ltl_run_past_over_future-once_until_starts_at_zero
+	"realizable always (o1[t]:bv[1] = i1[t]:bv[1]) && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0 && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))"
+	": F" NO_TRACE FAIL_REGEX ": T|Error" REQUIRES ltlsynt bv)
+
+# the identity is for a bare `O ψ` at the start step only: below `always` the
+# `O` keeps its meaning even with no lookback. `G O (o3 U o2)` needs the until
+# at some step up to each point (o2[0] = 1 gives it), while `G (o3 U o2)` would
+# need o2 at every step, against o2[1] = 0.
+add_repl_test(ltl_run_past_over_future-once_until_under_always_kept
+	"realizable always ((o1[t]:bv[1] = i1[t]:bv[1]) && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))) && o2[0]:bv[1] = 1 && o2[1]:bv[1] = 0"
+	": T" NO_TRACE FAIL_REGEX ": F|Error" REQUIRES ltlsynt bv)

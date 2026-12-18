@@ -66,9 +66,9 @@ add_repl_test(ctl_star-realizable_E_F_output
 add_repl_test(ctl_star-realizable_E_F_input
 	"fragment ctl_star. realizable E (F i1[t] = 1)" ": T" REQUIRES ltlsynt)
 # the witness state has read its input: no branch from it keeps i1 at both
-# 1 and 0; decided on codes within the round cap of a game over formulas
+# 1 and 0; decided on codes
 add_repl_test(ctl_star-realizable_E_always_input_both_values
-	"fragment ctl_star. set ltl-refinement-rounds 4. realizable (E (always i1[t] = 1)) && (E (always i1[t] = 0))" ": F" REQUIRES ltlsynt)
+	"fragment ctl_star. realizable (E (always i1[t] = 1)) && (E (always i1[t] = 0))" ": F" REQUIRES ltlsynt)
 # The one-step unfolding of an E beside an input stream moves its time
 # constraints with its stream reads: asked at step 0, [t = 0] holds there
 # and [t = 1] does not, with or without the input.
@@ -143,6 +143,13 @@ add_raw_repl_test(ltl_cmd-backend_failure_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1. sat always o1[t] = 1\""
 	"internal error[^\n]*\n.*: T" FAIL_REGEX "UNKNOWN|REALIZABLE|Aborted|core dumped"
 	REQUIRES shstub)
+# The trace of `ltl` still shows what the backend was given when it gives
+# no verdict: the data atoms, the propositions, the constraints and the
+# skeleton, then a line that the trace ends there, and no verdict.
+add_raw_repl_test(ltl_cmd-backend_failure_keeps_the_trace
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl (always (o1[t+1]:sbf = i1[t]:sbf)) && (sometimes (o1[t]:sbf = 1))\" 2>&1"
+	"Data (atoms|subformulas) \\([1-9][^\n]*\n[^~]*Input propositions: [^~]*Output propositions: [^~]*LTL skeleton: [^ \n][^~]*The synthesis backend gave no verdict: the trace ends here"
+	FAIL_REGEX "REALIZABLE|Aborted|core dumped" TIMEOUT 120 REQUIRES shstub)
 
 # ── Batch 3: error ≠ verdict ───────────────────────────────────────────────
 
@@ -183,11 +190,14 @@ foreach(_cmd valid sat realizable)
 endforeach()
 # The decisions that `valid` asks give their error once, and it is the last
 # line: no decision adds a line of its own after it. What may follow is only
-# the timings a Devel build prints (a name, a colon and a value).
+# the timings and counts of the report: a name, a colon and a value at the
+# start of a line, or an indented line of a step under it (a rejected
+# candidate of the data game is one: `rejected candidate:`, then its reason
+# and value, each indented by tabs). A message is never indented.
 if(NOT EMSCRIPTEN)
 	add_raw_repl_test(valid-no_spot_error_is_the_last_line
 		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
-		"configuration error: ltlsynt is neither in spot-bin[^\n]*\n([ \t]*[a-z_]+:[^\n]*\n)*\n*$"
+		"configuration error: ltlsynt is neither in spot-bin[^\n]*\n(\t[^\n]*\n|[a-z_]+:[^\n]*\n)*\n*$"
 		FAIL_REGEX "ltlsynt is neither.*ltlsynt is neither|%[0-9]+: [TF]|no verdict is given|UNKNOWN|Aborted|core dumped")
 endif()
 
@@ -216,17 +226,21 @@ add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 	FAIL_REGEX "UNKNOWN|UNREALIZABLE|\nREALIZABLE|synthesis backend failed|Aborted|core dumped"
 	REQUIRES shstub)
 
-# The Algorithm-D game path classifies backend failures too: its error
-# stays in the report, and the formula reads no input, so sat decides it.
-# The self-check of that T builds the program, which needs the game the stub
-# does not print, so the answer is an internal error. The environment prefix
+# The data game classifies backend failures too: the stub prints no game,
+# and that error stays in the report. The formula reads no input, so its
+# satisfiability decides it (T). That T rests on no strategy, and `run` has
+# none to build the program of the verdict from, so the self-check does not
+# run: the verdict stands with a warning that says so, and Tau does not
+# contradict itself (ebf48f83b). The case went through Algorithm D before,
+# which is gone (TAU_LTL_ALG=D only warns now); the data game, which decides
+# first, asks ltlsynt for the game the same way. The environment prefix
 # keeps the case on bash rather than the ENVIRONMENT property, so it
 # registers through the raw helper; REQUIRES qlt carries the pack gate the
 # command text used to name by hand.
-add_raw_repl_test(realizable-alg_d_no_verdict_is_an_internal_error
-	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
-	"ltlsynt --print-game-hoa produced no game\ninternal error: ltlsynt printed no game\n.*Tau contradicts itself: [^\n]*could not be built"
-	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
+add_raw_repl_test(realizable-data_game_no_game_stays_in_the_report
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
+	"ltlsynt --print-game-hoa produced no game\ninternal error: ltlsynt printed no game\n.*the self-check did not run, so the verdict is not checked: [^\n]*reads no input[^\n]*\n.*%1: T"
+	FAIL_REGEX "%[0-9]+: F|contradicts itself|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
 
 # IN-M9 (Batch 6): `run` of a root-positive A never reached the CTL*
 # reducer -- the A node was handed to the solver as a G spec and the run

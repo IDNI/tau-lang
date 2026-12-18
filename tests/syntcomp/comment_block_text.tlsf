@@ -1,0 +1,16 @@
+// A block comment may hold any text, non-ASCII text among it, and the
+// guarantee after it is live.
+INFO {
+  TITLE:       "block comment text"
+  DESCRIPTION: "a block comment with non-ASCII text"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { r; }
+  OUTPUTS { g; }
+  GUARANTEE {
+    /* é ∀ x * y / z
+       naïve — text */ G g;
+  }
+}

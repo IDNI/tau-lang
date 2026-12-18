@@ -14,6 +14,7 @@
 
 #include "solver.h"
 #include "ltl_aba.h"
+#include "satisfiability.h"
 #include "ba_reading.h"
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
@@ -38,10 +39,12 @@ namespace idni::tau_lang {
  * @brief True for a stream name the interpreter keeps for its own outputs,
  * which it solves every step and never writes: the LTL state bits, the CTL*
  * witnesses `w_<n>`, the step counter bits, a clause's warm-up, and the `_e`
- * and `_f` streams. A specification may not use one.
+ * and `_f` streams, and the marks `o__zero_<n>` of a read before step 0
+ * (zero_open_mark). A specification may not use one.
  */
 inline bool is_reserved_stream_name(const std::string& name) {
 	return (name.size() > 8 && name.starts_with("o__ltl_s"))
+		|| (name.size() > 8 && name.starts_with("o__zero_"))
 		|| (name.size() > 9 && name.starts_with("o__ltl_ms"))
 		|| (name.size() > 10 && name.starts_with("o__ltl_ctr"))
 		|| name == "o__warmup"
@@ -185,7 +188,85 @@ struct carried_past {
 	/// the reason in `failure`
 	int value = -1;
 	std::string failure;
+	/// whether the reason is the tree node budget, which stopped the
+	/// reading of the value before the run dropped the steps it reads
+	/// (plan_budget_carry)
+	bool out_of_budget = false;
 };
+
+/**
+ * @brief Whether the steps a run keeps, from @p kept_from on, still lead
+ * from the carry @p before of a past operator of the part started at
+ * @p anchor, or from @p anchor when it has none, to the steps after: a
+ * reading from there reads no step the run dropped.
+ */
+inline bool carry_leads_on(const std::optional<carried_past>& before,
+	int_t anchor, int_t kept_from)
+{
+	return before ? before->step + 1 >= kept_from : anchor >= kept_from;
+}
+
+/// What carry_past_operators does with a past operator when the tree node
+/// budget kept it, or one it is inside, from being read (plan_budget_carry).
+enum class budget_carry {
+	/// read as the fold read it
+	read,
+	/// the carry it had, or none, stays
+	keep,
+	/// kept unknown at the step, with the budget as its reason
+	lost
+};
+
+/**
+ * @brief What the run keeps for the past operators of the part started at
+ * @p anchor when the tree node budget kept the carry from reading some of
+ * them (carry_past_operators): `unread[i]` says it did for operator i,
+ * `before[i]` is the carry it had, if any, and `inside[i]` lists the
+ * operators inside it; the steps before @p kept_from are dropped right
+ * after.
+ *
+ * An unread operator keeps the carry it had while the steps kept still
+ * lead on from it and from the carry of each operator inside it
+ * (carry_leads_on), none of which is of a step past the one after its
+ * own: a later carry or revision reads on from there, under the budget
+ * then in force. The operators inside it then keep theirs too,
+ * even one read now: the reading of the outer one from its carry reads
+ * them at the steps after it, which a carry moved past would not give.
+ * Otherwise the steps that led there are gone, and the unread operator is
+ * kept unknown at the step, with the budget as its reason: a reading that
+ * it leaves undecided reports that budget, and one that later steps
+ * decide whatever it was (`S` once its right operand holds) reads on. Any
+ * other operator is read as the fold read it.
+ */
+inline std::vector<budget_carry> plan_budget_carry(
+	const std::vector<std::optional<carried_past>>& before,
+	const std::vector<std::vector<size_t>>& inside,
+	const std::vector<bool>& unread, int_t anchor, int_t kept_from)
+{
+	const size_t n = unread.size();
+	std::vector<budget_carry> plan(n, budget_carry::read);
+	std::vector<bool> stays(n, false);
+	for (size_t i = 0; i < n; ++i) {
+		if (!unread[i]) continue;
+		bool leads = carry_leads_on(before[i], anchor, kept_from);
+		// the reading of i from its carry reads k from the step after
+		// it, which a carry of k at a later step does not give
+		for (size_t k : inside[i])
+			leads = leads && carry_leads_on(before[k], anchor, kept_from)
+				&& (!before[i] || !before[k]
+					|| before[k]->step <= before[i]->step + 1);
+		if (!leads) {
+			plan[i] = budget_carry::lost;
+			continue;
+		}
+		stays[i] = true;
+		for (size_t k : inside[i]) stays[k] = true;
+	}
+	// an operator inside one that stays stays as well, whatever it is
+	for (size_t i = 0; i < n; ++i)
+		if (stays[i]) plan[i] = budget_carry::keep;
+	return plan;
+}
 
 template <NodeType node>
 struct api;
@@ -216,8 +297,10 @@ struct step_provider {
 	 * @brief produce() for a step whose parts have alternatives: in each
 	 * part the provider takes the first alternative it solves, so each part
 	 * is solved once. The interpreter asks only a provider that
-	 * chooses_alternatives(); for any other it probes the alternatives
-	 * itself and calls produce() with the chosen ones.
+	 * chooses_alternatives(), and only for a step with no part whose weaker
+	 * alternatives were cut off; otherwise it probes the alternatives
+	 * itself and calls produce() with the chosen ones. An alternative
+	 * whose solve gives up leaves its part undecided, an error.
 	 * @param parts The alternatives of each part, in order.
 	 * @param memory Committed memory so far this step (inputs already merged in).
 	 * @param time_point Current execution time point.
@@ -263,9 +346,6 @@ struct step_provider {
 
 	/// @brief Starts the provider's own memory afresh (interpreter::reset).
 	virtual void reset() {}
-
-	/// @brief False when the provider cannot follow a revised spec.
-	virtual bool revisable() const { return true; }
 
 	/// @brief Adds the trees the provider reads to @p keep, the roots of
 	/// interpreter::maybe_gc.
@@ -364,24 +444,6 @@ struct interpreter : live_registry<interpreter<node>> {
 	static inline size_t spec_size_warn_threshold = 0;
 
 	/**
-	 * @brief Runtime cap on the revision alternatives kept per spec part.
-	 *
-	 * Every per-update cost of the factored pointwise revision (I1) is
-	 * proportional to the number of alternatives a part carries, and a
-	 * conflicting update can add one each time. When nonzero and a
-	 * revision produces more than this many alternatives, the first
-	 * `max_revision_alts - 1` (the strongest accumulated behavior) and
-	 * the last one (the newest update clause, the part's universally
-	 * executable anchor) are kept and the middle preference tiers are
-	 * dropped with a WARNING. 0 disables the cap (the default). Set via
-	 * the option `max-revision-alts` (`--max-revision-alts`,
-	 * `set max-revision-alts`, `TAU_MAX_REVISION_ALTS`) or
-	 * `api::set_max_revision_alts`; a runtime parameter by policy, never a
-	 * header constant.
-	 */
-	static inline size_t max_revision_alts = 0;
-
-	/**
 	 * @brief The played steps a run keeps for its revisions.
 	 *
 	 * After each step the run keeps the values of its last
@@ -426,15 +488,17 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * A sweep fires when bintree<node>::M() has both crossed the
 	 * gc_min_size floor AND grown by at least gc_growth_factor since the
 	 * last sweep. gc_growth_factor <= 0 turns this trigger off; a store
-	 * over its tref soft mark still sweeps. Self-tunes across
+	 * near the memory limit still sweeps (unless sweeps_near_memory_limit
+	 * is off). Self-tunes across
 	 * workloads — fast-growing M triggers frequent sweeps at small peak;
 	 * slow-growing M sweeps rarely. Runtime parameters (defaults kept at
 	 * the tuned 256 / 1.5), public like the two limits above so the REPL
 	 * `get` printers can read them back: set via
 	 * `--gc-min-size`/`--gc-growth-factor`, REPL `gc-min-size`/`gc-growth-factor`,
 	 * or `api::set_gc_min_size`/`api::set_gc_growth_factor`. A floor of 0
-	 * leaves the growth factor as the only trigger. A store past its soft
-	 * tref budget sweeps regardless of both.
+	 * leaves the growth factor as the only trigger. A store near the
+	 * memory limit sweeps regardless of both
+	 * (tree_store_near_memory_limit).
 	 */
 	static inline size_t gc_min_size = 256;
 	/// Growth of bintree<node>::M() since the last sweep that triggers the
@@ -446,9 +510,23 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// only checks a verdict keeps it off.
 	bool announce_no_output = true;
 
+	/// Whether a step sweeps the store once it nears the memory limit
+	/// (tree_store_near_memory_limit), whatever gc_growth_factor says. A
+	/// caller that holds trees of its own as raw trefs, which a sweep
+	/// would free, turns it off: its store then only grows, and the
+	/// memory limit stops it as any command (the self-check of a verdict
+	/// does).
+	bool sweeps_near_memory_limit = true;
+
 	/// Set when a step stops at the end of an input, which is how a run
 	/// ends. A step that stops on a value it rejected leaves it unset.
 	bool input_ended = false;
+
+	/// The stream whose value the last read() could not take, empty after
+	/// a read that took every value or ended the input. A driver tells by
+	/// it whether a failed step can ask the value again (a console) or not
+	/// (a file), whatever names the step's diagnostics carry.
+	std::string failed_read_stream;
 
 	/// Set when a step, a write or an update stopped midway, at a limit of
 	/// its command (global_limits.h) or a failed allocation: the state is
@@ -489,10 +567,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * normalizes the spec (or, for game operators, synthesizes a strategy
 	 * and encodes it as a safety formula), partitions it by output streams
 	 * and opens its streams.
-	 * @param spec Tau formula as parsed; must not be null.
+	 * @param spec Tau formula as parsed, or a set of programs; must not be
+	 * null.
 	 * @param ctx I/O context.
-	 * @return Initialized interpreter, or an error when @p spec is null, its
-	 * CTL* reduction fails, it does not normalize, it is unsat or
+	 * @return Initialized interpreter, or an error when @p spec is null, a
+	 * term of type tau (tau_term_as_specification), its CTL* reduction fails, it does not normalize, it is unsat or
 	 * unrealizable, its realizability cannot be decided, or a stream cannot
 	 * be typed or opened.
 	 */
@@ -569,7 +648,9 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * @return The verdict: true iff the update was accepted and committed;
 	 *         false leaves the interpreter exactly as it was (spec,
 	 *         streams, memory). The report carries the rejection reason;
-	 *         no value means an internal invariant broke.
+	 *         no value means a code::type_error (the update gives a
+	 *         stream or a constant of the run another type) or a broken
+	 *         internal invariant.
 	 */
 	result<bool> update(tref update);
 
@@ -620,11 +701,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// @brief The current running spec as a tau-syntax string.
 	///
 	/// Reflects whatever the interpreter holds in `original_spec` after any
-	/// pointwise-revision updates: the spec "this[t]" quotes, before the
-	/// values the run played are put in it (with_played_values). A run the
-	/// data game plays reports the spec of its strategy (the conjunction of
-	/// the parts' specs for a compositional run), and `T.` when there is
-	/// none.
+	/// pointwise-revision updates, with the value the run played at each
+	/// fixed step it names (with_played_values): a fixed step the run has
+	/// played is no longer open. A run the data game plays reports the spec
+	/// of its strategy (the conjunction of the parts' specs for a
+	/// compositional run), and `T.` when there is none.
 	///
 	/// IN-M2: a part with several revision alternatives is executed by
 	/// step() as its FIRST solvable alternative, not as their disjunction.
@@ -648,7 +729,9 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// S auxiliary anchors (see seed_since_aux_bits). The spec
 	/// (`original_spec`, `ubt_ctn`, `cached_solution`, IO streams) is
 	/// preserved -- only the execution snapshot is reset.
-	/// @return The re-seeding result.
+	/// A revised game solved as a safety formula at step zero uses the
+	/// corresponding executable partition and anchors on restart.
+	/// @return The result of preparing and seeding the execution state.
 	result<void> reset();
 
 	/// @brief Pre-populate `memory` with the strong-past anchors of the
@@ -672,11 +755,13 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Two states with the same identifier are equivalent for value-function
 	/// lookup and audit-log purposes. A step provider that plays a strategy
 	/// reports its own state. Otherwise, when `cached_solution` holds a
-	/// multi-state strategy, this is the index `i` whose one-hot bit
-	/// `o__ltl_ms<i>__` is set in `memory` at the last committed step (the
-	/// automaton's initial state before the first step or when no bit is
-	/// set). For single-state Mealy or pure-safety specs it is 0.
-	/// @return The state; an error when a bit's value cannot be decided.
+	/// multi-state strategy, this is the state whose code the binary state
+	/// bits `o__ltl_ms<i>__` (bit i of the code, mealy_state_bits) hold in
+	/// `memory` at the last committed step (the automaton's initial state
+	/// before the first step or when a bit has no value there). For
+	/// single-state Mealy or pure-safety specs it is 0.
+	/// @return The state; an error when a bit's value cannot be decided or
+	/// the bits name no state.
 	result<size_t> current_state() const;
 
 	/// @brief Whether pointwise-revising the running spec by @p psi would
@@ -689,13 +774,13 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// effect both share is that unknown console streams named by @p psi get
 	/// registered in the io_context during stream collection. A file
 	/// output that @p psi names is opened, and so emptied, only when
-	/// update(psi) commits: the dry run leaves the file as it was (a
-	/// remapped stream, interpreter_options::output_remaps, is rebuilt as
-	/// before). Non-const because the dry run copies the output_partition
+	/// update(psi) commits: the dry run leaves the file as it was, also
+	/// for a remapped file writer (interpreter_options::output_remaps);
+	/// another remapped stream is rebuilt as before. Non-const because the dry run copies the output_partition
 	/// union-find.
 	/// @param psi Normalized update formula; null is trivially accepted.
 	/// @return The verdict; the report carries the rejection reason, and
-	/// no value means an internal invariant broke.
+	/// no value means a type error or a broken invariant, as in update().
 	result<bool> can_extend(tref psi);
 
 	/// @brief Enumerate output assignments admissible at the current step
@@ -748,19 +833,57 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// the value the run chose.
 	result<tref> read_input_constants(tref value);
 
+	/// @brief The value the run has chosen for @p point, the uninterpreted
+	/// constant a named point is (`<:c>` of a point type, named_point_of):
+	/// what an input or an `output-prefer` value that names the point
+	/// reads. It chooses nothing. An error when the run has the name with
+	/// another type (type_error), when the specification reads the name
+	/// and the run has no value for it (unsupported_operation), or when
+	/// the run has no constant of that name (invalid_argument).
+	result<tref> named_point_value(tref point) const;
+
 	/// @brief Whether the run can read the tau-typed input whose text as
-	/// written is @p as_written (local definitions and main formula): an
-	/// error when it names a constant the run has chosen with another
-	/// type, or one the specification reads that the run has no value for.
+	/// written is @p as_written (local definitions and main formula): a
+	/// code::type_error naming the constant and both types when it names
+	/// a constant the run has chosen with another type, and an error when
+	/// it names one the specification reads that the run has no value for.
 	/// read() refuses such an input and asks for another; the run goes on.
 	result<bool> check_input_constants(tref as_written) const;
 
+	/// @brief Whether @p typed gives each stream of the run the type the
+	/// run gives it: a code::type_error naming the first stream it types
+	/// otherwise and both types, where @p where names @p typed.
+	result<bool> check_stream_types(tref typed, std::string_view where) const;
+
+	/// @brief check_stream_types on the tau-typed input @p line of a
+	/// stream of type @p type, typed by itself as an update is: a stream
+	/// it names without a type is tau. read() refuses an input it fails
+	/// and asks for another; the run goes on.
+	result<bool> check_input_stream_types(const std::string& line,
+		size_t type) const;
+
+	/// @brief The tau-typed input @p c, read from the text @p line, with
+	/// the definitions the interpreter was built with
+	/// (registered_definitions) that it calls applied, typed with its
+	/// calls, as api::update applies them to a revision; @p c when it
+	/// calls none of them. Applied before the closure check
+	/// (has_open_tau_fm_in_constant), which reads the definitions
+	/// registered now, and with which a call typed by the input's default
+	/// types matches no untyped head (api::get_definition).
+	result<typename node::constant_with_type> input_with_definitions(
+		const std::string& line, typename node::constant_with_type c) const;
+
 	/// @brief The value of the tau-typed input whose text as written is
-	/// @p as_written, when a local definition of it reads a constant the
-	/// run has chosen: the text with the values in it and its definitions
-	/// applied. The value parsed from the line keeps its definitions apart
-	/// from its main formula, where no reader of the value finds the
-	/// constant. nullptr when no definition reads one.
+	/// @p as_written, when a local definition of it, a `{ }` block of it
+	/// or a definition of the session it calls reads a constant the run
+	/// has chosen: the text with the values in it, in its blocks too, and
+	/// its definitions and those of the session applied, their bodies at
+	/// the values. The value parsed from the line keeps its definitions
+	/// apart from its main formula, where no reader of the value finds
+	/// the constant, decides its blocks with the constant free, and calls
+	/// the definitions of the session only when the step applies them.
+	/// nullptr when none reads one, when the input reads a constant the
+	/// run has no value for, or when the text does not build.
 	tref input_definitions_at_the_values(tref as_written, size_t type) const;
 
 	/// @brief The text as written of an input of the current step that is
@@ -779,7 +902,7 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// (with its values in), with the main formula of its text as written:
 	/// an update, at the step it arrives or later, takes the order of its
 	/// values from its own text (plan_update, input_texts_of). Kept for
-	/// the whole run.
+	/// the whole run, each pair once.
 	std::vector<std::pair<htref, htref>> run_input_texts_;
 	/// The texts as written of the inputs @p fm came from
 	/// (run_input_texts_): the one the run read as @p fm, else those that
@@ -799,6 +922,14 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// ruled on this case; the value is 0 of its type, as for a constant
 	/// a specification leaves free. The one place that choice is made.
 	result<bool> choose_constant_at_first_sight(tref var);
+
+	/// @brief Give @p c, a constant an input names, its type's default when
+	/// the run's text names it (text_constants_) and the run has no value
+	/// of that name: construction folded it away before the run was set
+	/// up, so no part of the specification reads it, and setup gives such
+	/// a constant that default. Typed as the text types it. Whether it was
+	/// given a value now.
+	result<bool> value_text_constant(tref c);
 
 	/// @brief Whether the data game's strategy chooses this run's outputs.
 	/// Its Mealy view, when it has one, is then `cached_solution`.
@@ -902,7 +1033,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	std::vector<std::pair<htrefs, htref>> original_spec;
 	/// The registered definitions (definitions<node>) as they were when
 	/// api::get_interpreter built the interpreter: the ones a revision
-	/// given to api::update or api::can_extend calls.
+	/// given to api::update or api::can_extend calls, and the value of a
+	/// tau input (input_with_definitions).
 	rewriter::rules registered_definitions;
 	/// Committed stream values (inputs read and outputs chosen), keyed by
 	/// io var at a time point; pruned to what a future step can read.
@@ -932,13 +1064,18 @@ struct interpreter : live_registry<interpreter<node>> {
 	///
 	/// When present, downstream code can:
 	///   - read sol.aut to introspect the Mealy strategy (states, edges),
-	///   - correlate the runtime Mealy state with the auxiliary one-hot bits
-	///     `o__ltl_ms<i>__` in `memory` (per `encode_mealy_as_safety`),
+	///   - correlate the runtime Mealy state with the auxiliary binary state
+	///     bits `o__ltl_ms<i>__` in `memory` (per `encode_mealy_as_safety`),
 	///   - emit DOT visualisations, extract boundary traces, etc. — without
 	///     re-running synthesis.
 	std::optional<ltl_aba_solution<node>> cached_solution;
 	/// Backs strategy_stale().
 	bool cached_solution_stale_ = false;
+	/// The step the Mealy machine with state the run plays started at in
+	/// its initial state: 0 unless a revision started it as a safety
+	/// formula (plan_data_game_update). Its warm-up is fixed at that step,
+	/// so reset() cannot restart it at step 0 and refuses.
+	int_t strategy_start_ = 0;
 
 	/// LA-N3: auxiliary output names (`o__ltl_s<k>__`) of the inner /
 	/// off-spine S operators from the pure-past compile-away, whose t=0
@@ -947,7 +1084,32 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// consumed by seed_since_aux_bits() (make_interpreter and reset()).
 	std::vector<std::string> since_aux_anchor_;
 
+	/// @brief Make every output stream that @p written names, and that the
+	/// normalized specification @p normalized no longer names at all, an
+	/// output of the run. Normalization drops a constraint that holds for
+	/// every value (`o1[t] <= 1` of a bv[1] o1), and with it the stream; the
+	/// user wrote the stream, so it gets a value at every step, chosen as
+	/// for any other output its clause leaves free (zero_default_outputs).
+	/// A stream @p normalized still names, in any clause, keeps what
+	/// make_interpreter chose for it; a written stream without a type
+	/// (neither its own nor a declared one) is left alone. A stream is an
+	/// output by its declaration in the context of the run, and by its name
+	/// only when it has none: `o5 := in console` is an input.
+	/// @param written The specification as written (no hooks applied).
+	/// @param normalized The specification the interpreter was made from.
+	/// @return true; the report names a stream that cannot be opened.
+	result<bool> keep_written_outputs(tref written, tref normalized);
+
 private:
+	/// Prepare the execution state of one safety clause at step zero.
+	/// The caller owns the streams. A rejected clause lets the caller try
+	/// the next one. A failure to initialize a selected strategy does not.
+	static result<interpreter> prepare_safety_clause(tref clause,
+		const io_context<node>& ctx,
+		std::vector<std::pair<htref, htref>> constants,
+		const std::optional<ltl_aba_solution<node>>& solution,
+		const std::vector<std::string>& anchors, bool& rejected);
+
 	/// Counts applied updates; see spec_revision().
 	size_t spec_revision_ = 0;
 
@@ -969,20 +1131,82 @@ private:
 	union_find_with_sets<decltype(stream_comp), node> output_partition;
 	/// Per spec part, the alternatives' continuations at the current step.
 	std::vector<trefs> step_spec;
+	/// Per spec part of step_spec, in the warm-up: the report of the first
+	/// alternative whose continuation could not be normalized at this
+	/// step. The part keeps only the alternatives before it; when none of
+	/// them solves, whether the part solves is undecided (this report), not
+	/// refuted. Empty, or nullopt for a part, when nothing was cut.
+	std::vector<std::optional<report>> step_spec_cut_;
 	/// True once step_spec no longer changes with the time point.
 	bool final_system = false;
 	/// Time point step_spec was last (re)computed for; -1 means stale.
 	int_t step_spec_time_point_ = -1;
+	/// A part whose first build took the run side of far fixed steps
+	/// (build_far_run): its walk, the clause and warm-up it was built from
+	/// (for the step-by-step build that takes its place, demote_far_parts_),
+	/// the renames keep_flags_apart made of its flags, the streams it
+	/// names, its last fixed position and the options it was built under.
+	struct far_entry {
+		std::shared_ptr<const far_run<node>> run;
+		htref clause;
+		int_t w = 0;
+		std::map<std::string, std::string> renames;
+		std::set<std::string> streams;
+		int_t P = 0;
+		uint64_t options = 0;
+	};
+	/// The parts built on the run side, by their single alternative (the
+	/// tree, held by ubt_ctn). A part is in it only while that tree is in
+	/// ubt_ctn, unchanged since step 0 of the run.
+	using far_registry = std::unordered_map<tref,
+		std::shared_ptr<const far_entry>>;
+	far_registry far_runs_;
+	/// Set when the step-by-step build of a registered part failed: the run
+	/// stops there, every later step returns it. With far_timed_out_ the
+	/// failure is a bitvector time budget that ran out in that build.
+	std::optional<report> demote_failure_;
+	bool far_timed_out_ = false;
+	/// The notes of the attempt under way (far_attempt_) of questions on
+	/// a registered part's formula, or on a step spec that holds one
+	/// (far_only_notes): kept with the attempt, never put back after its
+	/// redo.
+	report far_only_notes_;
+	/// Set by the attempt under way (far_attempt_) when it fails before it
+	/// reads any registered part, so its error is the one the step-by-step
+	/// executables give (a step after a stop midway, an input whose
+	/// constants cannot be read): the attempt is kept, not redone.
+	bool far_head_error_ = false;
+	/// Whether an attempt (far_attempt_) is under way.
+	bool far_attempting_ = false;
+	/// The values of the registered parts' streams up to their last fixed
+	/// position, as memory held them when the initial segment ended (the
+	/// switch of calculate_initial_spec): the fold of a part taken back
+	/// after it reads them.
+	assignment<node> far_fold_memory_;
 	/// Time point the running formula is phrased at (time_point + lookback).
 	int_t formula_time_point = 0;
+	/// The step the last safety revision took effect at (update), or -1
+	/// when the specification runs from step 0, after a reset, and when a
+	/// data game revised it. In the warm-up of the revision, an alternative
+	/// that reads no step before its own holds from this step on (part_at_,
+	/// README pointwise revision details).
+	int_t revision_start_ = -1;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
 	int_t lookback = 0;
 	/// Inputs the spec names at a fixed time position, by name and time.
 	std::set<std::pair<std::string, int_t>> fixed_inputs_;
+	/// Input streams a quote that can reach u reads before the step an
+	/// update takes effect at (`{ ... i2[-1] ... }:tau`): read at every
+	/// step, so that the history holds what such an update reads.
+	std::set<std::string> quoted_inputs_;
 	/// Last step whose "Execution step" line was logged; -1 for none.
 	int_t announced_step_ = -1;
+	/// The `output-prefer` entries (`stream=value`) a step dropped because
+	/// their value names a point the run cannot read (named_point_value),
+	/// each warned about once in the run.
+	std::vector<std::string> dropped_preferences_;
 
 	// Freshness ledger for step()'s warm-up direct-decode fallback;
 	// ledger_commit_witness pins every value committed to it.
@@ -1010,16 +1234,65 @@ private:
 	/// order the chosen values are printed in, whatever order the solver
 	/// or a partition of the specification gives them.
 	std::vector<std::string> constant_order_;
+	/// The uninterpreted constants of the text the run was given, typed as
+	/// written there (value_text_constant).
+	std::vector<htref> text_constants_;
 	/// Per part, the index (into the part's alternatives) step() executed
 	/// last; empty until the first step and after every update (IN-M2).
 	std::vector<size_t> chosen_alt_;
+	/// A top-level `sometimes` statement of the running spec and the step
+	/// its obligation counts from: the start of the run, or the step of
+	/// the revision that last rebuilt its part. A witness counts only
+	/// when it reads no step before that one.
+	struct goal_record {
+		htref goal;
+		int_t start = 0;
+		/// The body held at a step since `start`.
+		bool met = false;
+		/// The body at a step where it read a value not yet played (a
+		/// fixed later step): time constraints evaluated, the memory of
+		/// that step put in. Decided by the later steps.
+		std::vector<htref> waiting;
+	};
+	/// One record per running goal and start (running_goals); a
+	/// revision drops the met ones from the spec it revises. Cleared by
+	/// reset().
+	std::vector<goal_record> goal_records_;
+	/// Per part of original_spec, the step its goals count from (0 when
+	/// missing); set by update() and reset().
+	std::vector<int_t> part_goal_start_;
+	/// @brief The step the goals of part @p i of original_spec count
+	/// from (part_goal_start_, 0 when missing).
+	int_t part_goal_start(size_t i) const;
+	/// @brief The step the goals of a part with the continuations
+	/// @p ctn count from: those of the running part with the same
+	/// continuations, which plays on; else time_point, the step a
+	/// rebuilt part starts at.
+	int_t part_goal_start_of(const htrefs& ctn) const;
+	/// @brief The top-level `sometimes` statements of the running spec,
+	/// each with the step it counts from: the data game's specs when the
+	/// run plays one, else the parts of original_spec.
+	std::vector<std::pair<tref, int_t>> running_goals() const;
+	/// @brief Keep the records of the running goals only, adding a fresh
+	/// record for a goal or start not seen before.
+	void sync_goal_records();
+	/// @brief Record which goals step @p completed_time_point meets:
+	/// a waiting body decided by the values now in memory, or the body
+	/// at this step. Called at the end of step(), before the memory of
+	/// that step can be pruned.
+	void record_fulfilled_goals(int_t completed_time_point);
+	/// @brief Whether the goal @p st counting from @p start is met.
+	bool goal_fulfilled(tref st, int_t start) const;
+	/// @brief @p alt without its top-level `sometimes` statements that
+	/// are met, counting from @p start.
+	tref drop_fulfilled_goals(tref alt, int_t start) const;
 	/// @brief Run bintree<node>::gc(keep) if the trigger condition is met.
 	/// @param pin Optional caller-held map whose nodes must survive the
 	/// sweep (collect_live_refs cannot see locals).
 	void maybe_gc(const assignment<node>* pin = nullptr);
 
 	/// Shared memory pre-population for auxiliary state bits (the Mealy
-	/// one-hot bits and the LA-N3 inner-S anchors): for each (name → bit)
+	/// state bits and the LA-N3 inner-S anchors): for each (name → bit)
 	/// entry whose `name[t-1]` lookback occurs in `ubt_ctn`, emplace
 	/// memory[name[t = formula_time_point - 1]] := the Boolean carrier's
 	/// true (bit 1) or false (bit 0). No-op when `formula_time_point` is 0
@@ -1030,6 +1303,9 @@ private:
 	/// mutating the interpreter.
 	struct update_plan {
 		std::vector<htrefs> ubt_ctn;
+		/// The registered parts (far_runs_) the plan keeps as they
+		/// were, by their tree; empty for a plan that rebuilds them.
+		std::unordered_set<tref> kept_far;
 		std::vector<std::pair<htrefs, htref>> spec;
 		union_find_with_sets<decltype(stream_comp), node> partition;
 		input_streams<node>  inputs;
@@ -1051,6 +1327,15 @@ private:
 		/// The CTL* witness outputs (name, type id) the candidate adds;
 		/// update() registers them in the session's io context.
 		std::vector<std::pair<std::string, size_t>> witnesses;
+		/// The step a Mealy machine with state, which a revision
+		/// started as a safety formula, starts at in its initial state
+		/// (0 for any other plan); update() keeps it in strategy_start_.
+		int_t strategy_start = 0;
+		/// Set by a safety plan that keeps every part of the running
+		/// specification as it was and adds none: an update the
+		/// specification already implies. The run then goes on as it
+		/// did, with no restart of its lookback (update()).
+		bool keeps_run = false;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -1105,6 +1390,10 @@ private:
 	/// The update reads the run before this step in its past operators,
 	/// and a running part the run since it started (read_history); when
 	/// one reads a step the run no longer keeps, no update is performed.
+	/// A fixed step already played reads the value the run played there,
+	/// from memory, else from the run's history; an alternative reading
+	/// one that neither holds is not played, and a step older than the
+	/// ones the run keeps is named.
 	/// Every
 	/// part reads its time constraints on the run's clock, which the game
 	/// moves onto its own, counted from this step.
@@ -1112,6 +1401,11 @@ private:
 	/// game does not decide,
 	/// whose strategy another route gives as a safety formula of one
 	/// state, runs as that formula with the solve provider.
+	/// An uninterpreted constant the revision brings is chosen once,
+	/// before its game is played, from the values that game is won for
+	/// (ltl_constants_condition, choose_constant_values), and kept in the
+	/// plan's constants; a game lost with the values chosen is not
+	/// declared lost for other values: the update is not performed.
 	result<update_plan> plan_data_game_update(tref update);
 
 	/// @brief The update as the step at `time_point` reads it: its fixed
@@ -1126,10 +1420,23 @@ private:
 
 	/// @brief The index of the first alternative of part @p part whose
 	/// continuation is solvable at the current time point under the
-	/// current memory -- the one step() would execute (IN-M2). The value
-	/// is `std::nullopt` when no alternative solves; the report carries
-	/// the probes tried along the way.
+	/// current memory -- the one step() would execute (IN-M2). An error
+	/// with code unsat alone when every alternative is refuted; when a
+	/// probe of an alternative gives up before one solves, an error with
+	/// the code of that failure, since a later alternative is not taken
+	/// in place of an undecided one. The report carries the probes tried
+	/// along the way.
 	result<std::optional<size_t>> first_solvable_alternative(size_t part);
+
+	/// What one probe of first_solvable_alternative found, kept to be
+	/// replayed: the pick and the report of the probe.
+	struct solvable_pick {
+		size_t alt;
+		report rep;
+	};
+	/// Per part, the pick executed_spec_fm(true) probed (nullopt for a
+	/// part it did not probe, or whose probe found none).
+	using solvable_picks = std::vector<std::optional<solvable_pick>>;
 
 	/// @brief Thin wrapper over the free solution_with_max_update,
 	/// supplying this interpreter's own time_point.
@@ -1143,21 +1450,25 @@ private:
 	/// disjunction otherwise; for a run of the data game, which has no
 	/// spec partition, the spec its provider keeps (the conjunction of the
 	/// parts' specs for a compositional run). The report carries the
-	/// per-part solvability probes.
-	result<tref> executed_spec_fm(bool use_memory);
+	/// per-part solvability probes. When @p picks is given, it receives
+	/// the probe of each part that found an alternative.
+	result<tref> executed_spec_fm(bool use_memory,
+		solvable_picks* picks = nullptr);
 	/// The spec restricted to the alternatives the last step chose
 	/// (executed_spec_fm(false)); const, reads chosen_alt_ only.
 	tref chosen_spec_fm() const;
 	/// @brief @p fm with the value the run played at each of its fixed
 	/// steps: one before `time_point`, or an input of `time_point` the step
 	/// has read, from memory, else from history_. A `{ }` block keeps the
-	/// steps it names. The `this` stream quotes the running spec so, at
-	/// every step, whether or not a revision substituted them before.
+	/// steps it names. Each uninterpreted constant the run chose is read
+	/// at its value, inside the `{ }` blocks too. The `this` stream quotes
+	/// the running spec so, at every step, whether or not a revision
+	/// substituted them before.
 	tref with_played_values(tref fm) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,
-	/// i.e. strongest, position) and apply the max_revision_alts cap.
-	/// The report carries the cap warning; the value is always present.
+	/// i.e. strongest, position); every preference tier is kept. The value
+	/// is always present.
 	static result<htrefs> finalize_alternatives(const trefs& alts);
 
 	/// Memo for update_to_time_point, valid for a single time point:
@@ -1212,8 +1523,9 @@ private:
 	/// @brief Build the output stream map for @p current_outputs; see
 	/// build_inputs for the continuity/side-effect contract.
 	/// A new output file is refused when an input of the run reads it:
-	/// one in input_stream_sources, or, for an update, one of the
-	/// candidate's own inputs @p candidate_inputs, not yet opened.
+	/// one in input_stream_sources, or, for an update, one the
+	/// candidate's own inputs read: @p candidate_inputs, the sources
+	/// build_inputs gave them (a remapped file reader by its file).
 	result<bool> build_outputs(const subtree_map<node, size_t>& current_outputs,
 		const output_streams<node>& previous_outputs,
 		const subtree_map<node, size_t>& previous_sources,
@@ -1236,8 +1548,74 @@ private:
 
 	/// @brief Return the unbounded continuation formulas at time @p t,
 	/// per spec part in alternative order. The report carries any
-	/// alternative dropped because it did not normalize.
-	result<std::vector<trefs>> get_ubt_ctn_at(int_t t);
+	/// alternative dropped because it did not normalize. A warm-up step
+	/// reads each continuation at formula_time_point, and also at @p t
+	/// where a time constraint it holds as written reads differently there
+	/// (written_clock_step). An alternative whose step @p t reads a past
+	/// value the run did not keep is read at formula_time_point alone.
+	result<std::vector<trefs>> get_ubt_ctn_at(int_t t,
+		bool* demote = nullptr);
+
+	/// @brief The alternatives of part @p part_idx at warm-up step @p t,
+	/// read at @p ut (get_ubt_ctn_at); in the warm-up of a safety revision
+	/// (revision_start_), an alternative that reads no step before its own
+	/// and no fixed position at @p t is read at @p t as well
+	/// (reads_its_step_only); of one that reads back, the rules that carry
+	/// the flags of its executable form to @p t are (state_rules_at), so
+	/// the flag of a time constraint keeps its step there, a part the
+	/// revision keeps included. @p cut gets the report of an alternative cut
+	/// off. With @p demote, a registered part is asked on its window-sized
+	/// formula, and a give-up there sets *demote instead of an error.
+	result<trefs> part_at_(size_t part_idx, int_t t, int_t ut,
+		std::optional<report>& cut, bool* demote);
+
+	/// @brief The registered entry of @p part in @p reg, when it has one
+	/// alternative that is a key; nullptr otherwise.
+	const far_entry* far_of_(const htrefs& part,
+		const far_registry& reg) const;
+	const far_entry* far_of_(const htrefs& part) const;
+
+	/// @brief Whether a give-up of the run side is injected at this step
+	/// (continuation_run_inject_giveup).
+	bool far_injected_() const;
+
+	/// @brief The window-sized formula of the registered part @p f at
+	/// warm-up step @p t, its flags renamed as in ubt_ctn; nullptr when the
+	/// walk holds no state for it.
+	tref far_surrogate_(const far_entry& f, int_t t) const;
+
+	/// @brief The step-by-step executables of the parts of @p parts that
+	/// are keys of @p which, built as the first build of the run would have
+	/// built them, put in their place. With @p commit (an update commit)
+	/// nothing else changes, the builds note nothing and use no bitvector
+	/// time of the update, and a build that fails or runs out of that time
+	/// leaves every part as it is; otherwise the registry is emptied, step_spec is brought to the
+	/// new trees, and a build that fails stops the run (demote_failure_).
+	result<void> demote_far_parts_(std::vector<htrefs>& parts,
+		const far_registry& which, bool commit);
+
+	/// @brief Runs @p body as an attempt of the run side while parts are
+	/// registered: a give-up of a registered part's formula (the body sets
+	/// its flag, an error that is no refutation and not one of those
+	/// far_head_error_ marks, or a bitvector time budget that ran out)
+	/// undoes it, takes the step-by-step executables back
+	/// (demote_far_parts_) and runs @p body again on them.
+	template <typename R, typename Body>
+	R far_attempt_(Body&& body);
+
+	/// @brief calculate_initial_spec's body, with the flag of a give-up of a
+	/// registered part (far_attempt_).
+	result<bool> calculate_initial_spec_attempt_(bool* demote);
+
+	/// @brief step(values)'s body, with the flag of a give-up of a
+	/// registered part (far_attempt_).
+	result<step_result> step_attempt_(const assignment<node>& values,
+		bool* demote);
+
+	/// @brief admissible_outputs's body, with the flag of a give-up of a
+	/// registered part (far_attempt_).
+	result<std::vector<assignment<node>>> admissible_outputs_attempt_(
+		size_t max_results, bool* demote);
 
 	/// @brief Compute and store the initial specification. The report
 	/// carries get_ubt_ctn_at's report. The value is whether the initial
@@ -1263,6 +1641,11 @@ private:
 
 	/// @brief Compute and store the lookback and highest initial position.
 	void compute_lookback_and_initial();
+
+	/// @brief Note the input streams that the quoted `{ ... }:tau` constants
+	/// assigned to the update stream u in @p fm read at a position before the
+	/// step the update takes effect at, in quoted_inputs_.
+	void note_quoted_update_inputs(tref fm);
 
 	/// @brief Evict memory entries that no future step can read.
 	/// @param completed_time_point Value of `time_point` for the step
@@ -1291,17 +1674,20 @@ private:
 	/// (past_carry_). Only an operator with no other temporal operator
 	/// than `S` and `T` inside is carried, and only while each step it
 	/// reads is kept or carried: its value at a step is then true, false
-	/// or unknown whatever step a revision reads it from.
+	/// or unknown whatever step a revision reads it from. An operator the
+	/// tree node budget kept the carry from reading keeps the carry it had
+	/// while the steps kept lead on from it and from the carries of the
+	/// operators inside it, which then keep theirs too, and is otherwise
+	/// kept unknown for that budget (plan_budget_carry).
 	void carry_past_operators(int_t step);
 
 	/// @brief @p fm, read from the step at `time_point` on, with what the
 	/// run played since step @p anchor read into its past operators
 	/// (fold_run_history, from the values past_carry_ holds and the steps
-	/// the run keeps), its time constraints counting from step @p clock;
-	/// nullptr, with the reason in the report, when those steps leave a
-	/// value it reads unknown, a step older than oldest_kept_step()
-	/// among them.
-	result<tref> read_history(tref fm, int_t anchor, int_t clock);
+	/// the run keeps), its time constraints counting from step 0;
+	/// nullptr for a read beyond retained history. A failed LTL
+	/// history computation returns its error instead.
+	result<tref> read_history(tref fm, int_t anchor);
 
 	/// @brief The executable form (unbounded continuation) of a spec clause.
 	/// Solves the clause's uninterpreted constants and substitutes their
@@ -1324,14 +1710,24 @@ private:
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
+	/// @param far When not null, the part may be built on the run side of
+	/// far fixed steps (build_far_run): its walk is put there, or null when
+	/// the part took the step-by-step build. Only the first build of a
+	/// part (prepare_safety_clause) passes it.
 	static result<tref> get_executable_spec(tref& clause,
 		const int_t start_time = 0,
 		std::vector<std::pair<htref, htref>>* chosen = nullptr,
-		const int_t aw_warm_up = 0);
+		const int_t aw_warm_up = 0,
+		std::shared_ptr<const far_run<node>>* far = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
-	/// alternatives. Alternatives that are not executable are dropped from
-	/// @p alts (they could never fire in step()).
+	/// alternatives, each by the executability transform. Alternatives that
+	/// are not executable are dropped from @p alts (they could never fire in
+	/// step()). A pure always alternative the transform refutes, one that
+	/// holds for some input sequences only, is kept as a preference: its
+	/// step formula is its always body with the disjunction of the
+	/// continuations of the transformed alternatives after it, so a step
+	/// it plays leaves one of them able to answer every input.
 	/// @param aw_warm_up Lookback of the always part of the update clause
 	/// the part is revised by: the always statements of each alternative
 	/// start there (get_executable_spec).
@@ -1411,6 +1807,12 @@ private:
 	/// changed without diffing it.
 	size_t spec_revision() const { return spec_revision_; }
 
+public:
+	/// @brief Number of distinct input texts the run keeps for the order
+	/// of the values of its updates (run_input_texts_).
+	size_t run_input_texts_size() const { return run_input_texts_.size(); }
+private:
+
 	/// @brief Dump interpreter state (spec, step spec, memory) to @p os.
 	std::ostream& dump(std::ostream& os) const;
 	/// @brief Dump interpreter state to a string.
@@ -1475,11 +1877,84 @@ result<tref> update_to_time_point(tref f, const int_t t);
  * normalize_non_temp: a step_provider's guard-evaluation counterpart to
  * update_to_time_point.
  * @return Whether the grounded atom normalizes to T; an error when it does
- * not normalize, so "unknown" is never read as false.
+ * not normalize, or normalizes to neither T nor F, so "unknown" is never
+ * read as false.
  */
 template <NodeType node>
 result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
 	int_t formula_time_point);
+
+/**
+ * @brief Whether the ground step constraint @p constraint keeps a solution
+ * once the values of @p probe are substituted into it.
+ *
+ * Satisfiability, not validity: the constraint may still read coordinates
+ * @p probe leaves open, and it only has to keep a solution over them. The
+ * step uses it to check the zero it gives an output no provider set.
+ * @return Whether a solution is left; an error, with the failure's code,
+ * when the normalization or the satisfiability check gave up, so an
+ * undecided check is never read as either answer.
+ */
+template <NodeType node>
+result<bool> probe_keeps_step_constraint(tref constraint,
+	const assignment<node>& probe);
+
+/**
+ * @brief How a step ends for an unset output whose zero it did not commit
+ * (the zero check refused the zero or gave up) and which the fallback
+ * solve left without a value.
+ */
+struct missing_witness_verdict {
+	enum kind_t {
+		/// Commit the refused zero, with a warning: a zero committed
+		/// with no check (a state output's) took part in the refusal,
+		/// and this output's own check decided.
+		commit_refused_zero,
+		/// Fail with the code of the check that gave up: whether the
+		/// output has a witness is not decided.
+		undecided,
+		/// Fail: the fallback solved the constraint but gave the
+		/// output no value; nothing is refuted.
+		no_value,
+		/// Fail: the output has no witness under the step's constraint.
+		unsat
+	};
+	kind_t kind;
+	/// The code the step fails with (unused for commit_refused_zero).
+	code failure;
+};
+
+/**
+ * @brief Decide how a step ends for an unset output with no value.
+ * @param zero_gave_up The code of this output's zero check, if it gave up
+ * instead of deciding.
+ * @param fallback_gave_up The code of the fallback solve, if it gave up.
+ * @param fallback_refuted Whether the fallback solve refuted the constraint.
+ * @param fallback_solved Whether the fallback solve found a solution.
+ * @param unchecked_zero_in_memory Whether a zero committed with no check
+ * was in memory during the probes and the fallback solve.
+ */
+inline missing_witness_verdict decide_missing_witness(
+	std::optional<code> zero_gave_up, std::optional<code> fallback_gave_up,
+	bool fallback_refuted, bool fallback_solved,
+	bool unchecked_zero_in_memory)
+{
+	// A refusal an unchecked zero took part in decides nothing; the
+	// refused zero is committed as before the check existed. A check of
+	// this output that gave up is never turned into a committed zero.
+	if (unchecked_zero_in_memory && !zero_gave_up)
+		return { missing_witness_verdict::commit_refused_zero,
+			code::unsat };
+	if (fallback_gave_up)
+		return { missing_witness_verdict::undecided, *fallback_gave_up };
+	// A fallback refutation is the answer unless an unchecked zero took
+	// part in it: then only the give-up of this output's check is left.
+	if (zero_gave_up && (!fallback_refuted || unchecked_zero_in_memory))
+		return { missing_witness_verdict::undecided, *zero_gave_up };
+	if (fallback_solved)
+		return { missing_witness_verdict::no_value, code::internal_error };
+	return { missing_witness_verdict::unsat, code::unsat };
+}
 
 /**
  * @brief Find the maximal update-stream solution for @p spec.
@@ -1489,16 +1964,49 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
  * @tparam node Tree node type.
  * @param spec The formula to solve.
  * @param time_point The step whose update stream `u` is maximized.
- * @return A solution of @p spec; an `unsat` error when it has none.
+ * @return A solution of @p spec; an `unsat` error when it has none. A
+ * solve that gives up on a path is returned as its error: another path
+ * or the fallback could give a smaller update than that path admits.
  */
 template <NodeType node>
 result<assignment<node>> solution_with_max_update(tref spec, int_t time_point);
 
 /**
+ * @brief Why no run can play @p fm, when it reads a stream at a fixed
+ * position before step 0 (`o1[-1]`): that position is the step before a
+ * revision, and a specification has no such step.
+ *
+ * The REPL's run and the C++ run() both ask it, so they refuse the same
+ * specifications.
+ * @return The message naming the position; empty when @p fm has none.
+ */
+template <NodeType node>
+std::string stream_before_start_message(tref fm);
+
+/**
  * @brief Run a Tau specification for at most @p steps time steps.
  *
- * Clears the global definitions<node>, builds an interpreter with
- * make_interpreter, then drives it with run_loop(@p steps).
+ * Prepares @p form as the REPL's `run` does: refuses a time t read outside
+ * every temporal operator (check_spec_time), so a formula is run under an
+ * explicit `always` and never under an implicit one; refuses a free
+ * variable (spec_free_variables), a stream named with a prefix Tau keeps
+ * for its own streams (reserved_stream_refusal) and a stream position
+ * before step 0 (stream_before_start_message); reads it under the infinite
+ * semantics a run follows (shift_forward_references), and applies the
+ * registered definitions it calls (api::add_definition), which the REPL
+ * takes from its session. Then clears the global definitions<node>, builds
+ * an interpreter with make_interpreter, and drives it with
+ * run_loop(@p steps).
+ *
+ * These checks read @p form as it is given, that is after the parser's
+ * simplification, not the text the caller wrote. So a bare conjunct that
+ * simplifies away (to T, say) is not seen here, though the REPL's `run`,
+ * which reads the text as written, refuses it. Parsing a specification
+ * also writes `always` around each bare conjunct beside a future temporal
+ * operator, so `always o1[t] = 0 && o2[t] = 0` parsed as a specification
+ * reaches run() as `always o1[t] = 0 && always o2[t] = 0` and is accepted
+ * here; api::get_formula gives such a formula back as written, and run()
+ * refuses it.
  * @tparam node Tree node type.
  * @param form Tau formula, as make_interpreter takes it.
  * @param ctx I/O context for stream I/O.
@@ -1511,6 +2019,22 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point);
 template <NodeType node>
 result<interpreter<node>> run(tref form,
 	const io_context<node>& ctx, const size_t steps = 0);
+
+/// The refusal of a time t outside every temporal operator that the REPL's
+/// run gives; defined in api.tmpl.h, which run() is instantiated with.
+template <NodeType node>
+result<bool> check_spec_time(tref input);
+
+/// The refusal of a stream named with a prefix Tau keeps for its own streams
+/// (is_reserved_stream_name) that the REPL's run gives; defined in
+/// api.tmpl.h, which run() is instantiated with.
+template <NodeType node>
+result<bool> reserved_stream_refusal(tref written);
+
+/// The specification or formula run() reads of @p input, null for a term of
+/// type tau or a set of programs; defined in api.tmpl.h.
+template <NodeType node>
+tref run_input_of(tref input);
 
 /**
  * @brief Find the `repl_pending_input_stream` at the bottom of @p stream's

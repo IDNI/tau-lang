@@ -175,7 +175,9 @@ inline Term make_bitvector_extract(const Term& t, size_t hi, size_t lo) {
 // 0), Q exists for the join and forall for the meet. Each condition reads
 // one bit of `body`, so the BDD decision (cvc5_bitblast_sat) quantifies that
 // bit's circuit alone, and cvc5 sees each bit as a quantified formula of
-// its own.
+// its own. Each bit builds a constant of the body's width, so a very wide
+// body costs time and memory quadratic in its width: the limits of the
+// command are checked at every bit, as no node of a BDD does it here.
 inline Term make_bitvector_over_all_values(const Term& var, const Term& body,
 	bool join)
 {
@@ -183,6 +185,7 @@ inline Term make_bitvector_over_all_values(const Term& var, const Term& body,
 	const Term zero = cvc5_term_manager.mkBitVector(w, 0);
 	Term acc;
 	for (uint32_t i = 0; i < w; ++i) {
+		check_limits();
 		std::string digits(w, '0');
 		digits[w - 1 - i] = '1';
 		const Term bit = cvc5_term_manager.mkBitVector(w, digits, 2);
@@ -218,21 +221,41 @@ inline bool bitvector_literal_fits(const size_t size, const std::string& str,
 		if (d >= base) return false;
 		if (!digits.empty() || d != 0) digits.push_back(d);
 	}
-	// Count the bits of the value by halving its digit string.
-	size_t bits = 0;
-	while (!digits.empty()) {
-		if (++bits > size) return false;
-		std::vector<uint8_t> half;
-		size_t rem = 0;
-		for (uint8_t d : digits) {
-			size_t cur = rem * base + d;
-			auto q = static_cast<uint8_t>(cur / 2);
-			rem = cur % 2;
-			if (!half.empty() || q != 0) half.push_back(q);
-		}
-		digits = std::move(half);
+	// The value is 0 and fits any width.
+	if (digits.empty()) return true;
+	// Power-of-two bases: every digit after the leading one is exactly
+	// log2(base) bits, so the bit length is known without any arithmetic.
+	if (base != 10) {
+		const size_t per_digit = base == 2 ? 1 : 4;
+		size_t lead_bits = 0;
+		for (uint8_t d = digits.front(); d != 0; d >>= 1) ++lead_bits;
+		// compare without multiplying, so that a huge literal cannot overflow
+		if (digits.size() - 1 > size / per_digit) return false;
+		return (digits.size() - 1) * per_digit + lead_bits <= size;
 	}
-	return true;
+	// Decimal: a value below 2^size has at most floor(size * log10(2)) + 1
+	// digits. Refusing longer literals here keeps the exact check below
+	// bounded by the width, however long the literal is. 30103/100000 rounds
+	// log10(2) up, so the cap never refuses a literal that fits.
+	if (digits.size() > size / 100000 * 30103
+			+ size % 100000 * 30103 / 100000 + 2)
+		return false;
+	// Convert to 32-bit limbs (least significant first) and take the bit
+	// length of the result; this is linear in the digits times the limbs
+	// instead of one pass over the digits per counted bit.
+	std::vector<uint32_t> limbs;
+	for (uint8_t d : digits) {
+		uint64_t carry = d;
+		for (uint32_t& l : limbs) {
+			uint64_t cur = static_cast<uint64_t>(l) * 10 + carry;
+			l = static_cast<uint32_t>(cur);
+			carry = cur >> 32;
+		}
+		if (carry != 0) limbs.push_back(static_cast<uint32_t>(carry));
+	}
+	size_t bits = (limbs.size() - 1) * 32;
+	for (uint32_t top = limbs.back(); top != 0; top >>= 1) ++bits;
+	return bits <= size;
 }
 
 // All-zeros value (the algebra's bottom element).

@@ -29,6 +29,18 @@ std::string printed(const report& rep) {
 	return os.str();
 }
 
+// Whether the call @p text is refused as a type error: by get_formula,
+// which types a call against the registered heads, or else by
+// apply_all_defs, never expanded nor left as it was called.
+bool refused_as_type_error(const std::string& text) {
+	auto fm = tau_api::get_formula(text);
+	if (!fm.has_value()) return report_has_code(fm.report(), code::type_error);
+	auto a = tau_api::apply_all_defs(fm.value());
+	INFO( printed(a.report()) );
+	return !a.has_value() && no_open_scope(a.report())
+		&& report_has_code(a.report(), code::type_error);
+}
+
 // Registers the definitions the cases call, and nothing else.
 void register_definitions() {
 	tau_api::reset_definitions();
@@ -192,14 +204,15 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
-	// The REPL gives F for `dnf rd_z(1)`, `cnf`, `nnf` and `mnf` alike,
+	// The REPL gives F for `dnf rd_z(1)`, `cnf`, `nnf`, `mnf` and `pnf` alike,
 	// and x = 0 for each of them on rd_z(x).
 	TEST_CASE("the normal forms apply a registered definition") {
 		register_definitions();
 		using normal_form = result<std::string> (*)(const std::string&);
 		const std::pair<const char*, normal_form> forms[] = {
 			{ "dnf", &tau_api::dnf }, { "cnf", &tau_api::cnf },
-			{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf } };
+			{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf },
+			{ "pnf", &tau_api::pnf } };
 		for (const auto& [name, form] : forms) {
 			CAPTURE( name );
 			auto f = form("rd_z(1)");
@@ -382,6 +395,70 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// A revision is checked for free variables with the definitions it is
+	// applied with: a body registered later with the free variable y
+	// refuses nothing, and the body the interpreter keeps with y refuses
+	// the revision although the body registered later is closed. The
+	// REPL's run of `always o1[t] = rd_f(0)` writes T after
+	// `rd_f(x) := x'.` and is refused after `rd_f(x) := x & y.`: y is a
+	// free variable.
+	TEST_CASE("a revision is checked with the definitions the interpreter was built with") {
+		auto refused = [](const result<bool>& verdict) {
+			const std::string text = printed(verdict.report());
+			INFO( text );
+			return verdict.has_value() && !verdict.value()
+				&& text.find("y is a free variable") != std::string::npos;
+		};
+		register_definitions();
+		REQUIRE( tau_api::get_definition("rd_g(x) := x & y").has_value() );
+		auto i = tau_api::get_interpreter("always o1[t] = 0.");
+		INFO( printed(i.report()) );
+		REQUIRE( i.has_value() );
+		REQUIRE( tau_api::get_definition("rd_f(x) := x & y").has_value() );
+		REQUIRE( tau_api::get_definition("rd_g(x) := x").has_value() );
+
+		const char* closed = "always o1[t]:tau = rd_f(0)";
+		auto extends = tau_api::can_extend(i.value(), closed);
+		INFO( printed(extends.report()) );
+		REQUIRE( extends.has_value() );
+		CHECK( extends.value() );
+		auto updated = tau_api::update(i.value(), closed);
+		INFO( printed(updated.report()) );
+		REQUIRE( updated.has_value() );
+		CHECK( updated.value() );
+		CHECK( step_with(i.value())["o1"] == "T" );
+
+		const char* open = "always o1[t]:tau = rd_g(1)";
+		CHECK( refused(tau_api::can_extend(i.value(), open)) );
+		CHECK( refused(tau_api::update(i.value(), open)) );
+		CHECK( step_with(i.value())["o1"] == "T" );
+		tau_api::reset_definitions();
+	}
+
+	// The value of a tau input applies the definitions the interpreter was
+	// built with, as a revision does. The REPL's `rd_z(x) := x = 0.`, then
+	// `run 2 steps always (u[t] = i1[t] && o1[t] = 1).` with the inputs
+	// `always rd_z(o1[t]).` and `F.` writes T, then F, as it does with the
+	// input `always o1[t] = 0.` (the control). The input was refused as an
+	// open formula.
+	TEST_CASE("a tau input applies the definitions the interpreter was built with") {
+		for (const char* input : { "always rd_z(o1[t]).",
+			"always o1[t] = 0." })
+		{
+			CAPTURE( input );
+			register_definitions();
+			auto i = tau_api::get_interpreter(
+				"always (u[t] = i1[t] && o1[t] = 1).");
+			INFO( printed(i.report()) );
+			REQUIRE( i.has_value() );
+			REQUIRE( tau_api::get_definition("rd_z(x) := x = 1")
+				.has_value() );
+			CHECK( step_with(i.value(), input)["o1"] == "T" );
+			CHECK( step_with(i.value(), "F.")["o1"] == "F" );
+			tau_api::reset_definitions();
+		}
+	}
+
 	// simplify, anti_prenex and the syntactic simplifications apply no
 	// definition, as the REPL keeps `rd_z(1)` and `rd_f(0)` as written. The
 	// call they give back is one apply_all_defs still applies a registered
@@ -429,6 +506,541 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// apply_all_defs and apply_defs type a call against the head of the
+	// definition it calls, as simplify does: a call whose argument is
+	// typed matches a head get_definition stored untyped, and is expanded
+	// as the REPL expands it, never left as it was called.
+	TEST_CASE("a call with a typed argument is expanded by apply_all_defs") {
+		register_definitions();
+		for (const char* type : { "tau", "sbf" }) {
+			CAPTURE( type );
+			const std::string z = std::string("z:") + type;
+			auto f = tau_api::get_formula("rd_f(" + z + ") = 0");
+			REQUIRE( f.has_value() );
+			auto a = tau_api::apply_all_defs(f.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+			CHECK( tau::get(a.value()).to_str() == "z' = 0" );
+			auto p = tau_api::get_formula("rd_z(" + z + ")");
+			REQUIRE( p.has_value() );
+			auto ap = tau_api::apply_all_defs(p.value());
+			INFO( printed(ap.report()) );
+			REQUIRE( ap.has_value() );
+			CHECK( !tau::get(ap.value()).find_top(is<node_t, tau::ref>) );
+			CHECK( tau::get(ap.value()).to_str() == "z = 0" );
+			auto as = tau_api::apply_all_defs("rd_f(" + z + ") = 0");
+			INFO( printed(as.report()) );
+			REQUIRE( as.has_value() );
+			CHECK( as.value() == "z' = 0" );
+			auto d = tau_api::apply_def("rd_g(x) := x'",
+				"rd_g(" + z + ") = 0");
+			INFO( printed(d.report()) );
+			REQUIRE( d.has_value() );
+			CHECK( d.value() == "z' = 0" );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// A call whose argument is typed other than the typed parameter of
+	// its definition is a type error, as the REPL refuses it, and so is
+	// an expansion that gives a parameter arguments of two types; the
+	// agreeing call is expanded.
+	TEST_CASE("a call its definition's parameter types refuse is a type error") {
+		register_definitions();
+		REQUIRE( tau_api::get_definition("rd_s(x:sbf) := x = 0")
+			.has_value() );
+		auto agree = tau_api::get_formula("rd_s(z:sbf)");
+		REQUIRE( agree.has_value() );
+		auto a = tau_api::apply_all_defs(agree.value());
+		INFO( printed(a.report()) );
+		REQUIRE( a.has_value() );
+		CHECK( tau::get(a.value()).to_str() == "z = 0" );
+		auto disagree = tau_api::get_formula("rd_s(z:tau)");
+		REQUIRE( disagree.has_value() );
+		auto e = tau_api::apply_all_defs(disagree.value());
+		CHECK( !e.has_value() );
+		REQUIRE( no_open_scope(e.report()) );
+		CHECK( report_has_code(e.report(), code::type_error) );
+		// a definition given to apply_defs, not registered
+		auto def = tau::get("rd_h(x:sbf) := x = 0",
+			get_options<node_t>(tau::rec_relation, true));
+		REQUIRE( def.has_value() );
+		REQUIRE( def.value() );
+		auto call = tau_api::get_formula("rd_h(z:tau)");
+		REQUIRE( call.has_value() );
+		auto d = tau_api::apply_defs(subtree_set<node_t>{ def.value() },
+			call.value());
+		CHECK( !d.has_value() );
+		REQUIRE( no_open_scope(d.report()) );
+		CHECK( report_has_code(d.report(), code::type_error) );
+		auto two = tau_api::get_formula("rd_eq(z:tau, w:sbf)");
+		REQUIRE( two.has_value() );
+		auto t = tau_api::apply_all_defs(two.value());
+		CHECK( !t.has_value() );
+		REQUIRE( no_open_scope(t.report()) );
+		CHECK( report_has_code(t.report(), code::type_error) );
+		tau_api::reset_definitions();
+	}
+
+	// A call a definition's body makes with the argument of a typed call
+	// (rd_c(x) := rd_z(x) called as rd_c(z:sbf)) is typed against its own
+	// head and expanded too, never left as rd_z(z:sbf); one that the
+	// typed parameter of its definition refuses is a type error.
+	TEST_CASE("a call an expansion brings in is typed and expanded") {
+		register_definitions();
+		for (const char* type : { "tau", "sbf" }) {
+			CAPTURE( type );
+			const std::string z = std::string("z:") + type;
+			auto c = tau_api::get_formula("rd_c(" + z + ")");
+			REQUIRE( c.has_value() );
+			auto a = tau_api::apply_all_defs(c.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+			CHECK( tau::get(a.value()).to_str() == "z = 0" );
+			auto as = tau_api::apply_all_defs("rd_c(" + z + ")");
+			INFO( printed(as.report()) );
+			REQUIRE( as.has_value() );
+			CHECK( as.value() == "z = 0" );
+			auto d = tau_api::apply_defs(std::set<std::string>{
+				"rd_n(x) := rd_m(x) = 0", "rd_m(x) := x'" },
+				"rd_n(" + z + ")");
+			INFO( printed(d.report()) );
+			REQUIRE( d.has_value() );
+			CHECK( d.value() == "z' = 0" );
+		}
+		REQUIRE( tau_api::get_definition("rd_s(x:sbf) := x = 0")
+			.has_value() );
+		REQUIRE( tau_api::get_definition("rd_cs(x) := rd_s(x)")
+			.has_value() );
+		auto agree = tau_api::get_formula("rd_cs(z:sbf)");
+		REQUIRE( agree.has_value() );
+		auto a = tau_api::apply_all_defs(agree.value());
+		INFO( printed(a.report()) );
+		REQUIRE( a.has_value() );
+		CHECK( tau::get(a.value()).to_str() == "z = 0" );
+		CHECK( refused_as_type_error("rd_cs(z:tau)") );
+		tau_api::reset_definitions();
+	}
+
+	// A definition read raw keeps its parameter's annotation as written,
+	// untyped; the call is still typed against it, and refused by it, as
+	// the REPL refuses rd_r(z:tau) after rd_r(x:sbf) := x = 0.
+	TEST_CASE("a raw definition's annotated parameter refuses a call") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_r(x:sbf) := x = 0", false)
+			.has_value() );
+		auto agree = tau_api::get_formula("rd_r(z:sbf)");
+		REQUIRE( agree.has_value() );
+		auto a = tau_api::apply_all_defs(agree.value());
+		INFO( printed(a.report()) );
+		REQUIRE( a.has_value() );
+		CHECK( tau::get(a.value()).to_str() == "z = 0" );
+		CHECK( refused_as_type_error("rd_r(z:tau)") );
+		tau_api::reset_definitions();
+	}
+
+	// A bare family parameter (x:bv) takes an argument of a width of the
+	// family (bv[8]), as inference unifies the two: the call is expanded,
+	// never refused as a type error. A width of another family is refused.
+	TEST_CASE("a bare family parameter takes an argument of a width of it") {
+		tau_api::reset_definitions();
+		auto def = tau_api::get_definition("rd_b(x:bv) := x = 0");
+		INFO( printed(def.report()) );
+		// a bare family a definition cannot complete is refused when
+		// it is registered, and no call then reaches it
+		if (!def.has_value()) {
+			CHECK( report_has_code(def.report(), code::type_error) );
+			return;
+		}
+		auto call = tau_api::get_formula("rd_b(z:bv[8])");
+		REQUIRE( call.has_value() );
+		auto a = tau_api::apply_all_defs(call.value());
+		INFO( printed(a.report()) );
+		CHECK( !report_has_code(a.report(), code::type_error) );
+		REQUIRE( a.has_value() );
+		CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+		// the expansion is typed with the width, as the REPL types the
+		// definition with the call: no node of it keeps the bare family
+		tref x = tau::get(def.value()).find_top(is<node_t, tau::variable>);
+		tref z = tau::get(a.value()).find_top(is<node_t, tau::variable>);
+		REQUIRE( x );
+		REQUIRE( z );
+		const size_t bare = tau::get(x).get_ba_type();
+		if (bare != tau::get(z).get_ba_type())
+			CHECK( !tau::get(a.value()).find_top([bare](tref n) {
+				return tau::get(n).get_ba_type() == bare; }) );
+		CHECK( refused_as_type_error("rd_b(z:sbf)") );
+		tau_api::reset_definitions();
+	}
+
+	// A recursive definition expands a level a round, each level's call
+	// typed against the head again: no count of the definitions bounds
+	// the rounds, and f[10](z:sbf) is expanded to z = 0, as the REPL
+	// expands it, never refused.
+	TEST_CASE("a recursive definition is expanded at every level") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_rec[0](x) := x = 0")
+			.has_value() );
+		REQUIRE( tau_api::get_definition("rd_rec[n](x) := rd_rec[n-1](x)")
+			.has_value() );
+		for (const char* type : { "sbf", "tau" }) {
+			CAPTURE( type );
+			const std::string call =
+				std::string("rd_rec[10](z:") + type + ")";
+			auto f = tau_api::get_formula(call);
+			INFO( printed(f.report()) );
+			REQUIRE( f.has_value() );
+			auto a = tau_api::apply_all_defs(f.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+			CHECK( tau::get(a.value()).to_str() == "z = 0" );
+			auto as = tau_api::apply_all_defs(call);
+			INFO( printed(as.report()) );
+			REQUIRE( as.has_value() );
+			CHECK( as.value() == "z = 0" );
+			auto d = tau_api::apply_defs(std::set<std::string>{
+				"rd_drec[0](x) := x = 0",
+				"rd_drec[n](x) := rd_drec[n-1](x)" },
+				std::string("rd_drec[10](z:") + type + ")");
+			INFO( printed(d.report()) );
+			REQUIRE( d.has_value() );
+			CHECK( d.value() == "z = 0" );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// A fixed point call with a typed argument (rd_g(z:sbf)) unfolds
+	// rd_g[i-1](z:sbf) inside the fixed point calculation, where its calls
+	// are never typed again: the definitions are typed with the argument's
+	// type before they are applied, so the calls the expansion makes match
+	// them, and the fixed point is z = 0, as the REPL's `normalize
+	// rd_g(z:sbf)` gives it, never "a reference remains". A recurrence
+	// whose steps differ (F, then z = 0) reaches the same fixed point.
+	TEST_CASE("a fixed point call with a typed argument is calculated") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_g[0](x) := x = 0")
+			.has_value() );
+		REQUIRE( tau_api::get_definition("rd_g[n](x) := rd_g[n-1](x)")
+			.has_value() );
+		REQUIRE( tau_api::get_definition("rd_k[0](x) := F")
+			.has_value() );
+		REQUIRE( tau_api::get_definition(
+			"rd_k[n](x) := rd_k[n-1](x) || x = 0").has_value() );
+		for (const char* type : { "sbf", "tau" }) {
+			CAPTURE( type );
+			const std::string z = std::string("z:") + type;
+			auto zero = tau_api::get_formula(z + " = 0");
+			REQUIRE( zero.has_value() );
+			for (const char* name : { "rd_g", "rd_k" }) {
+				CAPTURE( name );
+				const std::string call =
+					std::string(name) + "(" + z + ")";
+				auto f = tau_api::get_formula(call);
+				INFO( printed(f.report()) );
+				REQUIRE( f.has_value() );
+				auto a = tau_api::apply_all_defs(f.value());
+				INFO( printed(a.report()) );
+				REQUIRE( a.has_value() );
+				CHECK( !tau::get(a.value()).find_top(
+					is<node_t, tau::ref>) );
+				auto eq = are_nso_equivalent<node_t>(a.value(),
+					zero.value());
+				REQUIRE( eq.has_value() );
+				CHECK( eq.value() );
+				auto as = tau_api::apply_all_defs(call);
+				INFO( printed(as.report()) );
+				REQUIRE( as.has_value() );
+				CHECK( as.value().find("rd_") == std::string::npos );
+				CHECK( as.value() == tau_api::to_str(a.value()) );
+			}
+			// the definitions given to apply_defs, not registered
+			const std::set<std::string> given{
+				"rd_dg[0](x) := x = 0",
+				"rd_dg[n](x) := rd_dg[n-1](x)" };
+			const std::string call = "rd_dg(" + z + ")";
+			auto d = tau_api::apply_defs(given, call);
+			INFO( printed(d.report()) );
+			REQUIRE( d.has_value() );
+			CHECK( d.value().find("rd_") == std::string::npos );
+			subtree_set<node_t> defs;
+			for (const std::string& text : given) {
+				auto def = tau::get(text,
+					get_options<node_t>(tau::rec_relation, true));
+				REQUIRE( def.has_value() );
+				REQUIRE( def.value() );
+				defs.insert(def.value());
+			}
+			auto dc = tau_api::get_formula(call);
+			INFO( printed(dc.report()) );
+			REQUIRE( dc.has_value() );
+			auto dt = tau_api::apply_defs(defs, dc.value());
+			INFO( printed(dt.report()) );
+			REQUIRE( dt.has_value() );
+			CHECK( !tau::get(dt.value()).find_top(is<node_t, tau::ref>) );
+			auto deq = are_nso_equivalent<node_t>(dt.value(),
+				zero.value());
+			REQUIRE( deq.has_value() );
+			CHECK( deq.value() );
+			CHECK( d.value() == tau_api::to_str(dt.value()) );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// A fixed point call whose argument the typed parameter of its
+	// definition refuses stays a type error, as the REPL refuses
+	// `normalize rd_gs(z:tau)` after rd_gs[0](x:sbf) := x = 0.
+	TEST_CASE("a fixed point call its parameter types refuse is a type error") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_gs[0](x:sbf) := x = 0")
+			.has_value() );
+		REQUIRE( tau_api::get_definition(
+			"rd_gs[n](x:sbf) := rd_gs[n-1](x)").has_value() );
+		auto agree = tau_api::get_formula("rd_gs(z:sbf)");
+		REQUIRE( agree.has_value() );
+		auto a = tau_api::apply_all_defs(agree.value());
+		INFO( printed(a.report()) );
+		REQUIRE( a.has_value() );
+		CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+		CHECK( refused_as_type_error("rd_gs(z:tau)") );
+		auto s = tau_api::apply_all_defs(std::string("rd_gs(z:tau)"));
+		CHECK( !s.has_value() );
+		REQUIRE( no_open_scope(s.report()) );
+		CHECK( report_has_code(s.report(), code::type_error) );
+		auto d = tau_api::apply_defs(std::set<std::string>{
+			"rd_dgs[0](x:sbf) := x = 0",
+			"rd_dgs[n](x:sbf) := rd_dgs[n-1](x)" }, "rd_dgs(z:tau)");
+		CHECK( !d.has_value() );
+		REQUIRE( no_open_scope(d.report()) );
+		CHECK( report_has_code(d.report(), code::type_error) );
+		tau_api::reset_definitions();
+	}
+
+	// Calls of one definition with arguments of two types each expand as
+	// the REPL expands them: the definition is copied once per typing.
+	// With rd_g[0](x) := x = 0, rd_g[n](x) := rd_g[n-1](x) and rd_h(x) :=
+	// x = 0, the REPL's `normalize` gives z = 0 && w = 0 && v = 0 for
+	// rd_g(z:sbf) && rd_h(w:sbf) && rd_h(v:tau), where rd_h's two typings
+	// leave rd_g's fixed point alone, and z = 0 && w = 0 for rd_g(z:sbf) &&
+	// rd_g(w:tau), a fixed point call with each typing. The copies' names
+	// never show in the result.
+	TEST_CASE("calls of one definition with arguments of two types expand") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_g[0](x) := x = 0")
+			.has_value() );
+		REQUIRE( tau_api::get_definition("rd_g[n](x) := rd_g[n-1](x)")
+			.has_value() );
+		REQUIRE( tau_api::get_definition("rd_h(x) := x = 0")
+			.has_value() );
+		const std::vector<std::pair<std::string, std::string>> cases{
+			{ "rd_g(z:sbf) && rd_h(w:sbf) && rd_h(v:tau)",
+				"z:sbf = 0 && w:sbf = 0 && v:tau = 0" },
+			{ "rd_g(z:sbf) && rd_g(w:tau)",
+				"z:sbf = 0 && w:tau = 0" } };
+		for (const auto& c : cases) {
+			const std::string& call = c.first;
+			CAPTURE( call );
+			auto expected = tau_api::get_formula(c.second);
+			REQUIRE( expected.has_value() );
+			auto f = tau_api::get_formula(call);
+			INFO( printed(f.report()) );
+			REQUIRE( f.has_value() );
+			auto a = tau_api::apply_all_defs(f.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+			auto eq = are_nso_equivalent<node_t>(a.value(),
+				expected.value());
+			REQUIRE( eq.has_value() );
+			CHECK( eq.value() );
+			auto as = tau_api::apply_all_defs(call);
+			INFO( printed(as.report()) );
+			REQUIRE( as.has_value() );
+			CHECK( as.value().find("rd_") == std::string::npos );
+			CHECK( as.value().find('#') == std::string::npos );
+			CHECK( as.value() == tau_api::to_str(a.value()) );
+		}
+		// the definitions given to apply_defs, not registered
+		const std::set<std::string> given{
+			"rd_dg[0](x) := x = 0", "rd_dg[n](x) := rd_dg[n-1](x)" };
+		const std::string call = "rd_dg(z:sbf) && rd_dg(w:tau)";
+		auto d = tau_api::apply_defs(given, call);
+		INFO( printed(d.report()) );
+		REQUIRE( d.has_value() );
+		CHECK( d.value().find("rd_") == std::string::npos );
+		CHECK( d.value().find('#') == std::string::npos );
+		subtree_set<node_t> defs;
+		for (const std::string& text : given) {
+			auto def = tau::get(text,
+				get_options<node_t>(tau::rec_relation, true));
+			REQUIRE( def.has_value() );
+			REQUIRE( def.value() );
+			defs.insert(def.value());
+		}
+		auto dc = tau_api::get_formula(call);
+		INFO( printed(dc.report()) );
+		REQUIRE( dc.has_value() );
+		auto dt = tau_api::apply_defs(defs, dc.value());
+		INFO( printed(dt.report()) );
+		REQUIRE( dt.has_value() );
+		CHECK( !tau::get(dt.value()).find_top(is<node_t, tau::ref>) );
+		auto expected = tau_api::get_formula("z:sbf = 0 && w:tau = 0");
+		REQUIRE( expected.has_value() );
+		auto deq = are_nso_equivalent<node_t>(dt.value(), expected.value());
+		REQUIRE( deq.has_value() );
+		CHECK( deq.value() );
+		CHECK( d.value() == tau_api::to_str(dt.value()) );
+		tau_api::reset_definitions();
+	}
+
+	// A quantified variable of the name of a parameter is no occurrence of
+	// it: the definition typed with the argument of its call leaves the
+	// binder's variable its own type. With rd_qe[0](x, y) := x = 0 && (ex x
+	// x = y), the REPL gives z = 0 for rd_qe(z:tau, w:sbf), the bound x an
+	// sbf (ex x x = w is T); with rd_qa[0](x, y) := x = 0 || (all x x !=
+	// y), z = 0 too (all x x != w is F, x = w refutes it). Retyped with
+	// the parameter, the bound x would be a tau equated with an sbf, and
+	// the fixed point would not be calculated.
+	TEST_CASE("a quantified variable of a parameter's name keeps its type") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition(
+			"rd_qe[0](x, y) := x = 0 && (ex x x = y)").has_value() );
+		REQUIRE( tau_api::get_definition(
+			"rd_qe[n](x, y) := rd_qe[n-1](x, y)").has_value() );
+		REQUIRE( tau_api::get_definition(
+			"rd_qa[0](x, y) := x = 0 || (all x x != y)").has_value() );
+		REQUIRE( tau_api::get_definition(
+			"rd_qa[n](x, y) := rd_qa[n-1](x, y)").has_value() );
+		auto zero = tau_api::get_formula("z:tau = 0");
+		REQUIRE( zero.has_value() );
+		for (const char* name : { "rd_qe", "rd_qa" }) {
+			CAPTURE( name );
+			const std::string call = std::string(name) + "(z:tau, w:sbf)";
+			auto f = tau_api::get_formula(call);
+			INFO( printed(f.report()) );
+			REQUIRE( f.has_value() );
+			auto a = tau_api::apply_all_defs(f.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+			auto eq = are_nso_equivalent<node_t>(a.value(), zero.value());
+			REQUIRE( eq.has_value() );
+			CHECK( eq.value() );
+			auto as = tau_api::apply_all_defs(call);
+			INFO( printed(as.report()) );
+			REQUIRE( as.has_value() );
+			CHECK( as.value() == tau_api::to_str(a.value()) );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// A fixed point definition whose rules mix an annotated and an untyped
+	// parameter (rd_m[0](x:sbf) := x = 0, rd_m[n](x) := rd_m[n-1](x)) is
+	// copied for rd_m(z:sbf), whose argument has the annotation's type, and
+	// its fixed point is z = 0, never "a reference remains".
+	TEST_CASE("a fixed point call of rules with a mixed parameter is calculated") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_m[0](x:sbf) := x = 0")
+			.has_value() );
+		REQUIRE( tau_api::get_definition("rd_m[n](x) := rd_m[n-1](x)")
+			.has_value() );
+		auto zero = tau_api::get_formula("z:sbf = 0");
+		REQUIRE( zero.has_value() );
+		auto f = tau_api::get_formula("rd_m(z:sbf)");
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		auto a = tau_api::apply_all_defs(f.value());
+		INFO( printed(a.report()) );
+		REQUIRE( a.has_value() );
+		CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+		auto eq = are_nso_equivalent<node_t>(a.value(), zero.value());
+		REQUIRE( eq.has_value() );
+		CHECK( eq.value() );
+		auto as = tau_api::apply_all_defs(std::string("rd_m(z:sbf)"));
+		INFO( printed(as.report()) );
+		REQUIRE( as.has_value() );
+		CHECK( as.value() == tau_api::to_str(a.value()) );
+		tau_api::reset_definitions();
+	}
+
+	// A definition whose body has a free variable other than its
+	// parameters (rd_f(x) := x = y) is not copied, nor one that calls it
+	// (rd_fc(x) := rd_f(x)): each copy would type y on its own, and
+	// rd_f(z:sbf) && rd_f(w:tau) would give y:sbf and y:tau in one formula.
+	// It applies as the definitions given, which give y both types: a type
+	// error, as before the copies. A single call still expands.
+	TEST_CASE("a definition with a free variable besides its parameters is not copied") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_f(x) := x = y")
+			.has_value() );
+		REQUIRE( tau_api::get_definition("rd_fc(x) := rd_f(x)")
+			.has_value() );
+		for (const char* text : { "rd_f(z:sbf) && rd_f(w:tau)",
+			"rd_fc(z:sbf) && rd_fc(w:tau)" })
+		{
+			CAPTURE( text );
+			CHECK( refused_as_type_error(text) );
+			auto s = tau_api::apply_all_defs(std::string(text));
+			CHECK( !s.has_value() );
+			REQUIRE( no_open_scope(s.report()) );
+			CHECK( printed(s.report()).find('#') == std::string::npos );
+		}
+		for (const char* text : { "rd_f(z:sbf)", "rd_fc(z:sbf)" }) {
+			CAPTURE( text );
+			auto f = tau_api::get_formula(text);
+			INFO( printed(f.report()) );
+			REQUIRE( f.has_value() );
+			auto a = tau_api::apply_all_defs(f.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+			CHECK( tau_api::to_str(a.value()).find('#')
+				== std::string::npos );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// The name of a copy (rd_g#<type ids>) is written as the name it was
+	// copied from in a report too, as a standalone name only.
+	TEST_CASE("an error names a copy as the definition it was copied from") {
+		const std::map<std::string, std::string> copied_from{
+			{ "rd_g#5", "rd_g" }, { "rd_g#5_7", "rd_g" } };
+		CHECK( copy_names_renamed_back(std::string_view(
+			"rd_g#5_7[n](x) := rd_g#5_7[n-1](x), rd_g#5(z) "
+			"rd_g#57 xrd_g#5"), copied_from)
+			== "rd_g[n](x) := rd_g[n-1](x), rd_g(z) rd_g#57 xrd_g#5" );
+		report rep;
+		rep.error(code::type_error, std::string_view(
+			"calculate_fixed_point: a reference remains rd_g#5(z)"),
+			{{ label::value, std::string_view("rd_g#5(z:sbf)") }});
+		copy_names_renamed_back(rep, copied_from);
+		CHECK( rep.has_error() );
+		CHECK( report_has_code(rep, code::type_error) );
+		const std::string text = printed(rep);
+		CHECK( text.find('#') == std::string::npos );
+		CHECK( text.find("rd_g(z:sbf)") != std::string::npos );
+		CHECK( text.find("a reference remains rd_g(z)")
+			!= std::string::npos );
+	}
+
+	// A definition that calls itself comes back to the formula it started
+	// from: a cycle, refused as the REPL refuses it, never returned with
+	// its call left in it.
+	TEST_CASE("a definition that calls itself is refused as a cycle") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_l(x) := rd_l(x)")
+			.has_value() );
+		auto f = tau_api::get_formula("rd_l(z:sbf)");
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		auto a = tau_api::apply_all_defs(f.value());
+		INFO( printed(a.report()) );
+		CHECK( !a.has_value() );
+		tau_api::reset_definitions();
+	}
+
 	// A call of no definition stays an error, and the error prints.
 	TEST_CASE("an undefined call is an error that prints") {
 		tau_api::reset_definitions();
@@ -442,5 +1054,58 @@ TEST_SUITE("Tau API - registered definitions") {
 			CHECK( os.str().find("unresolved function or predicate symbol")
 				!= std::string::npos );
 		}
+	}
+
+	// A call that no definition applies to has no meaning, so every route
+	// to a decision gives the error sat gives, before it decides anything:
+	// a spec with definitions of its own (as the Python binding passes
+	// one), a running spec's revision, the preferences of a spec. Through
+	// the LTL(ABA) pipeline they said instead that the LTL skeleton has no
+	// proposition for the call, so realizability could not be decided.
+	TEST_CASE("an undefined call is the user's error on every route") {
+		tau_api::reset_definitions();
+		const std::string defs = "rd_one(x:bv[8]) := x = 1. ";
+		const std::string ltl =
+			"G (i1[t]:bv[8] = 1 -> F rd_undefined(o1[t]:bv[8]))";
+		const std::string spec = defs + ltl + ".";
+		auto refused = [](auto&& res) {
+			INFO( printed(res.report()) );
+			CHECK( !res.has_value() );
+			CHECK( report_fails_only_with(res.report(), code::not_found) );
+			const std::string text = printed(res.report());
+			CHECK( text.find("unresolved function or predicate symbol: no "
+				"definition applies to it") != std::string::npos );
+			CHECK( text.find("rd_undefined(") != std::string::npos );
+		};
+		refused(tau_api::sat(spec));
+		refused(tau_api::unsat(spec));
+		refused(tau_api::valid(spec));
+		// a spec without a temporal operator: valid normalizes it
+		refused(tau_api::valid(defs
+			+ "rd_one(y:bv[8]) || rd_undefined(y:bv[8])."));
+		refused(tau_api::realizable(spec));
+		refused(tau_api::unrealizable(spec));
+		refused(tau_api::get_interpreter(spec));
+		// the call in the body of a definition the spec calls
+		refused(tau_api::realizable("rd_via(x:bv[8]) := rd_undefined(x). "
+			"G (i1[t]:bv[8] = 1 -> F rd_via(o1[t]:bv[8]))."));
+		preference_order po;
+		po.entries.push_back({ "o1", "{ 1 }:bv[8]" });
+		refused(tau_api::apply_preferences(spec, po));
+		auto i = tau_api::get_interpreter("always o1[t]:bv[8] = 0.");
+		INFO( printed(i.report()) );
+		REQUIRE( i.has_value() );
+		for (const std::string& revision : {
+			std::string("always rd_undefined(o1[t]:bv[8])"), ltl })
+		{
+			CAPTURE( revision );
+			refused(tau_api::can_extend(i.value(), revision));
+			refused(tau_api::update(i.value(), revision));
+		}
+		// a call of a definition still decides
+		auto defined = tau_api::sat(defs + "always rd_one(o1[t]:bv[8]).");
+		INFO( printed(defined.report()) );
+		REQUIRE( defined.has_value() );
+		CHECK( defined.value() );
 	}
 }

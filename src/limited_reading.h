@@ -36,8 +36,20 @@ namespace idni::tau_lang {
  * @brief A read-only buffer over a text that ends the text at the character
  * the parser takes when @p due answers true.
  *
- * The parser asks a stream for its position (seekoff by 0 from the current
- * one) before each character it takes, which is where @p due is asked.
+ * The parser reads a stream in two ways. It reads the text in order, asking
+ * for its position (seekoff by 0 from the current one) before each
+ * character it takes, which is where @p due is asked, and looking at the
+ * next one (sgetc). And it reads back characters it has passed, a few at a
+ * time, by a seek to their position (seekpos) and the reading of each in
+ * turn (sbumpc): the name of a type it declares, the character at an
+ * earlier set, the text of a node. Such a reading back must leave the
+ * position of the reading in order where it was, as reading back the
+ * parser's own copy of a text does, or the parser goes on reading from the
+ * place it read back. The buffer therefore keeps both positions itself and
+ * serves every character through underflow and uflow: a seekpos starts a
+ * reading back, and the next seekoff or sgetc, which only the reading in
+ * order asks, ends it.
+ *
  * After the cut every position past it reads as the end of the text, so
  * the parser's tree, built from the characters it read, reads the same
  * text it parsed.
@@ -45,12 +57,12 @@ namespace idni::tau_lang {
 class limited_reading_buf : public std::streambuf {
 public:
 	limited_reading_buf(const std::string& text, std::function<bool()> due)
-		: due_(std::move(due))
+		: due_(std::move(due)), text_(text.data()),
+		  end_(static_cast<off_type>(text.size()))
 	{
-		// the parser only reads: the get area is the text itself
-		char* b = const_cast<char*>(text.data());
-		setg(b, b, b + text.size());
-		end_ = static_cast<off_type>(text.size());
+		// no get area: each character comes through underflow or uflow,
+		// which know which of the two readings asks for it
+		setg(nullptr, nullptr, nullptr);
 	}
 	/// Whether the text was cut short.
 	bool stopped() const { return stopped_; }
@@ -60,31 +72,56 @@ protected:
 		std::ios_base::openmode which) override
 	{
 		if (!(which & std::ios_base::in)) return pos_type(off_type(-1));
-		const off_type here = gptr() - eback();
+		// only the reading in order asks for its position
+		back_.reset();
 		if (dir == std::ios_base::cur && off == 0 && !stopped_
-			&& here < end_ && due_())
+			&& here_ < end_ && due_())
 		{
-			// the character at here is the parser's last one
+			// the character at here_ is the parser's last one
 			stopped_ = true;
-			end_ = here + 1;
-			setg(eback(), gptr(), eback() + end_);
+			end_ = here_ + 1;
 		}
 		const off_type to = dir == std::ios_base::beg ? off
-			: dir == std::ios_base::cur ? here + off : end_ + off;
-		return seekpos(pos_type(to), which);
+			: dir == std::ios_base::cur ? here_ + off : end_ + off;
+		if (to < 0 || to > end_) return pos_type(off_type(-1));
+		here_ = to;
+		return pos_type(to);
 	}
 	pos_type seekpos(pos_type to, std::ios_base::openmode which) override {
 		const off_type p = to;
-		if (!(which & std::ios_base::in) || p < 0 || p > end_)
+		if (!(which & std::ios_base::in) || p < 0)
 			return pos_type(off_type(-1));
-		setg(eback(), eback() + p, eback() + end_);
-		return to;
+		// a reading back from p, which leaves here_ where it is; past
+		// the end it reads the end of the text
+		back_ = p;
+		return p > end_ ? pos_type(off_type(-1)) : to;
 	}
-	int_type underflow() override { return traits_type::eof(); }
+	// the next character of the reading in order, which sgetc asks for
+	int_type underflow() override {
+		back_.reset();
+		return at(here_);
+	}
+	// the next character of the reading under way, taken
+	int_type uflow() override {
+		off_type& p = back_ ? *back_ : here_;
+		const int_type c = at(p);
+		if (!traits_type::eq_int_type(c, traits_type::eof())) ++p;
+		return c;
+	}
 
 private:
+	int_type at(off_type p) const {
+		return p < end_ ? traits_type::to_int_type(text_[p])
+			: traits_type::eof();
+	}
+
 	std::function<bool()> due_;
-	off_type end_ = 0;
+	const char* text_;
+	off_type end_;
+	// the position of the reading in order
+	off_type here_ = 0;
+	// the position of a reading back under way, if one is
+	std::optional<off_type> back_;
 	bool stopped_ = false;
 };
 
@@ -100,7 +137,8 @@ public:
 		std::function<bool()> due = {}) : text_(text)
 	{
 		if (!due) return;
-		buf_.emplace(text_, std::move(due));
+		due_ = std::move(due);
+		buf_.emplace(text_, due_);
 		stream_.emplace(&*buf_);
 	}
 	limited_reading(const limited_reading&) = delete;
@@ -115,9 +153,20 @@ public:
 	}
 	/// Whether the parse stopped reading before the end of the text.
 	bool stopped() const { return buf_ && buf_->stopped(); }
+	/// The text this reading serves.
+	const std::string& text() const { return text_; }
+	/// Reads the text again from its start, for another parse of it. The
+	/// result of an earlier parse must not be read after this.
+	void restart() {
+		if (!buf_) return;
+		stream_.reset();
+		buf_.emplace(text_, due_);
+		stream_.emplace(&*buf_);
+	}
 
 private:
 	const std::string& text_;
+	std::function<bool()> due_;
 	std::optional<limited_reading_buf> buf_;
 	std::optional<std::istream> stream_;
 };
@@ -129,6 +178,27 @@ inline std::function<bool()> deadline_due(
 {
 	if (!deadline) return {};
 	return [d = *deadline] { return std::chrono::steady_clock::now() >= d; };
+}
+
+/// Convert and type the parsed REPL line under the deadline that began
+/// before parsing. A limit here rejects the whole line, just as a limit
+/// during parsing does. The caller restores the session on either error.
+template <typename F>
+std::invoke_result_t<F> within_reading_deadline(
+	std::optional<limits_state::clock::time_point> deadline,
+	limit_kind& stopped, F&& f)
+{
+	stopped = limit_kind::none;
+	if (!deadline && !limits().depth) return f();
+	limits_scope reading(deadline.value_or(limits_state::clock::time_point::max()));
+	auto result = within_limits([&] {
+		check_limits();
+		auto value = f();
+		check_limits();
+		return value;
+	});
+	stopped = limits_scope::reached();
+	return result;
 }
 
 /// What a parse in a command asks at each character (limits_due) when a

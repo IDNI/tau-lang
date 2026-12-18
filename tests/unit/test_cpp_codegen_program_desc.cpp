@@ -127,6 +127,75 @@ std::string fake_sdk(const std::string& tag, const std::string& body) {
 #ifndef __EMSCRIPTEN__
 TEST_SUITE("run_compile_script") {
 
+	TEST_CASE("a native compile uses its own SDK even beside a cross SDK") {
+		namespace fs = std::filesystem;
+		const fs::path root = cg_tmp("_tau_installed_boxes");
+		const auto bin = root / "bin";
+		fs::create_directories(bin);
+		const std::string own(tau_build_platform);
+		const auto other = own == "release-arm64" ? "release" : "release-arm64";
+		auto make_box = [](const fs::path& dir) {
+			fs::create_directories(dir);
+			std::ofstream(dir / "TauConfig.cmake") << "# SDK";
+		};
+		const auto cross = root / "lib" / "tau" / "sdk" / other
+			/ "lib" / "cmake" / "Tau";
+		const auto native = root / "lib64" / "tau" / "sdk" / own
+			/ "lib" / "cmake" / "Tau";
+		make_box(cross);
+		CHECK(compile_detail::find_sdk_box(bin, "").empty());
+		make_box(native);
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == native);
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, other)) == cross);
+	}
+
+	TEST_CASE("a flat SDK identifies its platform with its marker") {
+		namespace fs = std::filesystem;
+		const fs::path bin = cg_tmp("_tau_flat_box");
+		const auto box = bin / "cmake" / "Tau";
+		fs::create_directories(box / "cmake");
+		std::ofstream(box / "TauConfig.cmake") << "# SDK";
+		CHECK(compile_detail::find_sdk_box(bin, "").empty());
+		std::ofstream(box / "cmake" / "tau-this-platform.txt")
+			<< tau_build_platform << "\n";
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == box);
+	}
+
+	TEST_CASE("installed boxes of one platform are taken in a fixed order") {
+		namespace fs = std::filesystem;
+		const fs::path root = cg_tmp("_tau_box_order");
+		const auto bin = root / "bin";
+		fs::create_directories(bin);
+		const std::string own(tau_build_platform);
+		auto make_box = [&](const fs::path& lib_dir) {
+			const auto dir = lib_dir / "tau" / "sdk" / own / "lib"
+				/ "cmake" / "Tau";
+			fs::create_directories(dir);
+			std::ofstream(dir / "TauConfig.cmake") << "# SDK";
+			return dir;
+		};
+		// Multiarch dirs in lexical order, whatever order they were made in.
+		make_box(root / "lib" / "z-linux-gnu");
+		const auto a = make_box(root / "lib" / "a-linux-gnu");
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == a);
+		// lib64 before any multiarch dir, lib before lib64.
+		const auto lib64 = make_box(root / "lib64");
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == lib64);
+		const auto lib = make_box(root / "lib");
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == lib);
+	}
+
+	TEST_CASE("a build tree keeps its own SDK after its folder is renamed") {
+		namespace fs = std::filesystem;
+		const fs::path bin = cg_tmp("_tau_renamed_tree") + "/not-the-build-name";
+		const auto sdk = bin / "sdk";
+		fs::create_directories(sdk);
+		std::ofstream(sdk / "TauConfig.cmake") << "# SDK";
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == sdk);
+		// A named platform still needs that platform's box.
+		CHECK(compile_detail::find_sdk_box(bin, "release-arm64").empty());
+	}
+
 	TEST_CASE("a native build returns the program path") {
 		const std::string sdk = fake_sdk("native",
 			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
@@ -153,20 +222,116 @@ TEST_SUITE("run_compile_script") {
 		CHECK(!std::filesystem::exists(out));
 	}
 
-	TEST_CASE("the build timeout stops a build that runs too long") {
+	// The Emscripten loader names the module it was linked with, program.wasm,
+	// so a pair installed under another name must be pointed at its module.
+	TEST_CASE("an installed wasm loader names the module beside it") {
+		const std::string sdk = fake_sdk("wasm_name",
+			"file(WRITE \"${TAU_OUTPUT}.js\" "
+			"\"var f = locateFile('program.wasm');\")\n"
+			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"wasm\")\n");
+		const std::string out = cg_tmp("_tau_fake_wasm_sim");
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "release-wasm", {}, sdk, false);
+		REQUIRE(r.has_value());
+		std::ifstream in(out + ".js");
+		std::string loader((std::istreambuf_iterator<char>(in)),
+			std::istreambuf_iterator<char>());
+		const auto base = std::filesystem::path(out).filename().string();
+		CHECK(loader == "var f = locateFile('" + base + ".wasm');");
+		CHECK(compile_detail::retarget_wasm_loader("\"program.wasm\"",
+			"a'b") == "\"a\\'b.wasm\"");
+		CHECK(compile_detail::retarget_wasm_loader("program.wasm", "program")
+			== "program.wasm");
+	}
+
+	TEST_CASE("a failed compile leaves unrelated temporary names alone") {
+		const auto sdk = fake_sdk("reserved",
+			"file(WRITE \"${TAU_OUTPUT}\" \"partial\")\n"
+			"message(FATAL_ERROR \"expected failure\")\n");
+		const auto out = cg_tmp("_tau_reserved");
+		const std::vector<std::string> names = { out, out + ".tau-build",
+			out + ".tau-build.js", out + ".tau-build.wasm",
+			out + ".tau-build.0.js" };
+		for (const auto& name : names) std::ofstream(name) << "keep";
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "", {}, sdk, true);
+		CHECK(r.has_error());
+		for (const auto& name : names) {
+			CAPTURE(name);
+			std::string value;
+			std::ifstream(name) >> value;
+			CHECK(value == "keep");
+		}
+		CHECK_FALSE(std::filesystem::exists(out + ".tau-build.0"));
+		CHECK_FALSE(std::filesystem::exists(out + ".tau-build.1"));
+	}
+
+	TEST_CASE("a compile never replaces a directory with a program") {
+		const auto sdk = fake_sdk("directory",
+			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
+		const auto out = cg_tmp("_tau_keep_dir");
+		REQUIRE(std::filesystem::create_directory(out));
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "", {}, sdk, true);
+		CHECK(r.has_error());
+		CHECK(std::filesystem::is_directory(out));
+	}
+
+	TEST_CASE("a wasm pair whose module cannot be installed leaves the old loader") {
+		const auto sdk = fake_sdk("restore",
+			"file(WRITE \"${TAU_OUTPUT}.js\" \"new\")\n"
+			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"module\")\n");
+		const auto out = cg_tmp("_tau_restore_pair");
+		std::ofstream(out + ".js") << "old";
+		REQUIRE(std::filesystem::create_directory(out + ".wasm"));
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "release-wasm", {}, sdk, false);
+		CHECK(r.has_error());
+		std::string value;
+		std::ifstream(out + ".js") >> value;
+		CHECK(value == "old");
+		CHECK(std::filesystem::is_directory(out + ".wasm"));
+	}
+
+	// The retired option compile-build-timeout used to end a build after its
+	// count of seconds, whatever limits the user had set; now it has no
+	// effect, so a build that takes longer than it still finishes.
+	TEST_CASE("the retired build timeout does not stop a build") {
+		const std::string sdk = fake_sdk("slow_ok",
+			"execute_process(COMMAND \"${CMAKE_COMMAND}\" -E sleep 3)\n"
+			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
+		const std::string out = cg_tmp("_tau_fake_slow_ok_prog");
+		const size_t saved = compile_build_timeout;
+		api<node_t>::set_compile_build_timeout(1);
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "", {}, sdk, true);
+		compile_build_timeout = saved;
+		REQUIRE(r.has_value());
+		CHECK(r.value() == out);
+		CHECK(std::filesystem::exists(out));
+	}
+
+	// The limits of the command are the only bound of a build: past the
+	// time limit it is ended and the command reaches its limit.
+	TEST_CASE("the time limit of the command stops a build that runs too long") {
 		const std::string sdk = fake_sdk("slow",
 			"execute_process(COMMAND \"${CMAKE_COMMAND}\" -E sleep 60)\n"
 			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
 		const std::string out = cg_tmp("_tau_fake_slow_prog");
-		const size_t saved = compile_build_timeout;
-		api<node_t>::set_compile_build_timeout(1);
+		const size_t saved_limit = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
 		const auto start = std::chrono::steady_clock::now();
-		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+		{
+			limits_scope command;
+			try {
+				compile_detail::run_compile_script(sdk,
+					sdk + "/artifact", out, "", "", {}, sdk, true);
+			} catch (const limit_reached& e) { reached = e.kind; }
+		}
 		const auto took = std::chrono::steady_clock::now() - start;
-		compile_build_timeout = saved;
-		CHECK(!r.has_value());
-		CHECK(report_has_attr(r.report(), idni::tau_lang::label::timeout));
+		time_limit_param = saved_limit;
+		CHECK(reached == limit_kind::time);
 		CHECK(took < std::chrono::seconds(30));
 		CHECK(!std::filesystem::exists(out));
 	}
@@ -187,6 +352,26 @@ TEST_SUITE("run_compile_script") {
 #endif
 
 TEST_SUITE("cpp_codegen_program_desc") {
+
+	TEST_CASE("generated_under_options leaves out the compile's budgets and "
+		"strategy export but keeps a program option") {
+		option_text_guard time_limit("time-limit", "120");
+		option_text_guard memory_limit("memory-limit", "4096");
+		option_text_guard export_kind("ltl-export-strategy", "hoa");
+		option_text_guard export_file("ltl-export-strategy-file",
+			"strat.hoa");
+		option_text_guard kept("ltl-self-check-steps", "7");
+		const auto options = compile_detail::generated_under_options();
+		auto has_name = [&](const std::string& name) {
+			return std::ranges::any_of(options,
+				[&](const auto& o) { return o.first == name; });
+		};
+		CHECK_FALSE(has_name("time-limit"));
+		CHECK_FALSE(has_name("memory-limit"));
+		CHECK_FALSE(has_name("ltl-export-strategy"));
+		CHECK_FALSE(has_name("ltl-export-strategy-file"));
+		CHECK(has_name("ltl-self-check-steps"));
+	}
 
 	TEST_CASE("the emitted CMakeLists links the SDK and names the target") {
 		const std::string cm = compile_detail::artifact_cmake_text("probe");
@@ -287,6 +472,43 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(s, "struct strategy"));
 		// No PWR surface requested.
 		CHECK_FALSE(has(s, "void revise("));
+	}
+
+	TEST_CASE("emit_program: a field name that cannot be a struct member is refused") {
+		// The same echo automaton with its output prop renamed: every name
+		// below used to be written into `struct outputs` as it stood.
+		auto emit_with = [](const std::string& in, const std::string& out) {
+			auto a = echo_spec();
+			a.aps = {in, out};
+			auto d = build_program_desc_prop(a, {in}, {out}, "names_dd")
+				.value();
+			std::ostringstream os;
+			return emit_program(d, os);
+		};
+		// control: an ordinary name still emits
+		CHECK(emit_with("in_sig", "out_sig").has_value());
+		// outputs always ends with `bool ok`
+		auto ok = emit_with("in_sig", "ok");
+		CHECK_FALSE(ok.has_value());
+		CHECK(report_has_code(ok.report(), code::invalid_argument));
+		// an input called ok is its own struct's member and stays fine
+		CHECK(emit_with("ok", "out_sig").has_value());
+		// C++ keywords and alternative operator tokens
+		for (const char* kw : {"new", "class", "int", "default", "or"}) {
+			CHECK_FALSE(emit_with("in_sig", kw).has_value());
+			CHECK_FALSE(emit_with(kw, "out_sig").has_value());
+		}
+		// two props that sanitize alike would merge into one member
+		auto two_outputs = [](const std::string& x, const std::string& y) {
+			auto a = echo_spec();
+			a.aps = {"in_sig", x, y};
+			auto d = build_program_desc_prop(
+				a, {"in_sig"}, {x, y}, "names_dd").value();
+			std::ostringstream os;
+			return emit_program(d, os);
+		};
+		CHECK_FALSE(two_outputs("a-b", "a_b").has_value());
+		CHECK(two_outputs("a-b", "a_c").has_value());
 	}
 
 	TEST_CASE("emit_program: echo spec compiles and runs (self-contained)"
@@ -398,7 +620,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		}
 	}
 
-	TEST_CASE("build_program_desc: atoms over earlier outputs without a Mealy view are refused") {
+	TEST_CASE("build_program_desc: atoms over earlier outputs get a Mealy view whatever the retired bound") {
 		tref fm = parse_like_compile_spec(
 			"always o2[t]:bv[1] = o1[t-1]:bv[1] "
 			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0.");
@@ -406,18 +628,16 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		auto sol = solve_ltl_aba<node_t>(fm);
 		REQUIRE(sol.has_value());
 		REQUIRE(sol.value());
-		// no view within a bound of 0 states
+		// the retired option is 0 and has no effect: the codes-only game
+		// builds the view all the same
 		const size_t saved = data_game_mealy_max_states;
 		data_game_mealy_max_states = 0;
-		auto d = build_program_desc<node_t>(*sol.value(), "refused_earlier");
+		auto d = build_program_desc<node_t>(*sol.value(), "view_earlier");
 		auto played = playable_table_solution<node_t>(*sol.value());
 		data_game_mealy_max_states = saved;
-		CHECK_FALSE(d.has_value());
-		std::ostringstream oss;
-		d.print(oss);
-		CHECK(has(oss.str(), "makes a claim the outputs of a step cannot always meet"));
-		CHECK(has(oss.str(), "no Mealy view"));
-		CHECK_FALSE(played.has_value());
+		REQUIRE(d.has_value());
+		CHECK(d->data_game);
+		CHECK(played.has_value());
 	}
 
 	TEST_CASE("playable_table_solution: atoms over outputs of their own step keep the strategy") {
@@ -445,26 +665,26 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		return os.str();
 	}
 
-	TEST_CASE("compile_spec: a data game strategy without a Mealy view is played as run plays it") {
-		// no view within a bound of 0 states, as for a game decided over
-		// formulas
+	TEST_CASE("compile_spec: a data game strategy is carried as a table whatever the retired bound") {
+		// the retired option is 0 and has no effect: the codes-only game
+		// builds the view, as it does by default
 		const size_t saved = data_game_mealy_max_states;
 		data_game_mealy_max_states = 0;
 		const std::string m = emitted_main(
-			"(sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) "
-			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
-			"|| i1[t-1]:bv[1] = 1)))", "dg_no_view");
+			"(sometimes (o2[t+1]:bv[1] = i2[t]:bv[1])) "
+			"&& (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] "
+			"|| i1[t]:bv[1] = 1)))", "dg_no_view");
 		data_game_mealy_max_states = saved;
-		CHECK(has(m, "api<node_t>::get_interpreter"));
-		CHECK_FALSE(has(m, "table_step_provider<node_t>>("));
+		CHECK(has(m, "table_step_provider<node_t>::from_start"));
+		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
 	}
 
 	TEST_CASE("compile_spec: a spec run solves step by step is solved step by step") {
 		// run executes it by the safety pipeline, with no strategy; the
 		// abstraction's strategy chose o1[0] = 1 and broke the spec
 		const std::string m = emitted_main(
-			"always o2[t]:bv[1] = o1[t-1]:bv[1] "
-			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0",
+			"always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] "
+			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0))",
 			"safety_pipeline");
 		CHECK(has(m, "api<node_t>::get_interpreter"));
 		CHECK_FALSE(has(m, "codegen::strategy strat;"));
@@ -472,9 +692,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	TEST_CASE("compile_spec: the data game's Mealy view is carried as a table") {
 		const std::string m = emitted_main(
-			"(sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) "
-			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
-			"|| i1[t-1]:bv[1] = 1)))", "dg_view");
+			"(sometimes (o2[t+1]:bv[1] = i2[t]:bv[1])) "
+			"&& (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] "
+			"|| i1[t]:bv[1] = 1)))", "dg_view");
 		CHECK(has(m, "table_step_provider<node_t>::from_start"));
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
 	}
@@ -494,8 +714,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// value among the last ones and the constants.
 	TEST_CASE("compile_spec: the data game's Mealy view on order types is carried as a table") {
 		const std::string m = emitted_main(
-			"((i1[t-1]:qlt <= i1[t]:qlt && i1[t-1]:qlt > o1[t-1]:qlt)) "
-			"U ((o1[t]:qlt != i1[t]:qlt && o1[t-1]:qlt != i1[t-1]:qlt))",
+			"((i1[t]:qlt <= i1[t+1]:qlt && i1[t]:qlt > o1[t]:qlt)) "
+			"U ((o1[t+1]:qlt != i1[t+1]:qlt && o1[t]:qlt != i1[t]:qlt))",
 			"dg_view_order");
 		CHECK(has(m, "table_step_provider<node_t>::from_start"));
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
@@ -506,8 +726,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// from that lookback, as run does.
 	TEST_CASE("compile_spec: a table starts from the lookback of its strategy") {
 		const std::string m = emitted_main(
-			"(G (o2[t]:tau = 1 && o1[t-2]:tau = o1[t-2]:tau)) "
-			"&& (F (o2[t-1]:tau = 0))", "warm_up_lookback");
+			"(G ([t > 1] -> (o2[t]:tau = 1 && o1[t-2]:tau = o1[t-2]:tau))) "
+			"&& (F ([t > 0] && o2[t-1]:tau = 0))", "warm_up_lookback");
 		REQUIRE(has(m, "table_step_provider<node_t>::from_start"));
 		CHECK(has(m, "std::move(provider), 2, "));
 	}
@@ -528,8 +748,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	TEST_CASE("compile_spec: a table reads and writes a tuple-typed stream as one") {
 		const std::string m = emitted_main(
 			"type Point = {a: bv[1], b: bv[1]}. i:Point := in console. "
-			"o:Point := out console. (sometimes (o[t].a = i[t-1].a)) "
-			"&& (sometimes ((i[t-1].b = i[t].b || i[t-1].b = 1)))",
+			"o:Point := out console. (sometimes ([t > 0] && o[t].a = i[t-1].a)) "
+			"&& (sometimes ([t > 0] && (i[t-1].b = i[t].b || i[t-1].b = 1)))",
 			"tuple_streams");
 		REQUIRE(has(m, "codegen::strategy strat;"));
 		CHECK(has(m, "l.root_name_sid = dict(\"i\");"));
@@ -868,7 +1088,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			CHECK(d->edges[s][0].dst == s + 1);
 		}
 		REQUIRE(d->edges[3].size() == 1);
-		CHECK(d->edges[3][0].witness_ctors.empty());
+		// After the last position the edge names no o atom; the output still gets
+		// a defined value (its zero), so every edge assigns every witness output.
+		CHECK(d->edges[3][0].witness_ctors.size() == 1);
 		CHECK(d->edges[3][0].dst == 3);
 	}
 
@@ -996,7 +1218,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			return vals[3];
 		};
 
-		std::string interp_1 = interpret_branch("1");  // i[1] == 1
+		// a bare 1 is all ones: the number one is given braced, and the
+		// run writes it braced
+		std::string interp_1 = interpret_branch("{1}");  // i[1] == 1
 		std::string interp_2 = interpret_branch("2");  // i[1] != 1
 		MESSAGE("interpreter o[3] when i[1]=1: ", interp_1);
 		MESSAGE("interpreter o[3] when i[1]!=1: ", interp_2);
@@ -1047,8 +1271,16 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		REQUIRE(edge_2->witness_ctors.size() == 1);
 		CHECK(edge_1->witness_ctors[0].first == "o");
 		CHECK(edge_2->witness_ctors[0].first == "o");
-		CHECK(has(edge_1->witness_ctors[0].second, "\"" + interp_1 + "\""));
-		CHECK(has(edge_2->witness_ctors[0].second, "\"" + interp_2 + "\""));
+		// the witness spells the number without the braces of a run value
+		auto number = [](std::string v) {
+			std::erase_if(v, [](char c) {
+				return c == '{' || c == '}' || c == ' '; });
+			return v;
+		};
+		CHECK(has(edge_1->witness_ctors[0].second,
+			"\"" + number(interp_1) + "\""));
+		CHECK(has(edge_2->witness_ctors[0].second,
+			"\"" + number(interp_2) + "\""));
 	}
 #endif // TAU_PACK_HAS_BA_BV
 
@@ -1089,7 +1321,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// ground-equality consistency fast path.
 
 	TEST_CASE("hello_world.tau: positional bv chain, one witness per prefix "
-	          "edge in order, silent final self-loop, baked bounds") {
+	          "edge in order, final self-loop assigns the zero, baked bounds") {
 		std::string src = read_codegen_spec("hello_world.tau");
 		REQUIRE_FALSE(src.empty());
 		tref fm = parse_like_compile_spec(src);
@@ -1116,7 +1348,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		MESSAGE("hello_world automaton state count: ", d->num_states);
 		// 12 positions -> 13 states (positions+2), matching the N+1-states
 		// pattern verified at N=3 in commit 0d6bc1f5: one prefix-transition
-		// edge per position plus the trailing silent self-loop state.
+		// edge per position plus the trailing self-loop state.
 		CHECK(d->num_states == 13);
 		REQUIRE(d->edges.size() == (size_t)d->num_states);
 
@@ -1134,7 +1366,13 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		}
 		size_t final_state = d->num_states - 1;
 		REQUIRE(d->edges[final_state].size() == 1);
-		CHECK(d->edges[final_state][0].witness_ctors.empty());
+		// After the last position the edge names no o atom; the output still
+		// gets a defined value (its zero), so every edge assigns every
+		// witness output (0a55471fb).
+		REQUIRE(d->edges[final_state][0].witness_ctors.size() == 1);
+		CHECK(d->edges[final_state][0].witness_ctors[0].first == "o");
+		CHECK(has(d->edges[final_state][0].witness_ctors[0].second,
+			std::string("\"0\"")));
 		CHECK(d->edges[final_state][0].dst == final_state);
 	}
 
@@ -1725,6 +1963,65 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			CHECK(s.bind == stream_desc::binding::console);
 		for (auto& s : d->output_streams)
 			CHECK(s.bind == stream_desc::binding::console);
+	}
+
+	// ── the machine a program plays when `run` builds none ────────────────
+
+	// A program-set expression is played as its compiled specification, as
+	// `run` plays it. Before, the game that decides the spec gave no machine
+	// for one ("not of a program-set expression"), so gen built no program.
+	TEST_CASE("verdict_machine: a program-set expression plays its compiled spec"
+		* doctest::skip(!ltlsynt_available())) {
+		compile_detail::scoped_clean_definitions<node_t> clean_defs;
+		tref fm = parse_like_compile_spec(
+			"{ { (always o1[t]:bv[1] = i1[t]:bv[1]) "
+			"&& (sometimes o2[t]:bv[1] = 1) }:tau }.");
+		REQUIRE(fm != nullptr);
+		REQUIRE(tau::get(fm).is(tau::bf));
+		tref played = nullptr;
+		auto m = compile_detail::verdict_machine<node_t>(fm, &played);
+		REQUIRE_MESSAGE(m.has_value(), report_text_of(m));
+		// the program prints the streams of the compiled spec
+		REQUIRE(played != nullptr);
+		auto outs = compile_detail::spec_outputs<node_t>(played);
+		CHECK(std::ranges::any_of(outs,
+			[](const auto& o) { return o.first == "o1"; }));
+		CHECK(std::ranges::any_of(outs,
+			[](const auto& o) { return o.first == "o2"; }));
+	}
+
+	// The uninterpreted constants take the values `run` chooses before its
+	// first step, and the table plays the spec with them in it. Before, the
+	// game gave no machine for a spec that reads one.
+	TEST_CASE("verdict_machine: uninterpreted constants are fixed before the table is built"
+		* doctest::skip(!ltlsynt_available())) {
+		compile_detail::scoped_clean_definitions<node_t> clean_defs;
+		tref fm = parse_like_compile_spec(
+			"(always o1[t]:bv[8] = <:c>:bv[8]) "
+			"&& (sometimes o2[t]:bv[1] = 1).");
+		REQUIRE(fm != nullptr);
+		REQUIRE(tau::get(fm).find_top(is_uconst<node_t>) != nullptr);
+		tref played = nullptr;
+		auto m = compile_detail::verdict_machine<node_t>(fm, &played);
+		REQUIRE_MESSAGE(m.has_value(), report_text_of(m));
+		// no atom of the table reads the constant
+		for (const auto& [atom, prop] : m.value().atoms)
+			CHECK(tau::get(atom).find_top(is_uconst<node_t>) == nullptr);
+		// the streams are those of the spec as written
+		REQUIRE(played != nullptr);
+		CHECK(tau::get(played).find_top(is_uconst<node_t>) != nullptr);
+	}
+
+	// CONTROL: a spec with neither gets its machine, before and after.
+	TEST_CASE("verdict_machine: an LTL spec without constants keeps its machine"
+		* doctest::skip(!ltlsynt_available())) {
+		compile_detail::scoped_clean_definitions<node_t> clean_defs;
+		tref fm = parse_like_compile_spec(
+			"(always o1[t]:bv[1] = i1[t]:bv[1]) "
+			"&& (sometimes o2[t]:bv[1] = 1).");
+		REQUIRE(fm != nullptr);
+		auto m = compile_detail::verdict_machine<node_t>(fm);
+		CHECK_MESSAGE(m.has_value(), report_text_of(m));
 	}
 }
 

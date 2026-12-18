@@ -750,8 +750,9 @@ TEST_SUITE("CTL* semantics - semantic negation") {
 			== std::optional<bool>(false));
 	}
 
-	TEST_CASE("[CTLS-SEM-03] --(o1=1) is T: -(o1=1) is F, and F is unrealizable") {
-		CHECK(ctl_sat("--(o1[t] = 1).") == std::optional<bool>(true));
+	TEST_CASE("[CTLS-SEM-03] --(always o1=1) is T: -(always o1=1) is F, and F "
+		"is unrealizable") {
+		CHECK(ctl_sat("--(always o1[t] = 1).") == std::optional<bool>(true));
 	}
 
 	TEST_CASE("[CTLS-SEM-04] -T is UNREALIZABLE (folded to F)") {
@@ -781,7 +782,8 @@ TEST_SUITE("CTL* semantics - semantic negation") {
 	// folds like a top-level `-`.
 	TEST_CASE("[CTLS-SEM-08] -φ under G / A / F folds") {
 		CHECK(ctl_sat("G (-(F i1[t] = 1)).") == std::optional<bool>(true));
-		CHECK(ctl_sat("G (-(o1[t] = i1[t])).") == std::optional<bool>(false));
+		CHECK(ctl_sat("G (-(always o1[t] = i1[t])).")
+			== std::optional<bool>(false));
 		CHECK(ctl_sat("A (-(F o1[t] = 1)).") == std::optional<bool>(false));
 		CHECK(ctl_sat("(G (o2[t] = 1)) && (F (-(F i1[t] = 1))).")
 			== std::optional<bool>(true));
@@ -791,7 +793,8 @@ TEST_SUITE("CTL* semantics - semantic negation") {
 	// precedes is warm-up and the verdict does not depend on the history:
 	// a ψ with lookback or a fixed-time atom folds like any other.
 	TEST_CASE("[CTLS-SEM-09] -φ reading the past folds from a fresh start") {
-		CHECK(ctl_sat("G (-(o1[t] = o1[t-1])).") == std::optional<bool>(false));
+		CHECK(ctl_sat("G (-(always o1[t] = o1[t-1])).")
+			== std::optional<bool>(false));
 		CHECK(ctl_sat("G (-(o1[0] = 1)).") == std::optional<bool>(false));
 		CHECK(ctl_sat("G (-(always o1[t] != o1[t-1])).")
 			== std::optional<bool>(false));

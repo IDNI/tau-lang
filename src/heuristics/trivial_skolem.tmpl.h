@@ -1,5 +1,9 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <limits>
+#include <unordered_map>
+#include <unordered_set>
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "trivial_skolem"
 
@@ -139,6 +143,47 @@ bool trivial_skolem_invert_term(tref side, tref other, tref var, tref& result) {
 	return false;
 }
 
+namespace trivial_skolem_detail {
+
+// Whether @p t holds a node equal to a member of @p vars, in one walk of
+// @p t: asked member by member with contains, a pass over many variables
+// cost their number for every clause it looked at.
+template <NodeType node>
+bool mentions_any(tref t, const subtree_set<node>& vars) {
+	if (vars.empty()) return false;
+	bool found = false;
+	auto visit = [&](tref n) {
+		if (vars.contains(n)) return found = true, false;
+		return true;
+	};
+	pre_order<node>(t).search_unique(visit);
+	return found;
+}
+
+// trivial_skolem_invertible_clause, with the variables a witness may not
+// mention given as a set.
+template <NodeType node>
+bool invertible_clause(tref clause, tref var, const subtree_set<node>& vars,
+	tref& witness)
+{
+	using tau = tree<node>;
+	const tau& c0 = tau::get(clause)[0];
+	if (!c0.is(tau::bf_eq)) return false;
+	tref l = c0.first(), r = c0.second();
+	bool l_has = contains<node>(l, var), r_has = contains<node>(r, var);
+	if (l_has == r_has) return false;
+	tref candidate;
+	bool ok = l_has
+		? trivial_skolem_invert_term<node>(l, r, var, candidate)
+		: trivial_skolem_invert_term<node>(r, l, var, candidate);
+	if (!ok) return false;
+	if (mentions_any<node>(candidate, vars)) return false;
+	witness = candidate;
+	return true;
+}
+
+} // namespace trivial_skolem_detail
+
 /**
  * @internal
  * @brief Checks whether @p clause (a wff-wrapped formula) is a `bf_eq` with
@@ -172,20 +217,8 @@ template <NodeType node>
 bool trivial_skolem_invertible_clause(tref clause, tref var,
 	const trefs& vars, tref& witness)
 {
-	using tau = tree<node>;
-	const tau& c0 = tau::get(clause)[0];
-	if (!c0.is(tau::bf_eq)) return false;
-	tref l = c0.first(), r = c0.second();
-	bool l_has = contains<node>(l, var), r_has = contains<node>(r, var);
-	if (l_has == r_has) return false;
-	tref candidate;
-	bool ok = l_has
-		? trivial_skolem_invert_term<node>(l, r, var, candidate)
-		: trivial_skolem_invert_term<node>(r, l, var, candidate);
-	if (!ok) return false;
-	for (tref v : vars) if (contains<node>(candidate, v)) return false;
-	witness = candidate;
-	return true;
+	return trivial_skolem_detail::invertible_clause<node>(clause, var,
+		subtree_set<node>(vars.begin(), vars.end()), witness);
 }
 
 /**
@@ -244,7 +277,8 @@ bool trivial_skolem_atom_boundary(tref n) {
  * @tparam node Tree node type.
  * @param fm Formula to scan.
  * @param var Variable to count occurrences of.
- * @return The number of syntactic occurrences of @p var in @p fm.
+ * @return The number of syntactic occurrences of @p var in @p fm,
+ * capped at the largest size_t.
  *
  * @par Example
  * @code{.cpp}
@@ -260,17 +294,38 @@ bool trivial_skolem_atom_boundary(tref n) {
  */
 template <NodeType node>
 size_t trivial_skolem_count_occurrences(tref fm, tref var) {
-	using cache_t = std::unordered_map<tref, size_t>;
-	cache_t memo;
-	std::function<size_t(tref)> count = [&](tref n) -> size_t {
-		if (auto it = memo.find(n); it != memo.end()) return it->second;
+	// An explicit stack, not recursion: the formula of a strategy check can
+	// be tens of thousands of levels deep, and a call per level overflowed
+	// the stack there (sat ended with SIGSEGV). A node is visited twice:
+	// first its children are pushed, then, with all of them counted, its
+	// own count is the sum. A shared subtree is counted once per path to
+	// it, as before; the memo only saves the work.
+	std::unordered_map<tref, size_t> memo;
+	std::vector<std::pair<tref, bool>> todo{ { fm, false } };
+	while (!todo.empty()) {
+		auto [n, expanded] = todo.back();
+		if (memo.contains(n)) { todo.pop_back(); continue; }
+		if (!expanded) {
+			todo.back().second = true;
+			for (tref child : tree<node>::get(n).children())
+				if (!memo.contains(child))
+					todo.emplace_back(child, false);
+			continue;
+		}
 		// as subtrees, see trivial_skolem_invert_term
 		size_t total = tree<node>::subtree_equals(n, var) ? 1 : 0;
-		for (tref child : tree<node>::get(n).children()) total += count(child);
+		// Shared subtrees can have exponentially many paths. Wrapping
+		// to one would allow elimination of a repeated variable.
+		constexpr auto limit = std::numeric_limits<size_t>::max();
+		for (tref child : tree<node>::get(n).children()) {
+			const size_t count = memo.at(child);
+			if (count > limit - total) { total = limit; break; }
+			total += count;
+		}
 		memo.emplace(n, total);
-		return total;
-	};
-	return count(fm);
+		todo.pop_back();
+	}
+	return memo.at(fm);
 }
 
 /** @internal @copydoc trivial_skolem_eliminate @endinternal */
@@ -282,12 +337,66 @@ tref trivial_skolem_eliminate(const trefs& vars, const trefs& bound,
 	trefs atoms = rewriter::select_all_until<node>(phi, is_atomic_fm<node>,
 		trivial_skolem_atom_boundary<node>);
 	subtree_map<node, tref> changes;
+	// The occurrences of every variable, counted in one pass over phi.
+	// trivial_skolem_count_occurrences walks the whole formula for a single
+	// variable, so asking it once per candidate costs candidates times the
+	// size of phi. The count is the same: the paths from the root to each
+	// node equal to a variable, summed (saturating, as there), taken parents
+	// before children so that every node is expanded once. The two must keep
+	// agreeing.
+	subtree_map<node, size_t> occurrences;
+	for (tref v : vars) occurrences.emplace(v, 0);
+	if (!vars.empty()) {
+		constexpr auto limit = std::numeric_limits<size_t>::max();
+		// The post-order of the DAG below phi, by an explicit stack for
+		// the depth reasons given at trivial_skolem_count_occurrences. A
+		// node is marked when it is expanded, not when it is pushed: only
+		// then does it finish after everything below it.
+		std::unordered_set<tref> seen;
+		std::vector<std::pair<tref, bool>> todo{ { phi, false } };
+		trefs post;
+		while (!todo.empty()) {
+			auto [n, expanded] = todo.back();
+			todo.pop_back();
+			if (expanded) { post.push_back(n); continue; }
+			if (!seen.insert(n).second) continue;
+			todo.emplace_back(n, true);
+			for (tref child : tau::get(n).children())
+				if (!seen.contains(child))
+					todo.emplace_back(child, false);
+		}
+		std::unordered_map<tref, size_t> paths{ { phi, 1 } };
+		for (auto it = post.rbegin(); it != post.rend(); ++it) {
+			const size_t reach = paths.at(*it);
+			if (auto o = occurrences.find(*it); o != occurrences.end())
+				o->second = reach > limit - o->second
+					? limit : o->second + reach;
+			for (tref child : tau::get(*it).children()) {
+				size_t& into = paths.try_emplace(child, 0).first->second;
+				into = reach > limit - into ? limit : into + reach;
+			}
+		}
+	}
+	// The first eligible atom each variable occurs in, found in one walk
+	// of the atoms, and the variables a witness may not mention as a set:
+	// asked with contains for each variable, atom by atom and member of
+	// bound by member, both cost the number of variables times the size
+	// of phi, and a cache entry for each pair.
+	subtree_map<node, size_t> first_atom;
+	if (!vars.empty()) for (size_t i = 0; i < atoms.size(); ++i) {
+		auto visit = [&](tref n) {
+			if (occurrences.contains(n)) first_atom.emplace(n, i);
+			return true;
+		};
+		pre_order<node>(atoms[i]).search_unique(visit);
+	}
+	const subtree_set<node> bound_set(bound.begin(), bound.end());
 	for (tref v : vars) {
 		// A variable occurring more than once anywhere in phi (whether in
 		// another eligible atom or hidden behind a boundary) can't be
 		// eliminated: dropping its quantifier would leave the other
 		// occurrence(s) dangling free.
-		if (trivial_skolem_count_occurrences<node>(phi, v) != 1) {
+		if (occurrences.at(v) != 1) {
 			kept.push_back(v);
 			continue;
 		}
@@ -300,14 +409,12 @@ tref trivial_skolem_eliminate(const trefs& vars, const trefs& bound,
 			kept.push_back(v);
 			continue;
 		}
-		size_t occurrence = atoms.size();
-		for (size_t i = 0; i < atoms.size(); ++i)
-			if (contains<node>(atoms[i], v)) { occurrence = i; break; }
+		const auto occurrence = first_atom.find(v);
 		tref witness;
-		if (occurrence != atoms.size()
-				&& trivial_skolem_invertible_clause<node>(
-					atoms[occurrence], v, bound, witness))
-			changes.emplace(atoms[occurrence], tau::_T());
+		if (occurrence != first_atom.end()
+				&& trivial_skolem_detail::invertible_clause<node>(
+					atoms[occurrence->second], v, bound_set, witness))
+			changes.emplace(atoms[occurrence->second], tau::_T());
 		else kept.push_back(v);
 	}
 	if (!changes.empty())

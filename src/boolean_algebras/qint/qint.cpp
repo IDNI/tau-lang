@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "qint.h"
+#include "global_limits.h"
 #include "boolean_algebras/exact_rational.h"
 
 namespace idni::tau_lang {
@@ -293,16 +294,29 @@ result<qint> qint_eval_parse_tree(
 	}
 
 	case type::qint_union: {
-		// qint_union children = [interval, qint]
+		// qint_union children = [interval, ..., interval, qint_last]: the
+		// grammar lists the pieces of a union, the last one any literal
+		// but a union.
+		std::map<qint_rational, qint_rational> merged;
+		auto add = [&merged](const qint& q) {
+			for (auto& [lo, hi] : q.intervals) {
+				auto [it, fresh] = merged.try_emplace(lo, hi);
+				if (!fresh) it->second = std::max(it->second, hi);
+			}
+		};
 		auto children = (n | tt::children)();
 		if (children.size() < 2)
 			return r.with_error(code::parse_error,
 				"qint union needs two operands");
-
-		TAU_TRY(auto left, qint_eval_interval(children[0]));
-		TAU_TRY(auto right, qint_eval_parse_tree(children[1]));
-
-		return r.with_value(left | right);
+		for (size_t i = 0; i + 1 < children.size(); ++i) {
+			poll_limits();
+			TAU_TRY(auto piece, qint_eval_interval(children[i]));
+			add(piece);
+		}
+		poll_limits();
+		TAU_TRY(auto last, qint_eval_parse_tree(children.back()));
+		add(last);
+		return r.with_value(qint::normalize_map(std::move(merged)));
 	}
 
 	default:

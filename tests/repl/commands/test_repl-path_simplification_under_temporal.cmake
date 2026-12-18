@@ -161,10 +161,10 @@ add_repl_test(path_simplification_under_temporal-fixed_step_simplified_down_to_a
 # A variable below a path quantifier.
 add_repl_test(path_simplification_under_temporal-variable_simplified_under_all_paths
 	"fragment ctl_star. qelim G(ex y:sbf (x:sbf = 0 && (o1[t]:sbf = 0 || A(x:sbf != 0 && o2[t]:sbf = 0)) && y = 0))"
-	"%1: always \\(x = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
+	"%1: always \\(x:sbf = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
 add_repl_test(path_simplification_under_temporal-variable_simplified_under_some_path
 	"fragment ctl_star. qelim G(ex y:sbf (x:sbf = 0 && (o1[t]:sbf = 0 || E(x:sbf != 0 && o2[t]:sbf = 0)) && y = 0))"
-	"%1: always \\(x = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
+	"%1: always \\(x:sbf = 0 && o1\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
 
 #
 # A reference to a definition (`k()`, `k(y)`). One whose definition is known

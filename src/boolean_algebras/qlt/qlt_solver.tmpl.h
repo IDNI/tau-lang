@@ -312,12 +312,14 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 // model whenever one exists, so nullopt says that no points satisfy sys. A
 // named point `{c}` is the uninterpreted constant `<:c>` by then (type
 // inference, constants_as_symbols): a variable of the search like any
-// other, which the model gives a value. An error says the search could not
-// decide: a constant that is not one rational, or a spent budget. A
-// function or predicate symbol without a definition is the error
-// satisfiability gives for it. Type checking keeps variables of other types
-// out of a qlt atom, and qlt_point_eval reads every other atom of a qlt
-// system, so either one reaching the search is an internal error.
+// other, which the model gives a value. A function or predicate symbol
+// without a definition is the error satisfiability gives for it. The rest
+// cannot reach the search, so each is an internal error: a constant that is
+// not one rational (only a named endpoint, or an inexact set made from one,
+// is not; a run reads a named point of an input or a preference as its
+// constant too), a variable of another type (type checking keeps it out of
+// a qlt atom) and an atom qlt_point_eval does not read (it reads every
+// other atom of a qlt system).
 template <NodeType node>
 static result<std::optional<solution<node>>> qlt_point_search(
 	const inequality_system<node>& sys, const solver_options& options)
@@ -325,12 +327,6 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	using tau = tree<node>;
 	using eval = qlt_point_eval<node>;
 	result<std::optional<solution<node>>> r;
-	auto undecided = [&](const char* why, tref at) {
-		return r.with_error(code::solver_error,
-			std::string("UNKNOWN: the qlt point solver could not "
-				"decide the system: ") + why,
-			{{label::value, truncate_for_message(TAU_TO_STR(at))}});
-	};
 	auto internal = [&](const char* what, tref at) {
 		return r.with_error(code::internal_error,
 			std::string("the qlt point solver met ") + what,
@@ -344,7 +340,8 @@ static result<std::optional<solution<node>>> qlt_point_search(
 			"predicate symbol: no definition applies to it",
 			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
 	auto ends = eval::ends_of(all);
-	if (!ends) return undecided("a constant is not one rational", all);
+	if (!ends) return internal("a constant that is not one rational",
+		all);
 	trefs vars;
 	auto index_of = [&](tref v) {
 		for (size_t i = 0; i < vars.size(); ++i)
@@ -382,7 +379,7 @@ static result<std::optional<solution<node>>> qlt_point_search(
 		for (const auto& c : ev.cells()) pts.push_back(c.point);
 		std::stable_sort(pts.begin(), pts.end(), qlt_cells_detail::simpler);
 		for (const auto& p : pts) {
-			if (!ev.spend()) return false;
+			ev.spend();
 			ev.env.emplace_back(vars[i], p);
 			if (check(i + 1) && search(i + 1)) return true;
 			ev.env.pop_back();
@@ -390,8 +387,6 @@ static result<std::optional<solution<node>>> qlt_point_search(
 		return false;
 	};
 	if (!check(0) || !search(0)) {
-		if (ev.exhausted())
-			return undecided("the cell budget is spent", all);
 		if (unread) return internal("an atom it does not read",
 			unread);
 		return r.with_value(std::nullopt);
@@ -405,10 +400,10 @@ static result<std::optional<solution<node>>> qlt_point_search(
 
 // The dense_order_candidates capability: one point of each cell the finite
 // endpoints of the qlt constants of fm cut Q into, the endpoint itself or
-// the simplest rational of a gap or ray (simplest_between), simplest first
+// the simplest point of a gap or ray (cells_of, between), simplest first
 // (simpler). Every point of a cell gives fm the same truth (qlt_point_eval),
 // so the first candidate a condition holds at is its simplest point.
-// nullopt when an endpoint is named or inexact, or a point does not fit.
+// nullopt only when an endpoint is named or inexact.
 template <NodeType node>
 static std::optional<std::vector<tref>> qlt_dense_order_candidates(
 	size_t type_id, tref fm)
@@ -417,19 +412,7 @@ static std::optional<std::vector<tref>> qlt_dense_order_candidates(
 	auto ends = qlt_point_eval<node>::ends_of(fm);
 	if (!ends) return std::nullopt;
 	std::vector<qlt_rational> pts;
-	std::optional<qlt_rational> lo;
-	auto gap = [&](const std::optional<qlt_rational>& hi) {
-		auto p = simplest_between(lo, hi);
-		if (!p) return false;
-		pts.push_back(*p);
-		return true;
-	};
-	for (const auto& e : *ends) {
-		if (!gap(e)) return std::nullopt;
-		pts.push_back(e);
-		lo = e;
-	}
-	if (!gap(std::nullopt)) return std::nullopt;
+	for (const auto& c : cells_of(*ends)) pts.push_back(c.point);
 	std::stable_sort(pts.begin(), pts.end(), simpler);
 	std::vector<tref> out;
 	for (const auto& p : pts)
@@ -472,8 +455,8 @@ static result<std::optional<solution<node>>>
  * extreme of the projection with the first fixed, and so on. When one of
  * them has none (an open bound, or no bound), no lexicographic extreme
  * exists, though each variable may be bounded. The number of variables has
- * no cap of its own: the cells the evaluator visits are bounded by
- * `qlt-cells-budget`.
+ * no cap of its own: the cells the evaluator visits are finite, and only the
+ * time and memory limits of the command stop the walk.
  *
  * A named point `{c}` is the uninterpreted constant `<:c>` by then (type
  * inference, constants_as_symbols): its value belongs to the model, so it is
@@ -481,8 +464,9 @@ static result<std::optional<solution<node>>>
  * (`{c} <= x && {2} <= x` has no least solution: c has no least value).
  *
  * nullopt when there is no model. An error says why it does not answer: no
- * extreme exists, no variable, a constant that is not one rational, a spent
- * cell budget, or a part the evaluator does not read.
+ * extreme exists, or a function or predicate symbol has no definition; no
+ * variable, one of another type, a constant that is not one rational or a
+ * part the evaluator does not read is an internal error (see the body).
  */
 template <NodeType node>
 result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
@@ -491,11 +475,24 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 	using tau = tree<node>;
 	using eval = qlt_point_eval<node>;
 	result<std::optional<solution<node>>> r;
-	auto undecided = [&](const std::string& why) {
-		return r.with_error(code::solver_error, "UNKNOWN: " + why,
+	// solve_form asks for the extreme of one formula whose free variables
+	// are all of the qlt type, at least one; a named point is one of them
+	// by then (a run reads one in an input or a preference as its constant
+	// too). So no variable, a variable of another type, a constant that is
+	// not one rational and an atom qlt_point_eval does not read cannot
+	// reach here: each is an internal error, never an undecided answer.
+	auto internal = [&](const std::string& what) {
+		return r.with_error(code::internal_error,
+			"the qlt extreme solver met " + what,
 			{{label::value, truncate_for_message(
 				tau::get(form).to_str())}});
 	};
+	// A function or predicate symbol still present has no definition that
+	// applies to it: the error qlt_point_search gives for it.
+	if (tref ref = tau::get(form).find_top(is<node, tau::ref>))
+		return r.with_error(code::not_found, "unresolved function or "
+			"predicate symbol: no definition applies to it",
+			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
 	// the variables of form, those of order first and in its order, then
 	// the others as they first appear in form; a variable is known by its
 	// name, whatever type its node carries
@@ -517,18 +514,17 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 		for (tref v : order) take(v);
 		for (tref v : own) take(v);
 	}
-	if (vars.empty())
-		return undecided("--min and --max of qlt need a qlt variable");
+	if (vars.empty()) return internal("a formula without a variable");
 	for (tref v : vars) if (!eval::is_point_var(v))
-		return undecided("a variable is not of the qlt type");
+		return internal("a variable of another type");
 	auto ends = eval::ends_of(form);
-	if (!ends) return undecided("a constant is not one rational");
+	if (!ends) return internal("a constant that is not one rational");
 	eval ev(std::move(*ends));
 	// The lexicographic extreme: each variable in turn, over the projection
 	// of form to it and the ones before, into @p model; or no extreme
-	// (@p stuck: the variable that has none), no model at all, or undecided
-	// (@p why).
-	enum class answer { model, no_extreme, no_model, undecided };
+	// (@p stuck: the variable that has none), no model at all, or an atom
+	// the evaluator does not read (@p why).
+	enum class answer { model, no_extreme, no_model, unread };
 	auto here = [&](std::vector<qlt_rational>& model, size_t& stuck,
 		std::string& why) -> answer
 	{
@@ -541,18 +537,13 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 			if (maximum) std::reverse(cells.begin(), cells.end());
 			bool hit = false;
 			for (const auto& c : cells) {
-				if (!ev.spend()) {
-					why = "the cell budget (qlt-cells-budget) is "
-						"spent";
-					return answer::undecided;
-				}
+				ev.spend();
 				ev.env.emplace_back(vars[k], c.point);
 				auto h = ev.holds(phi);
 				ev.env.pop_back();
 				if (!h) {
-					why = "the qlt point solver does not read a "
-						"part of the formula";
-					return answer::undecided;
+					why = "a part of the formula it does not read";
+					return answer::unread;
 				}
 				if (!*h) continue;
 				if (!(c.piece.lo == c.piece.hi)) {
@@ -574,15 +565,15 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 	size_t stuck = 0;
 	std::string why;
 	const answer a = here(model, stuck, why);
-	if (a == answer::undecided) return undecided(why);
-	if (ev.exhausted())
-		return undecided("the cell budget (qlt-cells-budget) is spent");
+	if (a == answer::unread) return internal(why);
 	if (a == answer::no_model) return r.with_value(std::nullopt);
+	// The cells are exact: the first cell with a model is an open piece,
+	// whose end no model reaches, a proof that there is no extreme.
 	if (a == answer::no_extreme) {
 		const char* least = maximum ? "greatest" : "least";
-		std::string said = std::string(maximum ? messages::no_maximum_found
-			: messages::no_minimum_found) + ": the solutions have no "
-			+ least + " point";
+		std::string said = std::string(maximum
+			? messages::no_greatest_solution : messages::no_least_solution)
+			+ ": the solutions have no " + least + " point";
 		if (vars.size() == 1) said += " here";
 		else {
 			// the order, and the variable that has no extreme

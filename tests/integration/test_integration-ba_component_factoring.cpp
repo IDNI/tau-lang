@@ -41,6 +41,22 @@ const char* COUPLED_SAT =
 const char* EMBEDDED_FALLBACK =
 	"{ (o1[t]:tau = { o6[t] = 1 }) && (o3[t] = 1 -> o4[t] = 1) }:tau != 0";
 
+// Units grouped by name through a map and a union-find: a later unit joins
+// three groups at once (o1/o2, o3/o4 and o5/o6 meet in o2/o4/o6), and the
+// merged group is unsat inside (o1 is pinned to both values), so a unit
+// that landed in the wrong group changes the answer. o7 stays apart.
+const char* MERGE_THREE_UNSAT =
+	"{ (always o1[t] = 1) && (always o1[t] = o2[t])"
+	" && (always o3[t] = o4[t]) && (always o5[t] = o6[t])"
+	" && (always (o2[t] = o4[t] && o4[t] = o6[t]))"
+	" && (always o3[t] = 0) && (always o7[t] = 1) }:tau != 0";
+// The same merges with no clash: satisfiable.
+const char* MERGE_THREE_SAT =
+	"{ (always o1[t] = 1) && (always o1[t] = o2[t])"
+	" && (always o3[t] = o4[t]) && (always o5[t] = o6[t])"
+	" && (always (o2[t] = o4[t] && o4[t] = o6[t]))"
+	" && (always o7[t] = 1) }:tau != 0";
+
 } // namespace
 
 TEST_SUITE("tau ba component factoring") {
@@ -98,5 +114,23 @@ TEST_SUITE("tau ba component factoring") {
 			REQUIRE( one.has_value() );
 			CHECK( !one.value() );
 		}
+	}
+
+	// No run time is asserted: the grouping is cheap next to the group
+	// decisions, so its cost cannot be bounded from a test. The grouping of
+	// the units reaches the same answers as the monolithic decision,
+	// merges included.
+	TEST_CASE("grouping by name merges groups in any order") {
+		bool u, v;
+		{
+			option_text_guard off("ba-component-factoring", "false");
+			u = api_sat(MERGE_THREE_UNSAT);
+			v = api_sat(MERGE_THREE_SAT);
+		}
+		CHECK(u == false);
+		CHECK(v == true);
+		option_text_guard on("ba-component-factoring", "true");
+		CHECK(api_sat(MERGE_THREE_UNSAT) == u);
+		CHECK(api_sat(MERGE_THREE_SAT) == v);
 	}
 }

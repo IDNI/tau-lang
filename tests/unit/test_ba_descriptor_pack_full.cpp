@@ -149,8 +149,8 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_value_constant<N, bv> && ba_has_value_constant<N, sbf_ba>);
 		static_assert(!ba_has_value_constant<N, qlt>);
 		static_assert(ba_has_bool_carrier_type<N, bv> && !ba_has_bool_carrier_type<N, sbf_ba>);
-		static_assert(ba_has_omcat_qe<N, qlt> && ba_has_semantic_pwr<N, qlt>);
-		static_assert(!ba_has_omcat_qe<N, bv> && !ba_has_semantic_pwr<N, bv>);
+		static_assert(ba_has_omcat_qe<N, qlt>);
+		static_assert(!ba_has_omcat_qe<N, bv>);
 		static_assert(ba_has_codegen_witness<N, bv> && ba_has_codegen_witness<N, qlt>);
 		static_assert(!ba_has_codegen_witness<N, sbf_ba>);
 		static_assert(ba_has_codegen_constant_expr<N, sbf_ba>);
@@ -161,7 +161,8 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_literal_incomplete<N, qlt> && ba_has_literal_incomplete<N, nlang_ba>);
 		static_assert(!ba_has_literal_incomplete<N, tau_t>);
 		static_assert(ba_has_print_constant<N, bv> && !ba_has_print_constant<N, sbf_ba>);
-		static_assert(ba_has_constant_size<N, tau_t> && !ba_has_constant_size<N, bv>);
+		static_assert(ba_has_parse_value<N, bv> && !ba_has_parse_value<N, sbf_ba>);
+		static_assert(ba_has_print_value<N, bv> && !ba_has_print_value<N, sbf_ba>);
 		static_assert(ba_has_type_tree_for<N, bv>);
 		static_assert(ba_arith_ops_v<N, bv> && !ba_arith_ops_v<N, sbf_ba>);
 		static_assert(ba_can_host_bool_v<N, bv> && ba_can_host_bool_v<N, sbf_ba>);
@@ -169,6 +170,9 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_uses_oracle_v<N, nlang_ba> && !ba_uses_oracle_v<N, bv>);
 		static_assert(ba_output_always_satisfiable_v<N, nlang_ba>);
 		static_assert(!ba_output_always_satisfiable_v<N, bv>);
+		// not atomless: qlt splits, bv solves its own systems
+		static_assert(ba_has_splitter<N, qlt> && !ba_has_splitter<N, bv>);
+		static_assert(!ba_two_element_v<N, bv> && !ba_two_element_v<N, qlt>);
 		CHECK(true);
 	}
 
@@ -219,12 +223,6 @@ TEST_SUITE("carriers, solvers and the wrapper: what a pack resolves") {
 		CHECK_FALSE(pack_owner_index<conv_node>(size_t{0}).has_value());
 	}
 
-	TEST_CASE("exactly one BA may claim propositional synthesis") {
-		static_assert(pack_propositional_synthesizer_count<conv_node>() <= 1);
-		static_assert(pack_propositional_synthesizer_count<mini_node>() == 0);
-		CHECK(true);
-	}
-
 	TEST_CASE("pack_tau_ba is empty in a pack without the wrapper") {
 		using N = node<bv, Bool>;
 		static_assert(!pack_has_tau_ba_v<N>);
@@ -248,7 +246,8 @@ TEST_SUITE("folds over an owner without the capability") {
 		const size_t sid = ba_types<N>::id(
 			ba_descriptor<sbf_ba, N>::type_tree());
 		CHECK_FALSE( pack_term_is_blasteable<N>(sid, nullptr) );
-		CHECK_FALSE( pack_decide_closed<N>(sid, nullptr).has_value() );
+		CHECK( pack_decide_closed<N>(sid, nullptr).value_or(true)
+			== std::nullopt );
 		CHECK_FALSE( pack_decide_ground<N>(sid, nullptr).has_value() );
 		CHECK_FALSE( pack_modular_value<N>(sid, nullptr).has_value() );
 		CHECK_FALSE( pack_dense_order_compare<N>(sid, nullptr, nullptr)

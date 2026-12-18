@@ -4,29 +4,51 @@
 
 @enable productions charvar.
 
-start  => _ sbf _.
-sbf    => ( '(' _ sbf _ ')'                        ) :group
-        |                                             variable
-        | ( sbf _ '|' _ sbf                        ) :disjunction
-        | ( sbf _ ('^' | '+') _ sbf                ) :exclusive_disjunction
-        | ( sbf (_ '&' _ | space _)  sbf           ) :conjunction
-        | ( (group | variable | negation
-           | one | zero)
-           :negation_oprnd _ "'"                   ) :negation
-        | ( (group | variable | disjunction
-           | exclusive_disjunction | negation)
-           :conjunction_nosep_1st_oprnd sbf        ) :conjunction_nosep
-        | '1'                                        :one
-        | '0'                                        :zero.
-_      => [ space _ ].
+# Each operator takes a list of operands that bind tighter than it: '|' is
+# the loosest, then '^' and '+', then '&' and a space, then juxtaposition.
+# A chain of one operator is one node, so the parser keeps one tree for it
+# instead of every bracketing of the chain.
+start                 => _ sbf _.
+sbf                   => xor_expr | disjunction.
+disjunction           => xor_expr (_ '|' _ xor_expr)+.
+xor_expr              => and_expr | exclusive_disjunction.
+exclusive_disjunction => and_expr (_ ('^' | '+') _ and_expr)+.
+and_expr              => adjacent | conjunction.
+conjunction           => adjacent (sep adjacent)+.
+sep                   => _ '&' _ | space _.
 
-variable[charvar] => alpha digit*.
-variable[var]     => alpha (alnum | '_')*.
+adjacent              => group | variable | negation | conjunction_nosep
+                       | one | zero.
+conjunction_nosep     => adjacent_left adjacent.
+adjacent_left         => group | variable | negation | adjacent_or
+                       | adjacent_xor.
+primary               => group | variable | negation | one | zero.
+group                 => '(' _ sbf _ ')'.
+negation              => primary _ "'".
+one                   => '1'.
+zero                  => '0'.
 
-@trim _.
+# A bare 0 or 1 cannot start a juxtaposition. In a|0b the only left operand
+# the juxtaposition can take is a|0, so the value is (a|0)b. The same holds
+# for '^' and '+', and when the right operand of the operator is a product
+# ending in a bare digit: the digit takes the nearest operator before it.
+# These nest: a|b|00c is (a|((b|0)0))c. A digit after a variable belongs to
+# its name; after a group, a negation or such a match it can end a product.
+adjacent_or           => primary _ '|' _ ending_and.
+adjacent_xor          => primary _ ('^' | '+') _ ending_and.
+ending_and            => ending_adjacent | ending_conjunction.
+ending_conjunction    => (adjacent sep)+ ending_adjacent.
+ending_adjacent       => one | zero | ending_nosep.
+ending_nosep          => adjacent_left ending_nosep | before_digit digit_value.
+before_digit          => group | negation | adjacent_or | adjacent_xor.
+digit_value           => zero | one.
+
+_                     => [ space _ ].
+
+variable[charvar]     => alpha digit*.
+variable[var]         => alpha (alnum | '_')*.
+
+@trim _, sep.
 @trim all terminals except children of variable.
-@inline char classes,
-        sbf > group > sbf,
-	negation_oprnd > group > sbf,
-	conjunction_nosep_1st_oprnd > group > sbf,
-	conjunction_nosep > group > conjunction.
+@inline char classes, group, xor_expr, and_expr, adjacent, primary,
+        adjacent_left, ending_and, ending_adjacent, before_digit, digit_value.

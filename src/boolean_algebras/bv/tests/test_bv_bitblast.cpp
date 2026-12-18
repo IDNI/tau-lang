@@ -33,8 +33,12 @@ struct formula_gen {
 	std::mt19937 rng;
 	std::vector<cvc5::Term> scope;
 	size_t fresh = 0;
+	// quotients and remainders too; without, the sequence of a seed stays
+	bool divide = false;
 
-	explicit formula_gen(unsigned seed) : rng(seed) {
+	explicit formula_gen(unsigned seed, bool divide = false)
+		: rng(seed), divide(divide)
+	{
 		scope.push_back(cvc5_term_manager.mkConst(bv_sort(W), "x"));
 		scope.push_back(cvc5_term_manager.mkConst(bv_sort(W), "y"));
 	}
@@ -46,7 +50,9 @@ struct formula_gen {
 			return scope[pick(scope.size())];
 		}
 		const cvc5::Term a = term(depth - 1), b = term(depth - 1);
-		switch (pick(15)) {
+		switch (pick(divide ? size_t{17} : size_t{15})) {
+		case 15: return make_bitvector_div(a, b);
+		case 16: return make_bitvector_mod(a, b);
 		case 0: return make_bitvector_add(a, b);
 		case 1: return make_bitvector_sub(a, b);
 		case 2: return make_bitvector_mul(a, b);
@@ -107,6 +113,23 @@ cvc5::Term falling_chain(size_t w, size_t n) {
 	return make_term_exists(xs[1], body);
 }
 
+// ex x1 ... ex xn (x1 % 7 = 3 && x1 > x0 && ... && xn % 7 = 3 && xn > x(n-1)),
+// x0 free: a stream held 3 modulo 7 that rises every step
+cvc5::Term rising_remainder_chain(size_t w, size_t n) {
+	std::vector<cvc5::Term> xs{ cvc5_term_manager.mkConst(bv_sort(w), "r0") };
+	for (size_t i = 1; i <= n; ++i)
+		xs.push_back(make_bitvector_var(bv_sort(w), "r" + std::to_string(i)));
+	auto step = [&](size_t i) {
+		return make_term_and(make_term_equal(
+			make_bitvector_mod(xs[i], make_bitvector_value(w, 7)),
+			make_bitvector_value(w, 3)), make_term_greater(xs[i], xs[i - 1]));
+	};
+	cvc5::Term body = step(n);
+	for (size_t i = n - 1; i >= 1; --i)
+		body = make_term_exists(xs[i + 1], make_term_and(step(i), body));
+	return make_term_exists(xs[1], body);
+}
+
 } // namespace
 
 TEST_SUITE("cvc5_bitblast_sat") {
@@ -127,6 +150,33 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		}
 		CHECK( decided == 400 );
 		CHECK( compared > 300 );
+	}
+
+	TEST_CASE("agrees with cvc5 on random formulas with quotients and remainders") {
+		formula_gen gen(20261210, true);
+		size_t decided = 0, compared = 0;
+		for (size_t i = 0; i < 400; ++i) {
+			const cvc5::Term f = gen.formula(4);
+			const auto bdd = cvc5_bitblast_sat(f, 16, size_t{1} << 20);
+			if (!bdd) continue;
+			++decided;
+			const auto ref = cvc5_sat(f);
+			if (!ref) continue;
+			++compared;
+			CAPTURE(f.toString());
+			CHECK( *bdd == *ref );
+		}
+		CHECK( decided == 400 );
+		CHECK( compared > 300 );
+	}
+
+	TEST_CASE("a rising chain of remainders longer than the values is unsatisfiable") {
+		// 37 values of 8 bits are 3 modulo 7, the last 255: 37 steps up
+		// from a free r0 fit, 38 do not
+		CHECK( cvc5_bitblast_sat(rising_remainder_chain(8, 37), 16,
+			size_t{1} << 20) == std::optional<bool>(true) );
+		CHECK( cvc5_bitblast_sat(rising_remainder_chain(8, 38), 16,
+			size_t{1} << 20) == std::optional<bool>(false) );
 	}
 
 	TEST_CASE("a falling chain longer than the values is unsatisfiable") {
@@ -162,13 +212,39 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			== std::optional<bool>(false) );
 	}
 
+	TEST_CASE("a table that fills while making a variable's bits never answers wrongly") {
+		// mk() returns F once the table is full, so a variable made then
+		// has bits of F: whatever a budget does, the attempt must decline
+		// or give the answer a table of any size gives
+		const cvc5::Term x = make_bitvector_var(bv_sort(3), "bx");
+		const cvc5::Term y = make_bitvector_var(bv_sort(3), "by");
+		const cvc5::Term four = make_bitvector_value(3, 4);
+		const cvc5::Term sat = make_term_exists(x, make_term_exists(y,
+			make_term_and(make_term_less_equal(y, four),
+				make_term_greater_equal(x, four))));
+		// control: the same shape that no values satisfy
+		const cvc5::Term unsat = make_term_exists(x, make_term_exists(y,
+			make_term_and(make_term_less(y, x), make_term_less(x, y))));
+		CHECK( cvc5_bitblast_sat(sat, 16, size_t{1} << 20)
+			== std::optional<bool>(true) );
+		CHECK( cvc5_bitblast_sat(unsat, 16, size_t{1} << 20)
+			== std::optional<bool>(false) );
+		for (size_t nodes = 1; nodes <= 64; ++nodes) {
+			CAPTURE(nodes);
+			const auto a = cvc5_bitblast_sat(sat, 16, nodes);
+			CHECK( (!a || *a) );
+			const auto b = cvc5_bitblast_sat(unsat, 16, nodes);
+			CHECK( (!b || !*b) );
+		}
+	}
+
 	TEST_CASE("declines what it has no circuit or room for") {
 		cvc5::Term x = cvc5_term_manager.mkConst(bv_sort(8), "dx");
 		cvc5::Term y = cvc5_term_manager.mkConst(bv_sort(8), "dy");
 		cvc5::Term z = cvc5_term_manager.mkConst(bv_sort(17), "dz");
 		CHECK( !cvc5_bitblast_sat(make_term_equal(z, z), 16, 1024) );
-		CHECK( !cvc5_bitblast_sat(make_term_equal(
-			make_bitvector_div(x, y), x), 16, 1024) );
+		CHECK( !cvc5_bitblast_sat(make_term_equal(cvc5_term_manager.mkTerm(
+			cvc5::Kind::BITVECTOR_SDIV, { x, y }), x), 16, 1024) );
 		CHECK( !cvc5_bitblast_sat(make_term_equal(
 			make_bitvector_mul(x, y), make_bitvector_value(8, 1)), 16, 64) );
 		CHECK( cvc5_bitblast_sat(make_term_equal(
@@ -183,6 +259,66 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		CHECK( cvc5_bitblast_sat(make_term_equal(
 			make_bitvector_mul(u, u), make_bitvector_value(16, 2)), 16,
 			size_t{1} << 20) == std::optional<bool>(false) );
+	}
+
+	TEST_CASE("quotient and remainder on the bits are those of every 4-bit pair, by 0 too") {
+		// x and y are free, so the circuit is built over their bits and
+		// not folded; the values are those of SMT-LIB's bvudiv and
+		// bvurem, which cvc5 and the bitvector algebra use: x / 0 has
+		// every bit set and x % 0 is x
+		constexpr uint64_t W = 4, ones = (uint64_t{1} << W) - 1;
+		const cvc5::Term x = cvc5_term_manager.mkConst(bv_sort(W), "ux");
+		const cvc5::Term y = cvc5_term_manager.mkConst(bv_sort(W), "uy");
+		const cvc5::Term q = make_bitvector_div(x, y);
+		const cvc5::Term r = make_bitvector_mod(x, y);
+		for (uint64_t a = 0; a <= ones; ++a) {
+			for (uint64_t b = 0; b <= ones; ++b) {
+				CAPTURE(a);
+				CAPTURE(b);
+				const uint64_t qv = b ? a / b : ones;
+				const uint64_t rv = b ? a % b : a;
+				const cvc5::Term at = make_term_and(
+					make_term_equal(x, make_bitvector_value(W, a)),
+					make_term_equal(y, make_bitvector_value(W, b)));
+				const cvc5::Term right = make_term_and(at, make_term_and(
+					make_term_equal(q, make_bitvector_value(W, qv)),
+					make_term_equal(r, make_bitvector_value(W, rv))));
+				const cvc5::Term wrong = make_term_and(at, make_term_or(
+					make_term_distinct(q, make_bitvector_value(W, qv)),
+					make_term_distinct(r, make_bitvector_value(W, rv))));
+				CHECK( cvc5_bitblast_sat(right, 16, size_t{1} << 20)
+					== std::optional<bool>(true) );
+				CHECK( cvc5_bitblast_sat(wrong, 16, size_t{1} << 20)
+					== std::optional<bool>(false) );
+				// cvc5 agrees where it is asked, the divisor 0 most of all
+				if (b == 0 || b == a) {
+					CHECK( cvc5_sat(right) == std::optional<bool>(true) );
+					CHECK( cvc5_sat(wrong) == std::optional<bool>(false) );
+				}
+			}
+		}
+	}
+
+	TEST_CASE("a quotient past 10 bits declines unless its divisor is a constant") {
+		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(16), "qa");
+		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(16), "qb");
+		CHECK( !cvc5_bitblast_sat(make_term_equal(make_bitvector_div(a, b),
+			make_bitvector_value(16, 2)), 16, size_t{1} << 20) );
+		CHECK( !cvc5_bitblast_sat(make_term_equal(make_bitvector_mod(a, b),
+			make_bitvector_value(16, 2)), 16, size_t{1} << 20) );
+		// 65535 / 10 = 6553 and 65535 % 10 = 5
+		CHECK( cvc5_bitblast_sat(make_term_and(make_term_equal(
+			make_bitvector_div(a, make_bitvector_value(16, 10)),
+			make_bitvector_value(16, 6553)), make_term_equal(
+			make_bitvector_mod(a, make_bitvector_value(16, 10)),
+			make_bitvector_value(16, 6))), 16, size_t{1} << 20)
+			== std::optional<bool>(false) );
+		CHECK( cvc5_bitblast_sat(make_term_and(make_term_equal(
+			make_bitvector_div(a, make_bitvector_value(16, 10)),
+			make_bitvector_value(16, 6553)), make_term_equal(
+			make_bitvector_mod(a, make_bitvector_value(16, 10)),
+			make_bitvector_value(16, 5))), 16, size_t{1} << 20)
+			== std::optional<bool>(true) );
 	}
 
 	TEST_CASE("a product of two values past 10 bits declines whatever its first factor") {
@@ -205,6 +341,177 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		// a square by a constant stays small
 		CHECK( cvc5_bitblast_sat(equals_two(product({ three, a, a })), 16,
 			nodes).has_value() );
+	}
+
+	TEST_CASE("a lifted product width takes a product of two values past 10 bits") {
+		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(11), "la");
+		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(11), "lb");
+		auto product_is = [&](uint64_t n) {
+			return make_term_equal(make_bitvector_mul(a, b),
+				make_bitvector_value(11, n));
+		};
+		const size_t nodes = size_t{1} << 21;
+		const auto never = data_bdd::clock::time_point::max();
+		bool late = false, outgrown = false;
+		// declined at the default width, for want of room
+		CHECK( !cvc5_bitblast_sat(product_is(2), 16, nodes, never, &late,
+			cvc5_bitblast_product_width, &outgrown) );
+		CHECK( !late );
+		CHECK( outgrown );
+		// decided with it lifted: 1 * 2 is 2, and no product of two values
+		// is odd unless both are
+		CHECK( cvc5_bitblast_sat(product_is(2), 16, nodes, never, &late,
+			SIZE_MAX, &outgrown) == std::optional<bool>(true) );
+		CHECK( !outgrown );
+		const cvc5::Term odd_of_even = make_term_and(
+			make_term_equal(make_bitvector_and(a,
+				make_bitvector_value(11, 1)), make_bitvector_value(11, 0)),
+			product_is(3));
+		CHECK( cvc5_bitblast_sat(odd_of_even, 16, nodes, never, &late,
+			SIZE_MAX, &outgrown) == std::optional<bool>(false) );
+		// a table too small for it is room too
+		CHECK( !cvc5_bitblast_sat(product_is(2), 16, 64, never, &late,
+			SIZE_MAX, &outgrown) );
+		CHECK( outgrown );
+	}
+
+	TEST_CASE("what no room lifts is not declined for want of room") {
+		cvc5::Term x = cvc5_term_manager.mkConst(bv_sort(8), "ox");
+		cvc5::Term y = cvc5_term_manager.mkConst(bv_sort(8), "oy");
+		cvc5::Term z = cvc5_term_manager.mkConst(bv_sort(17), "oz");
+		const auto never = data_bdd::clock::time_point::max();
+		bool late = false, outgrown = true;
+		CHECK( !cvc5_bitblast_sat(make_term_equal(z, z), 16, 1024, never,
+			&late, SIZE_MAX, &outgrown) );
+		CHECK( !outgrown );
+		// an operator without a circuit (signed division): an unsigned
+		// quotient has one now, and on a table too small for it that
+		// decline is for want of room
+		outgrown = true;
+		CHECK( !cvc5_bitblast_sat(make_term_equal(cvc5_term_manager.mkTerm(
+			cvc5::Kind::BITVECTOR_SDIV, { x, y }), x), 16, 1024, never,
+			&late, SIZE_MAX, &outgrown) );
+		CHECK( !outgrown );
+		outgrown = false;
+		CHECK( !cvc5_bitblast_sat(make_term_equal(
+			make_bitvector_div(x, y), x), 16, 1024, never, &late, SIZE_MAX,
+			&outgrown) );
+		CHECK( outgrown );
+		// nor is a passed deadline
+		outgrown = true;
+		const auto past = data_bdd::clock::now() - std::chrono::seconds(1);
+		CHECK( !cvc5_bitblast_sat(falling_chain(8, 255), 16, size_t{1} << 20,
+			past, &late, SIZE_MAX, &outgrown) );
+		CHECK( late );
+		CHECK( !outgrown );
+	}
+
+	TEST_CASE("the growing tables decide what the first one could not hold") {
+		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(11), "ga");
+		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(11), "gb");
+		const cvc5::Term q = make_term_equal(make_bitvector_mul(a, b),
+			make_bitvector_value(11, 6));
+		const size_t saved_nodes = bv_bitblast_max_nodes;
+		const size_t saved_retry = bv_bitblast_retry_max_nodes;
+		const auto never = std::chrono::steady_clock::time_point::max();
+		bool late = true;
+		bv_bitblast_max_nodes = size_t{1} << 10;
+		CHECK( bv_decide_on_growing_bits(q, 16, never, late)
+			== std::optional<bool>(true) );
+		CHECK( !late );
+		// under a memory limit of the command the tables take at most half
+		// of what it may still add: no table that holds the product fits
+		// in 1 MB, so the question is left to cvc5 before the limit is
+		// reached, never answered with it
+		const size_t saved_limit = memory_limit_param;
+		memory_limit_param = 1;
+		{
+			limits_scope command;
+			std::optional<bool> v = true;
+			late = true;
+			CHECK_NOTHROW( v = bv_decide_on_growing_bits(q, 16, never,
+				late) );
+			CHECK( !v );
+			CHECK( !late );
+			CHECK( limits_scope::reached() == limit_kind::none );
+		}
+		memory_limit_param = saved_limit;
+		// past the bound of the tables without a memory limit, declined
+		bv_bitblast_retry_max_nodes = size_t{1} << 12;
+		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
+		bv_bitblast_retry_max_nodes = 0;
+		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
+		bv_bitblast_max_nodes = saved_nodes;
+		bv_bitblast_retry_max_nodes = saved_retry;
+	}
+
+	// cvc5's unknown is no answer of the question: the bits decide it at
+	// any width, or it stays unknown, never an error of a probe.
+	TEST_CASE("what cvc5 leaves undecided is decided on the bits") {
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		const auto never = std::chrono::steady_clock::time_point::max();
+		bool late = true;
+		const cvc5::Term x = make_bitvector_var(bv_sort(24), "ux");
+		const cvc5::Term y = make_bitvector_var(bv_sort(24), "uy");
+		// every 24-bit value has a negation, past bv-bitblast-max-width
+		const cvc5::Term negation = make_term_forall(x, make_term_exists(y,
+			make_term_equal(make_bitvector_add(x, y),
+				make_bitvector_value(24, 0))));
+		CHECK( bv_decide_what_cvc5_left(negation, never, late)
+			== std::optional<bool>(true) );
+		CHECK( !late );
+		// control: not every 24-bit value is the double of one
+		const cvc5::Term halves = make_term_forall(x, make_term_exists(y,
+			make_term_equal(make_bitvector_add(y, y), x)));
+		CHECK( bv_decide_what_cvc5_left(halves, never, late)
+			== std::optional<bool>(false) );
+		CHECK( take_time_budget_exhausted().empty() );
+		take_time_budget_report();
+	}
+
+	// No bound of tau's own ends that last attempt undecided: the product
+	// of two 32-bit values, which no table of a fixed budget holds, runs
+	// on the bits until the user's memory limit stops the command, which
+	// then answers that limit instead of an unknown.
+	TEST_CASE("what cvc5 leaves undecided stops only at a limit of the user") {
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		const auto never = std::chrono::steady_clock::time_point::max();
+		const cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(32), "ua");
+		const cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(32), "ub");
+		const cvc5::Term product = make_term_equal(make_bitvector_mul(a, b),
+			make_bitvector_value(32, 6));
+		const size_t saved_limit = memory_limit_param;
+		memory_limit_param = 64;
+		{
+			limits_scope command;
+			bool late = true;
+			CHECK_THROWS_AS( bv_decide_what_cvc5_left(product, never,
+				late), limit_reached );
+			CHECK( limits_scope::reached() == limit_kind::memory );
+		}
+		memory_limit_param = saved_limit;
+		// control: under the same limit a narrow product still decides
+		memory_limit_param = 64;
+		{
+			limits_scope command;
+			const cvc5::Term c = cvc5_term_manager.mkConst(bv_sort(8),
+				"uc");
+			const cvc5::Term d = cvc5_term_manager.mkConst(bv_sort(8),
+				"ud");
+			bool late = true;
+			std::optional<bool> v;
+			CHECK_NOTHROW( v = bv_decide_what_cvc5_left(make_term_equal(
+				make_bitvector_mul(c, d), make_bitvector_value(8, 6)),
+				never, late) );
+			CHECK( v == std::optional<bool>(true) );
+			CHECK( !late );
+			CHECK( limits_scope::reached() == limit_kind::none );
+		}
+		memory_limit_param = saved_limit;
+		CHECK( take_time_budget_exhausted().empty() );
+		take_time_budget_report();
 	}
 
 	TEST_CASE("a passed deadline declines, and says so") {
@@ -368,5 +675,32 @@ TEST_SUITE("bounded bitvector decision") {
 		REQUIRE( s.has_value() );
 		CHECK( s->size() == 1 );
 		CHECK( take_time_budget_exhausted().empty() );
+	}
+
+	// A quantified question with a quotient and a remainder by a value
+	// goes to the bits; their answers are those of the bitvector algebra,
+	// by 0 too: x = (x / y) * y + x % y for every x and y, x / 0 has every
+	// bit set and x % 0 is x.
+	TEST_CASE("quantified quotients and remainders are those of the algebra") {
+		take_time_budget_exhausted();
+		auto status = [&](const std::string& src) {
+			tref f = tau::get(src, wff_opts).value_or(nullptr);
+			REQUIRE( f );
+			return bv_formula_sat_status<node_t>(f).value();
+		};
+		CHECK( status("all x:bv[4] all y:bv[4] "
+			"x = ((x / y) * y) + (x % y)") == bv_sat_status::sat );
+		CHECK( status("all x:bv[4] all y:bv[4] (y != {0}:bv[4] "
+			"|| (x / y = {15}:bv[4] && x % y = x))")
+			== bv_sat_status::sat );
+		CHECK( status("ex x:bv[4] ex y:bv[4] (y = {0}:bv[4] "
+			"&& (x / y != {15}:bv[4] || x % y != x))")
+			== bv_sat_status::unsat );
+		CHECK( status("all x:bv[4] all y:bv[4] (y = {0}:bv[4] "
+			"|| x % y < y)") == bv_sat_status::sat );
+		CHECK( status("ex x:bv[4] ex y:bv[4] x % y > y")
+			== bv_sat_status::sat );
+		CHECK( take_time_budget_exhausted().empty() );
+		tau::clear_caches();
 	}
 }

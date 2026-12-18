@@ -1,8 +1,20 @@
 # To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-@use char classes eof, space, digit, xdigit, alpha, alnum, punct, printable.
+@use char classes eof, space, digit, xdigit, alpha, alnum, punct, printable,
+                 any, cntrl.
 
-@enable productions charvar.
+@enable productions charvar, has_call, has_index, nosep, loosedot.
+
+# The guards has_call, has_index and nosep mark the alternatives that a long
+# run of letters predicts at each of its positions: a call (it needs a '('),
+# an indexed stream (it needs a '[') and an operand of a product without a
+# separator. They are always on, except for one parse of a text that cannot
+# use them (parse_tau_text in src/tau_tree.h).
+#
+# The guards loosedot and strictdot choose how a '.' ends a definition in
+# spec (see definitions). loosedot is on and strictdot off, except for a
+# parse of a REPL line (start cli), which parse_tau_text makes with
+# loosedot off and strictdot on.
 
 # default start symbol
 #
@@ -11,13 +23,23 @@ start                  => spec.
 # start symbol posibilities:
 # spec, spec_multiline. cli, stream_def and fm_or_term (bellow)
 spec                   => [ definitions ] _ (wff | bf):main _ ['.' _].
-definitions            => (_ (rec_relation | input_def | output_def | type_def) _ '.')+.
+# Any '.' ends a definition (loosedot): `f(x) := x.g(y) := y.f(z)` holds two
+# definitions. On a REPL line a '.' ends a definition only with a space or a
+# comment before or after it, as the cli rule asks of a '.' between
+# commands (strictdot): a '.' with no space on either side, before a letter,
+# starts a member path, so `sat f(x:P) := x.a = x.b. f(y:P)` defines f by
+# the formula x.a = x.b.
+definitions[loosedot]  => (_ (rec_relation | input_def | output_def | type_def) _ '.')+.
+definitions[strictdot] => _ (rec_relation | input_def | output_def | type_def)
+                          ((__ '.' _ | '.' __)
+                           (rec_relation | input_def | output_def | type_def))*
+                          (__ '.' | '.' ws1).
 
 spec_multiline         => (_ spec_part _ '.')* _ spec_part [ _ '.' ] _ | _.
 spec_part              => rec_relation | input_def | output_def | type_def
                         | overflow_directive | main.
 
-rec_relation           => ref _ ":=" _ (capture | (ref & ~bf_min & ~bf_max) | wff | bf).
+rec_relation           => ref _ ":=" _ (capture | expr_ref | wff | bf).
 input_def              => io_var_name [ member_path ] [ typed ] _ ":=" _ "in"    __ stream.
 # `overflow on` (arithmetic wraps at the declared width) or `overflow off`
 # (typed widths: no wrap, arithmetic gives a wider type). It holds from where
@@ -40,10 +62,25 @@ tuple                  => '{' _ (member_name typed):member (_ ',' _ member)* _ '
 member_name            => chars.
 member_path            => '.' member_name ('.' member_name)*.
 
-ref                    => sym [offsets] ref_args [typed] [_ "fallback" __ fp_fallback].
+ref[has_call]          => sym [offsets] ref_args [typed] [_ "fallback" __ fp_fallback].
 fp_fallback            => "first":first_sym | "last":last_sym
-                        | capture | (ref & ~bf_min & ~bf_max) | wff | bf.
+                        | capture | expr_ref | wff | bf.
 ref_args               => '(' [ (_ bf:ref_arg) (_ ',' _ ref_arg)* ] _ ')'.
+# A reference standing as an expression. A 2-argument min/max call is the
+# builtin bitvector term (bf_min/bf_max), and a call named exactly by a prefix
+# temporal operator word whose argument is also a formula, `G(p(x))`, is that
+# operator over the parenthesized formula, as `G (p(x))` is: both kinds of
+# names are reserved, and no definition takes a temporal operator word as its
+# name. A name that only starts with such a word (`Ok`, `Above`, `alwaysOn`)
+# is an ordinary name: its call is never read as the operator over the rest.
+expr_ref               => ref & ~bf_min & ~bf_max & ~temporal_call.
+temporal_call          => temporal_word_ref & temporal_prefix.
+temporal_word_ref      => temporal_word [offsets] ref_args [typed]
+                          [_ "fallback" __ fp_fallback].
+temporal_word          => "sometimes" | "F" | "always" | "G" | "once" | "O"
+                        | "historically" | "H" | "A" | "E".
+temporal_prefix        => wff_sometimes | wff_always | wff_once | wff_historically
+                        | wff_A | wff_E.
 
 # wff and bf expressions
 #
@@ -55,44 +92,88 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                         | (wff _ '?' _ wff _ ':' _ wff)      :wff_conditional
                         | ("all"     __ q_vars  __ wff)      :wff_all
                         | ("ex"      __ q_vars  __ wff)      :wff_ex
-                          # a 2-argument min/max call is always the builtin
-                          # bitvector term (bf_min/bf_max), never a predicate
-                          # reference: the names are reserved
-                        | (ref & ~bf_min & ~bf_max)          :wff_ref
+                          # neither a 2-argument min/max call nor a prefix
+                          # temporal operator over a parenthesized formula
+                          # (see expr_ref)
+                        |  expr_ref                          :wff_ref
                         |                                     constraint
-                        | (wff   _ "->"  _ wff)              :wff_imply
-                        | (wff   _ "<-"  _ wff)              :wff_rimply
-                        | (wff   _ "<->" _ wff)              :wff_equiv
-                        | (wff   _ "||"  _ wff)              :wff_or
-                        | (wff   _ "^^"  _ wff)              :wff_xor
-                        | (wff   _ "&&"  _ wff)              :wff_and
+                          # a chain of one connective groups to the right,
+                          # the bracketing the parser picks of `a -> b -> c`
+                          # by its rule for ambiguity. The left operand is
+                          # never a chain of the same connective, so the
+                          # chain has that one bracketing, where it had every
+                          # one, and the parse no longer grows with the number
+                          # of them. The language and the tree are the same
+                          # (|| is read as a list, see wff_or; ^^ and && in
+                          # wff_tight_op are restricted in the same way)
+                        | ((wff & ~wff_imply) _ "->"  _ wff) :wff_imply
+                        | ((wff & ~wff_rimply) _ "<-" _ wff) :wff_rimply
+                        | ((wff & ~wff_equiv) _ "<->" _ wff) :wff_equiv
+                        | wff_or
+                        | wff_tight_op.
+
+# The first || starts a disjunction. Read the remaining ordinary operands
+# as a list and fold it to the right when building the Tau tree. Predicting a
+# full wff at each separator would recognize every subchain and every split.
+wff_or                 => wff_or_operand _ "||" _ wff_or_rhs.
+wff_or_operand         => wff_parenthesis | wff_all | wff_ex | wff_ref
+                        | constraint | wff_tight_op.
+wff_or_rhs             => wff_all | wff_ex | wff_ref | wff_scoped_or
+                        | wff_or_list | wff_or_operand.
+wff_or_list            => wff_or_operand (_ "||" _ wff_or_operand)* _ "||" _ wff_or_tail.
+wff_or_tail            => wff_all | wff_ex | wff_ref | wff_scoped_or | wff_or_operand.
+
+# A bare quantifier or reference can own the remaining formula, as in
+# p() || ex x (q() || r()). Under a prefix the split can fall outside it,
+# as in p() || (!ex x q()) || r(). Keep the binary rule at such boundaries.
+# Test the exclusion through the separator so the end of a closed operand
+# does not itself become an error location on malformed input.
+wff_scoped_or          => ((wff_or_operand _ "||") & ~(or_closed_syntax _ "||")) _ wff.
+
+# A conservative subset with no exposed formula-valued suffix. Anything
+# outside the subset uses the binary rule. In particular a name followed by
+# whitespace in an implicit product can also end in a scope keyword (Gex).
+or_closed_syntax       => wff_parenthesis | constraint | history | capture | wff_t | wff_f
+                        | (or_closed_call & ~bf_min & ~bf_max)
+                        | or_closed_term _ ("<=" | "=" | "!=" | "<" | "!<" | "!<="
+                            | ">" | "!>" | ">=" | "!>=") _ or_closed_term
+                        | or_closed_term _ "<=" _ or_closed_term _ "<=" _ or_closed_term
+                        | ("!" | "-" | "sometimes" | "<>" | "F" | "always" | "[]" | "G"
+                            | "once" | "O" | "historically" | "H" | "A" | "E") _ or_closed_syntax
+                        | or_closed_syntax _ ("^^" | "&&" | "U" | "until" | "R" | "release"
+                            | "W" | "weak_until" | "S" | "since" | "T" | "trigger") _ or_closed_syntax.
+or_closed_call[has_call] => sym [offsets] ref_args [typed].
+or_closed_term         => or_closed_factor
+                          (_ (">>" | "<<" | '+' | '-' | '*' | '/' | '%'
+                            | "!|" | "!^" | "!&" | '|' | '^' | '&') _ or_closed_factor)*.
+or_closed_factor       => (or_product_name __)* (or_closed_names | or_closed_unary).
+or_closed_unary        => ('(' _ type _ ')' _)* or_closed_atom (_ "'")*.
+or_product_name        => or_closed_names & ~([chars] ("all" | "ex" | "fallback")).
+or_closed_names        => bf & chars.
+or_closed_atom         => bf_parenthesis | ba_constant | variable | bf_min | bf_max
+                        | bf_t | bf_f | capture | or_closed_call.
+
+# the left operand of ^^ and && is not a chain of the same connective: a
+# chain has the one bracketing the parser picks, grouped to the right
+wff_tight_op           => ((wff_or_operand & ~wff_xor) _ "^^" _ wff_or_operand) :wff_xor
+                        | ((wff_or_operand & ~wff_and) _ "&&" _ wff_or_operand) :wff_and
                           # one level, grouped to the right: a binary
                           # temporal left operand needs parentheses
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("U" | "until")      _ wff)     :wff_until
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("R" | "release")    _ wff)     :wff_release
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("W" | "weak_until") _ wff)     :wff_weak_until
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("S" | "since")      _ wff)     :wff_since
-                        | ((wff & ~wff_until & ~wff_release & ~wff_weak_until
-                             & ~wff_since & ~wff_trigger)
-                           _ ("T" | "trigger")    _ wff)     :wff_trigger
-                        | ('!'   _ wff)                      :wff_neg
-                        | (("sometimes" | "<>" | "F")  _ wff) :wff_sometimes
-                        | (("always"    | "[]"  | "G")  _ wff) :wff_always
+                        | (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand)      :wff_until
+                        | (wff_temporal_lhs _ ("R" | "release") _ wff_or_operand)    :wff_release
+                        | (wff_temporal_lhs _ ("W" | "weak_until") _ wff_or_operand) :wff_weak_until
+                        | (wff_temporal_lhs _ ("S" | "since") _ wff_or_operand)      :wff_since
+                        | (wff_temporal_lhs _ ("T" | "trigger") _ wff_or_operand)    :wff_trigger
+                        | ('!' _ wff_or_operand)                     :wff_neg
+                        | (("sometimes" | "<>" | "F") _ wff_or_operand) :wff_sometimes
+                        | (("always" | "[]" | "G") _ wff_or_operand)    :wff_always
                           # past duals of sometimes and always, read as
                           # T S wff and !(T S !wff)
-                        | (("once"         | "O")  _ wff)     :wff_once
-                        | (("historically" | "H")  _ wff)     :wff_historically
-                        | ("A"  _ wff)                       :wff_A
-                        | ("E"  _ wff)                       :wff_E
-                        | ('-'  _ wff)                       :wff_semantic_neg
+                        | (("once" | "O") _ wff_or_operand)          :wff_once
+                        | (("historically" | "H") _ wff_or_operand)  :wff_historically
+                        | ("A" _ wff_or_operand)                     :wff_A
+                        | ("E" _ wff_or_operand)                     :wff_E
+                        | ('-' _ wff_or_operand)                     :wff_semantic_neg
                         | 'T'                                :wff_t
                         | 'F'                                :wff_f
                         | (bf    _ "<="  _ bf _ "<=" _ bf)   :bf_interval
@@ -112,6 +193,9 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                           # a term: `x %2` is the remainder of x by 2
                         |                                     history
                         |                                     capture.
+wff_temporal_lhs       => wff_or_operand & ~wff_until & ~wff_release
+                        & ~wff_weak_until & ~wff_since & ~wff_trigger.
+
 # relational operators for base types
 #
 # they are named bf_* as they involve boolean functions,
@@ -144,26 +228,28 @@ bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | (bf  _ "!|" _      (bf & ~bf_nor)) :bf_nor
                         | (bf  _ "!^" _      (bf & ~bf_xnor)):bf_xnor
                         | (bf  _ "!&" _      (bf & ~bf_nand)):bf_nand
-                        | (bf  _ '|' _       bf)             :bf_or
-                        | (bf  _ '^' _       bf)             :bf_xor
+                          # chains of | ^ and & group to the right, as the
+                          # connectives of wff do, and are stated so
+                        | ((bf & ~bf_or)  _ '|' _ bf)        :bf_or
+                        | ((bf & ~bf_xor) _ '^' _ bf)        :bf_xor
                         | ('1' [ typed ])                    :bf_t
                         | ('0' [ typed ])                    :bf_f
-                        | (bf (_ '&' _ | __) bf)             :bf_and
+                        | ((bf & ~bf_and) (_ '&' _ | __) bf) :bf_and
                           # bf_neg_oprnd can contain only unary operations
                         | ((bf_parenthesis | ba_constant
                           | variable | bf_min | bf_max | bf_ref
                           | bf_t | bf_f | bf_neg | capture)
-                                :bf_neg_oprnd _ "'")         :bf_neg
+                                :bf_neg_oprnd _ "'")         :bf_neg.
                           # bf_and alternation without a separator between operands
-                        | ((bf_parenthesis | variable
+bf[nosep]              => ((bf_parenthesis | variable
                            | bf_min | bf_max | bf_ref | bf_neg
                            | bf_and_nosep | capture)
                                 :bf_and_nosep_1st_oprnd
                            (bf_parenthesis | ba_constant
                            | variable | bf_min | bf_max | bf_ref
                            | bf_neg | capture)
-                                :bf_and_nosep_2nd_oprnd)     :bf_and_nosep
-                        |                                     capture.
+                                :bf_and_nosep_2nd_oprnd)     :bf_and_nosep.
+bf                     =>                                     capture.
 
 # constant time constraints
 constraint =>
@@ -183,7 +269,7 @@ src_c                  => alnum | punct & ~'{' & ~'}' | '{' (src_c | space)* '}'
 variable               => (uconst | io_var | var_name) [ member_path ] [ typed ].
 var_name[charvar]      => (alpha & ~'T' & ~'F') digit*.
 var_name[var]          => (alpha & ~'T' & ~'F') (alnum | '_')*.
-io_var                 => io_var_name '[' offset ']'.
+io_var[has_index]      => io_var_name '[' offset ']'.
 io_var_name            => chars.
 uconst                 => '<' _ ([ chars _ ] ':' _ chars):uconst_name _ '>'.
 
@@ -222,15 +308,33 @@ type                   => type_name [ _ '[' _ num:subtype _ ']' ].
 type_ref               => chars:type_ref_name [ _ '[' _ num:subtype _ ']' ].
 
 # whitespace and comments
-comment                => '#' (printable | '\t')* ('\n' | '\r' | eof).
+# A comment takes any text to the end of its line: every byte but a control
+# byte other than tab (UTF-8 too), in one negated class. The parser blames
+# the last byte a negation refused, so a comment inside an open bracket must
+# refuse no byte of its text, or the line would fail there, not at its end,
+# and not wait for its next line.
+comment                => '#' (any & ~(cntrl & ~'\t'))*
+                                ('\n' | '\r' | eof).
 __                     => space | comment | __ space | __ comment. # whitespace
 _                      => __ | null.                      # optional whitespace
+# A single space or comment, as after the last '.' of definitions on a REPL
+# line, where the white space that follows is spec's _: a '.' __ there could
+# split a long run of spaces between __ and _ in as many ways as it is long.
+ws1                    => space | comment.
 
 ################################################################################
 
 # cli related rules, using cli as a starting point for parsing
 #
-cli                    => _ | _ cli_command _ ('.' _ cli_command _)* ['.' _] .
+# A '.' ends a command when a space (or a comment) stands before or after
+# it, and at the end of the input. A '.' with no space on either side is
+# never the end of a command: directly before a letter it is the '.' of a
+# member path (`x.a`, member_path), so `f(x:P) := x.a = x.b` is one
+# definition, while `f(x) := x. g(y) := y.` holds two. Asking for the space
+# keeps the two readings apart without a lookahead, which the parser would
+# pay for after every '.' of a long line.
+cli                    => _ | _ cli_command ((__ '.' _ | '.' __) cli_command)*
+                                [_ '.'] _ .
 cli_command            =>
           ("q" | "quit")   :quit_sym                          :quit_cmd
         | ("v" | "version"):version_sym                       :version_cmd
@@ -275,9 +379,7 @@ cli_command            =>
 # normal forms
         | ("dnf":dnf_sym __ nf_cmd_arg)                       :dnf_cmd
         | ("cnf":cnf_sym __ nf_cmd_arg)                       :cnf_cmd
-# Commented out, not implemented yet
-#       | ("anf":anf_sym __ nf_cmd_arg)                       :anf_cmd
-#       | ("pnf":pnf_sym __ nf_cmd_arg)                       :pnf_cmd
+        | ("pnf":pnf_sym __ nf_cmd_arg)                       :pnf_cmd
         | ("nnf":nnf_sym __ nf_cmd_arg)                       :nnf_cmd
         | ("mnf":mnf_sym __ nf_cmd_arg)                       :mnf_cmd
         | ("onf":onf_sym __ variable __ onf_cmd_arg)          :onf_cmd
@@ -315,7 +417,7 @@ cli_command            =>
 # outputs
         | (("hist" | "history"):history_sym)                  :history_list_cmd
         | (                     history_sym __ history)       :history_print_cmd
-        | (                     ref | wff | bf)               :history_store_cmd
+        | ((ref & ~temporal_call) | wff | bf)                :history_store_cmd
         .
 
 # options
@@ -353,13 +455,13 @@ bf_cmd_arg             => history | bf.
 # term (`solve x` was stored as the history entry `solvex`); production
 # order keeps a formula first.
 wff_cmd_arg            => history | wff | bf.
-                          # ref is excluded from a bare min/max call so the
-                          # builtin (bf_min/bf_max) wins at the command level
+                          # expr_ref, not ref, so the builtin min/max and a
+                          # prefix temporal operator win at the command level
                           # too, not only inside larger formulas
-nf_cmd_arg             => history | (ref & ~bf_min & ~bf_max) | wff | bf.
+nf_cmd_arg             => history | expr_ref | wff | bf.
 onf_cmd_arg            => history | wff | bf.
 # TODO (MEDIUM) check if we could simplify this as ref give us a bf or a wff
-spec_arg               => history | spec | (ref & ~bf_min & ~bf_max) | wff | bf.
+spec_arg               => history | spec | expr_ref | wff | bf.
 # `1 steps ...` also reads as a spec over the variables s, t, e, p; the
 # run command takes it as a step count
 steps_lead             => num __ ("steps" | "step") [__ (printable | space)*].
@@ -391,14 +493,13 @@ help_arg               => help_sym | version_sym | quit_sym
                         | realizable_sym | unrealizable_sym | run_sym | ltl_sym
                         | unrealizable_core_sym | explain_sym
                         | stop_sym | memory_sym
-                        | dnf_sym | cnf_sym
-# Commented out, not implemented yet
-#                        | anf_sym | pnf_sym
+                        | dnf_sym | cnf_sym | pnf_sym
                         | nnf_sym  | mnf_sym | onf_sym | qelim_sym
                         | subformulas_sym | select_sym
                         | whatis_sym | explicit_sym | explicit_valid_sym
                         | reset_sym | fragment_sym
                         | overflow_sym
+                        | "type":type_sym
                         | ("example" 's'?):examples_sym.
 
 # history
@@ -418,7 +519,7 @@ fm_or_term     => wff | bf.
 
 # shaping of the parsed tree
 #
-@trim _, __.  # trim whitespace
+@trim _, __, ws1.  # trim whitespace
 
 # remove all terminals except those we need after parsing
 @trim all terminals except children of
@@ -427,7 +528,10 @@ fm_or_term     => wff | bf.
         ctnvar, option_name, option_value, type_name, member_name.
 
 # inline intermediate nodes and eliminate parenthesis
-@inline char classes, chars, q_var, src_c, uconst, spec_part,
+@inline char classes, expr_ref, wff_tight_op, wff_temporal_lhs,
+        wff_or_tail > wff_or_operand, wff_or_rhs > wff_or_operand,
+        wff_or_operand > wff_parenthesis > wff,
+        chars, q_var, src_c, uconst, spec_part,
         inst_args, bf_cmd_arg, wff_cmd_arg, nf_cmd_arg, onf_cmd_arg, spec_arg,
         uconst > uconst_name,
         wff > wff_parenthesis > wff,

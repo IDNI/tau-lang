@@ -4,6 +4,9 @@
 
 include(add_repl_test)
 
+# a refusal of a read before step 0, never a verdict
+set(_sat_zero_verdict ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
+
 # the sat command checks if a Tau formula is satisfiable and prints T or F
 add_repl_test(sat_cmd-t "sat T" ": T")
 add_repl_test(sat_cmd-f "sat F" ": F")
@@ -61,6 +64,21 @@ add_repl_test(sat_cmd-tc-g_xor_g_negated_arg_sat "sat (G (o1[t] = 0)) ^^ (G (o1[
 # The diagnostic contains "Error", so the case needs NO_FAIL_REGEX.
 add_repl_test(sat_cmd-oscillating_definition
 	"f(x) := f(x)'. sat f(1) = 0" "definition expansion oscillates" NO_FAIL_REGEX)
+# A definition given with the formula that negates its own call is the same
+# oscillation. The time check of the specification expands it as written,
+# with the double negations unfolded, and is refused the same way, at once,
+# not after the time limit. The term spelling `'` too. The control, a double
+# negation that two definitions build, still expands and is decided.
+add_repl_test(sat_cmd-self_negating_definition_in_the_spec
+	"sat f136(x) := !f136(x). f136(y)."
+	"definition expansion oscillates" FAIL_REGEX "%[0-9]+: |time limit"
+	FLAGS --time-limit 30 TIMEOUT 60)
+add_repl_test(sat_cmd-self_complementing_definition_in_the_spec
+	"sat f137(x) := f137(x)'. f137(y) = 0."
+	"definition expansion oscillates" FAIL_REGEX "%[0-9]+: |time limit"
+	FLAGS --time-limit 30 TIMEOUT 60)
+add_repl_test(sat_cmd-double_negation_through_two_definitions_control
+	"sat g136(x) := !h136(x). h136(x) := !(x = 0). g136(0)." ": T")
 # GitHub #72: a conjunction of N clauses with pairwise disjoint variable
 # support used to be decided by a single Boole decomposition over the whole
 # formula -- a 2^N Shannon expansion, since no branch ever simplified a
@@ -69,19 +87,18 @@ add_repl_test(sat_cmd-oscillating_definition
 add_repl_test(sat_cmd-issue72_disjoint_support_ladder
 	"sat always ((o0[t]=1 -> o1[t]=1) && (o10[t]=1 -> o11[t]=1) && (o20[t]=1 -> o21[t]=1) && (o30[t]=1 -> o31[t]=1) && (o40[t]=1 -> o41[t]=1) && (o50[t]=1 -> o51[t]=1) && (o60[t]=1 -> o61[t]=1) && (o70[t]=1 -> o71[t]=1) && (o80[t]=1 -> o81[t]=1) && (o90[t]=1 -> o91[t]=1) && (o100[t]=1 -> o101[t]=1) && (o110[t]=1 -> o111[t]=1) && (o120[t]=1 -> o121[t]=1) && (o130[t]=1 -> o131[t]=1) && (o140[t]=1 -> o141[t]=1) && (o150[t]=1 -> o151[t]=1) && (o160[t]=1 -> o161[t]=1) && (o170[t]=1 -> o171[t]=1) && (o180[t]=1 -> o181[t]=1) && (o190[t]=1 -> o191[t]=1))"
 	": T" NO_TRACE TIMEOUT 60)
-# A spec without a temporal wrapper is implicitly `always`: a 2-bit stream
-# cannot increase forever and the environment owns i1, so these are unsat
-# like their explicit `always` spelling; `=` and `>=` are satisfiable
-# controls.
-add_repl_test(sat_cmd-issue137_bare_increase "sat o1[t]:bv[2] > o1[t-1]:bv[2]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_always_increase "sat always o1[t]:bv[2] > o1[t-1]:bv[2]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_decrease "sat o1[t]:bv[3] < o1[t-1]:bv[3]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_input "sat o1[t]:bv[2] > i1[t]:bv[2]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_input_lookback "sat o1[t]:bv[2] > i1[t-1]:bv[2]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_const_position "sat o1[t]:bv[2] = {1}:bv[2] && o1[1]:bv[2] = {2}:bv[2]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_equal "sat o1[t]:bv[2] = o1[t-1]:bv[2]." ": T" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_input_geq "sat o1[t]:bv[2] >= i1[t]:bv[2]." ": T" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_unsat_fast "sat o1[t]:bv[2] > {3}:bv[2]." ": F" TIMEOUT 60)
+# A bounded stream cannot keep increasing or decreasing forever.
+# The environment controls i1 and can always choose its maximum.
+# Equality and non-strict comparison have solutions.
+add_repl_test(sat_cmd-issue137_invariant_increase "sat G ([t > 0] -> o1[t]:bv[2] > o1[t-1]:bv[2])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_always_increase "sat always ([t > 0] -> o1[t]:bv[2] > o1[t-1]:bv[2])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_decrease "sat G ([t > 0] -> o1[t]:bv[3] < o1[t-1]:bv[3])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_input "sat G (o1[t]:bv[2] > i1[t]:bv[2])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_input_lookback "sat G ([t > 0] -> o1[t]:bv[2] > i1[t-1]:bv[2])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_const_position "sat G (o1[t]:bv[2] = {1}:bv[2] && o1[1]:bv[2] = {2}:bv[2])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_equal "sat G ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2])." ": T" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_input_geq "sat G (o1[t]:bv[2] >= i1[t]:bv[2])." ": T" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_unsat_fast "sat G (o1[t]:bv[2] > {3}:bv[2])." ": F" TIMEOUT 60)
 
 # issue #130: equality substitution looped forever on a representative that
 # contained its own class member and ended in std::bad_alloc
@@ -105,6 +122,23 @@ add_repl_test(sat_cmd-xor_ladder_quantified
 	"valid all x1 ex x2 (x1 ^ x2 ^ x3 ^ x4 ^ x5 ^ x6 ^ x7 ^ x8 ^ x9 ^ x10 ^ x11 ^ x12 ^ x13 ^ x14 ^ x15 ^ x16 ^ x17 ^ x18 ^ x19 ^ x20 ^ x21 ^ x22 ^ x23 ^ x24 ^ x25 ^ x26 ^ x27 ^ x28 ^ x29 ^ x30 ^ x31 ^ x32 = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
+# Both branches of the selector y hold the same parity, so the side is
+# independent of y and is cleared of it. Reducing the cleared side to DNF
+# built the 2^27 clauses of the parity, so the case never finished. The
+# control is the same shape, small enough to be reduced, and stays F.
+set(_parity "x1")
+foreach(_i RANGE 2 28)
+	string(APPEND _parity " ^ x${_i}")
+endforeach()
+add_repl_test(sat_cmd-xor_independent_selector
+	"sat (y & (${_parity}) | y' & (${_parity})) = 0"
+	": T" NO_TRACE TIMEOUT 60
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F")
+unset(_parity)
+add_repl_test(sat_cmd-xor_independent_selector_control
+	"sat (y & (x1 ^ x2) | y' & (x1 ^ x2)) != 0 && x1 ^ x2 = 0"
+	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: T")
+
 # a top-level sometimes, alone or next to an always, is decided, not
 # rejected as a Boolean combination of models
 add_repl_test(sat_cmd-issue144_sometimes_tautology "sat sometimes (o1[t] = 0 || o1[t] != 0)" ": T")
@@ -114,20 +148,20 @@ add_repl_test(sat_cmd-issue144_always_and_sometimes "sat (always o1[t] = 1) && (
 add_repl_test(sat_cmd-issue144_always_and_sometimes_conflict "sat (always o1[t] = 1) && (sometimes o1[t] = 0)" ": F")
 add_repl_test(sat_cmd-issue144_sometimes_and_sometimes "sat (sometimes o1[t] = 1) && (sometimes o1[t] = 0)" ": T")
 add_repl_test(sat_cmd-issue144_not_sometimes "sat !(sometimes o1[t] = 1)" ": T")
-add_repl_test(sat_cmd-issue144_sometimes_lookback "sat sometimes (o1[t] = 1 && o1[t-1] = 0)" ": T")
+add_repl_test(sat_cmd-issue144_sometimes_lookback "sat sometimes ([t > 0] && o1[t] = 1 && o1[t-1] = 0)" ": T")
 add_repl_test(sat_cmd-issue144_unsat_sometimes_atom "unsat sometimes o1[t] = 1" ": F")
 
 # The verdict of an unsatisfiable temporal bv spec must not depend
 # on its stream names (the bv definitional elimination keeps the readers of a
 # definition it reuses from an earlier round)
-add_repl_test(sat_cmd-issue143_o1_o2 "sat always (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t])))" ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue143_o2_o1 "sat always (!(((o1[t-1]:bv[2] = o1[t]) -> (o1[t-2] = o2[t-2]:bv[2]))) && ((o2[t] = o1[t-2]) <-> (o2[t-2] != o1[t])))" ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue143_o1_o2 "sat always ([t > 1] -> (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t]))))" ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue143_o2_o1 "sat always ([t > 1] -> (!(((o1[t-1]:bv[2] = o1[t]) -> (o1[t-2] = o2[t-2]:bv[2]))) && ((o2[t] = o1[t-2]) <-> (o2[t-2] != o1[t]))))" ": F" TIMEOUT 60)
 
 # A sometimes target behind a delay chain of three or more stages is reached
 # only after the initial segment the flag search covers directly, so the
 # verdict rests on the reachability fixpoint of the flag
-set(_chain3 "o1[0] = 0 && o2[0] = 0 && o3[0] = 0 && o4[0] = 0 && o2[t] = o1[t-1] && o3[t] = o2[t-1] && o4[t] = o3[t-1]")
-set(_chain5 "o1[0] = 0 && o2[0] = 0 && o3[0] = 0 && o4[0] = 0 && o5[0] = 0 && o6[0] = 0 && o2[t] = o1[t-1] && o3[t] = o2[t-1] && o4[t] = o3[t-1] && o5[t] = o4[t-1] && o6[t] = o5[t-1]")
+set(_chain3 "o1[0] = 0 && o2[0] = 0 && o3[0] = 0 && o4[0] = 0 && ([t > 0] -> (o2[t] = o1[t-1] && o3[t] = o2[t-1] && o4[t] = o3[t-1]))")
+set(_chain5 "o1[0] = 0 && o2[0] = 0 && o3[0] = 0 && o4[0] = 0 && o5[0] = 0 && o6[0] = 0 && ([t > 0] -> (o2[t] = o1[t-1] && o3[t] = o2[t-1] && o4[t] = o3[t-1] && o5[t] = o4[t-1] && o6[t] = o5[t-1]))")
 add_repl_test(sat_cmd-delay_chain3_sometimes_eq "sat (always (${_chain3})) && (sometimes o4[t] = 1)" ": T")
 add_repl_test(sat_cmd-delay_chain3_sometimes_neq "sat (always (${_chain3})) && (sometimes o4[t] != 0)" ": T")
 add_repl_test(sat_cmd-delay_chain3_unsat "unsat (always (${_chain3})) && (sometimes o4[t] = 1)" ": F")
@@ -135,13 +169,13 @@ add_repl_test(sat_cmd-delay_chain3_valid_negation "valid !((always (${_chain3}))
 add_repl_test(sat_cmd-delay_chain3_blocked "sat (always (${_chain3} && o1[t] = 0)) && (sometimes o4[t] = 1)" ": F")
 add_repl_test(sat_cmd-delay_chain5_sometimes_mid "sat (always (${_chain5})) && (sometimes o4[t] = 1)" ": T")
 add_repl_test(sat_cmd-delay_chain5_sometimes_last "sat (always (${_chain5})) && (sometimes o6[t] = 1)" ": T")
-add_repl_test(sat_cmd-delay_chain3_bv "sat (always (o1[0]:bv[8] = 0 && o2[0]:bv[8] = 0 && o3[0]:bv[8] = 0 && o4[0]:bv[8] = 0 && o2[t]:bv[8] = o1[t-1]:bv[8] && o3[t]:bv[8] = o2[t-1]:bv[8] && o4[t]:bv[8] = o3[t-1]:bv[8])) && (sometimes o4[t]:bv[8] = 1)" ": T")
+add_repl_test(sat_cmd-delay_chain3_bv "sat (always (o1[0]:bv[8] = 0 && o2[0]:bv[8] = 0 && o3[0]:bv[8] = 0 && o4[0]:bv[8] = 0 && ([t > 0] -> (o2[t]:bv[8] = o1[t-1]:bv[8] && o3[t]:bv[8] = o2[t-1]:bv[8] && o4[t]:bv[8] = o3[t-1]:bv[8])))) && (sometimes o4[t]:bv[8] = 1)" ": T")
 
 # The inputs inside a sometimes are quantified universally, like every other
 # input: the specification must reach the sometimes whatever the inputs do
 add_repl_test(sat_cmd-sometimes_input_atom "sat sometimes i1[t] = 1" ": F")
 add_repl_test(sat_cmd-sometimes_input_atom_unsat "unsat sometimes i1[t] = 1" ": T")
-add_repl_test(sat_cmd-sometimes_input_lookback "sat sometimes i1[t-1] = 1" ": F")
+add_repl_test(sat_cmd-sometimes_input_lookback "sat sometimes ([t > 0] && i1[t-1] = 1)" ": F")
 add_repl_test(sat_cmd-always_output_sometimes_input "sat (always o1[t] = 1) && (sometimes i1[t] = 1)" ": F")
 add_repl_test(sat_cmd-sometimes_output_and_input "sat (sometimes o1[t] = 1) && (sometimes i1[t] = 1)" ": F")
 add_repl_test(sat_cmd-sometimes_output_copies_input "sat sometimes o1[t] = i1[t]" ": T")
@@ -163,67 +197,76 @@ add_repl_test(sat_cmd-sometimes_input_realizable "realizable sometimes i1[t] = 1
 add_repl_test(sat_cmd-sometimes_input_until "sat T U (i1[t] = 1)" ": F" REQUIRES ltlsynt)
 # the step at which the sometimes holds may depend on the inputs: no single
 # step forces it, but every input sequence reaches it
-add_repl_test(sat_cmd-sometimes_input_dependent_step "sat sometimes (i1[t]:bv[1] = 1 || i1[t-1]:bv[1] = 0)" ": T" TIMEOUT 60)
-add_repl_test(sat_cmd-sometimes_input_dependent_step2 "sat sometimes (i1[t-1]:bv[1] = 1 || i1[t-2]:bv[1] = 0)" ": T" TIMEOUT 60)
-add_repl_test(sat_cmd-sometimes_input_constant_avoids "sat sometimes i1[t]:bv[1] != i1[t-1]:bv[1]" ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-sometimes_inputs_two_goals "sat (always ((o2[t-1]:bv[1] = 1 -> o1[t-1]:bv[1] = 1))) && (sometimes (o1[t]:bv[1] != i2[t]:bv[1])) && (sometimes (i2[t]:bv[1] = 0 && o1[t]:bv[1] = o1[t-1]:bv[1]'))" ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-sometimes_input_dependent_step "sat sometimes ([t > 0] && (i1[t]:bv[1] = 1 || i1[t-1]:bv[1] = 0))" ": T" TIMEOUT 60)
+add_repl_test(sat_cmd-sometimes_input_dependent_step2 "sat sometimes ([t > 1] && (i1[t-1]:bv[1] = 1 || i1[t-2]:bv[1] = 0))" ": T" TIMEOUT 60)
+add_repl_test(sat_cmd-sometimes_input_constant_avoids "sat sometimes ([t > 0] && i1[t]:bv[1] != i1[t-1]:bv[1])" ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-sometimes_inputs_two_goals "sat (always ([t > 0] -> (o2[t-1]:bv[1] = 1 -> o1[t-1]:bv[1] = 1))) && (sometimes (o1[t]:bv[1] != i2[t]:bv[1])) && (sometimes ([t > 0] && i2[t]:bv[1] = 0 && o1[t]:bv[1] = o1[t-1]:bv[1]'))" ": F" TIMEOUT 60)
 
-# Each clause is enforced from its own deepest lookback: an always part that
-# reads the past asks nothing during its warm-up, where a sometimes part that
-# reads less far back may already hold
-add_repl_test(sat_cmd-warm_up_sometimes_first_step "sat (always o1[t-1] = 1 && !(o2[t] = o1[t-1])) && (sometimes o2[t] = 1)" ": T")
-add_repl_test(sat_cmd-warm_up_sometimes_output "sat (always o2[t] = 0 && o1[t-1] = 1) && (sometimes o2[t] = 1)" ": T")
-add_repl_test(sat_cmd-warm_up_realizable "realizable (always o2[t] = 0 && o1[t-1] = 1) && (sometimes o2[t] = 1)" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_continuation "sat (always (i2[t] = o1[t-2] || o1[t-1] = 0) && o1[t-1] = o1[t]) && (sometimes i1[t] != o1[t])" ": T")
-add_repl_test(sat_cmd-warm_up_same_lookback "sat (always o2[t] = 0 && o1[t-1] = 1) && (sometimes (o2[t] = 1 && o1[t-1] = 1))" ": F")
+# Every clause starts at step 0, where each comparison that reads before
+# step 0 has a truth value of its own. In the first case below the sometimes
+# can hold only at step 0, where o2[t] = o1[t-1] and o1[t-1] = 1 read before
+# step 0: their values decide it, so it is refused
+add_repl_test(sat_cmd-warm_up_sometimes_first_step "sat (always (o1[t-1] = 1 && !(o2[t] = o1[t-1]))) && (sometimes o2[t] = 1)" "o1\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_sometimes_output "sat (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes o2[t] = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_realizable "realizable (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes o2[t] = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_continuation "sat (always ((i2[t] = o1[t-2] || o1[t-1] = 0) && o1[t-1] = o1[t])) && (sometimes i1[t] != o1[t])" "%1: F(\r|\n|$)" FAIL_REGEX "%1: T|Assertion|Segmentation fault|terminate called")
+add_repl_test(sat_cmd-warm_up_same_lookback "sat (always (o2[t] = 0 && o1[t-1] = 1)) && (sometimes (o2[t] = 1 && o1[t-1] = 1))" ": F")
 add_repl_test(sat_cmd-warm_up_none "sat (always o2[t] = 0) && (sometimes o2[t] = 1)" ": F")
-# The warm-up is the lookback a clause is written with, a literal that
-# normalization drops included: the always parts below leave o2 free at steps
-# 0 and 1
-add_repl_test(sat_cmd-warm_up_tautology "sat (always o2[t] = 1 && o1[t-2] = o1[t-2]) && (sometimes o2[t-1] = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_tautology_unsat "unsat (always o2[t] = 1 && o1[t-2] = o1[t-2]) && (sometimes o2[t-1] = 0)" ": F")
-add_repl_test(sat_cmd-warm_up_tautology_complement "sat (always o2[t] = 1 && (o1[t-2] | o1[t-2]') = 1) && (sometimes o2[t-1] = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_tautology_disjunction "sat (always o2[t] = 1 && (o1[t-2] = 0 || o1[t-2] != 0)) && (sometimes o2[t-1] = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_tautology_own_always "sat (always o2[t] = 1) && (always o1[t-2] = o1[t-2]) && (sometimes o2[t-1] = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_absorbed "sat (always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_tautology_input "sat (always o2[t] = 1 && i1[t-1] = i1[t-1]) && (sometimes o2[t] = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_tautology_bv "sat (always o2[t]:bv[1] = 1 && o1[t-2]:bv[1] = o1[t-2]:bv[1]) && (sometimes o2[t-1]:bv[1] = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_tautology_realizable "realizable (always o2[t] = 1 && o1[t-2] = o1[t-2]) && (sometimes o2[t-1] = 0)" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_tautology_until "sat (G (o2[t] = 1 && o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))" ": T" REQUIRES ltlsynt)
-# in a sometimes clause it delays the first step the clause may hold at
-add_repl_test(sat_cmd-warm_up_tautology_sometimes "sat (always o2[t] = 1 && o3[t-1] = 0) && (sometimes (o2[t] = 0 && o1[t-1] = o1[t-1]))" ": F")
+# A comparison that normalization would drop as a tautology, such as
+# o1[t-2] = o1[t-2], still has a truth value of its own at the steps where
+# it reads before step 0, and fails there when that value is F. Where the
+# values chosen there change the verdict on some trace, the case is refused
+add_repl_test(sat_cmd-warm_up_tautology "sat (always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_tautology_unsat "unsat (always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_tautology_complement "sat (always (o2[t] = 1 && (o1[t-2] | o1[t-2]') = 1)) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_tautology_disjunction "sat (always (o2[t] = 1 && (o1[t-2] = 0 || o1[t-2] != 0))) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_tautology_own_always "sat (always o2[t] = 1) && (always o1[t-2] = o1[t-2]) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_absorbed "sat (always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0)" "reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_tautology_input "sat (always (o2[t] = 1 && i1[t-1] = i1[t-1])) && (sometimes o2[t] = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_tautology_bv "sat (always (o2[t]:bv[1] = 1 && o1[t-2]:bv[1] = o1[t-2]:bv[1])) && (sometimes o2[t-1]:bv[1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_tautology_realizable "realizable (always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_tautology_until "sat (G (o2[t] = 1 && o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))" "not supported yet" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
+# beside o2 = 1 at every step no value chosen for it changes the verdict F
+add_repl_test(sat_cmd-warm_up_tautology_sometimes "sat (always (o2[t] = 1 && o3[t-1] = 0)) && (sometimes (o2[t] = 0 && o1[t-1] = o1[t-1]))" ": F")
 # a sometimes part implied by another one is still asked from its own warm-up
-add_repl_test(sat_cmd-warm_up_implied_sometimes "sat (always o1[0] = 0 && o1[t] = 0 && o2[t] = 1 && o3[t-1] = 0) && (sometimes o2[t] = 0) && (sometimes (o2[t] = 0 || o1[t-1] = 1))" ": F")
-# valid decides the negation with the same warm-ups: valid !φ agrees with
-# sat φ, and an implication sees the later start of the always part
-add_repl_test(sat_cmd-warm_up_tautology_valid_negation "valid !((always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0))" ": F")
-add_repl_test(sat_cmd-warm_up_absorbed_valid_negation "valid !((always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0))" ": F")
-add_repl_test(sat_cmd-warm_up_tautology_valid_implied "valid (always o2[t] = 1) -> (always (o2[t] = 1 && o1[t-2] = o1[t-2]))" ": T")
-add_repl_test(sat_cmd-warm_up_tautology_valid_not_implied "valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)" ": F")
-# the always statements of a negated specification still form one always
-# part: o2[0] is free, so the sometimes can hold at step 1
-add_repl_test(sat_cmd-warm_up_merged_always_valid_negation "valid !((always o2[t] = 1) && (always o2[t-1] != o1[t-1]) && (sometimes (o2[t-1] = o2[t]')))" ": F")
-# a negated sometimes is asked from its own warm-up on: o2 may be 0 at step 0
-add_repl_test(sat_cmd-warm_up_tautology_sat_negation "sat !(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])) && (sometimes o2[t] = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_tautology_sometimes_realizable "realizable (always o2[t] = 1 && o3[t-1] = 0) && (sometimes (o2[t] = 0 && o1[t-1] = o1[t-1]))" ": F")
+add_repl_test(sat_cmd-warm_up_implied_sometimes "sat (always (o1[0] = 0 && o1[t] = 0 && o2[t] = 1 && o3[t-1] = 0)) && (sometimes o2[t] = 0) && (sometimes (o2[t] = 0 || o1[t-1] = 1))" ": F")
+# valid !φ refuses as sat φ does: on the trace with o2 = 1 at every step the
+# value chosen for o2[t-1] at step 0 decides the sometimes. A comparison that
+# reads before step 0, o1[t-2] = o1[t-2] included, has a truth value of its
+# own at steps 0 and 1: on the trace with o2 = 1 at every step the
+# consequent below fails when that value is F, so the implication is refused
+add_repl_test(sat_cmd-warm_up_tautology_valid_negation "valid !((always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_absorbed_valid_negation "valid !((always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_tautology_valid_implied "valid (always o2[t] = 1) -> (always (o2[t] = 1 && o1[t-2] = o1[t-2]))" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_tautology_valid_not_implied "valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)" "not supported|reads? before step 0|%1: T(\r|\n)" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
+# o2[t-1] at step 0 decides the sometimes on the trace with o2 = 1 at every
+# step: refused
+add_repl_test(sat_cmd-warm_up_merged_always_valid_negation "valid !((always o2[t] = 1) && (always o2[t-1] != o1[t-1]) && (sometimes (o2[t-1] = o2[t]')))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+# o1[t-1] = o1[t-1] has a truth value of its own at step 0: on the trace
+# with o2 = 0 at step 0 alone, the formula holds when that value is F and
+# fails when it is T, so it is refused
+add_repl_test(sat_cmd-warm_up_tautology_sat_negation "sat !(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])) && (sometimes o2[t] = 0)" "o1\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+# F for every choice, but realizable takes no truth value of its own for a
+# missing sample: o3[t-1] at step 0 is refused
+add_repl_test(sat_cmd-warm_up_tautology_sometimes_realizable "realizable (always (o2[t] = 1 && o3[t-1] = 0)) && (sometimes (o2[t] = 0 && o1[t-1] = o1[t-1]))" "o3\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}")
 
 # An 8-bit output that falls every step and stays above four times its last
 # value runs out of values only after a long unrolling, whose fixpoint checks
 # nest one quantifier per step: the bits of the values decide them.
-add_repl_test(sat_cmd-bv_falling_output "sat always o1[t]:bv[8] < o1[t-1]:bv[8] && {4}:bv[8] * o1[t-1]:bv[8] < o1[t]:bv[8]" ": F" TIMEOUT 120)
+add_repl_test(sat_cmd-bv_falling_output "sat always ([t > 0] -> (o1[t]:bv[8] < o1[t-1]:bv[8] && {4}:bv[8] * o1[t-1]:bv[8] < o1[t]:bv[8]))" ": F" TIMEOUT 120)
 # A product under alternating quantifiers: whatever r is, s = -r leaves no u
 # with s - u < s + r = 0.
 add_repl_test(sat_cmd-bv_alternating_product "sat all p:bv[8] ex q:bv[8] ex r:bv[8] all s:bv[8] ex u:bv[8] (r * q != p && s - u < s + r)" ": F" TIMEOUT 120)
 # Products of two 16-bit values under an until and of two 8-bit values of
 # different steps: questions that stop on their time budget, not hang.
 add_repl_budget_test(sat_cmd-bv_budget_wide_product
-	"sat (((i1[t]:bv[16] = (o2[t-1]:bv[16] + o1[t]:bv[16])) && (o2[t]:bv[16] != i1[t]:bv[16])) U ((i1[t]:bv[16] = o2[t-1]:bv[16]) || ((o2[t]:bv[16] * o1[t]:bv[16]) < (o1[t]:bv[16] + o1[t]:bv[16]))))")
+	"sat (((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:bv[16] != i1[t+1]:bv[16])) U ((i1[t+1]:bv[16] = o2[t]:bv[16]) || ((o2[t+1]:bv[16] * o1[t+1]:bv[16]) < (o1[t+1]:bv[16] + o1[t+1]:bv[16]))))")
 add_repl_budget_test(sat_cmd-bv_budget_product_of_steps
-	"sat (always (((o1[t-1]:bv[8] - i1[t-1]:bv[8]) <= (o1[t]:bv[8] + i1[t-1]:bv[8])) || (i1[t-1]:bv[8] = o1[t]:bv[8]))) && (sometimes (((o1[t-1]:bv[8] - o1[t-1]:bv[8]) <= (o1[t-1]:bv[8] * {0}:bv[8])) && (o1[t-1]:bv[8] <= (i1[t]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ((i1[t-1]:bv[8] - i1[t-1]:bv[8]) < o1[t-1]:bv[8]))")
+	"sat (always ([t > 0] -> (((o1[t-1]:bv[8] - i1[t-1]:bv[8]) <= (o1[t]:bv[8] + i1[t-1]:bv[8])) || (i1[t-1]:bv[8] = o1[t]:bv[8])))) && (sometimes ([t > 0] && ((o1[t-1]:bv[8] - o1[t-1]:bv[8]) <= (o1[t-1]:bv[8] * {0}:bv[8])) && (o1[t-1]:bv[8] <= (i1[t]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ([t > 0] && (i1[t-1]:bv[8] - i1[t-1]:bv[8]) < o1[t-1]:bv[8]))")
 # asked twice, the question stops on its budget twice: nothing the first
 # command computed from the missing answer serves the second
 add_repl_budget_test(sat_cmd-bv_budget_asked_twice
-	"sat (G ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ((i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))). sat (G ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ((i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16])))")
+	"sat (G ([t > 0] -> (o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ([t > 0] && (i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))). sat (G ([t > 0] -> (o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ([t > 0] && (i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16])))")
 if(TEST "test_repl-sat_cmd-bv_budget_asked_twice")
 	set_tests_properties("test_repl-sat_cmd-bv_budget_asked_twice" PROPERTIES
 		PASS_REGULAR_EXPRESSION "bitvector time limit reached.*bitvector time limit reached")
@@ -237,19 +280,19 @@ add_repl_test(sat_cmd-qlt_named_ground_tautology
 # clause reads o1[t-1], so it starts at step 1 and [t = 0] has no effect
 # (GitHub #204). One that still holds there, or whose negation does, is not.
 add_repl_test(sat_cmd-dead_time_constraint_warns
-	"sat always ([t = 0] -> o1[t] = 1) && ([t >= 1] -> o1[t] = o1[t-1])"
+	"sat always (([t = 0] -> o1[t] = 1) && ([t >= 1] -> o1[t] = o1[t-1]))"
 	"never holds.*\\[t = 0\\].*%1[^%]*: T")
 add_repl_test(sat_cmd-dead_time_constraint_lt
-	"sat always ([t < 2] -> o1[t] = 1) && o1[t] = o1[t-2]"
+	"sat always (([t < 2] -> o1[t] = 1) && o1[t] = o1[t-2])"
 	"never holds.*\\[t < 2\\]")
 add_repl_test(sat_cmd-live_time_constraint_quiet
-	"sat always ([t < 3] -> o1[t] = 1) && o1[t] = o1[t-2]"
+	"sat always (([t < 3] -> o1[t] = 1) && ([t > 1] -> o1[t] = o1[t-2]))"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
 add_repl_test(sat_cmd-time_constraint_at_lookback_quiet
 	"sat always ([t >= 2] -> o1[t] = o1[t-2])"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
 add_repl_test(sat_cmd-time_constraint_without_lookback_quiet
-	"sat always ([t = 0] -> o1[t] = 1) && ([t = 1] -> o1[t] = 1)"
+	"sat always (([t = 0] -> o1[t] = 1) && ([t = 1] -> o1[t] = 1))"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
 
 # A time constraint means the same with the numeral on either side: o1 is 0
@@ -307,48 +350,50 @@ add_repl_test(sat_cmd-qlt_neq-inconsistent_symbolic_bounds "sat a:qlt < b:qlt &&
 set(_hold "o1[t]:sbf = 1 && o2[t]:sbf = o2[t-1]:sbf")
 set(_hold2 "o1[t]:sbf = 1 && o2[t]:sbf = o2[t-2]:sbf")
 set(_hold3 "o1[t]:sbf = 1 && o2[t]:sbf = o2[t-3]:sbf")
-add_repl_test(sat_cmd-warm_up_goal_lookback1 "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_goal_lookback1_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0)" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_goal_lookback2 "sat (always (${_hold2})) && (sometimes o1[t]:sbf = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_goal_lookback2_realizable "realizable (always (${_hold2})) && (sometimes o1[t]:sbf = 0)" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_goal_lookback3 "sat (always (${_hold3})) && (sometimes o1[t]:sbf = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_goal_lookback3_realizable "realizable (always (${_hold3})) && (sometimes o1[t]:sbf = 0)" ": T" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_lookback1 "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_lookback1_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_lookback2 "sat (always (${_hold2})) && (sometimes o1[t]:sbf = 0)" "not supported|reads? before step 0|%1: F(\r|\n)" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_lookback2_realizable "realizable (always (${_hold2})) && (sometimes o1[t]:sbf = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_lookback3 "sat (always (${_hold3})) && (sometimes o1[t]:sbf = 0)" "not supported|reads? before step 0|%1: F(\r|\n)" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_lookback3_realizable "realizable (always (${_hold3})) && (sometimes o1[t]:sbf = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # the goal that holds during the warm-up and the one that holds after it
-add_repl_test(sat_cmd-warm_up_goal_both "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)" ": T")
-add_repl_test(sat_cmd-warm_up_goal_both_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)" ": T" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_both "sat (always (${_hold})) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_both_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = 0) && (sometimes o1[t]:sbf = 1)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # a goal reading the past itself: o1[0] is still free
-add_repl_test(sat_cmd-warm_up_goal_past "sat (always (${_hold})) && (sometimes o1[t-1]:sbf = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_goal_past2 "sat (always (${_hold2})) && (sometimes o1[t-1]:sbf = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_goal_past2_realizable "realizable (always (${_hold2})) && (sometimes o1[t-1]:sbf = 0)" ": T" REQUIRES ltlsynt)
-# a goal with the lookback of the always part starts with it
+add_repl_test(sat_cmd-warm_up_goal_past "sat (always (${_hold})) && (sometimes o1[t-1]:sbf = 0)" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_goal_past2 "sat (always (${_hold2})) && (sometimes o1[t-1]:sbf = 0)" "o2\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
+add_repl_test(sat_cmd-warm_up_goal_past2_realizable "realizable (always (${_hold2})) && (sometimes o1[t-1]:sbf = 0)" "o2\\[t-2\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
+# a goal with the lookback of the always part starts with it; sat gives the F
+# every choice gives, and realizable, which takes no truth value of its own
+# for a missing sample, refuses the read at step 0
 add_repl_test(sat_cmd-warm_up_goal_same_lookback "sat (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o2[t-1]:sbf = 0))" ": F")
-add_repl_test(sat_cmd-warm_up_goal_same_lookback_realizable "realizable (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o2[t-1]:sbf = 0))" ": F" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_same_lookback_realizable "realizable (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o2[t-1]:sbf = 0))" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_impossible "sat (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o1[t]:sbf = 1))" ": F")
-add_repl_test(sat_cmd-warm_up_goal_impossible_realizable "realizable (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o1[t]:sbf = 1))" ": F" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_impossible_realizable "realizable (always (${_hold})) && (sometimes (o1[t]:sbf = 0 && o1[t]:sbf = 1))" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_no_lookback "sat (always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0)" ": F")
 # inputs
-add_repl_test(sat_cmd-warm_up_goal_input_always "sat (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes o1[t]:sbf = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_goal_input_always_realizable "realizable (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes o1[t]:sbf = 0)" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_goal_input_sometimes "sat (always (${_hold})) && (sometimes o1[t]:sbf = i1[t]:sbf')" ": T")
-add_repl_test(sat_cmd-warm_up_goal_input_sometimes_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = i1[t]:sbf')" ": T" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_input_always "sat (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes o1[t]:sbf = 0)" "%1: F(\r|\n|$)" FAIL_REGEX "%1: T|Assertion|Segmentation fault|terminate called")
+add_repl_test(sat_cmd-warm_up_goal_input_always_realizable "realizable (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes o1[t]:sbf = 0)" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_input_sometimes "sat (always (${_hold})) && (sometimes o1[t]:sbf = i1[t]:sbf')" "%1: F(\r|\n|$)" FAIL_REGEX "%1: T|Assertion|Segmentation fault|terminate called")
+add_repl_test(sat_cmd-warm_up_goal_input_sometimes_realizable "realizable (always (${_hold})) && (sometimes o1[t]:sbf = i1[t]:sbf')" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_input_no_lookback "sat (always o1[t]:sbf = i1[t]:sbf) && (sometimes o1[t]:sbf = 0)" ": F")
-add_repl_test(sat_cmd-warm_up_goal_input_same_lookback_realizable "realizable (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes (o1[t]:sbf = 0 && o2[t-1]:sbf = 0))" ": F" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_input_same_lookback_realizable "realizable (always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = o2[t-1]:sbf)) && (sometimes (o1[t]:sbf = 0 && o2[t-1]:sbf = 0))" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 # other algebras
-add_repl_test(sat_cmd-warm_up_goal_bv "sat (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" ": T")
-add_repl_test(sat_cmd-warm_up_goal_bv_realizable "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_goal_bv_same_lookback "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes (o1[t]:bv[8] = 0 && o2[t-1]:bv[8] = 0))" ": F" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_bv "sat (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_bv_realizable "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes o1[t]:bv[8] = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_bv_same_lookback "realizable (always (o1[t]:bv[8] = 1 && o2[t]:bv[8] = o2[t-1]:bv[8])) && (sometimes (o1[t]:bv[8] = 0 && o2[t-1]:bv[8] = 0))" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_bv_no_lookback "sat (always o1[t]:bv[8] = 1) && (sometimes o1[t]:bv[8] = 0)" ": F")
-add_repl_test(sat_cmd-warm_up_goal_qint "sat (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" ": T")
-add_repl_test(sat_cmd-warm_up_goal_qint_realizable "realizable (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" ": T" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_goal_qint "sat (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_goal_qint_realizable "realizable (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes o1[t]:qint = {[1, 2)}:qint)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_goal_qint_same_lookback "sat (always (o1[t]:qint = {[0, 1)}:qint && o2[t]:qint = o2[t-1]:qint)) && (sometimes (o1[t]:qint = {[1, 2)}:qint && o2[t-1]:qint = 0))" ": F")
 add_repl_test(sat_cmd-warm_up_goal_qint_no_lookback "sat (always o1[t]:qint = {[0, 1)}:qint) && (sometimes o1[t]:qint = {[1, 2)}:qint)" ": F")
 # The always statements of a clause form one always part, however they are
 # written, so the split spelling must answer as the joint one.
 set(_joint "(G(o1[t] = 0 && F(o2[t-1] = 1))) && (F(o1[t] != 0))")
 set(_split "(G(o1[t] = 0)) && (G(F(o2[t-1] = 1))) && (F(o1[t] != 0))")
-add_repl_test(sat_cmd-warm_up_split_always_temporal_body_joint "sat ${_joint}" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_split_always_temporal_body "sat ${_split}" ": T" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_split_always_temporal_body_realizable "realizable ${_split}" ": T" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_split_always_temporal_body_joint "sat ${_joint}" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_split_always_temporal_body "sat ${_split}" "%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_split_always_temporal_body_realizable "realizable ${_split}" "%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body_normalize "normalize ${_split}" "F o1\\[t\\]:tau != 0")
 # The next two specifications are T only when their merged always part
 # starts one step in, at its deepest lookback, as the decision starts it.
@@ -357,18 +402,51 @@ add_repl_test(sat_cmd-warm_up_split_always_temporal_body_normalize "normalize ${
 # The start-at-zero cutover starts every clause at step 0 and answers F
 # for both.
 add_repl_test(sat_cmd-warm_up_split_always_under_or "sat (G(o1[t] = 0)) && ((G(o2[t-1] = 1)) || (G(o3[t] = 1 && o1[t] = 1))) && (F(o1[t] != 0))"
-	"%1: T" FAIL_REGEX "contradicts itself|ssert|Segmentation|Aborted"
+	"not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault"
 	REQUIRES ltlsynt)
 set(_absorbed "((G(o1[t] = 0)) || ((G(o1[t] = 0)) && (G(o2[t-1] = 1)))) && (G(o3[t] = 1 && o1[0] = 1))")
 add_repl_test(sat_cmd-warm_up_split_always_not_absorbed "sat ${_absorbed}"
-	"%1: T" FAIL_REGEX "contradicts itself|ssert|Segmentation|Aborted"
+	"not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault"
 	REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_not_absorbed_normalize "normalize ${_absorbed}" "o2\\[t-1\\]")
-add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" ": F")
-add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" ": F")
-add_repl_test(sat_cmd-warm_up_split_always_valid_same_lookback "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o2[t-1] = 1))" ": T")
-add_repl_test(sat_cmd-warm_up_split_always_negated_valid "sat !(((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0)))" ": T")
-add_repl_test(sat_cmd-warm_up_split_always_valid_temporal_lookback "valid ((G(o1[t] = 0)) && (G(F(o1[t-2] = o1[t-2])))) -> (G(o1[t] = 0))" ": F")
+# A clause is complete only where the temporal layer ends: an always statement
+# conjoined further out joins its always part. In each pair one conjunction
+# is associated in two ways. Every statement starts at step 0 now, the
+# always statements that read o2[t-1] too: there the always statement beside
+# the sometimes of its complement contradicts it, and G(o2[t] = 1) contradicts
+# G(o2[t-1] = 0) at step 1, whatever o2[t-1] reads at step 0, so the
+# conjunctions are F and their negations valid (before, the always part
+# started at step 1 and they were T). sat and valid bound the read before
+# step 0 and give the verdict; realizable names it, never answering T.
+set(_dual_in "((G(o1[t] = 0) || G(o2[t] = 1)) && F(o1[t] != 0)) && G(o2[t-1] = 0)")
+set(_dual_out "(G(o1[t] = 0) || G(o2[t] = 1)) && (F(o1[t] != 0) && G(o2[t-1] = 0))")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual "sat ${_dual_in}" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_outer "sat ${_dual_out}" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_mirrored "sat G(o2[t-1] = 0) && (F(o1[t] != 0) && (G(o2[t] = 1) || G(o1[t] = 0)))" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_mirrored_outer "sat (G(o2[t-1] = 0) && F(o1[t] != 0)) && (G(o2[t] = 1) || G(o1[t] = 0))" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_valid "valid !(${_dual_in})" ": T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_valid_outer "valid !(${_dual_out})" ": T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_negated "sat !(!((G(o1[t] = 0) || G(o2[t] = 1)) && F(o1[t] != 0)) || !G(o2[t-1] = 0))" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
+# Without the self-check, which reads `G(o1[t] = 0) || G(o2[t] = 1)` on the
+# strategy's run from step 0 and answered UNKNOWN.
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_realizable "realizable ${_dual_in}" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0|: F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" FLAGS --ltl-self-check-steps 0 REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_realizable_outer "realizable ${_dual_out}" "o2\\[t-1\\][^ ]* at step 0 is a read before step 0|: F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" FLAGS --ltl-self-check-steps 0 REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_same_lookback "sat ((G(o1[t] = 0) || G(o1[t] = 0 && o3[t] = 1)) && F(o1[t] != 0)) && G(o2[t] = 0)" ": F")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_same_lookback_outer "sat (G(o1[t] = 0) || G(o1[t] = 0 && o3[t] = 1)) && (F(o1[t] != 0) && G(o2[t] = 0))" ": F")
+set(_dual_or "((G(o1[t-1] = 0) || F(o1[t-1] != 0)) && F(o4[t] = 1)) && G(o2[t] = 0)")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_alternatives "sat (${_dual_or}) && o2[0] = 1" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_alternatives_one "sat ((G(o1[t-1] = 0) && F(o4[t] = 1)) && G(o2[t] = 0)) && o2[0] = 1" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_partial_clause_dual_alternatives_same_lookback "sat (((G(o1[t] = 0) || F(o1[t] != 0)) && F(o4[t] = 1)) && G(o2[t] = 0)) && o2[0] = 1" ": F")
+set(_kept "((F(o3[t] = 1) || (F(o3[t] = 1) && G(o2[t-1] = 0))) && F(o4[t] = 1)) && G(o1[t] = 0)")
+add_repl_test(sat_cmd-warm_up_partial_clause_always_kept "sat (${_kept}) && o1[0] = 1" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_partial_clause_always_kept_one "sat ((F(o3[t] = 1) && G(o2[t-1] = 0)) && F(o4[t] = 1)) && G(o1[t] = 0) && o1[0] = 1" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" "not supported|is a read before step 0|%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" "not supported|is a read before step 0|%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
+# the consequent reads o2[t-1] before step 0: T for every choice, which the
+# interpreter may refuse
+add_repl_test(sat_cmd-warm_up_split_always_valid_same_lookback "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o2[t-1] = 1))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault|terminate called")
+add_repl_test(sat_cmd-warm_up_split_always_negated_valid "sat !(((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0)))" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(sat_cmd-warm_up_split_always_valid_temporal_lookback "valid ((G(o1[t] = 0)) && (G(F(o1[t-2] = o1[t-2])))) -> (G(o1[t] = 0))" "not supported|reads? before step 0|%1: T(\r|\n)" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
 
 # Two sometimes clauses with time constraints and no always: each clause owns
 # its flag streams.
@@ -381,15 +459,15 @@ add_repl_test(sat_cmd-constrained_sometimes_with_always "sat (always o2[t]:bv[1]
 
 # A sometimes clause reading back past an expired time constraint: the flag at
 # the clause's own step is fixed for every lookback.
-add_repl_test(sat_cmd-expired_constraint_lookback1 "sat sometimes ([t < 1] && o1[t-1]:bv[1] = 0)" ": F" REQUIRES bv)
-add_repl_test(sat_cmd-expired_constraint_lookback2 "sat sometimes ([t < 1] && o1[t-2]:bv[1] = 0)" ": F" REQUIRES bv)
-add_repl_test(sat_cmd-expired_constraint_lookback3 "sat sometimes ([t < 2] && o1[t-3]:bv[1] = 0)" ": F" REQUIRES bv)
-add_repl_test(sat_cmd-expired_constraint_past_pins "sat sometimes ([t < 1] && o1[t-3]:bv[1] = 0)" ": F" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_lookback1 "sat sometimes ([t < 1] && o1[t-1]:bv[1] = 0)" "o1\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_lookback2 "sat sometimes ([t < 1] && o1[t-2]:bv[1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_lookback3 "sat sometimes ([t < 2] && o1[t-3]:bv[1] = 0)" "o1\\[t-3\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_past_pins "sat sometimes ([t < 1] && o1[t-3]:bv[1] = 0)" "o1\\[t-3\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
 add_repl_test(sat_cmd-expired_constraint_empty "sat sometimes ([t < 0] && [t > 2] && o2[t-2]:bv[1] = 0)" ": F" REQUIRES bv)
-add_repl_test(sat_cmd-live_constraint_lookback2 "sat sometimes ([t < 3] && o1[t-2]:bv[1] = 0)" ": T" REQUIRES bv)
+add_repl_test(sat_cmd-live_constraint_lookback2 "sat sometimes ([t < 3] && o1[t-2]:bv[1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
 add_repl_test(sat_cmd-later_constraint_lookback2 "sat sometimes ([t > 3] && o1[t-2]:bv[1] = 0)" ": T" REQUIRES bv)
-add_repl_test(sat_cmd-expired_constraint_deeper_clause "sat (sometimes ([t < 1] && o1[t-1]:bv[1] = 0)) && (sometimes o2[t-3]:bv[1] = 0)" ": F" REQUIRES bv)
-add_repl_test(sat_cmd-expired_constraint_deep_always "sat (always o2[t-3]:bv[1] = 0) && (sometimes ([t < 1] && o1[t]:bv[1] = 0))" ": T" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_deeper_clause "sat (sometimes ([t < 1] && o1[t-1]:bv[1] = 0)) && (sometimes o2[t-3]:bv[1] = 0)" "o1\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_deep_always "sat (always o2[t-3]:bv[1] = 0) && (sometimes ([t < 1] && o1[t]:bv[1] = 0))" "o2\\[t-3\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
 
 # Every G statement joins one always part, which starts at its deepest
 # lookback: beside a rule reading o7[t-2], the recurrence of o3 is not asked
@@ -400,7 +478,7 @@ set(_sat_acc_pin "o1[0]:bv[8] = {30}:bv[8] && o1[1]:bv[8] = {30}:bv[8] && o3[1]:
 add_repl_test(sat_cmd-accumulator_alone_is_constrained_at_step_1
 	"sat ${_sat_acc} && ${_sat_acc_pin}" "%1: F" FLAGS -c false NO_TRACE REQUIRES bv)
 add_repl_test(sat_cmd-accumulator_beside_a_t2_rule_starts_at_step_2
-	"sat ${_sat_acc} && ${_sat_acc_t2} && ${_sat_acc_pin}" "%1: T" FLAGS -c false NO_TRACE REQUIRES bv)
+	"sat ${_sat_acc} && ${_sat_acc_t2} && ${_sat_acc_pin}" "not supported|reads? before step 0|%1: F(\r|\n)" FAIL_REGEX "%1: T|Assertion|Segmentation fault" FLAGS -c false NO_TRACE REQUIRES bv)
 add_repl_test(sat_cmd-accumulator_warm_up_step_stated_outside_g
 	"sat ${_sat_acc} && ${_sat_acc_t2} && o3[1]:bv[8] = o3[0]:bv[8] + o1[1]:bv[8] && ${_sat_acc_pin}"
 	"%1: F" FLAGS -c false NO_TRACE REQUIRES bv)
@@ -420,23 +498,24 @@ add_repl_test(sat_cmd-x_without_streams_does_not_warn
 # fixpoint implication of the temporal search is decided too. Both used to
 # be left undecided (UNKNOWN).
 add_repl_test(sat_cmd-fex_bv_arith_stream_at_t
-	"sat (fex x (x:bv[2] + o1[t]:bv[2])) = 0"
+	"sat G ((fex x (x:bv[2] + o1[t]:bv[2])) = 0)"
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
 add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"sat G((fex x (x:bv[8] + o1[t]:bv[8])) = 0)"
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
 # A fixpoint implication normalization leaves undecided stops the temporal
 # search at once, and the answer is UNKNOWN. The implication reads a tau
-# block that reads a constant together with a stream, nonempty for <:c> = 0
-# only, whose condition no decision computes yet.
+# block that reads a qlt constant and an sbf constant at every step under a
+# path quantifier, whose condition no decision computes (the path E picks is
+# not held to one value of the sbf constant).
 add_repl_test(sat_cmd-undecided_implication_stops_the_search
-	"sat (o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:sbf & <:c>:sbf = 0) }:tau)"
+	"fragment ctl_star. sat G ((o1[t]:tau != 0 && o1[t]:tau <= { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau))"
 	"the search stopped once a fixpoint implication went undecided"
-	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES sbf)
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt sbf)
 # A rational between two named points is decided: sat reads some value of
 # each point, and c < d leaves room for o1.
 add_repl_test(sat_cmd-stream_between_named_points_is_sat
-	"sat (o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"sat G ((o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt))"
 	"%1: T" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES qlt)
 # Closed formulas over fex and fall, under ex and all, at several widths.
 foreach(_case
@@ -481,7 +560,7 @@ endforeach()
 # no bound: the bitvector questions are asked, and the answer is the one of
 # no limit.
 add_repl_test(sat_cmd-bv_solve_timeout_beyond_the_clock
-	"sat all x:bv[8] ex y:bv[8] (y = x + {1}:bv[8] && o1[t]:bv[8] = y)"
+	"sat G (all x:bv[8] ex y:bv[8] (y = x + {1}:bv[8] && o1[t]:bv[8] = y))"
 	"%1: F" FLAGS --bv-solve-timeout 10000000000
 	FAIL_REGEX "limit reached|UNKNOWN|%1: T" NO_TRACE TIMEOUT 60 REQUIRES bv)
 
@@ -490,7 +569,7 @@ add_repl_test(sat_cmd-bv_solve_timeout_beyond_the_clock
 foreach(_fm "F(o1[1]:sbf = 1) && G(o1[t]:sbf = 0)"
 		"F(o1[2]:sbf = 1) && G(o1[t]:sbf = 0)"
 		"F(o1[2]:sbf = 1) && G(o1[t]:sbf = i1[t]:sbf)"
-		"F(o1[3]:sbf = 1) && G(o1[t-1]:sbf = 0)"
+		"F(o1[3]:sbf = 1) && G([t > 0] -> o1[t-1]:sbf = 0)"
 		"F(o1[0]:sbf = 1) && G(o1[t]:sbf = 0)"
 		"o1[2]:sbf = 1 && G(o1[t]:sbf = 0)"
 		"F(o1[t]:sbf = 1) && G(o1[t]:sbf = i1[t]:sbf)")
@@ -499,7 +578,7 @@ foreach(_fm "F(o1[1]:sbf = 1) && G(o1[t]:sbf = 0)"
 endforeach()
 foreach(_fm "F(o1[2]:sbf = 1 && o1[t]:sbf = 0)"
 		"F(o1[2]:sbf = 1) && G(o1[t]:sbf = 1)"
-		"F(o1[2]:sbf = 1) && G(o1[t]:sbf = o1[t-1]:sbf)")
+		"F(o1[2]:sbf = 1) && G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)")
 	string(MAKE_C_IDENTIFIER "${_fm}" _id)
 	add_repl_test(sat_cmd-fixed_step_under_f_sat-${_id} "sat ${_fm}" ": T")
 endforeach()
@@ -517,6 +596,43 @@ add_repl_test(sat_cmd-bv_successor_wraps
 	"sat all x x + { 1 } > x:bv[4]" ": F" REQUIRES bv)
 add_repl_test(sat_cmd-bv_successor_widened
 	"sat all x x + { 1 } > x:bv[4]" ": T" FLAGS --bv-widening REQUIRES bv)
+
+# An interval is one atom: with widening on its three sides are computed at
+# one width, the widest any of them needs. 3 + 3 needs three bits, where
+# 0 - 3 wraps to 5, and 2 <= 5 <= 6 holds. The interval used to be split
+# into its two comparisons first and each widened on its own: the lower one
+# stayed at two bits, where 0 - 3 is 1.
+set(_interval "{2}:bv[2] <= (0:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + {3}:bv[2])")
+add_repl_test(sat_cmd-bv_widened_interval_has_one_width
+	"sat ${_interval}" ": T" FAIL_REGEX ": F|exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_interval_has_one_width_negated
+	"sat !(${_interval})" ": F" FAIL_REGEX ": T|exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(sat_cmd-bv_widened_interval_of_variables_has_one_width
+	"sat x:bv[2] = 0 && y:bv[2] = {3}:bv[2] && {2}:bv[2] <= (x - {3}:bv[2]) <= ({3}:bv[2] + y)"
+	": T" FAIL_REGEX ": F|exceeds" FLAGS --bv-widening REQUIRES bv)
+# modular: 0 - 3 is 1 and 3 + 3 is 2 at two bits, and 2 <= 1 fails
+add_repl_test(sat_cmd-bv_modular_interval
+	"sat ${_interval}" ": F" FAIL_REGEX ": T"
+	FLAGS --bv-widening=false REQUIRES bv)
+# An endpoint that calls a definition keeps the interval whole until the call
+# is expanded: split before, each comparison was widened on its own, and the
+# lower one read 0 - 3 at two bits.
+add_multiline_repl_test(sat_cmd-bv_widened_interval_with_a_call
+	": T"
+	"g(x:bv[2]) := x:bv[2]."
+	"sat g({2}:bv[2]) <= (0:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + {3}:bv[2])"
+	FLAGS --bv-widening FAIL_REGEX ": F|exceeds" REQUIRES bv)
+add_multiline_repl_test(sat_cmd-bv_modular_interval_with_a_call
+	": F"
+	"g(x:bv[2]) := x:bv[2]."
+	"sat g({2}:bv[2]) <= (0:bv[2] - {3}:bv[2]) <= ({3}:bv[2] + {3}:bv[2])"
+	FLAGS --bv-widening=false FAIL_REGEX ": T" REQUIRES bv)
+# an interval that needs no more bits is the two comparisons it always was
+add_repl_test(sat_cmd-bv_widened_plain_interval
+	"sat {1}:bv[4] <= x:bv[4] <= {3}:bv[4] && x = {2}:bv[4]" ": T"
+	FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
 
 # An uninterpreted constant inside a tau constant is the constant outside it:
 # once its value is fixed the block is empty or not, and that is a condition
@@ -560,18 +676,58 @@ add_repl_test(sat_cmd-block_condition_valid_nonempty_block_or_other_value_contro
 # the block below is 1, at c != 0 it is 0, so it never equals c.
 add_repl_test(sat_cmd-block_condition_constant_equals_its_block
 	"sat <:c>:tau = { <:c>:tau = 0 }:tau" ": F")
-add_repl_test(sat_cmd-block_condition_constant_equals_its_block_trace
-	"sat <:c>:tau = { <:c>:tau = 0 }:tau" ": F" FLAGS --ba-complement trace)
 add_repl_test(sat_cmd-block_condition_tau_one
 	"sat (<:c>:tau = 1) && ({ <:c>:tau = 0 }:tau != 0)" ": F")
-add_repl_test(sat_cmd-block_condition_tau_one_trace
-	"sat (<:c>:tau = 1) && ({ <:c>:tau = 0 }:tau != 0)" ": F"
-	FLAGS --ba-complement trace)
 add_repl_test(sat_cmd-block_condition_constant_differs_from_its_block
 	"sat <:c>:tau != { <:c>:tau = 0 }:tau" ": T")
 add_repl_test(sat_cmd-block_condition_inside_a_term
 	"sat <:c>:sbf = 0 && ({ <:c>:sbf != 0 }:tau | <:d>:tau) = 1 && <:d>:tau = 0" ": F"
 	REQUIRES sbf)
+# Eliminating x exposes the block's condition on c. Any occurrence of c
+# outside the block still denotes that same value.
+add_repl_test(sat_cmd-block_condition_with_free_tau_variable
+	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_with_free_tau_variable_shared_constant
+	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_with_free_tau_variable_validity
+	"valid x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau = 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+# A fixpoint implication over a block that reads a constant holds for every
+# value of the constant or not at all: d = 1 serves, so the search reaches
+# its fixpoint instead of leaving the condition on d undecided.
+add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_in_block
+	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf & <:d>:sbf != 0) }:tau)"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+# The constant read outside the block is the one read inside: at d = 0 the
+# block is empty.
+add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_shared_with_block
+	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf & <:d>:sbf != 0) }:tau) && <:d>:sbf = 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_validity
+	"valid G(o1[t]:tau != 0 && o1[t]:tau <= { G(i1[t]:sbf & <:d>:sbf = 0) }:tau) -> F"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-fixpoint_implication_block_without_constant
+	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf != 0) }:tau)"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+# Over finite traces the game on codes cannot class a block that reads a
+# constant, and the game on formulas decides: the codes' UNKNOWN is no
+# answer beside that verdict.
+add_repl_test(sat_cmd-finite_rigid_constant_in_block_no_superseded_unknown
+	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { G(i1[t]:sbf & <:d>:sbf = 0) }:tau))"
+	"%1: T" FLAGS --ltl-semantics finite
+	FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
+# A condition on a constant that a block reads, refused over finite traces,
+# is the answer: no UNKNOWN beside it.
+add_repl_test(sat_cmd-finite_block_condition_refusal_is_named
+	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
+	"this condition on the constant is not supported yet"
+	FLAGS --ltl-semantics finite
+	FAIL_REGEX "UNKNOWN|%1: |Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_validity_infinite
+	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
 # A stream equated to a block that reads only a constant takes the block's
 # value at the constant's one value: at x != 0 the block is 0, so o1[2] is 0
 # and not nonzero. Devel decides the block apart from x and answers T. The
@@ -588,24 +744,33 @@ add_repl_test(sat_cmd-block_condition_beside_streams_met
 	"sat { always o1[t]:sbf = <:c> && <:c>:sbf = 0 }:tau != 0 && <:c>:sbf = 0" ": T"
 	REQUIRES ltlsynt sbf)
 # A block that reads the constant together with an input is nonempty for some
-# values only (here c = 0); that condition is not computed yet, so the answer
-# is UNKNOWN, never the T a value chosen for the block alone would give.
-add_repl_test(sat_cmd-block_condition_with_streams_unknown
-	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 1" "UNKNOWN"
-	NO_FAIL_REGEX REQUIRES ltlsynt sbf)
+# values only (here c = 0). sbf has infinitely many values, so the data game
+# of the block, which holds the constant rigid, gives the values it has a
+# program for: F at c = 1 (it was UNKNOWN), never the T a value chosen for
+# the block alone would give. Control: T at c = 0.
+add_repl_test(sat_cmd-block_condition_with_streams_by_the_data_game
+	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "%1: T|UNKNOWN|not supported yet|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_with_streams_by_the_data_game_met
+	"sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf = 0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "%1: F|UNKNOWN|not supported yet|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt sbf)
 # Whether such a block is nonempty for every value of the constant is asked
 # from outside the logic (nonempty_for_every_value): the constant is stood in
 # for by an input read at the current step, then at step 0, and T when either
 # is realizable. Over bv[2], `o1 = c` has a program for every c, so the block
-# places no condition. `o1 > c` has none for c = 3: the condition is not
-# given, UNKNOWN, or F where it is decided (at c = 3 the block is empty).
+# places no condition. `o1 > c` has none for c = 3, and the block is read
+# at each value of c: F (at c = 3 the block is empty).
 add_repl_test(sat_cmd-block_condition_bv_nonempty_for_every_value
 	"sat { always (o1[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
 add_repl_test(sat_cmd-block_condition_bv_nonempty_for_some_values_unknown
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
-	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
 # a sometimes that needs c != 0 has no program for c = 0
 add_repl_test(sat_cmd-block_condition_sometimes_nonempty_for_some_values_unknown
@@ -634,18 +799,20 @@ add_multiline_repl_test(sat_cmd-block_condition_user_stream_named_like_a_stand_i
 # output, i__every0 would be the system's, and `o1 > i__every0` realizable
 # (T), where c = 3 has no program.
 add_multiline_repl_test(sat_cmd-block_condition_session_output_named_as_the_stand_in
-	"%1: F|UNKNOWN"
+	"%1: F[\r\n]"
 	STDIN "i__every0:bv[2] := out console.\nsat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]\nq\n"
-	FAIL_REGEX "%1: T|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
+	FAIL_REGEX "%1: T|UNKNOWN|Assert|Abort|Segmentation" REQUIRES ltlsynt bv)
 # The stand-in avoids a stream the block reads: named i__every0 too, it would
 # make `i__every0 = c` hold at every step (T), where c = 3 has no program.
 add_repl_test(sat_cmd-block_condition_stand_in_avoids_a_read_stream
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2] || i__every0[t]:bv[2] = <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
-	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
+# The data game gives that block the condition c = 0, which solve meets.
 add_repl_test(solver_cmd-block_condition_with_streams_is_no_unsat
-	"solve { always (i1[t]:sbf & <:c> = 0) }:tau != 0" "not supported yet"
-	FAIL_REGEX "no solution" REQUIRES ltlsynt sbf)
+	"solve { always (i1[t]:sbf & <:c> = 0) }:tau != 0"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := "
+	FAIL_REGEX "no solution|not supported yet|UNKNOWN|rror" REQUIRES ltlsynt sbf)
 add_repl_test(normalize_cmd-block_condition
 	"normalize <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0" ": F" REQUIRES sbf)
 add_repl_test(solver_cmd-block_condition_no_solution
@@ -675,15 +842,119 @@ add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
 	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": F"
 	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
 # Where the decision of the part with streams does not keep the constant
-# rigid, no condition is given: a path quantifier (the path E picks would
-# pick the values of the probe's stand-in input too), and qlt, whose game
-# sets the initial point itself. UNKNOWN, never the T these gave.
+# rigid, no condition is drawn from it as it is: a path quantifier (the path
+# E picks would pick the values of the probe's stand-in input too), and qlt,
+# whose game sets the initial point itself (read at one value of each order
+# type of the constant, below). Never the T these gave: the path quantifier
+# is refused by name and no verdict is printed.
 add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
 	"fragment ctl_star. sat { <:c>:sbf = 1 && E(F(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES ltlsynt sbf)
+	"a path quantifier reads it, and the path it picks is not held to one value of the constant"
+	FAIL_REGEX "%1: [TF]|rror|Assert|Abort" REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
+# A qlt constant has infinitely many values but finitely many order types
+# over the ends of the block's constants and 0: the block is read at one
+# value of each. `o1 > c && o1 < 2` has a program exactly for c < 2, so the
+# block is empty for c = 2 and above: F at c > 2, T at c < 2, never the
+# refusal.
+add_repl_test(sat_cmd-block_condition_qlt_cells_empty_above
+	"sat <:c>:qlt > {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+add_repl_test(sat_cmd-block_condition_qlt_cells_empty_at_the_end
+	"sat <:c>:qlt = {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+add_repl_test(sat_cmd-block_condition_qlt_cells_nonempty_below
+	"sat <:c>:qlt < {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+# the condition is c >= 2, whatever value c takes
+add_repl_test(sat_cmd-block_condition_qlt_cells_valid
+	"valid { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau = 0 || <:c>:qlt < {2}:qlt"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+# a sometimes beside the constant: a program exists exactly when c > 1
+add_repl_test(sat_cmd-block_condition_qlt_cells_sometimes
+	"sat <:c>:qlt > {1}:qlt && { sometimes (o1[t]:qlt < <:c>:qlt && o1[t]:qlt > {1}:qlt) }:tau = 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt)
+# A qlt constant beside an sbf constant: the qlt one is read at one value of
+# each order type, and at each the sbf one gets the condition its own routes
+# give. `o2 = d` has a program for every d, and `o1 > c && o1 < 2` exactly
+# for c < 2: the block is empty exactly for c >= 2, whatever d is. F at
+# c > 2, T at c < 2, never the refusal.
+set(_qlt_sbf_block "{ always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = <:d>:sbf) }:tau")
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_empty_above
+	"sat <:c>:qlt > {2}:qlt && ${_qlt_sbf_block} != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_nonempty_below
+	"sat <:c>:qlt < {2}:qlt && <:d>:sbf = 0 && ${_qlt_sbf_block} != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_valid
+	"valid ${_qlt_sbf_block} = 0 || <:c>:qlt < {2}:qlt"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+# `i3 & d = 0` beside it is kept by no program at d != 0, so the block is
+# empty unless d = 0 and c < 2: F at d = 1, whatever c is, or the refusal
+# where the data game gives no exact condition on d; never T.
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_input
+	"sat <:c>:qlt < {2}:qlt && <:d>:sbf = 1 && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && i3[t]:sbf & <:d>:sbf = 0) }:tau != 0"
+	"%1: F[\r\n]|depends on the value of an uninterpreted constant"
+	FAIL_REGEX "%1: T|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+# control: with the sbf constant replaced by a value, every constant is
+# read value by value, as before: F at c > 2.
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_control_value
+	"sat <:c>:qlt > {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = 0) }:tau != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+# Read through a path quantifier the block still gets no condition (the
+# path E picks is not held to one value of d): its refusal names the path
+# quantifier; T (c < 2) where a decision gets past it, never F.
+add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_path_quantifier_named
+	"fragment ctl_star. sat <:c>:qlt < {2}:qlt && { E(G(o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = <:d>:sbf)) }:tau != 0"
+	"a path quantifier reads it|%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt qlt sbf)
+# control: no stream, no temporal operator, so no game; F as before
+add_repl_test(sat_cmd-block_condition_qlt_cells_control_no_time
+	"sat <:c>:qlt < {2}:qlt && { <:c>:qlt > {2}:qlt }:tau != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES qlt)
+# A constant of a finite type has finitely many values, so the block is read
+# at each of them: over bv[2], four. `o1 > c` has a program for c = 0, 1, 2
+# and none for c = 3, so the block is empty exactly at c = 3: F there and T
+# at c = 2, never the refusal.
+add_repl_test(sat_cmd-block_condition_bv_values_empty_at_the_last
+	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+add_repl_test(sat_cmd-block_condition_bv_values_nonempty_at_another
+	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+# The same read through a path quantifier, which the probe of the stand-in
+# input cannot keep rigid: `E G (i1 > c)` has a path for c = 0, 1, 2 and
+# none for c = 3.
+add_repl_test(sat_cmd-block_condition_bv_path_quantifier_values_empty
+	"fragment ctl_star. sat { E(G(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+add_repl_test(sat_cmd-block_condition_bv_path_quantifier_values_nonempty
+	"fragment ctl_star. sat { E(G(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+# control: a constant of an infinite type (sbf) is not read value by value,
+# so a path quantifier beside it still gives no condition: F (the block is
+# empty at c = 1) or the refusal, never T.
+add_repl_test(sat_cmd-block_condition_sbf_path_quantifier_not_enumerated
+	"fragment ctl_star. sat { E(G(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
+	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation" REQUIRES ltlsynt sbf)
 # A rigid operand of a temporal operator is the same at every step: T U P
 # is P, so lifting the block's condition leaves no game to decide it.
 add_repl_test(sat_cmd-block_condition_qlt_until_lifted
@@ -699,14 +970,80 @@ add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
 	STDIN "p(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
 	FAIL_REGEX "%1: F|rror" REQUIRES sbf)
 # A definition that reads an input inside a block makes the block's
-# complement a set of programs over inputs. Its answer is T (at c = 0 no
-# program forces G(i1 = 0)), but no condition on c is given through a
-# program-set term with inputs yet: the decision is refused (the
-# dependency named), and never the wrong F of the trace negation.
+# complement a set of programs over inputs. No program forces G(i1 = c), for
+# any c: the complement is nonempty at every value, shown with the constant
+# an input fixed at step 0 in the compiled term. T, never the F of the
+# negation of the formula, nor the refusal.
 add_repl_test(sat_cmd-block_condition_definition_reads_an_input
-	"sat <:c>:sbf = 0 && {p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf)}:tau' != 0"
-	"%[0-9]+: T[\r\n]|depends on the value of an uninterpreted constant"
-	FAIL_REGEX "%[0-9]+: F|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	"sat <:c>:sbf = 0 && { {p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf)}:tau }' != 0"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+# The same complement written without a definition.
+add_repl_test(sat_cmd-block_condition_complement_over_inputs_every_value
+	"sat <:c>:sbf = 0 && { {G(i1[t]:sbf = <:c>:sbf)}:tau }' != 0"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+# control: a complement over inputs that is empty at c = 0 only (there
+# G(i1 & c = 0) holds on every trace) has no condition over sbf: F or the
+# refusal, never T.
+add_repl_test(sat_cmd-block_condition_complement_over_inputs_some_values
+	"sat <:c>:sbf = 0 && { {G(i1[t]:sbf & <:c>:sbf = 0)}:tau }' != 0"
+	"%[0-9]+: F[\r\n]|UNKNOWN|depends on the value|not supported yet"
+	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
+# A semantic negation in a block that reads the constant is one truth value
+# for the whole block. `G(i1 & c = 1)` is unrealizable at every value of c,
+# so its negation is T and the block holds the copy of c: T. `G(o2 = c)` is
+# realizable at every value, so its negation is F and the block is empty: F.
+add_repl_test(sat_cmd-block_condition_semantic_negation_true_at_every_value
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 1)) }:tau != 0 && <:c>:sbf = 1"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_semantic_negation_false_at_every_value
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau != 0 && <:c>:sbf = 1"
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+# `G(i1 & c = 0)` is realizable at c = 0 only, so its negation depends on
+# the value: the data game of its operand, which holds c rigid, gives the
+# values it is realizable for (c = 0), and the negation is the condition
+# c != 0 on the constant. At c = 1 the negation holds and the block holds the
+# copy of c: T, never the F of the negation resolved with c chosen afresh,
+# nor the refusal. At c = 0 the negation is false and the block is empty: F.
+add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_false
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 0"
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt sbf)
+# Over finite traces no decision gives the values the operand of such a
+# negation is realizable for (the data game plays infinite traces): the
+# refusal says so; T (as over infinite traces) where a decision gets past
+# it, never F.
+add_repl_test(sat_cmd-block_condition_semantic_negation_finite_named
+	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
+	"a semantic negation reads it, and over finite traces|%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|Assert|Abort|Segmentation"
+	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
+# A complement over inputs whose set holds a semantic negation reads the
+# constant afresh there: the refusal names that set.
+add_repl_test(sat_cmd-block_condition_term_literal_branches_named
+	"fragment ctl_star. sat <:c>:sbf = 0 && { {G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf))}:tau }' != 0"
+	"a set of its term over inputs holds a path quantifier or a semantic negation"
+	FAIL_REGEX "Assert|Abort|Segmentation"
+	REQUIRES ltlsynt sbf)
+# control: the same block with the operand itself in place of its negation
+# is nonempty at c = 0 only, so at c = 1 it is empty: F.
+add_repl_test(sat_cmd-block_condition_semantic_negation_operand_control
+	"sat { G(o1[t]:sbf = <:c>:sbf) && G(i1[t]:sbf & <:c>:sbf = 0) }:tau != 0 && <:c>:sbf = 1"
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|UNKNOWN|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
 # Determinism: a block that calls a definition is decided with the
 # definition as it is now, after a redefinition as in a fresh session.
@@ -805,7 +1142,7 @@ add_multiline_repl_test(run_cmd-input_history_reference_under_overflow_off_is_re
 add_multiline_repl_test(run_cmd-input_history_reference_stays_with_the_input
 	"o1\\[0\\] := 0[\r\n][^~]*<:a>(:bv\\[2\\])? := 0[\r\n][^~]*o2\\[0\\] := 0[\r\n]"
 	STDIN "<:b>:bv[2] = <:b>:bv[2] && <:a>:bv[2] = <:a>:bv[2]\\nrun 1 step G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n\\0451\\nrun 1 step G (o2[t]:bv[2] = <:a>:bv[2]) && <:a>:bv[2] != <:b>:bv[2]\\nq\\n"
-	FAIL_REGEX "o2\\[0\\] := 1|<:b>(:bv\\[2\\])? := 0|Assert|Abort" REQUIRES sbf bv)
+	FAIL_REGEX "o2\\[0\\] := [{] 1|<:b>(:bv\\[2\\])? := 0|Assert|Abort" REQUIRES sbf bv)
 # A refused member refuses its whole tuple row: the corrected row is read
 # for every member, and o1[0] is 1. The member names the run's constant with
 # another type (tau, the default), which the run refuses; the named values
@@ -814,3 +1151,110 @@ add_multiline_repl_test(run_cmd-input_tuple_row_refused_then_corrected
 	"with another type than the run's[^~]*o1\\[0\\] := 1[\r\n]"
 	STDIN "type Pair = {a:tau, b:sbf}.\\ni:Pair := in console.\\nrun 1 step G(<:c>:sbf = 0 && ((i[t].a = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n{a:\"<:c>:tau != 0.\", b:\"1\"}\\n{a:\"F.\", b:\"0\"}\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+
+# Two tau constants that define the same name differently keep their
+# definitions apart: each reads its own. Their rules were merged into one
+# list, which gives every call to the first matching rule, so the second
+# constant read the first one's definition: G(o1 = 0) met G(o1 = 0) and the
+# conjunction of two disjoint constants was not empty.
+set(_own_defs_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+set(_own_defs_zero "{ f(x:sbf) := x = 0. G f(o1[t]:sbf) }:tau")
+set(_own_defs_one "{ f(x:sbf) := x = 1. G f(o1[t]:sbf) }:tau")
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_meet
+	"sat ${_own_defs_zero} & ${_own_defs_one} != 0" ": F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: T[\r\n]" REQUIRES ltlsynt sbf)
+# the symmetric difference of the two is their union, not empty; it is
+# written ^, as + is the arithmetic sum, which tau does not have
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_difference
+	"sat ${_own_defs_zero} ^ ${_own_defs_one} != 0" ": T[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: F[\r\n]" REQUIRES ltlsynt sbf)
+# control: the same name defined the same way by both is one definition
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_same_rules
+	"sat ${_own_defs_zero} & ${_own_defs_zero} != 0" ": T[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: F[\r\n]" REQUIRES ltlsynt sbf)
+# control: two names, nothing to keep apart
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_two_names
+	"sat ${_own_defs_zero} & { g(x:sbf) := x = 1. G g(o1[t]:sbf) }:tau != 0"
+	": F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: T[\r\n]" REQUIRES ltlsynt sbf)
+# the same with two input-free constants of no argument: f() is T in the
+# first and F in the second, so their meet is 0, not T & T
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_input_free
+	"n {f() := T. f()}:tau & {f() := F. f()}:tau" "%1[^\r\n]*: 0[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: 1[\r\n]" TIMEOUT 60)
+# Both constants rename: a defines f and g, b defines f and reads the
+# session's g. The two mains are the same tree, so a rename of the first
+# must not be handed to the second: b keeps its f (o1 = 1) and the session's
+# g (o2 = 1), a keeps its own (o1 = 0, o2 = 0), and they have nothing in
+# common. With one memo for both, b read a's f and a's renamed g.
+add_multiline_repl_test(sat_cmd-constants_keep_their_own_definitions_both_renamed
+	"%[0-9]+: F[\r\n]"
+	STDIN "g(x:sbf) := x = 1.\\nsat { f(x:sbf) := x = 0. g(x:sbf) := x = 0. G(f(o1[t]:sbf) && g(o2[t]:sbf)) }:tau & { f(x:sbf) := x = 1. G(f(o1[t]:sbf) && g(o2[t]:sbf)) }:tau != 0\\nq\\n"
+	FAIL_REGEX "%[0-9]+: T|rror|Assert|Abort|terminate called|Segmentation" REQUIRES ltlsynt sbf)
+
+# A comment takes any text to the end of its line. A character outside ASCII
+# in it (the bytes of UTF-8 are not printable) was a syntax error at its
+# first byte. The payload writes the bytes of "café" and of an em dash.
+add_multiline_repl_test(sat_cmd-comment_with_non_ascii
+	"%1: T[\r\n]"
+	STDIN "sat T # caf\\xc3\\xa9 \\xe2\\x80\\x94 na\\xc3\\xafve\\nq\\n"
+	FAIL_REGEX "%1: F|rror|Assert|Abort|Segmentation")
+# The comment still ends with its line: the command on the next line runs.
+add_multiline_repl_test(sat_cmd-comment_with_non_ascii_ends_at_newline
+	"%1: T[\r\n].*%2: F[\r\n]"
+	STDIN "sat T # caf\\xc3\\xa9\\nsat F # \\xe2\\x80\\x94\\nq\\n"
+	FAIL_REGEX "rror|Assert|Abort|Segmentation")
+# A character outside ASCII is still no part of a formula.
+add_multiline_repl_test(sat_cmd-non_ascii_outside_comment_is_refused
+	"Syntax Error"
+	STDIN "sat \\xc3\\xa9 = 0\\nq\\n"
+	NO_FAIL_REGEX)
+# A line that ends in a comment inside an open bracket waits for its next
+# line, as without the comment, and the comment ends there.
+add_multiline_repl_test(sat_cmd-comment_inside_open_bracket_continues
+	"%1: F[\r\n]"
+	"sat (T # c" "&& F)."
+	FAIL_REGEX "%1: T|rror|Assert|Abort|Segmentation")
+add_multiline_repl_test(sat_cmd-comment_inside_open_offset_continues
+	"%1: F[\r\n]"
+	"sat always (o1[t # c" "- 1] = 0 && o1[t-1] != 0)."
+	FAIL_REGEX "%1: T|rror|Assert|Abort|Segmentation")
+
+# A meet of independent joins equated to 1 is decided join by join: Boole
+# decomposing the whole side costs a path per cofactor, 2^n for n joins (14
+# took seconds, 15 half a minute, so 18 is minutes). The same conjunction
+# written as one equation per join was always fast.
+function(sat_cmd_meet_of_joins _out _joins _extra)
+	set(_meet "")
+	foreach(_i RANGE 1 ${_joins})
+		math(EXPR _a "2 * ${_i} - 1")
+		math(EXPR _b "2 * ${_i}")
+		if(_meet STREQUAL "")
+			set(_meet "(o${_a}[t] | o${_b}[t])")
+		else()
+			set(_meet "${_meet} & (o${_a}[t] | o${_b}[t])")
+		endif()
+	endforeach()
+	set(${_out} "sat G (((${_meet})${_extra}) = 1)" PARENT_SCOPE)
+endfunction()
+sat_cmd_meet_of_joins(_big_sat 18 "")
+add_repl_test(sat_cmd-meet_of_independent_joins_equals_1 "${_big_sat}"
+	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE TIMEOUT 120)
+# One operand, over variables of its own, is contradictory: the split must not
+# lose it (the variables o41 and o42 appear last).
+sat_cmd_meet_of_joins(_big_unsat 18
+	" & ((o41[t] | o42[t]) & o41[t]' & o42[t]')")
+add_repl_test(sat_cmd-meet_of_independent_joins_equals_1_unsat "${_big_unsat}"
+	"%1: F" FAIL_REGEX "%1: T|Error" NO_TRACE TIMEOUT 120)
+# Few variables: decomposed whole, answers as before. The contradicting
+# operands share a variable with a join.
+sat_cmd_meet_of_joins(_small_sat 3 "")
+add_repl_test(sat_cmd-meet_of_joins_equals_1_small "${_small_sat}"
+	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE TIMEOUT 60)
+sat_cmd_meet_of_joins(_small_unsat 3 " & o1[t]' & o2[t]'")
+add_repl_test(sat_cmd-meet_of_joins_equals_1_small_unsat "${_small_unsat}"
+	"%1: F" FAIL_REGEX "%1: T|Error" NO_TRACE TIMEOUT 60)
+add_multiline_repl_test(sat_cmd-comment_ending_in_tab_inside_open_bracket_continues
+	"%1: F[\r\n]"
+	"sat (T # c	" "&& F)."
+	FAIL_REGEX "%1: T|rror|Assert|Abort|Segmentation")

@@ -40,6 +40,8 @@ struct ba_descriptor<Bool, node<PackBAs...>>
 
 	/** @brief Two-element: the one algebra that is definitely not atomless. */
 	static constexpr bool atomless = false;
+	/// 1 is the one atom: the minterm solver needs no splitter.
+	static constexpr bool two_element = true;
 	static constexpr bool non_aba_omcat = false;
 
 	/** @brief Bool is a bit already. */
@@ -70,6 +72,21 @@ struct ba_descriptor<Bool, node<PackBAs...>>
 	static tref value_constant(size_t, size_t value) {
 		if (value > 1) return nullptr;
 		return bf_constant(Bool(value != 0));
+	}
+
+	/// @brief The first of the two values, 0, as a bf (value_constant).
+	static tref first_value(size_t t) { return value_constant(t, 0); }
+
+	/**
+	 * @brief The value after @p c: 1 after 0, nullptr after 1; nullopt
+	 * when @p c is neither (ba_has_value_enumeration).
+	 */
+	static std::optional<tref> next_value(size_t t, tref c) {
+		if (tau::subtree_equals(c, value_constant(t, 0)))
+			return value_constant(t, 1);
+		if (tau::subtree_equals(c, value_constant(t, 1)))
+			return tref{ nullptr };
+		return std::nullopt;
 	}
 
 	/// @brief @p x in normal form, through normalize_bool; never fails.

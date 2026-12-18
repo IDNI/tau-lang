@@ -87,6 +87,53 @@ void refused(const result<T>& verdict, const diagnostics& refusal) {
 
 } // namespace
 
+TEST_CASE("a parsed subformula takes its time scope from its caller"
+	* doctest::skip(!ltlsynt_available()))
+{
+	using a = api<node_t>;
+	using t = tree<node_t>;
+	const std::string part = "(o194[t]:sbf = 1) && F(o195[t]:sbf = 1)";
+	const std::string rest = "G([t > 0] -> o194[t]:sbf = 0)";
+	// Both outputs can be 1 at step zero, then o194 stays 0.
+	auto direct = a::sat("F (" + part + ") && " + rest);
+	REQUIRE(direct.has_value());
+	REQUIRE(direct.value());
+	auto suffix = a::get_formula(rest);
+	REQUIRE(suffix.has_value());
+	auto check = [&](tref body) {
+		INFO(a::to_str(body));
+		auto query = t::build_wff_and(
+			t::build_wff_sometimes(body), suffix.value());
+		auto answer = a::sat(query);
+		INFO(report_of(answer.report()));
+		REQUIRE(answer.has_value());
+		CHECK(answer.value());
+		auto alone = a::sat(body);
+		CHECK_FALSE(alone.has_value());
+		CHECK(report_of(alone.report()).find("too open") != std::string::npos);
+	};
+	for (bool mixed : {false, true}) {
+		CAPTURE(mixed);
+		auto body = mixed ? a::get_formula_or_term(part) : a::get_formula(part);
+		REQUIRE(body.has_value());
+		check(body.value());
+		auto raw = mixed ? a::get_formula_or_term(part, false)
+			: a::get_formula(part, false);
+		REQUIRE(raw.has_value());
+		auto inferred = a::infer(raw.value());
+		INFO(report_of(inferred.report()));
+		REQUIRE(inferred.has_value());
+		check(inferred.value());
+	}
+	auto explicit_g = a::get_formula(
+		"G(o194[t]:sbf = 1) && F(o195[t]:sbf = 1)");
+	REQUIRE(explicit_g.has_value());
+	auto strict = a::sat(t::build_wff_and(
+		t::build_wff_sometimes(explicit_g.value()), suffix.value()));
+	REQUIRE(strict.has_value());
+	CHECK_FALSE(strict.value());
+}
+
 // The streams are named for this file: a stream's type holds for the whole
 // process. o__warmup is a bv[1] stream here, the type of the marker Tau
 // gives a kept warm-up: a user's o__warmup of another type, though refused,
@@ -123,6 +170,16 @@ TEST_SUITE("verdicts refuse what run refuses") {
 					reserved("o__warmup"));
 			}
 		}
+	}
+
+	// The C++ run of a formula refuses it before it builds a program, so
+	// it needs no solver.
+	TEST_CASE("the C++ run of a formula gets the error of run") {
+		auto fm = api<node_t>::get_formula(
+			"G(o__warmup[t]:bv[1] = i161[t]:bv[1])");
+		REQUIRE(fm.has_value());
+		io_context<node_t> ctx;
+		refused(run<node_t>(fm.value(), ctx, 1), reserved("o__warmup"));
 	}
 
 	TEST_CASE("a free variable gets the error of run from realizable"
@@ -213,10 +270,18 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	// warm-up with the marker o__warmup (pin_written_warm_ups). The input
 	// is checked once, as written; the negation is Tau's own. Before: the
 	// refusal of o__warmup, then UNKNOWN. The until holds at step 0 on a
-	// trace with o170 = 1, so its negation is not valid.
+	// trace with o170 = 1, so its negation is not valid. The formula is
+	// read over finite traces, where its clause keeps the start at its
+	// lookback and with it the warm-up: over infinite traces every
+	// statement starts at step 0, and an until beside a read back is
+	// refused there as not supported yet.
 	TEST_CASE("a name Tau generates is no name of the user's"
 		* doctest::skip(!ltlsynt_available()))
 	{
+		const std::string saved_semantics = ltl_semantics_param;
+		struct restore { std::string s; ~restore() {
+			ltl_semantics_param = s; } } restore_semantics{ saved_semantics };
+		ltl_semantics_param = "finite";
 		// as written, as the REPL reads it: the construction hooks would
 		// fold the clause that keeps the warm-up
 		const std::string text = "!((o169[t]:bv[2] = {1}:bv[2]) "
@@ -292,6 +357,29 @@ TEST_SUITE("verdicts refuse what run refuses") {
 		}
 	}
 
+	// The free variables of a specification as written
+	// (spec_free_variable_names): a call reaches the definitions of its
+	// name and number of arguments, and of its number of offsets or, for
+	// the fixpoint call `h(x)` of an indexed family h[n](x), of every one.
+	// The verdict commands decide the specification afterwards and give
+	// the same refusal for a variable they see, so this is asked alone.
+	// Before: the body of a family called only by `h(x)` was not scanned,
+	// and y was not reported.
+	TEST_CASE("a fixpoint call reaches the family it names") {
+		const std::string family = "h[0](x:sbf) := x = 0. "
+			"h[n](x:sbf) := x = y:sbf && h[n-1](x). ";
+		for (const std::string main : {
+			"G(h(o196[t]:sbf))", "G(h[1](o196[t]:sbf))" })
+		{
+			CAPTURE(main);
+			auto spec = api<node_t>::get_spec_as_written(
+				family + main + ".");
+			REQUIRE(spec.has_value());
+			CHECK(spec_free_variable_names<node_t>(spec.value())
+				== std::vector<std::string>{ "y" });
+		}
+	}
+
 	// The AIGER export checks its input as written, before simplification
 	// folds the reserved name away. Before: it gave the circuit.
 	TEST_CASE("the AIGER export checks its input as written"
@@ -303,4 +391,104 @@ TEST_SUITE("verdicts refuse what run refuses") {
 		refused(api<node_t>::aiger(text + "."), reserved("o__ltl_s173"));
 		refused(api<node_t>::bit_spec(text + "."), reserved("o__ltl_s173"));
 	}
+}
+
+TEST_CASE("a specification must bind its time variable") {
+	using a = api<node_t>;
+	auto check = [](const auto& result) {
+		const auto message = report_of(result.report());
+		INFO(message);
+		CHECK_FALSE(result.has_value());
+		CHECK(message.find("too open") != std::string::npos);
+		CHECK(message.find("G (...)") != std::string::npos);
+		CHECK(message.find("absolute step") != std::string::npos);
+	};
+	for (const std::string text : {
+		"!(o191[t]:sbf = 0)", "[t > 2]",
+		"T || (o191[t]:sbf = 0)",
+		"(o191[t]:sbf = 0) && G(o191[t]:sbf = 0)",
+		"(o191[t]:sbf = 0) || F(o192[t]:sbf = 0)" })
+	{
+		CAPTURE(text);
+		check(a::sat(text));
+		check(a::unsat(text));
+		check(a::valid(text));
+		check(a::realizable(text));
+		check(a::get_interpreter(text + "."));
+	}
+	auto fm = a::get_formula("o191[t]:sbf = 0");
+	REQUIRE(fm.has_value());
+	check(a::sat(fm.value()));
+	check(a::get_interpreter(fm.value()));
+	// the C++ run of a formula reads no implicit always into it either:
+	// get_formula gives each formula back as written
+	for (const std::string text : {
+		"o191[t]:sbf = 0", "!(o191[t]:sbf = 0)",
+		"(o191[t]:sbf = 0) && G(o191[t]:sbf = 0)" })
+	{
+		CAPTURE(text);
+		auto parsed = a::get_formula(text);
+		REQUIRE(parsed.has_value());
+		io_context<node_t> ctx;
+		check(run<node_t>(parsed.value(), ctx, 1));
+	}
+	// a bare read in a disjunction with sometimes never reaches the C++
+	// run: get_formula refuses it, as the REPL does
+	{
+		auto beside_sometimes = a::get_formula(
+			"(o191[t]:sbf = 0) || F(o192[t]:sbf = 0)");
+		INFO(report_of(beside_sometimes.report()));
+		CHECK_FALSE(beside_sometimes.has_value());
+	}
+	check(a::aiger("o193[t-1]:bv[1] = 0."));
+	for (const std::string text : {
+		"p(x:sbf) := x = 0.\no191 : sbf := out console.\np(o191[t]).",
+		"p(x:sbf) := x = 0.\no191 : sbf := out console.\np(o191[t]) && F(o191[t] = 0).",
+		"p(x:sbf) := x = x.\no191 : sbf := out console.\np(o191[t]).",
+		"p(x:sbf) := o191[t]:sbf = x.\no191 : sbf := out console.\np(0:sbf)." })
+	{
+		CAPTURE(text);
+		check(a::sat(text));
+		check(a::get_interpreter(text));
+	}
+	for (const std::string text : {
+		"p(x:sbf) := G(x = 0).\no191 : sbf := out console.\np(o191[t]).",
+		"p(x:sbf) := o191[t]:sbf = x.\no191 : sbf := out console.\nG (p(0:sbf))." })
+	{
+		CAPTURE(text);
+		auto program = a::get_interpreter(text);
+		INFO(report_of(program.report()));
+		CHECK(program.has_value());
+	}
+	for (const std::string text : {
+		"o191[0]:sbf = 0", "G(o191[t]:sbf = 0)",
+		"F([t > 2] && o191[t]:sbf = 0)" })
+	{
+		CAPTURE(text);
+		auto sat = a::sat(text);
+		INFO(report_of(sat.report()));
+		REQUIRE(sat.has_value());
+		CHECK(sat.value());
+	}
+}
+
+// A call of the fixpoint form `h(x)` reaches the family h[n](x) for
+// implicit_always_conjuncts, as everywhere else: the stream its body reads
+// at the current step makes the conjunct an implicit `always`. Before: the
+// call was matched to the exact signature, which has an offset, and the
+// body was not read. The read stands under a past operator, which binds
+// its t: a bare one is refused as too open before.
+TEST_CASE("a fixpoint call reads the body of the family it names") {
+	using t = tree<node_t>;
+	using tt = t::traverser;
+	auto spec = api<node_t>::get_spec_as_written(
+		"h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o197[t]:sbf = x) "
+		"&& h[n-1](x). h(0:sbf).");
+	REQUIRE(spec.has_value());
+	tref root = spec.value();
+	if (t::get(root).is(t::start)) root = t::get(root).first();
+	const trefs defs = t::get(root).select_top(is<node_t, t::rec_relation>);
+	tref main = tt(root) | t::main | tt::first | tt::ref;
+	REQUIRE(main != nullptr);
+	CHECK(implicit_always_conjuncts<node_t>(main, defs).size() == 1);
 }

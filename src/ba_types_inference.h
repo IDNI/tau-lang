@@ -13,6 +13,7 @@
 
 #include <map>
 #include <memory>
+#include <tuple>
 #include <vector>
 #include <ranges>
 #include <limits.h>
@@ -38,6 +39,13 @@ struct type_inference_options {
 	/// typed (overflow_off_state in ba_types_inference_off.tmpl.h); null
 	/// under `overflow on`. Set by infer_ba_types, not by its callers.
 	void* off_state = nullptr;
+	/// Internal: the parameter types of the known definitions, by
+	/// signature <symbol id, offset arity, argument arity>, one type id per
+	/// position (0: none). Under `overflow on` a bare 0 or 1 passed to a
+	/// predicate takes its parameter's type from it. Set by
+	/// infer_ba_types, not by its callers.
+	const std::map<std::tuple<size_t, int_t, int_t>,
+		std::vector<size_t>>* definition_parameters = nullptr;
 };
 
 /**
@@ -62,7 +70,8 @@ struct type_inference_options {
  * @param global_scope Optional map of globally known type bindings; only its
  *        io variables are used.
  * @param definition_heads Optional list of definition heads whose types
- *        are already fixed; untyped heads (predicates) are ignored.
+ *        are already fixed. An untyped head is a predicate's: a call of it
+ *        gives a bare 0 or 1 argument the type of the parameter.
  * @param options Inference control flags.
  * @return Pair of (annotated tree root, canonized element→type-id map of the
  *         global scope), or `{nullptr, {}}` on a type conflict, an

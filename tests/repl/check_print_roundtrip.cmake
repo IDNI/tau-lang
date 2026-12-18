@@ -88,7 +88,12 @@ function(rt_parse prefix rc out err line)
 	# then ends the line before the tree
 	string(REGEX REPLACE "\n(result )?tree: [^\n]*(\n\t[^\n]*)*\n" ""
 		_o "\n${_o}")
-	string(SUBSTRING "${_o}" 1 -1 _o)
+	# no output at all (a run the TIMEOUT of rt_run stopped): the exit
+	# check above already fails the row and names its exit
+	string(LENGTH "${_o}" _olen)
+	if(_olen GREATER 0)
+		string(SUBSTRING "${_o}" 1 -1 _o)
+	endif()
 	string(REPLACE "${_rt_esc}" "" _e "${err}")
 	string(REGEX REPLACE "\\[[0-9;]*m" "" _e "${_e}")
 	set(_clean "${_o}\n${_e}")
@@ -122,7 +127,7 @@ function(rt_parse prefix rc out err line)
 		set(_is FALSE)
 		# unrealizable_core prints its core as a line of its own
 		if(_ln MATCHES "^[^\t%\[ ]" AND NOT _ln MATCHES
-				"^(unrealizable core:|no counter-strategy|Quit)")
+				"^(unrealizable core:|no counter-strategy|environment counter-strategy|any inputs|Quit)")
 			set(_bare "${_ln}")
 		endif()
 		if(_ln MATCHES "^%[0-9]+(/%[-0-9]*)?: (.*)$")
@@ -155,7 +160,7 @@ function(rt_parse prefix rc out err line)
 				set(_next "")
 			endif()
 			if(NOT _next STREQUAL "" AND NOT _next MATCHES
-					"^(%|unrealizable core:|\\[|no counter-strategy|Quit)")
+					"^(%|unrealizable core:|\\[|no counter-strategy|environment counter-strategy|Quit)")
 				set(_ok FALSE)
 				set(_why "${_why} continuation `${_next}`")
 			endif()

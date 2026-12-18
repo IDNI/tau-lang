@@ -33,7 +33,7 @@ namespace idni::tau_lang {
  * ids of the rule body are first shifted above those of @p n, so the
  * expansion cannot capture an argument. Counts the application (and the hit,
  * when the tree changes) while `rule_counting` is set; with `TAU_CACHE` the
- * result is memoized per (rule, tree, `pack_widening_active`).
+ * result is memoized per (rule, tree, `pack_widening_active`, `use_hooks`).
  * @tparam node Tree node type.
  * @param r Rewriting rule to apply.
  * @param n Tree node to rewrite.
@@ -86,7 +86,7 @@ earlier_rule_check_counts& earlier_rule_checks();
  * Applies each rule in @p rs once to the result of the previous application;
  * a rule whose head is a reference whose signature occurs neither in @p n
  * nor in an applied rule body is skipped. With `TAU_CACHE` the result is
- * memoized per (rules, tree, `pack_widening_active`).
+ * memoized per (rules, tree, `pack_widening_active`, `use_hooks`).
  * @tparam node Tree node type.
  * @param rs Ordered set of rules to apply.
  * @param n Starting tree node.
@@ -96,6 +96,23 @@ earlier_rule_check_counts& earlier_rule_checks();
  */
 template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n);
+
+/**
+ * @brief Apply the rule `rs[i]` to @p n as its turn in a round of
+ * @ref nso_rr_apply(const rewriter::rules&, tref) applies it: a call that
+ * one of the rules `rs[j]`, j in @p earlier, rewrites is theirs and is
+ * left as it is.
+ * @tparam node Tree node type.
+ * @param rs The rules of the round, in their order.
+ * @param i The index of the rule to apply.
+ * @param earlier The indexes of the rules before it with its head
+ *        signature.
+ * @param n Tree node to rewrite.
+ * @return Rewritten node, or @p n if the rule rewrites no call of its own.
+ */
+template <NodeType node>
+tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
+	const std::vector<size_t>& earlier, tref n);
 
 /**
  * @brief Unfold a recurrence relation into a plain formula.
@@ -112,6 +129,40 @@ tref nso_rr_apply(const rewriter::rules& rs, tref n);
  */
 template <NodeType node>
 result<tref> nso_rr_apply(const rr<node>& nso_rr);
+
+/**
+ * @brief Refuse a call that no definition applies to.
+ *
+ * A function or predicate call left in a formula whose definitions are all
+ * applied (by `nso_rr_apply`) has no definition that applies to it, so it
+ * has no meaning, and no decision about the formula can be given: neither a
+ * verdict nor a model nor a program. Every decision gives this same error of
+ * the user, before it decides anything. The transformations (`normalize`,
+ * `qelim`, the normal forms) keep such a call instead, since a definition
+ * given later may still apply to it.
+ * @tparam node Tree node type.
+ * @param fm The formula, its definitions applied; may be null.
+ * @return @p fm, or a `not_found` error naming the first such call.
+ */
+template <NodeType node>
+result<tref> refuse_unresolved_calls(tref fm);
+
+/**
+ * @brief refuse_unresolved_calls(tref) for @p fm, to which `nso_rr_apply`
+ * applied the definitions @p rules.
+ *
+ * `nso_rr_apply` also stops when its rounds come back to a formula they had,
+ * and a definition that does not terminate (`f(x) := f(x)'`) leaves its call
+ * that way. Such a call is left alone, since one of @p rules applies to it:
+ * normalization then refuses it as a definition whose expansion oscillates.
+ * A call none of @p rules rewrites is refused.
+ * @tparam node Tree node type.
+ * @param fm The formula, @p rules applied; may be null.
+ * @param rules The definitions applied to @p fm, as given to `nso_rr_apply`.
+ * @return @p fm, or a `not_found` error naming the first such call.
+ */
+template <NodeType node>
+result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules);
 
 
 /**

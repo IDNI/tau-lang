@@ -40,11 +40,17 @@ add_repl_test(uconst_bound-parameter_compared
 add_repl_test(uconst_bound-all_variable
 	"sat all x:sbf x & <:c> = 0" ": T")
 
-# A substitution that puts the constant where a variable is bound is refused
-# too: before, `s` printed `fex <:c> <:c> = 1 && <:c> = 0` and `sat %` said T.
-uconst_bound(subst_makes_binder
-	"s ((fex x:sbf x) = 1:sbf && <:c>:sbf = 0) [x:sbf / <:c>:sbf]" "${_q}")
-uconst_bound(inst_makes_binder "i (fall x:sbf x) [x:sbf / <:c>:sbf]" "${_q}")
+# A substitution that would put the constant where a variable is bound is
+# refused: before, `s` printed `fex <:c> <:c> = 1 && <:c> = 0` and `sat %`
+# said T. A pattern that a fall or fex binds and that occurs nowhere free is
+# refused first, as a bound variable cannot be replaced at all.
+set(_bound "Substitution refused: the variable is bound in the input")
+add_repl_test(uconst_bound-subst_makes_binder
+	"s ((fex x:sbf x) = 1:sbf && <:c>:sbf = 0) [x:sbf / <:c>:sbf]" "${_bound}"
+	NO_FAIL_REGEX NO_TRACE FLAGS --color false)
+add_repl_test(uconst_bound-inst_makes_binder
+	"i (fall x:sbf x) [x:sbf / <:c>:sbf]" "${_bound}"
+	NO_FAIL_REGEX NO_TRACE FLAGS --color false)
 # inst replaces variables only
 add_repl_test(uconst_bound-inst_constant_slot
 	"inst <:c>:sbf = 0 [<:c>:sbf / 1:sbf]"
@@ -52,9 +58,13 @@ add_repl_test(uconst_bound-inst_constant_slot
 	NO_FAIL_REGEX NO_TRACE FLAGS --color false)
 
 # A constant elsewhere in a head, in a bound stream's index, as an actual
-# argument or as a structural match of subst binds nothing.
-add_repl_test(uconst_bound-head_pattern
-	"p(0:sbf & <:c>:sbf) := T. sat p(0:sbf)" ": T")
+# argument or as a structural match of subst binds nothing. A head argument
+# that holds it beside other symbols is no variable, and a definition takes
+# only variables as its arguments.
+set(_head_refused "only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments")
+add_repl_test(uconst_bound-head_pattern_refused
+	"p(0:sbf & <:c>:sbf) := T. sat p(0:sbf)" "${_head_refused}"
+	FAIL_REGEX "%[0-9]+: T|cannot be bound")
 add_repl_test(uconst_bound-head_fallback
 	"p(x) fallback <:c>:sbf := T. sat p(0:sbf) fallback <:c>:sbf" ": T")
 # A constant offset in a head matches only the same constant: p[0]() takes
@@ -76,28 +86,13 @@ add_repl_test(uconst_bound-subst_structural
 add_repl_test(uconst_bound-untyped_is_a_product
 	"nnf all <:c> x = 0" "all&<:c>&x = 0" FLAGS --charvar false)
 
-# A constant in a head argument matches only itself (one constant per name,
-# never bound): the head p(<:c>') does not match the call p(<:d>'), and
-# p(f(<:c>)) does not match p(f(0)).
-add_repl_test(uconst_bound-head_constant_other_name
-	"p(<:c>') := T. p(x) := F. sat p(<:d>')" "%1: F[\r\n]"
-	FAIL_REGEX "%1: T|%2|Error|Assertion|Segmentation|Aborted")
-add_repl_test(uconst_bound-head_constant_same_name
-	"p(<:c>') := T. p(x) := F. sat p(<:c>')" "%1: T[\r\n]"
-	FAIL_REGEX "%1: F|%2|Error|Assertion|Segmentation|Aborted")
-# Two heads that differ only in a constant are two definitions: p(<:d>')
-# replaced p(<:c>') as if the constants were parameter names, and the call
-# p(<:c>') then fell to the catch-all p(x) and gave F.
-add_repl_test(uconst_bound-head_constants_are_two_heads
-	"p(<:c>') := T. p(<:d>') := T. p(x) := F. sat p(<:c>')"
-	"\\[2\\] p\\(<:d>'\\) := T\\.[\r\n].*%1: T[\r\n]"
-	FAIL_REGEX "%1: F|%2|Error|Assertion|Segmentation|Aborted")
-# a control: one constant twice is one head, and the later rule replaces it
-# in place, at [1]; a second entry fails
-add_repl_test(uconst_bound-head_same_constant_replaces
-	"p(<:c>') := T. p(<:c>') := F. sat p(<:c>')"
-	"\\[1\\] p\\(<:c>'\\) := F\\.[\r\n].*%1: F[\r\n]"
-	FAIL_REGEX "%1: T|%2|\\[2\\] p|Error|Assertion|Segmentation|Aborted")
+# A constant under a compound argument of a head is refused with it: the
+# head p(<:c>') matched only the calls p(<:c>'), case by case. The refusal
+# stops only its own command: the call after it takes the catch-all p(x) :=
+# F, so it is F and not the T of the refused head.
+add_repl_test(uconst_bound-head_compound_constant_refused
+	"p(<:c>') := T. p(x) := F. sat p(<:d>')" "${_head_refused}.*%1: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|cannot be bound|%2: ")
 # The constant written with its type is the same constant: the later rule
 # replaces the earlier one. The typed head kept its type as a child, the
 # heads compared as different, and `defs` listed the stale rule beside it.
@@ -105,10 +100,3 @@ add_repl_test(uconst_bound-head_typed_constant_replaces
 	"z[<:c>:tau]() := T. z[<:c>]() := F. defs"
 	"Definitions:[\r\n] +\\[1\\] z\\[<:c>\\]\\(\\) := F\\.[\r\n]"
 	FAIL_REGEX "\\[2\\] z|Error|Assertion|Segmentation|Aborted")
-add_repl_test(uconst_bound-head_constant_whole_argument
-	"p(f(<:c>)) := T. p(f(0)) := F. n p(f(0))" "%1: F[\r\n]"
-	FAIL_REGEX "%1: T|%2|Error|Assertion|Segmentation|Aborted")
-# A shift from a constant is the same fixed reference in head and call.
-add_repl_test(uconst_bound-head_constant_shift
-	"p(f[<:c>-1]()) := T. n p(f[<:c>-1]())" "%1: T[\r\n]"
-	FAIL_REGEX "%1: F|%2|relative offset|Error|Assertion|Segmentation|Aborted")

@@ -29,7 +29,8 @@ function(add_gen_test test_name)
 		list(APPEND _args "-DSPEC2=${_tau_SPEC2}")
 	endif()
 	add_test(NAME "${_test}"
-		COMMAND ${CMAKE_COMMAND} ${_args} -P "${TAU_GEN_VERB_CHECKER}")
+		COMMAND ${TAU_REPL_EXEC} ${CMAKE_COMMAND} ${_args}
+			-P "${TAU_GEN_VERB_CHECKER}")
 	set_tests_properties("${_test}" PROPERTIES TIMEOUT 300)
 	tau_test_mark_compile("${_test}")
 	tau_repl_disable_skipped("${_test}")
@@ -88,11 +89,25 @@ add_raw_repl_test(gen_verb-no_spec "${TAU_RUN} gen"
 add_raw_repl_test(gen_verb-empty_spec
 	"d=$(mktemp -d) && : > \"$d/empty.tau\" && ${TAU_RUN} gen \"$d/empty.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"Spec file is empty: .*empty.tau" NO_FAIL_REGEX REQUIRES hostfs)
+# A spec path that is a pipe is read like a file: it is not seekable, so its
+# length cannot be taken before reading.
+add_raw_repl_test(gen_verb-empty_spec_from_pipe
+	": | ${TAU_RUN} gen /dev/stdin"
+	"Spec file is empty: /dev/stdin" FAIL_REGEX "Cannot open file" REQUIRES hostfs)
+add_raw_repl_test(gen_verb-spec_from_pipe
+	"d=$(mktemp -d) && cat \"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau\" | ${TAU_RUN} gen /dev/stdin -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
+	"generated:" FAIL_REGEX "Cannot open file|Spec file is empty" REQUIRES hostfs bv ltlsynt)
 # `gen` refuses what `run` refuses: a stream named as Tau names its own.
 add_raw_repl_test(gen_verb-reserved_stream_name_refused
 	"d=$(mktemp -d) && printf 'G(o__warmup[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
 	"Stream name uses a reserved internal prefix \\(name=o__warmup\\)"
 	FAIL_REGEX "exit=0|main.cpp|generated:" REQUIRES hostfs)
+# So is a call that no definition applies to, with the error sat gives (it
+# said that the LTL skeleton has no proposition for it).
+add_raw_repl_test(gen_verb-undefined_predicate_refused
+	"d=$(mktemp -d) && printf 'G (i1[t]:bv[1] = 1 -> F q(o1[t]:bv[1])).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
+	"unresolved function or predicate symbol: no definition applies to it \\(value=q\\("
+	FAIL_REGEX "exit=0|main.cpp|generated:|skeleton" REQUIRES hostfs)
 # The SDK an artifact links decides whether its main.cpp extern-declares the
 # artifact pack, so the guard is in the emitted text.
 add_raw_repl_test(gen_verb-artifact_pack_guard_is_emitted
@@ -100,14 +115,55 @@ add_raw_repl_test(gen_verb-artifact_pack_guard_is_emitted
 	"#ifdef TAU_CODEGEN_ARTIFACT_PREINST\n#include \"artifact_pack_extern.h\"\n#endif"
 	NO_FAIL_REGEX REQUIRES hostfs bv)
 
-# a table-playing artifact keeps an output's file binding
+# a table-playing artifact keeps an output's file binding (here and below the
+# reads back are guarded, as every statement starts at step 0)
 add_raw_repl_test(gen_verb-output_file_binding
-	"d=$(mktemp -d) && printf 'o2:sbf := out file(\"o2.out\").\\n(always o1[t-1]:sbf = 0) && (sometimes !(o2[t-1]:sbf = 1)).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'o2:sbf := out file(\"o2.out\").\\n(always ([t > 0] -> o1[t-1]:sbf = 0)) && (sometimes ([t > 0] && !(o2[t-1]:sbf = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
 	"ctx.add_output_file[(]\"o2\", [0-9]+, \"o2.out\"[)]" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
 # a declared stream's type replays like the same type inferred
 add_raw_repl_test(gen_verb-declared_bv_stream_is_replayable
-	"d=$(mktemp -d) && printf 'o2:bv[8] := out console.\\n(always o1[t-1]:bv[8] = 0) && (sometimes !(o2[t-1]:bv[8] = 1)).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'o2:bv[8] := out console.\\n(always ([t > 0] -> o1[t-1]:bv[8] = 0)) && (sometimes ([t > 0] && !(o2[t-1]:bv[8] = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
 	"generated:" FAIL_REGEX "not replayable" REQUIRES hostfs bv ltlsynt)
 add_raw_repl_test(gen_verb-declared_bv_file_stream_is_replayable
-	"d=$(mktemp -d) && printf 'o2:bv[1] := out file(\"o2.out\").\\n(always o1[t-1]:bv[1] = 0) && (sometimes !(o2[t-1]:bv[1] = 1)).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'o2:bv[1] := out file(\"o2.out\").\\n(always ([t > 0] -> o1[t-1]:bv[1] = 0)) && (sometimes ([t > 0] && !(o2[t-1]:bv[1] = 1))).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output_file \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
 	"ctx.add_output_file[(]\"o2\", [0-9]+, \"o2.out\"[)]" FAIL_REGEX "not replayable" REQUIRES hostfs bv ltlsynt)
+
+# The time of `tau gen` counts from when it starts to read the spec, and the
+# reading stops at the limit: a producer that sends nothing for 10 s gets
+# the time limit within a few seconds of the limit of 1 s, never an empty
+# spec read after the 10 s. `took` is the time tau took, in whole seconds.
+# Windows and WebAssembly check the limit only between chunks.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	add_raw_repl_test(gen_verb-time_limit_counts_the_reading
+		"d=$(mktemp -d) && { sleep 10; } | { s=$(date +%s); out=$(${TAU_RUN} --time-limit 1 gen - -o \"$d/g\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; }; rm -rf \"$d\""
+		"exit=1 took=[0-6] .*time limit reached"
+		FAIL_REGEX "Spec file is empty|generated:" TIMEOUT 60 REQUIRES hostfs)
+	# the same for a spec named by its path, and for a circuit
+	add_raw_repl_test(gen_verb-aiger_time_limit_counts_the_reading
+		"d=$(mktemp -d) && { sleep 10; } | { s=$(date +%s); out=$(${TAU_RUN} --time-limit 1 gen --aiger /dev/stdin -o \"$d/a.aag\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; }; rm -rf \"$d\""
+		"exit=1 took=[0-6] .*time limit reached"
+		FAIL_REGEX "Spec file is empty|generated:" TIMEOUT 60 REQUIRES hostfs)
+	# A spec that arrives in time, after a pause, is read whole and generated.
+	add_raw_repl_test(gen_verb-spec_read_after_a_pause
+		"d=$(mktemp -d) && { sleep 2; cat \"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau\"; } | ${TAU_RUN} --time-limit 60 gen - -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
+		"generated:" FAIL_REGEX "Cannot open file|Spec file is empty|limit reached"
+		TIMEOUT 300 REQUIRES hostfs bv ltlsynt)
+endif()
+
+# A spec whose constant must be chosen before the first step is realizable
+# (it reads no input): `gen` chooses the constant, names its value, and builds
+# the program of the game's table, which ltlsynt solves. Only c = 0 makes
+# x * c = 0 for every x.
+# Before: "gen: the realizability of the spec is UNKNOWN, so no program was
+# built", and later a refusal that no strategy can be played.
+add_raw_repl_test(gen_verb-realizable_spec_answers_as_realizable
+	"d=$(mktemp -d) && printf 'F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8])).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
+	"<:c>:bv\\[8\\] := 0[\r\n].*generated:.*exit=0.*main.cpp"
+	FAIL_REGEX "realizability of the spec is UNKNOWN|contradicts itself|UNREALIZABLE|neither .run.|exit=[1-9]"
+	REQUIRES hostfs bv ltlsynt)
+# CONTROL: an unrealizable spec is UNREALIZABLE, before and after.
+add_raw_repl_test(gen_verb-unrealizable_spec_is_refuted
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1) && F(o1[t]:bv[1] = 0).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
+	"gen: spec is UNREALIZABLE"
+	FAIL_REGEX "UNKNOWN|contradicts itself|exit=0|main.cpp|generated:"
+	REQUIRES hostfs bv ltlsynt)

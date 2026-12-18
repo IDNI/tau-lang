@@ -17,7 +17,9 @@
 #include <iostream>
 #include <memory>
 #include <ostream>
+#include <set>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -139,10 +141,16 @@ struct repl_evaluator {
 	 *
 	 * No line follows, so an input that ends too early is reported as a
 	 * syntax error, as any other one, instead of waiting for more lines.
+	 * With @p console_values false (`tau -e`), a run that waits for the
+	 * value of a console input is an error and ends right after its
+	 * command, before the next command of @p src runs.
 	 * @param src One or more `.`-separated commands.
+	 * @param console_values Whether the input could give the value of a
+	 * console input stream.
 	 * @return The REPL code of eval(), never 2.
 	 */
-	idni::diagnostics::result<int> eval_whole(const std::string& src);
+	idni::diagnostics::result<int> eval_whole(const std::string& src,
+		bool console_values = true);
 	/**
 	 * @brief End the input of the session, once the frontend or `tau -e`
 	 * has no more of it.
@@ -369,10 +377,20 @@ private:
 	/// folded, so that `lgrs x = x` keeps its variable.
 	/// @return The argument as applied, or nullptr after an error.
 	tref solver_cmd_arg(const tt& n, bool as_written = false) const;
+	/// @brief Report that @p value, the argument of the `solve` or `lgrs`
+	/// command @p n (named @p cmd), is a term where a formula is needed,
+	/// naming the argument as parsed.
+	/// @return Whether @p value is a term, and so was reported.
+	bool reject_term_argument(const tt& n, tref value,
+		std::string_view cmd) const;
 	/// @brief Print the solution @p res of @p value, "no solution" when
 	/// unsat is its only error, or the error.
 	void print_solver_result(result<subtree_map<node, tref>>& res,
 		tref value);
+	/// @brief Report that the type option of `solve` contradicts the type
+	/// of @p typed, a variable or constant of its formula, naming the
+	/// annotation as the user wrote it and where.
+	void report_contradicted_type(tref typed);
 	// normal forms
 	/// @brief Convert the formula, term or history entry @p arg with the
 	/// normal form @p convert of the api.
@@ -382,8 +400,8 @@ private:
 
 	/// @brief Evaluate the single command @p n and store its result in the
 	/// history. A command other than a control command (quit, clear, help,
-	/// version, get, set, enable, disable, toggle, reset) is refused while
-	/// the tref budget is exceeded.
+	/// version, get, set, enable, disable, toggle, reset) runs under the
+	/// time and memory limits.
 	/// @param read The time reading the command took, its share of the
 	/// reading of its line (reading_share): it counts in the command's time
 	/// limit.
@@ -424,29 +442,82 @@ private:
 	/// after a `run` answer is ruled out). The time reading @p src took,
 	/// read_before_ and its parse here, counts in the time limits of its
 	/// commands, each its share (reading_share).
+	/// @param line The line as the user typed it.
+	/// @param at Where @p src begins in @p line; none when @p src is a
+	/// rewritten text (its history references replaced).
 	/// @return eval()'s code: 0, 1 to quit, 2 when more input is needed.
-	int run_commands(const std::string& src);
+	int run_commands(const std::string& src, const std::string& line,
+		std::optional<size_t> at);
+
+	/// @brief The types and the directions of the streams and the global
+	/// type scope before a command line, and the names of the streams the
+	/// line declared or used in a definition.
+	struct stream_types_before {
+		subtree_htref_map<node, size_t> types, inputs, outputs;
+		subtree_map<node, size_t> scope;
+		std::set<std::string> kept;
+		/// the keys of scope are raw trees: held here, so that a gc
+		/// while the line runs (a `run` steps) keeps them
+		std::vector<htref> pins;
+	};
+	/// @brief The stream types, directions and global type scope now,
+	/// for forget_inferred_stream_types after a command line.
+	stream_types_before save_stream_types() const;
+	/// @brief After a line: keeps the types and directions of the
+	/// streams the session declares or its definitions use (as this line
+	/// left them for the streams it declared or defined, in @p
+	/// before.kept, and as they were before it otherwise) and drops every
+	/// other stream's: what type inference found for a stream a command
+	/// only uses ends with that command.
+	void forget_inferred_stream_types(const stream_types_before& before);
+	/// @brief Adds to @p names the stream a declaration @p t names and
+	/// the streams the formula or definition @p t uses.
+	static void add_stream_names(tref t, std::set<std::string>& names);
 
 	/// @brief @p src with each history reference that stands as a whole
 	/// formula inside a command (`(%1) && T`) checked: it names an entry,
 	/// usable in the session's mode (history_usable). An entry that holds
 	/// a node marked exact, also inside its tau constants
-	/// (off_history_exact), or any entry under `overflow off`, stays a
-	/// reference,
-	/// which make_cli splices as the stored tree; any other is replaced by
-	/// its formula, in parentheses, read and typed with the rest of the
-	/// command, as on devel. Nullopt,
+	/// (off_history_exact), any entry under `overflow off`, and in a
+	/// command line any formula, stays a reference, which make_cli splices
+	/// as a tree; any other is replaced by its text, in parentheses, read
+	/// and typed with the rest of the command. Either way the reference
+	/// stands for the formula as it was typed (history_as_typed).
+	/// Over infinite traces an entry H_relative marks is refused in a
+	/// decision or a run, unless its formula may keep the old start, in a
+	/// definition, even one that holds A, E or `-` or names an entry that
+	/// does, and in a value
+	/// a run reads. Nullopt,
 	/// with the reason printed, when one cannot be used. @p start is what
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
-	/// reads from the console, which make_cli never reads, so there a
-	/// reference that would stay is refused instead.
+	/// reads from the console, which make_cli never reads, so there an
+	/// exact entry or any entry under `overflow off` is refused instead.
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
 
-	/// @brief Whether the history entry @p entry, named @p ref, may be used
-	/// in the session's mode: under `overflow off`, not when it holds
-	/// arithmetic typed under `overflow on` that can wrap. Prints why not.
-	bool history_usable(tref entry, const std::string& ref) const;
+	/// @brief Whether the history entry at 0-based position @p pos, named
+	/// @p ref, may be used in the session's mode: under `overflow off`, not
+	/// when it, or the formula it stands for as typed (history_as_typed),
+	/// holds arithmetic typed under `overflow on` that can wrap. Prints
+	/// why not.
+	bool history_usable(size_t pos, const std::string& ref) const;
+
+	/// @brief Whether the command @p cmd (a cli_command), with each history
+	/// entry it takes as an argument standing alone (`sat %1`) written in
+	/// place of its reference, is refused by the time check
+	/// (check_spec_time_written_out) or the scoping check
+	/// (missing_temp_quants) as that command typed now would be: its calls
+	/// written out by the definitions in force now, not by those in force
+	/// when the entry was stored. Prints the refusal. Only an entry with a
+	/// call is read again: one without reads as it did when it was stored.
+	/// The command runs an entry as stored, scoped by the definitions in
+	/// force then: an entry with a call that those in force now would
+	/// scope otherwise is refused, so the check reads the entries as they
+	/// run.
+	/// An entry inside a formula is checked when the line is read, where
+	/// make_cli splices it; a missing or unusable entry is left to the
+	/// command, which reports it.
+	bool history_arg_unscoped(tref cmd) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -493,10 +564,36 @@ private:
 	/// @return The entry and its 0-based position, or nullopt (with an
 	/// error printed) when it does not exist.
 	history_ref history_retrieve(const tt& n, bool silent = false) const;
-	/// @brief Append @p value to the history unless it equals the last
-	/// entry (always when @p new_position, as `select` asks), and print
-	/// the last entry when `print_history_store` is on.
-	void history_store(tref value, bool new_position = false);
+	/// @brief Append @p value to the history unless the last entry is the
+	/// same, also as typed (history_as_typed) and in H_relative (always
+	/// when @p new_position, as `select` asks), and print the last entry
+	/// when `print_history_store` is on.
+	/// @param before_shift The formula @p value stands for as typed, before
+	/// its forward references were shifted (H_before_shift), or nullptr.
+	/// @param relative A decision or a run over infinite traces refuses
+	/// the entry (H_relative).
+	void history_store(tref value, bool new_position = false,
+		tref before_shift = nullptr, bool relative = false);
+	/// @brief Whether @p fm, or a definition it calls, holds a relative
+	/// step other than t: a read ahead [t+k] or a read back [t-k], also in
+	/// the offsets of a call.
+	bool reads_relative(tref fm) const;
+	/// @brief The 0-based positions of the history entries that @p fm
+	/// names as history references.
+	std::vector<size_t> named_entries(tref fm) const;
+	/// @brief Whether a decision or a run over infinite traces refuses the
+	/// history entry at 0-based position @p pos (H_relative).
+	bool history_relative(size_t pos) const;
+	/// @brief Whether a decision or a run over infinite traces refuses the
+	/// result @p result of the command @p command (H_relative): the
+	/// result, the command as typed, or an entry it names, as stored or
+	/// as typed, holds a relative step other than t (reads_relative), or
+	/// that entry is refused itself. The verdict, T or F, that sat,
+	/// unsat, valid, realizable or unrealizable stored is never refused.
+	bool derived_relative(const tt& command, tref result) const;
+	/// @brief Print the refusal of the history entry @p ref (H_relative)
+	/// in a decision or a run over infinite traces.
+	void refuse_relative_entry(const std::string& ref) const;
 	/// @brief Print the history entry @p mem at 0-based position @p id of
 	/// @p size entries, as `%id+1`, and also its relative index when
 	/// @p print_relative_index.
@@ -560,7 +657,33 @@ private:
 	/// @brief get_any() for the commands that decide or run a
 	/// specification: every literal as written, so that each clause keeps
 	/// its warm-up (pin_written_warm_ups).
-	tref get_spec_as_written(tref arg) const;
+	/// @param start_at_zero The command decides or runs the specification
+	/// (sat, unsat, valid, realizable, unrealizable, unrealizable_core,
+	/// explain, run, and ltl, which prints realizable's verdict): a
+	/// history entry or a call it takes is the formula it
+	/// stands for, and over infinite traces every statement of it starts
+	/// at step 0 (start_at_step_zero), as a formula written there does.
+	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
+	/// @brief The history entry @p arg, a formula, with every statement
+	/// started at step 0 when a command that decides it over infinite
+	/// traces takes it (get_spec_as_written): the formula it was read from
+	/// (H_before_shift) rewritten, or the entry itself, when nothing
+	/// changes.
+	/// @return @p arg, the formula that replaces it, or nullptr when the
+	/// rule refuses the formula, or the entry is refused there
+	/// (H_relative), with the error printed.
+	tref history_started_at_zero(tref arg) const;
+	/// @brief The history entry at 0-based position @p pos as it was typed:
+	/// for an entry stored from a formula typed alone, that formula before
+	/// its forward references were shifted (H_before_shift); the entry
+	/// itself otherwise. A reference inside a larger formula stands for
+	/// it, so that the shift, and the start at step 0 of a decision over
+	/// infinite traces, read it once, as they read the formula written in
+	/// its place: the entry has its reads ahead moved back already, which
+	/// the start at step 0 would read as reads before step 0. A command's
+	/// result is used as it is stored only when the start at step 0 reads
+	/// it as the engine does (H_relative).
+	tref history_as_typed(size_t pos) const;
 	/// @brief @p fm with its forward references shifted under the trace
 	/// semantics in force now (shift_forward_references), which a command
 	/// line is parsed without for a clause with since or trigger
@@ -595,6 +718,23 @@ private:
 	/// chooses the values of its uninterpreted constants from these texts
 	/// and checks their `{ }` blocks (constant_choice_texts).
 	std::vector<htrefs> H_texts;
+	/// For each history entry stored from a formula typed alone, that
+	/// formula typed and scoped, before its forward references were
+	/// shifted (get_options::before_shift); empty for any other entry. A
+	/// decision over infinite traces starts every statement of it at step
+	/// 0 (history_started_at_zero): the entry itself has the reads ahead
+	/// already moved back.
+	std::vector<htref> H_before_shift;
+	/// For each history entry, whether a decision or a run over infinite
+	/// traces refuses it, alone, inside a formula, in a definition or in a
+	/// value a run reads, unless the formula keeps the old start (CTL*):
+	/// a command's result that holds, or was derived from a formula or an
+	/// entry that holds, a relative step other than t (derived_relative);
+	/// a formula typed alone that names such an entry, or that is kept
+	/// without its formula as typed and holds such a step. The start at
+	/// step 0 would read the reads ahead the shift moved back in it again,
+	/// and the formula as typed is not kept.
+	std::vector<bool> H_relative;
 	/// The texts of the command being evaluated: the command as written,
 	/// then the texts of the history entries it refers to.
 	htrefs command_texts_;
@@ -654,6 +794,20 @@ private:
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.
 	bool whole_input_ = false;
+	/// The stream types, directions and global type scope before a line
+	/// that eval() runs command by command, while it runs them: what type
+	/// inference finds for a stream lasts for the commands of the line and
+	/// ends with the line (forget_inferred_stream_types), so run_commands
+	/// saves and forgets none of its own then.
+	std::optional<stream_types_before> line_stream_types_;
+	// Set by eval_whole for a source with no console values (`tau -e`):
+	// no later line answers a run that waits for one, so run_commands
+	// ends such a run after its command.
+	bool no_console_values_ = false;
+	/// @brief End a run that waits for the value of a console input that
+	/// no line will give, and report the stream and step as an error.
+	/// @return Whether a run was ended.
+	bool end_unanswerable_run();
 	// The text of the command the last eval() found incomplete, which the
 	// next line continues; end_input() evaluates it when none comes.
 	std::string incomplete_;
@@ -662,6 +816,27 @@ private:
 	/// eval_cmd() is evaluating.
 	htref cli_as_written_;
 	tref cmd_as_written_ = nullptr;
+	/// The source text of each command of the line make_cli() read last,
+	/// and of the command eval_cmd() is evaluating: what the user typed,
+	/// where the stored tree only has what it was read as.
+	std::vector<std::string> cli_texts_;
+	std::string cmd_text_;
+	/// Where each command of the line make_cli() read last begins in it;
+	/// and the line as typed of the command eval_cmd() is evaluating, with
+	/// where that command begins in it (none when unknown), to name a
+	/// place of the line in a message.
+	std::vector<size_t> cli_begins_;
+	const std::string* cmd_line_ = nullptr;
+	std::optional<size_t> cmd_begin_;
+	/// The tuple formals recorded by the definitions read before the last
+	/// make_cli(); a definition the REPL refuses after reading it puts its
+	/// symbol's records back (def_rr_cmd).
+	decltype(io_context<node>::adt_formals) adt_formals_before_;
+	/// The command line typed and scoped, before its forward references
+	/// were shifted, from the last make_cli(); and the command of it that
+	/// eval_cmd() is evaluating (H_before_shift).
+	htref cli_before_shift_;
+	tref cmd_before_shift_ = nullptr;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next
 	// resume, instead of treating the (empty) submit as a stream value.
 	bool run_abort_ = false;

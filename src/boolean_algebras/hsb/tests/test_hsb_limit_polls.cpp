@@ -70,24 +70,23 @@ TEST_SUITE("hsb: the limits reach the normalization") {
 
 	TEST_CASE("outside a command the normal form is computed") {
 		const hsb x = crossing_strips();
-		auto r = try_normalize_hsb(x);
-		REQUIRE( r.has_value() );
-		CHECK_FALSE( is_hsb_zero(r.value()) );
+		const hsb r = normalize_hsb(x);
+		CHECK_FALSE( is_hsb_zero(r) );
 		// the normal form is the same set as the value
-		CHECK( is_hsb_zero(r.value() ^ x) );
+		CHECK( is_hsb_zero(r ^ x) );
 	}
 
 	TEST_CASE("the normalization ends at the memory limit") {
 		const hsb x = crossing_strips();
 		CHECK( past_the_memory_limit(limits_poll_period, [&] {
-			(void) try_normalize_hsb(x);
+			(void) normalize_hsb(x);
 		}) == limit_kind::memory );
 	}
 
 	TEST_CASE("the normalization ends at the time limit") {
 		const hsb x = crossing_strips();
 		CHECK( past_the_time_limit([&] {
-			(void) try_normalize_hsb(x);
+			(void) normalize_hsb(x);
 		}) == limit_kind::time );
 	}
 

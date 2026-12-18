@@ -1,0 +1,15 @@
+// A line comment holds any character but a newline: a tab	here, and
+// non-ASCII text, é ∀ — naïve.
+INFO {
+  TITLE:       "line comment text"
+  DESCRIPTION: "line comments with a tab and non-ASCII text"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { r; }
+  OUTPUTS { g; }
+  GUARANTEE {
+    G g; //	the guarantee, é
+  }
+}

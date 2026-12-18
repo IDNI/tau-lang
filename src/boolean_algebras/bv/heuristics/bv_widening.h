@@ -60,16 +60,20 @@ namespace idni::tau_lang {
 /// NOT thread-safe (single-threaded library assumption, as bv_blasting).
 inline bool bv_widening = false;
 
-/// Cap on the computed width W (inclusive), default 1024; exceeding it is an
-/// elaboration error. The option `bv-max-width`; 0 passed to the setter
-/// leaves the current cap unchanged, and 0 given to the option restores the
-/// default.
-inline constexpr size_t bv_max_width_default = 1024;
-/// @copydoc bv_max_width_default
-inline size_t bv_max_width = bv_max_width_default;
-
 /// The widest bitvector type, `bv[65535]`.
 inline constexpr size_t bv_type_max_width = 0xffff;
+
+/// Cap on the computed width W (inclusive): the widest bitvector type, which
+/// is the only width a term can have; a width past it is an elaboration
+/// error. It is no option: the option `bv-max-width` is retired (it still
+/// reads and writes @ref bv_max_width_option, which nothing consults).
+inline constexpr size_t bv_max_width_default = bv_type_max_width;
+/// The cap in force. Only the tests lower it, to reach the error with small
+/// types; nothing sets it from an option.
+inline size_t bv_max_width = bv_max_width_default;
+/// The value of the retired option `bv-max-width`, which has no effect; 0
+/// given to it restores the default.
+inline size_t bv_max_width_option = bv_max_width_default;
 
 /// The width the pass may compute at: `bv_max_width`, and never more than
 /// a type can carry.
@@ -279,7 +283,8 @@ tref widen_term(tref bf_node, size_t base_w, size_t W);
  *   Returns no value, carrying a `code::out_of_range` error (the `{label::limit,
  *   ...}`/`{label::width, ...}` attrs give the cap and the required width,
  *   which a width past `size_t` leaves out), when the computed `W` exceeds
- *   the cap `bv_width_cap()` (the cap itself is inclusive).
+ *   the cap `bv_width_cap()` (the cap itself is inclusive) and moving the
+ *   amounts of its shifts down (`bv_move_shift_levels`) does not apply.
  *
  * @par Example
  * @code{.cpp}
@@ -360,7 +365,9 @@ result<tref> widen_atom(tref atom);
  * bv_widening = true;
  * tref fm = tree<node_t>::get("{ 16 }:bv[8] * { 16 }:bv[8] <= { 10 }:bv[8]",
  *     tau::get_options{ .parse = { .start = tau::wff } }).value();
- * CHECK( !is_bv_formula_valid<node_t>(widen_bv_arithmetic<node_t>(fm).value()) );
+ * tref wide = widen_bv_arithmetic<node_t>(fm).value();
+ * CHECK( bv_formula_sat_status<node_t>(tree<node_t>::build_wff_neg(wide))
+ *     .value() == bv_sat_status::sat ); // not valid
  * bv_widening = false;
  * CHECK( widen_bv_arithmetic<node_t>(fm).value() == fm ); // off: pass-through
  * @endcode

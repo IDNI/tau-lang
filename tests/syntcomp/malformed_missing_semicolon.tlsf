@@ -1,0 +1,12 @@
+// the guarantee on line 11 lacks its semicolon.
+INFO {
+  TITLE:       "missing semicolon"
+  DESCRIPTION: "a malformed TLSF file"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { req; }
+  OUTPUTS { ack; }
+  GUARANTEE { (G ((req) -> (ack))) }
+}

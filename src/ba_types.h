@@ -15,6 +15,7 @@
 
 #include "tau_diagnostics.h"
 #include "tau_string_hash.h"
+#include "program_set_type.h"
 
 namespace idni::tau_lang {
 
@@ -114,6 +115,33 @@ bool is_bool_type(tref t);
 template <NodeType node>
 bool is_bool_type(size_t t);
 
+/**
+ * @brief The type tree of the sets of programs, `:` followed by
+ * program_set_type_name (program_set_type.h): what braces around a closed
+ * term of type tau make.
+ */
+template <NodeType node>
+tref program_set_type();
+
+/** @brief The type id of program_set_type, registered on first call. */
+template <NodeType node>
+inline size_t program_set_type_id();
+
+/** @brief Whether @p t is the type tree of the sets of programs. */
+template <NodeType node>
+bool is_program_set_type(tref t);
+
+/** @brief Whether type id @p t is that of the sets of programs; `false` for an invalid id. */
+template <NodeType node>
+bool is_program_set_type(size_t t);
+
+/**
+ * @brief Whether type id @p t is one of the two types whose constants are
+ * specifications held by the tau algebra: tau, or the sets of programs.
+ */
+template <NodeType node>
+bool is_spec_type(size_t t);
+
 // -----------------------------------------------------------------------------
 // Deriving a BA's type surface from its descriptor's type_name
 //
@@ -132,6 +160,7 @@ struct tau_name;
 struct nat_name;
 struct untyped_name;
 struct bool_name;
+struct program_set_name;
 
 // Templated on the owning BA (or a tag above) so the memo is per name; one
 // cache shared across names would answer a later name from an earlier
@@ -336,16 +365,6 @@ bool pack_owns_ba_type_name(const std::string& name);
 /** @brief Whether @p ba_type_id is reserved or owned by the configured pack, compared by family name. */
 template <NodeType node>
 bool pack_owns_ba_type(size_t ba_type_id);
-
-/**
- * @brief Refine @p type_id to its owner's default parameter if
- * underspecified, else unchanged.
- *
- * An id at or past `get_ba_type_count()` is an out-of-range report, never a
- * throw.
- */
-template <NodeType node>
-result<size_t> pack_default_ba_type(size_t type_id);
 
 /** @brief Return the first non-zero BA type id of @p term or its descendants in pre-order; 0 if none (memoized under `TAU_CACHE`). */
 template <NodeType node>

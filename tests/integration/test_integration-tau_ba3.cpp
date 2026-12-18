@@ -124,17 +124,33 @@ TEST_SUITE("undecided emptiness through the wrappers") {
 		CHECK(!x.is_one().has_value());
 		CHECK(!(x == true));
 	}
+	// <:c> != 0 is empty exactly when c = 0 and every program exactly when
+	// c != 0: neither truth value is decided. The always block below is
+	// empty exactly when c != 0, but its complement, sometimes (i1[t] &
+	// <:c> != 0), is empty for every c (the inputs may keep i1 at 0), so
+	// it is decided one, as `valid { always (i1[t]:sbf & <:c>:sbf = 0)
+	// }:tau = 1` answers T: through the wrappers it equals true, and not
+	// false.
 	TEST_CASE("the variant of an undecided block equals neither truth value") {
-		small_node::constant v{ element("always (i1[t]:sbf & <:c>:sbf = 0).") };
+		small_node::constant v{ element("<:c>:sbf != 0.") };
 		CHECK(!(v == false));
 		CHECK(!(v == true));
+		small_node::constant w{ element("always (i1[t]:sbf & <:c>:sbf = 0).") };
+		CHECK(!(w == false));
+		CHECK(w == true);
 	}
 	TEST_CASE("the tree of an undecided block equals neither truth value") {
-		small_node::constant v{ element("always (i1[t]:sbf & <:c>:sbf = 0).") };
-		tref t = small_tau::get(small_tau::bf, small_tau::get_ba_constant(
-			v, tau_type<small_node>()));
+		auto tree_of = [](const char* src) {
+			small_node::constant v{ element(src) };
+			return small_tau::get(small_tau::bf,
+				small_tau::get_ba_constant(v, tau_type<small_node>()));
+		};
+		tref t = tree_of("<:c>:sbf != 0.");
 		CHECK(!(small_tau::get(t) == false));
 		CHECK(!(small_tau::get(t) == true));
+		tref u = tree_of("always (i1[t]:sbf & <:c>:sbf = 0).");
+		CHECK(!(small_tau::get(u) == false));
+		CHECK(small_tau::get(u) == true);
 	}
 	TEST_CASE("a variable-free comparison of an undecided block does not hold") {
 		auto nso = small_get_nso_rr(

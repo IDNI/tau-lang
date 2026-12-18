@@ -136,20 +136,61 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 		CHECK(s.find("in.i1") != std::string::npos);
 	}
 
-	// A label past the cube cap refuses the program: an omitted edge would
-	// leave a transition of the strategy out of it.
-	TEST_CASE("[LG4-05] a label past ltl-guard-max-cubes is an error") {
-		auto a = two_input_one_output("(0|1)&2");
-		const size_t saved = ltl_guard_max_cubes_param;
-		ltl_guard_max_cubes_param = 1;
-		auto d = build_program_desc_prop(a, {"i0", "i1"}, {"o"}, "Capped");
-		auto cubes = codegen_detail::edge_cubes("(0|1)&2");
-		ltl_guard_max_cubes_param = saved;
-		CHECK(d.has_error());
-		CHECK(cubes.has_error());
+	// Every cube of a label is an edge of the program, however many there
+	// are: an omitted edge would leave a transition of the strategy out of
+	// it, and a refused label left the strategy with no program. The output
+	// follows the parity of 11 inputs, so that each label is a sum of 1024
+	// products as ltlsynt prints it. A label that does not read is an error.
+	TEST_CASE("[LG4-05] every cube of a label is an edge, however many") {
+		std::vector<std::string> ins;
+		for (size_t i = 0; i < 11; ++i) ins.push_back("i" + std::to_string(i));
+		std::string odd, even;
+		for (size_t bits = 0; bits < (size_t{ 1 } << 11); ++bits) {
+			std::string cube;
+			bool parity = false;
+			for (size_t ap = 0; ap < 11; ++ap) {
+				const bool on = (bits >> ap) & 1;
+				parity = parity != on;
+				cube += (ap ? "&" : "") + std::string(on ? "" : "!")
+					+ std::to_string(ap);
+			}
+			std::string& label = parity ? odd : even;
+			label += (label.empty() ? "" : " | ") + cube;
+		}
+		hoa_automaton a;
+		a.num_states = 1;
+		a.initial_state = 0;
+		a.aps = ins;
+		a.aps.push_back("o");
+		a.edges.resize(1);
+		a.edges[0].push_back(hoa_edge{"(" + odd + ") & 11", 0, false});
+		a.edges[0].push_back(hoa_edge{"(" + even + ") & !11", 0, false});
+		a.state_accepting = {false};
+		auto d = build_program_desc_prop(a, ins, {"o"}, "Parity");
+		REQUIRE(d.has_value());
+		REQUIRE(d.value().edges.size() == 1);
+		CHECK(d.value().edges[0].size() == 2048);
 		auto ok = codegen_detail::edge_cubes("(0|1)&2");
 		REQUIRE(ok.has_value());
 		CHECK(ok.value().size() == 2);
+		CHECK(codegen_detail::edge_cubes("(0|1").has_error());
+	}
+
+	// The bound on a table's size counts the edges the table holds: one per
+	// cube of a guard, not one per HOA edge.
+	TEST_CASE("table_edge_count counts one edge per cube of a guard") {
+		hoa_automaton a;
+		a.num_states = 2;
+		a.aps = {"i0", "i1", "o"};
+		a.edges.resize(2);
+		a.edges[0].push_back(hoa_edge{"0&1 | !0&2", 1, false});
+		a.edges[0].push_back(hoa_edge{"!0&!2", 0, false});
+		a.edges[1].push_back(hoa_edge{"0&1", 0, false});
+		a.state_accepting = {false, false};
+		CHECK(codegen_detail::table_edge_count(a) == 4);
+		// control: guards of one cube each count as the HOA edges do
+		a.edges[0][0].guard_label = "0&1";
+		CHECK(codegen_detail::table_edge_count(a) == 3);
 	}
 
 	// Regression guard: flat conjunctions must keep emitting exactly what they
@@ -171,11 +212,11 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 
 // ── LG-5: trivially-realizable solutions (num_states == 0) ───────────────────
 //
-// `solve_ltl_aba` returns `num_states = 0` on the constant-output fast path
-// and `is_ltl_aba_realizable` calls that REALIZABLE, so tau_codegen hands the
-// empty automaton straight to the emitters.  The State enum body then comes
-// out empty while `State state_ = State::q0;` still names q0 — the generated
-// header does not compile, and the CLI exits 0 without a word.
+// A solution with `num_states = 0` is one `is_ltl_aba_realizable` calls
+// REALIZABLE, so tau_codegen would hand the empty automaton straight to the
+// emitters.  The State enum body then comes out empty while
+// `State state_ = State::q0;` still names q0 — the generated header does not
+// compile, and the CLI exits 0 without a word.
 
 TEST_SUITE("cpp_codegen trivial solution (LG-5)") {
 

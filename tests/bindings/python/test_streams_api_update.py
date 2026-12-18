@@ -32,11 +32,11 @@ class TauStreamUpdater:
 # details"), so u at that step is free and takes the bottom value F,
 # although i[3] is not 0.
 STEPS = [("T.", "T"), ("F.", "F"), ("T.", "T"),
-	("u[t] = i[t] | i[t-1].", "always i[t-1]:tau|i[t]:tau = u[t]:tau"),
+	("always u[t] = i[t] | i[t-1].", "always i[t-1]:tau|i[t]:tau = u[t]:tau"),
 	("F.", "F"), ("F.", "F"), ("T.", "T"), ("F.", "T")]
 
 def main():
-	spec = "u[t] = i[t]."
+	spec = "always u[t] = i[t]."
 	updater = TauStreamUpdater(spec)
 	assert updater.i.spec_revision == 0
 	for step, (value, expected) in enumerate(STEPS):

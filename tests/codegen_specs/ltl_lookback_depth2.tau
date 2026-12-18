@@ -1,1 +1,1 @@
-G (o1[t]:tau = i1[t-2]:tau).
+G ([t > 1] -> o1[t]:tau = i1[t-2]:tau).

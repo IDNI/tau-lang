@@ -17,23 +17,57 @@ namespace idni::tau_lang {
 inline size_t bf_dependence_max_nodes = size_t{1} << 16;
 
 /// What bf_var_dependence could establish about a term and a variable.
-enum class bf_dependence { unknown, depends, zero, one };
+/// `zero`, `one` and `independent` hold in every Boolean algebra whatever
+/// values the constants of the term have. `depends` is about the term as a
+/// Boolean function of its atoms only (see bf_var_dependence): it is a
+/// reason to skip a simplification, never a proof of anything.
+enum class bf_dependence { unknown, depends, zero, one, independent };
 
 /**
  * @brief Exact, cheap classification of a Boolean function against @p var.
  *
  * Builds a reduced ordered BDD of @p term with @p var as the top BDD variable:
- * the term depends on @p var (as a Boolean function) iff the root tests it,
- * and is constant iff the root is a terminal. Only terms built from 0, 1,
- * variables, ', &, | and ^ are handled. Anything else, or a BDD larger than
+ * the term depends on @p var (as a Boolean function of its atoms) iff the
+ * root tests it, and is constant iff the root is a terminal. Only terms built
+ * from 0, 1, variables, closed constants, ', &, | and ^ are handled. Anything
+ * else (a function call, a quantifier, arithmetic, a cast, a capture: nodes
+ * that may hide @p var or are not Boolean operations), or a BDD larger than
  * `bf_dependence_max_nodes`, answers `unknown`.
+ *
+ * A pooled constant (a `ba_constant` leaf) is closed: it names a fixed
+ * element of the algebra and cannot hide @p var (the cofactor substitution
+ * does not enter it either). It is read as one more BDD atom, as a
+ * variable is, and equal constant trees are the same atom. The atoms are thereby taken as
+ * independent of each other, while two different constant trees may be
+ * related in the algebra ({ 3 } and { 252 }' over bv[8], two quoted formulas
+ * that are equivalent, a constant that is 0). This is sound for the answers
+ * the caller acts on:
+ * - `zero`/`one`: the term is 0 (1) as a Boolean function of its atoms, i.e.
+ * an identity of the two-element algebra, so of every Boolean algebra, and
+ * holds for every value of the atoms: for the related values of the
+ * constants too. Example: c & c' is 0 because c is one atom.
+ * - `independent`: the BDD is reduced and @p var is its top variable, so a
+ * root that does not test it means @p var occurs nowhere in it, i.e.
+ * f(0, a) = f(1, a) is an identity, hence f = f[var := 0] in every Boolean
+ * algebra (Boole expansion f = var f(1) | var' f(0)).
+ * - `depends`: only that the cofactors differ as Boolean functions of
+ * independent atoms. Related constants can make them equal in the algebra
+ * (x & { 3 } & { 4 } over bv[8] is 0), so the caller may only use it to skip
+ * a simplification: the term is then left as it is, which is always sound,
+ * and at worst a simplification the reduced cofactors would have found is
+ * missed here and left to the later normalization.
  * @param term A bf term
  * @param var The variable wrapped in a bf node, as syntactic_variable_simplification
  * substitutes it
- * @return `depends`, `zero` or `one` when proven, `unknown` otherwise
+ * @param one_paths Set, unless the answer is `unknown`, to the number of
+ * paths from the root of the BDD to its 1 terminal (saturating at
+ * SIZE_MAX): the size of the disjoint DNF the BDD spells, a cheap
+ * estimate of the size of the reduced DNF of @p term
+ * @return `zero`, `one` or `independent` when proven, `depends` when the
+ * Boolean function of the atoms depends on @p var, `unknown` otherwise
  */
 template<NodeType node>
-bf_dependence bf_var_dependence(tref term, tref var) {
+bf_dependence bf_var_dependence(tref term, tref var, size_t& one_paths) {
 	using tau = tree<node>;
 	const size_t cap = bf_dependence_max_nodes;
 	// node 0 is the false terminal, node 1 the true terminal
@@ -42,10 +76,18 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 	std::map<std::array<size_t, 3>, size_t> unique, memo;
 	subtree_map<node, size_t> atoms;
 	atoms.emplace(var, 0);
+	// Thrown by mk the moment the cap is passed. A single apply of two BDDs
+	// that are each below the cap can create as many nodes as the product of
+	// their sizes, so testing the cap only after build has applied a term
+	// node is too late: the memory would grow without a bound first.
+	struct cap_exceeded {};
 	auto mk = [&](size_t v, size_t lo, size_t hi) -> size_t {
 		if (lo == hi) return lo;
 		auto [it, added] = unique.emplace(std::array{ v, lo, hi }, nodes.size());
-		if (added) nodes.push_back({ v, lo, hi });
+		if (added) {
+			nodes.push_back({ v, lo, hi });
+			if (cap && nodes.size() > cap) throw cap_exceeded{};
+		}
 		return it->second;
 	};
 	// op: 0 = and, 1 = or, 2 = xor
@@ -57,6 +99,9 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 		if (a > b) std::swap(a, b);
 		auto key = std::array{ op, a, b };
 		if (auto it = memo.find(key); it != memo.end()) return it->second;
+		// The BDDs are std::vector/std::map entries, not tree nodes, so the
+		// tree store does not poll the limits of the command for them
+		poll_limits();
 		size_t v = std::min(nodes[a].v, nodes[b].v);
 		auto lo = [&](size_t x) { return nodes[x].v == v ? nodes[x].lo : x; };
 		auto hi = [&](size_t x) { return nodes[x].v == v ? nodes[x].hi : x; };
@@ -74,7 +119,14 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 		const tau& t = tau::get(n);
 		size_t r = 0;
 		if (!t.is(tau::bf) || !t.has_child()) return failed = true, 0;
-		if (t.child_is(tau::variable)) {
+		// A variable, or a closed constant: an atom (see above). Only a
+		// pooled constant is closed: its node is a leaf holding the pool
+		// index. A ba_constant with a child is the parsed `{ $X }` of a
+		// rule, whose capture is an unknown (it may be var itself), or
+		// a source not yet read: refused.
+		if (t.child_is(tau::variable)
+			|| (t[0].is_ba_constant() && !t[0].has_child()))
+		{
 			auto [it, added] = atoms.emplace(n, atoms.size());
 			r = mk(it->second, 0, 1);
 		} else if (t.child_is(tau::bf_t)) r = 1;
@@ -91,10 +143,82 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 		done.emplace(n, r);
 		return r;
 	};
-	size_t root = build(term);
+	size_t root = 0;
+	try { root = build(term); }
+	catch (const cap_exceeded&) { return bf_dependence::unknown; }
 	if (failed) return bf_dependence::unknown;
+	// A node is created after its two children, so one pass in index
+	// order counts the paths of every node from those of its children
+	std::vector<size_t> paths(root + 1, 0);
+	if (root >= 1) paths[1] = 1;
+	for (size_t i = 2; i <= root; ++i) {
+		const size_t lo = paths[nodes[i].lo], hi = paths[nodes[i].hi];
+		paths[i] = lo > SIZE_MAX - hi ? SIZE_MAX : lo + hi;
+	}
+	one_paths = paths[root];
 	if (root <= 1) return root ? bf_dependence::one : bf_dependence::zero;
-	return nodes[root].v == 0 ? bf_dependence::depends : bf_dependence::unknown;
+	// var is atom 0, the top of the order: a root that does not test it
+	// means no node does
+	return nodes[root].v == 0 ? bf_dependence::depends
+		: bf_dependence::independent;
+}
+
+/// @copydoc bf_var_dependence(tref, tref, size_t&)
+template<NodeType node>
+bf_dependence bf_var_dependence(tref term, tref var) {
+	size_t one_paths = 0;
+	return bf_var_dependence<node>(term, var, one_paths);
+}
+
+/// The most BDD paths to 1 (see bf_var_dependence) of a side independent of
+/// the variable for which syntactic_variable_simplification still reduces
+/// the side to DNF. Past it the reduced DNF is about as large, up to
+/// exponential in the size of the side (x1 ^ ... ^ xn has 2^(n-1) paths
+/// and as many clauses), so the side is only cleared of the variable.
+inline constexpr size_t bf_independent_reduce_max_paths = 1024;
+
+/**
+ * @brief The outcome of syntactic_variable_simplification's cofactor checks
+ * for a side @p func that bf_var_dependence found independent of @p var.
+ *
+ * Such a side equals func[var := 0] in every Boolean algebra, so its two
+ * cofactors are equal there and one reduced cofactor gives what the checks
+ * on both would: 0, 1, or the reduced cofactor when @p var is gone from it.
+ *
+ * Past `bf_independent_reduce_max_paths` the cofactor is not reduced: its
+ * reduced DNF is about as large as the BDD has paths, and can be
+ * exponential (y x | y' x with x = x1 ^ ... ^ xn: a selector y whose two
+ * branches hold the same parity). The side is then the
+ * cofactor as it is, equal to it in every Boolean algebra and free of
+ * @p var, which is all the callers need; the reduction is left to the later
+ * normalization, as for a side that depends on @p var. The 0 and 1
+ * answers lost that way are only those the reduction finds through a
+ * relation among the constants (the BDD proved the side is not constant
+ * as a Boolean function of its atoms), which a side that depends on @p var
+ * does not get here either.
+ * @param func A side of an atom, independent of @p var
+ * @param var The variable wrapped in a bf node
+ * @param one_paths The BDD paths to 1 of @p func, from bf_var_dependence
+ * @return The simplified side, or the report of a failed
+ * `bf_reduce_canonical`.
+ */
+template<NodeType node>
+result<tref> independent_side_simplification(tref func, tref var,
+	size_t one_paths)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	tref func_v_0 = rewriter::replace_if<node>(func, var,
+		_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
+	if (one_paths <= bf_independent_reduce_max_paths) {
+		TAU_TRY(func_v_0, bf_reduce_canonical<node>()(func_v_0));
+	}
+	if (tau::get(func_v_0).equals_0())
+		return r.with_value(tau::_0(find_ba_type<node>(func)));
+	if (tau::get(func_v_0).equals_1())
+		return r.with_value(tau::_1(find_ba_type<node>(func)));
+	if (!contains<node>(func_v_0, var)) return r.with_value(func_v_0);
+	return r.with_value(func);
 }
 
 /**
@@ -150,15 +274,25 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	tref func2 = tau::get(atomic_fm)[0].second();
 	// The reduced DNF of a cofactor can be exponential (x1 ^ ... ^ xn), so
 	// settle the outcome of the checks below from a BDD when it can. If
-	// func1 depends on var, its cofactors differ as Boolean functions: their
-	// reduced forms can neither coincide nor both be 0 or 1, so nothing
-	// fires. If func1 is constant, both cofactors reduce to that constant.
-	const auto dep1 = bf_var_dependence<node>(func1, var);
+	// func1 depends on var, its cofactors differ as Boolean functions of
+	// its atoms: their reduced forms can coincide or both be 0 or 1 only
+	// through a relation among its constants (two related ones, or one
+	// that is 0 or 1 in its algebra), which this pass does not look for,
+	// so nothing fires and func1 stays as it is, which is sound. If
+	// func1 is constant, both cofactors reduce to that constant. If it is
+	// independent of var, both cofactors equal func1[var := 0] in every
+	// Boolean algebra, so that one stands for the two, reduced only while
+	// the BDD says its reduced DNF stays small.
+	size_t paths1 = 0;
+	const auto dep1 = bf_var_dependence<node>(func1, var, paths1);
 	if (dep1 == bf_dependence::zero)
 		func1 = tau::_0(find_ba_type<node>(func1));
 	else if (dep1 == bf_dependence::one)
 		func1 = tau::_1(find_ba_type<node>(func1));
-	else if (dep1 == bf_dependence::unknown) {
+	else if (dep1 == bf_dependence::independent) {
+		TAU_TRY(func1, independent_side_simplification<node>(
+			func1, var, paths1));
+	} else if (dep1 == bf_dependence::unknown) {
 		// Make sure that it works only on Boolean parts by using replace_if
 		tref func1_v_0 = rewriter::replace_if<node>(func1, var,
 			_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
@@ -185,12 +319,16 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	// Simplify func2. Reached only for bf_lt/bf_lteq atoms: norm_equation
 	// zeroes the right-hand side of every bf_eq/bf_neq, which the return above
 	// then catches.
-	const auto dep2 = bf_var_dependence<node>(func2, var);
+	size_t paths2 = 0;
+	const auto dep2 = bf_var_dependence<node>(func2, var, paths2);
 	if (dep2 == bf_dependence::zero)
 		func2 = tau::_0(find_ba_type<node>(func2));
 	else if (dep2 == bf_dependence::one)
 		func2 = tau::_1(find_ba_type<node>(func2));
-	else if (dep2 == bf_dependence::unknown) {
+	else if (dep2 == bf_dependence::independent) {
+		TAU_TRY(func2, independent_side_simplification<node>(
+			func2, var, paths2));
+	} else if (dep2 == bf_dependence::unknown) {
 		tref func2_v_0 = rewriter::replace_if<node>(func2, var,
 			_0<node>(find_ba_type<node>(var)), while_is_boolean_operation<node>);
 		TAU_TRY(func2_v_0, bf_reduce_canonical<node>()(func2_v_0));
@@ -731,25 +869,32 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 		}
 		// Return early if no equation present
 		if (eq_idx == 0) return n;
+		// Key the equations before absorption: the union-find only knows
+		// their own variables, not those an assumption adds.
+		trefs keys(eq_idx);
+		for (size_t i = 0; i < eq_idx; ++i) keys[i] = p.key(cl[i]);
 		// Apply the other scope's assumptions to the equations
 		for (size_t i = 0; i < eq_idx; ++i)
 			cl[i] = p.apply(cl[i], assms[!d].back(), !d);
 		// Sort the equations of the scope's own polarity up front
 		size_t own_idx = 0;
 		for (size_t i = 0; i < eq_idx; ++i) {
-			if (tau::get(cl[i]).child_is(own))
+			if (tau::get(cl[i]).child_is(own)) {
+				std::swap(keys[i], keys[own_idx]);
 				std::swap(cl[i], cl[own_idx++]);
+			}
 		}
 		// Squeeze those that are related
 		for (size_t i = 0; i+1 < own_idx; ++i) {
-			const tref k1 = p.key(cl[i]);
+			const tref k1 = keys[i];
 			if (!k1) continue;
 			for (size_t j = i+1; j < own_idx; ++j) {
-				const tref k2 = p.key(cl[j]);
+				const tref k2 = keys[j];
 				if (!k2 || !p.related(k1, k2)) continue;
 				cl[i] = squeeze<node>(cl[i], cl[j]);
 				// j is below own_idx, itself below cl.size().
 				erase_at(cl, j);
+				erase_at(keys, j);
 				--j;
 				--own_idx;
 				--eq_idx;
@@ -780,16 +925,19 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 	auto f = [&](tref n, tref parent) {
 		if (!tau::get(n).is(tau::wff)) return n;
 		const tau& cn = tau::get(n)[0];
+		// A join with its parent's connective is an inner join of a chain
+		// that the chain's root already flattened and squeezed whole, in
+		// this same scope: going over it again would only squeeze a part
+		// of the clauses again, once per inner join. Its operands are
+		// reached through it, and `up` pops nothing for it either.
 		if (parent != nullptr && is<node>(parent, tau::wff_or)) {
-			if (!cn.is(tau::wff_or)) {
-				// Push new assumption to stack
-				assms[0].push_back(assms[0].back());
-			}
+			if (cn.is(tau::wff_or)) return n;
+			// Push new assumption to stack
+			assms[0].push_back(assms[0].back());
 		} else if (parent != nullptr && is<node>(parent, tau::wff_and)) {
-			if (!cn.is(tau::wff_and)) {
-				// Push new assumption to stack
-				assms[1].push_back(assms[1].back());
-			}
+			if (cn.is(tau::wff_and)) return n;
+			// Push new assumption to stack
+			assms[1].push_back(assms[1].back());
 		} else if (parent != nullptr) {
 			// Below a negation or another connective, what a scope adds
 			// must not reach the scope that holds it.

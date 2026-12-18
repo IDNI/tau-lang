@@ -12,6 +12,33 @@ TEST_SUITE("operator==") {
 		CHECK( get_one<Bool>() != false );
 		CHECK( get_zero<Bool>() != true );
 	}
+
+	// Equal contents must be one interned handle. A pair that breaks that
+	// used to be caught by an assert on the private reference, which
+	// compiled only in a debug build (and not at all in one without it); it
+	// is a checked error now, reported at the next boundary, and the answer
+	// stays the equality of the contents. Two handles made outside the
+	// intern table, both of the default reference, are such a pair.
+	TEST_CASE("two handles of one function that are not the interned one are reported") {
+		using H = bdd_handle<Bool>;
+		bdd_init<Bool>();
+		(void) take_pending_report();
+		hbdd<Bool> x = std::make_shared<H>(), y = std::make_shared<H>();
+		CHECK( (x == y) );
+		const report rep = take_pending_report();
+		CHECK( !rep.nodes().empty() );
+		(void) take_pending_report();
+	}
+
+	TEST_CASE("the interned handles of one function compare equal without a report") {
+		bdd_init<Bool>();
+		(void) take_pending_report();
+		auto a = bdd_handle<Bool>::bit(true, 1), b = bdd_handle<Bool>::bit(true, 1),
+			c = bdd_handle<Bool>::bit(true, 2);
+		CHECK( (a == b) );
+		CHECK( (a != c) );
+		CHECK( take_pending_report().nodes().empty() );
+	}
 }
 
 TEST_SUITE("operator&") {
@@ -233,6 +260,13 @@ TEST_SUITE("Bool engine members") {
 				{ 2, Bool((row & 2u) != 0) } };
 			CHECK(f->eval(m) == (row == 1));
 		}
+	}
+
+	TEST_CASE("evaluation under an assignment that lacks a variable throws") {
+		bdd_init<Bool>();
+		auto f = hb::bit(true, 1) & hb::bit(true, 2);
+		std::map<int_t, Bool> m{ { 1, Bool(true) } };
+		CHECK_THROWS_AS(f->eval(m), std::out_of_range);
 	}
 
 	TEST_CASE("substitution and conditioning agree with composition") {

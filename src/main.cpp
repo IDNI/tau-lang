@@ -7,15 +7,35 @@
 #include <filesystem>
 #include <iostream>
 #include <fstream>
+#include <optional>
 #include <sstream>
 
 #if defined(_WIN32) && !defined(__CYGWIN__)
 #include <io.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
+#endif
+// Where a spec is read from a descriptor, the reading waits for its next
+// chunk no longer than the time limit leaves: a producer that is slow or
+// never ends cannot hold tau past its limit. Elsewhere (Windows, WebAssembly)
+// the limit is checked between chunks.
+#if !(defined(_WIN32) && !defined(__CYGWIN__)) && !defined(__EMSCRIPTEN__)
+#define TAU_SPEC_READ_POLLS
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
 #endif
 #ifdef TAU_WASM_NODE_CLI
 #include <emscripten.h>
+#endif
+// tau_main runs on a thread whose stack main() sizes (below). Windows
+// links its own stack size (cmake/tau-common.cmake), wasm sets STACK_SIZE.
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#define TAU_MAIN_ON_OWN_STACK
+#include <pthread.h>
+#include <signal.h>
+#include <sys/resource.h>
 #endif
 
 #include "tau_pack.h"
@@ -53,35 +73,203 @@ using tau_api = api<node_t>;
 /// @return 1, the exit status of a failed run.
 int error(const string& s) { TAU_LOG_ERROR << "" << s; return 1; }
 
-/// @brief Read the spec file @p spec_file into @p src; "-" reads stdin.
-///
-/// `tau gen` and `tau compile` share it with the interpreter's own spec-file
-/// path.
-/// @param spec_file Path of the file, or "-" for stdin.
-/// @param src Receives the whole content; untouched when the file cannot be
-/// opened.
-/// @return False when @p spec_file names a directory or cannot be opened.
-bool read_spec_file(const std::string& spec_file, std::string& src) {
-	if (spec_file == "-") {
-		std::ostringstream oss;
-		oss << std::cin.rdbuf(), src = oss.str();
-		term::drop_utf8_bom(src);
-		return true;
+/// @brief The exit code of a command whose answer went to standard output:
+/// 0 once the stream took it all, 1 when a full disk, a closed pipe or a
+/// failing device refused part of it.
+int stdout_status() {
+	std::cout.flush();
+	return std::cout ? 0 : error("Cannot write to standard output");
+}
+
+using limits_clock = limits_state::clock;
+
+/// How the reading of a spec ended.
+enum class read_end {
+	/// at the end of the input
+	done,
+	/// at a read error, or the input could not be opened
+	failed,
+	/// at the deadline, before the end of the input
+	deadline
+};
+
+#ifdef TAU_SPEC_READ_POLLS
+/// @brief Reads the descriptor @p fd to its end into @p out, a chunk at a
+/// time. Before each chunk it waits for input no later than @p deadline,
+/// and stops there. A read error fails the whole reading, so a read that
+/// fails partway never passes for a shorter spec.
+read_end read_all(int fd, std::string& out,
+	limits_clock::time_point deadline)
+{
+	out.clear();
+	char buf[1 << 16];
+	for (;;) {
+		if (deadline != limits_clock::time_point::max()) {
+			const auto now = limits_clock::now();
+			if (now >= deadline) return read_end::deadline;
+			const long long left = std::chrono::ceil<
+				std::chrono::milliseconds>(deadline - now).count();
+			pollfd p{};
+			p.fd = fd;
+			p.events = POLLIN;
+			const int ready = ::poll(&p, 1,
+				static_cast<int>(std::min<long long>(left, 60000)));
+			if (ready < 0 && errno != EINTR) return read_end::failed;
+			// nothing yet: check the deadline again
+			if (ready <= 0) continue;
+		}
+		const ssize_t n = ::read(fd, buf, sizeof buf);
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			return read_end::failed;
+		}
+		if (n == 0) return read_end::done;
+		out.append(buf, static_cast<size_t>(n));
 	}
+}
+#else
+/// @brief Reads @p in to its end into @p out, a chunk at a time, and stops
+/// at the first chunk that starts after @p deadline. A read error fails the
+/// whole reading, so a read that fails partway never passes for a shorter
+/// spec.
+read_end read_all(std::istream& in, std::string& out,
+	limits_clock::time_point deadline)
+{
+	out.clear();
+	char buf[1 << 16];
+	for (;;) {
+		if (deadline != limits_clock::time_point::max()
+			&& limits_clock::now() >= deadline) return read_end::deadline;
+		in.read(buf, sizeof buf);
+		out.append(buf, static_cast<size_t>(in.gcount()));
+		if (!in) break;
+	}
+	return in.bad() ? read_end::failed : read_end::done;
+}
+#endif
+
+/// @brief Reads the text of @p spec_file ("-" for stdin) into @p src,
+/// stopping at @p deadline.
+read_end read_spec_text(const std::string& spec_file, std::string& src,
+	limits_clock::time_point deadline)
+{
+#ifdef TAU_SPEC_READ_POLLS
+	if (spec_file == "-") return read_all(STDIN_FILENO, src, deadline);
+#else
+	if (spec_file == "-") return read_all(std::cin, src, deadline);
+#endif
 	TAU_LOG_TRACE << "read_spec_file/spec_file: " << spec_file;
 	// A directory opens, and on ext4 its end seeks to 2^63 - 1.
 	std::error_code ec;
-	if (std::filesystem::is_directory(spec_file, ec)) return false;
-	std::ifstream ifs(spec_file, std::ios::binary | std::ios::ate);
-	if (!ifs) return false;
-	auto l = ifs.tellg();
-	// A spec file's length fits streamsize, which is 32 bits on wasm32.
-	auto len = static_cast<std::streamsize>(l);
-	// A successfully opened file's tellg is non-negative; resize takes a size_t.
-	src.resize(static_cast<size_t>(len));
-	if (len > 0) ifs.seekg(0), ifs.read(&src[0], len);
-	term::drop_utf8_bom(src);
-	return true;
+	if (std::filesystem::is_directory(spec_file, ec)) return read_end::failed;
+	// Read to the end of the stream instead of sizing the file first: a pipe,
+	// a process substitution or a /proc file cannot seek or reports size 0.
+#ifdef TAU_SPEC_READ_POLLS
+	const int fd = ::open(spec_file.c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return read_end::failed;
+	const read_end end = read_all(fd, src, deadline);
+	::close(fd);
+	return end;
+#else
+	std::ifstream ifs(spec_file, std::ios::binary);
+	if (!ifs) return read_end::failed;
+	return read_all(ifs, src, deadline);
+#endif
+}
+
+/// The text of a spec file, and how long reading it took.
+struct spec_reading {
+	/// The whole text, without a UTF-8 byte order mark; empty when the
+	/// time limit stopped the reading.
+	std::string src;
+	/// False when the file names a directory, cannot be opened, or a read
+	/// of it failed.
+	bool read = false;
+	/// Whether the reading took the whole time limit of the command.
+	bool time_limit = false;
+	/// The time the reading took, which counts in the time of the command
+	/// that reads the spec (@ref limits_reading). When the reading took the
+	/// whole time limit, at least that limit, so that the command starts
+	/// with its time limit reached.
+	limits_clock::duration took{};
+};
+
+/// @brief Read the spec file @p spec_file; "-" reads stdin.
+///
+/// `tau gen` and `tau compile` share it with the interpreter's own spec-file
+/// path. The time of a command counts from when tau starts to read it: when
+/// the spec is read for a command (@p for_command), the reading stops once
+/// it has taken the time limit, and the caller charges the time it took to
+/// the command (@ref limits_reading).
+/// @param spec_file Path of the file, or "-" for stdin.
+/// @param for_command Whether the spec is read for a command under the
+/// limits.
+spec_reading read_spec_file(const std::string& spec_file, bool for_command) {
+	spec_reading r;
+	const auto start = limits_clock::now();
+	const std::chrono::seconds limit(static_cast<std::chrono::seconds::rep>(
+		std::min(time_limit_param, time_limit_max)));
+	const bool limited = for_command && time_limit_param != 0;
+	const auto deadline = limited ? start + limit
+		: limits_clock::time_point::max();
+	const read_end end = read_spec_text(spec_file, r.src, deadline);
+	r.took = limits_clock::now() - start;
+	if (end == read_end::failed) {
+		r.src.clear();
+		return r;
+	}
+	r.read = true;
+	// The command that reads the spec has no time left: what was read of
+	// it is not its text.
+	if (limited && (end == read_end::deadline || r.took >= limit)) {
+		r.time_limit = true;
+		r.took = std::max(r.took,
+			std::chrono::duration_cast<limits_clock::duration>(limit));
+		r.src.clear();
+		return r;
+	}
+	term::drop_utf8_bom(r.src);
+	return r;
+}
+
+/// @brief Whether the paths @p a and @p b name one file.
+///
+/// Paths are compared as the file system resolves them, so a symbolic or
+/// hard link to a file, or a directory reached through a link, is that file
+/// too. A path that does not exist yet is compared by its canonical name.
+/// @return False when the paths differ or cannot be resolved.
+bool same_file(const std::filesystem::path& a, const std::filesystem::path& b) {
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	if (fs::exists(a, ec) && fs::exists(b, ec))
+		return fs::equivalent(a, b, ec) && !ec;
+	std::error_code ea, eb;
+	auto ca = fs::absolute(a, ea);
+	auto cb = fs::absolute(b, eb);
+	if (ea || eb) return false;
+	ca = fs::weakly_canonical(ca, ea);
+	cb = fs::weakly_canonical(cb, eb);
+	return !ea && !eb && ca == cb;
+}
+
+/// @brief Whether standard input reads the existing regular file @p p, as
+/// with `tau gen --aiger - < a.aag`. Always false where the file system
+/// gives no identity for a descriptor.
+bool stdin_is(const std::filesystem::path& p) {
+#if defined(_WIN32) && !defined(__CYGWIN__)
+	(void)p;
+	return false;
+#else
+	struct stat in{}, file{};
+	return ::fstat(0, &in) == 0 && S_ISREG(in.st_mode)
+		&& ::stat(p.c_str(), &file) == 0
+		&& in.st_dev == file.st_dev && in.st_ino == file.st_ino;
+#endif
+}
+
+/// @brief Whether the input @p input ("-" for standard input) is @p path.
+bool reads_from(const std::string& input, const std::filesystem::path& path) {
+	return input == "-" ? stdin_is(path) : same_file(input, path);
 }
 
 /// @brief Split `-DNAME=VALUE` and `-GNinja` after the `compile` verb into
@@ -106,6 +294,48 @@ void expand_attached_short_values(std::vector<std::string>& args) {
 		args.insert(args.begin() + static_cast<std::ptrdiff_t>(i + 1),
 			std::move(value));
 		++i;
+	}
+}
+
+/// @brief Protect the value of each `-D` / `--define` after the `compile` verb
+/// from the list parser of the options repository.
+///
+/// `define` is a list option, and a list text is split at its commas and
+/// trimmed, so `-DCMAKE_CXX_FLAGS=-Wl,--gc-sections` would reach the configure
+/// as the two defines `CMAKE_CXX_FLAGS=-Wl` and `--gc-sections`, and the
+/// blanks at either end of a value would be lost. A define is one NAME=VALUE
+/// per flag, so a value that the list parser would change is wrapped in the
+/// double quotes it reads as one entry. A value that starts with `-` stays
+/// as it is: it is an option, and the parser reports the missing value. One
+/// that starts with `"` is already a quoted entry.
+/// @param args The command line, argv[0] first, after
+/// expand_attached_short_values; modified in place.
+void quote_define_values(std::vector<std::string>& args) {
+	auto quote = [](std::string& v) {
+		const auto is_blank = [](char c) {
+			return std::isspace(static_cast<unsigned char>(c)) != 0;
+		};
+		if (v.empty() || v[0] == '-' || v[0] == '"') return;
+		if (v.find(',') == std::string::npos
+			&& !is_blank(v.front()) && !is_blank(v.back())) return;
+		std::string quoted = "\"";
+		for (const char c : v) {
+			if (c == '"' || c == '\\') quoted += '\\';
+			quoted += c;
+		}
+		v = quoted + '"';
+	};
+	size_t start = args.size();
+	for (size_t i = 1; i < args.size(); ++i)
+		if (args[i] == "compile") { start = i + 1; break; }
+	for (size_t i = start; i < args.size(); ++i) {
+		if (args[i] == "-D" || args[i] == "--define") {
+			if (i + 1 < args.size()) quote(args[++i]);
+		} else if (args[i].rfind("--define=", 0) == 0) {
+			std::string value = args[i].substr(9);
+			quote(value);
+			args[i] = "--define=" + value;
+		}
 	}
 }
 
@@ -141,7 +371,7 @@ int run_tau_spec(string spec_file) {
 	const bool benchmarks = idni::options().get<bool>("benchmarks");
 	report rep;
 	auto root = rep.open_if(benchmarks, "run");
-	string src;
+	spec_reading spec;
 	auto finish = [&](int code) -> int {
 		// The root scope must be closed before the report is printed:
 		// report::print() rejects a report with open scopes, whose elapsed
@@ -160,13 +390,20 @@ int run_tau_spec(string spec_file) {
 	};
 	{
 		auto _ = rep.open_if(benchmarks, "reading input");
-		if (!read_spec_file(spec_file, src))
-			return error("Cannot open file " + spec_file);
+		spec = read_spec_file(spec_file, true);
+		if (!spec.read) return error("Cannot open file " + spec_file);
 	}
-	if (src.empty()) return finish(0);
-	auto gi = tau_api::get_interpreter(src);
+	if (!spec.time_limit && spec.src.empty()) return finish(0);
+	// The setup of the run is the command that reads the spec: the reading
+	// counts in its time, and a reading the time limit stopped answers that
+	// limit.
+	auto gi = [&] {
+		limits_reading charged(spec.took);
+		return tau_api::get_interpreter(spec.src);
+	}();
 	if (!gi.has_value()) {
-		gi.print(std::cerr);
+		// Only finish prints the timings, once and when requested.
+		gi.print_pending(std::cerr);
 		rep.append(std::move(gi).report());
 		return finish(1);
 	}
@@ -186,11 +423,12 @@ int run_tau_spec(string spec_file) {
 		rep.append(std::move(step));
 	};
 	auto run_ok = tau_api::run(i, quit_on_idle, step_report);
-	if (!run_ok.has_value()) run_ok.print(std::cerr);
+	if (!run_ok.has_value()) run_ok.print_pending(std::cerr);
 	rep.append(std::move(run_ok).report());
-	if (quit_on_idle) TAU_LOG_INFO << "No more inputs provided."
+	const bool ok = run_ok.has_value() && run_ok.value();
+	if (ok && quit_on_idle) TAU_LOG_INFO << "No more inputs provided."
 		<< " Terminating.";
-	return finish(run_ok.has_value() && run_ok.value() ? 0 : 1);
+	return finish(ok ? 0 : 1);
 }
 
 /// @brief Log the REPL's welcome banner.
@@ -270,19 +508,18 @@ int tau_main(int argc, char** argv) {
 	env.print_pending();
 	if (!env.has_value()) return 1;
 	misspelled_option_variables(repo, "TAU_").print_pending();
-	// a test hook that no option reads (ltl_aba_limits.h)
+	// test hooks that no option reads (ltl_aba_limits.h)
 	if (!data_game_test_max_nodes_bad.empty())
 		return error("TAU_TEST_DATA_GAME_MAX_NODES="
 			+ data_game_test_max_nodes_bad + " is no count");
+	if (!data_game_test_no_formulas_bad.empty())
+		return error("TAU_TEST_DATA_GAME_NO_FORMULAS="
+			+ data_game_test_no_formulas_bad + " is neither 0 nor 1");
 
 	vector<string> args;
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);
 	expand_attached_short_values(args);
-	// The options repository keeps the last value of a repeated string
-	// option, so a second -e would silently replace the first.
-	if (count_evaluate_options(args) > 1)
-		return error("-e/--evaluate may be given only once; separate "
-			"several REPL commands with '.' in one -e");
+	quote_define_values(args);
 	vector<char*> arg_ptrs;
 	for (auto& a : args) arg_ptrs.push_back(a.data());
 	// a command line never comes near INT_MAX words
@@ -290,6 +527,14 @@ int tau_main(int argc, char** argv) {
 		arg_ptrs.data(), tau_args_config);
 	parsed.print_pending();
 	if (!parsed.has_value()) return 1;
+	// The options repository keeps the last value of a repeated string
+	// option, so a second -e would silently replace the first. The count
+	// reads the words as written, so it is taken only of a command line
+	// the repository accepted: a mistyped option (`-license`) is reported
+	// as what it is, not as a second -e.
+	if (count_evaluate_options(args) > 1)
+		return error("-e/--evaluate may be given only once; separate "
+			"several REPL commands with '.' in one -e");
 	const parsed_args& pa = parsed.value();
 	const string& cmd = pa.command;
 	const vector<string>& files = pa.inputs;
@@ -297,12 +542,18 @@ int tau_main(int argc, char** argv) {
 	if (repo.get<bool>("help")) {
 		// help prints current values as defaults
 		(void) repo.reset_option("help");
-		return repo.help(std::cout, cmd), 0;
+		repo.help(std::cout, cmd);
+		return stdout_status();
 	}
-	if (repo.get<bool>("version"))
-		return std::cout << full_version << "\n"
-			<< "algebras: " << node_t::ba::types_joined() << "\n", 0;
-	if (repo.get<bool>("license")) return std::cout << license, 0;
+	if (repo.get<bool>("version")) {
+		std::cout << full_version << "\n"
+			<< "algebras: " << node_t::ba::types_joined() << "\n";
+		return stdout_status();
+	}
+	if (repo.get<bool>("license")) {
+		std::cout << license;
+		return stdout_status();
+	}
 
 	tau_api::set_colors(repo.get<bool>("color"));
 	auto sev = severity_codec{}.from_value(repo.value("severity"));
@@ -313,6 +564,26 @@ int tau_main(int argc, char** argv) {
 	tau_api::set_highlighting(repo.get<bool>("highlighting"));
 	tau_api::set_indenting(repo.get<bool>("indenting"));
 	pretty_printer_all_types = repo.get<bool>("print-types");
+
+	// -e is the whole input: next to a file or a verb it would be dropped
+	// without a word, so the command line is refused instead.
+	const bool evaluate_given = std::ranges::any_of(pa.values,
+		[](const auto& v) { return v.first == "evaluate"; });
+	if (evaluate_given && (!cmd.empty() || !files.empty()))
+		return error("-e/--evaluate takes the whole input and cannot be "
+			"combined with a specification file or a command");
+
+	// An output option given with an empty value names no path: the
+	// default destination is chosen by leaving the option out, not by a
+	// script whose path variable is empty. The options are read as texts
+	// below, where an empty text means "not given", so it is looked for
+	// among the values the command line gave (-o is the same option).
+	for (const auto& [name, value] : pa.values)
+		if ((name == "output" || name == "output-dir")
+			&& std::holds_alternative<std::string>(value)
+			&& std::get<std::string>(value).empty())
+			return error("--" + name + " is given an empty path; "
+				"leave the option out for the default output");
 
 	if (cmd == "gen" || cmd == "codegen") {
 		if (files.empty())
@@ -326,21 +597,66 @@ int tau_main(int argc, char** argv) {
 		if (!out_dir.empty() && files.size() > 1)
 			return error("tau " + cmd + ": -o names one output "
 				"directory, but several spec files were given");
+		const bool aiger = repo.get<bool>("aiger");
+		// spec.tau gives spec.aag or the directory spec.tau.build; stdin
+		// gives a.aag or a.build
+		auto output_path = [&](const std::string& file) {
+			if (!out_dir.empty()) return out_dir;
+			if (!aiger)
+				return file == "-" ? std::string("a.build") : file + ".build";
+			if (file == "-") return std::string("a.aag");
+			return (file.size() > 4 && file.ends_with(".tau")
+				? file.substr(0, file.size() - 4) : file) + ".aag";
+		};
+		const std::string what = aiger ? "circuits" : "programs";
+		// Check the whole batch before writing the first output. Its
+		// default name can be the input of a later command in the batch,
+		// and two inputs can name one output.
+		{
+			std::vector<std::string> outputs;
+			for (const auto& file : files) {
+				const auto path = output_path(file);
+				for (const auto& input : files)
+					if (reads_from(input, path))
+						return error("tau " + cmd + ": the output path is "
+							"the spec path: " + input + " and " + path
+							+ ". Choose a different output path");
+				for (const auto& output : outputs)
+					if (same_file(output, path))
+						return error("tau " + cmd + ": two " + what
+							+ " have the same output path: " + path);
+				outputs.push_back(path);
+			}
+		}
+		// --aiger writes the circuit and no program, so a machine table is
+		// never built: a request that is not met is reported, not dropped.
+		if (aiger && repo.get<bool>("machine"))
+			TAU_LOG_WARNING << "tau " << cmd << ": --machine is ignored "
+				"with --aiger: the AIGER circuit is written and no "
+				"machine program";
+		std::vector<std::string> written;
 		for (const auto& spec_file : files) {
-			std::string src;
-			if (!read_spec_file(spec_file, src))
+			// the generation of each spec is one command under the limits,
+			// whose time counts from when its spec starts to be read
+			const spec_reading spec = read_spec_file(spec_file, true);
+			if (!spec.read)
 				return error("Cannot open file: " + spec_file);
-			if (src.empty())
+			if (!spec.time_limit && spec.src.empty())
 				return error("Spec file is empty: " + spec_file);
+			const std::string& src = spec.src;
 			// A spec file names its own dir; stdin has no name, so it uses
 			// the same `a` a compiler gives an unnamed input.
-			if (repo.get<bool>("aiger")) {
-				// spec.tau gives spec.aag; stdin gives a.aag
-				std::string path = !out_dir.empty() ? out_dir
-					: spec_file == "-" ? std::string("a.aag")
-					: (spec_file.size() > 4 && spec_file.ends_with(".tau")
-						? spec_file.substr(0, spec_file.size() - 4)
-						: spec_file) + ".aag";
+			const std::string path = output_path(spec_file);
+			// Once an output exists, equivalent also sees spelling
+			// differences on a case-insensitive volume.
+			for (const auto& prior : written)
+				if (same_file(path, prior))
+					return error("tau " + cmd + ": two " + what
+						+ " have the same output path: " + path);
+			// the command that opens next takes the reading; a reading the
+			// time limit stopped makes it answer that limit at once
+			limits_reading charged(spec.took);
+			if (aiger) {
 				auto circuit = tau_api::aiger(src);
 				if (!circuit.has_value()) {
 					circuit.print();
@@ -352,13 +668,12 @@ int tau_main(int argc, char** argv) {
 				aag << circuit.value();
 				aag.close();
 				if (!aag) return error("Cannot write file: " + path);
+				written.push_back(path);
 				TAU_LOG_INFO << "generated: " << path;
 				continue;
 			}
-			std::string dir = !out_dir.empty() ? out_dir
-				: (spec_file == "-" ? "a.build" : spec_file + ".build");
+			const std::string& dir = path;
 			TAU_LOG_INFO << "tau " << cmd << ": " << spec_file;
-			// the generation of each spec is one command under the limits
 			auto res = within_limits([&] {
 				return gen_spec<node_t>(src, dir, "program", cmd,
 					repo.get<bool>("machine"));
@@ -370,6 +685,7 @@ int tau_main(int argc, char** argv) {
 			// a success can carry warnings (why a --machine program
 			// follows `run`, a demoted candidate)
 			res.print_pending();
+			written.push_back(dir);
 			TAU_LOG_INFO << "generated: " << res.value().exe_path;
 		}
 		return 0;
@@ -378,18 +694,24 @@ int tau_main(int argc, char** argv) {
 	if (cmd == "import-tlsf") {
 		if (files.size() != 1)
 			return error("Usage: tau import-tlsf <spec.tlsf> [-o out.tau]");
-		std::string text;
-		if (!read_spec_file(files.front(), text))
+		// the import is no command under the limits
+		const spec_reading tlsf = read_spec_file(files.front(), false);
+		if (!tlsf.read)
 			return error("Cannot open file: " + files.front());
+		const std::string& text = tlsf.src;
+		const std::string out_file = repo.get<std::string>("output");
+		if (!out_file.empty() && reads_from(files.front(), out_file))
+			return error("tau import-tlsf: the output path is the "
+				"input path: " + files.front() + " and " + out_file
+				+ ". Choose a different output path");
 		auto spec = tlsf_to_tau(text);
 		if (!spec.has_value()) {
 			spec.print();
 			return 1;
 		}
-		const std::string out_file = repo.get<std::string>("output");
 		if (out_file.empty()) {
 			std::cout << spec.value();
-			return 0;
+			return stdout_status();
 		}
 		std::ofstream out(out_file);
 		out << spec.value();
@@ -441,47 +763,37 @@ int tau_main(int argc, char** argv) {
 		if (windows && !std::filesystem::path(out_exe).has_extension())
 			out_exe += ".exe";
 
-		std::string src;
-		if (!read_spec_file(spec_file, src))
-			return error("Cannot open file: " + spec_file);
-		if (src.empty()) return error("Spec file is empty: " + spec_file);
+		// the compilation is one command under the limits, whose time counts
+		// from when its spec starts to be read
+		const spec_reading spec = read_spec_file(spec_file, true);
+		if (!spec.read) return error("Cannot open file: " + spec_file);
+		if (!spec.time_limit && spec.src.empty())
+			return error("Spec file is empty: " + spec_file);
+		const std::string& src = spec.src;
 
 		// A spec with no extension is its own default output; never build a
-		// spec over itself. Every build first removes the temporaries
-		// <output>.tau-build, .tau-build.js and .tau-build.wasm and writes
-		// one or two of them (run_compile_script): a spec named
-		// controller.tau-build was deleted. A wasm build then writes
+		// spec over itself. Keep the reservation of the legacy temporary
+		// names, including controller.tau-build. A wasm build writes
 		// <output>.js and <output>.wasm, any other <output> itself. Paths
 		// are compared as the file system resolves them, so a symbolic or
 		// hard link to the spec, or a directory reached through a link, is
-		// the spec too.
-		if (spec_file != "-") {
-			namespace fs = std::filesystem;
-			auto same_file = [](const fs::path& a, const fs::path& b) {
-				std::error_code ec;
-				if (fs::exists(a, ec) && fs::exists(b, ec))
-					return fs::equivalent(a, b, ec) && !ec;
-				std::error_code ea, eb;
-				auto ca = fs::weakly_canonical(a, ea);
-				auto cb = fs::weakly_canonical(b, eb);
-				return !ea && !eb && ca == cb;
-			};
-			std::vector<std::string> suffixes = { ".tau-build",
-				".tau-build.js", ".tau-build.wasm" };
-			if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
-			else suffixes.insert(suffixes.begin(), "");
-			for (const auto& suffix : suffixes) {
-				const std::string path = out_exe + suffix;
-				if (!same_file(spec_file, path)) continue;
-				if (suffix.empty())
-					return error("tau compile: the output path is the "
-						"spec path: " + spec_file + " and " + out_exe
-						+ "; pass -o <path> to name a different output");
-				return error("tau compile: the build writes the spec path: "
-					+ spec_file + " is the file " + path + " of the output "
-					+ out_exe + "; pass -o <path> to name a different "
-					"output");
-			}
+		// the spec too. Standard input is the spec when it is the regular
+		// file about to be replaced, as with `tau compile - < a.out`.
+		std::vector<std::string> suffixes = { ".tau-build",
+			".tau-build.js", ".tau-build.wasm" };
+		if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
+		else suffixes.insert(suffixes.begin(), "");
+		for (const auto& suffix : suffixes) {
+			const std::string path = out_exe + suffix;
+			if (!reads_from(spec_file, path)) continue;
+			if (suffix.empty())
+				return error("tau compile: the output path is the "
+					"spec path: " + spec_file + " and " + out_exe
+					+ "; pass -o <path> to name a different output");
+			return error("tau compile: the build writes the spec path: "
+				+ spec_file + " is the file " + path + " of the output "
+				+ out_exe + "; pass -o <path> to name a different "
+				"output");
 		}
 
 		std::vector<std::string> configure_args;
@@ -492,7 +804,10 @@ int tau_main(int argc, char** argv) {
 			configure_args.push_back(g);
 		}
 		TAU_LOG_INFO << "tau compile: " << spec_file;
-		// the whole compilation is one command under the limits
+		// the whole compilation is one command under the limits; it takes
+		// the reading, and a reading the time limit stopped makes it answer
+		// that limit at once
+		limits_reading charged(spec.took);
 		auto res = within_limits([&] {
 			return compile_spec<node_t>(src, out_exe, build_dir,
 				repo.get<std::string>("cxx"),
@@ -523,11 +838,14 @@ int tau_main(int argc, char** argv) {
 
 	repl_evaluator<TAU_PACK_BASE_BAS> re;
 	const string e = repo.get<string>("evaluate");
+	// an empty -e is an empty input, not a missing -e: it evaluates nothing
+	if (evaluate_given && e.empty()) return 0;
 	if (e.size()) {
 		TAU_LOG_DEBUG << "Evaluating the REPL command: " << e;
-		int quit = re.eval_whole(e).value_or(0);
-		// -e is the whole input: a run it left waiting for a console
-		// value gets none
+		// -e is the whole input and reads no console value: a run that
+		// waits for one ends after its command (eval_whole), and one left
+		// by any other path when the input ends (end_input)
+		int quit = re.eval_whole(e, false).value_or(0);
 		if (quit == 0) quit = re.end_input(false).value_or(0);
 		return quit == 1 ? re.exit_code() : quit;
 	}
@@ -588,7 +906,74 @@ int tau_main(int argc, char** argv) {
 
 }
 
-/// @brief Entry point of the tau executable: tau_main, then end_process.
+#ifdef TAU_MAIN_ON_OWN_STACK
+// The stack tau_main runs on. Reading a formula takes a native stack frame
+// per level of its nesting in walks of the parser library, its extraction of
+// the parse tree from the forest (forest::_traverse) among them, so the
+// stack bounds how deep a formula the user writes may nest. The 8 MiB of a
+// main thread ended a formula in 10000 nested negations with SIGSEGV before
+// any answer. 1 GiB takes formulas a hundred times as deep; it is address
+// space only, of which a command touches the pages its depth reaches. Under
+// an address-space limit (ulimit -v) the stack takes an eighth of it at most,
+// so that the reservation does not take the memory a command may use.
+inline constexpr size_t tau_main_stack_bytes = size_t{ 1 } << 30;
+
+/// The arguments and the exit status of tau_main on its own thread.
+struct tau_main_call {
+	int argc;
+	char** argv;
+	int rc;
+};
+
+/// The start routine of the thread that runs tau_main.
+void* tau_main_thread(void* p) {
+	auto& call = *static_cast<tau_main_call*>(p);
+	call.rc = tau_main(call.argc, call.argv);
+	return nullptr;
+}
+
+/// @brief Runs tau_main on a thread with a stack of up to
+/// @ref tau_main_stack_bytes and waits for it.
+/// @return Its exit status; nullopt when the main thread may grow as far
+/// (a 32-bit process, or a stack limit the user raised that far) or the
+/// thread could not be made, and tau_main is to run on the main thread.
+std::optional<int> tau_main_on_own_stack(int argc, char** argv) {
+	if constexpr (sizeof(void*) < 8) return std::nullopt;
+	size_t bytes = tau_main_stack_bytes;
+	struct rlimit lim{};
+	if (::getrlimit(RLIMIT_AS, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY
+		&& lim.rlim_cur / 8 < bytes)
+		// a multiple of 64 KiB, so of the page size, as macOS requires
+		bytes = static_cast<size_t>(lim.rlim_cur / 8) & ~size_t{ 0xffff };
+	if (::getrlimit(RLIMIT_STACK, &lim) == 0
+		&& (lim.rlim_cur == RLIM_INFINITY || lim.rlim_cur >= bytes))
+		return std::nullopt;
+	pthread_attr_t attr;
+	if (::pthread_attr_init(&attr) != 0) return std::nullopt;
+	tau_main_call call{ argc, argv, 1 };
+	pthread_t worker{};
+	const bool started = ::pthread_attr_setstacksize(&attr, bytes) == 0
+		&& ::pthread_create(&worker, &attr, &tau_main_thread, &call) == 0;
+	::pthread_attr_destroy(&attr);
+	if (!started) return std::nullopt;
+	// The thread took the signal mask it was made with. Blocked in this
+	// thread, which only waits, a signal sent to the process (Ctrl-C,
+	// SIGTERM) goes to the threads of the work, as it went to the main
+	// thread when that did the work: a blocking read is interrupted as before.
+	sigset_t all;
+	(void) sigfillset(&all);
+	::pthread_sigmask(SIG_BLOCK, &all, nullptr);
+	::pthread_join(worker, nullptr);
+	return call.rc;
+}
+#endif
+
+/// @brief Entry point of the tau executable: tau_main, on a thread of its
+/// own stack where there is one, then end_process.
 int main(int argc, char** argv) {
+#ifdef TAU_MAIN_ON_OWN_STACK
+	if (const auto rc = tau_main_on_own_stack(argc, argv))
+		return end_process(*rc);
+#endif
 	return end_process(tau_main(argc, argv));
 }

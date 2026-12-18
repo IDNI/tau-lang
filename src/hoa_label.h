@@ -13,7 +13,7 @@
  *
  * Blanks (space, tab) may stand between tokens, and an empty label is `t`.
  * Every consumer of a label (the strategy reader, the game reader, the ABA
- * oracle, the product game, minimisation and code generation) reads it here
+ * oracle, minimisation and code generation) reads it here
  * and folds over the result, so a label means the same everywhere and a
  * malformed one is refused everywhere.
  */
@@ -21,10 +21,11 @@
 #ifndef __IDNI__TAU__HOA_LABEL_H__
 #define __IDNI__TAU__HOA_LABEL_H__
 
-#include "ltl_aba_limits.h"
+#include "global_limits.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -215,11 +216,14 @@ inline bool normalise_cube(cube& c) {
 	return true;
 }
 
-inline std::optional<dnf> dnf_and(const dnf& a, const dnf& b, size_t cap) {
+// The product of two DNFs. Each pair of cubes polls the limits of the
+// command: the product of products grows with the number of factors, and
+// only the user's time and memory limits bound it.
+inline dnf dnf_and(const dnf& a, const dnf& b) {
 	dnf r;
 	for (const auto& ca : a)
 		for (const auto& cb : b) {
-			if (r.size() >= cap) return std::nullopt;
+			poll_limits();
 			cube m = ca;
 			m.insert(m.end(), cb.begin(), cb.end());
 			if (normalise_cube(m)) r.push_back(std::move(m));
@@ -227,24 +231,23 @@ inline std::optional<dnf> dnf_and(const dnf& a, const dnf& b, size_t cap) {
 	return r;
 }
 
-inline std::optional<dnf> dnf_or(dnf a, const dnf& b, size_t cap) {
-	for (const auto& cb : b) {
-		if (a.size() >= cap) return std::nullopt;
-		a.push_back(cb);
-	}
+inline dnf dnf_or(dnf a, dnf&& b) {
+	a.insert(a.end(), std::make_move_iterator(b.begin()),
+		std::make_move_iterator(b.end()));
 	return a;
 }
 
+// Give back the storage of a value that its only reader has consumed.
+inline void release(dnf& d) { dnf().swap(d); }
+
 // ¬(c1 ∨ … ∨ cn) = ∧_i (∨_l ¬l)
-inline std::optional<dnf> dnf_not(const dnf& a, size_t cap) {
+inline dnf dnf_not(const dnf& a) {
 	dnf r{ cube{} };
 	for (const auto& c : a) {
 		if (c.empty()) return dnf{};   // ¬true
 		dnf d;
 		for (const auto& l : c) d.push_back(cube{ lit{ l.ap, !l.pos } });
-		auto m = dnf_and(r, d, cap);
-		if (!m) return std::nullopt;
-		r = std::move(*m);
+		r = dnf_and(r, d);
 	}
 	return r;
 }
@@ -252,48 +255,51 @@ inline std::optional<dnf> dnf_not(const dnf& a, size_t cap) {
 } // namespace detail
 
 /**
- * @brief The DNF cubes of @p e.
- * @param max_cubes the cap on the cubes of every intermediate DNF
- * (0 = unlimited)
- * @return the cubes, or nullopt past the cap. A caller must then refuse the
- * edge: a partial reading widens the label.
+ * @brief The DNF cubes of @p e, all of them.
+ *
+ * No count of cubes ends the expansion: a partial reading would widen the
+ * label, and a refused one would leave the game or the program without
+ * the edge. A label printed as a sum of products (as ltlsynt prints them)
+ * gives one cube per product; a nested label may give more, and only the
+ * time and memory limits of the command bound them.
+ * @return the cubes; none when @p e is false
  */
-inline std::optional<dnf> to_dnf(const expr& e,
-	size_t max_cubes = ltl_guard_max_cubes())
-{
+inline dnf to_dnf(const expr& e) {
 	using namespace detail;
-	const size_t cap = max_cubes ? max_cubes : SIZE_MAX;
-	using part = std::optional<dnf>;
-	return fold<part>(e, [&](const node& n, std::vector<part>& v) -> part {
-		auto both = [&]() { return v[n.lhs] && v[n.rhs]; };
+	// Every node is the operand of one node at most (read() builds a tree),
+	// so an operand's DNF is freed once its parent has used it: only the
+	// DNFs still waiting for their parent are alive, not those of all nodes.
+	return fold<dnf>(e, [&](const node& n, std::vector<dnf>& v) -> dnf {
 		switch (n.k) {
 		case kind::tt:   return dnf{ cube{} };
 		case kind::ff:   return dnf{};
 		case kind::ap:   return dnf{ cube{ lit{ n.ap, true } } };
-		case kind::neg:
-			return v[n.lhs] ? dnf_not(*v[n.lhs], cap) : std::nullopt;
-		case kind::conj:
-			return both() ? dnf_and(*v[n.lhs], *v[n.rhs], cap)
-				: std::nullopt;
-		case kind::disj:
-			return both() ? dnf_or(std::move(*v[n.lhs]), *v[n.rhs], cap)
-				: std::nullopt;
+		case kind::neg: {
+			dnf r = dnf_not(v[n.lhs]);
+			release(v[n.lhs]);
+			return r;
 		}
-		return std::nullopt;
+		case kind::conj: {
+			dnf r = dnf_and(v[n.lhs], v[n.rhs]);
+			release(v[n.lhs]), release(v[n.rhs]);
+			return r;
+		}
+		case kind::disj:
+			return dnf_or(std::move(v[n.lhs]), std::move(v[n.rhs]));
+		}
+		return dnf{};
 	});
 }
 
 /**
- * @brief The DNF cubes of the label @p text.
- * @return the cubes, or nullopt when @p text is not a label or its
- * expansion passes @p max_cubes
+ * @brief The DNF cubes of the label @p text, all of them (see the overload
+ * on an expression).
+ * @return the cubes, or nullopt when @p text is not a label
  */
-inline std::optional<dnf> to_dnf(std::string_view text,
-	size_t max_cubes = ltl_guard_max_cubes())
-{
+inline std::optional<dnf> to_dnf(std::string_view text) {
 	auto e = read(text);
 	if (!e) return std::nullopt;
-	return to_dnf(*e, max_cubes);
+	return to_dnf(*e);
 }
 
 // ── Sum of products as printed ───────────────────────────────────────────────

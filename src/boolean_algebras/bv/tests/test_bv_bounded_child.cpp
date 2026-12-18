@@ -6,6 +6,8 @@
 #include "boolean_algebras/bv/bv_ba.h"
 #include "bounded_child.h"
 
+#include <filesystem>
+#include <fstream>
 #include <thread>
 
 namespace {
@@ -172,6 +174,68 @@ TEST_SUITE("bounded child") {
 		}
 	}
 
+	// The answer of a child is one byte, so the model of a question
+	// solved there (bv_model) comes back in a file of the parent: one
+	// value per free constant, in the order bv_free_constants gives,
+	// which the text of the question keeps.
+	TEST_CASE("a model is solved in a new process of this program") {
+		REQUIRE( bounded_children_available() );
+		auto& tm = cvc5_term_manager;
+		using K = cvc5::Kind;
+		cvc5::Term x = tm.mkConst(bv_sort(8), "x");
+		cvc5::Term y = tm.mkConst(bv_sort(8), "y");
+		auto between = [&](const cvc5::Term& v, uint64_t hi) {
+			return tm.mkTerm(K::AND, {
+				tm.mkTerm(K::BITVECTOR_UGT, { v, bv_value(8, 1) }),
+				tm.mkTerm(K::BITVECTOR_ULT, { v, bv_value(8, hi) }) });
+		};
+		// factors of 143 below hi: 11 and 13 below 16, none below 11
+		auto factors = [&](uint64_t hi) {
+			return tm.mkTerm(K::AND, {
+				tm.mkTerm(K::EQUAL, {
+					tm.mkTerm(K::BITVECTOR_MULT, { x, y }),
+					bv_value(8, 143) }),
+				between(x, hi), between(y, hi) });
+		};
+		auto file = idni::fs::temp_file::create("tau_test_bv_model", "");
+		REQUIRE( file.has_value() );
+		const std::string& path = file.value().path();
+		cvc5::Term sat = factors(16);
+		auto constants = bv_free_constants(sat);
+		REQUIRE( constants.size() == 2 );
+		auto text = cvc5_term_to_text(sat);
+		REQUIRE( text.has_value() );
+		auto back = cvc5_term_from_text(*text);
+		REQUIRE( back.has_value() );
+		auto rebuilt = bv_free_constants(*back);
+		REQUIRE( rebuilt.size() == constants.size() );
+		for (size_t i = 0; i < rebuilt.size(); ++i)
+			CHECK( rebuilt[i].getSymbol() == constants[i].getSymbol() );
+		auto request = bv_model_request(sat, false, path);
+		REQUIRE( request.has_value() );
+		auto out = run_bounded_child("bv-model", *request, 60'000);
+		REQUIRE( out.status == bounded_outcome::done );
+		CHECK( static_cast<bv_sat_status>(out.value) == bv_sat_status::sat );
+		std::ifstream in(std::filesystem::path(idni::fs::to_path(path)),
+			std::ios::binary);
+		std::string first, second;
+		REQUIRE( static_cast<bool>(std::getline(in, first)) );
+		REQUIRE( static_cast<bool>(std::getline(in, second)) );
+		REQUIRE( first.size() == 8 );
+		REQUIRE( second.size() == 8 );
+		CHECK( std::stoul(first, nullptr, 2) * std::stoul(second, nullptr, 2)
+			== 143 );
+		// control: a question with no model gives unsat and no values
+		auto none = bv_model_request(factors(11), false, path);
+		REQUIRE( none.has_value() );
+		auto refuted = run_bounded_child("bv-model", *none, 60'000);
+		REQUIRE( refuted.status == bounded_outcome::done );
+		CHECK( static_cast<bv_sat_status>(refuted.value)
+			== bv_sat_status::unsat );
+		CHECK( !bv_model_child("0 0 0\n1\n").has_value() );
+		CHECK( !bv_model_child("99 0 1\nf\n1\n").has_value() );
+	}
+
 	TEST_CASE("a child reads its request whole") {
 		REQUIRE( bounded_children_available() );
 		auto out = run_bounded_child("test-echo",
@@ -189,6 +253,21 @@ TEST_SUITE("bounded child") {
 		CHECK( report_attr_value(out.rep, tau_lang::label::timeout) == 1 );
 	}
 
+	// A bound of a few milliseconds, what the later questions of a shared
+	// budget get, is kept to the millisecond as run_bounded keeps it, not
+	// rounded up to a whole second.
+	TEST_CASE("a bound in milliseconds is not rounded up to seconds") {
+		REQUIRE( bounded_children_available() );
+		auto out = run_bounded_child("test-sleep", "", 50);
+		CHECK( out.status == bounded_outcome::timed_out );
+		CHECK( out.seconds < 0.9 );
+		CHECK( out.rep.has_error() );
+		// a child that answers within a bound of the same size is done
+		auto control = run_bounded_child("test-echo", "abc", 60'000);
+		CHECK( control.status == bounded_outcome::done );
+		CHECK( control.value == 3 );
+	}
+
 	TEST_CASE("a child without an answer failed") {
 		REQUIRE( bounded_children_available() );
 		auto out = run_bounded_child("test-exit", "", 60'000);
@@ -202,15 +281,60 @@ TEST_SUITE("bounded child") {
 			tau_lang::label::exit_code) == 2 );
 	}
 
-	TEST_CASE("the error of a dead child reaches the budget note") {
+	// A child that ended without an answer met no limit of the user's, and
+	// is no verdict: it gives unknown and an internal_error that carries the
+	// child's error, notes no time budget (it was noted as one, and the
+	// command answered a time limit nobody set), and its question is not
+	// asked in the process, where cvc5 stops at no limit of the command and
+	// a crash of it ends the process.
+	TEST_CASE("a dead child gives an internal error, no budget, no retry") {
 		REQUIRE( bounded_children_available() );
 		take_time_budget_exhausted();
 		take_time_budget_report();
-		auto out = run_bounded_child("test-exit", "", 60'000);
-		note_time_budget_exhausted("UNKNOWN", std::move(out.rep));
-		CHECK( take_time_budget_exhausted() == "UNKNOWN" );
+		bool ran_out = false;
+		auto dead = run_bounded_child("test-exit", "", 60'000);
+		REQUIRE( dead.status == bounded_outcome::failed );
+		report failure;
+		CHECK( bv_bounded_verdict(std::move(dead), ran_out, failure)
+			== bv_sat_status::unknown );
+		CHECK_FALSE( ran_out );
+		CHECK( time_budget_exhausted().empty() );
+		CHECK_FALSE( take_time_budget_report().has_error() );
+		CHECK( failure.has_error() );
+		CHECK( report_has_code(failure, code::internal_error) );
+		// the child's own error travels with it
+		CHECK( report_attr_value(failure, tau_lang::label::exit_code)
+			== 3 );
+		// a byte that is no verdict is no answer either
+		bounded_outcome garbled;
+		garbled.status = bounded_outcome::done;
+		garbled.value = 9;
+		report garbled_failure;
+		CHECK( bv_bounded_verdict(std::move(garbled), ran_out,
+			garbled_failure) == bv_sat_status::unknown );
+		CHECK_FALSE( ran_out );
+		CHECK( time_budget_exhausted().empty() );
+		CHECK( report_has_code(garbled_failure, code::internal_error) );
+	}
+
+	// A child killed at its bound passed the time the user gave the
+	// question: that stays unknown and notes the budget, with the child's
+	// error, for the boundary of the unit of work to answer.
+	TEST_CASE("a child past its bound notes the time budget") {
+		REQUIRE( bounded_children_available() );
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		bool ran_out = false;
+		report failure;
+		auto out = run_bounded_child("test-sleep", "", 1'000);
+		REQUIRE( out.status == bounded_outcome::timed_out );
+		CHECK( bv_bounded_verdict(std::move(out), ran_out, failure)
+			== bv_sat_status::unknown );
+		CHECK_FALSE( failure.has_error() );
+		CHECK( ran_out );
+		CHECK( take_time_budget_exhausted() == bv_solve_timeout_message() );
 		auto rep = take_time_budget_report();
 		CHECK( rep.has_error() );
-		CHECK( report_attr_value(rep, tau_lang::label::exit_code) == 3 );
+		CHECK( report_attr_value(rep, tau_lang::label::timeout) == 1 );
 	}
 }

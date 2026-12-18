@@ -92,7 +92,7 @@ int64_t tau_lang_reset(void);
 // ---------------------------------------------------------------------------
 
 // A numeric runtime limit, named as the C++ api setter and getter without
-// their set_/get_ prefix (time_limit, ltl_hoa_max_states, ...);
+// their set_/get_ prefix (time_limit, memory_limit, ...);
 // tau_lang_limit_names() lists them. The value read back is the one in
 // force: the one set, else the TAU_* environment variable of the option it
 // sets (TAU_LTL_REFINEMENT_ROUNDS for ltl_max_refinement_rounds), else its
@@ -118,7 +118,7 @@ const char* tau_lang_get_ltl_algorithm(void);
 
 // Every option of the engine, core and of the algebras, by the name it has on
 // the command line (time-limit, bv-bitblast-qf-max-nodes,
-// ba-complement); tau_lang_option_names() lists them. The value is the text
+// ba-decision-pins); tau_lang_option_names() lists them. The value is the text
 // the command line takes (a number, on/off, a word) and the text read back is
 // the one in force: the one set, else the option's TAU_* environment
 // variable, else its default.

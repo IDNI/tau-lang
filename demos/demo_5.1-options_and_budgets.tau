@@ -101,10 +101,10 @@ sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
 set bv-widening off
 sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
 
-# bv-max-width is the mode's companion numeric option: the widest computation
-# the mode may build, 1024 by default (set bv-max-width 0 sets the default
-# again rather than lifting the cap, unlike the budgets below). Exceeding it
-# is reported as an error and the command gives no answer; demo_2.4 shows it. The
+# bv-max-width is the mode's retired companion option: it has no effect, and
+# the mode computes up to the widest bitvector type, bv[65535] (the value it
+# reads, which set bv-max-width 0 restores). A formula needing more is
+# reported as an error and the command gives no answer; demo_2.4 shows it. The
 # command line twins are --bv-widening and --bv-max-width.
 
 get bv-max-width
@@ -114,49 +114,38 @@ get bv-max-width
 # table says otherwise, and get shows each default. They exist because several
 # procedures search rather than compute: a search that does not converge is better cut off loudly than
 # left running. Reaching a budget is a bound on the search, never an answer
-# about the input. Every budget has a command line twin (--max-enum-steps,
-# --max-def-passes, ... -- see the README).
+# about the input. Every budget has a command line twin (--block-max-rounds,
+# --max-simplify-rounds, ... -- see the README).
 
-# max-enum-steps caps the fixpoint enumeration of recurrence relations (demo_1.3).
-# The function below alternates 0, 1, 0, ... forever; its loop is only
-# recognized at the third enumerated step, so a budget of 2 cuts the search
-# off before the loop (and the fallback answer) can be found. The command
-# gives up with an error that says so -- reaching a budget bounds the
-# search, it does not answer for the input:
+# The fixpoint enumeration of recurrence relations (demo_1.3) and the
+# expansion of definitions have no budget: they end with their answer, with an
+# error that blames the definitions, or at time-limit or memory-limit. The
+# function below alternates 0, 1, 0, ... forever; the call detects the loop at
+# the third enumerated step and returns the fallback:
 
 b[0](x):sbf := 0
 b[n](x):sbf := b[n-1](x)'
-set max-enum-steps 2
 n b(y:sbf) fallback last
 
-# With the budget lifted, the same call detects the loop and returns the
-# fallback:
+# The pair below re-creates g2 with every expansion pass, so it can never
+# settle: the expansion comes back to an earlier form, and the answer is an
+# error about the definitions. (max-enum-steps, max-def-passes,
+# max-probe-steps and max-rewrite-rounds are still accepted and bound
+# nothing.)
 
-set max-enum-steps 0
-n b(y:sbf) fallback last
-
-# max-def-passes caps definition expansion. The pair below re-creates g2 with
-# every expansion pass, so it can never settle; the budget bounds how many
-# passes are attempted before reporting, again with an error. (Uncapped, an
-# oscillation detector catches this particular pair too -- the budget is for
-# the searches nothing detects.)
-
-set max-def-passes 1
 g2(x):sbf := h2(g2(x))
 h2(x):sbf := x'
 n g2(0:sbf)
-set max-def-passes 0
 
 # The remaining budgets follow the same pattern on other searches:
 # block-max-splits, block-max-rounds, bv-blastdepth and block-squeeze-cap bound
 # anti-prenexing, cqe-max-clauses bounds complete quantifier elimination,
-# max-simplify-rounds and max-rewrite-rounds bound rewriting,
-# max-probe-steps bounds the untyped probe that tells a type-blocked recurrence
-# rule from an uninterpreted one, bv-case-split-max-tests bounds the bitvector
+# max-simplify-rounds bounds bitvector rewriting,
+# bv-case-split-max-tests bounds the bitvector
 # case split, ba-decision-pins pins decided tau-algebra rows across the step
-# sweep, and spec-size-warn / max-revision-alts guard the updatable runs of
-# demo_3.5. gc-min-size and gc-growth-factor tune the interpreter's tree garbage
-# collector and keep their defaults unless set.
+# sweep, and spec-size-warn guards the updatable runs of demo_3.5. gc-min-size
+# and gc-growth-factor tune the interpreter's tree garbage collector and keep
+# their defaults unless set.
 
 # The bitvector decision has budgets of its own, and here they pick the path
 # rather than bound the search: the answers are the same whichever path
@@ -189,12 +178,12 @@ set bv-bitblast-max-nodes 1048576
 
 defs
 history
-set max-revision-alts 3
+set spec-size-warn 3
 reset
 defs
 history
-get max-revision-alts
-set max-revision-alts 0
+get spec-size-warn
+set spec-size-warn 0
 
 # The options of the synthesis behind the temporal commands are set the same
 # way. They need ltlsynt (from Spot), which tau looks for in spot-bin
@@ -274,10 +263,10 @@ set ltl-self-check-steps 0
 realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)
 set ltl-self-check-steps 64
 
-# max-consistency-subsets caps the subsets of propositions checked for
-# consistency, the G(!(p0 && p1 && p2)) clauses of the skeleton. A capped walk
-# warns and keeps a REALIZABLE verdict, because the oracle still checks every
-# edge of the strategy; an UNREALIZABLE verdict would be left undecided:
+# max-consistency-subsets, retired, once capped the subsets of propositions
+# checked for consistency, the G(!(p0 && p1 && p2)) clauses of the skeleton.
+# The walk is not capped now, whatever it is set to, and only the limits of
+# the command stop it:
 
 set ltl-propositions atoms
 set max-consistency-subsets 1
@@ -285,16 +274,17 @@ realizable F(o31[t]:bv[8] = o32[t]:bv[8]) && F(o32[t]:bv[8] = {1}:bv[8]) && F(o3
 set max-consistency-subsets 4096
 set ltl-propositions hybrid
 
-# max-cover-products caps the mixed-type coverage expansion of the oracle, and
-# ltl-max-observations the observation propositions whose impossible joint
-# values the skeleton assumes away; the latter is at most 30, and a larger
-# value reads as 30:
+# max-cover-products, retired too, once capped the mixed-type coverage
+# expansion of the oracle, and so was ltl-max-observations, which capped the
+# observation propositions whose impossible joint values the skeleton assumes
+# away; every one of them is assumed away now, and the option is read and
+# written as any value:
 
 set max-cover-products 0
 get max-cover-products
 set max-cover-products 256
 set ltl-max-observations 99
-set ltl-max-observations 8
+set ltl-max-observations 0
 
 # ltl prints the pipeline of a temporal formula: its data atoms, the skeleton
 # handed to ltlsynt, the strategy and the oracle checks of its edges, how run
@@ -302,9 +292,10 @@ set ltl-max-observations 8
 
 ltl F(o1[t]:bv[1] = 1)
 
-# ltl-refinement-rounds and ltl-window-max-paths bound the refinement of a
-# strategy of the skeleton against the data, the route taken when the data game
-# cannot decide. ltl-alg picks the omcat synthesis algorithm: A, B, D or
-# auto, as in demo_7.2.
+# ltl-refinement-rounds and ltl-window-max-paths, retired, once bounded the
+# refinement of a strategy of the skeleton against the data, the route taken
+# when the data game cannot decide; they have no effect now. ltl-alg is
+# deprecated too: auto is the default routing, and A, B and D print a warning
+# and have no effect.
 
 quit

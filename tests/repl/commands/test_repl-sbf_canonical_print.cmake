@@ -4,9 +4,10 @@
 # clauses were the paths of the decision diagram in the order in which the
 # session first saw the names, so the same value printed differently after
 # other commands, or when the names came in another order inside one
-# constant. A value of more than 12 atoms still prints that way. Each case
+# constant. A value of more than 12 atoms gets the same cover, computed on
+# the engine's own diagram, while it has at most 256 clauses. Each case
 # below printed otherwise on devel 4641b3a1b (the text devel printed is in
-# the comment), except the three marked as controls.
+# the comment), except those marked as controls.
 
 include(add_repl_test)
 
@@ -74,13 +75,31 @@ add_repl_test(sbf_canonical_print-reads_back
 add_repl_test(sbf_canonical_print-twelve_atoms
 	"n {(l | a) b c d e f g h i j k}:sbf"
 	"%1: \\{ a b c d e f g h i j k \\| b c d e f g h i j k l \\}:sbf[\r\n]" NO_TRACE)
-# control: 13 atoms print as on devel, the engine's own clauses, which follow
-# the order in which the session first saw the names
-add_repl_test(sbf_canonical_print-thirteen_atoms_as_devel
+# control: 12 atoms after a value that gives l the first id print as alone
+add_repl_test(sbf_canonical_print-twelve_atoms_after_other_value
+	"n {l}:sbf. n {(l | a) b c d e f g h i j k}:sbf"
+	"%2: \\{ a b c d e f g h i j k \\| b c d e f g h i j k l \\}:sbf[\r\n]" NO_TRACE)
+# 13 atoms: the cover is computed on the engine's diagram, splitting on the
+# atoms in order of name; devel printed the engine's clauses, with m first:
+# %1: { a b c d e f g h i j k l m' | b c d e f g h i j k l m }:sbf
+add_repl_test(sbf_canonical_print-thirteen_atoms
 	"n {(m | a) b c d e f g h i j k l}:sbf"
-	"%1: \\{ a b c d e f g h i j k l m' \\| b c d e f g h i j k l m \\}:sbf[\r\n]" NO_TRACE)
+	"%1: \\{ a b c d e f g h i j k l \\| b c d e f g h i j k l m \\}:sbf[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|a'|m'" NO_TRACE)
+# devel, with a first: %1: { a b c d e f g h i j k l | a' b c d e f g h i j k l m }:sbf
+add_repl_test(sbf_canonical_print-thirteen_atoms_other_order_inside
+	"n {(a | m) b c d e f g h i j k l}:sbf"
+	"%1: \\{ a b c d e f g h i j k l \\| b c d e f g h i j k l m \\}:sbf[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|a'|m'" NO_TRACE)
+# the same value after a value that gives m the first id; devel:
+# %2: { a b c d e f g h i j k l m' | b c d e f g h i j k l m }:sbf
+add_repl_test(sbf_canonical_print-thirteen_atoms_after_other_value
+	"n {m}:sbf. n {(a | m) b c d e f g h i j k l}:sbf"
+	"%2: \\{ a b c d e f g h i j k l \\| b c d e f g h i j k l m \\}:sbf[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|a'|m'" NO_TRACE)
 # a value of 32 atoms and 65536 clauses is printed, and the next command
-# still answers (printing builds nothing in the shared node table);
+# still answers (its covers are too large, and the print leaves the shared
+# node table usable);
 # devel: %2: { v8 v9 w8 w9' | v8 v9 w8' | w8 w9 }:sbf
 add_repl_test(sbf_canonical_print-large_value_then_another
 	"n {(a0 | b0) & (a1 | b1) & (a2 | b2) & (a3 | b3) & (a4 | b4) & (a5 | b5) & (a6 | b6) & (a7 | b7) & (a8 | b8) & (a9 | b9) & (a10 | b10) & (a11 | b11) & (a12 | b12) & (a13 | b13) & (a14 | b14) & (a15 | b15)}:sbf. n {w8 w9 | v8 v9}:sbf"

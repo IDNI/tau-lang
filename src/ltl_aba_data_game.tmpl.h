@@ -37,9 +37,26 @@ namespace idni::tau_lang {
 // of the window's values (code_regions); otherwise it is a formula whose
 // quantifiers
 // the normalizer eliminates (formula_regions), and one it leaves standing
-// makes the game undecided. A formula fixpoint need not converge, since the
-// quantifier elimination of an algebra may introduce constants, so its
-// rounds are capped by ltl_data_fixpoint_rounds().
+// makes the game undecided.
+//
+// No fixpoint of the game has a cap on its rounds: only the limits of the
+// command end one early. Every fixpoint ends. A round of an attractor adds
+// to a region only what is not empty, decided on the values (an undecided
+// emptiness fails the regions), never read off the text of the formulas,
+// so the rounds that do not end it grow a region as a set. A region is a
+// set of valuations of the window and of the uninterpreted constants that
+// the formula's constants define, and there are finitely many such sets: a
+// bitvector type is finite; sbf, tau, qint and hsb are atomless Boolean
+// algebras, where such a set is a Boolean combination of equations p = 0,
+// p a Boolean polynomial in the window's values whose coefficients lie in
+// the finite algebra the constants generate (eliminating a quantifier
+// writes no coefficient outside it); qlt is a dense order without
+// operations, where such a set is a union of order types of the values
+// among the constants. Atoms mix types only through casts between
+// bitvector widths, which are finite. So a strictly growing chain of
+// regions is finite, though it can be long: an input that can be lowered
+// by one at every step makes a region grow by one value per round. Only
+// nlang, whose oracle need not answer as one algebra, has no such bound.
 
 enum class data_game_verdict { realizable, unrealizable, undecided };
 
@@ -59,20 +76,63 @@ struct data_arena {
 	size_t init = 0;
 };
 
-// Builds the arena of `game` over `atoms`; false when a label cannot be read
-// or the acceptance is not a parity condition.
+// The start of the message of the internal error build_data_arena gives.
+static constexpr std::string_view data_arena_invariant_message =
+	"the game of ltlsynt breaks an invariant of its output: ";
+
+// Whether `rep` fails only because the games ltlsynt gave are no arena
+// (build_data_arena): every error of it is such an invariant error. A
+// caller that can decide without the data game reads this as the old
+// undecided result; any other error (ltlsynt missing, a time limit) stays
+// an error.
+static inline bool data_game_gave_no_arena(const report& rep) {
+	bool found = false;
+	const auto& nodes = rep.nodes();
+	for (const auto& n : nodes) {
+		if (!diag::is_error(n.tag)) continue;
+		if (n.tag != code::internal_error
+			|| !rep.str(n.key).starts_with(data_arena_invariant_message))
+				return false;
+		found = true;
+	}
+	return found;
+}
+
+// Builds the arena of `game` over `atoms`. A game that breaks an invariant
+// of the games ltlsynt prints (a parity acceptance, a start at an
+// environment vertex, env and sys moves that alternate, labels that read
+// the propositions of their player) is no arena: the result is an internal error
+// that names the invariant and the vertices it fails at.
 template <NodeType node>
-static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
+static result<void> build_data_arena(data_arena<node>& a,
+	const synth_game& game,
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using tau = tree<node>;
 	using arena = data_arena<node>;
 	using chooser = typename arena::chooser;
-	if (!game.acc_known || game.multi_colored || game.num_states <= 0)
-		return false;
-	if (game.player.size() != game.num_states || game.init < 0
-		|| game.init >= game.num_states || game.player[game.init] != 0)
-			return false;
+	result<void> bad;
+	auto fail = [&](const std::string& why) -> result<void> {
+		return bad.with_error(code::internal_error,
+			std::string(data_arena_invariant_message) + why);
+	};
+	if (game.num_states == 0)
+		return fail("it has no vertex");
+	if (!game.acc_known)
+		return fail("its acceptance is not a parity condition");
+	if (game.multi_colored)
+		return fail("its acceptance is not a parity condition for any "
+			"order of its colours");
+	if (game.player.size() != game.num_states)
+		return fail("it gives a player to " + std::to_string(game.player.size())
+			+ " vertices of " + std::to_string(game.num_states));
+	if (game.init >= game.num_states)
+		return fail("its initial vertex " + std::to_string(game.init)
+			+ " is not one of its " + std::to_string(game.num_states)
+			+ " vertices");
+	if (game.player[game.init] != 0)
+		return fail("its initial vertex " + std::to_string(game.init)
+			+ " is not an environment vertex");
 	const std::vector<tref> atom_of = ap_atoms(game.aps, atoms);
 	// Colours sit two above the priority of a run that sees none.
 	const int uncolored = game.acc_accepts_uncolored ? 1 : 0;
@@ -88,30 +148,48 @@ static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
 	a.v[sys_sink] = { 0, 1, chooser::none, { { tau::_T(), sys_sink, false } } };
 	a.v[env_sink] = { 0, 0, chooser::none, { { tau::_T(), env_sink, false } } };
 	for (size_t q = 0; q < n; ++q) {
-		const int owner = game.player[q] == 1 ? 1 : 0;
-		a.v[q].owner = owner;
+		const int side = game.player[q] == 1 ? 1 : 0;
+		a.v[q].owner = side;
 		a.v[q].priority = prio(game.state_color[q], game.state_priority[q]);
-		a.v[q].picks = owner ? chooser::outputs : chooser::inputs;
-		const bool shift = owner == 1;
+		a.v[q].picks = side ? chooser::outputs : chooser::inputs;
+		const bool shift = side == 1;
 		tref covered = tau::_F();
 		for (size_t j = 0; j < game.trans[q].size(); ++j) {
 			const auto& [guard, next, color] = game.trans[q][j];
-			if (next >= n) return false;
+			const std::string move = "the move from "
+				+ std::string(side ? "sys" : "env") + " vertex "
+				+ std::to_string(q) + " to vertex " + std::to_string(next);
+			if (next >= n)
+				return fail(move + " leads to no vertex of the " +
+					std::to_string(n) + " it has");
 			// The step shift assumes env and sys alternate; a move to a
-			// vertex of the same owner would read a step before step 0.
-			if ((game.player[next] == 1 ? 1 : 0) == owner) return false;
+			// vertex of the same player would read a step before step 0.
+			if ((game.player[next] == 1 ? 1 : 0) == side)
+				return fail("env and sys do not alternate: " + move
+					+ ", both of the " + (side ? "sys" : "env")
+					+ " player");
 			auto cubes = hoa_label::to_dnf(guard);
-			if (!cubes) return false;
+			if (!cubes)
+				return fail(move + " has a label that cannot be read: "
+					+ truncate_for_message(guard));
 			tref label = tau::_F();
 			for (const auto& c : *cubes) {
 				tref conj = tau::_T();
 				for (const auto& l : c) {
-					// a label reads its owner's props only
+					// a label reads the props of its player only
 					if (l.ap >= atom_of.size()
 						|| l.ap >= game.controllable.size())
-							return false;
-					if (game.controllable[l.ap] != (owner == 1))
-						return false;
+							return fail(move + " has a label that reads "
+								"the proposition " + std::to_string(l.ap)
+								+ " of the " + std::to_string(
+									std::min(atom_of.size(),
+										game.controllable.size()))
+								+ " it declares");
+					if (game.controllable[l.ap] != (side == 1))
+						return fail(move + " has a label that reads the "
+							"proposition " + std::to_string(l.ap)
+							+ ", which the "
+							+ (side ? "env" : "sys") + " player owns");
 					if (!atom_of[l.ap]) continue;
 					conj = tau::build_wff_and(conj, l.pos ? atom_of[l.ap]
 						: tau::build_wff_neg(atom_of[l.ap]));
@@ -132,20 +210,272 @@ static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
 			a.v[q].edges.push_back({ label, dst, shift });
 		}
 		a.v[q].edges.push_back({ tau::build_wff_neg(covered),
-			owner ? env_sink : sys_sink, shift });
+			side ? env_sink : sys_sink, shift });
 	}
+	return bad.with_value();
+}
+
+// `f` with each uninterpreted constant it reads bound by a quantifier, ex
+// when `exists` and all otherwise. The constants are bound in the order of
+// their printed form, each by a variable of its type.
+template <NodeType node>
+static tref close_over_constants(tref f, bool exists) {
+	using tau = tree<node>;
+	trefs cs;
+	for (tref n : tau::get(f).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::variable) && t.child_is(tau::uconst_name); }))
+		if (std::ranges::none_of(cs, [&](tref c) {
+			return tau::subtree_equals(c, n); })) cs.push_back(n);
+	std::vector<std::pair<std::string, tref>> named;
+	for (tref c : cs) named.emplace_back(tau::get(c).to_str(), c);
+	std::ranges::stable_sort(named, {},
+		&std::pair<std::string, tref>::first);
+	subtree_map<node, tref> m;
+	trefs vars;
+	for (size_t i = 0; i < named.size(); ++i) {
+		tref v = tau::build_variable("_c" + std::to_string(i),
+			find_ba_type<node>(named[i].second));
+		m.emplace(named[i].second, v);
+		vars.push_back(v);
+	}
+	tref body = rewriter::replace<node>(f, m);
+	if (vars.empty()) return body;
+	return exists ? tau::build_wff_ex_many(vars, body)
+		: tau::build_wff_all_many(vars, body);
+}
+
+// The group of a closed decision that a variable of type `tid` falls in:
+// the owner of the type, and the type too when the owner does not decide a
+// formula over several of its types at once. nullopt for a type no owner
+// holds.
+using closed_group = std::pair<size_t, size_t>;
+template <NodeType node>
+static std::optional<closed_group> closed_group_of(size_t tid) {
+	const auto o = pack_owner_index<node>(tid);
+	if (!o) return std::nullopt;
+	return closed_group{ *o,
+		pack_type_decides_closed_across_types<node>(tid) ? 0 : tid + 1 };
+}
+
+// Whether every variable of `f`, bound or free, is of one group; `g` then
+// takes it, nullopt when `f` has no variable. The time variable in the
+// offset of a stream is no variable of the formula: it has no owner.
+template <NodeType node>
+static bool one_closed_group(tref f,
+	std::optional<closed_group>* g = nullptr)
+{
+	using tau = tree<node>;
+	std::optional<closed_group> one;
+	for (tref v : tau::get(f).select_top(is<node, tau::variable>)) {
+		const auto x = closed_group_of<node>(find_ba_type<node>(v));
+		if (!x || (one && *one != *x)) return false;
+		one = x;
+	}
+	if (g) *g = one;
 	return true;
+}
+
+// A closed formula whose variables fall in several groups, decided group
+// by group. Each quantifier is pushed into the parts of its own group, so
+// the formula becomes a Boolean combination of closed parts of one group
+// each, and each part is decided alone: by its owner whatever its
+// quantifier prefix (pack_decide_closed) where the owner decides closed
+// formulas, by the normalizer otherwise. This needs each atom to read one
+// group; a node that reads several and is no Boolean connective or
+// quantifier leaves the formula undecided.
+template <NodeType node>
+struct closed_group_split {
+	using tau = tree<node>;
+	report& rep;
+
+	// The connective of the wff `f` and its operands, the bound variable
+	// and the body of a quantifier; a kind of none of these, nullptr
+	// operands, otherwise. Read before any node is built.
+	struct node_parts { typename node::type kind; tref a, b; };
+	static node_parts parts(tref f) {
+		const auto& c = tau::get(f)[0];
+		for (auto k : { tau::wff_neg, tau::wff_and, tau::wff_or,
+			tau::wff_ex, tau::wff_all })
+			if (c.is(k)) return { k, c.first(),
+				k == tau::wff_neg ? nullptr : c.second() };
+		return { tau::wff, nullptr, nullptr };
+	}
+
+	// `f` as a combination by !, && and || of formulas of one group each;
+	// nullptr when a node of several groups is none of those or a
+	// quantifier.
+	tref separate(tref f) {
+		check_limits();
+		if (one_closed_group<node>(f)) return f;
+		const auto [k, a, b] = parts(f);
+		if (k == tau::wff_neg) {
+			tref s = separate(a);
+			return s ? tau::build_wff_neg(s) : nullptr;
+		}
+		if (k == tau::wff_and || k == tau::wff_or) {
+			tref l = separate(a);
+			tref r = l ? separate(b) : nullptr;
+			if (!r) return nullptr;
+			return k == tau::wff_and ? tau::build_wff_and(l, r)
+				: tau::build_wff_or(l, r);
+		}
+		if (k != tau::wff_ex && k != tau::wff_all) return nullptr;
+		const bool ex = k == tau::wff_ex;
+		tref body = separate(b);
+		// all x b is !(ex x !b)
+		tref n = body ? nnf(body, !ex) : nullptr;
+		tref e = n ? exists(a, n) : nullptr;
+		if (!e) return nullptr;
+		return ex ? e : tau::build_wff_neg(e);
+	}
+
+	// `f`, a result of separate, or its negation with `neg`, with each !
+	// on a formula of one group.
+	tref nnf(tref f, bool neg) {
+		if (one_closed_group<node>(f)) return neg ? tau::build_wff_neg(f) : f;
+		const auto [k, a, b] = parts(f);
+		if (k == tau::wff_neg) return nnf(a, !neg);
+		if (k != tau::wff_and && k != tau::wff_or) return nullptr;
+		tref l = nnf(a, neg);
+		tref r = l ? nnf(b, neg) : nullptr;
+		if (!r) return nullptr;
+		return (k == tau::wff_and) != neg ? tau::build_wff_and(l, r)
+			: tau::build_wff_or(l, r);
+	}
+
+	static bool mentions(tref f, tref x) {
+		return tau::get(f).find_top([&](tref n) {
+			return tau::subtree_equals(n, x); }) != nullptr;
+	}
+
+	// The conjuncts of `f` down to formulas of one group.
+	static void conjuncts(tref f, trefs& out) {
+		const auto [k, a, b] = parts(f);
+		if (k == tau::wff_and && !one_closed_group<node>(f)) {
+			conjuncts(a, out);
+			conjuncts(b, out);
+		} else out.push_back(f);
+	}
+
+	// ex x f, for `f` a result of nnf: x bound in the formulas of one
+	// group that read it, over the disjuncts that tell them apart.
+	tref exists(tref x, tref f) {
+		check_limits();
+		if (!mentions(f, x)) return f;
+		if (one_closed_group<node>(f)) return tau::build_wff_ex(x, f, false);
+		const auto [k, a, b] = parts(f);
+		if (k == tau::wff_or) {
+			tref l = exists(x, a);
+			tref r = l ? exists(x, b) : nullptr;
+			return r ? tau::build_wff_or(l, r) : nullptr;
+		}
+		if (k != tau::wff_and) return nullptr;
+		trefs all, reads, rest;
+		conjuncts(f, all);
+		tref mixed = nullptr;
+		for (tref c : all) {
+			if (!mentions(c, x)) rest.push_back(c);
+			else if (!mixed && !one_closed_group<node>(c)) mixed = c;
+			else reads.push_back(c);
+		}
+		tref out = nullptr;
+		if (!mixed) out = tau::build_wff_ex(x, tau::build_wff_and(reads),
+			false);
+		else {
+			// ex x (m && (d1 || d2)) is ex x (m && d1) || ex x (m && d2)
+			const auto [dk, d1, d2] = parts(mixed);
+			if (dk != tau::wff_or) return nullptr;
+			tref m = tau::build_wff_and(reads);
+			tref l = exists(x, tau::build_wff_and(m, d1));
+			tref r = l ? exists(x, tau::build_wff_and(m, d2)) : nullptr;
+			if (!r) return nullptr;
+			out = tau::build_wff_or(l, r);
+		}
+		return tau::build_wff_and(out, tau::build_wff_and(rest));
+	}
+
+	// The truth of a closed formula of one group.
+	std::optional<bool> decide_part(tref f) {
+		const auto& t = tau::get(f);
+		if (t.equals_T()) return true;
+		if (t.equals_F()) return false;
+		if (!t.get_free_vars().empty()) return std::nullopt;
+		report why;
+		const auto vars = t.select_top(is<node, tau::variable>);
+		if (!vars.empty()) {
+			const size_t tid = find_ba_type<node>(vars.front());
+			if (pack_type_decides_closed<node>(tid)) {
+				auto v = pack_decide_closed<node>(tid, f);
+				if (v.has_value() && v.value()) return v.value();
+				// The cause of a failed decision (a refusal, a
+				// translation error) is reported unless the normalizer
+				// decides the part instead.
+				if (!v.has_value()) why = std::move(v).report();
+				if (t.find_top(is_quantifier<node>)) {
+					rep.append(std::move(why));
+					return std::nullopt;
+				}
+			}
+		}
+		auto n = normalize_non_temp<node>(f);
+		std::optional<bool> out;
+		if (n.has_value() && n.value()) {
+			if (tau::get(n.value()).equals_T()) out = true;
+			else if (tau::get(n.value()).equals_F()) out = false;
+		}
+		if (!out) rep.append(std::move(why));
+		rep.append(std::move(n).report());
+		return out;
+	}
+
+	// The truth of `f`, a closed result of separate.
+	std::optional<bool> eval(tref f) {
+		check_limits();
+		if (one_closed_group<node>(f)) return decide_part(f);
+		const auto [k, a, b] = parts(f);
+		if (k == tau::wff_neg) {
+			auto v = eval(a);
+			if (!v) return std::nullopt;
+			return !*v;
+		}
+		if (k != tau::wff_and && k != tau::wff_or) return std::nullopt;
+		// a side that decides the connective alone decides it
+		const bool conj = k == tau::wff_and;
+		const auto l = eval(a);
+		if (l == std::optional<bool>{ !conj }) return !conj;
+		const auto r = eval(b);
+		if (r == std::optional<bool>{ !conj }) return !conj;
+		if (!l || !r) return std::nullopt;
+		return conj;
+	}
+};
+
+// The truth of the closed formula `q` decided group by group
+// (closed_group_split); nullopt when undecided.
+template <NodeType node>
+static std::optional<bool> decide_closed_by_groups(tref q, report& rep) {
+	closed_group_split<node> s{ rep };
+	tref f = s.separate(q);
+	if (!f) return std::nullopt;
+	return s.eval(f);
 }
 
 // Regions as formulas over the io_vars of the window.
 //
 // With `closed_type`, a type whose owner decides closed formulas over it
-// whatever their quantifier prefix (pack_decide_closed), and every stream of
-// a type that owner holds, a region keeps its quantifiers and is never
-// normalized: its
-// emptiness is the truth of its existential closure, and the steps before
-// step 0 are decided the same way. Every question such regions ask is one
-// such decision, whose missing answer fails the regions.
+// whatever their quantifier prefix (pack_decide_closed)
+// (closed_decision_type), a region keeps its quantifiers and is never
+// normalized: its emptiness is the truth of its existential closure, and
+// the steps before step 0 are decided the same way. Every question such
+// regions ask is one such decision, whose missing answer fails the
+// regions: by that owner whole when the question reads its group alone,
+// and group by group (closed_group_split) when it reads others. An
+// uninterpreted constant the atoms read stays free in every such region,
+// as a stream whose value is chosen before step 0 and that no step moves
+// or quantifies: a position is a window and a value of the constants, and
+// those closures close over the constants too. The steps before step 0
+// then reach the initial region for the values of `won_for`.
 template <NodeType node>
 struct formula_regions {
 	using tau = tree<node>;
@@ -158,6 +488,10 @@ struct formula_regions {
 	report rep;
 	std::map<tref, tref> normal;
 	std::optional<size_t> closed_type;
+	// With `closed_type`, once reached() has read a region that reads
+	// uninterpreted constants: the condition on them under which the steps
+	// before step 0 reach it, a formula over the constants alone.
+	tref won_for = nullptr;
 
 	// `closed`: the type whose closed formulas decide the regions (see
 	// above); nullopt to normalize every region instead.
@@ -195,12 +529,25 @@ struct formula_regions {
 			: tau::build_wff_all(fresh, body, false);
 	}
 
-	// The truth of the closed formula `q`, when decided.
+	// The truth of the closed formula `q`, when decided: by the owner of
+	// `closed_type` whole, or group by group when it reads another group.
+	// The cause of a failed decision (a refusal, a translation error) goes
+	// to `rep`, so the regions it fails report it rather than an undecided
+	// game.
 	std::optional<bool> decide(tref q) {
 		const auto& t = tau::get(q);
 		if (t.equals_T()) return true;
 		if (t.equals_F()) return false;
-		return pack_decide_closed<node>(*closed_type, q);
+		std::optional<closed_group> g;
+		if (one_closed_group<node>(q, &g)
+			&& (!g || *g == closed_group_of<node>(*closed_type)))
+		{
+			auto v = pack_decide_closed<node>(*closed_type, q);
+			if (v.has_value()) return v.value();
+			rep.append(std::move(v).report());
+			return std::nullopt;
+		}
+		return decide_closed_by_groups<node>(q, rep);
 	}
 	// The region operations data_game_solver calls: every position, none,
 	// intersection, union and difference, each result normalized.
@@ -228,8 +575,9 @@ struct formula_regions {
 		if (t.equals_T()) return false;
 		check_limits();
 		if (closed_type) {
-			tref q = f;
-			for (tref v : tau::get(f).get_free_vars())
+			tref q = reads_constant<node>(f)
+				? close_over_constants<node>(f, true) : f;
+			for (tref v : tau::get(q).get_free_vars())
 				q = tau::build_wff_ex(v, q, false);
 			auto sat = decide(q);
 			if (!sat) { failed = true; return true; }
@@ -260,7 +608,16 @@ struct formula_regions {
 		tref q = dq.before_start(f, true);
 		rep.append(std::move(dq.rep));
 		dq.rep.clear();
-		return q ? decide(q) : std::nullopt;
+		if (!q) return std::nullopt;
+		if (!reads_constant<node>(q)) return decide(q);
+		// The streams before step 0 are bound in q; under fresh names the
+		// condition reads no stream.
+		subtree_map<node, tref> fresh;
+		for (tref v : tau::get(q).select_top(is_child<node, tau::io_var>))
+			if (!fresh.contains(v)) fresh.emplace(v,
+				tau::build_variable(find_ba_type<node>(v)));
+		won_for = rewriter::replace<node>(q, fresh);
+		return decide(close_over_constants<node>(q, true));
 	}
 	// The positions from which the chooser of vertex `i` takes edge `j`
 	// into `Y`.
@@ -473,6 +830,20 @@ struct code_window {
 	// All variables: the code bits, then `lt` and `eq` per relation, then
 	// the conditions.
 	uint32_t vars() const { return cond_var(conditions.size()); }
+	// The number vars() has once layout() has placed the relations, counted
+	// before it on 64 bits: one relation per two slots of one type, and per
+	// slot and constant of its type.
+	uint64_t var_count() const {
+		std::map<size_t, std::pair<uint64_t, uint64_t>> by_type;
+		for (const auto& x : points)
+			++(x.slot() ? by_type[x.tid].first : by_type[x.tid].second);
+		uint64_t relations = 0;
+		for (const auto& [_, n] : by_type)
+			relations += (n.first ? n.first * (n.first - 1) / 2 : 0)
+				+ n.first * n.second;
+		return uint64_t{ max_width } * (depth + 1) * streams.size()
+			+ 2 * relations + conditions.size();
+	}
 	// Whether the window codes any order relation.
 	bool has_order() const { return !rel_points.empty(); }
 	// The point of slot (stream s, step back k); SIZE_MAX when none.
@@ -731,54 +1102,48 @@ static std::optional<trefs> finite_elements(size_t tid, size_t max,
 	return remember(std::nullopt);
 }
 
-// The widest modular type whose streams take their bits as codes.
+// The bounds below, and those of the table (data_game_bdd_caps), hold for
+// the first window of a game, the one tried before the formula regions:
+// they choose which route is tried first and never end a game. When the
+// formula regions leave the game open, or none follow, the codes are built
+// again on a window without them (`preferred` unset in make_code_window and
+// class_code), and only the limits of the command end those codes
+// (solve_data_game_once).
+
+// The widest modular type whose streams take their bits as codes in the
+// first window. A wider one takes a class code there when its comparisons
+// allow one; the window built again gives the bits of a modular type of at
+// most max_code_width bits to its streams when they take no class code.
 inline constexpr size_t max_blasted_width = 16;
 
-// The widest modular type a constant of which is read bit by bit, each bit
-// a condition of the code game. The conditions come after every code and
-// relation variable of the BDD, so a comparison of a stream with such a
-// constant grows with 2 to the width: over bv[12] or bv[16] a game took
-// some 50 times as long as without. A wider constant makes the code window
-// decline, and the formula regions decide the game, as before.
+// The widest modular type whose values are codes at all: a code is read as
+// a size_t (code_strategy), and an algebra gives the value of a modular
+// constant as 64 bits (pack_modular_value). A wider type takes class codes,
+// or its game is left to the formula regions.
+inline constexpr size_t max_code_width =
+	std::min<size_t>(64, std::numeric_limits<size_t>::digits);
+
+// The widest modular type a constant of which is read bit by bit in the
+// first window, each bit a condition of the code game. The conditions come
+// after every code and relation variable of the BDD, so a comparison of a
+// stream with such a constant grows with 2 to the width: over bv[12] or
+// bv[16] a game took some 50 times as long as without. A wider constant
+// makes the first window decline, and the formula regions decide the game,
+// or the window built again.
 inline constexpr size_t max_constant_bits = 8;
 
-// The most comparisons a class code tells apart: 2^4 valuations.
+// The most comparisons a class code tells apart in the first window: 2^4
+// valuations.
 inline constexpr size_t max_class_shapes = 4;
 
-// `f` with each uninterpreted constant it reads bound by a quantifier, ex
-// when `exists` and all otherwise. The constants are bound in the order of
-// their printed form, each by a variable of its type.
-template <NodeType node>
-static tref close_over_constants(tref f, bool exists) {
-	using tau = tree<node>;
-	trefs cs;
-	for (tref n : tau::get(f).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::variable) && t.child_is(tau::uconst_name); }))
-		if (std::ranges::none_of(cs, [&](tref c) {
-			return tau::subtree_equals(c, n); })) cs.push_back(n);
-	std::vector<std::pair<std::string, tref>> named;
-	for (tref c : cs) named.emplace_back(tau::get(c).to_str(), c);
-	std::ranges::stable_sort(named, {},
-		&std::pair<std::string, tref>::first);
-	subtree_map<node, tref> m;
-	trefs vars;
-	for (size_t i = 0; i < named.size(); ++i) {
-		tref v = tau::build_variable("_c" + std::to_string(i),
-			find_ba_type<node>(named[i].second));
-		m.emplace(named[i].second, v);
-		vars.push_back(v);
-	}
-	tref body = rewriter::replace<node>(f, m);
-	if (vars.empty()) return body;
-	return exists ? tau::build_wff_ex_many(vars, body)
-		: tau::build_wff_all_many(vars, body);
-}
+// The most variables of the BDD of the first window.
+inline constexpr size_t max_window_vars = 1024;
 
 // The truth of `q`, a formula without free variables, streams or
 // constants: the normalizer's T or F, or else the closed decision of the
-// type of its variables when they have one type whose owner decides such
-// formulas; nullopt when neither decides it.
+// owner of its variables when they fall in one group (closed_group_of)
+// whose owner decides such formulas, or else its decision group by group
+// when they fall in several; nullopt when none decides it.
 template <NodeType node>
 static std::optional<bool> decide_closed_formula(tref q, report& rep) {
 	using tau = tree<node>;
@@ -787,14 +1152,17 @@ static std::optional<bool> decide_closed_formula(tref q, report& rep) {
 	rep.append(std::move(n).report());
 	if (out && tau::get(out).equals_T()) return true;
 	if (out && tau::get(out).equals_F()) return false;
-	std::optional<size_t> tid;
-	for (tref v : tau::get(q).select_all(is<node, tau::variable>)) {
-		const size_t t = find_ba_type<node>(v);
-		if (tid && *tid != t) return std::nullopt;
-		tid = t;
-	}
-	if (!tid || !pack_type_decides_closed<node>(*tid)) return std::nullopt;
-	return pack_decide_closed<node>(*tid, q);
+	if (!one_closed_group<node>(q))
+		return decide_closed_by_groups<node>(q, rep);
+	const auto vars = tau::get(q).select_top(is<node, tau::variable>);
+	if (vars.empty()) return std::nullopt;
+	const size_t tid = find_ba_type<node>(vars.front());
+	if (!pack_type_decides_closed<node>(tid)) return std::nullopt;
+	// the cause of a failed decision goes to `rep` for the caller to report
+	auto v = pack_decide_closed<node>(tid, q);
+	if (v.has_value()) return v.value();
+	rep.append(std::move(v).report());
+	return std::nullopt;
 }
 
 // The condition of the class `f`, a conjunction of comparisons over the
@@ -829,15 +1197,17 @@ static std::optional<tref> class_condition(tref f, tref ph, size_t tid,
 
 // Gives stream `s` of `w` a class code over the comparisons of `atoms`
 // that read it; false when one also reads another stream or another step
-// back, when more than max_class_shapes distinct comparisons read it, or
-// when the solver leaves a valuation open. A comparison may read
-// uninterpreted constants: a class is then a valuation that some value of
-// the constants and of the stream satisfies, and one that exists only for
-// some values of the constants gets a condition in `w` (see the codes
-// above); false when the normalizer fails on one.
+// back, when the solver leaves a valuation open, or, in the first window
+// (`preferred`), when more than max_class_shapes distinct comparisons read
+// it. A comparison may read uninterpreted constants: a class is then a
+// valuation that some value of the constants and of the stream satisfies,
+// and one that exists only for some values of the constants gets a
+// condition in `w` (see the codes above); false when the normalizer fails
+// on one.
 template <NodeType node>
 static bool class_code(code_window& w, size_t s,
-	const std::vector<std::pair<tref, std::string>>& atoms, report& rep)
+	const std::vector<std::pair<tref, std::string>>& atoms, report& rep,
+	bool preferred)
 {
 	using tau = tree<node>;
 	auto& x = w.streams[s];
@@ -862,40 +1232,82 @@ static bool class_code(code_window& w, size_t s,
 			if (std::none_of(shapes.begin(), shapes.end(), [&](tref y) {
 				return tau::subtree_equals(y, shape); }))
 					shapes.push_back(shape);
-			if (shapes.size() > max_class_shapes) return false;
+			if (preferred && shapes.size() > max_class_shapes) return false;
 		}
 	// A class is a valuation some value satisfies, asked with the constants
 	// free in it, so that it is one class for every value of them; which
 	// values it needs is its condition. A class read with a constant as if
 	// it were chosen per class (`o1 = <:c>` with `o1 = 0` one class and with
 	// `o1 = 1` another) would let the constant take two values in one play.
-	const bool constants = std::ranges::any_of(shapes,
+	//
+	// A constant a `{ }` block of a comparison reads is read the same way
+	// (`o1 & { G(i1 & <:c> = 0) }:tau != 0`), but a closure over the
+	// variables of the valuation does not bind it, so whether some value
+	// satisfies the valuation is no question the normalizer decides: it
+	// leaves the condition the block places on the constant
+	// (`<:c> = 0`). Such a valuation is read by that condition alone, a
+	// formula over the constants like the condition of any class.
+	const bool in_block = std::ranges::any_of(shapes,
+		[](tref sh) { return reads_constant_in_block<node>(sh); });
+	const bool constants = in_block || std::ranges::any_of(shapes,
 		[](tref sh) { return reads_constant<node>(sh); });
 	std::vector<htref> classes;
 	std::vector<std::vector<bool>> holds;
 	std::vector<size_t> conditions;
-	for (size_t val = 0; val < (size_t{1} << shapes.size()); ++val) {
+	// The valuation `h` of every comparison, a class when some value
+	// satisfies it; false when the solver or the normalizer leaves it open.
+	auto valuation = [&](const std::vector<bool>& h) {
 		tref f = tau::_T();
-		std::vector<bool> h;
-		for (size_t i = 0; i < shapes.size(); ++i) {
-			h.push_back(val >> i & 1);
-			f = tau::build_wff_and(f, h.back() ? shapes[i]
+		for (size_t i = 0; i < shapes.size(); ++i)
+			f = tau::build_wff_and(f, h[i] ? shapes[i]
 				: tau::build_wff_neg(shapes[i]));
-		}
 		check_limits();
-		auto sat = is_non_temp_nso_satisfiable<node>(f);
-		if (!sat.has_value()) {
-			rep.append(std::move(sat).report());
-			return false;
+		// the condition of a valuation that reads a block's constant,
+		// when the normalizer gives one over the constants alone
+		std::optional<tref> by_block;
+		if (in_block && reads_constant_in_block<node>(f)) {
+			report tried;
+			auto e = class_condition<node>(f, ph, x.tid, tried);
+			// The condition is a formula over the constants alone: no
+			// block, no stream and no free variable is left in it.
+			auto over_constants = [](tref c) {
+				return !tau::get(c).find_top([](tref n) {
+					const auto& t = tau::get(n);
+					return (t.is_ba_constant()
+							&& is_spec_type<node>(t.get_ba_type()))
+						|| is_io_var<node>(n)
+						|| is_temporal_quantifier<node>(n)
+						|| t.is(tau::constraint);
+				}) && std::ranges::all_of(tau::get(c).get_free_vars(),
+					[](tref v) {
+						return tau::get(v).child_is(tau::uconst_name);
+					});
+			};
+			if (e && over_constants(*e)) {
+				by_block = *e;
+				rep.append(std::move(tried));
+			// otherwise the satisfiability below is asked, and its
+			// answer, or why it gives none, is the valuation's
+			} else append_rejected_candidate(rep, "the normalizer gives "
+				"no condition over the constants alone for this class",
+				TAU_TO_STR(f), std::move(tried));
 		}
-		const bool some = sat.value();
-		rep.append(std::move(sat).report());
-		if (!some) continue;
+		if (!by_block) {
+			auto sat = is_non_temp_nso_satisfiable<node>(f);
+			if (!sat.has_value()) {
+				rep.append(std::move(sat).report());
+				return false;
+			}
+			const bool some = sat.value();
+			rep.append(std::move(sat).report());
+			if (!some) return true;
+		}
 		size_t cond = SIZE_MAX;
-		if (constants && reads_constant<node>(f)) {
-			auto e = class_condition<node>(f, ph, x.tid, rep);
+		if (by_block || (constants && reads_constant<node>(f))) {
+			auto e = by_block ? by_block
+				: class_condition<node>(f, ph, x.tid, rep);
 			if (!e) return false;
-			if (tau::get(*e).equals_F()) continue;
+			if (tau::get(*e).equals_F()) return true;
 			if (!tau::get(*e).equals_T()) {
 				// one variable per condition, shared by the classes,
 				// of any stream, that have the same one
@@ -907,9 +1319,41 @@ static bool class_code(code_window& w, size_t s,
 			}
 		}
 		classes.push_back(tau::geth(f));
-		holds.push_back(std::move(h));
+		holds.push_back(h);
 		conditions.push_back(cond);
-	}
+		return true;
+	};
+	// The valuations in the order of their index, comparison i its bit i:
+	// the comparisons from the last one down, each false before true. The
+	// first window asks every valuation. The window built again asks a part
+	// of one first, the comparisons set so far, and skips every valuation
+	// of a part no value satisfies, so that many comparisons of few classes
+	// (equalities with distinct constants) ask few questions.
+	std::vector<bool> h(shapes.size(), false);
+	std::function<bool(size_t, tref)> valuations = [&](size_t i, tref part)
+		-> bool
+	{
+		if (i == 0) return valuation(h);
+		for (bool v : { false, true }) {
+			h[i - 1] = v;
+			tref next = tau::build_wff_and(part, v ? shapes[i - 1]
+				: tau::build_wff_neg(shapes[i - 1]));
+			// a whole valuation is asked by `valuation`, which alone
+			// reads a block's constant
+			if (!preferred && i > 1 && !in_block) {
+				check_limits();
+				auto sat = is_non_temp_nso_satisfiable<node>(next);
+				const bool decided = sat.has_value();
+				const bool some = decided && sat.value();
+				rep.append(std::move(sat).report());
+				if (!decided) return false;
+				if (!some) continue;
+			}
+			if (!valuations(i - 1, next)) return false;
+		}
+		return true;
+	};
+	if (!valuations(shapes.size(), tau::_T())) return false;
 	if (classes.empty()) return false;
 	const size_t n = classes.size();
 	size_t codes = 2;
@@ -958,11 +1402,16 @@ static size_t order_point(const code_window& w, tref operand) {
 // read only through equalities and complements, has few elements, a
 // modular type of at most max_blasted_width bits, a dense order read
 // through order comparisons, or is read alone against constants (a class
-// code); at most `max_vars` variables.
+// code). The first window (`preferred`) also keeps to the other bounds
+// above, at most max_window_vars variables among them. The window built
+// again keeps to none of them: it reads every comparison a class code
+// reads, every constant bit by bit, and gives a modular type of at most
+// max_code_width bits whose streams take no class code their bits. Either
+// has fewer variables than the ids of the BDD name (data_bdd::freed).
 template <NodeType node>
 static std::optional<code_window> make_code_window(
-	const std::vector<std::pair<tref, std::string>>& atoms, size_t max_vars,
-	report& rep)
+	const std::vector<std::pair<tref, std::string>>& atoms, report& rep,
+	bool preferred)
 {
 	using tau = tree<node>;
 	data_quantifier<node> dq;
@@ -1034,12 +1483,31 @@ static std::optional<code_window> make_code_window(
 				}
 		} else if (order_types.contains(s.tid)) s.order = true;
 	}
-	// a type with neither few elements nor a code of its own gives its
-	// streams class codes
+	// A type with neither few elements nor a code of its own gives its
+	// streams class codes. In the window built again, a modular type of at
+	// most max_code_width bits whose streams take none gives them their
+	// bits instead, as a narrower one does in the first window.
 	auto class_codes = [&](size_t tid) {
-		for (size_t s = 0; s < w.streams.size(); ++s)
-			if (w.streams[s].tid == tid && !w.streams[s].two
-				&& !class_code<node>(w, s, atoms, rep)) return false;
+		const code_window before = w;
+		bool all = true;
+		for (size_t s = 0; s < w.streams.size() && all; ++s)
+			if (w.streams[s].tid == tid && !w.streams[s].two)
+				all = class_code<node>(w, s, atoms, rep, preferred);
+		if (all) return true;
+		const size_t m = pack_modular_width<node>(tid);
+		if (preferred || !m || m > max_code_width) return false;
+		// the class codes given before one failed go, with their conditions
+		w = before;
+		for (auto& s : w.streams) {
+			if (s.tid != tid || s.two) continue;
+			s.modular = m;
+			if (m <= 4)
+				for (size_t v = 0; v < (size_t{1} << m); ++v) {
+					tref e = pack_value_constant<node>(tid, v);
+					if (!e) return false;
+					s.values.push_back(tau::geth(e));
+				}
+		}
 		return true;
 	};
 	for (size_t tid : value_types) {
@@ -1154,7 +1622,20 @@ static std::optional<code_window> make_code_window(
 	// A constant a comparison over modular streams reads is its n bits, each
 	// rigid the same way: bit i is the condition (c & 2^i) = 2^i, which the
 	// circuits read (code_regions::blast).
-	for (auto& [atom, _] : atoms)
+	for (auto& [atom, _] : atoms) {
+		// A quantifier over constants alone (`ex x x * x = <:c>`, a
+		// residue the skeleton holds rigid) is one condition whole: its
+		// comparisons read a bound variable, and code_regions::eval reads
+		// the atom as its condition.
+		if (is_constant_proposition<node>(atom)
+			&& tau::get(atom).find_top([](tref n) {
+				return is_quantifier<node>(n)
+					|| is_functional_quantifier<node>(n); }))
+		{
+			w.constants = true;
+			condition(atom);
+			continue;
+		}
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
 			if (is_constant_comparison<node>(c)) {
 				w.constants = true;
@@ -1165,7 +1646,7 @@ static std::optional<code_window> make_code_window(
 			if (vars.empty() || !reads_constant<node>(c)) continue;
 			const auto& s = w.streams[w.index.at(get_var_name<node>(vars[0]))];
 			if (!s.modular) continue;
-			if (s.modular > max_constant_bits) return fail();
+			if (preferred && s.modular > max_constant_bits) return fail();
 			for (tref v : vars)
 				if (size_t at = w.index.at(get_var_name<node>(v));
 					w.streams[at].modular) bit_streams.insert(at);
@@ -1190,13 +1671,14 @@ static std::optional<code_window> make_code_window(
 				w.constant_bits.emplace_back(tau::geth(b), std::move(bits));
 			}
 		}
+	}
 	// The bits of the constants come below every code variable, so a
 	// comparison over them grows with the product of the bits and the
 	// codes of the streams that read them: two bv[8] constants, or one read
 	// by three streams, took 30 to 90 s where the formula regions take 1 s.
-	// At most max_constant_bits bits in all, read by one stream; past that
-	// the window declines, as for a wider constant.
-	{
+	// In the first window at most max_constant_bits bits in all, read by one
+	// stream; past that it declines, as for a wider constant.
+	if (preferred) {
 		size_t bits = 0;
 		for (const auto& [_, bs] : w.constant_bits) bits += bs.size();
 		if (bits > max_constant_bits || bit_streams.size() > 1)
@@ -1225,8 +1707,11 @@ static std::optional<code_window> make_code_window(
 		for (auto& [_, bits] : w.constant_bits)
 			for (size_t& c : bits) c = rank[c];
 	}
+	// a variable of the BDD is a 32-bit word below the two its nodes keep
+	if (const uint64_t n = w.var_count();
+		n >= data_bdd::freed || (preferred && n > max_window_vars))
+			return fail();
 	w.layout();
-	if (w.vars() > max_vars) return fail();
 	rep.append(std::move(dq.rep));
 	return w;
 }
@@ -1308,10 +1793,12 @@ inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
 // hold, whether a full table is the memory limit reached, and whether the
 // memory limit made the table smaller than the route bound. When formula
 // regions follow (`route`), at most 2^23 nodes, as on devel: codes that need
-// more leave the game to the formula regions, a choice of method that never
-// ends a game or a command (a table that grows past it on gigabytes ends no
-// sooner for any limit). When the codes are the only route (a program's
-// strategy), no such bound: only the limits of the command end them. Under
+// more leave the game to the formula regions, and when those leave it open,
+// to the codes built again with no such bound, so the bound is a choice of
+// method that never ends a game or a command (a table that grows past it on
+// gigabytes ends no sooner for any limit). When no route follows (the codes
+// built again, or a program's strategy), no such bound: only the limits of
+// the command end them. Under
 // a memory limit, fewer nodes when the limit leaves less: three quarters of
 // what it leaves when the game starts for the nodes and their table (48
 // bytes a node, with room to double), a quarter for the memo (48 bytes an
@@ -1363,19 +1850,41 @@ struct code_regions {
 	// per slot (stream, step back) of a class code with conditions, the
 	// codes whose class the constants let exist (availability)
 	std::map<std::pair<size_t, size_t>, region> available;
+	// per (step back, inputs, exists) of quantify_step: step_vars and the
+	// op code its quantification is remembered under, and the op code of
+	// renaming by w.shift. pre() quantifies and renames by them at every
+	// vertex of every round, and the lookup of a code reads its whole key.
+	std::map<std::tuple<size_t, bool, bool>,
+		std::pair<std::vector<bool>, uint32_t>> step_ops;
+	std::optional<uint32_t> shift_op;
 
+	// whether formula regions follow (below)
+	bool route;
 	// the most value combinations `tabulate` substitutes for a comparison
 	size_t tabulate_max;
+	// a bound of the route gave the codes up: a comparison of more value
+	// combinations than tabulate_max, or a product or a quotient past its
+	// share of the table
+	bool bounded_out = false;
 
 	// 0 for either cap is no bound; for the nodes, as many as an id names.
-	// With `route`, formula regions follow, and a comparison of more than
-	// data_game_tabulate_max value combinations is left to them.
+	// With `on_route`, formula regions follow, a comparison of more than
+	// data_game_tabulate_max value combinations is left to them, and so is
+	// a product or a quotient that grows past a quarter of the table.
 	code_regions(const arena& ar, const code_window& win, size_t max_nodes,
-		size_t max_memo, bool route)
+		size_t max_memo, bool on_route)
 		: a(ar), w(win), bdd(max_nodes && max_nodes < data_bdd::max_ids
 			? max_nodes : data_bdd::max_ids, max_memo,
 			data_bdd::memo_policy::clear),
+		route(on_route),
 		tabulate_max(route ? data_game_tabulate_max : SIZE_MAX) {}
+
+	// The most nodes live while a product or a quotient is built: on the
+	// route, a quarter of the table more than now, as either may grow the
+	// BDD exponentially; else the table alone bounds it.
+	size_t product_cap() const {
+		return route ? bdd.size() + bdd.max_nodes / 4 : SIZE_MAX;
+	}
 
 	// The region operations data_game_solver calls, as in formula_regions.
 	region top() { return data_bdd::T; }
@@ -1507,7 +2016,21 @@ struct code_regions {
 					: bdd.disj(bdd.neg(it->second), body);
 			}
 		}
-		return bdd.quantify(body, step_vars(k, inputs), exists);
+		auto it = step_ops.find({ k, inputs, exists });
+		if (it == step_ops.end()) {
+			std::vector<bool> qs = step_vars(k, inputs);
+			const uint32_t op = bdd.quantify_op(qs, exists);
+			it = step_ops.emplace(std::tuple{ k, inputs, exists },
+				std::pair{ std::move(qs), op }).first;
+		}
+		return bdd.quantify_kept(body, it->second.first, exists,
+			it->second.second);
+	}
+
+	// `r` with every variable moved by w.shift, as data_bdd::rename_kept.
+	region shifted(region r, bool& ok) {
+		if (!shift_op) shift_op = bdd.rename_op(w.shift);
+		return bdd.rename_kept(r, w.shift, ok, *shift_op);
 	}
 
 	// The value of io_var `v` equals the constant `c`, or the value of io_var
@@ -1539,7 +2062,7 @@ struct code_regions {
 	// A comparison over streams whose codes are their values, tabulated by
 	// substituting each combination of values and normalizing; nullopt
 	// past tabulate_max combinations, where the game takes formula regions
-	// instead.
+	// instead (bounded_out).
 	std::optional<region> tabulate(tref cmp) {
 		if (auto vs = tau::get(cmp).select_top(is_child<node, tau::io_var>);
 			!vs.empty() && !w.streams[w.index.at(get_var_name<node>(vs[0]))]
@@ -1559,8 +2082,10 @@ struct code_regions {
 			else for (const auto& e : w.streams[s].values)
 				x.values.push_back(e->get());
 			if (x.values.empty()) return std::nullopt;
-			if (combinations > tabulate_max / x.values.size())
+			if (combinations > tabulate_max / x.values.size()) {
+				bounded_out = true;
 				return std::nullopt;
+			}
 			combinations *= x.values.size();
 			vars.push_back(std::move(x));
 		}
@@ -1713,20 +2238,23 @@ struct code_regions {
 		case tau::bf_add: return add(*x, *y);
 		case tau::bf_sub: return bit_circuits::sub(bdd, *x, *y);
 		case tau::bf_mul: {
-			// a product may grow the BDD exponentially, so it gets a
-			// quarter of the table
-			if (!bit_circuits::mul(bdd, *x, *y,
-				bdd.size() + bdd.max_nodes / 4, out))
-					return std::nullopt;
+			// a product may grow the BDD exponentially (product_cap)
+			if (!bit_circuits::mul(bdd, *x, *y, product_cap(), out)) {
+				if (!bdd.full) bounded_out = true;
+				return std::nullopt;
+			}
 			return out;
 		}
 		case tau::bf_div:
 		case tau::bf_mod: {
-			// so may a quotient: a quarter of the table too
+			// so may a quotient
 			bits rest;
-			if (!bit_circuits::divide(bdd, *x, *y,
-				bdd.size() + bdd.max_nodes / 4, out, rest))
-					return std::nullopt;
+			if (!bit_circuits::divide(bdd, *x, *y, product_cap(), out,
+				rest))
+			{
+				if (!bdd.full) bounded_out = true;
+				return std::nullopt;
+			}
 			if (nt == tau::bf_mod) return rest;
 			return out;
 		}
@@ -1876,10 +2404,15 @@ struct code_regions {
 			});
 		};
 		if (all([](const auto& s) { return s.finite(); })) {
+			const bool bounded = bounded_out;
 			if (all([](const auto& s) { return s.modular > 0; }))
 				if (auto r = blast_comparison(f)) return r;
 			if (bdd.full) return std::nullopt;
-			return tabulate(f);
+			auto r = tabulate(f);
+			// a product past its share that the values tabulate gave
+			// nothing up
+			if (r) bounded_out = bounded;
+			return r;
 		}
 		if (all([](const auto& s) { return s.order; }))
 			return order_comparison(f);
@@ -1934,7 +2467,7 @@ struct code_regions {
 			region tgt = mine ? Y[e.dst] : bdd.disj(Y[e.dst], bdd.neg(G[e.dst]));
 			if (e.shift) {
 				bool ok = true;
-				tgt = bdd.rename(tgt, w.shift, ok);
+				tgt = shifted(tgt, ok);
 				if (!ok) { failed = declined = true; return data_bdd::F; }
 			}
 			const region l = labels[edge_base[i] + j];
@@ -1953,7 +2486,7 @@ struct code_regions {
 		region tgt = Y[e.dst];
 		if (e.shift) {
 			bool ok = true;
-			tgt = bdd.rename(tgt, w.shift, ok);
+			tgt = shifted(tgt, ok);
 			if (!ok) { failed = declined = true; return data_bdd::F; }
 		}
 		return check(bdd.conj(labels[edge_base[i] + j], tgt));
@@ -2027,7 +2560,6 @@ struct data_game_solver {
 	using moves_t = std::vector<std::vector<region>>;
 	R& r;
 	size_t n;
-	size_t max_rounds;
 	bool record;
 	std::vector<std::vector<size_t>> preds;
 	std::vector<int> priority, owner;
@@ -2035,16 +2567,13 @@ struct data_game_solver {
 	// the deadline of the command: past it the command reaches its time
 	// limit
 	std::optional<std::chrono::steady_clock::time_point> deadline;
-	// whether an attractor reached the cap of its rounds
-	bool capped = false;
 
-	// `rounds` caps the rounds of each attractor (0: no cap) and
 	// `keep_strategy` records the system's strategy.
-	data_game_solver(R& regions, const auto& arena, size_t rounds,
+	data_game_solver(R& regions, const auto& arena,
 		bool keep_strategy = false,
 		std::optional<std::chrono::steady_clock::time_point> until = {})
-		: r(regions), n(arena.v.size()), max_rounds(rounds),
-		record(keep_strategy), preds(n), deadline(until)
+		: r(regions), n(arena.v.size()), record(keep_strategy), preds(n),
+		deadline(until)
 	{
 		for (size_t i = 0; i < n; ++i) {
 			priority.push_back(arena.v[i].priority);
@@ -2127,16 +2656,15 @@ struct data_game_solver {
 	// before it. Between the steps of a vertex, the nodes nothing needs
 	// are freed once the table fills, and a step that runs out of nodes is
 	// redone after freeing them when that more than doubled its room.
+	// The rounds end with the first one in which no region grows, and
+	// only then: a region grows only by what is not empty, so the regions
+	// grow as sets and cannot cycle, and there are finitely many (see the
+	// top of this file). The limits of the command bound them.
 	std::vector<region> attractor(int p, std::vector<region> Y,
 		const std::vector<region>& G, moves_t* moves = nullptr)
 	{
 		std::vector<bool> dirty(n, true);
-		for (size_t round = 0; !r.failed; ++round) {
-			if (max_rounds && round >= max_rounds) {
-				if constexpr (collects) r.declined = true;
-				r.failed = capped = true;
-				break;
-			}
+		while (!r.failed) {
 			bool changed = false;
 			for (size_t i = 0; i < n && !r.failed; ++i) {
 				if (!dirty[i]) continue;
@@ -2339,18 +2867,25 @@ struct data_game_strategy {
 
 	// Starts the play from `prior` instead of values of its own:
 	// prior[s][k-1] is the value of stream s k steps before the first step
-	// played. False when the initial vertex is not won from them.
+	// played. False means the initial vertex is lost. Missing values and
+	// undecided positions are errors.
 	result<bool> start_from(const std::vector<std::vector<tref>>& prior) {
 		result<bool> r;
 		window win(streams.size(), std::vector<tref>(depth + 1, nullptr));
 		for (size_t s = 0; s < streams.size(); ++s)
 			for (size_t k = 1; k <= depth; ++k) {
 				if (s >= prior.size() || k > prior[s].size()
-					|| !prior[s][k - 1]) return r.with_value(false);
+					|| !prior[s][k - 1])
+					return r.with_error(code::invalid_argument,
+						"a value the data game needs before its first "
+						"step is missing", {{label::name, streams[s].name}});
 				win[s][k] = prior[s][k - 1];
 			}
 		TAU_TRY(auto won, won_from(win));
-		if (!won || !*won) return r.with_value(false);
+		if (!won) return r.with_error(code::solver_error,
+			"the data game cannot decide whether it wins from the supplied "
+			"values before its first step");
+		if (!*won) return r.with_value(false);
 		TAU_TRY(bool view_ok, restart_view(win));
 		(void)view_ok;
 		before.assign(streams.size(), {});
@@ -2670,6 +3205,21 @@ protected:
 	}
 };
 
+// Whether the value @p v (bf-wrapped) is a tau constant in term form
+// (tau_ba::is_term_form): written as a term `{...}`, not as a formula.
+template <NodeType node>
+static bool is_term_form_value(tref v) {
+	using tau = tree<node>;
+	tref inner = tau::trim(v);
+	if (!inner || !tau::get(inner).is_ba_constant()) return false;
+	bool term_form = false;
+	std::visit([&](const auto& x) {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>) term_form = x.is_term_form();
+	}, tau::get(inner).get_ba_constant());
+	return term_form;
+}
+
 // The strategy of a game played on code_regions.
 template <NodeType node>
 struct code_strategy : data_game_strategy<node> {
@@ -2689,6 +3239,16 @@ struct code_strategy : data_game_strategy<node> {
 	// The strategy over window `win`, its regions held in `b`.
 	code_strategy(code_window win, data_bdd b)
 		: w(std::move(win)), bdd(std::move(b)) {}
+
+	// Whether the Mealy view is the strategy a program is built from: it
+	// then has no bound of its own, and takes all the room of the table.
+	bool unbounded_view = false;
+	size_t view_max_states() const {
+		return unbounded_view ? SIZE_MAX : data_game_mealy_states;
+	}
+	size_t view_max_edges() const {
+		return unbounded_view ? SIZE_MAX : data_game_mealy_edges;
+	}
 
 	// Builds the Mealy view; see the comment at its definition.
 	bool build_mealy(size_t max_states, size_t max_edges,
@@ -2712,8 +3272,7 @@ protected:
 		TAU_TRY(auto bits, encode(win));
 		if (bits) {
 			for (auto& b : *bits) if (b < 0) b = 0;
-			build_mealy(data_game_mealy_max_states,
-				data_game_mealy_max_edges, &*bits);
+			build_mealy(view_max_states(), view_max_edges(), &*bits);
 		}
 		return r.with_value(true);
 	}
@@ -3008,9 +3567,27 @@ protected:
 				continue;
 			}
 			if (ws.two || (ws.orbit ? pair == 0 : c < 2)) {
-				f = tau::build_wff_and(f, tau::build_bf_eq(x,
-					(ws.orbit ? side : c) ? build_bf_t_type<node>(tid)
-						: build_bf_f_type<node>(tid)));
+				tref v = (ws.orbit ? side : c) ? build_bf_t_type<node>(tid)
+					: build_bf_f_type<node>(tid);
+				// A tau value is a formula or a term (decision 12): code
+				// 1 or 0 is played as the first value of the window with
+				// that code when it is a term, so that the commit gives
+				// it the canonical constant of its form (`1` or `0`), as
+				// it does on the route that solves the step.
+				if (!ws.two && is_tau_type<node>(tid)) {
+					tref first = nullptr;
+					for (size_t s2 = 0; s2 < streams.size() && !first; ++s2)
+						if (streams[s2].tid == tid && !w.streams[s2].two)
+							for (size_t k2 = 0; k2 < win[s2].size(); ++k2)
+								if (win[s2][k2]
+									&& code_of(bits, s2, k2) == c)
+								{
+									first = win[s2][k2];
+									break;
+								}
+					if (first && is_term_form_value<node>(first)) v = first;
+				}
+				f = tau::build_wff_and(f, tau::build_bf_eq(x, v));
 				continue;
 			}
 			auto same_pair = [&](size_t c2) {
@@ -3165,14 +3742,16 @@ protected:
 // moves do not depend on. It becomes `view`, a solution over those atoms,
 // read at the absolute step played, with `history` giving the values
 // before step 0; false, and no view, when it exceeds `max_states` or
-// `max_edges`.
+// `max_edges`; with `unbounded_view` only the room of the table and the
+// limits of the command end it.
 template <NodeType node>
 bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	const std::vector<int>* from)
 {
 	using tau = tree<node>;
-	// The view's nodes take at most half the room left, and a table the
-	// view fills is usable again afterwards: the moves are then played
+	// The view's nodes take at most half the room left (all of it for a
+	// program's strategy, which has no moves to fall back to), and a table
+	// the view fills is usable again afterwards: the moves are then played
 	// without a view, on the same table.
 	struct room_guard {
 		data_bdd& b;
@@ -3180,7 +3759,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		const size_t limit;
 		~room_guard() { b.limit = limit; if (!was_full) b.full = false; }
 	} guard{ bdd, bdd.full, bdd.limit };
-	bdd.grow_at_most(bdd.room() / 2);
+	bdd.grow_at_most(unbounded_view ? bdd.room() : bdd.room() / 2);
 	const size_t S = streams.size(), d = w.depth;
 	const uint32_t V = w.vars();
 	const auto& vs = this->v;
@@ -3729,10 +4308,24 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					e.out.push_back(atom(true, 1, s, 0, 0, x.class_of[c]));
 				else if (!x.values.empty())
 					e.out.push_back(atom(true, 1, s, 0, 0, c));
-				else if (constant(s, c) >= 0)
-					e.out.push_back(atom(true, 0, s, 0, 0,
-						(size_t)constant(s, c)));
-				else {
+				else if (constant(s, c) >= 0) {
+					// A tau value is a formula or a term (decision 12):
+					// code 1 or 0 is played as a partner with that code
+					// when there is one, as decode plays it, so that the
+					// output is that value in its own form and the commit
+					// gives it the canonical constant of that form (`1`
+					// or `0` for a term, T or F for a formula); the
+					// constant atom would make it the formula T or F.
+					size_t a = SIZE_MAX;
+					if (is_tau_type<node>(tid))
+						for (auto [s2, k2] : partners(s, current))
+							if (code_of(full, s2, k2) == c) {
+								a = atom(true, 2, s, s2, k2, 0);
+								break;
+							}
+					e.out.push_back(a != SIZE_MAX ? a : atom(true, 0, s,
+						0, 0, (size_t)constant(s, c)));
+				} else {
 					auto ps = partners(s, current);
 					bool found = false;
 					for (auto [s2, k2] : ps) {
@@ -4235,6 +4828,219 @@ protected:
 	}
 };
 
+// Whether the regions that keep their quantifiers over `tid`
+// (formula_regions::closed_type) give moves to play: the algebra of the type
+// decides their closed questions (pack_decide_closed) and its own `solve`
+// gives a model of a formula with quantifiers, as bv's does through cvc5.
+// An algebra without both keeps such regions without moves.
+template <NodeType node>
+static bool closed_regions_give_moves(size_t tid) {
+	return pack_type_decides_closed<node>(tid)
+		&& pack_owner_apply<node>(tid, [&]<typename BA>()
+			-> std::optional<bool> {
+				if constexpr (ba_has_solve<node, BA>) return true;
+				return std::nullopt;
+			}).value_or(false);
+}
+
+// The strategy of a game won on formula_regions that keep their quantifiers,
+// played online. Its labels and moves are those regions, never normalized:
+// with the values of the window in place, each question of a step is a
+// closed formula over the type that its algebra decides whole, and the
+// outputs of a move are a model the algebra's solver gives of the existential
+// question "some outputs keep the move" (closed_regions_give_moves). Each
+// choice, the outputs of a step and the values before step 0, is decided
+// against its region again before it is played: a choice that does not keep
+// the region is an internal error, never an output.
+template <NodeType node>
+struct closed_formula_strategy : formula_strategy<node> {
+	using base = formula_strategy<node>;
+	using tau = tree<node>;
+	using typename base::window;
+	using typename base::values;
+	using typename base::solver_fn;
+	using base::streams;
+	using base::rep;
+	using base::moves;
+	using base::won_init;
+
+	// the type whose algebra decides and solves the regions
+	size_t closed_type = 0;
+
+	explicit closed_formula_strategy(size_t tid) : closed_type(tid) {}
+
+protected:
+	using base::before;
+
+	// The truth of the closed formula `q`; nullopt when it is not closed (a
+	// value it reads is missing) or undecided. One without quantifiers the
+	// algebra does not read (a comparison of 0 and 1 alone names no constant
+	// of the type) is the normalizer's.
+	std::optional<bool> decide(tref q) {
+		poll_limits();
+		const auto& t = tau::get(q);
+		if (t.equals_T()) return true;
+		if (t.equals_F()) return false;
+		if (!t.get_free_vars().empty()) return std::nullopt;
+		auto v = pack_decide_closed<node>(closed_type, q);
+		if (v.has_value() && v.value()) return v.value();
+		// The cause of a failed decision (a refusal, a translation error)
+		// is reported unless the normalizer decides the question instead.
+		report why;
+		if (!v.has_value()) why = std::move(v).report();
+		if (t.find_top(is_quantifier<node>)) {
+			rep.append(std::move(why));
+			return std::nullopt;
+		}
+		auto n = normalize_non_temp<node>(q);
+		std::optional<bool> out;
+		if (n.has_value() && n.value()) {
+			if (tau::get(n.value()).equals_T()) out = true;
+			else if (tau::get(n.value()).equals_F()) out = false;
+		}
+		if (!out) rep.append(std::move(why));
+		rep.append(std::move(n).report());
+		return out;
+	}
+
+	// A model of `q`, whose free variables are outputs, from the solver of
+	// the algebra; nullopt when `q` has none. A question that ran out of its
+	// budget, or that reached a limit of the command, is no "none".
+	result<std::optional<values>> model(tref q) {
+		result<std::optional<values>> r;
+		poll_limits();
+		if (tau::get(q).get_free_vars().empty()) {
+			auto holds = decide(q);
+			r.append(std::move(rep));
+			rep.clear();
+			if (!holds) return r.with_error(code::solver_error,
+				"the data game strategy cannot decide a question of "
+				"its regions");
+			if (!*holds) return r.with_value(std::nullopt);
+			return r.with_value(std::optional<values>(values{}));
+		}
+		auto solved = pack_solve<node, values>(closed_type, q);
+		TAU_TRY(auto sol, std::move(solved));
+		if (!sol) {
+			check_limits();
+			if (!time_budget_exhausted().empty())
+				return r.with_error(code::solver_error,
+					"the data game strategy ran out of time on a "
+					"question of its regions: "
+					+ time_budget_exhausted());
+		}
+		return r.with_value(std::move(sol));
+	}
+
+	result<std::optional<bool>> won_from(const window& win) override {
+		result<std::optional<bool>> r;
+		auto v = decide(this->at_step(won_init->get(), win, 0));
+		r.append(std::move(rep));
+		rep.clear();
+		return r.with_value(v);
+	}
+
+	result<std::optional<bool>> holds_label(size_t i, size_t j,
+		const window& win) override
+	{
+		result<std::optional<bool>> r;
+		auto v = decide(this->at_step(this->labels[i][j]->get(), win, 0));
+		r.append(std::move(rep));
+		rep.clear();
+		return r.with_value(v);
+	}
+
+	result<std::optional<bool>> holds_move(size_t i, size_t j,
+		const window& win) override
+	{
+		result<std::optional<bool>> r;
+		auto v = decide(this->at_step(moves[i][j]->get(), win, 0));
+		r.append(std::move(rep));
+		rep.clear();
+		return r.with_value(v);
+	}
+
+	// The outputs of step `t` as equalities to the values of a model of
+	// the moves of vertex `i`, which the caller's solver gives back as they
+	// are. An output the model leaves free takes the value a move leaves
+	// free, and the outputs chosen must keep the moves: the vertex is won,
+	// so some outputs do.
+	result<tref> constraint(size_t i, const window& win, int_t t) override {
+		result<tref> r;
+		tref any = tau::_F();
+		for (const auto& m : moves[i])
+			any = tau::build_wff_or(any, m->get());
+		tref q = this->at_step(any, win, t);
+		TAU_TRY(auto sol, model(q));
+		if (!sol) return r.with_error(code::internal_error,
+			"the data game strategy finds no outputs that keep the "
+			"region it has won");
+		values chosen;
+		tref cube = tau::_T();
+		for (const auto& s : streams) {
+			if (s.input) continue;
+			tref key = build_out_var_at_n<node>(s.name, t, s.tid);
+			auto it = sol->find(key);
+			tref x = it != sol->end() ? it->second
+				: free_output_value<node>(s.tid);
+			chosen.emplace(key, x);
+			cube = tau::build_wff_and(cube, tau::build_bf_eq(key, x));
+		}
+		auto kept = decide(rewriter::replace<node>(q, chosen));
+		r.append(std::move(rep));
+		rep.clear();
+		if (!kept) return r.with_error(code::solver_error,
+			"the data game strategy cannot decide whether its outputs "
+			"keep the region it has won");
+		if (!*kept) return r.with_error(code::internal_error,
+			"the outputs the data game strategy chose leave the region "
+			"it has won");
+		return r.with_value(cube);
+	}
+
+	// The values before step 0: the inputs 0, as for formula_strategy,
+	// and the outputs a model of the initial region with those inputs.
+	result<bool> choose_before(const solver_fn&) override {
+		result<bool> r;
+		const size_t n = streams.size();
+		subtree_map<node, tref> m;
+		for (tref x : tau::get(won_init->get()).select_top(
+			is_child<node, tau::io_var>))
+		{
+			const size_t s = this->index.at(get_var_name<node>(x));
+			const size_t k = (size_t)get_io_var_shift<node>(x);
+			const size_t tid = streams[s].tid;
+			m.emplace(x, tau::trim(streams[s].input
+				? input_before_start<node>(tid,
+					pack_type_is_dense_order<node>(tid))
+				: this->before_var(s, k, tid)));
+		}
+		TAU_TRY(auto sol, model(rewriter::replace<node>(won_init->get(), m)));
+		if (!sol) return r.with_value(false);
+		window win(n, std::vector<tref>(this->depth + 1, nullptr));
+		before.assign(n, {});
+		for (size_t s = 0; s < n; ++s)
+			for (size_t k = 1; k <= this->depth; ++k) {
+				const size_t tid = streams[s].tid;
+				tref x = streams[s].input
+					? input_before_start<node>(tid,
+						pack_type_is_dense_order<node>(tid))
+					: this->value_of(*sol, this->before_var(s, k, tid),
+						tid);
+				before[s].push_back(tau::geth(x));
+				win[s][k] = x;
+			}
+		TAU_TRY(auto won, won_from(win));
+		if (!won) return r.with_error(code::solver_error,
+			"the data game strategy cannot decide whether its values "
+			"before step 0 reach the region it has won");
+		if (!*won) return r.with_error(code::internal_error,
+			"the values the data game strategy chose before step 0 do "
+			"not reach the region it has won");
+		return r.with_value(true);
+	}
+};
+
 // The streams, depth and vertices of a strategy of `arena` over `atoms`.
 template <NodeType node>
 static void describe_strategy(data_game_strategy<node>& st,
@@ -4262,37 +5068,63 @@ static void describe_strategy(data_game_strategy<node>& st,
 	st.reset();
 }
 
-// A type of the streams the atoms read, when one owner holds the types of
-// them all and decides closed formulas over them (formula_regions::
-// closed_type). Several types of one owner only when the owner says that it
-// decides a formula over several of its types at once
-// (pack_type_decides_closed_across_types), as bv does over several widths:
-// the warm-up marker of pin_written_warm_ups, a stream of the Boolean
-// carrier type, sits beside the streams of a specification that reads an
-// earlier step.
+// The streams and uninterpreted constants `atoms` read.
+template <NodeType node>
+static trefs atom_streams_and_constants(
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	using tau = tree<node>;
+	trefs vs;
+	for (auto& [atom, _] : atoms) {
+		auto read = tau::get(atom).select_top([](tref n) {
+			return is_child<node, tau::io_var>(n)
+				|| is_child<node, tau::uconst_name>(n); });
+		vs.insert(vs.end(), read.begin(), read.end());
+	}
+	return vs;
+}
+
+// Whether the streams and constants `atoms` read fall in one group
+// (closed_group_of).
+template <NodeType node>
+static bool atoms_in_one_closed_group(
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	std::optional<closed_group> one;
+	for (tref v : atom_streams_and_constants<node>(atoms)) {
+		const auto g = closed_group_of<node>(find_ba_type<node>(v));
+		if (!g || (one && *one != *g)) return false;
+		one = g;
+	}
+	return true;
+}
+
+// A type of the streams the atoms read whose owner decides closed
+// formulas over it (formula_regions::closed_type). Its owner decides the
+// questions over its group (closed_group_of) whole: over all its types
+// when it decides a formula over several of them at once, as bv does over
+// several widths (the warm-up marker of pin_written_warm_ups, a stream of
+// the Boolean carrier type, sits beside the streams of a specification
+// that reads an earlier step). Streams of other groups may sit beside
+// them when no comparison reads two groups: the regions then decide each
+// question group by group (closed_group_split), and give no moves to
+// play. An uninterpreted constant the atoms read counts as a stream of
+// its type: the regions hold it rigid (formula_regions).
 template <NodeType node>
 static std::optional<size_t> closed_decision_type(
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
-	using tau = tree<node>;
-	std::optional<size_t> tid, owner;
-	bool several = false;
-	for (auto& [atom, _] : atoms) {
-		// a constant is no variable these decisions close over
-		if (reads_constant<node>(atom)) return std::nullopt;
-		for (tref v : tau::get(atom).select_top(
-			is_child<node, tau::io_var>))
-		{
-			const size_t t = find_ba_type<node>(v);
-			const auto o = pack_owner_index<node>(t);
-			if (!o || (owner && *owner != *o)) return std::nullopt;
-			if (!tid) tid = t, owner = o;
-			else if (t != *tid) several = true;
-		}
+	std::optional<size_t> tid;
+	for (tref v : atom_streams_and_constants<node>(atoms)) {
+		const size_t t = find_ba_type<node>(v);
+		if (!pack_owner_index<node>(t)) return std::nullopt;
+		if (!tid && pack_type_decides_closed<node>(t)) tid = t;
 	}
-	if (!tid || !pack_type_decides_closed<node>(*tid)) return std::nullopt;
-	if (several && !pack_type_decides_closed_across_types<node>(*tid))
-		return std::nullopt;
+	if (!tid || atoms_in_one_closed_group<node>(atoms)) return tid;
+	report none;
+	closed_group_split<node> split{ none };
+	for (auto& [atom, _] : atoms)
+		if (!split.separate(atom)) return std::nullopt;
 	return tid;
 }
 
@@ -4313,17 +5145,33 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // formula regions only when `formulas` is set. With `strategy`, a won game
 // also gives the system's strategy there. The strategy is built after the
 // verdict, so the verdict is the same whether one is asked for or not,
-// `needs_strategy` aside (below); one that does not fit leaves the verdict
-// as it is, and `unbuilt` then says what stopped it.
-// When class codes that read uninterpreted constants decide the game, it
-// has no strategy, and `constants_condition` takes the condition on the
+// `needs_strategy` aside (below). Moves that do not fit the table that
+// decided are built on the formula regions, then on the regions that keep
+// their quantifiers where those give moves, then on the codes built again
+// (below); moves that fit none leave the verdict as it is, and `unbuilt`
+// then says what stopped them.
+// When class codes that read uninterpreted constants decide the game, or
+// regions that keep their quantifiers over atoms that read them, it has no
+// strategy, and `constants_condition` takes the condition on the
 // constants it is won for: W(p), set also when the question whether some
 // value satisfies it is left undecided. With `codes_only`, no formula
-// regions follow, in this call or after it (a program's strategy): no bound
-// of the method then gives the codes up, and only the limits of the command
-// end them. With `needs_strategy` too, a verdict that comes with no
-// strategy is not given: the regions that keep their quantifiers give no
-// moves to play, so only the environment's win there decides the game.
+// regions follow, in this call or after it (a program's strategy). With
+// `needs_strategy` too, a verdict that comes with no
+// strategy is not given: the regions that keep their quantifiers give moves
+// only where their algebra gives models of their questions (closed_regions_
+// give_moves), so elsewhere, and where those moves are not built, only the
+// environment's win there decides the game.
+//
+// The codes are tried first on the first window and table, whose bounds
+// (max_blasted_width and the others, data_game_bdd_caps) choose the route
+// only. When they leave the game open, and the formula regions after them
+// do too (or none follow: `codes_only`), the codes are built again on the
+// window without those bounds, in a table that only the limits of the
+// command bound, with no tabulation or product given up: they decide every
+// game whose atoms that window reads and whose labels it evaluates, or
+// reach a limit. A caller with a cheaper route of its own to try after the
+// formula regions unsets `codes_again`, tries that route, and builds the
+// codes again last, with `codes_only`.
 template <NodeType node>
 static result<data_game_verdict> solve_data_game_once(
 	const std::string& skeleton,
@@ -4333,10 +5181,11 @@ static result<data_game_verdict> solve_data_game_once(
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
 	htref* constants_condition = nullptr,
 	std::string* unbuilt = nullptr, bool codes_only = false,
-	bool needs_strategy = true)
+	bool needs_strategy = true, bool codes_again = true)
 {
 	using tau = tree<node>;
 	result<data_game_verdict> r;
+	if (data_game_test_no_formulas) formulas = false;
 	// Every stream an atom reads is an input or an output, read at a step
 	// relative to t: the pipeline reads a fixed step through a stream of
 	// its own before the game (the step counter and its latches, the holds
@@ -4354,8 +5203,18 @@ static result<data_game_verdict> solve_data_game_once(
 	// Reports of the deciders this call tries; a caller that decides demotes
 	// the rest to warnings.
 	report drops;
-	const auto window = make_code_window<node>(atoms, 1024, drops);
-	if (!window && !formulas) {
+	const auto window = make_code_window<node>(atoms, drops, true);
+	// The window of the codes built again (above) when the first one
+	// declines, without its bounds; built when it is needed, which with no
+	// route but the codes is at once.
+	std::optional<code_window> wide;
+	bool wide_made = false;
+	auto make_wide = [&] {
+		if (!wide_made) wide = make_code_window<node>(atoms, drops, false);
+		wide_made = true;
+	};
+	if (!window && codes_only) make_wide();
+	if (!window && !wide && !formulas) {
 		LOG_DEBUG << "Data game undecided: the atoms have no code window "
 			"and the formula regions are not asked for";
 		r.append(std::move(drops));
@@ -4368,9 +5227,10 @@ static result<data_game_verdict> solve_data_game_once(
 	// of the game when none is.
 	data_arena<node> arena;
 	bool built = false;
-	std::vector<std::pair<std::string, report>> failed;
+	struct rejected { std::string why, algo; report rep; };
+	std::vector<rejected> failed;
 	for (const auto& algo : ltlsynt_game_algorithms()) {
-		auto game = alg_d::call_ltlsynt_game(skeleton, input_props,
+		auto game = call_ltlsynt_game(skeleton, input_props,
 			output_props, algo);
 		if (!game.has_value()) {
 			LOG_DEBUG << "Data game: ltlsynt --algo=" << algo
@@ -4378,7 +5238,8 @@ static result<data_game_verdict> solve_data_game_once(
 			// without ltlsynt no construction gives a game
 			const bool missing = report_has_code(game.report(),
 				code::not_found);
-			failed.emplace_back(algo, std::move(game).report());
+			failed.push_back({ "ltlsynt gave no game with this "
+				"construction", algo, std::move(game).report() });
 			if (missing) break;
 			continue;
 		}
@@ -4386,19 +5247,25 @@ static result<data_game_verdict> solve_data_game_once(
 		// gives the game of the next one (synthesize_game), with a warning
 		// that names both: it is kept, as the report of a failed one is.
 		auto read = r.merge_take(std::move(game));
-		if ((built = build_data_arena<node>(arena, *read, atoms)))
-			break;
+		auto made = build_data_arena<node>(arena, *read, atoms);
+		if ((built = made.has_value())) break;
+		// the next construction may give a game that is read
 		arena = {};
+		failed.push_back({ "the game of this ltlsynt construction is no "
+			"arena", algo, std::move(made).report() });
 	}
-	for (auto& [algo, rep] : failed)
-		append_rejected_candidate(r, "ltlsynt gave no game with this "
-			"construction", "--algo=" + algo, std::move(rep), built);
+	for (auto& [why, algo, rep] : failed)
+		append_rejected_candidate(r, why, "--algo=" + algo,
+			std::move(rep), built);
 	if (!built) {
-		LOG_DEBUG << "Data game undecided: no ltlsynt game construction "
-			"gives an arena the solver reads";
+		LOG_DEBUG << "Data game: no ltlsynt game construction gives an "
+			"arena the solver reads";
 		r.append(std::move(drops));
+		// every construction failed with an error that says why; none
+		// leaves the game undecided
 		if (r.report().has_error()) return r;
-		return r.with_value(data_game_verdict::undecided);
+		return r.with_error(code::internal_error,
+			"no ltlsynt game construction was tried for the data game");
 	}
 	// the time limit of the command bounds the solving in tau as it bounds
 	// the ltlsynt child (global_limits.h): the window, the labels, every
@@ -4407,7 +5274,7 @@ static result<data_game_verdict> solve_data_game_once(
 		limits_deadline();
 	LOG_DEBUG << "Data game arena built from the ltlsynt game: "
 		<< arena.v.size() << " vertices, solved over "
-		<< (window ? "BDD codes" : "formula regions")
+		<< (window || wide ? "BDD codes" : "formula regions")
 		<< (formulas && window ? ", then formula regions" : "");
 	// The verdict is decided without the system's moves: they hold nodes
 	// and formulas of their own, which a game that fits without them can
@@ -4427,14 +5294,13 @@ static result<data_game_verdict> solve_data_game_once(
 	// (`other` when no bound did). The build runs under the limits of the
 	// command, as the verdict does; the budget of a question it asks that
 	// runs out fails the strategy, not the verdict.
-	auto build = [&](auto& regions, size_t rounds, auto&& other) {
+	auto build = [&](auto& regions, auto&& other) {
 		time_budget_handled budget;
-		data_game_solver solver(regions, arena, rounds, true, deadline);
+		data_game_solver solver(regions, arena, true, deadline);
 		auto b = solver.solve_all();
 		std::string why;
 		if (budget.ran_out()) why = time_budget_exhausted();
-		else if (!b) why = solver.capped
-			? "ltl-data-fixpoint-rounds reached" : other();
+		else if (!b) why = other();
 		// the moves of a build that does not reach the start play nothing
 		else if (!regions.reached(b->sys[arena.init])) why = other();
 		if (!why.empty()) {
@@ -4451,22 +5317,48 @@ static result<data_game_verdict> solve_data_game_once(
 	// the codes ran out of a table the memory limit made smaller than the
 	// bound of the route
 	bool codes_capped_out = false;
-	if (window) {
-		const data_game_bdd_size size = data_game_bdd_caps(!codes_only);
-		code_regions<node> codes(arena, *window, size.nodes, size.memo,
-			!codes_only);
+	// What ended the codes of one table: whether a bound of the route or of
+	// the memory limit gave them up (a table, a tabulation, a product or a
+	// quotient past it), and whether they ran out of nodes.
+	struct codes_end { bool bounded = false, full = false; };
+	// whether codes without the bounds of the route were played
+	bool codes_unbounded = false;
+	// The game played on the codes of `win` in a table of `size`, with the
+	// bounds of the route when `route`: it sets `wins` when they decide it,
+	// and the strategy of a won game when one is asked for and fits. With
+	// `for_moves` the game is decided already and played for its strategy
+	// alone: a table the memory limit fills stops that strategy, not the
+	// command.
+	auto on_codes = [&](const code_window& win,
+		const data_game_bdd_size& size, bool route,
+		bool for_moves = false) -> codes_end
+	{
+		// Codes without the bounds of the route end only at a limit of the
+		// command, and their table never reads the time of a bitvector
+		// question. Once one went past its time budget (bv-solve-timeout),
+		// the unit of work answers with that budget whatever they decide
+		// (with_budget): they are not built, or with no limit of the
+		// command they would keep it from that answer without end.
+		if (!route && !time_budget_exhausted().empty()) {
+			LOG_DEBUG << "Data game: a bitvector question went past its "
+				"time budget, the codes are not built again";
+			return {};
+		}
+		codes_unbounded = codes_unbounded || !route;
+		code_regions<node> codes(arena, win, size.nodes, size.memo, route);
+		bool decided = false;
 		if (codes.init()) {
 			// a class code that reads a constant gives no strategy: its
 			// classes and moves are played with the constants' values in
 			// them, a game of its own (ltl_constants_condition)
-			const bool keep_codes = keep && !window->constants;
-			// a finite lattice: every fixpoint ends without a cap
-			data_game_solver solver(codes, arena, 0, false, deadline);
+			const bool keep_codes = keep && !win.constants;
+			data_game_solver solver(codes, arena, false, deadline);
 			auto w = solver.solve_all();
 			std::optional<data_bdd::id> won;
-			if (w && !window->constants)
+			if (w && !win.constants) {
 				wins = codes.reached(w->sys[arena.init]);
-			else if (w) won = codes.before_start(w->sys[arena.init]);
+				decided = wins.has_value();
+			} else if (w) won = codes.before_start(w->sys[arena.init]);
 			if (won) {
 				// the values of the constants the game is won for
 				tref cond = codes.condition_formula(*won);
@@ -4484,6 +5376,7 @@ static result<data_game_verdict> solve_data_game_once(
 					if (constants_condition)
 						*constants_condition = tau::geth(cond);
 					wins = some_constants_satisfy<node>(cond, drops);
+					decided = wins.has_value();
 					if (!wins) drops.error(code::solver_error,
 						"Cannot decide whether some value of the "
 						"uninterpreted constants satisfies the condition "
@@ -4495,8 +5388,8 @@ static result<data_game_verdict> solve_data_game_once(
 			// such a game is won with no strategy, and is not solved again
 			// on the formulas for one
 			if (won) constants_won = true;
-			auto b = keep_codes && wins && *wins
-				? build(codes, 0, [&] { return codes.declined
+			auto b = keep_codes && decided && *wins
+				? build(codes, [&] { return codes.declined
 					? "a move reads past the code window"
 					: "the node table of the codes is full"; })
 				: std::nullopt;
@@ -4506,7 +5399,7 @@ static result<data_game_verdict> solve_data_game_once(
 				codes.bdd.max_nodes = data_bdd::max_ids;
 				codes.bdd.grow_freely();
 				auto st = std::make_shared<code_strategy<node>>(
-					*window, std::move(codes.bdd));
+					win, std::move(codes.bdd));
 				describe_strategy<node>(*st, arena, atoms);
 				for (size_t i = 0; i < arena.v.size(); ++i) {
 					st->labels.emplace_back(
@@ -4518,9 +5411,11 @@ static result<data_game_verdict> solve_data_game_once(
 					st->moves.push_back(b->moves[i]);
 				}
 				st->won_init = b->sys[arena.init];
-				// without a Mealy view the moves are played directly
-				st->build_mealy(data_game_mealy_max_states,
-					data_game_mealy_max_edges);
+				// without a Mealy view the moves are played directly; a
+				// program has no moves to play, so its view is not bounded
+				// but by the room of the table and the limits
+				st->unbounded_view = codes_only;
+				st->build_mealy(st->view_max_states(), st->view_max_edges());
 				*strategy = st;
 				have_strategy = true;
 			}
@@ -4532,52 +5427,112 @@ static result<data_game_verdict> solve_data_game_once(
 		drops.append(std::move(codes.rep));
 		// with no route to fall back to, a table full at the size the
 		// memory limit left it is that limit reached
-		if (size.memory_bound && codes.out_of_room())
-			reach_limit(limit_kind::memory);
-		codes_capped_out = size.memory_capped && codes.out_of_room();
+		if (size.memory_bound && codes.out_of_room()) {
+			if (!for_moves) reach_limit(limit_kind::memory);
+			note_missing("the memory limit of the command was reached");
+		}
+		// with no memory limit, a table bounded by nothing but the ids of
+		// its nodes that fills them before a verdict has outgrown what one
+		// table holds, which no limit of the command sets
+		if (!for_moves && !size.nodes && !wins && codes.out_of_room())
+			drops.error(code::out_of_range, "The data game over codes "
+				"needs more BDD nodes than one table can name");
+		return { codes.bounded_out || (size.nodes && codes.out_of_room()),
+			codes.out_of_room() };
+	};
+	// whether the codes built again may decide what the first codes left
+	// open: the first window declined, or a bound gave its codes up
+	bool again = !window;
+	if (window) {
+		const data_game_bdd_size size = data_game_bdd_caps(!codes_only);
+		const codes_end end = on_codes(*window, size, !codes_only);
+		again = end.bounded;
+		codes_capped_out = size.memory_capped && end.full;
 	}
-	// codes the BDD cannot hold leave the game to the formulas, and those
-	// with quantifiers the normalizer leaves standing to a type whose owner
-	// decides them whole
+	// codes the first table cannot hold leave the game to the formulas, and
+	// those with quantifiers the normalizer leaves standing to a type whose
+	// owner decides them whole, the parts of other groups decided apart
 	std::vector<std::optional<size_t>> modes{ std::nullopt };
 	if (auto t = closed_decision_type<node>(atoms)) modes.push_back(t);
+	const bool atoms_read_constants = std::ranges::any_of(atoms,
+		[](const auto& a) { return reads_constant<node>(a.first); });
+	// closed regions decided group by group give no moves
+	const bool one_group = atoms_in_one_closed_group<node>(atoms);
 	for (auto mode : modes) {
-		// a game won on the codes whose strategy did not fit them is
-		// solved on the formulas for its moves alone, which regions that
-		// keep quantifiers do not give
+		// a game won whose strategy did not fit the codes, or could not be
+		// read on the normalized formulas, is solved again for its moves
+		// alone: on the normalized formulas, then on regions that keep
+		// quantifiers where those give moves
 		const bool moves_only = wins && *wins && keep && !have_strategy
 			&& !constants_won;
-		if (!formulas || (wins && !moves_only) || (moves_only && mode))
-			break;
-		// The regions that keep quantifiers give no moves to play: for a
-		// caller that needs the strategy, only the environment's win there
-		// decides the game, as it decides the verdict of a caller that
-		// asks for no strategy.
-		const bool loss_only = mode && keep && needs_strategy;
+		if (!formulas || (wins && !moves_only)) break;
+		// Regions that keep quantifiers give moves to play only where their
+		// algebra gives models of their questions (closed_regions_give_moves);
+		// elsewhere, for a caller that needs the strategy, only the
+		// environment's win there decides the game, as it decides the
+		// verdict of a caller that asks for no strategy.
+		// Regions that hold constants rigid are won for the values of a
+		// condition, as class codes that read constants are: such a game
+		// has no strategy until the values are chosen.
+		const bool rigid = mode && atoms_read_constants;
+		const bool closed_moves = mode && !rigid && one_group
+			&& closed_regions_give_moves<node>(*mode);
+		if (moves_only && mode && !closed_moves) break;
+		const bool loss_only = mode && !rigid && keep && needs_strategy;
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
-		const size_t rounds = ltl_data_fixpoint_rounds();
 		if (!moves_only) {
-			data_game_solver solver(regions, arena, rounds, false,
-				deadline);
+			data_game_solver solver(regions, arena, false, deadline);
 			auto w = solver.solve_all();
 			if (w) wins = regions.reached(w->sys[arena.init]);
-			if (loss_only && wins && *wins) wins.reset();
+			// an initial region that reads no constant is won for every
+			// value or for none
+			if (rigid && w && (regions.won_for || wins)) {
+				tref cond = regions.won_for ? regions.won_for
+					: *wins ? tau::_T() : tau::_F();
+				// the quantifiers of the steps before step 0 are
+				// eliminated where the normalizer can, as on class codes;
+				// those it leaves stand
+				if (!tau::get(cond).equals_T()
+					&& !tau::get(cond).equals_F())
+				{
+					auto n = normalize_non_temp<node>(cond);
+					if (n.has_value() && n.value()) cond = n.value();
+					drops.append(std::move(n).report());
+				}
+				LOG_DEBUG << "Data game on regions that keep their "
+					"quantifiers and hold the constants rigid: won "
+					"exactly for " << LOG_FM(cond);
+				if (constants_condition)
+					*constants_condition = tau::geth(cond);
+			}
+			if (loss_only && !closed_moves && wins && *wins) wins.reset();
 		}
-		// a region that keeps quantifiers gives no moves to play; the
-		// build reads the eliminations of the verdict's regions back
-		auto b = keep && wins && *wins && !mode
-			? build(regions, rounds, [] { return "the moves could not "
-				"be read on the formula regions"; })
+		// the build reads the eliminations of the verdict's regions back,
+		// or the closed regions as they are
+		auto b = keep && wins && *wins && (!mode || closed_moves)
+			? build(regions, [&] { return mode
+				? "the moves could not be read on the regions that "
+					"keep their quantifiers"
+				: "the moves could not be read on the formula regions"; })
 			: std::nullopt;
+		// a win on closed regions with no moves to play is no win for a
+		// caller that needs them; a verdict given before stands
+		if (loss_only && closed_moves && !moves_only && wins && *wins && !b)
+			wins.reset();
 		// so a game won there has no strategy, whatever stopped the codes
 		// and the regions before
-		if (keep && mode && wins && *wins)
+		if (keep && mode && !rigid && !closed_moves && wins && *wins)
 			note_missing("the game was won on regions that keep their "
 				"quantifiers, which give no moves to play");
 		if (b) {
-			auto st = std::make_shared<formula_strategy<node>>();
+			// closed regions are played online, each move a model of
+			// its closed question
+			std::shared_ptr<formula_strategy<node>> st = closed_moves
+				? std::shared_ptr<formula_strategy<node>>(std::make_shared<
+					closed_formula_strategy<node>>(*mode))
+				: std::make_shared<formula_strategy<node>>();
 			describe_strategy<node>(*st, arena, atoms);
 			for (size_t i = 0; i < arena.v.size(); ++i) {
 				st->labels.emplace_back();
@@ -4592,6 +5547,45 @@ static result<data_game_verdict> solve_data_game_once(
 			have_strategy = true;
 		}
 		drops.append(std::move(regions.rep));
+	}
+	// The game is still open, after the formula regions or with none to
+	// follow, and a bound of the first codes, or of their window, kept them
+	// from it: the codes are built again with none of those bounds, and only
+	// the limits of the command end them (on_codes). A caller that asks for
+	// the codes alone (`formulas` and `codes_only` unset) has the formula
+	// regions to come, and they come first; one that unsets `codes_again`
+	// builds the codes again later itself.
+	if (!wins && ((formulas && codes_again) || codes_only) && again) {
+		if (!window) make_wide();
+		if (const code_window* win = window ? &*window
+			: wide ? &*wide : nullptr)
+		{
+			LOG_DEBUG << "Data game open: its codes are built again without "
+				"the bounds of the first table";
+			// what stopped the strategy of the first codes stops none now
+			missing.clear();
+			(void) on_codes(*win, data_game_bdd_caps(false), false);
+		}
+	}
+	// A game won with no strategy, its moves past the bounds of the first
+	// codes and unread on the formula regions: the codes are built again
+	// without those bounds for its moves alone, as above, and its verdict
+	// stands whatever they give.
+	if (keep && wins && *wins && !have_strategy && !constants_won
+		&& !atoms_read_constants && !codes_unbounded
+		&& ((formulas && codes_again) || codes_only))
+	{
+		if (!window) make_wide();
+		if (const code_window* win = window ? &*window
+			: wide ? &*wide : nullptr)
+		{
+			LOG_DEBUG << "Data game won with no strategy: its codes are "
+				"built again without the bounds of the first table for its "
+				"moves";
+			const std::optional<bool> verdict = wins;
+			(void) on_codes(*win, data_game_bdd_caps(false), false, true);
+			wins = verdict;
+		}
 	}
 	if (unbuilt && keep && wins && *wins && !have_strategy)
 		*unbuilt = missing;
@@ -4663,12 +5657,13 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
-	std::string* unbuilt = nullptr, bool codes_only = false)
+	std::string* unbuilt = nullptr, bool codes_only = false,
+	bool codes_again = true)
 {
 	auto* games = won_data_games<node>();
 	if (!games) return solve_data_game_once<node>(skeleton, atoms,
 		input_props, output_props, formulas, strategy, nullptr, unbuilt,
-		codes_only);
+		codes_only, true, codes_again);
 	auto same = [&](const won_data_game<node>& g) {
 		return g.formulas == formulas && g.skeleton == skeleton
 			&& g.input_props == input_props
@@ -4697,7 +5692,7 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	// needs it; this call needs it only when it asks for it.
 	auto verdict = solve_data_game_once<node>(skeleton, atoms, input_props,
 		output_props, formulas, &won, nullptr, &why, codes_only,
-		strategy != nullptr);
+		strategy != nullptr, codes_again);
 	if (strategy) {
 		*strategy = std::move(won);
 		if (unbuilt) *unbuilt = std::move(why);

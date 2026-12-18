@@ -68,6 +68,18 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
+	 * @brief Write a value of a stream so that an input reads it back: in
+	 * decimal, but the number one of a width above 1 braced, `{ 1 }`, since
+	 * a bare `1` reads as all ones (parse_value).
+	 */
+	static std::ostream& print_value(std::ostream& os, const bv& x) {
+		if (x.isBitVectorValue() && x.getSort().getBitVectorSize() > 1
+			&& x.getBitVectorValue(10) == "1")
+				return os << "{ 1 }";
+		return print_constant(os, x);
+	}
+
+	/**
 	 * @brief Hash a bv constant by content, not by cvc5 term creation id.
 	 * See hash_bv_constant (backends/cvc5/cvc5.h) and GitHub #89.
 	 */
@@ -183,8 +195,16 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		return parse_bv<PackBAs...>(src, type_tree);
 	}
 
+	/// A bare stream value: a bare `1` is all ones, as in a formula.
+	static result<typename node_t::constant_with_type>
+	parse_value(const std::string& src, tref type_tree)
+	{
+		return parse_bv_value<PackBAs...>(src, type_tree);
+	}
+
 	// Optional capabilities: bv brings its own decision procedure, so generic
-	// code asks the pack for one rather than naming solve_bv/is_bv_formula_sat.
+	// code asks the pack for one rather than naming solve_bv or
+	// bv_formula_sat_status.
 
 	/**
 	 * @brief Solve @p form with bv's own solver.
@@ -210,9 +230,15 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	static result<std::optional<solution<node_t>>> solve_extreme(tref form,
 		bool maximum)
 	{
+		return solve_extreme_in_order(form, maximum, {});
+	}
+
+	static result<std::optional<solution<node_t>>> solve_extreme_in_order(
+		tref form, bool maximum, const trefs& order)
+	{
 		result<std::optional<solution<node_t>>> r;
 		TAU_TRY(form, widen_arithmetic(form));
-		TAU_TRY(auto sol, solve_bv_extreme<node_t>(form, maximum));
+		TAU_TRY(auto sol, solve_bv_model<node_t>(form, maximum, order));
 		return r.with_value(std::move(sol));
 	}
 
@@ -227,33 +253,53 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
+	 * @brief Satisfiability of @p form after its exact arithmetic is
+	 * widened: true, false, or nullopt when cvc5 gives up (a spent time
+	 * budget) or the translation declines the formula.
+	 *
+	 * A widening refusal (a width past the widest type) and a translation
+	 * error are the result's error, never "unsatisfiable" or "undecided":
+	 * a caller that must answer reports the cause.
+	 */
+	static result<std::optional<bool>> sat_status_or_error(tref form) {
+		result<std::optional<bool>> r;
+		// Exact arithmetic must see the widened atoms before cvc5 does.
+		TAU_TRY(form, widen_arithmetic(form));
+		TAU_TRY(auto status, bv_formula_sat_status<node_t>(form));
+		if (status == bv_sat_status::sat) return r.with_value(true);
+		if (status == bv_sat_status::unsat) return r.with_value(false);
+		return r.with_value(std::optional<bool>{});
+	}
+
+	/**
 	 * @brief Definite satisfiability of @p form, or nullopt when undecided.
 	 *
 	 * cvc5 answering unknown, and translation failing, both mean "no definite
 	 * answer" -- never "unsatisfiable".
 	 */
-	// Exact arithmetic must see the widened atoms before cvc5 does.
 	// A probe: every caller of pack_sat_status reads nullopt as "decide it
 	// the long way", and that way runs solve(), which reports a widening
-	// refusal (bv-max-width) or a translation error. Answering undecided
+	// refusal (a width past the widest type) or a
+	// translation error. Answering undecided
 	// here loses no failure the user can see.
 	static std::optional<bool> sat_status(tref form) {
-		form = widen_arithmetic(form).value_or(nullptr);
-		if (!form) return std::nullopt;
-		auto status = bv_formula_sat_status<node_t>(form).value_or(std::nullopt);
-		if (status == bv_sat_status::sat) return true;
-		if (status == bv_sat_status::unsat) return false;
-		return std::nullopt;
+		return sat_status_or_error(form).value_or(std::nullopt);
 	}
 
 	/**
 	 * @brief The truth of the closed bitvector formula @p form, decided
 	 * whole by its bits or cvc5 whatever its quantifier prefix; nullopt
-	 * when the formula is not bv's or the decision is undecided.
+	 * when the formula is not bv's or cvc5 gives up.
 	 */
-	static std::optional<bool> decide_closed(tref form) {
-		if (!can_solve(form)) return std::nullopt;
-		return sat_status(form);
+	// No long way follows a closed decision: the data game's regions and
+	// the interpreter answer from it alone, so a widening refusal or a
+	// translation error is the result's error, for them to report as the
+	// cause, not an undecided answer that hides it.
+	static result<std::optional<bool>> decide_closed(tref form) {
+		if (!can_solve(form))
+			return result<std::optional<bool>>{}.with_value(
+				std::optional<bool>{});
+		return sat_status_or_error(form);
 	}
 	/// decide_closed reads a formula over several widths at once: each
 	/// width is a sort of its own in the bits and in cvc5.
@@ -322,7 +368,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 
 	/**
 	 * @brief The largest width `overflow off` may give a bitvector term:
-	 * the option bv-max-width, and never more than a type can carry.
+	 * the widest bitvector type (bv[65535]).
 	 */
 	static size_t max_width() { return bv_width_cap(); }
 
@@ -397,8 +443,11 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 *
 	 * Distinct from `parse` failing, which cannot tell the two apart; the REPL
 	 * keeps reading on truncation and stops on a genuine syntax error.
+	 * A literal of the grammar is complete, so it is not handed to the
+	 * parser, which keeps the tree of every text it reads.
 	 */
 	static bool literal_incomplete(const std::string& src) {
+		if (split_bv_literal(src)) return false;
 		auto result = bitvector_parser::instance()
 			.parse(src.c_str(), src.size());
 		return !result.found && result.parse_error.at_eof();
@@ -419,6 +468,51 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		return tau::get(tau::bf, { tau::get_ba_constant(
 			make_bitvector_value(width.value(), value),
 			ba_type) });
+	}
+
+	/**
+	 * @brief The first value of `bv[n]` in the unsigned order, all bits
+	 * clear, as a bf constant (ba_has_value_enumeration); nullptr for a
+	 * type without a width.
+	 */
+	static tref first_value(size_t ba_type) {
+		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
+		if (!width.has_value()) return nullptr;
+		return value_constant(ba_type, 0);
+	}
+
+	/**
+	 * @brief The value after the value @p c of `bv[n]` in the unsigned
+	 * order, as a bf constant: nullptr after all bits set, nullopt when
+	 * @p c is no value of the type. Counted on the bits, so any width.
+	 * The construction hooks write all bits clear as the typed `0` and all
+	 * bits set as the typed `1`, which are read as those values.
+	 */
+	static std::optional<tref> next_value(size_t ba_type, tref c) {
+		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
+		if (!width.has_value()) return std::nullopt;
+		const auto& t = tau::get(c);
+		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		std::string bits;
+		if (x.is(tau::bf_f)) bits = std::string(width.value(), '0');
+		else if (x.is(tau::bf_t)) bits = std::string(width.value(), '1');
+		else {
+			if (!x.is_ba_constant()) return std::nullopt;
+			auto v = x.get_ba_constant();
+			if (!std::holds_alternative<bv>(v)) return std::nullopt;
+			const bv& b = std::get<bv>(v);
+			if (!b.isBitVectorValue()) return std::nullopt;
+			bits = b.getBitVectorValue(2);
+		}
+		if (bits.size() > width.value()) return std::nullopt;
+		bits.insert(0, width.value() - bits.size(), '0');
+		size_t i = bits.size();
+		while (i > 0 && bits[i - 1] == '1') bits[--i] = '0';
+		// all bits were set: c is the last value
+		if (i == 0) return tref{ nullptr };
+		bits[i - 1] = '1';
+		return tau::get(tau::bf, { tau::get_ba_constant(
+			make_bitvector_value(width.value(), bits, 2), ba_type) });
 	}
 
 	/**
@@ -477,6 +571,14 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		return bv_codegen_constant_expr<node_t>(cst);
 	}
 };
+
+/// The bitvector extreme in the requested variable order, for pack_solve_extreme.
+template <NodeType node>
+result<std::optional<solution<node>>> tau_solve_extreme_in_order(const bv*,
+	const node*, tref form, bool maximum, const trefs& order)
+{
+	return ba_descriptor<bv, node>::solve_extreme_in_order(form, maximum, order);
+}
 
 } // namespace idni::tau_lang
 

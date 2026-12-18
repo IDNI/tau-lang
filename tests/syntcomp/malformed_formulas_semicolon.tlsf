@@ -1,0 +1,12 @@
+// the ';' between the formulas G ack and G req on line 11 is missing.
+INFO {
+  TITLE:       "syntax error"
+  DESCRIPTION: "a malformed TLSF file"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { req; }
+  OUTPUTS { ack; }
+  GUARANTEE { G ack G req; }
+}

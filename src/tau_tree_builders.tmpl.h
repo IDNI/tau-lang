@@ -1,5 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <algorithm>
 #include <numeric>
 
 #include "tau_tree.h"
@@ -22,21 +23,22 @@ tref canonize_quantifier_ids(tref fm) {
 	// Going down fm again, replace found bound variables with corresponding
 	// quantifier id variable
 	subtree_map<node, size_t> scope_to_id;
+	// One entry per open binder: the largest id among the binders closed
+	// so far below it (0 if none). Its own id is that + 1, known when it
+	// closes, so each binder costs O(1) instead of a walk over the whole
+	// stack of open binders (quadratic in the nesting depth).
 	std::vector<size_t> scope_id;
 	auto populate_scope = [&](tref n) {
-		if (is_quantifier<node>(n)) {
-			scope_id.push_back(1);
-			for (size_t i = scope_id.size(); i > 1; --i) {
-				if (scope_id[i-2] == scope_id[i-1])
-					++scope_id[i-2];
-			}
-		}
+		if (is_quantifier<node>(n)) scope_id.push_back(0);
 		return !tree<node>::get(n).is_term();
 	};
 	auto populate_ids = [&](tref n) {
 		if (is_quantifier<node>(n)) {
-			scope_to_id.emplace(n, scope_id.back());
+			const size_t id = scope_id.back() + 1;
 			scope_id.pop_back();
+			scope_to_id.emplace(n, id);
+			if (!scope_id.empty())
+				scope_id.back() = std::max(scope_id.back(), id);
 		}
 	};
 	pre_order<node>(fm).visit(populate_scope, all, populate_ids);
@@ -840,12 +842,17 @@ tref build_ba_constant(const typename node::constant& constant,
 	return tree<node>::get_ba_constant(constant, ba_type_id);
 }
 
+// The bf wrapping the constant @p constant of the type @p ba_type_id;
+// nullptr when the pool refuses the constant for that type (an open qlt
+// interval given the type qlt, see ba_constant_fits_type): a bf with a
+// null child would be dereferenced by the type propagation of tree::get.
 template <NodeType node>
 tref build_bf_ba_constant(const typename node::constant& constant,
 		size_t ba_type_id, tref right) {
 	using tau = tree<node>;
-	return tau::get(tau::bf, {
-		tau::get_ba_constant(constant, ba_type_id) }, right);
+	tref c = tau::get_ba_constant(constant, ba_type_id);
+	if (!c) return nullptr;
+	return tau::get(tau::bf, { c }, right);
 }
 
 template <NodeType node>

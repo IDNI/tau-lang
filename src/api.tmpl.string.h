@@ -79,8 +79,9 @@ result<std::string> api<node>::apply_def(
 
 // Reads the expression given to the string apply_defs and apply_all_defs.
 // A formula or a term is read untyped, as the definitions are: a spec infers
-// default types into the call's arguments, and a typed call no longer
-// matches an untyped definition head. A formula written as a spec, with the
+// default types into the call's arguments. A call typed as written
+// (`f(z:sbf)`) is typed against its head when the definitions are applied
+// (calls_typed_as), as simplify types it. A formula written as a spec, with the
 // trailing '.', is read the same way. Only an input that is no formula or
 // term, a spec with its own definitions, is read as a spec. A bare call
 // parses as a predicate call; it is a function call when one of @p heads,
@@ -117,13 +118,17 @@ result<tref> read_for_defs(const std::string& expr, const trefs& heads) {
 		? tt(parsed) | tau::wff_ref | tau::ref | tt::ref : nullptr)
 	{
 		const rr_sig sig = get_rr_sig<node>(call);
-		for (tref head : heads)
-			if (tau::get(head).is(tau::ref)
-				&& get_rr_sig<node>(head) == sig)
-			{
+		for (tref head : heads) {
+			// a function head is wrapped in bf, or a bare ref when the
+			// definition was read without type inference
+			const auto& h = tau::get(head);
+			tref ref = h.is(tau::ref) ? head
+				: h.is(tau::bf) ? unwrap_to_ref<node>(head) : nullptr;
+			if (ref && get_rr_sig<node>(ref) == sig) {
 				TAU_TRY(parsed, api<node>::get_term(text));
 				break;
 			}
+		}
 	}
 	return r.with_assert_check_value(parsed);
 }
@@ -382,16 +387,16 @@ result<std::string> api<node>::eliminate_quantifiers(
 }
 
 template <NodeType node>
-result<tref> api<node>::parse_as_written(const std::string& expr) {
+result<tref> api<node>::parse_as_written(const std::string& expr, bool check_time) {
 	result<tref> r;
-	auto fot = [&expr] {
+	auto fot = [&expr, check_time] {
 		// The decision procedures read the warm-up of each clause before
 		// the construction hooks run (pin_written_warm_ups).
 		use_hooks_guard<node> hooks_off(false);
-		return get_formula_or_term(expr);
+		return read_formula_or_term<node>(expr, true, check_time);
 	}();
 	if (fot.has_value()) return fot;
-	auto spec = get_spec_as_written(expr);
+	auto spec = get_spec(expr, true, check_time);
 	if (!spec.has_value()) {
 		r.merge(std::move(fot));
 		r.merge(std::move(spec));
@@ -438,7 +443,12 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	TAU_TRY([[maybe_unused]] bool accepted, run_accepts(spec, true));
 	TAU_TRY(auto defs, get_nso_rr(spec));
 	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
+	// The formula realizable decides (realizability_target, whose checks
+	// of the spec as written are made above), so that the circuit and the
+	// machine read it as realizable and run do, normalized, not merely
+	// prepared.
 	TAU_TRY(fm, prepare_realizability(fm));
+	TAU_TRY(fm, realizability_target_of(fm));
 	return r.with_value(fm);
 }
 
@@ -566,7 +576,8 @@ result<std::map<std::string, std::string>> api<node>::solve(
 		result<std::map<std::string, std::string>> r;
 		TAU_TRY(tref fm, get_formula(formula));
 		tref written = fm;
-		if (mode != solver_mode::general) {
+		if (mode != solver_mode::general
+			|| tau::get(fm).find_top(is<node, tau::capture>)) {
 			auto raw = get_options<node>(tau::wff, false);
 			TAU_TRY(written, tau::get(formula, raw));
 		}
@@ -635,7 +646,12 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 template <NodeType node>
 std::string api<node>::current_spec(const interpreter<node>& i) {
-	return TAU_TO_STR(i.current_spec_fm());
+	// with the values the run played at its fixed steps, as
+	// interpreter::current_spec reports it, and with the types its text
+	// needs to read back (print_read_back_types_scope)
+	const tref fm = i.with_played_values(i.current_spec_fm());
+	print_read_back_types_scope read_back;
+	return TAU_TO_STR(fm);
 }
 
 template <NodeType node>
@@ -716,10 +732,33 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// Run update if update stream is present and unequal to 0. Only the
 	// report is wanted here -- step()'s own value is the outputs map, not
 	// the embedded revision's verdict -- so merge it in and drop the value.
-	if (tref update = get_update<node>(i, output.value()); update) {
-		auto written = implicit_always_update_warnings<node>(i);
-		r.merge(i.update(update));
+	tref update = get_update<node>(i, output.value());
+	// An update with a time t outside every temporal operator is too
+	// open, as update() refuses it: it is not performed, the step is taken
+	// and the refusal is a warning beside its outputs. Any other error
+	// stops the run.
+	auto refused = update
+		? update_time_refusal<node>(i, i.current_spec_fm())
+		: result<bool>{};
+	if (update && refused.has_error()) {
+		demote_errors_with_code(refused.report(), code::invalid_argument);
+		r.merge(std::move(refused));
+		if (r.has_error()) return r;
+	}
+	else if (update) {
+		auto written = implicit_always_update_warnings<node>(i,
+			i.current_spec_fm());
+		auto updated = i.update(update);
+		// An update that gives a stream of the run another type is
+		// declined, as an input of another type is: the step is taken, its
+		// outputs are returned, and the type error is a warning beside them.
+		demote_errors_with_code(updated.report(), code::type_error);
+		r.merge(std::move(updated));
 		for (const auto& w : written) TAU_LOG_WARNING << w;
+		// An update that failed (a file of its streams cannot be opened,
+		// say) stops the run with its error, as the interpreter's own
+		// loop does: the run does not go on under the old specification.
+		if (r.has_error()) return r;
 	}
 	else warn_if_update_dropped<node>(i, output.value());
 
@@ -778,6 +817,14 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					"Input stream not found in context",
 					{{label::name, in.name}, {label::time_point, in.time_point}});
 			}
+			// i.ctx is a copy of the process-wide context, which also
+			// holds the inputs of every other machine and of earlier
+			// specs. A name has to be one of the streams of this machine.
+			if (std::ranges::none_of(i.inputs, [&](const auto& stream) {
+					return get_var_name_sid<node>(stream.first) == var_name_sid; }))
+				return r.with_assert_check_error(code::invalid_input_stream,
+					"Input stream not found in context",
+					{{label::name, in.name}, {label::time_point, in.time_point}});
 			supplied.insert(in.name);
 			step_inputs.emplace_back(
 				build_in_var_at_n<node>(in.name, static_cast<int_t>(in.time_point),
@@ -809,7 +856,17 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::type_name, type_name.value_or(std::string("INVALID"))},
 					 {label::time_point, sa.time_point}});
 			}
-			tref c = build_bf_ba_constant<node>(cnst.value().first, type_id);
+			if (!r.merge_take(i.check_input_stream_types(input_value,
+				type_id))) return r;
+			// the definitions the interpreter was built with, as a
+			// revision reads them (interpreter::input_with_definitions)
+			auto applied = r.merge_take(i.input_with_definitions(
+				input_value, std::move(cnst.value())));
+			if (!applied) return r;
+			tref c = build_bf_ba_constant<node>(applied->first, type_id);
+			// A parsed value its type does not hold is refused, not
+			// read as a null.
+			if (!c) return not_a_value_of_type<node>(r, type_id);
 			TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(c));
 			if (is_open) {
 				const stream_at& sa = step_input_map[step_input];
@@ -880,11 +937,18 @@ result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle,
 }
 
 template <NodeType node>
-bool api<node>::has_free_revision(const std::string& psi, result<bool>& r) {
+bool api<node>::has_free_revision(const interpreter<node>& i,
+	const std::string& psi, result<bool>& r)
+{
 	// As written: get_formula folds `x = x` to T before plan_update looks.
-	auto written = parse_as_written(psi);
+	auto written = parse_as_written(psi, false);
 	if (!written.has_value() || !written.value()) return false;
-	const auto names = spec_free_variables<node>(written.value());
+	// the bodies the revision is applied with (revision_with_definitions),
+	// not those registered since the interpreter was built
+	std::vector<std::pair<tref, tref>> defs;
+	for (const auto& [head, body] : i.registered_definitions)
+		defs.emplace_back(head->get(), body->get());
+	const auto names = spec_free_variable_names<node>(written.value(), defs);
 	if (names.empty()) return false;
 	// as plan_update rejects it: no candidate accepts the revision
 	r.warning(spec_free_variables_message(names)
@@ -894,7 +958,9 @@ bool api<node>::has_free_revision(const std::string& psi, result<bool>& r) {
 
 // The revision @p formula of @p i with the definitions registered when @p i
 // was built (interpreter::registered_definitions) applied, each typed with
-// its calls (join_registered_definitions).
+// its calls (join_registered_definitions). A call that none of them applies
+// to has none: the revision is refused before it is decided, as sat refuses
+// such a formula (refuse_unresolved_calls).
 template <NodeType node>
 result<tref> revision_with_definitions(const interpreter<node>& i,
 	tref formula)
@@ -902,9 +968,18 @@ result<tref> revision_with_definitions(const interpreter<node>& i,
 	result<tref> r;
 	const tref joined = join_registered_definitions<node>(formula,
 		i.registered_definitions);
-	if (joined == formula) return r.with_value(formula);
-	TAU_TRY(tref typed, api<node>::simplify(joined));
-	TAU_TRY(tref applied, api<node>::apply_defs(subtree_set<node>{}, typed));
+	tref applied = formula;
+	rewriter::rules rules;
+	if (joined != formula) {
+		TAU_TRY(tref typed, api<node>::simplify(joined));
+		TAU_TRY(applied, api<node>::apply_defs(subtree_set<node>{}, typed));
+		// the definitions joined, typed with their calls
+		if (tree<node>::get(applied).find_top(is<node, tree<node>::ref>)) {
+			TAU_TRY(auto with_defs, get_nso_rr<node>(typed));
+			rules = with_defs.rec_relations;
+		}
+	}
+	TAU_TRY(applied, refuse_unresolved_calls<node>(applied, rules));
 	return r.with_value(applied);
 }
 
@@ -914,10 +989,13 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 {
 	return with_budget<node>([&] {
 		result<bool> r;
-		// a parse error first, as the contract says; then the free
-		// variables of the revision as written
-		TAU_TRY(tref formula, get_formula(psi));
-		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
+		// a parse error first, as the contract says, or a time t outside
+		// every temporal operator, as update() refuses it; then the free
+		// variables of the revision as written. The revision is read as
+		// update() reads it: not from step 0.
+		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false,
+			true, false));
+		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.can_extend(formula));
 		if (!verdict) return r;
@@ -929,11 +1007,15 @@ template <NodeType node>
 result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 	return with_budget<node>([&] {
 		result<bool> r;
-		// a parse error first, as the contract says; then the free
-		// variables of the revision as written
-		TAU_TRY(tref formula, get_formula(psi));
-		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
-		warn_implicit_always<node>(formula, r);
+		// a parse error first, as the contract says, or a time t outside
+		// every temporal operator: a revision is a specification, and no
+		// implicit always is read into one; then the free variables of
+		// the revision as written. An update continues a run, so the
+		// revision does not start at step 0: one that reads back, as
+		// o1[t] = i1[t-1], keeps the start the engine gives it.
+		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false,
+			true, false));
+		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
@@ -959,6 +1041,35 @@ std::string api<node>::approval_hash(const interpreter<node>& i) {
 }
 
 template <NodeType node>
+result<void> api<node>::reset_interpreter(interpreter<node>& i) {
+	return with_budget<node>([&] { return i.reset(); });
+}
+
+template <NodeType node>
+result<size_t> api<node>::current_state(const interpreter<node>& i) {
+	return with_budget<node>([&] { return i.current_state(); });
+}
+
+template <NodeType node>
+result<std::string> api<node>::accumulator_state(const interpreter<node>& i,
+	const std::string& name)
+{
+	return with_budget<node>([&] { return i.accumulator_state(name); });
+}
+
+template <NodeType node>
+result<std::vector<std::vector<size_t>>> api<node>::boundary_traces(
+	const interpreter<node>& i, int n, int max_length)
+{
+	return with_budget<node>([&] {
+		result<std::vector<std::vector<size_t>>> r;
+		// the search polls the limits of this command: without one it
+		// would run to the end of an exponential enumeration
+		return r.with_assert_check_value(i.boundary_traces(n, max_length));
+	});
+}
+
+template <NodeType node>
 result<std::string> api<node>::apply_preferences(const std::string& spec,
 	const preference_order& po)
 {
@@ -970,6 +1081,10 @@ result<std::string> api<node>::apply_preferences(const std::string& spec,
 		TAU_TRY(auto nso_rr, get_nso_rr(parsed));
 		TAU_TRY_OR(tref fm, nso_rr_apply<node>(nso_rr),
 			code::internal_error, "Failed to apply definitions");
+		// each preference is kept by a realizability verdict, which a
+		// call no definition applies to leaves without a meaning
+		TAU_TRY(fm, refuse_unresolved_calls<node>(fm,
+			nso_rr.rec_relations));
 		TAU_TRY(tref strengthened,
 			::idni::tau_lang::apply_preferences<node>(fm, po));
 		return r.with_assert_check_value(to_str(strengthened));

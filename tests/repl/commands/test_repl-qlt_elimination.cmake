@@ -51,6 +51,22 @@ add_repl_test(qlt_elimination-open_below_with_two_upper_bounds
 	"valid (ex x:qlt (a:qlt < x && x < b:qlt && x < c:qlt && x != d:qlt)) <-> (a < b && a < c)"
 	"%[0-9]+: T[\r\n]" NO_TRACE)
 
+# Several closed bounds on both sides beside an excluded point, which neither
+# Fourier-Motzkin nor the cells read, are eliminated by test points: the
+# interval holds infinitely many points when every lower bound lies strictly
+# below every upper one, and otherwise only the greatest lower bound, which
+# then must lie below every upper bound and not be the excluded 1.
+add_repl_test(qlt_elimination-closed_bounds_on_both_sides_with_an_exclusion
+	"valid (ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x <= d:qlt && x != {1}:qlt)) <-> ((a < c && a < d && b < c && b < d) || (b <= a && a <= c && a <= d && a != {1}:qlt) || (a <= b && b <= c && b <= d && b != {1}:qlt))"
+	"%[0-9]+: T[\r\n]" NO_TRACE)
+add_repl_test(qlt_elimination-closed_bounds_on_both_sides_residual_has_no_binder
+	"qelim ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x <= d:qlt && x != {1}:qlt)"
+	"%[0-9]+: " NO_TRACE FAIL_REGEX "%[0-9]+: [^\r\n]*ex |Error")
+# Control: without the excluded point Fourier-Motzkin answers.
+add_repl_test(qlt_elimination-closed_bounds_on_both_sides_without_an_exclusion
+	"valid (ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x <= d:qlt)) <-> (a <= c && a <= d && b <= c && b <= d)"
+	"%[0-9]+: T[\r\n]" NO_TRACE)
+
 # One other free variable y, on which the truth of the body depends: the
 # residual is the set of points y may take, as runs of cells, here two runs
 # with closed ends and a single point beside a run.

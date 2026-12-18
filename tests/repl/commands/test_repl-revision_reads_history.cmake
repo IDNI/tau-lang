@@ -174,3 +174,142 @@ add_multiline_repl_test(revision_reads_history-anchored_run_unchanged
 	"o2\\[0\\] := 0\n.*o2\\[1\\] := 1\n.*o2\\[2\\] := 1"
 	STDIN "run 3 steps ${_once_i2}.\\n0\\n1\\n0\\nq\\n"
 	FAIL_REGEX "Error|not executable" REQUIRES ltlsynt bv)
+
+# The step that writes an update to `u` does not decide it. A value of `u`
+# with a past operator has a program or not only with the steps before the
+# step it takes effect at, which the revision reads; decided from step 0,
+# as a specification is, it was refused (u solved to 0) or, for a past
+# operator over a future operand, UNKNOWN. Each update below is written at
+# step 2 and takes effect at step 3. psi is `(i2 = 1) && F (i3 = 1)`.
+set(_u24 "${_u} && ${_o1} && ${_o4}")
+set(_psi "(i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)")
+set(_not_1 "o2\\[[0-9]+\\] := 0|no update was performed|UNKNOWN")
+set(_not_unsat "o2\\[[0-9]+\\] :=|Updated specification|UNKNOWN")
+
+# _steps(<var> <o1> <o4> <o2>): what steps 0 to 4 print, in order, when the
+# update written at step 2 is played from step 3 (<o2> the value of o2 at
+# steps 3 and 4) or refused as unsat (<o2> "-", and no o2 at any step).
+# <o1> and <o4> are the values at steps 0 to 4, separated by ",". Each step
+# prints o1, then o2 once the update holds, then o4 and u, which is F but at
+# step 2.
+function(_steps var o1 o4 o2)
+	string(REPLACE "," ";" o1 "${o1}")
+	string(REPLACE "," ";" o4 "${o4}")
+	set(re "")
+	foreach(s RANGE 4)
+		list(GET o1 ${s} a)
+		list(GET o4 ${s} b)
+		string(APPEND re "o1\\[${s}\\] := ${a}\n")
+		if(s GREATER 2 AND NOT o2 STREQUAL "-")
+			string(APPEND re "o2\\[${s}\\] := ${o2}\n")
+		endif()
+		string(APPEND re "o4\\[${s}\\] := ${b}\nu\\[${s}\\]  := ")
+		if(s EQUAL 2)
+			# the update, then the verdict of the revision
+			string(APPEND re "[^F\n][^\n]*\n.*")
+			if(o2 STREQUAL "-")
+				string(APPEND re "the updated specification is unsat. "
+					"no update was performed[^\n]*\n")
+			else()
+				string(APPEND re "Updated specification")
+			endif()
+			string(APPEND re ".*Execution step: 3\n.*")
+		elseif(s LESS 4)
+			string(APPEND re "F\n.*")
+		else()
+			string(APPEND re "F\n")
+		endif()
+	endforeach()
+	set(${var} "${re}" PARENT_SCOPE)
+endfunction()
+
+# i2 is 1 at step 0 and i3 at step 1, so psi held at step 0, and `O psi`
+# holds at every later step: o2 is 1.
+_steps(_settled_o2_is_1 "1,0,0,0,0" "0,1,0,0,0" 1)
+revision_reads_history(once_over_future_settled
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> O(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_settled_o2_is_1}" "${_not_1}")
+
+# the same on bv[2]; the number one is given and printed as { 1 }, as a
+# bare 1 given to a bv[2] input is all ones, 3
+_steps(_settled_o2_is_2 "3,0,0,0,0" "0,\\{ 1 \\},0,0,0" 2)
+revision_reads_history(once_over_future_settled_bv2
+	"${_u} && (G (o1[t]:bv[2] = i2[t]:bv[2])) && (G (o4[t]:bv[2] = i3[t]:bv[2]))" 5
+	"F.\\n3\\n0\\nF.\\n0\\n{1}\\nG((o2[t]:bv[2] = { 2 }:bv[2]) <-> O((i2[t]:bv[2] = { 3 }:bv[2]) && F(i3[t]:bv[2] = { 1 }:bv[2]))).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_settled_o2_is_2}"
+	"o2\\[[0-9]+\\] := [013]|no update was performed|UNKNOWN")
+
+# i2 is 0 at step 1, so psi did not hold there, and `H psi` holds at no
+# later step: `!H psi` asks o2 = 1.
+revision_reads_history(historically_over_future_settled
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> !H(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_settled_o2_is_1}" "${_not_1}")
+
+# `(i3 = 1) S psi` held at step 2: psi at step 0, i3 = 1 at steps 1 and 2.
+# From step 3 it holds while i3 stays 1, and when i3 is 0 it holds exactly
+# when psi does, which reads the inputs to come: no program meets the
+# update, and the run goes on without it.
+_steps(_since_unsat "1,0,0,0,0" "0,1,1,0,0" -)
+revision_reads_history(since_over_future_settled
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> ((i3[t]:bv[1] = 1) S (${_psi}))).\\n0\\n1\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_since_unsat}" "${_not_unsat}")
+
+# i3 is 0 at steps 0 to 2, so whether psi held at step 0 waits for the
+# inputs to come. The revision is split on it; o2 = 1 meets both cases.
+# `O (i2 = 1)` is settled by step 0 and asks nothing more; from step 0
+# alone it could not hold, and the update was refused.
+_steps(_open_o2_is_1 "1,0,0,0,0" "0,0,0,0,0" 1)
+revision_reads_history(once_over_future_left_open
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n0\\nG(((o2[t]:bv[1] = 1) || !O(${_psi})) && O(i2[t]:bv[1] = 1)).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_open_o2_is_1}" "${_not_1}")
+
+# The same history with `<->`: o2 at step 3 would have to tell whether i3
+# is ever 1, so no program meets the update.
+_steps(_open_unsat "1,0,0,0,0" "0,0,0,0,0" -)
+revision_reads_history(once_over_future_left_open_unrealizable
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n0\\nG((o2[t]:bv[1] = 1) <-> O(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_open_unsat}" "${_not_unsat}")
+
+# A past operator over the present: `G ((o2 = 1) && O (i2 = 1))` has no
+# program from step 0, and after i2[0] = 1 it asks o2 = 1.
+revision_reads_history(once_settled_unrealizable_from_step_0
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n0\\nG((o2[t]:bv[1] = 1) && O(i2[t]:bv[1] = 1)).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_open_o2_is_1}" "${_not_1}")
+
+# The first case with `u` between i1 and i1, `u <= i1 && u >= i1`: solving
+# it asks whether `x & x'` is 0 for the update x, which the normalization of
+# x shows.
+revision_reads_history(once_over_future_settled_as_bounds
+	"(G (u[t] <= i1[t] && u[t] >= i1[t])) && ${_o1} && ${_o4}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> O(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_settled_o2_is_1}" "${_not_1}")
+
+# A tau value that flows into no update is data: an element of the tau
+# algebra, decided as a specification is, from step 0, inside a run as
+# outside it. `G ((o2 = 1) && O (i2 = 1))` has no program from step 0, where
+# the environment can play i2 = 0 and `O (i2 = 1)` does not hold, so it is 0
+# and o1 is 1. The run has no stream o2 or i2 and installs no update.
+add_multiline_repl_test(revision_reads_history-data_value_decided_from_step_0
+	"o1\\[0\\] := 1\n"
+	STDIN "run 1 step G((i1[t]:tau = 0) <-> (o1[t]:bv[1] = 1)).\\nG((o2[t]:bv[1] = 1) && O(i2[t]:bv[1] = 1)).\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|Error|UNKNOWN" REQUIRES bv)
+
+# Two data values written differently with the same programs are equal:
+# `O a || O b` and `O (a || b)` hold at the same steps, so o1 is 1.
+add_multiline_repl_test(revision_reads_history-data_values_equal_as_written_apart
+	"o1\\[0\\] := 1\n"
+	STDIN "run 1 step G((i1[t]:tau = i3[t]:tau) <-> (o1[t]:bv[1] = 1)).\\nG((o2[t]:bv[1] = 1) || O(i2[t]:bv[1] = 1) || O(i4[t]:bv[1] = 1)).\\nG((o2[t]:bv[1] = 1) || O((i2[t]:bv[1] = 1) || (i4[t]:bv[1] = 1))).\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|Error|UNKNOWN" REQUIRES bv)
+
+# A run with an update stream: i7 shares no equation with u, so its value is
+# data, decided as above, while i1 carries the updates.
+add_multiline_repl_test(revision_reads_history-data_value_beside_update_stream
+	"o1\\[0\\] := 1\n"
+	STDIN "run 1 step (G (u[t] = i1[t])) && G((i7[t]:tau = 0) <-> (o1[t]:bv[1] = 1)).\\nF.\\nG((o2[t]:bv[1] = 1) && O(i2[t]:bv[1] = 1)).\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|Error|UNKNOWN" REQUIRES bv)

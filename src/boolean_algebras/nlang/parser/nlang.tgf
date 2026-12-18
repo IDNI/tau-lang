@@ -12,7 +12,10 @@
 #   any other text (no bare parens)  => atomic proposition
 #
 # Atoms are arbitrary natural language strings and may contain spaces and most
-# punctuation, but not bare parentheses (which are reserved as structural delimiters).
+# punctuation, but not bare parentheses (which are reserved as structural
+# delimiters). A parenthesis or a backslash in an atom is written with a
+# backslash before it: \( \) \\ . A backslash before any other character is
+# not part of an atom, so the text does not match and is read as one atom.
 
 @use char classes space, printable.
 
@@ -26,7 +29,8 @@ formula  => "nothing"                                                    :nlang_
           | atom                                                       :nlang_atom.
 
 atom     => atom_char+.
-atom_char => printable & ~'(' & ~')'.
+atom_char => '\\' '\\' | '\\' '(' | '\\' ')'
+          | printable & ~'(' & ~')' & ~'\\'.
 
 _        => [ space _ ].
 

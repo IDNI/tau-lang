@@ -21,10 +21,11 @@
 #
 # Member-path/annotation syntax notes (verified against build-Debug/tau
 # before being written here):
-# - `ex x:Point (x.a = 0)` is the valid form for "annotate the quantified
-#   variable, then use a member of it" -- WITHOUT the parens the quantifier
-#   body swallows differently and the flattener rejects the bare tuple-typed
-#   `x` ("used outside an equality or quantifier context").
+# - `ex x:Point (x.a = 0)` and `ex x:Point x.a = 0` both annotate the
+#   quantified variable, then use a member of it. A '.' with no space on
+#   either side, before a letter, is a member path's and ends no command
+#   (tau.tgf cli); the REPL once split the second form at that '.' and
+#   refused the bare tuple-typed `x`.
 # - a variable's ADT type can also be fixed outside any quantifier by
 #   comparing an annotated occurrence against the plain one in an equality,
 #   e.g. `x:Point = x`, which is what the solve case below uses to keep `x`
@@ -120,6 +121,18 @@ add_repl_test(adt-type_named_after_a_base_type-tau
 add_repl_test(adt-type_named_after_a_base_type-tuple
 	"type bv = {a: sbf}. sat x:bv[8] = {3}:bv[8]"
 	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+# nat and untyped are core's own type names, no pack lists them, and they are
+# refused as well; a type that is only named like them stays a new name.
+add_repl_test(adt-type_named_after_nat
+	"type nat = bv[8]. sat x:nat = 1"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_after_untyped
+	"type untyped = {a: sbf}. sat x:untyped = 0"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_like_nat
+	"type nats = bv[8]. valid x:nats = x:bv[8]"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 add_repl_test(adt-type_named_like_a_base_type
 	"type bvx = bv[8]. valid x:bvx = x:bv[8]"
 	"%1: T[\r\n]"
@@ -216,6 +229,14 @@ add_multiline_repl_test(adt-run_retry_on_bad_tuple_value
 	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}"
 	NO_FAIL_REGEX STDIN "type Point = {a: sbf, b: sbf}. i:Point := in console. o:Point := out console. run o[0] = i[0].\\nnot a tuple literal\\n{ a: \"1\", b: \"0\" }\\nq\\n")
 
+# An empty quoted member value is refused like a malformed tuple, and the
+# same time point is asked again. It used to reach the interpreter as an
+# empty value, which a stream's reader takes for the end of the input, so
+# the run ended quietly at step 0 and the next line was never read.
+add_multiline_repl_test(adt-run_empty_leaf_is_refused
+	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}"
+	NO_FAIL_REGEX STDIN "type Point = {a: sbf, b: sbf}. i:Point := in console. o:Point := out console. run always o[t] = i[t].\\n{ a: \"\", b: \"1\" }\\n{ a: \"1\", b: \"0\" }\\nq\\n")
+
 # ANY get_applied()-driven REPL command after an ADT-typed `run` in the
 # same session used to crash: SIGABRT (Debug) / SIGSEGV (Release).
 # repl_evaluator's `type_defs`/`rr_defs`/`io_defs` (repl_evaluator.h) stored
@@ -251,7 +272,7 @@ add_multiline_repl_test(adt-run_prompt_hint
 # no tuple hint) and the output prints as a single bv value (canonical
 # decimal), all verified live 2026-08-17.
 add_multiline_repl_test(adt-run_alias_stream
-	"o\\[0\\] := 1"
+	"o\\[0\\] := \\{ 1 \\}"
 	STDIN "type byte = bv[8]. i:byte := in console. o:byte := out console. run o[0] = i[0].\\n#b00000001\\nq\\n")
 
 # R3: type_def echo with parents exercises the printer's type_parents
@@ -333,7 +354,7 @@ add_multiline_repl_test(adt-cross_line_run_crossed_members
 add_multiline_repl_test(adt-run_streams_defined_on_separate_lines
 	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}.*o\\[1\\] := \\{ a: \"0\", b: \"1\" \\}"
 	FAIL_REGEX "failed to parse"
-	STDIN "type Point = {a: sbf, b: sbf}.\\ni : Point := in console.\\no : Point := out console.\\nrun 2 steps (o[t] = i[t])\\n{ a: \"1\", b: \"0\" }\\n{ a: \"0\", b: \"1\" }\\nq\\n")
+	STDIN "type Point = {a: sbf, b: sbf}.\\ni : Point := in console.\\no : Point := out console.\\nrun 2 steps always (o[t] = i[t])\\n{ a: \"1\", b: \"0\" }\\n{ a: \"0\", b: \"1\" }\\nq\\n")
 
 # A tuple type no command uses costs nothing to declare and keep: T23 has
 # 2^23 flat members, two per member of T22, which every command used to
@@ -490,6 +511,75 @@ add_multiline_repl_test(adt-definition_member_missing_refused
 	"type K={a:sbf,b:sbf}" "f(x:K):sbf := (x.a)" "type K={a:sbf,c:sbf}" "valid (f(x:K)=x.a)"
 	NO_FAIL_REGEX)
 
+# A definition the REPL refuses after reading it leaves the stored one's
+# tuple formals alone: g[n] is unbound in f's head, so the second f is
+# refused, and f(y:P) is still checked against the members of the stored f
+# (a, b), which the redeclared P (c) does not have.
+add_multiline_repl_test(adt-refused_definition_keeps_stored_formals
+	"a tuple argument does not have the members its definition was read with"
+	"type P={a:sbf,b:sbf}" "f(x:P) := x.a = x.b" "type P={c:sbf}" "g[0](y) := y = 0" "g[n](y) := g[n-1](y)" "f(x:P) := g[n](x.c)" "sat f(y:P)"
+	NO_FAIL_REGEX)
+
+# A '.' with no space on either side ends no command, and directly before
+# a letter it is the '.' of a member path (tau.tgf cli): the body of
+# `f(x:P) := x.a = x.b` is the equation, without parentheses, not the term
+# x followed by the commands `a = x` and `b`. f(y) holds only where y.a and
+# y.b are equal.
+add_multiline_repl_test(adt-member_path_after_define_unparenthesized
+	"%1: F[\r\n]"
+	"type P={a:sbf,b:sbf}" "f(x:P) := x.a = x.b" "sat f(y:P) && y.a = 0 && y.b = 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+# the same in the body of a quantifier
+add_multiline_repl_test(adt-member_path_in_unparenthesized_quantifier
+	"%1: T[\r\n]"
+	"type P={a:sbf,b:sbf}" "sat ex x:P x.a = 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+# ... on one line too, where a '.' and a space end each command
+add_repl_test(adt-member_path_then_command_on_one_line
+	"type P={a:sbf,b:sbf}. f(x:P) := x.a = x.b. sat f(y:P) && y.a = 0 && y.b = 1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+# A '.' with a space after it or before it still ends a definition: two
+# definitions on one line, h(z) && k(z) needs z = 0 and z = 1.
+add_multiline_repl_test(adt-dot_space_still_ends_definitions
+	"%1: F[\r\n]"
+	"h(x) := x = 0. k(y) := y = 1." "sat h(z) && k(z)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_multiline_repl_test(adt-space_dot_still_ends_definitions
+	"%1: F[\r\n]"
+	"h(x) := x = 0 .k(y) := y = 1" "sat h(z) && k(z)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# A command written right after a '.' with no space on either side is no
+# command of its own: the line is refused with a hint, and no part of it
+# runs.
+add_repl_test(adt-glued_dot_before_command_hint
+	"sat x = 0.q"
+	"hint: the '.' at 1:10 ends no command: a '.' with no space before or after it never does"
+	FAIL_REGEX "%1:" NO_TRACE)
+add_repl_test(adt-glued_dot_before_history_reference_hint
+	"sat x = 0. sat x = 1.%1"
+	"hint: the '.' at 1:21 ends no command"
+	FAIL_REGEX "%1:" NO_TRACE)
+# Nor does such a '.' end a definition in the specification of a sat or a
+# run (tau.tgf definitions, strictdot): f is defined by the equation
+# x.a = x.b, not by the term x followed by the commands `a = x.b` and the
+# formula. The line has no command before the sat or the run, where the
+# parser once took that split.
+add_multiline_repl_test(adt-member_path_in_sat_definition
+	"%1: F[\r\n]"
+	"type P={a:sbf,b:sbf}" "sat f(x:P) := x.a = x.b. f(y:P) && y.a = 0 && y.b = 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+add_multiline_repl_test(adt-member_path_in_sat_definition_satisfiable
+	"%1: T[\r\n]"
+	"type P={a:sbf,b:sbf}" "sat f(x:P) := x.a = x.b. f(y:P) && y.a = 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|tuple-typed")
+# every y with y.a = y.b satisfies f, so o1 is 1
+add_multiline_repl_test(adt-member_path_in_run_definition
+	"o1\\[0\\] := T"
+	"type P={a:sbf,b:sbf}" "o1:tau := out console"
+	"run 1 step f(x:P) := x.a = x.b. always (o1[t] = 1 <-> (all y:P (f(y) || y.a != y.b)))"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[0\\] := F|tuple-typed")
+
 # A stream declared on an earlier line keeps its tuple type: an annotation
 # of another tuple type on it is a conflict, as a scalar one is, and not a
 # new type for the stream. A name of its own type is no conflict: o[0] is
@@ -502,6 +592,29 @@ add_multiline_repl_test(adt-stream_annotation_of_an_alias_of_its_type
 	"%1: F[\r\n]"
 	"type K={a:sbf}" "o:K:=in console" "type Q=K" "realizable o[0]:Q=0"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|conflicting")
+
+# An explicit scalar alias means the scalar, even when the tuple's
+# former name has also been declared as that scalar.
+add_multiline_repl_test(adt-stream_annotation_scalar_alias
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type K=bv[8]" "type B=bv[8]"
+	"realizable o[0]:B=0"
+	FAIL_REGEX "%1:" REQUIRES bv)
+add_multiline_repl_test(adt-stream_annotation_redefined_name
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type K=bv[8]" "realizable o[0]:K=0"
+	FAIL_REGEX "%1:" REQUIRES bv)
+
+add_multiline_repl_test(adt-stream_annotation_changed_path
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type J={b:sbf}" "type K=J"
+	"realizable o[0]:J=0"
+	FAIL_REGEX "%1:")
+add_multiline_repl_test(adt-stream_annotation_changed_member_type
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type K={a:bv[8]}"
+	"realizable o[0]:K=0"
+	FAIL_REGEX "%1:" REQUIRES bv)
 
 # A tuple type and a scalar type for one name are refused, as two scalar
 # types for one constant are.
@@ -541,11 +654,13 @@ add_multiline_repl_test(adt-member_prints_its_type
 	"type K={a:bv[1]}. n (x:K != 0)" "sat (x.a:bv[1] != 0 && x.a:bv[1] != 1)"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%3:")
 # ... and so does the member read back from that text, which is x with the
-# member path .a: a reference to the formula prints the same text.
+# member path .a: a reference to the formula prints the same text. Read back,
+# it is the same value as the entry, which the history does not store again:
+# it prints as %1, and sat of it is F.
 add_multiline_repl_test(adt-member_reprints_its_type
-	"%2: x[.]a:bv\\[1\\] != 0 && x[.]a:bv\\[1\\] != 1.*%3: F[\r\n]"
-	"type K={a:bv[1]}. (x:K != 0 && x:K != 1)" "%1" "sat %2"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%4:")
+	"%1: x[.]a:bv\\[1\\] != 0 && x[.]a:bv\\[1\\] != 1[\r\n].*%1: x[.]a:bv\\[1\\] != 0 && x[.]a:bv\\[1\\] != 1[\r\n].*%2: F[\r\n]"
+	"type K={a:bv[1]}. (x:K != 0 && x:K != 1)" "%1" "sat %1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%3:")
 
 # 0:K is the 0 of the tuple type K, broadcast to its members as a bare 0 is;
 # the 0 of another tuple type is refused.
@@ -557,6 +672,34 @@ add_repl_test(adt-typed_zero_of_another_tuple_type_refused
 	"type K={a:sbf}. type L={b:sbf}. sat x:K=0:L"
 	"the type of the constant differs from the type of the tuple"
 	NO_FAIL_REGEX)
+# Two constants, one or both annotated with a tuple type: the atom holds in
+# every member of the type (it was refused: K is not one of the base types).
+add_repl_test(adt-tuple_annotated_constants
+	"type K={a:sbf}. sat 0:K=0:K"
+	"%1: T(\r|\n|$)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-tuple_annotated_constants_differ
+	"type K={a:sbf, b:sbf}. sat 0:K=1"
+	"%1: F(\r|\n|$)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-tuple_annotated_constants_inequality
+	"type K={a:sbf}. sat 0:K!=0:K"
+	"%1: F(\r|\n|$)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-tuple_annotated_constants_inequality_differ
+	"type K={a:sbf, b:sbf}. sat 1 != 0:K"
+	"%1: T(\r|\n|$)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-tuple_annotated_constants_of_other_members
+	"type K={a:sbf}. type L={b:sbf}. sat 0:K=0:L"
+	"the type of the constant differs from the type of the other constant"
+	FAIL_REGEX "%1:")
+# The other constant keeps its own annotation: a base type other than the
+# member's is still a type conflict, not dropped.
+add_repl_test(adt-tuple_annotated_constant_beside_another_base_type
+	"type K={a:bv[8]}. sat 0:K=0:sbf"
+	"Incompatible type|[Ee]rror"
+	FAIL_REGEX "%1:")
 
 # An annotation after a member path types the member: it is accepted when it
 # agrees with the member's declared type and refused when it differs.
@@ -616,6 +759,18 @@ add_repl_test(adt-member_binder
 	"type P = {a: sbf, b: sbf}. sat x:P = 0 && (ex x.a (x.a = 1))"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F")
+# The binder of one member does not bind the others: x.b stays the free
+# member of the tuple and keeps its declared type bv[1], so no value other
+# than 0 and 1 fits it and the conjunction is unsatisfiable.
+add_repl_test(adt-member_binder_keeps_the_type_of_the_other_members
+	"type P = {a: bv[1], b: bv[1]}. sat G(ex x.a (x:P != 1 && x.b != 0 && x.b != 1))"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" REQUIRES bv)
+# control: the same shape with one value left for x.b stays satisfiable
+add_repl_test(adt-member_binder_other_member_control
+	"type P = {a: bv[1], b: bv[1]}. sat G(ex x.a (x:P != 1 && x.b != 0))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F" REQUIRES bv)
 add_repl_test(adt-member_binder_unknown_member_refused
 	"type P = {a:sbf}. sat x:P = 0 && ex x.c (x.c = 1)"
 	"unknown member in a tuple type [(]value=x[.]c type name=P[)]"
@@ -672,3 +827,192 @@ add_repl_test(adt-definition_with_a_type_declared_later_refused
 add_repl_test(adt-definition_with_a_type_declared_before
 	"type octet = bv[8]. invb(u):octet := u'. n invb({1}:bv[8])"
 	"%1: [{] 254 [}]:bv\\[8\\]" REQUIRES bv)
+# A stream declared with a type no earlier line declared is refused at the
+# declaration (adt-stream_of_an_undeclared_alias_type), so declaring the type
+# afterwards flattens nothing the session kept under that name: the stored
+# definitions, whose heads type inference wrapped, answer as written and the
+# session goes on. The flattening of a stored definition's head looks below
+# those wrappers (adt_flatten_rewrite_rec_relation and the record of its
+# formals), so a path that flattens a stored definition again reads its
+# symbol, not a wrapper.
+add_multiline_repl_test(adt-stored_definition_flattened_with_a_later_type
+	"Definitions:[\r\n]+ +\\[1\\] f[(]x[)] := [(]x = 0[)][.][\r\n]+ +\\[2\\] g[(]x[)] := x'"
+	"i:K := in console" "type K = sbf" "f(x) := x = 0" "g(x) := x'"
+	"valid f(y) -> y = 0" "defs"
+	FAIL_REGEX "ssertion|Segmentation|terminate called|%[0-9]+: F")
+# Control: with the type declared before the stream, the stored stream is
+# already flattened, and the stored definitions answer as written.
+add_multiline_repl_test(adt-stored_definition_with_a_type_declared_first
+	"%[0-9]+: T"
+	"type K = sbf" "i:K := in console" "f(x) := x = 0" "g(x) := x'"
+	"valid f(y) -> y = 0"
+	FAIL_REGEX "ssertion|Segmentation|terminate called|%[0-9]+: F")
+
+# A cast names a declared type alias as an annotation does, and means its
+# base type: the cast is not refused as an unknown type.
+add_repl_test(adt-cast_to_a_type_alias
+	"type A = bv[8]. sat ((A) x:bv[4]) = {3}:bv[8]"
+	"%1: T"
+	FAIL_REGEX "unknown type in cast|%1: F" REQUIRES bv)
+# the alias casts to its base type's width: 16 does not fit in 4 bits
+add_repl_test(adt-cast_to_a_type_alias_keeps_the_width
+	"type A = bv[8]. sat ((A) x:bv[4]) = {16}:bv[8]"
+	"%1: F"
+	FAIL_REGEX "unknown type in cast|%1: T" REQUIRES bv)
+# control: the same cast written with the base type keeps its answer
+add_repl_test(adt-cast_to_the_base_type_of_an_alias
+	"type A = bv[8]. sat ((bv[8]) x:bv[4]) = {3}:bv[8]"
+	"%1: T"
+	FAIL_REGEX "unknown type in cast|%1: F" REQUIRES bv)
+# A stream declared with a type no one declared yet is refused, naming the
+# type, rather than kept under that name: once a later line declared it, the
+# stream's recorded type and its reread definition disagreed, and every
+# formula reading the stream failed inference.
+add_multiline_repl_test(adt-stream_of_an_undeclared_alias_type
+	"unknown type in stream declaration"
+	"i:K := in console"
+	"type K = sbf"
+	"n always i[t] = 0"
+	FAIL_REGEX "Incompatible type information|\\[1\\] i:K := in console")
+add_multiline_repl_test(adt-stream_of_an_undeclared_tuple_type
+	"unknown type in stream declaration"
+	"o:K := out console"
+	"type K = {a: sbf}"
+	"n always o[t] = 0"
+	FAIL_REGEX "Incompatible type information|\\[1\\] o:K := out console")
+# control: the type declared first, the stream reads as its alias target
+add_multiline_repl_test(adt-stream_of_an_alias_type_declared_first
+	"always i\\[t\\]:sbf = 0"
+	"type K = sbf"
+	"i:K := in console"
+	"n always i[t] = 0")
+# A type whose every member names the type before it twice has twice as many
+# leaves at each level: the last of 40 levels has 2^41. The flat member list
+# is built the first time a command needs it, and that walk answers the
+# limits of the command (here 2 s) instead of running out of memory first.
+set(_nested "type N0 = {a: sbf, b: sbf}.")
+foreach(_i RANGE 1 40)
+	math(EXPR _prev "${_i} - 1")
+	string(APPEND _nested " type N${_i} = {a: N${_prev}, b: N${_prev}}.")
+endforeach()
+add_repl_test(adt-nested_type_leaves_answer_time_limit
+	"${_nested} sat ex x:N40 (x != 0)"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 2)
+# The same shape, three levels deep (16 leaves), keeps its answer under the
+# same limit.
+add_repl_test(adt-nested_type_small_keeps_answer
+	"type N0 = {a: sbf, b: sbf}. type N1 = {a: N0, b: N0}. type N2 = {a: N1, b: N1}. type N3 = {a: N2, b: N2}. sat ex x:N3 (x != 0)"
+	"%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30)
+# The flattening of a chain of nested quantifiers walked the body of every
+# quantifier again, and copied the names its enclosing quantifiers bind and
+# the scopes of the chain at each level, so 2000 levels cost billions of
+# steps before any limit was checked, and a declared type is enough to run
+# them. The walk answers the limits of the command (here 1 s) as the tree
+# store does; a chain the limit allows is answered, so either answer passes
+# and only a command that runs on past the timeout of the case fails.
+set(_chain "")
+foreach(_i RANGE 1 2000)
+	string(APPEND _chain "ex x${_i} ")
+endforeach()
+add_repl_test(adt-deep_quantifier_chain_answers_time_limit
+	"type P = {a: sbf}. sat ${_chain}(x1 = x2000)"
+	"time limit reached|%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 1)
+# control: a short chain over the same declared type keeps its answer
+add_repl_test(adt-short_quantifier_chain_keeps_answer
+	"type P = {a: sbf}. sat ex x1 ex x2 ex x3 (x1 = x3)"
+	"%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30)
+
+# A chain of aliases that each name the type declared after it is resolved
+# from its first name down, one level per type. The chain is as long as the
+# user writes it, so the resolution must not take a native stack frame per
+# type: 40000 types used to end the process with a segmentation fault instead
+# of an answer. The registry of 40000 types is resolved in test_adt_types ("a
+# long alias chain declared in reverse resolves to its base"): through the
+# REPL each declaration is a command of its own, read and typed with the
+# types declared before it, which takes the session a minute and more per
+# thousand types in an unoptimized build. Here a chain of 400 is declared
+# and asked in one session. The types go in on one line through stdin, as the line is
+# longer than an argument of a command.
+add_raw_repl_test(adt-alias_chain_declared_in_reverse_answers
+	"{ i=0; while [ $i -lt 400 ]; do printf 'type t%d = t%d. ' $i $((i + 1)); i=$((i + 1)); done; printf 'type t400 = sbf. sat ex x:t0 (x = 0)\\nq\\n'; } | ${TAU_RUN} -X 2>&1"
+	"%1: T" TIMEOUT 300
+	FAIL_REGEX "Error|UNKNOWN|%1: F|Segmentation|Aborted")
+# The same chain, short: the answer is the same.
+add_repl_test(adt-alias_chain_declared_in_reverse_short_keeps_answer
+	"type t0 = t1. type t1 = t2. type t2 = t3. type t3 = sbf. sat ex x:t0 (x = 0)"
+	"%1: T" FAIL_REGEX "Error|UNKNOWN|%1: F")
+# A cycle is still refused, now found by the walk's own stack of types being
+# resolved.
+add_repl_test(adt-alias_cycle_is_still_refused
+	"type a = b. type b = c. type c = a. sat ex x:a (x = 0)"
+	"cyclic type definition" NO_FAIL_REGEX)
+# Nested tuples declared in reverse keep their members: the flat list walks
+# the links without recursion.
+add_repl_test(adt-nested_tuples_declared_in_reverse_keep_answer
+	"type T0 = {m: T1}. type T1 = {m: T2}. type T2 = {m: sbf}. sat ex x:T0 (x != 0)"
+	"%1: T" FAIL_REGEX "Error|UNKNOWN|%1: F")
+
+# A member access finds its leaves through an index of the type's flat list
+# by path, and a definition's scope is pushed on the shared scope stack
+# instead of copying every frame. Both are speed only: a spec with many
+# member accesses over a type of 128 leaves keeps its answer. The cost is
+# polynomial and small at any size a case can run, so no time bound tells the
+# old scan from the index; the case checks the answers the index gives and
+# bounds the run with a generous timeout.
+set(_idx "type M0 = {a: sbf, b: sbf}.")
+foreach(_i RANGE 1 6)
+	math(EXPR _prev "${_i} - 1")
+	string(APPEND _idx " type M${_i} = {a: M${_prev}, b: M${_prev}}.")
+endforeach()
+set(_accesses "")
+foreach(_i RANGE 1 150)
+	string(APPEND _accesses " && x.a.b.a.b.a.b.a = 0 && x.b.a.b.a.b.a.b = 0")
+endforeach()
+add_repl_test(adt-many_member_accesses_keep_answer
+	"${_idx} sat x:M6 = 0${_accesses}"
+	"%1: T" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F" TIMEOUT 120)
+# control: a partial path and a full path of the same type still resolve
+# against each other (the leaves below x.a against those below x.b)
+add_repl_test(adt-member_prefix_equality_keeps_answer
+	"${_idx} sat x:M6 = 0 && x.a.b.a = x.b.a.b"
+	"%1: T" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F" TIMEOUT 120)
+# control: a path no leaf of the type has is still refused
+add_repl_test(adt-member_prefix_unknown_is_refused
+	"${_idx} sat x:M6 = 0 && x.a.b.c = 0"
+	"unknown member in a tuple type" NO_FAIL_REGEX)
+
+# A quantifier over a capture binder, with a type declared, is rebuilt with
+# its capture as the binder; the answer is the one the same line gives with
+# no type declared. It reads stdin so that the shell does not expand $c.
+add_multiline_repl_test(adt-capture_binder_with_a_declared_type
+	"%1: T[\r\n]"
+	STDIN "type T = {a: sbf}. n ex $c $c = 0\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Assert|Abort|%1: F|%2:")
+
+# The fixed point of a recurrence over a member (demo_4.3): qz[1] is qz[0],
+# so qz(p.a) is p.a = 0. After a line that asked qz[3](p.a), the fixed point
+# was refused with "definition expansion oscillates": a rule applied to a
+# step with no call left only rebuilds it, and that rebuild was read as a
+# change that came back to a form reached before. The lines are separate,
+# as in the demo: chained with '.' on one line, the second was answered.
+# Both lines give p.a = 0, which the history holds once: the second prints
+# as %1 again.
+add_multiline_repl_test(adt-fixed_point_over_a_member_after_an_indexed_call
+	"%1: p\\.a:sbf = 0[\r\n].*%1: p\\.a:sbf = 0[\r\n]"
+	STDIN "qz[0](x) := (x:sbf = 0)\\nqz[n](x) := qz[n-1](x) && (x:sbf != 1)\\ntype Point = {a: sbf, b: sbf}.\\nn (p:Point = p) && qz[3](p.a)\\nn (p:Point = p) && qz(p.a)\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates|%2:")
+# The same over a plain variable.
+add_multiline_repl_test(adt-fixed_point_after_an_indexed_call
+	"%1: y:sbf = 0[\r\n].*%1: y:sbf = 0[\r\n]"
+	STDIN "qz[0](x) := (x:sbf = 0)\\nqz[n](x) := qz[n-1](x) && (x:sbf != 1)\\nn (y:sbf = y) && qz[3](y)\\nn (y:sbf = y) && qz(y)\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates|%2:")

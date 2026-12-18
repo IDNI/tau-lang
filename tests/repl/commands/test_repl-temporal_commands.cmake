@@ -104,3 +104,21 @@ add_repl_test(temporal_commands-unrealizable_core_cast_types_its_atom
 add_raw_repl_test(temporal_commands-unrealizable_core_beside_a_cast_reads_back
 	"c=$(${TAU_RUN} -e 'unrealizable_core (bv[3]) 1:bv[2] = 1:bv[3]' 2>&1 | grep '^(bv'); echo \"core=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep -E '^%|Incompatible'"
 	"core=[^~]*%1: F" FAIL_REGEX "%1: T|Incompatible" REQUIRES bv)
+
+# Every statement starts at step 0 in a core too (README "Lookback
+# initialization"): always o1[t] = 1 meets o1[0] = 0 at step 0, and
+# always o3[t] = 1 meets o3[1] = 0. Unguarded, o2[t-1] at step 0 reads
+# before step 0, and the specification is refused, naming the read: no
+# core comes from the old start.
+add_repl_test(temporal_commands-unrealizable_core_read_before_step_0
+	"unrealizable_core (always (o2[t-1]:bv[1] = 0 && o3[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
+	"o2\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0"
+	FAIL_REGEX "\nalways|\nrealizable|Assertion|Segmentation fault"
+	NO_TRACE FLAGS ${_plain} REQUIRES ltlsynt bv)
+# Guarded by [t > 0], the specification is decided. Its core, in the
+# parts the start at step 0 writes, read back conflicts under the same
+# start: sat of it is F.
+add_raw_repl_test(temporal_commands-unrealizable_core_from_step_0_reads_back
+	"c=$(${TAU_RUN} -e 'unrealizable_core (always (([t > 0] -> o2[t-1]:bv[1] = 0) && o3[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)' 2>&1 | grep '^always ' | awk '{ printf \"%s(%s)\", (NR > 1 ? \" && \" : \"\"), $0 }'); echo \"core=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep '^%'"
+	"core=\\(always [^~]*%1: F" FAIL_REGEX "%1: T|core=(\r|\n|$)"
+	REQUIRES ltlsynt bv)

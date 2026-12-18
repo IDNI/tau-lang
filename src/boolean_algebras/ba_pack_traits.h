@@ -208,6 +208,19 @@ result<std::optional<Solution>> pack_solve(size_t ba_type, Form form) {
 	return std::move(*out);
 }
 
+/** @brief `true` when the BA owning @p ba_type has an arithmetic theory
+ * (@ref ba_has_arithmetic_theory_v): its terms have arithmetic and its own
+ * `solve` decides them, so @ref pack_solve's nullopt is its "no solution". */
+template <typename Node>
+bool pack_type_has_arithmetic_theory(size_t ba_type) {
+	bool out = false;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_arithmetic_theory_v<Node, BA>)
+			if (!out) out = ba_descriptor<BA, Node>::owns_type(ba_type);
+	});
+	return out;
+}
+
 /** @brief `true` when the BA owning @p ba_type declares `solve_extreme`. */
 template <typename Node>
 bool pack_type_solves_extreme(size_t ba_type) {
@@ -232,8 +245,8 @@ concept ba_has_undecided_hint = requires(const BA* ba, const Node* n, tref f) {
  * the first type of the pack that has one for @p fm, else empty.
  *
  * A type gives its hint with a function `tau_undecided_hint(const BA*,
- * const Node*, tref)`, found by argument-dependent lookup (qlt: more named
- * points than `qlt-cells-max-params`, with the value to try).
+ * const Node*, tref)`, found by argument-dependent lookup (no type of the pack
+ * gives one now).
  */
 template <typename Node>
 std::string pack_undecided_hint(tref fm) {
@@ -263,7 +276,7 @@ concept ba_has_solve_extreme_in_order = requires(const BA* ba,
  * @param form The formula to solve.
  * @param maximum `true` for a greatest model, `false` for a least one.
  * @param order The variables in the order of an order of tuples, for a type
- * whose extreme of several variables is lexicographic (qlt): it gives the
+ * whose extreme of several variables is lexicographic (qlt, bv): it gives the
  * extreme with a function `tau_solve_extreme_in_order(const BA*, const
  * Node*, form, maximum, order)`, found by argument-dependent lookup.
  */
@@ -302,7 +315,7 @@ result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
 }
 
 /**
- * @brief pack_solve_extreme with the variables in the order of @p form (the
+ * @brief pack_solve_extreme with the owner's default variable order (the
  * overload the instance lists name).
  */
 template <typename Node, typename Solution, typename Form>
@@ -784,6 +797,31 @@ bool pack_type_is_atomless(size_t ba_type) {
 }
 
 /**
+ * @brief `true` when the BA owning type id @p ba_type declares every type of
+ * it two-element (`two_element`); `false` for a type no BA owns.
+ */
+template <typename Node>
+bool pack_type_is_two_element(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			return ba_two_element_v<Node, BA>;
+		}).value_or(false);
+}
+
+/**
+ * @brief `true` when the BA owning type id @p ba_type declares a splitter
+ * (`ba_has_splitter`); `false` for a type no BA owns.
+ */
+template <typename Node>
+bool pack_type_has_splitter(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_splitter<Node, BA>) return true;
+			else return false;
+		}).value_or(false);
+}
+
+/**
  * @brief `true` when a BA of the pack owns type id @p ba_type and does not
  * declare it atomless.
  *
@@ -830,6 +868,36 @@ tref pack_value_constant(size_t ba_type, size_t value) {
 					ba_type, value);
 			return std::nullopt;
 		}).value_or(nullptr);
+}
+
+/**
+ * @brief The first value of @p ba_type, as a bf constant, when the BA that
+ * owns it lists the values of the type (ba_has_value_enumeration); nullptr
+ * otherwise: the type has infinitely many values, or none are listed.
+ */
+template <typename Node>
+tref pack_first_value(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (ba_has_value_enumeration<Node, BA>)
+				return ba_descriptor<BA, Node>::first_value(ba_type);
+			return std::nullopt;
+		}).value_or(nullptr);
+}
+
+/**
+ * @brief The value of @p ba_type after @p c, a value pack_first_value or
+ * this function gave: nullptr after the last one; nullopt when @p c is not
+ * a value the owner of the type lists.
+ */
+template <typename Node>
+std::optional<tref> pack_next_value(size_t ba_type, tref c) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::optional<tref>> {
+			if constexpr (ba_has_value_enumeration<Node, BA>)
+				return ba_descriptor<BA, Node>::next_value(ba_type, c);
+			return std::nullopt;
+		}).value_or(std::nullopt);
 }
 
 /**
@@ -881,16 +949,21 @@ bool pack_type_decides_closed_across_types(size_t ba_type) {
 /**
  * @brief The truth of the closed formula @p form over @p ba_type, decided by
  * the BA owning the type with no quantifier eliminated first; nullopt when
- * undecided or when the owner does not decide closed formulas.
+ * undecided or when the owner does not decide closed formulas. The owner's
+ * error (a refusal, a translation error) is the result's error: the caller
+ * reports it as the cause, never as an undecided answer.
  */
 template <typename Node>
-std::optional<bool> pack_decide_closed(size_t ba_type, tref form) {
-	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
-		-> std::optional<bool> {
+result<std::optional<bool>> pack_decide_closed(size_t ba_type, tref form) {
+	using answer_t = result<std::optional<bool>>;
+	auto out = pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<answer_t> {
 			if constexpr (ba_has_closed_decision<Node, BA>)
 				return ba_descriptor<BA, Node>::decide_closed(form);
 			return std::nullopt;
 		});
+	if (!out) return answer_t{}.with_value(std::optional<bool>{});
+	return std::move(*out);
 }
 
 /**
@@ -987,6 +1060,22 @@ std::optional<std::vector<std::string>> pack_constant_names(size_t ba_type,
 			if constexpr (ba_has_constant_names<Node, BA>)
 				return ba_descriptor<BA, Node>::constant_names(c);
 			return std::vector<std::string>{};
+		});
+}
+
+/**
+ * @brief The atoms of the constant @p c of @p ba_type, each a constant of
+ * the type, in the type's canonical order of atoms (sbf: its variables, by
+ * name); nullopt for a type whose constants have no atoms, or when @p c is
+ * not a constant its owner reads.
+ */
+template <typename Node>
+std::optional<std::vector<tref>> pack_constant_atoms(size_t ba_type, tref c) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::vector<tref>> {
+			if constexpr (ba_has_constant_atoms<Node, BA>)
+				return ba_descriptor<BA, Node>::constant_atoms(c);
+			return std::nullopt;
 		});
 }
 
@@ -1237,32 +1326,6 @@ tref pack_omcat_qe_residual(size_t ba_type_id, tref var, tref body) {
 					::omcat_qe_residual(var, body);
 			return nullptr;
 		}).value_or(nullptr);
-}
-
-/**
- * @brief Revise @p clause against @p update through a BA's winning region.
- *
- * Takes no type id: the capability decides for itself whether the clause is
- * its own, so a `nullptr` value covers both "not mine" and "no revision
- * found" -- the caller falls back to the syntactic mode either way. A failure
- * in the owner's decision travels in the result.
- */
-template <typename Node>
-result<tref> pack_semantic_pwr_optimal(tref clause, tref update) {
-	result<tref> r;
-	pack_visit_all<Node>([&]<typename BA>() {
-		// The first owner answers; a later owner in the pack must not
-		// override it, and an owner's error propagates.
-		if (r.has_value() || r.has_error()) return;
-		if constexpr (ba_has_semantic_pwr<Node, BA>) {
-			auto opt = r.merge_take(ba_descriptor<BA, Node>
-				::semantic_pwr_optimal(clause, update));
-			if (opt.has_value()) r.emplace(std::move(*opt));
-		}
-	});
-	// No owner in the pack: no revision, not a failure.
-	if (!r.has_value() && !r.has_error()) r.emplace(nullptr);
-	return r;
 }
 
 /**

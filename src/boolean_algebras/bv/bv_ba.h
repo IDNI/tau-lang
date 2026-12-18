@@ -23,8 +23,6 @@
  * Advanced Methods:
  * - bv_eval_node: Translates a (bv) tau tree to a cvc5 term.
  * - bv_formula_sat_status: Decides satisfiability, keeping unknown apart.
- * - is_bv_formula_sat / is_bv_formula_unsat / is_bv_formula_valid: bool
- *   collapses of bv_formula_sat_status (see each for how unknown answers).
  * - solve_bv: Attempts to solve a bit-vector formula, returning an optional solution.
  * - parse_bv: Parses a string into a bit-vector constant with type information.
  *
@@ -37,6 +35,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <unordered_map>
 #include <unordered_set>
 #include <cvc5/cvc5.h>
 
@@ -107,6 +106,25 @@ inline size_t bv_bitblast_max_nodes = size_t{1} << 20;
 /// Default 2^14; 0 leaves every matrix to cvc5. The option
 /// `bv-bitblast-qf-max-nodes`.
 inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
+
+/// Most nodes the table of `bv_formula_sat_status`'s second attempt on the
+/// bits may grow to when no memory limit bounds the command (global_limits.h).
+/// A question with quantifier alternation or a functional quantifier that
+/// the first attempt (`bv_bitblast_max_nodes`, products of two values of at
+/// most 10 bits) declined for want of room is tried again, on values of at
+/// most `bv_bitblast_max_width` bits, on tables that double, each with the
+/// products of two values it can hold, before cvc5 takes it: cvc5's
+/// instantiation does not finish on such questions past a few bits. Under a
+/// memory limit the tables take at most half the memory the command may
+/// still add, by a bound on the bytes of a node; without one, this many
+/// nodes. Under a time limit the attempt takes at most half the time left.
+/// Past its budget the question goes to cvc5, so the attempt never reaches
+/// a limit of the command itself. Default 2^22 (products of up to 12 bits):
+/// the table and its memo then hold under a gigabyte. 0 tries no second
+/// time. It bounds only this attempt before cvc5: what cvc5 then leaves
+/// unknown goes back to the bits with no bound but the user's limits
+/// (bv_decide_what_cvc5_left).
+inline size_t bv_bitblast_retry_max_nodes = size_t{1} << 22;
 
 /// Widest bit-vector the BDD decision takes; a formula with a wider one goes
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider
@@ -339,15 +357,17 @@ enum class bv_sat_status { sat, unsat, unknown };
  * and from translation failure (the formula could not be turned into a
  * cvc5 term at all -- returned as nullopt, never as bv_sat_status::unknown).
  *
- * is_bv_formula_sat below collapses this to a bool for callers that only
- * care about "is it definitely sat", treating unknown and translation
- * failure the same as unsat; callers that would otherwise assert a formula
- * is definitely false based on "not sat" should use this instead and treat
- * unknown/nullopt as "cannot decide", not as unsat.
+ * A caller reads unknown and nullopt as "cannot decide", never as unsat.
  *
  * Obeys `bv_quantifier_free_decision`, `bv_bitblast_max_nodes`,
- * `bv_bitblast_qf_max_nodes` and `bv_solve_timeout`; a query killed at
- * the timeout answers unknown.
+ * `bv_bitblast_qf_max_nodes`, `bv_bitblast_retry_max_nodes` and
+ * `bv_solve_timeout`; a query killed at the timeout answers unknown. A
+ * limit of the command reached ends the command with the limit's error
+ * (global_limits.h); the second attempt on the bits stays within a share of
+ * them and leaves to cvc5 what it cannot decide there. cvc5's own unknown,
+ * with no budget spent, goes back to the bits at any width and on tables
+ * bounded only by those limits (bv_decide_what_cvc5_left), so it ends in a
+ * verdict or in the limit reached.
  *
  * @param form The bit-vector formula to be checked for satisfiability.
  * @return The tri-state result; a value-less optional if translation to cvc5
@@ -355,20 +375,6 @@ enum class bv_sat_status { sat, unsat, unknown };
  */
 template <NodeType node>
 result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form);
-
-/**
- * @brief Checks if a given bit-vector formula is satisfiable.
- *
- * This function determines whether the provided bit-vector formula,
- * represented by the parameter `form`, has at least one assignment
- * that makes the formula true (i.e., is satisfiable).
- *
- * @param form The bit-vector formula to be checked for satisfiability.
- * @return true if the formula is satisfiable, false otherwise (including
- * when cvc5 returns unknown, or when translation to cvc5 fails).
- */
-template <NodeType node>
-bool is_bv_formula_sat(tref form);
 
 /**
  * @brief Why `is_bv_solvable_formula` declined a formula, or `ok` if it
@@ -444,44 +450,17 @@ template <NodeType node>
 bool has_blasting_residue(tref form);
 
 /**
- * @brief Checks whether a given bit-vector formula is valid, as
- * `is_bv_formula_unsat` of its negation.
- *
- * A false return is not a definite answer: when cvc5 answers unknown for
- * the negation (a timeout included), or the negation cannot be translated,
- * this returns false as well. A caller that must tell "not valid" from
- * "cannot decide" uses `bv_formula_sat_status` on the negation instead.
- *
- * @param form The formula to be checked for validity.
- * @return true iff the negation of @p form is definitely unsatisfiable.
- */
-template <NodeType node>
-bool is_bv_formula_valid(tref form);
-
-/**
- * @brief Checks whether a given bit-vector formula is unsatisfiable.
- *
- * A false return is not a definite answer: a cvc5 unknown (a timeout
- * included) and a translation failure return false as well. A caller that
- * must tell "satisfiable" from "cannot decide" uses `bv_formula_sat_status`
- * instead.
- *
- * @param form The bit-vector formula to be checked for unsatisfiability.
- * @return true iff @p form is definitely unsatisfiable.
- */
-template <NodeType node>
-bool is_bv_formula_unsat(tref form);
-
-/**
  * @brief Solves a boolean algebra problem over bit-vectors.
  *
  * Given a term reference representing a formula, attempts to find a solution
  * that satisfies the formula within the context of bit-vector boolean algebras.
  *
  * Runs one cvc5 query with models on a fresh solver. A question
- * `bv_formula_sat_status` would bound by `bv_solve_timeout` is first decided
- * in a child process under that budget, and solved for its model only when
- * the child answers sat. Once a time budget of the unit of work ran out
+ * `bv_formula_sat_status` would bound by `bv_solve_timeout`, and under a
+ * limit of the command every question, runs in a child process under that
+ * budget, which hands its model back; a child that passes the budget or
+ * ends without a model leaves the unit of work the error that says so
+ * (`note_time_budget_exhausted`). Once a time budget of the unit of work ran out
  * (`time_budget_exhausted`), nothing is solved.
  *
  * @param form The term reference representing the formula to solve.
@@ -549,6 +528,19 @@ template<typename...BAs>
 requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& src,
 	tref type_tree);
+
+/**
+ * @brief Parses the value of a bitvector stream as an input gives it, bare.
+ *
+ * A bare `1` (in decimal, with or without leading zeros and white space) is
+ * the top, all ones, as wherever a bare `1` stands in a formula; any other
+ * literal is read by parse_bv. A braced input (`{1}`) is the constant
+ * parse_bv reads, the number one.
+ */
+template<typename...BAs>
+requires BAsPack<BAs...>
+result<typename node<BAs...>::constant_with_type> parse_bv_value(
+	const std::string& src, tref type_tree);
 
 /// parse_bv of @p normalized, a spelling of @p src with the #b/#x prefixes;
 /// @p src names the literal in a report.

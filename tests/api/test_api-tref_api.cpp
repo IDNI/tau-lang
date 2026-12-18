@@ -14,6 +14,21 @@ using tau_api = api<node_t>;
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "testing"
 
+namespace {
+// @p rep printed whole for a failed check. A DBG build asserts on a report
+// with an open scope, and an abort inside doctest's report of a failed
+// check hangs the process, so such a report is named, not printed.
+std::string report_text(const report& rep) {
+	report probe = rep;
+	probe.info("probe");
+	if (probe.nodes().back().parent >= 0)
+		return "(a report with an open scope)";
+	std::ostringstream os;
+	rep.print(os);
+	return os.str();
+}
+} // namespace
+
 TEST_SUITE("Tau API - settings") {
 
 	TEST_CASE("set_charvar") {
@@ -553,6 +568,94 @@ TEST_SUITE("Tau API - tref - using definitions") {
 		CHECK(!tau_api::contains(applied, tau::ref));
 		CHECK(tau_api::to_str(applied) == "z' = 0");
 	}
+
+	// A registered definition replaces its call as a whole: the result is
+	// the tree the API parses from the expected text. The REPL gives the
+	// same values: after `whole_f(x) := x'.`, `normalize whole_f(0)` gives
+	// 1, `normalize whole_f(0) & 1` 1 and `normalize whole_f(z)` z'; after
+	// `whole_ft(x:sbf) := x'.`, `normalize whole_ft(z:sbf)` gives z' and
+	// `normalize whole_ft(0:sbf)` 1; after `whole_p(x) := x = 0.`,
+	// `normalize whole_p(z)` gives z = 0 and `normalize whole_p(0)` T;
+	// after `whole_pt(x:sbf) := x = 0.`, `normalize whole_pt(z:sbf)` gives
+	// z = 0.
+	auto is_term = [](const result<tref>& got, const std::string& text) {
+		REQUIRE(got.has_value());
+		auto expected = tau_api::get_term(text);
+		REQUIRE(expected.has_value());
+		const match_result m = matches_tree_mod_and_or(got.value(),
+			expected.value());
+		INFO(m);
+		CHECK(m);
+	};
+	auto is_formula = [](const result<tref>& got, const std::string& text) {
+		REQUIRE(got.has_value());
+		auto expected = tau_api::get_formula(text);
+		REQUIRE(expected.has_value());
+		const match_result m = matches_tree_mod_and_or(got.value(),
+			expected.value());
+		INFO(m);
+		CHECK(m);
+	};
+	auto term = [](const std::string& text) {
+		auto t = tau_api::get_term(text);
+		REQUIRE(t.has_value());
+		return t.value();
+	};
+	auto formula = [](const std::string& text) {
+		auto f = tau_api::get_formula(text);
+		REQUIRE(f.has_value());
+		return f.value();
+	};
+
+	TEST_CASE_FIXTURE(api_fixture, "a registered function call is replaced "
+			"as a whole") {
+		auto def = tau_api::get_definition("whole_f(x) := x'");
+		REQUIRE(def.has_value());
+		is_term(tau_api::apply_all_defs(term("whole_f(0)")), "1");
+		is_term(tau_api::apply_def(def.value(), term("whole_f(0)")), "1");
+		is_term(tau_api::apply_all_defs(term("whole_f(0) & 1")), "1");
+		is_term(tau_api::apply_all_defs(term("whole_f(z)")), "z'");
+		is_formula(tau_api::apply_all_defs(formula("whole_f(z) = 0")),
+			"z' = 0");
+		REQUIRE(tau_api::get_function_def("whole_g(x) := x'").has_value());
+		is_term(tau_api::apply_all_defs(term("whole_g(z)")), "z'");
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a registered typed function call is "
+			"replaced as a whole") {
+		auto def = tau_api::get_definition("whole_ft(x:sbf) := x'");
+		REQUIRE(def.has_value());
+		is_term(tau_api::apply_all_defs(term("whole_ft(z:sbf)")), "z:sbf'");
+		is_term(tau_api::apply_def(def.value(), term("whole_ft(z:sbf)")),
+			"z:sbf'");
+		is_term(tau_api::apply_all_defs(term("whole_ft(0:sbf)")), "1:sbf");
+		REQUIRE(tau_api::get_definition("whole_fh(x):sbf := x'")
+			.has_value());
+		is_term(tau_api::apply_all_defs(term("whole_fh(z:sbf)")), "z:sbf'");
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a registered predicate call is replaced "
+			"as a whole") {
+		auto def = tau_api::get_definition("whole_p(x) := x = 0");
+		REQUIRE(def.has_value());
+		is_formula(tau_api::apply_all_defs(formula("whole_p(z)")), "z = 0");
+		is_formula(tau_api::apply_def(def.value(), formula("whole_p(z)")),
+			"z = 0");
+		is_formula(tau_api::apply_all_defs(formula("whole_p(0)")), "T");
+		REQUIRE(tau_api::get_predicate_def("whole_q(x) := x = 0")
+			.has_value());
+		is_formula(tau_api::apply_all_defs(formula("whole_q(z)")), "z = 0");
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a registered typed predicate call is "
+			"replaced as a whole") {
+		auto def = tau_api::get_definition("whole_pt(x:sbf) := x = 0");
+		REQUIRE(def.has_value());
+		is_formula(tau_api::apply_all_defs(formula("whole_pt(z:sbf)")),
+			"z:sbf = 0");
+		is_formula(tau_api::apply_def(def.value(),
+			formula("whole_pt(z:sbf)")), "z:sbf = 0");
+	}
 }
 
 TEST_SUITE("Tau API - tref - printing") {
@@ -908,17 +1011,73 @@ TEST_SUITE("Tau API - tref - normal forms") {
 		// the negated conjunction into a disjunction of negated atoms
 		CHECK(tau_api::contains(n_r.value(), tau::wff_or));
 	}
-	// pnf is not implemented, which it answers before it types the formula:
-	// read untyped, x has two types here, which typing refuses.
-	TEST_CASE_FIXTURE(api_fixture, "pnf answers that it is not implemented "
-		"without typing the formula")
+	// pnf: the quantifiers at the front, the matrix below them has none,
+	// and the result is equivalent to the input. On the left y is free and
+	// x bound, on the right the other way round: moving a binder out
+	// without a name of its own would capture the other side's variable.
+	TEST_CASE_FIXTURE(api_fixture, "pnf moves the quantifiers to the front "
+		"without capturing a variable")
 	{
-		auto fm_r = tau_api::get_formula("x:sbf = 0 && x:tau = 0", false);
-		REQUIRE(fm_r.has_value());
-		auto p = tau_api::pnf(fm_r.value());
-		CHECK(!p.has_value());
-		CHECK(report_fails_only_with(p.report(),
-			code::unsupported_operation));
+		const char* cases[] = {
+			"(ex x x = y) && (all y y = 0 || x != 0)",
+			"!(ex x ex y x = y) || all z z = w",
+			// two equal quantified subformulas get binders of their own
+			"((ex x x = y) && z = 0) || ((ex x x = y) && w = 0)",
+			"ex x ((all y x != y) && (ex y x = y || y = 0))",
+			// a deep prefix, and a binder of a name already bound
+			// above it, which binds its own body only
+			"ex a ex b ex c ex d (a = b && (all e e = c || d = 0))",
+			"ex x (x = y && (ex x x != y) && x != 0)",
+			"y = 0 && z = 1" };
+		for (const char* f : cases) {
+			CAPTURE(f);
+			auto fm_r = tau_api::get_formula(f);
+			REQUIRE(fm_r.has_value());
+			auto p = tau_api::pnf(fm_r.value());
+			REQUIRE(p.has_value());
+			const std::string printed = tau_api::to_str(p.value());
+			CAPTURE(printed);
+			tref m = p.value();
+			while (tau::get(m).child_is(tau::wff_all)
+				|| tau::get(m).child_is(tau::wff_ex))
+				m = tau::get(m)[0].second();
+			CHECK(tau::get(m).find_top(is_quantifier<node_t>) == nullptr);
+			auto eq = tau_api::valid(std::string("(") + f + ") <-> ("
+				+ printed + ")");
+			REQUIRE(eq.has_value());
+			CHECK(eq.value());
+		}
+	}
+	// A quantifier under always cannot leave it, and pnf says so. Nor can
+	// a binder move over a temporal operand: Tau reads the formula by its
+	// temporal layer, so ex x (x != y && sometimes o1[t] = 0) is read as
+	// always sometimes, where (ex x x != y) && sometimes o1[t] = 0 is a
+	// sometimes; a formula with both a quantifier and a temporal operator
+	// is refused. A disjunct beside a future operator is no conjunct the
+	// parse scopes, so the binder that reads o1[t] there is written under
+	// always. A term and a null tree are not formulas.
+	TEST_CASE_FIXTURE(api_fixture, "pnf refuses what it cannot prenex") {
+		const char* temporal[] = {
+			"always (ex x (x = o1[t] && x != i1[t]))",
+			"(ex x x != y) && sometimes o1[t] = 0",
+			"(ex x x != y) && always o1[t] = 0",
+			"(always (ex x x = o1[t])) || ((o1[t] = 0) U (o2[t] = 0))",
+			"(all x x = 0 || x != y) && ((o1[t] = 0) W (o2[t] = 0))",
+			"(ex x x != y) && ((o1[t] = 0) R (o2[t] = 0))" };
+		for (const char* f : temporal) {
+			CAPTURE(f);
+			auto fm_r = tau_api::get_formula(f);
+			REQUIRE(fm_r.has_value());
+			auto p = tau_api::pnf(fm_r.value());
+			CHECK(!p.has_value());
+			CHECK(report_has_code(p.report(),
+				code::unsupported_operation));
+		}
+		auto t_r = tau_api::get_term("x'");
+		REQUIRE(t_r.has_value());
+		auto t = tau_api::pnf(t_r.value());
+		CHECK(!t.has_value());
+		CHECK(report_has_code(t.report(), code::invalid_argument));
 		auto null_p = tau_api::pnf(static_cast<tref>(nullptr));
 		CHECK(!null_p.has_value());
 		CHECK(report_has_code(null_p.report(), code::invalid_argument));
@@ -949,6 +1108,49 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(tau_api::to_str(inferred_r.value()) == "x");
 		CHECK(!tau_api::infer(nullptr).has_value());
 	}
+	// A conflicting type annotation is a user type error, not an
+	// internal one. The parse with simplified=false infers no types, so
+	// it accepts the conflict and infer is the call that refuses it. The
+	// names are one letter and digits, as charvar (on here) reads them.
+	TEST_CASE_FIXTURE(api_fixture, "infer reports a type conflict as a "
+		"type error") {
+		auto raw = tau_api::get_formula("x9310:sbf = y9310:tau", false);
+		REQUIRE(raw.has_value());
+		auto inferred = tau_api::infer(raw.value());
+		CHECK(!inferred.has_value());
+		CHECK(report_has_code(inferred.report(), code::type_error));
+		CHECK(!report_has_code(inferred.report(), code::internal_error));
+	}
+#if defined(TAU_PACK_HAS_BA_BV)
+	// An expression infer refuses must not pin the types of its streams:
+	// they feed the inference of every later spec.
+	TEST_CASE_FIXTURE(api_fixture, "infer refused leaves stream types unset") {
+		// The parse checks the semantics of each part on its own, so the
+		// refused expression is joined from two parts it accepts: the free
+		// t of the second is kept as a fragment.
+		auto future_r = tau_api::get_formula("F(o9300[t]:bv[8] = 0)", false);
+		REQUIRE(future_r.has_value());
+		auto bare_r = tau_api::get_formula("o9301[t]:bv[8] = 1", false);
+		REQUIRE(bare_r.has_value());
+		// The bare o9301 is beside a future operator but not a conjunct, so
+		// scoping leaves it and the semantic check refuses it after the
+		// inference typed it bv[8].
+		auto refused_r = tau_api::infer(
+			tau::build_wff_or(future_r.value(), bare_r.value()));
+		CHECK(!refused_r.has_value());
+		CHECK(!report_has_code(refused_r.report(), code::internal_error));
+		// o9301 was not typed bv[8] by the refused call.
+		CHECK(tau_api::get_interpreter(
+			"G(o9301[t]:bv[16] = 1).").has_value());
+		// Control: an accepted expression still types its streams.
+		auto accepted_r = tau_api::get_formula(
+			"G(o9302[t]:bv[8] = 0)", false);
+		REQUIRE(accepted_r.has_value());
+		CHECK(tau_api::infer(accepted_r.value()).has_value());
+		CHECK(!tau_api::get_interpreter(
+			"G(o9302[t]:bv[16] = 1).").has_value());
+	}
+#endif // TAU_PACK_HAS_BA_BV
 	TEST_CASE_FIXTURE(api_fixture, "syntactic_term_simplification") {
 		auto t_r = tau_api::get_term("x & x", false);
 		REQUIRE(t_r.has_value());
@@ -1076,24 +1278,52 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(unsat_f.value());
 		CHECK(!unsat_t.value());
 	}
-	// The always part starts at its deepest lookback (o2[t-1]) in every
-	// checked subset, so o1[t] = 1 never meets o1[0] = 0.
-	TEST_CASE_FIXTURE(api_fixture, "unsat_core keeps the start of the "
-			"always part") {
-		const std::string spec = "(always (o2[t-1]:sbf = 0"
+	// Every statement starts at step 0 (README "Lookback
+	// initialization"), also in the core: always o1[t] = 1 meets
+	// o1[0] = 0 at step 0, and always o3[t] = 1 meets o3[1] = 0. Unguarded,
+	// o2[t-1] reads before step 0 there and the spec is refused, naming
+	// the read; should a later rule decide it, its core must conflict all
+	// the same. Guarded by [t > 0], the spec is decided, and its core,
+	// either pair in the parts the start at step 0 writes, read back is
+	// unsatisfiable (unrealizable) under the same rule.
+	TEST_CASE_FIXTURE(api_fixture, "unsat_core starts every statement at "
+			"step 0") {
+		const std::string open = "(always (o2[t-1]:sbf = 0"
+			" && o3[t]:sbf = 1 && o1[t]:sbf = 1))"
+			" && (o3[1]:sbf = 0) && (o1[0]:sbf = 0).";
+		const std::string guarded = "(always (([t > 0] -> o2[t-1]:sbf = 0)"
 			" && o3[t]:sbf = 1 && o1[t]:sbf = 1))"
 			" && (o3[1]:sbf = 0) && (o1[0]:sbf = 0).";
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
-			auto core = tau_api::unsat_core(spec, realizability);
-			REQUIRE(core.has_value());
-			std::string s;
-			for (const auto& c : core.value()) s += c + "; ";
-			CAPTURE(s);
-			CHECK(core.value().size() == 2);
-			CHECK(s.find("o3[t]:sbf = 1") != std::string::npos);
-			CHECK(s.find("o3[1]:sbf = 0") != std::string::npos);
-			CHECK(s.find("o1[") == std::string::npos);
+			for (const std::string& spec : { open, guarded }) {
+				CAPTURE(spec);
+				auto core = tau_api::unsat_core(spec, realizability);
+				// the refusal, named when a check below fails
+				INFO(report_text(core.report()));
+				if (spec == open && !core.has_value()) {
+					// refused only because it reads before step 0
+					bool before_zero = false;
+					for (const auto& n : core.report().nodes())
+						if (std::string(core.report().str(n.key)).find(
+							"before step 0") != std::string::npos)
+							before_zero = true;
+					CHECK(before_zero);
+					continue;
+				}
+				REQUIRE(core.has_value());
+				REQUIRE(!core.value().empty());
+				std::string joined;
+				for (const auto& c : core.value())
+					joined += (joined.empty() ? "(" : " && (")
+						+ c + ")";
+				CAPTURE(joined);
+				auto back = realizability
+					? tau_api::unrealizable(joined)
+					: tau_api::unsat(joined);
+				REQUIRE(back.has_value());
+				CHECK(back.value());
+			}
 		}
 	}
 	TEST_CASE_FIXTURE(api_fixture, "realizable implies sat"
@@ -1241,6 +1471,34 @@ TEST_SUITE("Tau API - tref - solving") {
 		CHECK(tau_api::solve("x:qlt <= x", solver_mode::general)
 			.has_value());
 	}
+	// --min orders the variables by their first appearance as written. A
+	// free variable named like a quantifier's bound variable that comes
+	// earlier in the text was left out of that walk and put last, so the
+	// minimum was taken for y first: x := 1, y := 0 instead of x := 0, y := 1.
+	// The string overload keeps the bound name (the REPL renames it).
+	TEST_CASE_FIXTURE(api_fixture, "solve keeps the order of a free variable that shares a name with a bound one") {
+		auto value_is = [](const std::map<std::string, std::string>& m,
+			const std::string& name, char digit) {
+			auto it = m.find(name);
+			return it != m.end()
+				&& it->second.find(digit) != std::string::npos
+				&& it->second.find(digit == '0' ? '1' : '0')
+					== std::string::npos;
+		};
+		auto s = tau_api::solve("(ex x ({0}:qlt <= x:qlt)) && "
+			"((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || "
+			"(x = {1}:qlt && y = {0}:qlt))", solver_mode::minimum);
+		REQUIRE(s.has_value());
+		CHECK(value_is(s.value(), "x", '0'));
+		CHECK(value_is(s.value(), "y", '1'));
+		// control: the bound variable has another name, nothing is hidden
+		auto c = tau_api::solve("(ex z ({0}:qlt <= z:qlt)) && "
+			"((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || "
+			"(x = {1}:qlt && y = {0}:qlt))", solver_mode::minimum);
+		REQUIRE(c.has_value());
+		CHECK(value_is(c.value(), "x", '0'));
+		CHECK(value_is(c.value(), "y", '1'));
+	}
 	// The tree overload takes the variables asked for beside a formula
 	// that was simplified already.
 	TEST_CASE_FIXTURE(api_fixture, "solve answers for the variables asked for") {
@@ -1288,11 +1546,11 @@ TEST_SUITE("Tau API - tref - execution") {
 	TEST_CASE_FIXTURE(api_fixture, "get_interpreter") {
 		// a bare formula, unlike a parsed spec, records no stream types in
 		// the io_context: they are written out
-		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau");
+		auto fm_r = tau_api::get_formula("always (o[t]:tau = i[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		auto maybe_i = tau_api::get_interpreter(fm_r.value());
 		CHECK(maybe_i.has_value());
-		auto spec_r = tau_api::get_spec("o[t]:tau = i[t]:tau.");
+		auto spec_r = tau_api::get_spec("always (o[t]:tau = i[t]:tau).");
 		REQUIRE(spec_r.has_value());
 		CHECK(tau_api::get_interpreter(spec_r.value()).has_value());
 	}
@@ -1473,7 +1731,7 @@ TEST_SUITE("Tau API - tref - argument guards") {
 	TEST_CASE_FIXTURE(api_fixture, "an interpreter is not built for a "
 			"specification with free variables") {
 		tau_spec<node_t> spec;
-		REQUIRE(spec.parse("o1[t] = x."));
+		REQUIRE(spec.parse("always o1[t] = x."));
 		auto i = tau_api::get_interpreter(spec);
 		CHECK(!i.has_value());
 		CHECK(report_has_code(i.report(), code::invalid_argument));
@@ -1482,13 +1740,15 @@ TEST_SUITE("Tau API - tref - argument guards") {
 	TEST_CASE_FIXTURE(api_fixture, "get_interpreter leaves the caller's "
 			"tau_spec as it was") {
 		tau_spec<node_t> spec;
-		REQUIRE(spec.parse("o1[t]:sbf = 0."));
-		REQUIRE(tau_api::get_interpreter(spec).has_value());
+		REQUIRE(spec.parse("always o1[t]:sbf = 0."));
+		auto built_interpreter = tau_api::get_interpreter(spec);
+		INFO(report_text(built_interpreter.report()));
+		REQUIRE(built_interpreter.has_value());
 		// never built by the caller: no tree as written yet, and get()
 		// builds in the default mode, as for a spec never run
 		CHECK(spec.as_written() == nullptr);
 		tau_spec<node_t> fresh;
-		REQUIRE(fresh.parse("o1[t]:sbf = 0."));
+		REQUIRE(fresh.parse("always o1[t]:sbf = 0."));
 		auto built = spec.get();
 		auto expected = fresh.get();
 		REQUIRE(built.has_value());
@@ -1570,8 +1830,10 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		CHECK(spec.add(h.value()));
 		auto got = spec.get();
 		REQUIRE(got.has_value());
-		// the definitions come first, then the stream definitions
-		CHECK(tau::get(got.value()).to_str() == "ts_g(x) := x'. "
+		// the definitions come first, then the stream definitions; a
+		// function definition lists its return type, so that it reads
+		// back as the function it is
+		CHECK(tau::get(got.value()).to_str() == "ts_g(x):sbf := x'. "
 			"i7:sbf := in console. o7:sbf := out console. "
 			"o7[t]:sbf = ts_g(i7[t]:sbf).");
 	}
@@ -1596,6 +1858,164 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		// the tuple is flattened into one variable per member
 		CHECK(tau::get(got.value()).select_all(
 			is<node_t, tau::variable>).size() >= 2);
+	}
+
+	// Trees read without ADT flattening, as a caller of tau::get may.
+	static tref unflattened(const char* src, size_t start) {
+		typename tau::get_options opts;
+		opts.parse.start = start;
+		opts.infer_ba_types = false;
+		opts.flatten_adts = false;
+		return tau::get(src, opts).value_or(nullptr);
+	}
+
+	template <typename T>
+	static bool report_says(const result<T>& r, const char* text) {
+		std::stringstream ss;
+		r.report().print(ss);
+		return ss.str().find(text) != std::string::npos;
+	}
+
+	static std::string built_from_text(const char* src) {
+		tau_spec<node_t> spec;
+		if (!spec.parse(src)) return "";
+		auto got = spec.get();
+		return got.has_value() && got.value()
+			? tau::get(got.value()).to_str() : "";
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "an added spec keeps its type "
+			"definitions and is flattened with them") {
+		tref raw = unflattened("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair.", tau::spec);
+		REQUIRE(raw != nullptr);
+		REQUIRE(!tau::get(raw).select_all(
+			is<node_t, tau::type_def>).empty());
+		tau_spec<node_t> spec;
+		CHECK(spec.add(raw));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		const std::string s = tau::get(got.value()).to_str();
+		// no annotation names the tuple type: it is read member by
+		// member, as the same spec given as text is
+		CHECK(s.find("Pair") == std::string::npos);
+		CHECK(s == built_from_text("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair."));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "an added main is flattened with an "
+			"added type definition") {
+		tref pt = unflattened("type Pair = {a: sbf, b: sbf}", tau::type_def);
+		tref fm = unflattened("x:Pair = y:Pair", tau::wff);
+		REQUIRE(pt != nullptr);
+		REQUIRE(fm != nullptr);
+		tau_spec<node_t> spec;
+		CHECK(spec.add(pt));
+		CHECK(spec.add(fm));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		const std::string s = tau::get(got.value()).to_str();
+		CHECK(s.find("Pair") == std::string::npos);
+		CHECK(s == built_from_text("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair."));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a member access in an added spec on a "
+			"variable of no declared type is refused") {
+		tref raw = unflattened("type Pair = {a: sbf, b: sbf}. "
+			"z.a = 0.", tau::spec);
+		REQUIRE(raw != nullptr);
+		tau_spec<node_t> spec;
+		CHECK(spec.add(raw));
+		auto got = spec.get();
+		CHECK(!got.has_value());
+		CHECK(report_says(got,
+			"member access with no known ADT type in scope"));
+		CHECK(has_error_with(spec,
+			"ADT flattening of the added parts failed"));
+		tau_spec<node_t> text;
+		REQUIRE(text.parse("type Pair = {a: sbf, b: sbf}. z.a = 0."));
+		auto in_text = text.get();
+		CHECK(!in_text.has_value());
+		CHECK(report_says(in_text,
+			"member access with no known ADT type in scope"));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "an added main is flattened with a type "
+			"declared in the parsed text") {
+		tref fm = unflattened("x:Pair = y:Pair", tau::wff);
+		REQUIRE(fm != nullptr);
+		tau_spec<node_t> spec;
+		REQUIRE(spec.parse("type Pair = {a: sbf, b: sbf}."));
+		CHECK(spec.add(fm));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		const std::string s = tau::get(got.value()).to_str();
+		CHECK(s.find("Pair") == std::string::npos);
+		CHECK(s == built_from_text("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair."));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "an added tree that was flattened "
+			"already is joined unchanged") {
+		tau_spec<node_t> helper;
+		REQUIRE(helper.parse("type Pair = {a: sbf, b: sbf}. "
+			"x:Pair = y:Pair."));
+		auto h = helper.get();
+		REQUIRE(h.has_value());
+		REQUIRE(h.value() != nullptr);
+		using tt = tau::traverser;
+		tref hm = tt(h.value()) | tau::main | tau::wff | tt::ref;
+		REQUIRE(hm != nullptr);
+		// printed and read again, a flattened member is a member access
+		const std::string printed = tau::get(hm).to_str();
+		tref fm = unflattened(printed.c_str(), tau::wff);
+		REQUIRE(fm != nullptr);
+		REQUIRE(!tau::get(fm).select_all(
+			is<node_t, tau::member_path>).empty());
+		// flattened with the type the text declares as its own, the
+		// member access on x would be refused
+		tau_spec<node_t> spec;
+		REQUIRE(spec.parse("type Pair = {a: sbf, b: sbf}."));
+		CHECK(spec.add(fm));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		tau_spec<node_t> alone;
+		CHECK(alone.add(fm));
+		auto as_given = alone.get();
+		REQUIRE(as_given.has_value());
+		REQUIRE(as_given.value() != nullptr);
+		CHECK(tau::get(got.value()).to_str()
+			== tau::get(as_given.value()).to_str());
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "a parsed call expands a tuple argument "
+			"by the formals of an added definition") {
+		// an earlier spec reads ts_q with a tuple formal of other members
+		tau_spec<node_t> earlier;
+		REQUIRE(earlier.parse("type TsUv = {u: sbf, v: sbf}. "
+			"ts_q(p:TsUv) := p.u | p.v. ts_q(z:TsUv) = 0."));
+		REQUIRE(earlier.get().has_value());
+		tref pair = unflattened("type Pair = {a: sbf, b: sbf}",
+			tau::type_def);
+		tref def = unflattened("ts_q(p:Pair) := p.a | p.b",
+			tau::rec_relation);
+		REQUIRE(pair != nullptr);
+		REQUIRE(def != nullptr);
+		tau_spec<node_t> spec;
+		CHECK(spec.add(pair));
+		CHECK(spec.add(def));
+		REQUIRE(spec.parse("ts_q(x:Pair) = 0."));
+		auto got = spec.get();
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		CHECK(tau::get(got.value()).to_str() == built_from_text(
+			"type Pair = {a: sbf, b: sbf}. "
+			"ts_q(p:Pair) := p.a | p.b. ts_q(x:Pair) = 0."));
 	}
 }
 

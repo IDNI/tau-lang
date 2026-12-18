@@ -336,3 +336,107 @@ TEST_SUITE("data_bdd memo cap") {
 		CHECK( !bit_circuits::divide(bdd, x, y, bdd.size(), q, r) );
 	}
 }
+
+TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
+
+	// The kept variants against the plain ones on one table, collected
+	// whenever it wants to: same functions, step after step.
+	TEST_CASE("kept and plain results agree across collections") {
+		constexpr size_t pool = 8;
+		data_bdd bdd(300);
+		std::vector<id> p;
+		for (uint32_t v = 0; v < pool; ++v) p.push_back(bdd.var(v));
+		// a renaming one step down the order, as the data game's shift
+		std::vector<uint32_t> down(nv, data_bdd::leaf);
+		for (uint32_t v = 0; v + 1 < nv; ++v) down[v] = v + 1;
+		random_ops gen(20261202);
+		for (size_t step = 0; step < 3000; ++step) {
+			const auto o = gen.next(pool);
+			if (bdd.wants_collect())
+				bdd.collect([&](auto&& mark) { for (id x : p) mark(x); });
+			id r = run(bdd, o, p);
+			if (o.kind == 5 || o.kind == 6) {
+				std::vector<bool> qs(nv, false);
+				qs[o.v] = qs[(o.v + 3) % nv] = true;
+				const bool ex = o.c % 2 == 0;
+				const id kept = bdd.quantify_kept(p[o.a], qs, ex);
+				const id plain = bdd.quantify(p[o.a], qs, ex);
+				bool ok1 = true, ok2 = true;
+				const id rk = bdd.rename_kept(p[o.b], down, ok1);
+				const id rp = bdd.rename(p[o.b], down, ok2);
+				if (!bdd.full) {
+					REQUIRE( kept == plain );
+					REQUIRE( ok1 == ok2 );
+					if (ok1) REQUIRE( rk == rp );
+				}
+				r = bdd.disj(r, kept);
+			}
+			if (bdd.full) {
+				bdd.collect([&](auto&& mark) { for (id x : p) mark(x); });
+				continue;
+			}
+			p[o.to] = r;
+		}
+		CHECK( bdd.collections > 5 );
+	}
+
+	// A repeated quantification and renaming walk no node again, also
+	// after a collection that keeps the function; one that frees it drops
+	// the entries with it.
+	TEST_CASE("a repeated operation walks no node again") {
+		data_bdd bdd(size_t{1} << 16);
+		id f = data_bdd::F;
+		for (uint32_t v = 0; v + 2 < nv; ++v)
+			f = bdd.exor(f, bdd.conj(bdd.var(v), bdd.var(v + 2)));
+		std::vector<bool> qs(nv, false);
+		qs[4] = true;
+		std::vector<uint32_t> up(nv, data_bdd::leaf);
+		for (uint32_t v = 0; v < nv; ++v) up[v] = v + 10;
+		bool ok = true;
+		data_bdd::walks = 0;
+		const id q = bdd.quantify_kept(f, qs, true);
+		const id r = bdd.rename_kept(f, up, ok);
+		REQUIRE( ok );
+		const size_t first = data_bdd::walks;
+		CHECK( first > 0 );
+		data_bdd::walks = 0;
+		CHECK( bdd.quantify_kept(f, qs, true) == q );
+		CHECK( bdd.rename_kept(f, up, ok) == r );
+		CHECK( data_bdd::walks == 0 );
+		// the plain operations walk every node every time
+		CHECK( bdd.quantify(f, qs, true) == q );
+		CHECK( bdd.rename(f, up, ok) == r );
+		CHECK( data_bdd::walks == first );
+		bdd.collect([&](auto&& mark) { mark(f); mark(q); mark(r); });
+		data_bdd::walks = 0;
+		CHECK( bdd.quantify_kept(f, qs, true) == q );
+		CHECK( bdd.rename_kept(f, up, ok) == r );
+		CHECK( data_bdd::walks == 0 );
+		// the other quantifier is another key
+		bdd.quantify_kept(f, qs, false);
+		CHECK( data_bdd::walks > 0 );
+		const auto tf = truth_table(bdd, f);
+		bdd.collect([&](auto&& mark) { mark(f); });
+		CHECK( truth_table(bdd, f) == tf );
+		data_bdd::walks = 0;
+		bdd.quantify_kept(f, qs, true);
+		CHECK( data_bdd::walks > 0 );
+	}
+
+	// A renaming that meets a variable it does not rename fails, also when
+	// asked again, and remembers no result for the nodes above it.
+	TEST_CASE("a failed renaming is not remembered") {
+		data_bdd bdd(size_t{1} << 16);
+		const id f = bdd.conj(bdd.var(1), bdd.var(3));
+		std::vector<uint32_t> part(nv, data_bdd::leaf);
+		part[1] = 2;
+		for (int i = 0; i < 2; ++i) {
+			bool ok = true;
+			bdd.rename_kept(f, part, ok);
+			CHECK( !ok );
+		}
+		bool ok = true;
+		CHECK( bdd.rename_kept(bdd.var(1), part, ok) == bdd.var(2) );
+		CHECK( ok );
+	}
+}

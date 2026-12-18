@@ -119,9 +119,10 @@ against the line naming it:
   `result<bool>`, described below), plus `is_syntactic_one`,
   `is_syntactic_zero`, `literal_one`, `literal_zero` (plain `bool` or
   `string`, because these never run a decision procedure)
-- **normalization** — `normalize` and `splitter` (the latter joins when
-  `atomless`; see the optional table), each returning a `result` as described
-  below
+- **normalization** — `normalize` and `splitter` (the latter, with
+  `splitter_one`, unless your algebra is two-element or not atomless with a
+  `solve` of its own; see below and the optional table), each returning a
+  `result` as described below
 - **rewriting** — `simplify_symbol` (plain `tref`), `simplify_term` (returns
   a `result<tref>`, described below)
 - **parsing** — `parse`
@@ -142,7 +143,15 @@ the base is dependent, so bring `bf_constant` in with
 itself.
 
 Declare `atomless = false` whenever your algebra has an atom, even if it is
-infinite. Core then never distributes a quantifier over several disequations
+infinite. Declare `two_element = true` when every type of it is the
+two-element algebra (Bool, the plugin template). Any other algebra that is not
+atomless must declare `splitter` and `splitter_one`, unless it decides its
+systems with a `solve` of its own (bv): the minterm solver refutes a system of
+your type only by splitting its coefficients down to atoms, so a splitter must
+give a proper part of every element that is not an atom, and the element
+itself for an atom. `ba_descriptor_complete` refuses an algebra that has
+neither; a search that still meets an element no splitter parts answers an
+error, never "no solution". Core then never distributes a quantifier over several disequations
 (`ex x (A && B) == ex x A && ex x B` for negated atoms), a law that holds only
 without atoms (`pack_type_is_atomic`). It keeps that law's `F`, which holds in
 any Boolean algebra, asks your `omcat_qe` otherwise, and keeps the binder
@@ -212,10 +221,10 @@ whose alias names a template with an `idni::tau_lang` argument, is unaffected.
 Anything beyond the mandatory surface is an **optional capability**: core probes
 for it with a named concept (`ba_has_<capability>` in `ba_descriptor.h`) and
 never by BA name, so declaring one is how you opt in. Omit any that does not
-apply. The folds live in `ba_pack_traits.h` as `pack_*`, except the three that
-need solver or LTL types, which sit beside their single consumer:
-`omcat_solve_inequality_system` (`solver.tmpl.h`), `try_propositional_synthesis`
-(`ltl_aba_builders.tmpl.h`) and the comparison hooks (`hooks_wff.tmpl.h`).
+apply. The folds live in `ba_pack_traits.h` as `pack_*`, except the two that
+need solver types, which sit beside their single consumer:
+`omcat_solve_inequality_system` (`solver.tmpl.h`) and the comparison hooks
+(`hooks_wff.tmpl.h`).
 
 | member | what core asks it for | resolution |
 |---|---|---|
@@ -233,27 +242,28 @@ need solver or LTL types, which sit beside their single consumer:
 | `arith_ops` | that the grammar's arithmetic term operators apply to your type | owner |
 | `zero_constant(ba_type)`, `value_constant(ba_type, v)` | the type's default zero, when it is not `bf_f`; a constant holding a plain integer | owner |
 | `modular_width(ba_type)`, `modular_value(ba_type, c)` | that the type's values are the integers below 2^n with unsigned modular semantics (bitwise Boolean operators, `+ - *` modulo 2^n, unsigned `/ %` and comparisons, logical shifts), and the integer a constant holds; 0 / `nullopt` when not. The data game then plays such a stream on its n bits, and normalization folds a disjunction pinning one variable to every value of the type to `T` (dually, a conjunction excluding every value to `F`) (bv declares it, answering 0 while widening is on) | owner |
-| `decide_closed(form)` | the truth of a closed formula over the type whatever its quantifier prefix, with no quantifier eliminated first; `nullopt` when undecided. The data game then keeps, as the regions of a game over streams of that one type, the formulas whose quantifiers the normalizer leaves standing, and decides them whole (bv declares it) | owner |
+| `first_value(ba_type)`, `next_value(ba_type, c)` | that the type has finitely many values, listed in a fixed order: the first as a bf constant (nullptr when the type is not listed), and the one after the listed value `c` (nullptr after the last, `nullopt` when `c` is no listed value). Normalization expands a data quantifier of such a type whose scope holds a temporal operator into the conjunction or disjunction of its instances (bool and bv declare it) | owner |
+| `decide_closed(form)` | the truth of a closed formula over the type whatever its quantifier prefix, with no quantifier eliminated first, as a `result<std::optional<bool>>`: `nullopt` when undecided, and the result's error when the decision fails for a cause (a refusal, a translation error), which the caller reports. The data game then keeps, as the regions of a game over streams of that one type, the formulas whose quantifiers the normalizer leaves standing, and decides them whole (bv declares it) | owner |
 | `decide_ground(form)` | the truth of a formula without variables, streams or temporal operators whose constants are all of the type, when normalization leaves it standing because its comparisons cannot be decided one at a time; `nullopt` when undecided. Normalization then replaces it by `T` or `F` (qlt declares it, for named endpoints) | owner |
+| `constant_atoms(c)` | that your constants are Boolean functions of named atoms, and the atoms of the constant `c`, each as a constant of the type, in your canonical order of atoms; `nullopt` for a node that is no constant of yours. A run reads the least value of an uninterpreted constant over these atoms instead of over the constants themselves (sbf declares it) | owner |
 | `dense_order_compare(ba_type, a, b)` | that the type's values form a dense linear order without endpoints, read by `=` and the order comparisons, and the order (-1, 0, 1) of two constants, `nullopt` for one that is no point of the order. The data game then codes such streams by the order type of their window (qlt declares it) | owner |
 | `can_host_bool`, `bool_carrier_type()` | that one of your types holds a plain 0/1, and which when that is not your `type_tree()` (bv answers `bv[1]`); a carrier must also declare `value_constant` | ranked by `TAU_BOOL_CARRIERS`, pack order as tie-break, among the carriers the formula decided holds (`formula_bool_carrier_type`); the pack's when it holds none |
 | `omcat_qe(var, body)` | decide a quantifier over your own theory, for every value of the other free variables; `nullopt` asks `omcat_qe_residual` (a `non_aba_omcat` type) or falls through to the atomless path | owner |
 | `omcat_qe_residual(var, body)` | a quantifier-free formula equivalent to `ex var. body` when its truth depends on the other variables, which `omcat_qe` can only answer as undetermined (qlt turns `ex x (a < x && x < b)` into `a < b`, and `ex x (x > y && x <= {1}:qlt)` into `y < { 1 }:qlt`); `nullptr` keeps the binder | owner |
 | `omcat_solve_inequality_system(sys, opts)` | a model of a system over your theory, every one of a `non_aba_omcat` type (qlt answers with one point per variable), as a `result<std::optional<solution>>`: `nullopt` when no model exists, an error when the system cannot be decided | owner |
-| `try_propositional_synthesis(fm, atoms)` | synthesise a propositional strategy for your own atoms | the single declarer |
-| `semantic_pwr_optimal(clause, update)` | revise a clause through your winning region | first declarer that answers |
 | `codegen_witness(var, conj)`, `codegen_constant_expr(cst)` | C++ spellings of a witness / a constant for generated code; `codegen_constant_expr` returns a `result<std::optional<std::string>>`: `nullopt` when you have no spelling for the constant, an error when building one failed | owner |
 | `output_always_satisfiable_by_system` | that a system can always meet an output constraint by choosing its output | owner |
 | `literal_incomplete(src)` | whether a partly-typed literal is truncated rather than malformed, so the REPL keeps reading | owner, by type tree |
 | `print_constant(os, x)`, `hash_constant(x)` | how to render / hash a constant when your own `operator<<` / `std::hash` are not what Tau should use (bv prints SMT-LIB and hashes by creation id). `hash_constant` must return `std::uint64_t`, the same value on every platform, because `std::hash` returns `size_t`. Another return type fails `ba_descriptor_complete` and a `static_assert` in `node::hashit`. On x86_64 Linux `size_t` is `std::uint64_t`, so there a `size_t` result still passes | the constant's own alternative, at the point of use |
-| `constant_size(x)` | how many tree nodes a constant carries when operations on constants build ever larger ones (the wrapper embeds a whole spec); `max_constant_size` bounds the values the solver builds by it | the constant's own alternative, at the point of use |
+| `parse_value(src, t)`, `print_value(os, x)` | how to read a bare stream value (an input written without braces) and how to write an output value, when they differ from `parse` and `print_constant`; the text `print_value` writes must read back through `parse_value` as the same value (bv reads a bare `1` as all ones, as a formula does, and writes the number one as `{ 1 }`) | the stream type's owner for `parse_value`, the constant's own alternative for `print_value`, at the point of use |
 | `declared_options()`, `bind_options(repo)` | your `option_set`, which the pack declares in the repository, and the binding of each option to its field, so the command line, the REPL, the API and `TAU_<TYPE>_<NAME>` write the field (see below). Each option is named `<type_name>-<name>`: the pack checks this in `tau_init()` and stops the program on a wrong name. The tau algebra alone uses the prefix `ba` instead | every declarer, in pack order, stopping at the first failure |
 | `set_charvar(bool)` | keep your grammar in step with core's var/charvar mode | every declarer |
 | `set_ba_component_factoring(bool)`, `ba_component_factoring_enabled()` | your own component-factoring switch; today only the wrapper declares one | every declarer / any |
 | `set_ba_decision_pins(size_t)`, `ba_decision_pins()` | your own cap on the decided rows kept alive across a sweep; today only the wrapper declares one | every declarer / the declarer's, 0 when none |
 | `type_param(tree)`, `type_id_for(param)`, `type_tree_for(param)` | declare all three iff your family is parameterised (`bv[8]`); `pack_type_tree` then accepts a parameter for your family and refuses one for every other, and inference defaults an under-specified type (a widthless `:bv`) to your own parameterised type | owner |
 | `uses_oracle` | deciding a question leaves the process, so comparison-based checks (the conformance laws) skip you; absent means decided here | per BA |
-| `splitter(x, kind)`, `splitter_one(tree)` | a proper sub-element of a constant / of the type's one, returned as a `result`; required only when `atomless`, though a BA that is not may still provide them (qlt does). For a BA without them the dispatcher returns the element itself / `nullptr`, so a caller checks `pack_type_is_atomless` before relying on a proper sub-element | the constant's own alternative / owner |
+| `splitter(x, kind)`, `splitter_one(tree)` | a proper sub-element of a constant / of the type's one, returned as a `result`; required unless the BA is two-element, or not atomless with a `solve` of its own. A BA that is not atomless gives a proper part of every element that is not an atom, and an atom back. For a BA without them the dispatcher returns the element itself / `nullptr`, so a caller checks `pack_type_is_atomless` or `pack_type_has_splitter` before relying on a proper sub-element | the constant's own alternative / owner |
+| `two_element` | every type of the BA is the two-element algebra, so 1 is its one atom and the minterm solver needs no splitter (`pack_type_is_two_element`) | owner |
 
 **Pack order is semantic** wherever the rule above says *first*, *any* or
 *chained*: `-DTAU_BAS=a,b` and `-DTAU_BAS=b,a` can differ there. Owner-gated

@@ -64,6 +64,14 @@ static string top_spot(const formula& f) {
 	return f.future ? f.scoped : "G(" + f.spot + ")";
 }
 
+// The text tau decides for f: a specification without a future operator is
+// written under `always`, as top_spot reads it. Its time t would otherwise
+// lie outside every temporal operator, which tau refuses as too open
+// (README "Lookback initialization").
+static string tau_spec_text(const formula& f) {
+	return f.future ? f.tau : "always (" + f.tau + ")";
+}
+
 // Untyped atoms live in the tau algebra, which is atomless: a variable can
 // be 0, 1 or neither, so `(i1=0) || (i1=1)` is no tautology. Each atom is
 // therefore a proposition of its own, and the only relation between the two
@@ -207,16 +215,26 @@ static int tau_decide(const string& spec_str) {
 }
 
 // Returns 1 (REALIZABLE), 0 (UNREALIZABLE), -1 (parse error), -2 (no
-// verdict: UNKNOWN). ltlsynt answers realizability, so the cross-check asks
-// tau the same question through api::realizable.
+// verdict: UNKNOWN, or an error that is no refusal), -3 (refused: a time t
+// outside every temporal operator, as in a bare atom beside a temporal
+// operator under `||`, is too open; or a shape tau does not decide yet).
+// ltlsynt answers realizability, so the cross-check asks tau the same
+// question through api::realizable.
 // Takes the bare formula (no trailing "."): api::get_formula runs the type
 // inference the typed bv[1] atoms need, which the raw parse does not.
 static int tau_decide_realizable(const string& formula_str) {
 	auto fm = api<node_t>::get_formula(formula_str);
 	if (!fm.has_value()) return -1;
 	auto r = api<node_t>::realizable(fm.value());
-	if (!r.has_value()) return -2;
-	return r.value() ? 1 : 0;
+	if (r.has_value()) return r.value() ? 1 : 0;
+	// an UNKNOWN is code::solver_error; a refusal carries only its own
+	// code, so an internal error beside it still counts as no verdict
+	const auto& rep = r.report();
+	if (!report_has_code(rep, code::solver_error)
+		&& (report_fails_only_with(rep, code::invalid_argument)
+		|| report_fails_only_with(rep, code::unsupported_operation)))
+		return -3;
+	return -2;
 }
 
 // ── Spot oracle ────────────────────────────────────────────────────────────────
@@ -305,16 +323,18 @@ static void cross_bv1(uint32_t default_seed, const formula* atoms,
 	const size_t saved_steps = api<node_t>::get_ltl_self_check_steps();
 	api<node_t>::set_ltl_self_check_steps(0);
 
-	int checked = 0, skipped = 0, unknown = 0, runs = 0;
+	int checked = 0, skipped = 0, unknown = 0, refused = 0, runs = 0;
 	for (int i = 0; i < count; ++i) {
 		do_gc();
 		auto f = make_formula(rng, depth, atoms, n_atoms);
-		string spec = f.tau + ".";
+		const string text = tau_spec_text(f);
+		string spec = text + ".";
 		if (f.tau.find(out) == string::npos || f.spot.empty()) {
 			++skipped; continue;
 		}
-		int tau_r = tau_decide_realizable(f.tau);
+		int tau_r = tau_decide_realizable(text);
 		if (tau_r == -2) { ++unknown; continue; }
+		if (tau_r == -3) { ++refused; continue; }
 		if (tau_r < 0) { ++skipped; continue; }
 		int spot_r = spot_decide(top_spot(f), two ? "i1,i2" : "i1",
 			two ? "o1,o2" : "o1");
@@ -328,7 +348,7 @@ static void cross_bv1(uint32_t default_seed, const formula* atoms,
 		CHECK_MESSAGE(tau_r == spot_r, msg.str());
 		if (tau_r != 1) continue;
 		++runs;
-		const string violated = run_violation(f.tau);
+		const string violated = run_violation(text);
 		std::ostringstream run_msg;
 		run_msg << "formula #" << i << ": " << violated
 			<< "\n  tau  formula: " << spec;
@@ -337,7 +357,8 @@ static void cross_bv1(uint32_t default_seed, const formula* atoms,
 	api<node_t>::set_ltl_self_check_steps(saved_steps);
 	std::ostringstream summary;
 	summary << name << ": checked " << checked << " formulas, skipped "
-		<< skipped << ", unknown " << unknown << ", runs checked " << runs;
+		<< skipped << ", refused " << refused << ", unknown " << unknown
+		<< ", runs checked " << runs;
 	MESSAGE(summary.str());
 	CHECK(checked > 0);
 }
@@ -410,21 +431,24 @@ TEST_SUITE("LTL fuzz (property-based)") {
 		if (depth > 5) depth = 5;
 		mt19937  rng(seed);
 
-		int checked = 0, skipped = 0, unknown = 0, mismatches = 0;
+		int checked = 0, skipped = 0, unknown = 0, refused = 0,
+			mismatches = 0;
 		for (int i = 0; i < count; ++i) {
 			do_gc();
 			auto f = make_formula(rng, depth);
-			string spec = f.tau + ".";
+			const string text = tau_spec_text(f);
+			string spec = text + ".";
 
 			// a formula without an output atom has nothing to synthesize
 			if (f.tau.find("o1") == string::npos || f.spot.empty()) {
 				++skipped; continue;
 			}
 
-			// a formula tau refuses to read is skipped, an undecided one
-			// counted
-			int tau_r  = tau_decide_realizable(f.tau);
+			// a formula tau cannot read is skipped, a refused one and an
+			// undecided one counted apart
+			int tau_r  = tau_decide_realizable(text);
 			if (tau_r == -2) { ++unknown; continue; }
+			if (tau_r == -3) { ++refused; continue; }
 			if (tau_r < 0) { ++skipped; continue; }
 
 			int spot_r = spot_decide("(" + UNTYPED_ASSUME + ") -> (("
@@ -445,7 +469,8 @@ TEST_SUITE("LTL fuzz (property-based)") {
 		}
 		std::ostringstream summary;
 		summary << "Checked " << checked << " formulas, skipped " << skipped
-		        << ", unknown " << unknown << ", mismatches " << mismatches;
+		        << ", refused " << refused << ", unknown " << unknown
+		        << ", mismatches " << mismatches;
 		MESSAGE(summary.str());
 		CHECK(mismatches == 0);
 		// tau's own synthesis runs ltlsynt only where ltlsynt_available();

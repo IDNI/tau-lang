@@ -216,9 +216,10 @@ result<tref> term_boole_decomposition(tref term) {
 		LOG_TRACE << "term_boole_decomposition/res: " << LOG_FM(res);
 		// Cache this branch too: it is the bv/tau-constant path, i.e. the
 		// expensive one (simplify_term + normalize_ba), and callers hit it
-		// repeatedly through apply_unique_until_change.
+		// repeatedly through apply_unique_until_change. Only orig is keyed:
+		// res is not Boole-decomposed here, so it is not a fixed point, and a
+		// res -> res entry would shadow the decomposition of an equal term.
 #ifdef TAU_CACHE
-		cache.emplace(res, res);
 		return r.with_assert_check_value(
 			cache.emplace(orig, res).first->second);
 #endif // TAU_CACHE
@@ -340,24 +341,79 @@ tref rec_boole_decomposition(tref formula, const trefs& vars, const size_t idx,
 	return r;
 }
 
+// An equation side with more free variables than this is split into its
+// operands before it is Boole-decomposed (see split_on_operands). A side with
+// fewer is decomposed whole, as it always was: its decomposition is small, and
+// the equation keeps the form it is printed in.
+inline constexpr size_t boole_split_min_vars = 8;
+
+// Whether the equation `lhs = rhs` (or `lhs != rhs`) is a meet equated to 1 or
+// a join equated to 0 over many variables, whose two operands have no free
+// variable in common, so that it is worth splitting into one equation per
+// operand. Both are Boolean laws: `a & b = 1` holds iff `a = 1` and `b = 1`,
+// and `a | b = 0` iff `a = 0` and `b = 0`. Operands that share a variable are
+// left whole: the decomposition over all variables cancels across them (and
+// squeeze_absorb has joined the equations that share variables into one on
+// purpose). They are not used for a side with a non-Boolean operation, whose
+// operands are simplified by the algebra of the type as a whole, nor for a
+// side with a function call (its arguments are not read for the variables),
+// nor for a type whose `&`, `|` and ends are not those of a Boolean algebra
+// (an order of points, or a width not known yet).
+template <NodeType node>
+static bool split_on_operands(tref lhs, tref rhs) {
+	using tau = tree<node>;
+	const auto& l = tau::get(lhs);
+	const bool meet = l.child_is(tau::bf_and) && tau::get(rhs).equals_1();
+	const bool join = l.child_is(tau::bf_or) && tau::get(rhs).equals_0();
+	if (!meet && !join) return false;
+	if (l.find_top(is_non_boolean_term<node>)) return false;
+	if (l.find_top(is<node, tau::bf_ref>)) return false;
+	const size_t type = find_ba_type<node>(lhs);
+	if (pack_type_is_non_aba_omcat<node>(type)
+		|| pack_widening_holds_folds<node>(type)) return false;
+	const trefs vars_a = get_free_vars_appearance_order<node>(l[0].first());
+	const trefs vars_b = get_free_vars_appearance_order<node>(l[0].second());
+	if (vars_a.size() + vars_b.size() <= boole_split_min_vars) return false;
+	for (tref v : vars_a)
+		if (subtree_vec_contains<node>(vars_b, v)) return false;
+	return true;
+}
+
 // Step 2 of boole_normal_form and term_boole_normal_form: both sides of
 // every equation and inequation of fm Boole-decomposed. A term the
 // decomposition could not decide leaves its error in the result.
+//
+// The decomposition of a side over its variables has a path per cofactor, so
+// a meet of n independent joins `(a1|b1) & ... & (an|bn)` equated to 1 costs
+// 2^n paths when decomposed as one term, though each join alone has three.
+// Such an equation is split first into one equation per operand (joined by
+// `&&`; the inequation by `||`), so the cost is the sum of the operands and not
+// their product. The result is the same condition. Only operands without a
+// common variable are split, and only above boole_split_min_vars variables, so
+// the formulas whose operands interact, and the small ones, are not touched.
 template <NodeType node>
 result<tref> boole_decompose_equation_terms(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
-	auto simp_eqs = [&r](tref n) {
-		const auto& t = tau::get(n);
-		const bool eq = t.child_is(tau::bf_eq);
-		if (!eq && !t.child_is(tau::bf_neq)) return n;
-		if (t.equals_T() || t.equals_F()) return n;
-		tref c1 = t[0].first();
-		tref c2 = t[0].second();
+	auto decompose = [&r](auto& self, tref c1, tref c2, bool eq) -> tref {
+		if (split_on_operands<node>(c1, c2)) {
+			const auto& op = tau::get(c1)[0];
+			tref a = self(self, op.first(), c2, eq);
+			tref b = self(self, op.second(), c2, eq);
+			return eq ? tau::build_wff_and(a, b)
+				: tau::build_wff_or(a, b);
+		}
 		auto d1 = r.merge_take(term_boole_decomposition<node>(c1));
 		auto d2 = r.merge_take(term_boole_decomposition<node>(c2));
 		return eq ? tau::build_bf_eq(d1.value_or(c1), d2.value_or(c2))
 			: tau::build_bf_neq(d1.value_or(c1), d2.value_or(c2));
+	};
+	auto simp_eqs = [&decompose](tref n) {
+		const auto& t = tau::get(n);
+		const bool eq = t.child_is(tau::bf_eq);
+		if (!eq && !t.child_is(tau::bf_neq)) return n;
+		if (t.equals_T() || t.equals_F()) return n;
+		return decompose(decompose, t[0].first(), t[0].second(), eq);
 	};
 	fm = pre_order<node>(fm).apply_unique_until_change(simp_eqs,
 		visit_wff<node>);
@@ -482,6 +538,137 @@ result<tref> term_boole_normal_form(tref formula) {
 	return r.with_value(tbnf);
 }
 
+// Whether every stream of fm is read at step t: no lookback and no fixed
+// step. Every clause of such a formula starts at step 0 (README "Lookback
+// initialization"), so its `&&` and `||` above the temporal operators are
+// the Boolean ones.
+template <NodeType node>
+static bool streams_read_step_t_only(tref fm) {
+	using tau = tree<node>;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
+			return false;
+	return true;
+}
+
+// Absorption on the conjunctions and disjunctions above the temporal
+// operators of fm: (A || B) && B is B, and (A && B) || B is B. A conjunct
+// is dropped when another conjunct has all its disjuncts among those of the
+// first one (it implies the first one), and dually for the disjuncts of a
+// disjunction; of two equal operands the first stays. The operands are
+// compared as written, nothing below a negation, a quantifier or a temporal
+// operator is read, and fm is returned unchanged when nothing is absorbed.
+// The DNF route gets this from reduce; a formula left as written gets it
+// here, with no DNF. Only for a formula whose `&&` and `||` are the Boolean
+// ones (streams_read_step_t_only): with lookbacks a clause starts at its
+// deepest one, and A && B need not imply B.
+template <NodeType node>
+static tref absorb_temporal_layer(tref fm) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	const bool conj = t.child_is(tau::wff_and);
+	if (!conj && !t.child_is(tau::wff_or)) return fm;
+	trefs parts = conj ? get_cnf_wff_clauses<node>(fm)
+		: get_dnf_wff_clauses<node>(fm);
+	bool changed = false;
+	for (tref& p : parts) {
+		tref q = absorb_temporal_layer<node>(p);
+		changed = changed || q != p;
+		p = q;
+	}
+	// the operands of each part under the other connective, and for each
+	// such operand the parts that hold it
+	std::vector<subtree_unordered_set<node>> ops(parts.size());
+	subtree_unordered_map<node, std::vector<size_t>> holders;
+	for (size_t i = 0; i < parts.size(); ++i)
+		for (tref o : conj ? get_dnf_wff_clauses<node>(parts[i])
+				: get_cnf_wff_clauses<node>(parts[i]))
+			if (ops[i].insert(o).second) holders[o].push_back(i);
+	std::vector<bool> absorbed(parts.size(), false);
+	for (size_t j = 0; j < parts.size(); ++j) {
+		// a part that holds every operand of part j holds this one
+		for (size_t i : holders[*ops[j].begin()]) {
+			if (i == j || absorbed[i]) continue;
+			if (ops[j].size() > ops[i].size()
+				|| (ops[j].size() == ops[i].size() && j > i)) continue;
+			if (std::ranges::all_of(ops[j], [&](tref o) {
+				return ops[i].contains(o); })) absorbed[i] = true;
+		}
+	}
+	trefs kept;
+	for (size_t i = 0; i < parts.size(); ++i)
+		if (!absorbed[i]) kept.push_back(parts[i]);
+	if (!changed && kept.size() == parts.size()) return fm;
+	return conj ? tau::build_wff_and(kept) : tau::build_wff_or(kept);
+}
+
+// Whether no time constraint of fm stands in the way of leaving its nested
+// temporal operators as written. The statements of fm are its top-level
+// conjuncts, an always among them once per conjunct of its body (always
+// (X && Y) is always X && always Y). Statements that share a stream, a
+// variable or an uninterpreted constant form a group, and the groups are
+// independent of each other. A time constraint is let through when every
+// statement of its group is plain: an always or a sometimes with no temporal
+// operator in its body, or a formula with none at all. Such a group holds
+// nothing that is left as written for its own sake; the nested operators
+// are in other groups, left as written as they are without it, and the
+// group is read as it is beside a U. A time constraint anywhere else keeps
+// the formula on the DNF route.
+template <NodeType node>
+static bool time_constraints_stand_apart(tref fm) {
+	using tau = tree<node>;
+	auto has_constraint = [](tref f) {
+		return tau::get(f).find_top(is<node, tau::constraint>) != nullptr;
+	};
+	if (!has_constraint(fm)) return true;
+	auto has_temporal = [](tref f) {
+		return tau::get(f).find_top(is_temporal_quantifier<node>)
+			!= nullptr;
+	};
+	// a statement, the group it belongs to, whether it is plain and
+	// whether it has a time constraint
+	struct statement { size_t group; bool plain, timed; };
+	std::vector<statement> statements;
+	std::map<std::string, size_t> group_of_name;
+	auto find = [&](size_t g) {
+		while (statements[g].group != g) g = statements[g].group;
+		return g;
+	};
+	auto add = [&](tref f, bool plain) {
+		const size_t id = statements.size();
+		statements.push_back({ id, plain, has_constraint(f) });
+		std::set<std::string> names;
+		const auto& t = tau::get(f);
+		for (tref v : t.select_top(is_child<node, tau::io_var>))
+			names.insert("s:" + get_var_name<node>(v));
+		for (tref v : t.get_free_vars())
+			if (!tau::get(v).child_is(tau::io_var))
+				names.insert("v:" + tau::get(v).to_str());
+		for (tref u : t.select_all(is_uconst<node>))
+			names.insert("c:" + tau::get(u).to_str());
+		for (const std::string& n : names) {
+			auto [it, fresh] = group_of_name.emplace(n, id);
+			if (!fresh) statements[find(it->second)].group = find(id);
+		}
+	};
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+		const auto& t = tau::get(c);
+		if (t.child_is(tau::wff_always))
+			for (tref b : get_cnf_wff_clauses<node>(tau::trim2(c)))
+				add(b, !has_temporal(b));
+		else add(c, t.child_is(tau::wff_sometimes)
+			? !has_temporal(tau::trim2(c)) : !has_temporal(c));
+	}
+	// a group with a time constraint and a statement that is not plain
+	std::set<size_t> timed, not_plain;
+	for (size_t i = 0; i < statements.size(); ++i) {
+		if (statements[i].timed) timed.insert(find(i));
+		if (!statements[i].plain) not_plain.insert(find(i));
+	}
+	return std::ranges::none_of(timed, [&](size_t g) {
+		return not_plain.contains(g); });
+}
+
 /** @internal @copydoc temporal_layer_left_as_written @endinternal */
 template <NodeType node>
 bool temporal_layer_left_as_written(tref fm) {
@@ -511,7 +698,9 @@ bool temporal_layer_left_as_written(tref fm) {
 	// translate, while the LTL pipeline reads the formula as written. Only
 	// a formula whose streams all read step t is left as is: the always
 	// part merged in normalize_temporal_quantifiers gives statements with
-	// lookbacks one start (README "Lookback initialization").
+	// lookbacks one start (README "Lookback initialization"). A time
+	// constraint is let through in statements that are independent of the
+	// nested ones (time_constraints_stand_apart).
 	auto nested = [](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.child_is(tau::wff_always)
@@ -520,12 +709,8 @@ bool temporal_layer_left_as_written(tref fm) {
 			is_temporal_quantifier<node>) != nullptr;
 	};
 	if (!tau::get(fm).find_top(nested)) return false;
-	const auto& t = tau::get(fm);
-	if (t.find_top(is<node, tau::constraint>)) return false;
-	for (tref v : t.select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
-			return false;
-	return true;
+	return streams_read_step_t_only<node>(fm)
+		&& time_constraints_stand_apart<node>(fm);
 }
 
 /** @internal @copydoc normalize_temporal_quantifiers @endinternal */
@@ -551,9 +736,23 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		return n;
 	};
 	if (temporal_layer_left_as_written<node>(fm)) {
-		LOG_DEBUG << "Formula has LTL or CTL* operators, or nests temporal"
-			" operators and reads step t only: left as is";
-		return r.with_value(fm);
+		// The reductions that need no DNF still run: absorption can drop
+		// the operand that makes the formula full LTL, or one the LTL
+		// pipeline cannot read, and what is left is decided as before.
+		tref absorbed = streams_read_step_t_only<node>(fm)
+			? absorb_temporal_layer<node>(fm) : fm;
+		if (absorbed != fm) {
+			LOG_DEBUG << "Absorbed above the temporal operators: "
+				<< LOG_FM(absorbed);
+		}
+		if (temporal_layer_left_as_written<node>(absorbed)) {
+			LOG_DEBUG << "Formula has LTL or CTL* operators, or nests "
+				"temporal operators and reads step t only: left as is";
+			return r.with_value(absorbed);
+		}
+		LOG_DEBUG << "Nothing of what is left is kept as written: its "
+			"temporal layer is normalized";
+		fm = absorbed;
 	}
 	if (has_temp_var<node>(fm)) {
 		const bool has_temp_quant = tau::get(fm).find_top(st_aw);
@@ -638,29 +837,137 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 }
 
 
-/** @internal @copydoc anf @endinternal */
-template <NodeType node, size_t type>
-result<tref> anf(tref) {
-	// ANF (Algebraic Normal Form / Zhegalkin polynomial):
-	// XOR-of-AND representation. For BF: rewrite using p|q = p^q^(p&q)
-	// and eliminate double negations.
-	// TODO (MEDIUM) implement full ANF conversion
-	result<tref> r;
-	return r.with_error(code::unsupported_operation,
-		"ANF (Algebraic Normal Form) conversion is not implemented; "
-		"use 'dnf' or 'cnf' as an alternative");
-}
-
 /** @internal @copydoc pnf @endinternal */
 template <NodeType node>
-result<tref> pnf(tref) {
-	// PNF (Prenex Normal Form): pull all quantifiers (all/ex) to the
-	// outermost scope. Requires renaming bound variables to avoid capture.
-	// TODO (MEDIUM) implement full PNF conversion
+result<tref> pnf(tref fm) {
+	using tau = tree<node>;
 	result<tref> r;
-	return r.with_error(code::unsupported_operation,
-		"PNF (Prenex Normal Form) conversion is not implemented; "
-		"use 'nnf' or 'qelim' as an alternative");
+	if (!fm || !tau::get(fm).is(tau::wff)) return r.with_assert_check_error(
+		code::invalid_argument, messages::invalid_arguments);
+	LOG_TRACE << "pnf/fm: " << LOG_FM(fm);
+	// In negation normal form a quantifier is only below &&, || and other
+	// quantifiers, or below an operator it cannot be moved out of.
+	tref n = to_nnf<node>(fm);
+	// Tau does not read a formula with a temporal operator as the formula
+	// of its operands: normalize puts every conjunct of a clause that is
+	// not a sometimes into the always part, and it never removes a
+	// quantifier above the temporal layer. So a binder moved over a
+	// temporal operand changes the meaning even when no quantifier is
+	// under the operator: (ex x x != y) && sometimes o1[t] = 0 is read as
+	// a sometimes, ex x (x != y && sometimes o1[t] = 0) as always
+	// sometimes. A formula with both an `all` or `ex` and a temporal
+	// operator (past, LTL and CTL* ones included) is refused; with no
+	// temporal operator the formula is read as one whole, under always
+	// when it has a stream, so moving its binders keeps its meaning.
+	auto is_temporal = [](tref x) {
+		const tau& t = tau::get(x);
+		return is_temporal_quantifier<node>(x) || t.is(tau::wff_once)
+			|| t.is(tau::wff_historically);
+	};
+	auto mixes = [&](tref x) {
+		return tau::get(x).find_top(is_temporal)
+			&& tau::get(x).find_top(is_quantifier<node>);
+	};
+	if (mixes(fm) || mixes(n)) return r.with_error(
+		code::unsupported_operation, "Prenex normal form: Tau reads a "
+		"formula with always, sometimes or another temporal operator by "
+		"its temporal layer, so a quantifier cannot be moved over a "
+		"temporal operator, nor out of one, without changing the "
+		"meaning; no prenex normal form is given for a formula with "
+		"both a quantifier and a temporal operator");
+	// Which subtrees hold an `all` or `ex`, terms included, once per
+	// shared subtree: the walk below goes position by position only along
+	// the paths to the binders and takes every other subtree whole.
+	std::unordered_map<tref, bool> binder_below;
+	auto holds_binder = [&](auto& self, tref x) -> bool {
+		if (auto it = binder_below.find(x); it != binder_below.end())
+			return it->second;
+		poll_limits();
+		bool res = is_quantifier<node>(x);
+		for (tref c : tau::get(x).children()) {
+			if (res) break;
+			res = self(self, c);
+		}
+		binder_below.emplace(x, res);
+		return res;
+	};
+	// Every binder gets a name of its own, numeric (as bound names are)
+	// and above every numeric name the formula has, so no name is bound
+	// twice and none is also free. Then for a binder Q x of one operand of
+	// && or ||, x is not free in the other operand, and the domain of every
+	// type is not empty, so (Q x A) && B = Q x (A && B), and so for ||.
+	int_t next = max_bound_var_id<node>(n);
+	struct binder { bool all; tref var; };
+	std::vector<binder> prefix;
+	// The new name of each name bound by a binder in scope; the walk
+	// renames a subtree with no binder once, with all of them, so a deep
+	// prefix costs no renaming per binder.
+	subtree_map<node, tref> names;
+	// Why there is no prenex normal form given; empty while there is one.
+	std::string refused;
+	// The quantifier-free matrix of m with its names renamed; the binders
+	// of m, outermost first, are appended to prefix. The walk is over the
+	// tree, not the shared subtrees: two equal subformulas at two places
+	// get binders of their own.
+	auto matrix = [&](auto& self, tref m) -> tref {
+		poll_limits();
+		// A functional quantifier binding a renamed name is renamed
+		// with it, which keeps its binding.
+		if (!holds_binder(holds_binder, m)) return names.empty() ? m
+			: rewriter::replace<node>(m, names);
+		const tau& t = tau::get(m);
+		const bool is_and = t.child_is(tau::wff_and);
+		if (is_and || t.child_is(tau::wff_or)) {
+			tref a = self(self, t[0].first());
+			if (!a) return nullptr;
+			tref b = self(self, t[0].second());
+			if (!b) return nullptr;
+			return is_and ? tau::build_wff_and(a, b)
+				: tau::build_wff_or(a, b);
+		}
+		const bool is_all = t.child_is(tau::wff_all);
+		if (is_all || t.child_is(tau::wff_ex)) {
+			tref var = t[0].first(), body = t[0].second();
+			if (next == std::numeric_limits<int_t>::max()) {
+				refused = "Prenex normal form: the formula has "
+					"a variable whose name is too large a "
+					"number to name its binders apart";
+				return nullptr;
+			}
+			tref nvar = tau::build_variable(std::to_string(++next),
+				tau::get(var).get_ba_type());
+			prefix.push_back({ is_all, nvar });
+			// The binder shadows a binder of the same name above it
+			// for its body only.
+			auto above = names.find(var);
+			const tref shadowed = above == names.end() ? nullptr
+				: above->second;
+			names.insert_or_assign(var, nvar);
+			tref res = self(self, body);
+			if (shadowed) names.insert_or_assign(var, shadowed);
+			else names.erase(var);
+			return res;
+		}
+		// The temporal operators were refused above; a quantifier under
+		// any other operator that negation normal form leaves (or in a
+		// term) is not moved out of it.
+		refused = "Prenex normal form: a quantifier under an operator "
+			"other than &&, || and the quantifiers cannot be moved "
+			"out of it, so no prenex normal form is given for this "
+			"formula";
+		return nullptr;
+	};
+	tref res = matrix(matrix, n);
+	if (!res) return r.with_error(code::unsupported_operation, refused);
+	for (size_t i = prefix.size(); i-- > 0; )
+		res = prefix[i].all
+			? tau::build_wff_all(prefix[i].var, res, false)
+			: tau::build_wff_ex(prefix[i].var, res, false);
+	// The names given above become the canonical ones: the innermost
+	// binder is 1.
+	res = canonize_quantifier_ids<node>(res);
+	LOG_TRACE << "pnf/res: " << LOG_FM(res);
+	return r.with_assert_check_value(res);
 }
 
 } // namespace idni::tau_lang

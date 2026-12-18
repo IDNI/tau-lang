@@ -79,6 +79,27 @@ add_repl_test(valid_cmd-issue144_sometimes_input_tautology "valid sometimes (i1[
 add_repl_test(valid_cmd-issue144_sometimes_atom "valid sometimes o1[t] = 1" ": F")
 add_repl_test(valid_cmd-issue144_always_implies_sometimes "valid (always o1[t] = 1) -> (sometimes o1[t] = 1)" ": T")
 add_repl_test(valid_cmd-issue144_sometimes_implies_always "valid (sometimes o1[t] = 1) -> (always o1[t] = 1)" ": F")
+# The constant-one input refutes GF(i1 = 0). A stream outside the
+# formula cannot change that trace or impose a type on the temporary
+# output that stands for i1.
+add_multiline_repl_test(valid_cmd-fresh_output_direction
+	"%1: F[\r\n]"
+	"o_in_i1:sbf := in console" "o_in_i1_:sbf := in console"
+	"valid G F (i1[t]:sbf = 0)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T")
+add_multiline_repl_test(valid_cmd-fresh_output_type
+	"%1: F[\r\n]"
+	"o_in_i1:bv[2] := out console" "valid G F (i1[t]:sbf = 0)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" REQUIRES bv)
+
+# The temporary output used by valid must not claim a type in the
+# session. A later command can still declare that name as an input.
+add_multiline_repl_test(valid_cmd-fresh_output_released
+	"%1: F.*%1: F[\r\n]"
+	"valid G F (i1[t]:sbf = 0)" "o_in_i1:bv[2] := in console"
+	"realizable o_in_i1[0]:bv[2] = 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type information|%[12]: T" REQUIRES bv)
+
 # validity is over traces: a trace whose input is never 1 violates these, so
 # the input must not be read universally when `always ¬ψ` is decided
 add_repl_test(valid_cmd-issue144_sometimes_input_atom "valid sometimes i1[t] = 1" ": F")
@@ -116,3 +137,68 @@ add_repl_test(valid_cmd-iff_chain_over_two_streams_is_not_valid
 add_repl_test(valid_cmd-iff_chain_over_two_streams_is_satisfiable
 	"sat ((((G (o1[t]:bv[1] = {0}:bv[1])) || (F (o2[t]:bv[1] = {0}:bv[1]))) <-> ((G (o2[t]:bv[1] = {1}:bv[1])) <-> (F (o2[t]:bv[1] = {1}:bv[1])))) <-> (((G (o2[t]:bv[1] = {0}:bv[1])) && (F (o2[t]:bv[1] = {0}:bv[1]))) || (G (o1[t]:bv[1] = {1}:bv[1]))))"
 	": T" TIMEOUT 60)
+
+# Conjoined `!(G a && G b)` over streams of their own, with no <-> at all:
+# each is one goal `F (!a || !b)`. Pushed over the conjunction as it stands
+# each gave `F !a || F !b`, and ten of them 1024 clauses where the
+# normal form has ten goals. The size is
+# checked in test_integration-wff_normalization; here the normal form of
+# three pairs, and its meaning.
+set(_pairs3 "!((G (o1[t]:bv[1] = 0)) && (G (o4[t]:bv[1] = 0))) && !((G (o2[t]:bv[1] = 0)) && (G (o5[t]:bv[1] = 0))) && !((G (o3[t]:bv[1] = 0)) && (G (o6[t]:bv[1] = 0)))")
+set(_pairs3_expanded "((F (o1[t]:bv[1] != 0)) || (F (o4[t]:bv[1] != 0))) && ((F (o2[t]:bv[1] != 0)) || (F (o5[t]:bv[1] != 0))) && ((F (o3[t]:bv[1] != 0)) || (F (o6[t]:bv[1] != 0)))")
+add_repl_test(valid_cmd-negated_always_pairs_normal_form
+	"normalize ${_pairs3}"
+	"%1: F \\([^&\r\n]*\\|\\|[^&\r\n]*\\) && F \\([^&\r\n]*\\|\\|[^&\r\n]*\\) && F \\([^&\r\n]*\\|\\|[^&\r\n]*\\)(\r|\n|$)"
+	TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_is_satisfiable
+	"sat ${_pairs3}" ": T" TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_exclude_a_pair
+	"sat (${_pairs3}) && (G (o2[t]:bv[1] = 0 && o5[t]:bv[1] = 0))"
+	": F" TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_imply_their_expansion
+	"valid (${_pairs3}) -> (${_pairs3_expanded})" ": T" TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_follow_from_their_expansion
+	"valid (${_pairs3_expanded}) -> (${_pairs3})" ": T" TIMEOUT 60)
+add_repl_test(valid_cmd-negated_always_pairs_do_not_fix_one_stream
+	"valid (${_pairs3}) -> (F (o1[t]:bv[1] != 0))" ": F" TIMEOUT 60)
+
+# A chain of <-> over statements that all have the same lookback: they all
+# start at that step, so the chain is put in DNF as one over statements that
+# read step t. Four such statements ran past any timeout while every
+# non-zero lookback was sent the other way. Every statement starts at step
+# 0, so each reads one step ahead, which the delay reads one step back from
+# step 1 on: these are (((G a <-> F b) <-> G c) <-> F d) for
+# a = (o1 <-> X o1) and so on, and the answers are those of Spot (ltlfilt)
+# for that formula.
+set(_same1 "(G (o1[t+1]:bv[1] = o1[t]:bv[1]))")
+set(_same2 "(F (o2[t+1]:bv[1] = o2[t]:bv[1]))")
+set(_same3 "(G (o3[t+1]:bv[1] = o3[t]:bv[1]))")
+set(_same4 "(F (o4[t+1]:bv[1] = o4[t]:bv[1]))")
+set(_same_chain "(((${_same1} <-> ${_same2}) <-> ${_same3}) <-> ${_same4})")
+add_repl_test(valid_cmd-iff_chain_with_one_lookback_is_satisfiable
+	"sat ${_same_chain}" ": T" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_chain_with_one_lookback_is_not_valid
+	"valid ${_same_chain}" ": F" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_chain_with_one_lookback_is_associative
+	"valid ${_same_chain} <-> ((${_same1} <-> ${_same2}) <-> (${_same3} <-> ${_same4}))"
+	": T" TIMEOUT 60)
+# its negation with the last statement turned is the same chain
+add_repl_test(valid_cmd-iff_chain_with_one_lookback_negated
+	"valid ${_same_chain} <-> !(((${_same1} <-> ${_same2}) <-> ${_same3}) <-> (G (o4[t+1]:bv[1] != o4[t]:bv[1])))"
+	": T" TIMEOUT 60)
+# Statements with different lookbacks started at different steps (beside a
+# statement that looks two steps back the first one started at step 2 and
+# left o1[0] free). Every statement starts at step 0 now. The implication
+# holds for every value chosen for the samples before step 0, as its
+# antecedent asks what its consequent does: T, which the interpreter may
+# refuse, naming the reads, since it bounds each occurrence of a read on
+# its own. In the equivalence the missing sample of o2 decides the verdict:
+# sat names the read, never answering.
+set(_unequal_open ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
+add_repl_test(valid_cmd-iff_of_unequal_lookbacks_keeps_the_starts
+	"valid ((G (o1[t-1]:bv[1] = 0)) && (G (o2[t-2]:bv[1] = 0))) -> (G (o1[t-1]:bv[1] = 0))"
+	"before step 0|: T(\r|\n|$)"
+	FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault|terminate called" TIMEOUT 60)
+add_repl_test(valid_cmd-iff_of_unequal_lookbacks_differs_from_equal_ones
+	"sat ((G (o1[t]:bv[1] = 1)) <-> (G (o2[t]:bv[1] = o2[t-1]:bv[1]))) && (F (o1[t]:bv[1] = 0)) && (G (o2[t]:bv[1] = o2[t-1]:bv[1]))"
+	"before step 0" FAIL_REGEX "${_unequal_open}" TIMEOUT 60)

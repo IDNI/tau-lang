@@ -48,45 +48,91 @@ add_repl_test(set_cmd-ltl_alg_b          "set ltl-alg B"          "ltl-alg: *B")
 add_repl_test(set_cmd-ltl_alg_lowercase  "set ltl-alg d"          "ltl-alg: *D")
 add_repl_test(set_cmd-ltl_alg_auto       "set ltl-alg B. set ltl-alg auto. get ltl-alg" "ltl-alg: *auto")
 add_repl_test(set_cmd-ltl_alg_invalid "set ltl-alg C"      "does not take the value.*name=ltl-alg" NO_FAIL_REGEX)
-add_repl_test(get_cmd-ltl_hoa_max_states   "get ltl-hoa-max-states"   "ltl-hoa-max-states: *4194304")
-add_repl_test(set_cmd-ltl_hoa_max_states   "set ltl-hoa-max-states 0" "ltl-hoa-max-states: *0")
+# ltl-alg A, B and D are deprecated and have no effect: setting one prints
+# one warning, however often it is set (set_cmd-ltl_alg_b reads the value
+# back). FAIL_REGEX matches a second copy of the warning.
+add_repl_test(set_cmd-ltl_alg_b_warns_once
+	"set ltl-alg B. set ltl-alg A. set ltl-alg B. get ltl-alg"
+	"[(]Warning[)] ltl-alg B is deprecated and has no effect"
+	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
+# D gets the same warning as A and B, once, and reads back.
+add_repl_test(set_cmd-ltl_alg_d_warns_once
+	"set ltl-alg D. set ltl-alg D. get ltl-alg"
+	"[(]Warning[)] ltl-alg D is deprecated and has no effect.*ltl-alg: *D"
+	FAIL_REGEX "Error|ltl-alg D is deprecated.*ltl-alg D is deprecated")
+# Under D the default routing still decides qlt: a realizable and an
+# unrealizable control, each after the named warning.
+add_repl_test(set_cmd-ltl_alg_d_qlt_still_decides_sat
+	"set ltl-alg D. realizable (G(F(o1[t]:qlt > {0}:qlt))) && (G(F(o1[t]:qlt < {0}:qlt)))."
+	"[(]Warning[)] ltl-alg D is deprecated and has no effect.*: T"
+	FAIL_REGEX "Error|UNKNOWN" REQUIRES ltlsynt qlt)
+add_repl_test(set_cmd-ltl_alg_d_qlt_still_decides_unsat
+	"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt) && G(!(i1[t]:qlt > {0}:qlt && i2[t]:qlt < {0}:qlt))."
+	"[(]Warning[)] ltl-alg D is deprecated and has no effect.*: F"
+	FAIL_REGEX "Error|UNKNOWN" REQUIRES ltlsynt qlt)
+add_repl_test(help_set_marks_ltl_alg_deprecated
+	"help set" "ltl-alg[^\n]*\n?[^\n]*DEPRECATED")
 add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states
 	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *64")
 add_repl_test(set_cmd-ltl_ctl_star_tableau_max_states
 	"set ltl-ctl-star-tableau-max-states 0" "ltl-ctl-star-tableau-max-states: *0")
-add_repl_test(get_cmd-ltl_guard_max_cubes  "get ltl-guard-max-cubes"  "ltl-guard-max-cubes: *512")
-add_repl_test(set_cmd-ltl_guard_max_cubes  "set ltl-guard-max-cubes 9" "ltl-guard-max-cubes: *9")
+# ltl-guard-max-cubes is gone: setting or reading it is an unknown option
+add_repl_test(get_cmd-ltl_guard_max_cubes_is_unknown "get ltl-guard-max-cubes"
+	"Unknown option \\(name=ltl-guard-max-cubes\\)"
+	NO_TRACE FAIL_REGEX "ltl-guard-max-cubes: ")
+add_repl_test(set_cmd-ltl_guard_max_cubes_is_unknown "set ltl-guard-max-cubes 9"
+	"Unknown option \\(name=ltl-guard-max-cubes\\)"
+	NO_TRACE FAIL_REGEX "ltl-guard-max-cubes: ")
 add_repl_test(help_set_lists_ltl_options "help set" "ltl-alg")
 add_repl_test(help_set_lists_time_limit "help set" "time-limit")
 add_repl_test(help_set_lists_memory_limit "help set" "memory-limit")
 
-# The semantic pointwise-revision fallback is a Boolean option like factoring:
-# get/set/enable/disable/toggle all reach the same library switch.
+# The retired semantic pointwise-revision option is a Boolean option like
+# factoring: get/set/enable/disable/toggle all reach the same stored switch.
 add_repl_test(get_cmd-pwr_semantic          "get pwr-semantic"            "pwr-semantic: *false")
 add_repl_test(set_cmd-pwr_semantic_on       "set pwr-semantic on"         "pwr-semantic: *true")
 add_repl_test(enable_cmd-pwr_semantic       "enable pwr-semantic. get pwr-semantic"  "pwr-semantic: *true")
 add_repl_test(disable_cmd-pwr_semantic      "enable pwr-semantic. disable pwr-semantic. get pwr-semantic" "pwr-semantic: *false")
 add_repl_test(toggle_cmd-pwr_semantic       "toggle pwr-semantic. get pwr-semantic" "pwr-semantic: *true")
 add_repl_test(help_set_lists_pwr_semantic   "help set" "pwr-semantic")
+
+# pwr-semantic is deprecated and has no effect: turning it on prints one
+# warning that names the default fast-mode revision, however often it is set.
+# FAIL_REGEX matches a second copy of the warning.
+add_repl_test(set_cmd-pwr_semantic_on_warns_once
+	"set pwr-semantic on. set pwr-semantic off. set pwr-semantic on. get pwr-semantic"
+	"[(]Warning[)] the option pwr-semantic [(]semantic revision[)] is deprecated.*default fast-mode pointwise revision"
+	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
+add_repl_test(enable_cmd-pwr_semantic_warns
+	"enable pwr-semantic. get pwr-semantic"
+	"[(]Warning[)] the option pwr-semantic [(]semantic revision[)] is deprecated"
+	FAIL_REGEX "Error|is deprecated and has no effect.*is deprecated and has no effect")
+# Control: the default (off) and an explicit off say nothing about it, and
+# the option reads back as before.
+add_repl_test(get_cmd-pwr_semantic_default_no_warning
+	"get pwr-semantic" "pwr-semantic: *false"
+	FAIL_REGEX "Error|deprecated")
+add_repl_test(set_cmd-pwr_semantic_off_no_warning
+	"set pwr-semantic off. get pwr-semantic" "pwr-semantic: *false"
+	FAIL_REGEX "Error|deprecated")
+add_repl_test(help_set_marks_pwr_semantic_deprecated
+	"help set" "pwr-semantic[^\n]*\n?[^\n]*DEPRECATED")
 # The two synthesis caps promoted from header constants.
-add_repl_test(get_cmd-ltl_refinement_rounds  "get ltl-refinement-rounds"    "ltl-refinement-rounds: *64")
-add_repl_test(get_cmd-ltl_data_fixpoint_rounds "get ltl-data-fixpoint-rounds" "ltl-data-fixpoint-rounds: *64")
+add_repl_test(get_cmd-ltl_refinement_rounds  "get ltl-refinement-rounds"    "ltl-refinement-rounds: *0")
 add_repl_test(get_cmd-ltl_self_check_steps "get ltl-self-check-steps" "ltl-self-check-steps: *64")
 add_repl_test(get_cmd-ltl_fixed_step_split_max_bits "get ltl-fixed-step-split-max-bits" "ltl-fixed-step-split-max-bits: *2")
 add_repl_test(get_cmd-ltl_max_game_aps "get ltl-max-game-aps" "ltl-max-game-aps: *30")
 add_repl_test(set_cmd-ltl_self_check_steps_off "set ltl-self-check-steps 0" "ltl-self-check-steps: *0")
-add_repl_test(set_cmd-ltl_data_fixpoint_rounds_zero
-	"set ltl-data-fixpoint-rounds 0" "ltl-data-fixpoint-rounds: *4096")
 add_repl_test(set_cmd-ltl_refinement_rounds  "set ltl-refinement-rounds 3"  "ltl-refinement-rounds: *3")
 add_repl_test(set_cmd-ltl_refinement_rounds_unlimited "set ltl-refinement-rounds 0" "ltl-refinement-rounds: *0")
-add_repl_test(get_cmd-ltl_window_max_paths    "get ltl-window-max-paths"      "ltl-window-max-paths: *4096")
+add_repl_test(get_cmd-ltl_window_max_paths    "get ltl-window-max-paths"      "ltl-window-max-paths: *0")
 add_repl_test(set_cmd-ltl_window_max_paths    "set ltl-window-max-paths 12"   "ltl-window-max-paths: *12")
 # Promoted from header constants: the default each shipped with, a set that
 # reads back, and the listing in `help set`.
-add_repl_test(get_cmd-ltl_max_observations "get ltl-max-observations" "ltl-max-observations: *8")
+add_repl_test(get_cmd-ltl_max_observations "get ltl-max-observations" "ltl-max-observations: *0")
 add_repl_test(set_cmd-ltl_max_observations "set ltl-max-observations 3" "ltl-max-observations: *3")
-add_repl_test(set_cmd-ltl_max_observations_clamps "set ltl-max-observations 99" "ltl-max-observations: *30")
-add_repl_test(set_cmd-ltl_max_observations_zero_is_the_cap "set ltl-max-observations 0" "ltl-max-observations: *30")
+add_repl_test(set_cmd-ltl_max_observations_is_not_clamped "set ltl-max-observations 99" "ltl-max-observations: *99")
+add_repl_test(set_cmd-ltl_max_observations_zero "set ltl-max-observations 0" "ltl-max-observations: *0")
 add_repl_test(set_cmd-time_limit_clamps "set time-limit 99999999" "time-limit: *31622400")
 # The options the two limits replace are gone: each is an unknown option,
 # in the REPL as on the command line.
@@ -102,6 +148,48 @@ foreach(_opt ltl-timeout ltl-closed-regions-timeout ltl-data-game-max-nodes
 	add_raw_repl_test(help_set_does_not_list_${_opt}
 		"${TAU_RUN} -e 'help set'" "time-limit" FAIL_REGEX "${_opt}")
 endforeach()
+# Options that capped a result without being a time or memory limit are gone
+# too: the size of the values the solver builds, the revision alternatives a
+# run keeps, and the states of an ltlsynt strategy.
+foreach(_opt max-constant-size max-revision-alts ltl-hoa-max-states)
+	add_repl_test(get_cmd-${_opt}_is_unknown
+		"get ${_opt}" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_repl_test(set_cmd-${_opt}_is_unknown
+		"set ${_opt} 1" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_raw_repl_test(cli-${_opt}_is_unknown
+		"out=$(${TAU_RUN} --${_opt} 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+		"exit=[1-9].*${_opt}" NO_FAIL_REGEX)
+	add_raw_repl_test(help_set_does_not_list_${_opt}
+		"${TAU_RUN} -e 'help set'" "time-limit" FAIL_REGEX "${_opt}")
+endforeach()
+# The tree node budget is gone: the tree store counts under memory-limit, as
+# any memory a command takes. tref-budget and tref-budget-soft are unknown
+# options, and so are their short forms -y and -C.
+foreach(_opt tref-budget tref-budget-soft)
+	add_repl_test(get_cmd-${_opt}_is_unknown
+		"get ${_opt}" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_repl_test(set_cmd-${_opt}_is_unknown
+		"set ${_opt} 1" "Unknown option \\(name=${_opt}\\)" NO_FAIL_REGEX)
+	add_raw_repl_test(cli-${_opt}_is_unknown
+		"out=$(${TAU_RUN} --${_opt} 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+		"exit=[1-9].*${_opt}" NO_FAIL_REGEX)
+	add_raw_repl_test(help_set_does_not_list_${_opt}
+		"${TAU_RUN} -e 'help set'" "memory-limit" FAIL_REGEX "${_opt}")
+endforeach()
+foreach(_short y C)
+	add_raw_repl_test(cli-short_${_short}_is_unknown
+		"out=$(${TAU_RUN} -${_short} 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+		"exit=[1-9][0-9]* .*Unknown option" NO_FAIL_REGEX)
+endforeach()
+# Control: the memory limit, under which the store now counts, is still an
+# option and reads back what was set.
+add_repl_test(set_cmd-memory_limit_beside_the_removed_budget
+	"set memory-limit 4096. get memory-limit" "memory-limit: *4096")
+# Control: the run options beside max-revision-alts, which bound nothing a
+# run answers, are still known and read back what was set.
+add_repl_test(set_cmd-run_options_beside_the_removed_caps
+	"set revision-history-steps 7. set spec-size-warn 9. get revision-history-steps. get spec-size-warn"
+	"revision-history-steps: *7.*spec-size-warn: *9")
 add_repl_test(get_cmd-ltl_propositions "get ltl-propositions"
 	"ltl-propositions: *hybrid")
 add_repl_test(set_cmd-ltl_propositions "set ltl-propositions atoms"
@@ -115,15 +203,15 @@ add_repl_test(set_cmd-ltl_propositions_bad_word "set ltl-propositions terms"
 add_repl_test(help_set_lists_ltl_propositions "help set" "ltl-propositions")
 add_repl_test(set_cmd-ltl_export_strategy_bad_word "set ltl-export-strategy bogus"
 	"does not take the value \\(name=ltl-export-strategy value=bogus\\)" NO_FAIL_REGEX)
-add_repl_test(get_cmd-ltl_mealy_max_states "get ltl-mealy-max-states" "ltl-mealy-max-states: *4096")
+add_repl_test(get_cmd-ltl_mealy_max_states "get ltl-mealy-max-states" "ltl-mealy-max-states: *0")
 add_repl_test(set_cmd-ltl_mealy_max_states "set ltl-mealy-max-states 0" "ltl-mealy-max-states: *0")
-add_repl_test(get_cmd-ltl_mealy_max_edges "get ltl-mealy-max-edges" "ltl-mealy-max-edges: *65536")
+add_repl_test(get_cmd-ltl_mealy_max_edges "get ltl-mealy-max-edges" "ltl-mealy-max-edges: *0")
 add_repl_test(set_cmd-ltl_mealy_max_edges "set ltl-mealy-max-edges 12" "ltl-mealy-max-edges: *12")
 add_repl_test(get_cmd-program_set_max_disjuncts "get program-set-max-disjuncts" "program-set-max-disjuncts: *64")
 add_repl_test(set_cmd-program_set_max_disjuncts "set program-set-max-disjuncts 0" "program-set-max-disjuncts: *0")
 add_repl_test(get_cmd-compile_max_table_edges "get compile-max-table-edges" "compile-max-table-edges: *400")
 add_repl_test(set_cmd-compile_max_table_edges "set compile-max-table-edges 12" "compile-max-table-edges: *12")
-add_repl_test(get_cmd-compile_build_timeout "get compile-build-timeout" "compile-build-timeout: *3600")
+add_repl_test(get_cmd-compile_build_timeout "get compile-build-timeout" "compile-build-timeout: *0")
 add_repl_test(set_cmd-compile_build_timeout "set compile-build-timeout 12" "compile-build-timeout: *12")
 add_repl_test(set_cmd-compile_build_timeout_off "set compile-build-timeout 0" "compile-build-timeout: *0")
 add_repl_test(get_cmd-bf_dependence_max_nodes "get bf-dependence-max-nodes" "bf-dependence-max-nodes: *65536")
@@ -143,13 +231,15 @@ foreach(opt ltl-max-observations
 endforeach()
 add_repl_test(get_cmd-qlt_const_output_max "get qlt-const-output-max"   "qlt-const-output-max: *100")
 add_repl_test(set_cmd-qlt_const_output_max "set qlt-const-output-max 7" "qlt-const-output-max: *7")
-add_repl_test(get_cmd-qlt_cells_budget "get qlt-cells-budget"   "qlt-cells-budget: *65536")
+add_repl_test(help_set_marks_qlt_const_output_max_no_effect
+	"help set" "qlt-const-output-max[^\n]*\n?[^\n]*no effect")
+add_repl_test(get_cmd-qlt_cells_budget "get qlt-cells-budget"   "qlt-cells-budget: *0")
 add_repl_test(set_cmd-qlt_cells_budget "set qlt-cells-budget 9" "qlt-cells-budget: *9")
-add_repl_test(get_cmd-qlt_cells_max_params "get qlt-cells-max-params"   "qlt-cells-max-params: *2")
+add_repl_test(get_cmd-qlt_cells_max_params "get qlt-cells-max-params"   "qlt-cells-max-params: *0")
 add_repl_test(set_cmd-qlt_cells_max_params "set qlt-cells-max-params 3" "qlt-cells-max-params: *3")
-add_repl_test(get_cmd-hsb_max_dimension "get hsb-max-dimension"   "hsb-max-dimension: *4096")
+add_repl_test(get_cmd-hsb_max_dimension "get hsb-max-dimension"   "hsb-max-dimension: *0")
 add_repl_test(set_cmd-hsb_max_dimension "set hsb-max-dimension 9" "hsb-max-dimension: *9")
-add_repl_test(get_cmd-hsb_max_dnf_clauses "get hsb-max-dnf-clauses"   "hsb-max-dnf-clauses: *1048576")
+add_repl_test(get_cmd-hsb_max_dnf_clauses "get hsb-max-dnf-clauses"   "hsb-max-dnf-clauses: *0")
 add_repl_test(set_cmd-hsb_max_dnf_clauses "set hsb-max-dnf-clauses 9" "hsb-max-dnf-clauses: *9")
 
 # GitHub #121: the solver's lgrs-route variable cap is a count option.

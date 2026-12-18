@@ -222,6 +222,15 @@ tref get_hook<node>::wff_equiv([[maybe_unused]] const node& v, const tref* ch,
 		HOOK_LOGGING(applied("! $X <-> $X ::= F.");)
 		return bare_wff_F<node>(r);
 	}
+	// A chain of `<->` and `^^`, flattened (hooks_detail::parity_rewrite):
+	// the expansion reads both operands twice, so a flat chain of n
+	// operands would otherwise expand to about 2^n leaves.
+	if (auto p = hooks_detail::parity_rewrite<node>(arg1_fm(ch).get(),
+		arg2_fm(ch).get(), true))
+	{
+		HOOK_LOGGING(applied("$X <-> $Y ::= parity of the chain.");)
+		return tau::get(*p, r);
+	}
 	return tau::get(tau::build_wff_equiv(arg1_fm(ch).get(), arg2_fm(ch).get()), r);
 }
 
@@ -419,16 +428,50 @@ tref get_hook<node>::wff_interval([[maybe_unused]] const node& v, const tref* ch
 {
 	HOOK_LOGGING(log("wff_interval", v, ch, len, r);)
 
+	tref x = arg1_fm(ch).get(), y = arg2_fm(ch).get(), z = arg3_fm(ch).get();
+	// To a BA that widens its arithmetic an interval is one atom, whose
+	// three sides are computed at one width, the widest any of them needs.
+	// Split first and widened afterwards, each comparison would take its
+	// own width and the middle term two values: in
+	// `{2}:bv[2] <= 0 - {3} <= {3} + {3}` the subtraction wraps to 1 at
+	// the two bits of the lower comparison and to 5 at the three bits of
+	// the upper one, where one atom of three bits reads 2 <= 5 <= 6. So
+	// the sides are widened here, together, and the split is of the
+	// widened sides. They come back as they are when no side needs more
+	// bits, and are not touched while no widening is on.
+	if (idni::tau_lang::pack_widening_active<node>()) {
+		// A side that calls a definition has no width until the call is
+		// expanded, and the widening sees through no call. Split now, the
+		// two comparisons would be widened apart once it is: with
+		// `g(x:bv[2]) := x:bv[2].`, `g({2}:bv[2]) <= 0 - {3} <= {3} + {3}`
+		// read the subtraction at two bits on one side and at three on
+		// the other. So the interval stays whole; the expansion of the
+		// call builds it again, and this hook widens it then.
+		for (tref side : { x, y, z })
+			if (tau::get(side).find_top(is<node, tau::bf_ref>) != nullptr)
+				return tau::get_raw(v, ch, len, r);
+		auto wide = idni::tau_lang::pack_widen_arithmetic<node>(ch[0]);
+		// The sides need more bits than the BA's cap admits: the interval
+		// stays whole, and the widening of the normalizer reports the cap
+		// on it. Either comparison alone could be folded away or fit.
+		if (!wide.has_value() || wide.value() == nullptr)
+			return tau::get_raw(v, ch, len, r);
+		const tau& w = tau::get(wide.value());
+		if (w.is(tau::bf_interval))
+			x = w.child(0), y = w.child(1), z = w.child(2);
+	}
 	// Every type reads `x <= y <= z` as `x <= y && y <= z`
-	return tau::get(tau::build_bf_interval(
-		arg1_fm(ch).get(), arg2_fm(ch).get(), arg3_fm(ch).get()), r);
+	return tau::get(tau::build_bf_interval(x, y, z), r);
 }
 
 /** @internal @copydoc get_hook::shift @endinternal */
 // Folds `n - k` over constants to the integer n - k; keeps a variable or
 // capture offset raw, and returns nullptr when n < k: the rewriter reads a
 // null instantiated body as "this rule does not apply", so a recurrence
-// step that would reach a negative index is not taken.
+// step that would reach a negative index is not taken. A negative n (a
+// call written at a negative index, p[-1](y), matched by p[n]) is below
+// every k: the rule does not apply there either, and the call is left for
+// the semantic check, which names the negative index.
 template <NodeType node>
 tref get_hook<node>::shift(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("shift", v, ch, len, r);)
@@ -437,14 +480,25 @@ tref get_hook<node>::shift(const node& v, const tref* ch, size_t len, tref r) {
 	// This node must have two children
 	// The first node is either p::variable, p::capture, p::num or p::integer
 	// The second node must be p::num
-	int_t left = -1;
 	const auto& c0 = tau::get(ch[0]);
-	if (c0.is(tau::integer)) left = c0.get_integer();
-	else if (c0.is(tau::num)) left = get_payload_int<node>(c0);
-	if (left < 0) {
+	// A shift of a shift, (x - a) - b, is x - (a + b): a rule p[n] that
+	// matches a call at x - a (a definition body's p[n-1](y), written out
+	// by p[n](y) := p[n-1](y) for the time check) puts it in for its n.
+	if (c0.is(tau::shift) && c0.children_size() == 2
+		&& tau::get(c0.child(1)).is(tau::num)
+		&& tau::get(ch[1]).is(tau::num))
+	{
+		return tau::get(v, { c0.child(0), tau::get_num(
+			tau::get(c0.child(1)).get_num()
+				+ tau::get(ch[1]).get_num()) }, r);
+	}
+	if (!c0.is(tau::integer) && !c0.is(tau::num)) {
 		DBG(assert(c0.is(tau::variable) || c0.is(tau::capture));)
 		return tau::get_raw(v, ch, len, r);
 	}
+	const int_t left = c0.is(tau::integer) ? c0.get_integer()
+		: get_payload_int<node>(c0);
+	if (left < 0) return nullptr; // a negative time point
 	int_t right = -1;
 	if (tau::get(ch[1]).is(tau::num))
 		right = get_payload_int<node>(tau::get(ch[1]));

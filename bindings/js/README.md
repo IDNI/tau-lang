@@ -37,6 +37,9 @@ console.log(tau.valid('x = x')); // true
 `null` for one with no verdict (an UNKNOWN, a refused input, a spent budget),
 with the reason in `get_last_error()`.
 
+`solve(formula, mode)` takes the mode word `general`, `maximum` or `minimum`.
+Any other word gives `null`, with the reason in `get_last_error()`.
+
 The surface is `get_spec`, `normalize_formula`, `sat`, `unsat`, `valid`,
 `solve`, `reset`, `to_str`, `get_last_error`, the `set_*` budgets and switches
 with their `get_*` getters (`get_preprocessing()`, `get_severity()`, which gives

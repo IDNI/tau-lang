@@ -15,17 +15,24 @@
 //
 // an empty section being true and left out, so a specification of
 // guarantees only is a conjunction of clauses. Strict and Moore semantics
-// are refused.
+// are refused. Each error message starts with the line of the TLSF text it
+// is about.
 
 #ifndef __IDNI__TAU__TLSF_IMPORT_H__
 #define __IDNI__TAU__TLSF_IMPORT_H__
 
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "tlsf_parser.generated.h"
+#include "parse_tree_depth.h"
 #include "tau_diagnostics.h"
 #include "interpreter.h"
 
@@ -50,6 +57,44 @@ inline void collect(tref n, size_t k, trefs& out) {
 	}
 }
 
+// The text "line N: " that starts a message about the text at byte pos.
+inline std::string on_line(const std::string& text, size_t pos) {
+	pos = std::min(pos, text.size());
+	return "line " + std::to_string(1 + std::count(text.begin(),
+		text.begin() + static_cast<std::ptrdiff_t>(pos), '\n'))
+		+ ": ";
+}
+
+// The same for the text of the node n, at its first byte.
+inline std::string on_line(const std::string& text, tref n) {
+	return on_line(text, ptree::get(n).value.second[0]);
+}
+
+// The message of a syntax error at byte loc of text: its line and column,
+// and the character found there.
+inline std::string syntax_error(const std::string& text, size_t loc) {
+	if (loc > text.size()) loc = text.size();
+	const size_t bol = text.rfind('\n', loc == 0 ? 0 : loc - 1);
+	const size_t col = loc == 0 || bol == std::string::npos ? loc + 1
+		: loc - bol;
+	std::string at = on_line(text, loc);
+	at.insert(at.size() - 2, ", column " + std::to_string(col));
+	std::string found;
+	if (loc == text.size()) found = "the end of the file";
+	else if (text[loc] == '\n' || text[loc] == '\r')
+		found = "the end of the line";
+	else {
+		// a UTF-8 character whole, not its first byte
+		size_t n = 1;
+		while (loc + n < text.size() && n < 4
+			&& (static_cast<unsigned char>(text[loc + n]) & 0xC0) == 0x80)
+			++n;
+		found = "'" + text.substr(loc, n) + "'";
+	}
+	return at + "the file is not a TLSF basic specification: unexpected "
+		+ found;
+}
+
 // Whether the formula n reads a signal.
 inline bool reads_signal(tref n) {
 	if (nt_of(n) == nt::ident) return true;
@@ -71,6 +116,45 @@ inline bool reads_over_time(tref n) {
 	return false;
 }
 
+// The byte of the first binary operator letter (U, R, W) in the formulas
+// below n that touches a name, or text.size() when there is none. TLSF
+// reads letters, digits and '_' side by side as one name, as the reference
+// tool SyFCo does, so neither `aU b` nor `a Ub` is an until of a and b. The
+// grammar refuses an operator only where the whole of it is a name
+// (`aUb`); where the letter touches a name on one side only, the parser,
+// which cannot read `aU` or `Ub` as a name there, reads the operator, and
+// this check refuses it.
+inline size_t glued_operator(const std::string& text, tref n) {
+	auto word = [&](size_t p) {
+		const unsigned char c = static_cast<unsigned char>(text[p]);
+		return std::isalnum(c) || c == '_';
+	};
+	auto letter = [&](size_t p) {
+		return text[p] == 'U' || text[p] == 'R' || text[p] == 'W';
+	};
+	size_t first = text.size();
+	const size_t k = nt_of(n);
+	if (k == nt::f_until || k == nt::f_release || k == nt::f_weak_until) {
+		trefs ops;
+		for (tref c : children(n)) if (!ptree::get(c).is_t())
+			ops.push_back(c);
+		if (ops.size() == 2) {
+			// the operator sits between the end of the left operand
+			// and the start of the right one, with no space on a
+			// side where it touches
+			const size_t l = ptree::get(ops[0]).value.second[1];
+			const size_t r = ptree::get(ops[1]).value.second[0];
+			if (l > 0 && l < r && r <= text.size() && letter(l)
+				&& word(l - 1)) first = l;
+			else if (l < r && r < text.size() && letter(r - 1)
+				&& word(r)) first = r - 1;
+		}
+	}
+	for (tref c : children(n)) if (!ptree::get(c).is_t())
+		first = std::min(first, glued_operator(text, c));
+	return first;
+}
+
 inline std::string ident_of(tref n) {
 	trefs names;
 	if (nt_of(n) == nt::name) names.push_back(n);
@@ -81,6 +165,8 @@ inline std::string ident_of(tref n) {
 
 struct converter {
 	std::set<std::string> inputs, outputs;
+	// the TLSF text, for the line of a message
+	const std::string* text = nullptr;
 	// set while the formula of fixed steps under construction has its
 	// `always`
 	bool fixed = false;
@@ -108,7 +194,7 @@ struct converter {
 			if (i >= fs.size()) {
 				result<std::string> e;
 				return e.with_error(code::parse_error,
-					"a TLSF formula is incomplete");
+					on_line(*text, n) + "a TLSF formula is incomplete");
 			}
 			return fm(fs[i], a, tm);
 		};
@@ -143,8 +229,10 @@ struct converter {
 			const std::string a = ident_of(n);
 			if (!inputs.contains(a) && !outputs.contains(a))
 				return r.with_error(code::parse_error,
-					"the TLSF formula names a signal that is neither "
-					"an input nor an output", {{label::name, a}});
+					on_line(*text, n) + "signal " + a + " is not "
+					"declared: the TLSF formula names a signal that is "
+					"neither an input nor an output",
+					{{label::name, a}});
 			const std::string at = !temporal ? std::to_string(ahead)
 				: ahead ? "t+" + std::to_string(ahead) : "t";
 			return r.with_value("(" + a + "[" + at + "]:bv[1] = 1)");
@@ -171,25 +259,143 @@ inline bool read_as_operator(const std::string& s) {
 		!= std::string_view::npos;
 }
 
+// Whether the name starts with a word Tau reads as a prefix operator, with or
+// without a space after it: `oncereq[t]` is `once req[t]` there.
+inline bool starts_with_operator_word(const std::string& s) {
+	static const char* words[] = { "always", "sometimes", "once",
+		"historically" };
+	for (const char* w : words)
+		if (s.size() > std::string_view(w).size()
+			&& s.starts_with(w)) return true;
+	return false;
+}
+
 } // namespace tlsf_detail
 
 /**
  * @brief The Tau specification of the TLSF basic specification @p text.
  * @return The specification text, with a stream definition per signal; an
  * error for text that is not TLSF basic, for strict or Moore semantics, for
- * a signal whose name Tau reads as an operator or keeps for its own streams
- * (is_reserved_stream_name), and for a signal declared both as an input and
- * as an output.
+ * a signal whose name Tau reads as an operator, or as one in front of the
+ * rest of the name (G, F, O, H, A, E, always, sometimes, once, historically),
+ * or keeps for its own streams (is_reserved_stream_name), for a signal
+ * declared both as an input and as an output, and for an operator letter U,
+ * R or W that touches a name on one side (`aU b`, `a Ub`), which TLSF reads
+ * as part of the name, and for a formula whose parse tree has more than
+ * parse_tree_max_depth() levels on the calling thread.
  */
 inline result<std::string> tlsf_to_tau(const std::string& text) {
 	using namespace tlsf_detail;
 	result<std::string> r;
 	auto parsed = tlsf_parser::instance().parse(text.c_str(), text.size());
-	if (!parsed.found) return r.with_error(code::parse_error,
-		"the file is not a TLSF basic specification",
-		{{label::value, truncate_for_message(parsed.parse_error.to_str(
-			tlsf_parser::error::info_lvl::INFO_BASIC))}});
-	tref root = parsed.get_shaped_tree2();
+	if (!parsed.found) {
+		const size_t loc = parsed.parse_error.loc;
+		if (loc == SIZE_MAX) return r.with_error(code::parse_error,
+			"the file is not a TLSF basic specification");
+		return r.with_error(code::parse_error, syntax_error(text, loc));
+	}
+	// the parser shapes the tree with a stack frame per level: a formula
+	// nested deeper than the levels of the unshaped tree that the stack
+	// this thread has left shapes is refused, at the line where its
+	// nesting passes the limit, before it overflows the stack
+	tref raw = parsed.get_bintree();
+	const size_t max_depth = parse_tree_max_depth();
+	if (tref deep = parse_tree_node_beyond_depth<tlsf_parser>(raw,
+		max_depth))
+			return r.with_error(code::parse_error, on_line(text, deep)
+				+ "the TLSF file is too deep to be read: its parse "
+				"tree has more than "
+				+ std::to_string(max_depth) + " levels "
+				"(nesting, and long runs such as a comment, a string "
+				"or a chain of one operator, count toward the limit)");
+	tref root = parsed.get_shaped_tree2(raw);
+	// the first in the text of an unknown section and a signal or a
+	// formula without its ';', at the end of a section or before another
+	{
+		trefs bad;
+		for (size_t k : { static_cast<size_t>(nt::unknown_section),
+				static_cast<size_t>(nt::bare_signal),
+				static_cast<size_t>(nt::last_fm),
+				static_cast<size_t>(nt::bare_fm) })
+			collect(root, k, bad);
+		auto start = [](tref n) { return ptree::get(n).value.second[0]; };
+		if (!bad.empty()) {
+			tref b = *std::min_element(bad.begin(), bad.end(),
+				[&](tref x, tref y) { return start(x) < start(y); });
+			if (nt_of(b) == nt::unknown_section) {
+				const std::string a = ident_of(b);
+				return r.with_error(code::parse_error, on_line(text, b)
+					+ "unknown section " + a + ": the MAIN of TLSF "
+					"basic has INPUTS, OUTPUTS, INITIALLY, PRESET, "
+					"REQUIRE, ASSUME, ASSERT and GUARANTEE",
+					{{label::name, a}});
+			}
+			// the line of its end, where the ';' is missing
+			const size_t end = ptree::get(b).value.second[1];
+			const std::string at = on_line(text, end == 0 ? 0 : end - 1);
+			if (nt_of(b) == nt::bare_signal) {
+				const std::string a = ident_of(b);
+				return r.with_error(code::parse_error,
+					at + "missing ';' after the signal " + a,
+					{{label::name, a}});
+			}
+			if (nt_of(b) == nt::bare_fm) {
+				// `aU b` or `a Ub` in a block also reads as two formulas
+				// without their ';': an operator letter glued to a name
+				// at the gap is the glued operator, not a missing ';'
+				auto name_char = [](char c) {
+					return std::isalnum(static_cast<unsigned char>(c))
+						|| c == '_';
+				};
+				auto op = [](char c) {
+					return c == 'U' || c == 'R' || c == 'W'; };
+				size_t g = text.size();
+				if (end >= 2 && end <= text.size() && op(text[end - 1])
+					&& name_char(text[end - 2]))
+						g = end - 1;
+				else {
+					size_t k = end;
+					while (k < text.size() && std::isspace(
+						static_cast<unsigned char>(text[k]))) ++k;
+					if (k + 1 < text.size() && op(text[k])
+						&& name_char(text[k + 1]))
+							g = k;
+				}
+				if (g < text.size()) {
+					const size_t bol = g == 0 ? std::string::npos
+						: text.rfind('\n', g - 1);
+					const size_t line = 1 + static_cast<size_t>(
+						std::count(text.begin(), text.begin()
+							+ static_cast<std::ptrdiff_t>(g), '\n'));
+					const size_t col = bol == std::string::npos
+						? g + 1 : g - bol;
+					return r.with_error(code::parse_error, "line "
+						+ std::to_string(line) + ", column "
+						+ std::to_string(col) + ": the operator "
+						+ text[g] + " touches a name, and TLSF "
+						"reads letters and digits side by side as one "
+						"name");
+				}
+				return r.with_error(code::parse_error,
+					at + "missing ';' between two formulas");
+			}
+			return r.with_error(code::parse_error,
+				at + "missing ';' after the last formula of a section");
+		}
+	}
+	// an operator letter U, R or W that touches a name
+	if (const size_t g = glued_operator(text, root); g < text.size()) {
+		const size_t bol = g == 0 ? std::string::npos
+			: text.rfind('\n', g - 1);
+		const size_t line = 1 + static_cast<size_t>(std::count(
+			text.begin(), text.begin() + static_cast<std::ptrdiff_t>(g),
+			'\n'));
+		const size_t col = bol == std::string::npos ? g + 1 : g - bol;
+		return r.with_error(code::parse_error, "line "
+			+ std::to_string(line) + ", column " + std::to_string(col)
+			+ ": the operator " + text[g] + " touches a name, and TLSF "
+			"reads letters and digits side by side as one name");
+	}
 	trefs sems;
 	collect(root, nt::semantics, sems);
 	for (tref s : sems) {
@@ -197,7 +403,8 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 		collect(s, nt::ident, ids);
 		for (tref i : ids) if (ident_of(i) != "Mealy")
 			return r.with_error(code::unsupported_operation,
-				"tau imports TLSF with Mealy semantics only",
+				on_line(text, i)
+				+ "tau imports TLSF with Mealy semantics only",
 				{{label::value, ident_of(i)}});
 	}
 	// SEMANTICS and TARGET are independent: a Mealy specification can ask
@@ -209,12 +416,16 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 		collect(t, nt::ident, ids);
 		for (tref i : ids) if (ident_of(i) != "Mealy")
 			return r.with_error(code::unsupported_operation,
-				"tau imports TLSF with a Mealy target only",
+				on_line(text, i)
+				+ "tau imports TLSF with a Mealy target only",
 				{{label::value, ident_of(i)}});
 	}
 	converter cv;
-	auto signals = [&](size_t kind, std::set<std::string>& into)
-		-> result<void>
+	cv.text = &text;
+	// the first declaration of each output, for the line of a message
+	std::map<std::string, tref> output_at;
+	auto signals = [&](size_t kind, std::set<std::string>& into,
+		std::map<std::string, tref>* at) -> result<void>
 	{
 		result<void> rv;
 		trefs secs;
@@ -224,31 +435,39 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 			collect(sec, nt::ident, ids);
 			for (tref i : ids) {
 				const std::string a = ident_of(i);
+				const std::string ln = on_line(text, i);
 				if (reserved(a)) return rv.with_error(
 					code::unsupported_operation,
-					"a TLSF signal is named like a Tau operator",
+					ln + "a TLSF signal is named like a Tau operator",
 					{{label::name, a}});
 				if (read_as_operator(a)) return rv.with_error(
 					code::unsupported_operation,
-					"a TLSF signal starts with a letter that Tau reads "
+					ln + "a TLSF signal starts with a letter that Tau reads "
 					"as an operator (G, F, O, H, A or E) before the rest "
 					"of the name; rename the signal",
 					{{label::name, a}});
+				if (starts_with_operator_word(a)) return rv.with_error(
+					code::unsupported_operation,
+					ln + "a TLSF signal starts with a word that Tau reads as "
+					"an operator (always, sometimes, once or historically) "
+					"before the rest of the name; rename the signal",
+					{{label::name, a}});
 				if (is_reserved_stream_name(a)) return rv.with_error(
 					code::unsupported_operation,
-					"a TLSF signal bears a name Tau keeps for its own "
+					ln + "a TLSF signal bears a name Tau keeps for its own "
 					"streams; rename the signal", {{label::name, a}});
 				into.insert(a);
+				if (at) at->emplace(a, i);
 			}
 		}
 		return rv;
 	};
-	TAU_TRY_VOID(signals(nt::inputs, cv.inputs));
-	TAU_TRY_VOID(signals(nt::outputs, cv.outputs));
+	TAU_TRY_VOID(signals(nt::inputs, cv.inputs, nullptr));
+	TAU_TRY_VOID(signals(nt::outputs, cv.outputs, &output_at));
 	// TLSF declares the inputs and the outputs as two disjoint sets
 	for (const auto& a : cv.outputs)
 		if (cv.inputs.contains(a)) return r.with_error(code::parse_error,
-			"a TLSF signal is declared both as an input and as an "
+			on_line(text, output_at.at(a)) + "a TLSF signal is declared both as an input and as an "
 			"output", {{label::name, a}});
 	// the formulas of the sections of `kind`, read under `always` when
 	// `temporal`

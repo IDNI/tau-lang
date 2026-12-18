@@ -540,10 +540,9 @@ exceptions: `print_constant` and `hash_constant` are read at the point of use,
 since a variant visit already names the one BA to ask; `uses_oracle` is read by
 the conformance test only (nlang declares it — deciding a question there leaves
 the process, so checks that compare two constants sit it out); and the folds
-needing solver or LTL types sit beside their consumer:
-`omcat_solve_inequality_system` in `solver.tmpl.h`,
-`try_propositional_synthesis` in `ltl_aba_builders.tmpl.h`, and the comparison
-hooks in `hooks_wff.tmpl.h`. The carrier pair feeds
+needing solver types sit beside their consumer:
+`omcat_solve_inequality_system` in `solver.tmpl.h` and the comparison hooks in
+`hooks_wff.tmpl.h`. The carrier pair feeds
 `pack_bool_carrier_type`, the type core builds a plain 0/1 in (an LTL state bit,
 a CTL* witness): `can_host_bool` marks a candidate (bv, sbf, Bool),
 `bool_carrier_type` names *which* of its types when that is not `type_tree()`
@@ -621,7 +620,7 @@ Checks whether a Tau specification is satisfiable. `solver.h` handles the underl
 
 ### LTL(ABA) realizability and synthesis (`src/ltl_aba*.h`)
 
-Full-LTL formulas (`U`, `R`, `W`, `S`, `T`, nested `F`/`G`) and CTL\* formulas are decided by an external synthesis tool (`ltlsynt` from Spot) over a propositional skeleton whose atoms are ABA comparisons: `ltl_aba.h` (entry points, runtime caps), `ltl_aba_helpers.tmpl.h` (routing: `sat_has_ltl_operators` / `realizability_has_game_operators`, atom extraction), `ltl_aba_normalization.tmpl.h` (past-operator compilation, oracle feasibility), `ltl_aba_synthesis.tmpl.h` (`ltlsynt` process, HOA parsing), `hoa_label.h` (the one reader of HOA edge labels, and the folds every consumer reads a label through), `hoa_scan.h` (the one scanner of HOA text, under both the strategy and the synthesis game reader), `ltl_aba_builders.tmpl.h` (skeleton builders, CTL\* reduction, strategy to safety formula). Algorithm variants for ω-categorical types live in `algorithm_a_skeleton.h`, `algorithm_b_skeleton.h` and `algorithm_d_game.h`. The qlt type enumeration is core's `omcat_types.h`, which Algorithm D shares with the `qlt` plugin; the plugin keeps the constant collection and the semantic revision (`boolean_algebras/qlt/omcat_constants.h`, `qlt_semantic_pwr.tmpl.h`).
+Full-LTL formulas (`U`, `R`, `W`, `S`, `T`, nested `F`/`G`) and CTL\* formulas are decided by an external synthesis tool (`ltlsynt` from Spot) over a propositional skeleton whose atoms are ABA comparisons: `ltl_aba.h` (entry points, runtime caps), `ltl_aba_helpers.tmpl.h` (routing: `sat_has_ltl_operators` / `realizability_has_game_operators`, atom extraction), `ltl_aba_normalization.tmpl.h` (past-operator compilation, oracle feasibility), `ltl_aba_synthesis.tmpl.h` (`ltlsynt` process, HOA parsing), `hoa_label.h` (the one reader of HOA edge labels, and the folds every consumer reads a label through), `hoa_scan.h` (the one scanner of HOA text, under both the strategy and the synthesis game reader), `ltl_synth_game.h` (the synthesis game reader the data game plays on), `ltl_aba_builders.tmpl.h` (skeleton builders, CTL\* reduction, strategy to safety formula). ω-categorical types such as qlt are decided by the data game of the default path.
 
 ### Code generation, revision and bindings
 

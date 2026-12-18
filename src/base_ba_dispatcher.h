@@ -178,6 +178,30 @@ struct base_ba_dispatcher {
 	static std::optional<std::variant<BAs...>> pack_tau_ba(tref t);
 
 	/**
+	 * @brief The element as an update the run carries (tau_ba::run_update):
+	 * a wrapper (tau_ba) element whose formula reads a step before the
+	 * one it is read at, marked.
+	 * @param elem The Boolean algebra element.
+	 * @return The marked element, or nullopt when @p elem is no such
+	 * element or is marked already.
+	 */
+	static std::optional<std::variant<BAs...>> as_run_update(
+		const std::variant<BAs...>& elem);
+
+	/**
+	 * @brief Whether a wrapper (tau_ba) element that carries the mark
+	 * tau_ba::written_relative is syntactically one or zero once the mark
+	 * is set aside: the mark, kept for a decision or a run that takes a
+	 * term as its specification, keeps such an element from being folded
+	 * into the typed 1 or 0.
+	 * @param elem The Boolean algebra element.
+	 * @return True for one, false for zero, nullopt when @p elem is no
+	 * marked wrapper element or is neither one nor zero syntactically.
+	 */
+	static std::optional<bool> marked_syntactic_value(
+		const std::variant<BAs...>& elem);
+
+	/**
 	 * @brief Normalizes the Boolean algebra element.
 	 * @param v The element to normalize.
 	 * @return The normalized variant, or the report of a failed

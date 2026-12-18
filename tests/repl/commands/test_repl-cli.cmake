@@ -63,6 +63,10 @@ add_multiline_repl_test(cli-issue16_continuation_prompt_after_status
 add_raw_repl_test(cli-nul_byte_in_a_command
 	"printf 'n x = 0\\000 && y = 0.\\nq\\n' | ${TAU_RUN} -X 2>&1 | tr -d '\\000'"
 	"a command holds a NUL byte \\(line=1 col=8\\)" NO_FAIL_REGEX)
+# its column counts characters: the `é` before it is one, not two bytes
+add_raw_repl_test(cli-nul_byte_column_counts_characters
+	"printf 'n \\303\\251\\000\\nq\\n' | ${TAU_RUN} -X 2>&1 | tr -d '\\000'"
+	"a command holds a NUL byte \\(line=1 col=4\\)" NO_FAIL_REGEX TIMEOUT 60)
 
 # --- specification file ------------------------------------------------------
 # `-` reads the specification from stdin, which exercises run_tau_spec()'s
@@ -72,7 +76,15 @@ add_raw_repl_test(cli-nul_byte_in_a_command
 # an interactive prompt loop.
 add_multiline_repl_test(cli-spec_from_stdin
 	"No more inputs provided|Terminating"
-	NO_FAIL_REGEX STDIN "o[t] = i[t].\\n" NO_X FLAGS "-" "-q")
+	NO_FAIL_REGEX STDIN "always o[t] = i[t].\\n" NO_X FLAGS "-" "-q")
+
+# A line that starts with `&&` continues the formula of the line before it,
+# also across a blank line and a comment-only line between them.
+add_multiline_repl_test(cli-spec_continuation_after_blank_line
+	"No more inputs provided"
+	FAIL_REGEX "Error|Unexpected|Multiple main"
+	STDIN "always o1[t] = i[t]\\n\\n# gap\\n&& always o2[t] = i[t].\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120)
 
 # An empty specification on stdin returns success early (main.cpp:94) without
 # constructing an interpreter at all.
@@ -96,15 +108,24 @@ add_raw_repl_test(cli-missing_spec_file
 # (src/tau_stdin_node.pre.js); REQUIRES hostfs registers disabled where it does
 # not exist instead of dropping the name.
 add_raw_repl_test(cli-spec_file
-	"printf 'o[t] = i[t].\\n' > cli_spec_fixture.tau && ${TAU_RUN} cli_spec_fixture.tau -q < /dev/null; r=$?; rm -f cli_spec_fixture.tau; exit $r"
+	"printf 'G(o[t] = i[t]).\\n' > cli_spec_fixture.tau && ${TAU_RUN} cli_spec_fixture.tau -q < /dev/null; r=$?; rm -f cli_spec_fixture.tau; exit $r"
 	"No more inputs provided" NO_FAIL_REGEX REQUIRES hostfs)
+
+# A failed write ends the run even with more input buffered. With -q the
+# normal end-of-input message belongs to a successful run only.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
+	add_raw_repl_test(cli-quit_on_failed_write
+		"printf 'o1:tau := out file(\"/dev/full\").\\nalways o1[t] = i1[t]:tau.\\n' > cli_failed_write.tau && printf 'T.\\nF.\\n' | ${TAU_RUN} -q cli_failed_write.tau 2>&1; r=$?; rm -f cli_failed_write.tau; echo status=$r"
+		"failed to write to the output stream.*Execution stopped on a failed step.*status=1"
+		FAIL_REGEX "No more inputs provided" REQUIRES hostfs)
+endif()
 
 # --- CLI argument ordering ---------------------------------------------------
 # A boolean option takes an optional value such as on or off. A file placed
 # after it must still reach the inputs and run, rather than being consumed as
 # the flag's value and leaving the REPL open.
 add_raw_repl_test(cli-option_before_file_runs_file
-	"printf 'o[t] = i[t].\\n' > cli_order_fixture.tau && echo q | ${TAU_RUN} -q cli_order_fixture.tau; r=$?; rm -f cli_order_fixture.tau; exit $r"
+	"printf 'G(o[t] = i[t]).\\n' > cli_order_fixture.tau && echo q | ${TAU_RUN} -q cli_order_fixture.tau; r=$?; rm -f cli_order_fixture.tau; exit $r"
 	"Execution step: 0" FAIL_REGEX "Welcome to the Tau Language Framework"
 	REQUIRES hostfs)
 
@@ -114,8 +135,38 @@ add_raw_repl_test(cli-option_before_file_runs_file
 # breaks on the eof/fail guard.
 # Same REQUIRES hostfs gate as cli-spec_file above.
 add_raw_repl_test(cli-spec_file_no_quit
-	"printf 'o[t] = 0.\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
+	"printf 'G(o[t] = 0).\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
 	"Press ENTER to continue" NO_FAIL_REGEX REQUIRES hostfs)
+
+# A constant of type tau is a specification of its own, typed by itself
+# wherever it is written: in a specification file as in the REPL
+# (interpreter_paths-spec_update_typed_by_itself_*). The file run builds the
+# specification more than once, and the constant may not take the type an
+# earlier build gave the run's o1. The o1 of each constant below is tau,
+# with the annotation or without it, and beside a declaration of o1, which
+# types the run's o1 only. The update the constant carries gives o1 another
+# type than the run's and is declined with the type error that names o1 and
+# both types. The control's constant annotates o1 with the run's type, and
+# its update is applied.
+set(_cli_tau_refused "annotate the stream with the run's type \\(value=o1:tau in the update, o1:sbf in the run\\)")
+set(_cli_tau_not_refused "Updated specification|Incompatible type information|Assertion|Aborted")
+foreach(_case
+	"untyped|always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)."
+	"annotated|always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)."
+	"beside_a_declaration|o1 : sbf := out console.\\nalways (o1[t] = 0 && u[t] = { always o1[t] = 1 }:tau).")
+	string(FIND "${_case}" "|" _bar)
+	string(SUBSTRING "${_case}" 0 ${_bar} _name)
+	math(EXPR _bar "${_bar} + 1")
+	string(SUBSTRING "${_case}" ${_bar} -1 _spec)
+	add_raw_repl_test(cli-spec_file_tau_constant_typed_by_itself_${_name}
+		"printf '${_spec}\\n' > cli_tau_const_${_name}.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_const_${_name}.tau; r=$?; rm -f cli_tau_const_${_name}.tau; echo rc=$r"
+		"${_cli_tau_refused}" FAIL_REGEX "${_cli_tau_not_refused}"
+		TIMEOUT 120 REQUIRES hostfs)
+endforeach()
+add_raw_repl_test(cli-spec_file_tau_constant_of_the_run_type_applied
+	"printf 'always (o1[t]:sbf = 0 && u[t] = { always o1[t]:sbf = 1 }:tau).\\n' > cli_tau_const_applied.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_const_applied.tau; r=$?; rm -f cli_tau_const_applied.tau; echo rc=$r"
+	"Updated specification" FAIL_REGEX "another type than the run|Incompatible type information|Assertion|Aborted"
+	TIMEOUT 120 REQUIRES hostfs)
 
 # An absolute output path that does not exist yet reaches the host, even when
 # its directory, as /tmp, also exists in the wasm CLI's own filesystem.
@@ -164,17 +215,17 @@ add_raw_repl_test(cli-input_and_output_on_one_file_refused
 # the file keeps its contents: the check reads the update's own inputs, not
 # only the run's.
 add_raw_repl_test(cli-update_input_and_output_on_one_file_refused
-	"printf 'keep me\\n' > cli_upd_io.txt && printf 'i5 : bv[8] := in file(\"cli_upd_io.txt\").\\no5 : bv[8] := out file(\"cli_upd_io.txt\").\\nrun 2 steps u[t] = i1[t]\\n(o5[t]:bv[8] = i5[t]:bv[8])\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io.txt); rm -f cli_upd_io.txt"
-	"no update was performed[^~]*kept=keep me" NO_FAIL_REGEX REQUIRES hostfs bv)
+	"printf 'keep me\\n' > cli_upd_io.txt && printf 'i5 : bv[8] := in file(\"cli_upd_io.txt\").\\no5 : bv[8] := out file(\"cli_upd_io.txt\").\\nrun 2 steps always u[t] = i1[t]\\nalways (o5[t]:bv[8] = i5[t]:bv[8])\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io.txt); rm -f cli_upd_io.txt"
+	"an input and an output stream name the same file[^~]*the update cannot be performed[^~]*kept=keep me" NO_FAIL_REGEX REQUIRES hostfs bv)
 # The same for an update the data game plays: a U has no step-by-step
 # continuation.
 add_raw_repl_test(cli-update_by_data_game_input_and_output_on_one_file_refused
-	"printf '1\\n0\\n1\\n' > cli_upd_io2.txt && printf 'i5 : sbf := in file(\"cli_upd_io2.txt\").\\no5 : sbf := out file(\"cli_upd_io2.txt\").\\nrun 3 steps u[t] = i1[t] && o1[t]:sbf = 0\\n(o5[t]:sbf = i5[t]:sbf U o1[t]:sbf = 1)\\nF\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io2.txt | tr '\\n' ' '); rm -f cli_upd_io2.txt"
+	"printf '1\\n0\\n1\\n' > cli_upd_io2.txt && printf 'i5 : sbf := in file(\"cli_upd_io2.txt\").\\no5 : sbf := out file(\"cli_upd_io2.txt\").\\nrun 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0)\\n(o5[t]:sbf = i5[t]:sbf U o1[t]:sbf = 1)\\nF\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io2.txt | tr '\\n' ' '); rm -f cli_upd_io2.txt"
 	"an input and an output stream name the same file[^~]*kept=1 0 1" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
 # A refused redeclaration of a stream changes nothing: the file input stays.
 add_raw_repl_test(cli-refused_stream_redeclaration_keeps_the_stream
 	"printf '1\\n' > cli_redecl.txt && printf 'i2 : bv[8] := in file(\"cli_redecl.txt\").\\ni2 : sbf := in console.\\nrun 1 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nq\\n' | ${TAU_RUN} -X; rm -f cli_redecl.txt"
-	"Incompatible type information[^~]*o2\\[0\\] := 1" FAIL_REGEX "i2\\[0\\] : " REQUIRES hostfs bv)
+	"Incompatible type information[^~]*o2\\[0\\] := 255" FAIL_REGEX "i2\\[0\\] : " REQUIRES hostfs bv)
 
 # A blank row is the end of an input file only when no value follows it; a
 # CRLF file's rows end in "\r" on every platform.
@@ -188,32 +239,67 @@ add_raw_repl_test(cli-input_file_crlf_rows
 	"printf '1\\r\\n0\\r\\n\\r\\n' > cli_crlf.txt && printf 'i1 : sbf := in file(\"cli_crlf.txt\").\\nrun 3 steps always o1[t]:sbf = i1[t]:sbf\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_crlf.txt; echo rc=$r"
 	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "Syntax Error" REQUIRES hostfs)
 
+# The console reads stdin as a file input reads its rows: a CRLF text ends
+# its rows in "\r", and a blank last row is the end of the input, not a value
+# that fails to parse.
+add_raw_repl_test(cli-console_input_crlf_rows
+	"printf 'i1 : sbf := in console.\\no1 : sbf := out console.\\nalways o1[t] = i1[t].\\n' > cli_con_crlf.tau && printf '1\\r\\n0\\r\\n\\r\\n' | ${TAU_RUN} cli_con_crlf.tau -q; r=$?; rm -f cli_con_crlf.tau; echo rc=$r"
+	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "failed to parse|Syntax Error|rc=[1-9]" REQUIRES hostfs)
+# Control: the same rows with plain line ends give the same answer.
+add_raw_repl_test(cli-console_input_lf_rows
+	"printf 'i1 : sbf := in console.\\no1 : sbf := out console.\\nalways o1[t] = i1[t].\\n' > cli_con_lf.tau && printf '1\\n0\\n\\n' | ${TAU_RUN} cli_con_lf.tau -q; r=$?; rm -f cli_con_lf.tau; echo rc=$r"
+	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "failed to parse|Syntax Error|rc=[1-9]" REQUIRES hostfs)
+
+# The first row of an input file may start with a UTF-8 byte order mark, as
+# the first line of stdin and a spec file may.
+add_raw_repl_test(cli-input_file_utf8_bom_first_row
+	"printf '\\357\\273\\2771\\n0\\n' > cli_bom.txt && printf 'i1 : sbf := in file(\"cli_bom.txt\").\\nrun 2 steps always o1[t]:sbf = i1[t]:sbf\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_bom.txt; echo rc=$r"
+	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "failed to parse|Syntax Error" REQUIRES hostfs)
+
 # A row of a tau input file that holds an open formula is an error of the
 # run, as on the console, not the end of its input.
 add_raw_repl_test(cli-input_file_open_formula_fails
-	"printf 'T\\nx = 0\\nT\\n' > cli_open.txt && printf 'i1 : tau := in file(\"cli_open.txt\").\\nrun 3 steps always o1[t]:tau = i1[t]:tau\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_open.txt; echo rc=$r"
-	"open Tau formula[^~]*rc=1" NO_FAIL_REGEX REQUIRES hostfs)
+	"printf 'F\\nx = 0\\nT\\n' > cli_open.txt && printf 'i1 : tau := in file(\"cli_open.txt\").\\nrun 3 steps always o1[t]:tau = i1[t]:tau\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_open.txt; echo rc=$r"
+	"o1\\[0\\] := F[^~]*open Tau formula[^~]*name=i1[^~]*rc=1"
+	FAIL_REGEX "o1\\[1\\] := " TIMEOUT 120 REQUIRES hostfs)
+# The same value typed on the console is asked again, also when another
+# diagnostic of the step names a file stream (here the type redeclarations
+# of i2 read as the value): only the stream the read failed on decides.
+add_raw_repl_test(cli-repl_run_console_open_formula_asked_again
+	"printf '' > cli_open_empty.txt && printf 'i2:tau := in file(\"cli_open_empty.txt\").\\nrun 1 step always o[t]:tau = i[t]:tau.\\ntype i2={a:tau}. type i2={a:sbf}. x=0.\\nT.\\nq\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_open_empty.txt; echo rc=$r"
+	"(must be closed|open Tau formula|failed to parse)[^~]*o\\[0\\] := T[^~]*rc=0"
+	FAIL_REGEX "rc=1" TIMEOUT 120 REQUIRES hostfs)
+# A console tuple value with an unknown key is asked again, whatever the key
+# is named: the key `i2` names the file input i2, and the run was ended as if
+# the file had failed; the key `other` is a control. The file's second row
+# is never read.
+foreach(_key i2 other)
+	add_raw_repl_test(cli-repl_run_console_tuple_unknown_key_${_key}_asked_again
+		"printf '1\\n0\\n' > cli_tuple_${_key}.txt && printf 'type Point = {a: sbf, b: sbf}.\\ni2:sbf := in file(\"cli_tuple_${_key}.txt\").\\ni:Point := in console.\\no:Point := out console.\\nrun 1 step o[0] = i[0] && o2[0]:sbf = i2[0].\\n{ a: \"1\", ${_key}: \"0\" }\\n{ a: \"1\", b: \"0\" }\\nq\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_tuple_${_key}.txt; echo rc=$r"
+		"unknown key[^~]*o\\[0\\] *:= \\{ a: \"1\", b: \"0\" \\}[\r\n]+o2\\[0\\] := 1[\r\n][^~]*rc=0"
+		FAIL_REGEX "rc=1" TIMEOUT 120 REQUIRES hostfs)
+endforeach()
 
 # The first read of an input file takes its first row, and each step after it
 # has a row of its own: step 1 ignores i1, so row 1 is skipped with it.
 add_raw_repl_test(cli-file_row_skipped_with_the_step_that_ignores_it
 	"printf '1\\n2\\n3\\n4\\n5\\n' > cli_row.txt; printf 'i1:bv[8] := in file(\"cli_row.txt\").\\no1:bv[8] := out console.\\nrun 4 steps G (([t != 1] -> o1[t]:bv[8] = i1[t]:bv[8]) && ([t = 1] -> o1[t]:bv[8] = 0))\\nquit\\n' | ${TAU_RUN}; rm -f cli_row.txt"
-	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*o1\\[2\\] := 3[^~]*o1\\[3\\] := 4" NO_FAIL_REGEX REQUIRES hostfs)
+	"o1\\[0\\] := 255[^~]*o1\\[1\\] := 0[^~]*o1\\[2\\] := 3[^~]*o1\\[3\\] := 4" NO_FAIL_REGEX REQUIRES hostfs)
 
 # A stream read for its first steps only is not read after them, so a file
 # with a row for each of those steps does not end the run.
 add_raw_repl_test(cli-short_file_read_for_the_first_steps_only
 	"printf '1\\n2\\n3\\n' > cli_short.txt; printf 'i1:bv[8] := in file(\"cli_short.txt\").\\no1:bv[8] := out console.\\nrun 8 steps G (([t < 3] -> o1[t]:bv[8] = i1[t]:bv[8]) && ([t >= 3] -> o1[t]:bv[8] = { 7 }:bv[8]))\\nquit\\n' | ${TAU_RUN}; rm -f cli_short.txt"
-	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 2[^~]*o1\\[2\\] := 3[^~]*o1\\[3\\] := 7[^~]*o1\\[7\\] := 7" NO_FAIL_REGEX REQUIRES hostfs)
+	"o1\\[0\\] := 255[^~]*o1\\[1\\] := 2[^~]*o1\\[2\\] := 3[^~]*o1\\[3\\] := 7[^~]*o1\\[7\\] := 7" NO_FAIL_REGEX REQUIRES hostfs)
 # Reading stops and starts again: the rows stay aligned with the steps, so the
 # steps that read again take their own rows.
 add_raw_repl_test(cli-file_read_stops_and_starts_again
 	"printf '1\\n2\\n3\\n4\\n5\\n6\\n' > cli_resume.txt; printf 'i1:bv[8] := in file(\"cli_resume.txt\").\\no1:bv[8] := out console.\\nrun 6 steps G (([t < 2] -> o1[t]:bv[8] = i1[t]:bv[8]) && ([t >= 2] && [t < 4] -> o1[t]:bv[8] = { 7 }:bv[8]) && ([t >= 4] -> o1[t]:bv[8] = i1[t]:bv[8]))\\nquit\\n' | ${TAU_RUN}; rm -f cli_resume.txt"
-	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 2[^~]*o1\\[2\\] := 7[^~]*o1\\[3\\] := 7[^~]*o1\\[4\\] := 5[^~]*o1\\[5\\] := 6" NO_FAIL_REGEX REQUIRES hostfs)
+	"o1\\[0\\] := 255[^~]*o1\\[1\\] := 2[^~]*o1\\[2\\] := 7[^~]*o1\\[3\\] := 7[^~]*o1\\[4\\] := 5[^~]*o1\\[5\\] := 6" NO_FAIL_REGEX REQUIRES hostfs)
 # A file that ends while its stream is still read ends the run there.
 add_raw_repl_test(cli-short_file_still_read_ends_the_run
 	"printf '1\\n2\\n' > cli_end.txt; printf 'i1:bv[8] := in file(\"cli_end.txt\").\\no1:bv[8] := out console.\\nrun 5 steps G (o1[t]:bv[8] = i1[t]:bv[8])\\nquit\\n' | ${TAU_RUN}; rm -f cli_end.txt; echo end"
-	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 2[^~]*end" FAIL_REGEX "o1\\[2\\] :=" REQUIRES hostfs)
+	"o1\\[0\\] := 255[^~]*o1\\[1\\] := 2[^~]*end" FAIL_REGEX "o1\\[2\\] :=" REQUIRES hostfs)
 
 # --- limit options (2026-08-17 unified limit options) ------------------------
 # One end-to-end round trip per wiring style: the CLI flag must land in the
@@ -241,10 +327,6 @@ add_repl_test(cli-other_tau_variable_is_quiet "get time-limit"
 add_repl_test(cli-gc_growth_factor_flag
 	"get gc-growth-factor" "gc-growth-factor: *2.5" NO_TRACE
 	FLAGS --gc-growth-factor 2.5)
-
-add_repl_test(cli-max_revision_alts_flag
-	"get max-revision-alts" "max-revision-alts: *4" NO_TRACE
-	FLAGS --max-revision-alts 4)
 
 # -K is --ba-component-factoring alone: the help shows it once.
 add_raw_repl_test(cli-help_short_k_is_ba_component_factoring
@@ -292,7 +374,6 @@ endforeach()
 # An empty shortflag field means the option has no short form.
 set(TAU_CLI_LIMIT_ROWS
 	"spec_size_warn|spec-size-warn|w|4096|spec-size-warn|4096"
-	"max_revision_alts|max-revision-alts|a|4|max-revision-alts|4"
 	"block_max_splits|block-max-splits|p|512|block-max-splits|512"
 	"block_max_rounds|block-max-rounds|r|33|block-max-rounds|33"
 	"ba_decision_pins|ba-decision-pins|N|77|ba-decision-pins|77"
@@ -307,13 +388,9 @@ set(TAU_CLI_LIMIT_ROWS
 	"max_consistency_subsets|max-consistency-subsets|j|9|max-consistency-subsets|9"
 	"cache_bound|cache-bound|A|123|cache-bound|123"
 	"max_cover_products|max-cover-products|n|9|max-cover-products|9"
-	"max_constant_size|max-constant-size|u|300|max-constant-size|300"
-	"tref_budget|tref-budget|y|4096|tref-budget|4096"
-	"tref_budget_soft|tref-budget-soft|C|50|tref-budget-soft|50"
 	"time_limit|time-limit||30|time-limit|30"
 	"memory_limit|memory-limit||4096|memory-limit|4096"
 	"ltl_max_observations|ltl-max-observations||5|ltl-max-observations|5"
-	"ltl_data_fixpoint_rounds|ltl-data-fixpoint-rounds||5|ltl-data-fixpoint-rounds|5"
 	"ltl_self_check_steps|ltl-self-check-steps||5|ltl-self-check-steps|5"
 	"ltl_fixed_step_split_max_bits|ltl-fixed-step-split-max-bits||5|ltl-fixed-step-split-max-bits|5"
 	"ltl_max_game_aps|ltl-max-game-aps||5|ltl-max-game-aps|5"
@@ -391,7 +468,7 @@ add_repl_test(cli-blasting_default_off
 
 add_multiline_repl_test(cli-issue74_bv_accumulator_default_flags
 	"o0s\\[2\\] := 8"
-	NO_FAIL_REGEX STDIN "i1:bv[8] := in console.\\nrun (o0s[0]:bv[8] = {#x05}:bv[8]) && (o0s[t]:bv[8] = o0s[t-1]:bv[8] + i1[t]:bv[8]).\\n3\\n0\\nq\\nq\\n"
+	NO_FAIL_REGEX STDIN "i1:bv[8] := in console.\\nrun (o0s[0]:bv[8] = {#x05}:bv[8]) && G([t > 0] -> o0s[t]:bv[8] = o0s[t-1]:bv[8] + i1[t]:bv[8]).\\n3\\n0\\nq\\nq\\n"
 	TIMEOUT 120)
 
 # --- bv widening flags -------------------------------------------------------
@@ -411,13 +488,18 @@ add_repl_test(cli-bv_max_width_flag
 add_repl_test(cli-bv_widening_flag_changes_semantics
 	"sat {16}:bv[8] * {16}:bv[8] = {0}:bv[8]" "%1.*: F" NO_TRACE
 	FLAGS --bv-widening)
-# A cap too small for the formula is undecidable: the entry point reports
-# the error and answers with no verdict at all. The error IS the expected
-# output, so no FAIL regex.
-# The cap/width numbers now travel as report attrs (limit=.. width=..)
-# instead of being spliced into the sentence (bv_widening.tmpl.h).
-add_repl_test(cli-bv_max_width_cap_exceeded
-	"sat o:bv[8] = x * y" "required width exceeds bv-max-width" NO_FAIL_REGEX NO_TRACE
+# A width past the widest bitvector type is undecidable: the entry point
+# reports the error and answers with no verdict at all. The error IS the
+# expected output, so no FAIL regex. The cap/width numbers travel as report
+# attrs (limit=.. width=..) instead of being spliced into the sentence
+# (bv_widening.tmpl.h).
+add_repl_test(cli-bv_widening_past_the_widest_type
+	"sat o:bv[40000] = x * y" "required width exceeds the widest bitvector type" NO_FAIL_REGEX NO_TRACE
+	FLAGS --bv-widening)
+# bv-max-width is retired: 12, which refused the width 16 of this product,
+# changes nothing.
+add_repl_test(cli-bv_max_width_flag_has_no_effect
+	"sat o:bv[8] = x * y" ": T" FAIL_REGEX "exceeds" NO_TRACE
 	FLAGS --bv-widening --bv-max-width 12)
 # Spec-file mode gets the flags too (they are applied before the file
 # runs): a one-step run of the guard-free saturating add stores 200, not 44.
@@ -429,16 +511,46 @@ add_multiline_repl_test(cli-bv_widening_spec_file_mode
 # With multi-character names `xy` is one variable, so a printed conjunction
 # must keep its `&` to read back as the same formula.
 add_repl_test(cli-no_charvar_prints_conjunction
-	"normalize (ab:sbf & c_:sbf) = 0:sbf." "(ab&c_|c_&ab) = 0"
+	"normalize (ab:sbf & c_:sbf) = 0:sbf." "(ab:sbf&c_|c_:sbf&ab) = 0"
 	FLAGS --charvar=false --color=false -S error NO_TRACE
 	FAIL_REGEX "Error|abc_|c_ab")
 
-# make_cli drops ASCII 22 (Ctrl-V) from a line: "&\026&" reads as "&&"
-add_multiline_repl_test(cli-ctrl_v_is_dropped "%1[^:]*: F"
-	NO_FAIL_REGEX STDIN "sat x = 0 &\\026& x != 0\\nq\\n")
-# --ltl-guard-max-cubes lands in the global `get ltl-guard-max-cubes` reads
-add_repl_test(cli-ltl_guard_max_cubes_flag "get ltl-guard-max-cubes"
-	"ltl-guard-max-cubes: *3" FLAGS --ltl-guard-max-cubes 3)
+# A byte no rule takes is reported where it is, written \xNN, never
+# dropped: ASCII 22 (Ctrl-V) was deleted even inside a word, so `s<22>at T`
+# ran `sat T`.
+add_multiline_repl_test(cli-ctrl_v_is_reported
+	"Unexpected '\\\\x16' at 1:12 \\(12\\): sat x = 0 &\\\\x16"
+	FAIL_REGEX "%1[^:]*: F" STDIN "sat x = 0 &\\026& x != 0\\nq\\n"
+	TIMEOUT 60)
+add_multiline_repl_test(cli-ctrl_v_inside_a_word_is_reported
+	"Unexpected '\\\\x16' at 1:2 \\(2\\): s\\\\x16"
+	FAIL_REGEX "%1[^:]*: T" STDIN "s\\026at T\\nq\\n" TIMEOUT 60)
+# A character outside ASCII is quoted whole in a parse error and its excerpt
+# (the parser quotes the first byte of `é` alone, invalid UTF-8), and a byte
+# that starts no character is written as \xNN. The cases need their exact
+# bytes, which PowerShell does not pipe, so they run where bash pipes them.
+if(NOT CMAKE_HOST_WIN32)
+	add_multiline_repl_test(cli-parse_error_quotes_whole_characters
+		"Unexpected 'é' at 1:1 \\(1\\): é"
+		NO_FAIL_REGEX STDIN "\\303\\251\\nq\\n" TIMEOUT 60)
+	add_multiline_repl_test(cli-parse_error_writes_a_broken_byte
+		"Unexpected '\\\\xc3' at 1:1 \\(1\\): \\\\xc3"
+		NO_FAIL_REGEX STDIN "\\303x\\nq\\n" TIMEOUT 60)
+	add_multiline_repl_test(cli-parse_error_quotes_a_three_byte_character
+		"Unexpected '—' at 1:7 \\(7\\): sat T —"
+		NO_FAIL_REGEX STDIN "sat T \\342\\200\\224\\nq\\n" TIMEOUT 60)
+endif()
+# ltl-guard-max-cubes is gone (a HOA label is read into all its cubes): its
+# flag and the short form -U are unknown, and tau ends with exit status 1
+# before any command runs.
+add_raw_repl_test(cli-ltl_guard_max_cubes_flag_is_unknown
+	"out=$(${TAU_RUN} --ltl-guard-max-cubes 3 -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 [^\r\n]*Unknown option \\(name=--ltl-guard-max-cubes\\)"
+	FAIL_REGEX "exit=[02-9]|%[0-9]+: ")
+add_raw_repl_test(cli-ltl_guard_max_cubes_short_flag_is_unknown
+	"out=$(${TAU_RUN} -U 3 -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 [^\r\n]*Unknown option \\(name=-U\\)"
+	FAIL_REGEX "exit=[02-9]|%[0-9]+: ")
 # a spec file that does not parse is reported and the run ends
 add_raw_repl_test(cli-spec_file_parse_error
 	"printf 'o1[t] = = 1.\\n' > cli_bad_spec_fixture.tau && ${TAU_RUN} cli_bad_spec_fixture.tau -q < /dev/null; r=$?; rm -f cli_bad_spec_fixture.tau; exit $r"
@@ -526,10 +638,56 @@ add_raw_repl_test(cli-evaluate_in_a_bundle_given_twice_is_refused
 add_raw_repl_test(cli-evaluate_after_double_dash_is_not_counted
 	"out=$(${TAU_RUN} -c false -e 'sat T' -- -e 'sat F' 2>&1); echo \"exit=$? $out\""
 	"exit=1 .*Unknown option \\(name=--\\)" FAIL_REGEX "may be given only once")
+# The -e options are counted only of a command line the options parser
+# accepted: a mistyped option is reported as what it is. `-license` reads
+# as a bundle ending in e, and was refused as a second -e.
+add_raw_repl_test(cli-evaluate_after_a_mistyped_option_reports_the_option
+	"out=$(${TAU_RUN} -c false -license on -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 .*Unknown option \\(name=-l" FAIL_REGEX "may be given only once")
 add_raw_repl_test(cli-evaluate_several_commands_in_one
 	"${TAU_RUN} -c false -e 'sat T. sat F'"
 	"%1: T.*%2: F")
+# -e reads no console value: a run that waits for one ends right after its
+# command, before the next command of the same -e. Under --error-quits the
+# second run does not write, and a `stop` after it does not hide the
+# missing value.
+add_raw_repl_test(cli-evaluate_waiting_run_ends_before_the_next_command
+	"${TAU_RUN} --error-quits -e 'run 1 step G(o[t]:sbf = i[t]:sbf). run 1 step G(o2[t]:sbf = 1).' < /dev/null 2>&1; echo rc=$?"
+	"the run waits for the value of a console input[^~]*value=i\\[0\\][^~]*rc=1\n"
+	FAIL_REGEX "o2\\[0\\] := |rc=0")
+add_raw_repl_test(cli-evaluate_waiting_run_not_hidden_by_stop
+	"${TAU_RUN} --error-quits -e 'run 1 step G(o[t]:sbf = i[t]:sbf). stop.' < /dev/null 2>&1; echo rc=$?"
+	"the run waits for the value of a console input[^~]*value=i\\[0\\][^~]*rc=1\n"
+	FAIL_REGEX "rc=0")
+# Values on standard output, diagnostics and timings on standard error, in
+# the REPL as in the file runner: a rejected console value and the timings
+# of a step leave standard output to the values.
+add_raw_repl_test(cli-run_retry_diagnostic_on_stderr
+	"printf 'run 1 step G(o[t]:bv[1] = i[t])\\n2\\n1\\n' | ${TAU_RUN} -X -b false 2>/dev/null"
+	"o\\[0\\] := 1" FAIL_REGEX "failed to parse|Failed to read step input")
+add_raw_repl_test(cli-run_retry_diagnostic_is_printed
+	"printf 'run 1 step G(o[t]:bv[1] = i[t])\\n2\\n1\\n' | ${TAU_RUN} -X -b false 2>&1 >/dev/null"
+	"failed to parse the input value for the stream" NO_FAIL_REGEX)
+add_raw_repl_test(cli-run_step_timings_on_stderr
+	"${TAU_RUN} -c false -b true -e 'run 1 step G(o[t]:sbf = 0)' 2>/dev/null"
+	"Execution step: 0[^~]*o\\[0\\] := 0" FAIL_REGEX "read_step_inputs")
+add_raw_repl_test(cli-run_step_timings_are_printed
+	"${TAU_RUN} -c false -b true -e 'run 1 step G(o[t]:sbf = 0)' 2>&1 >/dev/null"
+	"read_step_inputs" NO_FAIL_REGEX)
+# -e is the whole input: next to a spec file or a verb it is refused, not
+# dropped while the file runs or the verb works.
+add_raw_repl_test(cli-evaluate_with_a_spec_file_is_refused
+	"d=$(mktemp -d) && printf 'G (o1[t] = 0).\\n' > $d/s.tau && out=$(${TAU_RUN} -e 'sat F' $d/s.tau 2>&1 </dev/null); echo \"exit=$? $out\"; rm -rf $d"
+	"exit=1 .*-e/--evaluate takes the whole input and cannot be combined" NO_FAIL_REGEX)
+add_raw_repl_test(cli-evaluate_with_a_verb_is_refused
+	"d=$(mktemp -d) && printf 'G (o1[t] = 0).\\n' > $d/s.tau && out=$(${TAU_RUN} -e 'sat T' gen $d/s.tau -o $d/out 2>&1 </dev/null); echo \"exit=$? $out\"; test ! -e $d/out || echo generated; rm -rf $d"
+	"exit=1 .*-e/--evaluate takes the whole input and cannot be combined" FAIL_REGEX "generated")
+# an empty -e is an empty input: it evaluates nothing and does not start the
+# REPL (the stdin would be read as its lines)
+add_raw_repl_test(cli-evaluate_empty_is_no_repl
+	"out=$(echo 'sat F' | ${TAU_RUN} -e '' 2>&1); echo \"exit=$? out=[$out]\""
+	"exit=0 out=\\[\\]" NO_FAIL_REGEX)
 # The console keeps the indentation it was asked for.
 add_repl_test(cli-indenting_shows_on_the_console
-	"run 1 step o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau"
+	"run 1 step G (o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau)"
 	"o1\\[0\\] := always [(][\r\n]" FLAGS --indenting true)

@@ -231,10 +231,18 @@ bool moves_witness_out_of_context(tref var, tref term, tref scope) {
 	// The operators by how far from the place of the quantifier they read
 	// their operand: 1 at other steps of the path (G, F, U, R, W, S, T),
 	// 2 on other paths (A, E), 3 in another game (the semantic negation).
+	// A predicate call counts as a temporal operator: its body is not in
+	// the scope (a known one is expanded before these passes), and a later
+	// definition may put var under one: with `k(y) := G(o1[t] = y)`,
+	// `k(x)` reads x at every step from the current one on. A function
+	// call does not: a function body is a term, read at the step of the
+	// call. (A later predicate body could also hold `A`, `E` or `-` of the
+	// CTL* fragment; that is not covered here.)
 	auto reads_at = [](tref n) {
 		const tau& t = tau::get(n);
 		if (t.is(tau::wff_semantic_neg)) return 3;
 		if (t.is(tau::wff_A) || t.is(tau::wff_E)) return 2;
+		if (t.is(tau::wff_ref)) return 1;
 		return is_temporal_quantifier<node>(n) ? 1 : 0;
 	};
 	// The first of these the term must stay out of, by what it holds: a
@@ -294,7 +302,7 @@ bool is_point_term(size_t ba_type, tref term) {
 			return tau_constant_is_value(x);
 		else return pack_dense_order_compare<node>(ba_type, term, term)
 			== 0;
-	}, t[0].get_ba_constant());
+	}, *t[0].get_ba_constant_shared());
 }
 
 /** @internal @copydoc order_is_total @endinternal */
@@ -356,9 +364,7 @@ bool is_cli_cmd(tref n) {
 		tau::inst_cmd,
 		tau::dnf_cmd,
 		tau::cnf_cmd,
-	// Commented out because they are not implemented yet
-	//	tau::anf_cmd,
-	//	tau::pnf_cmd,
+		tau::pnf_cmd,
 		tau::nnf_cmd,
 		tau::mnf_cmd,
 		tau::onf_cmd,

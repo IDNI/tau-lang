@@ -43,6 +43,64 @@ add_repl_test(ltl_features-forward_reference_constrains_step_one_unsat
 add_repl_test(ltl_features-forward_reference_keeps_other_always_at_step_zero_unsat
 	"sat (G(o1[t+1]:bv[1] = 1)) && (G(o2[t]:bv[1] = 1)) && (F(o2[t]:bv[1] = 0 && [t = 0]))"
 	": F")
+# An always statement under `||`, `!` or `->` joins the always clauses in a
+# clause of the disjunctive normal form, where they share one start. A
+# forward reference in it moves them all together: delayed alone, it read
+# one step back, and `G(o1[t] = 0)` started at step 1 with it.
+add_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_unrealizable
+	"realizable (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+add_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_compositional
+	"set ltl-compositional on. realizable (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+add_multiline_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_run
+	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1"
+	STDIN "run 2 steps (G(o1[t]:bv[1] = 1)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))).\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|unsat|Error")
+# the controls: the statements of the disjunction keep their own start, so
+# step 0 is free for o2 and o3, and step 1 is not
+add_repl_test(ltl_features-forward_reference_under_or_leaves_step_zero_free_sat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o2[0]:bv[1] = 0) && (o3[0]:bv[1] = 0)"
+	"%[0-9]+: T" FAIL_REGEX "%[0-9]+: F|Error")
+add_repl_test(ltl_features-forward_reference_under_or_constrains_step_one_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o2[1]:bv[1] = 0) && (o3[1]:bv[1] = 0)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+# the forward reference in an always clause, the disjunction reading `t`
+add_repl_test(ltl_features-forward_reference_beside_or_keeps_it_at_step_zero_unsat
+	"sat (G(o1[t+1]:bv[1] = 0)) && ((G(o2[t]:bv[1] = 1)) || (G(o3[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0) && (o3[0]:bv[1] = 0)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+# `!F` and the right side of `->` are always statements, `<->` reads both
+# sides both ways
+add_repl_test(ltl_features-forward_reference_under_negation_keeps_always_at_step_zero_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && !(F(o2[t+1]:bv[1] = 0) && F(o3[t+1]:bv[1] = 0)) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_under_implication_keeps_always_at_step_zero_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && (F(o2[t+1]:bv[1] = 0) -> G(o3[t+1]:bv[1] = 1)) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_under_equivalence_keeps_always_at_step_zero_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) <-> (G(o3[t]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+# beside a sometimes statement, two levels down, and two steps ahead
+add_repl_test(ltl_features-forward_reference_under_or_beside_sometimes_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || (F(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_under_nested_or_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+1]:bv[1] = 1)) || ((G(o3[t+1]:bv[1] = 1)) && ((G(o4[t+2]:bv[1] = 1)) || (G(o5[t]:bv[1] = 1))))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_two_steps_under_or_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((G(o2[t+2]:bv[1] = 1)) || (G(o3[t+1]:bv[1] = 1))) && (o1[1]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
+# with an input: o1 copies i1 at step 0 too, so the program cannot fix o1[0]
+add_repl_test(ltl_features-forward_reference_under_or_keeps_always_at_step_zero_input
+	"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && ((G(o2[t+1]:bv[1] = i1[t]:bv[1])) || (G(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+# a sometimes statement is a clause of its own and is delayed alone
+add_repl_test(ltl_features-forward_reference_under_or_of_sometimes_unsat
+	"sat (G(o1[t]:bv[1] = 0)) && ((F(o2[t+1]:bv[1] = 1)) || (F(o3[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 1)"
+	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|Error")
 # a time constraint moves with its clause
 add_repl_test(ltl_features-forward_reference_time_constraint_unsat
 	"sat (G([t >= 2] -> o1[t+1]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0 && [t = 3]))"
@@ -83,9 +141,11 @@ add_repl_test(ltl_features-forward_reference_beside_unread_sometimes_unrealizabl
 add_repl_test(ltl_features-forward_reference_beside_unread_sometimes_valid_negation
 	"valid !((F [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0)))"
 	": T" FAIL_REGEX "%[0-9]+: F|Error")
-# run plays the negation; the clause it plays writes no output
+# run plays the negation; the clause it plays constrains no output, and o1,
+# which the user wrote, is an output of the run that its clause leaves free:
+# it takes 0 at every step (run_written_output)
 add_multiline_repl_test(ltl_features-forward_reference_beside_unread_sometimes_negation_run
-	"Execution step: 2[\r\n]+currently no output is specified"
+	"Execution step: 0[\r\n]+o1\\[0\\] := 0[\r\n].*Execution step: 2[\r\n]+o1\\[2\\] := 0[\r\n]"
 	STDIN "run 3 steps !((F [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|not executable|Error")
 add_repl_test(ltl_features-forward_reference_always_beside_unread_sometimes_unsat
@@ -199,6 +259,92 @@ add_repl_test(ltl_features-forward_reference_with_since_defined_finite
 	"g() := G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1)). set ltl-semantics infinite. sat g() && (o2[0]:bv[1] = 0)"
 	": F" FAIL_REGEX "not supported|: T|UNKNOWN|rror"
 	ENV TAU_LTL_SEMANTICS=finite)
+# A specification read whole, such as a file run by `tau <file>`, whose
+# definition reads ahead reads each formula with its calls expanded, as a
+# command does: the clause and the definition it calls move together.
+# A function whose body reads ahead is delayed with the clause that calls
+# it: o1 copies the input of the step before, as the same formula written
+# without the function does (the call was read as if it read o1[t]).
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_function_definition
+	"d=$(mktemp -d) && printf 'f(x) := o1[t+1]:bv[1] & x.\\nalways (f({1}:bv[1]) = i1[t]:bv[1]).\\n' > $d/s.tau && out=$(printf '1\\n0\\n1\\n1\\n0\\n' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=0 .*o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 1"
+	FAIL_REGEX "not supported|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs)
+# So is a predicate whose body reads ahead without a temporal operator: the
+# clause that calls it is delayed with it (the body was delayed alone, so
+# the call read o1 at the current step).
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_predicate_definition
+	"d=$(mktemp -d) && printf 'q(x) := o1[t+1]:bv[1] = x.\\nalways (q(i1[t]:bv[1]) || o2[t]:bv[1] = 1) && always (o2[t]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '1\\n0\\n1\\n1\\n0\\n' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=0 .*o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 1"
+	FAIL_REGEX "not supported|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs)
+# A forward-reading definition called inside a since or a trigger makes,
+# expanded, a clause with since or trigger beside a forward reference. It is
+# delayed with the always part it joins, as the formula written in place is,
+# so `always o1[t] = 0` keeps step 0 and meets `o1[0] = 1`: unsat, never
+# run with o1[0] := 1, nor refused.
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_definition_called_in_since
+	"d=$(mktemp -d) && printf 'q(x) := o2[t+1]:bv[1] = x.\\n(always o1[t]:bv[1] = 0) && (q({1}:bv[1]) S (o3[t]:bv[1] = 1)) && (o1[0]:bv[1] = 1).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=1 .*(unsat|nrealizable)"
+	FAIL_REGEX "o1\\[0\\] := |not supported|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_definition_called_in_trigger
+	"d=$(mktemp -d) && printf 'q(x) := o2[t+1]:bv[1] = x.\\n(always o1[t]:bv[1] = 0) && (q({1}:bv[1]) T (o3[t]:bv[1] = 1)) && (o1[0]:bv[1] = 1).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=1 .*(unsat|nrealizable)"
+	FAIL_REGEX "o1\\[0\\] := |not supported|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+# Without the clash the same specification runs: o1 stays 0 from step 0.
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_definition_called_in_since_runs
+	"d=$(mktemp -d) && printf 'q(x) := o2[t+1]:bv[1] = x.\\n(always o1[t]:bv[1] = 0) && (q({1}:bv[1]) S (o3[t]:bv[1] = 1)).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=0 .*o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|not supported|unsat|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+# A definition that reads ahead under since, called in an always statement
+# beside another one, is read with the whole always part, as written in
+# place: sat, and unsat once step 0 of the other statement is contradicted.
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_definition_beside_always
+	"d=$(mktemp -d) && printf 'p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\n(always o2[t]:bv[1] = 0) && (always p({1}:bv[1])).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=0 .*o2\\[0\\] := 0"
+	FAIL_REGEX "not supported|unsat|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_definition_beside_always_unsat
+	"d=$(mktemp -d) && printf 'p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\n(always o2[t]:bv[1] = 0) && (always p({1}:bv[1])) && (o2[0]:bv[1] = 1).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=1 .*(unsat|nrealizable)"
+	FAIL_REGEX "o2\\[0\\] := |not supported|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+# The same definition called in a formula without a future operator (the read
+# back is under `historically`: a bare o2[t-1] is refused as too open): the
+# since it brings in asks o3[0] = 1, as every statement starts at step 0:
+# unsat by the rule, whatever o2[t-1] reads at step 0. A call of a body that
+# reads a stream at a relative step beside a read back is refused for now.
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_definition_bare_past_unsat
+	"d=$(mktemp -d) && printf 'q(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\n(historically o2[t-1]:bv[1] = 0) && q({1}:bv[1]) && (o3[0]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=[1-9][0-9]* .*(unsat|nrealizable|not supported)"
+	FAIL_REGEX "o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+# The future operator comes in by a call too: expanded, the formula has one,
+# and every statement starts at step 0, where the since asks o3[0] = 1: unsat
+# by the rule, whatever the always statement o2[t-1] reads at step 0 (before,
+# the always part started at step 1 with o2[t-1], where o3[1] = 1 witnessed
+# the since; the read back is written under `always` as a bare one is refused
+# as too open). Refused for now, as above; never sat.
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_since_and_future_definitions
+	"d=$(mktemp -d) && printf 'p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1).\\nr(x) := sometimes (o4[t]:bv[1] = x).\\n(always o2[t-1]:bv[1] = 0) && p({1}:bv[1]) && r({1}:bv[1]) && (o3[0]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=[1-9][0-9]* .*(unsat|nrealizable|not supported)"
+	FAIL_REGEX "o3\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+# A definition that does not read ahead, whose F is the only future operator,
+# called beside a since that reads ahead: expanded, the call is the
+# `sometimes` it brings in, not `always sometimes`. o5 records that o4 was
+# 1, and o4 is 1 only while o5 was 0, so o4 is 1 at most once. Every
+# statement starts at step 0, where o5[t-1] reads a missing sample, once as
+# o5[t-1] = 0 and once as o5[t-1] = 1: with the first false and the second
+# true there, o5 is 1 from step 0 on and o4 is never 1, so the rule decides
+# nothing here, and the formula is refused (before, the conjuncts, then bare,
+# started at step 1, and the formula was sat; now they are written under
+# `always`, as a bare one is refused as too open).
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_future_definition_beside_since
+	"d=$(mktemp -d) && printf 'r(x) := sometimes (o4[t]:bv[1] = x).\\n((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && r({1}:bv[1]) && (always (o4[t]:bv[1] = 1 -> o5[t-1]:bv[1] = 0)) && (always (o5[t-1]:bv[1] = 1 -> o5[t]:bv[1] = 1)) && (always (o4[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=[1-9][0-9]* .*not supported"
+	FAIL_REGEX "o4\\[0\\] := |unsat|nrealizable|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs TIMEOUT 120)
+# A definition whose body reads ahead in one conjunct and has a since in
+# another, called in the one always statement of the formula, is read as the
+# formula written in place: o1 copies the input of the step before.
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_definition_with_since_apart
+	"d=$(mktemp -d) && printf 'q(x) := (o1[t+1]:bv[1] = x) && ((o3[t]:bv[1] = 0) S (o2[t]:bv[1] = 0)).\\nalways q(i1[t]:bv[1]).\\n' > $d/s.tau && out=$(printf '1\\n0\\n1\\n1\\n0\\n' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=0 .*o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 1"
+	FAIL_REGEX "not supported|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs)
 add_repl_test(ltl_features-forward_reference_with_since_infinite_same_line
 	"set ltl-semantics infinite. sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
 	": F" FAIL_REGEX "not supported|: T|UNKNOWN|rror"
@@ -247,22 +393,64 @@ add_repl_test(ltl_features-forward_reference_bare_since_sat
 add_repl_test(ltl_features-forward_reference_bare_since_unsat
 	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (o2[1]:bv[1] = 0)"
 	": F" FAIL_REGEX "forward reference|UNKNOWN")
-# A formula without a future operator holds at every step, and a conjunct
-# of it with since or trigger is a clause of its own, which starts at its
-# own lookback: delayed, the since starts at step 1 also beside a conjunct
-# that reads o3 at t, and it still holds at every later step.
+# The current-step conjunct has its own explicit scope.
 add_repl_test(ltl_features-forward_reference_bare_since_beside_now_sat
-	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (o3[t]:bv[1] = 1)"
-	": T" FAIL_REGEX ": F|forward reference|UNKNOWN|rror")
+	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && G (o3[t]:bv[1] = 1)"
+	"%1: T" FAIL_REGEX "%1: F|forward reference|UNKNOWN|rror")
 add_repl_test(ltl_features-forward_reference_bare_since_beside_now_unsat
-	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (o3[t]:bv[1] = 1) && (o2[1]:bv[1] = 0)"
-	": F" FAIL_REGEX ": T|forward reference|UNKNOWN|rror")
+	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && G (o3[t]:bv[1] = 1) && (o2[1]:bv[1] = 0)"
+	"%1: F" FAIL_REGEX "%1: T|forward reference|UNKNOWN|rror")
 add_repl_test(ltl_features-forward_reference_bare_since_every_step
 	"sat ((o1[t+1]:bv[1] = 0) S (o2[t+1]:bv[1] = 1)) && (o1[2]:bv[1] = 1) && (o2[2]:bv[1] = 0)"
 	": F" FAIL_REGEX ": T|forward reference|UNKNOWN|rror")
+# Every always statement joins the always part, also one with since or a
+# future operator in its body: the delay moves them together, so
+# `always o2[t] = 0` keeps step 0 (a statement delayed alone moved the start
+# of the always part to step 1, and o2[0] = 1 was sat).
+add_repl_test(ltl_features-forward_reference_always_since_keeps_always_part_start
+	"sat (always o2[t]:bv[1] = 0) && (always ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1))) && (o2[0]:bv[1] = 1)"
+	"%1: F" FAIL_REGEX "%1: T|not supported|UNKNOWN|rror" REQUIRES ltlsynt TIMEOUT 60)
+add_repl_test(ltl_features-forward_reference_always_since_beside_always_sat
+	"sat (always o2[t]:bv[1] = 0) && (always ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)))"
+	"%1: T" FAIL_REGEX "%1: F|not supported|UNKNOWN|rror" REQUIRES ltlsynt TIMEOUT 60)
+add_repl_test(ltl_features-forward_reference_always_sometimes_keeps_always_part_start
+	"sat (always o2[t]:bv[1] = 0) && (always (F o1[t+1]:bv[1] = 1)) && (o2[0]:bv[1] = 1)"
+	"%1: F" FAIL_REGEX "%1: T|not supported|UNKNOWN|rror" REQUIRES ltlsynt TIMEOUT 60)
+# Every statement starts at step 0, where the since asks o3[0] = 1: F by the
+# rule, whatever o2[t-1] reads at step 0 (before, with the other conjuncts
+# the since started at their deepest lookback, step 1, and was sat). The read
+# back is under `historically`, a bare one being refused as too open. A read
+# back beside since is refused for now; never T.
+add_repl_test(ltl_features-forward_reference_bare_since_keeps_own_start
+	"sat (historically o2[t-1]:bv[1] = 0) && ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0)"
+	"not supported|: F(\r|\n|$)" FAIL_REGEX ": T|UNKNOWN|Assertion|Segmentation fault" TIMEOUT 60)
+add_repl_test(ltl_features-forward_reference_bare_since_keeps_own_start_unshifted
+	"sat (historically o2[t-1]:bv[1] = 0) && ((o1[t]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0)"
+	"not supported|: F(\r|\n|$)" FAIL_REGEX ": T|UNKNOWN|Assertion|Segmentation fault" TIMEOUT 60)
+# With a future operator the since conjunct is an `always` statement, and
+# every statement starts at step 0, where it asks o3[0] = 1: F by the rule,
+# whatever the always statement o2[t-1] reads at step 0 (written under
+# `always`: a bare one is refused as too open), in place and with the since
+# and the future operator brought in by definitions (before, the always part
+# started at step 1 with o2[t-1], where o3[1] = 1 witnessed the since). A
+# since beside a read back, and a call of a body that reads a stream at a
+# relative step, are refused for now; never T.
+add_repl_test(ltl_features-forward_reference_since_beside_future_in_place
+	"sat (always o2[t-1]:bv[1] = 0) && ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (sometimes o4[t]:bv[1] = 1) && (o3[0]:bv[1] = 0)"
+	"not supported|%1: F(\r|\n|$)" FAIL_REGEX "%1: T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
+add_repl_test(ltl_features-forward_reference_since_beside_future_defined
+	"p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1). r(x) := sometimes (o4[t]:bv[1] = x). sat (always o2[t-1]:bv[1] = 0) && p({1}:bv[1]) && r({1}:bv[1]) && (o3[0]:bv[1] = 0)"
+	"not supported|: F(\r|\n|$)" FAIL_REGEX ": T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
+# o4 is 1 at most once (o5 records it): sometimes, not always sometimes.
+# Written in place it reads o5[t-1] at step 0 as in the spec file above: the
+# rule decides nothing, refused (before, sat from step 1; the conjuncts that
+# were bare are written under `always`, as a bare one is refused as too open).
+add_repl_test(ltl_features-forward_reference_sometimes_once_beside_since
+	"sat ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (sometimes o4[t]:bv[1] = 1) && (always (o4[t]:bv[1] = 1 -> o5[t-1]:bv[1] = 0)) && (always (o5[t-1]:bv[1] = 1 -> o5[t]:bv[1] = 1)) && (always (o4[t]:bv[1] = 1 -> o5[t]:bv[1] = 1))"
+	"not supported" FAIL_REGEX "%1: [TF]|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
 # over finite traces the refusal names that conjunct as written
 add_repl_test(ltl_features-forward_reference_bare_since_beside_now_finite
-	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (o3[t]:bv[1] = 1)"
+	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && G (o3[t]:bv[1] = 1)"
 	"not supported over finite traces [(]value=o1\\[t\\+1\\]:bv\\[1\\] = 1 S o2\\[t\\+1\\]:bv\\[1\\] = 1[)]"
 	FAIL_REGEX "%[0-9]+: [TF]|value=always"
 	ENV TAU_LTL_SEMANTICS=finite)
@@ -272,20 +460,41 @@ add_repl_test(ltl_features-forward_reference_bare_since_beside_now_finite
 add_repl_test(ltl_features-unrealizable_core
 	"unrealizable_core (G(o2[t]:bv[1] = 1)) && (G(o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1))"
 	"o1\\[t\\]:bv\\[1\\] = 1 -> i1\\[t\\]:bv\\[1\\] = 0.*\n.*F o1" FAIL_REGEX "o2\\[t\\]" REQUIRES ltlsynt)
-# Every conjunct of the always part keeps its start at the always part's
-# deepest lookback (o2[t-1]), so o1[t] = 1 never meets o1[0] = 0.
+# Every statement starts at step 0 (README "Lookback initialization"), so
+# these specifications read ahead where they once read back: the always
+# statements start at step 0 and their t+1 reads cover steps 1 onward, as
+# the always part of the old spelling with o2[t-1] did from step 1. Every subset the core checks
+# keeps that start, so o1[t+1] = 1 never meets o1[0] = 0, while
+# o3[t+1] = 1 meets o3[1] = 0. The spelling with o2[t-1] reads before step
+# 0 and is refused (temporal_commands-unrealizable_core_read_before_step_0).
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start
-	"unrealizable_core (always (o2[t-1]:bv[1] = 0 && o3[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
+	"unrealizable_core (always (o2[t]:bv[1] = 0 && o3[t+1]:bv[1] = 1 && o1[t+1]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
 	"always o3\\[t\\]:bv\\[1\\] = 1\n.*o3\\[1\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[")
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_across_statements
-	"unrealizable_core (always (o2[t-1]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
+	"unrealizable_core (always (o2[t]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t+1]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
 	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[")
-# a lookback under sometimes starts the always part too
+# A lookback under always sometimes starts nothing: such a statement
+# depends on no finitely many steps, and every statement starts at step 0,
+# so always o1[t] = 1 meets o1[0] = 0 as o3[0] = 1 meets o3[0] = 0. Either
+# pair is a core, and always o1[t] = 1 enters one as its instance at
+# step 0.
 add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_of_temporal_body
 	"unrealizable_core (always (sometimes o2[t-2]:bv[1] = 0)) && (o3[0]:bv[1] = 1) && (o3[0]:bv[1] = 0) && (always (o1[t]:bv[1] = 1)) && (o1[0]:bv[1] = 0)"
-	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[" REQUIRES ltlsynt)
+	"o3\\[0\\]:bv\\[1\\] = 1\n.*o3\\[0\\]:bv\\[1\\] = 0|o1\\[0\\]:bv\\[1\\] = 1\n.*o1\\[0\\]:bv\\[1\\] = 0" REQUIRES ltlsynt)
+# an always conjunct with no stream at a relative step starts at step 0 like
+# every statement: `always [t >= 1]` fails there, so it is a core of its own
+# beside the two fixed positions (G F reads no step that matters, so it is
+# written without the read back, which the start at step 0 would rewrite)
+add_repl_test(ltl_features-unrealizable_core_keeps_always_part_start_of_time_guard
+	"unrealizable_core (G (F (o2[t] = 0))) && (o3[0] = 1) && (o3[0] = 0) && (G [t >= 1])"
+	"o3\\[0\\][^\n]* = 1\n.*o3\\[0\\][^\n]* = 0|always \\[t >= 1\\]" REQUIRES ltlsynt)
+# the control: `always [t >= 2]` fails at step 0, and is the whole core
+add_repl_test(ltl_features-unrealizable_core_time_guard_past_always_part_start
+	"unrealizable_core (G (F (o2[t] = 0))) && (o3[0] = 1) && (G [t >= 2])"
+	"always \\[t >= 2\\]" REQUIRES ltlsynt)
+# as unrealizable_core_keeps_always_part_start
 add_repl_test(ltl_features-explain_keeps_always_part_start
-	"explain (always (o2[t-1]:bv[1] = 0 && o3[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
+	"explain (always (o2[t]:bv[1] = 0 && o3[t+1]:bv[1] = 1 && o1[t+1]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)"
 	"unrealizable core:\n  always o3\\[t\\]:bv\\[1\\] = 1\n.*o3\\[1\\]:bv\\[1\\] = 0" FAIL_REGEX "always o1\\[" REQUIRES ltlsynt)
 add_repl_test(ltl_features-unrealizable_core_of_realizable
 	"unrealizable_core (G(o1[t]:bv[1] = i1[t]:bv[1]))"
@@ -296,10 +505,41 @@ add_repl_test(ltl_features-explain
 add_repl_test(ltl_features-explain_realizable
 	"explain G(o1[t]:bv[1] = i1[t]:bv[1])" "realizable"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unrealizable|UNKNOWN" REQUIRES ltlsynt)
-# a core the safety pipeline decides has no counter-strategy of ltlsynt
-add_repl_test(ltl_features-explain_without_counter_strategy
-	"explain always o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0"
-	"no counter-strategy: ltlsynt did not decide the core" REQUIRES ltlsynt)
+# A core with no model loses for the system whatever the inputs: its
+# counter-strategy is any inputs, whichever route decides it, the data game
+# included when the core reads no input.
+add_repl_test(ltl_features-explain_unsatisfiable_core
+	"explain always (o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0)"
+	"unrealizable core:.*environment counter-strategy:\nany inputs: the specification is unsatisfiable"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no counter-strategy|UNKNOWN"
+	REQUIRES bv TIMEOUT 30)
+add_repl_test(ltl_features-explain_unsatisfiable_core_of_the_game
+	"explain F (G (o1[t]:bv[3] > o1[t-1]:bv[3]))"
+	"unrealizable core:.*environment counter-strategy:\nany inputs: the specification is unsatisfiable"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no counter-strategy|p[0-9]+ := |UNKNOWN"
+	REQUIRES ltlsynt bv TIMEOUT 60)
+# A core the data game decides over an input has no counter-strategy: the
+# game builds the system's strategy only, and the one ltlsynt gave for the
+# abstraction before it is no strategy on the data. The safety pipeline's
+# fixpoints build none either. Each says so. A counter-strategy shown is a
+# line of its own; the report key "no environment counter-strategy:" is not.
+add_repl_test(ltl_features-explain_data_game_core
+	"explain G (F (o1[t]:bv[3] > i1[t]:bv[3]))"
+	"unrealizable core:.*no counter-strategy: the verdict rests on the data game"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\nenvironment counter-strategy:|UNKNOWN"
+	REQUIRES ltlsynt bv TIMEOUT 60)
+add_repl_test(ltl_features-explain_safety_core
+	"explain G (o1[t]:bv[3] > i1[t]:bv[3])"
+	"unrealizable core:.*no counter-strategy: the verdict rests on the Tau fixpoints"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\nenvironment counter-strategy:|UNKNOWN"
+	REQUIRES bv TIMEOUT 60)
+# Tau sat reads inputs universally, so its F on a spec over an input is no
+# unsatisfiability: i1 = 0 defeats the system, i1 = 1 does not
+add_repl_test(ltl_features-explain_safety_core_not_unsatisfiable
+	"explain always (o1[t]:bv[3] < i1[t]:bv[3])"
+	"unrealizable core:.*no counter-strategy: the verdict rests on the Tau fixpoints"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\nenvironment counter-strategy:|UNKNOWN"
+	REQUIRES bv TIMEOUT 60)
 
 # a bound that one decision's strategy exceeds keeps that verdict, and the
 # next one's
@@ -340,14 +580,13 @@ add_repl_test(ltl_features-self_check_prints_no_step_line
 add_repl_test(ltl_features-self_check_off
 	"set ltl-self-check-steps 0. realizable (o1[t]:bv[1] = 0) U (o1[t]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
-# The check holds its trees and cannot sweep them: a run that reaches the
-# soft mark of the tree node budget (here 1 % of 10000 nodes) meets the
-# user's memory limit, whose error is the answer, neither a verdict nor a
-# contradiction.
-add_repl_test(ltl_features-self_check_meets_the_soft_node_mark
-	"set tref-budget 10000. set tref-budget-soft 1. realizable G(o1[t]:bv[1] = i1[t]:bv[1]) && F(o2[t]:bv[1] = 1)"
-	"the self-check reached the soft mark of the tree node budget \\(--tref-budget-soft\\) at step [0-9]+, where it cannot sweep"
-	FAIL_REGEX "%1: [TF]|contradicts itself|Aborted|core dumped" REQUIRES ltlsynt)
+# The check holds its trees and cannot sweep them, so the store only grows
+# while it runs; it counts under the memory limit of the command, as any
+# memory. Under a limit the check stays within, it runs on to its verdict.
+add_repl_test(ltl_features-self_check_runs_under_a_memory_limit
+	"set memory-limit 4096. realizable G(o1[t]:bv[1] = i1[t]:bv[1]) && F(o2[t]:bv[1] = 1)"
+	"%1: T" FAIL_REGEX "self-check stopped|contradicts itself|memory limit reached|Aborted|core dumped"
+	REQUIRES ltlsynt TIMEOUT 60)
 
 # Assume-guarantee: the README's arbiter and response specifications are
 # realizable with their assumptions and unrealizable without them
@@ -364,16 +603,36 @@ add_repl_test(ltl_features-assume_guarantee_response_realizable
 # The arbiter of five clients, each request served under the assumption that
 # each client lets go infinitely often. One proposition stands for both
 # values of each bv[1] stream, so ltlsynt sees five inputs and five outputs
-# and the verdict takes seconds, well within the timeout.
+# and the verdict takes seconds, well within the timeout. Its strategy has
+# about 145 states. Their one-hot encoding, a left fold of 10,440
+# exclusions, overflowed the stack after the verdict was printed; in binary
+# they take 8 state bits and the encoding fits the bounds that guard the
+# stack (ltl_executable_max_depth, ltl_executable_max_width), so the
+# self-check runs the program of the verdict and finds nothing: no warning
+# that it did not run or stopped, no finding, no crash.
+set(_tau_arbiter_self_check_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|self-check did not run|self-check stopped at step|contradicts itself|Segmentation fault|core dumped|Aborted")
 add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients
 	"realizable ((G(F(i1[t]:bv[1] = 0))) && (G(F(i2[t]:bv[1] = 0))) && (G(F(i3[t]:bv[1] = 0))) && (G(F(i4[t]:bv[1] = 0))) && (G(F(i5[t]:bv[1] = 0)))) -> ((G(!(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && !(o3[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !(o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1))) && (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))) && (G(i2[t]:bv[1] = 1 -> F(o2[t]:bv[1] = 1))) && (G(i3[t]:bv[1] = 1 -> F(o3[t]:bv[1] = 1))) && (G(i4[t]:bv[1] = 1 -> F(o4[t]:bv[1] = 1))) && (G(i5[t]:bv[1] = 1 -> F(o5[t]:bv[1] = 1))))"
-	": T" REQUIRES ltlsynt TIMEOUT 30)
+	": T" REQUIRES ltlsynt TIMEOUT 30
+	FAIL_REGEX "${_tau_arbiter_self_check_fail}")
 # The same arbiter with its exclusion written o_a = 0 || o_b = 0: over bv[1]
 # o_a = 0 is the negation of the grants' o_a = 1, and the hybrid split takes
-# it apart as it does !(o_a = 1 && o_b = 1). Kept whole, it took 86 s.
+# it apart as it does !(o_a = 1 && o_b = 1). Kept whole, it took 86 s. Its
+# self-check runs and finds nothing, as above.
 add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients_zero_spelling
 	"realizable ((G(F(i1[t]:bv[1] = 0))) && (G(F(i2[t]:bv[1] = 0))) && (G(F(i3[t]:bv[1] = 0))) && (G(F(i4[t]:bv[1] = 0))) && (G(F(i5[t]:bv[1] = 0)))) -> ((G((o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o5[t]:bv[1] = 0) && (o4[t]:bv[1] = 0 || o5[t]:bv[1] = 0))) && (G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))) && (G(i2[t]:bv[1] = 1 -> F(o2[t]:bv[1] = 1))) && (G(i3[t]:bv[1] = 1 -> F(o3[t]:bv[1] = 1))) && (G(i4[t]:bv[1] = 1 -> F(o4[t]:bv[1] = 1))) && (G(i5[t]:bv[1] = 1 -> F(o5[t]:bv[1] = 1))))"
-	": T" REQUIRES ltlsynt TIMEOUT 30)
+	": T" REQUIRES ltlsynt TIMEOUT 30
+	FAIL_REGEX "${_tau_arbiter_self_check_fail}")
+# Only the comparison another proposition holds leaves its subformula: of a
+# hundred one-bit streams one is a goal too, and the other 99 comparisons
+# stay one proposition. The goal o1 = 1 is the negation of o1 = 0 (the
+# comparisons of one bv[1] stream form one class), so it reads as !p1 and
+# there are two data subformulas. Split whole, the exclusion gave 52 data
+# subformulas and took seven times as long.
+add_repl_test(ltl_features-hybrid_takes_only_the_shared_comparison_out
+	"ltl G(o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0 || o3[t]:bv[1] = 0 || o4[t]:bv[1] = 0 || o5[t]:bv[1] = 0 || o6[t]:bv[1] = 0 || o7[t]:bv[1] = 0 || o8[t]:bv[1] = 0 || o9[t]:bv[1] = 0 || o10[t]:bv[1] = 0 || o11[t]:bv[1] = 0 || o12[t]:bv[1] = 0 || o13[t]:bv[1] = 0 || o14[t]:bv[1] = 0 || o15[t]:bv[1] = 0 || o16[t]:bv[1] = 0 || o17[t]:bv[1] = 0 || o18[t]:bv[1] = 0 || o19[t]:bv[1] = 0 || o20[t]:bv[1] = 0 || o21[t]:bv[1] = 0 || o22[t]:bv[1] = 0 || o23[t]:bv[1] = 0 || o24[t]:bv[1] = 0 || o25[t]:bv[1] = 0 || o26[t]:bv[1] = 0 || o27[t]:bv[1] = 0 || o28[t]:bv[1] = 0 || o29[t]:bv[1] = 0 || o30[t]:bv[1] = 0 || o31[t]:bv[1] = 0 || o32[t]:bv[1] = 0 || o33[t]:bv[1] = 0 || o34[t]:bv[1] = 0 || o35[t]:bv[1] = 0 || o36[t]:bv[1] = 0 || o37[t]:bv[1] = 0 || o38[t]:bv[1] = 0 || o39[t]:bv[1] = 0 || o40[t]:bv[1] = 0 || o41[t]:bv[1] = 0 || o42[t]:bv[1] = 0 || o43[t]:bv[1] = 0 || o44[t]:bv[1] = 0 || o45[t]:bv[1] = 0 || o46[t]:bv[1] = 0 || o47[t]:bv[1] = 0 || o48[t]:bv[1] = 0 || o49[t]:bv[1] = 0 || o50[t]:bv[1] = 0 || o51[t]:bv[1] = 0 || o52[t]:bv[1] = 0 || o53[t]:bv[1] = 0 || o54[t]:bv[1] = 0 || o55[t]:bv[1] = 0 || o56[t]:bv[1] = 0 || o57[t]:bv[1] = 0 || o58[t]:bv[1] = 0 || o59[t]:bv[1] = 0 || o60[t]:bv[1] = 0 || o61[t]:bv[1] = 0 || o62[t]:bv[1] = 0 || o63[t]:bv[1] = 0 || o64[t]:bv[1] = 0 || o65[t]:bv[1] = 0 || o66[t]:bv[1] = 0 || o67[t]:bv[1] = 0 || o68[t]:bv[1] = 0 || o69[t]:bv[1] = 0 || o70[t]:bv[1] = 0 || o71[t]:bv[1] = 0 || o72[t]:bv[1] = 0 || o73[t]:bv[1] = 0 || o74[t]:bv[1] = 0 || o75[t]:bv[1] = 0 || o76[t]:bv[1] = 0 || o77[t]:bv[1] = 0 || o78[t]:bv[1] = 0 || o79[t]:bv[1] = 0 || o80[t]:bv[1] = 0 || o81[t]:bv[1] = 0 || o82[t]:bv[1] = 0 || o83[t]:bv[1] = 0 || o84[t]:bv[1] = 0 || o85[t]:bv[1] = 0 || o86[t]:bv[1] = 0 || o87[t]:bv[1] = 0 || o88[t]:bv[1] = 0 || o89[t]:bv[1] = 0 || o90[t]:bv[1] = 0 || o91[t]:bv[1] = 0 || o92[t]:bv[1] = 0 || o93[t]:bv[1] = 0 || o94[t]:bv[1] = 0 || o95[t]:bv[1] = 0 || o96[t]:bv[1] = 0 || o97[t]:bv[1] = 0 || o98[t]:bv[1] = 0 || o99[t]:bv[1] = 0 || o100[t]:bv[1] = 0) && G(F(o1[t]:bv[1] = 1))"
+	"Data subformulas [(]2[)]:[^~]*REALIZABLE" FAIL_REGEX "UNREALIZABLE|UNKNOWN|Error"
+	FLAGS --bv-widening false REQUIRES ltlsynt TIMEOUT 60)
 
 # `x = 0`, `x != 1` and `x = 1` of one bv[1] stream form one class, which one
 # proposition stands for: the skeleton has one proposition per stream and
@@ -478,8 +737,9 @@ add_multiline_repl_test(ltl_features-qint-weak_until_run
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 
 # The time limit bounds the game tau solves as it bounds the ltlsynt child.
+# Every statement starts at step 0: the time constraint covers the read.
 add_repl_test(ltl_features-data_game_within_time_limit
-	"set time-limit 1. realizable F(o1[t-800]:bv[1] = 1)"
+	"set time-limit 1. realizable F([t > 799] && o1[t-800]:bv[1] = 1)"
 	"time limit reached" REQUIRES ltlsynt bv NO_FAIL_REGEX)
 
 # The run of the check also returns the uninterpreted constants a step

@@ -61,8 +61,24 @@ set_tests_properties("test_repl-print_roundtrip-reads_both_builds_alike"
 # print-types: every type that is not tau, as the round trip compares trees
 add_repl_test(print_roundtrip-print_types_on "x:bv[8]^y:bv[8]"
 	"%1: x:bv\\[8\\]\\^y:bv\\[8\\]" FLAGS --print-types true)
+# print-types off: a term printed whole still types its first free variable
+# that is not tau, as an atom does; `x^y` alone reads back over tau
 add_repl_test(print_roundtrip-print_types_off_by_default "x:bv[8]^y:bv[8]"
-	"%1: x\\^y")
+	"%1: x:bv\\[8\\]\\^y(\r|\n|$)" FAIL_REGEX "%1: x\\^y" REQUIRES bv)
+# the printed term, read alone in a fresh tau, has the type it had
+add_raw_repl_test(print_roundtrip-print_types_off_term_reads_back
+	"c=$(${TAU_RUN} -e 'x:bv[8]^y:bv[8]' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"whatis $c\" 2>&1"
+	"text=x:bv\\[8\\]\\^y[^~]*BA type: :bv\\[8\\]"
+	FAIL_REGEX "BA type: :tau|Error|Assertion|terminate called" TIMEOUT 120
+	REQUIRES bv)
+# controls: a term over tau needs no type, and a constant in the term
+# carries it
+add_repl_test(print_roundtrip-print_types_off_tau_term_untyped "x^y"
+	"%1: x\\^y(\r|\n|$)")
+add_repl_test(print_roundtrip-print_types_off_constant_types_the_term
+	"x:bv[8]^{1}:bv[8]"
+	"%1: (x\\^\\{ 1 \\}:bv\\[8\\]|\\{ 1 \\}:bv\\[8\\]\\^x)(\r|\n|$)"
+	REQUIRES bv)
 add_repl_test(print_roundtrip-print_types_set "set print-types on. x:bv[8]^y:bv[8]"
 	"%1: x:bv\\[8\\]\\^y:bv\\[8\\]")
 # a time variable takes no type in the text: cores printed o1[t:nat]

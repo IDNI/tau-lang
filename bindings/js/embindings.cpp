@@ -10,6 +10,7 @@
 #include <boost/log/core.hpp>
 
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -65,10 +66,14 @@ std::string js_get_last_error() {
 	return g_last_error;
 }
 
-solver_mode parse_solver_mode(const std::string& mode) {
+// The solver mode a word names: "general", "maximum" or "minimum". Nothing for
+// any other word, so a typo is reported and not read as a general solution,
+// which can differ from a maximum or minimum one.
+std::optional<solver_mode> parse_solver_mode(const std::string& mode) {
+	if (mode == "general") return solver_mode::general;
 	if (mode == "maximum") return solver_mode::maximum;
 	if (mode == "minimum") return solver_mode::minimum;
-	return solver_mode::general;
+	return std::nullopt;
 }
 
 // Sets the severity from one of the words of the CLI's -S. False, with the
@@ -155,8 +160,14 @@ val js_valid(const std::string& formula) {
 
 val js_solve(const std::string& formula, const std::string& mode) {
 	if (!begin_engine_call()) return val::null();
+	auto solver = parse_solver_mode(mode);
+	if (!solver.has_value()) {
+		g_last_error = "invalid solver mode '" + mode
+			+ "': expected general, maximum or minimum";
+		return val::null();
+	}
 	return engine_call(
-		[&] { return tau_api::solve(formula, parse_solver_mode(mode)); },
+		[&] { return tau_api::solve(formula, *solver); },
 		[](const std::map<std::string, std::string>& solution) {
 			val out = val::object();
 			for (auto& [var, value] : solution) out.set(var, value);
@@ -291,13 +302,8 @@ constexpr count_setter count_setters[] = {
 	{ "set_max_simplify_rounds", &tau_api::set_max_simplify_rounds,
 		&tau_api::get_max_simplify_rounds },
 	{ "set_gc_min_size", &tau_api::set_gc_min_size, &tau_api::get_gc_min_size },
-	{ "set_tref_budget", &tau_api::set_tref_budget, &tau_api::get_tref_budget },
-	{ "set_tref_budget_soft_percent", &tau_api::set_tref_budget_soft_percent,
-		&tau_api::get_tref_budget_soft_percent },
 	{ "set_spec_size_warn", &tau_api::set_spec_size_warn,
 		&tau_api::get_spec_size_warn },
-	{ "set_max_revision_alts", &tau_api::set_max_revision_alts,
-		&tau_api::get_max_revision_alts },
 	{ "set_revision_history_steps", &tau_api::set_revision_history_steps,
 		&tau_api::get_revision_history_steps },
 	{ "set_max_consistency_subsets", &tau_api::set_max_consistency_subsets,
@@ -305,8 +311,6 @@ constexpr count_setter count_setters[] = {
 	{ "set_cache_bound", &tau_api::set_cache_bound, &tau_api::get_cache_bound },
 	{ "set_max_cover_products", &tau_api::set_max_cover_products,
 		&tau_api::get_max_cover_products },
-	{ "set_max_constant_size", &tau_api::set_max_constant_size,
-		&tau_api::get_max_constant_size },
 	{ "set_ltl_max_refinement_rounds", &tau_api::set_ltl_max_refinement_rounds,
 		&tau_api::get_ltl_max_refinement_rounds },
 	{ "set_bf_dependence_max_nodes", &tau_api::set_bf_dependence_max_nodes,

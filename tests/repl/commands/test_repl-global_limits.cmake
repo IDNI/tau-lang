@@ -16,8 +16,12 @@ set(_values "x:bv[128] * y:bv[128] = ${_prime} && x:bv[128] > {1}:bv[128] && y:b
 set(_closed "ex x:bv[128] ex y:bv[128] (${_values})")
 set(_streams "o1[t]:bv[128] * o2[t]:bv[128] = ${_prime} && o1[t]:bv[128] > {1}:bv[128] && o2[t]:bv[128] > {1}:bv[128] && o1[t]:bv[128] < ${_half} && o2[t]:bv[128] < ${_half}")
 
-# Products of 16-bit values under an until, decided through synthesis
-set(_slow_bv "(((i1[t]:bv[16] = (o2[t-1]:bv[16] + o1[t]:bv[16])) && (o2[t]:bv[16] != i1[t]:bv[16])) U ((i1[t]:bv[16] = o2[t-1]:bv[16]) || ((o2[t]:bv[16] * o1[t]:bv[16]) < (o1[t]:bv[16] + o1[t]:bv[16]))))")
+# Products of 16-bit values under an until, decided through synthesis. The
+# until is written in forward form, its reads one step ahead: written with
+# o2[t-1], it starts at step 0, where the read before step 0 can decide it,
+# and is refused before the time limit is reached. Shifted, it is the until
+# with o2[t-1] started at step 1, as it was decided before.
+set(_slow_bv "(((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:bv[16] != i1[t+1]:bv[16])) U ((i1[t+1]:bv[16] = o2[t]:bv[16]) || ((o2[t+1]:bv[16] * o1[t+1]:bv[16]) < (o1[t+1]:bv[16] + o1[t+1]:bv[16]))))")
 
 # Each command family, under each limit: the answer names the limit, and is
 # never a verdict, an assignment, a step or UNKNOWN.
@@ -48,6 +52,47 @@ add_repl_test(global_limits-time_until
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60
 	FLAGS --time-limit 2 REQUIRES bv)
 
+# A fex or fall of a very wide body is one quantifier per bit of it, each over
+# a constant and a value of the body's width: quadratic in the width, with a
+# BDD that stays tiny, so neither its node budget nor its deadline saw the
+# work, and it ran on until the memory was gone. The limits of the command
+# stop it, in the building of the terms and on the bits. At 8 bits the same
+# question is answered as before.
+add_repl_test(global_limits-time_wide_fex
+	"sat (fex x:bv[65535] (x + x)) = {0}:bv[65535]"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: |UNKNOWN|bad_alloc|out of memory" TIMEOUT 60
+	FLAGS --time-limit 2 REQUIRES bv)
+add_repl_test(global_limits-time_wide_fall
+	"solve (fall x:bv[65535] (x + x)) = {0}:bv[65535]"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: |:= |UNKNOWN|bad_alloc|out of memory" TIMEOUT 60
+	FLAGS --time-limit 2 REQUIRES bv)
+add_repl_test(global_limits-time_narrow_fex_control
+	"sat (fex x:bv[8] (x + x)) = {254}:bv[8]"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30 REQUIRES bv)
+
+# A run expands the definitions of its specification before its setup, and
+# that expansion is under the limits too. The arguments of the two calls in
+# each member differ from each other and from those of every other call
+# (a sum and a product of the arguments before them: no construction hook
+# folds them, as it folds x & x' or x''), so the expansion of the n-th
+# member holds 2^n distinct calls and a limit of 1 s stops the expansion of
+# f[40], as it stops the same formula under `sat`. Without the limit it runs
+# until the timeout of the case. A small member under the same limit is
+# expanded and run.
+set(_family "f[0](x:bv[8],y:bv[8]) := x. f[n](x:bv[8],y:bv[8]) := f[n-1](x + y, x) + f[n-1](x, x * y).")
+add_repl_test(global_limits-time_run_expansion
+	"set time-limit 1. ${_family} run 1 steps always f[40](o1[t]:bv[8], o2[t]:bv[8]) = {0}:bv[8]"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "o1\\[0\\] :=|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+add_repl_test(global_limits-time_run_expansion_small
+	"set time-limit 1. ${_family} run 1 steps always f[1](o1[t]:bv[8], o2[t]:bv[8]) = {0}:bv[8]"
+	"o1\\[0\\] :=" NO_TRACE
+	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+
 # Reading a command counts in its time limit. The parser's time grows faster
 # than the square of the number of conjuncts: it reads this conjunction of
 # 320 disequalities in 8 s and more on a fast core in an optimized build (120
@@ -75,6 +120,24 @@ if(NOT EMSCRIPTEN)
 		"time limit reached.*%[0-9]+: T" NO_TRACE
 		FAIL_REGEX "node type|UNKNOWN" TIMEOUT 60)
 endif()
+
+# Under a limit a line is read as without one. The parser reads back the
+# name a type definition declares while it reads the rest of the line, and
+# that reading back moved the place the reading under a limit went on from,
+# so no line with a type definition was read under any limit: it was a
+# syntax error after `type N0 =`. The line with a type definition, read
+# once as a whole and once per command, and a line without one, the
+# control, keep their answers.
+add_repl_test(global_limits-time_reading_type_definition
+	"type N0 = {a: sbf, b: sbf}. sat ex x:N0 (x != 0)"
+	"%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "Syntax Error|limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30)
+add_repl_test(global_limits-time_reading_without_type_definition
+	"sat x = 0"
+	"%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "Syntax Error|limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30)
 
 # The reading stops at the limit. The parser takes 8 s and more on a fast
 # core to read this conjunction of 320 disequalities. Read as the value of a
@@ -118,6 +181,24 @@ if(NOT WIN32)
 		"limit timing: within the margins"
 		FAIL_REGEX "past a margin|no message|%[0-9]+: [TF]"
 		TIMEOUT 120 REQUIRES bv)
+endif()
+
+# The time of a run counts from when tau starts to read its spec file, and
+# so does that of `tau compile`: the reading stops at the limit. A producer
+# that sends nothing for 10 s gets the time limit within a few seconds of
+# the limit of 1 s, never an empty spec read after the 10 s, which a run
+# answers with nothing and `compile` as empty. `took` is the time tau took,
+# in whole seconds. Windows and WebAssembly check the limit only between
+# chunks.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	add_raw_repl_test(global_limits-time_reading_spec_file_stopped
+		"{ sleep 10; } | { s=$(date +%s); out=$(${TAU_RUN} --time-limit 1 - 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; }"
+		"exit=1 took=[0-6] .*time limit reached"
+		FAIL_REGEX "exit=0" TIMEOUT 60)
+	add_raw_repl_test(global_limits-time_reading_compiled_spec_stopped
+		"d=$(mktemp -d) && { sleep 10; } | { s=$(date +%s); out=$(${TAU_RUN} --time-limit 1 compile - -o \"$d/p\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; }; rm -rf \"$d\""
+		"exit=1 took=[0-6] .*time limit reached"
+		FAIL_REGEX "Spec file is empty|compiled:" TIMEOUT 60 REQUIRES hostfs)
 endif()
 
 # The session goes on: under the same limit the next command is answered, and

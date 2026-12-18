@@ -11,12 +11,12 @@ import tau_loader as tau
 HAS_BV = any(n.startswith("bv-") for n in tau.option_names())
 
 def make():
-	r = tau.get_interpreter("o1[t] = i1[t].")
+	r = tau.get_interpreter("G(o1[t] = i1[t]).")
 	assert r, f"Failed to create interpreter: {r.report.errors}"
 	return r.value
 
 def make_typed():
-	r = tau.get_interpreter("o2[t]:sbf = i2[t]:sbf.")
+	r = tau.get_interpreter("G(o2[t]:sbf = i2[t]:sbf).")
 	assert r, f"Failed to create interpreter: {r.report.errors}"
 	return r.value
 
@@ -54,7 +54,7 @@ def test_update_changes_current_spec_and_reports_on_garbage():
 	before = i.current_spec()
 	assert "o2" in before, before
 	rev0 = i.spec_revision
-	r = i.update("o2[t]:sbf = i2[t]:sbf | i2[t-1]:sbf")
+	r = i.update("always (o2[t]:sbf = i2[t]:sbf | i2[t-1]:sbf)")
 	assert r.value is True, r.report.errors
 	assert i.spec_revision == rev0 + 1, (rev0, i.spec_revision)
 	after = i.current_spec()
@@ -62,7 +62,7 @@ def test_update_changes_current_spec_and_reports_on_garbage():
 	# A rejected revision (the result is unsat) reports False and leaves
 	# the running spec alone. The rejection reason travels through as a
 	# warning rather than being dropped on the floor.
-	r = i.update("o2[t]:sbf = i2[t]:sbf && o2[t]:sbf != i2[t]:sbf")
+	r = i.update("always (o2[t]:sbf = i2[t]:sbf && o2[t]:sbf != i2[t]:sbf)")
 	assert r.value is False
 	assert r.report.warnings, r.report.warnings
 	assert i.spec_revision == rev0 + 1, i.spec_revision
@@ -70,18 +70,50 @@ def test_update_changes_current_spec_and_reports_on_garbage():
 	bad = i.update("this is not a formula ((")
 	assert not bad and bad.value is None
 	assert bad.report.has_error and bad.report.errors
+	# update() types a revision by itself, as a specification is: an
+	# untyped stream is tau, the default type, so a stream the run types
+	# otherwise is a type error naming the stream and both types, and the
+	# running spec is left alone.
+	rev1 = i.spec_revision
+	bad = i.update("always o2[t] = 1")
+	assert not bad and bad.value is None
+	assert any("o2:tau in the update, o2:sbf in the run" in e
+		for e in bad.report.errors), bad.report.errors
+	assert i.spec_revision == rev1, i.spec_revision
+	assert i.current_spec() == after
 
 def test_can_extend_reports_on_garbage():
 	i = make()
-	r = i.can_extend("o1[t] = 1")
-	assert isinstance(r.value, bool)
+	# untyped, as the running o1: both are tau
+	r = i.can_extend("always o1[t] = 1")
+	assert r.value is True, r.report.errors
 	bad = i.can_extend(")(")
 	assert not bad and bad.value is None
 	assert bad.report.has_error and bad.report.errors
+	bad = make_typed().can_extend("always o2[t] = 1")
+	assert not bad and bad.value is None
+	assert any("o2:tau in the update, o2:sbf in the run" in e
+		for e in bad.report.errors), bad.report.errors
+
+def test_update_names_a_constant_with_another_type():
+	# A constant of the run keeps its type: a revision that names it with
+	# another type, tau when it gives none, is a type error naming the
+	# constant and both types, as for a stream. Types are process-global,
+	# so this uses names no other test touches.
+	r = tau.get_interpreter("always o3[t]:sbf = <:c3>.")
+	assert r, f"Failed to create interpreter: {r.report.errors}"
+	i = r.value
+	rev = i.spec_revision
+	for bad in (i.can_extend("always o4[t] = <:c3>"),
+			i.update("always o4[t] = <:c3>")):
+		assert not bad and bad.value is None
+		assert any("<:c3>:tau in the update, <:c3>:sbf in the run" in e
+			for e in bad.report.errors), bad.report.errors
+	assert i.spec_revision == rev, i.spec_revision
 
 def test_is_realizable_verdicts_and_errors():
 	assert tau.is_realizable("always o1[t] = i1[t].").value is True
-	assert tau.is_realizable("always o1[t] = 1 && o1[t] = 0.").value is False
+	assert tau.is_realizable("always (o1[t] = 1 && o1[t] = 0).").value is False
 	bad = tau.is_realizable("not a spec ((")
 	assert not bad and bad.value is None
 	assert bad.report.has_error and bad.report.errors
@@ -98,7 +130,8 @@ def test_inspection():
 	assert outputs and len(outputs.value) > 0
 	# no strategy was synthesised for a spec without future operators
 	assert i.visualise_mealy_dot() == ""
-	assert i.boundary_traces(1) == []
+	traces = i.boundary_traces(1)
+	assert traces and traces.value == []
 	assert i.determinise() is not None
 
 def test_inspection_of_a_strategy():
@@ -106,7 +139,8 @@ def test_inspection_of_a_strategy():
 	assert r, r.report.errors
 	i = r.value
 	assert "digraph" in i.visualise_mealy_dot()
-	assert len(i.boundary_traces(1)) == 1
+	traces = i.boundary_traces(1)
+	assert traces and len(traces.value) == 1
 
 def test_set_colors_leaves_reports_plain():
 	tau.set_colors(True)
@@ -122,6 +156,7 @@ def main():
 	test_reset_replays_from_time_zero()
 	test_update_changes_current_spec_and_reports_on_garbage()
 	test_can_extend_reports_on_garbage()
+	test_update_names_a_constant_with_another_type()
 	test_is_realizable_verdicts_and_errors()
 	if not HAS_BV:
 		tau.skip("the strategy inspection needs bv in the pack")

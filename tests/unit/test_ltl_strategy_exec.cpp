@@ -294,6 +294,34 @@ TEST_SUITE("Strategy execution: G lookback") {
 			CHECK(vals[k] == i1_vals[k - 2]);
 	}
 
+	TEST_CASE("starting a strategy distinguishes unknown history from a loss") {
+		const size_t tid = sbf_type_id<node_t>();
+		const tref one = build_bf_t_type<node_t>(tid);
+		const tref zero = build_bf_f_type<node_t>(tid);
+		formula_strategy<node_t> strategy;
+		strategy.depth = 1;
+		strategy.streams.push_back({ "i1", tid, true });
+		strategy.index.emplace("i1", 0);
+		strategy.won_init = tau::geth(tau::build_bf_eq(
+			build_in_var_at_t_minus<node_t>("i1", 1, tid), one));
+
+		auto missing = strategy.start_from({});
+		CHECK_FALSE(missing.has_value());
+		CHECK(report_has_code(missing.report(), code::invalid_argument));
+		const tref symbolic = tau::build_bf_variable("x", tid);
+		auto undecided = strategy.start_from({ { symbolic } });
+		CHECK_FALSE(undecided.has_value());
+		CHECK(report_has_code(undecided.report(), code::solver_error));
+
+		auto lost = strategy.start_from({ { zero } });
+		REQUIRE(lost.has_value());
+		CHECK_FALSE(lost.value());
+		auto won = strategy.start_from({ { one } });
+		REQUIRE(won.has_value());
+		CHECK(won.value());
+		CHECK(strategy.value_before(0, 1) == one);
+	}
+
 } // TEST_SUITE "Strategy execution: G lookback"
 
 // ── EXEC-SBF: sbf type strategy execution ────────────────────────────────────
@@ -376,6 +404,38 @@ TEST_SUITE("Strategy execution: bv type") {
 		auto vals = o1->get_values();
 		REQUIRE(!vals.empty());
 		CHECK(!vals[0].empty());
+	}
+
+	TEST_CASE("revision preserves an aligned always body's normalization error") {
+		struct restore_options {
+			bool widening = bv_widening;
+			size_t width = bv_max_width;
+			~restore_options() {
+				option_change_guard<node_t> guard;
+				bv_widening = widening;
+				bv_max_width = width;
+			}
+		} restore;
+		{
+			option_change_guard<node_t> guard;
+			bv_widening = false;
+			bv_max_width = 8;
+		}
+		auto made = api<node_t>::get_interpreter(
+			"always o179[t]:bv[8] = i179[t]:bv[8] + i180[t]:bv[8].");
+		REQUIRE(made.has_value());
+		REQUIRE_FALSE(made->plays_data_game());
+		auto update = api<node_t>::get_formula("always o179[t]:bv[8] = 1");
+		REQUIRE(update.has_value());
+		{
+			option_change_guard<node_t> guard;
+			bv_widening = true;
+		}
+		// The stored sum now needs nine bits when the update conjoins it.
+		auto revised = made->update(update.value());
+		CHECK_FALSE(revised.has_value());
+		CHECK(report_has_code(revised.report(), code::out_of_range));
+		CHECK(api<node_t>::spec_revision(made.value()) == 0);
 	}
 
 } // TEST_SUITE "Strategy execution: bv type"
@@ -884,5 +944,222 @@ TEST_SUITE("EXEC-SCE: the self-check reads a partial trace") {
 		using self_check_detail::tv;
 		CHECK(read_at("[t = 0] || o9[9]:sbf = <:c>.", 0) == tv::t);
 		CHECK(read_at("[t = 0] || o9[9]:sbf = <:c>.", 1) == tv::open);
+	}
+
+	// The formula of a source, over the one stream o9.
+	static tref wff_of(const char* src) {
+		io_context<node_t> ctx;
+		ctx.add_output("o9", sbf_type_id<node_t>(),
+			std::make_shared<vector_output_stream>());
+		auto nso = get_nso_rr<node_t>(ctx,
+			tau::get(src).value_or(nullptr));
+		REQUIRE(nso.has_value());
+		tref fm = nso.value().main->get();
+		REQUIRE(fm != nullptr);
+		if (!tau::get(fm).is(tau::wff))
+			fm = tau::get(fm).find_top(is<node_t, tau::wff>);
+		REQUIRE(fm != nullptr);
+		return fm;
+	}
+
+	// first, then n more operands joined one by one: the left-nested chain
+	// that the merge of the always rules of a long specification builds
+	static tref chain_of(tref first, size_t n, bool conj) {
+		tref a = wff_of("o9[t]:sbf = 1.");
+		tref b = wff_of("o9[t-1]:sbf = 1.");
+		tref fm = first;
+		for (size_t i = 0; i < n; ++i) {
+			tref x = i % 2 ? a : b;
+			fm = conj ? tau::build_wff_and(fm, x)
+				: tau::build_wff_or(fm, x);
+		}
+		return fm;
+	}
+
+	static self_check_detail::tv read_chain(tref fm, int_t t) {
+		self_check_detail::trace<node_t> tr;
+		tr.length = 2;
+		self_check_detail::eval_memo memo;
+		return self_check_detail::eval<node_t>(fm, t, tr, memo);
+	}
+
+	TEST_CASE("[EXEC-SCE-03] a long chain of conjuncts is read with no "
+		"frame per link")
+	{
+		using self_check_detail::tv;
+		// `[t = 0]` is false at step 1, whatever the rest says
+		tref first = wff_of("[t = 0] && o9[9]:sbf = 1.");
+		// control: a short chain reads the same
+		tref few = build_wff_always<node_t>(chain_of(first, 4, true));
+		CHECK(read_chain(few, 0) == tv::f);
+		tref few_open = build_wff_always<node_t>(chain_of(
+			wff_of("o9[9]:sbf = 1."), 4, true));
+		CHECK(read_chain(few_open, 0) == tv::open);
+		// 200000 rules overflow the stack of a call per link
+		tref many = build_wff_always<node_t>(
+			chain_of(first, 200000, true));
+		CHECK(read_chain(many, 0) == tv::f);
+		tref many_open = build_wff_always<node_t>(chain_of(
+			wff_of("o9[9]:sbf = 1."), 200000, true));
+		CHECK(read_chain(many_open, 0) == tv::open);
+	}
+
+	TEST_CASE("[EXEC-SCE-04] a long chain of disjuncts is read with no "
+		"frame per link")
+	{
+		using self_check_detail::tv;
+		tref first = wff_of("[t = 0] || o9[9]:sbf = 1.");
+		CHECK(read_chain(chain_of(first, 4, false), 0) == tv::t);
+		CHECK(read_chain(chain_of(first, 200000, false), 0) == tv::t);
+		CHECK(read_chain(chain_of(first, 200000, false), 1) == tv::open);
+	}
+}
+
+// ── EXEC-RST: a reset solves a revised data game again from step 0 ──────────
+
+TEST_SUITE("Strategy execution: reset of a revised data game") {
+
+	// A revision made at step 3 is played by a provider whose step 0 is
+	// step 3. A reset solves its specification again from step 0; when the
+	// game refutes it there, the next step answers unsat, the code a
+	// refutation has everywhere else (make_interpreter), and not the code
+	// of an undecided game.
+	TEST_CASE("[EXEC-RST-01] a revised specification unrealizable from "
+		"step 0 answers unsat after each reset"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		// a strategy to start from: any won game will do
+		tref won = spec_main("G(F(o1[t]:bv[1] = 1)).");
+		REQUIRE(won != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto full = ltl_to_safety_formula_full<node_t>(won, &strategy,
+			true);
+		REQUIRE(full.has_value());
+		REQUIRE(strategy != nullptr);
+		// o1 would have to foresee whether i1 is ever 1 again
+		tref refuted = spec_main(
+			"G(o1[t]:bv[1] = 1 <-> F(i1[t]:bv[1] = 1)).");
+		REQUIRE(refuted != nullptr);
+		data_game_step_provider<node_t> provider(strategy, refuted, 3);
+		assignment<node_t> memory;
+		for (int attempt = 1; attempt <= 2; ++attempt) {
+			CAPTURE(attempt);
+			provider.reset();
+			auto produced = provider.produce({}, memory, 0, 0);
+			REQUIRE_FALSE(produced.has_value());
+			CHECK(last_error_code(produced.report())
+				== std::optional<code>(code::unsat));
+		}
+	}
+}
+
+// The strategy of the abstraction runs as a safety formula only within the
+// bounds that guard the stack (ltl_executable_max_depth). Past them it is
+// no answer while the data game on formulas gives the strategy to play: the
+// run plays that one, whichever of the encoder and the interpreter refused
+// the formula. The data game is asked before the abstraction, so a case that
+// needs the safety formula of the abstraction plays the game on codes alone
+// (data_game_test_no_formulas).
+TEST_SUITE("Strategy execution: a strategy too large to encode") {
+
+	// The node table of the codes and the depth bound, restored when a case
+	// ends.
+	struct encoding_bounds {
+		size_t nodes = data_game_test_max_nodes;
+		size_t depth = ltl_executable_max_depth;
+		bool no_formulas = data_game_test_no_formulas;
+		~encoding_bounds() {
+			data_game_test_max_nodes = nodes;
+			ltl_executable_max_depth = depth;
+			data_game_test_no_formulas = no_formulas;
+		}
+	};
+
+	// o21 = i21 relates two streams, so the data game has a skeleton; with a
+	// node table of one node its codes give no strategy, and the strategy of
+	// the abstraction is the one encoded.
+	const char* granted = "(G(F(i21[t]:bv[1] = 0))) -> "
+		"G(i21[t]:bv[1] = 1 -> F(o21[t]:bv[1] = i21[t]:bv[1])).";
+
+	// Whether `run` of `granted` plays the data game; fails the case when
+	// it is refused.
+	static bool run_plays_data_game() {
+		io_context<node_t> ctx;
+		auto nso = get_nso_rr<node_t>(ctx,
+			tau::get(granted).value_or(nullptr));
+		REQUIRE(nso.has_value());
+		auto made = interpreter<node_t>::make_interpreter(
+			nso.value().main->get(), ctx);
+		INFO(messages_of(made.report()));
+		REQUIRE(made.has_value());
+		return made.value().plays_data_game();
+	}
+
+	// CONTROL: within the bounds the strategy of the abstraction runs as its
+	// safety formula.
+	TEST_CASE("[EXEC-ENC-01] a strategy within the bounds runs as its "
+		"safety formula" * doctest::skip(!ltlsynt_available()))
+	{
+		encoding_bounds restore;
+		data_game_test_max_nodes = 1;
+		data_game_test_no_formulas = true;
+		tref fm = spec_main(granted);
+		REQUIRE(fm != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy,
+			false);
+		INFO(messages_of(full.report()));
+		REQUIRE(full.has_value());
+		CHECK(strategy == nullptr);
+		CHECK(std::get<0>(full.value()) != nullptr);
+		CHECK_FALSE(run_plays_data_game());
+	}
+
+	// Before, the encoder's refusal was the answer: "Tau specification is
+	// not executable: ... it is too large to execute".
+	TEST_CASE("[EXEC-ENC-02] a strategy the encoder refuses plays the data "
+		"game" * doctest::skip(!ltlsynt_available()))
+	{
+		encoding_bounds restore;
+		data_game_test_max_nodes = 1;
+		ltl_executable_max_depth = 2;
+		tref fm = spec_main(granted);
+		REQUIRE(fm != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy,
+			false);
+		INFO(messages_of(full.report()));
+		REQUIRE(full.has_value());
+		CHECK(strategy != nullptr);
+		CHECK(std::get<0>(full.value()) == nullptr);
+		CHECK(run_plays_data_game());
+	}
+
+	// A bound one node below the depth of the safety formula the encoder
+	// gives: the encoder or the interpreter, which measures that formula
+	// before it normalizes it, refuses it. Before, the refusal was the
+	// answer.
+	TEST_CASE("[EXEC-ENC-03] a safety formula one node too deep plays the "
+		"data game" * doctest::skip(!ltlsynt_available()))
+	{
+		encoding_bounds restore;
+		data_game_test_max_nodes = 1;
+		data_game_test_no_formulas = true;
+		tref fm = spec_main(granted);
+		REQUIRE(fm != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy,
+			false);
+		INFO(messages_of(full.report()));
+		REQUIRE(full.has_value());
+		const tref safety = std::get<0>(full.value());
+		REQUIRE(safety != nullptr);
+		const size_t depth = formula_depth_upto<node_t>(safety,
+			ltl_executable_max_depth);
+		REQUIRE(depth > 2);
+		REQUIRE(depth <= ltl_executable_max_depth);
+		ltl_executable_max_depth = depth - 1;
+		data_game_test_no_formulas = false;
+		CHECK(run_plays_data_game());
 	}
 }

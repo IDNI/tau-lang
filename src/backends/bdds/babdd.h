@@ -11,6 +11,7 @@
 #include <variant>
 #include <cstdint>
 #include <cassert>
+#include <stdexcept>
 #include <memory>
 #include <functional>
 #include <algorithm>
@@ -696,31 +697,80 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		return update_cache(x, add(b), y, and_memo), y;
 	}
 
-	// Conjunction by Shannon expansion on the earlier top variable,
-	// with terminal cases, O(1) complement detection, canonical
-	// operand order and memoization
-	static bdd_ref bdd_and(bdd_ref x, bdd_ref y) {
-		if (x == F || y == F) return F;
-		if (x == T) return y;
-		if (y == T) return x;
-		if (negation_of(x, y)) return F;
+	// The cases of the conjunction that need no descent: a terminal, a
+	// complement pair, a memo hit, or (over B) a leaf operand. On true r
+	// is the answer; on false x and y are in canonical order and are the
+	// memo key of the node to expand.
+	static bool and_shortcut(bdd_ref& x, bdd_ref& y, bdd_ref& r) {
+		if (x == F || y == F) return r = F, true;
+		if (x == T) return r = y, true;
+		if (y == T) return r = x, true;
+		if (negation_of(x, y)) return r = F, true;
 		mk_order_canonical(x,y);
-		if (check_cache(x, y, and_memo)) return x;
+		r = x;
+		if (check_cache(r, y, and_memo)) return true;
 		// The only Bool leaves are T and F, handled above
 		if constexpr (!is_bool) {
-			if (leaf(x)) return bdd_and(y, get_elem(x));
-			if (leaf(y)) return bdd_and(x, get_elem(y));
+			if (leaf(x)) return r = bdd_and(y, get_elem(x)), true;
+			if (leaf(y)) return r = bdd_and(x, get_elem(y)), true;
 		}
-		const bdd_node_t nx = get_node(x), ny = get_node(y);
-		bdd_ref r;
-		if (nx.v == ny.v)
-			r =	add(nx.v,
-				bdd_and(nx.h, ny.h),
-				bdd_and(nx.l, ny.l));
-		else if (var_cmp(nx.v, ny.v))
-			r = add(nx.v, bdd_and(nx.h, y), bdd_and(nx.l, y));
-		else r = add(ny.v, bdd_and(ny.h, x), bdd_and(ny.l, x));
-		return update_cache(x, y, r, and_memo), r;
+		return false;
+	}
+
+	// Conjunction by Shannon expansion on the earlier top variable,
+	// with terminal cases, O(1) complement detection, canonical
+	// operand order and memoization. The expansion runs on a stack of
+	// its own: it is one level deep per variable, and a conjunction of
+	// many distinct variables would exhaust the call stack.
+	static bdd_ref bdd_and(bdd_ref x, bdd_ref y) {
+		// An operand pair whose two cofactor pairs are being conjoined:
+		// (hx, hy) for the high branch, (lx, ly) for the low one. h
+		// holds the high result once have_h is set.
+		struct frame {
+			bdd_ref x, y, hx, hy, lx, ly, h;
+			uint_t v;
+			bool have_h;
+		};
+		std::vector<frame> st;
+		bdd_ref res;
+		// true when the pair is answered at once, in res; otherwise a
+		// frame for it is pushed
+		auto enter = [&](bdd_ref a, bdd_ref b) {
+			if (and_shortcut(a, b, res)) return true;
+			const bdd_node_t na = get_node(a), nb = get_node(b);
+			frame f{ a, b, {}, {}, {}, {}, {}, 0, false };
+			if (na.v == nb.v)
+				f.v = na.v, f.hx = na.h, f.hy = nb.h,
+				f.lx = na.l, f.ly = nb.l;
+			else if (var_cmp(na.v, nb.v))
+				f.v = na.v, f.hx = na.h, f.hy = b,
+				f.lx = na.l, f.ly = b;
+			else f.v = nb.v, f.hx = nb.h, f.hy = a,
+				f.lx = nb.l, f.ly = a;
+			st.push_back(f);
+			return false;
+		};
+		if (enter(x, y)) return res;
+		for (;;) {
+			const frame& top = st.back();
+			const bdd_ref a = top.have_h ? top.lx : top.hx,
+				b = top.have_h ? top.ly : top.hy;
+			if (!enter(a, b)) continue;
+			// res answers the pair just left: finish every frame it
+			// completes, or hand it to the frame waiting for its low
+			// branch
+			for (;;) {
+				frame& f = st.back();
+				if (!f.have_h) {
+					f.h = res, f.have_h = true;
+					break;
+				}
+				res = add(f.v, f.h, res);
+				update_cache(f.x, f.y, res, and_memo);
+				st.pop_back();
+				if (st.empty()) return res;
+			}
+		}
 	}
 
 	// Disjunction: derived from bdd_and by De Morgan, complement being
@@ -737,17 +787,49 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	}
 
 	// Universal quantification of variable v: the v node is replaced
-	// by the conjunction of its branches; memoized
+	// by the conjunction of its branches; memoized. It descends on a
+	// stack of its own, one level per variable above v.
 	static bdd_ref all(bdd_ref x, uint_t v) {
-		if (check_cache(x, v, all_memo)) return x;
-		if (leaf(x)) return x;
-		const bdd_node_t nx = get_node(x);
-		bdd_ref r;
-		if (var_cmp(nx.v, v)) r = add(nx.v, all(nx.h, v), all(nx.l, v));
-		else if (var_cmp(v, nx.v)) r = x;
-		else r = bdd_and(nx.h, nx.l);
-		update_cache(x, v, r, all_memo);
-		return r;
+		// A node above v waiting for the results of its two branches
+		struct frame {
+			bdd_ref x, hx, lx, h;
+			uint_t v;
+			bool have_h;
+		};
+		std::vector<frame> st;
+		bdd_ref res;
+		// true when a is answered at once, in res; otherwise a frame
+		// for it is pushed
+		auto enter = [&](bdd_ref a) {
+			res = a;
+			if (check_cache(res, v, all_memo)) return true;
+			if (leaf(a)) return res = a, true;
+			const bdd_node_t na = get_node(a);
+			if (var_cmp(na.v, v)) {
+				st.push_back({ a, na.h, na.l, {}, na.v, false });
+				return false;
+			}
+			if (var_cmp(v, na.v)) res = a;
+			else res = bdd_and(na.h, na.l);
+			update_cache(a, v, res, all_memo);
+			return true;
+		};
+		if (enter(x)) return res;
+		for (;;) {
+			const frame& top = st.back();
+			if (!enter(top.have_h ? top.lx : top.hx)) continue;
+			for (;;) {
+				frame& f = st.back();
+				if (!f.have_h) {
+					f.h = res, f.have_h = true;
+					break;
+				}
+				res = add(f.v, f.h, res);
+				update_cache(f.x, v, res, all_memo);
+				st.pop_back();
+				if (st.empty()) return res;
+			}
+		}
 	}
 
 	// Value of x universally quantified over all of its variables:
@@ -785,6 +867,47 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		return memo.emplace(x, r).first->second;
 	}
 
+	// Folds the DAG under root bottom-up, each child before its parent,
+	// the high child first, on a stack of its own: a node chain is as
+	// deep as the BDD has variables, which the call stack cannot take.
+	// immediate(y, out) answers a node at once (a leaf, a memo hit) by
+	// setting out and returning true, or returns false to have its
+	// children folded; combine(y, n, h, l) then builds the result of the
+	// node y, decoded as n, from the results of its children.
+	template <typename R>
+	static R fold_dag(bdd_ref root, const auto& immediate,
+		const auto& combine)
+	{
+		struct frame {
+			bdd_ref x;
+			bdd_node_t n;
+			R h;
+			bool have_h;
+		};
+		std::vector<frame> st;
+		R res{};
+		auto enter = [&](bdd_ref y) {
+			if (immediate(y, res)) return true;
+			st.push_back({ y, get_node(y), R{}, false });
+			return false;
+		};
+		if (enter(root)) return res;
+		for (;;) {
+			const frame& top = st.back();
+			if (!enter(top.have_h ? top.n.l : top.n.h)) continue;
+			for (;;) {
+				frame& f = st.back();
+				if (!f.have_h) {
+					f.h = res, f.have_h = true;
+					break;
+				}
+				res = combine(f.x, f.n, f.h, res);
+				st.pop_back();
+				if (st.empty()) return res;
+			}
+		}
+	}
+
 	// Substitute the function `with` for variable v. `with` may hold
 	// variables ordered before v, so the result is the ite of `with`
 	// over the two cofactors of x by v.
@@ -803,17 +926,24 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	static bdd_ref cofactor(bdd_ref x, uint_t v, bool high,
 		std::map<bdd_ref, bdd_ref>& memo)
 	{
-		if (leaf(x)) return x;
-		const bdd_node_t nx = get_node(x);
-		if (var_cmp(nx.v, v)) {
-			if (auto it = memo.find(x); it != memo.end())
-				return it->second;
-			const bdd_ref r = add(nx.v, cofactor(nx.h, v, high, memo),
-				cofactor(nx.l, v, high, memo));
-			return memo.emplace(x, r).first->second;
-		}
-		if (var_cmp(v, nx.v)) return x;
-		return high ? nx.h : nx.l;
+		return fold_dag<bdd_ref>(x,
+			[&](bdd_ref y, bdd_ref& out) {
+				if (leaf(y)) return out = y, true;
+				const bdd_node_t n = get_node(y);
+				if (var_cmp(n.v, v)) {
+					auto it = memo.find(y);
+					if (it == memo.end()) return false;
+					return out = it->second, true;
+				}
+				if (var_cmp(v, n.v)) return out = y, true;
+				return out = high ? n.h : n.l, true;
+			},
+			[&](bdd_ref y, const bdd_node_t& n, bdd_ref h,
+				bdd_ref l)
+			{
+				return memo.emplace(y, add(n.v, h, l))
+					.first->second;
+			});
 	}
 
 	// Enumerate the DNF of x: for every path to a nonzero leaf, call
@@ -824,40 +954,77 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	static bool dnf(bdd_ref x, std::vector<int_t>& v,
 		std::function<bool(const std::pair<B, std::vector<int_t>>&)> f)
 	{
-		if (leaf(x)) {
-			const B c = get_elem(x);
-			if (!(c == false)) return f({c, v});
+		// A node on the current path: stage 0 is before its high branch,
+		// 1 before its low branch. The path is as long as the BDD has
+		// variables, more than the call stack takes.
+		struct frame {
+			uint_t v;
+			bdd_ref h, l;
+			int stage;
+		};
+		std::vector<frame> st;
+		// false when f stopped the enumeration
+		auto visit = [&](bdd_ref y) {
+			if (leaf(y)) {
+				const B c = get_elem(y);
+				return c == false || f({c, v});
+			}
+			const bdd_node_t n = get_node(y);
+			// Literal indices are non-negative; the sign carries the
+			// polarity.
+			v.push_back(signed_lit(n.v, false));
+			st.push_back({ n.v, n.h, n.l, 0 });
 			return true;
+		};
+		if (!visit(x)) return false;
+		while (!st.empty()) {
+			frame& top = st.back();
+			if (top.stage == 0) {
+				top.stage = 1;
+				const bdd_ref h = top.h;
+				if (!visit(h)) return false;
+			} else if (top.stage == 1) {
+				top.stage = 2;
+				v.back() = signed_lit(top.v, true);
+				const bdd_ref l = top.l;
+				if (!visit(l)) return false;
+			} else {
+				v.pop_back();
+				st.pop_back();
+			}
 		}
-		const bdd_node_t n = get_node(x);
-		// Literal indices are non-negative; the sign carries the polarity.
-		v.push_back(signed_lit(n.v, false));
-		if (!dnf(n.h, v, f)) return false;
-		v.back() = signed_lit(n.v, true);
-		if (!dnf(n.l, v, f)) return false;
-		v.pop_back();
 		return true;
 	}
 
 	// The number of DNF clauses of x (its paths to a nonzero leaf),
-	// counted once per node, not per path; saturates at cap
+	// counted once per node, not per path; saturates at cap. The walk
+	// runs on a stack of its own (fold_dag): the BDD may be as deep as it
+	// has variables.
 	static size_t dnf_clauses(bdd_ref x, size_t cap,
 		std::map<bdd_ref, size_t>& memo)
 	{
-		if (leaf(x)) return get_elem(x) == false ? 0 : 1;
-		if (auto it = memo.find(x); it != memo.end()) return it->second;
-		const bdd_node_t n = get_node(x);
-		const size_t h = dnf_clauses(n.h, cap, memo);
-		const size_t c = h >= cap ? cap
-			: std::min(cap, h + dnf_clauses(n.l, cap, memo));
-		memo.emplace(x, c);
-		return c;
+		return fold_dag<size_t>(x,
+			[&](bdd_ref y, size_t& out) {
+				if (leaf(y))
+					return out = get_elem(y) == false ? 0 : 1,
+						true;
+				auto it = memo.find(y);
+				if (it == memo.end()) return false;
+				return out = it->second, true;
+			},
+			[&](bdd_ref y, const bdd_node_t&, size_t h, size_t l) {
+				const size_t c = h >= cap ? cap
+					: std::min(cap, h + l);
+				return memo.emplace(y, c).first->second;
+			});
 	}
 
 	// Print x in Shannon form, `v (H) | v' (L)`, as `v ^ (L)` where H is
 	// the complement of L: the parity of n variables prints in n terms,
 	// where its DNF has 2^(n-1) clauses. name gives a variable's text.
-	// Prints at most budget nodes; false when it ran out.
+	// Prints at most budget nodes; false when it ran out, after closing
+	// the parentheses it had opened. It runs on a stack of its own: the
+	// text nests as deep as the BDD has variables.
 	static bool print_factored(std::ostream& os, bdd_ref x, size_t& budget,
 		const auto& name)
 	{
@@ -865,46 +1032,66 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 			return leaf(y) && get_elem(y) == true; };
 		auto is_false = [](bdd_ref y) {
 			return leaf(y) && get_elem(y) == false; };
-		if (leaf(x)) {
-			const B c = get_elem(x);
-			if (c == true) os << '1';
-			else if (c == false) os << '0';
-			else os << '{' << c << '}';
-			return true;
-		}
-		if (budget == 0) return false;
-		--budget;
-		const bdd_node_t n = get_node(x);
-		const std::string v = name(n.v);
-		auto sub = [&](bdd_ref y) {
-			if (leaf(y)) return print_factored(os, y, budget, name);
-			os << '(';
-			const bool done = print_factored(os, y, budget, name);
-			os << ')';
-			return done;
+		// What is left to print: a node, a node in parentheses (the
+		// opening one not yet printed), a closing parenthesis, or text
+		struct item {
+			enum { node, open, close, text } kind;
+			bdd_ref x;
+			std::string s;
 		};
-		if (negation_of(n.h, n.l)) {
-			if (is_false(n.l)) return os << v, true;
-			if (is_true(n.l)) return os << v << '\'', true;
-			os << v << " ^ ";
-			return sub(n.l);
+		std::vector<item> st;
+		// a leaf prints bare, any other node in parentheses
+		auto sub = [&](bdd_ref y) {
+			st.push_back({ leaf(y) ? item::node : item::open, y, {} });
+		};
+		st.push_back({ item::node, x, {} });
+		while (!st.empty()) {
+			const item it = std::move(st.back());
+			st.pop_back();
+			if (it.kind == item::text) { os << it.s; continue; }
+			if (it.kind == item::close) { os << ')'; continue; }
+			if (it.kind == item::open) {
+				os << '(';
+				st.push_back({ item::close, {}, {} });
+			}
+			const bdd_ref y = it.x;
+			if (leaf(y)) {
+				const B c = get_elem(y);
+				if (c == true) os << '1';
+				else if (c == false) os << '0';
+				else os << '{' << c << '}';
+				continue;
+			}
+			if (budget == 0) {
+				// out of budget: only the parentheses already
+				// opened remain to close
+				for (const item& r : st)
+					if (r.kind == item::close) os << ')';
+				return false;
+			}
+			--budget;
+			const bdd_node_t n = get_node(y);
+			const std::string v = name(n.v);
+			if (negation_of(n.h, n.l)) {
+				if (is_false(n.l)) os << v;
+				else if (is_true(n.l)) os << v << '\'';
+				else os << v << " ^ ", sub(n.l);
+			} else if (is_false(n.l)) {
+				if (is_true(n.h)) os << v;
+				else os << v << ' ', sub(n.h);
+			} else if (is_false(n.h)) {
+				if (is_true(n.l)) os << v << '\'';
+				else os << v << "' ", sub(n.l);
+			} else if (is_true(n.h)) os << v << " | ", sub(n.l);
+			else if (is_true(n.l)) os << v << "' | ", sub(n.h);
+			else {
+				os << v << ' ';
+				sub(n.l);
+				st.push_back({ item::text, {}, " | " + v + "' " });
+				sub(n.h);
+			}
 		}
-		if (is_false(n.l)) {
-			if (is_true(n.h)) return os << v, true;
-			os << v << ' ';
-			return sub(n.h);
-		}
-		if (is_false(n.h)) {
-			if (is_true(n.l)) return os << v << '\'', true;
-			os << v << "' ";
-			return sub(n.l);
-		}
-		if (is_true(n.h)) return os << v << " | ", sub(n.l);
-		if (is_true(n.l)) return os << v << "' | ", sub(n.h);
-		os << v << ' ';
-		if (!sub(n.h)) return false;
-		os << " | " << v << "' ";
-		return sub(n.l);
+		return true;
 	}
 
 	// Number the subfunctions of x, each once and children first: f gets
@@ -913,15 +1100,21 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	static long number_nodes(bdd_ref x, std::map<bdd_ref, long>& ids,
 		const auto& f) requires is_bool
 	{
-		if (leaf(x)) return get_elem(x) == true ? -2 : -1;
-		if (auto it = ids.find(x); it != ids.end()) return it->second;
-		const bdd_node_t n = get_node(x);
-		const long h = number_nodes(n.h, ids, f);
-		const long l = number_nodes(n.l, ids, f);
-		const long id = static_cast<long>(ids.size());
-		f(n.v, h, l);
-		ids.emplace(x, id);
-		return id;
+		return fold_dag<long>(x,
+			[&](bdd_ref y, long& out) {
+				if (leaf(y))
+					return out = get_elem(y) == true ? -2 : -1,
+						true;
+				auto it = ids.find(y);
+				if (it == ids.end()) return false;
+				return out = it->second, true;
+			},
+			[&](bdd_ref y, const bdd_node_t& n, long h, long l) {
+				const long id = static_cast<long>(ids.size());
+				f(n.v, h, l);
+				ids.emplace(y, id);
+				return id;
+			});
 	}
 
 	// Collect the variables x depends on into s. Each node is read once:
@@ -964,15 +1157,23 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	static bdd_ref compose(bdd_ref x, const std::map<int_t, bdd_ref>& m,
 		std::map<bdd_ref, bdd_ref>& memo)
 	{
-		if (leaf(x)) return x;
-		if (auto it = memo.find(x); it != memo.end()) return it->second;
-		const bdd_node_t n = get_node(x);
-		bdd_ref a = compose(n.h, m, memo), b = compose(n.l, m, memo);
-		bdd_ref r;
-		if (auto it = m.find(static_cast<int_t>(n.v)); it == m.end())
-			r = ite(add(n.v, T, F), a, b);
-		else r = ite(it->second, a, b);
-		return memo.emplace(x, r).first->second;
+		return fold_dag<bdd_ref>(x,
+			[&](bdd_ref y, bdd_ref& out) {
+				if (leaf(y)) return out = y, true;
+				auto it = memo.find(y);
+				if (it == memo.end()) return false;
+				return out = it->second, true;
+			},
+			[&](bdd_ref y, const bdd_node_t& n, bdd_ref a,
+				bdd_ref b)
+			{
+				bdd_ref r;
+				if (auto it = m.find(static_cast<int_t>(n.v));
+					it == m.end())
+					r = ite(add(n.v, T, F), a, b);
+				else r = ite(it->second, a, b);
+				return memo.emplace(y, r).first->second;
+			});
 	}
 
 	// Evaluate x to a constant of B under the assignment m. Over B, m
@@ -983,9 +1184,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if constexpr (is_bool) {
 			while (!leaf(x)) {
 				const bdd_node_t n = get_node(x);
-				auto it = m.find(static_cast<int_t>(n.v));
-				assert(it != m.end());
-				x = it->second == true ? n.h : n.l;
+				// at() throws for a missing variable, in a release
+				// build too, where an assert is compiled out
+				x = m.at(static_cast<int_t>(n.v)) == true ? n.h : n.l;
 			}
 			return Bool(x == T);
 		} else {
@@ -1002,65 +1203,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if (auto it = memo.find(x); it != memo.end()) return it->second;
 		const bdd_node_t n = get_node(x);
 		B a = eval(n.h, m, memo), b = eval(n.l, m, memo);
-		auto it = m.find(static_cast<int_t>(n.v));
-		assert(it != m.end());
-		return memo.emplace(x, (it->second & a) | (~it->second & b))
-			.first->second;
-	}
-
-	// remove the leftmost single clause in the bdd
-	static bdd_ref rm_clause(bdd_ref x) {
-		if (leaf(x)) return F;
-		const bdd_node_t n = get_node(x);
-		if (n.l == F) return add(n.v, rm_clause(n.h), F);
-		if (leaf(n.h)) return add(n.v, n.h, rm_clause(n.l));
-		return add(n.v, rm_clause(n.h), n.l);
-	}
-
-	// remove all except a single clause in the bdd
-	static bdd_ref rm_all_except_one_clause(bdd_ref x) {
-		if (leaf(x)) return F;
-		const bdd_node_t n = get_node(x);
-		if (n.h == T) return add(n.v, T, F);
-		if (n.l == T) return add(n.v, F, T);
-		if (n.h == F) return add(n.v, F, rm_all_except_one_clause(n.l));
-		return add(n.v, rm_all_except_one_clause(n.h), F);
-	}
-
-	// remove half of all clauses in the bdd on average
-	// by simply returning the high node
-	static bdd_ref rm_half_clauses(bdd_ref x) {
-		if (leaf(x)) return F;
-		const bdd_node_t n = get_node(x);
-		if (n.l == F) return add(n.v, rm_half_clauses(n.h), n.l);
-		return add(n.v, n.h, F);
-	}
-
-	// Highest variable index in x; 0 for a leaf
-	static uint_t highest_var(bdd_ref x) {
-		// each node once: a walk of every path is exponential in a
-		// parity-like BDD
-		uint_t hi = 0;
-		std::set<bdd_ref> seen;
-		std::vector<bdd_ref> todo{ x };
-		while (!todo.empty()) {
-			const bdd_ref y = todo.back();
-			todo.pop_back();
-			if (leaf(y) || !seen.insert(y).second) continue;
-			const bdd_node_t n = get_node(y);
-			hi = std::max(hi, n.v);
-			todo.push_back(n.h);
-			todo.push_back(n.l);
-		}
-		return hi;
-	}
-
-	// Conjoin x with the positive literal of a variable not present in
-	// x (one past its highest; variable 1 for a leaf)
-	static bdd_ref split_clause(bdd_ref x) {
-		if(leaf(x)) return bdd_and(x, bit(1));
-		// The new variable's index is non-negative.
-		return bdd_and(x, bit(signed_lit(highest_var(x) + 1, false)));
+		// at() throws for a missing variable, in a release build too
+		const B& v = m.at(static_cast<int_t>(n.v));
+		return memo.emplace(x, (v & a) | (~v & b)).first->second;
 	}
 };
 

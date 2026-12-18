@@ -18,8 +18,8 @@ import time
 
 import tau_loader as tau
 
-GENESIS = ("((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1)"
-	" && (o5[t]:bv[24] = o5[t]:bv[24]).")
+GENESIS = ("always (((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1)"
+	" && (o5[t]:bv[24] = o5[t]:bv[24])).")
 TRANSFER_RULE = ("always (o1[t]:bv[24] = ((i1[t]:bv[24] + { #x000000 }:bv[24])"
 	" & ((i1[t]:bv[24] + { #x000000 }:bv[24]) | { #x000000 }:bv[24]))).")
 DET_RULE = ("always ( ((i1[t]:bv[24] >  i2[t]:bv[24]) && o2[t] = { #x000001 }:bv[24])"
@@ -86,7 +86,7 @@ def fresh_pair(rule, inputs):
 def case_fresh_instances():
 	x, y = fresh_pair(DET_RULE, {"i1": ["100"], "i2": ["50"]})
 	assert x == y, (x, y)
-	assert x.get("o2") == "1", x
+	assert x.get("o2") == "{ 1 }", x
 
 
 def case_o5_user_policy():
@@ -96,6 +96,7 @@ def case_o5_user_policy():
 		fresh_pair(O5_RULE, {"i1": ["2000"], "i3": ["#x0011"]})
 	except Refused as e:
 		assert any("Incompatible type information in o5" in m
+			or ("another type than the run gives it" in m and "o5" in m)
 			for m in e.args[0]), e
 		return
 	raise AssertionError("the o5 rule was not refused")

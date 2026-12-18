@@ -104,6 +104,55 @@ TEST_SUITE("adt registry") {
 		CHECK(tau::get(r->alias_target(sid("b2"))).to_str()
 			== tau::get(bv_type<node_t>(8)).to_str());
 	}
+	// A chain of aliases that each name the type declared after it is
+	// resolved with the registry's own stack of frames: a native frame per
+	// type overflowed the stack of a long chain. The 40000 declarations are
+	// those of a REPL session, in its order (session_type_defs), made from
+	// one parsed declaration by renaming: a REPL line or a parse per
+	// declaration costs far more than the resolution.
+	TEST_CASE("a long alias chain declared in reverse resolves to its base") {
+		constexpr size_t n = 40000;
+		const auto parsed = session_type_defs_from(
+			"type a = b. type z = sbf. x = 0.");
+		REQUIRE(parsed.size() == 2);
+		using tt = tau::traverser;
+		// @p td with the name it declares, and the type it names when
+		// @p target is given, renamed
+		auto renamed = [](tref td, const std::string& name,
+			const std::string& target)
+		{
+			auto rename = [](tref s, const std::string& to) {
+				const auto& t = tau::get(s);
+				return t.replace_value(t.value.replace_data(dict(to)));
+			};
+			tref decl = tt(td) | tau::new_type_name | tt::ref;
+			REQUIRE(decl != nullptr);
+			tref body = tt(td) | tau::type_body | tau::type | tt::ref;
+			REQUIRE(body != nullptr);
+			tref out = rewriter::replace<node_t>(td, decl,
+				rename(decl, name));
+			if (!target.empty()) out = rewriter::replace<node_t>(out,
+				tt(out) | tau::type_body | tau::type | tt::ref,
+				rename(body, target));
+			return tau::geth(out);
+		};
+		std::vector<htref> session;
+		session.reserve(n + 1);
+		for (size_t i = 0; i < n; ++i)
+			session.push_back(renamed(parsed[0]->get(),
+				"t" + std::to_string(i), "t" + std::to_string(i + 1)));
+		session.push_back(renamed(parsed[1]->get(),
+			"t" + std::to_string(n), ""));
+		tref spec = parse_no_infer("x = 0.");
+		REQUIRE(spec != nullptr);
+		auto r = adt_registry<node_t>::build(spec, &session);
+		REQUIRE(r.has_value());
+		CHECK(r->is_alias(sid("t0")));
+		CHECK(r->is_alias(sid("t" + std::to_string(n / 2))));
+		CHECK(tau::get(r->alias_target(sid("t0"))).to_str()
+			== tau::get(r->alias_target(sid("t" + std::to_string(n))))
+				.to_str());
+	}
 	TEST_CASE("alias cycle fails")  { CHECK_FALSE(reg("type A = B. type B = A. x = 0.").has_value()); }
 	TEST_CASE("parent cycle fails") {
 		CHECK_FALSE(reg("type A of (B) is {a: bool}. type B of (A) is {b: bool}. x = 0.").has_value());
@@ -177,5 +226,49 @@ TEST_SUITE("adt registry") {
 		auto r = reg("type T = {a: sbf}. x = 0."); // reg() calls the 1-arg build()
 		REQUIRE(r.has_value());
 		CHECK(r->members(sid("T")).size() == 1);
+	}
+
+	// Looking members up by path goes through an index of the flat list, so
+	// it has to return what a scan of the list for the prefix returns, in
+	// the order of the list.
+	TEST_CASE("members with a path prefix are those a scan of the flat list finds") {
+		auto r = reg("type Point = {a: sbf, b: sbf}. type Line = {p: Point, q: Point}."
+			" type Quad = {l: Line, r: Line, t: Point}. x = 0.");
+		REQUIRE(r.has_value());
+		const auto& all = r->members(sid("Quad"));
+		REQUIRE(all.size() == 10);
+		std::vector<std::vector<size_t>> prefixes{ {},
+			{ sid("l") }, { sid("r") }, { sid("t") },
+			{ sid("l"), sid("p") }, { sid("r"), sid("q"), sid("b") },
+			{ sid("t"), sid("a") }, { sid("t"), sid("a"), sid("a") },
+			{ sid("p") }, { sid("l"), sid("a") }, { sid("zz") } };
+		for (const auto& pre : prefixes) {
+			std::vector<const adt_member<node_t>*> scan;
+			for (const auto& m : all)
+				if (m.path.size() >= pre.size()
+					&& std::equal(pre.begin(), pre.end(), m.path.begin()))
+					scan.push_back(&m);
+			CHECK(r->members_with_prefix(sid("Quad"), pre) == scan);
+		}
+		CHECK(r->members_with_prefix(sid("Quad"), { sid("l") }).size() == 4);
+		CHECK(r->members_with_prefix(sid("Quad"), { sid("t") }).size() == 2);
+		CHECK(r->members_with_prefix(sid("Quad"), { sid("t"), sid("b") }).size() == 1);
+		CHECK(r->members_with_prefix(sid("Quad"), { sid("l"), sid("a") }).empty());
+	}
+	TEST_CASE("members with a path prefix of a pinned stream layout") {
+		auto r = reg("type Point = {a: sbf, b: sbf}. x = 0.");
+		REQUIRE(r.has_value());
+		const auto& pts = r->members(sid("Point"));
+		std::vector<adt_member<node_t>> layout;
+		for (const auto& m : pts) {
+			layout.push_back({ { sid("u"), m.path[0] }, m.base_type });
+			layout.push_back({ { sid("v"), m.path[0] }, m.base_type });
+		}
+		// a layout whose prefix `u` is not one run is read by a scan
+		r->pin_stream(sid("s"), sid("Point"), layout);
+		CHECK(r->stream_members_with_prefix(sid("s"), { sid("u") }).size() == 2);
+		CHECK(r->stream_members_with_prefix(sid("s"), { sid("v"), sid("b") }).size() == 1);
+		CHECK(r->stream_members_with_prefix(sid("s"), {}).size() == 4);
+		CHECK(r->stream_members_with_prefix(sid("s"), { sid("w") }).empty());
 	}
 }

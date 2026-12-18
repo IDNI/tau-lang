@@ -140,6 +140,36 @@ TEST_SUITE("program_set Boolean operations") {
 	}
 }
 
+TEST_SUITE("program_set two types") {
+	// A term built by hand never met type inference: a set of programs
+	// and a formula joined by a connective are refused, not read as two
+	// sets (the formula's own set of programs).
+	TEST_CASE("a set and a formula in one built term are refused") {
+		tref set = term_of("{{ T }}");
+		tref formula = term_of("{ T }:tau");
+		tref both = nullptr;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			both = tau::build_bf_and(set, formula);
+		}
+		auto r = api<node_t>::program_set_realizable(both);
+		CHECK( !r.has_value() );
+		CHECK( report_has_code(r.report(), code::type_error) );
+	}
+	TEST_CASE("two sets in one built term are a set expression") {
+		tref a = term_of("{{ T }}");
+		tref b = term_of("{{ F }}");
+		tref both = nullptr;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			both = tau::build_bf_or(a, b);
+		}
+		auto r = api<node_t>::program_set_realizable(both);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+	}
+}
+
 TEST_SUITE("program_set Tau BA regressions") {
 
 	PS_CASE("the copier is not included in constant zero") {
@@ -261,6 +291,54 @@ TEST_SUITE("program_set lookback of one literal") {
 		CHECK( nonempty("{ (always o1[t]:sbf = o1[t-1]:sbf)"
 			" && (always (o1[t]:sbf = 1 || [t > 0]))"
 			" && (always (o1[t]:sbf = 0 || [t > 0])) }:tau") == T );
+	}
+	// An always with a temporal body is a statement of the always part too:
+	// its lookback starts the part of its literal at step 1, where the
+	// decision of the literal alone starts it. The first literal below is
+	// not asked at step 0, so the constant 0 program is in the
+	// intersection (T). Counted as a part without a
+	// lookback, the literal was written back to step 0, where it demands
+	// the first output to be 1 against the third literal's 0.
+	PS_CASE("K10'' a temporal always beside a lookback starts its literal at 1") {
+		CHECK( nonempty("{ (always (o1[t]:sbf = 1 || [t > 0]))"
+			" && (always sometimes o2[t-1]:sbf = 1) }:tau"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau"
+			" & { always (o1[t]:sbf = 0 || [t > 0]) }:tau") == T );
+	}
+	// Without the temporal statement the literal starts at step 0 and keeps
+	// its demand there, so the three demands at step 0 clash (K10).
+	PS_CASE("K10''' the same literal without the temporal statement") {
+		CHECK( nonempty("{ (always (o1[t]:sbf = 1 || [t > 0]))"
+			" && (always o2[t]:sbf = 1) }:tau"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau"
+			" & { always (o1[t]:sbf = 0 || [t > 0]) }:tau") == F );
+	}
+	// An always with a temporal body is written back to the shared start as
+	// the other statements are: beside a literal that reads three steps
+	// back, the first literal below is still asked at step 0, where the
+	// first output is 1 and so the second one must be 1 some time later,
+	// against its 0 (F). Left as written, the statement started at step 3
+	// and the set was nonempty.
+	PS_CASE("K10-4 a temporal always is asked from step 0 beside a deeper lookback") {
+		CHECK( nonempty("{ always (o1[t]:sbf = 1 -> sometimes o2[t]:sbf = 1) }:tau"
+			" & { always o2[t]:sbf = 0 }:tau"
+			" & { always (o1[0]:sbf = 1) }:tau"
+			" & { always o3[t-3]:sbf = 0 }:tau") == F );
+	}
+	// The same on a side of a union: the other side is empty (its output is
+	// 0 from step 3 on, and then not 0), so the union is as empty as the
+	// side with the temporal statement.
+	PS_CASE("K10-5 the same on one side of a union") {
+		CHECK( nonempty("({ (always (o1[t]:sbf = 1 -> sometimes o2[t]:sbf = 1))"
+			" && (always o2[t]:sbf = 0) && (always (o1[0]:sbf = 1)) }:tau"
+			" | { (always o3[t-3]:sbf = 0) && (always o3[t]:sbf != 0) }:tau)") == F );
+	}
+	// Control: without the demand on the first output the first output
+	// may stay 0 and the statement holds, deeper lookback or not.
+	PS_CASE("K10-6 control: the same without the step-0 demand") {
+		CHECK( nonempty("{ always (o1[t]:sbf = 1 -> sometimes o2[t]:sbf = 1) }:tau"
+			" & { always o2[t]:sbf = 0 }:tau"
+			" & { always o3[t-3]:sbf = 0 }:tau") == T );
 	}
 	// The selector of a union is constant from before step 0 beside a
 	// literal with a lookback as well: a program whose constant value
@@ -452,6 +530,54 @@ TEST_SUITE("program_set parameter compilation") {
 		CHECK( c.value().hidden.empty() );
 	}
 
+	TEST_CASE("one name at two types is two parameters, each with its own value") {
+		// A constant has one type in a command: written in one term,
+		// the two literals are a type error and give no tree.
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			CHECK( tau::get("{ always o1[t]:sbf = <:c>:sbf }:tau"
+				" & { always o2[t]:bv[8] = <:c>:bv[8] }:tau",
+				parse_bf()).value_or(nullptr) == nullptr );
+		}
+		// Each read on its own and joined by hand, as a caller of the
+		// library may build it, the name is met at two types.
+		tref sbf_literal = term_of("{ always o1[t]:sbf = <:c>:sbf }:tau");
+		tref bv_literal = term_of("{ always o2[t]:bv[8] = <:c>:bv[8] }:tau");
+		tref both = nullptr;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			both = tau::build_bf_and(sbf_literal, bv_literal);
+		}
+		auto expr = program_set_of_term<node_t>(both);
+		REQUIRE( expr.has_value() );
+		auto params = program_set_parameters<node_t>(expr.value());
+		// the type is part of the constant: both are listed
+		REQUIRE( params.size() == 2 );
+		CHECK( params[0].name == ":c" );
+		CHECK( params[1].name == ":c" );
+		CHECK( params[0].type != params[1].type );
+		// a value for the first fixes it alone: the other stays listed
+		subtree_map<node_t, tref> values;
+		values[params[0].constant] = tau::_1(params[0].type);
+		auto fixed = program_set_with_values<node_t>(expr.value(), values);
+		auto rest = program_set_parameters<node_t>(fixed);
+		REQUIRE( rest.size() == 1 );
+		CHECK( rest[0].type == params[1].type );
+		// and a value for the listed second one leaves none
+		values[params[1].constant] = tau::_1(params[1].type);
+		CHECK( program_set_parameters<node_t>(
+			program_set_with_values<node_t>(expr.value(), values))
+				.empty() );
+	}
+
+	TEST_CASE("control: two names are two parameters") {
+		auto expr = program_set_of_term<node_t>(term_of(
+			"{ always o1[t]:sbf = <:c>:sbf }:tau"
+			" & { always o2[t]:sbf = <:d>:sbf }:tau"));
+		REQUIRE( expr.has_value() );
+		CHECK( program_set_parameters<node_t>(expr.value()).size() == 2 );
+	}
+
 	TEST_CASE("control: a complement predicts the input only, the parameter gets no stream") {
 		auto c = api<node_t>::program_set_compile(term_of(
 			"{ always (i1[t]:sbf = <:c> -> o1[t]:sbf = 1) }:tau'"));
@@ -464,6 +590,35 @@ TEST_SUITE("program_set parameter compilation") {
 		CHECK( c.value().negatives[0].lookback == 0 );
 		const std::string s = tau::get(c.value().formula).to_str();
 		CHECK( s.find("<:c>") != std::string::npos );
+	}
+
+	// The streams are numbered in the order the literals are compiled,
+	// the left operand first, whatever order the compiler evaluates the
+	// arguments of a call in.
+	TEST_CASE("two complements are numbered left to right") {
+		auto c = api<node_t>::program_set_compile(term_of(
+			"{ always (o1[t]:sbf = o1[t-1]:sbf && i1[t]:sbf = 0) }:tau'"
+			" & { always o2[t]:sbf = i1[t]:sbf }:tau'"));
+		REQUIRE( c.has_value() );
+		REQUIRE( c.value().negatives.size() == 2 );
+		REQUIRE( c.value().hidden.size() == 2 );
+		CHECK( c.value().hidden[0].first == "w_ps0_d_i1" );
+		CHECK( c.value().hidden[1].first == "w_ps1_d_i1" );
+		CHECK( c.value().negatives[0].predictions
+			== std::vector<std::string>{ "w_ps0_d_i1" } );
+		CHECK( c.value().negatives[1].predictions
+			== std::vector<std::string>{ "w_ps1_d_i1" } );
+		// the left literal reads one step back, the right one does not
+		CHECK( c.value().negatives[0].lookback == 1 );
+		CHECK( c.value().negatives[1].lookback == 0 );
+	}
+
+	TEST_CASE("control: a single complement keeps the first stream") {
+		auto c = api<node_t>::program_set_compile(term_of(
+			"{ always o2[t]:sbf = i1[t]:sbf }:tau'"));
+		REQUIRE( c.has_value() );
+		REQUIRE( c.value().hidden.size() == 1 );
+		CHECK( c.value().hidden[0].first == "w_ps0_d_i1" );
 	}
 
 	TEST_CASE("a fixed value leaves no parameter") {

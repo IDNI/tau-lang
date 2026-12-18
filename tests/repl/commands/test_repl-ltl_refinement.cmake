@@ -1,74 +1,71 @@
 #
-# The routes the LTL pipeline takes when the data game over codes does not
-# decide a specification: the refinement loop that checks the abstraction's
-# strategy against the data and its caps, the abstraction solved again with
+# The routes the LTL pipeline takes when the data game does not decide a
+# specification: the refinement loop that checks the abstraction's
+# strategy against the data, the abstraction solved again with
 # observations, the `ltl` trace of an ABA-infeasible edge, the time
 # constraints of the skeleton, the CTL* reduction of A and E under each
 # connective and the tableau of an E asked at several steps, the answers
 # of an ltlfilt that prints what Spot never does, the conjunctions
-# ltl-compositional leaves undecided, and the strategy exports and the
-# Algorithm D fallback when ltlsynt or autfilt answer what Spot never does.
+# ltl-compositional leaves undecided, and the strategy exports when ltlsynt
+# or autfilt answer what Spot never does.
 #
 
 include(add_repl_test)
 include(tau_repl_pack)
 
 # A node table of one node (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the
-# tests) leaves the data game over codes undecided, so
-# the abstraction's strategy is refined. o1 would have to repeat every six
-# steps and flip every two; the data game over formulas decides what each
-# capped refinement leaves open.
-set(_chain "(always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)")
-add_repl_test(ltl_refinement-round_cap_is_unknown_then_data_game
+# tests) leaves the data game over codes undecided. o1 would have to repeat
+# every six steps and flip every two; the data game over formulas decides
+# that, before the abstraction is asked.
+set(_chain "(always ([t > 1] -> (o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]))) && (sometimes ([t > 0] && o1[t-1]:bv[1] = 1))")
+# ltl-refinement-rounds and ltl-window-max-paths are retired: with 1 each the
+# answer is the same verdict with no bound named.
+add_repl_test(ltl_refinement-round_option_has_no_effect
 	"set ltl-refinement-rounds 1. realizable ${_chain}"
-	"UNKNOWN \\(ABA refinement bound reached \\(--ltl-refinement-rounds.*UNREALIZABLE \\(data game\\).*: F"
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "UNKNOWN|%[0-9]+: T"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
-add_repl_test(ltl_refinement-window_path_cap_is_unknown_then_data_game
+add_repl_test(ltl_refinement-window_path_option_has_no_effect
 	"set ltl-window-max-paths 1. realizable ${_chain}"
-	"UNKNOWN \\(window oracle path cap\\).*UNREALIZABLE \\(data game\\).*: F"
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "UNKNOWN|%[0-9]+: T"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 # The products game of "smaller tables never change the verdict"
-# (tests/unit/test_ltl_aba.cpp) in a table of 2^11 nodes: the abstraction's
-# strategy cannot be checked against the data, and the data game over
-# formulas decides the game realizable. The UNKNOWN line that closed the
-# abstraction's attempt is no answer beside that verdict, so it is not
-# printed with it.
+# (tests/unit/test_ltl_aba.cpp) in a table of 2^11 nodes: the data game over
+# formulas decides the game realizable before the abstraction, whose
+# strategy cannot be checked against the data, is asked; no UNKNOWN of the
+# abstraction is printed with the verdict.
 add_repl_test(ltl_refinement-data_game_verdict_prints_no_unknown_of_the_attempt
-	"realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8])))) && (F (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8])))"
+	"realizable (G ([t > 1] -> (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8]))))) && (F ([t > 1] && (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8]))))"
 	"\\[ltl_aba\\] REALIZABLE \\(data game\\).*%[0-9]+: T"
-	NO_TRACE FAIL_REGEX "UNKNOWN:|could not be decided|Error"
+	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|Error"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=2048)
-# one fixpoint round decides neither the strategy on the data nor the data
-# game over formulas; the spec reads no input, so its satisfiability decides
-add_repl_test(ltl_refinement-data_fixpoint_cap_is_unknown
-	"set ltl-data-fixpoint-rounds 1. realizable ${_chain}"
-	"UNKNOWN \\(the strategy could not be checked against the data\\).*decided by its satisfiability.*%[0-9]+: F"
+# The data fixpoints have no round cap: the data game over formulas decides
+# the chain, with no UNKNOWN on the way.
+add_repl_test(ltl_refinement-data_fixpoints_decide_the_chain
+	"realizable ${_chain}"
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%1: F[\r\n]"
+	FAIL_REGEX "UNKNOWN|%1: T|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
-# the error of an undecided verdict says UNKNOWN, as every undecided verdict does
-add_repl_test(ltl_refinement-undecided_error_says_unknown
-	"set ltl-data-fixpoint-rounds 1. realizable ${_chain}"
-	"UNKNOWN: the strategy could not be checked against the data; realizability could not be decided"
-	NO_FAIL_REGEX REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
-# the strategy of the default abstraction loses against the data and no path
-# can be blocked; the abstraction with observations has one that wins
+# With the data game on codes alone (TAU_TEST_DATA_GAME_NO_FORMULAS, a hook
+# of the tests) and no room for them, the abstraction decides: the strategy
+# of the default abstraction loses against the data and no path can be
+# blocked; the abstraction with observations has one that wins
 add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
-	"realizable (always o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])"
+	"realizable (always (o2[0]:bv[1] = 1 && ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes ([t > 0] && i1[t-1]:bv[1] = o1[t-1]:bv[1]))"
 	"the strategy loses against the data and no blocking clause was found; solving again with observations.*\\[ltl_aba\\] REALIZABLE.*: T"
 	FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 # o1 never changes: once it is chosen, the environment keeps i1 at one
 # nonzero value that o1 does not split, so the sometimes never holds. The
-# abstraction's strategy loses against the data and its refinement gives no
-# verdict; the data game on formulas then shows that the environment wins.
-# `run` answers as `realizable` does: the failed refinement is no answer
-# beside that.
-set(_unsplit "G(o1[t]:sbf = o1[t-1]:sbf) && G F(i1[t]:sbf != i1[t-1] || i1[t] = 0 || ((i1[t] & o1[t]) != 0 && (i1[t] & o1[t]') != 0))")
+# data game shows that the environment wins, and `run` answers as
+# `realizable` does.
+set(_unsplit "G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && G F(i1[t]:sbf != i1[t-1] || i1[t] = 0 || ((i1[t] & o1[t]) != 0 && (i1[t] & o1[t]') != 0))")
 add_repl_test(ltl_refinement-run_lost_strategy_unrealizable_by_data_game
 	"realizable ${_unsplit}"
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\).*%1: F"
@@ -79,12 +76,18 @@ add_repl_test(ltl_refinement-run_lost_strategy_is_unrealizable
 	FAIL_REGEX "UNKNOWN|no strategy was synthesised"
 	REQUIRES ltlsynt)
 
-# With one k-ary subset checked, the skeleton allows o1 != o2, o2 != o3 and
-# o1 != o3 at once; `ltl` traces the strategy edge the oracle refuses.
-add_repl_test(ltl_refinement-ltl_traces_an_infeasible_edge
-	"set max-consistency-subsets 1. ltl (G(F(o1[t]:bv[1] != o2[t]:bv[1]))) && (G(o1[t]:bv[1] = o2[t]:bv[1] || (o2[t]:bv[1] != o3[t]:bv[1] && o1[t]:bv[1] != o3[t]:bv[1])))"
-	": INFEASIBLE.*\\(formula: .*First round: ABA-infeasible transition.*UNREALIZABLE"
-	REQUIRES ltlsynt
+# The k-ary consistency walk is not capped (max-consistency-subsets, set to 1
+# here, is retired): the skeleton forbids o1 != o2, o2 != o3 and o1 != o3 at
+# once, so ltlsynt finds no strategy in its first round, where the capped walk
+# let it take an edge the oracle refused. The walk forbids a triple of atoms
+# that hold together, so the three comparisons are atoms of their own
+# (ltl-propositions atoms) and each is written as it holds in the triple:
+# written `o1 = o2 || ...`, o1 != o2 is the negation of the atom o1 = o2,
+# and the triple is not one the walk reads.
+add_repl_test(ltl_refinement-ltl_forbids_the_triple_in_the_first_round
+	"set max-consistency-subsets 1. set ltl-propositions atoms. ltl (G(F(o1[t]:bv[1] != o2[t]:bv[1]))) && (G(o1[t]:bv[1] != o2[t]:bv[1] -> (o2[t]:bv[1] != o3[t]:bv[1] && o1[t]:bv[1] != o3[t]:bv[1])))"
+	"ABA consistency constraints added \\(1\\):[\r\n]+ +G\\(!\\(p0 && p1 && p2\\)\\).*First round: ltlsynt found no strategy.*UNREALIZABLE"
+	FAIL_REGEX "INFEASIBLE|UNKNOWN" REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 # without the data game `ltl` shows the safety formula `run` executes, in
 # either spelling of o1 = 1
@@ -93,7 +96,7 @@ add_repl_test(ltl_refinement-ltl_prints_the_safety_formula
 	"Safety formula: always (o1\\[t\\]:bv\\[1\\]' = 0|o1\\[t\\]:bv\\[1\\] = 1)[\r\n].*REALIZABLE"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN"
 	REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
 # A time constraint reads the step: `[t = 2]` is the step 2 alone, and a
 # number on the left reads the comparison the other way round.
@@ -191,25 +194,13 @@ add_repl_test(ltl_refinement-ltl_a_under_eventually_is_unknown
 	"A under an existential or eventual context.*no sound reduction to LTL"
 	NO_FAIL_REGEX REQUIRES ltlsynt)
 
-# An ltlfilt that prints no LTLf translation, and answers each tautology
-# question `0 ` with a trailing blank (tests/repl/stubs/odd_ltlfilt).
+# An ltlfilt that prints no LTLf translation (tests/repl/stubs/odd_ltlfilt).
 if(NOT WIN32)
 	set(_odd_ltlfilt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	add_raw_repl_test(ltl_refinement-ltlfilt_without_ltlf_translation_is_unknown
 		"${_odd_ltlfilt} ${TAU_RUN} -e \"set ltl-semantics finite. realizable F(o1[t]:bv[1] = 1)\""
 		"ltlfilt printed no formula for an LTLf formula"
 		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped" REQUIRES ltlsynt)
-	# no constant output is proven, so Algorithm B decides
-	add_raw_repl_test(ltl_refinement-ltlfilt_without_tautology_leaves_algorithm_b
-		"${_odd_ltlfilt} ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\" -S trace"
-		"REALIZABLE \\(propositional\\).*: T"
-		FAIL_REGEX "Error|Aborted|core dumped" REQUIRES ltlsynt)
-	# an ltlfilt answering one line for several formulas is an error, not a
-	# verdict (tests/repl/stubs/short_ltlfilt)
-	add_raw_repl_test(ltl_refinement-ltlfilt_line_count_mismatch_is_an_error
-		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/short_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\""
-		"ltlfilt printed a line count other than the number of formulas"
-		FAIL_REGEX "Aborted|core dumped|Assertion" REQUIRES ltlsynt)
 endif()
 
 # A formula with no data atom drives the step guards of its time
@@ -232,19 +223,27 @@ add_repl_test(ltl_refinement-positional_conjunct_with_eventually_needs_the_atom
 
 # ltl-compositional with an undecided part: with a realizable other part
 # the conjunction is tried as one game, which leaves it undecided too; an
-# unrealizable other part decides it.
+# unrealizable other part decides it. The undecided part quantifies over sbf,
+# whose values are not listed, under F.
 add_repl_test(ltl_refinement-compositional_undecided_part_is_unknown
-	"set ltl-compositional on. realizable (G(all x (F(o1[t]:bv[1] = x)))) && (G(F(o2[t]:bv[1] = 1)))"
+	"set ltl-compositional on. realizable (G(all x:sbf (F(o1[t]:sbf = x)))) && (G(F(o2[t]:bv[1] = 1)))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*could not be decided|could not be decided.*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
 	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(ltl_refinement-compositional_unrealizable_part_after_undecided_one
-	"set ltl-compositional on. realizable (G(all x (F(o6[t]:bv[1] = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
+	"set ltl-compositional on. realizable (G(all x:sbf (F(o6[t]:sbf = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
 	"could not be decided.*: F|: F.*could not be decided"
 	FAIL_REGEX "%[0-9]+: T|Error"
 	REQUIRES ltlsynt)
+# Over a bitvector the same part is decided: it is the conjunction of its two
+# instances, each value eventually.
+add_repl_test(ltl_refinement-compositional_part_over_a_bitvector_decided
+	"set ltl-compositional on. realizable (G(all x (F(o1[t]:bv[1] = x)))) && (G(F(o2[t]:bv[1] = 1)))"
+	"%1: T[\r\n]" FAIL_REGEX "could not be decided|UNKNOWN|%[0-9]+: F|Error"
+	REQUIRES ltlsynt)
 
-# With one k-ary subset checked the abstraction's strategy takes an edge the
-# oracle refuses, and its refinement is unrealizable: `run` refuses the spec.
+# The skeleton forbids the triple whatever max-consistency-subsets holds (it
+# is retired; with 1 the abstraction's strategy used to take an edge the
+# oracle refuses): the spec is unrealizable and `run` refuses it.
 add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
 	"not executable: it is unrealizable"
 	"set max-consistency-subsets 1"
@@ -255,18 +254,9 @@ add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
 # `ltl` of an invariant whose bitvector question passes its time budget
 # gives no verdict, and says that the budget is why, with no UNKNOWN.
 add_repl_test(ltl_refinement-ltl_invariant_reports_bv_time_limit
-	"ltl always ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16] && (i1[t]:bv[16] * o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))"
-	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*bitvector time limit reached|bitvector time limit reached.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
+	"ltl always ((o2[t+1]:bv[16] * o2[t+1]:bv[16]) <= i1[t]:bv[16] && (i1[t+1]:bv[16] * o2[t+1]:bv[16]) < (i1[t]:bv[16] + o2[t]:bv[16]))"
+	"After normalization the formula has no temporal operator other than G \\(always\\).*bitvector time limit reached|bitvector time limit reached.*After normalization the formula has no temporal operator other than G \\(always\\)"
 	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed|UNKNOWN" TIMEOUT 120)
-
-# ltlsynt refusing the strategy Algorithm D asks for, after its game was won,
-# leaves the qlt spec to Algorithm A (tests/repl/stubs/odd_ltlsynt)
-if(NOT WIN32)
-	add_raw_repl_test(ltl_refinement-algorithm_d_strategy_refused_falls_to_algorithm_a
-		"TAU_STUB_LTLSYNT=d_unrealizable TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt)\""
-		"\\[ltl_aba\\] REALIZABLE\n.*: T"
-		FAIL_REGEX "Error|UNREALIZABLE|Aborted|core dumped" REQUIRES ltlsynt qlt)
-endif()
 
 # A join of qlt streams is a type error: qlt is no Boolean algebra. The old
 # reading (a join below or above a point is the conjunction of the
@@ -327,10 +317,12 @@ if(NOT WIN32)
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	# the self-check is part of the command: a run whose interpreter takes
 	# long to build stops at the time limit of the command, which answers
-	# that limit, not the verdict found before the check
+	# that limit, not the verdict found before the check. A build fast
+	# enough to finish the check within the limit (Release) answers the
+	# verdict, which is T; F or UNKNOWN is wrong either way.
 	add_raw_repl_test(ltl_refinement-self_check_is_bounded_by_the_time_limit
-		"${TAU_RUN} --time-limit 3 -e \"realizable (always (o4[t]:sbf = o4[t-1] && o4[t-1] = o4[t-2] && o4[t-2] = o4[t-3])) && o1[0]:sbf = 1 && o1[2]:sbf = 0 && (always (o4[t-1] o1[t]' = 0 && o4[t-1]' o1[t] = 0 && o2[t]:sbf = o2[t-2]:sbf)) && (sometimes o3[t]:sbf = 1)\""
-		"time limit reached"
-		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+: [TF]|UNKNOWN|nternal"
+		"${TAU_RUN} --time-limit 1 -e \"realizable (always (o4[t+3]:sbf = o4[t+2] && o4[t+2] = o4[t+1] && o4[t+1] = o4[t])) && o1[0]:sbf = 1 && o1[2]:sbf = 0 && (always (o4[t+2] o1[t+3]' = 0 && o4[t+2]' o1[t+3] = 0 && o2[t+3]:sbf = o2[t+1]:sbf)) && (sometimes o3[t]:sbf = 1)\""
+		"time limit reached|%[0-9]+: T"
+		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+: F|UNKNOWN|nternal"
 		TIMEOUT 60 REQUIRES ltlsynt)
 endif()

@@ -1,0 +1,656 @@
+#
+# Every statement starts at step 0. A read x[t-k] at a step below k reads
+# a missing sample; the interpreter decides the shapes whose truth no choice
+# of such a sample changes, and refuses the others as not supported yet,
+# never with a verdict the rule does not give. Every case that reads a
+# relative step puts it under a temporal operator.
+#
+
+include(add_repl_test)
+
+# a refusal, never a verdict
+set(_zero_verdict ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
+
+# ── a forward read beside since: the always statements start together ──────
+
+# G(o1[t] = 0) asks o1[0] = 0, also beside a since that reads ahead
+add_repl_test(start_at_zero-forward_since_keeps_step_0
+	"sat (G o1[t] = 0) && o1[0] = 1 && (G ((o2[t+1] = 1) S (o3[t] = 1)))"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+add_repl_test(start_at_zero-forward_since_keeps_step_0_realizable
+	"realizable (G o1[t] = 0) && o1[0] = 1 && (G ((o2[t+1] = 1) S (o3[t] = 1)))"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+# the same with a plain invariant that reads ahead
+add_repl_test(start_at_zero-forward_invariant_keeps_step_0
+	"sat (G o1[t] = 0) && o1[0] = 1 && (G F o2[t+1] = 1)"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+# controls: without the contradiction each is satisfiable
+add_repl_test(start_at_zero-forward_since_control
+	"sat (G o1[t] = 0) && o1[0] = 0 && (G ((o2[t+1] = 1) S (o3[t] = 1)))"
+	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+# the constant outputs 1, 1, 0, 1 witness all three statements
+add_repl_test(start_at_zero-forward_since_with_eventuality
+	"sat (G ((o1[t+1] = 1) S (o2[t+1] = 1))) && (G o3[t] = 0) && (G F o4[t] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+
+# ltl prints the verdict realizable gives, so it starts every statement at
+# step 0 as realizable does
+add_repl_test(start_at_zero-forward_since_keeps_step_0_ltl
+	"ltl (G o1[t] = 0) && o1[0] = 1 && (G ((o2[t+1] = 1) S (o3[t] = 1)))"
+	"\nUNREALIZABLE" FAIL_REGEX "\nREALIZABLE|UNKNOWN|not supported"
+	REQUIRES ltlsynt)
+
+# ── a read before step 0 ────────────────────────────────────────────────────
+
+# at step 0 the truth of G depends on the value chosen for o5[t-1]
+add_repl_test(start_at_zero-uncovered_read_refused
+	"sat G o5[t-1] = 0"
+	"o5\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-uncovered_read_refused_realizable
+	"realizable G o5[t] = o5[t-1]"
+	"o5\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-uncovered_read_refused_ltl
+	"ltl G o5[t-1] = 0"
+	"o5\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "REALIZABLE|UNKNOWN|${_zero_verdict}")
+add_repl_test(start_at_zero-uncovered_sometimes_refused
+	"sat F o5[t-1] = 1"
+	"o5\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# a time constraint covers the read: accepted
+add_repl_test(start_at_zero-covered_read
+	"sat G ([t > 0] -> o5[t] = o5[t-1])"
+	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+# and the statements beside it start at step 0 too
+add_repl_test(start_at_zero-covered_read_keeps_step_0
+	"sat (G ([t > 0] -> o5[t] = o5[t-1])) && (G o6[t] = 0) && o6[0] = 1"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+add_repl_test(start_at_zero-covered_read_keeps_step_0_realizable
+	"realizable (G ([t > 0] -> o5[t] = i5[t-1])) && (G o6[t] = 0) && o6[0] = 1"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+add_repl_test(start_at_zero-covered_read_control
+	"sat (G ([t > 0] -> o5[t] = o5[t-1])) && (G o6[t] = 0) && o5[0] = 1"
+	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+# a covered read in a sometimes statement
+add_repl_test(start_at_zero-covered_sometimes
+	"sat (G o5[t] = 0) && (F ([t > 0] && o5[t-1] = 1))"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+add_repl_test(start_at_zero-covered_sometimes_control
+	"sat (G ([t > 0] -> o5[t] = 0)) && (F ([t > 0] && o5[t-1] = 1))"
+	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+
+# ── fixed-step instances beside the statements ─────────────────────────────
+
+# The instances the start at step 0 gives at the steps before the deepest
+# lookback (o1[0] = 1, a mark, the instances of a sometimes statement) are
+# scoped by always, as a fixed-step conjunct written beside a statement is:
+# never refused as unscoped. G o1[t] = 1 asks o1[0] = 1 and o1[1] = 1; the
+# comparison o2[t] = o2[t-2] gets a value of its own at steps 0 and 1, and
+# the formula is satisfiable only when both are true: refused, naming them.
+add_repl_test(start_at_zero-instances_scoped_beside_read_back
+	"sat (G o1[t] = 1) && (G o2[t] = o2[t-2])"
+	"o2\\[t-2\\] at step [01] and o2\\[t-2\\] at step [01] are reads before step 0"
+	FAIL_REGEX "${_zero_verdict}|semantic error|scoped by a temporal")
+# For every value of o1[t-1] = 0 at step 0, G o1[t] = 1 asks o1[0] = 1,
+# which G o1[t-1] = 0 contradicts at step 1: F, as the old start gives.
+add_repl_test(start_at_zero-instances_scoped_contradiction
+	"sat (G o1[t-1] = 0) && (G o1[t] = 1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "%1: T|not supported|not decided|semantic error|scoped by a temporal")
+# alone, the mark of the read is scoped too, and the command refuses the
+# read by name
+add_repl_test(start_at_zero-mark_scoped_alone
+	"sat G o1[t-1] = 0"
+	"the read o1\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "${_zero_verdict}|semantic error|scoped by a temporal")
+
+# ── a forward read and a read back in always sometimes ──────────────────────
+
+# at step 1 the first statement asks o1[2] = 1
+add_repl_test(start_at_zero-nested_lookback_beside_forward
+	"sat (G o1[t+1] = 1) && (G F o2[t-2] = 0) && o1[2] = 0"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+add_repl_test(start_at_zero-nested_lookback_beside_forward_realizable
+	"realizable (G o1[t+1] = 1) && (G F o2[t-2] = 0) && o1[2] = 0"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+# o1[0] is asked by nothing
+add_repl_test(start_at_zero-nested_lookback_beside_forward_control
+	"sat (G o1[t+1] = 1) && (G F o2[t-2] = 0) && o1[0] = 0"
+	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+
+# ── a missing sample under since: not decided yet ───────────────────────────
+
+# Every choice for o2[t-1] at step 0 gives F, since G(o3[t] = 0) asks
+# o3[0] = 0: the rule accepts this with F. It is refused for now, and must
+# never answer T, split or joined.
+add_repl_test(start_at_zero-since_missing_sample_split
+	"sat (G ((o1[t] = 1) S (o2[t-1] = 1))) && (G o3[t] = 0) && o3[0] = 1 && (G F o4[t] = 1)"
+	"not supported|%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault")
+add_repl_test(start_at_zero-since_missing_sample_joined
+	"sat (G (((o1[t] = 1) S (o2[t-1] = 1)) && o3[t] = 0 && F o4[t] = 1)) && o3[0] = 1"
+	"not supported|%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault")
+
+# ── no read ahead or back: verdicts as before ────────────────────────────────
+
+add_repl_test(start_at_zero-plain_invariant_contradicts_step_0
+	"sat (G o1[t] = 0) && o1[0] = 1"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+add_repl_test(start_at_zero-plain_invariant_and_eventuality
+	"sat (G o1[t] = 0) && (F o1[t] = 1)"
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+add_repl_test(start_at_zero-plain_since_beside_invariant
+	"sat (G ((o2[t] = 1) S (o3[t] = 1))) && (G o1[t] = 0)"
+	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+add_repl_test(start_at_zero-plain_echo_realizable
+	"realizable G (o1[t] = i1[t])"
+	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror")
+
+# ── an always member that reads no relative stream ──────────────────────────
+
+# G([t < 0] -> ...) asks nothing at any step, also once the always group is
+# delayed for o2[t+1]: its time constraint moves with the group, so it is
+# anchored on the read of another member
+add_repl_test(start_at_zero-fixed_step_member_beside_forward_read
+	"sat (G ([t < 0] -> F o1[0] = 1)) && o1[0] = 0 && (G o2[t+1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror")
+# The same when no always member reads a relative stream and the delay
+# comes from always statements under `||`: the anchor sits on their read,
+# so [t < 0], delayed to [t < 1], still asks nothing at step 0.
+add_repl_test(start_at_zero-fixed_step_member_beside_forward_read_under_or
+	"sat (G ([t < 0] -> o1[0] = 1)) && ((G F o2[t+1] = 1) || (G F o3[t+1] = 1)) && o1[0] = 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror")
+add_repl_test(start_at_zero-fixed_step_member_beside_forward_read_under_or_control
+	"sat (G ([t < 1] -> o1[0] = 1)) && ((G F o2[t+1] = 1) || (G F o3[t+1] = 1)) && o1[0] = 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror")
+
+# ── a formula no decision takes: the grouping of before ────────────────────
+
+# A formula stored in the history is shifted as before the start at step 0:
+# an always statement with a temporal body, and one under `||`, moves with
+# the always clauses, so G o2[t] = 0 and G o1[t] = 0 read one step back.
+add_repl_test(start_at_zero-stored_always_with_temporal_body_moves_the_group
+	"(always o2[t] = 0) && (always F o1[t+1] = 1) && o2[0] = 1"
+	"%1: [^\r\n]*o2\\[t-1\\]" FAIL_REGEX "%1: [^\r\n]*o2\\[t\\]|rror")
+add_repl_test(start_at_zero-stored_always_under_or_moves_the_group
+	"(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1)) && o1[0] = 1"
+	"%1: [^\r\n]*o1\\[t-1\\]" FAIL_REGEX "%1: [^\r\n]*o1\\[t\\]|rror")
+
+# ── finite traces and CTL*: the old start ──────────────────────────────────
+
+# Over finite traces every formula keeps the old start, as before the start
+# at step 0: the trace of length 1 satisfies this one.
+add_repl_test(start_at_zero-finite_read_back_as_before
+	"sat (G [t <= 0]) && (G ([t > 1] -> o2[t] = o2[t-2]))"
+	"%1: T[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%1: F|not supported|rror")
+add_repl_test(start_at_zero-finite_uncovered_read_as_before
+	"sat G o5[t] = o5[t-1]"
+	"%1: T[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%1: F|not supported|rror")
+# A `set ltl-semantics finite` on the same line runs after the line is
+# parsed: the decision still reads the formula as written, not rewritten
+# for the start at step 0 of infinite traces.
+add_repl_test(start_at_zero-finite_set_on_the_same_line
+	"set ltl-semantics finite. sat (G [t <= 0]) && (G ([t > 1] -> o2[t] = o2[t-2]))"
+	"%[0-9]+: T[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# the same over infinite traces: covered, decided from step 0
+add_repl_test(start_at_zero-infinite_read_back_covered
+	"sat (G [t <= 0]) && (G ([t > 1] -> o2[t] = o2[t-2]))"
+	"%1: F[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%1: T|not supported|rror")
+# A formula with a path quantifier (CTL*) keeps the old start and its
+# verdict, also beside a read back
+add_repl_test(start_at_zero-path_quantifier_keeps_old_start
+	"fragment ctl_star. sat (G ([t > 0] -> o5[t] = o5[t-1])) && (E (G o6[t] = 1))"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
+
+# ── no temporal operator: too open, refused before the start at step 0 ────
+
+# A formula given to a decision with t outside every temporal operator is
+# refused as too open (check_spec_time), before the start at step 0 reads
+# it: never read from step 1 (T), and never refused as a read before step 0.
+set(_zero_open "too open[.] Time t occurs outside a temporal operator[.] Write G [(][.][.][.][)] around the formula or use an absolute step")
+set(_zero_open_fail "${_zero_verdict}|not supported|read before step 0")
+add_repl_test(start_at_zero-bare_formula_uncovered_read_too_open
+	"sat o1[t] = 0 && (o1[t-1] = 0 || o2[t] = 0) && o1[0] = 1"
+	"${_zero_open}" FAIL_REGEX "${_zero_open_fail}" NO_TRACE)
+# a covered read does not bind t either
+add_repl_test(start_at_zero-bare_formula_covered_read_too_open
+	"sat o1[t] = 0 && ([t > 0] -> o2[t] = o2[t-1]) && o1[0] = 1"
+	"${_zero_open}" FAIL_REGEX "${_zero_open_fail}" NO_TRACE)
+add_repl_test(start_at_zero-bare_formula_covered_read_too_open_control
+	"sat o1[t] = 0 && ([t > 0] -> o2[t] = o2[t-1]) && o2[0] = 1"
+	"${_zero_open}" FAIL_REGEX "${_zero_open_fail}" NO_TRACE)
+
+# ── calls: only the definitions the formula calls are read ──────────────────
+
+# sz_q reads back, but the formula calls only sz_p, which reads no step back
+add_repl_test(start_at_zero-uncalled_definition_not_read
+	"sz_p(x) := o2[t] = x. sz_q(x) := o3[t-1] = x. sat (G sz_p(1)) && (G o1[t] = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "not supported|%1: F|rror")
+# A time constraint in a called body says something at one step only:
+# p(0) holds at step 0, where G asks o3[0] = 1 against o3[0] = 0, so the
+# rule gives F. Such a call beside a read back is refused for now, never
+# read from step 1 (T).
+add_repl_test(start_at_zero-called_time_constraint
+	"p(x) := [t = 0]. sat (G (p(0) -> o3[t] = 1)) && (G ([t > 0] -> o2[t] = o2[t-1])) && o3[0] = 0"
+	"time constraint is not supported|%[0-9]+: F[\r\n]"
+	FAIL_REGEX ": T|Assertion|Segmentation fault")
+# A specification read whole whose definition q reads ahead: the main
+# formula, which calls p, is delayed once its calls are expanded, and starts
+# at step 0 first. G o1[t] = 0 asks o1[0] = 0 against o1[0] = 1.
+add_raw_repl_test(start_at_zero-spec_file_call_beside_forward_definition
+	"d=$(mktemp -d) && printf 'q() := o5[t+1] = 1.\\np() := o4[0] = 1.\\n(G o1[t] = 0) && (G ([t > 0] -> o2[t] = o2[t-1])) && o1[0] = 1 && p().\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; rm -rf $d"
+	"Tau specification is unsat"
+	FAIL_REGEX "o1\\[0\\] :=|not supported|Assertion|Segmentation fault"
+	REQUIRES hostfs)
+
+# ── a history entry or a call taken alone ──────────────────────────────────
+
+# A decision of a history entry takes the formula the entry stands for, as
+# if it were written in its place: G o1[t] = 0 asks o1[0] = 0 against
+# o1[0] = 1, also when the formula comes from the history.
+add_repl_test(start_at_zero-history_argument_keeps_step_0
+	"(G o1[t] = 0) && (G ([t > 0] -> o2[t] = o2[t-1])) && o1[0] = 1. sat %1"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|not supported|rror")
+add_repl_test(start_at_zero-history_argument_uncovered_read_refused
+	"G o5[t-1] = 0. sat %1"
+	"o5\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_argument_uncovered_read_refused_realizable
+	"G o5[t-1] = 0. realizable %1"
+	"o5\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_argument_uncovered_read_refused_ltl
+	"G o5[t-1] = 0. ltl %1"
+	"o5\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "REALIZABLE|UNKNOWN|${_zero_verdict}")
+add_repl_test(start_at_zero-history_argument_uncovered_read_refused_run
+	"G o5[t-1] = 0. run 2 steps %1"
+	"o5\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "Execution step|${_zero_verdict}")
+# The entry has its read ahead moved back when it is stored; read again,
+# its always statements start together, as when the formula is written in
+# place of the reference (forward_invariant_keeps_step_0).
+add_repl_test(start_at_zero-history_argument_forward_read
+	"(G o1[t] = 0) && o1[0] = 1 && (G F o2[t+1] = 1). sat %1"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|not supported|rror")
+add_repl_test(start_at_zero-history_argument_forward_read_control
+	"(G o1[t] = 0) && o1[0] = 0 && (G F o2[t+1] = 1). sat %1"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# A reference inside a larger formula stands for the entry as it was typed:
+# the entry itself has its read ahead moved back, which the start at step 0
+# would read again as a read at step 0 (o1[0] = 1) or before it. Always
+# o1[t+1] = 1 leaves o1[0] free.
+add_repl_test(start_at_zero-history_inside_formula_forward_read
+	"always o1[t+1] = 1. sat (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_inside_formula_forward_read_control
+	"always o1[t+1] = 1. sat (%1) && o1[1] = 0"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|not supported|rror")
+# the same with a lookback beside the read ahead, named relatively
+add_repl_test(start_at_zero-history_inside_formula_lookback
+	"(G o1[t+1] = 1) && (G ([t > 0] -> o2[t] = o2[t-1])). sat (%) && o1[0] = 0 && o2[0] = 1"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_inside_formula_lookback_control
+	"(G o1[t+1] = 1) && (G ([t > 0] -> o2[t] = o2[t-1])). T. sat (%-1) && o2[0] = 1 && o2[3] = 0"
+	"%3: F[\r\n]" FAIL_REGEX "%3: T|not supported|rror")
+# an entry stored from a formula that names another, decided later
+add_repl_test(start_at_zero-history_inside_stored_formula
+	"always o1[t+1] = 1. (%1) && o1[0] = 0. sat %2"
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+# under `overflow off` the reference is spliced as a tree
+add_repl_test(start_at_zero-history_inside_formula_overflow_off
+	"overflow off. always o1[t+1] = 1. sat (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# realizable reads the entry the same way
+add_repl_test(start_at_zero-history_inside_formula_realizable
+	"always o1[t+1] = 1. realizable (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# Two formulas typed one after the other that shift to the same tree are
+# two entries: always (o1[t+1] = 1 && o2[t] = 0) leaves o1[0] free, always
+# (o1[t] = 1 && o2[t-1] = 0) asks o1[0] = 1. Each reference reads the
+# entry it names as typed, in both orders, inside a formula and alone.
+add_repl_test(start_at_zero-history_same_shift_lookback_last
+	"always (o1[t+1] = 1 && o2[t] = 0). always (o1[t] = 1 && o2[t-1] = 0). sat (%) && o1[0] = 0"
+	"%3: F[\r\n]" FAIL_REGEX "%3: T|not supported|rror")
+add_repl_test(start_at_zero-history_same_shift_forward_last
+	"always (o1[t] = 1 && o2[t-1] = 0). always (o1[t+1] = 1 && o2[t] = 0). sat (%) && o1[0] = 0"
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+add_repl_test(start_at_zero-history_same_shift_lookback_last_alone
+	"always (o1[t+1] = 1 && o2[t] = 0). always (o1[t] = 1 && o2[t-1] = 0). sat %"
+	"o2\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_same_shift_forward_last_alone
+	"always (o1[t] = 1 && o2[t-1] = 0). always (o1[t+1] = 1 && o2[t] = 0). sat %"
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+# An entry a command stored as its result is decided over infinite traces
+# only when neither the result nor the formulas it was derived from, through
+# the entries it names, read ahead or back: the result has its reads ahead
+# moved back, which the start at step 0 would read again. Otherwise it is
+# refused, alone and inside a formula, never decided.
+set(_derived_refused "derived from a formula that reads ahead or back")
+add_repl_test(start_at_zero-history_normalized_inside_formula_refused
+	"n always o1[t+1] = 1. sat (%1) && o1[0] = 0"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_normalized_alone_refused
+	"n always o1[t+1] = 1. sat %1"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+# through an entry typed alone, and with a call beside the read ahead: the
+# entry typed alone is decided as typed (T), the normalized one refused
+add_repl_test(start_at_zero-history_normalized_entry_refused
+	"always o1[t+1] = 1. n %1. sat (%) && o1[0] = 0"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_normalized_with_call_refused
+	"p(t) := o2[t] = 0. always (o1[t+1] = 1 && p(t)). n %1. sat (%2) && o1[0] = 0"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_typed_with_call_decided
+	"p(t) := o2[t] = 0. always (o1[t+1] = 1 && p(t)). sat (%1) && o1[0] = 0"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|not supported|rror")
+# a formula typed alone that names a refused entry is refused too
+add_repl_test(start_at_zero-history_typed_naming_refused_entry
+	"n always o1[t+1] = 1. (%1) && o1[0] = 0. sat %2"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+# A selection of a formula that reads ahead or back is refused, alone and
+# inside a formula; one of a formula that reads at t alone is decided.
+add_repl_test(start_at_zero-history_selected_read_ahead_refused
+	"always o1[t+1] = 1. select 1 %1. sat (%2) && o1[0] = 0"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_selected_read_ahead_refused_alone
+	"always o1[t+1] = 1. select 1 %1. sat %2"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_selected_read_back_refused
+	"always o1[t] = o1[t-1]. select 1 %1. sat %2"
+	"${_derived_refused}" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-history_selected_reads_at_t_decided
+	"always o1[t] = 1. select 1 %1. sat (%2) && o1[0] = 0"
+	"%3: F[\r\n]" FAIL_REGEX "%3: T|not supported|rror")
+add_repl_test(start_at_zero-history_selected_reads_at_t_decided_alone
+	"always o1[t] = 1. select 1 %1. sat %2"
+	"%3: T[\r\n]" FAIL_REGEX "%3: F|not supported|rror")
+# Over finite traces nothing is refused: the result is decided as before.
+add_repl_test(start_at_zero-history_derived_finite_decided
+	"n G o5[t] = o5[t-1]. sat %1"
+	"%2: T[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%2: F|not supported|rror")
+add_repl_test(start_at_zero-history_derived_infinite_refused
+	"n G o5[t] = o5[t-1]. sat %1"
+	"${_derived_refused}" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "${_zero_verdict}")
+# A T or F that a command other than a decision stored is refused alike:
+# the normalizer folds this formula to F, while the start at step 0 leaves
+# its verdict to the values of the two reads before step 0 (both true make
+# it satisfiable). The verdict a decision stored was decided from step 0
+# already: it is decided again.
+add_repl_test(start_at_zero-history_folded_to_f_refused
+	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). sat %1"
+	"${_derived_refused}"
+	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(start_at_zero-history_folded_to_f_refused_inside_formula
+	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). sat (%1) || o2[t] = 0"
+	"${_derived_refused}"
+	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault")
+add_repl_test(start_at_zero-history_decided_verdict_decided
+	"sat (always o1[t+1] = 1) && o1[0] = 0. unsat %1"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|derived from|not supported|rror")
+# In a definition the entry is refused even when nothing decides it, and
+# even when the definition holds A, E or `-`: it is stored as read, where
+# `(E T) && %1` is the entry alone, which `sat q()` would decide as F.
+add_repl_test(start_at_zero-history_derived_in_definition_refused
+	"n G o1[t] = o1[t-1]. q() := %1"
+	"${_derived_refused}" FAIL_REGEX "Assertion|Segmentation fault")
+add_repl_test(start_at_zero-history_derived_in_ctl_star_definition_refused
+	"n G o1[t] = o1[t-1]. fragment ctl_star. q() := E (%1). defs"
+	"${_derived_refused}"
+	FAIL_REGEX "\\[1\\] q\\(\\)|Assertion|Segmentation fault"
+	REQUIRES ltlsynt)
+add_repl_test(start_at_zero-history_folded_in_definition_with_e_refused
+	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). q() := (E T) && %1. sat q()"
+	"${_derived_refused}"
+	FAIL_REGEX "%[2-9]: [TF](\r|\n|$)|Assertion|Segmentation fault")
+# A call taken alone is the body it calls: refused for now when the body
+# reads back (the rule gives F for the first), never read from step 1 (T).
+add_repl_test(start_at_zero-call_argument_reads_back
+	"p() := (G o1[t] = 0) && (G ([t > 0] -> o2[t] = o2[t-1])) && o1[0] = 1. sat p()"
+	"not supported|%[0-9]+: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault")
+add_repl_test(start_at_zero-call_argument_uncovered_read
+	"p() := G o5[t-1] = 0. sat p()"
+	"not supported" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-call_argument_no_read_back
+	"p() := (G o1[t] = 0) && o1[0] = 1. sat p()"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+
+# ── finite traces: the processing of before the start at step 0 ────────────
+
+# A formula a command on the same line takes over finite traces is read as
+# before, not started at step 0 by the pass, also when the line is read
+# under infinite traces: its forward reads are not rewritten, so each is
+# asked at every step and is false past the end of the trace. An entry of
+# the history keeps the reading it was stored with, its forward reads
+# shifted back. Either way no finite trace meets this one: a trace of one
+# step has no o3[1], and on a longer one G o2 = 0 and G F o2 = 1 meet at
+# the last step (the T once expected came from a trace of one step on
+# which every statement was skipped, o3[1] = 1 too).
+add_repl_test(start_at_zero-finite_set_on_the_same_line_keeps_grouping
+	"set ltl-semantics finite. sat (G o1[t+1] = 0) && (G o2[t] = 0) && (G F o2[t] = 1) && o3[1] = 1"
+	"o1\\[t\\+1\\] is asked at every step here.*%[0-9]+: F[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%[0-9]+: T|not supported|rror")
+add_repl_test(start_at_zero-finite_history_keeps_grouping
+	"(G o1[t+1] = 0) && (G o2[t] = 0) && (G F o2[t] = 1) && o3[1] = 1. set ltl-semantics finite. sat %1"
+	"%2: F[\r\n]" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%2: T|o1\\[t\\+1\\] is asked at every step|not supported|rror")
+# A run under finite traces is left as it is too: the pass does not refuse
+# its read before step 0, and the run itself is refused, since a run
+# follows infinite traces only.
+add_repl_test(start_at_zero-finite_run_left_as_is
+	"set ltl-semantics finite. run 2 steps G o5[t-1] = 0"
+	"over finite traces only" NO_TRACE
+	ENV TAU_LTL_SEMANTICS=infinite
+	FAIL_REGEX "read before step 0|Execution step|${_zero_verdict}")
+
+# ── CTL* through a call ─────────────────────────────────────────────────────
+
+# A formula that calls a definition with a path quantifier is CTL*: it keeps
+# the old start and its verdict beside a read back, as one that holds the
+# quantifier itself does (path_quantifier_keeps_old_start).
+add_repl_test(start_at_zero-path_quantifier_through_call_keeps_old_start
+	"q() := E G o1[t] = 1. fragment ctl_star. sat (G ([t > 0] -> o5[t] = o5[t-1])) && q()"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
+add_repl_test(start_at_zero-path_quantifier_through_call_keeps_old_start_uncovered
+	"q() := E G o1[t] = 1. fragment ctl_star. sat (G o5[t] = o5[t-1]) && q()"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
+
+# ── semantic negation: CTL*, the old start ─────────────────────────────────
+
+# A formula with a semantic negation `-` is CTL* too: it keeps the old start
+# and its verdict beside a read back, covered or not, as one with A or E
+# does. -(F i1[t] = 1) is T (no strategy forces the input), and
+# G o5[t] = o5[t-1] holds from step 1 under the old start.
+add_repl_test(start_at_zero-semantic_negation_keeps_old_start
+	"fragment ctl_star. sat (G o5[t] = o5[t-1]) && -(F i1[t] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
+add_repl_test(start_at_zero-semantic_negation_covered_keeps_old_start
+	"fragment ctl_star. sat (G ([t > 0] -> o5[t] = o5[t-1])) && -(F i1[t] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
+
+# ── negation, implication and equivalence around temporal statements ───────
+
+# The Boolean structure above the temporal statements is put in negation
+# normal form first, so that each statement is started at step 0 where it
+# occurs positively. A comparison that still reads before step 0 then stands
+# for a truth value of its own; valid, sat and unsat accept only the verdict
+# that holds for every choice of these values.
+
+# NNF: F !(o2[t] = 1 && o1[t-2] = o1[t-2]) || G o2[t] = 1. The comparison
+# o1[t-2] = o1[t-2] gets one free value c0 at step 0 and one c1 at step 1.
+# When o2 is 1 at every step, the consequent holds; otherwise the antecedent
+# fails. So the formula holds on every trace for every choice: T.
+add_repl_test(start_at_zero-valid_implication_free_sample
+	"valid (G (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (G o2[t] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror")
+# The example of the README, spelled as there: T, not the refusal of a
+# read the command could not find a mark for.
+add_repl_test(start_at_zero-readme_missing_sample_example
+	"valid (always (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (always o2[t] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror")
+# NNF: F o1[t] != o1[t-1]. On a constant trace it holds exactly when the
+# free value of o1[0] = o1[t-1] at step 0 is F, so the choice changes the
+# truth there: refused, naming the read.
+add_repl_test(start_at_zero-sat_negated_always_refused
+	"sat !(G o1[t] = o1[t-1])"
+	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# NNF: F o1[t-1] != 0 || o2[0] = 1. On the trace with o1 = 0 at every step
+# and o2[0] = 0 the formula is the negation of the free value of
+# o1[t-1] = 0 at step 0: the antecedent's truth decides it. Refused, naming
+# the read, never F or T.
+add_repl_test(start_at_zero-valid_implication_antecedent_open
+	"valid (G o1[t-1] = 0) -> o2[0] = 1"
+	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# A comparison at a fixed step has the same value at every step, so it needs
+# no temporal operator beside a statement under !, -> or ||, as it needs none
+# as a conjunct. NNF: F o1[t] != 0 || o2[0] = 1, which the trace with o1 = 0
+# at every step and o2[0] = 0 falsifies: F.
+add_repl_test(start_at_zero-valid_implication_fixed_consequent
+	"valid (G o1[t]:bv[1] = 0) -> o2[0]:bv[1] = 1"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|not decided|rror|scoped by a temporal")
+# G o1[t] = 0 asks o1[0] = 0, so o1[0] = 1 never holds beside it: T
+add_repl_test(start_at_zero-valid_implication_fixed_negated_consequent
+	"valid (G o1[t]:bv[1] = 0) -> !(o1[0]:bv[1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror|scoped by a temporal")
+# sat of the negation agrees with unsat of the conjunction (below)
+add_repl_test(start_at_zero-sat_negated_conjunction_fixed
+	"sat !((G o1[t]:bv[1] = 0) && o2[0]:bv[1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror|scoped by a temporal")
+# The alternative o1[0] = 0 is read at step 0: G o1[t] = 1 rules it out, and
+# the sometimes beside it too, so the conjunction is unsat: T.
+add_repl_test(start_at_zero-unsat_fixed_alternative_contradicted
+	"unsat (G o1[t]:bv[1] = 1) && ((F o1[t]:bv[1] = 0) || o1[0]:bv[1] = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror|scoped by a temporal")
+# Control: the conjunction itself keeps its answer
+add_repl_test(start_at_zero-unsat_conjunction_fixed_control
+	"unsat (G o1[t]:bv[1] = 0) && o2[0]:bv[1] = 1"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|not decided|rror|scoped by a temporal")
+# Control: an alternative that reads step t outside every temporal operator
+# is still refused
+add_repl_test(start_at_zero-relative_alternative_still_refused
+	"sat (F o1[t]:bv[1] = 0) || o2[t]:bv[1] = 1"
+	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "${_zero_verdict}")
+# Every choice for o1[t-1] = 1 at step 0 leaves o1[0] = 0 against
+# o1[0] = 1, which the second statement asks at step 1: unsat for every
+# choice, T.
+add_repl_test(start_at_zero-unsat_every_choice
+	"unsat (G o1[t] = 0) && (G o1[t-1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror")
+# An equivalence of a covered always and the negation of a covered
+# sometimes: (a && b) || (!a && !b) in negation normal form, with a and b
+# the same statement read two ways. No read before step 0 is left: T.
+add_repl_test(start_at_zero-valid_equivalence_covered
+	"valid (G ([t > 0] -> o1[t] = o1[t-1])) <-> (!(F ([t > 0] && o1[t] != o1[t-1])))"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|not decided|rror")
+# On the trace with o1 = 0 and o2 = 0 at every step the equivalence is the
+# free value of o1[t-1] = 0 at step 0: refused, naming the read.
+add_repl_test(start_at_zero-sat_equivalence_open
+	"sat (G o1[t-1] = 0) <-> (G o2[t] = 0)"
+	"o1\\[t-1\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# realizable takes no bound: the read is refused as before
+add_repl_test(start_at_zero-realizable_implication_refused
+	"realizable (G (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (G o2[t] = 1)"
+	"o1\\[t-2\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
+# U beside a read back stays refused, also under a negation
+add_repl_test(start_at_zero-negated_until_refused
+	"sat (G ([t > 0] -> o1[t] = o1[t-1])) && !((o2[t] = 1) U (o3[t] = 1))"
+	"not supported" FAIL_REGEX "${_zero_verdict}")
+
+# ── a deep lookback ─────────────────────────────────────────────────────────
+
+# The start writes a statement out at each step before its lookback: a
+# lookback past the cap is refused at once, with a time constraint too,
+# never after a billion instances.
+add_repl_test(start_at_zero-deep_lookback_refused
+	"sat always o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1]"
+	"a read 1073741823 steps before the current step is not supported"
+	FAIL_REGEX "${_zero_verdict}" TIMEOUT 60 REQUIRES bv)
+add_repl_test(start_at_zero-deep_lookback_refused_covered
+	"sat always ([t > 1073741822] -> o1[t+1073741823]:bv[1] = o1[t-1073741823]:bv[1])"
+	"a read 1073741823 steps before the current step is not supported"
+	FAIL_REGEX "${_zero_verdict}" TIMEOUT 60 REQUIRES bv)
+# A thousand steps back are written out as one statement, in time: valid
+# fixes each comparison read at a step before its lookback to F, and the
+# formula, F for that choice, is refused naming the reads.
+add_repl_test(start_at_zero-lookback_1000_in_time
+	"valid always o1[t+1000]:bv[1] = o1[t-1000]:bv[1]"
+	"the reads o1\\[t-1000\\].* at step 999[ ,].*before step 0"
+	FAIL_REGEX "${_zero_verdict}" TIMEOUT 120 REQUIRES bv)
+
+# ── a stream the user names like a mark ─────────────────────────────────────
+
+# The unsat command makes the mark o__zero_0 for o1[t-1] at step 0. A stream
+# the user writes with that name is reserved, after it on the line or in a
+# formula that has a mark of its own: refused as before, never a verdict
+# reached by fixing it to the mark's bound.
+add_repl_test(start_at_zero-user_mark_name_refused_after_mark
+	"unsat (G o1[t] = 0) && (G o1[t-1] = 1). sat o__zero_0[0] != 1"
+	"reserved internal prefix \\(name=o__zero_0\\)"
+	FAIL_REGEX ": F|%2: T|Assertion|Segmentation fault|terminate called")
+add_repl_test(start_at_zero-user_mark_name_refused_beside_mark
+	"sat (G o1[t-1] = 1) && o__zero_0[0] != 1"
+	"reserved internal prefix \\(name=o__zero_0\\)" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-user_mark_name_refused_alone
+	"sat o__zero_0[0] != 1"
+	"reserved internal prefix \\(name=o__zero_0\\)" FAIL_REGEX "${_zero_verdict}")
+
+# ── an update revising a part that reads back ───────────────────────────────
+
+# The update G(o1[t]:bv[2] > 0), written at step 2, takes effect at step 3,
+# its own step 0. The revised specification keeps it in that frame, beside
+# the running part that reads o2 one step back: it is printed reading o1 at
+# t (as o1[t] > 0 or the same o1[t] != 0), never at t-1, and o1 is nonzero
+# once the revision holds.
+add_multiline_repl_test(start_at_zero-revision_keeps_the_update_frame
+	"Updated specification \\([0-9]+ chars\\): [^\n]*o1\\[t\\]:bv\\[2\\] (!=|>) 0[^\n]*\n.*o1\\[4\\] := [123]\n"
+	STDIN "run 5 steps G([t > 0] -> (u[t] = i1[t] && o1[t]:bv[2] = o2[t-1]:bv[2])) .\\nF.\\nG(o1[t]:bv[2] > 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[t-1\\]:bv\\[2\\] (!=|>) 0|o1\\[4\\] := 0|no update was performed")
+
+# ── always statements in two clauses of a disjunction ───────────────────────
+
+# Each always statement starts at step 0 in its own clause. The first clause
+# asks o1 = 0 at every step and o1 != 0 at some step; the second asks
+# o2 = 0 from step 0 on (its step 0 reads o2 before step 0) and o2 != 0 at
+# some step. Both contradict themselves whatever value the read before
+# step 0 takes: F.
+set(_two_clauses "((G o1[t]:sbf = 0) && (F (o1[t]:sbf != 0 && o3[t]:sbf = 0))) || ((G o2[t-1]:sbf = 0) && (F o2[t]:sbf != 0))")
+add_repl_test(start_at_zero-always_statements_in_two_clauses
+	"sat ${_two_clauses}"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror")
+# its conjunctive normal form, taken from the history, reads back: refused,
+# never decided as one statement over both clauses
+add_repl_test(start_at_zero-always_statements_in_two_clauses_cnf_refused
+	"cnf ${_two_clauses} . sat %"
+	"${_derived_refused}"
+	FAIL_REGEX "%2: [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
+
+# ── a negated conjunction of always statements beside the same statements ───
+
+# Under the negation each always statement starts at step 0 as well, so the
+# formula reads (F o1 != 0 || F o2[t-1] != 0) && G o1 = 0 && G o2[t-1] = 0.
+# The two occurrences of o2[t-1] at step 0 stand for values of their own:
+# both true leave the formula satisfiable, so the choice decides it, and it
+# is refused naming the read, as the same formula typed in negation normal
+# form is.
+add_repl_test(start_at_zero-negated_conjunction_of_always_statements_refused
+	"sat !((G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)) && (G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)"
+	"o2\\[t-1\\][^\n]*reads? before step 0" FAIL_REGEX "${_zero_verdict}")
+add_repl_test(start_at_zero-negated_conjunction_of_always_statements_nnf_refused
+	"sat ((F o1[t]:sbf != 0) || (F o2[t-1]:sbf != 0)) && (G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)"
+	"o2\\[t-1\\][^\n]*reads? before step 0" FAIL_REGEX "${_zero_verdict}")
+
+# ── a TLSF import has no free time ──────────────────────────────────────────
+
+# TLSF has no time variable: a guarantee outside every temporal operator is
+# read at step 0, so the import writes it at the fixed step 0, never at a
+# relative step that would be too open, and the fixed step is decided as
+# written (g declared, as the import's streams are named by TLSF).
+add_raw_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { g; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf; r=$?; rm -rf $d; exit $r"
+	"\\(always \\(g\\[0\\]:bv\\[1\\] = 1\\)\\)"
+	FAIL_REGEX "g\\[t\\]|too open|rror" REQUIRES hostfs bv)
+add_repl_test(start_at_zero-tlsf_guarantee_at_a_fixed_step_decided
+	"g:bv[1] := out console. sat always (g[0]:bv[1] = 1)"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|too open|not supported|undefined|rror" REQUIRES bv)

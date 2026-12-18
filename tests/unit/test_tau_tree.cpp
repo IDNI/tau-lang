@@ -159,6 +159,48 @@ TEST_SUITE("canonize_quantifier_ids") {
 		CHECK(canonize_quantifier_ids<node_t>(raw) == expected);
 	}
 
+	// The id of a binder is 1 + the largest id of the binders nested in it:
+	// siblings of different heights, under one parent, must leave the
+	// parent the height of the tallest, whatever the order they come in.
+	TEST_CASE("a binder's id follows its tallest nested binder, siblings in any order") {
+		auto var = [](const char* n) {
+			return tau::build_variable(std::string(n),
+				tau_type_id<node_t>());
+		};
+		// ex a ( ex b (b=0)  &&  ex c ex d ex e (e=0)  &&  ex f (f=0) )
+		auto build = [&](bool canon) {
+			auto ex = [&](const char* n, tref f) {
+				return tau::build_wff_ex(var(n), f, canon);
+			};
+			tref tall = ex("c", ex("d", ex("e", x_eq_0("e"))));
+			tref s1 = ex("b", x_eq_0("b")), s2 = ex("f", x_eq_0("f"));
+			return ex("a", tau::build_wff_and(s1,
+				tau::build_wff_and(tall, s2)));
+		};
+		CHECK(canonize_quantifier_ids<node_t>(build(false))
+			== build(true));
+	}
+
+	// A long chain of nested binders: the ids were found by a walk over
+	// the whole stack of open binders at each one (quadratic in the depth).
+	// The expected formula comes from build_wff_ex_many, which numbers the
+	// same chain in one pass. The size keeps the traversal depth safe; the
+	// timeout is generous.
+	TEST_CASE("a deep chain of nested binders gets ids by depth" * doctest::timeout(120)) {
+		const size_t depth = 2000;
+		trefs vars;
+		for (size_t i = 0; i < depth; ++i)
+			vars.push_back(tau::build_variable(
+				"v" + std::to_string(i), tau_type_id<node_t>()));
+		tref body = tau::build_wff_and(x_eq_0("v0"),
+			x_eq_0(("v" + std::to_string(depth - 1)).c_str()));
+		tref raw = body;
+		for (size_t i = depth; i-- > 0;)
+			raw = tau::build_wff_ex(vars[i], raw, false);
+		CHECK(canonize_quantifier_ids<node_t>(raw)
+			== tau::build_wff_ex_many(vars, body));
+	}
+
 	TEST_CASE("functional quantifiers are left untouched") {
 		// canonize_quantifier_ids only recognizes is_quantifier (wff_all/
 		// wff_ex); bf_fall/bf_fex are functional quantifiers and are not
@@ -438,6 +480,117 @@ TEST_SUITE("io helper extractors") {
 		trefs vars{ tau::trim(v1), tau::trim(v2) };
 		CHECK(get_max_shift<node_t>(vars, false) == 10);
 		CHECK(get_max_shift<node_t>(vars, true) == 2);
+	}
+}
+
+// The always clauses share one start, so shift_forward_references delays
+// them together, and with them a conjunct with a statement that joins them
+// from under `||`, `!` or `->` (README "Lookback initialization").
+TEST_SUITE("shift_forward_references") {
+
+	// The main formula of `src` with its forward references shifted (the
+	// parse shifts them already; a second shift changes nothing), with no
+	// construction hook folding a written literal.
+	static tref shifted(const char* src) {
+		use_hooks_guard<node_t> hooks_off(false);
+		auto r = shift_forward_references<node_t>(spec_or_fail(src));
+		REQUIRE( r.has_value() );
+		return r.value();
+	}
+
+	// The deepest lookback `fm` reads the stream `name` with: 0 for `[t]`
+	// alone, -1 when a forward reference to it is left.
+	static int_t lookback(tref fm, const char* name) {
+		int_t k = 0;
+		for (tref v : tau::get(fm).select_top(
+			is_child<node_t, tau::io_var>))
+		{
+			if (get_var_name<node_t>(v) != name
+				|| is_io_initial<node_t>(v)) continue;
+			if (tau::get(v).find_top(is<node_t, tau::fwd_shift>))
+				return -1;
+			k = std::max(k, get_io_var_shift<node_t>(v));
+		}
+		return k;
+	}
+
+	// Whether every term node `bf` of `fm` has its type, as a debug parse
+	// checks: the anchor of a delayed statement, built with the hooks off,
+	// was untyped and aborted the parse ("Untyped term node").
+	static bool terms_typed(tref fm) {
+		for (tref n : tau::get(fm).select_all(is<node_t, tau::bf>))
+			if (tau::get(n).get_ba_type() == 0) return false;
+		return true;
+	}
+
+	TEST_CASE("shift_forward_references: an always statement under || moves with the always clauses") {
+		// one step later, all of them: o1 is read at t-1, and each
+		// statement of the disjunction is anchored at the step it had
+		tref fm = shifted("(G(o1[t] = 0)) && "
+			"((G(o2[t+1] = 1)) || (G(o3[t+1] = 1))).");
+		CHECK( terms_typed(fm) );
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// the forward reference in an always clause
+		fm = shifted("(G(o1[t+1] = 0)) && "
+			"((G(o2[t] = 1)) || (G(o3[t] = 1))).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// by the furthest forward reference among them all
+		fm = shifted("(G(o1[t] = 0)) && ((G(o2[t+2] = 1)) || "
+			"((G(o3[t+1] = 1)) && ((G(o4[t] = 1)) || (G(o5[t-1] = 1))))).");
+		CHECK( lookback(fm, "o1") == 2 );
+		CHECK( lookback(fm, "o2") == 2 );
+		CHECK( lookback(fm, "o3") == 2 );
+		CHECK( lookback(fm, "o4") == 2 );
+		CHECK( lookback(fm, "o5") == 3 );
+	}
+
+	TEST_CASE("shift_forward_references: a statement read under a negation") {
+		// !F is an always statement
+		tref fm = shifted("(G(o1[t] = 0)) && !(F(o2[t+1] = 0)).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o2") == 1 );
+		// so is the F on the left of ->, as the G on its right
+		fm = shifted("(G(o1[t] = 0)) && "
+			"((F(o2[t+1] = 0)) -> (G(o3[t] = 1))).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		fm = shifted("(G(o1[t] = 0)) && "
+			"((G(o3[t] = 1)) <- (F(o2[t+1] = 0))).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// <-> reads both sides both ways
+		fm = shifted("(G(o1[t] = 0)) && "
+			"((F(o2[t+1] = 1)) <-> (F(o3[t] = 1))).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+	}
+
+	TEST_CASE("shift_forward_references: a sometimes statement is delayed alone") {
+		tref fm = shifted("(G(o1[t] = 0)) && "
+			"((F(o2[t+1] = 1)) || (F(o3[t+1] = 1))).");
+		CHECK( lookback(fm, "o1") == 0 );
+		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// !G is a sometimes statement, as the G on the left of ->
+		fm = shifted("(G(o1[t] = 0)) && !(G(o2[t+1] = 0)).");
+		CHECK( lookback(fm, "o1") == 0 );
+		CHECK( lookback(fm, "o2") == 1 );
+		fm = shifted("(G(o1[t] = 0)) && "
+			"((G(o2[t+1] = 0)) -> (F(o3[t] = 1))).");
+		CHECK( lookback(fm, "o1") == 0 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// and beside always clauses that move, it stays; the always
+		// clause that reads only ahead is anchored at the shared delay,
+		// so it reads o2 one step back
+		fm = shifted("(G(o1[t] = 0)) && (G(o2[t+1] = 1)) && "
+			"(F(o3[t] = 1)).");
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o2") == 1 );
+		CHECK( lookback(fm, "o3") == 0 );
 	}
 }
 
@@ -892,8 +1045,8 @@ TEST_SUITE("semantic-error predicates: the untested polarity") {
 
 	TEST_CASE("a call beside an inline temporal clause is scoped by its definition") {
 		// The body of scoped_r is under always, so scoped_r() needs no
-		// scope of its own under ->; the body of bare_b is not, so
-		// bare_b() is an atom outside any temporal quantifier.
+		// scope of its own under ->; the body of bare_b is not, so the
+		// call written out reads o1[t] outside any temporal quantifier.
 		CHECK(tau::get("scoped_r() := always (o1[t] = 1)."
 			"scoped_r() -> (always (o1[t] != 0)).").value_or(nullptr)
 			!= nullptr);
@@ -947,6 +1100,67 @@ TEST_SUITE("get_free_vars edge inputs") {
 		const trefs& fv = get_free_vars<node_t>(tau::build_bf_fex(x, body));
 		REQUIRE(fv.size() == 1);
 		CHECK(get_var_name<node_t>(fv[0]) == "y");
+	}
+
+	// An unrolled lookback is a chain of conjuncts as long as the lookback
+	// (`o1[t] = o1[t-2000]` unrolls to thousands). The walk kept a call
+	// frame for each conjunct and overflowed the stack on a long chain; it
+	// keeps its own stack now, so the depth is bounded by memory only.
+
+	// a_1 && (a_2 && (... && a_n)), each a_i over its own variable: the
+	// right operand of every conjunction is the next one (the spine).
+	auto conjunct_chain = [](const std::string& prefix, size_t n) {
+		tref chain = x_eq_0((prefix + std::to_string(n - 1)).c_str());
+		for (size_t i = n - 1; i-- > 0; )
+			chain = tau::build_wff_and(
+				x_eq_0((prefix + std::to_string(i)).c_str()), chain);
+		return chain;
+	};
+
+	TEST_CASE("a conjunction chain of 200000 conjuncts has all its variables") {
+		const size_t n = 200000;
+		const trefs& fv = get_free_vars<node_t>(conjunct_chain("deep", n));
+		CHECK(fv.size() == n);
+		CHECK(std::is_sorted(fv.begin(), fv.end(), tau::subtree_less));
+	}
+
+	TEST_CASE("a short chain keeps its variables, a binder removes its own") {
+		// The control of the deep case: the same shape, small, and a
+		// binder over its first variable inside.
+		tref chain = conjunct_chain("short", 3);
+		const trefs& fv = get_free_vars<node_t>(chain);
+		REQUIRE(fv.size() == 3);
+		std::set<std::string> names;
+		for (tref v : fv) names.insert(get_var_name<node_t>(v));
+		CHECK(names == std::set<std::string>{"short0", "short1", "short2"});
+		tref x = tau::build_variable(std::string("short0"),
+			tau_type_id<node_t>());
+		const trefs& bound = get_free_vars<node_t>(tau::build_wff_ex(x, chain));
+		names.clear();
+		for (tref v : bound) names.insert(get_var_name<node_t>(v));
+		CHECK(names == std::set<std::string>{"short1", "short2"});
+	}
+
+	TEST_CASE("the walk stops at the time limit of the command") {
+		// The walk builds no node, so the polls of the tree store never
+		// reach it: it polls the limits itself. The formula is built before
+		// the command opens, then walked in a command whose time has
+		// already passed, with a whole poll period before the next check.
+		tref chain = conjunct_chain("limited", 20000);
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			limits_countdown = limits_poll_period;
+			try { get_free_vars<node_t>(chain); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK(reached == limit_kind::time);
+		// Outside a command the same formula is answered in full.
+		CHECK(get_free_vars<node_t>(chain).size() == 20000);
 	}
 }
 
@@ -1405,6 +1619,42 @@ TEST_SUITE("tree node-level API") {
 		CHECK( c.has_error() );
 	}
 #endif
+
+	// Every node the store builds is a poll of the limits of the command
+	// (global_limits.h). A new right sibling and a new value are built in
+	// the base store, not through tau's get: they polled nothing, so a
+	// rewrite made of them alone ran on past its limit. Each is run here in
+	// a command whose time has passed, with its own build as the next check.
+	TEST_CASE("a new right sibling or value polls the limits of the command") {
+		tref n = tau::build_var_name(std::string("polled_a"));
+		tref r = tau::build_var_name(std::string("polled_b"));
+		node_t v(tau::var_name, dict("polled_c"));
+		auto reached_by = [](auto&& build) {
+			const size_t saved = time_limit_param;
+			time_limit_param = 1;
+			limit_kind reached = limit_kind::none;
+			{
+				limits_scope command;
+				limits().deadline = limits_state::clock::now();
+				limits_countdown = 1;
+				try { build(); }
+				catch (const limit_reached& e) { reached = e.kind; }
+			}
+			time_limit_param = saved;
+			return reached;
+		};
+		CHECK( reached_by([&] { (void) tau::get(n, r); }) == limit_kind::time );
+		CHECK( reached_by([&] { (void) tau::get(n).replace_value(v); })
+			== limit_kind::time );
+		// Outside a command the same builds give their nodes.
+		tref sib = tau::get(n, r);
+		REQUIRE( sib != nullptr );
+		CHECK( tau::get(sib).get_string() == "polled_a" );
+		CHECK( tau::get(sib).right_sibling() == r );
+		tref nv = tau::get(n).replace_value(v);
+		REQUIRE( nv != nullptr );
+		CHECK( tau::get(nv).get_string() == "polled_c" );
+	}
 }
 
 // ── tree<node> builder wrappers ─────────────────────────────────────────────

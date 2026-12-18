@@ -53,9 +53,11 @@ struct severity_codec {
 		if (*text == "warning")
 			return r.with_value(boost::log::trivial::warning);
 		if (*text == "error") return r.with_value(boost::log::trivial::error);
+		// the refusal names the words the option takes
 		return r.with_error(code::invalid_argument,
 			parser_strings::messages::option_bad_value,
-			{ { label::name, "severity" }, { label::value, *text } });
+			{ { label::name, "severity" }, { label::value, *text },
+				{ label::expected, "trace|debug|info|warning|error" } });
 	}
 };
 
@@ -74,10 +76,10 @@ inline const option_set tau_cli_option_set{
 		{ "severity", "ui", std::string("info"),
 			"severity level (trace/debug/info/warning/error)", {}, false },
 		{ "benchmarks", "run", true,
-			"print benchmarks (enabled by default)", {}, false },
+			"print benchmarks", {}, false },
 		{ "quit", "cli", false, "quit when no input", {}, false },
-		{ "charvar", "run", true, "charvar (enabled by default)", {},
-			false },
+		{ "charvar", "run", true, "read a variable as one letter and "
+			"digits, so xy is x & y", {}, false },
 		{ "indenting", "ui", false, "indenting of formulas", {}, false },
 		{ "print-types", "ui", false, "print the type of every variable "
 			"and constant that is not tau", {}, false },
@@ -87,8 +89,7 @@ inline const option_set tau_cli_option_set{
 			{}, false, true },
 		{ "legacy-repl", "cli", false,
 			"use legacy terminal REPL instead of FTXUI", {}, false },
-		{ "status", "ui", true, "display status (enabled by default)", {},
-			false },
+		{ "status", "ui", true, "display status", {}, false },
 		{ "color", "ui", false, "use colors (enabled by default in the "
 			"REPL on a terminal only)" },
 		{ "error-quits", "ui", false, "quit at the first line that "
@@ -131,13 +132,16 @@ inline const option_set tau_cli_option_set{
 			"preset's generator otherwise)", {}, false },
 	},
 	{
-		{ "gen", "generates the C++ artifact for a Tau spec file "
-			"(no build)" },
-		{ "codegen", "another name for gen" },
+		{ "gen", "generates the C++ artifact (with --aiger the "
+			"circuit) of each Tau spec file given, without building "
+			"it: tau gen [ options ] <specification file>..." },
+		{ "codegen", "another name for gen: tau codegen [ options ] "
+			"<specification file>..." },
 		{ "compile", "compiles a Tau spec file into a standalone "
-			"executable" },
+			"executable: tau compile [ options ] <specification file>" },
 		{ "import-tlsf", "writes the Tau spec of a TLSF basic file "
-			"(stdout, or the -o path)" },
+			"(stdout, or the -o path): tau import-tlsf [ options ] "
+			"<TLSF file>" },
 	}
 };
 
@@ -169,7 +173,6 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "preprocessing", { "", 'B' } }, { "spec-size-warn", { "", 'w' } },
 	{ "pwr-semantic", { "", 'Z' } },
 	{ "step-definitional-propagation", { "", 't' } },
-	{ "max-revision-alts", { "", 'a' } },
 	{ "block-max-splits", { "", 'p' } }, { "block-max-rounds", { "", 'r' } },
 	{ "cqe-max-clauses", { "", 'Q' } }, { "lgrs-max-vars", { "", 'g' } },
 	{ "block-squeeze-cap", { "", 'z' } },
@@ -178,13 +181,10 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "max-enum-steps", { "", 'E' } }, { "max-rewrite-rounds", { "", 'R' } },
 	{ "max-consistency-subsets", { "", 'j' } },
 	{ "max-cover-products", { "", 'n' } },
-	{ "max-constant-size", { "", 'u' } }, { "cache-bound", { "", 'A' } },
+	{ "cache-bound", { "", 'A' } },
 	{ "ltl-alg", { "", 'L' } },
-	{ "ltl-hoa-max-states", { "", 'Y' } },
-	{ "ltl-guard-max-cubes", { "", 'U' } },
 	{ "ltl-refinement-rounds", { "", 'D' } },
 	{ "ltl-window-max-paths", { "", 'O' } },
-	{ "tref-budget", { "", 'y' } }, { "tref-budget-soft", { "", 'C' } },
 	{ "gc-min-size", { "", 'G' } }, { "gc-growth-factor", { "", 'W' } },
 	// the tau algebra
 	{ "ba-component-factoring", { "", 'K' } },
@@ -193,9 +193,15 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 
 /// The program data of the tau executable for `parse_args()` and `help()`.
 inline const args_config tau_args_config{
-	.name = "tau", .help_header = "tau [ <specification file> ]",
-	.description = "Tau language. A global option comes before the "
-		"command.", .default_command = "",
+	// The help prints the header, then `[ options ] <command> ...`: a file
+	// in the header read as optional for `gen`, which needs one, and the
+	// command as required, while `tau` alone opens the REPL. The ways to
+	// call tau are in the description instead.
+	.name = "tau", .help_header = "tau",
+	.description = "Tau language. Without a command, tau runs the "
+		"specification file given, or opens the REPL without one: "
+		"tau [ options ] [ <specification file> ]. A global option comes "
+		"before the command.", .default_command = "",
 	.default_command_when_inputs = "", .global_surface = "" };
 
 /// The number of options at the start of @ref tau_cli_option_set that a

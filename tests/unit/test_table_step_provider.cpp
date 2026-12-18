@@ -14,6 +14,7 @@
 
 #include <map>
 #include <memory>
+#include <sstream>
 
 using namespace idni::tau_lang;
 
@@ -95,11 +96,13 @@ bool atom_holds(tref tmpl, const assignment<node_t>& memory,
 
 TEST_SUITE("table_step_provider") {
 
-	// A label past ltl-guard-max-cubes refuses the table, as it refuses the
+	// Every cube of a label is a row of the table, however many there are;
+	// a label that does not read refuses the table, as it refuses the
 	// generated program: an omitted edge would drop a transition of the
-	// strategy from the run.
-	TEST_CASE("an edge label past ltl-guard-max-cubes refuses the table"
-		* doctest::skip(!ltlsynt_available())) {
+	// strategy from the run. The wide label is the label of the edge 600
+	// times over, the same label with 600 times its cubes.
+	TEST_CASE("an edge label of many cubes gives a table, and one that does "
+		"not read refuses it" * doctest::skip(!ltlsynt_available())) {
 		std::string ct = carrier_type_str();
 		std::string spec = "G(o1[t]" + ct + " = {1}" + ct
 			+ " <-> i1[t]" + ct + " = {1}" + ct + ").";
@@ -117,15 +120,17 @@ TEST_SUITE("table_step_provider") {
 		auto sol = r.value();
 		REQUIRE(sol.has_value());
 		REQUIRE(make_table_provider<node_t>(*sol).has_value());
-		auto capped = *sol;
-		REQUIRE(!capped.aut.edges.empty());
-		REQUIRE(!capped.aut.edges[capped.aut.initial_state].empty());
-		capped.aut.edges[capped.aut.initial_state][0].guard_label = "0 | !0";
-		const size_t saved = ltl_guard_max_cubes_param;
-		ltl_guard_max_cubes_param = 1;
-		auto table = make_table_provider<node_t>(capped);
-		ltl_guard_max_cubes_param = saved;
-		CHECK(table.has_error());
+		REQUIRE(!sol->aut.edges.empty());
+		REQUIRE(!sol->aut.edges[sol->aut.initial_state].empty());
+		auto wide = *sol;
+		auto& label = wide.aut.edges[wide.aut.initial_state][0].guard_label;
+		const std::string once = "(" + label + ")";
+		label = once;
+		for (size_t i = 1; i < 600; ++i) label += " | " + once;
+		CHECK(make_table_provider<node_t>(wide).has_value());
+		auto unread = *sol;
+		unread.aut.edges[unread.aut.initial_state][0].guard_label = "0 |";
+		CHECK(make_table_provider<node_t>(unread).has_error());
 	}
 
 	TEST_CASE("propositional spec: table provider matches the solve provider"
@@ -203,6 +208,53 @@ TEST_SUITE("table_step_provider") {
 		for (auto& v : solve_vals) CHECK(v == "0");
 		REQUIRE(table_vals.size() == 3);
 		for (auto& v : table_vals) CHECK(v == "0");
+	}
+
+	// A table program keeps a stream it does not print (its warm-up,
+	// o__warmup, or a program-set stream) in a vector beside its console
+	// outputs (tau_compile.tmpl.h's emit_main): such a stream prints no
+	// label, so its longer name does not widen the label column, as in
+	// `run`, which writes `o1[0] := 0`. Here the stream kept in a vector is
+	// an output the specification writes, so the table plays it.
+	TEST_CASE("a table program's warm-up does not widen the label column"
+		* doctest::skip(!ltlsynt_available())) {
+		std::string ct = carrier_type_str();
+		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
+		std::string spec = "G(o1[t]" + ct + " = {0}" + ct
+			+ " && olonglabel[t]" + ct + " = {0}" + ct + ").";
+
+		io_context<node_t> solve_ctx;
+		solve_ctx.add_output("o1", carrier_tid,
+			std::make_shared<vector_output_stream>());
+		solve_ctx.add_output("olonglabel", carrier_tid,
+			std::make_shared<vector_output_stream>());
+		tref fm = parse_against(solve_ctx, spec);
+		REQUIRE(fm != nullptr);
+		auto r = solve_ltl_aba<node_t>(fm);
+		REQUIRE(r.has_value());
+		REQUIRE(r.value().has_value());
+		auto table = make_table_provider<node_t>(*r.value());
+		REQUIRE(table.has_value());
+		auto [provider, bounds] = table.value();
+		REQUIRE(provider != nullptr);
+
+		io_context<node_t> table_ctx;
+		table_ctx.add_output_console("o1", carrier_tid);
+		table_ctx.add_output("olonglabel", carrier_tid,
+			std::make_shared<vector_output_stream>());
+		trefs live_probe_atoms = provider->live_probe_atoms();
+		auto interp = interpreter<node_t>::make_table_interpreter(
+			table_ctx, provider, bounds.first, bounds.second,
+			live_probe_atoms);
+		REQUIRE(interp.has_value());
+		std::ostringstream printed;
+		std::streambuf* saved = std::cout.rdbuf(printed.rdbuf());
+		auto stepped = api<node_t>::step(*interp);
+		std::cout.rdbuf(saved);
+		REQUIRE(stepped.has_value());
+		CAPTURE(printed.str());
+		CHECK(printed.str().find("o1[0] := ") != std::string::npos);
+		CHECK(printed.str().find("o1[0]  ") == std::string::npos);
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -533,7 +585,9 @@ TEST_SUITE("table_step_provider") {
 			"i1", 0, carrier_tid) }).has_value());
 	}
 
-	TEST_CASE("atoms over earlier outputs without a Mealy view: no table"
+	// The bounds of the Mealy view are retired for a program's strategy: a
+	// table is built from the view whatever they hold, as it was before.
+	TEST_CASE("atoms over earlier outputs: the table has a Mealy view whatever the retired bounds"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		std::string ct = carrier_type_str();
@@ -552,16 +606,16 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(nfm.value());
 		REQUIRE(r.has_value());
 		REQUIRE(r.value());
-		// no view within a bound of 0 states
-		const size_t saved = data_game_mealy_max_states;
+		// a bound of 0 states and 0 edges used to leave no view, and so no
+		// table
+		const size_t saved_states = data_game_mealy_max_states,
+			saved_edges = data_game_mealy_max_edges;
 		data_game_mealy_max_states = 0;
+		data_game_mealy_max_edges = 0;
 		auto table = make_table_provider<node_t>(*r.value());
-		data_game_mealy_max_states = saved;
-		CHECK_FALSE(table.has_value());
-		std::ostringstream oss;
-		table.print(oss);
-		CHECK(oss.str().find("makes a claim the outputs of a step cannot always meet")
-			!= std::string::npos);
+		data_game_mealy_max_states = saved_states;
+		data_game_mealy_max_edges = saved_edges;
+		CHECK(table.has_value());
 	}
 
 #ifdef TAU_PACK_HAS_BA_QLT
@@ -782,6 +836,27 @@ TEST_SUITE("table_step_provider") {
 		table.print(oss);
 		CHECK(oss.str().find("has no flag slot to play it by")
 			!= std::string::npos);
+	}
+
+	// A self-lookback carrier atom names one variable (two free-var nodes),
+	// so it is solved per edge like a data atom, not refused as "several
+	// variables". The o1 = i1 test above is the control: it still has no
+	// flag slot.
+	TEST_CASE("a carrier output self-lookback atom: table is built"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		std::string ct = carrier_type_str();
+		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
+		std::string spec = "G(o1[t]" + ct + " != o1[t-1]" + ct + ").";
+		io_context<node_t> ctx;
+		ctx.add_output("o1", carrier_tid, std::make_shared<vector_output_stream>());
+		tref fm = parse_against(ctx, spec);
+		REQUIRE(fm != nullptr);
+		auto r = solve_ltl_aba<node_t>(fm);
+		REQUIRE(r.has_value());
+		REQUIRE(r.value());
+		auto table = make_table_provider<node_t>(*r.value());
+		CHECK(table.has_value());
 	}
 
 	// Disequalities over an atomless type make an edge eligible for the

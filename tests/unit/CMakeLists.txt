@@ -53,12 +53,12 @@ set(TESTS
 	ltl_many_sorted
 	ltl_strategy_exec
 
-	algorithm_a
-	algorithm_b
-	algorithm_d
+	ltl_synth_game
 	ltl_aba_open_points
+	qlt_route_differential
 	ltl_aba_limit_polls
 	data_game_closed_regions
+	data_game_codes_rebuilt
 	cli_options
 	cvc5_version
 	platform_macros
@@ -73,9 +73,6 @@ set(TESTS
 	normal_forms
 	nso_ba
 	nso_rr
-	ocltl_phi_delta
-	ocltl_runtime_witness
-	ocltl_types
 	rr
 	self_check_routes
 	refuses_like_run

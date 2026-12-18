@@ -4,6 +4,11 @@
 #include "test_tau_helpers.h"
 
 #include "boolean_algebras/bv/bv_ba.h"
+#include "test_bv_sat_status.h"
+
+#include <optional>
+#include <sstream>
+#include <string>
 
 // A process at the memory limit of the operating system (ulimit -v) fails
 // every allocation, so an allocation in a destructor at exit ends it with
@@ -153,6 +158,12 @@ TEST_SUITE("bv memos stay bounded") {
 	}
 }
 
+static std::string to_hex(size_t n) {
+	std::ostringstream os;
+	os << std::hex << n;
+	return os.str();
+}
+
 TEST_SUITE("bv literals read in many spellings") {
 
 	// The parser keeps the tree of every text it reads. A value read again
@@ -181,14 +192,70 @@ TEST_SUITE("bv literals read in many spellings") {
 		CHECK( bitvector_parser::tree::node_count() == before );
 	}
 
+	// The parser keeps the tree of every text it parses, so a literal of the
+	// grammar is read without it: even distinct values add no tree, each
+	// still denotes its own constant, and a text that is no literal is
+	// still handed to the parser and refused.
+	TEST_CASE("distinct values add no parser trees") {
+		tref ty = bv_type<node_t>(16);
+		auto value = [&](const std::string& s) {
+			auto r = ba_constants<node_t>::get(s, ty);
+			REQUIRE( r.has_value() );
+			return r.value().first;
+		};
+		const auto zero = value("0");
+		const size_t before = bitvector_parser::tree::node_count();
+		// a constant is copy constructible but not assignable
+		std::optional<decltype(value("0"))> prev;
+		prev.emplace(zero);
+		for (size_t i = 1; i <= 2000; ++i) {
+			const std::string d = std::to_string(i * 7);
+			const auto v = value(d);
+			CHECK( v != *prev );
+			CHECK( value("#x" + to_hex(i * 7)) == v );
+			prev.emplace(v);
+		}
+		// the REPL's truncation check does not parse a complete literal
+		// either (it used to parse each distinct spelling it was given)
+		for (size_t i = 1; i <= 2000; ++i) {
+			CHECK( !ba_descriptor<bv, node_t>::literal_incomplete(
+				std::to_string(i * 7 + 100000)) );
+			CHECK( !ba_descriptor<bv, node_t>::literal_incomplete(
+				" #x" + to_hex(i * 7 + 100000) + " ") );
+		}
+		CHECK( bitvector_parser::tree::node_count() == before );
+		// control: what is no literal is parsed (and refused) as before
+		CHECK( !ba_constants<node_t>::get("12ab", ty).has_value() );
+		CHECK( !ba_constants<node_t>::get("65536", ty).has_value() );
+		CHECK( value("65535") != zero );
+		// control: a truncated literal is still told from a complete one
+		CHECK( ba_descriptor<bv, node_t>::literal_incomplete("#x") );
+		CHECK( ba_descriptor<bv, node_t>::literal_incomplete("#b") );
+	}
+
+	TEST_CASE("leading white space preserves bitvector prefixes") {
+		tref ty = bv_type<node_t>(8);
+		auto five = ba_constants<node_t>::get("5", ty);
+		REQUIRE( five.has_value() );
+		for (const auto& s : { " 0x05", "\t0x05", "\n0X005\r", " 0b101 ",
+				"\r\n0B00101", "\v\f0x5", " #x05", " #b101" }) {
+			CAPTURE(s);
+			auto r = ba_constants<node_t>::get(s, ty);
+			CHECK( r.has_value() );
+			if (r.has_value()) CHECK( r.value().first == five.value().first );
+		}
+	}
+
 	// What does not give a constant is read as written.
 	TEST_CASE("a literal past the width or malformed is still refused") {
 		tref ty = bv_type<node_t>(8);
 		CHECK( !ba_constants<node_t>::get("000256", ty).has_value() );
 		CHECK( !ba_constants<node_t>::get("0x0100", ty).has_value() );
 		CHECK( !ba_constants<node_t>::get("00x5", ty).has_value() );
-		// 0x is #x only at the start of the literal, as before
-		CHECK( !ba_constants<node_t>::get("\t0x05", ty).has_value() );
+		for (const auto& s : { " 0x", " 0x 5", " 0B102", " 0b1 0", " 0x100" }) {
+			CAPTURE(s);
+			CHECK( !ba_constants<node_t>::get(s, ty).has_value() );
+		}
 		CHECK( ba_constants<node_t>::get("000255", ty).has_value() );
 	}
 }
@@ -294,13 +361,16 @@ TEST_SUITE("bv solver budgets and declines") {
 		CHECK( !st.has_value() );
 	}
 
-	// An undecided question is neither sat, unsat nor valid.
+	// An undecided question has no definite status: neither sat, unsat,
+	// valid nor invalid.
 	TEST_CASE("an untranslatable formula is neither unsat nor valid") {
 		tref fm = closed_form(
 			"ex x:bv[8] (x + { 1 }:bv[8] = { 0 }:bv[8] && q(x)).");
 		CHECK( !bv_formula_sat_status<node_t>(fm).value().has_value() );
-		CHECK( !is_bv_formula_unsat<node_t>(fm) );
-		CHECK( !is_bv_formula_valid<node_t>(fm) );
+		CHECK_FALSE( bv_sat<node_t>(fm) );
+		CHECK_FALSE( bv_unsat<node_t>(fm) );
+		CHECK_FALSE( bv_valid<node_t>(fm) );
+		CHECK_FALSE( bv_invalid<node_t>(fm) );
 	}
 
 	TEST_CASE("an unknown verdict is neither unsat nor valid") {
@@ -310,12 +380,11 @@ TEST_SUITE("bv solver budgets and declines") {
 			time_budget_handled scope(std::chrono::seconds(0));
 			CHECK( bv_formula_sat_status<node_t>(fm).value()
 				== bv_sat_status::unknown );
-			CHECK( !is_bv_formula_sat<node_t>(fm) );
-			CHECK( !is_bv_formula_unsat<node_t>(fm) );
-			CHECK( !is_bv_formula_valid<node_t>(fm) );
+			CHECK_FALSE( bv_sat<node_t>(fm) );
+			CHECK_FALSE( bv_unsat<node_t>(fm) );
+			CHECK_FALSE( bv_valid<node_t>(fm) );
 		}
-		CHECK( is_bv_formula_sat<node_t>(fm) );
-		CHECK( !is_bv_formula_unsat<node_t>(fm) );
+		CHECK( bv_sat<node_t>(fm) );
 	}
 
 	// The unknown of a spent budget answers for that budget only: the
@@ -366,6 +435,28 @@ TEST_SUITE("bitvector_literal_fits") {
 		CHECK( !bitvector_literal_fits(8, "1a", 10) );
 		CHECK( !bitvector_literal_fits(8, "-1", 10) );
 		CHECK( !bitvector_literal_fits(8, "1", 8) );
+	}
+
+	// The bit count was found by halving the whole digit string once per bit,
+	// so a long literal cost width * length digit operations (minutes for a
+	// million digits at width 65535). The answer must not depend on that.
+	TEST_CASE("a very long literal is decided without a pass per bit") {
+		const size_t w = 65535;
+		// refused by length alone
+		CHECK( !bitvector_literal_fits(w, std::string(1000000, '9'), 10) );
+		CHECK( !bitvector_literal_fits(w, std::string(1000000, '1'), 2) );
+		CHECK( !bitvector_literal_fits(w, std::string(1000000, 'f'), 16) );
+		// leading zeros do not count, however many
+		CHECK( bitvector_literal_fits(w, std::string(1000000, '0') + "1", 10) );
+		CHECK( bitvector_literal_fits(w, std::string(1000000, '0') + "1", 2) );
+		// the exact edge of the width
+		CHECK( bitvector_literal_fits(w, std::string(w, '1'), 2) );
+		CHECK( !bitvector_literal_fits(w, std::string(w + 1, '1'), 2) );
+		CHECK( bitvector_literal_fits(w, "7" + std::string(w / 4, 'f'), 16) );
+		CHECK( !bitvector_literal_fits(w, "8" + std::string(w / 4, 'f'), 16) );
+		// 10^19728 has 65535 bits, 10^19729 has 65538
+		CHECK( bitvector_literal_fits(w, "1" + std::string(19728, '0'), 10) );
+		CHECK( !bitvector_literal_fits(w, "1" + std::string(19729, '0'), 10) );
 	}
 
 	TEST_CASE("a constant that does not fit its type is a parse error") {
