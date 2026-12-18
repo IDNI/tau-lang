@@ -4704,7 +4704,14 @@ them alike. After replacing all such streams with
 the respective value, it is checked again if `update` is satisfiable given these memory references.
 If it is unsatisfiable, no update is performed. Otherwise, we move to the next step:
 2) The running specification is stored as **parts**: the clauses that share an output stream
-form one part. Only the parts that share an output with `update` are revised; the others, among them
+form one part. A `sometimes` statement of a part is an obligation from the step its part
+starts at: step 0 for the specification the run started with, and the step it takes effect at
+for a part an update adds or a revision rebuilds. A step meets the statement when its body holds
+there and reads no step before that start; a body that reads a fixed later step is decided
+once that step is played. Before the revision, the `sometimes` statements the run has met are
+removed from the running specification: the revised specification does not list them, and
+`update` issuing an equal statement again issues a new obligation, so the part is rebuilt
+from the step `update` takes effect at. Only the parts that share an output with `update` are revised; the others, among them
 the definition of `u`, are kept unchanged. When `update` joins several parts, they are merged first.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
 first alternative that has a solution for the current inputs and memory is executed. Let `aw_update`
@@ -4712,6 +4719,11 @@ denote the `G` part of `update` and, for each alternative `A_i` of a part, let `
 The clauses of `update` are tried in order, and the first one that yields a revision is taken:
    - If the clause is not satisfiable from the current step on, the next clause is tried.
    - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
+     So does a part that the revision leaves equal to itself because `update` issues again a
+     `sometimes` statement the part still has to meet, unless its body reads an earlier step
+     (`t-k`), a fixed step not yet played, or nests a temporal operator: such an obligation
+     depends on the step it counts from, and the part is rebuilt from the step `update` takes
+     effect at, where a witness meets both.
    - Each body becomes `b_i && aw_update`, after aligning the lookbacks of both.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
    - If `G` of the disjunction of the new bodies, together with the `F` parts of `update`, is not
