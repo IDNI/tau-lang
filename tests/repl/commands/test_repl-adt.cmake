@@ -1005,12 +1005,14 @@ add_multiline_repl_test(adt-capture_binder_with_a_declared_type
 # step with no call left only rebuilds it, and that rebuild was read as a
 # change that came back to a form reached before. The lines are separate,
 # as in the demo: chained with '.' on one line, the second was answered.
+# Both lines give p.a = 0, which the history holds once: the second prints
+# as %1 again.
 add_multiline_repl_test(adt-fixed_point_over_a_member_after_an_indexed_call
-	"%2: p\\.a:sbf = 0[\r\n]"
+	"%1: p\\.a:sbf = 0[\r\n].*%1: p\\.a:sbf = 0[\r\n]"
 	STDIN "qz[0](x) := (x:sbf = 0)\\nqz[n](x) := qz[n-1](x) && (x:sbf != 1)\\ntype Point = {a: sbf, b: sbf}.\\nn (p:Point = p) && qz[3](p.a)\\nn (p:Point = p) && qz(p.a)\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates|%2:")
 # The same over a plain variable.
 add_multiline_repl_test(adt-fixed_point_after_an_indexed_call
-	"%2: y:sbf = 0[\r\n]"
+	"%1: y:sbf = 0[\r\n].*%1: y:sbf = 0[\r\n]"
 	STDIN "qz[0](x) := (x:sbf = 0)\\nqz[n](x) := qz[n-1](x) && (x:sbf != 1)\\nn (y:sbf = y) && qz[3](y)\\nn (y:sbf = y) && qz(y)\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates|%2:")
