@@ -146,10 +146,13 @@ add_codegen_cli_test(test_codegen_cli-positional_atom_latched
 # a comparison of a fixed step with step t reads a hidden held copy: the
 # program repeats i1[1] and keeps the copy to itself. The copy is read a
 # step back, so the program asks for i1[1] right after step 0, as `run` does.
+# G F leaves the program free to choose the steps it meets i1[1] at: it
+# plays 3 at some step from 2 on (steps 2 and 4 now), not at a fixed one,
+# as ltl_decisions-fixed_and_relative_comparison_run reads `run`.
 add_codegen_cli_test(test_codegen_cli-fixed_and_relative_comparison_held
 	"G(F(o3[t]:bv[2] = i1[1]:bv[2])) && G(o2[t]:bv[2] = o3[t]:bv[2])"
 	"test_codegen_cli-fixed_and_relative_comparison_held.scratch"
-	"EXIT=0.*o3\\[3\\] := 3"
+	"EXIT=0.*o3\\[[2-4]\\] := 3"
 	FAIL_REGEX "o__ltl|UNKNOWN|UNREALIZABLE|EXIT=1"
 	PROGRAM_STDIN "3\\n\\n\\n\\n"
 	REQUIRES ltlsynt TIMEOUT 900 COMPILES)
