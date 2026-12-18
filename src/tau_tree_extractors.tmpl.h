@@ -1805,6 +1805,7 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 	const defined_t& defined)
 {
 	using tau = tree<node>;
+	using tt = tau::traverser;
 	constexpr size_t max_steps = 10000;
 	auto is_call = [&defined](tref n) {
 		const auto& t = tau::get(n);
@@ -1815,12 +1816,49 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 	std::vector<std::pair<tref, trefs>> path;
 	subtree_set<node> on_path, done;
 	size_t steps = 0;
-	// false when no rule expands c or the walk is too long
+	// A call whose one index that is no number is a variable, or the
+	// variable less a number (`p[n-1](y)` in a definition body), matches
+	// no rule with a number at that index, and the call its expansion
+	// makes of its relation is at a lower one (`p[n-2](y)` from
+	// `p[n](y) := p[n-1](y)`): the same call but for that index takes the
+	// same rules again, without end, as a call its expansion reaches again
+	// does. Its key is the call with that index read as the variable;
+	// nullptr for a call at numbers only, whose recursion ends, or at two
+	// indexes that are no number.
+	auto lowered_key = [](tref c) -> tref {
+		tref ofs = tt(tau::get(c).first()) | tau::ref | tau::offsets
+			| tt::ref;
+		if (!ofs) return nullptr;
+		tref var_of = nullptr, at = nullptr;
+		for (tref o : tau::get(ofs).get_children()) {
+			const auto& t = tau::get(o);
+			if (!t.has_child() || t[0].is(tau::num)
+				|| t[0].is(tau::integer)) continue;
+			if (at) return nullptr;
+			const auto& x = t[0];
+			auto is_var = [](const tau& v) {
+				return v.is(tau::variable) || v.is(tau::capture);
+			};
+			if (is_var(x)) at = var_of = x.get();
+			else if (x.is(tau::shift) && x.children_size() == 2
+				&& is_var(x[0])) at = x.get(), var_of = x.first();
+			else return nullptr;
+		}
+		if (!at) return nullptr;
+		return at == var_of ? c
+			: rewriter::replace<node>(c, at, var_of);
+	};
+	subtree_map<node, size_t> lowered_on_path;
+	// false when no rule expands c, the walk is too long, or c is a call
+	// on the path at a lower index (lowered_key)
 	auto enter = [&](tref c) {
 		if (++steps > max_steps) return false;
+		const tref key = lowered_key(c);
+		if (key && lowered_on_path.contains(key)) return false;
 		const tref x = nso_rr_apply<node>(rules, c);
 		if (x == c) return false;
 		on_path.insert(c);
+		if (key) ++lowered_on_path[key];
 		path.emplace_back(c, tau::get(x).select_all(is_call));
 		return true;
 	};
@@ -1830,6 +1868,11 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 		while (!path.empty()) {
 			if (path.back().second.empty()) {
 				on_path.erase(path.back().first);
+				if (tref key = lowered_key(path.back().first)) {
+					auto it = lowered_on_path.find(key);
+					if (it != lowered_on_path.end() && !--it->second)
+						lowered_on_path.erase(it);
+				}
 				done.insert(path.back().first);
 				path.pop_back();
 				continue;

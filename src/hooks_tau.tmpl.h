@@ -481,6 +481,17 @@ tref get_hook<node>::shift(const node& v, const tref* ch, size_t len, tref r) {
 	// The first node is either p::variable, p::capture, p::num or p::integer
 	// The second node must be p::num
 	const auto& c0 = tau::get(ch[0]);
+	// A shift of a shift, (x - a) - b, is x - (a + b): a rule p[n] that
+	// matches a call at x - a (a definition body's p[n-1](y), written out
+	// by p[n](y) := p[n-1](y) for the time check) puts it in for its n.
+	if (c0.is(tau::shift) && c0.children_size() == 2
+		&& tau::get(c0.child(1)).is(tau::num)
+		&& tau::get(ch[1]).is(tau::num))
+	{
+		return tau::get(v, { c0.child(0), tau::get_num(
+			tau::get(c0.child(1)).get_num()
+				+ tau::get(ch[1]).get_num()) }, r);
+	}
 	if (!c0.is(tau::integer) && !c0.is(tau::num)) {
 		DBG(assert(c0.is(tau::variable) || c0.is(tau::capture));)
 		return tau::get_raw(v, ch, len, r);

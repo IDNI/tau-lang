@@ -929,6 +929,25 @@ endfunction()
 definition_rings(long 5 6 7)
 definition_rings(short 2 3 5)
 
+# A definition body that calls a recurrence at n - 1, stated after it: the
+# time check writes the body out by the recurrence's rules, p[n-1](y) by
+# p[n](y) := !p[n-1](y) to !p[n-2](y), and so on; no rule with a number
+# matches an index n - k, so it never ends. The writing out kept the shift
+# of a shift, (n - 1) - 1, which grew at each step until the step bound (the
+# command ran past 15 s on the top17h Devel build); since a shift built with
+# the hooks off goes through the shift hook, a Devel build would abort on its
+# assertion of a variable operand there. It is now one shift, and a
+# call at a lower index of a call on the path is a repeat: the body stays as
+# written. ra0 is T, F, T, ... from 0 and ro[n] is ra0[n-1]: ro[4] is F, and
+# ro from 1 on is T, F, ..., T first.
+set(_body_lowered "ra0[0](y) := T. ra0[n](y) := !ra0[n-1](y). ro[0](y) := T. ro[n](y) := ra0[n-1](y).")
+add_repl_test(definitions-body_calls_a_recurrence_at_n_minus_1
+	"${_body_lowered} n ro[4](y)" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+add_repl_test(definitions-body_calls_a_recurrence_at_n_minus_1_fixed_point
+	"${_body_lowered} n ro(y) fallback first" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+
 # A value read into a tau stream applies the definitions of the session, as
 # the run of the specification does: the input `always rd_z(o1[t])` updates
 # the run as `always o1[t] = 0` does (the control), and o1 is F from the step

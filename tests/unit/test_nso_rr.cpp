@@ -127,6 +127,40 @@ TEST_SUITE("nso_rr unit tests") {
 			is<node_t, tau::ref>) == nullptr );
 	}
 
+	// The shift hook folds a shift of a shift, (n - 1) - 1, to n - 2, with
+	// the hooks off as with them on: a rule p[n] matching a call at n - 1
+	// (a definition body's call, written out for the time check) builds
+	// one. A Devel build asserted that the operand is a variable.
+	TEST_CASE("shift hook: a shift of a shift is one shift") {
+		for (bool hooks : { true, false }) {
+			use_hooks_guard<node_t> g(hooks);
+			tref inner = tau::build_shift(std::string("n"), 1);
+			tref s = tau::get(tau::shift, { inner, tau::get_num(1) });
+			REQUIRE( s != nullptr );
+			REQUIRE( tau::get(s).is(tau::shift) );
+			CHECK( tau::get(s)[0].is(tau::variable) );
+			CHECK( tau::get(s)[1].get_num() == 2 );
+		}
+	}
+
+	// A negative integer index (a call written p[-1](y), matched by p[n])
+	// less a number is below 0: no rule step, as 0 - 1 is. It asserted in
+	// a Devel build on the integer operand.
+	TEST_CASE("shift hook: a negative index less a number is no index") {
+		for (bool hooks : { true, false }) {
+			use_hooks_guard<node_t> g(hooks);
+			CHECK( tau::get(tau::shift, { tau::get_integer(-1),
+				tau::get_num(1) }) == nullptr );
+			CHECK( tau::get(tau::shift, { tau::get_integer(0),
+				tau::get_num(1) }) == nullptr );
+			tref one = tau::get(tau::shift, { tau::get_integer(2),
+				tau::get_num(1) });
+			REQUIRE( one != nullptr );
+			CHECK( tau::get(one).is(tau::integer) );
+			CHECK( tau::get(one).get_integer() == 1 );
+		}
+	}
+
 	// Control: a chain of definitions that ends in a body is expanded.
 	TEST_CASE("nso_rr_apply: a chain of definitions still expands") {
 		auto maybe = get_nso_rr(
