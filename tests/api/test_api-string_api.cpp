@@ -2,6 +2,11 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "prepared_step.h"
+#include <algorithm>
+#include <array>
+#include <numeric>
+#include <random>
 
 using tau_api = api<node_t>;
 
@@ -1442,3 +1447,156 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 		CHECK(!tau_api::bit_spec("(((").has_value());
 	}
 }
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_SUITE("Tau API - prepared step") {
+	TEST_CASE("prepared step checks tuple membership only for active streams") {
+		auto tuple = tau_api::get_interpreter(
+			"type PrepPair = {a: bv[8], b: bv[8]}. i_pair:PrepPair := in console. "
+			"o_pair:PrepPair := out console. o_pair[t] = i_pair[t].");
+		REQUIRE(tuple.has_value());
+		auto grouped = prepared_step::make(*tuple);
+		REQUIRE(grouped.has_value());
+		CHECK_FALSE(grouped->has_value());
+		auto scalar = tau_api::get_interpreter("o_plain[t]:bv[8] = i_plain[t]:bv[8].");
+		REQUIRE(scalar.has_value());
+		auto plan = prepared_step::make(*scalar);
+		REQUIRE(plan.has_value());
+		CHECK(plan->has_value());
+	}
+
+	TEST_CASE("prepared step owns a fresh, independent multi-output rule") {
+		auto run = tau_api::get_interpreter(
+			"always ((o_amt[t]:bv[24] = i_amt[t]:bv[24]) && "
+			"((i_amt[t]:bv[24] > { 1000 }:bv[24] && i_sig[t]:bv[8] != i_key[t]:bv[8]) "
+			"? (o_ok[t]:bv[24] = 0) : (o_ok[t]:bv[24] = { 1 }:bv[24]))).");
+		REQUIRE(run.has_value());
+		auto plan = prepared_step::make(*run);
+		REQUIRE(plan.has_value());
+		REQUIRE(plan->has_value());
+		using words = prepared_step::values;
+		CHECK_FALSE((*plan)->evaluate({{"i_amt", 0}, {"i_sig", 0}}).has_value());
+		CHECK_FALSE((*plan)->evaluate(
+			{{"i_amt", 0}, {"i_sig", 256}, {"i_key", 0}}).has_value());
+		CHECK_FALSE((*plan)->evaluate(
+			{{"i_amt", 0}, {"i_sig", 0}, {"i_other", 0}}).has_value());
+		struct row { uint64_t amount, signer, key, verdict; };
+		const row cases[] = {
+			{1000, 0, 2, 1}, {1001, 0, 2, 0}, {1001, 2, 2, 1},
+			{1001, 2, 3, 0}, {16777215, 255, 255, 1}
+		};
+		size_t t = 0;
+		for (auto [amount, signer, key, verdict] : cases) {
+			words in{{"i_amt", amount}, {"i_sig", signer}, {"i_key", key}};
+			words expected{{"o_amt", amount}, {"o_ok", verdict}};
+			CHECK((*plan)->evaluate(in) == expected);
+			CHECK(static_cast<size_t>(run->time_point) == t);
+			std::map<stream_at, std::string> args, outputs;
+			for (const auto& [name, v] : in) args[{name, t}] = std::to_string(v);
+			for (const auto& [name, v] : expected) outputs[{name, t}] = std::to_string(v);
+			auto result = tau_api::step(*run, args);
+			REQUIRE(result.has_value());
+			CHECK(*result == outputs);
+			++t;
+		}
+		auto advanced = prepared_step::make(*run);
+		REQUIRE(advanced.has_value());
+		CHECK_FALSE(advanced->has_value());
+	}
+
+	TEST_CASE("prepared guards agree with the interpreter on every pair of nibbles") {
+		// A remapped output keeps the reference on the stream/solver path.
+		interpreter_options opts;
+		opts.output_remaps["o_min"] = std::make_shared<vector_output_stream>();
+		const char* spec =
+			"always (((i_x[t]:bv[4] < i_y[t]:bv[4]) ? "
+			"(o_min[t]:bv[4] = i_x[t]:bv[4]) : (o_min[t]:bv[4] = i_y[t]:bv[4])) && "
+			"((i_x[t]:bv[4] = i_y[t]:bv[4] || i_y[t]:bv[4] != { 1 }:bv[4]) ? "
+			"(o_alt[t]:bv[4] = i_y[t]:bv[4]) : (o_alt[t]:bv[4] = i_x[t]:bv[4]))).";
+		auto source = tau_api::get_interpreter(spec);
+		auto reference = tau_api::get_interpreter(spec, opts);
+		REQUIRE(source.has_value());
+		REQUIRE(reference.has_value());
+		auto plan = prepared_step::make(*source);
+		REQUIRE(plan.has_value());
+		REQUIRE(plan->has_value());
+		constexpr unsigned domain = 1u << 4;
+		std::array<unsigned, domain * domain> pairs{};
+		std::iota(pairs.begin(), pairs.end(), 0u);
+		std::shuffle(pairs.begin(), pairs.end(), std::mt19937{});
+		size_t t = 0;
+		for (unsigned pair : pairs) {
+			const auto x = pair / domain, y = pair % domain;
+			CAPTURE(pair);
+			auto fast = (*plan)->evaluate({{"i_x", x}, {"i_y", y}});
+			REQUIRE(fast.has_value());
+			std::map<stream_at, std::string> args{
+				{{"i_x", t}, std::to_string(x)}, {{"i_y", t}, std::to_string(y)}};
+			auto out = tau_api::step(*reference, args);
+			REQUIRE(out.has_value());
+			std::map<stream_at, std::string> expected;
+			for (const auto& [name, value] : *fast)
+				expected[{name, t}] = std::to_string(value);
+			CHECK(*out == expected);
+			++t;
+		}
+	}
+
+	TEST_CASE("prepared step returns a value only if alternatives agree") {
+		auto run = tau_api::get_interpreter(
+			"always (o_choice[t]:bv[8] = i_choice[t]:bv[8] || "
+			"o_choice[t]:bv[8] = { 3 }:bv[8]).");
+		REQUIRE(run.has_value());
+		auto plan = prepared_step::make(*run);
+		REQUIRE(plan.has_value());
+		REQUIRE(plan->has_value());
+		CHECK_FALSE((*plan)->evaluate({{"i_choice", 2}}).has_value());
+		std::map<stream_at, std::string> in{{{"i_choice", 0}, "2"}};
+		auto result = tau_api::step(*run, in);
+		REQUIRE(result.has_value());
+		auto choice = result->at({"o_choice", 0});
+		CHECK((choice == "2" || choice == "3"));
+		prepared_step::values expected{{"o_choice", 3}};
+		CHECK((*plan)->evaluate({{"i_choice", 3}}) == expected);
+	}
+
+	TEST_CASE("prepared step outlives its interpreter and the tree store") {
+		std::optional<prepared_step> snapshot;
+		{
+			auto run = tau_api::get_interpreter(
+				"always (o_word[t]:bv[64] = i_word[t]:bv[64]).");
+			REQUIRE(run.has_value());
+			auto plan = prepared_step::make(*run);
+			REQUIRE(plan.has_value());
+			snapshot = std::move(*plan);
+		}
+		tau_api::reset();
+		REQUIRE(snapshot.has_value());
+		auto out = snapshot->evaluate({{"i_word", UINT64_MAX}});
+		REQUIRE(out.has_value());
+		CHECK(out->at("o_word") == UINT64_MAX);
+	}
+
+	TEST_CASE("prepared step declines wider, arithmetic and temporal rules") {
+		for (const char* spec : {
+			"always (o_wide[t]:bv[65] = i_wide[t]:bv[65]).",
+			"always (o_sum[t]:bv[8] = i_a[t]:bv[8] + i_b[t]:bv[8]).",
+			"always (o_prev[t]:bv[8] = i_prev[t-1]:bv[8])." }) {
+			CAPTURE(spec);
+			auto other = tau_api::get_interpreter(spec);
+			REQUIRE(other.has_value());
+			auto unsupported = prepared_step::make(*other);
+			REQUIRE(unsupported.has_value());
+			CHECK_FALSE(unsupported->has_value());
+		}
+		interpreter_options opts;
+		opts.output_remaps["o_io"] = std::make_shared<vector_output_stream>();
+		auto remapped = tau_api::get_interpreter(
+			"always (o_io[t]:bv[8] = i_io[t]:bv[8]).", opts);
+		REQUIRE(remapped.has_value());
+		auto plan = prepared_step::make(*remapped);
+		REQUIRE(plan.has_value());
+		CHECK_FALSE(plan->has_value());
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
