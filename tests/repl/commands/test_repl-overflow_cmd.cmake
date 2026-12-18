@@ -55,6 +55,15 @@ add_repl_test(overflow_cmd-mixed_widths_refused
 	"overflow off. sat x:bv[8] + y:bv[8] = z:bv[8]"
 	"the sides of `x:bv\\[8\\]\\+y:bv\\[8\\] = z:bv\\[8\\]` have widths 9 and 8[.].*Write `\\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\) = z:bv\\[8\\]` to compare modulo 2\\^8, or `x:bv\\[8\\]\\+y:bv\\[8\\] = \\(bv\\[9\\]\\) z:bv\\[8\\]` to compare exactly"
 	${_err} REQUIRES bv)
+# the suggested widening cast takes the whole side, and the suggestion is
+# accepted as written
+add_repl_test(overflow_cmd-exact_hint_widens_the_whole_side
+	"overflow off. sat x:bv[4] * y:bv[4] = z:bv[4] + w:bv[4]"
+	"or `x:bv\\[4\\]\\*y:bv\\[4\\] = \\(bv\\[8\\]\\) \\(z:bv\\[4\\]\\+w:bv\\[4\\]\\)` to compare exactly"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-exact_hint_is_well_typed
+	"overflow off. sat x:bv[4] * y:bv[4] = (bv[8]) (z:bv[4] + w:bv[4])"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|have widths" REQUIRES bv)
 add_repl_test(overflow_cmd-interval_widths_refused
 	"overflow off. n x:bv[8] <= y:bv[9] <= z:bv[8]"
 	"Incompatible type information in y, expected :bv\\[8\\], found :bv\\[9\\]"
