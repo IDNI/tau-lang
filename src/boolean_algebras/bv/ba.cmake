@@ -11,7 +11,6 @@ set(TAU_BA_TESTS
 	tests/test_bv_bitblast.cpp
 	tests/test_bv_bounded_child.cpp
 	tests/test_bv_codegen.cpp
-	tests/test_bv_guarded_rules.cpp
 	tests/test_bv_widening.cpp
 	tests/test_integration-blasting_correctness_check1.cpp
 	tests/test_integration-blasting_correctness_check2.cpp
@@ -25,6 +24,7 @@ set(TAU_BA_TESTS
 	tests/test_integration-heuristics-bv_predicate_blasting.cpp
 	tests/test_integration-heuristics-bv_predicate_blasting_predicates.cpp
 	tests/test_integration-interpreter-bv.cpp
+	tests/test_bv_guarded_rules.cpp
 	tests/test_integration-satisfiability-bv.cpp
 	tests/test_integration-solver-bv.cpp
 	tests/test_ltl_qlt_bv.cpp
