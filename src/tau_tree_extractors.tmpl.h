@@ -1785,34 +1785,64 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs);
 template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n);
 
-// e with the calls of definitions written out by rules as the evaluation
-// expands them (apply_defs_to_spec: the rules most specific first, applied
-// round by round), for expand_calls_for_check; `defined` tells a call of a
-// formula that some definition may define. nullptr when such a call is
-// left: one that no rule expands (a fixpoint call, a call of a definition
-// the rules leave out), or one of a recursion that does not end.
+// Whether each call of e that `defined` tells, and each call its expansion
+// by rules holds, depth first, expands and ends: false when such a call is
+// left, one that no rule expands (a fixpoint call, a call of a definition
+// the rules leave out), or one of a recursion that does not end. A call
+// that its own expansion reaches again (the same call with the same
+// arguments) repeats without end. A recursion that unrolls statically
+// lowers a constant index at each call, so no call repeats and it ends,
+// however deep. A safety bound far beyond any nesting of a specification
+// holds the walk, past which a call is left as well.
 //
-// Each call is first expanded on its own, and so are the calls its
-// expansion holds, depth first: a call that its own expansion reaches again
-// (the same call with the same arguments) repeats without end. A recursion
-// that unrolls statically lowers a constant index at each call, so no call
-// repeats and it is written out to its end, however deep. Only then do the
-// rounds write e out, until no call is left. Both are held by a safety
-// bound far beyond any nesting of a specification, past which the call is
-// left as well.
+// @p grows is set when a call repeats from below an operator other than a
+// negation, a conjunction or a disjunction in an expansion of its cycle
+// (`p() := F (o1[t]:sbf = 1) && G (p())`): each round of the expansion
+// then nests the formula one level deeper, and with nothing folded it
+// never comes back to a state it reached. Through those connectives alone
+// (`p() := !p()`) the expansion comes back to a state it reached, up to
+// double negations and repeated operands of a chain, which the expansion
+// refuses as a cycle (apply_rules_until_repeat).
 template <NodeType node, typename defined_t>
-static tref expand_calls_statically(tref e, const rewriter::rules& rules,
-	const defined_t& defined)
+static bool calls_end_statically(tref e, const rewriter::rules& rules,
+	const defined_t& defined, bool& grows)
 {
 	using tau = tree<node>;
 	constexpr size_t max_steps = 10000;
+	grows = false;
 	auto is_call = [&defined](tref n) {
 		const auto& t = tau::get(n);
 		return t.is(tau::wff) && t.has_child() && defined(t.first());
 	};
-	// the calls of the current path, each with the calls of its expansion
-	// still to visit, and those whose expansion is known to end
-	std::vector<std::pair<tref, trefs>> path;
+	// the calls of x reached through negations, conjunctions and
+	// disjunctions only
+	auto shallow_calls = [&is_call](tref x) {
+		subtree_set<node> out;
+		trefs stack{ x };
+		while (!stack.empty()) {
+			const tref n = stack.back();
+			stack.pop_back();
+			if (is_call(n)) { out.insert(n); continue; }
+			const auto& t = tau::get(n);
+			if (t.is(tau::wff) || t.is(tau::wff_parenthesis)
+				|| t.is(tau::wff_neg) || t.is(tau::wff_and)
+				|| t.is(tau::wff_or))
+					for (tref c : t.children()) stack.push_back(c);
+		}
+		return out;
+	};
+	// a call of the current path, with the calls of its expansion still to
+	// visit, those of them reached shallowly, and the call of its expansion
+	// the path went on with
+	struct call_step {
+		tref call;
+		trefs todo;
+		subtree_set<node> shallow;
+		tref next = nullptr;
+	};
+	// the calls of the current path, and those whose expansion is known to
+	// end
+	std::vector<call_step> path;
 	subtree_set<node> on_path, done;
 	size_t steps = 0;
 	// false when no rule expands c or the walk is too long
@@ -1821,31 +1851,105 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 		const tref x = nso_rr_apply<node>(rules, c);
 		if (x == c) return false;
 		on_path.insert(c);
-		path.emplace_back(c, tau::get(x).select_all(is_call));
+		path.push_back({ c, tau::get(x).select_all(is_call),
+			shallow_calls(x) });
 		return true;
 	};
 	for (tref c : tau::get(e).select_all(is_call)) {
 		if (done.contains(c)) continue;
-		if (!enter(c)) return nullptr;
+		if (!enter(c)) return false;
 		while (!path.empty()) {
-			if (path.back().second.empty()) {
-				on_path.erase(path.back().first);
-				done.insert(path.back().first);
+			if (path.back().todo.empty()) {
+				on_path.erase(path.back().call);
+				done.insert(path.back().call);
 				path.pop_back();
 				continue;
 			}
-			const tref d = path.back().second.back();
-			path.back().second.pop_back();
+			const tref d = path.back().todo.back();
+			path.back().todo.pop_back();
 			if (done.contains(d)) continue;
-			if (on_path.contains(d) || !enter(d)) return nullptr;
+			path.back().next = d;
+			if (on_path.contains(d)) {
+				// the cycle runs from the step of d to the last one
+				for (size_t i = path.size(); i-- > 0;) {
+					if (!path[i].shallow.contains(path[i].next))
+						grows = true;
+					if (tau::subtree_equals(path[i].call, d)) break;
+				}
+				return false;
+			}
+			if (!enter(d)) return false;
 		}
 	}
+	return true;
+}
+
+// e with the calls of definitions written out by rules as the evaluation
+// expands them (apply_defs_to_spec: the rules most specific first, applied
+// round by round), for expand_calls_for_check; `defined` tells a call of a
+// formula that some definition may define. nullptr when such a call is
+// left (calls_end_statically). Only when every call ends do the rounds
+// write e out, until no call is left, under the same safety bound.
+template <NodeType node, typename defined_t>
+static tref expand_calls_statically(tref e, const rewriter::rules& rules,
+	const defined_t& defined)
+{
+	using tau = tree<node>;
+	constexpr size_t max_steps = 10000;
+	bool grows = false;
+	if (!calls_end_statically<node>(e, rules, defined, grows))
+		return nullptr;
 	for (size_t i = 0; i < max_steps && tau::get(e).find_top(defined); ++i) {
 		const tref next = nso_rr_apply<node>(rules, e);
 		if (next == e) break;
 		e = next;
 	}
 	return tau::get(e).find_top(defined) ? nullptr : e;
+}
+
+// @p n with each untyped argument of a call typed as its term, as the
+// construction hooks type it. transform_ref_args_to_captures types the
+// arguments of a head, and the matcher compares the types: a call read with
+// the hooks off (the REPL's parse) keeps its arguments untyped, and no head
+// with an argument would match it.
+template <NodeType node>
+static tref type_call_arguments(tref n) {
+	using tau = tree<node>;
+	if (!n || !tau::get(n).find_top(is<node, tau::ref_arg>)) return n;
+	auto type_argument = [](tref m) {
+		const auto& t = tau::get(m);
+		if (t.is(tau::ref_arg) && !t.get_ba_type() && t.has_child())
+			return t.replace_value(
+				t.value.ba_retype(t[0].get_ba_type()));
+		return m;
+	};
+	return post_order<node>(n).apply_unique(type_argument);
+}
+
+// Whether a call of the main formula of @p nso_rr, or a call its expansion
+// holds, reaches itself again in its own expansion by the definitions of
+// @p nso_rr in a way that grows (calls_end_statically): with nothing folded
+// the expansion of such a recursion runs without end.
+template <NodeType node>
+static bool calls_recur_growing(const rr<node>& nso_rr) {
+	using tau = tree<node>;
+	if (!nso_rr.main || nso_rr.rec_relations.empty()) return false;
+	std::set<size_t> names;
+	for (const auto& rule : nso_rr.rec_relations)
+		if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
+			names.insert(get_rr_sig<node>(h).name);
+	auto defined = [&names](tref n) {
+		if (!is<node>(n, tau::wff_ref)) return false;
+		tref ref = tau::get(n).find_top(is<node, tau::ref>);
+		return ref && names.contains(get_rr_sig<node>(ref).name);
+	};
+	if (!tau::get(nso_rr.main->get()).find_top(defined)) return false;
+	const rr<node> captured = transform_ref_args_to_captures<node>(nso_rr);
+	const rewriter::rules rules =
+		order_rules_most_specific_first<node>(captured.rec_relations);
+	bool grows = false;
+	calls_end_statically<node>(captured.main->get(), rules, defined, grows);
+	return grows;
 }
 
 // Each head untyped, kept so that a head is untyped once however often it
@@ -2064,8 +2168,15 @@ static tref expand_calls_for_check(tref fm, bool& differ, bool scope,
 	auto expand = [&defined, scope](tref w, const rewriter::rules& ds,
 		bool body) -> tref
 	{
+		// the arguments typed as the heads, which the matcher compares
+		rewriter::rules typed;
+		for (const auto& [head, def] : ds)
+			typed.emplace_back(
+				tau::geth(type_call_arguments<node>(head->get())),
+				tau::geth(type_call_arguments<node>(def->get())));
+		w = type_call_arguments<node>(w);
 		const rr<node> captured = transform_ref_args_to_captures<node>(
-			rr<node>(ds, tau::geth(w)));
+			rr<node>(typed, tau::geth(w)));
 		const rewriter::rules rules =
 			order_rules_most_specific_first<node>(captured.rec_relations);
 		tref e = expand_calls_statically<node>(
