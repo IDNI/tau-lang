@@ -2524,6 +2524,13 @@ If no type information is present within a Boolean function, it is given the
 type `tau`, a countable atomless Boolean algebra (all such Boolean algebras are
 isomorphic): `solve x & y | z = 0` prints its solution as constants of type `tau`.
 
+In a `solve` command, a free capture such as `$a` in a Boolean term stands
+for one value shared by all its free occurrences. The solver chooses this
+value and reports only the ordinary variables. In
+`solve x:sbf = $a && $a = 0`, both equalities concern the same element of
+`sbf`, so the answer assigns zero to `x`. An explicit type on the zero must
+agree with the type of the other equality.
+
 For example, the following is a valid Boolean function of general type:
 
 ```
