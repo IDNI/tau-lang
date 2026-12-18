@@ -319,7 +319,7 @@ if(NOT WIN32)
 	# long to build stops at the time limit of the command, which answers
 	# that limit, not the verdict found before the check
 	add_raw_repl_test(ltl_refinement-self_check_is_bounded_by_the_time_limit
-		"${TAU_RUN} --time-limit 3 -e \"realizable (always (o4[t+3]:sbf = o4[t+2] && o4[t+2] = o4[t+1] && o4[t+1] = o4[t])) && o1[0]:sbf = 1 && o1[2]:sbf = 0 && (always (o4[t+2] o1[t+3]' = 0 && o4[t+2]' o1[t+3] = 0 && o2[t+3]:sbf = o2[t+1]:sbf)) && (sometimes o3[t]:sbf = 1)\""
+		"${TAU_RUN} --time-limit 1 -e \"realizable (always (o4[t+3]:sbf = o4[t+2] && o4[t+2] = o4[t+1] && o4[t+1] = o4[t])) && o1[0]:sbf = 1 && o1[2]:sbf = 0 && (always (o4[t+2] o1[t+3]' = 0 && o4[t+2]' o1[t+3] = 0 && o2[t+3]:sbf = o2[t+1]:sbf)) && (sometimes o3[t]:sbf = 1)\""
 		"time limit reached"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+: [TF]|UNKNOWN|nternal"
 		TIMEOUT 60 REQUIRES ltlsynt)

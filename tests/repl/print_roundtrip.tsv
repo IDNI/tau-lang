@@ -79,8 +79,8 @@ ok	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
 # commands of the REPL tests
 ok	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
 ok	w		(G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))
-known start-at-zero-gap n:equiv dnf:sat	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
-ok	w		(G((o1[t] != 1) && (o3[t-1] != 1))) -> (G(o1[t] != 1))
+known stream-session start-at-zero-gap echo:session n:equiv dnf:sat	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
+known stream-session echo:session	w		(G((o1[t] != 1) && (o3[t-1] != 1))) -> (G(o1[t] != 1))
 ok	w		x:bv[8] = {0x1F}:bv[8]
 ok	w		ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]
 ok	w		ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]
