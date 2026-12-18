@@ -159,6 +159,16 @@ set(TAU_TEST_SHARDS_test_bv_overflow_oracle
 set(TAU_TEST_SHARDS_test_integration-heuristics-bv_predicate_blasting
 	1-203 204-204 205-205 206-)
 
+# test_integration-splitter: the temporal splitters of
+# `G([t>0] -> ...) && F(...) && F(o1[t] = 0|1)` (Tau_splitter_5 and 6 of
+# the upper tests, cases 5 and 6, and of the middle tests, cases 23 and 24
+# where DEBUG is not defined) decide temporal satisfiability and equivalence
+# questions for each candidate splitter: 325 s for one case in a release
+# build and as long unoptimized. They run in tests of their own. Without
+# the five middle cases of the #ifndef DEBUG block the later ranges shift,
+# and every case still runs once.
+set(TAU_TEST_SHARDS_test_integration-splitter
+	1-4 5-5 6-6 7-22 23-23 24-24 25-)
 # The doctest cases of a suite that build an emitted program with a nested
 # cmake project (one name pattern of doctest's --test-case) run as the test
 # <suite>-compile, a compile test (tau_test_mark_compile) with the TIMEOUT of
