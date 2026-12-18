@@ -1018,16 +1018,24 @@ result<bool> interpreter<node>::build_outputs(
 	// the longest name among the streams built for the console, so the
 	// padding depends on this build's streams alone, not on what was
 	// constructed earlier in the process.
+	// A remapped output (a table program's warm-up, `o__warmup`, kept in
+	// a vector) and an excluded one print no label: a table interpreter
+	// is given them with the console ones (make_table_interpreter), where
+	// `run` leaves them out (collect_output_streams).
 	size_t label_width = 0;
 	for (auto& [cv, sid] : current_outputs) {
 		tref v = canonize<node>(cv);
 		if (auto rit = adt_member_root.find(v); rit != adt_member_root.end())
 		{
-			if (ctx.adt_streams.at(rit->second).stream_id == 0)
+			if (ctx.adt_streams.at(rit->second).stream_id == 0
+				&& !ctx.output_remaps.contains(
+					std::string(dict(rit->second))))
+					label_width = std::max(label_width,
+						dict(rit->second).length());
+		} else if (sid == 0 && !is_excluded_output(v)
+			&& !ctx.output_remaps.contains(get_var_name<node>(v)))
 				label_width = std::max(label_width,
-					dict(rit->second).length());
-		} else if (sid == 0) label_width = std::max(label_width,
-			get_var_name<node>(v).length());
+					get_var_name<node>(v).length());
 	}
 	std::map<size_t, std::shared_ptr<adt_tuple_writer<node>>> adt_writers;
 
