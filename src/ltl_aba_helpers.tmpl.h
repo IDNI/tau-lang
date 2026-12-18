@@ -2051,6 +2051,22 @@ static std::set<int_t> fixed_literal_steps(tref c) {
 	return steps;
 }
 
+// Whether @p c reads no stream, no variable, no time and no temporal
+// operator: a comparison of constants only, as `{ o1[t] = 0 }:tau = 0`,
+// whose streams are the constant's own. It has one value at every step,
+// as a literal at fixed steps has on the whole trace.
+template <NodeType node>
+static bool reads_no_stream_or_time(tref c) {
+	using tau = tree<node>;
+	const auto& t = tau::get(c);
+	return !t.find_top(is_child<node, tau::io_var>)
+		&& !t.find_top(is_child_temporal_quantifier<node>)
+		&& !t.find_top([](tref n) {
+			const auto& x = tau::get(n);
+			return x.is(tau::constraint) || x.child_is(tau::constraint)
+				|| x.is(tau::variable); });
+}
+
 /** @internal @copydoc ltl_skeleton_with_testers @endinternal */
 // Build the LTL skeleton with temporal testers for past operators.
 // Returns the skeleton string and the list of testers. The caller must:
@@ -2104,7 +2120,11 @@ ltl_skeleton_with_testers(
 		// read past the end makes its comparison false. A finite trace may
 		// end within the warm-up, so the literal keeps an always of its own
 		// from step 0 instead of the shift: it has one value on the whole
-		// trace (fixed_literal_steps). Infinite traces reach every step,
+		// trace (fixed_literal_steps). So does a conjunct that reads no
+		// stream and no time, a comparison of constants only: it has one
+		// value at every step, and under the shift a trace that ends within
+		// the warm-up never asked it (G ({ o1[t] = 0 }:tau = 0 && o3[t] =
+		// o3[t-1]) was T, its conjunct F). Infinite traces reach every step,
 		// and the shift asks it there.
 		trefs fixed, rest;
 		if (k > 0 && ltl_finite_decision && t.child_is(tau::wff_always)) {
@@ -2117,7 +2137,8 @@ ltl_skeleton_with_testers(
 						split(ct[0].child(i));
 					return;
 				}
-				(fixed_literal_steps<node>(c).empty() ? rest : fixed)
+				(fixed_literal_steps<node>(c).empty()
+					&& !reads_no_stream_or_time<node>(c) ? rest : fixed)
 					.push_back(c);
 			};
 			split(t[0].first());
