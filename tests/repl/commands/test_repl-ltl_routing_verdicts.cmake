@@ -146,10 +146,13 @@ add_multiline_repl_test(ltl_routing-qlt_semantic_revision_two_steps_back
 	REQUIRES ltlsynt qlt)
 # and a data subformula whose comparisons read the current and the previous
 # output, so that it holds a warm-up of its own. After the update o1 stays
-# above 6.
+# above 6, from step 1, the step the update takes effect at: the update reads
+# no step before its own (README, pointwise revision details). The kept
+# u = i1 is covered by a time constraint, as every statement starts at step
+# 0.
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_of_mixed_lookbacks
-	"Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && \\{ 6 \\}:qlt < o1\\[t\\]:qlt\\)\n.*o1\\[2\\] := 7\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> ((o1[t]:qlt > {5}:qlt && o1[t-1]:qlt < {0}:qlt) || (o1[t]:qlt < {0}:qlt && o1[t-1]:qlt > {5}:qlt)))).\\nG (o1[t]:qlt > {6}:qlt).\\nF.\\nq\\nq\\n"
+	"Updated specification \\([0-9]+ chars\\): always \\((u\\[t\\]:tau = i1\\[t\\]:tau|\\(u\\[t\\]:tau = i1\\[t\\]:tau \\|\\| \\[t <= 0\\]\\)) && \\{ 6 \\}:qlt < o1\\[t\\]:qlt\\)\n.*o1\\[1\\] := 7\n.*o1\\[2\\] := 7\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> ((o1[t]:qlt > {5}:qlt && o1[t-1]:qlt < {0}:qlt) || (o1[t]:qlt < {0}:qlt && o1[t-1]:qlt > {5}:qlt)))).\\nG (o1[t]:qlt > {6}:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 
 # An ltlsynt that fails, or prints a strategy that is no HOA automaton
