@@ -1370,6 +1370,9 @@ static tref block_left_reading_constant(tref spec) {
 // must be true. No form a session prints or orders decides a value. Where
 // Tau cannot decide whether a value meets @p cond, the run is refused
 // (UNKNOWN), never given another value.
+// When no values of the constants meet @p cond, the error has code unsat:
+// a refutation. A solver that gives up passes its own error on, and a
+// state the steps above rule out is an internal error; neither is unsat.
 template <NodeType node>
 static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	tref cond, const trefs& constants)
@@ -1436,12 +1439,20 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		if (v.starts_with(":")) v.remove_prefix(1);
 		return v.starts_with("bv");
 	};
-	// the value of @p c in a model of @p fm the solver gives, or nullptr
-	auto solved_value = [&](tref fm, tref c) -> tref {
+	// the value of @p c in a model of @p fm that the solver gives;
+	// nullptr, with the solver's report in @p why, when it gives none
+	auto solved_value = [&](tref fm, tref c, report& why) -> tref {
 		auto solved = solve<node>(fm, options);
-		if (!solved.has_value()) return nullptr;
+		if (!solved.has_value()) {
+			why = std::move(solved).report();
+			return nullptr;
+		}
 		for (const auto& [k, v] : solved.value())
 			if (tau::subtree_equals(as_bf(k), c)) return as_bf(v);
+		// A model that leaves c out holds for every value of c, zero
+		// among them; it is asked for only when zero does not meet fm.
+		why.error(code::internal_error, "the solver's model of the "
+			"condition has no value of the uninterpreted constant");
 		return nullptr;
 	};
 	subtree_map<node, tref> model;
@@ -1452,9 +1463,10 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 			"UNKNOWN: whether some values of the uninterpreted constants "
 			"meet the condition they are chosen from could not be "
 			"decided; the run is refused");
-		if (!*some) return r.with_error(code::solver_error,
-			"UNKNOWN: no values of the uninterpreted constants meet the "
-			"condition they are chosen from; the run is refused");
+		// decided: no values meet it, a refutation
+		if (!*some) return r.with_error(code::unsat,
+			"no values of the uninterpreted constants meet the "
+			"condition they are chosen from");
 	}
 	for (tref c : order) {
 		const size_t tid = tau::get(c).get_ba_type();
@@ -1520,8 +1532,10 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 						if (!k.has_value() || !k.value()) return nullptr;
 						return as_bf(k.value());
 					};
-					if (!w) return refused(c, "the least value of a "
-						"bitvector constant could not be found");
+					// a bitvector type has a width
+					if (!w) return r.with_error(code::internal_error,
+						"a bitvector type of an uninterpreted constant "
+						"has no width", {{label::value, name_of(c)}});
 					std::vector<bool> bits(w, false);
 					for (size_t i = w; i-- > 0; ) {
 						std::vector<bool> b = bits;
@@ -1551,12 +1565,26 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 			// no order of the values: the zero, else the one value left
 			if (*zero_meets) value = zero;
 			else {
-				tref v = solved_value(cur, c);
-				std::optional<bool> other = true;
-				if (v) other = sat(tau::build_wff_and(cur,
+				// cur is satisfiable (checked above, and kept so by each
+				// value taken), so a solver that gives no value of c gave
+				// up: its own error is passed on, never as a refutation
+				// (a model without c is an internal error, solved_value)
+				report why;
+				tref v = solved_value(cur, c, why);
+				if (!v) {
+					demote_errors_with_code(why, code::unsat);
+					const code failed = last_error_code(why)
+						.value_or(code::solver_error);
+					r.append(std::move(why));
+					return r.with_error(failed, "Tau's solver gives no "
+						"value of an uninterpreted constant for the "
+						"condition it is chosen from, which some value "
+						"meets", {{label::value, name_of(c)}});
+				}
+				std::optional<bool> other = sat(tau::build_wff_and(cur,
 					tau::build_bf_neq(c, v)));
 				if (!other) return undecided(c);
-				if (!v || *other)
+				if (*other)
 					return refused(c, "the condition does not let an "
 						"uninterpreted constant take its type's zero, and "
 						"its values have no order to choose the least of "
@@ -1582,11 +1610,23 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	// the values together meet the condition
 	if (cond && !tau::get(cond).equals_T()) {
 		auto n = normalize_non_temp<node>(rewriter::replace<node>(cond, model));
+		// Each value kept the condition satisfiable, so it holds with all
+		// of them: F breaks that, and a normalizer that leaves the closed
+		// condition undecided gave up.
+		if (n.has_value() && n.value() && tau::get(n.value()).equals_F())
+			return r.with_error(code::internal_error,
+				"the values chosen for the uninterpreted constants do not "
+				"meet the condition they were chosen from");
 		if (!n.has_value() || !n.value() || !tau::get(n.value()).equals_T())
-			return r.with_error(code::solver_error,
-				"UNKNOWN: the values Tau's solver gives the uninterpreted "
-				"constants do not meet the condition they were chosen "
-				"from; the run is refused");
+		{
+			report why = std::move(n).report();
+			const code failed = last_error_code(why)
+				.value_or(code::solver_error);
+			r.append(std::move(why));
+			return r.with_error(failed, "whether the values chosen for "
+				"the uninterpreted constants meet the condition they were "
+				"chosen from could not be decided; the run is refused");
+		}
 	}
 	return r.with_value(std::move(chosen));
 }
@@ -1649,24 +1689,36 @@ static tref clock_read_body(tref clause, const int_t aw_warm_up) {
 // of a clause of a safety specification whose always part reads
 // @p aw_warm_up steps back, is executable from step 0: what
 // get_executable_spec solves for the part. F when the part has no
-// executable form.
+// executable form for any values (it reduces to false, or reads a fixed
+// step before 0). A transform or an elimination that gives up is an
+// error, as in get_executable_spec, never F: the values are chosen from
+// the conditions of all the clauses, and one left out would change them.
 template <NodeType node>
-static tref constants_condition_of_part(tref part, const int_t aw_warm_up) {
+static result<tref> constants_condition_of_part(tref part,
+	const int_t aw_warm_up)
+{
 	using tau = tree<node>;
-	auto executable = transform_to_execution<node>(part, 0, true,
-		aw_warm_up);
-	if (!executable.has_value() || !executable.value()
-		|| tau::get(executable.value()).equals_F()) return tau::_F();
-	trefs io_vars = tau::get(executable.value()).select_top(
+	result<tref> r;
+	TAU_TRY_OR(tref executable, transform_to_execution<node>(part, 0, true,
+		aw_warm_up), code::internal_error, "Specification part could not "
+		"be transformed to an executable form");
+	if (!executable) return r.with_error(code::internal_error,
+		"Specification part could not be transformed to an executable "
+		"form");
+	if (tau::get(executable).equals_F()) return r.with_value(tau::_F());
+	trefs io_vars = tau::get(executable).select_top(
 		is_child<node, tau::io_var>);
 	for (tref io_var : io_vars)
 		if (is_io_initial<node>(io_var)
-			&& get_io_time_point<node>(io_var) < 0) return tau::_F();
+			&& get_io_time_point<node>(io_var) < 0)
+			return r.with_value(tau::_F());
 	const int_t at = constants_start_time<node>(io_vars, 0, aw_warm_up);
-	auto constraints = get_uninterpreted_constants_constraints<node>(
-		executable.value(), io_vars, at);
-	return constraints.has_value() && constraints.value()
-		? constraints.value() : tau::_F();
+	TAU_TRY(tref constraints, get_uninterpreted_constants_constraints<node>(
+		executable, io_vars, at));
+	if (!constraints) return r.with_error(code::internal_error,
+		"the constraints on the uninterpreted constants of a "
+		"specification part could not be built");
+	return r.with_value(constraints);
 }
 
 // transform_to_execution names the flag streams it adds to a part from 0 in
@@ -2057,11 +2109,12 @@ post_normalization:
 			LOG_DEBUG << "The specification the run plays, with the "
 				"values of its constants: " << LOG_FM(spec);
 		}
+		// choose_constant_values gives every constant of the
+		// specification a value
 		if (tau::get(spec).find_top(is_uconst<node>))
-			return r.with_assert_check_error(code::solver_error,
-				"UNKNOWN: an uninterpreted constant of the specification "
-				"got no value before the first step, so it cannot be "
-				"executed");
+			return r.with_assert_check_error(code::internal_error,
+				"an uninterpreted constant of the specification got no "
+				"value before the first step");
 		LOG_DEBUG << "LTL pipeline: synthesize a strategy and execute it "
 			"as a safety formula: " << LOG_FM(spec);
 		tref safety_spec;
@@ -2357,9 +2410,9 @@ post_normalization:
 				tref part_t = read_chosen_constants<node>(part->get(),
 					game_constants);
 				if (!tau::get(part_t).find_top(is_uconst<node>)) continue;
-				all_parts = tau::build_wff_and(all_parts,
-					constants_condition_of_part<node>(part_t,
-						aw_warm_up));
+				TAU_TRY(tref part_cond, constants_condition_of_part<node>(
+					part_t, aw_warm_up));
+				all_parts = tau::build_wff_and(all_parts, part_cond);
 				if (tau::get(all_parts).equals_F()) break;
 			}
 			some_clause = tau::build_wff_or(some_clause, all_parts);
@@ -2367,13 +2420,22 @@ post_normalization:
 		}
 		LOG_DEBUG << "Condition on the uninterpreted constants under which "
 			"some clause is executable: " << LOG_FM(some_clause);
-		// no clause executable for any values: the clauses say why below
+		// No clause executable for any values: the clauses say why below.
+		// The chooser refutes a condition that is not written F the same
+		// way (code unsat), and the clauses then say why too; any other
+		// failure of the chooser refuses the run with its reason.
 		if (!tau::get(some_clause).equals_F()) {
-			// no values: the run is refused with the chooser's reason
-			// (UNKNOWN), not as an unsatisfiable specification
-			TAU_TRY(auto values, choose_constant_values<node>(some_clause,
-				constants_of<node>(some_clause)));
-			for (const auto& cv : values) spec_constants.push_back(cv);
+			auto chosen = choose_constant_values<node>(some_clause,
+				constants_of<node>(some_clause));
+			if (!chosen.has_value() && report_refutes(chosen.report()))
+				LOG_DEBUG << "No values of the uninterpreted constants "
+					"make a clause executable: the clauses say why";
+			else {
+				auto values = r.merge_take(std::move(chosen));
+				if (!values) return r;
+				for (const auto& cv : *values)
+					spec_constants.push_back(cv);
+			}
 		}
 	}
 	for (tref clause : clauses_to_try) {
@@ -4682,9 +4744,10 @@ result<tref> interpreter<node>::get_executable_spec(
 	}
 	if (!tau::get(constraints).equals_T() || !body_constants.empty()) {
 		auto sc = r.open("solve_uninterpreted_constants");
-		// the chooser's refusal (UNKNOWN) is kept as it is: the run says
-		// why, rather than calling the specification unsatisfiable. It
-		// chooses the constants of the condition and those of the body.
+		// The chooser's refutation (no values meet the constraints) is
+		// unsat, as constraints written F are above; its refusal for any
+		// other reason is kept as it is. It chooses the constants of the
+		// condition and those of the body.
 		TAU_TRY(auto values, choose_constant_values<node>(constraints,
 			body_constants));
 		subtree_map<node, tref> model;
