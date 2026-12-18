@@ -76,6 +76,19 @@ add_repl_test(overflow_cmd-subtraction_refused
 	"overflow off. n x:bv[8] - y:bv[8] = z:bv[9]"
 	"can be negative.*signed integer types are not available yet" ${_err}
 	REQUIRES bv)
+# every operand of an arithmetic operator is a bitvector, also when the
+# result's type comes from another member of the atom
+add_repl_test(overflow_cmd-sbf_factor_refused
+	"overflow off. sat x:sbf * {2}:bv[2] = {2}:bv[2]"
+	"The type :sbf has no arithmetic operations" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-sbf_divisor_refused
+	"overflow off. sat {2}:bv[2] / x:sbf = {1}:bv[2]"
+	"The type :sbf has no arithmetic operations|Incompatible type information in x"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-bv_factor_accepted
+	"overflow off. sat x:bv[1] * {2}:bv[2] = {2}:bv[3]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|Incompatible|arithmetic"
+	REQUIRES bv)
 # Shifts: only by a written constant for now, `<<` and
 # `>>` alike; `x << {k}` is k bits wider, `x >> {k}` keeps the width.
 add_repl_test(overflow_cmd-shift_left_by_a_constant
