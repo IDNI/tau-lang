@@ -22,6 +22,7 @@ set(TESTS
 	bounded_call
 	data_bdd
 	canonicalize_tref
+	core_deletion
 	hash_order
 	temporal_connectives
 	eliminability
