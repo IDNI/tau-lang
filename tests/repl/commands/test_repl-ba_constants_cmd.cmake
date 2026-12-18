@@ -355,6 +355,30 @@ add_repl_test(ba_qlt-product_many_alternatives
 	"x := \\{ 110 \\}:bv\\[8\\]" FLAGS --benchmarks false NO_TRACE TIMEOUT 60
 	FAIL_REGEX "y := \\{ ([0-5]?[0-9]|6[1-9]) \\}|b := \\{ 1 \\}|UNKNOWN|rror|no solution")
 
+# The XOR tuples have no componentwise extreme. The first written variable
+# decides the lexicographic extreme, including an uninterpreted constant.
+foreach(_bv_case "xy|x|y" "yx|y|x" "xc|x|<:c>" "cx|<:c>|x")
+	string(REPLACE "|" ";" _bv_parts "${_bv_case}")
+	list(GET _bv_parts 0 _bv_suffix)
+	list(GET _bv_parts 1 _bv_first)
+	list(GET _bv_parts 2 _bv_second)
+	foreach(_bv_mode min max)
+		if(_bv_mode STREQUAL "min")
+			set(_bv_value 0)
+			set(_bv_other 7)
+		else()
+			set(_bv_value 7)
+			set(_bv_other 0)
+		endif()
+		set(_bv_first_value "${_bv_first}(:bv\\[3\\])? := \\{ ${_bv_value} \\}:bv\\[3\\]")
+		set(_bv_second_value "${_bv_second}(:bv\\[3\\])? := \\{ ${_bv_other} \\}:bv\\[3\\]")
+		add_repl_test(ba_bv-${_bv_mode}_written_order_${_bv_suffix}
+			"solve --${_bv_mode} (${_bv_first}:bv[3] ^ ${_bv_second}:bv[3] = {7}:bv[3])"
+			"(${_bv_first_value}[\r\n]+[ \t]*${_bv_second_value}|${_bv_second_value}[\r\n]+[ \t]*${_bv_first_value})"
+			FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|rror|no solution" REQUIRES bv)
+	endforeach()
+endforeach()
+
 # --min and --max of several qlt variables are lexicographic, the variables
 # in the order of their first appearance in the text (as Ohad
 # suggested): the first variable least (greatest), then the next.

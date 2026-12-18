@@ -263,7 +263,7 @@ concept ba_has_solve_extreme_in_order = requires(const BA* ba,
  * @param form The formula to solve.
  * @param maximum `true` for a greatest model, `false` for a least one.
  * @param order The variables in the order of an order of tuples, for a type
- * whose extreme of several variables is lexicographic (qlt): it gives the
+ * whose extreme of several variables is lexicographic (qlt, bv): it gives the
  * extreme with a function `tau_solve_extreme_in_order(const BA*, const
  * Node*, form, maximum, order)`, found by argument-dependent lookup.
  */
@@ -302,7 +302,7 @@ result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
 }
 
 /**
- * @brief pack_solve_extreme with the variables in the order of @p form (the
+ * @brief pack_solve_extreme with the owner's default variable order (the
  * overload the instance lists name).
  */
 template <typename Node, typename Solution, typename Form>
