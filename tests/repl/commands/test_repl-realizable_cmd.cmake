@@ -1300,9 +1300,12 @@ add_multiline_repl_test(realizable_cmd-revision_with_a_bitvector_constant
 	FAIL_REGEX "o92\\[[12]\\] *:= 0|could not be decided|no update was performed|UNKNOWN"
 	TIMEOUT 120 REQUIRES ltlsynt)
 # no value wins the revised game: the update is refuted, not undecided,
-# and no value is chosen
+# and no value is chosen. Here the update alone is unsat for every value of
+# <:c> (o91 cannot be 1 once and 0 once while it equals one constant), so
+# as a tau constant it is 0 and u = i1 solves to 0: the run refuses the rule
+# by that warning before any revised game is played.
 add_multiline_repl_test(realizable_cmd-revision_with_a_constant_no_value_wins
-	"the updated specification is unsat; no update was performed"
+	"the updated specification is unsat; no update was performed|update rule was provided on input stream i1 but the update stream u solved to 0; the rule was not applied"
 	STDIN "run 3 steps (G (u[t] = i1[t])) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1)) && (F (o91[t]:sbf = 0))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o91\\[[0-9]+\\] *:=|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |could not be decided|UNKNOWN"
 	TIMEOUT 120 REQUIRES ltlsynt)
