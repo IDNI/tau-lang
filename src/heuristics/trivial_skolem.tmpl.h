@@ -152,10 +152,11 @@ template <NodeType node>
 bool mentions_any(tref t, const subtree_set<node>& vars) {
 	if (vars.empty()) return false;
 	bool found = false;
-	pre_order<node>(t).search_unique([&](tref n) {
+	auto visit = [&](tref n) {
 		if (vars.contains(n)) return found = true, false;
 		return true;
-	});
+	};
+	pre_order<node>(t).search_unique(visit);
 	return found;
 }
 
@@ -382,11 +383,13 @@ tref trivial_skolem_eliminate(const trefs& vars, const trefs& bound,
 	// bound by member, both cost the number of variables times the size
 	// of phi, and a cache entry for each pair.
 	subtree_map<node, size_t> first_atom;
-	if (!vars.empty()) for (size_t i = 0; i < atoms.size(); ++i)
-		pre_order<node>(atoms[i]).search_unique([&](tref n) {
+	if (!vars.empty()) for (size_t i = 0; i < atoms.size(); ++i) {
+		auto visit = [&](tref n) {
 			if (occurrences.contains(n)) first_atom.emplace(n, i);
 			return true;
-		});
+		};
+		pre_order<node>(atoms[i]).search_unique(visit);
+	}
 	const subtree_set<node> bound_set(bound.begin(), bound.end());
 	for (tref v : vars) {
 		// A variable occurring more than once anywhere in phi (whether in
