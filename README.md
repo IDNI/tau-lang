@@ -3379,10 +3379,20 @@ step the rules reach back to, and the values of the other relations they call,
 so the enumeration stops only when all of these repeat. For example
 `f[0](x) := T`, `f[1](x) := F` and `f[n](x) := f[n-1](x) || !f[n-2](x)` give
 T, F, F, T, T, ..., whose fixpoint is T, and `rotate(0,0,1):sbf` above gives 1, 0,
-0, 1, ..., a loop. When a reference appears in an argument of another, or a
-relation that selects its rule by its arguments is called with arguments that
-change, the enumeration compares the last values of the call only, so its
-answer may come too early.
+0, 1, ..., a loop. A call in an argument of another, a call with a second
+index, and a relation that selects its rule by its arguments called with
+other arguments are part of what repeats too: with `p(y) := y = 1`,
+`f[n](x) := p(g[n](1,1,1,x))` over a rotation `g` of four arguments gives T,
+T, T, x = 1, T, ..., a loop. A call that no rule rewrites past the rules of
+fixed indexes, such as one of a relation with no rules, has a value of its own
+at each index, which the definitions leave open: when the values of the call
+do not depend on it (`f[0](x) := T` and `f[n](x) := f[n-1](x) || u[n](x)`
+give T), the enumeration decides as before, and when they do, it stops with
+an error that names it. Two shapes are not supported yet and stop with an
+error that names the call: a relation that selects its rule by its arguments
+called with an argument that holds a call whose index moves with the step,
+and a call whose index other than the first moves with the step. The calls
+the enumeration follows are bounded by `max-enum-steps`, as its steps are.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
