@@ -111,8 +111,11 @@ TEST_CASE("pwr/path3-near: simultaneous multi-stream contradiction") {
 // blowup when composing multiple revisions.  The project owner recommends:
 // (a) don't enumerate all minterms, only special DNF clauses that suffice,
 // (b) don't enumerate types, take them from the BDD representation.
+//
+// o1 is typed :sbf in the spec, as the updates write it: a run refuses an
+// input that gives a stream another type than the run does.
 TEST_CASE("pwr/multi-step: chained revisions overwrite") {
-	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t]:sbf = 0).");
 	strings i1_values = {
 		"F",
 		"always o1[t] = {a}:sbf",
@@ -124,7 +127,7 @@ TEST_CASE("pwr/multi-step: chained revisions overwrite") {
 	auto o1 = std::make_shared<vector_output_stream>();
 	auto u  = std::make_shared<vector_output_stream>();
 	ctx.add_input ("i1", tau_type_id<node_t>(), i1);
-	ctx.add_output("o1", tau_type_id<node_t>(), o1);
+	ctx.add_output("o1", sbf_type_id<node_t>(), o1);
 	ctx.add_output("u",  tau_type_id<node_t>(), u);
 	auto maybe_i = run<node_t>(spec, ctx, 4);
 	CHECK( maybe_i.has_value() );
@@ -133,6 +136,13 @@ TEST_CASE("pwr/multi-step: chained revisions overwrite") {
 	// Both updates should fire (non-F) since each contradicts the prior spec.
 	CHECK( u_values[1] != "F" );
 	CHECK( u_values[2] != "F" );
+	// Each revision holds from the step after its update: o1 is 0 up to
+	// step 1, {a} at step 2 and {b} (the latest revision) at step 3.
+	auto o1_values = o1->get_values();
+	REQUIRE( o1_values.size() >= 4 );
+	CHECK( o1_values[1] == "0" );
+	CHECK( o1_values[2] == "a" );
+	CHECK( o1_values[3] == "b" );
 }
 
 // "this[t]" semantics: spec must appear in the this stream at each step,
