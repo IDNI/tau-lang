@@ -201,8 +201,8 @@ add_repl_test(solver_paths-bv_capture_inside_a_term_stays_a_capture
 # Over finite traces the values split inside a clause with a lookback
 # failed that check (as without the capture); over infinite traces they
 # pass it. Over finite traces the complements and meets of constants now
-# keep the start of each always statement (finite_complement_own_starts,
-# finite_meet_own_starts), so a solution, which has passed the check, is
+# keep the start of each always statement (complement_own_starts,
+# meet_own_starts), so a solution, which has passed the check, is
 # accepted as well.
 add_repl_test(solver_paths-bv_capture_beside_tau_values_is_checked
 	"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau && z:bv[4] < \\$a"
