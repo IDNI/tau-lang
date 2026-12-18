@@ -702,6 +702,20 @@ add_repl_test(overflow_cmd-review7_standalone_partial_term_refused
 add_repl_test(overflow_cmd-review7_standalone_division_by_a_constant
 	"overflow off. n {4}:bv[3]/{2}:bv[3]"
 	"%1: [{] 2 [}]:bv\\[3\\]" FAIL_REGEX "${_bad}|can be 0" REQUIRES bv)
+# a divisor of constants that computes to 0 is a zero divisor too, written
+# as 0 or not: the term on its own has no value
+add_repl_test(overflow_cmd-standalone_computed_zero_divisor
+	"overflow off. n {2}:bv[3] / ({1}:bv[3] ^ {1}:bv[3])"
+	"divides by 0, so it has no value" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-standalone_quotient_zero_divisor
+	"overflow off. n {4}:bv[3] / ({2}:bv[3] / {3}:bv[3])"
+	"divides by 0, so it has no value" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-standalone_cast_zero_divisor
+	"overflow off. n {4}:bv[3] % ((bv[3]) ({1}:bv[2] ^ {1}:bv[2]))"
+	"divides by 0, so it has no value" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-standalone_computed_nonzero_divisor
+	"overflow off. n {4}:bv[3] / ({1}:bv[3] ^ {2}:bv[3])"
+	"%1: [{] 1 [}]:bv\\[3\\]" FAIL_REGEX "${_bad}|divides by" REQUIRES bv)
 # 3a. the binder types reach a cast inside a cast
 add_repl_test(overflow_cmd-review7_cast_in_a_cast_under_a_binder
 	"overflow off. valid (fex x:bv[3] (bv[3]) ((bv[3]) (x|x'))) + {0}:bv[2] = {7}:bv[4]"
