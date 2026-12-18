@@ -106,8 +106,9 @@ add_repl_test(overflow_warnings-example_number_one_stays_braced
 	"for example[^\n]*o2\\[t\\]:bv\\[8\\] = \\{ 1 \\}:bv\\[8\\]"
 	FAIL_REGEX "o2\\[t\\]:bv\\[8\\] = 1[,)]|Error" REQUIRES bv)
 # A check that passes bv-solve-timeout leaves the verdict as it is, and its
-# warning names the limit that stopped it.
+# warning names the limit that stopped it. The limit comes as the error of
+# the check's question, which the warning prefixes with "the check failed: ".
 add_repl_test(overflow_warnings-undecided_names_the_limit
 	"realizable G (T || (o1[t]:bv[96] = o2[t]:bv[96] / ((o2[t]:bv[96] * o2[t]:bv[96]) ^ {123456789}:bv[96])))"
-	"reaches it could not be decided: bitvector time limit reached [(]bv-solve-timeout, 1 s[)][^~]*: T"
+	"reaches it could not be decided: (the check failed: )?bitvector time limit reached [(]bv-solve-timeout, 1 s[)][^~]*: T"
 	FLAGS --bv-solve-timeout 1 TIMEOUT 120 REQUIRES bv)
