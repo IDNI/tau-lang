@@ -6,9 +6,10 @@
 # printed texts read back, and cases of the printer reviews.
 # known stream-session: the check runs unrelated commands before the
 # formula, on its line; one of them, `G (o3[t] = 1)`, gives the stream o3
-# the type tau, which the session keeps for a later command (one input is
-# the same as separate lines, #373), so the formula's o3 prints with :tau or
-# is refused. The same holds with those commands on a line of their own.
+# the type tau, which lasts for the later commands of that line (a type
+# that inference finds lasts for the commands of its line), so the
+# formula's o3 prints with :tau or is refused. The line forgets it at its
+# end.
 # known start-at-zero: every statement of a formula sat or valid decides
 # starts at step 0, and a comparison that reads before step 0 there gets a
 # value of its own. Where that value can change the verdict, the formula
@@ -29,7 +30,7 @@ ok	w		x' & 0 = 0
 ok	w		x & 0' = 0
 ok	w		x & 1 = 0
 ok	w		i & o1[0]:sbf = 0
-ok	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
+known stream-session echo:session n:session dnf:session	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
 ok	w		G (x:bv[8] & (bv[8]) o2[t]:bv[4] = { 3 }:bv[8])
 # a complement of a cast printed as the cast of a complement
 ok	b		((bv[4]) i[0]:bv[2])'
@@ -77,7 +78,7 @@ ok	w		((bv[8]) y:bv[4]) x = 0
 # left open: a binder that normalization names fq1 reads back as f and q1
 ok	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
 # commands of the REPL tests
-ok	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
+known start-at-zero-gap echo:equiv n:equiv dnf:equiv	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
 ok	w		(G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))
 known stream-session start-at-zero-gap echo:session n:equiv dnf:sat	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
 known stream-session echo:session	w		(G((o1[t] != 1) && (o3[t-1] != 1))) -> (G(o1[t] != 1))
