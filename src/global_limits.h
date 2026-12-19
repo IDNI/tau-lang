@@ -52,6 +52,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -85,6 +86,7 @@
 #include <mach/mach.h>
 #include <sys/resource.h>
 #include <sys/types.h>
+#include <sys/sysctl.h>
 #elif defined(__linux__)
 #include <cerrno>
 #include <cstdio>
@@ -542,6 +544,42 @@ inline uint64_t limits_memory_left() {
 	if (!s.depth || !s.memory) return 0;
 	const uint64_t added = memory_added(s.process_start, s.accounted_start);
 	return added < s.memory ? s.memory - added : 0;
+}
+
+/// The bytes of physical memory of the machine; 0 when it cannot be told.
+inline uint64_t physical_memory_bytes() {
+#if defined(_WIN32) && !defined(__CYGWIN__)
+	MEMORYSTATUSEX status;
+	status.dwLength = sizeof(status);
+	if (GlobalMemoryStatusEx(&status)) return status.ullTotalPhys;
+#elif defined(__APPLE__)
+	uint64_t bytes = 0;
+	size_t size = sizeof(bytes);
+	if (sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0)
+		return bytes;
+#elif defined(__unix__) && !defined(__EMSCRIPTEN__) && defined(_SC_PHYS_PAGES)
+	const long pages = ::sysconf(_SC_PHYS_PAGES);
+	const long page  = ::sysconf(_SC_PAGESIZE);
+	if (pages > 0 && page > 0) return (uint64_t)pages * (uint64_t)page;
+#endif
+	return 0;
+}
+
+/// Ends the command with its memory limit (@ref reach_limit) when it cannot
+/// hold @p bytes more: the limit leaves less, or neither the address space
+/// of the process nor the machine's memory can hold them. For work whose
+/// size is known before it starts, which would otherwise fill the memory
+/// before a limit or a failed allocation ended it. It throws outside a
+/// command too, as the failed allocation would: the reading of a line
+/// catches both (within_reading_deadline).
+inline void require_memory(uint64_t bytes) {
+	const auto& s = limits();
+	if (std::uncaught_exceptions()) return;
+	if ((s.memory && bytes > limits_memory_left())
+		|| bytes > std::numeric_limits<size_t>::max())
+		reach_limit(limit_kind::memory);
+	if (const uint64_t ram = physical_memory_bytes(); ram && bytes > ram)
+		reach_limit(limit_kind::memory);
 }
 
 /// Whether a limit bounds the command.

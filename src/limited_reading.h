@@ -183,13 +183,27 @@ inline std::function<bool()> deadline_due(
 /// Convert and type the parsed REPL line under the deadline that began
 /// before parsing. A limit here rejects the whole line, just as a limit
 /// during parsing does. The caller restores the session on either error.
+/// With no deadline nothing bounds the line, but one that needs more memory
+/// than there is (require_memory, a failed allocation) is rejected the same
+/// way, and does not end tau.
 template <typename F>
 std::invoke_result_t<F> within_reading_deadline(
 	std::optional<limits_state::clock::time_point> deadline,
 	limit_kind& stopped, F&& f)
 {
 	stopped = limit_kind::none;
-	if (!deadline && !limits().depth) return f();
+	if (!deadline && !limits().depth) {
+		try { return f(); }
+		catch (const limit_reached& e) { stopped = e.kind; }
+		catch (const std::bad_alloc&) { stopped = limit_kind::memory; }
+		catch (...) {
+			if (!handling_sat_solver_out_of_memory()) throw;
+			stopped = limit_kind::memory;
+		}
+		// no command is open for the limit to stay reached in
+		limits().reached = limit_kind::none;
+		return limit_result<std::invoke_result_t<F>>(stopped);
+	}
 	limits_scope reading(deadline.value_or(limits_state::clock::time_point::max()));
 	auto result = within_limits([&] {
 		check_limits();
