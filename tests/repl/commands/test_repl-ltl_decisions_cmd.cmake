@@ -48,8 +48,50 @@ foreach(_cmd realizable sat ltl)
 		NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|\nREALIZABLE|UNREALIZABLE|Aborted|core dumped")
 endforeach()
 add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_error_on
-	"realizable F (all x G (o1[t]:bv[8] = x:bv[8]))" "${_no_prop}"
-	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped" REQUIRES bv)
+	"realizable G (all x:sbf F (o1[t]:sbf = x))" "${_no_prop}"
+	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped")
+# A quantifier over a bitvector, of finitely many values, is decided: `all x
+# G` moves under the G, and one output cannot equal every value.
+add_repl_test(ltl_decisions-quantifier_over_time_of_finitely_many_values_decided
+	"realizable F (all x G (o1[t]:bv[8] = x:bv[8]))" "%1: F[\r\n]"
+	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided|%[0-9]+: T|Error|Aborted|core dumped"
+	REQUIRES bv ltlsynt)
+# A bitvector quantifier with no temporal operator in its scope is one
+# proposition of the skeleton, the quantifier kept inside, which the data
+# game decides closed. For all x, o1 * x = i1 * x exactly when o1 = i1
+# (x = 1), which the system meets at once. Before: the refusal above.
+add_repl_test(ltl_decisions-bv_quantifier_under_temporal_realizable
+	"realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "UNKNOWN|could not be decided|contradicts itself|%1: F|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
+# The same quantifier asks o1[t-1] = i1[t] from step 1 on: the system would
+# have to predict the input, which the environment then sets apart.
+# Before: the refusal above.
+add_repl_test(ltl_decisions-bv_quantifier_under_temporal_unrealizable
+	"realizable G([t > 0] -> all x:bv[8] (o1[t-1]:bv[8] * x = i1[t]:bv[8] * x))"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "UNKNOWN|could not be decided|contradicts itself|%1: T|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
+# Control, F before and after: the same specification without the
+# quantifier.
+add_repl_test(ltl_decisions-bv_quantifier_under_temporal_control
+	"realizable G([t > 0] -> o1[t-1]:bv[8] = i1[t]:bv[8])"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "UNKNOWN|could not be decided|%1: T|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
+# The quantifier asks o1[0] = i1[0] whenever i1[0] != 0, which the system
+# sets at step 0, and the other part, sharing no output, is won: T. The
+# parts are decided each for itself, the quantifier by the Tau fixpoints,
+# while `run` plays the first part inside the game of the second, whose
+# skeleton has no proposition for the quantifier: the self-check runs the
+# program of each part instead. Before: T, then "Tau contradicts itself"
+# as the program of the whole could not be built.
+add_repl_test(ltl_decisions-fixed_step_quantifier_beside_game_part
+	"realizable G(i1[0]:bv[8] = 0 || all x:bv[8] (o1[0]:bv[8] * x = i1[0]:bv[8] * x)) && G(F(o2[t]:bv[1] = 1))"
+	"its 2 parts, which share no output, were each checked on a run of their own program\n.*%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "contradicts itself|%1: F|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
 # a positional atom under F reads one value of the trace: a latch bit takes
 # it at its step and keeps it
 add_repl_test(ltl_decisions-positional_under_F_latched
@@ -73,38 +115,52 @@ add_repl_test(ltl_decisions-input_valid_single_atom
 
 # ltl takes its verdict from the realizability procedure
 add_repl_test(ltl_decisions-ltl_agrees_with_realizable
-	"ltl G ((o1[1] = 1) && (o1[t] = o1[t-1]) && F (o1[t]=0))" "\nUNREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
-# ltl merges the always statements into one always part, whose warm-up is
-# the deepest lookback among them, as realizable, sat and run do: o1 is
-# free at step 0, so the eventuality holds there
+	"ltl G ((o1[1] = 1) && (o1[t+1] = o1[t]) && F (o1[t]=0))" "\nUNREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
+# Every statement starts at step 0. Here G (o1[t] = 1) holds from step 0
+# and T U (o1[t] = 0) asks for o1 = 0, so whatever value a read before step
+# 0 takes the formula is false: UNREALIZABLE (F). For now the read of
+# o2[t-1] at step 0 is refused, naming it, by ltl as by realizable; never
+# REALIZABLE. (Before, the always part started at its deepest lookback,
+# step 1, and these were REALIZABLE.)
 add_repl_test(ltl_decisions-ltl_merged_always_warm_up
 	"ltl (G (o2[t-1] = 1)) && (G (o1[t] = 1)) && (T U (o1[t] = 0))"
-	"\nREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
+	"o2\\[t-1\\] at step 0 is a read before step 0|\nUNREALIZABLE"
+	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-realizable_merged_always_warm_up
 	"realizable (G (o2[t-1] = 1)) && (G (o1[t] = 1)) && (T U (o1[t] = 0))"
-	": T" REQUIRES ltlsynt)
+	"o2\\[t-1\\] at step 0 is a read before step 0|: F(\r|\n|$)"
+	FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# with o2[t-1] = 0 read by the until, the value at step 0 decides it:
+# refused under the rule as well
 add_repl_test(ltl_decisions-ltl_merged_always_warm_up_input
 	"ltl (G (o2[t-1] = 1)) && (G (i1[t-2] = o1[t])) && (T U (o2[t-1] = 0))"
-	"\nREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
+	"o2\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "REALIZABLE|UNKNOWN|: [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# o1 = 1 from step 0 against o1 = 0 again: UNREALIZABLE, or refused
 add_repl_test(ltl_decisions-ltl_merged_always_warm_up_bv
 	"ltl (G (o2[t-1]:bv[1] = 1)) && (G (o1[t]:bv[1] = o3[t-2]:bv[1])) && (G (o1[t]:bv[1] = 1)) && (T U (o1[t]:bv[1] = 0))"
-	"\nREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
-# the explanation shows the one always part: a single G over both bodies
+	"o2\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0|\nUNREALIZABLE"
+	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# (was: the explanation shows the one always part, a single G over both
+# bodies)
 add_repl_test(ltl_decisions-ltl_merged_always_one_clause
 	"ltl (G (o2[t-1] = 1)) && (G (o1[t] = 1)) && (T U (o1[t] = 0))"
-	"X\\(G\\(\\((\\(__step_ge1 -> p[0-9]\\) & p[0-9]|p[0-9] & \\(__step_ge1 -> p[0-9]\\)|\\(__step_ge1 & p[0-9]\\) \\| \\(!__step_ge1 & p[0-9]\\))\\)\\)\\)" NO_FAIL_REGEX REQUIRES ltlsynt)
-# ltl keeps the warm-up a clause is written with, also where its literal
-# with that lookback is a tautology
+	"o2\\[t-1\\] at step 0 is a read before step 0|\nUNREALIZABLE"
+	FAIL_REGEX "\nREALIZABLE|UNKNOWN|: T(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# A literal that reads back is not dropped as a tautology at step 0: the
+# read is refused there. (These kept the warm-up a clause is written with.)
 add_repl_test(ltl_decisions-ltl_written_warm_up_tautology
 	"ltl (G (o2[t] = 1 && o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))"
-	"\nREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
+	"o1\\[t-2\\] at step 0 is a read before step 0"
+	FAIL_REGEX "REALIZABLE|UNKNOWN|: [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-ltl_written_warm_up_tautology_own_always
 	"ltl (G (o2[t] = 1)) && (G (o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))"
-	"\nREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
+	"o1\\[t-2\\] at step 0 is a read before step 0"
+	FAIL_REGEX "REALIZABLE|UNKNOWN|: [TF](\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # a lookback-free always statement beside a sometimes with a lookback
 # still starts at step 0
 add_repl_test(ltl_decisions-ltl_always_beside_sometimes_lookback
-	"ltl (G (o1[t] = 1)) && (T U (o1[t-2] = 0))" "\nUNREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
+	"ltl (G (o1[t] = 1)) && (F ([t > 1] && o1[t-2] = 0))" "\nUNREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
 
 # validity of full LTL: F when the negation is satisfiable, never T for both
 add_repl_test(ltl_decisions-valid_until_F
@@ -141,12 +197,15 @@ add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
 	"${_ltl_w_o_g_props}Output propositions: p0\n.*\nLTL skeleton: \\(\\(p0 W G\\(p1\\)\\)\\)\n.*\n\nREALIZABLE\n"
 	FAIL_REGEX "__past|Error|UNREALIZABLE" REQUIRES ltlsynt bv)
 # `φ S ψ ≡ ψ` for a persistent ψ drops φ: when φ reads further back than ψ,
-# it keeps the operator, since its lookback starts the clause. This one
-# starts at step 1, where G([t > 0]) holds
+# it keeps the operator. Every statement starts at step 0, where G([t > 0])
+# fails, so the rule gives F; a since beside a read back is refused for now,
+# never T (it started at step 1 before, T)
 add_repl_test(ltl_decisions-since_identity_keeps_the_start
-	"realizable (o2[t-1]:bv[1] = 1) S (G([t > 0]))" ": T" REQUIRES ltlsynt bv)
+	"realizable (o2[t-1]:bv[1] = 1) S (G([t > 0]))" "not supported|%1: F[\r\n]"
+	FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 add_repl_test(ltl_decisions-since_identity_keeps_the_start_sat
-	"sat (o2[t-1]:bv[1] = 1) S (G([t > 0]))" ": T" REQUIRES ltlsynt bv)
+	"sat (o2[t-1]:bv[1] = 1) S (G([t > 0]))" "not supported|%1: F[\r\n]"
+	FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 # over finite traces the trace reads the skeleton as the decision does, up
 # to the end of the trace the system chooses (__alive)
 add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
@@ -186,17 +245,16 @@ add_repl_test(ltl_decisions-print_until_operand
 add_repl_test(ltl_decisions-normalize_until_false_target
 	"normalize (o1[t] = 1) until (o2[t] = 1 && o2[t] = 0)" ": F")
 
-# the G body is enforced from its deepest lookback, for its lookback-free
-# conjunct too: o1[0] is free, so the F can witness at step 0, and sat and
-# realizable agree
+# the guard covers the whole G body, its lookback-free conjunct too: o1[0]
+# is free, so the F can witness at step 0, and sat and realizable agree
 add_repl_test(ltl_decisions-per_literal_guard_sat
-	"sat (F (o1[t] = 0)) && (G (o2[t] = o2[t-1] && o1[t] = 1))" ": T")
+	"sat (F (o1[t] = 0)) && (G ([t > 0] -> (o2[t] = o2[t-1] && o1[t] = 1)))" ": T")
 add_repl_test(ltl_decisions-per_literal_guard_realizable
-	"realizable (F (o1[t] = 0)) && (G (o2[t] = o2[t-1] && o1[t] = 1))" ": T" REQUIRES ltlsynt)
+	"realizable (F (o1[t] = 0)) && (G ([t > 0] -> (o2[t] = o2[t-1] && o1[t] = 1)))" ": T" REQUIRES ltlsynt)
 
-# a consistency cap that gives up leaves the abstraction open; the input
-# tautology is decided on the data
-add_repl_test(ltl_decisions-consistency_cap_is_unknown
+# max-consistency-subsets is retired and changes nothing: with 1, which
+# skipped the checks of the consistency walk, the input tautology is decided
+add_repl_test(ltl_decisions-consistency_option_has_no_effect
 	"set max-consistency-subsets 1. realizable F ((i1[t] = i2[t]) || (i2[t] != i3[t]) || (i1[t] != i3[t]))"
 	": T" REQUIRES ltlsynt)
 
@@ -227,25 +285,27 @@ add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl <:x>:bv[1] = <:x>:b
 
 # An atom normalization cannot decide leaves the verdict UNKNOWN, and the
 # UNKNOWN names the undecided check, not a consistency cap. The atom reads a
-# tau block that reads a constant together with a stream, nonempty for
-# <:c> = 0 only, whose condition no decision computes yet.
+# tau block that reads a qlt constant and an sbf constant at every step under
+# a path quantifier, whose condition no decision computes (the path E picks
+# is not held to one value of the sbf constant).
 add_repl_test(ltl_decisions_cmd-undecided_atom_names_the_feasibility_check
-	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
+	"fragment ctl_star. realizable F(o1[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
-	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt sbf)
-# An undecided atom beside a capped consistency walk: the UNKNOWN names both
-# causes, and the options of the cap.
-add_repl_test(ltl_decisions_cmd-undecided_atom_and_cap_name_both
-	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
-	"UNKNOWN: unrealizable only because a feasibility check gave no answer and a consistency cap skipped checks \\(--max-consistency-subsets / --max-cover-products\\); realizability could not be decided"
-	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt sbf)
+	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt qlt sbf)
+# An undecided atom beside the retired consistency option set to 1, which used
+# to add "a consistency cap skipped checks" and the options of the cap: the
+# UNKNOWN names the undecided check alone.
+add_repl_test(ltl_decisions_cmd-undecided_atom_names_no_cap_with_the_retired_option
+	"fragment ctl_star. realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
+	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
+	FLAGS -c false --max-consistency-subsets 1 NO_TRACE FAIL_REGEX "consistency cap|max-consistency-subsets" REQUIRES ltlsynt qlt sbf)
 # A rational between two named points is decided: realizable reads some
 # value of each point, and c < d leaves room for o1.
 add_repl_test(ltl_decisions_cmd-atom_between_named_points_is_decided
 	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
 	"%1: T"
 	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt qlt)
-# Beside that atom, the untils of the cap case are unrealizable: the
+# Beside that atom, the untils of the earlier case are unrealizable: the
 # environment can keep i1, and so o3, away from 1 forever.
 add_repl_test(ltl_decisions_cmd-untils_beside_named_points_are_unrealizable
 	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:qlt > {c}:qlt && o5[t]:qlt < {d}:qlt)"
@@ -259,11 +319,12 @@ add_repl_test(ltl_decisions_cmd-fall_over_arithmetic_is_decided
 	"%1: F"
 	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt bv)
 # The checks that gave no answer explain that UNKNOWN: each is named ahead of
-# the closing line.
+# the closing line. Here the block under the path quantifier is refused by
+# name, and that refusal is listed before the closing UNKNOWN.
 add_repl_test(ltl_decisions_cmd-undecided_atom_lists_the_undecided_checks
-	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
-	"UNKNOWN: normalization could not decide .*UNKNOWN: unrealizable only because a feasibility check gave no answer"
-	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt sbf)
+	"fragment ctl_star. realizable F(o1[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
+	"a path quantifier reads it, and the path it picks is not held to one value of the constant.*UNKNOWN: unrealizable only because a feasibility check gave no answer"
+	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt sbf)
 # A feasibility check that gives no answer is an attempt: when the decision
 # reaches a verdict all the same, nothing of it prints, on stdout or stderr
 # (ctest matches both). `{0} & {b}` over qlt is such a check.
@@ -313,35 +374,41 @@ add_repl_test(ltl_decisions-positional_under_since
 add_repl_test(ltl_decisions-positional_under_since_realizable
 	"realizable G((o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1 || i1[1]:bv[1] = 1)) && G(F(o2[t]:bv[1] = 0))"
 	": T" FAIL_REGEX "past over future|UNKNOWN" REQUIRES ltlsynt)
-# a later fixed step compared with step t under since is split into its
-# values up to ltl-fixed-step-split-max-bits bits; past it, or with the
-# option at 0, it reads its held copy and, before its step, the value
-# ahead, which delays the clause. Over infinite traces the verdict does not
-# depend on the option.
+# over infinite traces a later fixed step compared with step t under since
+# reads its held copy and, before its step, the value ahead, which delays
+# the clause, whatever ltl-fixed-step-split-max-bits says: the option
+# splits a fixed step into its values over finite traces only.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_split
 	"realizable G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
-# the values of one fixed step are exclusive, so a 2-bit split adds 4 cases
-# beside each past operator, not 2^4. An unoptimized build needs more than
-# a minute for this game.
+# a 2-bit fixed step under since reads its held copy too: split into its
+# values, an unoptimized build needed more than a minute for this game.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_split_two_bits
 	"realizable F(o2[t]:bv[2] = {1}) && G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[2] = {1}))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 # The split of a fixed step into its values put each value, a bf, where
 # the stream's variable was, leaving a bf inside a bf; the bitvector
-# widening pass read a child of the value there and crashed.
+# widening pass read a child of the value there and crashed. Over infinite
+# traces these read the held copy now, and the finite case keeps the split.
 add_repl_test(ltl_decisions-fixed_step_split_under_widening
 	"sat G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
 	": T" FLAGS --bv-widening true REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_split_two_bits_under_widening
 	"realizable F(o2[t]:bv[2] = {1}) && G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[2] = {1}))"
-	": T" FLAGS --bv-widening true REQUIRES ltlsynt)
+	": T" FLAGS --bv-widening true TIMEOUT 30 REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_split_under_widening_finite
+	"realizable G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
+	": T" FLAGS --bv-widening true ENV TAU_LTL_SEMANTICS=finite
+	REQUIRES ltlsynt)
 # The same nested values left the data game an atom it could not decide:
-# under a data game of one node, run found no solution at step 0.
+# under a data game of one node, run found no solution at step 0. run reads
+# infinite traces, so it reads the held copy now. The strategy of that copy
+# reads i1 at every step, from step 0 on: each prompt gets a 1, and the
+# prompt of step 3 may stand between its heading and its outputs.
 add_multiline_repl_test(ltl_decisions-fixed_step_split_run
-	"i1\\[1\\] : bv\\[1\\] := 1.*Execution step: 3\n(o1\\[3\\] := 1|o1\\[3\\] := 0\no2\\[3\\] := 1)\n"
+	"i1\\[1\\] : bv\\[1\\] := 1.*Execution step: 3\n+(i1\\[3\\] : bv\\[1\\] := 1\n+)?(o1\\[3\\] := 1|o1\\[3\\] := 0\n+o2\\[3\\] := 1)\n"
 	FAIL_REGEX "No solution found|UNKNOWN|Error"
-	STDIN "run 4 steps G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1)).\\n1\\nq\\n"
+	STDIN "run 4 steps G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1)).\\n1\\n1\\n1\\n1\\nq\\n"
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_three_bits_default
 	"realizable (o1[t]:bv[3] = i1[1]:bv[3]) S (o2[t]:bv[3] = {1})"
@@ -353,9 +420,9 @@ add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_too_wide
 	"realizable (o1[t]:bv[4] = i1[1]:bv[4]) S (o2[t]:bv[4] = {1})"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 # From step 1 on, o1 differs from i1[1]: the system reads i1[1] at step 1
-# and can, while it cannot read i1[2] then. The same verdicts with the
-# split (one bit, the default) and without it (one bit with the option at
-# 0, and three bits, past the default).
+# and can, while it cannot read i1[2] then. Over infinite traces the option
+# changes nothing: one bit at the default and at 0, and three bits, past
+# the default, all read the held copy.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_when_given
 	"realizable G((o1[t]:bv[1] != i1[1]:bv[1]) S ([t = 0]))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
@@ -374,12 +441,13 @@ add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early_no_sp
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early_three_bits
 	"realizable G((o1[t]:bv[3] != i1[2]:bv[3]) S ([t = 0]))"
 	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
-# Over finite traces a wider one is refused, never answered T: the
-# environment sets i2[0] = 0, so the since holds at step 0 on every trace,
-# which a clause delayed past a trace that ends there would not ask.
+# Over finite traces a wider one reads its held copy too, and is never
+# answered T: the environment sets i2[0] = 0, so the since holds at step 0
+# on every trace, which a clause delayed past a trace that ends there would
+# not ask. Over finite traces no clause is delayed; it was refused.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_finite_three_bits
 	"realizable G(!((o1[t]:bv[3] = i1[1]:bv[3]) S (i2[t]:bv[3] = {0}:bv[3])))"
-	"not supported|: F" FAIL_REGEX ": T"
+	": F" FAIL_REGEX ": T|not supported|UNKNOWN"
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt)
 # under trigger every step up to now must hold: at step 0 o1[0] must
 # differ from i1[2], which the environment then sets equal
@@ -410,9 +478,10 @@ add_repl_test(ltl_decisions-fixed_and_relative_comparison_later_step
 add_repl_test(ltl_decisions-fixed_and_relative_comparison_later_step_lost
 	"realizable G(F(o3[t]:bv[2] = i1[2]:bv[2] && o2[t]:bv[2] = {1})) && G(o2[t]:bv[2] != o3[t]:bv[2])"
 	": F" REQUIRES ltlsynt)
-# the run reads i1[1] once and repeats it, and never prints the held copy
+# the run reads i1[1] once and repeats it, and never prints the held copy;
+# the strategy meets the eventuality at step 2 or 3
 add_multiline_repl_test(ltl_decisions-fixed_and_relative_comparison_run
-	"i1\\[1\\] : bv\\[2\\] := \\{3\\}.*o3\\[3\\] := 3"
+	"i1\\[1\\] : bv\\[2\\] := \\{3\\}.*o3\\[[23]\\] := 3"
 	FAIL_REGEX "o__ltl|UNKNOWN|Error"
 	STDIN "run 4 steps G(F(o3[t]:bv[2] = i1[1]:bv[2])) && G(o2[t]:bv[2] = o3[t]:bv[2]).\\n{3}\\nq\\n"
 	REQUIRES ltlsynt)
@@ -476,3 +545,16 @@ foreach(_form sat realizable valid)
 			REQUIRES ltlsynt bv)
 	endforeach()
 endforeach()
+
+# A qlt constant holds one rational, so a negated order atom is always
+# between two points and reads as the reversed strict one: `o !<= {0}` is
+# 0 < o and `{2} !<= o` is o < 2. The two are strict edges of the order graph
+# that leave room between 0 and 2, and the spec holds at o = 1. (A set such
+# as {[0,2]} is no qlt constant; it is refused when parsed.)
+add_repl_test(ltl_decisions-qlt_negated_order_both_sides
+	"realizable G F (o1[t]:qlt !<= {0}:qlt && {2}:qlt !<= o1[t]:qlt)"
+	": T" REQUIRES ltlsynt)
+# between the same two points the reversals contradict each other
+add_repl_test(ltl_decisions-qlt_negated_point_order_still_contradicts
+	"realizable G F (o1[t]:qlt !<= {1}:qlt && {1}:qlt !<= o1[t]:qlt)"
+	": F" REQUIRES ltlsynt)

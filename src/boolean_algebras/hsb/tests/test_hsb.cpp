@@ -5,7 +5,12 @@
 // 200+ tests covering: algebra basics, is_zero/is_one/equality, splitter,
 // atomlessness, parser, dispatcher, and LTL(hsb) integration.
 
+#include <bit>
+#include <cstdint>
+#include <limits>
+
 #include "test_init.h"
+#include "global_limits.h"
 #include "tau_pack.h"
 #include "test_tau_helpers.h"
 #include "boolean_algebras/hsb/hsb.h"
@@ -40,6 +45,27 @@ static std::optional<hsb> eval_from_str(const std::string& s) {
 }
 
 TEST_SUITE("hsb — basic construction") {
+
+	TEST_CASE("a finite ratio can have two operands beyond double range") {
+		using idni::tau_lang::hsb_bigint;
+		const auto p = hsb_bigint::pow(2, 1024);
+		// the bits of the double, so each check asks for that very double
+		auto convert = [](const hsb_bigint& n, const hsb_bigint& d) {
+			return std::bit_cast<std::uint64_t>(static_cast<double>(
+				hsb_rational::fraction(n, d).value()));
+		};
+		auto bits = [](double x) { return std::bit_cast<std::uint64_t>(x); };
+		CHECK(convert(p, p + 1) == bits(1.0));
+		CHECK(convert(-p, p + 1) == bits(-1.0));
+		CHECK(convert(p, 3) == bits(0x1.5555555555555p+1022));
+		CHECK(convert(1, p) == bits(0x1p-1024));
+		CHECK(convert(1, p * hsb_bigint::pow(2, 50))
+			== bits(std::numeric_limits<double>::denorm_min()));
+		const auto large = p * p;
+		CHECK(convert(large, 1)
+			== bits(std::numeric_limits<double>::infinity()));
+		CHECK(convert(1, large) == bits(0.0));
+	}
 
 	TEST_CASE("bottom and top") {
 		auto bot = hsb::bottom();
@@ -818,6 +844,49 @@ TEST_SUITE("hsb — splitter") {
 		CHECK(is_hsb_zero(s) == false);
 	}
 
+	TEST_CASE("a split is a proper part whatever hsb-max-dnf-clauses says") {
+		// The option is retired: with 1 the product of two disjunctions
+		// still splits, and the part is nonempty, inside x and short of x.
+		auto a = make_hs({1.0, 0.0}, 5.0);
+		auto b = make_hs({-1.0, 0.0}, 5.0);
+		auto c = make_hs({0.0, 1.0}, 5.0);
+		auto d = make_hs({0.0, -1.0}, 5.0);
+		auto x = (a | b) & (c | d);
+		const size_t saved = idni::tau_lang::hsb_max_dnf_clauses;
+		idni::tau_lang::hsb_max_dnf_clauses = 1;
+		auto s = idni::tau_lang::ba_descriptor<hsb, node_t>::splitter(
+			x, splitter_type::lower);
+		idni::tau_lang::hsb_max_dnf_clauses = saved;
+		REQUIRE(s.has_value());
+		CHECK(!is_hsb_zero(s.value()));
+		CHECK(is_hsb_zero(s.value() & ~x));
+		CHECK(!is_hsb_zero(x & ~s.value()));
+	}
+
+	TEST_CASE("a thin strip splits into two nonempty parts") {
+		// 0 <= x[0] < 1/1000: a closed and an open bound, the nearest an
+		// element comes to the hyperplane x[0] = 0, still has two points.
+		auto x = make_hs({-1.0}, 0.0) & make_hs({1.0}, -0.001);
+		auto s = idni::tau_lang::ba_descriptor<hsb, node_t>::splitter(
+			x, splitter_type::lower);
+		REQUIRE(s.has_value());
+		CHECK(!is_hsb_zero(s.value()));
+		CHECK(is_hsb_zero(s.value() & ~x));
+		CHECK(!is_hsb_zero(x & ~s.value()));
+	}
+
+	TEST_CASE("x[0] = 0 is no element, and its split is empty, not an error") {
+		// A positive leading coefficient makes a half-space open, so
+		// x[0] <= 0 is no element: the complements of x[0] < 0 and of
+		// -x[0] <= 0 are x[0] >= 0 and x[0] < 0, which meet nowhere.
+		auto x = ~make_hs({1.0}, 0.0) & ~make_hs({-1.0}, 0.0);
+		CHECK(is_hsb_zero(x));
+		auto s = idni::tau_lang::ba_descriptor<hsb, node_t>::splitter(
+			x, splitter_type::lower);
+		REQUIRE(s.has_value());
+		CHECK(is_hsb_zero(s.value()));
+	}
+
 	TEST_CASE("splitter of disjunction") {
 		auto a = make_hs({1.0}, 5.0);     // x_1 < -5
 		auto b = make_hs({-1.0}, 5.0);    // x_1 >= 5
@@ -1241,6 +1310,47 @@ TEST_SUITE("hsb — parser") {
 		auto r = parse_hsb<bas_pack>("top");
 		REQUIRE(r.has_value());
 		CHECK(std::get<hsb>(r->first) == hsb::top());
+	}
+
+	// hsb-max-dimension is retired: a high index reads, and only a memory
+	// limit of the command that its vector does not fit ends the parse.
+	TEST_CASE("a variable past the old dimension cap of 4096 parses") {
+		auto r = parse_hsb<bas_pack>("x[5000] < 0");
+		REQUIRE(r.has_value());
+		CHECK(std::get<hsb>(r->first).root_halfspace().dimension() == 5001);
+	}
+
+	TEST_CASE("hsb-max-dimension has no effect on a literal") {
+		const size_t saved = hsb_max_dimension;
+		hsb_max_dimension = 3;
+		auto r = parse_hsb<bas_pack>("x[3] < 0");
+		hsb_max_dimension = saved;
+		REQUIRE(r.has_value());
+	}
+
+	TEST_CASE("a variable whose vector does not fit the memory limit ends "
+		"the command with it") {
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			auto& s = limits();
+			s.memory = 1;
+			s.process_start = s.accounted_start = 0;
+			s.next_measure = {};
+			try { (void) parse_hsb<bas_pack>("x[1000000000000] < 0"); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		CHECK(reached == limit_kind::memory);
+	}
+
+	TEST_CASE("a variable whose vector cannot be allocated is refused with no "
+		"limit open") {
+		for (const char* src : { "x[1000000000000] < 0",
+			"x[9223372036854775807] < 0" })
+		{
+			auto r = parse_hsb<bas_pack>(src);
+			CHECK_FALSE(r.has_value());
+		}
 	}
 
 	TEST_CASE("parse bot") {

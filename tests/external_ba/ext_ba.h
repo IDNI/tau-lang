@@ -87,6 +87,8 @@ struct ba_descriptor<ext_ba, node<PackBAs...>> {
 	static constexpr const char* type_name = "ext";
 	static constexpr int default_type_priority = 90;
 	static constexpr bool atomless = false;
+	/// One bit: 1 is the one atom, so no splitter is needed.
+	static constexpr bool two_element = true;
 	static constexpr bool non_aba_omcat = false;
 
 	static bool matches_type(tref type_tree) {

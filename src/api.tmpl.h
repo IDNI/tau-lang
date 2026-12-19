@@ -1,10 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <limits>
 
 #include "api.h"
+#include "backends/bdds/bdd_handle.h"
 #include "ltl_self_check.h"
 #include "aiger_export.h"
 
@@ -101,19 +103,13 @@ uint64_t semantic_options_fingerprint() {
 	mix(lgrs_max_vars);
 	mix(max_blast_reentry_depth);
 	mix(block_squeeze_cap);
-	mix(max_def_passes);
-	mix(max_enum_steps);
-	mix(max_probe_steps);
-	mix(max_rewrite_rounds);
 	mix(max_simplify_rounds);
 	mix(bf_dependence_max_nodes);
 	mix((size_t) preprocess_placement);
 	mix((size_t) preprocess_method);
 	mix((size_t) solver_placement);
 	mix((size_t) cvc5_options);
-	mix(pwr_semantic_fallback);
 	mix(interpreter<node>::definitional_propagation);
-	mix(interpreter<node>::max_revision_alts);
 	mix(pack_ba_component_factoring_enabled<node>());
 	return seed;
 }
@@ -133,7 +129,10 @@ option_change_guard<node>::~option_change_guard() {
 
 template <NodeType node>
 void api<node>::set_charvar(bool charvar) {
-	std::set<std::string> guards{ charvar ? "charvar" : "var" };
+	// has_call, has_index, nosep and loosedot stay on: parse_tau_text turns
+	// them off for one parse only (parser/tau.tgf)
+	std::set<std::string> guards{ charvar ? "charvar" : "var",
+		"has_call", "has_index", "nosep", "loosedot" };
 	tau_parser::instance().get_grammar().set_enabled_productions(guards);
 	pack_set_charvar<node>(charvar);
 	pretty_printer_charvar = charvar;
@@ -259,11 +258,6 @@ void api<node>::set_gc_growth_factor(double f) {
 }
 
 template <NodeType node>
-void api<node>::set_tref_budget(size_t n) {
-	tref_budget_param = api_count_param(n);
-}
-
-template <NodeType node>
 void api<node>::set_time_limit(size_t seconds) {
 	time_limit_param = std::min(seconds, time_limit_max);
 }
@@ -274,11 +268,6 @@ void api<node>::set_memory_limit(size_t megabytes) {
 }
 
 template <NodeType node>
-void api<node>::set_tref_budget_soft_percent(size_t pct) {
-	tref_budget_soft_param = api_count_param(pct);
-}
-
-template <NodeType node>
 size_t api<node>::tref_count() {
 	return tau_lang::tref_count<node>();
 }
@@ -286,12 +275,6 @@ size_t api<node>::tref_count() {
 template <NodeType node>
 void api<node>::set_spec_size_warn(size_t n) {
 	interpreter<node>::spec_size_warn_threshold = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_revision_alts(size_t n) {
-	option_change_guard<node> guard;
-	interpreter<node>::max_revision_alts = n;
 }
 
 template <NodeType node>
@@ -318,15 +301,10 @@ void api<node>::set_max_cover_products(size_t n) {
 }
 
 template <NodeType node>
-void api<node>::set_max_constant_size(size_t n) {
-	option_change_guard<node> guard;
-	max_constant_size = n;
-}
-
-template <NodeType node>
 void api<node>::set_ltl_algorithm(const std::string& alg) {
 	option_change_guard<node> guard;
 	ltl_algorithm_param = alg;
+	warn_ltl_alg_retired();
 }
 
 template <NodeType node>
@@ -342,21 +320,9 @@ result<void> api<node>::set_ltl_propositions(const std::string& mode) {
 }
 
 template <NodeType node>
-void api<node>::set_ltl_hoa_max_states(size_t n) {
-	option_change_guard<node> guard;
-	ltl_hoa_max_states_param = api_count_param(n);
-}
-
-template <NodeType node>
 void api<node>::set_ltl_ctl_star_tableau_max_states(size_t n) {
 	option_change_guard<node> guard;
 	ltl_ctl_star_tableau_max_states_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_guard_max_cubes(size_t n) {
-	option_change_guard<node> guard;
-	ltl_guard_max_cubes_param = api_count_param(n);
 }
 
 template <NodeType node>
@@ -390,12 +356,6 @@ void api<node>::set_ltl_max_game_aps(size_t n) {
 }
 
 template <NodeType node>
-void api<node>::set_ltl_data_fixpoint_rounds(size_t n) {
-	option_change_guard<node> guard;
-	ltl_data_fixpoint_rounds_param = api_count_param(n);
-}
-
-template <NodeType node>
 void api<node>::set_ltl_window_max_paths(size_t n) {
 	option_change_guard<node> guard;
 	ltl_window_max_paths_param = api_count_param(n);
@@ -409,12 +369,14 @@ void api<node>::set_ltl_max_observations(size_t n) {
 
 template <NodeType node>
 void api<node>::set_ltl_mealy_max_states(size_t n) {
-	data_game_mealy_max_states = n;
+	option_change_guard<node> guard;
+	data_game_mealy_max_states = api_count_param(n);
 }
 
 template <NodeType node>
 void api<node>::set_ltl_mealy_max_edges(size_t n) {
-	data_game_mealy_max_edges = n;
+	option_change_guard<node> guard;
+	data_game_mealy_max_edges = api_count_param(n);
 }
 
 template <NodeType node>
@@ -442,6 +404,7 @@ template <NodeType node>
 void api<node>::set_pwr_semantic_fallback(bool on) {
 	option_change_guard<node> guard;
 	pwr_semantic_fallback = on;
+	if (on) warn_pwr_semantic_deprecated();
 }
 
 template <NodeType node>
@@ -548,27 +511,14 @@ double api<node>::get_gc_growth_factor() {
 }
 
 template <NodeType node>
-size_t api<node>::get_tref_budget() { return tref_budget(); }
-
-template <NodeType node>
 size_t api<node>::get_time_limit() { return time_limit_param; }
 
 template <NodeType node>
 size_t api<node>::get_memory_limit() { return memory_limit_param; }
 
 template <NodeType node>
-size_t api<node>::get_tref_budget_soft_percent() {
-	return tref_budget_soft_percent();
-}
-
-template <NodeType node>
 size_t api<node>::get_spec_size_warn() {
 	return interpreter<node>::spec_size_warn_threshold;
-}
-
-template <NodeType node>
-size_t api<node>::get_max_revision_alts() {
-	return interpreter<node>::max_revision_alts;
 }
 
 template <NodeType node>
@@ -578,17 +528,14 @@ size_t api<node>::get_revision_history_steps() {
 
 template <NodeType node>
 size_t api<node>::get_max_consistency_subsets() {
-	return max_consistency_subsets();
+	return max_consistency_subsets_param;
 }
 
 template <NodeType node>
 size_t api<node>::get_cache_bound() { return cache_bound; }
 
 template <NodeType node>
-size_t api<node>::get_max_cover_products() { return max_cover_products(); }
-
-template <NodeType node>
-size_t api<node>::get_max_constant_size() { return max_constant_size; }
+size_t api<node>::get_max_cover_products() { return max_cover_products_param; }
 
 template <NodeType node>
 std::string api<node>::get_ltl_algorithm() {
@@ -602,19 +549,13 @@ std::string api<node>::get_ltl_propositions() {
 }
 
 template <NodeType node>
-size_t api<node>::get_ltl_hoa_max_states() { return ltl_hoa_max_states(); }
-
-template <NodeType node>
 size_t api<node>::get_ltl_ctl_star_tableau_max_states() {
 	return ltl_ctl_star_tableau_max_states();
 }
 
 template <NodeType node>
-size_t api<node>::get_ltl_guard_max_cubes() { return ltl_guard_max_cubes(); }
-
-template <NodeType node>
 size_t api<node>::get_ltl_max_refinement_rounds() {
-	return ltl_max_refinement_rounds();
+	return ltl_max_refinement_rounds_param;
 }
 
 template <NodeType node>
@@ -649,18 +590,13 @@ size_t api<node>::get_program_set_max_disjuncts() {
 }
 
 template <NodeType node>
-size_t api<node>::get_ltl_data_fixpoint_rounds() {
-	return ltl_data_fixpoint_rounds();
-}
-
-template <NodeType node>
 size_t api<node>::get_ltl_window_max_paths() {
-	return ltl_window_max_paths();
+	return ltl_window_max_paths_param;
 }
 
 template <NodeType node>
 size_t api<node>::get_ltl_max_observations() {
-	return ltl_max_observations();
+	return ltl_max_observations_param;
 }
 
 template <NodeType node>
@@ -722,14 +658,9 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "max_simplify_rounds", &a::set_max_simplify_rounds,
 			&a::get_max_simplify_rounds },
 		{ "gc_min_size", &a::set_gc_min_size, &a::get_gc_min_size },
-		{ "tref_budget", &a::set_tref_budget, &a::get_tref_budget },
 		{ "time_limit", &a::set_time_limit, &a::get_time_limit },
 		{ "memory_limit", &a::set_memory_limit, &a::get_memory_limit },
-		{ "tref_budget_soft_percent", &a::set_tref_budget_soft_percent,
-			&a::get_tref_budget_soft_percent },
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
-		{ "max_revision_alts", &a::set_max_revision_alts,
-			&a::get_max_revision_alts },
 		{ "revision_history_steps", &a::set_revision_history_steps,
 			&a::get_revision_history_steps },
 		{ "max_consistency_subsets", &a::set_max_consistency_subsets,
@@ -737,15 +668,9 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "cache_bound", &a::set_cache_bound, &a::get_cache_bound },
 		{ "max_cover_products", &a::set_max_cover_products,
 			&a::get_max_cover_products },
-		{ "max_constant_size", &a::set_max_constant_size,
-			&a::get_max_constant_size },
-		{ "ltl_hoa_max_states", &a::set_ltl_hoa_max_states,
-			&a::get_ltl_hoa_max_states },
 		{ "ltl_ctl_star_tableau_max_states",
 			&a::set_ltl_ctl_star_tableau_max_states,
 			&a::get_ltl_ctl_star_tableau_max_states },
-		{ "ltl_guard_max_cubes", &a::set_ltl_guard_max_cubes,
-			&a::get_ltl_guard_max_cubes },
 		{ "ltl_max_refinement_rounds", &a::set_ltl_max_refinement_rounds,
 			&a::get_ltl_max_refinement_rounds },
 		{ "ltl_self_check_steps", &a::set_ltl_self_check_steps,
@@ -757,8 +682,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_ltl_fixed_step_split_max_bits },
 		{ "ltl_max_game_aps", &a::set_ltl_max_game_aps,
 			&a::get_ltl_max_game_aps },
-		{ "ltl_data_fixpoint_rounds", &a::set_ltl_data_fixpoint_rounds,
-			&a::get_ltl_data_fixpoint_rounds },
 		{ "ltl_window_max_paths", &a::set_ltl_window_max_paths,
 			&a::get_ltl_window_max_paths },
 		{ "program_set_max_disjuncts", &a::set_program_set_max_disjuncts,
@@ -980,11 +903,24 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 	});
 }
 
+// @p input parsed as a formula. With @p check_time, a time t read outside
+// every temporal operator is refused as too open (check_spec_time) as the
+// formula is written, before the parse writes `always` around a bare
+// conjunct beside a future temporal operator. Without @p start_at_zero, as
+// for a revision an update applies, the checked formula does not start
+// every statement at step 0 (get_options::start_at_zero).
 template <NodeType node>
-result<tref> api<node>::get_formula(const std::string& input, bool simplified) {
+result<tref> read_formula_input(const std::string& input, bool simplified,
+	bool keep_free_time, bool check_time = false, bool start_at_zero = true)
+{
+	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(tref fm, tau::get(input, get_options<node>(tau::wff, simplified)));
+		auto opts = get_options<node>(tau::wff, simplified);
+		opts.keep_free_time = keep_free_time;
+		if (check_time) opts.check_spec_time = check_spec_time<node>;
+		opts.start_at_zero = start_at_zero;
+		TAU_TRY(tref fm, tau::get(input, opts));
 		if (!fm) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula");
 		}
@@ -999,6 +935,11 @@ result<tref> api<node>::get_formula(const std::string& input, bool simplified) {
 		return r.with_assert_check_value(resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), fm));
 	});
+}
+
+template <NodeType node>
+result<tref> api<node>::get_formula(const std::string& input, bool simplified) {
+	return read_formula_input<node>(input, simplified, true);
 }
 
 // Parses @p text as a definition whose body is a @p body_type or a ref, and
@@ -1065,15 +1006,21 @@ result<tref> api<node>::get_spec(const std::string& src) {
 
 template <NodeType node>
 result<tref> api<node>::get_spec_as_written(const std::string& src) {
-	return get_spec(src, true);
+	return get_spec(src, true, true);
 }
 
 template <NodeType node>
-result<tref> api<node>::get_spec(const std::string& src, bool as_written) {
+result<bool> check_spec_time(tref spec);
+
+template <NodeType node>
+result<tref> api<node>::get_spec(const std::string& src, bool as_written,
+	bool check_time)
+{
 	return with_budget<node>([&] {
 		result<tref> r;
 		tau_spec<node> spec;
 		if (as_written) spec.keep_as_written();
+		if (check_time) spec.check_spec_time(check_spec_time<node>);
 		if (!spec.parse(src)) {
 			for (const auto& error : spec.errors())
 				r.error(code::parse_error, error);
@@ -1139,9 +1086,9 @@ size_t api<node>::reset() {
 	run_reset_hooks();
 	const size_t before = tref_count();
 	std::unordered_set<tref> keep;
-	// The Tau-BDD store is never swept and holds raw Tau trefs.
-	tau_term_bdd<node>::collect_live_refs(keep);
-	bintree<node>::gc(keep);
+	// The Tau-BDD store holds raw Tau trefs and handles reach it from Tau
+	// nodes (BDD_IDs), so the two are swept together.
+	tau_term_bdd<node>::collect_with_tau(keep);
 	const size_t after = tref_count();
 	// keep holds every survivor only when the sweep ran (see
 	// interpreter::maybe_gc); the constants no survivor names go then
@@ -1206,10 +1153,16 @@ result<tref> api<node>::get_spec_or_term(const std::string& expression, bool sim
 }
 
 template <NodeType node>
-result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simplified) {
+result<tref> read_formula_or_term(const std::string& expr, bool simplified,
+	bool check_time, bool keep_free_time = false)
+{
+	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(tref e, tau::get(expr, get_options<node>(tau::fm_or_term, simplified)));
+		auto opts = get_options<node>(tau::fm_or_term, simplified);
+		opts.keep_free_time = keep_free_time;
+		if (check_time) opts.check_spec_time = check_spec_time<node>;
+		TAU_TRY(tref e, tau::get(expr, opts));
 		if (!e) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula or term");
 		}
@@ -1223,6 +1176,11 @@ result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simpli
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
+}
+
+template <NodeType node>
+result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simplified) {
+	return read_formula_or_term<node>(expr, simplified, false, true);
 }
 
 // Querying
@@ -1256,6 +1214,737 @@ bool api<node>::is_formula(tref fm) {
 // Using definitions
 // ------------------------------------------------------------
 
+/// What calls_typed_as found in the calls it typed against a definition.
+struct call_typing {
+	/// An argument is typed other than the typed parameter it stands for,
+	/// and the two types do not unify: the call can never match, and the
+	/// REPL refuses it as a type error.
+	bool mismatch = false;
+	/// A typed argument was wrapped in a parameter of another type, an
+	/// untyped one or a bare family (`x:bv` for a `bv[8]` argument): the
+	/// expansion may give the parameter two types (`p(x, y) := x = y`
+	/// called with a `tau` and an `sbf` argument), so it is type-checked.
+	bool rewrapped = false;
+	/// A typed argument and a typed parameter of one family, one of them
+	/// bare, were unified (`x:bv` for a `bv[8]` argument). The argument
+	/// is wrapped in the type of the head, which the head matches only
+	/// with, so the expansion holds nodes of the bare family: the
+	/// inference of the type check (rewrapped) gives them the unified
+	/// type, as the REPL types the definition with the call.
+	bool widened = false;
+};
+
+template <NodeType node>
+tref calls_typed_as(tref fm, const rewriter::rules& rules,
+	call_typing* typing, tref own_of);
+
+template <NodeType node>
+std::vector<rr_sig> own_definition_heads(tref fm);
+
+// The calls of @p expr typed against the heads of @p rules, as simplify
+// types them against the registered heads, so that a call whose arguments
+// inference typed matches an untyped head; a call whose argument a typed
+// parameter refuses is a type error, as the REPL refuses it. The calls of
+// a definition that the spec @p own_of defines itself are left as they
+// are.
+template <NodeType node>
+result<tref> calls_typed_for_defs(tref expr, const rewriter::rules& rules,
+	call_typing& typing, tref own_of)
+{
+	result<tref> r;
+	tref typed = calls_typed_as<node>(expr, rules, &typing, own_of);
+	if (typing.mismatch) return r.with_assert_check_error(code::type_error,
+		"A call's argument has a type other than the parameter of its "
+		"definition");
+	return r.with_assert_check_value(typed);
+}
+
+// Whether the head @p head of a definition has a parameter whose type is
+// still the annotation as written (`x:sbf`), untyped: a definition read
+// raw (get_definition(..., false)) or built by hand is stored as given.
+template <NodeType node>
+bool head_has_annotated_parameter(tref head) {
+	using tau = tree<node>;
+	return head && tau::get(head).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::variable) || t.child_is(tau::uconst_name))
+			return false;
+		for (tref c : t.get_children())
+			if (tau::get(c).is(tau::typed)) return true;
+		return false;
+	});
+}
+
+// Which of @p rules @p expr may call: a definition whose head defines a
+// call of @p expr, or a call of the body of a definition it may call. A
+// head the spec @p expr defines itself is not told apart: a definition
+// marked that is not called is only typed for nothing.
+template <NodeType node>
+std::vector<bool> definitions_called(tref expr,
+	const rewriter::rules& rules)
+{
+	using tau = tree<node>;
+	std::vector<bool> called(rules.size(), false);
+	std::set<rr_sig> seen;
+	trefs todo{ expr };
+	while (!todo.empty()) {
+		tref n = todo.back();
+		todo.pop_back();
+		if (!n) continue;
+		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
+			const rr_sig sig = get_rr_sig<node>(call);
+			if (!seen.insert(sig).second) continue;
+			for (size_t i = 0; i < rules.size(); ++i) {
+				if (called[i] || !rules[i].first) continue;
+				tref h = unwrap_to_ref<node>(rules[i].first->get());
+				if (!h || !defines_call(get_rr_sig<node>(h), sig))
+					continue;
+				called[i] = true;
+				if (rules[i].second)
+					todo.push_back(rules[i].second->get());
+			}
+		}
+	}
+	return called;
+}
+
+// @p rules with each definition @p expr may call (definitions_called)
+// whose head keeps a parameter annotation as written
+// (head_has_annotated_parameter) typed, as add_definition types it for its
+// check, against @p heads: a call is then typed against the type the head
+// gives its parameter, and refused by it, as the REPL refuses it
+// (`p(x:sbf) := x = 0` refuses `p(z:tau)`); untyped, the parameter took any
+// argument. Every other definition is kept as it is.
+template <NodeType node>
+result<rewriter::rules> definitions_typed(tref expr,
+	const rewriter::rules& rules, const std::vector<htref>* heads)
+{
+	using tau = tree<node>;
+	result<rewriter::rules> r;
+	rewriter::rules typed;
+	// computed for the first annotated head only
+	std::optional<std::vector<bool>> called;
+	auto is_called = [&](size_t i) {
+		if (!called) called = definitions_called<node>(expr, rules);
+		return static_cast<bool>((*called)[i]);
+	};
+	for (size_t i = 0; i < rules.size(); ++i) {
+		const auto& [head, body] = rules[i];
+		if (!head || !body
+			|| !head_has_annotated_parameter<node>(head->get())
+			|| !is_called(i))
+		{
+			typed.emplace_back(head, body);
+			continue;
+		}
+		const tref inferred = infer_ba_types<node>(
+			tau::get(tau::rec_relation, head->get(), body->get()),
+			nullptr, heads, { .use_defaults = false }).first;
+		if (!inferred || !tau::get(inferred).is(tau::rec_relation))
+			return r.with_assert_check_error(code::type_error,
+				"A definition applied does not type");
+		const auto& t = tau::get(inferred);
+		typed.emplace_back(tau::geth(t.first()), tau::geth(t.second()));
+	}
+	return r.with_assert_check_value(std::move(typed));
+}
+
+// The type of the argument @p arg (a ref_arg) of a call: its term's, or its
+// variable's when the term is left untyped; 0 when it has none.
+template <NodeType node>
+size_t call_argument_type(tref arg) {
+	using tau = tree<node>;
+	auto is_typed = [](size_t type) {
+		return type != 0 && type != untyped_type_id<node>();
+	};
+	const auto& a = tau::get(arg);
+	if (!a.has_child() || !a[0].has_child()) return 0;
+	if (const size_t wrapped = a[0].get_ba_type(); is_typed(wrapped))
+		return wrapped;
+	if (a[0][0].is(tau::variable) && is_typed(a[0][0].get_ba_type()))
+		return a[0][0].get_ba_type();
+	return 0;
+}
+
+// The parameter of the head @p h at the position @p i when it is a variable
+// left untyped, with no annotation as written; nullptr otherwise.
+template <NodeType node>
+tref untyped_parameter(tref h, size_t i) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	tref args = h ? (tt(h) | tau::ref_args | tt::ref) : nullptr;
+	if (!args || i >= tau::get(args).children_size()) return nullptr;
+	const auto& ha = tau::get(args)[i];
+	if (!ha.has_child() || !ha[0].has_child()
+		|| !ha[0][0].is(tau::variable)
+		|| ha[0][0].child_is(tau::uconst_name)) return nullptr;
+	const auto& v = ha[0][0];
+	if (const size_t type = v.get_ba_type();
+		type != 0 && type != untyped_type_id<node>()) return nullptr;
+	for (tref c : v.get_children())
+		if (tau::get(c).is(tau::typed)) return nullptr;
+	return v.get();
+}
+
+// The type of the parameter of the head @p h at the position @p i when it
+// is a variable that is typed (its annotation inferred); 0 otherwise.
+template <NodeType node>
+size_t typed_parameter_type(tref h, size_t i) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	tref args = h ? (tt(h) | tau::ref_args | tt::ref) : nullptr;
+	if (!args || i >= tau::get(args).children_size()) return 0;
+	const auto& ha = tau::get(args)[i];
+	if (!ha.has_child() || !ha[0].has_child()
+		|| !ha[0][0].is(tau::variable)
+		|| ha[0][0].child_is(tau::uconst_name)) return 0;
+	const size_t type = ha[0][0].get_ba_type();
+	return type == untyped_type_id<node>() ? 0 : type;
+}
+
+// Whether @p n has a free occurrence of a variable whose name is not one of
+// @p names (the variables of the head of its definition, or bound by an
+// enclosing binder): such a variable is typed by inference wherever the
+// definition is typed, so copies typed apart would give it two types the
+// formula they expand in never meets. A capture, a variable without a
+// name (a stream or a constant) and a node that hides its variables (a
+// BDD_ID) count as one.
+template <NodeType node>
+bool has_other_free_variable(tref n, const std::set<std::string>& names) {
+	using tau = tree<node>;
+	if (!n) return false;
+	const auto& t = tau::get(n);
+	if (t.is(tau::capture) || t.is(tau::BDD_ID)) return true;
+	if (t.is(tau::variable)) {
+		const std::string& name = get_var_name<node>(n);
+		return name.empty() || !names.contains(name);
+	}
+	if (!t.has_child()) return false;
+	const trefs& children = t.get_children();
+	if (t.is(tau::wff_ex) || t.is(tau::wff_all)
+		|| t.is(tau::bf_fex) || t.is(tau::bf_fall))
+	{
+		std::set<std::string> inner = names;
+		for (size_t i = 0; i + 1 < children.size(); ++i)
+			for (tref v : tau::get(children[i])
+				.select_all(is<node, tau::variable>))
+					inner.insert(get_var_name<node>(v));
+		return has_other_free_variable<node>(children.back(), inner);
+	}
+	for (tref c : children)
+		if (has_other_free_variable<node>(c, names)) return true;
+	return false;
+}
+
+// Whether the rule @p head := @p body has a free variable other than the
+// variables of its head (has_other_free_variable).
+template <NodeType node>
+bool rule_has_other_free_variable(tref head, tref body) {
+	using tau = tree<node>;
+	std::set<std::string> params;
+	for (tref v : tau::get(head).select_all(is<node, tau::variable>))
+		if (const std::string& name = get_var_name<node>(v);
+			!name.empty()) params.insert(name);
+	return has_other_free_variable<node>(body, params);
+}
+
+// @p n with each free occurrence of a variable of @p changes replaced by its
+// value. A binder (`ex x`, `all x`, `fex x`, `fall x`) that binds a variable
+// of the name of one of them starts a scope where that one is not free, so
+// a quantified variable sharing the name of a parameter keeps its own type.
+template <NodeType node>
+tref free_variables_replaced(tref n, const subtree_map<node, tref>& changes,
+	std::unordered_map<tref, tref>& done)
+{
+	using tau = tree<node>;
+	if (!n || changes.empty()) return n;
+	if (auto it = changes.find(n); it != changes.end()) return it->second;
+	if (auto it = done.find(n); it != done.end()) return it->second;
+	const auto& t = tau::get(n);
+	if (!t.has_child()) return n;
+	subtree_map<node, tref> unbound;
+	std::unordered_map<tref, tref> unbound_done;
+	bool shadowed = false;
+	if (t.is(tau::wff_ex) || t.is(tau::wff_all)
+		|| t.is(tau::bf_fex) || t.is(tau::bf_fall))
+	{
+		std::set<std::string> bound;
+		for (size_t i = 0; i + 1 < t.children_size(); ++i)
+			for (tref v : t[i].select_all(is<node, tau::variable>))
+				bound.insert(get_var_name<node>(v));
+		for (const auto& [from, to] : changes)
+			if (!bound.contains(get_var_name<node>(from)))
+				unbound.emplace(from, to);
+		shadowed = unbound.size() != changes.size();
+	}
+	trefs children;
+	bool changed = false;
+	for (tref c : t.get_children()) {
+		children.push_back(shadowed
+			? free_variables_replaced<node>(c, unbound, unbound_done)
+			: free_variables_replaced<node>(c, changes, done));
+		changed = changed || children.back() != c;
+	}
+	tref replaced = changed ? tau::get(t.value, children) : n;
+	done.emplace(n, replaced);
+	return replaced;
+}
+
+// The call or head @p ref (a ref node) named @p name.
+template <NodeType node>
+tref ref_named(tref ref, const std::string& name) {
+	using tau = tree<node>;
+	const auto& t = tau::get(ref);
+	if (!t.is(tau::ref) || !t.has_child() || !t[0].is(tau::sym)) return ref;
+	trefs children = t.get_children();
+	children[0] = tau::get(tau::sym, name);
+	return tau::get(t.value, children);
+}
+
+// What definitions_specialized gives: the expression with its calls of
+// typed definitions renamed to their typed copies, the rules given with
+// the copies after them, and the name each copy was copied from.
+struct specialized_definitions {
+	tref expr = nullptr;
+	rewriter::rules rules;
+	std::map<std::string, std::string> copied_from;
+};
+
+// The definitions @p expr calls typed with the types of the arguments of
+// their calls, as a spec types a definition whose parameter is annotated:
+// a parameter left untyped (get_definition stores it so) is given the type
+// of the typed argument of a call, and inference types the body with it,
+// the calls the body makes included. Typed once before any application, a
+// definition matches the calls its own expansion makes: a fixed point call
+// (`g(z:sbf)` with `g[0](x) := x = 0` and `g[n](x) := g[n-1](x)`) unfolds
+// `g[i-1](z:sbf)` inside its calculation, where the calls are never typed
+// again and an untyped head never matches it.
+//
+// A definition (the rules of a name and a number of arguments) is copied
+// once for each combination of argument types its calls give it, under a
+// name no input can spell (`g#<type ids>`), and each such call, in @p expr
+// and in the bodies of the copies, is renamed to its copy: calls of one
+// definition with arguments of two types (`g(z:sbf) && g(w:tau)`) each
+// expand as the REPL expands them, and a definition no typed call reaches
+// is left as it is. The rules given are all kept under their own names, for
+// the calls with untyped arguments and those an expansion brings in, which
+// are typed against their heads as before (calls_typed_for_defs). A
+// combination a definition does not type with (a parameter given at two
+// positions with two types, `p(x, x)`), or one past a bound on the copies,
+// is not copied: its calls are left to the rules given, where a call a
+// typed parameter refuses stays a type error. A parameter some rules
+// already type with the type of the argument (`g[0](x:sbf)` beside
+// `g[n](x)`, for `g(z:sbf)`) is copied with the others, kept as it is. A
+// definition whose rules have a free variable other than their parameters,
+// or call one that has, is never copied: each copy would type that
+// variable on its own. The calls of a definition
+// @p expr defines itself are left as they are. The parameters are replaced
+// only where they are free, never in a binder of their name
+// (free_variables_replaced).
+template <NodeType node>
+specialized_definitions definitions_specialized(tref expr,
+	const rewriter::rules& rules, const std::vector<htref>* heads)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	specialized_definitions out{ expr, rules, {} };
+	if (!expr || rules.empty()
+		|| !tau::get(expr).find_top(is<node, tau::ref>)) return out;
+	const std::vector<rr_sig> own = own_definition_heads<node>(expr);
+	// the rules of each definition, by name and number of arguments
+	using name_key = std::pair<size_t, size_t>;
+	std::map<name_key, std::vector<size_t>> group;
+	for (size_t i = 0; i < rules.size(); ++i) {
+		if (!rules[i].first || !rules[i].second) continue;
+		if (tref h = unwrap_to_ref<node>(rules[i].first->get())) {
+			const rr_sig s = get_rr_sig<node>(h);
+			group[{ s.name, s.arg_arity }].push_back(i);
+		}
+	}
+	// the definitions that are not copied: one whose rules have a free
+	// variable other than their parameters, which each copy would type
+	// on its own (`f(x) := x = y` called as `f(z:sbf) && f(w:tau)` would
+	// give y two types where an application of the rules given types it
+	// once), one that calls such a definition, a definition @p expr
+	// defines itself or one no rule given defines, each left to the rules
+	// given as before
+	std::set<name_key> open;
+	std::map<name_key, std::set<name_key>> calls;
+	for (const auto& [key, members] : group) {
+		for (size_t i : members) {
+			tref body = rules[i].second->get();
+			if (rule_has_other_free_variable<node>(
+				rules[i].first->get(), body)) open.insert(key);
+			for (tref call : tau::get(body)
+				.select_all(is<node, tau::ref>))
+			{
+				const rr_sig s = get_rr_sig<node>(call);
+				const name_key callee{ s.name, s.arg_arity };
+				if (!group.contains(callee) || std::ranges::any_of(
+					own, [&](const rr_sig& h) {
+						return defines_call(h, s); }))
+							open.insert(key);
+				else calls[key].insert(callee);
+			}
+		}
+	}
+	for (bool grown = true; grown; ) {
+		grown = false;
+		for (const auto& [key, callees] : calls)
+			if (!open.contains(key) && std::ranges::any_of(callees,
+				[&](const name_key& c) { return open.contains(c); }))
+					grown = open.insert(key).second || grown;
+	}
+	// a definition and the types its parameters take from a call
+	using copy_key = std::pair<name_key, std::vector<size_t>>;
+	// the name of the copy of each, "" when it is not copied
+	std::map<copy_key, std::string> copies;
+	// copies past it are not made: the types come from the arguments,
+	// so a bound is only met by an expansion that keeps retyping
+	constexpr size_t max_copies = 64;
+	// the definition @p call calls and the types of its arguments a
+	// parameter every rule of the definition leaves untyped takes; none
+	// when it calls no definition of @p rules or no such argument is typed
+	auto key_of = [&](tref call) -> std::optional<copy_key> {
+		const rr_sig sig = get_rr_sig<node>(call);
+		if (std::ranges::any_of(own,
+			[&](const rr_sig& h) { return defines_call(h, sig); }))
+				return std::nullopt;
+		auto it = group.find({ sig.name, sig.arg_arity });
+		if (it == group.end() || open.contains(it->first))
+			return std::nullopt;
+		tref args = tt(call) | tau::ref_args | tt::ref;
+		const size_t arity = args ? tau::get(args).children_size() : 0;
+		std::vector<size_t> types(arity, 0);
+		bool typed = false;
+		for (size_t j = 0; j < arity; ++j) {
+			const size_t type = call_argument_type<node>(
+				tau::get(args)[j].get());
+			if (!type) continue;
+			// each rule leaves the parameter untyped or already
+			// gives it the argument's type (`g[0](x:sbf)` beside
+			// `g[n](x)` for `g(z:sbf)`); one rule that does is
+			// enough to need the copy
+			bool retyped = false;
+			if (!std::ranges::all_of(it->second, [&](size_t i) {
+				tref h = unwrap_to_ref<node>(rules[i].first->get());
+				if (untyped_parameter<node>(h, j)) {
+					retyped = true;
+					return true;
+				}
+				return typed_parameter_type<node>(h, j) == type;
+			})) continue;
+			types[j] = type;
+			typed = typed || retyped;
+		}
+		if (!typed) return std::nullopt;
+		return copy_key{ it->first, std::move(types) };
+	};
+	std::function<tref(tref)> calls_renamed;
+	// the name of the copy for @p key, made on its first use
+	std::function<std::string(const copy_key&)> copy_for =
+		[&](const copy_key& key) -> std::string
+	{
+		if (auto it = copies.find(key); it != copies.end())
+			return it->second;
+		// not copied until it types; a call of it in its own body
+		// finds it under the name it is given below
+		copies.emplace(key, std::string{});
+		if (copies.size() > max_copies) return {};
+		rewriter::rules typed;
+		for (size_t i : group.at(key.first)) {
+			tref h = unwrap_to_ref<node>(rules[i].first->get());
+			subtree_map<node, tref> retyped;
+			for (size_t j = 0; j < key.second.size(); ++j) {
+				if (!key.second[j]) continue;
+				tref v = untyped_parameter<node>(h, j);
+				// typed already with the argument's type (key_of)
+				if (!v && typed_parameter_type<node>(h, j)
+					== key.second[j]) continue;
+				if (!v) return {};
+				const auto& vt = tau::get(v);
+				tref tv = tau::get(vt.value.ba_retype(key.second[j]),
+					vt.get_children());
+				// a parameter given at two positions
+				// (`p(x, x)`) with two types
+				if (auto [at, fresh] = retyped.emplace(v, tv);
+					!fresh && at->second != tv) return {};
+			}
+			tref rel = tau::get(tau::rec_relation,
+				rules[i].first->get(), rules[i].second->get());
+			{
+				use_hooks_guard<node> hooks_off(false);
+				std::unordered_map<tref, tref> done;
+				rel = free_variables_replaced<node>(rel, retyped,
+					done);
+			}
+			const tref inferred = infer_ba_types<node>(rel, nullptr,
+				heads, { .use_defaults = false }).first;
+			if (!inferred || !tau::get(inferred).is(tau::rec_relation))
+				return {};
+			const auto& t = tau::get(inferred);
+			typed.emplace_back(tau::geth(t.first()),
+				tau::geth(t.second()));
+		}
+		const std::string from = rr_dict_name(key.first.first);
+		std::string name = from + "#";
+		for (size_t k = 0; k < key.second.size(); ++k)
+			name += (k ? "_" : "") + std::to_string(key.second[k]);
+		copies[key] = name;
+		out.copied_from.emplace(name, from);
+		for (const auto& [head, body] : typed) {
+			tref h = unwrap_to_ref<node>(head->get());
+			tref renamed_head;
+			{
+				use_hooks_guard<node> hooks_off(false);
+				auto rename = [&](tref n) {
+					return n == h
+						? ref_named<node>(n, name) : n;
+				};
+				renamed_head = post_order<node>(head->get())
+					.apply_unique(rename);
+			}
+			out.rules.emplace_back(tau::geth(renamed_head),
+				tau::geth(calls_renamed(body->get())));
+		}
+		return name;
+	};
+	calls_renamed = [&](tref n) -> tref {
+		if (!n || !tau::get(n).find_top(is<node, tau::ref>)) return n;
+		// the copies made first, with the hooks on for their inference
+		bool any = false;
+		for (tref call : tau::get(n).select_all(is<node, tau::ref>))
+			if (auto key = key_of(call))
+				any = !copy_for(*key).empty() || any;
+		if (!any) return n;
+		use_hooks_guard<node> hooks_off(false);
+		auto rename = [&](tref m) {
+			if (!tau::get(m).is(tau::ref)) return m;
+			const auto key = key_of(m);
+			if (!key) return m;
+			auto it = copies.find(*key);
+			return it == copies.end() || it->second.empty()
+				? m : ref_named<node>(m, it->second);
+		};
+		return post_order<node>(n).apply_unique(rename);
+	};
+	out.expr = calls_renamed(expr);
+	return out;
+}
+
+// @p fm with each call of a copy definitions_specialized made (a call an
+// application left, as one whose definition does not expand it) named as
+// the definition it was copied from, as it was called.
+template <NodeType node>
+tref copies_renamed_back(tref fm,
+	const std::map<std::string, std::string>& copied_from)
+{
+	using tau = tree<node>;
+	if (!fm || copied_from.empty()
+		|| !tau::get(fm).find_top(is<node, tau::ref>)) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	auto rename = [&](tref n) {
+		if (!tau::get(n).is(tau::ref)) return n;
+		auto it = copied_from.find(
+			rr_dict_name(get_rr_sig<node>(n).name));
+		return it == copied_from.end()
+			? n : ref_named<node>(n, it->second);
+	};
+	return post_order<node>(fm).apply_unique(rename);
+}
+
+// @p text with each name of a copy definitions_specialized made, @p
+// copied_from, written as the name it was copied from: a name stands
+// alone, never inside a longer one (`rd_g#5` in `rd_g#57`).
+inline std::string copy_names_renamed_back(std::string_view text,
+	const std::map<std::string, std::string>& copied_from)
+{
+	auto is_name_char = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+	};
+	std::string out;
+	size_t i = 0;
+	while (i < text.size()) {
+		bool renamed = false;
+		if (i == 0 || !is_name_char(text[i - 1]))
+			for (const auto& [copy, from] : copied_from) {
+				if (text.substr(i, copy.size()) != copy) continue;
+				const size_t end = i + copy.size();
+				if (end < text.size() && is_name_char(text[end]))
+					continue;
+				out += from;
+				i = end;
+				renamed = true;
+				break;
+			}
+		if (!renamed) out += text[i++];
+	}
+	return out;
+}
+
+// @p rep with each name of a copy definitions_specialized made, @p
+// copied_from, in its messages and text attrs written as the name it was
+// copied from (copy_names_renamed_back), so that an error never shows a
+// name the input did not spell. The report is rebuilt node by node, as
+// demote_errors_with_code rebuilds it; call it on a report with no open
+// scope.
+inline void copy_names_renamed_back(report& rep,
+	const std::map<std::string, std::string>& copied_from)
+{
+	if (copied_from.empty()) return;
+	auto renamed = [&](idni::int_t k) -> std::optional<std::string> {
+		const std::string_view s = rep.str(k);
+		if (s.find('#') == std::string_view::npos) return std::nullopt;
+		std::string t = copy_names_renamed_back(s, copied_from);
+		if (t == s) return std::nullopt;
+		return t;
+	};
+	const auto& nodes = rep.nodes();
+	const auto& attrs = rep.attrs();
+	bool any = false;
+	for (const auto& n : nodes) any = any || renamed(n.key).has_value();
+	for (const attr& at : attrs)
+		any = any || (idni::parser_strings::is_text_label(at.key)
+			&& renamed(static_cast<idni::int_t>(at.value)).has_value());
+	if (!any) return;
+	report out;
+	// a key of rep in out: a static one is shared, a dynamic one is
+	// interned again, renamed when it names a copy
+	auto key_of = [&](idni::int_t k) {
+		if (auto t = renamed(k)) return out.intern_dynamic(*t);
+		return k < 0 ? out.intern_dynamic(rep.str(k)) : k;
+	};
+	// the nodes of rep that are open in out: a node's parent comes before
+	// it, and its subtree right after it
+	std::vector<int32_t> open;
+	// the texts of the attrs of a node, alive until it is pushed
+	std::vector<std::string> texts;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		while (!open.empty() && open.back() != n.parent)
+			out.pop_node(), open.pop_back();
+		texts.clear();
+		texts.reserve(n.attr_cnt);
+		std::vector<diag::attr_in> extra;
+		for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
+			const attr& at = attrs[a];
+			if (idni::parser_strings::is_text_label(at.key)) {
+				const idni::int_t k =
+					static_cast<idni::int_t>(at.value);
+				auto t = renamed(k);
+				texts.push_back(t ? *t : std::string(rep.str(k)));
+				extra.emplace_back(at.key,
+					std::string_view(texts.back()));
+			} else {
+				diag::attr_in in(at);
+				in.key = key_of(at.key);
+				extra.push_back(in);
+			}
+		}
+		out.push_node(n.tag, key_of(n.key), n.value, extra);
+		out.nodes().back().printed = n.printed;
+		open.push_back(static_cast<int32_t>(i));
+	}
+	while (!open.empty()) out.pop_node(), open.pop_back();
+	rep = std::move(out);
+}
+
+// The heads of @p rules.
+inline std::vector<htref> heads_of(const rewriter::rules& rules) {
+	std::vector<htref> heads;
+	for (const auto& [head, _] : rules) heads.push_back(head);
+	return heads;
+}
+
+// @p expr with its calls typed against the heads of @p rules
+// (calls_typed_for_defs) and the definitions applied by @p apply (a
+// formula, a term or a spec root to the result of nso_rr_apply; @p first
+// is true for @p expr itself, false for a formula an application gave).
+// An expansion substitutes a typed argument into a call its body makes
+// (`c(x) := z(x)` applied to `c(y:sbf)`), where the hooks type the
+// argument as it is, and that call no longer matches an untyped head
+// either: the calls an application brings in are typed again and the
+// definitions applied again, while some call is retyped and the
+// application expands it. A round passes an argument one call further
+// down, or one level down a recursion (`f[n](x) := f[n-1](x)` called as
+// `f[10](z:sbf)` takes a round per level), so no count of the definitions
+// bounds the rounds: as nso_rr_apply expands a recursion, the rounds run
+// until no call is retyped, and an expansion that keeps growing runs until
+// a limit of the command is reached (check_limits). A formula that comes
+// back to an earlier state after a change is a cycle, an error that
+// blames the definitions, as apply_rules_until_repeat refuses it, never a
+// result holding the calls left. The calls of a definition @p expr defines
+// itself are left as they are.
+template <NodeType node>
+result<tref> calls_typed_and_applied(tref expr, const rewriter::rules& rules,
+	call_typing& typing, auto&& apply)
+{
+	result<tref> r;
+	TAU_TRY(tref typed, calls_typed_for_defs<node>(expr, rules, typing,
+		expr));
+	TAU_TRY_OR(tref applied, apply(typed, true),
+		code::internal_error, "Failed to apply definitions");
+	std::unordered_set<tref> seen{ applied };
+	for (;;) {
+		check_limits();
+		TAU_TRY(tref again, calls_typed_for_defs<node>(applied, rules,
+			typing, expr));
+		// no call retyped
+		if (again == applied) break;
+		TAU_TRY_OR(tref next, apply(again, false),
+			code::internal_error, "Failed to apply definitions");
+		// nothing more expanded: the calls retyped match no head
+		if (next == again) break;
+		// a rule rewrote the retyped calls back to the formula before
+		// them (a definition that calls itself, `f(x) := f(x)`): a
+		// cycle, refused as apply_rules_until_repeat refuses it
+		if (next == applied || !seen.insert(next).second)
+			return r.with_assert_check_error(
+			code::solver_error, "definition expansion oscillates "
+			"without reaching a normal form; the definitions in use "
+			"are most likely non-terminating for this argument");
+		applied = next;
+	}
+	return r.with_assert_check_value(applied);
+}
+
+// @p applied, the definitions applied to calls whose typed arguments were
+// wrapped in parameters of other types (call_typing::rewrapped), as
+// inference types it, or nullptr when it does not type: an expansion that
+// gives one parameter two types does not, and is a type error, as the REPL
+// refuses the call when it types the definition with it.
+template <NodeType node>
+tref applied_calls_typed(tref applied, const std::vector<htref>* heads) {
+	if (!applied) return nullptr;
+	return infer_ba_types<node>(applied, nullptr, heads,
+		{ .use_defaults = false }).first;
+}
+
+inline constexpr const char applied_calls_type_message[] =
+	"The definitions applied give a parameter arguments of two types";
+
+// @p applied type-checked when @p typing says an argument was wrapped in
+// a parameter of another type (applied_calls_typed): a type error when it
+// does not type; when a bare family was unified with a width of it
+// (call_typing::widened), the formula inference gives, whose nodes of the
+// bare family have the unified type, as the REPL types the definition
+// with the call; else @p applied as it is.
+template <NodeType node>
+result<tref> applied_type_checked(tref applied, const call_typing& typing,
+	const std::vector<htref>* heads)
+{
+	result<tref> r;
+	if (!typing.rewrapped) return r.with_assert_check_value(applied);
+	const tref inferred = applied_calls_typed<node>(applied, heads);
+	if (!inferred) return r.with_assert_check_error(code::type_error,
+		applied_calls_type_message);
+	if (!typing.widened) return r.with_assert_check_value(applied);
+	const tref canonical = canonize_quantifier_ids<node>(inferred);
+	if (!canonical) return r.with_assert_check_error(code::internal_error,
+		"Failed to apply definitions");
+	return r.with_assert_check_value(canonical);
+}
+
 template <NodeType node>
 result<tref> api<node>::apply_def(tref def, tref expr) {
 	return with_budget<node>([&] {
@@ -1265,46 +1954,135 @@ result<tref> api<node>::apply_def(tref def, tref expr) {
 
 template <NodeType node>
 result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
+	// the names of the copies definitions_specialized makes, written
+	// back as the names they were copied from in the report too
+	std::map<std::string, std::string> copied_from;
 	return with_budget<node>([&] {
-		result<tref> r;
-		if (!expr) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		TAU_TRY(auto nso_rr, get_nso_rr(expr));
-		io_context<node>& ctx = *definitions<node>::instance().get_io_context();
-		for (tref def : defs) if (def) {
-			const auto& t = tau::get(def);
-			if (t.is(tau::rec_relation)) {
-				nso_rr.rec_relations.emplace_back(
-					tau::geth(t.first()),
-					tau::geth(resolve_io_vars<node>(ctx, t.second())));
+		result<tref> outcome = [&] {
+			result<tref> r;
+			if (!expr) {
+				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 			}
-		}
-		TAU_TRY_OR(r, nso_rr_apply<node>(nso_rr),
-			code::internal_error, "Failed to apply definitions");
-		DBG(assert(r.is_well_formed());)
-		return r;
+			// the calls typed against the definitions given, which apply
+			// here, not the registered ones; a definition whose parameter
+			// keeps its annotation as written typed first
+			rewriter::rules raw;
+			for (tref def : defs) if (def) {
+				const auto& t = tau::get(def);
+				if (t.is(tau::rec_relation))
+					raw.emplace_back(tau::geth(t.first()),
+						tau::geth(t.second()));
+			}
+			const std::vector<htref> raw_heads = heads_of(raw);
+			TAU_TRY(const rewriter::rules annotated,
+				tau_lang::definitions_typed<node>(expr, raw, &raw_heads));
+			// copied typed with the arguments of their calls, so that the
+			// calls their expansion makes match them, inside a fixed point
+			// calculation too, and the calls renamed to the copies
+			const tau_lang::specialized_definitions specialized =
+				tau_lang::definitions_specialized<node>(expr, annotated,
+					&raw_heads);
+			copied_from = specialized.copied_from;
+			const rewriter::rules& given = specialized.rules;
+			const std::vector<htref> given_heads = heads_of(given);
+			call_typing typing;
+			rewriter::rules rules;
+			io_context<node>& ctx = *definitions<node>::instance().get_io_context();
+			// the first application reads the spec's own definitions; a
+			// later one applies them all again to the formula it gave
+			auto apply = [&](tref e, bool first) -> result<tref> {
+				if (first) {
+					// the application's own report, apart from r
+					result<tref> r;
+					TAU_TRY(auto nso_rr, get_nso_rr(e));
+					for (const auto& [head, body] : given)
+						nso_rr.rec_relations.emplace_back(head,
+							tau::geth(resolve_io_vars<node>(
+								ctx, body->get())));
+					rules = nso_rr.rec_relations;
+					TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+					return r.with_assert_check_value(applied);
+				}
+				return nso_rr_apply<node>(rr<node>(rules, tau::geth(e)));
+			};
+			TAU_TRY(tref a, tau_lang::calls_typed_and_applied<node>(
+				specialized.expr, given, typing, apply));
+			TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
+				typing, &given_heads));
+			r = tau_lang::copies_renamed_back<node>(checked,
+				specialized.copied_from);
+			DBG(assert(r.is_well_formed());)
+			return r;
+		}();
+		tau_lang::copy_names_renamed_back(outcome.report(),
+			copied_from);
+		return outcome;
 	});
 }
 
 template <NodeType node>
 result<tref> api<node>::apply_all_defs(tref expr) {
+	// the names of the copies definitions_specialized makes, written
+	// back as the names they were copied from in the report too
+	std::map<std::string, std::string> copied_from;
 	return with_budget<node>([&] {
-		// AP1-4: the globally registered definitions are added to the
-		// expression's own, as the normalizer's apply_defs_to_spec does;
-		// apply_defs({}) would apply only the expression's own.
-		result<tref> r;
-		if (!expr) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		TAU_TRY(auto nso_rr, get_nso_rr(expr));
-		const auto& defs = definitions<node>::instance().get_sym_defs();
-		nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
-			defs.begin(), defs.end());
-		TAU_TRY_OR(r, nso_rr_apply<node>(nso_rr),
-			code::internal_error, "Failed to apply definitions");
-		DBG(assert(r.is_well_formed());)
-		return r;
+		result<tref> outcome = [&] {
+			// AP1-4: the globally registered definitions are added to the
+			// expression's own, as the normalizer's apply_defs_to_spec does;
+			// apply_defs({}) would apply only the expression's own.
+			result<tref> r;
+			if (!expr) {
+				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+			}
+			auto& registered = definitions<node>::instance();
+			// the calls typed against the registered heads, as simplify
+			// types them: a call whose arguments inference typed no longer
+			// matches a head stored untyped (get_definition); a definition
+			// read raw, whose parameter keeps its annotation as written,
+			// typed first
+			TAU_TRY(const rewriter::rules annotated,
+				tau_lang::definitions_typed<node>(expr,
+					registered.get_sym_defs(),
+					registered.get_definition_heads()));
+			// copied typed with the arguments of their calls, so that the
+			// calls their expansion makes match them, inside a fixed point
+			// calculation too (rd_g(z:sbf) unfolds rd_g[i-1](z:sbf)), and
+			// the calls renamed to the copies
+			const tau_lang::specialized_definitions specialized =
+				tau_lang::definitions_specialized<node>(expr, annotated,
+					registered.get_definition_heads());
+			copied_from = specialized.copied_from;
+			const rewriter::rules& defs = specialized.rules;
+			const std::vector<htref> heads = heads_of(defs);
+			call_typing typing;
+			rewriter::rules rules;
+			// the first application reads the spec's own definitions; a
+			// later one applies them all again to the formula it gave
+			auto apply = [&](tref e, bool first) -> result<tref> {
+				if (first) {
+					// the application's own report, apart from r
+					result<tref> r;
+					TAU_TRY(auto nso_rr, get_nso_rr(e));
+					nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
+						defs.begin(), defs.end());
+					rules = nso_rr.rec_relations;
+					TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+					return r.with_assert_check_value(applied);
+				}
+				return nso_rr_apply<node>(rr<node>(rules, tau::geth(e)));
+			};
+			TAU_TRY(tref a, tau_lang::calls_typed_and_applied<node>(
+				specialized.expr, defs, typing, apply));
+			TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
+				typing, &heads));
+			r = tau_lang::copies_renamed_back<node>(checked,
+				specialized.copied_from);
+			DBG(assert(r.is_well_formed());)
+			return r;
+		}();
+		tau_lang::copy_names_renamed_back(outcome.report(),
+			copied_from);
+		return outcome;
 	});
 }
 
@@ -1575,13 +2353,24 @@ result<tref> api<node>::onf(tref expr, tref var) {
 template <NodeType node>
 result<tref> api<node>::pnf(tref expr) {
 	return with_budget<node>([&] {
-		result<tref> r;
-		if (!expr) return r.with_assert_check_error(
-			code::invalid_argument, messages::invalid_arguments);
-		// The answer is the same for every formula: it is not typed (typing
-		// commits the types of its streams) and its definitions are not
-		// applied.
-		return tau_lang::pnf<node>(expr);
+		if (!expr) {
+			result<tref> r;
+			return r.with_assert_check_error(code::invalid_argument,
+				messages::invalid_arguments);
+		}
+		// Prenexing moves the binders of a formula; a term has none to
+		// move (fall and fex are terms and stay in it).
+		return normal_form<node>(expr,
+			[](tref a) -> result<tref> {
+				return tau_lang::pnf<node>(a);
+			},
+			[](tref) -> result<tref> {
+				result<tref> r;
+				return r.with_assert_check_error(
+					code::invalid_argument,
+					"Prenex normal form is given for a "
+					"formula, not for a term");
+			}, "PNF");
 	});
 }
 
@@ -1638,24 +2427,42 @@ result<tref> api<node>::syntactic_formula_simplification(tref fm) {
 template <NodeType node>
 result<tref> api<node>::normalize_formula(tref fm) {
 	return with_budget<node>([&] {
-		result<tref> r;
-		if (!fm) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		LOG_TRACE << "normalize_formula/fm: " << LOG_FM(fm);
-		LOG_DEBUG << "Definitions in use: "
-			<< LOG_VAL(definitions<node>::instance().get_sym_defs());
+		return formula_normal_form(fm, false);
+	});
+}
 
-		TAU_TRY(fm, simplify(join_registered_definitions<node>(fm)));
-		TAU_TRY(auto nso_rr, get_nso_rr(fm));
-		if (!nso_rr.main || tau::get(nso_rr.main).is(tau::bf)) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
+/** @internal @copydoc api::formula_normal_form @endinternal */
+template <NodeType node>
+result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
+	result<tref> r;
+	if (!fm) {
+		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+	}
+	LOG_TRACE << "normalize_formula/fm: " << LOG_FM(fm);
+	LOG_DEBUG << "Definitions in use: "
+		<< LOG_VAL(definitions<node>::instance().get_sym_defs());
+
+	TAU_TRY(fm, simplify(join_registered_definitions<node>(fm)));
+	TAU_TRY(auto nso_rr, get_nso_rr(fm));
+	if (!nso_rr.main || tau::get(nso_rr.main).is(tau::bf)) {
+		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+	}
+	if (!refuse_unresolved) {
 		TAU_TRY_OR(r, normalizer<node>(nso_rr),
 			code::internal_error, "Normalization failed");
 		DBG(assert(r.is_well_formed());)
 		return r;
-	});
+	}
+	// normalizer(nso_rr) in two parts, with the check between them: the
+	// definitions applied, then the formula they give normalized
+	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
+		code::internal_error, "Failed to apply recurrence relations");
+	TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
+		nso_rr.rec_relations));
+	TAU_TRY_OR(r, normalizer<node>(applied),
+		code::internal_error, "Normalization failed");
+	DBG(assert(r.is_well_formed());)
+	return r;
 }
 
 template <NodeType node>
@@ -1726,6 +2533,23 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		// The substitutions of the elimination build atoms whose folds
 		// wait for the widening pass; the pass gives them their folds.
 		TAU_TRY(e, pack_widen_arithmetic<node>(e));
+		// A quantifier the elimination could not remove stays in the
+		// result, which is still equivalent to the input; without a word
+		// the result reads as quantifier-free when it is not. Each kept
+		// quantifier is named with the reason it is kept.
+		for (tref q : tau::get(e).select_top(is_child_quantifier<node>)) {
+			const auto& b = tau::get(q)[0];
+			std::string why;
+			if (tau::get(b.second()).find_top(is_temporal_quantifier<node>))
+				why = "its scope holds a temporal operator";
+			else if (pack_type_has_arith_ops<node>(
+					tau::get(b.first()).get_ba_type()))
+				why = "its arithmetic scope was neither decided by the "
+					"solver nor blasted";
+			else why = "no elimination step applies to its scope";
+			r.warning("quantifier elimination kept a quantifier, as "
+				+ why + ": " + truncate_for_message(TAU_TO_STR(q)));
+		}
 		r = e;
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -1756,10 +2580,11 @@ std::optional<bool> ba_fast_path_sat(tref fm) {
 	if (!is_whole_query_ba_solvable<node>(fm)) return std::nullopt;
 	// nullopt already covers both translation failure and an unknown answer.
 	auto status = pack_sat_status<node>(fm);
-	// A spec without a temporal wrapper is implicitly `always`, while the
-	// one-step query reads each stream atom (o1[t], o1[t-1], i1[t]) as an
-	// independent existential: steps lose their link and the solver picks
-	// the inputs. That relaxation keeps unsat sound but not sat.
+	// A statement that reads a stream at a relative step holds at every
+	// step its temporal operator reads it at, while the one-step query
+	// reads each stream atom (o1[t], o1[t-1], i1[t]) as an independent
+	// existential: steps lose their link and the solver picks the inputs.
+	// That relaxation keeps unsat sound but not sat.
 	if (status.has_value() && *status && has_temp_var<node>(fm))
 		return std::nullopt;
 	return status;
@@ -1774,10 +2599,26 @@ bool is_formula_or_spec_root(tref fm) {
 	using tt = tau::traverser;
 	if (!fm) return false;
 	const auto& t = tau::get(fm);
-	// a spec whose main is a term of type tau is a program-set expression
+	// a spec whose main is a term of type tau or a set of programs is
+	// decided as that term
 	return t.is(tau::wff)
 		|| (t.is(tau::spec) && ((tt(fm) | tau::main | tau::wff | tt::ref)
 			|| (tt(fm) | tau::main | tau::bf | tt::ref)));
+}
+
+/// A spec whose main part is a term of type tau or a set of programs is
+/// that term, which the realizability routes below read as a bare term:
+/// a term of type tau is refused (tau_term_as_specification), and a set
+/// of programs is compiled (program_set_compile). Anything else is
+/// returned as given.
+template <NodeType node>
+tref spec_tau_term_main(tref fm) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	if (!fm || !tau::get(fm).is(tau::spec)) return fm;
+	tref term = tt(fm) | tau::main | tau::bf | tt::ref;
+	return term && is_spec_type<node>(tau::get(term).get_ba_type())
+		? term : fm;
 }
 
 /// Fast path for validity: fm is valid iff !fm is unsat.
@@ -1823,11 +2664,13 @@ result<tref> api<node>::realizability_target_of(tref fm) {
 		// input: a non-well-founded recurrence, a definition set whose
 		// expansion never settles, a fallback type mismatch, or a get_nso_rr
 		// failure. is_tau_formula_sat() dereferences its argument immediately,
-		// so the failure has to be caught here.
-		TAU_TRY_OR(tref nf, normalize_formula(fm),
+		// so the failure has to be caught here. A call that none of the
+		// definitions of a spec root applies to has none: it is refused
+		// before normalization.
+		TAU_TRY_OR(tref nf, formula_normal_form(fm, true),
 			code::internal_error,
-			"Could not normalize the formula; "
-			"its satisfiability cannot be decided");
+			"the normalizer gave neither a formula nor an error, so "
+			"the satisfiability of the formula is not checked");
 		// A data quantifier under a full-LTL operator survives normalization;
 		// feeding that residue to is_tau_formula_sat breaks its no-quantifier
 		// invariant, so route the RAW formula to the LTL-ABA solver instead.
@@ -1842,9 +2685,14 @@ template <NodeType node>
 result<tref> api<node>::realizability_target(tref fm) {
 	return with_budget<node>([&] {
 		result<tref> r;
-		// a term of type tau is decided as its compiled expression
+		// a spec whose main is such a term is the same expression
+		fm = spec_tau_term_main<node>(fm);
+		TAU_TRY_VOID(program_set_as_specification<node>(fm));
+		// a term of type tau is no specification, and a set of programs
+		// is decided as its compiled expression
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		if (fm && tau::get(fm).is(tau::bf)
-			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
+			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
 			fm = compiled.formula;
 		}
@@ -1877,8 +2725,26 @@ result<bool> api<node>::realizable(tref fm) {
 /** @internal @copydoc api::decide_realizable @endinternal */
 template <NodeType node>
 result<bool> api<node>::decide_realizable(tref fm) {
-	return with_budget<node>([&] {
+	// ltl-export-strategy exports the strategies a T rests on, and the
+	// self-check below can still withdraw a T the decision gave: the
+	// decisions inside leave their strategies to this scope, which exports
+	// them with the verdict returned here, a T only.
+	strategy_export_scope exports;
+	auto final_verdict = with_budget<node>([&] {
 		result<bool> r;
+		// a spec whose main is a term of type tau is that term
+		fm = spec_tau_term_main<node>(fm);
+		TAU_TRY_VOID(program_set_as_specification<node>(fm));
+		// a term of type tau is no specification, and a set of programs
+		// is a program-set expression; any other term is no formula to
+		// decide (the shape check below says so)
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
+		if (fm && tau::get(fm).is(tau::bf)
+			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
+			auto v = r.merge_take(program_set_realizable(fm));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
 		// The verdict joins the report the prefix left in r.
 		auto adopt = [&r](result<bool>&& verdict) -> result<bool> {
 			auto v = r.merge_take(std::move(verdict));
@@ -1892,20 +2758,25 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// horizon, or a program that cannot be built makes it an internal
 		// error, Tau contradicting itself. The run reads infinite traces,
 		// so a verdict over finite ones is not checked.
-		auto checked = [&, written = fm](result<bool>&& verdict)
-			-> result<bool>
+		// by_satisfiability: the verdict is the satisfiability of an
+		// input-free formula the LTL pipeline gave no verdict for (by_sat)
+		auto checked = [&, written = fm](result<bool>&& verdict,
+			bool by_satisfiability = false) -> result<bool>
 		{
 			return adopt(checked_realizable_verdict<node>(written, fm,
-				std::move(verdict)));
+				std::move(verdict), by_satisfiability
+					? std::function<result<bool>()>(
+						[] { return result<bool>(true); })
+					: std::function<result<bool>()>()));
 		};
-		// a term of type tau is a program-set expression; any other term
-		// is no formula to decide (the shape check below says so)
-		if (fm && tau::get(fm).is(tau::bf)
-			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
-			auto v = r.merge_take(program_set_realizable(fm));
-			if (!v) return r;
-			return r.with_assert_check_value(*v);
-		}
+		// A verdict that satisfiability gives: an F means no trace
+		// satisfies the formula, so any inputs win for the environment,
+		// the counter-strategy `explain` prints.
+		auto by_satisfiability = [](bool v) {
+			result<bool> s(v);
+			if (!v) report_counter_strategy_of_no_model(s.report());
+			return s;
+		};
 		const tref written = fm;
 		TAU_TRY(fm, prepare_realizability(fm));
 		// A specification is closed: a free variable is refused, not read
@@ -1922,7 +2793,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// the environment owns i1.
 		if (!atom_has_any_input<node>(fm) && !has_ctl_star_operators<node>(fm))
 			if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
-				return checked(result<bool>(fast.value()));
+				return checked(by_satisfiability(fast.value()));
 			}
 		// LT-7: the synthesis backend reports "no verdict" as a result<T>
 		// error, not an UNREALIZABLE answer; is_ltl_aba_realizable propagates
@@ -1943,6 +2814,14 @@ result<bool> api<node>::decide_realizable(tref fm) {
 					&& !atom_has_any_input<node>(fm);
 		auto pipeline = [&] {
 			return is_ltl_aba_realizable<node>(target, 0, true);
+		};
+		// With no input an F of the pipeline is unsatisfiability too, and
+		// its counter-strategy is the one of no model, whichever route
+		// decided it: reported last, it is the one `explain` prints.
+		auto no_input_loss = [&](result<bool> verdict) {
+			if (sat_decides && verdict.has_value() && !verdict.value())
+				report_counter_strategy_of_no_model(verdict.report());
+			return verdict;
 		};
 		// The satisfiability of fm, decided once: the shortcut on an
 		// unsatisfiable formula and by_sat both read it.
@@ -1994,24 +2873,40 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			// realizable() needs realizability, so it asks the
 			// realizability procedure directly.
 			auto verdict = pipeline();
-			if (auto v = by_sat(verdict)) return checked(result<bool>(*v));
+			if (auto v = by_sat(verdict))
+				return checked(by_satisfiability(*v), true);
 			keep_sat(verdict);
-			return checked(std::move(verdict));
+			return checked(no_input_loss(std::move(verdict)));
 		} else if (is_formula(fm) && sat_once().has_value()
 			&& !sat_once().value()) {
 			// unsat(fm) => unrealizable(fm): reject without running
 			// synthesis. An undecided sat (error) is not a decided
 			// false, so it falls through to the real check below.
+			// Without inputs no trace satisfies fm, so any inputs win
+			// for the environment. With inputs Tau sat reads them
+			// universally: its F says that some inputs defeat every
+			// output, not which, and gives no strategy of the
+			// environment.
+			if (sat_decides)
+				report_counter_strategy_of_no_model(sat_r->report());
+			else report_env_counter_strategy(sat_r->report(), false,
+				"the verdict rests on the Tau fixpoints of the safety "
+				"formula, which compute where the system can stay, not "
+				"a strategy of the environment");
 			return adopt(std::move(*sat_r));
 		}
 		// realizable() needs the real verdict, and only
 		// is_ltl_aba_realizable can report a fragment it has no game
 		// construction for.
 		auto verdict = pipeline();
-		if (auto v = by_sat(verdict)) return checked(result<bool>(*v));
+		if (auto v = by_sat(verdict))
+			return checked(by_satisfiability(*v), true);
 		keep_sat(verdict);
-		return checked(std::move(verdict));
+		return checked(no_input_loss(std::move(verdict)));
 	});
+	if (final_verdict.has_value() && final_verdict.value())
+		exports.commit(final_verdict.report());
+	return final_verdict;
 }
 
 template <NodeType node>
@@ -2051,68 +2946,96 @@ result<bool> api<node>::program_set_realizable(
 {
 	return with_budget<node>([&] {
 		result<bool> r;
+		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		// A union over inputs compiles to one selector, whose clauses
+		// `(always b = 0) -> c` put the literals of every operand into
+		// one game: the strategy carries the atoms of all of them, and
+		// the window oracle walks every path of 1 + the deepest lookback
+		// edges of it. A set is nonempty exactly when one intersection of
+		// its normal form is, and each of those is decided alone, with no
+		// selector. The whole expression is compiled first, so that a
+		// literal it refuses is refused whichever part would decide.
+		// A part is compiled over the inputs of the whole: its programs
+		// read them all, and a complement predicts each of them. A
+		// symmetric difference over inputs, compiled to membership bits
+		// that put both polarities of every literal into one game, is
+		// split the same way, as `(a & b') | (a' & b)`, while its parts
+		// are few (program-set-max-disjuncts). A parameter keeps the
+		// expression whole: the set is nonempty under every value of it
+		// only as a whole, not one intersection for all values.
+		auto decide_part = [&](const program_set_expr<node>& part)
+			-> result<bool>
+		{
+			result<bool> pr;
+			auto c = pr.merge_take(compile_program_set<node>(part,
+				compiled.inputs));
+			if (!c) return pr;
+			auto v = pr.merge_take(decide_realizable(c->formula));
+			if (!v) return pr;
+			return pr.with_assert_check_value(*v);
+		};
+		if ((!compiled.selectors.empty()
+			|| !compiled.memberships.empty())
+			&& program_set_max_disjuncts_param > 1
+			&& program_set_parameters<node>(expr).empty())
+		{
+			auto parts = program_set_intersections<node>(expr,
+				program_set_max_disjuncts_param);
+			LOG_DEBUG << "Program-set union split into intersections: "
+				<< parts.size();
+			if (parts.size() > 1) {
+				std::vector<result<bool>> decided;
+				bool nonempty = false, undecided = false;
+				for (const auto& part : parts) {
+					decided.push_back(decide_part(part));
+					const auto& v = decided.back();
+					if (!v.has_value()) undecided = true;
+					else if (v.value()) { nonempty = true; break; }
+				}
+				auto name = [&](size_t i) {
+					return "intersection " + std::to_string(i + 1)
+						+ " of " + std::to_string(parts.size());
+				};
+				if (!nonempty && !undecided) {
+					// Every part is empty: their reports are the
+					// verdict's. No one strategy of the environment
+					// beats them all, so `explain` reads that, last.
+					for (auto& v : decided) r.append(std::move(v).report());
+					report_env_counter_strategy(r.report(), false,
+						"the set is a union, each of whose "
+						"intersections was decided empty on its own");
+					return r.with_assert_check_value(false);
+				}
+				// The parts before the nonempty one, or all of them when
+				// one gave no verdict and the whole expression decides:
+				// candidates that did not give the verdict.
+				const size_t losers = decided.size() - (nonempty ? 1 : 0);
+				report others;
+				for (size_t i = 0; i < losers; ++i) {
+					const bool empty = decided[i].has_value();
+					append_rejected_candidate(others, empty
+						? "this intersection of the union is empty"
+						: "this intersection of the union was not decided",
+						name(i), std::move(decided[i]).report());
+				}
+				hide_rejected_candidates(others, [](const std::string& m) {
+					LOG_DEBUG << "Intersection that gave no verdict on "
+						"the union: " << m;
+				});
+				r.append(std::move(others));
+				if (nonempty) {
+					r.append(std::move(decided.back()).report());
+					return r.with_assert_check_value(true);
+				}
+			}
+		}
 		// The compiled specification is a formula over the visible and
 		// the hidden streams; its realizability is the nonemptiness. It
 		// is Tau's, not the user's: its hidden streams bear the reserved
 		// prefix w_ps, which `run` refuses from the user.
-		auto decide = [](const program_set_compiled<node>& c) {
-			return decide_realizable(c.formula);
-		};
-		// A union is decided one intersection at a time: the selector a
-		// compiled union adds multiplies the paths the strategy checks
-		// have to examine. A parameter keeps the expression whole, since
-		// the set is nonempty under every value of it only as a whole.
-		const size_t max_disjuncts = program_set_max_disjuncts_param;
-		std::optional<std::vector<program_set_expr<node>>> parts;
-		if (max_disjuncts > 1 && program_set_parameters<node>(expr).empty())
-			parts = program_set_disjuncts<node>(
-				nnf_program_set<node>(expr), max_disjuncts);
-		if (!parts || parts->size() < 2) {
-			TAU_TRY(auto compiled, compile_program_set<node>(expr));
-			auto v = r.merge_take(decide(compiled));
-			if (!v) return r;
-			return r.with_assert_check_value(*v);
-		}
-		LOG_DEBUG << "Program-set union decided as its intersections: "
-			<< LOG_VAL(parts->size());
-		// A literal the compilation refuses refuses the whole expression,
-		// as it does compiled whole: every intersection is compiled before
-		// any is decided.
-		std::vector<program_set_compiled<node>> compiled;
-		compiled.reserve(parts->size());
-		for (const auto& part : *parts) {
-			TAU_TRY(auto c, compile_program_set<node>(part));
-			compiled.push_back(std::move(c));
-		}
-		// An intersection with no verdict loses to one that is nonempty,
-		// and is the answer's failure when none is.
-		report undecided;
-		for (size_t i = 0; i < compiled.size(); ++i) {
-			auto d = decide(compiled[i]);
-			if (!d.has_value()) {
-				append_rejected_candidate(undecided, "an intersection "
-					"of the union gave no verdict", "intersection "
-					+ std::to_string(i + 1) + " of "
-					+ std::to_string(compiled.size()),
-					std::move(d).report(), false);
-				continue;
-			}
-			const bool nonempty = d.value();
-			r.append(std::move(d).report());
-			if (!nonempty) continue;
-			undecided.demote_errors_to_warnings();
-			hide_rejected_candidates(undecided, [](const std::string& m) {
-				LOG_DEBUG << "Intersection without a verdict beside a "
-					"nonempty one: " << m;
-			});
-			r.append(std::move(undecided));
-			return r.with_assert_check_value(true);
-		}
-		if (undecided.has_error()) {
-			r.append(std::move(undecided));
-			return r;
-		}
-		return r.with_assert_check_value(false);
+		auto v = r.merge_take(decide_realizable(compiled.formula));
+		if (!v) return r;
+		return r.with_assert_check_value(*v);
 	});
 }
 
@@ -2135,8 +3058,14 @@ result<bool> api<node>::program_set_realizable(
 	const subtree_map<node, tref>& values)
 {
 	return with_budget<node>([&] {
-		return program_set_realizable(
-			program_set_with_values<node>(expr, values));
+		// A parameter can sit in the body of a definition a literal
+		// calls: the values go in once the calls are expanded.
+		result<bool> r;
+		TAU_TRY(auto expanded, program_set_detail::map_literals<node>(
+			expr, program_set_detail::expand_literal<node>));
+		TAU_TRY(bool v, program_set_realizable(
+			program_set_with_values<node>(expanded, values)));
+		return r.with_assert_check_value(v);
 	});
 }
 
@@ -2300,8 +3229,13 @@ template <NodeType node>
 result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 	tref program)
 {
-	return with_budget<node>([&] {
+	// As in decide_realizable: the strategies wait for the verdict the
+	// self-check below leaves.
+	strategy_export_scope exports;
+	auto final_verdict = with_budget<node>([&] {
 		result<bool> r;
+		// a term of type tau is no formula to decide (E != 0 is one)
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		// the specification as written: the check runs the program `run`
 		// makes of it
 		const tref written = program ? program : fm;
@@ -2309,7 +3243,18 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 		// A spec root (what get_spec yields; realizable and valid take it
 		// too) is unwrapped, its definitions applied, to its main formula.
 		if (simplified && tau::get(simplified).is(tau::spec)) {
+			const tref spec_root = simplified;
 			TAU_TRY(simplified, apply_all_defs(simplified));
+			// a call that none of its definitions applies to has none
+			if (tau::get(simplified).find_top(is<node, tau::ref>)) {
+				TAU_TRY(auto own, get_nso_rr(spec_root));
+				rewriter::rules rules = own.rec_relations;
+				const auto& defs =
+					definitions<node>::instance().get_sym_defs();
+				rules.insert(rules.end(), defs.begin(), defs.end());
+				TAU_TRY(simplified, refuse_unresolved_calls<node>(
+					simplified, rules));
+			}
 		}
 		// G(A) ∧ G(B) ≡ G(A ∧ B); merge top-level conjunctions of G so the
 		// downstream safety pipeline sees one wff_always.  Non-mergeable
@@ -2344,10 +3289,44 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 				"specification with a free variable");
 			return r.with_assert_check_value(v);
 		}
+		// With no input stream the satisfiability is the realizability,
+		// and realizable takes it from sat when the LTL pipeline gives no
+		// verdict. Such a T, which `run` has no program for, stands with
+		// a warning, as it does there. Whether the pipeline gives one is
+		// asked only when the program of a T cannot be built: a T the
+		// pipeline gives is checked as realizable checks it.
+		auto pipeline_gives_no_verdict = [fm]() -> result<bool> {
+			// CTL* is checked as before: the LTL pipeline always
+			// refuses it, which says nothing about this route
+			if (atom_has_any_input<node>(fm) || !is_formula(fm)
+				|| has_ctl_star_operators<node>(fm))
+					return result<bool>(false);
+			auto target = realizability_target_of(fm);
+			if (!target.has_value() || !target.value())
+				return result<bool>(false);
+			auto pipeline = is_ltl_aba_realizable<node>(
+				target.value(), 0, false);
+			// A limit of the user's met while asking is that limit:
+			// the command's limit when it is reached, else (a bounded
+			// call's timeout) the pipeline's own error, as the
+			// self-check answers a limit met in it.
+			if (!pipeline.has_value()
+				&& self_check_detail::user_limit_met<node>(
+					pipeline.report())) {
+				check_limits();
+				result<bool> limit;
+				limit.merge(std::move(pipeline));
+				return pass_on_no_verdict(limit);
+			}
+			return result<bool>(!pipeline.has_value());
+		};
 		TAU_TRY(bool v, checked_realizable_verdict<node>(written, fm,
-			std::move(verdict)));
+			std::move(verdict), pipeline_gives_no_verdict));
 		return r.with_assert_check_value(v);
 	});
+	if (final_verdict.has_value() && final_verdict.value())
+		exports.commit(final_verdict.report());
+	return final_verdict;
 }
 
 // sat() after its simplify/flatten prefix. realizable() has already paid
@@ -2365,8 +3344,8 @@ result<bool> api<node>::sat_prepared(tref fm) {
 		// realizability_target_of().
 		TAU_TRY_OR(tref nf, normalize_formula(fm),
 			code::internal_error,
-			"Could not normalize the formula; "
-			"its satisfiability cannot be decided");
+			"the normalizer gave neither a formula nor an error, so "
+			"the satisfiability of the formula is not checked");
 		// Same synthesis-backend gate as realizable() -- see the note there:
 		// is_tau_formula_sat's own result<T> error propagates through r.
 		// A data quantifier under a full-LTL operator survives normalization;
@@ -2441,9 +3420,15 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// decided unchecked, each prepared once.
 		TAU_TRY([[maybe_unused]] bool accepted,
 			run_accepts(fm, realizability));
-		// a term of type tau is read as its compiled expression
+		// a term of type tau is no specification, of sat as of realizable
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
+		// a spec whose main is a set of programs is read as that set
+		if (realizability) fm = spec_tau_term_main<node>(fm);
+		if (realizability)
+			TAU_TRY_VOID(program_set_as_specification<node>(fm));
+		// a set of programs is read as its compiled expression
 		if (realizability && tau::get(fm).is(tau::bf)
-			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
+			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
 			fm = compiled.formula;
 		}
@@ -2471,12 +3456,21 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 					spec_free_variables_message(names));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
-		// sat and realizable merge every always conjunct into one always
-		// part (flatten_always_conjuncts), which starts at its deepest
-		// lookback k. Each always conjunct is checked with an anchor at k,
-		// so dropping the conjunct that reads k does not start the others
-		// earlier: without the anchors, deletion is not monotone. The core
-		// prints the conjuncts as written.
+		// A formula a decision takes over infinite traces was started at
+		// step 0 when it was read (start_reads_at_zero): each statement
+		// holds from step 0, and the parts the start writes say the same
+		// from any start up to their deepest lookback. The forward shift
+		// that follows delays the always statements as one group with one
+		// start, the deepest lookback k of the always part, which sat and
+		// realizable merge into one (flatten_always_conjuncts):
+		// `always o1[t+1] = 1` is read as `always o1[t] = 1` from step 1,
+		// with a literal that reads t-1. Each always conjunct is checked
+		// with an anchor at k, so dropping the conjunct that reads k does
+		// not start the others earlier: without the anchors a subset could
+		// conflict at a step its statements do not hold at, and deletion
+		// would not be monotone. Over finite traces and with A, E or `-`
+		// the old start stays, and the anchors keep it alike. The core
+		// prints the conjuncts of the formula as it was given.
 		auto always_body = [](tref c) -> tref {
 			const auto& t = tau::get(c);
 			return t.child_is(tau::wff_always) ? t[0].first() : nullptr;
@@ -2485,13 +3479,20 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		for (tref c : cs)
 			if (tref b = always_body(c))
 				k = std::max(k, body_max_lookback<node>(b));
+		// A conjunct with no stream of its own at a relative step (it
+		// reads fixed steps, or the step in a time constraint, only) is
+		// anchored on a stream of the formula: k > 0, so the conjunct
+		// that reads k has one. Unanchored, `always [t >= 1]` would be
+		// checked from step 0, where it fails.
 		trefs checked = cs;
 		for (tref& c : checked)
-			if (tref b = always_body(c); b && body_max_lookback<node>(b) < k)
-				if (tref a = lookback_anchor<node>(b, k)) {
-					use_hooks_guard<node> hooks_off(false);
-					c = tau::build_wff_always(tau::build_wff_and(b, a));
-				}
+			if (tref b = always_body(c); b && body_max_lookback<node>(b) < k) {
+				tref a = lookback_anchor<node>(b, k);
+				if (!a) a = lookback_anchor<node>(fm, k);
+				if (!a) continue;
+				use_hooks_guard<node> hooks_off(false);
+				c = tau::build_wff_always(tau::build_wff_and(b, a));
+			}
 		// An undecided sub-check is a losing candidate, not a failure of
 		// the core: its error is demoted to a warning in its own scope and
 		// its conjunct stays.
@@ -2566,6 +3567,8 @@ result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 		// The user's input, checked here once, as written: a stream name
 		// `run` refuses as the user's error is refused, as sat refuses it.
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
+		// a term of type tau is no formula to decide (E != 0 is one)
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		TAU_TRY(auto simplified, simplify_as_written(fm));
 		{
 			use_hooks_guard<node> hooks_off(false);
@@ -2597,6 +3600,8 @@ template <NodeType node>
 result<bool> api<node>::decide_valid(tref fm) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a term of type tau is no formula to decide (E != 0 is one)
+		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		// the formula as written: a T of its negation is checked on the
 		// program `run` makes of that negation as written
 		const tref written = fm;
@@ -2618,6 +3623,14 @@ result<bool> api<node>::decide_valid(tref fm) {
 				"UNKNOWN: validity of a formula with CTL* operators "
 				"(A / E / semantic negation) cannot be decided");
 		}
+		// Deciding a counterexample can register the temporary outputs
+		// used for its inputs. A later command is free to declare those
+		// names with any type. Restore the session on every return.
+		struct counterexample_scope {
+			definitions<node>& defs = definitions<node>::instance();
+			typename definitions<node>::snapshot saved = defs.save();
+			~counterexample_scope() { defs.restore(std::move(saved)); }
+		};
 		// valid(φ) holds when no trace violates φ. sat of full LTL is
 		// realizability, a game against the inputs, so it is asked about ¬φ
 		// with every input read as an output: with no input left, realizable
@@ -2625,6 +3638,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// unsat(¬φ) alone would not (¬φ unrealizable does not make φ
 		// realizable).
 		if (sat_has_ltl_operators<node>(fm)) {
+			counterexample_scope scope;
 			// The formula sat decides of f: a spec root is unwrapped, with
 			// its definitions applied, before it is negated (sat takes a
 			// formula, and negating the spec node itself wraps it instead
@@ -2645,7 +3659,8 @@ result<bool> api<node>::decide_valid(tref fm) {
 						is_future_temporal_quantifier<node>))
 						main = always_of_bare_conjuncts<node>(main);
 				return r.with_assert_check_value(inputs_as_outputs<node>(
-					tau::build_wff_neg(main)));
+					tau::build_wff_neg(main),
+					definitions<node>::instance().get_io_context()));
 			};
 			TAU_TRY(tref negation, negation_of(fm));
 			// The negation is Tau's: a clause that keeps its warm-up
@@ -2673,17 +3688,20 @@ result<bool> api<node>::decide_valid(tref fm) {
 		}
 		// is_tau_impl() normalizes both arguments straight away and cannot
 		// be handed a null formula, so a normalization failure is an error
-		// without a verdict.
-		TAU_TRY_OR(tref nfm, normalize_formula(fm),
+		// without a verdict. A call that none of the definitions of a spec
+		// root applies to has none: it is refused before normalization.
+		TAU_TRY_OR(tref nfm, formula_normal_form(fm, true),
 			code::internal_error,
-			"Could not normalize the formula; "
-			"its validity cannot be decided");
+			"the normalizer gave neither a formula nor an error, so "
+			"the validity of the formula is not checked");
 		// Valid iff T (tautology) implies the normalized formula, i.e. iff
 		// no trace violates it. is_tau_impl checks unsat of the negation
 		// with the inputs quantified universally, which only says the
 		// system cannot force the negation; every input is read as an
 		// output, as in the full-LTL branch above.
-		nfm = inputs_as_outputs<node>(nfm);
+		counterexample_scope scope;
+		nfm = inputs_as_outputs<node>(nfm,
+			definitions<node>::instance().get_io_context());
 		// Same synthesis-failure gate as realizable() -- see the note there:
 		// is_tau_impl's own result<T> error propagates through r.
 		TAU_TRY_OR(r, is_tau_impl<node>(tau::_T(), nfm),
@@ -2717,10 +3735,7 @@ result<tref> formula_to_solve(tref fm) {
 	// A function or predicate symbol still present has no definition that
 	// applies to it. It has no meaning, so there is neither a model nor a
 	// refutation: the error is the one satisfiability gives, in every type.
-	if (tref ref = tau::get(a).find_top(is<node, tau::ref>))
-		return r.with_error(code::not_found, "unresolved function or "
-			"predicate symbol: no definition applies to it",
-			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
+	TAU_TRY(a, refuse_unresolved_calls<node>(a));
 	if (tau::get(a).find_top(is_temporal_quantifier<node>))
 		return r.with_assert_check_error(code::invalid_argument,
 			"Found temporal quantifier in formula");
@@ -2735,6 +3750,26 @@ static result<subtree_map<node, tref>> solve_as_written(tref fm,
 {
 	return with_budget<node>([&] {
 		result<subtree_map<node, tref>> r;
+		// In the simplified argument the default type of a bare 0 or 1
+		// is already indistinguishable from an explicit type. Keep the
+		// types inferred from the written comparisons. Leave the captures
+		// as captures until definitions have been applied, so none is
+		// counted as a coordinate of a minimum or maximum.
+		using tau = tree<node>;
+		if (written && tau::get(written).is(tau::wff)
+			&& tau::get(written).find_top(is<node, tau::capture>)) {
+			trefs captures;
+			TAU_TRY(tref typed, type_solve_captures<node>(
+				written, captures, default_type));
+			if (!captures.empty()) {
+				use_hooks_guard<node> hooks_off(false);
+				subtree_map<node, tref> restore;
+				for (tref v : captures)
+					restore.emplace(v, tau::get(tau::capture,
+						tau::get(v)[0].get_string()));
+				fm = written = rewriter::replace<node>(typed, restore);
+			}
+		}
 		trefs vars;
 		if (mode != solver_mode::general && written) {
 			auto& defs = definitions<node>::instance();
@@ -2770,9 +3805,8 @@ result<subtree_map<node, tref>> api<node>::solve(
 		// whether the formula as written has a quantifier (below)
 		const bool quantified = tree<node>::get(a).find_top(
 			is_logical_or_functional_quant<node>) != nullptr;
-		// a free capture that bitvector comparisons read is a value of
-		// their type, which the solution does not give
-		a = bind_bitvector_captures<node>(a);
+		// A capture is one existential witness shared by its occurrences.
+		TAU_TRY(a, bind_solve_captures<node>(a));
 		// setting solver options
 		solver_options options = {
 			.splitter_one = node::ba::
@@ -2934,10 +3968,18 @@ result<bool> reserved_stream_refusal(tref written) {
 }
 
 // A variable left free in @p normalized, the normal form `run` builds its
-// program from: a warning names each one (has_free_vars), then the error.
+// program from: the error names them as the check of the specification as
+// written does (spec_free_variables_message). A free variable that only
+// the normal form shows, as the body of a registered definition the main
+// formula calls (`rfv_q(x:tau) := x = y`, then `always rfv_q(o[t]:tau)`),
+// is named so too. Otherwise a warning names each one (has_free_vars),
+// then the error.
 template <NodeType node>
 result<bool> free_variable_refusal(tref normalized) {
 	result<bool> r;
+	if (auto names = free_variable_names<node>(normalized); !names.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message(names));
 	TAU_TRY(bool has_free, has_free_vars<node>(normalized));
 	if (has_free) return r.with_error(code::invalid_argument,
 		"the specification contains free variables");
@@ -2946,8 +3988,13 @@ result<bool> free_variable_refusal(tref normalized) {
 
 // The normal form `run` builds its program from: the definitions and main
 // formula @p nso_rr applied, normalized; a failure is the error `run` gives.
+// With @p every_definition, @p nso_rr holds every definition its main
+// formula may call, the registered ones too, so a call that none of them
+// applies to has none, and `run` refuses it (refuse_unresolved_calls).
 template <NodeType node>
-result<tref> run_normal_form(const rr<node>& nso_rr) {
+result<tref> run_normal_form(const rr<node>& nso_rr,
+	bool every_definition = false)
+{
 	result<tref> r;
 	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
 		code::internal_error, "Failed to apply definitions");
@@ -2956,6 +4003,10 @@ result<tref> run_normal_form(const rr<node>& nso_rr) {
 	if (auto names = free_variable_names<node>(applied); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
+	if (every_definition) {
+		TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
+			nso_rr.rec_relations));
+	}
 	TAU_TRY_OR(tref normalized, normalizer<node>(applied),
 		code::internal_error, "Normalization failed");
 	return r.with_value(normalized);
@@ -2963,7 +4014,7 @@ result<tref> run_normal_form(const rr<node>& nso_rr) {
 
 // What `run` reads of @p input: a spec or a formula, a parsed spec, which
 // comes as `start`, unwrapped to the spec it holds. Null for anything else,
-// as a term of type tau, which `run` compiles itself.
+// as a term of type tau or a set of programs, which `run` reads itself.
 template <NodeType node>
 tref run_input_of(tref input) {
 	using tau = tree<node>;
@@ -2973,6 +4024,61 @@ tref run_input_of(tref input) {
 	if (!input || !(tau::get(input).is(tau::spec)
 		|| tau::get(input).is(tau::wff))) return nullptr;
 	return input;
+}
+
+// Check occurrences, not whole conjuncts. A temporal operator binds both
+// operands, but never a sibling of the operator. A call can bind its
+// argument or omit it entirely, so inspect the expansion with hooks off.
+template <NodeType node>
+result<bool> check_spec_time(tref input) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<bool> r;
+	const tref spec = run_input_of<node>(input);
+	if (!spec || has_ctl_star_operators<node>(spec)) return r.with_value(true);
+	tref fm = tau::get(spec).is(tau::spec)
+		? (tt(spec) | tau::main | tau::wff | tt::ref) : spec;
+	if (!fm) return r.with_value(true);
+	use_hooks_guard<node> hooks_off(false);
+	if (tau::get(fm).find_top_until(is<node, tau::ref>,
+		is_temporal_quantifier<node>))
+	{
+		tref joined = join_registered_definitions<node>(spec);
+		if (has_ctl_star_operators<node>(joined)) return r.with_value(true);
+		if (tau::get(joined).is(tau::spec)) {
+			// Match the typed captures of transform_ref_args_to_captures.
+			// Rebuilding the whole call with hooks could erase a read.
+			auto type_argument = [](tref n) {
+				const auto& t = tau::get(n);
+				if (t.is(tau::ref_arg) && !t.get_ba_type() && t.has_child())
+					return t.replace_value(t.value.ba_retype(t[0].get_ba_type()));
+				return n;
+			};
+			joined = post_order<node>(joined).apply_unique(type_argument);
+			TAU_TRY(auto defs, tau_lang::get_nso_rr<node>(joined));
+			// A recursion whose expansion grows without end with
+			// nothing folded: its call is read as written, an atom,
+			// as the scoping check reads it (expand_calls_for_check).
+			if (!calls_recur_growing<node>(defs)) {
+				TAU_TRY(fm, nso_rr_apply<node>(defs));
+				if (!fm || has_ctl_star_operators<node>(fm))
+					return r.with_value(true);
+			}
+		}
+	}
+	const tref read = tau::get(fm).find_top_until([](tref n) {
+		return tau::get(n).is(tau::constraint)
+			|| (is_io_var<node>(n) && !is_io_initial<node>(n));
+	}, [](tref n) {
+		return is_temporal_quantifier<node>(n)
+			|| tau::get(n).is(tau::ba_constant)
+			|| tau::get(n).is(tau::ref);
+	});
+	if (read) return r.with_error(code::invalid_argument,
+		"Specification is too open. Time t occurs outside a temporal "
+		"operator. Write G (...) around the formula or use an absolute step",
+		{{label::value, truncate_for_message(TAU_TO_STR(read))}});
+	return r.with_value(true);
 }
 
 // The normal form `run` builds its program from, of @p spec (run_input_of),
@@ -3004,12 +4110,17 @@ result<tref> run_normal_form_if_open(tref spec) {
 
 // The interpreter of the definitions and main formula @p nso_rr, its
 // streams remapped by @p options into @p ctx once every check passed.
+// @p written, when given, is the specification as written: an output it
+// names keeps a stream though normalization dropped its constraint.
 template <NodeType node>
 result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
-	io_context<node>& ctx, const interpreter_options& options)
+	io_context<node>& ctx, const interpreter_options& options,
+	tref written = nullptr)
 {
 	result<interpreter<node>> r;
-	TAU_TRY(tref normalized, run_normal_form<node>(nso_rr));
+	// both get_interpreter overloads join the registered definitions the
+	// specification calls
+	TAU_TRY(tref normalized, run_normal_form<node>(nso_rr, true));
 	// normalized is ctx-resolved (get_nso_rr), never a bare-reparsed atom.
 	TAU_TRY([[maybe_unused]] bool closed,
 		free_variable_refusal<node>(normalized));
@@ -3025,6 +4136,17 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	TAU_TRY_OR(r, interpreter<node>::make_interpreter(normalized, candidate),
 		code::solver_error,
 		"the specification could not be compiled");
+	// An output the user wrote is an output of the run, also when the
+	// normalization dropped its constraint (one that holds for every
+	// value): it gets a value at every step like any free output.
+	result<bool> kept = r.value().keep_written_outputs(written, normalized);
+	if (!kept.has_value()) {
+		result<interpreter<node>> failed;
+		failed.append(std::move(r).report());
+		failed.merge(std::move(kept));
+		return failed;
+	}
+	r.append(std::move(kept).report());
 	r.value().registered_definitions =
 		definitions<node>::instance().get_sym_defs();
 	ctx.input_remaps = std::move(candidate.input_remaps);
@@ -3059,6 +4181,7 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		// constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
 		warn_next_operator_names<node>(spec, r);
+		TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
 		warn_implicit_always<node>(spec, r);
 		if (auto names = spec_free_variables<node>(spec); !names.empty())
 			return r.with_error(code::invalid_argument,
@@ -3115,6 +4238,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 		tref written = spec.main();
 		if (!written) {
 			spec.keep_as_written();
+			spec.check_spec_time(check_spec_time<node>);
 			auto w = spec.get();
 			if (w.has_error()) {
 				r.merge(std::move(w));
@@ -3122,6 +4246,13 @@ result<interpreter<node>> api<node>::get_interpreter(
 				return r;
 			}
 			if (w.has_value()) written = w.value();
+		}
+		if (spec.main()) {
+			tref whole = written;
+			if (!spec.added_definitions().empty())
+				whole = tau::get(tau::spec, tau::get(tau::definitions,
+					spec.added_definitions()), tau::get(tau::main, written));
+			TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(whole));
 		}
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
@@ -3161,7 +4292,15 @@ result<interpreter<node>> api<node>::get_interpreter(
 			TAU_TRY(built, with_called.get());
 		}
 		TAU_TRY(auto nso_rr, get_nso_rr(built));
-		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options),
+		// The outputs as written: the hooks fold a constraint true for
+		// every value, and its stream with it. Those of the main formula
+		// alone: a definition need not be called.
+		using tt = typename tau::traverser;
+		tref written_main = written;
+		if (written && tau::get(written).is(tau::spec))
+			written_main = tt(written) | tau::main | tt::ref;
+		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options,
+			written_main),
 			code::solver_error,
 			"the specification could not be compiled");
 		// the early-time rule (early_time.h), while its warnings are
@@ -3184,7 +4323,8 @@ result<interpreter<node>> api<node>::get_interpreter(
 template <NodeType node>
 result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	result<bool> r;
-	// a term of type tau, which `run` compiles itself, is taken
+	// a term of type tau or a set of programs, which `run` reads itself,
+	// is taken
 	const tref spec = run_input_of<node>(input);
 	if (!spec) return r.with_value(true);
 	// The input in full, as `run` reads a spec file: its main formula and
@@ -3194,6 +4334,7 @@ result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	// comes here.
 	TAU_TRY([[maybe_unused]] bool named,
 		reserved_stream_refusal<node>(spec));
+	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
 	if (!free_variables) return r.with_value(true);
 	// The normal form `run` builds its program from. A failure on the way
 	// is `run`'s refusal too, with its error.
@@ -3250,7 +4391,8 @@ result<rr<node>> api<node>::get_nso_rr(tref expr) {
 }
 
 // Type inference pipeline: infer BA types → canonize quantifier IDs
-// → unnest G-in-G ambiguity → check semantics → update global scope.
+// → unnest G-in-G ambiguity → check semantics → update global scope (only
+// for an accepted expression).
 template <NodeType node>
 result<tref> api<node>::infer(tref expr, bool use_defaults,
 	std::optional<size_t> default_type)
@@ -3273,10 +4415,11 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 		if (!inferred) {
 			LOG_DEBUG << "Type inference produced no formula for: "
 				<< LOG_FM(expr);
-			return r.with_assert_check_error(code::internal_error, "Type inference failed");
+			// A user type error (conflicting or unusable types), as
+			// add_definition and the parser report it, not a broken
+			// engine invariant.
+			return r.with_assert_check_error(code::type_error, "Type inference failed");
 		}
-		TAU_TRY_VOID(defs.get_io_context()->update_types(infer_result.second));
-		defs.set_global_scope(std::move(infer_result.second));
 
 		// Rewrite G(A && G(B)) → G(A) && G(B) before the semantic error check.
 		// This arises because the CFG parser is ambiguous: G(X) && G(Y) can
@@ -3284,10 +4427,16 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 		// G(A && G(B)) = G(A) && G(B) semantically, so this rewrite is safe.
 		// Only applies when full-LTL operators (F/U/R/W) are absent; with LTL
 		// operators the nesting check is already bypassed.
+		const tref fragment = tau::get(inferred).is(tau::wff)
+			&& open_time_fragment<node>(inferred) ? inferred : nullptr;
 		inferred = unnest_nested_always<node>(inferred);
 		inferred = scope_bare_clauses<node>(inferred);
 		TAU_TRY(inferred, shift_forward_references<node>(inferred));
 
+		if constexpr (pack_has_tau_ba_v<node>) {
+			TAU_TRY(inferred, expand_enclosing_definitions<node>(
+				inferred, defs.get_io_context()));
+		}
 		//Check for semantic errors in expression
 		TAU_TRY(auto sem_error, has_semantic_error<node>(inferred));
 		if (sem_error) {
@@ -3295,6 +4444,12 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 				<< LOG_FM(inferred);
 			return r.with_assert_check_error(code::invalid_argument, "Expression has semantic error");
 		}
+		// The stream types reach the process-wide context and scope only
+		// now: they feed the inference of every later spec, so an
+		// expression refused above must leave them as they were.
+		TAU_TRY_VOID(defs.get_io_context()->update_types(infer_result.second));
+		defs.set_global_scope(std::move(infer_result.second));
+		if (fragment) inferred = fragment;
 		LOG_TRACE << "infer/inferred: " << LOG_FM(inferred);
 		return r.with_assert_check_value(inferred);
 	});
@@ -3389,63 +4544,6 @@ result<tref> refuse_undecided_calls_with_defs(tref fm) {
 	return r.with_value(given);
 }
 
-// The heads of the definitions of @p fm, a spec root; none for anything else.
-template <NodeType node>
-std::vector<rr_sig> own_definition_heads(tref fm) {
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	std::vector<rr_sig> own;
-	if (!fm || !tau::get(fm).is(tau::spec)) return own;
-	for (tref d : tt(fm) | tau::definitions || tt::children || tt::refs)
-		if (tau::get(d).is(tau::rec_relation))
-			if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
-				own.push_back(get_rr_sig<node>(h));
-	return own;
-}
-
-// The definitions of @p registered that @p fm, a formula, a term or a spec
-// root whose main is a formula, calls, and those their bodies call; none
-// for a head the spec defines itself, or when @p fm is a spec root whose
-// main is a term.
-template <NodeType node>
-rewriter::rules registered_definitions_called(tref fm,
-	const rewriter::rules& registered)
-{
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	if (!fm || registered.empty()
-		|| !tau::get(fm).find_top(is<node, tau::ref>)) return {};
-	const bool spec = tau::get(fm).is(tau::spec);
-	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
-	if (!main || !(tau::get(main).is(tau::wff)
-		|| tau::get(main).is(tau::bf))) return {};
-	const std::vector<rr_sig> own = own_definition_heads<node>(fm);
-	std::vector<bool> joined(registered.size(), false);
-	std::set<rr_sig> seen;
-	trefs todo{ fm };
-	while (!todo.empty()) {
-		tref n = todo.back();
-		todo.pop_back();
-		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
-			const rr_sig sig = get_rr_sig<node>(call);
-			if (!seen.insert(sig).second || std::ranges::any_of(own,
-				[&](const rr_sig& h) { return defines_call(h, sig); }))
-					continue;
-			for (size_t i = 0; i < registered.size(); ++i) {
-				tref h = unwrap_to_ref<node>(registered[i].first->get());
-				if (joined[i] || !h
-					|| !defines_call(get_rr_sig<node>(h), sig)) continue;
-				joined[i] = true;
-				todo.push_back(registered[i].second->get());
-			}
-		}
-	}
-	rewriter::rules called;
-	for (size_t i = 0; i < registered.size(); ++i)
-		if (joined[i]) called.push_back(registered[i]);
-	return called;
-}
-
 // @p fm, a formula, a term or a spec root whose main is a formula, as a
 // spec root whose definitions also hold the definitions of @p registered
 // that it calls (registered_definitions_called); @p fm itself when it
@@ -3478,28 +4576,41 @@ tref join_registered_definitions(tref fm) {
 		definitions<node>::instance().get_sym_defs());
 }
 
-// @p fm, inferred, with each call of a registered definition typed as the
+// @p fm, inferred, with each call of a definition of @p rules typed as the
 // head of the definition has it: the argument of a parameter is wrapped in
 // the type of the parameter, and an argument the head holds itself
 // (`p(0) := F`) is the head's own. Inference types the arguments, and the
 // untyped head (get_definition) then no longer matches the call
-// (transform_ref_args_to_captures). A head the spec @p fm defines itself
-// keeps its calls as inferred.
+// (transform_ref_args_to_captures). A head the spec @p own_of (@p fm when
+// null) defines itself keeps its calls as inferred. With @p typing, an
+// argument whose type does not unify with that of the typed parameter it
+// stands for, as inference unifies them, is left as it is and recorded
+// there as a mismatch, and a typed argument wrapped in a parameter of
+// another type (an untyped one, or a bare family) is recorded too; without
+// it, every argument is wrapped.
 template <NodeType node>
-tref calls_typed_as_registered(tref fm) {
+tref calls_typed_as(tref fm, const rewriter::rules& rules,
+	call_typing* typing, tref own_of)
+{
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	const rewriter::rules registered =
-		definitions<node>::instance().get_sym_defs();
-	if (!fm || registered.empty()
+	if (!fm || rules.empty()
 		|| !tau::get(fm).find_top(is<node, tau::ref>)) return fm;
-	const std::vector<rr_sig> own = own_definition_heads<node>(fm);
+	const std::vector<rr_sig> own =
+		own_definition_heads<node>(own_of ? own_of : fm);
 	auto untype = [](tref n) { return tau::untype(n); };
 	auto untyped = [&untype](tref n) {
 		return pre_order<node>(n).apply_unique(untype);
 	};
-	// the argument @p arg of a call at the position @p i of the head @p h
-	auto as_head = [&](tref h, size_t i, tref arg) -> tref {
+	auto is_typed = [](size_t type) {
+		return type != 0 && type != untyped_type_id<node>();
+	};
+	// the argument @p arg of a call at the position @p i of the head @p h;
+	// @p mismatched is set when the type of @p arg does not unify with
+	// that of the typed parameter of @p h (with @p typing only)
+	auto as_head = [&](tref h, size_t i, tref arg, bool& mismatched)
+		-> tref
+	{
 		tref args = tt(h) | tau::ref_args | tt::ref;
 		if (!args || i >= tau::get(args).children_size()) return nullptr;
 		const auto& ha = tau::get(args)[i];
@@ -3509,6 +4620,36 @@ tref calls_typed_as_registered(tref fm) {
 		{
 			if (!a.has_child() || !a[0].has_child()) return nullptr;
 			const size_t type = ha[0][0].get_ba_type();
+			// an argument wrapped as the head has it already (simplify
+			// typed the call) is not checked again
+			if (const size_t wrapped = a[0].get_ba_type();
+				typing && wrapped != type)
+			{
+				// the argument's type: its term's, or its variable's
+				// when the term is left untyped
+				const size_t at = is_typed(wrapped) ? wrapped
+					: a[0][0].is(tau::variable)
+						? a[0][0].get_ba_type() : 0;
+				if (is_typed(at) && at != type) {
+					// a bare family parameter (`x:bv`) takes
+					// an argument of a width of it (`bv[8]`),
+					// as inference unifies the two; a type
+					// whose ids are no types refuses the call
+					if (is_typed(type)) {
+						auto unified = unify<node>(at, type);
+						if (!unified.has_value()) {
+							mismatched = true;
+							return nullptr;
+						}
+						// wrapped in the head's type,
+						// as the head matches only it:
+						// the expansion is typed with
+						// the unified one after it
+						typing->widened = true;
+					}
+					typing->rewrapped = true;
+				}
+			}
 			return tau::get_typed(tau::ref_arg,
 				tau::get_typed(tau::bf, a[0].first(), type), type);
 		}
@@ -3522,7 +4663,7 @@ tref calls_typed_as_registered(tref fm) {
 			[&](const rr_sig& h) { return defines_call(h, sig); }))
 				return n;
 		trefs heads;
-		for (const auto& [head, _] : registered)
+		for (const auto& [head, _] : rules)
 			if (tref h = unwrap_to_ref<node>(head->get());
 				h && defines_call(get_rr_sig<node>(h), sig))
 					heads.push_back(h);
@@ -3532,7 +4673,12 @@ tref calls_typed_as_registered(tref fm) {
 		for (size_t i = 0; i < tau::get(args).children_size(); ++i) {
 			tref arg = tau::get(args)[i].get();
 			tref as = nullptr;
-			for (tref h : heads) if ((as = as_head(h, i, arg))) break;
+			bool mismatched = false;
+			for (tref h : heads)
+				if ((as = as_head(h, i, arg, mismatched))) break;
+			// no head takes the argument, and a typed parameter
+			// refused its type
+			if (!as && mismatched) typing->mismatch = true;
 			typed.push_back(as ? as : arg);
 		}
 		trefs children;
@@ -3544,6 +4690,14 @@ tref calls_typed_as_registered(tref fm) {
 	// a hook gives an untyped node the type of its first typed child
 	use_hooks_guard<node> hooks_off(false);
 	return post_order<node>(fm).apply_unique(retype);
+}
+
+// calls_typed_as with the definitions registered now, every argument
+// wrapped.
+template <NodeType node>
+tref calls_typed_as_registered(tref fm) {
+	return calls_typed_as<node>(fm,
+		definitions<node>::instance().get_sym_defs(), nullptr, nullptr);
 }
 
 template <NodeType node>
@@ -3567,6 +4721,23 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 			// a formula or a term comes back as such, its calls applied
 			if (joined != expr && !tau::get(expr).is(tau::spec)) {
 				TAU_TRY(checked, apply_defs(subtree_set<node>{}, checked));
+			}
+			// Every definition a formula or a term calls is applied now,
+			// so a call that none of them applies to has none: each
+			// caller decides it, and refuses it first. A spec root still
+			// holds its own definitions, which the caller applies.
+			if (const auto& c = tau::get(checked); !c.is(tau::spec)
+				&& !(c.is(tau::start) && c.child_is(tau::spec))
+				&& c.find_top(is<node, tau::ref>))
+			{
+				// the registered definitions it calls, as joined
+				rewriter::rules rules;
+				if (joined != expr && !tau::get(expr).is(tau::spec)) {
+					TAU_TRY(auto with_defs, get_nso_rr(e));
+					rules = with_defs.rec_relations;
+				}
+				TAU_TRY(checked, refuse_unresolved_calls<node>(checked,
+					rules));
 			}
 			r = checked;
 		}

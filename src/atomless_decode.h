@@ -36,29 +36,16 @@ bool atomless_disequality_shaped(tref atom) {
 }
 
 /**
- * @brief Decides the coordinates `coords` of grounded atomless
- * disequalities one at a time, in the order given.
+ * @brief One greedy pass of atomless_decode_coordinates.
  *
- * At its turn a coordinate gets every atom not yet used that names it
- * alone, after the coordinates decided before it are substituted; an atom
- * naming a second undecided coordinate waits for that coordinate's turn
- * (`o1 != o2` is solved when o2 is decided). A coordinate no atom names
- * alone takes the zero of its type. A free variable that is not in
- * `coords` (a lookback before the start of the run) stays free.
- *
- * The decided values are registered with `ledger` only once every
- * coordinate is decided, so a sibling coordinate of the same step still
- * sees them as external.
- * @param atoms The grounded atoms, each atomless_disequality_shaped.
- * @param coords The coordinates to decide, as bare variables.
- * @param ledger The run's fresh element ledger.
- * @return The values keyed by the bf-wrapped coordinates; nullopt when the
- * atoms are unsatisfiable for this history, or when an atom left over
- * still names a coordinate once every decided value is substituted.
+ * @param top_default The value an unconstrained coordinate takes: the top
+ * of its type when true, the zero of its type when false.
+ * @param defaulted Set when some coordinate took that default value.
  */
 template <NodeType node>
-result<std::optional<solution<node>>> atomless_decode_coordinates(
-	const trefs& atoms, const trefs& coords, fresh_element_ledger& ledger)
+result<std::optional<solution<node>>> atomless_decode_pass(
+	const trefs& atoms, const trefs& coords, fresh_element_ledger& ledger,
+	bool top_default, bool& defaulted)
 {
 	using tau = tree<node>;
 	result<std::optional<solution<node>>> r;
@@ -104,7 +91,11 @@ result<std::optional<solution<node>>> atomless_decode_coordinates(
 		// a constrained coordinate the solver left out would be
 		// committed without its own constraint
 		if (!v && var_constrained) return r.with_value(std::nullopt);
-		if (!v) v = pack_zero_constant<node>(opts.type_id);
+		if (!v) {
+			defaulted = true;
+			if (top_default) v = tau::_1(opts.type_id);
+			else v = pack_zero_constant<node>(opts.type_id);
+		}
 		if (!v) v = tau::_0(opts.type_id);
 		sol[sol_key] = v;
 	}
@@ -125,6 +116,44 @@ result<std::optional<solution<node>>> atomless_decode_coordinates(
 		TAU_TRY_VOID(ledger_commit_witness<node>(ledger, v,
 			tau::get(v).get_ba_type()));
 	return r.with_value(std::move(sol));
+}
+
+/**
+ * @brief Decides the coordinates `coords` of grounded atomless
+ * disequalities one at a time, in the order given.
+ *
+ * At its turn a coordinate gets every atom not yet used that names it
+ * alone, after the coordinates decided before it are substituted; an atom
+ * naming a second undecided coordinate waits for that coordinate's turn
+ * (`o1 != o2` is solved when o2 is decided). A coordinate no atom names
+ * alone takes the zero of its type. That zero is chosen before the later
+ * coordinates are looked at, so an atom that needs the coordinate to be
+ * nonzero (`o1 & o2 != 0`) cannot hold under it; when the first pass finds
+ * no values and used such a default, the decode is run once more with the
+ * top of the type as the default. A free variable that is not in `coords`
+ * (a lookback before the start of the run) stays free.
+ *
+ * The decided values are registered with `ledger` only once every
+ * coordinate is decided, so a sibling coordinate of the same step still
+ * sees them as external.
+ * @param atoms The grounded atoms, each atomless_disequality_shaped.
+ * @param coords The coordinates to decide, as bare variables.
+ * @param ledger The run's fresh element ledger.
+ * @return The values keyed by the bf-wrapped coordinates; nullopt when no
+ * pass found values for this history, or when an atom left over still
+ * names a coordinate once every decided value is substituted.
+ */
+template <NodeType node>
+result<std::optional<solution<node>>> atomless_decode_coordinates(
+	const trefs& atoms, const trefs& coords, fresh_element_ledger& ledger)
+{
+	bool defaulted = false;
+	auto r = atomless_decode_pass<node>(atoms, coords, ledger, false,
+		defaulted);
+	// The zero default is a guess: when it was used and the pass found no
+	// values, the top of the type is the other guess worth trying.
+	if (!r.has_value() || r.value().has_value() || !defaulted) return r;
+	return atomless_decode_pass<node>(atoms, coords, ledger, true, defaulted);
 }
 
 } // namespace idni::tau_lang

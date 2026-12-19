@@ -24,6 +24,13 @@ program_set_compiled<node_t> compiled_or_fail(const expr& e) {
 
 std::string text(tref fm) { return tau::get(fm).to_str(); }
 
+bool has_symmetric_difference_in(const expr& e) {
+	if (e.op == expr::kind::symmetric_difference) return true;
+	for (const auto& a : e.args)
+		if (has_symmetric_difference_in(a)) return true;
+	return false;
+}
+
 bool contains(const std::string& s, const std::string& part) {
 	return s.find(part) != std::string::npos;
 }
@@ -141,6 +148,104 @@ TEST_SUITE("program_set compile") {
 	}
 }
 
+TEST_SUITE("program_set symmetric difference") {
+
+	// Expanded into `(a & b') | (a' & b)` at each level, a chain of 24
+	// terms holds 2^24 occurrences of its literals; compiled over the
+	// membership of each distinct literal it holds three.
+	TEST_CASE("a chain of ^ holds one bit and one prediction set per distinct literal") {
+		const expr lits[3] = {
+			set_of("always o1[t]:sbf = i1[t]:sbf."),
+			set_of("always o1[t]:sbf = 0."),
+			set_of("always o1[t]:sbf = 1.") };
+		expr chain = lits[0];
+		for (size_t i = 1; i < 24; ++i)
+			chain = expr::symmetric_difference(std::move(chain), lits[i % 3]);
+		auto c = compiled_or_fail(chain);
+		CHECK( c.memberships.size() == 3 );
+		CHECK( c.negatives.size() == 3 );
+		CHECK( c.selectors.empty() );
+		CHECK( c.hidden.size() == 6 );
+	}
+
+	TEST_CASE("the same literal at two places is one literal") {
+		auto c = compiled_or_fail(expr::symmetric_difference(
+			expr::intersection(set_of("always o1[t]:sbf = i1[t]:sbf."),
+				set_of("always o1[t]:sbf = 0.")),
+			set_of("always o1[t]:sbf = i1[t]:sbf.")));
+		CHECK( c.memberships.size() == 2 );
+		CHECK( c.negatives.size() == 2 );
+	}
+
+	// control: a literal beside the symmetric difference, never
+	// complemented, gets no complement
+	TEST_CASE("a literal only in the positive gets no prediction") {
+		auto c = compiled_or_fail(expr::intersection(
+			set_of("E (sometimes i1[t]:sbf = 1)."),
+			expr::symmetric_difference(
+				set_of("always o1[t]:sbf = 0."),
+				set_of("always o1[t]:sbf = 1."))));
+		CHECK( c.memberships.size() == 3 );
+		CHECK( c.negatives.size() == 2 );
+		CHECK( contains(text(c.formula), "E ") );
+	}
+
+	TEST_CASE("a CTL* literal in a symmetric difference is refused") {
+		auto r = compile_program_set<node_t>(expr::symmetric_difference(
+			set_of("E (always o1[t]:sbf = i1[t]:sbf)."),
+			set_of("always o1[t]:sbf = 0.")));
+		CHECK_FALSE( r.has_value() );
+	}
+
+	TEST_CASE("an input-free symmetric difference has no hidden stream") {
+		auto c = compiled_or_fail(expr::symmetric_difference(
+			set_of("always o1[t]:sbf = 1."),
+			set_of("always o1[t]:sbf = 0.")));
+		CHECK( c.input_free );
+		CHECK( c.hidden.empty() );
+		CHECK( c.memberships.empty() );
+	}
+
+	TEST_CASE("the normal form keeps a complement on one operand") {
+		auto n = nnf_program_set<node_t>(expr::complement(
+			expr::symmetric_difference(
+				set_of("always o1[t]:sbf = 1."),
+				set_of("always o1[t]:sbf = 0."))));
+		REQUIRE( n.op == expr::kind::symmetric_difference );
+		CHECK( n.args[0].op == expr::kind::complement );
+		CHECK( n.args[1].op == expr::kind::literal );
+	}
+
+	// Decided whole, `(a | b) ^ a` gave no verdict: it is split as
+	// `((a | b) & a') | ((a' & b') & a)`, whose parts are decided alone.
+	TEST_CASE("a symmetric difference is split into the intersections of its expansion") {
+		const expr a = set_of("always o1[t]:sbf = i1[t]:sbf.");
+		const expr b = set_of("always o1[t]:sbf = 0.");
+		auto parts = program_set_intersections<node_t>(
+			expr::symmetric_difference(expr::set_union(a, b), a),
+			program_set_max_disjuncts_param);
+		REQUIRE( parts.size() == 3 );
+		for (const auto& p : parts) {
+			CHECK( p.op == expr::kind::intersection );
+			CHECK_FALSE( has_symmetric_difference_in(p) );
+		}
+	}
+
+	// control: a chain of 24 terms has 2^23 parts, past the most there
+	// are, and is decided whole
+	TEST_CASE("a long chain of ^ is not split") {
+		const expr lits[3] = {
+			set_of("always o1[t]:sbf = i1[t]:sbf."),
+			set_of("always o1[t]:sbf = 0."),
+			set_of("always o1[t]:sbf = 1.") };
+		expr chain = lits[0];
+		for (size_t i = 1; i < 24; ++i)
+			chain = expr::symmetric_difference(std::move(chain), lits[i % 3]);
+		CHECK( program_set_intersections<node_t>(chain,
+			program_set_max_disjuncts_param).empty() );
+	}
+}
+
 TEST_SUITE("program_set refusals") {
 
 	TEST_CASE("a complemented literal with a CTL* operator is refused") {
@@ -173,10 +278,15 @@ TEST_SUITE("program_set refusals") {
 		CHECK( c.selectors.size() == 1 );
 	}
 
-	TEST_CASE("a literal holding a tau constant is refused") {
-		auto r = compile_program_set<node_t>(
+	// A constant of type tau that a literal holds is a closed value, which
+	// the literal compares with a stream as a specification does: the
+	// literal is compiled with the constant kept, not refused (476496f85),
+	// and the constant's own stream o1 is no stream of the set.
+	TEST_CASE("a literal holding a tau constant is compiled, not refused") {
+		auto c = compiled_or_fail(
 			set_of("always o2[t]:tau = { always o1[t]:sbf = 1 }:tau."));
-		CHECK_FALSE( r.has_value() );
+		CHECK( c.input_free );
+		CHECK( contains(text(c.formula), "{ always o1[t]:sbf = 1 }") );
 	}
 
 	TEST_CASE("a literal reading a hidden stream is refused") {
@@ -219,9 +329,42 @@ TEST_SUITE("program_set of a term") {
 		auto x = program_set_of_term<node_t>(term_or_fail(
 			"{ always o1[t]:sbf = 1 }:tau ^ { always o1[t]:sbf = 0 }:tau"));
 		REQUIRE( x.has_value() );
-		CHECK( x.value().op == expr::kind::set_union );
+		// a node of its own, whose operands are held once
+		CHECK( x.value().op == expr::kind::symmetric_difference );
 		REQUIRE( x.value().args.size() == 2 );
-		CHECK( x.value().args[0].op == expr::kind::intersection );
+		CHECK( x.value().args[0].op == expr::kind::literal );
+		CHECK( x.value().args[1].op == expr::kind::literal );
+	}
+
+	// The reading of a long chain of terms builds no node of the tree
+	// store, whose polls would reach the limits of the command: the
+	// reading itself stops it at the limit.
+	TEST_CASE("a chain of ^ ends at the limit of the command") {
+		const char* chain =
+			"{ always o1[t]:sbf = 1 }:tau ^ { always o1[t]:sbf = 0 }:tau"
+			" ^ { always o1[t]:sbf = i1[t]:sbf }:tau"
+			" ^ { always o1[t]:sbf = i2[t]:sbf }:tau";
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			// a command whose time limit has passed
+			limits().deadline = limits_state::clock::now();
+			try { program_set_of_term<node_t>(term_or_fail(chain)); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::time );
+	}
+
+	// the control: within the limits the chain is read as before
+	TEST_CASE("a chain of ^ within the limits is read") {
+		auto r = program_set_of_term<node_t>(term_or_fail(
+			"{ always o1[t]:sbf = 1 }:tau ^ { always o1[t]:sbf = 0 }:tau"
+			" ^ { always o1[t]:sbf = i1[t]:sbf }:tau"));
+		REQUIRE( r.has_value() );
+		CHECK( r.value().op == expr::kind::symmetric_difference );
 	}
 
 	TEST_CASE("a term of another type is refused") {

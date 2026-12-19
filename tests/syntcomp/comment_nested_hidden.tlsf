@@ -1,0 +1,17 @@
+// TLSF block comments nest: the first */ closes only the inner comment,
+// so (false) is still inside the outer one, which the */ after the //
+// closes.
+INFO {
+  TITLE:       "nested comment, hidden guarantee"
+  DESCRIPTION: "a guarantee inside a nested block comment"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { r; }
+  OUTPUTS { g; }
+  GUARANTEE {
+    G g;
+    /* outer /* inner */ (false); // */
+  }
+}

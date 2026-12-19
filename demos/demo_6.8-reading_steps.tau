@@ -1,55 +1,65 @@
-# How a specification reads its steps: the implicit always and its warning,
+# How a specification reads its steps: time bound by a temporal operator,
 # the explicit and explicit_valid commands, weak reads past the end of a
 # finite trace, and fixed steps under temporal operators.
 #
 # See demos/README.md for how to run this script.
 
-# A conjunct with no future temporal operator holds at every step, as if it
-# were written under always (demo_1.1). This reading is going to change: a
-# coming release reads such a conjunct at step 0 only, as TLSF and LTL do.
-# Until then each command warns about the conjuncts it reads as always that
-# read a stream at a relative step, and writing the always keeps their
-# meaning, with no warning:
+# The time variable t of a specification must stand under a temporal
+# operator. A bare o1[t] = i1[t] is refused as too open; write the always
+# that was meant, for each conjunct, since an always over one conjunct does
+# not reach another:
 
-sat o1[t] = i1[t]
 sat always o1[t] = i1[t]
-
-# The warning names the conjunct, also beside a temporal one:
-
-sat (o2[t] = 1) && (sometimes o3[t] = 1)
+sat (always o2[t] = 1) && (sometimes o3[t] = 1)
 
 # A conjunct that reads only fixed steps, such as o4[0], has the same value
 # at every step, and gets no warning:
 
 sat o4[0] = 1 && (sometimes o3[t] = 1)
 
-# A read o5[t-1] at step 0 asks for a value before step 0, which does not
-# exist. A statement starts at its deepest lookback instead, here step 1; a
-# coming rule starts every statement at step 0 and reads such an atom as
-# false before step 1. explicit prints a specification with the start of
-# each statement written into it, so that it means the same under both
-# readings. Here the start is a shift of every offset by one step:
+# Every statement starts at step 0. A read o5[t-1] at step 0 asks for a
+# value before step 0, which does not exist. Each comparison gets one truth
+# value of its own at such a step, and a specification is accepted only
+# when no choice of these values changes its truth. Here the choice decides
+# whether the always holds at step 0, so sat refuses the specification and
+# names the read:
+
+sat always o5[t-1] = 0
+
+# A time constraint that covers the read leaves nothing to choose, and the
+# statements beside it start at step 0 too: o6 is 0 at step 0, so this is
+# unsatisfiable:
+
+sat (always ([t > 0] -> o5[t] = o5[t-1])) && (always o6[t] = 0) && o6[0] = 1
+
+# An always sometimes does not depend on finitely many steps, so a read back
+# in it needs no cover. The first statement asks o7[2] = 1 at step 1, so
+# this is unsatisfiable too:
+
+sat (always o7[t+1] = 1) && (always sometimes o8[t-2] = 0) && o7[2] = 0
+
+# Before this rule, a statement started at its deepest lookback. explicit
+# prints a specification with that start written into it, so that it starts
+# at step 0 with the meaning it had. Here the start is a shift of every
+# offset by one step:
 
 explicit always o5[t-1] = 0
 
 # Beside a time constraint the start is a guard, [t > 0], and the always
-# statements of a conjunction start together:
+# statements of a conjunction started together:
 
 explicit (always ([t != 5] -> o6[t] = 1)) && (always o7[t] = o7[t-1])
 
-# Under -> the left side is negated, and there each always statement starts
-# at its own lookback. explicit writes the starts as sat, realizable and run
-# read them:
+# Under -> the left side is negated, and there each always statement started
+# at its own lookback:
 
 explicit ((always o8[t] = 0) && (always o9[t-1] = 1)) -> (always o8[t] = 0)
 
-# valid reads a formula by the clauses of its negation, which swaps every
-# polarity, and explicit_valid writes the starts as valid reads them: the two
-# statements on the left start together at step 1. So the formula is not
-# valid, since the left side leaves o8 free at step 0:
+# valid read a formula by the clauses of its negation, which swaps every
+# polarity, and explicit_valid writes the starts as valid read them: the two
+# statements on the left started together at step 1:
 
 explicit_valid ((always o8[t] = 0) && (always o9[t-1] = 1)) -> (always o8[t] = 0)
-valid ((always o8[t] = 0) && (always o9[t-1] = 1)) -> (always o8[t] = 0)
 
 # A forward read such as i10[t+1] reads the next step (demo_1.5). Over the
 # finite traces of ltl-semantics finite (demo_6.2) the last step has no next

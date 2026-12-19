@@ -6,6 +6,11 @@ include(tau_repl_pack)
 # Each give-up branch is driven to fire with a cap of 1 on a workload that
 # needs more. Workloads verified by hand 2026-08-17.
 #
+# Every statement starts at step 0, so a search workload that reads k steps
+# back is written reading k steps ahead (o1[t+k] = o1[t]): the forward shift
+# gives the engine the same statement reading back from step k on, with no
+# time constraint added (a guard [t > k-1] would be unrolled at k steps).
+#
 
 # The fixpoint searches of the temporal normalization have no step cap: the
 # time and memory limits bound them. An always part that reads 501 steps
@@ -17,12 +22,12 @@ include(tau_repl_pack)
 # still running when a limit of a second is reached. (The lookback-501
 # query now ends in milliseconds, so it no longer shows the limit.)
 add_repl_test(limit_effect-fixpoint_search_past_500_steps
-	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"
+	"sat always o1[t+501]:bv[1] = o1[t]:bv[1]"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "exceeded|gave up|[Ee]rror|UNKNOWN|%[0-9]+: F|%[2-9]"
 	TIMEOUT 300 REQUIRES bv)
 add_repl_test(limit_effect-fixpoint_search_stops_at_the_time_limit
-	"sat always (o1[t]:bv[16] = o1[t-1]:bv[16] + {1}:bv[16] && o1[t]:bv[16] != {0}:bv[16])"
+	"sat always (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t+1]:bv[16] != {0}:bv[16])"
 	"time limit reached" NO_TRACE FAIL_REGEX "%1: [TF]|exceeded"
 	FLAGS --time-limit 1 TIMEOUT 120 REQUIRES bv)
 
@@ -41,23 +46,23 @@ add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point
 # decided well within a minute; before, its implication test between
 # unrolled iterates took minutes.
 add_repl_test(limit_effect-fixpoint_search_long_lookback_within_limit
-	"sat always o1[t]:bv[1] = o1[t-2000]:bv[1]"
+	"sat always o1[t+2000]:bv[1] = o1[t]:bv[1]"
 	"%1: T" NO_TRACE
 	FAIL_REGEX "time limit reached|exceeded|gave up|Error|%[0-9]+: F"
 	FLAGS --time-limit 60 TIMEOUT 120 REQUIRES bv)
 # The same at a lookback of 510.
 add_repl_test(limit_effect-fixpoint_search_lookback_510
-	"sat always o1[t]:bv[1] = o1[t-510]:bv[1]"
+	"sat always o1[t+510]:bv[1] = o1[t]:bv[1]"
 	"%1: T" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: F"
 	TIMEOUT 120 REQUIRES bv)
 # The iterates strengthen one value a step until no state is left (F), or
 # until the reset keeps one (T).
 add_repl_test(limit_effect-fixpoint_search_strengthens_to_F
-	"sat always (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4] && o1[t]:bv[4] != {0}:bv[4])"
+	"sat always (o1[t+1]:bv[4] = o1[t]:bv[4] + {1}:bv[4] && o1[t+1]:bv[4] != {0}:bv[4])"
 	"%1: F" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: T"
 	TIMEOUT 120 REQUIRES bv)
 add_repl_test(limit_effect-fixpoint_search_strengthens_to_a_reset
-	"sat always ((o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4] || o1[t]:bv[4] = {1}:bv[4]) && o1[t]:bv[4] != {0}:bv[4])"
+	"sat always ((o1[t+1]:bv[4] = o1[t]:bv[4] + {1}:bv[4] || o1[t+1]:bv[4] = {1}:bv[4]) && o1[t+1]:bv[4] != {0}:bv[4])"
 	"%1: T" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: F"
 	TIMEOUT 120 REQUIRES bv)
 # The flag search takes as many steps as the counter needs to reach its
@@ -66,16 +71,16 @@ add_repl_test(limit_effect-fixpoint_search_strengthens_to_a_reset
 # finds. The run forces o2 at step 5, where o1 first is 5. The target of
 # a counter by twos is never reached.
 add_repl_test(limit_effect-flag_search_counter_to_the_top
-	"sat always (o1[t]:bv[5] = o1[t-1]:bv[5] + {1}:bv[5]) && sometimes (o1[t]:bv[5] = {31}:bv[5]) && (o1[0]:bv[5] = {0}:bv[5])"
+	"sat always (o1[t+1]:bv[5] = o1[t]:bv[5] + {1}:bv[5]) && sometimes (o1[t]:bv[5] = {31}:bv[5]) && (o1[0]:bv[5] = {0}:bv[5])"
 	"%1: T" NO_TRACE
 	FAIL_REGEX "limit reached|exceeded|gave up|Error|%[0-9]+: F" TIMEOUT 120
 	REQUIRES bv)
 add_repl_test(limit_effect-flag_search_run_forces_the_first_step
-	"o1:bv[3] := out console. o2:bv[1] := out console. run 8 steps (always (o1[0]:bv[3] = 0 && o1[t]:bv[3] = o1[t-1]:bv[3] + {1}:bv[3])) && (sometimes (o1[t]:bv[3] = {5}:bv[3] && o2[t]:bv[1] = 1))"
+	"o1:bv[3] := out console. o2:bv[1] := out console. run 8 steps (always (o1[0]:bv[3] = 0 && o1[t+1]:bv[3] = o1[t]:bv[3] + {1}:bv[3])) && (sometimes (o1[t]:bv[3] = {5}:bv[3] && o2[t]:bv[1] = 1))"
 	"o1\\[5\\] := 5.*o2\\[5\\] := 1" NO_TRACE TIMEOUT 120
 	REQUIRES bv)
 add_repl_test(limit_effect-flag_search_unreachable_target
-	"sat always (o1[t]:bv[4] = o1[t-1]:bv[4] + {2}:bv[4]) && sometimes (o1[t]:bv[4] = {5}:bv[4]) && (o1[0]:bv[4] = {0}:bv[4])"
+	"sat always (o1[t+1]:bv[4] = o1[t]:bv[4] + {2}:bv[4]) && sometimes (o1[t]:bv[4] = {5}:bv[4]) && (o1[0]:bv[4] = {0}:bv[4])"
 	"%1: F" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: T"
 	TIMEOUT 120 REQUIRES bv)
 
@@ -119,106 +124,140 @@ add_repl_test(limit_effect-sometimes_reading_back_to_the_last
 	FAIL_REGEX "%[0-9]+: F" TIMEOUT 60 REQUIRES bv)
 # A literal is at most 1073741823, so the cases above stop at the parser.
 # A fixed step and a lookback of that size still reach the last time point
-# together.
+# together. The spec is refused with the time point it needs and the
+# limit; it used to add that the specification could not be decided, as
+# if a search had stopped without its result.
 add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point_in_range
-	"sat always o1[t]:bv[1] = (o1[t-1073741823]:bv[1] ^ o1[1073741823]:bv[1])"
+	"sat always o1[t+1073741823]:bv[1] = (o1[t]:bv[1] ^ o1[1073741823]:bv[1])"
 	"needs time point 2147483648, past 2147483647" NO_TRACE
-	FAIL_REGEX "%1: [TF]" TIMEOUT 60 REQUIRES bv)
+	FAIL_REGEX "%1: [TF]|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 add_repl_test(limit_effect-sometimes_reading_back_to_the_last_in_range
-	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes o1[t-1073741823]:bv[1] = 1)"
+	"sat (always o1[t+1]:bv[1] = o1[t]:bv[1]) && (sometimes (o1[t]:bv[1] = 1 && o1[t+1073741823]:bv[1] = o1[t+1073741823]:bv[1]))"
 	"needs time point [0-9]+, past 2147483647|%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%[0-9]+: F" TIMEOUT 60 REQUIRES bv)
+	FAIL_REGEX "%[0-9]+: F|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+# A forward read is a lookback from a later step: o1[t+2147483646] = o1[t]
+# reads 2147483646 steps back from step 2147483646 on, and the search after
+# that step asks 2147483648. Its literal stops at the parser, as the cases
+# above do. In range, a forward read and a lookback no longer reach the last
+# time point together: every statement starts at step 0, and a lookback
+# past 16384 steps is refused first (start_at_zero-deep_lookback_refused,
+# o1[t+1073741823] = o1[t-1073741823]).
+add_repl_test(limit_effect-forward_read_and_lookback_past_the_last_time_point
+	"sat always o1[t+2147483646]:bv[1] = o1[t]:bv[1]"
+	"needs time point 2147483648, past 2147483647|numeric literal is out of range" NO_TRACE
+	FAIL_REGEX "%1: [TF]|could not be decided|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 
-# Definition expansion: g needs one pass per nesting level forever.
-add_repl_test(limit_effect-max_def_passes_giveup
-	"g(x) := h(g(x)). h(x) := x'. normalize g(0)"
-	"definition expansion did not settle within the pass cap.*limit=1" NO_FAIL_REGEX NO_TRACE
+# Definition expansion, recurrence enumeration and rewriting have no step cap:
+# they end with their result, with an error that blames the definitions, or
+# at the time or memory limit of the command. --max-def-passes,
+# --max-enum-steps, --max-probe-steps and --max-rewrite-rounds are still
+# accepted and bound nothing.
+
+# Definition expansion: g2 needs two passes. --max-def-passes 1 used to stop
+# it after one with "did not settle within the pass cap".
+add_repl_test(limit_effect-max_def_passes_no_cap
+	"h2(x):sbf := x'. g2(x):sbf := h2(h2(x)). n g2(y:sbf)"
+	"%1: y" NO_TRACE FAIL_REGEX "pass cap|[Ee]rror"
 	FLAGS --max-def-passes 1)
 
-# Fixed-point enumeration: the recurrence converges, but not within 1 step.
-add_repl_test(limit_effect-max_enum_steps_giveup
+# Fixed-point enumeration: the recurrence settles at its second step.
+# --max-enum-steps 1 used to give up after one.
+add_repl_test(limit_effect-max_enum_steps_no_cap
 	"g[n](x) := g[n-1](x) || x = 0. g[0](x) := F. normalize g(y)"
-	"no fixed point and no loop after 1 enumeration steps" NO_FAIL_REGEX NO_TRACE
+	"%1: y = 0" NO_TRACE FAIL_REGEX "enumeration steps|[Ee]rror"
 	FLAGS --max-enum-steps 1)
 
-# The untyped saturation probe cap (--max-probe-steps) has no REPL-level
-# effect test: the REPL's call-type validation rejects every type-blocked
-# recurrence before calculate_fixed_point runs, so its exhausted-probe
-# verdict is exercised from test_integration-nso_rr_fixed_point instead.
+# A recurrence whose values come back after 16 steps is decided with no
+# option set: the call loops, so it takes its fallback 0.
+add_repl_test(limit_effect-long_recurrence_decided
+	"f[n](x:bv[4]) := f[n-1](x) + 1. f[0](x:bv[4]) := x. n f(y:bv[4]) = 0"
+	"%1: T" NO_TRACE)
+
+# One whose values change at every step for 2^16 steps runs until the time
+# limit of the command, and the answer names that limit.
+add_repl_test(limit_effect-long_recurrence_time_limit
+	"f[n](x:bv[16]) := f[n-1](x) + 1. f[0](x:bv[16]) := x. n f(y:bv[16]) = 0"
+	"time limit reached" NO_TRACE FAIL_REGEX "%1: "
+	FLAGS --time-limit 1)
 
 # spec-size-warn: any accepted update trips a 1-char threshold. The update
 # stream u takes its value from i1; the interactive run is driven on stdin
 # (-X legacy REPL, the tty-free branch), same pattern as test_repl-run_cmd.
 add_multiline_repl_test(limit_effect-specsizewarn_fires
 	"exceeds the spec-size-warn threshold 1"
-	NO_FAIL_REGEX STDIN "run u[t] = i1[t] && o1[t] = 0.\\no1[t] = 0.\\nq\\nq\\n"
+	NO_FAIL_REGEX STDIN "run always (u[t] = i1[t] && o1[t] = 0).\\nalways o1[t] = 0.\\nq\\nq\\n"
 	FLAGS --spec-size-warn 1 X_FIRST)
 
 # And the negative: without the flag (threshold 0 = off) no warning appears.
 add_multiline_repl_test(limit_effect-specsizewarn_off_by_default
 	"o1\\[0\\] := "
-	STDIN "run u[t] = i1[t] && o1[t] = 0.\\no1[t] = 0.\\nq\\nq\\n"
+	STDIN "run always (u[t] = i1[t] && o1[t] = 0).\\nalways o1[t] = 0.\\nq\\nq\\n"
 	FAIL_REGEX "spec-size-warn threshold")
 
 # LT-17: the k-ary consistency-subset walk. Four same-type output atoms with
 # a pairwise-feasible but jointly-infeasible triple {o1|o2=1, o1&o2=0, o1=o2}
-# put ">= 2" subset checks on the walk's plate; a cap of 1 must give up
-# loudly and still return the correct verdict (T -- the common commitment
-# o3=1 is dischargeable at t=0, and a fired cap skips and logs: at worst it
-# leaves an UNREALIZABLE verdict undecided, never an error). Needs a live
-# ltlsynt on PATH
-# (same as the other `sat`-on-full-LTL tests).
-add_repl_test(limit_effect-max_consistency_subsets_giveup
+# put ">= 2" subset checks on the walk's plate. The option
+# max-consistency-subsets is retired: with 1, which gave up loudly ("k-ary
+# consistency walk capped after 1 subset checks") and could leave an
+# UNREALIZABLE verdict undecided, the walk runs to its end, says nothing, and
+# the verdict is the true T (the common commitment o3=1 is dischargeable at
+# t=0). Needs a live ltlsynt on PATH (same as the other `sat`-on-full-LTL
+# tests).
+add_repl_test(limit_effect-max_consistency_subsets_has_no_effect
 	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
+	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
 	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
 
-# The cap only skips eager forbids; the per-edge oracle still refines the
-# chosen strategy afterward, so the verdict stays the true T even on the
-# spec that used to hit the capped-walk worst case.
-add_repl_test(limit_effect-max_consistency_subsets_capped_verdict_recovered
-	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	": T" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
-
-# Correctness pin: when the skipped subsets are all feasible there was no
-# forbid to miss, so the capped verdict is provably unchanged -- the warning
-# fires and the answer is still T. Two tests on the same command line: a
-# single regex bridging both markers is the pinned ctest-backtracking trap.
-add_repl_test(limit_effect-max_consistency_subsets_capped_verdict_correct
+# The same workload where every subset is feasible: nothing to forbid, and the
+# verdict is T with the option set to 1 as with any other value.
+add_repl_test(limit_effect-max_consistency_subsets_all_feasible
 	"sat ((o1[t] = o2[t]) until (o4[t] = 1)) && ((o2[t] = o3[t]) until (o4[t] = 1)) && ((o3[t] = o1[t]) until (o4[t] = 1))"
-	": T" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
-add_repl_test(limit_effect-max_consistency_subsets_capped_verdict_correct_warns
-	"sat ((o1[t] = o2[t]) until (o4[t] = 1)) && ((o2[t] = o3[t]) until (o4[t] = 1)) && ((o3[t] = o1[t]) until (o4[t] = 1))"
-	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
+	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
 	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
 
-# Under the shipped default (4096) the same workload completes silently
-# with the same verdict.
+# Under the shipped default (0) the same workload completes silently with the
+# same verdict.
 add_repl_test(limit_effect-max_consistency_subsets_default_completes
 	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
 	": T" NO_TRACE FAIL_REGEX "consistency walk capped" REQUIRES ltlsynt)
 
-# The same cap reached through the REPL `set` instead of the CLI flag.
+# The same option reached through the REPL `set` instead of the CLI flag.
 add_repl_test(limit_effect-max_consistency_subsets_via_set
 	"set max-consistency-subsets 1. sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
+	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
 	REQUIRES ltlsynt)
 
-# qlt-t3-cap: a cap of 1 on two data atoms takes the ABA-oracle path, with the
-# verdict of the encoded one.
+# qlt-t3-cap is retired: a cap of 1 on two data atoms changes nothing, and
+# the default routing decides.
 set(_qlt_liveness "(G(F(o1[t]:qlt > {0}:qlt))) && (G(F(o1[t]:qlt < {0}:qlt)))")
-add_repl_test(limit_effect-qlt_t3_cap_falls_back
-	"realizable ${_qlt_liveness}"
-	"exceed the T3-encoding cap \\(1, option qlt-t3-cap\\).*: T"
-	NO_TRACE NO_FAIL_REGEX FLAGS --qlt-t3-cap 1 REQUIRES ltlsynt qlt)
+add_repl_test(limit_effect-qlt_t3_cap_has_no_effect
+	"realizable ${_qlt_liveness}" ": T" NO_TRACE
+	FAIL_REGEX "T3-encoding cap" FLAGS --qlt-t3-cap 1 REQUIRES ltlsynt qlt)
 add_repl_test(limit_effect-qlt_t3_cap_default_encodes
 	"realizable ${_qlt_liveness}" ": T" NO_TRACE
 	FAIL_REGEX "T3-encoding cap" REQUIRES ltlsynt qlt)
 
+# A pure-qlt spec with many named constants: a time limit of a second ends
+# the decision with that answer and no verdict, and a spec of two
+# constants, as above, keeps deciding under the same limit.
+set(_qlt_many "")
+foreach(_i RANGE 0 17)
+	math(EXPR _c "${_i} * 3")
+	math(EXPR _c1 "${_c} + 1")
+	math(EXPR _c2 "${_c} + 2")
+	string(APPEND _qlt_many "${_qlt_many_sep}G(F((o1[t]:qlt > {${_c}}:qlt && o1[t]:qlt < {${_c2}}:qlt) || o1[t]:qlt = {${_c1}}:qlt))")
+	set(_qlt_many_sep " && ")
+endforeach()
+add_repl_test(limit_effect-qlt_t3_enumeration_stops_at_the_time_limit
+	"realizable ${_qlt_many}"
+	"time limit reached" NO_TRACE FAIL_REGEX ": [TF]([^a-z]|$)"
+	FLAGS --time-limit 1 TIMEOUT 120 REQUIRES ltlsynt qlt)
+add_repl_test(limit_effect-qlt_t3_enumeration_few_constants_within_limit
+	"realizable ${_qlt_liveness}" ": T" NO_TRACE
+	FAIL_REGEX "limit reached" FLAGS --time-limit 60 REQUIRES ltlsynt qlt)
+
 # lean-decide-crosscheck: the shortcut and the full normalization both decide.
-foreach(_case "T|sat o1[t] = 0" "F|sat o1[t] = 0 && o1[t] = 1")
+foreach(_case "T|sat G (o1[t] = 0)" "F|sat G (o1[t] = 0 && o1[t] = 1)")
 	string(REPLACE "|" ";" _parts "${_case}")
 	list(GET _parts 0 _verdict)
 	list(GET _parts 1 _cmd)
@@ -245,8 +284,36 @@ foreach(_case "T|sat x:bv[8] * y:bv[8] = {6}:bv[8]"
 		FLAGS --bv-blasting-max-nodes 1 --preprocessing=true REQUIRES bv)
 endforeach()
 
-# pwr-semantic: a run revised with the semantic fallback on.
+# pwr-semantic is retired: a run with it on revises as the default fast-mode
+# revision does.
 add_multiline_repl_test(limit_effect-pwr_semantic_run
 	"Updated specification.*o1\\[1\\] := 1"
 	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 2 steps (always u[t] = i1[t]) && (G (o1[t]:qlt > {0}:qlt)) && (F (o1[t]:qlt > {5}:qlt)).\\nG (o1[t]:qlt < {3}:qlt).\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
+
+# The step counter at a large time point is covered by the unit test
+# "step counter sizing" (test_ltl_aba.cpp): deciding such a spec would step
+# through 2^30 counter states. Time point 3 is the control.
+add_repl_test(limit_effect-step_counter_at_time_point_3
+	"realizable G(F(o2[t]:bv[1] = 1)) && G(o1[3]:bv[1] = 1)"
+	": T" NO_TRACE FAIL_REGEX ": F|[Ee]rror|limit reached"
+	TIMEOUT 120 REQUIRES bv)
+
+# A sometimes clause that looks 10^8 steps back, without an always part: its
+# initial run instantiates the always part (T) at 10^8 time points, and none
+# of them builds a node. The time limit must still stop the command a few
+# seconds in, not after the whole loop. Every statement starts at step 0, so
+# the read is written 10^8 steps ahead, which the engine reads 10^8 steps
+# back from step 10^8 on.
+add_repl_test(limit_effect-time_limit_across_time_points_with_no_step
+	"sat sometimes (o1[t+100000000] = 1 && o1[t] = 0)"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 30
+	FLAGS --time-limit 2)
+
+# The control: the same clause looking 3 steps back is decided well within
+# the time limit.
+add_repl_test(limit_effect-time_limit_short_lookback_decided
+	"sat sometimes (o1[t+3] = 1 && o1[t] = 0)"
+	": T" NO_TRACE FAIL_REGEX ": F|limit reached"
+	FLAGS --time-limit 30)

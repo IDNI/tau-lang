@@ -11,6 +11,7 @@
 
 #include "test_init.h"
 #include "boolean_algebras/qint/qint.h"
+#include "global_limits.h"
 
 using idni::tau_lang::qint;
 using idni::tau_lang::qint_splitter;
@@ -856,6 +857,66 @@ TEST_CASE("bare numbers other than 0 and 1 are rejected") {
 		INFO(src);
 		CHECK_FALSE(parse_q(src).has_value());
 	}
+}
+
+// A union literal of n pieces [2i, 2i+1), in the order given by `reversed`.
+static std::string long_union(size_t n, bool reversed = false) {
+	std::string src;
+	for (size_t k = 0; k < n; ++k) {
+		size_t i = reversed ? n - 1 - k : k;
+		if (k) src += " | ";
+		src += "[" + std::to_string(2 * i) + ", "
+			+ std::to_string(2 * i + 1) + ")";
+	}
+	return src;
+}
+
+// Control: a long union literal reads to the union of its pieces, in any
+// order, with touching pieces merged.
+TEST_CASE("a long union literal reads to the union of its pieces") {
+	const size_t n = 3000;
+	for (bool reversed : { false, true }) {
+		auto q = parse_q(long_union(n, reversed));
+		REQUIRE(q.has_value());
+		CHECK(q->intervals.size() == n);
+		CHECK(piece(*q, 0) == std::make_pair(qint_rational(0),
+			qint_rational(1)));
+		CHECK(piece(*q, n - 1) == std::make_pair(
+			qint_rational(2 * (long long) (n - 1)),
+			qint_rational(2 * (long long) (n - 1) + 1)));
+	}
+	auto q = parse_q("[0, 1) | [1, 2) | [5, 6) | [1, 3) | top");
+	REQUIRE(q.has_value());
+	CHECK(q->is_full());
+	q = parse_q("[0, 1) | [1, 2) | [5, 6) | [1, 3) | [3, 4)");
+	REQUIRE(q.has_value());
+	CHECK(q->intervals.size() == 2);
+	CHECK(piece(*q, 0) == std::make_pair(qint_rational(0),
+		qint_rational(4)));
+	CHECK_FALSE(parse_q("[0, 1) | [3, 3)").has_value());
+}
+
+// Evaluating a long union polls the limits of the command: with the time
+// limit already reached, the evaluation stops with limit_reached instead of
+// running to its end.
+TEST_CASE("a long union literal polls the limits while it is read") {
+	using namespace idni::tau_lang;
+	const std::string src = long_union(3 * limits_poll_period / 2);
+	auto parsed = qint_parser::instance().parse(src.c_str(), src.size());
+	REQUIRE(parsed.found);
+	auto t = qint_parser::tree::traverser(parsed.get_shaped_tree2())
+		| qint_parser::qint;
+	REQUIRE(t.has_value());
+	// the control: outside a command nothing is checked
+	REQUIRE(qint_eval_parse_tree(t).has_value());
+	limit_kind reached = limit_kind::none;
+	{
+		limits_scope command(limits_state::clock::now()
+			- std::chrono::seconds(1));
+		try { (void) qint_eval_parse_tree(t); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	CHECK(reached == limit_kind::time);
 }
 
 } // TEST_SUITE qint — parse tree evaluation

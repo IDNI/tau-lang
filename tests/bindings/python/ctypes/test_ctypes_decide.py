@@ -16,7 +16,7 @@ UNTIL_INPUT = "(o1[t] = 1) until (i1[t] = 1)."
 
 def test_verdicts():
 	assert tau.decide("always o2[t] = i2[t].") == tau.Verdict.REALIZABLE
-	assert tau.decide("always o3[t] = 1 && o3[t] = 0.") \
+	assert tau.decide("always (o3[t] = 1 && o3[t] = 0).") \
 		== tau.Verdict.UNREALIZABLE
 	assert tau.decide(UNTIL_INPUT) == tau.Verdict.UNREALIZABLE, \
 		tau.last_error()
@@ -47,10 +47,10 @@ def test_synthesize_refuses_unrealizable():
 def test_synthesize_agrees_with_decide():
 	# synthesize decides realizability through the interpreter alone
 	for spec in ("always o6[t] = i6[t].", UNTIL_INPUT,
-			"always o3[t] = 1 && o3[t] = 0.",
+			"always (o3[t] = 1 && o3[t] = 0).",
 			"f(x) := x'. always o4[t] = f(o4[t]).",
-			"always o7[t] != o7[t-1].",
-			"o8[0] = 1 && always o8[t] = o8[t-1].",
+			"always ([t > 0] -> o7[t] != o7[t-1]).",
+			"o8[0] = 1 && always ([t > 0] -> o8[t] = o8[t-1]).",
 			"G (o9[t] = i9[t+1]).", "sometimes i1[t] = 1.",
 			"always (i2[t] = 0 -> o2[t] = 1) && always (i2[t] = 0 -> o2[t] = 0).",
 			"not a spec (("):

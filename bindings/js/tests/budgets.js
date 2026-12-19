@@ -7,10 +7,9 @@
 // The names are the names of the api setters.
 //
 // Every count setter has a getter that reads back the value in force, and a
-// budget is also observed through what it changes: the tree-node budget
-// refuses a call, and the constant size budget stops a run. The constant size
-// budget's workload is the one of
-// test_repl-run_cmd-value_past_constant_size_budget.
+// budget is also observed through what it changes. The tree store has no
+// budget of its own: it counts under the memory limit. No option bounds the size of the values a run builds: a
+// run whose values grow with every step takes its steps.
 //
 // Needs no native binary. Without TAU_WASM_JS it loads the tau.js of the
 // package it is copied into (<package>/tests), as `npm test` runs it.
@@ -35,15 +34,13 @@ const COUNT_SETTERS = {
 	set_time_limit: 0, set_memory_limit: 0,
 	set_block_max_splits: 0, set_block_max_rounds: 0, set_cqe_max_clauses: 0,
 	set_lgrs_max_vars: 8, set_block_squeeze_cap: 0, set_max_def_passes: 0,
-	set_max_enum_steps: 0, set_max_probe_steps: 10000,
+	set_max_enum_steps: 0, set_max_probe_steps: 0,
 	set_max_rewrite_rounds: 0,
-	set_max_simplify_rounds: 0, set_gc_min_size: 256, set_tref_budget: 0,
-	set_tref_budget_soft_percent: 75, set_spec_size_warn: 0,
-	set_max_revision_alts: 0, set_revision_history_steps: 32,
-	set_max_consistency_subsets: 4096,
-	set_cache_bound: 4096, set_max_cover_products: 256,
-	set_max_constant_size: 0,
-	set_ltl_max_refinement_rounds: 64, set_bf_dependence_max_nodes: 65536,
+	set_max_simplify_rounds: 0, set_gc_min_size: 256, set_spec_size_warn: 0,
+	set_revision_history_steps: 32,
+	set_max_consistency_subsets: 0,
+	set_cache_bound: 4096, set_max_cover_products: 0,
+	set_ltl_max_refinement_rounds: 0, set_bf_dependence_max_nodes: 65536,
 	set_log_max_nodes: 10000,
 	set_ba_decision_pins: 4096,
 };
@@ -58,14 +55,13 @@ const FLAG_SETTERS = {
 // played on ltlsynt's game. This build has no process model, so ltlsynt
 // never runs and these are not bound.
 const NOT_BOUND = [
-	'set_ltl_algorithm', 'set_ltl_hoa_max_states',
-	'set_ltl_ctl_star_tableau_max_states', 'set_ltl_data_fixpoint_rounds',
+	'set_ltl_algorithm',
+	'set_ltl_ctl_star_tableau_max_states',
 	'set_ltl_self_check_steps', 'set_ltl_strategy_max_states',
 	'set_ltl_fixed_step_split_max_bits', 'set_ltl_max_game_aps',
 	'set_ltl_compositional', 'set_ltl_minimize_strategy',
 	'set_ltl_verify_strategy',
-	'set_ltl_guard_max_cubes', 'set_ltl_window_max_paths',
-	'set_program_set_max_disjuncts',
+	'set_ltl_window_max_paths', 'set_program_set_max_disjuncts',
 	'set_ltl_max_observations', 'set_ltl_mealy_max_states',
 	'set_ltl_mealy_max_edges',
 	'set_compile_max_table_edges', 'set_compile_build_timeout',
@@ -118,6 +114,15 @@ function runEverySetter(tau) {
 		check(tau['get' + name.slice(3)] === undefined,
 			`get${name.slice(3)} is not bound (no ltlsynt)`);
 	}
+	// ltl-guard-max-cubes is gone (a HOA label is read into all its cubes):
+	// no setter or getter, and no option of the name.
+	check(tau.set_ltl_guard_max_cubes === undefined
+		&& tau.get_ltl_guard_max_cubes === undefined,
+		'set_ltl_guard_max_cubes and get_ltl_guard_max_cubes are not bound');
+	check(!tau.option_names().includes('ltl-guard-max-cubes')
+		&& tau.set_option('ltl-guard-max-cubes', '3') === null
+		&& tau.get_option('ltl-guard-max-cubes') === null,
+		'ltl-guard-max-cubes is no option');
 	// ltl-qe-max-vars is gone: no setter or getter, and no option of the name.
 	check(tau.set_ltl_qe_max_vars === undefined
 		&& tau.get_ltl_qe_max_vars === undefined,
@@ -126,35 +131,40 @@ function runEverySetter(tau) {
 		&& tau.set_option('ltl-qe-max-vars', '3') === null
 		&& tau.get_option('ltl-qe-max-vars') === null,
 		'ltl-qe-max-vars is no option');
+	// ltl-data-fixpoint-rounds is gone: a data fixpoint has no round cap.
+	check(!tau.option_names().includes('ltl-data-fixpoint-rounds')
+		&& tau.set_option('ltl-data-fixpoint-rounds', '3') === null
+		&& tau.get_option('ltl-data-fixpoint-rounds') === null,
+		'ltl-data-fixpoint-rounds is no option');
 }
 
+// The tree store counts under the memory limit and has no budget of its
+// own: tref-budget and tref-budget-soft are gone, with their setters.
 function runTrefBudget(tau) {
 	const live = tau.tref_count();
 	check(typeof live === 'number' && live > 0, `tref_count() -> ${live}`);
-	tau.set_tref_budget(1);
-	const refused = tau.sat('x = 0');
-	const why = tau.get_last_error();
-	const noInterpreter = tau.interpreter_create('o[t] = i[t].');
-	tau.set_tref_budget(0);
-	check(refused === null && why.includes('memory budget exhausted'),
-		`set_tref_budget(1) refuses sat: ${JSON.stringify(why)}`);
-	check(noInterpreter === 0, 'set_tref_budget(1) refuses interpreter_create');
-	check(tau.sat('x = 0') === true, 'set_tref_budget(0) lifts the refusal');
+	for (const name of ['set_tref_budget', 'get_tref_budget',
+		'set_tref_budget_soft_percent', 'get_tref_budget_soft_percent'])
+		check(typeof tau[name] === 'undefined', `${name} is not bound`);
+	const names = tau.option_names();
+	for (const option of ['tref-budget', 'tref-budget-soft'])
+		check(!names.includes(option)
+			&& tau.set_option(option, '1') === null
+			&& tau.get_option(option) === null,
+			`${option} is no option`);
+	check(tau.sat('x = 0') === true, 'sat answers with no node budget');
 }
 
 // set_colors decides whether a diagnostic carries ANSI escapes.
 function runColors(tau) {
 	const refusal = (colors) => {
 		tau.set_colors(colors);
-		tau.set_tref_budget(1);
-		tau.sat('x = 0');
-		const why = tau.get_last_error();
-		tau.set_tref_budget(0);
-		return why;
+		tau.set_option('nope-nothing', 'x');
+		return tau.get_last_error();
 	};
 	const plain = refusal(false);
 	const colored = refusal(true);
-	check(plain.includes('memory budget exhausted') && !plain.includes('\u001b'),
+	check(plain.includes('nope-nothing') && !plain.includes('\u001b'),
 		'set_colors(false) leaves the diagnostic plain: '
 			+ JSON.stringify(plain));
 	check(colored.includes('\u001b'),
@@ -175,7 +185,7 @@ function runSeverity(tau) {
 }
 
 function runFixpointSteps(tau) {
-	const spec = 'always o1[t] = o1[t-2]';
+	const spec = 'always ([t > 1] -> o1[t] = o1[t-2])';
 	// The fixpoint search has no step cap of its own: no option names one,
 	// and the search decides the specification.
 	const names = tau.option_names();
@@ -188,8 +198,8 @@ function runFixpointSteps(tau) {
 // Steps the run whose values grow with every step until a step fails;
 // returns that step's diagnostic, or null when every step ran.
 function growingRun(tau, steps) {
-	const h = tau.interpreter_create('always (o1[t] != o1[t-1] && '
-		+ 'o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t]).');
+	const h = tau.interpreter_create('always (([t > 0] -> o1[t] != o1[t-1])'
+		+ ' && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t]).');
 	if (h === 0) return 'interpreter_create: ' + tau.get_last_error();
 	try {
 		for (let k = 0; k < steps; k++)
@@ -199,26 +209,18 @@ function growingRun(tau, steps) {
 	} finally { tau.interpreter_free(h); }
 }
 
-function runMaxConstantSize(tau) {
-	check(tau.get_max_constant_size() === 0,
-		`get_max_constant_size() -> ${tau.get_max_constant_size()} `
-			+ '(default 0, unlimited)');
-	tau.set_max_constant_size(300);
-	check(tau.get_max_constant_size() === 300,
-		'get_max_constant_size() reads 300 after set_max_constant_size(300)');
-	tau.set_max_constant_size(0);
-	check(tau.get_max_constant_size() === 0,
-		'get_max_constant_size() reads 0 (unlimited) after '
-			+ 'set_max_constant_size(0)');
-	tau.set_max_constant_size(1);
-	const capped = growingRun(tau, 3);
-	tau.set_max_constant_size(0);
-	check(capped !== null && capped.includes('constant size budget'),
-		'set_max_constant_size(1) stops the growing run at the budget');
-	check(growingRun(tau, 3) === null,
-		'set_max_constant_size(0) runs three steps');
-	check(tau.get_max_constant_size() === 0,
-		'get_max_constant_size() restored');
+// No option caps the size of the values a run builds, nor the revision
+// alternatives it keeps: only the time and memory limits bound a run, and
+// the growing run takes its three steps.
+function runNoSizeCaps(tau) {
+	for (const name of ['set_max_constant_size', 'set_max_revision_alts',
+		'set_ltl_hoa_max_states'])
+		check(typeof tau[name] === 'undefined', `${name} is not bound`);
+	const names = tau.option_names();
+	for (const option of ['max-constant-size', 'max-revision-alts',
+		'ltl-hoa-max-states'])
+		check(!names.includes(option), `option_names() has no ${option}`);
+	check(growingRun(tau, 3) === null, 'the growing run takes three steps');
 }
 
 function runOptions(tau) {
@@ -268,7 +270,7 @@ tauModule().then((tau) => {
 		runColors(tau);
 		runSeverity(tau);
 		runFixpointSteps(tau);
-		runMaxConstantSize(tau);
+		runNoSizeCaps(tau);
 		runOptions(tau);
 	} catch (e) {
 		console.error('EXCEPTION: ' + e.stack);

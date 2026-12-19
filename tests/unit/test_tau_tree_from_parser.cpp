@@ -3,6 +3,13 @@
 #include "test_init.h"
 #include "test_bool_only_helpers.h"
 
+#include <functional>
+// threads with a stack of a chosen size, for the depth limit that follows it
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include <pthread.h>
+#define TAU_TEST_STACK_OF_THREAD
+#endif
+
 // The following test suites represent correct sentences of a tau nso_rr or
 // library and as such must be parsed correctly and satisfy the structural checks
 // we perform on the parsed nso_rr (as the rest of the code assumes such structure).
@@ -563,3 +570,104 @@ TEST_SUITE("tree::get from a stream, a file and a parse result") {
 		CHECK( has_main(r2.value()) );
 	}
 }
+
+#ifdef TAU_TEST_STACK_OF_THREAD
+// Runs f on a thread whose stack has `bytes` and waits for it; false when the
+// thread could not be made.
+static bool run_on_stack_of(size_t bytes, std::function<void()> f) {
+	pthread_attr_t attr;
+	if (pthread_attr_init(&attr) != 0) return false;
+	pthread_t t{};
+	const bool started = pthread_attr_setstacksize(&attr, bytes) == 0
+		&& pthread_create(&t, &attr, [](void* p) -> void* {
+			(*static_cast<std::function<void()>*>(p))();
+			return nullptr;
+		}, &f) == 0;
+	pthread_attr_destroy(&attr);
+	if (started) pthread_join(t, nullptr);
+	return started;
+}
+
+// The text of the errors of r, one per line.
+static std::string error_text(const idni::tau_lang::result<tref>& r) {
+	std::string out;
+	const auto& rep = r.report();
+	for (size_t k = 0; k < rep.nodes().size(); ++k)
+		if (is_error(rep.nodes()[k].tag))
+			out += rep.format_message(k) + "\n";
+	return out;
+}
+
+// The parser shapes a parse tree with a stack frame per level, so a tree
+// deeper than the stack of the reading thread holds is refused before it is
+// shaped. The limit was a fixed 10000 levels, sized for a stack of 8 MiB,
+// which refused input that the CLI's stack of 1 GiB reads. It now follows
+// the stack the reading thread has left, and never falls below 10000.
+TEST_SUITE("the depth limit of a parse tree follows the stack") {
+
+	// 3000 nested negations: a tree of more than 12000 levels, which a
+	// stack of 8 MiB still parses before the check (the extraction of the
+	// tree from the forest recurses too)
+	static std::string nested_negations(size_t n) {
+		std::string s;
+		for (size_t i = 0; i < n; ++i) s += "!(";
+		s += "x = 0";
+		s += std::string(n, ')');
+		return s + ".";
+	}
+
+	TEST_CASE("a small stack keeps the limit of 10000 levels") {
+		size_t limit = 0;
+		REQUIRE( run_on_stack_of(size_t{ 1 } << 20,
+			[&] { limit = parse_tree_max_depth(); }) );
+		CHECK( limit == parse_tree_min_max_depth );
+	}
+
+	TEST_CASE("a large stack raises the limit") {
+		size_t limit = 0;
+		REQUIRE( run_on_stack_of(size_t{ 256 } << 20,
+			[&] { limit = parse_tree_max_depth(); }) );
+		// half of 256 MiB at 400 bytes a level is 335544 levels
+		CHECK( limit > 300000 );
+		CHECK( limit <= parse_tree_max_depth_cap );
+	}
+
+	TEST_CASE("a tree deeper than a stack of 8 MiB holds is refused with "
+		"the limit of that thread")
+	{
+		const std::string src = nested_negations(3000);
+		bool read = true;
+		std::string errors;
+		REQUIRE( run_on_stack_of(size_t{ 8 } << 20, [&] {
+			auto r = tau::get(src, tau::get_options{});
+			read = r.has_value();
+			errors = error_text(r);
+		}) );
+		CHECK( !read );
+		CHECK( errors.find("too deep to be read") != std::string::npos );
+		// the message names the limit the thread had: at least 10000,
+		// and below the depth of the tree
+		const std::string lead = "has more than ";
+		const size_t at = errors.find(lead);
+		REQUIRE( at != std::string::npos );
+		const size_t named = std::stoul(errors.substr(at + lead.size()));
+		CHECK( named >= parse_tree_min_max_depth );
+		CHECK( named < 12000 );
+	}
+
+	// control: on a stack of 256 MiB the same tree is read, where the fixed
+	// limit refused it
+	TEST_CASE("the same tree is read on a stack of 256 MiB") {
+		const std::string src = nested_negations(3000);
+		bool read = false;
+		std::string errors;
+		REQUIRE( run_on_stack_of(size_t{ 256 } << 20, [&] {
+			auto r = tau::get(src, tau::get_options{});
+			read = r.has_value();
+			errors = error_text(r);
+		}) );
+		CHECK( read );
+		CHECK( errors.find("too deep to be read") == std::string::npos );
+	}
+}
+#endif

@@ -26,10 +26,12 @@ struct gate {
 	size_t a, b;
 };
 
-// The effective caps: the option values, the atom cap clamped to
-// hard_atom_cap.
+// The effective caps: the option values, the atom cap 0 (the option's
+// "default") or above hard_atom_cap reading hard_atom_cap.
 inline size_t clause_cap() { return bv_defelim_max_clauses; }
 inline size_t atom_cap() {
+	// 0 would stop every elimination at once; the option documents 0 = 30.
+	if (bv_defelim_max_atoms == 0) return hard_atom_cap;
 	return std::min<size_t>(bv_defelim_max_atoms, hard_atom_cap);
 }
 inline size_t subset_cap() { return bv_defelim_max_subset; }
@@ -70,6 +72,42 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	};
 	auto lhs = [](tref n) { return tau::get(n)[0].first(); };
 	auto rhs = [](tref n) { return tau::get(n)[0].second(); };
+	// Whether the subtree n holds the subtree x (contains(n, x)), with the
+	// answer kept for every subtree of n the search visits. The scopes of a
+	// block nest and their conjuncts are subtrees of them, and each binder
+	// asks of each of them every round: a search from scratch each time
+	// walked the inner scopes again for every scope around them, and a run
+	// of 21 steps of a bv[1] alternation spent minutes here. A tree is never
+	// changed, so an answer stays true for the whole elimination.
+	std::unordered_map<tref, std::unordered_map<tref, bool>> holds_memo;
+	auto holds = [&holds_memo](tref n, tref x) -> bool {
+		auto& memo = holds_memo[x];
+		if (auto it = memo.find(n); it != memo.end()) return it->second;
+		// post order: a node's answer once each of its children has one
+		std::vector<std::pair<tref, bool>> stack{ { n, false } };
+		while (!stack.empty()) {
+			poll_limits();
+			const auto [m, expanded] = stack.back();
+			if (memo.contains(m)) { stack.pop_back(); continue; }
+			if (tau::subtree_equals(m, x)) {
+				memo.emplace(m, true);
+				stack.pop_back();
+				continue;
+			}
+			if (!expanded) {
+				stack.back().second = true;
+				for (tref c : tau::get(m).children())
+					if (!memo.contains(c)) stack.push_back({ c, false });
+				continue;
+			}
+			bool found = false;
+			for (tref c : tau::get(m).children())
+				if (memo.at(c)) { found = true; break; }
+			memo.emplace(m, found);
+			stack.pop_back();
+		}
+		return memo.at(n);
+	};
 	std::function<void(tref, std::vector<tref>&)> conjuncts =
 		[&](tref s, std::vector<tref>& out) {
 			poll_limits();
@@ -90,8 +128,36 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	auto and_of = [&](const std::vector<tref>& cs) -> tref {
 		return cs.size() == 1 ? cs[0] : tau::build_wff_and(cs);
 	};
-	// `d` is `var = w` or `w = var` with w free of var: w as a term and as
-	// the bf node holding it.
+	// The value of `var` when the term `b` -- a bf holding var once, as an
+	// operand of a chain of `+` and `-` -- equals the term `s`, as a bf; null
+	// when var sits anywhere else in b (under a product, a shift, a cast,
+	// twice) or when s or an operand off the path mentions it. The path
+	// carries var with coefficient +1 or -1, a unit of Z/2^w, so every step
+	// is invertible: `l + x = s` gives `x = s - l`, `x - r = s` gives
+	// `x = s + r`, `l - x = s` gives `x = l - s`. The caller knows that b
+	// contains var, so the operand off the path is the only one searched.
+	std::function<tref(tref, tref, tref)> solve_unit_sum =
+		[&](tref var, tref b, tref s) -> tref {
+			poll_limits();
+			const tau& t = tau::get(b);
+			if (!t.is(tau::bf)) return nullptr;
+			const tau& op = t[0];
+			if (op == tau::get(var)) return s;
+			if (op.is(tau::bf_parenthesis))
+				return solve_unit_sum(var, op[0].get(), s);
+			if (!op.is(tau::bf_add) && !op.is(tau::bf_sub)) return nullptr;
+			const bool add = op.is(tau::bf_add);
+			tref l = op[0].get(), r = op[1].get();
+			if (!holds(r, var))
+				return solve_unit_sum(var, l, add
+					? tau::build_bf_sub(s, r) : tau::build_bf_add(s, r));
+			if (holds(l, var)) return nullptr;
+			return solve_unit_sum(var, r, add
+				? tau::build_bf_sub(s, l) : tau::build_bf_sub(l, s));
+		};
+	// `d` is `var = w` or `w = var` with w free of var, or an equation that
+	// holds var once as a +-1 summand (`t1 + var + t2 = s`, solved to
+	// `var = s - t1 - t2`): w as a term and as the bf node holding it.
 	auto is_eq_of = [&](tref d, tref var, tref& t_out, tref& bf_out) -> bool {
 		const tau& td = tau::get(d);
 		if (!(td.is(tau::wff) && td.child_is(tau::bf_eq))) return false;
@@ -99,10 +165,23 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		tref l = atom[0][0].get(), r = atom[1][0].get();
 		const bool lv = tau::get(l) == tau::get(var);
 		const bool rv = tau::get(r) == tau::get(var);
-		if (lv == rv) return false;
-		tref w = lv ? r : l;
-		if (contains<node>(w, var)) return false;
-		t_out = w; bf_out = lv ? atom[1].get() : atom[0].get();
+		if (lv && rv) return false;
+		if (lv != rv) {
+			tref w = lv ? r : l;
+			if (holds(w, var)) return false;
+			t_out = w; bf_out = lv ? atom[1].get() : atom[0].get();
+			return true;
+		}
+		// Exact arithmetic (bv_widening) is no ring: x + y = s there does
+		// not say x = s - y once the sum has grown past the type.
+		if (bv_widening) return false;
+		const bool lc = holds(atom[0].get(), var);
+		const bool rc = holds(atom[1].get(), var);
+		if (lc == rc) return false;
+		tref v = lc ? solve_unit_sum(var, atom[0].get(), atom[1].get())
+			: solve_unit_sum(var, atom[1].get(), atom[0].get());
+		if (!v) return false;
+		t_out = tau::get(v)[0].get(); bf_out = v;
 		return true;
 	};
 	// Canonical spelling of a guard for the propositional checks. `a <= b`
@@ -135,7 +214,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 			if (out.size() > clause_cap()) return false;
 			std::vector<tref> ds; disjuncts(c, ds);
 			for (size_t i = 0; i < ds.size(); ++i) {
-				if (is_wff_of(ds[i], tau::wff_and) && contains<node>(ds[i], var)) {
+				if (is_wff_of(ds[i], tau::wff_and) && holds(ds[i], var)) {
 					std::vector<tref> parts; conjuncts(ds[i], parts);
 					for (tref p : parts) {
 						std::vector<tref> rebuilt(ds.begin(), ds.end());
@@ -154,7 +233,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	auto classify = [&](tref var, const std::vector<tref>& ds, dclause& dc) -> bool {
 		int eqpos = -1; tref w = nullptr, wbf = nullptr;
 		for (size_t i = 0; i < ds.size(); ++i) {
-			if (!contains<node>(ds[i], var)) continue;
+			if (!holds(ds[i], var)) continue;
 			tref w2 = nullptr, w2bf = nullptr;
 			if (eqpos >= 0 || !is_eq_of(ds[i], var, w2, w2bf)) return false;
 			eqpos = static_cast<int>(i); w = w2; wbf = w2bf;
@@ -307,7 +386,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		std::vector<tref> cs; conjuncts(b.scope, cs);
 		def cand{ b.scope, {}, {}, {} };
 		for (tref c : cs) {
-			if (!contains<node>(c, var)) continue;
+			if (!holds(c, var)) continue;
 			std::vector<std::vector<tref>> flat;
 			if (!flatten(var, c, flat)) { cand.readers.push_back(c); continue; }
 			std::vector<dclause> cdefs; std::vector<tref> creaders;
@@ -382,7 +461,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	{
 		for (size_t j = at; j < chain[at].end; ) {
 			poll_limits();
-			if (!contains<node>(chain[j].scope, var)) {
+			if (!holds(chain[j].scope, var)) {
 				j = chain[j].end;
 				continue;
 			}
@@ -423,7 +502,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 					if (!all_in) continue;
 					def d = it->second; d.scope = s.scope; d.readers.clear();
 					for (tref c : cs) {
-						if (!contains<node>(c, b.var)) continue;
+						if (!holds(c, b.var)) continue;
 						bool consumed = false;
 						for (tref k : d.consumed) if (k == c) { consumed = true; break; }
 						if (!consumed) { d.readers.push_back(c); continue; }
@@ -469,9 +548,19 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 			bool used = false;
 			for (size_t j = 0; j < defs.size() && !used; ++j) {
 				if (j == i) continue;
+				// A definition made of clauses the eliminated one
+				// consumes goes with them: the same equation solved
+				// for each of its variables (`x + y = s` for x and for
+				// y) mentions the other one in every solution, and
+				// would otherwise block every variable of the sum.
+				const auto& ci = defs[i].second.consumed;
+				const auto& cj = defs[j].second.consumed;
+				if (!cj.empty() && std::ranges::all_of(cj, [&](tref c) {
+					return std::ranges::find(ci, c) != ci.end(); }))
+					continue;
 				for (const dclause& dc : defs[j].second.defs)
-					if ((dc.D && contains<node>(dc.D, defs[i].first.var))
-						|| contains<node>(dc.c, defs[i].first.var)) { used = true; break; }
+					if ((dc.D && holds(dc.D, defs[i].first.var))
+						|| holds(dc.c, defs[i].first.var)) { used = true; break; }
 			}
 			if (!used) pick = static_cast<int>(i);
 		}
@@ -489,7 +578,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 				<< LOG_FM(bx.var);
 			skip.insert(bx.bnode);
 		};
-		if (!(d.scope == bx.scope || contains<node>(bx.scope, d.scope))) {
+		if (!(d.scope == bx.scope || holds(bx.scope, d.scope))) {
 			decline("the definition sits outside the variable's scope");
 			continue;
 		}
@@ -497,7 +586,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 			// x must occur only inside the inner scope holding its definition.
 			tref outside = along(bx.scope, [&](tref b) -> tref {
 				return rhs(b) == d.scope ? tau::build_wff_ex(lhs(b), tau::_T(), false) : b; });
-			if (contains<node>(outside, bx.var)) {
+			if (holds(outside, bx.var)) {
 				decline("the variable occurs outside the scope of its definition");
 				continue;
 			}
@@ -528,7 +617,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		// rest: the conjuncts of the scope free of x; psi: the readers
 		std::vector<tref> cs; conjuncts(d.scope, cs);
 		std::vector<tref> rest;
-		for (tref c : cs) if (!contains<node>(c, bx.var)) rest.push_back(c);
+		for (tref c : cs) if (!holds(c, bx.var)) rest.push_back(c);
 		const std::vector<tref>& psi = d.readers;
 		auto subst = [&](tref body, tref w) -> tref {
 			tref var = bx.var;
@@ -538,7 +627,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 						return false;
 				return true;
 			};
-			return contains<node>(body, var)
+			return holds(body, var)
 				? tau::reget(rewriter::replace_if<node>(body, var, w, query)) : body;
 		};
 		// Exclusive cells: two clauses never force x to different values at

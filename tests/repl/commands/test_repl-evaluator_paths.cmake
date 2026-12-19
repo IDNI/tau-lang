@@ -22,7 +22,7 @@ add_repl_test(evaluator_paths-run_without_benchmarks
 # With the benchmarks off the warning of a step still prints.
 add_multiline_repl_test(evaluator_paths-run_without_benchmarks_warns
 	"Warning.*the update stream u solved to 0"
-	STDIN "disable benchmarks\\nrun u[t] = i1[t] && o1[t] = 0.\\no1[t] = 1 && o1[t] = 0.\\n"
+	STDIN "disable benchmarks\\nrun G(u[t] = i1[t] && o1[t] = 0).\\no1[t] = 1 && o1[t] = 0.\\n"
 	FAIL_REGEX "Error|read_step_inputs")
 
 # The running specification that the interpreter writes into `this` is not an
@@ -38,10 +38,23 @@ add_multiline_repl_test(evaluator_paths-run_dropped_update_names_its_input_besid
 	STDIN "disable benchmarks\\nrun 2 steps always (u[t] = i1[t] && o1[t]:tau = this[t]:tau).\\no2[t] = 0 && o2[t] = 1.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|input stream this")
 
-# A run waiting for its first input holds no binding yet.
-add_repl_test(evaluator_paths-memory_before_the_first_step
-	"run o1[t] = i1[t]. memory"
-	"memory: \\{\\}\n0 bindings")
+add_multiline_repl_test(evaluator_paths-run_dropped_updates_name_all_rule_inputs
+	"on input stream i2 but the update stream u solved to 0.*on input stream i9 but the update stream u solved to 0"
+	STDIN "disable benchmarks\\nrun 1 steps always (u[t]:tau = 0 && o1[t]:tau = i9[t]:tau && o2[t]:tau = i2[t]:tau && o3[t]:tau = this[t]:tau).\\no4[t] = 1.\\no5[t] = 0.\\nq\\n"
+	FAIL_REGEX "Error|input stream this|on input stream i9 but.*on input stream i2 but")
+
+# A rule that becomes false at the chosen constants has its own warning.
+add_multiline_repl_test(evaluator_paths-run_dropped_update_beside_false_rule
+	"it is false at the values the run has chosen for its uninterpreted constants.*on input stream i2 but the update stream u solved to 0"
+	STDIN "disable benchmarks\\nrun 1 steps always (u[t]:tau = 0 && o1[t]:sbf = <:c> && o2[t]:tau = i1[t]:tau && o3[t]:tau = i2[t]:tau).\\nG(o4[t]:sbf = <:c> && <:c>:sbf != 0).\\nG(o5[t]:sbf = 1).\\nq\\n"
+	FAIL_REGEX "Error|on input stream i1 but")
+
+# A run waiting for its first input holds no binding yet. The command
+# after it is on the same REPL line: -e ends a run that waits for a console
+# value before its next command.
+add_multiline_repl_test(evaluator_paths-memory_before_the_first_step
+	"memory: \\{\\}\n0 bindings"
+	STDIN "run always o1[t] = i1[t]. memory\\nq\\nq\\n")
 
 # enable, disable and toggle name an option the repository does not know.
 foreach(_cmd enable disable toggle)
@@ -65,12 +78,21 @@ add_repl_test(evaluator_paths-set_error_points_at_the_terminator
 	"set pwr-semantic on;" "Unexpected ';' at 1:20" NO_FAIL_REGEX)
 add_repl_test(evaluator_paths-set_phi_option_error_points_at_the_terminator
 	"set phi-delta-crosscheck on;" "Unexpected ';' at 1:28" NO_FAIL_REGEX)
+# phi-delta-crosscheck is retired: --help says it has no effect and no longer
+# promises a comparison against the closed form of Phi_Delta.
+add_raw_repl_test(evaluator_paths-phi_delta_crosscheck_help_says_no_effect
+	"${TAU_RUN} --help | grep -E 'phi-delta-crosscheck'" "no effect"
+	FAIL_REGEX "compare the closed form")
+# A control: an option that still does something keeps its description.
+add_raw_repl_test(evaluator_paths-ltl_witness_help_keeps_description
+	"${TAU_RUN} --help | grep -E 'ltl-witness'" "winning strategy"
+	FAIL_REGEX "no effect")
 add_repl_test(evaluator_paths-set_many_dash_option_error_points_at_the_terminator
 	"set ltl-fixed-step-split-max-bits 1;" "Unexpected ';' at 1:36" NO_FAIL_REGEX)
 
 # `tau gen` refuses a spec with a free variable.
 add_raw_repl_test(evaluator_paths-gen_free_variable
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = x.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:sbf = x).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 	"x is a free variable\\. A specification cannot have one: write <:x>" NO_FAIL_REGEX REQUIRES hostfs)
 # A spec `tau gen` refuses leaves no output directory behind.
 add_raw_repl_test(evaluator_paths-gen_refused_spec_leaves_no_output_dir
@@ -81,12 +103,12 @@ add_raw_repl_test(evaluator_paths-gen_refused_spec_leaves_no_output_dir
 # makes /dev/null/out a directory of the current drive.
 if(NOT WIN32)
 	add_raw_repl_test(evaluator_paths-gen_output_dir_not_creatable
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o /dev/null/out; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o /dev/null/out; r=$?; rm -rf \"$d\"; exit $r"
 		"gen: cannot create output dir (/host)?/dev/null/out" NO_FAIL_REGEX REQUIRES hostfs)
 endif()
 # skipped (exit 77) where the permission bits do not keep the reader out
 add_raw_repl_test(evaluator_paths-gen_output_dir_not_readable
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir \"$d/out\" && chmod 000 \"$d/out\" && if ls \"$d/out\" >/dev/null 2>&1; then chmod 755 \"$d/out\"; rm -rf \"$d\"; exit 77; fi; ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; chmod 755 \"$d/out\"; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && mkdir \"$d/out\" && chmod 000 \"$d/out\" && if ls \"$d/out\" >/dev/null 2>&1; then chmod 755 \"$d/out\"; rm -rf \"$d\"; exit 77; fi; ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; chmod 755 \"$d/out\"; rm -rf \"$d\"; exit $r"
 	"gen: cannot read .*/out: " NO_FAIL_REGEX REQUIRES hostfs)
 if(TEST test_repl-evaluator_paths-gen_output_dir_not_readable)
 	set_tests_properties(test_repl-evaluator_paths-gen_output_dir_not_readable
@@ -111,9 +133,23 @@ foreach(_case
 	list(GET _case 1 _block)
 	list(GET _case 2 _regex)
 	add_raw_repl_test(evaluator_paths-gen_cannot_write_${_what}
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir \"$d/out\" && touch \"$d/out/.tau-artifact\" && ${_block} && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && mkdir \"$d/out\" && touch \"$d/out/.tau-artifact\" && ${_block} && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 		"${_regex}" NO_FAIL_REGEX REQUIRES hostfs)
 endforeach()
+
+# A `tau gen` that fails after it made the output directory leaves a directory
+# the next `tau gen` into the same path accepts: the first run cannot write
+# a file of more than a kilobyte (the size limit is the failure, with the
+# signal for it ignored), the second runs without the limit.
+if(NOT EMSCRIPTEN)
+	add_raw_repl_test(evaluator_paths-gen_failed_run_leaves_a_reusable_directory
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && (trap '' XFSZ; ulimit -f 1 || exit 77; ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" >/dev/null 2>&1; [ -e \"$d/out\" ] || exit 77); r=$?; [ $r -eq 77 ] && { rm -rf \"$d\"; exit 77; }; ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" 2>&1; echo \"second=$? marker=$(ls -A \"$d/out\" | grep -c '^[.]tau-artifact$')\"; rm -rf \"$d\""
+		"second=0 marker=1" NO_FAIL_REGEX REQUIRES hostfs)
+endif()
+if(TEST test_repl-evaluator_paths-gen_failed_run_leaves_a_reusable_directory)
+	set_tests_properties(test_repl-evaluator_paths-gen_failed_run_leaves_a_reusable_directory
+		PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 # `tau compile` refuses an SDK box with no build script, with and without a
 # preset, before it starts a build.
@@ -124,7 +160,7 @@ foreach(_preset "" "--preset release")
 		set(_name compile_sdk_without_script)
 	endif()
 	add_raw_repl_test(evaluator_paths-${_name}
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir \"$d/sdk\" && touch \"$d/sdk/TauConfig.cmake\" && ${TAU_RUN} compile ${_preset} --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && mkdir \"$d/sdk\" && touch \"$d/sdk/TauConfig.cmake\" && ${TAU_RUN} compile ${_preset} --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
 		"compile: the SDK has no cmake/tau-compile.cmake at .*/sdk" NO_FAIL_REGEX
 		REQUIRES hostfs subprocess)
 endforeach()
@@ -217,7 +253,7 @@ endforeach()
 
 # `tau gen --aiger` names the circuit file it cannot write.
 add_raw_repl_test(evaluator_paths-gen_aiger_cannot_write
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" -o \"$d/no_dir/c.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" -o \"$d/no_dir/c.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"Cannot write file: .*/no_dir/c.aag" NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
 
 # `ltl-export-strategy` takes `hoa`, `dot` or nothing.
@@ -231,6 +267,28 @@ add_repl_test(evaluator_paths-ltl_export_strategy_unknown_format
 add_raw_repl_test(evaluator_paths-ltl_export_strategy_prints_once
 	"${TAU_RUN} --benchmarks false --ltl-export-strategy hoa -e 'realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)' 2>&1 | grep -c '=== STRATEGY HOA ==='; echo end"
 	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+# The strategy exported is the one of the verdict. The skeleton of the first
+# spec is realizable (the system sets both propositions true), but the data
+# refuses it (o1 > i1 fails at i1 = 255), so the verdict is F: nothing is
+# printed or written, where the refuted abstract strategy was.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_none_when_unrealizable
+	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G (o1[t]:bv[8] > i1[t]:bv[8]) && F (o1[t]:bv[8] = 1)' > \"$d/out\" 2>&1; grep -c '%1: F' \"$d/out\"; grep -c '=== STRATEGY HOA ===' \"$d/out\"; [ -e \"$d/s.hoa\" ] && echo file=written || echo file=none; rm -rf \"$d\"; echo end"
+	"^1\n0\nfile=none\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+# CONTROL: the same shape, realizable (o1 = 255 meets both), still exports.
+# A bitvector constant other than 0 and 1 is written with its type.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_written_when_realizable
+	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G (o1[t]:bv[8] >= i1[t]:bv[8]) && F (o1[t]:bv[8] = { 255 }:bv[8])' > \"$d/out\" 2>&1; grep -c '%1: T' \"$d/out\"; grep -c 'HOA: v1' \"$d/s.hoa\"; rm -rf \"$d\"; echo end"
+	"^1\n1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+# A conjunction decided part by part rests on the strategy of each part: both
+# print, and the file holds both, in one HOA stream, not the last alone.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_file_holds_every_part
+	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-compositional true --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G(F(o1[t]:bv[1] = 1)) && G(F(o2[t]:bv[1] = 0))' > \"$d/out\" 2>&1; grep -c '%1: T' \"$d/out\"; grep -c '=== STRATEGY HOA ===' \"$d/out\"; grep -c 'HOA: v1' \"$d/s.hoa\"; grep -c -- '--END--' \"$d/s.hoa\"; rm -rf \"$d\"; echo end"
+	"^1\n2\n2\n2\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+# CONTROL: a part that loses makes the conjunction F, and the strategy of
+# the part that wins is neither printed nor written.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_no_part_when_unrealizable
+	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-compositional true --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G(F(o1[t]:bv[1] = 1)) && G(o2[t]:bv[1] > i1[t]:bv[1])' > \"$d/out\" 2>&1; grep -c '%1: F' \"$d/out\"; grep -c '=== STRATEGY HOA ===' \"$d/out\"; [ -e \"$d/s.hoa\" ] && echo file=written || echo file=none; rm -rf \"$d\"; echo end"
+	"^1\n0\nfile=none\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 add_raw_repl_test(evaluator_paths-self_check_prints_no_normalization_of_its_run
 	"${TAU_RUN} --benchmarks false -e 'realizable G(o1[t+1]:bv[1] = 1)' 2>&1 | grep -c 'Temporal normalization'; echo end"
 	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
@@ -240,7 +298,7 @@ add_raw_repl_test(evaluator_paths-self_check_prints_no_normalization_of_its_run
 # node mount of a wasm build does not pass the refusal of /dev/full on.
 if(NOT EMSCRIPTEN)
 	add_raw_repl_test(evaluator_paths-gen_presets_on_a_full_disk
-		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir \"$d/out\" && touch \"$d/out/.tau-artifact\" && ln -s /dev/full \"$d/out/CMakePresets.json\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
+		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && mkdir \"$d/out\" && touch \"$d/out/.tau-artifact\" && ln -s /dev/full \"$d/out/CMakePresets.json\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 		"gen: cannot write .*.out.CMakePresets.json" NO_FAIL_REGEX REQUIRES hostfs)
 endif()
 if(TEST test_repl-evaluator_paths-gen_presets_on_a_full_disk)
@@ -280,7 +338,7 @@ foreach(_case IN LISTS _ep_cases)
 	list(GET _case 1 _script)
 	list(GET _case 2 _regex)
 	add_raw_repl_test(evaluator_paths-compile_${_what}
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" && touch \"$d/sdk/TauConfig.cmake\" \"$d/sdk/tau-sdk-deps.cmake\" && cp \"${_ep_scripts}/${_script}.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog\"; r=$?; cat \"$d/s.tau.build/compile.log\"; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" && touch \"$d/sdk/TauConfig.cmake\" \"$d/sdk/tau-sdk-deps.cmake\" && cp \"${_ep_scripts}/${_script}.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog\"; r=$?; cat \"$d/s.tau.build/compile.log\"; rm -rf \"$d\"; exit $r"
 		"${_regex}" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 endforeach()
 
@@ -288,8 +346,8 @@ endforeach()
 # stays beside it under its temporary name, and compile says so. The output
 # has an extension, so Windows adds no .exe to it.
 add_raw_repl_test(evaluator_paths-compile_output_is_a_directory
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" \"$d/prog.bin/keep\" && touch \"$d/sdk/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog.bin\"; [ -f \"$d/prog.bin.tau-build\" ] && echo BUILT_LEFT_BESIDE; rm -rf \"$d\""
-	"compile: cannot move [^\n]*prog\\.bin\\.tau-build to [^\n]*prog\\.bin .*the program is left there.*BUILT_LEFT_BESIDE"
+	"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" \"$d/prog.bin/keep\" && touch \"$d/sdk/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog.bin\"; [ -f \"$d/prog.bin.tau-build.0\" ] && echo BUILT_LEFT_BESIDE; rm -rf \"$d\""
+	"compile: cannot move [^\n]*prog\\.bin\\.tau-build\\.0 to [^\n]*prog\\.bin .*the program is left there.*BUILT_LEFT_BESIDE"
 	FAIL_REGEX "produced no" REQUIRES hostfs subprocess)
 
 # `tau compile` finds an installed box by the path of its own binary: under
@@ -305,9 +363,17 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT CMAKE_HOST_WIN32)
 	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		set(_ep_family "-gcc")
 	endif()
+	# An installed box is named by the platform, the build folder's name; with
+	# no platform named, only the box of tau's own platform is a candidate.
+	get_filename_component(_ep_own "${CMAKE_BINARY_DIR}" NAME)
+	set(_ep_other "release-arm64")
+	if(_ep_own STREQUAL _ep_other)
+		set(_ep_other "release")
+	endif()
 	foreach(_case
-			"installed_box||lib/tau/sdk/box/lib/cmake/Tau|true|compiled: "
-			"multiarch_box||lib/x86_64-linux-gnu/tau/sdk/box/lib/cmake/Tau|true|compiled: "
+			"installed_box||lib/tau/sdk/${_ep_own}/lib/cmake/Tau|true|compiled: "
+			"multiarch_box||lib/x86_64-linux-gnu/tau/sdk/${_ep_own}/lib/cmake/Tau|true|compiled: "
+			"foreign_box_only||lib/tau/sdk/${_ep_other}/lib/cmake/Tau|true|no SDK for this platform. install tau-sdk${_ep_family} or build it with ./dev preset release${_ep_family}"
 			"preset_multiarch_box|--preset release|lib/x86_64-linux-gnu/tau/sdk/release/lib/cmake/Tau|true|compiled: "
 			"preset_platform_tree|--preset release|release/sdk|true|compiled: .*sdk=[^\n]*/release/sdk"
 			"preset_marked_box|--preset release|bin/cmake/Tau|printf 'release\\r\\n' > \"$d/bin/cmake/Tau/cmake/tau-this-platform.txt\"|compiled: "
@@ -319,8 +385,10 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT CMAKE_HOST_WIN32)
 		list(GET _case 2 _box)
 		list(GET _case 3 _marker)
 		list(GET _case 4 _regex)
+		# The copy of tau runs under the recorder of the launcher, so that
+		# the case shell sees that it started and how it ended.
 		add_raw_repl_test(evaluator_paths-compile_${_what}
-			"d=$(mktemp -d \"${CMAKE_BINARY_DIR}/tau-prefix.XXXXXX\") && mkdir \"$d/bin\" && { ln \"${_ep_tau}\" \"$d/bin/tau\" 2>/dev/null || cp \"${_ep_tau}\" \"$d/bin/tau\"; } && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/${_box}/cmake\" && touch \"$d/${_box}/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/${_box}/cmake/tau-compile.cmake\" && ${_marker} && \"$d/bin/tau\" compile ${_preset} \"$d/s.tau\" -o \"$d/prog\"; r=$?; cat \"$d/s.tau.build/compile.log\"; rm -rf \"$d\"; exit $r"
+			"d=$(mktemp -d \"${CMAKE_BINARY_DIR}/tau-prefix.XXXXXX\") && mkdir \"$d/bin\" && { ln \"${_ep_tau}\" \"$d/bin/tau\" 2>/dev/null || cp \"${_ep_tau}\" \"$d/bin/tau\"; } && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && mkdir -p \"$d/${_box}/cmake\" && touch \"$d/${_box}/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/${_box}/cmake/tau-compile.cmake\" && ${_marker} && ${TAU_REPL_RECORD}\"$d/bin/tau\" compile ${_preset} \"$d/s.tau\" -o \"$d/prog\"; r=$?; cat \"$d/s.tau.build/compile.log\"; rm -rf \"$d\"; exit $r"
 			"${_regex}" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 	endforeach()
 endif()
@@ -329,7 +397,7 @@ endif()
 # native Windows tau cannot open the /dev/full of its shell.
 if(NOT EMSCRIPTEN AND NOT WIN32)
 	add_raw_repl_test(evaluator_paths-gen_aiger_on_a_full_disk
-		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger -o /dev/full \"$d/s.tau\"; r=$?; rm -rf \"$d\"; echo exit=$r"
+		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger -o /dev/full \"$d/s.tau\"; r=$?; rm -rf \"$d\"; echo exit=$r"
 		"Cannot write file: /dev/full.*exit=1" NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
 	if(TEST test_repl-evaluator_paths-gen_aiger_on_a_full_disk)
 		set_tests_properties(test_repl-evaluator_paths-gen_aiger_on_a_full_disk PROPERTIES SKIP_RETURN_CODE 77)

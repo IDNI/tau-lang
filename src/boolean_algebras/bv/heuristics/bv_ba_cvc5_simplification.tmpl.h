@@ -8,15 +8,109 @@ namespace idni::tau_lang {
 using namespace cvc5;
 using namespace idni;
 
-/** @internal @copydoc cvc5_tree_to_tau_tree @endinternal */
+// Translation results per cvc5 term (nullptr included: a term that declines
+// declines every time). cvc5 terms are hash-consed DAGs and simplification
+// shares subterms freely, so a plain tree walk visits a subterm once per path
+// to it, exponentially many times in the depth of the sharing.
+using cvc5_tau_memo = std::unordered_map<cvc5::Term, tref>;
+
 template<NodeType node>
-tref cvc5_tree_to_tau_tree(bv n,
-	const std::map<std::string, tref>& var_map) {
+static tref cvc5_tree_to_tau_tree_node(const bv& n,
+	const std::map<std::string, tref>& var_map, cvc5_tau_memo& memo);
+
+// The result depends only on the term (and the fixed var_map), so a subterm
+// reached again is not translated again; the tau trees are hash-consed, so
+// the reused tref is the very node a second translation would build.
+template<NodeType node>
+static tref cvc5_tree_to_tau_tree_memo(const bv& n,
+	const std::map<std::string, tref>& var_map, cvc5_tau_memo& memo) {
+	if (auto it = memo.find(n); it != memo.end()) return it->second;
+	tref res = cvc5_tree_to_tau_tree_node<node>(n, var_map, memo);
+	memo.emplace(n, res);
+	return res;
+}
+
+// An n-ary concat folds to the right: concat(a, b, c) is translated as
+// concat(a, concat(b, c)). One function builds the fold, so the term the
+// translation reads is the very (hash-consed) term listed as its input.
+inline cvc5::Term cvc5_concat_fold_right(const bv& n) {
+	std::vector<cvc5::Term> tail;
+	for (size_t i = 1; i < n.getNumChildren(); ++i)
+		tail.push_back(n[i]);
+	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_CONCAT,
+		{ n[0], cvc5_term_manager.mkTerm(Kind::BITVECTOR_CONCAT, tail) });
+}
+
+// The terms cvc5_tree_to_tau_tree_node translates (by rec) to translate n,
+// in the order it reads them: n's operands, the operands of a min/max ITE's
+// condition, the right fold of an n-ary concat; none for a kind it declines.
+inline void cvc5_tree_to_tau_tree_inputs(const bv& n,
+	std::vector<bv>& inputs)
+{
+	auto all_children = [&]() {
+		for (size_t i = 0; i < n.getNumChildren(); ++i)
+			inputs.push_back(n[i]);
+	};
+	switch (n.getKind()) {
+		case Kind::AND: case Kind::OR: case Kind::DISTINCT:
+		case Kind::BITVECTOR_AND: case Kind::BITVECTOR_OR:
+		case Kind::BITVECTOR_XOR: case Kind::BITVECTOR_NAND:
+		case Kind::BITVECTOR_NOR: case Kind::BITVECTOR_XNOR:
+		case Kind::BITVECTOR_ADD: case Kind::BITVECTOR_SUB:
+		case Kind::BITVECTOR_MULT:
+			all_children();
+			return;
+		case Kind::NOT: case Kind::BITVECTOR_NOT: case Kind::BITVECTOR_NEG:
+		case Kind::BITVECTOR_ZERO_EXTEND: case Kind::BITVECTOR_EXTRACT:
+			inputs.push_back(n[0]);
+			return;
+		case Kind::VARIABLE_LIST:
+			if (n.getNumChildren() == 1) inputs.push_back(n[0]);
+			return;
+		// a quantifier's children past the body (patterns) are not read
+		case Kind::EXISTS: case Kind::FORALL:
+		case Kind::EQUAL:
+		case Kind::BITVECTOR_ULE: case Kind::BITVECTOR_UGT:
+		case Kind::BITVECTOR_UGE: case Kind::BITVECTOR_ULT:
+		case Kind::BITVECTOR_UDIV: case Kind::BITVECTOR_UREM:
+		case Kind::BITVECTOR_SHL: case Kind::BITVECTOR_LSHR:
+			inputs.push_back(n[0]);
+			inputs.push_back(n[1]);
+			return;
+		case Kind::BITVECTOR_CONCAT:
+			if (n.getNumChildren() > 2) {
+				inputs.push_back(cvc5_concat_fold_right(n));
+				return;
+			}
+			inputs.push_back(n[1]);
+			if (!(n[0].getKind() == Kind::CONST_BITVECTOR
+				&& n[0].getBitVectorValue(10) == "0"))
+				inputs.push_back(n[0]);
+			return;
+		case Kind::ITE: {
+			const auto& c = n[0];
+			if ((c.getKind() == Kind::BITVECTOR_ULE
+				|| c.getKind() == Kind::BITVECTOR_ULT)
+				&& ((c[0] == n[1] && c[1] == n[2])
+					|| (c[0] == n[2] && c[1] == n[1])))
+			{
+				inputs.push_back(c[0]);
+				inputs.push_back(c[1]);
+			}
+			return;
+		}
+		default: return;
+	}
+}
+
+template<NodeType node>
+static tref cvc5_tree_to_tau_tree_node(const bv& n,
+	const std::map<std::string, tref>& var_map, cvc5_tau_memo& memo) {
 #undef rec
-#define rec(x) (cvc5_tree_to_tau_tree<node>(x, var_map)) // ease recursive calls
+#define rec(x) (cvc5_tree_to_tau_tree_memo<node>(x, var_map, memo)) // ease recursive calls
 	using tau = tree<node>;
 
-	auto from_collection = [&var_map](const bv& t, const auto& f) -> tref {
+	auto from_collection = [&var_map, &memo](const bv& t, const auto& f) -> tref {
 		tref res = rec(t[0]);
 		if (res == nullptr) return nullptr; // Unable to transform to tau (returning null)
 
@@ -74,14 +168,28 @@ tref cvc5_tree_to_tau_tree(bv n,
 			else return tau::_F();
 
 		case Kind::EQUAL: {
+			// Binary: cvc5's mkTerm turns an n-ary EQUAL into a chain of
+			// binary ones.
 			auto left = rec(n[0]);
 			auto right = rec(n[1]);
 			return (left != nullptr && right != nullptr) ? build_bf_eq<node>(left, right) : nullptr; // Unable to transform to tau (returning null)
 		}
 		case Kind::DISTINCT: {
-			auto left = rec(n[0]);
-			auto right = rec(n[1]);
-			return (left != nullptr && right != nullptr) ? build_bf_neq<node>(left, right) : nullptr; // Unable to transform to tau (returning null)
+			// DISTINCT stays n-ary in cvc5 and means pairwise different;
+			// disequality is not transitive, so every pair is needed.
+			std::vector<tref> args;
+			for (size_t i = 0; i < n.getNumChildren(); ++i) {
+				auto arg = rec(n[i]);
+				if (arg == nullptr) return nullptr; // Unable to transform to tau (returning null)
+				args.push_back(arg);
+			}
+			tref res = nullptr;
+			for (size_t i = 0; i < args.size(); ++i)
+				for (size_t j = i + 1; j < args.size(); ++j) {
+					tref neq = build_bf_neq<node>(args[i], args[j]);
+					res = res == nullptr ? neq : build_wff_and<node>(res, neq);
+				}
+			return res;
 		}
 		case Kind::BITVECTOR_ULE: {
 			auto left = rec(n[0]);
@@ -183,14 +291,8 @@ tref cvc5_tree_to_tau_tree(bv n,
 			// bf_cast (zero-extension) rather than a shift-or, which contains bf_shl
 			// (a non-boolean term) and would block Boole decomposition.
 			// An n-ary concat folds to the right.
-			if (n.getNumChildren() > 2) {
-				std::vector<cvc5::Term> tail;
-				for (size_t i = 1; i < n.getNumChildren(); ++i)
-					tail.push_back(n[i]);
-				return rec(cvc5_term_manager.mkTerm(Kind::BITVECTOR_CONCAT,
-					{ n[0], cvc5_term_manager.mkTerm(
-						Kind::BITVECTOR_CONCAT, tail) }));
-			}
+			if (n.getNumChildren() > 2)
+				return rec(cvc5_concat_fold_right(n));
 			tref b = rec(n[1]);
 			if (!b) return nullptr;
 			uint32_t bw = n[1].getSort().getBitVectorSize();
@@ -244,6 +346,39 @@ tref cvc5_tree_to_tau_tree(bv n,
 		return nullptr;
 	}
 #undef rec
+}
+
+/** @internal @copydoc cvc5_tree_to_tau_tree @endinternal */
+template<NodeType node>
+tref cvc5_tree_to_tau_tree(bv n,
+	const std::map<std::string, tref>& var_map) {
+	cvc5_tau_memo memo;
+	// Translated top down, a term nested thousands deep (a chain of sums
+	// cast up a bit at every level, as the width rule types them) takes a
+	// few large stack frames per level and overflows the stack. So a term's
+	// inputs are translated before it, bottom up, on a stack of our own:
+	// when a term is translated, every rec it makes finds its input in the
+	// memo and goes no deeper. Every result is the one the recursive walk
+	// gives (it is a function of the term), in the walk's order; a sibling
+	// of a declined operand is translated too, though its parent declines.
+	std::vector<std::pair<bv, bool>> todo{ { n, false } };
+	std::vector<bv> inputs;
+	while (!todo.empty()) {
+		auto [t, inputs_done] = std::move(todo.back());
+		todo.pop_back();
+		if (memo.contains(t)) continue;
+		if (inputs_done) {
+			cvc5_tree_to_tau_tree_memo<node>(t, var_map, memo);
+			continue;
+		}
+		todo.emplace_back(t, true);
+		inputs.clear();
+		cvc5_tree_to_tau_tree_inputs(t, inputs);
+		// the first input is pushed last, so it is translated first
+		for (auto it = inputs.rbegin(); it != inputs.rend(); ++it)
+			if (!memo.contains(*it)) todo.emplace_back(*it, false);
+	}
+	return memo.at(n);
 }
 
 /** @internal @copydoc bv_ba_cvc5_simplification @endinternal */

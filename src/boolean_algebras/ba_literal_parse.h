@@ -44,8 +44,16 @@ auto parse_with(const std::string& src, typename Parser::nonterminal root,
 			.to_str(Parser::error::info_lvl::INFO_BASIC));
 		return r;
 	}
-	auto t = typename Parser::tree::traverser(parsed.get_shaped_tree2())
-		| root;
+	// a literal nested deeper than the parser shapes within the stack this
+	// thread has left is refused
+	const size_t max_depth = parse_tree_max_depth();
+	const std::optional<tref> shaped =
+		shaped_tree_within_depth<Parser>(parsed, max_depth);
+	if (!shaped) {
+		r.error(code::parse_error, parse_tree_too_deep_message(max_depth));
+		return r;
+	}
+	auto t = typename Parser::tree::traverser(*shaped) | root;
 	if (!t.has_value()) {
 		r.error(code::parse_error,
 			"No " + std::string(type_name) + " value in parse tree");

@@ -166,13 +166,12 @@ add_repl_test(ltl_env-decompose_set_get
 add_env_error_test(ltl_env-decompose_garbage_is_an_error
 	TAU_LTL_DECOMPOSE=maybe)
 
-# ltl-hoa-max-states decides nothing: below the states of this arena, the
-# data game still reads it and decides. The formula needs the data game: one
-# whose propositions are independent, such as F (o1[t] = 0), is decided by
-# its abstraction and builds no game.
-add_repl_test(ltl_env-hoa_state_cap_decides_nothing
-	"realizable G F (o1[t] = i1[t]). set ltl-hoa-max-states 1. realizable G F (o1[t] = i1[t])."
-	"REALIZABLE \\(data game\\).*ltl-hoa-max-states: *1.*\\[ltl_aba\\] REALIZABLE \\(data game\\)"
+# No state count of an ltlsynt strategy decides what the data game reads.
+# The formula needs the data game: one whose propositions are independent,
+# such as F (o1[t] = 0), is decided by its abstraction and builds no game.
+add_repl_test(ltl_env-hoa_state_count_decides_nothing
+	"realizable G F (o1[t] = i1[t])."
+	"REALIZABLE \\(data game\\)"
 	NO_TRACE FAIL_REGEX "malformed state count|UNKNOWN"
 	REQUIRES ltlsynt)
 
@@ -263,26 +262,16 @@ add_repl_test(ltl_env-qlt_const_output_max_flag
 # a REPL option and a TAU_* environment variable. The variable shows through
 # `get` when the flag is absent, the flag wins when both are given, and a
 # garbage value is an error.
-add_repl_test(ltl_env-hoa_max_states_env_is_the_fallback
-	"get ltl-hoa-max-states" "ltl-hoa-max-states: *7" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_HOA_MAX_STATES=7)
-add_repl_test(ltl_env-hoa_max_states_flag_beats_env
-	"get ltl-hoa-max-states" "ltl-hoa-max-states: *9" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_HOA_MAX_STATES=7 FLAGS --ltl-hoa-max-states 9)
-add_env_error_test(ltl_env-hoa_max_states_garbage_is_an_error
-	TAU_LTL_HOA_MAX_STATES=abc)
 add_repl_test(ltl_env-ctl_star_tableau_max_states_env_is_the_fallback
 	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *5" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES=5)
 add_repl_test(ltl_env-ctl_star_tableau_max_states_flag_beats_env
 	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *9" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES=5 FLAGS --ltl-ctl-star-tableau-max-states 9)
-add_repl_test(ltl_env-hoa_max_states_flag_rejects_garbage
-	"get ltl-hoa-max-states" "does not take the value.*name=ltl-hoa-max-states" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-hoa-max-states abc)
-add_repl_test(ltl_env-guard_max_cubes_env_is_the_fallback
-	"get ltl-guard-max-cubes" "ltl-guard-max-cubes: *6" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_GUARD_MAX_CUBES=6)
+# ltl-guard-max-cubes is gone, and so is its variable: nothing reads it.
+add_repl_test(ltl_env-guard_max_cubes_env_is_not_read "sat T" ": T" NO_TRACE
+	ENV TAU_LTL_GUARD_MAX_CUBES=abc
+	FAIL_REGEX "ltl-guard-max-cubes|TAU_LTL_GUARD_MAX_CUBES")
 add_repl_test(ltl_env-refinement_rounds_env_is_the_fallback
 	"get ltl-refinement-rounds" "ltl-refinement-rounds: *5" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_REFINEMENT_ROUNDS=5)
@@ -351,29 +340,16 @@ add_repl_test(ltl_env-nlang_http_timeout_flag_beats_env
 add_repl_test(ltl_env-qlt_t3_cap_default_without_flag
 	"get qlt-t3-cap" "qlt-t3-cap: *20" NO_FAIL_REGEX NO_TRACE)
 
-# TAU_TREF_BUDGET is the memory budget's environment form: it shows through
-# `get` when the flag is unset, and the flag wins when both are given.
-add_repl_test(tref_budget_env_is_the_fallback
-	"get tref-budget" "tref-budget: *4096" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_TREF_BUDGET=4096)
-add_repl_test(tref_budget_flag_beats_env
-	"get tref-budget" "tref-budget: *8192" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_TREF_BUDGET=4096 FLAGS --tref-budget 8192)
+# The tree store has no budget of its own: it counts under memory-limit, as
+# any memory a command takes. TAU_TREF_BUDGET, the environment form of the
+# retired tref-budget, is read by nothing: a store far past the one node it
+# names still answers the command, where it was refused before.
+add_repl_test(tref_budget_env_is_not_read
+	"dnf (x & y) | z" "xy\\|z" NO_TRACE
+	ENV TAU_TREF_BUDGET=1 TAU_TREF_BUDGET_SOFT=1
+	FAIL_REGEX "memory budget exhausted|tref-budget|TAU_TREF_BUDGET")
 
-# A budget no session can meet refuses the command instead of answering it,
-# and says which knob set the cap.
-add_repl_test(tref_budget_refuses_when_exhausted
-	"dnf (x & y) | z" "memory budget exhausted.*--tref-budget" NO_FAIL_REGEX NO_TRACE
-	FLAGS --tref-budget 1)
-
-# Over the budget the commands that release or only print what the session
-# holds still run; a command that builds trees is refused.
-add_repl_test(tref_budget_leaves_the_commands_that_build_nothing
-	"defs. hist. fragment ltl. memory. stop. dnf (x & y) | z"
-	"Definitions: empty.*history is empty.*fragment: ltl.*no run in progress.*memory budget exhausted"
-	NO_TRACE FLAGS --tref-budget 1 FAIL_REGEX "exhausted.*exhausted")
-
-# Unlimited is the shipped default: the same command answers normally.
+# Control: with nothing in the environment the same command answers alike.
 add_repl_test(tref_budget_unlimited_by_default
 	"dnf (x & y) | z" "xy\\|z" NO_TRACE
 	FAIL_REGEX "memory budget exhausted")
@@ -403,7 +379,7 @@ foreach(_level sat bisim-sat bwoa-sat)
 	add_repl_test(ltl_env-simplification_${_level}_keeps_ltlsynt_verdict
 		"set ltl-simplification ${_level}. realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)))"
 		": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv
-		ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+		ENV TAU_TEST_DATA_GAME_MAX_NODES=1 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 endforeach()
 
 # A value of the test hook TAU_TEST_DATA_GAME_MAX_NODES that is no count is
@@ -411,4 +387,9 @@ endforeach()
 add_raw_repl_test(ltl_env-data_game_test_hook_not_a_count
 	"TAU_TEST_DATA_GAME_MAX_NODES=many ${TAU_RUN} -e 'sat x = 0'; echo exit=$?"
 	"TAU_TEST_DATA_GAME_MAX_NODES=many is no count.*exit=1"
+	FAIL_REGEX "%1:")
+# so is a value of TAU_TEST_DATA_GAME_NO_FORMULAS other than 0 or 1
+add_raw_repl_test(ltl_env-data_game_no_formulas_hook_not_a_switch
+	"TAU_TEST_DATA_GAME_NO_FORMULAS=yes ${TAU_RUN} -e 'sat x = 0'; echo exit=$?"
+	"TAU_TEST_DATA_GAME_NO_FORMULAS=yes is neither 0 nor 1.*exit=1"
 	FAIL_REGEX "%1:")

@@ -4,6 +4,7 @@
 #define __IDNI__TAU__BACKENDS__BDDS__BDD_HANDLE_H__
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -68,12 +69,22 @@ template<typename B, bdd_options o = bdd_options::create()>
 auto operator>= (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) >= 0;
 }
-/// Equality of the wrapped handles; asserts that equal contents means
-/// the same interned handle.
+/// Equality of the wrapped handles. Equal contents must mean the same
+/// interned handle; a pair that breaks that is a defect of the interning,
+/// reported at the next operation boundary (as a checked error, not an
+/// assert, so a release build reports it too). The answer is the equality
+/// of the contents either way.
 template<typename B, bdd_options o = bdd_options::create()>
 auto operator== (const hbdd<B, o>& x, const hbdd<B, o>& y) {
-	assert((&*x == &*y) == (x->b == y->b));
-	return *x == *y;
+	const bool equal = *x == *y;
+	// the public handle comparison, not the private reference
+	if ((x.get() == y.get()) != equal) {
+		result<bool> r;
+		r.error(code::runtime_error, "two distinct handles denote one "
+			"BDD: the handle table is inconsistent");
+		note_pending_failure(std::move(r));
+	}
+	return equal;
 }
 /// Negation of `x == y`.
 template<typename B, bdd_options o = bdd_options::create()>
@@ -396,6 +407,30 @@ struct bdd_handle {
 		return bdd<B, o>::print_factored(os, b, budget, name);
 	}
 
+	/// The literals of the nodes on the path from the root along which each
+	/// node has one branch to the false leaf (+v when its low branch is
+	/// false, -v when its high one is), in the order of the path, and the
+	/// function below the last of them. This function is the conjunction of
+	/// the two, and the function below depends on none of the literals'
+	/// variables. The path is walked on no stack: it is as long as the
+	/// function has such literals.
+	std::pair<std::vector<int_t>, hbdd<B, o>> leading_cube() const
+		requires std::is_same_v<B, Bool>
+	{
+		using eng = bdd<B, o>;
+		std::vector<int_t> lits;
+		bdd_ref y = b;
+		while (!eng::leaf(y)) {
+			const auto n = eng::get_node(y);
+			if (eng::leaf(n.l) && eng::get_elem(n.l) == false)
+				lits.push_back(signed_lit(n.v, false)), y = n.h;
+			else if (eng::leaf(n.h) && eng::get_elem(n.h) == false)
+				lits.push_back(signed_lit(n.v, true)), y = n.l;
+			else break;
+		}
+		return { std::move(lits), get(y) };
+	}
+
 	/// Number the subfunctions, children first; see bdd::number_nodes.
 	long number_nodes(const auto& f) const requires std::is_same_v<B, Bool> {
 		std::map<bdd_ref, long> ids;
@@ -505,35 +540,66 @@ struct bdd_handle {
 			| (bit(false, static_cast<uint_t>(v)) & l);
 	}
 
-	// The splitter candidates of the engine (rm_clause,
-	// rm_all_except_one_clause, rm_half_clauses), read with the variable
-	// of the least name on top.
-	static hbdd<B, o> rm_clause_by_name(const hbdd<B, o>& x) {
+	/// The rank of each variable of this function in vars_by_name order.
+	std::map<int_t, size_t> name_ranks() const {
+		std::map<int_t, size_t> rank;
+		for (int_t v : vars_by_name()) rank.emplace(v, rank.size());
+		return rank;
+	}
+
+	/// The variable of this function of the least rank in @p rank, which
+	/// ranks (at least) all its variables: the front of vars_by_name,
+	/// without a name lookup or a sort at every level of a recursion.
+	int_t least_by_rank(const std::map<int_t, size_t>& rank) const {
+		int_t best = 0;
+		size_t best_rank = 0;
+		for (int_t v : get_vars())
+			if (const size_t r = rank.at(v); best == 0 || r < best_rank)
+				best = v, best_rank = r;
+		return best;
+	}
+
+	// The splitter candidates: keep one clause (lower), about half of the
+	// clauses (middle), all but one (upper) of the DNF, read with the
+	// variable of the least name on top. Names, not the engine's ids,
+	// decide which clauses go, so the answer does not depend on the order
+	// in which the session first saw the names. The names are ordered once,
+	// for the whole function (@p rank); every function met in the recursion
+	// has a subset of its variables.
+	static hbdd<B, o> rm_clause_by_name(const hbdd<B, o>& x,
+		const std::map<int_t, size_t>& rank)
+	{
 		if (x->is_constant()) return hfalse;
-		const int_t v = x->vars_by_name().front();
+		const int_t v = x->least_by_rank(rank);
 		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
 			l = x->sub0(static_cast<size_t>(v));
-		if (l->is_zero()) return by_var(v, rm_clause_by_name(h), hfalse);
-		if (h->is_constant()) return by_var(v, h, rm_clause_by_name(l));
-		return by_var(v, rm_clause_by_name(h), l);
+		if (l->is_zero())
+			return by_var(v, rm_clause_by_name(h, rank), hfalse);
+		if (h->is_constant()) return by_var(v, h, rm_clause_by_name(l, rank));
+		return by_var(v, rm_clause_by_name(h, rank), l);
 	}
-	static hbdd<B, o> rm_all_except_one_clause_by_name(const hbdd<B, o>& x) {
+	static hbdd<B, o> rm_all_except_one_clause_by_name(const hbdd<B, o>& x,
+		const std::map<int_t, size_t>& rank)
+	{
 		if (x->is_constant()) return hfalse;
-		const int_t v = x->vars_by_name().front();
+		const int_t v = x->least_by_rank(rank);
 		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
 			l = x->sub0(static_cast<size_t>(v));
 		if (h->is_one()) return bit(true, static_cast<uint_t>(v));
 		if (l->is_one()) return bit(false, static_cast<uint_t>(v));
 		if (h->is_zero()) return by_var(v, hfalse,
-			rm_all_except_one_clause_by_name(l));
-		return by_var(v, rm_all_except_one_clause_by_name(h), hfalse);
+			rm_all_except_one_clause_by_name(l, rank));
+		return by_var(v, rm_all_except_one_clause_by_name(h, rank), hfalse);
 	}
-	static hbdd<B, o> rm_half_clauses_by_name(const hbdd<B, o>& x) {
+	static hbdd<B, o> rm_half_clauses_by_name(const hbdd<B, o>& x,
+		const std::map<int_t, size_t>& rank)
+	{
 		if (x->is_constant()) return hfalse;
-		const int_t v = x->vars_by_name().front();
+		const int_t v = x->least_by_rank(rank);
 		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
 			l = x->sub0(static_cast<size_t>(v));
-		if (l->is_zero()) return by_var(v, rm_half_clauses_by_name(h), hfalse);
+		if (l->is_zero())
+			return by_var(v, rm_half_clauses_by_name(h, rank), hfalse);
 		return by_var(v, h, hfalse);
 	}
 
@@ -556,13 +622,15 @@ struct bdd_handle {
 	/// variable it does not use (fresh_var_by_name).
 	hbdd<B, o> splitter (splitter_type st) {
 		hbdd<B, o> self = get(b), s = hfalse;
+		const auto rank = st == splitter_type::bad
+			? std::map<int_t, size_t>{} : name_ranks();
 		switch(st) {
 			case splitter_type::lower:
-				s = rm_all_except_one_clause_by_name(self); break;
+				s = rm_all_except_one_clause_by_name(self, rank); break;
 			case splitter_type::middle:
-				s = rm_half_clauses_by_name(self); break;
+				s = rm_half_clauses_by_name(self, rank); break;
 			case splitter_type::upper:
-				s = rm_clause_by_name(self); break;
+				s = rm_clause_by_name(self, rank); break;
 			case splitter_type::bad: break;
 		}
 		if (!s->is_zero() && s->b != b) return s;
@@ -741,6 +809,9 @@ template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 
 /// A constant whose DNF has more clauses prints in Shannon form.
 inline constexpr size_t bdd_print_dnf_clauses = 256;
+// a canonical cover of more than 12 atoms is printed up to the same bound
+static_assert(bdd_canonical_detail::diagram_max_clauses
+	== bdd_print_dnf_clauses);
 /// The most nodes a constant prints in Shannon form.
 inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 
@@ -750,24 +821,22 @@ inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 /// A DNF of more than bdd_print_dnf_clauses clauses prints in Shannon form
 /// instead (see bdd::print_factored), whose size follows the BDD's; past
 /// bdd_print_factored_nodes nodes it ends in `...` and leaves an error.
-/// Over Bool, a function of at most 12 atoms prints its canonical clauses
-/// (printed_clauses) instead, however many: at most 2048.
+/// Over Bool, a function prints its canonical clauses (printed_clauses)
+/// instead: of at most 12 atoms however many (at most 2048), of more atoms
+/// when they are at most 256.
 /// A null handle prints as `null`.
 template<typename B, bdd_options o = bdd_options::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 	if (!f) return os << "null";
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';
-	// Over Bool, a function of at most 12 atoms prints the clauses of the
-	// canonical order of atoms (bdd_canonical.h, printed_clauses), whatever
-	// their number (at most 2048), so its text does not depend on the
-	// session; any other prints the engine's clauses (dnf), or in Shannon
-	// form when they are more than bdd_print_dnf_clauses, counted before
-	// they are built.
-	bool canonical = false;
-	if constexpr (canonical_is_bool<hbdd<B, o>>)
-		canonical = f->get_vars().size()
-			<= bdd_canonical_detail::table_max_atoms;
+	// Over Bool, a function prints the clauses of the canonical order of
+	// atoms (bdd_canonical.h, printed_clauses), so its text does not depend
+	// on the session; any other, and one printed_clauses leaves to the
+	// engine, prints the engine's clauses (dnf), or in Shannon form when
+	// they are more than bdd_print_dnf_clauses, counted before they are
+	// built.
+	auto canonical = printed_clauses(f);
 	if (!canonical && f->dnf_clauses(bdd_print_dnf_clauses + 1)
 		> bdd_print_dnf_clauses)
 	{
@@ -786,7 +855,8 @@ std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
 		}
 		return os;
 	}
-	std::set<std::pair<B, std::vector<int_t>>> dnf = printed_clauses(f);
+	std::set<std::pair<B, std::vector<int_t>>> dnf = canonical
+		? std::move(*canonical) : f->dnf();
 	size_t n = dnf.size();
 	std::set<std::string> ss;
 	for (auto& c : dnf) {

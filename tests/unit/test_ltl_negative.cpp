@@ -293,6 +293,116 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(classify_parse_error<node<bas_pack>>("o1[t] = x'.").empty());
 	}
 
+	// The `>` closing `<a:b>` and its `:` are not an operator and an
+	// annotation; text in strings and comments is not read either.
+	TEST_CASE("NEG-HINT-10: an uninterpreted constant is not read as syntax") {
+		using N = node<bas_pack>;
+		CHECK(classify_parse_error<N>("sat G o1[t] = = <:c>").empty());
+		CHECK(classify_parse_error<N>("sat G o1[t] = = <a:b> && T").empty());
+		CHECK(classify_parse_error<N>("sat G o1[t] = = file(\"c:data\")")
+			.empty());
+		CHECK(classify_parse_error<N>("sat G o1[t] = = 0 # x:data +")
+			.empty());
+		// a real trailing operator and a real unknown type keep the hint
+		CHECK(classify_parse_error<N>("sat G o1[t] = <:c> &&")
+			== "the input ends with '&&', which needs an operand after it");
+		CHECK(classify_parse_error<N>("sat G o1[t]:mytype = = <a:b>")
+			.find("':mytype'") != std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-11: a declared type is a valid annotation") {
+		using N = node<bas_pack>;
+		CHECK(classify_parse_error<N>("sat G o1[t]:Byte = = 1", { "Byte" })
+			.empty());
+		// declared in the same text
+		CHECK(classify_parse_error<N>(
+			"type Byte = bv[8]. sat G o1[t]:Byte = = 1").empty());
+		CHECK(classify_parse_error<N>("sat G o1[t]:Byte = = 1")
+			.find("':Byte'") != std::string::npos);
+		// a type of the pack after a stream's offset is no unknown one
+		CHECK(classify_parse_error<N>("sat G o1[t]:sbf = = 1")
+			.find("unknown type annotation") == std::string::npos);
+	}
+
+	// The grammar reads the text of a constant, a comment and a quoted
+	// string as text: a `#` or a bracket there is no syntax, and a
+	// backslash in a string escapes nothing.
+	TEST_CASE("NEG-HINT-12: the input is read as the grammar reads it") {
+		using N = node<bas_pack>;
+		CHECK(classify_parse_error<N>("sat o1[t]:bv[4] = {#x1}:bv[4] &&")
+			== "the input ends with '&&', which needs an operand after it");
+		CHECK(classify_parse_error<N>("n {it (rains}:nlang. sat x =")
+			== "the input ends with '=', which needs an operand after it");
+		CHECK(classify_parse_error<N>(
+			"x := out file(\"a\\\"). sat (x = 0")
+			== "the '(' at 1:26 is not closed");
+		// the whole operator, and the grammar's operators only
+		CHECK(classify_parse_error<N>("sat x = 0 <-")
+			== "the input ends with '<-', which needs an operand after it");
+		CHECK(classify_parse_error<N>("sat x = 0 && []")
+			== "the input ends with '[]', which needs an operand after it");
+		CHECK(classify_parse_error<N>("sat x == 0. hist %").find(
+			"ends with") == std::string::npos);
+		// a byte outside ASCII: the scan cannot tell where the parser
+		// stopped, so it names no bracket
+		CHECK(classify_parse_error<N>("sat \xc3\xa9 = 0 (").empty());
+	}
+
+	// With the parser's stop position, a hint about a place is given only
+	// when the parser gave up there.
+	TEST_CASE("NEG-HINT-13: the hint follows where the parser stopped") {
+		using N = node<bas_pack>;
+		auto at = [](const std::string& f, size_t off) {
+			return classify_parse_error<N>(f, {}, { .offset = off });
+		};
+		// an operand missing inside the line
+		CHECK(at("(x=)", 3) == "a term is expected after '=' at 1:4");
+		CHECK(at("sat (o1[t] = 0 && )", 18)
+			== "a formula is expected after '&&' at 1:19");
+		CHECK(at("x = 1 + . sat T", 8)
+			== "a term is expected after '+' at 1:9");
+#ifdef TAU_PACK_HAS_BA_BV
+		// the operator in the comment at the end is not where it stopped
+		CHECK(at("sat o1[t]:bv[1] == 0 # &&", 17)
+			== "a term is expected after '=' at 1:18");
+#endif // TAU_PACK_HAS_BA_BV
+		// an open bracket is named only when the parser stopped at the end
+		CHECK(at("sat (o1[t] = = 0", 13)
+			== "a term is expected after '=' at 1:14");
+		CHECK(at("sat (o1[t] = 0", 14) == "the '(' at 1:5 is not closed");
+		// a bracket that closes nothing only when it stopped at it
+		CHECK(at("sat G (o1[t] = 0))", 17) == "the ')' at 1:18 closes no '('");
+		CHECK(at("sat G (o1[t] = 0))", 5).empty());
+		// a trailing operator only when it stopped at the end; a comment
+		// after it is no input
+		CHECK(at("sat o1[t] = 0 && # add a condition || x", 39)
+			== "the input ends with '&&', which needs an operand after it");
+		// a '.' with no space on either side ends no command
+		CHECK(at("sat x = 0.q", 10) == "the '.' at 1:10 ends no command: "
+			"a '.' with no space before or after it never does (before a "
+			"letter it starts a member path, as in x.a); write a space "
+			"after a '.' that ends a command");
+		CHECK(at("x = y.%1", 6).starts_with("the '.' at 1:6 ends no command"));
+		CHECK(at("sat x = 0 .q", 11).empty());
+		CHECK(at("sat x = 0. q", 11).empty());
+		CHECK(at("sat x = 0.q", 4).empty());
+		// ... nor a definition of a REPL sat or run
+		CHECK(at("sat f(x) := x = 0.g(y)", 18).starts_with(
+			"the '.' at 1:18 ends no command"));
+		// a '.' before what starts no command is no separator: no hint
+		CHECK(at("sat x.1 = 0", 6).empty());
+		CHECK(at("sat x.(a) = 0", 6).empty());
+		CHECK(at("sat x..a = 0", 7).empty());
+		// a '(' after a definition starts its main formula
+		CHECK(at("sat f(x):=x.(f(y))", 12).starts_with(
+			"the '.' at 1:12 ends no command"));
+		CHECK(at("sat f(x):=x. g(x):=x.(g(y))", 21).starts_with(
+			"the '.' at 1:21 ends no command"));
+		// ... but not a ':=' in an earlier command or definition
+		CHECK(at("f(x):=x. sat x.(a) = 0", 15).empty());
+		CHECK(at("sat f(x):=x. x.(a) = 0", 15).empty());
+	}
+
 	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {
 		CHECK(classify_parse_error<node<bas_pack>>("sta T.")
 			== "`sta` is not a command; did you mean `sat`?");
@@ -306,6 +416,26 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"did you mean") == std::string::npos);
 		CHECK(classify_parse_error<node<bas_pack>>("xyzzy T.").find(
 			"did you mean") == std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-11: a line with a huge run still gets a hint, not a crash") {
+		// std::regex recurses once per character of a repeated run; a
+		// million-letter type name or a million spaces after an operator
+		// used to overflow the stack on a line that merely failed to parse.
+		const std::string name(1000000, 'a');
+		CHECK_NOTHROW((void) classify_parse_error<node<bas_pack>>(
+			"sat o1[t]:" + name + " = = 1"));
+		CHECK_NOTHROW((void) classify_parse_error<node<bas_pack>>(
+			"sat o1[t] = " + std::string(1000000, ' ') + "= = 1"));
+		// the checks that do not use a regex still answer
+		CHECK(classify_parse_error<node<bas_pack>>(
+			std::string(1000000, ' ') + "sat (o1[t] = 0")
+			== "the '(' at 1:1000005 is not closed");
+		// control: the same lines with short runs keep their hints
+		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t]:mytype = = 1")
+			.find("unknown type annotation ':mytype'") != std::string::npos);
+		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t] =    ")
+			== "the input ends with '=', which needs an operand after it");
 	}
 
 	TEST_CASE("NEG-HINT-10: command words") {

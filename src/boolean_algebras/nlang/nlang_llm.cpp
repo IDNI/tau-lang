@@ -145,6 +145,10 @@ std::string extract_openai(const json::value& reply, std::string* why) {
 	const json::value* choices = member(reply, "choices");
 	if (!choices || !choices->is_array() || choices->size() == 0)
 		return no_answer(why, "the reply has no choices");
+	if (const std::string* stop = string_member((*choices)[0],
+			"finish_reason");
+		stop && (*stop == "length" || *stop == "content_filter"))
+			return no_answer(why, "the reply stopped with " + *stop);
 	const json::value* message = member((*choices)[0], "message");
 	const std::string* content = message
 		? string_member(*message, "content") : nullptr;
@@ -155,7 +159,8 @@ std::string extract_openai(const json::value& reply, std::string* why) {
 
 std::string extract_anthropic(const json::value& reply, std::string* why) {
 	if (const std::string* stop = string_member(reply, "stop_reason");
-		stop && (*stop == "refusal" || *stop == "max_tokens"))
+		stop && (*stop == "refusal" || *stop == "max_tokens"
+			|| *stop == "model_context_window_exceeded"))
 			return no_answer(why, "the reply stopped with " + *stop);
 	const json::value* content = member(reply, "content");
 	if (!content || !content->is_array())
@@ -265,6 +270,16 @@ std::string llm_extract_text(llm_provider provider,
 	if (auto err = error_of(reply)) return no_answer(why, *err);
 	return provider == llm_provider::anthropic
 		? extract_anthropic(reply, why) : extract_openai(reply, why);
+}
+
+bool llm_reply_cut_at_max_tokens(llm_provider provider,
+	const std::string& response)
+{
+	if (provider != llm_provider::anthropic) return false;
+	auto parsed = json::parse(response);
+	if (parsed.has_error() || !parsed.has_value()) return false;
+	const std::string* stop = string_member(parsed.value(), "stop_reason");
+	return stop && *stop == "max_tokens";
 }
 
 } // namespace idni::tau_lang

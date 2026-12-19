@@ -149,13 +149,16 @@ add_multiline_repl_test(ltl_operators-run_unrealizable_refused
 	STDIN "run (${_o}) U (${_i}).\\nq\\n"
 	NO_FAIL_REGEX REQUIRES ltlsynt)
 
-# Every level of ltl-simplification keeps a strategy that alternates o1
+# Every level of ltl-simplification keeps a strategy that alternates o1 (the
+# data game on codes alone: a strategy the codes do not give is the
+# abstraction's, which the level simplifies)
 foreach(_level no bisim bwoa sat bisim-sat bwoa-sat)
 	add_repl_test(ltl_operators-simplification_${_level}_alternates
 		"set ltl-simplification ${_level}. run 4 steps (G(F(${_o}))) && (G(F(o1[t]:bv[1] = 0)))."
 		"o1\\[0\\] := ([01]).*o1\\[1\\] := ([01]).*o1\\[2\\] := ([01]).*o1\\[3\\] := ([01])"
 		FAIL_REGEX "UNKNOWN|Error|o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0.*o1\\[3\\] := 0|o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
-		REQUIRES ltlsynt)
+		REQUIRES ltlsynt
+		ENV TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 endforeach()
 
 # The witness of `G(o1 -> !i1) && F(o1)`: the environment keeps i1 at 1,

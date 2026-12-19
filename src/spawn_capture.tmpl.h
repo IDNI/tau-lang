@@ -97,6 +97,13 @@ inline std::string spawn_output_text(const std::string& out) {
 		: truncate_for_message(out);
 }
 
+// The bound of the watchdog in milliseconds, 0 for none: the milliseconds of
+// the options when they are set, else the whole seconds of the call.
+inline int64_t spawn_timeout_ms(int timeout_sec, const spawn_options& opts) {
+	if (opts.timeout_ms > 0) return opts.timeout_ms;
+	return timeout_sec > 0 ? int64_t{ timeout_sec } * 1000 : 0;
+}
+
 // Wakes the timeout watchdog the moment the child's output is drained, so
 // the caller, which joins the watchdog before reaping the child, never waits
 // out a polling interval after every spawn.
@@ -381,17 +388,18 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	std::atomic<limit_kind> stopped_for{limit_kind::none};
 	std::thread killer;
 	const child_limits command = child_limits::of_command();
-	if (timeout_sec > 0 || command.bound()) {
+	const int64_t timeout_ms = spawn_timeout_ms(timeout_sec, opts);
+	if (timeout_ms > 0 || command.bound()) {
 		HANDLE proc = pi.hProcess;
-		killer = std::thread([proc, job, timeout_sec, command, &done,
+		killer = std::thread([proc, job, timeout_ms, command, &done,
 			&watchdog_fired, &stopped_for]()
 		{
 			using clock = std::chrono::steady_clock;
-			const auto own = clock::now() + std::chrono::seconds(
-				timeout_sec > 0 ? timeout_sec : 0);
+			const auto own = clock::now()
+				+ std::chrono::milliseconds(timeout_ms);
 			const auto step = command.bound()
 				? std::chrono::milliseconds(50)
-				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
+				: std::chrono::milliseconds(timeout_ms);
 			// the whole tree of the child when it is in its job
 			auto terminate = [&] {
 				return job ? TerminateJobObject(job, 128 + 15)
@@ -412,7 +420,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 					if (terminate()) stopped_for.store(k);
 					return;
 				}
-				if (timeout_sec > 0 && clock::now() >= own) {
+				if (timeout_ms > 0 && clock::now() >= own) {
 					if (terminate()) watchdog_fired.store(true);
 					return;
 				}
@@ -573,6 +581,89 @@ inline int linux_spawn_child(pid_t& pid, const std::vector<char*>& cargv,
 }
 #endif
 
+/// A fallback for the platforms without a parent-death signal (macOS and
+/// the other BSDs, which start the child with posix_spawn): a small shell
+/// beside the child waits on a pipe whose write end only tau holds. When
+/// tau dies, by SIGKILL as well, the system closes that end, the shell
+/// reads end-of-file and kills the child's process group. A normal end
+/// calls @ref release, which kills the shell first, so it never fires for
+/// a group that is gone. The guard is best effort: when it cannot start,
+/// the child runs as it would without it.
+class parent_death_guard {
+public:
+	/// Guards the process group @p group. The shell is started with
+	/// @p close_fds closed, so it holds no end of a pipe that tau reads
+	/// to its end (the output of the child).
+	parent_death_guard(pid_t group, const std::vector<int>& close_fds) {
+		int p[2];
+		if (::pipe(p) != 0) return;
+		// out of the way of the descriptors the shell gets by number, and
+		// closed on exec, so no child but the shell's own copy holds it
+		for (int& fd : p) {
+			const int moved = ::fcntl(fd, F_DUPFD_CLOEXEC, 3);
+			::close(fd);
+			fd = moved;
+		}
+		if (p[0] < 0 || p[1] < 0) {
+			if (p[0] >= 0) ::close(p[0]);
+			if (p[1] >= 0) ::close(p[1]);
+			return;
+		}
+		posix_spawn_file_actions_t fa;
+		if (posix_spawn_file_actions_init(&fa) != 0) {
+			::close(p[0]); ::close(p[1]);
+			return;
+		}
+		posix_spawn_file_actions_adddup2(&fa, p[0], STDIN_FILENO);
+		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null",
+			O_WRONLY, 0);
+		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null",
+			O_WRONLY, 0);
+		for (int fd : close_fds)
+			posix_spawn_file_actions_addclose(&fa, fd);
+		posix_spawnattr_t attr;
+		if (posix_spawnattr_init(&attr) != 0) {
+			posix_spawn_file_actions_destroy(&fa);
+			::close(p[0]); ::close(p[1]);
+			return;
+		}
+		// its own group: a terminal's SIGINT must not end it before tau
+		posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+		posix_spawnattr_setpgroup(&attr, 0);
+		// read fails at end-of-file: tau is gone
+		const std::string group_arg = std::to_string(group);
+		std::vector<char*> args{
+			const_cast<char*>("sh"), const_cast<char*>("-c"),
+			const_cast<char*>("read -r line; kill -s KILL -- \"-$1\""),
+			const_cast<char*>("sh"), const_cast<char*>(group_arg.c_str()),
+			nullptr };
+		pid_t sh;
+		if (posix_spawn(&sh, "/bin/sh", &fa, &attr, args.data(), environ)
+			== 0) { pid_ = sh; write_end_ = p[1]; }
+		else ::close(p[1]);
+		::close(p[0]);
+		posix_spawnattr_destroy(&attr);
+		posix_spawn_file_actions_destroy(&fa);
+	}
+	parent_death_guard(const parent_death_guard&) = delete;
+	parent_death_guard& operator=(const parent_death_guard&) = delete;
+	~parent_death_guard() { release(); }
+	/// Ends the guard: the shell dies first, then the pipe closes, so the
+	/// group is left alone. Call it before the child is reaped, while the
+	/// group id is still its own.
+	void release() {
+		if (pid_ <= 0) return;
+		::kill(pid_, SIGKILL);
+		while (::waitpid(pid_, nullptr, 0) < 0 && errno == EINTR) {}
+		::close(write_end_);
+		pid_ = -1;
+		write_end_ = -1;
+	}
+private:
+	pid_t pid_ = -1;
+	int write_end_ = -1;
+};
+
 inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	int timeout_sec, std::function<bool(int)> exit_ok,
 	const spawn_options& opts)
@@ -709,6 +800,11 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 
 	// The group dies with tau (child_processes.h).
 	live_child listed(-pid);
+#ifndef __linux__
+	// posix_spawn gives no parent-death signal: a SIGKILL of tau would
+	// leave the child running, so a guard ends its group then.
+	parent_death_guard guard(pid, { pipefd[0], pipefd[1] });
+#endif
 
 	// Watchdog thread: after timeout_sec seconds, or when the command
 	// reaches a limit (global_limits.h), which it checks every 50 ms,
@@ -721,16 +817,17 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	std::atomic<limit_kind> stopped_for{limit_kind::none};
 	std::thread killer;
 	const child_limits command = child_limits::of_command();
-	if (timeout_sec > 0 || command.bound()) {
-		killer = std::thread([pid, timeout_sec, command, &done, &fired,
+	const int64_t timeout_ms = spawn_timeout_ms(timeout_sec, opts);
+	if (timeout_ms > 0 || command.bound()) {
+		killer = std::thread([pid, timeout_ms, command, &done, &fired,
 			&stopped_for]()
 		{
 			using clock = std::chrono::steady_clock;
-			const auto own = clock::now() + std::chrono::seconds(
-				timeout_sec > 0 ? timeout_sec : 0);
+			const auto own = clock::now()
+				+ std::chrono::milliseconds(timeout_ms);
 			const auto step = command.bound()
 				? std::chrono::milliseconds(50)
-				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
+				: std::chrono::milliseconds(timeout_ms);
 			for (;;) {
 				if (!done.wait_for(step)) return;
 				// nothing may leave this thread: a measure that fails
@@ -743,7 +840,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 					if (command.memory) k = limit_kind::memory;
 				}
 				if (k != limit_kind::none) { stopped_for.store(k); break; }
-				if (timeout_sec > 0 && clock::now() >= own) {
+				if (timeout_ms > 0 && clock::now() >= own) {
 					fired.store(true);
 					break;
 				}
@@ -772,6 +869,9 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 		::close(pipefd[0]);
 		done.stop();
 		if (killer.joinable()) killer.join();
+#ifndef __linux__
+		guard.release();
+#endif
 		int st = 0;
 		while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
 		throw;
@@ -789,6 +889,9 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	done.stop();
 	if (killer.joinable()) killer.join();
 	listed.release();
+#ifndef __linux__
+	guard.release(); // before the reap, while the group id is still ours
+#endif
 	int status = 0, wp;
 	do { wp = ::waitpid(pid, &status, 0); } while (wp < 0 && errno == EINTR);
 	if (wp < 0) {

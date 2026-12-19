@@ -58,6 +58,46 @@ TEST_SUITE("repl history file") {
 		CHECK( h.size() == 1000 );
 	}
 
+	TEST_CASE("a symbolic link to the history is kept and its target trimmed") {
+		namespace fs = std::filesystem;
+		const auto dir = scratch_dir();
+		const auto real = dir / "real_history";
+		const auto link = dir / ".tau_history";
+		write_lines(real, 0, 1500);
+		std::error_code ec;
+		fs::create_symlink(real, link, ec);
+		if (ec) return; // symbolic links are not available here
+		CHECK( trim_history_file(link.string(), 1000) );
+		CHECK( fs::is_symlink(link) );
+		const auto lines = read_lines(real);
+		REQUIRE( lines.size() == 1000 );
+		CHECK( lines.front() == "entry 500" );
+		CHECK( lines.back() == "entry 1499" );
+	}
+
+	TEST_CASE("the permissions of the history file are kept") {
+		namespace fs = std::filesystem;
+		const auto p = scratch_dir() / ".tau_history";
+		write_lines(p, 0, 1500);
+		fs::permissions(p, fs::perms::owner_read | fs::perms::owner_write,
+			fs::perm_options::replace);
+		CHECK( trim_history_file(p.string(), 1000) );
+		CHECK( fs::status(p).permissions()
+			== (fs::perms::owner_read | fs::perms::owner_write) );
+	}
+
+	TEST_CASE("an existing temporary file is not overwritten") {
+		const auto p = scratch_dir() / ".tau_history";
+		write_lines(p, 0, 1500);
+		const auto tmp = p.string() + ".tmp";
+		{ std::ofstream out(tmp); out << "unrelated\n"; }
+		CHECK( trim_history_file(p.string(), 1000) );
+		const auto other = read_lines(tmp);
+		REQUIRE( other.size() == 1 );
+		CHECK( other.front() == "unrelated" );
+		CHECK( read_lines(p).size() == 1000 );
+	}
+
 	TEST_CASE("a file within the limit is left alone") {
 		const auto p = scratch_dir() / ".tau_history";
 		write_lines(p, 0, 10);

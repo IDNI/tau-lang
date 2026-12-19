@@ -27,46 +27,32 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Cap on the data atoms the omcat (qlt) T3 encodings accept: the
- * A/B/D skeletons and the semantic PWR compute `1 << K` and enumerate 2^K
- * masks, so K is bounded here. Above the cap the default
- * ABA-oracle path decides instead. Bound to the option `qlt-t3-cap`;
- * clamped to 30 (a signed shift is undefined at 31); 0 = unlimited within
- * that bound.
+ * @brief Retired: bound to the option `qlt-t3-cap`, which has no effect.
+ * The semantic revision it capped is gone; the option keeps its range
+ * (0..30) so scripts that set it keep running.
  */
 inline size_t qlt_t3_encoding_cap = 20;
 
 /**
- * @brief Cap on the output-position combinations the constant-output fast
- * path in front of Algorithm B enumerates (LA-10): |T1|^outputs candidate
- * constant assignments, each checked with `ltlfilt`. Above it the fast
- * path declines and Algorithm B decides. Bound to the option
- * `qlt-const-output-max`; 0 = unlimited.
+ * @brief Retired: bound to the option `qlt-const-output-max`, which has no
+ * effect. The data game decides qlt and gives its strategy, and nothing
+ * enumerates constant outputs.
  */
 inline size_t qlt_const_output_max = 100;
 
 /**
- * @brief Cap on the formula instances one decision by cells evaluates (the
- * quantifier elimination, the comparisons over named endpoints and the point
- * solver); past it the decision is left open. Bound to the option
- * `qlt-cells-budget`; 0 = unlimited.
+ * @brief Retired: bound to the option `qlt-cells-budget`, which has no
+ * effect. A decision by cells visits finitely many cells and stops at the
+ * time or memory limit of the command, never at a count.
  */
-inline size_t qlt_cells_budget = 1 << 16;
+inline size_t qlt_cells_budget = 0;
 
 /**
- * @brief Cap on the other free variables, and on the named endpoints, a
- * decision by cells ranges over; above it the decision is left open. Bound
- * to the option `qlt-cells-max-params`; 0 = unlimited.
+ * @brief Retired: bound to the option `qlt-cells-max-params`, which has no
+ * effect. A decision by cells ranges over any number of other free
+ * variables and named endpoints.
  */
-inline size_t qlt_cells_max_params = 2;
-
-/// Effective T3 atom cap: `qlt_t3_encoding_cap` bounded by 30.
-inline int qlt_t3_encoding_cap_effective() {
-	const size_t hard = 30;
-	const size_t cap = qlt_t3_encoding_cap;
-	if (cap == 0 || cap > hard) return (int) hard;
-	return (int) cap;
-}
+inline size_t qlt_cells_max_params = 0;
 
 
 /** @brief Type tree of the qlt type. */

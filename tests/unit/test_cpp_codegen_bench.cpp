@@ -75,8 +75,12 @@ static const char* ECHO_FORMULA =
 //  Atoms 6-9  : o_j[t] != o_j[t-1/t-2]  (self-lookback)       (4)
 //  Atoms 10-13: cross-stream lookback (o1 vs o2 past)          (4)
 //  Atoms 14-20: output vs input at [t],[t-1],[t-2]             (7)
+// Every statement starts at step 0, so the lookbacks are covered by
+// [t > 1]: unguarded, compile_spec refuses the spec (a read such as o1[t-1]
+// before step 0) and the benchmark skips it. The guard asks the conjunction
+// from step 2 on, where the clause started before.
 static const char* ATOMLESS2_FORMULA =
-    "G ("
+    "G ([t > 1] -> ("
     "   ! (o1[t]:tau = {T.}:tau)"
     " && ! (o1[t]:tau = {F.}:tau)"
     " && ! (o2[t]:tau = {T.}:tau)"
@@ -97,7 +101,7 @@ static const char* ATOMLESS2_FORMULA =
     " && ! (o2[t]:tau = i2[t-1]:tau)"
     " && ! (o2[t]:tau = i2[t-2]:tau)"
     " && ! (o2[t]:tau = i1[t]:tau)"
-    ").";
+    ")).";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 

@@ -22,19 +22,6 @@
 
 namespace idni::tau_lang {
 
-/// Largest region of fresh values, in tree nodes, that a
-/// `fresh_element_ledger` keeps: every committed value shrinks the region by
-/// its complement, so the region grows with each step of a run, and each
-/// shrink decides the Tau constants it holds. Past the budget the ledger
-/// stops tracking the region and values come from the general solver.
-/// Default 0 = unlimited, so only a budget the user sets bounds the region;
-/// set via `api::set_max_constant_size` or the option `max-constant-size`
-/// (`--max-constant-size`, `set max-constant-size`,
-/// `TAU_MAX_CONSTANT_SIZE`). Declared here
-/// rather than in solver.h: the verdict fingerprint of satisfiability.tmpl.h
-/// reads it, and that header cannot include solver.h.
-inline size_t max_constant_size = 0;
-
 /**
  * @typedef typed_nso
  * @brief A tree node (unused alias).
@@ -180,16 +167,20 @@ struct fresh_element_ledger {
 	std::map<uintptr_t, size_t> committed_index;
 
 	// Marks value as ledger-expressed for the rest of this run, recording a
-	// generator entry (disjoint_from = every value committed before it) so
-	// consult() can still answer a later monotone-scope question about it.
+	// generator entry (disjoint_from = every value committed before it, in
+	// DEBUG builds) so consult() can still answer a later monotone-scope
+	// question about it.
 	// Returns the generator index. The key is the node's address, so the
 	// node must stay rooted while the ledger lives: ledger_commit_witness,
 	// the one caller, pins it first.
 	size_t register_committed(tref value) {
+		// disjoint_from is read by consult() in DEBUG builds only. Copying
+		// every earlier value per commit made the commits quadratic, so
+		// other builds record it empty.
 		trefs committed;
-		committed.reserve(committed_index.size());
-		for (auto& [key, idx] : committed_index)
-			committed.push_back(generators.at(idx).value);
+		DBG(committed.reserve(committed_index.size());
+		for (const auto& kv : committed_index)
+			committed.push_back(generators.at(kv.second).value);)
 		size_t index = mint(value, std::move(committed));
 		committed_index.emplace(reinterpret_cast<uintptr_t>(value), index);
 		return index;
@@ -217,11 +208,6 @@ struct fresh_element_ledger {
 	// complement of a constant folds into a new constant); those are pinned
 	// on their own (ledger_commit_witness).
 	std::map<size_t, htref> fresh_regions;
-
-	// The types whose region outgrew `max_constant_size`: their region is
-	// no longer tracked, so no value of them counts as fresh and every
-	// choice goes to the general solver.
-	std::set<size_t> exhausted;
 };
 
 /**

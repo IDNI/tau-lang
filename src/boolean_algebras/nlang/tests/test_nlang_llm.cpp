@@ -445,12 +445,51 @@ TEST_CASE("anthropic reply: a refusal is no answer") {
 	CHECK(why.find("refusal") != std::string::npos);
 }
 
+// A reply cut at max_tokens met the limit nlang-max-tokens sets, which
+// llm_query reports as that limit, not as a reply without an answer.
+TEST_CASE("a reply cut at max_tokens is recognized as such") {
+	const std::string cut = R"({"content":[{"type":"text","text":"YE"}],)"
+		R"("stop_reason":"max_tokens"})";
+	CHECK(llm_reply_cut_at_max_tokens(llm_provider::anthropic, cut));
+	for (const char* r : {
+		R"({"content":[{"type":"text","text":"YES"}],)"
+			R"("stop_reason":"end_turn"})",
+		R"({"content":[],"stop_reason":"refusal"})",
+		R"({"stop_reason":7})", "{}", "not json", "" })
+		CHECK(!llm_reply_cut_at_max_tokens(llm_provider::anthropic, r));
+	// an openai request names no max_tokens, so no reply meets it
+	CHECK(!llm_reply_cut_at_max_tokens(llm_provider::openai, cut));
+}
+
 TEST_CASE("anthropic reply: a reply cut at max_tokens is no answer") {
 	std::string why;
 	const std::string r = R"({"content":[{"type":"text","text":"YE"}],)"
 		R"("stop_reason":"max_tokens"})";
 	CHECK(llm_extract_text(llm_provider::anthropic, r, &why).empty());
 	CHECK(why.find("max_tokens") != std::string::npos);
+}
+
+TEST_CASE("anthropic reply: a reply cut at the context window is no answer") {
+	std::string why;
+	const std::string r = R"({"content":[{"type":"text","text":"YE"}],)"
+		R"("stop_reason":"model_context_window_exceeded"})";
+	CHECK(llm_extract_text(llm_provider::anthropic, r, &why).empty());
+	CHECK(why.find("model_context_window_exceeded") != std::string::npos);
+}
+
+TEST_CASE("openai reply: a reply cut at the length limit is no answer") {
+	for (const char* stop : { "length", "content_filter" }) {
+		CAPTURE(stop);
+		std::string why;
+		const std::string r = std::string(R"({"choices":[{"message":)"
+			R"({"content":"{\"op\":\"atom\""},"finish_reason":")")
+			+ stop + "\"}]}";
+		CHECK(llm_extract_text(llm_provider::openai, r, &why).empty());
+		CHECK(why.find(stop) != std::string::npos);
+	}
+	const std::string done = R"({"choices":[{"message":{"content":"NO"},)"
+		R"("finish_reason":"stop"}]})";
+	CHECK(llm_extract_text(llm_provider::openai, done) == "NO");
 }
 
 TEST_CASE("anthropic reply: an error object is no answer") {
@@ -525,37 +564,139 @@ TEST_CASE("a nested object becomes the formula it spells") {
 	const std::string r = R"({"op":"and","left":{"op":"atom","text":"a \"b\""},)"
 		R"("right":{"op":"not","inner":{"op":"or","left":)"
 		R"({"op":"atom","text":"c"},"right":{"op":"atom","text":"d"}}}})";
-	auto f = llm_parse_decomposition(r, "whole");
+	auto f = llm_parse_decomposition(r);
 	REQUIRE(f);
 	CHECK(f->to_string() == "(a \"b\") and (not ((c) or (d)))");
 }
 
 TEST_CASE("prose and a code fence around the object are skipped") {
 	auto f = llm_parse_decomposition(
-		"Here it is:\n```json\n{ \"op\" : \"atom\", \"text\" : \"x\" }\n```",
-		"whole");
+		"Here it is:\n```json\n{ \"op\" : \"atom\", \"text\" : \"x\" }\n```");
+	REQUIRE(f);
 	CHECK(f->to_string() == "x");
 }
 
 TEST_CASE("a text holding the key of another field is not that field") {
 	auto f = llm_parse_decomposition(
-		R"({"text":"the \"op\":\"not\" trap","op":"atom"})", "whole");
+		R"({"text":"the \"op\":\"not\" trap","op":"atom"})");
+	REQUIRE(f);
 	CHECK(f->to_string() == "the \"op\":\"not\" trap");
 }
 
-TEST_CASE("a reply that spells no formula is the atom of the statement") {
-	for (const char* r : { "", "no json here", "{\"op\":\"and\"}",
-		"{\"op\":\"xor\"}", "{\"op\":\"atom\"}", "{\"op\":\"not\",",
-		"{\"op\":\"not\",\"inner\":\"x\"}", "{op: atom}" })
-		CHECK(llm_parse_decomposition(r, "whole")->to_string()
-			== "whole");
+TEST_CASE("braces in the prose before the object are skipped") {
+	for (const char* r : {
+		R"(Here is {the format}: {"op":"atom","text":"x"})",
+		R"(Unclosed { brace: {"op":"atom","text":"x"})",
+		R"({"op":"xor"} then {"op":"atom","text":"x"})",
+		R"({"note":"not a node"}
+{"op":"atom","text":"x"})" })
+	{
+		CAPTURE(r);
+		auto f = llm_parse_decomposition(r);
+		REQUIRE(f);
+		CHECK(f->to_string() == "x");
+	}
 }
 
-TEST_CASE("a malformed child is the atom of the statement, the rest stays") {
-	auto f = llm_parse_decomposition(
+TEST_CASE("a reply that spells no formula gives none") {
+	for (const char* r : { "", "no json here", "{\"op\":\"and\"}",
+		"{\"op\":\"xor\"}", "{\"op\":\"atom\"}", "{\"op\":\"not\",",
+		"{\"op\":\"not\",\"inner\":\"x\"}", "{op: atom}",
+		"{\"op\":\"atom\",\"text\":\"\"}",
+		"{\"op\":\"atom\",\"text\":\" \\n\"}",
+		"{\"op\":\"atom\",\"text\":7}", "{\"op\":1}", "{}",
+		"Here is {the format}." })
+	{
+		CAPTURE(r);
+		CHECK(!llm_parse_decomposition(r));
+	}
+}
+
+// A node that is not well formed is not replaced by the statement, which
+// would change the meaning ("(a) or (S)" for S), nor dropped: the whole
+// reply spells nothing, and an object inside it is not tried as an answer.
+TEST_CASE("one malformed node anywhere makes the whole reply spell nothing") {
+	for (const char* r : {
 		R"({"op":"or","left":{"op":"atom","text":"a"},"right":{"op":"?"}})",
-		"whole");
-	CHECK(f->to_string() == "(a) or (whole)");
+		R"({"op":"and","left":{"op":"atom","text":"a"}})",
+		R"({"op":"and","left":"a","right":{"op":"atom","text":"b"}})",
+		R"({"op":"not","inner":[{"op":"atom","text":"a"}]})",
+		R"({"op":"not","inner":{"op":"not","inner":{"op":"and",)"
+		R"("left":{"op":"atom","text":"a"},"right":{"op":"atom"}}}})",
+		R"({"op":"or","left":{"op":"atom","text":"a"},)"
+		R"("right":{"op":"atom","text":""}})" })
+	{
+		CAPTURE(r);
+		CHECK(!llm_parse_decomposition(r));
+	}
+}
+
+TEST_CASE("a nested decomposition is read operand by operand") {
+	constexpr size_t deep = 200;
+	std::string r;
+	for (size_t i = 0; i != deep; ++i)
+		r += i % 2 ? R"({"op":"not","inner":)"
+			: R"({"op":"and","left":{"op":"atom","text":"b"},"right":)";
+	r += R"({"op":"atom","text":"a"})";
+	r += std::string(deep, '}');
+	auto f = llm_parse_decomposition(r);
+	REQUIRE(f);
+	std::string expected = "a";
+	for (size_t i = deep; i-- != 0; )
+		expected = i % 2 ? "not (" + expected + ")"
+			: "(b) and (" + expected + ")";
+	CHECK(f->to_string() == expected);
+}
+
+}
+
+TEST_SUITE("nlang llm: yes or no") {
+
+TEST_CASE("a bare yes or no is the answer") {
+	for (const char* r : { "YES", "yes", "Yes", "yEs", "YES.", "yes!",
+		"  Yes\n", "\tyes.\r\n", "**YES**", "**Yes.**", "**yes**.",
+		"\"yes\"", "'Yes'", "`YES`", "_yes_" })
+	{
+		CAPTURE(r);
+		CHECK(llm_parse_yes_no(r) == std::optional<bool>{ true });
+	}
+	for (const char* r : { "NO", "no", "No.", "no!", " NO \n", "**No**",
+		"\"NO.\"", "`no`" })
+	{
+		CAPTURE(r);
+		CHECK(llm_parse_yes_no(r) == std::optional<bool>{ false });
+	}
+}
+
+// A word that only begins the reply, or stands among other words, could
+// be hedged or reversed by the rest: the reply is no answer.
+TEST_CASE("a reply that is more than a bare yes or no is none") {
+	for (const char* r : {
+		"I cannot answer with only YES or NO",
+		"No further detail is given, but it is not a contradiction",
+		"Yes, but only if it rains.",
+		"No, it is not.",
+		"YES. Actually no.",
+		"Answer: YES",
+		"YES or NO",
+		"yes no",
+		"Yes?",
+		"Yes..",
+		"yes.!",
+		"Yesterday",
+		"Nope",
+		"Not",
+		"N/A",
+		"y",
+		"",
+		"   ",
+		"**",
+		"yes\nno",
+		"\"yes\" or \"no\"" })
+	{
+		CAPTURE(r);
+		CHECK(!llm_parse_yes_no(r).has_value());
+	}
 }
 
 }

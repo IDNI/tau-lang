@@ -9,6 +9,11 @@
 # revision that compared two values of `u` reading the run before their step
 # 0 stopped there and performed no update.
 #
+# The zero test of a Tau constant is unrealizability with the inputs universal
+# and the past chosen by the system: an input read at a fixed step before step
+# 0 is a value the system chooses as well, on the safety pipeline and in the
+# game alike.
+#
 
 include(add_repl_test)
 include(tau_repl_pack)
@@ -21,6 +26,15 @@ function(before_start_test name cmd verdict)
 	add_repl_test(tau_constant_reads_before_start-${name} "${cmd}"
 		"%1: ${verdict}[\r\n]" NO_TRACE
 		FAIL_REGEX "${_before_start_fail}" REQUIRES ltlsynt bv)
+endfunction()
+
+# before_start_verdict_test(<name> <cmd> <verdict> <wrong>): as
+# before_start_test, failing on the verdict <wrong> too
+function(before_start_verdict_test name cmd verdict wrong)
+	add_repl_test(tau_constant_reads_before_start-${name} "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE
+		FAIL_REGEX "${_before_start_fail}|%1: ${wrong}[\r\n]"
+		REQUIRES ltlsynt bv)
 endfunction()
 
 # The second disjunct holds when the system keeps o2 at the value it chose
@@ -45,6 +59,91 @@ before_start_test(input_or_guarded_copy
 before_start_test(input_or_input_copy
 	"valid {always (i1[t]:bv[1] = 0) || always (i2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
 	T)
+# The held copy of a fixed step before step 0 does not parse, and the answer
+# was UNKNOWN. Here the system keeps o2 at the input read, so the constant is
+# not 0.
+before_start_test(input_or_input_before_start_copy
+	"valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
+	F)
+# The system has no say in i2, which the environment can set apart from any
+# value of the input read before step 0: the constant is 0.
+before_start_test(input_or_input_vs_input_before_start
+	"valid {always (i1[t]:bv[1] = 0) || always (i2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
+	T)
+# The system chooses the input read before step 0, as the past of the
+# constant: it takes 0 and wins the first disjunct, whatever i2 does, so the
+# constant is not 0. The game read the input as the environment's and gave 0.
+before_start_verdict_test(input_before_start_or_input
+	"valid {always (i1[-1]:bv[1] = 0) || always (i2[t]:bv[1] = 0)}:tau = 0"
+	F T)
+# The same choice on the safety pipeline, which read the input universally.
+before_start_verdict_test(input_before_start_alone
+	"valid {always (i1[-1]:bv[1] = 0)}:tau = 0"
+	F T)
+# An update text that reads the input of the step before its own: it is not
+# 0, so an update with that text is not dropped as empty.
+before_start_verdict_test(input_before_start_beside_output
+	"valid {always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1)}:tau = 0"
+	F T)
+# Control on the safety pipeline: the system chooses the value before step 0
+# but not i2, which the environment sets apart from it, so the constant is 0.
+before_start_verdict_test(input_vs_input_before_start
+	"valid {always (i2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
+	T F)
+# The zero test of such a constant inside a decided formula keeps that
+# reading: the constant is not 0, so the formula asks only that o3 stays 1,
+# and it is realizable. The same constant given to realizable is a term of
+# type tau, no specification, and is refused.
+add_repl_test(tau_constant_reads_before_start-zero_test_inside_decided_term
+	"realizable always (o3[t]:bv[1] = 1 && {always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1)}:tau != 0)"
+	": T\n" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|: F\n|not decided"
+	REQUIRES ltlsynt bv)
+add_repl_test(tau_constant_reads_before_start-same_constant_decided_refused
+	"realizable { always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau"
+	"term of type tau is a formula of the tau algebra, no specification" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|ssertion|terminate called|Segmentation|Aborted"
+	REQUIRES bv)
+# An input and an output both read before step 0, in a disjunction that goes
+# to the game. The game refused such a formula as unsupported, and the
+# comparison with 0 stayed undecided. Both values are the system's: it takes
+# 0 for the input (or for the output) and wins a disjunct, so the constant
+# is not 0. `this` is an input as well.
+before_start_verdict_test(input_before_start_or_output_before_start
+	"valid {always (i1[-1]:bv[1] = 0) || always (o2[-2]:bv[1] = 0)}:tau = 0"
+	F T)
+before_start_verdict_test(this_before_start_or_output_before_start
+	"valid {always (this[-1]:tau = 0) || always (o2[-2]:tau = 0)}:tau = 0"
+	F T)
+# The constant a self-revising run compares when its update template is
+# `{ o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau`: the template holds with
+# the past the system chooses, and o1 is the system's, so the constant is
+# not 0. Each of its two paths reads `this`, so no path is decided alone:
+# the realizability of the whole constant decides it.
+before_start_verdict_test(update_template_reading_this_and_output
+	"valid { always this[-1]:tau&o2[-2]:tau = o2[0]:tau && F o1[0]:bv[1] != 0 || always o1[0]:bv[1] = 0 && F this[-1]:tau&o2[-2]:tau != o2[0]:tau }:tau = 0"
+	F T)
+# Control: whatever values the system chooses before step 0, the environment
+# sets i2 to 0 and then to 1, which keeps it equal to neither of them: the
+# constant is 0.
+before_start_verdict_test(input_vs_input_or_output_before_start
+	"valid {always (i2[t]:bv[1] = i1[-1]:bv[1]) || always (i2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
+	T F)
+# A formula with no future operator holds at every step: its bare conjuncts
+# are invariants. The disjunction over the input i2, one disjunct of which the
+# system wins alone (o2 kept at 0), sends the formula to the game, which the
+# bare conjuncts alone would not do. o1 cannot both equal the input read and
+# change at every step, so the invariant fails at some step and the constant
+# is 0. Read at step 0 only, the bare conjuncts would hold and the answer
+# would be wrong (not 0).
+before_start_test(bare_invariant_input_before_start
+	"valid {o1[t]:bv[1] = i1[-1]:bv[1] && o1[t]:bv[1] != o1[t-1]:bv[1] && (always (i2[t]:bv[1] = 0) || always (o2[t]:bv[1] = 0))}:tau = 0"
+	T)
+# The same invariant without the change of o1 is kept by copying the input
+# read, and the second disjunct is won by the system: the constant is not 0.
+before_start_test(bare_invariant_input_before_start_copy
+	"valid {o1[t]:bv[1] = i1[-1]:bv[1] && (always (i2[t]:bv[1] = 0) || always (o2[t]:bv[1] = 0))}:tau = 0"
+	F)
 # One value for o2[-1], read alone and against step t.
 before_start_test(input_or_pinned_copy
 	"valid {always (i1[t]:bv[1] = 0) || always (o2[-1]:bv[1] = 1 && o2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
@@ -52,6 +151,56 @@ before_start_test(input_or_pinned_copy
 before_start_test(input_or_pinned_copy_contradiction
 	"valid {always (i1[t]:bv[1] = 0) || always (o2[-1]:bv[1] = 1 && o2[t]:bv[1] = o2[-1]:bv[1] && o2[t]:bv[1] = 0)}:tau = 0"
 	T)
+
+# With an uninterpreted constant beside the read before step 0, the
+# constant is decided value by value of <:c>, each as the literal of a set of
+# programs. That literal was refused as one a program plays from step 0, and
+# the check of each realizable value built the program of a game for a
+# held copy of o2[-1], whose step constraint `[t = -1]` does not parse: Tau
+# contradicted itself. At each value of <:c> the system chooses o2[-1] apart
+# from it and keeps o2 there, so the constant is not 0.
+add_repl_test(tau_constant_reads_before_start-input_or_copy_apart_from_constant
+	"valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1] && <:c>:bv[1] != o2[-1]:bv[1])}:tau = 0"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|%1: T[\r\n]|contradicts itself|which no run plays"
+	REQUIRES ltlsynt bv)
+# Control: the environment sets i2 apart from any value chosen before step
+# 0, whatever <:c> is, so the constant is 0.
+before_start_verdict_test(input_or_input_apart_from_constant
+	"valid {always (i1[t]:bv[1] = 0) || always (i2[t]:bv[1] = o2[-1]:bv[1] && <:c>:bv[1] != o2[-1]:bv[1])}:tau = 0"
+	T F)
+# Control: the same formula as the literal of a set of programs, which a
+# program plays from step 0, is still refused.
+add_repl_test(tau_constant_reads_before_start-program_set_apart_from_constant_refused
+	"sat { { always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1] && <:c>:bv[1] != o2[-1]:bv[1]) }:tau } = 0"
+	"position o2\\[-1\\].* is before step 0, which no run plays" NO_TRACE
+	FAIL_REGEX ": T\n|: F\n|ssert|Segmentation|Aborted|contradicts itself"
+	REQUIRES bv)
+
+# A constant of type sbf has infinitely many values, so no value decides
+# alone: the data game of the block, which holds <:c> rigid, gives the values
+# of <:c> it has a program for. The game built a held copy of o2[-1], whose
+# step constraint `[t = -1]` does not parse, and gave no condition. It reads
+# o2[-1] as a value the system chooses before the play, as the realizability
+# of the block does: the environment sets i1 apart from it unless <:c> is 0,
+# so the block is empty at c = 1 and not at c = 0.
+add_repl_test(tau_constant_reads_before_start-data_game_condition_infinite_constant
+	"sat {always (i1[t]:sbf & <:c>:sbf = o2[-1]:sbf)}:tau != 0 && <:c>:sbf = 1"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|%1: T[\r\n]|contradicts itself|which no run plays|Syntax Error"
+	REQUIRES ltlsynt sbf)
+add_repl_test(tau_constant_reads_before_start-data_game_condition_infinite_constant_met
+	"sat {always (i1[t]:sbf & <:c>:sbf = o2[-1]:sbf)}:tau != 0 && <:c>:sbf = 0"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|%1: F[\r\n]|contradicts itself|which no run plays|Syntax Error"
+	REQUIRES ltlsynt sbf)
+# Control: the same block reading o2 one step back, which at step 0 is the
+# value before step 0 the system chooses, keeps its answer.
+add_repl_test(tau_constant_reads_before_start-data_game_condition_infinite_constant_relative
+	"sat {always (i1[t]:sbf & <:c>:sbf = o2[t-1]:sbf)}:tau != 0 && <:c>:sbf = 1"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|%1: T[\r\n]|contradicts itself"
+	REQUIRES ltlsynt sbf)
 
 # A run whose output is such a constant, which is not 0.
 add_repl_test(tau_constant_reads_before_start-run_value
@@ -78,3 +227,81 @@ add_repl_test(tau_constant_reads_before_start-driver_replaced_pinned
 	"o3\\[4\\] := 3" NO_TRACE
 	FAIL_REGEX "${_before_start_fail}|no update candidate was accepted"
 	REQUIRES ltlsynt bv)
+
+# A term of type tau is no specification to decide or run, whatever its
+# formula reads: the zero test of the constant reads a fixed step before
+# step 0 as a value of the past the system chooses, and a decision taking
+# that reading for its own answered T. It is refused over infinite and
+# finite traces alike, and with A or E in the formula.
+set(_term_before_start_fail ": T\n|: F\n|Execution step|ssert|Segmentation|Aborted")
+set(_term_before_start_refusal "term of type tau is a formula of the tau algebra, no specification")
+add_repl_test(tau_constant_reads_before_start-decided_term_refused
+	"realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"${_term_before_start_refusal}" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+add_repl_test(tau_constant_reads_before_start-decided_term_refused_over_finite_traces
+	"realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"${_term_before_start_refusal}" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+add_repl_test(tau_constant_reads_before_start-decided_term_output_refused
+	"realizable { always o2[t]:sbf = o2[-1]:sbf }:tau"
+	"${_term_before_start_refusal}" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+add_repl_test(tau_constant_reads_before_start-run_of_term_refused
+	"run 2 steps { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
+	"${_term_before_start_refusal}" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+add_repl_test(tau_constant_reads_before_start-decided_term_with_E_refused
+	"fragment ctl_star. realizable { (E (sometimes i2[t]:sbf = 1)) && (always o2[t]:sbf = 1 && i1[-1]:sbf = 1) }:tau"
+	"${_term_before_start_refusal}" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+# A program of a set plays its literal from step 0: the literal is anchored
+# there and a read at a fixed step before step 0 is refused, on the compiled
+# route (over an input, or `realizable`) and on the plain route of an
+# input-free set alike.
+add_repl_test(tau_constant_reads_before_start-program_set_literal_refused
+	"realizable { { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau }"
+	"position i1\\[-1\\].* is before step 0, which no run plays" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+add_repl_test(tau_constant_reads_before_start-program_set_input_free_refused
+	"sat { { always o2[-1]:sbf = 1 }:tau } = 0"
+	"position o2\\[-1\\].* is before step 0, which no run plays" NO_TRACE
+	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
+
+# A self-revising run whose update template reads `this` and o2 before its
+# step 0. Before step 0 the run decides the comparisons of its constants; the
+# game refused the template as unsupported, they stayed undecided, and the
+# run stopped there as not executable. Input 2 at steps 1 and 3 issues the
+# template, which sets o2[2] to the specification played at step 1; input 0
+# at step 2 issues `o1[0] = 0`; inputs 1 and 3 are the all-ones value, which
+# writes o2 to u.
+set(_before_start_word "G((i1[t]:bv[2] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[2] = {1}:bv[2] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[2] = {2}:bv[2] -> u[t] = { o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau) && (i1[t]:bv[2] = 1 -> u[t] = o2[t]:tau)) && o2[0]:tau = 1 && G(o3[t]:tau = this[t]:tau)")
+add_multiline_repl_test(tau_constant_reads_before_start-word_replay
+	"o2\\[0\\] := T[\r\n].*u\\[1\\] +:= always .*o2\\[2\\] := always .*u\\[4\\] +:= always"
+	STDIN "run 5 steps ${_before_start_word} .\\n1\\n2\\n0\\n2\\n3\\nq\\n"
+	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
+	TIMEOUT 240 REQUIRES ltlsynt bv)
+
+# The same template in a run whose other inputs set u to 0: the all-ones
+# input at step 0 and input 4 at step 4, after the template was issued at
+# step 3.
+set(_before_start_idle "G((i1[t]:bv[3] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[3] = {1}:bv[3] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[3] = {2}:bv[3] -> u[t] = { o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau) && (i1[t]:bv[3] = {3}:bv[3] -> u[t] = o2[t]:tau) && (i1[t]:bv[3] >= {4}:bv[3] -> u[t] = 0)) && o2[0]:tau = 1 && G(o3[t]:tau = this[t]:tau)")
+add_multiline_repl_test(tau_constant_reads_before_start-word_replay_idle
+	"u\\[0\\] +:= F[\r\n].*u\\[1\\] +:= always .*o2\\[2\\] := always .*u\\[3\\] +:= always .*u\\[4\\] +:= F[\r\n]"
+	STDIN "run 5 steps ${_before_start_idle} .\\n1\\n2\\n0\\n2\\n4\\nq\\n"
+	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
+	TIMEOUT 240 REQUIRES ltlsynt bv)
+
+# The word run one step further, input 1 at step 5. Input 3 at step 4 sets u
+# to o2[4], the `&` of the specification played at step 2 and the one played
+# at step 3, which share every clause, and the revision conjoins that update
+# with the clauses the running specification keeps. Each shared clause is
+# kept once: held three times, the zero test of the `this` constant at
+# step 5 expanded its paths over three times the clauses and took minutes.
+# The five steps of tau_constant_reads_before_start-word_replay keep their
+# answer.
+add_multiline_repl_test(tau_constant_reads_before_start-word_replay_step5
+	"u\\[4\\] +:= always .*o3\\[5\\] := always"
+	STDIN "run 6 steps ${_before_start_word} .\\n1\\n2\\n0\\n2\\n3\\n1\\nq\\n"
+	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
+	TIMEOUT 120 REQUIRES ltlsynt bv)

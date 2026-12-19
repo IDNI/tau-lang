@@ -4,12 +4,17 @@
 // operations without an exact value that a run of the specification
 // reaches (README, "Overflow warnings").
 
+#include <optional>
 #include <set>
+#include <sstream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "api.h"
+#include "bounded_call.h"
+#include "ltl_self_check.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "api"
@@ -85,28 +90,51 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				&& bound.contains(t.first());
 		}) != nullptr;
 	};
+	auto is_case_op = is<node>({ tau::bf_sub, tau::bf_div, tau::bf_mod,
+		tau::bf_shl });
 	for (tref atom : tau::get(spec).select_all(is_atomic_fm<node>)) {
 		// The checks below conjoin the atom with spec outside every
 		// binder, where a variable bound above the atom would be free.
 		if (!bound.empty() && reads_bound(atom)) continue;
-		for (tref op : tau::get(atom).select_all(is<node>({ tau::bf_sub,
-			tau::bf_div, tau::bf_mod, tau::bf_shl })))
-		{
+		// A case is tested on the operands the atom computes with, at the
+		// width its decision widens it to: widened on its own, a case such
+		// as `o3' = 0` is read at the written width and holds where the
+		// atom's own operand does not. The widened operations are those of
+		// the written ones in the same order; if the pass changed their
+		// number or kinds, the written operands stand.
+		tref wide = atom;
+		if (widening) {
+			auto widened = pack_widen_arithmetic<node>(atom);
+			if (widened.has_value() && widened.value())
+				wide = widened.value();
+			checked.append(std::move(widened).report());
+		}
+		const auto written_ops = tau::get(atom).select_all(is_case_op);
+		const auto wide_ops = tau::get(wide).select_all(is_case_op);
+		bool paired = written_ops.size() == wide_ops.size();
+		for (size_t i = 0; paired && i < written_ops.size(); ++i)
+			paired = tau::get(written_ops[i]).get_type()
+				== tau::get(wide_ops[i]).get_type()
+				&& tau::get(wide_ops[i]).children_size() == 2;
+		for (size_t i = 0; i < written_ops.size(); ++i) {
+			tref op = written_ops[i];
 			const auto& o = tau::get(op);
 			if (o.children_size() != 2) continue;
 			tref a = o.child(0), b = o.child(1);
+			tref wa = paired ? tau::get(wide_ops[i]).child(0) : a;
+			tref wb = paired ? tau::get(wide_ops[i]).child(1) : b;
 			tref cond = nullptr;
 			std::string sym, what;
 			switch (o.get_type()) {
 			case tau::bf_sub:
 				if (!widening || (is_constant(a) && is_constant(b))) break;
-				cond = tau::build_bf_lt(a, b), sym = " - ";
+				cond = tau::build_bf_lt(wa, wb), sym = " - ";
 				what = "the subtraction goes below 0, where it has no "
 					"exact value";
 				break;
 			case tau::bf_div:
 			case tau::bf_mod:
-				cond = tau::build_bf_eq_0(b);
+				cond = tau::build_bf_eq_0(wb);
 				// a constant divisor is a case only when it is 0
 				if (is_constant(b) && !tau::get(b).equals_0()
 					&& !tau::get(cond).equals_T())
@@ -124,7 +152,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 			case tau::bf_shl:
 				if (!widening || is_constant(b)) break;
 				cond = tau::build_bf_neq(tau::build_bf_shr(
-					tau::build_bf_shl(a, b), b), a);
+					tau::build_bf_shl(wa, wb), wb), wa);
 				sym = " << ";
 				what = "the shift by a variable amount pushes bits out, "
 					"which are lost";
@@ -142,8 +170,74 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				std::move(text), std::move(what) });
 		}
 	}
+	// One step of the specification: the bodies of its always conjuncts,
+	// without their always, so an example is a step of a run and not only
+	// a solution of the case. Another shape (a conjunct that is not an
+	// always) leaves the example out.
+	tref step = nullptr;
+	for (tref c : get_cnf_wff_clauses<node>(spec)) {
+		const auto& t = tau::get(c);
+		if (!t.child_is(tau::wff_always)) { step = nullptr; break; }
+		tref body = t[0].first();
+		step = step ? tau::build_wff_and(step, body) : body;
+	}
 	// the trace printed is the one of the specification, not its checks
 	fixpoint_trace_scope quiet(false);
+	// The warnings are optional: a question of theirs that passes a time
+	// budget (bv-solve-timeout) has no answer and drops its own warning,
+	// but never the verdict in r. The flag the budget leaves would reach
+	// the boundary of the unit of work, which turns any exhausted budget
+	// into an error without a value, so each question runs in a scope of
+	// its own that keeps the flag (time_budget_handled). What the question
+	// left in the caches was computed from the missing answer, so they are
+	// emptied; no reference into one is held between two questions.
+	// A question without an answer leaves in `why` what stopped it: the
+	// limit that ran out, named as its own error names it, or the error of
+	// the question, whose report no print shows; the warning that reads
+	// the missing answer says it.
+	std::string why;
+	auto ask = [&](auto&& question) {
+		using value_t = std::remove_cvref_t<decltype(question().value())>;
+		std::optional<value_t> answer;
+		why.clear();
+		time_budget_handled budget;
+		auto a = question();
+		if (budget.ran_out()) {
+			why = time_budget_exhausted();
+			tree<node>::clear_caches();
+		} else if (a.has_value()) answer = a.value();
+		else {
+			why = self_check_detail::failure_text(a.report());
+			if (why.empty())
+				why = "the check ended without an answer or an error";
+			else why = "the check failed: " + why;
+		}
+		checked.append(std::move(a).report());
+		return answer;
+	};
+	auto because = [&] { return why.empty() ? std::string{} : ": " + why; };
+	// A value of the example is written as a `solve` solution writes it:
+	// the top and the bottom of the variable's type as its own constant. A
+	// bare `1` of a bitvector is all ones, which a reader of `i2[t]:bv[8] =
+	// 1` takes for the number one, and the example then seems to miss the
+	// case it shows.
+	auto value_text = [&](tref var, tref val) -> std::string {
+		using tt = typename tau::traverser;
+		if (tt(val) | tau::ba_constant) return TAU_TO_STR(val);
+		const size_t t = tau_lang::find_ba_type<node>(var);
+		if (t == 0) return TAU_TO_STR(val);
+		std::stringstream ss;
+		auto ser = tau_lang::serialize_constant<node>(ss, val, t);
+		const bool written = ser.has_value() && ser.value();
+		checked.append(std::move(ser).report());
+		if (!written) return TAU_TO_STR(val);
+		auto type_name = ba_types<node>::name(t);
+		if (!type_name.has_value()) {
+			checked.append(std::move(type_name).report());
+			return TAU_TO_STR(val);
+		}
+		return "{ " + ss.str() + " }" + type_name.value();
+	};
 	for (const auto& c : checks) {
 		// reached: some trace of the specification has a step where the
 		// operation's case holds and its atom is true there, so the
@@ -152,15 +246,14 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		// unsatisfiable), so they are read as outputs here: the divisor
 		// i2[t] of i1[t] / i2[t] is 0 on some trace, whatever a
 		// controller does.
-		auto reached = sat(inputs_as_outputs<node>(tau::build_wff_and(
-			spec, tau::build_wff_sometimes(c.hit))));
-		const std::optional<bool> hit = reached.has_value()
-			? std::optional<bool>(reached.value()) : std::nullopt;
-		checked.append(std::move(reached).report());
+		const auto hit = ask([&] {
+			return sat(inputs_as_outputs<node>(tau::build_wff_and(
+				spec, tau::build_wff_sometimes(c.hit)))); });
 		// undecided: the operation may be reached
 		if (!hit) {
 			r.warning("overflow: " + c.what + ", and whether a run of the "
-				"specification reaches it could not be decided",
+				"specification reaches it could not be decided"
+				+ because(),
 				{{ label::value, truncate_for_message(c.text) }});
 			continue;
 		}
@@ -168,25 +261,27 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		std::string who;
 		if (realizable_verdict) {
 			// forced: no controller keeps that step away
-			auto avoided = realizable(tau::build_wff_and(spec,
-				tau::build_wff_always(tau::build_wff_neg(c.hit))));
-			who = !avoided.has_value()
+			const auto avoided = ask([&] {
+				return realizable(tau::build_wff_and(spec,
+					tau::build_wff_always(tau::build_wff_neg(c.hit)))); });
+			who = !avoided
 				? "; whether a controller can avoid it could not be "
-					"decided"
-				: avoided.value() ? "; a controller can avoid it"
+					"decided" + because()
+				: *avoided ? "; a controller can avoid it"
 				: "; the inputs can force it on every controller";
-			checked.append(std::move(avoided).report());
 		}
 		std::string example;
-		auto sol = solve(c.hit);
-		if (sol.has_value()) {
-			for (const auto& [var, val] : sol.value()) {
-				example += example.empty() ? " (for example " : ", ";
-				example += TAU_TO_STR(var) + " = " + TAU_TO_STR(val);
+		if (step)
+			if (const auto sol = ask([&] {
+				return solve(tau::build_wff_and(step, c.hit)); }))
+			{
+				for (const auto& [var, val] : *sol) {
+					example += example.empty() ? " (for example " : ", ";
+					example += TAU_TO_STR(var) + " = "
+						+ value_text(var, val);
+				}
+				if (!example.empty()) example += ")";
 			}
-			if (!example.empty()) example += ")";
-		}
-		checked.append(std::move(sol).report());
 		r.warning("overflow: " + c.what + ", and a run of the "
 			"specification reaches it" + example + who,
 			{{ label::value, truncate_for_message(c.text) }});
@@ -212,8 +307,8 @@ void api<node>::add_sometimes_input_hint(tref spec, result<bool>& r) {
 	if (!tau::get(spec).find_top(reads_input_eventually)) return;
 	r.warning("hint: `sometimes χ` and `!always !χ` ask that every input "
 		"sequence reaches χ; the programs for which some input sequence "
-		"reaches χ are `{ always !χ }:tau'`, decided with "
-		"`sat { always !χ }:tau' != 0`");
+		"reaches χ are the complement of a set, `{{ always !χ }}'`, "
+		"decided with `sat {{ always !χ }}' != 0`");
 }
 
 /** @internal @copydoc api::add_free_variable_warning @endinternal */

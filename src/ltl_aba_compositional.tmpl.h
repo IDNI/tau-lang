@@ -52,13 +52,18 @@ trefs ltl_output_groups(tref fm) {
 	};
 	// The clauses, as ltl_skeleton_with_testers splits them.
 	trefs clauses;
-	std::function<void(tref)> split = [&](tref n) {
+	// Walked with an explicit stack, in order: the merged always body nests
+	// one wff_and per rule, and a recursive walk would overflow the call
+	// stack on a long one (as for collect_top_and_conjuncts).
+	for (trefs todo{ fm }; !todo.empty(); ) {
+		poll_limits();
+		tref n = todo.back();
+		todo.pop_back();
 		if (const auto& t = tau::get(n); t.child_is(tau::wff_and)) {
-			split(t[0].first());
-			split(t[0].second());
+			todo.push_back(t[0].second());
+			todo.push_back(t[0].first());
 		} else clauses.push_back(n);
-	};
-	split(fm);
+	}
 	auto is_always = [&](tref clause) {
 		return tau::get(peel(clause)).child_is(tau::wff_always);
 	};
@@ -92,20 +97,26 @@ trefs ltl_output_groups(tref fm) {
 			pieces.push_back({ clause, false });
 			continue;
 		}
-		std::function<void(tref)> body = [&](tref n) {
+		// the body's conjuncts, in order, with no frame per link
+		for (trefs todo{ tau::get(peel(clause))[0].first() };
+			!todo.empty(); )
+		{
+			poll_limits();
+			tref n = todo.back();
+			todo.pop_back();
 			if (const auto& b = tau::get(peel(n)); b.child_is(tau::wff_and)) {
-				body(b[0].first());
-				body(b[0].second());
+				todo.push_back(b[0].second());
+				todo.push_back(b[0].first());
 			} else pieces.push_back({ n, true });
-		};
-		body(tau::get(peel(clause))[0].first());
+		}
 	}
 	// The pieces joined by a shared output or a shared constant; inputs and
 	// the warm-up marker of pin_written_warm_ups join none.
 	std::vector<size_t> parent(pieces.size());
 	std::iota(parent.begin(), parent.end(), 0);
-	std::function<size_t(size_t)> find = [&](size_t i) {
-		return parent[i] == i ? i : parent[i] = find(parent[i]);
+	auto find = [&](size_t i) {
+		while (parent[i] != i) i = parent[i] = parent[parent[i]];
+		return i;
 	};
 	std::map<std::string, size_t> owner;
 	std::vector<bool> marker_only(pieces.size(), false);

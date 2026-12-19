@@ -68,6 +68,14 @@ inline bool lean_decide_crosscheck_param = false;
  * normalized via `normalize_temporal_quantifiers`. Cached per input under
  * `TAU_CACHE`.
  *
+ * A data quantifier whose scope holds a temporal operator is first moved
+ * inward by the exchanges that hold on every trace
+ * (`commute_quantifiers_over_time`), so `all x G φ` is eliminated below the
+ * `G`; one that the elimination below the temporal operators leaves, and
+ * whose variable has finitely many values (bool, bv), is then replaced by
+ * its expansion over the values (`eliminate_quantifiers_over_time`), and the
+ * result is normalized.
+ *
  * A BA offering arithmetic widening (see `pack_widen_arithmetic`,
  * ba_pack_traits.h) elaborates the formula's atoms first, as
  * `normalize_non_temp` and `normalize_with_temp_simp` do.
@@ -199,6 +207,38 @@ template <NodeType node>
 tref eliminate_functional_quantifiers(tref fm);
 
 /**
+ * @brief @p fm without a data quantifier over time whose variable has
+ * finitely many values (is_finite_quantifier_over_time: bool, bv[n]).
+ *
+ * A data quantifier binds one value for its whole scope, at every step the
+ * temporal operators there read. After the exchanges of
+ * commute_quantifiers_over_time, which hold for every type, each such
+ * quantifier left is replaced by its expansion: the conjunction (`all`) or
+ * disjunction (`ex`) of its scope with each value of the type, in the
+ * order its algebra lists them (pack_first_value, pack_next_value), put in
+ * place of the free occurrences of the variable. A value is a constant, so
+ * it reads the same at every step: a stream read beside the quantifier
+ * (`ex y (y = i1[t] && F(o1[t] = y))`) keeps its step, and no read moves
+ * under a temporal operator. Inner quantifiers are expanded first, and the
+ * operands of a conjunction or disjunction without the variable are left
+ * out of its scope by the exchanges, so each instance holds only the part
+ * that reads the variable.
+ *
+ * The expansion holds a copy per value: 2^n for bv[n]. It is built one
+ * value at a time, and the tree store checks the user's time and memory
+ * limits for each node it builds, so a wide type stops at a limit the user
+ * set with that limit's answer. Quantifiers of other types, and those whose
+ * scope holds a path quantifier or a semantic negation, stay.
+ * @tparam node Tree node type.
+ * @param fm Formula to rewrite.
+ * @return The rewritten formula, @p fm itself when it has no such
+ * quantifier; an internal error when the algebra of a type breaks its
+ * listing of the values.
+ */
+template <NodeType node>
+result<tref> eliminate_quantifiers_over_time(tref fm);
+
+/**
  * @brief Build a fresh uninterpreted constant of the given BA type not present in `fm`.
  *
  * Scans the `uconst_name` nodes in `fm` spelled `:<name><digits>` and
@@ -274,8 +314,10 @@ result<bool> has_no_boolean_combs_of_models(tref n);
  * @param n Non-temporal formula to test (must not contain `always`/`sometimes`).
  * @return `true` if satisfiable, `false` if not; an error (UNKNOWN,
  * `code::solver_error`) when normalization leaves the closed formula
- * undecided, `internal_error` when normalization fails, `invalid_argument`
- * for a null @p n.
+ * undecided, the user's `not_found` error of `refuse_unresolved_calls`
+ * when what it leaves holds a call no definition applies to,
+ * `internal_error` when normalization fails, `invalid_argument` for a
+ * null @p n.
  *
  * @par Example
  * @code{.cpp}
@@ -300,7 +342,9 @@ result<bool> is_non_temp_nso_satisfiable(tref n);
  * `always`/`sometimes`).
  * @return `true` if the formula is unsatisfiable, `false` if it is
  * satisfiable; an error (UNKNOWN, `code::solver_error`) when normalization
- * leaves it undecided, `internal_error` when normalization fails,
+ * leaves it undecided, the user's `not_found` error of
+ * `refuse_unresolved_calls` when what it leaves holds a call no definition
+ * applies to, `internal_error` when normalization fails,
  * `invalid_argument` for a null @p n.
  *
  * @par Example
@@ -364,9 +408,10 @@ tref get_unbindable_relative_offset(tref head, tref body);
  * @tparam node Tree node type.
  * @param n1 First formula.
  * @param n2 Second formula.
- * @return `true` if `n1` and `n2` are equivalent; `false` also when
- * normalization fails or leaves a direction undecided (a logged,
- * conservative fallback, not a proof).
+ * @return `true` if `n1` and `n2` are equivalent, `false` if they are not;
+ * an error when normalization fails or leaves a direction undecided, which
+ * is no answer: a caller that read it as "not equivalent" would act on a
+ * guess.
  *
  * @par Example
  * @code{.cpp}
@@ -375,14 +420,14 @@ tref get_unbindable_relative_offset(tref head, tref body);
  * // tests/unit/test_normal_forms.cpp).
  * tref n1 = get_nso_rr("x = 0.").value().main->get();
  * tref n2 = get_nso_rr("!(x != 0).").value().main->get();
- * CHECK( are_nso_equivalent<node_t>(n1, n2) );
+ * CHECK( are_nso_equivalent<node_t>(n1, n2).value() );
  *
  * tref n3 = get_nso_rr("y = 0.").value().main->get();
- * CHECK( !are_nso_equivalent<node_t>(n1, n3) );
+ * CHECK( !are_nso_equivalent<node_t>(n1, n3).value() );
  * @endcode
  */
 template <NodeType node>
-bool are_nso_equivalent(tref n1, tref n2);
+result<bool> are_nso_equivalent(tref n1, tref n2);
 
 /**
  * @brief Check whether `n1` implies `n2` as non-temporal NSO formulas.
@@ -400,8 +445,9 @@ bool are_nso_equivalent(tref n1, tref n2);
  * @param n2 Consequent formula; must not be null.
  * @return `true` if `n1 => n2` is valid, `false` if not; an error
  * (UNKNOWN, `code::solver_error`) when normalization leaves an implication
- * undecided, `internal_error` when it fails, `invalid_argument` for a null
- * argument.
+ * undecided, the user's `not_found` error of `refuse_unresolved_calls`
+ * when what it leaves holds a call no definition applies to,
+ * `internal_error` when it fails, `invalid_argument` for a null argument.
  *
  * @par Example
  * @code{.cpp}
@@ -431,8 +477,8 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *      a block-local re-elimination of each surviving quantifier block,
  *      adopted only when it leaves no quantifier.
  *   4. Application of registered function/predicate definitions until none
- *      applies (bounded by `max_def_passes`; an oscillating or unbounded
- *      expansion is an error).
+ *      applies (an oscillating expansion is an error; one that keeps
+ *      growing runs until a limit of the command is reached).
  *   5. A formula left without temporal quantifiers goes to the owning BA's
  *      ground decision; one with a full-LTL or CTL* operator is returned as
  *      is; otherwise temporal layer simplification removes implied
@@ -463,8 +509,8 @@ result<tref> normalize_with_temp_simp(tref fm);
  * @brief Normalize a Boolean function that has no recurrence relation.
  *
  * Applies `syntactic_path_simplification` followed by `bf_reduced_dnf`.
- * Also resolves any present function/predicate definitions iteratively
- * (bounded by `max_def_passes`).
+ * Also resolves any present function/predicate definitions iteratively, as
+ * `normalize_with_temp_simp` does.
  * @tparam node Tree node type.
  * @param bf Boolean function (without recurrence relations).
  * @return Normalized Boolean function in reduced DNF, or the error of the
@@ -595,7 +641,10 @@ result<tref> normalize_temporal_quantifiers(tref fm);
  * LTL pipeline to read: @p fm has a U, R, W, S or T, a path quantifier or
  * a semantic negation, or an always or sometimes over another temporal
  * operator while every stream is read at step t (no lookback, no fixed
- * step, no time constraint).
+ * step) and every time constraint sits in a top-level always or sometimes
+ * statement that shares no stream, variable or uninterpreted constant,
+ * directly or through other statements, with a statement that has a nested
+ * temporal operator.
  *
  * `normalize_temporal_quantifiers` returns such a formula unchanged, and
  * `normalize_with_temp_simp` does not read its temporal layer as a DNF.

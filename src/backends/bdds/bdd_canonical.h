@@ -21,6 +21,7 @@
 #include <compare>
 #include <cstdint>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <type_traits>
@@ -267,13 +268,183 @@ cover_t table_cover(const H& f, const std::vector<int_t>& atoms) {
 	return out;
 }
 
+// --- the cover of a function of more atoms, on the engine's diagram ---------
+// Above table_max_atoms the truth table is too large. The same two covers
+// are then computed on the handles: the atom to split on is still the first
+// in the canonical order that the functions depend on, but every cofactor,
+// conjunction and complement is taken on the engine's own diagram (in the
+// order of ids), so no diagram in name order is built and the clauses depend
+// only on the function and the names of its atoms. The steps build nodes in
+// the shared table, which the next collection frees once no handle holds
+// them; each step polls the limits of the command (global_limits.h), so a
+// large print ends at the time or memory limit like any other work.
+
+// The most clauses a cover of more than table_max_atoms atoms may have; the
+// value of a larger one prints the engine's own text. The same
+// bound as the printer's on the engine's clauses (bdd_print_dnf_clauses): a
+// value whose clauses are more prints in Shannon form, which is far shorter
+// than the clauses of, say, a parity.
+inline constexpr size_t diagram_max_clauses = 256;
+
+template <typename H>
+struct diagram_entry {
+	// L and U keep their handles, and so the keys' addresses, alive
+	H L, U, R;
+	cover_t cover;
+};
+
+template <typename H>
+struct diagram_state {
+	// by the addresses of the interned handles of L and U: one function has
+	// one handle, and comparing hbdd by value would split on names
+	std::map<std::pair<const void*, const void*>, diagram_entry<H>> memo;
+	// the clauses of the final cover so far: every clause a step emits,
+	// at a leaf or from the memo, ends up in it
+	size_t clauses = 0;
+	size_t budget = diagram_max_clauses;
+};
+
+// Minato-Morreale on the engine's diagram, as isop_table, with the literals
+// the variables themselves; R gets the function the cover denotes. False
+// when the cover has more than s.budget clauses (out is then incomplete).
+template <typename H>
+bool isop_diagram(const H& L, const H& U, H& R, cover_t& out,
+	diagram_state<H>& s)
+{
+	poll_limits();
+	if (L->is_zero()) { R = L; return true; }
+	if (U->is_one()) {
+		if (++s.clauses > s.budget) return false;
+		out.emplace_back();
+		R = U;
+		return true;
+	}
+	if (auto it = s.memo.find({ L.get(), U.get() }); it != s.memo.end()) {
+		const cover_t& c = it->second.cover;
+		if ((s.clauses += c.size()) > s.budget) return false;
+		out.insert(out.end(), c.begin(), c.end());
+		R = it->second.R;
+		return true;
+	}
+	// L <= U, L != 0 and U != 1 leave an atom one of them depends on
+	const std::optional<int_t> top = top_atom(L, U);
+	if (!top) { R = L; return true; }
+	const int_t x = *top;
+	const size_t v = (size_t) x;
+	const H L0 = L->sub0(v), L1 = L->sub1(v);
+	const H U0 = U->sub0(v), U1 = U->sub1(v);
+	cover_t c0, c1, cd;
+	H R0, R1, Rd;
+	if (!isop_diagram(L0 & ~U1, U0, R0, c0, s)) return false;
+	if (!isop_diagram(L1 & ~U0, U1, R1, c1, s)) return false;
+	if (!isop_diagram((L0 & ~R0) | (L1 & ~R1), U0 & U1, Rd, cd, s))
+		return false;
+	const H xv = H::element_type::bit(true, (uint_t) x);
+	R = (~xv & R0) | (xv & R1) | Rd;
+	cover_t cover;
+	for (auto& c : c0) { c.insert(c.begin(), -x); cover.push_back(std::move(c)); }
+	for (auto& c : c1) { c.insert(c.begin(), x); cover.push_back(std::move(c)); }
+	for (auto& c : cd) cover.push_back(std::move(c));
+	out.insert(out.end(), cover.begin(), cover.end());
+	s.memo.emplace(std::make_pair(L.get(), U.get()),
+		diagram_entry<H>{ L, U, R, std::move(cover) });
+	return true;
+}
+
+// The paths to 1 of the diagram of f with the atoms in canonical order, the
+// high branch first, appended to `out`, as table_paths: each branch is a
+// cofactor on the engine's diagram. False when there are more than `budget`
+// (out is then incomplete).
+template <typename H>
+bool diagram_paths(const H& f, std::vector<int_t>& cur, cover_t& out,
+	size_t budget)
+{
+	poll_limits();
+	if (f->is_zero()) return true;
+	if (f->is_one()) {
+		if (out.size() >= budget) return false;
+		out.push_back(cur);
+		return true;
+	}
+	const std::optional<int_t> top = top_atom(f, f);
+	if (!top) return true;
+	const int_t x = *top;
+	cur.push_back(x);
+	if (!diagram_paths(f->sub1((size_t) x), cur, out, budget)) return false;
+	cur.back() = -x;
+	if (!diagram_paths(f->sub0((size_t) x), cur, out, budget)) return false;
+	cur.pop_back();
+	return true;
+}
+
+// The cover of f (not constant) on the engine's diagram, chosen between the
+// irredundant cover and the paths as table_cover chooses; nullopt when both
+// have more than diagram_max_clauses clauses, or when the node table ran
+// full meanwhile (bdd_node_table_exhausted: the steps answered F, and the
+// flag stays up for the boundary to report).
+template <typename H>
+std::optional<cover_t> diagram_cover(const H& f) {
+	diagram_state<H> s;
+	cover_t out;
+	H R;
+	const bool fits = isop_diagram(f, f, R, out, s);
+	cover_t paths;
+	std::vector<int_t> cur;
+	const bool paths_fit = diagram_paths(f, cur, paths,
+		fits ? out.size() : diagram_max_clauses);
+	if (bdd_node_table_exhausted) return std::nullopt;
+	if (paths_fit && (!fits || smaller(paths, out))) return paths;
+	if (fits) return out;
+	return std::nullopt;
+}
+
+// diagram_cover(f) for f (not constant) as the cube of its leading literals
+// (leading_cube: each a literal every implicant of f holds) and the function
+// g below them, which depends on none of their atoms. On f, every step of
+// both procedures does what it does on g, and a split on one of these atoms
+// has a side that is 0 and adds the literal to the clauses of the other: the
+// covers of f are those of g with the literals added, as many clauses and
+// each in the canonical order. So g is covered and the literals are merged
+// into its clauses; a conjunction of many atoms is not split atom by atom,
+// each split reading the support of what is left.
+template <typename H>
+std::optional<cover_t> diagram_cover_split(const H& f) {
+	auto [cube, g] = f->leading_cube();
+	if (cube.empty()) return diagram_cover(f);
+	std::optional<cover_t> cover = g->is_one()
+		? std::optional<cover_t>(cover_t{ {} }) : diagram_cover(g);
+	if (!cover) return cover;
+	// the canonical rank of every atom of the cover, each name read once
+	std::vector<std::pair<std::string, int_t>> named;
+	std::set<int_t> atoms;
+	for (int_t l : cube) atoms.insert(l < 0 ? -l : l);
+	for (const auto& c : *cover)
+		for (int_t l : c) atoms.insert(l < 0 ? -l : l);
+	named.reserve(atoms.size());
+	for (int_t v : atoms) named.emplace_back(canonical_var_name(v), v);
+	std::sort(named.begin(), named.end());
+	std::map<int_t, size_t> rank;
+	for (size_t i = 0; i < named.size(); ++i) rank.emplace(named[i].second, i);
+	auto before = [&rank](int_t a, int_t b) {
+		return rank.at(a < 0 ? -a : a) < rank.at(b < 0 ? -b : b);
+	};
+	std::sort(cube.begin(), cube.end(), before);
+	for (auto& c : *cover) {
+		std::vector<int_t> merged;
+		merged.reserve(c.size() + cube.size());
+		std::merge(c.begin(), c.end(), cube.begin(), cube.end(),
+			std::back_inserter(merged), before);
+		c = std::move(merged);
+	}
+	return cover;
+}
+
 } // namespace bdd_canonical_detail
 
 /**
- * @brief The canonical cover of @p f (a function over Bool) of at most
- * bdd_canonical_detail::table_max_atoms (12) atoms: a sum of products whose
- * disjunction is @p f and from which no clause can be dropped, computed on
- * f's truth table with the atoms in the canonical order (canonical_var_less).
+ * @brief The canonical cover of @p f (a function over Bool): a sum of
+ * products whose disjunction is @p f and from which no clause can be dropped,
+ * computed with the atoms in the canonical order (canonical_var_less).
  *
  * Two covers are computed: the irredundant cover of the Minato-Morreale
  * procedure, and the paths to 1 of the decision diagram in that order. The
@@ -286,21 +457,32 @@ cover_t table_cover(const H& f, const std::vector<int_t>& atoms) {
  * Each clause is a list of literals (+var for the variable, -var for its
  * complement) in canonical order. The result depends only on the function
  * and the names of its variables, never on the order in which they were
- * first seen. Empty for 0, one empty clause for 1. Builds no node of the
- * decision-diagram table.
+ * first seen. Empty for 0, one empty clause for 1.
  *
- * nullopt for a function of more than 12 atoms: computing a canonical cover
- * on the shared table could fill it and could be far slower than printing,
- * so those are left to the engine's own clauses (see printed_clauses).
+ * A function of at most bdd_canonical_detail::table_max_atoms (12) atoms is
+ * covered on its truth table, which builds no node of the decision-diagram
+ * table, whatever the number of clauses. A function of more atoms is covered
+ * by the same procedure on the engine's diagram (diagram_cover): it splits on
+ * the atoms in canonical order but takes every cofactor on the diagram the
+ * engine already has, so it builds nodes in the shared table (in the engine's
+ * order, never a diagram in name order) and polls the limits of the command.
+ * nullopt for such a function when both covers have more than
+ * bdd_canonical_detail::diagram_max_clauses (256) clauses, or when the node
+ * table ran full: those are left to the engine's own text (see
+ * printed_clauses).
  */
 template <typename H>
 std::optional<std::vector<std::vector<int_t>>> canonical_cover(const H& f) {
 	static_assert(canonical_is_bool<H>, "canonical_cover: a function over Bool");
 	if (f->is_zero()) return std::vector<std::vector<int_t>>{};
 	if (f->is_one()) return std::vector<std::vector<int_t>>{ {} };
-	const std::vector<int_t> atoms = canonical_vars(f);
-	if (atoms.size() > bdd_canonical_detail::table_max_atoms)
-		return std::nullopt;
+	// the support is sorted only for the truth table: a value of more
+	// atoms may have as many as the node table holds
+	const std::set<int_t> support = f->get_vars();
+	if (support.size() > bdd_canonical_detail::table_max_atoms)
+		return bdd_canonical_detail::diagram_cover_split(f);
+	std::vector<int_t> atoms(support.begin(), support.end());
+	std::sort(atoms.begin(), atoms.end(), canonical_var_less);
 	return bdd_canonical_detail::table_cover(f, atoms);
 }
 
@@ -334,16 +516,18 @@ int canonical_compare(const H& f, const H& g) {
 }
 
 /**
- * @brief The clauses the printer shows for @p f, in the shape of dnf().
+ * @brief The clauses the printer shows for @p f, in the shape of dnf();
+ * nullopt where the printer shows the engine's own text.
  *
- * Over Bool (sbf), for a function of at most 12 atoms, the canonical cover,
- * so the printed text does not depend on the session's history. Otherwise
- * the clauses of dnf(): over any other leaf algebra, and for a function of
- * more than 12 atoms, whose text still follows the order in which the
- * session first saw the names (as before this change).
+ * Over Bool (sbf), the canonical cover, so the printed text does not depend
+ * on the session's history. nullopt over any other leaf algebra, and for a
+ * function over Bool that canonical_cover leaves to the engine (more than 12
+ * atoms and more than 256 clauses either way): its text, the engine's clauses
+ * or their Shannon form, follows the order in which the session first saw
+ * the names.
  */
 template <typename H>
-auto printed_clauses(const H& f) -> decltype(f->dnf()) {
+auto printed_clauses(const H& f) -> std::optional<decltype(f->dnf())> {
 	if constexpr (canonical_is_bool<H>) {
 		if (auto cover = canonical_cover(f)) {
 			decltype(f->dnf()) r;
@@ -352,7 +536,7 @@ auto printed_clauses(const H& f) -> decltype(f->dnf()) {
 			return r;
 		}
 	}
-	return f->dnf();
+	return std::nullopt;
 }
 
 } // namespace idni::tau_lang

@@ -10,7 +10,9 @@
 // in one of them for every input. Both are compiled with hidden outputs the
 // system chooses before each step: one prediction stream per input for a
 // complement, which pins the input path the program breaks S on, and one
-// constant selector for a union.
+// constant selector for a union. A symmetric difference is not expanded into
+// those: it is compiled over one constant membership bit per distinct
+// literal, so that its cost is linear in the expression.
 
 #ifndef __IDNI__TAU__PROGRAM_SET_H__
 #define __IDNI__TAU__PROGRAM_SET_H__
@@ -24,13 +26,16 @@ namespace idni::tau_lang {
  *
  * A literal is the main formula of a specification; the other kinds combine
  * their operands. The expression is a tree; `nnf_program_set` pushes the
- * complements to the literals before compilation.
+ * complements to the literals before compilation. The symmetric difference
+ * is a kind of its own, so that its operands are held once: written as
+ * `(a & b') | (a' & b)` a chain of n terms would hold 2^n literals.
  * @tparam node Tree node type.
  */
 template <NodeType node>
 struct program_set_expr {
 	/// The kind of a node of the expression.
-	enum class kind { literal, complement, intersection, set_union };
+	enum class kind { literal, complement, intersection, set_union,
+		symmetric_difference };
 
 	kind op = kind::literal;              ///< The operation of this node.
 	tref spec = nullptr;                  ///< The specification of a literal.
@@ -45,6 +50,9 @@ struct program_set_expr {
 		program_set_expr b);
 	/// The programs in @p a or in @p b.
 	static program_set_expr set_union(program_set_expr a, program_set_expr b);
+	/// The programs in exactly one of @p a and @p b.
+	static program_set_expr symmetric_difference(program_set_expr a,
+		program_set_expr b);
 };
 
 /**
@@ -65,8 +73,9 @@ struct program_set_negative {
 /**
  * @brief A parameter of a program-set expression: an uninterpreted
  * constant `<:c>` of one of its literals, a constant symbol of the
- * signature that is never quantified. One name is one parameter in every
- * literal it appears in.
+ * signature that is never quantified. One name at one type is one parameter
+ * in every literal it appears in; the same name at another type is another
+ * parameter, as the type is part of the constant.
  * @tparam node Tree node type.
  */
 template <NodeType node>
@@ -91,12 +100,17 @@ struct program_set_compiled {
 	/// order they are first met.
 	std::vector<std::pair<std::string, size_t>> inputs;
 	/// The hidden output streams, name and type id: the predictions of
-	/// every complemented literal and the selector of every union.
+	/// every complemented literal, the selector of every union and the
+	/// membership of every literal of a symmetric difference.
 	std::vector<std::pair<std::string, size_t>> hidden;
 	/// The complemented literals, in the order they are compiled.
 	std::vector<program_set_negative<node>> negatives;
 	/// The selector stream of each union, in the order they are compiled.
 	std::vector<std::string> selectors;
+	/// The membership stream of each distinct literal of an expression
+	/// with a symmetric difference, in the order they are first met: a
+	/// constant that is nonzero when the program is in the literal.
+	std::vector<std::string> memberships;
 	/// The parameters of the expression, in the order they are first met.
 	std::vector<program_set_parameter<node>> parameters;
 	/// True when no literal reads an input: the expression is then the
@@ -107,19 +121,46 @@ struct program_set_compiled {
 /**
  * @brief The program-set expression a term of type tau spells: `{S}:tau`
  * is a literal, `'` the complement, `&` the intersection, `|` the union,
- * `^` the symmetric difference.
+ * `^` the symmetric difference. A constant of the type of the sets of
+ * programs (program_set_type.h) is the expression it holds.
  *
  * The term is read as written, so it has to be built with the construction
  * hooks off (use_hooks_guard): the hooks fold the Boolean operations of two
  * tau constants into one constant, where the structure is lost.
  * @tparam node Tree node type.
- * @param term A `bf` of type tau.
+ * @param term A `bf` of type tau, or of the sets of programs.
  * @return The expression, or an error naming the first subterm that is no
  * Boolean combination of tau constants, or a constant that carries
- * recurrence relations.
+ * recurrence relations, or a type error when the term joins a set of
+ * programs and a constant of type tau.
  */
 template <NodeType node>
 result<program_set_expr<node>> program_set_of_term(tref term);
+
+/**
+ * @brief The refusal of @p term as a specification to decide or play, when
+ * it is a set of programs and program_set_is_a_specification is false
+ * (program_set_type.h); no error otherwise.
+ * @tparam node Tree node type.
+ * @param term The specification or term given to realizable,
+ * unrealizable, unrealizable_core, ltl, run or gen.
+ */
+template <NodeType node>
+result<void> program_set_as_specification(tref term);
+
+/**
+ * @brief The refusal of @p term as a specification to decide or play,
+ * when it is a term of type tau, or a spec whose main part is one: such a
+ * term is a formula of the tau algebra, whose realizability is asked as
+ * `E != 0` and its unrealizability as `E = 0`. A set of programs is no
+ * such term (program_set_as_specification). A term built by hand that
+ * joins a set of programs and a constant of type tau is a type error.
+ * @tparam node Tree node type.
+ * @param term The specification or term given to sat, valid, realizable,
+ * unrealizable, unrealizable_core, explain, ltl, run or gen.
+ */
+template <NodeType node>
+result<void> tau_term_as_specification(tref term);
 
 /**
  * @brief The expression with every complement pushed to a literal.
@@ -131,22 +172,24 @@ template <NodeType node>
 program_set_expr<node> nnf_program_set(const program_set_expr<node>& e);
 
 /**
- * @brief The expression as a union of intersections of literals and
- * complemented literals: its disjunctive normal form.
- *
- * Intersection distributes over union, so the set is nonempty exactly when
- * one of the intersections is, and each one is decided without the selector
- * a compiled union needs.
+ * @brief The intersections whose union is @p e: its normal form
+ * (nnf_program_set), with every intersection distributed over the unions
+ * below it, so that each part holds literals, complemented literals and
+ * intersections only. `(a | b) & c'` gives `a & c'` and `b & c'`, and
+ * `(a & b)'` gives `a'` and `b'`, and `a ^ b` the parts of
+ * `(a & b') | (a' & b)`. The set is nonempty exactly when one of the parts
+ * is.
  * @tparam node Tree node type.
- * @param e Expression whose complements have literal operands only
- * (nnf_program_set).
- * @param max_disjuncts The most intersections to build.
- * @return The intersections, in the order of the operands of @p e, or
- * nullopt when there would be more than @p max_disjuncts.
+ * @param e Expression to split.
+ * @param max The most parts to give (program_set_max_disjuncts_param
+ * when the API decides a union).
+ * @return The parts, in the order of the operands; empty when @p e has
+ * more than @p max parts, which a chain of symmetric differences, each of
+ * whose operands is copied into both sides, soon has.
  */
 template <NodeType node>
-std::optional<std::vector<program_set_expr<node>>> program_set_disjuncts(
-	const program_set_expr<node>& e, size_t max_disjuncts);
+std::vector<program_set_expr<node>> program_set_intersections(
+	const program_set_expr<node>& e, size_t max);
 
 /**
  * @brief The parameters of the literals of @p e (program_set_parameter),
@@ -178,10 +221,11 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
 /**
  * @brief Compile a program-set expression into one specification.
  *
- * Every literal is prepared as a specification is for a decision: every
- * conjunct with no future operator scoped by its `always`, forward
- * references shifted. A literal holding a reference to a definition, a tau constant
- * or a hidden stream of another compilation is refused, and so is a
+ * Every literal is prepared as a specification is for a decision: its
+ * calls of the session's definitions expanded, every conjunct with no
+ * future operator scoped by its `always`, forward references shifted. A
+ * literal holding a call no definition applies to, a tau constant or a
+ * hidden stream of another compilation is refused, and so is a
  * complemented literal holding a CTL* operator (a tree property has no
  * per-path negation); a positive one is conjoined like any clause.
  *
@@ -197,6 +241,19 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * (`always b[t] = b[t-1]`), that selects which operand's clauses hold
  * (`(always b[t-1] = 0) -> c` for the first, `(always b[t-1] != 0) -> c`
  * for the second).
+ *
+ * An expression with a symmetric difference is not put in that form, which
+ * would hold each operand twice per level. Whether a program is in a
+ * literal is a property of the program alone, so each distinct literal gets
+ * one hidden constant `w_ps<n>_m`, a bit (`b = 0 || b = 1`) chosen before
+ * step 0, with `(always m[t-1] != 0) -> c` for the clauses c of the
+ * literal, and `(always m[t-1] = 0) -> c` for the clauses of its complement
+ * (one prediction set for the literal, whatever the number of its
+ * occurrences); each is written only when some occurrence needs it. The
+ * expression itself is then one Boolean constraint over the bits,
+ * `always f(m[t-1]) = 1`, that reads the symmetric difference as `+`. An
+ * input-free expression is the Boolean combination of its literals as above,
+ * each operand built once for each of its two polarities.
  * A lag on a hidden stream gives no clause a warm-up (body_max_lookback).
  *
  * An uninterpreted constant `<:c>` of a literal is a parameter of the
@@ -212,9 +269,19 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * warm-up, while one literal holding several statements has one.
  * @tparam node Tree node type.
  * @param e Expression to compile.
+ * @param inputs Inputs the programs read besides those of the literals of
+ * @p e: those of an expression @p e is a part of, whose programs read them
+ * all. A complement predicts each of them, and with one @p e is never
+ * input-free.
  * @return The compiled specification and its hidden streams, or the error
  * of a refused literal.
  */
+template <NodeType node>
+result<program_set_compiled<node>> compile_program_set(
+	const program_set_expr<node>& e,
+	const std::vector<std::pair<std::string, size_t>>& inputs);
+
+/// @p e over the inputs its own literals read.
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e);

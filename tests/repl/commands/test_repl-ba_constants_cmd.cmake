@@ -52,12 +52,13 @@ add_repl_test(ba_qlt-bot_is_refused "n { bot }:qlt = x:qlt"
 add_repl_test(ba_qlt-all_above_a_variable "n all y:qlt x:qlt < y" ": F")
 add_repl_test(ba_qlt-all_equal_to_a_variable "n all y:qlt (y:qlt = x:qlt)" ": F")
 add_repl_test(ba_qlt-all_other_than_a_variable "n all y:qlt (y:qlt != x:qlt)" ": F")
-add_repl_test(ba_qlt-all_sat_over_a_stream "sat all y:qlt (y:qlt = o1[t]:qlt)" ": F")
+add_repl_test(ba_qlt-all_sat_over_a_stream "sat G (all y:qlt (y:qlt = o1[t]:qlt))" ": F")
 add_repl_test(ba_qlt-all_of_the_order_law "n all y:qlt (x:qlt < y || y <= x:qlt)" ": T")
 add_repl_test(ba_qlt-all_keeps_a_free_conjunct
 	"n all y:qlt (x:qlt < {0}:qlt)" "x < \\{ 0 \\}:qlt")
+# (the read back is guarded, as every statement starts at step 0)
 add_repl_test(ba_qlt-data_game_capped_keeps_its_verdict
-	"realizable F(i1[t-1]:qlt < i1[t]:qlt)" ": F"
+	"realizable F([t > 0] && i1[t-1]:qlt < i1[t]:qlt)" ": F"
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=8 REQUIRES ltlsynt)
 
 # A comparison over names stays open unless it has one truth for every value
@@ -162,14 +163,14 @@ foreach(_c
 	"max@@({0}:qlt < x:qlt && x <= {1/2}:qlt)@@x := \\{ 1/2 \\}:qlt[\r\n]"
 	"min@@({-5/2}:qlt <= x:qlt && x <= {-1/2}:qlt)@@x := \\{ -5/2 \\}:qlt[\r\n]"
 	"min@@({9223372036854775807}:qlt <= x:qlt)@@x := \\{ 9223372036854775807 \\}:qlt[\r\n]"
-	"min@@(x:qlt < {-2}:qlt)@@Solutions exist, but no minimum solution was found"
-	"max@@(x:qlt < {-2}:qlt)@@Solutions exist, but no maximum solution was found"
-	"min@@(x:qlt < {0}:qlt || x = {2}:qlt)@@Solutions exist, but no minimum solution was found"
-	"min@@({1/3}:qlt < x:qlt && x < {2/3}:qlt)@@Solutions exist, but no minimum solution was found"
+	"min@@(x:qlt < {-2}:qlt)@@Solutions exist, but there is no least solution"
+	"max@@(x:qlt < {-2}:qlt)@@Solutions exist, but there is no greatest solution"
+	"min@@(x:qlt < {0}:qlt || x = {2}:qlt)@@Solutions exist, but there is no least solution"
+	"min@@({1/3}:qlt < x:qlt && x < {2/3}:qlt)@@Solutions exist, but there is no least solution"
 	"min@@(x:qlt < {0}:qlt && x > {1}:qlt)@@no solution"
 	"min@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]"
 	"max@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
-	"min@@({0}:qlt <= x:qlt && x < y:qlt && y <= {1}:qlt)@@Solutions exist, but no minimum solution was found"
+	"min@@({0}:qlt <= x:qlt && x < y:qlt && y <= {1}:qlt)@@Solutions exist, but there is no least solution"
 	"max@@((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]")
 	string(REPLACE "@@" ";" _p "${_c}")
 	list(GET _p 0 _m)
@@ -191,12 +192,12 @@ endforeach()
 # its atom true) is bounded by nothing: no extreme, though solutions exist.
 # Each of the first five printed the empty solution `solution: { }`, or the
 # other variable alone.
-set(_qlt_unbounded "no minimum solution was found: nothing bounds the variable")
+set(_qlt_unbounded "there is no least solution: nothing bounds the variable")
 add_repl_test(ba_qlt-solve_min_of_a_variable_nothing_bounds
-	"solve --min (x:qlt <= x)" "Solutions exist, but no minimum solution was found: nothing bounds the variable"
+	"solve --min (x:qlt <= x)" "Solutions exist, but there is no least solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_of_a_variable_a_quantifier_frees
-	"solve --max (ex y:qlt (x:qlt < y))" "Solutions exist, but no maximum solution was found: nothing bounds the variable"
+	"solve --max (ex y:qlt (x:qlt < y))" "Solutions exist, but there is no greatest solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_nothing_bounds_one_of_two
 	"solve --min (x:qlt <= x && y:qlt = {0}:qlt)" "${_qlt_unbounded}"
@@ -212,11 +213,11 @@ add_repl_test(ba_qlt-solve_min_nothing_bounds_beside_another_type
 # a solution without x (`solution: { y := { 0 }:qlt }`, `solution: { }`).
 add_repl_test(ba_qlt-solve_min_of_a_stored_variable_nothing_bounds
 	"x:qlt <= x && y:qlt = {0}:qlt. solve --min %1"
-	"Solutions exist, but no minimum solution was found: nothing bounds the variable"
+	"Solutions exist, but there is no least solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_of_a_stored_variable_alone_nothing_bounds
 	"x:qlt <= x. solve --max %1"
-	"Solutions exist, but no maximum solution was found: nothing bounds the variable"
+	"Solutions exist, but there is no greatest solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 # Control (the tip before says the same): without a solution there is none
 # to be extreme.
@@ -355,6 +356,30 @@ add_repl_test(ba_qlt-product_many_alternatives
 	"x := \\{ 110 \\}:bv\\[8\\]" FLAGS --benchmarks false NO_TRACE TIMEOUT 60
 	FAIL_REGEX "y := \\{ ([0-5]?[0-9]|6[1-9]) \\}|b := \\{ 1 \\}|UNKNOWN|rror|no solution")
 
+# The XOR tuples have no componentwise extreme. The first written variable
+# decides the lexicographic extreme, including an uninterpreted constant.
+foreach(_bv_case "xy|x|y" "yx|y|x" "xc|x|<:c>" "cx|<:c>|x")
+	string(REPLACE "|" ";" _bv_parts "${_bv_case}")
+	list(GET _bv_parts 0 _bv_suffix)
+	list(GET _bv_parts 1 _bv_first)
+	list(GET _bv_parts 2 _bv_second)
+	foreach(_bv_mode min max)
+		if(_bv_mode STREQUAL "min")
+			set(_bv_value 0)
+			set(_bv_other 7)
+		else()
+			set(_bv_value 7)
+			set(_bv_other 0)
+		endif()
+		set(_bv_first_value "${_bv_first}(:bv\\[3\\])? := \\{ ${_bv_value} \\}:bv\\[3\\]")
+		set(_bv_second_value "${_bv_second}(:bv\\[3\\])? := \\{ ${_bv_other} \\}:bv\\[3\\]")
+		add_repl_test(ba_bv-${_bv_mode}_written_order_${_bv_suffix}
+			"solve --${_bv_mode} (${_bv_first}:bv[3] ^ ${_bv_second}:bv[3] = {7}:bv[3])"
+			"(${_bv_first_value}[\r\n]+[ \t]*${_bv_second_value}|${_bv_second_value}[\r\n]+[ \t]*${_bv_first_value})"
+			FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|rror|no solution" REQUIRES bv)
+	endforeach()
+endforeach()
+
 # --min and --max of several qlt variables are lexicographic, the variables
 # in the order of their first appearance in the text (as Ohad
 # suggested): the first variable least (greatest), then the next.
@@ -399,11 +424,11 @@ endforeach()
 # its extreme. The answer says which variable has none.
 add_repl_test(ba_qlt-solve_lex_min_open_bound_of_the_first
 	"solve --min ({0}:qlt < x:qlt && x <= {1}:qlt && {0}:qlt <= y:qlt && y <= {1}:qlt)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_lex_max_open_bound_of_the_second
 	"solve --max (x:qlt <= {1}:qlt && {0}:qlt <= y:qlt && y < x)"
-	"Solutions exist, but no maximum solution was found: the solutions have no greatest point in the order x, y [(]the order of first appearance[)]: y has no greatest value once x is greatest"
+	"Solutions exist, but there is no greatest solution: the solutions have no greatest point in the order x, y [(]the order of first appearance[)]: y has no greatest value once x is greatest"
 	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
 # Control (the tip before says the same): the other order has its maximum.
 add_repl_test(ba_qlt-control-solve_lex_max_closed_bounds_y_first
@@ -419,7 +444,7 @@ add_repl_test(ba_qlt-solve_lex_min_four_variables
 	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
 add_repl_test(ba_qlt-solve_lex_min_four_variables_open_bound_of_the_last
 	"solve --min ({0}:qlt <= x:qlt && x <= y:qlt && y <= z:qlt && z < w:qlt)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y, z, w [(]the order of first appearance[)]: w has no least value once x, y, z are least"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, y, z, w [(]the order of first appearance[)]: w has no least value once x, y, z are least"
 	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
 
 # A named point `{c}:qlt` is the constant `<:c>:qlt`, whose value belongs to
@@ -432,27 +457,27 @@ add_repl_test(ba_qlt-solve_lex_min_four_variables_open_bound_of_the_last
 # they named left the names out.
 add_repl_test(ba_qlt-solve_min_below_a_named_point
 	"solve --min (x:qlt < {c}:qlt && y:qlt = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, <:c>, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, <:c>, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_below_a_named_point_three_variables
 	"solve --min (x:qlt < {c}:qlt && y:qlt = 0 && z:qlt = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, <:c>, y, z [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, <:c>, y, z [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_above_a_named_point
 	"solve --max ({c}:qlt < x:qlt)"
-	"Solutions exist, but no maximum solution was found: the solutions have no greatest point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no greatest value"
+	"Solutions exist, but there is no greatest solution: the solutions have no greatest point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no greatest value"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_above_a_named_point
 	"solve --min ({c}:qlt <= x:qlt)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_above_a_named_point_and_a_number
 	"solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_below_two_named_points
 	"solve --min (x:qlt < {a}:qlt && x < {b}:qlt)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, <:a>, <:b> [(]the order of first appearance[)]: x has no least value"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, <:a>, <:b> [(]the order of first appearance[)]: x has no least value"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_named_point_below_a_number
 	"solve --max ({c}:qlt <= x:qlt && x <= {3}:qlt)"
@@ -465,17 +490,17 @@ add_repl_test(ba_qlt-solve_min_named_point_above_a_number
 # Control (the tip before says the same): a bound stated twice and excluded.
 add_repl_test(ba_qlt-control-solve_min_excluded_closed_bound
 	"solve --min --qlt (x>=1 && x>=1 && x!=1)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point here"
+	"Solutions exist, but there is no least solution: the solutions have no least point here"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 
 # Three named points are three constants, decided as `<:c>`, `<:d>` and
-# `<:e>` are: no cap of qlt-cells-max-params applies (the answer was
+# `<:e>` are: no cap applies (qlt-cells-max-params is retired; the answer was
 # "UNKNOWN: ... a qlt decision ranges over at most 2 named points
 # (qlt-cells-max-params) and this one has 3; try --qlt-cells-max-params 3").
 add_repl_test(ba_qlt-three_named_points_need_no_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "UNKNOWN|Error|Assertion")
-add_repl_test(ba_qlt-control-three_named_points_with_the_option
+add_repl_test(ba_qlt-three_named_points_with_the_retired_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
 	"%1: T[\r\n]" FLAGS --qlt-cells-max-params 3 NO_TRACE)
 # solve gives the names values (it answered "UNKNOWN: solve does not solve
@@ -551,7 +576,7 @@ add_repl_test(ba_qlt-deterministic_after_7018744543_2
 	"x := \\{ 11 \\}:qlt" NO_TRACE)
 # A one-point interval of a name `top` is no value: refused, so no `top`
 # can be written to an output file.
-add_repl_test(ba_qlt-run_refuses_an_interval_output "run 1 step o[t]={[top,top]}:qlt."
+add_repl_test(ba_qlt-run_refuses_an_interval_output "run 1 step G (o[t]={[top,top]}:qlt)."
 	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 
 # A qlt value written to a stream file reads back as the same value, and a
@@ -659,7 +684,7 @@ add_repl_test(ba_qlt-subst_meet_typed_in_a_second_step_is_refused
 # typeable in full is folded.
 add_repl_test(ba_qlt-control-subst_keeps_a_point_comparison
 	"s (a+b=c || x < z) [z/w:qlt]"
-	"%1: a\\+b = c \\|\\| x < w[\r\n]" NO_TRACE NO_FAIL_REGEX)
+	"%1: a\\+b = c \\|\\| x:qlt < w[\r\n]" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(ba_qlt-control-subst_folds_what_it_makes_typeable
 	"subst (a+b=c && x & y=z) [a+b=c/T,x/1,y/1,z/1:sbf]"
 	"%1: T[\r\n]" NO_TRACE NO_FAIL_REGEX)
@@ -695,28 +720,26 @@ add_repl_test(ba_qlt-qelim_residual_is_equivalent
 	"valid (ex x:qlt (x > y:qlt && x < {c}:qlt)) <-> y < {c}:qlt" "%[0-9]+: T" NO_TRACE)
 
 # Two shapes that gave a wrong T with an interval under :qlt (devel): the
-# interval is refused now, and with a point the three algorithms agree.
+# interval is refused now, and with a point the default routing decides.
 add_repl_test(ba_qlt-interval_bounds_on_two_eventualities_refused
 	"realizable F(i1[t]:qlt <= {[0,2]}:qlt) || F(i1[t]:qlt >= {[0,2]}:qlt)"
 	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
 add_repl_test(ba_qlt-interval_negated_order_refused
 	"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {[0,2]}:qlt))"
 	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
-foreach(_alg A B D)
-	add_repl_test(ba_qlt-point_bounds_on_two_eventualities_alg_${_alg}
-		"realizable F(i1[t]:qlt <= {1}:qlt) || F(i1[t]:qlt >= {1}:qlt)"
-		"%[0-9]+: T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
-	add_repl_test(ba_qlt-point_negated_order_alg_${_alg}
-		"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {1}:qlt))"
-		"%[0-9]+: T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
-	add_repl_test(ba_qlt-point_strict_order_unrealizable_alg_${_alg}
-		"realizable F(i1[t]:qlt < {1}:qlt) || F(i1[t]:qlt > {1}:qlt)"
-		"%[0-9]+: F" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
-endforeach()
+add_repl_test(ba_qlt-point_bounds_on_two_eventualities_alg_auto
+	"realizable F(i1[t]:qlt <= {1}:qlt) || F(i1[t]:qlt >= {1}:qlt)"
+	"%[0-9]+: T" ENV TAU_LTL_ALG=auto REQUIRES ltlsynt)
+add_repl_test(ba_qlt-point_negated_order_alg_auto
+	"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {1}:qlt))"
+	"%[0-9]+: T" ENV TAU_LTL_ALG=auto REQUIRES ltlsynt)
+add_repl_test(ba_qlt-point_strict_order_unrealizable_alg_auto
+	"realizable F(i1[t]:qlt < {1}:qlt) || F(i1[t]:qlt > {1}:qlt)"
+	"%[0-9]+: F" ENV TAU_LTL_ALG=auto REQUIRES ltlsynt)
 
-# Algorithm D synthesises a specification without inputs; its strategy (over
-# d_0, d_1, ...) realizes a value in each type, and the self-check replays it
-# for 64 steps: a value outside its bounds would answer UNKNOWN.
+# A specification without inputs, decided by the default routing; the
+# self-check replays the strategy for 64 steps: a value outside its bounds
+# would answer UNKNOWN.
 # Controls: the four answer T on 54291fffe too, and no wrong output of them
 # is known.
 foreach(_f
@@ -726,8 +749,8 @@ foreach(_f
 	"G(F(o1[t]:qlt > {7018744543/2}:qlt && o1[t] < {3509372272}:qlt))")
 	string(MD5 _h "${_f}")
 	string(SUBSTRING "${_h}" 0 6 _h)
-	add_repl_test(ba_qlt-control-alg_D_pure_output_replayed_${_h} "realizable ${_f}"
-		"%[0-9]+: T[\r\n]" ENV TAU_LTL_ALG=D REQUIRES ltlsynt NO_TRACE
+	add_repl_test(ba_qlt-control-pure_output_replayed_${_h} "realizable ${_f}"
+		"%[0-9]+: T[\r\n]" REQUIRES ltlsynt NO_TRACE
 		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
 endforeach()
 # `realizable` and its replay accept a strategy whose output is 0 for ever:
@@ -748,9 +771,9 @@ foreach(_c
 	list(GET _p 1 _k)
 	list(GET _p 2 _f)
 	list(GET _p 3 _e)
-	add_repl_test(ba_qlt-control-alg_D_run_meets_${_n}
-		"o1:qlt := out file(\\\"qlt_d_${_n}.out\\\"). run ${_k} steps ${_f}. i:qlt := in file(\\\"qlt_d_${_n}.out\\\"). p:qlt := out console. run ${_k} steps always ((${_e}) -> p[t] = {1}:qlt) && (!(${_e}) -> p[t] = {0}:qlt)."
-		"p\\[[0-9]+\\] := 1[\r\n]" ENV TAU_LTL_ALG=D REQUIRES ltlsynt hostfs NO_TRACE
+	add_repl_test(ba_qlt-control-run_meets_${_n}
+		"o1:qlt := out file(\\\"qlt_run_${_n}.out\\\"). run ${_k} steps ${_f}. i:qlt := in file(\\\"qlt_run_${_n}.out\\\"). p:qlt := out console. run ${_k} steps always (((${_e}) -> p[t] = {1}:qlt) && (!(${_e}) -> p[t] = {0}:qlt))."
+		"p\\[[0-9]+\\] := 1[\r\n]" REQUIRES ltlsynt hostfs NO_TRACE
 		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
 endforeach()
 
@@ -780,26 +803,68 @@ add_repl_test(ba_hsb-sat "sat x : hsb != 0" ": T")
 add_repl_test(ba_hsb-fold_of_two_constants
 	"n { ((2*x[0] + 2*x[1] - 1/2 < 0 & -2*x[0] + 2*x[1] <= 0) | (-x[1] + 3/2 <= 0 | x[0] - x[1] + 1 < 0)) }:hsb & { ((-2*x[0] - x[1] - 1 <= 0 & x[0] + 1/2 < 0) & (-x[1] + 3 <= 0 | x[1] - 2 < 0)) }:hsb"
 	"& x\\[0\\] \\+ 0.5 < 0" FAIL_REGEX "UNKNOWN|bad_alloc" NO_TRACE TIMEOUT 300)
-add_repl_test(ba_hsb-dnf_cap_answers_unknown
+# hsb-max-dnf-clauses is retired: with 1, which used to answer "UNKNOWN: an hsb
+# constant needs more cells than hsb-max-dnf-clauses", the product is
+# normalized all the same, and nothing answers UNKNOWN.
+add_repl_test(ba_hsb-dnf_cap_has_no_effect
 	"set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb"
-	"UNKNOWN: an hsb constant needs more cells than hsb-max-dnf-clauses" NO_FAIL_REGEX)
-# The question is asked several times, and the REPL prints its UNKNOWN once.
-add_raw_repl_test(ba_hsb-dnf_cap_unknown_printed_once
+	"x\\[[01]\\]" FAIL_REGEX "UNKNOWN|Error" NO_TRACE)
+add_raw_repl_test(ba_hsb-dnf_cap_has_no_effect_no_unknown_printed
 	"${TAU_RUN} -c false -B false -e 'set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb' 2>&1 | grep -c 'UNKNOWN'; echo end"
-	"^1\nend" NO_FAIL_REGEX REQUIRES hsb)
+	"^0\nend" NO_FAIL_REGEX REQUIRES hsb)
 # A constant narrowed at every step keeps one bound per side, not one per step.
+# Written in the forward form: every statement starts at step 0, so a read of
+# o1[t-1] at step 0 would be refused; the forward form is read back as the
+# statement delayed one step, which starts at step 1 as it did before.
 add_repl_test(ba_hsb-narrowing_run_keeps_one_bound_per_side
-	"run 20 steps G (o1[t]:hsb != 0 && o1[t]:hsb < o1[t-1]:hsb && o1[t]:hsb <= {x[0] < 1}:hsb)."
+	"run 20 steps G (o1[t+1]:hsb != 0 && o1[t+1]:hsb < o1[t]:hsb && o1[t+1]:hsb <= {x[0] < 1}:hsb)."
 	"o1\\[19\\] := \\(-x\\[0\\] \\+ [0-9.]+ <= 0 & x\\[0\\] - 1 < 0\\)[\r\n]"
 	NO_TRACE TIMEOUT 120)
 add_repl_test(ba_hsb-index_past_64_bits_is_refused
 	"n { x[99999999999999999999999] < 0 }:hsb" "parsing a constant failed" NO_FAIL_REGEX)
-add_repl_test(ba_hsb-index_past_the_dimension_is_refused
-	"n { x[4096] < 0 }:hsb" "parsing a constant failed" NO_FAIL_REGEX)
+# The dimension has no cap: x[4096] and x[5000] read (they were a parse error,
+# "the hsb variable is past hsb-max-dimension").
+add_repl_test(ba_hsb-index_past_the_old_dimension_cap_reads
+	"n { x[4096] < 0 }:hsb" "x\\[4096\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
+add_repl_test(ba_hsb-index_5000_reads
+	"n { x[5000] < 0 }:hsb" "x\\[5000\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
 add_repl_test(ba_hsb-index_below_the_dimension_reads
 	"n { x[4095] < 0 }:hsb" "x\\[4095\\] < 0")
-add_repl_test(ba_hsb-max_dimension_is_an_option
-	"n { x[3] < 0 }:hsb" "parsing a constant failed" FLAGS --hsb-max-dimension 3 NO_FAIL_REGEX)
+# Normalizing skips the indices a formula does not mention in a loop: one
+# recursion each overflowed the stack for x[20000] with no cap.
+add_repl_test(ba_hsb-normalize_skips_unmentioned_indices_without_recursion
+	"n {x[0] < 0}:hsb & {x[20000] < 0}:hsb" "x\\[20000\\]"
+	FLAGS --hsb-max-dimension 0 FAIL_REGEX "Error|rror:")
+# With no cap an index is still refused when no coefficient vector can hold
+# it: the dimension one past it wrapped to 0 and the write went out of bounds.
+# The largest index, SIZE_MAX, is refused by eval_var as one that "does not
+# fit" before any size is computed (the check added with the retired cap); an
+# index below it that no vector can hold is "too large to allocate". The
+# "past the largest possible dimension" check after them is not reached.
+add_repl_test(ba_hsb-unlimited_dimension_refuses_the_largest_index
+	"n { x[18446744073709551615] < 0 }:hsb"
+	"the index of an hsb variable does not fit \\(value=18446744073709551615\\)"
+	FLAGS --hsb-max-dimension 0 NO_FAIL_REGEX)
+add_repl_test(ba_hsb-unlimited_dimension_reads_past_the_default
+	"n { x[5000] < 0 }:hsb" "x\\[5000\\] < 0" FLAGS --hsb-max-dimension 0)
+# hsb-max-dimension is retired: still accepted, and with 3, which used to make
+# x[3] a parse error, it changes nothing.
+add_repl_test(ba_hsb-max_dimension_has_no_effect
+	"n { x[3] < 0 }:hsb" "x\\[3\\] < 0" FLAGS --hsb-max-dimension 3 FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
+# An index whose vector does not fit the memory limit ends the command with it,
+# before anything is allocated.
+add_repl_test(ba_hsb-huge_index_ends_at_the_memory_limit
+	"n { x[1000000000000] < 0 }:hsb" "memory limit reached" FLAGS --memory-limit 1024 NO_TRACE)
+# With no limit set at all a line is typed with none open, and the index is
+# still refused before the vector is allocated, not with a crash.
+add_repl_test(ba_hsb-huge_index_without_limits_is_refused
+	"n { x[1000000000000] < 0 }:hsb"
+	"too large to allocate \\(value=1000000000000\\)"
+	FAIL_REGEX "bad_alloc|terminate|Abort" NO_TRACE)
+add_repl_test(ba_hsb-index_past_any_vector_is_refused
+	"n { x[9223372036854775807] < 0 }:hsb"
+	"too large to allocate \\(value=9223372036854775807\\)"
+	FAIL_REGEX "bad_alloc|terminate|Abort" NO_TRACE)
 
 # sbf: `xy` is `x & y` in charvar mode and one variable in var mode, so the
 # same source read again after the mode changes is another constant.
@@ -808,6 +873,24 @@ add_multiline_repl_test(ba_sbf-charvar_toggle_rereads ": T.*set charvar off.*: F
 	"normalize {xy}:sbf = {x}:sbf & {y}:sbf"
 	"set charvar off"
 	"normalize {xy}:sbf = {x}:sbf & {y}:sbf")
+
+# sbf: a chain of one operator is read in time about linear in its length.
+# The parser once kept every bracketing of the chain, and 512 operands took
+# minutes; the time limit catches that.
+set(_sbf_union "v1")
+foreach(_i RANGE 2 512)
+	string(APPEND _sbf_union "|v${_i}")
+endforeach()
+add_repl_test(ba_sbf-long_disjunction
+	"n {v512}:sbf & {${_sbf_union}}:sbf = {v512}:sbf" "%1: T"
+	FAIL_REGEX "%[0-9]+: F" NO_TRACE TIMEOUT 25)
+
+# The control: the precedence of the operators, and a bare digit before a
+# juxtaposition, which takes the nearest operator before it into the product
+# (a|0b is (a|0)b, and a|b|00c is (a|((b|0)0))c), keep their values.
+add_repl_test(ba_sbf-operator_precedence_kept
+	"n {a|b&c^d e}:sbf = {a | ((b & c) ^ (d & e))}:sbf && {a|0b}:sbf = {a & b}:sbf && {a^b|0c}:sbf = {a ^ (b & c)}:sbf && {a|1b}:sbf = {b}:sbf && {a b|1c}:sbf = {a & c}:sbf && {a|b|00c}:sbf = {a & c}:sbf"
+	"%1: T" FAIL_REGEX "%[0-9]+: F" NO_TRACE)
 
 # Intern distinct names in small disjunctions to keep every BDD small.
 # The next variable and the first denote different Boolean functions.

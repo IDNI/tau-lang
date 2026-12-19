@@ -36,6 +36,7 @@
 #define __IDNI__TAU__ADT_ADT_TYPES_H__
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -136,6 +137,22 @@ struct adt_registry {
 	tref alias_target(size_t name_sid) const;
 	/** @brief Return the flat member list for @p name_sid. @pre `is_tuple(name_sid)`. */
 	const std::vector<adt_member<node>>& members(size_t name_sid) const;
+	/**
+	 * @brief Return the members of @p name_sid whose path starts with
+	 * @p prefix, in flat member order: what a scan of `members` for them
+	 * returns, found through an index of the paths built on the first call
+	 * with a non-empty prefix instead of a scan of every leaf.
+	 * @pre `is_tuple(name_sid)`.
+	 */
+	std::vector<const adt_member<node>*> members_with_prefix(size_t name_sid,
+		const std::vector<size_t>& prefix) const;
+	/**
+	 * @brief The same as `members_with_prefix`, over the layout
+	 * `pin_stream` recorded for stream @p root_sid. @pre the stream is
+	 * pinned (`stream_members` found it for the type being read).
+	 */
+	std::vector<const adt_member<node>*> stream_members_with_prefix(
+		size_t root_sid, const std::vector<size_t>& prefix) const;
 	/** @brief Return `true` if this registry defines no types at all (fast-path check). */
 	bool empty() const;
 	/**
@@ -186,10 +203,43 @@ struct adt_registry {
 	size_t stream_type(size_t root_sid) const;
 
 private:
+	/// Hash of a member path, for the index of a flat member list.
+	struct path_hash {
+		size_t operator()(const std::vector<size_t>& p) const {
+			uint64_t h = 1469598103934665603ull;
+			for (size_t sid : p)
+				h = (h ^ sid) * 1099511628211ull + (h >> 29);
+			return static_cast<size_t>(h);
+		}
+	};
+	/**
+	 * @brief The flat leaves of a member list that share a path prefix, as
+	 * the range of positions they take in it.
+	 *
+	 * The list is a depth-first walk of the nested members, so the leaves
+	 * below one link are next to each other and a prefix names one range.
+	 * Built once, by one pass over the list, when a prefix is first looked
+	 * up; a list in which some prefix is not contiguous (none a walk of a
+	 * type produces) is not indexed and is scanned instead.
+	 */
+	struct member_index {
+		struct range { size_t lo = 0, hi = 0; };
+		bool built = false;
+		bool contiguous = true;
+		std::unordered_map<std::vector<size_t>, range, path_hash> ranges{};
+	};
+	/// Members of @p mems with @p prefix as the start of their path, in list
+	/// order, through @p idx (see `member_index`).
+	static std::vector<const adt_member<node>*> select_prefix(
+		const std::vector<adt_member<node>>& mems, member_index& idx,
+		const std::vector<size_t>& prefix);
+
 	/// A stream's declared layout (see `pin_stream`).
 	struct stream_pin {
 		size_t type_sid = 0;
 		std::vector<adt_member<node>> members{};
+		/// Index of `members`, built on the first lookup by path.
+		mutable member_index index{};
 	};
 	/// @brief stream root name dict id -> its declared layout.
 	std::unordered_map<size_t, stream_pin> stream_pins_{};
@@ -216,6 +266,8 @@ private:
 		/// of `members` for the type (empty until then; a tuple has at
 		/// least one member).
 		mutable std::vector<adt_member<node>> members{};
+		/// Index of `members`, built on the first lookup by path.
+		mutable member_index index{};
 	};
 
 	/// @brief name dict id -> resolved definition, populated by `build`.

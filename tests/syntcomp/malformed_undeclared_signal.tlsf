@@ -1,0 +1,15 @@
+// ghost on line 13 is neither an input nor an output.
+INFO {
+  TITLE:       "undeclared signal"
+  DESCRIPTION: "a malformed TLSF file"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { req; }
+  OUTPUTS { ack; }
+  GUARANTEE {
+    G (req -> ack) &&
+      G ghost;
+  }
+}

@@ -71,23 +71,56 @@ TEST_SUITE("Tau API - string") {
 		CHECK(!tau_api::valid_spec("x = 0").value());
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	// A spec with definitions reads as the Python binding reads it; a
 	// formula without its trailing '.' still reads as before.
-	TEST_CASE_FIXTURE(api_fixture, "a definition with a forward reference under since is refused") {
+	TEST_CASE_FIXTURE(api_fixture, "a definition with a forward reference under since is read with its call"
+		* doctest::skip(!ltlsynt_available())) {
 		// Read on its own, the definition would be delayed apart from the
 		// clause that calls it, which would then start a step late and
-		// leave o1[0] free: T where the answer is F.
+		// leave o1[0] free: T where the answer is F. Expanded, the
+		// clause is delayed with the always part it joins.
 		auto r = tau_api::sat("fwd_since_def() := (o2[t+1]:bv[1] = 1) "
 			"S (o3[t]:bv[1] = 1). (always o1[t]:bv[1] = 0 "
 			"&& fwd_since_def()) && (o1[0]:bv[1] = 1).");
-		CHECK(!r.has_value());
+		REQUIRE(r.has_value());
+		CHECK(!r.value());
+		// beside another always statement, which keeps step 0
+		auto s = tau_api::sat("fwd_since_beside() := (o2[t+1]:bv[1] = 1) "
+			"S (o3[t]:bv[1] = 1). (always o1[t]:bv[1] = 0) "
+			"&& (always fwd_since_beside()) && (o1[0]:bv[1] = 1).");
+		REQUIRE(s.has_value());
+		CHECK(!s.value());
+		auto u = tau_api::sat("fwd_since_alone() := (o2[t+1]:bv[1] = 1) "
+			"S (o3[t]:bv[1] = 1). (always o1[t]:bv[1] = 0) "
+			"&& (always fwd_since_alone()).");
+		REQUIRE(u.has_value());
+		CHECK(u.value());
+		// Every statement starts at step 0: the since a call brings in
+		// asks o3[0] = 1, against o3[0] = 0, whatever o2[t-1] reads at
+		// step 0, so the rule gives F, with or without a future operator
+		// (before, a since that joined the always part started at step 1
+		// with o2[t-1], and was T). A call of a body that reads a stream
+		// at a relative step beside a read back is refused for now; it
+		// never answers T.
+		auto v = tau_api::sat("fwd_since_bare() := (o1[t+1]:bv[1] = 1) "
+			"S (o3[t]:bv[1] = 1). (o2[t-1]:bv[1] = 0) "
+			"&& fwd_since_bare() && (o3[0]:bv[1] = 0).");
+		CHECK((!v.has_value() || !v.value()));
+		auto w = tau_api::sat("fwd_since_fut(x) := (o1[t+1]:bv[1] = x) "
+			"S (o3[t]:bv[1] = 1). fwd_fut(x) := sometimes "
+			"(o4[t]:bv[1] = x). (o2[t-1]:bv[1] = 0) "
+			"&& fwd_since_fut({1}:bv[1]) && fwd_fut({1}:bv[1]) "
+			"&& (o3[0]:bv[1] = 0).");
+		CHECK((!w.has_value() || !w.value()));
 	}
+#endif // TAU_PACK_HAS_BA_BV
 
 	// A refused spec leaves the session as it was: the types it read its
 	// streams with do not reach a later formula.
 	TEST_CASE_FIXTURE(api_fixture, "a refused spec leaves no stream type behind") {
-		CHECK(!tau_api::sat("refused_since_def() := (oleft[t+1]:bv[1] = 1) "
-			"S (oright[t]:bv[1] = 1). always refused_since_def().")
+		CHECK(!tau_api::sat("refused_rec[n](x) := refused_rec[n+1](x). "
+			"always oleft[t]:bv[1] = oright[t]:bv[1].")
 			.has_value());
 		auto r = tau_api::substitute("oleft[t] = 0", "oleft[t]", "oright[t]");
 		REQUIRE(r.has_value());
@@ -209,10 +242,14 @@ TEST_SUITE("Tau API - string - malformed input") {
 		}
 	}
 
+	// Stream types last for the process: o2 is typed bv[1] by the cases
+	// above and would print as o2[t]:bv[1], so the case names its own
+	// untyped streams.
 	TEST_CASE_FIXTURE(api_fixture, "substitute a stream inside a formula") {
-		auto r = tau_api::substitute("o1[t] = 0", "o1[t]", "o2[t]");
+		auto r = tau_api::substitute("osub1[t] = 0", "osub1[t]",
+			"osub2[t]");
 		REQUIRE(r.has_value());
-		CHECK(r.value() == "o2[t] = 0");
+		CHECK(r.value() == "osub2[t] = 0");
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "substitute rejects malformed input") {
@@ -303,7 +340,7 @@ TEST_SUITE("Tau API - string - execution") {
 	}
 
 	TEST_CASE("a spec that fails to build keeps its report") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t] | k[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t] | k[t]).");
 		REQUIRE(!maybe_i.has_value());
 		CHECK(report_has_code(maybe_i.report(), code::invalid_input_stream));
 		std::stringstream ss;
@@ -313,19 +350,19 @@ TEST_SUITE("Tau API - string - execution") {
 
 #ifdef TAU_PACK_HAS_BA_SBF
 	TEST_CASE("handle type error") {
-		auto maybe_i = tau_api::get_interpreter("o[t]:tau = i[t]:sbf");
+		auto maybe_i = tau_api::get_interpreter("always (o[t]:tau = i[t]:sbf)");
 		CHECK(!maybe_i.has_value());
 	}
 
 	TEST_CASE("reset_definitions lets a stream be retyped") {
 		tau_api::reset_definitions();
-		auto first = tau_api::get_interpreter("o7[t]:sbf = i7[t]:sbf.");
+		auto first = tau_api::get_interpreter("G(o7[t]:sbf = i7[t]:sbf).");
 		REQUIRE(first.has_value());
-		CHECK(!tau_api::get_interpreter("o7[t]:tau = o7[t]:tau.")
+		CHECK(!tau_api::get_interpreter("G(o7[t]:tau = o7[t]:tau).")
 			.has_value());
 
 		tau_api::reset_definitions();
-		CHECK(tau_api::get_interpreter("o7[t]:tau = o7[t]:tau.")
+		CHECK(tau_api::get_interpreter("G(o7[t]:tau = o7[t]:tau).")
 			.has_value());
 
 		// The interpreter built before the reset keeps its own streams.
@@ -343,80 +380,64 @@ TEST_SUITE("Tau API - string - execution") {
 
 
 	// A tautological literal still carries its lookback (README "Lookback
-	// initialization"): o2 is free at steps 0 and 1.
+	// initialization"). Every statement starts at step 0, and at steps 0 and
+	// 1 `o1[t-2] = o1[t-2]` reads a missing sample, whose truth value the
+	// always statement depends on (`sometimes o2[t-1] = 0` at step 0 as
+	// well): the specification is refused, naming the read.
 	TEST_CASE("each clause keeps the warm-up it is written with"
 		* doctest::skip(!ltlsynt_available())) {
 		const char* spec = "(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0)";
-		CHECK( tau_api::sat(spec).value() );
-		CHECK( tau_api::realizable(spec).value() );
-		CHECK( !tau_api::unsat(spec).value() );
+		auto s = tau_api::sat(spec);
+		CHECK( !s.has_value() );
+		CHECK( report_has_code(s.report(), code::unsupported_operation) );
+		CHECK( !tau_api::realizable(spec).has_value() );
+		CHECK( !tau_api::unsat(spec).has_value() );
 
+		// the interpreter refuses it as well: o2 is no longer free at
+		// steps 0 and 1
 		auto maybe_i = tau_api::get_interpreter(
 			"always (o2[t] = 1 && o1[t-2] = o1[t-2]).");
-		REQUIRE( maybe_i.has_value() );
-		auto& i = maybe_i.value();
-		std::vector<std::string> collected;
-		for (size_t step = 0; step < 3; ++step) {
-			std::map<stream_at, std::string> no_inputs;
-			auto outputs = tau_api::step(i, no_inputs, false);
-			REQUIRE( outputs.has_value() );
-			for (auto& [output_at, value] : outputs.value()) {
-				CHECK( output_at.name == "o2" );
-				collected.push_back(value);
-			}
-		}
-		CHECK( collected == std::vector<std::string>({ "F", "F", "T" }) );
+		CHECK( !maybe_i.has_value() );
 		tau_api::reset_definitions();
 	}
 
-	// Every entry point that decides or runs a specification reads the
-	// same warm-ups, whatever polarity it decides.
+	// Every entry point that decides or runs a specification refuses the
+	// same missing samples, whatever polarity it decides: every statement
+	// starts at step 0. A negation or an implication is read in negation
+	// normal form, where the comparison still reads before step 0: refused
+	// alike, naming the read.
 	TEST_CASE("the warm-ups as written reach every entry point"
 		* doctest::skip(!ltlsynt_available())) {
 		const char* spec = "(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0)";
 		const std::string neg = std::string("!(") + spec + ")";
-		CHECK( !tau_api::valid(neg).value() );
-		CHECK( !tau_api::valid_spec(neg).value() );
-		CHECK( !tau_api::valid(spec).value() );
-		CHECK( tau_api::valid("(always o2[t] = 1) -> "
-			"(always (o2[t] = 1 && o1[t-2] = o1[t-2]))").value() );
+		CHECK( !tau_api::valid(neg).has_value() );
+		CHECK( !tau_api::valid_spec(neg).has_value() );
+		CHECK( !tau_api::valid(spec).has_value() );
+		CHECK( !tau_api::valid("(always o2[t] = 1) -> "
+			"(always (o2[t] = 1 && o1[t-2] = o1[t-2]))").has_value() );
+		// Known gap, not the rule's answer: no choice of the missing
+		// samples changes the truth of this implication (whenever its
+		// antecedent holds, o2 is 1 at every step), so the rule decides it,
+		// valid (T). Only the sat, unsat and valid commands of the REPL
+		// bound a comparison that reads before step 0 (there it is T); an
+		// entry point of the library refuses it, naming the read. Expect T
+		// here once the library bounds it too.
 		CHECK( !tau_api::valid("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) "
-			"-> (always o2[t] = 1)").value() );
-		CHECK( !tau_api::unrealizable(spec).value() );
+			"-> (always o2[t] = 1)").has_value() );
+		CHECK( !tau_api::unrealizable(spec).has_value() );
 		auto core = tau_api::unsat_core(std::string(spec) + ".", false);
-		REQUIRE( core.has_value() );
-		CHECK( core.value().empty() );
+		CHECK( !core.has_value() );
 		tau_api::reset_definitions();
 
-		// get_spec_as_written keeps the spec as written for the tref
-		// procedures
-		auto parsed = tau_api::get_spec_as_written(std::string(spec) + ".");
-		REQUIRE( parsed.has_value() );
-		CHECK( tau_api::sat(parsed.value()).value() );
-		CHECK( tau_api::realizable(parsed.value()).value() );
-		auto negated = tau_api::get_spec_as_written(neg + ".");
-		REQUIRE( negated.has_value() );
-		CHECK( !tau_api::valid(negated.value()).value() );
-		tau_api::reset_definitions();
-
-		// get_interpreter(tref) runs it with the warm-up
-		auto late = tau_api::get_spec_as_written(
-			"always (o2[t] = 1 && o1[t-2] = o1[t-2]).");
-		REQUIRE( late.has_value() );
-		auto maybe_i = tau_api::get_interpreter(late.value());
-		REQUIRE( maybe_i.has_value() );
-		auto& i = maybe_i.value();
-		std::vector<std::string> collected;
-		for (size_t step = 0; step < 3; ++step) {
-			std::map<stream_at, std::string> no_inputs;
-			auto outputs = tau_api::step(i, no_inputs, false);
-			REQUIRE( outputs.has_value() );
-			for (auto& [output_at, value] : outputs.value())
-				collected.push_back(value);
-		}
-		CHECK( collected == std::vector<std::string>({ "F", "F", "T" }) );
+		// get_spec_as_written refuses it too, so no tref of it reaches the
+		// tref procedures or get_interpreter(tref)
+		CHECK( !tau_api::get_spec_as_written(std::string(spec) + ".")
+			.has_value() );
+		CHECK( !tau_api::get_spec_as_written(neg + ".").has_value() );
+		CHECK( !tau_api::get_spec_as_written(
+			"always (o2[t] = 1 && o1[t-2] = o1[t-2]).").has_value() );
 		tau_api::reset_definitions();
 	}
 
@@ -436,7 +457,7 @@ TEST_SUITE("Tau API - string - execution") {
 	TEST_CASE("using get_inputs_for_step") {
 
 		// Make the interpreter for a given specification as a string
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		CHECK(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -491,11 +512,39 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(collected_outputs == std::vector<std::string>({ "F", "T", "F" }));
 	}
 
+	// The context of an interpreter also holds the inputs of the other
+	// machines of the process, so api::step has to check a supplied name
+	// against the streams of its own machine, as the ctypes binding does.
+	TEST_CASE("step refuses an input of another interpreter") {
+		// the other machine is created first, so that the context copy
+		// held by the machine under test already contains its input
+		auto maybe_b = tau_api::get_interpreter(
+			"G(o_step_other[t] = i_step_other[t]).");
+		REQUIRE(maybe_b.has_value());
+		auto maybe_a = tau_api::get_interpreter(
+			"G(o_step_own[t] = i_step_own[t]).");
+		REQUIRE(maybe_a.has_value());
+		auto& a = maybe_a.value();
+
+		// the stray input of the other machine is not accepted
+		auto stray = tau_api::step(a, {
+			{stream_at{"i_step_own", 0}, "T."},
+			{stream_at{"i_step_other", 0}, "F."}}, false);
+		CHECK(!stray.has_value());
+		CHECK(report_has_code(stray.report(), code::invalid_input_stream));
+
+		// control: the own input alone is stepped as before
+		auto own = tau_api::step(a, {{stream_at{"i_step_own", 0}, "T."}},
+			false);
+		REQUIRE(own.has_value());
+		CHECK(own.value().at(stream_at{"o_step_own", 0}) == "T");
+	}
+
 	// get_inputs_for_step now goes through calculate_initial_spec() like
 	// step() does, so a caller can tell "the spec never initialized" apart
 	// from "this step genuinely needs no inputs" via has_value().
 	TEST_CASE("get_inputs_for_step returns a result carrying the inputs") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -506,7 +555,7 @@ TEST_SUITE("Tau API - string - execution") {
 	}
 
 	TEST_CASE("current_spec and spec_revision follow applied updates") {
-		auto maybe_i = tau_api::get_interpreter("u[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(u[t] = i[t]).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -530,7 +579,7 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == initial);
 
 		// an applied update bumps the revision exactly once
-		CHECK(submit("u[t] = i[t] | i[t-1].").has_value());
+		CHECK(submit("always u[t] = i[t] | i[t-1].").has_value());
 		CHECK(tau_api::spec_revision(i) == 1);
 		const std::string updated = tau_api::current_spec(i);
 		CHECK(updated != initial);
@@ -541,13 +590,39 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == updated);
 	}
 
+	// The running spec puts the value played at a fixed step in it at every
+	// step, as the `this` stream quotes it: once step 0 has read i[0], the
+	// current spec carries that value, not an open i[0].
+	TEST_CASE("current_spec carries the value played at a fixed step") {
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[0]).");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+
+		// before step 0 nothing is played: i[0] is still open
+		CHECK(tau_api::current_spec(i).find("i[0]") != std::string::npos);
+		CHECK(i.current_spec().find("i[0]") != std::string::npos);
+
+		std::map<stream_at, std::string> assigned;
+		auto inputs = tau_api::get_inputs_for_step(i);
+		REQUIRE(inputs.has_value());
+		for (auto& at : inputs.value()) assigned[at] = "T.";
+		REQUIRE(tau_api::step(i, assigned).has_value());
+
+		const std::string spec = tau_api::current_spec(i);
+		CAPTURE(spec);
+		CHECK(spec.find("i[0]") == std::string::npos);
+		CHECK(i.current_spec().find("i[0]") == std::string::npos);
+		// the rest of the spec stays as it was
+		CHECK(spec.find("o[t]") != std::string::npos);
+	}
+
 	// reset() clears the execution snapshot and takes time back to 0; the
 	// memo that remembers which time point step_spec was built for must go
 	// with it, or the first step after the reset returns early on the EMPTY
 	// step_spec and the "complete outputs" fallback emits default-zero
 	// outputs instead of replaying the spec.
 	TEST_CASE("reset replays the spec from time 0 instead of the stale memo") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -573,7 +648,7 @@ TEST_SUITE("Tau API - string - execution") {
 	}
 
 	TEST_CASE("a rejected update leaves spec_revision and current_spec alone") {
-		auto maybe_i = tau_api::get_interpreter("u[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(u[t] = i[t]).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -606,7 +681,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// A revision is a specification: one with a free variable is refused
 	// with the reason, and nothing moves.
 	TEST_CASE("an update with a free variable is refused") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		const size_t revision = tau_api::spec_revision(i);
@@ -619,8 +694,8 @@ TEST_SUITE("Tau API - string - execution") {
 				&& os.str().find("x is a free variable")
 					!= std::string::npos;
 		};
-		CHECK(refused(tau_api::can_extend(i, "o2[t] = x")));
-		CHECK(refused(tau_api::update(i, "o2[t] = x")));
+		CHECK(refused(tau_api::can_extend(i, "always o2[t] = x")));
+		CHECK(refused(tau_api::update(i, "always o2[t] = x")));
 		CHECK(tau_api::spec_revision(i) == revision);
 		CHECK(tau_api::current_spec(i) == spec);
 	}
@@ -628,7 +703,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// The revision is read as written: `x = x` names x although it folds to
 	// T. The tip before applied it.
 	TEST_CASE("an update with a folded free variable is refused") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		const size_t revision = tau_api::spec_revision(i);
@@ -647,12 +722,108 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
+	// A revision that calls a registered definition brings the body with
+	// it: a free variable of the body is one of the revision, refused as
+	// the REPL refuses `rd_q(x) := x = y. run 1 steps always rd_q(o1[t]).`
+	TEST_CASE("an update calling a registered predicate with a free "
+			"variable is refused") {
+		REQUIRE(tau_api::get_definition("fvp_open(x:tau) := x = y")
+			.has_value());
+		auto maybe_i = tau_api::get_interpreter("always o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && !verdict.value()
+				&& os.str().find("y is a free variable")
+					!= std::string::npos;
+		};
+		CHECK(refused(tau_api::can_extend(i, "always fvp_open(o2[t]:tau)")));
+		CHECK(refused(tau_api::update(i, "always fvp_open(o2[t]:tau)")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	TEST_CASE("an update calling a registered function with a free "
+			"variable is refused") {
+		REQUIRE(tau_api::get_definition("fvf_open(x:tau) := x & y")
+			.has_value());
+		auto maybe_i = tau_api::get_interpreter("always o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && !verdict.value()
+				&& os.str().find("y is a free variable")
+					!= std::string::npos;
+		};
+		CHECK(refused(tau_api::can_extend(i, "always o2[t]:tau = fvf_open(1)")));
+		CHECK(refused(tau_api::update(i, "always o2[t]:tau = fvf_open(1)")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	TEST_CASE("an update calling a closed registered predicate is "
+			"applied") {
+		REQUIRE(tau_api::get_definition("fvp_closed(x:tau) := x = 0")
+			.has_value());
+		auto maybe_i = tau_api::get_interpreter("always o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		auto applied = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && verdict.value()
+				&& os.str().find("free variable") == std::string::npos;
+		};
+		CHECK(applied(tau_api::can_extend(i, "always fvp_closed(o2[t]:tau)")));
+		CHECK(applied(tau_api::update(i, "always fvp_closed(o2[t]:tau)")));
+		CHECK(tau_api::spec_revision(i) != revision);
+	}
+
+	// The same check runs before realizable: the REPL refuses each open
+	// case below with "y is a free variable" and answers T to the closed
+	// one.
+	TEST_CASE("realizable refuses a free variable of a definition body") {
+		auto names_y = [](const auto& verdict) {
+			const auto& rep = verdict.report();
+			for (const auto& n : rep.nodes())
+				if (n.tag == code::invalid_argument
+					&& rep.str(n.key).find("y is a free variable")
+						!= std::string_view::npos) return true;
+			return false;
+		};
+		auto own = tau_api::realizable(
+			"rfv_p(x:tau) := x = y. always rfv_p(o[t]:tau).");
+		CHECK(!own.has_value());
+		CHECK(names_y(own));
+		REQUIRE(tau_api::get_definition("rfv_q(x:tau) := x = y")
+			.has_value());
+		auto registered = tau_api::realizable("always rfv_q(o[t]:tau).");
+		CHECK(!registered.has_value());
+		CHECK(names_y(registered));
+		auto closed = tau_api::realizable(
+			"rfv_c(x:tau) := x = 0. always rfv_c(o[t]:tau).");
+		REQUIRE(closed.has_value());
+		CHECK(closed.value());
+	}
+
 	// A revision that is a term, not a formula, is a parse error, as the
 	// contract of can_extend and update says, also when it has a free
 	// variable. The tip before answered false with the free-variable
 	// warning.
 	TEST_CASE("an update that is a term is a parse error") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		const size_t revision = tau_api::spec_revision(i);
@@ -671,6 +842,245 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
+	// A revision is typed by itself: a stream without a type is tau, the
+	// default type, as in the specification the interpreter was built
+	// from. Stream types are global, so each case has streams of its own.
+	template <typename R>
+	bool revision_accepted(const R& verdict) {
+		const bool accepted = verdict.has_value() && verdict.value();
+		if (!accepted) {
+			std::ostringstream os;
+			os << verdict.report();
+			MESSAGE(os.str());
+		}
+		return accepted;
+	}
+
+	TEST_CASE("an update reads an untyped output stream as tau") {
+		auto maybe_i = tau_api::get_interpreter("always orev1[t] = 0.");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		CHECK(revision_accepted(tau_api::can_extend(i, "always orev1[t] = 1")));
+		CHECK(revision_accepted(tau_api::update(i, "always orev1[t] = 1")));
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+		const std::string spec = tau_api::current_spec(i);
+		CHECK(spec.find("orev1[t]:tau") != std::string::npos);
+		CHECK(spec.find(":nat") == std::string::npos);
+	}
+
+	TEST_CASE("an update reads an untyped input stream as tau") {
+		auto maybe_i = tau_api::get_interpreter(
+			"always orev2[t] = irev2[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string psi = "always orev2[t] = irev2[t]'";
+		CHECK(revision_accepted(tau_api::can_extend(i, psi)));
+		CHECK(revision_accepted(tau_api::update(i, psi)));
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+	}
+
+#ifdef TAU_PACK_HAS_BA_SBF
+	TEST_CASE("an update reads a new untyped stream as tau") {
+		auto maybe_i = tau_api::get_interpreter("always orev3[t]:sbf = 0.");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string psi = "always (orev3[t]:sbf = 0 && orev4[t] = 1)";
+		CHECK(revision_accepted(tau_api::can_extend(i, psi)));
+		CHECK(revision_accepted(tau_api::update(i, psi)));
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+		CHECK(tau_api::current_spec(i).find("orev4[t]:tau")
+			!= std::string::npos);
+	}
+
+	TEST_CASE("an update with typed streams is accepted") {
+		auto maybe_i = tau_api::get_interpreter("always orev5[t]:sbf = 0.");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string psi = "always orev5[t]:sbf = 1";
+		CHECK(revision_accepted(tau_api::can_extend(i, psi)));
+		CHECK(revision_accepted(tau_api::update(i, psi)));
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+	}
+
+	// A revision is typed by itself, so a stream it names without a type
+	// is tau. A stream the running spec types otherwise is a type error
+	// naming the stream and both types, annotated or not.
+	TEST_CASE("an update typing a stream otherwise than the running spec "
+		"is a type error")
+	{
+		auto maybe_i = tau_api::get_interpreter("always orev6[t]:sbf = 0.");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			const std::string text = os.str();
+			const bool ok = !verdict.has_value()
+				&& report_has_code(verdict.report(), code::type_error)
+				&& text.find("orev6:tau in the update, orev6:sbf in the run")
+					!= std::string::npos;
+			if (!ok) MESSAGE(text);
+			return ok;
+		};
+		for (const char* psi : { "always orev6[t]:tau = 1",
+			"always orev6[t] = 1" })
+		{
+			CAPTURE(psi);
+			CHECK(refused(tau_api::can_extend(i, psi)));
+			CHECK(refused(tau_api::update(i, psi)));
+			CHECK(tau_api::spec_revision(i) == revision);
+			CHECK(tau_api::current_spec(i) == spec);
+		}
+	}
+
+	// A value of a tau stream is typed as a revision is: the update stream
+	// u reads it as one. A stream of the run that it types otherwise is a
+	// type error, and the step is not taken.
+	TEST_CASE("a step input typing a stream otherwise than the running spec "
+		"is a type error")
+	{
+		auto maybe_i = tau_api::get_interpreter(
+			"always (u[t] = irev7[t] && orev7[t]:sbf = 0).");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		auto needed = tau_api::get_inputs_for_step(i);
+		REQUIRE(needed.has_value());
+		REQUIRE(needed.value().size() == 1);
+		const stream_at at = needed.value().front();
+		auto step_with = [&](const std::string& value) {
+			std::map<stream_at, std::string> inputs{ { at, value } };
+			return tau_api::step(i, inputs, false);
+		};
+		auto text_of = [](const auto& r) {
+			std::ostringstream os;
+			os << r.report();
+			return os.str();
+		};
+		auto untyped = step_with("always orev7[t] = 1.");
+		CHECK(!untyped.has_value());
+		CHECK(report_has_code(untyped.report(), code::type_error));
+		CHECK(text_of(untyped).find(
+			"orev7:tau in the input, orev7:sbf in the run")
+				!= std::string::npos);
+		auto annotated = step_with("always orev7[t]:tau = 1.");
+		CHECK(!annotated.has_value());
+		CHECK(report_has_code(annotated.report(), code::type_error));
+		CHECK(text_of(annotated).find(
+			"orev7:tau in the input, orev7:sbf in the run")
+				!= std::string::npos);
+		CHECK(tau_api::spec_revision(i) == revision);
+		auto typed = step_with("always orev7[t]:sbf = 1.");
+		if (!typed.has_value()) MESSAGE(text_of(typed));
+		CHECK(typed.has_value());
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+	}
+
+	// A constant of type tau is a specification of its own, typed by
+	// itself however often the specification around it is built: its
+	// orev9 is tau while the run's is sbf. The step declines the update
+	// with a warning that names both types, and returns its outputs.
+	TEST_CASE("a step whose specification writes an update of another "
+		"type returns its outputs")
+	{
+		auto maybe_i = tau_api::get_interpreter("always (orev9[t]:sbf = 0 "
+			"&& u[t] = { always orev9[t] = 1 }:tau).");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		auto r = tau_api::step_noninteractive(i);
+		std::string warnings;
+		r.report().print(idni::diagnostics::sinks{ .error = {},
+			.warning = [&](std::string_view l) { warnings += l; },
+			.info = {} });
+		CHECK(r.has_value());
+		CHECK(warnings.find("orev9:tau in the update, orev9:sbf in the run")
+			!= std::string::npos);
+		if (r.has_value())
+			CHECK(r.value().count(stream_at{ "orev9", 0 }) == 1);
+		CHECK(tau_api::spec_revision(i) == revision);
+	}
+
+	// An uninterpreted constant is one symbol of one type for the whole
+	// run. A revision or a step input that names a constant of the run
+	// with another type, tau when it gives none, is a type error naming
+	// the constant and both types, as for a stream.
+	TEST_CASE("an update naming a constant of the run with another type "
+		"is a type error")
+	{
+		auto maybe_i = tau_api::get_interpreter(
+			"always orev20[t]:sbf = <:crev20>.");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			const std::string text = os.str();
+			const bool ok = !verdict.has_value()
+				&& report_has_code(verdict.report(), code::type_error)
+				&& text.find("<:crev20>:tau in the update, "
+					"<:crev20>:sbf in the run") != std::string::npos;
+			if (!ok) MESSAGE(text);
+			return ok;
+		};
+		for (const std::string psi : { "always orev21[t] = <:crev20>",
+			"always orev21[t]:tau = <:crev20>:tau" })
+		{
+			CAPTURE(psi);
+			CHECK(refused(tau_api::can_extend(i, psi)));
+			CHECK(refused(tau_api::update(i, psi)));
+			CHECK(tau_api::spec_revision(i) == revision);
+			CHECK(tau_api::current_spec(i) == spec);
+		}
+		const std::string typed = "always orev25[t]:sbf = <:crev20>:sbf";
+		CHECK(revision_accepted(tau_api::can_extend(i, typed)));
+		CHECK(revision_accepted(tau_api::update(i, typed)));
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+	}
+
+	TEST_CASE("a step input naming a constant of the run with another type "
+		"is a type error")
+	{
+		auto maybe_i = tau_api::get_interpreter(
+			"always (u[t] = irev22[t] && orev22[t]:sbf = <:crev22>).");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		auto needed = tau_api::get_inputs_for_step(i);
+		REQUIRE(needed.has_value());
+		REQUIRE(needed.value().size() == 1);
+		const stream_at at = needed.value().front();
+		auto step_with = [&](const std::string& value) {
+			std::map<stream_at, std::string> inputs{ { at, value } };
+			return tau_api::step(i, inputs, false);
+		};
+		auto text_of = [](const auto& r) {
+			std::ostringstream os;
+			os << r.report();
+			return os.str();
+		};
+		auto untyped = step_with("always orev23[t] = <:crev22>.");
+		CHECK(!untyped.has_value());
+		CHECK(report_has_code(untyped.report(), code::type_error));
+		CHECK(text_of(untyped).find(
+			"<:crev22>:tau in the input, <:crev22>:sbf in the run")
+				!= std::string::npos);
+		CHECK(tau_api::spec_revision(i) == revision);
+		auto typed = step_with("always orev24[t]:sbf = <:crev22>:sbf.");
+		if (!typed.has_value()) MESSAGE(text_of(typed));
+		CHECK(typed.has_value());
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+	}
+#endif // TAU_PACK_HAS_BA_SBF
+
 	TEST_CASE("with remapped streams") {
 
 		// Remap input and output streams from default console to custom streams
@@ -682,7 +1092,7 @@ TEST_SUITE("Tau API - string - execution") {
 		opts.output_remaps["o"] = o_stream;
 
 		// Make the interpreter for a given specification as string
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		CHECK(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -730,11 +1140,16 @@ TEST_SUITE("Tau API - string - execution") {
 	// is found only by the lookahead step (ilb[t-1]), and ila[1] drops out
 	// once the committed ilb[0] = 1 is substituted (1 | ila[1] = 1). The
 	// stream names are this test's own: definitions persist across tests.
+	// Written in the forward form: every statement starts at step 0, so
+	// ola[t] = ila[t] | ilb[t-1] would read ilb before step 0 and be
+	// refused; the forward form is read back as that clause delayed one
+	// step, which starts at step 1 as the clause did before, with no time
+	// constraint (a guard would add a flag stream and its reads).
 	TEST_CASE("get_inputs_for_step keeps lookahead inputs and drops "
 		  "inputs the committed memory decides")
 	{
 		auto maybe_i = tau_api::get_interpreter(
-			"ola[t]:sbf = ila[t]:sbf | ilb[t-1]:sbf.");
+			"G (ola[t+1]:sbf = ila[t+1]:sbf | ilb[t]:sbf).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		const std::vector<std::vector<std::string>> expected = {
@@ -1043,7 +1458,7 @@ TEST_SUITE("Tau API - string - rejected stream") {
 			CAPTURE(bad);
 			auto rejected = tau_api::get_interpreter(bad);
 			CHECK( !rejected.has_value() );
-			auto accepted = tau_api::get_interpreter("o[t] = i[t].");
+			auto accepted = tau_api::get_interpreter("G(o[t] = i[t]).");
 			CHECK_MESSAGE( accepted.has_value(), accepted.report() );
 		}
 	}
@@ -1054,7 +1469,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 	// step() looks each supplied input name up in the interpreter's context
 	// and bails when it is absent. Previously uncovered.
 	TEST_CASE("step rejects an unknown input stream name") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE( maybe_i.has_value() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
@@ -1066,7 +1481,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 	// current time point, none missing.
 	TEST_CASE("step rejects a missing input") {
 		auto maybe_i = tau_api::get_interpreter(
-			"oa[t] = ia[t] | ib[t].");
+			"always (oa[t] = ia[t] | ib[t]).");
 		REQUIRE_MESSAGE( maybe_i.has_value(), maybe_i.report() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
@@ -1080,7 +1495,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 	}
 
 	TEST_CASE("step rejects an input at another time point") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE( maybe_i.has_value() );
 		auto& i = maybe_i.value();
 		REQUIRE( tau_api::step(i, {{ stream_at{ "i", 0 }, "T." }}, false)
@@ -1100,7 +1515,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 	TEST_CASE("step names a tuple stream supplied as a whole") {
 		auto maybe_i = tau_api::get_interpreter(
 			"type Ps = {a: sbf, b: sbf}. ips:Ps := in console. "
-			"ops:Ps := out console. ops[t] = ips[t].");
+			"ops:Ps := out console. always (ops[t] = ips[t]).");
 		REQUIRE_MESSAGE( maybe_i.has_value(), maybe_i.report() );
 		auto& i = maybe_i.value();
 		auto r = tau_api::step(i,
@@ -1117,7 +1532,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 	// must survive as a report node in its own right, and step's own
 	// node must name which stream and time point were refused.
 	TEST_CASE("step rejects an unparseable input value") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE( maybe_i.has_value() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
@@ -1161,7 +1576,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		for (const char* v : { "{ x }", "{ x }:sbf", " { x } : sbf ", "{ x }:sbf." }) {
 			CAPTURE(v);
 			auto maybe_i = tau_api::get_interpreter(
-				"osbf_braced[t]:sbf = isbf_braced[t]:sbf.");
+				"always (osbf_braced[t]:sbf = isbf_braced[t]:sbf).");
 			REQUIRE( maybe_i.has_value() );
 			std::map<stream_at, std::string> inputs;
 			inputs[stream_at{ "isbf_braced", 0 }] = v;
@@ -1176,7 +1591,8 @@ TEST_SUITE("Tau API - string - step error paths") {
 	TEST_CASE("split_braced_constant takes one braced constant only") {
 		using tau_lang::split_braced_constant;
 		for (const char* v : { "", "  ", "x", "{ x", "{ a } & { b }",
-				"{ x }:", "{ x }:.", "x { y }" }) {
+				"{ x }:", "{ x }:.", "x { y }",
+				"{ a }:tau | { b }:tau'.", "{ a }:tau & { b }" }) {
 			CAPTURE(v);
 			CHECK( !split_braced_constant(v).has_value() );
 		}
@@ -1192,7 +1608,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 
 	TEST_CASE("step parses an unbalanced brace as a bare value") {
 		auto maybe_i = tau_api::get_interpreter(
-			"osbf_unbalanced[t]:sbf = isbf_unbalanced[t]:sbf.");
+			"always (osbf_unbalanced[t]:sbf = isbf_unbalanced[t]:sbf).");
 		REQUIRE( maybe_i.has_value() );
 		std::map<stream_at, std::string> inputs;
 		inputs[stream_at{ "isbf_unbalanced", 0 }] = "{ x";
@@ -1207,21 +1623,57 @@ TEST_SUITE("Tau API - string - step error paths") {
 		for (const char* v : { "{ #x01 }:bv[8]", "{ #x01 }:bv", "{ 1 }" }) {
 			CAPTURE(v);
 			auto maybe_i = tau_api::get_interpreter(
-				"obv_braced[t]:bv[8] = ibv_braced[t]:bv[8].");
+				"always (obv_braced[t]:bv[8] = ibv_braced[t]:bv[8]).");
 			REQUIRE( maybe_i.has_value() );
 			std::map<stream_at, std::string> inputs;
 			inputs[stream_at{ "ibv_braced", 0 }] = v;
 			auto r = tau_api::step(maybe_i.value(), inputs);
 			REQUIRE( r.has_value() );
-			CHECK( r.value()[stream_at{ "obv_braced", 0 }] == "1" );
+			CHECK( r.value()[stream_at{ "obv_braced", 0 }] == "{ 1 }" );
 		}
+	}
+
+	// A bare 1 is all ones, as in a formula, and a step writes each value
+	// so that an input reads it back as the same value.
+	TEST_CASE("step reads a bare bv 1 as all ones and writes values that "
+		"read back")
+	{
+		auto echo = [](const std::string& spec, const std::string& v) {
+			auto maybe_i = tau_api::get_interpreter(spec);
+			REQUIRE( maybe_i.has_value() );
+			std::map<stream_at, std::string> inputs;
+			inputs[stream_at{ "ibv_echo", 0 }] = v;
+			auto r = tau_api::step(maybe_i.value(), inputs);
+			REQUIRE( r.has_value() );
+			return r.value()[stream_at{ "obv_echo", 0 }];
+		};
+		const std::string bv4 = "G(obv_echo[t]:bv[4] = ibv_echo[t]:bv[4]).";
+		CHECK( echo(bv4, "1") == "15" );
+		CHECK( echo(bv4, echo(bv4, "1")) == "15" );
+		CHECK( echo(bv4, "{1}") == "{ 1 }" );
+		CHECK( echo(bv4, echo(bv4, "{1}")) == "{ 1 }" );
+		CHECK( echo(bv4, "#x1") == "{ 1 }" );
+		// any other number keeps its reading
+		CHECK( echo(bv4, "5") == "5" );
+		CHECK( echo(bv4, "0") == "0" );
+	}
+
+	TEST_CASE("step reads and writes the bv[1] value 1 bare") {
+		auto maybe_i = tau_api::get_interpreter(
+			"G(obv1_echo[t]:bv[1] = ibv1_echo[t]:bv[1]).");
+		REQUIRE( maybe_i.has_value() );
+		std::map<stream_at, std::string> inputs;
+		inputs[stream_at{ "ibv1_echo", 0 }] = "1";
+		auto r = tau_api::step(maybe_i.value(), inputs);
+		REQUIRE( r.has_value() );
+		CHECK( r.value()[stream_at{ "obv1_echo", 0 }] == "1" );
 	}
 
 	TEST_CASE("step rejects a braced input value of another type") {
 		for (const char* v : { "{ 1 }:bv[16]", "{ 1 }:sbf" }) {
 			CAPTURE(v);
 			auto maybe_i = tau_api::get_interpreter(
-				"obv_other[t]:bv[8] = ibv_other[t]:bv[8].");
+				"always (obv_other[t]:bv[8] = ibv_other[t]:bv[8]).");
 			REQUIRE( maybe_i.has_value() );
 			std::map<stream_at, std::string> inputs;
 			inputs[stream_at{ "ibv_other", 0 }] = v;
@@ -1234,7 +1686,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 
 	// The "this" pseudo-stream is skipped rather than looked up.
 	TEST_CASE("step skips the \"this\" pseudo-stream") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE( maybe_i.has_value() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
@@ -1253,7 +1705,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 	// An input value that parses to a tau constant holding an open (free
 	// variable) formula is rejected.
 	TEST_CASE("step rejects an input constant with an open tau formula") {
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).");
 		REQUIRE( maybe_i.has_value() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
@@ -1264,7 +1716,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 	// A step with no inputs computes its outputs but reports "do not
 	// auto-continue" by returning empty (the REPL then asks the user).
 	TEST_CASE("step without inputs does not auto-continue") {
-		auto maybe_i = tau_api::get_interpreter("o7[t] = 0.");
+		auto maybe_i = tau_api::get_interpreter("G(o7[t] = 0).");
 		REQUIRE( maybe_i.has_value() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
@@ -1283,7 +1735,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		// i9/o8, not i1/o1: this suite shares one io context, and the
 		// witness suite below re-types i1 as :bv[24]
 		auto maybe_i = tau_api::get_interpreter(
-			"u[t] = i9[t] && o8[t] = 0.");
+			"always (u[t] = i9[t] && o8[t] = 0).");
 		REQUIRE( maybe_i.has_value() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
@@ -1291,7 +1743,7 @@ TEST_SUITE("Tau API - string - step error paths") {
 		auto out0 = tau_api::step(i, inputs);
 		REQUIRE( out0.has_value() );
 		inputs.clear();
-		inputs[stream_at{ "i9", 1 }] = "o8[t] = 0";
+		inputs[stream_at{ "i9", 1 }] = "always o8[t] = 0";
 		auto out1 = tau_api::step(i, inputs);
 		REQUIRE( out1.has_value() );
 		// the accepted update echoes on the u output
@@ -1550,10 +2002,24 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 		CHECK(tau_api::realizable(spec).value_or(false));
 	}
 
-	TEST_CASE_FIXTURE(api_fixture, "pnf reports that it is not implemented") {
+	TEST_CASE_FIXTURE(api_fixture, "pnf moves a quantifier to the front") {
 		auto a = tau_api::pnf("(ex x x = 0) && y = 0");
-		CHECK(!a.has_value());
-		CHECK(report_has_code(a.report(), code::unsupported_operation));
+		REQUIRE(a.has_value());
+		CHECK(a.value().starts_with("ex "));
+		auto eq = tau_api::valid("((ex x x = 0) && y = 0) <-> ("
+			+ a.value() + ")");
+		REQUIRE(eq.has_value());
+		CHECK(eq.value());
+		// streams of its own: o1 and i1 are typed bv[1] and bv[24] by the
+		// cases above, and x cannot be both
+		auto b = tau_api::pnf(
+			"always (ex x (x = opnf1[t] && x != ipnf1[t]))");
+		CHECK(!b.has_value());
+		CHECK(report_has_code(b.report(), code::unsupported_operation));
+		// moving ex x over sometimes would read it as always sometimes
+		auto c = tau_api::pnf("(ex x x != y) && sometimes o1[t] = 0");
+		CHECK(!c.has_value());
+		CHECK(report_has_code(c.report(), code::unsupported_operation));
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "the geth parsers name what they parse") {

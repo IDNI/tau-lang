@@ -1092,6 +1092,57 @@ TEST_CASE("a valid DNF of minterms is one") {
 	CHECK_FALSE( v.is_zero().value() );
 }
 
+// The conjuncts of the always bodies of @p fm, and its other conjuncts.
+static trefs spec_conjuncts(tref fm) {
+	trefs out;
+	for (tref c : get_cnf_wff_clauses<node_t>(fm))
+		if (tau::get(c).child_is(tau::wff_always))
+			for (tref b : get_cnf_wff_clauses<node_t>(tau::trim2(c)))
+				out.push_back(b);
+		else out.push_back(c);
+	return out;
+}
+
+static bool has_repeat(const trefs& v) {
+	for (size_t i = 0; i < v.size(); ++i)
+		for (size_t j = i + 1; j < v.size(); ++j)
+			if (tau::subtree_equals(v[i], v[j])) return true;
+	return false;
+}
+
+// A spec and the one it grew into share their clauses; their conjunction
+// holds each once, where a copy multiplied the paths of its decisions.
+TEST_CASE("the conjunction of two specs keeps a shared clause once") {
+	auto a = from_spec("always (o1[t]:sbf != i1[t]:sbf).");
+	auto b = from_spec("always (o1[t]:sbf != i1[t]:sbf "
+		"&& o2[t]:sbf != 0).");
+	tref m = (a & b).nso_rr.main->get();
+	CHECK_FALSE( has_repeat(spec_conjuncts(m)) );
+	CHECK( tau::get(m).to_str().find("o2[t]") != std::string::npos );
+}
+
+TEST_CASE("repeated conjuncts of a spec are dropped, the first kept") {
+	tref fm = parse_wff_or_fail("always (o1[t]:sbf != 0 && o2[t]:sbf != 0) "
+		"&& always (o2[t]:sbf != 0 && o3[t]:sbf != 0 && o1[t]:sbf != 0 "
+		"&& o3[t]:sbf != 0) && o4[0]:sbf != 0 && o4[0]:sbf != 0", false);
+	trefs cs = spec_conjuncts(drop_repeated_conjuncts<node_t>(fm));
+	REQUIRE( cs.size() == 4 );
+	CHECK( tau::subtree_equals(cs[0],
+		parse_wff_or_fail("o1[t]:sbf != 0", false)) );
+	CHECK( tau::subtree_equals(cs[2],
+		parse_wff_or_fail("o3[t]:sbf != 0", false)) );
+	CHECK( tau::subtree_equals(cs[3],
+		parse_wff_or_fail("o4[0]:sbf != 0", false)) );
+}
+
+// The first body starts at step 1 (o2[t-1]); the second asks o1[0] != 0
+// as well, so it stays.
+TEST_CASE("a clause of an always body that reads less far back stays") {
+	tref fm = parse_wff_or_fail("always (o1[t]:sbf != 0 "
+		"&& o2[t-1]:sbf != 0) && always (o1[t]:sbf != 0)", false);
+	CHECK( drop_repeated_conjuncts<node_t>(fm) == fm );
+}
+
 } // TEST_SUITE simplified normal forms
 
 // The splitter and normalize memos of detail::tau_decision_cache are GC
@@ -1202,3 +1253,73 @@ TEST_CASE("a live normalize_tau row survives a collect") {
 }
 
 } // TEST_SUITE normalize memos drop with their keys
+
+// ============================================================================
+TEST_SUITE("tau_ba — memos are kept per finite/infinite routing") {
+// ============================================================================
+
+// Under `ltl-semantics finite` a constant is read over finite traces at
+// command level and over infinite ones inside an LTL decision
+// (ltl_finite_routing). `always o[t-1] = 1` starts at step 1, so with
+// `o[0] = 0` it is unsatisfiable over infinite traces, while a finite trace
+// may end at step 0, before the lookback is enforced. An ltl_semantics_scope
+// makes the code below run as it does inside a decision. The streams of the
+// cases differ, so that no case finds a memo another one filled.
+struct finite_semantics {
+	std::string saved = ltl_semantics_param;
+	finite_semantics() { ltl_semantics_param = "finite"; }
+	~finite_semantics() { ltl_semantics_param = saved; }
+};
+
+static test_ba lookback_constant(const char* stream) {
+	return from_spec((std::string(stream) + "[0]:sbf = 0 && always "
+		+ stream + "[t-1]:sbf = 1.").c_str());
+}
+
+TEST_CASE("is_zero: the verdict of a decision does not answer at command level"
+	* doctest::skip(!ltlsynt_available()))
+{
+	const test_ba k = lookback_constant("o71");
+	finite_semantics finite;
+	{
+		ltl_semantics_scope decision;
+		auto inside = k.is_zero();
+		REQUIRE(inside.has_value());
+		CHECK(inside.value());
+	}
+	auto outside = k.is_zero();
+	REQUIRE(outside.has_value());
+	CHECK_FALSE(outside.value());
+}
+
+TEST_CASE("is_zero: the verdict at command level does not answer in a decision"
+	* doctest::skip(!ltlsynt_available()))
+{
+	const test_ba k = lookback_constant("o72");
+	finite_semantics finite;
+	auto outside = k.is_zero();
+	REQUIRE(outside.has_value());
+	CHECK_FALSE(outside.value());
+	ltl_semantics_scope decision;
+	auto inside = k.is_zero();
+	REQUIRE(inside.has_value());
+	CHECK(inside.value());
+}
+
+TEST_CASE("normalize_tau: the normal form of a decision does not answer at "
+	"command level" * doctest::skip(!ltlsynt_available()))
+{
+	const test_ba k = lookback_constant("o73");
+	finite_semantics finite;
+	{
+		ltl_semantics_scope decision;
+		auto inside = normalize_tau(k);
+		REQUIRE(inside.has_value());
+		CHECK(is_tau_syntactic_zero(inside.value()));
+	}
+	auto outside = normalize_tau(k);
+	REQUIRE(outside.has_value());
+	CHECK_FALSE(is_tau_syntactic_zero(outside.value()));
+}
+
+} // TEST_SUITE memos per routing

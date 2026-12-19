@@ -18,6 +18,8 @@ set(TESTS
 	placement_matrix
 	quantifiers
 	satisfiability6
+	far_fixed_steps
+	far_run
 	normalizer_helpers
 	splitter
 	splitter2
@@ -67,14 +69,44 @@ add_subdirectory(satisfiability)
 add_subdirectory(solver)
 
 # Bounds the whole binary, not just one TEST_CASE: nso_rr_fixed_point's
-# "cross-family type-blocked mutual recursion" case exercises
-# calculate_fixed_point's residual-ref probe cap (src/normalizer.tmpl.h --
-# the guard that turns a hang into a fast error). A regression to the
-# pre-cap unbounded probe would hang this binary instead of failing the
-# assertion, mirroring how the REPL tests bound their own pre-fix-hang
-# reproducers with a ctest TIMEOUT (see
+# "cross-family type-blocked mutual recursion" case exercises definitions that
+# call each other with the types of the other's arguments. A regression to an
+# unbounded saturation of such a pair would hang this binary instead of
+# failing the assertion, mirroring how the REPL tests bound their own
+# pre-fix-hang reproducers with a ctest TIMEOUT (see
 # tests/repl/commands/test_repl-definition_cmd.cmake).
 set_tests_properties(test_integration-nso_rr_fixed_point PROPERTIES TIMEOUT 60)
+
+# The verdicts of far fixed steps (the backward walk of the always part). The
+# suite runs as 13 tests (TAU_TEST_SHARDS_test_integration-far_fixed_steps
+# in tests/CMakeLists.txt), each of which a release build runs within the
+# TIMEOUT: it turns a walk that regresses to the step-by-step run of a far
+# step into a failure, not a hang. An unoptimized build runs a case several
+# times slower and keeps the default timeout, as a REPL case does.
+set(_far_fixed_tests test_integration-far_fixed_steps)
+foreach(_far_fixed_shard RANGE 1 13)
+	list(APPEND _far_fixed_tests test_integration-far_fixed_steps-${_far_fixed_shard})
+endforeach()
+foreach(_far_fixed_test ${_far_fixed_tests})
+	if(NOT TEST ${_far_fixed_test})
+		continue()
+	endif()
+	set_property(TEST ${_far_fixed_test} APPEND PROPERTY LABELS far_fixed)
+	if(NOT CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$"
+			AND NOT TAU_ADDRESS_SANITIZER)
+		set_tests_properties(${_far_fixed_test} PROPERTIES TIMEOUT 180)
+	endif()
+endforeach()
+
+# The run side of far fixed steps, near sizes compared with the step-by-step
+# computation: about 17 runs of 3 to 8 steps, and a step-by-step build for
+# each injected give-up. The bound is a ceiling with room, not a measured
+# time; a case can be run alone (--test-case).
+if(TEST test_integration-far_run)
+	set_property(TEST test_integration-far_run APPEND PROPERTY
+		LABELS far_run)
+	set_tests_properties(test_integration-far_run PROPERTIES TIMEOUT 900)
+endif()
 
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()

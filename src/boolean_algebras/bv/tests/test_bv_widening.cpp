@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "boolean_algebras/bv/bv_ba.h"
+#include "test_bv_sat_status.h"
 #include "boolean_algebras/bv/heuristics/bv_widening.h"
 #include "boolean_algebras/bv/heuristics/bv_predicate_blasting.h"
 
@@ -463,13 +464,28 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 
 	TEST_CASE("cap exceeded returns nullptr") {
 		// Intentionally triggers widen_atom's LOG_ERROR (D4 cap message,
-		// "bv-widening: required width 16 exceeds bv-max-width 12") --
+		// "bv-widening: required width exceeds the widest bitvector type") --
 		// that log line in the test-run output is expected noise from
 		// this exact case, not a defect.
 		bv_max_width_scope cap(12); // x*y at bv[8] needs 16 > 12
 		tref src = parse_wff_or_fail("o:bv[8] = min(x * y, z)");
 		tref atom = find_atom(src, tau::bf_eq);
 		CHECK(widen_atom<node_t>(atom).value_or(nullptr) == nullptr);
+	}
+
+	// The cap is the widest bitvector type and the option bv-max-width,
+	// retired, no longer lowers it: the product that needs 1600 bits, over
+	// the old default of 1024, is elaborated, and only one that needs more
+	// than 65535 is refused.
+	TEST_CASE("the cap is the widest bitvector type") {
+		CHECK(bv_max_width_default == bv_type_max_width);
+		CHECK(bv_width_cap() == bv_type_max_width);
+		tref fits = parse_wff_or_fail("o:bv[800] = min(x * y, z)");
+		CHECK(widen_atom<node_t>(find_atom(fits, tau::bf_eq))
+			.value_or(nullptr) != nullptr);
+		tref past = parse_wff_or_fail("o:bv[40000] = min(x * y, z)");
+		CHECK(widen_atom<node_t>(find_atom(past, tau::bf_eq))
+			.value_or(nullptr) == nullptr);
 	}
 
 	// Same D4 cap violation, driven through the descriptor member
@@ -752,18 +768,34 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 	}
 
 	// A written amount too large for size_t is a literal too, whose exact
-	// shift needs a width past every cap: the cap error, as for any amount
-	// past the cap.
-	TEST_CASE("a shift by a literal past size_t is the cap error") {
+	// shift needs a width past every cap. When no side depends on the
+	// width it runs at, the amount moves down to the gap that keeps the
+	// comparison (bv_move_shift_levels): G = 65 bits of x, y and z, plus
+	// the most summands on a side, plus 2. A difference, which wraps at
+	// the width the amount sets, keeps the cap error.
+	TEST_CASE("a shift by a literal past size_t moves down") {
 		bv_widening_scope widen;
 		tref src = parse_wff_or_fail(
 			"x:bv[65] << { 18446744073709551616 }:bv[65] <= z");
-		auto out = widen_bv_arithmetic<node_t>(src);
-		CHECK(out.has_error());
-		CHECK(!out.has_value());
+		auto out = widen_atom<node_t>(find_atom(src, tau::bf_lteq));
+		REQUIRE(out.has_value());
+		INFO("elaborated atom: " << tree<node_t>::get(out.value()).to_str());
+		// x << 68 at 65 + 68 bits
+		CHECK(tree<node_t>::get(out.value()).get_ba_type()
+			== bv_type_id<node_t>(133));
+		CHECK(widen_bv_arithmetic<node_t>(src).has_value());
 		src = parse_wff_or_fail(
 			"(x:bv[65] << { 18446744073709551616 }:bv[65]) + y <= z");
-		CHECK(widen_bv_arithmetic<node_t>(src).has_error());
+		auto sum = widen_atom<node_t>(find_atom(src, tau::bf_lteq));
+		REQUIRE(sum.has_value());
+		// x << 69, plus y, at 65 + 69 + 1 bits
+		CHECK(tree<node_t>::get(sum.value()).get_ba_type()
+			== bv_type_id<node_t>(135));
+		src = parse_wff_or_fail(
+			"(x:bv[65] << { 18446744073709551616 }:bv[65]) - y <= z");
+		auto refused = widen_bv_arithmetic<node_t>(src);
+		CHECK(refused.has_error());
+		CHECK(!refused.has_value());
 	}
 
 	// A cast the user writes is not a width the pass chose. Every leaf of
@@ -809,12 +841,12 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 	}
 
 	TEST_CASE("bf_interval: all three sides extended together") {
-		// bf_interval only survives past construction as a literal 3-child
-		// node when hooks are off (with hooks on, the wff hook always
-		// splits it into wff_and(bf_lteq, bf_lteq) before widen_atom could
-		// ever see it); this is a defensive/structural test of the
-		// interval branch, not a claim that this shape occurs in the
-		// real hooks-on pipeline.
+		// With hooks on, the wff hook widens the three sides of an
+		// interval together (this branch of widen_atom) and then splits it
+		// into wff_and(bf_lteq, bf_lteq); the interval survives past
+		// construction as a literal 3-child node only when hooks are off,
+		// when it is over the cap, or when a side calls a definition. Here
+		// it is built with hooks off and widened directly.
 		auto opts = tau::get_options{
 			.parse = { .start = tau::wff },
 			.reget_with_hooks = false
@@ -1342,7 +1374,7 @@ TEST_SUITE("bv widening - whole formula pass") {
 		REQUIRE(wide != nullptr);
 		CHECK(tree<node_t>::get(find_atom(wide, tau::bf_lteq)).get_ba_type()
 			== bv_type_id<node_t>(16));
-		CHECK(!is_bv_formula_valid<node_t>(wide));
+		CHECK(bv_invalid<node_t>(wide));
 	}
 
 	TEST_CASE("all atoms already at base width: fm returned unchanged (same tref)") {
@@ -1471,11 +1503,11 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		{
 			bv_widening_scope widen;
 			fm = parse_wff_or_fail("{ 16 }:bv[8] * { 16 }:bv[8] <= { 10 }:bv[8]");
-			CHECK( !is_bv_formula_valid<node_t>(
+			CHECK( bv_invalid<node_t>(
 				widen_bv_arithmetic<node_t>(fm).value_or(nullptr)) );
 		}
 		REQUIRE(!bv_widening);
-		CHECK( is_bv_formula_valid<node_t>(fm) );
+		CHECK( bv_valid<node_t>(fm) );
 	}
 
 	TEST_CASE("guard-free checked multiply") {
@@ -1526,12 +1558,12 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		tref fm = parse_wff_or_fail("x:bv[1] << x = 0");
 		tref wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
 		REQUIRE(wide != nullptr);
-		CHECK( is_bv_formula_valid<node_t>(wide) ); // 0 << 0 = 0, 1 << 1 = 0
+		CHECK( bv_valid<node_t>(wide) ); // 0 << 0 = 0, 1 << 1 = 0
 
 		tref ground = with_values(wide, { { "x:bv[1]", "1:bv[1]" } });
 		tref again = widen_bv_arithmetic<node_t>(ground).value_or(nullptr);
 		CHECK(again == ground);
-		CHECK( is_bv_formula_valid<node_t>(again) );
+		CHECK( bv_valid<node_t>(again) );
 	}
 
 	TEST_CASE("a shift by a variable amount under a sum keeps its width under substitution") {
@@ -1548,7 +1580,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		tref again = widen_bv_arithmetic<node_t>(ground).value_or(nullptr);
 		REQUIRE(again != nullptr);
 		CHECK(widen_bv_arithmetic<node_t>(again).value_or(nullptr) == again);
-		CHECK( is_bv_formula_valid<node_t>(again) );
+		CHECK( bv_valid<node_t>(again) );
 		// some inputs known, the others not yet: the same
 		tref partly = rewriter::replace<node_t>(wide, subtree_map<node_t, tref>{
 			{ parse_bf_or_fail("x:bv[8]"), parse_bf_or_fail("{ 3 }:bv[8]") },
@@ -1570,7 +1602,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 			{ "k:bv[8]", "{ 127 }:bv[8]" } });
 		tref again = widen_bv_arithmetic<node_t>(ground).value_or(nullptr);
 		CHECK(again == ground);
-		CHECK( is_bv_formula_valid<node_t>(again) );
+		CHECK( bv_valid<node_t>(again) );
 	}
 
 	// A complement fills the width it is taken at, and a sum above it can
@@ -1593,7 +1625,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		REQUIRE(wide != nullptr);
 		tref ground = with_values(wide, { { "x:bv[8]", "{ 5 }:bv[8]" },
 			{ "y:bv[8]", "{ 10 }:bv[8]" }, { "z:bv[8]", "{ 7 }:bv[8]" } });
-		CHECK( is_bv_formula_valid<node_t>(settled(ground)) );
+		CHECK( bv_valid<node_t>(settled(ground)) );
 
 		// 9 / 0 = 255, the largest value of 8 bits, and 255 + 1 = 256 > 7
 		fm = parse_wff_or_fail("x:bv[8] / y + z <= k");
@@ -1602,7 +1634,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		ground = with_values(wide, { { "x:bv[8]", "{ 9 }:bv[8]" },
 			{ "y:bv[8]", "0:bv[8]" }, { "z:bv[8]", "{ 1 }:bv[8]" },
 			{ "k:bv[8]", "{ 7 }:bv[8]" } });
-		CHECK( is_bv_formula_unsat<node_t>(settled(ground)) );
+		CHECK( bv_unsat<node_t>(settled(ground)) );
 
 		// Values whose comparison a wrong width changes. At 9 bits
 		// 250' + 1 = 262 <= 255 + 10; at 10 bits 250' + 1 = 774.
@@ -1612,7 +1644,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		ground = with_values(wide, { { "x:bv[8]", "{ 250 }:bv[8]" },
 			{ "y:bv[8]", "{ 1 }:bv[8]" }, { "z:bv[8]", "{ 255 }:bv[8]" },
 			{ "k:bv[8]", "{ 10 }:bv[8]" } });
-		CHECK( is_bv_formula_valid<node_t>(settled(ground)) );
+		CHECK( bv_valid<node_t>(settled(ground)) );
 		// 9 / 0 + 0 = 255, not below 255
 		fm = parse_wff_or_fail("k:bv[8] < x / y + z");
 		wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
@@ -1620,7 +1652,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		ground = with_values(wide, { { "x:bv[8]", "{ 9 }:bv[8]" },
 			{ "y:bv[8]", "0:bv[8]" }, { "z:bv[8]", "0:bv[8]" },
 			{ "k:bv[8]", "{ 255 }:bv[8]" } });
-		CHECK( is_bv_formula_unsat<node_t>(settled(ground)) );
+		CHECK( bv_unsat<node_t>(settled(ground)) );
 	}
 
 	// A ground side that subtracts below 0 under a sum: no hook folds it,
@@ -1635,7 +1667,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		INFO("widened once: " << tree<node_t>::get(once).to_str());
 		// at W = 4: 0 - 3 = 13, and (13 + 1) >> 2 = 3. At 5 bits it
 		// would be (29 + 1) >> 2 = 7.
-		CHECK( is_bv_formula_valid<node_t>(once) );
+		CHECK( bv_valid<node_t>(once) );
 		tref twice = widen_bv_arithmetic<node_t>(once).value_or(nullptr);
 		CHECK(twice == once);
 	}
@@ -1655,13 +1687,13 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 			{ "y:bv[1]", "0:bv[1]" } });
 		tref again = widen_bv_arithmetic<node_t>(ground).value_or(nullptr);
 		REQUIRE(again != nullptr);
-		CHECK( is_bv_formula_valid<node_t>(again) );
+		CHECK( bv_valid<node_t>(again) );
 
 		fm = parse_wff_or_fail("(bv[3]) y:bv[2] * (bv[3]) y:bv[2] != { 1 }:bv[3]"
 			" || y:bv[2] = { 1 }:bv[2]");
 		wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
 		REQUIRE(wide != nullptr);
-		CHECK( is_bv_formula_valid<node_t>(wide) );
+		CHECK( bv_valid<node_t>(wide) );
 	}
 
 	TEST_CASE("subtraction underflow wraps at W (D1)") {
@@ -1680,11 +1712,11 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 			bv_widening_scope widen;
 			fm = parse_wff_or_fail("({ 20 }:bv[8] * { 15 }:bv[8]) - { 10 }:bv[8] "
 				"<= { 50 }:bv[8]");
-			CHECK( !is_bv_formula_valid<node_t>(
+			CHECK( bv_invalid<node_t>(
 				widen_bv_arithmetic<node_t>(fm).value_or(nullptr)) );
 		}
 		REQUIRE(!bv_widening);
-		CHECK( is_bv_formula_valid<node_t>(fm) );
+		CHECK( bv_valid<node_t>(fm) );
 	}
 
 	TEST_CASE("complement fold: X <= top element is no identity under widening") {
@@ -1700,11 +1732,11 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 				"({ 16 }:bv[8] * { 16 }:bv[8])' <= { 255 }:bv[8]");
 			tref widened = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
 			REQUIRE(widened != nullptr);
-			CHECK( is_bv_formula_unsat<node_t>(widened) );
+			CHECK( bv_unsat<node_t>(widened) );
 		}
 		REQUIRE(!bv_widening);
 		fm = parse_wff_or_fail("({ 16 }:bv[8] * { 16 }:bv[8])' <= { 255 }:bv[8]");
-		CHECK( is_bv_formula_valid<node_t>(fm) );
+		CHECK( bv_valid<node_t>(fm) );
 	}
 
 	TEST_CASE("complement at W (amended D3): exact vs modular, solver-checked") {
@@ -1729,13 +1761,13 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		// [510, 65535] -- ALWAYS >= 510, so "<= 200" can never hold for
 		// ANY x: UNSAT.
 		auto fm = parse_wff_or_fail("ex x ((x:bv[8] * { 255 }:bv[8])' <= { 200 }:bv[8])");
-		CHECK( is_bv_formula_sat<node_t>(fm) ); // modular
+		CHECK( bv_sat<node_t>(fm) ); // modular
 		{
 			bv_widening_scope widen;
 			tref widened = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
 			REQUIRE(widened != nullptr);
 			INFO("widened formula: " << tree<node_t>::get(widened).to_str());
-			CHECK( !is_bv_formula_sat<node_t>(widened) ); // exact
+			CHECK( bv_unsat<node_t>(widened) ); // exact
 		}
 	}
 
@@ -1789,6 +1821,68 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		tref normalized = normalizer<node_t>(nso_rr.value()).value_or(nullptr);
 		REQUIRE(normalized != nullptr);
 		CHECK(is_tau_formula_sat<node_t>(normalized).value_or(false));
+	}
+
+	// An interval is one atom, and its three sides take one width. The
+	// construction hook reads `a <= x <= b` as two comparisons; it used to
+	// split first, so each comparison was widened on its own and the
+	// middle term computed twice, at two widths.
+	TEST_CASE("the two comparisons of an interval share its width") {
+		tref fm = nullptr;
+		{
+			bv_widening_scope widen;
+			fm = parse_wff_or_fail("{ 2 }:bv[2] <= (x:bv[2] - { 3 }:bv[2])"
+				" <= ({ 3 }:bv[2] + y:bv[2])");
+			INFO("built: " << tree<node_t>::get(fm).to_str());
+			// both at the three bits the sum needs
+			trefs atoms = tree<node_t>::get(fm).select_top(
+				is<node_t>(tau::bf_lteq));
+			REQUIRE(atoms.size() == 2);
+			for (tref atom : atoms)
+				CHECK(tree<node_t>::get(atom).get_ba_type()
+					== bv_type_id<node_t>(3));
+			// the pass has nothing left to widen
+			CHECK(widen_bv_arithmetic<node_t>(fm).value_or(nullptr) == fm);
+
+			// 2 <= 0 - 3 <= 3 + 3 at three bits: 2 <= 5 <= 6
+			fm = parse_wff_or_fail("{ 2 }:bv[2] <= (0:bv[2] - { 3 }:bv[2])"
+				" <= ({ 3 }:bv[2] + { 3 }:bv[2])");
+			CHECK( bv_valid<node_t>(
+				widen_bv_arithmetic<node_t>(fm).value_or(nullptr)) );
+			// with variables bound to the same values
+			fm = parse_wff_or_fail("x:bv[2] = 0 && y:bv[2] = { 3 }:bv[2]"
+				" && { 2 }:bv[2] <= (x - { 3 }:bv[2]) <= ({ 3 }:bv[2] + y)");
+			CHECK( bv_sat<node_t>(
+				widen_bv_arithmetic<node_t>(fm).value_or(nullptr)) );
+		}
+		REQUIRE(!bv_widening);
+		// modular: 0 - 3 is 1 and 3 + 3 is 2 at two bits, and 2 <= 1 fails
+		fm = parse_wff_or_fail("{ 2 }:bv[2] <= (0:bv[2] - { 3 }:bv[2])"
+			" <= ({ 3 }:bv[2] + { 3 }:bv[2])");
+		CHECK( bv_unsat<node_t>(fm) );
+	}
+
+	TEST_CASE("an interval that needs no more bits is split as before") {
+		tref modular = parse_wff_or_fail("{ 1 }:bv[4] <= x:bv[4] <= { 3 }:bv[4]");
+		bv_widening_scope widen;
+		tref fm = parse_wff_or_fail("{ 1 }:bv[4] <= x:bv[4] <= { 3 }:bv[4]");
+		CHECK(tree<node_t>::subtree_equals(fm, modular));
+		CHECK(tree<node_t>::get(fm).find_top(is<node_t>(tau::bf_interval))
+			== nullptr);
+	}
+
+	TEST_CASE("an interval over the cap stays whole and reports the cap") {
+		bv_widening_scope widen;
+		bv_max_width_scope cap(12);
+		// One atom of 16 bits for the product, past the cap of 12: the
+		// interval is not split, and the pass reports the cap on it.
+		tref fm = parse_wff_or_fail(
+			"{ 2 }:bv[8] <= (x:bv[8] * y:bv[8]) <= z:bv[8]");
+		CHECK(tree<node_t>::get(fm).find_top(is<node_t>(tau::bf_interval))
+			!= nullptr);
+		result<tref> widened = widen_bv_arithmetic<node_t>(fm);
+		CHECK_FALSE(widened.has_value());
+		CHECK(widened.has_error());
 	}
 
 	// A stricter variant of the audit above: `x * {3}` (a genuine constant
@@ -2071,7 +2165,7 @@ TEST_SUITE("bv widening - blasting backend (Task 7)") {
 // Pinned realizability/satisfiability truth-value flips through the
 // full `is_tau_formula_sat`/`api<node_t>::realizable` entry points, on vs.
 // off. Every earlier end-to-end flip (the pipeline suite above) goes through
-// `is_bv_formula_valid`/`is_bv_formula_sat` directly on an explicitly
+// `bv_valid`/`bv_sat` (test_bv_sat_status.h) directly on an explicitly
 // `widen_bv_arithmetic`-called tree; these instead exercise the production
 // pipeline entry points a caller actually uses (`is_tau_formula_sat` calls
 // `normalize_with_temp_simp` -- and hence the widening hook -- internally,
@@ -2282,7 +2376,11 @@ bool sat_now(const std::string& s) {
 	tref ready = bv_widening ? widen_bv_arithmetic<node_t>(fm).value_or(nullptr) : fm;
 	REQUIRE(ready != nullptr);
 	INFO("formula: " << tree<node_t>::get(ready).to_str());
-	return is_bv_formula_sat<node_t>(ready);
+	// an undecided question is neither answer
+	auto status = bv_status<node_t>(ready);
+	REQUIRE(status.has_value());
+	REQUIRE(*status != bv_sat_status::unknown);
+	return *status == bv_sat_status::sat;
 }
 
 // Runs `s` once with bv_widening off and once with it on -- re-parsing under
@@ -2385,8 +2483,9 @@ TEST_SUITE("bv widening - mixed shapes end-to-end (cvc5)") {
 	}
 
 	TEST_CASE("interval: x*y <= z <= k") {
-		// The hooks split the interval into two atoms; only the first
-		// widens. modular: 0 <= 200 <= 250; exact: 256 <= 200 fails.
+		// The hooks widen the interval's three sides together, at the 16
+		// bits of the product, and then split it. modular: 0 <= 200 <=
+		// 250; exact: 256 <= 200 fails.
 		CHECK(sat_both("ex x ex y ex z ex k (x = { 16 }:bv[8] && y = { 16 }:bv[8] "
 			"&& z = { 200 }:bv[8] && k = { 250 }:bv[8] && x * y <= z <= k)")
 			== modular_only);
@@ -2423,11 +2522,11 @@ TEST_SUITE("bv widening - mixed shapes end-to-end (cvc5)") {
 		// Over the naturals x*x >= x for every x; at 8 bits x = 16 gives
 		// 0 >= 16. The quantified atom goes through the same route.
 		REQUIRE(!bv_widening);
-		CHECK(!is_bv_formula_valid<node_t>(parse_wff_or_fail("all x (x:bv[8] * x >= x)")));
+		CHECK(bv_invalid<node_t>(parse_wff_or_fail("all x (x:bv[8] * x >= x)")));
 		bv_widening_scope widen;
 		tref widened = widen_bv_arithmetic<node_t>(parse_wff_or_fail("all x (x:bv[8] * x >= x)")).value_or(nullptr);
 		REQUIRE(widened != nullptr);
-		CHECK(is_bv_formula_valid<node_t>(widened));
+		CHECK(bv_valid<node_t>(widened));
 	}
 }
 
@@ -2480,16 +2579,18 @@ TEST_SUITE("bv widening - D4 cap propagation through the guarded entry points") 
 		CHECK(!is_non_temp_nso_unsat<node_t>(fm).value_or(false));
 	}
 
-	TEST_CASE("is_nso_impl and are_nso_equivalent answer false") {
+	TEST_CASE("is_nso_impl and are_nso_equivalent report the cap") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
 		tref f1 = parse_wff_or_fail("o:bv[8] = x * y");
 		tref f2 = parse_wff_or_fail("o:bv[8] = x + y");
 		CHECK(!is_nso_impl<node_t>(f1, f2).value_or(false));
-		CHECK(!are_nso_equivalent<node_t>(f1, f2));
+		auto eq = are_nso_equivalent<node_t>(f1, f2);
+		CHECK(!eq.has_value());
+		CHECK(eq.has_error());
 	}
 
-	TEST_CASE("are_bf_equal answers false") {
+	TEST_CASE("are_bf_equal reports the cap") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
 		auto opts = tau::get_options{ .parse = { .start = tau::bf } };
@@ -2497,7 +2598,62 @@ TEST_SUITE("bv widening - D4 cap propagation through the guarded entry points") 
 		tref t2 = tree<node_t>::get("x:bv[8] + y:bv[8]", opts).value_or(nullptr);
 		REQUIRE(t1 != nullptr);
 		REQUIRE(t2 != nullptr);
-		CHECK(!are_bf_equal<node_t>(t1, t2));
+		auto eq = are_bf_equal<node_t>(t1, t2);
+		CHECK(!eq.has_value());
+		CHECK(eq.has_error());
+	}
+
+	// The comparison with the first candidate is undecided under the cap,
+	// the one with the second is decided equal: the answer is "equal",
+	// whatever the first said. The candidates of a fixed point's classes
+	// are pairwise different, so one decided equal settles the class.
+	TEST_CASE("is_bf_same_to_any_of passes an undecided comparison to an equal one") {
+		bv_widening_scope widen;
+		bv_max_width_scope cap(12);
+		auto opts = tau::get_options{ .parse = { .start = tau::bf } };
+		tref t1 = tree<node_t>::get("x:bv[8] * y:bv[8]", opts).value_or(nullptr);
+		tref t2 = tree<node_t>::get("x:bv[8] + y:bv[8]", opts).value_or(nullptr);
+		REQUIRE(t1 != nullptr);
+		REQUIRE(t2 != nullptr);
+		trefs previous{ t2, t1 };
+		auto same = is_bf_same_to_any_of<node_t>(t1, previous);
+		REQUIRE(same.has_value());
+		CHECK(same.value());
+		trefs undecided_only{ t2 };
+		auto open = is_bf_same_to_any_of<node_t>(t1, undecided_only);
+		CHECK(!open.has_value());
+		CHECK(open.has_error());
+	}
+
+	TEST_CASE("is_nso_equivalent_to_any_of passes an undecided comparison to an equivalent one") {
+		bv_widening_scope widen;
+		bv_max_width_scope cap(12);
+		tref f1 = parse_wff_or_fail("o:bv[8] = x * y");
+		tref f2 = parse_wff_or_fail("o:bv[8] = x + y");
+		trefs previous{ f2, f1 };
+		auto same = is_nso_equivalent_to_any_of<node_t>(f1, previous);
+		REQUIRE(same.has_value());
+		CHECK(same.value());
+	}
+
+	// z = 0 is equivalent to z = 0 || (z = 0 && o = x * y), and the cap
+	// stops the normalization of every implication between them. The
+	// equivalence is undecided, which is no "not equivalent": z = 0 is no
+	// splitter of the formula, and was taken as one. The candidate is not
+	// taken, and the search goes on (it ends with a splitter it decided, or
+	// with the bad splitter); why it was not taken stays in the report.
+	TEST_CASE("is_splitter takes no candidate whose equivalence is undecided") {
+		bv_widening_scope widen;
+		bv_max_width_scope cap(12);
+		tref fm = parse_wff_or_fail(
+			"z:bv[8] = 0 || (z:bv[8] = 0 && o:bv[8] = x * y)");
+		tref s = parse_wff_or_fail("z:bv[8] = 0");
+		REQUIRE(tau::get(fm) != tau::get(s));
+		auto r = is_splitter<bas_pack>(fm, s);
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r.value());
+		// the undecided equivalence, kept as a warning of the candidate
+		CHECK(report_has_code(r.report(), code::warning));
 	}
 
 	TEST_CASE("is_tau_impl and are_tau_equivalent answer false") {
@@ -2585,7 +2741,7 @@ TEST_SUITE("bv widening - folds before the pass") {
 		bv_widening_scope widen;
 		tref fm = parse_wff_or_fail(
 			"((x:bv[8] + x) | (x + x)') > { 255 }:bv[8]");
-		CHECK(is_bv_formula_valid<node_t>(
+		CHECK(bv_valid<node_t>(
 			widen_bv_arithmetic<node_t>(fm).value_or(nullptr)));
 	}
 
@@ -2595,7 +2751,7 @@ TEST_SUITE("bv widening - folds before the pass") {
 		tref wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
 		REQUIRE(wide != nullptr);
 		CHECK(!tau::get(wide).equals_F());
-		CHECK(!is_bv_formula_unsat<node_t>(wide)); // x = 255, y = 1
+		CHECK(bv_sat<node_t>(wide)); // x = 255, y = 1
 	}
 
 	TEST_CASE("a quotient by 0 is the largest value of the dividend's width") {
@@ -2606,7 +2762,7 @@ TEST_SUITE("bv widening - folds before the pass") {
 		tref wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
 		REQUIRE(wide != nullptr);
 		CHECK(tau::get(wide).find_top(is<node_t, tau::bf_min>) != nullptr);
-		CHECK(is_bv_formula_valid<node_t>(wide));
+		CHECK(bv_valid<node_t>(wide));
 	}
 
 	TEST_CASE("a fixed variable gives the verdict of the constant") {
@@ -2616,9 +2772,9 @@ TEST_SUITE("bv widening - folds before the pass") {
 			"({ 200 }:bv[8] + { 0 }:bv[8]) - { 201 }:bv[8] = { 255 }:bv[8]");
 		tref fixed = parse_wff_or_fail(
 			"x:bv[8] = { 0 }:bv[8] && ({ 200 }:bv[8] + x) - { 201 }:bv[8] = { 255 }:bv[8]");
-		CHECK(is_bv_formula_unsat<node_t>(
+		CHECK(bv_unsat<node_t>(
 			widen_bv_arithmetic<node_t>(ground).value_or(nullptr)));
-		CHECK(is_bv_formula_unsat<node_t>(
+		CHECK(bv_unsat<node_t>(
 			widen_bv_arithmetic<node_t>(fixed).value_or(nullptr)));
 	}
 }

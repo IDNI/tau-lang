@@ -46,11 +46,11 @@ Windows, adjust those paths.
 | `demo_1.4-normalization.tau` | `normalize` and `qelim`: deciding validity, minimizing, and canonical output |
 | `demo_1.5-temporal_reasoning.tau` | Deciding temporal specifications: `sat`, `unsat`, `valid` and `normalize` over `always`/`sometimes` and time constraints (`[t < n]`, `[t >= n]`, `[t > n]`, `[t <= n]`, `[t = n]`, `[t != n]`), `run` under time constraints, forward offsets `[t+1]`, reverse implication `<-` |
 | `demo_1.6-repl_input_and_history.tau` | The REPL itself: `version`, `help examples`, `clear`, history references inside a formula (`sat %-1 && %`), and input over several lines with the continuation prompt `...>` |
-| `demo_1.7-definition_heads.tau` | Definition heads with patterns (a constant, a compound term, a repeated parameter), which head applies when two match a call (the more specific one, then the one defined first), and the definitions a specification carries |
+| `demo_1.7-definition_heads.tau` | Definition heads (variables only, a case split written as a condition in the body, a repeated parameter), which head applies when two match a call (the more specific one, then the one defined first), and the definitions a specification carries |
 | `demo_2.1-solver.tau` | `solve` and `lgrs`: satisfying assignments, splitters, Tau constants, and `lgrs` refusing arithmetic |
 | `demo_2.2-solver-min_max.tau` | `solve --min` / `--max` and their long spellings `--minimum` / `--maximum`: minimum and maximum solutions, the error when none exists, over `tau`, `sbf` and `bv` |
 | `demo_2.3-solver-bitvectors.tau` | Bitvector constants, modular arithmetic, shifts and the negated bitwise operators; the `min`/`max` builtins and their refusal on `sbf`; casts and precedence; division by zero; the negated comparisons `!<`, `!>`, `!>=`; `solve --bv[8]`; the options `lgrs-max-vars`, `bv-definitional-elimination` and `bv-solve-timeout` |
-| `demo_2.4-exact_bitvector_arithmetic.tau` | The `bv-widening` option: exact (overflow-free) bitvector arithmetic, guard-free saturating `min`, casts as boundaries, the `bv-max-width` cap and its error, and a saturating stream accumulator |
+| `demo_2.4-exact_bitvector_arithmetic.tau` | The `bv-widening` option: exact (overflow-free) bitvector arithmetic, guard-free saturating `min`, casts as boundaries, the widest-type cap and its error, and a saturating stream accumulator |
 | `demo_2.5-typed_widths_and_overflow_warnings.tau` | `overflow off` and `overflow on`: the width of a term as part of its type, casts, division by 0 in each mode, the directive inside a tau constant; the overflow warnings of `realizable` and the option `overflow-warnings` |
 | `demo_3.1-interpreter_sbf.tau` | Executing specifications over `sbf` streams: the continue prompt, uninterpreted constants and definitions in a run, console and file I/O |
 | `demo_3.2-interpreter_tau.tau` | Executing specifications whose streams carry Tau specifications |
@@ -66,24 +66,24 @@ Windows, adjust those paths.
 | `demo_5.1-options_and_budgets.tau` | REPL options: `get`/`set` (also `set NAME = VALUE`)/`enable`/`disable`/`toggle`, `charvar`, severity, how `bv-widening` changes the answers of `sat`/`valid`/`normalize`/`solve`, `bv-max-width`, the resource budgets and the errors they give up with, the bitvector decision budgets (`bv-bitblast-*`, `bv-quantifier-free-decision`), `reset`, the two limits of a command (`time-limit`, `memory-limit`), and the options of synthesis: the strategy exports (`ltl-export-strategy`, `ltl-export-strategy-file`, `ltl-witness`), the `ltlsynt` switches (`ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`, `ltl-minimize-strategy`, `ltl-strategy-max-states`), `ltl-propositions` (`atoms`, `subformulas`, `hybrid`), the caps of the pipeline (`ltl-self-check-steps`, `max-consistency-subsets`, `max-cover-products`, `ltl-max-observations`) and the `ltl` command |
 | `demo_5.2-limits_and_refusals.tau` | A command that reaches `memory-limit`, and what tau refuses with its reason: reserved stream names, a pattern head called with a variable, two widths under `overflow off`, a member annotation of another type (every error on purpose) |
 | `demo_6.1-ltl_operators_and_normalization.tau` | LTL temporal operators (`always`/`G`/`[]`, `sometimes`/`F`/`<>`, `until`, `release`, `weak_until`, `since`, `trigger` and their one-letter spellings, the past operators `once`/`O` and `historically`/`H`), parsing pitfalls, `whatis`, `normalize`/`qelim` on temporal formulas, the CTL* fragment (`fragment ctl_star` or `ctl*`) and the error without it |
-| `demo_6.2-ltl_satisfiability_and_realizability.tau` | Temporal `sat`/`valid`, `realizable`/`unrealizable`, classic synthesis benchmarks, a formula with no verdict (UNKNOWN), the `ltl` pipeline command, an assume-guarantee specification, `unrealizable_core` and `explain`, `ltl-semantics finite`, and a command that reaches `time-limit` |
+| `demo_6.2-ltl_satisfiability_and_realizability.tau` | Temporal `sat`/`valid`, `realizable`/`unrealizable`, classic synthesis benchmarks, a quantifier over a temporal formula, the `ltl` pipeline command, an assume-guarantee specification, `unrealizable_core` and `explain`, `ltl-semantics finite`, and a command that reaches `time-limit` |
 | `demo_6.3-ltl_execution.tau` | Executing temporal specifications: `run N steps`, `memory`, `stop`, file and console streams, strategy execution of a nested liveness `G (F ...)`, and a run with a lookback |
 | `demo_6.4-ltl_boolean_algebra_combinations.tau` | Temporal specifications over each Boolean algebra (`tau`, `sbf`, `bv[N]`, `qlt`, `qint`, `hsb`, `nlang`) and their mixtures |
 | `demo_6.5-ctl_star.tau` | The CTL* fragment beyond demo_6.1: `A`, `E` and the semantic negation under `sat`, `realizable` and `run`, the `ctl*` spelling, `ltl-ctl-star-tableau-max-states`, and the error without the fragment |
 | `demo_6.6-compositional_synthesis.tau` | `ltl-compositional`: a conjunction decided and played part by part |
-| `demo_6.7-program_sets.tau` | Sets of programs: `{ S }:tau` combined with `'`, `&` and `\|`, `= 0` and `= 1`, the hidden streams `ltl` names, a `run` of a program-set expression, a set with no program that `run` refuses, an uninterpreted constant in a set, and `ba-complement` (`program`, `trace`) |
+| `demo_6.7-program_sets.tau` | The two algebras over specifications: formulas `{ S }:tau`, whose `'`, `&` and `\|` are the negation, conjunction and disjunction, and sets of programs `{ { S }:tau }`, whose `'`, `&` and `\|` are the complement, intersection and union; the same questions asked of both, `= 0` and `= 1` on each, a formula and a set refused in one term, the hidden streams `ltl` names, a `run` of a set, a set with no program that `run` refuses, and an uninterpreted constant in a set |
 | `demo_6.8-reading_steps.tau` | How a specification reads its steps: the warning of the implicit `always`, `explicit` and `explicit_valid`, weak reads `x[t+1*]` over finite traces, fixed steps beside relative time under temporal operators |
 | `demo_7.1-qint.tau` | The `qint` algebra: unions of rational intervals, complement, `solve` with `--min` and `--max` (and the error when no minimum exists), streams |
-| `demo_7.2-qlt.tau` | The `qlt` dense order: `solve` (also `solve --qlt`), quantifiers, `realizable`, `ltl-alg`, `qlt-const-output-max` and `qlt-t3-cap` |
-| `demo_7.3-hsb.tau` | The `hsb` algebra: half-spaces, complement, meet, `solve`, streams, `hsb-max-dimension` and its error |
-| `demo_7.4-nlang.tau` | The `nlang` algebra without a key: structural Boolean operations, the questions only the oracle answers, which are UNKNOWN without a key, and its options (`nlang-max-tokens`, `nlang-fallback`, `nlang-effort` and `nlang-cache-max` included) |
+| `demo_7.2-qlt.tau` | The `qlt` dense order: `solve` (also `solve --qlt`), quantifiers and `realizable` |
+| `demo_7.3-hsb.tau` | The `hsb` algebra: half-spaces, complement, meet, `solve`, streams, and a high coordinate index |
+| `demo_7.4-nlang.tau` | The `nlang` algebra without a key: structural Boolean operations, the questions only the oracle answers, which without a key end with an error that names the missing key, and its options (`nlang-max-tokens`, `nlang-fallback`, `nlang-effort` and `nlang-cache-max` included) |
 | `demo_8.1-gen_compile.sh` | Shell script: `tau gen`, `--aiger`, `tau compile`, `--machine` on a mirror spec, and `--compile-max-table-edges` |
 | `demo_8.2-import_tlsf.sh` | Shell script: `tau import-tlsf` and `realizable` on the imported specs, and the refusal of Moore |
 | `demo_8.3-command_line.sh` | Shell script: `-e`, `--error-quits`, spec files, the `TAU_<NAME>` environment variables and exit codes |
 | `demo_8.4-command_line_flags.sh` | Shell script: `--help`, `--version`, `--license`, `-b`, `--print-types`, `-I`, `-x`, a specification read from standard input (`tau -`), and `tau codegen`, which builds nothing |
 | `demo_9.1-python.py` | Python binding: decisions, interpreter stepping, vector streams, options (`option_names`, `set_ltl_propositions`), `unsat_core`, colours, `apply_preferences`, `reset` |
 | `demo_9.2-javascript.js` | JavaScript binding: decisions, interpreter stepping, options (`option_names`, `set_option`) |
-| `demo_9.3-python_streams_revisions_and_budgets.py` | Python binding: `set_severity`, file and console streams, revisions of an interpreter (`can_extend`, `update`), the budget setters and getters, `tref-budget` (not run by the test suite) |
+| `demo_9.3-python_streams_revisions_and_budgets.py` | Python binding: `set_severity`, file and console streams, revisions of an interpreter (`can_extend`, `update`), the budget setters and getters, `tref_count` (not run by the test suite) |
 | `sample_demo.tau` | Minimal template for writing your own demo |
 
 Demos are numbered by section, so read them in order within a section.
@@ -100,9 +100,9 @@ a `sometimes`. tau looks for `ltlsynt`
 in the folder of the `spot-bin` option (`TAU_SPOT_BIN`), then in the Spot
 folder of a Tau package, then on the `PATH`, and runs only an `ltlsynt` that
 passes its checks for the Spot defects that the patched Spot of the package
-fixes. Without one, such a command ends with a configuration error and gives
-no verdict, and the strategy-executing runs of `demo_6.3-ltl_execution.tau`
-cannot start. A wrong answer never occurs.
+fixes. Without one, such a command ends with a configuration error that names
+`ltlsynt` and how to install it, and gives no verdict, and the
+strategy-executing runs of `demo_6.3-ltl_execution.tau` cannot start. A wrong answer never occurs.
 
 ## How the test suite runs the demos
 

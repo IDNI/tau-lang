@@ -6,6 +6,9 @@
 #include "boolean_algebras/hsb/hsb.h"
 #include "global_limits.h"
 
+#include <unordered_map>
+#include <unordered_set>
+
 namespace idni::tau_lang {
 
 // =============================================================================
@@ -19,6 +22,17 @@ namespace idni::tau_lang {
 // thousands of solver calls and minutes.
 
 namespace detail {
+
+/// How many QF_LRA questions this thread saw cvc5 leave undecided, or answer
+/// with a model value that does not parse. QF_LRA is decidable and these
+/// solvers set no limit of their own (the command's limits stop the work at
+/// check_limits, before cvc5 is asked), so either is a broken contract, not
+/// a give-up. The helpers below have no error channel and read such an
+/// answer conservatively (no point, not known to be empty); they count it
+/// here, and the hsb descriptor turns a count that grew during its work
+/// into an internal error, so the conservative reading never stands in for
+/// an answer.
+inline thread_local size_t lra_contract_breaks = 0;
 
 /// One linear constraint `⟨w,x⟩ + b < 0` (or `<= 0`) handed to the LRA solver.
 struct linear_constraint {
@@ -142,7 +156,7 @@ inline std::optional<bool> lra_formula_feasible(tref n, size_t dim) {
 	solver.assertFormula(lra_formula_term(n, vars, memo));
 	check_limits();
 	const auto r = solver.checkSat();
-	if (r.isUnknown()) return std::nullopt;
+	if (r.isUnknown()) { ++lra_contract_breaks; return std::nullopt; }
 	return r.isSat();
 }
 
@@ -176,7 +190,12 @@ public:
 	/// Whether the open levels may have a point: only a proof of
 	/// infeasibility answers false, so a caller drops nothing on an
 	/// undecided question.
-	bool feasible() { check_limits(); return !solver.checkSat().isUnsat(); }
+	bool feasible() {
+		check_limits();
+		const auto r = solver.checkSat();
+		if (r.isUnknown()) ++lra_contract_breaks;
+		return !r.isUnsat();
+	}
 private:
 	cvc5_solver solver;
 	std::vector<cvc5::Term> vars;
@@ -194,16 +213,20 @@ find_feasible_point(const std::vector<linear_constraint>& cs, size_t dim) {
 	auto vars = setup_lra_solver(solver, cs, dim);
 
 	check_limits();
-	if (!solver.checkSat().isSat())
+	const auto r = solver.checkSat();
+	// an unknown answer is no proof of infeasibility (lra_contract_breaks)
+	if (r.isUnknown()) ++lra_contract_breaks;
+	if (!r.isSat())
 		return std::nullopt;
 
 	std::vector<hsb_rational> pt(dim);
 	for (size_t i = 0; i < dim; ++i) {
 		auto v = hsb_rational::parse(
 			solver.getValue(vars[i]).getRealValue());
-		// cvc5 prints a real model value as `[-]p/q` or `[-]p`.
+		// cvc5 prints a real model value as `[-]p/q` or `[-]p`: one that
+		// does not parse is no proof of infeasibility either
 		DBG(assert(v.has_value()));
-		if (!v) return std::nullopt;
+		if (!v) { ++lra_contract_breaks; return std::nullopt; }
 		pt[i] = std::move(*v);
 	}
 	return pt;
@@ -241,11 +264,11 @@ inline size_t infer_dim(tref n);
 /// Append the DNF of @p n to @p dnf (each clause a conjunction of halfspace
 /// nodes; an empty clause is true, no clause is false). A not_ node is
 /// expanded through @ref push_neg; a null @p n is bottom and adds nothing.
-/// The clause count can grow exponentially.
-/// @return false, with @p dnf incomplete, past `hsb-max-dnf-clauses` clauses.
-inline bool to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
+/// The clause count can grow exponentially; the walk polls the limits of the
+/// command, which are the only bound on it.
+inline void to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
 	poll_limits();
-	if (!n) return true;
+	if (!n) return;
 	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
 	switch (k) {
 	case hsb::kind::bot:
@@ -258,11 +281,8 @@ inline bool to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
 		break;
 	case hsb::kind::and_: {
 		std::vector<std::vector<tref>> left, right;
-		if (!to_dnf(hsb_tree::get(n).first(), left)) return false;
-		if (!to_dnf(hsb_tree::get(n).second(), right)) return false;
-		if (hsb_max_dnf_clauses && !left.empty() && right.size()
-			> (hsb_max_dnf_clauses - dnf.size()) / left.size())
-				return false;
+		to_dnf(hsb_tree::get(n).first(), left);
+		to_dnf(hsb_tree::get(n).second(), right);
 		// The negation of a normalized element is a product of its cells,
 		// disjoint, so nearly all of a large product is empty.
 		const bool prune = left.size() * right.size() > 64;
@@ -304,64 +324,94 @@ inline bool to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
 		break;
 	}
 	case hsb::kind::or_:
-		return to_dnf(hsb_tree::get(n).first(), dnf)
-			&& to_dnf(hsb_tree::get(n).second(), dnf);
+		to_dnf(hsb_tree::get(n).first(), dnf);
+		to_dnf(hsb_tree::get(n).second(), dnf);
+		break;
 	case hsb::kind::not_:
-		return to_dnf(push_neg(hsb_tree::get(n).first()), dnf);
+		to_dnf(push_neg(hsb_tree::get(n).first()), dnf);
+		break;
 	}
-	return !hsb_max_dnf_clauses || dnf.size() <= hsb_max_dnf_clauses;
 }
 
 /// Returns `¬n` with the negation pushed down to the halfspace leaves, each
 /// replaced by its complement halfspace (`¬¬A` gives `A` as is); a null @p n
-/// gives bottom.
-inline tref push_neg(tref n) {
+/// gives bottom. @p memo holds the result of every node done, so a node
+/// shared by many parents (a chain of `^` nodes reuses one child twice per
+/// level) is walked once, not once per path to it.
+inline tref push_neg(tref n, std::unordered_map<tref, tref>& memo) {
 	if (!n) return hsb::mk_bot();
+	if (auto it = memo.find(n); it != memo.end()) return it->second;
+	auto sub = [&](tref c) { return push_neg(c, memo); };
 	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
+	tref out = nullptr;
 	switch (k) {
-	case hsb::kind::bot:       return hsb::mk_top();
-	case hsb::kind::top:       return hsb::mk_bot();
+	case hsb::kind::bot:       out = hsb::mk_top(); break;
+	case hsb::kind::top:       out = hsb::mk_bot(); break;
 	case hsb::kind::halfspace: {
 		size_t idx = hsb_tree::get(n).value.data;
-		return hsb::mk_hs_by_index(hsb_halfspace_pool::complement_index(idx));
+		out = hsb::mk_hs_by_index(hsb_halfspace_pool::complement_index(idx));
+		break;
 	}
-	case hsb::kind::not_:      return hsb_tree::get(n).first(); // ~~A = A
+	case hsb::kind::not_:      out = hsb_tree::get(n).first(); break; // ~~A = A
 	case hsb::kind::and_:
-		return hsb::mk_or(push_neg(hsb_tree::get(n).first()),
-		                  push_neg(hsb_tree::get(n).second()));
+		out = hsb::mk_or(sub(hsb_tree::get(n).first()),
+		                 sub(hsb_tree::get(n).second()));
+		break;
 	case hsb::kind::or_:
-		return hsb::mk_and(push_neg(hsb_tree::get(n).first()),
-		                   push_neg(hsb_tree::get(n).second()));
+		out = hsb::mk_and(sub(hsb_tree::get(n).first()),
+		                  sub(hsb_tree::get(n).second()));
+		break;
 	}
-	return hsb::mk_bot();
+	if (!out) out = hsb::mk_bot();
+	memo.emplace(n, out);
+	return out;
+}
+
+/// @copydoc push_neg(tref, std::unordered_map<tref, tref>&)
+inline tref push_neg(tref n) {
+	std::unordered_map<tref, tref> memo;
+	return push_neg(n, memo);
 }
 
 /// Convert to NNF using post_order — each not_ node has its child push_neg'd.
 inline tref to_nnf(tref root) {
-	auto f = [](tref n) -> tref {
+	// one memo for the whole walk: the children of different not_ nodes
+	// share their subtrees
+	std::unordered_map<tref, tref> memo;
+	auto f = [&memo](tref n) -> tref {
 		auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
 		if (k != hsb::kind::not_) return n;
-		return push_neg(hsb_tree::get(n).first());
+		return push_neg(hsb_tree::get(n).first(), memo);
 	};
 	return post_order<hsb_node>(root).apply_unique(f);
 }
 
-/// Infer ambient dimension from the formula tree: the largest dimension of a
-/// halfspace in it, 0 when it has none.
-inline size_t infer_dim(tref n) {
-	if (!n) return 0;
+/// The largest halfspace dimension below @p n; each node is read once, so a
+/// formula that shares subtrees (a DAG) costs its node count, not its number
+/// of paths. @p seen holds the nodes already read: the maximum does not
+/// depend on the order or the number of times a node is visited.
+inline size_t infer_dim_seen(tref n, std::unordered_set<tref>& seen) {
+	if (!n || !seen.insert(n).second) return 0;
 	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
 	switch (k) {
 	case hsb::kind::halfspace:
 		return hsb_halfspace_pool::get(hsb_tree::get(n).value.data).dimension();
 	case hsb::kind::and_:
-	case hsb::kind::or_:
-		return std::max(infer_dim(hsb_tree::get(n).first()),
-		                infer_dim(hsb_tree::get(n).second()));
+	case hsb::kind::or_: {
+		const size_t l = infer_dim_seen(hsb_tree::get(n).first(), seen);
+		return std::max(l, infer_dim_seen(hsb_tree::get(n).second(), seen));
+	}
 	case hsb::kind::not_:
-		return infer_dim(hsb_tree::get(n).first());
+		return infer_dim_seen(hsb_tree::get(n).first(), seen);
 	default: return 0;
 	}
+}
+
+/// Infer ambient dimension from the formula tree: the largest dimension of a
+/// halfspace in it, 0 when it has none.
+inline size_t infer_dim(tref n) {
+	std::unordered_set<tref> seen;
+	return infer_dim_seen(n, seen);
 }
 
 } // namespace detail
@@ -388,7 +438,8 @@ inline std::optional<bool> try_is_hsb_zero(const hsb& x) {
 
 /**
  * @brief Returns true iff @p x is known to be empty: an undecided question
- * answers false.
+ * answers false, and is counted in detail::lra_contract_breaks, which the
+ * hsb descriptor reports as an internal error.
  */
 inline bool is_hsb_zero(const hsb& x) {
 	return try_is_hsb_zero(x).value_or(false);
@@ -411,14 +462,16 @@ inline tref simplify_hsb_term(tref t) { return t; }
 /**
  * @brief Returns a sub-element y with `bot < y < x` when one is found.
  *
- * Contract note: @p st is ignored, and when no LRA split is found
- * the input @p x is returned UNCHANGED -- callers looping "split until
- * proper subset" must guard against a fixpoint (sbf_splitter, by
- * contrast, always makes progress). Bottom splits to bottom, top to
- * `{x[0] < 0}`; otherwise the split cuts one feasible DNF clause in half
- * along an axis between two of its points.
+ * Contract note: @p st is ignored. Bottom splits to bottom, top to
+ * `{x[0] < 0}`; otherwise the split cuts the first feasible DNF clause in
+ * half along an axis between two of its points. Such a clause always has
+ * two: strictness follows the sign of the leading coefficient, so no
+ * combination of a clause's half-spaces forces an equality, and a
+ * nonempty clause has interior points. Only when no clause has a point,
+ * which is an empty @p x (or a solver that answered nothing), is the input
+ * @p x returned UNCHANGED.
  * @param x Element to split.
- * @return The sub-element, or @p x itself when no split is found.
+ * @return The sub-element, or @p x itself when @p x has no feasible clause.
  */
 inline hsb hsb_splitter(const hsb& x, splitter_type /*st*/) {
 	auto k = x.root_kind();
@@ -433,7 +486,7 @@ inline hsb hsb_splitter(const hsb& x, splitter_type /*st*/) {
 
 	auto nnf = detail::to_nnf(x.root_ref());
 	std::vector<std::vector<tref>> dnf;
-	if (!detail::to_dnf(nnf, dnf)) return x;
+	detail::to_dnf(nnf, dnf);
 
 	for (auto& conj : dnf) {
 		std::vector<detail::linear_constraint> cs;

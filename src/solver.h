@@ -31,11 +31,6 @@ namespace idni::tau_lang {
 /// `TAU_LGRS_MAX_VARS`).
 inline size_t lgrs_max_vars = 8;
 
-/// How many times a solver call gave up on a value because building it
-/// passed `max_constant_size`; `solve` reads it to tell that apart from a
-/// system without solutions.
-inline size_t constant_size_hits = 0;
-
 /// How many times the atomless solver built a value that failed its own
 /// check against the inequalities it was built for. None of them was
 /// identically 0, so a solution exists: `solve` reads the count to answer
@@ -58,6 +53,17 @@ inline size_t unbuilt_value_hits = 0;
  */
 template <NodeType node>
 trefs point_variables(tref fm, size_t untyped_as = 0);
+
+/// For tests: the overlap tests of `atomless_choose_value` that built and
+/// reduced the intersection of their operands to ask whether it is 0, and
+/// those decided on its BDD of the operands' atoms instead (only inside a
+/// run's step or update, where the constants an element reads are free).
+inline size_t overlap_intersections_built = 0;
+inline size_t overlap_bdd_decisions = 0;
+/// For tests: decide each overlap test both ways and count the answers
+/// that differ in `overlap_bdd_disagreements`; the built one is used.
+inline bool check_overlap_bdd = false;
+inline size_t overlap_bdd_disagreements = 0;
 
 /**
  * @brief Finds a ground solution for the given equality.
@@ -91,14 +97,19 @@ result<solution<node>> lgrs(equality equality);
  *
  * Makes the coefficients of minterms whose exponents contradict each other
  * disjoint, squeezes the result into one equality and solves it with
- * find_solution.
+ * find_solution. If a choice of splits fails, retry on a partition of
+ * one using the original coefficients. A complete search requires a
+ * proper split of every non-atom and a degenerate split on atoms: a
+ * two-element algebra needs none, and any other gives it by its declared
+ * splitter (ba_descriptor_complete).
  * @tparam node Tree node type.
  * @param system The minterm system `{m_i != 0}` to solve.
  * @param options The solver options; `type_id` names the algebra, and
  * `splitter_one` is needed to split a coefficient equal to 1.
- * @return A solution; nullopt when a needed splitter is missing or
- * degenerate, or the squeezed equality has no zero; an error from a BA
- * splitter.
+ * @return A solution; nullopt when the system has none. Returns a
+ * `code::unsupported_operation` error when the search needed a split of an
+ * element that is not known to be an atom and no splitter parts it, and an
+ * error if a coefficient cannot be evaluated or a BA splitter fails.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_minterm_system(
@@ -132,8 +143,7 @@ result<std::optional<solution<node>>> solve_inequality_system(
  * elimination instead of searching the product of per-inequality choices.
  * Called by `solve_inequality_system` when `pack_type_is_atomless` holds.
  * With `options.ledger` set, a single-variable exclusion system is first
- * answered from the ledger's fresh region. Building a value past
- * `max_constant_size` gives up on it and counts it in `constant_size_hits`.
+ * answered from the ledger's fresh region.
  *
  * @tparam node Tree node type.
  * @param system The inequality system to solve; an atom may be `l != r`, T
@@ -174,18 +184,23 @@ result<std::optional<solution<node>>> solve_system(
  * whole system, and its model is checked against every atom before it is
  * returned. Otherwise an atom is solved as written: for a type without
  * arithmetic, `l = r` and `l != r` are brought to `l + r = 0` and
- * `l + r != 0` first. Equalities are squeezed into one. Ordering atoms are
- * left out of the system and checked against its solution afterwards; when
- * that solution fails one, the system is solved again once for each
- * variable of the ordering atoms the solution assigns, kept off the value it
- * gave, and the first solution that meets every ordering atom is taken.
+ * `l + r != 0` first. Equalities are squeezed into one. Ordering atoms of a
+ * type with an arithmetic theory (arithmetic terms and a solve of its own)
+ * are decided with the rest of the system by the theory solver of the
+ * type. Those of any other type (a type whose algebra
+ * defines its own order) are left out of the system and checked against
+ * its solution afterwards; when that solution fails one, the system is
+ * solved again once for each variable of the ordering atoms the solution
+ * assigns, kept off the value it gave, and the first solution that meets
+ * every ordering atom is taken.
  * @tparam node Tree node type.
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.
- * @return A solution; nullopt when none is found, which with ordering atoms
- * means unsolved rather than unsat; a `code::internal_error` error when the
- * point solver's model fails an atom (every BA whose variables are points
- * has a point solver, which the solver checks as it compiles).
+ * @return A solution; nullopt when there is none; a `code::solver_error`
+ * error when no solution tried meets the ordering atoms, which leaves the
+ * system undecided; a `code::internal_error` error when the point solver's
+ * model fails an atom (every BA whose variables are points has a point
+ * solver, which the solver checks as it compiles).
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve(const equations<node>& eqs,
@@ -246,9 +261,8 @@ tref var, tref term);
  * clause gets a ground zero of each equation, so every value is a constant
  * a caller can commit as a model (min and max of a bitvector go to its
  * theory solver); `lgrs` returns the reproductive solution instead. Reads
- * `lgrs_max_vars` and `max_constant_size`, and `constant_size_hits` to tell
- * a value given up for its size from unsatisfiability, `unbuilt_value_hits`
- * a value that failed its own check.
+ * `lgrs_max_vars`, and `unbuilt_value_hits` to tell a value that failed its
+ * own check from unsatisfiability.
  * @tparam node Tree node type.
  * @param form The tau form to solve; `always`/`sometimes` wrappers of an
  * atom are accepted, the full-LTL operators are not.

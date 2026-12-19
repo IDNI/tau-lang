@@ -17,26 +17,26 @@ add_repl_test(spec_free_variable-realizable_refused
 	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
 # Two free variables are named in one error.
 add_repl_test(spec_free_variable-unrealizable_refused_names_both
-	"unrealizable o1[t]:sbf = x && o2[t]:sbf = y"
+	"unrealizable G (o1[t]:sbf = x && o2[t]:sbf = y)"
 	"x, y are free variables\\. A specification cannot have them: write <:x>, <:y> for uninterpreted constants, or bind x, y with quantifiers\\."
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
 # A definition's parameter is not free in its body; a variable of the body
 # that is no parameter is.
 add_repl_test(spec_free_variable-realizable_definition_body
-	"p(y) := y = x. realizable p(o1[t])"
+	"p(y) := y = x. realizable G (p(o1[t]))"
 	"${_tau_spec_fv_x}" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|y is a free|${_tau_spec_fv_crash}")
 add_repl_test(spec_free_variable-unrealizable_core_refused
-	"unrealizable_core o1[t]:sbf = x && o1[t]:sbf != x"
+	"unrealizable_core G (o1[t]:sbf = x && o1[t]:sbf != x)"
 	"${_tau_spec_fv_x}" NO_TRACE
 	FAIL_REGEX "%[0-9]+:|${_tau_spec_fv_crash}")
 add_repl_test(spec_free_variable-run_refused
-	"run o1[t]:sbf = x"
+	"run G (o1[t]:sbf = x)"
 	"${_tau_spec_fv_x}" NO_TRACE
 	FAIL_REGEX "o1\\[0\\] *:=|${_tau_spec_fv_crash}")
 # A spec file run by `tau <file>` is refused the same way, with exit status 1.
 add_raw_repl_test(spec_free_variable-spec_file_refused
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = x.\\n' > $d/s.tau && out=$(${TAU_RUN} $d/s.tau -q 2>&1 < /dev/null); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"d=$(mktemp -d) && printf 'G (o1[t]:sbf = x).\\n' > $d/s.tau && out=$(${TAU_RUN} $d/s.tau -q 2>&1 < /dev/null); r=$?; rm -rf $d; echo \"exit=$r $out\""
 	"exit=1 .*${_tau_spec_fv_x}"
 	FAIL_REGEX "o1\\[0\\] *:=|${_tau_spec_fv_crash}" REQUIRES hostfs)
 
@@ -55,7 +55,7 @@ add_repl_test(spec_free_variable-fixed_time_read_realizable
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}" REQUIRES ltlsynt)
 add_repl_test(spec_free_variable-definition_parameter_realizable
-	"p(y) := y = 0. realizable p(o1[t])"
+	"p(y) := y = 0. realizable G (p(o1[t]))"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
 
@@ -77,7 +77,7 @@ add_repl_test(spec_free_variable-realizable_unused_argument
 	FAIL_REGEX "%[0-9]+: [TF]|k is a free|${_tau_spec_fv_crash}")
 # A tau constant is a specification: its free variables are named.
 add_repl_test(spec_free_variable-nested_tau_constant
-	"realizable o1[t]:tau = { o2[t]:sbf = x:sbf }:tau"
+	"realizable G (o1[t]:tau = { o2[t]:sbf = x:sbf }:tau)"
 	"a Tau formula constant must be closed: ${_tau_spec_fv_x}" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|${_tau_spec_fv_crash}")
 # A member of a tuple constant is no free variable; a tuple variable is one,
@@ -140,7 +140,7 @@ add_repl_test(spec_free_variable-sat_closed_no_warning
 # to T and x is gone. A free variable that simplification removes cannot
 # change the answer and is not reported (by design).
 add_repl_test(spec_free_variable-folded_tau_constant_folds_away
-	"realizable o9[t]:tau = {x:sbf = x:sbf}:tau"
+	"realizable G (o9[t]:tau = {x:sbf = x:sbf}:tau)"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "free variable|must be closed|Error|${_tau_spec_fv_crash}")
 # Nested constants are parsed once per level: twenty levels answer at once.
@@ -156,7 +156,7 @@ add_repl_test(spec_free_variable-nested_tau_constants_parse_once
 	FAIL_REGEX "Error|${_tau_spec_fv_crash}")
 # Control: a constant of the constant is no free variable.
 add_repl_test(spec_free_variable-folded_tau_constant_uconst
-	"realizable o9[t]:tau = {<:x>:sbf = <:x>:sbf}:tau"
+	"realizable G (o9[t]:tau = {<:x>:sbf = <:x>:sbf}:tau)"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "free variable|must be closed|Error|${_tau_spec_fv_crash}")
 # A call reaches the definition of its arity only: the overload with two

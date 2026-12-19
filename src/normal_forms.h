@@ -52,6 +52,9 @@ tref squeeze_positives(tref n, size_t type_id);
 
 template <NodeType node>
 tref replace_free_vars_by(tref fm, tref val);
+
+template <NodeType node>
+result<tref> reduce_beside_always_parts(tref fm);
 /// @endcond
 
 /**
@@ -187,11 +190,14 @@ inline auto is_bf_bdd_var = [](tref n) {
  * @brief Functor that converts a formula to Ordered Normal Form (ONF) w.r.t. a variable.
  *
  * Assumes the body under the quantifier prefix is already in DNF. For each
- * conjunct it rewrites the bottom-most equality `f = 0` that mentions the
+ * conjunct it rewrites every equality `f = 0` that mentions the
  * variable into the interval `f[var:=0] <= var <= f'[var:=1]`, and every
  * `f != 0` that mentions it into `!(f[var:=0] <= var) || !(var <= f'[var:=1])`,
- * both bounds canonically reduced. A conjunct containing a non-Boolean term
- * is left unchanged, and the quantifier prefix is kept.
+ * both bounds canonically reduced. Here `a <= b` is inclusion in the Boolean
+ * algebra and is built as the equation `a & b' = 0`, never as a `<=` atom: a
+ * type with an order of its own (bv) reads that atom as its order. A
+ * conjunct containing a non-Boolean term is left unchanged, and the
+ * quantifier prefix is kept.
  * @tparam node Tree node type.
  */
 template <NodeType node>
@@ -453,32 +459,23 @@ template <NodeType node>
 result<tref> term_boole_normal_form(tref formula);
 
 /**
- * @brief Convert a formula to Algebraic Normal Form (ANF) for a given type.
- *
- * The ANF is the XOR-AND normal form where each variable appears at most once
- * per monomial. This is used for specific BA types identified by `type`.
- * @tparam node Tree node type.
- * @tparam type BA type identifier.
- * @param n Formula to convert.
- * @return Always a `code::unsupported_operation` error for now.
- *
- * @warning Not implemented yet (normal_forms_boole.tmpl.h): the current body
- * reports an unsupported-operation error.
- */
-template <NodeType node, size_t type>
-result<tref> anf(tref n);
-
-/**
  * @brief Convert a formula to Prenex Normal Form (PNF).
  *
- * Moves all quantifiers to the outermost position, producing a formula of the
- * form `Q1 x1. Q2 x2. ... Qn xn. matrix` where the matrix is quantifier-free.
+ * Gives a formula `Q1 x1 ... Qn xn matrix`, equivalent to @p n, whose matrix
+ * has no `all` or `ex`. The formula is put in negation normal form, every
+ * binder is given a name of its own (so none captures another's variable),
+ * and the binders are moved out of `&&` and `||`, which is sound because
+ * the domain of every type is not empty. The names are then made canonical:
+ * the innermost binder is 1. Functional quantifiers (`fall`, `fex`) are
+ * terms and stay where they are.
  * @tparam node Tree node type.
  * @param n Formula to convert.
- * @return Always a `code::unsupported_operation` error for now.
- *
- * @warning Not implemented yet (normal_forms_boole.tmpl.h): the current body
- * reports an unsupported-operation error.
+ * @return The prenex form; `code::unsupported_operation` when the formula
+ * has both a quantifier and `always`, `sometimes` or another temporal
+ * operator (Tau reads it by its temporal layer, so no binder can be moved
+ * over or out of such an operator), or a quantifier under another operator
+ * it cannot leave; `code::invalid_argument` for a null @p n or one that is
+ * not a formula.
  */
 template <NodeType node>
 result<tref> pnf(tref n);

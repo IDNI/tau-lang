@@ -113,7 +113,7 @@ TEST_SUITE("squeeze_absorb") {
 		tref fm = get_nso_rr(sample).value().main->get();
 		REQUIRE(tau::get(fm).find_top(is<node_t, tau::wff_neg>) != nullptr);
 		tref res = squeeze_absorb<node_t>(fm);
-		CHECK(are_nso_equivalent<node_t>(fm, res));
+		CHECK(are_nso_equivalent<node_t>(fm, res).value());
 	}
 }
 
@@ -124,15 +124,30 @@ TEST_SUITE("boole_normal_form") {
 		auto res_r = boole_normal_form<node_t>(fm);
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
-		// The listed strings are not all one AND/OR-commutative class:
-		// pairwise-checking them under matches_wff_mod_and_or splits them
-		// into exactly two -- one factored on b ("b&(a|x')|b'ax") and one
-		// factored on a ("a&(x|b)|x'a'b") -- a genuine second
-		// hash-dependent choice (which variable boole_normal_form factors
-		// on), not a permutation of the same tree. Both stay as canonical
-		// representatives of their class.
-		CHECK( (matches_wff_mod_and_or(res, "ba'x|b'ax' = 0 || b&(a|x')|b'ax != 0")
-			|| matches_wff_mod_and_or(res, "xa'b|x'ab' = 0 || a&(x|b)|x'a'b != 0")) );
+		INFO("boole_normal_form: " << tau::get(res));
+		// Which variable boole_normal_form factors on is a hash-order
+		// choice, and each choice prints another tree: factored on b,
+		// "ba'x|b'ax' = 0 || b&(a|x')|b'ax != 0"; on a,
+		// "xa'b|x'ab' = 0 || a&(x|b)|x'a'b != 0"; and others. The case
+		// checks what every choice shares: the normal form is one
+		// equation and one disequation joined by an or, with no
+		// conjunction, and it means the sample.
+		const auto& r = tau::get(res);
+		CHECK( r.select_all(is<node_t, tau::bf_eq>).size() == 1 );
+		CHECK( r.select_all(is<node_t, tau::bf_neq>).size() == 1 );
+		CHECK( r.select_all(is<node_t, tau::wff_or>).size() == 1 );
+		CHECK( r.find_top(is<node_t, tau::wff_and>) == nullptr );
+		CHECK( r.find_top(is<node_t, tau::wff_neg>) == nullptr );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
+		// both known factorings mean the sample, too
+		for (const char* known : {
+			"ba'x|b'ax' = 0 || b&(a|x')|b'ax != 0.",
+			"xa'b|x'ab' = 0 || a&(x|b)|x'a'b != 0." })
+		{
+			INFO("known factoring: " << known);
+			CHECK( are_nso_equivalent<node_t>(fm,
+				get_nso_rr(known).value().main->get()).value() );
+		}
 	}
 	TEST_CASE("2") {
 		const char* sample = "f(0, 0)f(0, 1) = 0 && f(1, 1)f(1, 0) = 0 && f(1, 0)f(1, 1)|f(0, 1)f(0, 0) != 0.";
@@ -423,6 +438,47 @@ TEST_SUITE("NormalizeTemporalQuantifiers") {
 		CHECK(!tau::get(result).find_top(is_always_F));
 		// Result contains at least one always(...) subformula.
 		CHECK(tau::get(result).find_top(is_child<node_t, tau::wff_always>));
+	}
+
+	// Ten conjoined `!(G a && G b)` over twenty streams that read step t.
+	// Each is one goal, `F (!a || !b)`, and the conjunction one clause of
+	// ten goals. Pushing the negation over the conjunction as it stands
+	// gave `F !a || F !b` for each and a DNF of 2^10 clauses, none of
+	// which absorbs another.
+	TEST_CASE("negated_conjunctions_of_always_statements_stay_one_goal_each") {
+		auto pairs = [](size_t n) {
+			std::string s;
+			for (size_t i = 1; i <= n; ++i)
+				s += std::string(s.empty() ? "" : " && ")
+					+ "!((G (o" + std::to_string(i)
+					+ "[t]:bv[1] = 0)) && (G (o" + std::to_string(i + n)
+					+ "[t]:bv[1] = 0)))";
+			return s + ".";
+		};
+		auto nso = get_nso_rr(pairs(10).c_str());
+		REQUIRE(nso.has_value());
+		auto result_r = normalize_temporal_quantifiers<node_t>(
+			nso.value().main->get());
+		REQUIRE(result_r.has_value());
+		tref result = result_r.value();
+		REQUIRE(result != nullptr);
+		CHECK(get_dnf_wff_clauses<node_t>(result).size() == 1);
+		const trefs goals = get_cnf_wff_clauses<node_t>(result);
+		CHECK(goals.size() == 10);
+		for (tref g : goals)
+			CHECK(is_child<node_t>(g, tau::wff_sometimes));
+		// A statement that also occurs outside its negated conjunction is
+		// not merged, so that reduce can cancel it: with `G (o1 = 0)`
+		// beside it the first pair leaves `F (o3 != 0)` alone.
+		auto shared = get_nso_rr("!((G (o1[t]:bv[1] = 0)) && "
+			"(G (o3[t]:bv[1] = 0))) && !((G (o2[t]:bv[1] = 0)) && "
+			"(G (o4[t]:bv[1] = 0))) && (G (o1[t]:bv[1] = 0)).");
+		REQUIRE(shared.has_value());
+		auto shared_r = normalize_temporal_quantifiers<node_t>(
+			shared.value().main->get());
+		REQUIRE(shared_r.has_value());
+		CHECK(get_dnf_wff_clauses<node_t>(shared_r.value()).size() == 1);
+		CHECK(get_cnf_wff_clauses<node_t>(shared_r.value()).size() == 3);
 	}
 
 	// NF-22: a genuinely MIXED top-level disjunction — one disjunct is
@@ -726,7 +782,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		tref res = scope_out_independent_conjuncts<node_t>(fm);
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
 	// AP-7. Every neighbouring pass documents the term guard as load-bearing:
@@ -757,7 +813,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 		tref fm = get_nso_rr("all x (y = 0).").value().main->get();
 		tref res = scope_out_independent_conjuncts<node_t>(fm);
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
 	TEST_CASE("an independent conjunct is lifted, a dependent one is not") {
@@ -765,7 +821,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 			.value().main->get();
 		tref res = scope_out_independent_conjuncts<node_t>(fm);
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 		// z = 0 is out of the scope, so exactly one binder survives and the
 		// lifted conjunct is a top-level conjunct.
 		trefs conjs = get_cnf_wff_clauses<node_t>(res);
@@ -1060,17 +1116,17 @@ TEST_SUITE("Normalizer entry points") {
 		tref px = main_of("p(x).");
 		tref qx = main_of("q(x).");
 		tref eq = main_of("x = 0.");
-		CHECK( are_nso_equivalent<node_t>(px, main_of("p(x).")) );
-		CHECK( !are_nso_equivalent<node_t>(px, qx) );
-		CHECK( !are_nso_equivalent<node_t>(px, eq) );
-		CHECK( !are_nso_equivalent<node_t>(eq, px) );
+		CHECK( are_nso_equivalent<node_t>(px, main_of("p(x).")).value() );
+		CHECK( !are_nso_equivalent<node_t>(px, qx).value() );
+		CHECK( !are_nso_equivalent<node_t>(px, eq).value() );
+		CHECK( !are_nso_equivalent<node_t>(eq, px).value() );
 	}
 
 	TEST_CASE("are_nso_equivalent tells calls with different arguments apart") {
 		CHECK( !are_nso_equivalent<node_t>(main_of("p(x)."),
-			main_of("p(y).")) );
+			main_of("p(y).")).value() );
 		CHECK( are_nso_equivalent<node_t>(main_of("p(x)."),
-			main_of("p(x).")) );
+			main_of("p(x).")).value() );
 	}
 
 	// A call under a single-child operator is not the call: comparing
@@ -1078,10 +1134,75 @@ TEST_SUITE("Normalizer entry points") {
 	TEST_CASE("are_nso_equivalent tells a negated call from the call") {
 		tref px = main_of("p(x).");
 		tref npx = main_of("!p(x).");
-		CHECK( !are_nso_equivalent<node_t>(npx, px) );
-		CHECK( !are_nso_equivalent<node_t>(px, npx) );
-		CHECK( are_nso_equivalent<node_t>(npx, main_of("!p(x).")) );
-		CHECK( !are_nso_equivalent<node_t>(npx, main_of("!q(x).")) );
+		CHECK( !are_nso_equivalent<node_t>(npx, px).value() );
+		CHECK( !are_nso_equivalent<node_t>(px, npx).value() );
+		CHECK( are_nso_equivalent<node_t>(npx, main_of("!p(x).")).value() );
+		CHECK( !are_nso_equivalent<node_t>(npx, main_of("!q(x).")).value() );
+	}
+
+	// A call no rule resolves is a value of its own: the two formulas are
+	// equivalent for every value of p(x). Compared as a tree, a formula
+	// that is a call was "not equivalent" to every other tree.
+	TEST_CASE("are_nso_equivalent reads a call as any value") {
+		tref px = main_of("p(x).");
+		tref split = main_of("(p(x) && x = 0) || (p(x) && x != 0).");
+		REQUIRE( tau::get(px) != tau::get(split) );
+		auto eq = are_nso_equivalent<node_t>(split, px);
+		REQUIRE( eq.has_value() );
+		CHECK( eq.value() );
+		auto qe = are_nso_equivalent<node_t>(split, main_of("q(x)."));
+		REQUIRE( qe.has_value() );
+		CHECK( !qe.value() );
+	}
+
+	// A call of a Boolean function and its Boole expansion are the same
+	// function: g(y) = g(0)y' | g(1)y. Read as values of their own, the
+	// three calls told the two apart, a "not equal" no meaning of g
+	// gives: the normalizer reads a call as a function of its arguments.
+	TEST_CASE("are_bf_equal knows a call by its Boole expansion") {
+		tref fm = main_of("g(y:sbf) = 0:sbf.");
+		tref call = tau::get(fm).find_top(is_child<node_t, tau::bf_ref>);
+		REQUIRE( call != nullptr );
+		tref y = tau::get(call).find_top(is_child<node_t, tau::variable>);
+		REQUIRE( y != nullptr );
+		const size_t type = tau::get(call).get_ba_type();
+		tref at0 = rewriter::replace<node_t>(call, y, tau::_0(type));
+		tref at1 = rewriter::replace<node_t>(call, y, tau::_1(type));
+		tref expansion = tau::build_bf_or(
+			tau::build_bf_and(at0, tau::build_bf_neg(y)),
+			tau::build_bf_and(at1, y));
+		auto eq = are_bf_equal<node_t>(call, expansion);
+		REQUIRE( eq.has_value() );
+		CHECK( eq.value() );
+		// g(y) and g(0) differ where g is the identity
+		auto ne = are_bf_equal<node_t>(call, at0);
+		REQUIRE( ne.has_value() );
+		CHECK( !ne.value() );
+	}
+
+	// g(0) & g(1)' is not 0: it is 1 where g is the complement. No meaning
+	// tried before (each call a value of its own, the constants, the
+	// projections) told the two apart, and the equality was an error. Read
+	// by its corners, a call of a function on Boolean arguments is exact.
+	TEST_CASE("are_bf_equal reads calls by their corners") {
+		tref fm = main_of("g(y:sbf) = 0:sbf.");
+		tref call = tau::get(fm).find_top(is_child<node_t, tau::bf_ref>);
+		REQUIRE( call != nullptr );
+		tref y = tau::get(call).find_top(is_child<node_t, tau::variable>);
+		REQUIRE( y != nullptr );
+		const size_t type = tau::get(call).get_ba_type();
+		tref at0 = rewriter::replace<node_t>(call, y, tau::_0(type));
+		tref at1 = rewriter::replace<node_t>(call, y, tau::_1(type));
+		tref diff = tau::build_bf_and(at0, tau::build_bf_neg(at1));
+		auto ne = are_bf_equal<node_t>(diff, tau::_0(type));
+		REQUIRE( ne.has_value() );
+		CHECK( !ne.value() );
+		// the same value, written as a complement
+		auto eq = are_bf_equal<node_t>(diff,
+			tau::build_bf_neg(tau::build_bf_or(tau::build_bf_neg(at0),
+				at1)));
+		REQUIRE( eq.has_value() );
+		CHECK( eq.value() );
 	}
 
 	// The normalizer cache keys on the formula alone, so this formula is
@@ -1105,7 +1226,7 @@ TEST_SUITE("Normalizer entry points") {
 		preprocess_method = saved_mode;
 		REQUIRE( blasted.has_value() );
 		CHECK( !tau::get(blasted.value()).find_top(is<node_t, tau::bf_add>) );
-		CHECK( are_nso_equivalent<node_t>(blasted.value(), fm) );
+		CHECK( are_nso_equivalent<node_t>(blasted.value(), fm).value() );
 	}
 
 	// A functional quantifier over arithmetic stays a binder; its bound
@@ -1160,5 +1281,56 @@ TEST_SUITE("Normalizer entry points") {
 			CHECK( tau::get(r.value()).equals_T() == value );
 			CHECK( tau::get(r.value()).equals_F() == !value );
 		}
+	}
+
+	// The number of nodes of a report whose message holds @p text.
+	static size_t count_messages(const report& rep, std::string_view text) {
+		size_t n = 0;
+		for (const auto& node : rep.nodes())
+			if (rep.str(node.key).find(text) != std::string_view::npos)
+				++n;
+		return n;
+	}
+
+	// A repeated request of a session hits the entry caches of
+	// normalize_non_temp and normalize. The hit used to hand back the
+	// formula with an empty report, so a limit reached on the first call
+	// (block-max-rounds here) was told once and then hidden, while the
+	// undecided result stayed the same.
+	TEST_CASE("a cache hit repeats the warnings of the first computation") {
+		const char* sample = "ex x:sbf (x a:sbf = 0 && "
+			"all y:sbf (x y = 0 || y != 0)).";
+		const size_t saved = block_max_rounds;
+		// The entry caches are keyed on the formula alone.
+		tau::clear_caches();
+		block_max_rounds = 1;
+		auto first = normalize_non_temp<node_t>(main_of(sample));
+		auto again = normalize_non_temp<node_t>(main_of(sample));
+		block_max_rounds = saved;
+		tau::clear_caches();
+		REQUIRE( first.has_value() );
+		REQUIRE( again.has_value() );
+		CHECK( first.value() == again.value() );
+		const size_t told = count_messages(first.report(),
+			"block-max-rounds limit of 1");
+		REQUIRE( told > 0 );
+		CHECK( count_messages(again.report(),
+			"block-max-rounds limit of 1") == told );
+	}
+
+	// Control: without a limit reached nothing is told on either call, and
+	// the answer of the repeated call is the answer of the first.
+	TEST_CASE("a cache hit adds no warning when the first call had none") {
+		const char* sample = "ex x:sbf (x a:sbf = 0 && "
+			"all y:sbf (x y = 0 || y != 0)).";
+		tau::clear_caches();
+		auto first = normalize_non_temp<node_t>(main_of(sample));
+		auto again = normalize_non_temp<node_t>(main_of(sample));
+		tau::clear_caches();
+		REQUIRE( first.has_value() );
+		REQUIRE( again.has_value() );
+		CHECK( first.value() == again.value() );
+		CHECK( count_messages(first.report(), "limit of") == 0 );
+		CHECK( count_messages(again.report(), "limit of") == 0 );
 	}
 }

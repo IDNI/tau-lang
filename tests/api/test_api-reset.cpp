@@ -72,15 +72,75 @@ TEST_SUITE("Tau API - reset") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_SBF
+	// Each round builds a term BDD over two atoms no earlier round used,
+	// as a quantified query does, reads its free variables and gives it a
+	// BDD_ID, then drops everything. A reset must take the store of term
+	// BDDs and the tree back to where the first reset left them, or every
+	// distinct query keeps memory for the life of the process.
+	TEST_CASE("a reset frees the term BDDs and atoms nothing holds") {
+		using bdd = tau_term_bdd<node_t>;
+		using handle = term_handle<node_t>;
+		const size_t type = sbf_type_id<node_t>();
+		auto var = [&](const std::string& name) {
+			return tau::build_variable(name, type);
+		};
+		tau_api::reset();
+		const size_t bdd_nodes = bdd::node_count();
+		const size_t tau_nodes = tau_api::tref_count();
+		for (size_t i = 0; i != 16; ++i) {
+			{
+				handle disposable(bdd::add(var("rd" + std::to_string(i)),
+					bdd::T, bdd::add(var("re" + std::to_string(i)))));
+				REQUIRE( handle::get_free_tau_vars(
+					disposable.get().b).size() == 2 );
+				REQUIRE( handle::convert_to_tau_node(disposable, type)
+					!= nullptr );
+			}
+			REQUIRE( bdd::node_count() > bdd_nodes );
+			tau_api::reset();
+			CHECK( bdd::node_count() == bdd_nodes );
+			CHECK( tau_api::tref_count() <= tau_nodes );
+		}
+	}
+
+	// Control: a diagram a handle holds keeps its nodes, its atoms and its
+	// free variables through the same resets, and T and F stay apart.
+	TEST_CASE("a term BDD a handle holds survives a reset") {
+		using bdd = tau_term_bdd<node_t>;
+		using handle = term_handle<node_t>;
+		const size_t type = sbf_type_id<node_t>();
+		auto var = [&](const std::string& name) {
+			return tau::build_variable(name, type);
+		};
+		handle held(bdd::bdd_not(
+			bdd::add(var("rh"), bdd::add(var("rk")), bdd::F)));
+		const std::string expected =
+			tau::get(held.to_tau_term(type)).to_str();
+		REQUIRE( handle::get_free_tau_vars(held.get().b).size() == 2 );
+		for (size_t i = 0; i != 4; ++i) {
+			bdd::add(var("rt" + std::to_string(i)));
+			tau_api::reset();
+			CHECK( tau::get(held.to_tau_term(type)).to_str() == expected );
+			const auto& vars = handle::get_free_tau_vars(held.get().b);
+			REQUIRE( vars.size() == 2 );
+			CHECK( std::find(vars.begin(), vars.end(), var("rh"))
+				!= vars.end() );
+			CHECK( std::find(vars.begin(), vars.end(), var("rk"))
+				!= vars.end() );
+			CHECK( bdd::bdd_not(bdd::T) == bdd::F );
+			CHECK( bdd::T != bdd::F );
+		}
+	}
+
 	TEST_CASE("a stream may be retyped and a spec run after a reset") {
 		{
-			auto first = tau_api::get_interpreter("o7[t]:sbf = i7[t]:sbf.");
+			auto first = tau_api::get_interpreter("G(o7[t]:sbf = i7[t]:sbf).");
 			REQUIRE( first.has_value() );
 		}
 		tau_api::reset();
-		auto i = tau_api::get_interpreter("o7[t]:tau = o7[t]:tau.");
+		auto i = tau_api::get_interpreter("G(o7[t]:tau = o7[t]:tau).");
 		REQUIRE( i.has_value() );
-		auto again = tau_api::get_interpreter("o8[t]:sbf = i8[t]:sbf.");
+		auto again = tau_api::get_interpreter("G(o8[t]:sbf = i8[t]:sbf).");
 		REQUIRE( again.has_value() );
 		auto maybe_inputs = tau_api::get_inputs_for_step(again.value());
 		REQUIRE( maybe_inputs.has_value() );
@@ -93,8 +153,8 @@ TEST_SUITE("Tau API - reset") {
 	// nodes another holds.
 	TEST_CASE("two interpreters revised by one rule survive a sweep") {
 		sweep_at_every_step sweep;
-		const std::string spec = "((!(i0[t] = 0)) ? (u[t] = i0[t] && "
-			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf).";
+		const std::string spec = "always (((!(i0[t] = 0)) ? (u[t] = i0[t] && "
+			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf)).";
 		const std::string rule = "always o2[t]:sbf = i1[t]:sbf.";
 		auto first = tau_api::get_interpreter(spec);
 		auto second = tau_api::get_interpreter(spec);
@@ -123,8 +183,8 @@ TEST_SUITE("Tau API - reset") {
 	// every interpreter the process builds.
 	TEST_CASE("a dropped interpreter leaves no constant in the pool") {
 		sweep_at_every_step sweep;
-		const std::string spec = "((!(i0[t] = 0)) ? (u[t] = i0[t] && "
-			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf).";
+		const std::string spec = "always (((!(i0[t] = 0)) ? (u[t] = i0[t] && "
+			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf)).";
 		const std::string rule = "always o2[t]:sbf = i1[t]:sbf.";
 		auto step = [](auto& i, const std::string& i0) {
 			auto inputs = tau_api::get_inputs_for_step(i);
@@ -151,7 +211,7 @@ TEST_SUITE("Tau API - reset") {
 	}
 
 	TEST_CASE("released tells whether a reset came after the interpreter") {
-		auto i = tau_api::get_interpreter("o9[t]:sbf = i9[t]:sbf.");
+		auto i = tau_api::get_interpreter("G(o9[t]:sbf = i9[t]:sbf).");
 		REQUIRE( i.has_value() );
 		CHECK_FALSE( tau_api::released(i.value()) );
 		tau_api::reset();

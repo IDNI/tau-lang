@@ -9,7 +9,7 @@ include(add_repl_test)
 
 add_repl_test(type_inference_paths-bare_leaves_of_a_cast_operand
 	"n (bv[8]) x:bv = y:bv[8]. n (bv[8]) {5}:bv = y:bv[8]"
-	"%1: x = y[\r\n].*%2: y = [{] 5 [}]:bv\\[8\\][\r\n]")
+	"%1: x:bv\\[8\\] = y[\r\n].*%2: y = [{] 5 [}]:bv\\[8\\][\r\n]")
 add_repl_test(type_inference_paths-bare_constant_of_a_cast_operand_too_wide_refused
 	"n (bv[2]) {5}:bv = y:bv[2]"
 	"Unable to parse [{] 5 [}] as a constant of type bv\\[2\\]"
@@ -24,3 +24,20 @@ add_repl_test(type_inference_paths-bare_cast_of_another_family_refused
 add_repl_test(type_inference_paths-cast_operand_of_two_widths_refused
 	"n (bv[8]) (x:bv[4] & y:bv[2]) = z:bv[8]"
 	"Incompatible type information" FAIL_REGEX "%[0-9]+:")
+
+# Typing a quantifier read the types of its scope by scanning every variable
+# the resolver held, those of the scopes already closed included, so a
+# formula of n sibling quantifiers cost n^2 steps there. A conjunction of 1000
+# of them must answer within the TIMEOUT, which is generous: the scan was the
+# part of the cost that grew with the number of earlier quantifiers. A
+# control of two keeps its answer.
+set(_sibling_quantifiers "(ex v0:sbf v0 = 0)")
+foreach(_i RANGE 1 999)
+	string(APPEND _sibling_quantifiers " && (ex v${_i}:sbf v${_i} = 0)")
+endforeach()
+add_repl_test(type_inference_paths-many_sibling_quantifiers_are_quick
+	"sat ${_sibling_quantifiers}"
+	": T" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F" TIMEOUT 60)
+add_repl_test(type_inference_paths-control_two_sibling_quantifiers
+	"sat (ex v0:sbf v0 = 0) && (ex v1:sbf v1 != 0)"
+	": T" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F")

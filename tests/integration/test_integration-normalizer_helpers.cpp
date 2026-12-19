@@ -98,7 +98,7 @@ TEST_SUITE("syntactic simplification of atomic formulas") {
 		tref z = tau::build_variable("z", 0);
 		tref res = syntactic_variable_simplification<node_t>(atom, z).value();
 		CHECK( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, atom) );
+		CHECK( are_nso_equivalent<node_t>(res, atom).value() );
 	}
 
 	// The pass must be meaning-preserving for a variable that does occur.
@@ -107,7 +107,7 @@ TEST_SUITE("syntactic simplification of atomic formulas") {
 		tref x = tau::build_variable("x", 0);
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		CHECK( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, atom) );
+		CHECK( are_nso_equivalent<node_t>(res, atom).value() );
 	}
 
 	TEST_CASE("atomic formula simplification keeps meaning") {
@@ -118,7 +118,7 @@ TEST_SUITE("syntactic simplification of atomic formulas") {
 				atom).value();
 			CAPTURE(s);
 			CHECK( res != nullptr );
-			CHECK( are_nso_equivalent<node_t>(res, atom) );
+			CHECK( are_nso_equivalent<node_t>(res, atom).value() );
 		}
 	}
 
@@ -170,7 +170,7 @@ TEST_SUITE("term Boole decomposition") {
 		tref x = tau::build_variable("x", 0);
 		tref step = term_boole_decomposition<node_t>(term, x);
 		CHECK( step != nullptr );
-		CHECK( are_bf_equal<node_t>(step, term) );
+		CHECK( are_bf_equal<node_t>(step, term).value() );
 	}
 
 	TEST_CASE("full decomposition preserves the function") {
@@ -181,7 +181,7 @@ TEST_SUITE("term Boole decomposition") {
 			REQUIRE( bd_r.has_value() );
 			tref bd = bd_r.value();
 			CHECK( bd != nullptr );
-			CHECK( are_bf_equal<node_t>(bd, term) );
+			CHECK( are_bf_equal<node_t>(bd, term).value() );
 		}
 	}
 }
@@ -227,7 +227,7 @@ TEST_SUITE("non-temporal satisfiability predicates") {
 			tref fm = parse_wff_or_fail(s);
 			tref res = eliminate_arithmetic_and_quantifiers<node_t>(fm).value();
 			CHECK( res != nullptr );
-			CHECK( are_nso_equivalent<node_t>(res, fm) );
+			CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 		}
 	}
 
@@ -475,7 +475,7 @@ TEST_SUITE("syntactic_variable_simplification caching") {
 				atom, x).value();
 			CAPTURE(s);
 			CHECK( tau::get(first) == tau::get(again) );
-			CHECK( are_nso_equivalent<node_t>(first, atom) );
+			CHECK( are_nso_equivalent<node_t>(first, atom).value() );
 		}
 	}
 
@@ -486,8 +486,8 @@ TEST_SUITE("syntactic_variable_simplification caching") {
 			atom, tau::build_variable("x", 0)).value();
 		tref ry = syntactic_variable_simplification<node_t>(
 			atom, tau::build_variable("y", 0)).value();
-		CHECK( are_nso_equivalent<node_t>(rx, atom) );
-		CHECK( are_nso_equivalent<node_t>(ry, atom) );
+		CHECK( are_nso_equivalent<node_t>(rx, atom).value() );
+		CHECK( are_nso_equivalent<node_t>(ry, atom).value() );
 	}
 }
 
@@ -506,7 +506,7 @@ TEST_SUITE("term Boole decomposition over function symbols") {
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
 	TEST_CASE("two function symbols in one term") {
@@ -515,7 +515,7 @@ TEST_SUITE("term Boole decomposition over function symbols") {
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 }
 
@@ -523,26 +523,26 @@ TEST_SUITE("term Boole decomposition over function symbols") {
 
 // syntactic_variable_simplification settles an atom's sides from a BDD of the
 // side with the variable on top when it can (bf_var_dependence), and falls
-// back to the reduced cofactors when the BDD answers unknown: for a term with
-// a constant, or for a BDD past its node cap.
+// back to the reduced cofactors when the BDD answers unknown: for a term
+// with a node that is no Boolean operation, atom or pooled constant, or for
+// a BDD past its node cap. A pooled constant is one more BDD atom.
 TEST_SUITE("syntactic_variable_simplification outcomes") {
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// The BDD is built from 0, 1, variables and the Boolean operations only,
-	// so a constant in the term makes it answer unknown, and the reduced
-	// cofactors decide instead. Here both are 1: the left-hand side is 1,
-	// without being the constant 1, and the equation says 1 = 0.
-	TEST_CASE("a left-hand side the BDD cannot build whose cofactors are 1") {
+	// A constant is one more BDD atom, so the BDD decides a side holding
+	// one. Here the left-hand side is 1 as a Boolean function of x, y and
+	// { 3 }, without being the constant 1, and the equation says 1 = 0.
+	TEST_CASE("a left-hand side with a constant that is 1") {
 		tref atom = parse_wff_or_fail("x:bv[8] & y:bv[8] | x:bv[8]' | y:bv[8]' | { 3 }:bv[8] = { 0 }:bv[8]");
 		REQUIRE( atom != nullptr );
 		tref x = var_in(atom, "x");
 		REQUIRE( x != nullptr );
 		CHECK( bf_var_dependence<node_t>(tau::get(atom)[0].first(),
-			tau::get(tau::bf, x)) == bf_dependence::unknown );
+			tau::get(tau::bf, x)) == bf_dependence::one );
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
-		CHECK( are_nso_equivalent<node_t>(res, tau::_F()) );
+		CHECK( are_nso_equivalent<node_t>(res, tau::_F()).value() );
 	}
 
 	// Over a bitvector type `<` is a linear order and stays an atom (over a
@@ -559,36 +559,95 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
-		CHECK( are_nso_equivalent<node_t>(res, tau::_F()) );
+		CHECK( are_nso_equivalent<node_t>(res, tau::_F()).value() );
 	}
 
-	// A constant again: both reduced cofactors are 0, so the side is 0.
-	TEST_CASE("a right-hand side the BDD cannot build whose cofactors are 0") {
+	// A constant again: the side is 0 whatever { 3 } is.
+	TEST_CASE("a right-hand side with a constant that is 0") {
 		tref atom = parse_wff_or_fail("z:bv[8] < x:bv[8] & y:bv[8] & (x:bv[8]' | y:bv[8]') & { 3 }:bv[8]");
 		REQUIRE( atom != nullptr );
 		tref x = var_in(atom, "x");
 		REQUIRE( x != nullptr );
 		CHECK( bf_var_dependence<node_t>(tau::get(atom)[0].second(),
-			tau::get(tau::bf, x)) == bf_dependence::unknown );
+			tau::get(tau::bf, x)) == bf_dependence::zero );
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
-		CHECK( are_nso_equivalent<node_t>(res, tau::_F()) );
+		CHECK( are_nso_equivalent<node_t>(res, tau::_F()).value() );
 	}
 
-	// Same, with both cofactors 1: the side is 1, the largest value.
-	TEST_CASE("a right-hand side the BDD cannot build whose cofactors are 1") {
+	// Same, with a side that is 1, the largest value.
+	TEST_CASE("a right-hand side with a constant that is 1") {
 		tref atom = parse_wff_or_fail("z:bv[8] < x:bv[8] & y:bv[8] | x:bv[8]' | y:bv[8]' | { 3 }:bv[8]");
 		REQUIRE( atom != nullptr );
 		tref x = var_in(atom, "x");
 		REQUIRE( x != nullptr );
 		CHECK( bf_var_dependence<node_t>(tau::get(atom)[0].second(),
-			tau::get(tau::bf, x)) == bf_dependence::unknown );
+			tau::get(tau::bf, x)) == bf_dependence::one );
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
 		CHECK( are_nso_equivalent<node_t>(res,
-			parse_wff_or_fail("z:bv[8] < { 255 }:bv[8]")) );
+			parse_wff_or_fail("z:bv[8] < { 255 }:bv[8]")).value() );
+	}
+
+	// bf_var_dependence on sides with constants, one case per answer. The
+	// sides are parsed without the hooks of the tree builder, which would
+	// fold them: they fold the first to 0 = 0, so x is gone before
+	// bf_var_dependence reads the side. A chain of one operator groups to
+	// the right, so a complement and its operand at the end of a chain are
+	// bracketed apart.
+	TEST_CASE("bf_var_dependence with constants") {
+		auto dep = [](const char* s, const char* v) {
+			tref atom = parse_wff_or_fail(s, false);
+			REQUIRE( atom != nullptr );
+			tref x = var_in(atom, v);
+			REQUIRE( x != nullptr );
+			return bf_var_dependence<node_t>(tau::get(atom)[0].first(),
+				tau::get(tau::bf, x));
+		};
+		// y { 3 } and its complement: equal constant trees are one atom
+		CHECK( dep("x:bv[8] & y:bv[8] & { 3 }:bv[8] & (x:bv[8]' | (y:bv[8] & { 3 }:bv[8])') = { 0 }:bv[8]",
+			"x") == bf_dependence::zero );
+		CHECK( dep("(x:bv[8] | (y:bv[8] & { 3 }:bv[8])') | y:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]",
+			"x") == bf_dependence::one );
+		CHECK( dep("x:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]", "x")
+			== bf_dependence::depends );
+		CHECK( dep("x:bv[8] & y:bv[8] & { 3 }:bv[8] | x:bv[8]' & y:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]",
+			"x") == bf_dependence::independent );
+		// y does not occur in the left-hand side at all
+		CHECK( dep("x:bv[8] & { 3 }:bv[8] = y:bv[8]", "y")
+			== bf_dependence::independent );
+	}
+
+	// Two different constants are two independent atoms although they are
+	// related in bv[8]: { 3 } & { 4 } is 0 there. The BDD answers depends,
+	// the side is left as it is, and the result stays equivalent: a missed
+	// simplification, never a wrong one.
+	TEST_CASE("related constants: depends only skips the simplification") {
+		tref atom = parse_wff_or_fail(
+			"x:bv[8] & { 3 }:bv[8] & y:bv[8] & { 4 }:bv[8] = { 0 }:bv[8]");
+		REQUIRE( atom != nullptr );
+		tref x = var_in(atom, "x");
+		REQUIRE( x != nullptr );
+		CHECK( bf_var_dependence<node_t>(tau::get(atom)[0].first(),
+			tau::get(tau::bf, x)) == bf_dependence::depends );
+		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
+		REQUIRE( res != nullptr );
+		CHECK( are_nso_equivalent<node_t>(res, atom).value() );
+		CHECK( are_nso_equivalent<node_t>(res, tau::_T()).value() );
+	}
+
+	// A side independent of x loses it, from one reduced cofactor.
+	TEST_CASE("a side with a constant independent of the variable") {
+		tref atom = parse_wff_or_fail("x:bv[8] & y:bv[8] & { 3 }:bv[8] | x:bv[8]' & y:bv[8] & { 3 }:bv[8] = { 0 }:bv[8]");
+		REQUIRE( atom != nullptr );
+		tref x = var_in(atom, "x");
+		REQUIRE( x != nullptr );
+		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
+		REQUIRE( res != nullptr );
+		CHECK( !contains<node_t>(res, x) );
+		CHECK( are_nso_equivalent<node_t>(res, atom).value() );
 	}
 
 #endif // TAU_PACK_HAS_BA_BV
@@ -621,6 +680,88 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		CHECK( bf_var_dependence<node_t>(small, x) == bf_dependence::depends );
 		CHECK( bf_var_dependence<node_t>(large, x) == bf_dependence::unknown );
 	}
+
+	// The cap holds inside one apply, not only between term nodes. A is the
+	// or of the products a_i b_i and B the same over c_i d_i; each is about
+	// 2^(m+1) nodes. The xor chains put the variables in the order a, c, b,
+	// d (reversed or not, the same chain), so A & B pairs the 2^m residuals
+	// of A after the a-block with those of B after the c-block: about 2^(2m)
+	// nodes from a single apply. A builder that tested the cap only after
+	// the apply returned would first build all of them. The small instance
+	// of the shape stays below the cap and is decided.
+	TEST_CASE("the node cap stops a single apply that explodes") {
+		auto term = [](size_t m) {
+			std::vector<std::string> order;
+			for (const char* blk : { "a", "c", "b", "d" })
+				for (size_t i = 1; i <= m; ++i)
+					order.push_back(blk + std::to_string(i));
+			std::string s1 = "x", s2 = "x", a, b;
+			for (const auto& v : order) s1 += " ^ " + v;
+			for (auto it = order.rbegin(); it != order.rend(); ++it)
+				s2 += " ^ " + *it;
+			for (size_t i = 1; i <= m; ++i) {
+				std::string n = std::to_string(i);
+				a += (i > 1 ? " | " : "") + std::string("(a") + n + " b" + n + ")";
+				b += (i > 1 ? " | " : "") + std::string("(c") + n + " d" + n + ")";
+			}
+			return parse_bf_or_fail(("(" + s1 + ") | ((" + a + ") (" + b
+				+ ")) | (" + s2 + ")").c_str());
+		};
+		const size_t saved = bf_dependence_max_nodes;
+		bf_dependence_max_nodes = size_t{1} << 16;
+		tref small = term(3), large = term(12);
+		REQUIRE( small != nullptr );
+		REQUIRE( large != nullptr );
+		tref x = tau::get(small).find_top([](tref n) {
+			return tau::get(n).is(tau::bf)
+				&& tau::get(n).child_is(tau::variable); });
+		REQUIRE( x != nullptr );
+		REQUIRE( tau::get(x)[0].to_str() == "x" );
+		CHECK( bf_var_dependence<node_t>(small, x) == bf_dependence::depends );
+		CHECK( bf_var_dependence<node_t>(large, x) == bf_dependence::unknown );
+		bf_dependence_max_nodes = saved;
+	}
+
+	// y P | y' P, with P the parity of x1 ... xn, is independent of y: the
+	// side is cleared of y. P has 2^(n-1) BDD paths to 1 and its reduced
+	// DNF as many clauses, so past bf_independent_reduce_max_paths the side
+	// keeps P as it is, with its xor, instead of being reduced to that DNF
+	// (exponential in n: n = 28 never finished). A small parity is reduced
+	// as before, and its result stays equivalent.
+	TEST_CASE("an independent side with many BDD paths is not reduced") {
+		auto atom_of = [](size_t n) {
+			std::string p = "x1";
+			for (size_t i = 2; i <= n; ++i) p += " ^ x" + std::to_string(i);
+			return parse_wff_or_fail(("(y & (" + p + ") | y' & (" + p
+				+ ")) = 0").c_str());
+		};
+		auto has_xor = [](tref fm) {
+			return tau::get(fm).find_top(is<node_t, tau::bf_xor>) != nullptr;
+		};
+		static_assert(bf_independent_reduce_max_paths < (size_t{1} << 11));
+		tref large = atom_of(12), small = atom_of(3);
+		REQUIRE( large != nullptr );
+		REQUIRE( small != nullptr );
+		tref yl = var_in(large, "y"), ys = var_in(small, "y");
+		REQUIRE( yl != nullptr );
+		REQUIRE( ys != nullptr );
+		size_t paths = 0;
+		REQUIRE( bf_var_dependence<node_t>(tau::get(large)[0].first(),
+			tau::get(tau::bf, yl), paths) == bf_dependence::independent );
+		CHECK( paths == (size_t{1} << 11) );
+		REQUIRE( bf_var_dependence<node_t>(tau::get(small)[0].first(),
+			tau::get(tau::bf, ys), paths) == bf_dependence::independent );
+		CHECK( paths == 4 );
+		tref res = syntactic_variable_simplification<node_t>(large, yl).value();
+		REQUIRE( res != nullptr );
+		CHECK( !contains<node_t>(res, yl) );
+		CHECK( has_xor(res) );
+		res = syntactic_variable_simplification<node_t>(small, ys).value();
+		REQUIRE( res != nullptr );
+		CHECK( !contains<node_t>(res, ys) );
+		CHECK( !has_xor(res) );
+		CHECK( are_nso_equivalent<node_t>(res, small).value() );
+	}
 }
 
 // --- Boole decomposition on an atom that is gone after a substitution ---------
@@ -636,7 +777,7 @@ TEST_SUITE("boole_normal_form with atoms removed by an earlier split") {
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 }
 
@@ -725,7 +866,7 @@ TEST_SUITE("term Boole decomposition on a variable of the term") {
 			tref step = term_boole_decomposition<node_t>(term, v);
 			REQUIRE( step != nullptr );
 			CHECK( step != term );
-			CHECK( are_bf_equal<node_t>(step, term) );
+			CHECK( are_bf_equal<node_t>(step, term).value() );
 		}
 	}
 
@@ -737,6 +878,46 @@ TEST_SUITE("term Boole decomposition on a variable of the term") {
 		REQUIRE( v != nullptr );
 		CHECK( term_boole_decomposition<node_t>(term, v) == term );
 	}
+
+	// The non-Boolean path simplifies orig to a Boolean term without
+	// decomposing it; that result must not be cached as its own fixed point,
+	// or an equal term given later would come back unreduced.
+	TEST_CASE("a simplified arithmetic term does not shadow its own decomposition") {
+		tref arith = parse_bf_or_fail("x1:bv[8] & y1:bv[8] | (x1:bv[8] + z1:bv[8] - z1:bv[8]) & y1:bv[8]'");
+		REQUIRE( arith != nullptr );
+		auto first = term_boole_decomposition<node_t>(arith);
+		REQUIRE( first.has_value() );
+		// the Boolean term that simplification leaves behind: this is the
+		// term the buggy res -> res entry is keyed on
+		tref left = first.value();
+		REQUIRE( left != arith );
+		REQUIRE( tau::get(left).find_top(is_non_boolean_term<node_t>) == nullptr );
+		// its decomposition, computed the way term_boole_decomposition does
+		// for a Boolean term (uncached)
+		tref bd = push_negation_in<node_t, false>(left);
+		auto vars = get_free_vars_appearance_order<node_t>(bd);
+		REQUIRE( !vars.empty() );
+		std::ranges::stable_sort(vars, variable_order_for_simplification<node_t>);
+		auto expected = rec_term_boole_decomposition<node_t>(bd, vars, 0);
+		REQUIRE( expected.has_value() );
+		// precondition: simplification leaves something Boole decomposition
+		// still reduces, otherwise the stale entry would be harmless
+		REQUIRE( expected.value() != left );
+		auto second = term_boole_decomposition<node_t>(left);
+		REQUIRE( second.has_value() );
+		CHECK( second.value() == expected.value() );
+	}
+
+	// Control: the same Boolean term on a cold cache is reduced.
+	TEST_CASE("a Boolean bv term is decomposed on a cold cache") {
+		tref plain = parse_bf_or_fail("x2:bv[8] & y2:bv[8] | x2:bv[8] & y2:bv[8]'");
+		REQUIRE( plain != nullptr );
+		auto res = term_boole_decomposition<node_t>(plain);
+		REQUIRE( res.has_value() );
+		const std::string s = str(res.value());
+		CHECK( s.find('&') == std::string::npos );
+		CHECK( s.find('|') == std::string::npos );
+	}
 #endif // TAU_PACK_HAS_BA_BV
 
 	TEST_CASE("boole_normal_form is the identity on T and F") {
@@ -746,6 +927,82 @@ TEST_SUITE("term Boole decomposition on a variable of the term") {
 		auto f_r = boole_normal_form<node_t>(tau::_F());
 		REQUIRE( f_r.has_value() );
 		CHECK( tau::get(f_r.value()).equals_F() );
+	}
+}
+
+TEST_SUITE("temporal_layer_to_dnf") {
+
+	// The temporal layer of the spec @p s in DNF, the always statements of
+	// each clause merged.
+	tref layer_dnf(const char* s) {
+		auto r = temporal_layer_to_dnf<node_t>(spec_or_fail(s));
+		REQUIRE( r.has_value() );
+		return merge_clause_always_statements<node_t>(r.value());
+	}
+
+	// A clause is complete only at the root of the temporal layer. Below
+	// it an always statement conjoined further out still joins the always
+	// part of the clause and delays its start (README "Lookback
+	// initialization"): here to step 1, so `o1` may differ from 0 at step
+	// 0. The reduce of the inner conjunction read `always o1[t] = 0` beside
+	// `sometimes o1[t] != 0` as a contradiction and dropped the only
+	// satisfiable alternative.
+	TEST_CASE("a temporal dual is no contradiction before the clause is complete") {
+		for (const char* s : {
+			"(((always o1[t] = 0) || (always o2[t] = 1)) && "
+			"(sometimes o1[t] != 0)) && (always o2[t-1] = 0).",
+			"((always o1[t] = 0) || (always o2[t] = 1)) && "
+			"((sometimes o1[t] != 0) && (always o2[t-1] = 0)).",
+			"(always o2[t-1] = 0) && ((sometimes o1[t] != 0) && "
+			"((always o2[t] = 1) || (always o1[t] = 0))).",
+			"((always o2[t-1] = 0) && (sometimes o1[t] != 0)) && "
+			"((always o2[t] = 1) || (always o1[t] = 0)).",
+			"!(!(((always o1[t] = 0) || (always o2[t] = 1)) && "
+			"(sometimes o1[t] != 0)) || !(always o2[t-1] = 0)).",
+		}) {
+			CAPTURE( s );
+			CHECK( sat_or_fail(layer_dnf(s)) );
+			CHECK( sat_or_fail(s) );
+		}
+	}
+
+	// `always o1[t-1] = 0` holds from step 1 on and leaves `o2[0]` free in
+	// its clause; folding it with `sometimes o1[t-1] != 0` to T left only
+	// the clause that starts at step 0.
+	TEST_CASE("a temporal dual is no tautology before the clause is complete") {
+		const char* s = "(((always o1[t-1] = 0) || (sometimes o1[t-1] != 0))"
+			" && (sometimes o4[t] = 1)) && (always (o2[t] = 0 && o2[0] = 1)).";
+		CHECK( sat_or_fail(layer_dnf(s)) );
+		CHECK( sat_or_fail(s) );
+	}
+
+	// The alternative with `always o2[t-1] = 0` starts at step 1 once
+	// `always o1[t] = 0` joins it, and the one without at step 0.
+	TEST_CASE("an alternative with an always statement is not absorbed by one without") {
+		const char* s = "(((sometimes o3[t] = 1) || ((sometimes o3[t] = 1) && "
+			"(always o2[t-1] = 0))) && (sometimes o4[t] = 1)) && "
+			"(always (o1[t] = 0 && o1[0] = 1)).";
+		CHECK( sat_or_fail(layer_dnf(s)) );
+		CHECK( sat_or_fail(s) );
+	}
+
+	// Controls: with one lookback the start of no clause moves.
+	TEST_CASE("always statements of one lookback keep their verdicts") {
+		CHECK( !sat_or_fail("(((always o1[t] = 0) || (always (o1[t] = 0 && "
+			"o3[t] = 1))) && (sometimes o1[t] != 0)) && (always o2[t] = 0).") );
+		CHECK( !sat_or_fail("((always o1[t] = 0) || (always (o1[t] = 0 && "
+			"o3[t] = 1))) && ((sometimes o1[t] != 0) && (always o2[t] = 0)).") );
+		CHECK( !sat_or_fail("(((always o1[t] = 0) || (sometimes o1[t] != 0))"
+			" && (sometimes o4[t] = 1)) && (always (o2[t] = 0 && o2[0] = 1)).") );
+	}
+
+	// What stands beside one always part is still reduced: the second
+	// alternative of the right operand is absorbed.
+	TEST_CASE("clauses with the same always part are reduced together") {
+		tref got = layer_dnf("((always o1[t] = 0) && (sometimes o2[t] = 0)) && "
+			"((sometimes o2[t] = 0) || (sometimes o3[t] = 0)).");
+		CHECK( get_dnf_wff_clauses<node_t>(got).size() == 1 );
+		CHECK( sat_or_fail(got) );
 	}
 }
 
@@ -776,12 +1033,12 @@ TEST_SUITE("are_nso_equivalent per component") {
 		auto [a, b] = components(10, false);
 		REQUIRE( a != nullptr );
 		REQUIRE( b != nullptr );
-		CHECK( are_nso_equivalent<node_t>(a, b) );
-		CHECK( are_nso_equivalent<node_t>(b, a) );
+		CHECK( are_nso_equivalent<node_t>(a, b).value() );
+		CHECK( are_nso_equivalent<node_t>(b, a).value() );
 		auto [c, d] = components(10, true);
 		REQUIRE( c != nullptr );
 		REQUIRE( d != nullptr );
-		CHECK( !are_nso_equivalent<node_t>(c, d) );
-		CHECK( !are_nso_equivalent<node_t>(d, c) );
+		CHECK( !are_nso_equivalent<node_t>(c, d).value() );
+		CHECK( !are_nso_equivalent<node_t>(d, c).value() );
 	}
 }

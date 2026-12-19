@@ -1,10 +1,11 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// A specification is read at step 0 by a coming change, as TLSF and LTL
-// read it; until then a conjunct that is read as G (...) today and reads a
-// stream at the current step is warned about (README, "implicitly assumed to
-// be a `G`"). These are the paths the REPL does not take: the C++ run of a
-// formula and an update given to the api.
+// A time t outside every temporal operator is too open: the C++ run of a
+// formula refuses it as the REPL's run does, and reads no implicit always
+// into it. An update given to the api is a specification too, and one that
+// reads a stream at the current step outside every temporal operator is
+// refused the same way. These are the paths the REPL does not take: the C++
+// run of a formula and an update given to the api.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -20,29 +21,63 @@ namespace {
 
 constexpr const char* warning_text = "no future temporal operator";
 
-bool warns(const report& rep) {
+bool says(const report& rep, const char* text) {
 	for (const auto& n : rep.nodes())
-		if (rep.str(n.key).find(warning_text) != std::string::npos)
+		if (rep.str(n.key).find(text) != std::string::npos)
 			return true;
 	return false;
 }
 
-// The C++ run of @p spec for one step, writing o1 to a vector.
-result<interpreter<node_t>> run_one_step(const char* spec) {
+bool warns(const report& rep) { return says(rep, warning_text); }
+
+// The C++ run of @p fm for one step, writing o1 to a vector.
+result<interpreter<node_t>> run_one_step(tref fm) {
 	io_context<node_t> ctx;
 	ctx.add_output("o1", tau_type_id<node_t>(),
 		std::make_shared<vector_output_stream>());
-	return run<node_t>(spec_or_fail(spec), ctx, 1);
+	return run<node_t>(fm, ctx, 1);
+}
+
+// The C++ run of @p spec, parsed as a specification, for one step.
+result<interpreter<node_t>> run_one_step(const char* spec) {
+	return run_one_step(spec_or_fail(spec));
 }
 
 } // namespace
 
 TEST_SUITE("Tau API - implicit always warning") {
 
-	TEST_CASE("the C++ run of a formula without a future operator warns") {
+	TEST_CASE("the C++ run of a time t outside a temporal operator is refused") {
 		auto r = run_one_step("o1[t] = 0.");
-		REQUIRE( r.has_value() );
-		CHECK( warns(r.report()) );
+		CHECK( !r.has_value() );
+		CHECK( says(r.report(), "Specification is too open") );
+	}
+
+	// Parsed as a specification, the bare conjunct would get an always
+	// written around it beside the other one; get_formula gives the
+	// formula back as written.
+	TEST_CASE("the C++ run refuses a bare conjunct beside an always") {
+		auto fm = tau_api::get_formula("always o3[t] = 0 && o4[t] = 0");
+		REQUIRE( fm.has_value() );
+		auto r = run_one_step(fm.value());
+		CHECK( !r.has_value() );
+		CHECK( says(r.report(), "Specification is too open") );
+	}
+
+	TEST_CASE("the C++ run takes an absolute step outside a temporal operator") {
+		auto r = run_one_step("o1[0] = 0.");
+		CHECK( r.has_value() );
+		CHECK( !says(r.report(), "Specification is too open") );
+	}
+
+	TEST_CASE("the C++ run refuses a stream named with a reserved prefix") {
+		io_context<node_t> ctx;
+		ctx.add_output("o1", tau_type_id<node_t>(),
+			std::make_shared<vector_output_stream>());
+		auto r = run<node_t>(spec_or_fail(
+			"always (o1[t] = 0 && o__warmup[t] = 0)."), ctx, 1);
+		CHECK( !r.has_value() );
+		CHECK( says(r.report(), "reserved internal prefix") );
 	}
 
 	TEST_CASE("the C++ run of an always formula does not warn") {
@@ -51,16 +86,22 @@ TEST_SUITE("Tau API - implicit always warning") {
 		CHECK( !warns(r.report()) );
 	}
 
-	TEST_CASE("an update without a future operator warns once") {
+	TEST_CASE("an update with a time t outside a temporal operator is "
+		"refused")
+	{
 		auto i = tau_api::get_interpreter("always o1[t] = 0.");
 		REQUIRE( i.has_value() );
+		const size_t revision = tau_api::spec_revision(i.value());
+		const std::string spec = tau_api::current_spec(i.value());
 		auto u = tau_api::update(i.value(), "o2[t] = 1");
-		REQUIRE( u.has_value() );
-		size_t n = 0;
-		for (const auto& node : u.report().nodes())
-			if (u.report().str(node.key).find(warning_text)
-				!= std::string::npos) ++n;
-		CHECK( n == 1 );
+		CHECK( !u.has_value() );
+		CHECK( says(u.report(), "Specification is too open") );
+		CHECK( !warns(u.report()) );
+		auto e = tau_api::can_extend(i.value(), "o2[t] = 1");
+		CHECK( !e.has_value() );
+		CHECK( says(e.report(), "Specification is too open") );
+		CHECK( tau_api::spec_revision(i.value()) == revision );
+		CHECK( tau_api::current_spec(i.value()) == spec );
 	}
 
 	TEST_CASE("an always update does not warn") {

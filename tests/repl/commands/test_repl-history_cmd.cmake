@@ -71,6 +71,20 @@ add_repl_test(history_store_cmd-quantifiers-all_ex_02_all_xy_ex_wz_x_eq_w_and_y_
 # A history reference stands for the formula it holds inside a formula too,
 # not only as a whole command argument; it may name what an earlier command
 # of the same line stored. `x % 3` stays the remainder.
+# At step zero both outputs can be 1. Later o1 must be 0. An implicit
+# always around the first comparison would make this unsatisfiable.
+add_repl_test(history_ref_in_formula-eventually_direct
+	"sat (F ((o1[t]:sbf = 1) && F(o2[t]:sbf = 1))) && G([t > 0] -> o1[t]:sbf = 0)"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(history_ref_in_formula-eventually_stored
+	"(o1[t]:sbf = 1) && F(o2[t]:sbf = 1). sat (F (%1)) && G([t > 0] -> o1[t]:sbf = 0)"
+	"%2: T" FAIL_REGEX "%2: F|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(history_ref_in_formula-eventually_explicit_always
+	"G(o1[t]:sbf = 1) && F(o2[t]:sbf = 1). sat (F (%1)) && G([t > 0] -> o1[t]:sbf = 0)"
+	"%2: F" FAIL_REGEX "%2: T|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(history_ref_in_formula-stored_forward_offset
+	"o1[t+1]:bv[1] = o2[t]:bv[1]. history %1"
+	"o1\\[t[+]1\\]:bv\\[1\\] = o2\\[t\\]:bv\\[1\\]" FAIL_REGEX "o2\\[t-1\\]|Error")
 add_repl_test(history_ref_in_formula-conjunction
 	"G (o1[t]:sbf = 1). sat (%1) && (F (o2[t]:sbf = 0))." "%2: T")
 add_repl_test(history_ref_in_formula-equivalence
@@ -82,6 +96,14 @@ add_repl_test(history_ref_in_formula-missing "T. sat (%5) && T."
 # A missing entry refuses its command alone: the commands after it run.
 add_repl_test(history_ref_in_formula-missing_does_not_stop_the_line
 	"x = 0. sat (%3) && T. y = 0" "does not exist.*%2: y = 0" NO_FAIL_REGEX)
+# A term entry cannot stand as a formula, whatever the overflow mode: it is
+# refused as a command argument of the wrong type is, never pasted into the
+# formula.
+add_repl_test(history_ref_in_formula-term_entry "x & y. sat (%1) && x = 0."
+	"Argument has a wrong type" NO_FAIL_REGEX)
+add_repl_test(history_ref_in_formula-term_entry_overflow_off
+	"overflow off. x & y. sat (%1) && x = 0."
+	"Argument has a wrong type" NO_FAIL_REGEX REQUIRES bv)
 add_repl_test(history_ref_in_formula-remainder_kept
 	"solve x:bv[8] % {3}:bv[8] = {1}:bv[8] && x:bv[8] < {5}:bv[8]."
 	"x := \\{ [14] \\}:bv\\[8\\]")
@@ -98,7 +120,7 @@ add_repl_test(history_ref_in_formula-whole_argument_term "ab cd. n %1."
 # command is not, in either direction.
 add_repl_test(line_commands_apart-free_variable_widths
 	"normalize x:bv[3] = 1. normalize x:bv[8] * y:bv[8] = 1"
-	"%2: \\(x\\*y\\)' = 0"
+	"%2: \\(x:bv\\[8\\]\\*y\\)' = 0"
 	FAIL_REGEX "Incompatible type information|${TAU_REPL_DEFAULT_FAIL_REGEX}")
 add_repl_test(line_commands_apart-earlier_type_not_taken
 	"sat x:bv[1] = 0. valid x = 0 || x = 1"

@@ -18,6 +18,14 @@
 #include "tau_diagnostics.h"
 #include "bounded_call.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace idni::tau_lang {
 
 
@@ -86,6 +94,332 @@ template <NodeType node>
 result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, int_t start_time);
 
 /**
+ * @brief Who reads the value of `transform_to_execution` and
+ * `always_to_unbounded_continuation`.
+ *
+ * `head`, the default, is every reader that builds a program, a run, memory,
+ * history or an update from the value: it gets the step-by-step computation.
+ * `verdict` is passed only where the value is tested for `F` and then dropped
+ * (the safety paths of `is_tau_formula_sat`, `trace_check_sat` and the clause
+ * filter of `simp_tau_unsat_valid`). For an always part with no sometimes
+ * clause and a far fixed step, `verdict` decides by walking the steps backward
+ * and jumping the periodic stretches between the fixed steps
+ * (`continuation_schedule_mode`); its non-F value is a condition on the first
+ * steps, not a continuation, and no `head` reader ever receives it (the memo
+ * of `transform_to_execution` keeps a value a walk answered under `verdict`
+ * alone). Where that walk is not proven exact, `verdict` runs the step-by-step
+ * computation, whose value is the `head` one and is memoized as such.
+ */
+enum class continuation_use : int { head, verdict };
+
+/// Settings of the backward walk of `continuation_use::verdict`: `automatic`
+/// takes it for a far fixed step (`continuation_schedule_min_run`), `off`
+/// never, `force` whenever its shape applies, however near the steps are.
+enum class continuation_schedule_setting : int { automatic, off, force };
+
+/// Why a backward walk gave the decision back to the step-by-step
+/// computation; indexes `continuation_schedule_fallback`.
+enum class continuation_schedule_fallback_reason : size_t {
+	quantifier, normalize, size, tail
+};
+
+// Internal hooks of the backward walk (tests only; no option sets them). The
+// walk is exact where it answers, so they steer time, never a verdict; they
+// are still mixed into `verdict_budget_fingerprint`, so the memos drop their
+// entries when a test changes them.
+/// Whether the walk is taken (`automatic` by default).
+inline continuation_schedule_setting continuation_schedule_mode =
+	continuation_schedule_setting::automatic;
+/// `automatic` walks backward only when the steps from the clause's first
+/// step to the step after its last fixed step are more than this many.
+inline int_t continuation_schedule_min_run = 32;
+/// A stretch between fixed steps of more than this many steps is jumped, a
+/// shorter one walked step by step; 0 means `max(2 * lookback + 2, 8)`.
+inline int_t continuation_schedule_short_gap = 0;
+/// The most fixed steps, and the most states kept while one stretch looks
+/// for its period, before the walk gives the decision back.
+inline size_t continuation_schedule_max_entries = 4096;
+/// Debug counters: walks taken, and walks given back by reason.
+inline size_t continuation_schedule_engaged = 0;
+inline size_t continuation_schedule_fallback[4] = { 0, 0, 0, 0 };
+/// Walks that answered, never reset: `transform_to_execution` compares it
+/// before and after a request to know whether its value may come from a walk.
+inline size_t continuation_schedule_answered = 0;
+/// Debug record of the last walk taken: one `(mu, lambda)` per jumped
+/// stretch, from the last stretch to the first; a stretch walked out with no
+/// period found is recorded as `(n, 0)`.
+inline std::vector<std::pair<size_t, size_t>> continuation_schedule_periods;
+
+/// What one step of a jumped stretch gave (`jump_stretch`).
+enum class schedule_step_outcome : int {
+	ok, is_false, keeps_quantifier, normalize_failed
+};
+
+/// The result of `jump_stretch`.
+template <typename S>
+struct schedule_jump {
+	enum class kind : int { period, walked_out, is_false, fallback };
+	kind what = kind::fallback;
+	continuation_schedule_fallback_reason reason =
+		continuation_schedule_fallback_reason::size;
+	/// For `period`: the iterates from `mu` on repeat with period `lambda`.
+	size_t mu = 0, lambda = 0;
+	/// The iterates computed, `seq[0]` the start; never past index `n`.
+	std::vector<S> seq;
+	/// The iterate equivalent to the one at index @p n.
+	const S& at(int64_t n) const;
+};
+
+/**
+ * @brief Iterate a step from @p x0 at most @p n times and find where the
+ * iterates repeat (Brent's search, by identity and by @p equiv).
+ *
+ * @p step maps the previous iterate to the next one, or says it is false,
+ * keeps a quantifier or failed. An iterate equal (by @p Less) to an earlier
+ * one, or decided equivalent by @p equiv to the tortoise of a Brent round
+ * once that tortoise is the 15th iterate or later, ends the search with
+ * `(mu, lambda)`: every later iterate is equivalent to the one at
+ * `mu + (j - mu) mod lambda`. No iterate past index @p n is ever computed, so
+ * an iterate that is false is false within the @p n steps. With no repeat
+ * found within @p n steps the result is `walked_out`, and more than
+ * @p max_entries iterates give `fallback` with reason `size`.
+ * @tparam S The iterate type.
+ * @tparam Less Strict order of iterates, for the identity index.
+ * @param x0 The first iterate.
+ * @param n The number of steps; at least 1.
+ * @param max_entries The most iterates computed.
+ * @param step `schedule_step_outcome(const S& prev, S& next)`.
+ * @param equiv `bool(const S& a, const S& b)`: true only when decided
+ * equivalent; an undecided equivalence is false.
+ */
+template <typename S, typename Less, typename Step, typename Equiv>
+schedule_jump<S> jump_stretch(const S& x0, int64_t n, size_t max_entries,
+	const Step& step, const Equiv& equiv);
+
+// ---------------------------------------------------------------------------
+// Far fixed steps, the run side. The first build of a part of a safety
+// clause (interpreter::prepare_safety_clause) may take an executable whose
+// fixed positions run as far as the step-by-step one's, built without
+// normalizing it as a whole, together with the backward walk of its own
+// conjuncts (far_run). The interpreter then asks each warm-up step of the
+// part on a window-sized formula with the same solutions (far_run::surrogate)
+// and, wherever that path gives up, takes the step-by-step executable back
+// and redoes the computation. Every shape the proofs do not cover takes the
+// step-by-step executable from the start.
+// ---------------------------------------------------------------------------
+
+/// Whether the run side is taken (`automatic` by default): `off` never,
+/// `force` whenever its shape applies, however near the fixed steps are.
+inline continuation_schedule_setting continuation_run_mode =
+	continuation_schedule_setting::automatic;
+/// `automatic` takes the run side only when the steps from the part's
+/// first step to the step after its last fixed position are more than this
+/// many.
+inline int_t continuation_run_min_run = 32;
+/// The most steps of the tail fixpoint the attempt accepts (0: no bound).
+inline size_t continuation_run_attempt_iters = 256;
+/// The most nodes of any formula the attempt keeps (0: no bound).
+inline size_t continuation_run_attempt_nodes = size_t{ 1 } << 14;
+/// Fault hooks of the tests: the step at which a give-up of the run side is
+/// injected (-1: none), and whether the step-by-step build of a part taken
+/// back is made to fail.
+inline int_t continuation_run_inject_giveup = -1;
+inline bool continuation_run_inject_demote_fail = false;
+/// A note hook of the tests: whether each part the default step provider
+/// solves notes a warning of its own, numbered by the count of such notes
+/// so far, which no other solve repeats.
+inline bool continuation_run_inject_note = false;
+inline size_t continuation_run_injected_notes = 0;
+
+/// Why a part takes the step-by-step executable; indexes
+/// `continuation_run_fallback`.
+enum class continuation_run_fallback_reason : size_t {
+	shape, pinned, inputs, uconst, ltl_state, qe_fragment, tail, walk,
+	size, cert_anchor, cert_lookback, cert_hip, cert_decode,
+	attempt_budget, bv_timeout, count_
+};
+/// Debug counters: parts built on the run side, parts that took the
+/// step-by-step executable by reason, warm-up steps served by a
+/// window-sized formula, and the times the step-by-step executable was
+/// taken back during a run, and failed to build then.
+inline size_t continuation_run_engaged = 0;
+inline size_t continuation_run_fallback[static_cast<size_t>(
+	continuation_run_fallback_reason::count_)] = {};
+inline size_t continuation_run_served = 0;
+inline size_t continuation_run_demoted = 0;
+inline size_t continuation_run_demote_failed = 0;
+
+/**
+ * @brief The run side of a far fixed step of one part: the executable `X`,
+ * built as the conjunction of its relative body `U`, its fixed conjuncts (the
+ * initial values of its flags and the clauses over fixed positions only) and
+ * one instance of `U` at every step from `s` to `P`, and the backward walk
+ * of those conjuncts.
+ *
+ * `W_m` (state_at) is the conjunction of the conjuncts of `X` whose last
+ * position is @p m with the existential closure, step by step from the last
+ * one, of those that reach past @p m. It is kept for every step walked one at
+ * a time, and for a jumped stretch as the iterates of its period, as the
+ * backward walk of the verdict side computes them. Every tree is held as an
+ * htref, so a sweep of the tree store during the run keeps it.
+ * @tparam node Tree node type.
+ */
+template <NodeType node>
+struct far_run {
+	/// The first step the always part is asked at, the step after its run,
+	/// and the last position of a fixed conjunct or a body instance.
+	int_t s = 0, run_end = 0, P = 0;
+	/// The relative body of the part.
+	htref U;
+	/// The fixed conjuncts of X, by their last position.
+	std::map<int_t, htref> fixed;
+	/// The walk states at the steps walked one at a time.
+	std::map<int_t, htref> states;
+	/// A stretch of steps [lo, hi] whose walk states repeat: the iterates
+	/// anchored at hi + 1, reading the positions from `first` on.
+	struct jumped {
+		int_t lo = 0, hi = 0, first = 0;
+		bool period = false;
+		size_t mu = 0, lambda = 0;
+		std::vector<htref> seq;
+	};
+	std::vector<jumped> jumps;
+	/// The walk state `W_m` for @p m at s or later (T past P).
+	tref state_at(int_t m) const;
+	/// The window-sized formula a warm-up step @p t asks in place of X:
+	/// `U && (the fixed conjuncts with last position in [t, m)) && W_m`,
+	/// m = max(t, s).
+	tref surrogate(int_t t) const;
+};
+
+/**
+ * @brief A budget scope around an attempt of the run side: the bitvector
+ * time budget that runs out in it, and the pending reports it adds, are
+ * kept from the boundary of the unit of work when the attempt is dropped,
+ * since its computation is then thrown away and redone on the step-by-step
+ * executable.
+ *
+ * Every exit calls one of keep_pending and drop_pending. A note the
+ * dropped attempt left that its redo does not leave again (a result the
+ * redo finds in a cache) is put back by restore_unrepeated, note by note.
+ */
+struct far_attempt_budget {
+	report pending_before = take_pending_report();
+	time_budget_handled budget;
+	report dropped{};
+	bool settled = false;
+	far_attempt_budget() = default;
+	far_attempt_budget(const far_attempt_budget&) = delete;
+	far_attempt_budget& operator=(const far_attempt_budget&) = delete;
+	/// A scope left without either call (a limit unwinding it) keeps the
+	/// pending reports of both.
+	~far_attempt_budget() {
+		if (settled) return;
+		try { keep_pending(); } catch (...) {}
+	}
+	bool ran_out() const { return budget.ran_out(); }
+	/// What the attempt left in the budget state is dropped.
+	void drop_budget() {
+		(void) take_time_budget_exhausted();
+		(void) take_time_budget_report();
+	}
+	/// The pending reports: those before the attempt, then its own.
+	void keep_pending() {
+		settled = true;
+		report added = take_pending_report();
+		pending_report() = std::move(pending_before);
+		note_pending_report(std::move(added));
+	}
+	/// The pending reports before the attempt; its own are set aside.
+	void drop_pending() {
+		settled = true;
+		dropped = take_pending_report();
+		pending_report() = std::move(pending_before);
+	}
+};
+
+/**
+ * @brief A scope of an attempt of the run side in which it asks a question
+ * the step-by-step executable never leads to: one on a part's window-sized
+ * formula or its run-side executable, or on a step spec that holds one
+ * (the provider's solve of that part, the zero checks and the fallback
+ * solve of the step). The pending reports the scope adds are moved to
+ * @p aside, which the attempt keeps when it is kept and drops with it
+ * otherwise, so no
+ * note of such a question is put back after the redo
+ * (restore_unrepeated). A scope a limit unwinds moves them there as well.
+ */
+struct far_only_notes {
+	report& aside;
+	report before;
+	explicit far_only_notes(report& a)
+		: aside(a), before(take_pending_report()) {}
+	far_only_notes(const far_only_notes&) = delete;
+	far_only_notes& operator=(const far_only_notes&) = delete;
+	~far_only_notes() {
+		try {
+			aside.append(take_pending_report());
+			pending_report() = std::move(before);
+		} catch (...) {}
+	}
+};
+
+/// After the redo of a dropped attempt that began with @p pending_nodes
+/// pending report nodes, note by note: an error or warning the attempt
+/// set aside (@p dropped, without the notes of its window-sized questions,
+/// far_only_notes) is put back unless the redo left the same message
+/// again, each message of the redo answering one of the attempt's. A note
+/// of a question the redo answers from what the attempt cached is so not
+/// lost, and one the redo repeats is not printed twice. Info nodes of the
+/// attempt (its timings and counts) are not put back.
+inline void restore_unrepeated(report&& dropped, size_t pending_nodes) {
+	const auto& nodes = dropped.nodes();
+	if (nodes.empty()) return;
+	const report& now = pending_report();
+	std::map<std::string, size_t> repeated;
+	for (size_t i = pending_nodes; i < now.nodes().size(); ++i)
+		if (diag::is_error(now.nodes()[i].tag)
+			|| diag::is_warning(now.nodes()[i].tag))
+			++repeated[now.format_message(i)];
+	report back;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		if (!diag::is_error(nodes[i].tag)
+			&& !diag::is_warning(nodes[i].tag)) continue;
+		auto it = repeated.find(dropped.format_message(i));
+		if (it != repeated.end() && it->second > 0) {
+			--it->second;
+			continue;
+		}
+		append_node_alone(back, dropped, i);
+	}
+	if (!back.nodes().empty()) note_pending_report(std::move(back));
+}
+
+/// What build_far_run gives: the executable, its walk and the number of
+/// steps of its tail fixpoint (for the fixpoint line), or a null executable
+/// when the part takes the step-by-step build.
+template <NodeType node>
+struct far_build {
+	tref executable = nullptr;
+	std::shared_ptr<const far_run<node>> run;
+	int_t steps = 0;
+};
+
+/**
+ * @brief The run side of the first build of a part @p clause of a safety
+ * clause whose always part reads @p warm_up steps back, asked from
+ * @p start_time: its executable and its walk, or no executable when the
+ * part takes the step-by-step build (the reason is counted in
+ * `continuation_run_fallback`). The attempt prints nothing and changes
+ * nothing else; the caller prints the fixpoint line of a success.
+ * @tparam node Tree node type.
+ * @return The executable, its walk and the steps of its tail fixpoint.
+ */
+template <NodeType node>
+far_build<node> build_far_run(tref clause, const int_t start_time,
+	const int_t warm_up);
+
+/**
  * @brief Transform a normalized Tau formula into execution form.
  *
  * Replaces the always part by its unbounded continuation and folds the
@@ -93,7 +427,9 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * searched. With two or more `sometimes` clauses each is first decided
  * alone with the always part, and one refuted alone refutes @p fm. With
  * `TAU_CACHE` the result is memoized per (formula, start time,
- * @p clause_aw_warm_up), and the memo is dropped when
+ * @p clause_aw_warm_up, @p use): a value a backward walk answered under
+ * `verdict` alone, every other value under `head`, where a `verdict` request
+ * also looks; the memo is dropped when
  * `verdict_budget_fingerprint` changes. Its searches have no step cap: the
  * user's time and memory limits bound them.
  * @tparam node Tree node type.
@@ -106,6 +442,9 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * always statement of a clause starts at the deepest lookback of any (README
  * "Lookback initialization"); the interpreter decides a clause one part at a
  * time.
+ * @param use Who reads the result (`continuation_use`); with `verdict` a
+ * non-F result is only a witness that @p fm is satisfiable, not a formula to
+ * execute. A walk's value is memoized under `verdict` alone.
  * @return Formula ready for step-by-step execution (`F` when @p fm has no
  * satisfiable continuation); an error when @p fm is null, still holds a
  * function or predicate reference, nests a temporal operator inside an
@@ -133,7 +472,8 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time = 0,
-	const bool output = false, const int_t clause_aw_warm_up = 0);
+	const bool output = false, const int_t clause_aw_warm_up = 0,
+	const continuation_use use = continuation_use::head);
 
 /**
  * @brief Whether the temporal layer of @p fm is a positive combination: no
@@ -165,7 +505,9 @@ bool temporal_layer_is_positive(tref fm);
  * picks the disjunct to fulfil, as in `(G A) -> (G B)` over an input. True
  * when @p normalized, the normalized @p fm, has more than one path, @p fm
  * reads an input, and the game takes @p fm whole (it has a sometimes or a
- * Boolean combination of models; otherwise the game hands it back).
+ * Boolean combination of models; otherwise the game hands it back). One
+ * disjunct that is satisfiable alone is still exact: is_tau_formula_sat
+ * reads one when the game gives no verdict (no ltlsynt, say).
  * @tparam node Tree node type.
  * @param fm Formula as given.
  * @param normalized @p fm after normalization.
@@ -192,9 +534,9 @@ bool disjunction_needs_game(tref fm, tref normalized);
  * the safety route the always statements of @p fm are asked from
  * @p start_time plus the greater of it and their own lookback, as
  * `transform_to_execution` asks them. The pointwise revision decides one
- * part of an update clause at a time. The LTL(ABA) check decides @p fm from
- * its own lookback, a stronger question: its `true` holds with the warm-up
- * too, its `false` may not.
+ * part of an update clause at a time. The LTL(ABA) check asks the always
+ * statements among the top-level conjuncts of @p fm from the warm-up too;
+ * one under a disjunction or a negation keeps its own lookback.
  * @return `true` if the formula is satisfiable: it can be executed
  * indefinitely whatever the inputs (README "Satisfiability"), which for
  * full LTL (U/R/W/S/T, nested temporal operators) is realizability; an
@@ -223,6 +565,28 @@ bool disjunction_needs_game(tref fm, tref normalized);
 template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time = 0,
 	const bool output = false, const int_t clause_aw_warm_up = 0);
+
+/**
+ * @brief @p fm with each read of an input at a fixed step before step 0
+ * (`i1[-1]`) read as an output at that step: a value the system chooses.
+ *
+ * Such a read is in the text of a Tau constant only, as in an update: a
+ * specification and a run refuse it. The zero test of a Tau constant is
+ * unrealizability with the inputs universal and the past chosen by the
+ * system, and the past is every step before step 0, its inputs included: a
+ * Tau constant is a formula read at any position of a trace, and its value
+ * must not change when it is put into an update that reads the run's
+ * history there. So an input read before step 0 is decided as an output
+ * read before step 0 is: one value the system chooses before the play. The
+ * output gets a fresh name, one per stream and step, an output by its
+ * prefix, which no stream of @p fm has at any depth of its Tau constants.
+ * @tparam node Tree node type.
+ * @param fm Formula to decide; returned as it is when it reads no input
+ * before step 0.
+ * @return @p fm with those reads renamed.
+ */
+template <NodeType node>
+tref inputs_before_start_as_outputs(tref fm);
 
 
 /**
@@ -339,13 +703,14 @@ template <NodeType node>
 result<bool> are_tau_equivalent(tref f1, tref f2);
 
 // Support-component factoring (defined in boolean_algebras/tau/tau_ba.tmpl.h,
-// same translation unit): factored_tau_sat and factored_tau_valid let
+// same translation unit): factored_tau_realizable and factored_tau_valid let
 // simp_tau_unsat_valid below decide its validity and per-path
 // satisfiability tests unit-wise where that is exact.
-/// @brief Unit-wise satisfiability of @p fm: 1 sat, 0 unsat, -1 not
-/// applicable (the caller falls back to the monolithic check); no value when
-/// the decision of a group failed.
-template <typename node> static result<int> factored_tau_sat(tref fm);
+/// @brief Unit-wise realizability of @p fm, the test is_tau_formula_sat
+/// makes: 1 realizable, 0 unrealizable, -1 not applicable (the caller falls
+/// back to the monolithic check); no value when the decision of a group
+/// failed.
+template <typename node> static result<int> factored_tau_realizable(tref fm);
 /// @brief Unit-wise validity of @p fm: 1 valid, 0 not valid, -1 not
 /// applicable (the caller falls back to the monolithic check); no value when
 /// the decision of a unit failed.
@@ -356,7 +721,8 @@ template <typename node> static result<int> factored_tau_valid(tref fm);
  *
  * A valid @p fm becomes `T`; validity is decided only at @p start_time
  * `0`. Otherwise @p fm is normalized and every DNF
- * path that is not unsatisfiable is kept; the kept paths are deduplicated
+ * path that is not unsatisfiable is kept, and so is every path that reads an
+ * input, whose zero test does not distribute over `|`; the kept paths are deduplicated
  * and absorbed by `simplify_dnf_clauses`. With component factoring on
  * (`pack_ba_component_factoring_enabled`) and @p start_time `0`, validity
  * and each path's satisfiability are decided unit-wise where that is exact.

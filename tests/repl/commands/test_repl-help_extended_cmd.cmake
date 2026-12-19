@@ -31,7 +31,7 @@ add_repl_test(help_explain_cmd "help explain" "explain command says why")
 # ltl command
 add_repl_test(help_ltl_cmd        "help ltl"     "ltl command")
 
-# the commands that take a term of type tau name it in their usage
+# the commands that take a set of programs name the term in their usage
 add_repl_test(help_run_term_cmd   "help run"     "run <term> ")
 add_repl_test(help_unrealizable_term_cmd "help unrealizable" "unrealizable <term> ")
 add_repl_test(help_unrealizable_core_term_cmd "help unrealizable_core"

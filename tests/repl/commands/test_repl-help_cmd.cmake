@@ -36,6 +36,10 @@ add_repl_test(help_nnf_cmd "help nnf" "nnf converts")
 add_repl_test(help_shortened-mnf_cmd "h mnf" "mnf converts")
 add_repl_test(help_mnf_cmd "help mnf" "mnf converts")
 
+# help pnf command
+add_repl_test(help_shortened-pnf_cmd "h pnf" "pnf converts")
+add_repl_test(help_pnf_cmd "help pnf" "pnf converts")
+
 # help onf command
 add_repl_test(help_shortened-onf_cmd "h onf" "onf converts")
 add_repl_test(help_onf_cmd "help onf" "onf converts")
@@ -58,16 +62,28 @@ add_repl_test(help_set_lists_numeric_options "help set" "time-limit")
 add_repl_test(help_get_lists_gc_options "help get" "gc-growth-factor")
 # 0 is not unlimited for every numeric option: the help names the exceptions.
 add_repl_test(help_set_names_zero_exceptions "help set"
-	"ba-decision-pins +[^\n]*none or 0 keeps none.*ltl-max-observations +[^\n]*0 = 30")
+	"ba-decision-pins +[^\n]*none or 0 keeps none.*ltl-max-game-aps +[^\n]*0 = 30")
 
 # A command word whose argument the command does not take is read as a term,
 # the product of its letters; a warning says so instead of storing it
 # silently. A misspelled command gets the command's name in its hint.
 add_repl_test(help_cmd-unknown_topic_is_not_read_silently "help nonexistent"
-	"not as the command `help`" NO_FAIL_REGEX)
+	"command `help`" NO_FAIL_REGEX)
 add_repl_test(help_cmd-unknown_fragment_is_not_read_silently "fragment foo."
-	"not as the command `fragment`" NO_FAIL_REGEX)
+	"command `fragment`" NO_FAIL_REGEX)
 add_repl_test(help_cmd-misspelled_command_gets_a_hint "sta T."
 	"did you mean `sat`" NO_FAIL_REGEX)
+# The fail patterns read the warning, which quotes the command word: the
+# browser REPL page opens with a banner that says "help command".
 add_repl_test(help_cmd-a_product_of_variables_gets_no_warning "ab cd"
-	"abcd" FAIL_REGEX "not as the command|rror")
+	"abcd" FAIL_REGEX "command `|rror")
+# The warning is about the word the user typed. A formula over a variable
+# whose name a command word begins, or over letters that spell one, names no
+# command and gets none; with charvar off `help nonexistent` is two
+# variables, and still not the command.
+add_repl_test(help_cmd-a_longer_name_is_no_command "helpful_2 = 0."
+	"helpful_2 = 0" FLAGS --charvar=false FAIL_REGEX "command `|rror")
+add_repl_test(help_cmd-spelled_out_letters_are_no_command "h e l p x = 0."
+	"helpx = 0" FAIL_REGEX "command `|rror")
+add_repl_test(help_cmd-unknown_topic_without_charvar "help nonexistent"
+	"command `help`" FLAGS --charvar=false NO_FAIL_REGEX)

@@ -81,15 +81,14 @@ n (bv[8]) ({16}:bv[8] * {16}:bv[8]) + {10}:bv[8] <= {20}:bv[8]
 
 n {16}:bv[8] * {16}:bv[8] + {10}:bv[8] <= {20}:bv[8]
 
-# bv-max-width caps how wide the mode may compute. A formula needing more
-# than the cap reports one error, "bv-widening: required width exceeds
-# bv-max-width", and gets no verdict, so the cap never stands in for an
-# answer. The product here needs 16 bits:
+# The mode computes up to the widest bitvector type, bv[65535]. A formula
+# needing more reports one error, "bv-widening: required width exceeds the
+# widest bitvector type", and gets no verdict, so the cap never stands in for
+# an answer. The product here needs 16 bits, and is decided; a product of
+# two bv[40000] values needs 80000:
 
-set bv-max-width 12
 sat o:bv[8] = x:bv[8] * y:bv[8]
-set bv-max-width 1024
-sat o:bv[8] = x:bv[8] * y:bv[8]
+sat o:bv[40000] = x:bv[40000] * y:bv[40000]
 
 # The mode reaches executed specifications too (demo_3.4 runs the modular
 # versions of these). A saturating accumulator needs no complement trick
@@ -99,7 +98,7 @@ sat o:bv[8] = x:bv[8] * y:bv[8]
 
 i1:bv[8] := in file("fixture/bv8-length_3.in").
 o1:bv[8] := out console.
-r o1[0] = min(i1[0], {250}:bv[8]) && always o1[t] = min(o1[t-1] + i1[t], {250}:bv[8])
+r o1[0] = min(i1[0], {250}:bv[8]) && always ([t > 0] -> o1[t] = min(o1[t-1] + i1[t], {250}:bv[8]))
 q
 
 # Switching the option off restores the modular semantics for everything

@@ -28,10 +28,14 @@
 #include <functional>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <set>
 #include <string>
+#include <string_view>
 #include <initializer_list>
 #include <tuple>
 #include <type_traits>
+#include <unordered_set>
 
 
 #include "defs.h"
@@ -40,6 +44,7 @@
 #include "global_limits.h"
 #include "limited_reading.h"
 #include "tau_parser.generated.h"
+#include "parse_tree_depth.h"
 
 namespace idni::tau_lang {
 
@@ -83,6 +88,110 @@ template <NodeType node> struct tau_spec;
 /// Container for names a parse grows into type_name, keyed by whatever
 /// alphabet tau_parser uses. One instance must span all parses of a spec.
 using tau_dynamic_context = idni::dynamic_context<tau_parser::char_type>;
+
+/// Whether @p source holds a run of at least 64 letters, digits or '_': the
+/// inputs whose parse parse_tau_text makes cheaper. A shorter input is
+/// parsed with the grammar as configured, at no cost.
+inline bool has_long_ascii_word(std::string_view source) {
+	size_t run = 0;
+	for (char c : source) {
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+			|| (c >= '0' && c <= '9') || c == '_')
+		{
+			if (++run == 64) return true;
+		} else run = 0;
+	}
+	return false;
+}
+
+/**
+ * @brief Parses the text of @p text with the Tau parser, leaving out the
+ * alternatives that cannot take part in an accepted parse of it.
+ *
+ * A REPL line (start `cli`) is read with the guard `loosedot` off and
+ * `strictdot` on (parser/tau.tgf, definitions): in a `sat` or `run`
+ * argument, as between commands, a '.' with no space on either side ends no
+ * definition. Every other start reads a '.' as configured.
+ *
+ * In a run of letters every position starts a possible reference name, a
+ * possible indexed stream name and, in `var` mode, an operand of a product
+ * without a separator. The first two need a `(` and a `[` to complete; the
+ * third can only win over the single variable the run spells when some
+ * punctuation is there. The grammar puts them under the guards `has_call`,
+ * `has_index` and `nosep` (parser/tau.tgf), which are on by default. For a
+ * text with a long run of letters and none of that punctuation, the parse
+ * runs with the guard off: the chart then grows linearly in the run instead
+ * of quadratically, and an accepted parse is the one the full grammar
+ * selects. A text the narrowed grammar rejects is parsed again with those
+ * three guards as configured (and a REPL line still with its '.' read
+ * strictly), so that its error report (expected tokens, a line that ends
+ * too early) is the full one. The guards are restored before returning.
+ */
+inline tau_parser::result parse_tau_text(limited_reading& text,
+	tau_parser::parse_options options)
+{
+	auto& p = tau_parser::instance();
+	auto& grammar = p.get_grammar();
+	const std::string& source = text.text();
+	const size_t start = options.start == SIZE_MAX
+		? grammar.start_literal().n() : options.start;
+	const std::set<std::string> configured = grammar.opt().enabled_guards;
+	// the guards of every parse below: a REPL line reads a '.' strictly
+	std::set<std::string> base = configured;
+	if (start == tau_parser::cli) {
+		base.erase("loosedot");
+		base.insert("strictdot");
+	}
+	struct restore {
+		decltype(grammar) g;
+		const std::set<std::string>& guards;
+		bool changed = false;
+		void use(const std::set<std::string>& gs) {
+			if (gs == g.opt().enabled_guards) return;
+			g.set_enabled_productions(gs);
+			changed = true;
+		}
+		~restore() { if (changed) g.set_enabled_productions(guards); }
+	} restored{ grammar, configured };
+	restored.use(base);
+	if (!has_long_ascii_word(source)) return text.parse(p, options);
+	const bool ordinary_start = start == tau_parser::start
+		|| start == tau_parser::cli || start == tau_parser::fm_or_term
+		|| start == tau_parser::spec || start == tau_parser::spec_multiline;
+	if (!ordinary_start || !base.contains("has_call")
+		|| !base.contains("has_index")
+		|| !base.contains("nosep")) return text.parse(p, options);
+	const bool skip_ref = source.find('(') == source.npos;
+	const bool skip_io = source.find('[') == source.npos;
+	bool skip_product = false;
+	if (base.contains("var") && !base.contains("charvar")
+		&& grammar.opt().auto_disambiguate
+		&& grammar.opt().nodisambig_list.empty()
+		&& options.tree_path == idni::parse_tree_path::bintree_path)
+	{
+		// Each possible operand of a product without a separator is then
+		// a plain var_name, and their concatenation is the one variable
+		// the rule order of bf prefers.
+		std::string_view body(source);
+		const auto last = body.find_last_not_of(" \t\r\n\v\f");
+		if (last != body.npos && body[last] == '.')
+			body = body.substr(0, last);
+		skip_product = body.find_first_of("([{$<':.") == body.npos;
+	}
+	if (!skip_ref && !skip_io && !skip_product)
+		return text.parse(p, options);
+	std::set<std::string> narrowed = base;
+	if (skip_ref) narrowed.erase("has_call");
+	if (skip_io) narrowed.erase("has_index");
+	if (skip_product) narrowed.erase("nosep");
+	restored.use(narrowed);
+	auto r = text.parse(p, options);
+	// a reading cut short by a limit is answered by the caller
+	if (r.found || text.stopped()) return r;
+	text.restart();
+	restored.use(base);
+	return text.parse(p, options);
+}
 
 // -----------------------------------------------------------------------------
 // htref-keyed containers
@@ -308,6 +417,21 @@ struct
 	static htref geth(const tree& n);
 	/** @brief Number of interned tree nodes (size of `bintree<node>::M()`). */
 	static size_t m_size();
+	/**
+	 * @brief The topmost nodes of this tree that satisfy @p query, in pre
+	 * order, each equal subtree once: what `lcrs_tree::select_top` gives,
+	 * in time linear in the nodes visited.
+	 *
+	 * The parser library's select_top searches the nodes selected so far
+	 * for each new one, which is quadratic in their number: an executable
+	 * that writes out each step up to a far fixed step names one io
+	 * variable per step, and each walk of it took seconds at 12000 steps
+	 * and did not end at 100000. The visit already passes each equal
+	 * subtree once, by the same equality, so that search never finds one.
+	 * A walk that visits many nodes checks the limits of the command
+	 * every `limits_poll_period` nodes, so a time or memory limit stops it.
+	 */
+	trefs select_top(const auto& query) const;
 	/**
 	 * @brief Empty every cache made with `create_cache` and drop what the
 	 * other gc callbacks index.
@@ -566,6 +690,12 @@ struct
 	 * default-constructed constant when the pool lookup fails.
 	 */
 	constant get_ba_constant() const;
+	/**
+	 * @brief The pooled BA constant of this node, shared instead of
+	 * copied (ba_constants::get_shared); a default-constructed constant
+	 * when the pool lookup fails, as get_ba_constant().
+	 */
+	std::shared_ptr<const constant> get_ba_constant_shared() const;
 	/** @brief Return the BA type id for this node. */
 	size_t get_ba_type() const;
 	/** @brief Return the BA type tree of this node's type id, or the error of the lookup. */
@@ -624,11 +754,26 @@ struct
 		// Warn about the bare conjuncts that scope_bare_clauses scopes in
 		// a specification the input states (warn_implicit_always_of_input).
 		bool warn_implicit_always = false;
+		// A decision or run checks the written input before any time shifts.
+		result<bool> (*check_spec_time)(tref) = nullptr;
 		// The tree a REPL history reference that stands as a formula
 		// (`sat (%1) && ...`) stands for, spliced in before type inference
 		// so that it keeps the types it has; nullptr refuses the reference
 		// (the callee reports why). Null: such a reference stays as parsed.
 		const std::function<tref(tref)>* history_lookup = nullptr;
+		// A parsed subformula can get its time binder from a later caller.
+		bool keep_free_time = false;
+		// Receives the typed tree with its bare clauses scoped, before its
+		// forward references are shifted: a REPL history entry keeps it,
+		// for a decision that takes the entry over infinite traces to start
+		// every statement at step 0 (repl_evaluator::get_spec_as_written).
+		tref* before_shift = nullptr;
+		// With check_spec_time: the formula is one a decision or a run
+		// takes, and every statement of it starts at step 0
+		// (start_reads_at_zero_scope). A revision that an update applies
+		// to a running interpreter clears it: it is checked as written, but
+		// its statements keep the start the engine gives them.
+		bool start_at_zero = true;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */
@@ -1318,7 +1463,11 @@ bool reads_stream_at_relative_time(tref term);
  *   temporal operator, which binds the time anew.
  * - A reference (`k()`, `k(y)`) counts as such a read. Its definition is
  *   not known here, since a known one is expanded first, and may be given
- *   later as a read at the current step (`k() := o1[t]`).
+ *   later as a read at the current step (`k() := o1[t]`). For the same
+ *   reason var inside a predicate call of the scope (`k(x)`) counts as
+ *   under a temporal operator: a later `k(y) := G(o1[t] = y)` reads it at
+ *   every step from the current one on. A function call (`h(x) = 0`) does
+ *   not, since a function body is a term read at the step of the call.
  * - A read of a stream at a fixed step (`i1[1]`) has one value at every
  *   step of a path, so it may go under `G`, `F`, `U` and the like. Under a
  *   path quantifier (`A`, `E`) it is read on the other paths from the
@@ -1331,9 +1480,10 @@ bool reads_stream_at_relative_time(tref term);
  * - No term may go under a semantic negation. `- φ` is a closed statement
  *   about φ's own game, which chooses its free variables itself
  *   (`x = 0 && -(x != 0)` is `F`, since `x != 0` is realizable), and a `-`
- *   over a quantified variable is not decided at all: the answer is
- *   UNKNOWN. A witness put there, a constant included, would decide it by
- *   reading the variable as a parameter of that game:
+ *   over a quantified variable is decided only where φ is realizable for
+ *   every value of it or for none (resolve_semantic_negations); otherwise
+ *   the answer is UNKNOWN. A witness put there, a constant included, would
+ *   decide it by reading the variable as a parameter of that game:
  *   `ex x (x = 0 && -(x != 0))` would become `-(0 != 0)`, which is `T`.
  *
  * So the answer is `true` when @p var occurs in @p scope under a temporal

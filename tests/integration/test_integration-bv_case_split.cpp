@@ -46,9 +46,9 @@ strings run_command_spec(bool on) {
 	// condition: the boundary step quantifies the future command universally
 	// and the future outputs existentially, which is where the split applies.
 	auto spec = spec_or_fail(
-		"(o1[0] = 0) && (i1[t] = { 1 }:bv[2] ? o1[t] = o1[t-1] : o1[t] = o1[t-1]').");
+		"(o1[0] = 0) && always (i1[t] = { 1 }:bv[2] ? o1[t] = o1[t-1] : o1[t] = o1[t-1]').");
 	io_context<node_t> ctx;
-	strings i1_values = { "1", "2", "1", "0" };
+	strings i1_values = { "{ 1 }", "2", "{ 1 }", "0" };
 	ctx.add_input("i1", bv_type_id<node_t>(2),
 		std::make_shared<vector_input_stream>(i1_values));
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -194,6 +194,28 @@ TEST_SUITE("bv case split") {
 		REQUIRE( split != nullptr );
 		CHECK( tau::get(declined).find_top(is<node_t, tau::wff_ex>) != nullptr );
 		CHECK( tau::get(split).find_top(is<node_t, tau::wff_ex>) == nullptr );
+	}
+
+	// Repeated tests of one constant are one tested constant, whichever side
+	// of the comparison it is written on: only distinct constants count
+	// against the cap. The constant is written beside the variable in one
+	// place and on its own in another, so the two nodes differ only in the
+	// sibling they carry. The control is the case above: three distinct
+	// constants at cap 2 still decline.
+	TEST_CASE("repeated tests of one constant count once against the cap") {
+		split_config on(true);
+		const std::string fm = "ex x:bv[4] (x:bv[4] = { 1 }:bv[4]"
+			" || { 1 }:bv[4] = x:bv[4] || x:bv[4] = { 2 }:bv[4]"
+			" || { 2 }:bv[4] = x:bv[4] || x:bv[4] = { 1 }:bv[4]"
+			" || x:bv[4] = { 2 }:bv[4])";
+		const size_t saved = bv_case_split_max_tests;
+		bv_case_split_max_tests = 2;
+		tref split = bv_case_split_quantifiers<node_t>(parse_wff_or_fail(fm));
+		bv_case_split_max_tests = saved;
+		REQUIRE( split != nullptr );
+		CHECK( tau::get(split).find_top(is<node_t, tau::wff_ex>) == nullptr );
+		CHECK(agree(fm));
+		CHECK(norm(fm, true) == "T");
 	}
 
 	// Normalization leaves the typed `0` and `1` in place of the constants of

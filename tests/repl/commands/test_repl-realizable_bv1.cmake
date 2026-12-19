@@ -10,9 +10,9 @@
 # Needs a live ltlsynt on PATH, like the other realizability tests.
 #
 add_repl_test(realizable_bv1-input_conjunct_is_unrealizable
-	"realizable (o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 0)" ": F")
+	"realizable G ((o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 0))" ": F")
 add_repl_test(realizable_bv1-output_conjunct_is_realizable
-	"realizable (o1[t]:bv[1] = 1) && (o2[t]:bv[1] = 0)" ": T")
+	"realizable G ((o1[t]:bv[1] = 1) && (o2[t]:bv[1] = 0))" ": T")
 add_repl_test(realizable_bv1-input_tautology_under_F
 	"realizable F ((i1[t]:bv[1] = 0) || (i1[t]:bv[1] = 1))" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_bv1-input_tautology_under_U

@@ -90,6 +90,35 @@ bool is_bool_type(size_t t) {
 	return ba_types_detail::type_tree_name_is<ba_types_detail::bool_name, node>(t, "bool");
 }
 
+template<NodeType node>
+tref program_set_type() {
+	using tau = tree<node>;
+	return tau::get(tau::typed, tau::get(tau::type, program_set_type_name));
+}
+
+template<NodeType node>
+inline size_t program_set_type_id() {
+	static size_t id = ba_types<node>::id(program_set_type<node>());
+	return id;
+}
+
+template<NodeType node>
+bool is_program_set_type(tref t) {
+	return ba_types_detail::type_tree_name_is<
+		ba_types_detail::program_set_name, node>(t, program_set_type_name);
+}
+
+template <NodeType node>
+bool is_program_set_type(size_t t) {
+	return ba_types_detail::type_tree_name_is<
+		ba_types_detail::program_set_name, node>(t, program_set_type_name);
+}
+
+template <NodeType node>
+bool is_spec_type(size_t t) {
+	return is_tau_type<node>(t) || is_program_set_type<node>(t);
+}
+
 namespace ba_types_detail {
 
 template <NodeType node>
@@ -228,13 +257,13 @@ std::uint64_t ba_types<node>::name_hash(size_t ba_type_id) {
 	static std::vector<std::uint64_t> cache;
 	if (ba_type_id < cache.size() && cache[ba_type_id])
 		return cache[ba_type_id];
-	if (ba_type_id >= cache.size()) cache.resize(ba_type_id + 1, 0);
 	// node::hashit is noexcept and has no result: an invalid id hashes as
 	// ":invalid" and reports nothing.
 	if (ba_type_id >= type_trees().size()) {
 		static const std::uint64_t h_invalid = tau_string_hash(":invalid");
 		return h_invalid;
 	}
+	if (ba_type_id >= cache.size()) cache.resize(ba_type_id + 1, 0);
 	return cache[ba_type_id] = tau_string_hash(name_or_invalid(ba_type_id));
 }
 
@@ -447,6 +476,14 @@ size_t get_effective_ba_type(tref t) {
 	for (auto c : tau::get(t).get_children())
 		if (tau::get(c).is(tau::typed))
 			return get_ba_type_id<node>(c);
+	// Braces around a closed term of type tau make a set of programs: an
+	// untyped constant takes that type from its source text.
+	if (const auto& n = tau::get(t); n.is(tau::ba_constant)
+		&& n.data() == 0 && n.has_child()
+		&& n.first_tree().is(tau::source)
+		&& classify_brace_body(n.first_tree().get_string())
+			== brace_body_kind::lift)
+		return program_set_type_id<node>();
 	return 0;
 }
 
@@ -456,10 +493,11 @@ bool has_ba_type(tref term) {
 }
 
 // The types core builds for itself: the default type of an untyped element,
-// nat and the untyped marker, none of which a BA owns.
+// the sets of programs, nat and the untyped marker, none of which a BA owns.
 template <NodeType node>
 bool is_reserved_ba_type(size_t ba_type_id) {
 	return ba_type_id == tau_type_id<node>()
+		|| is_program_set_type<node>(ba_type_id)
 		|| ba_type_id == nat_type_id<node>()
 		|| ba_type_id == untyped_type_id<node>();
 }
@@ -470,9 +508,9 @@ bool is_reserved_ba_type_name(const std::string& name) {
 	auto family = [](tref type_tree) {
 		return tau::get(type_tree)[0].get_string();
 	};
-	static const std::array<std::string, 3> reserved = {
-		family(tau_type<node>()), family(nat_type<node>()),
-		family(untyped_type<node>()) };
+	static const std::array<std::string, 4> reserved = {
+		family(tau_type<node>()), family(program_set_type<node>()),
+		family(nat_type<node>()), family(untyped_type<node>()) };
 	return std::ranges::find(reserved, name) != reserved.end();
 }
 
@@ -494,20 +532,6 @@ bool pack_owns_ba_type(size_t ba_type_id) {
 	// no pack owns an invalid id; its report waits for the next boundary
 	if (!tt.has_value()) return note_pending_failure(std::move(tt)), false;
 	return pack_owns_ba_type_name<node>(tau::get(tt.value())[0].get_string());
-}
-
-template <NodeType node>
-result<size_t> pack_default_ba_type(size_t type_id) {
-	result<size_t> r;
-	TAU_TRY(tref type_tree, ba_types<node>::type_tree(type_id));
-	return r.with_value(pack_owner_apply<node>(type_id, [&]<typename BA>()
-		-> std::optional<size_t> {
-			if constexpr (ba_has_type_tree_for<node, BA>)
-				if (auto param = ba_descriptor<BA, node>::type_param(
-						type_tree))
-					return ba_descriptor<BA, node>::type_id_for(*param);
-			return std::nullopt;
-		}).value_or(type_id));
 }
 
 template <NodeType node>

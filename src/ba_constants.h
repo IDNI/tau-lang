@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__BA_CONSTANTS_H__
 #define __IDNI__TAU__BA_CONSTANTS_H__
 
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -27,6 +28,8 @@ namespace idni::tau_lang {
 /**
  * @brief Strip surrounding whitespace and one pair of enclosing braces
  * (and, optionally, one pair of matching quotes) from a BA constant source.
+ * Only a pair that encloses the whole text is removed: the first brace or
+ * quote must close at the last character.
  *
  * Shared preamble of parse_qlt, parse_qint and parse_nlang. parse_hsb
  * does not use it: hsb literals may themselves be brace-delimited sets,
@@ -44,16 +47,29 @@ inline std::string strip_ba_constant_source(std::string s,
 		auto last = x.find_last_not_of(" \t\n\r");
 		if (last != std::string::npos) x = x.substr(0, last + 1);
 	};
+	// The first character must pair with the last one: `{a} and {b}` and
+	// `"a" and "b"` start and end alike but hold two groups, and stripping
+	// them leaves unbalanced text that no longer reads back.
+	auto encloses = [](const std::string& x, char open, char close) {
+		if (x.size() < 2 || x.front() != open || x.back() != close)
+			return false;
+		size_t depth = 0;
+		for (size_t i = 0; i < x.size(); ++i) {
+			if (x[i] == '\\' && open == close) { ++i; continue; }
+			if (open != close) {
+				if (x[i] == open) ++depth;
+				else if (x[i] == close && --depth == 0)
+					return i + 1 == x.size();
+			} else if (i > 0 && x[i] == close)
+				return i + 1 == x.size();
+		}
+		return false;
+	};
 	trim(s);
-	if (!s.empty() && s.front() == '{' && s.back() == '}')
+	if (encloses(s, '{', '}')) s = s.substr(1, s.size() - 2);
+	trim(s);
+	if (strip_quotes && (encloses(s, '"', '"') || encloses(s, '\'', '\'')))
 		s = s.substr(1, s.size() - 2);
-	trim(s);
-	if (strip_quotes) {
-		if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
-			s = s.substr(1, s.size() - 2);
-		else if (s.size() >= 2 && s.front() == '\'' && s.back() == '\'')
-			s = s.substr(1, s.size() - 2);
-	}
 	return s;
 }
 
@@ -103,6 +119,17 @@ struct ba_constants {
 	static result<constant> get(size_t constant_id);
 
 	/**
+	 * @brief The constant of @p constant_id without copying it: the pooled
+	 * value itself, which nobody changes, and which the handle keeps alive
+	 * after collect() or cleanup() drop it from the pool.
+	 *
+	 * Same refusals as get(size_t). Readers that only look at the value
+	 * (hashing a node, comparing two constants, printing) use this.
+	 */
+	static result<std::shared_ptr<const constant>> get_shared(
+		size_t constant_id);
+
+	/**
 	 * @brief True when a tree node may carry the pool id @p constant_id
 	 * under the type @p type_id: the id's own type, or a type its
 	 * constant fits (ba_constant_fits_type). An id outside the pool has
@@ -131,6 +158,16 @@ struct ba_constants {
 		tref type_tree,
 		const std::string options = ""
 	);
+
+	/**
+	 * @brief Parse a bare stream value (an input written without braces).
+	 *
+	 * As get(), but through the owner's `parse_value` when it declares one
+	 * (bv reads a bare `1` as all ones, as a formula does; tau reads a term
+	 * over tau constants as its formula, in term form).
+	 */
+	static result<typename node::constant_with_type> get_value(
+		const std::string& value_source, tref type_tree);
 
 	/**
 	 * @brief Parse the value of an input stream of type @p type_tree.
@@ -186,9 +223,13 @@ struct ba_constants {
 
 private:
 	/// One pool entry. `built` caches the tree node get() built for the
-	/// entry; a gc callback clears it when a sweep frees the node.
+	/// entry; a gc callback clears it when a sweep frees the node. The
+	/// value lives in its own allocation, so that the index can refer to it
+	/// and a reader can share it, both across growth of the pool; a free
+	/// slot has no value.
 	struct slot {
-		std::optional<std::pair<constant, size_t>> value;
+		std::shared_ptr<const constant> value;
+		size_t type_id = 0;
 		tref built = nullptr;
 		size_t used_at = 0; ///< collect() count when last handed out
 	};
@@ -204,16 +245,20 @@ private:
 	// stays the id-ordered store (get(constant_id) reads it); this map
 	// only accelerates get(constant, type_id) on the step() hot path.
 	// Same never-destroyed accessor pattern as C() so the pools share
-	// one lifetime.
+	// one lifetime. A key refers to the value of its slot instead of
+	// holding a copy: a lookup builds its key from the caller's constant,
+	// so a hit copies nothing. An entry is erased before its slot drops
+	// the value (collect(), cleanup()).
+	using key_view = std::pair<const constant&, size_t>;
 	struct pooled_key_hash {
-		size_t operator()(const std::pair<constant, size_t>& p) const {
+		size_t operator()(const key_view& p) const {
 			std::uint64_t seed = std::hash<constant>{}(p.first);
 			hash_combine(seed, p.second);
 			return static_cast<size_t>(seed);
 		}
 	};
-	using pool_index = std::unordered_map<std::pair<constant, size_t>,
-		size_t, pooled_key_hash>;
+	using pool_index = std::unordered_map<key_view, size_t,
+		pooled_key_hash>;
 	static pool_index& index_();
 	// Set by cleanup(); a get() afterwards is a programming error, caught
 	// by an assert in builds with DEBUG instead of silently re-pooling.

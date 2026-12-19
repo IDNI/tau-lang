@@ -32,6 +32,11 @@ struct spawn_options {
 	/// When not empty, the child writes its stderr to this file, created
 	/// or truncated. `merge_stderr` then has no effect.
 	std::string stderr_path;
+	/// When positive, the watchdog fires after this many milliseconds and
+	/// `timeout_sec` is only what the error reports as `label::timeout`.
+	/// A caller with a bound in milliseconds sets it, so the child is not
+	/// left running up to a second past its bound.
+	int64_t timeout_ms = 0;
 };
 
 /// Spawn `argv` directly (no shell), capture its stdout, and decide the

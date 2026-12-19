@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <bit>
 #include <cassert>
+#include <cmath>
 #include <compare>
 #include <concepts>
 #include <cstdint>
@@ -138,12 +139,25 @@ public:
 
 	/// A close double: each limb is added with a rounding, so it is not
 	/// always the nearest one; +-inf beyond the range of double.
-	double to_double() const {
-		if (mag_.empty()) return (double) small_;
-		double r = 0.0;
-		for (std::size_t i = mag_.size(); i-- > 0;)
-			r = r * 4294967296.0 + (double) mag_[i];
-		return neg_ ? -r : r;
+	double to_double() const { return leading_double(0); }
+
+	/// Approximate a / b, for nonzero b. Divide before restoring the
+	/// exponent so two large operands cannot produce infinity / infinity.
+	friend double approximate_ratio(const big_int& a, const big_int& b) {
+		assert(!b.is_zero());
+		if (a.is_zero()) return 0.0;
+		// Three leading limbs retain at least 65 significant bits.
+		auto skip = [](const big_int& v) {
+			return v.mag_.size() > 3 ? v.mag_.size() - 3 : 0;
+		};
+		const auto x = skip(a), y = skip(b);
+		const double q = a.leading_double(x) / b.leading_double(y);
+		// 2^-96 <= |q| <= 2^96. Beyond 40 limbs the result must
+		// overflow or round to zero. Bound the difference before
+		// converting to int, even when both operands are very long.
+		const auto gap = x > y ? x - y : y - x;
+		const int bits = 32 * static_cast<int>(std::min<std::size_t>(gap, 40));
+		return std::ldexp(q, x > y ? bits : -bits);
 	}
 
 	/// A content hash, the same on every platform: of the sign, the number
@@ -261,6 +275,14 @@ public:
 	}
 
 private:
+	double leading_double(std::size_t skip) const {
+		if (mag_.empty()) return (double) small_;
+		double r = 0.0;
+		for (std::size_t i = mag_.size(); i-- > skip;)
+			r = r * 4294967296.0 + (double) mag_[i];
+		return neg_ ? -r : r;
+	}
+
 	// |v| < 2^62, so a sum or difference of two such fits a long long
 	static bool in_half(long long v) {
 		constexpr long long h = 1ll << 62;

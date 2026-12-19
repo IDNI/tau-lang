@@ -225,8 +225,15 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 		// An undecided guard atom cannot be defaulted to false: the
 		// table strategy would then pick an edge on a guess instead
 		// of the atom's actual truth.
-		if (!ev) return r.with_assert_check_error(code::internal_error,
-			"a table-strategy guard atom could not be decided");
+		if (!ev) {
+			// the atom's own error says why: a give-up keeps its code,
+			// and a nested unsat is no refutation of the step
+			demote_errors_with_code(r.report(), code::unsat);
+			const code failed = last_error_code(r.report())
+				.value_or(code::internal_error);
+			return r.with_error(failed,
+				"a table-strategy guard atom could not be decided");
+		}
 		ap[k] = *ev;
 	}
 	for (size_t k = 0; k < m; ++k)
@@ -434,6 +441,9 @@ make_table_provider(const ltl_aba_solution<node>& given)
 	std::vector<size_t> in_ap_idx;
 	std::vector<std::pair<std::string, tref>> input_atoms;
 	for (auto& p : sol.input_props) {
+		// a past tester hidden from the system has no atom, and the
+		// strategy does not read it (hidden_tester_props)
+		if (p.starts_with(hidden_tester_prefix)) continue;
 		in_ap_idx.push_back(ap_index_of(prop_to_ap, p));
 		input_atoms.emplace_back(p, prop_to_atom.at(p));
 	}
@@ -464,11 +474,14 @@ make_table_provider(const ltl_aba_solution<node>& given)
 		trefs fvars = get_free_vars<node>(atom_ref);
 		// a data subformula (ltl-propositions subformulas) is solved per
 		// edge, as a data atom is
-		if (fvars.size() != 1 && !is_aba_comparison<node>(atom_ref)) {
+		// A self-lookback atom (o[t] vs o[t-1]) has two free-var nodes but
+		// names one variable; only an atom over several names is refused.
+		const bool one_var = atom_single_var_name<node>(atom_ref).has_value();
+		if (!one_var && !is_aba_comparison<node>(atom_ref)) {
 			template_props.insert(p);
 			continue;
 		}
-		if (fvars.size() != 1) return r.with_error(
+		if (!one_var) return r.with_error(
 			code::unsupported_operation, "a carrier-typed output atom "
 			"over several variables has no flag slot to play it by",
 			{ { label::value, truncate_for_message(

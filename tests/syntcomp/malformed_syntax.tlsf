@@ -1,0 +1,12 @@
+// a ')' is missing before the ';' on line 11.
+INFO {
+  TITLE:       "syntax error"
+  DESCRIPTION: "a malformed TLSF file"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { req; }
+  OUTPUTS { ack; }
+  GUARANTEE { G (req -> ack; }
+}

@@ -101,6 +101,30 @@ TEST_SUITE("hooks: wff_equiv") {
 	TEST_CASE("! $X <-> $X ::= F") {
 		CHECK(fm("!(x = 0) <-> (x = 0)") == fm("F"));
 	}
+	// A chain of `<->` and `^^` is one exclusive or: operands that occur
+	// twice cancel, a negation or a `<->` flips the parity.
+	TEST_CASE("chain: $X <-> $Y <-> $X ::= $Y") {
+		CHECK(fm("(x = 0) <-> (y = 0) <-> (x = 0)") == fm("y = 0"));
+		CHECK(fm("(x = 0) <-> ((y = 0) <-> (x = 0))") == fm("y = 0"));
+	}
+	TEST_CASE("chain: ! $X <-> $Y <-> $X ::= ! $Y") {
+		CHECK(fm("!(x = 0) <-> (y = 0) <-> (x = 0)") == fm("!(y = 0)"));
+	}
+	TEST_CASE("chain: ($X <-> $Y) ^^ $X ::= ! $Y") {
+		CHECK(fm("((x = 0) <-> (y = 0)) ^^ (x = 0)") == fm("!(y = 0)"));
+	}
+	TEST_CASE("chain: $X ^^ $Y ^^ $X ::= $Y") {
+		CHECK(fm("(x = 0) ^^ (y = 0) ^^ (x = 0)") == fm("y = 0"));
+	}
+	TEST_CASE("chain: grouping of four distinct operands does not matter") {
+		CHECK(fm("(((x = 0) <-> (y = 0)) <-> (z = 0)) <-> (w = 0)")
+			== fm("(x = 0) <-> (((y = 0) <-> (z = 0)) <-> (w = 0))"));
+	}
+	TEST_CASE("chain: a flat chain of seven pairs ::= T") {
+		CHECK(fm("x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0 <-> x5 = 0"
+			" <-> x6 = 0 <-> x7 = 0 <-> x1 = 0 <-> x2 = 0 <-> x3 = 0"
+			" <-> x4 = 0 <-> x5 = 0 <-> x6 = 0 <-> x7 = 0") == fm("T"));
+	}
 }
 
 TEST_SUITE("hooks: wff_conditional") {

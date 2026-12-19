@@ -2396,6 +2396,22 @@ TEST_SUITE("ba_types_inference: conflicts in definitions and references") {
 				    "g(y:sbf) := f(y).") );
 	}
 
+	// Two calls to differently typed definitions in a scope that has no
+	// type of its own: only the first definition in structural order used
+	// to be consulted, so the atom was accepted or rejected depending on
+	// how the two calls happened to be ordered.
+	TEST_CASE("calls to differently typed definitions in an untyped scope are rejected") {
+		CHECK( !infers_spec("f(x:bv[8]) := x. g(x:sbf) := x."
+				    "ex y f(y) = g(y).") );
+		CHECK( !infers_spec("f(x:bv[8]) := x. g(x:sbf) := x."
+				    "ex y g(y) = f(y).") );
+	}
+
+	TEST_CASE("calls to equally typed definitions in an untyped scope are accepted") {
+		CHECK( infers_spec("f(x:bv[8]) := x. g(x:bv[8]) := x."
+				   "ex y f(y) = g(y).") );
+	}
+
 	// fp_fallback accepts first | last | capture | ref | wff | bf
 	// (parser/tau.tgf), so a fallback carries its own inferable expression
 	// and its own conflict arm, separate from the definition it guards.

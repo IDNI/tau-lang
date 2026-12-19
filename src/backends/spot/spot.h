@@ -44,7 +44,10 @@ struct synthesis_options {
 	/// Check the strategy against the formula here (strategy_satisfies),
 	/// conjunct by conjunct. A strategy that does not satisfy it is asked
 	/// again with the other constructions (`--algo=`), within the same
-	/// `timeout_sec`, and when none does the call is an error. Not applied
+	/// `timeout_sec`. When none gives one that does, the verdict is
+	/// REALIZABLE with no strategy (an empty `hoa`) and a warning that
+	/// names the constructions rejected; it is an internal error only when
+	/// a construction other than sd answered UNREALIZABLE. Not applied
 	/// with `aiger` or `verify`, where ltlsynt checks for itself.
 	bool check = false;
 	/// `--unobservable-ins=`: inputs the strategy does not see. It reads the
@@ -54,7 +57,9 @@ struct synthesis_options {
 };
 
 /// Verdict of an `ltlsynt` synthesis call. `hoa` is non-empty only when
-/// `realizable` is true.
+/// `realizable` is true; it is empty with `realizable` true only when
+/// `synthesis_options::check` rejected the strategy of every construction,
+/// and a caller that needs a strategy then refuses the formula.
 struct synthesis_verdict {
 	bool realizable;
 	std::string hoa;
@@ -108,17 +113,23 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// input/output proposition names and return its verdict.
 ///
 /// An error result means no verdict was produced at all -- ltlsynt not on
-/// PATH, stopped by the `timeout_sec` watchdog, a usage/internal error, or
-/// output carrying neither a REALIZABLE nor an UNREALIZABLE line -- and
-/// must never be read as a definitive UNREALIZABLE. The formula goes to
+/// PATH, the time limit of the request (`timeout_sec`) reached, a
+/// usage/internal error, or output carrying neither a REALIZABLE nor an
+/// UNREALIZABLE line -- and must never be read as a definitive
+/// UNREALIZABLE. The formula goes to
 /// ltlsynt through a temporary file. When the construction asked
 /// (`opts.algo`, empty for lar, the default) gives up on the formula
 /// because it needs more acceptance sets than Spot allows, which ltlsynt
 /// says on stderr, the formula is asked
 /// again with `--algo=acd`, then `--algo=ps`, then `--algo=ds`, and the
 /// first verdict is the answer, with a warning when the construction was
-/// asked for; when every construction gives up, the call is an internal
-/// error. Any other failure is not asked again. `--algo=sd` is asked as
+/// asked for. When `opts.decompose` turned the decomposition off and every
+/// construction gives up, each is asked again with `--decompose=yes`, and
+/// a verdict so found carries a warning. When every call gives up, the
+/// call is refused (`code::solver_error` with `label::limit`, the limit
+/// ltlsynt printed): the limit is one of how Spot was built
+/// (`--enable-max-accsets`), and the error names it. Any other failure is
+/// not asked again. `--algo=sd` is asked as
 /// `--algo=acd`, with a warning: Spot 2.16.3 answers UNREALIZABLE with it
 /// for some realizable formulas.
 ///
@@ -126,21 +137,29 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// @param ins Input proposition names (`--ins=`, omitted when empty); those
 /// of `opts.unobservable_ins` go as `--unobservable-ins=` instead.
 /// @param outs Output proposition names (`--outs=`, omitted when empty).
-/// When the lists exceed a command line, the longer of `--ins=` and
-/// `--outs=` is left out and only the shorter goes; when that one is empty
-/// or does not fit either, ltlsynt is not started and the result is an
-/// error.
-/// @param timeout_sec Wall-clock limit in seconds of the whole call, `<= 0`
-/// for none: every ltlsynt call (the constructions asked again, and with
-/// `opts.check` every construction) and every tool of a check share it,
-/// each with a watchdog of what the ones before it left. Once it is spent
-/// the call is an error that carries the timeout. Inside a command they
-/// share its time limit too (global_limits.h): past its deadline no tool
-/// starts, and the command reaches that limit.
+/// When the lists exceed a command line, the propositions of the lists go
+/// to ltlsynt under short names (`i<k>` for an input, `o<k>` for an output,
+/// `u<k>` for a hidden input) in the formula and the lists, and the
+/// strategy (its HOA `AP:` item, or the symbol table of an AIGER circuit)
+/// comes back under the names given here. Of the short lists the longer of
+/// `--ins=` and `--outs=` is left out, and only the shorter goes; ltlsynt is
+/// not started, and the result is an error, only when that one is empty or
+/// does not fit either, which takes some twenty thousand propositions of
+/// each kind.
+/// @param timeout_sec Wall-clock limit in seconds of the whole call, set by
+/// its caller, `<= 0` for none: the probes of ltlsynt (check_ltlsynt), every
+/// ltlsynt call (the constructions asked again, and with `opts.check` every
+/// construction) and every tool of a check share it, each with a watchdog
+/// of what the ones before it left. Once it is spent, also in the middle of
+/// a check, the call is an error that says the time limit of the request
+/// was reached and carries `label::timeout`. Inside a command they share
+/// its time limit too (global_limits.h): past its deadline no tool starts,
+/// and the command reaches that limit.
 /// @param opts The non-empty fields go to ltlsynt as `--algo=`,
 /// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
 /// `aiger` as `--aiger --verify`.
-/// @return The verdict, with the strategy HOA when realizable, or an error
+/// @return The verdict, with the strategy HOA when realizable (none when
+/// `opts.check` rejected every strategy, see synthesis_options), or an error
 /// (`code::solver_error`) when no verdict was produced, or when `aiger` or
 /// `verify` asked for a verification and a realizable strategy lacks its
 /// note.
@@ -150,7 +169,7 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 	const synthesis_options& opts = {});
 
 /// Run `ltlsynt --print-game-hoa` and return the raw game-HOA text. A
-/// caller that needs a parsed game (Algorithm D) parses this text itself --
+/// caller that needs a parsed game (the data game) parses this text itself --
 /// the game structure is tau-lang's, not this backend's. Same
 /// no-verdict-is-an-error contract as `synthesize`. A non-empty `algo` is
 /// passed as `--algo=`. The game is printed with `--polarity=no`,
@@ -159,9 +178,12 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 /// letter language of the formula. The inputs of @p unobservable_ins go as
 /// `--unobservable-ins=`, as in `synthesize`; the printed game leaves them
 /// out. A construction that gives up on the formula for want of acceptance
-/// sets is replaced as in `synthesize`, with a warning, and `sd` is asked as
+/// sets is replaced as in `synthesize`, with a warning, and refused as there
+/// when every one gives up (never decomposed), and `sd` is asked as
 /// `acd`, as there: Spot 2.16.3 builds with it, for some realizable
-/// formulas, a game the environment wins.
+/// formulas, a game the environment wins. @p timeout_sec bounds the whole
+/// call as in `synthesize`: the probes of ltlsynt and every construction
+/// asked share it.
 result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,

@@ -2,6 +2,8 @@
 
 #include <bit>
 
+#include "reset_hooks.h"
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "bv_predicate_blasting"
 
@@ -121,6 +123,10 @@ static rewriter::rules bvlt_rules(size_t bitwidth) {
 	using tau = tree<node>;
 
 	static std::map<size_t, rewriter::rules> cache;
+	// The rules hold trees: api::reset drops them, so a long session does
+	// not keep one rule set per width it ever saw (rebuilt on next use).
+	static const bool registered = (on_reset([] { cache.clear(); }), true);
+	(void)registered;
 	if (auto it = cache.find(bitwidth); it != cache.end()) {
 		return it->second;
 	}
@@ -177,6 +183,10 @@ static rewriter::rules bvneq_rules(size_t bitwidth) {
 	using tau = tree<node>;
 
 	static std::map<size_t, rewriter::rules> cache;
+	// The rules hold trees: api::reset drops them, so a long session does
+	// not keep one rule set per width it ever saw (rebuilt on next use).
+	static const bool registered = (on_reset([] { cache.clear(); }), true);
+	(void)registered;
 	if (auto it = cache.find(bitwidth); it != cache.end()) {
 		return it->second;
 	}

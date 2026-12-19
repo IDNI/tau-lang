@@ -74,7 +74,8 @@ function(add_compile_test test_name spec_file)
 		list(APPEND _args "-DEXPECT_FAIL=ON")
 	endif()
 	add_test(NAME "${_test}"
-		COMMAND ${CMAKE_COMMAND} ${_args} ${_tau_ARGS} -P "${_tau_CHECKER}")
+		COMMAND ${TAU_REPL_EXEC} ${CMAKE_COMMAND} ${_args} ${_tau_ARGS}
+			-P "${_tau_CHECKER}")
 	if(_tau_PASS_REGEX)
 		# One pattern: ctest would split it at a `;` (add_repl_test.cmake).
 		string(REPLACE ";" "\\;" _tau_PASS_REGEX "${_tau_PASS_REGEX}")
@@ -93,7 +94,7 @@ function(add_compile_run_test test_name steps spec)
 	set(_tau_REQUIRES subprocess)
 	tau_repl_gate_case("test_repl-${test_name}" spec)
 	add_test(NAME "test_repl-${test_name}"
-		COMMAND ${CMAKE_COMMAND}
+		COMMAND ${TAU_REPL_EXEC} ${CMAKE_COMMAND}
 			"-DTAU=${TAU_LAUNCHER}" "-DSTEPS=${steps}" "-DSPEC=${spec}"
 			"-DTMP=${CMAKE_BINARY_DIR}/test_repl-${test_name}.scratch"
 			"-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
@@ -131,7 +132,8 @@ function(add_compile_machine_test test_name spec)
 		endif()
 	endforeach()
 	add_test(NAME "test_repl-${test_name}"
-		COMMAND ${CMAKE_COMMAND} ${_args} -P "${TAU_COMPILE_MACHINE_CHECKER}")
+		COMMAND ${TAU_REPL_EXEC} ${CMAKE_COMMAND} ${_args}
+			-P "${TAU_COMPILE_MACHINE_CHECKER}")
 	set_tests_properties("test_repl-${test_name}" PROPERTIES
 		PASS_REGULAR_EXPRESSION "MACHINE: "
 		TIMEOUT 900)

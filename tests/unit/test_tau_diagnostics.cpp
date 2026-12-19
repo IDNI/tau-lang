@@ -66,6 +66,67 @@ TEST_SUITE("tau_diagnostics") {
 		REQUIRE( err < r.nodes().size() );
 		CHECK( is_error(r.nodes()[err].tag) );
 	}
+	// A search that gave up inside its own scope adds the error that says
+	// so after the candidates: it belongs in that scope. The refutations of
+	// the candidates were demoted by rebuilding the whole report, which
+	// dropped the open scope, and the error landed at the root.
+	TEST_CASE("a give-up error added after a gave-up candidate stays in "
+		"the open scope")
+	{
+		report r;
+		report cand;
+		{
+			auto inner = cand.open("inner check");
+			cand.error(code::unsat, "no solution found");
+		}
+		cand.error(code::solver_error, "the budget stopped it");
+		{
+			auto sc = r.open("the search");
+			append_gave_up_candidate(r, "the candidate gave up", "c",
+				std::move(cand));
+			r.error(code::solver_error, "the search could not decide");
+		}
+		const auto& ns = r.nodes();
+		size_t scope = node_named(r, "the search");
+		size_t err = node_named(r, "the search could not decide");
+		size_t refuted = node_named(r, "no solution found");
+		size_t gave_up = node_named(r, "the budget stopped it");
+		REQUIRE( scope < ns.size() );
+		REQUIRE( err < ns.size() );
+		REQUIRE( refuted < ns.size() );
+		REQUIRE( gave_up < ns.size() );
+		CHECK( ns[err].parent == static_cast<int32_t>(scope) );
+		// the refutation inside the give-up is a warning, in its place
+		CHECK( is_warning(ns[refuted].tag) );
+		CHECK( ns[refuted].parent == static_cast<int32_t>(
+			node_named(r, "inner check")) );
+		// control: the give-up itself stays an error
+		CHECK( is_error(ns[gave_up].tag) );
+		CHECK( ns[gave_up].tag == code::solver_error );
+	}
+
+	// control: a candidate with no refutation joins as it is, and the error
+	// after it stays in the scope too
+	TEST_CASE("a gave-up candidate without a refutation keeps its errors") {
+		report r;
+		report cand;
+		cand.error(code::solver_error, "the budget stopped it");
+		{
+			auto sc = r.open("the search");
+			append_gave_up_candidate(r, "the candidate gave up", "c",
+				std::move(cand));
+			r.error(code::solver_error, "the search could not decide");
+		}
+		const auto& ns = r.nodes();
+		size_t scope = node_named(r, "the search");
+		size_t err = node_named(r, "the search could not decide");
+		size_t gave_up = node_named(r, "the budget stopped it");
+		REQUIRE( scope < ns.size() );
+		REQUIRE( err < ns.size() );
+		REQUIRE( gave_up < ns.size() );
+		CHECK( ns[err].parent == static_cast<int32_t>(scope) );
+		CHECK( ns[gave_up].tag == code::solver_error );
+	}
 	TEST_CASE("a hidden pause leaves another error of the step printed") {
 		report r;
 		r.error(code::invalid_argument, "the update failed");
@@ -107,5 +168,70 @@ TEST_SUITE("tau_diagnostics") {
 		std::stringstream again;
 		outer.reprint(again);
 		CHECK( again.str().find("the candidate failed") != std::string::npos );
+	}
+	TEST_CASE("a repeated error is not hidden by a warning with its text") {
+		// a later part that gave up in the same words as the first one: its
+		// demoted candidate comes before the error of the failure
+		report r;
+		report cand;
+		cand.error(code::unsat, "the part could not be decided");
+		append_rejected_candidate(r, "the candidate lost", "c",
+			std::move(cand));
+		r.error(code::unsat, "the part could not be decided");
+		hide_repeated_messages(r);
+		size_t warn = node_named(r, "the part could not be decided");
+		REQUIRE( warn < r.nodes().size() );
+		CHECK( is_warning(r.nodes()[warn].tag) );
+		size_t err = warn + 1;
+		while (err < r.nodes().size() && !is_error(r.nodes()[err].tag))
+			++err;
+		REQUIRE( err < r.nodes().size() );
+		CHECK_FALSE( r.nodes()[err].printed );
+		CHECK_FALSE( r.nodes()[warn].printed );
+	}
+	TEST_CASE("a message repeated at the same severity is still hidden once") {
+		report r;
+		r.error(code::unsat, "the same error");
+		r.error(code::unsat, "the same error");
+		r.warning("the same warning");
+		r.warning("the same warning");
+		hide_repeated_messages(r);
+		size_t shown = 0, hidden = 0;
+		for (const auto& n : r.nodes()) {
+			if (!is_error(n.tag) && !is_warning(n.tag)) continue;
+			(n.printed ? hidden : shown)++;
+		}
+		CHECK( shown == 2 );
+		CHECK( hidden == 2 );
+	}
+	// compile, after `run` refused a formula whose every strategy failed
+	// ltl-verify-strategy, asks the decision, which refuses it too: the
+	// refusal, its own error and so the last, is passed on, never UNKNOWN.
+	TEST_CASE("a decision that refused closes as a refusal") {
+		result<bool> r;
+		r.report().error(code::solver_error, "a step gave up");
+		r.report().error(code::unsupported_operation,
+			"the formula is refused");
+		result<bool> c = close_without_verdict(r, "compile: ");
+		REQUIRE_FALSE( c.has_value() );
+		const std::string refused = "compile: "
+			+ std::string(tau_lang::messages::no_verdict_refused);
+		size_t at = node_named(c.report(), refused);
+		REQUIRE( at < c.report().nodes().size() );
+		CHECK( c.report().nodes()[at].tag == code::unsupported_operation );
+	}
+	// A refusal of a step before the decision's own error is not the
+	// decision's answer: the decision's own error is passed on alone.
+	TEST_CASE("a decision undecided after a refused step passes on its error") {
+		result<bool> r;
+		r.report().error(code::unsupported_operation, "a step is refused");
+		r.report().error(code::solver_error, "the decision gave up");
+		const size_t before = r.report().nodes().size();
+		result<bool> c = close_without_verdict(r, "compile: ");
+		REQUIRE_FALSE( c.has_value() );
+		CHECK( c.report().nodes().size() == before );
+		size_t at = node_named(c.report(), "the decision gave up");
+		REQUIRE( at < c.report().nodes().size() );
+		CHECK( c.report().nodes()[at].tag == code::solver_error );
 	}
 }

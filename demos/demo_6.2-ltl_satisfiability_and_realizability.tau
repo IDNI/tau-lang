@@ -4,8 +4,8 @@
 ## Formulas using until/release/weak_until/since/trigger or nested liveness
 ## (G (F ...)) are decided by calling ltlsynt (from Spot), which tau looks for
 ## in spot-bin (TAU_SPOT_BIN), then in the Spot folder of a Tau package, then
-## on the PATH. Without one those commands end with a configuration error and
-## give no verdict.
+## on the PATH. Without one those commands end with a configuration error that
+## names it and give no verdict.
 
 # A temporal formula describes a reactive system: at each time point the
 # environment picks the input streams i1, i2, ..., and the system answers
@@ -55,7 +55,7 @@ realizable G ((o1[t] = 1) <-> (i1[t] = 1))
 
 # Response with delay: what came in at t-1 constrains the output at t:
 
-realizable G ((i1[t-1] = 1) -> (o1[t] = 1))
+realizable G ([t > 0] -> ((i1[t-1] = 1) -> (o1[t] = 1)))
 
 # An impossibility: always 1 and eventually 0 cannot both hold:
 
@@ -80,13 +80,12 @@ realizable F (G ((o1[t] = 1)))
 
 realizable G (F (ex x o3[t]:bv[8] = x))
 
-# A quantifier over streams with a temporal operator under it has no
-# proposition in the skeleton, so this one is UNKNOWN: realizable gives no
-# verdict and an error says why, "the LTL skeleton has no proposition for a
-# data quantifier `all` over streams under a temporal operator; realizability
-# could not be decided" (see Known LTL limitations in the README):
+# A quantifier with a temporal operator under it binds one value for its
+# whole scope. `ex y F` is `F ex y`, and over a bitvector `all x F` is the
+# conjunction of its instances, one per value: o3 takes every value of two
+# bits again and again, which is realizable:
 
-realizable G (all x ex y F ((o3[t]:bv[8] = x:bv[8]) && (o4[t]:bv[8] = y:bv[8])))
+realizable G (all x ex y F ((o3[t]:bv[2] = x:bv[2]) && (o4[t]:bv[2] = y:bv[2])))
 
 # The ltl command shows the whole decision pipeline for one formula: the
 # data atoms it abstracts, the propositional LTL skeleton handed to
@@ -135,7 +134,7 @@ set ltl-semantics infinite
 # had for the rest of the session, and i1, o1 and o2 above are of type tau:
 
 set time-limit 2
-realizable ((i10[t]:bv[16] = (o11[t-1]:bv[16] + o10[t]:bv[16])) && (o11[t]:bv[16] != i10[t]:bv[16])) U ((i10[t]:bv[16] = o11[t-1]:bv[16]) || ((o11[t]:bv[16] * o10[t]:bv[16]) < (o10[t]:bv[16] + o10[t]:bv[16])))
+realizable ((i10[t+1]:bv[16] = (o11[t]:bv[16] + o10[t+1]:bv[16])) && (o11[t+1]:bv[16] != i10[t+1]:bv[16])) U ((i10[t+1]:bv[16] = o11[t]:bv[16]) || ((o11[t+1]:bv[16] * o10[t+1]:bv[16]) < (o10[t+1]:bv[16] + o10[t+1]:bv[16])))
 realizable G (F (o1[t] = 1))
 set time-limit 0
 

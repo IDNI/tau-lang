@@ -12,6 +12,8 @@
 
 #include <sstream>
 
+#include "heuristics/simplify_using_equality.h"
+
 using tau_api = api<node_t>;
 
 namespace {
@@ -90,15 +92,17 @@ bool names_candidate(const report& rep, std::string_view msg) {
 	return false;
 }
 
-#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF)
-// Two formulas normalization leaves undecided: a tau block that reads a
-// constant together with a stream, nonempty for one value of the constant
-// only, whose condition no decision computes yet.
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF) \
+	&& defined(TAU_PACK_HAS_BA_QLT)
+// Two formulas normalization leaves undecided: a tau block that reads a qlt
+// constant and an sbf constant at every step under a path quantifier, whose
+// condition no decision computes (the path E picks is not held to one value
+// of the sbf constant, and no other route holds a qlt constant rigid).
 const std::string undecided_a =
-	"({ always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)";
+	"({ E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)";
 const std::string undecided_b =
-	"({ always (i2[t]:sbf & <:e>:sbf = 0) }:tau != 0)";
-#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF
+	"({ E(G(i2[t]:qlt > <:e>:qlt && i4[t]:sbf & <:f>:sbf = 0)) }:tau != 0)";
+#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF && TAU_PACK_HAS_BA_QLT
 
 #ifdef TAU_PACK_HAS_BA_QLT
 // Rationals between two named points, which sat reads as some value of each
@@ -130,7 +134,8 @@ TEST_SUITE("a rational between two named points is decided") {
 }
 #endif // TAU_PACK_HAS_BA_QLT
 
-#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF)
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF) \
+	&& defined(TAU_PACK_HAS_BA_QLT)
 TEST_SUITE("an undecided formula gives no verdict (issue #141)") {
 
 	TEST_CASE("sat, unsat and valid report UNKNOWN") {
@@ -228,7 +233,12 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 		auto t = tau_api::unsat_core(term.value(), false);
 		CHECK(!t.has_value());
 		CHECK(report_has_code(t.report(), code::invalid_argument));
-		CHECK(report_str(t).find("Invalid formula") != std::string::npos);
+		// `x & y` takes the default type tau, whose terms are refused by
+		// name; an untyped term is no formula either
+		const std::string text = report_str(t);
+		CHECK((text.find("Invalid formula") != std::string::npos
+			|| text.find(tau_lang::messages::tau_term_is_no_specification)
+				!= std::string::npos));
 	}
 
 	// A bare formula, not a spec root, is its own main formula; with
@@ -284,7 +294,9 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 	}
 
 	// No verdict for the whole spec is an error, not an empty core: the
-	// error of the decision, passed on with no line of the core's own.
+	// error of the decision, passed on with no line of the core's own. The
+	// decision names why it has none: the block under the path quantifier
+	// reads the constants, and the path E picks is not held to one value.
 	TEST_CASE("an undecided spec has no core") {
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
@@ -294,13 +306,13 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 			CHECK(report_has_code(core.report(), code::solver_error));
 			const std::string text = report_str(core);
 			CAPTURE(text);
-			CHECK(text.find("normalization could not decide")
-				!= std::string::npos);
+			CHECK(text.find("a path quantifier reads it, and the path it "
+				"picks is not held to one value") != std::string::npos);
 			CHECK(text.find("has no core") == std::string::npos);
 		}
 	}
 }
-#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF
+#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF && TAU_PACK_HAS_BA_QLT
 
 TEST_SUITE("functional quantifiers are evaluated (issue #141)") {
 
@@ -417,10 +429,10 @@ TEST_SUITE("qlt order chains are decided (issue #141)") {
 }
 #endif // TAU_PACK_HAS_BA_QLT
 
-// A tau constant whose recurrence relations need more rewrite rounds than
-// allowed makes the canonical reduction of a term holding it fail. The failure
-// reaches the caller of the reduction and of the solver entry points built on
-// it, as an error; it is not a null tree.
+// A tau constant whose recurrence relations are not well founded makes the
+// canonical reduction of a term holding it fail. The failure reaches the
+// caller of the reduction and of the solver entry points built on it, as an
+// error; it is not a null tree.
 TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 
 	// The constant is built with the construction hooks off, which would
@@ -436,20 +448,14 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 			~pending_guard() { take_pending_report(); }
 		} pending;
 		size_t type = get_ba_type_id<node_t>(tau_type<node_t>());
-		// A member, so it restores the rounds also when the REQUIRE of the
-		// constructor ends it, where the destructor of this object never
-		// runs.
-		struct rounds_guard {
-			size_t saved = max_rewrite_rounds;
-			~rounds_guard() { max_rewrite_rounds = saved; }
-		} rounds;
 		use_hooks_guard<node_t> hooks_off{false};
 		tref constant_bf = nullptr;
 		tref bf = nullptr;
 		failing_constant() {
-			max_rewrite_rounds = 1;
-			auto spec = get_nso_rr("f(x) := g(x). g(x) := h(x). "
-				"h(x) := x & x'. f(1) = 0.");
+			// f[n] and g[n] depend on each other at the same index
+			auto spec = get_nso_rr("f[n](x) := g[n](x). "
+				"g[n](x) := f[n](x). f[0](x) := x & x'. "
+				"g[0](x) := x & x'. f(1) = 0.");
 			REQUIRE(spec.has_value());
 			node_t::constant c = tau_ba<TAU_PACK_BASE_BAS>(
 				spec.value().rec_relations, spec.value().main);
@@ -464,7 +470,7 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		failing_constant k;
 		auto r = bf_reduce_canonical<node_t>()(k.bf);
 		CHECK(!r.has_value());
-		CHECK(report_has_code(r.report(), code::runtime_error));
+		CHECK(report_has_code(r.report(), code::type_error));
 	}
 
 	TEST_CASE("find_solution and var_free_holds report the failure") {
@@ -472,10 +478,10 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		tref eq = tree<node_t>::build_bf_eq_0(k.bf);
 		auto s = find_solution<node_t>(eq);
 		CHECK(!s.has_value());
-		CHECK(report_has_code(s.report(), code::runtime_error));
+		CHECK(report_has_code(s.report(), code::type_error));
 		auto h = var_free_holds<node_t>(eq);
 		CHECK(!h.has_value());
-		CHECK(report_has_code(h.report(), code::runtime_error));
+		CHECK(report_has_code(h.report(), code::type_error));
 	}
 
 	// An undecided constant is neither zero nor one: the atoms the
@@ -490,6 +496,39 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		tref neq = tau::build_bf_neq_0(k.constant_bf);
 		CHECK(!tau::get(neq).equals_T());
 		CHECK(!tau::get(neq).equals_F());
+	}
+
+	// Each disjunct of a disjunction opens a scope of its own. A disjunct
+	// that fails to simplify stops the pushes, and the disjuncts after it
+	// must not pop what was never pushed: the failure is the only error.
+	TEST_CASE("a failed disjunct leaves no scope stack error") {
+		using tau = tree<node_t>;
+		failing_constant k;
+		tref bad = tau::build_bf_eq_0(k.bf);
+		tref x0 = get_nso_rr("x = 0.").value().main->get();
+		tref y0 = get_nso_rr("y = 0.").value().main->get();
+		for (tref fm : { tau::build_wff_or(bad, tau::build_wff_or(x0, y0)),
+				tau::build_wff_or(tau::build_wff_or(x0, bad), y0),
+				tau::build_wff_or(tau::build_wff_or(x0, y0), bad) }) {
+			auto r = simplify_using_equality<node_t>(fm);
+			CHECK(!r.has_value());
+			CHECK(report_has_code(r.report(), code::runtime_error));
+			CHECK(!report_has_code(r.report(), code::internal_error));
+		}
+	}
+
+	// control: the same disjunction without the failing atom is simplified
+	TEST_CASE("a disjunction without a failing atom is still simplified") {
+		using tau = tree<node_t>;
+		tref x0 = get_nso_rr("x = 0.").value().main->get();
+		tref y0 = get_nso_rr("y = 0.").value().main->get();
+		tref z0 = get_nso_rr("z = 0.").value().main->get();
+		auto r = simplify_using_equality<node_t>(
+			tau::build_wff_or(x0, tau::build_wff_or(y0, z0)));
+		REQUIRE(r.has_value());
+		CHECK(!report_has_code(r.report(), code::internal_error));
+		CHECK(are_nso_equivalent<node_t>(r.value(),
+			tau::build_wff_or(x0, tau::build_wff_or(y0, z0))).value());
 	}
 
 	// The construction of a typed constant folds only a literal zero or one.
@@ -615,9 +654,9 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			&& !bounded_children_available()))
 	{
 		option_text_guard budget("bv-solve-timeout", "3");
-		auto i = tau_api::get_interpreter("always (((o82[t]:bv[32] "
+		auto i = tau_api::get_interpreter("always ([t > 0] -> (((o82[t]:bv[32] "
 			"* o82[t]:bv[32]) <= o81[t-1]:bv[32]) && ((o81[t]:bv[32] "
-			"+ o82[t]:bv[32]) < (o81[t-1]:bv[32] + o82[t-1]:bv[32]))).");
+			"+ o82[t]:bv[32]) < (o81[t-1]:bv[32] + o82[t-1]:bv[32])))).");
 		CHECK(!i.has_value());
 		const std::string errors = error_codes(i.report());
 		CAPTURE(errors);
@@ -660,20 +699,19 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// control: a refuted specification is unsat, and unsat alone
 	TEST_CASE("a refuted specification is unsat") {
 		auto i = tau_api::get_interpreter(
-			"o31[t]:sbf != o31[t-1]:sbf && o31[t]:sbf = i31[t]:sbf.");
+			"([t > 0] -> o31[t]:sbf != o31[t-1]:sbf) && o31[t]:sbf = i31[t]:sbf.");
 		CHECK(!i.has_value());
 		CHECK(report_fails_only_with(i.report(), code::unsat));
 	}
 
 	// A refutation nested in a failure that did not decide it refutes
 	// nothing: a check that said "No solution found" with code unsat, and
-	// then that the constant size budget stopped it, gave up.
+	// then that a solver error stopped it, gave up.
 	TEST_CASE("a give-up holding a nested refutation is not refuted") {
 		report gave_up;
 		gave_up.error(code::unsat, tau_lang::messages::no_solution_found,
 			{});
-		gave_up.error(code::solver_error,
-			tau_lang::messages::generated_constant_too_large, {});
+		gave_up.error(code::solver_error, "the solver stopped", {});
 		CHECK(!report_refutes(gave_up));
 		report refuted;
 		refuted.error(code::unsat, tau_lang::messages::no_solution_found,
@@ -682,17 +720,109 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	}
 
 	// The value of an uninterpreted constant is chosen before the run
-	// (choose_constant_values). This condition keeps it from 0, 1 and {a}
-	// in a type whose values have no order to choose the least of, so the
-	// choice refuses the run. That refusal is no refutation: the run has
-	// no verdict, and its only error is the give-up.
-	TEST_CASE("a refused choice of a constant is not refuted") {
+	// (choose_constant_values). This condition keeps it from 0 and from
+	// seven atoms; the run was refused for it (UNKNOWN, solver_error),
+	// though a value meets it. It now takes the least value in the
+	// canonical order of sbf values over a .. g: the union of the rows of
+	// their truth table that leaves out the most significant rows, here
+	// the last row alone, a' b' c' d' e' f' g', which is neither 0 nor an
+	// atom. There is no cap on the atoms the least value is looked for
+	// over.
+	TEST_CASE("a constant that reads many atoms takes its least value") {
 		auto i = tau_api::get_interpreter("always (o71[t]:sbf = <:c71> "
-			"&& <:c71> != 0 && <:c71> != 1 && <:c71> != {a}:sbf).");
-		CHECK(!i.has_value());
-		CHECK(error_codes(i.report()) == codes({ code::solver_error }));
+			"&& <:c71> != 0 && <:c71> != {a}:sbf && <:c71> != {b}:sbf "
+			"&& <:c71> != {c}:sbf && <:c71> != {d}:sbf "
+			"&& <:c71> != {e}:sbf && <:c71> != {f}:sbf "
+			"&& <:c71> != {g}:sbf).");
+		CHECK(i.has_value());
+		tref cond = spec_main("<:c71>:sbf != 0 && <:c71>:sbf != {a}:sbf "
+			"&& <:c71>:sbf != {b}:sbf && <:c71>:sbf != {c}:sbf "
+			"&& <:c71>:sbf != {d}:sbf && <:c71>:sbf != {e}:sbf "
+			"&& <:c71>:sbf != {f}:sbf && <:c71>:sbf != {g}:sbf.");
+		REQUIRE(cond != nullptr);
+		auto chosen = choose_constant_values<node_t>(cond, trefs{});
+		REQUIRE(chosen.has_value());
+		REQUIRE(chosen.value().size() == 1);
+		const std::string v = tau_api::to_str(
+			chosen.value()[0].second->get());
+		CAPTURE(v);
+		CHECK(v.find("a' b' c' d' e' f' g'") != std::string::npos);
+	}
+
+	// A condition on a constant that no value meets, though it is not
+	// written F (no normalizer ran on it): the choice decided that no
+	// values meet it, a refutation, so its error has code unsat. It was
+	// refused with code solver_error, as if the choice had given up.
+	TEST_CASE("a condition no value of a constant meets refutes the "
+		"choice")
+	{
+		tref some = spec_main("<:c72>:sbf & {a}:sbf != 0.");
+		tref none = spec_main("<:c72>:sbf = 0.");
+		REQUIRE(some != nullptr);
+		REQUIRE(none != nullptr);
+		tref cond = tree<node_t>::build_wff_and(some, none);
+		REQUIRE(!tree<node_t>::get(cond).equals_F());
+		auto chosen = choose_constant_values<node_t>(cond, trefs{});
+		CHECK(!chosen.has_value());
+		CHECK(error_codes(chosen.report()) == codes({ code::unsat }));
+		CHECK(report_refutes(chosen.report()));
 	}
 #endif // TAU_PACK_HAS_BA_SBF
+
+#ifdef TAU_PACK_HAS_BA_QLT
+	// A qlt constant takes the simplest point of the cells the endpoints of
+	// its condition cut Q into. Above 1 and other than 2 that is 3.
+	TEST_CASE("a qlt constant takes the simplest point its condition "
+		"allows")
+	{
+		tref cond = spec_main("<:c74>:qlt > {1}:qlt "
+			"&& <:c74>:qlt != {2}:qlt.");
+		REQUIRE(cond != nullptr);
+		auto chosen = choose_constant_values<node_t>(cond, trefs{});
+		REQUIRE(chosen.has_value());
+		REQUIRE(chosen.value().size() == 1);
+		tref v = chosen.value()[0].second->get();
+		const size_t q = tau::get(v).get_ba_type();
+		const qlt_rational three(3, 1);
+		tref want = tau::get(tau::bf, tau::get_ba_constant(
+			typename node_t::constant(qlt{ { { { three, qlt_bound::CLOSED },
+				{ three, qlt_bound::CLOSED } } } }), q));
+		CHECK(pack_dense_order_compare<node_t>(q, v, want) == 0);
+	}
+
+	// Type inference turns every named point into the constant symbol it
+	// is, so the cells of a condition are always listed. An endpoint left
+	// named breaks that, and is an internal error: it was refused with code
+	// solver_error and the words "UNKNOWN: ... could not be listed", as if
+	// the choice had given up on a supported question.
+	TEST_CASE("an unlisted dense order is an internal error, not UNKNOWN") {
+		tref cond = spec_main("<:c73>:qlt > {1}:qlt "
+			"&& <:c73>:qlt != {2}:qlt.");
+		REQUIRE(cond != nullptr);
+		// {2} becomes the named point {a}, behind inference's back
+		const qlt_rational two(2, 1), a = qlt_rational::make_sym("a");
+		const qlt at_two{ { { { two, qlt_bound::CLOSED },
+			{ two, qlt_bound::CLOSED } } } };
+		subtree_map<node_t, tref> named;
+		for (tref k : tau::get(cond).select_all(
+			is<node_t, tau::ba_constant>))
+		{
+			auto v = tau::get(k).get_ba_constant();
+			if (std::holds_alternative<qlt>(v) && std::get<qlt>(v) == at_two)
+				named.emplace(k, tau::get_ba_constant(
+					typename node_t::constant(qlt{ { { { a,
+						qlt_bound::CLOSED }, { a, qlt_bound::CLOSED } } } }),
+					tau::get(k).get_ba_type()));
+		}
+		REQUIRE(named.size() == 1);
+		cond = rewriter::replace<node_t>(cond, named);
+		auto chosen = choose_constant_values<node_t>(cond, trefs{});
+		CHECK(!chosen.has_value());
+		CHECK(!report_has_code(chosen.report(), code::solver_error));
+		CHECK(error_codes(chosen.report())
+			== codes({ code::internal_error }));
+	}
+#endif // TAU_PACK_HAS_BA_QLT
 
 #ifdef TAU_PACK_HAS_BA_BV
 	// The system owns the tester of a past operator whose operand reads the
@@ -756,11 +886,11 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			&& !bounded_children_available()))
 	{
 		option_text_guard budget("bv-solve-timeout", "3");
-		const std::string undecided = "(always (((o102[t]:bv[32] "
-			"* o102[t]:bv[32]) <= o101[t-1]:bv[32]) && ((o101[t]:bv[32] "
-			"+ o102[t]:bv[32]) < (o101[t-1]:bv[32] + o102[t-1]:bv[32]))))";
-		const std::string refuted = "(always (o103[t]:bv[8] = {0}:bv[8] "
-			"&& o103[t]:bv[8] != o103[t-1]:bv[8]))";
+		const std::string undecided = "(always (((o102[t+1]:bv[32] "
+			"* o102[t+1]:bv[32]) <= o101[t]:bv[32]) && ((o101[t+1]:bv[32] "
+			"+ o102[t+1]:bv[32]) < (o101[t]:bv[32] + o102[t]:bv[32]))))";
+		const std::string refuted = "(always (o103[t+1]:bv[8] = {0}:bv[8] "
+			"&& o103[t+1]:bv[8] != o103[t]:bv[8]))";
 		for (const std::string& spec : { undecided + " || " + refuted,
 			refuted + " || " + undecided })
 		{
@@ -784,10 +914,10 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	{
 		option_text_guard budget("bv-solve-timeout", "3");
 		auto part = [](const std::string& a, const std::string& b) {
-			return "always (((" + b + "[t]:bv[32] * " + b + "[t]:bv[32]) "
+			return "always ([t > 0] -> (((" + b + "[t]:bv[32] * " + b + "[t]:bv[32]) "
 				"<= " + a + "[t-1]:bv[32]) && ((" + a + "[t]:bv[32] + "
 				+ b + "[t]:bv[32]) < (" + a + "[t-1]:bv[32] + " + b
-				+ "[t-1]:bv[32])))";
+				+ "[t-1]:bv[32]))))";
 		};
 		auto i = tau_api::get_interpreter(part("o111", "o112") + " && "
 			+ part("o114", "o115") + ".");

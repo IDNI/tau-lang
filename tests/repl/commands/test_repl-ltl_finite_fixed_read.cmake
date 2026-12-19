@@ -18,12 +18,17 @@ include(tau_repl_pack)
 set(_finite_read_fail
 	"${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
 
-# finite_read_test(<name> <cmd> <verdict> [infinite]): the verdict of the
-# one command, over finite traces unless the last argument is "infinite".
+# finite_read_test(<name> <cmd> <verdict> [infinite|held]): the verdict of
+# the one command, over finite traces unless the last argument is
+# "infinite"; "held" reads every fixed step through its held copy, a
+# bitvector inside since or trigger too (ltl-fixed-step-split-max-bits 0).
 function(finite_read_test name cmd verdict)
 	set(_env ENV TAU_LTL_SEMANTICS=finite)
 	if(ARGN STREQUAL "infinite")
 		set(_env ENV TAU_LTL_SEMANTICS=infinite)
+	elseif(ARGN STREQUAL "held")
+		set(_env ENV TAU_LTL_SEMANTICS=finite
+			TAU_LTL_FIXED_STEP_SPLIT_MAX_BITS=0)
 	endif()
 	add_repl_test(ltl_finite_fixed_read-${name} "${cmd}"
 		"%1: ${verdict}[\r\n]" NO_TRACE ${_env}
@@ -107,19 +112,132 @@ finite_read_test(input_predicted_infinite
 	"realizable F([t=0] && o1[t]:bv[1] = i1[1]:bv[1])" F infinite)
 
 # Inside since or trigger over finite traces, a comparison of step t with a
-# later fixed step of a type that is not split into its values is refused,
-# and the message names the comparison as written; for a bitvector too wide
-# to split it names the option of the split. Over infinite traces the
-# clause is delayed and decided.
-add_repl_test(ltl_finite_fixed_read-since_with_later_fixed_step_refused
-	"realizable G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))"
-	"a comparison of step t with a later fixed step inside since or trigger is not supported over finite traces \\(value=o1\\[t\\]:sbf = i1\\[1\\]:sbf\\)"
-	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
-	FAIL_REGEX "ltl-fixed-step-split-max-bits|forward reference|%[0-9]+: [TF]" REQUIRES ltlsynt)
-add_repl_test(ltl_finite_fixed_read-since_with_wide_fixed_step_names_the_split
+# later fixed step of a type that is not split into its values reads its
+# held copy, and before the fixed step the value ahead. It was refused, and
+# the bitvector named the option of the split.
+finite_read_test(since_with_later_fixed_step
+	"realizable G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))" T)
+add_repl_test(ltl_finite_fixed_read-since_with_wide_fixed_step
 	"realizable G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[1] = 1))"
-	"not supported over finite traces; a bitvector of at most ltl-fixed-step-split-max-bits bits is split into its values"
+	"%1: T[\r\n]"
 	NO_TRACE ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXED_STEP_SPLIT_MAX_BITS=1
-	FAIL_REGEX "forward reference|%[0-9]+: [TF]" REQUIRES ltlsynt bv)
+	FAIL_REGEX "${_finite_read_fail}" REQUIRES ltlsynt bv)
+finite_read_test(since_with_too_wide_fixed_step
+	"realizable G((o1[t]:bv[17] = i1[1]:bv[17]) S (o2[t]:bv[1] = 1))" T)
+
+# The value ahead past the end of the trace makes the comparison false, as
+# outside since or trigger. At step 1 the since below needs its left
+# operand, o1[1] = o2[2], which reads step 2: false on a trace that ends at
+# step 1, true where step 2 exists. Each case is decided through the held
+# copy and through the split into values, which agree; the sbf ones have
+# only the held copy. The tester of the since reads the step ahead, so it
+# reads where the trace ends itself.
+set(_s1 "G([t=1] -> (o3[t]:bv[1] = 0 && ((o1[t]:bv[1] = o2[2]:bv[1]) S (o3[t]:bv[1] = 1))))")
+foreach(_route split held)
+	set(_how "")
+	if(_route STREQUAL "held")
+		set(_how held)
+	endif()
+	finite_read_test(since_reads_past_end_${_route}
+		"sat G([t<=1]) && F([t=1]) && ${_s1}" F ${_how})
+	finite_read_test(since_reads_inside_trace_${_route}
+		"sat G([t<=2]) && F([t=2]) && ${_s1}" T ${_how})
+endforeach()
+set(_s1sbf "G([t=1] -> (o3[t]:sbf = 0 && ((o1[t]:sbf = o2[2]:sbf) S (o3[t]:sbf = 1))))")
+finite_read_test(since_reads_past_end_sbf
+	"sat G([t<=1]) && F([t=1]) && ${_s1sbf}" F)
+finite_read_test(since_reads_inside_trace_sbf
+	"sat G([t<=2]) && F([t=2]) && ${_s1sbf}" T)
+
+# The same read through the tester of the since: at step 2 the left
+# operand holds by its time constraint, so the since holds when it held at
+# step 1, where its left operand reads o2[3]. That value is the tester's,
+# which is not relativised to the trace: the trace that ends at step 2 has
+# no step 3, so the since fails there.
+set(_s2 "G([t=1] -> o3[t]:bv[1] = 0) && G([t=2] -> (o3[t]:bv[1] = 0 && ((o1[t]:bv[1] = o2[3]:bv[1] || [t = 2]) S (o3[t]:bv[1] = 1))))")
+foreach(_route split held)
+	set(_how "")
+	if(_route STREQUAL "held")
+		set(_how held)
+	endif()
+	finite_read_test(since_tester_reads_past_end_${_route}
+		"sat G([t<=2]) && F([t=2]) && ${_s2}" F ${_how})
+	finite_read_test(since_tester_reads_inside_trace_${_route}
+		"sat G([t<=3]) && F([t=3]) && ${_s2}" T ${_how})
+	finite_read_test(since_tester_reads_unequal_${_route}
+		"sat G([t<=3]) && F([t=3]) && ${_s2} && G(o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1)" F ${_how})
+endforeach()
+string(REPLACE "bv[1]" "sbf" _s2sbf "${_s2}")
+finite_read_test(since_tester_reads_past_end_sbf
+	"sat G([t<=2]) && F([t=2]) && ${_s2sbf}" F)
+finite_read_test(since_tester_reads_inside_trace_sbf
+	"sat G([t<=3]) && F([t=3]) && ${_s2sbf}" T)
+
+# The same under trigger, which at step 1 needs its left operand where its
+# right one fails at step 0; negated, a value past the end makes the
+# trigger false and its negation true.
+set(_t0 "G([t=0] -> o3[t]:bv[1] = 0)")
+set(_t1 "(o1[t]:bv[1] = o2[2]:bv[1]) T (o3[t]:bv[1] = 1)")
+foreach(_route split held)
+	set(_how "")
+	if(_route STREQUAL "held")
+		set(_how held)
+	endif()
+	finite_read_test(trigger_reads_past_end_${_route}
+		"sat G([t<=1]) && F([t=1]) && ${_t0} && G([t=1] -> (o3[t]:bv[1] = 1 && (${_t1})))" F ${_how})
+	finite_read_test(trigger_reads_inside_trace_${_route}
+		"sat G([t<=2]) && F([t=2]) && ${_t0} && G([t=1] -> (o3[t]:bv[1] = 1 && (${_t1})))" T ${_how})
+	finite_read_test(negated_trigger_reads_past_end_${_route}
+		"sat G([t<=1]) && F([t=1]) && ${_t0} && G([t=1] -> (o3[t]:bv[1] = 1 && !(${_t1})))" T ${_how})
+	finite_read_test(negated_trigger_reads_inside_trace_${_route}
+		"sat G([t<=2]) && F([t=2]) && ${_t0} && G(o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0) && G([t=1] -> (o3[t]:bv[1] = 1 && !(${_t1})))" F ${_how})
+endforeach()
+
+# An input ahead: at step 1 the system would have to know i1[2], which the
+# environment gives at step 2, so the first is unrealizable; the tester
+# that reads it ahead is hidden from the system, so the loss is a proof.
+# The second needs the input at its own step, through the held copy.
+foreach(_route split held)
+	set(_how "")
+	if(_route STREQUAL "held")
+		set(_how held)
+	endif()
+	finite_read_test(since_predicts_input_${_route}
+		"realizable G([t<=2]) && F([t=2]) && G([t=1] -> (o3[t]:bv[1] = 0 && ((o1[t]:bv[1] = i1[2]:bv[1]) S (o3[t]:bv[1] = 1))))" F ${_how})
+	finite_read_test(since_copies_input_${_route}
+		"realizable G([t<=2]) && F([t=2]) && G([t=2] -> (o3[t]:bv[1] = 0 && ((o1[t]:bv[1] = i1[2]:bv[1]) S (o3[t]:bv[1] = 1))))" T ${_how})
+	finite_read_test(since_negated_input_ahead_${_route}
+		"realizable G([t<=2]) && F([t=2]) && G([t=1] -> (o3[t]:bv[1] = 0 && !((o1[t]:bv[1] = i1[2]:bv[1]) S (o3[t]:bv[1] = 1))))" T ${_how})
+endforeach()
+finite_read_test(since_predicts_input_sbf
+	"realizable G([t<=2]) && F([t=2]) && G([t=1] -> (o3[t]:sbf = 0 && ((o1[t]:sbf = i1[2]:sbf) S (o3[t]:sbf = 1))))" F)
 finite_read_test(since_with_later_fixed_step_infinite
 	"realizable G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))" T infinite)
+
+# A fixed read that can lie past the end, under no temporal operator, is
+# guarded by a read of a hidden stream at the same step. When the scope
+# check refuses the formula, it names the comparison as written and never
+# the hidden stream, which the user cannot write. Either answer, the
+# refusal naming the comparison or the verdict, is right here. A debug
+# build prints the parse tree of the command, where the guard stands as
+# `var_name { "o__ltl_alive" }`: the name followed by a quote is that dump,
+# never a message.
+set(_alive_name_fail
+	"o__ltl_alive[^\"]|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+add_repl_test(ltl_finite_fixed_read-scope_refusal_names_fixed_read
+	"sat (F o1[t]:bv[1] = 1) || o2[3]:bv[1] = 1"
+	"value=o2\\[3\\]:bv\\[1\\] = 1\\)|%1: T"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_alive_name_fail}|%1: F" REQUIRES ltlsynt bv)
+add_repl_test(ltl_finite_fixed_read-scope_refusal_names_starred_read
+	"valid !((G o1[t]:bv[1] = 0) && (o1[3*]:bv[1] = 1))"
+	"value=o1\\[3|%1: [TF]"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_alive_name_fail}" REQUIRES ltlsynt bv)
+# control: a read at step 0 is in every trace and takes no guard; the
+# refusal names it as before
+add_repl_test(ltl_finite_fixed_read-scope_refusal_names_unguarded_read
+	"sat (F o1[t]:bv[1] = 1) || o2[0]:bv[1] = 1"
+	"value=o2\\[0\\]:bv\\[1\\] = 1\\)|%1: T"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_alive_name_fail}|%1: F" REQUIRES ltlsynt bv)

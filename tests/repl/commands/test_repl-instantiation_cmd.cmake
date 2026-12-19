@@ -66,3 +66,36 @@ add_repl_test(instantiation_cmd_groups_non_variable
 # a duplicate variable inside one group is an error
 add_repl_test(instantiation_cmd_multi_dup
 	"i x | y [x / 1, x / 0]" "[Dd]uplicate" NO_FAIL_REGEX)
+
+# A call stored in the history is an input of inst as it is of subst: it was
+# refused with `Argument has a wrong type` and `Invalid argument`.
+set(_inst_call_fail "Invalid argument|Argument has a wrong type|Error")
+add_repl_test(instantiation_cmd-call_history_wff
+	"p(x) := x = 0. p(a). i %1 [a / b]" ": b = 0"
+	FAIL_REGEX "${_inst_call_fail}")
+add_repl_test(instantiation_cmd-call_history_bf
+	"f(x) := x'. f(a). i %1 [a / b]" ": b'"
+	FAIL_REGEX "${_inst_call_fail}")
+# the control: a term that is no call keeps its answer
+add_repl_test(instantiation_cmd-call_control_bf "f(x) := x'. a'. i %1 [a / b]"
+	": b'" FAIL_REGEX "${_inst_call_fail}")
+
+# The value takes the type of the variable it instantiates, also when it is
+# all that is left: 1 for a bv[2] variable is the top of bv[2], not of tau.
+add_repl_test(instantiation_cmd_whole_term_keeps_type
+	"i x:bv[2] [x / 1]. whatis %"
+	"BA type: :bv\\[2\\]"
+	FAIL_REGEX "BA type: :tau|Error")
+add_repl_test(instantiation_cmd_every_occurrence_keeps_type
+	"i x:bv[2] & x [x / 1]. whatis %"
+	"BA type: :bv\\[2\\]"
+	FAIL_REGEX "BA type: :tau|Error")
+add_repl_test(instantiation_cmd_whole_term_keeps_sbf
+	"i x:sbf [x / 0]. whatis %"
+	"BA type: :sbf"
+	FAIL_REGEX "BA type: :tau|Error")
+# the control: an annotated value keeps its own type
+add_repl_test(instantiation_cmd_whole_term_annotated_control
+	"i x:bv[2] [x / 1:bv[2]]. whatis %"
+	"BA type: :bv\\[2\\]"
+	FAIL_REGEX "BA type: :tau|Error")

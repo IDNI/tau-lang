@@ -6,8 +6,13 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <vector>
+
+#include "natural_bits.h"
 
 namespace idni::tau_lang {
 
@@ -142,9 +147,10 @@ result<size_t> bf_shl_shift_amount(const tree<node>& op) {
  * Such an amount is a literal or a closed amount, the amounts
  * bf_shl_shift_amount reads, including those it reads as 0 or as
  * `SIZE_MAX`. A shift by it does not depend on the width it runs at:
- * needed_width counts its growth, or, for an amount past `size_t`, the
- * width-cap error stops the pass. Any other amount (a variable, a term over
- * one, an untyped constant) has no known value.
+ * needed_width counts its growth, and a growth past the cap is moved down
+ * (bv_move_shift_levels) or stops the pass with the width-cap error. Any
+ * other amount (a variable, a term over one, an untyped constant) has no
+ * known value.
  *
  * @tparam node Tree node type.
  * @param op The `bf_shl` operator node (the child of its `bf` wrapper).
@@ -487,7 +493,7 @@ result<size_t> bf_cast_operand_width(const tree<node>& cast_op) {
  *    constant at construction time. Returning `false` here unconditionally
  *    would make every widened atom with a folded constant leaf --
  *    `i1*i2 <= {200}`, `x << {3}`, ... -- fail the guard on re-entry and
- *    re-widen without bound, up to the `bv_max_width` cap. Re-entry is
+ *    re-widen without bound, up to the widest-type cap (`bv_width_cap`). Re-entry is
  *    routine (normalize_non_temp runs inside is_tau_formula_sat, solve()
  *    and the fixpoint loops).
  *  - `bf_cast` -> saturated iff its own declared target is exactly `W`.
@@ -581,7 +587,7 @@ result<bool> is_side_saturated_at(tref side, size_t W, bool& saw_widening_cast) 
 		// type inference) counts as narrower: erring towards "already
 		// widened" keeps the pass terminating, which is the stronger
 		// safety property here -- escalation ends only at the
-		// bv_max_width cap.
+		// widest-type cap.
 		TAU_TRY(size_t operand_width, bf_cast_operand_width<node>(op));
 		if (operand_width < W) saw_widening_cast = true;
 		return r.with_value(true);
@@ -731,6 +737,208 @@ result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W) {
 	}
 }
 
+/**
+ * @internal
+ * @brief Read a literal shift amount as the number it is, of any size.
+ *
+ * The literals are those bv_literal_shift_amount reads, which stops at
+ * `size_t`.
+ *
+ * @tparam node Tree node type.
+ * @param amount The amount's value node (the child of its `bf` wrapper).
+ * @return The amount; nullopt when it is no literal. Returns no value when
+ * a typed bv amount's bitwidth cannot be looked up.
+ * @endinternal
+ */
+template <NodeType node>
+result<std::optional<natural_bits::natural>> bv_literal_shift_level(
+	const tree<node>& amount)
+{
+	using tau = tree<node>;
+	result<std::optional<natural_bits::natural>> r;
+
+	if (amount.is(tau::bf_f)) return r.with_value(natural_bits::natural{});
+	const size_t type = amount.get_ba_type();
+	if (type == 0 || !is_bv_type_family<node>(type))
+		return r.with_value(std::nullopt);
+	if (amount.is(tau::bf_t)) {
+		TAU_TRY(size_t w, get_bv_width<node>(type));
+		return r.with_value(natural_bits::all_ones(w));
+	}
+	if (!amount.is_ba_constant()) return r.with_value(std::nullopt);
+	const auto c = amount.get_ba_constant();
+	const bv* value = std::get_if<bv>(&c);
+	if (!value || !value->isBitVectorValue()) return r.with_value(std::nullopt);
+	return r.with_value(natural_bits::trimmed(value->getBitVectorValue(2)));
+}
+
+/// The new level of each shift amount the digit argument moves.
+using bv_moved_levels = std::map<natural_bits::natural, size_t,
+	natural_bits::order>;
+
+/**
+ * @internal
+ * @brief Rebuild the sums, products and parentheses of an atom side, with
+ * the amount of each shift among them that @p moved moves replaced by its
+ * new level, of the same type.
+ *
+ * @tparam node Tree node type.
+ * @param t A `bf` side of an atom, or a subterm of one.
+ * @param moved The moved levels (bv_move_shift_levels).
+ * @return The side. Returns no value when a width cannot be looked up.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> bv_moved_side(tref t, const bv_moved_levels& moved) {
+	using tau = tree<node>;
+	result<tref> r;
+
+	const tau& b = tau::get(t);
+	const tau& op = b[0];
+	if (op.is(tau::bf_add) || op.is(tau::bf_mul)
+		|| op.is(tau::bf_parenthesis))
+	{
+		trefs ch;
+		for (size_t i = 0; i < op.children_size(); ++i) {
+			TAU_TRY(tref c, bv_moved_side<node>(op.child(i), moved));
+			ch.push_back(c);
+		}
+		return r.with_value(tau::get(b.value, tau::get(op.value, ch)));
+	}
+	if (!op.is(tau::bf_shl)) return r.with_value(t);
+	TAU_TRY(std::optional<natural_bits::natural> k,
+		bv_literal_shift_level<node>(op[1][0]));
+	if (!k) return r.with_value(t);
+	const auto m = moved.find(*k);
+	if (m == moved.end()) return r.with_value(t);
+	// the new level is below the old one, so the amount's type holds it
+	const size_t type = op[1][0].get_ba_type();
+	TAU_TRY(size_t w, get_bv_width<node>(type));
+	typename node::constant amount = { normalize_bv(make_bitvector_value(w,
+		static_cast<uint64_t>(m->second))) };
+	return r.with_value(tau::get(b.value, tau::get(op.value, op.child(0),
+		tau::build_bf_ba_constant(amount, type))));
+}
+
+/**
+ * @internal
+ * @brief The atom with the amounts of its shifts by literal amounts moved
+ * down, when that keeps what it says: the digit argument, for an atom
+ * whose exact width is past the cap.
+ *
+ * An exact shift by a literal amount `k` is `k` bits wider than its
+ * operand, and `k` can be past every width. When every side has a
+ * bv_exact_value_bound, no side depends on the width it runs at: each is
+ * the natural number it denotes, which the widened atom compares exactly,
+ * or, for an equality with one bare side (widen_atom, step 4), modulo
+ * `2^base_w`.
+ *
+ * Each side is read as a sum of summands, through `+` and parentheses; a
+ * `0` is no summand. A product, through `*` and parentheses, of factors
+ * one of which is a shift `u << k` by a literal amount is at level `k`,
+ * with the coefficient `u` times the other factors; any other summand is
+ * at level 0. With `w` the bits of the widest coefficient, summand at
+ * level 0 and value of `bv[base_w]`, and `n` the most summands on a side,
+ * levels `G = w + n + 2` or more apart split each side into the digits of
+ * a mixed radix, compared from the top, so moving every such gap down to
+ * `G` keeps every comparison of the sides (natural_bits::moved_levels). A
+ * level that moves is `G` or more before and after the move, past
+ * `base_w`, so its summands are 0 modulo `2^base_w` both times.
+ *
+ * A shift by a moved level is never inside a coefficient or a summand at
+ * level 0: its bound would be past `G`. Only the shifts of the summands
+ * are rebuilt, with the hooks off, so that no fold runs at `base_w`: the
+ * pass rebuilds the moved atom at the width it then needs, where every
+ * fold is exact.
+ *
+ * @tparam node Tree node type.
+ * @param atom The atom (see widen_atom).
+ * @param nsides Its number of sides.
+ * @param base_w Its width.
+ * @return The moved atom; nullopt when no amount moves. Returns no value
+ * when a width cannot be looked up.
+ * @endinternal
+ */
+template <NodeType node>
+result<std::optional<tref>> bv_move_shift_levels(tref atom, size_t nsides,
+	size_t base_w)
+{
+	using tau = tree<node>;
+	using natural = natural_bits::natural;
+	result<std::optional<tref>> r;
+
+	const tau& n = tau::get(atom);
+	auto add = [](size_t a, size_t b) {
+		return a > SIZE_MAX - b ? SIZE_MAX : a + b;
+	};
+	size_t widest = base_w, most_on_a_side = 1;
+	std::set<natural, natural_bits::order> levels;
+	for (size_t i = 0; i < nsides; ++i) {
+		size_t count = 0;
+		std::vector<tref> todo{ n.child(i) };
+		while (!todo.empty()) {
+			tref t = todo.back();
+			todo.pop_back();
+			const tau& op = tau::get(t)[0];
+			if (op.is(tau::bf_add) || op.is(tau::bf_parenthesis)) {
+				for (size_t j = 0; j < op.children_size(); ++j)
+					todo.push_back(op.child(j));
+				continue;
+			}
+			if (op.is(tau::bf_f)) continue;
+			++count;
+			// the factors of the summand, and those that are shifts by a
+			// literal amount
+			std::vector<tref> factors, shifts, fs{ t };
+			while (!fs.empty()) {
+				tref f = fs.back();
+				fs.pop_back();
+				const tau& fo = tau::get(f)[0];
+				if (fo.is(tau::bf_mul) || fo.is(tau::bf_parenthesis)) {
+					for (size_t j = 0; j < fo.children_size(); ++j)
+						fs.push_back(fo.child(j));
+					continue;
+				}
+				if (fo.is(tau::bf_shl)) {
+					TAU_TRY(std::optional<natural> k,
+						bv_literal_shift_level<node>(fo[1][0]));
+					if (k) {
+						shifts.push_back(f);
+						continue;
+					}
+				}
+				factors.push_back(f);
+			}
+			if (shifts.size() == 1) {
+				const tau& sh = tau::get(shifts[0])[0];
+				TAU_TRY(std::optional<natural> k,
+					bv_literal_shift_level<node>(sh[1][0]));
+				levels.insert(*k);
+				factors.push_back(sh.child(0));
+			} else factors = { t };
+			size_t bound = 0;
+			for (tref f : factors) {
+				TAU_TRY(std::optional<size_t> fb,
+					bv_exact_value_bound<node>(f, base_w));
+				if (!fb) return r.with_value(std::nullopt);
+				bound = add(bound, *fb);
+			}
+			widest = std::max(widest, bound);
+		}
+		most_on_a_side = std::max(most_on_a_side, count);
+	}
+	const bv_moved_levels moved = natural_bits::moved_levels(levels,
+		add(add(widest, most_on_a_side), 2));
+	if (moved.empty()) return r.with_value(std::nullopt);
+	use_hooks_guard<node> hooks_off(false);
+	trefs sides;
+	for (size_t i = 0; i < nsides; ++i) {
+		TAU_TRY(tref side, bv_moved_side<node>(n.child(i), moved));
+		sides.push_back(side);
+	}
+	return r.with_value(tau::get(n.value, sides));
+}
+
 template <NodeType node>
 result<tref> widen_atom(tref atom) {
 	using tau = tree<node>;
@@ -796,13 +1004,22 @@ result<tref> widen_atom(tref atom) {
 	}
 
 	// Step 3: W == base_w -> nothing to elaborate; W past the cap
-	// (bv_width_cap) -> cap error.
+	// (bv_width_cap) -> the atom with the amounts of its shifts moved down
+	// (bv_move_shift_levels), widened, else the cap error.
 	const size_t W = maxW;
 	if (W == base_w) return r.with_value(settled(atom));
 	const size_t cap = bv_width_cap();
-	const char* exceeds = cap < bv_max_width
-		? "bv-widening: required width exceeds the widest bitvector type"
-		: "bv-widening: required width exceeds bv-max-width";
+	if (W > cap) {
+		TAU_TRY(std::optional<tref> moved,
+			bv_move_shift_levels<node>(atom, nsides, base_w));
+		// the moved atom has no gap left to move: one level of recursion
+		if (moved) {
+			TAU_TRY(tref widened, widen_atom<node>(*moved));
+			return r.with_value(widened);
+		}
+	}
+	const char* exceeds =
+		"bv-widening: required width exceeds the widest bitvector type";
 	// SIZE_MAX: a shift by an amount past size_t, whose width has no value
 	if (W == SIZE_MAX)
 		return r.with_error(code::out_of_range, exceeds,

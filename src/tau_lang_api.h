@@ -25,12 +25,15 @@
  *   goes in as written. A question it cannot decide is an error, not
  *   `false`.
  * - `run<node>(fm, ctx, steps)` (interpreter.h) executes `fm` over the
- *   streams of `ctx`. `api<node>::get_interpreter` and `api<node>::step` are
- *   the api's way to the same.
+ *   streams of `ctx`. It refuses what the REPL's `run` refuses: a time t
+ *   outside every temporal operator (write `always (...)` around it), a
+ *   free variable and a stream named with a prefix Tau keeps for its own
+ *   streams. `api<node>::get_interpreter` and `api<node>::step` are the
+ *   api's way to the same.
  *
- * The options that steer these functions (`ltl-alg`, `ltl-verify-strategy`,
- * ...) are those that `tau --help` lists, read and written through
- * `idni::options()` or their `TAU_` variables. `time-limit` and
+ * The options that steer these functions (`ltl-verify-strategy`, ...) are
+ * those that `tau --help` lists, read and written through `idni::options()`
+ * or their `TAU_` variables. `time-limit` and
  * `memory-limit` bound a command, which these functions do not open: a
  * caller runs them inside `within_limits` (global_limits.h) for the two
  * limits to apply.

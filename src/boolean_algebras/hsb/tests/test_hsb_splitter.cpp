@@ -316,6 +316,23 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		CHECK(hd::infer_dim(hsb::mk_not(hs_ref({0.0, 0.0, 1.0}, -1.0))) == 3);
 	}
 
+	// Each level reads the one below it twice, so the formula has 2^40 paths
+	// to its bottom but 121 nodes: a walk that does not remember the nodes
+	// it has read would not end.
+	TEST_CASE("infer_dim: a formula that shares its subtrees is read once "
+		"per node" * doctest::timeout(20))
+	{
+		tref t = hs_ref({0.0, 0.0, 1.0}, -1.0);
+		for (int k = 0; k < 40; ++k)
+			t = hsb::mk_or(
+				hsb::mk_and(t, hs_ref({1.0}, -double(k))),
+				hsb::mk_and(t, hs_ref({-1.0}, double(k) + 0.5)));
+		CHECK(hd::infer_dim(t) == 3);
+		// control: a small shared formula keeps its dimension
+		tref a = hs_ref({1.0, 2.0}, -1.0);
+		CHECK(hd::infer_dim(hsb::mk_and(a, hsb::mk_or(a, a))) == 2);
+	}
+
 	TEST_CASE("find_feasible_point: no constraint is the origin") {
 		auto pt = hd::find_feasible_point({}, 2);
 		REQUIRE(pt.has_value());
@@ -365,5 +382,51 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		CHECK(!is_hsb_zero(s));          // P1
 		CHECK(is_hsb_zero(s & ~x));      // P2
 		CHECK(!is_hsb_zero(x & ~s));     // P3
+	}
+}
+
+// =============================================================================
+
+// `a ^ b` is `(a | b) & ~(a & b)`: each link of a xor chain holds the chain
+// below it twice, so n links make a DAG of about 2n nodes with 2^n paths to
+// its first link. The walks of infer_dim and push_neg, and the emptiness
+// test built on them, must visit a shared node once; a walk per path would
+// need 2^36 steps for the chains here and never end.
+TEST_SUITE("hsb_splitter — shared xor chains") {
+
+	namespace hd = idni::tau_lang::detail;
+
+	// x[0] < k, then each further threshold joined by ^
+	static hsb xor_chain(int first, int last) {
+		hsb c = make_hs({1.0}, -static_cast<double>(first));
+		for (int k = first + 1; k <= last; ++k)
+			c = c ^ make_hs({1.0}, -static_cast<double>(k));
+		return c;
+	}
+
+	TEST_CASE("infer_dim and push_neg of a 36-link chain finish") {
+		hsb c = xor_chain(1, 37);
+		CHECK(c.root_kind() == hsb::kind::and_);
+		CHECK(hd::infer_dim(c.root_ref()) == 1);
+		auto n = hd::push_neg(c.root_ref());
+		CHECK(n != nullptr);
+		CHECK(hd::infer_dim(n) == 1);
+	}
+
+	TEST_CASE("a chain of distinct thresholds is not empty") {
+		hsb c = xor_chain(1, 37);
+		auto z = idni::tau_lang::try_is_hsb_zero(c);
+		REQUIRE(z.has_value());
+		CHECK(!*z);
+	}
+
+	TEST_CASE("a chain xor-ed with its own links in reverse is empty") {
+		// h1 ^ ... ^ h18 ^ h18 ^ ... ^ h1 cancels link by link: 36 links
+		hsb c = xor_chain(1, 18);
+		for (int k = 18; k >= 1; --k)
+			c = c ^ make_hs({1.0}, -static_cast<double>(k));
+		auto z = idni::tau_lang::try_is_hsb_zero(c);
+		REQUIRE(z.has_value());
+		CHECK(*z);
 	}
 }

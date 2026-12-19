@@ -173,22 +173,45 @@ TEST_CASE("nlang: eval '((A) and (B)) or (C)' => or_ with and_ lhs") {
 	CHECK((*fm)->rhs->atom_str == "C");
 }
 
-TEST_CASE("nlang: eval 'not (nothing)' => not_ of bot") {
+// The connectives of a literal fold as the operators of nlang_ba do, so an
+// identity that the structure settles needs no oracle: a raw tree such as
+// `not_(bot)` or `or_(bot, A)` differed structurally from the value it
+// denotes, and its equality with that value went to the oracle.
+TEST_CASE("nlang: eval 'not (nothing)' => top") {
 	auto fm = parse_nlang_grammar("not (nothing)");
 	REQUIRE(fm.has_value());
-	CHECK((*fm)->k == nlang_ba::formula::kind::not_);
-	REQUIRE((*fm)->inner != nullptr);
-	CHECK((*fm)->inner->k == nlang_ba::formula::kind::bot);
+	CHECK((*fm)->k == nlang_ba::formula::kind::top);
 }
 
-TEST_CASE("nlang: eval '(everything) and (nothing)' => and_ of top and bot") {
+TEST_CASE("nlang: eval '(everything) and (nothing)' => bot") {
 	auto fm = parse_nlang_grammar("(everything) and (nothing)");
 	REQUIRE(fm.has_value());
-	CHECK((*fm)->k == nlang_ba::formula::kind::and_);
-	REQUIRE((*fm)->lhs != nullptr);
-	REQUIRE((*fm)->rhs != nullptr);
-	CHECK((*fm)->lhs->k == nlang_ba::formula::kind::top);
-	CHECK((*fm)->rhs->k == nlang_ba::formula::kind::bot);
+	CHECK((*fm)->k == nlang_ba::formula::kind::bot);
+}
+
+TEST_CASE("nlang: a literal that the structure settles is the value it denotes") {
+	auto value = [](const std::string& text) {
+		auto fm = parse_nlang_grammar(text);
+		REQUIRE(fm.has_value());
+		return nlang_ba::from_fm(*fm);
+	};
+	const nlang_ba rain{"rain"};
+	CHECK(value("(nothing) or (rain)") == rain);
+	CHECK(value("(rain) or (nothing)") == rain);
+	CHECK(value("(everything) and (rain)") == rain);
+	CHECK(value("(rain) and (rain)") == rain);
+	CHECK(value("not (not (rain))") == rain);
+	CHECK(value("(rain) or (not (rain))") == nlang_ba::top());
+	CHECK(value("(rain) and (not (rain))") == nlang_ba::bottom());
+	CHECK(value("not (nothing)") == nlang_ba::top());
+	CHECK(value("not (everything)") == nlang_ba::bottom());
+	// the equality the engine decides is zero by structure alone
+	CHECK(is_nlang_zero(value("(nothing) or (rain)") ^ rain));
+	// control: what the structure does not settle keeps its connective
+	const nlang_ba rain_or_snow = value("(rain) or (snow)");
+	CHECK(rain_or_snow.fm->k == nlang_ba::formula::kind::or_);
+	CHECK(rain_or_snow != rain);
+	CHECK_FALSE(is_nlang_zero(rain_or_snow ^ rain));
 }
 
 TEST_CASE("nlang: eval atom strips leading/trailing whitespace") {
@@ -317,4 +340,112 @@ TEST_CASE("the witness order distinguishes nlang values with identical literal t
 	tref y = tau::build_bf_ba_constant(compound, type);
 	REQUIRE(tau::get(x).to_str() == tau::get(y).to_str());
 	CHECK(atomless_stable_sort<node_t>({x, y}) == atomless_stable_sort<node_t>({y, x}));
+}
+
+// The walks over a formula (printing, decomposing atoms, reading a parse
+// tree) and its destruction must not use a stack frame per nesting level:
+// a spec can nest a formula far deeper than the stack allows. Each deep
+// formula here is freed by its destructor at the end of its scope.
+namespace {
+
+constexpr size_t nlang_deep = 200000;
+
+// @p s written @p n times.
+std::string nlang_repeat(const std::string& s, size_t n) {
+	std::string r;
+	r.reserve(s.size() * n);
+	for (size_t i = 0; i != n; ++i) r += s;
+	return r;
+}
+
+// The node of the nonterminal @p nt, for a parse tree built by hand.
+nlang_parser::pnode nlang_pnode(nlang_parser::nonterminal nt) {
+	return nlang_parser::pnode(nlang_parser::instance().literal(nt), { 0, 0 });
+}
+
+} // namespace
+
+TEST_CASE("nlang: to_string prints a formula nested 200000 deep") {
+	using F = nlang_ba::formula;
+	// the shallow forms keep their text
+	nlang_ba a{ "a" }, b{ "b" };
+	CHECK((~a).to_string() == "not (a)");
+	CHECK((a & b).to_string() == "(a) and (b)");
+	CHECK((a | b).to_string() == "(a) or (b)");
+	CHECK((~(a & b)).to_string() == "not ((a) and (b))");
+	CHECK(nlang_ba::top().to_string() == "everything");
+	CHECK(nlang_ba::bottom().to_string() == "nothing");
+
+	auto f = F::mk_atom("a");
+	for (size_t i = 0; i != nlang_deep; ++i) f = F::mk_not(std::move(f));
+	CHECK(f->to_string() == nlang_repeat("not (", nlang_deep) + "a"
+		+ nlang_repeat(")", nlang_deep));
+
+	f = F::mk_atom("a");
+	for (size_t i = 0; i != nlang_deep; ++i)
+		f = F::mk_and(std::move(f), F::mk_atom("b"));
+	CHECK(f->to_string() == nlang_repeat("(", nlang_deep) + "a"
+		+ nlang_repeat(") and (b)", nlang_deep));
+
+	f = F::mk_atom("a");
+	for (size_t i = 0; i != nlang_deep; ++i)
+		f = F::mk_or(F::mk_atom("c"), std::move(f));
+	CHECK(f->to_string() == nlang_repeat("(c) or (", nlang_deep) + "a"
+		+ nlang_repeat(")", nlang_deep));
+}
+
+TEST_CASE("nlang: decomposing atoms walks a formula nested 200000 deep") {
+	using F = nlang_ba::formula;
+	// Without an atom no oracle is asked, so the result is the formula.
+	auto small = F::mk_and(F::mk_top(), F::mk_not(F::mk_bot()));
+	auto s = nlang_decompose_atoms(small);
+	REQUIRE(s.has_value());
+	CHECK(s.value()->to_string() == "(everything) and (not (nothing))");
+
+	auto f = F::mk_top();
+	for (size_t i = 0; i != nlang_deep; ++i) switch (i % 3) {
+		case 0:  f = F::mk_not(std::move(f)); break;
+		case 1:  f = F::mk_and(std::move(f), F::mk_bot()); break;
+		default: f = F::mk_or(F::mk_top(), std::move(f)); break;
+	}
+	const std::string expected = f->to_string();
+	auto d = nlang_decompose_atoms(f);
+	REQUIRE(d.has_value());
+	CHECK(d.value()->to_string() == expected);
+}
+
+TEST_CASE("nlang: eval reads a parse tree nested 200000 deep") {
+	using P = nlang_parser;
+	// the shallow forms keep their tree
+	for (const char* text : { "not ((A) and (B))", "((A) or (B)) and (not (C))" }) {
+		auto fm = parse_nlang_grammar(text);
+		REQUIRE(fm.has_value());
+		CHECK((*fm)->to_string() == text);
+	}
+
+	// formula(nlang_xxx(formula, ...)) as the shaped tree of the parser has it
+	auto node = [](P::nonterminal nt, auto... children) {
+		return P::tree::get(nlang_pnode(nt), children...);
+	};
+	auto formula = [&](tref child) { return node(P::formula, child); };
+	tref f = formula(node(P::nlang_bot));
+	// the connectives fold the constants as the algebra's operators do
+	nlang_ba fm = nlang_ba::bottom();
+	for (size_t i = 0; i != nlang_deep; ++i) switch (i % 3) {
+		case 0:
+			f = formula(node(P::nlang_not, f));
+			fm = ~fm;
+			break;
+		case 1:
+			f = formula(node(P::nlang_and, f, formula(node(P::nlang_top))));
+			fm = fm & nlang_ba::top();
+			break;
+		default:
+			f = formula(node(P::nlang_or, formula(node(P::nlang_bot)), f));
+			fm = nlang_ba::bottom() | fm;
+			break;
+	}
+	auto got = nlang_eval_parse_tree(P::tree::traverser(f));
+	REQUIRE(got != nullptr);
+	CHECK(got->to_string() == fm.fm->to_string());
 }

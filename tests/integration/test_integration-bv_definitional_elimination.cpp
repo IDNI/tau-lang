@@ -52,6 +52,11 @@ bool agree(const std::string& sample) {
 	return r.has_value() && tau::get(r.value()).equals_T();
 }
 
+// Number of existential binders of a parsed formula.
+size_t ex_count(tref fm) {
+	return tau::get(fm).select_all(is<node_t, tau::wff_ex>).size();
+}
+
 // The block form directly, on a parsed `ex ...` formula: is the binder gone?
 bool binder_removed(const std::string& sample) {
 	tref fm = parse_wff_or_fail(sample);
@@ -64,7 +69,7 @@ strings run_spec(const std::string& spec_src, bool on) {
 	defelim_config c(on);
 	auto spec = spec_or_fail(spec_src.c_str());
 	io_context<node_t> ctx;
-	strings i1_values = { "1", "5", "2", "7" };
+	strings i1_values = { "{ 1 }", "5", "2", "7" };
 	ctx.add_input("i1", bv_type_id<node_t>(8),
 		std::make_shared<vector_input_stream>(i1_values));
 	auto o2 = std::make_shared<vector_output_stream>();
@@ -84,6 +89,47 @@ TEST_SUITE("bv definitional elimination") {
 		CHECK(norm("ex x (x:bv[8] = { 5 }:bv[8] && x:bv[8] < { 7 }:bv[8])", true) == "T");
 		CHECK(binder_removed("ex x (x:bv[8] = y:bv[8] + { 1 }:bv[8] && x:bv[8] < { 7 }:bv[8])"));
 		CHECK(agree("ex x (x:bv[8] = y:bv[8] + { 1 }:bv[8] && x:bv[8] < { 7 }:bv[8])"));
+	}
+
+	TEST_CASE("a sum with the variable once as a summand defines it") {
+		// x + y = z solves to x = z - y; y - x = z to x = y - z.
+		const char* sum = "ex x (x:bv[8] + y:bv[8] = z:bv[8] && x:bv[8] < { 7 }:bv[8])";
+		CHECK(binder_removed(sum));
+		CHECK(agree(sum));
+		const char* diff = "ex x (y:bv[8] - x:bv[8] = z:bv[8] && x:bv[8] < { 7 }:bv[8])";
+		CHECK(binder_removed(diff));
+		CHECK(agree(diff));
+		// in the middle of a longer sum, on either side of the equation
+		const char* mid = "ex x (a:bv[8] + x:bv[8] + b:bv[8] = c:bv[8] + d:bv[8] && x:bv[8] != { 3 }:bv[8])";
+		CHECK(binder_removed(mid));
+		CHECK(agree(mid));
+		// unread: a unit coefficient always has a solution, so the quantifier is T
+		CHECK(norm("ex x (x:bv[8] + y:bv[8] = z:bv[8])", true) == "T");
+		// every variable of one sum is defined by it: a single round drops one
+		// binder (the others are left as `ex b ex c T`, settled in the next
+		// round), so the pass must remove at least one and keep the verdict
+		const char* all_sum = "ex a ex b ex c (a:bv[8] + b:bv[8] + c:bv[8] = { 0 }:bv[8])";
+		tref all_fm = parse_wff_or_fail(all_sum);
+		REQUIRE(all_fm != nullptr);
+		CHECK(ex_count(all_fm) == 3);
+		CHECK(ex_count(bv_eliminate_definitional_existentials<node_t>(all_fm)) < 3);
+		CHECK(agree(all_sum));
+	}
+
+	TEST_CASE("declines: a coefficient that is no unit, or the variable read elsewhere in the sum") {
+		// 2x = 1 has no solution in eight bits: the binder must stay and the
+		// verdict must be F, as with the pass off.
+		const char* twice = "ex x (x:bv[8] + x:bv[8] = { 1 }:bv[8])";
+		CHECK(!binder_removed(twice));
+		CHECK(norm(twice, true) == "F");
+		CHECK(agree(twice));
+		const char* scaled = "ex x (x:bv[8] * { 2 }:bv[8] + y:bv[8] = z:bv[8] && x:bv[8] < { 7 }:bv[8])";
+		CHECK(!binder_removed(scaled));
+		CHECK(agree(scaled));
+		// the variable on both sides of the equation
+		const char* both = "ex x (x:bv[8] + y:bv[8] = x:bv[8] + z:bv[8] && x:bv[8] < { 7 }:bv[8])";
+		CHECK(!binder_removed(both));
+		CHECK(agree(both));
 	}
 
 	TEST_CASE("a chain of equations under nested binders") {
@@ -211,6 +257,9 @@ TEST_SUITE("bv definitional elimination") {
 		// o2[3] reused from an earlier round keeps that clause; without it
 		// the temporal fixpoint closes a step early and these unsatisfiable
 		// specs, which differ only in their stream names, read as sat.
+		// Every statement starts at step 0: [t > 1] covers the reads two
+		// steps back, and asks the body from step 2 on, as the old start at
+		// the deepest lookback did.
 		auto sat = [](const char* spec) {
 			defelim_config c(true);
 			auto r = api<node_t>::sat(std::string(spec));
@@ -218,9 +267,9 @@ TEST_SUITE("bv definitional elimination") {
 			return r.value();
 		};
 		for (const char* spec : {
-			"always (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t])))",
-			"always (!(((o1[t-1]:bv[2] = o1[t]) -> (o1[t-2] = o2[t-2]:bv[2]))) && ((o2[t] = o1[t-2]) <-> (o2[t-2] != o1[t])))",
-			"always (!(((o9[t-1]:bv[2] = o9[t]) -> (o9[t-2] = o5[t-2]:bv[2]))) && ((o5[t] = o9[t-2]) <-> (o5[t-2] != o9[t])))",
+			"always ([t > 1] -> (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t]))))",
+			"always ([t > 1] -> (!(((o1[t-1]:bv[2] = o1[t]) -> (o1[t-2] = o2[t-2]:bv[2]))) && ((o2[t] = o1[t-2]) <-> (o2[t-2] != o1[t]))))",
+			"always ([t > 1] -> (!(((o9[t-1]:bv[2] = o9[t]) -> (o9[t-2] = o5[t-2]:bv[2]))) && ((o5[t] = o9[t-2]) <-> (o5[t-2] != o9[t]))))",
 		}) {
 			CAPTURE(spec);
 			CHECK_FALSE(sat(spec));
@@ -252,8 +301,8 @@ TEST_SUITE("bv definitional elimination") {
 	}
 
 	TEST_CASE("a run with a computed value read by a guard: same outputs") {
-		const char* spec = "(o1[t]:bv[8] = i1[t]:bv[8] + { 1 }:bv[8]) && ((o1[t]:bv[8] > { 3 }:bv[8]) ? (o2[t]:bv[8] = { 1 }:bv[8]) : (o2[t]:bv[8] = { 0 }:bv[8])).";
+		const char* spec = "always ((o1[t]:bv[8] = i1[t]:bv[8] + { 1 }:bv[8]) && ((o1[t]:bv[8] > { 3 }:bv[8]) ? (o2[t]:bv[8] = { 1 }:bv[8]) : (o2[t]:bv[8] = { 0 }:bv[8]))).";
 		CHECK(run_spec(spec, false) == run_spec(spec, true));
-		CHECK(run_spec(spec, true) == strings{ "0", "1", "0", "1" });
+		CHECK(run_spec(spec, true) == strings{ "0", "{ 1 }", "0", "{ 1 }" });
 	}
 }

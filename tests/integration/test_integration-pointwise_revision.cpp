@@ -18,8 +18,8 @@ namespace {
 // Pure simple conjunction (Path 1): update extends spec without conflict.
 // spec: o1[t] = 0; update: o2[t] = 0.  Result: both clauses preserved.
 TEST_CASE("pwr/path1: extension via conjunction") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
-	strings i1_values = { "F", "o2[t] = 0", "F", "F" };
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
+	strings i1_values = { "F", "always o2[t] = 0", "F", "F" };
 	strings u_expected = { "F", "always o2[t]:tau = 0", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -45,8 +45,8 @@ TEST_CASE("pwr/path1: extension via conjunction") {
 // (spec∧upd)) ∧ upd activates and produces (o1={a}) since the older constraint
 // is dropped pointwise on incompatible streams.
 TEST_CASE("pwr/path2: revision drops contradicted spec") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
-	strings i1_values = { "F", "o1[t] = 1", "F" };
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
+	strings i1_values = { "F", "always o1[t] = 1", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -82,8 +82,8 @@ TEST_CASE("pwr/path2: revision drops contradicted spec") {
 // can't easily force Path 3 from inputs alone — verify by inspecting that
 // when revision succeeds there's NO segfault and result is sat.
 TEST_CASE("pwr/path3-near: simultaneous multi-stream contradiction") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0 && o2[t] = 0.");
-	strings i1_values = { "F", "o1[t] = 1 && o2[t] = 1", "F" };
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0 && o2[t] = 0).");
+	strings i1_values = { "F", "always (o1[t] = 1 && o2[t] = 1)", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -111,12 +111,15 @@ TEST_CASE("pwr/path3-near: simultaneous multi-stream contradiction") {
 // blowup when composing multiple revisions.  The project owner recommends:
 // (a) don't enumerate all minterms, only special DNF clauses that suffice,
 // (b) don't enumerate types, take them from the BDD representation.
+//
+// o1 is typed :sbf in the spec, as the updates write it: a run refuses an
+// input that gives a stream another type than the run does.
 TEST_CASE("pwr/multi-step: chained revisions overwrite") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t]:sbf = 0).");
 	strings i1_values = {
 		"F",
-		"o1[t] = {a}:sbf",
-		"o1[t] = {b}:sbf",
+		"always o1[t] = {a}:sbf",
+		"always o1[t] = {b}:sbf",
 		"F"
 	};
 	io_context<node_t> ctx;
@@ -124,7 +127,7 @@ TEST_CASE("pwr/multi-step: chained revisions overwrite") {
 	auto o1 = std::make_shared<vector_output_stream>();
 	auto u  = std::make_shared<vector_output_stream>();
 	ctx.add_input ("i1", tau_type_id<node_t>(), i1);
-	ctx.add_output("o1", tau_type_id<node_t>(), o1);
+	ctx.add_output("o1", sbf_type_id<node_t>(), o1);
 	ctx.add_output("u",  tau_type_id<node_t>(), u);
 	auto maybe_i = run<node_t>(spec, ctx, 4);
 	CHECK( maybe_i.has_value() );
@@ -133,13 +136,20 @@ TEST_CASE("pwr/multi-step: chained revisions overwrite") {
 	// Both updates should fire (non-F) since each contradicts the prior spec.
 	CHECK( u_values[1] != "F" );
 	CHECK( u_values[2] != "F" );
+	// Each revision holds from the step after its update: o1 is 0 up to
+	// step 1, {a} at step 2 and {b} (the latest revision) at step 3.
+	auto o1_values = o1->get_values();
+	REQUIRE( o1_values.size() >= 4 );
+	CHECK( o1_values[1] == "0" );
+	CHECK( o1_values[2] == "a" );
+	CHECK( o1_values[3] == "b" );
 }
 
 // "this[t]" semantics: spec must appear in the this stream at each step,
 // matching the unsqueezed always-form of the current specification.
 TEST_CASE("pwr/this-stream: contains current spec as tau constant") {
-	auto spec = spec_or_fail("u[t] = i1[t] && this[t] = o1[t].");
-	strings i1_values = { "o2[t] = 0", "F" };
+	auto spec = spec_or_fail("always (u[t] = i1[t] && this[t] = o1[t]).");
+	strings i1_values = { "always o2[t] = 0", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -160,7 +170,7 @@ TEST_CASE("pwr/this-stream: contains current spec as tau constant") {
 // Trivial update: u = T (top) — pointwise_revision early-out at line 990.
 // Spec is unchanged; o1 stays 0 every step.
 TEST_CASE("pwr/trivial: u=T returns spec unchanged") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 	strings i1_values = { "F", "T", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -178,8 +188,8 @@ TEST_CASE("pwr/trivial: u=T returns spec unchanged") {
 // AGM postulate (closure under refinement): revising a spec with itself is the
 // identity — the new spec equals the old one.
 TEST_CASE("pwr/idempotence: u = current spec yields no change") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
-	strings i1_values = { "F", "o1[t] = 0", "F" };
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
+	strings i1_values = { "F", "always o1[t] = 0", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -197,7 +207,7 @@ TEST_CASE("pwr/idempotence: u = current spec yields no change") {
 // FALSE, TRUE to a spec o1[t]=i1[t].  Used as a baseline for the complex
 // test's a priori expectations.
 TEST_CASE("pwr/sanity: T/F string inputs deliver tau true/false") {
-	auto spec = spec_or_fail("o1[t] = i1[t].");
+	auto spec = spec_or_fail("always (o1[t] = i1[t]).");
 	strings i1_values = { "T", "F", "T", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -239,17 +249,17 @@ TEST_CASE("pwr/sanity: T/F string inputs deliver tau true/false") {
 //   * NEW o5 clause appended
 TEST_CASE("pwr/complex: 4-clause LTL spec revised by 3-clause LTL update") {
 	auto spec = spec_or_fail(
-		"u[t] = i3[t] "
+		"always (u[t] = i3[t] "
 		"&& o1[t] = i1[t] "
 		"&& o2[t] = i1[t] & i2[t] "
-		"&& o3[t] | o4[t] = 1.");
+		"&& o3[t] | o4[t] = 1).");
 	strings i1_values = { "T", "F", "T", "T", "F" };
 	strings i2_values = { "F", "T", "F", "T", "T" };
 	// u-stream input (i3) carries the update at step 2; F otherwise.
 	strings i3_values = {
 		"F",
 		"F",
-		"o1[t] = i1[t]' && o2[t] = i1[t] | i2[t] && o5[t] = o3[t] | o4[t]",
+		"always (o1[t] = i1[t]' && o2[t] = i1[t] | i2[t] && o5[t] = o3[t] | o4[t])",
 		"F",
 		"F"
 	};
@@ -371,11 +381,11 @@ TEST_CASE("pwr/complex: 4-clause LTL spec revised by 3-clause LTL update") {
 // verify the SIMPLE case works.
 TEST_CASE("pwr/sbf-revision: :sbf-typed spec revised by :sbf update") {
 	auto spec = spec_or_fail(
-		"u[t] = i3[t] "
-		"&& o1[t]:sbf = {X}:sbf.");
+		"always (u[t] = i3[t] "
+		"&& o1[t]:sbf = {X}:sbf).");
 	strings i3_values = {
 		"F",
-		"o1[t]:sbf = {Y}:sbf",
+		"always o1[t]:sbf = {Y}:sbf",
 		"F",
 		"F"
 	};
@@ -405,10 +415,10 @@ TEST_CASE("pwr/sbf-revision: :sbf-typed spec revised by :sbf update") {
 // Operationally: after revision, simulating with the same input that delivered
 // the update must continue to satisfy the update's clause.
 TEST_CASE("pwr/agm-success: revised spec entails the update") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 	// Update: o1[t] = 1.  After revision, o1[t]=1 must hold for all t after
 	// the update is consumed.
-	strings i1_values = { "F", "o1[t] = 1", "F", "F", "F" };
+	strings i1_values = { "F", "always o1[t] = 1", "F", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -431,8 +441,8 @@ TEST_CASE("pwr/agm-success: revised spec entails the update") {
 // magic needed; Path 1).  Verified by checking that an extension update (no
 // contradiction) yields a spec where BOTH old and new constraints hold.
 TEST_CASE("pwr/agm-vacuity: consistent update reduces to conjunction") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
-	strings i1_values = { "F", "o2[t] = 0", "F", "F" };
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
+	strings i1_values = { "F", "always o2[t] = 0", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -455,9 +465,9 @@ TEST_CASE("pwr/agm-vacuity: consistent update reduces to conjunction") {
 // Operationally: if the update is satisfiable on its own, the revised spec
 // must also be satisfiable (i.e. simulator runs to completion without error).
 TEST_CASE("pwr/agm-consistency: consistent update yields consistent revision") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0 && o2[t] = 0.");
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0 && o2[t] = 0).");
 	// Update is satisfiable: o1=1 alone is fine.  Revision must remain so.
-	strings i1_values = { "F", "o1[t] = 1", "F", "F" };
+	strings i1_values = { "F", "always o1[t] = 1", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
 	auto o1 = std::make_shared<vector_output_stream>();
@@ -534,7 +544,7 @@ TEST_CASE("pwr/nested-until: U-of-U spec revised by U-of-U update") {
 // Update is F (bottom): no clause is sat — pwr returns F at line 1073.
 // Caller should detect, NOT change the spec, and continue.
 TEST_CASE("pwr/false-update: u=F leaves spec unchanged") {
-	auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+	auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 	strings i1_values = { "F", "F", "F", "F" };
 	io_context<node_t> ctx;
 	auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -565,36 +575,213 @@ TEST_CASE("pwr/warm-up: the clause's lookback starts the part it decides") {
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
-// The fold stops at the user's limits. A time budget that has run out
-// before it starts lets it read no sample.
-TEST_CASE("pwr/history: the fold stops when the time budget has run out") {
+// The fold stops at the user's limits. The time limit of the command,
+// reached before it starts, ends it as it ends any work, with the limit's
+// own exception, and it reads no sample.
+TEST_CASE("pwr/history: the fold stops at the time limit of the command") {
 	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
 	size_t reads = 0;
-	time_budget_handled budget(std::chrono::seconds(0));
-	fold_run_history<node_t> fold(0, 2, 2, [&](tref, int_t) -> tref {
-		++reads;
-		return nullptr;
-	});
-	CHECK_FALSE( fold(fm) );
+	std::optional<limit_kind> reached;
+	{
+		limits_scope command(std::chrono::steady_clock::now());
+		fold_run_history<node_t> fold(0, 2, [&](tref, int_t) -> tref {
+			++reads;
+			return nullptr;
+		});
+		try { (void)fold(fm); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	CHECK( reached == limit_kind::time );
 	CHECK( reads == 0 );
-	CHECK( fold.failure.find("time budget") != std::string::npos );
 }
 
-// A memory budget reached while the fold reads the steps stops it at the
-// next step.
-TEST_CASE("pwr/history: the fold stops when the memory budget is reached") {
+// A value the run could not carry because the tree node budget stopped the
+// fold (carry_past_operators), once the steps that led to it are dropped, is
+// unknown for that budget: a reading it leaves undecided reports the budget
+// (budget_loss), not a step the run dropped, and the fold reads on rather
+// than stopping as if the budget were reached now. Here the carry is of
+// step 1, so `O (i2 = 1)` at step 1 is that unknown value.
+TEST_CASE("pwr/history: a value the budget kept from being carried") {
 	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
-	struct restore_cap {
-		size_t saved = tref_budget_param;
-		~restore_cap() { tref_budget_param = saved; }
-	} restore;
-	tref_budget_param = 0;
-	fold_run_history<node_t> fold(0, 2, 2, [](tref, int_t) -> tref {
-		tref_budget_param = 1;
-		return nullptr;
-	});
+	const std::string why = "memory budget exhausted (--tref-budget)";
+	fold_run_history<node_t> fold(0, 2,
+		[](tref, int_t) -> tref { return nullptr; }, 0,
+		[&](tref) -> std::optional<carried_past> {
+			return carried_past{ 1, -1, why, true };
+		});
 	CHECK_FALSE( fold(fm) );
-	CHECK( fold.failure.find("memory budget") != std::string::npos );
+	CHECK_FALSE( fold.ran_out() );
+	CHECK( fold.budget_loss == why );
+	CHECK_FALSE( fold.dropped );
+}
+
+// Such a value does not stick: the steps since it are read from it, and one
+// that decides the operator whatever it was decides the reading. The carry
+// is of step 0 and i2 has no sample at step 1, where `i2 != 0` holds (its
+// edge value), so `O (i2 != 0)` is true at step 1 and the update is read.
+// A carry the budget kept unknown made every later reading fail, even with
+// the budget raised.
+TEST_CASE("pwr/history: a value the budget kept unknown is read past") {
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] != 0)).");
+	const std::string why = "memory budget exhausted (--tref-budget)";
+	fold_run_history<node_t> fold(0, 2,
+		[](tref, int_t) -> tref { return nullptr; }, 0,
+		[&](tref) -> std::optional<carried_past> {
+			return carried_past{ 0, -1, why, true };
+		});
+	CHECK( fold(fm) );
+	CHECK_FALSE( fold.ran_out() );
+	CHECK( fold.failure.empty() );
+}
+
+// What the run keeps for a past operator whose value at a step the budget
+// kept the carry from reading (plan_budget_carry), the steps before
+// kept_from being dropped right after. A carry the steps kept still lead on
+// from stays, so a later carry, under a budget raised or a store swept,
+// reads on from it: the budget stopping the carry at step 9 replaced the
+// carry of step 8 (or of step 6, with steps 7 to 9 kept) with an unknown
+// value, which every later revision then read as the budget's error. With
+// no carry, the part's own start still kept is enough. Only when the steps
+// that led to the value are gone is it kept unknown, for the budget.
+TEST_CASE("pwr/history: a carry the budget stopped keeps what it can") {
+	const carried_past at8{ 8, 1, {}, false }, at6{ 6, 0, {}, false };
+	using before_t = std::vector<std::optional<carried_past>>;
+	const std::vector<std::vector<size_t>> alone(1);
+	// the steps from 7 on are kept: the carry of step 8 or 6 stays
+	for (const carried_past& c : { at8, at6 }) {
+		CAPTURE( c.step );
+		CHECK( plan_budget_carry(before_t{ c }, alone, { true }, 0, 7)
+			== std::vector{ budget_carry::keep } );
+	}
+	// no carry, and the part started at step 7, which is kept
+	CHECK( plan_budget_carry(before_t{ std::nullopt }, alone, { true }, 7, 7)
+		== std::vector{ budget_carry::keep } );
+	// the steps after the carry, or after the part's start, are dropped
+	for (const std::optional<carried_past>& c
+		: { std::optional<carried_past>(at6), std::optional<carried_past>() })
+		CHECK( plan_budget_carry(before_t{ c }, alone, { true }, 0, 8)
+			== std::vector{ budget_carry::lost } );
+	// an operator the budget did not keep from being read is read
+	CHECK( plan_budget_carry(before_t{ at6 }, alone, { false }, 0, 8)
+		== std::vector{ budget_carry::read } );
+}
+
+// An operator inside one the budget kept from being read keeps its carry
+// with it. With p1 = `a S b` and p2 = `p1 S c`, and p1 met first (in
+// `p1 && p2`, select_all visits p1 once, before p2), the budget stopping the
+// carry at step 9 while it read p2 moved p1 to step 9 and kept p2 at step 8.
+// A later carry or revision reads p2 from step 8, so p1 at step 9, which a
+// carry of p1 at a later step does not give: p1 was read from the start of
+// the part, whose steps the run had dropped, and p2 stayed unknown at step 8
+// for good, each later revision warning of a dropped step even under a
+// budget raised. Both stay at step 8 now. When the steps after the carry of
+// p1 are dropped, p2, which reads them, is kept unknown for the budget, and
+// p1 is read: p2 then reads p1 from step 10 on.
+TEST_CASE("pwr/history: an operator inside one the budget stopped stays") {
+	const carried_past at8{ 8, 1, {}, false }, at5{ 5, 1, {}, false };
+	using before_t = std::vector<std::optional<carried_past>>;
+	// p1 is operator 0 and p2 operator 1, p1 inside p2
+	const std::vector<std::vector<size_t>> inside{ {}, { 0 } };
+	const std::vector<bool> p2_unread{ false, true };
+	using plan_t = std::vector<budget_carry>;
+	// the steps from 7 on are kept, after both carries
+	CHECK( plan_budget_carry(before_t{ at8, at8 }, inside, p2_unread, 0, 7)
+		== plan_t{ budget_carry::keep, budget_carry::keep } );
+	// the steps from 7 on are kept, and p1 was carried to step 5 only, as
+	// when earlier carries, reading p2 before p1, stopped between them
+	CHECK( plan_budget_carry(before_t{ at5, at8 }, inside, p2_unread, 0, 7)
+		== plan_t{ budget_carry::read, budget_carry::lost } );
+	// the steps from 10 on are kept: those after step 8 are dropped
+	CHECK( plan_budget_carry(before_t{ at8, at8 }, inside, p2_unread, 0, 10)
+		== plan_t{ budget_carry::read, budget_carry::lost } );
+	// p1 carried to step 10 and p2 to step 8, as the budget left them:
+	// p2 cannot read p1 at step 9 from there, so it is kept unknown for the
+	// budget rather than at step 8 for good, and reads p1 on from step 10
+	const carried_past at10{ 10, 1, {}, false };
+	CHECK( plan_budget_carry(before_t{ at10, at8 }, inside, p2_unread, 0, 7)
+		== plan_t{ budget_carry::read, budget_carry::lost } );
+	// p1 unread, inside p2 read: p1 alone stays
+	CHECK( plan_budget_carry(before_t{ at8, at8 }, inside, { true, false },
+		0, 7) == plan_t{ budget_carry::keep, budget_carry::read } );
+}
+
+// What the carries above give the fold at step 11, the run keeping the
+// steps from 7 on and no sample of its streams: with p1 = `O (i2 = 1)` and
+// p2 = `p1 S (i3 = 1)`, `=` is false at each step kept, so from step 8 on
+// p1 keeps its value and p2 is p1 && p2 the step before. Carried to step 8,
+// both true, they read true at step 10, and the update is read. With p1
+// moved to step 10, p2 reads p1 at step 9 from the start of the part, step
+// 0, which the run dropped: unknown, and the update is not read.
+TEST_CASE("pwr/history: a carry moved past the one over it reads a dropped "
+	"step")
+{
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> ((O(i2[t]:bv[1] = 1)) "
+		"&& ((O(i2[t]:bv[1] = 1)) S (i3[t]:bv[1] = 1)))).");
+	// p2 reads i3, p1 does not
+	auto is_p2 = [](tref op) {
+		for (tref v : tau::get(op).select_top(is_child<node_t, tau::io_var>))
+			if (get_var_name<node_t>(v) == "i3") return true;
+		return false;
+	};
+	for (const int_t p1_step : { 8, 10 }) {
+		CAPTURE( p1_step );
+		fold_run_history<node_t> fold(0, 11,
+			[](tref, int_t) -> tref { return nullptr; }, 7,
+			[&](tref op) -> std::optional<carried_past> {
+				return carried_past{ is_p2(op) ? 8 : p1_step, 1, {},
+					false };
+			});
+		tref out = fold(fm);
+		CHECK_FALSE( fold.ran_out() );
+		CHECK( fold.budget_loss.empty() );
+		CHECK( fold.failure.empty() );
+		if (p1_step == 8) {
+			CHECK( out );
+			CHECK_FALSE( fold.dropped );
+		} else {
+			CHECK_FALSE( out );
+			REQUIRE( fold.dropped );
+			CHECK( *fold.dropped == 0 );
+		}
+	}
+}
+
+// A value the budget kept unknown that the steps since decide leaves no
+// reading undecided, so a reading undecided for a step the run dropped
+// reports that step, not the budget: the revision is warned of and not
+// made, rather than ending with the budget's error. With the run keeping
+// the steps from 1 on and no sample, in `O (O (i2 != 0) && (i3 = 1))` the
+// inner `O`, unknown at step 1 for the budget, is true at step 2, where
+// `i2 != 0` holds; the outer one reads step 0, dropped, and `i3 = 1` is
+// false at steps 1 and 2, so it is unknown at step 2 because of step 0
+// alone (at step 1 the inner value is unknown but `i3 = 1` false). The
+// budget's reason was taken as soon as the value was read.
+TEST_CASE("pwr/history: a value the budget kept unknown, decided since") {
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> "
+		"O((O(i2[t]:bv[1] != 0)) && (i3[t]:bv[1] = 1))).");
+	const std::string why = "memory budget exhausted (--tref-budget)";
+	// the inner `O` has no other inside it, the outer one has
+	auto is_inner = [](tref op) {
+		return tau::get(op).select_all([](tref n) {
+			return tau::get(n).is(tau::wff)
+				&& tau::get(n).child_is(tau::wff_since); }).size() == 1;
+	};
+	bool read_inner = false;
+	fold_run_history<node_t> fold(0, 3,
+		[](tref, int_t) -> tref { return nullptr; }, 1,
+		[&](tref op) -> std::optional<carried_past> {
+			if (!is_inner(op)) return std::nullopt;
+			read_inner = true;
+			return carried_past{ 1, -1, why, true };
+		});
+	CHECK_FALSE( fold(fm) );
+	CHECK( read_inner );
+	CHECK_FALSE( fold.ran_out() );
+	CHECK( fold.budget_loss.empty() );
+	CHECK( fold.failure.empty() );
+	REQUIRE( fold.dropped );
+	CHECK( *fold.dropped == 0 );
+	CHECK( fold.dropped_stream == "i2" );
 }
 
 // The number of disjuncts of @p f, its disjunctions flattened.
@@ -631,7 +818,7 @@ TEST_CASE("pwr/history: every value left open is split on") {
 			}
 			if (!apart) update = "G(" + update + ")";
 			CAPTURE( update );
-			fold_run_history<node_t> fold(0, 2, 2,
+			fold_run_history<node_t> fold(0, 2,
 				[](tref, int_t) -> tref { return nullptr; });
 			tref out = fold(spec_or_fail((update + ".").c_str()));
 			CHECK( fold.failure == "" );
@@ -657,12 +844,75 @@ TEST_CASE("pwr/history: a value left open inside another is split on") {
 		clause + " && G((o3[t]:bv[1] = 1) || !" + inner + ")" })
 	{
 		CAPTURE( update );
-		fold_run_history<node_t> fold(0, 2, 2,
+		fold_run_history<node_t> fold(0, 2,
 			[](tref, int_t) -> tref { return nullptr; });
 		tref out = fold(spec_or_fail((update + ".").c_str()));
 		CHECK( fold.failure == "" );
 		CHECK( out );
 	}
+}
+
+// The first `O` (since T) node of @p fm whose operand is a quantifier.
+tref once_over_quantifier(tref fm) {
+	tref found = tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff) && t.child_is(tau::wff_since)
+			&& (tau::get(t[0].second()).child_is(tau::wff_ex)
+				|| tau::get(t[0].second()).child_is(tau::wff_all));
+	});
+	REQUIRE( found );
+	return found;
+}
+
+// A quantifier over a past operator, read at the steps before the update:
+// x is one value at every step, so the value of the body is read with x
+// free and bound again. i2 is 1 at step 0 in the first run and never in the
+// second, so `ex x ((x = 1) && O (i2 = x))` holds at step 1 in the first
+// alone, and `all x ((x != 1) || O (i2 = x))` alike. The reading was
+// refused: "an operator of an unknown kind reads the steps before".
+TEST_CASE("pwr/history: a quantifier over a past operator is read") {
+	tref one = tau::get("{ 1 }:bv[1]", parse_bf()).value_or(nullptr);
+	tref zero = tau::get("{ 0 }:bv[1]", parse_bf()).value_or(nullptr);
+	REQUIRE( one );
+	REQUIRE( zero );
+	for (const char* body : {
+		"ex x:bv[1] ((x = 1) && O(i2[t]:bv[1] = x))",
+		"all x:bv[1] ((x != 1) || O(i2[t]:bv[1] = x))" })
+	for (const bool once_one : { true, false }) {
+		const std::string update = std::string(
+			"G((o2[t]:bv[1] = 1) <-> O(") + body + ")).";
+		CAPTURE( update );
+		CAPTURE( once_one );
+		auto sample = [&](tref v, int_t pos) -> tref {
+			if (get_var_name<node_t>(v) != "i2") return nullptr;
+			return tau::trim(pos == 0 && once_one ? one : zero);
+		};
+		tref fm = spec_or_fail(update.c_str());
+		fold_run_history<node_t> at_step(0, 2, sample);
+		tref v = at_step.value_at(once_over_quantifier(fm), 1);
+		CHECK( at_step.failure == "" );
+		REQUIRE( v );
+		CHECK( tau::get(v).equals_T() == once_one );
+		CHECK( tau::get(v).equals_F() == !once_one );
+		fold_run_history<node_t> fold(0, 2, sample);
+		CHECK( fold(fm) );
+		CHECK( fold.failure == "" );
+	}
+}
+
+// A value the steps before leave open is split on outside every
+// quantifier: one that reads a variable a quantifier binds is refused, as
+// its variable would stand free there. Here `O ((i2 != x) && G (i3 != x))`
+// leaves `G (i3 != x)` from step 2 on open.
+TEST_CASE("pwr/history: an open value that reads a bound variable is "
+	"refused")
+{
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) || ex x:bv[1] ((x = 1) && "
+		"O((i2[t]:bv[1] != x) && G(i3[t]:bv[1] != x)))).");
+	fold_run_history<node_t> fold(0, 2,
+		[](tref, int_t) -> tref { return nullptr; });
+	CHECK_FALSE( fold(fm) );
+	CHECK( fold.failure.find("quantified variable") != std::string::npos );
 }
 #endif // TAU_PACK_HAS_BA_BV
 

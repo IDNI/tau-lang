@@ -1,34 +1,41 @@
 # The corpus of check_explicit_verdicts.cmake: `<command> <verdict today>
 # [refused] | <formula>`. Each verdict was read from devel a67e8080a.
-sat T | G o1[t-1] = 0
-sat T | (G o1[t] = 1) && (G o2[t] = o2[t-2])
-sat T | (G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])
-sat T | (G o1[t] = o1[t-1]) && (F o2[t-2] = 1)
-sat F | (G o1[t-1] = 0) && (G o1[t] = 1)
-sat T | (G o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
-sat T | !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
-sat F | (G [t > 0]) || (G ([t = 0] && o2[t-1] = 0))
-sat T | G (o2[0] = 0 && o2[t] = o2[t-1])
-sat F | (G (o2[0] = 0 && o2[t] = o2[t-1])) && (F ([t = 0] && o2[t] = 1))
-sat T | G (o1[t] = 1 -> O (o2[t-1] = 1))
-sat T | G ([t > 0] -> (o1[t-1] = 0 S o1[t] = 1))
-sat F | !((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
-sat F | ((G o1[t-2] = 1) || (G o2[t-2] = 1)) && (G o3[t-2] = 0) && (F ([t = 0] && o3[t] = 1))
-valid F | ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))
+# Every statement of a formula sat or valid decides starts at step 0. A
+# formula whose verdict today is no longer the one explicit keeps (that of
+# the old start, each clause from its deepest lookback) stays here as a
+# comment, with what the start at step 0 gives it: refused, since a value
+# a read before step 0 gets there can decide it, or since the start does
+# not decide that shape yet although no such value can; or the other
+# verdict the rule gives it.
+# refused at step 0 (a value of the read decides it): sat T | G o1[t-1] = 0
+# refused at step 0 (a value of the read decides it): sat T | (G o1[t] = 1) && (G o2[t] = o2[t-2])
+# refused at step 0 (a value of the read decides it): sat T | (G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])
+# refused at step 0 (a value of the read decides it): sat T | (G o1[t] = o1[t-1]) && (F o2[t-2] = 1)
+# refused at step 0 (no value of the read decides it; the rule gives F): sat F | (G o1[t-1] = 0) && (G o1[t] = 1)
+# the rule gives F at step 0: sat T | (G o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+# the rule gives F at step 0: sat T | !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+# refused at step 0 (no value of the read decides it; the rule gives F): sat F | (G [t > 0]) || (G ([t = 0] && o2[t-1] = 0))
+# refused at step 0 (a value of the read decides it): sat T | G (o2[0] = 0 && o2[t] = o2[t-1])
+# refused at step 0 (no value of the read decides it; the rule gives F): sat F | (G (o2[0] = 0 && o2[t] = o2[t-1])) && (F ([t = 0] && o2[t] = 1))
+# refused at step 0 (a value of the read decides it): sat T | G (o1[t] = 1 -> O (o2[t-1] = 1))
+# refused at step 0 (no value of the read decides it; the rule gives T): sat T | G ([t > 0] -> (o1[t-1] = 0 S o1[t] = 1))
+# refused at step 0 (no value of the read decides it; the rule gives F): sat F | !((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+# refused at step 0 (no value of the read decides it; the rule gives F): sat F | ((G o1[t-2] = 1) || (G o2[t-2] = 1)) && (G o3[t-2] = 0) && (F ([t = 0] && o3[t] = 1))
+# the rule gives T at step 0: valid F | ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))
 # review c14-04: the engine does not start a negated sometimes with the
 # always part beside U, R, W or a past operator
-sat F refused | !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
-sat F refused | !(F o1[t-2] = 0) && ((o2[t] = 1) U (o2[t] = 0)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+# refused at step 0 (no value of the read decides it; the rule gives F): sat F refused | !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+# refused at step 0 (no value of the read decides it; the rule gives F): sat F refused | !(F o1[t-2] = 0) && ((o2[t] = 1) U (o2[t] = 0)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
 # a clause starts its always statements together across a disjunction
-sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))
-sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && ((G o1[t-2] = 0) || (G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))
+# the rule gives F at step 0: sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))
+# the rule gives F at step 0: sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && ((G o1[t-2] = 0) || (G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))
 # second review: a negated sometimes nested in a statement
-sat F refused | (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)
+# refused at step 0 (no value of the read decides it; the rule gives F): sat F refused | (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)
 # second review: a forward read beside alternatives
-sat T refused | ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)
+sat F refused | ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)
 # third review: rewritten twice, the same (the corpus check rewrites each
 # result again)
-sat T | F (o1[t-1]=o1[t]) && ((G o3[t]=0) || (G o2[t]=0))
+# refused at step 0 (a value of the read decides it): sat T | F (o1[t-1]=o1[t]) && ((G o3[t]=0) || (G o2[t]=0))
 sat T | (G o1[t+1]=0) || (G o2[t]=0)
 # fourth review: a forward read beside a time constraint in a disjunction.
 # T: `G [t>=0]` holds at every step; delayed to `G [t>=1]`, it starts at
@@ -42,7 +49,7 @@ sat F refused | (F [t<0]) || (F ([t<0] && o1[t+1]=0))
 # F: the call expands to [t<0], which holds at no step (#359 and move/fwd-clause-start)
 sat F refused | h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))
 # sixth review: the forward read is in another top-level conjunct
-sat T | ((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])
+# refused at step 0 (a value of the read decides it): sat T | ((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])
 
 # seventh review: a call reads a stream only through its body
 # F: the call expands to [t<0], which holds at no step (#359 and move/fwd-clause-start)
@@ -50,35 +57,36 @@ sat F refused | h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)
 
 # eighth and ninth reviews: a formula with a definition call is refused
-# The next two are F: the calls expand to [t<0] && o2[t]=0, and [t<0] holds
+# The next one is F: the call expands to [t<0] && o2[t]=0, and [t<0] holds
 # at no step. Since #359 the REPL shifts a formula that calls a definition
-# once the calls are expanded; before, it read these two as T.
+# once the calls are expanded; before, it read this one as T.
 sat F refused | h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))
-sat F refused | h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 # The next three are F as well: each call expands to [t<0], which holds at no step
 sat F refused | g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat F refused | h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat F refused | h[0](x,y):=[t<0] && x=0. h[n](x,y):=h[n-1](y,x). (F h[1](o2[t],0)) || (F ([t<0] && o1[t+1]=0))
-sat T refused | h(x):=[t=0]. F h(o2[t-1])
+# refused at step 0 (no value of the read decides it; the rule gives T): sat T refused | h(x):=[t=0]. F h(o2[t-1])
 sat F refused | h(x):=F || T. !h(0)
 sat F refused | h(x):=all y:tau y=x. G h(y)
 sat T refused | p(x:sbf):=x=0. x!=0 && p(0:sbf)
-sat F refused | keep(x:bv[1]):=T. keep(o1[t]:bv[1]) && o1[t]!=0 && o1[t]!=1
+sat F refused | keep(x:bv[1]):=T. G (keep(o1[t]:bv[1]) && o1[t]!=0 && o1[t]!=1)
 sat T refused | h(x):=F. h(x):=T. G h(0)
-sat F refused | k(0):=F. k(x):=T. G k(0&1)
-sat T refused | h(x):=x. F([t=0] && h(o1[t-1])=o1[t-1])
-# A { } constant whose specification reads back is refused, a covered read
-# too: today the specification starts at its deepest read, and so does
-# what the constant is combined with. Read from step 0, the first four
-# below are F (the fourth is refused for the call in it, before this
-# check). The index of a recurrence and a definition that no formula
+# refused at step 0 (a value of the read decides it): sat T refused | h(x):=x. F([t=0] && h(o1[t-1])=o1[t-1])
+# A { } constant whose specification reads back is refused, unless every
+# such read is covered or comes from a call: a constant keeps the old
+# start, each operand of an input-free intersection its own, so explicit
+# prints the third and the fourth as written (top17f). The fourth is F as
+# the third, as a call is read as written in place; it was T while the
+# call hid the read. The index of a recurrence and a definition that no formula
 # calls read no stream: they are kept (the text test refused them, for
-# `f[n-1]` and `o2[t-1]`). Verdicts read from 2be6c5d80. A bracket in a
-# comment must close: the checker reads the file as a CMake list, and an
-# open one joins the lines after it to the comment, which then go unread.
+# `f[n-1]` and `o2[t-1]`). Verdicts read from 2be6c5d80; the third is F
+# since an input-free intersection keeps the start of each operand. A
+# bracket in a comment must close: the checker reads the file as a CMake
+# list, and an open one joins the lines after it to the comment, which
+# then go unread.
 sat T refused | { o1[t-1] = 0 }:tau != 0
 sat T refused | { { o1[t-1] = 0 }:tau != 0. }:tau != 0
-sat T refused | ({ G o1[t] = 0 }:tau & { G ([t > 0] -> o2[t-1] = 0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
-sat T refused | ({ G o1[t] = 0 }:tau & { q(x) := o2[t-1] = x. G q(0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
-sat F | ({ G o1[t] = 0 }:tau & { f[0](x) := x = 0. f[n](x) := f[n-1](x). T }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
-sat F | ({ G o1[t] = 0 }:tau & { q(x) := o2[t-1] = x. T }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0
+sat F | ({ { G o1[t] = 0 }:tau } & { { G ([t > 0] -> o2[t-1] = 0) }:tau } & { { F ([t = 0] && o1[t] = 1) }:tau }) != 0
+sat F | ({ { G o1[t] = 0 }:tau } & { { q(x) := o2[t-1] = x. G q(0) }:tau } & { { F ([t = 0] && o1[t] = 1) }:tau }) != 0
+sat F | ({ { G o1[t] = 0 }:tau } & { { f[0](x) := x = 0. f[n](x) := f[n-1](x). T }:tau } & { { F ([t = 0] && o1[t] = 1) }:tau }) != 0
+sat F | ({ { G o1[t] = 0 }:tau } & { { q(x) := o2[t-1] = x. T }:tau } & { { F ([t = 0] && o1[t] = 1) }:tau }) != 0

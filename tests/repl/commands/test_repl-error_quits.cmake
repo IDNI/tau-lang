@@ -45,8 +45,8 @@ add_error_quits_test(overflow_off_refused_definition
 add_error_quits_test(onf "onf x x" "Invalid formula")
 
 add_error_quits_test(qelim "qelim x" "Invalid formula")
-add_error_quits_test(solve "solve x" "Invalid formula")
-add_error_quits_test(lgrs "lgrs x" "Invalid formula")
+add_error_quits_test(solve "solve x" "solve needs a formula")
+add_error_quits_test(lgrs "lgrs x" "lgrs needs a formula")
 add_error_quits_test(subst_duplicate "s x | y [x / a, x / b]" "Duplicate match")
 add_error_quits_test(subst_ill_typed "s x:sbf & y:sbf = 0 [x:sbf / z:bv[16]]"
 	"not well-typed")
@@ -84,7 +84,7 @@ add_raw_repl_test(error_quits-e_quit_exits_0
 # -e is the whole input, and gives no value of a console input: a run that
 # waits for one is an error.
 add_raw_repl_test(error_quits-e_run_waiting_for_a_console_value
-	"out=$(printf '{a}:sbf\\n' | ${TAU_RUN} --error-quits -e \"run o1[t]:sbf = i1[t]:sbf\" 2>&1); echo \"exit=$? $out\""
+	"out=$(printf '{a}:sbf\\n' | ${TAU_RUN} --error-quits -e \"run G (o1[t]:sbf = i1[t]:sbf)\" 2>&1); echo \"exit=$? $out\""
 	"^exit=1 .*the run waits for the value of a console input.*value=i1\\[0\\]"
 	NO_FAIL_REGEX)
 

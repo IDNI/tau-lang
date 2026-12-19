@@ -3,6 +3,10 @@
 // normal_forms_dnf.tmpl.h - DNF/CNF core: reduce_paths, bf_reduced_dnf, reduce
 // Split from normal_forms.tmpl.h for readability.
 //
+// The loops over the paths work on vectors of int, so they build no tree
+// nodes and the polls of the tree store never reach them; they call
+// poll_limits (global_limits.h) themselves, once per path compared.
+//
 // Path-vector encoding, shared by reduce_paths, join_paths,
 // clause_to_vector, collect_paths, build_reduced_formula and
 // dnf_cnf_to_reduced: a clause is a std::vector<int_t> indexed by the
@@ -22,6 +26,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include "global_limits.h"
+
 namespace idni::tau_lang {
 
 
@@ -37,6 +43,7 @@ inline bool reduce_paths(std::vector<int_t>& i,
 	std::vector<std::vector<int_t>>& paths, size_t p, bool surface = true)
 {
 	for (size_t j = 0; j < paths.size(); ++j) {
+		poll_limits();
 		if (paths[j].empty()) continue;
 		// Get Hamming distance between i and path and position of last difference
 		// while different irrelevant variables make assignments incompatible
@@ -96,6 +103,7 @@ public:
 	// became the constant clause (every position irrelevant), after
 	// which there are no paths and nothing more may be added.
 	added add(std::vector<int_t> i) {
+		poll_limits();
 		// Another value would break the lookup of a sign flip (a 0 is
 		// its own flip), so from then on the paths are reduced by the
 		// scan of reduce_paths, which takes any value. The paths found
@@ -232,6 +240,7 @@ inline void join_paths_by_position(std::vector<std::vector<int_t>>& paths,
 		++i)
 	{
 		for (int_t j = std::exchange(j0, 0); j < (int_t)paths.size(); ++j) {
+			poll_limits();
 			if (i == j) continue;
 			// i and j stay signed for the erase offsets below, so each
 			// subscript into paths is converted once here.
@@ -359,6 +368,7 @@ public:
 		// the index lookups of each path, at most C(s, 1..4)
 		size_t lookups = 0;
 		for (const auto& path : paths) {
+			poll_limits();
 			if (path.size() != len) return false;
 			size_t s = 0;
 			for (int_t v : path) {
@@ -385,7 +395,8 @@ public:
 		decided_(n_ * words_, 0), positive_(n_ * words_, 0),
 		alive_(n_, 1), listed_(2 * len_), rank_(2 * len_), pairs_(n_)
 	{
-		for (size_t i = 0; i < n_; ++i)
+		for (size_t i = 0; i < n_; ++i) {
+			poll_limits();
 			for (size_t k = 0; k < len_; ++k) {
 				if (paths_[i][k] == 2) continue;
 				const uint64_t bit = uint64_t{1} << (k % 64);
@@ -394,6 +405,7 @@ public:
 					positive_[i * words_ + k / 64] |= bit;
 				listed_[literal(i, k)].push_back(i);
 			}
+		}
 		std::vector<size_t> order(2 * len_);
 		for (size_t l = 0; l < order.size(); ++l) order[l] = l;
 		std::ranges::sort(order, [&](size_t a, size_t b) {
@@ -412,9 +424,11 @@ public:
 		}
 		for (size_t i = 0; i < n_; ++i) {
 			cur_ = i;
+			poll_limits();
 			if (alive_[i]) {
 				acting(i, npos);
 				for (size_t c = 0; c < acting_.size(); ++c) {
+					poll_limits();
 					const size_t j = acting_[c];
 					const comparison cmp = compare(i, j);
 					// acting() keeps the pairs that act, and only
@@ -533,6 +547,7 @@ private:
 		std::vector<uint64_t> lit_class(2 * len_, 0);
 		for (size_t lit = 0; lit < 2 * len_; ++lit)
 			for (size_t i : listed_[lit]) {
+				poll_limits();
 				uint64_t x = i + 0x9e3779b97f4a7c15ULL;
 				x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
 				x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
@@ -542,6 +557,7 @@ private:
 		std::vector<size_t> shorts;
 		std::vector<char> anchor(2 * len_, 0);
 		for (size_t i = 0; i < n_; ++i) {
+			poll_limits();
 			// the rarest literals, one of each class first
 			std::vector<size_t> lits, rest;
 			std::vector<uint64_t> classes;
@@ -572,6 +588,7 @@ private:
 		// the candidates of path j, each once
 		std::vector<size_t> found, seen(n_, npos);
 		for (size_t j = 0; j < n_; ++j) {
+			poll_limits();
 			found.clear();
 			auto add_from = [&](const std::vector<size_t>& from) {
 				if (!check(from.size())) return;
@@ -603,6 +620,7 @@ private:
 				}
 			}
 			for (size_t g : found) {
+				poll_limits();
 				if (over_) return;
 				if (g == j) continue;
 				const comparison cmp = compare(g, j);
@@ -624,8 +642,10 @@ private:
 			from = { lits[0] & ~size_t{1}, lits[0] | 1 };
 		else {
 			if (!check(n_)) return;
-			for (size_t j = 0; j < n_ && !over_; ++j)
+			for (size_t j = 0; j < n_ && !over_; ++j) {
+				poll_limits();
 				if (j != i && alive_[j]) add_pair(i, j);
+			}
 			return;
 		}
 		for (size_t lit : from) {
@@ -633,6 +653,7 @@ private:
 			if (!check(list.size())) return;
 			size_t w = 0;
 			for (size_t j : list) {
+				poll_limits();
 				if (!alive_[j] || !holds(j, lit)) continue;
 				list[w++] = j;
 				if (j != i && acts(i, j)) add_pair(i, j);
@@ -738,11 +759,14 @@ void elim_vars_in_assignment(tref fm, const auto& vars, auto& i,
 
 // Enumerates the assignments of vars[p..] in `fm` (recording 1, -1 or 2 per
 // position in `i`), and at each complete assignment normalizes the remaining
-// coefficient and files its path under it in `dnf` (coefficient -> paths),
-// merging by reduce_paths. A zero coefficient is dropped. `is_wff` selects
-// T/F instead of 1/0. Returns true once some coefficient's paths reduce to
-// the whole space (the formula is that coefficient alone), which stops the
-// enumeration; the error of normalize_ba, to_dnf or reduce otherwise.
+// coefficient and files its path under it in `dnf` (coefficient ->
+// resolving_paths), merging each path as reduce_paths does. At a complete
+// assignment every position holds 1, -1 or 2, which resolving_paths looks
+// up by hash instead of scanning all the paths of the coefficient. A zero
+// coefficient is dropped. `is_wff` selects T/F instead of 1/0. Returns true
+// once some coefficient's paths reduce to the whole space (the formula is
+// that coefficient alone), which stops the enumeration; the error of
+// normalize_ba, to_dnf or reduce otherwise.
 template <NodeType node>
 result<bool> assign_and_reduce(tref fm, const trefs& vars, std::vector<int_t>& i,
 	auto& dnf, const auto& is_var, size_t p, bool is_wff)
@@ -780,25 +804,21 @@ result<bool> assign_and_reduce(tref fm, const trefs& vars, std::vector<int_t>& i
 			<< " leaves the coefficient " << LOG_FM(fm_simp);
 		if (std::ranges::all_of(i, [](const auto el){return el == 2;})){
 			//bool t = is<node>(fm->child[0], tau::bf_t);
-			dnf.emplace(fm_simp, std::vector(0, i));
+			dnf.emplace(fm_simp, resolving_paths());
 			LOG_DEBUG << "Every variable is irrelevant: the term is the"
 				" coefficient alone, enumeration stops";
 			return r.with_value(true);
 		}
 
+		// p != 0 always here (the p == 0 arm returned above). The
+		// path is kept as a new one, or resolved into the paths of
+		// the coefficient; only the constant clause (the paths cover
+		// every assignment) ends the enumeration.
 		auto it = dnf.find(fm_simp);
-		// p != 0 always here (the p == 0 arm returned above), so the vector
-		// size is simply 1.
-		if (it == dnf.end()) {
-			dnf.emplace(fm_simp, std::vector(1, i));
-			return report(false);
-		}
-		else if (!reduce_paths(i, it->second, p)) {
-			// Place coefficient together with variable assignment if no reduction happend
-			it->second.push_back(i);
-		} else std::erase_if(it->second,
-				[](const auto& v) { return v.empty(); });
-		return r.with_value(it->second.empty());
+		if (it == dnf.end()) it = dnf.emplace(fm_simp,
+			resolving_paths()).first;
+		return report(it->second.add(i)
+			== resolving_paths::added::constant);
 	}
 	// variable was already eliminated
 	if (i[p] == 2) {
@@ -883,13 +903,17 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 
 	// Resulting DNF - make it ordered for consistency
 	// Key is coefficient, value is possible variable assignments for coefficient
-	// unordered_tau_map<std::vector<std::vector<int_t>>, BAs...> dnf;
-	subtree_map<node, std::vector<std::vector<int_t>>> dnf;
+	subtree_map<node, resolving_paths> resolved;
 
 	LOG_DEBUG << "Boole normal form of " << LOG_FM(fm)
 		<< " over the variable order " << LOG_VAL(vars);
 	TAU_TRY(auto assigned,
-		assign_and_reduce<node>(fm, vars, i, dnf, is_var, 0, false));
+		assign_and_reduce<node>(fm, vars, i, resolved, is_var, 0,
+			false));
+	// The paths of each coefficient, without the ones resolved away
+	subtree_map<node, std::vector<std::vector<int_t>>> dnf;
+	for (auto& [coeff, paths] : resolved)
+		dnf.emplace_hint(dnf.end(), coeff, paths.take());
 	LOG_DEBUG << "Coefficients and their paths to true: " << LOG_VAL(dnf);
 	if (assigned) {
 		// A fully reduced formula has exactly one coefficient. Anything
@@ -1277,6 +1301,64 @@ result<tref> reduce(tref fm) {
 	return r.with_value(cache.emplace(fm, reduced_fm).first->second);
 #endif // TAU_CACHE
 	return r.with_value(reduced_fm);
+}
+
+/**
+ * @brief Reduce a temporal DNF whose clauses are not complete yet.
+ *
+ * Below the root of the temporal layer a clause still meets the conjuncts
+ * distributed over it further up. An always statement among them joins the
+ * always part of the clause, which then starts at a deeper lookback (README
+ * "Lookback initialization"). Nothing follows from an always part before
+ * that: once its start is delayed, `G x && F !x` is no contradiction,
+ * `G x || F !x` no tautology, and `c` does not absorb `c && G x`. So clauses
+ * are reduced together only when they have the same always part, and with
+ * that part set aside. reduce reads what stands beside it: the `sometimes`
+ * statements, each a clause of its own with its own start, and the
+ * conjuncts without a temporal variable. They mean the same whatever joins
+ * the clause. The reduction of a temporal dual is left to the caller, on
+ * complete clauses.
+ * @param fm A temporal DNF with the always statements of each clause
+ *        merged (merge_clause_always_statements).
+ * @return The reduced DNF, its clauses grouped by always part in the order
+ *         these first occur; the error of a failed reduce otherwise.
+ */
+template <NodeType node>
+result<tref> reduce_beside_always_parts(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	LOG_TRACE << "reduce_beside_always_parts/fm: " << LOG_FM(fm);
+	// Each always part, T for the clauses without one, and the disjunction
+	// of what its clauses hold beside it.
+	std::vector<std::pair<tref, tref>> groups;
+	subtree_map<node, size_t> group_of;
+	for (tref clause : get_dnf_wff_clauses<node>(fm)) {
+		tref always_part = tau::_T();
+		tref rest = tau::_T();
+		for (tref conj : get_cnf_wff_clauses<node>(clause)) {
+			if (has_temp_var<node>(conj)
+				&& !is_child<node>(conj, tau::wff_sometimes))
+					always_part = tau::build_wff_and(
+						always_part, conj);
+			else rest = tau::build_wff_and(rest, conj);
+		}
+		const auto [it, fresh] = group_of.emplace(
+			always_part, groups.size());
+		if (fresh) groups.emplace_back(always_part, rest);
+		else {
+			tref& rests = groups[it->second].second;
+			rests = tau::build_wff_or(rests, rest);
+		}
+	}
+	tref res = tau::_F();
+	for (const auto& [always_part, rests] : groups) {
+		TAU_TRY(tref reduced, reduce<node>(rests));
+		for (tref clause : get_dnf_wff_clauses<node>(reduced))
+			res = tau::build_wff_or(res,
+				tau::build_wff_and(always_part, clause));
+	}
+	LOG_TRACE << "reduce_beside_always_parts/res: " << LOG_FM(res);
+	return r.with_value(res);
 }
 
 // `true` when the sorted (by subtree_less) lists v1 and v2 share at least i

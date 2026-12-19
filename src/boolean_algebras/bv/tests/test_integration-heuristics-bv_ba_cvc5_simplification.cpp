@@ -418,6 +418,37 @@ TEST_SUITE("cvc5 back-translation correctness") {
 		}
 	}
 
+	// DISTINCT(a, b, c) means a, b and c are pairwise different, so the
+	// translation must keep every operand: DISTINCT(x, 1, x) is always
+	// false, not x != 1.
+	TEST_CASE("an n-ary DISTINCT keeps every operand") {
+		auto& tm = cvc5_term_manager;
+		cvc5::Term x = tm.mkConst(tm.mkBitVectorSort(8), "x");
+		tref x_tau = build_variable<node_t>("x",
+			get_ba_type_id<node_t>(bv_type<node_t>(8)));
+		cvc5::Term zero = tm.mkBitVector(8, 0);
+		cvc5::Term one = tm.mkBitVector(8, 1);
+		cvc5::Term two = tm.mkBitVector(8, 2);
+		SUBCASE("ternary DISTINCT with a repeated operand") {
+			check_equivalent_to(x_tau, x, tm.mkTerm(
+				cvc5::Kind::DISTINCT, { x, one, x }));
+		}
+		SUBCASE("ternary DISTINCT that can hold") {
+			check_equivalent_to(x_tau, x, tm.mkTerm(
+				cvc5::Kind::DISTINCT, { x, one, two }));
+		}
+		// Controls: the binary DISTINCT, and a ternary EQUAL, which
+		// mkTerm builds as a chain of binary equalities.
+		SUBCASE("binary DISTINCT") {
+			check_equivalent_to(x_tau, x, tm.mkTerm(
+				cvc5::Kind::DISTINCT, { x, one }));
+		}
+		SUBCASE("ternary EQUAL") {
+			check_equivalent_to(x_tau, x, tm.mkTerm(
+				cvc5::Kind::EQUAL, { x, x, zero }));
+		}
+	}
+
 	TEST_CASE("BITVECTOR_NEG translates to two's complement, not bitwise NOT") {
 		cvc5::Sort bv8 = cvc5_term_manager.mkBitVectorSort(8);
 		cvc5::Term x = cvc5_term_manager.mkConst(bv8, "x");
@@ -498,5 +529,49 @@ TEST_SUITE("cvc5 tree to tau tree kinds") {
 			"min(x, y)");
 		conv(cvc5_term_manager.mkTerm(cvc5::Kind::ITE, {cond, y, x}),
 			"max(x, y)");
+	}
+
+	// A term that shares its operand with itself at every level is a DAG of
+	// a few nodes but a tree of 2^depth leaves. The translation visits each
+	// distinct subterm once, so depth 64 is instant; a walk per path would
+	// not finish within the test timeout.
+	TEST_CASE("shared subterms are translated once") {
+		cvc5::Term x = cvc5_term_manager.mkConst(bv8(), "x");
+		cvc5::Term y = cvc5_term_manager.mkConst(bv8(), "y");
+		cvc5::Term t = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_AND, {x, y});
+		tref base = cvc5_tree_to_tau_tree<node_t>(t);
+		REQUIRE( base != nullptr );
+		// control: a shared operand translates to the same node on both sides
+		cvc5::Term t1 = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_XOR, {t, t});
+		tref r1 = cvc5_tree_to_tau_tree<node_t>(t1);
+		REQUIRE( r1 != nullptr );
+		CHECK( tree<node_t>::get(r1).to_str()
+			== tree<node_t>::get(build_bf_xor<node_t>(base, base)).to_str() );
+		for (int i = 0; i < 62; ++i)
+			t1 = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_XOR, {t1, t1});
+		CHECK( cvc5_tree_to_tau_tree<node_t>(t1) != nullptr );
+	}
+
+	// A term nested 50000 deep is translated with a stack of the
+	// translation's own: a stack frame per level would overflow the stack
+	// (a chain of 1000 sums, cast up a bit at every level, already did).
+	TEST_CASE("a deeply nested term translates without a frame per level") {
+		cvc5::Term x = cvc5_term_manager.mkConst(bv8(), "x");
+		tref xv = cvc5_tree_to_tau_tree<node_t>(x);
+		REQUIRE( xv != nullptr );
+		cvc5::Term t = x;
+		tref expected = xv;
+		for (int i = 0; i < 50000; ++i) {
+			t = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_ADD, {t, x});
+			expected = build_bf_add<node_t>(expected, xv);
+		}
+		CHECK( cvc5_tree_to_tau_tree<node_t>(t) == expected );
+		// control: a subterm with no tau counterpart (an arithmetic
+		// shift) at the bottom still makes the whole term decline
+		cvc5::Term d = cvc5_term_manager.mkTerm(
+			cvc5::Kind::BITVECTOR_ASHR, {x, x});
+		for (int i = 0; i < 50000; ++i)
+			d = cvc5_term_manager.mkTerm(cvc5::Kind::BITVECTOR_ADD, {d, x});
+		CHECK( cvc5_tree_to_tau_tree<node_t>(d) == nullptr );
 	}
 }

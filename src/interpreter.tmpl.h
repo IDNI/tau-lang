@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <chrono>
@@ -80,7 +81,7 @@ struct adt_shared_physical_output_stream : serialized_constant_output_stream {
 		return inner->put(value, time_point);
 	}
 	bool prepare_deferred() override { return inner->prepare_deferred(); }
-	void commit_deferred() override { inner->commit_deferred(); }
+	bool commit_deferred() override { return inner->commit_deferred(); }
 	void abandon_deferred() override { inner->abandon_deferred(); }
 };
 
@@ -113,6 +114,39 @@ static tref block_reading_constant(tref fm,
 template <NodeType node>
 static tref constant_through_a_definition(tref as_written, tref value,
 	const std::vector<std::string>& run_names);
+template <NodeType node>
+static trefs constants_deep(tref fm);
+template <NodeType node>
+static std::pair<std::string, size_t> uconst_name_and_type(tref n);
+
+// The constants of the input @p text (as written) that the run does not
+// hold (not in @p held), when a `{ }` block of @p text reads one of them and
+// each of them has a type of finitely many values (bool, a bitvector of
+// fewer than 64 bits: the values tau_zero_condition reads one by one);
+// empty otherwise. Such an input is read with each of those blocks replaced
+// by the condition it places on the constants (read, run_values_lift), so an
+// update read from it chooses the constants with that condition
+// (plan_update).
+template <NodeType node>
+static std::vector<std::string> constants_read_by_condition(tref text,
+	const std::vector<std::string>& held)
+{
+	std::vector<std::string> unheld;
+	if (!text) return unheld;
+	for (tref c : constants_deep<node>(text)) {
+		const auto [name, type] = uconst_name_and_type<node>(c);
+		if (name.empty()
+			|| std::ranges::find(held, name) != held.end()) continue;
+		const size_t width = pack_modular_width<node>(type);
+		if (!is_bool_type<node>(type) && (width == 0
+			|| width >= std::numeric_limits<size_t>::digits)) return {};
+		if (std::ranges::find(unheld, name) == unheld.end())
+			unheld.push_back(name);
+	}
+	if (unheld.empty() || !block_reading_constant<node>(text, &unheld))
+		return {};
+	return unheld;
+}
 
 // The tau-typed input @p line as the user wrote it: its specification
 // (local definitions and main formula) with no construction hook run.
@@ -120,10 +154,12 @@ static tref constant_through_a_definition(tref as_written, tref value,
 // nullptr when the stream is not tau-typed, when the line has no `<` (it
 // names no uninterpreted constant, so nobody asks), or does not parse.
 template <NodeType node>
-static tref input_text_as_written(const std::string& line, size_t type) {
+static tref input_text_as_written(const std::string& line, size_t type,
+	bool names_no_constant = false)
+{
 	if constexpr (pack_has_tau_ba_v<node>) {
-		if (!is_tau_type<node>(type)
-			|| line.find('<') == std::string::npos) return nullptr;
+		if (!is_tau_type<node>(type) || (!names_no_constant
+			&& line.find('<') == std::string::npos)) return nullptr;
 		// `{ v }:tau` is the value v
 		auto braced = split_braced_constant(line);
 		tau_spec<node> written;
@@ -134,6 +170,68 @@ static tref input_text_as_written(const std::string& line, size_t type) {
 	}
 	return nullptr;
 }
+
+// The uninterpreted constant that @p value is when it is a named point of a
+// point type (README, type qlt: `{c}:qlt`, or `c` read on a qlt stream, is
+// the constant `<:c>:qlt`), as the `bf` over the typed name that a formula
+// holds it as (constants_as_symbols builds the same name); nullptr for any
+// other value, a rational among them.
+template <NodeType node>
+static tref named_point_of(tref value) {
+	using tau = tree<node>;
+	if (!value || !tau::get(value).is(tau::bf)
+		|| !tau::get(value).has_child()) return nullptr;
+	tref c = tau::trim(value);
+	if (!tau::get(c).is_ba_constant()) return nullptr;
+	const size_t type = tau::get(c).get_ba_type();
+	if (!type || !pack_type_is_dense_order<node>(type)) return nullptr;
+	auto name = pack_constant_symbol<node>(type, c);
+	if (!name) return nullptr;
+	return tau::get_typed(tau::bf,
+		tau::trim(tau::build_bf_uconst("", *name, type)), type);
+}
+
+// The value @p values holds for the constant @p point, matched by its name
+// and type; nullptr when it holds none.
+template <NodeType node>
+static tref value_of_constant(tref point, const assignment<node>& values) {
+	const auto key = uconst_name_and_type<node>(point);
+	if (key.first.empty()) return nullptr;
+	for (const auto& [c, v] : values)
+		if (uconst_name_and_type<node>(c) == key) return v;
+	return nullptr;
+}
+
+// The run's values of the points that `output-prefer` values name, while
+// interpreter::step has its provider solve the step: such a preference
+// reads the run's value of its point there (output_preference_atoms). A
+// point the run cannot read has no value here, and its preference is
+// dropped (step() warns). Empty outside a step.
+// A function-local thread_local: two thread_local variable templates with
+// dynamic initialisation in one translation unit make GCC emit one guard
+// twice.
+template <NodeType node>
+inline assignment<node>& output_prefer_constants() {
+	static thread_local assignment<node> values{};
+	return values;
+}
+
+template <NodeType node>
+struct output_prefer_constants_scope {
+	assignment<node> outer;
+	explicit output_prefer_constants_scope(assignment<node> values)
+		: outer(std::move(output_prefer_constants<node>()))
+	{
+		output_prefer_constants<node>() = std::move(values);
+	}
+	output_prefer_constants_scope(const output_prefer_constants_scope&)
+		= delete;
+	output_prefer_constants_scope& operator=(
+		const output_prefer_constants_scope&) = delete;
+	~output_prefer_constants_scope() {
+		output_prefer_constants<node>() = std::move(outer);
+	}
+};
 
 /** @internal @copydoc interpreter::read @endinternal */
 template <NodeType node>
@@ -153,6 +251,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 	// for (tref var : in_vars)
 	// 	max_length = std::max(max_length, (int_t)TAU_TO_STR(var).length());
 	assignment<node> value;
+	failed_read_stream.clear();
 	for (tref var : sorted_in_vars) {
 		tref vn = canonize<node>(var);
 
@@ -162,6 +261,9 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		// Skip input stream variables with time point greater time_step
 		if (get_io_time_point<node>(tau::trim(var)) > time_step)
 			continue;
+		// named until its value is taken: any failure below is this
+		// stream's
+		failed_read_stream = get_var_name<node>(var);
 
 		auto it = inputs.find(vn);
 		if (it == inputs.end())  {
@@ -184,6 +286,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		if (line.empty()) { // no more inputs
 			LOG_DEBUG << "Empty input line for " << LOG_FM(var)
 				<< ": the input ends, values read so far: " << LOG_VAL(value);
+			failed_read_stream.clear();
 			return r.with_assert_check_value(read_result{ value, true });
 		}
 		size_t type = ctx.type_of(vn);
@@ -193,32 +296,30 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				{{label::name, get_var_name<node>(var)}});
 		}
 		// A `{ }` block inside a tau-typed input that reads a constant of
-		// the run is refused. When the input is parsed, the block is
-		// replaced by the condition it places on the constant (as in a
-		// specification). The setup refuses only a block that is left in
-		// the specification (block_left_reading_constant); an input's block
-		// is still refused.
+		// the run is read at the value the run chose: the input is built
+		// from its text with the values in it (below,
+		// input_definitions_at_the_values). Parsed from the line, the block
+		// would be decided with the constant free. It is refused only when
+		// that cannot be built.
 		// the input as written, when the run has constants it could name
 		tref as_written = nullptr;
 		std::vector<std::string> names = constant_order_;
 		for (const auto& [c, _] : constants_)
 			if (tref u = tau::get(c->get()).find_top(is_uconst<node>))
 				names.push_back(tau::get(u).get_string());
-		{
-			if (!names.empty())
-				as_written = input_text_as_written<node>(line, type);
-			if (tref block = block_reading_constant<node>(as_written,
-				&names))
-			{
-				it->second->reject(stream_pos(time_step));
-				return r.with_error(code::unsupported_operation,
-					"a `{ }` block of the input reads an uninterpreted "
-					"constant of the run, which a run cannot yet hold at "
-					"the value it chose; the input is refused",
-					{{label::value, truncate_for_message(TAU_TO_STR(block))},
-					 {label::name, get_var_name<node>(var)}});
+		if (!names.empty())
+			as_written = input_text_as_written<node>(line, type);
+		// A constant of the run's text that the input names and that has
+		// no value yet (construction folded it away before the run was set
+		// up, so no part of the specification reads it) takes its type's
+		// default now, the value setup gives a constant no part
+		// constrains, so that the input reads it.
+		if (as_written)
+			for (tref c : constants_deep<node>(as_written)) {
+				TAU_TRY(bool chosen, value_text_constant(c));
+				(void) chosen;
 			}
-		}
+		tref block = block_reading_constant<node>(as_written, &names);
 		// The constants the input names, in its local definitions too: a
 		// name is one constant of one type, and a constant the
 		// specification reads has a value before an input may name it.
@@ -231,11 +332,60 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				r.merge(std::move(readable));
 				return r;
 			}
-		auto cnst = r.merge_take(ba_constants<node>::get_input(line,
-				get_ba_type_tree<node>(type)));
+		// A `{ }` block of the input that reads a constant the run does not
+		// hold (one an update brings, or a label of the input) is replaced
+		// by the condition it places on the constant, as a block of the
+		// specification is, when every such constant has finitely many
+		// values (constants_read_by_condition). The condition stays inside
+		// the input's value, and an update read from it chooses the value
+		// with it (plan_update). The read is lifted out of any
+		// run_values_scope, inside which the block would be decided with
+		// the constant free. A condition that is not given refuses the
+		// input (condition_refused), with its cause: the block left as an
+		// atom would be decided free later. An input whose blocks read a
+		// constant of the run too is lifted only where it is built at the
+		// run's values (input_definitions_at_the_values): free, that
+		// constant's blocks would be asked for a condition of their own.
+		tref written = as_written ? as_written
+			: input_text_as_written<node>(line, type);
+		const std::vector<std::string> by_condition =
+			constants_read_by_condition<node>(written, names);
+		report condition_failure;
+		auto read_by_condition = [&](bool lifted, auto build) {
+			if (!lifted || by_condition.empty()) return build();
+			report before = take_pending_report();
+			auto out = [&] { run_values_lift lift; return build(); }();
+			report during = take_pending_report();
+			note_pending_report(std::move(before));
+			if (during.has_error())
+				condition_failure.append(std::move(during));
+			else note_pending_report(std::move(during));
+			return out;
+		};
+		// an input one of whose blocks was given no condition is refused,
+		// and asked for again
+		auto condition_refused = [&] {
+			if (!condition_failure.has_error()) return false;
+			it->second->reject(stream_pos(time_step));
+			r.error(code::unsupported_operation,
+				"a `{ }` block of the input reads an uninterpreted "
+				"constant the run does not hold, and the condition the "
+				"block places on its value could not be given; the "
+				"input is refused",
+				{{label::value, truncate_for_message(TAU_TO_STR(
+					block_reading_constant<node>(written,
+						&by_condition)))},
+				 {label::name, get_var_name<node>(var)}});
+			r.append(std::move(condition_failure));
+			return true;
+		};
+		auto cnst = r.merge_take(read_by_condition(!block, [&] {
+			return ba_constants<node>::get_input(line,
+				get_ba_type_tree<node>(type)); }));
 		// A refused value is not read again when the step is entered
 		// again (continue_running re-prompts for it): the next one is.
 		if (!cnst) {
+			r.append(std::move(condition_failure));
 			it->second->reject(stream_pos(time_step));
 			auto type_name = r.merge_take(get_ba_type_name<node>(type));
 			return r.with_assert_check_error(code::parse_error,
@@ -246,9 +396,46 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				 {label::time_point,
 					get_io_time_point<node>(tau::trim(var))}});
 		}
+		if (condition_refused()) return r;
+
+		// typed by itself, as an update is: a stream of the run it types
+		// otherwise refuses the input, and the run goes on
+		if (!r.merge_take(check_input_stream_types(line, type))) {
+			it->second->reject(stream_pos(time_step));
+			return r;
+		}
+		// Before the closure check, which reads the definitions
+		// registered now. A value whose blocks were read by condition is
+		// kept as read: read again, its blocks would be decided free.
+		auto applied = by_condition.empty()
+			? r.merge_take(input_with_definitions(line, std::move(*cnst)))
+			: std::move(cnst);
+		if (!applied) {
+			it->second->reject(stream_pos(time_step));
+			return r;
+		}
 
 		tref wrapped_const = build_bf_ba_constant<node>(
-			cnst->first, type);
+			applied->first, type);
+		// A parsed value its type does not hold is refused, not read
+		// as a null.
+		if (!wrapped_const) {
+			it->second->reject(stream_pos(time_step));
+			return not_a_value_of_type<node>(r, type);
+		}
+		// A named point is the constant of its name, read at the run's
+		// value when the step reads its inputs (read_input_constants). A
+		// point the run cannot read (a name it has with another type, has
+		// no value for, or has no constant of) is refused here, and the
+		// input is asked for again; the run goes on.
+		if (tref point = named_point_of<node>(wrapped_const))
+			if (auto readable = named_point_value(point);
+				!readable.has_value())
+			{
+				it->second->reject(stream_pos(time_step));
+				r.merge(std::move(readable));
+				return r;
+			}
 
 		// Check that the input is a closed formula
 		TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(wrapped_const));
@@ -266,32 +453,29 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		}
 		// An input that reaches a constant of the run through a definition
 		// of the session (`p(x:sbf) := x = <:c>:sbf.`, then the input
-		// `p(1:sbf).`, or `p(1:sbf) && <:c>:sbf = <:c>:sbf.`): the run reads
-		// its values into the input as written, and the call stands for the
-		// definition's body only after that, so the body's constant is
-		// read free (at c = 0 the input is F, and it was read as T).
-		// Refused, and the input is asked for again. A call needs `(`; a
-		// text that names a constant but did not parse as written is not
-		// judged.
+		// `p(1:sbf).`, or `p(1:sbf) && <:c>:sbf = <:c>:sbf.`): the call
+		// stands for the definition's body only when the step applies the
+		// definitions, after the run's values were put in the input, so the
+		// body's constant would be read free (at c = 0 the input is F, and
+		// it was read as T). It is read with the definitions the input
+		// calls applied, their bodies at the run's values (below). A call
+		// needs `(`; a text that names a constant but did not parse as
+		// written is not judged.
+		tref through = nullptr;
 		if (line.find('(') != std::string::npos
 			&& (as_written || line.find('<') == std::string::npos))
-			if (tref c = constant_through_a_definition<node>(
-				as_written, wrapped_const, names))
-			{
-				it->second->reject(stream_pos(time_step));
-				return r.with_error(code::unsupported_operation,
-					"the input reads an uninterpreted constant of the "
-					"run through a definition of the session, which a "
-					"run does not yet read at the value it chose; the "
-					"input is refused",
-					{{label::value, TAU_TO_STR(c)},
-					 {label::name, get_var_name<node>(var)}});
-			}
-		// a local definition that reads a constant of the run: the value
-		// with the run's values in its definitions too
+			through = constant_through_a_definition<node>(
+				as_written, wrapped_const, names);
+		// a text that names no constant is read as written too
+		if (through && !as_written)
+			as_written = input_text_as_written<node>(line, type, true);
+		// A local definition, a `{ }` block or a definition of the session
+		// that reads a constant of the run: the value with the run's
+		// values in the text, its blocks and the definitions it calls.
 		if (as_written)
-			if (tref at_values = input_definitions_at_the_values(
-				as_written, type))
+			if (tref at_values = read_by_condition(true, [&] {
+				return input_definitions_at_the_values(as_written,
+					type); }))
 			{
 				// its main formula as written, for the streams it names
 				tref main = tau::get(as_written).find_top(
@@ -300,11 +484,32 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				inputs_from_text_.emplace_back(tau::geth(at_values),
 					tau::geth(fm ? fm : as_written));
 				wrapped_const = at_values;
+				block = through = nullptr;
 			}
+		if (condition_refused()) return r;
+		// not built at the values (a constant the run has no value for,
+		// or a text that does not build): refused, and asked for again
+		if (block) {
+			it->second->reject(stream_pos(time_step));
+			return r.with_error(code::unsupported_operation,
+				"a `{ }` block of the input reads an uninterpreted "
+				"constant of the run, and the input could not be read "
+				"at the value the run chose; the input is refused",
+				{{label::value, truncate_for_message(TAU_TO_STR(block))},
+				 {label::name, get_var_name<node>(var)}});
+		}
+		if (through) {
+			it->second->reject(stream_pos(time_step));
+			return r.with_error(code::unsupported_operation,
+				"the input reads an uninterpreted constant of the "
+				"run through a definition of the session, and could "
+				"not be read at the value the run chose; the input is "
+				"refused",
+				{{label::value, TAU_TO_STR(through)},
+				 {label::name, get_var_name<node>(var)}});
+		}
 		// the input's text as written, for the order of its values
-		if (tref text = as_written ? as_written
-			: input_text_as_written<node>(line, type))
-		{
+		if (tref text = as_written ? as_written : written) {
 			tref main = tau::get(text).find_top(is<node, tau::main>);
 			inputs_texts_.emplace_back(tau::geth(wrapped_const),
 				tau::geth(main ? tau::trim(main) : text));
@@ -313,6 +518,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 	}
 
 	LOG_TRACE << "read/value: " << LOG_VAL(value);
+	failed_read_stream.clear();
 	return r.with_assert_check_value(read_result{ value, false });
 }
 
@@ -453,6 +659,21 @@ result<bool> interpreter<node>::build_inputs(
 		if (layout.is_input)
 			for (auto& c : layout.components)
 				adt_member_root[c.io_var->get()] = root_sid;
+	// Width of the label column the console prompts of this build share:
+	// the longest name among the streams built for the console, so the
+	// padding depends on this build's streams alone, not on what was
+	// constructed earlier in the process.
+	size_t label_width = 0;
+	for (auto& [cv, sid] : current_inputs) {
+		tref v = canonize<node>(cv);
+		if (auto rit = adt_member_root.find(v); rit != adt_member_root.end())
+		{
+			if (ctx.adt_streams.at(rit->second).stream_id == 0)
+				label_width = std::max(label_width,
+					dict(rit->second).length());
+		} else if (sid == 0) label_width = std::max(label_width,
+			get_var_name<node>(v).length());
+	}
 	// One shared reader (and therefore one physical stream) per active
 	// root, built the first time one of its members is seen below -- this
 	// groups a root's members BEFORE its physical stream is instantiated,
@@ -559,7 +780,7 @@ result<bool> interpreter<node>::build_inputs(
 							ctx.console_input_factory(root_name));
 				else
 					physical = std::make_unique<console_prompt_input_stream>(
-						root_name);
+						root_name, label_width);
 				reader_it = adt_readers.emplace(root_sid,
 					std::make_shared<adt_tuple_reader<node>>(
 						std::move(physical), layout)).first;
@@ -571,8 +792,15 @@ result<bool> interpreter<node>::build_inputs(
 			adapter->reader = reader_it->second;
 			adapter->path = comp->path;
 			out_inputs.emplace(var, std::move(adapter));
-			if (layout.stream_id != 0 && !ctx.input_remaps.contains(
-					dict(root_sid)))
+			if (auto remap = ctx.input_remaps.find(dict(root_sid));
+				remap != ctx.input_remaps.end())
+			{
+				// a remapped reader of a file reads that file
+				if (auto f = std::dynamic_pointer_cast<file_input_stream>(
+					remap->second); f)
+						out_sources[var] = dict(f->path());
+			}
+			else if (layout.stream_id != 0)
 				out_sources[var] = layout.stream_id;
 			continue;
 		}
@@ -587,11 +815,17 @@ result<bool> interpreter<node>::build_inputs(
 				pv != previous_inputs.end())
 				out_inputs.emplace(var, pv->second);
 			else out_inputs.emplace(var, std::move(it->second->rebuild()));
+			// The file a remapped file reader reads is its source, not
+			// the declared one: an output opened over it would empty it.
+			if (auto f = std::dynamic_pointer_cast<file_input_stream>(
+				out_inputs.at(var)); f)
+					out_sources[var] = dict(f->path());
 		} else {
 			if (stream_id == 0) out_inputs.emplace(var,
 				ctx.console_input_factory
 					? ctx.console_input_factory(vn)
-					: std::make_shared<console_prompt_input_stream>(vn));
+					: std::make_shared<console_prompt_input_stream>(vn,
+						label_width));
 			else {
 				// Continuity across update rebuilds: keep the
 				// previous stream object when this variable already
@@ -613,6 +847,64 @@ result<bool> interpreter<node>::build_inputs(
 			}
 		}
 	}
+	return r.with_value(true);
+}
+
+/** @internal @copydoc interpreter::keep_written_outputs @endinternal */
+template<NodeType node>
+result<bool> interpreter<node>::keep_written_outputs(tref written,
+	tref normalized)
+{
+	result<bool> r;
+	if (!written || !normalized) return r.with_value(true);
+	// The tree as written carries the directions its names give (`o5` an
+	// output); a stream its declaration makes an input (`o5 := in
+	// console`) is an input of the run, and no output it prints. The
+	// directions are those of the streams of this run, as the normalized
+	// specification has them.
+	written = resolve_io_vars<node>(ctx, written);
+	auto is_out_var = [](tref n) {
+		const tau& tn = tau::get(n);
+		return tn.is(tau::variable)
+			&& io_var_direction<node>(tn.child(0)) == 2
+			&& !is_excluded_output(n);
+	};
+	subtree_map<node, size_t> still_named;
+	for (tref v : tau::get(normalized).select_all(is_out_var))
+		still_named.emplace(canonize<node>(v), 0);
+	// Only the streams the normalization dropped: the others keep the
+	// streams make_interpreter opened for them (a stream of a clause not
+	// selected stays closed). A stream inside a constant (`{ ... }`) is
+	// no stream of this run.
+	subtree_map<node, size_t> dropped;
+	for (tref var_node : tau::get(written).select_all_until(is_out_var,
+		is<node, tau::ba_constant>))
+	{
+		tref var = canonize<node>(var_node);
+		if (still_named.contains(var) || outputs.contains(var)
+			|| dropped.contains(var)) continue;
+		size_t type_id = tau::get(var_node).get_ba_type();
+		if (type_id == 0) type_id = ctx.type_of(var);
+		// no type, its own or a declared one: no stream the run can write
+		if (type_id == 0) continue;
+		auto it = ctx.outputs.find(var);
+		if (it == ctx.outputs.end()) {
+			ctx.add_output_console(get_var_name<node>(var), type_id);
+			it = ctx.outputs.find(var);
+		}
+		LOG_DEBUG << "Output written in the specification and dropped by "
+			"its normalization, kept: " << LOG_FM(var);
+		dropped.emplace(var, it->second);
+	}
+	if (dropped.empty()) return r.with_value(true);
+	output_streams<node> added;
+	subtree_map<node, size_t> added_sources;
+	TAU_TRY([[maybe_unused]] bool built, build_outputs(dropped, outputs,
+		output_stream_sources, added, added_sources));
+	TAU_TRY([[maybe_unused]] bool opened, open_deferred_outputs(added));
+	for (auto& [var, stream] : added) outputs.emplace(var, stream);
+	for (auto& [var, sid] : added_sources)
+		output_stream_sources.emplace(var, sid);
 	return r.with_value(true);
 }
 
@@ -640,20 +932,47 @@ result<bool> interpreter<node>::open_deferred_outputs(
 	output_streams<node>& outs)
 {
 	result<bool> r;
-	std::vector<serialized_constant_output_stream*> held;
+	std::vector<std::pair<tref, serialized_constant_output_stream*>> held;
 	for (auto& [var, stream] : outs) {
 		if (!stream) continue;
 		if (!stream->prepare_deferred()) {
-			for (auto* s : held) s->abandon_deferred();
+			for (auto& [_, s] : held) s->abandon_deferred();
 			return r.with_error(code::io_error,
 				"the file of an output stream could not be opened, "
 				"so no file was emptied",
 				{{label::name, get_var_name<node>(var)}});
 		}
-		held.push_back(stream.get());
+		held.emplace_back(var, stream.get());
 	}
-	for (auto* s : held) s->commit_deferred();
+	// Emptying a held file fails only when neither resizing it nor
+	// opening it again works; the files emptied before it stay empty.
+	for (auto& [var, s] : held)
+		if (!s->commit_deferred())
+			return r.with_error(code::io_error,
+				"the file of an output stream could not be emptied",
+				{{label::name, get_var_name<node>(var)}});
 	return r.with_value(true);
+}
+
+// A new writer for a remapped output stream. A remapped file writer is
+// rebuilt deferred, as a declared file output is: its file is opened, and
+// so emptied, only when the plan it belongs to commits
+// (open_deferred_outputs), never for a plan that is dropped (a rejected
+// candidate, can_extend). A file that cannot be opened (a directory, say)
+// is an error of the plan: rebuilt the old way, the writer would open its
+// file at once and fail only at its first value, after the plan had
+// emptied the files of the other new outputs.
+inline result<std::shared_ptr<serialized_constant_output_stream>>
+	rebuild_remapped_output(
+		const std::shared_ptr<serialized_constant_output_stream>& remap)
+{
+	result<std::shared_ptr<serialized_constant_output_stream>> r;
+	if (auto f = std::dynamic_pointer_cast<file_output_stream>(remap); f) {
+		auto d = r.merge_take(file_output_stream::make(f->path(), true));
+		if (!d) return r;
+		return r.with_value(std::move(*d));
+	}
+	return r.with_value(remap->rebuild());
 }
 
 /** @internal @copydoc interpreter::build_outputs @endinternal */
@@ -695,6 +1014,29 @@ result<bool> interpreter<node>::build_outputs(
 		if (!layout.is_input)
 			for (auto& c : layout.components)
 				adt_member_root[c.io_var->get()] = root_sid;
+	// Width of the label column the console prompts of this build share:
+	// the longest name among the streams built for the console, so the
+	// padding depends on this build's streams alone, not on what was
+	// constructed earlier in the process.
+	// A remapped output (a table program's warm-up, `o__warmup`, kept in
+	// a vector) and an excluded one print no label: a table interpreter
+	// is given them with the console ones (make_table_interpreter), where
+	// `run` leaves them out (collect_output_streams).
+	size_t label_width = 0;
+	for (auto& [cv, sid] : current_outputs) {
+		tref v = canonize<node>(cv);
+		if (auto rit = adt_member_root.find(v); rit != adt_member_root.end())
+		{
+			if (ctx.adt_streams.at(rit->second).stream_id == 0
+				&& !ctx.output_remaps.contains(
+					std::string(dict(rit->second))))
+					label_width = std::max(label_width,
+						dict(rit->second).length());
+		} else if (sid == 0 && !is_excluded_output(v)
+			&& !ctx.output_remaps.contains(get_var_name<node>(v)))
+				label_width = std::max(label_width,
+					get_var_name<node>(v).length());
+	}
 	std::map<size_t, std::shared_ptr<adt_tuple_writer<node>>> adt_writers;
 
 	// open the corresponding streams for output and store them in streams
@@ -733,14 +1075,29 @@ result<bool> interpreter<node>::build_outputs(
 							break;
 						}
 					}
+					// A new writer of a file empties it when its plan
+					// commits: the file must be none an input reads.
+					if (!old_physical) {
+						if (auto f = std::dynamic_pointer_cast<
+							file_output_stream>(remap->second); f
+							&& read_as_input(dict(f->path())))
+								return r.with_error(
+									code::invalid_output_stream,
+									messages::input_and_output_on_one_file,
+									{{label::name, f->path()}});
+						auto fresh = r.merge_take(
+							rebuild_remapped_output(remap->second));
+						if (!fresh) return r;
+						old_physical = std::move(*fresh);
+					}
 					physical = std::make_unique<
-						adt_shared_physical_output_stream>(old_physical
-							? std::move(old_physical)
-							: remap->second->rebuild());
+						adt_shared_physical_output_stream>(
+							std::move(old_physical));
 				}
 				else if (layout.stream_id == 0)
 					physical = std::make_unique<
-						console_prompt_output_stream>(root_name);
+						console_prompt_output_stream>(root_name,
+							label_width);
 				else {
 					// Continuity: reuse the group's previous physical
 					// file stream (see build_inputs' ADT branch).
@@ -784,7 +1141,7 @@ result<bool> interpreter<node>::build_outputs(
 				}
 				writer_it = adt_writers.emplace(root_sid,
 					std::make_shared<adt_tuple_writer<node>>(
-						std::move(physical), layout)).first;
+						std::move(physical), layout, current_outputs)).first;
 			}
 			auto comp = std::ranges::find_if(layout.components,
 				[&](const auto& c) { return c.io_var->get() == var; });
@@ -805,10 +1162,23 @@ result<bool> interpreter<node>::build_outputs(
 			if (auto pv = previous_outputs.find(var);
 				pv != previous_outputs.end())
 				out_outputs.emplace(var, pv->second);
-			else out_outputs.emplace(var, std::move(it->second->rebuild()));
+			else {
+				// A new writer of a file empties it when its plan
+				// commits: the file must be none an input reads.
+				if (auto f = std::dynamic_pointer_cast<file_output_stream>(
+					it->second); f && read_as_input(dict(f->path())))
+						return r.with_error(code::invalid_output_stream,
+							messages::input_and_output_on_one_file,
+							{{label::name, f->path()}});
+				auto fresh = r.merge_take(
+					rebuild_remapped_output(it->second));
+				if (!fresh) return r;
+				out_outputs.emplace(var, std::move(*fresh));
+			}
 		} else {
 			if (stream_id == 0) out_outputs.emplace(var,
-				std::make_shared<console_prompt_output_stream>(vn));
+				std::make_shared<console_prompt_output_stream>(vn,
+					label_width));
 			else {
 				// Continuity across update rebuilds: keep the
 				// previous stream object when this variable already
@@ -867,6 +1237,16 @@ inline bool report_refutes(const report& rep) {
 		found = true;
 	}
 	return found;
+}
+
+// The step a run at @p time_point that looks @p lookback steps back first
+// decides its whole specification at: their sum, made in 64 bits, or
+// last_time_point when the sum is past it. interpreter::step refuses every
+// step once this is last_time_point, so no step reads the time point the
+// cut sum stands for.
+inline int_t run_reach(int_t time_point, int_t lookback) {
+	return static_cast<int_t>(std::min(
+		int64_t{ time_point } + lookback, last_time_point));
 }
 
 // The code of the last error of `rep`, the error of the failed call itself
@@ -1362,14 +1742,29 @@ static tref block_left_reading_constant(tref spec) {
 //   with which the condition stays satisfiable is that point
 //   (pack_dense_order_candidates);
 // - sbf, tau and every other type, which have no order of their values:
-//   the type's zero; when the zero does not meet @p cond, the one value
-//   @p cond leaves the constant, if it leaves one; else the run is refused
-//   (UNKNOWN), until such a type has a canonical order of its values.
+//   the type's zero; when the zero does not meet @p cond, the first value
+//   in a fixed order that reads only the condition: the atoms of the
+//   type's constants in it (sbf: their variables), else those constants,
+//   sorted by their printed form, cut the type into rows (minterms), and
+//   the values are ordered as their rows are read, first atom first, its
+//   positive side first, a row left out before it is taken in. That order
+//   extends the Boolean order, and over sbf's atoms it is the canonical
+//   order of sbf values (sbf_canonical_compare). The first union of rows
+//   that meets @p cond is taken; when none meets it, the rows are cut in
+//   two by a splitter of each, and the first union of the cut rows is
+//   taken. The rows are searched lazily, a block at a time, with no cap
+//   on the atoms: the command's time and memory limits bound the work.
+//   A value the solver gives is taken only when @p cond leaves the
+//   constant that one value, which is then the least; where the search
+//   does not decide and the value is not forced, the run is refused.
 // A constant @p cond does not read takes the type's zero ({0} of a dense
 // order). The values are then checked: @p cond with all of them in it
 // must be true. No form a session prints or orders decides a value. Where
 // Tau cannot decide whether a value meets @p cond, the run is refused
 // (UNKNOWN), never given another value.
+// When no values of the constants meet @p cond, the error has code unsat:
+// a refutation. A solver that gives up passes its own error on, and a
+// state the steps above rule out is an internal error; neither is unsat.
 template <NodeType node>
 static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	tref cond, const trefs& constants)
@@ -1409,17 +1804,38 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		.splitter_one = node::ba::splitter_one(tau_type<node>()),
 		.mode = solver_mode::general
 	};
-	// whether @p fm is satisfiable; nullopt when Tau cannot decide it
-	auto sat = [](tref fm) -> std::optional<bool> {
+	// The questions the normalizer left to the closed decision below: an
+	// error of the refusal, a rejected candidate of the values chosen.
+	report closed_why;
+	bool closed_asked = false;
+	// Whether @p fm is satisfiable; nullopt when Tau cannot decide it. A
+	// quantifier the normalizer leaves standing (the condition of the data
+	// game's regions that hold the constants rigid) is decided, closed over
+	// the constants, by the owner of its type, as that game decided it.
+	auto sat = [&](tref fm) -> std::optional<bool> {
 		auto s = is_non_temp_nso_satisfiable<node>(fm);
-		if (!s.has_value()) return std::nullopt;
-		return s.value();
+		if (s.has_value()) return s.value();
+		closed_asked = true;
+		closed_why.append(std::move(s).report());
+		return decide_closed_formula<node>(
+			close_over_constants<node>(fm, true), closed_why);
+	};
+	// the questions the closed decision decided, after the normalizer
+	// failed on them: rejected candidates of a decision
+	auto fold_closed = [&] {
+		if (!closed_asked) return;
+		append_rejected_candidate(r, "the normalizer, which leaves a "
+			"quantifier of the condition standing", TAU_TO_STR(cond),
+			std::move(closed_why));
+		closed_why.clear();
+		closed_asked = false;
 	};
 	auto with = [](tref fm, tref c, tref v) {
 		return rewriter::replace<node>(fm,
 			subtree_map<node, tref>{ { c, v } });
 	};
 	auto refused = [&](tref c, const std::string& why) {
+		r.append(std::move(closed_why));
 		return r.with_error(code::solver_error,
 			"UNKNOWN: " + why + "; the run is refused",
 			{{label::value, name_of(c)}});
@@ -1436,26 +1852,230 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		if (v.starts_with(":")) v.remove_prefix(1);
 		return v.starts_with("bv");
 	};
-	// the value of @p c in a model of @p fm the solver gives, or nullptr
-	auto solved_value = [&](tref fm, tref c) -> tref {
+	// the value of @p c in a model of @p fm that the solver gives;
+	// nullptr, with the solver's report in @p why, when it gives none
+	auto solved_value = [&](tref fm, tref c, report& why) -> tref {
 		auto solved = solve<node>(fm, options);
-		if (!solved.has_value()) return nullptr;
+		if (!solved.has_value()) {
+			why = std::move(solved).report();
+			return nullptr;
+		}
 		for (const auto& [k, v] : solved.value())
 			if (tau::subtree_equals(as_bf(k), c)) return as_bf(v);
+		// A model that leaves c out holds for every value of c, zero
+		// among them; it is asked for only when zero does not meet fm.
+		why.error(code::internal_error, "the solver's model of the "
+			"condition has no value of the uninterpreted constant");
 		return nullptr;
 	};
 	subtree_map<node, tref> model;
 	tref cur = cond ? cond : tau::_T();
 	if (!tau::get(cur).equals_T()) {
 		auto some = sat(cur);
+		if (!some) r.append(std::move(closed_why));
 		if (!some) return r.with_error(code::solver_error,
 			"UNKNOWN: whether some values of the uninterpreted constants "
 			"meet the condition they are chosen from could not be "
 			"decided; the run is refused");
-		if (!*some) return r.with_error(code::solver_error,
-			"UNKNOWN: no values of the uninterpreted constants meet the "
-			"condition they are chosen from; the run is refused");
+		// decided: no values meet it, a refutation
+		if (!*some) {
+			fold_closed();
+			return r.with_error(code::unsat,
+				"no values of the uninterpreted constants meet the "
+				"condition they are chosen from");
+		}
 	}
+	// The least value of a constant of a type with no order of its own
+	// (sbf, tau) is read over the generators of its type in cur: the atoms
+	// of the type's constants there (pack_constant_atoms: sbf's variables),
+	// else the constants themselves, sorted by their printed form, so that
+	// they depend on cur alone, never on what the session saw before.
+	// Their rows (minterms) are read first generator first, its positive
+	// side first. There is no cap on the generators: the search below
+	// reads the rows lazily, a block of rows at a time, and polls the
+	// command's limits (check_limits), which bound its work.
+	auto reduce = [&](tref t) -> tref {
+		auto red = bf_reduce_canonical<node>()(t);
+		if (red.has_value()) return red.value();
+		closed_why.append(std::move(red).report());
+		return nullptr;
+	};
+	auto generators = [&](size_t tid) {
+		trefs gs;
+		auto add_gen = [&](tref g) {
+			if (std::ranges::none_of(gs, [&](tref o) {
+				return tau::subtree_equals(o, g); })) gs.push_back(g);
+		};
+		for (tref k : tau::get(cur).select_all([&](tref n) {
+			const auto& t = tau::get(n);
+			if (!t.is(tau::bf) || !t.has_child()) return false;
+			const auto& v = tau::get(tau::trim(n));
+			return v.is_ba_constant() && v.get_ba_type() == tid; }))
+		{
+			if (auto atoms = pack_constant_atoms<node>(tid, k))
+				for (tref a : *atoms) add_gen(a);
+			else add_gen(k);
+		}
+		return atomless_stable_sort<node>(std::move(gs));
+	};
+	// A block of rows: the conjunction p of literals of the first j
+	// generators, which holds the rows that extend it. The blocks of the
+	// generators' tree, read left (positive) child first, hold the rows in
+	// their order, each block a run of consecutive rows.
+	using block = std::pair<tref, size_t>;
+	// The first value of c, in the lexicographic order of the rows of
+	// @p gs (a row left out before it is taken in), that is a union of
+	// rows and meets cur; nullptr when no union of the rows meets cur;
+	// nullopt when a question is undecided or a value does not reduce.
+	// The order extends the Boolean order, so a least value is the first;
+	// over sbf's atoms it is the canonical order of sbf values
+	// (sbf_canonical_compare).
+	//
+	// A depth-first search over the blocks in their order, with
+	// backtracking. A block is left out first (c & p = 0) when cur, with
+	// the blocks decided before it, stays satisfiable without it; when
+	// that branch has no completion, the block is taken in: a row (j =
+	// gs.size()) as a whole (c' & p = 0), a larger block as not empty
+	// (c & p != 0) and cut in two by its next generator, whose halves are
+	// read in turn. The first branch that decides every block is the
+	// least: the branches are tried in the lexicographic order of the
+	// rows' choices (a block left out is the least choice of its rows; of
+	// the others, those that leave out its left half come first), and a
+	// branch is cut only when no value at all, a union of rows or not,
+	// meets cur with its choices, so no union is lost. When every block
+	// is decided, c is that union (the blocks cover 1), and the value
+	// meets cur, which the satisfiability of each choice kept. Each
+	// branch builds only its own blocks, never the whole set of rows.
+	auto least_union = [&](tref c, size_t tid, const trefs& gs)
+		-> std::optional<tref>
+	{
+		const size_t n = gs.size();
+		auto off = [&](tref m) {
+			return tau::build_bf_eq_0(tau::build_bf_and(c, m)); };
+		auto on = [&](tref m) {
+			return tau::build_bf_eq_0(tau::build_bf_and(
+				tau::build_bf_neg(c), m)); };
+		tref fixed = cur;
+		tref v = tau::_0(tid);
+		std::vector<block> pending{ { tau::_1(tid), 0 } };
+		// a block left out, to be taken in when that has no completion
+		struct choice {
+			tref fixed, v;
+			std::vector<block> pending;
+			tref p;
+			size_t j;
+		};
+		std::vector<choice> trail;
+		// takes the block p of depth j in; false when no value meets cur
+		// so, nullopt when that is undecided
+		auto take_in = [&](tref p, size_t j) -> std::optional<bool> {
+			if (j == n) {
+				tref taken = tau::build_wff_and(fixed, on(p));
+				auto ok = sat(taken);
+				if (ok && *ok) {
+					fixed = taken;
+					v = tau::build_bf_or(v, p);
+				}
+				return ok;
+			}
+			// A block that every value meeting cur with the choices
+			// holds whole (c' & p != 0 unsatisfiable) is taken in whole,
+			// uncut: cut, no nonzero half of it could be left out, each
+			// would be taken in, and so every row of it, with no choice
+			// left to come back to; the value and the choices to come
+			// back to are the same, with fewer questions.
+			auto part = sat(tau::build_wff_and(fixed, tau::build_bf_neq_0(
+				tau::build_bf_and(tau::build_bf_neg(c), p))));
+			if (part && !*part) {
+				v = tau::build_bf_or(v, p);
+				return true;
+			}
+			tref some = tau::build_wff_and(fixed, tau::build_bf_neq_0(
+				tau::build_bf_and(c, p)));
+			auto ok = sat(some);
+			if (ok && *ok) {
+				fixed = some;
+				// the right half after the left one
+				pending.emplace_back(tau::build_bf_and(p,
+					tau::build_bf_neg(gs[j])), j + 1);
+				pending.emplace_back(tau::build_bf_and(p, gs[j]), j + 1);
+			}
+			return ok;
+		};
+		for (;;) {
+			check_limits();
+			if (pending.empty()) {
+				if (tref reduced = reduce(v)) return reduced;
+				return std::nullopt;
+			}
+			auto [b, j] = pending.back();
+			pending.pop_back();
+			tref p = reduce(b);
+			if (!p) return std::nullopt;
+			if (tau::get(p).equals_0()) continue;
+			tref left_out = tau::build_wff_and(fixed, off(p));
+			auto ok = sat(left_out);
+			if (!ok) return std::nullopt;
+			if (*ok) {
+				trail.push_back({ fixed, v, pending, p, j });
+				fixed = left_out;
+				continue;
+			}
+			auto in = take_in(p, j);
+			if (!in) return std::nullopt;
+			// no value takes the block in either: back to the last block
+			// left out, which is then taken in
+			while (!*in) {
+				check_limits();
+				if (trail.empty()) return std::optional<tref>(nullptr);
+				choice back = std::move(trail.back());
+				trail.pop_back();
+				fixed = back.fixed;
+				v = back.v;
+				pending = std::move(back.pending);
+				in = take_in(back.p, back.j);
+				if (!in) return std::nullopt;
+			}
+		}
+	};
+	// A splitter of each row of @p gs, joined: with it as one more
+	// generator, every row is cut in two, and in an atomless type some
+	// union of the cut rows meets a satisfiable cur (a value meets cur as
+	// each value of the same part, empty, whole or cut, of each row does).
+	// The rows are read in their order, a block that reduces to 0 not cut
+	// further. nullptr when a row has no splitter or does not reduce.
+	auto splitter_of_rows = [&](const trefs& gs, size_t tid) -> tref {
+		tref s = tau::_0(tid);
+		std::vector<block> pending{ { tau::_1(tid), 0 } };
+		while (!pending.empty()) {
+			check_limits();
+			auto [b, j] = pending.back();
+			pending.pop_back();
+			tref m = reduce(b);
+			if (!m) return nullptr;
+			if (tau::get(m).equals_0()) continue;
+			if (j < gs.size()) {
+				pending.emplace_back(tau::build_bf_and(m,
+					tau::build_bf_neg(gs[j])), j + 1);
+				pending.emplace_back(tau::build_bf_and(m, gs[j]), j + 1);
+				continue;
+			}
+			tref x = nullptr;
+			if (tau::get(m).equals_1())
+				x = node::ba::splitter_one(get_ba_type_tree<node>(tid));
+			else {
+				auto sp = atomless_bad_splitter<node>(m);
+				if (!sp.has_value()) {
+					closed_why.append(std::move(sp).report());
+					return nullptr;
+				}
+				x = sp.value();
+			}
+			if (!x) return nullptr;
+			s = tau::build_bf_or(s, x);
+		}
+		return reduce(s);
+	};
 	for (tref c : order) {
 		const size_t tid = tau::get(c).get_ba_type();
 		tref zero = typed_default_constant<node>(tid);
@@ -1520,8 +2140,10 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 						if (!k.has_value() || !k.value()) return nullptr;
 						return as_bf(k.value());
 					};
-					if (!w) return refused(c, "the least value of a "
-						"bitvector constant could not be found");
+					// a bitvector type has a width
+					if (!w) return r.with_error(code::internal_error,
+						"a bitvector type of an uninterpreted constant "
+						"has no width", {{label::value, name_of(c)}});
 					std::vector<bool> bits(w, false);
 					for (size_t i = w; i-- > 0; ) {
 						std::vector<bool> b = bits;
@@ -1537,39 +2159,94 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		} else if (pack_type_is_dense_order<node>(tid)) {
 			// the simplest point of the values c can take, the constants
 			// after it still free: the first candidate, simplest first,
-			// with which the condition stays satisfiable
+			// with which the condition stays satisfiable. Every cell is
+			// listed: only an endpoint left named or inexact, which type
+			// inference rules out (a named point is a constant symbol by
+			// then), or a dense order without a lister gives no list.
 			auto candidates = pack_dense_order_candidates<node>(tid, cur);
-			if (!candidates) return refused(c, "the points an "
-				"uninterpreted constant of a dense order can take could "
-				"not be listed");
+			if (!candidates) return r.with_error(code::internal_error,
+				"the points a constant of a dense order can take were "
+				"not listed", {{label::value, name_of(c)}});
 			for (tref p : *candidates) {
 				auto ok = sat(with(cur, c, p));
 				if (!ok) return undecided(c);
 				if (*ok) { value = p; break; }
 			}
-		} else {
-			// no order of the values: the zero, else the one value left
-			if (*zero_meets) value = zero;
-			else {
-				tref v = solved_value(cur, c);
-				std::optional<bool> other = true;
-				if (v) other = sat(tau::build_wff_and(cur,
-					tau::build_bf_neq(c, v)));
-				if (!other) return undecided(c);
-				if (!v || *other)
-					return refused(c, "the condition does not let an "
-						"uninterpreted constant take its type's zero, and "
-						"its values have no order to choose the least of "
-						"the others by; write the value wanted");
-				value = v;
+		} else if (*zero_meets) value = zero;
+		else {
+			// no order of the type's own. A value the solver gives is
+			// taken first when cur leaves c no other: then it is the only
+			// value that meets cur, so the least. Otherwise the first
+			// value of the order of the rows of the generators that is a
+			// union of rows and meets cur; when no union meets it, the
+			// first over the rows cut in two by a splitter of each. Any
+			// other value the solver gives is not known to be the least
+			// and is never taken. cur is satisfiable (checked above, and
+			// kept so by each value taken), so a solver that gives no
+			// value of c gave up: its own error is passed on, never as a
+			// refutation (a model without c is an internal error,
+			// solved_value).
+			report why;
+			tref v = solved_value(cur, c, why);
+			std::optional<bool> other = true;
+			if (v) other = sat(tau::build_wff_and(cur,
+				tau::build_bf_neq(c, v)));
+			if (v && other && !*other) value = v;
+			else if (const trefs gs = generators(tid);
+				std::optional<tref> least = least_union(c, tid, gs))
+			{
+				value = *least;
+				if (!value) {
+					// no union of the rows meets cur: the rows cut in two
+					// by a splitter of each, and values between them let
+					// in
+					trefs split = gs;
+					tref sp = splitter_of_rows(gs, tid);
+					if (!sp) return undecided(c);
+					split.push_back(sp);
+					auto cut = least_union(c, tid, split);
+					if (!cut) return undecided(c);
+					value = *cut;
+				}
+				// some union of the cut rows meets the satisfiable cur
+				// (splitter_of_rows): none is a state the steps above
+				// rule out
+				if (!value) {
+					r.append(std::move(why));
+					return r.with_error(code::internal_error, "no "
+						"value of the order of an uninterpreted "
+						"constant's values meets the condition it is "
+						"chosen from, which some value meets",
+						{{label::value, name_of(c)}});
+				}
+			} else {
+				// the search did not decide, and no value is known to be
+				// the least
+				if (v) return undecided(c);
+				demote_errors_with_code(why, code::unsat);
+				const code failed = last_error_code(why)
+					.value_or(code::solver_error);
+				r.append(std::move(why));
+				return r.with_error(failed, "Tau's solver gives no "
+					"value of an uninterpreted constant for the "
+					"condition it is chosen from, which some value "
+					"meets, and the least value of the constant "
+					"could not be decided", {{label::value,
+					name_of(c)}});
 			}
 		}
 		std::optional<bool> meets = false;
 		if (value) meets = sat(with(cur, c, value));
 		if (!meets) return undecided(c);
-		if (!*meets)
-			return refused(c, "no value of an uninterpreted constant "
-				"meets the condition it is chosen from");
+		// cur is satisfiable (checked above, and kept so by each value
+		// taken), and every branch above takes a value with which it
+		// stays so: a value that does not meet cur, or none (no cell of
+		// a dense order keeps it satisfiable), is a state the steps
+		// above rule out.
+		if (!*meets) return r.with_error(code::internal_error,
+			"the value chosen for an uninterpreted constant does not "
+			"meet the condition it is chosen from, which some value "
+			"meets", {{label::value, name_of(c)}});
 		model.emplace(c, value);
 		cur = with(cur, c, value);
 	}
@@ -1581,13 +2258,49 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	}
 	// the values together meet the condition
 	if (cond && !tau::get(cond).equals_T()) {
-		auto n = normalize_non_temp<node>(rewriter::replace<node>(cond, model));
-		if (!n.has_value() || !n.value() || !tau::get(n.value()).equals_T())
-			return r.with_error(code::solver_error,
-				"UNKNOWN: the values Tau's solver gives the uninterpreted "
-				"constants do not meet the condition they were chosen "
-				"from; the run is refused");
+		// the normalizer's truth, or the closed decision of the type of
+		// the quantifiers it leaves standing
+		report why;
+		auto holds = decide_closed_formula<node>(
+			rewriter::replace<node>(cond, model), why);
+		// Each value kept the condition satisfiable, so it holds with all
+		// of them: F breaks that, and a closed condition left undecided
+		// means the deciders gave up.
+		if (holds == std::optional<bool>{ false }) {
+			r.append(std::move(closed_why));
+			r.append(std::move(why));
+			return r.with_error(code::internal_error,
+				"the values chosen for the uninterpreted constants do not "
+				"meet the condition they were chosen from");
+		}
+		// Each value was taken where sat decided the condition with it,
+		// and the condition here is that one with every constant ground:
+		// the normalizer's ground decision, or the same closed decider,
+		// answers it. Only a time limit the user set stops it, which the
+		// unit of work answers with; anything else breaks that invariant.
+		if (!holds) {
+			// a failure of the decision keeps its own code; only a
+			// give-up with no error of its own breaks the invariant
+			const auto root = last_error_code(why);
+			r.append(std::move(closed_why));
+			r.append(std::move(why));
+			if (!time_budget_exhausted().empty())
+				return r.with_error(code::solver_error, "the check that "
+					"the values chosen for the uninterpreted constants "
+					"meet the condition they were chosen from stopped at "
+					"the time limit");
+			if (root) return r.with_error(*root, "the check that the "
+				"values chosen for the uninterpreted constants meet the "
+				"condition they were chosen from failed");
+			return r.with_error(code::internal_error, "the condition "
+				"the uninterpreted constants were chosen from, with every "
+				"chosen value in place, has no truth value, though each "
+				"value kept it satisfiable");
+		}
+		if (why.has_error()) closed_asked = true;
+		closed_why.append(std::move(why));
 	}
+	fold_closed();
 	return r.with_value(std::move(chosen));
 }
 
@@ -1649,24 +2362,81 @@ static tref clock_read_body(tref clause, const int_t aw_warm_up) {
 // of a clause of a safety specification whose always part reads
 // @p aw_warm_up steps back, is executable from step 0: what
 // get_executable_spec solves for the part. F when the part has no
-// executable form.
+// executable form for any values (it reduces to false, or reads a fixed
+// step before 0). A transform or an elimination that gives up is an
+// error, as in get_executable_spec, never F: the values are chosen from
+// the conditions of all the clauses, and one left out would change them.
 template <NodeType node>
-static tref constants_condition_of_part(tref part, const int_t aw_warm_up) {
+static result<tref> constants_condition_of_part(tref part,
+	const int_t aw_warm_up)
+{
 	using tau = tree<node>;
-	auto executable = transform_to_execution<node>(part, 0, true,
-		aw_warm_up);
-	if (!executable.has_value() || !executable.value()
-		|| tau::get(executable.value()).equals_F()) return tau::_F();
-	trefs io_vars = tau::get(executable.value()).select_top(
+	result<tref> r;
+	TAU_TRY_OR(tref executable, transform_to_execution<node>(part, 0, true,
+		aw_warm_up), code::internal_error, "Specification part could not "
+		"be transformed to an executable form");
+	if (!executable) return r.with_error(code::internal_error,
+		"Specification part could not be transformed to an executable "
+		"form");
+	if (tau::get(executable).equals_F()) return r.with_value(tau::_F());
+	trefs io_vars = tau::get(executable).select_top(
 		is_child<node, tau::io_var>);
 	for (tref io_var : io_vars)
 		if (is_io_initial<node>(io_var)
-			&& get_io_time_point<node>(io_var) < 0) return tau::_F();
+			&& get_io_time_point<node>(io_var) < 0)
+			return r.with_value(tau::_F());
 	const int_t at = constants_start_time<node>(io_vars, 0, aw_warm_up);
-	auto constraints = get_uninterpreted_constants_constraints<node>(
-		executable.value(), io_vars, at);
-	return constraints.has_value() && constraints.value()
-		? constraints.value() : tau::_F();
+	TAU_TRY(tref constraints, get_uninterpreted_constants_constraints<node>(
+		executable, io_vars, at));
+	if (!constraints) return r.with_error(code::internal_error,
+		"the constraints on the uninterpreted constants of a "
+		"specification part could not be built");
+	return r.with_value(constraints);
+}
+
+// Whether @p fm, a formula the interpreter makes of the safety encoding of
+// a strategy of @p states states, is too large to execute: deeper than
+// ltl_executable_max_depth nodes or with a conjunction or disjunction wider
+// than ltl_executable_max_width operands (strategy_formula_refused, which
+// leaves the reason for strategy_too_large_message). Measured without
+// recursion before each normalization of an encoding, which recurses over
+// it, and after it, before the walks of its normal form.
+template <NodeType node>
+static bool encoding_too_large(tref fm, size_t states, const char* what) {
+	return ::idni::tau_lang::strategy_formula_refused<node>(fm, states,
+		ltl_executable_max_depth, ltl_executable_max_width, what);
+}
+
+// The message of a build or a step that failed because a strategy encoding
+// is too large to execute, from @p rep, which holds the refusal
+// (strategy_refusal_in); empty when it holds none.
+inline std::string encoding_too_large_message(const report& rep) {
+	const std::string why = ::idni::tau_lang::strategy_refusal_in(rep);
+	if (why.empty()) return {};
+	return why + std::string(::idni::tau_lang::strategy_too_large_marker);
+}
+
+// @p f with each io var whose stream name @p renamed maps renamed to the
+// name it maps to (keep_flags_apart).
+template <NodeType node>
+static tref rename_flag_streams(tref f,
+	const std::map<std::string, std::string>& renamed)
+{
+	using tau = tree<node>;
+	if (renamed.empty()) return f;
+	subtree_map<node, tref> changes;
+	for (tref v : tau::get(f).select_all([](tref n) {
+		return tau::get(n).is(tau::io_var); }))
+		if (auto it = renamed.find(get_var_name<node>(v));
+			it != renamed.end())
+		{
+			const auto& t = tau::get(v);
+			trefs ch{ build_var_name<node>(it->second) };
+			for (size_t c = 1; c < t.children_size(); ++c)
+				ch.push_back(t.child(c));
+			changes.emplace(v, tau::get(t.value, ch));
+		}
+	return changes.empty() ? f : rewriter::replace<node>(f, changes);
 }
 
 // transform_to_execution names the flag streams it adds to a part from 0 in
@@ -1676,8 +2446,11 @@ static tref constants_condition_of_part(tref part, const int_t aw_warm_up) {
 // to the rules of both. Renames each flag of part @p k that another part of
 // @p parts reads, in every alternative of the part alike, to a name no part
 // reads; a part whose flags no other part reads keeps them.
+// With @p renamed, the renames made are put there (old name to new name).
 template <NodeType node>
-static void keep_flags_apart(std::vector<htrefs>& parts, size_t k) {
+static void keep_flags_apart(std::vector<htrefs>& parts, size_t k,
+	std::map<std::string, std::string>* renamed = nullptr)
+{
 	using tau = tree<node>;
 	auto flags_of = [](const htrefs& part, std::set<std::string>& names) {
 		for (const htref& h : part)
@@ -1692,34 +2465,141 @@ static void keep_flags_apart(std::vector<htrefs>& parts, size_t k) {
 	flags_of(parts[k], own);
 	std::set<std::string> taken = others;
 	taken.insert(own.begin(), own.end());
-	std::map<std::string, tref> fresh;
+	std::map<std::string, std::string> fresh;
 	for (const std::string& n : own) {
 		if (!others.contains(n)) continue;
 		size_t c = 0;
 		while (taken.contains(n.substr(0, 2) + std::to_string(c))) ++c;
 		const std::string to = n.substr(0, 2) + std::to_string(c);
 		taken.insert(to);
-		fresh.emplace(n, build_var_name<node>(to));
+		fresh.emplace(n, to);
 	}
+	if (renamed) *renamed = fresh;
 	if (fresh.empty()) return;
 	for (htref& h : parts[k]) {
-		subtree_map<node, tref> changes;
-		for (tref v : tau::get(h->get()).select_all([](tref n) {
-			return tau::get(n).is(tau::io_var); }))
-			if (auto it = fresh.find(get_var_name<node>(v));
-				it != fresh.end())
-			{
-				const auto& t = tau::get(v);
-				trefs ch{ it->second };
-				for (size_t c = 1; c < t.children_size(); ++c)
-					ch.push_back(t.child(c));
-				changes.emplace(v, tau::get(t.value, ch));
-			}
-		if (!changes.empty()) h = tree<node>::geth(
-			rewriter::replace<node>(h->get(), changes));
+		tref renamed_tree = rename_flag_streams<node>(h->get(), fresh);
+		if (renamed_tree != h->get())
+			h = tree<node>::geth(renamed_tree);
 	}
 	LOG_DEBUG << "Flag streams of the part renamed apart from the other "
 		"parts: " << LOG_VAL(parts[k]);
+}
+
+/** @internal @copydoc interpreter::prepare_safety_clause @endinternal */
+template <NodeType node>
+result<interpreter<node>> interpreter<node>::prepare_safety_clause(
+	tref clause, const io_context<node>& ctx_eff,
+	std::vector<std::pair<htref, htref>> clause_constants,
+	const std::optional<ltl_aba_solution<node>>& ltl_sol,
+	const std::vector<std::string>& since_aux_anchor, bool& rejected)
+{
+	result<interpreter<node>> r;
+	union_find_with_sets<decltype(stream_comp), node> output_partition(stream_comp);
+	auto spec_partition = create_spec_partition(clause, output_partition);
+	std::vector<htrefs> ubt_ctn;
+	const int_t aw_warm_up =
+		always_lookback_of_clause<node>(clause);
+	// The first build of a part may take the run side of far fixed steps:
+	// its walk is registered under the part's tree once keep_flags_apart
+	// has renamed it (far_runs_).
+	std::shared_ptr<const far_run<node>> last_far;
+	tref last_clause = nullptr;
+	far_registry registry;
+	// the fixpoint lines of the part being built, printed once its flags
+	// are renamed apart (or as built, when the part is not kept)
+	std::optional<fixpoint_trace_hold> held;
+	auto failure = check_clause_parts(spec_partition,
+		[&](const auto& part) {
+			tref clause_t = part.first->get();
+			last_clause = clause_t;
+			held.reset();
+			held.emplace();
+			return get_executable_spec(clause_t, 0, &clause_constants,
+				aw_warm_up, &last_far);
+		},
+		[&](auto&& checked) {
+			tref part = checked.value();
+			r.merge(std::move(checked));
+			ubt_ctn.push_back({ tree<node>::geth(part) });
+			std::map<std::string, std::string> renamed;
+			keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1, &renamed);
+			if (held) held->release(renamed);
+			held.reset();
+			if (!last_far) return;
+			auto entry = std::make_shared<far_entry>();
+			entry->run = std::move(last_far);
+			entry->clause = tree<node>::geth(last_clause);
+			entry->w = aw_warm_up;
+			entry->renames = std::move(renamed);
+			tref key = ubt_ctn.back()[0]->get();
+			for (tref v : tau::get(key).select_top(
+				is_child<node, tau::io_var>))
+				entry->streams.insert(get_var_name<node>(v));
+			entry->P = entry->run->P;
+			entry->options = verdict_budget_fingerprint<node>();
+			registry[key] = std::move(entry);
+			last_far.reset();
+		},
+		[](const auto& part) { return TAU_TO_STR(part.first->get()); });
+	held.reset();
+	rejected = failure.has_value();
+	if (failure) {
+		r.append(std::move(*failure));
+		return r;
+	}
+	// All parts of spec are realizable; each starts with a single
+	// alternative (I1).
+	std::vector<std::pair<htrefs, htref>> spec_parts;
+	spec_parts.reserve(spec_partition.size());
+	for (auto& [spec_part, out_rep] : spec_partition)
+		spec_parts.emplace_back(htrefs{ spec_part }, out_rep);
+	assignment<node> memory;
+	auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
+		memory, ctx_eff };
+	i.far_runs_ = std::move(registry);
+	i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
+	i.constants_ = std::move(clause_constants);
+
+	// Cache the LTL synthesis solution (if any) for downstream
+	// introspection of the Mealy strategy. Empty for pure-safety /
+	// pure-past-LTL specs that bypassed solve_ltl_aba.
+	i.cached_solution = ltl_sol;
+
+	// LA-N3: anchor the inner-S auxiliaries of the pure-past
+	// compile-away at t = formula_time_point - 1 (S(-1) = false).
+	// Kept on the interpreter so reset() can re-seed.
+	i.since_aux_anchor_ = since_aux_anchor;
+	TAU_TRY_VOID(i.seed_since_aux_bits());
+
+	// A multi-state Mealy strategy's G body (encode_mealy_as_safety)
+	// is enforced from formula_time_point on; the warm-up steps before
+	// it get a fixed-time entry that starts the machine in its initial
+	// state and takes one transition per step. It is a bare ubt_ctn
+	// part, which get_ubt_ctn_at instantiates per step (past times from
+	// memory, future ones eliminated).
+	if constexpr (pack_can_host_bool<node>())
+	if (ltl_sol && ltl_sol->aut.num_states > 1
+			&& i.formula_time_point >= 1) {
+		// the binary state bits of encode_mealy_as_safety
+		const std::vector<std::string> sv_names =
+			::idni::tau_lang::mealy_state_bits(
+				ltl_sol->aut.num_states);
+		TAU_TRY(tref warmup, encode_mealy_warmup<node>(*ltl_sol,
+			sv_names, i.formula_time_point));
+		if (warmup)
+		{
+			// IN-N11: every ubt_ctn part needs its original_spec
+			// entry; the warm-up part is never revised, so it has
+			// no representative.
+			i.ubt_ctn.push_back(htrefs{
+				tree<node>::geth(warmup) });
+			i.original_spec.emplace_back(htrefs{
+				tree<node>::geth(warmup) }, nullptr);
+			i.compute_lookback_and_initial();
+		}
+	}
+
+	return r.with_assert_check_value(std::move(i));
 }
 
 /** @internal @copydoc interpreter::make_interpreter @endinternal */
@@ -1732,24 +2612,26 @@ result<interpreter<node>>
 	if (!spec) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	// A term of type tau is a formula of the tau algebra, no specification
+	// to run; a set of programs is played below.
+	TAU_TRY_VOID(tau_term_as_specification<node>(spec));
 	// A `{ }` block of the specification that reads an uninterpreted
 	// constant is replaced, when its comparison is built, by the condition
 	// it places on the constant, which the run's choice of the values reads
-	// with the rest. A block whose condition is not given is left, and a
-	// value chosen without it could break the block's requirement: such a
-	// run is refused (block_left_reading_constant).
+	// with the rest. A block whose condition is not given is left
+	// (block_left_reading_constant), and a value chosen without it could
+	// break the block's requirement. Such a specification is played by the
+	// game, as `realizable` decides it (block_route): the data game reads
+	// the condition the block places on the constant as the condition of a
+	// class (class_code), the values are chosen from those the game is won
+	// for, and they are put into the blocks too, so the game played with
+	// them decides the blocks with no constant left free. A value that
+	// broke a block would leave that game lost, and the run without a
+	// program, never one that breaks the specification.
 	// (A program-set expression is a block itself; its parameters are
 	// compiled, program_set.h.)
-	if (tref block = tau::get(spec).is(tau::bf) ? nullptr
-		: block_left_reading_constant<node>(spec))
-		return r.with_error(code::unsupported_operation,
-			"a `{ }` block of the specification reads an uninterpreted "
-			"constant, and the condition the block places on the "
-			"constant is not given (the block reads it with streams and "
-			"is nonempty for some values only, or stands as a value "
-			"rather than in a comparison with 0); a run would choose "
-			"the value without it, so the specification is not executed",
-			{{label::value, truncate_for_message(TAU_TO_STR(block))}});
+	const bool block_route = !tau::get(spec).is(tau::bf)
+		&& block_left_reading_constant<node>(spec) != nullptr;
 	// the order the constants occur in as written, the order their values
 	// are printed in
 	// the values of the constants are chosen from this text: the
@@ -1758,6 +2640,11 @@ result<interpreter<node>>
 	constant_choice_text_scope<node> choice_text(spec);
 	const std::vector<std::string> constant_order =
 		constants_in_text_order<node>(constant_choice_texts<node>);
+	// the constants of that text, typed as written there
+	std::vector<htref> text_constants;
+	for (tref text : constant_choice_texts<node>)
+		for (tref c : constants_deep<node>(text))
+			text_constants.push_back(tau::geth(c));
 	// Every io_var must carry its input/output classification before the
 	// spec is stepped: transform_io_var refuses an unclassified one. The
 	// spec entry points resolve against ctx before reaching here, but the
@@ -1767,9 +2654,9 @@ result<interpreter<node>>
 	// and the name heuristic is deterministic.
 	spec = resolve_io_vars<node>(ctx, spec);
 	LOG_TRACE << "make_interpreter/spec: " << LOG_FM(spec);
-	// A tau-typed value is read at the trace level inside the run: the
-	// reading of the pointwise revision checks (ba_complement_program).
-	tau_ba_trace_scope trace_reading;
+	// An update the run carries is read inside the run by its
+	// normalization alone (tau_ba::run_update, run_update_scope).
+	run_update_scope run_update_reading;
 	// IN-M9 (found by the IN-RT4 api-level execution tests): CTL* specs
 	// reached this point unreduced.  A/E are not full-LTL operators, so
 	// `A (always phi)` was classified as a plain G spec, normalised as
@@ -1791,11 +2678,12 @@ result<interpreter<node>>
 	// same way keeps verdict and execution in agreement.
 	bool witness_ltl_route = false;
 	io_context<node> ctx_with_witnesses;
-	// A term of type tau is a program-set expression (program_set.h): the
+	// A set of programs is a program-set expression (program_set.h): the
 	// run plays its compiled specification, whose hidden prediction and
 	// selector outputs are registered like the CTL* witnesses below and
 	// never printed (is_excluded_output).
 	if (tau::get(spec).is(tau::bf)) {
+		TAU_TRY_VOID(program_set_as_specification<node>(spec));
 		TAU_TRY(auto expr, program_set_of_term<node>(spec));
 		TAU_TRY(auto compiled, compile_program_set<node>(expr));
 		LOG_DEBUG << "Program-set expression compiled for the run: "
@@ -1926,7 +2814,9 @@ result<interpreter<node>>
 	// Handle G(phi_A) && G(phi_B) with different BA types:
 	// the normalizer merges them into G(phi_A && phi_B) which breaks on mixed
 	// types.  Normalize each G formula independently then combine.
-	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route) {
+	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route
+		&& !block_route)
+	{
 		auto get_g_body = [](tref c) -> tref {
 			const auto& ct = tree<node>::get(c);
 			if (!ct.has_child()) return nullptr;
@@ -1975,6 +2865,17 @@ result<interpreter<node>>
 				}
 				spec = combined;
 				LOG_DEBUG << "Normalized spec: " << LOG_FM(spec);
+				// The goto skips the disjunction check below, so make it
+				// here: a disjunction over an input that the parts of
+				// different types leave to the safety pipeline would have
+				// each disjunct decided alone, before the inputs are known.
+				if (disjunction_needs_game<node>(spec_as_given, spec)) {
+					LOG_DEBUG << "A disjunct would be chosen before its "
+						"inputs are known: the spec goes to the LTL "
+						"pipeline";
+					disjunction_route = true;
+					spec = spec_as_given;
+				}
 				goto post_normalization;
 			}
 		}
@@ -1983,7 +2884,9 @@ result<interpreter<node>>
 	// Skip the safety-pipeline normalizer for a formula the game will
 	// handle: ltl_to_safety_formula_full below applies its own LTL-specific
 	// transform, so the general normalizer must not touch spec first.
-	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route) {
+	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route
+		&& !block_route)
+	{
 		TAU_TRY(tref nr, normalizer<node>(spec));
 		spec = nr;
 		LOG_DEBUG << "Normalized spec: " << LOG_FM(spec);
@@ -2006,7 +2909,7 @@ post_normalization:
 	std::optional<ltl_aba_solution<node>> ltl_sol;
 	std::vector<std::string> since_aux_anchor;
 	if (realizability_has_game_operators<node>(spec) || witness_ltl_route
-		|| counter_route || disjunction_route)
+		|| counter_route || disjunction_route || block_route)
 	{
 		// An uninterpreted constant is one value for the whole run, chosen
 		// once, before the first input, as `realizable` decides it (README
@@ -2014,9 +2917,14 @@ post_normalization:
 		// values from those the game is won for (ltl_constants_condition)
 		// and then plays the specification with the values in it: no
 		// step chooses a constant again, and nothing of the constant is
-		// left for a step to read.
-		if (game_constants.empty() && tau::get(spec).find_top(is_uconst<node>))
-		{
+		// left for a step to read. A constant a left `{ }` block reads
+		// (block_route) is one of them: the game reads the condition the
+		// block places on it, and its value is put into the block too.
+		auto reads_constants = [&](tref fm) {
+			return tau::get(fm).find_top(is_uconst<node>)
+				|| (block_route && block_reading_constant<node>(fm));
+		};
+		if (game_constants.empty() && reads_constants(spec)) {
 			auto cond_r = ltl_constants_condition<node>(spec);
 			tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
 			if (!cond || tau::get(cond).equals_F()) {
@@ -2044,7 +2952,8 @@ post_normalization:
 			// every constant of the specification gets a value; one the
 			// condition leaves free gets its type's default
 			TAU_TRY(game_constants, choose_constant_values<node>(cond,
-				constants_of<node>(spec)));
+				block_route ? constants_deep<node>(spec)
+					: constants_of<node>(spec)));
 		}
 		// also when the step-counter route comes back with the
 		// specification as given
@@ -2053,15 +2962,18 @@ post_normalization:
 			subtree_map<node, tref> values;
 			for (const auto& [c, v] : game_constants)
 				values.emplace(c->get(), v->get());
-			spec = rewriter::replace<node>(spec, values);
+			spec = block_route
+				? read_chosen_constants_deep<node>(spec, values)
+				: rewriter::replace<node>(spec, values);
 			LOG_DEBUG << "The specification the run plays, with the "
 				"values of its constants: " << LOG_FM(spec);
 		}
-		if (tau::get(spec).find_top(is_uconst<node>))
-			return r.with_assert_check_error(code::solver_error,
-				"UNKNOWN: an uninterpreted constant of the specification "
-				"got no value before the first step, so it cannot be "
-				"executed");
+		// choose_constant_values gives every constant of the
+		// specification a value
+		if (reads_constants(spec))
+			return r.with_assert_check_error(code::internal_error,
+				"an uninterpreted constant of the specification got no "
+				"value before the first step");
 		LOG_DEBUG << "LTL pipeline: synthesize a strategy and execute it "
 			"as a safety formula: " << LOG_FM(spec);
 		tref safety_spec;
@@ -2113,10 +3025,12 @@ post_normalization:
 			i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
 			i.constants_ = game_constants;
 			i.constant_order_ = constant_order;
+			i.text_constants_ = text_constants;
 			// the Mealy view, when the strategy plays one
 			if (view) i.cached_solution = std::move(view);
 			i.provider_ = std::move(provider);
 			i.compute_lookback_and_initial();
+			i.note_quoted_update_inputs(spec);
 			subtree_map<node, size_t> output_streams, input_streams;
 			if (auto collected = r.merge_take(
 				i.collect_output_streams(spec, output_streams));
@@ -2231,7 +3145,8 @@ post_normalization:
 		}
 		auto full = by_game ? std::move(*by_game)
 			: ltl_to_safety_formula_full<node>(spec, &data_strategy,
-				counter_route || disjunction_route, &unrealizable);
+				counter_route || disjunction_route || block_route,
+				&unrealizable);
 		// The whole spec gives no strategy: the parts are tried second, as
 		// the verdict tries them, and play when each gives one. The whole
 		// is then a rejected candidate; otherwise its answer stands, and
@@ -2258,8 +3173,17 @@ post_normalization:
 				demote_errors_with_code(full.report(), code::unsat);
 				const code failed = last_error_code(full.report())
 					.value_or(code::solver_error);
+				// a strategy whose encoding is too large to execute
+				// says so, with its size
+				const std::string too_large = failed
+					== code::out_of_range
+					? encoding_too_large_message(full.report())
+					: std::string{};
 				fold_failures(false, { &safety_failures });
 				r.merge(std::move(full));
+				if (!too_large.empty()) return no_verdict(failed,
+					"Tau specification is not executable: "
+					+ too_large);
 				return no_verdict(failed, "Tau specification is not "
 					"executable: no strategy was synthesised (see "
 					"`realizable`)");
@@ -2314,7 +3238,71 @@ post_normalization:
 		ltl_sol = std::move(sol_opt);
 		since_aux_anchor = std::move(unanchored_aux);
 		// Normalize the derived safety formula and recurse with it.
-		TAU_TRY(tref nr, normalizer<node>(safety_spec));
+		// The encoding of a strategy was measured as it was built
+		// (encode_mealy_as_safety), and is measured again before this
+		// normalization, which recurses over it, and after it: its
+		// normal form can be a longer chain, which the walks below
+		// recurse over. One too large is refused with its size rather
+		// than overflow the stack.
+		const size_t states = ltl_sol ? ltl_sol->aut.num_states : 0;
+		// A safety formula of the strategy that cannot run is no answer
+		// while the data game on formulas over the same skeleton gives a
+		// strategy to play: `failed`, why the formula cannot run, is then
+		// a losing candidate.
+		auto play_data_game_instead = [&](report& failed,
+			std::string_view why) -> std::optional<decltype(r)>
+		{
+			if (!ltl_sol || ltl_sol->game_skeleton.empty())
+				return std::nullopt;
+			std::shared_ptr<data_game_strategy<node>> played;
+			auto game = solve_data_game<node>(ltl_sol->game_skeleton,
+				ltl_sol->atoms, ltl_sol->input_props,
+				ltl_sol->output_props, true, &played);
+			if (!played) {
+				append_rejected_candidate(r, "the data game gives no "
+					"strategy to play", TAU_TO_STR(spec),
+					std::move(game).report());
+				return std::nullopt;
+			}
+			LOG_DEBUG << "The safety formula of the strategy cannot run: "
+				"the data game on formulas gives the strategy to play";
+			append_rejected_candidate(r, why, TAU_TO_STR(safety_spec),
+				std::move(failed));
+			r.merge(std::move(game));
+			std::optional<ltl_aba_solution<node>> view;
+			if (played->view) view = *played->view;
+			return play_game(std::make_shared<
+				data_game_step_provider<node>>(std::move(played), spec),
+				std::move(view));
+		};
+		auto refuse_encoding = [&]() -> decltype(r) {
+			const std::string too_large =
+				::idni::tau_lang::strategy_too_large_message();
+			report refused;
+			refused.error(code::out_of_range, too_large);
+			if (auto played = play_data_game_instead(refused,
+				"the safety formula of the strategy is too large to "
+				"execute")) return std::move(*played);
+			fold_failures(false, { &safety_failures });
+			return no_verdict(code::out_of_range,
+				"Tau specification is not executable: " + too_large);
+		};
+		if (ltl_sol && encoding_too_large<node>(safety_spec, states,
+			"before the normalization the interpreter makes of it"))
+				return refuse_encoding();
+		auto normalized = normalizer<node>(safety_spec);
+		if (!normalized.has_value()) {
+			if (auto played = play_data_game_instead(normalized.report(),
+				"the safety formula of the strategy does not normalize"))
+					return std::move(*played);
+			r.merge(std::move(normalized));
+			return r;
+		}
+		const tref nr = normalized.value();
+		r.merge(std::move(normalized));
+		if (ltl_sol && encoding_too_large<node>(nr, states,
+			"in the normal form the interpreter runs"))
+				return refuse_encoding();
 		spec = nr;
 		LOG_DEBUG << "Safety formula of the synthesized strategy, "
 			"normalized: " << LOG_FM(spec);
@@ -2357,9 +3345,9 @@ post_normalization:
 				tref part_t = read_chosen_constants<node>(part->get(),
 					game_constants);
 				if (!tau::get(part_t).find_top(is_uconst<node>)) continue;
-				all_parts = tau::build_wff_and(all_parts,
-					constants_condition_of_part<node>(part_t,
-						aw_warm_up));
+				TAU_TRY(tref part_cond, constants_condition_of_part<node>(
+					part_t, aw_warm_up));
+				all_parts = tau::build_wff_and(all_parts, part_cond);
 				if (tau::get(all_parts).equals_F()) break;
 			}
 			some_clause = tau::build_wff_or(some_clause, all_parts);
@@ -2367,98 +3355,69 @@ post_normalization:
 		}
 		LOG_DEBUG << "Condition on the uninterpreted constants under which "
 			"some clause is executable: " << LOG_FM(some_clause);
-		// no clause executable for any values: the clauses say why below
+		// No clause executable for any values: the clauses say why below.
+		// The chooser refutes a condition that is not written F the same
+		// way (code unsat), and the clauses then say why too; any other
+		// failure of the chooser refuses the run with its reason.
 		if (!tau::get(some_clause).equals_F()) {
-			// no values: the run is refused with the chooser's reason
-			// (UNKNOWN), not as an unsatisfiable specification
-			TAU_TRY(auto values, choose_constant_values<node>(some_clause,
-				constants_of<node>(some_clause)));
-			for (const auto& cv : values) spec_constants.push_back(cv);
+			auto chosen = choose_constant_values<node>(some_clause,
+				constants_of<node>(some_clause));
+			if (!chosen.has_value() && report_refutes(chosen.report()))
+				LOG_DEBUG << "No values of the uninterpreted constants "
+					"make a clause executable: the clauses say why";
+			else {
+				auto values = r.merge_take(std::move(chosen));
+				if (!values) return r;
+				for (const auto& cv : *values)
+					spec_constants.push_back(cv);
+			}
 		}
 	}
 	for (tref clause : clauses_to_try) {
 		LOG_DEBUG << "Clause to make executable: " << LOG_FM(clause);
-		union_find_with_sets<decltype(stream_comp), node> output_partition(stream_comp);
-		auto spec_partition = create_spec_partition(clause, output_partition);
-		std::vector<htrefs> ubt_ctn;
-		std::vector<std::pair<htref, htref>> clause_constants
-			= spec_constants;
-		const int_t aw_warm_up =
-			always_lookback_of_clause<node>(clause);
-		auto failure = check_clause_parts(spec_partition,
-			[&](const auto& part) {
-				tref clause_t = part.first->get();
-				return get_executable_spec(clause_t, 0, &clause_constants,
-					aw_warm_up);
-			},
-			[&](auto&& checked) {
-				tref part = checked.value();
-				r.merge(std::move(checked));
-				ubt_ctn.push_back({ tree<node>::geth(part) });
-				keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1);
-			},
-			[](const auto& part) { return TAU_TO_STR(part.first->get()); });
-		if (failure) {
-			// Need to try next clause
+		bool rejected = false;
+		auto prepared = prepare_safety_clause(clause, ctx_eff,
+			spec_constants, ltl_sol, since_aux_anchor, rejected);
+		if (rejected) {
 			LOG_DEBUG << "Clause rejected, a part has no executable "
 				"spec: " << LOG_FM(clause);
-			clause_failures.emplace_back(clause, std::move(*failure));
+			clause_failures.emplace_back(clause, std::move(prepared).report());
 			continue;
 		}
-		// All parts of spec are realizable; each starts with a single
-		// alternative (I1).
-		std::vector<std::pair<htrefs, htref>> spec_parts;
-		spec_parts.reserve(spec_partition.size());
-		for (auto& [spec_part, out_rep] : spec_partition)
-			spec_parts.emplace_back(htrefs{ spec_part }, out_rep);
-		assignment<node> memory;
-		auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
-			memory, ctx_eff };
-		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
-		// the values the run chose, in the order of the text, printed
-		// once the run is accepted
-		i.constants_ = std::move(clause_constants);
-		i.constant_order_ = constant_order;
-
-		// Cache the LTL synthesis solution (if any) for downstream
-		// introspection of the Mealy strategy. Empty for pure-safety /
-		// pure-past-LTL specs that bypassed solve_ltl_aba.
-		i.cached_solution = ltl_sol;
-
-		// LA-N3: anchor the inner-S auxiliaries of the pure-past
-		// compile-away at t = formula_time_point - 1 (S(-1) = false).
-		// Kept on the interpreter so reset() can re-seed.
-		i.since_aux_anchor_ = since_aux_anchor;
-		TAU_TRY_VOID(i.seed_since_aux_bits());
-
-		// A multi-state Mealy strategy's G body (encode_mealy_as_safety)
-		// is enforced from formula_time_point on; the warm-up steps before
-		// it get a fixed-time entry that starts the machine in its initial
-		// state and takes one transition per step. It is a bare ubt_ctn
-		// part, which get_ubt_ctn_at instantiates per step (past times from
-		// memory, future ones eliminated).
-		if constexpr (pack_can_host_bool<node>())
-		if (ltl_sol && ltl_sol->aut.num_states > 1
-				&& i.formula_time_point >= 1) {
-			const size_t k = ltl_sol->aut.num_states;
-			std::vector<std::string> sv_names;
-			for (size_t j = 0; j < k; ++j)
-				sv_names.push_back(
-					"o__ltl_ms" + std::to_string(j) + "__");
-			TAU_TRY(tref warmup, encode_mealy_warmup<node>(*ltl_sol,
-				sv_names, i.formula_time_point));
-			if (warmup)
-			{
-				// IN-N11: every ubt_ctn part needs its original_spec
-				// entry; the warm-up part is never revised, so it has
-				// no representative.
-				i.ubt_ctn.push_back(htrefs{
-					tree<node>::geth(warmup) });
-				i.original_spec.emplace_back(htrefs{
-					tree<node>::geth(warmup) }, nullptr);
-				i.compute_lookback_and_initial();
+		TAU_TRY(auto i, std::move(prepared));
+		// Every constant of the specification gets its value before the
+		// first step: a constant is one symbol of the signature, one value
+		// for the whole run. One that no part reads any more (folded away
+		// by normalization) takes its type's default, so that an input or
+		// an update that names it reads that value.
+		// (A constant the text names that construction folded away before
+		// the specification reached here is no symbol of it: it takes the
+		// same default when an input first names it, text_constants_.)
+		{
+			auto name_of = [](tref c) {
+				tref u = tau::get(c).find_top(is_uconst<node>);
+				return u ? tau::get(u).get_string() : std::string{};
+			};
+			std::vector<std::string> valued;
+			for (const auto& cv : i.constants_)
+				valued.push_back(name_of(cv.first->get()));
+			trefs unvalued;
+			for (tref c : constants_deep<node>(spec_as_given)) {
+				const std::string n = name_of(c);
+				if (n.empty() || std::ranges::find(valued, n)
+					!= valued.end()) continue;
+				valued.push_back(n);
+				unvalued.push_back(c);
+			}
+			if (!unvalued.empty()) {
+				TAU_TRY(auto defaults, choose_constant_values<node>(
+					tau::_T(), unvalued));
+				for (const auto& cv : defaults)
+					i.constants_.push_back(cv);
 			}
 		}
+		i.constant_order_ = constant_order;
+		i.text_constants_ = text_constants;
 
 		// rebuild io streams according to the SELECTED clause:
 		// collecting from the whole spec would open (and truncate) file
@@ -2468,6 +3427,7 @@ post_normalization:
 		if (auto collected = r.merge_take(
 			i.collect_output_streams(clause, output_streams));
 			!collected) return r;
+		i.note_quoted_update_inputs(clause);
 		subtree_map<node, size_t> input_streams;
 		if (auto collected = r.merge_take(
 			i.collect_input_streams(clause, input_streams));
@@ -2559,7 +3519,7 @@ result<interpreter<node>>
 	// Mirrors compute_lookback_and_initial(): without this, formula_time_point
 	// stays 0 and a step-0 lookback atom resolves to a negative, never-written
 	// memory position instead of catching up first like the solve path does.
-	i.formula_time_point = i.time_point + lookback;
+	i.formula_time_point = run_reach(i.time_point, lookback);
 	i.provider_ = std::move(provider);
 	i.live_probe_atoms.reserve(live_probe_atoms.size());
 	for (tref a : live_probe_atoms)
@@ -2681,12 +3641,6 @@ tref interpreter<node>::spec_partition_fm(
 	return unsqueeze_always(combined_spec_fm<node>(parts));
 }
 
-/** @internal @copydoc interpreter::current_spec_fm @endinternal */
-template <NodeType node>
-tref interpreter<node>::current_spec_fm() const {
-	return spec_partition_fm(original_spec);
-}
-
 // True for an LTL state-variable name: Mealy "o__ltl_ms<i>__", S-operator
 // "o__ltl_s<i>__" or step-counter "o__ltl_ctr...".
 template <NodeType node>
@@ -2716,6 +3670,25 @@ static bool mentions_ltl_state_var(tref part) {
 	return found;
 }
 
+// True if any io_var inside `part` is the stream called `name`.
+template <NodeType node>
+static bool mentions_input_stream(tref part, const std::string& name) {
+	using tau = tree<node>;
+	bool found = false;
+	auto f = [&](tref n) {
+		if (found) return false;
+		if (tau::get(n).is(tau::io_var)
+			&& get_var_name<node>(tau::trim(n)) == name)
+		{
+			found = true;
+			return false;
+		}
+		return true;
+	};
+	pre_order<node>(part).visit_unique(f);
+	return found;
+}
+
 /**
  * @brief Definitional propagation of a step formula (GitHub #126).
  *
@@ -2723,10 +3696,11 @@ static bool mentions_ltl_state_var(tref part) {
  * folded by the syntactic simplification, so `expression_paths` enumerates
  * one path per such guard. When `interpreter::definitional_propagation` is
  * on: normalize @p part_at_t once, substitute every top-level `o = c` with c
- * a constant, simplify, and repeat until no new constant appears. A
- * top-level `o = c` holds in every solution, so the result is equivalent
- * and its solutions, extended by @p propagated (bf(o) -> bf(c)), are exactly
- * the original ones. Returns @p part_at_t unchanged when the switch is off.
+ * a constant and o no input, simplify, and repeat until no new constant
+ * appears. A top-level `o = c` holds in every solution, so the result is
+ * equivalent and its solutions, extended by @p propagated (bf(o) -> bf(c)),
+ * are exactly the original ones. Returns @p part_at_t unchanged when the
+ * switch is off.
  * @param part_at_t Step formula, phrased at the step's time point.
  * @param propagated Out: receives each substituted bf(o) -> bf(c).
  * @return The propagated formula (a round that does not normalize stops the
@@ -2773,6 +3747,13 @@ result<tref> propagate_step_definitions(tref part_at_t,
 			if (lc == rc) continue;
 			tref vbf = lc ? rbf : lbf;
 			if (!tau::get(vbf).child_is(tau::variable)) continue;
+			// An input is no definition: the step reads its value and
+			// the spec only tests it. Substituted away, an input `i = c`
+			// (an alternative `i2[t] = 7 && o1[t] = 7` of a revised part)
+			// would hide the input from those the step reads
+			// (appear_within_lookback), and the solver would return
+			// i = c as a value to write.
+			if (tau::get(vbf).is_input_variable()) continue;
 			// The constant may still be an unevaluated term of the
 			// algebra: fold it before it is substituted and reported.
 			TAU_TRY(tref cbf, normalize_ba<node>(lc ? lbf : rbf));
@@ -2819,7 +3800,7 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 					step - 1 + offset, tid));
 				if (it != memory.end()) value = it->second;
 			} else {
-				auto cnst = r.merge_take(ba_constants<node>::get(p.value,
+				auto cnst = r.merge_take(ba_constants<node>::get_input(p.value,
 					get_ba_type_tree<node>(tid)));
 				if (!cnst) {
 					auto type_name = r.merge_take(
@@ -2833,6 +3814,16 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 							std::string("INVALID"))}});
 				}
 				value = build_bf_ba_constant<node>(cnst->first, tid);
+				// A parsed value its type does not hold is refused,
+				// not dropped as a preference with no value.
+				if (!value) return not_a_value_of_type<node>(r, tid);
+				// A named point is the constant of its name, as in an
+				// input: the run's value of it. A point the run cannot
+				// read gives no atom; interpreter::step has warned that
+				// the preference is dropped.
+				if (tref point = named_point_of<node>(value))
+					value = value_of_constant<node>(point,
+						output_prefer_constants<node>());
 			}
 			if (value) atoms.push_back(
 				build_bf_eq<node>(tau::get(tau::bf, v), value));
@@ -2876,6 +3867,13 @@ result<std::optional<solution<node>>> solve_preferring(tref fm,
  */
 template <NodeType node>
 struct solve_step_provider : step_provider<node> {
+	/// For the next produce, set by the interpreter during an attempt of
+	/// the run side (far_attempt_): which parts of its step_spec, by
+	/// index, are a registered part's formula, and where the notes of
+	/// their solves are set aside (far_only_notes). Null otherwise.
+	const std::vector<bool>* far_parts = nullptr;
+	report* far_notes = nullptr;
+
 	result<std::optional<solution<node>>> produce(
 		const trefs& step_spec, const assignment<node>& memory,
 		int_t time_point, int_t formula_time_point) override
@@ -2906,22 +3904,31 @@ struct solve_step_provider : step_provider<node> {
 		// once this function returns.
 		assignment<node> local_memory = memory;
 		solution<node> result;
-		// Solve all state-touching conjuncts jointly: the one-hot state choice
+		// Solve all state-touching conjuncts jointly: the state code choice
 		// and the transition rules constraining it live in separate conjuncts,
 		// and solving those in order commits to a state with no backtracking.
 		// A state part has one alternative (calculate_initial_spec, update).
 		std::vector<trefs> solve_parts;
 		std::vector<size_t> solve_part_index;
 		solve_parts.reserve(parts.size());
+		// whether each of solve_parts reads a registered part's formula
+		std::vector<bool> solve_far;
+		solve_far.reserve(parts.size());
 		{
 			trefs state_parts;
+			bool state_far = false;
 			for (size_t i = 0; i < parts.size(); ++i) {
+				const bool far = far_parts && far_notes
+					&& i < far_parts->size() && (*far_parts)[i];
 				if (parts[i].size() == 1
 					&& mentions_ltl_state_var<node>(parts[i][0]))
+				{
 					state_parts.push_back(parts[i][0]);
-				else {
+					state_far = state_far || far;
+				} else {
 					solve_parts.push_back(parts[i]);
 					solve_part_index.push_back(i);
+					solve_far.push_back(far);
 				}
 			}
 			// State choice must be committed before conjuncts reading it.
@@ -2931,10 +3938,15 @@ struct solve_step_provider : step_provider<node> {
 						: tau::build_wff_and(state_parts) });
 				solve_part_index.insert(solve_part_index.begin(),
 					parts.size());
+				solve_far.insert(solve_far.begin(), state_far);
 			}
 		}
 		for (size_t k = 0; k < solve_parts.size(); ++k) {
 			const trefs& alts = solve_parts[k];
+			// a question the step-by-step executables never lead to:
+			// what it notes is the attempt's only
+			std::optional<far_only_notes> aside;
+			if (solve_far[k]) aside.emplace(*far_notes);
 			std::optional<solution<node>> solved;
 			if (alts.size() == 1) {
 				TAU_TRY(solved, solve_spec_part(alts[0], local_memory,
@@ -2942,13 +3954,30 @@ struct solve_step_provider : step_provider<node> {
 				if (!solved) return r.with_assert_check_value(std::nullopt);
 			} else {
 				// The first alternative that solves is the part's: one
-				// that does not is a rejected candidate, and the reason
-				// of the failure when none does.
+				// that has no solution is a rejected candidate, and the
+				// reason of the failure when none does. One that gave up
+				// leaves the part undecided: a later one is not taken
+				// in its place (first_solvable_alternative).
 				std::vector<std::pair<tref, report>> rejected;
 				for (size_t a = 0; a < alts.size() && !solved; ++a) {
 					auto attempt = solve_spec_part(alts[a], local_memory,
 						memory, time_point, formula_time_point);
-					if (attempt.has_value() && attempt.value()) {
+					if (!attempt.has_value()) {
+						for (auto& [candidate, rep] : rejected)
+							append_rejected_candidate(r, "the alternative "
+								"did not solve under the current memory",
+								TAU_TO_STR(candidate), std::move(rep),
+								false);
+						r.append(std::move(attempt).report());
+						demote_errors_with_code(r.report(), code::unsat);
+						const code failed = last_error_code(r.report())
+							.value_or(code::solver_error);
+						return r.with_error(failed, "whether an "
+							"alternative of the specification part solves "
+							"under the current memory could not be "
+							"decided");
+					}
+					if (attempt.value()) {
 						solved = std::move(attempt.value());
 						r.merge(std::move(attempt));
 						chosen[solve_part_index[k]] = a;
@@ -2986,7 +4015,7 @@ struct solve_step_provider : step_provider<node> {
 private:
 	// The solution of @p spec_part, one part of the step: its first path
 	// that solves, with @p local_memory holding the earlier parts' values;
-	// nullopt when no path solves.
+	// nullopt when each path is refuted, an error when one gave up.
 	result<std::optional<solution<node>>> solve_spec_part(tref spec_part,
 		const assignment<node>& local_memory,
 		const assignment<node>& memory, int_t time_point,
@@ -2994,6 +4023,12 @@ private:
 	{
 		using tau = tree<node>;
 		result<std::optional<solution<node>>> r;
+		if (continuation_run_inject_note) {
+			report injected;
+			injected.warning("an injected note of a step question "
+				+ std::to_string(++continuation_run_injected_notes));
+			note_pending_report(std::move(injected));
+		}
 		// A state-bit constraint must reach the solver as a constraint. Its
 		// atoms are plain Boolean-algebra facts once the carrier is a single
 		// bit, and normalization answers those with T -- satisfiable, hence
@@ -3020,11 +4055,14 @@ private:
 		auto solve_part = [&](tref f) -> decltype(r) {
 			decltype(r) pr;
 			std::vector<std::pair<tref, report>> path_diag;
-			auto fold_path_diag = [&] {
+			// whether a path gave up instead of having no solution
+			bool gave_up = false;
+			auto fold_path_diag = [&](bool demote = true) {
 				for (auto& [candidate, rep] : path_diag) {
 					append_rejected_candidate(pr,
 						"the step path did not solve",
-						TAU_TO_STR(candidate), std::move(rep));
+						TAU_TO_STR(candidate), std::move(rep),
+						demote);
 				}
 				path_diag.clear();
 			};
@@ -3034,6 +4072,7 @@ private:
 				if (!state_part) {
 					auto normalized = normalize_non_temp<node>(current);
 					if (!normalized.has_value()) {
+						gave_up = true;
 						path_diag.emplace_back(current,
 							std::move(normalized).report());
 						continue;
@@ -3069,8 +4108,21 @@ private:
 					fold_path_diag();
 					return pr.with_value(std::move(path_sol));
 				}
+				if (!report_refutes(path_solution.report()))
+					gave_up = true;
 				path_diag.emplace_back(current,
 					std::move(path_solution).report());
+			}
+			// No path solves: the part has no solution only when
+			// each path was refuted; a path that gave up leaves it
+			// undecided, and its error stands.
+			if (gave_up) {
+				fold_path_diag(false);
+				demote_errors_with_code(pr.report(), code::unsat);
+				const code failed = last_error_code(pr.report())
+					.value_or(code::solver_error);
+				return pr.with_error(failed, "whether the step "
+					"formula has a solution could not be decided");
 			}
 			fold_path_diag();
 			return pr.with_value(std::nullopt);
@@ -3258,19 +4310,20 @@ result<std::optional<solution<node>>> solve_step_outputs_as_given(tref fm,
 	if (d) return r.with_value(std::move(d));
 	TAU_TRY(tref n, normalize_non_temp<node>(fm));
 	if (!n) return r.with_value(std::nullopt);
+	// The paths that gave up rather than having no solution: when no
+	// path solves, the formula has no solution only if there is none.
+	// The paths are not ranked: every solution of any of them is a valid
+	// move, and each one's maximal update is as good as another's
+	// (solution_with_max_update), so a path that gave up does not stop the
+	// search for one that solves.
+	std::vector<std::pair<tref, report>> gave_up;
 	for (tref path : expression_paths<node>(n)) {
 		auto p = normalize_non_temp<node>(path);
-		if (!p.has_value() || !p.value()
-			|| tau::get(p.value()).equals_F())
-		{
-			// a path that does not normalize is skipped: a rejected
-			// candidate
-			if (!p.has_value()) {
-				append_rejected_candidate(r, "the path could not be normalized",
-					TAU_TO_STR(path), std::move(p).report());
-			}
+		if (!p.has_value()) {
+			gave_up.emplace_back(path, std::move(p).report());
 			continue;
 		}
+		if (!p.value() || tau::get(p.value()).equals_F()) continue;
 		tref path_fm = p.value();
 		r.merge(std::move(p));
 		auto sol = solution_with_max_update<node>(path_fm,
@@ -3278,13 +4331,28 @@ result<std::optional<solution<node>>> solve_step_outputs_as_given(tref fm,
 		if (sol.has_value()) {
 			auto out = std::move(sol.value());
 			r.merge(std::move(sol));
+			for (auto& [candidate, rep] : gave_up)
+				append_rejected_candidate(r, "the path could not be "
+					"decided", TAU_TO_STR(candidate), std::move(rep));
 			return r.with_value(std::move(out));
+		}
+		if (!report_refutes(sol.report())) {
+			gave_up.emplace_back(path, std::move(sol).report());
+			continue;
 		}
 		// a path with no solution stays a value: a rejected candidate
 		append_rejected_candidate(r, "the path has no solution",
 			TAU_TO_STR(path), std::move(sol).report());
 	}
-	return r.with_value(std::nullopt);
+	if (gave_up.empty()) return r.with_value(std::nullopt);
+	for (auto& [candidate, rep] : gave_up)
+		append_rejected_candidate(r, "the path could not be decided",
+			TAU_TO_STR(candidate), std::move(rep), false);
+	demote_errors_with_code(r.report(), code::unsat);
+	const code failed = last_error_code(r.report())
+		.value_or(code::solver_error);
+	return r.with_error(failed, "whether the step formula has a solution "
+		"could not be decided");
 }
 
 // solve_step_outputs_as_given, keeping the `output-prefer` preferences it can;
@@ -3336,13 +4404,24 @@ struct data_game_step_provider : step_provider<node> {
 		// the first step after a reset carries what solving again reported
 		r.append(std::move(reset_report));
 		reset_report = {};
+		// A refutation is unsat; any other failure keeps the code of its
+		// own error (as make_interpreter answers), never unsat.
 		if (unsolved_after_reset) {
-			return r.with_error(code::solver_error,
-				unrealizable_after_reset
-				? "after the reset, the revised specification is "
-					"unrealizable from step 0"
-				: "UNKNOWN: after the reset, the data game does not "
-					"decide the revised specification from step 0");
+			if (unrealizable_after_reset) return r.with_error(code::unsat,
+				"after the reset, the revised specification is "
+				"unrealizable from step 0");
+			// a strategy whose encoding is too large to execute
+			if (const std::string too_large
+				= encoding_too_large_message(r.report());
+				!too_large.empty()
+				&& last_error_code(r.report()) == code::out_of_range)
+					return r.with_error(code::out_of_range, "after the "
+						"reset, the revised specification is not "
+						"executable from step 0: " + too_large);
+			return r.with_error(last_error_code(r.report())
+					.value_or(code::solver_error),
+				"after the reset, the data game does not decide the "
+				"revised specification from step 0");
 		}
 		auto get = [&](const std::string& name, size_t tid, bool input,
 			int_t time) -> tref
@@ -3463,26 +4542,42 @@ struct data_game_step_provider : step_provider<node> {
 	bool unrealizable_after_reset = false;
 	// what solving it again reported
 	report reset_report;
-	void reset() override {
+	// Only the interpreter can install a safety encoding. A standalone
+	// provider has no partition or anchor memory of its own.
+	using safety_encoding = std::tuple<tref,
+		std::optional<ltl_aba_solution<node>>, std::vector<std::string>>;
+	bool needs_restart() const {
+		return spec && (offset || unsolved_after_reset);
+	}
+	void reset() override { (void)reset_from_start(needs_restart()); }
+	std::optional<safety_encoding> reset_from_start(bool solve_from_start) {
+		std::optional<safety_encoding> encoding;
 		unsolved_after_reset = unrealizable_after_reset = false;
 		reset_report = {};
-		if (offset && spec) {
+		if (solve_from_start) {
 			std::shared_ptr<data_game_strategy<node>> next;
 			bool unrealizable = false;
 			auto full = ltl_to_safety_formula_full<node>(spec->get(),
 				&next, true, &unrealizable);
 			if (full.has_value() && next) strategy = std::move(next);
 			else {
+				if (full.has_value() && !unrealizable && std::get<0>(*full))
+					encoding.emplace(std::move(*full));
 				unsolved_after_reset = true;
-				unrealizable_after_reset = full.has_value()
-					&& unrealizable;
+				// The flag refutes the spec with or without a value, as
+				// make_interpreter reads it. Without it, a refutation
+				// nested in the failure did not decide the spec.
+				unrealizable_after_reset = unrealizable;
+				if (!unrealizable)
+					demote_errors_with_code(full.report(), code::unsat);
 			}
 			reset_report = std::move(full).report();
 		}
 		offset = 0;
 		found.clear();
 		ledger = fresh_element_ledger{};
-		strategy->reset();
+		if (!unsolved_after_reset) strategy->reset();
+		return encoding;
 	}
 };
 
@@ -3578,6 +4673,23 @@ bool interpreter<node>::plays_data_game() const {
 // exactly as the solver produced it. `normalize_ba` only simplifies the
 // value's normal form in the tau BA and renames no stream, the
 // `o__split<n>` streams a split value tests included.
+//
+// A value equal to 1 or to 0 is committed as the canonical constant of its
+// form (decision 12: a tau value is a formula or a term `{...}`), so that
+// every route prints and writes the same value: T or F for a formula, the
+// term `1` or `0` (tau_ba::term_constant) for a term. The form is the
+// value's own (tau_ba::is_term_form); the data game plays code 1 or 0 as
+// the window's term-form value with that code when there is one
+// (code_strategy::decode), and its view as a value with that code
+// (code_strategy::build_mealy), so that the value committed here is the
+// same on both routes. Equality is decided as
+// `x = 1` normalized, the test the data game codes a value with: the zero
+// test of a tau value is unrealizability, so `(o5[0] = 0) || (i7[0] = 1)`
+// equals 1 (its complement is unrealizable) although normalize_ba, which
+// tests validity over traces, keeps it. A term-form value equal to neither
+// keeps its form, as it is; a formula keeps its normalized value. An
+// equality that cannot be decided keeps that value, which is equal to the
+// input.
 template <NodeType node>
 static result<tref> canonicalize_committed_value(tref value) {
 	using tau = tree<node>;
@@ -3585,8 +4697,112 @@ static result<tref> canonicalize_committed_value(tref value) {
 	if (!tau::get(value).is(tau::bf)) return r.with_value(value);
 	tref inner = tau::trim(value);
 	if (!tau::get(inner).is_ba_constant()) return r.with_value(value);
-	if (!is_tau_type<node>(tau::get(inner).get_ba_type())) return r.with_value(value);
-	return normalize_ba<node>(value);
+	const size_t tid = tau::get(inner).get_ba_type();
+	if (!is_tau_type<node>(tid)) return r.with_value(value);
+	// the form of the value, read before normalize_ba, which keeps only
+	// the main; and the canonical one or zero of that form
+	const auto cst = tau::get(inner).get_ba_constant();
+	bool term_form = false;
+	std::visit([&](const auto& x) {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>) term_form = x.is_term_form();
+	}, cst);
+	auto canonical = [&](bool one) -> tref {
+		tref out = nullptr;
+		if (term_form) std::visit([&](const auto& x) {
+			using BA = std::decay_t<decltype(x)>;
+			if constexpr (is_tau_ba_v<BA>)
+				out = build_bf_ba_constant<node>(typename node::constant(
+					BA::term_constant(one)), tid);
+		}, cst);
+		if (out) return out;
+		return one ? build_bf_t_type<node>(tid) : build_bf_f_type<node>(tid);
+	};
+	TAU_TRY(tref normalized, normalize_ba<node>(value));
+	// a term keeps the form it was written in, which normalize_ba would
+	// drop for the main
+	tref kept = term_form ? value : normalized;
+	for (const bool one : { true, false }) {
+		tref c = one ? build_bf_t_type<node>(tid)
+			: build_bf_f_type<node>(tid);
+		auto eq = normalize_non_temp<node>(
+			tau::build_bf_eq(normalized, c));
+		if (!eq.has_value() || !eq.value()) {
+			append_rejected_candidate(r, "whether the committed value "
+				"is a constant could not be decided",
+				TAU_TO_STR(normalized), std::move(eq).report());
+			break;
+		}
+		const bool equal = tau::get(eq.value()).equals_T();
+		r.merge(std::move(eq));
+		if (equal) return r.with_value(canonical(one));
+	}
+	return r.with_value(kept);
+}
+
+// The formula @p fm with the values of @p memory put in, as
+// rewriter::replace builds it, except for the equations whose two sides
+// both become tau constants. The hooks decide such an equation while the
+// formula is rebuilt (`{c} = {d} ::= {c} + {d} = 0`): they fold the two
+// constants into one, which normalizes the nested specifications, and test
+// the result for zero. A grounded step constraint often holds the equation
+// in a disjunct that another disjunct makes true, as in
+// `i1[t] != {2} || u[t] = this[t]`, and then that work is thrown away.
+//
+// Such an equation is therefore put in unevaluated first, and the rebuilding
+// simplifies its disjunction or conjunction around it as around any other
+// atom. Each one still present afterwards is then built through the hooks,
+// as replace would have built it. The result is equivalent to replace's,
+// and no comparison of two tau constants is left undecided in it that
+// replace would have decided.
+template <NodeType node>
+static tref replace_deciding_tau_equations_last(tref fm,
+	const assignment<node>& memory)
+{
+	using tau = tree<node>;
+	// the side of an equation once the values are put in, when that is a
+	// tau constant, written there or the value of a stream in memory
+	auto tau_constant = [&memory](tref side) -> tref {
+		if (auto it = memory.find(side); it != memory.end())
+			side = it->second;
+		const auto& t = tau::get(side);
+		if (!t.is(tau::bf) || !t.has_child()) return nullptr;
+		return t[0].is_ba_constant()
+			&& is_tau_type<node>(t[0].get_ba_type()) ? side : nullptr;
+	};
+	// each such equation and its unevaluated form, of the same shape
+	subtree_map<node, tref> unevaluated;
+	subtree_set<node> held;
+	for (tref eq : tau::get(fm).select_all(is_child<node, tau::bf_eq>)) {
+		const auto& e = tau::get(eq)[0];
+		tref a = tau_constant(e.first());
+		tref b = tau_constant(e.second());
+		// equal sides are T at once (X = X), and sides of two types
+		// are no fold of constants
+		if (!a || !b || tau::subtree_equals(a, b)
+			|| tau::get(a)[0].get_ba_type()
+				!= tau::get(b)[0].get_ba_type()) continue;
+		const tref sides[2] = { a, b };
+		tref raw_eq = tau::get_raw(e.value, sides, 2);
+		tref raw = tau::get_raw(tau::get(eq).value, &raw_eq, 1);
+		unevaluated.emplace(eq, raw);
+		held.insert(raw);
+	}
+	if (held.empty()) return rewriter::replace<node>(fm, memory);
+	// replace substitutes top down, so an equation is taken whole before
+	// its sides would be
+	subtree_map<node, tref> changes = memory;
+	for (const auto& [eq, raw] : unevaluated) changes[eq] = raw;
+	tref out = rewriter::replace<node>(fm, changes);
+	subtree_map<node, tref> decided;
+	for (tref n : tau::get(out).select_all([&held](tref m) {
+			return held.contains(m); }))
+	{
+		const auto& e = tau::get(n)[0];
+		decided.emplace(n, tau::build_bf_eq(e.first(), e.second()));
+	}
+	if (decided.empty()) return out;
+	return rewriter::replace<node>(out, decided);
 }
 
 // The atomless decode of the coordinates `missing` (bf-wrapped) of the
@@ -3615,13 +4831,70 @@ static result<std::optional<solution<node>>> ocltl_direct_decode_missing(
 	return atomless_decode_coordinates<node>(atoms, coords, ledger);
 }
 
+// The tau streams of @p fm whose values flow into the update stream `u`:
+// those sharing an atomic formula with `u`, and then with one of them, and
+// so on. The streams named, `u` among them.
+template <NodeType node>
+static std::set<std::string> update_carrying_streams(tref fm) {
+	using tau = tree<node>;
+	std::set<std::string> carriers{ "u" };
+	if (!fm) return carriers;
+	const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
+	std::vector<std::set<std::string>> atoms;
+	for (tref a : tau::get(fm).select_top(is_atomic_fm<node>)) {
+		std::set<std::string> names;
+		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>))
+			if (tau::get(v).get_ba_type() == tau_id)
+				names.insert(get_var_name<node>(v));
+		if (names.size() > 1) atoms.push_back(std::move(names));
+	}
+	for (bool grew = true; grew; ) {
+		grew = false;
+		for (const auto& names : atoms)
+			if (std::ranges::any_of(names, [&](const auto& n) {
+				return carriers.contains(n); }))
+				for (const auto& n : names)
+					grew |= carriers.insert(n).second;
+	}
+	return carriers;
+}
+
 /** @internal @copydoc interpreter::step(const assignment<node>&) @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::step_result>
 interpreter<node>::step(const assignment<node>& values)
 {
-	// the trace reading of tau-typed values, as in make_interpreter
-	tau_ba_trace_scope trace_reading;
+	// The members the step writes before it commits whose effect travels
+	// in its report: a step redone on the step-by-step executables
+	// (far_attempt_) starts from them again, with the same values.
+	struct written {
+		std::vector<std::string> dropped_preferences;
+		std::vector<std::pair<htref, htref>> as_written, from_text, texts;
+		std::vector<size_t> chosen_alt;
+	};
+	std::optional<written> before;
+	if (!far_runs_.empty()) before = written{ dropped_preferences_,
+		inputs_as_written_, inputs_from_text_, inputs_texts_,
+		chosen_alt_ };
+	bool again = false;
+	return far_attempt_<result<step_result>>([&](bool* demote) {
+		if (again && before) {
+			dropped_preferences_ = before->dropped_preferences;
+			inputs_as_written_ = before->as_written;
+			inputs_from_text_ = before->from_text;
+			inputs_texts_ = before->texts;
+			chosen_alt_ = before->chosen_alt;
+		}
+		again = true;
+		return step_attempt_(values, demote);
+	});
+}
+
+template <NodeType node>
+result<typename interpreter<node>::step_result>
+interpreter<node>::step_attempt_(const assignment<node>& values,
+	bool* demote)
+{
 	// A `{ }` block a value of the step reads is decided as on devel, not
 	// lifted into a condition on the constants it reads (run_values_scope):
 	// the step's formula is the specification and its inputs at the values
@@ -3629,10 +4902,33 @@ interpreter<node>::step(const assignment<node>& values)
 	// neither the run nor its specification holds, a label of the input)
 	// must not become a free symbol the step's solver would try to write.
 	run_values_scope run_values;
+	// an update the run carries, as in make_interpreter
+	run_update_scope run_update_reading;
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<step_result> r;
-	if (stopped_midway) return r.with_error(code::runtime_error,
-		messages_stopped_midway);
+	// The errors below up to calculate_initial_spec, and those of reading
+	// an input's constants, read no part: they are the step-by-step
+	// executables' errors as well, and an attempt keeps them
+	// (far_head_error_).
+	if (stopped_midway) {
+		far_head_error_ = true;
+		return r.with_error(code::runtime_error, messages_stopped_midway);
+	}
+	// The step after the last time point Tau represents, or a step the
+	// specification would be decided at past it (run_reach), is refused
+	// before the step counter or the steps the specification reads would
+	// wrap around to negative time points.
+	if (time_point >= last_time_point
+		|| formula_time_point >= last_time_point)
+	{
+		far_head_error_ = true;
+		return r.with_error(code::unsupported_operation,
+			"the run needs a time point past "
+			+ std::to_string(last_time_point)
+			+ ", the last one Tau represents, at step "
+			+ std::to_string(time_point) + " with a lookback of "
+			+ std::to_string(lookback));
+	}
 	midway_guard midway{ stopped_midway };
 	LOG_TRACE << "step/values: " << LOG_VAL(values);
 	// One report per rejected step-completion probe (fast-path decode,
@@ -3640,9 +4936,10 @@ interpreter<node>::step(const assignment<node>& values)
 	// Folded into r on return: demoted to warnings on a completed step,
 	// kept as errors when the step itself fails.
 	std::vector<std::pair<tref, report>> step_diag;
-	if (!r.merge_take(calculate_initial_spec()).value_or(false)) {
-		return r.with_assert_check_error(code::internal_error, "Failed to calculate initial spec");
-	}
+	// its failure keeps its own code: a give-up is not a broken invariant
+	TAU_TRY(const bool initial_ok, calculate_initial_spec());
+	if (!initial_ok) return r.with_assert_check_error(code::internal_error,
+		"Failed to calculate initial spec");
 	// Deferred from the previous step's tail -- see the note above its
 	// return: sweeping there frees the just-returned output map's nodes.
 	// `values` (this step's inputs) is a caller-built local the sweep
@@ -3670,8 +4967,77 @@ interpreter<node>::step(const assignment<node>& values)
 				else memory.erase(it->first);
 		}
 	} mem{ memory };
+	// The run's values of the points that `output-prefer` values name, for
+	// output_preference_atoms while the step is solved. A preference reads
+	// only a value the run has: one that names a point the run cannot read
+	// (named_point_value) is dropped, with a warning the first time, and the
+	// step goes on without it, as when the step cannot keep it.
+	assignment<node> preferred_points;
+	if (!output_prefer_param.empty())
+		if (auto prefs = parse_output_preferences(output_prefer_param))
+			for (const auto& p : *prefs) {
+				if (p.value == "prev") continue;
+				for (const auto& stream : outputs) {
+					tref o = stream.first;
+					if (get_var_name<node>(o) != p.stream) continue;
+					const size_t tid = ctx.type_of(o);
+					if (!tid || !pack_type_is_dense_order<node>(tid))
+						continue;
+					// a value the type does not parse is reported where the
+					// preference is read (output_preference_atoms)
+					auto cnst = ba_constants<node>::get_input(p.value,
+						get_ba_type_tree<node>(tid));
+					if (!cnst.has_value()) continue;
+					tref point = named_point_of<node>(
+						build_bf_ba_constant<node>(cnst.value().first, tid));
+					if (!point) continue;
+					auto read = named_point_value(point);
+					if (read.has_value()) {
+						preferred_points.emplace(point, read.value());
+						continue;
+					}
+					const std::string entry = p.stream + "=" + p.value;
+					if (std::ranges::find(dropped_preferences_, entry)
+						!= dropped_preferences_.end()) continue;
+					dropped_preferences_.push_back(entry);
+					r.warning("an output-prefer value names a point the run "
+						"cannot read; the preference is dropped",
+						{{label::name, p.stream},
+						 {label::value, truncate_for_message(p.value)}});
+					report why = std::move(read).report();
+					why.demote_errors_to_warnings();
+					r.append(std::move(why));
+				}
+			}
+	output_prefer_constants_scope<node> prefer_values(
+		std::move(preferred_points));
 
 	bool auto_continue = false;
+	// A tau value read on a stream whose values flow into the update
+	// stream u (update_carrying_streams) is an update the run carries
+	// when it reads a step before the one it is read at
+	// (tau_ba::run_update): the step reads it by its normalization alone,
+	// writes it to u as it is, and the revision decides it with the run's
+	// steps. Any other tau value is decided from step 0.
+	std::optional<std::set<std::string>> carriers;
+	auto carried = [&](tref var, tref value) -> tref {
+		if constexpr (!pack_has_tau_ba_v<node>) return value;
+		else {
+			const auto& c = tau::get(tau::trim(value));
+			if (!c.is_ba_constant() || ctx.type_of(var)
+				!= get_ba_type_id<node>(tau_type<node>()))
+				return value;
+			if (!carriers) carriers =
+				update_carrying_streams<node>(current_spec_fm());
+			if (!carriers->contains(get_var_name<node>(tau::trim(var))))
+				return value;
+			auto marked = node::ba::as_run_update(c.get_ba_constant());
+			if (!marked) return value;
+			LOG_DEBUG << "An update the run carries: " << LOG_FM(var);
+			return build_bf_ba_constant<node>(*marked,
+				get_ba_type_id<node>(tau_type<node>()));
+		}
+	};
 	// Save inputs in memory
 	inputs_as_written_.clear();
 	for (const auto& [var, value] : values) {
@@ -3680,14 +5046,19 @@ interpreter<node>::step(const assignment<node>& values)
 		auto_continue = true;
 		// An input is read with the constants at the values the run chose
 		// (one value for the whole run), also inside its `{ }` blocks.
-		TAU_TRY(tref read, read_input_constants(value));
-		mem.set(var, read);
+		auto read_r = read_input_constants(value);
+		if (!read_r.has_value()) far_head_error_ = true;
+		TAU_TRY(tref read, std::move(read_r));
+		mem.set(var, carried(var, read));
 	}
 	inputs_from_text_.clear();
 	inputs_texts_.clear();
 
 	bool has_this_stream = has_this_input_stream();
 	// If the "this" input stream is present, write the current spec into it
+	// The probes this feedback makes; select_alternatives replays those
+	// the feedback did not change.
+	solvable_picks fed_back_picks;
 	if (has_this_stream) {
 		if constexpr (!pack_has_tau_ba_v<node>) {
 			return r.with_error(code::unsupported_operation,
@@ -3698,8 +5069,8 @@ interpreter<node>::step(const assignment<node>& values)
 			// (first solvable alternative per part), not the disjunction,
 			// with the values the run has played in it.
 			auto packed = node::ba::pack_tau_ba(unsqueeze_always(
-				with_played_values(r.merge_take(executed_spec_fm(true))
-					.value_or(nullptr))));
+				with_played_values(r.merge_take(executed_spec_fm(true,
+					&fed_back_picks)).value_or(nullptr))));
 			if (!packed)
 				return r.with_error(code::internal_error,
 					"could not pack the executed spec for `this`");
@@ -3727,37 +5098,112 @@ interpreter<node>::step(const assignment<node>& values)
 	std::optional<solution<node>> produced;
 	trefs flat_step_spec;
 	flat_step_spec.reserve(step_spec.size());
-	if (provider_->chooses_alternatives()) {
+	// The parts of the step spec that are a registered part's formula (its
+	// window-sized formula in the warm-up, its run-side executable after
+	// it): what a solve reading one of them notes is the attempt's only
+	// (far_only_notes), kept with the attempt and dropped with it, as the
+	// step-by-step executables never lead to that question.
+	std::vector<bool> far_parts(step_spec.size(), false);
+	bool far_spec = false;
+	if (demote)
+		for (size_t i = 0; i < far_parts.size() && i < ubt_ctn.size(); ++i)
+			if (far_of_(ubt_ctn[i])) {
+				far_parts[i] = true;
+				far_spec = true;
+			}
+	// The default provider sets aside the notes of those parts alone;
+	// another one, all the notes of its solve.
+	auto* solver = dynamic_cast<solve_step_provider<node>*>(provider_.get());
+	struct far_parts_scope {
+		solve_step_provider<node>* provider;
+		~far_parts_scope() {
+			if (!provider) return;
+			provider->far_parts = nullptr;
+			provider->far_notes = nullptr;
+		}
+	} parts_scope{ far_spec ? solver : nullptr };
+	if (parts_scope.provider) {
+		parts_scope.provider->far_parts = &far_parts;
+		parts_scope.provider->far_notes = &far_only_notes_;
+	}
+	// A part whose weaker alternatives were cut off is undecided when its
+	// alternative has no solution, which only the probe tells
+	// (first_solvable_alternative): such a step is probed.
+	const bool step_cut = std::ranges::any_of(step_spec_cut_,
+		[](const std::optional<report>& c) { return c.has_value(); });
+	if (provider_->chooses_alternatives() && !step_cut) {
 		auto sc = r.open("produce_step_solution");
+		std::optional<far_only_notes> aside;
+		if (far_spec && !solver) aside.emplace(far_only_notes_);
 		std::vector<size_t> chosen;
-		produced = r.merge_take(provider_->produce_choosing(step_spec,
-			memory, time_point, formula_time_point, chosen))
-			.value_or(std::nullopt);
+		auto from_provider = r.merge_take(provider_->produce_choosing(
+			step_spec, memory, time_point, formula_time_point, chosen));
+		// a provider that failed (gave up, say) keeps its own error;
+		// only its answer that no solution exists is unsat
+		if (!from_provider) {
+			if (r.has_error()) return r;
+			return r.with_error(code::internal_error, "the step "
+				"provider gave neither a solution nor an error");
+		}
+		produced = std::move(*from_provider);
 		if (produced) {
 			chosen_alt_ = std::move(chosen);
 			for (size_t i = 0; i < step_spec.size(); ++i)
 				flat_step_spec.push_back(step_spec[i][chosen_alt_[i]]);
+			LOG_DEBUG << "Step " << time_point << " spec, the alternative "
+				"of each part the provider chose: "
+				<< LOG_VAL(flat_step_spec);
 		}
 	} else {
 		{
 			auto sc = r.open("select_alternatives");
-			for (size_t part_idx = 0; part_idx < step_spec.size();
-				++part_idx)
-			{
+			for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
 				const trefs& part_alts = step_spec[part_idx];
-				// A part with one alternative has nothing to choose.
-				if (part_alts.size() == 1) {
+				// A part with one alternative has nothing to choose: probing
+				// it would solve it once more before the provider does. One
+				// whose weaker alternatives were cut off is probed: when its
+				// alternative has no solution, the part is undecided.
+				const bool cut_off = part_idx < step_spec_cut_.size()
+					&& step_spec_cut_[part_idx].has_value();
+				if (part_alts.size() == 1 && !cut_off) {
 					flat_step_spec.push_back(part_alts[0]);
 					continue;
 				}
-				auto pick = r.merge_take(
-					first_solvable_alternative(part_idx))
+				// The probe the `this` feedback made of this part is the
+				// probe made here, unless the part reads `this`: the
+				// feedback wrote the spec into memory after it. Replaying
+				// it, with its report, spares solving every path of the
+				// part's alternatives a second time.
+				const bool replay = part_idx < fed_back_picks.size()
+					&& fed_back_picks[part_idx].has_value();
+				const bool reads_this = replay && std::ranges::any_of(
+					part_alts, [](tref alt) {
+						return mentions_input_stream<node>(alt, "this");
+					});
+				if (replay && !reads_this) {
+					const size_t alt = fed_back_picks[part_idx]->alt;
+					r.append(report(fed_back_picks[part_idx]->rep));
+					chosen_alt_[part_idx] = alt;
+					flat_step_spec.push_back(part_alts[alt]);
+					continue;
+				}
+				// Only a refutation of every alternative is unsat; a probe
+				// that gave up keeps its own error.
+				auto pick_r = first_solvable_alternative(part_idx);
+				const bool refuted = !pick_r.has_value()
+					&& report_refutes(pick_r.report());
+				auto pick = r.merge_take(std::move(pick_r))
 					.value_or(std::nullopt);
 				if (!pick) {
-					return r.with_assert_check_error(code::unsat,
-						"Specification part has no solvable "
-						"alternative under the current memory");
+					if (!refuted && r.has_error()) return r;
+					return r.with_assert_check_error(code::unsat, "Specification part has no "
+						"solvable alternative under the current memory");
 				}
+				if (reads_this && *pick != fed_back_picks[part_idx]->alt)
+					LOG_DEBUG << "Part " << part_idx << ": the step "
+						"follows alternative " << *pick << ", `this` "
+						"carries alternative "
+						<< fed_back_picks[part_idx]->alt;
 				chosen_alt_[part_idx] = *pick;
 				flat_step_spec.push_back(part_alts[*pick]);
 			}
@@ -3765,8 +5211,18 @@ interpreter<node>::step(const assignment<node>& values)
 		LOG_DEBUG << "Step " << time_point << " spec, first solvable "
 			"alternative of each part: " << LOG_VAL(flat_step_spec);
 		auto sc = r.open("produce_step_solution");
-		produced = r.merge_take(provider_->produce(flat_step_spec, memory,
-			time_point, formula_time_point)).value_or(std::nullopt);
+		std::optional<far_only_notes> aside;
+		if (far_spec && !solver) aside.emplace(far_only_notes_);
+		auto from_provider = r.merge_take(provider_->produce(flat_step_spec,
+			memory, time_point, formula_time_point));
+		// a provider that failed (gave up, say) keeps its own error;
+		// only its answer that no solution exists is unsat
+		if (!from_provider) {
+			if (r.has_error()) return r;
+			return r.with_error(code::internal_error, "the step "
+				"provider gave neither a solution nor an error");
+		}
+		produced = std::move(*from_provider);
 	}
 	if (!produced) {
 		return r.with_assert_check_error(code::unsat, "Step provider found no solution for "
@@ -3809,14 +5265,21 @@ interpreter<node>::step(const assignment<node>& values)
 	if (!missing_outputs.empty())
 		LOG_DEBUG << "Outputs the solution leaves unset: "
 			<< LOG_VAL(missing_outputs);
-	// Automaton-driven specs thread their one-hot state choice through
+	// Automaton-driven specs thread their state code choice through
 	// solve_step_provider's own state_part ordering; a flat direct
 	// re-grounding of ubt_ctn here has no notion of that ordering, so this
 	// fallback is scoped to pure-safety, lookback-only specs with no LTL
-	// state of their own. Automaton-driven specs keep the old zero-default.
-	bool has_ltl_state = std::ranges::any_of(ubt_ctn, [](const htrefs& part) {
+	// state of their own. The zeros of an automaton-driven spec are checked
+	// against the step spec the provider solved instead (below).
+	// A registered part names no LTL state (get_executable_spec): its
+	// tree, as large as its far step, is not scanned.
+	bool has_ltl_state = std::ranges::any_of(ubt_ctn, [this](const htrefs& part) {
+		if (far_of_(part)) return false;
 		return std::ranges::any_of(part, [](const htref& h) {
 			return mentions_ltl_state_var<node>(h->get()); }); });
+	// A give-up on a registered part's formula: the step is redone on the
+	// step-by-step executables (far_attempt_).
+	bool far_gave_up = false;
 	// The direct decode conjoins ONE formula per part, so it only applies
 	// while every part has exactly one alternative -- the pure-safety
 	// lookback shape it is scoped to. A part-merged revision (multiple
@@ -3845,13 +5308,43 @@ interpreter<node>::step(const assignment<node>& values)
 		bool direct_decode_ok = true;
 		for (const auto& part : ubt_ctn) {
 			const htref& h = part.front();
-			flatten_and(h->get(), raw_atoms);
+			// A registered part gives one atom that is no atomless
+			// disequality, as its executable holds one (build_far_run):
+			// the atom-by-atom decode applies in neither. Before
+			// formula_time_point its constraint decides nothing here; up
+			// to its last fixed position it is its window-sized formula,
+			// with the same solutions at this step.
+			const far_entry* far = far_of_(part);
+			if (far) raw_atoms.push_back(tau::_T());
+			else flatten_and(h->get(), raw_atoms);
+			if (far && time_point < formula_time_point) continue;
+			tref basis = h->get();
+			// what the part's own question notes is the attempt's only
+			std::optional<far_only_notes> aside;
+			if (far && demote) aside.emplace(far_only_notes_);
+			if (far && time_point < highest_initial_pos) {
+				basis = far_injected_() ? nullptr
+					: far_surrogate_(*far, time_point);
+				if (!basis) {
+					far_gave_up = true;
+					direct_decode_ok = false;
+					break;
+				}
+			}
 			// The interpreter's own memoized member, not the free
 			// template -- the member shadows it inside the class.
-			TAU_TRY(tref grounded,
-				update_to_time_point(h->get(), time_point));
-			grounded = rewriter::replace<node>(grounded, memory);
+			auto ground_r = update_to_time_point(basis, time_point);
+			if (far && !ground_r.has_value()) {
+				far_gave_up = true;
+				direct_decode_ok = false;
+				break;
+			}
+			TAU_TRY(tref grounded, std::move(ground_r));
+			grounded = tau_lang::replace_deciding_tau_equations_last<node>(
+				grounded, memory);
 			auto normalized = normalize_non_temp<node>(grounded);
+			if (!normalized.has_value() && !far_runs_.empty())
+				far_gave_up = true;
 			if (!normalized.has_value()) {
 				step_diag.emplace_back(grounded,
 					std::move(normalized).report());
@@ -3862,7 +5355,9 @@ interpreter<node>::step(const assignment<node>& values)
 			direct_parts.push_back(normed);
 		}
 		if (direct_decode_ok) {
-			direct_conj = direct_parts.size() == 1 ? direct_parts.front()
+			// empty when every part is registered and left out above
+			direct_conj = direct_parts.empty() ? tau::_T()
+				: direct_parts.size() == 1 ? direct_parts.front()
 				: tau::build_wff_and(direct_parts);
 			LOG_DEBUG << "Step constraint grounded at " << time_point
 				<< " under memory: " << LOG_FM(direct_conj);
@@ -3900,17 +5395,87 @@ interpreter<node>::step(const assignment<node>& values)
 			// for a free out-of-window lookback var (e.g. o1[-1] before start).
 		}
 	}
+	// A registered part's step formula gave up in the decode: the step goes
+	// no further on it and is redone on the step-by-step executables.
+	if (demote && far_gave_up && !far_runs_.empty()) {
+		*demote = true;
+		return r.with_error(code::solver_error, "a far part gave up on its "
+			"window-sized step formula");
+	}
+	// The zero checks and the fallback solve below read the step spec or
+	// direct_conj, which hold a registered part's formula when the step
+	// spec does (far_parts): their notes are the attempt's only.
+	std::optional<far_only_notes> conj_aside;
+	if (far_spec) conj_aside.emplace(far_only_notes_);
 	// Zero must run before the general solve, or a free lookback var could
 	// get an early, wrong witness. During warm-up the clauses are not yet
 	// active at this step, so zero is checked against the warm-up step
 	// spec the provider solved, not against direct_conj.
 	const bool in_warmup = time_point < formula_time_point;
 	tref zero_check_conj = direct_conj;
-	if (in_warmup) zero_check_conj = flat_step_spec.empty() ? nullptr
-		: rewriter::replace<node>(flat_step_spec.size() == 1
-			? flat_step_spec.front()
-			: tau::build_wff_and(flat_step_spec), memory);
+	// Whether only the unset outputs the constraint reads are checked,
+	// and the run's own state outputs are left out (see below).
+	bool check_read_outputs_only = false;
+	if (in_warmup) {
+		zero_check_conj = flat_step_spec.empty() ? nullptr
+			: tau_lang::replace_deciding_tau_equations_last<node>(
+				flat_step_spec.size() == 1
+				? flat_step_spec.front()
+				: tau::build_wff_and(flat_step_spec), memory);
+	} else if (!zero_check_conj && !flat_step_spec.empty()
+		&& std::ranges::any_of(missing_outputs, [&](tref mo) {
+			return !global.contains(mo)
+				&& !is_excluded_output(tau::trim(mo)); }))
+	{
+		// Outside the shape the direct decode covers (an automaton
+		// state, a revision's alternatives, a decode whose normalization
+		// gave up), zero is checked against the step spec the provider
+		// solved, grounded as the provider grounds it. A run with no step
+		// spec (the strategy of a data game, a table) has no constraint
+		// on the outputs its move leaves unset. A probe that gives up is
+		// treated as on the other shapes: the zero is not committed, the
+		// output goes to the fallback solve, and if that gives it no
+		// value the step fails with the give-up's code. The grounding is
+		// the one the provider made of the same parts at the same time
+		// point, so a failure of it fails the step with its own code.
+		// Cost: only a step that leaves unset an output that is not
+		// excluded pays (the run's own state outputs never enter global,
+		// so they are always unset, and are never probed): one grounding
+		// of the step spec, then one normalization and one
+		// satisfiability check of the whole grounded step spec per unset
+		// output it reads (none for an output it does not read).
+		auto sc = r.open("zero_check_step_spec");
+		trefs grounded;
+		grounded.reserve(flat_step_spec.size());
+		for (tref part : flat_step_spec) {
+			TAU_TRY(tref g, update_to_time_point(part,
+				formula_time_point));
+			grounded.push_back(g);
+		}
+		zero_check_conj = tau_lang::
+			replace_deciding_tau_equations_last<node>(
+				grounded.size() == 1 ? grounded.front()
+				: tau::build_wff_and(grounded), memory);
+		check_read_outputs_only = true;
+	}
 	trefs zero_default_missing;
+	// The outputs whose zero check gave up rather than deciding, with the
+	// code of that failure, and the code of a fallback solve that gave up:
+	// an output left without a witness is then that failure, not unsat.
+	std::vector<std::pair<tref, code>> zero_gave_up;
+	std::optional<code> fallback_gave_up;
+	bool fallback_refuted = false;
+	// On the step spec: whether a zero committed with no check (an
+	// excluded output's) was put in memory.
+	// Later probes and the fallback solve substitute it, so a refusal
+	// they find may come from that zero rather than from the spec.
+	bool unchecked_zero_in_memory = false;
+	// The zero of each output whose zero was refused.
+	std::vector<std::pair<tref, tref>> refused_zeros;
+	// Whether the fallback solve found a solution of the step's
+	// constraint: an output it leaves without a value is then no
+	// refutation.
+	bool fallback_solved = false;
 	{
 	auto sc = r.open("zero_default_outputs");
 	for (const auto& [o, _] : outputs) {
@@ -3919,27 +5484,41 @@ interpreter<node>::step(const assignment<node>& values)
 		if (auto it = global.find(ot); it == global.end()) {
 			tref zero_term = pack_zero_constant<node>(ctype);
 			if (!zero_term) zero_term = tau::_0(ctype);
-			// Only default to zero once verified consistent with the real
-			// direct ground constraint; error instead of silently
-			// committing a default the spec forbids. Satisfiability, not
-			// equals_T: direct_conj may still carry other, unrelated free
-			// coordinates this substitution leaves open.
+			// Only default to zero once verified consistent with the
+			// step's ground constraint; error instead of silently
+			// committing a default the spec forbids. On the step spec,
+			// an output the constraint does not read cannot break it, and
+			// a state output of the run (an excluded name) has the value
+			// the provider put in memory, perhaps keyed by its
+			// complement, which a zero probe would contradict.
+			const bool check_zero = zero_check_conj
+				&& (!check_read_outputs_only
+					|| (!is_excluded_output(tau::trim(ot))
+						&& tau_lang::contains<node>(
+							zero_check_conj, ot)));
 			bool default_ok = true;
-			if (zero_check_conj) {
+			// An excluded output's zero is unchecked only where the step
+			// constraint reads it: elsewhere it cannot take part in a
+			// later refusal.
+			const bool unchecked = check_read_outputs_only
+				&& is_excluded_output(tau::trim(ot))
+				&& zero_check_conj
+				&& tau_lang::contains<node>(zero_check_conj, ot);
+			if (check_zero) {
 				assignment<node> probe = memory;
 				probe[ot] = zero_term;
-				tref check = rewriter::replace<node>(zero_check_conj,
-					probe);
 				report zero_default_diag;
-				auto normalized_check = normalize_non_temp<node>(check);
-				if (normalized_check.has_value()) {
-					check = normalized_check.value();
-					auto sat = is_non_temp_nso_satisfiable<node>(check);
-					default_ok = tau::get(check).equals_T()
-						|| (sat.has_value() && sat.value());
-					zero_default_diag.append(std::move(sat).report());
-				} else default_ok = false;
-				zero_default_diag.append(std::move(normalized_check).report());
+				auto kept = tau_lang::probe_keeps_step_constraint<node>(
+					zero_check_conj, probe);
+				// An undecided probe commits nothing: the output
+				// goes to the fallback solve, and its code is kept
+				// for the case that gives it no value either.
+				default_ok = kept.has_value() && kept.value();
+				if (!kept.has_value())
+					zero_gave_up.emplace_back(ot, last_error_code(
+						kept.report())
+						.value_or(code::solver_error));
+				zero_default_diag.append(std::move(kept).report());
 				if (!default_ok)
 					step_diag.emplace_back(ot,
 						std::move(zero_default_diag));
@@ -3947,20 +5526,30 @@ interpreter<node>::step(const assignment<node>& values)
 			if (default_ok) {
 				LOG_DEBUG << "Unset output defaults to zero: "
 					<< LOG_FM(ot);
+				if (unchecked && !memory.contains(ot))
+					unchecked_zero_in_memory = true;
 				mem.emplace(ot, zero_term);
 				global.emplace(ot, zero_term);
-			} else zero_default_missing.push_back(ot);
+			} else {
+				zero_default_missing.push_back(ot);
+				refused_zeros.emplace_back(ot, zero_term);
+			}
 		}
 	}
 	}
 	if (!zero_default_missing.empty() && zero_check_conj) {
 		auto sc = r.open("solve_zero_default_fallback");
+		// With the zeros committed above: a solution of the constraint
+		// without them could give a refused output a value that only
+		// fits another value of the outputs already defaulted.
+		zero_check_conj = rewriter::replace<node>(zero_check_conj, memory);
 		LOG_DEBUG << "Zero violates the step constraint for "
 			<< LOG_VAL(zero_default_missing) << ", solve it for them: "
 			<< LOG_FM(zero_check_conj);
 		auto fb_r = ::idni::tau_lang::solution_with_max_update<node>(
 			zero_check_conj, time_point);
 		if (fb_r.has_value()) {
+			fallback_solved = true;
 			auto fb = r.merge_take(std::move(fb_r));
 			for (tref ot : zero_default_missing)
 				if (auto it = fb->find(ot); it != fb->end()
@@ -3973,22 +5562,81 @@ interpreter<node>::step(const assignment<node>& values)
 				}
 		} else {
 			// A fallback miss is not a step failure; the missing
-			// witness is still caught, if it matters, further down.
+			// witness is still caught, if it matters, further down,
+			// where a fallback that gave up rather than finding no
+			// solution keeps its code.
+			if (report_refutes(fb_r.report())) fallback_refuted = true;
+			else fallback_gave_up = last_error_code(fb_r.report())
+				.value_or(code::solver_error);
 			report rep = std::move(fb_r).report();
 			rep.demote_errors_to_warnings();
 			r.append(std::move(rep));
 		}
 	}
+	conj_aside.reset();
 	for (tref ot : zero_default_missing) {
 		if (global.contains(ot)) continue;
+		std::optional<code> own_gave_up;
+		for (const auto& [o, c] : zero_gave_up)
+			if (o == ot) { own_gave_up = c; break; }
+		const missing_witness_verdict verdict = decide_missing_witness(
+			own_gave_up, fallback_gave_up, fallback_refuted,
+			fallback_solved, unchecked_zero_in_memory);
+		// Only on the step spec: a zero committed there with no check
+		// took part in the fallback solve (and perhaps in the probe that
+		// refused this zero), so the missing value may come from that
+		// zero and decides nothing. A zero this output's own probe
+		// refused is then committed as before the check existed, with a
+		// warning, rather than claim a refutation; unsat stays for a
+		// refusal no unchecked zero took part in. A probe of this output
+		// that gave up never commits its zero: the step fails below with
+		// the probe's code.
+		if (verdict.kind == missing_witness_verdict::commit_refused_zero) {
+			auto it = std::ranges::find_if(refused_zeros,
+				[&](const auto& p) { return p.first == ot; });
+			assert(it != refused_zeros.end());
+			r.warning("the zero committed for the unset output "
+				+ TAU_TO_STR(ot) + " could not be checked against the "
+				"step's constraints: a zero committed unchecked for "
+				"another output took part in its check");
+			mem.emplace(ot, it->second);
+			global.emplace(ot, it->second);
+			continue;
+		}
 		// The step itself fails, so the probes that forfeited stay errors.
 		for (auto& [candidate, rep] : step_diag) {
 			append_rejected_candidate(r, "the step-completion probe "
 				"did not succeed", TAU_TO_STR(candidate), std::move(rep),
 				false);
 		}
-		return r.with_assert_check_error(code::unsat, "No valid witness for an output stream "
-			"under the step's own constraints");
+		// A fallback or a zero check that gave up leaves the witness
+		// undecided.
+		if (verdict.kind == missing_witness_verdict::undecided)
+			return r.with_assert_check_error(verdict.failure,
+				"whether an output stream has a witness under the "
+				"step's own constraints could not be decided");
+		// The step's constraint has a solution, and zero is refuted for
+		// this output under the values the step committed, yet the
+		// solution gives it no value: the completion cannot go on, but
+		// nothing is refuted.
+		if (verdict.kind == missing_witness_verdict::no_value)
+			return r.with_assert_check_error(verdict.failure,
+				"the solution of the step's own constraints gives no "
+				"value to an output stream that zero does not fit");
+		// The step's constraint has no solution (the fallback refuted
+		// it), or zero was refuted for this output: unsat.
+		return r.with_assert_check_error(verdict.failure,
+			"No valid witness for an output stream under the "
+			"step's own constraints");
+	}
+	// A give-up while parts run on their window-sized formulas: nothing is
+	// committed, and the step is redone on the step-by-step executables.
+	if (demote && !far_runs_.empty() && (far_gave_up || !zero_gave_up.empty()
+		|| fallback_gave_up || far_injected_()))
+	{
+		*demote = true;
+		return r.with_error(code::solver_error, "a far part gave up on its "
+			"window-sized step formula");
 	}
 	if (global.empty() && announce_no_output)
 		LOG_INFO << "currently no output is specified";
@@ -4007,6 +5655,8 @@ interpreter<node>::step(const assignment<node>& values)
 		formula_time_point = time_point;
 	}
 	record_history(completed_time_point);
+	// Before the memory of the step can be pruned: the goals it fulfils.
+	record_fulfilled_goals(completed_time_point);
 	prune_memory(completed_time_point);
 	// NO maybe_gc() here: the caller consumes the returned output map
 	// AFTER this return (run()'s write, api::step's serialization), and
@@ -4047,18 +5697,29 @@ interpreter<node>::step()
 	if (stopped_midway) return r.with_error(code::runtime_error,
 		messages_stopped_midway);
 	midway_guard midway{ stopped_midway };
-	if (!r.merge_take(calculate_initial_spec()).value_or(false)) {
-		return r.with_assert_check_error(code::internal_error, "Failed to calculate initial spec");
-	}
+	// its failure keeps its own code: a give-up is not a broken invariant
+	TAU_TRY(const bool initial_ok, calculate_initial_spec());
+	if (!initial_ok) return r.with_assert_check_error(code::internal_error,
+		"Failed to calculate initial spec");
 	if (announced_step_ != time_point) { // announce only once
 		LOG_INFO << "Execution step: " << time_point << "\n";
 		announced_step_ = time_point;
 	}
 	input_ended = false;
+	failed_read_stream.clear();
 	// Get inputs for this step
 	auto [step_inputs, _] = build_inputs_for_step(time_point);
-	if (auto reads = provider_->read_set(step_inputs)) step_inputs = *reads;
-	else {
+	if (auto reads = provider_->read_set(step_inputs)) {
+		// A provider keeps the streams its strategy reads. A stream a
+		// quoted update reads before its own step is read at every step
+		// too: the update takes it from the run's history.
+		for (tref v : step_inputs)
+			if (quoted_inputs_.contains(get_var_name<node>(v))
+				&& std::ranges::none_of(*reads, [&](tref n) {
+					return tau::get(n) == tau::get(v); }))
+						reads->push_back(v);
+		step_inputs = *reads;
+	} else {
 		TAU_TRY(step_inputs, appear_within_lookback(step_inputs));
 	}
 	// Get values for inputs which do not exceed time_point
@@ -4184,6 +5845,8 @@ void interpreter<node>::collect_live_refs(std::unordered_set<tref>& keep) const 
 	for (const trefs& part_alts : step_spec)
 		keep.insert(part_alts.begin(), part_alts.end());
 	for (auto& [k, v] : memory)  { keep.insert(k); keep.insert(v); }
+	// the fold of a registered part taken back reads this copy of memory
+	for (auto& [k, v] : far_fold_memory_) { keep.insert(k); keep.insert(v); }
 	for (auto& [k, _] : inputs)  keep.insert(k);
 	for (auto& [k, _] : outputs) keep.insert(k);
 	// IN-M1: the previous step's returned map (see step()'s lifetime
@@ -4204,12 +5867,15 @@ void interpreter<node>::collect_live_refs(std::unordered_set<tref>& keep) const 
 template <NodeType node>
 void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 	const size_t m_pre = tau::m_size();
-	// A store approaching its budget sweeps whatever the growth trigger
-	// says, and even with gc disabled: the alternative is refusing the
-	// next api call over nodes a sweep would have freed. This is the one
-	// place a sweep can be forced, because it is the one place the whole
-	// root set is known -- see collect_live_refs below.
-	if (!over_tref_soft_mark<node>()) {
+	// A store near the memory limit sweeps whatever the growth trigger
+	// says, and even with gc disabled: the store counts under that limit,
+	// and the alternative is a command stopped by the limit over nodes a
+	// sweep would have freed. This is the one place a sweep can be forced,
+	// because it is the one place the whole root set is known -- see
+	// collect_live_refs below.
+	if (!sweeps_near_memory_limit
+		|| !tree_store_near_memory_limit<node>())
+	{
 		if (gc_growth_factor <= 0.0) return;
 		// Floor: don't sweep until M is non-trivially large. Bounds peak
 		// size for any workload (a sweep fires no later than
@@ -4286,45 +5952,277 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 		<< ", " << dt_us << " us";
 }
 
-/** @internal @copydoc interpreter::get_ubt_ctn_at @endinternal */
+// @p f with each time constraint (`[t > 3]`) decided at step @p t. A
+// continuation kept as its always body, without the executability transform
+// that turns the constraints into flag streams (compute_part_continuations),
+// holds them as written, as does the executable of a part whose body reads
+// no step before its own (clock_read_body), and the solver takes no time
+// constraint.
 template <NodeType node>
-result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
-	result<std::vector<trefs>> r;
-	LOG_TRACE << "get_ubt_ctn_at/t: " << t;
+static tref decide_time_constraints(tref f, const int_t t) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values;
+	for (tref c : tau::get(f).select_top(is<node, tau::constraint>))
+		values.emplace(c, tau::trim(ctn_holds_at<node>(c, t)
+			? tau::_T() : tau::_F()));
+	return values.empty() ? f : rewriter::replace<node>(f, values);
+}
 
-	const int_t ut = t < formula_time_point
-					? formula_time_point : t;
-	std::vector<trefs> upd_ubt_ctn;
-	if (t >= std::max(highest_initial_pos, formula_time_point)) {
-		for (const htrefs& part : ubt_ctn) {
-			trefs part_alts;
-			part_alts.reserve(part.size());
-			for (const auto& h : part) {
-				TAU_TRY(tref alt,
-					update_to_time_point(h->get(), ut));
-				part_alts.push_back(alt);
-			}
-			upd_ubt_ctn.push_back(std::move(part_alts));
-		}
-		LOG_TRACE << "get_ubt_ctn_at/upd_ubt_ctn: " << LOG_VAL(upd_ubt_ctn);
-		return r.with_assert_check_value(std::move(upd_ubt_ctn));
+// The step @p t of @p f, a continuation that holds its time constraints as
+// written (decide_time_constraints), at a warm-up step @p t that reads @p f
+// at the later step @p ut (get_ubt_ctn_at) where a constraint of @p f reads
+// differently than at t; nullptr when none does. The time constraints of a
+// running specification keep their steps (README, pointwise revision), also
+// in the warm-up an update starts: beside an update with a lookback of 1 that
+// takes effect at step 10, step 10 reads the continuation
+// `[t = 10] -> o3[t] = 1` at step 11, where the constraint is false and
+// o3[10] would be free. The executable form of a part asks such steps as the
+// fixed positions of its run prefix; an always body kept as written, as
+// compute_part_continuations keeps an alternative the transform refuted,
+// has none. When the deepest lookback of @p f, read back from t, reaches a step
+// before @p start, the step the specification took effect at, the step t of
+// @p f is in its own warm-up: nullptr too, whichever of its io vars the
+// constraint guards. A step of @p f that reads a past value the run did not
+// keep, an input no earlier step read, cannot be asked as written: nullptr
+// as well: the caller asks @p f at ut alone, as it asks any continuation
+// (get_ubt_ctn_at), and never plays a weaker alternative in its place.
+template <NodeType node>
+static result<tref> written_clock_step(tref f, const int_t t,
+	const int_t ut, const int_t start, const assignment<node>& memory)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	if (ut == t) return r.with_value(nullptr);
+	const trefs ctns = tau::get(f).select_top(is<node, tau::constraint>);
+	if (std::ranges::none_of(ctns, [&](tref c) {
+			return ctn_holds_at<node>(c, t)
+				!= ctn_holds_at<node>(c, ut); }))
+		return r.with_value(nullptr);
+	const trefs io_vars = tau::get(f).select_top(
+		is_child<node, tau::io_var>);
+	if (int64_t{ t } - get_max_shift<node>(io_vars) < start)
+		return r.with_value(nullptr);
+	// the fixed positions of f, which its step at ut reads alike
+	std::set<std::pair<std::string, int_t>> fixed;
+	for (tref v : io_vars)
+		if (is_io_initial<node>(v)) fixed.emplace(
+			get_var_name<node>(v), get_io_time_point<node>(v));
+	TAU_TRY(tref at_t, fm_at_time_point<node>(f, io_vars, t));
+	at_t = decide_time_constraints<node>(at_t, t);
+	for (tref v : tau::get(at_t).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) continue;
+		const int_t pos = get_io_time_point<node>(v);
+		if (pos >= t || fixed.contains({ get_var_name<node>(v), pos })
+			|| memory.contains(tau::get(tau::bf, v))) continue;
+		LOG_DEBUG << "Warm-up step " << t << ": a time constraint held "
+			"as written reads differently at step " << ut << ", and "
+			"its step " << t << " reads " << TAU_TO_STR(v) << ", which the "
+			"run did not keep: it is asked at step " << ut << " alone";
+		return r.with_value(nullptr);
 	}
-	LOG_DEBUG << "Warm-up step " << t << ": the continuation is shifted to "
-		<< ut << ", io vars after " << t << " are quantified away "
-		"(inputs universally, outputs existentially)";
-	// One report per alternative dropped for failing to normalize, kept
-	// with the alternative it was tried on. Folded into r demoted, since
-	// another normalized alternative in the same part still makes the
-	// call succeed; a part left with none is a genuine failure instead.
-	std::vector<std::pair<tref, report>> dropped;
-	bool part_exhausted = false;
-	// Adjust ubt_ctn to time_point by eliminating inputs and outputs
-	// which are greater than current time_point in a time-compatible fashion
-	for (const htrefs& part : ubt_ctn) {
-		trefs part_alts;
-		part_alts.reserve(part.size());
-		for (const auto& h : part) {
-		TAU_TRY(tref step_ubt_ctn, update_to_time_point(h->get(), ut));
+	LOG_DEBUG << "Warm-up step " << t << ": a time constraint held as "
+		"written reads differently at step " << ut << ", its step " << t
+		<< " is asked as well: " << LOG_FM(at_t);
+	return r.with_value(at_t);
+}
+
+// Whether @p f, the executable form of an alternative, reads every stream at
+// its own step or at a fixed position other than @p t: no read back or ahead,
+// and so no flag of a time constraint or a goal and no automaton state, whose
+// rules read their previous step. Such an alternative, asked whole at a step
+// t, asks only the values of that step besides its fixed positions, as at
+// any step of a run; one that asks a fixed position at t may have been built
+// for a later start (an update whose always statements start together at the
+// deepest lookback of any, README "Lookback initialization"), and is not.
+template <NodeType node>
+static bool reads_its_step_only(tref f, const int_t t) {
+	using tau = tree<node>;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) {
+			if (get_io_time_point<node>(v) == t) return false;
+		} else if (get_io_var_shift<node>(v) != 0) return false;
+	}
+	return true;
+}
+
+// The rules that carry the state of @p f, the executable form of an
+// alternative, from the step before @p t to @p t, grounded at @p t: its
+// top-level conjuncts that read only streams the executable keeps itself
+// (is_reserved_stream_name: the flags of its time constraints and goals),
+// each at a step relative to its own, one of them at @p t. A warm-up step
+// that asks the alternative only at a later step quantifies its flags at
+// that step away, and leaves the flag at @p t free without them: a flag of
+// a time constraint set there wrongly would hold for good, and the clause
+// it guards would never be asked. A rule is left out when @p f fixes one of
+// its streams at @p t (that initial value is asked), when it reads a step
+// before @p start, the step the part was built from (a flag of the same
+// name before it is another part's), and when it reads an earlier step
+// whose value @p memory does not hold and @p f does not fix. Their
+// conjunction, or nullptr when none is left.
+template <NodeType node>
+static result<tref> state_rules_at(tref f, const int_t t, const int_t start,
+	const assignment<node>& memory)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	// the streams @p f fixes, with the steps it fixes them at
+	std::set<std::pair<std::string, int_t>> fixed;
+	std::set<std::string> fixed_at_t;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) continue;
+		const int_t at = get_io_time_point<node>(v);
+		fixed.emplace(get_var_name<node>(v), at);
+		if (at == t) fixed_at_t.insert(get_var_name<node>(v));
+	}
+	trefs cs, rules;
+	::idni::tau_lang::gather_top_conjuncts<node>(f, cs);
+	for (tref c : cs) {
+		const trefs vs = tau::get(c).select_top(
+			is_child<node, tau::io_var>);
+		if (vs.empty() || !std::ranges::all_of(vs, [&](tref v) {
+				const std::string& name = get_var_name<node>(v);
+				return !is_io_initial<node>(v)
+					&& is_reserved_stream_name(name)
+					&& !fixed_at_t.contains(name); }))
+			continue;
+		TAU_TRY(tref at_t, update_to_time_point<node>(c, t));
+		const trefs grounded = tau::get(at_t).select_top(
+			is_child<node, tau::io_var>);
+		if (std::ranges::none_of(grounded, [&](tref v) {
+				return get_io_time_point<node>(v) == t; })
+			|| std::ranges::any_of(grounded, [&](tref v) {
+				const int_t at = get_io_time_point<node>(v);
+				return at < start || at > t; }))
+			continue;
+		// every earlier step it reads is one the run kept, or one @p f
+		// fixes, which the step asks beside it
+		tref read = rewriter::replace<node>(at_t, memory);
+		if (std::ranges::any_of(tau::get(read).select_top(
+			is_child<node, tau::io_var>), [&](tref v) {
+				const int_t at = get_io_time_point<node>(v);
+				return at != t && !fixed.contains(
+					{ get_var_name<node>(v), at }); }))
+			continue;
+		rules.push_back(at_t);
+	}
+	if (rules.empty()) return r.with_value(nullptr);
+	return r.with_value(rules.size() == 1 ? rules.front()
+		: tau::build_wff_and(rules));
+}
+
+/** @internal @copydoc interpreter::far_of_ @endinternal */
+template <NodeType node>
+const typename interpreter<node>::far_entry* interpreter<node>::far_of_(
+	const htrefs& part, const far_registry& reg) const
+{
+	if (part.size() != 1) return nullptr;
+	auto it = reg.find(part[0]->get());
+	return it == reg.end() ? nullptr : it->second.get();
+}
+
+template <NodeType node>
+const typename interpreter<node>::far_entry* interpreter<node>::far_of_(
+	const htrefs& part) const
+{
+	return far_of_(part, far_runs_);
+}
+
+/** @internal @copydoc interpreter::far_injected_ @endinternal */
+template <NodeType node>
+bool interpreter<node>::far_injected_() const {
+	return continuation_run_inject_giveup >= 0 && !far_runs_.empty()
+		&& time_point == continuation_run_inject_giveup;
+}
+
+/** @internal @copydoc interpreter::far_surrogate_ @endinternal */
+template <NodeType node>
+tref interpreter<node>::far_surrogate_(const far_entry& f, int_t t) const {
+	tref z = f.run->surrogate(t);
+	if (!z) return nullptr;
+	++continuation_run_served;
+	return rename_flag_streams<node>(z, f.renames);
+}
+
+/** @internal @copydoc interpreter::part_at_ @endinternal */
+template <NodeType node>
+result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
+	int_t ut, std::optional<report>& cut, bool* demote)
+{
+	result<trefs> r;
+	const htrefs& part = ubt_ctn[part_idx];
+	// A registered part is asked on its window-sized formula: the same
+	// solutions as its executable under the values the run played. What
+	// gives up there is the formula's, not the specification's: the
+	// caller takes the step-by-step executable back and asks again.
+	const far_entry* far = demote ? far_of_(part) : nullptr;
+	auto give_up = [&]() {
+		*demote = true;
+		return r.with_value(trefs{});
+	};
+	trefs part_alts;
+	part_alts.reserve(part.size());
+	for (const auto& h : part) {
+		tref basis = h->get();
+		// a question the step-by-step executable never leads to: what
+		// it notes is the attempt's only (far_attempt_)
+		std::optional<far_only_notes> aside;
+		if (far) aside.emplace(far_only_notes_);
+		if (far) {
+			basis = far_injected_() ? nullptr : far_surrogate_(*far, t);
+			if (!basis) return give_up();
+		}
+		auto grounded = update_to_time_point(basis, ut);
+		if (far && !grounded.has_value()) return give_up();
+		TAU_TRY(tref step_ubt_ctn, std::move(grounded));
+		// a time constraint held as written that reads differently at
+		// t than at ut: the step t of the continuation is asked as well
+		auto own = written_clock_step<node>(basis, t, ut,
+			formula_time_point - lookback, memory);
+		if (far && !own.has_value()) return give_up();
+		TAU_TRY(tref own_step, std::move(own));
+		if (own_step)
+			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, own_step);
+		// In the warm-up of a safety revision, an alternative that reads
+		// no step before its own holds from the step the revision takes
+		// effect at (README, pointwise revision details): its step
+		// t is asked as well, as a run asks each step of it. One that reads
+		// back keeps the start of the whole revised specification. A
+		// registered part keeps its window-sized formula. The free
+		// function grounds it, so the memo of the step ut is kept.
+		const bool revision_warm_up = !far && revision_start_ >= 0
+			&& t >= revision_start_ && ut > t;
+		if (revision_warm_up && !own_step
+			&& reads_its_step_only<node>(basis, t))
+		{
+			TAU_TRY(tref at_t, tau_lang::update_to_time_point<node>(basis,
+				t));
+			LOG_DEBUG << "Warm-up step " << t << " of the revision that "
+				"took effect at step " << revision_start_ << ": an "
+				"alternative that reads no step before its own is asked "
+				"at step " << t << " as well: " << LOG_FM(at_t);
+			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, at_t);
+		} else if (revision_warm_up && !own_step && !far_of_(part)) {
+			// One that reads back is not asked at step t, but the
+			// state its executable form carries from step to step goes
+			// on there: the flag of a time constraint takes its value
+			// at t, as at every step of a run. Left free, it could
+			// switch the clause it guards off for good, a part the
+			// revision keeps included (its flags are fixed only up to
+			// the steps after its own start). The clause itself still
+			// holds only from the end of the deepest lookback of the
+			// revised specification: only the rules that read nothing
+			// but the flags are asked.
+			TAU_TRY(tref rules, state_rules_at<node>(basis, t,
+				part_goal_start(part_idx), memory));
+			if (rules) {
+				LOG_DEBUG << "Warm-up step " << t << " of the revision "
+					"that took effect at step " << revision_start_
+					<< ": the state rules of an alternative that reads "
+					"back are asked at step " << t << ": "
+					<< LOG_FM(rules);
+				step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, rules);
+			}
+		}
 		auto io_vars = tau::get(step_ubt_ctn).select_top(
 				is_child<node, tau::io_var>);
 		std::sort(io_vars.begin(), io_vars.end(), constant_io_comp<node>);
@@ -4343,37 +6241,336 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 			io_vars.pop_back();
 		}
 
-		// Eliminate added quantifiers; drop this alternative rather than
-		// pushing an un-eliminated formula when normalization fails (e.g.
-		// a bv-widening cap violation, already logged by the pass).
+		// Eliminate added quantifiers (a failure is the normalizer's,
+		// e.g. a bv-widening cap violation, already logged by the pass).
 		auto normalized = normalize_non_temp<node>(step_ubt_ctn);
-		if (normalized.has_value()) {
-			tref normed = normalized.value();
-			r.merge(std::move(normalized));
-			part_alts.push_back(normed);
-		} else {
-			LOG_DEBUG << "Alternative dropped, it failed to normalize: "
+		if (far && (!normalized.has_value() || tau::get(normalized.value())
+			.find_top(is_quantifier<node>))) return give_up();
+		if (!normalized.has_value()) {
+			LOG_DEBUG << "Alternative failed to normalize: "
 				<< LOG_FM(step_ubt_ctn);
-			dropped.emplace_back(step_ubt_ctn, std::move(normalized).report());
+			report failed = std::move(normalized).report();
+			demote_errors_with_code(failed, code::unsat);
+			failed.error(last_error_code(failed)
+					.value_or(code::solver_error),
+				"a continuation alternative of the warm-up step could "
+				"not be normalized",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(step_ubt_ctn))}});
+			if (part_alts.empty()) {
+				r.append(std::move(failed));
+				return r;
+			}
+			cut = std::move(failed);
+			break;
 		}
+		tref normed = normalized.value();
+		r.merge(std::move(normalized));
+		part_alts.push_back(normed);
+	}
+	return r.with_value(std::move(part_alts));
+}
+
+/** @internal @copydoc interpreter::get_ubt_ctn_at @endinternal */
+template <NodeType node>
+result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t,
+	bool* demote)
+{
+	result<std::vector<trefs>> r;
+	LOG_TRACE << "get_ubt_ctn_at/t: " << t;
+
+	const int_t ut = t < formula_time_point
+					? formula_time_point : t;
+	std::vector<trefs> upd_ubt_ctn;
+	if (t >= std::max(highest_initial_pos, formula_time_point)) {
+		for (const htrefs& part : ubt_ctn) {
+			trefs part_alts;
+			part_alts.reserve(part.size());
+			for (const auto& h : part) {
+				TAU_TRY(tref alt,
+					update_to_time_point(h->get(), ut));
+				part_alts.push_back(alt);
+			}
+			upd_ubt_ctn.push_back(std::move(part_alts));
 		}
-		if (!part.empty() && part_alts.empty()) part_exhausted = true;
+		LOG_TRACE << "get_ubt_ctn_at/upd_ubt_ctn: " << LOG_VAL(upd_ubt_ctn);
+		step_spec_cut_.clear();
+		return r.with_assert_check_value(std::move(upd_ubt_ctn));
+	}
+	LOG_DEBUG << "Warm-up step " << t << ": the continuation is shifted to "
+		<< ut << ", io vars after " << t << " are quantified away "
+		"(inputs universally, outputs existentially)";
+	// An alternative whose quantifiers do not eliminate is undecided at
+	// this step: dropping it would play a later alternative in its place,
+	// and a part with none left is no refutation. The alternatives before
+	// it are kept, and it and the weaker ones after it are cut off: a step
+	// executes a kept one that solves, and when none does, the cut report
+	// (step_spec_cut_) is its failure. When it is the first alternative of
+	// its part, the step fails with it here (part_at_).
+	// An alternative whose step t reads a value the run did not keep
+	// (written_clock_step) is asked at ut alone, as a continuation with no
+	// time constraint that changes between t and ut is: a step never plays
+	// a weaker alternative in place of one it cannot decide.
+	std::vector<std::optional<report>> cut(ubt_ctn.size());
+	// Adjust ubt_ctn to time_point by eliminating inputs and outputs
+	// which are greater than current time_point in a time-compatible fashion
+	for (size_t part_idx = 0; part_idx < ubt_ctn.size(); ++part_idx) {
+		TAU_TRY(trefs part_alts, part_at_(part_idx, t, ut, cut[part_idx],
+			demote));
+		if (demote && *demote) return r.with_value(std::vector<trefs>{});
 		upd_ubt_ctn.push_back(std::move(part_alts));
 	}
-	for (auto& [candidate, rep] : dropped) {
-		append_rejected_candidate(r, "the continuation alternative could not "
-			"be normalized", TAU_TO_STR(candidate), std::move(rep),
-			!part_exhausted);
-	}
-	if (part_exhausted) return r.with_assert_check_error(code::unsat,
-		"every alternative of a continuation part failed to normalize");
 	LOG_TRACE << "get_ubt_ctn_at/upd_ubt_ctn: " << LOG_VAL(upd_ubt_ctn);
+	step_spec_cut_ = std::move(cut);
 	return r.with_assert_check_value(std::move(upd_ubt_ctn));
+}
+
+/** @internal @copydoc interpreter::demote_far_parts_ @endinternal */
+template <NodeType node>
+result<void> interpreter<node>::demote_far_parts_(std::vector<htrefs>& parts,
+	const far_registry& which, bool commit)
+{
+	result<void> r;
+	if (!commit && demote_failure_) {
+		r.append(report(*demote_failure_));
+		return r;
+	}
+	if (which.empty()) return r.with_value();
+	// At an update commit the step-by-step path builds nothing: what the
+	// builds note and the bitvector time they run out of are dropped, and
+	// a build that fails or runs out of time leaves every part as it is
+	// (an executable equivalent to the one the build would give).
+	std::optional<far_attempt_budget> commit_budget;
+	if (commit) commit_budget.emplace();
+	auto drop_commit_builds = [&]() {
+		const bool out = commit_budget->ran_out();
+		commit_budget->drop_budget();
+		commit_budget->drop_pending();
+		// what the builds cached may hold a missing answer
+		if (out) tree<node>::clear_caches();
+		return out;
+	};
+	// Every registered part at once, by its tree: an update may have moved
+	// it to another index since it was registered.
+	std::vector<std::pair<size_t, tref>> staged;
+	{
+		// the build of a part prints no fixpoint line mid-run
+		fixpoint_trace_scope quiet(false);
+		for (size_t i = 0; i < parts.size(); ++i) {
+			const far_entry* f = far_of_(parts[i], which);
+			if (!f) continue;
+			if (f->options != verdict_budget_fingerprint<node>())
+				LOG_DEBUG << "A far part is built step by step under "
+					"options changed since its first build";
+			tref clause = f->clause->get();
+			result<tref> built;
+			if (continuation_run_inject_demote_fail) {
+				result<tref> injected;
+				built = std::move(injected.with_error(code::solver_error,
+					"the step-by-step build of the part was made to "
+					"fail (test hook)"));
+			} else built = get_executable_spec(clause, 0, nullptr, f->w);
+			if (!built.has_value()) {
+				if (commit) {
+					drop_commit_builds();
+					return r.with_value();
+				}
+				far_timed_out_ = !time_budget_exhausted().empty();
+				report failed;
+				failed.append(std::move(built).report());
+				failed.error(last_error_code(failed)
+						.value_or(code::solver_error),
+					std::string(messages::far_run_rebuild_failed),
+					{{label::name, truncate_for_message(
+						TAU_TO_STR(clause))},
+					 {label::value, std::to_string(time_point)}});
+				demote_failure_ = failed;
+				++continuation_run_demote_failed;
+				r.append(std::move(failed));
+				return r;
+			}
+			tref x = rename_flag_streams<node>(built.value(), f->renames);
+			if (!commit) r.merge(std::move(built));
+			staged.emplace_back(i, x);
+		}
+	}
+	if (commit && drop_commit_builds()) return r.with_value();
+	for (const auto& [i, x] : staged) parts[i] = htrefs{ tree<node>::geth(x) };
+	++continuation_run_demoted;
+	LOG_DEBUG << "Far parts built step by step: " << staged.size();
+	if (commit) return r.with_value();
+	far_runs_.clear();
+	tp_rewrite_memo_.clear();
+	if (final_system) {
+		// the fold the switch made of these parts, from the memory it
+		// read then
+		for (const auto& [i, x] : staged)
+			if (i < step_spec.size())
+				step_spec[i] = { rewriter::replace<node>(x,
+					far_fold_memory_) };
+		far_fold_memory_.clear();
+	} else if (step_spec_time_point_ == time_point
+		&& step_spec.size() == parts.size())
+	{
+		// step_spec is current: only the parts taken back are asked again
+		const int_t ut = time_point < formula_time_point
+			? formula_time_point : time_point;
+		if (step_spec_cut_.size() != parts.size())
+			step_spec_cut_.resize(parts.size());
+		for (const auto& [i, x] : staged) {
+			std::optional<report> cut;
+			auto alts = part_at_(i, time_point, ut, cut, nullptr);
+			if (!alts.has_value()) {
+				step_spec_time_point_ = -1;
+				r.append(std::move(alts).report());
+				return r;
+			}
+			step_spec[i] = alts.value();
+			step_spec_cut_[i] = std::move(cut);
+			r.merge(std::move(alts));
+		}
+	} else step_spec_time_point_ = -1;
+	return r.with_value();
+}
+
+/** @internal @copydoc interpreter::far_attempt_ @endinternal */
+template <NodeType node>
+template <typename R, typename Body>
+R interpreter<node>::far_attempt_(Body&& body) {
+	if (far_runs_.empty()) return body(nullptr);
+	if (demote_failure_) {
+		R failed;
+		failed.append(report(*demote_failure_));
+		return failed;
+	}
+	// A bitvector time budget already run out: the step-by-step path runs
+	// with it as it is, and the boundary of the unit of work reports it.
+	// A shared deadline (tests): the step-by-step executables first.
+	if (!time_budget_exhausted().empty()) return body(nullptr);
+	if (shared_deadline()) {
+		auto demoted = demote_far_parts_(ubt_ctn, far_runs_, false);
+		if (!demoted.has_value()) {
+			R failed;
+			failed.append(std::move(demoted).report());
+			return failed;
+		}
+		return body(nullptr);
+	}
+	bool demote = false, heads_timeout = false, budget_out = false;
+	std::string timeout_message;
+	report timeout_report, dropped;
+	std::optional<R> kept;
+	// The notes and the marks of an enclosing attempt wait while this one
+	// runs, and are back when it ends, also when a limit unwinds it.
+	struct outer_attempt {
+		interpreter& self;
+		report waiting_notes;
+		bool waiting_head_error, waiting_attempting;
+		bool back = false;
+		void restore() {
+			if (back) return;
+			back = true;
+			self.far_only_notes_ = std::move(waiting_notes);
+			self.far_head_error_ = waiting_head_error;
+			self.far_attempting_ = waiting_attempting;
+		}
+		~outer_attempt() { restore(); }
+	} outer{ *this, std::exchange(far_only_notes_, report{}),
+		std::exchange(far_head_error_, false),
+		std::exchange(far_attempting_, true), false };
+	const bool enclosing = outer.waiting_attempting;
+	{
+		far_attempt_budget fb;
+		R attempt = body(&demote);
+		report far_only = std::exchange(far_only_notes_, report{});
+		const bool head_error = far_head_error_;
+		outer.restore();
+		// a kept attempt's notes of its window-sized questions: those of
+		// the enclosing attempt when there is one, else pending
+		auto keep_far_only = [&]() {
+			if (enclosing) far_only_notes_.append(std::move(far_only));
+			else note_pending_report(std::move(far_only));
+		};
+		const bool registered = !far_runs_.empty();
+		// a failure of the step-by-step build a nested call took back:
+		// its error and its time budget are the step-by-step path's
+		if (registered && demote_failure_) {
+			if (far_timed_out_ && fb.ran_out()) {
+				timeout_message = take_time_budget_exhausted();
+				timeout_report = take_time_budget_report();
+				heads_timeout = true;
+			}
+			fb.keep_pending();
+			keep_far_only();
+			kept.emplace(std::move(attempt));
+		} else if (registered && (demote || fb.ran_out()
+			|| (!attempt.has_value() && !head_error
+				&& !report_refutes(attempt.report()))))
+		{
+			// the notes of its window-sized questions go with it
+			demote = true;
+			budget_out = fb.ran_out();
+			fb.drop_budget();
+			fb.drop_pending();
+			dropped = std::move(fb.dropped);
+		} else {
+			// no part left registered: a nested call took them back, and
+			// what ran out since is the step-by-step path's; or an error
+			// before any registered part was read, which is the
+			// step-by-step path's as well
+			if (fb.ran_out()) {
+				timeout_message = take_time_budget_exhausted();
+				timeout_report = take_time_budget_report();
+				heads_timeout = true;
+			}
+			fb.keep_pending();
+			keep_far_only();
+			kept.emplace(std::move(attempt));
+		}
+	}
+	if (heads_timeout) note_time_budget_exhausted(std::move(timeout_message),
+		std::move(timeout_report));
+	if (kept) return std::move(*kept);
+	// what the attempt cached may hold a missing answer
+	if (budget_out) tree<node>::clear_caches();
+	auto demoted = demote_far_parts_(ubt_ctn, far_runs_, false);
+	if (!demoted.has_value()) {
+		R failed;
+		failed.append(std::move(demoted).report());
+		return failed;
+	}
+	const size_t pending_nodes = pending_report().nodes().size();
+	R again = body(nullptr);
+	if (again.has_value()) again.merge(std::move(demoted));
+	restore_unrepeated(std::move(dropped), pending_nodes);
+	return again;
 }
 
 /** @internal @copydoc interpreter::calculate_initial_spec @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::calculate_initial_spec() {
+	// nothing to compute: no attempt
+	if (final_system || step_spec_time_point_ == time_point) {
+		result<bool> r;
+		return r.with_assert_check_value(true);
+	}
+	// The step spec is solved inside the step's scopes (step_attempt_), and
+	// it is built here from the run's memory, so it reads those values as
+	// the step does: an input value whose block reads a constant
+	// (`{ <:a> = 0 }`) put into a fixed-step instance (o1[2] = i1[1]) is
+	// not split into the condition on the constant, which no value of the
+	// step's own copy of the comparison could meet. step() and the api
+	// reach this before any scope is open.
+	run_values_scope run_values;
+	run_update_scope run_update_reading;
+	return far_attempt_<result<bool>>([this](bool* demote) {
+		return calculate_initial_spec_attempt_(demote); });
+}
+
+template <NodeType node>
+result<bool> interpreter<node>::calculate_initial_spec_attempt_(
+	bool* demote)
+{
 	result<bool> r;
 	if (final_system) return r.with_assert_check_value(true);
 	// Idempotent per time point: appear_within_lookback and step() both
@@ -4386,7 +6583,10 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 	const int_t initial_segment = std::max(highest_initial_pos, formula_time_point);
 	// If time_point < initial_segment, recompute systems
 	if (time_point < initial_segment) {
-		TAU_TRY(step_spec, get_ubt_ctn_at(time_point));
+		auto got = get_ubt_ctn_at(time_point, demote);
+		if (demote && *demote) return r.with_error(code::solver_error,
+			"a far part gave up on its window-sized step formula");
+		TAU_TRY(step_spec, std::move(got));
 		step_spec_time_point_ = time_point;
 		LOG_DEBUG << "Step " << time_point << " is before the end of the "
 			"initial segment " << initial_segment << ", step spec: "
@@ -4397,7 +6597,32 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 		// bridges them to the relative body) are already fixed by memory,
 		// so fold them now: every later step then enumerates the paths of
 		// the relative body only (GitHub #115).
+		// The registered parts' history up to their last fixed position,
+		// as memory holds it now: a part taken back later is folded from
+		// it, as here (demote_far_parts_).
+		far_fold_memory_.clear();
+		if (!far_runs_.empty()) {
+			std::set<std::string> streams;
+			int_t top = 0;
+			for (const auto& [_, f] : far_runs_) {
+				streams.insert(f->streams.begin(), f->streams.end());
+				top = std::max(top, f->P);
+			}
+			for (const auto& [k, v] : memory) {
+				// unwrapped from a complement as prune_memory does
+				tref key = k;
+				while (tau::get(key).has_child()
+					&& tau::get(key)[0].is(tau::bf_neg))
+					key = tau::get(key)[0].first();
+				tref var = tau::trim(key);
+				if (!is_io_var<node>(var) || !is_io_initial<node>(var)
+					|| !streams.contains(get_var_name<node>(var))
+					|| get_io_time_point<node>(var) > top) continue;
+				far_fold_memory_.emplace(k, v);
+			}
+		}
 		step_spec.clear();
+		step_spec_cut_.clear();
 		step_spec.reserve(ubt_ctn.size());
 		for (const htrefs& part : ubt_ctn) {
 			trefs part_alts;
@@ -4449,22 +6674,6 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 	return { step_inputs, has_this_stream };
 }
 
-// @p f with each time constraint (`[t > 3]`) decided at step @p t. A
-// continuation kept as its always body, without the executability transform
-// that turns the constraints into flag streams (compute_part_continuations),
-// holds them as written, as does the executable of a part whose body reads
-// no step before its own (clock_read_body), and the solver takes no time
-// constraint.
-template <NodeType node>
-static tref decide_time_constraints(tref f, const int_t t) {
-	using tau = tree<node>;
-	subtree_map<node, tref> values;
-	for (tref c : tau::get(f).select_top(is<node, tau::constraint>))
-		values.emplace(c, tau::trim(ctn_holds_at<node>(c, t)
-			? tau::_T() : tau::_F()));
-	return values.empty() ? f : rewriter::replace<node>(f, values);
-}
-
 // @p f with its time constraints moved onto a clock whose step 0 is step
 // @p by of theirs: the step g of the new clock is the step g - by of the old,
 // so `[t > c]` becomes `[t > c + by]`, and `[c > t]` `[c + by > t]`. An update
@@ -4492,6 +6701,32 @@ static tref shift_time_constraints(tref f, const int_t by) {
 			num_left ? trefs{ num, var } : trefs{ var, num })));
 	}
 	return moved.empty() ? f : rewriter::replace<node>(f, moved);
+}
+
+// The refusal of moving @p f @p by steps later, as shift_time_constraints
+// and shift_const_io_vars_in_fm do, when a fixed step or the numeral of a
+// time constraint of @p f lands past the last time point Tau represents,
+// where the sum would wrap around to a negative time point; nullopt when
+// every one of them lands at or before it.
+template <NodeType node>
+static std::optional<std::string> moved_past_last_time_point(tref f,
+	const int_t by)
+{
+	using tau = tree<node>;
+	int64_t furthest = -1;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v)) furthest = std::max(furthest,
+			int64_t{ get_io_time_point<node>(v) });
+	for (tref c : tau::get(f).select_top(is<node, tau::constraint>)) {
+		const auto& rel = tau::get(c)[0];
+		furthest = std::max(furthest, int64_t{ get_payload_int<node>(
+			rel[0].is(tau::num) ? rel[0] : rel[1]) });
+	}
+	if (furthest < 0 || furthest + by <= last_time_point)
+		return std::nullopt;
+	return "the update needs time point " + std::to_string(furthest + by)
+		+ ", past " + std::to_string(last_time_point)
+		+ ", the last one Tau represents";
 }
 
 /** @internal @copydoc interpreter::update_to_time_point @endinternal */
@@ -4551,9 +6786,30 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
 		r.append(std::move(normalized).report());
 		return r;
 	}
-	bool is_t = tau::get(normalized.value()).equals_T();
+	tref value = normalized.value();
 	r.merge(std::move(normalized));
-	return r.with_assert_check_value(is_t);
+	// Every stream the atom reads has its value from memory, so the atom
+	// is ground, and a ground atom of a supported type normalizes to T or
+	// F: a residue breaks that, and is no truth value.
+	if (!tau::get(value).equals_T() && !tau::get(value).equals_F())
+		return r.with_error(code::internal_error, "a guard atom, with "
+			"every stream it reads in place, does not reduce to T or F",
+			{{label::value, truncate_for_message(TAU_TO_STR(value))}});
+	return r.with_assert_check_value(tau::get(value).equals_T());
+}
+
+/** @internal @copydoc probe_keeps_step_constraint @endinternal */
+template <NodeType node>
+result<bool> probe_keeps_step_constraint(tref constraint,
+	const assignment<node>& probe)
+{
+	using tau = tree<node>;
+	result<bool> r;
+	TAU_TRY(tref check, normalize_non_temp<node>(
+		rewriter::replace<node>(constraint, probe)));
+	if (tau::get(check).equals_T()) return r.with_assert_check_value(true);
+	TAU_TRY(bool sat, is_non_temp_nso_satisfiable<node>(check));
+	return r.with_assert_check_value(sat);
 }
 
 /** @internal @copydoc interpreter::is_memory_access_valid @endinternal */
@@ -4571,6 +6827,58 @@ bool interpreter<node>::is_memory_access_valid(const auto& io_vars) const
 	return true;
 }
 
+// The typed input variables read at a fixed time position inside the quoted
+// `{ ... }:tau` constants of the atoms of @p fm that name the update stream u.
+// The formula of such a quote is an update, and an update reads the steps the
+// run played through its fixed positions, which count from the step it takes
+// effect at (prepare_update_at_time_point): a position before 0 is a step
+// before it. The formula of the quote is no part of the specification, so
+// the variables of the specification do not name these streams.
+template <NodeType node>
+static void quoted_update_input_reads(tref fm,
+	std::vector<std::pair<tref, int_t>>& reads)
+{
+	using tau = tree<node>;
+	auto is_u = [](tref n) {
+		const tau& t = tau::get(n);
+		return t.is(tau::variable) && t.child_is(tau::io_var)
+			&& io_var_direction<node>(t.child(0)) == 2
+			&& get_var_name<node>(n) == "u";
+	};
+	auto is_fixed_input = [](tref n) {
+		const tau& t = tau::get(n);
+		return t.is(tau::variable) && t.child_is(tau::io_var)
+			&& io_var_direction<node>(t.child(0)) == 1
+			&& is_io_initial<node>(n) && t.get_ba_type() != 0
+			&& get_var_name<node>(n) != "this";
+	};
+	for (tref a : tau::get(fm).select_all(is_atomic_fm<node>)) {
+		if (!tau::get(a).find_top(is_u)) continue;
+		for (tref b : tau::get(a).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child()
+				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+		{
+			tref main = unpack_tau_constant<node>(b);
+			if (!main) continue;
+			for (tref v : tau::get(main).select_all(is_fixed_input))
+				reads.emplace_back(v, get_io_time_point<node>(v));
+			quoted_update_input_reads<node>(main, reads);
+		}
+	}
+}
+
+/** @internal @copydoc interpreter::note_quoted_update_inputs @endinternal */
+template <NodeType node>
+void interpreter<node>::note_quoted_update_inputs(tref fm) {
+	std::vector<std::pair<tref, int_t>> reads;
+	quoted_update_input_reads<node>(fm, reads);
+	// a position from 0 on is read by the updated specification, at the
+	// steps after the update, like any other of its inputs
+	for (const auto& [v, pos] : reads)
+		if (pos < 0) quoted_inputs_.insert(get_var_name<node>(v));
+}
+
 /** @internal @copydoc interpreter::compute_lookback_and_initial @endinternal */
 template <NodeType node>
 void interpreter<node>::compute_lookback_and_initial() {
@@ -4583,7 +6891,7 @@ void interpreter<node>::compute_lookback_and_initial() {
 	}
 	lookback = get_max_shift<node>(io_vars);
 	if (provider_) lookback = std::max(lookback, provider_->lookback());
-	formula_time_point = time_point + lookback;
+	formula_time_point = run_reach(time_point, lookback);
 	highest_initial_pos = get_max_initial<node>(io_vars);
 	if (provider_) highest_initial_pos = std::max(highest_initial_pos,
 		provider_->highest_fixed_step());
@@ -4592,15 +6900,20 @@ void interpreter<node>::compute_lookback_and_initial() {
 		if (is_io_initial<node>(v) && tau::get(v).is_input_variable())
 			fixed_inputs_.emplace(get_var_name<node>(v),
 				get_io_time_point<node>(v));
+	quoted_inputs_.clear();
+	for (const htrefs& part : ubt_ctn) for (const auto& h : part)
+		note_quoted_update_inputs(h->get());
 }
 
 /** @internal @copydoc interpreter::get_executable_spec @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::get_executable_spec(
 	tref& clause, const int_t start_time,
-	std::vector<std::pair<htref, htref>>* chosen, const int_t aw_warm_up)
+	std::vector<std::pair<htref, htref>>* chosen, const int_t aw_warm_up,
+	std::shared_ptr<const far_run<node>>* far)
 {
 	result<tref> r;
+	if (far) far->reset();
 	if (!clause) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
@@ -4612,8 +6925,90 @@ result<tref> interpreter<node>::get_executable_spec(
 	LOG_TRACE << "get_executable_spec/start_time: " << start_time;
 	LOG_TRACE << "get_executable_spec/aw_warm_up: " << aw_warm_up;
 
-	tref executable;
+	tref executable = nullptr;
+	// The run side of far fixed steps (build_far_run), for a first build
+	// of a part with no uninterpreted constant, no tau-typed stream or
+	// constant, no LTL state and a body the executable does not play as
+	// written. A bitvector time budget that ran out in the attempt drops
+	// it, as any other miss does: the step-by-step build below then runs
+	// on the state it would have had.
+	if (far && start_time == 0
+		&& continuation_run_mode != continuation_schedule_setting::off
+		&& !tau::get(clause).find_top(is<node, tau::uconst_name>)
+		&& !mentions_ltl_state_var<node>(clause)
+		&& !clock_read_body<node>(clause, aw_warm_up)
+		&& !tau::get(clause).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			const size_t tau_tid = get_ba_type_id<node>(tau_type<node>());
+			if (t.is(tau::ba_constant))
+				return find_ba_type<node>(n) == tau_tid;
+			return t.is(tau::variable) && t.child_is(tau::io_var)
+				&& t.get_ba_type() == tau_tid;
+		}))
 	{
+		if (!time_budget_exhausted().empty() || shared_deadline()) {
+			++continuation_run_fallback[static_cast<size_t>(
+				continuation_run_fallback_reason::bv_timeout)];
+		} else {
+			far_build<node> built;
+			bool ran_out = false;
+			report dropped;
+			{
+				far_attempt_budget fb;
+				built = build_far_run<node>(clause, start_time,
+					aw_warm_up);
+				// the constants condition of the step-by-step build is
+				// the run's verdict when it is asked within the run
+				if (built.executable && !fb.ran_out()) {
+					const trefs xv = tau::get(built.executable)
+						.select_top(is_child<node, tau::io_var>);
+					const int64_t ucp = int64_t{ constants_start_time<node>(
+						xv, start_time, aw_warm_up) }
+						+ get_max_shift<node>(xv);
+					if (ucp < built.run->s || ucp >= built.run->run_end) {
+						++continuation_run_fallback[static_cast<size_t>(
+							continuation_run_fallback_reason::uconst)];
+						built = far_build<node>{};
+					}
+				}
+				if (fb.ran_out()) {
+					fb.drop_budget();
+					fb.drop_pending();
+					dropped = std::move(fb.dropped);
+					built = far_build<node>{};
+					ran_out = true;
+				} else if (!built.executable) {
+					fb.drop_pending();
+					dropped = std::move(fb.dropped);
+				} else fb.keep_pending();
+			}
+			if (ran_out) {
+				++continuation_run_fallback[static_cast<size_t>(
+					continuation_run_fallback_reason::bv_timeout)];
+				// what the attempt cached may hold a missing answer
+				tree<node>::clear_caches();
+			}
+			if (built.executable) {
+				executable = built.executable;
+				*far = built.run;
+				print_fixpoint_info("Temporal normalization of G "
+					"specification reached fixpoint after "
+					+ std::to_string(built.steps) + " steps, yielding "
+					"the result: ", TAU_TO_STR(executable), true);
+			} else if (!dropped.nodes().empty()) {
+				const size_t pending_nodes =
+					pending_report().nodes().size();
+				auto sc = r.open("transform_to_execution");
+				TAU_TRY_OR(executable,
+					transform_to_execution<node>(clause, start_time,
+						true, aw_warm_up),
+					code::internal_error, "Specification part could "
+					"not be transformed to an executable form");
+				restore_unrepeated(std::move(dropped), pending_nodes);
+			}
+		}
+	}
+	if (!executable) {
 		auto sc = r.open("transform_to_execution");
 		// The code below is given only to a malformed answer (no value
 		// and no error), which refutes nothing: a refutation is the
@@ -4658,8 +7053,14 @@ result<tref> interpreter<node>::get_executable_spec(
 		TAU_TRY(first_frame, fm_at_time_point<node>(executable, io_vars,
 			first));
 	}
-	TAU_TRY(tref constraints, get_uninterpreted_constants_constraints<node>(
-		executable, io_vars, at));
+	// A part built on the run side names no uninterpreted constant, and
+	// its condition, asked at a step of its run, is the run's verdict:
+	// true, as its walk found.
+	tref constraints = tau::_T();
+	if (!far || !*far) {
+		TAU_TRY(constraints, get_uninterpreted_constants_constraints<node>(
+			executable, io_vars, at));
+	}
 	if (tau::get(constraints).equals_F()) {
 		return r.with_assert_check_error(code::unsat,
 			"Uninterpreted-constant constraints are unsatisfiable");
@@ -4682,9 +7083,10 @@ result<tref> interpreter<node>::get_executable_spec(
 	}
 	if (!tau::get(constraints).equals_T() || !body_constants.empty()) {
 		auto sc = r.open("solve_uninterpreted_constants");
-		// the chooser's refusal (UNKNOWN) is kept as it is: the run says
-		// why, rather than calling the specification unsatisfiable. It
-		// chooses the constants of the condition and those of the body.
+		// The chooser's refutation (no values meet the constraints) is
+		// unsat, as constraints written F are above; its refusal for any
+		// other reason is kept as it is. It chooses the constants of the
+		// condition and those of the body.
 		TAU_TRY(auto values, choose_constant_values<node>(constraints,
 			body_constants));
 		subtree_map<node, tref> model;
@@ -4723,29 +7125,53 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	// baked into the alternative it was solved on, so each alternative
 	// stays self-consistent even when the chosen values differ.
 	//
-	// Only the first alternative and the last one (the most recent
-	// last-resort update clause, the part's universally executable anchor)
-	// get the full executability transform: it runs a phi-fixpoint with a
-	// cvc5 implication check per unroll step, and for a middle alternative
-	// its only effects are fixpoint tightening of a step formula that is
-	// solved in milliseconds anyway, or an F verdict that would send a
-	// conditional alternative to the body continuation regardless. Stack
-	// samples on bv[64]x14 put ~80% of the per-update wall in these
-	// transforms, one per alternative. Middle alternatives that need the
-	// transform's machinery (sometimes clauses, uninterpreted constants)
-	// still take it.
-	// Both shortcuts below skip get_executable_spec, and with it
-	// its rejection of constant time positions below 0. Apply that check
-	// here so a lookback-shifted alternative cannot slip through as a
-	// continuation with an unresolvable negative position.
+	// Every alternative takes the executability transform, the middle ones
+	// as the first and the last: each alternative is run through its
+	// unbounded continuation (pointwise revision, "Over time"). Played by
+	// its always body alone, an alternative could choose, at a step where
+	// it solves, outputs from which no alternative of the part goes on,
+	// the update included, and the run stopped at the next step.
+	// An alternative kept with its always body (below) skips the check of
+	// get_executable_spec for constant time positions below 0. Apply that
+	// check here so a lookback-shifted alternative cannot slip through as
+	// a continuation with an unresolvable negative position.
 	auto has_negative_position = [](tref f) {
 		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
 			if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
 				return true;
 		return false;
 	};
-	htrefs kept;
-	ctns.clear();
+	// One alternative kept: its continuation, or its always body, which
+	// the continuations of the alternatives after it guard (below). With
+	// @c undecided, the body of a middle alternative whose check failed
+	// without a refutation, and that check's report.
+	struct kept_alt {
+		htref alt;
+		tref ctn;
+		bool guarded;
+		std::optional<report> undecided;
+	};
+	std::vector<kept_alt> entries;
+	// The always statement of an alternative that may be played by its
+	// always body: a pure always alternative (a sometimes clause needs the
+	// eventuality machinery of the transform and uninterpreted constants
+	// need its model baking), else nullptr.
+	auto body_playable = [&](tref alt) -> tref {
+		const tau& c = tau::get(alt);
+		tref aw = c.find_top(is_child<node, tau::wff_always>);
+		if (aw && !c.find_top(is_child<node, tau::wff_sometimes>)
+			&& !c.find_top(is_uconst<node>)
+			&& !has_negative_position(alt)) return aw;
+		return nullptr;
+	};
+	// Whether @p f reads a flag stream the transform adds (`_f0`, `_e0`,
+	// ...: the streams whose name starts with `_`).
+	auto reads_flags = [](tref f) {
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			if (const std::string& n = get_var_name<node>(v);
+				!n.empty() && n.front() == '_') return true;
+		return false;
+	};
 	// One report per alternative get_executable_spec rejected, kept with
 	// the alternative it was tried on. Demoted when another alternative
 	// survives, kept as errors when none does.
@@ -4753,56 +7179,68 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	// The reports of the conditional alternatives kept although
 	// get_executable_spec rejected them.
 	std::vector<std::pair<tref, report>> conditional;
+	auto append_conditional = [&]() {
+		for (auto& [candidate, rep] : conditional)
+			append_kept_conditional_alternative(r, TAU_TO_STR(candidate),
+				std::move(rep), [](const std::string& m) {
+					LOG_DEBUG << "Kept conditional alternative: " << m;
+				});
+		conditional.clear();
+	};
 	for (size_t idx = 0; idx < alts.size(); ++idx) {
 		const htref& alt = alts[idx];
-		if (idx != 0 && idx != alts.size() - 1) {
-			const tau& c = tau::get(alt->get());
-			tref aw = c.find_top(is_child<node, tau::wff_always>);
-			if (aw && !c.find_top(
-					is_child<node, tau::wff_sometimes>)
-				&& !c.find_top(is_uconst<node>)
-				&& !has_negative_position(alt->get()))
-			{
-				LOG_DEBUG << "Middle always alternative kept without the "
-					"executability transform: " << LOG_FM(alt->get());
-				kept.push_back(alt);
-				ctns.push_back(tree<node>::geth(
-					rewriter::replace<node>(alt->get(),
-						aw, tau::trim2(aw))));
-				continue;
-			}
-		}
+		const bool middle = idx != 0 && idx + 1 != alts.size();
 		tref clause_t = alt->get();
 		// With @p chosen a constant solved in an earlier alternative is
 		// read at its value here: one value for the whole run.
 		auto ctn_r = get_executable_spec(clause_t, start_time, chosen,
 			aw_warm_up);
 		if (!ctn_r.has_value()) {
-			// The executability transform judges universal
-			// executability over all inputs, so it rejects a
-			// CONDITIONAL alternative -- one viable only for
-			// cooperating inputs, which is exactly what the
-			// factored revision keeps around (I1). Such an
-			// alternative is still a valid pointwise step
-			// formula: keep it with its always body as the
-			// continuation and let step() fall through when the
-			// current inputs do not allow it. Restricted to pure
-			// always alternatives -- a sometimes clause needs the
-			// eventuality machinery of the transform and
-			// uninterpreted constants need its model baking.
-			const tau& c = tau::get(alt->get());
-			tref aw = c.find_top(is_child<node, tau::wff_always>);
-			if (aw && !c.find_top(
-					is_child<node, tau::wff_sometimes>)
-				&& !c.find_top(is_uconst<node>)
-				&& !has_negative_position(alt->get()))
-			{
-				LOG_DEBUG << "Conditional alternative kept, its always "
-					"body is the continuation: " << LOG_FM(alt->get());
-				kept.push_back(alt);
-				ctns.push_back(tree<node>::geth(
-					rewriter::replace<node>(alt->get(),
-						aw, tau::trim2(aw))));
+			// A middle alternative whose check failed without a
+			// refutation (a timeout) is played by its always body, which
+			// the continuations after it guard (below), as before every
+			// alternative took the transform: the update does not fail
+			// on it. With no continuation after it, it fails below.
+			if (middle && !report_refutes(ctn_r.report())) {
+				if (tref aw = body_playable(alt->get()); aw) {
+					LOG_DEBUG << "Middle alternative undecided by the "
+						"transform, its always body is its step formula: "
+						<< LOG_FM(alt->get());
+					entries.push_back({ alt, rewriter::replace<node>(
+						alt->get(), aw, tau::trim2(aw)), true,
+						std::move(ctn_r).report() });
+					continue;
+				}
+			}
+			// Only a proof that the alternative fails for some input
+			// lets it be kept as a preference below. A failed check
+			// gives no reason to weaken this ordered revision.
+			if (!report_refutes(ctn_r.report())) {
+				for (auto& [candidate, rep] : dropped)
+					append_rejected_candidate(r, "the alternative has no "
+						"executable continuation", TAU_TO_STR(candidate),
+						std::move(rep));
+				append_conditional();
+				r.append(std::move(ctn_r).report());
+				demote_errors_with_code(r.report(), code::unsat);
+				if (r.has_error()) return r;
+				return r.with_error(code::internal_error,
+					"a continuation check failed without a reason");
+			}
+			// The executability transform judges executability over all
+			// input sequences, so it refutes an alternative that holds
+			// only for some, which the revision keeps as a preference: it
+			// plays at the steps where it has a solution (pointwise
+			// revision, Overview). Its always body is its step formula,
+			// guarded below. Restricted to pure always alternatives -- a
+			// sometimes clause needs the eventuality machinery of the
+			// transform and uninterpreted constants need its model
+			// baking.
+			if (tref aw = body_playable(alt->get()); aw) {
+				LOG_DEBUG << "Alternative kept as a preference, its always "
+					"body is its step formula: " << LOG_FM(alt->get());
+				entries.push_back({ alt, rewriter::replace<node>(
+					alt->get(), aw, tau::trim2(aw)), true, {} });
 				conditional.emplace_back(alt->get(),
 					std::move(ctn_r).report());
 				continue;
@@ -4815,12 +7253,28 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			continue;
 		}
 		// get_executable_spec may rewrite its tref& clause arg.
-		kept.push_back(tree<node>::geth(clause_t));
 		tref ctn_v = ctn_r.value();
+		// The transform names the flag streams it adds from 0 in every
+		// call, and one memory holds them for every alternative of the
+		// part: a flag a middle alternative wrote would be read, at the
+		// next step, by another alternative under the same name and a
+		// different meaning. A pure always middle alternative whose form
+		// reads flags is played by its always body, guarded below, as
+		// before every alternative took the transform; it adds no flag.
+		if (middle && reads_flags(ctn_v))
+			if (tref aw = body_playable(alt->get()); aw) {
+				LOG_DEBUG << "Middle alternative with flag streams, its "
+					"always body is its step formula: "
+					<< LOG_FM(alt->get());
+				r.merge(std::move(ctn_r));
+				entries.push_back({ alt, rewriter::replace<node>(
+					alt->get(), aw, tau::trim2(aw)), true, {} });
+				continue;
+			}
 		r.merge(std::move(ctn_r));
-		ctns.push_back(tree<node>::geth(ctn_v));
+		entries.push_back({ tree<node>::geth(clause_t), ctn_v, false, {} });
 	}
-	if (kept.empty()) {
+	if (entries.empty()) {
 		for (auto& [candidate, rep] : dropped) {
 			append_rejected_candidate(r, "the alternative has no executable "
 				"continuation", TAU_TO_STR(candidate), std::move(rep), false);
@@ -4829,32 +7283,304 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			"no alternative of the specification part has an "
 			"executable continuation");
 	}
+	// An alternative played by its always body plays only where the
+	// update still goes on: its body is conjoined with the disjunction of
+	// the continuations the transform built for the alternatives after it.
+	// A step it plays then leaves a state from which one of them answers
+	// every input, so the update holds and can be answered at every step
+	// (pointwise revision, Corollaries 2 and 3), and the step after it
+	// never finds the part without a solvable alternative. A refuted one
+	// with no such alternative after it keeps its body alone; an undecided
+	// one fails the update with its report, as its check failed.
+	// The disjunction is built from the last alternative backwards, each
+	// one on the disjunction after it, so the step formulas share it.
+	std::vector<tref> step_fms(entries.size(), nullptr);
+	{
+		tref later = nullptr;
+		for (size_t k = entries.size(); k-- > 0;) {
+			kept_alt& e = entries[k];
+			if (!e.guarded) {
+				step_fms[k] = e.ctn;
+				later = later ? tau::build_wff_or(e.ctn, later) : e.ctn;
+				continue;
+			}
+			if (!later && e.undecided) {
+				for (auto& [candidate, rep] : dropped)
+					append_rejected_candidate(r, "the alternative has no "
+						"executable continuation", TAU_TO_STR(candidate),
+						std::move(rep));
+				append_conditional();
+				r.append(std::move(*e.undecided));
+				demote_errors_with_code(r.report(), code::unsat);
+				if (r.has_error()) return r;
+				return r.with_error(code::internal_error,
+					"a continuation check failed without a reason");
+			}
+			step_fms[k] = later ? tau::build_wff_and(e.ctn, later) : e.ctn;
+			LOG_DEBUG << "Step formula of the alternative played by its "
+				"always body: " << LOG_FM(step_fms[k]);
+		}
+	}
+	htrefs kept;
+	ctns.clear();
+	for (size_t k = 0; k < entries.size(); ++k) {
+		kept.push_back(entries[k].alt);
+		ctns.push_back(tree<node>::geth(step_fms[k]));
+		if (entries[k].undecided)
+			dropped.emplace_back(entries[k].alt->get(),
+				std::move(*entries[k].undecided));
+	}
 	for (auto& [candidate, rep] : dropped) {
 		append_rejected_candidate(r, "the alternative has no executable "
 			"continuation", TAU_TO_STR(candidate), std::move(rep));
 	}
-	for (auto& [candidate, rep] : conditional) {
-		append_kept_conditional_alternative(r, TAU_TO_STR(candidate),
-			std::move(rep), [](const std::string& m) {
-				LOG_DEBUG << "Kept conditional alternative: " << m;
-			});
-	}
+	append_conditional();
 	alts = std::move(kept);
 	LOG_TRACE << "compute_part_continuations/ctns: " << LOG_VAL(ctns);
 	return r.with_assert_check_value(true);
 }
 
 // The I3/B10 semantic no-op checks in update()/pointwise_revision are
-// optimizations -- skipping them is always sound. They are restricted to
-// arithmetic-free formulas because is_tau_impl/are_tau_equivalent can hang
-// even on SMALL mixed lookback bv pairs (observed on bv_stress_check inputs
-// of ~100-200 chars).
+// optimizations -- skipping them is always sound. Their decided checks are
+// restricted to arithmetic-free formulas (pwr_always_parts_imply reads an
+// implied update off the formulas on any content) because
+// is_tau_impl/are_tau_equivalent can hang even on SMALL mixed lookback bv
+// pairs (observed on bv_stress_check inputs of ~100-200 chars).
 template <NodeType node>
 static bool pwr_contains_arith_content(tref f) {
 	return tree<node>::get(f).find_top([](tref t) {
 		return pack_type_has_arith_ops<node>(
 			tree<node>::get(t).get_ba_type());
 	}) != nullptr;
+}
+
+// Whether the body of a sometimes statement nests a temporal operator: no
+// single step is a witness of it.
+template <NodeType node>
+static bool goal_body_nests_temporal(tref body) {
+	using tau = tree<node>;
+	return tau::get(body).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.has_child()) return false;
+		const size_t nt = t[0].value.get_nt();
+		return nt == tau::wff_always || nt == tau::wff_sometimes
+			|| sat_needs_ltl_pipeline(nt);
+	}) != nullptr;
+}
+
+// Whether the obligation of the sometimes statement @p st, issued at a step
+// s, can differ from the same statement issued at a later step u, when no
+// step from s to u-1 met it (goal_body_at). It cannot when the body nests
+// no temporal operator and reads only the step it is taken at, besides
+// played values (put in) and time constraints (on the clock of the run):
+// then a step from u on is a witness of the one exactly when it is a
+// witness of the other. A body that reads an earlier step (t-k) has no
+// witness before s+k or u+k respectively; one that reads a fixed step not
+// yet played may have a witness before u, decided later.
+template <NodeType node>
+static bool goal_depends_on_start(tref st) {
+	using tau = tree<node>;
+	tref body = tau::trim2(st);
+	if (goal_body_nests_temporal<node>(body)) return true;
+	trefs io_vars = tau::get(body).select_top(
+		is_child<node, tau::io_var>);
+	if (get_max_shift<node>(io_vars) > 0) return true;
+	return std::ranges::any_of(io_vars, [](tref v) {
+		return ::idni::tau_lang::is_io_initial<node>(v); });
+}
+
+// The body of the sometimes statement @p st taken at step @p j, for a goal
+// counting from step @p start: its streams at step j and its time
+// constraints evaluated at j. nullptr when the body nests a temporal
+// operator, or when j is before @p start or the body reads a step before
+// @p start (a value played before the obligation began, under a
+// specification the obligation was not part of, is no witness of it).
+template <NodeType node>
+static tref goal_body_at(tref st, int_t j, int_t start) {
+	using tau = tree<node>;
+	if (j < start) return nullptr;
+	tref body = tau::trim2(st);
+	if (goal_body_nests_temporal<node>(body)) return nullptr;
+	trefs io_vars = tau::get(body).select_top(
+		is_child<node, tau::io_var>);
+	if (get_max_shift<node>(io_vars) > j - start) return nullptr;
+	auto at = fm_at_time_point<node>(body, io_vars, j);
+	if (!at.has_value() || !at.value()) return nullptr;
+	subtree_map<node, tref> ctns;
+	for (tref c : tau::get(at.value()).select_top(
+		is_child<node, tau::constraint>))
+		ctns.emplace(c, ctn_holds_at<node>(tau::get(c).first(), j)
+			? tau::_T() : tau::_F());
+	tref fm = at.value();
+	if (!ctns.empty()) fm = rewriter::replace<node>(fm, ctns);
+	return fm;
+}
+
+// What a goal body taken at a step (goal_body_at) says after step @p j,
+// with the values of @p memory put in: met (it normalizes to T), waiting
+// (it still reads a stream at a fixed step after j, played later) or not
+// met.
+enum class goal_verdict { met, waiting, not_met };
+
+template <NodeType node>
+static std::pair<goal_verdict, tref> decide_goal_body(tref fm, int_t j,
+	const assignment<node>& memory)
+{
+	using tau = tree<node>;
+	fm = rewriter::replace<node>(fm, memory);
+	trefs left = tau::get(fm).select_top(is_child<node, tau::io_var>);
+	if (left.empty()) {
+		auto n = normalize_non_temp<node>(fm);
+		return { n.has_value() && n.value()
+			&& tau::get(n.value()).equals_T()
+				? goal_verdict::met : goal_verdict::not_met, fm };
+	}
+	// A stream at a fixed later step is played later; any other value
+	// missing from memory never comes.
+	for (tref v : left)
+		if (::idni::tau_lang::is_io_initial<node>(v)
+			&& ::idni::tau_lang::get_io_time_point<node>(v) > j)
+				return { goal_verdict::waiting, fm };
+	return { goal_verdict::not_met, fm };
+}
+
+/** @internal @copydoc interpreter::part_goal_start @endinternal */
+template <NodeType node>
+int_t interpreter<node>::part_goal_start(size_t i) const {
+	return i < part_goal_start_.size() ? part_goal_start_[i] : 0;
+}
+
+/** @internal @copydoc interpreter::part_goal_start_of @endinternal */
+template <NodeType node>
+int_t interpreter<node>::part_goal_start_of(const htrefs& ctn) const {
+	for (size_t k = 0; k < ubt_ctn.size(); ++k)
+		if (std::ranges::equal(ctn, ubt_ctn[k], {},
+			[](const htref& h) { return h->get(); },
+			[](const htref& h) { return h->get(); }))
+				return part_goal_start(k);
+	return time_point;
+}
+
+/** @internal @copydoc interpreter::running_goals @endinternal */
+template <NodeType node>
+std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals() const {
+	std::vector<std::pair<tref, int_t>> goals;
+	auto add = [&](tref fm, int_t start) {
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
+		for (tref c : cs) {
+			if (!tau::get(c).child_is(tau::wff_sometimes)) continue;
+			std::pair<tref, int_t> g{ c, start };
+			if (std::ranges::find(goals, g) == goals.end())
+				goals.push_back(g);
+		}
+	};
+	if (auto dg = std::dynamic_pointer_cast<data_game_step_provider<node>>(
+		provider_))
+	{
+		if (dg->spec) add(dg->spec->get(), dg->offset);
+		return goals;
+	}
+	if (auto comp = std::dynamic_pointer_cast<
+		composite_step_provider<node>>(provider_))
+	{
+		for (const auto& part : comp->parts)
+			if (part && part->spec) add(part->spec->get(), part->offset);
+		return goals;
+	}
+	for (size_t i = 0; i < original_spec.size(); ++i)
+		for (const htref& alt : original_spec[i].first)
+			add(alt->get(), part_goal_start(i));
+	return goals;
+}
+
+/** @internal @copydoc interpreter::sync_goal_records @endinternal */
+template <NodeType node>
+void interpreter<node>::sync_goal_records() {
+	std::vector<goal_record> kept;
+	for (const auto& running : running_goals()) {
+		const tref goal = running.first;
+		const int_t start = running.second;
+		// a record moved into `kept` above has no goal any more
+		auto it = std::ranges::find_if(goal_records_,
+			[&](const goal_record& g) {
+				return g.goal && g.goal->get() == goal
+					&& g.start == start; });
+		if (it != goal_records_.end()) kept.push_back(std::move(*it));
+		else kept.push_back({ tree<node>::geth(goal), start, false, {} });
+	}
+	goal_records_ = std::move(kept);
+}
+
+/** @internal @copydoc interpreter::goal_fulfilled @endinternal */
+template <NodeType node>
+bool interpreter<node>::goal_fulfilled(tref st, int_t start) const {
+	for (const goal_record& g : goal_records_)
+		if (g.met && g.goal && g.goal->get() == st && g.start == start)
+			return true;
+	return false;
+}
+
+/** @internal @copydoc interpreter::record_fulfilled_goals @endinternal */
+template <NodeType node>
+void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
+	const int_t j = completed_time_point;
+	sync_goal_records();
+	for (goal_record& g : goal_records_) {
+		if (g.met) continue;
+		// first the bodies that waited for a value played now
+		std::vector<htref> still;
+		for (const htref& w : g.waiting) {
+			auto [verdict, fm] = ::idni::tau_lang::
+				decide_goal_body<node>(w->get(), j, memory);
+			if (verdict == goal_verdict::met) { g.met = true; break; }
+			if (verdict == goal_verdict::waiting)
+				still.push_back(tree<node>::geth(fm));
+		}
+		if (!g.met) {
+			if (tref at = ::idni::tau_lang::goal_body_at<node>(
+				g.goal->get(), j, g.start))
+			{
+				const auto decided = ::idni::tau_lang::
+					decide_goal_body<node>(at, j, memory);
+				const tref fm = decided.second;
+				if (decided.first == goal_verdict::met) g.met = true;
+				else if (decided.first == goal_verdict::waiting
+					&& std::ranges::none_of(still,
+						[&](const htref& h) {
+							return h->get() == fm; }))
+					still.push_back(tree<node>::geth(fm));
+			}
+		}
+		if (g.met) {
+			g.waiting.clear();
+			LOG_DEBUG << "Goal met by step " << j << ": "
+				<< LOG_FM(g.goal->get());
+		} else g.waiting = std::move(still);
+	}
+}
+
+/** @internal @copydoc interpreter::drop_fulfilled_goals @endinternal */
+template <NodeType node>
+tref interpreter<node>::drop_fulfilled_goals(tref alt, int_t start) const {
+	if (std::ranges::none_of(goal_records_,
+		[](const goal_record& g) { return g.met; })) return alt;
+	trefs conjuncts, kept;
+	::idni::tau_lang::gather_top_conjuncts<node>(alt, conjuncts);
+	bool dropped = false;
+	for (tref c : conjuncts) {
+		if (tau::get(c).child_is(tau::wff_sometimes)
+			&& goal_fulfilled(c, start))
+		{
+			LOG_DEBUG << "Goal already met, dropped before the "
+				"revision: " << LOG_FM(c);
+			dropped = true;
+			continue;
+		}
+		kept.push_back(c);
+	}
+	if (!dropped) return alt;
+	return kept.empty() ? tau::_T() : build_wff_and<node>(kept);
 }
 
 /** @internal @copydoc interpreter::choose_constant_at_first_sight @endinternal */
@@ -4880,11 +7606,56 @@ result<bool> interpreter<node>::choose_constant_at_first_sight(tref var) {
 	return r.with_value(true);
 }
 
+/** @internal @copydoc interpreter::value_text_constant @endinternal */
+template <NodeType node>
+result<bool> interpreter<node>::value_text_constant(tref c) {
+	using tau = tree<node>;
+	result<bool> r;
+	tref u = tau::get(c).find_top(is_uconst<node>);
+	if (!u) return r.with_value(false);
+	const std::string name = tau::get(u).get_string();
+	// one with a value already, of any type
+	if (std::ranges::any_of(constants_, [&](const auto& cv) {
+		tref k = tau::get(cv.first->get()).find_top(is_uconst<node>);
+		return k && tau::get(k).get_string() == name; }))
+		return r.with_value(false);
+	// the constant as the run's text types it
+	for (const htref& h : text_constants_) {
+		tref k = tau::get(h->get()).find_top(is_uconst<node>);
+		if (!k || tau::get(k).get_string() != name) continue;
+		TAU_TRY(bool chosen, choose_constant_at_first_sight(h->get()));
+		return r.with_value(chosen);
+	}
+	return r.with_value(false);
+}
+
+// The value of the type error for the constant @p c, which @p where types
+// otherwise than the run, whose type for it is @p running:
+// `<:c>:tau in the update, <:c>:sbf in the run`.
+template <NodeType node>
+static std::string constant_types_text(tref c, size_t running,
+	std::string_view where)
+{
+	auto type_name = [](size_t t) {
+		auto n = get_ba_type_name<node>(t);
+		return n.has_value() ? n.value() : std::string("none");
+	};
+	const auto [name, type] = uconst_name_and_type<node>(c);
+	const std::string text = constant_text<node>(name);
+	return text + type_name(type) + " in " + std::string(where) + ", "
+		+ text + type_name(running) + " in the run";
+}
+
 /** @internal @copydoc interpreter::read_input_constants @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::read_input_constants(tref value) {
 	using tau = tree<node>;
 	result<tref> r;
+	// A named point (`c` or `{c}:qlt` of a qlt stream) is the constant of
+	// its name, one value in the run (README, type qlt): the input is the
+	// value the run has chosen for it.
+	if (tref point = named_point_of<node>(value))
+		return named_point_value(point);
 	if (!value || !tau::get(value).find_top([](tref n) {
 		return tau::get(n).is_ba_constant(); }))
 		return r.with_value(value);
@@ -4921,18 +7692,22 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		// A name is one constant of one type: an input that names a
 		// constant of the run with another type is refused (one without
 		// an annotation gets the default type tau).
-		if (std::ranges::any_of(chosen, [&](const auto& kv) {
-			tref k = tau::get(kv.first).find_top(is_uconst<node>);
-			return k && tau::get(k).get_string() == name; }))
+		if (auto k = std::ranges::find_if(chosen, [&](const auto& kv) {
+			return uconst_name_and_type<node>(kv.first).first == name; });
+			k != chosen.end())
 			return r.with_error(code::type_error,
 				"the input names an uninterpreted constant the run has "
 				"chosen, with another type than the run's; annotate the "
 				"constant in the input with its type",
-				{{label::value, TAU_TO_STR(c)}});
-		// A name the specification reads but the run has no value for is
-		// not chosen here: a value chosen now could contradict what the
-		// run accepted. (A block of the specification that reads a
-		// constant is refused at setup.)
+				{{label::value, constant_types_text<node>(c,
+					uconst_name_and_type<node>(k->first).second,
+					"the input")}});
+		// A name of the run's text the run has no value for: no part of
+		// the specification reads it (every constant a part reads is
+		// chosen at setup), so it takes its type's default now, as setup
+		// gives a constant no part constrains (value_text_constant).
+		TAU_TRY(bool valued, value_text_constant(c));
+		if (valued) continue;
 		if (std::ranges::find(constant_order_, name)
 			!= constant_order_.end())
 			return r.with_error(code::unsupported_operation,
@@ -4969,7 +7744,16 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		if (!tau::subtree_equals(built->get(), value)) continue;
 		tref m = unpack_tau_constant<node>(read);
 		if (!m && tau::get(read).equals_0()) m = tau::_F();
-		if (m) run_input_texts_.emplace_back(tau::geth(m), text);
+		if (!m) break;
+		// An input read again as the same formula from the same text
+		// adds nothing (input_texts_of finds the first such pair): kept
+		// once, so a run that reads the same input at every step does
+		// not grow this list, nor the scan of every update, with its
+		// length.
+		if (std::ranges::none_of(run_input_texts_, [&](const auto& kept) {
+			return tau::subtree_equals(kept.first->get(), m)
+				&& tau::subtree_equals(kept.second->get(), text->get());
+		})) run_input_texts_.emplace_back(tau::geth(m), text);
 		break;
 	}
 	return r.with_value(read);
@@ -5048,18 +7832,21 @@ result<bool> interpreter<node>::check_input_constants(tref as_written) const
 	for (tref c : constants_deep<node>(as_written)) {
 		const auto [name, type] = uconst_name_and_type<node>(c);
 		if (name.empty()) continue;
-		bool same = false, other = false;
+		bool same = false;
+		std::optional<size_t> other;
 		for (const auto& [k, _] : chosen) {
 			const auto [kname, ktype] = uconst_name_and_type<node>(k);
 			if (kname != name) continue;
-			(ktype == type ? same : other) = true;
+			if (ktype == type) same = true;
+			else other = ktype;
 		}
 		if (same) continue;
 		if (other) return r.with_error(code::type_error,
 			"the input names an uninterpreted constant the run has "
 			"chosen, with another type than the run's; annotate the "
 			"constant in the input with its type",
-			{{label::value, TAU_TO_STR(c)}});
+			{{label::value, constant_types_text<node>(c, *other,
+				"the input")}});
 		if (std::ranges::find(constant_order_, name)
 			!= constant_order_.end())
 			return r.with_error(code::unsupported_operation,
@@ -5071,6 +7858,155 @@ result<bool> interpreter<node>::check_input_constants(tref as_written) const
 	return r.with_value(true);
 }
 
+/** @internal @copydoc interpreter::named_point_value @endinternal */
+template <NodeType node>
+result<tref> interpreter<node>::named_point_value(tref point) const {
+	result<tref> r;
+	const auto key = uconst_name_and_type<node>(point);
+	if (key.first.empty()) return r.with_error(code::internal_error,
+		"a named point is no uninterpreted constant",
+		{{label::value, TAU_TO_STR(point)}});
+	// A name is one constant of one type, with one value in the run.
+	bool other = false;
+	for (const auto& [c, v] : constants_) {
+		const auto [name, type] = uconst_name_and_type<node>(c->get());
+		if (name != key.first) continue;
+		if (type == key.second) return r.with_value(v->get());
+		other = true;
+	}
+	if (other) return r.with_error(code::type_error,
+		"the named point is an uninterpreted constant the run has with "
+		"another type; a name is one constant of one type",
+		{{label::value, TAU_TO_STR(point)}});
+	// As for a tau input that names such a constant (read_input_constants):
+	// a value chosen now could contradict what the run accepted.
+	if (std::ranges::find(constant_order_, key.first)
+		!= constant_order_.end())
+		return r.with_error(code::unsupported_operation,
+			"the named point is an uninterpreted constant the "
+			"specification reads, and the run has no value for it",
+			{{label::value, TAU_TO_STR(point)}});
+	// A name the run has no constant of is not chosen here: whether a run
+	// gives such a name a value when it first meets it is not settled
+	// (choose_constant_at_first_sight), and a qlt value is one rational,
+	// so the name cannot stay a label as in a tau input either.
+	return r.with_error(code::invalid_argument,
+		"the named point is no uninterpreted constant of the run; a run "
+		"reads a named point at the value it has chosen for the constant "
+		"of its name",
+		{{label::value, TAU_TO_STR(point)}});
+}
+
+/** @internal @copydoc interpreter::check_stream_types @endinternal */
+template <NodeType node>
+result<bool> interpreter<node>::check_stream_types(tref typed,
+	std::string_view where) const
+{
+	result<bool> r;
+	auto type_name = [](size_t t) {
+		auto n = get_ba_type_name<node>(t);
+		return n.has_value() ? n.value() : std::string("none");
+	};
+	for (tref v : tau::get(typed).select_top(is_child<node, tau::io_var>)) {
+		const size_t type = tau::get(v).get_ba_type();
+		const size_t running = ctx.type_of(v);
+		if (type == 0 || running == 0 || running == type) continue;
+		const std::string name = get_var_name<node>(v);
+		return r.with_error(code::type_error,
+			"a stream has another type than the run gives it; annotate "
+			"the stream with the run's type",
+			{{label::value, name + type_name(type) + " in "
+				+ std::string(where) + ", " + name + type_name(running)
+				+ " in the run"}});
+	}
+	return r.with_value(true);
+}
+
+/** @internal @copydoc interpreter::check_input_stream_types @endinternal */
+template <NodeType node>
+result<bool> interpreter<node>::check_input_stream_types(
+	const std::string& line, size_t type) const
+{
+	result<bool> r;
+	if constexpr (pack_has_tau_ba_v<node>) {
+		// a stream is written with its position in brackets
+		if (!is_tau_type<node>(type)
+			|| line.find('[') == std::string::npos)
+			return r.with_value(true);
+		// `{ v }:tau` is the value v
+		auto braced = split_braced_constant(line);
+		typename tau::get_options opts{
+			.parse = { .start = tau::spec_multiline },
+			.reget_with_hooks = false,
+			.definition_heads =
+				definitions<node>::instance().get_definition_heads() };
+		// The line has been read as a value of the stream already, and
+		// that reading reports what is wrong with it: a line that is not
+		// typed by itself has nothing more to check.
+		auto typed = tau::get(braced ? braced->first : line, opts);
+		if (!typed.has_value() || !typed.value()) {
+			LOG_DEBUG << "Input not typed by itself, its streams are not "
+				"checked: " << line;
+			return r.with_value(true);
+		}
+		return check_stream_types(typed.value(), "the input");
+	}
+	return r.with_value(true);
+}
+
+/** @internal @copydoc interpreter::input_with_definitions @endinternal */
+template <NodeType node>
+result<typename node::constant_with_type>
+	interpreter<node>::input_with_definitions(const std::string& line,
+		typename node::constant_with_type c) const
+{
+	using tau = tree<node>;
+	result<typename node::constant_with_type> r;
+	if constexpr (pack_has_tau_ba_v<node>) {
+		tref main = node::ba::unpack_tau_ba(c.first);
+		if (registered_definitions.empty() || !main
+			|| !tau::get(main).find_top(is<node, tau::ref>))
+				return r.with_value(std::move(c));
+		// The value read again from its text, with its own definitions,
+		// which registered_definitions_called leaves to it. The line was
+		// read as a value already, and that reading reports what is wrong
+		// with it: a text that does not read again is kept as it was.
+		auto braced = split_braced_constant(line);
+		const std::string text = braced ? braced->first : line;
+		tau_spec<node> spec;
+		spec.no_implicit_always_warning();
+		if (!spec.parse(text)) return r.with_value(std::move(c));
+		auto read = spec.get();
+		if (!read.has_value() || !read.value())
+			return r.with_value(std::move(c));
+		tref root = read.value();
+		if (tau::get(root).is(tau::start)
+			&& tau::get(root).child_is(tau::spec))
+				root = tau::get(root).first();
+		const rewriter::rules called = registered_definitions_called<node>(
+			root, registered_definitions);
+		if (called.empty()) return r.with_value(std::move(c));
+		// Joined to the value as its definitions, an untyped registered
+		// head is typed with the calls, as a spec types its own
+		// definitions (join_registered_definitions).
+		tau_spec<node> with_called;
+		with_called.no_implicit_always_warning();
+		if (!with_called.parse(text)) return r.with_value(std::move(c));
+		for (const auto& [head, body] : called)
+			with_called.add(tau::get(tau::rec_relation, head->get(),
+				body->get()));
+		TAU_TRY(auto joined, with_called.get_nso_rr());
+		// An indexed definition reaches its base case only when the hooks
+		// fold the offset of each call (is_tau_closed).
+		use_hooks_guard<node> hooks_on(true);
+		TAU_TRY(tref applied, nso_rr_apply<node>(joined));
+		if (auto packed = node::ba::pack_tau_ba(applied))
+			return r.with_value(typename node::constant_with_type{
+				std::move(*packed), c.second });
+	}
+	return r.with_value(std::move(c));
+}
+
 /** @internal @copydoc interpreter::input_definitions_at_the_values @endinternal */
 template <NodeType node>
 tref interpreter<node>::input_definitions_at_the_values(tref as_written,
@@ -5080,22 +8016,48 @@ tref interpreter<node>::input_definitions_at_the_values(tref as_written,
 	if constexpr (pack_has_tau_ba_v<node>) {
 		const assignment<node> chosen = chosen_constants();
 		if (!as_written || chosen.empty()) return nullptr;
+		auto is_chosen = [&](tref c) {
+			return std::ranges::any_of(chosen, [&](const auto& kv) {
+				return tau::subtree_equals(kv.first, c); });
+		};
 		bool in_definition = false;
 		for (tref def : tau::get(as_written).select_all(
 			is<node, tau::rec_relation>))
 			for (tref c : constants_deep<node>(def))
-				if (std::ranges::any_of(chosen, [&](const auto& kv) {
-					return tau::subtree_equals(kv.first, c); }))
-						in_definition = true;
-		if (!in_definition) return nullptr;
+				if (is_chosen(c)) in_definition = true;
+		std::vector<std::string> names;
+		for (const auto& [c, _] : chosen)
+			if (tref u = tau::get(c).find_top(is_uconst<node>))
+				names.push_back(tau::get(u).get_string());
+		// a `{ }` block that reads a chosen constant
+		const bool in_block = block_reading_constant<node>(as_written,
+			&names) != nullptr;
+		// a definition of the session the input calls that reads one
+		const bool in_session = constant_through_a_definition<node>(
+			as_written, nullptr, names) != nullptr;
+		if (!in_definition && !in_block && !in_session) return nullptr;
 		tau_spec<node> at_values;
-		if (!at_values.add(rewriter::replace<node>(as_written, chosen)))
-			return nullptr;
-		auto definitions = at_values.get_nso_rr();
-		if (!definitions.has_value()) return nullptr;
-		auto applied = nso_rr_apply<node>(definitions.value());
+		if (!at_values.add(read_chosen_constants_deep<node>(as_written,
+			chosen))) return nullptr;
+		auto own = at_values.get_nso_rr();
+		if (!own.has_value()) return nullptr;
+		rr<node> with_session = own.value();
+		// The definitions of the session follow the input's own, as
+		// apply_all_defs adds them, each body at the run's values: a call
+		// reads the constant at its value.
+		if (in_session)
+			for (const auto& [head, body] : definitions<node>::instance()
+				.get_sym_defs())
+			{
+				tref b = read_chosen_constants_deep<node>(body->get(),
+					chosen);
+				with_session.rec_relations.emplace_back(head,
+					tau::geth(b));
+			}
+		auto applied = nso_rr_apply<node>(with_session);
 		if (!applied.has_value() || !applied.value()) return nullptr;
-		auto packed = node::ba::pack_tau_ba(applied.value());
+		auto packed = node::ba::pack_tau_ba(
+			read_chosen_constants_deep<node>(applied.value(), chosen));
 		if (!packed) return nullptr;
 		return build_bf_ba_constant<node>(*packed, type);
 	}
@@ -5233,6 +8195,26 @@ result<typename interpreter<node>::update_plan>
 			+ " The update is not applied.");
 		return r;
 	}
+	// An update is typed by itself, as a specification is: a stream
+	// without a type gets the default type tau. A stream the run has typed
+	// otherwise is a conflict, and Tau does not guess which type is meant.
+	if (std::ranges::any_of(tau::get(update).select_top(
+		is_child<node, tau::io_var>),
+		[](tref v) { return tau::get(v).get_ba_type() == 0; }))
+	{
+		tref typed = infer_ba_types<node>(update, nullptr,
+			definitions<node>::instance().get_definition_heads(),
+			{ .diagnostics = &r.report() }).first;
+		if (!typed) {
+			if (!r.report().has_error())
+				r.error(code::type_error, "the update could not be typed",
+					{{label::value,
+						truncate_for_message(TAU_TO_STR(update))}});
+			return r;
+		}
+		update = typed;
+	}
+	if (!r.merge_take(check_stream_types(update, "the update"))) return r;
 	// the early-time rule (early_time.h), while its warnings are switched
 	// on. A value on a tau stream is parsed before the run sees it, so a
 	// forward reference in an update is seen as the lookback it was
@@ -5277,11 +8259,16 @@ result<typename interpreter<node>::update_plan>
 	trefs choice_texts = input_texts_of(update_as_given);
 	choice_texts.push_back(update_as_given);
 	// A `{ }` block of the update's text that reads a constant the update
-	// brings was decided when its input was parsed, inside the step
-	// (run_values_scope), with the constant free: the value the update is
-	// planned with is chosen without it and can break the block's
-	// requirement (block review, 6 December). Declined, as an input whose
-	// block reads a constant of the run is refused (read).
+	// brings, of finitely many values, was replaced when its input was
+	// read by the condition it places on the constant
+	// (constants_read_by_condition), which the update's choice of the
+	// value reads with the rest. Any other such block is not known to
+	// have given its condition (one of another type may have been decided
+	// with the constant free): the value the update is planned with could
+	// be chosen without it and break the block's requirement. Declined, as
+	// an input whose block reads a constant of the run is refused (read).
+	// So is an update as given that still holds such a block (one that
+	// stands as a value, not compared with 0): no condition replaced it.
 	{
 		std::vector<std::string> run_names = constant_order_;
 		for (const auto& [k, _] : bound)
@@ -5298,7 +8285,10 @@ result<typename interpreter<node>::update_plan>
 				}
 		if (!brought.empty())
 			for (tref t : choice_texts)
-				if (tref block = block_reading_constant<node>(t, &brought))
+				if (tref block = block_reading_constant<node>(t, &brought);
+					block && (t == update_as_given
+						|| constants_read_by_condition<node>(t,
+							run_names).empty()))
 				{
 					r.warning("a `{ }` block of the update reads an "
 						"uninterpreted constant the update brings, which "
@@ -5311,25 +8301,19 @@ result<typename interpreter<node>::update_plan>
 	}
 	constant_choice_text_scope<node> choice_text(std::move(choice_texts),
 		true);
-	// A constant of the run named in the update with another type: the
-	// update does not determine the type the run gave it (one without an
-	// annotation gets the default type tau), and Tau does not guess it.
+	// A constant of the run named in the update with another type (one
+	// without an annotation gets the default type tau) is a type error, as
+	// a stream of another type is.
 	if (auto other = constants_of_other_type<node>(update, bound);
 		!other.empty())
 	{
-		auto type_name = [](size_t t) {
-			auto n = get_ba_type_name<node>(t);
-			return n.has_value() ? n.value() : std::string("none");
-		};
 		for (const auto& [c, type] : other)
-			r.warning("the update names an uninterpreted constant the "
-				"run has chosen, with another type than the run's; "
-				"annotate the constant in the update with its type; "
-				"no update was performed",
-				{{label::value, TAU_TO_STR(c)
-					+ type_name(tau::get(tau::trim(c)).get_ba_type())
-					+ " in the update, " + TAU_TO_STR(c)
-					+ type_name(type) + " in the run"}});
+			r.error(code::type_error,
+				"the update names an uninterpreted constant the run has "
+				"chosen, with another type than the run's; annotate the "
+				"constant in the update with its type",
+				{{label::value, constant_types_text<node>(c, type,
+					"the update")}});
 		return r;
 	}
 	{
@@ -5345,11 +8329,6 @@ result<typename interpreter<node>::update_plan>
 		r.append(std::move(by_game).report());
 		if (!by_game.has_value()) return r;
 		return r.with_assert_check_value(std::move(by_game.value()));
-	}
-	if (provider_ && !provider_->revisable()) {
-		r.warning("the running strategy cannot follow a revised "
-			"specification; no update was performed");
-		return r;
 	}
 	// An update that only adds outputs and reads a running input before
 	// its step is played by the data game, which starts from the values
@@ -5416,28 +8395,50 @@ result<typename interpreter<node>::update_plan>
 	// statements need to be removed. This working copy does not depend on
 	// the update clause, so compute it once for the whole clause loop.
 	auto memory_spec = original_spec;
-	for (auto& [alts, rep] : memory_spec) {
+	for (size_t i = 0; i < memory_spec.size(); ++i) {
+		auto& alts = memory_spec[i].first;
+		// the step the goals of this part count from
+		const int_t start = part_goal_start(i);
 		// update current spec part with memory
 		// TODO: maybe update constant time positions to current time point in order to avoid loosing initial conditions on restarting updated specification
 		// and with the constants at the values the run chose: the
 		// revision decides with them (G(o1[t] = <:c>) at <:c> := 0 is
 		// G(o1[t] = 0), which the update G(o1[t] = 1) replaces). The
 		// streams a value drops are kept by the run (keep_run_streams).
+		// A sometimes statement whose body already held is met: it is
+		// no obligation of the revised spec, and testing it against the
+		// update would drop the goals still pending with it. Matched
+		// before the memory is put in, which can change the statement.
 		for (htref& alt : alts) {
 			alt = tree<node>::geth(read_chosen_constants<node>(
-				rewriter::replace<node>(alt->get(), memory), bound));
+				rewriter::replace<node>(
+					drop_fulfilled_goals(alt->get(), start), memory),
+				bound));
 		}
 		LOG_DEBUG << "Running spec part with memory substituted: "
 			<< LOG_VAL(alts);
 	}
-	// TODO: memory_spec = remove_happend_sometimes(memory_spec);
 
-	// One report per rejected candidate clause or benign optimization
-	// probe, kept with what it was tried on. Folded into r on return,
-	// demoted to warnings either way: no candidate accepted is still an
-	// ordinary rejection (update()/can_extend() read it as verdict
-	// false), not a failure of this call.
+	// Keep the first failed decision. A weaker clause may follow a
+	// refutation, but only a decision of the whole update may settle
+	// the question left open by a failed check.
 	std::vector<std::pair<tref, report>> update_failures;
+	std::optional<std::pair<tref, report>> undecided;
+	auto reject = [&](tref fm, report&& rep) {
+		if (!undecided && !report_refutes(rep))
+			undecided.emplace(fm, std::move(rep));
+		else update_failures.emplace_back(fm, std::move(rep));
+	};
+	auto fold_failures = [&]() {
+		if (undecided)
+			append_rejected_candidate(r, "the update candidate could "
+				"not be decided", TAU_TO_STR(undecided->first),
+				std::move(undecided->second));
+		for (auto& [candidate, rep] : update_failures) {
+			append_rejected_candidate(r, "the update candidate was "
+				"not accepted", TAU_TO_STR(candidate), std::move(rep));
+		}
+	};
 	// For each clause of update, check if we can do pointwise revision
 	for (tref clause : expression_paths<node>(shifted_update)) {
 		LOG_DEBUG << "Update clause to apply: " << LOG_FM(clause);
@@ -5453,11 +8454,7 @@ result<typename interpreter<node>::update_plan>
 		// builds -- a mismatch would silently pair parts with the
 		// wrong continuations below.
 		if (current_spec.size() != current_ubd_ctn.size()) {
-			for (auto& [candidate, rep] : update_failures) {
-				append_rejected_candidate(r, "the update candidate was "
-					"not accepted", TAU_TO_STR(candidate), std::move(rep),
-					false);
-			}
+			fold_failures();
 			return r.with_assert_check_error(code::internal_error,
 				"interpreter::update found the spec partition and "
 				"the continuation partition out of step; refusing "
@@ -5559,7 +8556,12 @@ result<typename interpreter<node>::update_plan>
 			upd = unsqueeze_always(upd);
 		}
 		// Now do pointwise revision on each part of current spec with collected_updates
+		std::unordered_set<tref> kept_far;
 		bool update_valid = true;
+		// Whether the clause rebuilds a part (a revision, a merge) or
+		// adds one. When it does neither, every part stays as it was,
+		// and the specification plays on as it did (update_plan).
+		bool rebuilds = false;
 		for (size_t i = 0; i < current_spec.size(); ++i) {
 			// A part with no update keeps its spec; its continuations
 			// only need recomputing when the part was merged (B4).
@@ -5572,21 +8574,21 @@ result<typename interpreter<node>::update_plan>
 					current_spec[i].first,
 					collected_updates[i], time_point, true,
 					nullptr, aw_warm_up);
-				// nullopt when no update clause yields a sat
-				// revision or the definitions in a clause do
-				// not settle; without a revised part the
-				// update cannot be accepted.
-				const bool revision_ok = revision_r.has_value()
-					&& revision_r.value().has_value();
-				htrefs revision;
-				if (revision_ok) revision = std::move(*revision_r.value());
-				update_failures.emplace_back(part_alts_fm<node>(
-					current_spec[i].first), std::move(revision_r).report());
-				if (!revision_ok) {
-					LOG_DEBUG << "No revision of the part satisfies "
-						"the update: the clause is rejected";
-					update_valid = false; break;
+				// An empty optional is a decided rejection. A missing
+				// result or a failure report carries no such verdict.
+				tref part = part_alts_fm<node>(current_spec[i].first);
+				if (!revision_r.has_value() || revision_r.has_error()) {
+					reject(part, std::move(revision_r).report());
+					update_valid = false;
+					break;
 				}
+				update_failures.emplace_back(part,
+					std::move(revision_r).report());
+				if (!revision_r.value()) {
+					update_valid = false;
+					break;
+				}
+				htrefs revision = std::move(*revision_r.value());
 				LOG_DEBUG << "Revised part: " << LOG_VAL(revision);
 				// Unchanged-revision early-out: elementwise
 				// syntactic equality first; the semantic
@@ -5605,6 +8607,7 @@ result<typename interpreter<node>::update_plan>
 							unchanged = false;
 							break;
 						}
+				const bool same_text = unchanged;
 				if (!unchanged) {
 					tref old_fm = part_alts_fm<node>(
 						current_spec[i].first);
@@ -5633,6 +8636,46 @@ result<typename interpreter<node>::update_plan>
 					}
 					unchanged = equivalent;
 				}
+				// A kept part plays on with its continuations, and its
+				// goals keep counting from where they did (update());
+				// the goals of the clause count from this step. Kept,
+				// the part meets a goal of the clause only when that
+				// goal is the same obligation from either step
+				// (goal_depends_on_start). A goal that differs (it
+				// reads an earlier step, say) and that the part holds
+				// already, or that the part implies only in the
+				// semantic fallback, rebuilds the part from this step:
+				// one witness from here on then meets both. A part
+				// whose always statements imply the goal (the revision
+				// is the part, without the goal) meets it from any
+				// step, and is kept.
+				if (unchanged && part_goal_start_of(current_ubd_ctn[i])
+					< (int_t)time_point)
+				{
+					trefs clause_cs, part_cs;
+					::idni::tau_lang::gather_top_conjuncts<node>(
+						collected_updates[i], clause_cs);
+					for (const htref& alt : current_spec[i].first)
+						::idni::tau_lang::gather_top_conjuncts<
+							node>(alt->get(), part_cs);
+					for (tref c : clause_cs) {
+						if (!tau::get(c).child_is(
+							tau::wff_sometimes)
+							|| !goal_depends_on_start<node>(c))
+								continue;
+						if (!same_text || std::ranges::find(
+							part_cs, c) != part_cs.end())
+						{
+							LOG_DEBUG << "The update issues "
+								"again a pending goal that "
+								"counts from its start: the "
+								"part is rebuilt: "
+								<< LOG_FM(c);
+							unchanged = false;
+							break;
+						}
+					}
+				}
 				if (!unchanged) {
 					current_spec[i].first =
 						std::move(revision);
@@ -5640,35 +8683,47 @@ result<typename interpreter<node>::update_plan>
 				} else LOG_DEBUG << "The revision leaves the part "
 					"unchanged";
 			}
-			if (!need_recompute) continue;
+			if (!need_recompute) {
+				// a registered part kept as it was stays registered
+				if (far_of_(current_ubd_ctn[i]))
+					kept_far.insert(current_ubd_ctn[i][0]->get());
+				continue;
+			}
+			rebuilds = true;
 			// A part recomputed here holds a part of the clause: a
 			// merge joins two parts only through one.
 			tref part_before_cpc = part_alts_fm<node>(current_spec[i].first);
+			// its fixpoint lines name the flags as renamed below
+			fixpoint_trace_hold held;
 			auto cpc_r = compute_part_continuations(current_spec[i].first,
 				current_ubd_ctn[i], time_point, &chosen, aw_warm_up);
-			update_failures.emplace_back(part_before_cpc,
-				std::move(cpc_r).report());
 			if (!cpc_r.has_value()) {
-				LOG_DEBUG << "The revised part has no executable "
-					"continuation: the clause is rejected";
+				reject(part_before_cpc, std::move(cpc_r).report());
 				update_valid = false;
 				break;
 			}
-			keep_flags_apart<node>(current_ubd_ctn, i);
+			update_failures.emplace_back(part_before_cpc,
+				std::move(cpc_r).report());
+			std::map<std::string, std::string> renamed;
+			keep_flags_apart<node>(current_ubd_ctn, i, &renamed);
+			held.release(renamed);
 		}
+		if (undecided) break;
 		if (!update_valid) continue;
 		// Here, all pointwise revisions were successful
 		// We now add the remaining update parts left in upd_partition
+		if (!upd_partition.empty()) rebuilds = true;
 		for (auto& upd : upd_partition) {
 			tref clause_t = upd.first->get();
+			// its fixpoint lines name the flags as renamed below
+			fixpoint_trace_hold held;
 			auto new_ubd_ctn_r = get_executable_spec(clause_t, time_point,
 				&chosen, aw_warm_up);
 			upd.first = tree<node>::geth(clause_t);
 			if (!new_ubd_ctn_r.has_value()) {
 				LOG_DEBUG << "New update part is not executable: the "
 					"clause is rejected: " << LOG_FM(clause_t);
-				update_failures.emplace_back(clause_t,
-					std::move(new_ubd_ctn_r).report());
+				reject(clause_t, std::move(new_ubd_ctn_r).report());
 				update_valid = false;
 				break;
 			}
@@ -5678,17 +8733,21 @@ result<typename interpreter<node>::update_plan>
 				"added as a new part: " << LOG_FM(clause_t);
 			current_ubd_ctn.push_back(
 				{ tree<node>::geth(new_ubd) });
+			std::map<std::string, std::string> renamed;
 			keep_flags_apart<node>(current_ubd_ctn,
-				current_ubd_ctn.size() - 1);
+				current_ubd_ctn.size() - 1, &renamed);
+			held.release(renamed);
 			current_spec.emplace_back(htrefs{ upd.first },
 				upd.second);
 		}
+		if (undecided) break;
 		if (!update_valid) continue;
 		// Here, all update parts were successful
 		// The unbound continuation from start_time is possible for all parts,
 		// so it is safe to swap the current spec by update_unbound.
-		// Open the revised streams BEFORE anything is committed: a
-		// candidate clause rejected here leaves the interpreter as it was.
+		// This clause won. If a stream fails to open, stop here with
+		// that error. No other clause may replace the winning one.
+		fold_failures();
 		trefs alts_of_spec;
 		for (const auto& [part_alts, _] : current_spec)
 			for (const htref& alt : part_alts)
@@ -5700,35 +8759,18 @@ result<typename interpreter<node>::update_plan>
 		if (tref written = input_as_written(update_as_given))
 			alts_of_spec.push_back(written);
 		auto opened = open_candidate_streams(alts_of_spec);
-		if (!opened.has_value()) {
-			update_failures.emplace_back(clause,
-				std::move(opened).report());
-			continue;
-		}
+		r.append(std::move(opened).report());
+		if (!opened.has_value()) return r;
 		tref updated_spec = spec_partition_fm(current_spec);
 		LOG_DEBUG << "Update clause accepted, updated spec: "
 			<< LOG_FM(updated_spec);
-		// This clause is accepted; the others' reports still fold in,
-		// demoted, so the report keeps why they lost without the
-		// result reading as a failure.
-		for (auto& [candidate, rep] : update_failures) {
-			append_rejected_candidate(r, "the update candidate was "
-				"not accepted", TAU_TO_STR(candidate), std::move(rep));
-		}
-		r.append(std::move(opened).report());
 		update_plan plan = make_update_plan(std::move(current_ubd_ctn),
 			std::move(current_spec), std::move(uf),
 			std::move(opened.value()), TAU_TO_STR(updated_spec));
 		plan.constants = std::move(chosen);
+		plan.kept_far = std::move(kept_far);
+		plan.keeps_run = !rebuilds;
 		return r.with_assert_check_value(std::move(plan));
-	}
-	// No more clause left in update and all clauses are not realizable.
-	// Demote like the accepted-clause path above: no candidate accepted
-	// is the ordinary rejection update()/can_extend() read as verdict
-	// false, not a genuine failure of plan_update itself.
-	for (auto& [candidate, rep] : update_failures) {
-		append_rejected_candidate(r, "the update candidate was not accepted",
-			TAU_TO_STR(candidate), std::move(rep));
 	}
 	// An update whose disjuncts no single clause of the safety pipeline
 	// plays (the system picks one by the inputs) may still be played by
@@ -5742,14 +8784,28 @@ result<typename interpreter<node>::update_plan>
 		LOG_DEBUG << "No update clause accepted: ask the data game of the "
 			"revised spec";
 		auto by_game = plan_data_game_update(update_as_given);
-		if (by_game.has_value()) {
+		if (by_game.has_value() || by_game.report().has_error()) {
+			fold_failures();
 			r.append(std::move(by_game).report());
+			if (!by_game.has_value()) return r;
 			return r.with_assert_check_value(std::move(by_game.value()));
 		}
 		append_rejected_candidate(r, "the data game of the revised "
 			"specification does not play the update either", TAU_TO_STR(update),
 			std::move(by_game).report());
 	}
+	if (undecided) {
+		auto [candidate, rep] = std::move(*undecided);
+		undecided.reset();
+		fold_failures();
+		demote_errors_with_code(rep, code::unsat);
+		const code failed = last_error_code(rep).value_or(code::solver_error);
+		r.append(std::move(rep));
+		return r.with_error(failed,
+			"the updated specification could not be decided",
+			{{label::value, truncate_for_message(TAU_TO_STR(candidate))}});
+	}
+	fold_failures();
 	r.warning("no update candidate was accepted; no update was performed");
 	return r;
 }
@@ -5768,6 +8824,11 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	// time constraints: an update's clock counts the step it takes effect
 	// at as 0, and the revised specification reads every constraint on the
 	// run's clock, where the running parts keep theirs.
+	// Each of those moves adds time_point to a fixed step or to the numeral
+	// of a time constraint: a sum past the last time point Tau represents
+	// is refused, where it would wrap around to a negative time point.
+	if (auto past = moved_past_last_time_point<node>(update, time_point))
+		return r.with_error(code::unsupported_operation, *past);
 	update = shift_time_constraints<node>(update, time_point);
 	trefs io_vars = tau::get(update).select_top(is_child<node, tau::io_var>);
 	tref shifted = shift_const_io_vars_in_fm<node>(update, io_vars,
@@ -5787,9 +8848,11 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 			if (!is_io_initial<node>(v)) continue;
 			const int_t pos = get_io_time_point<node>(v);
 			if (pos >= oldest) continue;
+			// name the stream, so the skip is traceable to the read
 			r.warning("the update reads step " + std::to_string(pos)
 				+ ", before step " + std::to_string(oldest)
-				+ ", the oldest the run keeps (revision-history-steps "
+				+ ", the oldest the run keeps (stream "
+				+ get_var_name<node>(v) + ", revision-history-steps "
 				+ std::to_string(revision_history_steps)
 				+ "); no update was performed",
 				{{label::value, TAU_TO_STR(v)}});
@@ -5816,7 +8879,22 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 			is_child<node, tau::io_var>);
 	}
 	if (!is_memory_access_valid(io_vars)) {
-		r.warning("an invalid memory access was found; no update was performed");
+		// Name the first value the run lacks, as the checks above name the
+		// step they refuse: neither the history nor memory holds it (a
+		// stream the run never had, or a step it did not record).
+		for (tref v : io_vars) {
+			if (!is_io_initial<node>(v)
+				|| get_io_time_point<node>(v) >= time_point
+				|| memory.contains(tau::get(tau::bf, v))) continue;
+			r.warning("the update reads " + get_var_name<node>(v)
+				+ " at step " + std::to_string(get_io_time_point<node>(v))
+				+ ", a value the run does not have (neither its history "
+				"nor its memory holds one); no update was performed",
+				{{label::value, TAU_TO_STR(v)}});
+			return r.with_value(nullptr);
+		}
+		r.warning("the update reads a value the run does not have; "
+			"no update was performed");
 		return r.with_value(nullptr);
 	}
 	return normalizer<node>(rewriter::replace<node>(shifted, memory));
@@ -5845,7 +8923,10 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 // held at k at every later step: a future operator in it is written with
 // past operators that count from k (`G a` as `H a && G a`), so a revision
 // that keeps the formula and reads it at a later step reads the steps since
-// k into it. The result reads no step before k through a past operator, so
+// k into it. A variable a quantifier binds is one value at every step: the
+// value of its body at a step is read with it free and bound again, and a
+// value h that reads it is refused, as the split would leave it free. The
+// result reads no step before k through a past operator, so
 // it starts at k as a specification starts at step 0. A running
 // specification reads the steps since it started, which for one a revision
 // installed is that revision's step: its past operators already read the
@@ -5862,59 +8943,75 @@ struct fold_run_history {
 	using carry_fn = std::function<std::optional<carried_past>(tref fm)>;
 
 	// @p from: the first step the past operators read; @p first_step: the
-	// step the formula is read from; @p clock: the step its time
-	// constraints count as 0; @p oldest_kept: the oldest step the run
+	// step the formula is read from, its time constraints counting from
+	// step 0; @p oldest_kept: the oldest step the run
 	// keeps, a step from 0 to it being one it dropped; @p carried: the
 	// values the run carried its past operators to.
-	fold_run_history(int_t from, int_t first_step, int_t clock,
+	fold_run_history(int_t from, int_t first_step,
 		sample_fn read, int_t oldest_kept = 0, carry_fn carried = {})
-		: anchor(from), start(first_step), clock(clock),
+		: anchor(from), start(first_step),
 		  oldest(oldest_kept), sample(std::move(read)),
-		  carry(std::move(carried)), deadline(shared_deadline()) {}
+		  carry(std::move(carried)) {}
 
 	// @p fm, read from `start` on, with the steps from `anchor` to `start`
 	// read into its past operators; nullptr when those steps leave a value
-	// it reads unknown, or when the user's time or memory budget runs out
-	// first (`failure` says which).
+	// it reads unknown, or when the store reaches the tree node budget
+	// first (ran_out(); `failure` then names the budget). A value unknown
+	// for a carry the budget kept so is read as unknown: the steps since
+	// may still decide what reads it, and only a reading it leaves
+	// undecided is undecided for the budget (budget_loss). The time and
+	// memory limits of the command end the fold as they end any work: it
+	// throws limit_reached, which the command's boundary answers.
 	tref operator()(tref fm) {
+		note_binders(fm);
 		tref out = split(fm);
+		// undecided because of such a value, or for no other reason the
+		// fold met: no step the run dropped and no value it failed to read
+		if (!out && !exhausted && !loss_reason.empty() && (undecided_by_loss
+			|| (!dropped && failure.empty())))
+				budget_loss = loss_reason;
 		return exhausted ? nullptr : out;
 	}
 
 	// The value of @p fm, a formula with no future operator, at step
 	// @p j < start: T or F, nullptr when unknown, or a formula over a
-	// fixed step from start on; nullptr also when the budget ran out
-	// (stopped()).
+	// fixed step from start on; nullptr also when the tree node budget
+	// was reached (stopped()).
 	tref value_at(tref fm, int_t j) {
 		if (stopped()) return nullptr;
+		note_binders(fm);
 		tref v = at(fm, j);
 		return exhausted ? nullptr : v;
 	}
 	bool ran_out() const { return exhausted; }
 
 	// The oldest step the fold read that the run dropped, if any: each
-	// value that read one is unknown.
+	// value that read one is unknown. dropped_stream names the stream
+	// read at that step, for the warning that the revision is not made.
 	std::optional<int_t> dropped;
+	std::string dropped_stream;
 	std::string failure;
+	// When the reading is undecided because of a value the fold read from
+	// a carry the tree node budget kept unknown (carried_past::
+	// out_of_budget), the reason of the first such carry: the reading
+	// reports that budget. Empty when no such value is read, or when the
+	// steps since decide what reads it, or when the reading is undecided
+	// whatever that value is.
+	std::string budget_loss;
 private:
-	const int_t anchor, start, clock, oldest;
+	const int_t anchor, start, oldest;
 	const sample_fn sample;
 	const carry_fn carry;
-	std::optional<std::chrono::steady_clock::time_point> deadline;
 	bool exhausted = false;
 
-	// Whether the time budget or the memory budget has run out; the fold
-	// checks before each case of its split and each step it reads.
+	// Whether the fold has stopped; it checks before each case of its
+	// split and each step it reads. It checks the limits of the command
+	// there, which throw when one is reached: the tree store counts under
+	// the memory limit, and the command's boundary answers it.
 	bool stopped() {
 		if (exhausted) return true;
-		if (deadline && std::chrono::steady_clock::now() >= *deadline)
-			failure = "the time budget ran out while reading the steps "
-				"before the revision";
-		else if (over_tref_budget<node>())
-			failure = tref_budget_message<node>();
-		else return false;
-		exhausted = true;
-		return true;
+		check_limits();
+		return false;
 	}
 	std::map<std::pair<tref, int_t>, tref> at_memo;
 	// the steps of a past operator known from `anchor` up to it, and of a
@@ -5934,6 +9031,46 @@ private:
 	bool inside = false;
 	// the last reading took T for such a value it had no choice for
 	bool unchosen_inside = false;
+	// the variables a quantifier of the formula read binds. A tree node
+	// is shared with its next sibling, so the variable a quantifier names
+	// (followed by its body) and the same variable read in the body are
+	// different nodes: they are compared as subtrees.
+	subtree_set<node> binders;
+	void note_binders(tref fm) {
+		for (tref q : tau::get(fm).select_all(is_quantifier<node>))
+			binders.insert(tau::get(q).first());
+	}
+	// whether @p f reads one of `binders` that no quantifier in it binds,
+	// those in @p inner binding the node read; @p clean holds the nodes
+	// found reading none with none bound around them
+	bool reads_binder(tref f, std::vector<tref>& inner,
+		std::set<tref>& clean) const
+	{
+		if (inner.empty() && clean.contains(f)) return false;
+		if (binders.contains(f) && std::ranges::none_of(inner,
+			[f](tref v) { return tau::subtree_equals(v, f); }))
+				return true;
+		const auto& t = tau::get(f);
+		const bool q = is_quantifier<node>(f);
+		if (q) inner.push_back(t.first());
+		bool hit = false;
+		for (size_t i = q ? 1 : 0; !hit && i < t.children_size(); ++i)
+			hit = reads_binder(t.child(i), inner, clean);
+		if (q) inner.pop_back();
+		if (!hit && inner.empty()) clean.insert(f);
+		return hit;
+	}
+	// the values at a step (keys of at_memo), and the readings (keys of
+	// folded_memo), that are unknown because of a value read from a carry
+	// the tree node budget kept unknown: one of the unknown values that
+	// leave them undecided is such a value or another one of them
+	std::set<std::pair<tref, int_t>> lost_at;
+	std::set<std::pair<tref, bool>> lost_folded;
+	// the reason of the first carry the budget kept unknown the fold read
+	std::string loss_reason;
+	// the last reading the fold made is undecided because of such a value
+	bool undecided_by_loss = false;
+	bool lost(tref x, int_t j) const { return lost_at.contains({ x, j }); }
 
 	// @p x read from start on, split on the values it leaves open. With
 	// h_1 ... h_n those values, x is the disjunction, over every choice c
@@ -5945,6 +9082,7 @@ private:
 	tref split(tref x) {
 		if (stopped()) return nullptr;
 		tref body = reading(x);
+		if (!body) undecided_by_loss = lost_folded.contains({ x, false });
 		if (!body || open.empty()) return body;
 		// the first value met was read before any other was taken as T
 		const auto values = unchosen_inside
@@ -5986,9 +9124,11 @@ private:
 	// or as T and kept in `open` when it has none
 	tref reading(tref x) {
 		folded_memo.clear();
+		lost_folded.clear();
 		if (inside) {
 			at_memo.clear();
 			reach.clear();
+			lost_at.clear();
 		}
 		open.clear();
 		unchosen_inside = false;
@@ -6056,21 +9196,35 @@ private:
 		if (nt) for (size_t i = 0; i < t[0].children_size(); ++i)
 			kids.push_back(t[0].child(i));
 		tref v = nullptr;
+		// whether v, unknown, is so because of a carry the budget kept
+		// unknown: one of the unknown values it reads is (lost)
+		bool by_loss = false;
+		auto any_lost = [&](const trefs& xs) {
+			return std::ranges::any_of(xs, [&](tref x) {
+				return lost(x, j); });
+		};
 		switch (nt) {
 		case tau::wff_and:
 			v = tau::_T();
 			for (tref c : kids) v = and3(v, at(c, j));
+			by_loss = any_lost(kids);
 			break;
 		case tau::wff_or:
 			v = tau::_F();
 			for (tref c : kids) v = or3(v, at(c, j));
+			by_loss = any_lost(kids);
 			break;
-		case tau::wff_neg: v = neg3(at(kids[0], j)); break;
+		case tau::wff_neg:
+			v = neg3(at(kids[0], j));
+			by_loss = any_lost(kids);
+			break;
 		case tau::wff_imply:
 			v = or3(neg3(at(kids[0], j)), at(kids[1], j));
+			by_loss = any_lost(kids);
 			break;
 		case tau::wff_rimply:
 			v = or3(at(kids[0], j), neg3(at(kids[1], j)));
+			by_loss = any_lost(kids);
 			break;
 		case tau::wff_equiv: case tau::wff_xor: {
 			tref a = at(kids[0], j), b = at(kids[1], j);
@@ -6080,6 +9234,7 @@ private:
 				v = (is_T(a) == is_T(b)) == eq ? tau::_T() : tau::_F();
 			else v = eq ? tau::build_wff_equiv(a, b)
 				: tau::build_wff_xor(a, b);
+			by_loss = any_lost(kids);
 			break;
 		}
 		case tau::wff_conditional: {
@@ -6090,6 +9245,9 @@ private:
 			else if (is_F(c)) v = b;
 			else if (a && b && a == b) v = a;
 			else if (c && a && b) v = tau::build_wff_conditional(c, a, b);
+			// the branch the condition rules out is not read
+			by_loss = lost(kids[0], j) || (!is_F(c) && lost(kids[1], j))
+				|| (!is_T(c) && lost(kids[2], j));
 			break;
 		}
 		case tau::wff_since: case tau::wff_trigger:
@@ -6100,6 +9258,10 @@ private:
 		case tau::wff_release:
 			v = future_at(fm, nt, kids, j);
 			break;
+		case tau::wff_ex: case tau::wff_all:
+			v = has_temporal(fm) ? quantified_at(nt == tau::wff_ex,
+				kids[0], kids[1], j) : state_at(fm, j);
+			break;
 		default:
 			if (nt && is_temporal(nt)) fail("a path quantifier or a "
 				"semantic negation reads the steps before");
@@ -6108,8 +9270,34 @@ private:
 			else v = state_at(fm, j);
 		}
 		v = constant(v);
-		at_memo.emplace(std::make_pair(fm, j), v);
+		// past_at and future_at mark the values they reach themselves
+		if (at_memo.emplace(std::make_pair(fm, j), v).second && !v
+			&& by_loss) lost_at.emplace(fm, j);
 		return v;
+	}
+
+	// `ex x φ` or `all x φ` at step j < start, φ with a temporal
+	// operator. x is one value at every step, so the value of φ at j, read
+	// with x left free, is bound by the quantifier again; the binder is
+	// eliminated when no temporal operator is left in it.
+	tref quantified_at(bool exists, tref var, tref body, int_t j) {
+		tref b = at(body, j);
+		if (!b || is_T(b) || is_F(b)) return b;
+		// the variable read in the body is equal to the one the
+		// quantifier names, not the same node (binders)
+		if (!tau::get(b).find_top([&](tref n) {
+			return tau::subtree_equals(n, var); }))
+				return b;
+		tref q = exists ? tau::build_wff_ex(var, b, false)
+			: tau::build_wff_all(var, b, false);
+		if (has_temporal(q)) return q;
+		auto n = normalize_non_temp<node>(q);
+		if (!n.has_value() || !n.value()) {
+			fail("a quantifier read at a step before could not be "
+				"decided");
+			return nullptr;
+		}
+		return n.value();
 	}
 
 	// The value of an atom that reads a sample the run does not have, a
@@ -6129,7 +9317,7 @@ private:
 	}
 
 	// A formula with no temporal operator at step j < start: a time
-	// constraint is read on the formula's clock, an atom that reads a
+	// constraint is read at step j, an atom that reads a
 	// sample the run does not have takes its edge_value, and the other
 	// atoms read the samples.
 	tref state_at(tref fm, int_t j) {
@@ -6147,7 +9335,10 @@ private:
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			const int_t pos = pos_of(v);
 			if (pos < 0 || pos >= start || pos >= oldest) continue;
-			if (!dropped || pos < *dropped) dropped = pos;
+			if (!dropped || pos < *dropped) {
+				dropped = pos;
+				dropped_stream = get_var_name<node>(v);
+			}
 			reads_dropped = true;
 		}
 		if (reads_dropped) return nullptr;
@@ -6156,7 +9347,7 @@ private:
 			return tau::get(n).is(tau::wff)
 				&& tau::get(n).child_is(tau::constraint); }))
 				edges.emplace(c, ctn_holds_at<node>(tau::get(c).first(),
-					j - clock) ? tau::_T() : tau::_F());
+					j) ? tau::_T() : tau::_F());
 		// `a <= x <= b` is two comparisons, each with its own reads
 		for (tref c : tau::get(fm).select_top([](tref n) {
 			return tau::get(n).is(tau::wff)
@@ -6216,23 +9407,42 @@ private:
 		if (carry) c = carry(fm);
 		if (c && (c->step < anchor || c->step > j || (r && c->step <= *r)))
 			c.reset();
+		// prev is unknown because of a carry the budget kept unknown
+		bool prev_lost = false;
 		if (r && !c) {
 			prev = at_memo.at({ fm, *r });
+			prev_lost = lost(fm, *r);
 			from = *r + 1;
 		} else if (c) {
 			prev = c->value == 1 ? tau::_T()
 				: c->value == 0 ? tau::_F() : nullptr;
-			if (!prev && !c->failure.empty()) fail(c->failure);
+			if (!prev && c->out_of_budget) {
+				// the tree node budget kept the run from carrying the
+				// value over the steps it dropped: unknown, and the
+				// steps since may still decide what it reads; the other
+				// values are read on
+				if (loss_reason.empty()) loss_reason = c->failure;
+				prev_lost = true;
+			} else if (!prev && !c->failure.empty()) fail(c->failure);
 			at_memo.insert_or_assign(std::make_pair(fm, c->step), prev);
+			if (prev_lost) lost_at.emplace(fm, c->step);
+			else lost_at.erase(std::make_pair(fm, c->step));
 			reached(fm, c->step);
 			from = c->step + 1;
 		}
 		for (int_t i = from; i <= j; ++i) {
 			if (stopped()) return nullptr;
 			tref p = at(psi, i), f = at(phi, i);
-			prev = constant(since ? or3(p, and3(f, prev))
-				: and3(p, or3(f, prev)));
-			at_memo.emplace(std::make_pair(fm, i), prev);
+			// the inner operation, then the outer one: each unknown
+			// because of such a carry when one of the unknown values it
+			// reads is
+			tref inner = since ? and3(f, prev) : or3(f, prev);
+			const bool inner_lost = !inner
+				&& (lost(phi, i) || (!prev && prev_lost));
+			prev = constant(since ? or3(p, inner) : and3(p, inner));
+			prev_lost = !prev && (lost(psi, i) || inner_lost);
+			if (at_memo.emplace(std::make_pair(fm, i), prev).second
+				&& prev_lost) lost_at.emplace(fm, i);
 			reached(fm, i);
 		}
 		return at_memo.at({ fm, j });
@@ -6286,31 +9496,39 @@ private:
 	// and its value at start, written as anchored() writes it.
 	tref future_at(tref fm, size_t nt, const trefs& kids, int_t j) {
 		tref next = nullptr;
+		// next is unknown because of a carry the budget kept unknown
+		bool next_lost = false;
 		int_t from = start - 1;
 		if (auto it = reach.find(fm); it != reach.end()) {
 			next = at_memo.at({ fm, it->second });
+			next_lost = lost(fm, it->second);
 			from = it->second - 1;
 		} else {
 			++in_value;
 			next = folded(fm);
 			--in_value;
 			if (next) next = anchored(next);
+			else next_lost = lost_folded.contains({ fm, true });
 		}
 		for (int_t i = from; i >= j; --i) {
 			if (stopped()) return nullptr;
 			tref a = at(kids[0], i);
-			tref v;
-			switch (nt) {
-			case tau::wff_sometimes: v = or3(a, next); break;
-			case tau::wff_always: v = and3(a, next); break;
-			case tau::wff_release:
-				v = and3(at(kids[1], i), or3(a, next));
-				break;
-			default: // until, weak until
-				v = or3(at(kids[1], i), and3(a, next));
+			// the operation on a and next, then for R, U and W the outer
+			// one on it and b: each unknown because of a carry the budget
+			// kept unknown when one of the unknown values it reads is
+			const bool conj = nt == tau::wff_always
+				|| nt == tau::wff_until || nt == tau::wff_weak_until;
+			tref v = conj ? and3(a, next) : or3(a, next);
+			bool v_lost = !v && (lost(kids[0], i) || (!next && next_lost));
+			if (nt != tau::wff_sometimes && nt != tau::wff_always) {
+				tref b = at(kids[1], i);
+				v = nt == tau::wff_release ? and3(b, v) : or3(b, v);
+				v_lost = !v && (lost(kids[1], i) || v_lost);
 			}
 			next = constant(v);
-			at_memo.emplace(std::make_pair(fm, i), next);
+			next_lost = v_lost;
+			if (at_memo.emplace(std::make_pair(fm, i), next).second
+				&& next_lost) lost_at.emplace(fm, i);
 			reach[fm] = i;
 		}
 		return at_memo.at({ fm, j });
@@ -6323,11 +9541,15 @@ private:
 		const auto key = std::make_pair(fm, in_value > 0);
 		if (auto it = folded_memo.find(key); it != folded_memo.end())
 			return it->second;
-		tref out = fold(fm);
+		bool by_loss = false;
+		tref out = fold(fm, by_loss);
 		folded_memo.emplace(key, out);
+		if (!out && by_loss) lost_folded.insert(key);
 		return out;
 	}
-	tref fold(tref fm) {
+	// @p by_loss: set when the reading is undecided because of a carry the
+	// budget kept unknown (lost_folded)
+	tref fold(tref fm, bool& by_loss) {
 		const auto& t = tau::get(fm);
 		if (!t.is(tau::wff) || !t.has_child()) return fm;
 		const auto nt = t[0].get_type();
@@ -6337,19 +9559,34 @@ private:
 		trefs done;
 		for (tref c : kids) {
 			tref d = tau::get(c).is(tau::wff) ? folded(c) : c;
-			if (!d) return nullptr;
+			if (!d) {
+				by_loss = lost_folded.contains({ c, in_value > 0 });
+				return nullptr;
+			}
 			done.push_back(d);
 		}
 		if (nt == tau::wff_since || nt == tau::wff_trigger) {
 			const bool since = nt == tau::wff_since;
 			tref h = past_at(fm, since, kids[0], kids[1], start - 1);
-			if (!h) return nullptr;
+			if (!h) {
+				by_loss = lost(fm, start - 1);
+				return nullptr;
+			}
 			tref phi = done[0];
 			tref from_here = since
 				? tau::build_wff_since(phi, done[1])
 				: tau::build_wff_trigger(phi, done[1]);
 			if (since ? is_F(h) : is_T(h)) return from_here;
 			if (!is_T(h) && !is_F(h) && !same_at_every_step(h)) {
+				// the formula is split on h outside every quantifier,
+				// where a variable one binds would stand free
+				std::vector<tref> inner;
+				std::set<tref> clean;
+				if (!binders.empty() && reads_binder(h, inner, clean)) {
+					fail("a value the steps before leave open reads "
+						"a quantified variable");
+					return nullptr;
+				}
 				if (in_value) inside = true;
 				if (auto it = choice.find(fm); it != choice.end())
 					h = it->second ? tau::_T() : tau::_F();
@@ -6437,6 +9674,11 @@ void interpreter<node>::carry_past_operators(int_t step) {
 			&& (t[0].get_type() == tau::wff_since
 				|| t[0].get_type() == tau::wff_trigger);
 	};
+	// the oldest step the run keeps once it drops the steps before, which
+	// it does right after this carry (record_history)
+	const int_t kept_from = std::max<int_t>(history_.kept_from(),
+		revision_history_steps
+			? step + 1 - (int_t)revision_history_steps : 0);
 	decltype(past_carry_) next;
 	for (const auto& part : parts_read_by_revision()) {
 		const tref fm = part.first;
@@ -6453,7 +9695,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		for (tref op : ops)
 			if (auto it = past_carry_.find({ op, anchor });
 				it != past_carry_.end()) next.insert(*it);
-		fold_run_history<node> fold(anchor, step + 1, 0,
+		fold_run_history<node> fold(anchor, step + 1,
 			[&](tref v, int_t pos) -> tref {
 				tref x = history_.value(get_var_name<node>(v),
 					tau::get(v).get_ba_type(),
@@ -6465,11 +9707,73 @@ void interpreter<node>::carry_past_operators(int_t step) {
 				if (it == past_carry_.end()) return std::nullopt;
 				return it->second.second;
 			});
-		std::vector<std::pair<tref, tref>> values;
-		for (tref op : ops) values.emplace_back(op, fold.value_at(op, step));
-		if (fold.ran_out()) continue;
-		for (const auto& [op, v] : values) {
-			carried_past c{ step, -1, {} };
+		// each operator with its value, and whether the tree node budget
+		// stopped the fold by the end of its reading: the operators read
+		// before it did have their own value
+		struct read_op { tref op, v; bool lost; };
+		std::vector<read_op> values;
+		for (tref op : ops) {
+			tref v = fold.value_at(op, step);
+			values.push_back({ op, v, fold.ran_out() });
+		}
+		// the reason a carry the budget kept unknown gave @p op, read
+		// from it or from an operator inside it; nullptr when none did
+		auto carried_loss = [&](tref op) -> const carried_past* {
+			trefs within = tau::get(op).select_all(is_past);
+			within.push_back(op);
+			for (tref p : within)
+				if (auto it = past_carry_.find({ p, anchor });
+					it != past_carry_.end()
+					&& it->second.second.out_of_budget)
+						return &it->second.second;
+			return nullptr;
+		};
+		// the operators the tree node budget kept the carry from reading:
+		// unknown when it stopped the fold at or before them, or kept a
+		// value they read unknown before (carried_loss); each with the
+		// carry it had and the operators inside it
+		const size_t n = values.size();
+		std::vector<bool> unread(n, false);
+		std::vector<std::optional<carried_past>> before(n);
+		std::vector<std::vector<size_t>> inside(n);
+		std::vector<std::string> why(n);
+		for (size_t i = 0; i < n; ++i) {
+			const auto& [op, v, lost] = values[i];
+			if (auto it = next.find({ op, anchor }); it != next.end())
+				before[i] = it->second.second;
+			if (v) continue;
+			const carried_past* loss = lost ? nullptr : carried_loss(op);
+			if (!lost && !loss) continue;
+			unread[i] = true;
+			why[i] = loss ? loss->failure : "the run could not carry a "
+				"past operator to step " + std::to_string(step)
+				+ " before it dropped the steps before step "
+				+ std::to_string(kept_from) + ": " + fold.failure;
+		}
+		// the operators inside each one, past them in `ops` or before it
+		// when met first elsewhere (select_all visits a subtree once)
+		if (std::find(unread.begin(), unread.end(), true) != unread.end())
+			for (size_t i = 0; i < n; ++i)
+				for (tref p : tau::get(values[i].op).select_all(is_past))
+					for (size_t k = 0; k < n; ++k)
+						if (k != i && values[k].op == p)
+							inside[i].push_back(k);
+		// such an operator keeps the carry it had, and so does each one
+		// inside it, while the steps kept lead on from them; otherwise
+		// it is kept unknown for that budget, which a revision that
+		// needs it reports instead of the steps the run drops now
+		const auto plan = plan_budget_carry(before, inside, unread,
+			anchor, kept_from);
+		for (size_t i = 0; i < n; ++i) {
+			const tref op = values[i].op, v = values[i].v;
+			if (plan[i] == budget_carry::keep) continue;
+			if (plan[i] == budget_carry::lost) {
+				next.insert_or_assign({ op, anchor },
+					std::make_pair(tau::geth(op), carried_past{
+						step, -1, std::move(why[i]), true }));
+				continue;
+			}
+			carried_past c{ step, -1, {}, false };
 			if (v && tau::get(v).equals_T()) c.value = 1;
 			else if (v && tau::get(v).equals_F()) c.value = 0;
 			// a formula over a fixed step not played yet, which a later
@@ -6492,9 +9796,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 
 /** @internal @copydoc interpreter::read_history @endinternal */
 template <NodeType node>
-result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
-	int_t clock)
-{
+result<tref> interpreter<node>::read_history(tref fm, int_t anchor) {
 	result<tref> r;
 	const int_t start = (int_t)time_point;
 	if (!fm || start <= anchor || !has_past_operators<node>(fm))
@@ -6508,7 +9810,7 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	// value the revision reads is unknown because of such a step, the
 	// revision is not made.
 	const int_t oldest = oldest_kept_step();
-	fold_run_history<node> fold(anchor, start, clock,
+	fold_run_history<node> fold(anchor, start,
 		[&](tref v, int_t pos) -> tref {
 			tref x = history_.value(get_var_name<node>(v),
 				tau::get(v).get_ba_type(),
@@ -6520,16 +9822,36 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 			return it->second.second;
 		});
 	tref out = fold(fm);
-	if (!out && fold.dropped && !fold.ran_out()) {
+	// the tree node budget stopped the fold, or kept unknown a value
+	// carried before (carry_past_operators) that leaves the reading
+	// undecided: not one the steps since decide, so a reading undecided
+	// for a step the run dropped alone reports that step
+	const bool budget = fold.ran_out() || !fold.budget_loss.empty();
+	if (!out && fold.dropped && !budget) {
 		r.warning("the revision reads step "
 			+ std::to_string(*fold.dropped) + ", before step "
 			+ std::to_string(oldest) + ", the oldest the run keeps "
-			"(revision-history-steps "
+			"(stream " + fold.dropped_stream + ", revision-history-steps "
 			+ std::to_string(revision_history_steps) + ")",
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 		return r.with_value(nullptr);
 	}
 	if (!out) {
+		// The tree node budget reached ends the update with that limit's
+		// error, whatever the formula: the update is not dropped with a
+		// warning while the run goes on under the old specification.
+		if (budget)
+			return r.with_error(code::runtime_error,
+				"the revision cannot read the steps before it: "
+					+ (fold.ran_out() ? fold.failure : fold.budget_loss),
+				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+		// An undecided fold is not evidence that the requested step lies
+		// outside the retained history.
+		if (!has_ctl_star_operators<node>(fm))
+			return r.with_error(code::solver_error,
+				"the revision cannot read the steps before it: "
+					+ fold.failure,
+				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 		r.info("the revision cannot read the steps before it: "
 			+ fold.failure,
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
@@ -6566,9 +9888,21 @@ result<typename interpreter<node>::update_plan>
 	// in it already (make_interpreter); a safety run kept its parts as
 	// written.
 	const assignment<node> chosen = chosen_constants();
-	tref running_spec = dg ? dg->spec->get()
-		: safety_run ? read_chosen_constants<node>(
-			spec_partition_fm(original_spec), chosen) : tau::_T();
+	// A goal the run has met is no obligation of the revision, as in
+	// plan_update (record_fulfilled_goals): matched before the constants
+	// are read, which can change the statement.
+	auto running_safety_spec = [&]() {
+		auto spec = original_spec;
+		for (size_t i = 0; i < spec.size(); ++i)
+			for (htref& alt : spec[i].first)
+				alt = tree<node>::geth(drop_fulfilled_goals(
+					alt->get(), part_goal_start(i)));
+		return read_chosen_constants<node>(spec_partition_fm(spec),
+			chosen);
+	};
+	tref running_spec = dg
+		? drop_fulfilled_goals(dg->spec->get(), dg->offset)
+		: safety_run ? running_safety_spec() : tau::_T();
 	tref all_parts = running_spec;
 	// the parts revised, each with the step it started at
 	std::vector<std::pair<tref, int_t>> started;
@@ -6590,8 +9924,10 @@ result<typename interpreter<node>::update_plan>
 						&& update_outputs.contains(
 							get_var_name<node>(v)); });
 			if (hit) {
-				touched.push_back(fm);
-				started.emplace_back(fm, part->offset);
+				// without the goals this part has met
+				tref revised = drop_fulfilled_goals(fm, part->offset);
+				touched.push_back(revised);
+				started.emplace_back(revised, part->offset);
 			} else kept_parts.push_back(part);
 		}
 		running_spec = build_wff_and<node>(touched);
@@ -6605,9 +9941,9 @@ result<typename interpreter<node>::update_plan>
 			fms.push_back(part->spec->get());
 		return build_wff_and<node>(fms);
 	};
-	// The game builds values of every stream's type, and the update may
-	// name a stream without one: it takes the type of the running
-	// stream of that name, or the default for a new one.
+	// The game builds values of every stream's type: a stream of the
+	// update (typed in plan_update) must have the type of the running
+	// stream of its name.
 	{
 		subtree_map<node, size_t> running_types;
 		for (tref v : tau::get(all_parts).select_top(
@@ -6645,7 +9981,7 @@ result<typename interpreter<node>::update_plan>
 				carry_past_operators((int_t)time_point - 1);
 		bool unread = false;
 		auto read = [&](tref fm, int_t anchor) {
-			auto got = read_history(fm, anchor, 0);
+			auto got = read_history(fm, anchor);
 			tref out = got.has_value() ? got.value() : nullptr;
 			r.append(std::move(got).report());
 			if (!out) unread = true;
@@ -6655,6 +9991,7 @@ result<typename interpreter<node>::update_plan>
 		for (const auto& [fm, anchor] : started)
 			if (tref p = read(fm, anchor)) parts.push_back(p);
 		tref read_update = read(shifted_update, 0);
+		if (r.has_error()) return r;
 		if (unread) {
 			r.warning("the revision cannot read the steps of the run "
 				"before it; no update was performed");
@@ -6676,21 +10013,33 @@ result<typename interpreter<node>::update_plan>
 		~past_from_start_scope() { ltl_past_from_start_time = outer; }
 	} past_from_start;
 	ltl_past_from_start_time = true;
-	// the fixed steps already played read their values
+	// the fixed steps already played read their values: from memory,
+	// else from the run's history. Memory keeps only the steps the
+	// compiled specification reads (prune_memory), and a fixed step the
+	// running specification reads can be one the compiled form does not;
+	// the history keeps the value memory held for it when it was played.
+	// A step neither holds stays unread, and the alternative that reads
+	// it is not rebased (rebase).
+	auto played_value = [&](tref v) -> tref {
+		const int_t tp = get_io_time_point<node>(v);
+		const size_t type = tau::get(v).get_ba_type();
+		const bool input = tau::get(v).is_input_variable();
+		tref name = get_var_name_node<node>(v);
+		auto it = memory.find(input
+			? build_in_var_at_n<node>(name, tp, type)
+			: build_out_var_at_n<node>(name, tp, type));
+		if (it != memory.end()) return tau::trim(it->second);
+		tref x = history_.value(get_var_name<node>(v), type, input, tp);
+		return x ? tau::trim(x) : nullptr;
+	};
 	auto played = [&](tref fm) {
 		subtree_map<node, tref> values;
 		for (tref v : tau::get(fm).select_top(
 			is_child<node, tau::io_var>))
 		{
 			if (!is_io_initial<node>(v)) continue;
-			const int_t tp = get_io_time_point<node>(v);
-			if (tp >= (int_t)time_point) continue;
-			const size_t type = tau::get(v).get_ba_type();
-			tref name = get_var_name_node<node>(v);
-			auto it = memory.find(tau::get(v).is_input_variable()
-				? build_in_var_at_n<node>(name, tp, type)
-				: build_out_var_at_n<node>(name, tp, type));
-			if (it != memory.end()) values.emplace(v, tau::trim(it->second));
+			if (get_io_time_point<node>(v) >= (int_t)time_point) continue;
+			if (tref x = played_value(v)) values.emplace(v, x);
 		}
 		return rewriter::replace<node>(fm, values);
 	};
@@ -6735,6 +10084,15 @@ result<typename interpreter<node>::update_plan>
 			htrefs{ tree<node>::geth(shifted_update) })
 		: pointwise_revision(htrefs{ tree<node>::geth(revised_part) },
 			shifted_update, time_point, false, &revised_clause);
+	if ((!revision_r.has_value() || revision_r.has_error())
+		&& !report_refutes(revision_r.report()))
+	{
+		r.append(std::move(revision_r).report());
+		demote_errors_with_code(r.report(), code::unsat);
+		if (r.has_error()) return r;
+		return r.with_error(code::internal_error,
+			"the pointwise revision failed without a reason");
+	}
 	const bool revised = revision_r.has_value()
 		&& revision_r.value().has_value();
 	htrefs revision;
@@ -6755,6 +10113,8 @@ result<typename interpreter<node>::update_plan>
 	// So does every time constraint, which the candidate holds on the
 	// run's clock: `[t > 3]` of a part running from step 0 is `[t > 1]`
 	// in a game played from step 2.
+	// the played step the last refused rebase read
+	tref rebase_unread = nullptr;
 	auto rebase = [&](tref fm) -> tref {
 		subtree_map<node, tref> changes;
 		for (tref v : tau::get(fm).select_top(
@@ -6763,7 +10123,7 @@ result<typename interpreter<node>::update_plan>
 			if (!is_io_initial<node>(v)) continue;
 			const int_t tp = get_io_time_point<node>(v)
 				- (int_t)time_point;
-			if (tp < 0) return nullptr;
+			if (tp < 0) { rebase_unread = v; return nullptr; }
 			const size_t type = tau::get(v).get_ba_type();
 			tref name = get_var_name_node<node>(v);
 			changes.emplace(v, tau::trim(tau::get(v).is_input_variable()
@@ -6779,57 +10139,90 @@ result<typename interpreter<node>::update_plan>
 				"not accepted", TAU_TO_STR(candidate), std::move(rep));
 		}
 	};
+	// A stream that cannot be opened is an I/O error, neither a refutation
+	// nor an undecided game: the candidate has a strategy, so a weaker
+	// one, which plays only when a stronger one is refuted, does not take
+	// its place, and the run does not go on under the specification the
+	// update revises. The update fails with the error that names the
+	// stream. safety_plan leaves the report of such a failure here.
+	std::optional<report> unopened;
+	auto refuse_unopened = [&](report&& opened) -> result<update_plan> {
+		fold_failures();
+		r.append(std::move(opened));
+		return std::move(r);
+	};
 	// The candidates in order of preference: each alternative of the
 	// revision, then, for one that keeps goals of the running
 	// specification, the same alternative with the update's goals only.
 	// The running goals give way only when the data game shows that the
-	// alternative keeping them is unrealizable.
-	struct candidate { tref fm; tref keeps_goals; bool last_resort; };
+	// alternative keeping them is unrealizable, and then one at a time:
+	// the candidate without them also records its statements (base) and
+	// the running goals in the order of the alternative (running), which
+	// the loop below adds back, each one whose game is still won.
+	struct candidate {
+		tref fm;
+		tref keeps_goals;
+		bool last_resort;
+		trefs base = {};
+		trefs running = {};
+	};
+	std::unordered_set<tref> refuted;
+	// Whether some candidate was skipped without being refuted: no update
+	// is then "undecided", not "unsat".
+	bool undecided = false;
 	std::vector<candidate> candidates;
-	{
-		// The always and the sometimes statements of a conjunction of
-		// them (the conjunctions nested in any way); false when a
-		// conjunct is of another kind, such as a disjunction or an
-		// until, whose statements are not the formula's own.
-		auto statements = [](tref f, trefs& alws, trefs& sts) {
-			bool only = true;
-			std::function<void(tref)> walk = [&](tref n) {
-				const auto& t = tau::get(n);
-				if (t.child_is(tau::wff_and)) {
-					walk(t[0].first());
-					walk(t[0].second());
-				} else if (t.child_is(tau::wff_always))
-					alws.push_back(n);
-				else if (t.child_is(tau::wff_sometimes))
-					sts.push_back(n);
-				else if (!t.equals_T()) only = false;
-			};
-			walk(f);
-			return only;
+	// The always and the sometimes statements of a conjunction of them
+	// (the conjunctions nested in any way); false when a conjunct is of
+	// another kind, such as a disjunction or an until, whose statements
+	// are not the formula's own.
+	auto statements = [](tref f, trefs& alws, trefs& sts) {
+		bool only = true;
+		std::function<void(tref)> walk = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.child_is(tau::wff_and)) {
+				walk(t[0].first());
+				walk(t[0].second());
+			} else if (t.child_is(tau::wff_always))
+				alws.push_back(n);
+			else if (t.child_is(tau::wff_sometimes))
+				sts.push_back(n);
+			else if (!t.equals_T()) only = false;
 		};
+		walk(f);
+		return only;
+	};
+	// shared by the revisions of every update clause: a candidate one of
+	// them already gave is not played again
+	std::unordered_set<tref> seen;
+	// The candidates of `alternatives`, the revision by the update clause
+	// `clause`, in order.
+	auto revision_candidates = [&](const htrefs& alternatives, tref clause) {
+		std::vector<candidate> out;
 		// The goals of the update clause the revision conjoined are its
 		// direct sometimes statements; every eventuality in it, nested
 		// ones such as the F of `G F p` included, is the update's own,
 		// and any other goal of an alternative is a running one.
 		trefs update_alws, update_goals, update_eventualities;
-		const bool update_of_statements = revised_clause
-			&& statements(revised_clause, update_alws, update_goals);
+		const bool update_of_statements = clause
+			&& statements(clause, update_alws, update_goals);
 		if (update_of_statements)
-			update_eventualities = tau::get(revised_clause).select_top(
+			update_eventualities = tau::get(clause).select_top(
 				is_child<node, tau::wff_sometimes>);
-		std::unordered_set<tref> seen;
-		auto add = [&](tref c, tref source, bool last_resort = false) {
+		auto add = [&](tref c, tref source, trefs base = {},
+			trefs running = {})
+		{
 			if (c && seen.insert(c).second)
-				candidates.push_back({ c, source, last_resort });
+				out.push_back({ c, source, false, std::move(base),
+					std::move(running) });
 		};
-		for (const htref& alt_h : revision)
+		for (const htref& alt_h : alternatives)
 			add(with_kept(alt_h->get()), nullptr);
 		// Every always statement of the alternative with the update's
 		// goals: built only when the alternative and the update clause
 		// are conjunctions of always and sometimes statements, as a
 		// statement under a disjunction or an F is none of theirs. Any
 		// other alternative is tried intact only.
-		if (update_of_statements) for (const htref& alt_h : revision) {
+		if (update_of_statements) for (const htref& alt_h : alternatives) {
 			tref alt = alt_h->get();
 			trefs alws, sts;
 			if (!statements(alt, alws, sts)) continue;
@@ -6840,15 +10233,88 @@ result<typename interpreter<node>::update_plan>
 			trefs parts = alws;
 			parts.insert(parts.end(), update_goals.begin(),
 				update_goals.end());
+			// the running goals, in the order of the alternative
+			trefs running;
+			for (tref st : sts)
+				if (std::ranges::find(update_eventualities, st)
+					== update_eventualities.end())
+						running.push_back(st);
 			if (!parts.empty())
 				add(with_kept(build_wff_and<node>(parts)),
-					with_kept(alt));
+					with_kept(alt), parts, std::move(running));
 		}
-		// Last, the update with the parts it does not touch: when the data
-		// game refutes every alternative of the revision, a realizable
-		// update is still applied.
-		add(with_kept(shifted_update), nullptr, true);
+		return out;
+	};
+	candidates = revision_candidates(revision, revised_clause);
+	// Last, the update with the parts it does not touch: when the data
+	// game refutes every alternative of the revision by every update
+	// clause, a realizable update is still applied.
+	if (tref last = with_kept(shifted_update); seen.insert(last).second)
+		candidates.push_back({ last, nullptr, true });
+	// The update clauses after the one the revision conjoined, in the
+	// order pointwise_revision reads them (the paths of the normalized
+	// update): it revises by the first clause that gives a revision, so
+	// these are the ones it did not try. None when the revision read the
+	// update as a whole.
+	trefs later_clauses;
+	if (revised && revised_clause && !nothing_to_revise) {
+		TAU_TRY(tref normalized, normalizer<node>(shifted_update));
+		trefs clauses;
+		for (tref c : expression_paths<node>(normalized))
+			clauses.push_back(c);
+		auto at = std::ranges::find(clauses, revised_clause);
+		if (at != clauses.end())
+			later_clauses.assign(std::next(at), clauses.end());
 	}
+	size_t next_clause = 0;
+	// the setting the revision above was made under, which the games
+	// below change
+	const bool revision_from_later_step = ltl_played_from_later_step;
+	// When the data game has refuted every candidate so far, the revision
+	// by the next update clause that gives one keeps the running parts the
+	// update alone drops: its candidates go in at position `at`, before
+	// the update alone. False when no clause gives more candidates, or
+	// when the revision by a clause fails without refuting it: the update
+	// alone is then no fallback the revision would have reached, and the
+	// search stops undecided.
+	auto revise_next = [&](size_t at) {
+		while (next_clause < later_clauses.size()) {
+			tref c = later_clauses[next_clause++];
+			LOG_DEBUG << "Every candidate of the revision was refuted; "
+				"revising by the next update clause: " << LOG_FM(c);
+			tref by = nullptr;
+			auto next_r = [&] {
+				struct restore_t {
+					bool outer;
+					~restore_t() { ltl_played_from_later_step = outer; }
+				} restore{ ltl_played_from_later_step };
+				ltl_played_from_later_step = revision_from_later_step;
+				return pointwise_revision(
+					htrefs{ tree<node>::geth(revised_part) }, c,
+					time_point, false, &by);
+			}();
+			if ((!next_r.has_value() || next_r.has_error())
+				&& !report_refutes(next_r.report()))
+			{
+				failures.emplace_back(c, std::move(next_r).report());
+				undecided = true;
+				return false;
+			}
+			if (!next_r.has_value() || !next_r.value().has_value()) {
+				failures.emplace_back(c, std::move(next_r).report());
+				continue;
+			}
+			htrefs next_revision = std::move(*next_r.value());
+			r.append(std::move(next_r).report());
+			auto more = revision_candidates(next_revision, by ? by : c);
+			if (more.empty()) continue;
+			candidates.insert(candidates.begin()
+				+ static_cast<std::ptrdiff_t>(at),
+				more.begin(), more.end());
+			return true;
+		}
+		return false;
+	};
 	// A candidate the data game does not decide may still have a strategy
 	// another route gives as a safety formula (the qlt synthesis of a
 	// plain safety update, say): the run then executes that formula, from
@@ -6859,18 +10325,48 @@ result<typename interpreter<node>::update_plan>
 		std::optional<ltl_aba_solution<node>>&& sol)
 		-> std::optional<update_plan>
 	{
+		if (auto past = moved_past_last_time_point<node>(safety_fm,
+			time_point))
+		{
+			report refused;
+			refused.error(code::unsupported_operation, *past);
+			failures.emplace_back(alt, std::move(refused));
+			return std::nullopt;
+		}
 		safety_fm = shift_time_constraints<node>(safety_fm,
 			(int_t)time_point);
 		trefs fixed = tau::get(safety_fm).select_top(
 			is_child<node, tau::io_var>);
 		tref absolute = shift_const_io_vars_in_fm<node>(safety_fm, fixed,
 			time_point);
+		// The encoding of a strategy is measured before and after its
+		// normalization, as make_interpreter measures the one it runs:
+		// one too large to execute is refused with its size.
+		const size_t states = sol ? sol->aut.num_states : 0;
+		auto refuse_encoding = [&] {
+			report too_large;
+			too_large.error(code::out_of_range,
+				::idni::tau_lang::strategy_too_large_message());
+			failures.emplace_back(alt, std::move(too_large));
+		};
+		if (sol && encoding_too_large<node>(absolute, states,
+			"before the normalization the interpreter makes of it"))
+		{
+			refuse_encoding();
+			return std::nullopt;
+		}
 		auto normalized = normalizer<node>(absolute);
 		if (!normalized.has_value()) {
 			failures.emplace_back(alt, std::move(normalized).report());
 			return std::nullopt;
 		}
 		tref spec = normalized.value();
+		if (sol && encoding_too_large<node>(spec, states,
+			"in the normal form the interpreter runs"))
+		{
+			refuse_encoding();
+			return std::nullopt;
+		}
 		report normalized_rep = std::move(normalized).report();
 		for (tref clause : expression_paths<node>(spec)) {
 			union_find_with_sets<decltype(stream_comp), node> uf(
@@ -6883,6 +10379,8 @@ result<typename interpreter<node>::update_plan>
 				always_lookback_of_clause<node>(clause);
 			for (auto& [part, rep] : partition) {
 				tref part_t = part->get();
+				// its fixpoint lines name the flags as renamed below
+				fixpoint_trace_hold held;
 				auto ctn = get_executable_spec(part_t, time_point,
 					nullptr, aw_warm_up);
 				if (!ctn.has_value()) {
@@ -6892,7 +10390,9 @@ result<typename interpreter<node>::update_plan>
 					break;
 				}
 				ubt.push_back({ tree<node>::geth(ctn.value()) });
-				keep_flags_apart<node>(ubt, ubt.size() - 1);
+				std::map<std::string, std::string> renamed;
+				keep_flags_apart<node>(ubt, ubt.size() - 1, &renamed);
+				held.release(renamed);
 				parts.emplace_back(htrefs{ part }, rep);
 				r.merge(std::move(ctn));
 			}
@@ -6904,13 +10404,71 @@ result<typename interpreter<node>::update_plan>
 				fms.push_back(written);
 			auto opened = open_candidate_streams(fms);
 			if (!opened.has_value()) {
-				failures.emplace_back(clause, std::move(opened).report());
-				continue;
+				unopened = std::move(opened).report();
+				return std::nullopt;
 			}
 			r.append(std::move(opened).report());
 			update_plan plan = make_update_plan(std::move(ubt),
 				std::move(parts), std::move(uf), std::move(opened.value()),
 				TAU_TO_STR(clause));
+			// A strategy with state starts in its initial state at the
+			// revision step, as one of a specification starts at step 0
+			// (make_interpreter): the steps before its G body applies,
+			// as many as the lookback of the parts, get the fixed-time
+			// warm-up that starts the machine and takes one transition
+			// per step, moved from step 0 to the revision step. Its
+			// state bits at the steps before the revision are never
+			// read: the warm-up reads none before its first step, and
+			// the G body reads them from its first step after it.
+			if (states > 1) {
+				report started_rep;
+				bool started = false;
+				if constexpr (pack_can_host_bool<node>()) {
+					trefs io_vars;
+					for (const htrefs& ubt_part : plan.ubt_ctn)
+						for (const htref& ubt_alt : ubt_part) {
+							trefs vs = tau::get(ubt_alt->get())
+								.select_top(is_child<node,
+									tau::io_var>);
+							io_vars.insert(io_vars.end(),
+								vs.begin(), vs.end());
+						}
+					const int_t warmup_steps =
+						::idni::tau_lang::get_max_shift<node>(io_vars);
+					if (warmup_steps >= 1) {
+						auto warm = ::idni::tau_lang::
+							encode_mealy_warmup<node>(*sol,
+								::idni::tau_lang::mealy_state_bits(
+									states), warmup_steps);
+						tref warm_fm = warm.has_value()
+							? warm.value() : nullptr;
+						started_rep = std::move(warm).report();
+						if (warm_fm) {
+							warm_fm = shift_const_io_vars_in_fm<node>(
+								warm_fm, tau::get(warm_fm).select_top(
+									is_child<node, tau::io_var>),
+								time_point);
+							plan.ubt_ctn.push_back(htrefs{
+								tree<node>::geth(warm_fm) });
+							// never revised, so no representative
+							plan.spec.emplace_back(htrefs{
+								tree<node>::geth(warm_fm) }, nullptr);
+							plan.strategy_start = (int_t)time_point;
+							started = true;
+						}
+					}
+				}
+				if (!started) {
+					if (!started_rep.has_error())
+						started_rep.error(code::unsupported_operation,
+							"the strategy of the revised specification "
+							"has state, and its initial state cannot "
+							"be fixed at the revision step");
+					failures.emplace_back(alt, std::move(started_rep));
+					return std::nullopt;
+				}
+				r.append(std::move(started_rep));
+			}
 			plan.provider = std::make_shared<solve_step_provider<node>>();
 			plan.solution = std::move(sol);
 			r.append(std::move(normalized_rep));
@@ -6919,10 +10477,6 @@ result<typename interpreter<node>::update_plan>
 		failures.emplace_back(alt, std::move(normalized_rep));
 		return std::nullopt;
 	};
-	std::unordered_set<tref> refuted;
-	// Whether some candidate was skipped without being refuted: no update
-	// is then "undecided", not "unsat".
-	bool undecided = false;
 	// An E keeps its witness outputs apart from those of the run: the
 	// reduction numbers them past every w_<n> the run or the candidate
 	// names.
@@ -6935,8 +10489,18 @@ result<typename interpreter<node>::update_plan>
 			while (end < name.size() && std::isdigit(
 				(unsigned char)name[end])) ++end;
 			if (end == 2) return;
-			next_w = std::max(next_w,
-				std::stoi(name.substr(2, end - 2)) + 1);
+			// An update may name any w_<digits> stream (only the spec's
+			// streams are checked as reserved), so the digit run is no
+			// number std::stoi may be trusted with: it throws past int
+			// and +1 overflows at INT_MAX. The witnesses count up from a
+			// small number, so a name past this bound can never collide
+			// with one and is skipped.
+			constexpr int witness_bound = 1'000'000;
+			int n = 0;
+			for (size_t i = 2; i < end && n <= witness_bound; ++i)
+				n = n * 10 + (name[i] - '0');
+			if (n > witness_bound) return;
+			next_w = std::max(next_w, n + 1);
 		};
 		for (const auto& [v, _] : ctx.outputs)
 			see(get_var_name<node>(v->get()));
@@ -6963,43 +10527,271 @@ result<typename interpreter<node>::update_plan>
 		~restore_ctx() { to = from; }
 	} restore{ ctx, entry_ctx };
 	std::vector<std::pair<std::string, size_t>> candidate_witnesses;
-	for (const auto& [given, keeps_goals, last_resort] : candidates) {
+	// the step the run dropped is named once
+	bool dropped_named = false;
+	// The values the game reads before the revision step: from
+	// memory, which keeps only the steps the running specification
+	// reads, else from the run's history, as an update reads a
+	// fixed step (prepare_update_at_time_point).
+	auto played_before = [&](const data_game_strategy<node>& g) {
+		assignment<node> m = memory;
+		const int_t oldest = oldest_kept_step();
+		for (const auto& x : g.streams)
+			for (size_t k = 1; k <= g.depth; ++k) {
+				const int_t at = (int_t)time_point - (int_t)k;
+				if (at < oldest) break;
+				tref key = x.input
+					? build_in_var_at_n<node>(x.name, at, x.tid)
+					: build_out_var_at_n<node>(x.name, at, x.tid);
+				if (m.contains(key)) continue;
+				if (tref v = history_.value(x.name, x.tid, x.input,
+					at)) m.emplace(key, v);
+			}
+		return m;
+	};
+	// A safety run keeps the values it played, and a stream
+	// absent from them at every step is new to the run.
+	auto from_memory = [&](const data_game_strategy<node>& g,
+		const assignment<node>& played)
+		-> std::optional<std::vector<std::vector<tref>>>
+	{
+		std::vector<std::vector<tref>> prior(g.streams.size());
+		for (size_t s = 0; s < g.streams.size(); ++s) {
+			const auto& x = g.streams[s];
+			const bool known = std::ranges::any_of(played,
+				[&](const auto& kv) {
+					return get_var_name<node>(kv.first)
+						== x.name; });
+			for (size_t k = 1; k <= g.depth; ++k) {
+				const int_t at = (int_t)time_point - (int_t)k;
+				tref v = nullptr;
+				if (at >= 0) {
+					auto it = played.find(x.input
+						? build_in_var_at_n<node>(x.name, at, x.tid)
+						: build_out_var_at_n<node>(x.name, at, x.tid));
+					if (it != played.end()) v = it->second;
+				}
+				if (!v && !known) v = build_bf_f_type<node>(x.tid);
+				if (!v) return std::nullopt;
+				prior[s].push_back(v);
+			}
+		}
+		return prior;
+	};
+	// The values before the revision step a game reads: a CTL*
+	// candidate (not direct) reads memory only.
+	auto prior_of = [&](const data_game_strategy<node>& g, bool direct) {
+		const assignment<node> played = direct ? played_before(g) : memory;
+		return comp
+			? comp->prior_values(g, played, (int_t)time_point)
+			: dg ? dg->prior_values(g, played, (int_t)time_point)
+			: from_memory(g, played);
+	};
+	// Whether the game @p g of the candidate @p fm, started from the values
+	// already played, could credit a goal with a witness that reads a step
+	// before the goal's own start: a goal counts from the step it took
+	// effect at, and its witness reads no step before it. The game reads
+	// the @c depth steps before the revision step. Each running goal comes
+	// with its start (running_goals); a goal the candidate does not keep
+	// is counted too, which can only refuse. A goal of the update starts at
+	// the revision step, and an obligation that is no top-level sometimes
+	// statement has no start of its own here: either one refuses.
+	auto reads_before_a_goal_start = [&](const data_game_strategy<node>& g,
+		tref fm)
+	{
+		if (realizability_has_game_operators<node>(update)
+			|| sat_has_ltl_operators<node>(fm)) return true;
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
+		const size_t top = static_cast<size_t>(std::ranges::count_if(cs,
+			[](tref c) {
+				return tau::get(c).child_is(tau::wff_sometimes); }));
+		size_t all = 0;
+		for ([[maybe_unused]] tref n : tau::get(fm).select_all(
+			is_child<node, tau::wff_sometimes>)) ++all;
+		if (top != all) return true;
+		const int_t first_read = (int_t)time_point - (int_t)g.depth;
+		for (const auto& goal : running_goals())
+			if (goal.second > first_read) return true;
+		return false;
+	};
+	// Whether a candidate keeping running goals is won as the loop below
+	// decides the candidate it plays: at step 0, its data game is won.
+	// After step 0, it is won from the values already played (the game
+	// without the warm-up of its lookbacks first, then, when its data game
+	// from the revision step is won, the one with it), or that game is
+	// won and the candidate reads a step the run has no value of and
+	// restarts. A game lost from the revision step is decided from the
+	// values played too: the warm-up asks no clause at a step whose
+	// lookback reaches before the revision, so a pending goal that reads
+	// a played step has no witness there, while the played values give
+	// it one. So a goal the played values rule out is given up here, and
+	// one they keep is kept, not decided in the candidate assembled from
+	// the goals kept. A game lost from the revision step whose game from
+	// the played values reads a step before the start of a running goal
+	// is not decided from them (reads_before_a_goal_start).
+	// False also when the game does not decide it, or the candidate is
+	// not one it decides directly (a CTL* candidate, one that reads a
+	// fixed step already played, or one that brings an uninterpreted
+	// constant). A goal it keeps is then given up, as the candidate
+	// without the running goals gives them all up.
+	auto goal_game_won = [&](tref fm) {
+		if (has_ctl_star_operators<node>(fm)) return false;
+		tref unread_before = rebase_unread;
+		tref rebased = rebase(fm);
+		rebase_unread = unread_before;
+		if (!rebased) return false;
+		if (ltl_past_over_future_rewrite)
+			rebased = rewrite_past_over_future<node>(rebased, true);
+		if (!constants_of<node>(rebased).empty()) return false;
+		std::shared_ptr<data_game_strategy<node>> won;
+		bool unrealizable = false;
+		auto game = ltl_to_safety_formula_full<node>(rebased, &won, true,
+			&unrealizable);
+		const bool won_from_step = game.has_value() && won
+			&& !unrealizable;
+		if (time_point == 0) return won_from_step;
+		if (won_from_step) {
+			if (!prior_of(*won, true)) return true;
+		} else if (!unrealizable) return false;
+		std::shared_ptr<data_game_strategy<node>> continuous;
+		bool lost = false;
+		auto again = [&] {
+			struct restore_t {
+				bool warm_up;
+				~restore_t() { ltl_skeleton_without_warm_up = warm_up; }
+			} restore{ ltl_skeleton_without_warm_up };
+			ltl_skeleton_without_warm_up = true;
+			return ltl_to_safety_formula_full<node>(rebased, &continuous,
+				true, &lost);
+		}();
+		bool started = false;
+		if (!won_from_step && continuous
+			&& reads_before_a_goal_start(*continuous, rebased)) return false;
+		if (again.has_value() && continuous)
+			if (auto from = prior_of(*continuous, true); from) {
+				auto from_played = continuous->start_from(*from);
+				if (!from_played.has_value()) return false;
+				started = from_played.value();
+				lost = !started
+					&& !past_testers_predict_inputs<node>(rebased);
+			}
+		if (started) return true;
+		if (lost || !won_from_step) return false;
+		auto prior = prior_of(*won, true);
+		if (!prior) return true;
+		auto with_warm_up = won->start_from(*prior);
+		return with_warm_up.has_value() && with_warm_up.value();
+	};
+	for (size_t ci = 0;; ++ci) {
 		if (!candidate_witnesses.empty()) {
 			ctx = entry_ctx;
 			candidate_witnesses.clear();
 		}
-		tref alt = given;
+		// every candidate so far is refuted: the revision by the next
+		// update clause comes before the update alone (an undecided
+		// candidate stops the search, as it skips the update alone)
+		if ((ci == candidates.size() || candidates[ci].last_resort)
+			&& !undecided) revise_next(ci);
+		if (ci >= candidates.size()) break;
+		// a copy: a candidate may be inserted after this one
+		const candidate cand = candidates[ci];
+		tref given = cand.fm;
+		const tref keeps_goals = cand.keeps_goals;
+		const bool last_resort = cand.last_resort;
 		LOG_DEBUG << "Revised spec candidate for the data game: "
-			<< LOG_FM(alt);
+			<< LOG_FM(given);
 		if (last_resort && undecided) {
 			r.info("an alternative of the revision is undecided, not "
 				"refuted; the update alone is skipped",
-				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
+				{{label::value, truncate_for_message(TAU_TO_STR(given))}});
 			continue;
 		}
 		if (keeps_goals && !refuted.contains(keeps_goals)) {
 			r.info("the running goals are kept: the data game does not "
 				"show that the revision keeping them is unrealizable; "
 				"the alternative without them is skipped",
-				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
+				{{label::value, truncate_for_message(TAU_TO_STR(given))}});
 			continue;
 		}
-		// An uninterpreted constant is chosen once, before the first input:
-		// a run of the game chooses its own before its first step
-		// (make_interpreter, ltl_constants_condition) and plays the
-		// specification with the values in it. A revision has no step
-		// before it at which to choose a constant of its update, and
-		// played free the constant would change from step to step. Such
-		// an alternative is skipped.
-		if (tau::get(alt).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.child_is(tau::variable)
-				&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
-		{
+		// The revision keeping every running goal is refuted. A goal the
+		// update does not rule out need not give way with the one it
+		// rules out: each running goal is added back, in the order of
+		// the alternative, when the alternative with it and the goals
+		// kept before it is won as this loop decides a candidate
+		// (goal_game_won): from the revision step, and from the values
+		// already played, so a goal those values rule out is given up
+		// here, and the candidate of the goals kept is won from them as
+		// well. Adding a goal only asks more of the system, so a goal
+		// refused here is refused with any more goals too. With every
+		// other goal kept, the last one would make the refuted revision
+		// again. The candidate without any running goal follows, and is
+		// tried when this one is refuted.
+		if (cand.running.size() > 1) {
+			trefs kept_goals;
+			for (tref goal : cand.running) {
+				if (kept_goals.size() + 1 == cand.running.size()) break;
+				trefs parts = cand.base;
+				parts.insert(parts.end(), kept_goals.begin(),
+					kept_goals.end());
+				parts.push_back(goal);
+				if (goal_game_won(with_kept(build_wff_and<node>(parts))))
+					kept_goals.push_back(goal);
+				else LOG_DEBUG << "Running goal given up, the game of the "
+					"revision keeping it is not won: " << LOG_FM(goal);
+			}
+			if (!kept_goals.empty()) {
+				trefs parts = cand.base;
+				parts.insert(parts.end(), kept_goals.begin(),
+					kept_goals.end());
+				tref with_goals = with_kept(build_wff_and<node>(parts));
+				if (!refuted.contains(with_goals)) {
+					candidates.insert(candidates.begin()
+						+ static_cast<std::ptrdiff_t>(ci + 1),
+						candidate{ given, with_goals, false, {}, {} });
+					r.info("the revision keeping every running goal is "
+						"refuted; the running goals whose game is still "
+						"won from the values already played are kept",
+						{{label::value, truncate_for_message(
+							TAU_TO_STR(with_goals))}});
+					given = with_goals;
+				}
+			}
+		}
+		tref alt = given;
+		// These alternatives have a fixed preference order. A later
+		// occurrence of the update alone can be removed by deduplication,
+		// so checking the last-resort marker alone is insufficient.
+		const bool direct = !has_ctl_star_operators<node>(given);
+		const size_t first_report = failures.size();
+		auto fail_candidate = [&](const char* why) -> result<update_plan> {
+			code failed = code::solver_error;
+			for (size_t i = 0; i < failures.size(); ++i) {
+				auto& [candidate, rep] = failures[i];
+				if (i < first_report) {
+					append_rejected_candidate(r, "the update candidate "
+						"was not accepted", TAU_TO_STR(candidate),
+						std::move(rep));
+					continue;
+				}
+				demote_errors_with_code(rep, code::unsat);
+				failed = last_error_code(rep).value_or(failed);
+				r.append(std::move(rep));
+			}
+			return r.with_error(failed, std::string("the updated specification "
+				"could not be decided because ") + why,
+				{{label::value, truncate_for_message(TAU_TO_STR(given))}});
+		};
+		// The constants the run has chosen are read at their values
+		// above; one the candidate brings is chosen below, from the
+		// values its game is won for. The LTL reduction of a CTL*
+		// candidate gives no such condition yet: that candidate is
+		// skipped.
+		if (!direct && !constants_of<node>(alt).empty()) {
 			undecided = true;
-			r.info("the revision holds an uninterpreted constant the run "
-				"has not chosen, which a run of the data game cannot "
-				"choose at a revision; the alternative is skipped",
+			r.info("the CTL* revision holds an uninterpreted constant the "
+				"run has not chosen, whose value its LTL reduction does "
+				"not give; the alternative is skipped",
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
@@ -7037,6 +10829,25 @@ result<typename interpreter<node>::update_plan>
 		}
 		tref rebased = rebase(alt);
 		if (!rebased) {
+			// a step the run no longer keeps (revision_history_steps)
+			// is named, as read_history names it
+			if (rebase_unread && !dropped_named) {
+				const int_t at = get_io_time_point<node>(rebase_unread);
+				const int_t oldest = oldest_kept_step();
+				if (at < oldest && !played_value(rebase_unread)) {
+					dropped_named = true;
+					r.warning("the revision reads step "
+						+ std::to_string(at) + ", before step "
+						+ std::to_string(oldest) + ", the oldest the run "
+						"keeps (stream " + get_var_name<node>(rebase_unread)
+						+ ", revision-history-steps "
+						+ std::to_string(revision_history_steps) + ")",
+						{{label::value,
+							truncate_for_message(TAU_TO_STR(alt))}});
+				}
+			}
+			if (direct) return fail_candidate("the revised specification "
+				"reads a fixed step already played");
 			undecided = true;
 			r.info("the revised specification reads a fixed step "
 				"already played; the alternative is skipped",
@@ -7051,6 +10862,84 @@ result<typename interpreter<node>::update_plan>
 		// hold at step 0 hold here whatever the clause looks back to.
 		if (ltl_past_over_future_rewrite)
 			rebased = rewrite_past_over_future<node>(rebased, true);
+		// A constant the candidate brings is one value for the rest of
+		// the run, chosen once, now, as make_interpreter chooses those of
+		// a run: from the values the game of the candidate, played from
+		// this step, is won for (ltl_constants_condition), and the game
+		// is then played with the values in it. The run keeps them
+		// (plan.constants), so a later revision reads them at their
+		// values. A game lost for every value refutes the candidate.
+		std::vector<std::pair<htref, htref>> brought;
+		if (const trefs fresh = constants_of<node>(rebased); !fresh.empty())
+		{
+			auto cond_r = ltl_constants_condition<node>(rebased);
+			tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
+			if (cond && tau::get(cond).equals_F()) {
+				failures.emplace_back(alt, std::move(cond_r).report());
+				refuted.insert(given);
+				r.info("no values of the uninterpreted constants the "
+					"revision brings win its game from the revision step; "
+					"the alternative is skipped",
+					{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
+				continue;
+			}
+			if (!cond) {
+				failures.emplace_back(alt, std::move(cond_r).report());
+				return fail_candidate("neither the data game nor the "
+					"strategy of the abstraction gives the values of the "
+					"uninterpreted constants the revision brings");
+			}
+			{
+				report rep = std::move(cond_r).report();
+				rep.demote_errors_to_warnings();
+				r.append(std::move(rep));
+			}
+			auto values_r = choose_constant_values<node>(cond, fresh);
+			if (!values_r.has_value()) {
+				// no values meet the condition: a refutation; any other
+				// failure leaves the candidate undecided
+				const bool none = last_error_code(values_r.report())
+					== std::optional<code>(code::unsat);
+				failures.emplace_back(alt, std::move(values_r).report());
+				if (!none) return fail_candidate("the values of the "
+					"uninterpreted constants the revision brings could "
+					"not be chosen");
+				refuted.insert(given);
+				r.info("no values of the uninterpreted constants the "
+					"revision brings meet the condition its game is won "
+					"for; the alternative is skipped",
+					{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
+				continue;
+			}
+			brought = values_r.value();
+			r.append(std::move(values_r).report());
+			subtree_map<node, tref> values;
+			for (const auto& [c, v] : brought)
+				values.emplace(c->get(), v->get());
+			rebased = rewriter::replace<node>(rebased, values);
+			alt = rewriter::replace<node>(alt, values);
+			if (!constants_of<node>(rebased).empty())
+				return r.with_assert_check_error(code::internal_error,
+					"an uninterpreted constant the revision brings got "
+					"no value");
+			LOG_DEBUG << "The revised specification the game plays, with "
+				"the values of the constants it brings: "
+				<< LOG_FM(rebased);
+		}
+		// The values the candidate is played with, the ones the run had
+		// chosen first: the constants of the run once it is applied.
+		auto run_constants = [&] {
+			std::vector<std::pair<htref, htref>> all = constants_;
+			all.insert(all.end(), brought.begin(), brought.end());
+			return all;
+		};
+		// The values brought were chosen from the game played from this
+		// step, not from the values already played: a game lost with
+		// them, there or for its values, refutes them only, and other
+		// values are not searched for.
+		const char* lost_with_chosen = "the game of the revision is lost "
+			"with the values chosen for the uninterpreted constants it "
+			"brings, and other values were not tried";
 		std::shared_ptr<data_game_strategy<node>> next;
 		bool unrealizable = false;
 		// As in make_interpreter, a witness reduction needs the game
@@ -7064,18 +10953,35 @@ result<typename interpreter<node>::update_plan>
 			return ltl_to_safety_formula_full<node>(rebased, &next, true,
 				&unrealizable);
 		}();
+		const char* reason = "the data game found no strategy and did "
+			"not refute the revision";
 		if (full.has_value() && !next && !unrealizable) {
 			auto [safety_fm, sol, aux] = std::move(full.value());
-			// A strategy with state or with past-operator anchors
-			// starts at step 0, which a revision does not replay.
-			const bool from_step_zero = !aux.empty()
-				|| (sol && sol->aut.num_states > 1);
+			// A strategy with state starts in its initial state at the
+			// revision step (safety_plan). Its state bits are streams of
+			// their own: a candidate that names a state stream of a
+			// strategy the run played before would share them. The
+			// anchors of past operators are seeded at step 0 only.
+			const bool stateful = sol && sol->aut.num_states > 1;
+			const bool names_state = stateful
+				&& ::idni::tau_lang::mentions_ltl_state_var<node>(rebased);
+			const bool from_step_zero = !aux.empty() || names_state;
+			if (safety_fm && !aux.empty())
+				reason = "the available strategy anchors past operators "
+					"at step 0, and a revision does not replay step 0";
+			else if (safety_fm && names_state)
+				reason = "the revised specification names the state "
+					"streams of a strategy, which the strategy with "
+					"state found for it would also use";
+			else if (safety_fm && comp)
+				reason = "a compositional run requires a data game strategy";
 			// a compositional run plays data-game strategies only
 			if (safety_fm && !from_step_zero && !comp) {
 				report full_rep = std::move(full).report();
-				if (auto plan = safety_plan(alt, safety_fm,
-					std::move(sol)))
-				{
+				auto plan = safety_plan(alt, safety_fm, std::move(sol));
+				if (unopened) return refuse_unopened(std::move(*unopened));
+				if (plan) {
+					if (!brought.empty()) plan->constants = run_constants();
 					LOG_DEBUG << "The data game does not decide the "
 						"candidate, it runs as the safety formula "
 						<< LOG_FM(safety_fm);
@@ -7089,7 +10995,16 @@ result<typename interpreter<node>::update_plan>
 					return r.with_assert_check_value(
 						std::move(*plan));
 				}
+				// Failing to start one synthesized witness does not
+				// refute the candidate it was synthesized for. A
+				// strategy too large to execute says so, with its size.
+				const std::string too_large = failures.empty()
+					? std::string{}
+					: encoding_too_large_message(failures.back().second);
 				failures.emplace_back(alt, std::move(full_rep));
+				if (direct) return fail_candidate(too_large.empty()
+					? "the safety formula cannot run from the revision "
+						"step" : too_large.c_str());
 				undecided = true;
 				r.info("the revised specification has no executable "
 					"safety formula from the revision step; the "
@@ -7099,8 +11014,65 @@ result<typename interpreter<node>::update_plan>
 				continue;
 			}
 		}
-		if (!full.has_value() || !next) {
+		// A game lost from the revision step is decided again from the
+		// values already played, when the run has every value the game
+		// without the warm-up of its lookbacks reads: a run of the data
+		// game is revised from the values already played (pointwise
+		// revision, "Over time"). The warm-up asks no clause at a step
+		// whose lookback reaches before the revision, so a pending goal
+		// that reads a played step has no witness there, and the game
+		// with it can be lost while the played values give the goal one.
+		// The game won from those values plays the candidate. Not for a
+		// CTL* candidate, whose games read memory only and keep their own
+		// route, and not when the game from the played values reads a step
+		// before the start of a running goal, whose witness must not read
+		// it (reads_before_a_goal_start): the candidate is decided as
+		// before, from the revision step.
+		bool from_played = false;
+		if (direct && time_point > 0 && unrealizable && !next
+			&& brought.empty())
+		{
+			std::shared_ptr<data_game_strategy<node>> continuous;
+			bool lost = false;
+			auto again = [&] {
+				struct restore_t {
+					bool warm_up, propositional;
+					~restore_t() {
+						ltl_skeleton_without_warm_up = warm_up;
+						ltl_propositional_synthesis = propositional;
+					}
+				} restore{ ltl_skeleton_without_warm_up,
+					ltl_propositional_synthesis };
+				ltl_skeleton_without_warm_up = true;
+				if (witnessed) ltl_propositional_synthesis = false;
+				return ltl_to_safety_formula_full<node>(rebased,
+					&continuous, true, &lost);
+			}();
+			if (again.has_value() && continuous
+				&& !reads_before_a_goal_start(*continuous, rebased))
+				if (auto from = prior_of(*continuous, direct); from) {
+					TAU_TRY(from_played, continuous->start_from(*from));
+				}
+			if (from_played) {
+				append_rejected_candidate(r, "the game of the revised "
+					"specification with the warm-up of its lookbacks is "
+					"lost from the revision step; it is won from the "
+					"values already played", TAU_TO_STR(alt),
+					std::move(full).report());
+				r.merge(std::move(again));
+				next = std::move(continuous);
+			}
+		}
+		if (!from_played && (!full.has_value() || !next)) {
+			// a strategy whose encoding is too large to execute
+			// (encode_mealy_as_safety) says so, with its size
+			const std::string too_large = full.has_value()
+				? std::string{} : encoding_too_large_message(full.report());
 			failures.emplace_back(alt, std::move(full).report());
+			if (unrealizable && !brought.empty())
+				return fail_candidate(lost_with_chosen);
+			if (direct && !unrealizable) return fail_candidate(
+				too_large.empty() ? reason : too_large.c_str());
 			if (unrealizable) refuted.insert(given);
 			else undecided = true;
 			r.info(unrealizable
@@ -7111,60 +11083,35 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
-		r.merge(std::move(full));
-		// The revised specification holds from the revision step on;
-		// its values before that step are its own, as in any revised
-		// run. The game starts from the values already played when it
-		// is won from them, which keeps the run continuous; otherwise
-		// it chooses them as at step 0.
-		if (time_point > 0) {
-			// A safety run keeps the values it played in memory, and a
-			// stream absent from it at every step is new to the run.
-			auto from_memory = [&](const data_game_strategy<node>& g)
-				-> std::optional<std::vector<std::vector<tref>>>
-			{
-				std::vector<std::vector<tref>> prior(g.streams.size());
-				for (size_t s = 0; s < g.streams.size(); ++s) {
-					const auto& x = g.streams[s];
-					const bool known = std::ranges::any_of(memory,
-						[&](const auto& kv) {
-							return get_var_name<node>(kv.first)
-								== x.name; });
-					for (size_t k = 1; k <= g.depth; ++k) {
-						const int_t at = (int_t)time_point - (int_t)k;
-						tref v = nullptr;
-						if (at >= 0) {
-							auto it = memory.find(x.input
-								? build_in_var_at_n<node>(x.name, at, x.tid)
-								: build_out_var_at_n<node>(x.name, at, x.tid));
-							if (it != memory.end()) v = it->second;
-						}
-						if (!v && !known) v = build_bf_f_type<node>(x.tid);
-						if (!v) return std::nullopt;
-						prior[s].push_back(v);
-					}
-				}
-				return prior;
-			};
-			auto prior_of = [&](const data_game_strategy<node>& g) {
-				return comp
-					? comp->prior_values(g, memory, (int_t)time_point)
-					: dg ? dg->prior_values(g, memory, (int_t)time_point)
-					: from_memory(g);
-			};
-			auto prior = prior_of(*next);
+		if (!from_played) r.merge(std::move(full));
+		// The revised specification holds from the revision step on, and
+		// the game starts from the values already played: a candidate
+		// whose game is lost from them is refuted, never played from
+		// values of its own instead. Only when the run has no value of a
+		// step the game reads does the revised specification restart.
+		// A game won from those values above has started from them.
+		if (time_point > 0 && !from_played) {
+			// A step the game reads before the revision and the run has no
+			// value of (one before step 0, or one older than the steps it
+			// keeps): the revised specification restarts, as it does in a
+			// safety run. The game with the warm-up of its lookbacks asks
+			// no clause at a step whose lookback reaches before the
+			// revision, and starts from values of its own.
+			auto prior = prior_of(*next, direct);
 			if (!prior)
-				r.info("the revised specification reads values the "
-					"run does not keep; it starts from values of "
-					"its own",
+				r.info("the revised specification reads a step the run "
+					"has no value of; it restarts, its game starting from "
+					"values of its own",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(alt))}});
 			else {
 				// The clauses read those values at the revision step and
 				// hold there, so the game of a skeleton without the
 				// warm-up of the lookbacks decides the alternative from
-				// them: one it loses gives way to the next candidate,
-				// and only one it leaves undecided starts as at step 0.
+				// them: one it loses gives way to the next candidate.
+				// When it leaves the alternative undecided, the game with
+				// the warm-up, which asks less of the system, starts from
+				// the same values: one it loses there is refuted too.
 				std::shared_ptr<data_game_strategy<node>> continuous;
 				bool lost = false;
 				auto again = [&] {
@@ -7181,17 +11128,25 @@ result<typename interpreter<node>::update_plan>
 					return ltl_to_safety_formula_full<node>(rebased,
 						&continuous, true, &lost);
 				}();
+				// The builder suppresses a loss when a tester must
+				// predict inputs. The same restriction applies to
+				// a loss from this particular history.
+				auto predictive_loss = [&]() {
+					return direct && past_testers_predict_inputs<node>(rebased);
+				};
 				bool started = false;
 				if (again.has_value() && continuous)
-					if (auto from = prior_of(*continuous); from) {
+					if (auto from = prior_of(*continuous, direct); from) {
 						TAU_TRY(started, continuous->start_from(*from));
-						lost = !started;
+						lost = !started && !predictive_loss();
 					}
 				if (started) {
 					r.merge(std::move(again));
 					next = std::move(continuous);
 				} else if (lost) {
 					failures.emplace_back(alt, std::move(again).report());
+					if (!brought.empty())
+						return fail_candidate(lost_with_chosen);
 					refuted.insert(given);
 					r.info("the revised specification is not realizable "
 						"from the values already played; the alternative "
@@ -7200,11 +11155,30 @@ result<typename interpreter<node>::update_plan>
 							TAU_TO_STR(alt))}});
 					continue;
 				} else {
+					// A strategy of that game too large to execute
+					// (encode_mealy_as_safety) is refused with its size
+					// and lands here too: a rejected candidate, whose
+					// errors become warnings, and the strategy in hand
+					// plays.
 					append_rejected_candidate(r, "the game of the revised "
 						"specification without the warm-up of its "
 						"lookbacks does not decide it",
 						TAU_TO_STR(alt), std::move(again).report());
 					TAU_TRY(started, next->start_from(*prior));
+					if (!started && direct) {
+						if (predictive_loss())
+							return fail_candidate("a tester would have "
+								"to predict future inputs");
+						if (!brought.empty())
+							return fail_candidate(lost_with_chosen);
+						refuted.insert(given);
+						r.info("the data game of the revised "
+							"specification is not won from the values "
+							"already played; the alternative is skipped",
+							{{label::value, truncate_for_message(
+								TAU_TO_STR(alt))}});
+						continue;
+					}
 					if (!started)
 						r.info("the data game of the revised "
 							"specification is not won from the "
@@ -7215,22 +11189,15 @@ result<typename interpreter<node>::update_plan>
 				}
 			}
 		}
-		// A stream that cannot be opened rejects this alternative only,
-		// so its report joins the demoted candidate failures.
+		// A stream that cannot be opened fails the update (refuse_unopened).
 		tref revised = whole(alt);
 		// the streams the update names as written, as above
 		trefs fms{ revised };
 		if (tref written = input_as_written(update))
 			fms.push_back(written);
 		auto opened = open_candidate_streams(fms);
-		if (!opened.has_value()) {
-			failures.emplace_back(alt, std::move(opened).report());
-			undecided = true;
-			r.info("the streams of the revised specification could "
-				"not be opened; the alternative is skipped",
-				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
-			continue;
-		}
+		if (!opened.has_value())
+			return refuse_unopened(std::move(opened).report());
 		r.append(std::move(opened).report());
 		LOG_DEBUG << "Data game won, its strategy plays the revised spec: "
 			<< LOG_FM(revised);
@@ -7246,6 +11213,7 @@ result<typename interpreter<node>::update_plan>
 			// a CTL* candidate prints as given, without its witnesses
 			TAU_TO_STR(whole(given)));
 		plan.witnesses = std::move(candidate_witnesses);
+		if (!brought.empty()) plan.constants = run_constants();
 		if (comp) {
 			auto parts = kept_parts;
 			parts.push_back(std::move(provider));
@@ -7268,9 +11236,9 @@ result<typename interpreter<node>::update_plan>
 template <NodeType node>
 result<bool> interpreter<node>::update(tref update) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	tau_ba_trace_scope trace_reading;
 	// as in step(): the update is read at the run's values (plan_update)
 	run_values_scope run_values;
+	run_update_scope run_update_reading;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
 	if (stopped_midway) return r.with_error(code::runtime_error,
@@ -7278,9 +11246,10 @@ result<bool> interpreter<node>::update(tref update) {
 	midway_guard midway{ stopped_midway };
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
-		// plan_update's report already carries the reason: an
-		// internal_error (broken invariant) leaves r valueless; an
-		// ordinary rejection (warnings only) reports the verdict false.
+		// plan_update's report already carries the reason: an error (a
+		// broken invariant, a stream the run types otherwise) leaves r
+		// valueless; an ordinary rejection (warnings only) reports the
+		// verdict false.
 		if (!r.report().has_error()) r = false;
 		return r;
 	}
@@ -7313,6 +11282,37 @@ result<bool> interpreter<node>::update(tref update) {
 			gctx.add_output(name, type_id,
 				std::make_shared<vector_output_stream>());
 	}
+	// The goals of a part the revision rebuilt count from the step it
+	// starts at; a part whose continuations it kept as they were plays
+	// on, and its goals keep counting from where they did. The goals met
+	// so far were dropped from the revised spec.
+	{
+		std::vector<int_t> starts;
+		for (const htrefs& part : plan->ubt_ctn)
+			starts.push_back(part_goal_start_of(part));
+		part_goal_start_ = std::move(starts);
+	}
+	// The registered parts the plan keeps stay registered; any other is
+	// taken back to its step-by-step executable where the plan holds its
+	// tree as it was, so no part runs on the run side without its walk.
+	if (!far_runs_.empty()) {
+		far_registry kept, dropped;
+		for (auto& [key, entry] : far_runs_) {
+			const bool keeps = !plan->provider
+				&& plan->kept_far.contains(key)
+				&& std::ranges::any_of(plan->ubt_ctn,
+					[&](const htrefs& part) {
+						return part.size() == 1
+							&& part[0]->get() == key; });
+			(keeps ? kept : dropped).emplace(key, entry);
+		}
+		if (!dropped.empty()) {
+			auto demoted = demote_far_parts_(plan->ubt_ctn, dropped, true);
+			r.merge(std::move(demoted));
+		}
+		far_runs_ = std::move(kept);
+	}
+	far_fold_memory_.clear();
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
 	// the constants the update brought, printed in the order of its text
@@ -7333,6 +11333,10 @@ result<bool> interpreter<node>::update(tref update) {
 		constants_ = std::move(plan->constants);
 	}
 	++spec_revision_;
+	// the streams of the run before this revision
+	std::set<std::string> had;
+	for (const auto& [v, _] : inputs) had.insert(get_var_name<node>(v));
+	for (const auto& [v, _] : outputs) had.insert(get_var_name<node>(v));
 	output_partition = std::move(plan->partition);
 	outputs = std::move(plan->outputs);
 	inputs = std::move(plan->inputs);
@@ -7343,15 +11347,51 @@ result<bool> interpreter<node>::update(tref update) {
 	chosen_alt_.clear();
 	// The cached step spec belongs to the previous specification.
 	step_spec_time_point_ = -1;
+	step_spec_cut_.clear();
+	// A stream the run never had takes 0 at the steps before the revision.
+	// A fixed step of the revised specification before it reads that
+	// value as one the run played: the solver never chooses it, and no
+	// later step prints a row of a step already played.
+	for (const htrefs& part : ubt_ctn) for (const auto& h : part)
+		for (tref v : tau::get(h->get()).select_top(
+			is_child<node, tau::io_var>))
+		{
+			if (!is_io_initial<node>(v)) continue;
+			const int_t pos = get_io_time_point<node>(v);
+			if (pos < 0 || pos >= time_point) continue;
+			const std::string& name = get_var_name<node>(v);
+			if (had.contains(name) || is_reserved_stream_name(name))
+				continue;
+			tref key = tau::get(tau::bf, v);
+			if (memory.contains(key)) continue;
+			const size_t tid = tau::get(v).get_ba_type();
+			if (history_.value(name, tid, tau::get(v).is_input_variable(),
+				pos)) continue;
+			memory.emplace(key, typed_default_constant<node>(tid));
+		}
 	// A run of the data game's strategy plays the one of the revised spec.
 	if (plan->provider) {
 		provider_ = std::move(plan->provider);
 		cached_solution = std::move(plan->solution);
 		cached_solution_stale_ = false;
+		strategy_start_ = plan->strategy_start;
+		revision_start_ = -1;
 		compute_lookback_and_initial();
+		sync_goal_records();
 		return r.with_assert_check_value(true);
 	}
+	// The revised specification starts at this step: an alternative that
+	// reads no step before its own holds from here on, and the whole
+	// specification is asked from the end of its deepest lookback on
+	// (part_at_). An update the specification already implies left every
+	// part as it was (keeps_run): the specification plays on as it did,
+	// with no restart, and a warm-up an earlier revision started goes on
+	// as it would have.
+	const int_t running_formula_time_point = formula_time_point;
+	if (!plan->keeps_run) revision_start_ = time_point;
 	compute_lookback_and_initial();
+	if (plan->keeps_run) formula_time_point = running_formula_time_point;
+	sync_goal_records();
 	// IN-N3: the synthesised strategy (if any) described the spec
 	// before this revision; keep it for reset()'s re-seeding, but mark
 	// it stale for the introspection API.
@@ -7416,6 +11456,82 @@ static tref pwr_always_part(tref clause) {
 	return build_wff_always<node>(build_wff_and<node>(bodies));
 }
 
+// Whether the conjunct @p s of an always body implies the conjunct @p k of
+// another at every step, read off the two formulas: each disjunct of @p s
+// that is no time constraint is a disjunct of @p k, and the steps where the
+// time constraints among the disjuncts of @p s hold are steps where those
+// of @p k hold. `(X || [t <= 0])` implies `(X || [t <= 2])`, the shape a
+// clause of the spec takes when this[t] writes it back to u, its time
+// constraints moved onto the run's clock.
+template <NodeType node>
+static bool pwr_conjunct_implies(tref s, tref k) {
+	using tau = tree<node>;
+	namespace et = early_time_detail;
+	if (tau::subtree_equals(s, k) || tau::get(k).equals_T()) return true;
+	tref var = nullptr;
+	bool one_var = true;
+	auto split = [&](tref c, trefs& rest) {
+		et::step_set steps = et::step_set::none();
+		for (tref d : get_dnf_wff_clauses<node>(c)) {
+			tref o = et::op_of<node>(d);
+			if (!o || !tau::get(o).is(tau::constraint)) {
+				rest.push_back(d);
+				continue;
+			}
+			// one clock: every constraint names the same variable
+			tref v = tau::get(o).find_top(is<node, tau::ctnvar>);
+			if (!var) var = v;
+			if (!v || !tau::subtree_equals(var, v)) one_var = false;
+			steps = et::unite(steps, et::constraint_steps<node>(o));
+		}
+		return steps;
+	};
+	trefs s_rest, k_rest;
+	const et::step_set s_steps = split(s, s_rest);
+	const et::step_set k_steps = split(k, k_rest);
+	if (!one_var || !et::intersect(s_steps,
+		et::complement(k_steps)).iv.empty()) return false;
+	return std::ranges::all_of(s_rest, [&](tref x) {
+		return std::ranges::any_of(k_rest, [&](tref y) {
+			return tau::subtree_equals(x, y); }); });
+}
+
+// Whether the always part of every alternative of @p alts implies the
+// update clause @p clause, read off the formulas without a decision: the
+// clause is made of always statements only, and each conjunct of its body
+// is implied (pwr_conjunct_implies) by a conjunct of the alternative's
+// body. The two bodies must read as far back and ahead (relative_reach):
+// then they start and end at the same steps, and the implication at every
+// step is one of the always statements. This check needs no solver, so it
+// also covers the formulas with arithmetic, where the decided check of
+// pointwise_revision is skipped (pwr_contains_arith_content): an update
+// equal to the running spec, as u[t] = this[t] writes, leaves a bv spec as
+// it is, instead of adding a copy of its guarded clauses at every step.
+template <NodeType node>
+static bool pwr_always_parts_imply(const trefs& alts, tref clause) {
+	using tau = tree<node>;
+	if (alts.empty()) return false;
+	trefs clause_cs;
+	for (tref c : get_cnf_wff_clauses<node>(clause)) {
+		if (!tau::get(c).child_is(tau::wff_always)) return false;
+		for (tref b : get_cnf_wff_clauses<node>(tau::trim2(c)))
+			clause_cs.push_back(b);
+	}
+	if (clause_cs.empty()) return false;
+	const auto reach = relative_reach<node>(clause_cs);
+	for (tref alt : alts) {
+		tref aw = pwr_always_part<node>(alt);
+		if (!aw) return false;
+		const trefs body = get_cnf_wff_clauses<node>(tau::trim2(aw));
+		if (relative_reach<node>(body) != reach) return false;
+		for (tref k : clause_cs)
+			if (std::ranges::none_of(body, [&](tref s) {
+				return pwr_conjunct_implies<node>(s, k); }))
+				return false;
+	}
+	return true;
+}
+
 /** @internal @copydoc interpreter::pointwise_revision @endinternal */
 template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
@@ -7433,18 +11549,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	LOG_TRACE << "pointwise_revision/update: " << LOG_FM(update);
 	LOG_TRACE << "pointwise_revision/start_time: " << start_time;
 	LOG_TRACE << "pointwise_revision/aw_warm_up: " << aw_warm_up;
-	// One report per revision probe, kept with the clause it was tried
-	// on. A probe is a rejected candidate only when this call still
-	// returns a revised value; when no clause revises at all, the
-	// probes' reports are the genuine reason and stay errors.
-	std::vector<std::pair<tref, report>> pwr_diag;
-	auto fold_pwr_diag = [&](bool demote) {
-		for (auto& [candidate, rep] : pwr_diag) {
-			append_rejected_candidate(r, "the revision probe did not settle",
-				TAU_TO_STR(candidate), std::move(rep), demote);
-		}
-		pwr_diag.clear();
-	};
 	// Split any temporally disjunctive alternative into adjacent
 	// alternatives, so each carries a single temporal clause. This
 	// dissolves the old first-clause-only handling of disjunctive specs
@@ -7491,17 +11595,14 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			LOG_DEBUG << "Nested temporal operators: each alternative "
 				"is revised by the full temporal algorithm";
 			trefs out;
-			size_t failed = 0;
+			// The checks ask from the clause's always warm-up, as the
+			// factored path below does: a fixed read of the update
+			// must not conflict at a step the always part never plays.
 			for (const htref& h : alts_in) {
 				TAU_TRY(tref rev, pointwise_revision_temporal<node>(
-					h->get(), update, start_time));
-				// nullptr (the revision could not be
-				// built) and F (the alternative is gone) are
-				// different outcomes; say which.
-				if (!rev) {
-					++failed;
-					continue;
-				}
+					h->get(), update, start_time, aw_warm_up));
+				if (!rev) return r.with_error(code::internal_error,
+					"temporal revision produced no formula");
 				if (tau::get(rev).equals_F()) {
 					LOG_DEBUG << "Alternative revised to F, dropped: "
 						<< LOG_FM(h->get());
@@ -7509,11 +11610,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				}
 				out.push_back(rev);
 			}
-			if (out.empty()) {
-				if (failed) r.warning("the temporal revision could "
-					"not be built for any alternative");
+			if (out.empty())
 				return r.with_assert_check_value(std::nullopt);
-			}
 			// Same dedupe and cap as the factored path below.
 			auto finalized = r.merge_take(finalize_alternatives(out));
 			if (!finalized) return r;
@@ -7537,21 +11635,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		for (tref f : v) r.push_back(tree<node>::geth(f));
 		return r;
 	};
-	{
-		auto ur = normalizer<node>(update);
-		if (!ur.has_value()) {
-			pwr_diag.emplace_back(update, std::move(ur).report());
-			fold_pwr_diag(false);
-			return r.with_assert_check_value(std::nullopt);
-		}
-		pwr_diag.emplace_back(update, std::move(ur).report());
-		update = ur.value();
-	}
+	TAU_TRY(update, normalizer<node>(update));
 	LOG_DEBUG << "Update normalized: " << LOG_FM(update);
 	// If the update is T, nothing changes
 	if (tau::get(update).equals_T()) {
 		LOG_DEBUG << "The update is T: the alternatives stay unchanged";
-		fold_pwr_diag(true);
 		revised_by(update);
 		return r.with_assert_check_value(std::optional<htrefs>(to_htrefs(alts)));
 	}
@@ -7589,8 +11677,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			spec_always.push_back(aw ? aw : tau::_T());
 		}
 		tref spec_fm = tau::build_wff_or(spec_always);
-		bool spec_implies_clause = false;
-		if (!alts.empty()
+		// First the implication read off the formulas: it needs no
+		// solver, and it is the only one asked on arithmetic content.
+		bool spec_implies_clause =
+			pwr_always_parts_imply<node>(alts, clause);
+		if (!spec_implies_clause && !alts.empty()
 			&& !pwr_contains_arith_content<node>(spec_fm)
 			&& !pwr_contains_arith_content<node>(clause)) {
 			// A no-op needs the implication on every trace, so the
@@ -7604,13 +11695,18 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					tau::build_wff_imply(spec_fm, clause));
 			}
 			auto impl = is_tau_impl<node>(tau::_T(), trace_implication);
-			spec_implies_clause = impl.has_value() && impl.value();
-			pwr_diag.emplace_back(clause, std::move(impl).report());
+			if (impl.has_value()) {
+				spec_implies_clause = impl.value();
+				r.merge(std::move(impl));
+			} else {
+				append_rejected_candidate(r, "the implication used to skip "
+					"an unchanged revision could not be checked",
+					TAU_TO_STR(clause), std::move(impl).report());
+			}
 		}
 		if (spec_implies_clause) {
 			LOG_DEBUG << "The always parts of the spec imply the update "
 				"clause: the alternatives stay unchanged";
-			fold_pwr_diag(true);
 			revised_by(clause);
 			return r.with_assert_check_value(
 				std::optional<htrefs>(to_htrefs(alts)));
@@ -7636,9 +11732,10 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		}
 
 		// Conjoin an alternative's own sometimes clauses when they
-		// remain sat with it; drop them otherwise (the accumulated
-		// spec's eventualities give way to the update, matching the
-		// previous single-formula behavior).
+		// remain sat with it. Otherwise keep each one, in order, that
+		// remains sat with the ones kept before it, and drop the rest
+		// (the accumulated spec's eventualities give way to the
+		// update, one at a time).
 		auto with_spec_sometimes = [&](tref base,
 			const trefs& sts) -> result<tref> {
 			result<tref> r;
@@ -7648,7 +11745,23 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			if (!check_goals) return r.with_value(with);
 			TAU_TRY(bool sat, pwr_memo_sat<node>(with,
 				start_time, &memo, aw_warm_up));
-			return r.with_value(sat ? with : base);
+			if (sat || sts.size() == 1)
+				return r.with_value(sat ? with : base);
+			// Not all together: each goal is kept, in the order
+			// of the alternative, when it remains satisfiable
+			// with the ones kept before it, so a goal the update
+			// rules out does not take the others with it.
+			tref kept = base;
+			for (tref st : sts) {
+				tref cand = build_wff_and<node>(kept, st);
+				TAU_TRY(bool ok, pwr_memo_sat<node>(cand,
+					start_time, &memo, aw_warm_up));
+				if (ok) kept = cand;
+				else LOG_DEBUG << "Goal dropped, unsatisfiable "
+					"with the revised alternative: "
+					<< LOG_FM(st);
+			}
+			return r.with_value(kept);
 		};
 
 		trefs new_alts;
@@ -7665,9 +11778,13 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				new_alts.push_back(alt);
 			}
 		} else {
-			// B2a: align every alternative's always body (and the
-			// update body) to the common lookback frame ONCE and
-			// build every piece from the aligned bodies.
+			// B2a: align every alternative's always body to the
+			// common lookback frame (the update's lookback counts
+			// towards it) ONCE and build every piece from the
+			// aligned bodies. The update body keeps its own frame:
+			// shifted back, `o2[t] = 1` would become `o2[t-1] = 1`,
+			// which a run asks only at the step after it played
+			// o2[t], so the step itself leaves o2[t] free.
 			tref u_body = upd_always
 				? tau::trim2(upd_always) : nullptr;
 			trefs u_ios;
@@ -7685,12 +11802,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				lb = std::max(lb,
 					get_max_shift<node>(b_ios[i]));
 			}
-			if (u_body)
-				if (int_t lb_u = get_max_shift<node>(u_ios);
-					lb_u < lb) u_body =
-						shift_io_vars_in_fm<node>(
-							u_body, u_ios,
-							lb - lb_u);
 			for (size_t i = 0; i < n; ++i) {
 				if (!bodies[i]) {
 					bodies[i] = u_body ? u_body
@@ -7702,17 +11813,15 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 						shift_io_vars_in_fm<node>(
 							bodies[i], b_ios[i],
 							lb - lb_i);
-				if (u_body) bodies[i] = build_wff_and<node>(
-					bodies[i], u_body);
+				// the update repeats the clauses it shares with
+				// the spec: each is kept once
+				if (u_body) bodies[i] = drop_repeated_conjuncts<
+					node>(build_wff_and<node>(bodies[i],
+						u_body));
 				// Pointwise (non-temporal) simplification
 				// only; see the note on the alternative
 				// flattening above.
-				auto normalized_body = normalize_non_temp<node>(
-					bodies[i]);
-				pwr_diag.emplace_back(clause,
-					std::move(normalized_body).report());
-				bodies[i] = normalized_body.has_value()
-					? normalized_body.value() : nullptr;
+				TAU_TRY(bodies[i], normalize_non_temp<node>(bodies[i]));
 			}
 			// Gate: is the plain conjunction of the update with
 			// the part -- one always over the disjunction of the
@@ -7732,19 +11841,14 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// Without an always part in the update there
 				// is no weaker always to fall back on; the
 				// accumulated spec is discarded (review B8).
-				auto dr = normalize_with_temp_simp<node>(clause);
-				pwr_diag.emplace_back(clause, std::move(dr).report());
-				if (!dr.has_value()) {
-					fold_pwr_diag(false);
-					return r.with_assert_check_value(std::nullopt);
-				}
+				TAU_TRY(tref normalized,
+					normalize_with_temp_simp<node>(clause));
 				r.warning("pointwise revision failed; the update "
 					"clause replaces the accumulated "
 					"specification");
-				fold_pwr_diag(true);
 				revised_by(clause);
 				return r.with_assert_check_value(
-					std::optional<htrefs>(to_htrefs({ dr.value() })));
+					std::optional<htrefs>(to_htrefs({ normalized })));
 			}
 			for (size_t i = 0; i < n; ++i) {
 				// Alternative without an always part under an
@@ -7775,22 +11879,23 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					auto live = is_tau_formula_sat<node>(
 						inputs_as_outputs<node>(alt), start_time,
 						false, aw_warm_up);
-					if (live.has_value()) {
-						bool alive = live.value();
-						r.merge(std::move(live));
-						if (!alive) {
-							LOG_DEBUG << "Alternative with no execution "
-								"under any input dropped: "
-								<< LOG_FM(alt);
-							continue;
-						}
-					} else {
-						// an undecided check leaves the
-						// alternative in place: a rejected
-						// candidate
-						append_rejected_candidate(r, "an alternative's "
-							"execution over inputs could not be checked",
-							TAU_TO_STR(alt), std::move(live).report());
+					if (!live.has_value()) {
+						r.append(std::move(live).report());
+						demote_errors_with_code(r.report(), code::unsat);
+						if (r.has_error()) return r;
+						// a failed check carries the error of its
+						// cause, a nested unsat aside
+						return r.with_error(code::internal_error,
+							"the check whether the alternative has an "
+							"execution failed without an error of its "
+							"own");
+					}
+					bool alive = live.value();
+					r.merge(std::move(live));
+					if (!alive) {
+						LOG_DEBUG << "Alternative with no execution "
+							"under any input dropped: " << LOG_FM(alt);
+						continue;
 					}
 				}
 				TAU_TRY(tref alt_kept,
@@ -7818,7 +11923,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		auto final_alts = r.merge_take(finalize_alternatives(new_alts));
 		if (!final_alts) return r;
 		if (final_alts->empty()) continue;
-		fold_pwr_diag(true);
 		LOG_DEBUG << "Revised alternatives: " << LOG_VAL(*final_alts);
 		revised_by(clause);
 		return r.with_assert_check_value(
@@ -7826,7 +11930,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	}
 	// No update clause yields a satisfiable revision
 	LOG_DEBUG << "No update clause yields a satisfiable revision";
-	fold_pwr_diag(false);
 	return r.with_assert_check_value(std::nullopt);
 }
 
@@ -7847,18 +11950,9 @@ result<htrefs> interpreter<node>::finalize_alternatives(const trefs& alts) {
 			}
 		if (!dup) result.push_back(d);
 	}
-	// Runtime cap on the alternatives kept per part: retain the
-	// strongest prefix and the newest last-resort clause, drop the
-	// middle preference tiers (see max_revision_alts).
-	if (max_revision_alts && result.size() > max_revision_alts) {
-		r.warning("pointwise revision produced more alternatives than "
-			"the cap keeps; the middle preference tiers are dropped",
-			{{label::limit, max_revision_alts},
-			 {label::actual, result.size()}});
-		tref last = result.back();
-		result.resize(max_revision_alts - 1);
-		result.push_back(last);
-	}
+	// Every preference tier is kept: no number of alternatives drops one,
+	// since a dropped tier makes the run play another program. The time
+	// and memory limits bound what keeping them costs.
 	htrefs kept;
 	kept.reserve(result.size());
 	for (tref f : result) kept.push_back(tree<node>::geth(f));
@@ -7886,6 +11980,16 @@ static tref provider_spec_fm(const std::shared_ptr<step_provider<node>>& p) {
 	return nullptr;
 }
 
+/** @internal @copydoc interpreter::current_spec_fm @endinternal */
+template <NodeType node>
+tref interpreter<node>::current_spec_fm() const {
+	// A data game keeps the specification in the provider. Its
+	// partition is empty and would serialize as true.
+	if (original_spec.empty())
+		if (tref fm = provider_spec_fm<node>(provider_)) return fm;
+	return spec_partition_fm(original_spec);
+}
+
 /** @internal @copydoc interpreter::current_spec @endinternal */
 template <NodeType node>
 std::string interpreter<node>::current_spec() const {
@@ -7893,14 +11997,24 @@ std::string interpreter<node>::current_spec() const {
 	// re-wrapped in always() (the `unsqueeze_always` invariant). This
 	// matches what `update()` produces when it reports the post-revision
 	// spec to the log.
+	// The running spec substitutes the values played at its fixed steps
+	// at every step, as the `this` stream quotes it; a fixed step the run
+	// has played is reported with its value, not as still open.
+	// The text is for the user and reads back: it prints the types its
+	// text needs (print_read_back_types_scope), set once the formula is
+	// built, as building it may order by the untyped text.
 	if (original_spec.empty()) {
-		if (tref fm = provider_spec_fm<node>(provider_))
-			return TAU_TO_STR(fm);
+		if (tref fm = provider_spec_fm<node>(provider_)) {
+			const tref played = with_played_values(fm);
+			print_read_back_types_scope read_back;
+			return TAU_TO_STR(played);
+		}
 		return "T.";
 	}
 	// IN-M2: a multi-alternative part is executed as its first solvable
 	// alternative, so once a step has chosen, report the chosen ones.
-	tref combined = unsqueeze_always(chosen_spec_fm());
+	tref combined = unsqueeze_always(with_played_values(chosen_spec_fm()));
+	print_read_back_types_scope read_back;
 	return TAU_TO_STR(combined);
 }
 
@@ -7917,7 +12031,19 @@ result<std::optional<size_t>> interpreter<node>::first_solvable_alternative(
 	// when none does, the probes' reports are the genuine reason and
 	// stay errors.
 	std::vector<std::pair<tref, report>> probe_diag;
+	// A probe that gave up leaves its alternative undecided: a later one
+	// is not taken in its place, and no alternative is refuted.
+	auto fold_undecided = [&]() {
+		for (auto& [candidate, rep] : probe_diag) {
+			append_rejected_candidate(r, "the alternative's probe path "
+				"did not solve", TAU_TO_STR(candidate), std::move(rep),
+				false);
+		}
+		demote_errors_with_code(r.report(), code::unsat);
+		return last_error_code(r.report()).value_or(code::solver_error);
+	};
 	for (size_t alt_idx = 0; alt_idx < part_alts.size(); ++alt_idx) {
+		bool gave_up = false;
 		// The substitution commutes with path enumeration, and
 		// enumerating the raw formula's paths first multiplies the
 		// path count by the absolute run prefix that memory already
@@ -7935,6 +12061,7 @@ result<std::optional<size_t>> interpreter<node>::first_solvable_alternative(
 		for (tref path : expression_paths<node>(alt_at_t)) {
 			auto normalized = normalize_non_temp<node>(path);
 			if (!normalized.has_value()) {
+				gave_up = true;
 				probe_diag.emplace_back(path,
 					std::move(normalized).report());
 				continue;
@@ -7953,8 +12080,24 @@ result<std::optional<size_t>> interpreter<node>::first_solvable_alternative(
 				}
 				return r.with_assert_check_value(alt_idx);
 			}
+			if (!report_refutes(sol.report())) gave_up = true;
 			probe_diag.emplace_back(path, std::move(sol).report());
 		}
+		if (gave_up) {
+			const code failed = fold_undecided();
+			return r.with_error(failed, "whether an alternative of the "
+				"specification part solves under the current memory "
+				"could not be decided");
+		}
+	}
+	// No kept alternative solves, and the weaker ones that could not be
+	// normalized at this warm-up step (get_ubt_ctn_at) are undecided.
+	if (part < step_spec_cut_.size() && step_spec_cut_[part]) {
+		r.append(report(*step_spec_cut_[part]));
+		const code failed = fold_undecided();
+		return r.with_error(failed, "whether an alternative of the "
+			"specification part solves under the current memory "
+			"could not be decided");
 	}
 	for (auto& [candidate, rep] : probe_diag) {
 		append_rejected_candidate(r, "the alternative's probe path "
@@ -7967,7 +12110,9 @@ result<std::optional<size_t>> interpreter<node>::first_solvable_alternative(
 
 /** @internal @copydoc interpreter::executed_spec_fm @endinternal */
 template <NodeType node>
-result<tref> interpreter<node>::executed_spec_fm(bool use_memory) {
+result<tref> interpreter<node>::executed_spec_fm(bool use_memory,
+	solvable_picks* picks)
+{
 	result<tref> r;
 	// the strategy of a run of the data game plays its provider's spec
 	if (original_spec.empty())
@@ -7980,12 +12125,17 @@ result<tref> interpreter<node>::executed_spec_fm(bool use_memory) {
 	const bool aligned = step_spec.size() == original_spec.size();
 	trefs part_fms;
 	part_fms.reserve(original_spec.size());
+	if (picks) picks->assign(original_spec.size(), std::nullopt);
 	for (size_t i = 0; i < original_spec.size(); ++i) {
 		const htrefs& alts = original_spec[i].first;
 		std::optional<size_t> pick;
 		if (alts.size() > 1 && aligned) {
 			auto pick_r = first_solvable_alternative(i);
 			pick = pick_r.has_value() ? pick_r.value() : std::nullopt;
+			// Kept with its report, so that a caller that replays the
+			// probe finds the report it would have got from probing.
+			if (picks && pick)
+				(*picks)[i] = solvable_pick{*pick, pick_r.report()};
 			// Falling back to the disjunction below is this
 			// call's own accepted answer for an unsolvable part,
 			// so the probe's report rides along demoted into r.
@@ -8037,7 +12187,12 @@ tref interpreter<node>::with_played_values(tref fm) const {
 			tau::get(v).get_ba_type(), tau::get(v).is_input_variable(),
 			pos)) played.emplace(key, x);
 	}
-	return played.empty() ? fm : rewriter::replace<node>(fm, played);
+	if (!played.empty()) fm = rewriter::replace<node>(fm, played);
+	// The constants at the values the run chose, also inside its `{ }`
+	// blocks, as every input is read (read_input_constants): a revision
+	// stores its parts with them, the spec as first built keeps their
+	// names, and the quote must not depend on whether a revision ran.
+	return read_chosen_constants_deep<node>(fm, chosen_constants());
 }
 
 // ── reset ─────────────────────────────────────────────────────────────────────
@@ -8046,27 +12201,173 @@ tref interpreter<node>::with_played_values(tref fm) const {
 template <NodeType node>
 result<void> interpreter<node>::reset() {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	// Clear the execution snapshot; preserve spec / streams / cached_solution.
-	memory.clear();
-	history_.clear();
-	past_carry_.clear();
-	time_point = 0;
-	formula_time_point = 0;
-	final_system = false;
-	step_spec.clear();
-	// The step-spec memo remembers the time point step_spec was built
-	// for; with time_point back at 0 a stale memo of 0 would make the
-	// next calculate_initial_spec return early on the EMPTY step_spec,
-	// and the "complete outputs" fallback would then emit default-zero
-	// outputs that poison every lookback read.
-	step_spec_time_point_ = -1;
-	announced_step_ = -1;
-	chosen_alt_.clear();
-	last_outputs_.clear();
-	// Recompute lookback from ubt_ctn (unchanged) so calculate_initial_spec
-	// will rebuild step_spec on the next step().
+	// The warm-up of a strategy with state that a revision started is
+	// fixed at the revision step (plan_data_game_update): from step 0 the
+	// G body would read a state the machine never took. Nothing changes.
+	if (strategy_start_ > 0) {
+		result<void> refused;
+		return refused.with_error(code::unsupported_operation,
+			"reset cannot restart the strategy with state that a "
+			"revision started at step " + std::to_string(strategy_start_)
+			+ "; the run is left as it is");
+	}
+	auto clear_snapshot = [&]() {
+		memory.clear();
+		history_.clear();
+		past_carry_.clear();
+		time_point = 0;
+		formula_time_point = 0;
+		revision_start_ = -1;
+		final_system = false;
+		step_spec.clear();
+		step_spec_cut_.clear();
+		// The step-spec memo remembers the time point step_spec was built
+		// for; with time_point back at 0 a stale memo of 0 would make the
+		// next calculate_initial_spec return early on the EMPTY step_spec,
+		// and the "complete outputs" fallback would then emit default-zero
+		// outputs that poison every lookback read.
+		step_spec_time_point_ = -1;
+		announced_step_ = -1;
+		chosen_alt_.clear();
+		last_outputs_.clear();
+		// The run starts again: every goal counts from step 0.
+		goal_records_.clear();
+		part_goal_start_.clear();
+		far_fold_memory_.clear();
+		// what an attempt a limit unwound left of its own
+		far_only_notes_ = report{};
+		far_head_error_ = false;
+		far_attempting_ = false;
+		// A run that stopped because the step-by-step build of a far part
+		// failed starts again on the step-by-step path alone: its parts
+		// keep their executables, equivalent to that build, with no walk.
+		// A run that did not stop keeps its registered parts: they are in
+		// ubt_ctn from the new step 0 on.
+		if (demote_failure_) {
+			demote_failure_.reset();
+			far_timed_out_ = false;
+			far_runs_.clear();
+		}
+	};
+	using game_provider = data_game_step_provider<node>;
+	using composite = composite_step_provider<node>;
+	using game_ptr = std::shared_ptr<game_provider>;
+	game_ptr restart;
+	std::optional<typename game_provider::safety_encoding> encoding;
+	// Prepare a revised strategy before changing the current snapshot.
+	// A part that already starts at step zero can wait until commit.
+	auto prepare = [&](const game_ptr& game, tref fm) {
+		restart = std::make_shared<game_provider>(game->strategy, fm);
+		encoding = restart->reset_from_start(true);
+	};
+	if (auto game = std::dynamic_pointer_cast<game_provider>(provider_);
+		game && game->needs_restart())
+		prepare(game, game->spec->get());
+	else if (auto group = std::dynamic_pointer_cast<composite>(provider_)) {
+		auto parts = group->parts;
+		for (auto& part : parts) {
+			if (!part->needs_restart()) continue;
+			prepare(part, part->spec->get());
+			if (encoding) {
+				// A safety partition runs in the interpreter, never inside
+				// one part. Rebuild the conjunction so every other output
+				// group still contributes its obligations.
+				if (parts.size() > 1) {
+					prepare(part, provider_spec_fm<node>(provider_));
+					if (!encoding && restart->unsolved_after_reset) {
+						result<void> r;
+						r.append(std::move(restart->reset_report));
+						// a strategy too large to execute says so
+						const std::string too_large =
+							restart->unrealizable_after_reset ? std::string{}
+							: encoding_too_large_message(r.report());
+						return r.with_error(restart->unrealizable_after_reset
+							? code::unsat : last_error_code(r.report())
+								.value_or(code::solver_error),
+							"cannot restart the revised output groups "
+							"together" + (too_large.empty() ? std::string{}
+								: ": " + too_large));
+					}
+				}
+				break;
+			}
+			part = std::move(restart);
+		}
+		if (!restart) {
+			for (size_t j = 0; j < parts.size(); ++j)
+				if (parts[j] == group->parts[j]) parts[j]->reset();
+			group->parts = std::move(parts);
+		}
+	} else if (provider_) provider_->reset();
+	if (restart) {
+		if (encoding) {
+			// Synthesis gave an executable safety formula instead of a
+			// strategy. The file positions and revision count still belong
+			// to this run. Only the state used to execute it changes.
+			result<void> r;
+			r.append(std::move(restart->reset_report));
+			auto& [safety, solution, anchors] = *encoding;
+			// measured before and after its normalization, as
+			// make_interpreter measures the encoding it runs
+			const size_t states = solution ? solution->aut.num_states : 0;
+			if (solution && encoding_too_large<node>(safety, states,
+				"before the normalization the interpreter makes of it"))
+					return r.with_error(code::out_of_range, "the "
+						"revised specification cannot be executed after "
+						"reset: " + ::idni::tau_lang::
+							strategy_too_large_message());
+			TAU_TRY(tref normalized, normalizer<node>(safety));
+			if (solution && encoding_too_large<node>(normalized, states,
+				"in the normal form the interpreter runs"))
+					return r.with_error(code::out_of_range, "the "
+						"revised specification cannot be executed after "
+						"reset: " + ::idni::tau_lang::
+							strategy_too_large_message());
+			std::vector<std::pair<tref, report>> failures;
+			for (tref clause : expression_paths<node>(normalized)) {
+				bool rejected = false;
+				auto prepared = prepare_safety_clause(clause, ctx,
+					constants_, solution, anchors, rejected);
+				if (rejected) {
+					failures.emplace_back(clause, std::move(prepared).report());
+					continue;
+				}
+				TAU_TRY(auto state, std::move(prepared));
+				for (auto& [candidate, rep] : failures)
+					append_rejected_candidate(r, "the safety clause has no "
+						"executable continuation", TAU_TO_STR(candidate),
+						std::move(rep));
+				clear_snapshot();
+				ubt_ctn = std::move(state.ubt_ctn);
+				far_runs_ = std::move(state.far_runs_);
+				original_spec = std::move(state.original_spec);
+				output_partition = std::move(state.output_partition);
+				memory = std::move(state.memory);
+				cached_solution = std::move(state.cached_solution);
+				cached_solution_stale_ = false;
+				since_aux_anchor_ = std::move(state.since_aux_anchor_);
+				provider_ = std::make_shared<solve_step_provider<node>>();
+				compute_lookback_and_initial();
+				return r.with_value();
+			}
+			for (auto& failure : failures) r.append(std::move(failure.second));
+			demote_errors_with_code(r.report(), code::unsat);
+			return r.with_error(last_error_code(r.report())
+				.value_or(code::solver_error), "the safety formula of the "
+				"revised specification cannot be executed after reset");
+		}
+		// the strategy plays the run: no part runs on its walk
+		far_runs_.clear();
+		if (!restart->unsolved_after_reset) {
+			cached_solution.reset();
+			if (restart->strategy->view)
+				cached_solution = *restart->strategy->view;
+		}
+		provider_ = std::move(restart);
+	}
+	clear_snapshot();
+	// A new strategy can require a different lookback.
 	compute_lookback_and_initial();
-	if (provider_) provider_->reset();
 	// LA-N3: make_interpreter pre-populated `memory` with the inner-S
 	// auxiliary anchors; a reset() that only cleared `memory` lost them.
 	return seed_since_aux_bits();
@@ -8092,7 +12393,7 @@ result<void> interpreter<node>::seed_aux_lookback_bits(
 	// nodes: a freshly parsed `name[t-1]` template can differ structurally
 	// from the encoded formula's node (inference context), and then the
 	// memory keys derived from it never substitute -- the solver
-	// re-chooses the state bits freely at the first step and the one-hot
+	// re-chooses the state bits freely at the first step and the state
 	// system goes unsat a step later (seen on the qlt F execution,
 	// Release). Harvest the lookback occurrences from ubt_ctn instead.
 	std::map<std::string, tref> lookback_occ;
@@ -8114,16 +12415,17 @@ result<void> interpreter<node>::seed_aux_lookback_bits(
 		auto it = lookback_occ.find(name);
 		if (it == lookback_occ.end()) {
 			// A bit with no shift-(-1) occurrence in the
-			// executable spec cannot be seeded — its t = -1 value
-			// will be the interpreter's default rather than the
-			// strategy's initial state. Today the Mealy encoding
-			// mentions every bit at shift -1, so this arm firing
-			// means that encoding changed; say so instead of
-			// silently skipping.
-			r.warning("no lookback occurrence of state bit in the "
-				"executable spec; its initial value stays at "
-				"the interpreter default", {{label::name, name}});
-			continue;
+			// executable spec cannot be seeded: its t = -1 value
+			// would be the interpreter's default, not the
+			// strategy's initial state, and the run would start
+			// in another state. The Mealy encoding mentions every
+			// bit at shift -1, so this is a broken contract.
+			return r.with_error(code::internal_error,
+				"no lookback occurrence of a state bit in the "
+				"executable spec, though the Mealy encoding "
+				"mentions every state bit at shift -1; the "
+				"initial state of the strategy cannot be seeded",
+				{{label::name, name}});
 		}
 		// transform_io_var(name[t-1], formula_time_point)
 		// → name[t = formula_time_point - 1]  (= name[t=0])
@@ -8165,9 +12467,9 @@ result<size_t> interpreter<node>::current_state() const {
 		if (auto q = provider_->strategy_state())
 			return r.with_assert_check_value(*q);
 	// If the spec needed Mealy synthesis (general LTL with future operators),
-	// the strategy state is encoded in auxiliary one-hot bits
-	// `o__ltl_ms<i>__` per `encode_mealy_as_safety`. Find the unique i with
-	// value 1 at the most-recently committed time step.
+	// the strategy state is encoded in auxiliary bits `o__ltl_ms<i>__` that
+	// hold it in binary, per `encode_mealy_as_safety`: decode them at the
+	// most-recently committed time step.
 	if (!cached_solution.has_value()
 		|| cached_solution->aut.num_states <= 1) {
 		// Pure-safety / pure-past-LTL / single-state strategy: no Mealy
@@ -8179,19 +12481,20 @@ result<size_t> interpreter<node>::current_state() const {
 
 	const size_t k = cached_solution->aut.num_states;
 	// At t=0 (no step yet committed), the encoding leaves the initial
-	// state unpinned — at_least + at_most force some ms[i]=1 but none is
+	// state unpinned — any valid code satisfies it, and none is
 	// distinguished. Report the HOA-declared initial_state in this case.
-	if (time_point == 0)
+	// So too before the first step of a machine a revision started: the
+	// state bits before it belong to no step of this machine.
+	if (time_point == 0 || (int_t)time_point <= strategy_start_)
 		return r.with_assert_check_value(cached_solution->aut.initial_state);
 
-	// Find the auxiliary bit set to 1 at the most-recently committed step.
-	// `memory` holds the full history; we look up time_point - 1 because
-	// time_point has already advanced past the last commit.
+	// Read the bits at the most-recently committed step. `memory` holds
+	// the full history; we look up time_point - 1 because time_point has
+	// already advanced past the last commit.
 	//
-	// `build_state_bit_eq<node>(sv[i], 0, true)` in encode_mealy_as_safety
-	// builds `o__ltl_ms<i>__[t] = 1` in the carrier type. The committed value
-	// in `memory[o__ltl_ms<i>__[t]]` is therefore that type's one for an
-	// active state and its zero for an inactive one.
+	// `mealy_state_literal` in encode_mealy_as_safety reads bit i as 1
+	// when `o__ltl_ms<i>__[t]` is the carrier type's one and as 0 for any
+	// other value, so the committed value is read the same way here.
 	//
 	// The bit is read semantically, not by formatting it: a value written as
 	// `bf_t` of the carrier type is the one, and a value written as a
@@ -8199,32 +12502,45 @@ result<size_t> interpreter<node>::current_state() const {
 	// against "1" only worked while the carrier's one happened to print that
 	// way, which stops being true as soon as the carrier's width changes.
 	const int_t lookup_t = time_point - 1;
-	for (size_t i = 0; i < k; ++i) {
-		const std::string aux_name =
-			"o__ltl_ms" + std::to_string(i) + "__";
-		for (const auto& [var, val] : memory) {
-			tref trimmed = tau::trim(var);
-			if (get_var_name<node>(trimmed) != aux_name) continue;
-			// IN-N12: not every memory entry matching the aux-name
-			// pattern is a position-carrying io_var --
-			// get_io_time_point indexes [1][0] unguarded and
-			// aborts on any other shape, so verify it first.
-			tref ivn = io_var_node<node>(trimmed);
-			if (!ivn || tau::get(ivn).children_size() < 2
-				|| !tau::get(ivn)[1].has_child()) continue;
-			if (get_io_time_point<node>(trimmed) != lookup_t) continue;
-			const auto& v = tau::get(tau::trim(val));
-			if (v.is(tau::bf_t)) return r.with_assert_check_value(i);
-			if (v.is_ba_constant()) {
-				TAU_TRY(bool one, node::ba::is_one(v.get_ba_constant()));
-				if (one) return r.with_assert_check_value(i);
-			}
+	const std::vector<std::string> bits =
+		::idni::tau_lang::mealy_state_bits(k);
+	std::vector<std::optional<bool>> value(bits.size());
+	for (const auto& [var, val] : memory) {
+		tref trimmed = tau::trim(var);
+		const std::string& name = get_var_name<node>(trimmed);
+		auto it = std::ranges::find(bits, name);
+		if (it == bits.end()) continue;
+		// IN-N12: not every memory entry matching the aux-name
+		// pattern is a position-carrying io_var -- get_io_time_point
+		// indexes [1][0] unguarded and aborts on any other shape, so
+		// verify it first.
+		tref ivn = io_var_node<node>(trimmed);
+		if (!ivn || tau::get(ivn).children_size() < 2
+			|| !tau::get(ivn)[1].has_child()) continue;
+		if (get_io_time_point<node>(trimmed) != lookup_t) continue;
+		const auto& v = tau::get(tau::trim(val));
+		bool one = v.is(tau::bf_t);
+		if (!one && v.is_ba_constant()) {
+			TAU_TRY(one, node::ba::is_one(v.get_ba_constant()));
 		}
+		value[static_cast<size_t>(it - bits.begin())] = one;
 	}
-	// No aux bit set — fall back to HOA initial state (shouldn't happen
-	// once t >= 1, but defensive against memory not yet populated for
-	// auxiliary variables on certain code paths).
-	return r.with_assert_check_value(cached_solution->aut.initial_state);
+	// A bit with no value at that step is a broken contract: every step
+	// at t >= 1 commits all the state bits, and reading the HOA initial
+	// state instead would report a state the run is not in.
+	size_t state = 0;
+	for (size_t i = 0; i < bits.size(); ++i) {
+		if (!value[i]) return r.with_error(code::internal_error,
+			"the state bit " + bits[i] + " of the strategy has no "
+			"value at time point " + std::to_string(lookup_t)
+			+ ", though every committed step holds all state bits");
+		if (*value[i]) state |= size_t{1} << i;
+	}
+	// mealy_valid_state forbids a code of no state at every step
+	if (state >= k) return r.with_error(code::internal_error,
+		"the state bits of the strategy name no state: code "
+		+ std::to_string(state) + " of " + std::to_string(k) + " states");
+	return r.with_assert_check_value(state);
 }
 
 // ── admissible_outputs ────────────────────────────────────────────────────────
@@ -8233,6 +12549,18 @@ result<size_t> interpreter<node>::current_state() const {
 template <NodeType node>
 result<std::vector<assignment<node>>>
 interpreter<node>::admissible_outputs(size_t max_results)
+{
+	// a give-up on a registered part's formula is redone on the
+	// step-by-step executables (far_attempt_)
+	return far_attempt_<result<std::vector<assignment<node>>>>(
+		[&](bool* demote) {
+			return admissible_outputs_attempt_(max_results, demote); });
+}
+
+template <NodeType node>
+result<std::vector<assignment<node>>>
+interpreter<node>::admissible_outputs_attempt_(size_t max_results,
+	bool* demote)
 {
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<std::vector<assignment<node>>> r;
@@ -8246,10 +12574,25 @@ interpreter<node>::admissible_outputs(size_t max_results)
 
 	// Lazy initialisation: ensure step_spec is populated for time_point.
 	// Mirrors what step() does at the top of its body.
-	if (!r.merge_take(calculate_initial_spec()).value_or(false))
-		return r.with_assert_check_error(code::internal_error,
-			"Failed to calculate initial spec");
-	if (step_spec.empty()) return r.with_assert_check_value(results);
+	TAU_TRY(const bool initial_ok, calculate_initial_spec());
+	if (!initial_ok) return r.with_assert_check_error(code::internal_error,
+		"Failed to calculate initial spec");
+	if (step_spec.empty()) {
+		// A data game or table run keeps its constraints in its provider,
+		// so step_spec is empty by construction. An empty answer would
+		// claim no output is admissible; asking the provider for a step
+		// here would advance the strategy's state.
+		if (provider_ && !std::dynamic_pointer_cast<
+			solve_step_provider<node>>(provider_))
+		{
+			return r.with_error(code::unsupported_operation,
+				"the admissible outputs of a run played by a data "
+				"game or a table are the strategy's choice at each "
+				"step and cannot be listed; use step to get the "
+				"strategy's output");
+		}
+		return r.with_assert_check_value(results);
+	}
 
 	// Build the working spec form from step_spec, also substituting memory
 	// (mirrors step()'s line 515-520 update_to_time_point + replace).
@@ -8267,7 +12610,14 @@ interpreter<node>::admissible_outputs(size_t max_results)
 			auto pick_r = first_solvable_alternative(i);
 			if (pick_r.has_value() && pick_r.value())
 				part = part_alts[*pick_r.value()];
-			else {
+			// a probe that gave up decides no alternative: the
+			// disjunction would admit outputs step() may not emit
+			else if (!pick_r.has_value()
+				&& !report_refutes(pick_r.report()))
+			{
+				r.merge(std::move(pick_r));
+				return r;
+			} else {
 				// The disjunction fallback below is this
 				// call's accepted answer for an unsolvable
 				// part (IN-M2), so the probe's report rides
@@ -8287,6 +12637,10 @@ interpreter<node>::admissible_outputs(size_t max_results)
 			tref normed = normalized.value();
 			r.merge(std::move(normalized));
 			updated = normed;
+		} else if (demote && !far_runs_.empty()) {
+			*demote = true;
+			return r.with_error(code::solver_error, "a far part gave up "
+				"on its window-sized step formula");
 		} else probe_diag.emplace_back(updated,
 			std::move(normalized).report());
 		current_form = tau::build_wff_and(current_form, updated);
@@ -8635,6 +12989,13 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 		return n == u;
 	};
 	auto sc = r.open("solution_with_max_update");
+	// The paths of spec are not ranked among themselves: each one's own
+	// maximal update is as good as another's (solve_step_outputs_as_given
+	// reads paths alike). A path whose maximal update could not be decided
+	// does not stop the search for another path's. The fallback below
+	// gives an update that need not be maximal, so it runs only when no
+	// path gave up.
+	std::vector<std::pair<tref, report>> gave_up;
 	for (tref path : expression_paths<node>(spec)) {
 		// Find update stream in clause
 		tref update = tau::get(path).find_top(is_u_stream);
@@ -8661,11 +13022,15 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 		// Here we know that f is wide
 		tref max_u = build_bf_neg<node>(f1);
 		tref max_u_spec = rewriter::replace<node>(path, u, max_u);
-		// A failed solve on this path is not terminal -- another path of
+		// A path with no solution is not terminal -- another path of
 		// spec may still admit a maximal update, so its report rides
 		// along demoted; only the final fallback below is terminal.
 		auto sol_r = solve<node>(max_u_spec, options);
 		if (!sol_r.has_value()) {
+			if (!report_refutes(sol_r.report())) {
+				gave_up.emplace_back(path, std::move(sol_r).report());
+				continue;
+			}
 			append_rejected_candidate(r, "the path admits no maximal update",
 				TAU_TO_STR(path), std::move(sol_r).report());
 			continue;
@@ -8678,7 +13043,23 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 			replace_free_vars_by<node>(max_u,
 			tau::_0_trimmed(find_ba_type<node>(max_u)))));
 		sol.emplace(u, max_u);
+		for (auto& [candidate, rep] : gave_up)
+			append_rejected_candidate(r, "whether the path admits a "
+				"maximal update could not be decided",
+				TAU_TO_STR(candidate), std::move(rep));
 		return r.with_assert_check_value(std::move(sol));
+	}
+	if (!gave_up.empty()) {
+		// The refutations of the paths are demoted as each one joins r,
+		// not in r afterwards: sc is open, and rebuilding r would drop it.
+		for (auto& [candidate, rep] : gave_up)
+			append_gave_up_candidate(r, "whether the path admits a "
+				"maximal update could not be decided",
+				TAU_TO_STR(candidate), std::move(rep));
+		const code failed = last_error_code(r.report())
+			.value_or(code::solver_error);
+		return r.with_error(failed, "whether the step formula admits a "
+			"maximal update could not be decided");
 	}
 	// In case there is no maximal solution for u on any path of spec
 	TAU_TRY_OR(r, solve<node>(spec, options),
@@ -8718,6 +13099,10 @@ bool interpreter<node>::is_written_output(tref key) const {
 /** @internal @copydoc interpreter::appear_within_lookback @endinternal */
 template <NodeType node>
 result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
+	// read with the run's values as the step reads them (as in
+	// calculate_initial_spec): the step formula below is the one it solves
+	run_values_scope run_values;
+	run_update_scope run_update_reading;
 	result<trefs> r;
 	trefs appeared;
 	// step_spec is read below for t == time_point; keep it current here too,
@@ -8785,16 +13170,27 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 				if (fixed_inputs_.contains({get_var_name<node>(v),
 					get_io_time_point<node>(tau::trim(v))}))
 					appeared.emplace_back(v);
+			// A stream a quoted update reads before its own step is read
+			// at every step: the update takes it from the run's history.
+			for (tref v : vars)
+				if (quoted_inputs_.contains(get_var_name<node>(v))
+					&& std::ranges::none_of(appeared, [&](tref n) {
+						return tau::get(n) == tau::get(v); }))
+							appeared.emplace_back(v);
 			for (const trefs& part_alts : step_spec)
 				for (tref spec_part : part_alts)
 					if (!r.merge_take(check(spec_part, t,
 							part_alts.size() == 1))
 							.value_or(false)) return r;
 		} else {
-			for (const htrefs& part : ubt_ctn)
+			for (const htrefs& part : ubt_ctn) {
+				// A registered part names no input (build_far_run):
+				// check would return at its first test.
+				if (far_of_(part)) continue;
 				for (const auto& h : part)
 					if (!r.merge_take(check(h->get(), t, false))
 							.value_or(false)) return r;
+			}
 		}
 		// Table mode leaves ubt_ctn empty and seeds live_probe_atoms
 		// instead, so probe it at every t.
@@ -8832,9 +13228,14 @@ tref interpreter<node>::unsqueeze_always(tref cnf_expression) {
 	tref aw_body = nullptr;
 	for (tref b : aw_clauses)
 		aw_body = aw_body ? tau::build_wff_and(aw_body, b) : b;
-	return tau::build_wff_and(
+	// A spec joined from specs that share clauses (an `&` of two, a
+	// revision conjoining an update with the clauses it keeps) holds
+	// them several times; one always body holds each of them once, as
+	// the decisions of the spec (the zero test of a `this` constant
+	// among them) expand its clauses into paths.
+	return drop_repeated_conjuncts<node>(tau::build_wff_and(
 		tau::build_wff_always(aw_body ? aw_body : tau::_T()),
-		tau::build_wff_and(clauses));
+		tau::build_wff_and(clauses)));
 }
 
 /** @internal @copydoc unpack_tau_constant @endinternal */
@@ -8851,39 +13252,152 @@ tref unpack_tau_constant(tref constant) {
 	return main;
 }
 
-// The warnings of warn_implicit_always for an update that a run reads from
-// the update stream u, as lines: the value of u reaches update() normalized
-// into an always, so the rules of type tau that the inputs of the step carry
-// are read as written. A driver calls it only for a step whose u fires (a
-// rule on an input that is no update is a value) and logs the lines after
-// the update, on the channel of the other diagnostics of an update
-// (warn_if_update_dropped), which every driver of a run shows.
+// The streams and steps of type tau whose values the value of the update
+// stream u at step @p at can come from under @p fm: (u, at), then those an
+// atomic formula of @p fm reads beside one of them, at the step its time t
+// gives each, and so on. A read t-k of an atom at the step s of a stream
+// gives t = s + k, and so the step t - j of each read t-j beside it; a
+// fixed read gives its own step. u can read an older step than the one it
+// fires at, as in u[t] = i1[t-1], also through an output, as in o2[t] =
+// i1[t] && u[t] = o2[t-1]: the step's own values are not what u read. Only
+// the steps 0 to @p at are kept: no step after it was played. A forward
+// read is rewritten into lookbacks before a run (shift_forward_references).
 template <NodeType node>
-std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i) {
+static std::set<std::pair<std::string, int_t>> update_carrying_reads(
+	tref fm, int_t at)
+{
 	using tau = tree<node>;
-	std::vector<std::string> lines;
-	if (implicit_always_quiet_depth) return lines;
-	std::vector<std::pair<std::string, std::string>> warnings;
+	using point = std::pair<std::string, int_t>;
+	std::set<point> reached{ { "u", at } };
+	if (!fm || at < 0) return reached;
+	const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
+	// a read of an atom: its stream, and its fixed step or its lookback
+	struct read { std::string name; bool fixed; int_t k; };
+	std::vector<std::vector<read>> atoms;
+	for (tref a : tau::get(fm).select_top(is_atomic_fm<node>)) {
+		std::vector<read> reads;
+		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>)) {
+			if (tau::get(v).get_ba_type() != tau_id) continue;
+			const bool fixed = is_io_initial<node>(v);
+			reads.push_back({ get_var_name<node>(v), fixed, fixed
+				? get_io_time_point<node>(v)
+				: get_io_var_shift<node>(v) });
+		}
+		if (reads.size() > 1) atoms.push_back(std::move(reads));
+	}
+	std::vector<point> todo{ { "u", at } };
+	auto reach = [&](const std::string& name, int_t step) {
+		if (step < 0 || step > at) return;
+		if (reached.emplace(name, step).second)
+			todo.emplace_back(name, step);
+	};
+	while (!todo.empty()) {
+		const point p = todo.back();
+		todo.pop_back();
+		for (const auto& reads : atoms)
+			for (const auto& r : reads) {
+				if (r.name != p.first || (r.fixed && r.k != p.second))
+					continue;
+				for (const auto& o : reads)
+					if (o.fixed) reach(o.name, o.k);
+					else if (!r.fixed) reach(o.name, p.second + r.k - o.k);
+					// a fixed read beside a relative one meets it at
+					// every step
+					else for (int_t s = 0; s <= at; ++s) reach(o.name, s);
+			}
+	}
+	return reached;
+}
+
+// The rules of type tau, as written, of the input values the update stream
+// u read at the step the run just took (time_point - 1) under @p spec, the
+// specification the step ran (update_carrying_reads): those of the steps
+// and streams whose values flow into it there, and no other. A rule on
+// another input, or on the same input at a step u did not read, is a value.
+// The memory keeps only what the next step reads (prune_memory), so a step
+// it no longer holds is read from the run's history; one the run no longer
+// keeps either (revision_history_steps) is not read.
+template <NodeType node>
+static trefs update_source_rules(interpreter<node>& i, tref spec) {
+	using tau = tree<node>;
+	const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
+	const auto reads = update_carrying_reads<node>(spec, i.time_point - 1);
+	std::set<std::pair<std::string, int_t>> found;
+	trefs rules;
 	for (const auto& [var, val] : i.memory) {
 		if (!tau::get(var).is(tau::bf)) continue;
 		tref v = tau::trim(var);
 		const tau& tv = tau::get(v);
 		if (!tv.is(tau::variable) || !tv.child_is(tau::io_var)
 			|| !tv[0].is_input_variable()) continue;
-		if (!is_io_initial<node>(v) || get_io_time_point<node>(v)
-			!= i.time_point - 1) continue;
-		if (i.ctx.type_of(var)
-			!= get_ba_type_id<node>(tau_type<node>())) continue;
+		if (!is_io_initial<node>(v) || i.ctx.type_of(var) != tau_id)
+			continue;
+		const auto name = get_var_name<node>(v);
+		const int_t at = get_io_time_point<node>(v);
+		if (name == "this" || !reads.contains({ name, at })) continue;
+		found.emplace(name, at);
 		if (tref rule = unpack_tau_constant<node>(val))
-			if (auto w = implicit_always_warning<node>(rule))
-				warnings.push_back(std::move(*w));
+			rules.push_back(rule);
 	}
+	for (const auto& [name, at] : reads) {
+		if (name == "this" || found.contains({ name, at })) continue;
+		if (tref val = i.history_.value(name, tau_id, true, at))
+			if (tref rule = unpack_tau_constant<node>(val))
+				rules.push_back(rule);
+	}
+	return rules;
+}
+
+// The warnings of warn_implicit_always for an update that a run reads from
+// the update stream u, as lines: the value of u reaches update() normalized
+// into an always, so the rules of type tau that the inputs u read carry are
+// read as written. A driver calls it only for a step whose u fires, and only
+// the input values u read under @p spec, the specification the step ran,
+// are read (update_source_rules): a rule on another input, or at another
+// step, is a value. The driver logs the lines after the update, on the
+// channel of the other diagnostics of an update (warn_if_update_dropped),
+// which every driver of a run shows.
+template <NodeType node>
+std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i,
+	tref spec)
+{
+	std::vector<std::string> lines;
+	if (implicit_always_quiet_depth) return lines;
+	std::vector<std::pair<std::string, std::string>> warnings;
+	for (tref rule : update_source_rules<node>(i, spec))
+		if (auto w = implicit_always_warning<node>(rule))
+			warnings.push_back(std::move(*w));
 	// in the order of their text, whatever the order of the memory
 	std::sort(warnings.begin(), warnings.end(),
 		[](const auto& a, const auto& b) { return a.second < b.second; });
 	for (const auto& [msg, value] : warnings)
 		lines.push_back(msg + " (value=" + value + ")");
 	return lines;
+}
+
+// The refusal of an update that a run reads from the update stream u when a
+// rule it came from reads a time t outside every temporal operator: a
+// revision is a specification, no implicit always is read into one, and
+// api::update refuses such a revision with this error (check_spec_time). The
+// value of u reaches update() normalized into an always, so the rules of type
+// tau that the inputs u read carry are checked as written, as
+// implicit_always_update_warnings reads them. Only the input values u read
+// under @p spec, the specification the step ran, are checked
+// (update_source_rules): a rule on another input of the step, or on the same
+// input at a step u did not read, is a value, and refuses nothing. Of
+// several refusals, the first in the order of the rules' text, whatever the
+// order of the memory. Holds true when nothing is refused.
+template <NodeType node>
+result<bool> update_time_refusal(interpreter<node>& i, tref spec) {
+	std::map<std::string, tref> refused;
+	for (tref rule : update_source_rules<node>(i, spec))
+		if (check_spec_time<node>(rule).has_error())
+			refused.emplace(TAU_TO_STR(rule), rule);
+	if (refused.empty()) {
+		result<bool> r;
+		return r.with_value(true);
+	}
+	return check_spec_time<node>(refused.begin()->second);
 }
 
 // B5 diagnostic: a rule arriving on a tau-typed input stream while the
@@ -8912,8 +13426,8 @@ void warn_if_update_dropped(interpreter<node>& i,
 			<< truncate_for_message(TAU_TO_STR(written)) << "; it is false "
 			"at the values the run has chosen for its uninterpreted "
 			"constants; no update was performed\n";
-		return;
 	}
+	std::set<std::string> rule_inputs;
 	for (const auto& [var, val] : i.memory) {
 		if (!tau::get(var).is(tau::bf)) continue;
 		tref v = tau::trim(var);
@@ -8926,17 +13440,19 @@ void warn_if_update_dropped(interpreter<node>& i,
 			!= get_ba_type_id<node>(tau_type<node>())) continue;
 		// The interpreter itself writes the running specification
 		// into `this` at every step (step()): no rule was given there.
-		if (get_var_name<node>(v) == "this") continue;
+		const auto& name = get_var_name<node>(v);
+		if (name == "this") continue;
 		tref rule = unpack_tau_constant<node>(val);
 		if (!rule || tau::get(rule).equals_F()) continue;
 		// A rule constrains streams; a plain value does not.
 		if (!tau::get(rule).find_top(is_child<node, tau::io_var>))
 			continue;
-		LOG_WARNING << "An update rule was provided on input stream "
-			<< get_var_name<node>(v) << " but the update stream u "
-			"solved to 0; the rule was not applied\n";
-		return;
+		rule_inputs.insert(name);
 	}
+	for (const auto& name : rule_inputs)
+		LOG_WARNING << "An update rule was provided on input stream "
+			<< name << " but the update stream u "
+			"solved to 0; the rule was not applied\n";
 }
 
 /** @internal @copydoc has_free_vars @endinternal */
@@ -8978,18 +13494,68 @@ std::vector<std::string> spec_free_variables(tref spec) {
 	return spec_free_variable_names<node>(spec, defs);
 }
 
+/** @internal @copydoc stream_before_start_message @endinternal */
+template <NodeType node>
+std::string stream_before_start_message(tref fm) {
+	using tau = tree<node>;
+	if (!fm) return {};
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0)
+			return "the stream position " + tau::get(v).to_str()
+				+ " is before step 0, which no run plays";
+	return {};
+}
+
 /** @internal @copydoc run @endinternal */
 template <NodeType node>
 result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	const size_t steps)
 {
+	using tau = tree<node>;
 	result<interpreter<node>> r;
 	LOG_TRACE << "run/form: " << LOG_FM(form);
 	LOG_TRACE << "run/steps: " << steps;
+	// The refusals of the REPL's run, in its order, on the formula as the
+	// caller gave it: a time t outside every temporal operator is too open
+	// (no implicit always is read into it), then a free variable, then a
+	// stream named with a prefix Tau keeps for its own streams. The time
+	// check reads the registered definitions a call reaches, so it comes
+	// before they are applied and cleared below. A term of type tau or a
+	// set of programs is checked by neither, as api::run_accepts takes it.
+	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(form));
 	// a specification has no free variable (the definitions are cleared)
 	if (auto names = spec_free_variable_names<node>(form); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
+	if (tref written = run_input_of<node>(form)) {
+		TAU_TRY([[maybe_unused]] bool named,
+			reserved_stream_refusal<node>(written));
+	}
+
+	// The preparation the REPL's run does before it builds a program, so
+	// that the same specification is run, or refused, the same way.
+	if (const std::string why = stream_before_start_message<node>(form);
+		!why.empty())
+			return r.with_error(code::invalid_argument, why);
+	// A run follows infinite traces: a formula read under finite semantics
+	// gets the infinite reading of its reads here, as the REPL's run does.
+	if (!ltl_finite_routing()) {
+		TAU_TRY(form, shift_forward_references<node>(form));
+	}
+	// The REPL's run adds the definitions of its session to the
+	// specification (add_session_defs); the ones registered through the
+	// API are the same thing here. The ones the formula calls are applied
+	// before the clear below drops them, or the call would stay in the
+	// program as a reference no clause can execute.
+	if (const auto registered = definitions<node>::instance().get_sym_defs();
+		!registered.empty()
+		&& (tau::get(form).is(tau::wff) || tau::get(form).is(tau::bf))
+		&& tau::get(form).find_top(is<node, tau::ref>))
+	{
+		TAU_TRY_OR(form, nso_rr_apply<node>(rr<node>(registered,
+				tau::geth(form))),
+			code::internal_error, "Failed to apply definitions");
+	}
 
 	// Clear global definitions to avoid type-registry contamination from
 	// previous runs (e.g. sequential test cases sharing the singleton).
@@ -9105,19 +13671,52 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 				{
 					LOG_DEBUG << "Output u carries a spec update: "
 						<< LOG_FM(update);
-					auto written =
-						implicit_always_update_warnings(intrprtr);
-					auto updated = limited_step<node>([&] {
-						return intrprtr.update(update);
+					// An update with a time t outside every
+					// temporal operator is too open, as in
+					// api::update: it is not performed, and,
+					// as in api::step, the refusal is a
+					// warning of the step and the run goes on.
+					// Any other error stops the loop.
+					auto refused = limited_step<node>([&] {
+						return update_time_refusal<node>(
+							intrprtr,
+							intrprtr.current_spec_fm());
 					});
-					for (const auto& w : written) LOG_WARNING << w;
-					// A broken invariant, not an ordinary
-					// rejection, must stop the loop.
-					if (updated.report().has_error()) {
-						r.merge(std::move(updated));
-						return r;
+					if (refused.has_error()) {
+						demote_errors_with_code(
+							refused.report(),
+							code::invalid_argument);
+						if (refused.report().has_error()) {
+							r.merge(std::move(refused));
+							return r;
+						}
+						hand_over(std::move(refused).report());
+					} else {
+						auto written =
+							implicit_always_update_warnings(
+								intrprtr,
+								intrprtr.current_spec_fm());
+						auto updated = limited_step<node>([&] {
+							return intrprtr.update(update);
+						});
+						for (const auto& w : written)
+							LOG_WARNING << w;
+						// An update that gives a stream of
+						// the run another type is declined
+						// with a warning, as in api::step,
+						// and the run goes on. Any other
+						// error is a broken invariant, not
+						// an ordinary rejection, and must
+						// stop the loop.
+						demote_errors_with_code(
+							updated.report(),
+							code::type_error);
+						if (updated.report().has_error()) {
+							r.merge(std::move(updated));
+							return r;
+						}
+						hand_over(std::move(updated).report());
 					}
-					hand_over(std::move(updated).report());
 				}
 			}
 		}
@@ -9155,11 +13754,17 @@ result<typename interpreter<node>::candidate_streams>
 			return s;
 		if (auto b = s.merge_take(build_outputs(out_ids, outputs,
 			output_stream_sources, cs.outputs, cs.output_sources,
-			&in_ids)); !b) return s;
+			&cs.input_sources)); !b) return s;
 		return s.with_value(true);
 	}();
 	std::swap(ctx, cs.ctx);
-	if (!r.merge_take(std::move(opened))) return r;
+	if (!r.merge_take(std::move(opened))) {
+		const code failed = last_error_code(r.report())
+			.value_or(code::io_error);
+		return r.with_error(failed, "the streams of the updated "
+			"specification could not be opened; the update cannot be "
+			"performed");
+	}
 	return r.with_value(std::move(cs));
 }
 
@@ -9192,6 +13797,17 @@ result<bool> interpreter<node>::collect_input_streams(tref dnf,
 		return io_var_direction<node>(tn.child(0)) == 1;
 	};
 	trefs in_vars = tau::get(dnf).select_all(is_in_var);
+	// An update the specification assigns to u reads these inputs when it
+	// is applied, so they are opened and recorded like the inputs of the
+	// specification (their quote types them).
+	{
+		std::vector<std::pair<tref, int_t>> quoted;
+		quoted_update_input_reads<node>(dnf, quoted);
+		// only a read before the update's own step needs the stream now;
+		// a later fixed step is a read of the updated specification
+		for (const auto& [v, pos] : quoted)
+			if (pos < 0) in_vars.push_back(v);
+	}
 	for (tref var_node : in_vars) {
 		size_t type_id = tau::get(var_node).get_ba_type();
 		if (type_id == 0)

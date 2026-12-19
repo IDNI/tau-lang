@@ -122,7 +122,7 @@ function(rt_parse prefix rc out err line)
 		set(_is FALSE)
 		# unrealizable_core prints its core as a line of its own
 		if(_ln MATCHES "^[^\t%\[ ]" AND NOT _ln MATCHES
-				"^(unrealizable core:|no counter-strategy|Quit)")
+				"^(unrealizable core:|no counter-strategy|environment counter-strategy|any inputs|Quit)")
 			set(_bare "${_ln}")
 		endif()
 		if(_ln MATCHES "^%[0-9]+(/%[-0-9]*)?: (.*)$")
@@ -155,7 +155,7 @@ function(rt_parse prefix rc out err line)
 				set(_next "")
 			endif()
 			if(NOT _next STREQUAL "" AND NOT _next MATCHES
-					"^(%|unrealizable core:|\\[|no counter-strategy|Quit)")
+					"^(%|unrealizable core:|\\[|no counter-strategy|environment counter-strategy|Quit)")
 				set(_ok FALSE)
 				set(_why "${_why} continuation `${_next}`")
 			endif()

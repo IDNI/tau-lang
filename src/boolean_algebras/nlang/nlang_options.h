@@ -42,37 +42,38 @@ struct nlang_secret_codec {
 	}
 };
 
-/// The options of nlang, all of the LLM oracle. Each name carries the type
+/// The options of nlang, all of the LLM oracle. nlang is defunct, which the
+/// text of each option says. Each name carries the type
 /// prefix, so the command line, the REPL and the environment use one name.
 /// An empty text is "not given": @ref llm_config_from_env resolves it.
 inline const option_set nlang_option_set{ {
 	{ "nlang-http-timeout", "nlang", std::size_t{ nlang_http_timeout_sec },
-		"cap each LLM oracle HTTP request at this many seconds "
+		"defunct: cap each LLM oracle HTTP request at this many seconds "
 		"(0 = no cap, the default)" },
 	{ "nlang-cache-max", "nlang", std::size_t{ nlang_cache_max_entries },
-		"cap each LLM oracle answer cache at this many entries; a full "
+		"defunct: cap each LLM oracle answer cache at this many entries; a full "
 		"cache is emptied (0 = no cap)" },
 	{ "nlang-max-tokens", "nlang", std::size_t{ llm_default_max_tokens },
-		"cap each LLM oracle reply at this many tokens, anthropic only "
+		"defunct: cap each LLM oracle reply at this many tokens, anthropic only "
 		"(0 = the default)" },
 	{ "nlang-fallback", "nlang", true,
-		"let the anthropic API answer from another model when the named "
+		"defunct: let the anthropic API answer from another model when the named "
 		"one declines" },
 	{ "nlang-provider", "nlang", std::string{},
-		"LLM oracle API, openai or anthropic (empty = detected from the "
+		"defunct: LLM oracle API, openai or anthropic (empty = detected from the "
 		"endpoint and the keys, else openai)" },
 	{ "nlang-endpoint", "nlang", std::string{},
-		"LLM oracle API base URL, https or http on this machine (empty = "
+		"defunct: LLM oracle API base URL, https or http on this machine (empty = "
 		"the provider's)" },
 	{ "nlang-model", "nlang", std::string{},
-		"LLM oracle model (empty = none for openai and claude-opus-5-5 "
+		"defunct: LLM oracle model (empty = none for openai and claude-opus-5-5 "
 		"for anthropic)" },
 	{ "nlang-api-key", "nlang", std::string{},
-		"LLM oracle API key, read back as set or unset (empty = "
+		"defunct: LLM oracle API key, read back as set or unset (empty = "
 		"OPENAI_API_KEY or ANTHROPIC_API_KEY by provider, for the "
 		"provider's own endpoint only)" },
 	{ "nlang-effort", "nlang", std::string{},
-		"anthropic effort: low, medium, high, xhigh or max (empty = low "
+		"defunct: anthropic effort: low, medium, high, xhigh or max (empty = low "
 		"for the default model)" },
 } };
 

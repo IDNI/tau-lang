@@ -13,7 +13,6 @@ include(add_repl_test)
 # on that algebra being in the pack.
 set(TAU_ENV_LIMIT_ROWS
 	"spec_size_warn|TAU_SPEC_SIZE_WARN|99|spec-size-warn|99|spec-size-warn|98"
-	"max_revision_alts|TAU_MAX_REVISION_ALTS|5|max-revision-alts|5|max-revision-alts|6"
 	"block_max_splits|TAU_BLOCK_MAX_SPLITS|7|block-max-splits|7|block-max-splits|9"
 	"block_max_rounds|TAU_BLOCK_MAX_ROUNDS|7|block-max-rounds|7|block-max-rounds|9"
 	"ba_decision_pins|TAU_BA_DECISION_PINS|7|ba-decision-pins|7|ba-decision-pins|9"
@@ -25,7 +24,6 @@ set(TAU_ENV_LIMIT_ROWS
 	"max_enum_steps|TAU_MAX_ENUM_STEPS|7|max-enum-steps|7|max-enum-steps|9"
 	"max_probe_steps|TAU_MAX_PROBE_STEPS|7|max-probe-steps|7|max-probe-steps|9"
 	"max_rewrite_rounds|TAU_MAX_REWRITE_ROUNDS|7|max-rewrite-rounds|7|max-rewrite-rounds|9"
-	"max_constant_size|TAU_MAX_CONSTANT_SIZE|7|max-constant-size|7|max-constant-size|9"
 	"cache_bound|TAU_CACHE_BOUND|7|cache-bound|7|cache-bound|9"
 	"gc_min_size|TAU_GC_MIN_SIZE|7|gc-min-size|7|gc-min-size|9"
 	"gc_growth_factor|TAU_GC_GROWTH_FACTOR|2.5|gc-growth-factor|2.5|gc-growth-factor|3.5"
@@ -33,7 +31,6 @@ set(TAU_ENV_LIMIT_ROWS
 	"memory_limit|TAU_MEMORY_LIMIT|700|memory-limit|700|memory-limit|900"
 	"ltl_max_observations|TAU_LTL_MAX_OBSERVATIONS|7|ltl-max-observations|7|ltl-max-observations|9"
 	"ltl_propositions|TAU_LTL_PROPOSITIONS|atoms|ltl-propositions|atoms|ltl-propositions|subformulas"
-	"ltl_data_fixpoint_rounds|TAU_LTL_DATA_FIXPOINT_ROUNDS|7|ltl-data-fixpoint-rounds|7|ltl-data-fixpoint-rounds|9"
 	"ltl_self_check_steps|TAU_LTL_SELF_CHECK_STEPS|7|ltl-self-check-steps|7|ltl-self-check-steps|9"
 	"ltl_fixed_step_split_max_bits|TAU_LTL_FIXED_STEP_SPLIT_MAX_BITS|7|ltl-fixed-step-split-max-bits|7|ltl-fixed-step-split-max-bits|9"
 	"ltl_max_game_aps|TAU_LTL_MAX_GAME_APS|7|ltl-max-game-aps|7|ltl-max-game-aps|9"
@@ -108,14 +105,11 @@ add_repl_test(limit_env-zero_is_unlimited_for_a_cap
 	"get max-enum-steps" "max-enum-steps: *0"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_MAX_ENUM_STEPS=0)
 add_repl_test(limit_env-zero_keeps_the_bv_max_width
-	"get bv-max-width" "bv-max-width: *1024"
+	"get bv-max-width" "bv-max-width: *65535"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_BV_MAX_WIDTH=0)
-add_repl_test(limit_env-zero_observations_is_the_hard_bound
-	"get ltl-max-observations" "ltl-max-observations: *30"
+add_repl_test(limit_env-zero_observations_stays_zero
+	"get ltl-max-observations" "ltl-max-observations: *0"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_MAX_OBSERVATIONS=0)
-add_repl_test(limit_env-zero_data_fixpoint_rounds_is_the_hard_bound
-	"get ltl-data-fixpoint-rounds" "ltl-data-fixpoint-rounds: *4096"
-	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_DATA_FIXPOINT_ROUNDS=0)
 
 # A flag that is not given leaves the variable in force; a garbage flag is an
 # error rather than atoll's 0, which would mean unlimited.

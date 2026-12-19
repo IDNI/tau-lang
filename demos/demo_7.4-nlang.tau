@@ -15,9 +15,9 @@ n { nothing }:nlang
 n { everything }:nlang
 
 # Deciding whether a phrase is empty, universal or equal to another takes the
-# oracle. Without a key such a question has no answer: it is UNKNOWN, and the
-# message says why. Normalizing a phrase asks whether it is empty, and an
-# equality of two distinct phrases asks the same:
+# oracle. Without a key such a question has no answer: the error says that
+# the key is missing and how to set it. Normalizing a phrase asks whether it
+# is empty, and an equality of two distinct phrases asks the same:
 
 n { mammals }:nlang | { nothing }:nlang
 sat { mammals }:nlang = { birds }:nlang
@@ -30,7 +30,7 @@ sat { mammals }:nlang = { mammals }:nlang
 sat { mammals }:nlang & { mammals }:nlang' = { nothing }:nlang
 
 # solve answers with a phrase once the oracle has said the phrase is not
-# empty; without a key that question, too, is UNKNOWN:
+# empty; without a key that question, too, ends with that error:
 
 solve x:nlang = { mammals }:nlang
 

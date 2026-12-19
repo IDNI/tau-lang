@@ -16,6 +16,7 @@
 #include <nanobind/stl/bind_map.h>
 
 #include <deque>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string_view>
@@ -122,11 +123,32 @@ static py_result to_py_result(idni::tau_lang::result<T>&& r) {
 	return out;
 }
 
+// The engine's options, one repository for every thread: idni::options() is
+// the calling thread's own, and tau_init declares the options into the one
+// current on its thread, so a call from another thread would meet an empty
+// repository.
+static idni::options_repository& engine_options() {
+	static idni::options_repository repo;
+	return repo;
+}
+
+// Holds the engine's options current on the calling thread, one thread at a
+// time (a repository is not safe to share).
+struct options_lock {
+	static std::mutex& mutex() {
+		static std::mutex mtx;
+		return mtx;
+	}
+	std::lock_guard<std::mutex> lg{ mutex() };
+	idni::options_scope scope{ engine_options() };
+};
+
 // Writes option @p name from @p text and reads its text back.
 static idni::tau_lang::result<std::string> set_option_text(
 	const std::string& name, const std::string& text)
 {
 	idni::tau_lang::result<std::string> r;
+	options_lock lock;
 	TAU_TRY_VOID(idni::options().set_text(name, text));
 	TAU_TRY(std::string read, idni::options().get_text(name));
 	return r.with_value(std::move(read));
@@ -179,6 +201,7 @@ bool leak_warnings() {
 
 NB_MODULE(tau, m) {
 	{
+		options_lock lock;
 		auto init = idni::tau_lang::tau_init<node_t>();
 		if (init.has_value())
 			init.merge(idni::options().load_env("TAU_"));
@@ -291,18 +314,18 @@ NB_MODULE(tau, m) {
 			"Operand-set size above which block squeezing declines "
 			"(--block-squeeze-cap); 0 = unlimited." },
 		{ "set_max_def_passes", &tau_api::set_max_def_passes,
-			"Definition-expansion passes (--max-def-passes); "
-			"0 = unlimited." },
+			"No effect (--max-def-passes); definition expansion "
+			"is bounded by the limits of the command." },
 		{ "set_max_enum_steps", &tau_api::set_max_enum_steps,
-			"Recurrence-relation enumeration steps "
-			"(--max-enum-steps); 0 = unlimited." },
+			"No effect (--max-enum-steps); the enumeration of a "
+			"recurrence relation is bounded by the limits of the "
+			"command." },
 		{ "set_max_probe_steps", &tau_api::set_max_probe_steps,
-			"Untyped saturation probe steps over a residual "
-			"recurrence reference (--max-probe-steps); default "
-			"10000, 0 = unlimited." },
+			"No effect (--max-probe-steps); the check of a residual "
+			"recurrence reference always ends." },
 		{ "set_max_rewrite_rounds", &tau_api::set_max_rewrite_rounds,
-			"Rewrite-to-fixpoint rounds (--max-rewrite-rounds); "
-			"0 = unlimited." },
+			"No effect (--max-rewrite-rounds); rewriting is bounded "
+			"by the limits of the command." },
 		{ "set_max_simplify_rounds",
 			&tau_api::set_max_simplify_rounds,
 			"Bitvector simplification rewrite rounds "
@@ -310,20 +333,9 @@ NB_MODULE(tau, m) {
 		{ "set_gc_min_size", &tau_api::set_gc_min_size,
 			"Tree-node count floor before the interpreter's gc may "
 			"trigger (--gc-min-size); default 256." },
-		{ "set_tref_budget", &tau_api::set_tref_budget,
-			"Cap on live interned tree nodes (--tref-budget); a call "
-			"that starts with the store at or above it fails "
-			"without running. 0 = unlimited." },
-		{ "set_tref_budget_soft_percent",
-			&tau_api::set_tref_budget_soft_percent,
-			"Percentage of the tref budget at which a sweep is "
-			"forced (--tref-budget-soft); default 75." },
 		{ "set_spec_size_warn", &tau_api::set_spec_size_warn,
 			"Warn when an updated specification exceeds this many "
 			"characters (--spec-size-warn); 0 = off." },
-		{ "set_max_revision_alts", &tau_api::set_max_revision_alts,
-			"Revision alternatives kept per specification part "
-			"(--max-revision-alts); 0 = unlimited." },
 		{ "set_revision_history_steps",
 			&tau_api::set_revision_history_steps,
 			"Played steps a run keeps for its revisions "
@@ -332,38 +344,27 @@ NB_MODULE(tau, m) {
 		{ "set_max_consistency_subsets",
 			&tau_api::set_max_consistency_subsets,
 			"k-ary consistency subset checks per atom group in "
-			"LTL(ABA) synthesis (--max-consistency-subsets); "
-			"default TAU_MAX_CONSISTENCY_SUBSETS or 4096, "
-			"0 = unlimited." },
+			"LTL(ABA) synthesis (--max-consistency-subsets); no "
+			"effect, the checks are not capped. Default "
+			"TAU_MAX_CONSISTENCY_SUBSETS or 0." },
 		{ "set_cache_bound", &tau_api::set_cache_bound,
 			"Bound of the synthesis caches and the verdict memos keyed "
 			"on a start time (--cache-bound); default 4096, "
 			"0 = unbounded." },
 		{ "set_max_cover_products", &tau_api::set_max_cover_products,
 			"The ABA oracle's mixed-type coverage expansion "
-			"(--max-cover-products); default "
-			"TAU_MAX_COVER_PRODUCTS or 256, 0 = unlimited." },
-		{ "set_max_constant_size", &tau_api::set_max_constant_size,
-			"Largest region of fresh values, in tree nodes, a run "
-			"keeps across steps (--max-constant-size); default 0 = "
-			"unlimited." },
-		{ "set_ltl_hoa_max_states", &tau_api::set_ltl_hoa_max_states,
-			"No effect (--ltl-hoa-max-states): a garbled state count "
-			"of an ltlsynt HOA is one above the length of its text." },
+			"(--max-cover-products); no effect, the expansion is "
+			"not capped. Default TAU_MAX_COVER_PRODUCTS or 0." },
 		{ "set_ltl_ctl_star_tableau_max_states",
 			&tau_api::set_ltl_ctl_star_tableau_max_states,
 			"States of the tableau that decides a CTL* E asked at "
 			"several steps (--ltl-ctl-star-tableau-max-states); "
 			"default 64, 0 = unlimited." },
-		{ "set_ltl_guard_max_cubes",
-			&tau_api::set_ltl_guard_max_cubes,
-			"DNF cubes a HOA guard may expand into in the Algorithm "
-			"D game (--ltl-guard-max-cubes); 0 = unlimited." },
 		{ "set_ltl_max_refinement_rounds",
 			&tau_api::set_ltl_max_refinement_rounds,
 			"ABA-oracle refinement rounds of a realizability check "
-			"(--ltl-refinement-rounds); the cap answers UNKNOWN. "
-			"0 = unlimited." },
+			"(--ltl-refinement-rounds); no effect, the refinement is "
+			"not capped." },
 		{ "set_ltl_self_check_steps",
 			&tau_api::set_ltl_self_check_steps,
 			"Steps of the run that checks a realizable verdict of the "
@@ -380,27 +381,21 @@ NB_MODULE(tau, m) {
 			"Default 0 = no bound." },
 		{ "set_ltl_fixed_step_split_max_bits",
 			&tau_api::set_ltl_fixed_step_split_max_bits,
-			"Widest bitvector whose later fixed step, compared with "
-			"step t under since or trigger, is split into its values "
-			"(--ltl-fixed-step-split-max-bits); a wider one reads a "
-			"held copy over infinite traces, with the same verdict, "
-			"and is refused over finite traces when its clause has since "
-			"or trigger. Default 2, 0 = never split, at most 16." },
+			"Over finite traces only: widest bitvector whose later "
+			"fixed step, compared with step t inside since or trigger, "
+			"is split into its values (--ltl-fixed-step-split-max-bits); "
+			"a wider one, and any other type, reads a held copy there, as "
+			"every such fixed step does over infinite traces. Default 2, "
+			"0 = never split, at most 16." },
 		{ "set_ltl_max_game_aps",
 			&tau_api::set_ltl_max_game_aps,
-			"Most atomic propositions of the product game of "
-			"Algorithm D (--ltl-max-game-aps); a larger game answers "
-			"UNKNOWN. Default 30, at most 30, 0 = 30." },
-		{ "set_ltl_data_fixpoint_rounds",
-			&tau_api::set_ltl_data_fixpoint_rounds,
-			"Rounds of one data fixpoint: a strategy checked against "
-			"the data, a data game over formulas "
-			"(--ltl-data-fixpoint-rounds); the cap answers UNKNOWN. "
-			"Default 64, at most 4096, 0 = 4096." },
+			"No effect: the product game it capped is gone "
+			"(--ltl-max-game-aps). Default 30, at most 30, 0 = 30." },
 		{ "set_ltl_window_max_paths",
 			&tau_api::set_ltl_window_max_paths,
 			"Strategy paths the multi-step window oracle examines "
-			"per check (--ltl-window-max-paths); 0 = unlimited." },
+			"per check (--ltl-window-max-paths); no effect, the walk "
+			"is not capped." },
 		{ "set_program_set_max_disjuncts",
 			&tau_api::set_program_set_max_disjuncts,
 			"Intersections a program-set union is decided as, one by "
@@ -411,8 +406,8 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ltl_max_observations,
 			"Observation props whose impossible joint values the "
 			"synthesis skeleton assumes away "
-			"(--ltl-max-observations); default 8, at most 30, "
-			"0 = 30." },
+			"(--ltl-max-observations); no effect, they are not "
+			"capped." },
 		{ "set_ltl_mealy_max_states",
 			&tau_api::set_ltl_mealy_max_states,
 			"States of the Mealy view a data-game strategy is played "
@@ -429,9 +424,9 @@ NB_MODULE(tau, m) {
 			"(--compile-max-table-edges); default 400, 0 = none." },
 		{ "set_compile_build_timeout",
 			&tau_api::set_compile_build_timeout,
-			"Seconds the cmake build of compile may take before it is "
-			"stopped (--compile-build-timeout); default 3600, "
-			"0 = no timeout." },
+			"Seconds the cmake build of compile may take "
+			"(--compile-build-timeout); no effect, the build is "
+			"stopped only by the time or memory limit. Default 0." },
 		{ "set_bf_dependence_max_nodes",
 			&tau_api::set_bf_dependence_max_nodes,
 			"BDD nodes built to tell whether a Boolean function "
@@ -464,7 +459,8 @@ NB_MODULE(tau, m) {
 	m.def("get_gc_growth_factor", &tau_api::get_gc_growth_factor,
 		"The gc growth factor in force.");
 	m.def("get_ltl_algorithm", &tau_api::get_ltl_algorithm,
-		"The omcat synthesis algorithm in force: A, B, D or auto.");
+		"The deprecated synthesis algorithm choice: A, B, D or auto; "
+		"none has an effect.");
 	m.def("get_ltl_propositions", &tau_api::get_ltl_propositions,
 		"What one proposition of an LTL skeleton stands for: atoms, "
 		"subformulas or hybrid.");
@@ -494,8 +490,8 @@ NB_MODULE(tau, m) {
 			&tau_api::set_pwr_semantic_fallback,
 			"get_pwr_semantic_fallback",
 			&tau_api::get_pwr_semantic_fallback,
-			"Semantic fallback of the temporal pointwise revision "
-			"(--pwr-semantic); off by default." },
+			"Deprecated, no effect (--pwr-semantic): the default "
+			"fast-mode pointwise revision revises; off by default." },
 		{ "set_ltl_compositional",
 			&tau_api::set_ltl_compositional,
 			"get_ltl_compositional", &tau_api::get_ltl_compositional,
@@ -530,11 +526,12 @@ NB_MODULE(tau, m) {
 	m.def("set_gc_growth_factor", &tau_api::set_gc_growth_factor,
 		"factor"_a, "Growth factor of the interpreter's gc trigger "
 		"(--gc-growth-factor); default 1.5, <= 0 turns off the "
-		"growth-triggered sweeps (a store near its tref budget still "
+		"growth-triggered sweeps (a store near the memory limit still "
 		"sweeps).");
 	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
-		"algorithm"_a, "Omcat synthesis algorithm: A, B, D or auto "
-		"(--ltl-alg); the empty string reads as auto.");
+		"algorithm"_a, "Deprecated synthesis algorithm choice: A, B, D or "
+		"auto (--ltl-alg); the empty string reads as auto. A, B and D "
+		"warn once and have no effect.");
 	m.def("set_ltl_propositions",
 		[](const std::string& mode) {
 			raise_if_init_failed();
@@ -547,11 +544,15 @@ NB_MODULE(tau, m) {
 		"comparisons otherwise. Returns a result; any other word is an "
 		"error that leaves the mode as it was.");
 	m.def("tref_count", &tau_api::tref_count,
-		"Live interned tree node count, what set_tref_budget caps.");
+		"Live interned tree node count; the store counts under the "
+		"memory limit.");
 
 	// Every option of the options repository, core and BA, by the name
 	// it has on the command line (time-limit, bv-widening).
-	m.def("option_names", []() { return idni::options().names(); },
+	m.def("option_names", []() {
+			options_lock lock;
+			return idni::options().names();
+		},
 		"Names of every option this build declares.");
 	m.def("set_option",
 		[](const std::string& name, const std::string& text) {
@@ -565,6 +566,7 @@ NB_MODULE(tau, m) {
 	m.def("get_option",
 		[](const std::string& name) {
 			raise_if_init_failed();
+			options_lock lock;
 			return to_py_result(idni::options().get_text(name));
 		}, "name"_a,
 		"The text an option reads, or no value for an unknown name.");
@@ -737,20 +739,20 @@ NB_MODULE(tau, m) {
 		.def("reset",
 			[](interpreter_t& i) {
 				if (tau_api::released(i)) return released_result();
-				return to_py_result(i.reset());
+				return to_py_result(tau_api::reset_interpreter(i));
 			},
 			"Reset the interpreter to time t=0 (preserving spec / streams / cached_solution).")
 		.def("current_state",
 			[](const interpreter_t& i) {
 				if (tau_api::released(i)) return released_result();
-				return to_py_result(i.current_state());
+				return to_py_result(tau_api::current_state(i));
 			},
 			"Opaque Mealy-state index (0 if no Mealy strategy). "
 			"Returns a result carrying the value and the report.")
 		.def("accumulator_state",
 			[](const interpreter_t& i, const std::string& name) {
 				if (tau_api::released(i)) return released_result();
-				return to_py_result(i.accumulator_state(name));
+				return to_py_result(tau_api::accumulator_state(i, name));
 			},
 			"name"_a,
 			"Read-only observability of a Def 5.7 accumulator by name.")
@@ -776,11 +778,14 @@ NB_MODULE(tau, m) {
 			"Return the cached deterministic Mealy strategy automaton.")
 		.def("boundary_traces",
 			[](const interpreter_t& i, int n, int max_length) {
-				raise_if_released(i);
-				return i.boundary_traces(n, max_length);
+				if (tau_api::released(i)) return released_result();
+				return to_py_result(
+					tau_api::boundary_traces(i, n, max_length));
 			},
 			"n"_a, "max_length"_a = 100,
-			"Extract up to n simple paths from the initial Mealy state, longest first.")
+			"Extract up to n simple paths from the initial Mealy state, longest first. "
+			"Returns a result carrying the paths and the report; a time or memory "
+			"limit stops the search with an error and no value.")
 		.def("commit_realiser",
 			[](interpreter_t& i, const std::string& approval_hash) {
 				raise_if_released(i);

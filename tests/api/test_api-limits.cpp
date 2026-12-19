@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <set>
@@ -197,6 +198,29 @@ TEST_SUITE("Tau API - runtime limits") {
 		memory_limit_param = sm;
 	}
 
+	// A table that first registers its accountant while a command runs was
+	// held before the command: the first command of a session, which
+	// registers the tree store, is not charged for the nodes already
+	// interned.
+	TEST_CASE("an accountant registered in a command is in its baseline") {
+		static uint64_t late = 0;
+		const restore_on_exit<size_t> memory(memory_limit_param);
+		memory_limit_param = 16;
+		late = uint64_t{ 64 } << 20; // held before the command
+		{
+			limits_scope command;
+			add_memory_accountant_in_command([] { return late; });
+			std::this_thread::sleep_for(std::chrono::milliseconds(25));
+			CHECK_NOTHROW( check_limits() );
+			CHECK( limits_scope::reached() == limit_kind::none );
+			// what the command adds still counts
+			late += uint64_t{ 32 } << 20;
+			std::this_thread::sleep_for(std::chrono::milliseconds(25));
+			CHECK_THROWS_AS( check_limits(), limit_reached );
+		}
+		late = 0;
+	}
+
 	// The time a command waits for its user does not count.
 	TEST_CASE("a wait for the user does not count in the time limit") {
 		const size_t st = time_limit_param;
@@ -281,6 +305,45 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( reading_share(9s, { 0, 0, 0 }, 1, 3) == 3s );
 		CHECK( reading_share(9s, lengths, 3, 3) == 0s );
 		CHECK( reading_share(0s, lengths, 0, 3) == 0s );
+		// the total summed once for the line gives the same shares
+		const long double total = reading_total(lengths, 3);
+		CHECK( std::fabs(total - 9.0L) < 1e-9L );
+		for (size_t i = 0; i < 4; ++i)
+			CHECK( reading_share(9s, lengths, i, 3, total)
+				== reading_share(9s, lengths, i, 3) );
+		// a count it does not tell
+		CHECK( std::fabs(reading_total(lengths, 2)) < 1e-9L );
+		CHECK( reading_share(9s, lengths, 0, 2, reading_total(lengths, 2))
+			== 4500ms );
+	}
+
+	// A line of many commands charges each its share: the sum of the
+	// lengths is made once for the line, so the charging is linear in the
+	// count of commands (it took the square of it, tens of seconds at this
+	// size, when every share summed all the lengths again).
+	TEST_CASE("a line of many commands is charged in linear time") {
+		using namespace std::chrono_literals;
+		const size_t count = 400000;
+		std::vector<size_t> lengths(count, 2);
+		const auto read = 4000000ns;
+		const long double total = reading_total(lengths, count);
+		CHECK( std::fabs(total - 800000.0L) < 1e-6L );
+		const auto start = std::chrono::steady_clock::now();
+		auto charged = read - read;
+		for (size_t i = 0; i < count; ++i)
+			charged += reading_share(read, lengths, i, count, total);
+		const auto took = std::chrono::steady_clock::now() - start;
+		// every command has the same share and the shares add up to the reading
+		CHECK( reading_share(read, lengths, 0, count, total) == 10ns );
+		CHECK( charged == read );
+		CHECK( took < 20s );
+		// the control: the form that sums the lengths itself agrees
+		CHECK( reading_share(read, lengths, 7, count)
+			== reading_share(read, lengths, 7, count, total) );
+		// a count other than the lengths': equal shares
+		CHECK( std::fabs(reading_total(lengths, count - 1)) < 1e-9L );
+		CHECK( reading_share(read, lengths, 0, count - 1,
+			reading_total(lengths, count - 1)) == 10ns );
 	}
 
 	// The parser stops reading at the limit: it takes 8 s and more on a
@@ -331,6 +394,66 @@ TEST_SUITE("Tau API - runtime limits") {
 		}
 		time_limit_param = st;
 		CHECK( caught );
+	}
+
+	// Work that blocks without polling (a solver running in this process)
+	// returns after the deadline with fewer polls than a period behind it,
+	// so no poll checked the limits. The boundary of the command checks
+	// when the work returns: its answer is the limit, not the value the
+	// late work computed.
+	TEST_CASE("a command whose work returned after its time limit has no "
+		"value") {
+		// restored when a REQUIRE ends the case too
+		struct restore {
+			size_t saved = time_limit_param;
+			~restore() { time_limit_param = saved; }
+		} restore_time_limit;
+		time_limit_param = 1;
+		// the work passes its deadline and polls less than a period
+		const auto late = [] {
+			limits().deadline = limits_state::clock::now();
+			limits_countdown = limits_poll_period;
+			for (int i = 0; i < 10; ++i) poll_limits();
+			return result<bool>{}.with_value(true);
+		};
+		// the control: the same work within its limit keeps its value
+		const auto in_time = [] {
+			for (int i = 0; i < 10; ++i) poll_limits();
+			return result<bool>{}.with_value(true);
+		};
+		auto a = with_budget<node_t>(late);
+		CHECK_FALSE( a.has_value() );
+		CHECK( a.has_error() );
+		auto b = within_limits(late);
+		CHECK_FALSE( b.has_value() );
+		CHECK( b.has_error() );
+		auto c = limited_step<node_t>(late);
+		CHECK_FALSE( c.has_value() );
+		CHECK( c.has_error() );
+		auto d = with_budget<node_t>(in_time);
+		REQUIRE( d.has_value() );
+		CHECK( d.value() == true );
+		auto e = within_limits(in_time);
+		REQUIRE( e.has_value() );
+		CHECK( e.value() == true );
+		auto f = limited_step<node_t>(in_time);
+		REQUIRE( f.has_value() );
+		CHECK( f.value() == true );
+		// the call inside a command that opened the limits already (the
+		// REPL's line) answers the limit itself, before the command
+		// prints the value: the same late work, one level down
+		{
+			limits_scope command;
+			auto g = with_budget<node_t>(late);
+			CHECK_FALSE( g.has_value() );
+			CHECK( g.has_error() );
+		}
+		{
+			limits_scope command;
+			auto h = with_budget<node_t>(in_time);
+			REQUIRE( h.has_value() );
+			CHECK( h.value() == true );
+		}
 	}
 
 	TEST_CASE("ltl algorithm: an unknown word is an error by name") {
@@ -395,45 +518,63 @@ TEST_SUITE("Tau API - runtime limits") {
 	}
 
 	TEST_CASE("ltl game caps write their parameters verbatim") {
-		const size_t s1 = ltl_hoa_max_states_param;
-		const size_t s2 = ltl_guard_max_cubes_param;
 		const size_t s3 = ltl_max_refinement_rounds_param;
 		const size_t s4 = ltl_window_max_paths_param;
-		tau_api::set_ltl_hoa_max_states(77);
-		CHECK( ltl_hoa_max_states() == 77 );
-		tau_api::set_ltl_hoa_max_states(0);
-		CHECK( ltl_hoa_max_states() == 0 );
-		tau_api::set_ltl_guard_max_cubes(5);
-		CHECK( ltl_guard_max_cubes() == 5 );
+		const size_t s5 = ltl_max_observations_param;
 		tau_api::set_ltl_max_refinement_rounds(9);
-		CHECK( ltl_max_refinement_rounds() == 9 );
+		CHECK( ltl_max_refinement_rounds_param == 9 );
 		tau_api::set_ltl_max_refinement_rounds(0);
-		CHECK( ltl_max_refinement_rounds() == 0 );
+		CHECK( ltl_max_refinement_rounds_param == 0 );
 		tau_api::set_ltl_window_max_paths(11);
-		CHECK( ltl_window_max_paths() == 11 );
-		ltl_hoa_max_states_param = s1;
-		ltl_guard_max_cubes_param = s2;
+		CHECK( ltl_window_max_paths_param == 11 );
+		tau_api::set_ltl_max_observations(99);
+		CHECK( ltl_max_observations_param == 99 );
+		tau_api::set_ltl_max_observations(0);
+		CHECK( ltl_max_observations_param == 0 );
+		ltl_max_observations_param = s5;
 		ltl_max_refinement_rounds_param = s3;
 		ltl_window_max_paths_param = s4;
+	}
+
+	// ltl-guard-max-cubes is gone: a HOA label is read into all its cubes.
+	// The api has no setter or getter of it, count_limits() no entry, the
+	// option registry no option, and its variable is not read (a garbage
+	// value is no error).
+	template <typename A>
+	static constexpr bool has_ltl_guard_max_cubes =
+		requires { A::set_ltl_guard_max_cubes(size_t{ 2 }); }
+		|| requires { A::get_ltl_guard_max_cubes(); };
+
+	TEST_CASE("ltl-guard-max-cubes is on no surface") {
+		CHECK_FALSE( has_ltl_guard_max_cubes<tau_api> );
+		for (const auto& l : tau_api::count_limits())
+			CHECK( std::string(l.name) != "ltl_guard_max_cubes" );
+		CHECK_FALSE( idni::options().set_text("ltl-guard-max-cubes", "3")
+			.has_value() );
+		CHECK_FALSE( idni::options().get_text("ltl-guard-max-cubes")
+			.has_value() );
+		CHECK( load_env_with("TAU_LTL_GUARD_MAX_CUBES", "abc") );
 	}
 
 	TEST_CASE("consistency caps write their parameters verbatim") {
 		const size_t s3 = max_consistency_subsets_param;
 		const size_t s4 = max_cover_products_param;
 		tau_api::set_max_consistency_subsets(13);
-		CHECK( max_consistency_subsets() == 13 );
+		CHECK( max_consistency_subsets_param == 13 );
 		tau_api::set_max_consistency_subsets(0);
-		CHECK( max_consistency_subsets() == 0 );
+		CHECK( max_consistency_subsets_param == 0 );
 		tau_api::set_max_cover_products(17);
-		CHECK( max_cover_products() == 17 );
+		CHECK( max_cover_products_param == 17 );
 		tau_api::set_max_cover_products(0);
-		CHECK( max_cover_products() == 0 );
+		CHECK( max_cover_products_param == 0 );
 		max_consistency_subsets_param = s3;
 		max_cover_products_param = s4;
 	}
 
 	// Each of these caps takes its environment variable when the
-	// environment is loaded, and a later setter call writes over it.
+	// environment is loaded, and a later setter call writes over it. The
+	// retired ones (refinement rounds, window paths, consistency subsets,
+	// cover products) are still read and written, though they bound nothing.
 	TEST_CASE("ltl game caps: environment and setter write one value") {
 		struct cap {
 			const char* var;
@@ -441,10 +582,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			size_t (*effective)();
 		};
 		const cap caps[] = {
-			{ "TAU_LTL_HOA_MAX_STATES", &ltl_hoa_max_states_param,
-				&ltl_hoa_max_states },
-			{ "TAU_LTL_GUARD_MAX_CUBES", &ltl_guard_max_cubes_param,
-				&ltl_guard_max_cubes },
 			{ "TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES",
 				&ltl_ctl_star_tableau_max_states_param,
 				&ltl_ctl_star_tableau_max_states },
@@ -456,23 +593,26 @@ TEST_SUITE("Tau API - runtime limits") {
 				&ltl_fixed_step_split_max_bits },
 			{ "TAU_LTL_REFINEMENT_ROUNDS",
 				&ltl_max_refinement_rounds_param,
-				&ltl_max_refinement_rounds },
+				[] { return ltl_max_refinement_rounds_param; } },
 			{ "TAU_LTL_WINDOW_MAX_PATHS",
 				&ltl_window_max_paths_param,
-				&ltl_window_max_paths },
+				[] { return ltl_window_max_paths_param; } },
+			{ "TAU_LTL_MAX_OBSERVATIONS",
+				&ltl_max_observations_param,
+				[] { return ltl_max_observations_param; } },
 			{ "TAU_MAX_CONSISTENCY_SUBSETS",
 				&max_consistency_subsets_param,
-				&max_consistency_subsets },
+				[] { return max_consistency_subsets_param; } },
 			{ "TAU_MAX_COVER_PRODUCTS",
 				&max_cover_products_param,
-				&max_cover_products }
+				[] { return max_cover_products_param; } }
 		};
 		for (const auto& c : caps) {
 			CAPTURE( c.var );
 			const size_t saved = *c.param;
 			CHECK( load_env_with(c.var, "7") );
 			CHECK( c.effective() == 7 );
-			// 0 is a value: it means unlimited.
+			// 0 is a value (unlimited; for a retired option, the default).
 			CHECK( load_env_with(c.var, "0") );
 			CHECK( c.effective() == 0 );
 			CHECK_FALSE( load_env_with(c.var, "-3") );
@@ -484,20 +624,95 @@ TEST_SUITE("Tau API - runtime limits") {
 		}
 	}
 
-	// Both new caps can change a verdict (decided vs UNKNOWN), so the memos
-	// must see them move.
-	TEST_CASE("refinement and window caps are part of the budget fingerprint") {
+	// The refinement, window, observation, consistency-subsets and
+	// cover-products options are retired: they change no verdict, so the
+	// memos must not see them move.
+	TEST_CASE("the retired refinement, window, observation, consistency and "
+		"cover options are not part of the budget fingerprint") {
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
+		const size_t s2 = ltl_max_observations_param;
 		const size_t s3 = ltl_max_refinement_rounds_param;
 		const size_t s4 = ltl_window_max_paths_param;
+		const size_t s5 = max_consistency_subsets_param;
+		const size_t s6 = max_cover_products_param;
 		tau_api::set_ltl_max_refinement_rounds(
-			ltl_max_refinement_rounds() + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		ltl_max_refinement_rounds_param = s3;
-		tau_api::set_ltl_window_max_paths(ltl_window_max_paths() + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		ltl_window_max_paths_param = s4;
+			ltl_max_refinement_rounds_param + 1);
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		ltl_max_refinement_rounds_param = s3;
+		tau_api::set_ltl_window_max_paths(ltl_window_max_paths_param + 1);
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		ltl_window_max_paths_param = s4;
+		tau_api::set_ltl_max_observations(ltl_max_observations_param + 1);
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		ltl_max_observations_param = s2;
+		tau_api::set_max_consistency_subsets(
+			max_consistency_subsets_param + 1);
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		max_consistency_subsets_param = s5;
+		tau_api::set_max_cover_products(max_cover_products_param + 1);
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		max_cover_products_param = s6;
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+	}
+
+	// max-constant-size, max-revision-alts and ltl-hoa-max-states are gone:
+	// the first two changed what a command answers (a value given up for
+	// its size, a preference tier dropped from a revision) without being a
+	// time or memory limit, and the third had no effect. The api has no
+	// setter or getter of them, count_limits() no entry, the option
+	// registry no option, and their variables are not read (a garbage value
+	// is no error).
+	template <typename A>
+	static constexpr bool has_removed_caps =
+		requires { A::set_max_constant_size(size_t{ 2 }); }
+		|| requires { A::get_max_constant_size(); }
+		|| requires { A::set_max_revision_alts(size_t{ 2 }); }
+		|| requires { A::get_max_revision_alts(); }
+		|| requires { A::set_ltl_hoa_max_states(size_t{ 2 }); }
+		|| requires { A::get_ltl_hoa_max_states(); };
+
+	TEST_CASE("the options that capped a result are on no surface") {
+		CHECK_FALSE( has_removed_caps<tau_api> );
+		for (const char* name : { "max_constant_size", "max_revision_alts",
+			"ltl_hoa_max_states" })
+		{
+			for (const auto& l : tau_api::count_limits())
+				CHECK( std::string(l.name) != name );
+		}
+		for (const char* option : { "max-constant-size",
+			"max-revision-alts", "ltl-hoa-max-states" })
+		{
+			CHECK_FALSE( idni::options().set_text(option, "3")
+				.has_value() );
+			CHECK_FALSE( idni::options().get_text(option).has_value() );
+		}
+		CHECK( load_env_with("TAU_MAX_CONSTANT_SIZE", "abc") );
+		CHECK( load_env_with("TAU_MAX_REVISION_ALTS", "abc") );
+		CHECK( load_env_with("TAU_LTL_HOA_MAX_STATES", "abc") );
+	}
+
+	// tref-budget and tref-budget-soft are gone: the tree store counts
+	// under the memory limit, like any other memory a command takes. The
+	// api has no setter or getter of them, count_limits() no entry, the
+	// option registry no option, and their variables are not read.
+	template <typename A>
+	static constexpr bool has_tref_budget =
+		requires { A::set_tref_budget(size_t{ 2 }); }
+		|| requires { A::get_tref_budget(); }
+		|| requires { A::set_tref_budget_soft_percent(size_t{ 2 }); }
+		|| requires { A::get_tref_budget_soft_percent(); };
+
+	TEST_CASE("the tree node budget is on no surface") {
+		CHECK_FALSE( has_tref_budget<tau_api> );
+		for (const auto& l : tau_api::count_limits())
+			CHECK( std::string(l.name).find("tref") == std::string::npos );
+		for (const char* option : { "tref-budget", "tref-budget-soft" }) {
+			CHECK_FALSE( idni::options().set_text(option, "3")
+				.has_value() );
+			CHECK_FALSE( idni::options().get_text(option).has_value() );
+		}
+		CHECK( load_env_with("TAU_TREF_BUDGET", "abc") );
+		CHECK( load_env_with("TAU_TREF_BUDGET_SOFT", "abc") );
 	}
 
 	// A limit reached is no verdict, so nothing is memoized under it: the
@@ -514,24 +729,28 @@ TEST_SUITE("Tau API - runtime limits") {
 
 	// A value from the environment is part of the same fingerprint: a memo
 	// made under one budget must not answer a query made under another,
-	// however the budget was set.
+	// however the budget was set. A retired option, which bounds nothing,
+	// does not move it.
 	TEST_CASE("a loaded environment moves the budget fingerprint") {
-		const char* vars[] = { "TAU_LTL_WINDOW_MAX_PATHS",
-			"TAU_MAX_CONSISTENCY_SUBSETS",
-			"TAU_MAX_COVER_PRODUCTS" };
-		size_t* params[] = { &ltl_window_max_paths_param,
-			&max_consistency_subsets_param,
-			&max_cover_products_param };
-		for (size_t i = 0; i < 3; ++i) {
-			CAPTURE( vars[i] );
-			const size_t saved = *params[i];
-			*params[i] = 12;
+		struct env { const char* var; size_t* param; bool moves; };
+		const env vars[] = {
+			{ "TAU_LTL_STRATEGY_MAX_STATES", &ltl_strategy_max_states_param,
+				true },
+			{ "TAU_LTL_MAX_GAME_APS", &ltl_max_game_aps_param, false },
+			{ "TAU_LTL_MAX_OBSERVATIONS", &ltl_max_observations_param, false },
+			{ "TAU_MAX_CONSISTENCY_SUBSETS",
+				&max_consistency_subsets_param, false },
+			{ "TAU_MAX_COVER_PRODUCTS", &max_cover_products_param, false } };
+		for (const auto& e : vars) {
+			CAPTURE( e.var );
+			const size_t saved = *e.param;
+			*e.param = 12;
 			const uint64_t base = verdict_budget_fingerprint<node_t>();
-			CHECK( load_env_with(vars[i], "13") );
-			CHECK( verdict_budget_fingerprint<node_t>() != base );
-			*params[i] = 12;
+			CHECK( load_env_with(e.var, "13") );
+			CHECK( (verdict_budget_fingerprint<node_t>() != base) == e.moves );
+			*e.param = 12;
 			CHECK( verdict_budget_fingerprint<node_t>() == base );
-			*params[i] = saved;
+			*e.param = saved;
 		}
 	}
 
@@ -539,19 +758,17 @@ TEST_SUITE("Tau API - runtime limits") {
 	// is what tells them a runtime budget moved in between.
 	TEST_CASE("verdict budget fingerprint moves with every budget") {
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
-		const size_t saved_cs = max_consistency_subsets_param;
 		const std::string saved_alg = ltl_algorithm_param;
-		tau_api::set_max_consistency_subsets(
-			max_consistency_subsets() + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		max_consistency_subsets_param = saved_cs;
+		// A, B and D are retired: they route as auto does
+		tau_api::set_ltl_algorithm("D");
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		tau_api::set_ltl_algorithm("B");
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		ltl_algorithm_param = saved_alg;
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
 
-	// PW-N4: the semantic PWR fallback is a runtime knob, OFF by default.
+	// pwr-semantic, which has no effect, ships off and reads back.
 	TEST_CASE("pwr semantic fallback ships off and round-trips") {
 		const bool saved = pwr_semantic_fallback;
 		CHECK_FALSE( pwr_semantic_fallback );
@@ -717,7 +934,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( repo.find("bv-widening") != nullptr );
 		restore_on_exit saved_elim(bv_definitional_elimination);
 		restore_on_exit saved_atoms(bv_defelim_max_atoms);
-		restore_on_exit saved_width(bv_max_width);
+		restore_on_exit saved_width(bv_max_width_option);
 		REQUIRE( repo.set_text("bv-definitional-elimination", "off")
 			.has_value() );
 		CHECK_FALSE( bv_definitional_elimination );
@@ -730,9 +947,15 @@ TEST_SUITE("Tau API - runtime limits") {
 		REQUIRE( repo.set_text("bv-defelim-max-atoms", "5").has_value() );
 		CHECK( bv_defelim_max_atoms == 5 );
 
-		// bv-max-width takes 0 as its default
+		// bv-max-width is retired: it takes 0 as its default, and the
+		// width widening may compute at stays the widest type
+		REQUIRE( repo.set_text("bv-max-width", "12").has_value() );
+		CHECK( bv_max_width_option == 12 );
+		CHECK( bv_max_width == bv_type_max_width );
+		CHECK( bv_width_cap() == bv_type_max_width );
 		REQUIRE( repo.set_text("bv-max-width", "0").has_value() );
-		CHECK( bv_max_width == bv_max_width_default );
+		CHECK( bv_max_width_option == bv_max_width_default );
+		CHECK( bv_max_width_default == bv_type_max_width );
 	}
 
 	// The case-split cap follows the block budgets: 0 = unlimited = SIZE_MAX.
@@ -761,13 +984,10 @@ TEST_SUITE("Tau API - runtime limits") {
 
 	TEST_CASE("interpreter statics") {
 		const size_t sw = interpreter<node_t>::spec_size_warn_threshold;
-		const size_t ra = interpreter<node_t>::max_revision_alts;
 		const size_t gm = interpreter<node_t>::gc_min_size;
 		const double gf = interpreter<node_t>::gc_growth_factor;
 		tau_api::set_spec_size_warn(4096);
 		CHECK( interpreter<node_t>::spec_size_warn_threshold == 4096 );
-		tau_api::set_max_revision_alts(3);
-		CHECK( interpreter<node_t>::max_revision_alts == 3 );
 		tau_api::set_gc_min_size(512);
 		CHECK( interpreter<node_t>::gc_min_size == 512 );
 		tau_api::set_gc_growth_factor(2.5);
@@ -775,7 +995,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			== doctest::Approx(2.5) );
 		CHECK( tau_api::get_gc_growth_factor() == doctest::Approx(2.5) );
 		interpreter<node_t>::spec_size_warn_threshold = sw;
-		interpreter<node_t>::max_revision_alts = ra;
 		interpreter<node_t>::gc_min_size = gm;
 		interpreter<node_t>::gc_growth_factor = gf;
 	}
@@ -870,10 +1089,12 @@ TEST_SUITE("Tau API - runtime limits") {
 	}
 
 	// Every count limit the bindings enumerate reads back what its setter
-	// wrote, through the getter of the same name.
+	// wrote, through the getter of the same name. The floor is the number of
+	// count limits api::count_limits() lists (34): one retired lowers it,
+	// so a shorter list is a lost entry.
 	TEST_CASE("every count limit round-trips through its getter") {
 		const auto limits = tau_api::count_limits();
-		CHECK( limits.size() >= 37 );
+		CHECK( limits.size() >= 34 );
 		for (const auto& l : limits) {
 			CAPTURE( l.name );
 			const size_t saved = l.get();
@@ -911,41 +1132,47 @@ TEST_SUITE("Tau API - runtime limits") {
 		ltl_algorithm_param = alg;
 	}
 
-	// The data fixpoint cap is at most its hard bound, and 0 means that
-	// bound, so a fixpoint that does not converge still ends.
-	TEST_CASE("ltl data fixpoint cap clamps to its hard bound") {
-		const size_t saved = ltl_data_fixpoint_rounds_param;
-		tau_api::set_ltl_data_fixpoint_rounds(5);
-		CHECK( tau_api::get_ltl_data_fixpoint_rounds() == 5 );
-		tau_api::set_ltl_data_fixpoint_rounds(0);
-		CHECK( tau_api::get_ltl_data_fixpoint_rounds()
-			== ltl_data_fixpoint_rounds_hard );
-		tau_api::set_ltl_data_fixpoint_rounds(100000);
-		CHECK( tau_api::get_ltl_data_fixpoint_rounds()
-			== ltl_data_fixpoint_rounds_hard );
-		ltl_data_fixpoint_rounds_param = saved;
+	// A data fixpoint ends on its own (ltl_aba_data_game.tmpl.h); the time
+	// and memory limits are its only bounds, so ltl-data-fixpoint-rounds is
+	// gone: the api has no setter or getter of it, count_limits() no entry,
+	// the option registry no option, and its variable is not read (a
+	// garbage value is no error).
+	template <typename A>
+	static constexpr bool has_ltl_data_fixpoint_rounds =
+		requires { A::set_ltl_data_fixpoint_rounds(size_t{ 2 }); }
+		|| requires { A::get_ltl_data_fixpoint_rounds(); };
+
+	TEST_CASE("ltl-data-fixpoint-rounds is on no surface") {
+		CHECK_FALSE( has_ltl_data_fixpoint_rounds<tau_api> );
+		for (const auto& l : tau_api::count_limits())
+			CHECK( std::string(l.name) != "ltl_data_fixpoint_rounds" );
+		CHECK_FALSE( idni::options().set_text("ltl-data-fixpoint-rounds",
+			"3").has_value() );
+		CHECK_FALSE( idni::options().get_text("ltl-data-fixpoint-rounds")
+			.has_value() );
+		CHECK( load_env_with("TAU_LTL_DATA_FIXPOINT_ROUNDS", "abc") );
 	}
 
-	// The observation cap is at most its hard bound, and 0 means that bound.
-	TEST_CASE("ltl observation cap clamps to its hard bound") {
+	// The retired observation option reads back what was set, and 0 and a
+	// large value are no bound.
+	TEST_CASE("the retired ltl observation option reads back what was set") {
 		const size_t saved = ltl_max_observations_param;
 		tau_api::set_ltl_max_observations(5);
 		CHECK( tau_api::get_ltl_max_observations() == 5 );
 		tau_api::set_ltl_max_observations(0);
-		CHECK( tau_api::get_ltl_max_observations()
-			== ltl_max_observations_hard );
+		CHECK( tau_api::get_ltl_max_observations() == 0 );
 		tau_api::set_ltl_max_observations(1000);
-		CHECK( tau_api::get_ltl_max_observations()
-			== ltl_max_observations_hard );
+		CHECK( tau_api::get_ltl_max_observations() == 1000 );
 		ltl_max_observations_param = saved;
 	}
 
-	TEST_CASE("the new verdict caps are part of the budget fingerprint") {
-		const size_t s1 = ltl_max_observations_param;
+	// ltl-max-game-aps has no effect, so it is no part of the fingerprint.
+	TEST_CASE("ltl-max-game-aps is not in the budget fingerprint") {
+		const size_t s1 = ltl_max_game_aps_param;
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
-		tau_api::set_ltl_max_observations(3);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		ltl_max_observations_param = s1;
+		tau_api::set_ltl_max_game_aps(3);
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		ltl_max_game_aps_param = s1;
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
 	// Every count setter keeps the count a valid long.
@@ -962,20 +1189,13 @@ TEST_SUITE("Tau API - runtime limits") {
 			CHECK( *param == 42 );
 			*param = saved;
 		};
-		check(&tau_api::set_tref_budget, &tref_budget_param);
-		check(&tau_api::set_tref_budget_soft_percent,
-			&tref_budget_soft_param);
 		check(&tau_api::set_max_consistency_subsets,
 			&max_consistency_subsets_param);
 		check(&tau_api::set_max_cover_products, &max_cover_products_param);
-		check(&tau_api::set_ltl_hoa_max_states, &ltl_hoa_max_states_param);
-		check(&tau_api::set_ltl_guard_max_cubes, &ltl_guard_max_cubes_param);
 		check(&tau_api::set_ltl_ctl_star_tableau_max_states,
 			&ltl_ctl_star_tableau_max_states_param);
 		check(&tau_api::set_ltl_max_refinement_rounds,
 			&ltl_max_refinement_rounds_param);
-		check(&tau_api::set_ltl_data_fixpoint_rounds,
-			&ltl_data_fixpoint_rounds_param);
 		check(&tau_api::set_ltl_self_check_steps,
 			&ltl_self_check_steps_param);
 		check(&tau_api::set_ltl_fixed_step_split_max_bits,
@@ -989,7 +1209,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		}
 		check(&tau_api::set_ltl_max_game_aps, &ltl_max_game_aps_param);
 		{
-			// the game enumerates 1 << n assignments, so it reads at most 30
+			// the retired option still reads at most 30
 			const size_t saved = ltl_max_game_aps_param;
 			tau_api::set_ltl_max_game_aps(40);
 			CHECK( tau_api::get_ltl_max_game_aps() == 30 );

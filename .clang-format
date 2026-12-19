@@ -1,7 +1,7 @@
 # .clang-format — derived from existing tau-ltl code style.
 #
 # Reference files analysed:
-#   src/algorithm_d_game.h   src/ba_provider.h     src/main.cpp
+#   src/ltl_synth_game.h     src/ba_provider.h     src/main.cpp
 #   src/boolean_algebras/qlt.h   src/normalizer.tmpl.h
 #
 # To check a file without modifying it:

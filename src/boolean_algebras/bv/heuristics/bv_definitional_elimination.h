@@ -66,7 +66,9 @@ inline size_t bv_defelim_max_rounds = 256;
 /// The block is the run of `ex` binders in conjunct position hanging off
 /// `root`. For a bound bitvector x, the conjuncts of a block scope that
 /// mention x are flattened into clauses `D_i || x = c_i` with x-free D_i (a
-/// bare equation has D_i = F; clauses with the same c merge). The smallest
+/// bare equation has D_i = F; clauses with the same c merge; an equation
+/// holding x once as a +-1 summand, `t1 + x + t2 = s`, reads as
+/// `x = s - t1 - t2`, exact in Z/2^w, and only without `bv_widening`). The smallest
 /// subset whose D-conjunction is propositionally unsatisfiable is a total
 /// definition: it forces x in every cell. If every pair `D_i || D_j` is valid
 /// the cells are exclusive and

@@ -4,7 +4,10 @@
 //
 // Post-processes a raw formula string that failed parsing to extract a
 // short, actionable hint that callers can show to the user.  Pure header;
-// no side effects; no dependencies beyond <algorithm>, <regex>, <string>.
+// no side effects; no dependencies beyond the standard library. A hint is
+// true of the input or absent: the text is scanned the way the grammar reads
+// it (comments, quoted strings and constants hold no Tau syntax), and a hint
+// about a place is given only when the parser gave up there.
 //
 // The REPL, the tau_eval test driver, and any other consumer can call
 // `tau_lang::classify_parse_error<node>(formula_text)` after `get_nso_rr` /
@@ -32,7 +35,7 @@ inline constexpr auto repl_command_words = std::to_array<std::string_view>({
 	"clear", "cnf", "definitions", "defs", "disable", "dnf", "enable",
 	"explain", "explicit", "explicit_valid", "fragment", "get", "help", "hist", "history", "inst",
 	"instantiate", "lgrs", "ltl", "memory", "mnf", "nnf", "normalize", "onf",
-	"qelim", "quit", "realizable", "reset", "run", "sat", "select", "set",
+	"pnf", "qelim", "quit", "realizable", "reset", "run", "sat", "select", "set",
 	"solve", "stop", "subformulas", "subst", "substitute", "toggle",
 	"unrealizable", "unrealizable_core", "unsat", "valid", "version",
 	"whatis" });
@@ -71,35 +74,251 @@ inline std::string_view near_command_word(std::string_view word) {
 	return {};
 }
 
+/// The first word of a command, when an argument follows it.
+struct command_head {
+	size_t begin = 0, end = 0; ///< the word, as offsets of the text
+	bool argument = false;     ///< a space, then what can start an argument
+};
+
+/// The first word (letters and `_`) of `text`, and whether an argument
+/// follows it. A word followed by an operator, as in `help = 0`, starts a
+/// formula, not a command; `!` starts an argument (`sat !F`) unless it
+/// spells `!=`, `!<` or `!>`.
+inline command_head command_head_of(std::string_view text) {
+	command_head h;
+	const size_t b = text.find_first_not_of(" \t\r\n");
+	if (b == std::string_view::npos) return h;
+	size_t e = b;
+	while (e < text.size() && (std::isalpha(
+		static_cast<unsigned char>(text[e])) || text[e] == '_')) ++e;
+	h.begin = b, h.end = e;
+	if (e == b || e >= text.size() || (text[e] != ' ' && text[e] != '\t'))
+		return h;
+	const size_t n = text.find_first_not_of(" \t", e);
+	if (n == std::string_view::npos) return h;
+	const char c = text[n];
+	if (c == '!') h.argument = n + 1 < text.size()
+		&& std::string_view("=<>").find(text[n + 1])
+			== std::string_view::npos;
+	else h.argument = std::string_view("=<>&|^+-*/%'.:)").find(c)
+		== std::string_view::npos;
+	return h;
+}
+
+/// The longest run of word characters, or of white space, in `text`.
+/// std::regex matches a repeated character by recursion, one level per
+/// character, so a regex over a line with a very long run (a million-letter
+/// identifier, a million spaces) overflows the stack.
+inline size_t longest_regex_run(const std::string& text) {
+	size_t best = 0, run = 0;
+	int kind = 0; // 1: word characters, 2: white space, 0: neither
+	for (char ch : text) {
+		const unsigned char c = static_cast<unsigned char>(ch);
+		const int k = (std::isalnum(c) || c == '_') ? 1
+			: std::isspace(c) ? 2 : 0;
+		run = (k != 0 && k == kind) ? run + 1 : (k != 0 ? 1 : 0);
+		kind = k;
+		best = std::max(best, run);
+	}
+	return best;
+}
+
+/// A run longer than this is not scanned by the regex checks of
+/// classify_parse_error: the hint is a diagnostic and is left out for such a
+/// line, which is far from anything a person writes.
+inline constexpr size_t hint_regex_max_run = 256;
+
+/// What the parser reported for the input that failed, for
+/// classify_parse_error. A caller that has only the text passes none, and
+/// gets the hints the text alone settles.
+struct parse_failure {
+	/// The offset of the byte where the parser gave up (the size of the
+	/// input when it gave up at its end); npos when not known.
+	size_t offset = std::string::npos;
+};
+
+/// The input as the grammar reads it between its tokens: the text of a
+/// `# comment`, of a quoted string and of a `{ constant }` is written as
+/// spaces (tau.tgf: comment, q_file_name and option_value, ba_constant's
+/// source, where `#` and brackets are text), so what is left holds the
+/// brackets and operators of Tau only. Newlines, the quotes and the braces
+/// stay, and every offset is the input's.
+struct live_text {
+	std::string text;
+	/// False when the scan cannot tell what the grammar reads: a byte that
+	/// is no ASCII character, or a line whose quotes can pair in more than
+	/// one way (a quoted file name may hold a quote).
+	bool sure = true;
+	/// The `{` of a constant that does not end, or npos.
+	size_t unclosed_brace = std::string::npos;
+	/// Each `}` that ends no constant.
+	std::vector<size_t> stray_braces;
+};
+
+/// @p s scanned the way the grammar reads it (live_text). A backslash in a
+/// string is a character like any other (file_name => (printable & ~'"')+).
+inline live_text scan_live_text(const std::string& s) {
+	live_text l;
+	l.text = s;
+	const size_t n = s.size();
+	auto blank = [&](size_t b, size_t e) {
+		for (size_t k = b; k < e && k < n; ++k)
+			if (l.text[k] != '\n') l.text[k] = ' ';
+	};
+	for (size_t i = 0; i < n; ) {
+		const unsigned char c = static_cast<unsigned char>(s[i]);
+		if (c >= 0x80) { l.sure = false, l.text[i++] = ' '; continue; }
+		if (c == '#') {
+			size_t e = s.find('\n', i);
+			if (e == std::string::npos) e = n;
+			for (size_t k = i; k < e; ++k) if (static_cast<unsigned char>(
+				s[k]) >= 0x80) l.sure = false;
+			blank(i, e), i = e;
+		} else if (c == '"') {
+			// a string ends on its line; with one more quote on the line
+			// it ends there, otherwise the grammar has a choice
+			size_t eol = s.find('\n', i);
+			if (eol == std::string::npos) eol = n;
+			const size_t q = s.find('"', i + 1);
+			if (q == std::string::npos || q >= eol) {
+				l.sure = false, blank(i + 1, eol), i = eol;
+				continue;
+			}
+			const size_t q2 = s.find('"', q + 1);
+			if (q2 != std::string::npos && q2 < eol) l.sure = false;
+			blank(i + 1, q), i = q + 1;
+		} else if (c == '{') {
+			// a constant's source may hold balanced braces (src_c)
+			size_t depth = 1, j = i + 1;
+			for (; j < n && depth; ++j)
+				if (s[j] == '{') ++depth;
+				else if (s[j] == '}') --depth;
+			if (depth) l.unclosed_brace = i, blank(i + 1, n), i = n;
+			else blank(i + 1, j - 1), i = j;
+		} else {
+			if (c == '}') l.stray_braces.push_back(i);
+			++i;
+		}
+	}
+	return l;
+}
+
+/// @p text with its uninterpreted constants (`<a:b>`, `<:c>`) written as
+/// letters, so what stands there still reads as an operand: the hints that
+/// read raw text (a final operator, a `:word` annotation) must not take
+/// their `>` or `:` for syntax. Same length as @p text.
+inline std::string mask_uconsts(const std::string& text) {
+	// uconst (tau.tgf): '<' [chars] ':' chars '>'
+	static const std::regex re_uconst(
+		R"(<\s*(?:[A-Za-z]\w*\s*)?:\s*[A-Za-z]\w*\s*>)");
+	std::string out;
+	auto last = text.cbegin();
+	for (auto it = std::sregex_iterator(text.begin(), text.end(), re_uconst);
+		it != std::sregex_iterator(); ++it)
+	{
+		out.append(last, text.cbegin() + it->position());
+		out.append(static_cast<std::string::size_type>(it->length()), 'a');
+		last = text.cbegin() + it->position() + it->length();
+	}
+	out.append(last, text.cend());
+	return out;
+}
+
+namespace parse_hint_detail {
+
+/// "line:col" of the byte at @p off, both from 1.
+inline std::string position(const std::string& s, size_t off) {
+	size_t line = 1, start = 0;
+	for (size_t k = 0; k < off && k < s.size(); ++k)
+		if (s[k] == '\n') ++line, start = k + 1;
+	return std::to_string(line) + ":" + std::to_string(off - start + 1);
+}
+
+/// The operator @p text ends with, the longest spelling first (tau.tgf:
+/// wff, bf); "" when it ends with none. `%` also spells a history
+/// reference (`hist %`), `'` ends a term, and a single capital letter (G,
+/// F, U, ...) is a variable or a constant as well, so none of them is one
+/// here.
+inline std::string trailing_operator(const std::string& text) {
+	static const std::regex re(
+		R"((<->|->|<-|!<=|!>=|!<|!>|!\||!\^|!&|<<|>>|<=|>=|!=|:=|&&|\|\||\^\^|<>|\[\]|[=<>+\-*/&|^!]|\b(?:until|release|weak_until|since|trigger|always|sometimes|once|historically|ex|all|fex|fall))\s*$)");
+	std::smatch m;
+	if (!std::regex_search(text, m, re)) return {};
+	return m[1].str();
+}
+
+} // namespace parse_hint_detail
+
 /**
  * @brief Analyze the formula text for common mistakes and return a short
  * hint.
  *
- * Returns empty string if no specific hint applies.  The checks, in order,
+ * A hint is given only when it is true of the input as the grammar reads it
+ * (scan_live_text: comments, quoted strings and `{ constants }` hold no Tau
+ * syntax) and, when the parser's report is passed, of the place where the
+ * parser gave up; otherwise the result is empty. The checks, in order,
  * first match wins: a bare numeral other than 0 and 1 beside a bitvector
  * operand, a first word one edit away from a REPL command and followed by an
- * argument (`sta T.`), a bracket that is not closed or closes nothing, input
- * that ends with an operator, an unknown non-numeric type annotation
- * (against the configured pack's type names). A missing `.` gets no hint:
- * every start symbol that reaches here takes the final `.` as optional, so
- * it never causes a parse error. Pure: no side effects.
+ * argument (`sta T.`), a bracket that is not closed (the parser stopped at
+ * the end) or closes nothing (the parser stopped at it), input that ends
+ * with an operator (the parser stopped at the end), an unknown non-numeric
+ * type annotation (against the configured pack's type names and the
+ * declared ones), and an operand missing right where the parser stopped
+ * inside the input (`(x=)`), and a command (a word or a history reference)
+ * or, after a definition, a formula in brackets right after a '.' that has
+ * no space on either side (`sat x = 0.q`, `sat f(x) := x.(f(y))`), which
+ * ends no command. A missing `.` gets no hint: every start symbol that
+ * reaches here takes the final `.` as optional, so it never causes a parse
+ * error. Pure: no side effects.
  * @tparam node Node type supplying `node::ba::type_names()` and
  * `node::ba::types_joined()`.
  * @param formula Raw formula text that failed to parse.
+ * @param declared_types Names of the types the session declared with
+ * `type` (aliases, ADTs); they are valid annotations beside the pack's.
+ * @param failure Where the parser gave up, when the caller has it.
  * @return A one-line hint, or the empty string.
  */
 template <typename node>
-inline std::string classify_parse_error(const std::string& formula) {
-	static const std::regex re_type_ann(R"([\}a-zA-Z0-9]:\s*[a-zA-Z]\w*)");
+inline std::string classify_parse_error(const std::string& formula,
+	const std::vector<std::string>& declared_types = {},
+	const parse_failure& failure = {})
+{
+	using parse_hint_detail::position;
+	using parse_hint_detail::trailing_operator;
+	static const std::regex re_type_ann(R"([\]\}a-zA-Z0-9]:\s*[a-zA-Z]\w*)");
 	static const std::regex re_type_extract(R"(:(\w+))");
 	// a bv operand beside a bare numeral, as in `o1[t]:bv[8] = 255`
 	static const std::regex re_bare_bv_numeral(
 		R"(:\s*bv\s*\[\s*(\d+)\s*\]\s*(?:!?=|!?<=?|!?>=?|[-+*/%])\s*(\d+)\b)");
 
+	// The input as the grammar reads it: the text of comments, strings and
+	// constants is blank, so a `#` or a bracket inside a constant is no
+	// syntax. Hand-scanned, no regex.
+	const live_text live = scan_live_text(formula);
+
+	// The regex checks below recurse once per character of a repeated run, so
+	// they are skipped for a line with an extreme run (blanking a comment or
+	// a constant makes a run of spaces); the checks that scan the line by
+	// hand still apply.
+	const bool regex_ok = longest_regex_run(formula) <= hint_regex_max_run
+		&& longest_regex_run(live.text) <= hint_regex_max_run;
+	// The checks that read raw text must not take the `>` closing `<a:b>`
+	// or the `:` inside it for syntax. mask_uconsts runs a regex too.
+	const std::string code = regex_ok ? mask_uconsts(live.text) : live.text;
+
+	// where the parser gave up, when it said so
+	const bool located = failure.offset != std::string::npos;
+	const size_t stop = located ? std::min(failure.offset, formula.size())
+		: formula.size();
+	// trailing whitespace and comments are no input the parser stops at
+	const bool at_end = !located || stop >= formula.size()
+		|| live.text.find_first_not_of(" \t\r\n", stop) == std::string::npos;
+
 	// Only 0 and 1 are numerals of every algebra; another bv constant is
 	// written with its type.
-	for (auto it = std::sregex_iterator(formula.begin(), formula.end(),
-		re_bare_bv_numeral); it != std::sregex_iterator(); ++it)
+	if (regex_ok) for (auto it = std::sregex_iterator(code.begin(),
+		code.end(), re_bare_bv_numeral);
+		it != std::sregex_iterator(); ++it)
 	{
 		const std::string n = (*it)[2].str();
 		if (n != "0" && n != "1")
@@ -134,60 +353,61 @@ inline std::string classify_parse_error(const std::string& formula) {
 
 	// A bracket that is not closed, or that closes nothing: the parser
 	// reports where it gave up (often the end of the input), not where the
-	// bracket is. Strings and # comments are skipped.
-	{
-		struct opened { char c; size_t line, col; };
+	// bracket is. Only the brackets the grammar reads as brackets count
+	// (live.text), only when the scan is sure of them, and only when the
+	// parser gave up where the bracket makes it give up: at a bracket that
+	// closes nothing, or at the end for one that is not closed.
+	if (live.sure) {
+		const std::string& text = live.text;
+		struct opened { char c; size_t at; };
 		std::vector<opened> stack;
-		size_t line = 1, col = 0;
-		bool in_string = false, in_comment = false;
-		auto at = [](size_t l, size_t c) {
-			return std::to_string(l) + ":" + std::to_string(c);
-		};
-		for (size_t i = 0; i < formula.size(); ++i) {
-			const char c = formula[i];
-			if (c == '\n') { ++line, col = 0, in_comment = false; continue; }
-			++col;
-			if (in_comment) continue;
-			if (in_string) {
-				if (c == '\\') ++i, ++col;
-				else if (c == '"') in_string = false;
-				continue;
-			}
-			if (c == '"') { in_string = true; continue; }
-			if (c == '#') { in_comment = true; continue; }
-			if (c == '(' || c == '[' || c == '{')
-				stack.push_back({ c, line, col });
-			else if (c == ')' || c == ']' || c == '}') {
-				const char want = c == ')' ? '(' : c == ']' ? '[' : '{';
-				if (stack.empty() || stack.back().c != want)
-					return std::string("the '") + c + "' at "
-						+ at(line, col) + " closes no '" + want + "'";
-				stack.pop_back();
-			}
+		// the bracket that closes nothing, or npos
+		size_t stray = std::string::npos;
+		char wanted = 0;
+		for (size_t i = 0; i < text.size() && stray == std::string::npos;
+			++i)
+		{
+			const char c = text[i];
+			if (c == '(' || c == '[' || (c == '{'
+				&& i == live.unclosed_brace)) stack.push_back({ c, i });
+			else if (c == ')' || c == ']') {
+				wanted = c == ')' ? '(' : '[';
+				if (stack.empty() || stack.back().c != wanted) stray = i;
+				else stack.pop_back();
+			} else if (c == '}' && std::ranges::find(live.stray_braces, i)
+				!= live.stray_braces.end()) wanted = '{', stray = i;
 		}
-		if (!stack.empty())
+		if (stray != std::string::npos) {
+			if (!located || stop == stray)
+				return std::string("the '") + text[stray] + "' at "
+					+ position(formula, stray) + " closes no '" + wanted
+					+ "'";
+		} else if (!stack.empty() && at_end)
 			return std::string("the '") + stack.back().c + "' at "
-				+ at(stack.back().line, stack.back().col)
-				+ " is not closed";
+				+ position(formula, stack.back().at) + " is not closed";
 	}
 
-	// Input that ends with an operator: its operand is missing. A trailing
-	// ' is the complement, which takes no operand after it.
-	{
-		static const std::regex re_trailing_op(
-			R"((<->|->|<<|>>|<=|>=|!=|:=|&&|\|\||\^\^|[=<>+\-*/%&|^!]|\b(?:until|release|weak_until|since|trigger|always|sometimes|ex|all|fex|fall))\s*$)");
-		std::smatch m;
-		if (std::regex_search(formula, m, re_trailing_op))
-			return "the input ends with '" + m[1].str()
+	// Input that ends with an operator: its operand is missing, and the
+	// parser gives up at the end. A trailing ' is the complement, which
+	// takes no operand after it.
+	if (regex_ok && live.sure && at_end)
+		if (const std::string op = trailing_operator(code); !op.empty())
+			return "the input ends with '" + op
 				+ "', which needs an operand after it";
-	}
 
-	// Unknown type annotation; the valid names are the configured pack's.
-	// Syntax: {source}:type or variable:type — match }:word or \w:word.
-	if (std::regex_search(formula, re_type_ann)) {
+	// Unknown type annotation; the valid names are the configured pack's and
+	// the session's declared types, or one declared in this very text.
+	// Syntax: {source}:type, variable:type or stream[offset]:type — match
+	// }:word, \w:word or ]:word.
+	if (regex_ok && std::regex_search(code, re_type_ann)) {
 		constexpr auto known_types = node::ba::type_names();
 		// Extract all :word occurrences and check each.
-		std::string s = formula;
+		static const std::regex re_type_decl(R"(\btype\s+([A-Za-z]\w*))");
+		std::vector<std::string> declared = declared_types;
+		for (auto d = std::sregex_iterator(code.begin(), code.end(),
+			re_type_decl); d != std::sregex_iterator(); ++d)
+				declared.push_back((*d)[1].str());
+		const std::string& s = code;
 		auto it = std::sregex_iterator(s.begin(), s.end(), re_type_extract);
 		for (; it != std::sregex_iterator(); ++it) {
 			std::string t = (*it)[1].str();
@@ -195,12 +415,79 @@ inline std::string classify_parse_error(const std::string& formula) {
 			// annotations -- skip them.
 			if (!t.empty() && std::isdigit(
 				static_cast<unsigned char>(t[0]))) continue;
-			if (std::ranges::find(known_types, t) == known_types.end())
+			if (std::ranges::find(known_types, t) == known_types.end()
+				&& std::ranges::find(declared, t) == declared.end())
 				return "unknown type annotation ':" + t
 				     + "' (valid: "
 				     + std::string(node::ba::types_joined()) + ")";
 		}
 	}
+
+	// An operand missing inside the input, as in `(x=)`: the parser gave up
+	// right after an operator, at a token no operand starts with. A `.`
+	// added at the end does not help, so this hint names what is expected
+	// and where.
+	if (regex_ok && live.sure && located && !at_end) {
+		if (const std::string op = trailing_operator(code.substr(0, stop));
+			!op.empty())
+		{
+			static constexpr auto formula_ops = std::to_array<
+				std::string_view>({ "&&", "||", "^^", "->", "<->", "<-",
+				"[]", "<>", "until", "release", "weak_until", "since",
+				"trigger", "always", "sometimes", "once", "historically" });
+			static constexpr auto binder_ops = std::to_array<
+				std::string_view>({ "ex", "all", "fex", "fall" });
+			const bool logical = std::ranges::find(formula_ops, op)
+				!= formula_ops.end();
+			const bool binder = std::ranges::find(binder_ops, op)
+				!= binder_ops.end();
+			const std::string what = binder ? "a variable"
+				: logical ? "a formula"
+				: op == "!" || op == ":=" ? "an operand" : "a term";
+			return what + " is expected after '" + op + "' at "
+				+ position(formula, stop);
+		}
+	}
+
+	// A '.' with no space before or after it ends no command (tau.tgf cli;
+	// directly before a letter it starts a member path, `x.a`): a command
+	// written right after it, as in `sat x = 0.q`, is no part of the term
+	// before it, and the parser gives up at its first character. Only a
+	// letter (a command word or a name) or a '%' (a history reference) is
+	// taken for the start of such a command, and a '(' after a ':=' (the
+	// main formula after a definition, `sat f(x) := x.(f(y))`): at a digit
+	// (`sat x.1 = 0`), a '(' with no ':=' before it in its command (`x.(a)`,
+	// `f(x) := x. x.(a)`) or after a second '.' (`x..a`) the '.' was not
+	// meant to end a command, and a space would not mend the line.
+	const auto starts_command = [](char c) {
+		return std::isalpha(static_cast<unsigned char>(c)) || c == '%';
+	};
+	const auto is_space = [](char c) {
+		return std::isspace(static_cast<unsigned char>(c)) != 0;
+	};
+	// Where the command (or definition) that holds the byte before @p end
+	// starts: after the last '.' before it with a space before or after
+	// it, which ends a command or a definition (tau.tgf cli, definitions).
+	const auto command_start = [&](size_t end) {
+		const std::string& t = live.text;
+		for (size_t k = std::min(end, t.size()); k-- > 0; )
+			if (t[k] == '.' && ((k + 1 < t.size() && is_space(t[k + 1]))
+				|| (k > 0 && is_space(t[k - 1])))) return k + 1;
+		return size_t{ 0 };
+	};
+	if (live.sure && located && !at_end && stop >= 2
+		&& stop < live.text.size() && live.text[stop - 1] == '.'
+		&& (starts_command(live.text[stop])
+			|| (live.text[stop] == '('
+				&& live.text.find(":=", command_start(stop - 1))
+					< stop))
+		&& live.text[stop - 2] != '.'
+		&& !std::isspace(static_cast<unsigned char>(live.text[stop - 2])))
+			return "the '.' at " + position(formula, stop - 1)
+				+ " ends no command: a '.' with no space before or "
+				"after it never does (before a letter it starts a "
+				"member path, as in x.a); write a space after a '.' "
+				"that ends a command";
 
 	return "";
 }
