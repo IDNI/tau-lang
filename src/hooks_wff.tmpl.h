@@ -668,11 +668,12 @@ tref get_hook<node>::wff_eq_cte(const node& v, const tref* ch, size_t len, tref 
 	}
 	if (tref cond = zc.value().value_or(nullptr); cond)
 		return tau::get(cond, r);
-	// An undecided constant leaves the atom: it is decided, and the failure
-	// reported, by the normalization that reaches it.
+	// An undecided constant leaves the atom, and a reason its answer must
+	// give with the report (note_pending_undecided_reason); another failure
+	// is reported by the decision that reaches the atom.
 	auto is_zero = node::ba::is_zero(l | tt::ba_constant);
 	if (!is_zero.has_value()) {
-		note_pending_nested_tau_refusal(std::move(is_zero));
+		note_pending_undecided_reason(std::move(is_zero));
 		return tau::get_raw(v, ch, len, r);
 	}
 	return is_zero.value() ? bare_wff_T<node>(r) : bare_wff_F<node>(r);
@@ -791,11 +792,12 @@ tref get_hook<node>::wff_neq_cte(const node& v, const tref* ch, size_t len, tref
 	}
 	if (tref cond = zc.value().value_or(nullptr); cond)
 		return tau::get(tau::build_wff_neg(cond), r);
-	// An undecided constant leaves the atom: it is decided, and the failure
-	// reported, by the normalization that reaches it.
+	// An undecided constant leaves the atom, and a reason its answer must
+	// give with the report (note_pending_undecided_reason); another failure
+	// is reported by the decision that reaches the atom.
 	auto is_zero = node::ba::is_zero(l | tt::ba_constant);
 	if (!is_zero.has_value()) {
-		note_pending_nested_tau_refusal(std::move(is_zero));
+		note_pending_undecided_reason(std::move(is_zero));
 		return tau::get_raw(v, ch, len, r);
 	}
 	return is_zero.value() ? bare_wff_F<node>(r) : bare_wff_T<node>(r);

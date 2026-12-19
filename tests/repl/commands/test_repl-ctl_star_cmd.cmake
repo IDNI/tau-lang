@@ -188,6 +188,12 @@ foreach(_cmd valid sat realizable)
 		"${_no_spot_error}"
 		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|could not be decided|no verdict is given|UNKNOWN|Aborted|core dumped")
 endforeach()
+# `normalize` leaves a constant of type tau whose zero test needs the game
+# undecided, and says what is missing, in place of an answer with no reason.
+add_raw_repl_test(normalize-no_spot_says_why_a_constant_stays
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"set charvar off. normalize { { sometimes ((o1[t-2] != 0 && [t < 2]) || (o3[t] = o3[1] && i1[t] = o3[t-1]) || (o4[1] = 0 && [t >= 3])) }:tau } = 1\""
+	"${_no_spot_error}"
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|Aborted|core dumped")
 # The decisions that `valid` asks give their error once, and it is the last
 # line: no decision adds a line of its own after it. What may follow is only
 # the timings and counts of the report: a name, a colon and a value at the

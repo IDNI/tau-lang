@@ -218,17 +218,6 @@ inline bool has_nested_tau_refusal(const report& rep) {
 	return false;
 }
 
-/// @brief note_pending_failure of @p r when it is the refusal of a tau
-/// constant (has_nested_tau_refusal), and nothing for another failure:
-/// a caller that leaves its atom undecided keeps the reason, so that the
-/// undecided answer says it (nested_tau_refusal_message) and not UNKNOWN.
-template <typename T>
-void note_pending_nested_tau_refusal(result<T>&& r) {
-	if (!r.has_error()) return;
-	report rep = std::move(r).report();
-	if (has_nested_tau_refusal(rep)) note_pending_report(std::move(rep));
-}
-
 /// @brief The message of the tau constant refusal waiting in
 /// @ref pending_report, if one does (names_tau_constant_refusal), or of the
 /// refusal of a condition on an uninterpreted constant that a tau constant
@@ -617,6 +606,32 @@ inline void append_node_alone(report& out, const report& rep, size_t i) {
 	out.push_node(n.tag, key_of(n.key), n.value, extra);
 	out.nodes().back().printed = n.printed;
 	out.pop_node();
+}
+
+/// @brief Notes in @ref pending_report why @p r leaves the atom of its
+/// caller undecided, when the answer must give the reason: the refusal of a
+/// tau constant (has_nested_tau_refusal), so that the undecided answer says
+/// it (nested_tau_refusal_message) and not UNKNOWN, or a tool or a setting
+/// the user has not set up (missing_configuration), without which the atom
+/// stays undecided whoever asks about it next. Another failure is not noted:
+/// the decision that reaches the atom meets it again and reports it. Only
+/// the errors are noted, each once while it waits: a rewriter asks about the
+/// same atom at every place it occurs.
+template <typename T>
+void note_pending_undecided_reason(result<T>&& r) {
+	if (!r.has_error()) return;
+	const report rep = std::move(r).report();
+	if (!has_nested_tau_refusal(rep) && !missing_configuration(rep)) return;
+	std::set<std::string> told;
+	const auto& waiting = pending_report();
+	for (size_t i = 0; i < waiting.nodes().size(); ++i)
+		told.insert(waiting.format_message(i));
+	report reason;
+	for (size_t i = 0; i < rep.nodes().size(); ++i)
+		if (diag::is_error(rep.nodes()[i].tag)
+			&& told.insert(rep.format_message(i)).second)
+				append_node_alone(reason, rep, i);
+	if (!reason.nodes().empty()) note_pending_report(std::move(reason));
 }
 
 /// @brief Keeps the errors and warnings of @p rep under every scope named
