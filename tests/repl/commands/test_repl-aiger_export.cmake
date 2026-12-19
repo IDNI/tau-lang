@@ -46,9 +46,15 @@ add_raw_repl_test(aiger_export-two_step_history
 # circuit. Every statement starts at step 0, so the reads are written forward:
 # the delay reads back as far.
 if(NOT WIN32 AND NOT EMSCRIPTEN)
-	foreach(_far "far_lookback;100000" "lookback_of_a_million_steps;1000000")
-		list(GET _far 0 _name)
-		list(GET _far 1 _steps)
+	foreach(_name far_lookback lookback_of_a_million_steps)
+		set(_steps 100000)
+		if(_name STREQUAL "lookback_of_a_million_steps")
+			# more stack than macOS gives a process
+			if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+				continue()
+			endif()
+			set(_steps 1000000)
+		endif()
 		add_raw_repl_test(aiger_export-${_name}_obeys_the_time_limit
 			"d=$(mktemp -d) && printf 'G(o1[t+${_steps}]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && s=$(date +%s); out=$(${TAU_RUN} --time-limit 2 gen --aiger \"$d/s.tau\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; ls \"$d\"; rm -rf \"$d\""
 			"exit=1 took=[0-9] .*time limit reached"

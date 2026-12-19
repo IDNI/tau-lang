@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #if defined(__EMSCRIPTEN__)
@@ -31,9 +32,9 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 #ifdef __linux__
 #include <sys/prctl.h>
-#include <sys/resource.h>
 #endif
 #include <unistd.h>
 extern char** environ;
@@ -492,6 +493,20 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 
 #else // POSIX
 
+/// Raises the soft limit of the stack of this process to the hard one, which
+/// a program started after it keeps (spawn_options::deep_stack). Returns the
+/// limit it had, to put back, or nothing when it did not change. It makes
+/// system calls only, so the child of a fork may call it.
+inline std::optional<rlimit> raise_stack_limit() {
+	rlimit own{};
+	if (::getrlimit(RLIMIT_STACK, &own) != 0 || own.rlim_cur == own.rlim_max)
+		return std::nullopt;
+	rlimit raised = own;
+	raised.rlim_cur = own.rlim_max;
+	if (::setrlimit(RLIMIT_STACK, &raised) != 0) return std::nullopt;
+	return own;
+}
+
 #ifdef __linux__
 /// The full path of @p name: as it is when it holds a '/', else the first
 /// executable of that name in a directory of PATH; empty when none.
@@ -564,14 +579,7 @@ inline int linux_spawn_child(pid_t& pid, const std::vector<char*>& cargv,
 		}
 		if (pipefd[1] > STDERR_FILENO) ::close(pipefd[1]);
 		if (in_fd >= 0 && ::dup2(in_fd, STDIN_FILENO) < 0) fail(errno);
-		// spawn_options::deep_stack
-		rlimit stack{};
-		if (deep_stack && ::getrlimit(RLIMIT_STACK, &stack) == 0
-			&& stack.rlim_cur != stack.rlim_max)
-		{
-			stack.rlim_cur = stack.rlim_max;
-			(void)::setrlimit(RLIMIT_STACK, &stack);
-		}
+		if (deep_stack) (void)raise_stack_limit();
 		::execve(path.c_str(), cargv.data(), environ);
 		fail(errno);
 	}
@@ -788,7 +796,11 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	}
 	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
 	posix_spawnattr_setpgroup(&attr, 0);
+	// The child starts with the limits of this process.
+	const std::optional<rlimit> own_stack = opts.deep_stack
+		? raise_stack_limit() : std::nullopt;
 	int rc = posix_spawnp(&pid, cargv[0], &fa, &attr, cargv.data(), environ);
+	if (own_stack) (void)::setrlimit(RLIMIT_STACK, &*own_stack);
 	posix_spawnattr_destroy(&attr);
 	posix_spawn_file_actions_destroy(&fa);
 #endif
