@@ -292,6 +292,32 @@ inline bool report_has_code(const report& rep, code c) {
 	return false;
 }
 
+/// @brief Whether @p rep holds an error or a warning, the messages a user
+/// reads. Scopes, timings and counters are none.
+/// @param rep The report to search.
+inline bool report_tells_message(const report& rep) {
+	return std::ranges::any_of(rep.nodes(), [](const auto& n) {
+		return diag::is_error(n.tag) || diag::is_warning(n.tag);
+	});
+}
+
+/// @brief Keeps @p rep in @p reports under @p key, for a hit of the cache
+/// beside it to append, when it holds a message (report_tells_message).
+/// A report of timings and counters alone is not kept: a hit does none of
+/// that work again, and a caller that asks the same question many times, as
+/// the data game does for each value of a comparison, would hold a copy of
+/// it for every hit.
+/// @tparam Reports A map from the keys of the cache to reports.
+/// @param reports The reports kept beside the cache.
+/// @param key The key of the cached value.
+/// @param rep The report of its computation.
+template <typename Reports, typename Key>
+void keep_messages_for_hits(Reports& reports, const Key& key,
+	const report& rep)
+{
+	if (report_tells_message(rep)) reports.emplace(key, rep);
+}
+
 /// @brief Whether @p rep carries an error tagged @p c and no error of any
 /// other code, so a check expecting that one failure cannot pass on another:
 /// a solve that gave up on a value for its size fails with code::unsat and

@@ -472,9 +472,9 @@ result<tref> boole_normal_form(tref formula) {
 		LOG_TRACE << "boole_normal_form/bnf: " << LOG_FM(bnf);
 #ifdef TAU_CACHE
 		cache.emplace(bnf, bnf);
-		report_cache.emplace(bnf, r.report());
+		keep_messages_for_hits(report_cache, bnf, r.report());
 		cache.emplace(formula, bnf);
-		report_cache.emplace(formula, r.report());
+		keep_messages_for_hits(report_cache, formula, r.report());
 #endif // TAU_CACHE
 		return r.with_value(bnf);
 	}
@@ -491,9 +491,9 @@ result<tref> boole_normal_form(tref formula) {
 	LOG_TRACE << "boole_normal_form/eq_bnf: " << LOG_FM(eq_bnf);
 #ifdef TAU_CACHE
 	cache.emplace(eq_bnf, eq_bnf);
-	report_cache.emplace(eq_bnf, r.report());
+	keep_messages_for_hits(report_cache, eq_bnf, r.report());
 	cache.emplace(formula, eq_bnf);
-	report_cache.emplace(formula, r.report());
+	keep_messages_for_hits(report_cache, formula, r.report());
 #endif // TAU_CACHE
 	return r.with_value(eq_bnf);
 }
@@ -531,9 +531,9 @@ result<tref> term_boole_normal_form(tref formula) {
 	LOG_TRACE << "term_boole_normal_form/tbnf: " << LOG_FM(tbnf);
 #ifdef TAU_CACHE
 	cache.emplace(tbnf, tbnf);
-	report_cache.emplace(tbnf, r.report());
+	keep_messages_for_hits(report_cache, tbnf, r.report());
 	cache.emplace(formula, tbnf);
-	report_cache.emplace(formula, r.report());
+	keep_messages_for_hits(report_cache, formula, r.report());
 #endif // TAU_CACHE
 	return r.with_value(tbnf);
 }

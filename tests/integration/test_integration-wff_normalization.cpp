@@ -1332,5 +1332,11 @@ TEST_SUITE("Normalizer entry points") {
 		CHECK( first.value() == again.value() );
 		CHECK( count_messages(first.report(), "limit of") == 0 );
 		CHECK( count_messages(again.report(), "limit of") == 0 );
+		// The timings and the counts of the first computation are work the
+		// hit does not do again: a caller that asks the same question many
+		// times, as the data game does for each value of a comparison, and
+		// keeps each report would hold a copy of them for every hit.
+		CHECK( !first.report().nodes().empty() );
+		CHECK( again.report().nodes().empty() );
 	}
 }

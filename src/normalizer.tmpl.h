@@ -442,10 +442,10 @@ result<tref> normalize(tref form) {
 #ifdef TAU_CACHE
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
-	// The report of the first computation carries user-facing warnings
-	// (a limit hit while eliminating quantifiers, a declined blast): a
-	// hit replays it, as boole_normal_form does, so a repeated request
-	// explains an undecided answer the same way the first one did.
+	// The first computation can leave user-facing warnings (a limit hit
+	// while eliminating quantifiers, a declined blast): a hit tells them
+	// again, as boole_normal_form does, so a repeated request explains an
+	// undecided answer the same way the first one did.
 	using report_cache_t = subtree_unordered_map<node, report>;
 	static report_cache_t& report_cache
 		= tau::template create_cache<report_cache_t>();
@@ -519,7 +519,7 @@ result<tref> normalize(tref form) {
 		TAU_TRY(normalized, normalize<node>(expanded));
 #ifdef TAU_CACHE
 		cache.emplace(cache_key, normalized);
-		report_cache.emplace(cache_key, r.report());
+		keep_messages_for_hits(report_cache, cache_key, r.report());
 #endif // TAU_CACHE
 		LOG_TRACE << "normalize/result: " << LOG_FM(normalized);
 		return r.with_assert_check_value(normalized);
@@ -537,9 +537,9 @@ result<tref> normalize(tref form) {
 	}
 #ifdef TAU_CACHE
 	cache.emplace(cache_key, result);
-	report_cache.emplace(cache_key, r.report());
+	keep_messages_for_hits(report_cache, cache_key, r.report());
 	cache.emplace(form, result); // the intermediate is a valid key too
-	report_cache.emplace(form, r.report());
+	keep_messages_for_hits(report_cache, form, r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
@@ -682,7 +682,7 @@ result<tref> normalize_non_temp(tref fm) {
 	using tau = tree<node>;
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
-	// Replay the first computation's report on a hit (see normalize).
+	// A hit tells the first computation's messages again (see normalize).
 	using report_cache_t = subtree_unordered_map<node, report>;
 	static report_cache_t& report_cache
 		= tau::template create_cache<report_cache_t>();
@@ -727,7 +727,7 @@ result<tref> normalize_non_temp(tref fm) {
 	result = decide_ground_formula<node>(result);
 #ifdef TAU_CACHE
 	cache.emplace(fm, result);
-	report_cache.emplace(fm, r.report());
+	keep_messages_for_hits(report_cache, fm, r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
