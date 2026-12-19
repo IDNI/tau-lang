@@ -69,6 +69,14 @@ inline std::string request_time_limit_reached(int timeout_sec) {
 		+ " s) was reached";
 }
 
+// The options of every call of a Spot tool, each of which recurses on the
+// formula or the automaton it reads (spawn_options::deep_stack).
+inline spawn_options spot_spawn_options() {
+	spawn_options opts;
+	opts.deep_stack = true;
+	return opts;
+}
+
 // spawn_capture with the watchdog @p budget leaves. When nothing is left
 // the tool does not start, and the error carries label::timeout as the
 // kill of a watchdog does.
@@ -78,7 +86,8 @@ inline result<std::string> spawn_within(const tool_budget& budget,
 	const auto left = budget.left();
 	// spawn_capture refuses an empty argv itself
 	if (left || argv.empty())
-		return spawn_capture(argv, left.value_or(0), std::move(exit_ok));
+		return spawn_capture(argv, left.value_or(0), std::move(exit_ok),
+			spot_spawn_options());
 	result<std::string> r;
 	return r.with_error(code::runtime_error, "the command was not started: "
 		+ request_time_limit_reached(budget.seconds),
@@ -1092,7 +1101,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	// what ltlsynt writes on stderr tells a construction that gave up on
 	// the formula from a tool that failed
 	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
-	spawn_options with_err;
+	spawn_options with_err = spot_spawn_options();
 	with_err.stderr_path = err.path();
 	auto spawned = spawn_capture(argv, *watchdog, exit_ok, with_err);
 	if (!spawned.has_value()) {
@@ -1423,7 +1432,7 @@ inline result<std::string> synthesize_game_once(const std::string& formula,
 	auto exit_ok = [](int c) { return c == 0 || c == 1; };
 	// as in synthesize_once: stderr tells a construction that gave up
 	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
-	spawn_options with_err;
+	spawn_options with_err = spot_spawn_options();
 	with_err.stderr_path = err.path();
 	auto spawned = spawn_capture(argv, *watchdog, exit_ok, with_err);
 	if (!spawned.has_value()) {
@@ -1527,7 +1536,7 @@ inline result<std::string> to_dot(const std::string& hoa_text, int timeout_sec) 
 	result<std::string> r;
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_strategy", hoa_text));
 	TAU_TRY(auto dot, spawn_capture({"autfilt", "--dot", tmp.path()},
-		timeout_sec, [](int c) { return c == 0; }));
+		timeout_sec, [](int c) { return c == 0; }, spot_spawn_options()));
 	return r.with_value(std::move(dot));
 }
 
@@ -1537,7 +1546,7 @@ inline result<bool> is_tautology(const std::string& formula, int timeout_sec) {
 	// MAX_ARG_STRLEN
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
 	TAU_TRY(auto out, spawn_capture({"ltlfilt", "-r", "-F", tmp.path()},
-		timeout_sec, [](int c) { return c == 0; }));
+		timeout_sec, [](int c) { return c == 0; }, spot_spawn_options()));
 	while (!out.empty() && std::isspace((unsigned char) out.back()))
 		out.pop_back();
 	return r.with_value(out == "1");
@@ -1549,7 +1558,8 @@ inline result<std::string> from_ltlf(const std::string& formula,
 	result<std::string> r;
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
 	TAU_TRY(auto out, spawn_capture({"ltlfilt", "--from-ltlf=" + alive,
-		"-F", tmp.path()}, timeout_sec, [](int c) { return c == 0; }));
+		"-F", tmp.path()}, timeout_sec, [](int c) { return c == 0; },
+		spot_spawn_options()));
 	while (!out.empty() && std::isspace((unsigned char) out.back()))
 		out.pop_back();
 	if (out.empty())
@@ -1568,7 +1578,7 @@ inline result<std::vector<bool>> are_tautologies(
 	for (const auto& f : formulas) text += f + "\n";
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", text));
 	TAU_TRY(auto out, spawn_capture({"ltlfilt", "-r", "-F", tmp.path()},
-		timeout_sec, [](int c) { return c == 0; }));
+		timeout_sec, [](int c) { return c == 0; }, spot_spawn_options()));
 	std::vector<bool> taut;
 	taut.reserve(formulas.size());
 	size_t start = 0;

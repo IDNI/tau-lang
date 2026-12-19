@@ -33,6 +33,7 @@
 #include <sys/wait.h>
 #ifdef __linux__
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #endif
 #include <unistd.h>
 extern char** environ;
@@ -515,9 +516,10 @@ inline std::string linux_find_exe(const std::string& name) {
 /// signal, so the child dies with tau even when tau is killed by SIGKILL.
 /// The death signal follows the thread that forks, which waits for the
 /// child. Between fork and exec the child makes async-signal-safe calls
-/// only. Returns 0, or the errno of the failed start.
+/// only. @p deep_stack is spawn_options::deep_stack. Returns 0, or the errno
+/// of the failed start.
 inline int linux_spawn_child(pid_t& pid, const std::vector<char*>& cargv,
-	const int pipefd[2], int in_fd, int err_fd, bool merge)
+	const int pipefd[2], int in_fd, int err_fd, bool merge, bool deep_stack)
 {
 	const std::string path = linux_find_exe(cargv[0]);
 	if (path.empty()) return ENOENT;
@@ -562,6 +564,14 @@ inline int linux_spawn_child(pid_t& pid, const std::vector<char*>& cargv,
 		}
 		if (pipefd[1] > STDERR_FILENO) ::close(pipefd[1]);
 		if (in_fd >= 0 && ::dup2(in_fd, STDIN_FILENO) < 0) fail(errno);
+		// spawn_options::deep_stack
+		rlimit stack{};
+		if (deep_stack && ::getrlimit(RLIMIT_STACK, &stack) == 0
+			&& stack.rlim_cur != stack.rlim_max)
+		{
+			stack.rlim_cur = stack.rlim_max;
+			(void)::setrlimit(RLIMIT_STACK, &stack);
+		}
 		::execve(path.c_str(), cargv.data(), environ);
 		fail(errno);
 	}
@@ -741,7 +751,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	pid_t pid;
 #ifdef __linux__
 	int rc = linux_spawn_child(pid, cargv, pipefd, in_fd, err_fd,
-		opts.merge_stderr);
+		opts.merge_stderr, opts.deep_stack);
 #else
 	posix_spawn_file_actions_t fa;
 	if (posix_spawn_file_actions_init(&fa) != 0) {
