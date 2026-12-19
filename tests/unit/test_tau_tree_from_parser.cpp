@@ -572,33 +572,6 @@ TEST_SUITE("tree::get from a stream, a file and a parse result") {
 	}
 }
 
-#ifdef TAU_TEST_STACK_OF_THREAD
-// Runs f on a thread whose stack has `bytes` and waits for it; false when the
-// thread could not be made.
-static bool run_on_stack_of(size_t bytes, std::function<void()> f) {
-	pthread_attr_t attr;
-	if (pthread_attr_init(&attr) != 0) return false;
-	pthread_t t{};
-	const bool started = pthread_attr_setstacksize(&attr, bytes) == 0
-		&& pthread_create(&t, &attr, [](void* p) -> void* {
-			(*static_cast<std::function<void()>*>(p))();
-			return nullptr;
-		}, &f) == 0;
-	pthread_attr_destroy(&attr);
-	if (started) pthread_join(t, nullptr);
-	return started;
-}
-
-// The text of the errors of r, one per line.
-static std::string error_text(const idni::tau_lang::result<tref>& r) {
-	std::string out;
-	const auto& rep = r.report();
-	for (size_t k = 0; k < rep.nodes().size(); ++k)
-		if (is_error(rep.nodes()[k].tag))
-			out += rep.format_message(k) + "\n";
-	return out;
-}
-
 // A term reads as the precedence of its operators groups it (README,
 // "Precedence of term operations"), whatever operators stand beside them.
 TEST_SUITE("parsing chains of term operators") {
@@ -704,6 +677,33 @@ TEST_SUITE("parsing chains of term operators") {
 		CHECK( same("a + b + (tau) c d e", "(a + b) + (((tau) c) (d e))") );
 		CHECK( same("a + min(b, c | d) * e", "a + ((min(b, (c | d))) * e)") );
 	}
+}
+
+#ifdef TAU_TEST_STACK_OF_THREAD
+// Runs f on a thread whose stack has `bytes` and waits for it; false when the
+// thread could not be made.
+static bool run_on_stack_of(size_t bytes, std::function<void()> f) {
+	pthread_attr_t attr;
+	if (pthread_attr_init(&attr) != 0) return false;
+	pthread_t t{};
+	const bool started = pthread_attr_setstacksize(&attr, bytes) == 0
+		&& pthread_create(&t, &attr, [](void* p) -> void* {
+			(*static_cast<std::function<void()>*>(p))();
+			return nullptr;
+		}, &f) == 0;
+	pthread_attr_destroy(&attr);
+	if (started) pthread_join(t, nullptr);
+	return started;
+}
+
+// The text of the errors of r, one per line.
+static std::string error_text(const idni::tau_lang::result<tref>& r) {
+	std::string out;
+	const auto& rep = r.report();
+	for (size_t k = 0; k < rep.nodes().size(); ++k)
+		if (is_error(rep.nodes()[k].tag))
+			out += rep.format_message(k) + "\n";
+	return out;
 }
 
 // The parser shapes a parse tree with a stack frame per level, so a tree
