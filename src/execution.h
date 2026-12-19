@@ -97,17 +97,18 @@ struct repeat_each {
 /// Formerly a cap on the rounds of `repeat_all` and `repeat_each`. Nothing
 /// reads it any more: a rewrite that neither settles nor cycles runs until a
 /// limit of the command (`time-limit`, `memory-limit`) is reached. The option
-/// `--max-rewrite-rounds` (REPL `rewriterounds`,
-/// `api::set_max_rewrite_rounds`) is still accepted and has no effect.
+/// `max-rewrite-rounds` (`--max-rewrite-rounds`, `set max-rewrite-rounds`,
+/// `TAU_MAX_REWRITE_ROUNDS`, `api::set_max_rewrite_rounds`) is still accepted
+/// and has no effect.
 inline size_t max_rewrite_rounds = 0;
 
 /// Formerly a cap on the passes of definition expansion (the rounds of
 /// `nso_rr_apply` and the passes of `expand_defs_until_settled`). Nothing
 /// reads it any more: an expansion that keeps growing runs until a limit of
 /// the command is reached, and one that comes back to an earlier form is an
-/// error that blames the definitions. The option `--max-def-passes` (REPL
-/// `defpasses`, `api::set_max_def_passes`) is still accepted and has no
-/// effect.
+/// error that blames the definitions. The option `max-def-passes`
+/// (`--max-def-passes`, `set max-def-passes`, `TAU_MAX_DEF_PASSES`,
+/// `api::set_max_def_passes`) is still accepted and has no effect.
 inline size_t max_def_passes = 0;
 
 /**
