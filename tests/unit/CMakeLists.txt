@@ -14,6 +14,7 @@ set(TESTS
 	ba_descriptor_pack
 	ba_descriptor_pack_full
 	ba_pack_traits
+	bounded_arithmetic
 	literal_incomplete
 	ltl_aba_limits
 	ba_types
