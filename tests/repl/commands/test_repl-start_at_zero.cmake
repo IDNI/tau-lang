@@ -181,11 +181,11 @@ add_repl_test(start_at_zero-stored_always_under_or_moves_the_group
 add_repl_test(start_at_zero-finite_read_back_as_before
 	"sat (G [t <= 0]) && (G ([t > 1] -> o2[t] = o2[t-2]))"
 	"%1: T[\r\n]" NO_TRACE
-	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%1: F|not supported|rror")
+	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
 add_repl_test(start_at_zero-finite_uncovered_read_as_before
 	"sat G o5[t] = o5[t-1]"
 	"%1: T[\r\n]" NO_TRACE
-	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%1: F|not supported|rror")
+	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
 # A `set ltl-semantics finite` on the same line runs after the line is
 # parsed: the decision still reads the formula as written, not rewritten
 # for the start at step 0 of infinite traces.
@@ -369,7 +369,7 @@ add_repl_test(start_at_zero-history_selected_reads_at_t_decided_alone
 add_repl_test(start_at_zero-history_derived_finite_decided
 	"n G o5[t] = o5[t-1]. sat %1"
 	"%2: T[\r\n]" NO_TRACE
-	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%2: F|not supported|rror")
+	ENV TAU_LTL_SEMANTICS=finite FAIL_REGEX "%2: F|not supported|rror" REQUIRES ltlsynt)
 add_repl_test(start_at_zero-history_derived_infinite_refused
 	"n G o5[t] = o5[t-1]. sat %1"
 	"${_derived_refused}" NO_TRACE
