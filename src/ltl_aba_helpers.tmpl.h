@@ -9,6 +9,20 @@ namespace idni::tau_lang {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
+// The text @p x read @p n steps later: @p n nested operators @p op, each
+// with its parenthesis (`X(X(x))`), built in one piece. Wrapping the text
+// once per step copies all of it each time, which is quadratic in a delay.
+inline std::string nested_next(std::string_view x, int_t n,
+	std::string_view op = "X(")
+{
+	std::string s;
+	if (n > 0) s.reserve(static_cast<size_t>(n) * (op.size() + 1) + x.size());
+	for (int_t i = 0; i < n; ++i) s += op;
+	s += x;
+	if (n > 0) s.append(static_cast<size_t>(n), ')');
+	return s;
+}
+
 // Operators the safety pipeline cannot decide satisfiability for.
 inline bool sat_needs_ltl_pipeline(size_t nt) {
 	return nt == tau_parser::wff_until || nt == tau_parser::wff_release
@@ -1629,13 +1643,16 @@ static result<std::string> skeleton_wff_with_testers(
 		// end is false or true there as in the formula part.
 		const auto [strong, weak] = forward_reach<node>(n);
 		const std::string alive = ltl_alive_prop;
-		std::string read = p;
-		for (int_t i = d - 1; i >= 0; --i) {
+		// as nested_next, with the operator of each step
+		std::string read;
+		for (int_t i = 0; i < d; ++i) {
 			const bool strong_next = i < strong || strong >= weak;
-			if (!c.alive) read = (strong_next ? "X[!](" : "X(") + read + ")";
-			else if (strong_next) read = "X[!](" + alive + " & " + read + ")";
-			else read = "X(!" + alive + " | " + read + ")";
+			if (!c.alive) read += strong_next ? "X[!](" : "X(";
+			else if (strong_next) read += "X[!](" + alive + " & ";
+			else read += "X(!" + alive + " | ";
 		}
+		read += p;
+		read.append(static_cast<size_t>(d), ')');
 		return r.with_value(step_guarded(body_max_lookback<node>(n), read, c));
 	}
 
@@ -2158,11 +2175,9 @@ ltl_skeleton_with_testers(
 		// Spot's `X` is the weak next of LTLf: a trace may end before it. A
 		// clause that cannot hold past the end needs its witness inside the
 		// trace, so it takes the strong one.
-		const std::string next = ltl_finite_decision
+		const std::string_view next = ltl_finite_decision
 			&& value_past_trace_end<node>(shifted) == false ? "X[!](" : "X(";
-		for (int_t i = k; i > 0; --i)
-			cs = next + cs + ")";
-		return r.with_value("(" + held + cs + ")");
+		return r.with_value("(" + held + nested_next(cs, k, next) + ")");
 	};
 	TAU_TRY(std::string skel, clauses(fm, true));
 	return r.with_value(std::make_pair(std::move(skel), std::move(testers)));
