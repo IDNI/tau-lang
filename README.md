@@ -7231,7 +7231,12 @@ of the data game played on its game (`set_ltl_algorithm`, `set_ltl_propositions`
 `set_ltl_mealy_max_states`, `set_ltl_mealy_max_edges`,
 `set_compile_max_table_edges` and `set_compile_build_timeout`) have no
 counterpart there, and neither has `set_max_blast_reentry_depth`, whose `bv`
-algebra the WebAssembly build leaves out.
+algebra the WebAssembly build leaves out. A command whose answer needs
+`ltlsynt` ends there with a configuration error that says so, as
+`realizable F (o1[t] = i1[t])` does. So do a `solve` and a `run` whose clause
+looks back when only its game decides it, such as
+`solve x:tau != 0 && x < {G o1[t-1] = 1}:tau`. `normalize` leaves a constant
+of type `tau` whose zero test needs the game undecided, with the same message.
 [`bindings/js/tests/budgets.js`](bindings/js/tests/budgets.js) calls each
 setter the module binds.
 

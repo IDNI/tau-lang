@@ -1063,7 +1063,7 @@ add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
 add_repl_test(run_cmd-refuted_clause_is_unsat
 	"run 3 steps G (([t > 0] -> o1[t]:sbf != o1[t-1]:sbf) && o1[t]:sbf = i1[t]:sbf)"
 	"Tau specification is unsat" NO_TRACE
-	FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES sbf)
+	FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES sbf ltlsynt)
 # An undecided disjunct beside a refuted one leaves the spec undecided, in
 # either order: the answer is the time budget the user set for a bitvector
 # question, which stopped it. The spec reads no input, so the safety pipeline
