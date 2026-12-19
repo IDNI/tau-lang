@@ -2565,7 +2565,7 @@ is), and without that declaration it has none. A stream that an earlier
 command only names (`i5` in `realizable always o1[t] = i5[t]`) is not
 declared by that, and the programs of a later set do not read it. An expression none of whose
 sets reads an input, with no input declared, is decided as the plain
-combination of the specifications, since such a program has one trace:
+combination of the specifications:
 there `'` is the negation and `|` the disjunction. The complement and the union themselves stay terms until they
 are decided, because whether the expression reads an input is known only
 then: `{ { always o1[t] = 0 }:tau }'` is not the set

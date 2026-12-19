@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <functional>
+#include <random>
+
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
@@ -605,6 +608,194 @@ TEST_SUITE("eliminability") {
 	}
 }
 
+// A formula can hold one subformula in exponentially many places, as the
+// unrolled formulas of the fixpoint search do. analyse_formula gives the
+// verdicts of a walk over every one of them, and does not make that walk.
+TEST_SUITE("analyse_formula: repeated subformulas") {
+
+	using verdict_map = subtree_unordered_map<node_t, elim_verdict>;
+
+	static tref bound_by(tref quantifier) {
+		return tau::get(quantifier).find_top(
+			(bool(*)(tref)) is_var_or_capture<node_t>);
+	}
+
+	// The verdicts as they are defined: by a walk over every occurrence.
+	static verdict_map walk_every_occurrence(tref fm) {
+		scoped_verdict_resolver<node_t> ref, arith;
+		verdict_map res;
+		auto record = [&] {
+			subtree_unordered_set<node_t> seen;
+			for (tref n : ref.scoped.innermost_members()) seen.insert(n);
+			for (tref n : arith.scoped.innermost_members()) seen.insert(n);
+			for (tref n : seen) {
+				const auto v = join(ref.kind_of(n), arith.kind_of(n));
+				auto [it, first] = res.emplace(n, v);
+				if (!first) it->second = join(it->second, v);
+			}
+		};
+		std::function<void(tref)> walk = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (is_quantifier<node_t>(n)) {
+				ref.open(), arith.open();
+				ref.insert(bound_by(n), elim_verdict::eliminable);
+				arith.insert(bound_by(n), elim_verdict::eliminable);
+				for (tref c : t.get_children()) walk(c);
+				record();
+				ref.close(), arith.close();
+			} else if (t.is(tau::wff) && t.child_is(tau::wff_ref)) {
+				ref.assign(n, elim_verdict::frozen);
+				for (tref v : get_free_vars<node_t>(n)) ref.merge(n, v);
+			} else if (is_atomic_fm<node_t>(n)) {
+				ref.assign(n, elim_verdict::eliminable);
+				arith.assign(n,
+					idni::tau_lang::detail::atom_arith_verdict<node_t>(
+						n, true));
+				for (tref v : get_free_vars<node_t>(n)) {
+					ref.merge(n, v);
+					if (pack_type_has_arith_ops<node_t>(
+						tau::get(v).get_ba_type())) arith.merge(n, v);
+				}
+			} else for (tref c : t.get_children()) walk(c);
+		};
+		walk(fm);
+		record();
+		return res;
+	}
+
+	static bool same_verdicts(const verdict_map& a, const verdict_map& b) {
+		if (a.size() != b.size()) return false;
+		for (const auto& [n, v] : a) {
+			auto it = b.find(n);
+			if (it == b.end() || it->second != v) return false;
+		}
+		return true;
+	}
+
+	// The atoms and references the formulas below are made of. Two
+	// variables bound in one place are joined in some of them only, and a
+	// reference or an arithmetic atom raises what shares a variable with it.
+	static trefs parts() {
+		trefs ps;
+		for (const char* src : {
+#ifdef TAU_PACK_HAS_BA_BV
+			"x:bv[4] = 0.", "x:bv[4] y:bv[4] = 0.", "z:bv[4] = 0.",
+			"y:bv[4] + z:bv[4] = 0.", "z:bv[4] * w:bv[4] = 0.",
+			"y:bv[4] w:bv[4] = 0.", "f(w:bv[4])."
+#else
+			"x = 0.", "x y = 0.", "z = 0.", "y z = 0.", "y w = 0.", "f(w)."
+#endif
+		}) ps.push_back(get_nso_rr(src).value().main->get());
+		return ps;
+	}
+
+	TEST_CASE("the verdicts are those of a walk over every occurrence") {
+		const trefs atoms = parts();
+		trefs vars;
+		for (tref a : atoms) for (tref v : get_free_vars<node_t>(a))
+			if (std::ranges::none_of(vars, [&](tref w) {
+				return tau::get(w) == tau::get(v); })) vars.push_back(v);
+		REQUIRE( vars.size() == 4 );
+		std::mt19937 rnd(528);
+		auto below = [&](size_t n) { return size_t{ rnd() } % n; };
+		size_t raised = 0;
+		for (size_t round = 0; round < 1500; ++round) {
+			// Each part is made of the last ones before it, so that they
+			// repeat, under other binders too.
+			trefs fms = atoms;
+			const size_t steps = 4 + below(9);
+			for (size_t i = 0; i < steps; ++i) {
+				auto pick = [&] { return fms[below(3) == 0
+					? below(fms.size())
+					: fms.size() - 1 - below(std::min(fms.size(),
+								size_t{ 3 }))]; };
+				tref l = pick(), r = pick(), v = vars[below(vars.size())];
+				switch (below(5)) {
+					case 0: l = tau::build_wff_and(l, r); break;
+					case 1: l = tau::build_wff_or(l, r); break;
+					case 2: l = tau::build_wff_or(
+						tau::build_wff_ex(v, l, false),
+						tau::build_wff_and(r, l)); break;
+					case 3: l = tau::build_wff_ex(v, l, false); break;
+					default: l = tau::build_wff_all(v,
+						tau::build_wff_or(l, r), false);
+				}
+				fms.push_back(l);
+			}
+			const verdict_map every = walk_every_occurrence(fms.back());
+			const auto el = analyse_formula<node_t>(fms.back(),
+				analysis_context<node_t>{});
+			INFO("round " << round << ": " << tau::get(fms.back()).to_str());
+			REQUIRE( same_verdicts(el.verdicts, every) );
+			size_t grouped = 0;
+			for (const auto& [v, ns] : el.members) {
+				grouped += ns.size();
+				for (tref n : ns) REQUIRE( el.verdict_of(n) == v );
+			}
+			REQUIRE( grouped == el.verdicts.size() );
+			for (const auto& [_, v] : every)
+				raised += v != elim_verdict::eliminable;
+		}
+		CHECK( raised > 1000 );
+	}
+
+	// Each level holds the one before under two binders of its variable:
+	// the innermost atom occurs 2^200 times.
+	TEST_CASE("a part under 200 pairs of binders is not walked each time") {
+		const size_t type = tau::get(get_free_vars<node_t>(parts()[0])[0])
+								.get_ba_type();
+		auto var = [&](size_t i) {
+			return tau::build_variable("x" + std::to_string(i), type); };
+		auto atom = [&](size_t i, size_t j) { return tau::build_bf_eq_0(
+			tau::build_bf_and(tau::get(tau::bf, var(i)),
+						tau::get(tau::bf, var(j)))); };
+		tref fm = atom(0, 1);
+		for (size_t i = 1; i <= 200; ++i) fm = tau::build_wff_or(
+			tau::build_wff_ex(var(i),
+				tau::build_wff_and(fm, atom(i, i + 1)), false),
+			tau::build_wff_all(var(i),
+				tau::build_wff_or(fm, atom(i + 1, i)), false));
+		// A reference to the one free variable raises every atom: each
+		// shares a variable with the next.
+		const tref ref = parts().back();
+		subtree_map<node_t, tref> to{
+			{ get_free_vars<node_t>(ref)[0], var(201) } };
+		const auto el = analyse_formula<node_t>(
+			tau::build_wff_and(fm, rewriter::replace<node_t>(ref, to)),
+			analysis_context<node_t>{});
+		for (size_t i = 0; i <= 200; ++i)
+			CHECK( el.verdict_of(atom(i, i + 1)) == elim_verdict::frozen );
+		// and nothing is raised without it
+		const auto free = analyse_formula<node_t>(fm,
+			analysis_context<node_t>{});
+		for (size_t i = 0; i <= 200; ++i)
+			CHECK( free.verdict_of(atom(i, i + 1))
+				== elim_verdict::eliminable );
+		for (size_t i = 1; i <= 200; ++i) CHECK( free.verdicts.contains(var(i)) );
+	}
+
+	TEST_CASE("the walk ends at the time limit") {
+		const size_t type = tau::get(get_free_vars<node_t>(parts()[0])[0])
+								.get_ba_type();
+		tref fm = tau::_T();
+		for (size_t i = 0; i < limits_poll_period; ++i)
+			fm = tau::build_wff_and(tau::build_bf_eq_0(tau::get(tau::bf,
+				tau::build_variable("x" + std::to_string(i), type))), fm);
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			limits_countdown = limits_poll_period;
+			try { analyse_formula<node_t>(fm, analysis_context<node_t>{}); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::time );
+	}
+}
+
 TEST_SUITE("scoped_verdict_resolver") {
 
 	static tref var(const char* s) {
@@ -637,6 +828,47 @@ TEST_SUITE("scoped_verdict_resolver") {
 		r.merge(x, y);
 		CHECK( r.kind_of(x) == elim_verdict::arithmetic );
 		CHECK( r.kind_of(y) == elim_verdict::arithmetic );
+	}
+
+	TEST_CASE("a change is counted where a verdict read before may differ") {
+		scoped_verdict_resolver<node_t> r;
+		tref x = var("x = 0."), y = var("y = 0."), z = var("z = 0."),
+			w = var("w = 0.");
+		// one eliminable element joins another, then their set
+		CHECK( r.merges_unnoticed(x, y) );
+		r.merge(x, y);
+		CHECK( r.merges_unnoticed(y, z) );
+		r.merge(y, z);
+		r.assign(x, elim_verdict::eliminable);
+		CHECK( r.changes == 0 );
+		// a kind raised
+		r.assign(y, elim_verdict::blasteable);
+		CHECK( r.changes == 1 );
+		r.assign(z, elim_verdict::eliminable);
+		CHECK( r.changes == 1 );
+		// an element of another kind joins a set
+		r.insert(w, elim_verdict::frozen);
+		CHECK( !r.merges_unnoticed(x, w) );
+		CHECK( r.changes == 1 );
+		r.merge(x, w);
+		CHECK( r.changes == 2 );
+		CHECK( r.kind_of(z) == elim_verdict::frozen );
+		// within one set
+		CHECK( r.merges_unnoticed(w, z) );
+		r.merge(w, z);
+		CHECK( r.changes == 2 );
+	}
+
+	TEST_CASE("joining two sets is a change") {
+		scoped_verdict_resolver<node_t> r;
+		tref x = var("x = 0."), y = var("y = 0."), z = var("z = 0."),
+			w = var("w = 0.");
+		r.merge(x, y);
+		r.merge(z, w);
+		CHECK( r.changes == 0 );
+		CHECK( !r.merges_unnoticed(y, w) );
+		r.merge(y, w);
+		CHECK( r.changes == 1 );
 	}
 
 	TEST_CASE("a closed scope's binder does not leak outward") {

@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 
 #include "tau_tree.h"
 #include "union_find.h"
@@ -330,11 +331,29 @@ struct scoped_verdict_resolver {
 	 * @return The merged set's root element.
 	 */
 	element merge(tref a, tref b);
+	/**
+	 * @brief Whether `merge(a, b)` would count no change: the two are in one
+	 * set already, or one of them is alone in its set and `eliminable`.
+	 * @param a First node; inserted when unseen, as by `merge`.
+	 * @param b Second node; inserted when unseen, as by `merge`.
+	 */
+	bool merges_unnoticed(tref a, tref b);
 
 	/// The scoped union-find.
 	uf_t scoped;
 	/// Kind of each root element.
 	std::map<element, elim_verdict, scoped_less<tref, idni::subtree_less<node>>> kinds;
+	/// The roots of the sets that hold more than one element. The root of a
+	/// set that joined another stays listed: nothing looks it up again.
+	std::set<element, scoped_less<tref, idni::subtree_less<node>>> shared;
+	/// Counts the changes that the kind of an element merged before may
+	/// show: two sets joined, or the kind of one raised. An `eliminable`
+	/// element that joins a set from a set of its own is not one.
+	size_t changes = 0;
+
+private:
+	/// @internal Whether @p root is `eliminable` and alone in its set. @endinternal
+	bool alone(const element& root);
 };
 
 /**
@@ -360,6 +379,11 @@ struct scoped_verdict_resolver {
  * traversal -- with `verdict_of(n) = join(ref-resolver's kind_of(n),
  * arith-resolver's kind_of(n))` (both resolvers hold `elim_verdict` directly, so
  * this join subsumes the boolean "does the ref side say frozen" check).
+ *
+ * The verdicts are those of a walk over every occurrence of every subformula.
+ * A formula can hold one subformula in exponentially many places, so a
+ * subformula walked before is walked again only where that could change a
+ * verdict. The walk polls the user's limits.
  *
  * `res.arith_floor` is set from `ctx.arith_is_solver_owned` before returning.
  * @tparam node Tree node type.

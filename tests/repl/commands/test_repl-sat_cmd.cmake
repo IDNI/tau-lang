@@ -303,6 +303,11 @@ add_repl_test(sat_cmd-bv_history_pinned_loss
 	"%1: F" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T|UNKNOWN|limit reached" TIMEOUT 40
 	FLAGS --time-limit 15 REQUIRES ltlsynt bv)
+# the same question under a time limit alone, which stops it wherever it stands
+add_repl_test(sat_cmd-bv_product_of_steps_time_limit
+	"sat (always ([t > 0] -> (((o1[t-1]:bv[8] - i1[t-1]:bv[8]) <= (o1[t]:bv[8] + i1[t-1]:bv[8])) || (i1[t-1]:bv[8] = o1[t]:bv[8])))) && (sometimes ([t > 0] && ((o1[t-1]:bv[8] - o1[t-1]:bv[8]) <= (o1[t-1]:bv[8] * {0}:bv[8])) && (o1[t-1]:bv[8] <= (i1[t]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ([t > 0] && (i1[t-1]:bv[8] - i1[t-1]:bv[8]) < o1[t-1]:bv[8]))"
+	"time limit reached" FLAGS --time-limit 5 NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60)
 # asked twice, the question stops on its budget twice: nothing the first
 # command computed from the missing answer serves the second
 add_repl_budget_test(sat_cmd-bv_budget_asked_twice
