@@ -62,6 +62,9 @@ inline const option_set bv_option_set{ {
 		zero_is_unlimited_codec{}.to_value(bv_defelim_max_rounds),
 		"cap the definitional-elimination rounds per existential block "
 		"(0 = unlimited)" },
+	{ "bv-residue-decision", "bv", bool{ bv_residue_decision },
+		"try modular affine and polynomial equations "
+		"for quantifier-free matrices and closed all/ex blocks" },
 	{ "bv-quantifier-free-decision", "bv",
 		bool{ bv_quantifier_free_decision },
 		"decide a closed bitvector formula whose binders are all of one "
@@ -119,6 +122,7 @@ result<void> bv_bind_options(options_repository& repo) {
 		zero_is_unlimited_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("bv-defelim-max-rounds", bv_defelim_max_rounds,
 		zero_is_unlimited_codec{}, hook));
+	TAU_TRY_VOID(repo.bind("bv-residue-decision", bv_residue_decision, hook));
 	TAU_TRY_VOID(repo.bind("bv-quantifier-free-decision",
 		bv_quantifier_free_decision, hook));
 	TAU_TRY_VOID(repo.bind("bv-blasting-max-nodes", bv_blasting_max_nodes,
