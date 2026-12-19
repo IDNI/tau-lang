@@ -63,6 +63,46 @@ TEST_SUITE("Bounded arithmetic") {
 		}
 	}
 
+	TEST_CASE("rounded quotient without a residual input") {
+		operands x(8);
+		for (auto mode : { quotient_rounding::down, quotient_rounding::up }) {
+			auto r = build_bounded_quotient<node_t>(4, x.a, x.b, x.d, x.q, mode);
+			REQUIRE(r.has_value());
+			auto accepts = [&](size_t a, size_t b, size_t d, size_t q) {
+				return x.evaluate(r.value(), {{x.a, x.val(a)}, {x.b, x.val(b)},
+					{x.d, x.val(d)}, {x.q, x.val(q)}});
+			};
+			CHECK(accepts(5, 4, 7, 2) == (mode == quotient_rounding::down));
+			CHECK(accepts(5, 4, 7, 3) == (mode == quotient_rounding::up));
+			CHECK(accepts(15, 15, 15, 15));
+			CHECK(accepts(0, 15, 1, 0));
+			CHECK_FALSE(accepts(0, 0, 0, 0));
+			CHECK_FALSE(accepts(12, 1, 4, 2));
+			CHECK_FALSE(accepts(12, 1, 4, 4));
+			CHECK_FALSE(accepts(15, 15, 15, 0));
+			CHECK_FALSE(accepts(0, 0, 15, 15));
+			CHECK_FALSE(accepts(16, 1, 2, 8));
+			CHECK_FALSE(accepts(1, 16, 2, 8));
+			CHECK_FALSE(accepts(0, 0, 16, 0));
+			CHECK_FALSE(accepts(4, 4, 1, 16));
+		}
+	}
+
+	TEST_CASE("quotient at the minimum carrier width with aliased factors") {
+		operands x(224);
+		auto d = tau::build_bf_sub(tau::build_bf_shl(x.val(1), x.val(112)), x.val(1));
+		auto a = tau::build_bf_sub(d, x.val(1));
+		// (d - 1)^2 = (d - 2)d + 1.
+		for (auto mode : { quotient_rounding::down, quotient_rounding::up }) {
+			auto r = build_bounded_quotient<node_t>(112, x.a, x.a, x.d, x.q, mode);
+			REQUIRE(r.has_value());
+			CHECK(x.evaluate(r.value(), {{x.a, a}, {x.d, d}, {x.q, a}})
+				== (mode == quotient_rounding::up));
+			CHECK(x.evaluate(r.value(), {{x.a, a}, {x.d, d},
+				{x.q, tau::build_bf_sub(a, x.val(1))}}) == (mode == quotient_rounding::down));
+		}
+	}
+
 	TEST_CASE("bind a divisor to the same inputs as the numerator") {
 		operands x(8);
 		auto remaining = x.input("i6");
@@ -106,6 +146,14 @@ TEST_SUITE("Bounded arithmetic") {
 				tau::build_in_var_at_t_minus(name, 1, x.type),
 				tau::build_in_var_at_n(name, 0, x.type) })
 			CHECK(build_bounded_product<node_t>(4, x.a, arg, x.q).has_error());
+		for (auto arg : { tref{}, y.a, x.val(1),
+				tau::build_in_var_at_t_minus(name, 1, x.type) })
+			CHECK(build_bounded_quotient<node_t>(4, x.a, x.b, arg, x.q,
+				quotient_rounding::up).has_error());
+		CHECK(build_bounded_quotient<node_t>(5, x.a, x.b, x.d, x.q,
+			quotient_rounding::up).has_error());
+		CHECK(build_bounded_quotient<node_t>(4, x.a, x.b, x.d, x.q,
+			static_cast<quotient_rounding>(9)).has_error());
 		CHECK(build_bounded_product<node_t>(4, nullptr, x.b, x.q).has_error());
 		CHECK(build_bounded_division<node_t>(4, x.a, x.b, x.d,
 			x.q, nullptr, quotient_rounding::up).has_error());

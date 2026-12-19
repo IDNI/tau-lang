@@ -78,6 +78,30 @@ result<tref> build_bounded_difference(size_t bits, tref before, tref amount,
 	});
 }
 
+/// Check the rounded quotient of a*b by d without a residual input.
+template <NodeType node>
+result<tref> build_bounded_quotient(size_t bits, tref a, tref b, tref d,
+	tref q, quotient_rounding mode)
+{
+	using tau = tree<node>;
+	return with_budget<node>([&] {
+		result<tref> r;
+		TAU_TRY(tref limit, bounded_arithmetic_detail::bound<node>(
+			bits, { a, b, d, q }));
+		tref lhs = tau::build_bf_mul(a, b), rhs = tau::build_bf_mul(q, d);
+		if (mode == quotient_rounding::up) std::swap(lhs, rhs);
+		else if (mode != quotient_rounding::down)
+			return r.with_assert_check_error(code::invalid_argument,
+				"Unknown rounding mode");
+		// For B = 2^bits, a wrapped difference is at least
+		// B^2 - (B-1)^2 = 2B-1, so it cannot be below d.
+		tref valid = tau::build_bf_lt(tau::build_bf_sub(lhs, rhs), d);
+		for (tref term : { a, b, d, q })
+			valid = tau::build_wff_and(valid, tau::build_bf_lt(term, limit));
+		return r.with_assert_check_value(valid);
+	});
+}
+
 /// Check a supplied quotient of a*b by d with a remainder (down) or
 /// distance to the next multiple (up). Every input must fit bits.
 template <NodeType node>

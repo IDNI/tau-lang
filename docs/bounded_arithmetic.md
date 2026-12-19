@@ -1,8 +1,8 @@
 # Checking unsigned products and rounded quotients
 
-A stream may supply a quotient and the distance from an exact multiple. The
-following C++ builders return ordinary Tau formulas. A caller can conjoin
-the result with other checks on that same transaction.
+Use `build_bounded_quotient` to check a proposed quotient. Its four input
+streams carry the factors, divisor and quotient. The builder checks the
+rounding direction without a separate remainder or distance stream.
 
 Include `tau.h` followed by `bounded_arithmetic.h`.
 
@@ -10,8 +10,8 @@ Include `tau.h` followed by `bounded_arithmetic.h`.
 using tau = tree<node>;
 auto product_ok = build_bounded_product<node>(16, a, b, product);
 auto divisor_ok = build_bounded_difference<node>(16, before, b, divisor);
-auto rounded_ok = build_bounded_division<node>(16, a, b, divisor,
-	quotient, distance, quotient_rounding::up);
+auto rounded_ok = build_bounded_quotient<node>(16, a, b, divisor,
+	quotient, quotient_rounding::up);
 ```
 
 Here each argument after the bit count and before the rounding mode is a
@@ -34,19 +34,26 @@ and carriers without modular semantics are construction errors. A valid
 formula evaluates to false on an out-of-range value or a bad witness.
 
 For a bit count k, let B = 2^k. The product check requires a and b below B
-and the full product equal to the supplied value. The division check
-requires a, b, divisor d and proposed quotient q below B. The residual r
-must be smaller than d. This also rules out division by zero.
+and the full product equal to the supplied value. Both quotient checks
+require a, b, divisor d and proposed quotient q below B.
 
-| Mode | Equation | Example with a = 5, b = 4 and d = 7 |
+| Mode | Unsigned check | Example with a = 5, b = 4 and d = 7 |
 |---|---|---|
-| down | a b = q d + r | q = 2, r = 6 |
-| up | a b + r = q d | q = 3, r = 1 |
+| down | a b − q d < d | q = 2, distance 6 |
+| up | q d − a b < d | q = 3, distance 1 |
 
-Each product is at most (B − 1)². Adding r still yields less than B²,
-so both equations hold as unsigned integer equalities. Dividing through
-by positive d fixes q uniquely, since 0 ≤ r/d < 1. Exact division requires
-r = 0 in either mode. If q needs more than k bits, no witness can pass.
+Each product is at most (B − 1)². The carrier modulus is at least B².
+If subtraction wraps, the result is at least B² − (B − 1)² = 2B − 1,
+which exceeds d. A passing difference therefore lies between 0 and d − 1
+over the integers. This excludes zero divisors and fixes q uniquely.
+Exact multiples pass in both modes. If q needs more than k bits, no
+witness can pass.
+
+When a caller must check a supplied distance r, use
+`build_bounded_division<node>(16, a, b, divisor, quotient, r, mode)`.
+It requires r < d and checks a b = q d + r for down or a b + r = q d
+for up. Keep that check when another constraint uses the same r.
+The four-input check means that some such r exists.
 
 Use the actual input terms that define a, b and d. A separately supplied
 copy needs its own equality check against those terms. The difference builder
