@@ -6,6 +6,7 @@
 using tau_api = api<node_t>;
 
 #include "test_api-fixture.h"
+#include "top_flags.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "testing"
@@ -1296,6 +1297,102 @@ TEST_SUITE("Tau API - spec decisions and unsat core") {
 		CHECK(core.value()[0] == "F");
 	}
 }
+
+#ifdef TAU_PACK_HAS_BA_SBF
+TEST_SUITE("Tau API - flag authoring") {
+	TEST_CASE("top flags require explicit observation and preserve dependencies") {
+		tau_api::reset_definitions();
+		auto parsed = tau_api::get_spec_as_written(
+			"always (o2[t]:sbf = 1:sbf <-> !(o1[t]:sbf = 1:sbf)) && "
+			"(o1[t]:sbf = 1:sbf <-> i1[t]:sbf = 1:sbf).");
+		REQUIRE(parsed.has_value());
+		auto absent = author_top_flags<node_t>(nullptr,
+			flag_observation::equal_to_top);
+		REQUIRE(absent.has_value());
+		CHECK(!absent.value());
+		auto raw = author_top_flags<node_t>(parsed.value(), flag_observation::raw);
+		REQUIRE(raw.has_value());
+		CHECK(!raw.value());
+		auto flags = author_top_flags<node_t>(parsed.value(),
+			flag_observation::equal_to_top);
+		REQUIRE(flags.has_value());
+		REQUIRE(flags.value());
+		auto src = tau_api::get_interpreter(parsed.value());
+		auto alt = tau_api::get_interpreter(flags.value()->get());
+		REQUIRE(src.has_value());
+		REQUIRE(alt.has_value());
+		for (size_t t = 0; t < 2; ++t) {
+			auto same = matching_flag_inputs(src.value(), alt.value());
+			REQUIRE(same.has_value());
+			REQUIRE(same.value());
+			auto self = matching_flag_inputs(src.value(), src.value());
+			REQUIRE(self.has_value());
+			CHECK(self.value());
+			std::map<stream_at, std::string> inputs{{{"i1", t}, std::to_string(t)}};
+			auto out = tau_api::step(alt.value(), inputs, false);
+			REQUIRE(out.has_value());
+			std::map<stream_at, std::string> expected{
+				{{"o1", t}, std::to_string(t)},
+				{{"o2", t}, std::to_string(1 - t)}};
+			CHECK(out.value() == expected);
+			auto late = matching_flag_inputs(src.value(), alt.value());
+			REQUIRE(late.has_value());
+			CHECK(!late.value());
+			REQUIRE(tau_api::step(src.value(), inputs, false).has_value());
+		}
+		tau_api::reset_definitions();
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("top flags accept word predicates but decline word outputs") {
+		tau_api::reset_definitions();
+		auto src = tau_api::get_spec_as_written(
+			"always (o1[t]:sbf = 1:sbf <-> "
+			"(i1[t]:bv[8] + { #x01 }:bv[8]) = i2[t]:bv[8]).");
+		REQUIRE(src.has_value());
+		auto flags = author_top_flags<node_t>(src.value(),
+			flag_observation::equal_to_top);
+		REQUIRE(flags.has_value());
+		CHECK(flags.value());
+		tau_api::reset_definitions();
+		auto other = tau_api::get_spec_as_written(
+			"always (o1[t]:bv[8] = 1:bv[8] <-> i1[t]:sbf = 1:sbf).");
+		REQUIRE(other.has_value());
+		auto word = author_top_flags<node_t>(other.value(),
+			flag_observation::equal_to_top);
+		REQUIRE(word.has_value());
+		CHECK(!word.value());
+		tau_api::reset_definitions();
+	}
+#endif // TAU_PACK_HAS_BA_BV
+
+	TEST_CASE("top flags decline choices, raw reads and history") {
+		for (std::string src : {
+			"i1[t]:sbf = 1:sbf -> o1[t]:sbf = 1:sbf",
+			"o1[t]:sbf = 1:sbf <-> o1[t]:sbf = 1:sbf",
+			"(o1[t]:sbf = 1:sbf <-> o2[t]:sbf = 1:sbf) && "
+			"(o2[t]:sbf = 1:sbf <-> o1[t]:sbf = 1:sbf)",
+			"o1[t]:sbf = 1:sbf <-> (sometimes i1[t]:sbf = 1:sbf)",
+			"o1[t]:sbf = 1:sbf <-> o2[t]:sbf = 1:sbf",
+			"o1[t]:sbf = 1:sbf <-> i1[t-1]:sbf = 1:sbf",
+			"o1[t]:sbf = 1:sbf <-> i1[0]:sbf = 1:sbf",
+			"(o1[t]:sbf = 1:sbf <-> i1[t]:sbf = 1:sbf) && "
+			"(o2[t]:sbf = 1:sbf <-> o1[t]:sbf = 0:sbf)",
+			"(o1[t]:sbf = 1:sbf <-> i1[t]:sbf = 1:sbf) && "
+			"(o1[t]:sbf = 1:sbf <-> i2[t]:sbf = 1:sbf)" }) {
+			CAPTURE(src);
+			tau_api::reset_definitions();
+			auto parsed = tau_api::get_spec_as_written("always (" + src + ").");
+			REQUIRE(parsed.has_value());
+			auto flags = author_top_flags<node_t>(parsed.value(),
+				flag_observation::equal_to_top);
+			REQUIRE(flags.has_value());
+			CHECK(!flags.value());
+		}
+		tau_api::reset_definitions();
+	}
+}
+#endif // TAU_PACK_HAS_BA_SBF
 
 TEST_SUITE("Tau API - string - solution and definition rendering") {
 
