@@ -237,6 +237,8 @@ struct Trial {
 			for (auto& [k, x] : eq[i]) a[i][k.empty() ? n : k[0]] = x;
 		return eliminate(a, n);
 	}
+	// Only the first n columns are eligible pivots. Every trailing
+	// column is a separate right side for the same linear map.
 	std::optional<bool> eliminate(std::vector<Row>& a, size_t n) const {
 		const auto m = a.size();
 		size_t h = 0;
@@ -257,7 +259,8 @@ struct Trial {
 			std::swap(a[h], a[row]);
 			if (col != h)
 				for (auto& r : a) std::swap(r[h], r[col]);
-			if (val(a[h][n]) < v) return false;
+			for (size_t j = n; j < a[h].size(); ++j)
+				if (val(a[h][j]) < v) return false;
 			// Invert only the odd part. Newton's iteration doubles the number
 			// of valid inverse bits. Once the pivot column is cleared, every
 			// solution of the tail extends through the pivot row, since the
@@ -266,12 +269,14 @@ struct Trial {
 			for (size_t i = h + 1; i < m; ++i)
 				if (a[i][h]) {
 					U f = ((a[i][h] >> v) * inv) & mask;
-					for (size_t j = h; j <= n; ++j) a[i][j] = (a[i][j] - f * a[h][j]) & mask;
+					for (size_t j = h; j < a[i].size(); ++j)
+						a[i][j] = (a[i][j] - f * a[h][j]) & mask;
 					if (a[i][h] != 0) return std::nullopt;
 				}
 		}
 		for (; h < m; ++h)
-			if (a[h][n]) return false;
+			for (size_t j = n; j < a[h].size(); ++j)
+				if (a[h][j]) return false;
 		return true;
 	}
 	// d[j] = Delta^j P(0). Newton interpolation expresses P(x) as
@@ -450,11 +455,91 @@ struct Trial {
 		return true;
 	}
 
+	// Multiply B_alpha = product_i binom(x_i,alpha_i) by the first count
+	// input factors of key. In one coordinate, x B_k = k B_k + (k+1) B_{k+1}.
+	// No factorial is inverted. At most four steps, each factor at most seven.
+	template<class Emit>
+	bool newton_product(const Monomial& key, size_t count, Monomial alpha,
+			const U& c, const Emit& emit, uint32_t scale = 1) {
+		if (!count) {
+			if (transforms >= max_transforms) return false;
+			++transforms;
+			return emit(alpha, scale == 1 ? c : (U(scale) * c) & mask);
+		}
+		const auto x = key[--count];
+		auto [first, last] = std::equal_range(alpha.begin(), alpha.end(), x);
+		const auto k = uint32_t(last - first);
+		if (k && !newton_product(key, count, alpha, c, emit, scale * k)) return false;
+		// Indices beyond the largest unsigned input vanish on the whole box.
+		if (int(std::bit_width(k + 1)) > width) return true;
+		alpha.insert(last, x);
+		return newton_product(key, count, std::move(alpha), c, emit, scale * (k + 1));
+	}
+
+	// Test a family of right sides against one matrix. Keep the output
+	// id in each variation key so distinct columns cannot cancel.
+	enum class Image { variation, values };
+	std::optional<bool> in_image(unsigned inputs, Image test) {
+		const auto outputs = symbols.size() - inputs;
+		std::map<Monomial, size_t> columns;
+		std::vector<Row> a(eq.size(), Row(outputs));
+		for (size_t i = 0; i < eq.size(); ++i) {
+			auto emit = [&](const Monomial& key, const U& c) {
+				auto [it, fresh] = columns.emplace(key, outputs + columns.size());
+				if (fresh) {
+					if (columns.size() > max_rows) return false;
+					for (auto& row : a) row.emplace_back();
+				}
+				auto& v = a[i][it->second];
+				v = (v + c) & mask;
+				return true;
+			};
+			for (const auto& [key,c] : eq[i]) {
+				if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+				if (key.empty() || key.back() < inputs) {
+					if (test == Image::values && !newton_product(key, key.size(), {}, c, emit))
+						return std::nullopt;
+				} else if (key.size() == 1) {
+					a[i][key[0] - inputs] = test == Image::values ? c : (c + c) & mask;
+				} else if (test == Image::variation) {
+					if (key[key.size()-2] >= inputs || transforms >= max_transforms)
+						return std::nullopt;
+					++transforms;
+					if (!emit(key, c)) return std::nullopt;
+				}
+			}
+		}
+		return columns.empty() ? true : eliminate(a, outputs);
+	}
+
+	std::optional<bool> fixed_image_response(unsigned inputs) {
+		// E = A(X) - A(0) in im(2 A(0)) gives A(X) = A(0)(I + 2 D(X)).
+		// The last factor is invertible since (2 D)^width vanishes.
+		if (in_image(inputs, Image::variation) != true) return std::nullopt;
+		// Every value lies in im(A(0)) iff every mixed difference does.
+		// Differences combine values and Newton interpolation reverses it.
+		return in_image(inputs, Image::values);
+	}
+
+	enum class Basis { powers, binomial };
+	template<class Emit>
+	bool response_product(Basis basis, const Monomial& key, size_t count,
+			const Monomial& term, const U& c, const Emit& emit) {
+		if (basis == Basis::binomial) return newton_product(key, count, term, c, emit);
+		if (products >= max_products) return false;
+		++products;
+		auto mon = key;
+		mon.resize(count);
+		mon.insert(mon.end(), term.begin(), term.end());
+		std::sort(mon.begin(), mon.end());
+		return emit(mon, c);
+	}
+
 	// A sufficient totality certificate when the outputs occur linearly.
 	// Substitute one unknown polynomial per output, shared across all
 	// equations. Each input monomial then gives a linear constraint on
 	// their coefficients. Failure here never refutes totality.
-	bool polynomial_response(unsigned inputs) {
+	bool polynomial_response(unsigned inputs, Basis kind = Basis::powers) {
 		const auto outputs = symbols.size() - inputs;
 		// Enumerate sorted input monomials through degree three. Stop
 		// before the coefficient matrix would exceed the column cap.
@@ -476,23 +561,19 @@ struct Trial {
 				const bool output = !key.empty() && key.back() >= inputs;
 				if (key.size() > 1 && key[key.size()-2] >= inputs) return false;
 				for (size_t j = 0; j < (output ? basis.size() : 1); ++j) {
-					if (products >= max_products) return false;
-					++products;
-					auto mon = key;
-					size_t col = columns;
-					if (output) {
-						col = (mon.back() - inputs) * basis.size() + j;
-						mon.pop_back();
-						mon.insert(mon.end(), basis[j].begin(), basis[j].end());
-						std::sort(mon.begin(), mon.end());
-					}
-					auto [it, fresh] = rows.emplace(std::move(mon), a.size());
-					if (fresh) {
-						if (a.size() >= max_rows) return false;
-						a.emplace_back(columns + 1);
-					}
-					auto& v = a[it->second][col];
-					v = (v + c) & mask;
+					const auto col = output ? (key.back() - inputs) * basis.size() + j : columns;
+					auto emit = [&](const Monomial& mon, const U& value) {
+						auto [it, fresh] = rows.emplace(mon, a.size());
+						if (fresh) {
+							if (a.size() >= max_rows) return false;
+							a.emplace_back(columns + 1);
+						}
+						auto& v = a[it->second][col];
+						v = (v + value) & mask;
+						return true;
+					};
+					if (!response_product(kind, key, key.size() - output,
+							basis[j], c, emit)) return false;
 				}
 			}
 		}
@@ -587,8 +668,10 @@ inline std::optional<bool> total(const T& q, Time deadline) {
 	}
 	const auto bound = trial.symbols.size();
 	if (!trial.read(body) || trial.symbols.size() != bound) return std::nullopt;
-	auto answer = trial.lift(inputs);
-	if (!answer && trial.polynomial_response(unsigned(inputs))) answer = true;
+	auto answer = trial.fixed_image_response(unsigned(inputs));
+	if (!answer) answer = trial.lift(inputs);
+	if (!answer && (trial.polynomial_response(unsigned(inputs))
+		|| trial.polynomial_response(unsigned(inputs), Trial::Basis::binomial))) answer = true;
 	if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
 	return answer;
 }

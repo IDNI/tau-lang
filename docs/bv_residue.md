@@ -70,9 +70,35 @@ all x:bv[256] ex y:bv[256] (({2}:bv[256]*x+{1}:bv[256])*y={1}:bv[256]).
 
 asks whether every odd word has an inverse. It is true. Dropping the addition of one makes it false at x = 0. Both questions involve one common wrapping width.
 
-For a closed prefix of one or more universal inputs followed by one or more existential outputs, first use the low-bit check above. The body must be a conjunction of admitted polynomial equalities, possibly just one. Every variable must be bound exactly once by this prefix, with no free symbols, annotations or additional quantifiers. The translator supplies the bound variable identities.
+A closed prefix must have one or more universal inputs followed by one or more existential outputs. The body must be a conjunction of admitted polynomial equalities, possibly just one. Every variable must be bound exactly once by this prefix, with no free symbols, annotations or additional quantifiers. The translator supplies the bound variable identities.
 
-Group the cells by the input residues. For each input group, a single output cell suffices if the same lifting argument works for **every** choice of higher input bits. Compute q using the full gradient, but test row independence using **only output columns**. After the input bits are fixed, their effect moves to the right hand side of each binary linear system. Full row rank in the output columns allows every such right hand side. The selected output bits may depend on the inputs. A solution at just the representative cannot certify this group.
+### Fixed output matrix
+
+For a closed all/ex query, first try writing the equations as A Y = P(X) with a constant output matrix A. Let N = 2^w, use inputs 0 through N−1, and define
+
+    B_a(X) = product_i binom(X_i, a_i)
+    p_a = (Delta_1^a_1 ... Delta_n^a_n P)(0).
+
+Expand P in the B_a basis using x B_k = k B_k + (k+1) B_{k+1} in each coordinate. Use integer binomial coefficients and reduce the results modulo N. Drop an index once a coordinate reaches N, since it vanishes throughout the input box. Degree four bounds the expansion depth. Each factor of the expansion multiplier is at most seven even for the cubic response check below, so the multiplier fits in 32 bits.
+
+Every input has a response **if and only if** every p_a lies in the image of A modulo N.
+
+1. Each retained p_a is an integer combination of P(b) with 0 ≤ b_i ≤ a_i. If every P(b) is in the image, closure under subtraction and addition puts p_a there too.
+2. Conversely, choose one vector c_a solving A c_a = p_a for each index. Then Y(X) = sum_a B_a(X)c_a is a simultaneous response. Omitted zero columns need only the zero vector.
+
+The implementation stores equations with all terms on the left. Negation preserves membership in the image. The eliminator pivots only among the output columns, applies every row operation to all trailing columns and checks divisibility for each one. Checking equations separately would give a wrong answer for 2y = P and 2y = P + 2^(w−1). Each can be solvable at every input while their conjunction fails.
+
+For 2y = x(x−1), the only nonzero difference at widths above one is p₂ = 2. The response binom(x,2) uses the canonical unsigned representative. Changing the representative from x to x+N changes that binomial by N/2 modulo N. No division by two in the word ring is justified. Conversely, 4y = x(x−1) fails at x = 2 for w ≥ 2. For a scalar output coefficient of valuation v, the general test checks the fixed divisor by requiring each difference to be divisible by 2^v, with v = w for the zero coefficient.
+
+### When the matrix varies with the input
+
+Write A(X) = A₀ + E(X) with A₀ = A(0). Check whether every nonconstant monomial coefficient of each column of E lies in the image of 2A₀. Keep both the monomial and the output id in the column key. If the check succeeds, choose preimages to obtain E(X) = 2A₀D(X). At each input, I + 2D is invertible with inverse the sum of (−2D)^j for j from 0 to w−1, since (−2D)^w vanishes. Thus A(X) and A₀ have the same image, even for rectangular or singular A₀. Apply the exact test above using A₀.
+
+This sufficient condition covers 2(1+2x)y = x(x−1). Merely knowing that the varying coefficient is even would also admit 2(1+x)y = x(x−1), which fails at x = 3 for w ≥ 2. A failed image check gives no verdict. For example xy = x is true although replacing x by its value at zero in the output coefficient would make it false.
+
+### Low-bit fallback
+
+If the image check declines, use the low-bit check above. Group the cells by the input residues. For each input group, a single output cell suffices if the same lifting argument works for **every** choice of higher input bits. Compute q using the full gradient, but test row independence using **only output columns**. After the input bits are fixed, their effect moves to the right hand side of each binary linear system. Full row rank in the output columns allows every such right hand side. The selected output bits may depend on the inputs. A solution at just the representative cannot certify this group.
 
 If every output cell for some input group violates a divisibility condition, there is no response for that group and the formula is false. If all groups have a certified output cell it is true. Any remaining case can try the sufficient response check below. For example, `all x ex y (x*y=x)` has the constant response y = 1, yet at large widths the group containing zero is singular and the low-bit test can decline. There is no change to model generation.
 
@@ -88,7 +114,9 @@ For every output j substitute a polynomial in the inputs X of total degree at mo
 
 A solution makes every substituted polynomial formally zero in the word ring. Evaluation at any input tuple therefore gives a simultaneous response. The proof only needs existence of the coefficients. The decision path emits no model. A failed coefficient check yields **no verdict**. Total relations need not have low-degree responses, and different formal polynomials can give the same function. For example, adding 2^(w−1) times x*(x−1) changes coefficients but leaves all word values unchanged.
 
-The bound is 64 columns across all outputs and 128 coefficient rows across all equations. The routine charges every coefficient insertion against the remaining product allowance and keeps the original deadline. A bound or unsupported monomial falls through. The existence-only path never uses this substitution.
+If formal matching fails, try the same cubic index set with binomial basis functions. Expand every input monomial times each candidate basis function by the recurrence above. Collect equal indices jointly across all contributions to one equation and keep a common set of response coefficients across equations. A solution proves totality by substitution. For example 2xy = x²(x−1) has the shared response binom(x,2). Failed synthesis leaves the ordinary decision path available. There can be total relations with no cubic response.
+
+Both cubic attempts admit up to 64 columns across all outputs and 128 coefficient rows across all equations. Formal insertions charge the product budget. Each fixed-image elimination admits up to 128 right sides shared across at most 128 equations. Each varying coefficient inspected for the image check and each Newton contribution emitted charges one of 16,384 transform slots shared across the quantified call. The matrix checks are sequential. Each elimination has at most 64 pivots, 128 rows and 192 entries per row, including right sides. These are work bounds on this optional procedure. All attempts retain the incoming deadline. Unsupported syntax, excessive dimensions or a spent budget can only make a check decline. The existence-only path never uses these response checks.
 
 ## Why the polynomial check works
 
