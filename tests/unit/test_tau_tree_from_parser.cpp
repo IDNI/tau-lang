@@ -3,6 +3,7 @@
 #include "test_init.h"
 #include "test_bool_only_helpers.h"
 
+#include <algorithm>
 #include <functional>
 // threads with a stack of a chosen size, for the depth limit that follows it
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
@@ -596,6 +597,113 @@ static std::string error_text(const idni::tau_lang::result<tref>& r) {
 		if (is_error(rep.nodes()[k].tag))
 			out += rep.format_message(k) + "\n";
 	return out;
+}
+
+// A term reads as the precedence of its operators groups it (README,
+// "Precedence of term operations"), whatever operators stand beside them.
+TEST_SUITE("parsing chains of term operators") {
+
+	// The levels from the loosest to the tightest. Up to !& an operator
+	// groups to the left, from | on to the right. A space is a conjunction.
+	static const std::vector<std::vector<std::string>> levels{
+		{ ">>", "<<" }, { "+", "-" }, { "%", "*", "/" }, { "!|" },
+		{ "!^" }, { "!&" }, { "|" }, { "^" }, { "&", " " } };
+	static constexpr size_t left_levels = 6;
+
+	static size_t level_of(const std::string& op) {
+		size_t l = 0;
+		while (std::ranges::find(levels[l], op) == levels[l].end()) ++l;
+		return l;
+	}
+
+	static std::string operand(size_t i) {
+		return std::string(1, static_cast<char>('a' + i));
+	}
+
+	static std::string chain(const std::vector<std::string>& ops) {
+		std::string s = operand(0);
+		for (size_t i = 0; i < ops.size(); ++i)
+			s += (ops[i] == " " ? " " : " " + ops[i] + " ") + operand(i + 1);
+		return s;
+	}
+
+	// The operands from @p b to @p e, each operator in its parentheses.
+	static std::string grouped(const std::vector<std::string>& ops,
+		size_t b, size_t e)
+	{
+		if (b == e) return operand(b);
+		size_t at = b;
+		for (size_t i = b + 1; i < e; ++i) {
+			const size_t l = level_of(ops[i]), m = level_of(ops[at]);
+			if (l < m || (l == m && l < left_levels)) at = i;
+		}
+		return "(" + grouped(ops, b, at) + (ops[at] == " " ? " "
+			: " " + ops[at] + " ") + grouped(ops, at + 1, e) + ")";
+	}
+
+	static tref read(const std::string& src, size_t start) {
+		return tau::get(src, tau::get_options{
+			.parse = { .start = start },
+			.infer_ba_types = false,
+			.reget_with_hooks = false }).value_or(nullptr);
+	}
+
+	static bool same(const std::string& a, const std::string& b,
+		size_t start = tau::bf)
+	{
+		tref l = read(a, start), r = read(b, start);
+		INFO(a << "  as  " << b);
+		REQUIRE( l != nullptr );
+		REQUIRE( r != nullptr );
+		return tau::get(l) == tau::get(r);
+	}
+
+	static void check_chain(const std::vector<std::string>& ops) {
+		const std::string written = chain(ops),
+			as = grouped(ops, 0, ops.size());
+		INFO(written);
+		CHECK( same(written, as) );
+		CHECK( same(written + " = 0.", as + " = 0.", tau::spec) );
+	}
+
+	TEST_CASE("three operators of any levels") {
+		const std::vector<std::string> ops{ ">>", "+", "*", "!|", "!^",
+			"!&", "|", "^", "&", " " };
+		for (const auto& a : ops) for (const auto& b : ops)
+			for (const auto& c : ops) check_chain({ a, b, c });
+	}
+
+	// a + b + c * d * e is a + b + ((c * d) * e): the second operator of a
+	// level is not the last one read when the first of a tighter level ends.
+	TEST_CASE("two operators of a level before two tighter ones") {
+		for (size_t l = 0; l < left_levels; ++l)
+			for (size_t m = l + 1; m < levels.size(); ++m)
+				for (size_t n = l + 1; n < levels.size(); ++n)
+					check_chain({ levels[l].front(), levels[l].back(),
+						levels[m].back(), levels[n].front() });
+	}
+
+	// the body of a quantified term goes on as far as it can, but not past
+	// an operator of the level it is an operand of
+	TEST_CASE("a quantified term in a chain") {
+		CHECK( same("a | fex x b | c", "a | (fex x (b | c))") );
+		CHECK( same("a + fex x b | c", "a + (fex x (b | c))") );
+		CHECK( same("a + fex x b + c", "(a + (fex x b)) + c") );
+		CHECK( same("a & fex x b | c", "(a & (fex x b)) | c") );
+		CHECK( same("fex x a + b | c", "fex x (a + (b | c))") );
+		CHECK( same("a + fex x b + c & d & e",
+			"(a + (fex x b)) + (c & (d & e))") );
+		CHECK( same("a - fall x b - c ^ d & e",
+			"(a - (fall x b)) - (c ^ (d & e))") );
+	}
+
+	TEST_CASE("what a juxtaposition, a complement and a cast bind") {
+		CHECK( same("a b' | c d", "(a (b')) | (c d)") );
+		CHECK( same("ab | c", "(a b) | c") );
+		CHECK( same("f(a) b + c", "((f(a)) b) + c") );
+		CHECK( same("a + b + (tau) c d e", "(a + b) + (((tau) c) (d e))") );
+		CHECK( same("a + min(b, c | d) * e", "a + ((min(b, (c | d))) * e)") );
+	}
 }
 
 // The parser shapes a parse tree with a stack frame per level, so a tree

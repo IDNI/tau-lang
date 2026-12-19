@@ -201,47 +201,107 @@ wff_temporal_lhs       => wff_or_operand & ~wff_until & ~wff_release
 # they are named bf_* as they involve boolean functions,
 # but they are not boolean functions themselves, they return a T/F wff value
 # and hence, should be considered as wffs
+#
+# The operators of a term, from the loosest to the tightest, are the levels of
+# "Precedence of term operations" in the README. Each level has a rule, and the
+# operands of an operator are terms of the levels that can stand there, never
+# any term: `a + b * c` has one reading. With any term as an operand it would
+# be `(a + b) * c` too, and a chain would have the readings of all its parts.
+# The parser builds each of them, and where a negation below withdraws one, it
+# drops what was built on it even if the reading to keep built the same.
+#
+# The operators of one level above | group to the left: the right operand is
+# not a chain of the level, which a quantified term in it could hold. A chain of
+# | ^ or & groups to the right. The body of a quantified term takes all that
+# follows, so such a term is not the first operand there (bf_..._first).
+#
+# A level lists every tighter operator itself. Reading them through the rule of
+# the next level would make the tree of a nested term several times as deep,
+# and its depth is limited (src/parse_tree_depth.h).
 bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
-                        |                                     ba_constant
-                        |                                     variable
                         | ("fall"     __ q_vars  __ bf)      :bf_fall
                         | ("fex"      __ q_vars  __ bf)      :bf_fex
-                          # builtin bitvector minimum/maximum; listed before
-                          # ref so rule order wins the ambiguity with a
-                          # 2-argument function call named min/max
+                        | bf_primary
+                        | ref                                :bf_ref
+                        | (bf _ ">>" _ (bf_add_level & ~bf_shr & ~bf_shl))
+                                                             :bf_shr
+                        | (bf _ "<<" _ (bf_add_level & ~bf_shl & ~bf_shr))
+                                                             :bf_shl
+                        | bf_add | bf_sub | bf_mod | bf_mul | bf_div
+                        | bf_nor | bf_xnor | bf_nand | bf_or | bf_xor | bf_and
+                          # bf_neg_oprnd can contain only unary operations
+                        | ((bf_parenthesis | ba_constant
+                          | variable | bf_min | bf_max | bf_ref
+                          | bf_t | bf_f | bf_neg | capture)
+                                :bf_neg_oprnd _ "'")         :bf_neg
+                        | bf_nosep_or_capture.
+bf_add_level           => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
+                        | (bf_add_level _ '+' _
+                           (bf_mul_level & ~bf_add & ~bf_sub)) :bf_add
+                        | (bf_add_level _ '-' _
+                           (bf_mul_level & ~bf_sub & ~bf_add)) :bf_sub
+                        | bf_mod | bf_mul | bf_div
+                        | bf_nor | bf_xnor | bf_nand | bf_or | bf_xor | bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_mul_level           => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
+                        | (bf_mul_level _ '%' _
+                           (bf_nor_level & ~bf_mod & ~bf_mul & ~bf_div)) :bf_mod
+                        | (bf_mul_level _ '*' _
+                           (bf_nor_level & ~bf_mul & ~bf_div & ~bf_mod)) :bf_mul
+                        | (bf_mul_level _ '/' _
+                           (bf_nor_level & ~bf_div & ~bf_mul & ~bf_mod)) :bf_div
+                        | bf_nor | bf_xnor | bf_nand | bf_or | bf_xor | bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_nor_level           => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
+                        | (bf_nor_level _ "!|" _ (bf_xnor_level & ~bf_nor))
+                                                             :bf_nor
+                        | bf_xnor | bf_nand | bf_or | bf_xor | bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_xnor_level          => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
+                        | (bf_xnor_level _ "!^" _ (bf_nand_level & ~bf_xnor))
+                                                             :bf_xnor
+                        | bf_nand | bf_or | bf_xor | bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_nand_level          => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
+                        | (bf_nand_level _ "!&" _ (bf_or_level & ~bf_nand))
+                                                             :bf_nand
+                        | bf_or | bf_xor | bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_or_level            => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
+                        | (bf_xor_first _ '|' _ bf_or_level) :bf_or
+                        | bf_xor | bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_xor_level           => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
+                        | bf_xor | bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_xor_first           => bf_parenthesis | bf_primary | bf_ref
+                        | (bf_and_first _ '^' _ bf_xor_level) :bf_xor
+                        | bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_and_level           => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
+                        | bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_and_first           => bf_parenthesis | bf_primary | bf_ref
+                        | (bf_factor (_ '&' _ | __) bf_and_level) :bf_and
+                        | bf_neg | bf_nosep_or_capture.
+bf_factor              => bf_parenthesis | bf_primary | bf_ref
+                        | bf_neg | bf_nosep_or_capture.
+bf_primary             => ba_constant | variable
+                          # builtin bitvector minimum/maximum; a level lists
+                          # them before ref so rule order wins the ambiguity
+                          # with a 2-argument function call named min/max
                         | ("min" _ '(' _ bf _ ',' _ bf _ ')') :bf_min
                         | ("max" _ '(' _ bf _ ',' _ bf _ ')') :bf_max
-                        | ref                                :bf_ref
                         | ('(' _ type _ ')' _
                            (bf_parenthesis | ba_constant | variable
                            | bf_min | bf_max | bf_ref
                            | bf_t | bf_f | bf_neg | bf_cast | capture
                            | bf_fall | bf_fex)
                                 :bf_cast_oprnd)              :bf_cast
-                        | (bf  _ ">>" _      (bf & ~bf_shr & ~bf_shl)) :bf_shr
-                        | (bf  _ "<<" _      (bf & ~bf_shl & ~bf_shr)) :bf_shl
-                        | (bf  _ '+' _       (bf & ~bf_add & ~bf_sub)) :bf_add
-                        | (bf  _ '-' _       (bf & ~bf_sub & ~bf_add)) :bf_sub
-                        | (bf  _ '%' _       (bf & ~bf_mod & ~bf_mul & ~bf_div)) :bf_mod
-                        | (bf  _ '*' _       (bf & ~bf_mul & ~bf_div & ~bf_mod)) :bf_mul
-                        | (bf  _ '/' _       (bf & ~bf_div & ~bf_mul & ~bf_mod)) :bf_div
-                        | (bf  _ "!|" _      (bf & ~bf_nor)) :bf_nor
-                        | (bf  _ "!^" _      (bf & ~bf_xnor)):bf_xnor
-                        | (bf  _ "!&" _      (bf & ~bf_nand)):bf_nand
-                          # chains of | ^ and & group to the right, as the
-                          # connectives of wff do, and are stated so
-                        | ((bf & ~bf_or)  _ '|' _ bf)        :bf_or
-                        | ((bf & ~bf_xor) _ '^' _ bf)        :bf_xor
                         | ('1' [ typed ])                    :bf_t
-                        | ('0' [ typed ])                    :bf_f
-                        | ((bf & ~bf_and) (_ '&' _ | __) bf) :bf_and
-                          # bf_neg_oprnd can contain only unary operations
-                        | ((bf_parenthesis | ba_constant
-                          | variable | bf_min | bf_max | bf_ref
-                          | bf_t | bf_f | bf_neg | capture)
-                                :bf_neg_oprnd _ "'")         :bf_neg.
+                        | ('0' [ typed ])                    :bf_f.
                           # bf_and alternation without a separator between operands
-bf[nosep]              => ((bf_parenthesis | variable
+bf_nosep_or_capture[nosep] => ((bf_parenthesis | variable
                            | bf_min | bf_max | bf_ref | bf_neg
                            | bf_and_nosep | capture)
                                 :bf_and_nosep_1st_oprnd
@@ -249,7 +309,7 @@ bf[nosep]              => ((bf_parenthesis | variable
                            | variable | bf_min | bf_max | bf_ref
                            | bf_neg | capture)
                                 :bf_and_nosep_2nd_oprnd)     :bf_and_nosep.
-bf                     =>                                     capture.
+bf_nosep_or_capture    =>                                     capture.
 
 # constant time constraints
 constraint =>
@@ -535,7 +595,19 @@ fm_or_term     => wff | bf.
         inst_args, bf_cmd_arg, wff_cmd_arg, nf_cmd_arg, onf_cmd_arg, spec_arg,
         uconst > uconst_name,
         wff > wff_parenthesis > wff,
+        bf_primary, bf_nosep_or_capture,
         bf > bf_parenthesis > bf,
+        bf_add_level > bf_parenthesis > bf,
+        bf_mul_level > bf_parenthesis > bf,
+        bf_nor_level > bf_parenthesis > bf,
+        bf_xnor_level > bf_parenthesis > bf,
+        bf_nand_level > bf_parenthesis > bf,
+        bf_or_level > bf_parenthesis > bf,
+        bf_xor_level > bf_parenthesis > bf,
+        bf_xor_first > bf_parenthesis > bf,
+        bf_and_level > bf_parenthesis > bf,
+        bf_and_first > bf_parenthesis > bf,
+        bf_factor > bf_parenthesis > bf,
         bf_neg_oprnd > bf_parenthesis > bf,
         bf_cast_oprnd > bf_parenthesis > bf,
         bf_and_nosep_1st_oprnd > bf_parenthesis > bf,

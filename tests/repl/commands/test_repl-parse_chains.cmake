@@ -4,8 +4,9 @@
 # of the parse grew faster than the square of the length of the chain (400
 # conjuncts took about 30 s, where parenthesised they took 3 s). The parser
 # picks the one bracketing that groups to the right, so the grammar now
-# states that one: the left operand of a connective, or of | ^ &, is not a
-# chain of the same operator. The answers do not change.
+# states that one: the left operand of a connective is not a chain of the same
+# operator, and the operands of a term operator are terms of the levels of
+# precedence that can stand there.
 #
 # The timed cases have a TIMEOUT far above the time of the parse: it is
 # enforced only in an optimized build, and it fails the case when the
@@ -31,9 +32,16 @@ add_repl_test(parse_chains-and_chain "sat ${_and}" "%1: T[\r\n]" NO_TRACE
 chain(_or 800 " || " "x:sbf = 0")
 add_repl_test(parse_chains-or_chain "sat ${_or}" "%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 120)
+# A term of 800 operands takes about 3 s.
 chain(_bf_or 800 " | " "x:sbf")
 add_repl_test(parse_chains-bf_or_chain "sat ${_bf_or} = 0" "%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 120)
+	NO_TRACE FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 60)
+chain(_bf_xor 800 " ^ " "x:sbf")
+add_repl_test(parse_chains-bf_xor_chain "valid ${_bf_xor} = 0" "%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 60)
+chain(_bf_and 800 " & " "x:sbf")
+add_repl_test(parse_chains-bf_and_chain "valid ${_bf_and} = x" "%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "%[0-9]+: F|limit reached" TIMEOUT 60)
 
 # The bracketing of a chain is the same as before. An implication is not
 # associative: F -> F -> F is F -> (F -> F), which holds, where
@@ -49,6 +57,27 @@ add_repl_test(parse_chains-mixed_connectives
 add_repl_test(parse_chains-short_chain_control
 	"sat x:sbf = 0 && x:sbf != 0 && x:sbf = 0" "%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T")
+
+# The operators of a term bind as the README lists them, two of one level
+# before two tighter ones too: the value tells which way a chain is read.
+# 1 + 1 + (3 ^ (2 & 2)) is 3 and (1 + 1 + 3) ^ (2 & 2) is 7.
+string(CONCAT _at "a:bv[8] = {1} && b:bv[8] = {1} && c:bv[8] = {3}"
+	" && d:bv[8] = {2} && e:bv[8] = {2}")
+add_repl_test(parse_chains-sum_then_xor_and_and
+	"valid ${_at} -> a + b + c ^ d & e = {3}" "%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F")
+# 1 + 1 + (3 * 2 * 2) is 14 and (1 + 1 + 3 * 2) * 2 is 16
+add_repl_test(parse_chains-sum_then_two_products
+	"valid ${_at} -> a + b + c * d * e = {14}" "%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F")
+# 3 - 1 - (3 ^ (2 & 2)) is 1 and (3 - 1 - 3) ^ (2 & 2) is 253
+add_repl_test(parse_chains-difference_then_xor_and_and
+	"valid ${_at} -> c - a - c ^ d & e = {1}" "%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F")
+# 3 * 3 * (3 ^ (2 & 2)) is 9 and (3 * 3 * 3) ^ (2 & 2) is 25
+add_repl_test(parse_chains-product_then_xor_and_and
+	"valid ${_at} -> c * c * c ^ d & e = {9}" "%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F")
 
 # A formula nested deeper than the stack shapes is refused before the
 # parser's shaping of the parse tree (a stack frame per level) overflows the

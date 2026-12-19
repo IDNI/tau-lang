@@ -34,6 +34,25 @@ inline bool is_parsed_wff(size_t nt) {
 		|| nt == tau_parser::wff_or_rhs || nt == tau_parser::wff_or_tail;
 }
 
+/// The parse-tree wrappers for a term: a rule per level of precedence.
+inline bool is_parsed_bf(size_t nt) {
+	switch (nt) {
+		case tau_parser::bf:
+		case tau_parser::bf_add_level:
+		case tau_parser::bf_mul_level:
+		case tau_parser::bf_nor_level:
+		case tau_parser::bf_xnor_level:
+		case tau_parser::bf_nand_level:
+		case tau_parser::bf_or_level:
+		case tau_parser::bf_xor_level:
+		case tau_parser::bf_xor_first:
+		case tau_parser::bf_and_level:
+		case tau_parser::bf_and_first:
+		case tau_parser::bf_factor: return true;
+		default: return false;
+	}
+}
+
 /// The largest step, offset, index, width or count of a specification: half
 /// the range of int_t, so that the sum of two of them is exact.
 inline constexpr uint64_t max_count_literal = static_cast<uint64_t>(
@@ -342,6 +361,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// TODO (LOW) this should be supported directly by the parser
 		auto retype_nonterminal = [&nt]() -> type {
 			if (is_parsed_wff(nt)) return wff;
+			if (is_parsed_bf(nt)) return bf;
 			switch (nt) { // of intermediate nodes
 				case tau_parser::wff_scoped_or:
 					nt = wff_or; break;
