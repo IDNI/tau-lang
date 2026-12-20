@@ -30,6 +30,25 @@ namespace idni::tau_lang {
 // See default in the transformer's switch for example of usual transformation.
 //
 
+/// The parse-tree wrappers for a term: a rule per level of precedence.
+inline bool is_parsed_bf(size_t nt) {
+	switch (nt) {
+		case tau_parser::bf:
+		case tau_parser::bf_add_level:
+		case tau_parser::bf_mul_level:
+		case tau_parser::bf_nor_level:
+		case tau_parser::bf_xnor_level:
+		case tau_parser::bf_nand_level:
+		case tau_parser::bf_or_level:
+		case tau_parser::bf_xor_level:
+		case tau_parser::bf_xor_first:
+		case tau_parser::bf_and_level:
+		case tau_parser::bf_and_first:
+		case tau_parser::bf_factor: return true;
+		default: return false;
+	}
+}
+
 /** @internal @copydoc tree::get(const tau_parser::tree&, get_options&) @endinternal */
 template <NodeType node>
 result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) {
@@ -62,6 +81,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// simple renaming transformations
 		// TODO (LOW) this should be supported directly by the parser
 		auto retype_nonterminal = [&nt]() -> type {
+			if (is_parsed_bf(nt)) return bf;
 			switch (nt) { // of intermediate nodes
 				// bf_and_nosep, bf_neg_oprnd and bf_cast_oprnd
 				case bf_and_nosep_1st_oprnd:

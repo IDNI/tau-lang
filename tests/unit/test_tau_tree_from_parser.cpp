@@ -3,6 +3,8 @@
 #include "test_init.h"
 #include "test_bool_only_helpers.h"
 
+#include <algorithm>
+
 // The following test suites represent correct sentences of a tau nso_rr or
 // library and as such must be parsed correctly and satisfy the structural checks
 // we perform on the parsed nso_rr (as the rest of the code assumes such structure).
@@ -561,5 +563,165 @@ TEST_SUITE("tree::get from a stream, a file and a parse result") {
 		auto r2 = tau::get(pt, tau::get_options{});
 		REQUIRE( r2.has_value() );
 		CHECK( has_main(r2.value()) );
+	}
+}
+
+// A term reads as the precedence of its operators groups it (README,
+// "Precedence of term operations"), whatever operators stand beside them.
+TEST_SUITE("parsing chains of term operators") {
+
+	// The levels from the loosest to the tightest. Up to !& an operator
+	// groups to the left, from | on to the right. A space is a conjunction.
+	static const std::vector<std::vector<std::string>> levels{
+		{ ">>", "<<" }, { "+", "-" }, { "%", "*", "/" }, { "!|" },
+		{ "!^" }, { "!&" }, { "|" }, { "^" }, { "&", " " } };
+	static constexpr size_t left_levels = 6;
+
+	static size_t level_of(const std::string& op) {
+		size_t l = 0;
+		while (std::ranges::find(levels[l], op) == levels[l].end()) ++l;
+		return l;
+	}
+
+	static std::string operand(size_t i) {
+		return std::string(1, static_cast<char>('a' + i));
+	}
+
+	static std::string chain(const std::vector<std::string>& ops) {
+		std::string s = operand(0);
+		for (size_t i = 0; i < ops.size(); ++i)
+			s += (ops[i] == " " ? " " : " " + ops[i] + " ") + operand(i + 1);
+		return s;
+	}
+
+	// The operands from @p b to @p e, each operator in its parentheses.
+	static std::string grouped(const std::vector<std::string>& ops,
+		size_t b, size_t e)
+	{
+		if (b == e) return operand(b);
+		size_t at = b;
+		for (size_t i = b + 1; i < e; ++i) {
+			const size_t l = level_of(ops[i]), m = level_of(ops[at]);
+			if (l < m || (l == m && l < left_levels)) at = i;
+		}
+		return "(" + grouped(ops, b, at) + (ops[at] == " " ? " "
+			: " " + ops[at] + " ") + grouped(ops, at + 1, e) + ")";
+	}
+
+	static tref read(const std::string& src, size_t start) {
+		return tau::get(src, tau::get_options{
+			.parse = { .start = start },
+			.infer_ba_types = false,
+			.reget_with_hooks = false }).value_or(nullptr);
+	}
+
+	static bool same(const std::string& a, const std::string& b,
+		size_t start = tau::bf)
+	{
+		tref l = read(a, start), r = read(b, start);
+		INFO(a << "  as  " << b);
+		REQUIRE( l != nullptr );
+		REQUIRE( r != nullptr );
+		return tau::get(l) == tau::get(r);
+	}
+
+	static void check_chain(const std::vector<std::string>& ops) {
+		const std::string written = chain(ops),
+			as = grouped(ops, 0, ops.size());
+		INFO(written);
+		CHECK( same(written, as) );
+		CHECK( same(written + " = 0.", as + " = 0.", tau::spec) );
+	}
+
+	TEST_CASE("three operators of any levels") {
+		const std::vector<std::string> ops{ ">>", "+", "*", "!|", "!^",
+			"!&", "|", "^", "&", " " };
+		for (const auto& a : ops) for (const auto& b : ops)
+			for (const auto& c : ops) check_chain({ a, b, c });
+	}
+
+	// a + b + c * d * e is (a + b) + ((c * d) * e): a chain of one level goes
+	// on after two operators of a looser one.
+	TEST_CASE("two operators of a level before two of a tighter one") {
+		for (size_t l = 0; l < left_levels; ++l)
+			for (size_t m = l + 1; m < levels.size(); ++m)
+				for (const auto& a : levels[l])
+					for (const auto& b : levels[l])
+						for (const auto& c : levels[m])
+							for (const auto& d : levels[m])
+								check_chain({ a, b, c, d });
+	}
+
+	TEST_CASE("two operators of a level before two of any tighter ones") {
+		for (size_t l = 0; l < left_levels; ++l)
+			for (size_t m = l + 1; m < levels.size(); ++m)
+				for (size_t n = l + 1; n < levels.size(); ++n)
+					check_chain({ levels[l].front(), levels[l].back(),
+						levels[m].back(), levels[n].front() });
+	}
+
+	// the body of a quantified term goes on as far as it can, but not past
+	// an operator of the level it is an operand of
+	TEST_CASE("a quantified term in a chain") {
+		CHECK( same("a | fex x b | c", "a | (fex x (b | c))") );
+		CHECK( same("a + fex x b | c", "a + (fex x (b | c))") );
+		CHECK( same("a + fex x b + c", "(a + (fex x b)) + c") );
+		CHECK( same("a & fex x b | c", "(a & (fex x b)) | c") );
+		CHECK( same("fex x a + b | c", "fex x (a + (b | c))") );
+		CHECK( same("a + fex x b + c & d & e",
+			"(a + (fex x b)) + (c & (d & e))") );
+		CHECK( same("a - fall x b - c ^ d & e",
+			"(a - (fall x b)) - (c ^ (d & e))") );
+	}
+
+	// a quantified term, a call with a fallback and a cast of one take all
+	// that follows, up to the next operator of their level, and so does what
+	// ends with one
+	TEST_CASE("an open term before two tighter operators") {
+		const auto with = [](std::string s, const std::string& b) {
+			return s.replace(s.find('b'), 1, b);
+		};
+		for (const std::string open : { "fex x b", "f(x) fallback b",
+			"(tau) fex x b", "c'f(x) fallback b", "d | fex x b" })
+		for (size_t l = 0; l < left_levels; ++l)
+			for (size_t m = l + 1; m < levels.size(); ++m)
+				for (size_t n = l + 1; n < levels.size(); ++n)
+		{
+			const std::vector<std::string> ops{ levels[l].front(),
+				levels[l].back(), levels[m].back(), levels[n].front() };
+			const std::string written = with(chain(ops), open);
+			INFO(written);
+			CHECK( same(written, with(grouped(ops, 0, ops.size()),
+				"(" + open + ")")) );
+		}
+	}
+
+	TEST_CASE("an open term ends at an operator of a looser level too") {
+		CHECK( same("a * fex x b - c", "(a * (fex x b)) - c") );
+		CHECK( same("a - b * f(x) fallback c - d",
+			"(a - (b * (f(x) fallback c))) - d") );
+		CHECK( same("a - b | fex x c - d e | f",
+			"(a - (b | (fex x c))) - ((d e) | f)") );
+	}
+
+	// "end of file" instead would make the REPL wait for the rest of a line
+	// that nothing can complete
+	TEST_CASE("a syntax error after an operator is reported in its place") {
+		auto r = tau::get("a - (tau) xy:tau", tau::get_options{
+			.parse = { .start = tau::bf } });
+		REQUIRE( !r.has_value() );
+		std::ostringstream message;
+		r.print(message);
+		INFO(message.str());
+		CHECK( message.str().find("Unexpected ':' at 1:13")
+			!= std::string::npos );
+	}
+
+	TEST_CASE("what a juxtaposition, a complement and a cast bind") {
+		CHECK( same("a b' | c d", "(a (b')) | (c d)") );
+		CHECK( same("ab | c", "(a b) | c") );
+		CHECK( same("f(a) b + c", "((f(a)) b) + c") );
+		CHECK( same("a + b + (tau) c d e", "(a + b) + (((tau) c) (d e))") );
+		CHECK( same("a + min(b, c | d) * e", "a + ((min(b, (c | d))) * e)") );
 	}
 }
