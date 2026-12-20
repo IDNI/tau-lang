@@ -84,6 +84,21 @@ A different guard may allow both. There is no general solvency check.
   is private to this stream. Keep the full recurrence if you need to
   restore hidden fields or change the readouts later.
 
+### Retaining a trace
+
+Use `replay(events)` for a finite batch from reset. It returns a frame at
+tick zero and at every applied tick. Keep the batch length to include
+trailing holds. At tick $t$, take the values of the last frame with
+`tick <= t`. The update applied exactly when $t > 0$ and that frame has
+`tick == t`. An applied payment of zero still gets its own frame.
+
+The monitor checks a new event against the previous state. On a hold,
+both the state and all readouts stay fixed. Repeating the same complete
+input must therefore hold again. After an applied update even an identical
+input needs another check. Any malformed event rejects the whole batch.
+For $a$ applied steps the trace owns $a+1$ output vectors. Use `next` when
+only the current output is needed.
+
 ## Why joint compression preserves the guard
 
 All arithmetic below is in $R=\mathbb Z/2^w\mathbb Z$. Write an applied
@@ -174,6 +189,7 @@ dir=tests/benchmark/bv_recurrence
 m=build/recurrence/bv_monitor_replay
 t=build/recurrence/bv_recurrence_replay
 python3 "$dir/monitor.py" "$m" > compiled.csv
+python3 "$dir/monitor.py" "$m" --trace --pairs 12 > trace.csv
 python3 "$dir/monitor.py" "$m" --tau "$t" > interpreter.csv
 python3 "$dir/monitor.py" "$m" --tau "$t" --long > long.csv
 ```
@@ -193,7 +209,28 @@ The script alternates order across six pairs and reports median paired
 ratios. Failed cases have no ratio. The per-process limits are 1.5 GiB
 and 60 seconds (30 for interpreter runs).
 
-### Measured tradeoffs
+### Retained trace versus a hand-coded guard
+
+`--trace` compares `replay` with the hand-coded guard both copying held
+outputs (`full`) and reusing them (`full-share`). Both sharing modes resolve
+the output at every tick inside the timer. The ratios divide baseline
+time by replay time within each pair, then take the median. The last two
+columns use `full`. Clang 19 Release, one logical CPU on shared Linux.
+
+| Batch | Loop vs full | Loop vs full-share | Parse + setup + loop | Process |
+|---|---:|---:|---:|---:|
+| 16,384 identical rejected pool inputs, 24 bits | 5.00× | 1.49× | 0.69× | 0.71× |
+| 1,024 transfers, 511 applied, 384 bits | 1.19× | 1.30× | 0.57× | 0.80× |
+
+The pool used 12 pairs. The shorter transfer loop used 60 pairs including
+48 extra repetitions because its timing varied. The held pool needs just
+the reset frame. Distinct rejected inputs still require validation and
+guard evaluation. With 16,384 distinct upper-half inputs, the loop ratio
+against `full-share` fell to 0.23× (six pairs). For both batches in the
+table, the shorter hand-guarded source won
+once parsing was included.
+
+### Single-step measurements before batch replay
 
 One Linux x86-64 host (AMD EPYC 9V74, Clang 19.1.7, installed Release
 BV SDK with LTO off), pinned to one logical CPU per run. These are

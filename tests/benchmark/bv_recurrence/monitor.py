@@ -106,6 +106,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("binary")
     p.add_argument("--tau",help="path to bv_recurrence_replay for interpreter checks")
+    p.add_argument("--trace",action="store_true",help="compare retained traces with copied and shared holds")
     p.add_argument("--long",action="store_true",help="2,048 transfers with --tau")
     p.add_argument("--pairs",type=int,default=6)
     args = p.parse_args()
@@ -114,6 +115,8 @@ def main():
     cases = [("pool",4,24,16384),("pool",32,24,16384),("pool",32,24,1),
              ("cap",32,24,16384),("cap",32,24,16384,True),
              ("transfer",2,24,16384),("transfer",2,384,1024),("all",8,24,8192)]
+    if args.trace and args.tau:
+        p.error("--trace and --tau select different baselines")
     if args.tau:
         cases = [("transfer",2,4,16),("cap",4,4,16),("transfer",2,24,512)]
     if args.long:
@@ -132,6 +135,8 @@ def main():
             modes.append("scalar")
         if w <= 64:
             modes.append("words")
+        if args.trace:
+            modes = ["full","trace","full-share"]
         if args.tau:
             modes = ["tau","joint","words"]
         head = [kind,n,w,ticks,sum(t for t,_ in expected)]
@@ -141,7 +146,7 @@ def main():
             for mode in (modes if i%2 == 0 else modes[::-1]):
                 tau = mode == "tau"
                 cmd = [args.tau,"tau"] if tau else [args.binary,mode,kind,str(n),str(w)]
-                src = [plain if mode == "full" else spec]
+                src = [plain if mode in ("full","full-share") else spec]
                 src.extend("i1 "+v if tau else v for v in events)
                 row = rows[mode] = measure(cmd,"\n".join(src)+"\n",trace if tau else expected,w,tau)
                 out.writerow([*head,i,mode,*row])

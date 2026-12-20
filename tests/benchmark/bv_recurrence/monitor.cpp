@@ -61,7 +61,8 @@ int main(int argc, char** argv) {
 	size_t retained = 0;
 	std::int64_t setup = 0, run = 0;
 	auto begin = [&] { setup = ns(start); start = clock_type::now(); };
-	if (mode == "full") {
+	const bool share = mode == "full-share";
+	if (mode == "full" || share) {
 		// Give the baseline the straight-line update and hand-written
 		// guard and projections. A hold needs no recurrence call.
 		auto p = bv_recurrence::compile<N>(parsed.value());
@@ -97,6 +98,7 @@ int main(int argc, char** argv) {
 				state = std::move(*next);
 			}
 			if (take) emit(true);
+			else if (share) out.emplace_back();
 			else out.emplace_back(false, out.back().second); // reuse the previous projection
 		}
 		run = ns(start);
@@ -156,6 +158,13 @@ int main(int argc, char** argv) {
 					s = std::move(*t);
 					out.emplace_back(s.applied, std::move(s.values));
 				}
+			} else if (mode == "trace") {
+				begin();
+				auto log = m->replay(events);
+				if (!log) return 9;
+				out.resize(events.size()+1);
+				for (auto& row : *log)
+					out[row.tick] = {row.tick != 0, std::move(row.values)};
 			} else if (mode == "words") {
 				if (m->input_names() != values{"i1"}) return 10;
 				auto s = m->initial_words();
@@ -176,10 +185,22 @@ int main(int argc, char** argv) {
 			run = ns(start);
 		}
 	}
+	// Charge both sharing modes for resolving every held row before I/O.
+	std::vector<const values*> rows;
+	if (share || mode == "trace") {
+		start = clock_type::now();
+		rows.reserve(out.size());
+		for (const auto& [a,v] : out) {
+			if (v.empty() && (a || rows.empty())) return 13;
+			rows.push_back(v.empty() ? rows.back() : &v);
+		}
+		run += ns(start);
+	}
 	std::cout << "times " << parse << ' ' << setup << ' ' << run << ' ' << retained << '\n';
-	for (const auto& [a,v] : out) {
-		std::cout << "out " << a;
-		for (const auto& x : v) std::cout << ' ' << x;
+	for (size_t i = 0; i < out.size(); ++i) {
+		std::cout << "out " << out[i].first;
+		for (const auto& x : rows.empty() ? out[i].second : *rows[i])
+			std::cout << ' ' << x;
 		std::cout << '\n';
 	}
 }

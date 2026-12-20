@@ -43,6 +43,15 @@ public:
 	result initial() const;
 	std::optional<result> next(const memory& state, const fields& inputs) const;
 
+	// Tick zero is reset. Thereafter a record marks every applied
+	// update, even if the readouts are unchanged. Missing ticks hold.
+	// An invalid event rejects the whole replay.
+	struct frame {
+		size_t tick;
+		std::vector<std::string> values;
+	};
+	std::optional<std::vector<frame>> replay(std::span<const fields> events) const;
+
 	// The positional API accepts only widths through 64. Bind the input
 	// names once and feed back this plan's own sample. On failure the
 	// sample is unchanged. On success check sample.applied for the branch.
@@ -278,6 +287,29 @@ inline std::optional<bv_monitor::result> bv_monitor::next(
 	for (const auto& r : s.applied ? accepted : held)
 		s.values.push_back(plan::dot(r, x, width).bits(width));
 	return s;
+}
+
+inline std::optional<std::vector<bv_monitor::frame>> bv_monitor::replay(
+	std::span<const fields> events) const {
+	auto s = initial();
+	std::vector<frame> log;
+	log.push_back({0, std::move(s.values)});
+	row x;
+	x.reserve(orders.size() + ids.size() + 1);
+	for (size_t i = 0; i < events.size(); ++i) {
+		// A hold fixes the state. The same complete event will hold again.
+		if (log.back().tick < i && events[i] == events[i-1]) continue;
+		x.clear();
+		x.resize(orders.size());
+		if (!plan::decode(events[i], ids, x, width)) return {};
+		x.emplace_back(1);
+		if (!transition(x, s.state)) continue;
+		auto& values = log.emplace_back(i+1).values;
+		values.reserve(accepted.size());
+		for (const auto& r : accepted)
+			values.push_back(plan::dot(r, x, width).bits(width));
+	}
+	return log;
 }
 
 inline std::vector<std::string> bv_monitor::input_names() const {

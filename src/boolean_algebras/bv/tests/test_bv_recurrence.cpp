@@ -367,6 +367,31 @@ TEST_CASE("A simultaneous transfer either updates both balances or holds both") 
 	CHECK(s->applied == before.applied);
 	CHECK_FALSE(m->next({}, {{"i41","0000"},{"i42","0000"}}));
 	CHECK_FALSE(m->next(m->initial().state, {{"i41","11x1"},{"i42","0000"}}));
+
+	// Identical payments can apply twice, then hold when room runs out.
+	// A zero payment still counts, even though the balances do not change.
+	const fields pay{{"i41","0100"},{"i42","0001"}};
+	const fields zero{{"i41","0000"},{"i42","0001"}};
+	std::vector<fields> events{pay,pay,pay,pay,zero};
+	auto log = m->replay(events);
+	REQUIRE(log);
+	REQUIRE(log->size() == 4);
+	CHECK(log->at(0).tick == 0);
+	CHECK(log->at(0).values == m->initial().values);
+	CHECK(log->at(1).tick == 1);
+	CHECK(log->at(2).tick == 2);
+	CHECK(log->at(2).values == std::vector<std::string>{"0100","1110","0010"});
+	CHECK(log->at(3).tick == 5);
+	CHECK(log->at(3).values == log->at(2).values);
+	events.back() = pay;
+	events.back()["i42"] = "000x";
+	CHECK_FALSE(m->replay(events));
+	events.back().erase("i42");
+	CHECK_FALSE(m->replay(events));
+	auto empty = m->replay({});
+	REQUIRE(empty);
+	REQUIRE(empty->size() == 1);
+	CHECK(empty->front().values == m->initial().values);
 }
 
 TEST_CASE("A hold can make an already emitted value observable again") {
