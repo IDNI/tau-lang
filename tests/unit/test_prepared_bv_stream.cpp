@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <filesystem>
+#include <fstream>
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "prepared_bv_stream.h"
@@ -13,6 +15,31 @@ using frame = std::map<stream_at, std::string>;
 const std::string seed = "(o1[0]:bv[4] = i1[0]:bv[4]) && (always ";
 const std::string recurrence = seed + "(o1[t]:bv[4] = (o1[t-1]:bv[4] + i2[t]:bv[4]))).";
 constexpr stream::layout shape{4, 1, 2, 1, 1};
+
+TEST_CASE("the generated fee controller keeps state until approval") {
+	auto path = std::filesystem::path(__FILE__).parent_path().parent_path()
+		.parent_path() / "examples/finite_controller/controller.tau";
+	std::ifstream file(path);
+	REQUIRE(file.is_open());
+	std::string source{std::istreambuf_iterator<char>(file), {}};
+	auto made = stream::make(source, {256, 2, 8, 111, 15});
+	REQUIRE(made.has_value());
+	auto& s = made.value();
+	REQUIRE(host::step(s, {{{"i1", 0}, "500"}, {{"i2", 0}, "32768"}}).has_value());
+	for (size_t t : {1u, 2u}) {
+		auto r = host::step(s, {{{"i3", t}, "11"}, {{"i4", t}, "41"},
+			{{"i5", t}, "100"}, {{"i6", t}, "32780"},
+			{{"i7", t}, t == 1 ? "0" : "1"}, {{"i8", t}, "1"}}, false);
+		REQUIRE(r.has_value());
+		const auto& out = r.value();
+		CHECK(out.size() == 15);
+		CHECK(out.at({"o11", t}) == "3");
+		CHECK(out.at({"o12", t}) == "503");
+		CHECK(out.at({"o14", t}) == (t == 1 ? "0" : "1"));
+		CHECK(out.at({"o1", t}) == (t == 1 ? "500" : "503"));
+		CHECK(out.at({"o2", t}) == (t == 1 ? "32768" : "32780"));
+	}
+}
 
 TEST_CASE("prepared inputs and clock survive a rejected frame") {
 	auto made = stream::make(recurrence, shape);

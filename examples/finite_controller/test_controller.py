@@ -117,6 +117,11 @@ def reference(policy, current, previous, xyz, error, approved, enabled):
 
 
 class ControllerTests(unittest.TestCase):
+    def test_checked_in_source(self):
+        source, count = generate(SAMPLE)
+        self.assertEqual(count, 111)
+        self.assertEqual(Path(__file__).with_name("controller.tau").read_text(encoding="utf-8"), source)
+
     def compare(self, policy, cases):
         rows = decode(policy)
         for args in cases:

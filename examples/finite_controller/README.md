@@ -2,7 +2,7 @@
 
 This experimental example turns a small JSON policy into a fixed set of
 Tau equations over `bv[256]`. The equations describe one step of a fee
-controller for a liquidity pool:
+controller for a liquidity pool.
 
 * A score table reads three observations and recommends one of four
   actions.
@@ -11,7 +11,7 @@ controller for a liquidity pool:
 * The host supplies an approval bit. The fee and the error memory change
   only when approval is present and the proposal is within its limits.
 
-You edit `policy.json`, not the equations. `controller.py` sums the score
+Edit `policy.json` to change the rule. `controller.py` sums the score
 layers into one row per combination of bins, packs the rows into 256-bit
 words and writes the feedback rule with exact floor rounding. The sample
 policy gives 111 equations. The largest policies the generator accepts give
@@ -22,38 +22,39 @@ output is Tau source, so it needs no part of the Tau build. Python's
 unbounded integers keep the 256-bit packing and the reference calculation
 in the tests short.
 
-## Generating and testing
+## Run the checked-in sample
 
-From this directory, use Python 3.9 or newer with its standard library.
+This example uses the [prepared C++ stream](../../docs/prepared_bv_stream.md)
+included in this change. It keeps the fee and the previous error between
+steps. The ordinary CLI does not select this stream automatically. Running
+this sample with the ordinary interpreter exhausted a 1,700 MiB memory
+limit before producing a result.
+
+Build with the bitvector pack and GMP development files. From the repository
+root, run the following commands.
+
+```sh
+cmake --preset release-tests -DTAU_TEST_PREPARED_BV=ON
+cmake --build build/release --target test_prepared_bv_stream
+ctest --test-dir build/release -R '^test_prepared_bv_stream$' --output-on-failure
+```
+
+The C++ test reads [controller.tau](controller.tau) with the layout
+`{256, 2, 8, 111, 15}`. It checks a rejected proposal followed by an
+approved one on the same stream. Both propose 503. The first keeps 500
+and the second commits 503. The first 15 outputs form the application
+interface. The other equations supply intermediate values.
+
+## Regenerate the sample
+
+Use Python 3.9 or newer from this directory. The tests compare the file
+with the generator output and check the policy against signed arithmetic.
+The C++ test above exercises the runtime.
 
 ```sh
 python3 controller.py policy.json > controller.tau
 python3 -m unittest -v test_controller
 ```
-
-The generator writes Tau source to standard output and the stream layout
-to standard error. Outputs `o1` to `o15` form the application interface
-described below. Outputs from `o16` onward hold intermediate results.
-
-The unit tests parse the generated equations with a small evaluator and
-compare the visible outputs with a direct calculation in signed integers.
-They do not run Tau.
-
-## Running the equations
-
-`controller.tau` is ordinary Tau with modular bitvector arithmetic, and
-the `tau` interpreter parses it. The interpreter cannot execute it in
-practice, though: Tau 0.8.5 ran out of 8 GB of memory before the first
-step. The equations contain dozens of `?:` selections, a case listed under
-Known issues in the main README.
-
-The equations are written for the prepared bitvector stream
-(`src/prepared_bv_stream.h`, described in `docs/prepared_bv_stream.md`),
-which a companion pull request adds. It checks this exact spelling once and
-then evaluates each step directly. Leave bitvector widening off. The layout
-line maps onto its `layout` argument in order, so
-`bits=256 states=2 inputs=8 outputs=111 visible=15` is
-`{256, 2, 8, 111, 15}`.
 
 ## A step with the sample policy
 
@@ -113,6 +114,5 @@ specifies only the two seeds.
   ceiling and an absolute change no greater than `max_change`. Both limits
   are unsigned 16-bit values.
 
-Precomputing the table trades equations for speed: more cuts and layers
-give more equations. Authentication, authorization and settlement stay
+More cuts and layers can increase the size of the table. Authentication, authorization and settlement stay
 with the application.
