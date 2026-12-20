@@ -446,3 +446,51 @@ TEST_CASE("Constant modular difference does not determine unsigned order") {
 	CHECK(b->state == a->state);
 	CHECK(b->values == reset.values);
 }
+
+TEST_CASE("An equality guard shares one coordinate with the difference readout") {
+	auto spec = api<node_t>::get_spec_as_written(
+		"o71[0]:bv[40] = {0}:bv[40] && o72[0]:bv[40] = {0}:bv[40] && always ("
+		"(o71[t-1]:bv[40] = o72[t-1]:bv[40]) ? "
+		"(o71[t]:bv[40] = o71[t-1]:bv[40] + i71[t]:bv[40] && "
+		"o72[t]:bv[40] = o72[t-1]:bv[40] + i72[t]:bv[40]) : "
+		"(o71[t]:bv[40] = o71[t-1]:bv[40] && o72[t]:bv[40] = o72[t-1]:bv[40])).");
+	REQUIRE(spec.has_value());
+	fields diff{{"o71",std::bitset<40>(1).to_string()},{"o72",std::string(40,'1')}};
+	auto m = bv_monitor::compile_guarded<node_t>(spec.value(), {diff});
+	REQUIRE(m);
+	CHECK(m->state_bits() == 40);
+	auto s = m->initial_words();
+	REQUIRE(s);
+	std::array<std::uint64_t,2> u{0,1};
+	if (m->input_names().front() == "i72") std::swap(u[0], u[1]);
+	REQUIRE(m->step_words(*s, u));
+	CHECK(s->applied);
+	const auto wrapped = (std::uint64_t(1) << 40) - 1;
+	CHECK(s->values[0] == wrapped);
+	REQUIRE(m->step_words(*s, u));
+	CHECK_FALSE(s->applied);
+	CHECK(s->values[0] == wrapped);
+}
+
+TEST_CASE("A disequality guard needs only the significant bits of its state difference") {
+	auto spec = api<node_t>::get_spec_as_written(
+		"o73[0]:bv[3] = {1}:bv[3] && o74[0]:bv[3] = {0}:bv[3] && always ("
+		"({2}:bv[3] * o73[t-1]:bv[3] + i75[t]:bv[3] != "
+		"{2}:bv[3] * o74[t-1]:bv[3] + {1}:bv[3]) ? "
+		"(o73[t]:bv[3] = o73[t-1]:bv[3] + i73[t]:bv[3] && "
+		"o74[t]:bv[3] = o74[t-1]:bv[3] + i74[t]:bv[3]) : "
+		"(o73[t]:bv[3] = o73[t-1]:bv[3] && o74[t]:bv[3] = o74[t-1]:bv[3])).");
+	REQUIRE(spec.has_value());
+	auto m = bv_monitor::compile_guarded<node_t>(spec.value(), {{{"o73","000"},{"o74","000"}}});
+	REQUIRE(m);
+	CHECK(m->state_bits() == 2);
+	fields event{{"i73","011"},{"i74","000"},{"i75","111"}};
+	auto s = m->initial();
+	for (const auto& flag : {"111","000","001"}) {
+		event["i75"] = flag;
+		auto t = m->next(s.state, event);
+		REQUIRE(t);
+		CHECK(t->applied == (event["i75"] == "000"));
+		s = *t;
+	}
+}

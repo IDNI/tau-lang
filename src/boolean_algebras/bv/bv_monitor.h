@@ -110,8 +110,14 @@ inline std::optional<bv_monitor> bv_monitor::build(const plan& p,
 		}
 	}
 	for (auto& t : o.tests) {
+		// An empty row evaluates to zero. Unsigned order still needs
+		// both operands because subtraction wraps.
+		if (t.op == relation::eq || t.op == relation::ne) {
+			for (size_t i = 0; i < t.lhs.size(); ++i)
+				t.lhs[i] = t.lhs[i] - t.rhs[i];
+			t.rhs = row{};
+		} else center(t.rhs);
 		center(t.lhs);
-		center(t.rhs);
 	}
 
 	// K spans displacements after arbitrary sequences of applied steps.
@@ -158,7 +164,7 @@ inline std::optional<bv_monitor> bv_monitor::build(const plan& p,
 	for (const auto& r : o.tests.empty() ? o.accepted : o.held) observe(r);
 	for (const auto& t : o.tests) {
 		observe(t.lhs);
-		observe(t.rhs);
+		if (!t.rhs.empty()) observe(t.rhs);
 	}
 	const auto b = reduction::basis(std::move(forms), w, k.size());
 	auto encode = [&](row& r) {
@@ -183,7 +189,8 @@ inline std::optional<bv_monitor> bv_monitor::build(const plan& p,
 	}
 	for (auto& a : o.accepted) if (!encode(a)) return {};
 	for (auto& a : o.held) if (!encode(a)) return {};
-	for (auto& t : o.tests) if (!encode(t.lhs) || !encode(t.rhs)) return {};
+	for (auto& t : o.tests)
+		if (!encode(t.lhs) || (!t.rhs.empty() && !encode(t.rhs))) return {};
 	return o;
 }
 
@@ -212,9 +219,18 @@ inline bool bv_monitor::compare(relation op, const word& a, const word& b) const
 // All tests, updates and outputs use the same snapshot x.
 template<typename X>
 inline bool bv_monitor::transition(X& x, memory& state) const {
+	// bits is the sum of width - order. Equality means every order is zero.
+	const bool whole = width%8 == 0 && bits == width*orders.size();
 	// Split at both storage-byte and word-limb boundaries. No host
 	// endian assumption and no read beyond the last partial byte.
 	auto chunks = [&](size_t i, size_t& offset, auto visit) {
+		if (whole) {
+			for (size_t j = 0; j < width; j += 8) {
+				visit(j, 255u);
+				offset += 8;
+			}
+			return;
+		}
 		for (size_t j = orders[i]; j < width;) {
 			const auto n = std::min({width-j, 8-offset%8, 32-j%32});
 			visit(j, (1u << n)-1u);

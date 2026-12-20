@@ -99,17 +99,27 @@ reachable displacement in $K$, including those after any number of holds.
 The guard may exclude much of this module. Omitting the drift can make
 even an input-free recurrence look constant.
 
-Let $L$ stack the requested rows and $H$ stack the state coefficients
-of **both operands** of every comparison. Use $D=LA$ for an unguarded
-step, as in the [single observer](bv_observer.md). With a guard, use
-$D=[L;H]$ (vertical concatenation). A hold repeats the current output,
-so an already emitted value may still be needed. And a modular difference
-does not determine unsigned order. At width three, $(0,1)$ and $(7,0)$
-have the same second-minus-first difference, but only the former is in
-increasing order.
+Let $L$ stack the requested rows. Use $D=LA$ for an unguarded step, as
+in the [single observer](bv_observer.md). With a guard, use $D=[L;H]$
+(vertical concatenation). A hold repeats the current output, so an
+already emitted value may still be needed. Build $H$ from the state
+coefficients of the following forms.
+
+* For `=` and `!=`, use one row $a-b$. Subtract the **whole** affine
+  rows, including input and constant terms, before centering. The
+  difference is zero modulo $2^w$ exactly when the wrapped words agree.
+* For unsigned order, keep both operands. At width three, $(0,1)$ and
+  $(7,0)$ have the same difference but opposite order.
+
+For example, start with $x=y$ and apply $(x+u,y+v)$ only when $x=y$.
+If the readout is $x-y$, one $w$-bit coordinate suffices. On equality
+it becomes $u-v$ and otherwise it holds. Every difference is reachable
+in one step and a subsequent zero input repeats it, so fewer bits cannot
+distinguish all future readouts. Other readouts or updates can require
+more coordinates.
 
 Take the joint profile $(DA^jz)_{0\le j<n}$. Equal profiles imply equal
-guard operands for the same input, since the constant and input terms
+guard decisions for the same input, since the constant and input terms
 agree. They imply equal held outputs and equal applied outputs. On an
 applied step the difference between displacements is multiplied by $A$.
 Cayley–Hamilton supplies the last shifted row. A hold preserves the old
@@ -133,7 +143,7 @@ sequence by induction, even for singular $A$.
    $e_i$ through $w-1$. To encode a required row $r$, solve
    $rC=\sum_i a_i p_i C$ by elimination. Reject on failed divisibility
    or a nonzero residual. Check the applied and held outputs, guard
-   operands and every shifted state row this way. Apply the resulting
+   forms and every shifted state row this way. Apply the resulting
    coefficients to the restored values, adding the appropriate input
    and constant terms. All evaluations use one old snapshot.
 4. On the whole module $K$, the pivot values attain every tuple of the
@@ -144,12 +154,15 @@ sequence by induction, even for singular $A$.
    size on $K$. This need not be minimal on a guarded reachable set or
    for a client observing only the truth of a comparison.
 
-For $n$ state words, $m$ inputs, $q$ requested rows plus twice the number
-of comparisons, and $r\le n$ pivots, compilation uses $O(n^3(m+q+1))$
+For $n$ state words, $m$ inputs, $q$ rows in $L$ and $H$ combined,
+and $r\le n$ pivots, compilation uses $O(n^3(m+q+1))$
 fixed-capacity word operations and $O(n^2(m+q+1))$ temporary words.
 Each step uses $O((r+q+1)(r+m+1))$ word operations plus packing and I/O.
 `state_bits()` excludes code, coefficients, current outputs, scratch,
-padding and allocator overhead.
+padding and allocator overhead. When $w$ is a multiple of eight and
+$\text{state bits}=rw$, every pivot order is zero. The monitor can then
+copy whole bytes in the same order as the general packing loop. A single
+reduced coordinate or partial byte still uses the general loop.
 
 ## Replay
 
