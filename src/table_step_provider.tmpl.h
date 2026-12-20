@@ -237,10 +237,12 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 	solution<node> result;
 	// Flag outputs: read straight off the matched edge's guard, materialized
 	// the same way the interpreter's own solve path fills a state bit.
+	tref zero = nullptr, one = nullptr;
 	for (size_t k = 0; k < flag_outputs_.size(); ++k) {
 		std::int8_t g = e->guard[n + m + k];
 		if (g == 0) continue;  // don't-care: interpreter default-zeros it
-		tref val = pack_value_constant<node>(carrier_tid_, g == 1 ? 1 : 0);
+		tref& val = g == 1 ? one : zero;
+		if (!val) val = pack_value_constant<node>(carrier_tid_, g == 1);
 		tref key = build_out_var_at_n<node>(
 			flag_outputs_[k], time_point, carrier_tid_);
 		result.emplace(key, val);

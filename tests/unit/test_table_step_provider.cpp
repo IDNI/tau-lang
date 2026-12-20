@@ -95,6 +95,34 @@ bool atom_holds(tref tmpl, const assignment<node_t>& memory,
 
 TEST_SUITE("table_step_provider") {
 
+	TEST_CASE("table flags share a carrier and leave unassigned outputs absent") {
+		codegen::strategy strat;
+		strat.num_states = 2;
+		strat.edges = {{{{1, -1, 0, 1, -1}, 1}},
+			{{{-1, 1, 0, -1, 1}, 0}}};
+		table_step_provider<node_t> provider(std::move(strat), {},
+			{"o1", "o2", "o3", "o4", "o5"});
+		auto type = get_ba_type_id<node_t>(bool_carrier_type<node_t>());
+		for (int_t t = 0; t < 2; ++t) {
+			auto step = provider.produce({}, {}, t, t);
+			REQUIRE(step.has_value());
+			REQUIRE(step.value().has_value());
+			const auto& outputs = *step.value();
+			REQUIRE(outputs.size() == 4);
+			for (int_t k = 1; k <= 5; ++k) {
+				auto key = build_out_var_at_n<node_t>(
+					"o" + std::to_string(k), t, type);
+				auto it = outputs.find(key);
+				if (k == 3) CHECK(it == outputs.end());
+				else {
+					REQUIRE(it != outputs.end());
+					bool bit = (k == 1 || k == 4) == (t == 0);
+					CHECK(it->second == pack_value_constant<node_t>(type, bit));
+				}
+			}
+		}
+	}
+
 	// A label past ltl-guard-max-cubes refuses the table, as it refuses the
 	// generated program: an omitted edge would drop a transition of the
 	// strategy from the run.
