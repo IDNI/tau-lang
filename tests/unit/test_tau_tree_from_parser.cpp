@@ -646,9 +646,19 @@ TEST_SUITE("parsing chains of term operators") {
 			for (const auto& c : ops) check_chain({ a, b, c });
 	}
 
-	// a + b + c * d * e is a + b + ((c * d) * e): the second operator of a
-	// level is not the last one read when the first of a tighter level ends.
-	TEST_CASE("two operators of a level before two tighter ones") {
+	// a + b + c * d * e is (a + b) + ((c * d) * e): a chain of one level goes
+	// on after two operators of a looser one.
+	TEST_CASE("two operators of a level before two of a tighter one") {
+		for (size_t l = 0; l < left_levels; ++l)
+			for (size_t m = l + 1; m < levels.size(); ++m)
+				for (const auto& a : levels[l])
+					for (const auto& b : levels[l])
+						for (const auto& c : levels[m])
+							for (const auto& d : levels[m])
+								check_chain({ a, b, c, d });
+	}
+
+	TEST_CASE("two operators of a level before two of any tighter ones") {
 		for (size_t l = 0; l < left_levels; ++l)
 			for (size_t m = l + 1; m < levels.size(); ++m)
 				for (size_t n = l + 1; n < levels.size(); ++n)
@@ -656,8 +666,9 @@ TEST_SUITE("parsing chains of term operators") {
 						levels[m].back(), levels[n].front() });
 	}
 
-	// the body of a quantified term goes on as far as it can, but not past
-	// an operator of the level it is an operand of
+	// the body of a quantified term goes on as far as it can: up to an
+	// operator looser than the one before the term, or to one of the same
+	// level where operators group to the left
 	TEST_CASE("a quantified term in a chain") {
 		CHECK( same("a | fex x b | c", "a | (fex x (b | c))") );
 		CHECK( same("a + fex x b | c", "a + (fex x (b | c))") );
@@ -668,6 +679,49 @@ TEST_SUITE("parsing chains of term operators") {
 			"(a + (fex x b)) + (c & (d & e))") );
 		CHECK( same("a - fall x b - c ^ d & e",
 			"(a - (fall x b)) - (c ^ (d & e))") );
+	}
+
+	// a quantified term, a call with a fallback and a cast of one take all
+	// that follows, up to the next operator of their level, and so does what
+	// ends with one
+	TEST_CASE("an open term before two tighter operators") {
+		const auto with = [](std::string s, const std::string& b) {
+			return s.replace(s.find('b'), 1, b);
+		};
+		for (const std::string open : { "fex x b", "f(x) fallback b",
+			"(tau) fex x b", "c'f(x) fallback b", "d | fex x b" })
+		for (size_t l = 0; l < left_levels; ++l)
+			for (size_t m = l + 1; m < levels.size(); ++m)
+				for (size_t n = l + 1; n < levels.size(); ++n)
+		{
+			const std::vector<std::string> ops{ levels[l].front(),
+				levels[l].back(), levels[m].back(), levels[n].front() };
+			const std::string written = with(chain(ops), open);
+			INFO(written);
+			CHECK( same(written, with(grouped(ops, 0, ops.size()),
+				"(" + open + ")")) );
+		}
+	}
+
+	TEST_CASE("an open term ends at an operator of a looser level too") {
+		CHECK( same("a * fex x b - c", "(a * (fex x b)) - c") );
+		CHECK( same("a - b * f(x) fallback c - d",
+			"(a - (b * (f(x) fallback c))) - d") );
+		CHECK( same("a - b | fex x c - d e | f",
+			"(a - (b | (fex x c))) - ((d e) | f)") );
+	}
+
+	// "end of file" instead would make the REPL wait for the rest of a line
+	// that nothing can complete
+	TEST_CASE("a syntax error after an operator is reported in its place") {
+		auto r = tau::get("a - (tau) xy:tau", tau::get_options{
+			.parse = { .start = tau::bf } });
+		REQUIRE( !r.has_value() );
+		std::ostringstream message;
+		r.print(message);
+		INFO(message.str());
+		CHECK( message.str().find("Unexpected ':' at 1:13")
+			!= std::string::npos );
 	}
 
 	TEST_CASE("what a juxtaposition, a complement and a cast bind") {
