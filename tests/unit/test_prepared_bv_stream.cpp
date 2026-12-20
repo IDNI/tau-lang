@@ -108,4 +108,84 @@ TEST_CASE("prepared and ordinary addition request and return identical frames") 
 	}
 }
 
+// Three two-bit keys in two rows, padded with the largest key.
+std::string rank_program() {
+	std::vector<std::string> eq;
+	auto out = [](size_t i) { return "o" + std::to_string(i) + "[t]:bv[8]"; };
+	auto op = [&](std::string a, char sign, std::string b) {
+		auto name = out(5 + eq.size());
+		eq.push_back("(" + name + " = (" + a + " " + sign + " " + b + "))");
+		return name;
+	};
+	std::string x = "i2[t]:bv[8]", y = "i3[t]:bv[8]", z = "i4[t]:bv[8]";
+	auto lo = op(x, '+', op(y, '*', "{ #x10 }:bv[8]"));
+	auto hi = op(z, '+', "{ #x30 }:bv[8]");
+	std::vector<std::string> ranks;
+	for (auto key : {x, y, z}) {
+		auto spread = op(op(key, '+', "{ #x03 }:bv[8]"), '*', "{ #x11 }:bv[8]");
+		auto a = op(op(spread, '-', lo), '&', "{ #x44 }:bv[8]");
+		auto b = op(op(spread, '-', hi), '&', "{ #x44 }:bv[8]");
+		auto total = op(a, '+', b);
+		ranks.push_back(op(op(total, '%', "{ #x0F }:bv[8]"), '/', "{ #x04 }:bv[8]"));
+	}
+	eq.push_back("(o1[t]:bv[8] = i5[t]:bv[8])");
+	for (size_t i = 0; i < ranks.size(); ++i) {
+		auto lhs = "(" + out(i + 2) + " = ";
+		eq.push_back("((o1[t-1]:bv[8] = { 1 }:bv[8]) ? " + lhs + ranks[i]
+			+ ") : " + lhs + "{ 0 }:bv[8]))");
+	}
+	while (eq.size() > 1) {
+		std::vector<std::string> next;
+		for (size_t i = 0; i < eq.size(); i += 2)
+			next.push_back(i + 1 == eq.size() ? eq[i] : "(" + eq[i] + " && " + eq[i + 1] + ")");
+		eq = std::move(next);
+	}
+	return "(o1[0]:bv[8] = i1[0]:bv[8]) && (always " + eq.front() + ").";
+}
+
+TEST_CASE("ranking checks the entire block and falls back on escaped keys") {
+	host::reset();
+	using namespace idni::tau_lang::prepared_bv_detail;
+	constexpr stream::layout projected{8, 1, 5, 34, 4}, full{8, 1, 5, 34, 34};
+	auto source = rank_program();
+	auto parsed = host::get_spec_as_written(source);
+	parsed.print_pending();
+	REQUIRE(parsed.has_value());
+	program p{projected, {}, {}};
+	REQUIRE(reader(source, p).read());
+	REQUIRE(find_rank_block(p).has_value());
+	p.shape = full;
+	CHECK_FALSE(find_rank_block(p).has_value());
+	auto bad = source;
+	bad.replace(bad.find("#x44"), 4, "#x45");
+	program other{projected, {}, {}};
+	REQUIRE(reader(bad, other).read());
+	CHECK_FALSE(find_rank_block(other).has_value());
+
+	auto a = stream::make(source, projected);
+	auto b = stream::make(source, full);
+	REQUIRE(a.has_value());
+	REQUIRE(b.has_value());
+	for (auto s : {&a.value(), &b.value()})
+		REQUIRE(host::step(*s, {{{"i1", 0}, "1"}}).has_value());
+	bool active = true;
+	for (size_t t = 1; t <= 125; ++t) {
+		size_t keys[] = {(t - 1) % 5, (t - 1) / 5 % 5, (t - 1) / 25};
+		frame in{{{"i5", t}, std::to_string(t % 7 != 0)}};
+		for (size_t i = 0; i < 3; ++i)
+			in[{"i" + std::to_string(i + 2), t}] = std::to_string(keys[i]);
+		auto x = host::step(a.value(), in);
+		auto y = host::step(b.value(), in);
+		REQUIRE(x.has_value());
+		REQUIRE(y.has_value());
+		for (const auto& [key, value] : x.value()) CHECK(y.value().at(key) == value);
+		if (std::ranges::max(keys) < 4) for (size_t i = 0; i < 3; ++i) {
+			size_t rank = 0;
+			for (auto k : keys) rank += active && k < keys[i];
+			CHECK(x.value().at({"o" + std::to_string(i + 2), t}) == std::to_string(rank));
+		}
+		active = t % 7 != 0;
+	}
+}
+
 } // namespace

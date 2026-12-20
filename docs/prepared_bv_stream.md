@@ -89,3 +89,30 @@ ctest --test-dir build/release -R '^test_prepared_bv_stream$' --output-on-failur
 The tests compare a running sum with the interpreter, exhaust the four-bit
 operand pairs against unsigned arithmetic, and exercise rejected frames,
 malformed programs and reset behavior. These checks cover a finite sample.
+
+## Ranking a group of values
+
+Some generated programs compare every value against the whole group.
+For example, a lending application can ask how many positions have a
+strictly smaller score. If the complete packed comparison matches, the
+runtime sorts once and uses the first index in each equal group. Tied
+scores have the same rank. A disabled group needs no work.
+
+The match requires powers of two G and D, n real keys, nG < D − 1 and
+enough bits to contain every base-D digit in a packed row. For keys x and
+y in [0, G), the digit G − 1 + x − y is between 0 and 2G − 2. Its G bit is
+set exactly when y < x. Padding the final row with G − 1 adds zero matches.
+The digit bounds prevent carries and borrows. Summing the masked digits
+and reducing modulo D − 1 gives G times the strict count because D is
+congruent to 1 and the total is below D − 1. Division by G gives the rank.
+
+Preparation checks the full sequence, including constants, padding, sums
+and all external uses. Every rank must be read exactly once in a true arm
+under the same enable condition. No intermediate may be visible or feed
+another consumer. A failed match keeps the ordinary equation graph. If an
+enabled frame contains a key outside the range, that frame evaluates the
+original block. Sorting itself can cost more on small groups.
+
+The test compares projected and fully visible results, including ties,
+disabled frames and out-of-range keys. It also checks that changing a mask
+prevents recognition.

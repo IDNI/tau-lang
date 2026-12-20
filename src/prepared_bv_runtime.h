@@ -3,12 +3,13 @@
 #ifndef __IDNI__TAU__PREPARED_BV_RUNTIME_H__
 #define __IDNI__TAU__PREPARED_BV_RUNTIME_H__
 
-#include "prepared_bv_program.h"
+#include "prepared_bv_rank.h"
 
 namespace idni::tau_lang::prepared_bv_detail {
 
 class runtime {
 	program p;
+	std::optional<rank_block> block;
 	std::vector<std::vector<index>> users;
 	std::vector<uint64_t> pending;
 	std::vector<std::string> printed;
@@ -54,15 +55,27 @@ class runtime {
 		assign(x.dst, tmp);
 	}
 
+	void run(index j) {
+		if (!block || j != block->begin) return apply(j);
+		auto emit = [&](index id, const word& x) { assign(id, x); };
+		if (!block->run(p.values, emit))
+			for (index i = block->begin; i < block->end; ++i) apply(i);
+	}
+
 public:
 	explicit runtime(program compiled) : p(std::move(compiled)),
-		users(p.limit()), pending((p.ops.size() + 63) / 64),
+		block(find_rank_block(p)), users(p.limit()), pending((p.ops.size() + 63) / 64),
 		printed(p.shape.visible), ones((word(1) << p.shape.bits) - 1)
 	{
 		for (index j = 0; j < p.ops.size(); ++j) {
+			if (block && block->contains(j)) continue;
 			p.ops[j].operands([&](index slot) {
 				if (slot < p.limit()) users[slot].push_back(j);
 			});
+		}
+		if (block) {
+			for (auto key : block->keys) users[key].push_back(block->begin);
+			users[block->guard].push_back(block->begin);
 		}
 	}
 
@@ -81,7 +94,10 @@ public:
 		for (index i = 0; i < s.states; ++i) assign(i, p.values[s.inputs + i]);
 		for (index i = s.states; i < s.inputs; ++i) assign(i, input[i - s.states]);
 		if (cold) {
-			for (index j = 0; j < p.ops.size(); ++j) apply(j);
+			for (index j = 0; j < p.ops.size(); ++j) {
+				run(j);
+				if (block && j == block->begin) j = block->end - 1;
+			}
 			cold = false;
 			return;
 		}
@@ -89,7 +105,7 @@ public:
 		for (index k = 0; k < pending.size(); ++k)
 			while (uint64_t bits = pending[k]) {
 				pending[k] = bits & (bits - 1);
-				apply(k * 64 + std::countr_zero(bits));
+				run(k * 64 + std::countr_zero(bits));
 			}
 	}
 };
