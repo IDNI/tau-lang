@@ -26,10 +26,15 @@ result<tref> bound(size_t bits, std::initializer_list<tref> ports) {
 			return r.with_assert_check_error(code::invalid_argument,
 				"Expected a typed input stream");
 		if (!type) type = tau::get(arg).get_ba_type();
-		tref name = get_var_name_node<node>(tau::trim(arg));
-		if (!type || !name || !tau::get(name).is(tau::var_name)
-				|| tau::get(arg).get_ba_type() != type
-				|| !tau::subtree_equals(arg, tau::build_in_var_at_t(name, type)))
+		// Only the canonical current-input check depends solely on arg.
+		// Keep the common type and width checks local to this call.
+		if (!type || tau::get(arg).get_ba_type() != type
+				|| !cached<node, bool>(arg, [arg] {
+					tref name = get_var_name_node<node>(tau::trim(arg));
+					return name && tau::get(name).is(tau::var_name)
+						&& tau::subtree_equals(arg, tau::build_in_var_at_t(
+							name, tau::get(arg).get_ba_type()));
+				}))
 			return r.with_assert_check_error(code::invalid_argument,
 				"Expected current inputs of one type");
 	}
