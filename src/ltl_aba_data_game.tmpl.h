@@ -5263,7 +5263,8 @@ static result<data_game_verdict> solve_data_game_once(
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
 	htref* constants_condition = nullptr,
 	std::string* unbuilt = nullptr, bool codes_only = false,
-	bool needs_strategy = true, bool codes_again = true)
+	bool needs_strategy = true, bool codes_again = true,
+	const data_arena<node>* direct = nullptr)
 {
 	using tau = tree<node>;
 	result<data_game_verdict> r;
@@ -5311,7 +5312,10 @@ static result<data_game_verdict> solve_data_game_once(
 	bool built = false;
 	struct rejected { std::string why, algo; report rep; };
 	std::vector<rejected> failed;
-	for (const auto& algo : ltlsynt_game_algorithms()) {
+	// An arena built from the formula (the direct fixpoint route) needs no
+	// ltlsynt: the skeleton and the props are not read.
+	if (direct) arena = *direct, built = true;
+	else for (const auto& algo : ltlsynt_game_algorithms()) {
 		auto game = call_ltlsynt_game(skeleton, input_props,
 			output_props, algo);
 		if (!game.has_value()) {
@@ -5354,7 +5358,8 @@ static result<data_game_verdict> solve_data_game_once(
 	// region operation and the attractor check it
 	const std::optional<std::chrono::steady_clock::time_point> deadline =
 		limits_deadline();
-	LOG_DEBUG << "Data game arena built from the ltlsynt game: "
+	LOG_DEBUG << "Data game arena built from "
+		<< (direct ? "the formula" : "the ltlsynt game") << ": "
 		<< arena.v.size() << " vertices, solved over "
 		<< (window || wide ? "BDD codes" : "formula regions")
 		<< (formulas && window ? ", then formula regions" : "");
@@ -5703,7 +5708,34 @@ struct won_data_game {
 	bool formulas = false;
 	std::shared_ptr<data_game_strategy<node>> strategy;
 	std::string unbuilt;
+	// the arena a caller built, with handles that keep its labels
+	std::optional<data_arena<node>> direct = std::nullopt;
+	std::vector<htref> labels = {};
 };
+
+// Whether two arenas are the same game: the same vertices, owners,
+// priorities, choosers and edges, the labels compared as trees.
+template <NodeType node>
+static bool same_data_arena(const data_arena<node>& a,
+	const data_arena<node>& b)
+{
+	if (a.init != b.init || a.v.size() != b.v.size()) return false;
+	for (size_t i = 0; i < a.v.size(); ++i) {
+		const auto& [xp, xprio, xpicks, xedges] = a.v[i];
+		const auto& [yp, yprio, ypicks, yedges] = b.v[i];
+		if (xp != yp || xprio != yprio || xpicks != ypicks
+			|| xedges.size() != yedges.size())
+			return false;
+		for (size_t j = 0; j < xedges.size(); ++j) {
+			const auto& e = xedges[j];
+			const auto& f = yedges[j];
+			if (e.dst != f.dst || e.shift != f.shift
+				|| !tree<node>::subtree_equals(e.label, f.label))
+				return false;
+		}
+	}
+	return true;
+}
 
 template <NodeType node>
 std::vector<won_data_game<node>>*& won_data_games() {
@@ -5743,13 +5775,16 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	const std::vector<std::string>& output_props, bool formulas,
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
 	std::string* unbuilt = nullptr, bool codes_only = false,
-	bool codes_again = true)
+	bool codes_again = true, const data_arena<node>* direct = nullptr)
 {
 	auto* games = won_data_games<node>();
 	if (!games) return solve_data_game_once<node>(skeleton, atoms,
 		input_props, output_props, formulas, strategy, nullptr, unbuilt,
-		codes_only, true, codes_again);
+		codes_only, true, codes_again, direct);
 	auto same = [&](const won_data_game<node>& g) {
+		if (g.direct.has_value() != (direct != nullptr)
+			|| (direct && !same_data_arena<node>(*g.direct, *direct)))
+			return false;
 		return g.formulas == formulas && g.skeleton == skeleton
 			&& g.input_props == input_props
 			&& g.output_props == output_props
@@ -5777,7 +5812,7 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	// needs it; this call needs it only when it asks for it.
 	auto verdict = solve_data_game_once<node>(skeleton, atoms, input_props,
 		output_props, formulas, &won, nullptr, &why, codes_only,
-		strategy != nullptr, codes_again);
+		strategy != nullptr, codes_again, direct);
 	if (strategy) {
 		*strategy = std::move(won);
 		if (unbuilt) *unbuilt = std::move(why);
@@ -5786,6 +5821,12 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 			formulas, std::move(won), std::move(why) };
 		for (const auto& [atom, prop] : atoms)
 			g.atoms.emplace_back(tree<node>::geth(atom), prop);
+		if (direct) {
+			g.direct = *direct;
+			for (const auto& x : direct->v)
+				for (const auto& e : x.edges)
+					g.labels.push_back(tree<node>::geth(e.label));
+		}
 		games->push_back(std::move(g));
 	}
 	return verdict;

@@ -50,5 +50,7 @@
 #include "ltl_aba_data_game.tmpl.h"
 #include "ltl_aba_builders.tmpl.h"
 #include "ltl_aba_compositional.tmpl.h"
+// The direct fixpoint route builds its games for the data game above.
+#include "fixpoint_route.h"
 
 #endif // __IDNI__TAU__LTL_ABA_TMPL_H__

@@ -111,6 +111,7 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = {
 	//"nso_rr",
 	// "repl_evaluator",
 	// "satisfiability",
+	// "fixpoint_route",
 	//"solver",
 	// "splitter",
 	// "tau_tree",

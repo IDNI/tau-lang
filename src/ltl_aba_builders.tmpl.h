@@ -2893,7 +2893,7 @@ result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
                   std::vector<std::string>>>
 ltl_to_safety_formula_full(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
-	bool* unrealizable)
+	bool* unrealizable, bool needs_machine)
 {
 	using tau = tree<node>;
 	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
@@ -2905,6 +2905,26 @@ ltl_to_safety_formula_full(tref fm,
 			"decides a specification over finite traces only; a run or "
 			"a program follows it over infinite traces, so it needs "
 			"ltl-semantics infinite");
+	// The direct fixpoint route reads the formula as its verdict does
+	// (decide_realizable), before anything below changes its shape. An
+	// invariant that needs no synthesis runs as its own safety formula.
+	if (data_strategy
+		&& (synthesize || realizability_has_game_operators<node>(fm)))
+	{
+		TAU_TRY(const fixpoint_verdict fv, fixpoint_route_strategy<node>(
+			inputs_before_start_as_outputs<node>(
+				flatten_always_conjuncts<node>(fm)),
+			*data_strategy, needs_machine));
+		if (unrealizable && fv == fixpoint_verdict::unrealizable)
+			*unrealizable = true;
+		if (fv != fixpoint_verdict::not_taken) {
+			LOG_DEBUG << "The direct fixpoint route "
+				<< (fv == fixpoint_verdict::realizable
+					? "gives the strategy to execute"
+					: "shows no strategy exists");
+			return r.with_value(full_t{});
+		}
+	}
 	// The run plays the formula the decision decides: a data quantifier
 	// over time of finitely many values is its expansion there too
 	// (is_ltl_aba_realizable).

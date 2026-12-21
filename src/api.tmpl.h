@@ -2922,15 +2922,31 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
 				return checked(by_satisfiability(fast.value()));
 			}
-		// LT-7: the synthesis backend reports "no verdict" as a result<T>
-		// error, not an UNREALIZABLE answer; is_ltl_aba_realizable propagates
-		// it through r below, same as any other error.
-		TAU_TRY(tref target, realizability_target_of(fm));
 		// the self-check plays the strategy of the verdict's data game,
 		// which that game builds after its verdict
 		std::optional<data_game_reuse_scope<node>> reuse;
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
 			reuse.emplace();
+		// The direct fixpoint route reads the formula as written, before
+		// normalization changes its shape: the main formula of a spec
+		// root, its definitions applied.
+		{
+			tref main = fm;
+			if (tau::get(fm).is(tau::spec)) {
+				TAU_TRY(main, apply_all_defs(fm));
+			}
+			auto fv = r.merge_take(fixpoint_route_realizable<node>(
+				inputs_before_start_as_outputs<node>(
+					flatten_always_conjuncts<node>(main)), 0));
+			if (!fv) return r;
+			if (*fv != fixpoint_verdict::not_taken)
+				return checked(result<bool>(
+					*fv == fixpoint_verdict::realizable));
+		}
+		// LT-7: the synthesis backend reports "no verdict" as a result<T>
+		// error, not an UNREALIZABLE answer; is_ltl_aba_realizable propagates
+		// it through r below, same as any other error.
+		TAU_TRY(tref target, realizability_target_of(fm));
 		// With no input stream the system chooses the whole trace, so a
 		// formula is realizable exactly when it is satisfiable. A verdict
 		// the LTL(ABA) pipeline does not give, as for a fixed step under
@@ -3498,6 +3514,17 @@ result<bool> api<node>::sat_prepared(tref fm) {
 		// whole-query BA fast path; falls through when undecided.
 		if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
 			return r.with_assert_check_value(fast.value());
+		}
+		// The direct fixpoint route reads the formula as written, before
+		// normalization changes its shape (as is_tau_formula_sat reads it).
+		{
+			auto fv = r.merge_take(fixpoint_route_realizable<node>(
+				inputs_before_start_as_outputs<node>(
+					flatten_always_conjuncts<node>(fm)), 0));
+			if (!fv) return r;
+			if (*fv != fixpoint_verdict::not_taken)
+				return r.with_assert_check_value(
+					*fv == fixpoint_verdict::realizable);
 		}
 		// A normalization failure is an error without a verdict, as in
 		// realizability_target_of().
@@ -4201,10 +4228,12 @@ result<bool> free_variable_refusal(tref normalized) {
 	return r.with_value(true);
 }
 
-// The normal form `run` builds its program from: the definitions and main
-// formula @p nso_rr applied, normalized; a failure is the error `run` gives.
-// With @p every_definition, @p nso_rr holds every definition its main
-// formula may call, the registered ones too, so a call that none of them
+// The form `run` builds its program from: the definitions and main formula
+// @p nso_rr applied, normalized; a failure is the error `run` gives. A
+// formula the direct fixpoint route plays (fixpoint_route_plays) stays as
+// written: the normal form of `(always a) -> (always b)` is of no shape of
+// the route. With @p every_definition, @p nso_rr holds every definition its
+// main formula may call, the registered ones too, so a call that none of them
 // applies to has none, and `run` refuses it (refuse_unresolved_calls).
 template <NodeType node>
 result<tref> run_normal_form(const rr<node>& nso_rr,
@@ -4222,6 +4251,7 @@ result<tref> run_normal_form(const rr<node>& nso_rr,
 		TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
 			nso_rr.rec_relations));
 	}
+	if (fixpoint_route_plays<node>(applied)) return r.with_value(applied);
 	TAU_TRY_OR(tref normalized, normalizer<node>(applied),
 		code::internal_error, "Normalization failed");
 	return r.with_value(normalized);

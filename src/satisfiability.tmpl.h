@@ -5300,6 +5300,22 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// An input read before step 0 is the text of a Tau constant, whose
 	// past the system chooses, on every route below.
 	fm = inputs_before_start_as_outputs<node>(fm);
+	// GR(1) and the conjunctions of always, sometimes and always sometimes
+	// statements, as written: their game is built from the formula and
+	// played by the data game, without ltlsynt (fixpoint_route.h).
+	if (!clause_aw_warm_up) {
+		TAU_TRY(fixpoint_verdict fv,
+			fixpoint_route_realizable<node>(fm, start_time));
+		if (fv != fixpoint_verdict::not_taken) {
+			const bool value = fv == fixpoint_verdict::realizable;
+			LOG_DEBUG << "Decided by the direct fixpoint route: "
+				<< LOG_VAL(value);
+			LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
+			memoize(value);
+			DBG(assert(r.is_well_formed());)
+			return r;
+		}
+	}
 	// A specification is satisfiable when it can be executed indefinitely
 	// whatever the inputs (README "Satisfiability"): for full LTL that is
 	// realizability, decided by the game.

@@ -893,7 +893,8 @@ inline thread_local bool ltl_propositional_synthesis = true;
  * game is undecided or has no arena, the abstraction and its refinement
  * ("abstraction"). A run counts the strategy of the abstraction it plays,
  * or takes the values of its constants from, there ("abstraction
- * strategy").
+ * strategy"). A verdict of the direct fixpoint route, and a strategy a run
+ * plays from it, count as "direct fixpoints" (fixpoint_route.h).
  * Only counted, never read by a decision: the differential test of
  * `ltl-alg A`, `B` and `D` against the default routing
  * (test_qlt_route_differential) reports from it which route decided each
