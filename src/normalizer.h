@@ -607,9 +607,8 @@ result<tref> normalizer(tref fm);
  *    decides the chain; a member of the other connective holding a member
  *    of the chain is absorbed;
  *  - in a `&&` chain the `always` members merge into one
- *    (`flatten_always_conjuncts`); in a `||` chain the `sometimes` members of
- *    equal `k` merge into one; neither merges when one body of its kind
- *    holds `always` or `sometimes`;
+ *    (`flatten_always_conjuncts`), unless one `always` body holds `always` or
+ *    `sometimes`;
  *  - in a `&&` chain the body of each `sometimes` member is simplified with
  *    the conjuncts of an `always` body of no greater `k` in force
  *    (`syntactic_path_simplification_under`), kept only when its `k` stays;

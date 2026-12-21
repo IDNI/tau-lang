@@ -535,50 +535,11 @@ result<bool> simplify_temporal_conjunction(trefs& members, norm_t& norm,
 	return r.with_value(false);
 }
 
-/// The ∨ rules: the `sometimes` members of equal lookback merge, an
-/// entailing `always` is dropped.
-template <NodeType node, typename norm_t>
-result<void> simplify_temporal_disjunction(trefs& members, norm_t& norm) {
+/// The ∨ rule: an entailing `always` member is dropped.
+template <NodeType node>
+result<void> simplify_temporal_disjunction(trefs& members) {
 	using tau = tree<node>;
 	result<void> r;
-	if (!std::ranges::any_of(members, [](tref m) {
-		if (!is_child<node>(m, tau::wff_sometimes)) return false;
-		const auto& b = tau::get(tau::trim2(m));
-		return b.find_top(is_child<node, tau::wff_always>)
-			|| b.find_top(is_child<node, tau::wff_sometimes>); }))
-	{
-		// F a ∨ F b = F(a ∨ b) when both start at the same step; as
-		// with always, nothing merges when a body holds G or F.
-		std::vector<int_t> lb;
-		lb.reserve(members.size());
-		std::map<int_t, trefs> bodies;
-		for (tref m : members) {
-			const bool st = is_child<node>(m, tau::wff_sometimes);
-			lb.push_back(st ? get_deepest_lookback<node>(m) : 0);
-			if (st) bodies[lb.back()].push_back(tau::trim2(m));
-		}
-		std::map<int_t, tref> merged;
-		for (const auto& [k, bs] : bodies) if (bs.size() > 1) {
-			merged[k] = tau::build_wff_sometimes(
-				norm(tau::build_wff_or(bs)));
-			LOG_DEBUG << "Sometimes members merged: "
-				<< LOG_FM(merged[k]);
-		}
-		if (!merged.empty()) {
-			size_t kept = 0;
-			for (size_t i = 0; i < members.size(); ++i) {
-				const auto it = is_child<node>(members[i],
-					tau::wff_sometimes) ? merged.find(lb[i])
-					: merged.end();
-				if (it == merged.end()) members[kept++] = members[i];
-				else if (it->second) {
-					members[kept++] = it->second;
-					it->second = nullptr;
-				}
-			}
-			members.resize(kept);
-		}
-	}
 	std::vector<int_t> lb;
 	lb.reserve(members.size());
 	for (tref m : members) lb.push_back(is_child<node>(m, tau::wff_always)
@@ -629,7 +590,7 @@ result<tref> simplify_temporal_chain(tref n, bool conj, norm_t& norm,
 			simplify_temporal_conjunction<node>(members, norm, deepest));
 		if (contradicted) return r.with_value(decided);
 	} else {
-		TAU_TRY_VOID(simplify_temporal_disjunction<node>(members, norm));
+		TAU_TRY_VOID(simplify_temporal_disjunction<node>(members));
 	}
 	if (members.size() == ms.size() && std::ranges::equal(members, ms))
 		return r.with_value(n);

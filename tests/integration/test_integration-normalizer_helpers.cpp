@@ -944,10 +944,10 @@ TEST_SUITE("normalize_temporal_quantifiers") {
 			"always (x = 0 && o1[t] = 0)") );
 	}
 
-	TEST_CASE("sometimes members of equal lookback are merged") {
+	TEST_CASE("sometimes members of equal lookback are not merged") {
 		CHECK( matches_wff_mod_and_or(walk("(sometimes o1[t] = 0) || "
 			"(sometimes o2[t] = 0)"),
-			"sometimes (o1[t] = 0 || o2[t] = 0)") );
+			"(sometimes o1[t] = 0) || (sometimes o2[t] = 0)") );
 	}
 
 	TEST_CASE("sometimes members of different lookback are not merged") {
