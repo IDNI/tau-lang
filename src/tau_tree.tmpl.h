@@ -285,9 +285,23 @@ int_t get_max_initial(const trefs& io_vars);
 template <NodeType node>
 const trefs& get_free_vars(tref n);
 
+/// A cached answer of `get_free_vars`: a `trefs` that names its nodes to the
+/// collector. The free variables are stored without right siblings, so one of
+/// them can be a node that nothing but the cache holds (the `k` of `f[k-1]`
+/// has the shift beside it, and its trimmed copy is a node of its own). A tree
+/// cache walks no plain `trefs` value (the parser's utility/tree.h), so a sweep
+/// freed such a node under the entry of a live formula, and the next
+/// `get_free_vars` handed the freed node out.
+struct free_vars_list : trefs {
+	free_vars_list() = default;
+	free_vars_list(const trefs& v) : trefs(v) {}
+	free_vars_list(trefs&& v) : trefs(std::move(v)) {}
+	void for_each_tref(auto&& f) const { for (tref t : *this) f(t); }
+};
+
 /// Where a node's free variables are kept.
 template <NodeType node>
-using free_vars_cache_t = subtree_unordered_map<node, trefs>;
+using free_vars_cache_t = subtree_unordered_map<node, free_vars_list>;
 
 /**
  * @brief The free variables of @p n if `get_free_vars` has already answered
