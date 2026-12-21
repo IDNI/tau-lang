@@ -2303,6 +2303,17 @@ static result<std::optional<solution<node>>> ocltl_direct_decode_missing(
 	return atomless_decode_coordinates<node>(atoms, coords, ledger);
 }
 
+template <NodeType node>
+bool interpreter<node>::can_prepare_step() const {
+	return resets_at_build == resets && !time_point && !formula_time_point
+		&& !spec_revision_ && !lookback && memory.empty() && fixed_inputs_.empty()
+		&& live_probe_atoms.empty() && !outputs.empty() && output_prefer_param.empty()
+		&& input_stream_sources.empty() && output_stream_sources.empty()
+		&& ctx.input_remaps.empty() && ctx.output_remaps.empty()
+		&& !ctx.console_input_factory
+		&& dynamic_cast<solve_step_provider<node>*>(provider_.get());
+}
+
 /** @internal @copydoc interpreter::step(const assignment<node>&) @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::step_result>

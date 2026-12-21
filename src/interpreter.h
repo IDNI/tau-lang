@@ -665,6 +665,10 @@ private:
 	};
 	/// Groups the output streams that share a spec part.
 	union_find_with_sets<decltype(stream_comp), node> output_partition;
+	friend class prepared_step;
+	/// Whether a snapshot can use this interpreter's first step without I/O.
+	bool can_prepare_step() const;
+
 	/// Per spec part, the alternatives' continuations at the current step.
 	std::vector<trefs> step_spec;
 	/// True once step_spec no longer changes with the time point.
