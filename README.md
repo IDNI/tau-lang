@@ -2512,6 +2512,25 @@ expression none of whose operands reads an input, with no input declared,
 is decided as the plain combination of the specifications: there `-` is the
 negation and `|||` the disjunction.
 
+An intersection, alone or one of those parts, is decided per group of
+output streams when its operands allow it: at most one is complemented,
+none reads an uninterpreted constant, each is a conjunction of `always`
+statements with no temporal operator in their bodies, and every stream of
+them is read at step `t` (no lookback, no fixed step, no time constraint).
+Every statement then starts at step 0, and `always (A && B)` is
+`always A && always B`. The conjuncts are grouped by the output streams
+they share; an input joins no group, and the conjuncts that write no output
+make one group. The set of an operand is the product of the sets of its groups.
+Hence
+`X &&& -Y` is nonempty when, on one group, the statements of `X` have a
+program outside those of `Y`, and on every other group the statements of
+`X` have a program: about two decisions per group, each over the inputs of
+the whole expression, and none on a group where the statements of `Y` are
+among those of `X`. Two spellings of one value made of many independent
+parts are compared so, with no decision over all their outputs at once.
+Over finite traces the system ends the trace once for all the groups, and
+the intersection is decided whole.
+
 `sometimes χ` has one reading: the programs that reach `χ` whatever the
 inputs do, which is `F χ` under the game. The programs with *some* input
 sequence that reaches `χ` are `{ always !χ }:tau'`, written

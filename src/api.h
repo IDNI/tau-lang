@@ -1215,7 +1215,11 @@ struct api {
 	 * intersections (program_set_intersections), each alone over the
 	 * inputs of the whole: T at the first nonempty one, F when each is
 	 * empty, and the whole compiled specification when one gives no
-	 * verdict and none is nonempty.
+	 * verdict and none is nonempty. An intersection with no parameter, at
+	 * most one complement, and always statements that read every stream
+	 * at step t is decided per group of the output streams they write
+	 * (api_detail::program_set_output_groups): nonempty when the
+	 * complement breaks on one group and every other group is nonempty.
 	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @return `true` iff the set has a program, or an error when the
 	 * expression is refused or the verdict could not be obtained.

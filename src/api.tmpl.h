@@ -10,6 +10,7 @@
 
 #include "api.h"
 #include "backends/bdds/bdd_handle.h"
+#include "engine_streams.h"
 #include "ltl_self_check.h"
 #include "aiger_export.h"
 
@@ -3034,6 +3035,204 @@ result<bool> api<node>::decide_realizable(tref fm) {
 	return final_verdict;
 }
 
+namespace api_detail {
+
+// The statements of one group of output streams of an intersection
+// (program_set_output_groups): the conjuncts of the always statements of
+// its positive literals, and of its complemented literal, that write the
+// outputs of the group, or, in the one group of no output, that write none.
+// Each list holds a conjunct once, in the order first met.
+template <NodeType node>
+struct program_set_output_group {
+	trefs positive;
+	trefs negative;
+};
+
+// Appends the conjuncts of @p fm to @p out, read through parentheses and
+// nested `&&`.
+template <NodeType node>
+void program_set_conjuncts(tref fm, trefs& out) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis)) {
+		program_set_conjuncts<node>(t[0].first(), out);
+		return;
+	}
+	if (t.child_is(tau::wff_and)) {
+		for (tref c : t[0].get_children())
+			program_set_conjuncts<node>(c, out);
+		return;
+	}
+	out.push_back(fm);
+}
+
+// The groups of output streams of the intersection @p e, when it has two
+// or more; nullopt otherwise, and the intersection is decided whole.
+//
+// @p e, in negation normal form, is an intersection of literals, at most
+// one of them complemented, and each literal, prepared as the compilation
+// prepares it (prepare_literal), is a conjunction of always statements
+// with no temporal operator in their bodies, every stream of which is read
+// at step t: no lookback, no fixed step, no forward reference, no time
+// constraint. Every statement then starts at step 0, `always (A && B)` is
+// `always A && always B`, and a part with no future operator, which a
+// specification reads at step 0 only, is not there to split. The conjuncts
+// of the bodies are grouped by the output streams they share (union-find):
+// an input joins no group, and the conjuncts that write no output make one
+// group. The programs of a literal are the product of those of its groups.
+//
+// Kept whole: an expression over finite traces, whose end the system
+// chooses once for all the groups; a literal that reads a hidden stream of
+// Tau's own or `this`, a stream of no known direction, or holds a value of
+// type tau (whose streams no walk below sees), a call or a capture; and a
+// variable or an uninterpreted constant met in two groups, whose one value
+// would couple them.
+template <NodeType node>
+std::optional<std::vector<program_set_output_group<node>>>
+	program_set_output_groups(const program_set_expr<node>& e)
+{
+	using tau = tree<node>;
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	if (ltl_finite_routing()) return std::nullopt;
+	// the literals, each with its polarity: true when positive
+	std::vector<std::pair<tref, bool>> literals;
+	size_t complemented = 0;
+	bool flat = true;
+	std::function<void(const expr&)> walk = [&](const expr& x) {
+		if (!flat) return;
+		if (x.op == kind::literal) literals.emplace_back(x.spec, true);
+		else if (x.op == kind::complement
+			&& x.args[0].op == kind::literal)
+		{
+			literals.emplace_back(x.args[0].spec, false);
+			++complemented;
+		} else if (x.op == kind::intersection)
+			for (const auto& a : x.args) walk(a);
+		else flat = false;
+	};
+	walk(nnf_program_set<node>(e));
+	if (!flat || complemented > 1) return std::nullopt;
+	struct conjunct {
+		tref fm = nullptr;
+		bool positive = true;
+		std::vector<std::string> outputs;
+		std::vector<std::string> symbols;
+	};
+	std::vector<conjunct> cs;
+	// a temporal operator in a body (always_part_body lets `once` and
+	// `historically` through) reads other steps than t
+	auto kept_whole = [](tref n) {
+		const auto& x = tau::get(n);
+		return x.is(tau::constraint) || x.is(tau::ref)
+			|| x.is(tau::capture) || is_temporal_quantifier<node>(n)
+			|| x.is(tau::wff_once) || x.is(tau::wff_historically)
+			|| (x.is_ba_constant()
+				&& is_spec_type<node>(x.get_ba_type()));
+	};
+	// the output streams and the symbols of @p c; false when one of its
+	// reads keeps the intersection whole
+	auto read = [&](conjunct& c) {
+		const auto& t = tau::get(c.fm);
+		if (t.find_top(kept_whole)) return false;
+		for (tref v : t.select_top(is<node, tau::variable>)) {
+			const auto& var = tau::get(v);
+			if (!var.child_is(tau::io_var)) {
+				const std::string& name = get_var_name<node>(v);
+				if (name.empty()) return false;
+				c.symbols.push_back(std::string(
+					var.child_is(tau::uconst_name) ? "<>" : "")
+					+ name);
+				continue;
+			}
+			tref iov = tau::trim(v);
+			const auto& io = tau::get(iov);
+			if (io.children_size() < 2) return false;
+			const auto& off = tau::get(io.child(1));
+			// the offset is the time variable itself
+			if (!off.has_child() || !off[0].is(tau::variable))
+				return false;
+			const std::string& name = get_var_name<node>(iov);
+			if (name.empty() || name == "this"
+				|| is_engine_stream_name(name)
+				|| is_reserved_stream_name(name)) return false;
+			const size_t dir = io_var_direction<node>(iov);
+			if (dir == 2) c.outputs.push_back(name);
+			else if (dir != 1) return false;
+		}
+		return true;
+	};
+	for (const auto& [spec, positive] : literals) {
+		auto prepared = program_set_detail::prepare_literal<node>(spec);
+		if (!prepared.has_value()) return std::nullopt;
+		trefs clauses;
+		program_set_conjuncts<node>(prepared.value(), clauses);
+		for (tref clause : clauses) {
+			tref body = program_set_detail::always_part_body<node>(
+				clause);
+			if (!body) return std::nullopt;
+			trefs parts;
+			program_set_conjuncts<node>(body, parts);
+			for (tref p : parts) {
+				conjunct c;
+				c.fm = p;
+				c.positive = positive;
+				if (!read(c)) return std::nullopt;
+				cs.push_back(std::move(c));
+			}
+		}
+	}
+	// union-find over the conjuncts, by the outputs they write
+	std::vector<size_t> up(cs.size());
+	for (size_t i = 0; i < up.size(); ++i) up[i] = i;
+	auto root = [&up](size_t i) {
+		while (up[i] != i) i = up[i] = up[up[i]];
+		return i;
+	};
+	std::unordered_map<std::string, size_t> writer;
+	for (size_t i = 0; i < cs.size(); ++i)
+		for (const auto& o : cs[i].outputs) {
+			auto [it, fresh] = writer.emplace(o, i);
+			if (fresh) continue;
+			const size_t a = root(i), b = root(it->second);
+			if (a != b) up[std::max(a, b)] = std::min(a, b);
+		}
+	// the groups, in the order first met
+	std::vector<program_set_output_group<node>> groups;
+	std::unordered_map<size_t, size_t> group_of_root;
+	std::optional<size_t> no_output;
+	std::unordered_map<std::string, size_t> group_of_symbol;
+	auto add = [](trefs& list, tref fm) {
+		if (std::ranges::find(list, fm) == list.end())
+			list.push_back(fm);
+	};
+	for (size_t i = 0; i < cs.size(); ++i) {
+		size_t g;
+		if (cs[i].outputs.empty()) {
+			if (!no_output) {
+				no_output = groups.size();
+				groups.emplace_back();
+			}
+			g = *no_output;
+		} else {
+			auto [it, fresh] = group_of_root.emplace(root(i),
+				groups.size());
+			if (fresh) groups.emplace_back();
+			g = it->second;
+		}
+		for (const auto& s : cs[i].symbols) {
+			auto [it, fresh] = group_of_symbol.emplace(s, g);
+			if (!fresh && it->second != g) return std::nullopt;
+		}
+		add(cs[i].positive ? groups[g].positive : groups[g].negative,
+			cs[i].fm);
+	}
+	if (groups.size() < 2) return std::nullopt;
+	return groups;
+}
+
+} // namespace api_detail
+
 template <NodeType node>
 result<program_set_compiled<node>> api<node>::program_set_compile(tref term) {
 	return with_budget<node>([&] {
@@ -3088,7 +3287,7 @@ result<bool> api<node>::program_set_realizable(
 		// are few (program-set-max-disjuncts). A parameter keeps the
 		// expression whole: the set is nonempty under every value of it
 		// only as a whole, not one intersection for all values.
-		auto decide_part = [&](const program_set_expr<node>& part)
+		auto decide_compiled = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
 			result<bool> pr;
@@ -3096,6 +3295,142 @@ result<bool> api<node>::program_set_realizable(
 				compiled.inputs));
 			if (!c) return pr;
 			auto v = pr.merge_take(decide_realizable(c->formula));
+			if (!v) return pr;
+			return pr.with_assert_check_value(*v);
+		};
+		// An intersection whose statements fall into two or more groups
+		// of output streams (program_set_output_groups) is the product of
+		// its groups: X & Y' is nonempty exactly when on one group K the
+		// statements of X have a program outside those of Y, and on every
+		// other group J those of X have a program. Each is decided alone,
+		// over the inputs of the whole expression: about two decisions
+		// per group, with no joint elimination over the outputs of all
+		// of them, and none on a group where the statements of Y are
+		// among those of X (two spellings of one value). nullopt when
+		// the intersection does not split; a result with no value when
+		// a group gave none, and the intersection is then decided whole.
+		auto by_output_groups = [&](const program_set_expr<node>& part)
+			-> std::optional<result<bool>>
+		{
+			using expr_t = program_set_expr<node>;
+			auto groups = api_detail::program_set_output_groups<node>(
+				part);
+			if (!groups) return std::nullopt;
+			const size_t n = groups->size();
+			LOG_DEBUG << "Program-set intersection split into output "
+				"groups: " << n;
+			auto name = [n](size_t i) {
+				return "output group " + std::to_string(i + 1)
+					+ " of " + std::to_string(n);
+			};
+			// the statements of a group, as one literal: each is read
+			// at step t, so one always holds them all
+			auto literal = [](const trefs& statements) {
+				use_hooks_guard<node> hooks_off(false);
+				return expr_t::literal(tau::build_wff_always(
+					tau::build_wff_and(statements)));
+			};
+			// The strategies of the group decisions are those of the
+			// verdict when it is T: the program of the intersection is
+			// their product.
+			strategy_export_scope exports;
+			result<bool> gr;
+			// the decided groups: empty or nonempty
+			std::vector<std::pair<size_t, result<bool>>> empty, nonempty;
+			std::optional<size_t> broken;
+			if (std::ranges::any_of(*groups, [](const auto& g) {
+				return !g.negative.empty(); }))
+			{
+				for (size_t i = 0; i < n && !broken; ++i) {
+					const auto& g = (*groups)[i];
+					// X_K inside Y_K: no program of X_K is outside
+					// it, nor any at all where Y has no statement
+					if (std::ranges::all_of(g.negative, [&](tref c) {
+						return std::ranges::find(g.positive, c)
+							!= g.positive.end(); })) continue;
+					expr_t x = expr_t::complement(literal(g.negative));
+					if (!g.positive.empty())
+						x = expr_t::intersection(literal(g.positive),
+							std::move(x));
+					auto v = decide_compiled(x);
+					if (!v.has_value()) return std::move(v);
+					if (v.value()) {
+						broken = i;
+						nonempty.emplace_back(i, std::move(v));
+					} else empty.emplace_back(i, std::move(v));
+				}
+				if (!broken) {
+					// On no group is a program outside the
+					// complemented value: the reports are the
+					// verdict's, and no one strategy of the
+					// environment beats every group.
+					for (auto& e : empty)
+						gr.append(std::move(e.second).report());
+					report_env_counter_strategy(gr.report(), false,
+						"the intersection was decided on each group "
+						"of its output streams alone, and on none is "
+						"a program outside the complemented value");
+					return gr.with_assert_check_value(false);
+				}
+			}
+			// The decisions that did not give the verdict: candidates,
+			// kept out of every print (hide).
+			auto losers = [&]() {
+				report others;
+				for (auto& e : empty) append_rejected_candidate(
+					others, "on this output group no program is "
+					"outside the complemented value", name(e.first),
+					std::move(e.second).report());
+				return others;
+			};
+			auto hide = [](report& others) {
+				hide_rejected_candidates(others,
+					[](const std::string& m) {
+						LOG_DEBUG << "Output group that did not "
+							"give the verdict: " << m;
+					});
+			};
+			for (size_t i = 0; i < n; ++i) {
+				if (broken && i == *broken) continue;
+				const auto& g = (*groups)[i];
+				if (g.positive.empty()) continue;
+				auto v = decide_compiled(literal(g.positive));
+				if (!v.has_value()) return std::move(v);
+				if (v.value()) {
+					nonempty.emplace_back(i, std::move(v));
+					continue;
+				}
+				// No program writes the outputs of this group as X
+				// asks, so none is in the intersection: its report,
+				// last, is the verdict's.
+				report others = losers();
+				for (auto& e : nonempty) append_rejected_candidate(
+					others, "this output group has a program",
+					name(e.first), std::move(e.second).report());
+				hide(others);
+				gr.append(std::move(others));
+				gr.append(std::move(v).report());
+				return gr.with_assert_check_value(false);
+			}
+			report others = losers();
+			hide(others);
+			gr.append(std::move(others));
+			for (auto& e : nonempty)
+				gr.append(std::move(e.second).report());
+			exports.commit(gr.report());
+			return gr.with_assert_check_value(true);
+		};
+		auto decide_part = [&](const program_set_expr<node>& part)
+			-> result<bool>
+		{
+			result<bool> pr;
+			if (auto g = by_output_groups(part)) {
+				if (g->has_value()) return std::move(*g);
+				append_rejected_candidate(pr, "an output group of this "
+					"intersection was not decided", "",
+					std::move(*g).report());
+			}
+			auto v = pr.merge_take(decide_compiled(part));
 			if (!v) return pr;
 			return pr.with_assert_check_value(*v);
 		};
@@ -3174,6 +3509,21 @@ result<bool> api<node>::program_set_realizable(
 					r.append(std::move(decided.back()).report());
 					return r.with_assert_check_value(true);
 				}
+			}
+		}
+		// An expression that is one intersection is decided over its
+		// output groups as a part of a union is; a parameter keeps it
+		// whole, as it keeps a union whole.
+		if (program_set_parameters<node>(expr).empty()) {
+			if (auto g = by_output_groups(expr)) {
+				if (g->has_value()) {
+					auto v = r.merge_take(std::move(*g));
+					if (!v) return r;
+					return r.with_assert_check_value(*v);
+				}
+				append_rejected_candidate(r, "an output group of this "
+					"intersection was not decided", "",
+					std::move(*g).report());
 			}
 		}
 		// The compiled specification is a formula over the visible and

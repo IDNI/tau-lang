@@ -381,6 +381,22 @@ add_raw_repl_test(program_set-gen_keeps_the_hidden_streams_silent
 add_repl_test(program_set-bare_literal_equality
 	"sat { o1[t]:sbf = i1[t]:sbf }:tau = { o1[t]:sbf = 0 }:tau" ": F"
 	REQUIRES ltlsynt sbf)
+
+# Always statements that read every stream at step t are decided per group
+# of the output streams they write: an intersection of the symmetric
+# difference is nonempty when one group differs and every other group has
+# a program. The values below differ on the group of o2 only; the group of
+# o1 holds the same statement in both and needs no decision.
+add_repl_test(program_set-output_groups_differ_on_one
+	"sat { always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = 0) }:tau = { always o1[t]:sbf = i1[t]:sbf && always o2[t]:sbf = 1 }:tau"
+	": F" REQUIRES ltlsynt sbf)
+add_repl_test(program_set-output_groups_two_spellings
+	"sat { always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = 0) }:tau = { always o2[t]:sbf = 0 && always o1[t]:sbf = i1[t]:sbf }:tau"
+	": T" REQUIRES ltlsynt sbf)
+# An uninterpreted constant read on two groups keeps the intersection whole:
+# the program writing 0 and 1 is outside the second value whatever c is.
+program_set_verdict(output_groups_shared_constant_kept_whole
+	"realizable { always (o1[t]:sbf = 0 && o2[t]:sbf = 1) }:tau & { always (o1[t]:sbf = <:c>:sbf && o2[t]:sbf = <:c>:sbf) }:tau'" T)
 add_repl_test(program_set-bare_literal_not_included
 	"sat { o1[t]:sbf = i1[t]:sbf }:tau & { o1[t]:sbf = 0 }:tau' = 0" ": F"
 	REQUIRES ltlsynt sbf)
