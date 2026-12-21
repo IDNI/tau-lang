@@ -97,13 +97,16 @@ add_multiline_repl_test(revision_pointwise-union_update_keeps_phi
 	FAIL_REGEX "o2\\[[123]\\] *:= (\\{ )?0|o3\\[[123]\\] *:= (\\{ )?1|w_ps[^\\n]*:=|no update|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (as above). A rejected update, then an accepted one.
-#   Step 0: u = {G o2 = 0}:tau | {G o3:bv[1] = 0}:tau'. Inside the first
-#   constant o2 has no type, so it is tau (a constant is typed by itself),
-#   while the run's o2 is bv[1]: the update is declined with the type error
-#   ("annotate the stream with the run's type") and phi = G o2 = 1 runs on,
-#   o2[1] = 1. (Should the input check already refuse the line, the next
-#   line is read at step 0 instead; the outputs checked are the same.)
+# UNVERIFIED (as above; the first update re-derived 21 Dec 2026). A
+# rejected update, then an accepted one.
+#   Step 0: u = {G o2:bv[2] = 0}:tau | {G o3:bv[1] = 0}:tau'. The first
+#   constant annotates o2 as bv[2], while the run's o2 is bv[1]: the update
+#   is declined with the type error ("annotate the stream with the run's
+#   type") and phi = G o2 = 1 runs on, o2[1] = 1. (Should the input check
+#   already refuse the line, the next line is read at step 0 instead; the
+#   outputs checked are the same.) An o2 without a type would be the run's
+#   bv[1] stream (one namespace of streams), and the update would apply:
+#   untyped_stream_in_a_constant_is_the_run_stream below.
 #   Step 1: u = {G o2:bv[1] = 0}:tau | {G o3:bv[1] = 0}:tau, in effect from
 #   step 2: as in union_update_keeps_phi, chi keeps phi by the second
 #   operand: o2 = 1 and o3 = 0 at steps 2 and 3.
@@ -115,8 +118,22 @@ add_multiline_repl_test(revision_pointwise-union_update_keeps_phi
 # stayed registered; and the selector took the first operand (o2 = 0).
 add_multiline_repl_test(revision_pointwise-rejected_then_accepted_union_update
 	"annotate the stream with the run's type.*(o2\\[3\\] *:= (\\{ )?1( \\})?\n.*o3\\[3\\] *:= (\\{ )?0( \\})?\n|o3\\[3\\] *:= (\\{ )?0( \\})?\n.*o2\\[3\\] *:= (\\{ )?1( \\})?\n)"
-	STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)\\n{ always o2[t] = 0 }:tau | { always o3[t]:bv[1] = 0 }:tau'\\n{ always o2[t]:bv[1] = 0 }:tau | { always o3[t]:bv[1] = 0 }:tau\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)\\n{ always o2[t]:bv[2] = 0 }:tau | { always o3[t]:bv[1] = 0 }:tau'\\n{ always o2[t]:bv[1] = 0 }:tau | { always o3[t]:bv[1] = 0 }:tau\\nF\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[[123]\\] *:= (\\{ )?0|o3\\[[23]\\] *:= (\\{ )?1|w_ps[^\\n]*:=|Assertion|Aborted"
+	REQUIRES bv)
+
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). The streams of a
+# constant are the run's streams: o2 in { always o2[t] = 0 }:tau names no
+# type, so it is the run's o2, of type bv[1] (the session holds that type
+# from the run's line), not a tau stream of its own. The update psi = G o2
+# = 0, read at step 0, takes effect at step 1. phi = G o2 = 1 and psi
+# contradict, so the operator gives psi there: o2 = 0 at steps 1 and 2.
+# Before, the constant was typed by itself, o2 was tau, and the update was
+# declined ("a type other than the running one"): o2 stayed 1.
+add_multiline_repl_test(revision_pointwise-untyped_stream_in_a_constant_is_the_run_stream
+	"Updated specification.*o2\\[1\\] *:= (\\{ )?0( \\})?\n.*o2\\[2\\] *:= (\\{ )?0( \\})?\n"
+	STDIN "run 3 steps G(o2[t]:bv[1] = 1) && G(u[t] = i3[t])\\n{ always o2[t] = 0 }:tau\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "other than the running one|another type than the run|o2\\[[12]\\] *:= (\\{ )?1|Error|Assertion|Aborted"
 	REQUIRES bv)
 
 # UNVERIFIED (as above). Hidden streams enter no value and are never shown.

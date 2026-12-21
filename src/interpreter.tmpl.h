@@ -8208,7 +8208,7 @@ result<tref> interpreter<node>::named_point_value(tref point) const {
 /** @internal @copydoc interpreter::check_stream_types @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::check_stream_types(tref typed,
-	std::string_view where) const
+	std::string_view where, const std::set<std::string>* only) const
 {
 	result<bool> r;
 	auto type_name = [](size_t t) {
@@ -8220,6 +8220,7 @@ result<bool> interpreter<node>::check_stream_types(tref typed,
 		const size_t running = ctx.type_of(v);
 		if (type == 0 || running == 0 || running == type) continue;
 		const std::string name = get_var_name<node>(v);
+		if (only && !only->contains(name)) continue;
 		return r.with_error(code::type_error,
 			"a stream has another type than the run gives it; annotate "
 			"the stream with the run's type",
@@ -8243,11 +8244,13 @@ result<bool> interpreter<node>::check_input_stream_types(
 			return r.with_value(true);
 		// `{ v }:tau` is the value v
 		auto braced = split_braced_constant(line);
+		tref as_written = nullptr;
 		typename tau::get_options opts{
 			.parse = { .start = tau::spec_multiline },
 			.reget_with_hooks = false,
 			.definition_heads =
-				definitions<node>::instance().get_definition_heads() };
+				definitions<node>::instance().get_definition_heads(),
+			.as_written = &as_written };
 		// The line has been read as a value of the stream already, and
 		// that reading reports what is wrong with it: a line that is not
 		// typed by itself has nothing more to check.
@@ -8257,7 +8260,20 @@ result<bool> interpreter<node>::check_input_stream_types(
 				"checked: " << line;
 			return r.with_value(true);
 		}
-		return check_stream_types(typed.value(), "the input");
+		// One namespace of streams: a stream the line names without a
+		// type anywhere is the run's stream, of the run's type, which
+		// the reading of the value gave it (parse_tau); only a stream
+		// the line annotates can name another type.
+		std::set<std::string> annotated;
+		if (as_written)
+			for (tref v : tau::get(as_written).select_all([](tref x) {
+				const auto& t = tau::get(x);
+				return t.is(tau::variable) && t.child_is(tau::io_var); }))
+				for (tref c : tau::get(v).children())
+					if (tau::get(c).is(tau::typed))
+						annotated.insert(get_var_name<node>(v));
+		return check_stream_types(typed.value(), "the input",
+			as_written ? &annotated : nullptr);
 	}
 	return r.with_value(true);
 }

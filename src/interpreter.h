@@ -970,13 +970,17 @@ struct interpreter : live_registry<interpreter<node>> {
 
 	/// @brief Whether @p typed gives each stream of the run the type the
 	/// run gives it: a code::type_error naming the first stream it types
-	/// otherwise and both types, where @p where names @p typed.
-	result<bool> check_stream_types(tref typed, std::string_view where) const;
+	/// otherwise and both types, where @p where names @p typed. With
+	/// @p only, the streams of those names alone are checked.
+	result<bool> check_stream_types(tref typed, std::string_view where,
+		const std::set<std::string>* only = nullptr) const;
 
-	/// @brief check_stream_types on the tau-typed input @p line of a
-	/// stream of type @p type, typed by itself as an update is: a stream
-	/// it names without a type is tau. read() refuses an input it fails
-	/// and asks for another; the run goes on.
+	/// @brief check_stream_types on the streams the tau-typed input
+	/// @p line of a stream of type @p type annotates. A stream it names
+	/// without a type is the run's stream of that name, of the run's
+	/// type (one namespace of streams; the reading of the value gives it
+	/// that type, parse_tau). read() refuses an input it fails and asks
+	/// for another; the run goes on.
 	result<bool> check_input_stream_types(const std::string& line,
 		size_t type) const;
 

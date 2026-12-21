@@ -1527,9 +1527,11 @@ struct api {
 	/// input stream the context does not declare is a
 	/// code::invalid_input_stream error, and a value that does not parse
 	/// as its stream's type, or holds an open tau formula, is an error.
-	/// A value of a tau stream is typed by itself, as `update` types a
-	/// revision: one that names a stream or an uninterpreted constant of
-	/// @p i with another type is a code::type_error. An update that the
+	/// A stream a value of a tau stream names without a type is the
+	/// stream of @p i of that name, of its type (one namespace of
+	/// streams); a value that annotates a stream or names an
+	/// uninterpreted constant of @p i with another type is a
+	/// code::type_error. An update that the
 	/// step's update stream carries and that gives a stream or an
 	/// uninterpreted constant of @p i another type is declined: the step
 	/// is taken, and its outputs are returned with the type error as a

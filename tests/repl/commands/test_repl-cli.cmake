@@ -138,29 +138,34 @@ add_raw_repl_test(cli-spec_file_no_quit
 	"printf 'G(o[t] = 0).\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
 	"Press ENTER to continue" NO_FAIL_REGEX REQUIRES hostfs)
 
-# A constant of type tau is a specification of its own, typed by itself
-# wherever it is written: in a specification file as in the REPL
-# (interpreter_paths-spec_update_typed_by_itself_*). The file run builds the
-# specification more than once, and the constant may not take the type an
-# earlier build gave the run's o1. The o1 of each constant below is tau,
-# with the annotation or without it, and beside a declaration of o1, which
-# types the run's o1 only. The update the constant carries gives o1 another
-# type than the run's and is declined with the type error that names o1 and
-# both types. The control's constant annotates o1 with the run's type, and
-# its update is applied.
+# The streams of a constant of type tau are the session's streams (one
+# namespace, one type per stream). A stream the constant annotates keeps
+# its annotation: o1:tau in the constant below gives the run's sbf o1
+# another type, and the update the constant carries is declined with the
+# type error that names o1 and both types.
 set(_cli_tau_refused "annotate the stream with the run's type \\(value=o1:tau in the update, o1:sbf in the run\\)")
 set(_cli_tau_not_refused "Updated specification|Incompatible type information|Assertion|Aborted")
+add_raw_repl_test(cli-spec_file_tau_constant_annotated_with_another_type
+	"printf 'always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau).\\n' > cli_tau_const_annotated.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_const_annotated.tau; r=$?; rm -f cli_tau_const_annotated.tau; echo rc=$r"
+	"${_cli_tau_refused}" FAIL_REGEX "${_cli_tau_not_refused}"
+	TIMEOUT 120 REQUIRES hostfs)
+# UNVERIFIED (re-derived 21 Dec 2026, not run). A stream the constant names
+# without a type takes the session's type: beside a declaration of o1, and
+# without one, since the file run builds the specification more than once
+# and the build that runs reads the constant with the type the earlier
+# build recorded for o1. The constant's o1 is the run's sbf o1 and the
+# update is applied. Before, the constant was typed by itself (o1 tau) and
+# the update was declined.
 foreach(_case
 	"untyped|always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)."
-	"annotated|always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)."
 	"beside_a_declaration|o1 : sbf := out console.\\nalways (o1[t] = 0 && u[t] = { always o1[t] = 1 }:tau).")
 	string(FIND "${_case}" "|" _bar)
 	string(SUBSTRING "${_case}" 0 ${_bar} _name)
 	math(EXPR _bar "${_bar} + 1")
 	string(SUBSTRING "${_case}" ${_bar} -1 _spec)
-	add_raw_repl_test(cli-spec_file_tau_constant_typed_by_itself_${_name}
+	add_raw_repl_test(cli-spec_file_tau_constant_takes_the_session_type_${_name}
 		"printf '${_spec}\\n' > cli_tau_const_${_name}.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_const_${_name}.tau; r=$?; rm -f cli_tau_const_${_name}.tau; echo rc=$r"
-		"${_cli_tau_refused}" FAIL_REGEX "${_cli_tau_not_refused}"
+		"Updated specification" FAIL_REGEX "another type than the run|Incompatible type information|Assertion|Aborted"
 		TIMEOUT 120 REQUIRES hostfs)
 endforeach()
 add_raw_repl_test(cli-spec_file_tau_constant_of_the_run_type_applied

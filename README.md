@@ -5332,11 +5332,13 @@ The REPL informs the user whenever an update was done successfully by printing t
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
 
-An update is typed by itself, as a specification is: a stream it names without a type is of type `tau`.
-A stream of the running specification keeps its type, so an update that gives it another type is refused
-with a type error that names the stream and both types. In `run always (u[t] = i1[t] && o1[t]:sbf = 0)`,
-the input `always o1[t] = 1` for `i1[0]` is refused with `o1:tau in the input, o1:sbf in the run`, and
-the step asks for the input again; `always o1[t]:sbf = 1` is applied. The API's `update` and `can_extend`
+The streams of an update are the streams of the run: one namespace, one type per stream. A stream an
+update names without a type takes the type the session gives it (the run's type), and one the session
+has no type for is of type `tau`. A stream of the running specification keeps its type, so an update that
+annotates it with another type is refused with a type error that names the stream and both types. In
+`run always (u[t] = i1[t] && o1[t]:sbf = 0)`, the input `always o1[t] = 1` for `i1[0]` is applied, its
+`o1` being the run's `sbf` stream; `always o1[t]:tau = 1` is refused with `o1:tau in the input, o1:sbf
+in the run`, and the step asks for the input again. The API's `update` and `can_extend`
 type a revision the same way. An uninterpreted constant of the run keeps its type too
 (see [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)).
 
@@ -5344,12 +5346,13 @@ An update is a specification, so its time `t` must stand under a temporal operat
 `o1[t] = 1` for `i1[0]` is refused as too open, with the error the API's `update` gives, and no update is
 performed; the run goes on under its specification. Write `always o1[t] = 1` instead.
 
-A constant of type tau is a specification of its own, so it is typed by itself as well, wherever it is
-written: in a specification file as in the REPL, and whatever the session or the formula around it gives
-its streams. A declaration such as `o1 : sbf := out console` types the run's `o1`, not the `o1` of a
-constant. In `always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)` the `o1` of the constant is of
-type `tau`, so the update it writes on `u` is declined with `o1:tau in the update, o1:sbf in the run`, and
-the run goes on; with `{ always o1[t]:sbf = 1 }:tau` the update is applied.
+The streams of a constant of type tau are the same streams too. A stream the constant names without a
+type takes the type the session has for it when it is read: after `o1 : sbf := out console`, or once a
+run of `o1[t]:sbf` is going, the `o1` of `{ always o1[t] = 1 }:tau` is that `sbf` stream, and the update
+it carries is applied. A stream it annotates keeps its annotation, so `{ always o1[t]:tau = 1 }:tau`
+gives the run's `o1` another type and its update is declined with `o1:tau in the update, o1:sbf in the
+run`. A constant written on the very line that first types its stream is read before that line's types
+are known, so its unannotated stream is `tau` there; annotate it (`{ always o1[t]:sbf = 1 }:tau`).
 
 ### The *this* input stream
 
