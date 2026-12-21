@@ -6525,6 +6525,33 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 				"at step " << t << " as well: " << LOG_FM(at_t);
 			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, at_t);
 		} else if (revision_warm_up && !own_step && !far_of_(part)) {
+			// An alternative played by its always body holds for some
+			// inputs only (compute_part_continuations). Asked at ut, it
+			// reads the inputs of steps after t, which hold for every
+			// value there, so it never played in the warm-up, and a
+			// weaker alternative played where the revision keeps it for
+			// the inputs read. A step plays it on the inputs up to its
+			// own: its body is asked at t, as below for any alternative
+			// (its clauses that read their own step, and in a kept part
+			// those that read the values played), and only the
+			// continuations after it, which answer every input, are
+			// asked at ut.
+			if (auto bp = body_played_.find(basis);
+				bp != body_played_.end())
+			{
+				tref after = tau::_T();
+				if (bp->second) {
+					TAU_TRY(tref at_ut, update_to_time_point(bp->second,
+						ut));
+					after = at_ut;
+				}
+				LOG_DEBUG << "Warm-up step " << t << " of the revision "
+					"that took effect at step " << revision_start_
+					<< ": an alternative played by its always body is "
+					"asked at step " << t << ", the continuations after "
+					"it at step " << ut << ": " << LOG_FM(after);
+				step_ubt_ctn = after;
+			}
 			// One that reads back is not asked at step t, but the
 			// state its executable form carries from step to step goes
 			// on there: the flag of a time constraint takes its value
@@ -7535,7 +7562,8 @@ result<tref> interpreter<node>::get_executable_spec(
 template <NodeType node>
 result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs& ctns,
 	const int_t start_time, std::vector<std::pair<htref, htref>>* chosen,
-	const int_t aw_warm_up)
+	const int_t aw_warm_up,
+	std::vector<std::optional<std::pair<tref, tref>>>* by_body)
 {
 	result<bool> r;
 	LOG_TRACE << "compute_part_continuations/alts: " << LOG_VAL(alts);
@@ -7800,6 +7828,8 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	// continuation that pursues them. Else it is dropped, as such an
 	// alternative was before: its step formula stays nullptr.
 	std::vector<tref> step_fms(entries.size(), nullptr);
+	// the disjunction each entry played by its body is conjoined with
+	std::vector<tref> later_of(entries.size(), nullptr);
 	{
 		tref later = nullptr;
 		bool later_step_only = true;
@@ -7835,6 +7865,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 					continue;
 				}
 				step_fms[k] = tau::build_wff_and(e.ctn, later);
+				later_of[k] = later;
 				LOG_DEBUG << "Step formula of the alternative with goals "
 					"played by its always body: "
 					<< LOG_FM(step_fms[k]);
@@ -7856,12 +7887,14 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 				&& pwr_reads_its_step_only<node>(e.ctn);
 			step_fms[k] = later && !stateless
 				? tau::build_wff_and(e.ctn, later) : e.ctn;
+			if (later && !stateless) later_of[k] = later;
 			LOG_DEBUG << "Step formula of the alternative played by its "
 				"always body: " << LOG_FM(step_fms[k]);
 		}
 	}
 	htrefs kept;
 	ctns.clear();
+	if (by_body) by_body->clear();
 	for (size_t k = 0; k < entries.size(); ++k) {
 		if (entries[k].refuted) {
 			(step_fms[k] ? conditional : dropped).emplace_back(
@@ -7870,6 +7903,10 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		}
 		kept.push_back(entries[k].alt);
 		ctns.push_back(tree<node>::geth(step_fms[k]));
+		if (by_body) by_body->push_back(entries[k].guarded
+			? std::optional<std::pair<tref, tref>>(std::in_place,
+				entries[k].ctn, later_of[k])
+			: std::nullopt);
 		if (entries[k].undecided)
 			dropped.emplace_back(entries[k].alt->get(),
 				std::move(*entries[k].undecided));
@@ -9133,6 +9170,9 @@ result<typename interpreter<node>::update_plan>
 		}
 		// Now do pointwise revision on each part of current spec with collected_updates
 		std::unordered_set<tref> kept_far;
+		// the continuations that play an alternative by its always body
+		// (update_plan::body_played)
+		std::unordered_map<tref, tref> body_played;
 		bool update_valid = true;
 		// Whether the clause rebuilds a part (a revision, a merge) or
 		// adds one. When it does neither, every part stays as it was,
@@ -9258,8 +9298,10 @@ result<typename interpreter<node>::update_plan>
 			tref part_before_cpc = part_alts_fm<node>(current_spec[i].first);
 			// its fixpoint lines name the flags as renamed below
 			fixpoint_trace_hold held;
+			std::vector<std::optional<std::pair<tref, tref>>> by_body;
 			auto cpc_r = compute_part_continuations(current_spec[i].first,
-				current_ubd_ctn[i], time_point, &chosen, aw_warm_up);
+				current_ubd_ctn[i], time_point, &chosen, aw_warm_up,
+				&by_body);
 			if (!cpc_r.has_value()) {
 				reject(part_before_cpc, std::move(cpc_r).report());
 				update_valid = false;
@@ -9270,6 +9312,24 @@ result<typename interpreter<node>::update_plan>
 			std::map<std::string, std::string> renamed;
 			keep_flags_apart<node>(current_ubd_ctn, i, &renamed);
 			held.release(renamed);
+			// as the flags are renamed: the body reads none, and the
+			// disjunction after it is the second operand
+			for (size_t k = 0; k < by_body.size()
+				&& k < current_ubd_ctn[i].size(); ++k)
+			{
+				if (!by_body[k]) continue;
+				tref c = current_ubd_ctn[i][k]->get();
+				const auto& [body, after] = *by_body[k];
+				if (!after) {
+					if (tau::subtree_equals(c, body))
+						body_played.emplace(c, nullptr);
+					continue;
+				}
+				const auto& ct = tau::get(c);
+				if (ct.child_is(tau::wff_and)
+					&& tau::subtree_equals(ct[0].first(), body))
+						body_played.emplace(c, ct[0].second());
+			}
 		}
 		if (undecided) break;
 		if (!update_valid) continue;
@@ -9332,6 +9392,7 @@ result<typename interpreter<node>::update_plan>
 			std::move(opened.value()), TAU_TO_STR(updated_spec));
 		plan.constants = std::move(chosen);
 		plan.kept_far = std::move(kept_far);
+		plan.body_played = std::move(body_played);
 		plan.keeps_run = !rebuilds;
 		// The conjuncts of the clause's always statements that read their
 		// own step only: the update holds from the step it takes effect
@@ -12152,6 +12213,22 @@ result<bool> interpreter<node>::update(tref update) {
 	far_fold_memory_.clear();
 	ubt_ctn = std::move(plan->ubt_ctn);
 	original_spec = std::move(plan->spec);
+	// The continuations played by an always body: those the plan built,
+	// and those of the parts it kept as they were.
+	{
+		std::unordered_map<tref, tref> played;
+		for (const htrefs& part : ubt_ctn)
+			for (const htref& h : part) {
+				tref c = h->get();
+				if (auto it = plan->body_played.find(c);
+					it != plan->body_played.end())
+						played.emplace(c, it->second);
+				else if (auto old = body_played_.find(c);
+					old != body_played_.end())
+						played.emplace(c, old->second);
+			}
+		body_played_ = std::move(played);
+	}
 	// the constants the update brought, printed in the order of its text
 	// (the texts its values were chosen from, plan_update)
 	trefs update_texts = input_texts_of(update);

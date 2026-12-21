@@ -1426,6 +1426,13 @@ private:
 	/// holds them from revision_start_ on, also in an alternative that reads
 	/// back (part_at_): the update holds from the step it takes effect at.
 	htrefs revision_step_clauses_;
+	/// The continuations of ubt_ctn that play an alternative the transform
+	/// refuted, one that holds for some inputs only, by its always body
+	/// (compute_part_continuations), each with the disjunction of the
+	/// continuations after it it is conjoined with (nullptr for none). The
+	/// warm-up of a revision asks such a body at the step it plays, not at
+	/// the end of the lookback, where the inputs are not read yet (part_at_).
+	std::unordered_map<tref, tref> body_played_;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
@@ -1581,6 +1588,10 @@ private:
 		/// an output of the step. update() keeps them for the warm-up of
 		/// the revision (revision_step_clauses_).
 		htrefs update_step_clauses;
+		/// The continuations of ubt_ctn the plan built that play an
+		/// alternative by its always body, each with the continuations
+		/// after it it is conjoined with (body_played_).
+		std::unordered_map<tref, tref> body_played;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -1982,12 +1993,18 @@ private:
 	/// @param aw_warm_up Lookback of the always part of the update clause
 	/// the part is revised by: the always statements of each alternative
 	/// start there (get_executable_spec).
+	/// @param by_body With it, for each continuation of @p ctns, the always
+	/// body it plays an alternative by and the disjunction of the
+	/// continuations after it it is conjoined with (nullptr for none), or
+	/// nothing for a continuation the transform built.
 	/// @return An error when no alternative survives; the report carries
 	/// why each dropped alternative was rejected either way.
 	static result<bool> compute_part_continuations(htrefs& alts, htrefs& ctns,
 		const int_t start_time,
 		std::vector<std::pair<htref, htref>>* chosen = nullptr,
-		const int_t aw_warm_up = 0);
+		const int_t aw_warm_up = 0,
+		std::vector<std::optional<std::pair<tref, tref>>>* by_body
+			= nullptr);
 
 	/// @brief Add the streams the run has to the streams of a revision. A
 	/// revision does not end a stream: the specification it builds on reads

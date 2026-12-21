@@ -101,6 +101,26 @@ add_multiline_repl_test(revision_pointwise-kept_part_reads_no_step_before_its_st
 	FAIL_REGEX "o1\\[3\\] *:= (\\{ )?[023]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). In the warm-up of a
+# revision an alternative that holds for some inputs only is decided on the
+# inputs read up to the step. The run prefers o1 = 0 (output-prefer).
+#   phi = o1 = i3 (bv[2]), i3 = 1, 1, 2, 3, 1. Step 1: psi = o1[t] !=
+#   o1[t-2], in effect from step 2. The part plays phi && psi where that
+#   has a solution (i3 != o1[t-2]), else psi; it is asked whole from step
+#   4, its clause that looks back two steps waits until then, and phi's
+#   o1 = i3 holds from step 2: chi keeps phi there (phi && psi has a
+#   solution at every step for the inputs read). o1[2] = 2, o1[3] = 3,
+#   and at step 4 o1[4] = i3[4] = 1 != o1[2].
+# Before, the warm-up asked phi && psi at step 4 for every i3[4], which
+# i3[4] = o1[2] breaks: it never played there, and psi, which leaves o1
+# free, played o1[2] = o1[3] = 0.
+add_multiline_repl_test(revision_pointwise-conditional_alternative_plays_in_the_warm_up
+	"o1\\[2\\] *:= (\\{ )?2( \\})?\n.*o1\\[3\\] *:= (\\{ )?3( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])\\nF\\n1\\nalways o1[t]:bv[2] != o1[t-2]:bv[2]\\n1\\nF\\n2\\nF\\n3\\nF\\n1\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=0"
+	FAIL_REGEX "o1\\[[23]\\] *:= (\\{ )?0|Error|Assertion|Aborted"
+	REQUIRES bv)
+
 # UNVERIFIED (hand derivation, not run; 21 Dec 2026). An update holds from
 # the step it takes effect at, also in the warm-up of a part it rebuilds.
 #   phi = [t > 0] -> o1[t] != o1[t-1] (bv[2]); at step 1 the update

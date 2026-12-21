@@ -5546,7 +5546,13 @@ Beside a running `[t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]`, an update
 `always o1[t]:bv[2] != { 3 }:bv[2]` written at step `s` asks `o1[s+1] != 3`, and so does a running
 `o1[t]:bv[2] != { 3 }:bv[2]` beside an update `always o1[t]:bv[2] != 0`, which asks
 `o1[s+1] != 0` too, while `o1[s+1] != o1[s]`, which looks back one step, waits for the end of the
-lookback.
+lookback. An alternative that holds only for some inputs, which a step plays by its `always` body,
+is decided at each warm-up step on the inputs read up to that step: its body is asked at the step,
+by the rules above, and only the alternatives after it, which answer every input, at the end of the
+lookback. Asked there whole, it would read the inputs of the steps after the current one, which hold
+for every value: with `o1[t]:bv[2] = i3[t]:bv[2]` running and the update
+`always o1[t]:bv[2] != o1[t-2]:bv[2]` written at step `s`, the alternative `o1 = i3 && o1 !=
+o1[t-2]` plays `o1[s+1] = i3[s+1]` and `o1[s+2] = i3[s+2]`, where the update alone left `o1` free.
 
 A part the revision keeps as it ran is not restarted: its clauses hold at every step, the first
 steps after the revision included, each reading the values the run played under it (the revision
