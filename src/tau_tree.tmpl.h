@@ -112,6 +112,17 @@ trefs get_cnf_bf_clauses(tref n);
  *   not hand it arbitrary formulas.
  * - `apply(transform, callback)` invokes `callback(nullptr)` once on its
  *   first iteration before any path result exists.
+ * - A formula is read through `&&` and `||` only: a disjunction is a fork
+ *   when it is reached through conjunctions and disjunctions. A subformula
+ *   under any other node (a negation, an implication, an equivalence, an
+ *   exclusive or, a conditional, a quantifier, a temporal operator) is one
+ *   conjunct of the paths that reach it, with its own disjunctions left in
+ *   place: `!(X || Y)` is one path, never the two paths `!X` and `!Y`. The
+ *   disjunction of the paths is therefore equivalent to the formula, also
+ *   for one that is not in DNF (one whose temporal layer the normalizer
+ *   leaves as written). A consumer that reads a path as a clause of always
+ *   and sometimes statements checks that shape itself
+ *   (`temporal_layer_is_positive`).
  * @tparam node Tree node class
  */
 template <NodeType node>

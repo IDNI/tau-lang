@@ -3380,13 +3380,17 @@ result<typename interpreter<node>::update_plan>
 		<< ", memory substituted, normalized: " << LOG_FM(shifted_update);
 	// The clause loop below plays an update as a step formula; a U, R,
 	// W, S or T in it (O and H read as S) has no step-by-step
-	// continuation, so only the data game plays it.
+	// continuation, so only the data game plays it. Neither has an update
+	// with a temporal operator below a negation (one the normalizer left
+	// as written): the loop reads the always and the sometimes statements
+	// of a clause, and such an operator is none.
 	if (tau::get(shifted_update).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return t.has_child() && sat_needs_ltl_pipeline(t[0].value.nt);
-	})) {
-		LOG_DEBUG << "The update has a U, R, W, S or T: ask the data game "
-			"of the revised spec";
+	}) || !temporal_layer_is_positive<node>(shifted_update)) {
+		LOG_DEBUG << "The update has a U, R, W, S or T, or a temporal "
+			"operator below a negation: ask the data game of the "
+			"revised spec";
 		return plan_data_game_update(update);
 	}
 
@@ -3959,8 +3963,28 @@ result<typename interpreter<node>::update_plan>
 				candidates.push_back({ c, source, last_resort });
 		};
 		for (const htref& alt_h : revision) add(alt_h->get(), nullptr);
+		// Such a candidate is the always part of the alternative with the
+		// sometimes statements of the update. It holds the whole update
+		// only when the update and the alternative are clauses of always
+		// and sometimes statements, as the factored revision makes them.
+		// A U, R, W, S or T of the update is in neither, and below a
+		// negation a statement is none (in !(F a || G b) neither F a is a
+		// goal nor G b an always part): the candidate would then be
+		// applied in place of an update it does not imply, so none is
+		// made.
+		auto statements_only = [](tref f) {
+			return temporal_layer_is_positive<node>(f)
+				&& !has_ctl_star_operators<node>(f)
+				&& !tau::get(f).find_top([](tref n) {
+					const auto& t = tau::get(n);
+					return t.has_child()
+						&& sat_needs_ltl_pipeline(t[0].value.nt);
+				});
+		};
+		const bool update_of_statements = statements_only(shifted_update);
 		for (const htref& alt_h : revision) {
 			tref alt = alt_h->get();
+			if (!update_of_statements || !statements_only(alt)) continue;
 			if (tau::get(alt).select_top(is_child<node,
 				tau::wff_sometimes>).size() == update_goals.size())
 					continue;
@@ -4514,7 +4538,12 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	// Delegate such pairs to the full temporal algorithm
 	// (pointwise_revision_temporal), one alternative at a
 	// time; its single revised formula becomes that alternative.
+	// A temporal operator below a negation (a formula the normalizer left
+	// as written) lies outside that decomposition too: it is no always or
+	// sometimes statement of its clause, and the clause loop would read it
+	// as one. The full temporal algorithm keeps the update whole.
 	auto has_nested_temporal = [](tref f) {
+		if (!temporal_layer_is_positive<node>(f)) return true;
 		return tree<node>::get(f).find_top([](tref m) {
 			const auto& t = tree<node>::get(m);
 			if (!t.is(tree<node>::wff) || !t.has_child())
