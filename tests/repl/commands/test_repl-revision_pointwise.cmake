@@ -70,6 +70,25 @@ add_multiline_repl_test(revision_pointwise-kept_clause_holds_at_every_step
 	FAIL_REGEX "o1\\[3\\] *:= (\\{ )?0|Error|Assertion|Aborted"
 	REQUIRES bv)
 
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). An update holds from
+# the step it takes effect at, also in the warm-up of a part it rebuilds.
+#   phi = [t > 0] -> o1[t] != o1[t-1] (bv[2]); at step 1 the update
+#   psi = always (o1 != 0 && o1 != 3), in effect from step 2. The part of o1
+#   is rebuilt: its alternative phi && psi reads back, so the revised
+#   specification is asked whole from step 3 (lookback 1), and phi's clause
+#   o1[2] != o1[1] waits for it (the documented warm-up); psi's clauses read
+#   their own step only and are asked from step 2: o1[2] in {1,2}. From step
+#   3 both hold: o1[t] in {1,2} and o1[t] != o1[t-1], so o1[3], o1[4] in
+#   {1,2} as well.
+# Before, step 2 asked the alternative only at step 3 (o1[3] != o1[2] &&
+# o1[3] in {1,2} for some o1[3]), which leaves o1[2] free: the update did
+# not hold at its first step, and a free step plays 0 (rD2 above, before).
+add_multiline_repl_test(revision_pointwise-update_holds_in_the_warm_up_of_a_rebuilt_part
+	"o1\\[2\\] *:= (\\{ )?[12]( \\})?\n.*o1\\[3\\] *:= (\\{ )?[12]( \\})?\n.*o1\\[4\\] *:= (\\{ )?[12]( \\})?\n"
+	STDIN "run 5 steps always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]))\\nF\\nalways (o1[t]:bv[2] != 0 && o1[t]:bv[2] != { 3 }:bv[2])\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[234]\\] *:= (\\{ )?[03]|Error|Assertion|Aborted"
+	REQUIRES bv)
+
 # A union-valued update: psi = {G o2 = 0} | {G o3 = 0}, the programs that
 # realize one of them (a hidden selector chooses one, never printed).
 # The running part of o1 shares no output with psi, so the operator keeps

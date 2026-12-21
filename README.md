@@ -5524,7 +5524,11 @@ among them one whose time constraint or goal the executable form keeps in a flag
 previous step, is not asked before the end of the deepest lookback of the revised specification,
 current-time conjuncts included; nor is one that asks a fixed position at the step. Its flags still
 take their values at every warm-up step, as at every step of a run, so that a time constraint the
-revision keeps reads its step from there.
+revision keeps reads its step from there. The conjuncts of the `always` statements of `update` that
+read only their own step are the exception: `update` holds from the step it takes effect at, so
+they are asked from there in every alternative of the part. Beside a running
+`[t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]`, an update `always o1[t]:bv[2] != { 3 }:bv[2]` written at
+step `s` asks `o1[s+1] != 3`, while `o1[s+1] != o1[s]` waits for the end of the lookback.
 
 A part the revision keeps as it ran is not restarted: its clauses hold at every step, the first
 steps after the revision included, each reading the values the run played under it (the revision

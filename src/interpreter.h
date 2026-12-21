@@ -1420,6 +1420,12 @@ private:
 	/// that reads no step before its own holds from this step on (part_at_,
 	/// README pointwise revision details).
 	int_t revision_start_ = -1;
+	/// The conjuncts of the always statements of the update the last
+	/// safety revision took (update_plan::update_step_clauses), each reading
+	/// its own step only. In the warm-up of that revision a part it rebuilt
+	/// holds them from revision_start_ on, also in an alternative that reads
+	/// back (part_at_): the update holds from the step it takes effect at.
+	htrefs revision_step_clauses_;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
@@ -1569,6 +1575,12 @@ private:
 		/// specification already implies. The run then goes on as it
 		/// did, with no restart of its lookback (update()).
 		bool keeps_run = false;
+		/// The conjuncts of the always statements of the update clause
+		/// the plan took that read their own step only: no lookback, no
+		/// fixed position, no time constraint, no constant to choose, and
+		/// an output of the step. update() keeps them for the warm-up of
+		/// the revision (revision_step_clauses_).
+		htrefs update_step_clauses;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,

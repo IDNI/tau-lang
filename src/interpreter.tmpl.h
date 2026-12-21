@@ -6514,6 +6514,39 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 					step_ubt_ctn = tau::build_wff_and(step_ubt_ctn,
 						held);
 				}
+			} else if (!revision_step_clauses_.empty()) {
+				// A part the revision rebuilt, or one the update
+				// brought: every alternative of it holds the update,
+				// which holds from the step it takes effect at. Its
+				// conjuncts that read their own step only are asked at
+				// step t as well, each one whose streams the
+				// alternative reads (the update's statements on this
+				// part); the clauses that read back keep the warm-up.
+				std::set<std::string> streams;
+				for (tref v : tau::get(basis).select_top(
+					is_child<node, tau::io_var>))
+						streams.insert(get_var_name<node>(v));
+				trefs own;
+				for (const htref& h : revision_step_clauses_) {
+					if (!std::ranges::all_of(tau::get(h->get())
+						.select_top(is_child<node, tau::io_var>),
+						[&](tref v) { return streams.contains(
+							get_var_name<node>(v)); })) continue;
+					TAU_TRY(tref at_t, tau_lang::update_to_time_point<
+						node>(h->get(), t));
+					own.push_back(at_t);
+				}
+				if (!own.empty()) {
+					tref clauses = own.size() == 1 ? own.front()
+						: tau::build_wff_and(own);
+					LOG_DEBUG << "Warm-up step " << t << " of the "
+						"revision that took effect at step "
+						<< revision_start_ << ": the clauses of the "
+						"update that read their own step are asked at "
+						"step " << t << ": " << LOG_FM(clauses);
+					step_ubt_ctn = tau::build_wff_and(step_ubt_ctn,
+						clauses);
+				}
 			}
 		}
 		auto io_vars = tau::get(step_ubt_ctn).select_top(
@@ -9085,6 +9118,29 @@ result<typename interpreter<node>::update_plan>
 		plan.constants = std::move(chosen);
 		plan.kept_far = std::move(kept_far);
 		plan.keeps_run = !rebuilds;
+		// The conjuncts of the clause's always statements that read their
+		// own step only: the update holds from the step it takes effect
+		// at, so a part the revision rebuilds asks them there, in the
+		// warm-up of an alternative that reads back too (part_at_).
+		{
+			trefs statements;
+			::idni::tau_lang::gather_top_conjuncts<node>(clause,
+				statements);
+			for (tref st : statements) {
+				if (!tau::get(st).child_is(tau::wff_always)) continue;
+				trefs cs;
+				::idni::tau_lang::gather_top_conjuncts<node>(
+					tau::trim2(st), cs);
+				for (tref c : cs) {
+					if (!pwr_reads_its_step_only<node>(c)
+						|| tau::get(c).find_top(is_uconst<node>)
+						|| select_output_vars<node>(c).empty())
+							continue;
+					plan.update_step_clauses.push_back(
+						tree<node>::geth(c));
+				}
+			}
+		}
 		return r.with_assert_check_value(std::move(plan));
 	}
 	// An update whose disjuncts no single clause of the safety pipeline
@@ -11938,6 +11994,7 @@ result<bool> interpreter<node>::update(tref update) {
 		cached_solution_stale_ = false;
 		strategy_start_ = plan->strategy_start;
 		revision_start_ = -1;
+		revision_step_clauses_.clear();
 		compute_lookback_and_initial();
 		sync_goal_records();
 		return r.with_assert_check_value(true);
@@ -11950,7 +12007,10 @@ result<bool> interpreter<node>::update(tref update) {
 	// with no restart, and a warm-up an earlier revision started goes on
 	// as it would have.
 	const int_t running_formula_time_point = formula_time_point;
-	if (!plan->keeps_run) revision_start_ = time_point;
+	if (!plan->keeps_run) {
+		revision_start_ = time_point;
+		revision_step_clauses_ = std::move(plan->update_step_clauses);
+	}
 	compute_lookback_and_initial();
 	if (plan->keeps_run) formula_time_point = running_formula_time_point;
 	sync_goal_records();
@@ -12988,6 +13048,7 @@ result<void> interpreter<node>::reset() {
 		time_point = 0;
 		formula_time_point = 0;
 		revision_start_ = -1;
+		revision_step_clauses_.clear();
 		final_system = false;
 		step_spec.clear();
 		step_spec_cut_.clear();
