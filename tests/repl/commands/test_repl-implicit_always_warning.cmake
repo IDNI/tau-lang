@@ -351,6 +351,33 @@ add_multiline_repl_test(implicit_always_warning-repl_history_entry_with_bare_cal
 	"p() := F (o2[t]:sbf = 1)"
 	"sat %1"
 	FAIL_REGEX "must be scoped|semantic error")
+# A formula stored in the history is a term, not a specification: it is
+# stored as written, with a time t outside every temporal operator, also
+# beside a past operator and no future one. It gets its time scope where a
+# command uses it: under always it is decided; decided bare, alone or inside
+# a formula, it is refused as too open, as the formula typed in its place is.
+set(_iaw_frag "((o1[t]:sbf = 1) S (o2[t]:sbf = 1)) && o3[t]:sbf = 0")
+add_repl_test(implicit_always_warning-repl_history_stores_past_fragment_with_free_t
+	"${_iaw_frag}"
+	"%1: [^\n]*o3\\[t\\]"
+	FAIL_REGEX "too open|must be scoped|semantic error|Error" NO_TRACE)
+add_multiline_repl_test(implicit_always_warning-repl_history_past_fragment_under_always_is_decided
+	"%2: T[\r\n]"
+	"${_iaw_frag}"
+	"sat always %1"
+	FAIL_REGEX "too open|must be scoped|semantic error|%2: F|Error"
+	REQUIRES ltlsynt)
+add_multiline_repl_test(implicit_always_warning-repl_history_past_fragment_decided_bare_is_refused
+	"${_open}"
+	"${_iaw_frag}"
+	"sat %1"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_history_past_fragment_in_formula_decided_bare_is_refused
+	"${_open}"
+	"${_iaw_frag}"
+	"sat %1 && G (o4[t]:sbf = 0)"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+unset(_iaw_frag)
 # A call that is a conjunct of the formula brings the bare conjuncts of its
 # body among the conjuncts of the formula. A bare conjunct that reads t is
 # refused there as too open, as the formula written out is
