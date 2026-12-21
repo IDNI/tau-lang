@@ -2,6 +2,40 @@
  "series": "testnet",
  "records": [
   {
+   "file": "2026-12-21T0825Z-365bd349.json",
+   "date": "2026-12-21T08:58:48Z",
+   "commit_date": "2026-12-21T08:25:54Z",
+   "sha": "365bd349d8b5698131e40a6d76c8d5279d9f875a",
+   "branch": "devel",
+   "run_id": "50759954094",
+   "run_url": "https://github.com/IDNI/tau-lang/actions/runs/50759954094",
+   "level": "fail",
+   "cpu_factor": 1.0669,
+   "totals": {
+    "tests": 7634,
+    "failed": 6,
+    "pytest_s": 536.725,
+    "run_wall_s": 546.75,
+    "run_cpu_s": 227.34,
+    "run_rss_max_kb": 392432,
+    "status": 1
+   },
+   "groups": {
+    "testnet": {
+     "tests": 7634,
+     "failed": 6,
+     "wall_s": 536.725,
+     "rss_max_kb": 392432
+    }
+   },
+   "host": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cpus": 4,
+    "jobs": 1
+   }
+  },
+  {
    "file": "2026-12-11T0730Z-f322f2c7.json",
    "date": "2026-12-11T08:09:04Z",
    "commit_date": "2026-12-11T07:30:31Z",
@@ -2006,41 +2040,7 @@
     "cpus": 4,
     "jobs": 1
    }
-  },
-  {
-   "file": "2026-11-10T1233Z-0de71b2e.json",
-   "date": "2026-11-10T13:14:22Z",
-   "commit_date": "2026-11-10T12:33:19Z",
-   "sha": "0de71b2e67ce8c0bac732f24407eee9459c2b904",
-   "branch": "devel",
-   "run_id": "42816772078",
-   "run_url": "https://github.com/IDNI/tau-lang/actions/runs/42816772078",
-   "level": "none",
-   "cpu_factor": 1.0,
-   "totals": {
-    "tests": 3476,
-    "failed": 0,
-    "pytest_s": 586.244,
-    "run_wall_s": 595.51,
-    "run_cpu_s": 398.89,
-    "run_rss_max_kb": 247100,
-    "status": 0
-   },
-   "groups": {
-    "testnet": {
-     "tests": 3476,
-     "failed": 0,
-     "wall_s": 586.244,
-     "rss_max_kb": 247100
-    }
-   },
-   "host": {
-    "os": "Ubuntu 24.04.5 LTS",
-    "cpu": "AMD EPYC 7763 64-Core Processor",
-    "cpus": 4,
-    "jobs": 1
-   }
   }
  ],
- "updated": "2026-12-11T08:09:43Z"
+ "updated": "2026-12-21T08:59:35Z"
 }
