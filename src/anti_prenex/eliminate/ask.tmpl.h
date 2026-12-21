@@ -59,11 +59,10 @@ answer ask(tref k, closed_decision decision, ask_turn* turn) {
 	if (b) shared_deadline() = b->deadline;
 	// The owner's decision reads no type of its own, so any type of the
 	// owner names it; `0` names none, which is `unknown`.
-	const std::optional<bool> r = pack_decide_closed<node>(
+	auto decided = pack_decide_closed<node>(
 		ask_detail::owning_type<node>(k), k, decision);
 	// A cut-off is no verdict on `k`: another route, or a call with more
 	// time, may still decide it.
-	// TODO (MEDIUM) separate a crashed or failed solver process from a timeout once the algebra's closed decision can say why it has no answer.
 	if (scope.ran_out()) {
 		// Past the deadline the check point marks the call expired and is
 		// the one taint. The message is read before the scope drops it.
@@ -79,6 +78,16 @@ answer ask(tref k, closed_decision decision, ask_turn* turn) {
 		return answer::unknown;
 	}
 	// A decision that gave up, or a query it could not read, is `unknown`.
+	// A failure with a cause (a refusal, a translation error) is one the
+	// algebra cannot read either: no verdict, and no cut-off. `ask` has no
+	// report to carry it: the route that decides the query in its stead,
+	// or the normalizer's own decision of what is left, reports it.
+	if (decided.has_error()) {
+		LOG_DEBUG << "anti-prenexing: the closed decision failed: "
+			<< decided.report();
+	}
+	const std::optional<bool> r = std::move(decided)
+		.value_or(std::nullopt);
 	const answer a = !r ? answer::unknown
 		: *r ? answer::sat : answer::unsat;
 	// `solver_memo` is not taint-aware: every answer the algebra gives is

@@ -141,6 +141,12 @@ bool has_temporal_operator(tref n) {
 /// Q x (A ∘ T) is (Q x A) ∘ T when x is free in no member of T, the
 /// members holding a temporal operator. A prefix is scoped innermost
 /// first, so an inner binder is out of the way of an outer one.
+/// A prefix one of whose variables is free in a member of T stays as
+/// written: such a data quantifier over time binds one value for its whole
+/// scope. One of finitely many values is expanded over them first
+/// (eliminate_quantifiers_over_time, in normalize and at the entries of
+/// the LTL pipeline); one of infinitely many is left to the pipeline that
+/// decides the formula, which reports it when it has no reading for it.
 template <NodeType node>
 tref scope_onto_temporal_free_members(auto& r, tref n) {
 	using tau = tree<node>;
@@ -159,14 +165,8 @@ tref scope_onto_temporal_free_members(auto& r, tref n) {
 			if (!has_temporal_operator<node>(m)) inside.push_back(m);
 			else if (hasbc(get_free_vars<node>(m), var,
 				tau::subtree_less))
-			{
-				r.error(code::invalid_argument,
-					"a quantified variable is free in a "
-					"temporal operator of its scope",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(q))}});
 				return n;
-			} else outside.push_back(m);
+			else outside.push_back(m);
 		}
 		if (!inside.empty()) {
 			tref a = is_or ? tau::build_wff_or(inside)

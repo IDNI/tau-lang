@@ -103,12 +103,15 @@ struct messages {
 		= "Solutions exist, but no maximum solution was found";
 	static constexpr sv no_least_solution = "Solutions exist, but there is no least solution";
 	static constexpr sv no_greatest_solution = "Solutions exist, but there is no greatest solution";
-	// A resource limit, as a memory limit is: the table grows to the 32-bit
-	// node ids (bdd_options::create), so it fills only past 2^32 nodes. What
-	// the call computed after that is no answer, and none is given.
+	// A resource limit, as a memory limit is: a default table grows until
+	// memory ends, so only a table of an explicit size
+	// (bdd_options<>::create(id, shift)) fills, at 2^id nodes or at a
+	// variable past its shift width. What the call computed after that is
+	// no answer, and none is given.
 	static constexpr sv bdd_node_table_exhausted
-		= "bdd node table exhausted: a node or variable did not fit in the "
-		  "32-bit node ids, a resource limit, so no answer is given";
+		= "bdd node table exhausted: a node or variable did not fit in a "
+		  "bdd node table of a fixed size, a resource limit, so no answer "
+		  "is given";
 	static constexpr sv no_ba_element_assigned_to_output
 		= "No Boolean algebra element assigned to output";
 	static constexpr sv execution_stopped_on_failed_step

@@ -98,9 +98,12 @@ result<tref> normalize(tref form);
  * A data quantifier whose variable is free in no temporal member of its
  * scope is scoped onto its temporal-free members first,
  * `Q x (A && T)` to `(Q x A) && T` and `Q x (A || T)` to `(Q x A) || T`, so
- * `Q x A` joins a part. One whose variable is free in a temporal member is
- * an error. Every node is rebuilt through the construction hooks, so
- * constant operands fold (`φ U F = F`, ...).
+ * `Q x A` joins a part. One whose variable is free in a temporal member
+ * stays as written, its prefix and scope (a data quantifier over time of
+ * finitely many values is expanded before, eliminate_quantifiers_over_time;
+ * the pipeline that decides the formula reports one of infinitely many).
+ * Every node is rebuilt through the construction hooks, so constant
+ * operands fold (`φ U F = F`, ...).
  *
  * @tparam node Tree node type.
  * @param fm The formula; must not be null.
@@ -130,8 +133,8 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part);
  * @tparam node Tree node type.
  * @param fm The formula; must not be null.
  * @return @p fm with its implicit `always` explicit, @p fm itself when there
- * is nothing to place or merge; an error for a data quantifier whose
- * variable is free in a temporal member of its scope.
+ * is nothing to place or merge. A data quantifier whose variable is free in
+ * a temporal member of its scope keeps its prefix as written.
  */
 template <NodeType node>
 result<tref> place_implicit_always(tref fm);

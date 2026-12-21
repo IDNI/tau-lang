@@ -653,7 +653,7 @@ TEST_SUITE("syntactic_path_simplification_stage2") {
 			tref legacy_res = legacy::syntactic_path_simplification<node_t>(fm);
 			tref res = syntactic_path_simplification<node_t>(fm);
 			CAPTURE(sample);
-			CHECK(are_nso_equivalent<node_t>(res, legacy_res));
+			CHECK(are_nso_equivalent<node_t>(res, legacy_res).value());
 		}
 	}
 
@@ -665,7 +665,7 @@ TEST_SUITE("syntactic_path_simplification_stage2") {
 			CAPTURE(sample);
 			// Two terms are one function exactly when `t1 = t2` is valid.
 			CHECK(are_nso_equivalent<node_t>(
-				tau::build_bf_eq(res, legacy_res), _T<node_t>()));
+				tau::build_bf_eq(res, legacy_res), _T<node_t>()).value());
 		}
 	}
 

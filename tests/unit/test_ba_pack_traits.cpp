@@ -95,6 +95,10 @@ TEST_SUITE("pack_solve routes by the owner of the type") {
 // or neither. The two decisions of `both` answer differently, so a test sees
 // which one the fold reached.
 namespace closed_deciders {
+using answer_t = idni::tau_lang::result<std::optional<bool>>;
+inline answer_t decided(bool v) {
+	return answer_t{}.with_value(std::optional<bool>{ v });
+}
 struct both {};
 struct plain_only {};
 struct neither {};
@@ -109,14 +113,20 @@ template <>
 struct ba_descriptor<closed_deciders::both, closed_deciders::fake_node> {
 	static constexpr const char* type_name = "both";
 	static bool owns_type(size_t t) { return t == closed_deciders::both_id; }
-	static std::optional<bool> decide_closed(tref) { return true; }
-	static std::optional<bool> decide_closed_linear(tref) { return false; }
+	static closed_deciders::answer_t decide_closed(tref) {
+		return closed_deciders::decided(true);
+	}
+	static closed_deciders::answer_t decide_closed_linear(tref) {
+		return closed_deciders::decided(false);
+	}
 };
 template <>
 struct ba_descriptor<closed_deciders::plain_only, closed_deciders::fake_node> {
 	static constexpr const char* type_name = "plain_only";
 	static bool owns_type(size_t t) { return t == closed_deciders::plain_id; }
-	static std::optional<bool> decide_closed(tref) { return true; }
+	static closed_deciders::answer_t decide_closed(tref) {
+		return closed_deciders::decided(true);
+	}
 };
 template <>
 struct ba_descriptor<closed_deciders::neither, closed_deciders::fake_node> {
@@ -128,14 +138,19 @@ struct ba_descriptor<closed_deciders::neither, closed_deciders::fake_node> {
 TEST_SUITE("pack_decide_closed poses the decision the caller names") {
 	using namespace closed_deciders;
 	constexpr auto linear = closed_decision::linear;
+	// The answer, an error read as undecided; no case below gives one.
+	std::optional<bool> truth(answer_t a) {
+		CHECK_FALSE(a.has_error());
+		return std::move(a).value_or(std::nullopt);
+	}
 
 	TEST_CASE("an owner declaring both answers each decision by its own") {
 		static_assert(ba_has_closed_decision<fake_node, both>
 			&& ba_has_closed_linear_decision<fake_node, both>);
-		CHECK(pack_decide_closed<fake_node>(both_id, nullptr)
+		CHECK(truth(pack_decide_closed<fake_node>(both_id, nullptr))
 			== std::optional<bool>{ true });
-		CHECK(pack_decide_closed<fake_node>(both_id, nullptr, linear)
-			== std::optional<bool>{ false });
+		CHECK(truth(pack_decide_closed<fake_node>(both_id, nullptr,
+			linear)) == std::optional<bool>{ false });
 	}
 
 	TEST_CASE("an owner without the linear decision answers it by its "
@@ -143,19 +158,19 @@ TEST_SUITE("pack_decide_closed poses the decision the caller names") {
 	{
 		static_assert(ba_has_closed_decision<fake_node, plain_only>
 			&& !ba_has_closed_linear_decision<fake_node, plain_only>);
-		CHECK(pack_decide_closed<fake_node>(plain_id, nullptr, linear)
-			== std::optional<bool>{ true });
+		CHECK(truth(pack_decide_closed<fake_node>(plain_id, nullptr,
+			linear)) == std::optional<bool>{ true });
 	}
 
 	TEST_CASE("an owner with neither and an unowned type answer nullopt") {
 		static_assert(!ba_has_closed_decision<fake_node, neither>
 			&& !ba_has_closed_linear_decision<fake_node, neither>);
-		CHECK_FALSE(pack_decide_closed<fake_node>(neither_id, nullptr)
-			.has_value());
-		CHECK_FALSE(pack_decide_closed<fake_node>(neither_id, nullptr,
-			linear).has_value());
-		CHECK_FALSE(pack_decide_closed<fake_node>(999, nullptr, linear)
-			.has_value());
+		CHECK_FALSE(truth(pack_decide_closed<fake_node>(neither_id,
+			nullptr)).has_value());
+		CHECK_FALSE(truth(pack_decide_closed<fake_node>(neither_id,
+			nullptr, linear)).has_value());
+		CHECK_FALSE(truth(pack_decide_closed<fake_node>(999, nullptr,
+			linear)).has_value());
 	}
 }
 
@@ -442,7 +457,7 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 			CHECK(pack_decide_closed<node_t>(bv8, f, closed_decision::linear)
 				.value_or(std::nullopt) == plain);
 			CHECK(ba_descriptor<bv, node_t>::decide_closed_linear(f)
-				== plain);
+				.value_or(std::nullopt) == plain);
 			return plain;
 		};
 		CHECK(both("all x:bv[8] ex y:bv[8] x + y = {5}:bv[8]")
@@ -459,7 +474,7 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 			.value_or(nullptr);
 		REQUIRE(sbf_f != nullptr);
 		CHECK_FALSE(ba_descriptor<bv, node_t>::decide_closed_linear(sbf_f)
-			.has_value());
+			.value_or(std::nullopt).has_value());
 #endif
 #endif
 #ifdef TAU_PACK_HAS_BA_SBF

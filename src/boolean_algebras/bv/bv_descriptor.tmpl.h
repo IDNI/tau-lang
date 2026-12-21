@@ -332,10 +332,15 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 * step, since the caller's sweep covered it. The quantifier-free
 	 * decision (`bv_quantifier_free_decision`) is taken as on the plain
 	 * route (see bv_formula_sat_status).
+	 *
+	 * As for decide_closed, a widening refusal and a translation error are
+	 * the result's error, never an undecided answer.
 	 */
-	static std::optional<bool> decide_closed_linear(tref form) {
-		if (!can_solve(form)) return std::nullopt;
-		return sat_status(form, closed_decision::linear);
+	static result<std::optional<bool>> decide_closed_linear(tref form) {
+		if (!can_solve(form))
+			return result<std::optional<bool>>{}.with_value(
+				std::optional<bool>{});
+		return sat_status_or_error(form, closed_decision::linear);
 	}
 
 	/**

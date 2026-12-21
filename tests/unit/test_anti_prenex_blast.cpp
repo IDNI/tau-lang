@@ -271,8 +271,10 @@ TEST_CASE("B20: past the budget an alternating LINEAR query is posed the "
 		INFO(std::string(r.q));
 		const tref k = ap::canonicalise_binder_ids<node_t>(parse(r.q));
 		const size_t type = tau::get(ap::binder_var<node_t>(k)).get_ba_type();
-		REQUIRE(pack_decide_closed<node_t>(type, k, closed_decision::linear)
-			== r.truth);
+		auto linear = pack_decide_closed<node_t>(type, k,
+			closed_decision::linear);
+		REQUIRE_FALSE(linear.has_error());
+		REQUIRE(std::move(linear).value_or(std::nullopt) == r.truth);
 		{
 			qbf_node_max_guard g(0);
 			auto c = ctx_of(k);

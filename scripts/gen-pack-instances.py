@@ -124,8 +124,12 @@ assert len(dem) == len(names)
 # gives them the spelling SBF holds.
 dem = [d.replace("(unsigned char)32, false}", "(unsigned char)32}") for d in dem]
 
-SBF = ("std::shared_ptr<idni::tau_lang::bdd_handle<idni::tau_lang::Bool, "
-	"idni::tau_lang::bdd_options{(unsigned char)18, (unsigned char)32}>>")
+# the default options are spelled with or without their parameter list
+# (`bdd_options<(unsigned char)7>{...}`), as gen-test-pack-instances.py reads
+# them
+SBF = (r"std::shared_ptr<idni::tau_lang::bdd_handle<idni::tau_lang::Bool, "
+	r"idni::tau_lang::bdd_options(?:<\(unsigned char\)\d+>)?"
+	r"\{\(unsigned char\)18, \(unsigned char\)(?:12|32)\}> ?>")
 STR = ("std::__cxx11::basic_string<char, std::char_traits<char>, "
 	"std::allocator<char>>")
 LOCAL = ("'lambda", "'unnamed", "'block", "(anonymous namespace)", "{lambda",
@@ -183,13 +187,13 @@ pack_node = None
 for d in dem:
 	mm = re.search(r"idni::tau_lang::is_ltl_aba_realizable<(.*)>\(", d)
 	if mm:
-		pack_node = mm.group(1).replace(SBF, "idni::tau_lang::sbf_ba")
+		pack_node = re.sub(SBF, "idni::tau_lang::sbf_ba", mm.group(1))
 		break
 if not pack_node: sys.exit("no is_ltl_aba_realizable<...> in instantiate_pack.cpp.o")
 PACK = "idni::tau_lang::tau_pack::node_t"
 
 def spell(d):
-	s = d.replace(SBF, "idni::tau_lang::sbf_ba").replace(STR, "std::string")
+	s = re.sub(SBF, "idni::tau_lang::sbf_ba", d).replace(STR, "std::string")
 	s = s.replace("[abi:cxx11]", "")
 	return s.replace(pack_node, PACK)
 

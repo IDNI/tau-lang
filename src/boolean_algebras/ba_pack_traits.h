@@ -997,9 +997,8 @@ result<std::optional<bool>> pack_decide_closed(size_t ba_type, tref form,
 		-> std::optional<answer_t> {
 			if constexpr (ba_has_closed_linear_decision<Node, BA>) {
 				if (decision == closed_decision::linear)
-					return answer_t{}.with_value(std::optional<bool>(
-						ba_descriptor<BA, Node>::decide_closed_linear(
-							form)));
+					return ba_descriptor<BA, Node>::decide_closed_linear(
+						form);
 			}
 			if constexpr (ba_has_closed_decision<Node, BA>)
 				return ba_descriptor<BA, Node>::decide_closed(form);

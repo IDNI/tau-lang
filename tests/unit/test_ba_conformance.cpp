@@ -484,8 +484,13 @@ void check_closed_decisions() {
 		for (tref f : { tau::build_wff_all(x, tau::build_wff_ex(y, eq)),
 			tau::build_wff_ex(x, tau::build_wff_all(y, eq)) })
 		{
-			CHECK(pack_decide_closed<node_t>(t, f, closed_decision::linear)
-				== pack_decide_closed<node_t>(t, f));
+			auto linear = pack_decide_closed<node_t>(t, f,
+				closed_decision::linear);
+			auto plain = pack_decide_closed<node_t>(t, f);
+			CHECK_FALSE(linear.has_error());
+			CHECK_FALSE(plain.has_error());
+			CHECK(std::move(linear).value_or(std::nullopt)
+				== std::move(plain).value_or(std::nullopt));
 		}
 	}
 }

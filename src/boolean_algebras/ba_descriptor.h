@@ -335,12 +335,13 @@ concept ba_has_closed_decision_across_types = ba_has_closed_decision<Node, BA>
 
 /// decide_closed_linear decides a closed formula over the type whose
 /// arithmetic is linear, by a decision suited to that content: true when it
-/// holds, false when not, nullopt when undecided.
+/// holds, false when not, nullopt when undecided. As for decide_closed, a
+/// failure that has a cause is the result's error.
 template <typename Node, typename BA>
 concept ba_has_closed_linear_decision = ba_has_descriptor_v<Node, BA>
 	&& requires(tref f) {
 		{ ba_descriptor<BA, Node>::decide_closed_linear(f) }
-			-> std::convertible_to<std::optional<bool>>; };
+			-> std::same_as<result<std::optional<bool>>>; };
 
 /// Which decision of a closed formula a caller poses: the owner's closed
 /// decision, or its decision for content whose arithmetic is linear.

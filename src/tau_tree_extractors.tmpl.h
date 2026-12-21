@@ -1298,7 +1298,12 @@ const trefs& get_free_vars(tref n) {
 	// node is null, so `up` never matches it.
 	frames.push_back({ nullptr, no_chain, 0, 0, false });
 	// Pre-order: records what @p m contributes and says whether to descend.
+	// The walk builds no node, so the polls of the tree store never reach
+	// it: it polls the limits of the command itself (a deep formula, or one
+	// walked under --time-limit). The traversal keeps its own stack and its
+	// buffers and this walk's workspace are given back on an unwinding.
 	auto down = [&](tref m, tref parent) -> bool {
+		poll_limits();
 		const tau& t = tau::get(m);
 		const size_t chain = frames.back().chain;
 		// One switch on the type: the branches below are exclusive, and

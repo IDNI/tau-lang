@@ -58,8 +58,8 @@ struct flag_guard {
 
 // Two engines for the collection: one fills its table and is collected,
 // the other never fills, and both are asked the same questions.
-constexpr auto filled = bdd_options::create(7, 12);
-constexpr auto fresh = bdd_options::create(8, 12);
+constexpr auto filled = bdd_options<>::create(7, 12);
+constexpr auto fresh = bdd_options<>::create(8, 12);
 
 using clauses = std::set<std::pair<Bool, std::vector<int_t>>>;
 
@@ -147,15 +147,17 @@ TEST_CASE("the memory limit counts each entry of the default table whole") {
 	}
 	REQUIRE(engine::V.size() > 256);
 	REQUIRE(engine::free_ids.empty());
-	// an entry of a hash table holds at least its value, the link to the
-	// next entry and the cached hash
+	// an entry of a memo holds at least its value and two words more (a
+	// memo keeps at least twice its entries in slots), an entry of the
+	// unique table at least its slot
 	auto least = [](const auto& m) {
 		using M = std::remove_cvref_t<decltype(m)>;
 		return uint64_t{ m.size() }
 			* (sizeof(typename M::value_type) + 2 * sizeof(void*));
 	};
 	CHECK(engine::table_bytes() >= uint64_t{ engine::V.size() }
-		* sizeof(engine::V[0]) + least(engine::Mn)
+		* sizeof(engine::V[0])
+		+ uint64_t{ engine::Mn.size() } * sizeof(uint64_t)
 		+ least(engine::and_memo) + least(engine::all_memo));
 }
 
