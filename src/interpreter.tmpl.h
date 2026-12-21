@@ -11378,8 +11378,14 @@ result<typename interpreter<node>::update_plan>
 		tref given = cand.fm;
 		// The revision operator, the revision as one formula, refuted: a
 		// weaker candidate is no revision of the running part, and the
-		// run says so
+		// run says so. Only when no operator is left to try: none after
+		// this candidate, and no later update clause to revise by, whose
+		// operator may still be won.
 		if (!operator_refuted_noted && !cand.operator_fm
+			&& next_clause >= later_clauses.size()
+			&& std::none_of(candidates.begin()
+				+ static_cast<std::ptrdiff_t>(ci), candidates.end(),
+				[](const candidate& c) { return c.operator_fm; })
 			&& std::any_of(candidates.begin(), candidates.begin()
 				+ static_cast<std::ptrdiff_t>(ci), [&](const candidate& c) {
 					return c.operator_fm && refuted.contains(c.fm); }))

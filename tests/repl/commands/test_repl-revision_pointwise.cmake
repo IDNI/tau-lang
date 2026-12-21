@@ -50,11 +50,19 @@ add_multiline_repl_test(revision_pointwise-data_game_keeps_phi_where_compatible
 # o2 = 1), step 3, i3 = 0: o2 = 1; step 4, i3 = 1: o2 = 0.
 # Before, a revision by a later clause gave the conjunction and the guard
 # "psi2 where o2 = 1 solves" (psi2 alone as a whole) and no operator: the
-# game played psi2 alone at every step, o2[3] = 0.
+# game played psi2 alone at every step, o2[3] = 0. When the game refuted the
+# operator by the first clause, the run also warned that the revision was
+# unrealizable while the operator by psi2 was still to be tried and won.
+# Which clause the revision reads first is the order of the paths of the
+# normalized update, which this test does not fix: with psi2 read first,
+# the code before played its operator as well (it built one for the first
+# clause), and the test passes there too. A test that fails before in
+# either order needs both clauses to have every candidate refuted when read
+# first; none is derived here.
 add_multiline_repl_test(revision_pointwise-data_game_operator_by_a_later_clause
 	"Execution step: 3\n.*o2\\[3\\] *:= (\\{ )?1( \\})?\n.*Execution step: 4\n.*o2\\[4\\] *:= (\\{ )?0( \\})?\n"
 	STDIN "run 5 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1) && G(o4[t]:bv[1] = i3[t]:bv[1])\\nalways o5[t]:bv[1] = i3[t-1]:bv[1]\\n1\\nF\\n0\\nalways (i3[t]:bv[1] = 0 && o6[t]:bv[1] = 1) || always ((i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0) && o7[t]:bv[1] = 1)\\n0\\nF\\n0\\nF\\n1\\nq\\nq\\nq\\n"
-	FAIL_REGEX "o2\\[3\\] *:= (\\{ )?0|Error|Assertion|Aborted"
+	FAIL_REGEX "o2\\[3\\] *:= (\\{ )?0|a weaker candidate is tried|Error|Assertion|Aborted"
 	REQUIRES bv)
 
 # rD2:an update that shares no output with the running part keeps that
