@@ -264,6 +264,10 @@ inline const option_set tau_core_option_set{ {
 		"how sat decides a safety formula: by the Tau fixpoints, the "
 		"game deciding what they leave open, or by the game alone: "
 		"fixpoints or game" },
+	{ "ltl-fixpoint-route", "ltl", bool{ ltl_fixpoint_route_param },
+		"decide and run a temporal formula by the game of its direct "
+		"fixpoint reduction where it has one, without ltlsynt "
+		"(on by default)" },
 	// gc
 	{ "gc-min-size", "gc", std::size_t{ 256 },
 		"tree-node count floor before gc may trigger" },
@@ -424,6 +428,8 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-safety-route", ltl_safety_route_param,
 		word_set_codec{ "ltl-safety-route", { "fixpoints", "game" },
 			"fixpoints" },
+		hook));
+	TAU_TRY_VOID(repo.bind("ltl-fixpoint-route", ltl_fixpoint_route_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("gc-min-size", interp::gc_min_size, hook));
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,

@@ -257,7 +257,8 @@ add_repl_test(ltl_decisions-per_literal_guard_realizable
 # skipped the checks of the consistency walk, the input tautology is decided
 add_repl_test(ltl_decisions-consistency_option_has_no_effect
 	"set max-consistency-subsets 1. realizable F ((i1[t] = i2[t]) || (i2[t] != i3[t]) || (i1[t] != i3[t]))"
-	": T" REQUIRES ltlsynt)
+	": T" REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # a binary temporal or negated operand of U is wrapped, so the print
 # re-parses as the same tree; entered without a command, since a
@@ -388,7 +389,7 @@ add_multiline_repl_test(ltl_decisions-fixed_step_split_run
 	"i1\\[1\\] : bv\\[1\\] := 1.*Execution step: 3\n+(i1\\[3\\] : bv\\[1\\] := 1\n+)?(o1\\[3\\] := 1|o1\\[3\\] := 0\n+o2\\[3\\] := 1)\n"
 	FAIL_REGEX "No solution found|UNKNOWN|Error"
 	STDIN "run 4 steps G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1)).\\n1\\n1\\n1\\n1\\nq\\n"
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 REQUIRES ltlsynt)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_MAX_NODES=1 REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_three_bits_default
 	"realizable (o1[t]:bv[3] = i1[1]:bv[3]) S (o2[t]:bv[3] = {1})"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)

@@ -94,6 +94,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_simplification_param));
 	mix(std::hash<std::string>{}(ltl_propositions_param));
 	mix(std::hash<std::string>{}(ltl_safety_route_param));
+	mix(ltl_fixpoint_route_param ? 1 : 0);
 	mix(ltl_minimize_strategy_param ? 1 : 0);
 	mix(ltl_verify_strategy_param ? 1 : 0);
 	mix(ltl_strategy_max_states());
@@ -398,11 +399,10 @@ struct data_game_strategy;
 /**
  * @brief Whether a run or a program of @p fm plays the game of the direct
  * fixpoint route (fixpoint_route.h), and so takes @p fm as written, before
- * normalization changes its shape: @p fm is of a shape of the route, with a
- * `sometimes` in it (an invariant runs on the safety pipeline), none of its
- * statements read at the steps that repeat reads a fixed position, each of its
- * streams is an input or an output, and no output of ltlsynt is asked for
- * (ltlsynt_outputs_asked).
+ * normalization changes its shape: the route has a game for @p fm, and an
+ * operator of @p fm needs one (realizability_has_game_operators; an
+ * invariant runs on the safety pipeline). Parts that a run plays each for
+ * itself (ltl_parts_first) need a game each.
  * @tparam node Tree node type.
  * @param fm The formula, its definitions applied.
  * @return `true` iff the game of the route plays @p fm.
@@ -412,13 +412,14 @@ bool fixpoint_route_plays(tref fm);
 
 /**
  * @brief The realizability of @p fm by the direct fixpoint route
- * (fixpoint_route.h), or `not_taken` when the route does not answer: @p fm
- * is of no shape of the route, or asked from a later step than 0, one of its
- * statements read at the steps that repeat reads a fixed position, one of its
- * streams is neither an input nor an output, the data game fails or leaves
- * the game undecided, or an output of ltlsynt is asked for
+ * (fixpoint_route.h), or `not_taken` when the route does not answer: the
+ * reduction refuses @p fm, @p fm is asked from a later step than 0, one of
+ * its streams is neither an input nor an output, the data game fails or
+ * leaves the game undecided, or an output of ltlsynt is asked for
  * (ltlsynt_outputs_asked). The LTL(ABA) pipeline then decides; the report of
- * a game that failed is kept as a rejected candidate.
+ * a game that failed is kept as a rejected candidate. Where the pipeline
+ * decides the parts of @p fm first (ltl_parts_first), each part has a game of
+ * its own, and the route answers only when it has one for every part.
  * @tparam node Tree node type.
  * @param fm The formula, as written.
  * @param start_time The step the formula is asked from.
@@ -597,6 +598,25 @@ tref root_past_over_future_at_always_start(tref fm);
  */
 template <NodeType node>
 trefs ltl_output_groups(tref fm);
+
+/**
+ * @brief The parts of ltl_output_groups as a run plays them, each by a
+ * strategy of its own: a part without a game operator or without an output
+ * joins the first of the others.
+ * @tparam node Tree node type.
+ * @param fm Formula to split.
+ * @return The parts, or none when fewer than two are played.
+ */
+template <NodeType node>
+trefs ltl_played_parts(tref fm);
+
+/**
+ * @brief Whether the parts of @p fm that share no output go before the whole
+ * formula: with ltl-compositional, or when it reads more than
+ * ltl_split_verdict_above stream positions (streams at steps).
+ */
+template <NodeType node>
+bool ltl_parts_first(tref fm);
 
 // Strategy-automaton solution returned by `solve_ltl_aba` and (via
 // `ltl_to_safety_formula_full`) cached on the interpreter for runtime

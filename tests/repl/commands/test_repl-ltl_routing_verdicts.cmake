@@ -157,7 +157,7 @@ add_multiline_repl_test(ltl_routing-qlt_semantic_revision_of_mixed_lookbacks
 # with no strategy: the self-check does not run, and the verdict stands with
 # a warning that says so, not as Tau contradicting itself (ebf48f83b). One
 # that reads an input gets the error of the default path.
-set(_qlt_stub_env "TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home")
+set(_qlt_stub_env "TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home")
 set(_qlt_stub_fail "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped")
 set(_qlt_stub_sat_fail "%[0-9]+: F|contradicts itself|UNKNOWN|synthesis backend failed|Aborted|core dumped")
 set(_qlt_stub_sat_unchecked "the self-check did not run, so the verdict is not checked: [^\n]*reads no input[^\n]*\n.*%1: T")

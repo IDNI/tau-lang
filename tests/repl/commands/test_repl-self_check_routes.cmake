@@ -23,6 +23,9 @@
 
 include(add_repl_test)
 
+# These cases are about the LTL pipeline.
+tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off)
+
 set(_self_check_routes_goals "G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)")
 set(_self_check_routes_fail "%1: T\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: F|ssert|Segmentation|Aborted")
 

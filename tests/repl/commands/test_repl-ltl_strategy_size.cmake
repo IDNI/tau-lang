@@ -4,6 +4,9 @@
 
 include(add_repl_test)
 
+# These cases are about the LTL pipeline.
+tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off)
+
 set(_o "o1[t]:bv[1]")
 
 # A strategy of two states alternates o1 and o2 independently: the

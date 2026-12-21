@@ -1068,7 +1068,11 @@ TEST_SUITE("Strategy execution: a strategy too large to encode") {
 		size_t nodes = data_game_test_max_nodes;
 		size_t depth = ltl_executable_max_depth;
 		bool no_formulas = data_game_test_no_formulas;
+		bool direct = ltl_fixpoint_route_param;
+		// the direct fixpoint route encodes no strategy
+		encoding_bounds() { ltl_fixpoint_route_param = false; }
 		~encoding_bounds() {
+			ltl_fixpoint_route_param = direct;
 			data_game_test_max_nodes = nodes;
 			ltl_executable_max_depth = depth;
 			data_game_test_no_formulas = no_formulas;

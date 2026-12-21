@@ -5300,9 +5300,9 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// An input read before step 0 is the text of a Tau constant, whose
 	// past the system chooses, on every route below.
 	fm = inputs_before_start_as_outputs<node>(fm);
-	// GR(1) and the conjunctions of always, sometimes and always sometimes
-	// statements, as written: their game is built from the formula and
-	// played by the data game, without ltlsynt (fixpoint_route.h).
+	// As written: the direct fixpoint route builds the game from the
+	// formula, and the data game plays it, without ltlsynt
+	// (fixpoint_route.h).
 	if (!clause_aw_warm_up) {
 		TAU_TRY(fixpoint_verdict fv,
 			fixpoint_route_realizable<node>(fm, start_time));

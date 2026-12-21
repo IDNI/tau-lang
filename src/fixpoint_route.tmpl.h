@@ -1,8 +1,9 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <map>
-#include <tuple>
+#include <utility>
 
+#include "fixpoint_reduction.h"
 #include "fixpoint_route.h"
 
 #undef LOG_CHANNEL_NAME
@@ -12,33 +13,6 @@ namespace idni::tau_lang {
 
 namespace fixpoint_route_detail {
 
-using kind = fixpoint_part_kind;
-using role = fixpoint_part_role;
-
-template <NodeType node>
-tref peel(tref n) {
-	using tau = tree<node>;
-	while (tau::get(n).child_is(tau::wff_parenthesis))
-		n = tau::get(n)[0].first();
-	return n;
-}
-
-// The conjuncts of @p fm, in order, with their parentheses peeled.
-template <NodeType node>
-trefs conjuncts(tref fm) {
-	using tau = tree<node>;
-	trefs out;
-	for (trefs todo{ fm }; !todo.empty(); ) {
-		tref n = peel<node>(todo.back());
-		todo.pop_back();
-		if (const auto& t = tau::get(n); t.child_is(tau::wff_and)) {
-			todo.push_back(t[0].second());
-			todo.push_back(t[0].first());
-		} else out.push_back(n);
-	}
-	return out;
-}
-
 template <NodeType node>
 bool has_temporal_operator(tref n) {
 	using tau = tree<node>;
@@ -47,143 +21,6 @@ bool has_temporal_operator(tref n) {
 			|| tau::get(x).is(tau::wff_once)
 			|| tau::get(x).is(tau::wff_historically);
 	}) != nullptr;
-}
-
-// A formula over fixed positions: no temporal operator, no time constraint
-// and no stream read at a relative step.
-template <NodeType node>
-bool is_fixed_conjunct(tref n) {
-	using tau = tree<node>;
-	if (has_temporal_operator<node>(n)
-		|| tau::get(n).find_top(is<node, tau::constraint>)) return false;
-	for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>))
-		if (!is_io_initial<node>(v)) return false;
-	return true;
-}
-
-// The formula over fixed positions @p n says, else nullptr: such a formula, or
-// one start_reads_at_zero writes with an `always` over its disjuncts.
-template <NodeType node>
-tref fixed_formula_of(tref n) {
-	using tau = tree<node>;
-	n = peel<node>(n);
-	if (is_fixed_conjunct<node>(n)) return n;
-	const auto& t = tau::get(n);
-	if (t.child_is(tau::wff_always))
-		return fixed_formula_of<node>(t[0].first());
-	const bool is_or = t.child_is(tau::wff_or);
-	if (!is_or && !t.child_is(tau::wff_and)) return nullptr;
-	tref a = fixed_formula_of<node>(t[0].first());
-	tref b = a ? fixed_formula_of<node>(t[0].second()) : nullptr;
-	if (!b) return nullptr;
-	return is_or ? tau::build_wff_or(a, b) : tau::build_wff_and(a, b);
-}
-
-// The body of `@p outer B` when @p n is one (`@p outer @p inner B` with
-// @p inner given) and B has no temporal operator, else nullptr.
-template <NodeType node>
-tref body_of(tref n, typename node::type outer,
-	std::optional<typename node::type> inner = std::nullopt)
-{
-	using tau = tree<node>;
-	n = peel<node>(n);
-	if (!tau::get(n).child_is(outer)) return nullptr;
-	tref b = tau::get(n)[0].first();
-	if (inner) return body_of<node>(b, *inner);
-	return has_temporal_operator<node>(b) ? nullptr : b;
-}
-
-// Appends the parts of the conjunct @p n with role @p r to @p out; false
-// when it is no statement of the route. A body over fixed positions only
-// says the same at every step, so its statement is a fixed conjunct.
-// `always (B && C)` is `(always B) && (always C)`, and
-// flatten_always_conjuncts merges the always statements of a conjunction, the
-// always sometimes ones too, so each conjunct of an always body is read alone.
-template <NodeType node>
-bool read_parts(tref n, role r, std::vector<fixpoint_part<node>>& out) {
-	using tau = tree<node>;
-	n = peel<node>(n);
-	auto add = [&](kind k, tref body, tref first = nullptr) {
-		if (!first && is_fixed_conjunct<node>(body)) k = kind::fixed;
-		out.push_back({ k, r, body, n, first });
-		return true;
-	};
-	if (tref f = fixed_formula_of<node>(n); f) return add(kind::fixed, f);
-	if (tref b = body_of<node>(n, tau::wff_sometimes); b)
-		return add(kind::sometimes, b);
-	if (tau::get(n).child_is(tau::wff_always)) {
-		tref rest = nullptr;
-		for (tref c : conjuncts<node>(tau::get(n)[0].first()))
-			if (is_fixed_conjunct<node>(c)) add(kind::fixed, c);
-			else if (tref b = body_of<node>(c, tau::wff_sometimes); b)
-				add(kind::recurring, b);
-			else if (has_temporal_operator<node>(c)) return false;
-			else rest = rest ? tau::build_wff_and(rest, c) : c;
-		return !rest || add(kind::always, rest);
-	}
-	// `sometimes B` of a formula that reads back, as start_reads_at_zero
-	// writes it: its instances at the first steps, which read fixed positions,
-	// or B later, under a time constraint
-	if (tau::get(n).child_is(tau::wff_or)) {
-		tref early = fixed_formula_of<node>(tau::get(n)[0].first());
-		tref later = body_of<node>(tau::get(n)[0].second(),
-			tau::wff_sometimes);
-		if (early && later
-			&& tau::get(conjuncts<node>(later).front())
-				.child_is(tau::constraint))
-			return add(kind::sometimes, later, early);
-	}
-	return false;
-}
-
-// Appends the assumptions whose negations the disjunction @p n holds, as
-// start_reads_at_zero writes the antecedent of an implication that reads
-// back: `sometimes B` for `always !B`, `sometimes always B` for `always
-// sometimes !B`, a formula over fixed positions for its negation. False when
-// a disjunct is none of these.
-template <NodeType node>
-bool read_negated_assumptions(tref n, std::vector<fixpoint_part<node>>& out) {
-	using tau = tree<node>;
-	n = peel<node>(n);
-	const tref fixed = fixed_formula_of<node>(n);
-	if (!fixed && tau::get(n).child_is(tau::wff_or))
-		return read_negated_assumptions<node>(tau::get(n)[0].first(), out)
-			&& read_negated_assumptions<node>(
-				tau::get(n)[0].second(), out);
-	auto add = [&](kind k, tref body) {
-		if (is_fixed_conjunct<node>(body)) k = kind::fixed;
-		out.push_back({ k, role::assumption, tau::build_wff_neg(body), n,
-			nullptr });
-		return true;
-	};
-	if (fixed) return add(kind::fixed, fixed);
-	if (tref b = body_of<node>(n, tau::wff_sometimes); b)
-		return add(kind::always, b);
-	if (tref b = body_of<node>(n, tau::wff_sometimes, tau::wff_always); b)
-		return add(kind::recurring, b);
-	return false;
-}
-
-// The antecedent and the consequent of the implication @p n, each a wff, the
-// antecedent negated when `negated` says so; nullopt when @p n is none. The
-// construction hooks write `a -> b` as `!a || b`, and as `n || b` when a is
-// `!n`, as `x != 0` is; start_reads_at_zero writes one that reads back as `n ||
-// b`, n the negation normal form of `!a`.
-struct implication_sides { tref antecedent, consequent; bool negated; };
-template <NodeType node>
-std::optional<implication_sides> implication_of(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (t.child_is(tau::wff_imply))
-		return implication_sides{ t[0].first(), t[0].second(), false };
-	if (!t.child_is(tau::wff_or)) return std::nullopt;
-	tref a = peel<node>(t[0].first());
-	if (tau::get(a).child_is(tau::wff_neg))
-		return implication_sides{ tau::get(a)[0].first(),
-			t[0].second(), false };
-	if (!fixed_formula_of<node>(a) && body_max_lookback<node>(n) == 0)
-		return std::nullopt;
-	return implication_sides{ a, t[0].second(), true };
 }
 
 // The last fixed step @p f reads, -1 when it reads none.
@@ -249,28 +86,182 @@ tref read_from(tref f, int_t t, int_t s) {
 	return m.empty() ? f : rewriter::replace<node>(f, m);
 }
 
-// The predicates of one step of the game: the conjunction of the hard,
-// assumed and guaranteed obligations read there, and per sometimes goal the
-// disjunction of its instances read there. At the steps that repeat, also
-// the bodies of the recurring goals.
+// The letters of the reduction (fixpoint_reduction.h): formulas without
+// temporal operator, by number.
 template <NodeType node>
-struct step_predicates {
-	tref hard, assumed, guaranteed;
-	trefs sometimes;
-	trefs recurring_assumed, recurring_guaranteed;
+class letters {
+	using tau = tree<node>;
+	int_vector<tref> of_{ tau::_F(), tau::_T() };
+	subtree_map<node, int> ids_;
+	std::map<int, int> neg_;
+	std::map<std::pair<int, int>, int> conj_, disj_;
+
+	int memo(std::map<std::pair<int, int>, int>& m, int a, int b,
+		tref (*build)(tref, tref))
+	{
+		if (a > b) std::swap(a, b);
+		auto [it, fresh] = m.try_emplace({ a, b }, 0);
+		if (fresh) it->second = number(build(of_[a], of_[b]));
+		return it->second;
+	}
+public:
+	int number(tref f) {
+		if (tau::get(f).equals_F()) return 0;
+		if (tau::get(f).equals_T()) return 1;
+		auto [it, fresh] = ids_.emplace(f, static_cast<int>(of_.size()));
+		if (fresh) of_.push_back(f);
+		return it->second;
+	}
+	tref formula(int l) const { return of_[l]; }
+
+	int neg(int a) {
+		if (a <= 1) return 1 - a;
+		if (auto it = neg_.find(a); it != neg_.end()) return it->second;
+		const int n = number(tau::build_wff_neg(of_[a]));
+		neg_.emplace(a, n), neg_.emplace(n, a);
+		return n;
+	}
+	int conj(int a, int b) {
+		if (a == 0 || b == 0) return 0;
+		return a == 1 || a == b ? b : b == 1 ? a : memo(conj_, a, b,
+			[](tref x, tref y) { return tau::build_wff_and(x, y); });
+	}
+	int disj(int a, int b) {
+		if (a == 1 || b == 1) return 1;
+		return a == 0 || a == b ? b : b == 0 ? a : memo(disj_, a, b,
+			[](tref x, tref y) { return tau::build_wff_or(x, y); });
+	}
+	int first_steps(int l) const {
+		return static_cast<int>(std::max({
+			last_constraint_numeral<node>(of_[l]) + 1,
+			last_fixed_step<node>(of_[l]) + 1,
+			body_max_lookback<node>(of_[l]) }));
+	}
+	int last_fixed(int l, int t) const {
+		return static_cast<int>(
+			last_fixed_step<node>(constraints_at<node>(of_[l], t)));
+	}
+	int instance(int l, int t, int at) {
+		return number(read_from<node>(constraints_at<node>(of_[l], t), t,
+			at));
+	}
+	int fixed_step(int l) const {
+		return static_cast<int>(
+			std::max<int_t>(last_fixed_step<node>(of_[l]), 0));
+	}
+	int fixed_instance(int l) {
+		const int at = fixed_step(l);
+		return number(read_from<node>(of_[l], at, at));
+	}
+	void tick() const { check_limits(); }
 };
 
-// The control of a vertex of the game: the step (n, the first step that
-// repeats, for every later one), the mode (0 no guarantee broken, 1 a
-// guarantee broken, 2 an assumption broken), the recurring goal pursued,
-// the recurring assumption awaited and the sometimes goals met.
-struct control {
-	int_t step = 0;
-	int mode = 0;
-	size_t goal = 0, assumed = 0;
-	std::vector<bool> met;
-	auto key() const { return std::tie(step, mode, goal, assumed, met); }
-	bool operator<(const control& o) const { return key() < o.key(); }
+// The formula of the reduction a wff says; -1 where a temporal operator
+// stands under anything but the connectives and the temporal operators.
+template <NodeType node>
+class lowering {
+	using tau = tree<node>;
+	letters<node>& l_;
+	fixpoint_reduction<letters<node>>& f_;
+	subtree_map<node, int> done_;
+
+	int lower_new(tref n) {
+		const bool temporal = has_temporal_operator<node>(n);
+		if (!temporal) {
+			// a formula over fixed positions says the same at every step
+			bool fixed = false, moving = tau::get(n)
+				.find_top(is<node, tau::constraint>) != nullptr;
+			for (tref v : tau::get(n).select_top(
+					is_child<node, tau::io_var>))
+				(is_io_initial<node>(v) ? fixed : moving) = true;
+			if (!moving) return f_.fixed(l_.number(n));
+			if (!fixed) return f_.letter(l_.number(n));
+		}
+		const auto& t = tau::get(n)[0];
+		std::vector<int> x;
+		auto operands = [&]() {
+			for (tref c : t.get_children()) {
+				x.push_back((*this)(c));
+				if (x.back() < 0) return false;
+			}
+			return true;
+		};
+		switch (t.value.nt) {
+		case tau::wff_parenthesis: case tau::wff_neg: case tau::wff_and:
+		case tau::wff_or: case tau::wff_imply: case tau::wff_rimply:
+		case tau::wff_equiv: case tau::wff_xor: case tau::wff_conditional:
+		case tau::wff_always: case tau::wff_sometimes: case tau::wff_until:
+		case tau::wff_release: case tau::wff_weak_until: case tau::wff_once:
+		case tau::wff_historically: case tau::wff_since:
+		case tau::wff_trigger:
+			if (!operands()) return -1;
+			break;
+		default: return temporal ? -1 : f_.letter(l_.number(n));
+		}
+		auto same = [&](int a, int b) {
+			return f_.disj(f_.conj(a, b), f_.conj(f_.neg(a), f_.neg(b)));
+		};
+		switch (t.value.nt) {
+		case tau::wff_neg: return f_.neg(x[0]);
+		case tau::wff_and: case tau::wff_or: {
+			const bool all = t.is(tau::wff_and);
+			int out = x[0];
+			for (size_t i = 1; i < x.size(); ++i)
+				out = all ? f_.conj(out, x[i]) : f_.disj(out, x[i]);
+			return out;
+		}
+		case tau::wff_imply: return f_.disj(f_.neg(x[0]), x[1]);
+		case tau::wff_rimply: return f_.disj(x[0], f_.neg(x[1]));
+		case tau::wff_equiv: return same(x[0], x[1]);
+		case tau::wff_xor: return same(x[0], f_.neg(x[1]));
+		case tau::wff_conditional: return f_.disj(f_.conj(x[0], x[1]),
+			f_.conj(f_.neg(x[0]), x[2]));
+		case tau::wff_always: return f_.always(x[0]);
+		case tau::wff_sometimes: return f_.sometimes(x[0]);
+		case tau::wff_until: return f_.until(x[0], x[1]);
+		case tau::wff_release: return f_.release(x[0], x[1]);
+		case tau::wff_weak_until: return f_.weak_until(x[0], x[1]);
+		case tau::wff_once: return f_.since(f_.letter(1), x[0]);
+		case tau::wff_historically: return f_.trigger(f_.letter(0), x[0]);
+		case tau::wff_since: return f_.since(x[0], x[1]);
+		case tau::wff_trigger: return f_.trigger(x[0], x[1]);
+		default: return x[0];
+		}
+	}
+public:
+	using clause_expr = fixpoint_reduction<letters<node>>::clause_expr;
+	lowering(letters<node>& l, fixpoint_reduction<letters<node>>& f)
+		: l_(l), f_(f) {}
+
+	int operator()(tref n) {
+		if (auto it = done_.find(n); it != done_.end()) return it->second;
+		const int x = lower_new(n);
+		done_.emplace(n, x);
+		return x;
+	}
+
+	// The clauses of @p n, each asked at its own start, as the LTL
+	// pipeline reads them (clause_start_of).
+	std::optional<clause_expr> clauses(tref n) {
+		using kind = clause_expr::kind;
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_parenthesis))
+			return clauses(t[0].first());
+		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			clause_expr out{ t.child_is(tau::wff_and) ? kind::all
+				: kind::any };
+			for (tref c : t[0].get_children()) {
+				auto x = clauses(c);
+				if (!x) return std::nullopt;
+				out.of.push_back(std::move(*x));
+			}
+			return out;
+		}
+		const int x = (*this)(n);
+		if (x < 0) return std::nullopt;
+		return clause_expr{ kind::clause, f_.clause(x,
+			static_cast<int>(skeleton_clause_start<node>(n))) };
+	}
 };
 
 template <NodeType node>
@@ -279,345 +270,120 @@ struct game {
 	std::vector<std::pair<tref, std::string>> atoms;
 };
 
-// The game of @p s, or nullopt when the route does not take it.
+// The game of the reduction on the arena of the data game.
 template <NodeType node>
-std::optional<game<node>> build_game(const fixpoint_shape<node>& s) {
+game<node> game_on_formulas(const reduced_arena& a, const letters<node>& l) {
 	using tau = tree<node>;
-	using arena_t = data_arena<node>;
-	using chooser = typename arena_t::chooser;
-	const auto& parts = s.parts;
-	for (const auto& p : parts) for (tref f : { p.body, p.first })
-		if (f) for (tref v : tau::get(f).select_top(
-				is_child<node, tau::io_var>))
-			if (io_var_direction<node>(tau::trim(v)) == 0)
-				return std::nullopt;
-	// the start of each statement: the deepest lookback of its clause
-	std::vector<int_t> start(parts.size(), 0);
-	// n: the first step from which every step reads the same predicates
-	int_t n = 0;
-	for (size_t i = 0; i < parts.size(); ++i) {
-		const auto& p = parts[i];
-		if (p.kind != kind::fixed)
-			start[i] = skeleton_clause_start<node>(p.clause);
-		n = std::max({ n, start[i], last_constraint_numeral<node>(p.body)
-			+ 1, last_fixed_step<node>(p.body) + 1 });
-		if (p.first) n = std::max(n, last_fixed_step<node>(p.first) + 1);
-	}
-	// the sometimes goals, assumed and guaranteed, in the order of parts
-	std::vector<size_t> sometimes_of(parts.size(), 0);
-	size_t goals_f = 0;
-	for (size_t i = 0; i < parts.size(); ++i)
-		if (parts[i].kind == kind::sometimes) sometimes_of[i] = goals_f++;
-	std::vector<step_predicates<node>> steps(static_cast<size_t>(n) + 1);
-	for (auto& sp : steps) {
-		sp.hard = sp.assumed = sp.guaranteed = tau::_T();
-		sp.sometimes.assign(goals_f, tau::_F());
-	}
-	auto obligation = [&](role r, size_t at) -> tref& {
-		auto& sp = steps[at];
-		return r == role::hard ? sp.hard
-			: r == role::assumption ? sp.assumed : sp.guaranteed;
-	};
-	// The instance of part i at step t, read at the step its last read
-	// knows; false when the instance at a repeating step reads a fixed
-	// position, which no repeating vertex can name.
-	auto place = [&](size_t i, int_t t) {
-		const auto& p = parts[i];
-		tref inst = constraints_at<node>(p.body, t);
-		const int_t fixed = last_fixed_step<node>(inst);
-		if (t >= n && fixed >= 0) return false;
-		const int_t at = std::max(t, fixed);
-		inst = read_from<node>(inst, t, at);
-		const size_t k = static_cast<size_t>(std::min(at, n));
-		switch (p.kind) {
-		case kind::always: case kind::fixed: {
-			tref& o = obligation(p.role, k);
-			o = tau::build_wff_and(o, inst);
-			break;
-		}
-		case kind::sometimes: {
-			tref& d = steps[k].sometimes[sometimes_of[i]];
-			d = tau::build_wff_or(d, inst);
-			break;
-		}
-		case kind::recurring:
-			(p.role == role::assumption ? steps[k].recurring_assumed
-				: steps[k].recurring_guaranteed).push_back(inst);
-			break;
-		}
-		return true;
-	};
-	// @p f, over fixed positions, read at the last of them, and that step
-	auto fixed_formula = [](tref f) {
-		const int_t at = std::max<int_t>(last_fixed_step<node>(f), 0);
-		return std::make_pair(static_cast<size_t>(at),
-			read_from<node>(f, at, at));
-	};
-	for (size_t i = 0; i < parts.size(); ++i) {
-		const auto& p = parts[i];
-		if (p.kind == kind::fixed) {
-			const auto [at, f] = fixed_formula(p.body);
-			tref& o = obligation(p.role, at);
-			o = tau::build_wff_and(o, f);
-			continue;
-		}
-		if (p.first) {
-			const auto [at, f] = fixed_formula(p.first);
-			tref& d = steps[at].sometimes[sometimes_of[i]];
-			d = tau::build_wff_or(d, f);
-		}
-		if (p.kind != kind::recurring)
-			for (int_t t = start[i]; t < n; ++t) {
-				check_limits();
-				if (!place(i, t)) return std::nullopt;
-			}
-		if (!place(i, n)) return std::nullopt;
-	}
-	// The recurring goals and assumptions: a body read at the repeating
-	// steps, or the sometimes goal met (a latch of the control).
-	struct goal { tref body; size_t met; };
-	std::vector<goal> gs, as;
-	for (tref g : steps.back().recurring_guaranteed) gs.push_back({ g, 0 });
-	for (tref a : steps.back().recurring_assumed) as.push_back({ a, 0 });
-	for (size_t i = 0; i < parts.size(); ++i)
-		if (parts[i].kind == kind::sometimes)
-			(parts[i].role == role::assumption ? as : gs)
-				.push_back({ nullptr, sometimes_of[i] });
-	const size_t m = gs.size(), k = as.size();
-	LOG_DEBUG << "Fixpoint route game: " << n << " first steps, "
-		<< m << " recurring goals, " << k << " recurring assumptions, "
-		<< goals_f << " sometimes goals";
-
+	using chooser = typename data_arena<node>::chooser;
 	game<node> out;
-	auto& a = out.arena;
 	// the atoms: every predicate a label reads, each once
-	subtree_map<node, size_t> atom_index;
-	auto atom = [&](tref f) {
-		const auto& t = tau::get(f);
-		if (t.equals_T() || t.equals_F()) return;
-		// spelled as the labels are
-		f = shift_io_vars<node>(f, 0);
-		if (atom_index.contains(f)) return;
-		atom_index.emplace(f, out.atoms.size());
-		out.atoms.emplace_back(f, "p" + std::to_string(out.atoms.size()));
-	};
-	for (const auto& sp : steps) {
-		atom(sp.hard), atom(sp.assumed), atom(sp.guaranteed);
-		for (tref f : sp.sometimes) atom(f);
-		for (tref f : sp.recurring_assumed) atom(f);
-		for (tref f : sp.recurring_guaranteed) atom(f);
-	}
-	// vertices 0 and 1 are the sinks the system and the environment win
-	const size_t sys_sink = 0, env_sink = 1;
-	a.v.resize(2);
-	a.v[sys_sink] = { 0, 1, chooser::none, { { tau::_T(), sys_sink, false } } };
-	a.v[env_sink] = { 0, 0, chooser::none, { { tau::_T(), env_sink, false } } };
-	// max parity, odd for the system: a wrap of the recurring goals 3, of
-	// the recurring assumptions 2, else 1 with assumptions to wait for and
-	// 2 without, where every play must wrap the goals; an assumption broken
-	// 1, a guarantee broken 2 with a wrap of the assumptions or without
-	// assumptions, else 1
-	auto priority = [&](int mode, bool gwrap, bool awrap) {
-		if (mode == 2) return 1;
-		if (mode == 0 && gwrap) return 3;
-		if (awrap || k == 0) return 2;
-		return 1;
-	};
-	std::map<control, size_t> sys_of;
-	std::map<std::pair<control, int>, size_t> env_of;
-	std::vector<control> todo;
-	auto sys_vertex = [&](const control& c) {
-		if (auto it = sys_of.find(c); it != sys_of.end()) return it->second;
-		const size_t id = a.v.size();
-		a.v.push_back({ 1, 0, chooser::outputs, {} });
-		sys_of.emplace(c, id);
-		todo.push_back(c);
-		return id;
-	};
-	auto env_vertex = [&](const control& c, int prio) {
-		auto key = std::make_pair(c, prio);
-		if (auto it = env_of.find(key); it != env_of.end())
-			return it->second;
-		const size_t id = a.v.size();
-		a.v.push_back({ 0, prio, chooser::inputs, {} });
-		env_of.emplace(key, id);
-		const size_t to = sys_vertex(c);
-		a.v[id].edges.push_back({ tau::_T(), to, false });
-		return id;
-	};
-	control init;
-	init.met.assign(goals_f, false);
-	a.init = env_vertex(init, priority(0, false, false));
-	auto conj = [](const trefs& fs) {
-		tref x = tau::_T();
-		for (tref f : fs) x = tau::build_wff_and(x, f);
-		return x;
-	};
-	while (!todo.empty()) {
-		check_limits();
-		const control c = todo.back();
-		todo.pop_back();
-		const size_t id = sys_of.at(c);
-		const auto& sp = steps[static_cast<size_t>(c.step)];
-		const bool repeating = c.step == n;
-		control next = c;
-		next.step = repeating ? n : c.step + 1;
-		std::vector<typename arena_t::edge> edges;
-		auto edge = [&](tref label, const control& to, int prio) {
-			if (tau::get(label).equals_F()) return;
-			edges.push_back({ shift_io_vars<node>(label, 0),
-				env_vertex(to, prio), true });
-		};
-		if (c.mode == 2) {
-			control w = next;
-			w.goal = w.assumed = 0;
-			w.met.assign(goals_f, false);
-			edge(sp.hard, w, priority(2, false, false));
-		} else {
-			// an assumption broken: the system keeps the hard part
+	subtree_set<node> seen;
+	auto atoms_in = [&](tref label) {
+		for (trefs todo{ label }; !todo.empty(); ) {
+			tref f = todo.back();
+			todo.pop_back();
+			const auto& t = tau::get(f);
+			if (t.equals_T() || t.equals_F() || !seen.insert(f).second)
+				continue;
+			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)
+				|| t.child_is(tau::wff_neg)
+				|| t.child_is(tau::wff_parenthesis))
 			{
-				control w = next;
-				w.mode = 2, w.goal = w.assumed = 0;
-				w.met.assign(goals_f, false);
-				edge(tau::build_wff_and(sp.hard,
-					tau::build_wff_neg(sp.assumed)), w,
-					priority(2, false, false));
-			}
-			// the sometimes goals the step can meet: each subset of the
-			// unmet ones whose instances it reads
-			std::vector<size_t> open;
-			for (size_t q = 0; q < goals_f; ++q)
-				if (!c.met[q] && !tau::get(sp.sometimes[q]).equals_F())
-					open.push_back(q);
-			for (size_t mask = 0; mask < (size_t{ 1 } << open.size());
-				++mask)
-			{
-				trefs label{ sp.hard, sp.assumed };
-				std::vector<bool> met = c.met;
-				for (size_t b = 0; b < open.size(); ++b) {
-					const bool yes = (mask >> b) & 1;
-					tref f = sp.sometimes[open[b]];
-					label.push_back(yes ? f : tau::build_wff_neg(f));
-					if (yes) met[open[b]] = true;
-				}
-				// the guarantees kept, or broken (mode 1)
-				for (int mode : { 0, 1 }) {
-					if (c.mode == 1 && mode == 0) continue;
-					trefs l = label;
-					if (c.mode == 0) l.push_back(mode == 0 ? sp.guaranteed
-						: tau::build_wff_neg(sp.guaranteed));
-					// The goal and the assumption of the repeating steps:
-					// a body read there (both values, as two edges), a
-					// sometimes goal met, or none.
-					struct option { tref label; bool holds; };
-					auto options = [&](const std::vector<goal>& list,
-						size_t j, bool used)
-					{
-						std::vector<option> o;
-						if (!repeating || !used || list.empty())
-							return std::vector<option>{
-								{ tau::_T(), list.empty() && repeating } };
-						const auto& g = list[j];
-						if (!g.body) return std::vector<option>{
-							{ tau::_T(), (bool) met[g.met] } };
-						o.push_back({ g.body, true });
-						o.push_back({ tau::build_wff_neg(g.body), false });
-						return o;
-					};
-					for (const auto& og : options(gs, c.goal, mode == 0))
-					for (const auto& oa : options(as, c.assumed, k > 0)) {
-						control to = next;
-						to.mode = mode, to.met = met;
-						bool gwrap = false, awrap = false;
-						if (repeating && mode == 0 && og.holds) {
-							gwrap = m == 0 || c.goal + 1 == m;
-							to.goal = m == 0 ? 0 : (c.goal + 1) % m;
-						}
-						if (repeating && k > 0 && oa.holds) {
-							awrap = c.assumed + 1 == k;
-							to.assumed = (c.assumed + 1) % k;
-						}
-						trefs ll = l;
-						ll.push_back(og.label);
-						ll.push_back(oa.label);
-						edge(conj(ll), to, priority(mode, gwrap, awrap));
-					}
-				}
-			}
+				for (tref c : t[0].get_children()) todo.push_back(c);
+			} else out.atoms.emplace_back(f,
+				"p" + std::to_string(out.atoms.size()));
 		}
-		// a valuation no edge admits ends the play: the system loses
-		tref covered = tau::_F();
-		for (const auto& e : edges)
-			covered = tau::build_wff_or(covered, e.label);
-		edges.push_back({ tau::build_wff_neg(covered), env_sink, true });
-		a.v[id].edges = std::move(edges);
+	};
+	std::map<int, tref> labels;
+	for (const auto& x : a.v) {
+		const size_t id = out.arena.v.size();
+		const bool sink = id == reduced_arena::system_wins
+			|| id == reduced_arena::environment_wins;
+		auto& y = out.arena.v.emplace_back(typename data_arena<node>::vertex{
+			x.system ? 1 : 0, x.priority, sink ? chooser::none
+				: x.system ? chooser::outputs : chooser::inputs, {} });
+		for (const auto& e : x.edges) {
+			auto [it, fresh] = labels.try_emplace(e.label, nullptr);
+			if (fresh) {
+				it->second = shift_io_vars<node>(l.formula(e.label), 0);
+				atoms_in(it->second);
+			}
+			y.edges.push_back({ it->second, e.dst, x.system });
+		}
 	}
-	LOG_DEBUG << "Fixpoint route game: " << a.v.size() << " vertices, "
-		<< out.atoms.size() << " atoms";
+	out.arena.init = a.init;
 	return out;
 }
 
-} // namespace fixpoint_route_detail
-
-/** @internal @copydoc fixpoint_route_shape @endinternal */
+// Why no game of the data game reads the streams of @p fm as the route
+// gives them, nullptr when one does.
 template <NodeType node>
-std::optional<fixpoint_shape<node>> fixpoint_route_shape(tref fm) {
+const char* unplayable(tref fm) {
 	using tau = tree<node>;
-	using namespace fixpoint_route_detail;
-	if (!fm || !tau::get(fm).is(tau::wff) || ltl_finite_routing()
-		|| has_program_set_stream<node>(fm)
-		// a call hides what its definition reads
-		|| tau::get(fm).find_top(is<node, tau::ref>))
-		return std::nullopt;
+	if (has_program_set_stream<node>(fm)) return "a program-set stream";
+	// a call hides what its definition reads
+	if (tau::get(fm).find_top(is<node, tau::ref>)) return "a call";
 	// nobody plays a free variable that is no stream
 	for (tref v : tau::get(fm).get_free_vars())
 		if (!tau::get(v).child_is(tau::io_var)
-			&& !tau::get(v).child_is(tau::uconst_name)) return std::nullopt;
-	fixpoint_shape<node> s;
-	// Adds the parts of each conjunct of @p f with role @p r; false when one
-	// is not of the route.
-	auto add = [&s](tref f, role r) {
-		for (tref c : conjuncts<node>(f))
-			if (!read_parts<node>(c, r, s.parts)) return false;
-		return true;
-	};
-	const trefs top = conjuncts<node>(fm);
-	for (tref c : top) {
-		if (read_parts<node>(c, role::guarantee, s.parts)) continue;
-		const auto sides = implication_of<node>(c);
-		// a conjunct beside the implication is left to the LTL pipeline
-		if (!sides || top.size() > 1) return std::nullopt;
-		s.implication = true;
-		if (!(sides->negated
-			? read_negated_assumptions<node>(sides->antecedent, s.parts)
-			: add(sides->antecedent, role::assumption))) return std::nullopt;
-		// the LTL pipeline reads the antecedent as one clause, with one
-		// start, and each conjunct of the consequent as its own
-		if (!sides->negated)
-			for (auto& p : s.parts) p.clause = sides->antecedent;
-		// so is a sometimes statement among the assumptions
-		if (s.count(kind::sometimes, role::assumption)) return std::nullopt;
-		if (!add(sides->consequent, role::guarantee)) return std::nullopt;
+			&& !tau::get(v).child_is(tau::uconst_name))
+				return "a free variable";
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (io_var_direction<node>(tau::trim(v)) == 0)
+			return "a stream that is neither an input nor an output";
+		if (!is_io_initial<node>(v) && get_io_var_shift<node>(v) < 0)
+			return "a step read ahead";
 	}
-	return s;
+	return nullptr;
 }
-
-namespace fixpoint_route_detail {
 
 // The game of @p fm as asked from @p start_time, when the route takes it. An
 // output of ltlsynt asked for beside the verdict needs its call.
 template <NodeType node>
-std::optional<game<node>> game_of(tref fm, int_t start_time) {
-	if (start_time != 0 || ltlsynt_outputs_asked()) return std::nullopt;
-	auto shape = fixpoint_route_shape<node>(fm);
-	if (!shape) return std::nullopt;
-	auto g = build_game<node>(*shape);
-	if (!g) {
-		LOG_DEBUG << "Fixpoint route: a statement read at the repeating "
-			"steps reads a fixed position, or a stream is neither an "
-			"input nor an output; the LTL pipeline decides";
+result<std::optional<game<node>>> game_of(tref fm, int_t start_time) {
+	using tau = tree<node>;
+	result<std::optional<game<node>>> r;
+	auto left = [&](const char* why) {
+		LOG_DEBUG << "Fixpoint route: the LTL pipeline decides: " << why;
+		return std::move(r).with_value(std::nullopt);
+	};
+	if (!ltl_fixpoint_route_param || start_time != 0
+		|| !fm || !tau::get(fm).is(tau::wff)
+		|| ltl_finite_routing() || ltlsynt_outputs_asked())
+			return r.with_value(std::nullopt);
+	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
+	// read as ltl_decided_formula reads it
+	const bool future = tau::get(fm)
+		.find_top(is_future_temporal_quantifier<node>) != nullptr;
+	if (!future && has_past_operators<node>(fm)
+		&& !ltl_compositional_part) fm = always_of_bare_conjuncts<node>(fm);
+	else if (!has_temporal_operator<node>(fm))
+		for (tref v : tau::get(fm).select_top(
+				is_child<node, tau::io_var>))
+			if (!is_io_initial<node>(v))
+				return left("no temporal operator says when it holds");
+	if (ltl_past_over_future_rewrite)
+		fm = rewrite_past_over_future<node>(fm, !ltl_played_from_later_step);
+	// The second round reads the fixed steps compared with a moving one
+	// through held copies.
+	for (bool held : { false, true }) {
+		if (const char* why = unplayable<node>(fm)) return left(why);
+		letters<node> l;
+		fixpoint_reduction<letters<node>> f(l);
+		const auto clauses = lowering<node>(l, f).clauses(fm);
+		if (!clauses) return left("a temporal operator under a quantifier");
+		if (const auto a = f.game(*clauses)) {
+			auto g = game_on_formulas<node>(*a, l);
+			LOG_DEBUG << "Fixpoint route game: " << f.steps()
+				<< " first steps, " << f.flags() << " flags, "
+				<< g.arena.v.size() << " vertices, " << g.atoms.size()
+				<< " atoms";
+			return r.with_value(std::move(g));
+		}
+		if (held || !f.refused_for_mixed_letter()) return left(f.refused());
+		TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	}
-	return g;
+	return r.with_value(std::nullopt);
 }
 
 // Plays the game of @p fm. With @p strategy, a verdict of realizable comes
@@ -628,7 +394,14 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine)
 {
 	result<fixpoint_verdict> r;
-	const auto g = game_of<node>(fm, start_time);
+	auto made = game_of<node>(fm, start_time);
+	if (!made.has_value()) {
+		append_rejected_candidate(r, "the game of the direct fixpoint "
+			"route could not be built", tree<node>::get(fm).to_str(),
+			std::move(made).report());
+		return r.with_value(fixpoint_verdict::not_taken);
+	}
+	const auto g = r.merge_take(std::move(made)).value();
 	if (!g) return r.with_value(fixpoint_verdict::not_taken);
 	auto _s = r.open("fixpoint_route");
 	ltl_verdict_scope verdict_scope;
@@ -668,6 +441,27 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	return r.with_value(fixpoint_verdict::not_taken);
 }
 
+// The parts of @p fm that play a game each, one after the other, where the
+// LTL pipeline takes them before the whole formula: one game over all of them
+// grows exponentially with the parts. @p fm alone otherwise.
+template <NodeType node>
+trefs games_of(tref fm) {
+	if (fm && !ltl_compositional_part && ltl_parts_first<node>(fm))
+		if (trefs parts = ltl_played_parts<node>(fm); !parts.empty())
+			return parts;
+	return { fm };
+}
+
+// Whether each of @p games has a game of the route.
+template <NodeType node>
+bool every_game_made(const trefs& games, int_t start_time) {
+	return std::ranges::all_of(games, [&](tref part) {
+		// a failure is reported by the decision, which asks again
+		const auto g = game_of<node>(part, start_time);
+		return g.has_value() && g.value().has_value();
+	});
+}
+
 inline const char* verdict_text(fixpoint_verdict v) {
 	return v == fixpoint_verdict::realizable ? "T"
 		: v == fixpoint_verdict::unrealizable ? "F" : "not taken";
@@ -678,10 +472,12 @@ inline const char* verdict_text(fixpoint_verdict v) {
 /** @internal @copydoc fixpoint_route_plays @endinternal */
 template <NodeType node>
 bool fixpoint_route_plays(tref fm) {
-	return realizability_has_game_operators<node>(fm)
-		&& fixpoint_route_detail::game_of<node>(
-			inputs_before_start_as_outputs<node>(
-				flatten_always_conjuncts<node>(fm)), 0).has_value();
+	if (!realizability_has_game_operators<node>(fm)) return false;
+	namespace fr = fixpoint_route_detail;
+	const trefs games = fr::games_of<node>(inputs_before_start_as_outputs<node>(
+		flatten_always_conjuncts<node>(fm)));
+	const ltl_part_scope parts(games.size() > 1);
+	return fr::every_game_made<node>(games, 0);
 }
 
 /** @internal @copydoc fixpoint_route_realizable @endinternal */
@@ -691,8 +487,24 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 {
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_realizable/fm: " << LOG_FM(fm);
-	TAU_TRY(const fixpoint_verdict v, fixpoint_route_detail::play<node>(fm,
-		start_time, nullptr, false));
+	namespace fr = fixpoint_route_detail;
+	const trefs games = fr::games_of<node>(fm);
+	const ltl_part_scope parts(games.size() > 1);
+	fixpoint_verdict v = fixpoint_verdict::realizable;
+	if (games.size() > 1) {
+		LOG_DEBUG << "Fixpoint route: " << games.size()
+			<< " parts sharing no output, each a game of its own";
+		// no game is played when the pipeline decides one of the parts
+		if (!fr::every_game_made<node>(games, start_time))
+			v = fixpoint_verdict::not_taken;
+	}
+	// the conjunction is realizable exactly when every part is
+	for (tref part : games) {
+		if (v != fixpoint_verdict::realizable) break;
+		TAU_TRY(v, fr::play<node>(part, start_time, nullptr, false));
+	}
+	if (games.size() > 1 && v != fixpoint_verdict::not_taken)
+		r.report().count("ltl_compositional_parts", games.size());
 	LOG_TRACE << "fixpoint_route_realizable/result: "
 		<< fixpoint_route_detail::verdict_text(v);
 	return r.with_value(v);

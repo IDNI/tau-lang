@@ -444,6 +444,12 @@ inline std::string ltl_propositions_param = "hybrid";
 /// and a formula without streams. Read through @ref ltl_safety_by_game.
 inline std::string ltl_safety_route_param = "fixpoints";
 
+/// `ltl-fixpoint-route`: play the game that the direct fixpoint reduction
+/// gives for a temporal formula (fixpoint_route.h) before ltlsynt is asked
+/// for one. Off, every formula goes through the LTL pipeline, so the two can
+/// be compared; both decide realizability.
+inline bool ltl_fixpoint_route_param = true;
+
 /// `phi-delta-crosscheck`: no effect. The closed form of Φ_Δ it compared
 /// against the solver is gone (the solver always decided); the option stays
 /// settable so that a script naming it still parses.
@@ -934,10 +940,22 @@ inline thread_local bool ltl_played_from_later_step = false;
 inline thread_local bool ltl_revision_planned = false;
 
 /**
- * @brief Set while one part of a compositional decision is decided, so the
- * part is not split again.
+ * @brief Set while one part of a compositional decision is decided or
+ * played, so the part is not split again and its clauses keep the scope they
+ * have in the whole formula.
  */
 inline thread_local bool ltl_compositional_part = false;
+
+/// Sets ltl_compositional_part while it lives, when @p part holds.
+struct ltl_part_scope {
+	const bool saved = ltl_compositional_part;
+	explicit ltl_part_scope(bool part = true) {
+		if (part) ltl_compositional_part = true;
+	}
+	~ltl_part_scope() { ltl_compositional_part = saved; }
+	ltl_part_scope(const ltl_part_scope&) = delete;
+	ltl_part_scope& operator=(const ltl_part_scope&) = delete;
+};
 
 /// A formula reading more than this many stream positions has its verdict
 /// decided part by part first where it splits, also without

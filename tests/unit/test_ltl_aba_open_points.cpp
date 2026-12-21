@@ -35,6 +35,11 @@ using namespace idni::tau_lang;
 #include <sys/stat.h>
 #include <unistd.h>
 
+// These cases are about the LTL pipeline. The environment can run them on the
+// direct fixpoint route instead.
+[[maybe_unused]] static const int pipeline_by_default =
+	setenv("TAU_LTL_FIXPOINT_ROUTE", "off", 0);
+
 namespace {
 
 // The memos of the satisfiability checks exist only with TAU_CACHE, which

@@ -893,16 +893,6 @@ struct ltl_decided_formula {
 	}
 };
 
-// How many stream positions @p fm reads: streams at steps.
-template <NodeType node>
-static size_t stream_positions(tref fm) {
-	using tau = tree<node>;
-	std::set<std::string> seen;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-		seen.insert(tau::get(v).to_str());
-	return seen.size();
-}
-
 // The conjunction of @p parts, which share no output, decided part by part:
 // each strategy reads the same inputs and writes its own outputs, so the
 // conjunction is realizable exactly when every part is. Undecided when a part
@@ -912,10 +902,7 @@ static result<bool> decide_ltl_aba_parts(const trefs& parts,
 	int_t start_time, bool output)
 {
 	result<bool> r;
-	struct part_scope {
-		~part_scope() { ltl_compositional_part = false; }
-	} restore;
-	ltl_compositional_part = true;
+	const ltl_part_scope part_scope;
 	LOG_DEBUG << "Conjunction split into " << parts.size()
 		<< " parts sharing no output, decided one by one: "
 		<< LOG_VAL(parts);
@@ -924,6 +911,14 @@ static result<bool> decide_ltl_aba_parts(const trefs& parts,
 	std::vector<report> undecided;
 	bool unrealizable = false;
 	for (tref part : parts) {
+		// a part may have a direct fixpoint reduction where the whole has none
+		TAU_TRY(const fixpoint_verdict fv,
+			fixpoint_route_realizable<node>(part, start_time));
+		if (fv != fixpoint_verdict::not_taken) {
+			unrealizable = fv == fixpoint_verdict::unrealizable;
+			if (unrealizable) break;
+			continue;
+		}
 		auto v = is_ltl_aba_realizable<node>(part, start_time, output);
 		if (!v.has_value()) {
 			undecided.push_back(std::move(v).report());
@@ -995,8 +990,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		&& realizability_has_game_operators<node>(fm))
 		if (trefs parts = ltl_output_groups<node>(fm); !parts.empty())
 	{
-		const bool parts_first = ltl_compositional_param
-			|| stream_positions<node>(fm) > ltl_split_verdict_above;
+		const bool parts_first = ltl_parts_first<node>(fm);
 		auto decide = [&](bool by_parts) -> result<bool> {
 			if (!by_parts)
 				return decide_ltl_aba_realizable<node>(fm, start_time,

@@ -182,7 +182,7 @@ add_repl_test(ltl_normalization-k_ary_walk_forbids_a_triple
 add_repl_test(ltl_normalization-k_ary_walk_option_has_no_effect
 	"set max-consistency-subsets 3. realizable ${_k_ary_walk_goals}"
 	": T" FAIL_REGEX "walk capped|UNKNOWN"
-	NO_TRACE REQUIRES ltlsynt ENV "TAU_LTL_PROPOSITIONS=atoms")
+	NO_TRACE REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off "TAU_LTL_PROPOSITIONS=atoms")
 # A subset that holds a forbid already in the skeleton is never checked: the
 # 20 exclusive comparisons of o5, whose pairs are forbidden, spend no check,
 # and o1 = o2, o2 = {1} and o1 = {2} spend one; the skeleton still forbids the
@@ -208,7 +208,8 @@ foreach(_cap IN ITEMS 0 1 1048575 1048576)
 		"set max-consistency-subsets ${_cap}. realizable ${_input_partition}"
 		": T"
 		FAIL_REGEX "exceed the consistency subset cap|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
-		NO_TRACE REQUIRES ltlsynt)
+		NO_TRACE REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 endforeach()
 
 # An atom kept false at every step forbids only atoms of its own type: the
@@ -253,7 +254,8 @@ if(NOT WIN32)
 	add_raw_repl_test(aiger-machine_unverified_follows_run
 		"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
-		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
+		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 endif()
 
 # Nested G and F stay as written: in DNF these fairness pairs needed more

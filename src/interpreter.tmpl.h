@@ -3301,27 +3301,9 @@ post_normalization:
 		auto part_providers = [&]() {
 			std::vector<std::shared_ptr<data_game_step_provider<node>>>
 				providers;
-			trefs parts = ltl_output_groups<node>(spec);
-			if (parts.empty()) return providers;
-			// The data game plays a part with a game operator and an
-			// output; any other part joins such a part.
-			auto writes = [](tref part) {
-				return std::ranges::any_of(tau::get(part).select_top(
-					is_child<node, tau::io_var>), [](tref v) {
-						return !tau::get(v).is_input_variable(); });
-			};
-			trefs games, safety;
-			for (tref part : parts)
-				(realizability_has_game_operators<node>(part)
-					&& writes(part) ? games : safety).push_back(part);
-			if (!games.empty() && !safety.empty()) {
-				use_hooks_guard<node> hooks_off(false);
-				for (tref part : safety)
-					games.front() = tau::build_wff_and(games.front(),
-						part);
-			}
-			if (games.size() < 2) return providers;
-			for (tref part : games) {
+			const trefs parts = ltl_played_parts<node>(spec);
+			const ltl_part_scope part_scope;
+			for (tref part : parts) {
 				std::shared_ptr<data_game_strategy<node>> part_strategy;
 				bool part_unrealizable = false;
 				auto got = ltl_to_safety_formula_full<node>(part,
@@ -3358,8 +3340,7 @@ post_normalization:
 		// first, and the parts play when it gives no strategy (below):
 		// the route of the verdict (decide_ltl_aba_realizable), so the
 		// self-check of a verdict runs this same program.
-		const bool parts_first = ltl_compositional_param
-			|| stream_positions<node>(spec) > ltl_split_verdict_above;
+		const bool parts_first = ltl_parts_first<node>(spec);
 		const bool may_split = !witness_ltl_route && !counter_route
 			&& !disjunction_route;
 		if (parts_first && may_split) {

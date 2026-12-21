@@ -12,6 +12,9 @@
 include(add_repl_test)
 include(tau_repl_pack)
 
+# These cases are about the LTL pipeline.
+tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off)
+
 # A node table of one node (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the
 # tests) leaves the data game over codes undecided. o1 would have to repeat
 # every six steps and flip every two; the data game over formulas decides
