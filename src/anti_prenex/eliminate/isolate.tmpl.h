@@ -602,12 +602,23 @@ inline bool fits_word(const modular_word& u, const modular_word& m,
 	return p && !(*p + e < *p);
 }
 
+/// `a·b`, `SIZE_MAX` where it would overflow.
+inline size_t saturating_product(size_t a, size_t b) {
+	return a && b > SIZE_MAX / a ? SIZE_MAX : a * b;
+}
+
 /// §7 THE ARCS of one variable, read once for WINDOW FM, ANCHORED ENDS
-/// and ARCS: each arc `b·x ⊟ s ≤ d` as its start, length and `b`, the
-/// guards, and for THE PAIR TEST each arc's widest literal and the variables
-/// of its literals but the variable.
+/// and TEST POINTS: each arc `b·x ⊟ s ≤ d` as its start, length and `b`,
+/// its literals, the guards, the holders that are no arc holder, and for
+/// THE PAIR TEST each arc's widest literal and the variables of its literals
+/// but the variable.
 struct arc_reading {
 	std::vector<std::pair<arith_form, arith_form>> arc;
+	/// Each arc's literals: the one its start is read from, then a merged
+	/// pair's other one, `SIZE_MAX` for an arc of one literal.
+	std::vector<std::array<size_t, 2>> literals;
+	/// The holders that are no arc holder, in content order.
+	std::vector<size_t> others;
 	/// A merged pair of non-constant length: its arc and the arcs of its two
 	/// ends alone, in content order. ANCHORED ENDS alone reads them.
 	struct split_pair {
@@ -623,8 +634,8 @@ struct arc_reading {
 	std::vector<trefs> vars;
 	/// An arc read from a disequation.
 	bool diseq = false;
-	/// An arc with `b ≠ 1`: ARCS declines it, and WINDOW FM when it is the
-	/// only arc.
+	/// An arc with `b ≠ 1`: TEST POINTS declines it, and WINDOW FM when it is
+	/// the only arc.
 	bool non_unit = false;
 
 	/// THE PAIR TEST of the arcs @p a and @p b.
@@ -1110,8 +1121,9 @@ private:
 	void convert(size_t i, size_t below);
 	/// CONVERT's disequation for @p o in the conjunct @p k.
 	tref converted(size_t k, const occurrence& o);
-	/// The final pass: THE MONOTONE MOVE, WINDOW FM, ANCHORED ENDS, ARCS,
-	/// ENUMERATE or TEST POINTS on each LAST candidate.
+	/// The final pass: THE MONOTONE MOVE, WINDOW FM, ANCHORED ENDS, then
+	/// ENUMERATE or TEST POINTS, the one of fewer cases, on each LAST
+	/// candidate.
 	void last_moves();
 	/// The end @p u of a bound after strictness: `u ⊞ 1` for a strict lower,
 	/// `u ⊟ 1` for a strict upper.
@@ -1121,17 +1133,16 @@ private:
 	std::pair<arith_form, arith_form> arc_of(const modular_word& a,
 		const arith_form& t, const arith_form& lo,
 		const arith_form& hi) const;
-	/// THE ARCS of the variable @p i, its guards built; nothing when an
-	/// occurrence is no arc.
-	std::optional<arc_reading> read_arcs(size_t i);
+	/// THE ARCS of the variable @p i, its guards built; with @p mixed the
+	/// holders that are no arc holder go to `others`, else nothing comes back
+	/// at the first one.
+	std::optional<arc_reading> read_arcs(size_t i, bool mixed);
 	/// WINDOW FM on the variable @p i, its arcs @p r; false, nothing
-	/// touched, when it declines.
+	/// touched, when it declines or a holder is no arc holder.
 	bool pair_atoms(size_t i, const arc_reading& r);
 	/// ANCHORED ENDS on the variable @p i, its arcs @p r with their split
 	/// pairs; false as for `pair_atoms`.
 	bool anchored_ends(size_t i, const arc_reading& r);
-	/// ARCS on the last variable @p i, its arcs @p r; false as for `pair_atoms`.
-	bool arcs(size_t i, const arc_reading& r);
 	/// `[0, 2ⁿ − 1]`, the range that decides nothing.
 	static_range full() const { return { modular_word(width), top }; }
 	/// The HULL of the arms of @p m, `[min(lo s, lo t), max(hi s, hi t)]`.
@@ -1182,8 +1193,9 @@ private:
 	/// stand: nothing without a constant upper bound or past `enum_max`
 	/// values.
 	std::optional<enum_values> enumerable(size_t i);
-	/// ENUMERATE on the last variable @p i; false as for `arcs`.
-	bool enumerate(size_t i);
+	/// ENUMERATE on the last variable @p i over its @p values; false,
+	/// nothing touched, when a binder unit holds it.
+	bool enumerate(size_t i, const enum_values& values);
 	/// The disjunction over @p values of the instances `x ← v` of the
 	/// holders of the last variable @p i that read it, each SIMPLIFIED: one
 	/// that folds to `T` makes it `T`, one that folds to `F` drops.
@@ -1197,8 +1209,21 @@ private:
 	template <typename Atom>
 	bool forms_of(const arith_form& f, tref x, std::vector<arith_form>& out,
 		const Atom& atom) const;
-	/// TEST POINTS on the last variable @p i; false as for `arcs`.
-	bool test_points(size_t i);
+	/// TEST POINTS' reading of a variable: its candidates, each arc's own
+	/// start among them, per candidate and arc the arc atom of a merged pair
+	/// that writes it, nullptr where the arc writes its instances, and the
+	/// CASES, the product over the candidates of their atoms.
+	struct points_reading {
+		trefs candidates;
+		std::vector<size_t> own;
+		std::vector<trefs> atoms;
+		size_t cases = 1;
+	};
+	/// TEST POINTS' reading of the last variable @p i, its arcs @p r; nothing
+	/// when the move declines, every width tested.
+	std::optional<points_reading> read_points(size_t i, const arc_reading& r);
+	/// TEST POINTS on the last variable @p i as @p p reads it over @p r.
+	void test_points(size_t i, const arc_reading& r, const points_reading& p);
 	/// The last variable @p i leaves the block for the conjuncts @p out:
 	/// each holder whose form cancels it takes `x ← 0`, the others drop.
 	void replace_holders(size_t i, const trefs& out);
@@ -3060,8 +3085,8 @@ void part_isolation<node>::isolate_variable(size_t i) {
 	// and CONVERT's BOUNDARY disequations can give; then WINDOW FM and
 	// ANCHORED ENDS. Their own conditions stand in for RE_CHECK.
 	if (unsat || monotone_move(i) || !window_fm_atoms_max) return;
-	if (const std::optional<arc_reading> r = read_arcs(i); r && !pair_atoms(i, *r))
-		anchored_ends(i, *r);
+	if (const std::optional<arc_reading> r = read_arcs(i, false);
+		r && !pair_atoms(i, *r)) anchored_ends(i, *r);
 }
 
 template <NodeType node>
@@ -3104,7 +3129,9 @@ std::pair<arith_form, arith_form> part_isolation<node>::arc_of(
 }
 
 template <NodeType node>
-std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
+std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i,
+	bool mixed)
+{
 	using tau = tree<node>;
 	using kind = occurrence_kind;
 	const tref x = xs[i];
@@ -3142,7 +3169,8 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 		size_t other = SIZE_MAX;
 	};
 	std::vector<input> in;
-	std::vector<size_t> others;
+	std::vector<size_t> diseqs;
+	arc_reading r;
 	// Each group's first arc, which a pair merges into.
 	std::vector<std::optional<size_t>> merged(ve.groups.size());
 	for (size_t h = 0; h < hs.size(); ++h) {
@@ -3161,32 +3189,11 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 			}
 		} else if (os.size() == 1 && os[0].kind == kind::ring_linear
 			&& e.r.negated() && e.r.coefficient(os[0]).valuation() == 0)
-				others.push_back(k);
+				diseqs.push_back(k);
+		else if (mixed) r.others.push_back(k);
 		else return std::nullopt;
 	}
-	for (size_t k : others) in.push_back({ std::nullopt, std::nullopt, k });
-	auto conjuncts = [&hs](const input& h) {
-		if (h.other != SIZE_MAX) return std::vector<size_t>{ h.other };
-		std::vector<size_t> r;
-		for (const std::optional<size_t>& a : { h.lower, h.upper })
-			if (a) r.push_back(hs[*a].first);
-		return r;
-	};
-	arc_reading r;
-	// The pair test's sets, read off the cached sets.
-	r.vars.resize(in.size());
-	r.wide.assign(in.size(), 0);
-	for (size_t a = 0; a < in.size(); ++a) {
-		for (size_t k : conjuncts(in[a])) {
-			const trefs& fv = get_free_vars<node>(cs[k].c);
-			r.wide[a] = std::max(r.wide[a], fv.size());
-			for (tref v : fv)
-				if (!tau::subtree_equals(v, x)) r.vars[a].push_back(v);
-		}
-		std::ranges::sort(r.vars[a], subtree_less<node>{});
-		r.vars[a].erase(std::unique(r.vars[a].begin(), r.vars[a].end(),
-			tau::subtree_equals), r.vars[a].end());
-	}
+	for (size_t k : diseqs) in.push_back({ std::nullopt, std::nullopt, k });
 	const arith_form zero{ modular_word(width) }, full{ top };
 	auto plus = [](arith_form f, const modular_word& c) {
 		f.constant = f.constant + c;
@@ -3210,6 +3217,7 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 	};
 	r.arc.reserve(in.size());
 	r.coefficient.reserve(in.size());
+	r.literals.reserve(in.size());
 	for (const input& h : in) {
 		if (h.other == SIZE_MAX) {
 			const form_end& n = *hs[h.lower ? *h.lower : *h.upper].second;
@@ -3221,6 +3229,12 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 			const modular_word& a = e.r.coefficient(n.at);
 			const arith_form t = scaled(e.r.rest(n.at), one);
 			modular_word b = std::min(a, -a);
+			// The start is the lower end's on `x ⊞ t`, the upper end's on
+			// `t ⊟ x`.
+			std::optional<size_t> first = h.lower, second = h.upper;
+			if (!first || (second && a != b)) std::swap(first, second);
+			r.literals.push_back({ hs[*first].first,
+				second ? hs[*second].first : SIZE_MAX });
 			r.arc.push_back(arc_of(a, t, lo, hi));
 			r.non_unit = r.non_unit || b != one;
 			r.coefficient.push_back(std::move(b));
@@ -3236,16 +3250,32 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 		const read_conjunct<node>& e = cs[h.other];
 		const occurrence& o = e.r.of(x)[0];
 		r.diseq = true;
+		r.literals.push_back({ h.other, SIZE_MAX });
 		r.arc.emplace_back(plus(scaled(e.r.rest(o),
 			-e.r.coefficient(o).inverse()), one), arith_form(top - one));
 		r.coefficient.push_back(one);
+	}
+	// The pair test's sets, read off the cached sets.
+	r.vars.resize(in.size());
+	r.wide.assign(in.size(), 0);
+	for (size_t a = 0; a < in.size(); ++a) {
+		for (size_t k : r.literals[a]) {
+			if (k == SIZE_MAX) continue;
+			const trefs& fv = get_free_vars<node>(cs[k].c);
+			r.wide[a] = std::max(r.wide[a], fv.size());
+			for (tref v : fv)
+				if (!tau::subtree_equals(v, x)) r.vars[a].push_back(v);
+		}
+		std::ranges::sort(r.vars[a], subtree_less<node>{});
+		r.vars[a].erase(std::unique(r.vars[a].begin(), r.vars[a].end(),
+			tau::subtree_equals), r.vars[a].end());
 	}
 	return r;
 }
 
 template <NodeType node>
 bool part_isolation<node>::pair_atoms(size_t i, const arc_reading& r) {
-	if (!window_fm_atoms_max || r.diseq) return false;
+	if (!window_fm_atoms_max || r.diseq || !r.others.empty()) return false;
 	const size_t k = r.arc.size();
 	// One unit arc makes no pair, so its length may be any term.
 	if (k == 1 && r.non_unit) return false;
@@ -3354,7 +3384,7 @@ bool part_isolation<node>::pair_atoms(size_t i, const arc_reading& r) {
 
 template <NodeType node>
 bool part_isolation<node>::anchored_ends(size_t i, const arc_reading& r) {
-	if (!window_fm_atoms_max || r.diseq) return false;
+	if (!window_fm_atoms_max || r.diseq || !r.others.empty()) return false;
 	using arc = std::pair<arith_form, arith_form>;
 	// Each arc and its `b`, a split pair as the arcs of its two ends.
 	std::vector<std::pair<const arc*, const modular_word*>> as;
@@ -3401,37 +3431,6 @@ bool part_isolation<node>::anchored_ends(size_t i, const arc_reading& r) {
 	for (size_t h : vs[i].holders)
 		if (cs[h].c && !cs[h].r.of(x).empty())
 			out.push_back(subst_var<node>(cs[h].c, x, t, regime::backed));
-	replace_holders(i, out);
-	return true;
-}
-
-template <NodeType node>
-bool part_isolation<node>::arcs(size_t i, const arc_reading& r) {
-	const size_t k = r.arc.size();
-	if (k > arc_max || r.non_unit) return false;
-	for (size_t a = 0; a < k; ++a)
-		for (size_t b = a + 1; b < k; ++b)
-			if (!r.admits<node>(a, b)) return false;
-	trefs out = r.guards;
-	// Some point lies in every arc iff the start of one lies in the others.
-	if (k > 1) {
-		trefs disjuncts, conj;
-		for (size_t a = 0; a < k; ++a) {
-			conj.clear();
-			for (size_t b = 0; b < k; ++b) {
-				if (b == a) continue;
-				const arith_signed_form parts[] = { { &r.arc[a].first,
-					false }, { &r.arc[b].first, true } };
-				conj.push_back(simplify_atom<node>(build_wff_neg<node>(
-					build_bf_lt<node>(
-						arith_form_term<node>(r.arc[b].second, type),
-						arith_form_term<node>(arith_form_sum<node>(parts),
-							type))), regime::backed));
-			}
-			disjuncts.push_back(simplified_and_join<node>(conj));
-		}
-		out.push_back(simplified_or_join<node>(disjuncts));
-	}
 	replace_holders(i, out);
 	return true;
 }
@@ -3728,7 +3727,7 @@ auto part_isolation<node>::enumerable(size_t i)
 }
 
 template <NodeType node>
-bool part_isolation<node>::enumerate(size_t i) {
+bool part_isolation<node>::enumerate(size_t i, const enum_values& values) {
 	const tref x = xs[i];
 	// Each instance would copy a unit holding `x`, nested or not.
 	auto unit_of_x = [x](tref m) {
@@ -3736,12 +3735,10 @@ bool part_isolation<node>::enumerate(size_t i) {
 	for (size_t k : vs[i].holders)
 		if (!is_literal<node>(cs[k].c) && holds_anywhere<node>(cs[k].c,
 			unit_of_x)) return false;
-	const std::optional<enum_values> values = enumerable(i);
-	if (!values) return false;
 	trefs at;
-	if (!values->empty) for (modular_word j = values->lo;; j = j + one) {
+	if (!values.empty) for (modular_word j = values.lo;; j = j + one) {
 		at.push_back(constant(j));
-		if (j == values->hi) break;
+		if (j == values.hi) break;
 	}
 	replace_holders(i, { instances(i, at) });
 	return true;
@@ -3816,24 +3813,26 @@ bool part_isolation<node>::forms_of(const arith_form& f, tref x,
 }
 
 template <NodeType node>
-bool part_isolation<node>::test_points(size_t i) {
+auto part_isolation<node>::read_points(size_t i, const arc_reading& r)
+	-> std::optional<points_reading>
+{
 	using tau = tree<node>;
-	if (!test_points_max) return false;
+	if (!test_points_max || r.non_unit) return std::nullopt;
 	// That equation is SOLVE's: a SOLVE its guard refused must not come
 	// back through the laxer pair test.
 	if (const var_facts& f = facts(i); f.equation && f.valuation == 0)
-		return false;
+		return std::nullopt;
 	const tref x = xs[i];
 	const arith_form zero{ modular_word(width) }, full{ top };
 	// The coefficient of `x` in a form, `0` when it holds none, and the
 	// form without it.
 	auto unit = [&](const arith_form& f) {
-		std::pair<modular_word, arith_form> r{ modular_word(width),
+		std::pair<modular_word, arith_form> u{ modular_word(width),
 			arith_form(f.constant) };
 		for (const arith_summand& s : f.terms)
-			if (s.m.size() == 1 && is_bare<node>(s.m[0], x)) r.first = s.c;
-			else r.second.terms.push_back(s);
-		return r;
+			if (s.m.size() == 1 && is_bare<node>(s.m[0], x)) u.first = s.c;
+			else u.second.terms.push_back(s);
+		return u;
 	};
 	// The start of `P < Q`, or of `¬(P < Q)`, as the arcs read the end it
 	// gives the form holding `x`, the left one when both do; nothing when
@@ -3866,29 +3865,38 @@ bool part_isolation<node>::test_points(size_t i) {
 		return arc_of(a, t, neg ? arith_form(one) : zero, neg ? full : zero)
 			.first;
 	};
-	// The distinct candidates, counted as they are collected, and the
-	// conjunct each was first read from.
-	subtree_unordered_set<node> seen;
-	trefs candidates;
+	// The distinct candidates, counted as they are collected, each with its
+	// form and the conjunct it was first read from.
+	points_reading p;
+	subtree_unordered_map<node, size_t> seen;
+	std::vector<arith_form> forms;
 	std::vector<size_t> source;
+	auto add = [&](const arith_form& s, size_t k) {
+		// The terminal, against which the hooks fold `min` and `max`.
+		const tref c = s.terms.empty() && s.constant.is_zero()
+			? tau::_0(type) : arith_form_term<node>(s, type);
+		const auto [at, fresh] = seen.try_emplace(c, p.candidates.size());
+		if (fresh) {
+			p.candidates.push_back(c);
+			forms.push_back(s);
+			source.push_back(k);
+		}
+		return at->second;
+	};
 	auto collect = [&](const std::optional<arith_form>& s, size_t k) {
 		if (opposite) return false;
-		if (!s) return true;
-		// The terminal, against which the hooks fold `min` and `max`.
-		const tref c = s->terms.empty() && s->constant.is_zero()
-			? tau::_0(type) : arith_form_term<node>(*s, type);
-		if (!seen.insert(c).second) return true;
-		candidates.push_back(c);
-		source.push_back(k);
-		return candidates.size() <= test_points_max;
+		if (s) add(*s, k);
+		return p.candidates.size() <= test_points_max;
 	};
-	collect(zero, SIZE_MAX);
+	p.own.reserve(r.arc.size());
+	for (size_t a = 0; a < r.arc.size(); ++a) {
+		p.own.push_back(add(r.arc[a].first, r.literals[a][0]));
+		if (p.candidates.size() > test_points_max) return std::nullopt;
+	}
 	std::array<std::vector<arith_form>, 2> sides;
-	for (size_t k : vs[i].holders) {
+	for (size_t k : r.others) {
 		const read_conjunct<node>& e = cs[k];
-		if (!e.r.is_order_atom() && !e.r.is_equation()) return false;
-		// A literal whose form cancels `x` takes `x ← 0`.
-		if (e.r.of(x).empty()) continue;
+		if (!e.r.is_order_atom() && !e.r.is_equation()) return std::nullopt;
 		auto breakpoints = [&](const std::vector<arith_form>& ps,
 			const std::vector<arith_form>& qs)
 		{
@@ -3901,25 +3909,88 @@ bool part_isolation<node>::test_points(size_t i) {
 		for (unsigned char s = 0; s < n; ++s) {
 			const arith_form& f = e.r.form(s);
 			if (!forms_of(scaled(form_rest{ &f, f.terms.size() }, one), x,
-				sides[s], breakpoints)) return false;
+				sides[s], breakpoints)) return std::nullopt;
 		}
 		const bool neg = e.r.negated();
 		if (n == 1) {
-			for (const arith_form& p : sides[0])
-				if (!collect(root(p, neg), k)) return false;
+			for (const arith_form& d : sides[0])
+				if (!collect(root(d, neg), k)) return std::nullopt;
 		} else for (const arith_form& P : sides[0])
 			for (const arith_form& Q : sides[1])
-				if (!collect(start(P, Q, neg), k)) return false;
+				if (!collect(start(P, Q, neg), k)) return std::nullopt;
 	}
-	// THE PAIR TEST of each instance; the first candidate, `0`, widens none.
-	for (size_t k : vs[i].holders) {
-		if (cs[k].r.of(x).empty()) continue;
-		for (size_t c = 1; c < candidates.size(); ++c)
-			if (!merge_admitted<node>(cs[k].c, cs[source[c]].c, x,
-				candidates[c])) return false;
+	// Without a candidate nothing shows that some value is common.
+	if (p.candidates.empty()) return std::nullopt;
+	// THE WIDTH RULE: every instance passes THE PAIR TEST against the literal
+	// its candidate was read from; a merged pair writes its arc atom where
+	// the atom passes against its two literals and that one.
+	auto term = [this](const arith_form& f) {
+		return arith_form_term<node>(f, type); };
+	auto width_of = [this](size_t k) {
+		return get_free_vars<node>(cs[k].c).size(); };
+	p.atoms.assign(p.candidates.size(), trefs(r.arc.size(), nullptr));
+	for (size_t c = 0; c < p.candidates.size(); ++c) {
+		const tref t = p.candidates[c];
+		auto instance = [&](size_t k) {
+			return merge_admitted<node>(cs[k].c, cs[source[c]].c, x, t); };
+		size_t atoms = r.others.size();
+		for (size_t a = 0; a < r.arc.size(); ++a) {
+			if (p.own[a] == c) continue;
+			const auto [k, m] = r.literals[a];
+			if (m == SIZE_MAX) {
+				if (!instance(k)) return std::nullopt;
+				++atoms;
+				continue;
+			}
+			const arith_signed_form parts[] = { { &forms[c], false },
+				{ &r.arc[a].first, true } };
+			const tref atom = simplify_atom<node>(build_wff_neg<node>(
+				build_bf_lt<node>(term(r.arc[a].second),
+					term(arith_form_sum<node>(parts)))), regime::backed);
+			if (width_admitted(std::max({ width_of(k), width_of(m),
+				width_of(source[c]) }), get_free_vars<node>(atom).size()))
+			{
+				p.atoms[c][a] = atom;
+				++atoms;
+			} else if (instance(k) && instance(m)) atoms += 2;
+			else return std::nullopt;
+		}
+		for (size_t k : r.others)
+			if (!instance(k)) return std::nullopt;
+		p.cases = saturating_product(p.cases, atoms);
 	}
-	replace_holders(i, { instances(i, candidates) });
-	return true;
+	return p;
+}
+
+template <NodeType node>
+void part_isolation<node>::test_points(size_t i, const arc_reading& r,
+	const points_reading& p)
+{
+	using tau = tree<node>;
+	const tref x = xs[i];
+	trefs disjuncts, conj;
+	for (size_t c = 0; c < p.candidates.size(); ++c) {
+		conj.clear();
+		auto instance = [&](size_t k) {
+			conj.push_back(subst_var<node>(cs[k].c, x, p.candidates[c],
+				regime::backed));
+		};
+		for (size_t a = 0; a < r.arc.size(); ++a) {
+			if (p.own[a] == c) continue;
+			if (p.atoms[c][a]) conj.push_back(p.atoms[c][a]);
+			else for (size_t k : r.literals[a]) if (k != SIZE_MAX) instance(k);
+		}
+		for (size_t k : r.others) instance(k);
+		const tref d = simplified_and_join<node>(conj);
+		if (tau::get(d).equals_T()) {
+			replace_holders(i, r.guards);
+			return;
+		}
+		if (!tau::get(d).equals_F()) disjuncts.push_back(d);
+	}
+	trefs out = r.guards;
+	out.push_back(simplified_or_join<node>(disjuncts));
+	replace_holders(i, out);
 }
 
 template <NodeType node>
@@ -3931,11 +4002,32 @@ void part_isolation<node>::last_moves() {
 		if (!std::ranges::all_of(vs[i].holders, [this](size_t k) {
 			return cs[k].r.vars().size() == 1; })) continue;
 		if (monotone_move(i)) continue;
-		if (window_fm_atoms_max || arc_max)
-			if (const std::optional<arc_reading> r = read_arcs(i);
-				r && (pair_atoms(i, *r) || anchored_ends(i, *r)
-					|| (arc_max && arcs(i, *r)))) continue;
-		if (!(enum_max && enumerate(i))) test_points(i);
+		std::optional<arc_reading> r;
+		if (window_fm_atoms_max || test_points_max) {
+			r = read_arcs(i, test_points_max != 0);
+			if (r && (pair_atoms(i, *r) || anchored_ends(i, *r))) continue;
+		}
+		std::optional<points_reading> p;
+		if (r) p = read_points(i, *r);
+		// The one of fewer cases under an enclosing `∀`, ENUMERATE on a tie:
+		// its `v` instances hold the `h` literals that hold another variable.
+		if (const std::optional<enum_values> v = enumerable(i)) {
+			size_t cases = 1;
+			if (p) {
+				const tref x = xs[i];
+				const auto h = static_cast<size_t>(std::ranges::count_if(
+					vs[i].holders, [&](size_t k) {
+						return cs[k].c && !cs[k].r.of(x).empty()
+							&& get_free_vars<node>(cs[k].c).size() > 1;
+					}));
+				if (!v->empty) for (modular_word j = v->lo;; j = j + one) {
+					cases = saturating_product(cases, h);
+					if (j == v->hi) break;
+				}
+			}
+			if ((!p || cases <= p->cases) && enumerate(i, *v)) continue;
+		}
+		if (p) test_points(i, *r, *p);
 	}
 }
 

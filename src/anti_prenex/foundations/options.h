@@ -2,16 +2,16 @@
 
 /**
  * @file options.h
- * @brief Anti-prenexing foundations: the eighteen knobs of the §1 ctx table
+ * @brief Anti-prenexing foundations: the seventeen knobs of the §1 ctx table
  * as process-wide defaults, plain `inline` globals in a dependency-free
  * header.
  *
  * `ctx::for_component` (ctx.h) copies the first six into a component's ctx
- * when the component is set up. The last twelve are read bare wherever they
+ * when the component is set up. The last eleven are read bare wherever they
  * are used. `propagate_growth`, which belongs to `SIMPLIFY`, `pin_width_max`,
  * which belongs to the pin sites, and `absorb_occ_max` and `guard_size_max`,
  * which belong to the result joins, run in every phase, with or without a
- * ctx; `expand_case_max`'s budget spans the components of a call; `arc_max`,
+ * ctx; `expand_case_max`'s budget spans the components of a call;
  * `window_fm_atoms_max`, `enum_max`, `lift_arms_max` and `test_points_max`
  * belong to the arithmetic isolation, which has no ctx;
  * `case_literal_bits_max` and `case_bits_max` belong to `EXPAND`'s case
@@ -89,12 +89,6 @@ inline size_t absorb_occ_max = 32;
 /// here. Precision, never soundness.
 inline size_t guard_size_max = 32;
 
-/// §1 `arc_max`: the most arcs the isolation's `ARCS` (§7) takes, after the
-/// pair merge; `0` switches it off. Its output is a disjunction, which an
-/// enclosing `∀` multiplies. Not a component knob: read bare, here.
-/// Precision, never soundness.
-inline size_t arc_max = 3;
-
 /// §1 `window_fm_atoms_max`: the most pair atoms the isolation's
 /// `WINDOW FM` (§7) leaves after its merge; `0` switches the whole family
 /// off, `ANCHORED ENDS` included.
@@ -115,8 +109,8 @@ inline size_t enum_max = 4;
 inline size_t lift_arms_max = 4;
 
 /// §1 `test_points_max`: the most distinct candidates the isolation's
-/// `TEST POINTS` (§7) takes, `0` among them, and the most forms its reading
-/// gives one term; `0` switches it off. Not a component knob: read bare,
+/// `TEST POINTS` (§7) takes, and the most forms its reading gives one term;
+/// `0` switches it off. Not a component knob: read bare,
 /// here. Precision, never soundness.
 inline size_t test_points_max = 4;
 

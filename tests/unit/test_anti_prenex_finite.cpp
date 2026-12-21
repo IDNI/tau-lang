@@ -2522,9 +2522,8 @@ TEST_CASE("S14: COUNT sets the literals of largest valuation aside") {
 
 TEST_CASE("S14: COUNT declines") {
 	// Each fixture fails RE_CHECK and holds no equation SOLVE takes, so COUNT
-	// is the only move left. ARCS would take these six: it is off, and WINDOW
-	// FM and TEST POINTS with it.
-	const knob_guard no_arcs(ap::arc_max, 0);
+	// is the only move left. TEST POINTS would take these six: it is off, and
+	// WINDOW FM with it.
 	const knob_guard no_window_fm(ap::window_fm_atoms_max, 0);
 	const knob_guard no_points(ap::test_points_max, 0);
 	for (const char* src : {
@@ -2562,7 +2561,7 @@ TEST_CASE("S14: COUNT declines") {
 	}
 }
 
-TEST_CASE("S14: COUNT and ARCS decline") {
+TEST_CASE("S14: COUNT and TEST POINTS decline") {
 	for (const char* src : {
 		// a scaled free bound: one value of 2·x ⊞ w pins none of the three
 		// low bits of x
@@ -2600,7 +2599,7 @@ TEST_CASE("S14: a scaled occurrence elsewhere") {
 
 } // TEST_SUITE
 
-// --- ARCS and ENUMERATE ----------------------------------------------------------
+// --- TEST POINTS over arcs, and ENUMERATE ----------------------------------------
 
 namespace {
 
@@ -2609,9 +2608,9 @@ std::string ex_x(const std::string& body) { return "ex x (" + body + ")."; }
 
 } // namespace
 
-TEST_SUITE("anti_prenex/eliminate/isolate: ARCS and ENUMERATE") {
+TEST_SUITE("anti_prenex/eliminate/isolate: TEST POINTS over arcs, and ENUMERATE") {
 
-TEST_CASE("S15: ARCS, each row of the table") {
+TEST_CASE("S15: TEST POINTS over arcs, each row of the table") {
 	// Each row alone, and beside `x ⊞ v < w`, an arc of another form. Alone,
 	// a row with no guard is `T`, which COUNT may answer first.
 	const char* const rows[] = {
@@ -2643,15 +2642,14 @@ TEST_CASE("S15: ARCS, each row of the table") {
 		check_safe_eliminated(f);
 		check_eliminated(isolate(f), f);
 		if (*partner == '\0') continue;
-		// Beside the partner, no move but ARCS and TEST POINTS takes `x`.
-		const knob_guard off(ap::arc_max, 0), no_points(ap::test_points_max,
-			0);
+		// Beside the partner, no move but TEST POINTS takes `x`.
+		const knob_guard off(ap::test_points_max, 0);
 		const std::optional<tref> r = safe_pass(f);
 		CHECK((!r || ap::free_in<node_t>(*r, f.P[0])));
 	}
 }
 
-TEST_CASE("S15: ARCS declines opposite signs of x on the two sides") {
+TEST_CASE("S15: TEST POINTS declines opposite signs of x on the two sides") {
 	check_declined("ex x (x:bv[4] + t:bv[4] < u:bv[4] - x:bv[4]).");
 }
 
@@ -2683,7 +2681,7 @@ TEST_CASE("S15: the guards decide") {
 	}
 }
 
-TEST_CASE("S15: ARCS over two and three arcs") {
+TEST_CASE("S15: TEST POINTS over two and three arcs") {
 	for (const char* src : {
 		// k = 2, every start and length free
 		"ex x (x:bv[4] + a:bv[4] < b:bv[4] "
@@ -2755,13 +2753,13 @@ TEST_CASE("S15: the final pass takes up x after the sibling it waited for") {
 		"&& x:bv[8] + y:bv[8] < b:bv[8] && y:bv[8] * y:bv[8] = c:bv[8] "
 		"&& y:bv[8] = d:bv[8]).");
 	check_safe_eliminated(f);
-	const knob_guard off(ap::arc_max, 0), no_points(ap::test_points_max, 0);
+	const knob_guard off(ap::test_points_max, 0);
 	const std::optional<tref> r = safe_pass(f);
 	REQUIRE(r.has_value());
 	CHECK(ap::free_in<node_t>(*r, f.P[0]));
 }
 
-TEST_CASE("S15: ARCS after an unsafe move on a sibling is kept") {
+TEST_CASE("S15: TEST POINTS after an unsafe move on a sibling is kept") {
 	// ALL solves `v` by 3⁻¹, which leaves `x` last, on two forms.
 	fixture f = make("ex x ex v (v:bv[8] * { 3 }:bv[8] + x:bv[8] = z:bv[8] "
 		"&& x:bv[8] + t:bv[8] < u:bv[8] && !(x:bv[8] < { 6 }:bv[8])).");
@@ -2845,7 +2843,8 @@ TEST_CASE("S15: a settled sub-block's disjunction re-enters the push") {
 }
 
 TEST_CASE("S15: the width bound") {
-	// Each output atom would hold the twelve variables of both literals.
+	// The instance of each literal at the other's start holds eleven or
+	// twelve variables, past the ten its two literals allow.
 	const char* src = "ex x (x:bv[8] + a1:bv[8] + a2:bv[8] + a3:bv[8] "
 		"+ a4:bv[8] + a5:bv[8] < a6:bv[8] "
 		"&& !(x:bv[8] + b1:bv[8] + b2:bv[8] + b3:bv[8] + b4:bv[8] "
@@ -2856,13 +2855,15 @@ TEST_CASE("S15: the width bound") {
 	check_eliminated(isolate(f), f);
 }
 
-TEST_CASE("S15: ARCS declines") {
+TEST_CASE("S15: TEST POINTS declines over arcs") {
 	const char* const four = "ex x (x:bv[4] + a:bv[4] < b:bv[4] "
 		"&& x:bv[4] + c:bv[4] < d:bv[4] && x:bv[4] + e:bv[4] < g:bv[4] "
 		"&& !(x:bv[4] = h:bv[4])).";
 	for (const char* src : {
-		// four arcs, past arc_max
-		four,
+		// five arcs, five starts past test_points_max
+		"ex x (x:bv[4] + a:bv[4] < b:bv[4] "
+			"&& x:bv[4] + c:bv[4] < d:bv[4] && x:bv[4] + e:bv[4] < g:bv[4] "
+			"&& x:bv[4] + i:bv[4] < j:bv[4] && !(x:bv[4] = h:bv[4])).",
 		// not the last: `y` stays under its product
 		"ex x ex y (x:bv[8] + y:bv[8] < a:bv[8] "
 			"&& !(x:bv[8] < { 6 }:bv[8]) "
@@ -2888,16 +2889,16 @@ TEST_CASE("S15: ARCS declines") {
 	{
 		check_declined(src);
 	}
-	SUBCASE("four arcs at arc_max = 4") {
-		const knob_guard more(ap::arc_max, 4);
+	SUBCASE("four arcs, four starts at test_points_max") {
 		fixture f = make(four);
 		check_eliminated(isolate(f), f);
+		const knob_guard three(ap::test_points_max, 3);
+		check_declined(four);
 	}
-	SUBCASE("arc_max = 0 switches ARCS off, and WINDOW FM takes A2 S") {
+	SUBCASE("test_points_max = 0 switches it off, and WINDOW FM takes A2 S") {
 		const char* a2s = "ex b (W:bv[8] - b:bv[8] + { 1 }:bv[8] "
 			"< { 3 }:bv[8] && !({ 6 }:bv[8] < b:bv[8])).";
-		const knob_guard off(ap::arc_max, 0), no_points(ap::test_points_max,
-			0);
+		const knob_guard off(ap::test_points_max, 0);
 		fixture f = make(a2s);
 		const auto iso = isolate(f);
 		CHECK(!holds(iso.indep, tau::wff_or));
@@ -2915,7 +2916,7 @@ TEST_CASE("S15: FM keeps its case, COUNT runs first") {
 		CHECK(!holds(iso.indep, tau::wff_or));
 		check_eliminated(iso, f);
 	}
-	SUBCASE("COUNT answers T where ARCS would build arcs") {
+	SUBCASE("COUNT answers T where TEST POINTS would build arcs") {
 		check_counted("ex x (!(x:bv[4] + a:bv[4] < { 2 }:bv[4]) "
 			"&& !({ 13 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !(x:bv[4] + b:bv[4] = c:bv[4])).");
@@ -3067,19 +3068,21 @@ TEST_CASE("S16: ENUMERATE declines") {
 	}
 }
 
-TEST_CASE("S16: ARCS goes first when both apply") {
+TEST_CASE("S16: ENUMERATE on a tie of cases") {
+	// One case each: `a < b` at the start `0` and `⊟a < 3` at `⊟a`, against
+	// three instances of `x ⊞ a < b`.
 	fixture f = make("ex x (x:bv[8] + a:bv[8] < b:bv[8] "
 		"&& x:bv[8] < { 3 }:bv[8]).");
 	const auto both = isolate(f);
 	check_eliminated(both, f);
 	{
-		const knob_guard off(ap::enum_max, 0);
+		const knob_guard off(ap::test_points_max, 0);
 		CHECK(same(isolated(isolate(f)), isolated(both)));
 	}
-	const knob_guard off(ap::arc_max, 0);
-	const auto e = isolate(f);
-	check_eliminated(e, f);
-	CHECK(!same(isolated(e), isolated(both)));
+	const knob_guard off(ap::enum_max, 0);
+	const auto points = isolate(f);
+	check_eliminated(points, f);
+	CHECK(!same(isolated(points), isolated(both)));
 }
 
 } // TEST_SUITE
@@ -3117,10 +3120,10 @@ tref brute_ex_x(const std::string& body, size_t n) {
 	return parse((brute_text(body, n) + ".").c_str());
 }
 
-/// `ex x (body)` over bv[n] with ARCS, ENUMERATE and TEST POINTS off: the
+/// `ex x (body)` over bv[n] with ENUMERATE and TEST POINTS off: the
 /// isolation of a fixture, if any.
-std::optional<ap::isolation<node_t>> arcs_off(const std::string& body) {
-	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0),
+std::optional<ap::isolation<node_t>> disjunctions_off(const std::string& body) {
+	const knob_guard no_enum(ap::enum_max, 0),
 		no_points(ap::test_points_max, 0);
 	fixture f = make(ex_x(body).c_str());
 	return ap::isolate_arithmetic<node_t>(f.conjuncts, f.P);
@@ -3130,7 +3133,7 @@ std::optional<ap::isolation<node_t>> arcs_off(const std::string& body) {
 /// nothing is left but a conjunction, which agrees with brute force.
 void check_taken(const std::string& body, size_t n) {
 	CAPTURE(body);
-	const auto iso = arcs_off(body);
+	const auto iso = disjunctions_off(body);
 	REQUIRE(iso.has_value());
 	CHECK(iso->X.empty());
 	CHECK(iso->conjuncts.empty());
@@ -3141,7 +3144,7 @@ void check_taken(const std::string& body, size_t n) {
 /// `ex x (body)` over bv[n] declined with the last moves off.
 void check_not_taken(const std::string& body) {
 	CAPTURE(body);
-	CHECK(!arcs_off(body).has_value());
+	CHECK(!disjunctions_off(body).has_value());
 }
 
 /// The literals of the arc table over bv[n] spelling one arc `x ⊟ s ≤ d`,
@@ -3261,7 +3264,7 @@ TEST_CASE("S18: k = 1 without LAST") {
 	fixture f = make("ex x ex y (!(x:bv[8] + t:bv[8] < y:bv[8] + { 1 }:bv[8]) "
 		"&& !(y:bv[8] + { 5 }:bv[8] < x:bv[8] + t:bv[8]) "
 		"&& y:bv[8] * y:bv[8] = c:bv[8]).");
-	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	const knob_guard no_enum(ap::enum_max, 0);
 	const std::optional<tref> r = safe_pass(f);
 	REQUIRE(r.has_value());
 	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
@@ -3274,7 +3277,7 @@ TEST_CASE("S18: k = 1 without LAST") {
 TEST_CASE("S18: k = 1 of any length") {
 	// `y < x ⊞ t < z`: one arc of length `z ⊟ y ⊟ 2`, its guards alone. The
 	// SAFE pass has no RENAME to take `t` off `x`.
-	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0),
+	const knob_guard no_enum(ap::enum_max, 0),
 		no_points(ap::test_points_max, 0);
 	SUBCASE("LAST") {
 		const std::string body = "y:bv[4] < x:bv[4] + t:bv[4] "
@@ -3400,7 +3403,7 @@ TEST_CASE("S18: the merge of the pair atoms") {
 		const std::string body = "!(x:bv[4] + { 14 }:bv[4] - a:bv[4] "
 			"< { 14 }:bv[4]) && x:bv[4] - b:bv[4] < { 2 }:bv[4] "
 			"&& x:bv[4] - b:bv[4] - { 4 }:bv[4] < { 2 }:bv[4]";
-		const auto iso = arcs_off(body);
+		const auto iso = disjunctions_off(body);
 		REQUIRE(iso.has_value());
 		CHECK(tau::get(iso->indep).equals_F());
 	}
@@ -3434,8 +3437,8 @@ TEST_CASE("S18: a BOUNDARY disequation beside the arcs is their disequation "
 		"&& x:bv[8] + a:bv[8] < { 5 }:bv[8]");
 }
 
-TEST_CASE("S18: a disequation beside the arcs: WINDOW FM declines, ARCS "
-	"takes x")
+TEST_CASE("S18: a disequation beside the arcs: WINDOW FM declines, TEST "
+	"POINTS takes x")
 {
 	const std::string body = "x:bv[8] + a:bv[8] < { 3 }:bv[8] "
 		"&& x:bv[8] + b:bv[8] < { 2 }:bv[8] && !(x:bv[8] = c:bv[8])";
@@ -3493,9 +3496,9 @@ struct window_rows {
 	}
 };
 
-/// `∃x body` over bv[n] isolated with ARCS and ENUMERATE off.
+/// `∃x body` over bv[n] isolated with ENUMERATE off.
 std::optional<ap::isolation<node_t>> window_isolate(tref quantified) {
-	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	const knob_guard no_enum(ap::enum_max, 0);
 	fixture f = make(quantified);
 	return ap::isolate_arithmetic<node_t>(f.conjuncts, f.P);
 }
@@ -3673,7 +3676,7 @@ TEST_CASE("S19: the boundary of each condition") {
 		const std::string past = "!({ 3 }:bv[4] < x:bv[4] + a:bv[4]) "
 			"&& !({ 7 }:bv[4] < x:bv[4] * { 3 }:bv[4] + t:bv[4])";
 		CHECK(bv_equivalent(brute_ex_x(past, 4), tau::_T()));
-		const auto iso = arcs_off(past);
+		const auto iso = disjunctions_off(past);
 		CHECK(conjunctive(iso));
 		CHECK((iso && tau::get(isolated(*iso)).equals_T()));
 	}
@@ -3769,7 +3772,7 @@ TEST_CASE("S19: two arcs that always meet leave their guards") {
 		"&& !(a:bv[4] + { 3 }:bv[4] < x:bv[4] + t:bv[4]) "
 		"&& !({ 9 }:bv[4] < x:bv[4] * { 3 }:bv[4] + e:bv[4])";
 	check_taken(body, 4);
-	const auto iso = arcs_off(body);
+	const auto iso = disjunctions_off(body);
 	REQUIRE(iso.has_value());
 	CHECK(bv_equivalent(isolated(*iso),
 		parse("!(a:bv[4] + { 3 }:bv[4] < a:bv[4]).")));
@@ -3857,8 +3860,8 @@ TEST_CASE("S19: WINDOW FM declines") {
 	{
 		check_not_taken(body);
 	}
-	SUBCASE("a scaled row WINDOW FM declines: ARCS leaves it") {
-		// No unit arc of constant length, `x` LAST, ARCS on.
+	SUBCASE("a scaled row WINDOW FM declines: TEST POINTS leaves it") {
+		// No unit arc of constant length, `x` LAST, TEST POINTS on.
 		const knob_guard no_enum(ap::enum_max, 0);
 		check_declined("ex x (x:bv[4] + a:bv[4] < v:bv[4] "
 			"&& !({ 9 }:bv[4] < x:bv[4] * { 2 }:bv[4] + t:bv[4])).");
@@ -3871,7 +3874,7 @@ TEST_CASE("S19: WINDOW FM declines") {
 			"+ b2:bv[8] + b3:bv[8] + b4:bv[8] + b5:bv[8] + b6:bv[8])";
 		check_not_taken(body);
 		const knob_guard wide(ap::pin_width_max, 12);
-		const auto iso = arcs_off(body);
+		const auto iso = disjunctions_off(body);
 		CHECK(conjunctive(iso));
 	}
 }
@@ -3986,7 +3989,7 @@ struct anchored_case {
 	}
 };
 
-/// `∃x` of @p w isolated with ARCS and ENUMERATE off: conjunctive when the
+/// `∃x` of @p w isolated with ENUMERATE off: conjunctive when the
 /// integers say ANCHORED ENDS applies, and equal to brute force when `x`
 /// left. Returns whether it applies.
 bool check_anchored(const anchored_case& w) {
@@ -4083,7 +4086,7 @@ TEST_CASE("S20: three ends past every window value enum_max allows") {
 		"&& hi:bv[4] < x:bv[4] + z:bv[4] + { 1 }:bv[4] "
 		"&& hi:bv[4] < x:bv[4] + z:bv[4] + { 4 }:bv[4] "
 		"&& x:bv[4] + z:bv[4] < { 5 }:bv[4]";
-	const auto iso = arcs_off(body);
+	const auto iso = disjunctions_off(body);
 	REQUIRE(conjunctive(iso));
 	CHECK(bv_equivalent(isolated(*iso), brute_ex_x(body, 4)));
 	const trefs got = ap::isolate_detail::conjuncts_of<node_t>(iso->indep);
@@ -4138,7 +4141,7 @@ TEST_CASE("S20: a window with a live guard") {
 		"&& !(z:bv[4] + { 4 }:bv[4] < x:bv[4]) "
 		"&& h:bv[4] < x:bv[4] - z:bv[4] + { 7 }:bv[4]";
 	check_taken(body, 4);
-	CHECK(bv_equivalent(isolated(*arcs_off(body)),
+	CHECK(bv_equivalent(isolated(*disjunctions_off(body)),
 		parse("!(z:bv[4] + { 4 }:bv[4] < z:bv[4]) "
 			"&& h:bv[4] < { 11 }:bv[4].")));
 }
@@ -4151,20 +4154,21 @@ TEST_CASE("S20: anchored both ways: the window's end") {
 		"&& !(x:bv[4] - z:bv[4] + { 5 }:bv[4] < { 2 }:bv[4]) "
 		"&& !(x:bv[4] - z:bv[4] + { 6 }:bv[4] < { 4 }:bv[4])";
 	check_taken(body, 4);
-	CHECK(bv_equivalent(isolated(*arcs_off(body)),
+	CHECK(bv_equivalent(isolated(*disjunctions_off(body)),
 		parse("!(z:bv[4] + { 4 }:bv[4] < z:bv[4]).")));
 }
 
 TEST_CASE("S20: a merged pair of non-constant length, split") {
 	// `t < x ∧ x < 5` merges into one arc of length `3 ⊟ t`; split, `x < 5`
-	// is the window and `t < x` ends past it. Without the move, ARCS. `x`
-	// enters as `x ⊞ z`: no plain bound gives THE MONOTONE MOVE a range.
+	// is the window and `t < x` ends past it. Without the move, TEST
+	// POINTS. `x` enters as `x ⊞ z`: no plain bound gives THE MONOTONE MOVE
+	// a range.
 	const char* src = "ex x (t:bv[8] < x:bv[8] + z:bv[8] "
 		"&& x:bv[8] + z:bv[8] < { 5 }:bv[8] "
 		"&& u:bv[8] < x:bv[8] + z:bv[8] + { 3 }:bv[8]).";
 	fixture f = make(src);
 	{
-		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+		const knob_guard no_enum(ap::enum_max, 0);
 		const auto iso = isolate(f);
 		CHECK(!holds(iso.indep, tau::wff_or));
 		check_eliminated(iso, f);
@@ -4195,7 +4199,7 @@ TEST_CASE("S20: a short arc beside the ends") {
 			"&& h:bv[4] < x:bv[4] + z:bv[4] + { 7 }:bv[4] "
 			"&& !(x:bv[4] + z:bv[4] + { 1 }:bv[4] < { 4 }:bv[4])";
 		check_taken(body, 4);
-		CHECK(bv_equivalent(isolated(*arcs_off(body)),
+		CHECK(bv_equivalent(isolated(*disjunctions_off(body)),
 			parse("h:bv[4] < { 11 }:bv[4].")));
 	}
 }
@@ -4248,7 +4252,7 @@ TEST_CASE("S20: the sibling taken next") {
 	fixture f = make("ex x ex y (y:bv[8] + g:bv[8] < x:bv[8] + z:bv[8] "
 		"+ { 7 }:bv[8] && y:bv[8] + h:bv[8] < x:bv[8] + z:bv[8] + { 1 }:bv[8] "
 		"&& x:bv[8] + z:bv[8] < { 5 }:bv[8]).");
-	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	const knob_guard no_enum(ap::enum_max, 0);
 	const auto iso = isolate(f);
 	CHECK(!holds(iso.indep, tau::wff_or));
 	check_eliminated(iso, f);
@@ -4259,7 +4263,7 @@ TEST_CASE("S20: under ∀, through the driver") {
 	// `x ⊞ z` keeps THE MONOTONE MOVE from a static range.
 	const tref phi = parse("all x (!(x:bv[8] + z:bv[8] < { 5 }:bv[8]) "
 		"|| hi:bv[8] < x:bv[8] + z:bv[8] + { 7 }:bv[8]).");
-	const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+	const knob_guard no_enum(ap::enum_max, 0);
 	const tref got = ap::anti_prenex<node_t>(phi).value();
 	CHECK(binder_count(got) == 0);
 	CHECK(!holds(got, tau::wff_or));
@@ -4386,16 +4390,16 @@ TEST_CASE("S21: the pivot leaves after the split") {
 		const std::string body = "max(x:bv[4] + a:bv[4], x:bv[4] + b:bv[4]) "
 			"< { 5 }:bv[4]";
 		check_taken(body, 4);
-		check_atoms(arcs_off(body)->indep,
+		check_atoms(disjunctions_off(body)->indep,
 			{ "!({ 8 }:bv[4] < a:bv[4] - b:bv[4] + { 4 }:bv[4])." });
 	}
 	SUBCASE("WINDOW FM") {
 		const std::string body = "max({ 2 }:bv[4] * x:bv[4] + a:bv[4], "
 			"x:bv[4] + b:bv[4]) < { 3 }:bv[4]";
 		check_taken(body, 4);
-		check_atoms(arcs_off(body)->indep, { "!({ 6 }:bv[4] < { 2 }:bv[4] "
-			"* ({ 0 }:bv[4] - b:bv[4]) - ({ 0 }:bv[4] - a:bv[4]) "
-			"+ { 4 }:bv[4])." });
+		check_atoms(disjunctions_off(body)->indep, {
+			"!({ 6 }:bv[4] < { 2 }:bv[4] * ({ 0 }:bv[4] - b:bv[4]) "
+			"- ({ 0 }:bv[4] - a:bv[4]) + { 4 }:bv[4])." });
 	}
 	SUBCASE("ANCHORED ENDS") {
 		// `x ⊞ z` keeps THE MONOTONE MOVE from a static range.
@@ -4404,7 +4408,7 @@ TEST_CASE("S21: the pivot leaves after the split") {
 		check_taken(body, 4);
 		const std::string body8 = "hi:bv[8] < min(x:bv[8] + z:bv[8] "
 			"+ { 7 }:bv[8], t:bv[8]) && x:bv[8] + z:bv[8] < { 5 }:bv[8]";
-		const auto iso = arcs_off(body8);
+		const auto iso = disjunctions_off(body8);
 		REQUIRE(iso.has_value());
 		CHECK(iso->X.empty());
 		check_atoms(iso->indep, { "hi:bv[8] < { 11 }:bv[8].",
@@ -4432,7 +4436,7 @@ TEST_CASE("S21: a lattice term free of the pivot stays whole") {
 		check_eliminated(iso, f);
 		check_atoms(iso.indep, { "c:bv[8] < min(a:bv[8], b:bv[8])." });
 	}
-	SUBCASE("ARCS within arc_max") {
+	SUBCASE("TEST POINTS over three arcs") {
 		fixture f = make("ex x (x:bv[8] + a:bv[8] < { 3 }:bv[8] "
 			"&& x:bv[8] + b:bv[8] < { 3 }:bv[8] "
 			"&& x:bv[8] + c:bv[8] < min(d:bv[8], e:bv[8])).");
@@ -4507,7 +4511,7 @@ TEST_CASE("S21: siblings") {
 	SUBCASE("both sides split: four literals") {
 		// `x × x = c` keeps `x`, and `x < x ⊞ 2`, read through a spelling as
 		// `x < 254`, is no bound FOLD can drop beside `x < b`.
-		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0),
+		const knob_guard no_enum(ap::enum_max, 0),
 			no_window(ap::window_fm_atoms_max, 0),
 			no_points(ap::test_points_max, 0);
 		fixture f = make("ex x (max(x:bv[8], a:bv[8]) "
@@ -4523,7 +4527,7 @@ TEST_CASE("S21: siblings") {
 	SUBCASE("both sides split, then THE MONOTONE MOVE") {
 		// The half `x < x ⊞ 1` is the bound `x < 255` read through a
 		// spelling, which anchors `x ⊞ 1` above in `a < x ⊞ 1`.
-		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0),
+		const knob_guard no_enum(ap::enum_max, 0),
 			no_window(ap::window_fm_atoms_max, 0),
 			no_points(ap::test_points_max, 0);
 		fixture f = make("ex x (max(x:bv[8], a:bv[8]) "
@@ -4624,14 +4628,17 @@ TEST_CASE("S21: left whole") {
 				return bv_equivalent(m, parse(atom)); }));
 		}
 	}
-	for (const char* src : {
-		// a lattice term inside a sum: five test points, past the cap
-		"ex x (max(x:bv[8] + { 1 }:bv[8], a:bv[8]) + v:bv[8] < u:bv[8] "
-			"&& c:bv[8] < x:bv[8]).",
-		// a negative tree
-		"ex x ((!(max(x:bv[8] + { 1 }:bv[8], a:bv[8]) < u:bv[8]) "
-			"|| !(d:bv[8] = e:bv[8])) && c:bv[8] < x:bv[8])." })
-	{
+	// a negative tree
+	check_declined("ex x ((!(max(x:bv[8] + { 1 }:bv[8], a:bv[8]) < u:bv[8]) "
+		"|| !(d:bv[8] = e:bv[8])) && c:bv[8] < x:bv[8]).");
+	SUBCASE("a lattice term inside a sum: four test points, at the cap") {
+		const char* const src = "ex x (max(x:bv[8] + { 1 }:bv[8], a:bv[8]) "
+			"+ v:bv[8] < u:bv[8] && c:bv[8] < x:bv[8]).";
+		fixture f = make(src);
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		CHECK(holds(iso.indep, tau::bf_max));
+		const knob_guard three(ap::test_points_max, 3);
 		check_declined(src);
 	}
 	SUBCASE("the disjunctive polarity: no split, TEST POINTS") {
@@ -5394,10 +5401,9 @@ TEST_CASE("S25: declined") {
 
 namespace {
 
-/// The arc moves, WINDOW FM's family, ENUMERATE and TEST POINTS off for the
-/// scope of a case.
+/// WINDOW FM's family, ENUMERATE and TEST POINTS off for the scope of a case.
 struct monotone_only {
-	knob_guard no_arcs{ ap::arc_max, 0 }, no_enum{ ap::enum_max, 0 },
+	knob_guard no_enum{ ap::enum_max, 0 },
 		no_pairs{ ap::window_fm_atoms_max, 0 },
 		no_points{ ap::test_points_max, 0 };
 };
@@ -5434,6 +5440,15 @@ void check_no_monotone(const std::string& body) {
 	const monotone_only only;
 	fixture f = make(ex_x(body).c_str());
 	CHECK(!ap::isolate_arithmetic<node_t>(f.conjuncts, f.P));
+}
+
+/// `a1 + … + ak` over bv[n].
+std::string var_sum(const char* a, size_t k, size_t n = 8) {
+	std::string s;
+	for (size_t j = 1; j <= k; ++j)
+		s += (j > 1 ? " + " : "") + std::string(a) + std::to_string(j)
+			+ ":bv[" + std::to_string(n) + "]";
+	return s;
 }
 
 } // namespace
@@ -5640,6 +5655,23 @@ TEST_CASE("S26: what is written") {
 			"|| w:bv[8] < lo:bv[8] >> { 1 }:bv[8].")));
 		CHECK(invariant_4(got));
 	}
+	SUBCASE("the width rule: a pair atom of two wide bounds is not tested") {
+		// `Σa < Σb` holds twelve variables beside literals of seven.
+		auto body = [](size_t n) {
+			const std::string bv = ":bv[" + std::to_string(n) + "]";
+			return "!(x" + bv + " < " + var_sum("a", 6, n) + ") && x" + bv
+				+ " < " + var_sum("b", 6, n) + " && min(x" + bv + ", c" + bv
+				+ ") < u" + bv + " && (x" + bv + " >> { 1 }" + bv + ") < w" + bv;
+		};
+		fixture f = make(ex_x(body(8)).c_str());
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		const std::string a = var_sum("a", 6), b = var_sum("b", 6);
+		check_atoms(iso.indep, { (a + " < " + b + ".").c_str(),
+			("min(" + a + ", c:bv[8]) < u:bv[8].").c_str(),
+			("(" + a + ") >> { 1 }:bv[8] < w:bv[8].").c_str() });
+		check_monotone(body(3), 3);
+	}
 }
 
 TEST_CASE("S26: declined") {
@@ -5655,41 +5687,17 @@ TEST_CASE("S26: declined") {
 	{
 		check_no_monotone(body);
 	}
-	auto sum = [](const char* a, size_t k, size_t n = 8) {
-		std::string s;
-		for (size_t j = 1; j <= k; ++j)
-			s += (j > 1 ? " + " : "") + std::string(a) + std::to_string(j)
-				+ ":bv[" + std::to_string(n) + "]";
-		return s;
-	};
 	SUBCASE("the width rule on an instance") {
 		// `min(ℓ, Σb) < u` holds `2k + 1` variables beside literals of
 		// `k + 2` and `k + 1`.
 		auto body = [&](size_t k) {
-			return "!(x:bv[8] < " + sum("a", k) + ") && min(x:bv[8], "
-				+ sum("b", k) + ") < u:bv[8] && (x:bv[8] >> { 1 }:bv[8]) "
+			return "!(x:bv[8] < " + var_sum("a", k) + ") && min(x:bv[8], "
+				+ var_sum("b", k) + ") < u:bv[8] && (x:bv[8] >> { 1 }:bv[8]) "
 				"< w:bv[8]";
 		};
 		fixture f = make(ex_x(body(4)).c_str());
 		check_eliminated(monotone_isolate(f), f);
 		check_no_monotone(body(5));
-	}
-	SUBCASE("the width rule: a pair atom of two wide bounds is not tested") {
-		// `Σa < Σb` holds twelve variables beside literals of seven.
-		auto body = [&](size_t n) {
-			const std::string bv = ":bv[" + std::to_string(n) + "]";
-			return "!(x" + bv + " < " + sum("a", 6, n) + ") && x" + bv + " < "
-				+ sum("b", 6, n) + " && min(x" + bv + ", c" + bv + ") < u" + bv
-				+ " && (x" + bv + " >> { 1 }" + bv + ") < w" + bv;
-		};
-		fixture f = make(ex_x(body(8)).c_str());
-		const auto iso = monotone_isolate(f);
-		check_eliminated(iso, f);
-		const std::string a = sum("a", 6), b = sum("b", 6);
-		check_atoms(iso.indep, { (a + " < " + b + ".").c_str(),
-			("min(" + a + ", c:bv[8]) < u:bv[8].").c_str(),
-			("(" + a + ") >> { 1 }:bv[8] < w:bv[8].").c_str() });
-		check_monotone(body(3), 3);
 	}
 }
 
@@ -5720,16 +5728,16 @@ bool holds_distance(tref r) {
 	}) != nullptr;
 }
 
-/// The ALL pass leaves no distance in `ex x (body)` over bv[n], with no
-/// unsafe move, in agreement with brute force; with @p out, `x` is taken.
-void check_abs_split(const std::string& body, size_t n, bool out) {
+/// The ALL pass leaves no distance in `ex x (body)` over bv[n] and takes
+/// `x`, with no unsafe move, in agreement with brute force.
+void check_abs_split(const std::string& body, size_t n) {
 	CAPTURE(body);
 	fixture f = make(ex_x(body).c_str());
 	REQUIRE(std::ranges::any_of(f.conjuncts, holds_distance));
 	bool unsafe = true;
 	const std::optional<tref> r = all_pass(f, &unsafe);
 	REQUIRE(r.has_value());
-	CHECK(ap::free_in<node_t>(*r, f.P[0]) != out);
+	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
 	CHECK(!unsafe);
 	CHECK(!holds_distance(*r));
 	CHECK(bv_equivalent(ap::rewrap<node_t>(*r, f.P), brute_ex_x(body, n)));
@@ -5749,15 +5757,15 @@ TEST_CASE("S27: the abs row against brute force at bv[3] and bv[4]") {
 		};
 		const std::string side = " && " + w("b") + " < " + w("x") + " && "
 			+ w("x") + " < " + w("c");
-		// Over `x ⊞ 2` the halves are an arc and a monus no move reads, and
-		// `x` stays.
+		// Over `x ⊞ 2` the halves are an arc and a monus, which TEST POINTS
+		// takes beside the bounds' one start.
 		for (const std::string& s : { w("x"), w("x") + " + " + k(2) })
 		for (bool swap : { false, true })
 		for (const std::string& d : { w("d"), k(3) }) {
 			const std::string& l = swap ? w("z") : s;
 			const std::string& r = swap ? s : w("z");
 			check_abs_split("!(" + d + " < " + l + " + " + r + " - " + k(2)
-				+ " * min(" + l + ", " + r + "))" + side, n, s == w("x"));
+				+ " * min(" + l + ", " + r + "))" + side, n);
 		}
 	}
 }
@@ -5767,7 +5775,7 @@ TEST_CASE("S27: what is written") {
 		const std::string body = "!(d:bv[4] < x:bv[4] + z:bv[4] - { 2 }:bv[4] "
 			"* min(x:bv[4], z:bv[4])) && !(x:bv[4] < l:bv[4]) "
 			"&& !(v:bv[4] < x:bv[4])";
-		check_abs_split(body, 4, true);
+		check_abs_split(body, 4);
 		fixture f = make("ex x (!(d:bv[8] < x:bv[8] + z:bv[8] - { 2 }:bv[8] "
 			"* min(x:bv[8], z:bv[8])) && !(x:bv[8] < l:bv[8]) "
 			"&& !(v:bv[8] < x:bv[8])).");
@@ -6491,7 +6499,7 @@ TEST_CASE("S30: a merged pair of non-constant length, split") {
 		}
 	};
 	{
-		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0);
+		const knob_guard no_enum(ap::enum_max, 0);
 		check_written();
 	}
 	const knob_guard off(ap::window_fm_atoms_max, 0);
@@ -6811,7 +6819,7 @@ TEST_CASE("S32: a constant operand folds into one constant window") {
 			"!({ 5 }:bv[4] < " + x + ") && " + arcs(m) })
 		{
 			CAPTURE(body);
-			const auto iso = arcs_off(body);
+			const auto iso = disjunctions_off(body);
 			REQUIRE(conjunctive(iso));
 			CHECK(bv_equivalent(isolated(*iso), brute_ex_x(body, 4)));
 			check_atoms(iso->indep, written);
@@ -6837,9 +6845,9 @@ TEST_CASE("S32: a constant operand folds into one constant window") {
 	}
 }
 
-TEST_CASE("S32: the symbolic window, unit and LAST: ARCS") {
+TEST_CASE("S32: the symbolic window, unit and LAST: TEST POINTS") {
 	// `∀w ≤ 5. ¬(9 < min(w, t) ⊞ r)` arrives as its cube, which RANGE RENAME
-	// maps to `w ≤ 5 ∧ w ≤ t ∧ 9 < w ⊞ r`; ARCS writes `9 < r ∨ (s ≤ 5 ∧
+	// maps to `w ≤ 5 ∧ w ≤ t ∧ 9 < w ⊞ r`; TEST POINTS writes `9 < r ∨ (s ≤ 5 ∧
 	// s ≤ t)`, `s = 10 ⊟ r`.
 	const std::string cube = "!({ 5 }:bv[4] < w:bv[4]) "
 		"&& !(t:bv[4] < w:bv[4]) && { 9 }:bv[4] < w:bv[4] + r:bv[4]";
@@ -6859,8 +6867,7 @@ TEST_CASE("S32: the symbolic window, unit and LAST: ARCS") {
 		check_disjuncts(iso.indep, { { "{ 9 }:bv[4] < r:bv[4]." },
 			{ "!({ 5 }:bv[4] < { 10 }:bv[4] - r:bv[4]).",
 				"!(t:bv[4] < { 10 }:bv[4] - r:bv[4])." } });
-		const knob_guard no_arcs(ap::arc_max, 0),
-			no_points(ap::test_points_max, 0);
+		const knob_guard off(ap::test_points_max, 0);
 		const auto kept = ap::isolate_arithmetic<node_t>(f.conjuncts, f.P);
 		CHECK((!kept || kept_in(*kept, f.P[0])));
 	}
@@ -7223,7 +7230,7 @@ TEST_CASE("S33: the ALL pass substitutes what the test refuses") {
 namespace {
 
 /// TEST POINTS takes `x` out of `ex x (body)` over bv[n] at exactly @p count
-/// candidates, `0` among them: one below that cap `x` stays; at it both
+/// candidates: one below that cap `x` stays; at it both
 /// passes take `x`, no unsafe move fired, in agreement with brute force. The
 /// ALL pass's formula comes back.
 tref check_test_points(const std::string& body, size_t n, size_t count) {
@@ -7260,9 +7267,9 @@ TEST_CASE("S34: against brute force at bv[3] and bv[4]") {
 			size_t>>{
 			// a lattice operand and the other side holding `x`
 			{ "min(" + x + " + " + w("r") + ", " + w("t") + ") < " + x
-				+ " + " + w("u"), 4 },
+				+ " + " + w("u"), 3 },
 			{ "min(" + w("r") + " - " + x + ", " + w("t") + ") < " + w("w")
-				+ " - " + x, 4 },
+				+ " - " + x, 3 },
 			// the mixed pair, which THE MONOTONE MOVE declines
 			{ "min(" + x + ", " + w("t") + ") < " + w("u") + " && "
 				+ w("v") + " < max(" + x + ", " + w("w") + ")", 4 },
@@ -7278,11 +7285,11 @@ TEST_CASE("S34: against brute force at bv[3] and bv[4]") {
 			// the start `t` met twice
 			{ "min(" + x + ", " + w("t") + ") < " + w("u") + " && "
 				+ w("v") + " < max(" + x + ", " + w("t") + ")", 3 },
-			// past the default cap
+			// at the default cap
 			{ "min(" + x + " + " + w("r") + ", " + w("t") + ") + " + w("a")
 				+ " < " + w("u") + " && " + w("v") + " < " + x + " + "
-				+ w("w"), 5 },
-			// four arcs, one start shared: ARCS declines past arc_max
+				+ w("w"), 4 },
+			// four arcs, one start shared
 			{ x + " + " + w("a") + " < " + w("b") + " && " + x + " + "
 				+ w("a") + " < " + w("c") + " && " + x + " + " + w("d")
 				+ " < " + w("e") + " && " + b.le(x, w("u")), 3 } })
@@ -7325,7 +7332,8 @@ TEST_CASE("S34: declined") {
 			"|| x:bv[8] + z:bv[8] = d:bv[8])).",
 		// past the cap: five candidates
 		"ex x (min(x:bv[8] + r:bv[8], t:bv[8]) + a:bv[8] < u:bv[8] "
-			"&& v:bv[8] < x:bv[8] + w:bv[8])." })
+			"&& v:bv[8] < x:bv[8] + w:bv[8] "
+			"&& x:bv[8] + c:bv[8] < d:bv[8])." })
 	{
 		check_declined(src);
 	}
@@ -7369,29 +7377,46 @@ TEST_CASE("S34: declined") {
 	}
 }
 
-TEST_CASE("S34: the order of the last moves") {
-	SUBCASE("ARCS first") {
-		fixture f = make("ex x (x:bv[8] + a:bv[8] < b:bv[8] "
-			"&& x:bv[8] + c:bv[8] < d:bv[8] && !(u:bv[8] < x:bv[8])).");
-		const auto iso = isolate(f);
-		check_eliminated(iso, f);
-		const knob_guard off(ap::test_points_max, 0);
-		CHECK(same(isolate(f).indep, iso.indep));
-	}
-	SUBCASE("ENUMERATE before TEST POINTS") {
-		fixture f = make("ex x (x:bv[8] < { 3 }:bv[8] "
-			"&& min(x:bv[8], t:bv[8]) < u:bv[8] "
-			"&& v:bv[8] < max(x:bv[8], w:bv[8])).");
+TEST_CASE("S34: the fewer cases between ENUMERATE and TEST POINTS") {
+	// The move left on, the other off, gives the result; the other alone
+	// writes another.
+	auto check_cases = [](const char* src, bool points) {
+		CAPTURE(src);
+		fixture f = make(src);
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
 		{
-			const knob_guard off(ap::test_points_max, 0);
+			const knob_guard off(points ? ap::enum_max : ap::test_points_max,
+				0);
 			CHECK(same(isolate(f).indep, iso.indep));
 		}
-		const knob_guard no_enum(ap::enum_max, 0);
-		const auto points = isolate(f);
-		check_eliminated(points, f);
-		CHECK(!same(points.indep, iso.indep));
+		const knob_guard off(points ? ap::test_points_max : ap::enum_max, 0);
+		const auto other = isolate(f);
+		check_eliminated(other, f);
+		CHECK(!same(other.indep, iso.indep));
+	};
+	SUBCASE("8 cases at the candidates against 64 at the values") {
+		// Three candidates of two atoms, two ranges written as arc atoms,
+		// against three values of the four literals holding another word.
+		check_cases("ex x (x:bv[8] < { 3 }:bv[8] "
+			"&& !(x:bv[8] + t:bv[8] < c:bv[8]) "
+			"&& !(d:bv[8] < x:bv[8] + t:bv[8]) "
+			"&& !(x:bv[8] + s:bv[8] < e:bv[8]) "
+			"&& !(f:bv[8] < x:bv[8] + s:bv[8])).", true);
+	}
+	SUBCASE("4 cases at the values against 8 at the candidates") {
+		check_cases("ex x (x:bv[8] < { 2 }:bv[8] "
+			"&& x:bv[8] + a:bv[8] < b:bv[8] "
+			"&& x:bv[8] + c:bv[8] < d:bv[8]).", false);
+	}
+	SUBCASE("1 case at the values against 4 at the candidates") {
+		check_cases("ex x (x:bv[8] < { 4 }:bv[8] "
+			"&& min(x:bv[8] + r:bv[8], t:bv[8]) < u:bv[8]).", false);
+	}
+	SUBCASE("8 cases at the values against 54 at the candidates") {
+		check_cases("ex x (x:bv[8] < { 3 }:bv[8] "
+			"&& min(x:bv[8], t:bv[8]) < u:bv[8] "
+			"&& v:bv[8] < max(x:bv[8], w:bv[8])).", false);
 	}
 }
 
@@ -7995,7 +8020,7 @@ TEST_CASE("S37: the guard beside a window on the sum") {
 			+ w + " + t" + w + " < t" + w + " + { 4 }" + w + " && { 3 }" + w
 			+ " * x" + w + " < { " + (n == 4 ? "5" : "9") + " }" + w;
 		CAPTURE(body);
-		const auto iso = arcs_off(body);
+		const auto iso = disjunctions_off(body);
 		REQUIRE(iso.has_value());
 		CHECK(iso->X.empty());
 		CHECK(!holds(iso->indep, tau::wff_or));
@@ -8072,7 +8097,7 @@ TEST_CASE("S37: x on both sides with the coefficient 2 is one scaled arc") {
 		"&& x:bv[5] * { 2 }:bv[5] + t:bv[5] "
 		"< x:bv[5] * { 2 }:bv[5] + t:bv[5] + { 9 }:bv[5]";
 	check_taken(body, 5);
-	const auto iso = arcs_off(body);
+	const auto iso = disjunctions_off(body);
 	REQUIRE(iso.has_value());
 	check_atoms(iso->indep, { "t:bv[5] + { 6 }:bv[5] < { 29 }:bv[5]." });
 }
@@ -8141,10 +8166,10 @@ TEST_CASE("S37: THE PAIR MERGE takes one end of x on both sides") {
 		fixture f = make(ex_x(shared(8)).c_str());
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
+		// At `⊟u` the first literal is `t ⊟ u < 0`: that disjunct drops.
 		check_atoms(iso.indep, { "!(t:bv[8] - u:bv[8] = { 0 }:bv[8]).",
 			"!(u:bv[8] - w:bv[8] = { 0 }:bv[8]).",
-			"!(u:bv[8] - w:bv[8] - { 1 }:bv[8] < u:bv[8] - t:bv[8]) "
-				"|| !(t:bv[8] - u:bv[8] - { 1 }:bv[8] < t:bv[8] - u:bv[8])." });
+			"u:bv[8] - t:bv[8] < w:bv[8] - t:bv[8]." });
 	}
 }
 
@@ -8205,16 +8230,15 @@ TEST_CASE("S37: x on both sides of a half, and a degenerate atom") {
 		check_eliminated(iso, f);
 		check_atoms(iso.indep, { "!(t:bv[8] - u:bv[8] = { 0 }:bv[8]).",
 			"!(a:bv[8] = { 255 }:bv[8]).",
-			"!(t:bv[8] - u:bv[8] - { 1 }:bv[8] < t:bv[8] + a:bv[8] - u:bv[8] "
-				"+ { 1 }:bv[8]) || !({ 254 }:bv[8] - a:bv[8] "
-				"< u:bv[8] - t:bv[8] - a:bv[8] - { 1 }:bv[8])." });
+			"t:bv[8] + a:bv[8] - u:bv[8] + { 1 }:bv[8] < a:bv[8] + { 1 }:bv[8] "
+				"|| a:bv[8] < u:bv[8] - t:bv[8]." });
 	}
 	fixture f = make(ex_x(equation(8)).c_str());
 	const auto iso = isolate(f);
 	check_eliminated(iso, f);
 	check_atoms(iso.indep, { "!(w:bv[8] = { 0 }:bv[8]).",
-		"!(w:bv[8] - { 1 }:bv[8] < v:bv[8] - t:bv[8]) "
-			"|| t:bv[8] - v:bv[8] = { 0 }:bv[8]." });
+		"v:bv[8] - t:bv[8] < w:bv[8] "
+			"|| t:bv[8] - v:bv[8] < t:bv[8] - v:bv[8] - { 1 }:bv[8]." });
 }
 
 TEST_CASE("S37: x on both sides that stays declined") {

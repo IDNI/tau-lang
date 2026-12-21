@@ -358,11 +358,10 @@ arithmetic form (NORMALIZE_ARITH, §3):
 | `pin_width_max` | budget `B` of the WIDTH GUARD on arithmetic pins (§3): an affine pin may rewrite an atom `a` only into one of width `≤ max(|a|, B)`. `10`. Read BARE — `SIMPLIFY` and phase 2 have no ctx. Precision, never soundness; neither taint nor flush attaches |
 | `absorb_occ_max` | occurrence limit of the result joins' absorption pass (§3): a part occurring in more members than this is no candidate key, and a member all of whose parts exceed it stays unabsorbed. `32`. Read BARE — the joins have no ctx. Precision, never soundness |
 | `guard_size_max` | size limit `\|g\|` of a COMPOUND GUARD — an ∧- or ∨-node the result joins, `SIMPLIFY`'s path sweep and `TRY_DECOMPOSE`'s unit census treat as one unit with its `neg(g)` (§3, §6); `GUARD_SPLIT` reads it as the size limit of any non-literal guard part (§3), and `FOLD_SMALL_UNITS` as that of a unit (§6). `32`. Read BARE — the joins and `SIMPLIFY` have no ctx. Precision, never soundness |
-| `arc_max` | the most arcs `ARCS` takes, after the pair merge (§7, arithmetic isolation); `0` switches `ARCS` off. `3`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `window_fm_atoms_max` | the most pair atoms `WINDOW FM` leaves after its merge (§7, arithmetic isolation); `0` switches the whole family off, `WINDOW FM` and `ANCHORED ENDS`. `6`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `enum_max` | the most values the constant bounds of `ENUMERATE` may allow (§7, arithmetic isolation); `0` switches `ENUMERATE` off. `4`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `lift_arms_max` | the most literals `SPLIT MIN/MAX` leaves of one literal once THE LIFT ROW is among its splits (§7, arithmetic isolation); past it the literal is split by its plain rows alone; `0` switches THE LIFT ROW off. `4`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
-| `test_points_max` | the most distinct candidates `TEST POINTS` takes, `0` among them, and the most forms its reading gives one term (§7, arithmetic isolation); `0` switches `TEST POINTS` off. `4`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
+| `test_points_max` | the most distinct candidates `TEST POINTS` takes, and the most forms its reading gives one term (§7, arithmetic isolation); `0` switches `TEST POINTS` off. `4`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `case_literal_bits_max` | the most bits `EXPAND`'s case order charges one conjunct of a member, or the constant bounds of one variable (§6, the case order). `3`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `case_bits_max` | the most bits `EXPAND`'s case order charges one member (§6, the case order). `16`. Read BARE, like `pin_width_max`. Precision, never soundness; neither taint nor flush attaches |
 | `taint_count` | budget hits so far, GLOBAL, never reset: incremented by every source of taint, read by the memo wrappers, which cache only across an unchanged count (cache scope, below) |
@@ -403,7 +402,7 @@ changed one applies from the next component on; `propagate_growth`,
 `pin_width_max` and `absorb_occ_max` belong to `SIMPLIFY`, the pin sites
 and the joins, which run in every
 phase without a ctx, and are read bare at every use; `expand_case_max` is
-read bare too, because its budget spans components; `arc_max`,
+read bare too, because its budget spans components;
 `window_fm_atoms_max`, `enum_max`, `lift_arms_max` and `test_points_max`
 belong to the arithmetic isolation and are read bare there;
 `case_literal_bits_max` and `case_bits_max` belong to `EXPAND`'s case
@@ -547,9 +546,10 @@ expansion the cold run stopped: the two results may differ, both sound
    MONOTONE MOVE),
    conjoins the range of a renamed range term, or the variable's bounds
    mapped through it, as order atoms holding the variable, conjoins the
-   order of a renamed pair of variables as one order atom, and replaces the literals of a last variable by X-free order
-   atoms and (dis)equations under one disjunction (ARCS) or by their
-   instances (ENUMERATE, TEST POINTS), each in the one spelling above.
+   order of a renamed pair of variables as one order atom, and replaces the literals of a last variable by X-free
+   atoms under one disjunction, their instances (ENUMERATE, TEST POINTS)
+   and the arc atoms of merged pairs (TEST POINTS), each in the one
+   spelling above.
 5. **Case analysis stays inside the formula's own atom vocabulary — no
    manufactured atoms.** Every multiplying step — 2d, the case witness,
    the decomposition, `EXPAND` — distributes members the formula already
@@ -566,10 +566,10 @@ expansion the cold run stopped: the two results may differ, both sound
    form `c·AF(s) + R` of a sum holding one (THE LIFT ROW) and the
    halves `s ∸ d ≤ t` and `t ∸ d ≤ s` of `|s − t| ≤ d`, but under
    no case: their output is a conjunction. One step builds atoms and a case split outside
-   the vocabulary: the isolation's ARCS, ENUMERATE and TEST POINTS (§7)
-   take a last block variable out by a disjunction over new atoms —
-   comparisons of the arcs' starts, or the instances `φ[x ← j]` and
-   `φ[x ← τ]` — all free of the block. That
+   the vocabulary: the isolation's ENUMERATE and TEST POINTS (§7) take a
+   last block variable out by a disjunction over new atoms — the
+   instances `φ[x ← j]` and `φ[x ← τ]`, and the arc atoms of merged pairs
+   at the candidates — all free of the block. That
    disjunction is a result, X-free at its own block; an enclosing block
    meets it as a disjunctive conjunct and splits on it through 2d or
    `EXPAND`, whose case budget counts the cases.
@@ -2101,7 +2101,7 @@ PUSH_OVER_CONJUNCTION(ψ = ⋀cᵢ, X, ctx):
                                             //   below its levels is quantified
                                             //   at once (§7 DISCHARGE)
         if Xs = X: return r                                      // pushed home
-        // r may hold a disjunction of the isolation's ARCS, ENUMERATE or
+        // r may hold a disjunction of the isolation's ENUMERATE or
         // TEST POINTS (§7), which re-enters this push for X ∖ Xs: |X|
         // shrank first, and EXPAND counts its cases.
         return PUSH_BLOCK(SIMPLIFIED_AND_JOIN(r, the conjuncts of ψ not in A),
@@ -3095,15 +3095,15 @@ the pure tiers decide it without the sweep: PURE RELATIVE TO X (§1) takes
 the X-free arithmetic left behind as leaves. `ISOLATE_ARITHMETIC` applies
 those moves one variable at a time. Every move is an equivalence of `∃x`
 over the whole clause; none emits a binder, and none reads a bit. All but
-three emit no disjunction and no case. SPLIT MIN/MAX, at a pivot's turn and
+two emit no disjunction and no case. SPLIT MIN/MAX, at a pivot's turn and
 once before the final pass, replaces a literal one whole side of which is
 a `min` or `max` holding a block variable, or under static ranges a sum
 holding one, by one literal per arm, where its polarity makes that a
 conjunction, and `|s − t| ≤ d`, in either spelling, by
-`s ∸ d ≤ t ∧ t ∸ d ≤ s`. ARCS, ENUMERATE and TEST POINTS, the last
+`s ∸ d ≤ t ∧ t ∸ d ≤ s`. ENUMERATE and TEST POINTS, the last
 moves, take a variable LAST in its part and stuck after every other move, and
 replace the conjuncts holding it by a disjunction free of the block.
-WINDOW FM, the conjunctive twin of ARCS, takes a variable whose
+WINDOW FM, the conjunctive twin of TEST POINTS over arcs, takes a variable whose
 occurrences are all short arcs inside a window, LAST or not, each scaling
 it by a small coefficient or by none, and ANCHORED ENDS one whose other arcs
 all start, or all end, a constant offset from a window, by the instance at
@@ -3174,13 +3174,14 @@ the literal `x = y`. THE MULTIPLE
 equation, so it reads its equation and the occurrences it replaces, each
 ring-linear or scaled, and leaves every other one as it is; PROP 3 reads
 that none is left beside the equation.
-COUNT, RENAME, FM, WINDOW FM, ANCHORED ENDS and ARCS need every
+COUNT, RENAME, FM, WINDOW FM and ANCHORED ENDS need every
 occurrence of `x` read: each draws its conclusion from all of them. A
 SCALED occurrence is read for COUNT, the MULTIPLE, WINDOW FM and ANCHORED
 ENDS alone; every other move takes it as unreadable. THE MONOTONE MOVE
 reads each literal holding `x` whole, as a plain bound or by its
 DIRECTION (below), and no occurrence, TEST POINTS each literal holding
-`x` on the forms of its sides (below), and FOLD each literal conjunct by
+`x` as its arc, every occurrence in it read, or on the forms of its sides
+(below), and FOLD each literal conjunct by
 the STATIC RANGES of its sides (below).
 
 ENDS. A literal holding `x` gives it an END when it bounds a FORM of `x`,
@@ -3376,7 +3377,7 @@ condition, its MULTIPLE and PROP 3 — then THE MONOTONE MOVE, then
 WINDOW FM, then ANCHORED ENDS, whose own conditions stand in for
 `RE_CHECK`, and is otherwise skipped, the pass going on with the next;
 the final pass may still take it by THE MONOTONE MOVE, WINDOW FM,
-ANCHORED ENDS, ARCS or ENUMERATE (below). One passing `RE_CHECK` takes
+ANCHORED ENDS, ENUMERATE or TEST POINTS (below). One passing `RE_CHECK` takes
 RENAME, SOLVE and CONVERT, then THE MONOTONE MOVE, FM included, whose
 condition RENAME's re-spelling and CONVERT's BOUNDARY disequations can
 give, then WINDOW FM, then ANCHORED ENDS.
@@ -3875,7 +3876,8 @@ drops as `T`.
   lattice term free of `x`, as in `x < min(a, b)`, stays whole: the
   literal is one bound or arc of `x` already, which FM
   and the arc moves read whole, and its halves would enlarge FM's output,
-  add an arc toward `arc_max` and cost WINDOW FM its one-arc case. A PROTECTED
+  add an atom to each disjunct of TEST POINTS and cost WINDOW FM its
+  one-arc case. A PROTECTED
   OPERAND keeps its term whole too: an operand that is a bare variable `y`
   of `X`, `y ≠ x`, not yet tried in the pass, to which RANGE RENAME
   applies. The term is then `y`'s range term, and the rename takes the
@@ -3975,8 +3977,9 @@ drops as `T`.
   cancels `x` takes `x ← 0` first. A `∀` reaches it as the
   dual cube, where `¬` has swapped the directions.
 
-**The arcs**, which WINDOW FM, ANCHORED ENDS and ARCS read alike:
-every occurrence of `x` read and each in
+**The arcs**, which WINDOW FM, ANCHORED ENDS and TEST POINTS read alike.
+A literal holding `x` is an ARC HOLDER when every occurrence of `x` in it
+is read and it is
 - an order atom with an END (the reading, above) as written or on a
   side: `a × x ⊞ t` on one side, `a ≠ 0`, and a side `u` free of `x` on
   the other — the affine or scaled form `(a, t)`, the complement `x′` read
@@ -3987,8 +3990,9 @@ every occurrence of `x` read and each in
 
 `x` on both sides of one atom with two coefficients (`x ⊞ t < u ⊟ x`,
 `x′ < x`, `x ⊞ t < 3 × x ⊞ u`), an even disequation, a slot, a Boolean
-side and an equation decline: the values of `x` they leave need not be an
-arc.
+side and an equation are no arc holder: the values of `x` they leave need
+not be an arc. WINDOW FM and ANCHORED ENDS need every holder of `x` an
+arc holder; TEST POINTS reads the others on the forms of their sides.
 
 Each literal is an ARC under an `x`-free GUARD `g`, `g ∧ (b × x ⊟ s ≤ d)`:
 the `x` whose multiple `b·x` is one of the `d ⊞ 1` values
@@ -4014,8 +4018,8 @@ the end it is: `x ⊞ t < x ⊞ u` on its left side, `x ⊞ t < t ⊟ u`, is the
 arc of start `⊟t` and length `F ⊟ (u ⊟ t)` under `¬(t ⊟ u = 0)`, and
 `¬(x ⊞ t < x ⊞ u)` the arc of start `⊟u` and length `(u ⊟ t) ⊟ 1`, the
 full circle at `u = t`. A NON-UNIT arc, `b ≠ 1`, is read by the order
-rows with `b × x` for `x`, `2 × x ⊞ t < 2 × x ⊞ u` among them; ARCS
-declines it, and WINDOW FM and ANCHORED ENDS read it. The guard keeps
+rows with `b × x` for `x`, `2 × x ⊞ t < 2 × x ⊞ u` among them; TEST
+POINTS declines it, and WINDOW FM and ANCHORED ENDS read it. The guard keeps
 out the empty interval, which no arc spells: never drop one. CONSTANT RIGHT's
 `¬(s < c ⊞ 1)` is the second row with `u = c ⊞ 1`, so it needs no row of
 its own; a BOUNDARY equation is
@@ -4037,7 +4041,7 @@ single arcs. A merged pair whose length holds a monomial is also kept
 SPLIT, as the two arcs its ends make alone, `lo* ≤ y` and `y ≤ hi*`, each
 after strictness under its own guard, in content order. ANCHORED ENDS
 alone reads the split;
-WINDOW FM and ARCS read the merged arc, with its guard, and count
+WINDOW FM and TEST POINTS read the merged arc, with its guard, and count
 it as one. THE ARC ORDER lists the arcs of ends first, single or merged,
 in content order of their first end, then the disequations in content
 order.
@@ -4175,31 +4179,12 @@ atom left goes through SIMPLIFY_ATOM.
   `window_fm_atoms_max = 0` switches it off with WINDOW FM. A
   literal whose form cancels `x` takes `x ← 0` first, as before FM.
 
-The last three moves take a variable `x` LAST in the part: every conjunct
+The last two moves take a variable `x` LAST in the part: every conjunct
 holding `x` holds no other variable of `X`, which makes their output free
 of `X`. A literal whose form cancels `x` takes `x ← 0` first, as before FM
 and COUNT. Their output is a disjunction, so each has a cap; under an
 enclosing `∀` it dualises into clauses that `EXPAND` multiplies (below).
 
-- ARCS, every occurrence of `x` a unit arc (above), the disequation row
-  among them. Over the `k` arcs,
-
-  ```
-  ∃x ⋀ⱼ (gⱼ ∧ x ⊟ sⱼ ≤ dⱼ)   ⟺   ⋀ⱼ gⱼ  ∧  ⋁ᵢ ⋀_{j≠i} ¬(dⱼ < sᵢ ⊟ sⱼ)
-  ```
-
-  Some point lies in all arcs iff the start of one of them lies in all the
-  others. From a common point, walk down: the walk leaves the intersection
-  just below the start of some arc, and that start is still inside; if it
-  never leaves, every arc is the full circle. `k = 1` gives `g₁`. The
-  output is `k` disjuncts of `k − 1` order atoms beside the guards, each
-  start copied `2(k − 1)` times, every atom through SIMPLIFY_ATOM.
-
-  ARCS declines past `arc_max` arcs after the merge. It declines too when
-  an output atom `¬(dⱼ < sᵢ ⊟ sⱼ)` fails the pair test (above). FM keeps
-  its case, every arc anchored at `0` or `F`: there its conjunction over
-  the pairs beats a disjunction. COUNT runs first, and keeps the case it
-  answers `T`.
 - ENUMERATE, `x` with a CONSTANT UPPER BOUND — an upper bound of FM's on
   `x` itself whose end is a constant `c`, `x < c` or `¬(c < x)`, or read
   through a spelling, as `¬(x′ < c)` and `¬(x ⊞ c < c)` are `x ≤ c′` —
@@ -4221,8 +4206,12 @@ enclosing `∀` it dualises into clauses that `EXPAND` multiplies (below).
   nested inside a conjunct. WHY: every instance
   would copy the unit, and enclosing blocks then sweep every copy. It is
   the formula-level twin of the sweep's NARROWING (`BIT_BLAST`, below).
-- TEST POINTS, every conjunct holding `x` a literal `p < q`, `p = q` or a
-  negation read on the FORMS of its sides. A side is read on its form
+- TEST POINTS, every conjunct holding `x` a literal: an ARC HOLDER (the
+  arcs, above) or a literal `p < q`, `p = q` or a negation read on the
+  FORMS of its sides. The arc holders are read as the arcs read them, THE
+  PAIR MERGE first, a merged pair one arc with its guard; every arc must be
+  a unit arc, the disequation row among them, and a non-unit arc declines.
+  Every other literal is read on its forms. A side is read on its form
   (§1). A FORM OF THE SIDE IN `x` is that form with every `min` or `max`
   atom holding `x`, at any depth, read at the form of one of its
   operands: `min(s, t)` is `s` or `t` at every value. The side is
@@ -4237,14 +4226,17 @@ enclosing `∀` it dualises into clauses that `EXPAND` multiplies (below).
   disequation and a complement are read on their forms, as every side
   is.
 
-  THE STARTS. A side's BREAKPOINTS are, for each `min` or `max` atom
-  holding `x`, at any depth, and each pair of a form `P` of one operand
-  and a form `Q` of the other, the starts of `P < Q` and of `¬(P < Q)`. A
-  literal's own starts are, per pair of a form of its left side and one of
-  its right side, the ONE start of the literal read on that pair; an
-  equation is read on its difference `p`, each form of `p` against `0`. A
-  start is that of the arc (above) of the end the pair gives the form
-  holding `x`, the left one when both do, with no guard:
+  THE STARTS. An arc gives ONE start, its own `s` (the arcs' table): a
+  merged pair the start of its merged arc, its lower end's on `x ⊞ t` and
+  its upper end's on `t ⊟ x`. Every other literal gives the breakpoints of
+  its sides and its own starts. A side's BREAKPOINTS are, for each `min`
+  or `max` atom holding `x`, at any depth, and each pair of a form `P` of
+  one operand and a form `Q` of the other, the starts of `P < Q` and of
+  `¬(P < Q)`. A literal's own starts are, per pair of a form of its left
+  side and one of its right side, the ONE start of the literal read on
+  that pair; an equation is read on its difference `p`, each form of `p`
+  against `0`. A start is that of the arc (above) of the end the pair
+  gives the form holding `x`, the left one when both do, with no guard:
 
   | read on a pair of forms | start | negated |
   |---|---|---|
@@ -4257,47 +4249,81 @@ enclosing `∀` it dualises into clauses that `EXPAND` multiplies (below).
   | `x ⊞ t = 0` | `⊟t` | `1 ⊟ t` |
   | `t ⊟ x = 0` | `t` | `t ⊞ 1` |
 
-  A pair neither form of which holds `x` gives none. Over the conjuncts
-  holding `x`, `T(L)` the breakpoints of `L`'s sides and its own starts,
+  A pair neither form of which holds `x` gives none. The CANDIDATES are the
+  starts so collected: the arcs' starts and, over the other literals `L`,
+  `T(L)`, the breakpoints of `L`'s sides and its own starts. With `gⱼ` the
+  guards of the arc `j`,
 
   ```
-  ∃x ⋀ⱼ Lⱼ(x)   ⟺   ⋁_{τ ∈ {0} ∪ ⋃ⱼ T(Lⱼ)} ⋀ⱼ Lⱼ[x ← τ]
+  ∃x ⋀ⱼ Lⱼ(x)   ⟺   ⋀_{arcs j} gⱼ  ∧  ⋁_τ ( ⋀_{arcs j, sⱼ ≠ τ} Aⱼ(τ)  ∧  ⋀_{others L} L[x ← τ] )
   ```
 
-  A literal holds on the `x` where, for some choice of forms, the choice
-  is the one in force and the literal holds on it. Walking down from a
-  common point, the first point left lies just below a start of one
-  literal's set: a breakpoint, or the arc of the literal on one pair. A
-  wrong candidate only fails, so no guard keeps out an empty arc. A
-  CANDIDATE is a form, spelled as a lone term as ARCS spells a start and
-  deduplicated as that term; the candidate `0` is the terminal, as THE
-  MONOTONE MOVE builds its end, since the hooks fold `min` and `max`
-  against the terminals alone. The instances keep their `min` and `max`,
-  now free of `x`, and each is SIMPLIFIED (inv. 6), as ENUMERATE's: one
-  that folds to `T` makes the result `T`, one that folds to `F` drops.
+  over the candidates `τ`: an arc writes nothing at its own start, and
+  elsewhere `Aⱼ(τ)`, for a merged pair its ARC ATOM `¬(dⱼ < τ ⊟ sⱼ)` where
+  that passes the width rule (below), else the instances of its two
+  literals, and for an arc of one literal its instance `Lⱼ[x ← τ]`. A
+  literal holds on the `x` where, for some choice of forms, the choice is
+  the one in force and the literal holds on it. Walking down from a common
+  point, the first point left lies just below a start of one literal's
+  set: a breakpoint, the arc of the literal on one pair, or an arc's
+  start; if the walk never leaves, every value is common and any candidate
+  shows it, so the move needs one: with no candidate it declines. The
+  guards are free of `x`, and under them an arc of one literal is that
+  literal, a merged pair its two literals; an arc atom holds at `τ` iff
+  `τ` lies on the arc, which its own start always does. A wrong candidate
+  only fails, so no guard keeps out an empty arc of a breakpoint or of an
+  own start. Over arcs alone the move is
+  `⋀ⱼ gⱼ ∧ ⋁ᵢ ⋀_{j≠i} Aⱼ(sᵢ)`: some point lies on every arc iff the start
+  of one lies on all the others.
+
+  A CANDIDATE is a form, spelled as a lone term and deduplicated as that
+  term, the arcs' starts collected first in THE ARC ORDER, a candidate met
+  again keeping the literal it was first read from; it is the own start of
+  every arc whose start is spelled so. A candidate that is the constant
+  `0` is the terminal, as THE MONOTONE MOVE builds its end, since the hooks
+  fold `min` and `max` against the terminals alone. The instances keep
+  their `min` and `max`, now free of `x`, each arc atom goes through
+  SIMPLIFY_ATOM, and each disjunct is SIMPLIFIED (inv. 6), as ENUMERATE's
+  instances: one that folds to `T` leaves the guards alone, one that folds
+  to `F` drops.
 
   The reading declines once a term has more than `test_points_max` forms,
-  and the candidates are counted as they are collected, `0` among them,
-  the move declining at the first distinct one past `test_points_max`.
-  Every instance passes THE PAIR TEST (above) of its literal and the
-  literal its candidate was read from, else the move declines. It
-  declines too when a conjunct holding `x` is no literal it takes, a
-  binder unit among them, as ENUMERATE, and when `x` has a ring-linear
-  equation of valuation `0`: that is SOLVE's, as for ARCS, and a SOLVE
-  its guard refused must not come back through the laxer pair test.
-  `arc_max` bounds ARCS alone: TEST POINTS takes a cube ARCS declines past
-  it.
+  and the candidates are counted as they are collected, the move declining
+  at the first distinct one past `test_points_max`. THE WIDTH RULE, tested
+  before anything is written: every instance passes THE PAIR TEST (above)
+  of its literal and the literal its candidate was read from — an arc's
+  start is read from its literal, a merged pair's from its lower literal
+  on `x ⊞ t` and its upper one on `t ⊟ x` — else the move declines. A
+  merged pair writes its arc atom where that passes the WIDTH GUARD's rule
+  (§3), `|a′|` the variables the atom holds and `|a|` the widest of the
+  pair's two literals and the literal its candidate was read from, else
+  its two instances, each tested as an instance. A guard is not tested: it
+  compares two sides the formula holds, each from one literal, as an atom
+  of FM_BOUNDS does. The move declines too when a conjunct holding `x` is
+  no literal it takes, a binder unit among them, as ENUMERATE, and when
+  `x` has a ring-linear equation of valuation `0`: that is SOLVE's, and a
+  SOLVE its guard refused must not come back through the laxer pair test.
+  FM keeps its case, every arc anchored at `0` or `F`: there its
+  conjunction over the pairs beats a disjunction. COUNT runs first, and
+  keeps the case it answers `T`.
 
-In the final pass THE MONOTONE MOVE, after FM, then WINDOW FM and
-ANCHORED ENDS go before ARCS: their output is a conjunction.
-ARCS goes before ENUMERATE when both apply: its output is word-level and
-needs no case copy of the other literals. ENUMERATE goes before TEST
-POINTS: its instances are at constants, so the bounds fold away and no
-atom widens. WHY the caps: under an enclosing `∀` the
-disjunction dualises into `k` clauses of `k − 1` literals, which `EXPAND`
-multiplies into `(k − 1)ᵏ` cases — 8 at `k = 3`, so three such results fit
-`expand_case_max` — ENUMERATE's `v` instances of `m` literals into
-`mᵛ`, and TEST POINTS' `p` candidates of `k` literals into `kᵖ`.
+In the final pass THE MONOTONE MOVE, FM its first case, then WINDOW FM
+and ANCHORED ENDS go before ENUMERATE and TEST POINTS: their output is a
+conjunction. Under an enclosing `∀` a disjunction of disjuncts of
+`m₁, …, m_v` atoms dualises into clauses that `EXPAND` multiplies into
+`m₁·…·m_v` CASES. Where both last moves apply, the one of fewer cases
+goes, ENUMERATE on a tie, both counted on the reading before anything is
+written, each an upper estimate before folding: ENUMERATE's `hᵛ`, `v` its
+values and `h` the literals holding `x` that hold another variable — a
+literal of `x` alone folds at a constant; TEST POINTS' the product over
+its candidates of the atoms of that disjunct, a merged pair `1` as its arc
+atom and `2` as its instances, every other literal `1` and the
+candidate's own arc none. `x < 3` beside the ranges `c ≤ x ⊞ t ≤ d` and
+`e ≤ x ⊞ s ≤ f` counts `4³ = 64` for ENUMERATE and `2³ = 8` for TEST
+POINTS, three candidates of two atoms; `x < 4 ∧ min(x ⊞ r, t) < u` counts
+`1⁴ = 1` against `1·2·2 = 4`. WHY the caps: the cases grow as powers, 8
+at three candidates of two atoms, so three such results fit
+`expand_case_max`.
 
 **The guard on SOLVE.** SOLVE's substitution — `x ← w`, or the mask, whose
 witness in a unit's atoms is `R·M_{n−v} ∪ x·M_{n−v}′` — passes the WIDTH
@@ -4398,7 +4424,7 @@ finite side (step 3), with no variable of `X` under arithmetic or in an
 order atom.
 Otherwise the part is isolated again, from the part as it entered, with the
 SAFE moves alone — FOLD, COUNT, THE MONOTONE MOVE, RANGE RENAME, THE PAIR
-RULE, SPLIT MIN/MAX, WINDOW FM, ANCHORED ENDS, ARCS,
+RULE, SPLIT MIN/MAX, WINDOW FM, ANCHORED ENDS,
 ENUMERATE, TEST POINTS, SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole
 part, a lattice witness by THE ARM-WISE TEST, PROP 3, and the
 MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows, guarded over the
@@ -4408,10 +4434,11 @@ replaces `e` by `e` without `x`, scaled by a power of two. A multiple that
 leaves a residue runs in the ALL pass alone. WHY: the SAFE pass keeps only
 what eliminates, as its SOLVE does, and a multiple that leaves `x` would
 widen atoms without removing it. A multiple the SAFE pass would not take
-counts as unsafe in the ALL pass. ARCS builds `a⁻¹·q` and new sums and
-ENUMERATE and TEST POINTS copy conjuncts, but only into atoms free of `X`,
-which never reach this block's tier 2 or solver; so all three run in both
-passes and none counts as unsafe, and an ALL pass that fired no unsafe move takes the SAFE pass's
+counts as unsafe in the ALL pass. TEST POINTS builds `a⁻¹·q` and new
+sums at the arcs' starts, and ENUMERATE and TEST POINTS copy conjuncts,
+but only into atoms free of `X`, which never reach this block's tier 2 or
+solver; so both run in both passes and neither counts as unsafe, and an
+ALL pass that fired no unsafe move takes the SAFE pass's
 steps. WINDOW FM brings no inverse and no mask; a block variable in both
 starts of a pair gets the sum or difference of its two coefficients there —
 `x ⊞ y < 3 ∧ x ⊟ y < 3` gives `2·y ⊞ 2 ≤ 4` — and a pair atom scales a
@@ -4522,10 +4549,10 @@ ISOLATE_PART(φ, X, moves, ctx) → formula:
         else if ANCHORED ENDS applies to x:                 // no cap: one
             φ ← ANCHORED ENDS(x, φ)                         //   instance a
                                                             //   literal
-        else if ARCS applies to x:      φ ← ARCS(x, φ)      // ≤ arc_max arcs
-        else if ENUMERATE applies to x: φ ← ENUMERATE(x, φ) // ≤ enum_max values
-        else if TEST POINTS applies to x:                   // ≤ test_points_max
-            φ ← TEST POINTS(x, φ)                           //   candidates
+        else if ENUMERATE or TEST POINTS applies to x:      // ≤ enum_max
+            φ ← the one of fewer cases(x, φ),               //   values, ≤
+                ENUMERATE on a tie                          //   test_points_max
+                                                            //   candidates
         else: continue                                      // x stays STUCK
         X ← X ∖ {x}                     // the output is free of X: no
     return φ                            //   sibling changes, one pass
@@ -5015,7 +5042,7 @@ inside it.
 | edge | measure |
 |---|---|
 | `PUSH_BLOCK` key canonicalisation | the stripped remainder is a proper sub-conjunction at no higher sum, and the strip fires at most once per chain — the remainder holds no X-free conjunct |
-| `PUSH_OVER_DISJUNCTION`, `PUSH_OVER_CONJUNCTION` scope narrowing | a disjunct lowers the sum — its own disjunctive conjuncts lie inside it, below the disjunction's count; one part of the split is a proper sub-conjunction at no higher sum; the settle move strictly shrinks `X`; its replacement may hold one positive per component and a negative tree over the remaining variables (§7), conjuncts like any other to the smaller block, and a disjunction of the isolation's ARCS, ENUMERATE or TEST POINTS, free of the sub-block, which the smaller block takes through 2d or `EXPAND` like any ∨, its cases counted by the case budget |
+| `PUSH_OVER_DISJUNCTION`, `PUSH_OVER_CONJUNCTION` scope narrowing | a disjunct lowers the sum — its own disjunctive conjuncts lie inside it, below the disjunction's count; one part of the split is a proper sub-conjunction at no higher sum; the settle move strictly shrinks `X`; its replacement may hold one positive per component and a negative tree over the remaining variables (§7), conjuncts like any other to the smaller block, and a disjunction of the isolation's ENUMERATE or TEST POINTS, free of the sub-block, which the smaller block takes through 2d or `EXPAND` like any ∨, its cases counted by the case budget |
 | `TRY_FAST_PATHS` (2a, 2b) | leaves: both go straight to `ELIMINATE_BLOCK` — 2a's as one clause `⋀P ∧ l` per negative leaf plus the one clause `⋀P` — never back into `PUSH_BLOCK` |
 | the witness and case-witness steps (§6) | `X` strictly shrinks — the pin or case pin deletes its binder before re-entry; the residual it leaves is free of that binder |
 | the shared-disjunct step (§6) | the sum, at unchanged `|X|`: the `k ≥ 2` disjunctive conjuncts holding `d` become ONE, `d ∨ (r₁ ∧ … ∧ rₖ)`, which lowers the sum by `(k−1)·|d|₈` at least; the joins only fold, and the factoring-edge `SIMPLIFY` grows nothing (the measure, above) |
@@ -5025,7 +5052,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, FOLD at the top of each round and once before the final pass, each literal tried at most once per FOLD and only dropped, none built; each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, WINDOW FM and ANCHORED ENDS included, at most once, SOLVE by the arms of a lattice witness writing at most two halves per receiving literal, the width rule bounding a chain, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, its direction reading at most four static ranges per sum LOCAL BY RANGE tries, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half of a lattice row strictly smaller than its literal, each half of THE ABS ROW holding one distance fewer, each half of THE LIFT ROW one lattice operator fewer, at most `lift_arms_max` halves of one literal once a LIFT ROW is among its splits, its certificate reading one static range per lattice summand it tries, none built, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes THE MONOTONE MOVE, WINDOW FM, ANCHORED ENDS, ARCS, ENUMERATE or TEST POINTS at most once, TEST POINTS building at most `test_points_max` instances, its reading at most `test_points_max` forms per term, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, FOLD at the top of each round and once before the final pass, each literal tried at most once per FOLD and only dropped, none built; each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, WINDOW FM and ANCHORED ENDS included, at most once, SOLVE by the arms of a lattice witness writing at most two halves per receiving literal, the width rule bounding a chain, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, its direction reading at most four static ranges per sum LOCAL BY RANGE tries, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half of a lattice row strictly smaller than its literal, each half of THE ABS ROW holding one distance fewer, each half of THE LIFT ROW one lattice operator fewer, at most `lift_arms_max` halves of one literal once a LIFT ROW is among its splits, its certificate reading one static range per lattice summand it tries, none built, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes THE MONOTONE MOVE, WINDOW FM, ANCHORED ENDS, ENUMERATE or TEST POINTS at most once, both counts taken before either writes, TEST POINTS building at most `test_points_max` disjuncts, its reading at most `test_points_max` forms per term, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |
@@ -5081,10 +5108,11 @@ how long a caller waits.
   range term above a level that left a bound, which is not monotone in the
   bare variable, and likewise the form-level `t ∸ x` and `|x − E|` beside a
   plain bound; literals of both directions beside each other, whose pairs
-  need a clause; ARCS, ENUMERATE and TEST POINTS with several block variables left, which would
-  recurse locally on each case under one shared case budget; the coset
-  form of ARCS for one common coefficient `2ᵛ` on `x`, which rounds each
-  start up to a multiple of `2ᵛ`; ENUMERATE through binder units; the
+  need a clause; ENUMERATE and TEST POINTS with several block variables
+  left, which would recurse locally on each case under one shared case
+  budget; the coset form of TEST POINTS' arcs for one common coefficient
+  `2ᵛ` on `x`, which rounds each start up to a multiple of `2ᵛ`;
+  ENUMERATE through binder units; the
   MULTIPLE inside negative trees and binder units, whose occurrences are
   unread, so an even pivot beside one takes the mask. The push still reads
   arithmetic only as whole atoms: its witness steps pin a lone-variable

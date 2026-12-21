@@ -6,7 +6,7 @@
  * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
  * router's step 1′, with its moves FOLD, COUNT, SOLVE, CONVERT, RENAME, RANGE
  * RENAME, THE PAIR RULE, SPLIT MIN/MAX, THE MONOTONE MOVE, WINDOW FM,
- * ANCHORED ENDS, ARCS, ENUMERATE and TEST POINTS and the
+ * ANCHORED ENDS, ENUMERATE and TEST POINTS and the
  * transaction that keeps or drops a part's rewrite.
  *
  * A conjunct is read once for the whole block, in the backed regime: the
@@ -265,10 +265,12 @@ struct isolation {
  * giving way to `2ⁿ⁻ᵛ·q = 0`, or to `t·M_v = 0` when `q` or `−q` is a plain
  * Boolean term `t`. A residue left takes the mask, on its fresh facts.
  *
- * THE ARCS: every occurrence of `x` an order atom with an end on its form
+ * THE ARCS: a literal holding `x` is an ARC HOLDER when every occurrence of
+ * `x` in it is read and it is an order atom with an end on its form
  * `a·x ⊞ t`, as written or on a side, or a disequation with an odd
  * coefficient, each an ARC `b·x ⊟ s ≤ d` under an `x`-free guard, `b` the
- * lesser of `a` and `⊟a`, `1` for a disequation. A literal enters by one
+ * lesser of `a` and `⊟a`, `1` for a disequation; WINDOW FM and ANCHORED
+ * ENDS need every holder an arc holder. A literal enters by one
  * end: its written one, or of `x` on both sides the side whose group holds
  * another literal's written end of the other kind, the left first, else
  * the left; a group's first lower and upper end so taken merge into one
@@ -324,33 +326,40 @@ struct isolation {
  *
  * THE FINAL PASS: a candidate still in the block and LAST — every conjunct
  * holding it holds no other variable of the block — takes THE MONOTONE
- * MOVE, FM included, else WINDOW FM, else ANCHORED ENDS, else ARCS,
- * else ENUMERATE, else TEST POINTS, in both passes, and leaves the
- * block; the disjunction ARCS, ENUMERATE or TEST POINTS emits is free of
- * the block and goes to `indep`. ARCS: `∃x` of `k` unit arcs is the guards
- * and `⋁ᵢ ⋀_{j≠i} sᵢ ⊟ sⱼ ≤ dⱼ`. Declined past `arc_max` arcs, on an arc
- * with `b > 1`, or when a pair fails the pair test. ENUMERATE: a constant
+ * MOVE, FM included, else WINDOW FM, else ANCHORED ENDS, else ENUMERATE or
+ * TEST POINTS, the one of fewer CASES, ENUMERATE on a tie, in both passes,
+ * and leaves the block; the disjunction ENUMERATE or TEST POINTS emits is
+ * free of the block and goes to `indep`. The cases, counted before
+ * anything is written, are ENUMERATE's `hᵛ` over its `v` values, `h` the
+ * literals holding `x` that hold another variable, and TEST POINTS'
+ * product over its candidates of the atoms written there. ENUMERATE: a constant
  * upper bound on `x` itself, at most `enum_max` values the constant bounds
  * allow, and no binder unit holding `x`, nested in a holder or not; `∃x` is
  * the disjunction of the instances `x ← j` of the conjuncts holding `x`,
  * over those values.
  *
- * TEST POINTS: every conjunct holding `x` an equation or order literal whose
- * sides are PIECEWISE UNIT — each side's FORMS, every `min` or `max`
- * summand holding `x` read at a form of either operand, at any depth, hold
- * `x` in the monomial `x` alone with coefficient `0`, `1` or `−1` — and no
- * two COMPARED forms, of the two operands of such a summand or of the two
- * sides of the literal, holding `x` with opposite signs. The candidates are
- * `0`, the terminal, and the start of the arc of each comparison's end on
- * the form holding `x`, the left one when both do:
- * both polarities of `P < Q` for the forms of the operands of each such
- * summand, and per pair of forms of the literal's sides the literal's own,
- * an equation read as each form of its difference against `0`. `∃x` is the
- * disjunction of the instances `x ← τ` of the conjuncts holding `x` over
- * the distinct candidates, as ENUMERATE's. Declined past `test_points_max`
- * forms of one term or distinct candidates, `0` counted, when an instance
- * fails the pair test of its literal and the one its candidate was read
- * from, or when `x` has a ring-linear equation of valuation `0`, SOLVE's.
+ * TEST POINTS: every conjunct holding `x` an arc holder, its arcs unit
+ * arcs, or an equation or order literal whose sides are PIECEWISE UNIT —
+ * each side's FORMS, every `min` or `max` summand holding `x` read at a
+ * form of either operand, at any depth, hold `x` in the monomial `x` alone
+ * with coefficient `0`, `1` or `−1` — and no two COMPARED forms, of the two
+ * operands of such a summand or of the two sides of the literal, holding
+ * `x` with opposite signs. The candidates are each arc's start, a merged
+ * pair's that of its merged arc, and for every other literal the start of
+ * the arc of each comparison's end on the form holding `x`, the left one
+ * when both do: both polarities of `P < Q` for the forms of the operands
+ * of each such summand, and per pair of forms of the literal's sides the
+ * literal's own, an equation read as each form of its difference against
+ * `0`. `∃x` is the arcs' guards and the disjunction over the distinct
+ * candidates of the instances `x ← τ` of the other literals beside, for
+ * each arc whose start `τ` is not, the instance of its literal, or of a
+ * merged pair its arc atom, `τ` on the arc, where that passes the width
+ * rule against its two literals and the one its candidate was read from,
+ * else its two instances. Declined with no candidate, past
+ * `test_points_max` forms of one term or distinct candidates, on an arc
+ * with `b > 1`, when an instance fails the pair test of its literal and
+ * the one its candidate was read from, or when `x` has a ring-linear
+ * equation of valuation `0`, SOLVE's.
  *
  * RANGE RENAME: when every occurrence of `x`, trees and units included, lies
  * inside a copy of one RANGE TERM `g` — `min` or `max` of an operand `p`
@@ -422,10 +431,10 @@ struct isolation {
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
  * it entered, with the SAFE moves alone — FOLD, COUNT, THE MONOTONE MOVE,
  * RANGE RENAME, THE PAIR RULE, SPLIT MIN/MAX, WINDOW FM, ANCHORED ENDS,
- * ARCS, ENUMERATE, TEST POINTS,
+ * ENUMERATE, TEST POINTS,
  * and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part,
  * a lattice witness by the arm-wise test, PROP 3, and the MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows.
- * ARCS, ENUMERATE and TEST POINTS build only atoms free of the block;
+ * ENUMERATE and TEST POINTS build only atoms free of the block;
  * WINDOW FM brings no inverse and no mask, a sibling in both starts of a
  * pair taking the sum or difference of its two coefficients there, after a
  * coefficient of the formula scaled one start;
@@ -441,12 +450,12 @@ struct isolation {
  * occurrence read, but for RANGE RENAME's plain bounds, THE PAIR RULE's
  * sums and literal and the literals the arm-wise test reads;
  * ENUMERATE reads its constant bounds alone, the MULTIPLE its equation and
- * the occurrences it replaces. COUNT, RENAME, FM, WINDOW FM, ANCHORED ENDS
- * and ARCS need every occurrence of their variable read, a scaled one
+ * the occurrences it replaces. COUNT, RENAME, FM, WINDOW FM and ANCHORED
+ * ENDS need every occurrence of their variable read, a scaled one
  * counting as read for COUNT, the MULTIPLE, WINDOW FM and ANCHORED ENDS
  * alone. A literal whose form cancels `x` keeps its value under `x ← 0`,
  * and gets it before `x` leaves the block by COUNT, FM, PROP 3, WINDOW FM,
- * ANCHORED ENDS, ARCS, ENUMERATE or TEST POINTS,
+ * ANCHORED ENDS, ENUMERATE or TEST POINTS,
  * where `x` must not stay free once its binder is gone, and before a slot
  * RENAME, whose atoms it then need not hand over.
  *
@@ -488,14 +497,14 @@ struct isolation {
  * test once per untried bare operand until that variable's holders change.
  * The arcs of a variable
  * are read once, with one scan of its holders, for WINDOW FM, ANCHORED
- * ENDS and ARCS alike; WINDOW FM checks one product per pair, builds one
- * form per pair, stopping at the first atom past the cap, and merges each
- * into those of its form; ANCHORED ENDS builds
- * two forms per arc and one substitution per holder; ARCS builds
- * `k(k − 1)` atoms over `k` arcs, ENUMERATE one substitution per value and
- * holder, TEST POINTS at most `test_points_max` forms per term, a start per
- * pair of compared forms, one pair test per candidate and holder and one
- * substitution per candidate and holder.
+ * ENDS and TEST POINTS alike; WINDOW FM checks one product per pair, builds
+ * one form per pair, stopping at the first atom past the cap, and merges
+ * each into those of its form; ANCHORED ENDS builds
+ * two forms per arc and one substitution per holder; ENUMERATE one
+ * substitution per value and holder, TEST POINTS at most `test_points_max`
+ * forms per term, a start per arc and per pair of compared forms, one arc
+ * atom per candidate and merged pair, one pair test per candidate and
+ * instance and one substitution per candidate and instance written.
  */
 template <NodeType node>
 std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
