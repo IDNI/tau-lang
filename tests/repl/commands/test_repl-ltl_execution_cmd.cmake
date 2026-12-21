@@ -241,3 +241,15 @@ add_multiline_repl_test(ltl_execution-qlt_multi_state_run_no_mixed_type_warning
 	"(o1\\[0\\] := -1.*o1\\[1\\] := 2.*o1\\[2\\] := -1.*o1\\[3\\] := 2|o1\\[0\\] := 2.*o1\\[1\\] := -1.*o1\\[2\\] := 2.*o1\\[3\\] := -1)"
 	STDIN "run 4 steps (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt))).\\nq\\nq\\n"
 	FAIL_REGEX "mix BA types|Error" REQUIRES qlt ltlsynt)
+
+# A past operator over a future one is asked at its start, as the decision
+# reads it: H (F (o1 = i1 && [t = 0])) at step 0 is F (o1 = i1 && [t = 0]),
+# so the run copies i1[0] at step 0, as the run of the F alone does.
+add_multiline_repl_test(ltl_execution_cmd-past_over_future_asked_at_start
+	"o1\\[0\\] := 1.*o1\\[1\\] := .*o1\\[2\\] := "
+	STDIN "i1:bv[1] := in console. o1:bv[1] := out console. run 3 steps H(F(o1[t]:bv[1] = i1[t]:bv[1] && [t = 0])).\\n1\\n0\\n0\\nq\\n"
+	REQUIRES ltlsynt bv)
+add_multiline_repl_test(ltl_execution_cmd-once_over_future_asked_at_start
+	"o1\\[0\\] := 1.*o1\\[1\\] := .*o1\\[2\\] := "
+	STDIN "i1:bv[1] := in console. o1:bv[1] := out console. run 3 steps O(F(o1[t]:bv[1] = i1[t]:bv[1] && [t = 0])).\\n1\\n0\\n0\\nq\\n"
+	REQUIRES ltlsynt bv)
