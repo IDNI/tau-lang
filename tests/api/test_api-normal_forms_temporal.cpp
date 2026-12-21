@@ -49,6 +49,12 @@ std::vector<std::string> temporal_formulas() {
 	fs.push_back(bin(bin(a, "R", b), "^^", un("F", c)));
 	fs.push_back(neg(bin(bin(a, "U", b), "->", bin(c, "W", a))));
 	fs.push_back(neg(bin(a, "S", bin(b, "U", a))));
+	// A past-only operand beside a temporal statement holds at every
+	// step as an operand: the negation forms put its `always` in before
+	// they push the expansion's negation into it.
+	fs.push_back(bin(bin(a, "S", b), "->", un("G", c)));
+	fs.push_back(bin(un("H", a), "<->", un("F", c)));
+	fs.push_back(bin(neg(bin(a, "T", b)), "^^", un("G", c)));
 	return fs;
 }
 
@@ -130,6 +136,76 @@ TEST_SUITE("normal forms of temporal formulas") {
 				CAPTURE(tau_api::to_str(nf_r.value()));
 				CHECK(negations_at_atoms(nf_r.value()));
 			}
+		}
+	}
+
+	// A formula without a future operator holds at every step, and so does
+	// one as an operand of `<->`, `->` or `^^` beside a temporal statement:
+	// `P <-> always Q` is `(always P) <-> always Q`. The `always` goes on
+	// the operand before the expansion of the connective negates it; on
+	// `always !P` instead the first formula was F, so the normal forms of a
+	// past-only formula, which make its `always` explicit, were not
+	// equivalent to it.
+	TEST_CASE("a past-only operand beside a temporal statement holds at "
+		"every step" * doctest::skip(!ltlsynt_available()))
+	{
+		const std::string s = bin(a, "S", b);
+		const std::string h = un("H", a);
+		const std::string fs[] = {
+			bin(s, "<->", un("G", s)),
+			bin(un("G", s), "<->", s),
+			bin(s, "->", un("G", s)),
+			bin(un("G", s), "->", s),
+			neg(bin(s, "^^", un("G", s))),
+			bin(neg(s), "<->", un("G", neg(s))),
+			bin(h, "<->", un("G", h)),
+			bin(bin(s, "->", un("G", s)), "&&",
+				bin(h, "<->", un("G", h))),
+		};
+		for (const auto& f : fs) {
+			CAPTURE(f);
+			auto r = tau_api::valid(f);
+			REQUIRE(r.has_value());
+			CHECK(r.value());
+		}
+		// The antecedent's always is its own, not the statement's.
+		auto r = tau_api::valid(bin(s, "->", un("G", c)));
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r.value());
+	}
+
+	// `!always a` is `sometimes !a`, and `!sometimes a` is `always !a`
+	// (README, Lookback initialization, 6). Over traces they are one
+	// property also when `a` reads an input, so realizability, which sat
+	// decides too, and validity, which reads an input as an output, give
+	// both shapes one verdict.
+	TEST_CASE("the duals of always and sometimes agree with an input"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::string oi = "o1[t]:bv[1] = i1[t]:bv[1]";
+		const std::string oi0 = p(oi) + " || i1[t]:bv[1] = {0}:bv[1]";
+		struct { std::string negated, dual; bool realizable; } cases[] = {
+			// the program answers each input with the other value
+			{ neg(un("G", oi)), un("F", neg(oi)), true },
+			{ neg(un("F", oi)), un("G", neg(oi)), true },
+			// the environment keeps i1 at 0
+			{ neg(un("G", oi0)), un("F", neg(oi0)), false },
+		};
+		for (const auto& cs : cases) {
+			CAPTURE(cs.negated);
+			for (const std::string& f : { cs.negated, cs.dual }) {
+				CAPTURE(f);
+				auto sat = tau_api::sat(f);
+				REQUIRE(sat.has_value());
+				CHECK(sat.value() == cs.realizable);
+				auto real = tau_api::realizable(f);
+				REQUIRE(real.has_value());
+				CHECK(real.value() == cs.realizable);
+			}
+			auto eq = tau_api::valid(p(cs.negated) + " <-> "
+				+ p(cs.dual));
+			REQUIRE(eq.has_value());
+			CHECK(eq.value());
 		}
 	}
 

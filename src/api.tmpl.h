@@ -2329,6 +2329,13 @@ result<tref> normal_form(tref expr, W&& on_wff, B&& on_bf,
 	TAU_TRY(tref simplified, api<node>::simplify(
 		join_registered_definitions<node>(expr)));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
+	// A form that pushes a negation into an antecedent, or into an operand
+	// of `<->` or `^^`, without a future operator beside one with it would
+	// move that part's implicit `always` below the negation: it is made
+	// explicit first.
+	if (tau::get(a).is(tau::wff)) {
+		TAU_TRY(a, (place_implicit_always<node, true>(a)));
+	}
 	tref n = nullptr;
 	switch (tau::get(a).get_type()) {
 	case tau::wff: { TAU_TRY(n, on_wff(a)); break; }

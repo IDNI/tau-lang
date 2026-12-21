@@ -1216,6 +1216,41 @@ TEST_SUITE("place_implicit_always") {
 			"always ((o1[t] = 0) S (o2[t] = 0))") );
 	}
 
+	TEST_CASE("an antecedent beside a future operator is always below its "
+		"negation")
+	{
+		tref fm = parse_wff_or_fail("((o1[t] = 0) S (o2[t] = 0)) -> "
+			"(sometimes o3[t] = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(!(always ((o1[t] = 0) S (o2[t] = 0))))"
+			" || (sometimes o3[t] = 0)") );
+	}
+
+	TEST_CASE("an operand of <-> beside a future operator is always as an "
+		"operand")
+	{
+		tref fm = parse_wff_or_fail("(!((o1[t] = 0) S (o2[t] = 0))) <-> "
+			"(sometimes o3[t] = 0)");
+		auto r = place_implicit_always<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"(always !((o1[t] = 0) S (o2[t] = 0)))"
+			" <-> (sometimes o3[t] = 0)") );
+	}
+
+	TEST_CASE("the negation forms get only the always below a negation") {
+		tref fm = parse_wff_or_fail("((o4[t] = 0) S (o5[t] = 0)) || "
+			"(((o1[t] = 0) S (o2[t] = 0)) -> (sometimes o3[t] = 0))");
+		auto r = place_implicit_always<node_t, true>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_wff_mod_and_or(r.value(),
+			"((o4[t] = 0) S (o5[t] = 0))"
+			" || (!(always ((o1[t] = 0) S (o2[t] = 0))))"
+			" || (sometimes o3[t] = 0)") );
+	}
+
 	TEST_CASE("a formula without a temporal variable stays bare") {
 		tref fm = parse_wff_or_fail("(always x = 0) && (sometimes y = 0)");
 		auto r = place_implicit_always<node_t>(fm);

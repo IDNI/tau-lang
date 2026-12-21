@@ -130,13 +130,28 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part);
  * members of each such `&&` chain are merged as `flatten_always_conjuncts`
  * merges them.
  *
+ * The `always` goes on what is written, before the front end's expansion of
+ * `->`, `<->` and `^^` negates it: in a `||` chain the negated members
+ * `!P1`, ..., `!Pn` (the antecedents of `->`) are one `!always (P1 && ...
+ * && Pn)`, so `P -> always Q` is `(always P) -> always Q`; and of an
+ * expansion of `u <-> v` or `u ^^ v` (`hooks_detail::parity_operands`) with
+ * a future operator in one operand only, the other operand is `always` as
+ * an operand, so `P <-> always Q` is `(always P) <-> always Q`. Both only
+ * for a part that depends on the step (a stream read at a relative step, a
+ * time constraint): below or above the negation, the `always` of one that
+ * reads streams at fixed steps only means the same.
+ *
  * @tparam node Tree node type.
+ * @tparam negated_parts_only When `true`, only these negated parts get
+ * their `always`, and the rest of @p fm stays as written. The negation
+ * normal forms take this first, so that pushing a negation into such a part
+ * keeps its meaning.
  * @param fm The formula; must not be null.
  * @return @p fm with its implicit `always` explicit, @p fm itself when there
  * is nothing to place or merge. A data quantifier whose variable is free in
  * a temporal member of its scope keeps its prefix as written.
  */
-template <NodeType node>
+template <NodeType node, bool negated_parts_only = false>
 result<tref> place_implicit_always(tref fm);
 
 /**

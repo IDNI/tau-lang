@@ -1019,7 +1019,12 @@ steps before step 0, where `S` finds no witness and `T` asks nothing, so
 step, and each of its conjuncts with `S` or `T` is such a clause, read from
 its own lookback, not with the other conjuncts:
 `(o1[t+1] = 1) S (o2[t+1] = 1)` is `G((o1[t] = 1) S (o2[t] = 1 && [t >=
-1]))` read from step 1. On finite traces a forward reference is not
+1]))` read from step 1. Beside a future operator, such a part holds at
+every step as the operand it is written as, before `->`, `<->` or `^^`
+negates it: `P -> always Q` is `(always P) -> always Q`, and `<->` and
+`^^` likewise, so `valid ((o1[t] = 1) S (o2[t] = 1)) <-> always ((o1[t] =
+1) S (o2[t] = 1))` is `T`. A negated member of a disjunction is read as
+the antecedent it stands for: `!P || always Q` is `P -> always Q`. On finite traces a forward reference is not
 rewritten: each comparison reads its value ahead at its own step, and a
 value past the end of the trace makes it false (see
 [Finite traces (LTLf)](#finite-traces-ltlf)); one inside `S` or `T` is
