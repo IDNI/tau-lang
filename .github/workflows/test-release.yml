@@ -780,9 +780,8 @@ jobs:
       # No Spot from brew: its Intel bottle is older than the 2.16 whose
       # `ltlsynt --semantics=Moore` the ltl-witness game needs, so the store
       # package supplies the tools.
-      - name: Install the binding venv and coreutils
+      - name: Install the binding venv
         run: |
-          brew install coreutils
           # The -all preset configures the binding, so configure needs the
           # venv interpreter.
           ./dev dep-python-venv
@@ -856,9 +855,8 @@ jobs:
       # No Spot from brew: its Intel bottle is older than the 2.16 whose
       # `ltlsynt --semantics=Moore` the ltl-witness game needs, so the store
       # package supplies the tools.
-      - name: Install the binding venv, coreutils, and ccache
+      - name: Install the binding venv and ccache
         run: |
-          brew install coreutils
           scripts/ci/install-ccache-macos.sh
           ./dev dep-python-venv
 
@@ -964,9 +962,9 @@ jobs:
           restore-keys: |
             tau-store-macos-arm64-
 
-      - name: Install the binding venv, spot, and coreutils
+      - name: Install the binding venv and spot
         run: |
-          brew install spot coreutils
+          brew install spot
           # The -all preset configures the binding, so configure needs the
           # venv interpreter.
           ./dev dep-python-venv
@@ -1047,9 +1045,9 @@ jobs:
           key: tau-store-macos-arm64-${{ env.TARGET }}
           fail-on-cache-miss: true
 
-      - name: Install the binding venv, spot, coreutils, and ccache
+      - name: Install the binding venv, spot, and ccache
         run: |
-          brew install spot coreutils
+          brew install spot
           scripts/ci/install-ccache-macos.sh
           ./dev dep-python-venv
 
