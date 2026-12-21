@@ -139,12 +139,11 @@ add_multiline_repl_test(interpreter_paths-update_constant_of_other_type_refused
 	STDIN "run 2 steps always (u[t] = i1[t] && o1[t]:sbf = <:c>).\\nalways o2[t] = <:c>.\\nalways o2[t]:tau = <:c>:tau.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|o2\\[[0-1]\\] :=|Assertion|Aborted" TIMEOUT 120)
 # UNVERIFIED (re-derived 21 Dec 2026, not run). A constant in a fresh
-# session, on the line that types o1 as sbf: the constant is read while the
-# line is typed, before the line's types are recorded, and its o1, named
-# without a type, is the stream o1 of the formula around it (one namespace
-# of streams), of the type sbf that formula's inference gives it. The line
-# is typed again with that type once a pass found it, and the constant read
-# again takes it (tau_constant_line_types). At step 0 the run
+# session, on the line that types o1 as sbf: its o1, named without a type,
+# is the stream o1 of the formula around it (one namespace of streams), of
+# the type sbf the command's text gives it: the command is typed together
+# with the constant's body before the constant is read, once, with that
+# type (command_stream_types). At step 0 the run
 # writes o1[0] := 0 and u[0] := { always o1[t] = 1 }, whose o1 is the run's
 # sbf stream: the update is applied after step 0, o1 = 1 wins over the
 # clause o1 = 0 it contradicts, and o1 is 1 from step 1 on. Before, the
@@ -165,7 +164,7 @@ add_multiline_repl_test(interpreter_paths-spec_update_of_line_type_applied_befor
 	"o1\\[0\\] := 0[^~]*Updated specification[^~]*continue\\?"
 	STDIN "disable benchmarks\\nrun always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"
 	FAIL_REGEX "o1:tau in the update|another type than the run|other than the running one|Assertion|Aborted" TIMEOUT 120)
-# The type the line gives o1 may come from its inference, not from an
+# The type the command gives o1 may come from its inference, not from an
 # annotation of o1: o1 = o2 with o2 annotated sbf makes o1 sbf, and the
 # constant's o1 is that sbf stream, so the update is applied.
 add_multiline_repl_test(interpreter_paths-spec_update_of_inferred_line_type_applied
@@ -174,8 +173,8 @@ add_multiline_repl_test(interpreter_paths-spec_update_of_inferred_line_type_appl
 	FAIL_REGEX "o1:tau in the update|another type than the run|other than the running one|Assertion|Aborted" TIMEOUT 120)
 # UNVERIFIED (derived by hand 21 Dec 2026, not run). The same constant in a
 # leaf of |||, which is read as a constant of its own: the inner constant is
-# read inside the leaf's reading, and its o1 is still the line's sbf stream
-# (the leaf annotates it; tau_constant_line_types holds at any depth). Before,
+# read inside the leaf's reading, and its o1 is still the command's sbf
+# stream (the leaf annotates it; the typing holds at any depth). Before,
 # the inner constant saw neither the line's nor the session's type, its o1
 # was tau, and an update it wrote was declined with that type error. Only
 # the decline is excluded here: which program of the union the run plays
@@ -192,7 +191,7 @@ add_multiline_repl_test(interpreter_paths-spec_update_in_a_union_leaf_takes_the_
 # reading of its own types (tau) stood, the input was accepted, and the
 # update it carried was declined with advice that could not work.
 add_multiline_repl_test(interpreter_paths-input_not_typing_with_the_run_types_refused
-	"the constant does not type[^\n]*with o1:bv\\[1\\], o2:sbf"
+	"Incompatible type information[^\n]*(:bv\\[1\\][^\n]*:sbf|:sbf[^\n]*:bv\\[1\\])"
 	STDIN "disable benchmarks\\nrun 2 steps always (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:sbf = 0).\\nalways o1[t] = o2[t].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|in the update|Assertion|Aborted" TIMEOUT 120)
 # UNVERIFIED (re-derived 21 Dec 2026, not run). A stream a constant names

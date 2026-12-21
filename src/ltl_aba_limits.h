@@ -20,8 +20,8 @@
 #include <cstdlib>
 #include <cctype>
 #include <cstddef>
-#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -623,79 +623,37 @@ inline thread_local bool tau_constant_shift = false;
 /// top level of a command or a specification file, never inside a value.
 inline thread_local bool semantic_operators_allowed = true;
 
-/// One typing per command of the streams that its constants of type tau
-/// name: one namespace of streams, one type per stream, at any depth of
-/// nested constants and whatever the order in which the constants are read.
-/// The outermost type inference of a command or a specification keeps one
-/// (infer_ba_types), and every constant read while it runs works with it
-/// (parse_tau). The line's types (`types`) are those its own text fixes:
-/// - the annotations of its constants and of the formula around them, tau
-///   included;
-/// - a type, tau included, that the inference of the formula or of a
-///   constant's text gives a stream it names without one, the line's types
-///   given (a type given by default only is none; one the formula takes
-///   from the session only is none either).
-/// A stream given two such types is a type error of the line (`clash`).
-/// The line's type of a stream wins over the session's (`session`: the
-/// streams of the scope the formula is typed in, as the commands before it
-/// on the line left it): a stream named without a type takes the line's
-/// type, or else the session's. A constant read, or a formula typed, before
-/// the line had the type of a stream it names is read or typed again in
-/// another pass (`read_without`). A constant that does not type with those
-/// types is a type error once the line's types are final (`errors`, each
-/// once), never read with others. What a reading records in the session is
-/// recorded once the line's types are final, from the last pass only
-/// (`record`).
-struct tau_constant_line_types {
-	struct clash_t { std::string name; size_t first, second; };
+/// The typing of the streams of a command and of its constants of type tau,
+/// at any depth (one namespace of streams, one type per stream). Before any
+/// constant is read, the command's formula is typed once together with the
+/// bodies of its constants, parsed only (command_stream_types,
+/// ba_types_inference.tmpl.h); `types` is what that typing gives each
+/// stream, by name, tau for a stream nothing types. While it runs
+/// (`typing`), a constant of type tau is not read: its body takes part as a
+/// tree of its own. Then each constant is read once, with `types`
+/// (parse_tau), and its value kept in `read` for the rest of the command's
+/// typing. A proof that runs meanwhile has a session of its own and none of
+/// this (private_session_scope).
+struct tau_stream_typing {
+	bool typing = false;
 	std::map<std::string, size_t> types;
-	std::map<std::string, size_t> session;
-	std::set<std::string> read_without;
-	std::optional<clash_t> clash;
-	/// message and value of each type error of a constant
-	std::vector<std::pair<std::string, std::string>> errors;
-	std::vector<std::function<void()>> record;
-	/// Gives the stream @p name the type @p type on the line; a second,
-	/// other type is kept as the clash, if none was found before.
-	void give(const std::string& name, size_t type) {
-		auto [it, fresh] = types.emplace(name, type);
-		if (!fresh && it->second != type && !clash)
-			clash = clash_t{ name, it->second, type };
-	}
-	/// Keeps the type error @p msg of @p value, once however often the
-	/// constant is read in a pass.
-	void error(std::string msg, std::string value) {
-		std::pair<std::string, std::string> e{ std::move(msg),
-			std::move(value) };
-		if (std::ranges::find(errors, e) == errors.end())
-			errors.push_back(std::move(e));
-	}
-	/// What a new pass starts from: the types found stay.
-	void next_pass() {
-		read_without.clear(), errors.clear(), record.clear();
-	}
+	/// the value of each constant read, by its source text and whether it
+	/// is read as a stream value (of the reader's node type)
+	std::map<std::pair<std::string, bool>, std::shared_ptr<const void>> read;
 };
 
-/// The typing of the command whose outermost inference runs, or nullptr.
-inline thread_local tau_constant_line_types* tau_constant_line = nullptr;
+/// The typing of the command being typed, or nullptr.
+inline thread_local tau_stream_typing* tau_stream_typing_in_force = nullptr;
 
-/// The names of the streams the innermost running inference of a formula or
-/// of a constant's text gives a type by default only, or nullptr when none
-/// asks for them (infer_ba_types_pass records them).
-inline thread_local std::set<std::string>* tau_defaulted_streams = nullptr;
-
-/// The extent in which the streams typed by default are recorded in
-/// `names`.
-struct tau_defaulted_streams_scope {
-	std::set<std::string> names;
-	std::set<std::string>* const saved
-		= std::exchange(tau_defaulted_streams, &names);
-	tau_defaulted_streams_scope() = default;
-	~tau_defaulted_streams_scope() { tau_defaulted_streams = saved; }
-	tau_defaulted_streams_scope(const tau_defaulted_streams_scope&)
+/// The extent in which @p t is the typing in force.
+struct tau_stream_typing_scope {
+	tau_stream_typing* const saved;
+	explicit tau_stream_typing_scope(tau_stream_typing* t)
+		: saved(std::exchange(tau_stream_typing_in_force, t)) {}
+	~tau_stream_typing_scope() { tau_stream_typing_in_force = saved; }
+	tau_stream_typing_scope(const tau_stream_typing_scope&) = delete;
+	tau_stream_typing_scope& operator=(const tau_stream_typing_scope&)
 		= delete;
-	tau_defaulted_streams_scope& operator=(
-		const tau_defaulted_streams_scope&) = delete;
 };
 
 /// The extent of a parse of a value, where semantic_operators_allowed is
