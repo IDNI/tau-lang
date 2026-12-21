@@ -500,6 +500,11 @@ private:
 	htrefs rr_defs;
 	/// Stored input and output stream definitions, as declared.
 	htrefs io_defs;
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_FUNCTIONAL_BV)
+	// Only the exact command being dispatched may consume its prepared row.
+	htref functional_spec;
+	std::shared_ptr<step_provider<node>> functional_plan;
+#endif
 	// ADT type_def statements accepted via def_type_cmd, kept so they can be
 	// prepended (before rr_defs/io_defs) wherever a spec is assembled from
 	// stored definitions -- see get_applied() -- and, via names, so a `type`
