@@ -231,6 +231,23 @@ add_multiline_repl_test(tau_one_algebra-complement_update_is_not_refused
 	STDIN "run 2 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1).\\n{ always o2[t]:bv[1] = 0 }:tau'\\nF\\nq\\nq\\n"
 	FAIL_REGEX "w_ps[^\n]*:=|an update is one specification|no update was performed|${_toa_fail}"
 	REQUIRES ltlsynt bv)
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). The complement of a
+# value the run carries (one with a past operator, read by its
+# normalization alone) is the complement of its set of programs too, not
+# the negation of its specification. i3 = {A}:tau with A = always
+# (H(i1 = 0) -> o2 = 1), and u = i3'. The negation of A, sometimes
+# (H(i1 = 0) && o2 = 0), is unrealizable: the environment plays i1 = 1 and
+# H(i1 = 0) never holds again. A' is realizable: a program that keeps o2 at
+# 0 breaks A on the input path that keeps i1 at 0. So the update is
+# applied, and o1 = 1 is kept (the update shares no output with it). At
+# step 1 i1 and i3 are read, 0 each, in either order; u[1] is read only
+# at step 2, after the run. Before, `'` built the negation as a literal
+# (no term), the run revised by it, and the update was dropped.
+add_multiline_repl_test(tau_one_algebra-carried_complement_update_is_the_complement
+	"Updated specification.*o1\\[1\\] := 1[\r\n]"
+	STDIN "run 2 steps G(u[t] = i3[t]') && G(o1[t]:bv[1] = 1).\\n{ always (H(i1[t]:bv[1] = 0) -> o2[t]:bv[1] = 1) }:tau\\n0\\n0\\nq\\nq\\nq\\n"
+	FAIL_REGEX "w_ps[^\n]*:=|no update was performed|o1\\[1\\] := 0|${_toa_fail}"
+	REQUIRES ltlsynt bv)
 
 # --- 12. a run value is kept as written ---------------------------------------
 # The update `G(i2 = 1 -> o2 = 0)` is not valid (so not 1), and it is never

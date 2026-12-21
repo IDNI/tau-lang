@@ -738,12 +738,22 @@ static tref complement_own_starts(tref nnf) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
-	// Inside a run an update the run carries keeps the negation in place:
-	// its normalization, which reads it (read_with_run), then folds
-	// `x & x'` to F. The complement of such an update is one.
-	if (tau_ba_detail::read_with_run(*this))
-		return tau_ba<BAs...>(tau_ba<BAs...>(nso_rr.rec_relations,
-			tau::geth(tau::build_wff_neg(nso_rr.main->get()))), true);
+	// Inside a run an update the run carries keeps the negation in place
+	// as its main: its normalization, which reads it (read_with_run), then
+	// folds `x & x'` to F. The complement of such an update is one, and it
+	// is the complement of its set of programs, not the negation of its
+	// specification: it keeps the term `x'`, which the revision compiles
+	// (interpreter::update_specification). A double complement is the
+	// element.
+	if (tau_ba_detail::read_with_run(*this)) {
+		tref t = tau_ba_detail::complement_term(*this);
+		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t))
+			return tau_ba<BAs...>(*c, true);
+		return tau_ba<BAs...>(tau_ba_detail::marked_written_relative(
+			tau_ba<BAs...>(nso_rr.rec_relations,
+				tau::build_wff_neg(nso_rr.main->get()), t),
+			written_relative), true);
+	}
 	if (run_update)
 		return tau_ba<BAs...>(~tau_ba<BAs...>(*this, false), true);
 	// The negation of the specification is not the complement of its set
@@ -2768,10 +2778,21 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// Inside a run an update the run carries is read by its normalization
 	// alone (read_with_run): none of its paths is decided, the memo, whose
 	// rows are decided, is neither read nor written, and the normal form
-	// is an update the run carries.
+	// is an update the run carries. An expression (a union, an
+	// intersection, a complement of such updates) keeps its term as
+	// written beside the normalized main: the term is the element, which
+	// the revision compiles (interpreter::update_specification), and the
+	// main only the Boolean combination of the formulas of its literals,
+	// so `{A}:tau | {B}:tau` stays that union, never the literal
+	// `{A || B}:tau`.
 	if (tau_ba_detail::read_with_run(fm)) {
 		result<tau_ba<BAs...>> r;
 		TAU_TRY(tref normalized, normalizer<node>(fm.nso_rr));
+		if (tref t = tau_ba_detail::element_term_tree(fm))
+			return r.with_value(tau_ba<BAs...>(
+				tau_ba_detail::marked_written_relative(
+					tau_ba<BAs...>(rewriter::rules{}, normalized, t),
+					fm.written_relative), true));
 		return r.with_value(tau_ba<BAs...>(
 			tau_ba<BAs...>(tree<node>::geth(normalized)), true));
 	}
