@@ -53,6 +53,8 @@
 #include "eliminate/eliminate_block.h"
 // the push — the hub, which includes the steps
 #include "push/push_block.h"
+// quantifiers over Boolean functions
+#include "../second_order/so_tau.h"
 // the driver
 #include "driver/block.h"
 #include "driver/driver.h"

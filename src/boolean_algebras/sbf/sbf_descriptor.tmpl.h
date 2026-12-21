@@ -104,6 +104,22 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 		return bf_constant(value ? sbf_one() : sbf_zero());
 	}
 
+	/// The sbf constant @p c with its letters x1 .. xk replaced by 0 or 1 as
+	/// @p bits say: the value of the function `c` at a point of {0, 1}^k.
+	static tref constant_at_letters(tref c, const std::vector<bool>& bits) {
+		const auto& t = tau::get(c);
+		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		if (!x.is_ba_constant()) return c;
+		const auto v = x.get_ba_constant();
+		const sbf_ba* f = std::get_if<sbf_ba>(&v);
+		if (!f) return c;
+		std::map<int_t, sbf_ba> letters;
+		for (size_t i = 0; i < bits.size(); ++i)
+			letters.emplace(var_dict("x" + std::to_string(i + 1)),
+				bits[i] ? sbf_one() : sbf_zero());
+		return bf_constant((*f)->compose(letters));
+	}
+
 	/// @p x unchanged: a BDD is already in normal form.
 	static result<sbf_ba> normalize(const sbf_ba& x) {
 		return result<sbf_ba>{normalize_sbf(x)};

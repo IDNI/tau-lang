@@ -6,6 +6,7 @@
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
+#include "second_order/so_link.h"
 #include "ltl_aba_limits.h" // tau_body_definition_names
 
 #include <algorithm>
@@ -1457,6 +1458,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		return false;
 	};
 
+	// The argument lists being printed that belong to an application.
+	std::unordered_set<tref> applications;
 	auto on_enter = [&](tref ref, tref parent) {
 		DBG(assert(ref != nullptr);)
 		const auto& t = get(ref);
@@ -1509,7 +1512,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case weak_mark:         out("*"); break;
 			case fp_fallback:       out(" fallback "); break;
 			// wraps
-			case ref_args:          out("(");
+			case ref_args:
+						// f(x), kept as a call `apply(f, x)`
+						// (so_link.h), is written as it was typed
+						if (parent && second_order::is_application<node>(
+							parent)) applications.insert(ref);
+						else applications.erase(ref), out("(");
 						if (parent && parent == def_head
 							&& !def_head_done)
 							++in_def_head;
@@ -1762,6 +1770,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					}
 					// the name of a file stream reads back in its call
 					else if (nt == file_name) out("file(\"" + s + "\")");
+					// printed as its first argument, the function
+					else if (nt == sym
+						&& second_order::is_application_name(s)) ;
 					// a definition of the body of a constant, renamed
 					// apart for the typing of its command, is named as
 					// written in what that typing says
@@ -2014,6 +2025,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					out(get(ty));
 				out(" := "); break;
 			case ref_args:
+				if (applications.contains(parent)
+					&& p.first() == left) { out("("); break; }
+				[[fallthrough]];
 			case bf_min:
 			case bf_max:
 			case offsets:

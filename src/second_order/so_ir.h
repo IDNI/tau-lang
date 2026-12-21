@@ -1,0 +1,484 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file so_ir.h
+ * @brief Quantification over Boolean functions: the intermediate
+ * representation the elimination works on.
+ *
+ * A formula with function variables is translated into this small DAG,
+ * eliminated here, and translated back (see so_tau.h for the translation
+ * from and to Tau trees). Nothing in this file knows Tau trees, so the whole
+ * method can be tested against a brute-force oracle over small finite
+ * algebras (tests/second_order/).
+ *
+ * TERMS denote elements of one Boolean algebra B: 0, 1, element variables,
+ * closed constants of B (behind the constants interface below), opaque
+ * leaves (a subterm the method does not read, with its free variables
+ * recorded), the operations ' & | ^ (^ the ring sum), and APPLICATIONS
+ * f(t1, ..., tk) of a function variable f of arity k to terms of B.
+ * A k-ary Boolean function over B is f(x) = U_a f(a) x^a over its 2^k
+ * minterm coefficients f(a) in B (a in {0,1}^k).
+ *
+ * FORMULAS are in negation normal form: T, F, t = 0, t != 0, n-ary
+ * conjunction and disjunction, ex / all over a list of variables (element
+ * or function variables), and opaque atoms (a formula the method does not
+ * read, with a polarity and its free variables).
+ *
+ * Invariants: nodes are hash-consed, so equal content is one id; the
+ * builders fold constants and units; every binder introduces variables no
+ * other binder of the same formula introduces (the translation and the
+ * method only ever create fresh variables), so substitution never captures.
+ */
+
+#ifndef __IDNI__TAU__SECOND_ORDER__SO_IR_H__
+#define __IDNI__TAU__SECOND_ORDER__SO_IR_H__
+
+#include <algorithm>
+#include <compare>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace idni::tau_lang::second_order {
+
+using vid = uint32_t; // a variable (element or function)
+using tid = uint32_t; // a term node
+using cid = uint32_t; // a closed constant of B, owned by the constants interface
+
+/// A formula node: a type of its own, so that a term is never taken for one.
+struct fid {
+	uint32_t v = 0;
+	auto operator<=>(const fid&) const = default;
+};
+struct fid_hash {
+	size_t operator()(fid f) const { return std::hash<uint32_t>{}(f.v); }
+};
+
+/**
+ * @brief The closed constants of the base algebra B.
+ *
+ * The method combines constants only through these operations and asks
+ * only whether a closed constant is 0. An answer it cannot give is
+ * `nullopt`, and the method then never relies on the constant being 0.
+ * `bits()` is the width m of a finite B = 2^m whose constants are read
+ * bit by bit (bool: 1, bv[m]: m), or 0 when B offers no such reading;
+ * only the solver path for the hard rest (so_cegar.h) uses it.
+ */
+struct constants {
+	virtual ~constants() = default;
+	virtual cid zero() = 0;
+	virtual cid one() = 0;
+	virtual cid meet(cid a, cid b) = 0;
+	virtual cid join(cid a, cid b) = 0;
+	virtual cid complement(cid a) = 0;
+	virtual cid ring_sum(cid a, cid b) {
+		return join(meet(a, complement(b)), meet(complement(a), b));
+	}
+	virtual std::optional<bool> is_zero(cid a) = 0;
+	virtual unsigned bits() { return 0; }
+	virtual bool bit(cid, unsigned) { return false; }
+	virtual cid from_bits(const std::vector<bool>&) { return zero(); }
+	virtual std::string to_string(cid a) { return "c" + std::to_string(a); }
+};
+
+/// The kinds of term nodes.
+enum class tk : uint8_t { zero, one, var, cst, leaf, neg, conj, disj, xr, app };
+
+/// The kinds of formula nodes.
+enum class fk : uint8_t { t, f, eq0, ne0, conj, disj, ex, all, opaque };
+
+/// A variable: an element of B, or a function of `arity` arguments over B
+/// whose minterm coefficients range over B, or over {0, 1} only when
+/// `bool_coeffs` (the functions of an `sbf[k]` variable).
+struct var_info {
+	std::string name;
+	bool fn = false;
+	unsigned arity = 0;
+	bool bool_coeffs = false;
+};
+
+struct tnode {
+	tk k;
+	uint32_t a = 0;          // var: vid; cst: cid; leaf: leaf id; app: vid
+	std::vector<tid> ch{};   // neg: 1; conj/disj/xr: 2; app: the arguments
+	bool operator==(const tnode&) const = default;
+};
+
+struct fnode {
+	fk k;
+	uint32_t a = 0;           // eq0/ne0: tid; opaque: opaque id
+	bool pos = true;          // opaque: polarity
+	std::vector<fid> ch{};    // conj/disj: members; ex/all: the body
+	std::vector<vid> vars{};  // ex/all: the bound variables, in order
+	bool operator==(const fnode&) const = default;
+};
+
+struct node_hash {
+	size_t operator()(const tnode& n) const {
+		size_t h = static_cast<size_t>(n.k) * 1000003u ^ n.a;
+		for (auto c : n.ch) h = h * 31 + c + 0x9e3779b9;
+		return h;
+	}
+	size_t operator()(const fnode& n) const {
+		size_t h = static_cast<size_t>(n.k) * 1000033u ^ n.a ^ (n.pos ? 7 : 0);
+		for (auto c : n.ch) h = h * 31 + c.v + 0x9e3779b9;
+		for (auto c : n.vars) h = h * 37 + c + 0x7f4a7c15;
+		return h;
+	}
+};
+
+/// Free variables of a node: element variables and function variables
+/// (the head of an application, or one recorded inside a leaf).
+using varset = std::set<vid>;
+
+/**
+ * @brief The IR store: variables, hash-consed terms and formulas, and their
+ * cached free variables.
+ */
+struct ir {
+	explicit ir(constants& c) : C(c) {
+		T_ = mk_f({ fk::t });
+		F_ = mk_f({ fk::f });
+		zero_ = mk_t({ tk::zero });
+		one_ = mk_t({ tk::one });
+	}
+
+	constants& C;
+	std::vector<var_info> vars;
+	std::vector<tnode> terms;
+	std::vector<fnode> formulas;
+	std::vector<varset> leaf_fv;    // per leaf id
+	std::vector<varset> opaque_fv;  // per opaque id
+
+	// --- variables ----------------------------------------------------------
+
+	vid new_var(const std::string& name) {
+		vars.push_back({ name, false, 0, false });
+		return static_cast<vid>(vars.size() - 1);
+	}
+	vid new_fn(const std::string& name, unsigned arity, bool bool_coeffs = false) {
+		vars.push_back({ name, true, arity, bool_coeffs });
+		return static_cast<vid>(vars.size() - 1);
+	}
+	/// A fresh element variable named after @p base.
+	vid fresh(const std::string& base) {
+		return new_var(base + "_" + std::to_string(vars.size()));
+	}
+	bool is_fn(vid v) const { return vars[v].fn; }
+	uint32_t new_leaf(varset fv) {
+		leaf_fv.push_back(std::move(fv));
+		return static_cast<uint32_t>(leaf_fv.size() - 1);
+	}
+	uint32_t new_opaque(varset fv) {
+		opaque_fv.push_back(std::move(fv));
+		return static_cast<uint32_t>(opaque_fv.size() - 1);
+	}
+
+	// --- terms --------------------------------------------------------------
+
+	tid zero() const { return zero_; }
+	tid one() const { return one_; }
+	const tnode& t(tid x) const { return terms[x]; }
+	const fnode& f(fid x) const { return formulas[x.v]; }
+
+	tid var(vid v) { return mk_t({ tk::var, v }); }
+	tid leaf(uint32_t l) { return mk_t({ tk::leaf, l }); }
+	tid cst(cid c) {
+		if (auto z = C.is_zero(c); z && *z) return zero_;
+		if (auto z = C.is_zero(C.complement(c)); z && *z) return one_;
+		return mk_t({ tk::cst, c });
+	}
+	tid app(vid f, std::vector<tid> args) {
+		return mk_t({ tk::app, f, std::move(args) });
+	}
+	tid neg(tid x) {
+		const tnode& n = terms[x];
+		switch (n.k) {
+		case tk::zero: return one_;
+		case tk::one: return zero_;
+		case tk::neg: return n.ch[0];
+		case tk::cst: return cst(C.complement(n.a));
+		default: return mk_t({ tk::neg, 0, { x } });
+		}
+	}
+	tid conj(tid x, tid y) {
+		if (x == zero_ || y == zero_) return zero_;
+		if (x == one_) return y;
+		if (y == one_) return x;
+		if (x == y) return x;
+		if (is_neg_of(x, y)) return zero_;
+		if (terms[x].k == tk::cst && terms[y].k == tk::cst)
+			return cst(C.meet(terms[x].a, terms[y].a));
+		if (x > y) std::swap(x, y);
+		return mk_t({ tk::conj, 0, { x, y } });
+	}
+	tid disj(tid x, tid y) {
+		if (x == one_ || y == one_) return one_;
+		if (x == zero_) return y;
+		if (y == zero_) return x;
+		if (x == y) return x;
+		if (is_neg_of(x, y)) return one_;
+		if (terms[x].k == tk::cst && terms[y].k == tk::cst)
+			return cst(C.join(terms[x].a, terms[y].a));
+		if (x > y) std::swap(x, y);
+		return mk_t({ tk::disj, 0, { x, y } });
+	}
+	tid xr(tid x, tid y) {
+		if (x == zero_) return y;
+		if (y == zero_) return x;
+		if (x == one_) return neg(y);
+		if (y == one_) return neg(x);
+		if (x == y) return zero_;
+		if (is_neg_of(x, y)) return one_;
+		if (terms[x].k == tk::cst && terms[y].k == tk::cst)
+			return cst(C.ring_sum(terms[x].a, terms[y].a));
+		if (x > y) std::swap(x, y);
+		return mk_t({ tk::xr, 0, { x, y } });
+	}
+	tid conj(const std::vector<tid>& xs) {
+		tid r = one_;
+		for (tid x : xs) r = conj(r, x);
+		return r;
+	}
+	tid disj(const std::vector<tid>& xs) {
+		tid r = zero_;
+		for (tid x : xs) r = disj(r, x);
+		return r;
+	}
+	/// x^a for a bit: x when a is 1, x' when a is 0.
+	tid lit(tid x, bool a) { return a ? x : neg(x); }
+	/// The exponent t^s = AND_l (t_l + s_l)': the Boolean value that the two
+	/// argument tuples are equal.
+	tid exponent(const std::vector<tid>& t, const std::vector<tid>& s) {
+		tid r = one_;
+		for (size_t l = 0; l < t.size() && l < s.size(); ++l)
+			r = conj(r, neg(xr(t[l], s[l])));
+		return r;
+	}
+	/// The minterm x̄^ā = AND_i x_i^{a_i} for the bitstring @p a (bit i of
+	/// the integer is a_i).
+	tid minterm(const std::vector<tid>& x, uint64_t a) {
+		tid r = one_;
+		for (size_t i = 0; i < x.size(); ++i) r = conj(r, lit(x[i], (a >> i) & 1));
+		return r;
+	}
+
+	// --- formulas -----------------------------------------------------------
+
+	fid T() const { return T_; }
+	fid F() const { return F_; }
+	fid eq0(tid x) {
+		if (x == zero_) return T_;
+		if (x == one_) return F_;
+		if (terms[x].k == tk::cst)
+			if (auto z = C.is_zero(terms[x].a)) return *z ? T_ : F_;
+		return mk_f({ fk::eq0, x });
+	}
+	fid ne0(tid x) {
+		if (x == zero_) return F_;
+		if (x == one_) return T_;
+		if (terms[x].k == tk::cst)
+			if (auto z = C.is_zero(terms[x].a)) return *z ? F_ : T_;
+		return mk_f({ fk::ne0, x });
+	}
+	/// t = s, as (t + s) = 0.
+	fid eq(tid x, tid y) { return eq0(xr(x, y)); }
+	fid opaque(uint32_t id, bool pos) {
+		fnode n{ fk::opaque, id };
+		n.pos = pos;
+		return mk_f(std::move(n));
+	}
+	fid conj(std::vector<fid> xs) { return junction(fk::conj, std::move(xs)); }
+	fid disj(std::vector<fid> xs) { return junction(fk::disj, std::move(xs)); }
+	fid conj(fid x, fid y) { return conj(std::vector<fid>{ x, y }); }
+	fid disj(fid x, fid y) { return disj(std::vector<fid>{ x, y }); }
+	fid ex(std::vector<vid> vs, fid body) { return quant(fk::ex, std::move(vs), body); }
+	fid all(std::vector<vid> vs, fid body) { return quant(fk::all, std::move(vs), body); }
+
+	/// The negation, in negation normal form.
+	fid neg(fid x) {
+		if (auto it = neg_memo.find(x); it != neg_memo.end()) return it->second;
+		const fnode n = formulas[x.v];
+		fid r;
+		switch (n.k) {
+		case fk::t: r = F_; break;
+		case fk::f: r = T_; break;
+		case fk::eq0: r = ne0(n.a); break;
+		case fk::ne0: r = eq0(n.a); break;
+		case fk::opaque: r = opaque(n.a, !n.pos); break;
+		case fk::conj: case fk::disj: {
+			std::vector<fid> m;
+			for (fid c : n.ch) m.push_back(neg(c));
+			r = n.k == fk::conj ? disj(std::move(m)) : conj(std::move(m));
+			break;
+		}
+		case fk::ex: r = all(n.vars, neg(n.ch[0])); break;
+		case fk::all: r = ex(n.vars, neg(n.ch[0])); break;
+		default: r = x;
+		}
+		neg_memo[x] = r;
+		neg_memo[r] = x;
+		return r;
+	}
+
+	// --- free variables (cached) ---------------------------------------------
+
+	const varset& fv_t(tid x) {
+		if (auto it = tfv.find(x); it != tfv.end()) return it->second;
+		varset s;
+		const tnode n = terms[x];
+		switch (n.k) {
+		case tk::var: s.insert(n.a); break;
+		case tk::leaf: s = leaf_fv[n.a]; break;
+		case tk::app: s.insert(n.a); [[fallthrough]];
+		default:
+			for (tid c : n.ch) { const varset& cs = fv_t(c); s.insert(cs.begin(), cs.end()); }
+		}
+		return tfv.emplace(x, std::move(s)).first->second;
+	}
+	const varset& fv(fid x) {
+		if (auto it = ffv.find(x); it != ffv.end()) return it->second;
+		varset s;
+		const fnode n = formulas[x.v];
+		switch (n.k) {
+		case fk::eq0: case fk::ne0: s = fv_t(n.a); break;
+		case fk::opaque: s = opaque_fv[n.a]; break;
+		case fk::conj: case fk::disj:
+			for (fid c : n.ch) { const varset& cs = fv(c); s.insert(cs.begin(), cs.end()); }
+			break;
+		case fk::ex: case fk::all:
+			s = fv(n.ch[0]);
+			for (vid v : n.vars) s.erase(v);
+			break;
+		default: break;
+		}
+		return ffv.emplace(x, std::move(s)).first->second;
+	}
+	bool mentions(fid x, vid v) { return fv(x).contains(v); }
+	bool mentions_t(tid x, vid v) { return fv_t(x).contains(v); }
+
+	// --- printing (diagnostics and tests) --------------------------------------
+
+	std::string str_t(tid x) {
+		const tnode& n = terms[x];
+		switch (n.k) {
+		case tk::zero: return "0";
+		case tk::one: return "1";
+		case tk::var: return vars[n.a].name;
+		case tk::cst: return "{" + C.to_string(n.a) + "}";
+		case tk::leaf: return "L" + std::to_string(n.a);
+		case tk::neg: return "(" + str_t(n.ch[0]) + ")'";
+		case tk::conj: return "(" + str_t(n.ch[0]) + " & " + str_t(n.ch[1]) + ")";
+		case tk::disj: return "(" + str_t(n.ch[0]) + " | " + str_t(n.ch[1]) + ")";
+		case tk::xr: return "(" + str_t(n.ch[0]) + " ^ " + str_t(n.ch[1]) + ")";
+		case tk::app: {
+			std::string s = vars[n.a].name + "(";
+			for (size_t i = 0; i < n.ch.size(); ++i)
+				s += (i ? ", " : "") + str_t(n.ch[i]);
+			return s + ")";
+		}
+		}
+		return "?";
+	}
+	std::string str(fid x) {
+		const fnode& n = formulas[x.v];
+		switch (n.k) {
+		case fk::t: return "T";
+		case fk::f: return "F";
+		case fk::eq0: return str_t(n.a) + " = 0";
+		case fk::ne0: return str_t(n.a) + " != 0";
+		case fk::opaque: return std::string(n.pos ? "" : "!") + "O" + std::to_string(n.a);
+		case fk::conj: case fk::disj: {
+			std::string s = "(";
+			for (size_t i = 0; i < n.ch.size(); ++i)
+				s += (i ? (n.k == fk::conj ? " && " : " || ") : "") + str(n.ch[i]);
+			return s + ")";
+		}
+		case fk::ex: case fk::all: {
+			std::string s = n.k == fk::ex ? "ex " : "all ";
+			for (size_t i = 0; i < n.vars.size(); ++i)
+				s += (i ? ", " : "") + vars[n.vars[i]].name;
+			return "(" + s + " " + str(n.ch[0]) + ")";
+		}
+		}
+		return "?";
+	}
+
+private:
+	tid zero_ = 0, one_ = 0;
+	fid T_{}, F_{};
+	std::unordered_map<tnode, tid, node_hash> tmap;
+	std::unordered_map<fnode, fid, node_hash> fmap;
+	std::unordered_map<tid, varset> tfv;
+	std::unordered_map<fid, varset, fid_hash> ffv;
+	std::unordered_map<fid, fid, fid_hash> neg_memo;
+
+	tid mk_t(tnode n) {
+		if (auto it = tmap.find(n); it != tmap.end()) return it->second;
+		terms.push_back(n);
+		const tid id = static_cast<tid>(terms.size() - 1);
+		tmap.emplace(std::move(n), id);
+		return id;
+	}
+	fid mk_f(fnode n) {
+		if (auto it = fmap.find(n); it != fmap.end()) return it->second;
+		formulas.push_back(n);
+		const fid id{ static_cast<uint32_t>(formulas.size() - 1) };
+		fmap.emplace(std::move(n), id);
+		return id;
+	}
+	bool is_neg_of(tid x, tid y) const {
+		return (terms[x].k == tk::neg && terms[x].ch[0] == y)
+			|| (terms[y].k == tk::neg && terms[y].ch[0] == x);
+	}
+	fid junction(fk k, std::vector<fid> xs) {
+		const fid unit = k == fk::conj ? T_ : F_;
+		const fid absorb = k == fk::conj ? F_ : T_;
+		std::vector<fid> m;
+		for (fid x : xs) {
+			if (x == unit) continue;
+			if (x == absorb) return absorb;
+			if (formulas[x.v].k == k)
+				for (fid c : formulas[x.v].ch) m.push_back(c);
+			else m.push_back(x);
+		}
+		std::sort(m.begin(), m.end());
+		m.erase(std::unique(m.begin(), m.end()), m.end());
+		for (fid x : m)
+			if (auto it = neg_memo.find(x); it != neg_memo.end()
+				&& std::binary_search(m.begin(), m.end(), it->second))
+				return absorb;
+		if (m.empty()) return unit;
+		if (m.size() == 1) return m[0];
+		return mk_f({ k, 0, true, std::move(m), {} });
+	}
+	fid quant(fk k, std::vector<vid> vs, fid body) {
+		if (body == T_ || body == F_) return body;
+		const varset& s = fv(body);
+		std::vector<vid> kept;
+		for (vid v : vs)
+			if (s.contains(v) && std::find(kept.begin(), kept.end(), v) == kept.end())
+				kept.push_back(v);
+		if (kept.empty()) return body;
+		// one block: a quantifier of the same kind right below merges in
+		const fnode& b = formulas[body.v];
+		if (b.k == k) {
+			std::vector<vid> all_vs = kept;
+			for (vid v : b.vars) all_vs.push_back(v);
+			return mk_f({ k, 0, true, { b.ch[0] }, std::move(all_vs) });
+		}
+		return mk_f({ k, 0, true, { body }, std::move(kept) });
+	}
+};
+
+} // namespace idni::tau_lang::second_order
+
+#endif // __IDNI__TAU__SECOND_ORDER__SO_IR_H__

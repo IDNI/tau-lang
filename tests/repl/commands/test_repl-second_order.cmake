@@ -1,0 +1,99 @@
+#
+# ex and all over Boolean functions: the types bf, bf[n], bf<B>, sbf[n], the
+# application f(x, y) of a function, and solve for a function
+#
+
+include(add_repl_test)
+
+# a Boolean function is fixed by its values at 0 and 1, so f(a) = 0 beside
+# f(1) = 1 says that a is 0
+add_repl_test(second_order-values_agree
+	"valid (ex f (f(a:sbf) = 0 && f(1) = 1)) <-> a:sbf = 0" ": T" NO_TRACE)
+add_repl_test(second_order-first_order_left
+	"n ex f (f(a:sbf) = 0 && f(1) = 1)" "a(:sbf)? = 0" NO_TRACE)
+# it is no table of arbitrary entries: over bv[2] the second bit of f(1) and
+# f(0) is asked at the same point and has two values
+add_repl_test(second_order-no_lookup
+	"sat ex f:bf[1]<bv[2]> (f({1}:bv[2]) = {2}:bv[2] && f(0) = 0)" ": F"
+	NO_TRACE)
+add_repl_test(second_order-no_lookup_control
+	"sat ex f:bf[1]<bv[2]> (f({1}:bv[2]) = {2}:bv[2] && f(0) = {2}:bv[2])"
+	": T" NO_TRACE)
+
+# the order of functions, over all arguments and between the functions
+add_repl_test(second_order-above_at_every_point
+	"valid all f:bf[2]<sbf> ex g all x, y f(x,y) <= g(x,y)" ": T" NO_TRACE)
+add_repl_test(second_order-above
+	"valid all f:bf[2]<sbf> ex g f <= g" ": T" NO_TRACE)
+add_repl_test(second_order-strictly_above
+	"valid all f:bf[1]<sbf> ex g f < g" ": F" NO_TRACE)
+
+# one function under a universal quantifier
+add_repl_test(second_order-complement
+	"sat ex f all x f(x) = x':sbf" ": T" NO_TRACE)
+add_repl_test(second_order-no_fixed_point
+	"sat ex f:bf[1]<sbf> all x f(x) != x" ": T" NO_TRACE)
+add_repl_test(second_order-fixed_point_not_always
+	"valid all f:bf[1]<sbf> ex x f(x) = x" ": F" NO_TRACE)
+add_repl_test(second_order-least_value
+	"valid all f:bf[1]<sbf> f(0) & f(1) <= f(x)" ": T" NO_TRACE)
+add_repl_test(second_order-constant
+	"valid all f:bf[1]<sbf> (f(0) = f(1) -> (all x f(x) = f(0)))" ": T"
+	NO_TRACE)
+# two applications whose arguments a universal quantifier can make equal
+add_repl_test(second_order-injective
+	"sat ex f:bf[1]<sbf> all x, y (f(x) = f(y) -> x = y)" ": T" NO_TRACE)
+add_repl_test(second_order-injective_and_constant
+	"sat ex f:bf[1]<sbf> (f(0) = f(1) && (all x, y (f(x) = f(y) -> x = y)))"
+	": F" NO_TRACE)
+
+# the coefficients of an sbf[n] are 0 or 1, those of a bf<sbf> any sbf
+add_repl_test(second_order-sbf_coefficients
+	"sat ex f:sbf[1] (f(0) != 0 && f(0) != 1)" ": F" NO_TRACE)
+add_repl_test(second_order-bf_coefficients
+	"sat ex f:bf[1]<sbf> (f(0) != 0 && f(0) != 1)" ": T" NO_TRACE)
+# the letters x1, x2 of a written value are its arguments
+add_repl_test(second_order-letters
+	"valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))"
+	": T" NO_TRACE)
+
+# functions of functions
+add_repl_test(second_order-nested
+	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf> h(g) = g" ": T" NO_TRACE)
+add_repl_test(second_order-nested_constant
+	"sat ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf> h(g) != h(g)" ": F" NO_TRACE)
+
+# a function chosen at each step
+add_repl_test(second_order-each_step
+	"sat always ex f:bf[1]<sbf> (f(o1[t]) = 1 && f(0) = 0)" ": T" NO_TRACE)
+
+# solve gives a value for each function bound at the front
+add_repl_test(second_order-solve_complement
+	"solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)" "f := x1'" NO_TRACE)
+add_repl_test(second_order-solve_everywhere
+	"solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'"
+	"f := (x1 x2'|x2' x1)" NO_TRACE)
+add_repl_test(second_order-solve_none
+	"solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))" "no solution" NO_TRACE)
+
+# what is refused
+add_repl_test(second_order-two_arities
+	"sat ex f (f(x) = 0 && f(x,y) = 0)" "f is applied to 1 and to 2 arguments|f is applied to 2 and to 1 arguments"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-arity_unknown
+	"sat ex f:bf f = 0" "the number of arguments of f is not known"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-over_time
+	"sat ex f:bf[1]<sbf> always f(o1[t]) = 0"
+	"one function for all time steps is not supported yet"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-stream
+	"o1:bf<sbf> := out console. sat T"
+	"is for the functions of ex and all" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-element_and_function
+	"sat ex f:bf[1]<sbf> ex x:sbf f = x" "x.* is an element, compared with a function"
+	NO_FAIL_REGEX NO_TRACE)
+# an undefined call is no function to solve for
+add_repl_test(second_order-solve_undefined_call
+	"solve f(0) = 1:sbf" "unresolved function or predicate symbol"
+	NO_FAIL_REGEX NO_TRACE)

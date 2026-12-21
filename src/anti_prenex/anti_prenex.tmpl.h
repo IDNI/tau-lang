@@ -192,6 +192,14 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	//    4); the one `ref_args` simplification gives invariant 6 (§3).
 	phi = resolve_functional_quantifiers_plain<node>(phi, kf);
 	phi = normalize_operators<node>(phi);
+	//    The quantifiers over Boolean functions leave here, before any
+	//    first-order one is pushed: their method reads the whole matrix
+	//    with its inner quantifiers (second_order/so_tau.h). What it
+	//    returns is first order, its binders numbered anew.
+	if (second_order::has_application<node>(phi)) {
+		TAU_TRY(phi, second_order::eliminate_functions<node>(phi));
+		phi = canonicalise_binder_ids<node>(phi);
+	}
 	phi = to_canonically_factored_nnf<node>(phi);
 	phi = simplify<node>(phi, regime::plain, {}, true);
 	// Nothing to push: the formula leaves simplified, its constant-only

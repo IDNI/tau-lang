@@ -1,0 +1,225 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file second_order_oracle.h
+ * @brief The brute-force oracle of the second-order tests: B = 2^W with
+ * elements as bitmasks, formulas of src/second_order/so_ir.h evaluated by
+ * enumeration, function variables included (all their coefficient vectors).
+ *
+ * It shares nothing with the method under test but the IR itself.
+ */
+
+#ifndef __IDNI__TAU__TESTS__SECOND_ORDER_ORACLE_H__
+#define __IDNI__TAU__TESTS__SECOND_ORDER_ORACLE_H__
+
+#include <random>
+
+#include "second_order/so_ir.h"
+
+namespace second_order_test {
+
+using namespace idni::tau_lang::second_order;
+
+/// B = 2^W; a constant is its bitmask. With `coy` set, a constant that is
+/// neither 0 nor 1 is never judged, as a backend may answer.
+struct mask_constants : constants {
+	explicit mask_constants(unsigned w, bool coy = false)
+		: w(w), full((1u << w) - 1), coy(coy) {}
+	unsigned w;
+	uint32_t full;
+	bool coy;
+	cid zero() override { return 0; }
+	cid one() override { return full; }
+	cid meet(cid a, cid b) override { return a & b; }
+	cid join(cid a, cid b) override { return a | b; }
+	cid complement(cid a) override { return full ^ a; }
+	std::optional<bool> is_zero(cid a) override {
+		if (coy && a != 0 && a != full) return std::nullopt;
+		return a == 0;
+	}
+	unsigned bits() override { return w; }
+	bool bit(cid a, unsigned j) override { return (a >> j) & 1; }
+	cid from_bits(const std::vector<bool>& b) override {
+		cid r = 0;
+		for (size_t j = 0; j < b.size(); ++j) if (b[j]) r |= 1u << j;
+		return r;
+	}
+	std::string to_string(cid a) override { return std::to_string(a); }
+};
+
+/// Evaluates formulas; a value is an element or a coefficient vector.
+struct oracle {
+	oracle(ir& g, unsigned w, size_t limit = 200000000)
+		: g(g), full((1u << w) - 1), limit(limit) {}
+	ir& g;
+	uint32_t full;
+	size_t limit, steps = 0;
+	bool gave_up = false;
+	std::vector<std::vector<uint32_t>> env;
+
+	uint32_t term(tid t) {
+		++steps;
+		const tnode& n = g.terms[t];
+		switch (n.k) {
+		case tk::zero: return 0;
+		case tk::one: return full;
+		case tk::var: return env[n.a][0];
+		case tk::cst: return n.a;
+		case tk::neg: return full ^ term(n.ch[0]);
+		case tk::conj: return term(n.ch[0]) & term(n.ch[1]);
+		case tk::disj: return term(n.ch[0]) | term(n.ch[1]);
+		case tk::xr: return term(n.ch[0]) ^ term(n.ch[1]);
+		case tk::app: {
+			uint32_t args[8], r = 0;
+			const size_t k = n.ch.size();
+			for (size_t i = 0; i < k; ++i) args[i] = term(n.ch[i]);
+			for (size_t a = 0; a < (size_t(1) << k); ++a) {
+				uint32_t m = env[n.a][a];
+				for (size_t i = 0; i < k; ++i)
+					m &= (a >> i) & 1 ? args[i] : full ^ args[i];
+				r |= m;
+			}
+			return r;
+		}
+		default: gave_up = true; return 0;
+		}
+	}
+	bool eval(fid f, bool neg = false) {
+		if (steps > limit) gave_up = true;
+		if (gave_up) return false;
+		const fnode& n = g.formulas[f.v];
+		switch (n.k) {
+		case fk::t: return !neg;
+		case fk::f: return neg;
+		case fk::eq0: return (term(n.a) == 0) != neg;
+		case fk::ne0: return (term(n.a) != 0) != neg;
+		case fk::conj: case fk::disj: {
+			const bool every = (n.k == fk::conj) != neg;
+			for (fid c : n.ch) if (eval(c, neg) != every) return !every;
+			return every;
+		}
+		case fk::ex: case fk::all: {
+			// all V b is !ex V !b
+			const bool flip = (n.k == fk::all) != neg;
+			std::vector<vid> vs = n.vars;
+			const fid body = n.ch[0];
+			const bool inner = n.k == fk::all; // search a value making b false
+			std::vector<fid> ms{ body };
+			const fk split = inner ? fk::disj : fk::conj;
+			if (g.formulas[body.v].k == split) ms = g.formulas[body.v].ch;
+			// member i is tested as soon as its last variable is set
+			std::vector<std::vector<fid>> at(vs.size() + 1);
+			for (fid m : ms) {
+				size_t last = 0;
+				for (size_t i = 0; i < vs.size(); ++i)
+					if (g.fv(m).contains(vs[i])) last = i + 1;
+				at[last].push_back(m);
+			}
+			return search(vs, at, 0, inner) != flip;
+		}
+		default: gave_up = true; return false;
+		}
+	}
+	/// Calls fn for every value of v, until it returns true.
+	template <typename Fn>
+	bool any_value(vid v, Fn&& fn) {
+		if (env.size() <= v) env.resize(v + 1);
+		const var_info info = g.vars[v];
+		if (!info.fn) {
+			for (uint32_t x = 0; x <= full; ++x) {
+				env[v].assign(1, x);
+				if (fn()) return true;
+			}
+			return false;
+		}
+		const size_t n = size_t(1) << info.arity;
+		std::vector<uint32_t> c(n, 0);
+		while (true) {
+			env[v] = c;
+			if (fn()) return true;
+			size_t i = 0;
+			for (; i < n; ++i) {
+				if (c[i] < full) {
+					c[i] = info.bool_coeffs ? full : c[i] + 1;
+					break;
+				}
+				c[i] = 0;
+			}
+			if (i == n) return false;
+		}
+	}
+private:
+	bool search(const std::vector<vid>& vs, const std::vector<std::vector<fid>>& at,
+		size_t i, bool inner)
+	{
+		if (gave_up) return false;
+		for (fid m : at[i]) if (!eval(m, inner)) return false;
+		if (i == vs.size()) return true;
+		return any_value(vs[i], [&] { return search(vs, at, i + 1, inner); });
+	}
+};
+
+/// Random formulas over element and function variables.
+struct generator {
+	generator(ir& g, uint32_t full, uint32_t seed) : g(g), full(full), rng(seed) {}
+	ir& g;
+	uint32_t full;
+	std::mt19937 rng;
+	int next = 0;
+
+	int roll(int lo, int hi) {
+		return lo + static_cast<int>(rng() % static_cast<uint32_t>(hi - lo + 1));
+	}
+	bool chance(int percent) { return roll(1, 100) <= percent; }
+	template <typename T> T pick(const std::vector<T>& v) {
+		return v[static_cast<size_t>(roll(0, static_cast<int>(v.size()) - 1))];
+	}
+	vid element() { return g.new_var("x" + std::to_string(next++)); }
+	vid function(unsigned k, bool bits = false) {
+		return g.new_fn("f" + std::to_string(next++), k, bits);
+	}
+	tid constant() { return g.cst(static_cast<uint32_t>(roll(0, static_cast<int>(full)))); }
+	tid leaf(const std::vector<vid>& xs) {
+		if (xs.empty() || chance(12)) return constant();
+		tid t = g.var(pick(xs));
+		return chance(25) ? g.neg(t) : t;
+	}
+	tid application(const std::vector<vid>& xs, const std::vector<vid>& fs, int depth) {
+		const vid f = pick(fs);
+		std::vector<tid> args;
+		for (unsigned i = 0; i < g.vars[f].arity; ++i)
+			args.push_back(chance(70) || depth <= 0 ? leaf(xs) : term(xs, fs, depth - 1));
+		return g.app(f, std::move(args));
+	}
+	tid term(const std::vector<vid>& xs, const std::vector<vid>& fs, int depth) {
+		if (depth <= 0) return chance(55) && !fs.empty()
+			? application(xs, fs, 0) : leaf(xs);
+		const tid a = term(xs, fs, depth - 1), b = term(xs, fs, depth - 1);
+		switch (roll(0, 3)) {
+		case 0: return g.conj(a, b);
+		case 1: return g.disj(a, b);
+		case 2: return g.xr(a, b);
+		default: return g.neg(a);
+		}
+	}
+	fid formula(std::vector<vid> xs, const std::vector<vid>& fs, int depth, int quants) {
+		if (quants > 0 && chance(60)) {
+			std::vector<vid> vs;
+			for (int i = roll(1, std::min(2, quants)); i > 0; --i) vs.push_back(element());
+			xs.insert(xs.end(), vs.begin(), vs.end());
+			const fid b = formula(xs, fs, depth, quants - static_cast<int>(vs.size()));
+			return chance(65) ? g.all(vs, b) : g.ex(vs, b);
+		}
+		if (depth <= 0 || chance(25)) {
+			const tid t = term(xs, fs, roll(1, 2));
+			return chance(65) ? g.eq0(t) : g.ne0(t);
+		}
+		const fid a = formula(xs, fs, depth - 1, quants / 2);
+		const fid b = formula(xs, fs, depth - 1, quants - quants / 2);
+		return chance(60) ? g.conj(a, b) : g.disj(a, b);
+	}
+};
+
+} // namespace second_order_test
+
+#endif // __IDNI__TAU__TESTS__SECOND_ORDER_ORACLE_H__

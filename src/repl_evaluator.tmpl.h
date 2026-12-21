@@ -2025,7 +2025,9 @@ void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
 
 	out << "solution: {\n";
 	for (auto [var, value]: solution.value()) {
-		if (tt(value) | tau::ba_constant) {
+		// a constant, or the value of a function: a term in x1, x2, ...
+		if ((tt(value) | tau::ba_constant)
+			|| tau::get(value).find_top(is<node, tau::variable>)) {
 			print_binding<node>(out, var, value);
 			continue;
 		}
