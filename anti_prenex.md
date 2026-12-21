@@ -1810,11 +1810,13 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
          // a member not yet visited needs no re-queue: its visit reads the
          //   members as they then stand
       3. ABSORPTION once more, when step 2 changed a member.
-    CLOSED OPERANDS: an operand that is an ∨-node with the closed_join facet
-    (§1) — an earlier SIMPLIFIED_OR_JOIN's result — had steps 1–3 run on its
-    members. They enter as one GROUP, and steps 1–3 test a pair only when its
-    two members lie in different groups; a member inserted alone, and a
-    member step 2 changed or built, is a group of its own. Steps 1–3 run
+    CLOSED OPERANDS: an ∨-node with the closed_join facet (§1) — an earlier
+    SIMPLIFIED_OR_JOIN's result — had steps 1–3 run on its members. Such a
+    node that is an operand, or that is met while an ∨ operand is flattened
+    into its members, enters with its members as one GROUP, and steps 1–3
+    test a pair only when its two members lie in different groups; every
+    other member of an operand, a member inserted alone, and a member
+    step 2 changed or built, is a group of its own. Steps 1–3 run
     only when the live members span at least two groups. GUARD SHAPE asks
     members of every group. The result gets the closed_join facet.
     // a join flattened into an enclosing one pays for its new pairs only.
