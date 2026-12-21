@@ -4345,9 +4345,6 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		}
 		return false;
 	};
-	auto is_input_stream = [](tref n) {
-		return io_var_direction<node>(n) == 1;
-	};
 	auto reads_relative_stream = [](tref c) {
 		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
 			if (!is_io_initial<node>(v)) return true;

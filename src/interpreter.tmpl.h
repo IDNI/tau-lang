@@ -1982,6 +1982,14 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		tref u = tau::get(c).find_top(is_uconst<node>);
 		return u ? tau::get(u).get_string() : TAU_TO_STR(c);
 	};
+	// the name of @p c in a message: a hidden choice constant of a compiled
+	// union or complement is described, never named
+	auto shown_name = [&](tref c) -> std::string {
+		if (has_hidden_choice_constant<node>(c))
+			return "(a value Tau chooses to decide a union or complement "
+				"value, not shown)";
+		return name_of(c);
+	};
 	trefs order;
 	auto add = [&](tref c) {
 		if (std::ranges::none_of(order, [&](tref o) {
@@ -2028,7 +2036,7 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	auto fold_closed = [&] {
 		if (!closed_asked) return;
 		append_rejected_candidate(r, "the normalizer, which leaves a "
-			"quantifier of the condition standing", TAU_TO_STR(cond),
+			"quantifier of the condition standing", hidden_free_text<node>(cond),
 			std::move(closed_why));
 		closed_why.clear();
 		closed_asked = false;
@@ -2041,7 +2049,7 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		r.append(std::move(closed_why));
 		return r.with_error(code::solver_error,
 			"UNKNOWN: " + why + "; the run is refused",
-			{{label::value, name_of(c)}});
+			{{label::value, shown_name(c)}});
 	};
 	auto undecided = [&](tref c) {
 		return refused(c, "whether a value of an uninterpreted constant "
@@ -2346,7 +2354,7 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 					// a bitvector type has a width
 					if (!w) return r.with_error(code::internal_error,
 						"a bitvector type of an uninterpreted constant "
-						"has no width", {{label::value, name_of(c)}});
+						"has no width", {{label::value, shown_name(c)}});
 					std::vector<bool> bits(w, false);
 					for (size_t i = w; i-- > 0; ) {
 						std::vector<bool> b = bits;
@@ -2369,7 +2377,7 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 			auto candidates = pack_dense_order_candidates<node>(tid, cur);
 			if (!candidates) return r.with_error(code::internal_error,
 				"the points a constant of a dense order can take were "
-				"not listed", {{label::value, name_of(c)}});
+				"not listed", {{label::value, shown_name(c)}});
 			for (tref p : *candidates) {
 				auto ok = sat(with(cur, c, p));
 				if (!ok) return undecided(c);
@@ -2420,7 +2428,7 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 						"value of the order of an uninterpreted "
 						"constant's values meets the condition it is "
 						"chosen from, which some value meets",
-						{{label::value, name_of(c)}});
+						{{label::value, shown_name(c)}});
 				}
 			} else {
 				// the search did not decide, and no value is known to be
@@ -2449,7 +2457,7 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		if (!*meets) return r.with_error(code::internal_error,
 			"the value chosen for an uninterpreted constant does not "
 			"meet the condition it is chosen from, which some value "
-			"meets", {{label::value, name_of(c)}});
+			"meets", {{label::value, shown_name(c)}});
 		model.emplace(c, value);
 		cur = with(cur, c, value);
 	}
@@ -12175,7 +12183,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			} else {
 				append_rejected_candidate(r, "the implication used to skip "
 					"an unchanged revision could not be checked",
-					TAU_TO_STR(clause), std::move(impl).report());
+					hidden_free_text<node>(clause), std::move(impl).report());
 			}
 		}
 		if (spec_implies_clause) {

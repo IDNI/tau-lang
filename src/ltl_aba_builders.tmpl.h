@@ -1974,10 +1974,25 @@ result<tref> ltl_constants_condition(tref fm) {
 	// check of the strategy is no message of it; otherwise the check tells
 	// why none was found.
 	const bool answered = condition.has_value() && condition.value();
+	// A specification compiled from a union or complement value reads
+	// hidden streams and choice constants, whose names only decide
+	// realizability and are never shown: it is described instead.
+	using tau = tree<node>;
+	const bool hidden = tau::get(fm).find_top([](tref n) {
+		if (is_uconst<node>(n)) {
+			const std::string& c = tau::get(n).get_string();
+			return c.starts_with(":_w_psup") || c.starts_with("_w_psup");
+		}
+		return tau::get(n).is(tau::variable)
+			&& tau::get(n).child_is(tau::io_var)
+			&& is_program_set_stream(get_var_name<node>(n));
+	}) != nullptr;
 	report kept;
 	append_rejected_candidate(kept, "the strategy of the abstraction is not "
 		"shown to win on the data for some values of the constants",
-		TAU_TO_STR(fm), std::move(*abstraction_tried));
+		hidden ? std::string("(a specification over the streams Tau adds "
+			"to decide a union or complement value, not shown)")
+			: TAU_TO_STR(fm), std::move(*abstraction_tried));
 	if (answered) hide_rejected_candidates(kept,
 		[](const std::string& m) {
 			LOG_DEBUG << "The strategy of the abstraction gave no "

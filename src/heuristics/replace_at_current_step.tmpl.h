@@ -65,8 +65,6 @@ enum class reads_elsewhere {
 
 template <NodeType node>
 reads_elsewhere reads_elsewhere_of(tref n) {
-	using tau = tree<node>;
-	const tau& t = tau::get(n);
 	return is_temporal_quantifier<node>(n) ? reads_elsewhere::steps
 		: reads_elsewhere::nowhere;
 }
