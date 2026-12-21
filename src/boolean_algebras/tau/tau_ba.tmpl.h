@@ -3554,8 +3554,24 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 			return element(tau_ba<BAs...>::term_constant(*one));
 	// A body whose top level combines specifications with -, &&& or |||
 	// is the term over the constants of its leaves (each leaf carries the
-	// definitions of the body it calls): its value is that term's.
+	// definitions of the body it calls): its value is that term's. A
+	// body whose main is a term of type tau as written, `{ {A}:tau. }`
+	// or `{ f(x) := ... . {A}:tau | {B}:tau. }`, is braces around a term
+	// of type tau, the syntax error above, which the reading of the body
+	// from its text does not see past a period or a definition: the
+	// specification as written (before the semantic operators are read
+	// as the operations of type tau) holds no semantic operator then.
 	if (nso_rr.main && is_tau_term(nso_rr.main->get())) {
+		auto semantic = [](tref n) {
+			const auto& x = tau::get(n);
+			return x.is(tau::wff_semantic_neg) || x.is(tau::wff_sem_and)
+				|| x.is(tau::wff_sem_or);
+		};
+		if (!as_value) {
+			tref written = spec.as_written();
+			if (!written || !tau::get(written).find_top(semantic))
+				return refuse_term();
+		}
 		auto v = tau_ba_detail::value_of_term<BAs...>(nso_rr.main->get());
 		if (!v.has_value()) {
 			(void)r.merge_take(std::move(v));

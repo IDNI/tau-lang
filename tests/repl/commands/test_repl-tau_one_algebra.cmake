@@ -151,6 +151,23 @@ tau_one_braces(braces_around_a_union_are_a_syntax_error
 	"normalize { { always o1[t]:bv[1] = 0 }:tau | { always o1[t]:bv[1] = 1 }:tau } != 0")
 tau_one_braces(braces_given_to_realizable_are_a_syntax_error
 	"realizable {{ always o1[t]:bv[1] = 0 }}")
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). The same braces with
+# the term ended by a period, or after a definition, are read as a
+# specification whose main is the term: still braces around a term of type
+# tau, the same syntax error. Before, such a body passed the check of the
+# text (a period or a definition ends it) and its term was the value.
+tau_one_braces(braces_around_a_constant_with_a_period_are_a_syntax_error
+	"normalize { { always o1[t]:bv[1] = 0 }:tau. }:tau != 0")
+tau_one_braces(braces_around_a_union_with_a_period_are_a_syntax_error
+	"normalize { { always o1[t]:bv[1] = 0 }:tau | { always o1[t]:bv[1] = 1 }:tau. }:tau != 0")
+tau_one_braces(braces_around_a_term_after_a_definition_are_a_syntax_error
+	"normalize { g(x:bv[1]) := x = 0. { always o1[t]:bv[1] = 0 }:tau. }:tau != 0")
+# A body with a definition and a formula, or with a semantic operator at
+# its top, is a value as before: o1 = 0 at every step realizes both.
+tau_one_case(braces_around_a_definition_and_a_formula_are_a_value
+	"normalize { g(x:bv[1]) := x = 0. always g(o1[t]:bv[1]) }:tau != 0" T)
+tau_one_case(braces_around_a_semantic_union_are_a_value
+	"normalize { always o1[t]:bv[1] = 0 ||| always o1[t]:bv[1] = 1 }:tau != 0" T)
 # the former type name of those sets is unknown, with the same hint
 add_repl_test(tau_one_algebra-progs_is_an_unknown_type
 	"normalize ex x:progs x = 0" "progs is not one of.*${_toa_braces_words}"
