@@ -950,6 +950,23 @@ add_repl_test(program_set-refused_declaration_changes_nothing
 add_repl_test(program_set-declaration_inside_the_specification_of_its_command
 	"realizable i9 : sbf := in console. ${_ps_meet}"
 	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F" NO_TRACE REQUIRES ltlsynt sbf)
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). Nor does a declared
+# input change the start each operand of an intersection keeps. Over bv[1]
+# A = { always o1 != 1 } and C = { always o1 = 0 } are one specification,
+# and B = { always o2[t-1] = 0 } starts its always part at step 1. A' & B
+# & C is empty (A' and C are disjoint), so `= 0` is T, with an input
+# declared or not. Before, with i5 declared, the compilation that keeps
+# each operand's start read the declared input, so it was not input-free
+# and the value fell back to the conjunction with one start, step 1, for
+# every operand: o1[0] was free there, a program with o1[0] = 1 broke A
+# and kept o1 at 0 from step 1, and `= 0` was F.
+set(_ps_starts "{ always o1[t]:bv[1] != 1 }:tau' & { always o2[t-1]:bv[1] = 0 }:tau & { always o1[t]:bv[1] = 0 }:tau = 0")
+add_repl_test(program_set-own_starts_with_no_input_declared
+	"normalize ${_ps_starts}"
+	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F|UNKNOWN" NO_TRACE REQUIRES ltlsynt bv)
+add_repl_test(program_set-own_starts_beside_a_declared_input
+	"i5 : bv[1] := in console. normalize ${_ps_starts}"
+	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F|UNKNOWN" NO_TRACE REQUIRES ltlsynt bv)
 # Over finite traces a literal whose always statements stand in a
 # disjunction cannot keep their starts beside a literal that reads back:
 # refused, naming the literal.

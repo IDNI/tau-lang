@@ -875,7 +875,13 @@ static result<tref> main_with_own_starts(tref t) {
 	};
 	collect(collect, nnf_program_set<node>(prepared.value()));
 	if (starts.size() < 2) return r.with_value(nullptr);
-	auto compiled = r.merge_take(compile_program_set<node>(e.value()));
+	// Over the inputs of the expression alone (none: it reads none), not
+	// those the session declares: the universe of programs is fixed, so
+	// the value of a term does not depend on which inputs are declared.
+	// With a declared input the compilation was never input-free and the
+	// main fell back to the conjunction with one merged start.
+	auto compiled = r.merge_take(compile_program_set<node>(e.value(),
+		std::vector<std::pair<std::string, size_t>>{}));
 	if (!compiled) return r.with_error(code::unsupported_operation,
 		messages::tau_meet_own_starts_refused,
 		{{label::value, truncate_for_message(
