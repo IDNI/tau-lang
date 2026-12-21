@@ -138,13 +138,15 @@ add_raw_repl_test(cli-spec_file_no_quit
 	"printf 'G(o[t] = 0).\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
 	"Press ENTER to continue" NO_FAIL_REGEX REQUIRES hostfs)
 
-# The streams of a constant of type tau are the session's streams (one
-# namespace, one type per stream). A stream the constant annotates keeps
-# its annotation: o1:tau in the constant below gives the run's sbf o1
-# another type, and the update the constant carries is declined with the
-# type error that names o1 and both types.
-set(_cli_tau_refused "annotate the stream with the run's type \\(value=o1:tau in the update, o1:sbf in the run\\)")
-set(_cli_tau_not_refused "Updated specification|Incompatible type information|Assertion|Aborted")
+# The streams of a constant of type tau are the streams of its line and of
+# the session (one namespace, one type per stream). UNVERIFIED (re-derived
+# 21 Dec 2026, not run): o1:tau in the constant below and o1:sbf in the
+# formula around it give one stream two types on one line, a type error of
+# the line (tau_constant_line_types), and the specification does not run.
+# Before, the annotation stood, and the update the constant carries was
+# declined at each step with `o1:tau in the update, o1:sbf in the run`.
+set(_cli_tau_refused "is given two[^\n]*o1:tau and o1:sbf")
+set(_cli_tau_not_refused "Updated specification|in the update|Assertion|Aborted")
 add_raw_repl_test(cli-spec_file_tau_constant_annotated_with_another_type
 	"printf 'always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau).\\n' > cli_tau_const_annotated.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_const_annotated.tau; r=$?; rm -f cli_tau_const_annotated.tau; echo rc=$r"
 	"${_cli_tau_refused}" FAIL_REGEX "${_cli_tau_not_refused}"

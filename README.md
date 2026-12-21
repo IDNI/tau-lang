@@ -5346,13 +5346,21 @@ An update is a specification, so its time `t` must stand under a temporal operat
 `o1[t] = 1` for `i1[0]` is refused as too open, with the error the API's `update` gives, and no update is
 performed; the run goes on under its specification. Write `always o1[t] = 1` instead.
 
-The streams of a constant of type tau are the same streams too. A stream the constant names without a
-type takes the type the formula around the constant gives it, or else the type the session has for it
-when it is read: in `run always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)`, also in a fresh
-session, after `o1 : sbf := out console`, or once a run of `o1[t]:sbf` is going, the `o1` of
-`{ always o1[t] = 1 }:tau` is that `sbf` stream, and the update it carries is applied. A stream it
-annotates keeps its annotation, so `{ always o1[t]:tau = 1 }:tau` gives the run's `o1` another type and
-its update is declined with `o1:tau in the update, o1:sbf in the run`.
+The streams of a constant of type tau are the same streams too, at any depth of nested constants and
+in the leaves of `-`, `&&&` and `|||`. A command or a specification types its streams once, together
+with those of all its constants: a stream named without a type takes the type that the formula, an
+annotation in any of its constants, or what a constant's own text gives the stream fixes, or else the
+type the session has for it, whatever the order in which the constants are read. In
+`run always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)`, also in a fresh session, after
+`o1 : sbf := out console`, or once a run of `o1[t]:sbf` is going, the `o1` of `{ always o1[t] = 1 }:tau`
+is that `sbf` stream, and the update it carries is applied; `{ always o1[t] = 0 }:tau =
+{ always o1[t]:bv[1] = 0 }:tau` is `T`. A stream given two types in one command, as in
+`always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)`, is a type error. So is a constant that
+does not type with the types its streams have: after `o1[t]:bv[1]` and `o2[t]:sbf`, the value
+`{ always o1[t] = o2[t] }:tau` is refused, and as an input it is refused and asked for again. A value
+read on its own, as an input, that annotates a stream of the run with another type is refused with
+`o1:tau in the input, o1:sbf in the run`. A stream reached only through a call of a definition, not
+written in the constant, is not seen by this typing.
 
 ### The *this* input stream
 

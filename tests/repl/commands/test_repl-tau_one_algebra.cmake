@@ -298,3 +298,48 @@ tau_one_case(realizable_of_a_term_is_nonzero
 	"realizable ${_toa_copy} & ${_toa_zero}'" T)
 tau_one_case(realizable_of_a_zero_term
 	"realizable ${_toa_A} | ${_toa_B}" F)
+
+# --- 14. one typing per line of the streams of constants ---------------------
+# UNVERIFIED (derived by hand 21 Dec 2026, not run). The streams of the
+# constants of a line are one namespace, one type per stream, at any depth,
+# whatever the order in which the constants are read (tau_constant_line_types).
+# o1 is bv[1] on the line, by the annotation of one constant, so both
+# constants are the programs that keep the bv[1] o1 at 0: T both ways. Before,
+# a constant read earlier recorded its types in the session and a later one
+# took them, so the order mattered: annotated last, the first constant's o1
+# was tau, and the answer was F.
+tau_one_case(line_types_a_stream_once_annotated_first
+	"normalize { always o1[t]:bv[1] = 0 }:tau = { always o1[t] = 0 }:tau" T)
+tau_one_case(line_types_a_stream_once_annotated_last
+	"normalize { always o1[t] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau" T)
+# Nested constants: the inner constant of each side is read inside its outer
+# constant's reading, and its o1 is the line's and the session's sbf o1 (the
+# declaration; the other side's annotation): T. Before, an inner reading took
+# the outer reading's empty scope for the session, its o1 was tau, and the
+# answer was F.
+add_multiline_repl_test(tau_one_algebra-nested_constants_share_the_stream_types
+	"%[0-9]+: T[\r\n]"
+	STDIN "o1 : sbf := out console.\\nnormalize { always u[t] = { always o1[t] = 1 }:tau }:tau = { always u[t] = { always o1[t]:sbf = 1 }:tau }:tau\\nq\\n"
+	FAIL_REGEX "%[0-9]+: F[\r\n]|${_toa_fail}" REQUIRES ltlsynt sbf)
+# The same with no annotation on the line: the inner o1 takes the session's
+# type from the declaration alone, so the value equals the one written with
+# o1:sbf, read from the history: T.
+add_multiline_repl_test(tau_one_algebra-nested_constant_takes_the_session_type
+	"%[0-9]+: T[\r\n]"
+	STDIN "o1 : sbf := out console.\\nnormalize { always u[t] = { always o1[t] = 1 }:tau }:tau\\nnormalize %-0 = { always u[t] = { always o1[t]:sbf = 1 }:tau }:tau\\nq\\n"
+	FAIL_REGEX "%[0-9]+: F[\r\n]|${_toa_fail}" REQUIRES ltlsynt sbf)
+# A constant that does not type with the types its streams have is a type
+# error, never read with other types: after a line typing o1 as bv[1] and o2
+# as sbf, `o1 = o2` with both named without a type cannot type. Before, the
+# reading with the session's types failed silently, the constant was read
+# over tau streams, and the answer was F.
+add_multiline_repl_test(tau_one_algebra-constant_not_typing_with_the_session_types
+	"%1: T[\r\n].*the constant does not type[^\n]*with o1:bv\\[1\\], o2:sbf"
+	STDIN "sat always (o1[t]:bv[1] = 0 && o2[t]:sbf = 0).\\nnormalize { always o1[t] = o2[t] }:tau = 0\\nq\\n"
+	FAIL_REGEX "%2: [TF][\r\n]|UNKNOWN|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
+# A stream given two types on one line, by the formula and by a constant's
+# annotation, is a type error of the line.
+add_repl_test(tau_one_algebra-stream_typed_twice_on_a_line
+	"sat always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)"
+	"is given two[^\n]*o1:tau and o1:sbf"
+	FAIL_REGEX "%1: [TF][\r\n]|UNKNOWN|ssert|Segmentation|Aborted|time limit" NO_TRACE REQUIRES ltlsynt sbf)

@@ -1917,6 +1917,10 @@ struct private_session_scope {
 	typename defs_t::snapshot saved;
 	const bool saved_hooks = tree<node>::use_hooks;
 	const int saved_budget_depth = with_budget_depth();
+	// the constants a proof reads are not those of the line being typed,
+	// and record their streams in the proof's copy of the session
+	tau_constant_line_types* const saved_line
+		= std::exchange(tau_constant_line, nullptr);
 	template <typename Hide>
 	explicit private_session_scope(Hide hide)
 		: saved(defs_t::instance().save())
@@ -1935,6 +1939,7 @@ struct private_session_scope {
 		defs_t::instance().restore(std::move(local));
 	}
 	~private_session_scope() {
+		tau_constant_line = saved_line;
 		tree<node>::use_hooks = saved_hooks;
 		with_budget_depth() = saved_budget_depth;
 		defs_t::instance().restore(std::move(saved));
@@ -1950,25 +1955,31 @@ private:
 // read: the reading's inference works on a scope of its own, which the
 // inference of the formula around the constant, still running, does not
 // see. A stream the constant annotates keeps its annotation there. The
-// streams of a constant are the session's streams (one namespace, one
-// type per stream): a stream it names without a type anywhere takes the
-// type of that stream in the formula around the constant, when that
-// formula's inference has typed it (tau_constant_outer_stream_types), or
-// else the session's type when the session has one (stream_types_of, seed;
-// parse_tau reads the constant again with those types). The session's
+// streams of a constant are the streams of its line and of the session (one
+// namespace, one type per stream): a stream it names without a type
+// anywhere takes the line's type of that stream (tau_constant_line_types),
+// or else the session's type when the session has one (stream_types_of,
+// seed; parse_tau reads the constant again with those types). The session
+// is that of the outermost reading: a constant read inside another one
+// sees the session, not the outer reading's scope. The session's
 // declarations of inputs and outputs stay: they give a stream's direction.
 // When the scope ends, also on unwinding, the session keeps its own types;
 // a stream it had no type for keeps the one the reading gave it, as any line
 // records the streams it reads (a run of a program-set term reads them).
+// Read in a line, that is recorded once the line's types are final, from
+// its last pass (tau_constant_line_types::record).
 template <typename node>
 struct own_types_scope {
 	using defs_t = definitions<node>;
 	subtree_htref_map<node, size_t> saved_types;
 	subtree_map<node, size_t> saved_scope;
+	// the reading this one is read in, or nullptr
+	own_types_scope* const enclosing;
 	own_types_scope()
 		: saved_types(std::exchange(defs_t::instance().get_types(), {}))
 		, saved_scope(std::exchange(
 			*defs_t::instance().get_global_scope(), {}))
+		, enclosing(std::exchange(innermost(), this))
 	{}
 	// The reading's own types so far: its stream types and its scope.
 	using types_t = std::pair<subtree_htref_map<node, size_t>,
@@ -1983,35 +1994,32 @@ struct own_types_scope {
 		defs.get_types() = std::move(t.first);
 		defs.set_global_scope(std::move(t.second));
 	}
-	// Of the streams named @p names, those that the formula around the
-	// constant (@p outer) or else the session types otherwise than the
-	// reading did (or the reading did not), with that type.
+	// The reading's own types of the streams named @p names, by name.
+	std::map<std::string, size_t> reading_types_of(
+		const std::set<std::string>& names) const
+	{
+		std::map<std::string, size_t> read;
+		const auto now = current();
+		collect(read, now.first, names);
+		collect(read, now.second, names);
+		return read;
+	}
+	// Of the streams named @p names, those that the line (@p line) or else
+	// the session types otherwise than the reading did (or the reading did
+	// not), with that type.
 	std::map<std::string, size_t> stream_types_of(
 		const std::set<std::string>& names,
-		const std::map<std::string, size_t>& outer) const
+		const std::map<std::string, size_t>& line) const
 	{
-		std::map<std::string, size_t> session, read, other;
+		std::map<std::string, size_t> wanted, other;
 		if (names.empty()) return other;
-		for (const auto& [name, type] : outer)
-			if (names.contains(name)) session.emplace(name, type);
-		auto collect = [&](std::map<std::string, size_t>& out,
-			const auto& m)
-		{
-			for (const auto& [k, type] : m) {
-				tref v = key_tree(k);
-				if (!type || is_untyped<node>(type)
-					|| !is_io_var<node>(v)) continue;
-				std::string name = get_var_name<node>(v);
-				if (names.contains(name))
-					out.try_emplace(std::move(name), type);
-			}
-		};
-		collect(session, saved_types);
-		collect(session, saved_scope);
-		const auto now = current();
-		collect(read, now.first);
-		collect(read, now.second);
-		for (const auto& [name, type] : session)
+		for (const auto& [name, type] : line)
+			if (names.contains(name)) wanted.emplace(name, type);
+		const own_types_scope& session = outermost();
+		collect(wanted, session.saved_types, names);
+		collect(wanted, session.saved_scope, names);
+		const auto read = reading_types_of(names);
+		for (const auto& [name, type] : wanted)
 			if (auto it = read.find(name);
 				it == read.end() || it->second != type)
 					other.emplace(name, type);
@@ -2020,8 +2028,8 @@ struct own_types_scope {
 	// The reading's own types put back to the types @p types gives the
 	// streams it names, and to nothing else: a reading that starts from
 	// them gives those streams those types. The session's entries hold a
-	// type the session gives; a type only the formula around the constant
-	// gives is put on the reading's own entries of the stream.
+	// type the session gives; a type only the line gives is put on the
+	// reading's own entries of the stream.
 	void seed(const std::map<std::string, size_t>& types) const {
 		subtree_htref_map<node, size_t> t;
 		subtree_map<node, size_t> s;
@@ -2031,15 +2039,16 @@ struct own_types_scope {
 			auto it = types.find(get_var_name<node>(k));
 			return it != types.end() && it->second == type;
 		};
-		for (const auto& [k, type] : saved_types)
+		const own_types_scope& session = outermost();
+		for (const auto& [k, type] : session.saved_types)
 			if (wanted(k->get(), type))
 				t.emplace(k, type),
 				seeded.insert(get_var_name<node>(k->get()));
-		for (const auto& [k, type] : saved_scope)
+		for (const auto& [k, type] : session.saved_scope)
 			if (wanted(k, type))
 				s.emplace(k, type),
 				seeded.insert(get_var_name<node>(k));
-		auto outer = [&](tref k) -> std::optional<size_t> {
+		auto line_type = [&](tref k) -> std::optional<size_t> {
 			if (!is_io_var<node>(k)) return {};
 			const std::string& name = get_var_name<node>(k);
 			if (seeded.contains(name)) return {};
@@ -2049,25 +2058,61 @@ struct own_types_scope {
 		};
 		const auto now = current();
 		for (const auto& [k, type] : now.first)
-			if (auto ty = outer(k->get())) t.emplace(k, *ty);
+			if (auto ty = line_type(k->get())) t.emplace(k, *ty);
 		for (const auto& [k, type] : now.second)
-			if (auto ty = outer(k)) s.emplace(k, *ty);
+			if (auto ty = line_type(k)) s.emplace(k, *ty);
 		restore({ std::move(t), std::move(s) });
 	}
 	~own_types_scope() {
+		innermost() = enclosing;
 		auto& defs = defs_t::instance();
-		for (const auto& [var, type] : defs.get_types())
-			saved_types.try_emplace(var, type);
-		for (const auto& [var, type] : *defs.get_global_scope())
-			saved_scope.try_emplace(var, type);
-		defs.get_types() = std::move(saved_types);
+		auto read = std::exchange(defs.get_types(), std::move(saved_types));
+		auto read_scope = *defs.get_global_scope();
 		defs.set_global_scope(std::move(saved_scope));
+		auto record = [read = std::move(read),
+			read_scope = std::move(read_scope)]
+		{
+			auto& d = defs_t::instance();
+			for (const auto& [var, type] : read)
+				d.get_types().try_emplace(var, type);
+			auto scope = *d.get_global_scope();
+			for (const auto& [var, type] : read_scope)
+				scope.try_emplace(var, type);
+			d.set_global_scope(std::move(scope));
+		};
+		if (tau_constant_line)
+			tau_constant_line->record.push_back(std::move(record));
+		else record();
 	}
 	own_types_scope(const own_types_scope&) = delete;
 	own_types_scope& operator=(const own_types_scope&) = delete;
 private:
+	static own_types_scope*& innermost() {
+		static thread_local own_types_scope* scope = nullptr;
+		return scope;
+	}
+	const own_types_scope& outermost() const {
+		const own_types_scope* s = this;
+		while (s->enclosing) s = s->enclosing;
+		return *s;
+	}
 	static tref key_tree(const htref& k) { return k->get(); }
 	static tref key_tree(tref k) { return k; }
+	// The types in @p m of io vars named in @p names, by name; a name
+	// already in @p out keeps its type.
+	template <typename M>
+	static void collect(std::map<std::string, size_t>& out, const M& m,
+		const std::set<std::string>& names)
+	{
+		for (const auto& [k, type] : m) {
+			tref v = key_tree(k);
+			if (!type || is_untyped<node>(type) || !is_io_var<node>(v))
+				continue;
+			std::string name = get_var_name<node>(v);
+			if (names.contains(name))
+				out.try_emplace(std::move(name), type);
+		}
+	}
 };
 
 // Whether the formula @p fm is shown realizable for every value of the
@@ -3529,19 +3574,23 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	}
 	auto read = s.get_nso_rr();
 	// One namespace of streams: a stream the constant names without a
-	// type anywhere is the stream of that name of the formula around the
-	// constant and of the session. It takes the type that formula gives
-	// it, as its inference found it (tau_constant_outer_stream_types, the
-	// innermost formula first), or else the session's type when the
-	// session has one (`o2` in `{ always o2[t] = 0 }:tau` beside a run's
-	// `o2[t]:bv[1]`, on that line or before, is that bv[1] stream, not a
-	// tau stream of its own). The reading above starts from no type, so
-	// when those types differ the constant is read again from them. A
-	// stream the constant annotates keeps its annotation; where it
-	// differs from the session's, the use of the value reports it (the
-	// run's type check of an update or an input).
-	// Should the second reading fail, the first one stands.
+	// type anywhere is the stream of that name of its line and of the
+	// session, at any depth of nested constants. It takes the line's type
+	// (tau_constant_line_types: the annotations of every constant of the
+	// line, what their own texts give their streams, and the formula
+	// around them, whatever the order in which they are read), or else the
+	// session's type when the session has one (`o2` in `{ always o2[t] =
+	// 0 }:tau` beside a run's `o2[t]:bv[1]`, on that line or before, is
+	// that bv[1] stream, not a tau stream of its own). The reading above
+	// starts from no type, so when those types differ the constant is
+	// read again from them. A stream the constant annotates keeps its
+	// annotation; one the line types otherwise is a type error of the
+	// line, and one the session types otherwise is reported where the
+	// value is used (the run's type check of an update or an input). A
+	// constant that does not type with those types is a type error (in a
+	// line, once the line's types are final), never read with others.
 	std::optional<tau_spec<node>> again;
+	tau_constant_line_types* const line = tau_constant_line;
 	if (tref written = s.as_written()) {
 		std::set<std::string> named, annotated;
 		for (tref v : tau::get(written).select_all([](tref x) {
@@ -3554,12 +3603,26 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 			named.insert(std::move(name));
 		}
 		for (const auto& name : annotated) named.erase(name);
-		std::map<std::string, size_t> outer;
-		for (auto frame = tau_constant_outer_stream_types.rbegin();
-			frame != tau_constant_outer_stream_types.rend(); ++frame)
-			for (const auto& [name, type] : *frame)
-				outer.try_emplace(name, type);
-		if (auto seeds = own_types.stream_types_of(named, outer);
+		// what the constant's own text gives the line: the annotations,
+		// and a type other than tau its reading from no type gives a
+		// stream it names without one
+		if (line && read.has_value()) {
+			for (const auto& [name, type] :
+				own_types.reading_types_of(annotated))
+					line->give(name, type);
+			for (const auto& [name, type] :
+				own_types.reading_types_of(named))
+					if (!is_tau_type<node>(type))
+						line->give(name, type);
+		}
+		std::map<std::string, size_t> line_types;
+		if (line) for (const auto& name : named) {
+			if (auto it = line->types.find(name);
+				it != line->types.end())
+					line_types.emplace(name, it->second);
+			else line->read_without.insert(name);
+		}
+		if (auto seeds = own_types.stream_types_of(named, line_types);
 			!seeds.empty())
 		{
 			auto first = own_types.current();
@@ -3574,6 +3637,29 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 					<< src;
 				read = std::move(read_again);
 			} else {
+				std::string types;
+				for (const auto& [name, type] : seeds) {
+					auto nm = get_ba_type_name<node>(type);
+					types += (types.empty() ? "" : ", ") + name
+						+ (nm.has_value() ? nm.value()
+							: std::string(":INVALID"));
+				}
+				const std::string msg = "the streams a constant of type "
+					"tau names without a type are the streams of its "
+					"line and of the session, and with their types there "
+					"the constant does not type";
+				const std::string value = truncate_for_message(src)
+					+ " with " + types;
+				if (!line) {
+					r.error(code::type_error, msg,
+						{{label::value, value}});
+					for (const auto& error : again->errors())
+						r.error(code::type_error, error);
+					return r;
+				}
+				// this pass goes on with the first reading; the error
+				// stands if the line's types stay so
+				line->errors.emplace_back(msg, value);
 				again.reset();
 				own_types.restore(std::move(first));
 			}
