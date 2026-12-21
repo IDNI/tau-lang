@@ -49,6 +49,61 @@ add_repl_test(second_order-injective_and_constant
 	"sat ex f:bf[1]<sbf> (f(0) = f(1) && (all x, y (f(x) = f(y) -> x = y)))"
 	": F" NO_TRACE)
 
+# a disjunction under all: over one bit x != y leaves f(0,1) and f(1,0), which
+# may differ; over two bits x and y can differ in one bit and agree in the
+# other, where f(a,a) would be its own complement
+add_repl_test(second_order-disjunction_one_bit
+	"sat ex f:bf[2]<bv[1]> all x, y (f(x,y) = f(y,x)' || x = y)" ": T" NO_TRACE)
+add_repl_test(second_order-disjunction_two_bits
+	"sat ex f:bf[2]<bv[2]> all x, y (f(x,y) = f(y,x)' || x = y)" ": F" NO_TRACE)
+
+# data at a point p strictly between 0 and 1: f(0) and f(p) meet where p is 0
+add_repl_test(second_order-point_between
+	"sat ex f:bf[1]<sbf> (f(0) = 0 && f({p}:sbf) = 1)" ": F" NO_TRACE)
+add_repl_test(second_order-point_between_identity
+	"sat ex f:bf[1]<sbf> (f(0) = 0 && f({p}:sbf) = {p}:sbf)" ": T" NO_TRACE)
+# an existential point beside a universal one
+add_repl_test(second_order-point_and_bound
+	"sat ex f:bf[1]<sbf> ex x all z (f(x) = 1 && f(z) <= z)" ": T" NO_TRACE)
+add_repl_test(second_order-point_and_two_bounds
+	"sat ex f:bf[1]<sbf> ex x all z (f(x) = 1 && f(z) <= z && f(z) <= z')"
+	": F" NO_TRACE)
+# 0 at 0 and 1 at every other element: only where 0 and 1 are all there is
+add_repl_test(second_order-step_atomless
+	"sat ex f:bf[1]<sbf> (f(0) = 0 && (all x (x != 0 -> f(x) = 1)))" ": F"
+	NO_TRACE)
+add_repl_test(second_order-step_one_bit
+	"sat ex f:bf[1]<bv[1]> (f(0) = 0 && (all x (x != 0 -> f(x) = 1)))" ": T"
+	NO_TRACE)
+# a value that is never 0 and never 1 needs an element between them
+add_repl_test(second_order-between_atomless
+	"sat ex f:bf[1]<sbf> all x (f(x) != 0 && f(x) != 1)" ": T" NO_TRACE)
+add_repl_test(second_order-between_one_bit
+	"sat ex f:bf[1]<bv[1]> all x (f(x) != 0 && f(x) != 1)" ": F" NO_TRACE)
+# the order of the function quantifiers
+add_repl_test(second_order-equal_function
+	"sat all g:bf[1]<sbf> ex h all x g(x) = h(x)" ": T" NO_TRACE)
+add_repl_test(second_order-equal_function_first
+	"sat ex h:bf[1]<sbf> all g:bf[1]<sbf> all x g(x) = h(x)" ": F" NO_TRACE)
+add_repl_test(second_order-chain_of_functions
+	"sat ex a:bf[1]<sbf> all b:bf[2]<sbf> ex c:bf[2]<sbf> all p, s (a(p) = p && c(p,s) = a(p) & b(p,s)')"
+	": T" NO_TRACE)
+add_repl_test(second_order-chain_of_functions_early
+	"sat ex a:bf[1]<sbf> ex c:bf[2]<sbf> all b:bf[2]<sbf> all p, s (a(p) = p && c(p,s) = a(p) & b(p,s)')"
+	": F" NO_TRACE)
+# the function lies between p & r and r
+add_repl_test(second_order-interval_of_functions
+	"sat ex f:bf[2]<sbf> all a, b, r, p ((a & r & p & f(r,p)') = 0 && (b & r' & f(r,p)) = 0)"
+	": T" NO_TRACE)
+
+# f(1,0) is asked to be 0 and to be 1, through two orders of the arguments
+add_repl_test(second_order-two_orders_of_arguments
+	"sat ex f:bf[2]<sbf> all v, a ((v' & a & f(a,v)) | (v & a' & f(v,a)')) = 0"
+	": F" NO_TRACE)
+add_repl_test(second_order-two_orders_of_arguments_agree
+	"sat ex f:bf[2]<sbf> all v, a ((v' & a & f(a,v)) | (v & a' & f(v,a))) = 0"
+	": T" NO_TRACE)
+
 # the coefficients of an sbf[n] are 0 or 1, those of a bf<sbf> any sbf
 add_repl_test(second_order-sbf_coefficients
 	"sat ex f:sbf[1] (f(0) != 0 && f(0) != 1)" ": F" NO_TRACE)
@@ -75,6 +130,8 @@ add_repl_test(second_order-solve_complement
 add_repl_test(second_order-solve_everywhere
 	"solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'"
 	"f := (x1[ &]*x2'|x2'[ &]*x1)" NO_TRACE)
+add_repl_test(second_order-solve_written_value
+	"solve ex f:bf[1]<sbf> f = {x1'}:sbf" "f := x1'" NO_TRACE)
 add_repl_test(second_order-solve_none
 	"solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))" "no solution" NO_TRACE)
 
@@ -94,6 +151,9 @@ add_repl_test(second_order-stream
 	"is for the functions of ex and all" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-element_and_function
 	"sat ex f:bf[1]<sbf> ex x:sbf f = x" "x.* is an element, compared with a function"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-sbf_applied
+	"sat ex f:sbf f(0) = 1" "f:sbf has any number of letters and cannot be applied"
 	NO_FAIL_REGEX NO_TRACE)
 # an undefined call is no function to solve for
 add_repl_test(second_order-solve_undefined_call

@@ -9,6 +9,14 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_TAU_TMPL_H__
 #include "so_tau.h"
 
+// The solver for closed sentences over a finite algebra calls CaDiCaL, which
+// is part of the cvc5 library: there where a pack links it, and where a
+// shared library shows its symbols without exporting them by name.
+#if defined(__linux__) && __has_include(<cvc5/cvc5.h>)
+#define TAU_SECOND_ORDER_HAS_SOLVER 1
+#include "so_cegar.h"
+#endif
+
 namespace idni::tau_lang::second_order {
 
 namespace detail {
@@ -58,10 +66,16 @@ struct tree_constants : constants {
 		if (tau::get(w).equals_F()) return false;
 		return pack_decide_ground<node>(type, w);
 	}
+	bool atomless() override { return pack_type_is_atomless<node>(type); }
 	unsigned bits() override {
 		return static_cast<unsigned>(pack_modular_width<node>(type)); }
 	std::optional<std::string> digits(cid a) const {
 		return pack_modular_bits<node>(type, table[a]); }
+	/// Can every constant met so far be read bit by bit?
+	bool all_read() const {
+		for (cid a = 0; a < table.size(); ++a) if (!digits(a)) return false;
+		return true;
+	}
 	bool bit(cid a, unsigned j) override {
 		const auto d = digits(a); // most significant first
 		return d && j < d->size() && (*d)[d->size() - 1 - j] == '1';
@@ -197,18 +211,7 @@ struct translation {
 			if (!g.is_fn(f) || g.vars[f].arity != as.size()) return leaf(t);
 			return g.app(f, std::move(as));
 		}
-		// a constant applied to arguments: its letters x1, x2, ... are the
-		// arguments; without letters it is a constant function
-		if (as.size() > 12) return leaf(t);
-		tid r = g.zero();
-		for (uint64_t a = 0; a < (uint64_t(1) << as.size()); ++a) {
-			std::vector<bool> bits;
-			for (size_t i = 0; i < as.size(); ++i) bits.push_back((a >> i) & 1);
-			tref c = pack_constant_at_letters<node>(type, args[0], bits);
-			if (!c) return term(args[0]);
-			r = g.disj(r, g.conj(g.cst(C.add(c)), g.minterm(as, a)));
-		}
-		return r;
+		return leaf(t); // a constant (apply_constants has written it out)
 	}
 
 	fid formula(tref w) {
@@ -411,6 +414,46 @@ tref over_coefficients(tref n, tref f, const trefs& cs) {
 	return post_order<node>(n).apply_unique(write);
 }
 
+/// The most arguments a function may have where its coefficients are written.
+inline constexpr size_t max_written_arity = 10;
+inline std::string arity_message(size_t k) {
+	return "a function of " + std::to_string(k) + " arguments is not "
+		"supported here: it has 2^" + std::to_string(k)
+		+ " minterm coefficients";
+}
+
+/// @p n with every constant that is applied to arguments written out. Its
+/// letters x1, x2, ... are the arguments: c(t) = U_a c[x := a] t^a; a value
+/// of a type without letters is a constant function.
+template <NodeType node>
+tref apply_constants(tref n) {
+	using tau = tree<node>;
+	auto write = [](tref y) -> tref {
+		const auto& b = tau::get(y);
+		if (!b.is(tau::bf) || !b.child_is(tau::bf_ref)
+			|| !is_application<node>(b[0].first())
+			|| applied_variable<node>(b[0].first())) return y;
+		const trefs args = call_arguments<node>(b[0].first());
+		tref c = tau::trim_right_sibling(args[0]);
+		const size_t type = b.get_ba_type(), k = args.size() - 1;
+		if (!pack_constant_at_letters<node>(type, c, {})) return c;
+		if (k > max_written_arity) return y;
+		tref u = tau::_0(type);
+		for (size_t a = 0; a < (size_t(1) << k); ++a) {
+			std::vector<bool> bits;
+			for (size_t j = 0; j < k; ++j) bits.push_back((a >> j) & 1);
+			tref m = pack_constant_at_letters<node>(type, c, bits);
+			for (size_t j = 0; j < k; ++j) {
+				tref z = tau::trim_right_sibling(args[j + 1]);
+				m = tau::build_bf_and(m, bits[j] ? z : tau::build_bf_neg(z));
+			}
+			u = tau::build_bf_or(u, m);
+		}
+		return u;
+	};
+	return post_order<node>(n).apply_unique(write);
+}
+
 /// `c = 0 || c = 1`: the coefficient of a function with coefficients 0 and 1.
 template <NodeType node>
 tref is_bit(tref c) {
@@ -420,13 +463,8 @@ tref is_bit(tref c) {
 		tau::build_bf_eq_0(tau::build_bf_neg(z)));
 }
 
-/// The most arguments a function may have where its coefficients are written.
-inline constexpr size_t max_written_arity = 10;
-inline std::string arity_message(size_t k) {
-	return "a function of " + std::to_string(k) + " arguments is not "
-		"supported here: it has 2^" + std::to_string(k)
-		+ " minterm coefficients";
-}
+/// The work units one sentence may take (so_cegar.h).
+inline constexpr uint64_t decision_budget = 20000000;
 
 /// The quantifiers over functions left in @p n written over the minterm
 /// coefficients of the functions.
@@ -492,13 +530,22 @@ result<tref> eliminate_in(tref n, size_t& names) {
 		translation<node> tr(type, names);
 		tr.read_heads(n);
 		const fid phi = tr.formula(n);
-		options o;
+		elimination_options o;
+#ifdef TAU_SECOND_ORDER_HAS_SOLVER
+		// a sentence over a finite algebra all of whose constants are read
+		// bit by bit; past the budget the coefficients are written out
+		o.decide = [&tr](ir& g, const vids& F, fid f) -> std::optional<bool> {
+			if (!g.C.bits() || !tr.C.all_read()) return std::nullopt;
+			return cegar_decide(g, F, f, decision_budget);
+		};
+#endif
 		eliminator e(tr.g, o);
 		const fid psi = e.eliminate_all(phi);
 		LOG_DEBUG << "Functions over " << ba_types<node>::name_or_invalid(type)
 			<< " eliminated: constant " << e.st.constant << ", naming "
 			<< e.st.naming << ", tuple " << e.st.tuple << ", pairs "
-			<< e.st.pairs << ", fold " << e.st.fold << ", opened "
+			<< e.st.pairs << ", pinned " << e.st.pinned << ", inequations "
+			<< e.st.inequations << ", prefix " << e.st.prefix << ", fold " << e.st.fold << ", opened "
 			<< e.st.opened << ", coefficients " << e.st.coefficients
 			<< ", decided " << e.st.decided << ", left " << e.st.failed;
 		n = tr.back(psi);
@@ -514,6 +561,7 @@ result<tref> eliminate_functions(tref phi) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!has_application<node>(phi)) return r.with_value(phi);
+	phi = detail::apply_constants<node>(phi);
 	size_t names = 0;
 	subtree_unordered_map<node, tref> memo;
 	auto binds_function = [](tref n) {
@@ -554,7 +602,8 @@ template <NodeType node>
 result<asked_functions<node>> open_functions(tref phi) {
 	using tau = tree<node>;
 	result<asked_functions<node>> r;
-	asked_functions<node> out{ phi, {} };
+	asked_functions<node> out{ has_application<node>(phi)
+		? detail::apply_constants<node>(phi) : phi, {} };
 	size_t names = 0;
 	for (tref v : trefs(get_free_vars<node>(phi))) {
 		tref a = detail::application_of<node>(out.formula, v);

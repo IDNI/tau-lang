@@ -33,6 +33,15 @@
  *                 be named. Each asks l(x) <= f(g(x)) <= u(x) with
  *                 l = E[f := 0], u = E[f := 1]'; solvable iff for every two
  *                 of them g_i(x)^{g_j(z)} l_i(x) u_j(z)' = 0 for all x, z.
+ *   pinned        a conjunct `all x E(x, f(x)) = 0` that leaves f(x) no choice
+ *                 (E[f := 0] | E[f := 1] is 1): f is E[f := 1]' everywhere.
+ *   inequations   beside equations at the bound tuple, one inequation at its
+ *                 own bound tuple: some y with E(z, y) = 0 makes it nonzero,
+ *                 under its own prefix. Over an atomless algebra several
+ *                 inequations are met one by one, over a finite one not:
+ *                 f(1) != 0 && f(1)' != 0 needs two atoms.
+ *   prefix        a formula with one atom under any prefix: each value is
+ *                 named right after its last argument (so_prefix.h).
  *   fold          an equation under `all z` (an inequation under `ex z`)
  *                 whose z occur only as whole argument tuples or outside
  *                 arguments becomes one atom over the minterm coefficients.
@@ -42,7 +51,7 @@
  * arguments. Finitely many variables are bound, and once none sits in an
  * argument naming applies, so the loop ends. Past the opening budget the
  * hard rest is decided by a solver when the sentence is closed and the
- * algebra finite (`options::decide`), and otherwise written over the 2^k
+ * algebra finite (`elimination_options::decide`), and otherwise written over the 2^k
  * minterm coefficients: f(t) = U_a c_a t^a with c_a fresh, which is exact in
  * every algebra.
  *
@@ -62,7 +71,7 @@
 #include <array>
 #include <numeric>
 
-#include "so_ops.h"
+#include "so_prefix.h"
 
 namespace idni::tau_lang::second_order {
 
@@ -71,17 +80,21 @@ using vidset = std::set<vid>;
 
 /// The switches and budgets of the method. The rule switches exist for the
 /// tests, which run each rule against the oracle on its own.
-struct options {
+struct elimination_options {
 	bool constant = true, colouring = true, naming = true, tuple = true,
-		pairs = true, fold = true, open = true;
-	/// name with y_i and one equation U t_i^{t_j} (y_i + y_j) = 0 instead of
-	/// substituting U_j t_i^{t_j} y_j
-	bool pairwise = false;
+		pairs = true, pinned = true, inequations = true, prefix = true,
+		fold = true, open = true;
+	/// up to how many points that can meet a value is U_j t_i^{t_j} y_j; past
+	/// it a value is y_i, beside the equation U t_i^{t_j} (y_i + y_j) = 0
+	size_t substitute_max = 3;
 	unsigned fold_max = 8;         ///< at most 2^fold_max cofactors at once
 	size_t max_apps = 256;         ///< applications of F an opening may leave
+	size_t max_named = 64;         ///< values named inside a prefix
 	size_t opens_before_decide = 2;///< openings before `decide` is asked
 	size_t max_coefficients = 4096;///< fresh variables of the expansion
 	size_t colour_steps = 1000000; ///< search steps of the colouring rule
+	/// for the tests: any plan of openings inside a prefix, by this number
+	std::optional<uint32_t> any_plan{};
 	size_t settle_size = 200;      ///< nodes of an atom whose variables leave
 	size_t max_rounds = 1000;
 	/// Decides the closed sentence `ex F phi`, or gives up.
@@ -89,18 +102,18 @@ struct options {
 };
 
 /// How often each step was taken.
-struct stats {
+struct elimination_stats {
 	size_t constant = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
-		fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0,
+		pinned = 0, inequations = 0, prefix = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0,
 		failed = 0;
 };
 
 struct eliminator {
-	eliminator(ir& g, options o = {}) : g(g), op(g), o(std::move(o)) {}
+	eliminator(ir& g, elimination_options o = {}) : g(g), op(g), o(std::move(o)) {}
 	ir& g;
 	ops op;
-	options o;
-	stats st;
+	elimination_options o;
+	elimination_stats st;
 
 	/// `ex F phi` without F, or nullopt when F cannot be eliminated.
 	std::optional<fid> ex_block(const vids& F, fid phi) {
@@ -113,7 +126,7 @@ struct eliminator {
 		return g.neg(*r);
 	}
 	/// Eliminates every function quantifier of phi, innermost first. One that
-	/// cannot be eliminated stays (`stats::failed` counts them).
+	/// cannot be eliminated stays (`elimination_stats::failed` counts them).
 	fid eliminate_all(fid phi) {
 		std::map<fid, fid> memo;
 		return all_rec(phi, memo);
@@ -410,7 +423,14 @@ private:
 			}
 			if (o.colouring)
 				if (auto r = colouring(F, phi)) return r;
+			if (o.pinned)
+				if (auto r = pinned(F, phi)) { phi = *r; continue; }
 			if (auto r = by_values(F, phi)) return narrowed(*r);
+			if (o.inequations)
+				if (auto r = inequations(F, phi, opens)) return narrowed(*r);
+			if (o.prefix)
+				if (auto r = name_in_prefix(g, op, F, phi, o.max_named,
+					st.opened, o.any_plan)) { ++st.prefix; return *r; }
 			if (auto r = flatten(F, phi)) { phi = *r; continue; }
 			if (o.fold)
 				if (auto r = fold(F, phi)) { phi = *r; continue; }
@@ -668,6 +688,17 @@ private:
 				K[i][j] = K[j][i] = op.surely_zero(e) ? g.zero() : e;
 			}
 		}
+		// the size of the group of points each point can meet, step by step
+		std::vector<size_t> group(n, 0);
+		for (size_t s = 0; s < n; ++s) {
+			if (group[s]) continue;
+			std::vector<size_t> in{ s };
+			for (size_t q = 0; q < in.size(); ++q)
+				for (size_t j = 0; j < n; ++j)
+					if (K[in[q]][j] != g.zero()
+						&& std::ranges::find(in, j) == in.end()) in.push_back(j);
+			for (size_t i : in) group[i] = in.size();
+		}
 		for (vid f : fs) {
 			std::vector<tid> y;
 			for (size_t i = 0; i < n; ++i) {
@@ -678,7 +709,7 @@ private:
 			for (size_t i = 0; i < n; ++i)
 				for (size_t j = 0; j < n; ++j) {
 					if (i == j) continue;
-					if (!o.pairwise) val[i] = g.disj(val[i], g.conj(K[i][j], y[j]));
+					if (group[i] <= o.substitute_max) val[i] = g.disj(val[i], g.conj(K[i][j], y[j]));
 					else if (j < i) side = g.disj(side,
 						g.conj(K[i][j], g.xr(y[i], y[j])));
 				}
@@ -730,14 +761,22 @@ private:
 		return tb;
 	}
 
-	/// Functions applied to the bound tuple itself.
-	std::optional<fid> tuple(const vidset& F, const std::vector<universal>& us,
-		fid R)
-	{
-		vids front;
-		vids X;                               // the common tuple
-		std::map<vid, std::vector<size_t>> at;// f(X[at[0]], X[at[1]], ...)
-		tid E = g.zero();
+	/// Equations under one tuple X: all X E = 0, a function f of it applied
+	/// only as f(X[at[0]], X[at[1]], ...), which is the application app_at.
+	struct one_tuple {
+		vids X;
+		std::map<vid, std::vector<size_t>> at;
+		tid E = 0;
+		std::map<vid, tid> app_at;
+	};
+	/// The conjuncts @p us over one tuple, when every function in them is
+	/// applied to the bound tuple itself.
+	std::optional<one_tuple> merged(const std::vector<universal>& us) {
+		one_tuple m;
+		vids& X = m.X;
+		auto& at = m.at;
+		tid& E = m.E;
+		E = g.zero();
 		std::vector<bool> done(us.size(), false);
 		for (size_t left = us.size(); left; --left) {
 			// a conjunct sharing a function already placed; the first is free
@@ -797,22 +836,35 @@ private:
 			if (!placed) return std::nullopt;
 			E = g.disj(E, *placed);
 		}
-		// solvable at every tuple
-		vidset G;
-		std::map<vid, tid> app_at;
 		for (auto& [f, p] : at) {
-			G.insert(f);
 			std::vector<tid> args;
 			for (size_t l : p) args.push_back(g.var(X[l]));
-			app_at[f] = g.app(f, std::move(args));
+			m.app_at[f] = g.app(f, std::move(args));
 		}
-		substitution sy;
+		return m;
+	}
+	/// Solvable at every tuple: all X ex y E(X, y) = 0.
+	fid solvable(const one_tuple& m) {
+		substitution s;
 		vids ys;
-		for (auto [f, a] : app_at) {
+		for (auto [f, a] : m.app_at) {
 			ys.push_back(g.fresh(g.vars[f].name));
-			sy.apps[a] = g.var(ys.back());
+			s.apps[a] = g.var(ys.back());
 		}
-		const fid everywhere = g.all(X, g.ex(ys, g.eq0(subst(E, sy))));
+		return g.all(m.X, g.ex(ys, g.eq0(subst(m.E, s))));
+	}
+
+	/// Functions applied to the bound tuple itself.
+	std::optional<fid> tuple(const vidset& F, const std::vector<universal>& us,
+		fid R)
+	{
+		auto m = merged(us);
+		if (!m) return std::nullopt;
+		const auto& [X, at, E, app_at] = *m;
+		vidset G;
+		for (auto& [f, _] : at) G.insert(f);
+		const fid everywhere = solvable(*m);
+		vids front;
 		// the values asked for by R, at points in the order of X
 		tid side = g.zero();
 		substitution s;
@@ -821,7 +873,7 @@ private:
 		for (tid a : op.apps_of(R, G)) {
 			const tnode n = g.t(a);
 			std::vector<tid> p(X.size());
-			for (size_t l = 0; l < p.size(); ++l) p[at[n.a][l]] = n.ch[l];
+			for (size_t l = 0; l < p.size(); ++l) p[at.at(n.a)[l]] = n.ch[l];
 			where[a] = point_index(tb, p);
 		}
 		if (!tb.points.empty()) name_values(tb, G, front, side);
@@ -912,6 +964,148 @@ private:
 		++st.pairs;
 		out.push_back(g.ex(std::move(front), g.conj(std::move(inner))));
 		return g.conj(std::move(out));
+	}
+
+	/// A conjunct that determines one of its functions: the function is
+	/// written out in the other conjuncts.
+	std::optional<fid> pinned(const vidset& F, fid phi) {
+		const auto ms = members(phi, fk::conj);
+		if (ms.size() < 2) return std::nullopt;
+		for (size_t i = 0; i < ms.size(); ++i) {
+			auto u = as_universal(ms[i], F);
+			if (!u || u->V.empty()) continue;
+			for (tid a : u->apps) {
+				const vid f = g.t(a).a;
+				vidset X;
+				bool ok = std::ranges::none_of(u->apps, [&](tid b) {
+					return b != a && (g.t(b).a == f || g.fv_t(b).contains(f)); });
+				for (tid c : std::vector<tid>(g.t(a).ch)) {
+					const tnode& n = g.t(c);
+					ok = ok && n.k == tk::var && X.insert(n.a).second
+						&& std::ranges::find(u->V, n.a) != u->V.end();
+				}
+				if (!ok) continue;
+				auto e = without(u->E, u->V, X);
+				if (!e) continue;
+				bool leaf = false;
+				for (vid x : X) if (op.hidden_in_leaf_t(*e, { x })) leaf = true;
+				if (leaf) continue;
+				substitution s0, s1;
+				s0.apps[a] = g.zero();
+				s1.apps[a] = g.one();
+				const tid e0 = subst(*e, s0), e1 = subst(*e, s1);
+				if (!op.surely_zero(g.neg(g.disj(e0, e1)))) continue;
+				const std::vector<tid> at = g.t(a).ch;
+				std::vector<fid> out{ g.all(u->V, g.eq0(g.conj(e0, e1))) };
+				std::map<tid, tid> memo;
+				for (size_t j = 0; j < ms.size(); ++j) if (j != i)
+					out.push_back(map_terms(ms[j], [&](tid t) {
+						return define_t(t, f, at, g.neg(e1), memo); }));
+				++st.pinned;
+				return g.conj(std::move(out));
+			}
+		}
+		return std::nullopt;
+	}
+	/// t with f(s) written as @p value at the variables @p at := s.
+	tid define_t(tid t, vid f, const std::vector<tid>& at, tid value,
+		std::map<tid, tid>& memo)
+	{
+		if (auto it = memo.find(t); it != memo.end()) return it->second;
+		const tnode n = g.t(t);
+		tid r = t;
+		if (!n.ch.empty() && g.mentions_t(t, f)) {
+			std::vector<tid> ch;
+			for (tid c : n.ch) ch.push_back(define_t(c, f, at, value, memo));
+			if (n.k == tk::app && n.a == f) {
+				substitution s;
+				for (size_t i = 0; i < ch.size(); ++i) s.vars[g.t(at[i]).a] = ch[i];
+				r = subst(value, s);
+			} else r = rebuild(n, std::move(ch));
+		}
+		memo.emplace(t, r);
+		return r;
+	}
+
+	/// Equations and inequations, each one atom under its prefix.
+	std::optional<fid> inequations(const vidset& F, fid phi, size_t opens) {
+		std::vector<fid> eqs, nes;
+		prefix_reader reader(g, op, F);
+		std::vector<prefixed> ns;
+		for (fid m : members(phi, fk::conj)) {
+			auto p = reader.read(m);
+			if (!p) return std::nullopt;
+			if (p->eq) eqs.push_back(m);
+			else { nes.push_back(m); ns.push_back(std::move(*p)); }
+		}
+		if (nes.empty() || (nes.size() > 1 && !g.C.atomless()))
+			return std::nullopt;
+		if (nes.size() > 1) {
+			// each inequation is met on a part of the algebra of its own
+			for (const prefixed& n : ns) for (const auto& b : n.blocks)
+				for (vid v : b.vars)
+					if (op.hidden_in_leaf_t(n.term, { v })) return std::nullopt;
+			std::vector<fid> out;
+			for (fid n : nes) {
+				std::vector<fid> one = eqs;
+				one.push_back(n);
+				auto r = block(F, g.conj(std::move(one)), opens);
+				if (!r) return r;
+				out.push_back(*r);
+			}
+			++st.inequations;
+			return g.conj(std::move(out));
+		}
+		if (eqs.empty()) return std::nullopt; // one atom: see so_prefix.h
+		std::vector<universal> us;
+		for (fid e : eqs) {
+			auto u = as_universal(e, F);
+			if (!u || u->V.empty()) return std::nullopt;
+			us.push_back(std::move(*u));
+		}
+		auto m = merged(us);
+		if (!m) return std::nullopt;
+		// the inequation at its own bound tuple, in the order of X
+		const prefixed& n = ns[0];
+		vidset bound;
+		for (const auto& b : n.blocks) bound.insert(b.vars.begin(), b.vars.end());
+		if (bound.size() != m->X.size()) return std::nullopt;
+		for (vid v : bound) if (op.hidden_in_leaf_t(n.term, { v })) return std::nullopt;
+		for (vid v : m->X) if (op.hidden_in_leaf_t(m->E, { v })) return std::nullopt;
+		std::vector<std::optional<vid>> Z(m->X.size());
+		std::map<vid, vid> y_of;
+		substitution sn, se;
+		vids ys;
+		auto y = [&](vid f) {
+			auto [it, fresh] = y_of.try_emplace(f, 0);
+			if (fresh) ys.push_back(it->second = g.fresh(g.vars[f].name));
+			return g.var(it->second);
+		};
+		for (tid a : apps_in(n.term, F)) {
+			const tnode& t = g.t(a);
+			auto it = m->at.find(t.a);
+			if (it == m->at.end() || t.ch.size() != Z.size()) return std::nullopt;
+			for (size_t l = 0; l < t.ch.size(); ++l) {
+				const tnode& c = g.t(t.ch[l]);
+				if (c.k != tk::var || !bound.contains(c.a)) return std::nullopt;
+				auto& z = Z[it->second[l]];
+				if (z && *z != c.a) return std::nullopt;
+				z = c.a;
+			}
+			sn.apps[a] = y(g.t(a).a);
+		}
+		vidset distinct;
+		for (const auto& z : Z) if (!z || !distinct.insert(*z).second)
+			return std::nullopt;
+		for (size_t l = 0; l < Z.size(); ++l) se.vars[m->X[l]] = g.var(*Z[l]);
+		for (auto [f, a] : m->app_at) se.apps[a] = y(f);
+		fid some = g.conj(g.eq0(subst(m->E, se)), g.ne0(subst(n.term, sn)));
+		some = g.ex(ys, some);
+		for (size_t i = n.blocks.size(); i-- > 0; )
+			some = n.blocks[i].all ? g.all(n.blocks[i].vars, some)
+				: g.ex(n.blocks[i].vars, some);
+		++st.inequations;
+		return g.conj(solvable(*m), some);
 	}
 
 	/// f(.. h(t) ..) with f, h in F and nothing bound in t: h(t) gets a name z,

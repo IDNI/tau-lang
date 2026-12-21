@@ -23,11 +23,12 @@ using namespace idni::tau_lang::second_order;
 /// B = 2^W; a constant is its bitmask. With `coy` set, a constant that is
 /// neither 0 nor 1 is never judged, as a backend may answer.
 struct mask_constants : constants {
-	explicit mask_constants(unsigned w, bool coy = false)
-		: w(w), full((1u << w) - 1), coy(coy) {}
+	explicit mask_constants(unsigned w, bool coy = false, bool no_atoms = false)
+		: w(w), full((1u << w) - 1), coy(coy), no_atoms(no_atoms) {}
 	unsigned w;
 	uint32_t full;
 	bool coy;
+	bool no_atoms; // claims to have none: for sentences that cannot tell
 	cid zero() override { return 0; }
 	cid one() override { return full; }
 	cid meet(cid a, cid b) override { return a & b; }
@@ -37,6 +38,7 @@ struct mask_constants : constants {
 		if (coy && a != 0 && a != full) return std::nullopt;
 		return a == 0;
 	}
+	bool atomless() override { return no_atoms; }
 	unsigned bits() override { return w; }
 	bool bit(cid a, unsigned j) override { return (a >> j) & 1; }
 	cid from_bits(const std::vector<bool>& b) override {

@@ -129,6 +129,11 @@ set(TESTS
 	variant_ba
 )
 
+# calls CaDiCaL in the shared cvc5 library, which shows it on Linux
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	list(APPEND TESTS so_cegar)
+endif()
+
 foreach(X IN LISTS TESTS)
 	add("test_${X}")
 endforeach()

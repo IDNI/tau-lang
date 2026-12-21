@@ -12,6 +12,7 @@
 #ifdef TAU_SECOND_ORDER_STANDALONE
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
+#include <cstdlib>
 #include <iostream>
 #else
 #include "test_init.h"
@@ -27,8 +28,8 @@ namespace {
 enum class verdict { same, differs, skipped, kept };
 
 /// Is phi without its function quantifiers equivalent to phi?
-verdict check(ir& g, unsigned w, fid phi, const options& o, stats& total,
-	std::string* why = nullptr)
+verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, elimination_stats& total,
+	std::string* why = nullptr, size_t* truths = nullptr)
 {
 	eliminator e(g, o);
 	const fid r = e.eliminate_all(phi);
@@ -37,6 +38,9 @@ verdict check(ir& g, unsigned w, fid phi, const options& o, stats& total,
 	total.naming += e.st.naming;
 	total.tuple += e.st.tuple;
 	total.pairs += e.st.pairs;
+	total.pinned += e.st.pinned;
+	total.inequations += e.st.inequations;
+	total.prefix += e.st.prefix;
 	total.fold += e.st.fold;
 	total.opened += e.st.opened;
 	total.flattened += e.st.flattened;
@@ -49,7 +53,8 @@ verdict check(ir& g, unsigned w, fid phi, const options& o, stats& total,
 	a.env.resize(g.vars.size());
 	b.env.resize(g.vars.size());
 	for (vid v : g.fv(r)) if (!g.fv(phi).contains(v)) {
-		if (why) *why = "a new free variable " + g.vars[v].name;
+		if (why) *why = "a new free variable " + g.vars[v].name + " in "
+			+ g.str(r) + ", from " + g.str(phi);
 		return verdict::differs;
 	}
 	bool differs = false;
@@ -58,6 +63,7 @@ verdict check(ir& g, unsigned w, fid phi, const options& o, stats& total,
 		if (i == free.size()) {
 			b.env = a.env;
 			const bool x = a.eval(phi), y = b.eval(r);
+			if (truths && x && !a.gave_up) ++*truths;
 			if (!a.gave_up && !b.gave_up && x != y) {
 				differs = true;
 				if (why) *why = g.str(phi) + " is " + (x ? "T" : "F")
@@ -74,21 +80,34 @@ verdict check(ir& g, unsigned w, fid phi, const options& o, stats& total,
 
 struct tally {
 	size_t same = 0, skipped = 0, kept = 0;
-	stats st;
+	size_t truths = 0; // values of the free variables that make a case true
+	elimination_stats st;
 };
+
+/// How many times the cases of each suite are run, with new formulas each
+/// time: TAU_SECOND_ORDER_ROUNDS, 1 when it is not set.
+size_t rounds() {
+	const char* s = std::getenv("TAU_SECOND_ORDER_ROUNDS");
+	const long n = s ? std::strtol(s, nullptr, 10) : 1;
+	return n < 1 ? 1 : static_cast<size_t>(n);
+}
 
 /// n formulas made by @p make, each in a store of its own.
 template <typename Make>
-tally run(size_t n, uint32_t seed, const options& o, Make&& make, bool coy = false) {
+tally run(size_t n, uint32_t seed, elimination_options o, Make&& make,
+	bool coy = false, unsigned width = 0)
+{
 	tally t;
+	n *= rounds();
 	for (size_t i = 0; i < n; ++i) {
-		const unsigned w = i % 3 == 0 ? 2 : 1;
+		const unsigned w = width ? width : i % 3 == 0 ? 2 : 1;
 		mask_constants c(w, coy);
 		ir g(c);
 		generator r(g, c.full, seed + static_cast<uint32_t>(i) * 7919u);
+		if (o.any_plan) o.any_plan = seed + static_cast<uint32_t>(i);
 		const fid phi = make(g, r, w);
 		std::string why;
-		const verdict v = check(g, w, phi, o, t.st, &why);
+		const verdict v = check(g, w, phi, o, t.st, &why, &t.truths);
 		if (v == verdict::differs) {
 			INFO("case ", i, " W=", w, ": ", why);
 			CHECK(v != verdict::differs);
@@ -99,23 +118,25 @@ tally run(size_t n, uint32_t seed, const options& o, Make&& make, bool coy = fal
 	return t;
 }
 
-void report(const char* name, const tally& t) {
+void print_tally(const char* name, const tally& t) {
 	std::cout << name << ": same " << t.same << ", skipped " << t.skipped
-		<< ", kept " << t.kept << " | constant " << t.st.constant
+		<< ", kept " << t.kept << ", true " << t.truths << " | constant " << t.st.constant
 		<< " colouring " << t.st.colouring << " naming " << t.st.naming
 		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
-		<< " fold " << t.st.fold << " opened " << t.st.opened
+		<< " pinned " << t.st.pinned << " inequations " << t.st.inequations
+		<< " prefix " << t.st.prefix << " fold " << t.st.fold << " opened " << t.st.opened
 		<< " flattened " << t.st.flattened << " coefficients "
 		<< t.st.coefficients << "\n";
 }
 
-options only(bool constant, bool naming, bool tuple, bool pairs, bool fold, bool open) {
-	options o;
+elimination_options only(bool constant, bool naming, bool tuple, bool pairs, bool fold, bool open) {
+	elimination_options o;
 	o.constant = constant;
 	o.colouring = false;
 	o.naming = naming;
 	o.tuple = tuple;
 	o.pairs = pairs;
+	o.pinned = o.inequations = o.prefix = false;
 	o.fold = fold;
 	o.open = open;
 	return o;
@@ -171,6 +192,103 @@ fid equations(ir& g, generator& r, unsigned w, bool whole) {
 	return g.ex(fs, g.conj(m));
 }
 
+/// One atom under a prefix of up to four variables, one or two functions
+/// applied to them in any order, as one conjunct or as several with
+/// variables of their own.
+fid one_atom(ir& g, generator& r, unsigned w) {
+	const vid c = r.element();
+	const unsigned k = w == 2 ? 1 : static_cast<unsigned>(r.roll(1, 2));
+	std::vector<vid> fs{ r.function(k) };
+	if (w == 1 && r.chance(40)) fs.push_back(r.function(1));
+	const bool eq = r.chance(65);
+	std::vector<fid> parts;
+	for (int m = r.chance(35) ? 2 : 1; m > 0; --m) {
+		std::vector<vid> in{ c };
+		std::vector<std::pair<bool, vid>> prefix;
+		for (int i = r.roll(1, w == 2 ? 2 : m == 1 ? 4 : 2); i > 0; --i) {
+			prefix.push_back({ r.chance(65), r.element() });
+			in.push_back(prefix.back().second);
+		}
+		const tid t = r.term(in, fs, 2);
+		fid f = eq ? g.eq0(t) : g.ne0(t);
+		for (size_t i = prefix.size(); i-- > 0; )
+			f = prefix[i].first ? g.all({ prefix[i].second }, f)
+				: g.ex({ prefix[i].second }, f);
+		parts.push_back(f);
+	}
+	return g.ex(fs, eq ? g.conj(parts) : g.disj(parts));
+}
+
+/// One atom whose matrix is a random truth table over up to four bound
+/// variables and up to three applications to bound variables, 0 and 1. Over
+/// one atom of the algebra this is every such block.
+fid table_atom(ir& g, generator& r, unsigned) {
+	const unsigned k = r.chance(75) ? 2 : 1;
+	std::vector<vid> fs{ r.function(k) };
+	if (r.chance(35)) fs.push_back(r.function(static_cast<unsigned>(r.roll(1, 2))));
+	const int m = r.roll(2, 4);
+	std::vector<vid> xs;
+	for (int i = 0; i < m; ++i) xs.push_back(r.element());
+	std::vector<tid> points;
+	for (vid x : xs) points.push_back(g.var(x));
+	for (int i = r.roll(1, m == 4 ? 2 : 3); i > 0; --i) {
+		const vid f = r.pick(fs);
+		std::vector<tid> args;
+		for (unsigned j = 0; j < g.vars[f].arity; ++j)
+			args.push_back(r.chance(78) ? g.var(r.pick(xs))
+				: r.chance(50) ? g.one() : g.zero());
+		points.push_back(g.app(f, args));
+	}
+	const bool eq = r.chance(70);
+	const int ones = r.roll(8, 40);
+	tid t = g.zero();
+	for (uint64_t a = 0; a < (uint64_t(1) << points.size()); ++a)
+		if (r.chance(ones)) t = g.disj(t, g.minterm(points, a));
+	fid f = eq ? g.eq0(t) : g.ne0(t);
+	for (size_t i = xs.size(); i-- > 0; )
+		f = r.chance(eq ? 70 : 45) ? g.all({ xs[i] }, f) : g.ex({ xs[i] }, f);
+	return g.ex(fs, f);
+}
+
+/// Equations at the bound tuple and @p n inequations at bound tuples of their
+/// own; @p closed leaves out free variables and constants other than 0, 1.
+fid with_inequations(ir& g, generator& r, unsigned w, int n, bool closed) {
+	const vid c = r.element();
+	const unsigned k = w > 1 ? 1 : static_cast<unsigned>(r.roll(1, 2));
+	std::vector<vid> fs{ r.function(k) };
+	if (r.chance(30)) fs.push_back(r.function(k));
+	auto at_tuple = [&](bool eq) {
+		std::vector<vid> V;
+		for (unsigned j = 0; j < k; ++j) V.push_back(r.element());
+		std::vector<vid> in = V;
+		if (!closed) in.push_back(c);
+		auto coefficient = [&] {
+			if (closed && r.chance(20)) return r.chance(50) ? g.one() : g.zero();
+			tid t = g.var(r.pick(in));
+			if (r.chance(40)) t = g.conj(t, g.lit(g.var(r.pick(in)), r.chance(50)));
+			return r.chance(30) ? g.neg(t) : t;
+		};
+		tid E = g.zero();
+		for (vid f : fs) {
+			std::vector<vid> W = V;
+			if (f != fs[0]) std::ranges::reverse(W);
+			std::vector<tid> args;
+			for (vid v : W) args.push_back(g.var(v));
+			const tid a = g.app(f, args);
+			E = r.chance(50) ? g.disj(E, g.disj(g.conj(coefficient(), g.neg(a)),
+				g.conj(coefficient(), a))) : g.xr(E, g.conj(coefficient(), a));
+		}
+		fid x = eq ? g.eq0(E) : g.ne0(E);
+		for (size_t i = V.size(); i-- > 0; )
+			x = eq || r.chance(40) ? g.all({ V[i] }, x) : g.ex({ V[i] }, x);
+		return x;
+	};
+	std::vector<fid> m;
+	if (n == 1 || r.chance(75)) m.push_back(at_tuple(true));
+	for (int i = 0; i < n; ++i) m.push_back(at_tuple(false));
+	return g.ex(fs, g.conj(m));
+}
+
 } // namespace
 
 TEST_SUITE("second order") {
@@ -178,65 +296,187 @@ TEST_SUITE("second order") {
 	TEST_CASE("all rules, random formulas") {
 		const tally t = run(1200, 1, {}, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w); });
-		report("all rules", t);
+		print_tally("all rules", t);
 		CHECK(t.same > 600);
 		CHECK(t.kept == 0);
 	}
 	TEST_CASE("naming with one equation instead of a substitution") {
-		options o;
-		o.pairwise = true;
+		elimination_options o;
+		o.substitute_max = 0;
 		const tally t = run(500, 2, o, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w); });
-		report("pairwise", t);
+		print_tally("pairwise", t);
 		CHECK(t.st.naming > 30);
 	}
 	TEST_CASE("coefficients alone") {
 		const tally t = run(500, 3, only(false, false, false, false, false, false),
 			[](ir& g, generator& r, unsigned w) { return any_formula(g, r, w); });
-		report("coefficients", t);
+		print_tally("coefficients", t);
 		CHECK(t.st.coefficients > 200);
 	}
 	TEST_CASE("the constant rule") {
 		const tally t = run(500, 4, only(true, false, false, false, false, false),
 			[](ir& g, generator& r, unsigned w) { return any_formula(g, r, w); });
-		report("constant", t);
+		print_tally("constant", t);
 		CHECK(t.st.constant > 50);
 	}
 	TEST_CASE("naming and opening") {
 		const tally t = run(500, 5, only(false, true, false, false, false, true),
 			[](ir& g, generator& r, unsigned w) { return any_formula(g, r, w); });
-		report("naming, opening", t);
+		print_tally("naming, opening", t);
 		CHECK(t.st.naming > 50);
 		CHECK(t.st.opened > 50);
 	}
 	TEST_CASE("fold") {
 		const tally t = run(500, 6, only(false, true, false, false, true, false),
 			[](ir& g, generator& r, unsigned w) { return equations(g, r, w, true); });
-		report("fold", t);
+		print_tally("fold", t);
 		CHECK(t.st.fold > 50);
 	}
 	TEST_CASE("functions of the bound tuple") {
 		for (bool pairwise : { false, true }) {
-			options o = only(false, true, true, false, false, false);
-			o.pairwise = pairwise;
+			elimination_options o = only(false, true, true, false, false, false);
+			o.substitute_max = pairwise ? 0 : 100;
 			const tally t = run(500, 7, o, [](ir& g, generator& r, unsigned w) {
 				return equations(g, r, w, true); });
-			report("tuple", t);
+			print_tally("tuple", t);
 			CHECK(t.st.tuple > 100);
 		}
 	}
 	TEST_CASE("one application per equation") {
 		for (bool pairwise : { false, true }) {
-			options o = only(false, true, false, true, false, false);
-			o.pairwise = pairwise;
+			elimination_options o = only(false, true, false, true, false, false);
+			o.substitute_max = pairwise ? 0 : 100;
 			const tally t = run(500, 8, o, [](ir& g, generator& r, unsigned w) {
 				return equations(g, r, w, false); });
-			report("pairs", t);
+			print_tally("pairs", t);
 			CHECK(t.st.pairs > 100);
 		}
 	}
+	TEST_CASE("one atom under a prefix") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.prefix = true;
+		const tally t = run(1000, 13, o, one_atom);
+		print_tally("prefix", t);
+		CHECK(t.st.prefix > 500);
+		CHECK(t.st.opened > 50);
+	}
+	TEST_CASE("one atom under a prefix, any plan of openings") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.prefix = true;
+		o.any_plan = 0;
+		const tally t = run(1000, 17, o, one_atom);
+		print_tally("any plan", t);
+		CHECK(t.st.prefix > 500);
+		CHECK(t.st.opened > 50);
+	}
+	TEST_CASE("random tables under a prefix, any plan of openings") {
+		for (bool any : { false, true }) {
+			elimination_options o = only(false, false, false, false, false, false);
+			o.prefix = true;
+			if (any) o.any_plan = 0;
+			const tally t = run(1500, 18, o, table_atom, false, 1);
+			print_tally("tables", t);
+			CHECK(t.st.prefix > 1000);
+			CHECK(t.st.opened > 500);
+			// neither answer is rare
+			CHECK(t.truths * 10 > t.same);
+			CHECK(t.truths * 10 < t.same * 9);
+		}
+	}
+	TEST_CASE("values are named after all openings") {
+		// ex f all v all a. v' a f(a,v) | v a' f(v,a)' = 0 asks f(1,0) to be 0
+		// and to be 1. A plan can keep f(v,a) and open f(a,v); naming f(v,a)
+		// before that loses that its value at v = 1, a = 0 is f(1,0).
+		for (unsigned w : { 1u, 2u }) for (uint32_t plan = 0; plan < 64; ++plan) {
+			mask_constants c(w);
+			ir g(c);
+			const vid f = g.new_fn("f", 2);
+			const vid v = g.new_var("v"), a = g.new_var("a");
+			const tid tv = g.var(v), ta = g.var(a);
+			const fid phi = g.ex({ f }, g.all({ v }, g.all({ a }, g.eq0(g.disj(
+				g.conj(g.conj(g.neg(tv), ta), g.app(f, { ta, tv })),
+				g.conj(g.conj(tv, g.neg(ta)), g.neg(g.app(f, { tv, ta }))))))));
+			elimination_options o = only(false, false, false, false, false, false);
+			o.prefix = true;
+			if (plan) o.any_plan = plan;
+			eliminator e(g, o);
+			const fid r = e.eliminate_all(phi);
+			CHECK(e.st.prefix == 1);
+			CHECK(e.st.opened > 0);
+			oracle x(g, w);
+			x.env.resize(g.vars.size());
+			CHECK_FALSE(x.eval(phi));
+			CHECK_FALSE(x.eval(r));
+		}
+	}
+	TEST_CASE("a pinned function is written out") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.pinned = true;
+		const tally t = run(500, 14, o, [](ir& g, generator& r, unsigned w) {
+			const unsigned k = w == 2 ? 1 : static_cast<unsigned>(r.roll(1, 2));
+			const vid c = r.element(), f = r.function(k), h = r.function(1);
+			std::vector<vid> V;
+			std::vector<tid> args;
+			for (unsigned j = 0; j < k; ++j) {
+				V.push_back(r.element());
+				args.push_back(g.var(V.back()));
+			}
+			std::vector<vid> in = V;
+			in.push_back(c);
+			const fid pin = g.all(V, g.eq0(g.disj(
+				g.xr(g.app(f, args), r.term(in, { h }, 1)),
+				r.chance(40) ? r.term(in, {}, 1) : g.zero())));
+			return g.ex({ f, h }, g.conj(pin,
+				r.formula({ c }, { f, h }, 1, w == 2 ? 1 : 2)));
+		});
+		print_tally("pinned", t);
+		CHECK(t.st.pinned > 200);
+	}
+	TEST_CASE("equations beside one inequation") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.inequations = true;
+		const tally t = run(1000, 15, o, [](ir& g, generator& r, unsigned w) {
+			return with_inequations(g, r, w, 1, false); });
+		print_tally("one inequation", t);
+		CHECK(t.st.inequations > 300);
+	}
+	TEST_CASE("several inequations over an atomless algebra") {
+		// a closed sentence whose constants are 0 and 1 asks an atomless
+		// algebra what it asks one with an atom for each inequation
+		elimination_options o = only(false, false, false, false, false, false);
+		o.inequations = o.prefix = true;
+		elimination_stats st;
+		size_t same = 0;
+		for (size_t i = 0; i < 400 * rounds(); ++i) {
+			mask_constants c(2, false, true);
+			ir g(c);
+			generator r(g, c.full, 16 + static_cast<uint32_t>(i) * 7919u);
+			const fid phi = with_inequations(g, r, 2, 2, true);
+			std::string why;
+			const verdict v = check(g, 2, phi, o, st, &why);
+			INFO("case ", i, ": ", why);
+			REQUIRE(v != verdict::differs);
+			same += v == verdict::same;
+		}
+		std::cout << "atomless: same " << same << " inequations "
+			<< st.inequations << " prefix " << st.prefix << "\n";
+		CHECK(st.inequations > 200);
+	}
+	TEST_CASE("two inequations over a finite algebra are not split") {
+		mask_constants c(1);
+		ir g(c);
+		const vid f = g.new_fn("f", 1);
+		const tid f1 = g.app(f, { g.one() });
+		eliminator e(g);
+		const fid r = e.eliminate_all(g.ex({ f },
+			g.conj(g.ne0(f1), g.ne0(g.neg(f1)))));
+		oracle o(g, 1);
+		o.env.resize(g.vars.size());
+		CHECK_FALSE(o.eval(r));
+	}
 	TEST_CASE("choice of one datum per disjunction") {
-		options o;
+		elimination_options o;
 		const tally t = run(500, 9, o, [](ir& g, generator& r, unsigned w) {
 			std::vector<vid> fs{ r.function(1), r.function(1) };
 			if (w == 1 && r.chance(30)) fs.push_back(r.function(1));
@@ -249,23 +489,23 @@ TEST_SUITE("second order") {
 			}
 			return g.ex(fs, g.conj(cls));
 		});
-		report("colouring", t);
+		print_tally("colouring", t);
 		CHECK(t.st.colouring > 100);
 	}
 	TEST_CASE("functions with coefficients 0 and 1") {
 		const tally t = run(500, 10, {}, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w, true); });
-		report("bits", t);
+		print_tally("bits", t);
 		CHECK(t.kept == 0);
 	}
 	TEST_CASE("constants that are not judged") {
 		const tally t = run(500, 11, {}, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w); }, true);
-		report("unjudged", t);
+		print_tally("unjudged", t);
 		CHECK(t.kept == 0);
 	}
 	TEST_CASE("a function inside an argument of itself") {
-		options o = only(false, true, true, true, true, true);
+		elimination_options o = only(false, true, true, true, true, true);
 		const tally t = run(400, 12, o, [](ir& g, generator& r, unsigned) {
 			const vid c = r.element(), x = r.element(), f = r.function(1);
 			const tid in = r.chance(50) ? g.var(c) : g.var(x);
@@ -274,7 +514,7 @@ TEST_SUITE("second order") {
 			const fid a = r.chance(60) ? g.eq0(t) : g.ne0(t);
 			return g.ex({ f }, r.chance(50) ? g.all({ x }, a) : g.ex({ x }, a));
 		});
-		report("nested", t);
+		print_tally("nested", t);
 		CHECK(t.st.flattened > 20);
 	}
 	TEST_CASE("the order of functions: all f ex g all x, y f(x,y) <= g(x,y)") {

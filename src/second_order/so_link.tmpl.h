@@ -182,6 +182,15 @@ struct linker {
 			tref none = nullptr;
 			read_bf(type, dims, none);
 		} else if (type && !sbf) { e.annotated = true; return v; }
+		else if (sbf && (k || found.contains(e.binder))) {
+			// its letters are any number, so its values at 0 and 1 are the
+			// sbfs without the letters applied: neither sbf[n] nor bf[n]<sbf>
+			fail(e.name + ":sbf has any number of letters and cannot be "
+				"applied: write " + e.name + ":sbf[n] for values 0 and 1 at "
+				"the arguments 0 and 1, or " + e.name + ":bf[n]<sbf>");
+			e.annotated = true;
+			return v;
+		}
 		else if (auto it = found.find(e.binder); it != found.end())
 			dims = it->second;
 		else if (k) dims = { *k };

@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <compare>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -83,6 +84,8 @@ struct constants {
 		return join(meet(a, complement(b)), meet(complement(a), b));
 	}
 	virtual std::optional<bool> is_zero(cid a) = 0;
+	/// Has every nonzero element a nonzero element strictly below it?
+	virtual bool atomless() { return false; }
 	virtual unsigned bits() { return 0; }
 	virtual bool bit(cid, unsigned) { return false; }
 	virtual cid from_bits(const std::vector<bool>&) { return zero(); }
@@ -153,8 +156,9 @@ struct ir {
 
 	constants& C;
 	std::vector<var_info> vars;
-	std::vector<tnode> terms;
-	std::vector<fnode> formulas;
+	// deques: a node read by reference stays where it is while others are made
+	std::deque<tnode> terms;
+	std::deque<fnode> formulas;
 	std::vector<varset> leaf_fv;    // per leaf id
 	std::vector<varset> opaque_fv;  // per opaque id
 
@@ -324,8 +328,9 @@ struct ir {
 		case fk::all: r = ex(n.vars, neg(n.ch[0])); break;
 		default: r = x;
 		}
+		// never the reverse: where the negation folds, to T say, x is no
+		// negation of it to give back
 		neg_memo[x] = r;
-		neg_memo[r] = x;
 		return r;
 	}
 
