@@ -187,7 +187,9 @@ struct isolation {
  * ENDS: a literal holding `x` bounds a form `a·x + w` of `x` from below or
  * above, strictly or not, by a term free of `x`, its END — an order atom
  * holding `x` on one side alone, affine or scaled, as written, or a
- * BOUNDARY disequation `¬(x = 0)` or `¬(x = 2ⁿ − 1)` on the form `x`; an
+ * BOUNDARY disequation, a ring-linear one excluding the value `0` or
+ * `2ⁿ − 1` of a form, `¬(x = 0)` and `¬(x = 2ⁿ − 1)` on the form `x`, read
+ * on another form only where an order atom gives it an end; an
  * order atom holding `x` on both sides with one coefficient on each side's
  * form, `α ⊟ β` on `α` by the second spelling and `β ⊟ α ⊟ 1` on `β` by
  * the third, two coefficients giving none; and an order atom `α < β`
@@ -200,11 +202,12 @@ struct isolation {
  * ends are adjacent, the written one or the left and the right side end
  * first, at most one on the form `x`; a side end off it carries no term.
  * A GROUP is the ends on one form, compared as `same_form` compares them.
- * COUNT's bound groups are the groups' written ends; FM's bounds, the
- * PLAIN BOUNDS the other moves read and the sources of the static ranges
- * are the ends on the form `x`, a bound on a range term's operand a
- * written end on its form; THE PAIR MERGE takes one end per literal and
- * merges a group's first lower and upper end so taken.
+ * COUNT's bound groups are the groups' written ends; FM's bounds are the
+ * ends on the form `x`, or of one group of odd coefficient every literal
+ * has an end in; the PLAIN BOUNDS the other moves read and the sources of
+ * the static ranges are the ends on the form `x`, a bound on a range
+ * term's operand a written end on its form; THE PAIR MERGE takes one end
+ * per literal and merges a group's first lower and upper end so taken.
  *
  * STATIC RANGES: each block variable's plain bounds among the literal
  * conjuncts give it the range of their ends, read with every variable at
@@ -233,7 +236,9 @@ struct isolation {
  * literal with a DIRECTION, read on demand from the literal and never
  * stored, all of one direction; a literal with an end on the form `x` is a
  * bound, never asked for a direction. FM, its first case, is bounds alone:
- * `∃x` is FM_BOUNDS. A term is INCREASING in
+ * `∃x` is FM_BOUNDS, over the ends on the form `x` or, failing that, over
+ * those of one group of odd coefficient every literal has an end in, as
+ * bounds on its form. A term is INCREASING in
  * `x` when it is `x`; `min` or `max` of increasing terms and terms free of
  * `x`, one increasing; `p ≫ k` or `p / c` over an increasing `p`, `k` a
  * constant and `c` a nonzero one; or a sum read on its form as a monus
@@ -280,8 +285,7 @@ struct isolation {
  * rule admits an atom holding the variables of both but `x`.
  *
  * WINDOW FM: every arc read from an order atom and a WINDOW, a unit arc of
- * least length `c`; one unit arc gives the guards alone, for any length.
- * Over `k ≥ 2` arcs, every length a constant, `d ≥ b − 1` and at most one
+ * least length `c`, every length a constant, `d ≥ b − 1` and at most one
  * arc with `b > 1`, with every `bᵢ·c + dᵢ` and, for a pair off the window,
  * `bᵢ·(c + dⱼ) + dᵢ` at most `2ⁿ − 1`, `j` its unit arc; `∃x` is the guards
  * and, per pair, `bᵢ × sⱼ ⊟ sᵢ ⊞ bᵢ·dⱼ ≤ bᵢ·dⱼ + dᵢ`, a conjunction, so `x`

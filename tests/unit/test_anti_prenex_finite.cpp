@@ -2702,9 +2702,8 @@ TEST_CASE("S15: TEST POINTS over two and three arcs") {
 	}
 }
 
-TEST_CASE("S15: the pair merge") {
-	SUBCASE("a lower and an upper end on one form make one arc") {
-		// ALL would RENAME the form to `x` and take FM: the SAFE pass.
+TEST_CASE("S15: the ends of one form are FM's, ahead of the pair merge") {
+	SUBCASE("a lower and an upper end on one form") {
 		for (const char* src : {
 			"ex x (a:bv[4] < x:bv[4] + t:bv[4] "
 				"&& x:bv[4] + t:bv[4] < b:bv[4]).",
@@ -2725,12 +2724,41 @@ TEST_CASE("S15: the pair merge") {
 			"&& !({ 5 }:bv[4] < x:bv[4] + t:bv[4])).");
 		CHECK(tau::get(check_safe_eliminated(f)).equals_F());
 	}
-	SUBCASE("two lowers: the first pair merges, the other stays an arc") {
+	SUBCASE("two lowers and an upper: one conjunction") {
 		fixture f = make("ex x (a:bv[4] < x:bv[4] + t:bv[4] "
 			"&& c:bv[4] < x:bv[4] + t:bv[4] "
 			"&& x:bv[4] + t:bv[4] < b:bv[4]).");
-		CHECK(holds(check_safe_eliminated(f), tau::wff_or));
+		CHECK(!holds(check_safe_eliminated(f), tau::wff_or));
 	}
+}
+
+TEST_CASE("S15: the pair merge beside a second form: the first pair merges, "
+	"the other lower stays an arc")
+{
+	fixture f = make("ex x (a:bv[4] < x:bv[4] + t:bv[4] "
+		"&& c:bv[4] < x:bv[4] + t:bv[4] "
+		"&& x:bv[4] + t:bv[4] < b:bv[4] && x:bv[4] + u:bv[4] < d:bv[4]).");
+	const tref got = check_safe_eliminated(f);
+	CHECK(holds(got, tau::wff_or));
+	const fixture fa = make("ex x (a:bv[4] < x:bv[4] + t:bv[4]).");
+	const fixture fc = make("ex x (c:bv[4] < x:bv[4] + t:bv[4]).");
+	for (const fixture* one : { &fa, &fc })
+		REQUIRE(std::ranges::any_of(f.conjuncts, [one](tref m) {
+			return same(m, one->conjuncts[0]); }));
+	const bool a_first = subtree_less<node_t>{}(fa.conjuncts[0],
+		fc.conjuncts[0]);
+	// The first lower literal in content order merges: `¬(hi* < lo*)`.
+	const tref merged = parse(a_first
+		? "!(b:bv[4] - { 1 }:bv[4] < a:bv[4] + { 1 }:bv[4])."
+		: "!(b:bv[4] - { 1 }:bv[4] < c:bv[4] + { 1 }:bv[4]).");
+	const tref single = parse(a_first
+		? "!(b:bv[4] - { 1 }:bv[4] < c:bv[4] + { 1 }:bv[4])."
+		: "!(b:bv[4] - { 1 }:bv[4] < a:bv[4] + { 1 }:bv[4]).");
+	const trefs cs = ap::isolate_detail::conjuncts_of<node_t>(got);
+	CHECK(std::ranges::count_if(cs, [merged](tref m) {
+		return bv_equivalent(m, merged); }) == 1);
+	CHECK(std::ranges::none_of(cs, [single](tref m) {
+		return bv_equivalent(m, single); }));
 }
 
 TEST_CASE("S15: a literal whose form cancels x takes x ← 0") {
@@ -2744,10 +2772,11 @@ TEST_CASE("S15: a literal whose form cancels x takes x ← 0") {
 	check_eliminated(isolate(f), f);
 }
 
-TEST_CASE("S15: the final pass takes up x after the sibling it waited for") {
-	// In the SAFE pass `x`, one form, goes first and is stuck on `x ⊞ y`;
-	// `y`, under a product, is solved after it. WINDOW FM, which would take
-	// the one arc of `x` in the loop, is off.
+TEST_CASE("S15: x bound on one form beside a sibling under a product leaves "
+	"without TEST POINTS")
+{
+	// With WINDOW FM off the SAFE pass takes the block; with TEST POINTS off
+	// as well it still takes `x`, its bounds on the one form `x ⊞ y`.
 	const knob_guard no_window_fm(ap::window_fm_atoms_max, 0);
 	fixture f = make("ex x ex y (!(x:bv[8] + y:bv[8] < a:bv[8]) "
 		"&& x:bv[8] + y:bv[8] < b:bv[8] && y:bv[8] * y:bv[8] = c:bv[8] "
@@ -2756,7 +2785,22 @@ TEST_CASE("S15: the final pass takes up x after the sibling it waited for") {
 	const knob_guard off(ap::test_points_max, 0);
 	const std::optional<tref> r = safe_pass(f);
 	REQUIRE(r.has_value());
-	CHECK(ap::free_in<node_t>(*r, f.P[0]));
+	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+}
+
+TEST_CASE("S15: the final pass takes up x after the sibling it waited for") {
+	// With WINDOW FM off the SAFE pass takes the block; with TEST POINTS off
+	// as well it takes `y`, under a product, and `x`, on two forms, stays.
+	const knob_guard no_window_fm(ap::window_fm_atoms_max, 0);
+	fixture f = make("ex y ex x (!(x:bv[8] + y:bv[8] < a:bv[8]) "
+		"&& x:bv[8] + y:bv[8] < b:bv[8] && x:bv[8] + z:bv[8] < e:bv[8] "
+		"&& y:bv[8] * y:bv[8] = c:bv[8] && y:bv[8] = d:bv[8]).");
+	check_safe_eliminated(f);
+	const knob_guard off(ap::test_points_max, 0);
+	const std::optional<tref> r = safe_pass(f);
+	REQUIRE(r.has_value());
+	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+	CHECK(ap::free_in<node_t>(*r, f.P[1]));
 }
 
 TEST_CASE("S15: TEST POINTS after an unsafe move on a sibling is kept") {
@@ -3258,9 +3302,9 @@ TEST_CASE("S18: a merged pair with variable ends, strict at 0 and F") {
 		"&& x:bv[4] + a:bv[4] < { 3 }:bv[4]", 4);
 }
 
-TEST_CASE("S18: k = 1 without LAST") {
-	// `y ⊞ 1 ≤ x ⊞ t ≤ y ⊞ 5`: one arc, its guard alone. The SAFE pass has
-	// no RENAME to take `t` off `x`, and `y`, under its product, stays.
+TEST_CASE("S18: one arc without LAST is FM's") {
+	// `y ⊞ 1 ≤ x ⊞ t ≤ y ⊞ 5`: FM over the one form `x ⊞ t`, one atom. The
+	// SAFE pass needs no RENAME, and `y`, under its product, stays.
 	fixture f = make("ex x ex y (!(x:bv[8] + t:bv[8] < y:bv[8] + { 1 }:bv[8]) "
 		"&& !(y:bv[8] + { 5 }:bv[8] < x:bv[8] + t:bv[8]) "
 		"&& y:bv[8] * y:bv[8] = c:bv[8]).");
@@ -3274,9 +3318,9 @@ TEST_CASE("S18: k = 1 without LAST") {
 		f.quantified));
 }
 
-TEST_CASE("S18: k = 1 of any length") {
-	// `y < x ⊞ t < z`: one arc of length `z ⊟ y ⊟ 2`, its guards alone. The
-	// SAFE pass has no RENAME to take `t` off `x`.
+TEST_CASE("S18: one arc of any length is FM's") {
+	// `y < x ⊞ t < z`: an arc of length `z ⊟ y ⊟ 2`, FM over the one form
+	// `x ⊞ t`. The SAFE pass needs no RENAME.
 	const knob_guard no_enum(ap::enum_max, 0),
 		no_points(ap::test_points_max, 0);
 	SUBCASE("LAST") {
@@ -3288,9 +3332,11 @@ TEST_CASE("S18: k = 1 of any length") {
 		CHECK(!ap::free_in<node_t>(*r, f.P[0]));
 		CHECK(!holds(*r, tau::wff_or));
 		CHECK(bv_equivalent(*r, brute_ex_x(body, 4)));
+		// FM is no move of WINDOW FM's family.
 		const knob_guard off(ap::window_fm_atoms_max, 0);
 		const std::optional<tref> kept = safe_pass(f);
-		CHECK((!kept || ap::free_in<node_t>(*kept, f.P[0])));
+		REQUIRE(kept.has_value());
+		CHECK(!ap::free_in<node_t>(*kept, f.P[0]));
 	}
 	SUBCASE("not LAST: the sibling `y` stays under its product") {
 		const std::string body = "y:bv[4] < x:bv[4] + t:bv[4] "
@@ -4445,7 +4491,7 @@ TEST_CASE("S21: a lattice term free of the pivot stays whole") {
 		CHECK(holds(iso.indep, tau::wff_or));
 		CHECK(holds(iso.indep, tau::bf_min));
 	}
-	SUBCASE("WINDOW FM's one arc in the SAFE pass") {
+	SUBCASE("FM over the one form in the SAFE pass") {
 		fixture f = make("ex x (x:bv[8] + a:bv[8] < min(b:bv[8], c:bv[8])).");
 		const tref r = check_safe_eliminated(f);
 		check_atoms(r, { "!(min(b:bv[8], c:bv[8]) = { 0 }:bv[8])." });
@@ -7979,19 +8025,14 @@ TEST_CASE("S37: the guarded sum on one form") {
 			CHECK(iso.X.empty());
 			CHECK(bv_equivalent(isolated(iso), brute_ex_x(src, n)));
 		}
-	{
-		fixture f = make(ex_x(body(8, true)).c_str());
+	// Either spelling of the guard is the lower end `t` of `x ⊞ t`.
+	for (bool on_t : { true, false }) {
+		fixture f = make(ex_x(body(8, on_t)).c_str());
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
 		check_atoms(iso.indep, { "!(h:bv[8] < w:bv[8]).",
 			"!(h:bv[8] < t:bv[8])." });
 	}
-	fixture f = make(ex_x(body(8, false)).c_str());
-	const auto iso = isolate(f);
-	check_eliminated(iso, f);
-	check_atoms(iso.indep, { "!(h:bv[8] < w:bv[8]).",
-		"!(h:bv[8] - w:bv[8] < t:bv[8] - w:bv[8]) "
-			"|| !(t:bv[8]' < w:bv[8] - t:bv[8])." });
 }
 
 TEST_CASE("S37: the guard beside a range term, through bounds") {
@@ -8102,7 +8143,7 @@ TEST_CASE("S37: x on both sides with the coefficient 2 is one scaled arc") {
 	check_atoms(iso->indep, { "t:bv[5] + { 6 }:bv[5] < { 29 }:bv[5]." });
 }
 
-TEST_CASE("S37: THE PAIR MERGE takes one end of x on both sides") {
+TEST_CASE("S37: x on both sides beside partners of its side forms") {
 	auto body = [](size_t n, bool right, bool left) {
 		const std::string w = ":bv[" + std::to_string(n) + "]";
 		std::string r = "x" + w + " + t" + w + " < x" + w + " + u" + w;
@@ -8110,7 +8151,7 @@ TEST_CASE("S37: THE PAIR MERGE takes one end of x on both sides") {
 		if (left) r += " && !(x" + w + " + t" + w + " < w" + w + ")";
 		return r;
 	};
-	// A partner on one side: that side merges, one arc, its guards alone.
+	// A partner on one side: FM over that side's form, ahead of the merge.
 	for (size_t n : { size_t{3}, size_t{4} })
 		for (bool right : { true, false }) check_taken(body(n, right, !right),
 			n);
@@ -8119,17 +8160,15 @@ TEST_CASE("S37: THE PAIR MERGE takes one end of x on both sides") {
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
 		check_atoms(iso.indep, {
-			"!(u:bv[8] - t:bv[8] - { 1 }:bv[8] = { 255 }:bv[8]).",
-			"!(h:bv[8] < u:bv[8] - t:bv[8])." });
+			"u:bv[8] - t:bv[8] - { 1 }:bv[8] < h:bv[8]." });
 	}
 	{
 		fixture f = make(ex_x(body(8, false, true)).c_str());
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
-		check_atoms(iso.indep, { "!(t:bv[8] - u:bv[8] = { 0 }:bv[8]).",
-			"!(t:bv[8] - u:bv[8] - { 1 }:bv[8] < w:bv[8])." });
+		check_atoms(iso.indep, { "w:bv[8] < t:bv[8] - u:bv[8]." });
 	}
-	SUBCASE("a partner on both sides: the left one merges") {
+	SUBCASE("a partner on both sides: THE PAIR MERGE takes the left side") {
 		for (size_t n : { size_t{3}, size_t{4} }) {
 			const std::string src = body(n, true, true);
 			CAPTURE(src);
@@ -8147,29 +8186,20 @@ TEST_CASE("S37: THE PAIR MERGE takes one end of x on both sides") {
 				"|| !(t:bv[8] - w:bv[8] - u:bv[8] - { 1 }:bv[8] "
 				"< t:bv[8] - w:bv[8] - u:bv[8])." });
 	}
-	SUBCASE("two literals sharing a side form, no partner: each its left") {
-		// Read on their left sides, `x ⊞ t` and `x ⊞ u`, they make two arcs.
+	SUBCASE("two literals sharing a side form: FM over it") {
+		// `x ⊞ u` is the right side of the first and the left of the second.
 		auto shared = [](size_t n) {
 			const std::string w = ":bv[" + std::to_string(n) + "]";
 			return "x" + w + " + t" + w + " < x" + w + " + u" + w + " && x" + w
 				+ " + u" + w + " < x" + w + " + w" + w;
 		};
-		for (size_t n : { size_t{3}, size_t{4} }) {
-			const std::string src = shared(n);
-			CAPTURE(src);
-			check_not_taken(src);
-			fixture f = make(ex_x(src).c_str());
-			const auto iso = isolate(f);
-			CHECK(iso.X.empty());
-			CHECK(bv_equivalent(isolated(iso), brute_ex_x(src, n)));
-		}
+		for (size_t n : { size_t{3}, size_t{4} }) check_taken(shared(n), n);
 		fixture f = make(ex_x(shared(8)).c_str());
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
-		// At `⊟u` the first literal is `t ⊟ u < 0`: that disjunct drops.
-		check_atoms(iso.indep, { "!(t:bv[8] - u:bv[8] = { 0 }:bv[8]).",
-			"!(u:bv[8] - w:bv[8] = { 0 }:bv[8]).",
-			"u:bv[8] - t:bv[8] < w:bv[8] - t:bv[8]." });
+		// The strict lower `u ⊟ t ⊟ 1` against the strict upper `u ⊟ w`.
+		check_atoms(iso.indep, { "u:bv[8] - t:bv[8] < u:bv[8] - w:bv[8].",
+			"u:bv[8] - t:bv[8] - { 1 }:bv[8] < u:bv[8] - w:bv[8]." });
 	}
 }
 
@@ -8228,10 +8258,9 @@ TEST_CASE("S37: x on both sides of a half, and a degenerate atom") {
 		fixture f = make(ex_x(split(8)).c_str());
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
+		// Both halves have a lower end on `x ⊞ u`: FM's two LONE atoms.
 		check_atoms(iso.indep, { "!(t:bv[8] - u:bv[8] = { 0 }:bv[8]).",
-			"!(a:bv[8] = { 255 }:bv[8]).",
-			"t:bv[8] + a:bv[8] - u:bv[8] + { 1 }:bv[8] < a:bv[8] + { 1 }:bv[8] "
-				"|| a:bv[8] < u:bv[8] - t:bv[8]." });
+			"!(a:bv[8] = { 255 }:bv[8])." });
 	}
 	fixture f = make(ex_x(equation(8)).c_str());
 	const auto iso = isolate(f);
@@ -8263,6 +8292,173 @@ TEST_CASE("S37: x on both sides that stays declined") {
 		check_eliminated(iso, f);
 		check_atoms(iso.indep, { "t:bv[4] + { 2 }:bv[4] < u:bv[4] "
 			"+ { 6 }:bv[4]." });
+	}
+}
+
+} // TEST_SUITE
+
+// --- FM on one odd form ----------------------------------------------------------
+
+TEST_SUITE("anti_prenex/eliminate/isolate: FM on one odd form") {
+
+TEST_CASE("S38: every literal with an end in one odd group, against brute "
+	"force at bv[3] and bv[4]")
+{
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const std::string x = b.w("x"), w = b.w("w"), t = b.w("t"),
+			lo = b.w("lo"), hi = b.w("hi");
+		const std::string f3 = x + " * " + b.k(3) + " + " + w;
+		const std::string ft = x + " * " + b.k(3) + " + " + t;
+		const std::string fu = x + " * " + b.k(3) + " + " + b.w("u");
+		const std::string top = b.k((uint64_t{1} << n) - 1);
+		for (const std::string& body : {
+			// written ends, non-strict and strict
+			b.le(lo, f3) + " && " + b.le(f3, hi),
+			b.lt(lo, f3) + " && " + b.lt(f3, hi),
+			// three ends on `x ⊞ w`
+			b.lt(b.w("a"), x + " + " + w) + " && " + b.lt(b.w("c"), x + " + "
+				+ w) + " && " + b.lt(x + " + " + w, hi),
+			// a side end of `x` on both sides
+			b.le(lo, ft) + " && " + b.le(ft, hi) + " && " + b.lt(ft, fu),
+			// BOUNDARY ends at `0` and at `2ⁿ − 1`
+			"!(" + f3 + " = " + b.k(0) + ") && " + b.le(f3, b.w("z")),
+			"!(" + f3 + " = " + top + ") && " + b.lt(lo, f3),
+			// the disequation's coefficient the negative of the form's
+			"!(" + x + " * " + b.k(3) + " - " + w + " = " + b.k(0) + ") && "
+				+ b.le(w + " - " + x + " * " + b.k(3), b.w("z")),
+			// a disequation on the form `x` joins the group of `x ⊞ 5`
+			"!(" + x + " + " + b.k(5) + " = " + b.k(0) + ") && " + x + " + "
+				+ b.k(5) + " < " + b.w("u"),
+			// `¬(x = 0)` is the upper end of `x ⊟ 1`
+			"!(" + x + " = " + b.k(0) + ") && " + b.lt(b.w("u"), x + " - "
+				+ b.k(1)),
+			// the coefficient `2ⁿ − 1`
+			b.le(lo, w + " - " + x) + " && " + b.lt(w + " - " + x, hi) })
+		{
+			check_monotone(body, n);
+		}
+	}
+}
+
+TEST_CASE("S38: what is written") {
+	SUBCASE("two non-strict ends: one atom") {
+		fixture f = make("ex x (!(x:bv[8] * { 3 }:bv[8] + w:bv[8] < lo:bv[8]) "
+			"&& !(z:bv[8] < x:bv[8] * { 3 }:bv[8] + w:bv[8])).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(z:bv[8] < lo:bv[8])." });
+	}
+	SUBCASE("x on both sides beside two bounds") {
+		fixture f = make("ex x (!(x:bv[8] * { 3 }:bv[8] + t:bv[8] < lo:bv[8]) "
+			"&& !(hi:bv[8] < x:bv[8] * { 3 }:bv[8] + t:bv[8]) "
+			"&& x:bv[8] * { 3 }:bv[8] + t:bv[8] "
+			"< x:bv[8] * { 3 }:bv[8] + u:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(hi:bv[8] < lo:bv[8]).",
+			"lo:bv[8] < t:bv[8] - u:bv[8]." });
+	}
+	SUBCASE("the BOUNDARY lower end 0") {
+		fixture f = make("ex x (!(x:bv[8] * { 3 }:bv[8] + w:bv[8] = { 0 }:bv[8]) "
+			"&& !(z:bv[8] < x:bv[8] * { 3 }:bv[8] + w:bv[8])).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(z:bv[8] = { 0 }:bv[8])." });
+	}
+	SUBCASE("¬(x = 0) beside u < x ⊟ 1") {
+		fixture f = make("ex x (!(x:bv[8] = { 0 }:bv[8]) "
+			"&& u:bv[8] < x:bv[8] - { 1 }:bv[8]).");
+		bool unsafe = true;
+		CHECK(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(u:bv[8] = { 255 }:bv[8]).",
+			"!(u:bv[8] + { 1 }:bv[8] = { 255 }:bv[8])." });
+	}
+}
+
+TEST_CASE("S38: the form x goes first") {
+	// Each literal has an end on the form `x` and one on `x ⊞ t`.
+	auto body = [](size_t n) {
+		const words b{ n };
+		const std::string x = b.w("x"), xt = x + " + " + b.w("t");
+		return b.le(xt, x) + " && " + b.le(x, xt);
+	};
+	for (size_t n : { size_t{3}, size_t{4} }) check_monotone(body(n), n);
+	fixture f = make(ex_x(body(8)).c_str());
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	// On the form `x` the ends `⊟t` and `t′`; on `x ⊞ t` they are `t` and
+	// `t ⊟ 1`, with no complement.
+	check_atoms(iso.indep, { "!(t:bv[8]' < { 0 }:bv[8] - t:bv[8])." });
+	CHECK(holds(iso.indep, tau::bf_neg));
+}
+
+TEST_CASE("S38: of two odd groups, a side of the first literal in content "
+	"order")
+{
+	// Each literal has an end on `3 × x ⊞ t` and on `3 × x ⊞ u`; the result
+	// does not hang on the order of the conjuncts.
+	auto body = [](size_t n) {
+		const words b{ n };
+		const std::string ft = b.w("x") + " * " + b.k(3) + " + " + b.w("t"),
+			fu = b.w("x") + " * " + b.k(3) + " + " + b.w("u");
+		return b.lt(ft, fu) + " && " + b.le(ft, fu);
+	};
+	for (size_t n : { size_t{3}, size_t{4} }) check_monotone(body(n), n);
+	fixture f = make(ex_x(body(8)).c_str());
+	REQUIRE(f.conjuncts.size() == 2);
+	fixture g = f;
+	std::ranges::reverse(g.conjuncts);
+	const auto iso = isolate(f), other = isolate(g);
+	check_eliminated(iso, f);
+	check_eliminated(other, g);
+	CHECK(same(iso.indep, other.indep));
+	// The first literal in content order is `¬(3 × x ⊞ u < 3 × x ⊞ t)`, its
+	// left side `3 × x ⊞ u`: the strict lower `u ⊟ t ⊟ 1` against `2ⁿ − 1`,
+	// where `3 × x ⊞ t` would give the strict upper `t ⊟ u` against `0`.
+	check_atoms(iso.indep,
+		{ "!(u:bv[8] - t:bv[8] - { 1 }:bv[8] = { 255 }:bv[8])." });
+	CHECK(holds(iso.indep, tau::bf_t));
+	CHECK(!holds(iso.indep, tau::bf_f));
+}
+
+TEST_CASE("S38: beside a stuck sibling, in the SAFE pass") {
+	fixture f = make("ex x ex z (!(x:bv[8] * { 3 }:bv[8] + w:bv[8] "
+		"< lo:bv[8]) && !(z:bv[8] < x:bv[8] * { 3 }:bv[8] + w:bv[8]) "
+		"&& z:bv[8] * z:bv[8] = c:bv[8]).");
+	const std::optional<tref> r = safe_pass(f);
+	REQUIRE(r.has_value());
+	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+	bool unsafe = true;
+	CHECK(all_pass(f, &unsafe).has_value());
+	CHECK(!unsafe);
+	const auto iso = isolate(f);
+	CHECK(same_list(iso.X, { f.P[1] }));
+	check_against_source(isolated(iso), f);
+	check_atoms_under(ap::simplified_and_join<node_t>(iso.conjuncts), "ex z",
+		{ "z:bv[8] * z:bv[8] = c:bv[8]", "!(z:bv[8] < lo:bv[8])" });
+}
+
+TEST_CASE("S38: declined") {
+	SUBCASE("an even coefficient") {
+		check_declined("ex x (a:bv[8] < x:bv[8] * { 2 }:bv[8] + t:bv[8] "
+			"&& x:bv[8] * { 2 }:bv[8] + t:bv[8] < b:bv[8]).");
+	}
+	SUBCASE("a disequation opens no group, and reads no other value") {
+		const monotone_only only;
+		for (const char* src : {
+			"ex x (!(x:bv[8] * { 3 }:bv[8] + w:bv[8] = { 0 }:bv[8]) "
+				"&& !(z:bv[8] < x:bv[8] * { 3 }:bv[8] + v:bv[8])).",
+			"ex x (!(x:bv[8] * { 3 }:bv[8] + w:bv[8] = { 5 }:bv[8]) "
+				"&& !(z:bv[8] < x:bv[8] * { 3 }:bv[8] + w:bv[8]))." })
+		{
+			CAPTURE(src);
+			fixture f = make(src);
+			CHECK(!safe_pass(f).has_value());
+		}
 	}
 }
 

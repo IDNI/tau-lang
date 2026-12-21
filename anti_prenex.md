@@ -3178,8 +3178,9 @@ COUNT, RENAME, FM, WINDOW FM and ANCHORED ENDS need every
 occurrence of `x` read: each draws its conclusion from all of them. A
 SCALED occurrence is read for COUNT, the MULTIPLE, WINDOW FM and ANCHORED
 ENDS alone; every other move takes it as unreadable. THE MONOTONE MOVE
-reads each literal holding `x` whole, as a plain bound or by its
-DIRECTION (below), and no occurrence, TEST POINTS each literal holding
+reads each literal holding `x` whole, as a plain bound, as an end on one
+form of odd coefficient (FM, below) or by its DIRECTION (below), and no
+occurrence, TEST POINTS each literal holding
 `x` as its arc, every occurrence in it read, or on the forms of its sides
 (below), and FOLD each literal conjunct by
 the STATIC RANGES of its sides (below).
@@ -3190,9 +3191,18 @@ ENDS. A literal holding `x` gives it an END when it bounds a FORM of `x`,
   AS WRITTEN: the form of that side, the other side its end, a LOWER end
   `ℓ` for `ℓ < s` and `¬(s < ℓ)`, an UPPER end `υ` for `s < υ` and
   `¬(υ < s)`, `s` the form; the plain atom's end is STRICT;
-- a BOUNDARY disequation, `¬(x = 0)` or `¬(x = 2ⁿ − 1)`, the BOUNDARY
-  spelling (§3) of `0 < x` or `x < 2ⁿ − 1`: the form `x`, the strict lower
-  end `0` or the strict upper end `2ⁿ − 1`;
+- a BOUNDARY disequation, a ring-linear disequation `¬(a·x + q = 0)` that
+  excludes the value `0` or `2ⁿ − 1` of a form `c·x + r`, the BOUNDARY
+  spelling (§3) of `0 < c·x + r` or `c·x + r < 2ⁿ − 1`: that form, the
+  strict lower end `0` or the strict upper end `2ⁿ − 1`. It excludes ONE
+  value `e` of the form when `a = c` and `q − r` is a constant, `e = r − q`,
+  or `a = −c` and `q + r` is a constant, `e = q + r`; the disequation is
+  never scaled to meet a form. On the form `x`, `a = ±1` and `q` a
+  constant, these are `¬(x = 0)` and `¬(x = 2ⁿ − 1)`; another form is read
+  only where an order atom gives it an end, a disequation opening no group:
+  `¬(3 × x ⊞ w = 0)` is the lower end `0` of `3 × x ⊞ w` beside
+  `z < 3 × x ⊞ w`, and `¬(x = 0)` the upper end `2ⁿ − 1` of `x ⊟ 1` beside
+  `u < x ⊟ 1`;
 - an order atom `α < β` holding `x` on both sides, each side affine or
   scaled, with ONE coefficient — `2ⁿ⁻¹·x` against `−2ⁿ⁻¹·x` is one —
   READ ON ITS SIDES: the second spelling `α < α ⊟ β` gives the form of
@@ -3219,22 +3229,28 @@ ENDS. A literal holding `x` gives it an END when it bounds a FORM of `x`,
 
 The ends of one literal are kept together: its end as written, or its
 two side ends, the left one first, then an end on the form `x` read
-through a further spelling. A literal has at most one end on the form
-`x`, the end of a side when that side is the form `x`. A side end on
-another form carries no term: the arcs alone read it, by its form.
+through a further spelling; a BOUNDARY disequation's ends, one on each
+form it bounds. A literal
+has at most one end on the form `x`, the end of a side when that side is
+the form `x`. A side end on another form carries no term, only its form:
+FM over its group (THE MONOTONE MOVE, below) builds it, the difference of
+the two rests, and the arcs read it by its form.
 A GROUP is the set of ends on one form, two forms the same when they have
 the same coefficient and the same rest, its constant included, the side
 ignored. The ends of
 `x` and their groups are read once per change of the conjuncts holding
-`x`, and every move reads them there, each taking from a literal's ends
-the one on the form it reads: COUNT's BOUND GROUPS are the groups'
-written ends; a PLAIN BOUND of `x`, FM's BOUND, is an end on the form `x`,
-written, BOUNDARY or read through a spelling, and a bound on a range
-term's operand `p` a written end on `p`'s form; THE PAIR MERGE takes
-one end of each literal, its written end or one of its side ends, and
+`x`, the disequations after the order atoms, and every move reads them
+there, each taking from a literal's ends the one on the form it reads:
+COUNT's BOUND GROUPS are the groups' written ends; a PLAIN BOUND of `x`,
+FM's BOUND, is an end on the form `x`, written, BOUNDARY or read through a
+spelling, FM over one odd form takes the ends of its group, and a bound
+on a range term's operand `p` is a written end on `p`'s form; THE PAIR
+MERGE takes one end of each literal, its written end or one of its side
+ends, and
 merges a group's first lower and first upper end so taken; the SOURCES
-of the STATIC RANGES and THE MONOTONE MOVE's bounds are the ends on the
-form `x`.
+of the STATIC RANGES and THE MONOTONE MOVE's bounds beside a literal with
+a direction are the ends on the form `x`. COUNT and the arcs read a
+BOUNDARY disequation on a form other than `x` as the disequation it is.
 
 THE DIRECTION of a literal in `x`, UP or DOWN, is read on demand by THE
 MONOTONE MOVE and THE ARM-WISE TEST (the guard on SOLVE, below) alone,
@@ -3875,9 +3891,8 @@ drops as `T`.
   being the `min(s, t)` of its side and that of THE LIFT ROW its `μ`. A
   lattice term free of `x`, as in `x < min(a, b)`, stays whole: the
   literal is one bound or arc of `x` already, which FM
-  and the arc moves read whole, and its halves would enlarge FM's output,
-  add an atom to each disjunct of TEST POINTS and cost WINDOW FM its
-  one-arc case. A PROTECTED
+  and the arc moves read whole, and its halves would enlarge FM's output
+  and add an atom to each disjunct of TEST POINTS. A PROTECTED
   OPERAND keeps its term whole too: an operand that is a bare variable `y`
   of `X`, `y ≠ x`, not yet tried in the pass, to which RANGE RENAME
   applies. The term is then `y`'s range term, and the rename takes the
@@ -3918,7 +3933,25 @@ drops as `T`.
   decline. Its first case, FM, has no literal with a direction: the bounds
   become `FM_BOUNDS`'s conjunction, each atom built from its ends' terms,
   and `x` leaves `X`; `a ≤ x ∧ ¬(x ⊞ y < x) ∧ x ≤ h` gives
-  `¬(y′ < a) ∧ ¬(h < a)`. With every
+  `¬(y′ < a) ∧ ¬(h < a)`. FM ON ONE ODD FORM: FM takes as well a variable
+  every literal of which has an end in ONE GROUP (the reading, above) of
+  odd coefficient, the form `c·x + r`: `∃x` is `FM_BOUNDS` over that
+  group's ends, one of each literal — written, of a side or BOUNDARY — read
+  as bounds on the form, a side end's term the difference of the two
+  rests. The form `x` goes first when every literal has an end on it, else
+  the group of a side of the first order atom holding `x` in content order
+  that qualifies, its left side's before its right side's: an order atom
+  holding `x` on one side alone has ends in at most one group besides the
+  form `x`, so two groups qualify only where every order atom holds `x` on
+  both sides, and each such group holds an end of each of them. Exact:
+  `x ↦ c·x ⊞ r` is a bijection of the type, so `∃x` of bounds on
+  `c·x + r` is `∃y` of the same bounds on `y`. An even coefficient is not
+  taken: `c·x + r` then misses values. Beside `z` stuck,
+  `lo ≤ 3 × x ⊞ w ∧ 3 × x ⊞ w ≤ z` gives `¬(z < lo)`;
+  `lo ≤ 3 × x ⊞ t ∧ 3 × x ⊞ t ≤ hi ∧ 3 × x ⊞ t < 3 × x ⊞ u`, the last
+  literal's left side end the strict upper `t ⊟ u`, gives
+  `¬(hi < lo) ∧ lo < t ⊟ u`; `¬(3 × x ⊞ w = 0) ∧ ¬(z < 3 × x ⊞ w)` gives
+  `0 < z`. With every
   non-plain literal DOWN, the set `D`, empty for FM:
 
   ```
@@ -4070,10 +4103,8 @@ atom left goes through SIMPLIFY_ATOM.
 - WINDOW FM, every occurrence of `x` an order row of the arcs (above) — a
   disequation of `x` declines: its start holds an inverse — and a WINDOW
   `w`, a unit arc of least length `c`, the first in THE ARC ORDER among
-  them. One unit arc alone, the window itself, gives its guards alone, for
-  any length: a single arc makes no pair atom and no disjunction, so its
-  length need not be a constant. Over two arcs or more every arc's LENGTH
-  is a constant, read on its form, which holds no monomial:
+  them. Every arc's LENGTH is a constant, read on its form, which holds no
+  monomial:
   `x ⊞ t < x ⊞ t ⊞ 3`, read on its left side as `x ⊞ t < ⊟3`, and a
   merged pair with variable ends both qualify. A non-unit arc `i` needs
   `dᵢ ≥ bᵢ − 1`, and two non-unit arcs decline: a shorter arc is a
@@ -4303,9 +4334,10 @@ enclosing `∀` it dualises into clauses that `EXPAND` multiplies (below).
   no literal it takes, a binder unit among them, as ENUMERATE, and when
   `x` has a ring-linear equation of valuation `0`: that is SOLVE's, and a
   SOLVE its guard refused must not come back through the laxer pair test.
-  FM keeps its case, every arc anchored at `0` or `F`: there its
-  conjunction over the pairs beats a disjunction. COUNT runs first, and
-  keeps the case it answers `T`.
+  FM keeps its cases, every arc anchored at `0` or `F`, or every literal
+  with an end on one form of odd coefficient, a disequation only as its
+  BOUNDARY end: there its conjunction over the pairs beats a disjunction.
+  COUNT runs first, and keeps the case it answers `T`.
 
 In the final pass THE MONOTONE MOVE, FM its first case, then WINDOW FM
 and ANCHORED ENDS go before ENUMERATE and TEST POINTS: their output is a
@@ -4454,10 +4486,12 @@ under the width rule, and a literal written once holds `μ`, whose
 operator the part held in `e` already. COUNT only
 removes literals, so a COUNT that sets literals aside is safe too, COUNT
 against the pivot among them, and so is FOLD, which builds no atom. THE
-MONOTONE MOVE is safe: an end read through a spelling holds only
-variables of its literal, its coefficients the literal's or their
-negation, so an atom of FM_BOUNDS, two ends compared, brings no inverse
-and no mask and holds the variables of two bounds alone; a direction
+MONOTONE MOVE is safe: an end read through a spelling or on a side holds
+only variables of its literal, its coefficients the literal's or their
+negation, a BOUNDARY end is a constant, and FM on one odd form writes no
+coefficient of the form, so an atom of FM_BOUNDS, two ends compared,
+brings no inverse and no mask and holds the variables of two bounds
+alone; a direction
 never passes `×`, nor `⊞` but in
 LOCAL's `x − r` and `r − x`, their complements, and LOCAL BY RANGE's
 `c·T` beside its rest, so `x` stands only under `min`, `max`, `≫`, `/`,
@@ -4621,6 +4655,7 @@ FM_BOUNDS(lowers, uppers):
     // ¬(x < c ⊞ 1), the spelling of c < x (§3), is the non-strict lower
     // c ⊞ 1. Some x exists iff every lower end lies at or below every upper
     // end — over the unsigned order, a conjunction over the pairs, no case.
+    // FM on one odd form reads its bounds with that form for x.
     PAIR(ℓ, υ):
         ℓ < x,     x < υ        ↦   ℓ < υ ∧ ℓ ⊞ 1 < υ   // ℓ < υ guards the
                                                          //   wrap of ℓ ⊞ 1

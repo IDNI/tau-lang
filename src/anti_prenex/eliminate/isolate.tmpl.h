@@ -634,8 +634,7 @@ struct arc_reading {
 	std::vector<trefs> vars;
 	/// An arc read from a disequation.
 	bool diseq = false;
-	/// An arc with `b ≠ 1`: TEST POINTS declines it, and WINDOW FM when it is
-	/// the only arc.
+	/// An arc with `b ≠ 1`: TEST POINTS declines it.
 	bool non_unit = false;
 
 	/// THE PAIR TEST of the arcs @p a and @p b.
@@ -668,10 +667,9 @@ struct fm_bound {
 	bool strict;
 };
 
-/// How an END was read off its literal: an order atom as WRITTEN, a
-/// BOUNDARY disequation, `¬(x = 0)` as `0 < x` and `¬(x = 2ⁿ − 1)` as
-/// `x < 2ⁿ − 1`, an order atom READ THROUGH A SPELLING on the form `x`, or
-/// one holding `x` on both sides on the form of a SIDE other than `x`.
+/// How an END was read: an order atom as WRITTEN, a disequation excluding
+/// `0` or `2ⁿ − 1` of a form as that form's BOUNDARY end, an order atom READ
+/// THROUGH A SPELLING on the form `x`, or on a SIDE's form other than `x`.
 enum class end_spelling : unsigned char { written, boundary, spelled, side };
 
 /// An END: the literal `conjunct` bounds a form of `x` by a term free of
@@ -720,18 +718,21 @@ struct var_ends {
 		while (at < ends.size() && ends[at].conjunct == k) ++at;
 		return std::span(ends).subspan(from, at - from);
 	}
-	/// The end of the run @p r on the form `x`, if any.
-	const form_end* on_form_x(std::span<const form_end> r) const {
-		const auto b = std::ranges::find_if(r, [this](const form_end& n) {
-			return on_x == n.group; });
+	/// The end of the run @p r in the group @p g, if any.
+	static const form_end* end_in(std::span<const form_end> r,
+		std::optional<size_t> g)
+	{
+		const auto b = std::ranges::find_if(r, [g](const form_end& n) {
+			return g == n.group; });
 		return b == r.end() ? nullptr : &*b;
 	}
 	/// The run @p r may bound a range term's operand: it holds an end that is
-	/// not scaled and no side end.
-	static bool may_bound(std::span<const form_end> r) {
-		return std::ranges::any_of(r, [](const form_end& n) {
+	/// not scaled, no side end and no BOUNDARY end off the form `x`.
+	bool may_bound(std::span<const form_end> r) const {
+		return std::ranges::any_of(r, [this](const form_end& n) {
 			return n.read != end_spelling::side
-				&& n.at.kind != occurrence_kind::scaled; });
+				&& n.at.kind != occurrence_kind::scaled
+				&& (n.read != end_spelling::boundary || on_x == n.group); });
 	}
 };
 
@@ -812,14 +813,17 @@ struct var_facts {
 	/// aside.
 	bool count = true;
 	size_t count_below = 0;
-	/// FM, THE MONOTONE MOVE on bounds alone: every literal holding the
-	/// variable has an end on the form `x`.
+	/// FM, THE MONOTONE MOVE on bounds alone: every literal holding `x` has an
+	/// end in `fm_group`: the form `x`'s, else one of odd coefficient of the
+	/// first order atom with ends in content order, its left side's first.
 	bool fm = true;
+	/// Unset when `fm` fails, and when no literal holds the variable.
+	std::optional<size_t> fm_group;
 	/// Every occurrence a slot or a Boolean side.
 	bool boolean_only = true;
 	/// RANGE RENAME's reading: every occurrence unread, unreadable, or in a
-	/// literal with an end, not scaled and no side end, which may bound a
-	/// range term's operand.
+	/// literal with an end that may bound a range term's operand, neither
+	/// scaled, a side end nor a BOUNDARY end off the form `x`.
 	bool range_read = true;
 	/// SOLVE's equation: a ring-linear one of least valuation, first in
 	/// content order; its conjunct, occurrence and valuation.
@@ -898,6 +902,10 @@ private:
 	/// the two side ends, then the end on the form `x` read through a
 	/// spelling where it has none.
 	void read_end(size_t k, std::span<const occurrence> os, var_ends& ve);
+	/// The BOUNDARY ends the ring-linear disequation @p k, @p o its
+	/// occurrence, gives the groups in @p ve an order atom opened, but the
+	/// form `x`'s, in group order.
+	void read_boundary(size_t k, const occurrence& o, var_ends& ve);
 	/// The ends the order atom @p k, @p os its occurrences, affine or scaled,
 	/// one on each side, gives the forms of its sides when they hold `x`
 	/// with one coefficient, left then right, into @p ve.
@@ -942,10 +950,9 @@ private:
 	/// The end of the bound @p b after strictness, `ℓ ⊞ 1` for a strict
 	/// lower and `υ ⊟ 1` for a strict upper, a constant one folded.
 	tref end_of(const fm_bound& b);
-	/// THE MONOTONE MOVE's reading of a variable: its plain bounds, each
-	/// with its end, its other literals, all of one DIRECTION, and per
-	/// literal the end of each of its instances, clamped by its anchors;
-	/// FM, its first case, has no other literal.
+	/// THE MONOTONE MOVE's reading of a variable: its bounds, the ends in FM's
+	/// group, else on the form `x`; its other literals, all of one DIRECTION,
+	/// none under FM; per literal its instances' ends, clamped by its anchors.
 	struct monotone_reading {
 		std::vector<fm_bound> lowers, uppers;
 		std::vector<const form_end*> lower_at, upper_at;
@@ -953,10 +960,9 @@ private:
 		std::vector<trefs> ends;
 		bool up = false;
 	};
-	/// The reading of the variable @p i when THE MONOTONE MOVE applies;
-	/// nothing when a holder is neither a plain bound nor a literal with a
-	/// direction, when both directions occur, or when an instance fails the
-	/// width rule.
+	/// The reading of the variable @p i, or nothing when a holder has no end in
+	/// the reading's group and no direction, when both directions occur, or
+	/// when an instance fails the width rule.
 	std::optional<monotone_reading> read_monotone(size_t i);
 	/// THE MONOTONE MOVE on the variable @p i; false, nothing touched, when
 	/// it declines.
@@ -1362,12 +1368,59 @@ const var_ends& part_isolation<node>::ends_of(size_t i) {
 	variable& v = vs[i];
 	if (!v.ends_stale) return v.ends;
 	v.ends_stale = false;
-	v.ends.ends.clear();
-	v.ends.groups.clear();
-	v.ends.on_x.reset();
-	for (size_t k : v.holders)
-		if (cs[k].c) read_end(k, cs[k].r.of(xs[i]), v.ends);
-	return v.ends;
+	var_ends& ve = v.ends;
+	ve.ends.clear();
+	ve.groups.clear();
+	ve.on_x.reset();
+	// A disequation joins a group an order atom opened, so it is read after
+	// them all.
+	std::vector<std::pair<size_t, const occurrence*>> diseqs;
+	for (size_t k : v.holders) {
+		if (!cs[k].c) continue;
+		const std::span<const occurrence> os = cs[k].r.of(xs[i]);
+		read_end(k, os, ve);
+		if (os.size() == 1 && os[0].kind == occurrence_kind::ring_linear
+			&& cs[k].r.negated()) diseqs.emplace_back(k, &os[0]);
+	}
+	const size_t read = ve.ends.size();
+	for (const auto& [k, o] : diseqs) read_boundary(k, *o, ve);
+	if (ve.ends.size() == read) return ve;
+	// Back in holder order, each literal's run adjacent; a group's
+	// representative, its first end that is no BOUNDARY end, moves with it.
+	std::ranges::inplace_merge(ve.ends, ve.ends.begin()
+		+ static_cast<std::ptrdiff_t>(read), {}, &form_end::conjunct);
+	std::vector<bool> seen(ve.groups.size());
+	for (size_t e = 0; e < ve.ends.size(); ++e)
+		if (const form_end& n = ve.ends[e]; n.read != end_spelling::boundary
+			&& ve.groups[n.group].representative && !seen[n.group])
+				seen[n.group] = true, ve.groups[n.group].representative = e;
+	return ve;
+}
+
+template <NodeType node>
+void part_isolation<node>::read_boundary(size_t k, const occurrence& o,
+	var_ends& ve)
+{
+	const arith_reading<node>& r = cs[k].r;
+	const modular_word& a = r.coefficient(o);
+	const form_rest q = r.rest(o);
+	for (size_t h = 0, n = ve.groups.size(); h < n; ++h) {
+		const std::optional<size_t> f = ve.groups[h].representative;
+		if (!f) continue;
+		const form_end& b = ve.ends[*f];
+		const arith_reading<node>& g = cs[b.conjunct].r;
+		const modular_word& c = g.coefficient(b.at);
+		const form_rest w = g.rest(b.at);
+		// `a·x + q` is `c·x + w` less `w − q`, or its negation plus `q + w`.
+		const bool same = a == c && same_summands<node>(q, w);
+		if (!same && !(a == -c && same_summands<node>(q, w, true))) continue;
+		modular_word e = same ? w.constant() - q.constant()
+			: q.constant() + w.constant();
+		if (!e.is_zero() && e != top) continue;
+		const bool lower = e.is_zero();
+		ve.ends.push_back({ { constant(e), lower, true }, k, o, h,
+			end_spelling::boundary, arith_form(std::move(e)) });
+	}
 }
 
 template <NodeType node>
@@ -1612,6 +1665,14 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 	std::vector<size_t> diseqs;
 	// The least valuation of an order atom holding `x` on both sides.
 	size_t both = SIZE_MAX;
+	// Per group, the literals holding `x` with an end in it, and the last.
+	size_t literals = 0;
+	std::vector<std::pair<size_t, size_t>> in_group(ve.groups.size(),
+		{ 0, SIZE_MAX });
+	// The ends of the first order atom with ends in content order: every
+	// group FM may take besides the form `x`'s holds one of them.
+	std::optional<size_t> first;
+	std::span<const form_end> first_run;
 	auto in = [x](const trefs& s) {
 		return std::ranges::binary_search(s, x, subtree_less<node>{}); };
 	for (size_t k : v.holders) {
@@ -1620,8 +1681,14 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 		f.in_order = f.in_order || in(e.ordered);
 		const std::span<const occurrence> os = e.r.of(x);
 		const std::span<const form_end> run = ve.run(next, k);
-		if (!os.empty() && !ve.on_form_x(run)) f.fm = false;
-		const bool operand = var_ends::may_bound(run);
+		if (!os.empty()) ++literals;
+		for (const form_end& n : run)
+			if (auto& [hits, last] = in_group[n.group]; last != k)
+				++hits, last = k;
+		if (!run.empty() && run.front().read != end_spelling::boundary
+			&& (!first || subtree_less<node>{}(e.c, cs[*first].c)))
+				first = k, first_run = run;
+		const bool operand = ve.may_bound(run);
 		for (const occurrence& o : os) {
 			if (o.kind != ring_linear) f.ring_linear = false;
 			if (o.kind != slot && o.kind != boolean_side)
@@ -1669,6 +1736,14 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 			}
 		}
 	}
+	auto common = [&](size_t g) { return in_group[g].first == literals; };
+	if (ve.on_x && common(*ve.on_x)) f.fm_group = ve.on_x;
+	else for (const form_end& n : first_run)
+		if (ve.groups[n.group].valuation == 0 && common(n.group)) {
+			f.fm_group = n.group;
+			break;
+		}
+	f.fm = literals == 0 || f.fm_group;
 	if (f.count) {
 		const size_t start = f.equation ? f.valuation : width;
 		const std::optional<size_t> k0 = both < start ? std::nullopt
@@ -1781,15 +1856,19 @@ auto part_isolation<node>::read_monotone(size_t i)
 			return tau::subtree_equals(v, x) ? at : var_range(v);
 		}).has_value();
 	};
+	// FM reads its group, the form `x`'s or one odd form's; beside a literal
+	// with a direction the bounds are on the form `x`.
+	const var_facts& f = facts(i);
 	const var_ends& ve = ends_of(i);
+	const std::optional<size_t> group = f.fm ? f.fm_group : ve.on_x;
 	size_t next = 0;
 	for (size_t k : vs[i].holders) {
 		const std::span<const form_end> run = ve.run(next, k);
 		// A literal whose form cancels `x` takes `x ← 0`.
 		if (cs[k].c == nullptr || cs[k].r.of(x).empty()) continue;
-		// A literal with an end on `x` is a bound: asked for a direction, it
-		// could rest on its own bound.
-		const form_end* b = ve.on_form_x(run);
+		// A literal with an end in the group is a bound: asked for a
+		// direction, it could rest on its own bound.
+		const form_end* b = var_ends::end_in(run, group);
 		if (!b) {
 			r.literals.push_back(k);
 			continue;
@@ -1798,6 +1877,12 @@ auto part_isolation<node>::read_monotone(size_t i)
 		(b->lower ? a.lowers : a.uppers).push_back({ &other_side(*b),
 			bs.size(), b->strict });
 		bs.push_back(*b);
+		// A side end carries its form alone.
+		if (!b->term) {
+			const arith_form& d = other_side(*b);
+			bs.back().term = arith_form_term<node>(scaled(form_rest{ &d,
+				d.terms.size() }, one), type);
+		}
 		(b->lower ? r.lower_at : r.upper_at).push_back(b);
 	}
 	if (r.literals.empty()) return r;
@@ -2362,7 +2447,7 @@ bool part_isolation<node>::range_term(size_t i, range_move& mv) {
 	size_t next = 0;
 	for (size_t k : vs[i].holders) {
 		const size_t start = next;
-		if (var_ends::may_bound(ve.run(next, k))) bounds.push_back(start);
+		if (ve.may_bound(ve.run(next, k))) bounds.push_back(start);
 		else others.push_back(k);
 	}
 	mv = {};
@@ -3277,13 +3362,11 @@ template <NodeType node>
 bool part_isolation<node>::pair_atoms(size_t i, const arc_reading& r) {
 	if (!window_fm_atoms_max || r.diseq || !r.others.empty()) return false;
 	const size_t k = r.arc.size();
-	// One unit arc makes no pair, so its length may be any term.
-	if (k == 1 && r.non_unit) return false;
 	const std::vector<modular_word>& b = r.coefficient;
 	std::vector<modular_word> d;
 	d.reserve(k);
 	for (const auto& a : r.arc) {
-		if (k > 1 && !a.second.terms.empty()) return false;
+		if (!a.second.terms.empty()) return false;
 		d.push_back(a.second.constant);
 	}
 	// Two arcs, `j` a unit arc, always meet when `dᵢ ≥ bᵢ − 1` and
@@ -3319,7 +3402,7 @@ bool part_isolation<node>::pair_atoms(size_t i, const arc_reading& r) {
 		}
 		return true;
 	};
-	if (k > 1 && !window_fits()) return false;
+	if (!window_fits()) return false;
 	// Each pair atom `¬(c < f)` as `f` and `c`. An atom on `P ⊞ k₁` merges
 	// one on `P ⊞ k₂` when together they hold at most 2ⁿ + 1 points: as arcs
 	// of `P` they then meet in one arc or none.
