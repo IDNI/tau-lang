@@ -924,6 +924,14 @@ static result<bool> decide_ltl_aba_parts(const trefs& parts,
 	std::vector<report> undecided;
 	bool unrealizable = false;
 	for (tref part : parts) {
+		// a part may have a direct fixpoint reduction where the whole has none
+		TAU_TRY(const fixpoint_verdict fv,
+			fixpoint_route_realizable<node>(part, start_time));
+		if (fv != fixpoint_verdict::not_taken) {
+			unrealizable = fv == fixpoint_verdict::unrealizable;
+			if (unrealizable) break;
+			continue;
+		}
 		auto v = is_ltl_aba_realizable<node>(part, start_time, output);
 		if (!v.has_value()) {
 			undecided.push_back(std::move(v).report());

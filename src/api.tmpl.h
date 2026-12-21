@@ -4231,10 +4231,11 @@ result<bool> free_variable_refusal(tref normalized) {
 // The form `run` builds its program from: the definitions and main formula
 // @p nso_rr applied, normalized; a failure is the error `run` gives. A
 // formula the direct fixpoint route plays (fixpoint_route_plays) stays as
-// written: the normal form of `(always a) -> (always b)` is of no shape of
-// the route. With @p every_definition, @p nso_rr holds every definition its
-// main formula may call, the registered ones too, so a call that none of them
-// applies to has none, and `run` refuses it (refuse_unresolved_calls).
+// written: the normal form of `(always a) -> (always b)` can need more events
+// than the formula itself, which the route refuses. With @p every_definition,
+// @p nso_rr holds every definition its main formula may call, the registered
+// ones too, so a call that none of them applies to has none, and `run`
+// refuses it (refuse_unresolved_calls).
 template <NodeType node>
 result<tref> run_normal_form(const rr<node>& nso_rr,
 	bool every_definition = false)

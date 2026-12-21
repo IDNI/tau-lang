@@ -1,8 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The direct fixpoint route (src/fixpoint_route.h): which shapes it takes,
-// read as written and as `realizable` and `sat` hand them over, what it
-// decides, and what a run that plays its strategy writes.
+// The direct fixpoint route (src/fixpoint_route.h): what it decides, read as
+// `realizable` and `sat` hand the formula over, what it leaves to the LTL
+// pipeline, and what a run that plays its strategy writes.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -12,18 +12,8 @@
 #include <algorithm>
 
 using namespace idni::tau_lang;
-using K = fixpoint_part_kind;
-using R = fixpoint_part_role;
 
 namespace {
-
-std::optional<fixpoint_shape<node_t>> shape_of(const char* spec) {
-	tref fm = spec_main(spec);
-	REQUIRE(fm != nullptr);
-	return fixpoint_route_shape<node_t>(fm);
-}
-
-bool taken(const char* spec) { return shape_of(spec).has_value(); }
 
 // The formula `realizable` and `sat` give the route for @p spec: read as
 // written, its warm-ups kept, its definitions applied and its top-level
@@ -43,14 +33,16 @@ tref prepared(const char* spec) {
 		flatten_always_conjuncts<node_t>(fm));
 }
 
-std::optional<fixpoint_shape<node_t>> prepared_shape(const char* spec) {
-	return fixpoint_route_shape<node_t>(prepared(spec));
-}
-
 fixpoint_verdict verdict(const char* spec) {
 	auto v = fixpoint_route_realizable<node_t>(prepared(spec), 0);
 	REQUIRE(v.has_value());
 	return v.value();
+}
+
+bool wins(const char* spec) {
+	const fixpoint_verdict v = verdict(spec);
+	CHECK_MESSAGE(v != fixpoint_verdict::not_taken, spec);
+	return v == fixpoint_verdict::realizable;
 }
 
 // The verdict of the strategy of @p spec, which goes to @p strategy.
@@ -95,241 +87,146 @@ bool holds_from(const strings& values, size_t from, const char* value) {
 
 } // namespace
 
-TEST_SUITE("fixpoint route: shapes taken") {
-
-	TEST_CASE("always, sometimes and always sometimes") {
-		auto s = shape_of("(always o1[t] = i1[t]) && (sometimes o2[t] = 1)"
-			" && (always sometimes o3[t] = 1).");
-		REQUIRE(s.has_value());
-		CHECK(!s->implication);
-		CHECK(s->count(K::always, R::guarantee) == 1);
-		CHECK(s->count(K::sometimes, R::guarantee) == 1);
-		CHECK(s->count(K::recurring, R::guarantee) == 1);
-		CHECK(s->count(K::always, R::hard) == 0);
-	}
-
-	TEST_CASE("the spellings G, F and parentheses") {
-		auto s = shape_of("(G (o1[t] = 0)) && (G (F (o1[t] = 1))).");
-		REQUIRE(s.has_value());
-		CHECK(s->count(K::always, R::guarantee) == 1);
-		CHECK(s->count(K::recurring, R::guarantee) == 1);
-	}
-
-	TEST_CASE("fixed conjuncts") {
-		auto s = shape_of("(always o1[t] = o1[0]) && o1[0] = 1.");
-		REQUIRE(s.has_value());
-		CHECK(s->count(K::always, R::guarantee) == 1);
-		CHECK(s->count(K::fixed, R::guarantee) == 1);
-	}
-
-	TEST_CASE("a formula over fixed positions alone") {
-		CHECK(taken("o1[0] = i1[0] && o1[1] = 0."));
-	}
-
-	TEST_CASE("one implication: assumptions and guarantees") {
-		auto s = shape_of("((always sometimes i1[t] = 1)"
-			" && (always i2[t] = 0) && i1[0] = 0)"
-			" -> ((always sometimes o1[t] = 1) && (sometimes o2[t] = 1)"
-			" && (always (i2[t] = 1 -> o1[t] = 0))).");
-		REQUIRE(s.has_value());
-		CHECK(s->implication);
-		CHECK(s->count(K::recurring, R::assumption) == 1);
-		CHECK(s->count(K::always, R::assumption) == 1);
-		CHECK(s->count(K::fixed, R::assumption) == 1);
-		CHECK(s->count(K::recurring, R::guarantee) == 1);
-		CHECK(s->count(K::sometimes, R::guarantee) == 1);
-		CHECK(s->count(K::always, R::guarantee) == 1);
-	}
-
-	// the tree the reader makes of `a -> b`
-	TEST_CASE("an implication spelled as a disjunction") {
-		auto s = shape_of("!(always sometimes i1[t] = 1)"
-			" || (always sometimes o1[t] = 1).");
-		REQUIRE(s.has_value());
-		CHECK(s->implication);
-		CHECK(s->count(K::recurring, R::assumption) == 1);
-		CHECK(s->count(K::recurring, R::guarantee) == 1);
-	}
-
-	TEST_CASE("the always statements of a conjunction merged into one") {
-		auto s = shape_of("always (o1[t] = i1[t] && (sometimes o2[t] = 1)"
-			" && o3[0] = 1 && (sometimes o2[t] = 0)).");
-		REQUIRE(s.has_value());
-		CHECK(s->count(K::always, R::guarantee) == 1);
-		CHECK(s->count(K::recurring, R::guarantee) == 2);
-		CHECK(s->count(K::fixed, R::guarantee) == 1);
-	}
-
-	TEST_CASE("a time constraint and a read back inside a body") {
-		CHECK(taken("always ([t > 0] -> o1[t] = o1[t-1])."));
-	}
-}
-
-TEST_SUITE("fixpoint route: shapes left to the LTL pipeline") {
-
-	TEST_CASE("a disjunction of statements") {
-		CHECK(!taken("(always o1[t] = 0) || (always o1[t] = 1)."));
-	}
-
-	TEST_CASE("a negated statement") {
-		CHECK(!taken("!(sometimes o1[t] = 0)."));
-	}
-
-	TEST_CASE("a conjunct beside the implication") {
-		CHECK(!taken("(always o2[t] = 0)"
-			" && ((always sometimes i1[t] = 1)"
-			" -> (always sometimes o1[t] = 1))."));
-		CHECK(!taken("o3[0] = 1 && ((always sometimes i1[t] = 1)"
-			" -> (always sometimes o1[t] = 1))."));
-	}
-
-	TEST_CASE("a sometimes assumption") {
-		CHECK(!taken("(sometimes i1[t] = 1) -> (sometimes o1[t] = 1)."));
-	}
-
-	TEST_CASE("a free variable") {
-		CHECK(!taken("always o1[t] = x."));
-	}
-
-	TEST_CASE("sometimes always") {
-		CHECK(!taken("sometimes always o1[t] = 1."));
-	}
-
-	TEST_CASE("a past operator in a body") {
-		CHECK(!taken("always ((o1[t] = 1) since (i1[t] = 1))."));
-	}
-
-	TEST_CASE("until") {
-		CHECK(!taken("(o1[t] = 0) until (o1[t] = 1)."));
-	}
-
-	TEST_CASE("a temporal operator in an always body beside others") {
-		CHECK(!taken("always (o1[t] = 0 || sometimes o1[t] = 1)."));
-	}
-
-	TEST_CASE("two implications") {
-		CHECK(!taken("((always sometimes i1[t] = 1)"
-			" -> (always sometimes o1[t] = 1))"
-			" && ((always sometimes i2[t] = 1)"
-			" -> (always sometimes o2[t] = 1))."));
-	}
-
-	TEST_CASE("a goal beside the implication") {
-		CHECK(!taken("(always sometimes o2[t] = 1)"
-			" && ((always sometimes i1[t] = 1)"
-			" -> (always sometimes o1[t] = 1))."));
-	}
-
-	TEST_CASE("an implication under another connective") {
-		CHECK(!taken("(always o2[t] = 0) || ((always sometimes i1[t] = 1)"
-			" -> (always sometimes o1[t] = 1))."));
-	}
-}
-
-TEST_SUITE("fixpoint route: shapes as realizable and sat hand them over") {
-
-	TEST_CASE("an implication") {
-		auto s = prepared_shape("(always sometimes i1[t] = 1)"
-			" -> ((always sometimes o1[t] = 1) && (always o2[t] = i1[t])).");
-		REQUIRE(s.has_value());
-		CHECK(s->implication);
-		CHECK(s->count(K::recurring, R::assumption) == 1);
-		CHECK(s->count(K::recurring, R::guarantee) == 1);
-		CHECK(s->count(K::always, R::guarantee) == 1);
-	}
-
-	TEST_CASE("an implication that reads back") {
-		auto s = prepared_shape("((always sometimes i1[t] = 1)"
-			" && (always ([t > 0] -> i2[t] = i2[t-1])))"
-			" -> (always sometimes (o1[t] = 1 && i1[t-1] = 1)).");
-		REQUIRE(s.has_value());
-		CHECK(s->implication);
-		CHECK(s->count(K::recurring, R::assumption) == 1);
-		CHECK(s->count(K::always, R::assumption) == 1);
-		CHECK(s->count(K::recurring, R::guarantee) == 1);
-	}
-
-	TEST_CASE("a fixed antecedent whose negation folds") {
-		auto s = prepared_shape("i1[0] != 0 -> (always o1[t] = 1).");
-		REQUIRE(s.has_value());
-		CHECK(s->implication);
-		CHECK(s->count(K::fixed, R::assumption) == 1);
-		CHECK(s->count(K::always, R::guarantee) == 1);
-	}
-
-	TEST_CASE("always beside always sometimes") {
-		auto s = prepared_shape("(always o1[t] = i1[t])"
-			" && (always sometimes o2[t] = 1)"
-			" && (always sometimes o2[t] = 0).");
-		REQUIRE(s.has_value());
-		CHECK(s->count(K::always, R::guarantee) == 1);
-		CHECK(s->count(K::recurring, R::guarantee) == 2);
-	}
-
-	// the lookback of the consequent also splits a sometimes statement
-	// that reads nothing back
-	TEST_CASE("sometimes beside a statement that reads back") {
-		auto s = prepared_shape("(always sometimes i1[t-1] = 1)"
-			" -> (sometimes o1[t] = 1).");
-		REQUIRE(s.has_value());
-		REQUIRE(s->count(K::sometimes, R::guarantee) == 1);
-		for (const auto& p : s->parts) if (p.kind == K::sometimes)
-			CHECK(p.first != nullptr);
-	}
-
-	TEST_CASE("a fixed disjunction beside a statement that reads back") {
-		auto s = prepared_shape("(o1[0] = 0 || o1[1] = 1)"
-			" && (always ([t > 0] -> o2[t] = i1[t-1])).");
-		REQUIRE(s.has_value());
-		CHECK(s->count(K::fixed, R::guarantee) == 1);
-		CHECK(s->count(K::always, R::guarantee) == 1);
-	}
-
-	TEST_CASE("a specification with a definition") {
-		auto s = prepared_shape("f(x) := x'. always o1[t] = f(i1[t]).");
-		REQUIRE(s.has_value());
-		CHECK(s->count(K::always, R::guarantee) == 1);
-	}
-}
-
 TEST_SUITE("fixpoint route: verdicts") {
 
 	TEST_CASE("recurring goals and assumptions") {
-		CHECK(verdict("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
-			" (o1[t]:sbf = 1 && i1[t] = 1)).")
-			== fixpoint_verdict::realizable);
-		CHECK(verdict("always sometimes (o1[t]:sbf = 1 && i1[t]:sbf = 1).")
-			== fixpoint_verdict::unrealizable);
-		CHECK(verdict("(always sometimes o1[t]:sbf = 0)"
-			" && (always sometimes o1[t] = 1).")
-			== fixpoint_verdict::realizable);
+		CHECK(wins("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
+			" (o1[t]:sbf = 1 && i1[t] = 1))."));
+		CHECK(!wins("always sometimes (o1[t]:sbf = 1 && i1[t]:sbf = 1)."));
+		CHECK(wins("(always sometimes o1[t]:sbf = 0)"
+			" && (always sometimes o1[t] = 1)."));
+		CHECK(wins("(G (o1[t]:sbf = i1[t]:sbf)) && (G (F (o2[t]:sbf = 1)))"
+			" && (G (F (o2[t] = 0)))."));
 	}
 
 	TEST_CASE("a safety statement that blocks a goal") {
-		CHECK(verdict("(always ([t > 0] -> o1[t]:sbf = o1[t-1]))"
-			" && (always sometimes o1[t] = 1).")
-			== fixpoint_verdict::realizable);
-		CHECK(verdict("(always ([t > 0] -> o1[t]:sbf = o1[t-1]))"
-			" && (always sometimes o1[t] = 1) && o1[0] = 0.")
-			== fixpoint_verdict::unrealizable);
+		CHECK(wins("(always ([t > 0] -> o1[t]:sbf = o1[t-1]))"
+			" && (always sometimes o1[t] = 1)."));
+		CHECK(!wins("(always ([t > 0] -> o1[t]:sbf = o1[t-1]))"
+			" && (always sometimes o1[t] = 1) && o1[0] = 0."));
 	}
 
-	// No vertex of the repeating steps names a fixed position, so these stay
-	// with the LTL pipeline: read as a position relative to the step, i1[0]
-	// would move with it.
+	TEST_CASE("a sometimes assumption") {
+		CHECK(wins("(sometimes i1[t]:sbf = 1)"
+			" -> (sometimes (o1[t]:sbf = 1 && i1[t] = 1))."));
+		CHECK(!wins("(sometimes i1[t]:sbf = 1)"
+			" -> (always sometimes (o1[t]:sbf = 1 && i1[t] = 1))."));
+	}
+
+	TEST_CASE("statements beside the implication") {
+		CHECK(wins("(always o2[t]:sbf = 0) && ((always sometimes"
+			" i1[t]:sbf = 1) -> (always sometimes (o1[t]:sbf = 1"
+			" && i1[t] = 1)))."));
+		CHECK(!wins("(always o2[t]:sbf = i1[t-1]:sbf) && ((always sometimes"
+			" i1[t] = 1) -> (always sometimes o2[t] = 0))."));
+		CHECK(!wins("(always sometimes (o2[t]:sbf = 1 && i2[t]:sbf = 1))"
+			" && ((always sometimes i1[t]:sbf = 1)"
+			" -> (always sometimes o1[t]:sbf = 1))."));
+	}
+
+	TEST_CASE("two implications") {
+		CHECK(wins("((always sometimes i1[t]:sbf = 1) -> (always sometimes"
+			" (o1[t]:sbf = 1 && i1[t] = 1))) && ((always sometimes"
+			" i2[t]:sbf = 1) -> (always sometimes (o2[t]:sbf = 1"
+			" && i2[t] = 1)))."));
+	}
+
+	TEST_CASE("negations and disjunctions of statements") {
+		CHECK(wins("!(sometimes o1[t]:sbf = 0)."));
+		CHECK(!wins("!(sometimes i1[t]:sbf = 0)."));
+		CHECK(wins("(always o1[t]:sbf = 0) || (always o1[t] = 1)."));
+		// neither side is realizable alone
+		CHECK(wins("(always (i1[t]:sbf = 0 && o1[t]:sbf = 0))"
+			" || (sometimes (i1[t] != 0 && o1[t] = 1))."));
+		CHECK(!wins("(always i1[t]:sbf = 0) || (always i1[t] = 1)."));
+	}
+
+	TEST_CASE("sometimes always") {
+		CHECK(wins("sometimes always o1[t]:sbf = i1[t]:sbf."));
+		CHECK(!wins("sometimes always i1[t]:sbf = 0."));
+		CHECK(wins("(sometimes always i1[t]:sbf = 1)"
+			" -> (sometimes always (o1[t]:sbf = 1 && i1[t] = 1))."));
+		CHECK(!wins("(always sometimes i1[t]:sbf = 1)"
+			" -> (sometimes always i1[t] = 1)."));
+		CHECK(!wins("(sometimes always o1[t]:sbf = 0)"
+			" && (always sometimes o1[t] = 1)."));
+	}
+
+	TEST_CASE("a response") {
+		CHECK(wins("always (i1[t]:sbf = 1 -> (sometimes o1[t]:sbf = 1))."));
+		CHECK(!wins("always (i1[t]:sbf = 1"
+			" -> (sometimes (o1[t]:sbf = 1 && i2[t]:sbf = 1)))."));
+		CHECK(wins("(always sometimes i2[t]:sbf = 1)"
+			" -> (always (i1[t]:sbf = 1"
+			" -> (sometimes (o1[t]:sbf = 1 && i2[t] = 1))))."));
+	}
+
+	TEST_CASE("until, release and weak until") {
+		CHECK(wins("(o1[t]:sbf = 0) until (o1[t] = 1)."));
+		CHECK(!wins("(o1[t]:sbf = 0) until (i1[t]:sbf = 1)."));
+		CHECK(wins("(o1[t]:sbf = 0) weak_until (i1[t]:sbf = 1)."));
+		CHECK(wins("(o1[t]:sbf = 1) release (o2[t]:sbf = i1[t]:sbf)."));
+		CHECK(!wins("(o1[t]:sbf = 1) release (i1[t]:sbf = 0)."));
+	}
+
+	TEST_CASE("past operators") {
+		CHECK(wins("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1))."));
+		CHECK(wins("always (o1[t]:sbf = 1 <-> ((i1[t]:sbf = 1) since"
+			" (i2[t]:sbf = 1)))."));
+		CHECK(!wins("(always (o1[t]:sbf = 1 -> (once i1[t]:sbf = 1)))"
+			" && (sometimes o1[t] = 1)."));
+		CHECK(wins("(sometimes i1[t]:sbf = 1)"
+			" -> ((always (o1[t]:sbf = 1 -> (once i1[t] = 1)))"
+			" && (always sometimes o1[t] = 1))."));
+	}
+
+	// i1[0] is the same input at every step
 	TEST_CASE("a fixed position read at every step") {
-		CHECK(verdict("always o1[t]:sbf = i1[0]:sbf.")
-			== fixpoint_verdict::not_taken);
-		CHECK(verdict("(always o1[t]:sbf = i1[0]:sbf)"
-			" && (always ([t > 0] -> o1[t] = o1[t-1])).")
-			== fixpoint_verdict::not_taken);
+		CHECK(wins("always o1[t]:sbf = i1[0]:sbf."));
+		CHECK(wins("(always o1[t]:sbf = i1[0]:sbf)"
+			" && (always ([t > 0] -> o1[t] = o1[t-1]))."));
+		CHECK(!wins("always o1[t]:sbf = i1[1]:sbf."));
+		CHECK(wins("always ((i1[0]:sbf = 0 && o1[t]:sbf = 0)"
+			" || (i1[0] != 0 && o1[t] = 1))."));
+		CHECK(!wins("always (o1[t-1]:sbf = 0 && o1[0] = 1)."));
 	}
 
 	TEST_CASE("a fixed position read at the first steps only") {
-		CHECK(verdict("always ([t < 2] -> o1[t]:sbf = i1[0]:sbf).")
-			== fixpoint_verdict::realizable);
-		CHECK(verdict("always ([t < 2] -> o1[t]:sbf = i1[1]:sbf).")
-			== fixpoint_verdict::unrealizable);
+		CHECK(wins("always ([t < 2] -> o1[t]:sbf = i1[0]:sbf)."));
+		CHECK(!wins("always ([t < 2] -> o1[t]:sbf = i1[1]:sbf)."));
+	}
+
+	TEST_CASE("fixed positions alone") {
+		CHECK(wins("o1[0]:sbf = i1[0]:sbf && o1[1] = 0."));
+		CHECK(!wins("o1[0]:sbf = i1[1]:sbf."));
+	}
+
+	TEST_CASE("a specification with a definition") {
+		CHECK(wins("f(x:sbf):sbf := x'."
+			" (always o1[t]:sbf = f(i1[t]:sbf))"
+			" && (always sometimes o2[t]:sbf = 1)."));
+	}
+}
+
+TEST_SUITE("fixpoint route: left to the LTL pipeline") {
+
+	TEST_CASE("a free variable") {
+		auto v = fixpoint_route_realizable<node_t>(
+			spec_main("always o1[t]:sbf = x:sbf."), 0);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == fixpoint_verdict::not_taken);
+	}
+
+	TEST_CASE("a later start") {
+		auto v = fixpoint_route_realizable<node_t>(
+			prepared("always sometimes o1[t]:sbf = 1."), 1);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == fixpoint_verdict::not_taken);
+	}
+
+	TEST_CASE("an until under an always under a sometimes") {
+		CHECK(verdict("sometimes always ((o1[t]:sbf = 0)"
+			" until (o1[t] = 1)).") == fixpoint_verdict::not_taken);
 	}
 }
 
@@ -363,8 +260,10 @@ TEST_SUITE("fixpoint route: strategies") {
 			"(always i1[t]:sbf = 1) -> (always o1[t]:sbf = 1).")));
 		CHECK(!fixpoint_route_plays<node_t>(prepared(
 			"always o1[t]:sbf = i1[t]:sbf.")));
-		CHECK(!fixpoint_route_plays<node_t>(prepared(
+		CHECK(fixpoint_route_plays<node_t>(prepared(
 			"(o1[t]:sbf = 0) until (o1[t] = 1).")));
+		CHECK(!fixpoint_route_plays<node_t>(prepared(
+			"sometimes always ((o1[t]:sbf = 0) until (o1[t] = 1)).")));
 	}
 }
 
@@ -407,6 +306,37 @@ TEST_SUITE("fixpoint route: runs") {
 			" o1[t]:tau = 1).", { "T", "T", "F", "T" }, 4);
 		CHECK(o1[0] == "T");
 		CHECK(o1[1] == "T");
+	}
+
+	TEST_CASE("sometimes always settles") {
+		auto o1 = run_o1("(sometimes always o1[t]:tau = 1)"
+			" && (sometimes o1[t] = 0).", {}, 8);
+		CHECK(holds_from(o1, 0, "F"));
+		CHECK(!holds_from(o1, 6, "F"));
+	}
+
+	TEST_CASE("until reaches its goal") {
+		auto o1 = run_o1("(o1[t]:tau = 0) until (o1[t] = 1).", {}, 6);
+		const auto goal = std::find(o1.begin(), o1.end(), "T");
+		REQUIRE(goal != o1.end());
+		CHECK(std::all_of(o1.begin(), goal,
+			[](const std::string& x) { return x == "F"; }));
+	}
+
+	// the flag of `once` remembers the input
+	TEST_CASE("an output that follows the past of an input") {
+		auto o1 = run_o1("(always (o1[t]:tau = 1 <-> (once i1[t]:tau = 1)))"
+			" && (always sometimes o2[t]:tau = 1).",
+			{ "F", "T", "F", "F" }, 4);
+		CHECK(o1[0] != "T");
+		for (size_t t = 1; t < 4; ++t) CHECK(o1[t] == "T");
+	}
+
+	TEST_CASE("an output equal to a fixed input at every step") {
+		auto o1 = run_o1("(always o1[t]:tau = i1[0]:tau)"
+			" && (always sometimes o2[t]:tau = 1).",
+			{ "T", "F", "F", "T" }, 4);
+		for (size_t t = 0; t < 4; ++t) CHECK(o1[t] == "T");
 	}
 
 	TEST_CASE("a revision adds a goal in conflict") {

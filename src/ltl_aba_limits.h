@@ -444,6 +444,12 @@ inline std::string ltl_propositions_param = "hybrid";
 /// and a formula without streams. Read through @ref ltl_safety_by_game.
 inline std::string ltl_safety_route_param = "fixpoints";
 
+/// `ltl-fixpoint-route`: play the game that the direct fixpoint reduction
+/// gives for a temporal formula (fixpoint_route.h) before ltlsynt is asked
+/// for one. Off, every formula goes through the LTL pipeline, so the two can
+/// be compared; both decide realizability.
+inline bool ltl_fixpoint_route_param = true;
+
 /// `phi-delta-crosscheck`: no effect. The closed form of Φ_Δ it compared
 /// against the solver is gone (the solver always decided); the option stays
 /// settable so that a script naming it still parses.
