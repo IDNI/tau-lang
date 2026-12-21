@@ -388,11 +388,13 @@ result<canon_t> temporal_unit_key(tref unit) {
 
 /// Keeps the first of the equal units among the @p members of an ∧ (@p conj)
 /// or ∨ chain and drops a member of the other connective holding a unit of
-/// the chain; `true` when a unit meets its dual, which decides the chain.
+/// the chain; `true` when a unit of an ∧ chain meets its dual, which makes
+/// the chain false. In an ∨ chain a unit and its dual stay, since neither
+/// side has to hold for every input sequence.
 /// @p deepest is the deepest lookback of an `always` in the whole formula,
-/// @p uniform whether every such `always` has it. In an ∧ chain a dual
-/// decides only from a unit at @p deepest; a member is absorbed only when
-/// @p uniform or by an `always` unit at @p deepest.
+/// @p uniform whether every such `always` has it. A dual decides only from a
+/// unit at @p deepest; a member is absorbed only when @p uniform or by an
+/// `always` unit at @p deepest.
 template <NodeType node>
 result<bool> drop_equal_and_absorbed_temporal_units(trefs& members,
 	bool conj, int_t deepest, bool uniform)
@@ -408,9 +410,7 @@ result<bool> drop_equal_and_absorbed_temporal_units(trefs& members,
 			TAU_TRY(const canon_t k, temporal_unit_key<node>(m));
 			const auto [it, fresh] = seen.try_emplace(k.key, k.flipped);
 			if (!fresh && it->second != k.flipped) {
-				if (!conj
-					|| deepest <= get_deepest_lookback<node>(m))
-				{
+				if (conj && deepest <= get_deepest_lookback<node>(m)) {
 					LOG_DEBUG << "A unit meets its dual: "
 						<< LOG_FM(m);
 					return r.with_value(true);
@@ -567,8 +567,9 @@ result<void> simplify_temporal_disjunction(trefs& members) {
 	return r.with_value();
 }
 
-/// The rules at the ∧ (@p conj) or ∨ chain @p n: the constant deciding it,
-/// else @p n when no member changed, else the chain of the members left.
+/// The rules at the ∧ (@p conj) or ∨ chain @p n: `F` when an ∧ chain is
+/// decided, else @p n when no member changed, else the chain of the members
+/// left.
 /// @p norm normalizes a merged body; its errors reach its own report only.
 /// @p deepest and @p uniform describe the `always` statements of the whole
 /// formula (`drop_equal_and_absorbed_temporal_units`).
@@ -578,17 +579,16 @@ result<tref> simplify_temporal_chain(tref n, bool conj, norm_t& norm,
 {
 	using tau = tree<node>;
 	result<tref> r;
-	const tref decided = conj ? tau::_F() : tau::_T();
 	const trefs ms = get_leaves<node>(n, conj ? tau::wff_and : tau::wff_or);
 	trefs members = ms;
 	TAU_TRY(const bool met_dual,
 		drop_equal_and_absorbed_temporal_units<node>(members, conj,
 			deepest, uniform));
-	if (met_dual) return r.with_value(decided);
+	if (met_dual) return r.with_value(tau::_F());
 	if (conj) {
 		TAU_TRY(const bool contradicted,
 			simplify_temporal_conjunction<node>(members, norm, deepest));
-		if (contradicted) return r.with_value(decided);
+		if (contradicted) return r.with_value(tau::_F());
 	} else {
 		TAU_TRY_VOID(simplify_temporal_disjunction<node>(members));
 	}

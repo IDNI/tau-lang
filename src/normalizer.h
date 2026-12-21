@@ -603,9 +603,9 @@ result<tref> normalizer(tref fm);
  * time-free body becomes `always`. At each `&&`/`||` chain, with `k` the
  * deepest lookback of a member (`get_deepest_lookback`):
  *  - equal members, by the key `sometimes β` ≡ `!always !β`
- *    (`sometimes_as_negated_always`), are one; a member beside its dual
- *    decides the chain; a member of the other connective holding a member
- *    of the chain is absorbed;
+ *    (`sometimes_as_negated_always`), are one; in a `&&` chain a member
+ *    beside its dual decides the chain; a member of the other connective
+ *    holding a member of the chain is absorbed;
  *  - in a `&&` chain the `always` members merge into one
  *    (`flatten_always_conjuncts`), unless one `always` body holds `always` or
  *    `sometimes`;
