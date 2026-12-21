@@ -4265,11 +4265,26 @@ algorithm's:
   An index walk erases each dead entry it meets, once, so that walk is
   paid by the entry's insertion.
 - **Both passes of `SIMPLIFY` are context-sensitive.** A node's result
-  depends on the keys and the RANGES they set (§1), or the pins, in force
-  on its path, so their memos are keyed by (node, environment version), and a
-  shared subtree met under two environments is two computations: the first bullet's per-node caching
-  holds per environment, never across. The sweep is the EXISTING path
-  simplifier, spelling-preserving; propagation is its own pass before it.
+  depends on the facts in force on its path, and of those only on the ones
+  that MATTER to the node. So a result is remembered per node and per the
+  set of facts in force that matter to it, the set compared by content: a
+  shared subtree met on two paths is one computation when the two sets
+  agree and two when they differ, and the first bullet's per-node caching
+  holds across the paths that agree.
+  - Propagation: a pin matters when its variable is free in the node; a
+    CONSTANT ENTRY always; a VALUE when the computation on the node looks
+    up its term and the answer comes from outside the node.
+  - The sweep: what matters is fixed by the node as written. A key matters
+    when it is the KEY (§1) of a literal of the node or is derived from one
+    of its strict atoms; a bound of a RANGE when a literal of the node
+    bounds its term; a COMPOUND GUARD key when the KEY of every literal of
+    the guard is the KEY of a literal of the node. While the node is swept,
+    a fact that does not matter to it is ABSENT: a lookup of it finds
+    nothing, also from a node rebuilt inside it and when a rebuilt node is
+    swept again from its top.
+
+  The sweep is the EXISTING path simplifier, spelling-preserving;
+  propagation is its own pass before it.
 - **`|φ|` and `FV(φ)` are computed once per node and memoised on it (§1),
   never recomputed** — LAZY: the first query on a node pays for it, every
   later one reads the memo. That is what makes the acceptance comparison, the
