@@ -5413,7 +5413,11 @@ The clauses of `update` are tried in order, and the first one that yields a revi
      step it reaches. An alternative that holds only for some input sequences has none; it is played
      at the steps where it has a solution that also keeps one of the executable alternatives after
      it able to answer every input, so a step it plays never leaves the part without a solvable
-     alternative. A middle alternative (neither the first nor the last) made only of `always`
+     alternative. When it and the executable alternatives after it read their own step only, a
+     step leaves nothing the next one reads: it is played with every solution it has at the step,
+     not only those an alternative after it allows (with the updates `o1 = 0 || o1 = 2` and
+     `o1 != 0` of the example below, the second leaves `{1,2,3}`, not `{2}`). A middle
+     alternative (neither the first nor the last) made only of `always`
      statements is played the same way, by its body, when its executable form would add flag
      streams for its time constraints, which the other alternatives of the part could read under
      the same names, or when the check of its executable form gives up.

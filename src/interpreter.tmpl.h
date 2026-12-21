@@ -7602,14 +7602,26 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	// one fails the update with its report, as its check failed.
 	// The disjunction is built from the last alternative backwards, each
 	// one on the disjunction after it, so the step formulas share it.
+	// When the alternative and every continuation after it read their own
+	// step only (pwr_reads_its_step_only), a step leaves no state behind:
+	// the continuations after it answer every input at the next step
+	// whatever the step played, so the alternative plays every solution it
+	// has, not only those a later one allows at the same step. Conjoined
+	// there, the later one narrowed the alternative: the update alone,
+	// played where the running alternative solves but not with the update,
+	// took only the values of a weaker alternative with the update, less
+	// than the revision operator gives at that step.
 	std::vector<tref> step_fms(entries.size(), nullptr);
 	{
 		tref later = nullptr;
+		bool later_step_only = true;
 		for (size_t k = entries.size(); k-- > 0;) {
 			kept_alt& e = entries[k];
 			if (!e.guarded) {
 				step_fms[k] = e.ctn;
 				later = later ? tau::build_wff_or(e.ctn, later) : e.ctn;
+				later_step_only = later_step_only
+					&& pwr_reads_its_step_only<node>(e.ctn);
 				continue;
 			}
 			if (!later && e.undecided) {
@@ -7624,7 +7636,10 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 				return r.with_error(code::internal_error,
 					"a continuation check failed without a reason");
 			}
-			step_fms[k] = later ? tau::build_wff_and(e.ctn, later) : e.ctn;
+			const bool stateless = later && later_step_only
+				&& pwr_reads_its_step_only<node>(e.ctn);
+			step_fms[k] = later && !stateless
+				? tau::build_wff_and(e.ctn, later) : e.ctn;
 			LOG_DEBUG << "Step formula of the alternative played by its "
 				"always body: " << LOG_FM(step_fms[k]);
 		}

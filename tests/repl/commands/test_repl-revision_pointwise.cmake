@@ -16,7 +16,10 @@ include(add_repl_test)
 # An update written at step s takes effect at s+1. Before, the alternatives
 # of the part were conjoined with each update and the update alone was
 # appended only when no conjunction held anywhere: step 4 played o1 = 0
-# (psi2 lost where it still held) and i3 was no longer read.
+# (psi2 lost where it still held) and i3 was no longer read. At step 2 the
+# step offers every value of {1,2,3} (21 Dec 2026): the alternative "psi2
+# where chi1 solves" was also played only with values of the alternative
+# o1 = 2 after it, {2}. A run shows one value, so the regex takes any.
 add_multiline_repl_test(revision_pointwise-updates_in_a_row
 	"o1\\[1\\] *:= (\\{ )?0( \\})?\n.*o1\\[2\\] *:= (\\{ )?[123]( \\})?\n.*o1\\[3\\] *:= (\\{ )?[13]( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n.*o1\\[5\\] *:= (\\{ )?1( \\})?\n"
 	STDIN "run 6 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])\\nalways (o1[t]:bv[2] = 0 || o1[t]:bv[2] = { 2 }:bv[2])\\n0\\nalways o1[t]:bv[2] != 0\\n0\\nalways o1[t]:bv[2] != { 2 }:bv[2]\\n0\\nalways o1[t]:bv[2] != { 3 }:bv[2]\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\nq\\n"
