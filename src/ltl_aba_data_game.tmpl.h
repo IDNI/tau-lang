@@ -5709,8 +5709,8 @@ struct won_data_game {
 	std::shared_ptr<data_game_strategy<node>> strategy;
 	std::string unbuilt;
 	// the arena a caller built, with handles that keep its labels
-	std::optional<data_arena<node>> direct;
-	std::vector<htref> labels;
+	std::optional<data_arena<node>> direct = std::nullopt;
+	std::vector<htref> labels = {};
 };
 
 // Whether two arenas are the same game: the same vertices, owners,
