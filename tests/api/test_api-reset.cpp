@@ -80,12 +80,15 @@ TEST_SUITE("Tau API - reset") {
 	TEST_CASE("a reset frees the term BDDs and atoms nothing holds") {
 		using bdd = tau_term_bdd<node_t>;
 		using handle = term_handle<node_t>;
+		// The store of term BDD nodes: bdd::node_count(x) counts the
+		// nodes one diagram reaches, and hides the store's own count.
+		using store = bintree<tau_bdd_node<node_t>>;
 		const size_t type = sbf_type_id<node_t>();
 		auto var = [&](const std::string& name) {
 			return tau::build_variable(name, type);
 		};
 		tau_api::reset();
-		const size_t bdd_nodes = bdd::node_count();
+		const size_t bdd_nodes = store::node_count();
 		const size_t tau_nodes = tau_api::tref_count();
 		for (size_t i = 0; i != 16; ++i) {
 			{
@@ -96,9 +99,9 @@ TEST_SUITE("Tau API - reset") {
 				REQUIRE( handle::convert_to_tau_node(disposable, type)
 					!= nullptr );
 			}
-			REQUIRE( bdd::node_count() > bdd_nodes );
+			REQUIRE( store::node_count() > bdd_nodes );
 			tau_api::reset();
-			CHECK( bdd::node_count() == bdd_nodes );
+			CHECK( store::node_count() == bdd_nodes );
 			CHECK( tau_api::tref_count() <= tau_nodes );
 		}
 	}

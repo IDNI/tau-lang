@@ -817,6 +817,32 @@ struct ba_descriptor<quad, node<PackBAs...>>
 		return result<quad>{ x.v == 3u ? quad{ 1 } : x };
 	}
 	static tref splitter_one(tref) { return bf_constant(quad{ 1 }); }
+
+	// Its elimination row is the finite one: two atoms, a of weight 1 and
+	// b of weight 2, so its values are the integers 0 .. 3.
+	static size_t modular_width(size_t) { return 2; }
+	// The two binary digits of the quad constant c, a bf or its child, b
+	// first; nullopt for anything else.
+	static std::optional<std::string> modular_bits(size_t, tref c) {
+		using tau = tree<node_t>;
+		const tau& t = tau::get(c);
+		const tau& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		if (x.is(tau::bf_t)) return "11";
+		if (x.is(tau::bf_f)) return "00";
+		if (!x.is_ba_constant()) return std::nullopt;
+		const auto k = x.get_ba_constant();
+		const quad* q = std::get_if<quad>(&k);
+		if (q == nullptr) return std::nullopt;
+		return std::string{ (q->v & 2u) ? '1' : '0', (q->v & 1u) ? '1' : '0' };
+	}
+	// The quad constant of the two binary digits bits; nullptr when they
+	// are not two binary digits.
+	static tref modular_constant(size_t, std::string_view bits) {
+		if (bits.size() != 2) return nullptr;
+		for (char d : bits) if (d != '0' && d != '1') return nullptr;
+		return bf_constant(quad{ (bits[0] == '1' ? 2u : 0u)
+			| (bits[1] == '1' ? 1u : 0u) });
+	}
 	static tref simplify_symbol(tref sym) { return sym; }
 	static result<tref> simplify_term(tref term) {
 		return result<tref>{ term };
