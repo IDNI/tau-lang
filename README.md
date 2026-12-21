@@ -824,8 +824,10 @@ the intersection and `|||` the union of their sets of programs, above every
 operator of a formula (see
 [Program-level combination of specifications](#program-level-combination-of-specifications)),
 a `term` main part of type `tau` is a value: `realizable`, `sat`, `unsat`
-and `valid` ask about its set of programs, and the commands that run or
-print a specification (`run`, `explain`, `tau gen`) refuse it,
+and `valid` ask about its set of programs (`realizable` whether it has a
+program), and the commands that run or print a specification (`run`,
+`explain`, `tau gen`) take the specification compiled from it, whose hidden
+streams are never printed,
 and `local_spec` is a formula defined by the rules:
 
 ```
@@ -2138,8 +2140,9 @@ forward shift too. `run` follows infinite traces only: under
 start for that reason; a `run` with `ltl-semantics infinite` in force
 reads its formula as a decision over infinite traces does, also a
 history entry stored under finite semantics. A formula that reads back beside a capture is
-refused. A term of type tau is no specification, and no decision or run
-takes one (`realizable { always o1[t] = i1[t] }:tau` is refused; see
+refused. A term of type tau is decided and run as the specification
+compiled from its set of programs (`realizable { always o1[t] = i1[t] }:tau`
+asks whether that set has a program; see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)). The zero
 test of a constant reads a stream at a fixed step before step 0 as a value
@@ -5523,9 +5526,9 @@ wins, whether each value is decided alone or the data game gives the condition o
 (`{ always (i1[t]:sbf & <:c>:sbf = o2[-1]:sbf) }:tau` is 0 exactly when `<:c>:sbf != 0`). So two update
 values are equal exactly when they agree for every choice of the values before step 0: the
 value of a constant does not change when an update puts it at a step whose history is any
-of them. The safety pipeline and the game read these values alike. The constant itself,
-`realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`, is no specification and is refused,
-as every term of type tau is (see
+of them. The safety pipeline and the game read these values alike. A decision on the
+constant itself, `realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`, asks about its set of
+programs, as for every term of type tau (see
 [Program-level combination of specifications](#program-level-combination-of-specifications)).
 A specification with semantic operators is anchored at step 0 and refuses such a read as any specification does
 (see [Lookback initialization](#lookback-initialization)).
@@ -6817,8 +6820,8 @@ Finally, you can run a given Tau specification. The syntax for the commands is:
 
 * `run|r <repl_memory|tau|term>`: runs the given Tau specification; one with
 semantic operators runs as its compiled specification, whose hidden streams are
-solved every step and never printed. A term of type tau is a value and no
-specification, and is refused. At a prompt for an input value, `q` or `quit`
+solved every step and never printed. A term of type tau runs the same way,
+as the specification compiled from its set of programs. At a prompt for an input value, `q` or `quit`
 ends the run, unless the stream's type reads the word as a value: an `sbf`
 stream reads `q` as the variable `q`, and there `quit.` ends the run.
 
