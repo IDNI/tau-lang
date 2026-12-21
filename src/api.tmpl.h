@@ -2930,11 +2930,16 @@ result<bool> api<node>::decide_realizable(tref fm) {
 				return checked(by_satisfiability(fast.value()));
 			}
 		// The direct fixpoint route reads the formula as written, before
-		// normalization changes its shape.
+		// normalization changes its shape: the main formula of a spec
+		// root, its definitions applied.
 		{
+			tref main = fm;
+			if (tau::get(fm).is(tau::spec)) {
+				TAU_TRY(main, apply_all_defs(fm));
+			}
 			auto fv = r.merge_take(fixpoint_route_realizable<node>(
 				inputs_before_start_as_outputs<node>(
-					flatten_always_conjuncts<node>(fm)), 0));
+					flatten_always_conjuncts<node>(main)), 0));
 			if (!fv) return r;
 			if (*fv != fixpoint_verdict::not_taken)
 				return checked(result<bool>(
