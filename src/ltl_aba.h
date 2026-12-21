@@ -598,6 +598,25 @@ tref root_past_over_future_at_always_start(tref fm);
 template <NodeType node>
 trefs ltl_output_groups(tref fm);
 
+/**
+ * @brief The parts of ltl_output_groups as a run plays them, each by a
+ * strategy of its own: a part without a game operator or without an output
+ * joins the first of the others.
+ * @tparam node Tree node type.
+ * @param fm Formula to split.
+ * @return The parts, or none when fewer than two are played.
+ */
+template <NodeType node>
+trefs ltl_played_parts(tref fm);
+
+/**
+ * @brief Whether the parts of @p fm that share no output go before the whole
+ * formula: with ltl-compositional, or when it reads more than
+ * ltl_split_verdict_above stream positions (streams at steps).
+ */
+template <NodeType node>
+bool ltl_parts_first(tref fm);
+
 // Strategy-automaton solution returned by `solve_ltl_aba` and (via
 // `ltl_to_safety_formula_full`) cached on the interpreter for runtime
 // introspection of the Mealy strategy.

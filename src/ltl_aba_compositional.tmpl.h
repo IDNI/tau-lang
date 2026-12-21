@@ -182,6 +182,37 @@ trefs ltl_output_groups(tref fm) {
 	return out;
 }
 
+/** @internal @copydoc ltl_played_parts @endinternal */
+template <NodeType node>
+trefs ltl_played_parts(tref fm) {
+	using tau = tree<node>;
+	auto writes = [](tref part) {
+		return std::ranges::any_of(tau::get(part).select_top(
+			is_child<node, tau::io_var>), [](tref v) {
+				return !tau::get(v).is_input_variable(); });
+	};
+	trefs games, rest;
+	for (tref part : ltl_output_groups<node>(fm))
+		(realizability_has_game_operators<node>(part) && writes(part)
+			? games : rest).push_back(part);
+	if (games.size() < 2) return {};
+	use_hooks_guard<node> hooks_off(false);
+	for (tref part : rest)
+		games.front() = tau::build_wff_and(games.front(), part);
+	return games;
+}
+
+/** @internal @copydoc ltl_parts_first @endinternal */
+template <NodeType node>
+bool ltl_parts_first(tref fm) {
+	using tau = tree<node>;
+	if (ltl_compositional_param) return true;
+	std::set<std::string> positions;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		positions.insert(tau::get(v).to_str());
+	return positions.size() > ltl_split_verdict_above;
+}
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__LTL_ABA_COMPOSITIONAL_TMPL_H__
