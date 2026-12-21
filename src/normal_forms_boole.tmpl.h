@@ -769,7 +769,7 @@ result<tref> pnf(tref fm) {
 	// twice and none is also free. Then for a binder Q x of one operand of
 	// && or ||, x is not free in the other operand, and the domain of every
 	// type is not empty, so (Q x A) && B = Q x (A && B), and so for ||.
-	int_t next = max_bound_var_id<node>(n);
+	int_t next = find_biggest_var_id<node>(n);
 	struct binder { bool all; tref var; };
 	std::vector<binder> prefix;
 	// The new name of each name bound by a binder in scope; the walk
