@@ -138,6 +138,44 @@ static bool has_input_term(const tau_ba<BAs...>& x) {
 		&& reads_input<BAs...>(element_term_tree(x));
 }
 
+// Whether @p x is read by its normalization alone (run_normalizes_to): an
+// update the run carries (tau_ba::run_update), inside a run
+// (tau_ba_trace_scope). Whether it has a program depends on the steps
+// before the one it takes effect at, which the element does not know, and
+// deciding it from step 0 answers another question: after `i2[0] = 1`,
+// `G(O(i2[t] = 1))` has a program, though it has none from step 0. So it
+// is 0 or 1 only when its normalization is F or T, none of its paths is
+// decided, and the revision decides it with the run's steps. Any other
+// value, a tau value of the run that flows into no update among them, is
+// decided as a specification is.
+template <typename... BAs>
+static bool read_with_run(const tau_ba<BAs...>& x) {
+	return x.run_update && tau_ba_trace_depth > 0 && x.nso_rr.main;
+}
+
+// Whether the formula of @p x, its main or a recurrence relation, reads a
+// step before the one it is read at: a past operator (`S`, `T`, and `O`
+// and `H`, which the parser writes with them). An update the run carries
+// with such a formula is read by its normalization alone (read_with_run).
+template <typename... BAs>
+static bool reads_steps_before(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	auto reads = [](tref fm) {
+		return fm && tau::get(fm).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger)
+				|| t.child_is(tau::wff_once)
+				|| t.child_is(tau::wff_historically);
+		}) != nullptr;
+	};
+	if (!x.nso_rr.main) return false;
+	if (reads(x.nso_rr.main->get())) return true;
+	for (const auto& rel : x.nso_rr.rec_relations)
+		if (reads(rel.second->get())) return true;
+	return false;
+}
+
 // The most complements one intersection of @p e holds, with the
 // complements of @p e pushed to its literals; nullopt when every
 // intersection is empty whatever the inputs (it holds `F` or `T'`). A
@@ -272,6 +310,11 @@ tau_ba<BAs...>::tau_ba(const rewriter::rules& rec_relations, tref main,
 	: nso_rr(rec_relations, tau::geth(main)),
 	  term(term ? tau::geth(term) : htref{}) {}
 
+template <typename... BAs>
+requires BAsPack<BAs...>
+tau_ba<BAs...>::tau_ba(const tau_ba<BAs...>& x, bool run_update)
+	: nso_rr(x.nso_rr), term(x.term), run_update(run_update) {}
+
 template<typename ... BAs> requires BAsPack<BAs...>
 tau_ba<BAs...>::tau_ba() : nso_rr() {}
 
@@ -282,6 +325,14 @@ auto tau_ba<BAs...>::operator<=>(const tau_ba<BAs...>&) const = default;
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
+	// Inside a run an update the run carries keeps the negation in place:
+	// its normalization, which reads it (read_with_run), then folds
+	// `x & x'` to F. The complement of such an update is one.
+	if (tau_ba_detail::read_with_run(*this))
+		return tau_ba<BAs...>(tau_ba<BAs...>(nso_rr.rec_relations,
+			tau::geth(tau::build_wff_neg(nso_rr.main->get()))), true);
+	if (run_update)
+		return tau_ba<BAs...>(~tau_ba<BAs...>(*this, false), true);
 	// Push the negation in at the end in order to keep normalized forms
 	// after double negation of formulas.
 	// The negation of the specification is not the complement of its set
@@ -336,6 +387,10 @@ static bool negates_realizable(const tau_ba<BAs...>& fm) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
+	// an operation on an update the run carries is one (run_update)
+	if (run_update || other.run_update)
+		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
+			& tau_ba<BAs...>(other, false), true);
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	// The intersection of two sets of programs is the conjunction of the
@@ -362,6 +417,10 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
+	// as in operator&
+	if (run_update || other.run_update)
+		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
+			| tau_ba<BAs...>(other, false), true);
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	// A program of the union is in one operand for every input, which the
@@ -384,6 +443,10 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
+	// as in operator&
+	if (run_update || other.run_update)
+		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
+			+ tau_ba<BAs...>(other, false), true);
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	// The symmetric difference holds a complement and a union: the term
@@ -719,10 +782,32 @@ static result<bool> term_is_zero(tref key) {
 	return r.with_value(cache.insert_or_assign(key, !*nonempty).first->second);
 }
 
+// The reading of an update the run carries (read_with_run): whether its
+// normalization is T (@p one) or F. Nothing else is decided, so an
+// expression of such values is 0 only when it is a contradiction of its
+// parts as written, like `x & x'`.
+template <typename... BAs>
+static result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	using cache_t = subtree_unordered_map<node, bool>;
+	static cache_t& zero_cache = tau::template create_cache<cache_t>();
+	static cache_t& one_cache = tau::template create_cache<cache_t>();
+	return cached_tau_ba_predicate(x, one ? one_cache : zero_cache,
+		[one](tref normalized) -> result<bool> {
+			const auto& n = tau::get(normalized);
+			return result<bool>{}.with_value(
+				one ? n.equals_T() : n.equals_F());
+		});
+}
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(true);
+	// an update the run carries is read by its normalization alone
+	if (tau_ba_detail::read_with_run(*this))
+		return run_normalizes_to(*this, false);
 	if (tau_ba_detail::has_input_term(*this)) {
 		// The complement of one specification is empty when every program
 		// is in it, that is when every trace satisfies it: a causal program
@@ -769,6 +854,9 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
+	// as in is_zero
+	if (tau_ba_detail::read_with_run(*this))
+		return run_normalizes_to(*this, true);
 	// every program is in the set when none is in its complement
 	if (tau_ba_detail::has_input_term(*this)
 		|| (ba_complement_program() && tau_ba_detail::
@@ -817,7 +905,8 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 	return lhs.nso_rr.main == rhs.nso_rr.main &&
 		lhs.nso_rr.rec_relations == rhs.nso_rr.rec_relations &&
 		tau_ba_detail::element_term_tree(lhs)
-			== tau_ba_detail::element_term_tree(rhs);
+			== tau_ba_detail::element_term_tree(rhs) &&
+		lhs.run_update == rhs.run_update;
 }
 
 template <typename... BAs>
@@ -843,6 +932,16 @@ requires BAsPack<BAs...>
 result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	using node = typename tau_ba<BAs...>::node;
 	using cache = detail::tau_decision_cache<node>;
+	// Inside a run an update the run carries is read by its normalization
+	// alone (read_with_run): none of its paths is decided, the memo, whose
+	// rows are decided, is neither read nor written, and the normal form
+	// is an update the run carries.
+	if (tau_ba_detail::read_with_run(fm)) {
+		result<tau_ba<BAs...>> r;
+		TAU_TRY(tref normalized, normalizer<node>(fm.nso_rr));
+		return r.with_value(tau_ba<BAs...>(
+			tau_ba<BAs...>(tree<node>::geth(normalized)), true));
+	}
 	// An element whose term reads an input folds to F or T when its set
 	// of programs is empty or everything; an undecided set stays as it
 	// is, with the decision's report as a warning. The main of an
