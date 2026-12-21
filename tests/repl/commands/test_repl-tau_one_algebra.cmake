@@ -343,3 +343,49 @@ add_repl_test(tau_one_algebra-stream_typed_twice_on_a_line
 	"sat always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)"
 	"is given two[^\n]*o1:tau and o1:sbf"
 	FAIL_REGEX "%1: [TF][\r\n]|UNKNOWN|ssert|Segmentation|Aborted|time limit" NO_TRACE REQUIRES ltlsynt sbf)
+# UNVERIFIED (derived by hand 21 Dec 2026, not run). A type tau counts on the
+# line as any other: the formula's o1:tau and the constant's o1:sbf are two
+# types (before, a tau of the formula was dropped and the line accepted),
+# and so are the formula's o1:tau and the sbf the constant's own inference
+# gives its o1 through o3.
+add_repl_test(tau_one_algebra-stream_typed_tau_and_sbf_on_a_line
+	"sat always (o1[t]:tau = 0 && u[t] = { always o1[t]:sbf = 1 }:tau)"
+	"is given two[^\n]*o1:sbf and o1:tau"
+	FAIL_REGEX "%1: [TF][\r\n]|UNKNOWN|ssert|Segmentation|Aborted|time limit" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(tau_one_algebra-stream_typed_by_a_constant_inference_and_tau
+	"sat always (o1[t]:tau = 0 && u[t] = { always o1[t] = o3[t]:sbf }:tau)"
+	"is given two[^\n]*o1:sbf and o1:tau"
+	FAIL_REGEX "%1: [TF][\r\n]|UNKNOWN|ssert|Segmentation|Aborted|time limit" NO_TRACE REQUIRES ltlsynt sbf)
+# The line's type wins over the session's: the constant's text makes o1 tau
+# (o1 is a tau constant), which the session's bv[1] does not change, so the
+# value is read (before, it was read again with bv[1] and refused as not
+# typing).
+add_multiline_repl_test(tau_one_algebra-line_tau_wins_over_the_session_type
+	"%1: T[\r\n].*%2: "
+	STDIN "sat always o1[t]:bv[1] = 0.\\nnormalize { always o1[t] = { always o2[t] = 0 }:tau }:tau\\nq\\n"
+	FAIL_REGEX "does not type|is given two|rror|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt bv)
+# What a constant's reading with the line's types gives a stream is the
+# line's too: the first constant read with the second's o1:bv[1] makes its
+# o2 bv[1], so the third constant's o2 is that bv[1] stream, and o1 = o2,
+# o1 = 0, o2 = 1 leave no program: 0. Before, the third's o2 stayed tau.
+tau_one_case(line_types_reach_through_a_reading
+	"normalize { always o1[t] = o2[t] }:tau & { always o1[t]:bv[1] = 0 }:tau & { always o2[t] = 1 }:tau" F)
+# The typing does not depend on how the line is split into commands: the
+# command after `sat always o1[t]:sbf = 0` has it for its session, whether
+# or not the commands name an uninterpreted constant (which types them
+# apart): both equations are T. Before, with <:c> the second command did
+# not see the first's sbf, and gave F.
+add_multiline_repl_test(tau_one_algebra-commands_of_a_line_are_the_session
+	"%1: T[\r\n].*%2: T[\r\n]"
+	STDIN "sat always o1[t]:sbf = 0. sat { always o1[t] = 1 }:tau = { always o1[t]:sbf = 1 }:tau\\nq\\n"
+	FAIL_REGEX "%2: F|${_toa_fail}" REQUIRES ltlsynt sbf)
+add_multiline_repl_test(tau_one_algebra-commands_with_a_constant_are_the_session
+	"%1: T[\r\n].*%2: T[\r\n]"
+	STDIN "sat always o1[t]:sbf = 0 && <:c>:sbf = 0. sat { always o1[t] = 1 }:tau = { always o1[t]:sbf = 1 }:tau && <:c>:sbf = 0\\nq\\n"
+	FAIL_REGEX "%2: F|${_toa_fail}" REQUIRES ltlsynt sbf)
+# A constant read more than once in a pass (here inside the outer one's
+# readings) reports its type error once.
+add_multiline_repl_test(tau_one_algebra-constant_type_error_once
+	"%1: T[\r\n].*the constant does not type"
+	STDIN "sat always (o1[t]:bv[1] = 0 && o2[t]:sbf = 0).\\nnormalize { always (o1[t] = 0 && u[t] = { always o1[t] = o2[t] }:tau) }:tau = 0\\nq\\n"
+	FAIL_REGEX "does not type[^~]*does not type|%2: [TF][\r\n]|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)

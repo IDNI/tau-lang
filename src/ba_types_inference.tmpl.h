@@ -1416,8 +1416,13 @@ std::variant<tref, inference_error, parse_error> update(
 		if (take_error(error, updated)) return;
 		tref u = std::get<tref>(updated);
 		if (u != n) changes.insert_or_assign(n, u);
-		if (options.use_defaults && using_default_type<node>(n, types))
+		if (options.use_defaults && using_default_type<node>(n, types)) {
 			default_typing_message<node>(u, type_environment.back());
+			// a stream typed by default only gives its line no type
+			// (tau_constant_line_types)
+			if (tau_defaulted_streams && is_io_var<node>(n))
+				tau_defaulted_streams->insert(get_var_name<node>(n));
+		}
 	};
 
 	auto f = [&](tref n) -> bool {
@@ -2614,29 +2619,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 	return { tau::get(tau::get(n).value, out), std::move(scope) };
 }
 
-// The types other than tau that the typed formula @p typed gives its
-// streams, outside its constants (whose streams are in their values, not in
-// the tree), by name; a name typed twice (the commands of a line typed
-// apart) is left out. The line's types of the streams its constants of
-// type tau name come from them too (tau_constant_line_types).
+// Whether @p n holds a constant of type tau, or of no type yet, still to be
+// read from its source: a constant whose reading names streams of the line
+// (tau_constant_line_types).
 template <NodeType node>
-std::map<std::string, size_t> formula_stream_types(tref typed) {
+bool holds_unread_tau_constant(tref n) {
 	using tau = tree<node>;
-	std::map<std::string, size_t> types;
-	std::set<std::string> twice;
-	if (typed) for (tref v : tau::get(typed).select_all([](tref x) {
+	return n && tau::get(n).find_top([](tref x) {
 		const auto& t = tau::get(x);
-		return t.is(tau::variable) && t.has_child()
-			&& t.child_is(tau::io_var); }))
-	{
-		const size_t ty = tau::get(v).get_ba_type();
-		if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty)) continue;
-		const std::string& name = get_var_name<node>(v);
-		auto [it, fresh] = types.emplace(name, ty);
-		if (!fresh && it->second != ty) twice.insert(name);
-	}
-	for (const auto& name : twice) types.erase(name);
-	return types;
+		if (!t.is(tau::ba_constant) || t.data() != 0 || !t.has_child()
+			|| !t.first_tree().is(tau::source)) return false;
+		const size_t ty = t.get_ba_type();
+		return !ty || is_untyped<node>(ty) || is_tau_type<node>(ty);
+	});
 }
 
 // Reports the type errors of the line's typing @p line of the streams of
@@ -2700,7 +2695,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					return true;
 			return false;
 		};
-		if (holding > 1 || (holding + calling > 1 && definitions_hold()))
+		// A command that holds a constant of type tau is typed as a line
+		// of its own too: its streams have one typing, and the commands
+		// before it are its session (tau_constant_line_types), however
+		// the line is split.
+		bool tau_constants = false;
+		for (tref c : tau::get(n).children())
+			if (holds_unread_tau_constant<node>(c)) {
+				tau_constants = true;
+				break;
+			}
+		if (holding > 1 || tau_constants
+			|| (holding + calling > 1 && definitions_hold()))
 			return infer_ba_types_by_command<node>(n, global_scope,
 				definition_heads, options);
 	}
@@ -2774,18 +2780,41 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			return failed;
 
 	// The typing of the streams that the constants of type tau of @p n
-	// name, at any depth (tau_constant_line_types): one per outermost
-	// inference, which types @p n again while a constant read in a pass
-	// named a stream the line gave a type only later in that pass. A
-	// stream named by a constant without a type in a pass is given a type
-	// in a later one or never, so the passes end; the bound is a guard.
+	// name, at any depth (tau_constant_line_types): kept by the outermost
+	// inference of a formula that holds a constant still to be read. It
+	// types @p n again while a constant read in a pass, or the formula
+	// itself, named a stream the line gave a type only later, or another
+	// type than the line's. The line's types only grow (two types for one
+	// stream end the passes), so the passes end; the bound is a guard.
 	std::optional<tau_constant_line_types> line;
 	struct line_scope {
 		tau_constant_line_types* saved = tau_constant_line;
 		~line_scope() { tau_constant_line = saved; }
 	} line_restore;
-	if (outermost) line.emplace(), tau_constant_line = &*line;
+	// the streams the formula annotates
+	std::set<std::string> written;
+	if (outermost) {
+		if (holds_unread_tau_constant<node>(n)) {
+			line.emplace();
+			if (global_scope) for (const auto& [k, type] : *global_scope)
+				if (type && !is_untyped<node>(type) && is_io_var<node>(k))
+					line->session.try_emplace(get_var_name<node>(k), type);
+			for (tref v : tau::get(n).select_all([](tref x) {
+				const auto& t = tau::get(x);
+				return t.is(tau::variable) && t.has_child()
+					&& t.child_is(tau::io_var)
+					&& has_ba_type<node>(x); }))
+					written.insert(get_var_name<node>(v));
+		}
+		tau_constant_line = line ? &*line : nullptr;
+	}
 	size_t line_passes = 0;
+	// the scope the formula is typed in when the line types some of its
+	// streams: the session's, with the line's types of those streams in
+	// place of the session's (the line's type wins), and their names
+	subtree_map<node, size_t> line_scope_map;
+	std::set<std::string> offered;
+	bool use_line_scope = false;
 
 	// A pass that found or refined a firm type that some use did not have
 	// runs again, with the firm types, which reads the tau constants of @p n
@@ -2796,27 +2825,76 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (line) line->next_pass();
 		if (!record_uconst_types<node>(uc, n, n, annotated, options))
 			return failed;
-		auto result = infer_ba_types_pass<node>(n, global_scope,
+		tau_defaulted_streams_scope defaulted;
+		auto result = infer_ba_types_pass<node>(n,
+			use_line_scope ? &line_scope_map : global_scope,
 			definition_heads, options);
 		if (!result.first) return result;
 		if (!record_uconst_types<node>(uc, n, result.first, annotated,
 				options))
 			return failed;
-		// (a pass that read no constant naming a stream has nothing to
-		// type again or to compare)
-		if (line && (!line->types.empty() || !line->read_without.empty()))
-		{
-			for (const auto& [name, type] :
-				formula_stream_types<node>(result.first))
-					line->give(name, type);
+		if (line) {
+			// the formula's streams, by name, with their nodes
+			std::map<std::string, size_t> formula;
+			std::map<std::string, trefs> nodes;
+			std::set<std::string> twice;
+			for (tref v : tau::get(result.first).select_all([](tref x) {
+				const auto& t = tau::get(x);
+				return t.is(tau::variable) && t.has_child()
+					&& t.child_is(tau::io_var); }))
+			{
+				const size_t ty = tau::get(v).get_ba_type();
+				if (!ty || is_untyped<node>(ty) || type_needs_param<node>(ty))
+					continue;
+				const std::string& name = get_var_name<node>(v);
+				nodes[name].push_back(v);
+				auto [it, fresh] = formula.emplace(name, ty);
+				if (!fresh && it->second != ty) twice.insert(name);
+			}
+			// (a name typed twice: the commands of a line typed apart)
+			for (const auto& name : twice) formula.erase(name);
+			// what the formula's text gives the line: its annotations,
+			// and the types its inference gives a stream other than by
+			// default or as the session has it
+			for (const auto& [name, ty] : formula) {
+				if (defaulted.names.contains(name)) continue;
+				auto in = line->session.find(name);
+				if (written.contains(name) || in == line->session.end()
+					|| in->second != ty || offered.contains(name))
+						line->give(name, ty);
+			}
+			// a stream of the formula the line types otherwise, not yet
+			// offered its line type
+			bool retype = false;
+			for (const auto& [name, ty] : formula)
+				if (auto it = line->types.find(name);
+					it != line->types.end() && it->second != ty
+					&& !offered.contains(name)) retype = true;
 			const bool read_without = std::ranges::any_of(
 				line->read_without, [&](const std::string& name) {
 					return line->types.contains(name); });
-			if (!line->clash && read_without
-				&& ++line_passes <= line->types.size() + 1)
+			if (!line->clash && (read_without || retype)
+				&& ++line_passes <= line->types.size() + 2)
 			{
 				LOG_DEBUG << "Typing again with the line's types of the "
 					"streams its tau constants name: " << LOG_FM(n);
+				if (retype || use_line_scope) {
+					line_scope_map = global_scope ? *global_scope
+						: subtree_map<node, size_t>{};
+					offered.clear();
+					for (const auto& [name, vs] : nodes)
+						if (line->types.contains(name))
+							offered.insert(name);
+					std::erase_if(line_scope_map, [&](const auto& kv) {
+						return is_io_var<node>(kv.first)
+							&& offered.contains(
+								get_var_name<node>(kv.first)); });
+					for (const auto& name : offered)
+						for (tref v : nodes[name])
+							line_scope_map.insert_or_assign(
+								canonize<node>(v), line->types[name]);
+					use_line_scope = true;
+				}
 				std::erase_if(uc.types, [](const auto& kv) {
 					return kv.second.weak; });
 				continue;

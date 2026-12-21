@@ -172,6 +172,15 @@ foreach(_case
 		"Updated specification" FAIL_REGEX "another type than the run|Incompatible type information|Assertion|Aborted"
 		TIMEOUT 120 REQUIRES hostfs)
 endforeach()
+# UNVERIFIED (derived by hand 21 Dec 2026, not run). The formula's own o1,
+# written without a type, is the sbf stream the constant annotates: the
+# formula is typed again with the line's type, the run's o1 is sbf, and the
+# update is applied. Before, the formula's o1 was tau, and the update was
+# declined at each step.
+add_raw_repl_test(cli-spec_file_formula_stream_takes_the_constant_type
+	"printf 'always (o1[t] = 0 && u[t] = { always o1[t]:sbf = 1 }:tau).\\n' > cli_tau_formula_typed.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_formula_typed.tau; r=$?; rm -f cli_tau_formula_typed.tau; echo rc=$r"
+	"Updated specification" FAIL_REGEX "in the update|another type than the run|is given two|Assertion|Aborted"
+	TIMEOUT 120 REQUIRES hostfs)
 add_raw_repl_test(cli-spec_file_tau_constant_of_the_run_type_applied
 	"printf 'always (o1[t]:sbf = 0 && u[t] = { always o1[t]:sbf = 1 }:tau).\\n' > cli_tau_const_applied.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_const_applied.tau; r=$?; rm -f cli_tau_const_applied.tau; echo rc=$r"
 	"Updated specification" FAIL_REGEX "another type than the run|Incompatible type information|Assertion|Aborted"

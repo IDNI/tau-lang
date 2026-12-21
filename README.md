@@ -5348,14 +5348,17 @@ performed; the run goes on under its specification. Write `always o1[t] = 1` ins
 
 The streams of a constant of type tau are the same streams too, at any depth of nested constants and
 in the leaves of `-`, `&&&` and `|||`. A command or a specification types its streams once, together
-with those of all its constants: a stream named without a type takes the type that the formula, an
-annotation in any of its constants, or what a constant's own text gives the stream fixes, or else the
-type the session has for it, whatever the order in which the constants are read. In
+with those of all its constants: the type its own text fixes for a stream (an annotation in the formula
+or in any constant, or what the inference of the formula or of a constant's text gives it, `tau`
+included, but not a type given by default only) wins over the session's, and a stream with no such
+type takes the session's, whatever the order in which the constants are read. The commands before it
+on the same input line are its session, as if they were on lines of their own. In
 `run always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)`, also in a fresh session, after
 `o1 : sbf := out console`, or once a run of `o1[t]:sbf` is going, the `o1` of `{ always o1[t] = 1 }:tau`
-is that `sbf` stream, and the update it carries is applied; `{ always o1[t] = 0 }:tau =
-{ always o1[t]:bv[1] = 0 }:tau` is `T`. A stream given two types in one command, as in
-`always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)`, is a type error. So is a constant that
+is that `sbf` stream, and the update it carries is applied; in
+`always (o1[t] = 0 && u[t] = { always o1[t]:sbf = 1 }:tau)` the formula's `o1` is that `sbf` stream too;
+`{ always o1[t] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau` is `T`. A stream given two types in one
+command, as in `always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)`, is a type error. So is a constant that
 does not type with the types its streams have: after `o1[t]:bv[1]` and `o2[t]:sbf`, the value
 `{ always o1[t] = o2[t] }:tau` is refused, and as an input it is refused and asked for again. A value
 read on its own, as an input, that annotates a stream of the run with another type is refused with
