@@ -161,7 +161,28 @@ int run_tau_spec(string spec_file) {
 			return error("Cannot open file " + spec_file);
 	}
 	if (src.empty()) return finish(0);
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_FUNCTIONAL_BV)
+	auto gi = [&]() {
+		if (idni::options().get<bool>("functional-steps") && functional_bv_detail::fixed_width()) {
+			tau_spec<node_t> spec;
+			if (spec.parse(src)) {
+				spec.keep_as_written();
+				auto rr = spec.get_nso_rr();
+				if (rr.has_value() && rr.value().main && rr.value().rec_relations.empty()) {
+					if (auto plan = functional_bv_detail::prepare<node_t>(rr.value().main->get())) {
+						auto compiled = functional_bv_detail::make_run<node_t>(
+							rr.value().main->get(), std::move(plan));
+						compiled.append(std::move(rr.report()));
+						return compiled;
+					}
+				}
+			}
+		}
+		return tau_api::get_interpreter(src);
+	}();
+#else
 	auto gi = tau_api::get_interpreter(src);
+#endif
 	if (!gi.has_value()) {
 		gi.print(std::cerr);
 		rep.append(std::move(gi).report());

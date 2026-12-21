@@ -556,6 +556,15 @@ if(TAU_BUILD_EXECUTABLE)
 	target_sources(${TAU_EXECUTABLE_NAME} PRIVATE ${CLI_SOURCES})
 	target_setup(${TAU_EXECUTABLE_NAME})
 	target_link_libraries(${TAU_EXECUTABLE_NAME} ${TAU_STATIC_LIB_NAME} ${TAU_BA_LINK_LIBS})
+	# Keep the standard CLI independent of the optional integer evaluator.
+	option(TAU_FUNCTIONAL_STEPS "Build the opt-in bitvector step compiler" OFF)
+	if(TAU_FUNCTIONAL_STEPS AND bv IN_LIST TAU_PACK_BA_IDS AND NOT CMAKE_CROSSCOMPILING)
+		find_path(TAU_GMPXX_INCLUDE gmpxx.h REQUIRED)
+		find_library(TAU_GMP_LIBRARY NAMES gmp REQUIRED)
+		target_compile_definitions(${TAU_EXECUTABLE_NAME} PRIVATE TAU_FUNCTIONAL_BV)
+		target_include_directories(${TAU_EXECUTABLE_NAME} PRIVATE ${TAU_GMPXX_INCLUDE})
+		target_link_libraries(${TAU_EXECUTABLE_NAME} ${TAU_GMP_LIBRARY})
+	endif()
 	target_include_directories(${TAU_EXECUTABLE_NAME} PUBLIC
 		$<BUILD_INTERFACE:${TAU}/src>
 		$<BUILD_INTERFACE:${TAU}/parser>

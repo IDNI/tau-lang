@@ -71,6 +71,10 @@ inline const option_set tau_cli_option_set{
 		{ "benchmarks", "run", true,
 			"print benchmarks (enabled by default)", {}, false },
 		{ "quit", "cli", false, "quit when no input", {}, false },
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_FUNCTIONAL_BV)
+		{ "functional-steps", "run", false,
+			"compile deterministic current-step bitvector equations before solving" },
+#endif
 		{ "charvar", "run", true, "charvar (enabled by default)", {},
 			false },
 		{ "indenting", "ui", false, "indenting of formulas", {}, false },
@@ -140,6 +144,9 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "version", { "", 'v' } }, { "license", { "", 'l' } },
 	{ "severity", { "", 'S' } }, { "benchmarks", { "", 'b' } },
 	{ "quit", { "", 'q' } },
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_FUNCTIONAL_BV)
+	{ "functional-steps", { "" } },
+#endif
 	{ "charvar", { "", 'V' } }, { "indenting", { "", 'I' } },
 	{ "highlighting", { "", 'H' } }, { "evaluate", { "", 'e' } },
 	{ "legacy-repl", { "", 'X' } }, { "status", { "", 's' } },

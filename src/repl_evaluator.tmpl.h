@@ -1,6 +1,9 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include "repl_evaluator.h"
+#ifdef TAU_FUNCTIONAL_BV
+#include "functional_bv_syntax.h"
+#endif
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "repl_evaluator"
@@ -342,6 +345,12 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
 	TAU_LOG_TRACE << "get_applied/arg: " << TAU_LOG_FM(arg);
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_FUNCTIONAL_BV)
+	// No references, offsets or untyped names were admitted. The formula
+	// is already bound to every stream of this session.
+	if (as_written && functional_spec && functional_spec->get() == arg)
+		return tau::get(arg)[0][0].get();
+#endif
 	tau_spec<node> spec;
 	if (as_written) spec.keep_as_written();
 	add_session_defs(spec, arg, false);
@@ -799,6 +808,18 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 		report setup_rep;
 		result<interpreter<node>> gi;
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_FUNCTIONAL_BV)
+		if constexpr (std::is_same_v<node, tau_pack::node_t>) {
+			if (idni::options().get<bool>("functional-steps")) {
+				auto s = setup_rep.open("prepare");
+				auto plan = functional_spec && tau::get(functional_spec->get())[0][0].get() == value
+					? std::move(functional_plan) : functional_bv_detail::prepare<node>(value);
+				if (plan) gi = functional_bv_detail::make_run<node>(value, std::move(plan));
+				TAU_LOG_INFO << "functional step provider: " << gi.has_value();
+			}
+		}
+		if (!gi.has_value() && !gi.has_error())
+#endif
 		{
 			auto s = setup_rep.open("setup");
 			gi = tau_api::get_interpreter(spec);
@@ -2211,6 +2232,49 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		if (!pending) reprompt();
 		return idni::diagnostics::result<int>(0);
 	}
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_FUNCTIONAL_BV)
+	// Pending replies have already been consumed. Only the syntax of a
+	// single typed command is abbreviated. Dispatch it as usual.
+	if constexpr (std::is_same_v<node, tau_pack::node_t>) {
+		if (!opt.charvar && functional_bv_detail::fixed_width()
+			&& rr_defs.empty() && type_defs.empty() && !running
+#if __has_include("global_limits.h")
+			&& !time_limit_param && !memory_limit_param && incomplete_.empty()
+#endif
+			&& idni::options().get<bool>("functional-steps")) {
+			functional_bv_detail::command_reader<node> reader{src, 0, 0,
+				4 * functional_bv_detail::node_limit, 0, {}};
+			if (auto line = reader.read(); line && reader.bind(line)) {
+				auto pin = tau::geth(line);
+				auto command = tau::get(line).first();
+				auto& cmd = tau::get(command)[0];
+				if (cmd.is(tau::run_cmd)) {
+					auto spec = cmd[1].get();
+					functional_plan = functional_bv_detail::prepare<node>(tau::get(spec)[0][0].get());
+					if (functional_plan) functional_spec = tau::geth(spec);
+				}
+				if (!cmd.is(tau::run_cmd) || functional_plan) {
+					TAU_LOG_INFO << "functional command syntax";
+					error = false;
+#if __has_include("global_limits.h")
+					expanded_history_refs_.clear();
+					cmd_as_written_ = command;
+#endif
+					int quit = eval_cmd(tt(command));
+					functional_spec.reset();
+					functional_plan.reset();
+#if __has_include("global_limits.h")
+					cmd_as_written_ = nullptr;
+#endif
+					out << "\n", out.flush();
+					if (error && opt.error_quits) quit = 1;
+					if (quit == 0) reprompt();
+					return idni::diagnostics::result<int>(quit);
+				}
+			}
+		}
+	}
+#endif
 	error = false;
 	// A history reference inside a formula is replaced by the formula it
 	// holds before its command is read (expand_formula_history_refs). A
