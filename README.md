@@ -5549,17 +5549,30 @@ look back no step: they hold from the step the revision takes effect at, whether
 specification, an earlier update or `update` wrote them, as the operator keeps the running
 specification wherever it holds with the update. So are the conjuncts of the `always` statements of
 `update` that read only their own step, in every alternative of the part that reads their streams.
+The revision aligns the `always` bodies of a rebuilt part to its deepest lookback, the update's
+included: beside an update that looks back two steps, a running `o1[t] = i3[t]` is
+`o1[t-2] = i3[t-2]`, a conjunct that reads one step only, which counts as one that reads its own
+step, at that step.
 Beside a running `[t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]`, an update
 `always o1[t]:bv[2] != { 3 }:bv[2]` written at step `s` asks `o1[s+1] != 3`, and so does a running
 `o1[t]:bv[2] != { 3 }:bv[2]` beside an update `always o1[t]:bv[2] != 0`, which asks
 `o1[s+1] != 0` too, while `o1[s+1] != o1[s]`, which looks back one step, waits for the end of the
 lookback. An alternative that holds only for some inputs, which a step plays by its `always` body,
-is decided at each warm-up step on the inputs read up to that step: its body is asked at the step,
-by the rules above, and only the alternatives after it, which answer every input, at the end of the
-lookback. Asked there whole, it would read the inputs of the steps after the current one, which hold
-for every value: with `o1[t]:bv[2] = i3[t]:bv[2]` running and the update
-`always o1[t]:bv[2] != o1[t-2]:bv[2]` written at step `s`, the alternative `o1 = i3 && o1 !=
-o1[t-2]` plays `o1[s+1] = i3[s+1]` and `o1[s+2] = i3[s+2]`, where the update alone left `o1` free.
+asks each conjunct of that body that reads only steps before its own at the last step it reads, at
+every step: `o1[t-2] = i3[t-2]` is asked as `o1[t] = i3[t]`, where the step chooses `o1`, as the
+executable form of an alternative asks it; asked two steps later, it would only check values
+already played, and never tie `o1` to `i3`. Such an alternative is decided at each warm-up step on
+the inputs read up to that step: its conjuncts are asked at the step by the rules above, and at the
+end of the lookback only those that read no input after the step (the outputs after it stay free),
+with the alternatives after it, which answer every input. Asked there whole, it would read the
+inputs of the steps after the current one, which hold for every value: with
+`o1[t]:bv[2] = i3[t]:bv[2]` running and the update `always o1[t]:bv[2] != o1[t-2]:bv[2]` written
+at step `s`, the alternative `o1[t-2] = i3[t-2] && o1[t] != o1[t-2]` plays `o1[s+1] = i3[s+1]` and
+`o1[s+2] = i3[s+2]`, where the update alone left `o1` free, and from step `s+3` on
+`o1[t] = i3[t]` wherever `i3[t] != o1[t-2]`. So does one that reads its own step only beside a part
+that looks back: with `o1[t]:bv[2] = i3[t]:bv[2]` running beside
+`[t > 0] -> o2[t]:bv[1] != o2[t-1]:bv[1]`, the update `always o1[t]:bv[2] != 0` written at step
+`s` plays `o1[s+1] = i3[s+1]` when `i3[s+1] != 0`.
 
 A part the revision keeps as it ran is not restarted: its clauses hold at every step, the first
 steps after the revision included, each reading the values the run played under it (the revision

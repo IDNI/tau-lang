@@ -6411,18 +6411,116 @@ tref interpreter<node>::far_surrogate_(const far_entry& f, int_t t) const {
 	return rename_flag_streams<node>(z, f.renames);
 }
 
+// The lookback of @p f when it reads every stream at a step before its own,
+// `x[t-k]` with k > 0, with no fixed position, weak read or time
+// constraint: with @p least the least k of its reads, else the k all of
+// them read at (0 when they read different steps). 0 for any other @p f.
+template <NodeType node>
+static int_t past_lookback(tref f, bool least) {
+	using tau = tree<node>;
+	const auto& t = tau::get(f);
+	if (t.find_top(is<node, tau::constraint>)) return 0;
+	int_t k = 0;
+	for (tref v : t.select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v) || !is_io_shift<node>(v)
+			|| is_weak_read<node>(v)) return 0;
+		const int_t s = get_io_shift<node>(v);
+		if (s <= 0) return 0;
+		if (k == 0) k = s;
+		else if (s != k) {
+			if (!least) return 0;
+			k = std::min(k, s);
+		}
+	}
+	return k;
+}
+
+// @p f read @p k steps later: each read `x[t-j]` of it becomes `x[t-(j-k)]`.
+// Every read of @p f looks back k steps at least (past_lookback).
+template <NodeType node>
+static tref read_later(tref f, int_t k) {
+	using tau = tree<node>;
+	if (k <= 0) return f;
+	subtree_map<node, tref> changes;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+		const size_t s = static_cast<size_t>(get_io_shift<node>(v) - k);
+		const size_t type = tau::get(v).get_ba_type();
+		tref name = get_var_name_node<node>(v);
+		changes[v] = tau::trim(tau::get(v).is_input_variable()
+			? (s == 0 ? build_in_var_at_t<node>(name, type)
+				: build_in_var_at_t_minus<node>(name, s, type))
+			: (s == 0 ? build_out_var_at_t<node>(name, type)
+				: build_out_var_at_t_minus<node>(name, s, type)));
+	}
+	return rewriter::replace<node>(f, changes);
+}
+
+// The always body @p body of an alternative a step plays by it
+// (compute_part_continuations), each of its conjuncts (those conjoined at
+// its top; a disjunction is one) that reads only steps before its own read
+// at the last step it reads: asked at that step, it chooses the outputs
+// it reads there. The revision aligns the bodies of a part to the deepest
+// lookback (pointwise_revision): beside an update that looks back two
+// steps, a running `o1[t] = i3[t]` is `o1[t-2] = i3[t-2]`. The executable
+// form of an alternative asks such a clause at the step it reads, as the
+// step after it depends on it; played by its body, which has no such form,
+// it would ask it only two steps after the values it reads were played,
+// and never tie o1 to i3. Kept as it is when no conjunct changes.
+template <NodeType node>
+static tref at_last_steps_read(tref body) {
+	using tau = tree<node>;
+	const auto& t = tau::get(body);
+	if (t.child_is(tau::wff_and)) {
+		tref a = at_last_steps_read<node>(t[0].first());
+		tref b = at_last_steps_read<node>(t[0].second());
+		if (a == t[0].first() && b == t[0].second()) return body;
+		return tau::build_wff_and(a, b);
+	}
+	return read_later<node>(body, past_lookback<node>(body, true));
+}
+
+// The conjuncts conjoined at the top of @p f, a grounded formula, that
+// read no input after step @p t; T when there is none.
+template <NodeType node>
+static tref no_input_after(tref f, int_t t) {
+	using tau = tree<node>;
+	auto reads = [&](tref c) {
+		return std::ranges::any_of(tau::get(c).select_top(
+			is_child<node, tau::io_var>), [&](tref v) {
+				return tau::get(v).is_input_variable()
+					&& is_io_initial<node>(v)
+					&& get_io_time_point<node>(v) > t;
+			});
+	};
+	trefs kept;
+	std::function<void(tref)> walk = [&](tref n) {
+		const auto& x = tau::get(n);
+		if (x.child_is(tau::wff_and)) {
+			walk(x[0].first());
+			walk(x[0].second());
+		} else if (!reads(n)) kept.push_back(n);
+	};
+	walk(f);
+	if (kept.empty()) return tau::_T();
+	return kept.size() == 1 ? kept.front() : tau::build_wff_and(kept);
+}
+
 // The conjuncts of the always statements of the alternative @p alt (the
-// statements conjoined at its top) that read their own step only
-// (pwr_reads_its_step_only), name a stream and no uninterpreted constant:
-// the clauses of the alternative that look back no step. Of a body that is
-// a disjunction, those of every disjunct; a disjunction that reads its own
-// step only is one such conjunct.
+// statements conjoined at its top) that read one step only, name a stream
+// and no uninterpreted constant: the clauses of the alternative that look
+// back no step, each one read at its own step. One that reads a single
+// step before its own (past_lookback) is such a clause the revision
+// aligned to a deeper lookback (pointwise_revision: `o1[t-2] = i3[t-2]`
+// for `o1[t] = i3[t]`), and is read at that step (`o1[t] = i3[t]`). Of a
+// body that is a disjunction, those of every disjunct; a disjunction that
+// reads one step only is one such conjunct.
 template <NodeType node>
 static trefs own_step_conjuncts(tref alt) {
 	using tau = tree<node>;
 	auto own = [](tref f) {
 		const auto& t = tau::get(f);
-		return pwr_reads_its_step_only<node>(f)
+		return (pwr_reads_its_step_only<node>(f)
+				|| past_lookback<node>(f, false) > 0)
 			&& t.find_top(is_child<node, tau::io_var>) != nullptr
 			&& t.find_top(is_uconst<node>) == nullptr;
 	};
@@ -6455,8 +6553,12 @@ static trefs own_step_conjuncts(tref alt) {
 			walk(t[0].first());
 			walk(t[0].second());
 		} else if (t.child_is(tau::wff_always))
-			for (tref c : of_body(t[0].first()))
+			for (tref c : of_body(t[0].first())) {
+				// the disjuncts share it as aligned: read
+				// at its own step after the intersection
+				c = read_later<node>(c, past_lookback<node>(c, false));
 				if (!has(out, c)) out.push_back(c);
+			}
 	};
 	walk(alt);
 	return out;
@@ -6517,6 +6619,38 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 		// function grounds it, so the memo of the step ut is kept.
 		const bool revision_warm_up = !far && revision_start_ >= 0
 			&& t >= revision_start_ && ut > t;
+		// An alternative played by its always body holds for some
+		// inputs only (compute_part_continuations). Asked whole at ut,
+		// it reads the inputs of steps after t, which hold for every
+		// value there, so it never played in the warm-up, and a weaker
+		// alternative played where the revision keeps it for the inputs
+		// read. A step plays it on the inputs up to its own: at ut only
+		// the conjuncts of its body that read no input after t are
+		// asked (the outputs after t stay existential, so a value of
+		// step t from which the body has no solution at ut whatever the
+		// inputs is not played), with the continuations after it, which
+		// answer every input; the conjuncts that read its own step are
+		// asked at t, as below for any alternative.
+		if (revision_warm_up && !own_step && !far_of_(part))
+			if (auto bp = body_played_.find(basis);
+				bp != body_played_.end())
+			{
+				tref body = bp->second ? tau::get(basis)[0].first()
+					: basis;
+				TAU_TRY(tref body_ut, update_to_time_point(body, ut));
+				tref asked = no_input_after<node>(body_ut, t);
+				if (bp->second) {
+					TAU_TRY(tref after_ut, update_to_time_point(
+						bp->second, ut));
+					asked = tau::build_wff_and(asked, after_ut);
+				}
+				LOG_DEBUG << "Warm-up step " << t << " of the revision "
+					"that took effect at step " << revision_start_
+					<< ": of an alternative played by its always body, "
+					"what reads no input after step " << t << " is "
+					"asked at step " << ut << ": " << LOG_FM(asked);
+				step_ubt_ctn = asked;
+			}
 		if (revision_warm_up && !own_step
 			&& reads_its_step_only<node>(basis, t))
 		{
@@ -6528,33 +6662,6 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 				"at step " << t << " as well: " << LOG_FM(at_t);
 			step_ubt_ctn = tau::build_wff_and(step_ubt_ctn, at_t);
 		} else if (revision_warm_up && !own_step && !far_of_(part)) {
-			// An alternative played by its always body holds for some
-			// inputs only (compute_part_continuations). Asked at ut, it
-			// reads the inputs of steps after t, which hold for every
-			// value there, so it never played in the warm-up, and a
-			// weaker alternative played where the revision keeps it for
-			// the inputs read. A step plays it on the inputs up to its
-			// own: its body is asked at t, as below for any alternative
-			// (its clauses that read their own step, and in a kept part
-			// those that read the values played), and only the
-			// continuations after it, which answer every input, are
-			// asked at ut.
-			if (auto bp = body_played_.find(basis);
-				bp != body_played_.end())
-			{
-				tref after = tau::_T();
-				if (bp->second) {
-					TAU_TRY(tref at_ut, update_to_time_point(bp->second,
-						ut));
-					after = at_ut;
-				}
-				LOG_DEBUG << "Warm-up step " << t << " of the revision "
-					"that took effect at step " << revision_start_
-					<< ": an alternative played by its always body is "
-					"asked at step " << t << ", the continuations after "
-					"it at step " << ut << ": " << LOG_FM(after);
-				step_ubt_ctn = after;
-			}
 			// One that reads back is not asked at step t, but the
 			// state its executable form carries from step to step goes
 			// on there: the flag of a time constraint takes its value
@@ -6606,6 +6713,8 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 				// step where it holds with the update). So the
 				// conjuncts of the alternative's always statements that
 				// read their own step only are asked at step t as well,
+				// those the alignment to a deeper lookback shifted back
+				// included (own_step_conjuncts reads them at their step),
 				// and so are those of the update (revision_step_clauses_),
 				// each one whose streams the alternative reads: an
 				// alternative aligned to a deeper lookback reads them
@@ -7619,6 +7728,16 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			&& !has_negative_position(alt)) return aw;
 		return nullptr;
 	};
+	// The step formula of an alternative played by its always statement
+	// @p aw: @p alt with @p aw replaced by its body, each clause of which
+	// that reads only steps before its own is read at the last step it
+	// reads (at_last_steps_read): with no executable form to ask it where
+	// it chooses its outputs, it would ask them only after they were
+	// played.
+	auto played_body = [](tref alt, tref aw) {
+		return rewriter::replace<node>(alt, aw,
+			at_last_steps_read<node>(tau::trim2(aw)));
+	};
 	// The sometimes statements conjoined at the top of @p alt.
 	auto goals_of = [](tref alt) {
 		trefs found;
@@ -7664,7 +7783,8 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			} else if (t.child_is(tau::wff_always)) {
 				if (aw || nests(t[0].first())) only = false;
 				aw = n;
-				step.push_back(t[0].first());
+				step.push_back(at_last_steps_read<node>(
+					t[0].first()));
 			} else if (t.child_is(tau::wff_sometimes)) {
 				if (nests(t[0].first())) only = false;
 				goals = true;
@@ -7717,8 +7837,8 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 					LOG_DEBUG << "Middle alternative undecided by the "
 						"transform, its always body is its step formula: "
 						<< LOG_FM(alt->get());
-					entries.push_back({ alt, rewriter::replace<node>(
-						alt->get(), aw, tau::trim2(aw)), true,
+					entries.push_back({ alt, played_body(
+						alt->get(), aw), true,
 						std::move(ctn_r).report() });
 					continue;
 				}
@@ -7750,8 +7870,8 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			if (tref aw = body_playable(alt->get()); aw) {
 				LOG_DEBUG << "Alternative kept as a preference, its always "
 					"body is its step formula: " << LOG_FM(alt->get());
-				entries.push_back({ alt, rewriter::replace<node>(
-					alt->get(), aw, tau::trim2(aw)), true, {} });
+				entries.push_back({ alt, played_body(
+					alt->get(), aw), true, {} });
 				conditional.emplace_back(alt->get(),
 					std::move(ctn_r).report());
 				continue;
@@ -7789,8 +7909,8 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 					"always body is its step formula: "
 					<< LOG_FM(alt->get());
 				r.merge(std::move(ctn_r));
-				entries.push_back({ alt, rewriter::replace<node>(
-					alt->get(), aw, tau::trim2(aw)), true, {} });
+				entries.push_back({ alt, played_body(
+					alt->get(), aw), true, {} });
 				continue;
 			}
 		r.merge(std::move(ctn_r));
@@ -12707,7 +12827,10 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			// aligned bodies. The update body keeps its own frame:
 			// shifted back, `o2[t] = 1` would become `o2[t-1] = 1`,
 			// which a run asks only at the step after it played
-			// o2[t], so the step itself leaves o2[t] free.
+			// o2[t], so the step itself leaves o2[t] free. An
+			// alternative a step plays by its always body reads each
+			// clause shifted here at the last step it reads
+			// (at_last_steps_read), for the same reason.
 			tref u_body = upd_always
 				? tau::trim2(upd_always) : nullptr;
 			// each alternative's always body in its own frame, before

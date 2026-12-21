@@ -103,22 +103,48 @@ add_multiline_repl_test(revision_pointwise-kept_part_reads_no_step_before_its_st
 
 # UNVERIFIED (hand derivation, not run; 21 Dec 2026). In the warm-up of a
 # revision an alternative that holds for some inputs only is decided on the
-# inputs read up to the step. The run prefers o1 = 0 (output-prefer).
+# inputs read up to the step, and a step plays it by its body with each
+# clause read at the last step it reads. The run prefers o1 = 0
+# (output-prefer).
 #   phi = o1 = i3 (bv[2]), i3 = 1, 1, 2, 3, 1. Step 1: psi = o1[t] !=
-#   o1[t-2], in effect from step 2. The part plays phi && psi where that
-#   has a solution (i3 != o1[t-2]), else psi; it is asked whole from step
-#   4, its clause that looks back two steps waits until then, and phi's
-#   o1 = i3 holds from step 2: chi keeps phi there (phi && psi has a
-#   solution at every step for the inputs read). o1[2] = 2, o1[3] = 3,
-#   and at step 4 o1[4] = i3[4] = 1 != o1[2].
-# Before, the warm-up asked phi && psi at step 4 for every i3[4], which
-# i3[4] = o1[2] breaks: it never played there, and psi, which leaves o1
-# free, played o1[2] = o1[3] = 0.
+#   o1[t-2], in effect from step 2. The revision aligns phi to psi's
+#   lookback: the part plays always (o1[t-2] = i3[t-2] && o1[t] !=
+#   o1[t-2]) where that has a solution (i3 != o1[t-2]), else psi; it is
+#   asked whole from step 4 (lookback 2). Played by its body, the clause
+#   o1[t-2] = i3[t-2] is asked as o1[t] = i3[t] at every step; in the
+#   warm-up (steps 2, 3) it reads its own step and holds there, while at
+#   step 4 only o1[4] != o1[2], which reads no input after the step, is
+#   asked. o1[2] = 2, o1[3] = 3, and at step 4 o1[4] = i3[4] = 1 !=
+#   o1[2].
+# Before, the warm-up asked the shifted body at step 4, which at step 3
+# reads only o1[2]: o1[3] = 0, and after the warm-up the body asked
+# o1[t-2] = i3[t-2] of values played, never o1[t] = i3[t]: o1[4] = 0.
+# Then the warm-up asked only psi at step 4: o1[2] = o1[3] = 0.
 add_multiline_repl_test(revision_pointwise-conditional_alternative_plays_in_the_warm_up
 	"o1\\[2\\] *:= (\\{ )?2( \\})?\n.*o1\\[3\\] *:= (\\{ )?3( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n"
 	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])\\nF\\n1\\nalways o1[t]:bv[2] != o1[t-2]:bv[2]\\n1\\nF\\n2\\nF\\n3\\nF\\n1\\nq\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=0"
 	FAIL_REGEX "o1\\[[23]\\] *:= (\\{ )?0|Error|Assertion|Aborted"
+	REQUIRES bv)
+
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). An alternative that
+# holds for some inputs only and reads its own step only is decided on the
+# inputs read in a warm-up as well, when another part looks back. The run
+# prefers o1 = 1 (output-prefer).
+#   phi = o1 = i3 (bv[2]), i3 = 1, 1, 2, 3, 0; beside it the part of o2
+#   looks back one step. Step 1: psi = o1 != 0, in effect from step 2,
+#   which is a warm-up step (lookback 1). The part plays phi && psi where
+#   that has a solution (i3 != 0), else psi. At step 2 phi && psi is asked
+#   at step 2, and at step 3 only o1[3] != 0, which reads no input after
+#   step 2: o1[2] = i3[2] = 2. o1[3] = 3, and at step 4 (i3 = 0) psi plays:
+#   o1[4] = 1.
+# Before, the warm-up asked phi && psi at step 3 for every i3[3], which
+# i3[3] = 0 breaks: psi played o1[2] = 1.
+add_multiline_repl_test(revision_pointwise-conditional_own_step_alternative_plays_in_the_warm_up
+	"o1\\[2\\] *:= (\\{ )?2( \\})?\n.*o1\\[3\\] *:= (\\{ )?3( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2]) && G([t > 0] -> o2[t]:bv[1] != o2[t-1]:bv[1])\\nF\\n1\\nalways o1[t]:bv[2] != 0\\n1\\nF\\n2\\nF\\n3\\nF\\n0\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=1"
+	FAIL_REGEX "o1\\[2\\] *:= (\\{ )?[013]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
 # UNVERIFIED (hand derivation, not run; 21 Dec 2026). An update holds from
