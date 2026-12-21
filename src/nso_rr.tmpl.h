@@ -369,27 +369,21 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
  * @internal
  * @brief Applies @p rules round by round until a state repeats.
  *
- *  `max_def_passes` counts the rounds that may change @p fm. One more round
- *  runs, since only a round that changes nothing shows the last one settled.
+ *  An expansion that keeps growing never repeats a state: it runs until a
+ *  limit of the command is reached (global_limits.h).
  * @tparam node Tree node type.
  * @param rules The rules of the expansion.
  * @param fm Formula to expand.
- * @return The formula reached, or an error at `max_rewrite_rounds` or
- * `max_def_passes`.
+ * @return The formula reached.
+ * @throws limit_reached when a limit of the command is reached first.
  * @endinternal
  */
 template <NodeType node>
 result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	result<tref> r;
 	std::unordered_set<tref> visited;
-	for (size_t round = 0; ; ++round) {
-		if (max_rewrite_rounds && round == max_rewrite_rounds)
-			return r.with_error(code::runtime_error,
-				rewrite_rounds_message());
-		if (max_def_passes && round > max_def_passes)
-			return r.with_error(code::solver_error, def_passes_message,
-				{{label::limit, max_def_passes},
-				 {label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	for (;;) {
+		check_limits();
 		fm = nso_rr_apply<node>(rules, fm);
 		if (!visited.insert(fm).second) return r.with_value(fm);
 	}

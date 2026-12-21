@@ -255,28 +255,24 @@ struct api {
 	 */
 	static void set_max_flag_search_steps(size_t n);
 	/**
-	 * @brief Cap definition-expansion passes in
-	 * `expand_defs_until_settled`; 0 = unlimited (default). Reaching the
-	 * cap is an error.
+	 * @brief Sets the option `max-def-passes`, which has no effect: the
+	 * time and memory limits (`set_time_limit`, `set_memory_limit`) bound
+	 * the expansion of definitions.
 	 */
 	static void set_max_def_passes(size_t n);
 	/**
-	 * @brief Cap recurrence-relation enumeration steps in
-	 * `calculate_fixed_point`; 0 = unlimited (default). A bounded give-up
-	 * is a bound on the search, not a proof that no fixed point exists.
+	 * @brief Sets the option `max-enum-steps`, which has no effect: the
+	 * time and memory limits bound the enumeration of a recurrence
+	 * relation.
 	 */
 	static void set_max_enum_steps(size_t n);
 	/**
-	 * @brief Cap the untyped saturation probe `calculate_fixed_point` runs
-	 * over a residual recurrence reference; 0 = unlimited. Defaults to
-	 * 10000, since a diverging probe never stabilizes; a finite
-	 * `max_enum_steps` tightens it further.
+	 * @brief Sets the option `max-probe-steps`, which has no effect.
 	 */
 	static void set_max_probe_steps(size_t n);
 	/**
-	 * @brief Cap the rewrite-to-fixpoint rounds of `repeat_all` and of
-	 * each step of `repeat_each`; 0 = unlimited (default). Oscillation is detected regardless; this bounds only
-	 * ever-growing rewrites.
+	 * @brief Sets the option `max-rewrite-rounds`, which has no effect:
+	 * the time and memory limits bound rewriting to a fixpoint.
 	 */
 	static void set_max_rewrite_rounds(size_t n);
 	/**
@@ -306,6 +302,25 @@ struct api {
 	 * this does and does not bound.
 	 */
 	static void set_tref_budget(size_t n);
+	/**
+	 * @brief The time limit of a command, in seconds; 0 sets none, the
+	 * default (`time_limit_param`, global_limits.h). A command is an api
+	 * call made outside any other, a REPL command, the setup of a run or
+	 * one of its steps; the Spot tools and solver processes it starts get
+	 * what is left of it. A command that reaches it fails with the error
+	 * "time limit reached" and gives no verdict. Values above a year
+	 * clamp.
+	 */
+	static void set_time_limit(size_t seconds);
+	/**
+	 * @brief The memory limit of a command, in MB; 0 sets none, the
+	 * default (`memory_limit_param`, global_limits.h). It bounds what
+	 * the command adds to the memory of the process, and all of the
+	 * processes it runs; a command that reaches it fails with the error
+	 * "memory limit reached" and gives no verdict, as does one where an
+	 * allocation fails.
+	 */
+	static void set_memory_limit(size_t megabytes);
 	/**
 	 * @brief Percentage of the tref budget at which the store counts as
 	 * approaching its cap and the interpreter sweeps regardless of its
@@ -348,14 +363,6 @@ struct api {
 	 * solver keeps across the steps of a run; past it values come from the
 	 * general solver. Default 2000, 0 = unlimited. */
 	static void set_max_constant_size(size_t n);
-	/**
-	 * @brief Wall-clock cap in seconds on each external Spot call
-	 * (`ltlsynt`, `autfilt`, `ltlfilt`, `ltl2tgba`; `ltl_timeout_sec_param`); 0 disables
-	 * the watchdog,
-	 * a negative value restores the default 60. Values above one day
-	 * (86400) clamp.
-	 */
-	static void set_ltl_timeout_sec(long seconds);
 	/**
 	 * @brief Choose the omcat synthesis algorithm: `"A"`, `"B"`, `"D"` or
 	 * `"auto"` (`ltl_algorithm_param`); default `"auto"`, and the empty string
@@ -454,32 +461,6 @@ struct api {
 	 * UNKNOWN. Default 4096, 0 = unlimited.
 	 */
 	static void set_ltl_window_max_paths(size_t n);
-	/**
-	 * @brief Seconds the data game may spend on regions that keep their
-	 * quantifiers, all their questions together, each taking at most a
-	 * quarter of it (`ltl_closed_regions_timeout_param`); past either that
-	 * attempt is undecided. Default 20, and 0 skips the attempt.
-	 */
-	static void set_ltl_closed_regions_timeout(size_t seconds);
-	/**
-	 * @brief Cap on the live nodes of the BDD a data game over codes
-	 * builds (`ltl_data_game_max_nodes_param`); a full table makes the
-	 * game undecided. Default 2^23, 0 = unlimited.
-	 */
-	static void set_ltl_data_game_max_nodes(size_t n);
-	/**
-	 * @brief Cap on the operation memo entries of the BDD a data game over
-	 * codes builds (`ltl_data_game_max_memo_param`); the memo is emptied
-	 * when it reaches the cap. Default 2^25, 0 = unlimited.
-	 */
-	static void set_ltl_data_game_max_memo(size_t n);
-	/**
-	 * @brief Cap on the value combinations the data game tabulates for one
-	 * comparison its circuits do not encode
-	 * (`ltl_data_game_max_combinations_param`); past it the comparison has
-	 * no code. Default 4096, 0 = unlimited.
-	 */
-	static void set_ltl_data_game_max_combinations(size_t n);
 	/**
 	 * @brief Cap on the observation props whose impossible joint values the
 	 * synthesis skeleton assumes away (`ltl_max_observations_param`); at
@@ -591,17 +572,17 @@ struct api {
 	/// The effective eventual-flag search cap
 	/// (default 500, 0 = unlimited).
 	static size_t get_max_flag_search_steps();
-	/// The effective definition-expansion pass cap
-	/// (default and 0 = unlimited).
+	/// The value set by `set_max_def_passes`, which has no effect
+	/// (default 0).
 	static size_t get_max_def_passes();
-	/// The effective recurrence enumeration step cap
-	/// (default and 0 = unlimited).
+	/// The value set by `set_max_enum_steps`, which has no effect
+	/// (default 0).
 	static size_t get_max_enum_steps();
-	/// The effective untyped saturation probe cap
-	/// (default 10000, 0 = unlimited).
+	/// The value set by `set_max_probe_steps`, which has no effect
+	/// (default 10000).
 	static size_t get_max_probe_steps();
-	/// The effective `repeat_all` / `repeat_each` round cap
-	/// (default and 0 = unlimited).
+	/// The value set by `set_max_rewrite_rounds`, which has no effect
+	/// (default 0).
 	static size_t get_max_rewrite_rounds();
 	/// The effective bv custom simplification round cap
 	/// (default and 0 = unlimited).
@@ -615,6 +596,10 @@ struct api {
 	/// The effective live tree-node cap (default and 0 =
 	/// unlimited).
 	static size_t get_tref_budget();
+	/// The time limit of a command in seconds (default 0 = none).
+	static size_t get_time_limit();
+	/// The memory limit of a command in MB (default 0 = none).
+	static size_t get_memory_limit();
 	/// The effective soft mark of the tref budget, in percent
 	/// (default 75, always in 1..100).
 	static size_t get_tref_budget_soft_percent();
@@ -636,9 +621,6 @@ struct api {
 	/// The effective fresh-value region cap, in tree nodes
 	/// (default 2000, 0 = unlimited).
 	static size_t get_max_constant_size();
-	/// The effective ltlsynt watchdog in seconds
-	/// (default 60, 0 = off, at most 86400).
-	static long get_ltl_timeout_sec();
 	/// The effective omcat synthesis algorithm (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
@@ -675,18 +657,6 @@ struct api {
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_window_max_paths();
-	/// The effective data game's closed-regions budget in seconds
-	/// (default 20, 0 = no attempt).
-	static size_t get_ltl_closed_regions_timeout();
-	/// The effective data game's BDD node cap
-	/// (default 2^23, 0 = unlimited).
-	static size_t get_ltl_data_game_max_nodes();
-	/// The effective data game's BDD memo cap
-	/// (default 2^25, 0 = unlimited).
-	static size_t get_ltl_data_game_max_memo();
-	/// The effective data game's tabulated-combination cap
-	/// (default 4096, 0 = unlimited).
-	static size_t get_ltl_data_game_max_combinations();
 	/// The effective observation prop cap (default 8,
 	/// always in 1..30: 0 reads as 30).
 	static size_t get_ltl_max_observations();

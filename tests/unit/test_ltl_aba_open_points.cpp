@@ -382,7 +382,9 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D gates") {
 
 TEST_SUITE("LTL(ABA) open points: Spot processes") {
 
-	TEST_CASE("constant-output fast path honours the LTL timeout"
+	// The ltlfilt call gets what is left of the time limit of the command,
+	// and the command ends when it is reached.
+	TEST_CASE("constant-output fast path honours the time limit"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		tref fm = spec_main("F (o15[t]:qlt > {0}:qlt).");
@@ -390,14 +392,20 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		auto atoms = extract_data_atoms<node_t>(fm);
 		REQUIRE(!atoms.empty());
 		path_stubs stubs({{"ltlfilt", "#!/bin/sh\nexec sleep 5\n"}});
-		api<node_t>::set_ltl_timeout_sec(1);
+		api<node_t>::set_time_limit(1);
 		auto t0 = std::chrono::steady_clock::now();
-		(void) constant_output_realizable<node_t>(fm, atoms);
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			try { (void) constant_output_realizable<node_t>(fm, atoms); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
 		const double elapsed = seconds_since(t0);
-		api<node_t>::set_ltl_timeout_sec(-1);
+		api<node_t>::set_time_limit(0);
 		// three candidate outputs in one ltlfilt call: 5 s unbounded
 		INFO("elapsed " << elapsed << " s");
-		CHECK(elapsed < 10.0);
+		CHECK(reached == limit_kind::time);
+		CHECK(elapsed < 4.0);
 	}
 
 	TEST_CASE("tautology check takes a formula beyond the argument limit"

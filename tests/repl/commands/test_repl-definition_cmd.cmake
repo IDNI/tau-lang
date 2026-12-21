@@ -78,6 +78,20 @@ add_repl_test(definitions-whole_tuple_call_arg_type_mismatch
 	"origin(u,v) := (u:sbf = 0 && v = 0). type Point = {a: sbf, b: sbf}. n (p:Point = p) && origin(p)"
 	"disagrees with" NO_FAIL_REGEX)
 set_tests_properties("test_repl-definitions-whole_tuple_call_arg_type_mismatch" PROPERTIES TIMEOUT 60)
+# Definitions that call each other with arguments of the other's types can
+# never expand: the error names both definitions and both types, before any
+# expansion. (The check that told such a blocked call from an uninterpreted
+# one inside the fixed point search used to rewrite a -> b -> a ... until a
+# probe cap stopped it.)
+add_repl_test(definitions-call_arg_type_mismatch_names_both_definitions
+	"a[n](x:sbf) := b[n-1](x). b[n](x:tau) := a[n-1](x). n a(y:sbf)"
+	"the definition a\\[n\\]\\(x\\) := b\\[n-1\\]\\(x\\) calls b\\[n-1\\]\\(x\\) with an argument of type sbf where the definition b\\[n\\]\\(x\\) := a\\[n-1\\]\\(x\\) takes tau"
+	NO_FAIL_REGEX TIMEOUT 60)
+add_repl_test(definitions-call_arg_type_mismatch_plain_pair
+	"a(x:sbf) := b(x). b(x:tau) := a(x). n a(y:sbf)"
+	"the definition a\\(x\\) := b\\(x\\) calls b\\(x\\) with an argument of type sbf where the definition b\\(x\\) := a\\(x\\) takes tau"
+	NO_FAIL_REGEX TIMEOUT 60)
+
 # A typed constant passed as an argument carries its type on the argument
 # expression, not on the untyped ref_arg around it.
 add_repl_test(definitions-call_constant_arg_type_matches_sbf

@@ -46,33 +46,18 @@ template <NodeType node, typename step_t>
 repeat_each<node, step_t>::repeat_each(step_t s)
 					: s(steps<node, step_t>(s)) {}
 
-// The error both repeat_each and repeat_all report on reaching the cap.
-inline std::string rewrite_rounds_message() {
-	return "Rewriting did not reach a fixpoint after "
-		+ std::to_string(max_rewrite_rounds)
-		+ " rounds (max-rewrite-rounds) and is still growing; the "
-		"definitions in use are most likely non-terminating for this "
-		"argument";
-}
-
 template <NodeType node, typename step_t>
 result<tref> repeat_each<node, step_t>::operator()(tref n) const {
 	auto nn = n;
 	for (auto& l: s.libraries) {
-		// `visited` catches a fixpoint or a cycle; max_rewrite_rounds
-		// (0 = unlimited) bounds an ever-growing rewrite.
+		// `visited` catches a fixpoint or a cycle; a rewrite that keeps
+		// growing runs until a limit of the command is reached.
 		std::unordered_set<tref> visited;
-		bool settled = false;
-		for (size_t round = 0;
-			!max_rewrite_rounds || round < max_rewrite_rounds; ++round)
-		{
+		for (;;) {
+			check_limits();
 			nn = l(nn);
-			if (visited.contains(nn)) { settled = true; break; }
-			visited.insert(nn);
+			if (!visited.insert(nn).second) break;
 		}
-		if (!settled)
-			return result<tref>().with_error(code::runtime_error,
-				rewrite_rounds_message());
 	}
 	return result<tref>(nn);
 }
@@ -92,19 +77,15 @@ result<tref> repeat_all<node, step_t>::operator()(tref n) const {
 	auto nn = n;
 	std::unordered_set<tref> visited;
 	// Apply the whole sequence once per round; stop on a fixpoint or,
-	// using visited, a longer oscillating cycle. max_rewrite_rounds
-	// (0 = unlimited) bounds an ever-growing rewrite (one that never
-	// repeats a prior state), which visited alone cannot detect.
-	for (size_t round = 0;
-		!max_rewrite_rounds || round < max_rewrite_rounds; ++round) {
+	// using visited, a longer oscillating cycle. A rewrite that keeps
+	// growing (one that never repeats a prior state) runs until a limit
+	// of the command is reached: it has no result, and no partially
+	// rewritten formula is returned as one.
+	for (;;) {
+		check_limits();
 		nn = s(nn);
-		if (visited.contains(nn)) return result<tref>(nn);
-		visited.insert(nn);
+		if (!visited.insert(nn).second) return result<tref>(nn);
 	}
-	// A partially rewritten formula would read as a real result; a
-	// rewrite that never settles has none.
-	return result<tref>().with_error(code::runtime_error,
-		rewrite_rounds_message());
 }
 
 // -----------------------------------------------------------------------------

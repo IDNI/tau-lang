@@ -1,0 +1,529 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file global_limits.h
+ * @brief The two limits a user sets on a command, and the only ones that
+ * stop a decision: `time-limit` (seconds) and `memory-limit` (MB). Neither
+ * has a default.
+ *
+ * A command is the unit of work: a REPL command, an api call made outside
+ * any other (`with_budget`), the setup of a run or one of its steps. Its
+ * @ref limits_scope opens the deadline and the memory budget, and the api
+ * calls inside it share them. The work checks them through
+ * @ref poll_limits, which the tree store calls for every node it builds and
+ * the BDDs for theirs; the waits on a child process (a Spot tool, a forked
+ * solver question) check them every 50 ms and kill the child at a limit. A
+ * limit found reached throws @ref limit_reached, as a failed allocation
+ * throws std::bad_alloc; the boundary of the command catches both, empties
+ * the caches the interrupted work may have written, and answers "time limit
+ * reached" or "memory limit reached" in place of a verdict. A command that
+ * stays within both limits gives its answer, however long it takes.
+ *
+ * The memory of a command is what it adds to what tau held when it started,
+ * and all of the child it waits on. It is measured
+ * - Linux: by the resident pages of tau that no file backs
+ *   (/proc/self/statm); of a tool it runs the same, of a forked child the
+ *   pages it does not share with tau (/proc/PID/smaps_rollup);
+ * - macOS: by the physical footprint (task_info, proc_pid_rusage);
+ * - Windows: by the private bytes (GetProcessMemoryInfo);
+ * - wasm: by the bytes allocated on the heap (mallinfo);
+ * - elsewhere: by the accounted bytes alone.
+ * On every platform the tables tau sizes itself (the BDDs, the tree store)
+ * are accounted, and what a command adds is never less than what it adds
+ * to them (@ref memory_added). A limit on what a command adds, not on what
+ * tau holds, leaves a session usable after a command that reached it: tau
+ * does not give back all the memory such a command took.
+ */
+
+#ifndef __IDNI__TAU__GLOBAL_LIMITS_H__
+#define __IDNI__TAU__GLOBAL_LIMITS_H__
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <new>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
+#include "tau_diagnostics.h"
+
+#if defined(__EMSCRIPTEN__)
+#include <malloc.h>
+#elif defined(_WIN32) && !defined(__CYGWIN__)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
+#elif defined(__APPLE__)
+#include <libproc.h>
+#include <mach/mach.h>
+#include <sys/resource.h>
+#include <sys/types.h>
+#elif defined(__linux__)
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/types.h>
+#include <unistd.h>
+#else
+#include <sys/types.h>
+#endif
+
+namespace idni::tau_lang {
+
+/**
+ * @brief The time limit of a command, in seconds; 0 sets none, the default.
+ *
+ * Runtime parameter by policy (`--time-limit`, REPL `set time-limit`,
+ * `api::set_time_limit`, TAU_TIME_LIMIT). At most @ref time_limit_max.
+ */
+inline size_t time_limit_param = 0;
+
+/**
+ * @brief The memory limit of a command, in MB (2^20 bytes); 0 sets none,
+ * the default.
+ *
+ * Runtime parameter by policy (`--memory-limit`, REPL `set memory-limit`,
+ * `api::set_memory_limit`, TAU_MEMORY_LIMIT). At most
+ * @ref memory_limit_max.
+ */
+inline size_t memory_limit_param = 0;
+
+/// Largest time limit: a year of seconds; a larger value is clamped.
+inline constexpr size_t time_limit_max = size_t{366} * 86400;
+/// Largest memory limit: 2^30 MB (an exabyte); a larger value is clamped.
+inline constexpr size_t memory_limit_max = size_t{1} << 30;
+
+/// Which limit stopped a command.
+enum class limit_kind : uint8_t { none, time, memory };
+
+/// The answer of a command a limit stopped.
+inline std::string_view limit_message(limit_kind k) {
+	return k == limit_kind::memory ? "memory limit reached"
+		: "time limit reached";
+}
+
+/// Thrown where the work finds a limit reached; the boundary of the
+/// command catches it. No exception type of the standard library, so that
+/// no handler of one takes it.
+struct limit_reached { limit_kind kind; };
+
+/// The limits of the command a thread runs.
+struct limits_state {
+	using clock = std::chrono::steady_clock;
+	/// Open @ref limits_scope s; none outside a command.
+	int depth = 0;
+	/// When the time limit is reached; `max()` without one.
+	clock::time_point deadline = clock::time_point::max();
+	/// The bytes the command may add; 0 without a memory limit.
+	uint64_t memory = 0;
+	/// What the process held, by its platform's measure, and what its
+	/// tables accounted for when the command started.
+	uint64_t process_start = 0, accounted_start = 0;
+	/// The limit reached so far; it stays reached until the command ends.
+	limit_kind reached = limit_kind::none;
+	/// The memory is measured again from then on.
+	clock::time_point next_measure{};
+};
+
+/// The limits of this thread's command.
+inline limits_state& limits() {
+	static thread_local limits_state s;
+	return s;
+}
+
+// ── measuring memory ────────────────────────────────────────────────────
+
+/// Bytes tables of tau hold that no accountant function tells.
+inline std::atomic<uint64_t>& accounted_bytes() {
+	static std::atomic<uint64_t> bytes{ 0 };
+	return bytes;
+}
+
+/// The other accounted tables: functions that tell their bytes.
+inline std::vector<uint64_t (*)()>& memory_accountants() {
+	static std::vector<uint64_t (*)()> fs;
+	return fs;
+}
+
+/// Guards @ref memory_accountants.
+inline std::mutex& memory_accountants_mutex() {
+	static std::mutex m;
+	return m;
+}
+
+/// Counts the bytes @p f tells in the accounted memory; once per function.
+inline void add_memory_accountant(uint64_t (*f)()) {
+	std::lock_guard lock(memory_accountants_mutex());
+	auto& fs = memory_accountants();
+	if (std::find(fs.begin(), fs.end(), f) == fs.end()) fs.push_back(f);
+}
+
+/// The bytes the tables of tau account for.
+inline uint64_t accounted_memory_bytes() {
+	uint64_t n = accounted_bytes().load(std::memory_order_relaxed);
+	std::lock_guard lock(memory_accountants_mutex());
+	for (auto f : memory_accountants()) n += f();
+	return n;
+}
+
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+/// The text of /proc file @p path, at most @p cap bytes; empty on failure.
+inline std::string read_proc_file(const char* path, size_t cap = 4096) {
+	std::string text;
+	const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return text;
+	text.resize(cap);
+	size_t got = 0;
+	while (got < cap) {
+		const ssize_t n = ::read(fd, text.data() + got, cap - got);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		got += (size_t)n;
+	}
+	::close(fd);
+	text.resize(got);
+	return text;
+}
+
+/// The resident bytes of the process whose statm is at @p path that no
+/// file backs: the pages of its code and of the libraries it loads, which
+/// it maps as it first runs them, are not memory a command took.
+inline uint64_t statm_resident_bytes(const char* path) {
+	const std::string text = read_proc_file(path, 256);
+	unsigned long long size = 0, resident = 0, shared = 0;
+	if (std::sscanf(text.c_str(), "%llu %llu %llu", &size, &resident,
+		&shared) != 3) return 0;
+	const long page = ::sysconf(_SC_PAGESIZE);
+	return (uint64_t)(resident > shared ? resident - shared : 0)
+		* (uint64_t)(page > 0 ? page : 4096);
+}
+
+/// The private dirty bytes, and the swapped ones, of the process whose
+/// smaps_rollup is at @p path: what a forked child wrote and does not share
+/// with its parent. Its clean private pages are code and data of files it
+/// maps as it first runs them, not memory it took.
+inline uint64_t smaps_private_bytes(const char* path) {
+	const std::string text = read_proc_file(path);
+	uint64_t kb = 0;
+	for (const char* key : { "\nPrivate_Dirty:", "\nSwap:" }) {
+		const size_t at = text.find(key);
+		if (at == std::string::npos) continue;
+		kb += std::strtoull(text.c_str() + at + std::strlen(key),
+			nullptr, 10);
+	}
+	return kb << 10;
+}
+#endif
+
+#if defined(_WIN32) && !defined(__CYGWIN__) && !defined(__EMSCRIPTEN__)
+/// The private bytes of the process @p h; 0 when they cannot be read.
+inline uint64_t windows_private_bytes(HANDLE h) {
+	// K32GetProcessMemoryInfo is in kernel32 since Windows 7: looked up, so
+	// that no import library is needed
+	using get_info = BOOL (WINAPI*)(HANDLE, PPROCESS_MEMORY_COUNTERS, DWORD);
+	static const get_info get = [] {
+		HMODULE k = ::GetModuleHandleA("kernel32.dll");
+		if (!k) return get_info{};
+		return reinterpret_cast<get_info>(reinterpret_cast<void (*)()>(
+			::GetProcAddress(k, "K32GetProcessMemoryInfo")));
+	}();
+	if (!get) return 0;
+	PROCESS_MEMORY_COUNTERS_EX pmc{};
+	pmc.cb = sizeof pmc;
+	if (!get(h, reinterpret_cast<PPROCESS_MEMORY_COUNTERS>(&pmc), sizeof pmc))
+		return 0;
+	return (uint64_t)pmc.PrivateUsage;
+}
+#endif
+
+/// The bytes the process holds by the measure of its platform; 0 where
+/// there is none.
+inline uint64_t process_memory_bytes() {
+#if defined(__EMSCRIPTEN__)
+	// the heap of a 32-bit wasm memory: at most 4 GB
+	return (uint64_t)(uint32_t)::mallinfo().uordblks;
+#elif defined(_WIN32) && !defined(__CYGWIN__)
+	return windows_private_bytes(::GetCurrentProcess());
+#elif defined(__APPLE__)
+	task_vm_info_data_t info{};
+	mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+	if (::task_info(::mach_task_self(), TASK_VM_INFO,
+		reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+			return 0;
+	return (uint64_t)info.phys_footprint;
+#elif defined(__linux__)
+	return statm_resident_bytes("/proc/self/statm");
+#else
+	return 0;
+#endif
+}
+
+/// The bytes the process added since it held @p process_start by its
+/// platform's measure and its tables accounted for @p accounted_start: the
+/// growth of the process, and never less than that of its tables.
+inline uint64_t memory_added(uint64_t process_start,
+	uint64_t accounted_start)
+{
+	const uint64_t p = process_memory_bytes(), a = accounted_memory_bytes();
+	return std::max(p > process_start ? p - process_start : uint64_t{0},
+		a > accounted_start ? a - accounted_start : uint64_t{0});
+}
+
+#if !defined(__EMSCRIPTEN__) && !(defined(_WIN32) && !defined(__CYGWIN__))
+/**
+ * @brief The bytes child @p pid holds that tau does not: all of a tool it
+ * runs, and of a @p forked copy of itself the pages it does not share.
+ * @return The bytes; 0 when they cannot be read.
+ */
+inline uint64_t child_memory_bytes(pid_t pid, bool forked) {
+#if defined(__APPLE__)
+	(void)forked; // the footprint counts only what the child owns
+	rusage_info_v2 ri{};
+	if (::proc_pid_rusage(pid, RUSAGE_INFO_V2,
+		reinterpret_cast<rusage_info_t*>(&ri)) != 0) return 0;
+	return (uint64_t)ri.ri_phys_footprint;
+#elif defined(__linux__)
+	const std::string dir = "/proc/" + std::to_string(pid);
+	return forked ? smaps_private_bytes((dir + "/smaps_rollup").c_str())
+		: statm_resident_bytes((dir + "/statm").c_str());
+#else
+	(void)pid; (void)forked;
+	return 0;
+#endif
+}
+#endif
+
+// ── the command and its checks ──────────────────────────────────────────
+
+/// How many polls pass between two checks of the limits.
+inline constexpr uint32_t limits_poll_period = 4096;
+/// Polls left before the next check.
+inline thread_local constinit uint32_t limits_countdown = limits_poll_period;
+
+/// Notes limit @p k reached, unless one already is, and throws it.
+[[noreturn]] inline void reach_limit(limit_kind k) {
+	auto& s = limits();
+	if (s.reached == limit_kind::none) s.reached = k;
+	throw limit_reached{ s.reached };
+}
+
+/// Notes the memory limit reached when an allocation failed in a command.
+inline void note_memory_exhausted() {
+	auto& s = limits();
+	if (s.depth && s.reached == limit_kind::none)
+		s.reached = limit_kind::memory;
+}
+
+/// Checks both limits of the command now; throws @ref limit_reached when
+/// one is reached, and again at every check of the command after it.
+/// Outside a command it does nothing. The memory is measured at most every
+/// 20 ms.
+inline void check_limits() {
+	auto& s = limits();
+	if (!s.depth) return;
+	if (s.reached != limit_kind::none) throw limit_reached{ s.reached };
+	if (s.deadline == limits_state::clock::time_point::max() && !s.memory)
+		return;
+	const auto now = limits_state::clock::now();
+	if (now >= s.deadline) reach_limit(limit_kind::time);
+	if (s.memory && now >= s.next_measure) {
+		s.next_measure = now + std::chrono::milliseconds(20);
+		if (memory_added(s.process_start, s.accounted_start) > s.memory)
+			reach_limit(limit_kind::memory);
+	}
+}
+
+/// What the work calls as it goes: every @ref limits_poll_period calls,
+/// @ref check_limits.
+inline void poll_limits() {
+	if (--limits_countdown) return;
+	limits_countdown = limits_poll_period;
+	check_limits();
+}
+
+/// The deadline of the command; nullopt without a time limit or outside a
+/// command.
+inline std::optional<limits_state::clock::time_point> limits_deadline() {
+	const auto& s = limits();
+	if (!s.depth || s.deadline == limits_state::clock::time_point::max())
+		return std::nullopt;
+	return s.deadline;
+}
+
+/// The bytes the command may add; 0 without a memory limit or outside a
+/// command.
+inline uint64_t limits_memory() {
+	const auto& s = limits();
+	return s.depth ? s.memory : 0;
+}
+
+/// The bytes the command may still add; 0 when none are left, and without
+/// a memory limit (@ref limits_memory tells the two apart).
+inline uint64_t limits_memory_left() {
+	const auto& s = limits();
+	if (!s.depth || !s.memory) return 0;
+	const uint64_t added = memory_added(s.process_start, s.accounted_start);
+	return added < s.memory ? s.memory - added : 0;
+}
+
+/// Whether a limit bounds the command.
+inline bool limits_bound() {
+	return limits_deadline().has_value() || limits_memory() != 0;
+}
+
+/**
+ * @brief Stops the clock of the command while it waits for its user: the
+ * time between its opening and its closing does not count in the time
+ * limit.
+ */
+struct limits_pause {
+	limits_state::clock::time_point start = limits_state::clock::now();
+	limits_pause() = default;
+	limits_pause(const limits_pause&) = delete;
+	limits_pause& operator=(const limits_pause&) = delete;
+	~limits_pause() {
+		using clock = limits_state::clock;
+		auto& s = limits();
+		if (!s.depth || s.deadline == clock::time_point::max()) return;
+		const auto waited = clock::now() - start;
+		s.deadline = s.deadline > clock::time_point::max() - waited
+			? clock::time_point::max() : s.deadline + waited;
+	}
+};
+
+/**
+ * @brief The limits of the command, taken on its thread for the watchdog of
+ * a process it runs, which checks them on another thread.
+ *
+ * The process gets what is left of the time, and the memory it holds counts
+ * with what the command added to tau. The processes it starts in turn are
+ * not counted.
+ */
+struct child_limits {
+	std::optional<limits_state::clock::time_point> deadline;
+	uint64_t memory = 0, process_start = 0, accounted_start = 0;
+	/// The limits of the command running on this thread.
+	static child_limits of_command() {
+		const auto& s = limits();
+		return { limits_deadline(), limits_memory(), s.process_start,
+			s.accounted_start };
+	}
+	bool bound() const { return deadline.has_value() || memory != 0; }
+	/// The limit reached while the child holds @p child_bytes; none while
+	/// within both.
+	limit_kind check(uint64_t child_bytes) const {
+		if (deadline && limits_state::clock::now() >= *deadline)
+			return limit_kind::time;
+		if (memory && memory_added(process_start, accounted_start)
+			+ child_bytes > memory)
+			return limit_kind::memory;
+		return limit_kind::none;
+	}
+};
+
+/**
+ * @brief The command: the outermost scope opens the deadline and the
+ * memory budget from the two options, and closing it ends them. Inner
+ * scopes share them.
+ *
+ * A command whose start cannot even be measured, for want of memory,
+ * starts with its memory limit reached: its boundary answers it at once.
+ */
+struct limits_scope {
+	limits_scope() {
+		auto& s = limits();
+		if (s.depth) { ++s.depth; return; }
+		using clock = limits_state::clock;
+		const auto now = clock::now();
+		limits_state opened;
+		opened.deadline = time_limit_param
+			? now + std::chrono::seconds(static_cast<
+				std::chrono::seconds::rep>(
+					std::min(time_limit_param, time_limit_max)))
+			: clock::time_point::max();
+		opened.memory = memory_limit_param ? uint64_t{ std::min(
+			memory_limit_param, memory_limit_max) } << 20 : 0;
+		opened.next_measure = now + std::chrono::milliseconds(20);
+		if (opened.memory) try {
+			opened.process_start = process_memory_bytes();
+			opened.accounted_start = accounted_memory_bytes();
+		} catch (const std::bad_alloc&) {
+			opened.reached = limit_kind::memory;
+		}
+		opened.depth = 1;
+		s = opened;
+		limits_countdown = limits_poll_period;
+	}
+	~limits_scope() { close(); }
+	/// Ends the scope before its destructor: a boundary that answered the
+	/// limit its command reached closes it, so that what it does next
+	/// (cleaning up, printing) checks no limit and throws nothing.
+	void close() {
+		if (closed) return;
+		closed = true;
+		auto& s = limits();
+		if (--s.depth == 0) s = limits_state{};
+	}
+	limits_scope(const limits_scope&) = delete;
+	limits_scope& operator=(const limits_scope&) = delete;
+	/// The limit the command reached so far; none while within both.
+	static limit_kind reached() { return limits().reached; }
+private:
+	bool closed = false;
+};
+
+/// The result of a command that limit @p k stopped: the error that names
+/// the limit, and no value.
+template <typename R>
+R limit_result(limit_kind k) {
+	R r;
+	r.error(code::runtime_error, std::string(limit_message(k)));
+	return r;
+}
+
+/**
+ * @brief Runs @p f, a nullary callable returning a `result<T>`, as a
+ * command under the limits, catching the limit it reaches.
+ *
+ * For a boundary that the api calls do not cover (the cmake build of
+ * `tau compile`); `with_budget` is the boundary of the api calls.
+ */
+template <typename F>
+std::invoke_result_t<F> within_limits(F&& f) {
+	using R = std::invoke_result_t<F>;
+	limits_scope here;
+	if (const auto k = limits_scope::reached(); k != limit_kind::none)
+		return limit_result<R>(k);
+	R r = [&]() -> R {
+		try { return f(); }
+		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
+		catch (const std::bad_alloc&) {
+			note_memory_exhausted();
+			return limit_result<R>(limit_kind::memory);
+		}
+	}();
+	// an api call inside answered the limit, and what read its answer
+	// computed nothing to trust
+	const limit_kind k = limits_scope::reached();
+	if (k == limit_kind::none) return r;
+	// the command ends here: what follows is no work of it
+	here.close();
+	return limit_result<R>(k);
+}
+
+} // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__GLOBAL_LIMITS_H__

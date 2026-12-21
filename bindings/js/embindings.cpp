@@ -251,6 +251,9 @@ struct count_setter {
 	size_t (*get)();
 };
 constexpr count_setter count_setters[] = {
+	{ "set_time_limit", &tau_api::set_time_limit, &tau_api::get_time_limit },
+	{ "set_memory_limit", &tau_api::set_memory_limit,
+		&tau_api::get_memory_limit },
 	{ "set_block_max_splits", &tau_api::set_block_max_splits,
 		&tau_api::get_block_max_splits },
 	{ "set_block_max_rounds", &tau_api::set_block_max_rounds,
