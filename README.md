@@ -5637,7 +5637,9 @@ operator is built for every clause of `update` the revision is made by, the late
 reaches when it refutes every candidate of the earlier ones included, whenever both `always` bodies
 are step formulas (no temporal operator inside them). An operator that cannot be built (its
 normalization fails) is no candidate: the report says why, and the other candidates are still
-decided. The guards of a revision played step by step
+decided. Nor is it refuted, so the revision is undecided: the update alone, which drops the running
+part at every step, is not played, no later clause of `update` is tried, and with no candidate won
+the run says that the updated specification could not be decided. The guards of a revision played step by step
 (see the revision details above) are no candidates here: decided as a whole, "the update where the
 running part has a solution" is the update alone, or one the inputs must keep, and played before
 the operator it would drop the running part at every step. After

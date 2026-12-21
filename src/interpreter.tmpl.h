@@ -11130,14 +11130,20 @@ result<typename interpreter<node>::update_plan>
 	};
 	// An operator that cannot be built is no candidate, as for a later
 	// clause (revise_next): its report joins the rejected candidates, and
-	// the other candidates are still decided.
+	// the other candidates are still decided. It is not refuted either,
+	// so the revision is undecided: the update alone, which drops the
+	// running part at every step, is skipped, and with no candidate won
+	// the update could not be decided, not unsat.
 	if (revised && !nothing_to_revise && revised_clause) {
 		auto chis = operator_candidates(revised_clause);
 		if (chis.has_value()) {
 			insert_operator(candidates, revised_clause, chis.value());
 			r.append(std::move(chis).report());
-		} else failures.emplace_back(revised_clause,
-			std::move(chis).report());
+		} else {
+			failures.emplace_back(revised_clause,
+				std::move(chis).report());
+			undecided = true;
+		}
 	}
 	// The update clauses after the one the revision conjoined, in the
 	// order pointwise_revision reads them (the paths of the normalized
@@ -11162,9 +11168,10 @@ result<typename interpreter<node>::update_plan>
 	// by the next update clause that gives one keeps the running parts the
 	// update alone drops: its candidates go in at position `at`, before
 	// the update alone. False when no clause gives more candidates, or
-	// when the revision by a clause fails without refuting it: the update
-	// alone is then no fallback the revision would have reached, and the
-	// search stops undecided.
+	// when the revision by a clause fails without refuting it (or its
+	// operator cannot be built, and it gives no other candidate): the
+	// update alone is then no fallback the revision would have reached,
+	// and the search stops undecided.
 	auto revise_next = [&](size_t at) {
 		while (next_clause < later_clauses.size()) {
 			tref c = later_clauses[next_clause++];
@@ -11197,13 +11204,21 @@ result<typename interpreter<node>::update_plan>
 			auto more = revision_candidates(next_revision, by ? by : c);
 			// The revision operator by this clause, as by the first one. One
 			// that cannot be built is no candidate; the clause's other
-			// candidates still are, and the update alone after them.
+			// candidates still are. Not refuted, it leaves the revision
+			// undecided, as above: no later clause is tried, and the
+			// update alone is skipped.
 			auto chis = operator_candidates(by ? by : c);
 			if (chis.has_value()) {
 				insert_operator(more, by ? by : c, chis.value());
 				r.append(std::move(chis).report());
-			} else failures.emplace_back(c, std::move(chis).report());
-			if (more.empty()) continue;
+			} else {
+				failures.emplace_back(c, std::move(chis).report());
+				undecided = true;
+			}
+			if (more.empty()) {
+				if (undecided) return false;
+				continue;
+			}
 			candidates.insert(candidates.begin()
 				+ static_cast<std::ptrdiff_t>(at),
 				more.begin(), more.end());
