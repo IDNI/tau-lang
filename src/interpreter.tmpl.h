@@ -398,8 +398,8 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		}
 		if (condition_refused()) return r;
 
-		// typed by itself, as an update is: a stream of the run it types
-		// otherwise refuses the input, and the run goes on
+		// a stream of the run the input annotates with another type
+		// refuses the input, as it refuses an update, and the run goes on
 		if (!r.merge_take(check_input_stream_types(line, type))) {
 			it->second->reject(stream_pos(time_step));
 			return r;
@@ -8494,8 +8494,8 @@ static std::pair<std::string, size_t> uconst_name_and_type(tref n) {
 // The constants of @p fm that have the name of one the run has chosen
 // (@p chosen) but another type, each with the type the run gave it. A name
 // is one constant of one type: in one specification such a pair is a type
-// error. An update is typed by itself, and a constant whose type it does not
-// determine gets the default type, so this is how such a constant shows.
+// error. An update gives a constant whose type it does not determine the
+// default type, so this is how such a constant shows.
 template <NodeType node>
 static std::vector<std::pair<tref, size_t>> constants_of_other_type(
 	tref fm, const assignment<node>& chosen)
@@ -8570,14 +8570,34 @@ result<typename interpreter<node>::update_plan>
 			+ " The update is not applied.");
 		return r;
 	}
-	// An update is typed by itself, as a specification is: a stream
-	// without a type gets the default type tau. A stream the run has typed
-	// otherwise is a conflict, and Tau does not guess which type is meant.
+	// One namespace of streams: a stream the update names without a type
+	// anywhere is the run's stream of that name, and takes the type the
+	// run (or a declaration of the session) gives it, as a stream a
+	// constant of type tau names without a type does (parse_tau). A stream
+	// the run has no type for gets the default type tau. A stream the
+	// update types itself keeps that type; where the run types it
+	// otherwise, that is a conflict (check_stream_types), and Tau does not
+	// guess which type is meant.
 	if (std::ranges::any_of(tau::get(update).select_top(
 		is_child<node, tau::io_var>),
 		[](tref v) { return tau::get(v).get_ba_type() == 0; }))
 	{
-		tref typed = infer_ba_types<node>(update, nullptr,
+		const trefs streams = tau::get(update).select_top(
+			is_child<node, tau::io_var>);
+		std::set<std::string> typed_here;
+		for (tref v : streams)
+			if (tau::get(v).get_ba_type() != 0)
+				typed_here.insert(get_var_name<node>(v));
+		subtree_map<node, size_t> running;
+		for (tref v : streams) {
+			if (tau::get(v).get_ba_type() != 0
+				|| typed_here.contains(get_var_name<node>(v)))
+					continue;
+			if (const size_t type = ctx.type_of(v))
+				running.emplace(v, type);
+		}
+		tref typed = infer_ba_types<node>(update,
+			running.empty() ? nullptr : &running,
 			definitions<node>::instance().get_definition_heads(),
 			{ .diagnostics = &r.report() }).first;
 		if (!typed) {

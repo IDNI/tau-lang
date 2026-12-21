@@ -883,7 +883,8 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
-	// A revision is typed by itself: a stream without a type is tau, the
+	// A stream a revision names without a type is the run's stream of
+	// that name, of the run's type; one the run does not have is tau, the
 	// default type, as in the specification the interpreter was built
 	// from. Stream types are global, so each case has streams of its own.
 	template <typename R>
@@ -947,9 +948,8 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::spec_revision(i) == revision + 1);
 	}
 
-	// A revision is typed by itself, so a stream it names without a type
-	// is tau. A stream the running spec types otherwise is a type error
-	// naming the stream and both types, annotated or not.
+	// A stream the running spec types otherwise than a revision annotates
+	// it is a type error naming the stream and both types.
 	TEST_CASE("an update typing a stream otherwise than the running spec "
 		"is a type error")
 	{
@@ -969,20 +969,56 @@ TEST_SUITE("Tau API - string - execution") {
 			if (!ok) MESSAGE(text);
 			return ok;
 		};
-		for (const char* psi : { "always orev6[t]:tau = 1",
-			"always orev6[t] = 1" })
-		{
-			CAPTURE(psi);
-			CHECK(refused(tau_api::can_extend(i, psi)));
-			CHECK(refused(tau_api::update(i, psi)));
-			CHECK(tau_api::spec_revision(i) == revision);
-			CHECK(tau_api::current_spec(i) == spec);
-		}
+		const char* psi = "always orev6[t]:tau = 1";
+		CHECK(refused(tau_api::can_extend(i, psi)));
+		CHECK(refused(tau_api::update(i, psi)));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	// UNVERIFIED (derived by hand 21 Dec 2026, not run). The streams of a
+	// revision are the streams of the run (one namespace, one type per
+	// stream): orev6b, named without a type, is the run's sbf stream, as
+	// in a step input or a constant of type tau, so the revision is
+	// accepted and applied once. A stream the run does not have (orev6c)
+	// is tau, the default type, and is accepted beside it. Before, the
+	// revision was typed by itself, orev6b was tau, and both calls were
+	// refused with `orev6b:tau in the update, orev6b:sbf in the run`.
+	TEST_CASE("an update naming a running stream without a type takes "
+		"the run's type")
+	{
+		auto maybe_i = tau_api::get_interpreter("always orev6b[t]:sbf = 0.");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		auto text_of = [](const auto& r) {
+			std::ostringstream os;
+			os << r.report();
+			return os.str();
+		};
+		const std::string psi = "always orev6b[t] = 1";
+		auto dry = tau_api::can_extend(i, psi);
+		CHECK(text_of(dry).find("in the update") == std::string::npos);
+		CHECK(revision_accepted(dry));
+		auto done = tau_api::update(i, psi);
+		CHECK(text_of(done).find("in the update") == std::string::npos);
+		CHECK(revision_accepted(done));
+		CHECK(tau_api::spec_revision(i) == revision + 1);
+		auto beside = tau_api::update(i,
+			"always (orev6b[t] = 1 && orev6c[t] = 0)");
+		CHECK(text_of(beside).find("in the update") == std::string::npos);
+		CHECK(revision_accepted(beside));
 	}
 
 	// A value of a tau stream is typed as a revision is: the update stream
-	// u reads it as one. A stream of the run that it types otherwise is a
-	// type error, and the step is not taken.
+	// u reads it as one. A stream of the run that it annotates with
+	// another type is a type error, and the step is not taken.
+	// UNVERIFIED (re-derived by hand 21 Dec 2026, not run): a stream it
+	// names without a type is the run's stream of that name, of the run's
+	// sbf type (one namespace of streams), so `always orev7[t] = 1.` is
+	// taken as `always orev7[t]:sbf = 1.` is, and the revision is applied
+	// once. Before, the value was typed by itself, orev7 was tau there,
+	// and that input was refused with the type error as well.
 	TEST_CASE("a step input typing a stream otherwise than the running spec "
 		"is a type error")
 	{
@@ -1004,12 +1040,6 @@ TEST_SUITE("Tau API - string - execution") {
 			os << r.report();
 			return os.str();
 		};
-		auto untyped = step_with("always orev7[t] = 1.");
-		CHECK(!untyped.has_value());
-		CHECK(report_has_code(untyped.report(), code::type_error));
-		CHECK(text_of(untyped).find(
-			"orev7:tau in the input, orev7:sbf in the run")
-				!= std::string::npos);
 		auto annotated = step_with("always orev7[t]:tau = 1.");
 		CHECK(!annotated.has_value());
 		CHECK(report_has_code(annotated.report(), code::type_error));
@@ -1017,9 +1047,10 @@ TEST_SUITE("Tau API - string - execution") {
 			"orev7:tau in the input, orev7:sbf in the run")
 				!= std::string::npos);
 		CHECK(tau_api::spec_revision(i) == revision);
-		auto typed = step_with("always orev7[t]:sbf = 1.");
-		if (!typed.has_value()) MESSAGE(text_of(typed));
-		CHECK(typed.has_value());
+		auto untyped = step_with("always orev7[t] = 1.");
+		if (!untyped.has_value()) MESSAGE(text_of(untyped));
+		CHECK(untyped.has_value());
+		CHECK(text_of(untyped).find("in the input") == std::string::npos);
 		CHECK(tau_api::spec_revision(i) == revision + 1);
 	}
 

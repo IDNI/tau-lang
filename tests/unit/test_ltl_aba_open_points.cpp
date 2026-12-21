@@ -1467,17 +1467,15 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		CHECK(values["o1[4]:bv[8]"] == "{ 7 }:bv[8]");
 	}
 
-	// A revision is typed by itself (2214b0db2): a stream it names without
-	// a type is tau, and one it types otherwise than the run, annotated or
-	// not, is a type error naming the stream and both types. The update is
-	// not applied, and the run goes on.
+	// A revision that types a running stream otherwise than the run is a
+	// type error naming the stream and both types. The update is not
+	// applied, and the run goes on.
 	TEST_CASE("an update giving a running stream another type is refused"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		for (const char* update : { "o1[3]:sbf = 1", "o1[3] = 1" }) {
+		for (const char* update : { "o1[3]:sbf = 1" }) {
 			CAPTURE(update);
-			const std::string other = std::string(update).find(":sbf")
-				!= std::string::npos ? "o1:sbf" : "o1:tau";
+			const std::string other = "o1:sbf";
 			io_context<node_t> ctx;
 			auto nso = get_nso_rr<node_t>(ctx,
 				tau::get("(always F (o1[t]:bv[8] = 0)) && (always F (o1[t]:bv[8] = {1})).").value_or(nullptr));
@@ -1499,6 +1497,38 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 				!= std::string::npos);
 			CHECK(i.step().has_value());
 		}
+	}
+
+	// UNVERIFIED (derived by hand 21 Dec 2026, not run). The streams of a
+	// revision are the streams of the run (one namespace, one type per
+	// stream): o1, named without a type, is the run's bv[8] stream, as in
+	// a step input or a constant of type tau. The revision is no type
+	// error, it is accepted as `o1[3]:bv[8] = 1` is, and the run goes on.
+	// Before, the revision was typed by itself, its o1 was tau, and it was
+	// refused with `o1:tau in the update, o1:bv[8] in the run`.
+	TEST_CASE("an update naming a running stream without a type takes the "
+		"run's type" * doctest::skip(!ltlsynt_available()))
+	{
+		io_context<node_t> ctx;
+		auto nso = get_nso_rr<node_t>(ctx,
+			tau::get("(always F (o1[t]:bv[8] = 0)) && (always F (o1[t]:bv[8] = {1})).").value_or(nullptr));
+		REQUIRE(nso.has_value());
+		auto made = interpreter<node_t>::make_interpreter(
+			nso.value().main->get(), ctx);
+		REQUIRE(made.has_value());
+		auto& i = made.value();
+		REQUIRE(i.plays_data_game());
+		REQUIRE(i.step().has_value());
+		auto psi = api<node_t>::get_formula("o1[3] = 1");
+		REQUIRE(psi.has_value());
+		auto accepted = i.update(psi.value());
+		const std::string text = report_text(accepted.report());
+		INFO(text);
+		CHECK_FALSE(report_has_code(accepted.report(), code::type_error));
+		CHECK(text.find("in the update") == std::string::npos);
+		REQUIRE(accepted.has_value());
+		CHECK(accepted.value());
+		CHECK(i.step().has_value());
 	}
 
 	TEST_CASE("codegen refuses a strategy edge whose guard does not parse"

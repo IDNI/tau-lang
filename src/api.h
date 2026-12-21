@@ -1615,12 +1615,16 @@ struct api {
 	/// Apply a pointwise revision to @p i's running specification. A
 	/// registered definition `psi` calls is read as it was when @p i was
 	/// built (get_interpreter), here and in can_extend().
-	/// `psi` is typed by itself, as a specification is: a stream without a
-	/// type is `tau`, the default type. A stream that @p i runs with
-	/// another type is a code::type_error naming the stream and both
+	/// The streams of `psi` are the streams of @p i (one namespace, one
+	/// type per stream): a stream `psi` names without a type anywhere
+	/// takes the type @p i gives it, so `always o1[t] = 1` revises the
+	/// sbf stream o1 of a run of `o1[t]:sbf`; a stream @p i has no type
+	/// for is `tau`, the default type. A stream that `psi` types otherwise
+	/// than @p i does is a code::type_error naming the stream and both
 	/// types, as `o1:tau in the update, o1:sbf in the run`. So is an
-	/// uninterpreted constant of @p i that `psi` names with another type:
-	/// `<:c>:tau in the update, <:c>:sbf in the run`.
+	/// uninterpreted constant of @p i that `psi` names with another type,
+	/// tau when it gives none: `<:c>:tau in the update, <:c>:sbf in the
+	/// run`.
 	/// A revision is a specification: a time t that `psi` reads outside
 	/// every temporal operator, as in `o2[t] = 1`, is too open, and is
 	/// refused (code::invalid_argument) as the run of such a specification

@@ -600,9 +600,9 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	TEST_CASE("[IAX-PWR-01] can_extend returns true for compatible psi") {
 		auto i = make("o1[t] = 1.");
 		REQUIRE(i.has_value());
-		// The formula entry leaves an undeclared output untyped. A
-		// revision is typed by itself, as a specification is: the stream
-		// is tau, the default type, and the revision is compatible.
+		// The formula entry leaves an undeclared output untyped. A stream
+		// the run does not have is tau, the default type, and the
+		// revision is compatible.
 		tref untyped = parse_formula("o2[t] = 1");
 		REQUIRE(untyped != nullptr);
 		auto untyped_r = i->can_extend(untyped);
