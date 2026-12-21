@@ -19,6 +19,7 @@
 #endif
 
 #include "second_order/so_eliminate.h"
+#include "second_order/so_letters.h"
 #include "second_order_oracle.h"
 
 using namespace second_order_test;
@@ -34,6 +35,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 	eliminator e(g, o);
 	const fid r = e.eliminate_all(phi);
 	total.constant += e.st.constant;
+	total.dropped += e.st.dropped;
 	total.colouring += e.st.colouring;
 	total.naming += e.st.naming;
 	total.tuple += e.st.tuple;
@@ -121,6 +123,7 @@ tally run(size_t n, uint32_t seed, elimination_options o, Make&& make,
 void print_tally(const char* name, const tally& t) {
 	std::cout << name << ": same " << t.same << ", skipped " << t.skipped
 		<< ", kept " << t.kept << ", true " << t.truths << " | constant " << t.st.constant
+		<< " dropped " << t.st.dropped
 		<< " colouring " << t.st.colouring << " naming " << t.st.naming
 		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
 		<< " pinned " << t.st.pinned << " inequations " << t.st.inequations
@@ -132,7 +135,7 @@ void print_tally(const char* name, const tally& t) {
 elimination_options only(bool constant, bool naming, bool tuple, bool pairs, bool fold, bool open) {
 	elimination_options o;
 	o.constant = constant;
-	o.colouring = false;
+	o.colouring = o.dropped = false;
 	o.naming = naming;
 	o.tuple = tuple;
 	o.pairs = pairs;
@@ -383,6 +386,227 @@ TEST_SUITE("second order") {
 			CHECK(t.truths * 10 > t.same);
 			CHECK(t.truths * 10 < t.same * 9);
 		}
+	}
+	TEST_CASE("a variable that only fills one place of f") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.dropped = true;
+		const tally t = run(1000, 19, o, [](ir& g, generator& r, unsigned) {
+			// the first argument of every application is v, or once in a
+			// while v stands somewhere else too and has to stay
+			const vid c = r.element(), v = r.element(), h = r.function(1);
+			const vid f = r.function(2);
+			const bool clean = r.chance(75);
+			std::vector<vid> in{ c };
+			std::function<fid(fid)> close = [](fid x) { return x; };
+			if (r.chance(60)) {
+				const vid w = r.element();
+				in.push_back(w);
+				const bool all = r.chance(50);
+				close = [&g, w, all](fid x) { return all ? g.all({ w }, x)
+					: g.ex({ w }, x); };
+			}
+			auto atom = [&] {
+				const tid a = g.app(f, { g.var(v), r.term(in, {}, 1) });
+				const tid b = r.chance(50) ? g.app(h, { r.leaf(in) })
+					: g.app(f, { clean ? g.var(v) : r.leaf(in), r.leaf(in) });
+				const tid t = r.chance(50) ? g.xr(a, b) : g.conj(a, g.disj(b,
+					clean || r.chance(50) ? r.leaf(in) : g.var(v)));
+				return r.chance(60) ? g.eq0(t) : g.ne0(t);
+			};
+			const fid body = r.chance(50) ? g.conj(atom(), atom())
+				: g.disj(atom(), g.conj(atom(), atom()));
+			return g.ex({ f, h }, g.all({ v }, close(body)));
+		}, false, 1);
+		print_tally("dropped", t);
+		CHECK(t.st.dropped > 300);
+		CHECK(t.st.dropped < t.same); // the control cases keep v
+	}
+	TEST_CASE("sentences with known answers") {
+		// each one is a mistake some rule could make
+		struct known { const char* what; bool one, two; std::function<fid(ir&)> make; };
+		auto xs = [](ir& g, int n) {
+			std::vector<vid> v;
+			for (int i = 0; i < n; ++i) v.push_back(g.new_var("x" + std::to_string(i)));
+			return v; };
+		const std::vector<known> all{
+		{ "ex f f(0) = 0 && f(1) != 0: the least function is not enough", true, true,
+			[](ir& g) { const vid f = g.new_fn("f", 1); return g.ex({ f }, g.conj(
+				g.eq0(g.app(f, { g.zero() })), g.ne0(g.app(f, { g.one() })))); } },
+		{ "ex f f(0) = 1 && f(f(0)) = 1 && f(f(f(0))) = 0", false, false,
+			[](ir& g) { const vid f = g.new_fn("f", 1);
+				const tid a = g.app(f, { g.zero() }), b = g.app(f, { a }), c = g.app(f, { b });
+				return g.ex({ f }, g.conj({ g.eq0(g.neg(a)), g.eq0(g.neg(b)), g.eq0(c) })); } },
+		{ "all x all y ex f f(x) | f(y)' = 0: two values are not independent", false, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.all(v, g.ex({ f }, g.eq0(g.disj(g.app(f, { g.var(v[0]) }),
+					g.neg(g.app(f, { g.var(v[1]) })))))); } },
+		{ "all x all y ex f f(f(x)) = y", true, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.all(v, g.ex({ f }, g.eq(g.app(f, { g.app(f, { g.var(v[0]) }) }),
+					g.var(v[1])))); } },
+		{ "ex f all w ex x x = w && f(x) = w: x is chosen after w", true, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.ex({ f }, g.all({ v[0] }, g.ex({ v[1] }, g.conj(
+					g.eq(g.var(v[1]), g.var(v[0])),
+					g.eq(g.app(f, { g.var(v[1]) }), g.var(v[0])))))); } },
+		{ "ex f all w ex x x = 0 && f(x) = w", false, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.ex({ f }, g.all({ v[0] }, g.ex({ v[1] }, g.conj(
+					g.eq0(g.var(v[1])),
+					g.eq(g.app(f, { g.var(v[1]) }), g.var(v[0])))))); } },
+		{ "ex f all x f(x,0) = x", true, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 2); const auto v = xs(g, 1);
+				return g.ex({ f }, g.all(v, g.eq(g.app(f, { g.var(v[0]), g.zero() }),
+					g.var(v[0])))); } },
+		{ "ex f all x all z f(x,0) = z", false, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 2); const auto v = xs(g, 2);
+				return g.ex({ f }, g.all(v, g.eq(g.app(f, { g.var(v[0]), g.zero() }),
+					g.var(v[1])))); } },
+		{ "ex f all x all y f(x) = y", false, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.ex({ f }, g.all(v, g.eq(g.app(f, { g.var(v[0]) }), g.var(v[1])))); } },
+		{ "ex f, h all x all y f(x) ^ h(y) = x & y: Skolem values of both are too much",
+			false, false, [&](ir& g) { const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+				const auto v = xs(g, 2);
+				return g.ex({ f, h }, g.all(v, g.eq(g.xr(g.app(f, { g.var(v[0]) }),
+					g.app(h, { g.var(v[1]) })), g.conj(g.var(v[0]), g.var(v[1]))))); } },
+		{ "ex f all x, y (f(x,y) = x -> x = y) && (f(x,y) = y -> x = y)", false, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 2); const auto v = xs(g, 2);
+				const tid x = g.var(v[0]), y = g.var(v[1]), t = g.app(f, { x, y });
+				return g.ex({ f }, g.all(v, g.conj(
+					g.disj(g.ne0(g.xr(t, x)), g.eq(x, y)),
+					g.disj(g.ne0(g.xr(t, y)), g.eq(x, y))))); } },
+		{ "three data, two functions: each atom alone could be shared out", true, false,
+			[](ir& g) { const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+				std::vector<fid> m;
+				for (cid y : { 0u, 1u, 2u }) {
+					const tid b = g.cst(y & g.C.one());
+					m.push_back(g.disj(g.eq(g.app(f, { g.zero() }), b),
+						g.eq(g.app(h, { g.zero() }), b)));
+				}
+				return g.ex({ f, h }, g.conj(m)); } } };
+		for (const known& k : all) for (unsigned w : { 1u, 2u }) {
+			INFO(k.what, ", W=", w);
+			mask_constants c(w);
+			ir g(c);
+			const fid phi = k.make(g);
+			eliminator e(g);
+			const fid r = e.eliminate_all(phi);
+			oracle x(g, w);
+			x.env.resize(g.vars.size());
+			CHECK(x.eval(phi) == (w == 1 ? k.one : k.two));
+			CHECK(x.eval(r) == (w == 1 ? k.one : k.two));
+			CHECK_FALSE(x.gave_up);
+		}
+	}
+	TEST_CASE("an sbf applied by its letters") {
+		// B = A (x) 2^(2^L): the sentence over B, functions without letters
+		// x1 .. xk by enumeration, against the one over A it is split into,
+		// before and after its functions are eliminated
+		size_t same = 0, truths = 0, skipped = 0;
+		for (size_t i = 0; i < 900 * rounds(); ++i) {
+			const unsigned L = i % 5 > 2 ? 2 : 1;
+			const unsigned a = i % 5 == 2 ? 2 : 1; // atoms of A
+			mask_constants c(a << L);
+			c.letters = L;
+			ir g(c);
+			generator r(g, c.full, 20 + static_cast<uint32_t>(i) * 7919u);
+			for (unsigned l = 1; l <= L; ++l) r.often.push_back(c.letter(l));
+			// with two letters mostly two functions, one of which keeps x2
+			std::vector<vid> fs{ g.new_fn("f", L == 2 && r.chance(75) ? 2 : 1) };
+			g.vars[fs[0]].letters = true;
+			if (r.chance(L == 2 ? 85 : 35)) {
+				fs.push_back(g.new_fn("h", 1, r.chance(L == 2 ? 20 : 50)));
+				g.vars[fs[1]].letters = !g.vars[fs[1]].bool_coeffs && r.chance(60);
+			}
+			const vid x = r.element();
+			fid phi = r.formula({ x }, fs, 1, c.w == 2 ? 2 : 1);
+			// a value that is a constant, which may hold a letter
+			if (r.chance(50)) {
+				const vid f = r.pick(fs);
+				std::vector<tid> at;
+				for (unsigned j = 0; j < g.vars[f].arity; ++j)
+					at.push_back(r.chance(50) ? g.zero() : g.one());
+				phi = g.conj(phi, g.eq(g.app(f, at), r.constant()));
+			}
+			// the order of x and of the functions matters here
+			std::vector<vid> order = fs;
+			order.insert(order.begin() + r.roll(0, static_cast<int>(fs.size())), x);
+			for (size_t j = order.size(); j-- > 0; )
+				phi = r.chance(50) ? g.all({ order[j] }, phi) : g.ex({ order[j] }, phi);
+			letter_spread s(g);
+			s.may_keep = false;
+			auto split = s.run(phi);
+			REQUIRE(split);
+			if (!s.split) continue; // no such function was left in it
+			const unsigned w = c.w >> s.split;
+			oracle whole(g, c.w, 3000000), part(g, w, 3000000), end(g, w, 3000000);
+			whole.with_letters = &c;
+			whole.env.resize(g.vars.size());
+			part.env.resize(g.vars.size());
+			const bool t = whole.eval(phi), p = part.eval(*split);
+			eliminator e(g);
+			const fid done = e.eliminate_all(*split);
+			end.env.resize(g.vars.size());
+			const bool q = end.eval(done);
+			if (whole.gave_up || (part.gave_up && end.gave_up)) { ++skipped; continue; }
+			INFO("case ", i, " L=", L, " a=", a, ": ", g.str(phi), " into ", g.str(*split));
+			if (!part.gave_up) REQUIRE(p == t);
+			if (!end.gave_up) REQUIRE(q == t);
+			++same;
+			truths += t;
+		}
+		std::cout << "letters: same " << same << ", skipped " << skipped
+			<< ", true " << truths << "\n";
+		CHECK(same * 10 > 900 * rounds() * 5);
+		CHECK(truths * 10 > same);
+		CHECK(truths * 10 < same * 9);
+	}
+	TEST_CASE("an sbf applied by its letters, where it may range over all sbfs") {
+		// one atom has one answer in every algebra, so the case that is
+		// proved for atomless ones shows here: no constant holds a letter,
+		// and the functions of type sbf are bound first
+		size_t kept = 0, split = 0, truths = 0;
+		for (size_t i = 0; i < 600 * rounds(); ++i) {
+			mask_constants c(2, false, true);
+			c.letters = 1;
+			ir g(c);
+			generator r(g, 0, 21 + static_cast<uint32_t>(i) * 7919u);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+			g.vars[f].letters = true;
+			g.vars[h].letters = r.chance(50);
+			std::vector<vid> xs{ r.element(), r.element() };
+			const tid t = r.term(xs, { f, h }, 2);
+			std::vector<vid> order{ f, h, xs[0], xs[1] };
+			// h bound below an element: then its letters matter
+			if (r.chance(60)) std::swap(order[1], order[2]);
+			const bool eq = r.chance(60);
+			fid phi = eq ? g.eq0(t) : g.ne0(t);
+			for (size_t j = order.size(); j-- > 0; )
+				phi = r.chance(55) == eq ? g.all({ order[j] }, phi)
+					: g.ex({ order[j] }, phi);
+			oracle before(g, 2, 3000000);
+			before.with_letters = &c;
+			before.env.resize(g.vars.size());
+			const bool t0 = before.eval(phi);
+			letter_spread s(g);
+			auto out = s.run(phi);
+			REQUIRE(out);
+			const unsigned w = c.w >> s.split;
+			oracle after(g, w, 3000000);
+			after.env.resize(g.vars.size());
+			const bool t1 = after.eval(*out);
+			if (before.gave_up || after.gave_up) continue;
+			INFO("case ", i, ", split by ", s.split, ": ", g.str(phi));
+			REQUIRE(t0 == t1);
+			++(s.split ? split : kept);
+			truths += t0;
+		}
+		std::cout << "letters: kept " << kept << ", split " << split
+			<< ", true " << truths << "\n";
+		CHECK(kept * 10 > 600 * rounds() * 3);
+		CHECK(split * 20 > 600 * rounds());
+		CHECK(truths * 10 > kept + split);
 	}
 	TEST_CASE("values are named after all openings") {
 		// ex f all v all a. v' a f(a,v) | v a' f(v,a)' = 0 asks f(1,0) to be 0

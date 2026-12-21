@@ -46,6 +46,35 @@ struct mask_constants : constants {
 		for (size_t j = 0; j < b.size(); ++j) if (b[j]) r |= 1u << j;
 		return r;
 	}
+	/// B = A (x) 2^(2^L), A of w / 2^L atoms, one group of atoms for each value
+	/// of the letters, x1 the highest bit of its number. An element without
+	/// x1 .. xk is then given by its lowest w / 2^k atoms.
+	unsigned letters = 0;
+	unsigned group() const { return w >> letters; }
+	cid at_letters(cid a, const std::vector<bool>& bits) override {
+		if (!letters) return a;
+		uint32_t r = 0;
+		for (uint32_t p = 0; p < (1u << letters); ++p) {
+			uint32_t q = p; // the part read: the bits given, then p's own
+			for (unsigned i = 0; i < letters && i < bits.size(); ++i) {
+				const uint32_t x = 1u << (letters - 1 - i);
+				q = bits[i] ? q | x : q & ~x;
+			}
+			r |= ((a >> (q * group())) & ((1u << group()) - 1)) << (p * group());
+		}
+		return r;
+	}
+	/// The element x_i, i from 1.
+	uint32_t letter(unsigned i) const {
+		uint32_t r = 0;
+		for (uint32_t p = 0; p < (1u << letters); ++p)
+			if ((p >> (letters - i)) & 1)
+				r |= ((1u << group()) - 1) << (p * group());
+		return r;
+	}
+	/// Does a hold none of the letters x1 .. xk?
+	bool lacks(uint32_t a, unsigned k) {
+		return at_letters(a, std::vector<bool>(k, false)) == a; }
 	std::string to_string(cid a) override { return std::to_string(a); }
 };
 
@@ -58,6 +87,7 @@ struct oracle {
 	size_t limit, steps = 0;
 	bool gave_up = false;
 	std::vector<std::vector<uint32_t>> env;
+	mask_constants* with_letters = nullptr; ///< for var_info::letters
 
 	uint32_t term(tid t) {
 		++steps;
@@ -66,7 +96,7 @@ struct oracle {
 		case tk::zero: return 0;
 		case tk::one: return full;
 		case tk::var: return env[n.a][0];
-		case tk::cst: return n.a;
+		case tk::cst: return n.a & full;
 		case tk::neg: return full ^ term(n.ch[0]);
 		case tk::conj: return term(n.ch[0]) & term(n.ch[1]);
 		case tk::disj: return term(n.ch[0]) | term(n.ch[1]);
@@ -136,6 +166,20 @@ struct oracle {
 		}
 		const size_t n = size_t(1) << info.arity;
 		std::vector<uint32_t> c(n, 0);
+		if (info.letters) {
+			std::vector<uint32_t> xs;
+			for (uint32_t x = 0; x <= full; ++x)
+				if (with_letters->lacks(x, info.arity)) xs.push_back(x);
+			std::vector<size_t> at(n, 0);
+			while (true) {
+				for (size_t i = 0; i < n; ++i) c[i] = xs[at[i]];
+				env[v] = c;
+				if (fn()) return true;
+				size_t i = 0;
+				while (i < n && ++at[i] == xs.size()) at[i++] = 0;
+				if (i == n) return false;
+			}
+		}
 		while (true) {
 			env[v] = c;
 			if (fn()) return true;
@@ -180,7 +224,11 @@ struct generator {
 	vid function(unsigned k, bool bits = false) {
 		return g.new_fn("f" + std::to_string(next++), k, bits);
 	}
-	tid constant() { return g.cst(static_cast<uint32_t>(roll(0, static_cast<int>(full)))); }
+	std::vector<cid> often{}; ///< constants to take more often than others
+	tid constant() {
+		if (!often.empty() && chance(65)) return g.cst(pick(often));
+		return g.cst(static_cast<uint32_t>(roll(0, static_cast<int>(full))));
+	}
 	tid leaf(const std::vector<vid>& xs) {
 		if (xs.empty() || chance(12)) return constant();
 		tid t = g.var(pick(xs));

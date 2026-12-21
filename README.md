@@ -3000,6 +3000,7 @@ Both can be written:
 | `bf<sbf>`, `bf[2]<bv[8]>` | over the algebra named |
 | `bf[1]<bf[1]<sbf>>` | whose arguments and values are functions themselves |
 | `sbf[2]` | whose values at 0 and 1 are 0 or 1 |
+| `sbf` | an sbf with any letters: applied to k arguments, `x1`, ..., `xk` are the arguments and other letters stay in the value |
 
 **Functions compared with each other.** `f = g` and `f <= g` hold when they hold
 at all arguments. A constant of the algebra stands for a constant function. In a

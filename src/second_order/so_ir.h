@@ -84,6 +84,9 @@ struct constants {
 		return join(meet(a, complement(b)), meet(complement(a), b));
 	}
 	virtual std::optional<bool> is_zero(cid a) = 0;
+	/// a with the letters x1, x2, ... replaced by the bits, where the elements
+	/// of B have letters.
+	virtual cid at_letters(cid a, const std::vector<bool>&) { return a; }
 	/// Has every nonzero element a nonzero element strictly below it?
 	virtual bool atomless() { return false; }
 	virtual unsigned bits() { return 0; }
@@ -106,6 +109,9 @@ struct var_info {
 	bool fn = false;
 	unsigned arity = 0;
 	bool bool_coeffs = false;
+	/// The coefficients range over the elements of B without the letters
+	/// x1 .. x_arity: a variable of type sbf (so_letters.h).
+	bool letters = false;
 };
 
 struct tnode {
@@ -165,11 +171,11 @@ struct ir {
 	// --- variables ----------------------------------------------------------
 
 	vid new_var(const std::string& name) {
-		vars.push_back({ name, false, 0, false });
+		vars.push_back({ name, false, 0, false, false });
 		return static_cast<vid>(vars.size() - 1);
 	}
 	vid new_fn(const std::string& name, unsigned arity, bool bool_coeffs = false) {
-		vars.push_back({ name, true, arity, bool_coeffs });
+		vars.push_back({ name, true, arity, bool_coeffs, false });
 		return static_cast<vid>(vars.size() - 1);
 	}
 	/// A fresh element variable named after @p base.

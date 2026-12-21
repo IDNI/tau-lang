@@ -9,9 +9,10 @@
  * `apply(f, x, y)` of a reserved name the grammar cannot spell. Its first
  * argument is the variable f itself, so free variables, the renaming of
  * bound variables, substitution and type inference treat f as they treat
- * any variable, and no pass needs to know about applications. Two names
- * tell the two kinds of functions apart: `@bf`, whose minterm coefficients
- * range over the base algebra, and `@sbf`, whose coefficients are 0 or 1.
+ * any variable, and no pass needs to know about applications. The name
+ * tells the kind of function: `@bf`, whose minterm coefficients range over
+ * the base algebra, `@sbf`, whose coefficients are 0 or 1, and `@letters`,
+ * a variable of type sbf without a number of arguments.
  *
  * THE TYPE of f in the tree is its base algebra B, which is also the type of
  * the arguments and of the value, so inference finds it like the type of
@@ -37,8 +38,11 @@
  * In `solve ex f phi` the functions bound at the front are what is asked for:
  * they stay free, and solve prints one value for each.
  *
- * A variable of type sbf without a number of arguments keeps its meaning, an
- * element of that algebra, and cannot be applied.
+ *   f:sbf             applied to k arguments, the letters x1 .. xk of f are
+ *                     replaced by them; any other letter stays in the value
+ *                     (so_letters.h). Everywhere else f is the element it is,
+ *                     which is its value at its own letters,
+ *                     f({x1}:sbf, .., {xk}:sbf).
  *
  * A quantifier over functions around a temporal operator, function streams
  * and functions passed to definitions are refused.
@@ -59,9 +63,10 @@ namespace idni::tau_lang::second_order {
 /// The reserved names an application is kept under.
 inline constexpr const char* apply_bf = "@bf";
 inline constexpr const char* apply_sbf = "@sbf";
+inline constexpr const char* apply_letters = "@letters";
 
 inline bool is_application_name(const std::string& s) {
-	return s == apply_bf || s == apply_sbf;
+	return s == apply_bf || s == apply_sbf || s == apply_letters;
 }
 
 /// Is @p n a `ref` that stands for the application of a function?

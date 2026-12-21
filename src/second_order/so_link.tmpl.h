@@ -65,6 +65,7 @@ struct linker {
 		std::string name;
 		bool fn = false;
 		std::string apply{};   // the reserved name of its applications
+		bool letters = false;  // an sbf, applied by its letters x1, x2, ...
 		dims_t dims{};
 		size_t binder = 0;     // the binder's number in the order of the walk
 		bool annotated = false;// an element with a type of its own
@@ -182,14 +183,10 @@ struct linker {
 			tref none = nullptr;
 			read_bf(type, dims, none);
 		} else if (type && !sbf) { e.annotated = true; return v; }
-		else if (sbf && (k || found.contains(e.binder))) {
-			// its letters are any number, so its values at 0 and 1 are the
-			// sbfs without the letters applied: neither sbf[n] nor bf[n]<sbf>
-			fail(e.name + ":sbf has any number of letters and cannot be "
-				"applied: write " + e.name + ":sbf[n] for values 0 and 1 at "
-				"the arguments 0 and 1, or " + e.name + ":bf[n]<sbf>");
-			e.annotated = true;
-			return v;
+		else if (sbf) {
+			if (!k) { e.annotated = true; return v; }
+			dims = { *k };
+			e.letters = true;
 		}
 		else if (auto it = found.find(e.binder); it != found.end())
 			dims = it->second;
@@ -209,7 +206,7 @@ struct linker {
 			+ " argument(s), but is applied to " + std::to_string(*k));
 		e.fn = true;
 		e.dims = std::move(dims);
-		e.apply = sbf ? apply_sbf : apply_bf;
+		e.apply = e.letters ? apply_letters : sbf ? apply_sbf : apply_bf;
 		if (tau::get(body).find_top(is_temporal_quantifier<node>))
 			fail("the quantifier over the function " + e.name + " holds a "
 				"temporal operator: one function for all time steps is not "
@@ -252,7 +249,7 @@ struct linker {
 		const auto& c = b[0];
 		if (c.is(tau::variable)) {
 			const entry* e = lookup(name_of(c.get()));
-			return e && e->fn ? e->dims : dims_t{};
+			return e && e->fn && !e->letters ? e->dims : dims_t{};
 		}
 		if (c.is(tau::bf_ref)) {
 			const entry* e = applied(c);
@@ -342,7 +339,16 @@ struct linker {
 	tref variable_at(tref t, tref v, const dims_t& d, const trefs& z) {
 		const std::string name = name_of(v);
 		const entry* e = name.empty() ? nullptr : lookup(name);
-		if (e && e->fn) {
+		if (e && e->letters && d.empty()) {
+			// an element of sbf is its value at its own letters
+			trefs args{ function_term(*e) };
+			for (size_t i = 1; i <= e->dims[0]; ++i)
+				args.push_back(tau::get(tau::bf, tau::get(tau::ba_constant,
+					tau::get(tau::source, "x" + std::to_string(i)),
+					tau::get(tau::typed, tau::get(node(tau::type, dict("sbf")))))));
+			return apply(e->apply, args);
+		}
+		if (e && e->fn && !e->letters) {
 			if (e->dims != d) {
 				fail(d.empty() ? "the function " + name + " stands for an element"
 					: name + " is of type " + shape(e->dims) + ", not " + shape(d));
@@ -354,7 +360,7 @@ struct linker {
 		}
 		if (d.empty()) return t;
 		// compared with a function: a name without a type is one as well
-		if (name.empty() || annotation(v) || (e && e->annotated)) {
+		if (name.empty() || annotation(v) || (e && (e->annotated || e->letters))) {
 			fail(text(v) + " is an element, compared with a function of type "
 				+ shape(d));
 			return t;
