@@ -25,6 +25,8 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <string>
+#include <vector>
 
 namespace idni::tau_lang {
 
@@ -620,6 +622,32 @@ inline thread_local bool tau_constant_shift = false;
 /// semantic operators -, &&& and ||| combine whole specifications at the
 /// top level of a command or a specification file, never inside a value.
 inline thread_local bool semantic_operators_allowed = true;
+
+/// The types of the streams of the formulas whose type inference reads a
+/// constant of type tau, innermost last (name -> type id). One namespace of
+/// streams: a stream a constant names without a type is the stream of that
+/// name of the formula around it, so a constant read while that formula is
+/// typed takes its type (parse_tau, after the innermost formula that has
+/// one, before the session). infer_ba_types puts a frame here when a pass
+/// found such types, and types the formula again with it.
+inline thread_local std::vector<std::map<std::string, size_t>>
+	tau_constant_outer_stream_types;
+
+/// The extent of one frame of tau_constant_outer_stream_types.
+struct tau_constant_outer_stream_types_scope {
+	explicit tau_constant_outer_stream_types_scope(
+		std::map<std::string, size_t> types)
+	{
+		tau_constant_outer_stream_types.push_back(std::move(types));
+	}
+	~tau_constant_outer_stream_types_scope() {
+		tau_constant_outer_stream_types.pop_back();
+	}
+	tau_constant_outer_stream_types_scope(
+		const tau_constant_outer_stream_types_scope&) = delete;
+	tau_constant_outer_stream_types_scope& operator=(
+		const tau_constant_outer_stream_types_scope&) = delete;
+};
 
 /// The extent of a parse of a value, where semantic_operators_allowed is
 /// false.

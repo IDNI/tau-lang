@@ -12,6 +12,7 @@
 #include "union_find.h"
 #include "ba_types.h"
 #include "type_scoped_resolver.h"
+#include "ltl_aba_limits.h"
 #include <set>
 
 #undef LOG_CHANNEL_NAME
@@ -2613,6 +2614,81 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 	return { tau::get(tau::get(n).value, out), std::move(scope) };
 }
 
+// One namespace of streams: a constant of type tau that names a stream
+// without a type is the stream of that name of the formula around it. A
+// constant is read while the formula is typed, before the formula's streams
+// have their types. Of the streams that @p typed, the typed @p n, gives a
+// type other than tau, those that a constant of @p n still to be read (of
+// type tau or of no type yet) names in its source, with their types: the
+// frame (tau_constant_outer_stream_types) with which @p n is typed again.
+// A name typed twice is left out.
+template <NodeType node>
+std::map<std::string, size_t> outer_stream_types_for_constants(tref n,
+	tref typed)
+{
+	using tau = tree<node>;
+	std::map<std::string, size_t> types;
+	std::vector<std::string> sources;
+	for (tref c : tau::get(n).select_all([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::ba_constant) && t.data() == 0
+			&& t.has_child() && t.first_tree().is(tau::source); }))
+	{
+		const size_t ty = tau::get(c).get_ba_type();
+		if (ty && !is_untyped<node>(ty) && !is_tau_type<node>(ty))
+			continue;
+		sources.push_back(dict(
+			tau::get(c).first_tree().get_string_id()));
+	}
+	if (sources.empty() || !typed) return types;
+	// whether @p src names the stream @p name (the name, not the tail of
+	// another one, before its `[`) and never with a type (`:` after its
+	// `]`): the reading keeps a type the constant writes (parse_tau)
+	auto names = [](const std::string& src, const std::string& name) {
+		auto ident = [](char ch) {
+			return std::isalnum(static_cast<unsigned char>(ch))
+				|| ch == '_';
+		};
+		auto space = [&](size_t at) {
+			while (at < src.size() && std::isspace(
+				static_cast<unsigned char>(src[at]))) ++at;
+			return at;
+		};
+		bool named = false;
+		for (size_t at = src.find(name); at != std::string::npos;
+			at = src.find(name, at + 1))
+		{
+			if (at > 0 && ident(src[at - 1])) continue;
+			size_t after = space(at + name.size());
+			if (after >= src.size() || src[after] != '[') continue;
+			named = true;
+			size_t close = src.find(']', after);
+			if (close == std::string::npos) break;
+			if (size_t next = space(close + 1);
+				next < src.size() && src[next] == ':'
+				&& (next + 1 >= src.size() || src[next + 1] != '='))
+					return false;
+		}
+		return named;
+	};
+	std::set<std::string> twice;
+	for (tref v : tau::get(typed).select_all([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::variable) && t.has_child()
+			&& t.child_is(tau::io_var); }))
+	{
+		const size_t ty = tau::get(v).get_ba_type();
+		if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty)) continue;
+		const std::string& name = get_var_name<node>(v);
+		if (!std::ranges::any_of(sources, [&](const std::string& src) {
+			return names(src, name); })) continue;
+		auto [it, fresh] = types.emplace(name, ty);
+		if (!fresh && it->second != ty) twice.insert(name);
+	}
+	for (const auto& name : twice) types.erase(name);
+	return types;
+}
+
 /** @internal @copydoc infer_ba_types @endinternal */
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
@@ -2719,6 +2795,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		&& !seed_uconst_types_from_definitions<node>(uc, n, options))
 			return failed;
 
+	// The types of the streams of @p n that its constants of type tau name
+	// without a type (outer_stream_types_for_constants), once a pass found
+	// them; @p n is then typed again, once, and the constants read again
+	// take them.
+	std::optional<tau_constant_outer_stream_types_scope> outer_streams;
+
 	// A pass that found or refined a firm type that some use did not have
 	// runs again, with the firm types, which reads the tau constants of @p n
 	// again. Each such pass makes a constant firm or completes its type,
@@ -2733,6 +2815,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (!record_uconst_types<node>(uc, n, result.first, annotated,
 				options))
 			return failed;
+		if (outermost && !outer_streams) {
+			auto outer = outer_stream_types_for_constants<node>(n,
+				result.first);
+			if (!outer.empty()) {
+				LOG_DEBUG << "Typing again with the stream types of the "
+					"formula around its tau constants: " << LOG_FM(n);
+				outer_streams.emplace(std::move(outer));
+				std::erase_if(uc.types, [](const auto& kv) {
+					return kv.second.weak; });
+				continue;
+			}
+		}
 		if (!outermost || !uc.stale || !uc.changed) return result;
 		LOG_DEBUG << "Typing again with the constant types found: "
 			<< LOG_FM(n);

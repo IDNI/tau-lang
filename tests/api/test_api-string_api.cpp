@@ -1023,12 +1023,17 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::spec_revision(i) == revision + 1);
 	}
 
-	// A constant of type tau is a specification of its own, typed by
-	// itself however often the specification around it is built: its
-	// orev9 is tau while the run's is sbf. The step declines the update
-	// with a warning that names both types, and returns its outputs.
-	TEST_CASE("a step whose specification writes an update of another "
-		"type returns its outputs")
+	// UNVERIFIED (derived by hand 21 Dec 2026, not run). The streams of a
+	// constant of type tau are the streams of the formula around it (one
+	// namespace, one type per stream): the constant's orev9, named without
+	// a type, is the run's sbf orev9, the type the formula's inference
+	// gives it while the constant is read. The step writes orev9[0] = 0
+	// and the update on u, which is applied: the specification is revised
+	// once and no type error is warned. Before, the constant was typed by
+	// itself, its orev9 was tau, and the update was declined with the
+	// warning `orev9:tau in the update, orev9:sbf in the run`.
+	TEST_CASE("a step whose specification writes an update of its own "
+		"stream applies it")
 	{
 		auto maybe_i = tau_api::get_interpreter("always (orev9[t]:sbf = 0 "
 			"&& u[t] = { always orev9[t] = 1 }:tau).");
@@ -1041,11 +1046,10 @@ TEST_SUITE("Tau API - string - execution") {
 			.warning = [&](std::string_view l) { warnings += l; },
 			.info = {} });
 		CHECK(r.has_value());
-		CHECK(warnings.find("orev9:tau in the update, orev9:sbf in the run")
-			!= std::string::npos);
+		CHECK(warnings.find("in the update") == std::string::npos);
 		if (r.has_value())
 			CHECK(r.value().count(stream_at{ "orev9", 0 }) == 1);
-		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::spec_revision(i) == revision + 1);
 	}
 
 	// An uninterpreted constant is one symbol of one type for the whole

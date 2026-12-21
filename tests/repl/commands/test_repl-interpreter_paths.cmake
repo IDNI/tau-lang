@@ -126,37 +126,47 @@ add_multiline_repl_test(interpreter_paths-update_constant_of_other_type_refused
 	"<:c>:tau in the input, <:c>:sbf in the run.*<:c>:tau in the input, <:c>:sbf in the run.*o1\\[1\\] := "
 	STDIN "run 2 steps always (u[t] = i1[t] && o1[t]:sbf = <:c>).\\nalways o2[t] = <:c>.\\nalways o2[t]:tau = <:c>:tau.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|o2\\[[0-1]\\] :=|Assertion|Aborted" TIMEOUT 120)
-# A constant in a fresh session, on the line that types o1 as sbf: the
-# constant is read while the line is read, before the line's types are
-# recorded, so its o1 takes no session type and is tau, while the run's is
-# sbf. (Current behaviour; under one namespace of streams it would be the
-# run's sbf stream, an open point: see the tests after a line typing o1 and
-# beside a declaration below.) The update it writes on u at each step is
-# declined with the type error, as a warning, and the run goes on with o1
-# at 0: without an input, with one, and before the pause of a run without
-# a step budget.
-set(_ip_o1_refused "annotate the stream with the run's type \\(value=o1:tau in the update, o1:sbf in the run\\)")
-add_multiline_repl_test(interpreter_paths-spec_update_of_other_type_refused_without_input
-	"${_ip_o1_refused}.*o1\\[2\\] := 0"
+# UNVERIFIED (re-derived 21 Dec 2026, not run). A constant in a fresh
+# session, on the line that types o1 as sbf: the constant is read while the
+# line is typed, before the line's types are recorded, and its o1, named
+# without a type, is the stream o1 of the formula around it (one namespace
+# of streams), of the type sbf that formula's inference gives it. The line
+# is typed again with that type once a pass found it, and the constant read
+# again takes it (tau_constant_outer_stream_types). At step 0 the run
+# writes o1[0] := 0 and u[0] := { always o1[t] = 1 }, whose o1 is the run's
+# sbf stream: the update is applied after step 0, o1 = 1 wins over the
+# clause o1 = 0 it contradicts, and o1 is 1 from step 1 on. Before, the
+# constant's o1 was tau, and the update was declined at each step with the
+# type error (o1:tau in the update, o1:sbf in the run). Without an input:
+add_multiline_repl_test(interpreter_paths-spec_update_of_line_type_applied_without_input
+	"o1\\[0\\] := 0.*Updated specification.*o1\\[2\\] := 1"
 	STDIN "disable benchmarks\\nrun 3 steps always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"
-	FAIL_REGEX "Updated specification|Assertion|Aborted" TIMEOUT 120)
-add_multiline_repl_test(interpreter_paths-spec_update_of_other_type_refused_run_with_input
-	"${_ip_o1_refused}.*o1\\[1\\] := 1.*${_ip_o1_refused}.*o1\\[2\\] := 0"
+	FAIL_REGEX "o1:tau in the update|another type than the run|other than the running one|o1\\[2\\] := 0|Assertion|Aborted" TIMEOUT 120)
+# with an input: i2 = 0 gives o1[0] := 0, then the update is applied, and
+# o1[1] is 1 (the update's 1, which is also the input's 1 there)
+add_multiline_repl_test(interpreter_paths-spec_update_of_line_type_applied_run_with_input
+	"o1\\[0\\] := 0.*Updated specification.*o1\\[1\\] := 1"
 	STDIN "disable benchmarks\\nrun 3 steps always (o1[t]:sbf = i2[t]:sbf && u[t] = { always o1[t] = 1 }:tau).\\n0\\n1\\n0\\nq\\nq\\n"
-	FAIL_REGEX "Updated specification|Assertion|Aborted" TIMEOUT 120)
-add_multiline_repl_test(interpreter_paths-spec_update_of_other_type_refused_before_pause
-	"o1\\[0\\] := 0[^~]*o1:tau in the update, o1:sbf in the run[^~]*continue\\?"
+	FAIL_REGEX "o1:tau in the update|another type than the run|other than the running one|Assertion|Aborted" TIMEOUT 120)
+# and before the pause of a run without a step budget
+add_multiline_repl_test(interpreter_paths-spec_update_of_line_type_applied_before_pause
+	"o1\\[0\\] := 0[^~]*Updated specification[^~]*continue\\?"
 	STDIN "disable benchmarks\\nrun always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"
-	FAIL_REGEX "Updated specification|Assertion|Aborted" TIMEOUT 120)
+	FAIL_REGEX "o1:tau in the update|another type than the run|other than the running one|Assertion|Aborted" TIMEOUT 120)
+# The type the line gives o1 may come from its inference, not from an
+# annotation of o1: o1 = o2 with o2 annotated sbf makes o1 sbf, and the
+# constant's o1 is that sbf stream, so the update is applied.
+add_multiline_repl_test(interpreter_paths-spec_update_of_inferred_line_type_applied
+	"Updated specification"
+	STDIN "disable benchmarks\\nrun 2 steps always (o1[t] = o2[t]:sbf && o2[t] = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"
+	FAIL_REGEX "o1:tau in the update|another type than the run|other than the running one|Assertion|Aborted" TIMEOUT 120)
 # UNVERIFIED (re-derived 21 Dec 2026, not run). A stream a constant names
 # without a type is the session's stream of that name, of the session's
 # type: after a line that typed o1 as sbf, and beside a declaration of o1,
 # the constant's o1 is that sbf stream, and the update is applied
 # (cli-spec_file_tau_constant_takes_the_session_type_*). Before, the
 # constant was typed by itself, its o1 was tau, and the update was
-# declined. The three tests above read the constant in a fresh session,
-# while its own line is read, before that line's types are recorded: o1 is
-# tau there, which is not yet the one-namespace reading (open).
+# declined. On the line that first types o1, see the tests above.
 add_multiline_repl_test(interpreter_paths-spec_update_takes_the_type_a_line_gave_its_stream
 	"Updated specification"
 	STDIN "disable benchmarks\\nsat always o1[t]:sbf = 0.\\nrun 2 steps always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"

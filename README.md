@@ -5347,12 +5347,12 @@ An update is a specification, so its time `t` must stand under a temporal operat
 performed; the run goes on under its specification. Write `always o1[t] = 1` instead.
 
 The streams of a constant of type tau are the same streams too. A stream the constant names without a
-type takes the type the session has for it when it is read: after `o1 : sbf := out console`, or once a
-run of `o1[t]:sbf` is going, the `o1` of `{ always o1[t] = 1 }:tau` is that `sbf` stream, and the update
-it carries is applied. A stream it annotates keeps its annotation, so `{ always o1[t]:tau = 1 }:tau`
-gives the run's `o1` another type and its update is declined with `o1:tau in the update, o1:sbf in the
-run`. A constant written on the very line that first types its stream is read before that line's types
-are known, so its unannotated stream is `tau` there; annotate it (`{ always o1[t]:sbf = 1 }:tau`).
+type takes the type the formula around the constant gives it, or else the type the session has for it
+when it is read: in `run always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)`, also in a fresh
+session, after `o1 : sbf := out console`, or once a run of `o1[t]:sbf` is going, the `o1` of
+`{ always o1[t] = 1 }:tau` is that `sbf` stream, and the update it carries is applied. A stream it
+annotates keeps its annotation, so `{ always o1[t]:tau = 1 }:tau` gives the run's `o1` another type and
+its update is declined with `o1:tau in the update, o1:sbf in the run`.
 
 ### The *this* input stream
 

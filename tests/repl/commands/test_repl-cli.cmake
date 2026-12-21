@@ -150,12 +150,14 @@ add_raw_repl_test(cli-spec_file_tau_constant_annotated_with_another_type
 	"${_cli_tau_refused}" FAIL_REGEX "${_cli_tau_not_refused}"
 	TIMEOUT 120 REQUIRES hostfs)
 # UNVERIFIED (re-derived 21 Dec 2026, not run). A stream the constant names
-# without a type takes the session's type: beside a declaration of o1, and
-# without one, since the file run builds the specification more than once
-# and the build that runs reads the constant with the type the earlier
-# build recorded for o1. The constant's o1 is the run's sbf o1 and the
-# update is applied. Before, the constant was typed by itself (o1 tau) and
-# the update was declined.
+# without a type takes the type of the formula around it or of the session:
+# beside a declaration of o1, and without one, where the formula's
+# inference types o1 as sbf and the formula is typed again with that type
+# for the constant (also, the file run builds the specification more than
+# once, and the later builds read the constant with the type the first one
+# recorded for o1). The constant's o1 is the run's sbf o1 and the update is
+# applied. Before, the constant was typed by itself (o1 tau) and the update
+# was declined.
 foreach(_case
 	"untyped|always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)."
 	"beside_a_declaration|o1 : sbf := out console.\\nalways (o1[t] = 0 && u[t] = { always o1[t] = 1 }:tau).")
