@@ -178,3 +178,15 @@ add_multiline_repl_test(limit_effect-pwr_semantic_run
 	"Updated specification.*o1\\[1\\] := 1"
 	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 2 steps (always u[t] = i1[t]) && (G (o1[t]:qlt > {0}:qlt)) && (F (o1[t]:qlt > {5}:qlt)).\\nG (o1[t]:qlt < {3}:qlt).\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
+
+# A sometimes clause that looks 10^8 steps back, without an always part: its
+# run is built and decided one time point at a time (make_initial_run, then
+# is_run_satisfiable_by_steps from the latest time point down to the
+# earliest), and nearly every one of those time points carries no step and
+# builds no node. The time limit must still stop the command a few seconds
+# in, not after the whole walk.
+add_repl_test(limit_effect-time_limit_across_time_points_with_no_step
+	"sat sometimes (o1[t] = 1 && o1[t-100000000] = 0)"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 30
+	FLAGS --time-limit 2)

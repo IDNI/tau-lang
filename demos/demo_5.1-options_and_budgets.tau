@@ -205,12 +205,15 @@ get max-revision-alts
 set max-revision-alts 0
 
 # The options of the synthesis behind the temporal commands are set the same
-# way. They need ltlsynt (from Spot) on the PATH. ltl-timeout caps in seconds
-# each ltlsynt call and each data game; 0 removes the cap. set also takes an
-# = between the name and the value:
+# way. They need ltlsynt (from Spot) on the PATH. Two limits bound every
+# command, synthesis included: time-limit in seconds and memory-limit in MB,
+# ltlsynt and the other programs a command starts counted in. 0, the default,
+# is no limit. A command that reaches one answers "time limit reached" or
+# "memory limit reached" instead of a verdict. set also takes an = between the
+# name and the value:
 
-get ltl-timeout
-set ltl-timeout = 30
+get time-limit
+set time-limit = 30
 realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)
 
 # ltl-export-strategy prints the winning strategy, as hoa or dot, on stderr.
@@ -244,7 +247,7 @@ set ltl-simplification ""
 set ltl-synth-algo ""
 set ltl-minimize-strategy off
 set ltl-strategy-max-states 0
-set ltl-timeout 60
+set time-limit 0
 
 # ltl-propositions picks what one proposition of the skeleton handed to
 # ltlsynt stands for: atoms gives one per comparison, subformulas one per data
@@ -305,18 +308,13 @@ set max-cover-products 256
 set ltl-max-observations 99
 set ltl-max-observations 8
 
-# ltl-data-game-max-nodes caps the BDD of the data game. With 1 the data game
-# cannot decide, and the strategy of the skeleton is refined against the data
-# instead. The first strategy loses, and the formula is solved again with
-# observations. ltl then prints the safety formula that run executes:
+# ltl prints the safety formula that run executes:
 
-set ltl-data-game-max-nodes 1
-realizable (always o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])
 ltl F(o1[t]:bv[1] = 1)
-set ltl-data-game-max-nodes 8388608
 
-# ltl-refinement-rounds and ltl-window-max-paths bound that refinement; demo_6.2
-# shows them reached. ltl-alg picks the omcat synthesis algorithm: A, B, D or
+# ltl-refinement-rounds and ltl-window-max-paths bound the refinement of a
+# strategy of the skeleton against the data, the route taken when the data game
+# cannot decide. ltl-alg picks the omcat synthesis algorithm: A, B, D or
 # auto, as in demo_7.2.
 
 quit

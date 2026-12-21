@@ -53,7 +53,7 @@ add_repl_test(evaluator_paths-set_error_points_at_the_terminator
 add_repl_test(evaluator_paths-set_phi_option_error_points_at_the_terminator
 	"set phi-delta-crosscheck on;" "Unexpected ';' at 1:28" NO_FAIL_REGEX)
 add_repl_test(evaluator_paths-set_many_dash_option_error_points_at_the_terminator
-	"set ltl-data-game-max-nodes 1;" "Unexpected ';' at 1:30" NO_FAIL_REGEX)
+	"set ltl-fixed-step-split-max-bits 1;" "Unexpected ';' at 1:37" NO_FAIL_REGEX)
 
 # `tau gen` refuses a spec with a free variable.
 add_raw_repl_test(evaluator_paths-gen_free_variable

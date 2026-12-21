@@ -32,6 +32,7 @@
 #include "tau_diagnostics.h"
 #include "option_codecs.h"
 #include "output_preferences.h"
+#include "global_limits.h"
 
 namespace idni::tau_lang {
 
@@ -99,6 +100,14 @@ struct output_prefer_codec {
 /// The engine limits and flags of the library. The defaults of the
 /// interpreter fields are written out: those fields exist per node type.
 inline const option_set tau_core_option_set{ {
+	// limits
+	{ "time-limit", "limits", std::size_t{ time_limit_param },
+		"seconds a command may take; past them it answers that its time "
+		"limit is reached (0 = none)" },
+	{ "memory-limit", "limits", std::size_t{ memory_limit_param },
+		"megabytes a command may add to what tau holds, the processes "
+		"it runs counted whole; past them it answers that its memory "
+		"limit is reached (0 = none)" },
 	// solver
 	{ "block-max-splits", "solver",
 		zero_is_unlimited_codec{}.to_value(block_boole_max_splits),
@@ -151,9 +160,6 @@ inline const option_set tau_core_option_set{ {
 	{ "max-cover-products", "ltl", std::size_t{ max_cover_products_param },
 		"cap the ABA oracle's mixed-type coverage expansion "
 		"(0 = unlimited)" },
-	{ "ltl-timeout", "ltl", std::size_t{ ltl_timeout_sec_param },
-		"wall-clock cap in seconds on each ltlsynt call and each data "
-		"game (0 = no watchdog)" },
 	{ "ltl-alg", "ltl", std::string("auto"),
 		"omcat synthesis algorithm: A, B, D or auto" },
 	{ "ltl-qe-max-vars", "ltl", std::size_t{ ltl_qe_max_vars_param },
@@ -196,23 +202,6 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ ltl_window_max_paths_param },
 		"cap the strategy paths the multi-step window oracle examines "
 		"per check (0 = unlimited)" },
-	{ "ltl-closed-regions-timeout", "ltl",
-		std::size_t{ ltl_closed_regions_timeout_param },
-		"cap in seconds the data game's attempt on regions that keep "
-		"their quantifiers, all its questions together, each at most a "
-		"quarter of it (0 = no such attempt)" },
-	{ "ltl-data-game-max-nodes", "ltl",
-		std::size_t{ ltl_data_game_max_nodes_param },
-		"cap the live nodes of the BDD of a data game over codes; a full "
-		"table leaves the game undecided (0 = unlimited)" },
-	{ "ltl-data-game-max-memo", "ltl",
-		std::size_t{ ltl_data_game_max_memo_param },
-		"cap the operation memo entries of the BDD of a data game over "
-		"codes; a full memo is emptied (0 = unlimited)" },
-	{ "ltl-data-game-max-combinations", "ltl",
-		std::size_t{ ltl_data_game_max_combinations_param },
-		"cap the value combinations the data game tabulates for one "
-		"comparison its circuits do not encode (0 = unlimited)" },
 	{ "ltl-max-observations", "ltl",
 		std::size_t{ ltl_max_observations_param },
 		"cap the observation props whose impossible joint values the "
@@ -359,6 +348,10 @@ result<void> bind_core_options(options_repository& repo) {
 	const option_hook hook = clear_caches_on_semantic_change<node>;
 	semantic_options_seen<node> =
 		api_detail::semantic_options_fingerprint<node>();
+	TAU_TRY_VOID(repo.bind("time-limit", time_limit_param,
+		capped_count_codec{ time_limit_max }, hook));
+	TAU_TRY_VOID(repo.bind("memory-limit", memory_limit_param,
+		capped_count_codec{ memory_limit_max }, hook));
 	TAU_TRY_VOID(repo.bind("block-max-splits", block_boole_max_splits,
 		zero_is_unlimited_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("block-max-rounds", block_max_rounds,
@@ -384,8 +377,6 @@ result<void> bind_core_options(options_repository& repo) {
 		max_consistency_subsets_param, hook));
 	TAU_TRY_VOID(repo.bind("max-cover-products", max_cover_products_param,
 		hook));
-	TAU_TRY_VOID(repo.bind("ltl-timeout", ltl_timeout_sec_param,
-		capped_count_codec{ ltl_timeout_sec_max }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-alg", ltl_algorithm_param,
 		ltl_algorithm_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("ltl-qe-max-vars", ltl_qe_max_vars_param, hook));
@@ -409,14 +400,6 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-window-max-paths",
 		ltl_window_max_paths_param, hook));
-	TAU_TRY_VOID(repo.bind("ltl-closed-regions-timeout",
-		ltl_closed_regions_timeout_param, hook));
-	TAU_TRY_VOID(repo.bind("ltl-data-game-max-nodes",
-		ltl_data_game_max_nodes_param, hook));
-	TAU_TRY_VOID(repo.bind("ltl-data-game-max-memo",
-		ltl_data_game_max_memo_param, hook));
-	TAU_TRY_VOID(repo.bind("ltl-data-game-max-combinations",
-		ltl_data_game_max_combinations_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-max-observations",
 		ltl_max_observations_param,
 		capped_count_codec{ ltl_max_observations_hard, true }, hook));
