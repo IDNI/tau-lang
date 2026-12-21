@@ -531,7 +531,9 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *   5. A formula left without temporal quantifiers, or whose temporal layer
  *      is left as written (`temporal_layer_left_as_written`: a full-LTL
  *      operator, or nested temporal operators reading step t only), is
- *      returned as is; otherwise each path of the temporal layer
+ *      returned as is; otherwise the temporal layer is put in reduced
+ *      DNF (`temporal_layer_to_dnf`, `merge_clause_always_statements`,
+ *      `reduce`), and each of its clauses
  *      (`expression_paths`) gets its `always` members merged into one (its
  *      terms passing `normalize_ba` again) and its implied
  *      `always`/`sometimes` parts removed, and the result is the

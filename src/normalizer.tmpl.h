@@ -2928,6 +2928,36 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
 		return r.with_assert_check_value(fm);
 	}
+	// The temporal layer in reduced DNF before its clauses are read one
+	// by one. reduce reads each always and sometimes statement as a
+	// literal, sometimes by its dual (`sometimes !a` is `!always a`), and
+	// folds clauses that differ in one literal: without it the clauses
+	// of a chain of `<->` over always statements do not fold (a
+	// tautology of four statements gives 16 clauses), and a caller that
+	// negates the normal form (valid, is_tau_impl) walks every choice of
+	// one literal per clause, millions of paths. temporal_layer_to_dnf
+	// distributes with a reduce after each step, the always statements
+	// of a clause kept apart when every statement starts at the same
+	// step (always_statements_start_together), merged otherwise, as a
+	// clause's always part starts at its deepest lookback; the clauses
+	// are then merged and reduced as a whole. The implicit always is
+	// explicit here already (normalize_temporal_quantifiers places it
+	// before it pushes the negations), so the negations this pushes
+	// meet temporal statements only.
+	{
+		auto sg = r.open("temporal_layer_to_dnf");
+		TAU_TRY(tref dnf, temporal_layer_to_dnf<node>(fm));
+		dnf = merge_clause_always_statements<node>(dnf);
+		TAU_TRY(dnf, reduce<node>(dnf));
+		fm = dnf;
+	}
+	LOG_DEBUG << "Temporal layer in reduced DNF: " << LOG_FM(fm);
+	if (tau::get(fm).equals_T() || tau::get(fm).equals_F()
+		|| !tau::get(fm).find_top(is_temporal_quantifier<node>))
+	{
+		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
+		return r.with_assert_check_value(fm);
+	}
 	tref nn = tau::_F();
 	for (tref clause : expression_paths<node>(fm)) {
 		// A path can take an always member from each of several chains.

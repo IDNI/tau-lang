@@ -448,7 +448,7 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 // clauses reduce could not fold: four statements took minutes. Such a
 // formula is put in DNF without the merges, but for the always statements
 // under a negated conjunction that stand alone in it (see pn above);
-// normalize_temporal_quantifiers still merges the clauses of the result.
+// normalize_with_temp_simp still merges the clauses of the result.
 template <NodeType node>
 result<tref> temporal_layer_to_dnf(tref fm) {
 	return temporal_layer_to_dnf<node>(fm,
@@ -584,7 +584,7 @@ tref always_conjunction(tref fm1_aw, tref fm2_aw) {
  *
  * A clause keeps its other conjuncts; every conjunct with a temporal
  * variable that is not a `sometimes` statement joins one always statement,
- * as normalize_temporal_quantifiers merges them after reduce.
+ * as normalize_with_temp_simp merges them after reduce.
  * @param fm A formula whose temporal layer is in DNF.
  * @return @p fm with at most one such always statement per clause.
  */
